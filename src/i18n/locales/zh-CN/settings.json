@@ -226,6 +226,20 @@
 				"fudan": "复旦大学",
 				"bjmu": "北京大学医学部",
 				"pku": "北京大学"
+			},
+			"typeCarsi": "CARSI（出版社单点登录）",
+			"detectLabel": "校园访问检测",
+			"detectHint": "用不带已保存会话的隐身窗口分别探测 IEEE Xplore 与 ACM DL，判断当前网络是否已有直连权限。",
+			"detectAction": "检测",
+			"detectDirectOk": "当前网络可直接访问，无需登录。",
+			"detectNeedsGateway": "当前网络至少有一家出版社需要通过 CARSI 登录。",
+			"detectFailed": "校园访问检测失败",
+			"carsiSaved": "已保存会话",
+			"carsiPresets": {
+				"carsiAcm": "ACM Digital Library",
+				"carsiIeee": "IEEE Xplore",
+				"carsiSpringer": "SpringerLink",
+				"carsiElsevier": "ScienceDirect"
 			}
 		},
 		"openreviewAuth": {

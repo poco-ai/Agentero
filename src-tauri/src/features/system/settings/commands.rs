@@ -6,11 +6,13 @@
 //! at app assembly, so this feature imports no other domain.
 
 use super::openreview_account;
+use super::publisher_fetch::webview_fetch_publisher_pdf_with_options;
 use crate::core::error::{map_err, ApiResult};
 use crate::features::system::settings::{AppSettings, AppSettingsStore, SettingsGetResult};
 use agentero_core::features::paper::import::institution_proxy::{
-    preset_login_url, probe_institution_proxy, InstitutionProxyKind, InstitutionProxyPreset,
-    InstitutionProxyProbe,
+    has_institutional_auth_cookie, is_authenticated_publisher_landing, is_carsi_sso_prefix,
+    merge_carsi_cookie_map, preset_login_url, probe_institution_proxy, InstitutionProxyKind,
+    InstitutionProxyPreset, InstitutionProxyProbe, CARSI_PUBLISHER_ORIGINS,
 };
 use agentero_core::features::paper::import::{openreview, web_verify};
 use futures_util::future::BoxFuture;
@@ -157,6 +159,10 @@ async fn monitor_institution_login(
 ) -> bool {
     use std::time::{Duration, Instant};
 
+    if kind == InstitutionProxyKind::Carsi {
+        return monitor_carsi_login(app, window, kind, prefix, keep_portal_open).await;
+    }
+
     let mut verified = false;
     let mut last_cookie = String::new();
     let mut last_attempt = None;
@@ -224,6 +230,131 @@ async fn monitor_institution_login(
         // Keep the manual portal available for signing out or switching accounts.
         // A new session cookie will be verified and persisted on the next poll.
         verified = true;
+    }
+}
+
+/// Poll a CARSI login window: the publisher session is a per-host cookie map,
+/// so every known publisher origin is scanned and merged. The window closes
+/// once a probe PDF through the publisher session succeeds.
+async fn monitor_carsi_login(
+    app: AppHandle,
+    window: tauri::WebviewWindow,
+    kind: InstitutionProxyKind,
+    prefix: String,
+    keep_portal_open: bool,
+) -> bool {
+    use std::time::Duration;
+
+    let mut persisted_any = false;
+    let mut last_probed_landing = String::new();
+    let mut interval = tokio::time::interval(Duration::from_secs(2));
+    loop {
+        interval.tick().await;
+        let store = app.state::<AppSettingsStore>();
+        let Some((saved_kind, saved_prefix, existing_cookie)) = store.institution_proxy() else {
+            let _ = window.close();
+            return persisted_any;
+        };
+        if saved_kind != kind || saved_prefix != prefix {
+            let _ = window.close();
+            return persisted_any;
+        }
+        if app.get_webview_window(window.label()).is_none() {
+            return persisted_any;
+        }
+        let current_url = window.url().ok();
+        let landed_on_publisher = current_url
+            .as_ref()
+            .is_some_and(|url| is_authenticated_publisher_landing(url.as_str()));
+
+        let mut origins: Vec<Url> = Vec::new();
+        if let Ok(gateway) = Url::parse(&prefix) {
+            origins.push(gateway);
+        }
+        if let Some(current) = &current_url {
+            if !origins
+                .iter()
+                .any(|existing| existing.host_str() == current.host_str())
+            {
+                origins.push(current.clone());
+            }
+        }
+        for raw in CARSI_PUBLISHER_ORIGINS {
+            if let Ok(url) = Url::parse(raw) {
+                if !origins
+                    .iter()
+                    .any(|existing| existing.host_str() == url.host_str())
+                {
+                    origins.push(url);
+                }
+            }
+        }
+        let win = window.clone();
+        let collected = tauri::async_runtime::spawn_blocking(move || {
+            let mut pairs: Vec<(String, String)> = Vec::new();
+            for url in origins {
+                let Some(host) = url.host_str().map(str::to_string) else {
+                    continue;
+                };
+                if let Ok(cookies) = win.cookies_for_url(url) {
+                    let joined = cookies
+                        .into_iter()
+                        .map(|cookie| format!("{}={}", cookie.name(), cookie.value()))
+                        .collect::<Vec<_>>()
+                        .join("; ");
+                    if !joined.is_empty() {
+                        pairs.push((host, joined));
+                    }
+                }
+            }
+            pairs
+        })
+        .await
+        .unwrap_or_default();
+        if collected.is_empty() {
+            continue;
+        }
+        let merged = merge_carsi_cookie_map(&existing_cookie, &collected);
+        let has_auth_cookie = collected
+            .iter()
+            .any(|(_, cookie)| has_institutional_auth_cookie(cookie));
+        if (landed_on_publisher || has_auth_cookie) && merged != existing_cookie {
+            if let Ok(Some(settings)) =
+                store.update_institution_proxy_cookie(kind, &prefix, merged.clone())
+            {
+                let _ = app.emit("settings:changed", settings);
+                persisted_any = true;
+            }
+        }
+        if !landed_on_publisher {
+            continue;
+        }
+        let landing_key = format!(
+            "{}|{}",
+            current_url
+                .as_ref()
+                .and_then(|url| url.host_str())
+                .unwrap_or_default(),
+            merged
+        );
+        if landing_key == last_probed_landing {
+            continue;
+        }
+        last_probed_landing = landing_key;
+        if probe_institution_proxy(kind, &prefix, &merged)
+            .await
+            .is_err()
+        {
+            continue;
+        }
+        if let Ok(Some(settings)) = store.update_institution_proxy_cookie(kind, &prefix, merged) {
+            let _ = app.emit("settings:changed", settings);
+        }
+        if !keep_portal_open {
+            let _ = window.close();
+            return true;
+        }
+        persisted_any = true;
     }
 }
 
@@ -592,12 +723,37 @@ pub fn institution_proxy_presets() -> ApiResult<Vec<InstitutionProxyPreset>> {
 /// Verify access to the preset's campus page or the default publisher PDF.
 #[tauri::command]
 #[specta::specta]
-pub async fn institution_proxy_probe(app: AppHandle) -> ApiResult<InstitutionProxyProbe> {
+pub async fn institution_proxy_probe(
+    app: AppHandle,
+    prefix_override: Option<String>,
+) -> ApiResult<InstitutionProxyProbe> {
     let store = app.state::<AppSettingsStore>();
-    let Some((kind, prefix, cookie)) = store.institution_proxy() else {
-        return ApiResult::err(agentero_core::error::AppError::message(
-            "prefix not configured",
-        ));
+    let (kind, prefix, cookie) = match prefix_override {
+        // Per-publisher CARSI checks probe a preset without changing the saved
+        // configuration; the cookie map is shared across publishers.
+        Some(prefix) => {
+            let kind = if is_carsi_sso_prefix(&prefix) {
+                InstitutionProxyKind::Carsi
+            } else {
+                store
+                    .institution_proxy()
+                    .map(|(kind, _, _)| kind)
+                    .unwrap_or(InstitutionProxyKind::Auto)
+            };
+            let cookie = store
+                .institution_proxy()
+                .map(|(_, _, cookie)| cookie)
+                .unwrap_or_default();
+            (kind, prefix, cookie)
+        }
+        None => {
+            let Some(configured) = store.institution_proxy() else {
+                return ApiResult::err(agentero_core::error::AppError::message(
+                    "prefix not configured",
+                ));
+            };
+            configured
+        }
     };
     match probe_institution_proxy(kind, &prefix, &cookie).await {
         Ok(probe) => ApiResult::ok(probe),
@@ -610,6 +766,80 @@ pub async fn institution_proxy_probe(app: AppHandle) -> ApiResult<InstitutionPro
             e,
         )),
     }
+}
+
+/// Direct-access probe result for a single academic publisher (`ieee`/`acm`).
+#[derive(Debug, Clone, serde::Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct PublisherAccessProbe {
+    pub publisher: String,
+    pub direct_ok: bool,
+    pub status: String,
+    pub detail: String,
+}
+
+/// Combined direct campus-network access detection for IEEE Xplore and ACM DL.
+#[derive(Debug, Clone, serde::Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct InstitutionAccessDetectResult {
+    pub ieee: PublisherAccessProbe,
+    pub acm: PublisherAccessProbe,
+    pub needs_gateway: bool,
+}
+
+fn classify_direct_probe(publisher: &str, res: Result<Vec<u8>, String>) -> PublisherAccessProbe {
+    match res {
+        Ok(bytes) => PublisherAccessProbe {
+            publisher: publisher.to_string(),
+            direct_ok: true,
+            status: "ok".to_string(),
+            detail: format!("ok ({} bytes)", bytes.len()),
+        },
+        Err(e) if e.contains("authentication required") || e.contains("not a PDF") => {
+            PublisherAccessProbe {
+                publisher: publisher.to_string(),
+                direct_ok: false,
+                status: "auth_required".to_string(),
+                detail: e,
+            }
+        }
+        Err(e) => PublisherAccessProbe {
+            publisher: publisher.to_string(),
+            direct_ok: false,
+            status: "error".to_string(),
+            detail: e,
+        },
+    }
+}
+
+/// Probe IEEE Xplore and the ACM Digital Library in isolated incognito browser
+/// sessions (without saved CARSI cookies) to learn whether the current network
+/// already has direct subscription access or needs an institutional login.
+#[tauri::command]
+#[specta::specta]
+pub async fn institution_access_detect(app: AppHandle) -> ApiResult<InstitutionAccessDetectResult> {
+    let ieee_res = webview_fetch_publisher_pdf_with_options(
+        app.clone(),
+        "https://ieeexplore.ieee.org/stamp/stamp.jsp?tp=&arnumber=7194613".to_string(),
+        true,
+        15,
+    )
+    .await;
+    let acm_res = webview_fetch_publisher_pdf_with_options(
+        app,
+        "https://dl.acm.org/doi/pdf/10.1145/2786805.2786814?download=true".to_string(),
+        true,
+        15,
+    )
+    .await;
+    let ieee = classify_direct_probe("ieee", ieee_res);
+    let acm = classify_direct_probe("acm", acm_res);
+    let needs_gateway = !(ieee.direct_ok && acm.direct_ok);
+    ApiResult::ok(InstitutionAccessDetectResult {
+        ieee,
+        acm,
+        needs_gateway,
+    })
 }
 
 /// Probe the configured EasyScholar key by querying a stable journal.

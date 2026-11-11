@@ -1,4 +1,6 @@
 export {
+	CARSI_PUBLISHER_PRESETS,
+	type CarsiPublisherPreset,
 	clampEditorLineHeight,
 	clampMarkdownMaxWidth,
 	clampUiScale,

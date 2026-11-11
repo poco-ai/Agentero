@@ -50,6 +50,7 @@ import { DEFAULT_NETWORK_PROXY_URL } from "@/lib/settings/defaults";
 import type { ProbeStatus } from "@/lib/ui/probe-status";
 import { notesTemplateSeed } from "@/lib/vault/note-template";
 import { AlphaXivAuthCard } from "./general/alphaxiv-auth-card";
+import { CarsiAccessBlock } from "./general/carsi-access-block";
 import { ConnectorSettingsBlock } from "./general/connector-settings-block";
 import { EasyScholarSettingsBlock } from "./general/easy-scholar-settings-block";
 import { FinderIntegrationRow } from "./general/finder-integration-row";
@@ -130,7 +131,7 @@ export function GeneralPane({
 		setInstitutionProxyTesting(true);
 		setInstitutionProxyResult(undefined);
 		try {
-			const result = await commands.institutionProxyProbe();
+			const result = await commands.institutionProxyProbe(null);
 			if (generation !== proxyProbeGeneration.current) return;
 			setInstitutionProxyResult(
 				result.ok && result.data
@@ -282,6 +283,9 @@ export function GeneralPane({
 					</SelectItem>
 					<SelectItem value="subdomain" className="text-xs">
 						{t("general.institutionProxy.typeSubdomain")}
+					</SelectItem>
+					<SelectItem value="carsi" className="text-xs">
+						{t("general.institutionProxy.typeCarsi")}
 					</SelectItem>
 				</SelectContent>
 			</Select>
@@ -561,6 +565,9 @@ export function GeneralPane({
 					probeDetail={institutionProxyProbeDetail}
 				/>
 			</SettingsGroup>
+			{settings.institutionProxyType === "carsi" ? (
+				<CarsiAccessBlock settings={settings} />
+			) : null}
 			<SettingsSectionLabel className="mt-4">
 				{t("general.sections.integrations")}
 			</SettingsSectionLabel>

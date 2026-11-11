@@ -226,6 +226,20 @@
 				"fudan": "Fudan University",
 				"bjmu": "Peking University Health Science Center",
 				"pku": "Peking University"
+			},
+			"typeCarsi": "CARSI (publisher SSO)",
+			"detectLabel": "Campus access check",
+			"detectHint": "Probe IEEE Xplore and ACM DL without saved sessions to see whether this network has direct access.",
+			"detectAction": "Check access",
+			"detectDirectOk": "Direct access works on this network; no sign-in needed.",
+			"detectNeedsGateway": "At least one publisher needs a CARSI sign-in on this network.",
+			"detectFailed": "Campus access check failed",
+			"carsiSaved": "Session saved",
+			"carsiPresets": {
+				"carsiAcm": "ACM Digital Library",
+				"carsiIeee": "IEEE Xplore",
+				"carsiSpringer": "SpringerLink",
+				"carsiElsevier": "ScienceDirect"
 			}
 		},
 		"openreviewAuth": {

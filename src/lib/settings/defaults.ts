@@ -239,6 +239,36 @@ export const DEFAULT_SETTINGS: AppSettings = {
 	decision: { ...DEFAULT_DECISION_SETTINGS },
 };
 
+/** CARSI publisher SSO entries offered in the institution-access panel. */
+export type CarsiPublisherPreset = {
+	id: string;
+	prefix: string;
+	host: string;
+};
+
+export const CARSI_PUBLISHER_PRESETS = [
+	{
+		id: "carsiAcm",
+		prefix: "https://dl.acm.org/action/ssostart",
+		host: "dl.acm.org",
+	},
+	{
+		id: "carsiIeee",
+		prefix: "https://ieeexplore.ieee.org",
+		host: "ieeexplore.ieee.org",
+	},
+	{
+		id: "carsiSpringer",
+		prefix: "https://link.springer.com/institutional-login",
+		host: "link.springer.com",
+	},
+	{
+		id: "carsiElsevier",
+		prefix: "https://www.sciencedirect.com",
+		host: "www.sciencedirect.com",
+	},
+] as const satisfies readonly CarsiPublisherPreset[];
+
 export function clampUiScale(value: number): number {
 	if (!Number.isFinite(value)) return DEFAULT_UI_SCALE;
 	const bounded = Math.min(UI_SCALE_MAX, Math.max(UI_SCALE_MIN, value));

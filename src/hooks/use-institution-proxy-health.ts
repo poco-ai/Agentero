@@ -26,7 +26,7 @@ export function useInstitutionProxyHealth(): void {
 			checking = true;
 			localStorage.setItem(key, String(Date.now()));
 			try {
-				const result = await commands.institutionProxyProbe();
+				const result = await commands.institutionProxyProbe(null);
 				if (
 					!cancelled &&
 					result.error?.code === "institution_proxy_auth_required"

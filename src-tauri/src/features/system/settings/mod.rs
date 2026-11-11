@@ -21,6 +21,9 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 mod openreview_account;
+mod publisher_fetch;
+
+pub use publisher_fetch::webview_fetch_publisher_pdf;
 
 pub const DEFAULT_NETWORK_PROXY_URL: &str = "http://127.0.0.1:7890";
 /// Default System One endpoint (TypeSafe jEV). Clef/OpenAI presets override it.
@@ -1676,6 +1679,12 @@ fn normalize(s: &mut AppSettings) {
     s.institution_proxy_cookie = s.institution_proxy_cookie.trim().to_string();
     s.institution_proxy_type = if s.institution_proxy_type.eq_ignore_ascii_case("wengine") {
         "wengine".to_string()
+    } else if s.institution_proxy_type.eq_ignore_ascii_case("carsi")
+        || agentero_core::features::paper::import::institution_proxy::is_carsi_sso_prefix(
+            &s.institution_proxy_prefix,
+        )
+    {
+        "carsi".to_string()
     } else if s.institution_proxy_type.eq_ignore_ascii_case("subdomain") {
         "subdomain".to_string()
     } else if s.institution_proxy_type.eq_ignore_ascii_case("ezproxy") {

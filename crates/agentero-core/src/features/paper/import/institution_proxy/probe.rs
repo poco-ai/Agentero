@@ -2,12 +2,14 @@
 //! publisher page rather than the PDF itself, so an HTML response is mined for
 //! direct PDF links and retried (bounded).
 
+use super::carsi::{cookie_for_url, publisher_direct_pdf_targets, publisher_probe_target};
 use super::detect::resolve_institution_proxy_kind;
 use super::kind::{institution_proxy, InstitutionProxyConf, InstitutionProxyKind};
 use super::registry::{campus_probe, CampusProbe};
 use super::rewrite::{ezproxy_rewrite, is_subdomain_mapped, subdomain_rewrite, wengine_rewrite};
 use super::session::{
-    fetch_bytes_checked_with_url, fetch_bytes_checked_with_url_seeded, fetch_bytes_same_origin,
+    browser_pdf_fetch, fetch_bytes_checked_with_url, fetch_bytes_checked_with_url_seeded,
+    fetch_bytes_same_origin,
 };
 
 /// Result of the paywalled-PDF fallback. The caller owns file persistence.
@@ -28,6 +30,13 @@ pub async fn fetch_pdf(doi: Option<&str>, pdf_url: Option<&str>) -> ProxyPdfOutc
     let mut targets = Vec::new();
     if conf.kind != InstitutionProxyKind::Direct {
         targets.extend(pdf_url.map(str::to_owned));
+    }
+    if conf.kind == InstitutionProxyKind::Carsi {
+        // Publisher-host PDFs come first: a `doi.org` hop would drop the
+        // per-host CARSI cookie on the cross-origin redirect.
+        if let Some(doi) = doi {
+            targets.extend(publisher_direct_pdf_targets(doi));
+        }
     }
     targets.extend(doi.map(|doi| format!("https://doi.org/{doi}")));
     if targets.is_empty() {
@@ -61,30 +70,35 @@ pub async fn fetch_pdf(doi: Option<&str>, pdf_url: Option<&str>) -> ProxyPdfOutc
     for _hop in 0..2 {
         let mut next_targets: Vec<String> = Vec::new();
         for target in &targets {
-            let rewritten = match conf.kind {
-                InstitutionProxyKind::Direct => target.clone(),
+            let (rewritten, req_cookie) = match conf.kind {
+                InstitutionProxyKind::Direct => (target.clone(), conf.cookie.clone()),
+                InstitutionProxyKind::Carsi => {
+                    (target.clone(), cookie_for_url(&conf.cookie, target))
+                }
                 InstitutionProxyKind::Auto => unreachable!("Auto is resolved above"),
-                InstitutionProxyKind::EzProxy => ezproxy_rewrite(&conf.prefix, target),
+                InstitutionProxyKind::EzProxy => {
+                    (ezproxy_rewrite(&conf.prefix, target), conf.cookie.clone())
+                }
                 InstitutionProxyKind::Wengine => {
                     if reqwest::Url::parse(target)
                         .is_ok_and(|url| Some(url.origin()) == gateway_origin)
                     {
                         // Already a gateway-shaped URL (mined from a landed
                         // page); rewriting it again would re-encode the host.
-                        target.clone()
+                        (target.clone(), conf.cookie.clone())
                     } else {
                         match wengine_rewrite(&proxy_origin, target) {
-                            Some(url) => url,
+                            Some(url) => (url, conf.cookie.clone()),
                             None => continue,
                         }
                     }
                 }
                 InstitutionProxyKind::Subdomain => {
                     if is_subdomain_mapped(target, &proxy_origin) {
-                        target.clone()
+                        (target.clone(), conf.cookie.clone())
                     } else {
                         match subdomain_rewrite(&proxy_origin, target) {
-                            Some(url) => url,
+                            Some(url) => (url, conf.cookie.clone()),
                             None => continue,
                         }
                     }
@@ -93,12 +107,12 @@ pub async fn fetch_pdf(doi: Option<&str>, pdf_url: Option<&str>) -> ProxyPdfOutc
             let fetch = if conf.kind == InstitutionProxyKind::Subdomain {
                 fetch_bytes_checked_with_url_seeded(
                     &rewritten,
-                    &conf.cookie,
+                    &req_cookie,
                     &[proxy_origin.as_str(), rewritten.as_str()],
                 )
                 .await
             } else {
-                fetch_bytes_checked_with_url(&rewritten, &conf.cookie).await
+                fetch_bytes_checked_with_url(&rewritten, &req_cookie).await
             };
             match fetch {
                 Ok((bytes, final_url)) => {
@@ -112,7 +126,7 @@ pub async fn fetch_pdf(doi: Option<&str>, pdf_url: Option<&str>) -> ProxyPdfOutc
                         // for wengine that is /https/{enc-host}/..., not the
                         // bare gateway origin.
                         let link_base = match conf.kind {
-                            InstitutionProxyKind::Direct => final_url
+                            InstitutionProxyKind::Direct | InstitutionProxyKind::Carsi => final_url
                                 .split("://")
                                 .take(2)
                                 .last()
@@ -168,6 +182,27 @@ pub async fn fetch_pdf(doi: Option<&str>, pdf_url: Option<&str>) -> ProxyPdfOutc
             break;
         }
         targets = next_targets;
+    }
+    if conf.kind == InstitutionProxyKind::Carsi {
+        // The publisher may only serve the PDF to the Chromium session that
+        // holds the SAML cookie; retry the same targets inside the WebView.
+        let mut browser_targets: Vec<String> = Vec::new();
+        if let Some(doi) = doi {
+            browser_targets.extend(publisher_direct_pdf_targets(doi));
+            browser_targets.push(format!("https://doi.org/{doi}"));
+        }
+        if let Some(url) = pdf_url {
+            browser_targets.push(url.to_string());
+        }
+        for target in browser_targets {
+            if let Some(Ok(bytes)) = browser_pdf_fetch(&target).await {
+                if bytes.len() >= 4 && &bytes[..4] == b"%PDF" {
+                    out.bytes = Some(bytes);
+                    out.source = Some(target);
+                    return out;
+                }
+            }
+        }
     }
     out.messages
         .push("institution proxy did not yield a PDF (cookie expired or not subscribed?)".into());
@@ -305,11 +340,15 @@ pub async fn probe_institution_proxy(
         .ok_or_else(|| {
             "could not detect the gateway type; choose ezproxy / wengine / subdomain".to_string()
         })?;
+    if kind == InstitutionProxyKind::Carsi {
+        return probe_carsi(prefix, cookie).await;
+    }
     let target = "https://www.nature.com/articles/nature12373.pdf";
     let (rewritten, seeds) = match kind {
         InstitutionProxyKind::Direct => {
             return Err("direct mode has no gateway to probe".into());
         }
+        InstitutionProxyKind::Carsi => unreachable!("CARSI is probed above"),
         InstitutionProxyKind::Auto => unreachable!("Auto is resolved above"),
         InstitutionProxyKind::EzProxy => {
             // The stored prefix may be a bare origin (normalize appends
@@ -376,6 +415,44 @@ async fn probe_campus_page(
         kind: InstitutionProxyKind::Wengine.as_str(),
         bytes: bytes.len(),
     })
+}
+
+/// Verify a CARSI publisher session. Prefer the login WebView's own profile
+/// (SAML sessions are bound to the Chromium TLS stack); fall back to the saved
+/// per-host cookie for headless runs.
+async fn probe_carsi(prefix: &str, cookie: &str) -> Result<InstitutionProxyProbe, String> {
+    let target = publisher_probe_target(prefix);
+    if let Some(result) = browser_pdf_fetch(target).await {
+        match result {
+            Ok(bytes) if bytes.len() >= 4 && &bytes[..4] == b"%PDF" => {
+                return Ok(InstitutionProxyProbe {
+                    scope: InstitutionProxyProbeScope::Pdf,
+                    kind: InstitutionProxyKind::Carsi.as_str(),
+                    bytes: bytes.len(),
+                });
+            }
+            Err(e) if e.contains("authentication required") => return Err(e),
+            _ => {}
+        }
+    }
+    let host_cookie = cookie_for_url(cookie, target);
+    if host_cookie.is_empty() {
+        return Err(
+            "authentication required: sign in via CARSI so the publisher session is active".into(),
+        );
+    }
+    let (bytes, final_url) = fetch_bytes_checked_with_url(target, &host_cookie).await?;
+    if bytes.len() >= 4 && &bytes[..4] == b"%PDF" {
+        return Ok(InstitutionProxyProbe {
+            scope: InstitutionProxyProbeScope::Pdf,
+            kind: InstitutionProxyKind::Carsi.as_str(),
+            bytes: bytes.len(),
+        });
+    }
+    if is_login_url(&final_url) {
+        return Err("authentication required: publisher redirected to login".into());
+    }
+    Err("response was HTML, not a PDF (institution may not subscribe to this journal)".into())
 }
 
 fn matches_campus_page(url: &reqwest::Url, final_url: &str, body: &[u8], marker: &str) -> bool {
