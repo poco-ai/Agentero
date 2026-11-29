@@ -13,7 +13,10 @@ import {
 	requestAuth,
 	signOut,
 } from "tauri-plugin-better-auth/client";
-import { CloudCapabilities } from "@/components/settings/capabilities";
+import {
+	CloudCapabilities,
+	CloudOcrSection,
+} from "@/components/settings/capabilities";
 import { CloudUsageLine } from "@/components/settings/cloud-usage";
 import { Button } from "@/components/ui/button";
 import { accountWebOrigin } from "@/features/account/client";
@@ -43,12 +46,13 @@ function SignedInAccount() {
 	const { t } = useTranslation("account");
 	const session = useAccountSession();
 	const organizations = useOrganizations();
+	const [org, setOrg] = useState<string | null>(null);
 	const user = session.data?.user;
 	if (!user) return null;
 	const initial = (user.name || user.email || "?").slice(0, 1).toUpperCase();
 	const isAdmin = "role" in user && user.role === "admin";
 	return (
-		<div className="space-y-6">
+		<div className="space-y-5">
 			<div className="flex items-center gap-3">
 				<Avatar size="lg">
 					{user.image ? <AvatarImage src={user.image} alt="" /> : null}
@@ -73,11 +77,18 @@ function SignedInAccount() {
 					{t("editProfile")}
 				</Button>
 			</div>
-			<div className="space-y-2">
-				<p className="text-sm font-medium">{t("cloudSync.title")}</p>
-				<CloudUsageLine subject="user" namespace="account" />
+			<div className="grid items-start gap-x-8 gap-y-6 md:grid-cols-2">
+				<section className="min-w-0 space-y-2">
+					<p className="text-sm font-medium">{t("cloudSync.title")}</p>
+					<CloudUsageLine subject="user" namespace="account" />
+				</section>
+				<CloudCapabilities user={user.id} org={org} onOrgChange={setOrg} />
 			</div>
-			<CloudCapabilities user={user.id} />
+			<CloudOcrSection
+				key={`${user.id}:${org ?? "personal"}`}
+				user={user.id}
+				org={org}
+			/>
 			<div className="space-y-2">
 				<div className="flex items-center justify-between gap-3">
 					<p className="text-sm font-medium">{t("teams")}</p>
