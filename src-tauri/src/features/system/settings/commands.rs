@@ -6,7 +6,7 @@
 //! at app assembly, so this feature imports no other domain.
 
 use super::openreview_account;
-use super::publisher_fetch::webview_fetch_publisher_pdf_with_options;
+use super::publisher_fetch::webview_probe_publisher_pdf_with_options;
 use crate::core::error::{map_err, ApiResult};
 use crate::features::system::settings::{AppSettings, AppSettingsStore, SettingsGetResult};
 use agentero_core::features::paper::import::institution_proxy::{
@@ -798,13 +798,13 @@ pub struct InstitutionAccessDetectResult {
     pub needs_gateway: bool,
 }
 
-fn classify_direct_probe(publisher: &str, res: Result<Vec<u8>, String>) -> PublisherAccessProbe {
+fn classify_direct_probe(publisher: &str, res: Result<usize, String>) -> PublisherAccessProbe {
     match res {
         Ok(bytes) => PublisherAccessProbe {
             publisher: publisher.to_string(),
             direct_ok: true,
             status: "ok".to_string(),
-            detail: format!("ok ({} bytes)", bytes.len()),
+            detail: format!("ok ({bytes} bytes)"),
         },
         Err(e) if e.contains("authentication required") || e.contains("not a PDF") => {
             PublisherAccessProbe {
@@ -829,14 +829,14 @@ fn classify_direct_probe(publisher: &str, res: Result<Vec<u8>, String>) -> Publi
 #[tauri::command]
 #[specta::specta]
 pub async fn institution_access_detect(app: AppHandle) -> ApiResult<InstitutionAccessDetectResult> {
-    let ieee_res = webview_fetch_publisher_pdf_with_options(
+    let ieee_res = webview_probe_publisher_pdf_with_options(
         app.clone(),
         "https://ieeexplore.ieee.org/stamp/stamp.jsp?tp=&arnumber=7194613".to_string(),
         true,
         15,
     )
     .await;
-    let acm_res = webview_fetch_publisher_pdf_with_options(
+    let acm_res = webview_probe_publisher_pdf_with_options(
         app,
         "https://dl.acm.org/doi/pdf/10.1145/2786805.2786814?download=true".to_string(),
         true,

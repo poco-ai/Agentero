@@ -35,6 +35,28 @@ pub(crate) async fn browser_pdf_fetch(url: &str) -> Option<Result<Vec<u8>, Strin
     Some((fetcher)(url.to_string()).await)
 }
 
+/// Head-only probe: resolves once the publisher answers with a `%PDF` body.
+///
+/// Verification does not need the whole file, so the host reads only the first
+/// chunk (a ranged GET, cancelled immediately) instead of downloading the PDF.
+pub type BrowserPdfProbeFuture =
+    std::pin::Pin<Box<dyn std::future::Future<Output = Result<usize, String>> + Send>>;
+pub type BrowserPdfProbe = std::sync::Arc<dyn Fn(String) -> BrowserPdfProbeFuture + Send + Sync>;
+
+static BROWSER_PDF_PROBE: Mutex<Option<BrowserPdfProbe>> = Mutex::new(None);
+
+/// Register the desktop host's head-only publisher probe.
+pub fn install_browser_pdf_probe(probe: BrowserPdfProbe) {
+    if let Ok(mut guard) = BROWSER_PDF_PROBE.lock() {
+        *guard = Some(probe);
+    }
+}
+
+pub(crate) async fn browser_pdf_probe(url: &str) -> Option<Result<usize, String>> {
+    let probe = BROWSER_PDF_PROBE.lock().ok().and_then(|g| g.clone())?;
+    Some((probe)(url.to_string()).await)
+}
+
 /// Fetch `url` and return `(body, final_url)`.
 pub(crate) async fn fetch_bytes_checked_with_url(
     url: &str,

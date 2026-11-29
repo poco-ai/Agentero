@@ -8,8 +8,8 @@ use super::kind::{institution_proxy, InstitutionProxyConf, InstitutionProxyKind}
 use super::registry::{campus_probe, CampusProbe};
 use super::rewrite::{ezproxy_rewrite, is_subdomain_mapped, subdomain_rewrite, wengine_rewrite};
 use super::session::{
-    browser_pdf_fetch, fetch_bytes_checked_with_url, fetch_bytes_checked_with_url_seeded,
-    fetch_bytes_same_origin,
+    browser_pdf_fetch, browser_pdf_probe, fetch_bytes_checked_with_url,
+    fetch_bytes_checked_with_url_seeded, fetch_bytes_same_origin,
 };
 
 /// Result of the paywalled-PDF fallback. The caller owns file persistence.
@@ -422,13 +422,13 @@ async fn probe_campus_page(
 /// per-host cookie for headless runs.
 async fn probe_carsi(prefix: &str, cookie: &str) -> Result<InstitutionProxyProbe, String> {
     let target = publisher_probe_target(prefix);
-    if let Some(result) = browser_pdf_fetch(target).await {
+    if let Some(result) = browser_pdf_probe(target).await {
         match result {
-            Ok(bytes) if bytes.len() >= 4 && &bytes[..4] == b"%PDF" => {
+            Ok(bytes) => {
                 return Ok(InstitutionProxyProbe {
                     scope: InstitutionProxyProbeScope::Pdf,
                     kind: InstitutionProxyKind::Carsi.as_str(),
-                    bytes: bytes.len(),
+                    bytes,
                 });
             }
             Err(e) if e.contains("authentication required") => return Err(e),

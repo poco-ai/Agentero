@@ -267,6 +267,20 @@ pub fn run() {
                     }),
                 );
             }
+            {
+                let handle = app.handle().clone();
+                agentero_core::features::paper::import::institution_proxy::install_browser_pdf_probe(
+                    std::sync::Arc::new(move |url| {
+                        let handle = handle.clone();
+                        Box::pin(async move {
+                            crate::features::system::settings::webview_probe_publisher_pdf(
+                                handle, url,
+                            )
+                            .await
+                        })
+                    }),
+                );
+            }
         }
         // Shared System One provider for the smart-highlight stream.
         app.manage(crate::features::decision::build_provider(

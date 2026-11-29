@@ -16,16 +16,39 @@ pub async fn webview_fetch_publisher_pdf(
     app: AppHandle,
     target_url: String,
 ) -> Result<Vec<u8>, String> {
-    webview_fetch_publisher_pdf_with_options(app, target_url, false, 25).await
+    fetch_publisher_pdf(app, target_url, false, 25, false).await
 }
 
-/// [`webview_fetch_publisher_pdf`] with an incognito profile (used to probe the
-/// network's direct campus access without saved SSO cookies) and a timeout.
-pub async fn webview_fetch_publisher_pdf_with_options(
+/// Head-only probe: confirms the publisher serves a `%PDF` body without
+/// downloading the whole file. Used for CARSI session verification and campus
+/// access detection.
+pub async fn webview_probe_publisher_pdf(
+    app: AppHandle,
+    target_url: String,
+) -> Result<usize, String> {
+    fetch_publisher_pdf(app, target_url, false, 15, true)
+        .await
+        .map(|bytes| bytes.len())
+}
+
+/// [`webview_probe_publisher_pdf`] with an incognito profile and a timeout.
+pub async fn webview_probe_publisher_pdf_with_options(
     app: AppHandle,
     target_url: String,
     incognito: bool,
     timeout_secs: u64,
+) -> Result<usize, String> {
+    fetch_publisher_pdf(app, target_url, incognito, timeout_secs, true)
+        .await
+        .map(|bytes| bytes.len())
+}
+
+async fn fetch_publisher_pdf(
+    app: AppHandle,
+    target_url: String,
+    incognito: bool,
+    timeout_secs: u64,
+    probe: bool,
 ) -> Result<Vec<u8>, String> {
     use std::sync::{Arc, Mutex};
     use std::time::Duration;
@@ -57,7 +80,7 @@ pub async fn webview_fetch_publisher_pdf_with_options(
     let dl_tx = Arc::clone(&tx_slot);
     let dl_staging = staging_path.clone();
 
-    let eval_script = r#"
+    let download_script = r#"
 (function () {
   if (window.__agenteroCarsiHandled) return;
   window.__agenteroCarsiHandled = true;
@@ -148,6 +171,123 @@ pub async fn webview_fetch_publisher_pdf_with_options(
   })();
 })();
 "#;
+
+    let probe_script = r#"
+(function () {
+  if (window.__agenteroCarsiHandled) return;
+  window.__agenteroCarsiHandled = true;
+  function signalSentinel(name) {
+    try {
+      const b = new Blob(["0"], { type: "application/octet-stream" });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(b);
+      a.download = name;
+      (document.body || document.documentElement).appendChild(a);
+      a.click();
+    } catch (_) {}
+  }
+  function signalPdf() {
+    try {
+      const b = new Blob(["%PDF"], { type: "application/pdf" });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(b);
+      a.download = "paper.pdf";
+      (document.body || document.documentElement).appendChild(a);
+      a.click();
+    } catch (_) {}
+  }
+  const href = String(location.href || "");
+  const lower = href.toLowerCase();
+  if (
+    lower.includes("/ssostart") ||
+    lower.includes("/showlogin") ||
+    lower.includes("wayf") ||
+    lower.includes("carsi") ||
+    lower.includes("/shibboleth") ||
+    lower.includes("/saml") ||
+    lower.includes("/idp/") ||
+    lower.includes("/cas/") ||
+    lower.includes("authn.sd.elsevier")
+  ) {
+    signalSentinel("__agentero_auth_required__");
+    return;
+  }
+  function pickPdfUrl() {
+    if (lower.includes("/doi/pdf/") || lower.endsWith(".pdf") || lower.includes("pdfft")) {
+      return href;
+    }
+    const iframe = document.querySelector('iframe[src*="getPDF.jsp"], iframe[src*=".pdf"]');
+    if (iframe && iframe.src) return iframe.src;
+    const meta = document.querySelector('meta[name="citation_pdf_url"]');
+    if (meta && meta.content) {
+      try {
+        const u = new URL(meta.content, href);
+        if (u.origin === location.origin) return u.href;
+      } catch (_) {}
+    }
+    const sel = 'a[href*="/doi/pdf/"], a[href*="/content/pdf/"], a[href*="pdfft"], a[href*="pdfdirect"]';
+    const link = document.querySelector(sel);
+    if (link && link.href) return link.href;
+    const arMatch = /arnumber=(\d+)/i.exec(href) || /\/document\/(\d+)/i.exec(href);
+    if (lower.includes("ieeexplore.ieee.org") && arMatch) {
+      return location.origin + "/stampPDF/getPDF.jsp?tp=&arnumber=" + arMatch[1] + "&ref=";
+    }
+    return href;
+  }
+  async function firstChunk(resp) {
+    if (resp.body && resp.body.getReader) {
+      const reader = resp.body.getReader();
+      try {
+        const { value } = await reader.read();
+        return value || new Uint8Array(0);
+      } finally {
+        try { await reader.cancel(); } catch (_) {}
+      }
+    }
+    const buf = await resp.arrayBuffer();
+    return new Uint8Array(buf.slice(0, 4096));
+  }
+  (async function () {
+    try {
+      await new Promise((r) => setTimeout(r, 350));
+      const pdfUrl = pickPdfUrl();
+      const resp = await fetch(pdfUrl, {
+        credentials: "include",
+        headers: { Range: "bytes=0-4095" },
+      });
+      if (resp.status === 401 || resp.status === 403) {
+        signalSentinel("__agentero_auth_required__");
+        return;
+      }
+      if (!resp.ok) {
+        signalSentinel("__agentero_not_pdf__");
+        return;
+      }
+      const chunk = await firstChunk(resp);
+      if (chunk.length >= 4 && chunk[0] === 0x25 && chunk[1] === 0x50 && chunk[2] === 0x44 && chunk[3] === 0x46) {
+        signalPdf();
+        return;
+      }
+      const txt = new TextDecoder().decode(chunk).toLowerCase();
+      if (
+        txt.includes("institutional sign in") ||
+        txt.includes("access through your institution") ||
+        txt.includes("get access") ||
+        txt.includes("purchase pdf") ||
+        txt.includes("shibboleth") ||
+        txt.includes("sign in")
+      ) {
+        signalSentinel("__agentero_auth_required__");
+      } else {
+        signalSentinel("__agentero_not_pdf__");
+      }
+    } catch (_) {
+      signalSentinel("__agentero_not_pdf__");
+    }
+  })();
+})();
+"#;
+    let eval_script = if probe { probe_script } else { download_script };
 
     let mut builder = WebviewWindowBuilder::new(&app, &label, WebviewUrl::External(nav_url))
         .title("CARSI PDF Fetch")

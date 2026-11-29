@@ -23,7 +23,7 @@ use std::sync::{Arc, Mutex};
 mod openreview_account;
 mod publisher_fetch;
 
-pub use publisher_fetch::webview_fetch_publisher_pdf;
+pub use publisher_fetch::{webview_fetch_publisher_pdf, webview_probe_publisher_pdf};
 
 pub const DEFAULT_NETWORK_PROXY_URL: &str = "http://127.0.0.1:7890";
 /// Default System One endpoint (TypeSafe jEV). Clef/OpenAI presets override it.
