@@ -1212,12 +1212,20 @@ async function writeExperimentPair(
 	openPath(noteAbs);
 }
 
-export function startCreate(kind: TreeCreateKind, parentPath: string): void {
+export function startCreate(
+	kind: TreeCreateKind,
+	parentPath: string,
+	writeParentPath?: string,
+): void {
 	if (!getVaultPath() || !isTauri()) {
 		notifyError(i18n.t("sidebar:fileTree.needsVault"));
 		return;
 	}
-	setCreateDraft({ kind, parentPath });
+	setCreateDraft({
+		kind,
+		parentPath,
+		...(writeParentPath ? { writeParentPath } : {}),
+	});
 }
 
 export function cancelCreate(): void {
@@ -1257,22 +1265,27 @@ export async function confirmCreate(name: string): Promise<void> {
 		setCreateDraft(null);
 		return;
 	}
-	const full = joinVaultPath(createDraft.parentPath, trimmed);
+	const targetParent = createDraft.writeParentPath ?? createDraft.parentPath;
+	const full = joinVaultPath(targetParent, trimmed);
 	const kind = createDraft.kind;
 	// Clear draft first so the tree can re-render after create.
 	setCreateDraft(null);
 	try {
 		setVaultBusy(true);
 		if (kind === "experiment") {
-			await writeExperimentPair(vaultPath, createDraft.parentPath, trimmed);
+			await writeExperimentPair(vaultPath, targetParent, trimmed);
 			return;
 		}
 		if (kind === "folder") {
-			const path = await createVaultFolder(
-				vaultPath,
-				createDraft.parentPath,
-				trimmed,
-			);
+			// Paper folders write under `attachments/`; create that bucket first
+			// for remote vaults, where mkdir is not recursive.
+			if (
+				createDraft.writeParentPath &&
+				!(await vaultPathExists(targetParent))
+			) {
+				await createVaultDirectory(targetParent);
+			}
+			const path = await createVaultFolder(vaultPath, targetParent, trimmed);
 			setTreeSelectedPath(path);
 			return;
 		}

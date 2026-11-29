@@ -46,11 +46,10 @@ export function isPaperChildDocName(name: string): boolean {
 /**
  * Root-level Markdown/HTML children of a paper folder.
  *
- * `PAPER.md` is the derived body and never listed. A single remaining document
- * is normally the paper's own `NOTES.md`, already represented by the paper row,
- * so it is not surfaced either. Only when the folder holds more than one
- * displayable document do the rows appear, so imported notes and web snapshots
- * become visible without adding a chevron to every paper.
+ * `PAPER.md` is the derived body and never listed. A single `NOTES.md` is the
+ * paper's canonical note, already represented by the paper row, so it is not
+ * surfaced either. Any other lone document is real content and stays visible
+ * (for example a note created next to a paper without NOTES.md).
  */
 export function paperRootDocChildren<T extends NamedChild>(
 	paper: { children?: T[] } | null | undefined,
@@ -58,7 +57,10 @@ export function paperRootDocChildren<T extends NamedChild>(
 	const docs = (paper?.children ?? []).filter(
 		(child) => child.kind === "file" && isPaperChildDocName(child.name),
 	);
-	return docs.length > 1 ? docs : [];
+	if (docs.length > 1) return docs;
+	const only = docs[0];
+	if (only && only.name.toLowerCase() !== PAPER_MAIN_NOTE_NAME) return [only];
+	return [];
 }
 
 /**

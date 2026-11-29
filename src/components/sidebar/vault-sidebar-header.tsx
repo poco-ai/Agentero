@@ -5,8 +5,13 @@
 
 import {
 	ChevronsUpDown,
+	FileText,
 	FileUp,
+	FlaskConical,
+	FolderPlus,
 	Loader2,
+	Plus,
+	Table2,
 	Upload,
 	WandSparkles,
 } from "lucide-react";
@@ -17,6 +22,13 @@ import { PaneHeader } from "@/components/shell/pane-header";
 import { VaultSwitcherMenu } from "@/components/sidebar/vault-switcher-menu";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
+import {
+	DropdownMenu,
+	DropdownMenuContent,
+	DropdownMenuItem,
+	DropdownMenuSeparator,
+	DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import {
 	Popover,
 	PopoverContent,
@@ -36,6 +48,7 @@ import { errorText } from "@/lib/core/error";
 import { callApiResult } from "@/lib/core/ipc";
 import { isTauri } from "@/lib/core/tauri";
 import { inferLookupSource } from "@/lib/paper/import-actions";
+import type { TreeCreateKind } from "@/lib/vault/store";
 
 export type VaultSidebarHeaderProps = {
 	title: string;
@@ -43,6 +56,10 @@ export type VaultSidebarHeaderProps = {
 	lookupParentDir: string;
 	/** Magic-wand submit: resolve once the inputs are queued, not imported. */
 	onLookupSubmit: (texts: string[]) => Promise<void>;
+	/** Create an item in the current context (note/folder, or data actions). */
+	onCreate?: (kind: TreeCreateKind) => void;
+	/** Contextual create actions; an empty list hides the "+" menu. */
+	createKinds?: readonly TreeCreateKind[];
 	/** Chat-review confirm (#652): one batch import job for the checked rows;
 	 * resolves once that job is queued. */
 	onLookupBatchSubmit?: (texts: string[]) => Promise<void>;
@@ -79,6 +96,8 @@ export const VaultSidebarHeader = memo(function VaultSidebarHeader({
 	title,
 	lookupParentDir,
 	onLookupSubmit,
+	onCreate,
+	createKinds = [],
 	onLookupBatchSubmit,
 	onImportBibliography,
 	onImportLocalPdf,
@@ -113,6 +132,29 @@ export const VaultSidebarHeader = memo(function VaultSidebarHeader({
 	const actionsDisabled =
 		busy || isDemo || Boolean(importBusy) || Boolean(importPdfBusy);
 	const lookupDisabled = busy || isDemo;
+	const createDisabled = !vaultPath || busy || isDemo;
+	// The folder action sits after a divider; data areas lead with data tables.
+	const createItems = createKinds.map((kind) => ({
+		id: kind,
+		label:
+			kind === "table"
+				? t("newTableLabel")
+				: kind === "experiment"
+					? t("newExperimentLabel")
+					: kind === "folder"
+						? t("fileTree.newFolder")
+						: t("newNoteLabel"),
+		Icon:
+			kind === "table"
+				? Table2
+				: kind === "experiment"
+					? FlaskConical
+					: kind === "folder"
+						? FolderPlus
+						: FileText,
+	}));
+	const folderCreate = createItems.find((item) => item.id === "folder");
+	const leadingCreateItems = createItems.filter((item) => item.id !== "folder");
 	const magicWandShortcut = useShortcutLabel("magicWand");
 
 	useEffect(() => {
@@ -246,247 +288,295 @@ export const VaultSidebarHeader = memo(function VaultSidebarHeader({
 				<PaneHeader
 					className="relative z-10 border-b-0"
 					trailing={
-						<Popover
-							open={wandOpen}
-							onOpenChange={(open) => {
-								setWandOpen(open);
-								if (!open) setLookupError(null);
-							}}
-						>
-							<Tooltip>
-								<TooltipTrigger asChild>
-									<PopoverTrigger asChild>
-										<Button
-											type="button"
-											variant="ghost"
-											size="icon-xs"
-											data-magic-wand
-											aria-label={t("lookup.magicWand")}
-											disabled={lookupDisabled}
-											className="relative"
-										>
-											<WandSparkles className="size-3.5" />
-										</Button>
-									</PopoverTrigger>
-								</TooltipTrigger>
-								<TooltipContent side="bottom">
-									{t("lookup.magicWand")}
-									<span className="ml-2 text-muted-foreground">
-										{magicWandShortcut}
-									</span>
-								</TooltipContent>
-							</Tooltip>
-							<PopoverContent
-								align="end"
-								side="bottom"
-								className="w-72 gap-2 p-2.5"
-							>
-								<form
-									className="flex flex-col gap-2"
-									onSubmit={(e) => {
-										e.preventDefault();
-										void (chatExtract ? confirmChatReview() : runLookup());
-									}}
-								>
-									<p className="text-muted-foreground text-xs">
-										{t("lookup.addTo", { path: lookupParentDir })}
-									</p>
-									{chatExtract ? (
-										<div className="flex flex-col gap-1.5">
-											<div className="flex items-center justify-between gap-2">
-												<span className="text-xs">
-													{t("lookup.chatFound", {
-														count: chatItems.length,
-													})}
-												</span>
-												{chatExtract.fetchedFrom ? (
-													<span className="truncate text-caption text-muted-foreground">
-														{t("lookup.chatShareFetched")}
-													</span>
-												) : null}
-											</div>
-											<div className="max-h-44 space-y-1 overflow-y-auto pr-1">
-												{chatItems.map((item) => {
-													const checkboxId = `chat-import-${item.key}`;
-													return (
-														<label
-															key={item.key}
-															htmlFor={checkboxId}
-															className="flex cursor-pointer items-center gap-2 rounded px-1 py-0.5 hover:bg-accent/40"
-														>
-															<Checkbox
-																id={checkboxId}
-																checked={chatSelected.has(item.key)}
-																disabled={lookupBusy}
-																onCheckedChange={(value) =>
-																	toggleChatItem(item.key, value === true)
-																}
-															/>
-															<span className="truncate font-mono text-xs">
-																{item.label}
-															</span>
-														</label>
-													);
-												})}
-											</div>
-										</div>
-									) : (
-										<Textarea
-											ref={lookupTextareaRef}
-											value={lookupText}
-											onChange={(e) => {
-												setLookupText(e.target.value);
-												// Auto-grow up to max-h-32; shrink when lines are removed.
-												const el = lookupTextareaRef.current;
-												if (el) {
-													el.style.height = "auto";
-													el.style.height = `${Math.min(el.scrollHeight, 128)}px`;
-												}
-											}}
-											onKeyDown={(e) => {
-												if (e.key === "Enter" && !e.shiftKey) {
-													// Let the IME confirm its candidate; don't search yet.
-													if (isBlockedByIme(e)) return;
-													e.preventDefault();
-													void runLookup();
-												}
-											}}
-											{...compositionProps}
-											placeholder={t("lookup.placeholder")}
-											disabled={lookupBusy}
-											className="min-h-[2.5rem] max-h-32 resize-none overflow-y-auto text-xs"
-											rows={1}
-										/>
-									)}
-									{lookupError ? (
-										<p className="text-destructive text-xs leading-snug">
-											{lookupError}
-										</p>
-									) : null}
-									{/* Imports bottom-left (PDF · bibliography) · Add bottom-right */}
-									{chatExtract ? (
-										<>
-											<button
-												type="button"
-												className="text-caption text-muted-foreground hover:text-foreground"
-												disabled={lookupBusy}
-												onClick={() => {
-													const allSelected =
-														chatSelected.size === chatItems.length &&
-														chatItems.length > 0;
-													setChatSelected(
-														allSelected
-															? new Set()
-															: new Set(chatItems.map((item) => item.key)),
-													);
-												}}
-											>
-												{chatSelected.size === chatItems.length &&
-												chatItems.length > 0
-													? t("lookup.skillImportSelectNone")
-													: t("lookup.skillImportSelectAll")}
-											</button>
-											<div className="flex items-center gap-1">
+						<>
+							{createKinds.length > 0 ? (
+								<DropdownMenu>
+									<Tooltip>
+										<TooltipTrigger asChild>
+											<DropdownMenuTrigger asChild>
 												<Button
 													type="button"
-													variant="outline"
-													size="sm"
-													className="h-7 px-2.5 text-xs"
+													variant="ghost"
+													size="icon-xs"
+													aria-label={t("fileTree.new")}
+													disabled={createDisabled || !onCreate}
+												>
+													<Plus className="size-3.5" />
+												</Button>
+											</DropdownMenuTrigger>
+										</TooltipTrigger>
+										<TooltipContent side="bottom">
+											{t("fileTree.new")}
+										</TooltipContent>
+									</Tooltip>
+									<DropdownMenuContent align="end" className="w-48">
+										{leadingCreateItems.map(({ id, label, Icon }) => (
+											<DropdownMenuItem
+												key={id}
+												disabled={createDisabled}
+												onSelect={() => onCreate?.(id)}
+											>
+												<Icon />
+												{label}
+											</DropdownMenuItem>
+										))}
+										{folderCreate && leadingCreateItems.length > 0 ? (
+											<DropdownMenuSeparator />
+										) : null}
+										{folderCreate ? (
+											<DropdownMenuItem
+												disabled={createDisabled}
+												onSelect={() => onCreate?.("folder")}
+											>
+												<FolderPlus />
+												{folderCreate.label}
+											</DropdownMenuItem>
+										) : null}
+									</DropdownMenuContent>
+								</DropdownMenu>
+							) : null}
+							<Popover
+								open={wandOpen}
+								onOpenChange={(open) => {
+									setWandOpen(open);
+									if (!open) setLookupError(null);
+								}}
+							>
+								<Tooltip>
+									<TooltipTrigger asChild>
+										<PopoverTrigger asChild>
+											<Button
+												type="button"
+												variant="ghost"
+												size="icon-xs"
+												data-magic-wand
+												aria-label={t("lookup.magicWand")}
+												disabled={lookupDisabled}
+												className="relative"
+											>
+												<WandSparkles className="size-3.5" />
+											</Button>
+										</PopoverTrigger>
+									</TooltipTrigger>
+									<TooltipContent side="bottom">
+										{t("lookup.magicWand")}
+										<span className="ml-2 text-muted-foreground">
+											{magicWandShortcut}
+										</span>
+									</TooltipContent>
+								</Tooltip>
+								<PopoverContent
+									align="end"
+									side="bottom"
+									className="w-72 gap-2 p-2.5"
+								>
+									<form
+										className="flex flex-col gap-2"
+										onSubmit={(e) => {
+											e.preventDefault();
+											void (chatExtract ? confirmChatReview() : runLookup());
+										}}
+									>
+										<p className="text-muted-foreground text-xs">
+											{t("lookup.addTo", { path: lookupParentDir })}
+										</p>
+										{chatExtract ? (
+											<div className="flex flex-col gap-1.5">
+												<div className="flex items-center justify-between gap-2">
+													<span className="text-xs">
+														{t("lookup.chatFound", {
+															count: chatItems.length,
+														})}
+													</span>
+													{chatExtract.fetchedFrom ? (
+														<span className="truncate text-caption text-muted-foreground">
+															{t("lookup.chatShareFetched")}
+														</span>
+													) : null}
+												</div>
+												<div className="max-h-44 space-y-1 overflow-y-auto pr-1">
+													{chatItems.map((item) => {
+														const checkboxId = `chat-import-${item.key}`;
+														return (
+															<label
+																key={item.key}
+																htmlFor={checkboxId}
+																className="flex cursor-pointer items-center gap-2 rounded px-1 py-0.5 hover:bg-accent/40"
+															>
+																<Checkbox
+																	id={checkboxId}
+																	checked={chatSelected.has(item.key)}
+																	disabled={lookupBusy}
+																	onCheckedChange={(value) =>
+																		toggleChatItem(item.key, value === true)
+																	}
+																/>
+																<span className="truncate font-mono text-xs">
+																	{item.label}
+																</span>
+															</label>
+														);
+													})}
+												</div>
+											</div>
+										) : (
+											<Textarea
+												ref={lookupTextareaRef}
+												value={lookupText}
+												onChange={(e) => {
+													setLookupText(e.target.value);
+													// Auto-grow up to max-h-32; shrink when lines are removed.
+													const el = lookupTextareaRef.current;
+													if (el) {
+														el.style.height = "auto";
+														el.style.height = `${Math.min(el.scrollHeight, 128)}px`;
+													}
+												}}
+												onKeyDown={(e) => {
+													if (e.key === "Enter" && !e.shiftKey) {
+														// Let the IME confirm its candidate; don't search yet.
+														if (isBlockedByIme(e)) return;
+														e.preventDefault();
+														void runLookup();
+													}
+												}}
+												{...compositionProps}
+												placeholder={t("lookup.placeholder")}
+												disabled={lookupBusy}
+												className="min-h-[2.5rem] max-h-32 resize-none overflow-y-auto text-xs"
+												rows={1}
+											/>
+										)}
+										{lookupError ? (
+											<p className="text-destructive text-xs leading-snug">
+												{lookupError}
+											</p>
+										) : null}
+										{/* Imports bottom-left (PDF · bibliography) · Add bottom-right */}
+										{chatExtract ? (
+											<>
+												<button
+													type="button"
+													className="text-caption text-muted-foreground hover:text-foreground"
 													disabled={lookupBusy}
 													onClick={() => {
-														setChatExtract(null);
-														setLookupError(null);
+														const allSelected =
+															chatSelected.size === chatItems.length &&
+															chatItems.length > 0;
+														setChatSelected(
+															allSelected
+																? new Set()
+																: new Set(chatItems.map((item) => item.key)),
+														);
 													}}
 												>
-													{t("lookup.chatBack")}
-												</Button>
-												<Button
-													type="submit"
-													size="sm"
-													className="h-7 px-2.5 text-xs"
-													disabled={lookupBusy || chatSelected.size === 0}
-												>
-													{lookupBusy
-														? t("lookup.adding")
-														: t("lookup.chatConfirm", {
-																count: chatSelected.size,
-															})}
-												</Button>
+													{chatSelected.size === chatItems.length &&
+													chatItems.length > 0
+														? t("lookup.skillImportSelectNone")
+														: t("lookup.skillImportSelectAll")}
+												</button>
+												<div className="flex items-center gap-1">
+													<Button
+														type="button"
+														variant="outline"
+														size="sm"
+														className="h-7 px-2.5 text-xs"
+														disabled={lookupBusy}
+														onClick={() => {
+															setChatExtract(null);
+															setLookupError(null);
+														}}
+													>
+														{t("lookup.chatBack")}
+													</Button>
+													<Button
+														type="submit"
+														size="sm"
+														className="h-7 px-2.5 text-xs"
+														disabled={lookupBusy || chatSelected.size === 0}
+													>
+														{lookupBusy
+															? t("lookup.adding")
+															: t("lookup.chatConfirm", {
+																	count: chatSelected.size,
+																})}
+													</Button>
+												</div>
+											</>
+										) : (
+											<div className="flex items-center justify-between gap-2">
+												<div className="flex items-center gap-1">
+													{onImportLocalPdf ? (
+														<Tooltip>
+															<TooltipTrigger asChild>
+																<Button
+																	type="button"
+																	variant="ghost"
+																	size="icon-xs"
+																	disabled={
+																		actionsDisabled || Boolean(importBusy)
+																	}
+																	aria-label={t("papersLibrary.importPdf")}
+																	onClick={() => {
+																		void onImportLocalPdf();
+																	}}
+																>
+																	{importPdfBusy ? (
+																		<Loader2 className="size-3.5 animate-spin" />
+																	) : (
+																		<FileUp className="size-3.5" />
+																	)}
+																</Button>
+															</TooltipTrigger>
+															<TooltipContent side="bottom">
+																{t("papersLibrary.importPdf")}
+															</TooltipContent>
+														</Tooltip>
+													) : null}
+													{onImportBibliography ? (
+														<Tooltip>
+															<TooltipTrigger asChild>
+																<Button
+																	type="button"
+																	variant="ghost"
+																	size="icon-xs"
+																	disabled={
+																		actionsDisabled || Boolean(importBusy)
+																	}
+																	aria-label={t("papersLibrary.import")}
+																	onClick={() => {
+																		void onImportBibliography();
+																	}}
+																>
+																	{importBusy ? (
+																		<Loader2 className="size-3.5 animate-spin" />
+																	) : (
+																		<Upload className="size-3.5" />
+																	)}
+																</Button>
+															</TooltipTrigger>
+															<TooltipContent side="bottom">
+																{t("papersLibrary.import")}
+															</TooltipContent>
+														</Tooltip>
+													) : null}
+												</div>
+												<div className="flex items-center gap-1">
+													<Button
+														type="submit"
+														size="sm"
+														className="h-7 px-2.5 text-xs"
+														disabled={lookupBusy || !lookupText.trim()}
+													>
+														{lookupBusy ? t("lookup.adding") : t("lookup.add")}
+													</Button>
+												</div>
 											</div>
-										</>
-									) : (
-										<div className="flex items-center justify-between gap-2">
-											<div className="flex items-center gap-1">
-												{onImportLocalPdf ? (
-													<Tooltip>
-														<TooltipTrigger asChild>
-															<Button
-																type="button"
-																variant="ghost"
-																size="icon-xs"
-																disabled={
-																	actionsDisabled || Boolean(importBusy)
-																}
-																aria-label={t("papersLibrary.importPdf")}
-																onClick={() => {
-																	void onImportLocalPdf();
-																}}
-															>
-																{importPdfBusy ? (
-																	<Loader2 className="size-3.5 animate-spin" />
-																) : (
-																	<FileUp className="size-3.5" />
-																)}
-															</Button>
-														</TooltipTrigger>
-														<TooltipContent side="bottom">
-															{t("papersLibrary.importPdf")}
-														</TooltipContent>
-													</Tooltip>
-												) : null}
-												{onImportBibliography ? (
-													<Tooltip>
-														<TooltipTrigger asChild>
-															<Button
-																type="button"
-																variant="ghost"
-																size="icon-xs"
-																disabled={
-																	actionsDisabled || Boolean(importBusy)
-																}
-																aria-label={t("papersLibrary.import")}
-																onClick={() => {
-																	void onImportBibliography();
-																}}
-															>
-																{importBusy ? (
-																	<Loader2 className="size-3.5 animate-spin" />
-																) : (
-																	<Upload className="size-3.5" />
-																)}
-															</Button>
-														</TooltipTrigger>
-														<TooltipContent side="bottom">
-															{t("papersLibrary.import")}
-														</TooltipContent>
-													</Tooltip>
-												) : null}
-											</div>
-											<div className="flex items-center gap-1">
-												<Button
-													type="submit"
-													size="sm"
-													className="h-7 px-2.5 text-xs"
-													disabled={lookupBusy || !lookupText.trim()}
-												>
-													{lookupBusy ? t("lookup.adding") : t("lookup.add")}
-												</Button>
-											</div>
-										</div>
-									)}
-								</form>
-							</PopoverContent>
-						</Popover>
+										)}
+									</form>
+								</PopoverContent>
+							</Popover>
+						</>
 					}
 				>
 					<VaultSwitcherMenu

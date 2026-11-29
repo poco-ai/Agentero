@@ -96,8 +96,14 @@ type FileTreeProps = {
 	/**
 	 * Start an inline create rename for a new file/folder under the given parent.
 	 * Parent is derived from the right-clicked path (folder itself, or file's parent).
+	 * `writeParentPath` differs only for paper folders, which write under
+	 * `attachments/` while the input stays on the paper row.
 	 */
-	onStartCreate?: (kind: TreeCreateKind, parentPath: string) => void;
+	onStartCreate?: (
+		kind: TreeCreateKind,
+		parentPath: string,
+		writeParentPath?: string,
+	) => void;
 	/** Download PDF (+ TeX if arXiv); no TeX → liteparse PAPER.md. */
 	onDownloadPaperAssets?: (paperNode: FileNode) => Promise<void>;
 	/** Download missing assets for every incomplete paper (Library row). */
@@ -523,6 +529,7 @@ export const FileTree = memo(
 									rowVirtualizer={rowVirtualizer}
 									trashRow={trashRow}
 									createRow={createRow}
+									onStartCreate={onStartCreate}
 									renameDraft={renameDraft}
 									onConfirmRename={onConfirmRename}
 									onCancelRename={onCancelRename}

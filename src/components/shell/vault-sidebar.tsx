@@ -33,6 +33,8 @@ import { notifyError } from "@/lib/core/notify";
 import type { PaperTag } from "@/lib/paper";
 import {
 	isPaperDirectory,
+	isPapersRoot,
+	PAPER_ATTACHMENTS_DIR,
 	paperDirFromPath,
 	resolvePapersParentDir,
 } from "@/lib/paper";
@@ -60,6 +62,7 @@ import {
 } from "@/lib/shell/ui-store";
 import {
 	joinVaultPath,
+	resolveCreateParent,
 	treeFindNode,
 	vaultDisplayName,
 	vaultRelativePath,
@@ -83,8 +86,9 @@ import {
 	startRenamePath,
 	trashPathsAndNotify,
 } from "@/lib/vault/actions";
+import { createContextFor, createKindsFor } from "@/lib/vault/create-menu";
 import { isRemoteVaultHandle } from "@/lib/vault/remote/remote-vault";
-import { loadDirChildren } from "@/lib/vault/store";
+import { loadDirChildren, type TreeCreateKind } from "@/lib/vault/store";
 import {
 	openPaper,
 	openPaperNotes,
@@ -179,6 +183,49 @@ export function VaultSidebar() {
 	}, [tree, vaultPath]);
 	const treeLoading = useVaultStore((s) => s.treeLoading);
 	const treeSelectedPath = useVaultStore((s) => s.treeSelectedPath);
+	const activeTab = useWorkspaceStore(
+		(s) => s.tabs.find((tab) => tab.id === s.activeTabId) ?? null,
+	);
+	// Header "+" mirrors the folder or active document: same product-area
+	// actions as the tree menu, and hidden when the area has nothing to create.
+	const createTarget = useMemo(() => {
+		if (!vaultPath) return { parent: null, kinds: [], paperBase: false };
+		const selected =
+			treeSelectedPath && treeFindNode(treeWithWriting, treeSelectedPath)
+				? treeSelectedPath
+				: null;
+		const activePath =
+			activeTab?.path && treeFindNode(treeWithWriting, activeTab.path)
+				? activeTab.path
+				: null;
+		const focusPath = selected ?? activePath;
+		if (!focusPath) return { parent: null, kinds: [], paperBase: false };
+		const parent = resolveCreateParent(vaultPath, focusPath, treeWithWriting);
+		// The library root manages its own folders; don't offer tree create there.
+		if (isPapersRoot(parent)) {
+			return { parent, kinds: [], paperBase: false };
+		}
+		const baseNode = treeFindNode(treeWithWriting, parent);
+		const paperBase =
+			baseNode?.kind === "directory" &&
+			isPaperDirectory(baseNode.path, baseNode.children);
+		return {
+			parent,
+			kinds: createKindsFor(createContextFor(vaultPath, focusPath)),
+			paperBase: Boolean(paperBase),
+		};
+	}, [activeTab, vaultPath, treeSelectedPath, treeWithWriting]);
+	const onCreate = useCallback(
+		(kind: TreeCreateKind) => {
+			if (!vaultPath || !createTarget.parent) return;
+			const writeParent =
+				createTarget.paperBase && kind === "folder"
+					? joinVaultPath(createTarget.parent, PAPER_ATTACHMENTS_DIR)
+					: undefined;
+			startCreate(kind, createTarget.parent, writeParent);
+		},
+		[vaultPath, createTarget],
+	);
 	const paperFolders = useVaultStore((s) => s.paperFolders);
 	const createDraft = useVaultStore((s) => s.createDraft);
 	const renameDraft = useVaultStore((s) => s.renameDraft);
@@ -193,9 +240,6 @@ export function VaultSidebar() {
 	const hoveredPaperPath = useUiStore((s) => s.hoveredPaperPath);
 	const paperTreeLabelMode = useSettings((s) => s.paperTreeLabelMode);
 	const paperTreeSortMode = useSettings((s) => s.paperTreeSortMode);
-	const activeTab = useWorkspaceStore(
-		(s) => s.tabs.find((tab) => tab.id === s.activeTabId) ?? null,
-	);
 	const paperMeta = activeTab?.paperMeta ?? null;
 	const texProjectPath = useTexProject(
 		vaultPath,
@@ -270,6 +314,8 @@ export function VaultSidebar() {
 					}
 					lookupParentDir={lookupParentDir}
 					onLookupSubmit={onLookupSubmit}
+					onCreate={onCreate}
+					createKinds={createTarget.kinds}
 					onLookupBatchSubmit={onLookupBatchSubmit}
 					onImportBibliography={onImportBibliography}
 					onImportLocalPdf={onImportLocalPdf}

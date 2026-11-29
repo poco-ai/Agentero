@@ -13,6 +13,7 @@ import { useTranslation } from "react-i18next";
 import {
 	isPaperDirectory,
 	isPapersRoot,
+	PAPER_ATTACHMENTS_DIR,
 	type PaperMetadata,
 	paperNeedsAssetDownload,
 } from "@/lib/paper";
@@ -21,10 +22,12 @@ import { PLAZA_SOURCES, PLAZA_VIRTUAL_PATH } from "@/lib/plaza";
 import { getSettings, patchSettings } from "@/lib/settings/react-store";
 import {
 	type FileNode,
+	joinVaultPath,
 	resolveCreateParent,
 	vaultRelativePath,
 } from "@/lib/vault";
 import { isVaultAgentRoot } from "@/lib/vault/agent-tree";
+import { createContextFor } from "@/lib/vault/create-menu";
 import { normalizePathKey } from "@/lib/vault/path";
 import { openTexPdf } from "@/lib/workspace/actions";
 import {
@@ -44,6 +47,28 @@ import type {
 /** Virtual rows and `agentero:` pseudo paths have no OS location. */
 function hasLocalOsPath(path: string): boolean {
 	return Boolean(path) && !path.startsWith("agentero:");
+}
+
+/** Deepest paper directory that contains `path` (or is `path` itself). */
+function owningPaperDirectory(path: string, nodes: FileNode[]): string | null {
+	const target = normalizePathKey(path);
+	let best: string | null = null;
+	const walk = (list: FileNode[]) => {
+		for (const node of list) {
+			if (
+				node.kind === "directory" &&
+				isPaperDirectory(node.path, node.children)
+			) {
+				const key = normalizePathKey(node.path);
+				if (target === key || target.startsWith(`${key}/`)) {
+					if (!best || node.path.length > best.length) best = node.path;
+				}
+			}
+			if (node.children?.length) walk(node.children);
+		}
+	};
+	walk(nodes);
+	return best;
 }
 
 /**
@@ -142,7 +167,11 @@ export function useTreeContextMenu({
 	onEditPaperMeta?: (paperDir: string) => void;
 	/** Paper row: restart paper-reader even when already marked read (#958). */
 	onRereadPaper?: (paperNode: FileNode) => void | Promise<void>;
-	onStartCreate?: (kind: TreeCreateKind, parentPath: string) => void;
+	onStartCreate?: (
+		kind: TreeCreateKind,
+		parentPath: string,
+		writeParentPath?: string,
+	) => void;
 	onStartRename?: (path: string) => void;
 	onDeletePath?: (path: string) => void | Promise<void>;
 	onDeletePaths?: (paths: string[]) => void | Promise<void>;
@@ -215,6 +244,25 @@ export function useTreeContextMenu({
 		!cutPathKeys.has(targetKey) &&
 		!cutPaths.some((p) => targetKey.startsWith(`${pathKey(p)}/`));
 
+	// Creation target follows tree conventions: a folder creates inside itself,
+	// a file beside itself. The path's product area decides which create actions
+	// the menu offers; paper folders write under attachments/, which the paper
+	// row surfaces as its children.
+	const createParent =
+		vaultPath && hasLocalOsPath(menu.path)
+			? resolveCreateParent(vaultPath, menu.path, nodes)
+			: null;
+	const createContext = createContextFor(vaultPath, menu.path);
+	const owningPaper = hasLocalOsPath(menu.path)
+		? owningPaperDirectory(menu.path, nodes)
+		: null;
+	const folderWriteParent =
+		owningPaper &&
+		createParent &&
+		pathKey(createParent) === pathKey(owningPaper)
+			? joinVaultPath(owningPaper, PAPER_ATTACHMENTS_DIR)
+			: undefined;
+
 	const rootFace = menuNode ? vaultRootFace(vaultPath, menuNode.path) : null;
 	const skillLabel = skillLabels?.get(normalizePathKey(menu.path))?.name;
 	const menuNodeName = isVaultAgentRoot(vaultPath, menu.path)
@@ -235,6 +283,7 @@ export function useTreeContextMenu({
 		menuNodeName,
 		isPaperMenu,
 		isLibraryMenu,
+		createContext,
 		libraryExportBusy,
 		libraryRescanning,
 		citingScanBusy,
@@ -326,19 +375,31 @@ export function useTreeContextMenu({
 					}
 				: undefined,
 		onNewFile:
-			onStartCreate && vaultPath
+			onStartCreate && createParent
 				? () => {
-						const parent = resolveCreateParent(vaultPath, menu.path, nodes);
 						setMenu(null);
-						onStartCreate("file", parent);
+						onStartCreate("file", createParent);
+					}
+				: undefined,
+		onNewTable:
+			onStartCreate && createParent
+				? () => {
+						setMenu(null);
+						onStartCreate("table", createParent);
+					}
+				: undefined,
+		onNewExperiment:
+			onStartCreate && createParent
+				? () => {
+						setMenu(null);
+						onStartCreate("experiment", createParent);
 					}
 				: undefined,
 		onNewFolder:
-			onStartCreate && vaultPath
+			onStartCreate && createParent
 				? () => {
-						const parent = resolveCreateParent(vaultPath, menu.path, nodes);
 						setMenu(null);
-						onStartCreate("folder", parent);
+						onStartCreate("folder", createParent, folderWriteParent);
 					}
 				: undefined,
 		onCopyPath: () => copyPath(menu.path),

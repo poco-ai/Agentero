@@ -1,9 +1,13 @@
 import {
 	ArrowDownToLine,
 	Download,
+	FileText,
+	FlaskConical,
+	FolderPlus,
 	Loader2,
 	Radar,
 	RefreshCw,
+	Table2,
 	Trash2,
 } from "lucide-react";
 import { type RefObject, useEffect } from "react";
@@ -28,7 +32,8 @@ import {
 } from "@/lib/shell/commands/menu-contributions";
 import { formatShortcutById } from "@/lib/shell/shortcuts";
 import { vaultRelativePath } from "@/lib/vault";
-import type { TreeContextMenu } from "./types";
+import { type CreateContext, createKindsFor } from "@/lib/vault/create-menu";
+import type { TreeContextMenu, TreeCreateKind } from "./types";
 
 function fileTreeItemContext(
 	vaultPath: string | null,
@@ -79,6 +84,8 @@ export type TreeContextMenuPortalProps = {
 	isPaperMenu: boolean;
 	/** `papers/` root: prepend the library actions to the folder menu. */
 	isLibraryMenu: boolean;
+	/** Product area the create actions land in; decides which actions exist. */
+	createContext?: CreateContext;
 	libraryExportBusy: boolean;
 	citingScanBusy: boolean;
 	libraryRescanning?: boolean;
@@ -106,6 +113,8 @@ export type TreeContextMenuPortalProps = {
 	/** Add the right-clicked file/paper to the Agent chat as a context chip. */
 	onAddToChat?: () => void;
 	onNewFile?: () => void;
+	onNewTable?: () => void;
+	onNewExperiment?: () => void;
 	onNewFolder?: () => void;
 	onCopyPath?: () => void;
 	onCut?: () => void;
@@ -125,6 +134,7 @@ export function TreeContextMenuPortal({
 	menuNodeName,
 	isPaperMenu,
 	isLibraryMenu,
+	createContext,
 	libraryExportBusy,
 	citingScanBusy,
 	libraryRescanning,
@@ -143,6 +153,8 @@ export function TreeContextMenuPortal({
 	onRereadPaper,
 	onAddToChat,
 	onNewFile,
+	onNewTable,
+	onNewExperiment,
 	onNewFolder,
 	onCopyPath,
 	onCut,
@@ -212,15 +224,47 @@ export function TreeContextMenuPortal({
 	const deleteShortcut = formatShortcutById("deleteTreeItem");
 	const cutShortcut = formatShortcutById("cutTreeItem");
 	const pasteShortcut = formatShortcutById("pasteTreeItem");
+	// Create actions follow the folder the new item lands in; each product area
+	// only offers its own actions. Paper rows can create notes and folders
+	// (folders land under the paper's attachments/).
+	const createHandlers: Record<TreeCreateKind, (() => void) | undefined> = {
+		file: onNewFile,
+		table: onNewTable,
+		experiment: onNewExperiment,
+		folder: onNewFolder,
+	};
+	const createItems =
+		menuCount === 1
+			? createKindsFor(createContext ?? null).flatMap((kind) => {
+					const onClick = createHandlers[kind];
+					if (!onClick) return [];
+					const Icon =
+						kind === "table"
+							? Table2
+							: kind === "experiment"
+								? FlaskConical
+								: kind === "folder"
+									? FolderPlus
+									: FileText;
+					const label =
+						kind === "table"
+							? t("newTableLabel")
+							: kind === "experiment"
+								? t("newExperimentLabel")
+								: kind === "folder"
+									? t("fileTree.newFolder")
+									: t("newNoteLabel");
+					return [{ id: kind, label, Icon, onClick }];
+				})
+			: [];
 	// Top group: agent context + create/open. Bottom group: metadata, clipboard,
 	// move/rename, delete. Only split them when both sides have rows.
 	const hasTopActions =
 		menuCount === 1 &&
 		(Boolean(onAddToChat) ||
-			Boolean(onNewFile) ||
+			createItems.length > 0 ||
 			Boolean(onOpenTexPdf) ||
-			(isPaperMenu && Boolean(onOpenNotes)) ||
-			(!isPaperMenu && Boolean(onNewFolder)));
+			(isPaperMenu && Boolean(onOpenNotes)));
 	const hasBottomActions =
 		(menuCount === 1 && isPaperMenu && Boolean(onEditMeta)) ||
 		Boolean(onCopyPath) ||
@@ -342,16 +386,12 @@ export function TreeContextMenuPortal({
 							<span>{t("fileTree.addToChat")}</span>
 						</FloatingMenuItem>
 					) : null}
-					{menuCount === 1 && onNewFile ? (
-						<FloatingMenuItem onClick={onNewFile}>
-							<span>{t("fileTree.newFile")}</span>
+					{createItems.map(({ id, label, Icon, onClick }) => (
+						<FloatingMenuItem key={id} onClick={onClick}>
+							<Icon className="size-3.5 shrink-0" aria-hidden />
+							<span>{label}</span>
 						</FloatingMenuItem>
-					) : null}
-					{menuCount === 1 && onNewFolder && !isPaperMenu ? (
-						<FloatingMenuItem onClick={onNewFolder}>
-							<span>{t("fileTree.newFolder")}</span>
-						</FloatingMenuItem>
-					) : null}
+					))}
 					{menuCount === 1 && isPaperMenu && onOpenNotes ? (
 						<FloatingMenuItem onClick={onOpenNotes}>
 							<span>{t("fileTree.openNotes")}</span>

@@ -27,6 +27,7 @@ import type { TexCompileActions } from "./hooks/use-tex-compile";
 import { pathKey } from "./tree-helpers";
 import { TreeRenameInput } from "./tree-inputs";
 import {
+	EmptyCreateRow,
 	NodeTreeRow,
 	PaperTreeRow,
 	PlazaRow,
@@ -34,7 +35,7 @@ import {
 	treeRowIndentStyle,
 	ZoteroCollectionReferenceRow,
 } from "./tree-rows";
-import type { FlatRow, TreeRenameDraft } from "./types";
+import type { FlatRow, TreeCreateKind, TreeRenameDraft } from "./types";
 
 type RowContext = {
 	cutPathKeys: ReadonlySet<string>;
@@ -57,6 +58,12 @@ export type TreeRowsViewportProps = RowContext & {
 	rowVirtualizer: Virtualizer<HTMLDivElement, Element>;
 	trashRow: ReactNode;
 	createRow: ReactNode;
+	/** Start inline create for a hint row under an empty product folder. */
+	onStartCreate?: (
+		kind: TreeCreateKind,
+		parentPath: string,
+		writeParentPath?: string,
+	) => void;
 };
 
 function PaperLeafRow({
@@ -153,6 +160,15 @@ function renderRow(
 				path={row.path}
 				label={row.paper.title || row.paper.id}
 				depth={depth}
+			/>
+		);
+	}
+	if (row.kind === "createHint") {
+		return (
+			<EmptyCreateRow
+				kind={row.createKind}
+				depth={depth}
+				onStart={() => props.onStartCreate?.(row.createKind, row.parentPath)}
 			/>
 		);
 	}

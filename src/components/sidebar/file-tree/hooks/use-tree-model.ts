@@ -299,7 +299,25 @@ export function useTreeRows({
 				}
 				if (n.kind === "directory" && expanded.has(n.path)) {
 					const kids = visibleTreeChildren(n);
-					if (kids.length) walk(kids, depth + 1);
+					if (kids.length) {
+						walk(kids, depth + 1);
+					} else if (
+						!showDraft &&
+						!n.childrenPending &&
+						n.children?.length === 0
+					) {
+						// Empty product folder: offer the create action in place.
+						const face = vaultRootFace(vaultPath, n.path);
+						if (face === "data" || face === "notes") {
+							out.push({
+								key: `create-hint-${n.path}`,
+								kind: "createHint",
+								depth: depth + 1,
+								parentPath: n.path,
+								createKind: face === "data" ? "table" : "file",
+							});
+						}
+					}
 					for (const reference of zoteroCollectionReferences.get(n.path) ??
 						[]) {
 						out.push({

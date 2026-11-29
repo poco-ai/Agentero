@@ -1,11 +1,13 @@
 {
-	"newTableLabel": "新建科研表格",
+	"newTableLabel": "新建数据表",
+	"newNoteLabel": "新建笔记",
 	"newExperimentLabel": "新建实验记录",
 	"fileTree": {
 		"empty": "空文件夹",
+		"new": "新建",
 		"newFile": "新建文件",
 		"untitledNote": "未命名",
-		"untitledTable": "未命名表格",
+		"untitledTable": "未命名数据表",
 		"untitledExperiment": "未命名实验",
 		"deleteTableConfirm_one": "有 {{count}} 篇笔记嵌入了这张表。仍要删除吗？",
 		"deleteTableConfirm_other": "有 {{count}} 篇笔记嵌入了这张表。仍要删除吗？",

@@ -8,6 +8,11 @@ export type TreeCreateDraft = {
 	kind: TreeCreateKind;
 	/** Absolute path of the parent directory (vault root or folder). */
 	parentPath: string;
+	/**
+	 * Where the entry is actually written when it differs from the row that
+	 * hosts the inline input (paper folders create under `attachments/`).
+	 */
+	writeParentPath?: string;
 };
 
 export type TreeRenameDraft = {
@@ -30,6 +35,13 @@ export type FlatRow =
 			path: string;
 	  }
 	| { key: string; kind: "create"; depth: number }
+	| {
+			key: string;
+			kind: "createHint";
+			depth: number;
+			parentPath: string;
+			createKind: TreeCreateKind;
+	  }
 	| {
 			key: string;
 			kind: "node";

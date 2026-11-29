@@ -3,14 +3,17 @@ import {
 	Bot,
 	Database,
 	Download,
+	FileText,
 	Globe,
 	Library,
 	Link2,
 	Loader2,
 	Notebook,
 	NotebookPen,
+	Plus,
 	ScrollText,
 	Sparkles,
+	Table2,
 	Trash2,
 } from "lucide-react";
 import type { CSSProperties } from "react";
@@ -28,6 +31,7 @@ import {
 } from "@/components/sidebar/file-tree/file-tree-primitives";
 import { TreeRowActionButton } from "@/components/sidebar/tree-row-action-button";
 import {
+	FILE_TREE_ROW_STATE,
 	TREE_ROW_INDENT_STEP_PX,
 	TREE_ROW_INSET_PX,
 } from "@/components/sidebar/tree-row-styles";
@@ -66,6 +70,7 @@ import {
 	type VaultRootFace,
 	vaultRootFace,
 } from "./tree-helpers";
+import type { TreeCreateKind } from "./types";
 
 /** Content inset shared by every row: base padding plus one step per level. */
 export function treeRowIndentStyle(depth: number): CSSProperties {
@@ -438,6 +443,42 @@ function VaultRootIcon({ face }: { face: VaultRootFace }) {
 	const Icon =
 		face === "notes" ? Notebook : face === "thesis" ? ScrollText : Database;
 	return <Icon className="size-4 text-muted-foreground" aria-hidden />;
+}
+
+/**
+ * In-place create action under an empty product folder (`data` / `notes`).
+ * The folder itself explains how to fill it, instead of only offering text.
+ */
+export function EmptyCreateRow({
+	kind,
+	depth,
+	onStart,
+}: {
+	kind: TreeCreateKind;
+	depth: number;
+	onStart: () => void;
+}) {
+	const { t } = useTranslation("sidebar");
+	const Icon = kind === "table" ? Table2 : FileText;
+	return (
+		<button
+			type="button"
+			onClick={onStart}
+			style={treeRowIndentStyle(depth)}
+			className={cn(
+				"flex h-7 w-full items-center gap-1.5 rounded-md pr-4 text-left text-sm",
+				FILE_TREE_ROW_STATE,
+			)}
+		>
+			<span className="flex size-4 shrink-0 items-center justify-center">
+				<Plus className="size-3.5" aria-hidden />
+			</span>
+			<Icon className="size-4 shrink-0 opacity-80" aria-hidden />
+			<span className="min-w-0 flex-1 truncate">
+				{kind === "table" ? t("newTableLabel") : t("newNoteLabel")}
+			</span>
+		</button>
+	);
 }
 
 export function TrashRow() {

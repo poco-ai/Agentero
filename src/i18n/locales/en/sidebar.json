@@ -1,11 +1,13 @@
 {
-	"newTableLabel": "New research table",
+	"newTableLabel": "New data table",
+	"newNoteLabel": "New note",
 	"newExperimentLabel": "New experiment",
 	"fileTree": {
 		"empty": "Empty folder",
+		"new": "New",
 		"newFile": "New file",
 		"untitledNote": "Untitled",
-		"untitledTable": "Untitled table",
+		"untitledTable": "Untitled data table",
 		"untitledExperiment": "Untitled experiment",
 		"deleteTableConfirm_one": "This table is embedded in {{count}} note. Delete it?",
 		"deleteTableConfirm_other": "This table is embedded in {{count}} notes. Delete it?",
