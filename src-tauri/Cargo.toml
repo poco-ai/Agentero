@@ -147,6 +147,7 @@ tauri-plugin-window-state = { version = "2", optional = true }
 posthog-rs = { version = "0.23", default-features = false, optional = true }
 
 [target.'cfg(target_os = "ios")'.dependencies]
+apple-native-keyring-store = { version = "1", features = ["protected"] }
 security-framework = "3.7"
 security-framework-sys = "2.17"
 

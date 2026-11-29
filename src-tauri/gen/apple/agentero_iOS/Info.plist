@@ -15,7 +15,7 @@
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
-	<string>0.3.2</string>
+	<string>0.19.2</string>
 	<key>CFBundleURLTypes</key>
 	<array>
 		<dict>
@@ -28,7 +28,7 @@
 		</dict>
 	</array>
 	<key>CFBundleVersion</key>
-	<string>0.3.2.2607301842</string>
+	<string>0.19.2</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>NSCameraUsageDescription</key>
@@ -57,5 +57,7 @@
 	<false/>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Agentero uses the local network to connect to its development server.</string>
+	<key>NSAppleEventsUsageDescription</key>
+	<string>Agentero inserts and refreshes citations in Microsoft Word when you use the Word integration.</string>
 </dict>
 </plist>

@@ -39,7 +39,7 @@ use tokio::sync::{mpsc, oneshot, watch};
 const PAIRING_TIMEOUT: Duration = Duration::from_secs(300);
 const RECONNECT_DELAY: Duration = Duration::from_secs(2);
 const MAX_BRIDGE_READ_BYTES: usize = 256 * 1024;
-const FORWARDED_AGENT_EVENTS: [&str; 8] = [
+const FORWARDED_AGENT_EVENTS: [&str; 10] = [
     "agent:stream",
     "agent:completed",
     "agent:failed",
@@ -48,6 +48,8 @@ const FORWARDED_AGENT_EVENTS: [&str; 8] = [
     "agent:usage",
     "agent:status",
     "agent:permission-request",
+    "agent:ask-user-request",
+    "agent:elicitation-request",
 ];
 
 struct ForwardedAgentEvent {
@@ -873,6 +875,82 @@ async fn dispatch_rpc(
             }
             let args: Params = serde_json::from_value(params)?;
             to_value(papers::set_tags(vault_root, &args.path, &args.tags)?)
+        }
+        "translate_text" => {
+            let mut args: crate::features::translate::TranslateTextArgs =
+                serde_json::from_value(params)?;
+            if args.provider.trim().is_empty() || args.provider.eq_ignore_ascii_case("default") {
+                let store = app.state::<crate::features::system::settings::AppSettingsStore>();
+                if let Ok(settings) = store.get() {
+                    let configured = settings.settings.translate.provider.trim();
+                    let resolved = if configured.is_empty()
+                        || configured.eq_ignore_ascii_case("agent")
+                        || configured.eq_ignore_ascii_case("agentero")
+                    {
+                        "google".to_string()
+                    } else {
+                        configured.to_string()
+                    };
+                    if let Some(cfg) = settings.settings.translate.provider_configs.get(&resolved) {
+                        if args.base_url.is_none() && !cfg.base_url.trim().is_empty() {
+                            args.base_url = Some(cfg.base_url.clone());
+                        }
+                        if args.model.is_none() && !cfg.model.trim().is_empty() {
+                            args.model = Some(cfg.model.clone());
+                        }
+                        if args.extra_request_body.is_none()
+                            && !cfg.extra_request_body.trim().is_empty()
+                        {
+                            args.extra_request_body = Some(cfg.extra_request_body.clone());
+                        }
+                    }
+                    args.provider = resolved;
+                } else {
+                    args.provider = "google".to_string();
+                }
+            }
+            let res = crate::features::translate::commands::translate_text(app.clone(), args).await;
+            if res.ok {
+                res.data
+                    .map(to_value)
+                    .transpose()?
+                    .ok_or_else(|| AppError::message("translate_text returned no data"))
+            } else {
+                Err(AppError::message(
+                    res.error
+                        .map(|e| e.message)
+                        .unwrap_or_else(|| "translate_text failed".to_string()),
+                ))
+            }
+        }
+        "recommend_arxiv_last" => {
+            let result = crate::features::paper::discovery::recommend::last_result(vault_root)?;
+            to_value(result)
+        }
+        "recommend_arxiv" => {
+            #[derive(Deserialize, Default)]
+            #[serde(rename_all = "camelCase")]
+            struct Params {
+                #[serde(default)]
+                categories: Option<Vec<String>>,
+                #[serde(default)]
+                top_n: Option<usize>,
+                #[serde(default)]
+                force: bool,
+            }
+            let args: Params = serde_json::from_value(params).unwrap_or_default();
+            let embedding = app
+                .state::<crate::features::system::settings::AppSettingsStore>()
+                .embedding_config();
+            let result = crate::features::paper::discovery::recommend::recommend(
+                vault_root,
+                args.categories,
+                args.top_n,
+                args.force,
+                embedding,
+            )
+            .await?;
+            to_value(result)
         }
         _ => Err(AppError::message("Bridge RPC method is not allowed")),
     }
