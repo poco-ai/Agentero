@@ -1,4 +1,11 @@
-import { BookOpen, Check, ChevronDown, FileText, History } from "lucide-react";
+import {
+	BookOpen,
+	Check,
+	ChevronDown,
+	FileText,
+	History,
+	SquarePen,
+} from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type { MobileReaderMode } from "@/components/mobile/types";
 import { Button } from "@/components/ui/button";
@@ -25,7 +32,7 @@ export function MobileReaderModeToggle({
 }) {
 	const { t } = useTranslation("mobile");
 	return (
-		<div className="flex shrink-0 rounded-lg border bg-muted p-0.5">
+		<div className="flex shrink-0 rounded-xl border bg-muted/70 p-0.5 md:hidden">
 			{MODES.map(({ id, icon: Icon }) => (
 				<button
 					key={id}
@@ -34,8 +41,10 @@ export function MobileReaderModeToggle({
 					aria-pressed={mode === id}
 					onClick={() => onChange(id)}
 					className={cn(
-						"grid size-9 place-items-center rounded-md",
-						mode === id && "bg-background shadow-raised",
+						"grid size-8 place-items-center rounded-lg transition-all duration-150 active:scale-95",
+						mode === id
+							? "bg-background text-foreground shadow-sm"
+							: "text-muted-foreground",
 					)}
 				>
 					<Icon className="size-4" />
@@ -50,12 +59,14 @@ export function MobileAgentToolbar({
 	loading,
 	selectedAgentId,
 	onSelectAgent,
+	onNewChat,
 	onOpenHistory,
 }: {
 	agents: AgentDescriptor[];
 	loading: boolean;
 	selectedAgentId: string | null;
 	onSelectAgent: (agentId: string) => void;
+	onNewChat?: () => void;
 	onOpenHistory: () => void;
 }) {
 	const { t } = useTranslation("mobile");
@@ -68,14 +79,14 @@ export function MobileAgentToolbar({
 						type="button"
 						variant="outline"
 						size="sm"
-						className="h-9 min-w-0 max-w-[min(48vw,12rem)] justify-between gap-1.5 rounded-lg px-2.5"
+						className="h-9 min-w-0 max-w-[min(42vw,11rem)] justify-between gap-1.5 rounded-xl px-2.5"
 						aria-label={t("agent.switchBackend")}
 						title={t("agent.switchBackend")}
 					>
 						<span className="truncate">
 							{selectedAgent?.name ?? t("agent.defaultBackend")}
 						</span>
-						<ChevronDown className="size-4 shrink-0 text-muted-foreground" />
+						<ChevronDown className="size-3.5 shrink-0 text-muted-foreground" />
 					</Button>
 				</DropdownMenuTrigger>
 				<DropdownMenuContent align="end" className="w-56">
@@ -96,10 +107,23 @@ export function MobileAgentToolbar({
 					))}
 				</DropdownMenuContent>
 			</DropdownMenu>
+			{onNewChat ? (
+				<Button
+					type="button"
+					variant="ghost"
+					size="icon-sm"
+					className="size-9 rounded-xl"
+					aria-label={t("agent.newChat")}
+					onClick={onNewChat}
+				>
+					<SquarePen className="size-4" />
+				</Button>
+			) : null}
 			<Button
 				type="button"
 				variant="ghost"
 				size="icon-sm"
+				className="size-9 rounded-xl"
 				aria-label={t("agent.history")}
 				onClick={onOpenHistory}
 			>

@@ -4,6 +4,7 @@ import {
 	appendStreamChunk,
 	appendUserLine,
 	completeStream,
+	upsertToolCall,
 } from "@/components/mobile/chat-lines";
 import type { AgentLine } from "@/components/mobile/types";
 
@@ -72,5 +73,29 @@ describe("appendUserLine / appendAssistantLine", () => {
 			"assistant",
 		]);
 		expect(withAssistant[1]?.text).toBe("answer");
+	});
+});
+
+describe("upsertToolCall", () => {
+	it("opens a streaming assistant line and updates tool status in place", () => {
+		const started = upsertToolCall([], {
+			toolCallId: "t1",
+			title: "Read paper",
+			status: "in_progress",
+		});
+		expect(started).toHaveLength(1);
+		expect(started[0]?.streaming).toBe(true);
+		expect(started[0]?.tools).toHaveLength(1);
+
+		const done = upsertToolCall(started, {
+			toolCallId: "t1",
+			title: "Read paper",
+			status: "completed",
+			content: "Page 1 text",
+		});
+		expect(done).toHaveLength(1);
+		expect(done[0]?.tools).toHaveLength(1);
+		expect(done[0]?.tools?.[0]?.status).toBe("completed");
+		expect(done[0]?.tools?.[0]?.content).toBe("Page 1 text");
 	});
 });

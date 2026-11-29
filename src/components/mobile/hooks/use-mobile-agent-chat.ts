@@ -5,15 +5,20 @@ import {
 	appendStreamChunk,
 	appendUserLine,
 	completeStream,
+	upsertToolCall,
 } from "@/components/mobile/chat-lines";
 import type {
 	AcpLoadSessionResult,
+	AgentAskUserRequest,
 	AgentFailedEvent,
 	AgentLine,
 	AgentPermissionRequest,
+	AgentPlanEntry,
+	AgentPlanEvent,
 	AgentResultEvent,
 	AgentStatusEvent,
 	AgentStreamEvent,
+	AgentToolEvent,
 	AgentTurnPhase,
 } from "@/components/mobile/types";
 import { bridgeRpc, listenBridgeEvent } from "@/lib/bridge/client";
@@ -21,8 +26,9 @@ import { toSafeDisposer } from "@/lib/core/tauri-events";
 
 /**
  * Chat state machine for the mobile agent page: subscribes to the bridged
- * agent events of the current session, restores the timeline on launch and
- * when returning to the foreground, and submits new prompts.
+ * agent events of the current session (stream, tools, plan, status, permission,
+ * ask-user), restores the timeline on launch and foreground, supports stopping
+ * in-flight turns, and continues multi-turn sessions via `sessionId`.
  */
 export function useMobileAgentChat({
 	agentId,
@@ -40,11 +46,15 @@ export function useMobileAgentChat({
 	const [permission, setPermission] = useState<AgentPermissionRequest | null>(
 		null,
 	);
+	const [askUser, setAskUser] = useState<AgentAskUserRequest | null>(null);
+	const [plan, setPlan] = useState<AgentPlanEntry[]>([]);
 	/** Loading phase of the in-flight turn (label under the sending state). */
 	const [phase, setPhase] = useState<AgentStatusEvent | null>(null);
 	const sessionRef = useRef<string | null>(sessionId);
 	const pendingPermissionRef = useRef<AgentPermissionRequest | null>(null);
 	pendingPermissionRef.current = permission;
+	const pendingAskUserRef = useRef<AgentAskUserRequest | null>(null);
+	pendingAskUserRef.current = askUser;
 
 	const restore = useCallback(
 		async (target: string) => {
@@ -75,6 +85,20 @@ export function useMobileAgentChat({
 		[agentId, onSessionId],
 	);
 
+	// Sync external session switches (e.g. handoff from PDF Ask sheet)
+	useEffect(() => {
+		if (sessionId && sessionId !== sessionRef.current) {
+			sessionRef.current = sessionId;
+			void restore(sessionId);
+		} else if (!sessionId && sessionRef.current) {
+			sessionRef.current = null;
+			setLines([]);
+			setPlan([]);
+			setSending(false);
+			setPhase(null);
+		}
+	}, [restore, sessionId]);
+
 	useEffect(() => {
 		if (sessionRef.current) void restore(sessionRef.current);
 	}, [restore]);
@@ -82,11 +106,11 @@ export function useMobileAgentChat({
 	useEffect(() => {
 		const onVisible = () => {
 			if (document.visibilityState !== "visible") return;
-			if (sessionRef.current) void restore(sessionRef.current);
+			if (sessionRef.current && !sending) void restore(sessionRef.current);
 		};
 		document.addEventListener("visibilitychange", onVisible);
 		return () => document.removeEventListener("visibilitychange", onVisible);
-	}, [restore]);
+	}, [restore, sending]);
 
 	useEffect(() => {
 		let active = true;
@@ -96,6 +120,27 @@ export function useMobileAgentChat({
 					if (!active || event.sessionId !== sessionRef.current) return;
 					setPhase(null);
 					setLines((current) => appendStreamChunk(current, event.chunk));
+				}),
+			),
+			toSafeDisposer(
+				listenBridgeEvent<AgentToolEvent>("agent:tool", (event) => {
+					if (!active || event.sessionId !== sessionRef.current) return;
+					setPhase(null);
+					setLines((current) =>
+						upsertToolCall(current, {
+							toolCallId: event.toolCallId,
+							title: event.title,
+							kind: event.kind,
+							status: event.status,
+							content: event.content,
+						}),
+					);
+				}),
+			),
+			toSafeDisposer(
+				listenBridgeEvent<AgentPlanEvent>("agent:plan", (event) => {
+					if (!active || event.sessionId !== sessionRef.current) return;
+					setPlan(event.entries ?? []);
 				}),
 			),
 			toSafeDisposer(
@@ -138,6 +183,15 @@ export function useMobileAgentChat({
 					},
 				),
 			),
+			toSafeDisposer(
+				listenBridgeEvent<AgentAskUserRequest>(
+					"agent:ask-user-request",
+					(event) => {
+						if (!active || event.sessionId !== sessionRef.current) return;
+						setAskUser(event);
+					},
+				),
+			),
 		];
 		return () => {
 			active = false;
@@ -149,16 +203,38 @@ export function useMobileAgentChat({
 					optionId: null,
 				});
 			}
+			const pendingAsk = pendingAskUserRef.current;
+			if (pendingAsk) {
+				void bridgeRpc("agent_respond_ask_user", {
+					requestId: pendingAsk.requestId,
+					cancelled: true,
+					answers: {},
+				});
+			}
 		};
 	}, [t]);
+
+	const stop = useCallback(() => {
+		const current = sessionRef.current;
+		setSending(false);
+		setPhase(null);
+		setLines((prev) => completeStream(prev, ""));
+		if (current) {
+			void bridgeRpc("agent_cancel_run", { sessionId: current }).catch(
+				() => undefined,
+			);
+		}
+	}, []);
 
 	const clearSession = useCallback(() => {
 		const current = sessionRef.current;
 		sessionRef.current = null;
 		setLines([]);
+		setPlan([]);
 		setSending(false);
 		setPhase(null);
 		setPermission(null);
+		setAskUser(null);
 		onSessionId(null);
 		if (current) {
 			void bridgeRpc("agent_cancel_run", { sessionId: current }).catch(
@@ -177,6 +253,20 @@ export function useMobileAgentChat({
 		});
 	}, []);
 
+	const respondToAskUser = useCallback(
+		(answers: Record<string, string> | null) => {
+			const pending = pendingAskUserRef.current;
+			if (!pending) return;
+			setAskUser(null);
+			void bridgeRpc("agent_respond_ask_user", {
+				requestId: pending.requestId,
+				cancelled: answers === null,
+				answers: answers ?? {},
+			});
+		},
+		[],
+	);
+
 	const send = useCallback(
 		async (value: string) => {
 			const next = value.trim();
@@ -189,6 +279,7 @@ export function useMobileAgentChat({
 					"agent_run_once",
 					{
 						agentId: agentId ?? undefined,
+						sessionId: sessionRef.current ?? undefined,
 						prompt: next,
 						permissionMode: "ask",
 					},
@@ -211,13 +302,17 @@ export function useMobileAgentChat({
 
 	return {
 		lines,
+		plan,
 		sending,
 		restoring,
 		permission,
+		askUser,
 		phase,
 		restore,
 		send,
+		stop,
 		clearSession,
 		respondToPermission,
+		respondToAskUser,
 	};
 }

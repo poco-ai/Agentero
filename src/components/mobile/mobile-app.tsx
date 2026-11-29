@@ -1,4 +1,4 @@
-import { ArrowLeft, Search } from "lucide-react";
+import { ArrowLeft } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import agenteroLogo from "@/assets/agentero-logo.svg";
@@ -7,10 +7,7 @@ import { useMobileAgents } from "@/components/mobile/hooks/use-mobile-agents";
 import { useMobilePapers } from "@/components/mobile/hooks/use-mobile-papers";
 import { usePairOfferLinks } from "@/components/mobile/hooks/use-pair-offer-links";
 import { MobileAgentPage } from "@/components/mobile/mobile-agent-page";
-import {
-	EdgeSwipeBack,
-	useHorizontalSwipe,
-} from "@/components/mobile/mobile-gestures";
+import { EdgeSwipeBack } from "@/components/mobile/mobile-gestures";
 import { MobileHeader } from "@/components/mobile/mobile-header";
 import {
 	MobileAgentToolbar,
@@ -20,11 +17,39 @@ import { MobileLibraryPage } from "@/components/mobile/mobile-library-page";
 import { MobileNav, type MobileTab } from "@/components/mobile/mobile-nav";
 import { MobilePairing } from "@/components/mobile/mobile-pairing";
 import { MobileReaderPage } from "@/components/mobile/mobile-reader-page";
+import { MobileRecommendPage } from "@/components/mobile/mobile-recommend-page";
 import { MobileSidebar } from "@/components/mobile/mobile-sidebar";
-import type { MobileReaderMode } from "@/components/mobile/types";
+import type { MobileRecommendationItem } from "@/components/mobile/recommend/types";
+import { useMobileRecommend } from "@/components/mobile/recommend/use-mobile-recommend";
+import type {
+	MobileAgentHandoff,
+	MobileReaderMode,
+} from "@/components/mobile/types";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import { cn } from "@/lib/core/utils";
 import type { PaperMetadata } from "@/lib/paper/types";
+
+function recommendationToPaper(item: MobileRecommendationItem): PaperMetadata {
+	return {
+		path: "",
+		id: `rec:${item.id}`,
+		type: item.source === "desktop-arxiv" ? "arxiv" : "pdf",
+		title: item.title,
+		authors: item.authors,
+		year: item.publishedAt
+			? Number(item.publishedAt.slice(0, 4)) || undefined
+			: undefined,
+		abstract: item.summary,
+		tags: [],
+		status: "completed",
+		is_read: false,
+		added_at: item.publishedAt ?? "",
+		updated_at: item.publishedAt ?? "",
+		pdf_url: item.pdfUrl ?? null,
+		source_url: item.externalUrl ?? null,
+		arxiv_id: item.source === "desktop-arxiv" ? item.id : null,
+	};
+}
 
 export default function MobileApp() {
 	const { t } = useTranslation("mobile");
@@ -37,17 +62,28 @@ export default function MobileApp() {
 		null,
 	);
 	const [readerMode, setReaderMode] = useState<MobileReaderMode>("pdf");
+	const [readerChromeVisible, setReaderChromeVisible] = useState(true);
 	const [agentSessionId, setAgentSessionId] = useState<string | null>(null);
+	const [agentHandoff, setAgentHandoff] = useState<MobileAgentHandoff | null>(
+		null,
+	);
 	const [historyOpen, setHistoryOpen] = useState(false);
 
 	const { status, setStatus, pairPending } = useBridgeStatus();
 	const paired = status.paired;
 	const connected = status.connected;
-	const { papers, loading: papersLoading } = useMobilePapers({
+
+	const {
+		papers,
+		loading: papersLoading,
+		refresh: refreshPapers,
+		togglePaperRead,
+	} = useMobilePapers({
 		paired,
 		connected,
-		libraryVisible: tab === "library",
+		libraryVisible: tab === "library" && !selectedPaper,
 	});
+
 	const {
 		agents,
 		loading: agentsLoading,
@@ -57,7 +93,13 @@ export default function MobileApp() {
 	} = useMobileAgents({
 		paired,
 		connected,
-		agentVisible: tab === "agent",
+		agentVisible: tab === "agent" || selectedPaper !== null,
+	});
+
+	const recommend = useMobileRecommend({
+		paired,
+		connected,
+		visible: tab === "discover",
 	});
 
 	const acceptPairOffer = useCallback((offerUrl: string) => {
@@ -70,11 +112,19 @@ export default function MobileApp() {
 		if (paired) return;
 		setSelectedPaper(null);
 		setAgentSessionId(null);
+		setAgentHandoff(null);
 	}, [paired]);
+
+	const openPaper = useCallback((paper: PaperMetadata) => {
+		setSelectedPaper(paper);
+		setReaderMode("pdf");
+		setReaderChromeVisible(true);
+	}, []);
 
 	const closeReader = useCallback(() => {
 		setSelectedPaper(null);
 		setReaderMode("pdf");
+		setReaderChromeVisible(true);
 	}, []);
 
 	const handleSelectAgent = useCallback(
@@ -86,24 +136,33 @@ export default function MobileApp() {
 		[selectedAgentId, selectAgent],
 	);
 
-	const swipeHandlers = useHorizontalSwipe(
-		({ dx, dy, fromEdge, durationMs }) => {
-			if (sidebarOpen || selectedPaper) return;
-			if (durationMs > 500 || Math.abs(dy) > 60) return;
-			const horizontal = Math.abs(dx) > Math.abs(dy) * 1.25;
-			if (!horizontal) return;
-			if (dx > 60 && fromEdge) {
-				setSidebarOpen(true);
-				return;
-			}
-			if (dx < -60 && tab === "library") {
-				setTab("agent");
-				return;
-			}
-			if (dx > 60 && tab === "agent") {
-				setTab("library");
-			}
+	const handleNewAgentChat = useCallback(() => {
+		setAgentSessionId(null);
+		setAgentHandoff(null);
+	}, []);
+
+	const handleContinueInAgent = useCallback((handoff: MobileAgentHandoff) => {
+		setSelectedPaper(null);
+		setReaderMode("pdf");
+		setReaderChromeVisible(true);
+		setAgentHandoff(handoff);
+		if (handoff.sessionId) {
+			setAgentSessionId(handoff.sessionId);
+		}
+		setTab("agent");
+	}, []);
+
+	const handleAskRecommendedPaper = useCallback(
+		(item: MobileRecommendationItem) => {
+			setAgentSessionId(null);
+			setAgentHandoff({
+				id: String(Date.now()),
+				paperTitle: item.title,
+				prompt: `Please summarize the key contributions, methodology, and potential impact of this paper:\n\nTitle: ${item.title}\nAuthors: ${item.authors.join(", ")}\nAbstract: ${item.summary}`,
+			});
+			setTab("agent");
 		},
+		[],
 	);
 
 	if (!paired || pairingRequested) {
@@ -121,22 +180,33 @@ export default function MobileApp() {
 		);
 	}
 
-	const inReader = tab === "library" && selectedPaper !== null;
+	const inReader = selectedPaper !== null;
+	const showHeader = !inReader || readerMode === "notes" || readerChromeVisible;
 
 	return (
-		<div
-			className="mobile-shell flex h-dvh min-h-0 overflow-hidden bg-background text-foreground"
-			{...swipeHandlers}
-		>
+		<div className="mobile-shell flex h-dvh min-h-0 overflow-hidden bg-background text-foreground">
+			{/* Tablet / landscape left rail */}
 			<aside className="hidden w-20 shrink-0 flex-col items-center border-r bg-muted/25 py-6 md:flex">
-				<MobileBrand />
+				<button
+					type="button"
+					aria-label={t("settings.menu")}
+					onClick={() => setSidebarOpen(true)}
+					className="rounded-xl p-1 transition-transform active:scale-95"
+				>
+					<MobileBrand />
+				</button>
 				<MobileNav
 					tab={tab}
-					onTab={setTab}
+					onTab={(next) => {
+						if (inReader) closeReader();
+						setTab(next);
+					}}
+					variant="rail"
 					agentTemplate={selectedAgent?.template}
 				/>
 			</aside>
-			<main className="relative flex min-h-0 min-w-0 flex-1 flex-col">
+
+			<main className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
 				<MobileHeader
 					title={inReader ? selectedPaper.title : t(`tabs.${tab}`)}
 					status={status}
@@ -146,13 +216,19 @@ export default function MobileApp() {
 					brand={<MobileBrand />}
 					brandButtonLabel={t("settings.menu")}
 					onBrandClick={() => setSidebarOpen(true)}
-					showBrand={!selectedPaper}
+					showBrand={!inReader}
+					className={cn(
+						inReader && "transition-all duration-200 ease-out",
+						!showHeader &&
+							"pointer-events-none -translate-y-full opacity-0 absolute inset-x-0 top-0",
+					)}
 					leading={
 						inReader ? (
 							<Button
 								type="button"
 								variant="ghost"
 								size="icon-sm"
+								className="size-9 rounded-xl"
 								aria-label={t("reader.back")}
 								onClick={closeReader}
 							>
@@ -164,48 +240,61 @@ export default function MobileApp() {
 						inReader ? (
 							<MobileReaderModeToggle
 								mode={readerMode}
-								onChange={setReaderMode}
+								onChange={(next) => {
+									setReaderMode(next);
+									setReaderChromeVisible(true);
+								}}
 							/>
-						) : tab === "library" ? (
-							<div className="relative w-[min(10rem,38vw)] shrink-0">
-								<Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
-								<Input
-									value={libraryQuery}
-									onChange={(event) => setLibraryQuery(event.target.value)}
-									placeholder={t("library.search")}
-									aria-label={t("library.search")}
-									className="h-10 w-full pl-8 text-base md:text-sm"
-								/>
-							</div>
-						) : (
+						) : tab === "agent" ? (
 							<MobileAgentToolbar
 								agents={agents}
 								loading={agentsLoading}
 								selectedAgentId={selectedAgentId}
 								onSelectAgent={handleSelectAgent}
+								onNewChat={handleNewAgentChat}
 								onOpenHistory={() => setHistoryOpen(true)}
 							/>
-						)
+						) : undefined
 					}
 				/>
-				<div className="h-16 shrink-0 md:hidden" aria-hidden="true" />
+
 				<div className="min-h-0 flex-1 overflow-hidden">
-					{tab === "library" ? (
-						selectedPaper ? (
-							<EdgeSwipeBack onBack={closeReader}>
-								<MobileReaderPage paper={selectedPaper} mode={readerMode} />
-							</EdgeSwipeBack>
-						) : (
-							<MobileLibraryPage
-								papers={papers}
-								loading={papersLoading}
-								selected={selectedPaper}
-								onSelect={setSelectedPaper}
-								query={libraryQuery}
+					{inReader ? (
+						<EdgeSwipeBack onBack={closeReader}>
+							<MobileReaderPage
+								paper={selectedPaper}
+								mode={readerMode}
+								connected={connected}
+								selectedAgentId={selectedAgentId}
+								chromeVisible={readerChromeVisible}
+								onChromeVisibilityChange={setReaderChromeVisible}
+								onContinueInAgent={handleContinueInAgent}
 							/>
-						)
-					) : null}
-					{tab === "agent" ? (
+						</EdgeSwipeBack>
+					) : tab === "library" ? (
+						<MobileLibraryPage
+							papers={papers}
+							loading={papersLoading}
+							selected={selectedPaper}
+							onSelect={openPaper}
+							onRefresh={() => void refreshPapers()}
+							onToggleRead={(paper) => void togglePaperRead(paper)}
+							query={libraryQuery}
+							onQueryChange={setLibraryQuery}
+						/>
+					) : tab === "discover" ? (
+						<MobileRecommendPage
+							items={recommend.items}
+							loading={recommend.loading}
+							error={recommend.error}
+							connected={connected}
+							config={recommend.config}
+							onUpdateConfig={recommend.updateConfig}
+							onRefresh={recommend.refresh}
+							onOpenPdf={(item) => openPaper(recommendationToPaper(item))}
+							onAskAgent={handleAskRecommendedPaper}
+						/>
+					) : (
 						<MobileAgentPage
 							key={selectedAgentId ?? "default"}
 							selectedAgentId={selectedAgentId}
@@ -213,10 +302,23 @@ export default function MobileApp() {
 							onSessionId={setAgentSessionId}
 							historyOpen={historyOpen}
 							onHistoryOpenChange={setHistoryOpen}
+							handoff={agentHandoff}
+							onClearHandoff={() => setAgentHandoff(null)}
 						/>
-					) : null}
+					)}
 				</div>
+
+				{/* Phone bottom tab bar (hidden inside full-screen PDF reader) */}
+				{!inReader ? (
+					<MobileNav
+						tab={tab}
+						onTab={setTab}
+						variant="bottom"
+						agentTemplate={selectedAgent?.template}
+					/>
+				) : null}
 			</main>
+
 			<MobileSidebar
 				open={sidebarOpen}
 				status={status}
@@ -232,5 +334,5 @@ export default function MobileApp() {
 }
 
 function MobileBrand() {
-	return <img src={agenteroLogo} alt="Agentero" className="size-8" />;
+	return <img src={agenteroLogo} alt="Agentero" className="size-7" />;
 }

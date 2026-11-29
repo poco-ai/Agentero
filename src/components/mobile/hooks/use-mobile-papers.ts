@@ -2,11 +2,12 @@ import { useCallback, useEffect, useState } from "react";
 import { bridgeRpc } from "@/lib/bridge/client";
 import type { PaperMetadata } from "@/lib/paper/types";
 
-const PAPERS_POLL_INTERVAL_MS = 10_000;
+const PAPERS_POLL_INTERVAL_MS = 15_000;
 
 /**
  * Keeps the paper list fresh over the bridge: fetch on connect, refresh when
- * the app becomes visible, and poll while the library tab is shown.
+ * the app becomes visible, poll while the library tab is shown, and allow
+ * optimistic read-status toggles synced back to the desktop catalog.
  */
 export function useMobilePapers({
 	paired,
@@ -32,6 +33,29 @@ export function useMobilePapers({
 			setLoading(false);
 		}
 	}, [connected, paired]);
+
+	const togglePaperRead = useCallback(async (paper: PaperMetadata) => {
+		if (!paper.path) return;
+		const nextRead = !paper.is_read;
+		setPapers((current) =>
+			current.map((item) =>
+				item.id === paper.id ? { ...item, is_read: nextRead } : item,
+			),
+		);
+		try {
+			await bridgeRpc("paper_set_is_read", {
+				path: paper.path,
+				isRead: nextRead,
+			});
+		} catch {
+			// Revert on failure
+			setPapers((current) =>
+				current.map((item) =>
+					item.id === paper.id ? { ...item, is_read: paper.is_read } : item,
+				),
+			);
+		}
+	}, []);
 
 	useEffect(() => {
 		if (!paired) {
@@ -60,5 +84,5 @@ export function useMobilePapers({
 		};
 	}, [libraryVisible, connected, paired, refresh]);
 
-	return { papers, loading };
+	return { papers, loading, refresh, togglePaperRead };
 }

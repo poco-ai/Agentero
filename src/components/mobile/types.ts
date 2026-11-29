@@ -1,10 +1,39 @@
 export type MobileReaderMode = "pdf" | "notes";
 
+export type AgentToolItem = {
+	toolCallId: string;
+	title: string;
+	kind?: string | null;
+	status: "pending" | "in_progress" | "completed" | "failed" | string;
+	content?: string | null;
+};
+
 export type AgentLine = {
 	id: string;
 	role: "assistant" | "user";
 	text: string;
 	streaming?: boolean;
+	tools?: AgentToolItem[];
+};
+
+export type AgentToolEvent = {
+	sessionId: string;
+	toolCallId: string;
+	title: string;
+	kind?: string | null;
+	status: string;
+	content?: string | null;
+};
+
+export type AgentPlanEntry = {
+	content: string;
+	status: string;
+	priority?: string | null;
+};
+
+export type AgentPlanEvent = {
+	sessionId: string;
+	entries: AgentPlanEntry[];
 };
 
 export type AgentPermissionOption = {
@@ -20,6 +49,24 @@ export type AgentPermissionRequest = {
 	paths: string[];
 	options: AgentPermissionOption[];
 	host?: string | null;
+};
+
+export type AgentAskUserOption = {
+	label: string;
+	description?: string | null;
+};
+
+export type AgentAskUserQuestion = {
+	question: string;
+	header?: string | null;
+	multiSelect?: boolean;
+	options: AgentAskUserOption[];
+};
+
+export type AgentAskUserRequest = {
+	requestId: string;
+	sessionId: string;
+	questions: AgentAskUserQuestion[];
 };
 
 export type AgentStreamEvent = {
@@ -74,4 +121,15 @@ export type AcpLoadSessionResult = {
 	sessionId: string;
 	title?: string;
 	lines: AcpHistoryLine[];
+};
+
+/** Context handoff from the mobile PDF reader or Discover feed into the Agent tab. */
+export type MobileAgentHandoff = {
+	id: string;
+	paperTitle?: string;
+	paperPath?: string | null;
+	pageNumber?: number;
+	quote?: string;
+	prompt?: string;
+	sessionId?: string | null;
 };
