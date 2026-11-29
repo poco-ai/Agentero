@@ -1,17 +1,8 @@
-import {
-	FlaskConical,
-	Loader2,
-	LogIn,
-	ShieldCheck,
-	ShieldX,
-} from "lucide-react";
+import { Loader2, LogIn, RefreshCw, ShieldCheck } from "lucide-react";
 import { useCallback, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ProbeDot } from "@/components/settings/provider-card";
-import {
-	SettingsGroup,
-	SettingsRow,
-} from "@/components/settings/settings-layout";
+import { SettingsRow } from "@/components/settings/settings-layout";
 import { Button } from "@/components/ui/button";
 import {
 	commands,
@@ -28,6 +19,7 @@ import {
 	loadSettings,
 	saveSettingsAsync,
 } from "@/lib/settings";
+import type { ProbeStatus } from "@/lib/ui/probe-status";
 
 const CARSI_LABEL_KEYS = {
 	carsiAcm: "general.institutionProxy.carsiPresets.carsiAcm",
@@ -35,8 +27,6 @@ const CARSI_LABEL_KEYS = {
 	carsiSpringer: "general.institutionProxy.carsiPresets.carsiSpringer",
 	carsiElsevier: "general.institutionProxy.carsiPresets.carsiElsevier",
 } as const;
-
-import type { ProbeStatus } from "@/lib/ui/probe-status";
 
 type PublisherProbe = { status: ProbeStatus; message?: string };
 
@@ -57,9 +47,9 @@ function savedCarsiHosts(cookieRaw: string): Set<string> {
 }
 
 /**
- * CARSI publisher SSO: sign in at each publisher, verify the saved per-host
- * session, and check whether the current network already has direct campus
- * access. The gateway/cookie fields stay in the shared institution-proxy row.
+ * CARSI publisher sessions. CARSI authenticates the reader at each publisher,
+ * so every publisher keeps its own cookie: signing in to ACM does not grant
+ * IEEE. Rows share the campus account but must be authorized one by one.
  */
 export function CarsiAccessBlock({ settings }: { settings: AppSettings }) {
 	const { t } = useTranslation("settings");
@@ -159,7 +149,10 @@ export function CarsiAccessBlock({ settings }: { settings: AppSettings }) {
 		: null;
 
 	return (
-		<SettingsGroup>
+		<>
+			<p className="border-b border-border/50 px-3.5 py-2.5 text-muted-foreground text-xs leading-relaxed">
+				{t("general.institutionProxy.carsiIntro")}
+			</p>
 			<SettingsRow
 				label={t("general.institutionProxy.detectLabel")}
 				description={detectSummary ?? t("general.institutionProxy.detectHint")}
@@ -172,13 +165,13 @@ export function CarsiAccessBlock({ settings }: { settings: AppSettings }) {
 								configured
 								label={`IEEE: ${detectResult.ieee.status}`}
 							/>
-							<span className="text-xs text-muted-foreground">IEEE</span>
+							<span className="text-muted-foreground text-xs">IEEE</span>
 							<ProbeDot
 								status={detectResult.acm.directOk ? "ok" : "fail"}
 								configured
 								label={`ACM: ${detectResult.acm.status}`}
 							/>
-							<span className="text-xs text-muted-foreground">ACM</span>
+							<span className="text-muted-foreground text-xs">ACM</span>
 						</>
 					) : null}
 					<Button
@@ -198,8 +191,24 @@ export function CarsiAccessBlock({ settings }: { settings: AppSettings }) {
 				</div>
 			</SettingsRow>
 			{CARSI_PUBLISHER_PRESETS.map((preset) => {
-				const probe = probes[preset.id];
 				const saved = savedHosts.has(preset.host);
+				const probe = probes[preset.id];
+				const status: ProbeStatus =
+					probe?.status === "ok"
+						? "ok"
+						: probe?.status === "fail"
+							? "fail"
+							: saved
+								? "ok"
+								: "idle";
+				const statusText =
+					probe?.status === "ok"
+						? t("general.institutionProxy.probeOk")
+						: probe?.status === "fail"
+							? t("general.institutionProxy.probeFail")
+							: saved
+								? t("general.institutionProxy.carsiSaved")
+								: t("general.institutionProxy.carsiNotSaved");
 				return (
 					<SettingsRow
 						key={preset.id}
@@ -207,24 +216,24 @@ export function CarsiAccessBlock({ settings }: { settings: AppSettings }) {
 						description={preset.host}
 					>
 						<div className="flex items-center gap-2">
-							{saved ? (
-								<ProbeDot
-									status="ok"
-									configured
-									label={t("general.institutionProxy.carsiSaved")}
-								/>
-							) : probe?.status === "fail" ? (
-								<ShieldX className="size-3.5 text-muted-foreground" />
-							) : null}
+							<ProbeDot
+								status={status}
+								configured={status !== "idle"}
+								label={statusText}
+							/>
+							<span className="w-20 text-right text-muted-foreground text-xs">
+								{statusText}
+							</span>
 							<Button
-								size="sm"
-								variant="outline"
-								className="h-8 gap-1.5 text-xs"
+								variant="ghost"
+								size="icon"
+								className="size-8"
+								title={t("general.institutionProxy.test")}
+								aria-label={t("general.institutionProxy.test")}
 								disabled={!isTauri() || busy}
 								onClick={() => void probePublisher(preset)}
 							>
-								<FlaskConical className="size-3.5" />
-								{t("general.institutionProxy.test")}
+								<RefreshCw className="size-3.5" />
 							</Button>
 							<Button
 								size="sm"
@@ -237,12 +246,16 @@ export function CarsiAccessBlock({ settings }: { settings: AppSettings }) {
 								) : (
 									<LogIn className="size-3.5" />
 								)}
-								{t("general.institutionProxy.login")}
+								{busyId === preset.id
+									? t("general.institutionProxy.testing")
+									: saved
+										? t("general.institutionProxy.carsiRelogin")
+										: t("general.institutionProxy.login")}
 							</Button>
 						</div>
 					</SettingsRow>
 				);
 			})}
-		</SettingsGroup>
+		</>
 	);
 }

@@ -201,7 +201,7 @@
 			"login": "打开登录",
 			"loginFailed": "无法打开机构登录页面",
 			"cookieExpired": "机构登录已失效，请重新打开网关登录，成功后会静默保存 Cookie。",
-			"typeLabel": "网关类型",
+			"typeLabel": "访问方式",
 			"typeAuto": "自动检测",
 			"typeEzproxy": "EZProxy（login?url=）",
 			"typeWengine": "WebVPN（wengine 路径式）",
@@ -229,7 +229,7 @@
 			},
 			"typeCarsi": "CARSI（出版社单点登录）",
 			"detectLabel": "校园访问检测",
-			"detectHint": "用不带已保存会话的隐身窗口分别探测 IEEE Xplore 与 ACM DL，判断当前网络是否已有直连权限。",
+			"detectHint": "不需要登录：用当前网络探测 IEEE Xplore 与 ACM DL，判断是否已有直连权限。",
 			"detectAction": "检测",
 			"detectDirectOk": "当前网络可直接访问，无需登录。",
 			"detectNeedsGateway": "当前网络至少有一家出版社需要通过 CARSI 登录。",
@@ -240,7 +240,10 @@
 				"carsiIeee": "IEEE Xplore",
 				"carsiSpringer": "SpringerLink",
 				"carsiElsevier": "ScienceDirect"
-			}
+			},
+			"carsiIntro": "CARSI 用学校账号登录出版社。每家出版社各自保存会话，登录过哪家才能下载哪家的 PDF；同一个学校账号，分别登录一次即可。",
+			"carsiNotSaved": "未登录",
+			"carsiRelogin": "重新登录"
 		},
 		"openreviewAuth": {
 			"label": "OpenReview",

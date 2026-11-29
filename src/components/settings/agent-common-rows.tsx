@@ -102,7 +102,8 @@ export type InstitutionProxyPresetOption = {
 
 /** Institution proxy (EZProxy/WebVPN) prefix + session cookie for paywalled
  * PDF fallback, with a connection test that fetches a known paywalled DOI.
- * The access-type control leads; CARSI mode only drops the cookie row. */
+ * The access-type control leads, so CARSI mode can swap the rows below it
+ * without moving the control. */
 export function InstitutionProxyRow({
 	htmlFor,
 	label,
@@ -155,95 +156,101 @@ export function InstitutionProxyRow({
 	probeLabel: string;
 	probeDetail?: string;
 	/**
-	 * CARSI mode hides the raw cookie map (it is captured and merged by the
-	 * login window); the prefix stays as the selected publisher SSO entry.
+	 * CARSI mode replaces the gateway fields with the publisher list: the
+	 * prefix/cookie rows would only duplicate the CARSI logins below.
 	 */
 	credentialsHidden?: boolean;
 }) {
 	return (
 		<>
 			{typeRow}
-			<SettingsRow
-				label={
-					<span className="inline-flex items-center gap-1.5">
-						{label}
-						<Tooltip>
-							<TooltipTrigger asChild>
-								<ProbeDot status={probeStatus} configured label={probeLabel} />
-							</TooltipTrigger>
-							<TooltipContent>
-								{probeDetail ? `${probeLabel} · ${probeDetail}` : probeLabel}
-							</TooltipContent>
-						</Tooltip>
-					</span>
-				}
-				description={description}
-				htmlFor={htmlFor}
-			>
-				<div className="flex items-center gap-2">
-					<InputGroup className="h-8 w-64 max-w-[18rem]">
-						<InputGroupInput
-							id={htmlFor}
-							value={prefix}
-							onChange={(e) => onPrefixChange(e.target.value)}
-							onBlur={() => onCommit()}
-							onKeyDown={(e) => {
-								if (e.key === "Enter") {
-									e.currentTarget.blur();
-								}
-							}}
-							placeholder={prefixPlaceholder}
-							spellCheck={false}
-							autoComplete="off"
-							disabled={!isTauri()}
-							className="font-mono text-xs"
-						/>
-						<InputGroupAddon align="inline-end">
-							<DropdownMenu>
-								<DropdownMenuTrigger asChild>
-									<InputGroupButton
-										size="icon-xs"
-										disabled={!isTauri()}
-										title={presetsLabel}
-										aria-label={presetsLabel}
-									>
-										<ChevronDown />
-									</InputGroupButton>
-								</DropdownMenuTrigger>
-								<DropdownMenuContent
-									align="end"
-									className="max-h-72 w-64 overflow-y-auto"
-								>
-									<DropdownMenuLabel className="text-xs text-muted-foreground">
-										{presetsLabel}
-									</DropdownMenuLabel>
-									{presets.map((preset) => (
-										<DropdownMenuItem
-											key={preset.id}
-											className="flex flex-col items-start gap-0.5"
-											onSelect={() => onPresetSelect(preset)}
+			{credentialsHidden ? null : (
+				<SettingsRow
+					label={
+						<span className="inline-flex items-center gap-1.5">
+							{label}
+							<Tooltip>
+								<TooltipTrigger asChild>
+									<ProbeDot
+										status={probeStatus}
+										configured
+										label={probeLabel}
+									/>
+								</TooltipTrigger>
+								<TooltipContent>
+									{probeDetail ? `${probeLabel} · ${probeDetail}` : probeLabel}
+								</TooltipContent>
+							</Tooltip>
+						</span>
+					}
+					description={description}
+					htmlFor={htmlFor}
+				>
+					<div className="flex items-center gap-2">
+						<InputGroup className="h-8 w-64 max-w-[18rem]">
+							<InputGroupInput
+								id={htmlFor}
+								value={prefix}
+								onChange={(e) => onPrefixChange(e.target.value)}
+								onBlur={() => onCommit()}
+								onKeyDown={(e) => {
+									if (e.key === "Enter") {
+										e.currentTarget.blur();
+									}
+								}}
+								placeholder={prefixPlaceholder}
+								spellCheck={false}
+								autoComplete="off"
+								disabled={!isTauri()}
+								className="font-mono text-xs"
+							/>
+							<InputGroupAddon align="inline-end">
+								<DropdownMenu>
+									<DropdownMenuTrigger asChild>
+										<InputGroupButton
+											size="icon-xs"
+											disabled={!isTauri()}
+											title={presetsLabel}
+											aria-label={presetsLabel}
 										>
-											<span className="text-xs">{preset.label}</span>
-											<span className="font-mono text-[10px] text-muted-foreground">
-												{preset.prefix}
-											</span>
-										</DropdownMenuItem>
-									))}
-								</DropdownMenuContent>
-							</DropdownMenu>
-						</InputGroupAddon>
-					</InputGroup>
-					<Button
-						type="button"
-						variant="outline"
-						size="xs"
-						disabled={!isTauri() || testing || !prefix.trim()}
-						onClick={onTest}
-					>
-						{testing ? testingLabel : testLabel}
-					</Button>
-				</div>
-			</SettingsRow>
+											<ChevronDown />
+										</InputGroupButton>
+									</DropdownMenuTrigger>
+									<DropdownMenuContent
+										align="end"
+										className="max-h-72 w-64 overflow-y-auto"
+									>
+										<DropdownMenuLabel className="text-xs text-muted-foreground">
+											{presetsLabel}
+										</DropdownMenuLabel>
+										{presets.map((preset) => (
+											<DropdownMenuItem
+												key={preset.id}
+												className="flex flex-col items-start gap-0.5"
+												onSelect={() => onPresetSelect(preset)}
+											>
+												<span className="text-xs">{preset.label}</span>
+												<span className="font-mono text-[10px] text-muted-foreground">
+													{preset.prefix}
+												</span>
+											</DropdownMenuItem>
+										))}
+									</DropdownMenuContent>
+								</DropdownMenu>
+							</InputGroupAddon>
+						</InputGroup>
+						<Button
+							type="button"
+							variant="outline"
+							size="xs"
+							disabled={!isTauri() || testing || !prefix.trim()}
+							onClick={onTest}
+						>
+							{testing ? testingLabel : testLabel}
+						</Button>
+					</div>
+				</SettingsRow>
+			)}
 			{credentialsHidden ? null : (
 				<SettingsRow label={cookieLabel} htmlFor={`${htmlFor}-cookie`}>
 					<div className="flex items-center gap-2">

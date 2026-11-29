@@ -46,10 +46,7 @@ import {
 	type PaperNoteMode,
 	saveSettingsAsync,
 } from "@/lib/settings";
-import {
-	CARSI_PUBLISHER_PRESETS,
-	DEFAULT_NETWORK_PROXY_URL,
-} from "@/lib/settings/defaults";
+import { DEFAULT_NETWORK_PROXY_URL } from "@/lib/settings/defaults";
 import type { ProbeStatus } from "@/lib/ui/probe-status";
 import { notesTemplateSeed } from "@/lib/vault/note-template";
 import { AlphaXivAuthCard } from "./general/alphaxiv-auth-card";
@@ -255,17 +252,6 @@ export function GeneralPane({
 					institutionProxyResult.probe,
 				)
 			: institutionProxyResult?.message;
-	// CARSI needs a publisher SSO entry; default to ACM when the stored
-	// settings were switched to CARSI before this field had a value.
-	useEffect(() => {
-		if (
-			settings.institutionProxyType === "carsi" &&
-			!settings.institutionProxyPrefix.trim()
-		) {
-			patch({ institutionProxyPrefix: CARSI_PUBLISHER_PRESETS[0].prefix });
-		}
-	}, [patch, settings.institutionProxyPrefix, settings.institutionProxyType]);
-
 	const institutionProxyTypeRow = (
 		<SettingsRow
 			label={t("general.institutionProxy.typeLabel")}
@@ -274,15 +260,14 @@ export function GeneralPane({
 			<Select
 				value={settings.institutionProxyType}
 				onValueChange={(institutionProxyType) => {
-					const nextPrefix =
-						institutionProxyType === "carsi" &&
-						!settings.institutionProxyPrefix.trim()
-							? CARSI_PUBLISHER_PRESETS[0].prefix
-							: settings.institutionProxyPrefix;
+					// Keep the CARSI session map when toggling modes; gateway
+					// cookies are cleared so they never leak into CARSI.
+					const keepCookie =
+						institutionProxyType === "carsi" ||
+						settings.institutionProxyType === "carsi";
 					patch({
 						institutionProxyType,
-						institutionProxyCookie: "",
-						institutionProxyPrefix: nextPrefix,
+						...(keepCookie ? {} : { institutionProxyCookie: "" }),
 					});
 				}}
 			>
@@ -590,10 +575,10 @@ export function GeneralPane({
 					probeDetail={institutionProxyProbeDetail}
 					credentialsHidden={settings.institutionProxyType === "carsi"}
 				/>
+				{settings.institutionProxyType === "carsi" ? (
+					<CarsiAccessBlock settings={settings} />
+				) : null}
 			</SettingsGroup>
-			{settings.institutionProxyType === "carsi" ? (
-				<CarsiAccessBlock settings={settings} />
-			) : null}
 			<SettingsSectionLabel className="mt-4">
 				{t("general.sections.integrations")}
 			</SettingsSectionLabel>
