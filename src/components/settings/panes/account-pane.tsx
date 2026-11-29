@@ -42,7 +42,7 @@ function openWeb(path: string, t: TFunction<"account">) {
 	);
 }
 
-function SignedInAccount() {
+function SignedInAccount({ revision }: { revision: number }) {
 	const { t } = useTranslation("account");
 	const session = useAccountSession();
 	const organizations = useOrganizations();
@@ -80,7 +80,11 @@ function SignedInAccount() {
 			<div className="grid items-start gap-x-8 gap-y-6 md:grid-cols-2">
 				<section className="min-w-0 space-y-2">
 					<p className="text-sm font-medium">{t("cloudSync.title")}</p>
-					<CloudUsageLine subject="user" namespace="account" />
+					<CloudUsageLine
+						subject="user"
+						namespace="account"
+						revision={revision}
+					/>
 				</section>
 				<CloudCapabilities user={user.id} org={org} onOrgChange={setOrg} />
 			</div>
@@ -139,7 +143,13 @@ function AccountContent() {
 	const { t } = useTranslation("account");
 	const session = useAccountSession();
 	const [pending, setPending] = useState(false);
-	const refresh = () => accountQueryClient.invalidateQueries();
+	const [revision, setRevision] = useState(0);
+	// The sync usage line is plain state, not a React Query entry, so the
+	// refresh action has to bump its revision as well.
+	const refresh = () => {
+		setRevision((value) => value + 1);
+		void accountQueryClient.invalidateQueries();
+	};
 	useEffect(() => {
 		if (!isTauri()) return;
 		let disposed = false;
@@ -222,7 +232,7 @@ function AccountContent() {
 					)}
 				</div>
 			) : (
-				<SignedInAccount />
+				<SignedInAccount revision={revision} />
 			)}
 		</>
 	);

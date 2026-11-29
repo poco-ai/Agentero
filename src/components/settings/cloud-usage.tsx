@@ -3,6 +3,9 @@ import { useTranslation } from "react-i18next";
 import { formatBytes } from "@/lib/core/background-tasks";
 import { type SyncCloudUsage, syncCloudUsage } from "@/lib/sync/api";
 
+/** Match the capability overview's polling so plan changes show up without a click. */
+const CLOUD_USAGE_REFRESH_MS = 30_000;
+
 export function useCloudUsage(
 	subject: "user" | "organization",
 	orgId?: string,
@@ -18,15 +21,21 @@ export function useCloudUsage(
 			return;
 		}
 		let cancelled = false;
-		void syncCloudUsage(subject, orgId)
-			.then((next) => {
-				if (!cancelled) setUsage(next);
-			})
-			.catch(() => {
-				if (!cancelled) setUsage(null);
-			});
+		const load = () => {
+			void syncCloudUsage(subject, orgId)
+				.then((next) => {
+					if (!cancelled) setUsage(next);
+				})
+				.catch(() => {
+					// Keep the last known numbers on a transient failure; the
+					// next poll or manual refresh retries.
+				});
+		};
+		load();
+		const timer = window.setInterval(load, CLOUD_USAGE_REFRESH_MS);
 		return () => {
 			cancelled = true;
+			window.clearInterval(timer);
 		};
 	}, [subject, orgId, revision, enabled]);
 	return usage;
