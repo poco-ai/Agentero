@@ -46,7 +46,10 @@ import {
 	type PaperNoteMode,
 	saveSettingsAsync,
 } from "@/lib/settings";
-import { DEFAULT_NETWORK_PROXY_URL } from "@/lib/settings/defaults";
+import {
+	CARSI_PUBLISHER_PRESETS,
+	DEFAULT_NETWORK_PROXY_URL,
+} from "@/lib/settings/defaults";
 import type { ProbeStatus } from "@/lib/ui/probe-status";
 import { notesTemplateSeed } from "@/lib/vault/note-template";
 import { AlphaXivAuthCard } from "./general/alphaxiv-auth-card";
@@ -252,6 +255,17 @@ export function GeneralPane({
 					institutionProxyResult.probe,
 				)
 			: institutionProxyResult?.message;
+	// CARSI needs a publisher SSO entry; default to ACM when the stored
+	// settings were switched to CARSI before this field had a value.
+	useEffect(() => {
+		if (
+			settings.institutionProxyType === "carsi" &&
+			!settings.institutionProxyPrefix.trim()
+		) {
+			patch({ institutionProxyPrefix: CARSI_PUBLISHER_PRESETS[0].prefix });
+		}
+	}, [patch, settings.institutionProxyPrefix, settings.institutionProxyType]);
+
 	const institutionProxyTypeRow = (
 		<SettingsRow
 			label={t("general.institutionProxy.typeLabel")}
@@ -259,9 +273,18 @@ export function GeneralPane({
 		>
 			<Select
 				value={settings.institutionProxyType}
-				onValueChange={(institutionProxyType) =>
-					patch({ institutionProxyType, institutionProxyCookie: "" })
-				}
+				onValueChange={(institutionProxyType) => {
+					const nextPrefix =
+						institutionProxyType === "carsi" &&
+						!settings.institutionProxyPrefix.trim()
+							? CARSI_PUBLISHER_PRESETS[0].prefix
+							: settings.institutionProxyPrefix;
+					patch({
+						institutionProxyType,
+						institutionProxyCookie: "",
+						institutionProxyPrefix: nextPrefix,
+					});
+				}}
 			>
 				<SelectTrigger
 					id="institution-proxy-type"
@@ -544,7 +567,9 @@ export function GeneralPane({
 					prefixPlaceholder={
 						settings.institutionProxyType === "ezproxy"
 							? "https://webvpn.example.edu/login?url="
-							: "https://webvpn.example.edu"
+							: settings.institutionProxyType === "carsi"
+								? "https://dl.acm.org/action/ssostart"
+								: "https://webvpn.example.edu"
 					}
 					cookiePlaceholder={t("general.institutionProxy.cookiePlaceholder")}
 					cookieLabel={t("general.institutionProxy.cookieLabel")}
@@ -563,6 +588,7 @@ export function GeneralPane({
 					probeStatus={institutionProxyProbeStatus}
 					probeLabel={institutionProxyProbeLabel}
 					probeDetail={institutionProxyProbeDetail}
+					credentialsHidden={settings.institutionProxyType === "carsi"}
 				/>
 			</SettingsGroup>
 			{settings.institutionProxyType === "carsi" ? (

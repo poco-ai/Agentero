@@ -102,8 +102,7 @@ export type InstitutionProxyPresetOption = {
 
 /** Institution proxy (EZProxy/WebVPN) prefix + session cookie for paywalled
  * PDF fallback, with a connection test that fetches a known paywalled DOI.
- * Prefix comes first; `typeRow` slots the gateway-type control between the
- * prefix and cookie rows so the primary field stays on top. */
+ * The access-type control leads; CARSI mode only drops the cookie row. */
 export function InstitutionProxyRow({
 	htmlFor,
 	label,
@@ -129,6 +128,7 @@ export function InstitutionProxyRow({
 	probeStatus,
 	probeLabel,
 	probeDetail,
+	credentialsHidden = false,
 }: {
 	htmlFor: string;
 	label: string;
@@ -154,9 +154,15 @@ export function InstitutionProxyRow({
 	probeStatus: ProbeStatus;
 	probeLabel: string;
 	probeDetail?: string;
+	/**
+	 * CARSI mode hides the raw cookie map (it is captured and merged by the
+	 * login window); the prefix stays as the selected publisher SSO entry.
+	 */
+	credentialsHidden?: boolean;
 }) {
 	return (
 		<>
+			{typeRow}
 			<SettingsRow
 				label={
 					<span className="inline-flex items-center gap-1.5">
@@ -238,37 +244,38 @@ export function InstitutionProxyRow({
 					</Button>
 				</div>
 			</SettingsRow>
-			{typeRow}
-			<SettingsRow label={cookieLabel} htmlFor={`${htmlFor}-cookie`}>
-				<div className="flex items-center gap-2">
-					<Input
-						id={`${htmlFor}-cookie`}
-						value={cookie}
-						onChange={(e) => onCookieChange(e.target.value)}
-						onBlur={() => onCommit()}
-						onKeyDown={(e) => {
-							if (e.key === "Enter") {
-								e.currentTarget.blur();
-							}
-						}}
-						placeholder={cookiePlaceholder}
-						spellCheck={false}
-						autoComplete="off"
-						type="password"
-						disabled={!isTauri()}
-						className="h-8 w-64 max-w-[18rem] font-mono text-xs"
-					/>
-					<Button
-						type="button"
-						variant="outline"
-						size="xs"
-						disabled={!isTauri() || !prefix.trim()}
-						onClick={onLogin}
-					>
-						{loginLabel}
-					</Button>
-				</div>
-			</SettingsRow>
+			{credentialsHidden ? null : (
+				<SettingsRow label={cookieLabel} htmlFor={`${htmlFor}-cookie`}>
+					<div className="flex items-center gap-2">
+						<Input
+							id={`${htmlFor}-cookie`}
+							value={cookie}
+							onChange={(e) => onCookieChange(e.target.value)}
+							onBlur={() => onCommit()}
+							onKeyDown={(e) => {
+								if (e.key === "Enter") {
+									e.currentTarget.blur();
+								}
+							}}
+							placeholder={cookiePlaceholder}
+							spellCheck={false}
+							autoComplete="off"
+							type="password"
+							disabled={!isTauri()}
+							className="h-8 w-64 max-w-[18rem] font-mono text-xs"
+						/>
+						<Button
+							type="button"
+							variant="outline"
+							size="xs"
+							disabled={!isTauri() || !prefix.trim()}
+							onClick={onLogin}
+						>
+							{loginLabel}
+						</Button>
+					</div>
+				</SettingsRow>
+			)}
 		</>
 	);
 }
