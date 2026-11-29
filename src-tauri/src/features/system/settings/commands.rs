@@ -290,6 +290,7 @@ async fn monitor_carsi_login(
         let has_auth_cookie = collected
             .iter()
             .any(|(_, cookie)| has_institutional_auth_cookie(cookie));
+        let captured_new_auth = merged != existing_cookie && has_auth_cookie;
         if merged != existing_cookie && (landed_on_publisher || saw_sso || has_auth_cookie) {
             if let Ok(Some(settings)) =
                 store.update_institution_proxy_cookie(kind, &prefix, merged.clone())
@@ -298,9 +299,11 @@ async fn monitor_carsi_login(
                 persisted_any = true;
             }
         }
-        // Close once the SSO round-trip is back on a publisher page; the PDF
-        // probe runs in the background so it cannot hold the window open.
-        if landed_on_publisher && (saw_sso || has_auth_cookie) {
+        // Close only after an actual SSO round-trip or freshly captured auth
+        // cookies. A stale cookie from an earlier session must not close the
+        // window before the user can sign in again (that used to leave a
+        // background probe failing and the row showing "unavailable").
+        if landed_on_publisher && (saw_sso || captured_new_auth) {
             if !keep_portal_open {
                 let _ = window.close();
                 return true;
