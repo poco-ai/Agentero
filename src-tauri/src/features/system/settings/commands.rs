@@ -11,8 +11,8 @@ use crate::core::error::{map_err, ApiResult};
 use crate::features::system::settings::{AppSettings, AppSettingsStore, SettingsGetResult};
 use agentero_core::features::paper::import::institution_proxy::{
     has_institutional_auth_cookie, is_authenticated_publisher_landing, is_carsi_sso_prefix,
-    merge_carsi_cookie_map, preset_login_url, probe_institution_proxy, InstitutionProxyKind,
-    InstitutionProxyPreset, InstitutionProxyProbe, CARSI_PUBLISHER_ORIGINS,
+    is_sso_or_wayf_url, merge_carsi_cookie_map, preset_login_url, probe_institution_proxy,
+    InstitutionProxyKind, InstitutionProxyPreset, InstitutionProxyProbe, CARSI_PUBLISHER_ORIGINS,
 };
 use agentero_core::features::paper::import::{openreview, web_verify};
 use futures_util::future::BoxFuture;
@@ -246,7 +246,7 @@ async fn monitor_carsi_login(
     use std::time::Duration;
 
     let mut persisted_any = false;
-    let mut last_probed_landing = String::new();
+    let mut saw_sso = false;
     let mut interval = tokio::time::interval(Duration::from_secs(2));
     loop {
         interval.tick().await;
@@ -263,51 +263,23 @@ async fn monitor_carsi_login(
             return persisted_any;
         }
         let current_url = window.url().ok();
+        if current_url
+            .as_ref()
+            .is_some_and(|url| is_sso_or_wayf_url(url.as_str()))
+        {
+            saw_sso = true;
+        }
         let landed_on_publisher = current_url
             .as_ref()
             .is_some_and(|url| is_authenticated_publisher_landing(url.as_str()));
 
-        let mut origins: Vec<Url> = Vec::new();
-        if let Ok(gateway) = Url::parse(&prefix) {
-            origins.push(gateway);
-        }
-        if let Some(current) = &current_url {
-            if !origins
-                .iter()
-                .any(|existing| existing.host_str() == current.host_str())
-            {
-                origins.push(current.clone());
-            }
-        }
-        for raw in CARSI_PUBLISHER_ORIGINS {
-            if let Ok(url) = Url::parse(raw) {
-                if !origins
-                    .iter()
-                    .any(|existing| existing.host_str() == url.host_str())
-                {
-                    origins.push(url);
-                }
-            }
-        }
+        // One cookie-store read per poll: querying every publisher URL
+        // separately stalls the WebView main thread on macOS.
         let win = window.clone();
+        let prefix_for_cookies = prefix.clone();
+        let current_for_cookies = current_url.clone();
         let collected = tauri::async_runtime::spawn_blocking(move || {
-            let mut pairs: Vec<(String, String)> = Vec::new();
-            for url in origins {
-                let Some(host) = url.host_str().map(str::to_string) else {
-                    continue;
-                };
-                if let Ok(cookies) = win.cookies_for_url(url) {
-                    let joined = cookies
-                        .into_iter()
-                        .map(|cookie| format!("{}={}", cookie.name(), cookie.value()))
-                        .collect::<Vec<_>>()
-                        .join("; ");
-                    if !joined.is_empty() {
-                        pairs.push((host, joined));
-                    }
-                }
-            }
-            pairs
+            carsi_cookie_pairs(&win, &prefix_for_cookies, current_for_cookies.as_ref())
         })
         .await
         .unwrap_or_default();
@@ -318,7 +290,7 @@ async fn monitor_carsi_login(
         let has_auth_cookie = collected
             .iter()
             .any(|(_, cookie)| has_institutional_auth_cookie(cookie));
-        if (landed_on_publisher || has_auth_cookie) && merged != existing_cookie {
+        if merged != existing_cookie && (landed_on_publisher || saw_sso || has_auth_cookie) {
             if let Ok(Some(settings)) =
                 store.update_institution_proxy_cookie(kind, &prefix, merged.clone())
             {
@@ -326,36 +298,75 @@ async fn monitor_carsi_login(
                 persisted_any = true;
             }
         }
-        if !landed_on_publisher {
-            continue;
+        // Close once the SSO round-trip is back on a publisher page; the PDF
+        // probe runs in the background so it cannot hold the window open.
+        if landed_on_publisher && (saw_sso || has_auth_cookie) {
+            if !keep_portal_open {
+                let _ = window.close();
+                return true;
+            }
+            persisted_any = true;
         }
-        let landing_key = format!(
-            "{}|{}",
-            current_url
-                .as_ref()
-                .and_then(|url| url.host_str())
-                .unwrap_or_default(),
-            merged
-        );
-        if landing_key == last_probed_landing {
-            continue;
-        }
-        last_probed_landing = landing_key;
-        if probe_institution_proxy(kind, &prefix, &merged)
-            .await
-            .is_err()
-        {
-            continue;
-        }
-        if let Ok(Some(settings)) = store.update_institution_proxy_cookie(kind, &prefix, merged) {
-            let _ = app.emit("settings:changed", settings);
-        }
-        if !keep_portal_open {
-            let _ = window.close();
-            return true;
-        }
-        persisted_any = true;
     }
+}
+
+/// Group the login window's cookies by host, keeping only the gateway and the
+/// publisher origins CARSI can target.
+fn carsi_cookie_pairs(
+    window: &tauri::WebviewWindow,
+    prefix: &str,
+    current: Option<&Url>,
+) -> Vec<(String, String)> {
+    let mut allowed: Vec<String> = Vec::new();
+    if let Some(host) = Url::parse(prefix)
+        .ok()
+        .and_then(|url| url.host_str().map(str::to_ascii_lowercase))
+    {
+        allowed.push(host);
+    }
+    if let Some(url) = current {
+        if let Some(host) = url.host_str() {
+            allowed.push(host.to_ascii_lowercase());
+        }
+    }
+    for raw in CARSI_PUBLISHER_ORIGINS {
+        if let Ok(url) = Url::parse(raw) {
+            if let Some(host) = url.host_str() {
+                allowed.push(host.to_ascii_lowercase());
+            }
+        }
+    }
+    let Ok(cookies) = window.cookies() else {
+        return Vec::new();
+    };
+    let mut by_host: std::collections::BTreeMap<String, Vec<String>> =
+        std::collections::BTreeMap::new();
+    for cookie in cookies {
+        let domain = cookie
+            .domain()
+            .unwrap_or_default()
+            .trim_start_matches('.')
+            .to_ascii_lowercase();
+        if domain.is_empty() {
+            continue;
+        }
+        let matched = allowed.iter().any(|host| {
+            domain == *host
+                || domain.ends_with(&format!(".{host}"))
+                || host.ends_with(&format!(".{domain}"))
+        });
+        if !matched {
+            continue;
+        }
+        by_host
+            .entry(domain)
+            .or_default()
+            .push(format!("{}={}", cookie.name(), cookie.value()));
+    }
+    by_host
+        .into_iter()
+        .map(|(host, values)| (host, values.join("; ")))
+        .collect()
 }
 
 /// URL to show in the verification window. An automatic request shows the very

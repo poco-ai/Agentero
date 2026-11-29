@@ -243,7 +243,8 @@
 			},
 			"carsiIntro": "CARSI signs you in to each publisher with your campus account. Every publisher keeps its own session, so sign in once per publisher you download from.",
 			"carsiNotSaved": "Not signed in",
-			"carsiRelogin": "Sign in again"
+			"carsiRelogin": "Sign in again",
+			"carsiDirect": "Direct access"
 		},
 		"openreviewAuth": {
 			"label": "OpenReview",

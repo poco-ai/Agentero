@@ -1,5 +1,5 @@
 import { Loader2, LogIn, RefreshCw, ShieldCheck } from "lucide-react";
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ProbeDot } from "@/components/settings/provider-card";
 import { SettingsRow } from "@/components/settings/settings-layout";
@@ -30,6 +30,10 @@ const CARSI_LABEL_KEYS = {
 
 type PublisherProbe = { status: ProbeStatus; message?: string };
 
+/** Campus-access result is per app run: re-check manually after joining a VPN. */
+let cachedDetect: InstitutionAccessDetectResult | null = null;
+let autoDetectStarted = false;
+
 /** Hosts that already hold a saved CARSI session cookie. */
 function savedCarsiHosts(cookieRaw: string): Set<string> {
 	const trimmed = cookieRaw.trim();
@@ -55,7 +59,7 @@ export function CarsiAccessBlock({ settings }: { settings: AppSettings }) {
 	const { t } = useTranslation("settings");
 	const [detecting, setDetecting] = useState(false);
 	const [detectResult, setDetectResult] =
-		useState<InstitutionAccessDetectResult | null>(null);
+		useState<InstitutionAccessDetectResult | null>(cachedDetect);
 	const [busyId, setBusyId] = useState<string | null>(null);
 	const [probes, setProbes] = useState<Record<string, PublisherProbe>>({});
 
@@ -69,6 +73,7 @@ export function CarsiAccessBlock({ settings }: { settings: AppSettings }) {
 		try {
 			const result = await commands.institutionAccessDetect();
 			if (result.ok) {
+				cachedDetect = result.data;
 				setDetectResult(result.data);
 			} else {
 				notifyError(t("general.institutionProxy.detectFailed"), {
@@ -84,8 +89,21 @@ export function CarsiAccessBlock({ settings }: { settings: AppSettings }) {
 		}
 	}, [t]);
 
+	// Entering CARSI mode probes campus access once per app run so a direct
+	// subscription shows up without any sign-in.
+	useEffect(() => {
+		if (settings.institutionProxyType !== "carsi") return;
+		if (autoDetectStarted || cachedDetect || !isTauri()) return;
+		autoDetectStarted = true;
+		void detectAccess();
+	}, [detectAccess, settings.institutionProxyType]);
+
 	const probePublisher = useCallback(
 		async (preset: CarsiPublisherPreset) => {
+			setProbes((prev) => ({
+				...prev,
+				[preset.id]: { status: "probing" },
+			}));
 			try {
 				const result = await commands.institutionProxyProbe(preset.prefix);
 				setProbes((prev) => ({
@@ -126,10 +144,13 @@ export function CarsiAccessBlock({ settings }: { settings: AppSettings }) {
 					institutionProxyType: "carsi",
 					institutionProxyPrefix: preset.prefix,
 				});
-				await callResult(() =>
+				const captured = await callResult(() =>
 					commands.institutionProxyLoginOpen(preset.prefix, false),
 				);
-				await probePublisher(preset);
+				// Verify in the background: the login window closes as soon as the
+				// SSO round-trip lands, so the button should not wait for the PDF
+				// probe.
+				if (captured) void probePublisher(preset);
 			} catch (error) {
 				notifyError(t("general.institutionProxy.loginFailed"), {
 					description: errorText(error),
@@ -146,7 +167,9 @@ export function CarsiAccessBlock({ settings }: { settings: AppSettings }) {
 		? detectResult.needsGateway
 			? t("general.institutionProxy.detectNeedsGateway")
 			: t("general.institutionProxy.detectDirectOk")
-		: null;
+		: detecting
+			? t("general.institutionProxy.probeProbing")
+			: null;
 
 	return (
 		<>
@@ -192,23 +215,37 @@ export function CarsiAccessBlock({ settings }: { settings: AppSettings }) {
 			</SettingsRow>
 			{CARSI_PUBLISHER_PRESETS.map((preset) => {
 				const saved = savedHosts.has(preset.host);
+				const directOk =
+					preset.id === "carsiIeee"
+						? Boolean(detectResult?.ieee.directOk)
+						: preset.id === "carsiAcm"
+							? Boolean(detectResult?.acm.directOk)
+							: false;
 				const probe = probes[preset.id];
 				const status: ProbeStatus =
-					probe?.status === "ok"
-						? "ok"
-						: probe?.status === "fail"
-							? "fail"
-							: saved
-								? "ok"
-								: "idle";
+					probe?.status === "probing"
+						? "probing"
+						: probe?.status === "ok"
+							? "ok"
+							: probe?.status === "fail"
+								? "fail"
+								: directOk
+									? "ok"
+									: saved
+										? "ok"
+										: "idle";
 				const statusText =
-					probe?.status === "ok"
-						? t("general.institutionProxy.probeOk")
-						: probe?.status === "fail"
-							? t("general.institutionProxy.probeFail")
-							: saved
-								? t("general.institutionProxy.carsiSaved")
-								: t("general.institutionProxy.carsiNotSaved");
+					probe?.status === "probing"
+						? t("general.institutionProxy.testing")
+						: probe?.status === "ok"
+							? t("general.institutionProxy.probeOk")
+							: probe?.status === "fail"
+								? t("general.institutionProxy.probeFail")
+								: directOk
+									? t("general.institutionProxy.carsiDirect")
+									: saved
+										? t("general.institutionProxy.carsiSaved")
+										: t("general.institutionProxy.carsiNotSaved");
 				return (
 					<SettingsRow
 						key={preset.id}

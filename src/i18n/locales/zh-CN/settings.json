@@ -243,7 +243,8 @@
 			},
 			"carsiIntro": "CARSI 用学校账号登录出版社。每家出版社各自保存会话，登录过哪家才能下载哪家的 PDF；同一个学校账号，分别登录一次即可。",
 			"carsiNotSaved": "未登录",
-			"carsiRelogin": "重新登录"
+			"carsiRelogin": "重新登录",
+			"carsiDirect": "直连可用"
 		},
 		"openreviewAuth": {
 			"label": "OpenReview",
