@@ -193,6 +193,7 @@ import { HIGHLIGHT_HEX_LIST } from "@/lib/pdf/highlight/palette";
 import { partitionHighlightPaint } from "@/lib/pdf/highlight/translated-geometry";
 import type { PdfTextMarkupKind } from "@/lib/pdf/highlight/types";
 import {
+	dismissLayoutFocusFlash,
 	getPdfAiRuntime,
 	layoutAnalysisStore,
 	layoutDocumentKey,
@@ -679,6 +680,10 @@ function PdfViewerInner({
 	);
 	const focusedLayoutFlashToken = useStore(layoutAnalysisStore, (s) =>
 		s.focused?.documentId === docId ? (s.focused.flashToken ?? 0) : 0,
+	);
+	const focusedLayoutFlashOut = useStore(
+		layoutAnalysisStore,
+		(s) => s.focused?.documentId === docId && Boolean(s.focused.flashOut),
 	);
 	const zoomLevel = zoomState.currentZoomLevel || 1;
 
@@ -1342,6 +1347,26 @@ function PdfViewerInner({
 		},
 		[docId],
 	);
+
+	// Reader interaction (pointer / wheel / Esc) cuts the jump flash short so
+	// the destination can be read clean right away; capture phase beats layer
+	// handlers that stop propagation.
+	useEffect(() => {
+		const host = hostRef.current;
+		if (!host) return;
+		const dismiss = () => dismissLayoutFocusFlash(docId);
+		const onKeyDown = (event: KeyboardEvent) => {
+			if (event.key === "Escape") dismiss();
+		};
+		host.addEventListener("pointerdown", dismiss, true);
+		host.addEventListener("wheel", dismiss, { capture: true, passive: true });
+		host.addEventListener("keydown", onKeyDown, true);
+		return () => {
+			host.removeEventListener("pointerdown", dismiss, true);
+			host.removeEventListener("wheel", dismiss, true);
+			host.removeEventListener("keydown", onKeyDown, true);
+		};
+	}, [docId]);
 
 	const {
 		citationPreview,
@@ -2593,6 +2618,7 @@ function PdfViewerInner({
 			focusedLayoutRegion,
 			focusedLayoutFlash,
 			focusedLayoutFlashToken,
+			focusedLayoutFlashOut,
 			persistentRegion: embeddedTarget?.region,
 			pinsByPage,
 			commentsByPage,
@@ -2616,6 +2642,7 @@ function PdfViewerInner({
 			focusedLayoutRegion,
 			focusedLayoutFlash,
 			focusedLayoutFlashToken,
+			focusedLayoutFlashOut,
 			embeddedTarget,
 			pinsByPage,
 			commentsByPage,

@@ -204,9 +204,11 @@ export {
 export {
 	CITATION_FOCUS_FLASH_MS,
 	clearLayoutDocumentResult,
+	dismissLayoutFocusFlash,
 	type FocusedLayoutSnapshot,
 	type FocusedLayoutState,
 	getLayoutDocumentResult,
+	LAYOUT_FLASH_DISMISS_MS,
 	layoutAnalysisStore,
 	layoutDocumentKey,
 	layoutKindFromCitationFragment,

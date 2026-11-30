@@ -356,10 +356,12 @@ export type PdfPageMarksSlice = {
 	focusedLayoutRegion: PdfLayoutRegion | null;
 	/** Embed-owned citation highlight; never cleared by global focus or its timer. */
 	persistentRegion?: PdfNavigationRegion;
-	/** Citation jump: yellow flash that auto-clears (vs persistent figures selection). */
+	/** Jump attention flash that auto-clears (amber for text, kind colour else). */
 	focusedLayoutFlash: boolean;
 	/** Restarts the flash CSS animation when the same region is jumped again. */
 	focusedLayoutFlashToken: number;
+	/** Interaction dismissed the flash early: quick fade instead of the hold. */
+	focusedLayoutFlashOut: boolean;
 	pinsByPage: ReadonlyMap<number, SelectionPin[]>;
 	/** Annotated highlights per page for the right-edge comment rail. */
 	commentsByPage: ReadonlyMap<number, PageAnnotationComment[]>;
@@ -1710,7 +1712,17 @@ export const PdfPageLayers = memo(function PdfPageLayers({
 						className={cn(
 							"pointer-events-none absolute rounded-sm border",
 							marks.focusedLayoutFlash
-								? "pdf-mark-citation-flash citation-focus-flash z-[6]"
+								? cn(
+										marks.focusedLayoutFlashOut
+											? "citation-focus-flash-out"
+											: "citation-focus-flash",
+										// Text destinations keep the citation amber block; figures /
+										// tables / formulas flash in their own kind colour.
+										focusedLayoutOnPage.kind === "text"
+											? "pdf-mark-citation-flash"
+											: "pdf-mark-focus-frame",
+										"z-[6]",
+									)
 								: "pdf-mark-focus-frame z-[2]",
 						)}
 						style={
@@ -1720,6 +1732,10 @@ export const PdfPageLayers = memo(function PdfPageLayers({
 										top: `${focusedLayoutOnPage.bbox.y * 100}%`,
 										width: `${focusedLayoutOnPage.bbox.w * 100}%`,
 										height: `${focusedLayoutOnPage.bbox.h * 100}%`,
+										...(focusedLayoutOnPage.kind !== "text" && {
+											borderColor: `color-mix(in srgb, ${layoutKindHex(focusedLayoutOnPage.kind)} 75%, transparent)`,
+											backgroundColor: `color-mix(in srgb, ${layoutKindHex(focusedLayoutOnPage.kind)} 14%, transparent)`,
+										}),
 									}
 								: {
 										left: `${focusedLayoutOnPage.bbox.x * 100}%`,

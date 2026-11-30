@@ -45,10 +45,10 @@
 	}
 }
 
-/* Citation jump attention flash: hold, then fade out (~CITATION_FOCUS_FLASH_MS). */
+/* Jump attention flash: hold ~1.3s, then fade out (~CITATION_FOCUS_FLASH_MS). */
 @keyframes citation-focus-flash {
 	0%,
-	55% {
+	72% {
 		opacity: 1;
 	}
 	100% {
@@ -57,7 +57,28 @@
 }
 
 .citation-focus-flash {
-	animation: citation-focus-flash 1.6s ease-out forwards;
+	animation: citation-focus-flash 1.8s ease-out forwards;
+}
+
+/* Reader interaction cut the flash short (~LAYOUT_FLASH_DISMISS_MS). */
+@keyframes citation-focus-flash-out {
+	from {
+		opacity: 1;
+	}
+	to {
+		opacity: 0;
+	}
+}
+
+.citation-focus-flash-out {
+	animation: citation-focus-flash-out 0.18s ease-out forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.citation-focus-flash,
+	.citation-focus-flash-out {
+		animation: none;
+	}
 }
 
 /* Settings search jump: hold the row highlight, then fade out (~1.5s). */
