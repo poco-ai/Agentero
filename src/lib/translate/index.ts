@@ -31,6 +31,7 @@ export {
 	hasNumberedMarkers,
 	isShortColloquialPrompt,
 	renderTranslatePromptTemplate,
+	stripEchoedQuotes,
 	stripUnknownTranslatePlaceholders,
 	translateSystemTemplateIssue,
 	translateTemplateHasText,

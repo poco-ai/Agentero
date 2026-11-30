@@ -189,6 +189,34 @@ function quoteSource(text: string): string {
 	return `"""${text}"""`;
 }
 
+const WRAPPING_QUOTES: readonly (readonly [string, string])[] = [
+	['"""', '"""'],
+	["“", "”"],
+	["「", "」"],
+	["『", "』"],
+	['"', '"'],
+];
+
+const LEADING_QUOTE_RE = /^["'“‘「『«]/u;
+
+/**
+ * Drop one pair of quotation marks that wraps the whole reply when the source
+ * was not quoted. Models echo the `"""…"""` delimiter from
+ * {@link quoteSource}, or render it as CJK quotes, around each sentence.
+ */
+export function stripEchoedQuotes(source: string, translated: string): string {
+	const text = translated.trim();
+	if (LEADING_QUOTE_RE.test(source.trim())) return text;
+	for (const [open, close] of WRAPPING_QUOTES) {
+		if (text.length <= open.length + close.length) continue;
+		if (!text.startsWith(open) || !text.endsWith(close)) continue;
+		const inner = text.slice(open.length, -close.length);
+		if (inner.includes(open) || inner.includes(close)) return text;
+		return inner.trim() || text;
+	}
+	return text;
+}
+
 function preferenceBlock(text: string): string {
 	return `Additional preference (does not override the rules above):\n${text}`;
 }

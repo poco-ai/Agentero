@@ -54,6 +54,7 @@ import {
 	maskInlineTokens,
 	restoreInlineTokens,
 } from "@/lib/translate/mask";
+import { stripEchoedQuotes } from "@/lib/translate/prompt";
 import { resolveConfiguredTranslateAgent } from "@/lib/translate/resolve-agent";
 import { TERMINOLOGY_REVISION } from "@/lib/translate/terminology";
 import type {
@@ -1282,10 +1283,12 @@ export async function runLayoutRegionTranslate(options: {
 			}
 			for (const [index, part] of batch.entries()) {
 				if (signal?.aborted) return "";
+				const segment = segments?.[index];
 				protectedParts[part.index] =
 					part.leading +
-					(segments?.[index] ??
-						(await translateText(part.source, pageOf(unit))));
+					(segment != null
+						? stripEchoedQuotes(part.source, segment)
+						: await translateText(part.source, pageOf(unit)));
 			}
 		}
 		const segmented = restoreInlineTokens(
@@ -1488,7 +1491,7 @@ export async function runLayoutRegionTranslate(options: {
 		}[] = [];
 		for (const [index, masked] of maskedUnits.entries()) {
 			if (signal?.aborted) return;
-			const segment = segments[index] ?? "";
+			const segment = stripEchoedQuotes(masked.source, segments[index] ?? "");
 			const restored = restoreInlineTokens(segment.trim(), masked.tokens);
 			const validateReflow = masked.unit.validateReflow;
 			if (

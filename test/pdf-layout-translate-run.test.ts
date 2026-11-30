@@ -265,6 +265,26 @@ describe("runLayoutRegionTranslate paragraph chains", () => {
 		]);
 	});
 
+	it("drops quotation marks the model wraps around each numbered segment", async () => {
+		runTranslate.mockResolvedValueOnce(
+			'[[1]] “第一段。”\n\n[[2]] """第二段。"""\n\n[[3]] 他说“好”。',
+		);
+		const out = await runLayoutRegionTranslate({
+			items: [
+				item("a", "First standalone paragraph.", 0),
+				item("b", "Second standalone paragraph.", 0),
+				item("c", "He said “fine”.", 0),
+			],
+			onUpdate: () => {},
+		});
+		expect(runTranslate).toHaveBeenCalledTimes(1);
+		expect(out.map((entry) => entry.translated)).toEqual([
+			"第一段。",
+			"第二段。",
+			"他说“好”。",
+		]);
+	});
+
 	it("does not repeat a prompt-echo failure on the public retry path", async () => {
 		runTranslate.mockResolvedValue("【源文】\nWe can estimate\n\n只输出译文");
 		const [out] = await runPublicLayoutTranslate({

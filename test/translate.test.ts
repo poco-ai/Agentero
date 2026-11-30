@@ -21,6 +21,7 @@ import {
 	resolveTargetLangCode,
 	resolveTargetLangName,
 	resolveTranslateAgent,
+	stripEchoedQuotes,
 	targetLangDisplayName,
 	translateSystemTemplateIssue,
 	translateUserTemplateIssue,
@@ -418,5 +419,33 @@ describe("translate prompts", () => {
 		expect(DEFAULT_TRANSLATE_SETTINGS.customPrompt).toBe("");
 		expect(DEFAULT_TRANSLATE_SETTINGS.customSystem).toBe("");
 		expect(DEFAULT_TRANSLATE_SETTINGS.customUser).toBe("");
+	});
+});
+
+describe("stripEchoedQuotes", () => {
+	it("drops the echoed source delimiter and quotes around the whole reply", () => {
+		expect(stripEchoedQuotes("Abstract", '"""摘要"""')).toBe("摘要");
+		expect(stripEchoedQuotes("Introduction", '"""\n1 引言\n"""')).toBe(
+			"1 引言",
+		);
+		expect(stripEchoedQuotes("We propose HSA.", "“我们提出 HSA。”")).toBe(
+			"我们提出 HSA。",
+		);
+		expect(stripEchoedQuotes("We propose HSA.", "「我们提出 HSA。」")).toBe(
+			"我们提出 HSA。",
+		);
+		expect(stripEchoedQuotes("We propose HSA.", '"我们提出 HSA。"')).toBe(
+			"我们提出 HSA。",
+		);
+	});
+
+	it("keeps quotation marks that belong to the text", () => {
+		expect(stripEchoedQuotes('"Hello," he said.', "“你好，”他说。")).toBe(
+			"“你好，”他说。",
+		);
+		expect(stripEchoedQuotes("“Attention”", "“注意力”")).toBe("“注意力”");
+		expect(stripEchoedQuotes("A and B", "“甲”和“乙”")).toBe("“甲”和“乙”");
+		expect(stripEchoedQuotes("He said fine.", "他说“好”。")).toBe("他说“好”。");
+		expect(stripEchoedQuotes("x", '""')).toBe('""');
 	});
 });

@@ -11,6 +11,7 @@ import type {
 	TranslateRunOptions,
 	TranslateTask,
 } from "@/lib/translate/types";
+import { stripEchoedQuotes } from "./prompt";
 import { defaultGlossaryConstraint } from "./terminology";
 
 /**
@@ -65,7 +66,7 @@ export async function runTranslate(
 		throw e instanceof Error ? e : new Error(message);
 	}
 
-	const result = task.result?.trim();
+	const result = stripEchoedQuotes(text, task.result ?? "");
 	if (!result) {
 		throw new Error("Empty translation result");
 	}
