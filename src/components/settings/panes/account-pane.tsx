@@ -13,10 +13,7 @@ import {
 	requestAuth,
 	signOut,
 } from "tauri-plugin-better-auth/client";
-import {
-	CloudCapabilities,
-	CloudOcrSection,
-} from "@/components/settings/capabilities";
+import { CloudCapabilities } from "@/components/settings/capabilities";
 import { CloudUsageLine } from "@/components/settings/cloud-usage";
 import { Button } from "@/components/ui/button";
 import { accountWebOrigin } from "@/features/account/client";
@@ -88,11 +85,6 @@ function SignedInAccount({ revision }: { revision: number }) {
 				</section>
 				<CloudCapabilities user={user.id} org={org} onOrgChange={setOrg} />
 			</div>
-			<CloudOcrSection
-				key={`${user.id}:${org ?? "personal"}`}
-				user={user.id}
-				org={org}
-			/>
 			<div className="space-y-2">
 				<div className="flex items-center justify-between gap-3">
 					<p className="text-sm font-medium">{t("teams")}</p>

@@ -39,31 +39,12 @@
 		"title": "Cloud services",
 		"account": "Billing account",
 		"personal": "Personal account",
-		"description": "Allow translation, OCR and embeddings to use this account’s Credit beyond their free allowances. Hosted translation uses your personal account. Existing tasks finish normally.",
+		"description": "Allow translation and embeddings to use this account’s Credit beyond their free allowances. Hosted translation uses your personal account. Existing tasks finish normally.",
 		"translation": "Translation",
-		"ocr": "PDF OCR",
 		"embedding": "Embeddings",
 		"remaining": "Free remaining: {{count}}",
 		"overage": "Use Credit for overage",
 		"manage": "View Credit",
-		"ocrHint": "Extract text and scanned pages to Markdown. Maximum 32 MiB and 500 pages. Your document is uploaded to the selected account.",
-		"pdf": "PDF file",
-		"fileLimit": "Choose a PDF up to 32 MiB",
-		"estimate": "Estimate usage",
-		"quote": "{{pages}} OCR pages · {{free}} free · up to {{credit}} Credit",
-		"start": "Start / recover operation",
-		"result": "Extracted Markdown",
-		"charged": "Charged: {{credit}} Credit",
-		"newDocument": "New document",
-		"status": {
-			"queued": "Queued",
-			"running": "Processing",
-			"reconciling": "Reconciling usage",
-			"succeeded": "Completed",
-			"partial": "Partially completed",
-			"failed": "Failed",
-			"cancelled": "Cancelled"
-		},
 		"help": "About allowances"
 	}
 }
