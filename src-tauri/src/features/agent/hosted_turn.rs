@@ -50,6 +50,7 @@ impl Drop for TurnLease {
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .remove(&self.0.token);
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
         if let Some(dir) = &self.0.mailbox {
             crate::app::workspace_cli::unregister_turn_mailbox(dir.path());
         }
@@ -73,6 +74,7 @@ impl HostedTurn {
             .map_err(|e| log::warn!(target:"agentero::agent","create turn mailbox: {e}"))
             .ok();
         let token = uuid::Uuid::new_v4().to_string();
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
         if let Some(dir) = &mailbox {
             crate::app::workspace_cli::register_turn_mailbox(dir.path(), &token);
         }
