@@ -13,6 +13,7 @@ import {
 	type UsePdfPageTextOptions,
 	usePdfPageText,
 } from "@/components/viewer/pdf/hooks/use-pdf-page-text";
+import { resolvePdfDragEndpoint } from "@/lib/pdf/drag-endpoint";
 import { translationTextFromRange } from "@/lib/pdf/layout/layout-sentence-selection";
 import {
 	buildTightSelectionRects,
@@ -888,5 +889,70 @@ describe("translation DOM text", () => {
 		} finally {
 			host.remove();
 		}
+	});
+});
+
+describe("drag endpoints in a line of horizontal PDF text", () => {
+	const make = (x: number, width: number, y = 0) => ({
+		x,
+		y,
+		width,
+		height: 11,
+		flags: 0,
+	});
+	const glyphs = [
+		make(79, 5),
+		{ ...make(84, 3), tightX: 85, tightWidth: 1, tightY: 8, tightHeight: 1 },
+		{ ...make(0, 0), flags: 2 },
+		make(89, 6),
+		make(95, 5),
+	];
+	const geo = {
+		runs: [
+			{
+				charStart: 0,
+				rect: { x: 79, y: 0, width: 8, height: 11 },
+				glyphs: glyphs.slice(0, 3),
+			},
+			{
+				charStart: 3,
+				rect: { x: 89, y: 0, width: 11, height: 11 },
+				glyphs: glyphs.slice(3),
+			},
+		],
+	};
+	it("puts the gap after the period on the selected side in either drag direction", () => {
+		for (const hit of [0, 1, 3]) {
+			expect(resolvePdfDragEndpoint(geo, hit, 88.5, true)).toBe(1);
+			expect(resolvePdfDragEndpoint(geo, hit, 88.5, false)).toBe(3);
+		}
+		expect(resolvePdfDragEndpoint(geo, 1, 92.5, true)).toBe(3);
+		expect(resolvePdfDragEndpoint(geo, 1, 84, true)).toBe(0);
+	});
+	it("keeps the endpoint on the hit line and respects descending reading order", () => {
+		const geometry = (glyphs: (typeof geo.runs)[number]["glyphs"]) => ({
+			runs: [
+				{ charStart: 0, rect: { x: 0, y: 0, width: 100, height: 30 }, glyphs },
+			],
+		});
+		expect(
+			resolvePdfDragEndpoint(
+				geometry([make(80, 5), make(83, 6, 15)]),
+				0,
+				88,
+				true,
+			),
+		).toBe(0);
+		expect(
+			resolvePdfDragEndpoint(geometry([make(90, 6), make(80, 5)]), 1, 87, true),
+		).toBe(0);
+		expect(
+			resolvePdfDragEndpoint(
+				geometry([make(90, 6), make(80, 5)]),
+				0,
+				87,
+				false,
+			),
+		).toBe(1);
 	});
 });

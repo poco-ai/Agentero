@@ -185,6 +185,7 @@ import {
 	usePdfDocumentSurface,
 	usePdfTranslationPaneOpen,
 } from "@/lib/pdf/document-surface";
+import { resolvePdfDragEndpoint } from "@/lib/pdf/drag-endpoint";
 import { PdfHistoryPluginPackage } from "@/lib/pdf/highlight/history";
 import { HIGHLIGHT_HEX_LIST } from "@/lib/pdf/highlight/palette";
 import { partitionHighlightPaint } from "@/lib/pdf/highlight/translated-geometry";
@@ -361,6 +362,7 @@ export const PdfViewer = memo(function PdfViewer(props: PdfViewerProps) {
 		const interactive = [
 			...core,
 			createPluginRegistration(SelectionPluginPackage, {
+				resolveDragEndpoint: resolvePdfDragEndpoint,
 				// Text selection is enough for the floating menu. EmbedPDF's built-in
 				// marquee can be triggered by slight misses around glyphs and paints a
 				// large blue rectangle over the page; visual region annotation uses our
