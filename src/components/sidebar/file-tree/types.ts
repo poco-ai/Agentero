@@ -40,7 +40,8 @@ export type FlatRow =
 			kind: "createHint";
 			depth: number;
 			parentPath: string;
-			createKind: TreeCreateKind;
+			/** Inline draft kinds, or a popover/wand action for project/paper. */
+			createKind: TreeCreateKind | "project" | "paper";
 	  }
 	| {
 			key: string;

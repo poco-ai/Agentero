@@ -22,6 +22,7 @@ import {
 	projectAgentTree,
 	type SkillTreeLabel,
 } from "@/lib/vault/agent-tree";
+import { createContextFor } from "@/lib/vault/create-menu";
 import { toVaultRelative } from "@/lib/wiki";
 import { isWritingProjectMetadataPath } from "@/lib/writing/project-manifest";
 import {
@@ -304,17 +305,28 @@ export function useTreeRows({
 					} else if (
 						!showDraft &&
 						!n.childrenPending &&
-						n.children?.length === 0
+						n.children?.length === 0 &&
+						!paper
 					) {
 						// Empty product folder: offer the create action in place.
-						const face = vaultRootFace(vaultPath, n.path);
-						if (face === "data" || face === "notes") {
+						const context = createContextFor(vaultPath, n.path);
+						const createKind =
+							context === "data"
+								? "table"
+								: context === "notes"
+									? "file"
+									: context === "thesis"
+										? "project"
+										: context === "papers"
+											? "paper"
+											: null;
+						if (createKind) {
 							out.push({
 								key: `create-hint-${n.path}`,
 								kind: "createHint",
 								depth: depth + 1,
 								parentPath: n.path,
-								createKind: face === "data" ? "table" : "file",
+								createKind,
 							});
 						}
 					}
