@@ -898,14 +898,15 @@ async fn dispatch_rpc(
                 let store = app.state::<crate::features::system::settings::AppSettingsStore>();
                 if let Ok(settings) = store.get() {
                     let configured = settings.settings.translate.provider.trim();
-                    let resolved = if configured.is_empty()
-                        || configured.eq_ignore_ascii_case("agent")
-                        || configured.eq_ignore_ascii_case("agentero")
-                    {
-                        "google".to_string()
-                    } else {
-                        configured.to_string()
-                    };
+                    // The `agent` provider needs the desktop's BYOA runner, which
+                    // the Bridge cannot drive; fall back to the free MT default
+                    // shared with a fresh install instead.
+                    let resolved =
+                        if configured.is_empty() || configured.eq_ignore_ascii_case("agent") {
+                            "indextranslate2b".to_string()
+                        } else {
+                            configured.to_string()
+                        };
                     if let Some(cfg) = settings.settings.translate.provider_configs.get(&resolved) {
                         if args.base_url.is_none() && !cfg.base_url.trim().is_empty() {
                             args.base_url = Some(cfg.base_url.clone());
@@ -921,7 +922,7 @@ async fn dispatch_rpc(
                     }
                     args.provider = resolved;
                 } else {
-                    args.provider = "google".to_string();
+                    args.provider = "indextranslate2b".to_string();
                 }
             }
             let res = crate::features::translate::commands::translate_text(app.clone(), args).await;

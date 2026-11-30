@@ -14,6 +14,7 @@ import { bridgeRpc } from "@/lib/bridge/client";
 import { copyTextToClipboard } from "@/lib/core/clipboard";
 import { errorText } from "@/lib/core/error";
 import { invokeTranslateText } from "@/lib/translate/api";
+import { DEFAULT_TRANSLATE_SETTINGS } from "@/lib/translate/defaults";
 
 const TARGET_LANGS = [
 	{ code: "zh-CN", label: "中文" },
@@ -87,7 +88,7 @@ export function MobileTranslateSheet({
 					text: trimmed,
 					sourceLang: "auto",
 					targetLang: target,
-					provider: "google",
+					provider: DEFAULT_TRANSLATE_SETTINGS.provider,
 				});
 				setResult(local.trim());
 			} catch (cause) {
