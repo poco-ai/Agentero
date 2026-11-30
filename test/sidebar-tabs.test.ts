@@ -6,6 +6,11 @@ import {
 	PanelTransfer,
 } from "dockview";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { sidebarTabContextMenuItems } from "@/components/shell/sidebar-tab-menu";
+import {
+	buildTabGroupChipContextMenuItems,
+	type TabContextMenuItem,
+} from "@/components/workspace/tab-context-menu";
 import {
 	closeFocusedSidebarTab,
 	cycleFocusedSidebarTab,
@@ -22,6 +27,10 @@ import {
 	updateSidebarBrowser,
 } from "@/lib/shell/sidebar-tabs";
 import { registerLayoutController, uiStore } from "@/lib/shell/ui-store";
+import {
+	type PdfViewerHandle,
+	registerPdfHandle,
+} from "@/lib/workspace/viewer/pdf-viewer-registry";
 
 const vault = vi.hoisted(() => ({ path: "/vault" }));
 vi.mock("@/lib/vault/store", () => ({
@@ -32,12 +41,48 @@ vi.mock("@/lib/workspace/store", () => ({ currentWindowLabel: () => "main" }));
 vi.mock("@/lib/workspace/sidebar-files", () => ({
 	currentSidebarPaperNotes: (viewId?: string) =>
 		`papers/${viewId ?? "current"}/NOTES.md`,
+	sidebarVaultRelative: (root: string, path: string) =>
+		path.startsWith(`${root}/`) ? path.slice(root.length + 1) : null,
 }));
 
 const key = "agentero-sidebar-tabs::main::/vault";
+const tabMenuLabels = {
+	copyPath: "Copy path",
+	copiedPath: "Path copied",
+	copyPathFailed: "Could not copy path",
+	openNotes: "Open Notes",
+	exportAnnotatedPdf: "Export Annotated PDF",
+	moveToMain: "Move to Main Area",
+	moveToNewWindow: "Move to New Window",
+	close: "Close",
+	closeOthers: "Close Others",
+	closeAll: "Close All",
+	createTabGroup: "New Tab Group",
+	removeFromTabGroup: "Remove from Tab Group",
+	defaultGroupName: "Group",
+};
 let root: HTMLDivElement;
 let api: DockviewApi;
 let disconnect: (() => void) | undefined;
+
+function tabMenuLabelsOf(items: TabContextMenuItem[]): string[] {
+	return items.flatMap((item) => {
+		if (typeof item === "string") return [];
+		if (item.element) return [item.element.textContent ?? ""];
+		return item.label ? [item.label] : [];
+	});
+}
+
+function runTabMenuItem(items: TabContextMenuItem[], label: string): void {
+	const item = items.find((candidate) => {
+		if (typeof candidate === "string") return false;
+		if (candidate.element) return candidate.element.textContent === label;
+		return candidate.label === label;
+	});
+	if (!item || typeof item === "string") throw new Error(`Missing ${label}`);
+	if (item.element) item.element.click();
+	else item.action?.();
+}
 
 beforeEach(() => {
 	vault.path = "/vault";
@@ -513,6 +558,163 @@ it("restores an HTTP browser tab and saves its navigated address without persist
 			"view-browser"
 		].title,
 	).toBe("browser");
+});
+
+it("offers file, notes, PDF, close, group, and move actions in the rail tab menu", async () => {
+	disconnect = connectSidebarDock(api, vault.path, {
+		title: (target) => target.kind,
+	});
+	await vi.waitFor(() => expect(api.groups).toHaveLength(1));
+	const pdfId = await openOrActivateSidebarTarget({
+		kind: "pdf",
+		vaultRelPath: "papers/paper/source/paper.pdf",
+	});
+	const panel = api.getPanel(pdfId ?? "");
+	if (!panel) throw new Error("PDF panel missing");
+	registerPdfHandle(pdfId ?? "", {
+		exportAnnotatedPdf: vi.fn(async () => {}),
+	} as unknown as PdfViewerHandle);
+	try {
+		const group = panel.api.group;
+		const menu = sidebarTabContextMenuItems(
+			{ panel, group, api, event: new MouseEvent("contextmenu") },
+			{
+				vaultPath: vault.path,
+				paperFolders: ["/vault/papers/paper"],
+				labels: tabMenuLabels,
+			},
+		);
+		expect(tabMenuLabelsOf(menu)).toEqual(
+			expect.arrayContaining([
+				"Open Notes",
+				"Export Annotated PDF",
+				"Copy path",
+				"Close",
+				"Close Others",
+				"Close All",
+				"New Tab Group",
+				"Move to Main Area",
+			]),
+		);
+		runTabMenuItem(menu, "Open Notes");
+		await vi.waitFor(() =>
+			expect(
+				api.panels.some(
+					(candidate) =>
+						(candidate.params as { target: SidebarTarget }).target.kind ===
+						"notes",
+				),
+			).toBe(true),
+		);
+
+		const withNotes = sidebarTabContextMenuItems(
+			{ panel, group, api, event: new MouseEvent("contextmenu") },
+			{
+				vaultPath: vault.path,
+				paperFolders: ["/vault/papers/paper"],
+				labels: tabMenuLabels,
+			},
+		);
+		runTabMenuItem(withNotes, "New Tab Group");
+		expect(api.getTabGroups({ groupId: group.id })).toHaveLength(1);
+		const grouped = sidebarTabContextMenuItems(
+			{ panel, group, api, event: new MouseEvent("contextmenu") },
+			{
+				vaultPath: vault.path,
+				paperFolders: ["/vault/papers/paper"],
+				labels: tabMenuLabels,
+			},
+		);
+		expect(tabMenuLabelsOf(grouped)).toContain("Remove from Tab Group");
+
+		const tabGroup = api.getTabGroups({ groupId: group.id })[0];
+		const chipMenu = buildTabGroupChipContextMenuItems({
+			tabGroup,
+			group,
+			api,
+			dissolveLabel: "Dissolve Tab Group",
+		});
+		runTabMenuItem(chipMenu as TabContextMenuItem[], "Dissolve Tab Group");
+		expect(api.getTabGroups({ groupId: group.id })).toHaveLength(0);
+	} finally {
+		registerPdfHandle(pdfId ?? "", null);
+	}
+});
+
+it("hides tab actions the rail target cannot support", async () => {
+	disconnect = connectSidebarDock(api, vault.path, {
+		title: (target) => target.kind,
+	});
+	await vi.waitFor(() => expect(api.groups).toHaveLength(1));
+	const browserId = await openOrActivateSidebarTarget({
+		kind: "browser",
+		url: "https://example.org/",
+	});
+	const panel = api.getPanel(browserId ?? "");
+	if (!panel) throw new Error("Browser panel missing");
+	const labels = tabMenuLabelsOf(
+		sidebarTabContextMenuItems(
+			{
+				panel,
+				group: panel.api.group,
+				api,
+				event: new MouseEvent("contextmenu"),
+			},
+			{
+				vaultPath: vault.path,
+				paperFolders: [],
+				labels: tabMenuLabels,
+			},
+		),
+	);
+	expect(labels).toEqual(
+		expect.arrayContaining([
+			"Close",
+			"Close Others",
+			"Close All",
+			"New Tab Group",
+		]),
+	);
+	expect(labels).not.toEqual(
+		expect.arrayContaining([
+			"Open Notes",
+			"Export Annotated PDF",
+			"Copy path",
+			"Move to Main Area",
+		]),
+	);
+});
+
+it("offers NOTES for an HTML paper tab in the rail menu", async () => {
+	disconnect = connectSidebarDock(api, vault.path, {
+		title: (target) => target.kind,
+	});
+	await vi.waitFor(() => expect(api.groups).toHaveLength(1));
+	const htmlId = await openOrActivateSidebarTarget({
+		kind: "html",
+		vaultRelPath: "papers/paper/source/page.html",
+	});
+	const panel = api.getPanel(htmlId ?? "");
+	if (!panel) throw new Error("HTML panel missing");
+	const labels = tabMenuLabelsOf(
+		sidebarTabContextMenuItems(
+			{
+				panel,
+				group: panel.api.group,
+				api,
+				event: new MouseEvent("contextmenu"),
+			},
+			{
+				vaultPath: vault.path,
+				paperFolders: ["/vault/papers/paper"],
+				labels: tabMenuLabels,
+			},
+		),
+	);
+	expect(labels).toEqual(
+		expect.arrayContaining(["Open Notes", "Copy path", "Move to Main Area"]),
+	);
+	expect(labels).not.toContain("Export Annotated PDF");
 });
 
 it("drains a pre-mount open intent after restoring the saved tabs", async () => {

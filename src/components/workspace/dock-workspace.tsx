@@ -48,8 +48,14 @@ import { DocView, type DocViewProps } from "@/components/workspace/doc-view";
 import { DocumentTab } from "@/components/workspace/document-tab";
 import { PaperNoteSwitcher } from "@/components/workspace/paper-note-switcher";
 import { PaperPathBar } from "@/components/workspace/paper-path-bar";
+import {
+	buildTabContextMenu,
+	buildTabContextMenuItem,
+	buildTabGroupChipContextMenuItems,
+	type TabContextMenuItem,
+	type TabContextMenuOptions,
+} from "@/components/workspace/tab-context-menu";
 import { AgenteroTabGroupChip } from "@/components/workspace/tab-group-chip";
-import { copyTextToClipboard } from "@/lib/core/clipboard";
 import { errorText } from "@/lib/core/error";
 import { notifyError } from "@/lib/core/notify";
 import { displayPath } from "@/lib/core/path";
@@ -116,45 +122,6 @@ import {
 
 /** Grey + paper tag palette (same swatches as library tags). */
 const TAB_GROUP_COLORS = ["grey", ...TAG_COLOR_IDS] as const;
-
-/**
- * Dockview's built-in menu items only support a plain `label` string.
- * Build a custom row so we can show a right-aligned shortcut hint (file-tree style).
- */
-function buildTabContextMenuItem(opts: {
-	label: string;
-	shortcut?: string;
-	action: () => void;
-	disabled?: boolean;
-}): { element: HTMLElement } {
-	const el = document.createElement("div");
-	el.className = "dv-context-menu-item";
-	el.setAttribute("role", "menuitem");
-	if (opts.disabled) {
-		el.classList.add("dv-context-menu-item--disabled");
-		el.setAttribute("aria-disabled", "true");
-	}
-	if (opts.shortcut) {
-		el.classList.add("agentero-dv-context-menu-item--with-shortcut");
-		const labelEl = document.createElement("span");
-		labelEl.textContent = opts.label;
-		const shortcutEl = document.createElement("span");
-		shortcutEl.className = "agentero-dv-context-menu-shortcut";
-		shortcutEl.textContent = opts.shortcut;
-		el.append(labelEl, shortcutEl);
-	} else {
-		el.textContent = opts.label;
-	}
-	if (!opts.disabled) {
-		el.addEventListener("click", () => {
-			opts.action();
-			// Custom `element` items skip dockview's built-in close(); drop the
-			// popover wrapper. PopupService clears leftover listeners on next open.
-			el.closest(".dv-context-menu")?.parentElement?.remove();
-		});
-	}
-	return { element: el };
-}
 
 /** Virtual rows and `agentero:` paths have no filesystem location to copy. */
 function tabPathCopyable(tab: DocTab | null): tab is DocTab {
@@ -1074,10 +1041,6 @@ export const DockWorkspace = memo(
 		 */
 		const getTabContextMenuItems = useCallback(
 			({ panel, group, api }: GetTabContextMenuItemsParams) => {
-				const existing = api.getTabGroupForPanel({
-					groupId: group.id,
-					panelId: panel.id,
-				});
 				const tab = tabsRef.current.find((t) => t.id === panel.id) ?? null;
 				const isLibraryPanel = (panelId: string) => {
 					const found =
@@ -1085,17 +1048,9 @@ export const DockWorkspace = memo(
 						null;
 					return Boolean(found && isLibraryVirtualPath(found.path));
 				};
-				const panelIsLibrary = isLibraryPanel(panel.id);
-				const closableOthers = group.panels.filter(
-					(p) => p !== panel && !isLibraryPanel(p.id),
-				).length;
-				const menu: Array<
-					| "separator"
-					| { label: string; disabled?: boolean; action: () => void }
-					| { element: HTMLElement }
-				> = [];
+				const leadingItems: TabContextMenuItem[] = [];
 				if (onOpenNotesRef.current && tabNotesEligible(tab) && tab?.notesPath) {
-					menu.push(
+					leadingItems.push(
 						buildTabContextMenuItem({
 							label: t("tabs.contextOpenNotes"),
 							shortcut: formatShortcutById("splitPane"),
@@ -1105,7 +1060,7 @@ export const DockWorkspace = memo(
 					);
 				}
 				if (tab != null && isTexPath(tab.path) && !tab.writingRoot) {
-					menu.push(
+					leadingItems.push(
 						buildTabContextMenuItem({
 							label: t("tabs.openTexPdf"),
 							shortcut: formatShortcutById("splitPane"),
@@ -1124,130 +1079,73 @@ export const DockWorkspace = memo(
 					tab.kind !== "agent" &&
 					!isLibraryVirtualPath(tab.path) &&
 					!isTrashVirtualPath(tab.path);
-				if (canMoveToWindow && tab) {
-					menu.push({
-						label: t("tabs.contextMoveToNewWindow"),
-						action: () => {
-							void moveDocToWindow(panel.id);
-						},
-					});
-				}
+				let moveToMain: TabContextMenuOptions["moveToMain"];
 				if (tab && centerProps.vaultPath) {
 					const sidebarTarget = sidebarTargetForTab(tab, centerProps.vaultPath);
 					if (sidebarTarget && canMoveMainPanelToSidebar(panel.id)) {
-						menu.push({
-							label: t("tabs.contextMoveToSidebar"),
+						moveToMain = {
 							action: () => {
 								void moveMainPanelToSidebar(panel.id);
 							},
-						});
+						};
 					}
 				}
-				if (tab?.mode === "pdf") {
-					const handle = pdfHandleFor(panel.id);
-					if (handle) {
-						menu.push({
-							label: t("viewer:pdf.exportAnnotatedPdf"),
-							action: () => {
-								handle
-									.exportAnnotatedPdf()
-									.catch((error: unknown) => notifyError(errorText(error)));
-							},
-						});
-					}
-				}
-				if (tabPathCopyable(tab)) {
-					menu.push(
-						buildTabContextMenuItem({
-							label: t("tabs.contextCopyPath"),
-							action: () => {
-								void copyTextToClipboard(displayPath(tab.path), {
-									successMessage: t("tabs.copiedPath"),
-									errorMessage: t("tabs.copyPathFailed"),
-									successNotify: { duration: 2000 },
-								});
-							},
-						}),
-					);
-				}
-				menu.push(
-					buildTabContextMenuItem({
-						label: t("tabs.contextClose"),
-						shortcut: formatShortcutById("closeTab"),
-						disabled: panelIsLibrary,
-						action: () => onCloseRef.current(panel.id),
-					}),
-					{
-						label: t("tabs.contextCloseOthers"),
-						disabled: closableOthers === 0,
-						action: () => {
-							for (const p of group.panels) {
-								if (p !== panel && !isLibraryPanel(p.id))
-									onCloseRef.current(p.id);
-							}
-						},
+				const handle = tab?.mode === "pdf" ? pdfHandleFor(panel.id) : null;
+				return buildTabContextMenu({
+					panel,
+					group,
+					api,
+					leadingItems,
+					panelPath: tabPathCopyable(tab) ? displayPath(tab.path) : null,
+					labels: {
+						copyPath: t("tabs.contextCopyPath"),
+						copiedPath: t("tabs.copiedPath"),
+						copyPathFailed: t("tabs.copyPathFailed"),
+						openNotes: t("tabs.contextOpenNotes"),
+						exportAnnotatedPdf: t("viewer:pdf.exportAnnotatedPdf"),
+						moveToMain: t("tabs.contextMoveToSidebar"),
+						moveToNewWindow: t("tabs.contextMoveToNewWindow"),
+						close: t("tabs.contextClose"),
+						closeOthers: t("tabs.contextCloseOthers"),
+						closeAll: t("tabs.contextCloseAll"),
+						createTabGroup: t("tabs.contextCreateTabGroup"),
+						removeFromTabGroup: t("tabs.contextRemoveFromTabGroup"),
+						defaultGroupName: t("tabs.tabGroupDefaultName"),
 					},
-					{
-						label: t("tabs.contextCloseAll"),
-						action: () => {
-							for (const p of [...group.panels]) {
-								if (!isLibraryPanel(p.id)) onCloseRef.current(p.id);
+					onClosePanel: (panelId) => onCloseRef.current(panelId),
+					isPanelClosable: (panelId) => !isLibraryPanel(panelId),
+					closeShortcut: formatShortcutById("closeTab"),
+					moveToNewWindow:
+						canMoveToWindow && tab
+							? {
+									action: () => {
+										void moveDocToWindow(panel.id);
+									},
+								}
+							: undefined,
+					moveToMain,
+					exportAnnotatedPdf: handle
+						? {
+								action: () => {
+									handle
+										.exportAnnotatedPdf()
+										.catch((error: unknown) => notifyError(errorText(error)));
+								},
 							}
-						},
-					},
-					"separator",
-				);
-
-				if (existing) {
-					menu.push({
-						label: t("tabs.contextRemoveFromTabGroup"),
-						action: () => {
-							api.removePanelFromTabGroup({
-								groupId: group.id,
-								panelId: panel.id,
-							});
-						},
-					});
-				} else {
-					menu.push({
-						label: t("tabs.contextCreateTabGroup"),
-						action: () => {
-							const tg = api.createTabGroup({
-								groupId: group.id,
-								label: t("tabs.tabGroupDefaultName"),
-								color: "blue",
-							});
-							api.addPanelToTabGroup({
-								groupId: group.id,
-								tabGroupId: tg.id,
-								panelId: panel.id,
-							});
-						},
-					});
-				}
-
-				return menu;
+						: undefined,
+				});
 			},
 			[t, centerProps.vaultPath],
 		);
 
 		const getTabGroupChipContextMenuItems = useCallback(
-			({ tabGroup, group, api }: GetTabGroupChipContextMenuItemsParams) => {
-				return [
-					"rename" as const,
-					"colorPicker" as const,
-					"separator" as const,
-					{
-						label: t("tabs.tabGroupDissolve"),
-						action: () => {
-							api.dissolveTabGroup({
-								groupId: group.id,
-								tabGroupId: tabGroup.id,
-							});
-						},
-					},
-				];
-			},
+			({ tabGroup, group, api }: GetTabGroupChipContextMenuItemsParams) =>
+				buildTabGroupChipContextMenuItems({
+					tabGroup,
+					group,
+					api,
+					dissolveLabel: t("tabs.tabGroupDissolve"),
+				}),
 			[t],
 		);
 
