@@ -1,10 +1,6 @@
 import i18n from "@/i18n";
 import { resolvePdfCitation } from "@/lib/agent/api";
-import {
-	isAgentCitationHref,
-	rewriteCitationHrefToPdf,
-	splitCitationHref,
-} from "@/lib/agent/citation-href";
+import { isAgentCitationHref } from "@/lib/agent/citation-href";
 import { commands } from "@/lib/core/bindings";
 import { errorText } from "@/lib/core/error";
 import { notifyError } from "@/lib/core/notify";
@@ -17,11 +13,14 @@ import { openOrActivateSidebarTarget } from "@/lib/shell/sidebar-tabs";
 import { normalizePathKey } from "@/lib/vault/path";
 import { getVaultPath, vaultLoadGeneration } from "@/lib/vault/store";
 import {
+	type ResolvedAgentReference,
+	resolveAgentReference,
+} from "@/lib/workspace/agent-reference";
+import {
 	readSidebarFile,
 	sidebarFileTarget,
 	sidebarPaperPdf,
 	sidebarPdfPageCount,
-	sidebarVaultRelative,
 } from "@/lib/workspace/sidebar-files";
 import { markdownEditorFor } from "@/lib/workspace/viewer/markdown-editor-registry";
 import {
@@ -39,10 +38,10 @@ export async function openSidebarCitation(
 	source: string,
 	sourceVault?: string,
 ) {
-	const href = rewriteCitationHrefToPdf(source);
-	if (!href) return;
-	if (/^https?:\/\//i.test(href)) {
-		openCitation(href);
+	const reference = resolveAgentReference(source, getVaultPath());
+	if (!reference) return;
+	if (reference.kind === "web") {
+		openCitation(reference.href);
 		return;
 	}
 	const vault = getVaultPath();
@@ -65,20 +64,31 @@ export async function openSidebarCitation(
 	const canOpen = () =>
 		sameVault() && (!targetKey || id >= (lastOpenedClick.get(targetKey) ?? 0));
 	try {
-		let { path, fragment } = splitCitationHref(href);
+		let targetReference: ResolvedAgentReference = reference;
 		let line: unknown;
-		if (href.startsWith("agentero://cite/")) {
-			const evidence = await commands.agentResolveEvidence(vault, href);
+		if (reference.kind === "evidence") {
+			const evidence = await commands.agentResolveEvidence(
+				vault,
+				reference.href,
+			);
 			if (evidence.status === "error") throw new Error(evidence.error);
-			path = evidence.data[0];
-			({ fragment, line } = evidenceLinkFragment(evidence.data[1]));
+			const { fragment, line: evidenceLine } = evidenceLinkFragment(
+				evidence.data[1],
+			);
+			const resolved = resolveAgentReference(
+				`${evidence.data[0]}#${fragment}`,
+				vault,
+			);
+			if (resolved?.kind !== "vault")
+				throw new Error(i18n.t("app:sidebarTabs.unsupportedFile"));
+			targetReference = resolved;
+			line = evidenceLine;
 		}
 		if (!canOpen()) return;
-		const rel = sidebarVaultRelative(
-			vault,
-			path.replace(/(\.html?)\?.*$/i, "$1"),
-		);
-		if (!rel) throw new Error(i18n.t("app:sidebarTabs.unsupportedFile"));
+		if (targetReference.kind !== "vault")
+			throw new Error(i18n.t("app:sidebarTabs.unsupportedFile"));
+		const rel = targetReference.vaultRelPath;
+		const { fragment } = targetReference;
 		let target = sidebarFileTarget(vault, rel);
 		let jump: PdfNavigationTarget | undefined;
 		const citation = `${rel}#${fragment}`;
@@ -88,7 +98,7 @@ export async function openSidebarCitation(
 			if (page) jump = { page: Number(page[1]) };
 			else {
 				const resolved = await resolvePdfCitation(vault, citation).catch(() => {
-					throw new Error(citationResolveFailedMessage(href));
+					throw new Error(citationResolveFailedMessage(citation));
 				});
 				if (!canOpen()) return;
 				jump = citationNavigationTarget(resolved);
@@ -110,7 +120,7 @@ export async function openSidebarCitation(
 				jump.page < 1 ||
 				jump.page > (await sidebarPdfPageCount(file.pdfBytes)))
 		) {
-			throw new Error(citationResolveFailedMessage(href));
+			throw new Error(citationResolveFailedMessage(citation));
 		}
 		const viewId = await openOrActivateSidebarTarget(target, {
 			file,

@@ -91,6 +91,7 @@ import {
 	isWritingPath,
 	resolveWritingTarget,
 } from "@/lib/writing/project-target";
+import { resolveAgentReference } from "./agent-reference";
 import {
 	cloneTabForSplit,
 	closeTab,
@@ -1080,9 +1081,10 @@ export async function openEvidenceLocation(
  * the fragment on the Host and jump the PDF viewer to the cited location.
  */
 export function openCitation(source: string): void {
-	const trimmed = rewriteCitationHrefToPdf(cleanCitationHref(source));
-	if (!trimmed) return;
-	if (trimmed.startsWith("agentero://cite/")) {
+	const reference = resolveAgentReference(source, getVaultPath());
+	if (!reference) return;
+	if (reference.kind === "evidence") {
+		const href = reference.href;
 		const vault = getVaultPath();
 		if (!vault) {
 			notifyError(i18n.t("app:errors.openVaultForLinks"));
@@ -1090,7 +1092,7 @@ export function openCitation(source: string): void {
 		}
 		if (isTauri() && currentWindowLabel().startsWith("feature-")) {
 			void commands
-				.workspaceOpenSource(vault, trimmed)
+				.workspaceOpenSource(vault, href)
 				.then((result) => {
 					if (result.status === "error") notifyError(errorText(result.error));
 				})
@@ -1098,7 +1100,7 @@ export function openCitation(source: string): void {
 			return;
 		}
 		void commands
-			.agentResolveEvidence(vault, trimmed)
+			.agentResolveEvidence(vault, href)
 			.then((res) => {
 				if (res.status === "error") throw new Error(res.error);
 				if (vault === getVaultPath())
@@ -1107,27 +1109,26 @@ export function openCitation(source: string): void {
 			.catch((err) => notifyError(errorText(err)));
 		return;
 	}
-	if (/^https?:\/\//i.test(trimmed)) {
-		openExternalUrl(trimmed);
+	if (reference.kind === "web") {
+		openExternalUrl(reference.href);
 		return;
 	}
+	const path = reference.vaultRelPath;
+	const fragment = reference.fragment;
+	const citation = reference.href;
 	// Local HTML opens in the built-in viewer beside the active pane (#825).
-	if (isLocalHtmlLink(trimmed)) {
-		void openHtmlPreviewLink(trimmed);
+	if (isLocalHtmlLink(path)) {
+		void openHtmlPreviewLink(path);
 		return;
 	}
 
-	const fragmentIndex = trimmed.indexOf("#");
-	const path = fragmentIndex >= 0 ? trimmed.slice(0, fragmentIndex) : trimmed;
-	const fragment = fragmentIndex >= 0 ? trimmed.slice(fragmentIndex + 1) : "";
 	if (tryOpenWritingSource(path, fragment)) return;
 	if (!fragment) {
 		// Prefer opening the paper unit for PDF paths; plain notes still use graph open.
 		if (/\.pdf$/i.test(path)) {
 			const vaultPath = getVaultPath();
 			if (vaultPath) {
-				const clean = normalizeVaultRel(path);
-				const full = joinVaultPath(vaultPath, clean);
+				const full = joinVaultPath(vaultPath, path);
 				const paperAbs =
 					paperDirFromPath(full, vaultStore.getState().paperFolders) ?? null;
 				if (paperAbs) {
@@ -1146,8 +1147,7 @@ export function openCitation(source: string): void {
 		return;
 	}
 
-	const clean = normalizeVaultRel(path);
-	const full = joinVaultPath(vaultPath, clean);
+	const full = joinVaultPath(vaultPath, path);
 	const paperAbs =
 		paperDirFromPath(full, vaultStore.getState().paperFolders) ?? null;
 
@@ -1159,17 +1159,17 @@ export function openCitation(source: string): void {
 				openPaper(full);
 				const opened = canonicalTabId(full);
 				if (opened) intent = adoptPdfNavigationKey(intent, opened);
-				void resolvePdfCitation(vaultPath, trimmed)
+				void resolvePdfCitation(vaultPath, citation)
 					.then((target) => scheduleCitationJump(full, target, intent))
 					.catch((e) => {
 						cancelPdfNavigation(intent);
-						notifyError(citationResolveFailedMessage(trimmed));
+						notifyError(citationResolveFailedMessage(citation));
 						console.warn("resolve citation failed", e);
 					});
 				return;
 			}
 			cancelPdfNavigation(intent);
-			notifyError(citationResolveFailedMessage(trimmed));
+			notifyError(citationResolveFailedMessage(citation));
 		})();
 		return;
 	}
@@ -1177,11 +1177,11 @@ export function openCitation(source: string): void {
 	openPaper(paperAbs);
 	const opened = canonicalTabId(paperAbs) ?? normalizePath(paperAbs);
 	const intent = beginPdfNavigation(opened);
-	void resolvePdfCitation(vaultPath, trimmed)
+	void resolvePdfCitation(vaultPath, citation)
 		.then((target) => scheduleCitationJump(paperAbs, target, intent))
 		.catch((e) => {
 			cancelPdfNavigation(intent);
-			notifyError(citationResolveFailedMessage(trimmed));
+			notifyError(citationResolveFailedMessage(citation));
 			console.warn("resolve citation failed", e);
 		});
 }
