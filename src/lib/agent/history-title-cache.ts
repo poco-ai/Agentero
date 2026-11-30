@@ -20,6 +20,37 @@ const DISMISSED_KEY = "agentero.agent-dismissed-sessions.v1";
 const MAX_ENTRIES = 400;
 const MAX_EMPTY = 2000;
 
+const historyEditListeners = new Set<() => void>();
+let historyEditRevision = 0;
+
+function notifyHistoryEdit(): void {
+	historyEditRevision += 1;
+	for (const listener of historyEditListeners) listener();
+}
+
+function onHistoryStorage(event: StorageEvent): void {
+	if (event.key === OVERRIDE_KEY || event.key === DISMISSED_KEY) {
+		notifyHistoryEdit();
+	}
+}
+
+export function subscribeHistoryEdits(listener: () => void): () => void {
+	if (!historyEditListeners.size) {
+		window.addEventListener("storage", onHistoryStorage);
+	}
+	historyEditListeners.add(listener);
+	return () => {
+		historyEditListeners.delete(listener);
+		if (!historyEditListeners.size) {
+			window.removeEventListener("storage", onHistoryStorage);
+		}
+	};
+}
+
+export function historyEditSnapshot(): number {
+	return historyEditRevision;
+}
+
 type CacheMap = Record<string, string>;
 
 function cacheKey(agentId: string, sessionId: string): string {
@@ -188,6 +219,7 @@ export function setUserHistoryTitle(
 	overrides[cacheKey(agent, providerId)] = cleaned;
 	if (providerId !== id) overrides[cacheKey(agent, id)] = cleaned;
 	writeOverrides(overrides);
+	notifyHistoryEdit();
 }
 
 function readFlagSet(storageKey: string): CacheMap {
@@ -274,6 +306,7 @@ export function rememberDismissedAcpSession(
 	if (map[key] === "1") return;
 	map[key] = "1";
 	writeDismissedSessions(map);
+	notifyHistoryEdit();
 }
 
 export function forgetEmptyAcpSession(
@@ -288,6 +321,31 @@ export function forgetEmptyAcpSession(
 	if (map[key] !== "1") return;
 	delete map[key];
 	writeEmptySessions(map);
+}
+
+/** Apply user edits to history rows that a panel already has in memory. */
+export function applyHistoryEdits<
+	T extends {
+		agentId: string;
+		id: string;
+		providerSessionId?: string | null;
+		title: string;
+		titleLocked?: boolean;
+	},
+>(sessions: T[]): T[] {
+	const dismissed = readDismissedSessions();
+	const overrides = readOverrides();
+	return sessions.flatMap((session) => {
+		const { agentId, id, providerSessionId } = session;
+		if (
+			dismissed[cacheKey(agentId, id)] ||
+			(providerSessionId && dismissed[cacheKey(agentId, providerSessionId)])
+		) {
+			return [];
+		}
+		const title = lookup(overrides, agentId, id, providerSessionId);
+		return [title ? { ...session, title, titleLocked: true } : session];
+	});
 }
 
 /** Apply cached titles onto sessions that still lack a human label. */

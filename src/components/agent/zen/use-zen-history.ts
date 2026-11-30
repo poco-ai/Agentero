@@ -26,12 +26,14 @@ import {
 	isSessionIdPrefixTitle,
 	rememberEmptyAcpSession,
 	setCachedHistoryTitle,
+	subscribeHistoryEdits,
 	titleFromLoadedHistory,
 } from "@/lib/agent/history-title-cache";
 import {
 	cachedHarnessHistory,
 	fetchHarnessHistory,
 	isHarnessHistoryFresh,
+	recentHarnessSessions,
 } from "@/lib/agent/session-history-cache";
 import { isTauri } from "@/lib/core/tauri";
 import { mapLimit } from "@/lib/core/utils";
@@ -69,10 +71,10 @@ function visibleSessions(
 ): AcpSessionInfo[] {
 	return applyListedHistoryTitles(
 		agentId,
-		sessions.filter(
+		recentHarnessSessions(sessions).filter(
 			(session) => !isBackgroundWorkflowHistoryTitle(session.title ?? ""),
 		),
-	).sort((a, b) => (b.updatedAt ?? "").localeCompare(a.updatedAt ?? ""));
+	);
 }
 
 export function useZenHarnessHistory(
@@ -252,6 +254,18 @@ export function useZenHarnessHistory(
 			setLoading(false);
 		};
 	}, [enabled, refresh]);
+
+	useEffect(() => {
+		if (!enabled) return;
+		return subscribeHistoryEdits(() => {
+			setSections((prev) =>
+				prev.map((section) => ({
+					...section,
+					sessions: visibleSessions(section.agent.id, section.sessions),
+				})),
+			);
+		});
+	}, [enabled]);
 
 	useEffect(() => {
 		if (!enabled) return;

@@ -1,7 +1,18 @@
 import { History, Pencil, Plus, Trash2 } from "lucide-react";
-import { type ReactNode, useMemo, useState } from "react";
+import {
+	type ReactNode,
+	useEffect,
+	useMemo,
+	useRef,
+	useState,
+	useSyncExternalStore,
+} from "react";
 import { useTranslation } from "react-i18next";
-import { renameHistorySessionTitle } from "@/components/agent/hooks/use-agent-history";
+import {
+	hydrateSessionTitles,
+	mergeImportedSessions,
+	renameHistorySessionTitle,
+} from "@/components/agent/hooks/use-agent-history";
 import { Button } from "@/components/ui/button";
 import {
 	Dialog,
@@ -21,15 +32,32 @@ import {
 } from "@/components/ui/popover";
 import { useImeGuard } from "@/hooks/use-ime-guard";
 import {
+	type AgentSessionRecord,
 	useAgentSessionStore,
 	useAgentSessionStoreApi,
 } from "@/lib/agent/agent-session-store";
-import type { AcpDeleteSessionResult } from "@/lib/agent/api";
-import type { ChatLine, ChatSessionHistoryItem } from "@/lib/agent/chat-state";
-import { isSessionIdPrefixTitle } from "@/lib/agent/history-title-cache";
+import type { AcpDeleteSessionResult, AcpSessionInfo } from "@/lib/agent/api";
+import {
+	type ChatLine,
+	type ChatSessionHistoryItem,
+	isBackgroundWorkflowHistoryTitle,
+} from "@/lib/agent/chat-state";
+import {
+	applyHistoryEdits,
+	applyListedHistoryTitles,
+	historyEditSnapshot,
+	isSessionIdPrefixTitle,
+	subscribeHistoryEdits,
+} from "@/lib/agent/history-title-cache";
 import { displayHistoryTitle } from "@/lib/agent/prompt-display";
+import {
+	cachedHarnessHistory,
+	fetchHarnessHistory,
+	recentHarnessSessions,
+} from "@/lib/agent/session-history-cache";
 import { errorText } from "@/lib/core/error";
 import { notifyError } from "@/lib/core/notify";
+import { isTauri } from "@/lib/core/tauri";
 import { cn } from "@/lib/core/utils";
 
 function isHistoryDeleteConfirm(target: EventTarget | null): boolean {
@@ -334,15 +362,26 @@ export function HistorySessionList({
 function SidebarHistorySessions({
 	activeTabId,
 	submitting,
+	separateHistory,
+	agentId,
+	agentName,
+	vaultPath,
 	onOpen,
 	onDelete,
 }: {
 	activeTabId: string;
 	submitting: boolean;
+	separateHistory: boolean;
+	agentId: string | null;
+	agentName: string;
+	vaultPath: string | null;
 	onOpen: (item: ChatSessionHistoryItem) => void;
 	onDelete: (item: ChatSessionHistoryItem) => Promise<AcpDeleteSessionResult>;
 }) {
-	const { t } = useTranslation("agent");
+	const { t, i18n } = useTranslation(["agent", "common"]);
+	const [listed, setListed] = useState<AgentSessionRecord[]>([]);
+	const [loading, setLoading] = useState(false);
+	const historyGenRef = useRef(0);
 	// Subscribe to a derived primitive: every stream flush replaces the
 	// sessions array (only `lines` change), which used to re-render this list
 	// on each flush while the popover is open.
@@ -353,14 +392,90 @@ function SidebarHistorySessions({
 	// Snapshot is safe: any store update that changes what the rows render
 	// also changes the fingerprint and re-runs this memo.
 	// biome-ignore lint/correctness/useExhaustiveDependencies: fingerprint is the re-read signal; dropping it would freeze the snapshot
-	const sessionHistory = useMemo(
+	const localSessions = useMemo(
 		() => sessionStore.getState().sessions,
 		[fingerprint, sessionStore],
+	);
+	useEffect(() => {
+		if (!separateHistory || !agentId || !isTauri()) return;
+		let active = true;
+		const applyList = (sessions: AcpSessionInfo[]) => {
+			if (!active) return [];
+			const visible = applyListedHistoryTitles(
+				agentId,
+				recentHarnessSessions(sessions).filter(
+					(s) => !isBackgroundWorkflowHistoryTitle(s.title ?? ""),
+				),
+			);
+			const { sessions: records, hydrationCandidates } = mergeImportedSessions(
+				[],
+				visible,
+				agentId,
+				agentName,
+				i18n.language,
+			);
+			setListed(records);
+			return hydrationCandidates;
+		};
+		const hydrate = (candidates: AgentSessionRecord[]) => {
+			if (!active) return;
+			void hydrateSessionTitles(candidates, {
+				generation: ++historyGenRef.current,
+				historyGenRef,
+				selectedAgentId: agentId,
+				vaultPath,
+				setSessionHistory: setListed,
+			});
+		};
+		const cached = cachedHarnessHistory(vaultPath, agentId);
+		const cachedCandidates = cached ? applyList(cached.sessions) : [];
+		setLoading(!cached);
+		void fetchHarnessHistory({ vaultPath, agentId })
+			.then((entry) => {
+				hydrate(
+					entry === cached ? cachedCandidates : applyList(entry.sessions),
+				);
+			})
+			.catch((error) => {
+				if (cached) hydrate(cachedCandidates);
+				else if (active) notifyError(errorText(error));
+			})
+			.finally(() => {
+				if (active) setLoading(false);
+			});
+		return () => {
+			active = false;
+			historyGenRef.current += 1;
+		};
+	}, [separateHistory, agentId, agentName, vaultPath, i18n.language]);
+	const historyRevision = useSyncExternalStore(
+		subscribeHistoryEdits,
+		historyEditSnapshot,
+	);
+	const mergedSessions = useMemo(() => {
+		if (!separateHistory) return localSessions;
+		const local = localSessions.filter((item) => item.agentId === agentId);
+		const ids = new Set(
+			local.flatMap((item) =>
+				[item.id, item.providerSessionId].filter(Boolean),
+			),
+		);
+		return [
+			...local,
+			...listed.filter(
+				(item) => !ids.has(item.id) && !ids.has(item.providerSessionId),
+			),
+		];
+	}, [separateHistory, localSessions, listed, agentId]);
+	// biome-ignore lint/correctness/useExhaustiveDependencies: historyRevision tracks edits outside the panel store
+	const sessionHistory = useMemo(
+		() => applyHistoryEdits(mergedSessions),
+		[mergedSessions, historyRevision],
 	);
 	if (sessionHistory.length === 0) {
 		return (
 			<div className="px-3 py-4 text-muted-foreground text-sm leading-none">
-				{t("history.empty")}
+				{loading ? t("common:loading") : t("history.empty")}
 			</div>
 		);
 	}
@@ -378,6 +493,10 @@ function SidebarHistorySessions({
 /** Sidebar-mode header: new chat + history popover (+ optional actions). */
 export function SidebarHistoryTrailing({
 	historyOpen,
+	separateHistory,
+	agentId,
+	agentName,
+	vaultPath,
 	onHistoryOpenChange,
 	activeTabId,
 	submitting,
@@ -387,6 +506,10 @@ export function SidebarHistoryTrailing({
 	onDeleteSession,
 }: {
 	historyOpen: boolean;
+	separateHistory: boolean;
+	agentId: string | null;
+	agentName: string;
+	vaultPath: string | null;
 	onHistoryOpenChange: (open: boolean) => void;
 	activeTabId: string;
 	submitting: boolean;
@@ -444,12 +567,19 @@ export function SidebarHistoryTrailing({
 							{t("history.description")}
 						</PopoverDescription>
 					</PopoverHeader>
-					<SidebarHistorySessions
-						activeTabId={activeTabId}
-						submitting={submitting}
-						onOpen={onOpenSession}
-						onDelete={onDeleteSession}
-					/>
+					{historyOpen && (
+						<SidebarHistorySessions
+							key={`${vaultPath ?? ""}\u0000${agentId ?? ""}`}
+							activeTabId={activeTabId}
+							submitting={submitting}
+							separateHistory={separateHistory}
+							agentId={agentId}
+							agentName={agentName}
+							vaultPath={vaultPath}
+							onOpen={onOpenSession}
+							onDelete={onDeleteSession}
+						/>
+					)}
 				</PopoverContent>
 			</Popover>
 			{headerActions}

@@ -1,17 +1,4 @@
-/**
- * Per-harness ACP history cache for Zen.
- *
- * The only source of truth for a harness's sessions is its own process
- * (`session/list`), and every query can spawn + initialize that harness. Zen
- * aggregates every installed harness, so a naive fan-out pays N cold starts and
- * shows nothing until the slowest one answers (measured: 10.7 s on this
- * machine, with one harness taking 10 s while others needed 0.3–4 s).
- *
- * Cache one entry per (vault, agent) and paint it synchronously before
- * revalidating. Histories only change when a harness writes a session, which is
- * rare while Zen is open, so a five-minute window plus explicit invalidations
- * (registry changes, closing a session) is enough to stay fresh.
- */
+/** Shared ACP history queries, keyed by Vault and Agent. */
 import { type AcpSessionInfo, listSessions } from "@/lib/agent/api";
 import { readJsonStorage, writeJsonStorage } from "@/lib/core/storage";
 
@@ -19,19 +6,22 @@ export type HarnessHistoryEntry = {
 	sessions: AcpSessionInfo[];
 	supported: boolean;
 	fetchedAt: number;
+	/** A persisted snapshot may contain only the recent rows. */
+	limited: boolean;
 };
 
 const STORAGE_KEY = "agentero.harness-history.v1";
-/** Revalidate window for a harness that was queried successfully. */
 const TTL_MS = 5 * 60_000;
-/** The Zen sidebar is a recency list; keep the newest rows only. */
-const MAX_SESSIONS = 80;
+const MAX_RECENT_SESSIONS = 80;
 const MAX_ENTRIES = 40;
 
-type Persisted = Record<string, HarnessHistoryEntry>;
+type HistoryQuery = {
+	pending: Promise<HarnessHistoryEntry>;
+	invalidated: boolean;
+};
 
 let entries: Map<string, HarnessHistoryEntry> | null = null;
-const inflight = new Map<string, Promise<HarnessHistoryEntry>>();
+const inflight = new Map<string, HistoryQuery>();
 
 function cacheKey(vaultPath: string | null, agentId: string): string {
 	return `${vaultPath ?? ""}\u0000${agentId}`;
@@ -47,12 +37,12 @@ function sanitizeEntry(value: unknown): HarnessHistoryEntry | null {
 	if (!value || typeof value !== "object") return null;
 	const entry = value as Partial<HarnessHistoryEntry>;
 	if (!Array.isArray(entry.sessions)) return null;
-	const sessions = entry.sessions.filter(isSessionInfo).slice(0, MAX_SESSIONS);
-	const fetchedAt = typeof entry.fetchedAt === "number" ? entry.fetchedAt : 0;
+	const sessions = entry.sessions.filter(isSessionInfo);
 	return {
 		sessions,
 		supported: entry.supported === true,
-		fetchedAt,
+		fetchedAt: typeof entry.fetchedAt === "number" ? entry.fetchedAt : 0,
+		limited: entry.limited ?? sessions.length >= MAX_RECENT_SESSIONS,
 	};
 }
 
@@ -61,7 +51,7 @@ function load(): Map<string, HarnessHistoryEntry> {
 	const parsed = readJsonStorage<unknown>(STORAGE_KEY, null);
 	entries = new Map();
 	if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
-		for (const [key, value] of Object.entries(parsed as Persisted)) {
+		for (const [key, value] of Object.entries(parsed)) {
 			const entry = sanitizeEntry(value);
 			if (entry) entries.set(key, entry);
 		}
@@ -69,15 +59,31 @@ function load(): Map<string, HarnessHistoryEntry> {
 	return entries;
 }
 
+export function recentHarnessSessions(
+	sessions: AcpSessionInfo[],
+): AcpSessionInfo[] {
+	return [...sessions]
+		.sort((a, b) => (b.updatedAt ?? "").localeCompare(a.updatedAt ?? ""))
+		.slice(0, MAX_RECENT_SESSIONS);
+}
+
 function persist(): void {
-	if (!entries) return;
-	const newest = [...entries.entries()]
+	const newest = [...load().entries()]
 		.sort((a, b) => b[1].fetchedAt - a[1].fetchedAt)
-		.slice(0, MAX_ENTRIES);
+		.slice(0, MAX_ENTRIES)
+		.map(([key, entry]) => [
+			key,
+			entry.sessions.length > MAX_RECENT_SESSIONS
+				? {
+						...entry,
+						sessions: recentHarnessSessions(entry.sessions),
+						limited: true,
+					}
+				: entry,
+		]);
 	writeJsonStorage(STORAGE_KEY, Object.fromEntries(newest));
 }
 
-/** Last known history for a harness, or `null` when it was never queried. */
 export function cachedHarnessHistory(
 	vaultPath: string | null,
 	agentId: string,
@@ -85,67 +91,81 @@ export function cachedHarnessHistory(
 	return load().get(cacheKey(vaultPath, agentId)) ?? null;
 }
 
-/** Whether {@link cachedHarnessHistory} is recent enough to skip a query. */
 export function isHarnessHistoryFresh(
 	entry: HarnessHistoryEntry | null,
 	now = Date.now(),
 ): boolean {
-	return entry !== null && now - entry.fetchedAt < TTL_MS;
+	return (
+		entry !== null && entry.fetchedAt > 0 && now - entry.fetchedAt < TTL_MS
+	);
 }
 
-/**
- * Query one harness, sharing the request with concurrent callers. Rejects when
- * the harness fails so callers can keep showing cached rows.
- */
+/** Reuse fresh results and share each pending list query among callers. */
 export function fetchHarnessHistory(request: {
 	vaultPath: string | null;
 	agentId: string;
+	requireFullList?: boolean;
 }): Promise<HarnessHistoryEntry> {
 	const key = cacheKey(request.vaultPath, request.agentId);
 	const running = inflight.get(key);
-	if (running) return running;
-	const pending = listSessions({
-		agentId: request.agentId,
-		vaultPath: request.vaultPath ?? undefined,
-	})
-		.then((result) => {
-			const sessions = result.supported
-				? [...result.sessions]
-						.sort((a, b) =>
-							(b.updatedAt ?? "").localeCompare(a.updatedAt ?? ""),
-						)
-						.slice(0, MAX_SESSIONS)
-				: [];
-			const entry: HarnessHistoryEntry = {
-				sessions,
-				supported: result.supported,
-				fetchedAt: Date.now(),
-			};
-			load().set(key, entry);
-			persist();
-			return entry;
-		})
-		.finally(() => {
-			if (inflight.get(key) === pending) inflight.delete(key);
-		});
-	inflight.set(key, pending);
-	return pending;
+	if (running) return running.pending;
+	const cached = cachedHarnessHistory(request.vaultPath, request.agentId);
+	if (
+		cached &&
+		isHarnessHistoryFresh(cached) &&
+		(!request.requireFullList || !cached.limited)
+	) {
+		return Promise.resolve(cached);
+	}
+
+	const run = async (): Promise<HarnessHistoryEntry> => {
+		while (true) {
+			query.invalidated = false;
+			try {
+				const result = await listSessions({
+					agentId: request.agentId,
+					vaultPath: request.vaultPath ?? undefined,
+				});
+				if (query.invalidated) continue;
+				const entry: HarnessHistoryEntry = {
+					sessions: result.supported ? result.sessions : [],
+					supported: result.supported,
+					fetchedAt: Date.now(),
+					limited: false,
+				};
+				load().set(key, entry);
+				persist();
+				return entry;
+			} catch (error) {
+				if (!query.invalidated) throw error;
+			}
+		}
+	};
+	const query: HistoryQuery = {
+		invalidated: false,
+		pending: Promise.resolve()
+			.then(run)
+			.finally(() => inflight.delete(key)),
+	};
+	inflight.set(key, query);
+	return query.pending;
 }
 
-/**
- * Drop cached history for one harness, or for every harness when `agentId` is
- * omitted. Used for registry changes (install/remove/probe) and for a session
- * the user just closed.
- */
-export function invalidateHarnessHistory(agentId?: string): void {
-	const suffix = agentId ? `\u0000${agentId}` : null;
+/** Keep the previous rows visible while the next reader refreshes. */
+export function invalidateHarnessHistory(agentId: string): void {
+	const suffix = `\u0000${agentId}`;
 	const map = load();
 	let changed = false;
-	for (const key of [...map.keys()]) {
-		if (suffix === null || key.endsWith(suffix)) {
-			map.delete(key);
+	for (const [key, entry] of map) {
+		if (key.endsWith(suffix) && entry.fetchedAt !== 0) {
+			map.set(key, { ...entry, fetchedAt: 0 });
 			changed = true;
 		}
+	}
+	// A query already underway may have seen the old list. Its callers share
+	// one follow-up request once it settles.
+	for (const [key, query] of inflight) {
+		if (key.endsWith(suffix)) query.invalidated = true;
 	}
 	if (changed) persist();
 }

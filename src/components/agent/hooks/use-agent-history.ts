@@ -19,7 +19,6 @@ import {
 	type AcpSessionInfo,
 	cancelAgentRun,
 	deleteSession,
-	listSessions,
 	loadSession,
 } from "@/lib/agent";
 import {
@@ -63,6 +62,7 @@ import {
 	displayHistoryTitle,
 	stripPromptEnvelopeForDisplay,
 } from "@/lib/agent/prompt-display";
+import { fetchHarnessHistory } from "@/lib/agent/session-history-cache";
 import { isTauri } from "@/lib/core/tauri";
 import { mapLimit } from "@/lib/core/utils";
 import { nextLineId } from "@/lib/pdf-visual/ids";
@@ -541,9 +541,10 @@ export function useAgentHistory({
 		const generation = ++historyGenRef.current;
 		setHistoryLoaded(false);
 		try {
-			const result = await listSessions({
+			const result = await fetchHarnessHistory({
 				agentId: selectedAgentId,
-				vaultPath: vaultPath ?? undefined,
+				vaultPath,
+				requireFullList: true,
 			});
 			if (generation !== historyGenRef.current) return;
 			setSupportsResume(result.supported);

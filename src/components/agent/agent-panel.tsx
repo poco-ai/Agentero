@@ -505,6 +505,10 @@ export const AgentPanel = memo(function AgentPanel({
 								trailing={
 									<SidebarHistoryTrailing
 										historyOpen={historyOpen}
+										separateHistory={suppressHistoryImport}
+										agentId={selectedAgentId}
+										agentName={selected?.name ?? "Agent"}
+										vaultPath={vaultPath}
 										onHistoryOpenChange={setHistoryOpen}
 										activeTabId={activeTabId}
 										submitting={submitting}

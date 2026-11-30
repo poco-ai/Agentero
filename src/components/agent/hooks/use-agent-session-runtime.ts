@@ -63,6 +63,7 @@ import {
 	type ToolAskUserRequest,
 	upsertPlanPart,
 } from "@/lib/agent/chat-state";
+import { invalidateHarnessHistory } from "@/lib/agent/session-history-cache";
 import { type AcpCommand, mapAcpCommands } from "@/lib/agent/slash-commands";
 import {
 	classifyStreamChunk,
@@ -745,6 +746,12 @@ export function useAgentSessionRuntime({
 			if (!isChatOwnedSession(ev.sessionId)) return;
 			clearPhase(ev.sessionId);
 			if (ev.providerSessionId) {
+				const session = sessionStore
+					.getState()
+					.sessions.find((item) => item.id === ev.sessionId);
+				if (session && session.providerSessionId !== ev.providerSessionId) {
+					invalidateHarnessHistory(session.agentId);
+				}
 				// Durable source session for next turn (Host: resume or load).
 				if (activeTabRef.current === ev.sessionId) {
 					activeConversationRef.current = ev.providerSessionId;
@@ -880,6 +887,7 @@ export function useAgentSessionRuntime({
 			finalizeAskThreads,
 			finalizeVisualTraces,
 			isChatOwnedSession,
+			sessionStore,
 			t,
 			thinkParsersRef,
 			updateSessionLinesOrdered,
