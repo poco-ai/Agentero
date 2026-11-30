@@ -161,7 +161,7 @@
 		"emptyHint": "用侧边栏魔棒粘贴 arXiv 编号或 DOI，或把 PDF 拖到这里。",
 		"addPaper": "添加论文",
 		"dropPdfHint": "松开以导入 PDF",
-		"rescan": "重新扫描 papers/",
+		"rescan": "重新扫描",
 		"rescanned": "已找回 {{count}} 篇论文到论文库。",
 		"rescanEmpty": "未发现遗漏论文。",
 		"rescanFailed": "重新扫描失败。",

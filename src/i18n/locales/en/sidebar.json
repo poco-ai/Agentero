@@ -162,7 +162,7 @@
 		"emptyHint": "Use the magic wand to add a paper by arXiv ID or DOI, or drop PDFs here.",
 		"addPaper": "Add paper",
 		"dropPdfHint": "Drop PDF to import",
-		"rescan": "Rescan papers/",
+		"rescan": "Rescan",
 		"rescanned": "Recovered {{count}} papers into the library.",
 		"rescanEmpty": "No missing papers found.",
 		"rescanFailed": "Rescan failed.",
