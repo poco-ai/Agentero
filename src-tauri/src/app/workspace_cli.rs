@@ -1,9 +1,11 @@
 //! Acknowledge CLI requests only after the owning desktop workspace has handled them.
 use agentero_core::features::open_request::desktop::*;
+use notify_debouncer_full::notify::{self, RecursiveMode, Watcher};
 use serde_json::{json, Value};
 use std::{
+    collections::HashMap,
     path::{Path, PathBuf},
-    sync::Arc,
+    sync::{Arc, LazyLock, Mutex},
     time::Duration,
 };
 use tauri::{AppHandle, Emitter, EventTarget, Manager};
@@ -12,6 +14,49 @@ type ReplySender = (String, tokio::sync::oneshot::Sender<WorkspaceReply>);
 static PENDING: std::sync::LazyLock<
     std::sync::Mutex<std::collections::HashMap<String, ReplySender>>,
 > = std::sync::LazyLock::new(std::sync::Mutex::default);
+
+/// Per-turn mailboxes inside vaults, reachable from agent file sandboxes.
+/// Each only accepts `turn call` requests carrying its own token.
+static TURN_MAILBOXES: LazyLock<Mutex<HashMap<PathBuf, String>>> = LazyLock::new(Mutex::default);
+static WATCHER: LazyLock<Mutex<Option<notify::RecommendedWatcher>>> = LazyLock::new(Mutex::default);
+
+pub fn register_turn_mailbox(dir: &Path, token: &str) {
+    TURN_MAILBOXES
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .insert(dir.to_path_buf(), token.to_string());
+    if let Some(watcher) = WATCHER.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
+        let _ = watcher.watch(dir, RecursiveMode::Recursive);
+    }
+}
+
+pub fn unregister_turn_mailbox(dir: &Path) {
+    TURN_MAILBOXES
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .remove(dir);
+    if let Some(watcher) = WATCHER.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
+        let _ = watcher.unwatch(dir);
+    }
+}
+
+fn mailbox_token(dir: &Path) -> Option<String> {
+    TURN_MAILBOXES
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get(dir)
+        .cloned()
+}
+
+fn turn_mailbox_admits(parent: Option<&Path>, request: &WorkspaceRequest) -> Result<(), String> {
+    if let Some(expected) = parent.and_then(mailbox_token) {
+        if request.route != "turn call" || request.args["token"].as_str() != Some(expected.as_str())
+        {
+            return Err("turn mailbox accepts only its own turn calls".into());
+        }
+    }
+    Ok(())
+}
 
 #[tauri::command]
 #[specta::specta]
@@ -70,7 +115,6 @@ pub fn start(app: AppHandle) -> Result<(), crate::core::error::AppError> {
     let mut ready = tempfile::NamedTempFile::new_in(parent)?;
     ready.write_all(dir.path().file_name().unwrap().to_string_lossy().as_bytes())?;
     let lease = acquire_endpoint_lease(dir.path())?;
-    use notify_debouncer_full::notify::{self, RecursiveMode, Watcher};
     let wake = Arc::new(tokio::sync::Notify::new());
     let changes = wake.clone();
     let mut watcher = notify::recommended_watcher(move |event: notify::Result<notify::Event>| {
@@ -86,37 +130,53 @@ pub fn start(app: AppHandle) -> Result<(), crate::core::error::AppError> {
     watcher
         .watch(dir.path(), RecursiveMode::Recursive)
         .map_err(|e| crate::core::error::AppError::message(e.to_string()))?;
+    *WATCHER.lock().unwrap_or_else(|e| e.into_inner()) = Some(watcher);
     ready.persist(&marker).map_err(|e| e.error)?;
     tauri::async_runtime::spawn(async move {
-        let _watcher = watcher;
         let _lease = lease;
         loop {
             // Periodic scan also recovers if the system drops a notification.
             let _ = tokio::time::timeout(Duration::from_secs(2), wake.notified()).await;
-            let Ok(entries) = tokio::fs::read_dir(dir.path()).await else {
+            if scan_dir(&app, dir.path()).await.is_err() {
                 break;
-            };
-            let mut entries = entries;
-            while let Ok(Some(entry)) = entries.next_entry().await {
-                if !entry.file_name().to_string_lossy().starts_with("request-")
-                    || !entry.file_type().await.is_ok_and(|kind| kind.is_dir())
-                {
-                    continue;
-                }
-                let path = entry.path();
-                let claimed = path.join("claimed");
-                if tokio::fs::rename(path.join("request"), &claimed)
-                    .await
-                    .is_ok()
-                {
-                    let app = app.clone();
-                    tauri::async_runtime::spawn(async move {
-                        handle(app, path, claimed).await;
-                    });
-                }
+            }
+            let mailboxes: Vec<PathBuf> = TURN_MAILBOXES
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .keys()
+                .cloned()
+                .collect();
+            for mailbox in mailboxes {
+                let _ = scan_dir(&app, &mailbox).await;
             }
         }
     });
+    Ok(())
+}
+
+async fn scan_dir(app: &AppHandle, dir: &Path) -> Result<(), ()> {
+    let Ok(entries) = tokio::fs::read_dir(dir).await else {
+        return Err(());
+    };
+    let mut entries = entries;
+    while let Ok(Some(entry)) = entries.next_entry().await {
+        if !entry.file_name().to_string_lossy().starts_with("request-")
+            || !entry.file_type().await.is_ok_and(|kind| kind.is_dir())
+        {
+            continue;
+        }
+        let path = entry.path();
+        let claimed = path.join("claimed");
+        if tokio::fs::rename(path.join("request"), &claimed)
+            .await
+            .is_ok()
+        {
+            let app = app.clone();
+            tauri::async_runtime::spawn(async move {
+                handle(app, path, claimed).await;
+            });
+        }
+    }
     Ok(())
 }
 
@@ -135,6 +195,7 @@ async fn handle(app: AppHandle, dir: PathBuf, file: PathBuf) {
         if request.id != id {
             return Err("request ID mismatch".into());
         }
+        turn_mailbox_admits(dir.parent(), &request)?;
         dispatch(&app, request).await
     }
     .await;
@@ -157,14 +218,41 @@ fn host_error(e: agentero_core::error::AppError) -> Value {
     json!({"error_code":e.code(),"message":e.to_string(),"details":e.details().cloned().unwrap_or_else(||json!({}))})
 }
 
-async fn dispatch(app: &AppHandle, mut request: WorkspaceRequest) -> Result<Value, String> {
+async fn dispatch(app: &AppHandle, request: WorkspaceRequest) -> Result<Value, String> {
     if request.route == "turn call" {
-        let response = async {
-            use crate::features::agent::hosted_turn::HostedTurn;
-            use agentero_core::error::AppError;
-            let turn = HostedTurn::lookup(request.args["token"].as_str().unwrap_or(""))?;
-            let op = request.args["operation"].as_str().unwrap_or("").to_owned();
-            let input = request.args["input"].clone();
+        use crate::features::agent::hosted_turn::HostedTurn;
+        use agentero_core::error::AppError;
+        let turn = match HostedTurn::lookup(request.args["token"].as_str().unwrap_or("")) {
+            Ok(turn) => turn,
+            Err(e) => return Ok(host_error(e)),
+        };
+        let op = request.args["operation"].as_str().unwrap_or("").to_owned();
+        let input = request.args["input"].clone();
+        if op.starts_with("app ") && op != "app present" {
+            if !matches!(
+                op.as_str(),
+                "app open" | "app split" | "app close" | "app window" | "app views"
+            ) {
+                return Ok(host_error(AppError::domain(
+                    "scope_denied",
+                    "operation is outside the current turn",
+                )));
+            }
+            let mut forwarded = WorkspaceRequest {
+                id: request.id.clone(),
+                route: op,
+                vault: Some(turn.vault().display().to_string()),
+                args: input,
+            };
+            if forwarded.args["window"].is_null() {
+                forwarded.args["window"] = json!(turn.window_label());
+            }
+            return Ok(match dispatch_app(app, forwarded).await {
+                Ok(data) => json!({"data":data}),
+                Err(e) => host_error(AppError::message(e)),
+            });
+        }
+        let response = async move {
             if op.starts_with("delegate ") {
                 let label = turn.window_label();
                 return app
@@ -195,6 +283,10 @@ async fn dispatch(app: &AppHandle, mut request: WorkspaceRequest) -> Result<Valu
             .call("main", &request.route, &request.args)
             .await;
     }
+    dispatch_app(app, request).await
+}
+
+async fn dispatch_app(app: &AppHandle, mut request: WorkspaceRequest) -> Result<Value, String> {
     let explicit = request.args["window"].as_str().map(str::to_owned);
     let reference = match request.route.as_str() {
         "app close" => request.args["view"].as_str(),

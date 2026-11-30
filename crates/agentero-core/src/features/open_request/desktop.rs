@@ -34,11 +34,20 @@ pub fn active_endpoint() -> Option<PathBuf> {
         return None;
     }
     let path = marker.parent()?.join(name);
-    let probe = std::fs::OpenOptions::new()
+    let lease = path.join("lease");
+    let probe = match std::fs::OpenOptions::new()
         .read(true)
         .write(true)
-        .open(path.join("lease"))
-        .ok()?;
+        .open(&lease)
+    {
+        Ok(file) => file,
+        // Agent file sandboxes may deny writes outside the workspace; flock
+        // probes work on a read-only descriptor on Unix.
+        Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => {
+            std::fs::OpenOptions::new().read(true).open(&lease).ok()?
+        }
+        Err(_) => return None,
+    };
     let error = fs2::FileExt::try_lock_exclusive(&probe).err()?;
     (error.raw_os_error() == fs2::lock_contended_error().raw_os_error()).then_some(path)
 }
@@ -54,6 +63,11 @@ pub fn acquire_endpoint_lease(dir: &Path) -> Result<std::fs::File, AppError> {
     fs2::FileExt::lock_exclusive(&file)?;
     Ok(file)
 }
+
+#[cfg(not(windows))]
+pub type MailboxDir = tempfile::TempDir;
+#[cfg(windows)]
+pub type MailboxDir = windows_mailbox::MailboxDirectory;
 
 #[cfg(not(windows))]
 pub fn private_dir(parent: Option<&Path>, prefix: &str) -> Result<tempfile::TempDir, AppError> {

@@ -134,11 +134,16 @@ pub async fn run(op: &Operation, mut a: Value, g: &GlobalOpts) -> Result<Value, 
             return desktop::run_granted(name, normalize(op, a)?, g).await;
         }
         if op.path != "app present" && !op.path.starts_with("delegate ") {
-            return Err(CliError::new(
-                "context_scope",
-                "operation is outside the current turn grant",
-                ExitCode::NeedsConfirmation,
-            ));
+            // Sandboxed turns reach desktop routes through their vault mailbox.
+            let mailbox_app = op.path.starts_with("app ")
+                && std::env::var_os(agentero_core::features::context::TURN_MAILBOX_ENV).is_some();
+            if !mailbox_app {
+                return Err(CliError::new(
+                    "context_scope",
+                    "operation is outside the current turn grant",
+                    ExitCode::NeedsConfirmation,
+                ));
+            }
         }
     }
     if op.path == "vault list" {

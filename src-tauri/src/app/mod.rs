@@ -16,7 +16,7 @@ pub mod menu;
 mod sidebar_browser;
 pub mod vault_session;
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
-mod workspace_cli;
+pub(crate) mod workspace_cli;
 
 #[cfg(not(target_os = "ios"))]
 pub mod finder_service;

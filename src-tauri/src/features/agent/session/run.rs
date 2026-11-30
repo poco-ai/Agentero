@@ -288,8 +288,19 @@ async fn prepare_run_turn(params: &RunOnceParams) -> Result<RunTurnPrep, AppErro
         } else {
             agentero_core::features::context::TURN_ENV
         };
+        let mailbox_hint = lease
+            .0
+            .mailbox_path()
+            .map(|dir| {
+                format!(
+                    " Keep {} set to {} so the CLI reaches the desktop from sandboxed shells.",
+                    agentero_core::features::context::TURN_MAILBOX_ENV,
+                    dir.display()
+                )
+            })
+            .unwrap_or_default();
         let instruction = format!(
-            "Use the CLI at {}. Keep {binding} set to {} when invoking this executable from an isolated shell. \
+            "Use the CLI at {}. Keep {binding} set to {} when invoking this executable from an isolated shell.{mailbox_hint} \
              After writing a requested deliverable under this vault, call `app present FILE`. Keep the handle private.\n{}{}",
             exe.display(), lease.0.token, super::receipts::MARKER, params.message_id
         );
@@ -1146,11 +1157,19 @@ async fn run_on_pooled(
     let mut cancellation = params.cancellation.clone();
     let mut state =
         RunOnceContext::with_terminals(params, prep.cwd.clone(), slot.terminals.clone());
-    state.terminals.lock().await.bind_turn(
-        prep.turn
-            .as_ref()
-            .map(|t| (t.0.token.clone(), t.0.grant.is_some())),
-    );
+    state
+        .terminals
+        .lock()
+        .await
+        .bind_turn(
+            prep.turn
+                .as_ref()
+                .map(|t| crate::features::agent::acp::terminal::TurnEnv {
+                    token: t.0.token.clone(),
+                    scoped: t.0.grant.is_some(),
+                    mailbox: t.0.mailbox_path(),
+                }),
+        );
     state.bind_context(prep);
 
     let prev = install_turn(
@@ -1359,6 +1378,12 @@ pub async fn run_once(mut params: RunOnceParams) -> Result<AgentResultPayload, A
                 turn.0.token.clone(),
             );
         }
+        if let Some(dir) = turn.0.mailbox_path() {
+            params.desc.env.insert(
+                agentero_core::features::context::TURN_MAILBOX_ENV.into(),
+                dir.display().to_string(),
+            );
+        }
     }
 
     // Phase 2 — spawn the ACP agent process (local, or SSH wrapper for remote).
@@ -1373,11 +1398,19 @@ pub async fn run_once(mut params: RunOnceParams) -> Result<AgentResultPayload, A
     // Phase 3 — connect, stream one turn, and finalize.
     let warm_pool = params.warm_pool.clone();
     let mut state = RunOnceContext::new(&params, prep.cwd.clone());
-    state.terminals.lock().await.bind_turn(
-        prep.turn
-            .as_ref()
-            .map(|t| (t.0.token.clone(), t.0.grant.is_some())),
-    );
+    state
+        .terminals
+        .lock()
+        .await
+        .bind_turn(
+            prep.turn
+                .as_ref()
+                .map(|t| crate::features::agent::acp::terminal::TurnEnv {
+                    token: t.0.token.clone(),
+                    scoped: t.0.grant.is_some(),
+                    mailbox: t.0.mailbox_path(),
+                }),
+        );
     state.bind_context(&prep);
     let run_result = state.run(acp, params, prep).await;
 

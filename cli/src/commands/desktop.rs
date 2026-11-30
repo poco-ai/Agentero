@@ -1,23 +1,23 @@
 //! Execute an acknowledged command in the desktop process that owns the workspace.
 use crate::error::{CliError, ExitCode};
 use crate::resolve::{resolve_vault, GlobalOpts};
-use agentero_core::features::context::{CLI_GRANT_ENV, TURN_ENV};
+use agentero_core::features::context::{CLI_GRANT_ENV, TURN_ENV, TURN_MAILBOX_ENV};
 use agentero_core::features::open_request::desktop::{
     active_endpoint, private_dir, write_packet, WorkspaceReply, WorkspaceRequest,
 };
 use serde_json::{json, Value};
+use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 fn unavailable(message: &str) -> CliError {
     CliError::new("host_unavailable", message, ExitCode::Unavailable)
 }
 
+fn turn_mailbox() -> Option<PathBuf> {
+    std::env::var(TURN_MAILBOX_ENV).ok().map(PathBuf::from)
+}
+
 pub async fn run(route: &str, mut args: Value, globals: &GlobalOpts) -> Result<Value, CliError> {
-    let vault = if matches!(route, "app open" | "app split") || globals.vault_flag.is_some() {
-        Some(resolve_vault(globals)?)
-    } else {
-        None
-    };
     if route == "delegate run" && args["prompt"].is_null() {
         use std::io::Read;
         let input = args["input"]
@@ -36,6 +36,33 @@ pub async fn run(route: &str, mut args: Value, globals: &GlobalOpts) -> Result<V
     let token = std::env::var(CLI_GRANT_ENV)
         .or_else(|_| std::env::var(TURN_ENV))
         .ok();
+    // Inside an agent turn the vault mailbox is the only writable channel;
+    // every route goes through the token-authenticated turn call.
+    if let Some(mailbox) = turn_mailbox() {
+        if globals.vault_flag.is_some() {
+            return Err(CliError::new(
+                "scope_denied",
+                "hosted calls select their vault",
+                ExitCode::NeedsConfirmation,
+            ));
+        }
+        let token =
+            token.ok_or_else(|| unavailable("turn mailbox requires a live desktop agent turn"))?;
+        return send(
+            "turn call",
+            json!({"token":token,"operation":route,"input":args}),
+            None,
+            globals,
+            wait,
+            Some(mailbox),
+        )
+        .await;
+    }
+    let vault = if matches!(route, "app open" | "app split") || globals.vault_flag.is_some() {
+        Some(resolve_vault(globals)?)
+    } else {
+        None
+    };
     if route == "app present" || (route.starts_with("delegate ") && token.is_some()) {
         if globals.vault_flag.is_some() {
             return Err(CliError::new(
@@ -52,10 +79,11 @@ pub async fn run(route: &str, mut args: Value, globals: &GlobalOpts) -> Result<V
             None,
             globals,
             wait,
+            None,
         )
         .await;
     }
-    send(route, args, vault, globals, wait).await
+    send(route, args, vault, globals, wait, None).await
 }
 
 pub async fn run_granted(name: &str, args: Value, globals: &GlobalOpts) -> Result<Value, CliError> {
@@ -72,6 +100,7 @@ pub async fn run_granted(name: &str, args: Value, globals: &GlobalOpts) -> Resul
         None,
         globals,
         0,
+        turn_mailbox(),
     )
     .await
 }
@@ -79,24 +108,30 @@ pub async fn run_granted(name: &str, args: Value, globals: &GlobalOpts) -> Resul
 async fn send(
     route: &str,
     args: Value,
-    vault: Option<std::path::PathBuf>,
+    vault: Option<PathBuf>,
     globals: &GlobalOpts,
     wait: u64,
+    mailbox: Option<PathBuf>,
 ) -> Result<Value, CliError> {
     // Cold desktop startup may load the PDF backend and restore a workspace.
     let deadline = Instant::now() + Duration::from_secs(65 + wait);
-    let mut endpoint = active_endpoint();
-    if endpoint.is_none() && route == "app open" {
-        let vault = vault
-            .as_deref()
-            .ok_or_else(|| CliError::usage("select a vault to open"))?;
-        super::open::run(vault, globals)?;
-        while endpoint.is_none() && Instant::now() < deadline {
-            tokio::time::sleep(Duration::from_millis(100)).await;
-            endpoint = active_endpoint();
+    let endpoint = match mailbox {
+        Some(dir) => dir,
+        None => {
+            let mut endpoint = active_endpoint();
+            if endpoint.is_none() && route == "app open" {
+                let vault = vault
+                    .as_deref()
+                    .ok_or_else(|| CliError::usage("select a vault to open"))?;
+                super::open::run(vault, globals)?;
+                while endpoint.is_none() && Instant::now() < deadline {
+                    tokio::time::sleep(Duration::from_millis(100)).await;
+                    endpoint = active_endpoint();
+                }
+            }
+            endpoint.ok_or_else(|| unavailable("open Agentero desktop and retry"))?
         }
-    }
-    let endpoint = endpoint.ok_or_else(|| unavailable("open Agentero desktop and retry"))?;
+    };
     let dir = private_dir(Some(&endpoint), "request-")?;
     let id = dir
         .path()

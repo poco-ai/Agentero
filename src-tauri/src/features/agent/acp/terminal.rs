@@ -31,7 +31,13 @@ const OUTPUT_DRAIN_TIMEOUT: Duration = Duration::from_millis(250);
 pub struct AcpTerminalManager {
     terminals: HashMap<String, Arc<AcpTerminal>>,
     default_cwd: Option<PathBuf>,
-    turn: Option<(String, bool)>,
+    turn: Option<TurnEnv>,
+}
+
+pub(crate) struct TurnEnv {
+    pub token: String,
+    pub scoped: bool,
+    pub mailbox: Option<PathBuf>,
 }
 
 struct AcpTerminal {
@@ -110,7 +116,7 @@ impl AcpTerminalManager {
         }
     }
 
-    pub(crate) fn bind_turn(&mut self, turn: Option<(String, bool)>) {
+    pub(crate) fn bind_turn(&mut self, turn: Option<TurnEnv>) {
         self.turn = turn;
     }
 
@@ -145,10 +151,13 @@ impl AcpTerminalManager {
         // Agent terminals run user tools (node, git, package managers) inside
         // whatever environment launched Agentero; never leak an AppImage's
         // loader paths into them (#1002).
-        if let Some((token, scoped)) = &self.turn {
-            cmd.env(agentero_core::features::context::TURN_ENV, token);
-            if *scoped {
-                cmd.env(agentero_core::features::context::CLI_GRANT_ENV, token);
+        if let Some(turn) = &self.turn {
+            cmd.env(agentero_core::features::context::TURN_ENV, &turn.token);
+            if turn.scoped {
+                cmd.env(agentero_core::features::context::CLI_GRANT_ENV, &turn.token);
+            }
+            if let Some(dir) = &turn.mailbox {
+                cmd.env(agentero_core::features::context::TURN_MAILBOX_ENV, dir);
             }
         }
         cmd.sanitize_appimage_env();
