@@ -9,6 +9,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
 import { useStore } from "zustand";
+import { createStore } from "zustand/vanilla";
 import i18n from "@/i18n";
 import { backgroundTasksStore } from "@/lib/core/background-tasks";
 import type { JobSnapshot } from "@/lib/core/bindings";
@@ -16,6 +17,7 @@ import { errorText } from "@/lib/core/error";
 import { notifyError, notifyWarning } from "@/lib/core/notify";
 import { sameRelPaperPath } from "@/lib/core/path";
 import { cancelTask } from "@/lib/core/tasks";
+import { stripEmbedPdfRevision } from "@/lib/pdf/document-id";
 import {
 	applyLayoutTranslateSidecar,
 	buildLayoutDocumentResult,
@@ -73,6 +75,7 @@ export type UsePdfLayoutTranslateOptions = {
 	docId: string;
 	/** Translation-only panes hydrate completed overlays from the shared cache. */
 	translationPane?: boolean;
+	translationSourceId?: string | null;
 	/** Pre-merge regions from {@link usePdfLayoutRegions}; the translate source. */
 	layoutRawRegions: PdfLayoutRegion[] | null;
 	/** Paper folder path; when present, full-document translations cache under source/. */
@@ -224,6 +227,15 @@ const EMPTY_LAYOUT_TRANSLATE_JOB: LayoutTranslateJobState = {
 	layoutWarnings: [],
 	layoutPageCount: null,
 };
+
+type ComparisonTranslation = {
+	job: LayoutTranslateJobState;
+	output: Uint8Array | null;
+};
+
+const comparisonTranslations = createStore<
+	Record<string, ComparisonTranslation>
+>(() => ({}));
 
 function layoutTranslateJobPatch(
 	patch: Partial<LayoutTranslateJobState>,
@@ -434,6 +446,7 @@ export function usePdfLayoutTranslate({
 	docId,
 	layoutRawRegions,
 	translationPane = false,
+	translationSourceId,
 	paperAbsPath,
 	paperRelPath,
 	paperKey,
@@ -451,6 +464,10 @@ export function usePdfLayoutTranslate({
 	} | null>(null);
 	const [layoutTranslateJob, setLayoutTranslateJob] =
 		useState<LayoutTranslateJobState>(EMPTY_LAYOUT_TRANSLATE_JOB);
+	const comparisonSource = useStore(comparisonTranslations, (sources) =>
+		translationSourceId ? sources[translationSourceId] : undefined,
+	);
+	const adoptedTranslation = useRef<ComparisonTranslation | null>(null);
 	const layoutTranslateJobRef = useRef(layoutTranslateJob);
 	layoutTranslateJobRef.current = layoutTranslateJob;
 	const layoutTranslateQueuedRef = useRef(layoutTranslateQueued);
@@ -492,6 +509,11 @@ export function usePdfLayoutTranslate({
 		pdfBytes,
 		layoutTranslateJob.reflowPageOnly ?? layoutTranslateJob.scope === "page",
 	);
+	const adoptedOutput =
+		adoptedTranslation.current?.job === layoutTranslateJob
+			? adoptedTranslation.current.output
+			: null;
+	const comparisonViewId = stripEmbedPdfRevision(docId);
 	const layoutTranslateAbortRef = useRef<AbortController | null>(null);
 	/** Aborts the local page-generation build owned by `usePdfReflow`. */
 	const cancelReflowBuildRef = useRef(cancelReflowBuild);
@@ -1778,6 +1800,7 @@ export function usePdfLayoutTranslate({
 		waitingAutoStartedRef.current = false;
 		progressFloorRef.current = 0;
 		setPartialDialogOpen(false);
+		adoptedTranslation.current = null;
 		layoutTranslateJobRef.current = EMPTY_LAYOUT_TRANSLATE_JOB;
 		setLayoutTranslateJob(EMPTY_LAYOUT_TRANSLATE_JOB);
 		sharedTranslateRef.current = null;
@@ -1788,6 +1811,57 @@ export function usePdfLayoutTranslate({
 			layoutTranslateAbortRef.current?.abort();
 		};
 	}, [docId]);
+
+	useEffect(() => {
+		if (translationPane || !paperAbsPath) return;
+		if (!layoutTranslateJob.items.some((item) => item.translated?.trim()))
+			return;
+		comparisonTranslations.setState({
+			[comparisonViewId]: {
+				job: layoutTranslateJob,
+				output: reflowReady ? reflowOutput : null,
+			},
+		});
+	}, [
+		comparisonViewId,
+		translationPane,
+		paperAbsPath,
+		layoutTranslateJob,
+		reflowOutput,
+		reflowReady,
+	]);
+
+	useEffect(() => {
+		if (translationPane) return;
+		const viewId = stripEmbedPdfRevision(docId);
+		return () => {
+			comparisonTranslations.setState((sources) => {
+				if (!(viewId in sources)) return sources;
+				const next = { ...sources };
+				delete next[viewId];
+				return next;
+			}, true);
+		};
+	}, [docId, translationPane]);
+
+	useEffect(() => {
+		if (!translationPane || !comparisonSource) return;
+		if (layoutTranslateJobRef.current.status !== "idle") return;
+		const { job: sourceJob, output } = comparisonSource;
+		const items =
+			sourceJob.status === "running"
+				? resetRunningTranslateItems(sourceJob.items)
+				: sourceJob.items;
+		const job = layoutTranslateJobPatch({
+			...sourceJob,
+			items,
+			status: hasPendingLayoutTranslateItems(items) ? "partial" : "done",
+			fromCache: true,
+		});
+		adoptedTranslation.current = { job, output };
+		layoutTranslateJobRef.current = job;
+		setLayoutTranslateJob(job);
+	}, [translationPane, comparisonSource]);
 
 	// A cached layout is already ready for translation. Do not rely on the
 	// Figures viewer's active-tab/capability gate or a future file-watch event
@@ -1916,7 +1990,11 @@ export function usePdfLayoutTranslate({
 		)
 			return;
 		// A manual run owns the items and preview preparation.
-		if (layoutTranslateAbortRef.current) return;
+		if (
+			layoutTranslateAbortRef.current ||
+			adoptedTranslation.current?.job === layoutTranslateJobRef.current
+		)
+			return;
 		let cancelled = false;
 		const epoch = layoutTranslateRunEpochRef.current;
 		const isStale = () =>
@@ -2254,7 +2332,7 @@ export function usePdfLayoutTranslate({
 	return {
 		reflowBusy,
 		reflowReady,
-		reflowOutput,
+		reflowOutput: reflowOutput ?? adoptedOutput,
 		exportTranslatedPdf,
 		layoutTranslateItemsByPage,
 		layoutTranslatePageStateByPage,

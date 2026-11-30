@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 
-import { act, createElement, type ReactNode } from "react";
+import { act, createElement, type ReactNode, StrictMode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { PdfLayoutTranslatePartial } from "@/components/viewer/pdf/hooks/use-pdf-layout-translate";
@@ -12,11 +12,13 @@ const fixture = vi.hoisted(() => ({
 	partial: null as PdfLayoutTranslatePartial | null,
 	running: false,
 	preparing: false,
+	active: true,
 	regions: [{ id: "cached-layout" }],
 	noop: () => {},
 	complete: vi.fn(),
 	retranslate: vi.fn(),
 	toggle: vi.fn(),
+	ensure: vi.fn(),
 	page: vi.fn(),
 	openSettings: vi.fn(),
 }));
@@ -64,7 +66,7 @@ vi.mock("@/components/viewer/pdf/hooks/use-pdf-layout-translate", () => ({
 	usePdfLayoutTranslate: () => ({
 		layoutTranslateItemsByPage: new Map(),
 		layoutTranslatePageStateByPage: new Map(),
-		layoutTranslateActive: true,
+		layoutTranslateActive: fixture.active,
 		layoutTranslateRunning: fixture.running,
 		layoutTranslatePreparing: fixture.preparing,
 		layoutTranslateWaiting: false,
@@ -73,6 +75,7 @@ vi.mock("@/components/viewer/pdf/hooks/use-pdf-layout-translate", () => ({
 		layoutTranslatePartial: fixture.partial,
 		reflowOutput: null,
 		toggleLayoutTranslate: fixture.toggle,
+		ensureLayoutTranslate: fixture.ensure,
 		togglePageLayoutTranslate: fixture.page,
 	}),
 }));
@@ -161,6 +164,8 @@ beforeEach(() => {
 	vi.clearAllMocks();
 	fixture.running = false;
 	fixture.preparing = false;
+	fixture.active = true;
+	fixture.regions = [{ id: "cached-layout" }];
 	fixture.partial = {
 		pendingRequired: 1,
 		translatedCount: 1,
@@ -231,5 +236,24 @@ it("requires confirmation before the translation pane retranslates everything", 
 	await act(() => action("retranslateConfirm").click());
 	expect(fixture.retranslate).toHaveBeenCalledOnce();
 	expect(fixture.complete).not.toHaveBeenCalled();
+	expect(fixture.toggle).not.toHaveBeenCalled();
+});
+
+it("starts the translation once after a remounted companion has no cached layout", async () => {
+	fixture.active = false;
+	fixture.regions = [];
+	await act(() =>
+		root.render(
+			createElement(
+				StrictMode,
+				null,
+				createElement(PdfTranslationViewerInner, {
+					docId: "paper::translation",
+					paperAbsPath: "/vault/papers/a",
+				}),
+			),
+		),
+	);
+	await vi.waitFor(() => expect(fixture.ensure).toHaveBeenCalledOnce());
 	expect(fixture.toggle).not.toHaveBeenCalled();
 });

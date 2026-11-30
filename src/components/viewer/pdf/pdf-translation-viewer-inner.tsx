@@ -194,6 +194,7 @@ export function PdfTranslationViewerInner({
 	engineRef.current = engine;
 	const { pdfTone } = usePdfPaperTone();
 	const paperKey = paperRelPath || paperAbsPath || null;
+	const sourceKey = usePdfTranslationSourceId(docId);
 
 	const { layoutRawRegions, rawRegionsByPage } = usePdfLayoutRegions(docId);
 	const {
@@ -213,7 +214,6 @@ export function PdfTranslationViewerInner({
 		ensureLayoutTranslate,
 		cancelLayoutTranslate,
 		layoutTranslateStatus,
-		toggleLayoutTranslate,
 		togglePageLayoutTranslate,
 		retryPageLayoutTranslate,
 	} = usePdfLayoutTranslate({
@@ -225,6 +225,7 @@ export function PdfTranslationViewerInner({
 		docId,
 		layoutRawRegions,
 		translationPane: true,
+		translationSourceId: sourceKey,
 		paperAbsPath,
 		paperRelPath,
 		paperKey,
@@ -352,7 +353,6 @@ export function PdfTranslationViewerInner({
 	// `openTranslationTab` seeds a snapshot at open time; if layout analysis was
 	// still running then, mirror the source result when it lands so the
 	// auto-start below can fire.
-	const sourceKey = usePdfTranslationSourceId(docId);
 	useEffect(() => {
 		if (!sourceKey) return;
 		return mirrorLayoutResultToTranslation(docId, sourceKey);
@@ -398,44 +398,36 @@ export function PdfTranslationViewerInner({
 		// row leaves "running", and another ensure() would set the status back to
 		// running and undo that stop. `ensureLayoutTranslate` attaches to the
 		// existing job without stopping or hiding anything.
-		if (
+		const followJob =
 			liveTranslateJobId !== null &&
 			liveTranslateJobId !== followedTranslateJobRef.current &&
 			!layoutTranslateRunning &&
-			layoutTranslateStatus !== "cancelled"
-		) {
-			followedTranslateJobRef.current = liveTranslateJobId;
-			ensureLayoutTranslateRef.current();
-			translationAutoStartedRef.current = true;
+			layoutTranslateStatus !== "cancelled";
+		if (
+			!followJob &&
+			(translationAutoStartedRef.current ||
+				layoutTranslateActive ||
+				layoutTranslateRunning)
+		)
 			return;
-		}
-		if (translationAutoStartedRef.current) return;
-		if (!hasRegions) {
-			// Layout is not ready yet. Park the job on the shared analysis queue
-			// so the user sees the "queued — waiting for layout analysis" toast
-			// (with a cancel action) instead of a silent empty pane. The hook
-			// starts the job once regions land; the mirror above delivers them
-			// even when the source pane finishes after this pane opened.
-			translationAutoStartedRef.current = true;
-			toggleLayoutTranslate();
-			return;
-		}
-		if (layoutTranslateActive || layoutTranslateRunning) {
-			translationAutoStartedRef.current = true;
-			return;
-		}
-		const timer = window.setTimeout(() => {
-			if (translationAutoStartedRef.current) return;
-			if (
-				layoutTranslateActiveRef.current ||
-				layoutTranslateRunningRef.current
-			) {
+		// A replayed mount can abort the first request in Strict Mode. Defer
+		// startup so the final mount owns it and any source handoff can paint.
+		const timer = window.setTimeout(
+			() => {
+				if (followJob) {
+					followedTranslateJobRef.current = liveTranslateJobId;
+				} else if (
+					translationAutoStartedRef.current ||
+					layoutTranslateActiveRef.current ||
+					layoutTranslateRunningRef.current
+				) {
+					return;
+				}
 				translationAutoStartedRef.current = true;
-				return;
-			}
-			translationAutoStartedRef.current = true;
-			toggleLayoutTranslate();
-		}, 250);
+				ensureLayoutTranslateRef.current();
+			},
+			followJob || !hasRegions ? 0 : 250,
+		);
 		return () => window.clearTimeout(timer);
 	}, [
 		layoutRawRegions,
@@ -443,7 +435,6 @@ export function PdfTranslationViewerInner({
 		layoutTranslateRunning,
 		layoutTranslateStatus,
 		liveTranslateJobId,
-		toggleLayoutTranslate,
 	]);
 
 	useEffect(() => {
