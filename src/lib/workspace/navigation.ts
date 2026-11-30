@@ -99,6 +99,8 @@ import {
 	findCanonicalTab,
 	findNotesPaneForPaper,
 	findNotesPaneForReplacement,
+	findTranslationPaneForPaper,
+	findTranslationSourceId,
 	insertPlaceholderTab,
 	isCanonicalView,
 	isPaperContentTab,
@@ -272,15 +274,40 @@ export function handleActivePanelChange(panelId: string | null): void {
 		rememberPaperNote(paperNotesDir(tab.notesPath), tab.path);
 	}
 
-	if (isPaperContentTab(tab) && tab.notesPath) {
-		const notesId = findNotesPaneForPaper(getTabs(), tab.notesPath)?.id ?? null;
-		if (!notesId) return;
-		readingSync = true;
-		try {
-			dockHandle()?.activatePanel(notesId, {
+	const tabs = getTabs();
+	if (tab.pane === "translation") {
+		const sourceId = findTranslationSourceId(tabs, tab.id);
+		if (sourceId) {
+			dockHandle()?.activatePanel(sourceId, {
 				skipSetGroupActive: true,
 				skipIfSameGroupAs: panelId,
 			});
+		}
+	}
+
+	if (isPaperContentTab(tab)) {
+		const translation = findTranslationPaneForPaper(tabs, tab);
+		const notesId = tab.notesPath
+			? (findNotesPaneForPaper(tabs, tab.notesPath)?.id ?? null)
+			: null;
+		if (!translation && !notesId) return;
+		readingSync = true;
+		try {
+			// 对照 keeps the translation beside the paper. Show the pair's
+			// translation when switching papers instead of leaving the previous
+			// paper's translation visible in the companion column.
+			if (translation) {
+				dockHandle()?.activatePanel(translation.id, {
+					skipSetGroupActive: true,
+					skipIfSameGroupAs: panelId,
+				});
+			}
+			if (notesId) {
+				dockHandle()?.activatePanel(notesId, {
+					skipSetGroupActive: true,
+					skipIfSameGroupAs: translation?.id ?? panelId,
+				});
+			}
 			if (
 				uiStore.getState().layoutMode === "reading" &&
 				!dockHandle()?.isMaximizedPanel()

@@ -352,6 +352,30 @@ function createSidebarDock(
 				target.sourceViewId === sourceViewId
 			);
 		});
+	/** Show the active source's translation without moving focus to the rail. */
+	const syncTranslationForSource = (panel: IDockviewPanel) => {
+		const target = targetOf(panel);
+		if (target.kind !== "pdf" || target.pane) return;
+		const translation = translationFor(panel.id);
+		if (!translation) return;
+		const group = translation.api.group;
+		if (group === panel.api.group || group.activePanel?.id === translation.id) {
+			return;
+		}
+		group.model.openPanel(translation, { skipSetGroupActive: true });
+	};
+	/** Bring the translation's canonical paper back in the source column. */
+	const syncSourceForTranslation = (panel: IDockviewPanel) => {
+		const target = targetOf(panel);
+		if (target.kind !== "pdf" || target.pane !== "translation") return;
+		const source = api.getPanel(target.sourceViewId);
+		if (!source) return;
+		const group = source.api.group;
+		if (group === panel.api.group || group.activePanel?.id === source.id) {
+			return;
+		}
+		group.model.openPanel(source, { skipSetGroupActive: true });
+	};
 	/**
 	 * Existing comparison column/row beside `source`. Reusing it keeps the
 	 * second comparison from splitting a third pane out of the paper column.
@@ -453,7 +477,8 @@ function createSidebarDock(
 	};
 	const syncActive = () => {
 		if (!ready || !current()) return;
-		const active = api.activePanel && targetOf(api.activePanel);
+		const activePanel = api.activePanel;
+		const active = activePanel && targetOf(activePanel);
 		if (active?.kind === "agent") {
 			const sessionId = active.sessionRef?.id ?? "draft";
 			const state = sidebarChatState.getState();
@@ -478,6 +503,10 @@ function createSidebarDock(
 					sessionId: recent?.sessionRef?.id ?? "draft",
 				});
 			}
+		}
+		if (activePanel) {
+			syncTranslationForSource(activePanel);
+			syncSourceForTranslation(activePanel);
 		}
 		save();
 	};
