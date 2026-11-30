@@ -302,7 +302,7 @@ export const LibraryTableHeader = memo(function LibraryTableHeader({
 													onChange={(e) => onInputChange(e.target.value)}
 													aria-label={t("papersLibrary.search")}
 													tabIndex={showActions ? undefined : -1}
-													className="h-7 border-transparent bg-muted/70 pl-7 pr-2 text-xs shadow-none placeholder:text-muted-foreground/70 focus-visible:border-border/60 focus-visible:bg-card"
+													className="h-7 border-transparent bg-muted/70 pl-7 pr-2 text-xs shadow-none placeholder:text-muted-foreground/70 focus:border-primary focus-visible:bg-card"
 													onMouseDown={(e) => e.stopPropagation()}
 													onClick={(e) => e.stopPropagation()}
 													onKeyDown={(e) => e.stopPropagation()}
