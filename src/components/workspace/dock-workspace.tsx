@@ -115,6 +115,7 @@ import { pdfHandleFor } from "@/lib/workspace/viewer/pdf-viewer-registry";
 import {
 	addPanelWithPlacement,
 	applyTabPanelMeta,
+	translationCompanionAnchor as findTranslationCompanionPanel,
 	isExternalPathDrag,
 	isInternalDockDrag,
 	readingColumnAnchors,
@@ -841,6 +842,17 @@ export const DockWorkspace = memo(
 				restoreNotesSplitWidth(paperId, notesId) {
 					const api = apiRef.current;
 					if (api) restoreNotesSplitWidth(api, paperId, notesId);
+				},
+				translationCompanionAnchor(sourcePanelId, direction) {
+					const api = apiRef.current;
+					return api
+						? findTranslationCompanionPanel(
+								api,
+								tabsRef.current,
+								sourcePanelId,
+								direction,
+							)
+						: null;
 				},
 				readingColumns() {
 					const api = apiRef.current;

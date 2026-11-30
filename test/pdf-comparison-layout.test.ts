@@ -2,10 +2,12 @@
 
 import { createDockview, type DockviewApi } from "dockview";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { translationCompanionAnchor } from "@/components/workspace/dock-layout";
 import {
 	pdfComparisonDirection,
 	settlePdfComparisons,
 } from "@/lib/workspace/pdf-comparison-layout";
+import type { DocTab } from "@/lib/workspace/tabs";
 import { translationSplitPlacement } from "@/lib/workspace/tabs/translation-split";
 
 let root: HTMLDivElement;
@@ -60,6 +62,55 @@ describe("pdfComparisonDirection", () => {
 		expect(translationSplitPlacement("source", [], 900).direction).toBe(
 			"right",
 		);
+	});
+});
+
+describe("translationCompanionAnchor", () => {
+	const translationTab = (id: string): DocTab =>
+		({ id, pane: "translation" }) as DocTab;
+
+	function addSourceWithCompanion(direction: "right" | "below") {
+		const source = api.addPanel({
+			id: "source-a",
+			component: "doc",
+			title: "Source A",
+		});
+		api.addPanel({
+			id: "translation-a",
+			component: "doc",
+			title: "Translation A",
+			position: { referencePanel: source, direction },
+		});
+		api.addPanel({
+			id: "source-b",
+			component: "doc",
+			title: "Source B",
+			position: { referencePanel: source, direction: "within" },
+		});
+	}
+
+	it("finds the existing right comparison column for another paper", () => {
+		api.layout(1600, 800, true);
+		addSourceWithCompanion("right");
+		const tabs = [translationTab("translation-a")];
+		expect(translationCompanionAnchor(api, tabs, "source-b", "right")).toBe(
+			"translation-a",
+		);
+		expect(
+			translationCompanionAnchor(api, tabs, "source-b", "below"),
+		).toBeNull();
+	});
+
+	it("finds the existing stacked comparison row for another paper", () => {
+		api.layout(420, 800, true);
+		addSourceWithCompanion("below");
+		const tabs = [translationTab("translation-a")];
+		expect(translationCompanionAnchor(api, tabs, "source-b", "below")).toBe(
+			"translation-a",
+		);
+		expect(
+			translationCompanionAnchor(api, tabs, "source-b", "right"),
+		).toBeNull();
 	});
 });
 

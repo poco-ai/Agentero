@@ -171,6 +171,36 @@ it.each([
 	expect(api.groups).toHaveLength(1);
 });
 
+it.each([
+	420, 900,
+])("stacks a second paper's comparison into the existing translation pane at %ipx", async (width) => {
+	api.layout(width, 800, true);
+	disconnect = connectSidebarDock(api, vault.path, {
+		title: (target) => target.kind,
+	});
+	const first = await openOrActivateSidebarTarget({
+		kind: "pdf",
+		vaultRelPath: "papers/a/a.pdf",
+	});
+	if (!first) throw new Error("First PDF panel missing");
+	openSidebarTranslation(first, new ArrayBuffer(8));
+	const firstTranslation = api.activePanel;
+	if (!firstTranslation) throw new Error("First translation missing");
+
+	const second = await openOrActivateSidebarTarget({
+		kind: "pdf",
+		vaultRelPath: "papers/b/b.pdf",
+	});
+	if (!second) throw new Error("Second PDF panel missing");
+	expect(api.getPanel(second)?.api.group).toBe(api.getPanel(first)?.api.group);
+
+	openSidebarTranslation(second, new ArrayBuffer(8));
+	const secondTranslation = api.activePanel;
+	if (!secondTranslation) throw new Error("Second translation missing");
+	expect(api.groups).toHaveLength(2);
+	expect(secondTranslation.api.group).toBe(firstTranslation.api.group);
+});
+
 it("restores split comparison targets without persisting PDF bytes", async () => {
 	api.layout(420, 800, true);
 	const options = { title: (target: { kind: string }) => target.kind };

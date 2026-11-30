@@ -1619,6 +1619,36 @@ describe("Notes layout actions", () => {
 		});
 	});
 
+	it("treats the comparison translation as the right reading column", () => {
+		const paper = makeTab("/vault/papers/a", {
+			kind: "paper",
+			mode: "pdf",
+			notesPath: "/vault/papers/a/NOTES.md",
+		});
+		const translation = createTranslationSplitPane(paper);
+		if (!translation) throw new Error("Missing translation fixture");
+		const group = (panels: { id: string }[], left: number) => ({
+			api: {
+				location: { type: "grid" },
+				boundingBox: { width: 450, height: 800, top: 0, left },
+			},
+			panels,
+		});
+		const mockApi = {
+			hasMaximizedGroup: () => false,
+			groups: [
+				group([{ id: paper.id }], 0),
+				group([{ id: translation.id }], 450),
+			],
+		};
+		expect(
+			readingColumnAnchors(mockApi as never, null, [paper, translation]),
+		).toEqual({
+			leftAnchorId: paper.id,
+			rightAnchorId: translation.id,
+		});
+	});
+
 	it("syncs companion notes with skipSetGroupActive in reading mode without un-maximizing", () => {
 		const paper = makeTab("/vault/papers/a", {
 			kind: "paper",

@@ -783,14 +783,27 @@ export function openTranslationTab(
 	);
 	const notesPath = paperTab.notesPath;
 	const notesPane = notesPath ? findNotesPaneForPaper(tabs, notesPath) : null;
-	if (placement.direction === "below") {
-		// A narrow comparison stacks the translation below the source paper.
-		dockHandle()?.openPanel(translationPane, placement);
-	} else if (notesPane) {
+	const otherDirection = placement.direction === "right" ? "below" : "right";
+	// Reuse the comparison column another paper already opened before adding a
+	// new split. The settled source width alone is not a reliable signal here:
+	// once the pair exists, each pane is half the original width.
+	const companionAnchor =
+		dockHandle()?.translationCompanionAnchor(paperTabId, placement.direction) ??
+		dockHandle()?.translationCompanionAnchor(paperTabId, otherDirection) ??
+		null;
+	if (placement.direction === "right" && notesPane) {
 		dockHandle()?.openPanel(translationPane, {
 			direction: "within",
 			referencePanelId: notesPane.id,
 		});
+	} else if (companionAnchor) {
+		dockHandle()?.openPanel(translationPane, {
+			direction: "within",
+			referencePanelId: companionAnchor,
+		});
+	} else if (placement.direction === "below") {
+		// A narrow comparison stacks the translation below the source paper.
+		dockHandle()?.openPanel(translationPane, placement);
 	} else {
 		dockHandle()?.splitPanelRight(translationPane, placement.referencePanelId);
 	}

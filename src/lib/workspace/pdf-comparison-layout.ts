@@ -55,6 +55,24 @@ function comparisonSplit(
 }
 
 /**
+ * How `companionGroup` sits relative to `sourceGroup` in the grid: right/below
+ * when it is the immediate sibling on that axis. Undefined for unrelated or
+ * non-adjacent groups (including a third column/row).
+ */
+export function comparisonDirectionBetween(
+	grid: SerializedDockview["grid"],
+	sourceGroup: string,
+	companionGroup: string,
+): PdfComparisonDirection | undefined {
+	return comparisonSplit(
+		grid.root,
+		grid.orientation === "HORIZONTAL",
+		sourceGroup,
+		companionGroup,
+	);
+}
+
+/**
  * Re-orient every PDF comparison after its surface has settled. The source
  * resolver returns the companion's source panel, or null for unrelated tabs.
  */

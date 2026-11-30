@@ -25,6 +25,8 @@ import {
 } from "@/lib/web-view/sidebar-browser-url";
 import { isCrossDockTransfer } from "@/lib/workspace/dock-transfer-registry";
 import {
+	comparisonDirectionBetween,
+	type PdfComparisonDirection,
 	pdfComparisonDirection,
 	settlePdfComparisons,
 } from "@/lib/workspace/pdf-comparison-layout";
@@ -350,6 +352,39 @@ function createSidebarDock(
 				target.sourceViewId === sourceViewId
 			);
 		});
+	/**
+	 * Existing comparison column/row beside `source`. Reusing it keeps the
+	 * second comparison from splitting a third pane out of the paper column.
+	 */
+	const comparisonGroup = (
+		source: IDockviewPanel,
+		direction: PdfComparisonDirection,
+	): DockviewGroupPanel | null => {
+		const sourceGroup = source.api.group;
+		const { grid } = api.toJSON();
+		for (const panel of panels()) {
+			const target = targetOf(panel);
+			if (target.kind !== "pdf" || target.pane !== "translation") continue;
+			if (panel.api.group === sourceGroup) continue;
+			if (
+				comparisonDirectionBetween(grid, sourceGroup.id, panel.api.group.id) ===
+				direction
+			) {
+				return panel.api.group;
+			}
+		}
+		return null;
+	};
+	/** Source paper column of the translation pane filling `group`. */
+	const sourceGroupFor = (group: DockviewGroupPanel | undefined) => {
+		for (const panel of group?.panels ?? []) {
+			const target = targetOf(panel);
+			if (target.kind !== "pdf" || target.pane !== "translation") continue;
+			const source = api.getPanel(target.sourceViewId);
+			if (source && source.api.group !== group) return source.api.group;
+		}
+		return group;
+	};
 	const add = (
 		target: SidebarPanelTarget,
 		viewId = createViewId(),
@@ -357,7 +392,13 @@ function createSidebarDock(
 		file?: SidebarFileData,
 		splitFrom?: IDockviewPanel,
 	) => {
-		const group = placement?.group ?? api.activeGroup ?? api.groups[0];
+		const requestedGroup = placement?.group ?? api.activeGroup ?? api.groups[0];
+		// A source PDF opened while the translation pane is active belongs in
+		// the paper column, so its own comparison can split from the right side.
+		const group =
+			target.kind === "pdf" && !target.pane
+				? (sourceGroupFor(requestedGroup) ?? requestedGroup)
+				: requestedGroup;
 		const position = splitFrom
 			? {
 					referencePanel: splitFrom,
@@ -597,14 +638,19 @@ function createSidebarDock(
 			if (!source) return;
 			const target = targetOf(source);
 			if (target.kind !== "pdf" || target.pane) return;
+			const direction = pdfComparisonDirection(source.api.group.api.width);
+			const otherDirection = direction === "right" ? "below" : "right";
+			const companion =
+				comparisonGroup(source, direction) ??
+				comparisonGroup(source, otherDirection);
 			const translation =
 				translationFor(viewId) ??
 				add(
 					{ ...target, kind: "pdf", pane: "translation", sourceViewId: viewId },
 					undefined,
-					undefined,
+					companion ? { group: companion } : undefined,
 					{ pdfBytes },
-					source,
+					companion ? undefined : source,
 				);
 			translation.api.setActive();
 			save();

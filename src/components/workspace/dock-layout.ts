@@ -6,6 +6,10 @@ import type {
 	IDockviewPanel,
 } from "dockview-react";
 import { ensureLibraryTabFirst } from "@/lib/workspace/library-tab-position";
+import {
+	comparisonDirectionBetween,
+	type PdfComparisonDirection,
+} from "@/lib/workspace/pdf-comparison-layout";
 import { isSplitDragPayload } from "@/lib/workspace/tab-dnd";
 import {
 	type DocTab,
@@ -139,14 +143,45 @@ export function addPanelWithPlacement(
 }
 
 /**
+ * Panel already occupying the comparison column/row beside `sourcePanelId`
+ * (another paper's translation), if the dock has one. New comparisons stack
+ * into that pane instead of splitting another column.
+ */
+export function translationCompanionAnchor(
+	api: DockviewApi,
+	tabs: readonly DocTab[],
+	sourcePanelId: string,
+	direction: PdfComparisonDirection,
+): string | null {
+	const source = api.getPanel(sourcePanelId);
+	const sourceGroup = source?.api.group;
+	if (!sourceGroup) return null;
+	const tabsById = new Map(tabs.map((tab) => [tab.id, tab]));
+	const { grid } = api.toJSON();
+	for (const panel of api.panels) {
+		const tab = tabsById.get(panel.id);
+		if (tab?.pane !== "translation") continue;
+		if (panel.api.group === sourceGroup) continue;
+		if (
+			comparisonDirectionBetween(grid, sourceGroup.id, panel.api.group.id) ===
+			direction
+		) {
+			return panel.id;
+		}
+	}
+	return null;
+}
+
+/**
  * Anchors of the standard two-column reading layout: exactly two side-by-side
  * grid groups. Actions use them to keep new papers on the left and NOTES on the
  * right instead of following whichever group happens to hold focus.
  *
  * With `tabs`, the pair must also carry the reading roles (paper body on the
- * left, paper NOTES on the right). Otherwise a TeX source | PDF split — or any
- * arbitrary two-column layout — would be mistaken for "paper | notes" and new
- * papers/notes would stack into the wrong columns.
+ * left, paper NOTES or its comparison translation on the right). Otherwise a
+ * TeX source | PDF split — or any arbitrary two-column layout — would be
+ * mistaken for a reading layout and new papers/notes would stack into the
+ * wrong columns.
  */
 export function readingColumnAnchors(
 	api: DockviewApi,
@@ -161,9 +196,13 @@ export function readingColumnAnchors(
 		group: { panels: ReadonlyArray<{ id: string }> },
 		match: (tab: DocTab | null) => boolean,
 	) => !tabsById || group.panels.some((panel) => match(tabFor(panel.id)));
+	const tabIsReadingCompanion = (tab: DocTab | null) =>
+		tabIsPaperNotes(tab) || tab?.pane === "translation";
+	const tabIsPaperBody = (tab: DocTab | null) =>
+		tab?.pane !== "translation" && isPaperContentTab(tab);
 	const columnsMatchReadingRoles = (leftId: string, rightId: string) =>
 		!tabsById ||
-		(isPaperContentTab(tabFor(leftId)) && tabIsPaperNotes(tabFor(rightId)));
+		(tabIsPaperBody(tabFor(leftId)) && tabIsReadingCompanion(tabFor(rightId)));
 
 	const groups = api.groups.filter(
 		(group) => group.api.location.type === "grid" && group.panels.length > 0,
@@ -184,16 +223,16 @@ export function readingColumnAnchors(
 		const left = a.left < b.left ? first : second;
 		const right = left === first ? second : first;
 		if (
-			!groupHasTab(left, isPaperContentTab) ||
-			!groupHasTab(right, tabIsPaperNotes)
+			!groupHasTab(left, tabIsPaperBody) ||
+			!groupHasTab(right, tabIsReadingCompanion)
 		) {
 			return null;
 		}
 		const leftAnchor =
-			left.panels.find((panel) => isPaperContentTab(tabFor(panel.id))) ??
+			left.panels.find((panel) => tabIsPaperBody(tabFor(panel.id))) ??
 			left.panels[0];
 		const rightAnchor =
-			right.panels.find((panel) => tabIsPaperNotes(tabFor(panel.id))) ??
+			right.panels.find((panel) => tabIsReadingCompanion(tabFor(panel.id))) ??
 			right.panels[0];
 		if (!leftAnchor || !rightAnchor) return null;
 		return { leftAnchorId: leftAnchor.id, rightAnchorId: rightAnchor.id };
