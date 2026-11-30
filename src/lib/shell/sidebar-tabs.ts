@@ -12,7 +12,6 @@ import { isAgentDockPath } from "@/lib/agent/agent-dock-path";
 import type { AgentSessionRef } from "@/lib/agent/session-ref";
 import { readJsonStorage, writeStorageRaw } from "@/lib/core/storage";
 import { cancelPdfNavigationForTab } from "@/lib/pdf/pending-pdf-page";
-import { alignScrollSyncFrom } from "@/lib/pdf/scroll-sync";
 import {
 	layout,
 	readingRightSidebarOpen,
@@ -25,6 +24,10 @@ import {
 	sidebarBrowserUrl,
 } from "@/lib/web-view/sidebar-browser-url";
 import { isCrossDockTransfer } from "@/lib/workspace/dock-transfer-registry";
+import {
+	pdfComparisonDirection,
+	settlePdfComparisons,
+} from "@/lib/workspace/pdf-comparison-layout";
 import type {
 	SidebarFileData,
 	SidebarFileTarget,
@@ -134,47 +137,6 @@ type SerializedGridNode = {
 	size?: number;
 	visible?: boolean;
 };
-
-type ComparisonDirection = "right" | "below";
-
-function comparisonDirection(width: number): ComparisonDirection {
-	const rem =
-		Number.parseFloat(getComputedStyle(document.documentElement).fontSize) ||
-		16;
-	return width >= 48 * rem ? "right" : "below";
-}
-
-type SidebarGridNode = SerializedDockview["grid"]["root"];
-
-function comparisonSplit(
-	node: SidebarGridNode,
-	horizontal: boolean,
-	sourceGroup: string,
-	translationGroup: string,
-): ComparisonDirection | undefined {
-	if (node.type !== "branch" || !Array.isArray(node.data)) return;
-	const groupId = (child: SidebarGridNode | undefined) =>
-		child?.type === "leaf" && !Array.isArray(child.data)
-			? child.data.id
-			: undefined;
-	const sourceIndex = node.data.findIndex(
-		(child) => groupId(child) === sourceGroup,
-	);
-	if (
-		sourceIndex >= 0 &&
-		groupId(node.data[sourceIndex + 1]) === translationGroup
-	)
-		return horizontal ? "right" : "below";
-	for (const child of node.data) {
-		const split = comparisonSplit(
-			child,
-			!horizontal,
-			sourceGroup,
-			translationGroup,
-		);
-		if (split) return split;
-	}
-}
 
 function pruneSidebarGridNode(
 	node: unknown,
@@ -399,7 +361,7 @@ function createSidebarDock(
 		const position = splitFrom
 			? {
 					referencePanel: splitFrom,
-					direction: comparisonDirection(splitFrom.api.group.api.width),
+					direction: pdfComparisonDirection(splitFrom.api.group.api.width),
 				}
 			: group && {
 					referenceGroup: group,
@@ -683,44 +645,14 @@ function createSidebarDock(
 			});
 			if (!companions.length || !relayout(width) || api.hasMaximizedGroup())
 				return;
-			for (const companion of companions) {
-				const target = targetOf(companion);
-				if (target.kind !== "pdf" || target.pane !== "translation") continue;
-				const source = api.getPanel(target.sourceViewId)?.api.group;
-				const group = companion.api.group;
-				if (!source || group === source || group.panels.length !== 1) continue;
-				const { grid } = api.toJSON();
-				const split = comparisonSplit(
-					grid.root,
-					grid.orientation === "HORIZONTAL",
-					source.id,
-					group.id,
-				);
-				if (!split) continue;
-				const direction = comparisonDirection(
-					source.api.width + (split === "right" ? group.api.width : 0),
-				);
-				if (direction !== split) {
-					const anchorId =
-						api.activePanel === companion ? companion.id : target.sourceViewId;
-					group.api.moveTo({
-						group: source,
-						position: direction === "right" ? "right" : "bottom",
-						skipSetActive: true,
-					});
-					const span =
-						direction === "right"
-							? source.api.width + group.api.width
-							: source.api.height + group.api.height;
-					const half = Math.round(span / 2);
-					group.api.setSize(
-						direction === "right" ? { width: half } : { height: half },
-					);
-					if (source.activePanel?.id === target.sourceViewId) {
-						alignScrollSyncFrom(anchorId, true);
-					}
-				}
-			}
+			settlePdfComparisons(api, (panelId) => {
+				const panel = api.getPanel(panelId);
+				if (!panel) return null;
+				const target = targetOf(panel);
+				return target.kind === "pdf" && target.pane === "translation"
+					? target.sourceViewId
+					: null;
+			});
 		},
 		cycleTab(delta: -1 | 1) {
 			const tabs = panels();

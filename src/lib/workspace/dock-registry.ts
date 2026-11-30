@@ -38,6 +38,8 @@ export type DockHandle = {
 	snapshotLayout: () => unknown | null;
 	/** Add a panel as a right split and rebalance visible grid columns. */
 	splitPanelRight: (tab: DocTab, referencePanelId: string | null) => void;
+	/** Settled width of the group holding `panelId`. */
+	panelColumnWidth: (panelId: string) => number | null;
 	/** Replace a panel id after a filesystem move while preserving its group. */
 	remapPanel: (previousPanelId: string, tab: DocTab) => void;
 	/** Cycle active panel by dockview `api.panels` order (wraps). */

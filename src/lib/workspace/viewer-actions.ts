@@ -776,11 +776,15 @@ export function openTranslationTab(
 		})();
 	}
 	setTabs((prev) => [...prev, translationPane]);
-	const placement = translationSplitPlacement(paperTabId, tabs);
+	const placement = translationSplitPlacement(
+		paperTabId,
+		tabs,
+		dockHandle()?.panelColumnWidth(paperTabId) ?? undefined,
+	);
 	const notesPath = paperTab.notesPath;
 	const notesPane = notesPath ? findNotesPaneForPaper(tabs, notesPath) : null;
 	if (placement.direction === "below") {
-		// A phone-width comparison stacks the translation below the source paper.
+		// A narrow comparison stacks the translation below the source paper.
 		dockHandle()?.openPanel(translationPane, placement);
 	} else if (notesPane) {
 		dockHandle()?.openPanel(translationPane, {

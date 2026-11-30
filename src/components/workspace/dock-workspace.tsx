@@ -91,13 +91,18 @@ import {
 	rememberNotesSplitWidth,
 	restoreNotesSplitWidth,
 } from "@/lib/workspace/notes-split-width";
-import { installResizeGesture } from "@/lib/workspace/resize-gesture";
+import { settlePdfComparisons } from "@/lib/workspace/pdf-comparison-layout";
+import {
+	installResizeGesture,
+	subscribeResizeGesture,
+} from "@/lib/workspace/resize-gesture";
 import { useSelectionOverlayActive } from "@/lib/workspace/selection-overlay";
 import { getTabs } from "@/lib/workspace/store";
 import { readDraggedVaultPaths } from "@/lib/workspace/tab-dnd";
 import {
 	type DocTab,
 	findNotesPaneForPaper,
+	findTranslationSourceId,
 	type ReadingColumns,
 	type SplitDirection,
 	tabIsPaperNoteDocument,
@@ -672,6 +677,9 @@ export const DockWorkspace = memo(
 						endSync(api);
 					}
 				},
+				panelColumnWidth(panelId) {
+					return apiRef.current?.getPanel(panelId)?.api.group.api.width ?? null;
+				},
 				remapPanel(previousPanelId, tab) {
 					const api = apiRef.current;
 					if (!api) return;
@@ -857,9 +865,36 @@ export const DockWorkspace = memo(
 			(event: DockviewReadyEvent) => {
 				const api = event.api;
 				apiRef.current = api;
+				let settleFrame: number | null = null;
+				const settleComparisons = () => {
+					if (settleFrame !== null) cancelAnimationFrame(settleFrame);
+					settleFrame = requestAnimationFrame(() => {
+						settleFrame = null;
+						if (syncingRef.current) return;
+						const current = apiRef.current;
+						if (!current) return;
+						settlePdfComparisons(current, (panelId) => {
+							const tab = tabsRef.current.find(
+								(candidate) => candidate.id === panelId,
+							);
+							return tab?.pane === "translation"
+								? findTranslationSourceId(tabsRef.current, panelId)
+								: null;
+						});
+					});
+				};
+				const unsubscribeResize = subscribeResizeGesture((active) => {
+					if (!active) settleComparisons();
+				});
 
 				disposablesRef.current = [
 					{ dispose: registerDockTransfer("main", api.id) },
+					{
+						dispose() {
+							unsubscribeResize();
+							if (settleFrame !== null) cancelAnimationFrame(settleFrame);
+						},
+					},
 					api.onWillDragPanel((e) => {
 						if (isLibraryPanel(e.panel)) e.nativeEvent.preventDefault();
 					}),
@@ -950,6 +985,9 @@ export const DockWorkspace = memo(
 				} else {
 					syncPanels(api);
 				}
+				// Restored layouts keep the width they were saved at; align the
+				// comparison before the first paint at the current width.
+				settleComparisons();
 			},
 			[endSync, publishVisiblePanels, scheduleLayoutSave, syncPanels],
 		);
