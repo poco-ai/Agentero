@@ -1015,26 +1015,27 @@
 	box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.5);
 }
 
-/*
- * Visual crop / selection frame. Drawn on paper, so it follows the paper ink;
- * the double shadow keeps the edge readable on busy figures.
- */
 .pdf-visual-region-frame {
-	border: 2px solid color-mix(in oklch, var(--pdf-paper-ink) 90%, transparent);
-	background: color-mix(in oklch, var(--pdf-paper-ink) 8%, transparent);
-	outline: 1px solid color-mix(in oklch, var(--pdf-paper-ink) 35%, transparent);
-	box-shadow:
-		inset 0 0 0 1px rgba(255, 255, 255, 0.7),
-		0 0 0 1px rgba(255, 255, 255, 0.55),
-		0 10px 28px rgba(15, 23, 42, 0.16);
+	border: 1px solid
+		color-mix(in oklch, var(--pdf-mark-selection-fill) 55%, transparent);
+	background: color-mix(
+		in oklch,
+		var(--pdf-mark-selection-fill) 3%,
+		transparent
+	);
+	transition:
+		border-color 120ms ease,
+		background-color 120ms ease;
 }
-[data-paper="dark"] .pdf-visual-region-frame {
-	background: color-mix(in oklch, var(--pdf-paper-ink) 14%, transparent);
-	box-shadow:
-		inset 0 0 0 1px rgba(0, 0, 0, 0.55),
-		inset 0 0 0 2px rgba(255, 255, 255, 0.18),
-		0 0 0 1px rgba(0, 0, 0, 0.65),
-		0 10px 30px rgba(0, 0, 0, 0.42);
+.pdf-visual-region-frame.is-emphasized {
+	border-color: var(--pdf-mark-selection-fill);
+	background: color-mix(
+		in oklch,
+		var(--pdf-mark-selection-fill) 9%,
+		transparent
+	);
+	box-shadow: 0 1px 3px
+		color-mix(in oklch, var(--pdf-paper-ink) 12%, transparent);
 }
 
 /* In-place translation progress marks, on paper. */

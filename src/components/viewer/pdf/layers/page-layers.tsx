@@ -353,6 +353,7 @@ export type PdfPageMarksSlice = {
 	activeAskAnchor: PdfActiveCardAnchor | null;
 	activeTranslateAnchor: PdfActiveCardAnchor | null;
 	activeVisualTrace: PdfVisualSessionTrace | null;
+	visualTraces?: readonly PdfVisualSessionTrace[];
 	focusedLayoutRegion: PdfLayoutRegion | null;
 	/** Embed-owned citation highlight; never cleared by global focus or its timer. */
 	persistentRegion?: PdfNavigationRegion;
@@ -1750,12 +1751,40 @@ export const PdfPageLayers = memo(function PdfPageLayers({
 						aria-hidden="true"
 					/>
 				) : null}
-				{/* Active visual mark: paper-ink outline of the crop region. */}
+				{marks.visualTraces
+					?.filter(
+						(trace) =>
+							trace.page === pageNumber &&
+							(trace.comment.trim() || trace.agent) &&
+							trace.id !== activeVisualOnPage?.id,
+					)
+					.flatMap((trace) =>
+						trace.rects.map((rect) => (
+							<div
+								key={`visual-saved-${trace.id}-${rect.x}-${rect.y}-${rect.w}-${rect.h}`}
+								className={cn(
+									PDF_VISUAL_REGION_FRAME_CLASS,
+									"z-[2]",
+									trace.id === emphasizedCommentId && "is-emphasized",
+								)}
+								style={{
+									left: `${rect.x * 100}%`,
+									top: `${rect.y * 100}%`,
+									width: `${rect.w * 100}%`,
+									height: `${rect.h * 100}%`,
+								}}
+								aria-hidden="true"
+							/>
+						)),
+					)}
 				{activeVisualRects
 					? activeVisualRects.map((rect) => (
 							<div
 								key={`visual-region-${rect.x}-${rect.y}-${rect.w}-${rect.h}`}
-								className={cn(PDF_VISUAL_REGION_FRAME_CLASS, "z-[2]")}
+								className={cn(
+									PDF_VISUAL_REGION_FRAME_CLASS,
+									"is-emphasized z-[2]",
+								)}
 								style={{
 									left: `${rect.x * 100}%`,
 									top: `${rect.y * 100}%`,
@@ -1775,12 +1804,6 @@ export const PdfPageLayers = memo(function PdfPageLayers({
 						onLeave={handlers.onLeavePin}
 					/>
 				) : null}
-				{/*
-				 * Emphasis overlay for the hovered or edited comment-rail card.
-				 * Visual notes reuse the shared region frame so the rail card,
-				 * the marquee draft and the click-crop all read as one UI; skip
-				 * it while the open trace already frames the same rects below.
-				 */}
 				{/*
 				 * Text-highlight emphasis uses unrotated page fractions, same
 				 * space as the annotation layer. Visual crops stay in the
@@ -1822,26 +1845,6 @@ export const PdfPageLayers = memo(function PdfPageLayers({
 						))}
 					</UnrotatedPageFrame>
 				) : null}
-				{emphasizedComment &&
-				emphasizedComment.kind === "visual" &&
-				!activeVisualOnPage
-					? emphasizedComment.rects.map((rect) => (
-							<div
-								key={`comment-hover-${emphasizedComment.id}-${rect.x}-${rect.y}-${rect.w}-${rect.h}`}
-								className={cn(
-									"pointer-events-none absolute z-[4]",
-									PDF_VISUAL_REGION_FRAME_CLASS,
-								)}
-								style={{
-									left: `${rect.x * 100}%`,
-									top: `${rect.y * 100}%`,
-									width: `${rect.w * 100}%`,
-									height: `${rect.h * 100}%`,
-								}}
-								aria-hidden="true"
-							/>
-						))
-					: null}
 				{/*
 				 * Bidirectional hover for rail comments: hovering the page region
 				 * (text highlight or visual crop) emphasizes the card and draws the
