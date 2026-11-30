@@ -77,9 +77,9 @@ beforeEach(() => {
 });
 
 describe("LaTeX project intelligence", () => {
-	it("recognizes the actual starter bibliography for citation completion and definitions", async () => {
+	it("recognizes the starter fixture bibliography for citation completion and definitions", async () => {
 		const source = readFileSync(
-			resolve("templates/vault/thesis/main.tex"),
+			resolve("test/fixtures/thesis-starter.tex"),
 			"utf8",
 		);
 		const info = {
