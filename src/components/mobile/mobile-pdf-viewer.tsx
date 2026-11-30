@@ -421,13 +421,13 @@ function MobilePdfViewerInner({
 						animate={{ opacity: 1, y: 0, scale: 1 }}
 						exit={{ opacity: 0, y: 12, scale: 0.96 }}
 						transition={{ type: "spring", bounce: 0, duration: 0.24 }}
-						className="pointer-events-auto absolute inset-x-3 bottom-[max(4.75rem,calc(4.25rem+env(safe-area-inset-bottom)))] z-30 mx-auto flex max-w-md items-center justify-between gap-1 rounded-2xl border bg-background/92 p-1.5 shadow-xl backdrop-blur-xl"
+						className="pointer-events-auto absolute bottom-[max(4.75rem,calc(4.25rem+env(safe-area-inset-bottom)))] left-1/2 z-30 flex max-w-[calc(100%-1.5rem)] -translate-x-1/2 items-center gap-1 rounded-2xl border bg-background/92 p-1.5 shadow-xl backdrop-blur-xl"
 					>
 						<Button
 							type="button"
 							size="sm"
 							variant="ghost"
-							className="h-9 flex-1 gap-1.5 rounded-xl text-xs font-medium"
+							className="h-9 shrink-0 gap-1.5 rounded-xl px-3 font-medium text-xs"
 							onClick={() => {
 								const sel = selection;
 								clearSelection();
@@ -441,7 +441,7 @@ function MobilePdfViewerInner({
 							type="button"
 							size="sm"
 							variant="ghost"
-							className="h-9 flex-1 gap-1.5 rounded-xl text-xs font-medium"
+							className="h-9 shrink-0 gap-1.5 rounded-xl px-3 font-medium text-xs"
 							onClick={() => {
 								const sel = selection;
 								clearSelection();
@@ -456,7 +456,7 @@ function MobilePdfViewerInner({
 								type="button"
 								size="sm"
 								variant="ghost"
-								className="h-9 gap-1 rounded-xl px-2.5 text-xs font-medium"
+								className="size-9 shrink-0 rounded-xl px-0"
 								onClick={() => {
 									const sel = selection;
 									clearSelection();
@@ -471,7 +471,7 @@ function MobilePdfViewerInner({
 							type="button"
 							size="sm"
 							variant="ghost"
-							className="h-9 gap-1 rounded-xl px-2.5 text-xs font-medium"
+							className="size-9 shrink-0 rounded-xl px-0"
 							onClick={() => {
 								const text = selection.text;
 								clearSelection();
@@ -485,11 +485,11 @@ function MobilePdfViewerInner({
 							type="button"
 							size="icon-sm"
 							variant="ghost"
-							className="size-8 shrink-0 rounded-full text-muted-foreground"
+							className="size-9 shrink-0 rounded-full text-muted-foreground"
 							onClick={clearSelection}
 							aria-label={t("settings.closeMenu")}
 						>
-							<X className="size-3.5" />
+							<X className="size-4" />
 						</Button>
 					</motion.div>
 				) : null}
