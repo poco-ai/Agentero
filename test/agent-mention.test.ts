@@ -8,6 +8,7 @@ import {
 	mentionParentPath,
 	mentionPathDepth,
 	mentionPathHasChildren,
+	paperPdfSearchAliases,
 	pushRecentMentionPath,
 } from "@/lib/agent/mention";
 
@@ -110,6 +111,30 @@ describe("agent-mention", () => {
 			query: "attention",
 			labelsByPath: new Map([
 				["papers/org/alpha", "Attention Is All You Need · Vaswani"],
+			]),
+			limit: 6,
+		});
+		expect(ranked).toEqual(["papers/org/alpha"]);
+	});
+
+	it("uses local PDF basenames as paper search aliases", () => {
+		const aliases = paperPdfSearchAliases({
+			paperPaths: papers,
+			pdfPaths: [
+				"papers/org/alpha/attention.pdf",
+				"papers/org/alpha/attention.pdf",
+				"papers/org/alpha/source/figure.pdf",
+				"notes/report.pdf",
+			],
+		});
+		expect(aliases.get("papers/org/alpha")).toBe("attention.pdf");
+		expect(aliases.has("notes")).toBe(false);
+
+		const ranked = filterMentionOptions({
+			candidates: ["papers/org/alpha", "papers/org/beta"],
+			query: "attention.pdf",
+			labelsByPath: new Map([
+				["papers/org/alpha", "Attention Is All You Need attention.pdf"],
 			]),
 			limit: 6,
 		});

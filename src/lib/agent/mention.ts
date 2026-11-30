@@ -6,6 +6,7 @@
 import type { ComposerStateStorage } from "@/lib/agent/composer-state";
 import { normalizeContextPath } from "@/lib/agent/context-path-icon";
 import { isPlazaMentionPath } from "@/lib/agent/plaza-mention";
+import { basenameOf, dirnameOf } from "@/lib/core/path";
 import { readJsonStorage, writeJsonStorage } from "@/lib/core/storage";
 
 const RECENT_PREFIX = "agentero-agent-mention-recent-v1";
@@ -85,6 +86,39 @@ export function buildMentionCandidatePaths(options: {
 	}
 
 	return out;
+}
+
+/**
+ * PDF basenames keyed by their paper folder.
+ *
+ * `@` still attaches the paper directory; the PDF name is only a search
+ * alias, so users can find `papers/…/attention.pdf` by its local filename.
+ * PDFs nested in `source/` or `assets/` are not paper documents.
+ */
+export function paperPdfSearchAliases(options: {
+	paperPaths?: readonly string[] | null;
+	pdfPaths?: readonly string[] | null;
+}): Map<string, string> {
+	const papers = new Set(
+		(options.paperPaths ?? []).map(normPath).filter(Boolean),
+	);
+	const namesByPaper = new Map<string, string[]>();
+	for (const raw of options.pdfPaths ?? []) {
+		const pdf = normPath(raw);
+		if (!pdf) continue;
+		const paper = dirnameOf(pdf);
+		if (!papers.has(paper)) continue;
+		const name = basenameOf(pdf);
+		if (!name) continue;
+		const names = namesByPaper.get(paper) ?? [];
+		if (!names.includes(name)) names.push(name);
+		namesByPaper.set(paper, names);
+	}
+	const aliases = new Map<string, string>();
+	for (const [paper, names] of namesByPaper) {
+		if (names.length) aliases.set(paper, names.join(" "));
+	}
+	return aliases;
 }
 
 function pathMatchesQuery(path: string, query: string): boolean {

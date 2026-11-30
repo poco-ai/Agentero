@@ -15,6 +15,7 @@ import { collectPaperFoldersFromTree } from "@/lib/paper/detect";
 import {
 	collectDirectoryRelPaths,
 	collectMarkdownRelPaths,
+	collectPdfRelPaths,
 	collectTreeRefreshTargets,
 	collectWikiTargetRelPaths,
 	directoryIsLoaded,
@@ -59,6 +60,8 @@ type VaultTreeDerived = {
 	paperFolders: string[];
 	/** Vault-relative paper paths for Agent chip paper icons. */
 	vaultPaperPaths: string[];
+	/** Vault-relative PDF paths for paper `@` search aliases. */
+	vaultPdfPaths: string[];
 };
 
 type VaultStore = VaultTreeDerived & {
@@ -90,6 +93,7 @@ function deriveFromTree(
 		vaultPaperPaths: paperFolders
 			.map((p) => toVaultRelative(vaultPath, p))
 			.filter((p) => p.length > 0),
+		vaultPdfPaths: collectPdfRelPaths(tree, vaultPath),
 	};
 }
 
@@ -125,6 +129,7 @@ function deriveGuarded(
 		vaultDirPaths: keep("vaultDirPaths"),
 		paperFolders: keep("paperFolders"),
 		vaultPaperPaths: keep("vaultPaperPaths"),
+		vaultPdfPaths: keep("vaultPdfPaths"),
 	};
 }
 
@@ -173,7 +178,8 @@ export function setVaultPath(path: string | null): void {
 		derived.vaultWikiTargetFiles === prev.vaultWikiTargetFiles &&
 		derived.vaultDirPaths === prev.vaultDirPaths &&
 		derived.paperFolders === prev.paperFolders &&
-		derived.vaultPaperPaths === prev.vaultPaperPaths
+		derived.vaultPaperPaths === prev.vaultPaperPaths &&
+		derived.vaultPdfPaths === prev.vaultPdfPaths
 	) {
 		return;
 	}

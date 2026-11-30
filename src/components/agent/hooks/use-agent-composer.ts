@@ -502,7 +502,9 @@ export function useAgentComposer({
 		return filterMentionOptions({
 			candidates: mentionCandidates,
 			query: mentionQuery,
-			exclude: contextPaths,
+			// Only skip paths the user already attached as mentions. The
+			// focused paper is auto-attached and must still be searchable.
+			exclude: mentionChipPaths,
 			recent: recentMentionPaths,
 			labelsByPath: mentionSearchLabels,
 			browseRoot: mentionBrowseRoot,
@@ -510,7 +512,7 @@ export function useAgentComposer({
 			limit: 8,
 		});
 	}, [
-		contextPaths,
+		mentionChipPaths,
 		mentionBrowseRoot,
 		mentionCandidates,
 		mentionMatch,
