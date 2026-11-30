@@ -929,6 +929,29 @@ describe("drag endpoints in a line of horizontal PDF text", () => {
 		expect(resolvePdfDragEndpoint(geo, 1, 92.5, true)).toBe(3);
 		expect(resolvePdfDragEndpoint(geo, 1, 84, true)).toBe(0);
 	});
+	it.each([
+		{ fontSize: 8, tightHeight: 8 },
+		{ fontSize: undefined, tightHeight: 8 },
+		{ fontSize: undefined, tightHeight: undefined },
+	])("keeps both drag directions on the original baseline with padded boxes (font $fontSize, ink $tightHeight)", ({
+		fontSize,
+		tightHeight,
+	}) => {
+		const runs = [0, 10].map((y, charStart) => {
+			const x = charStart * 4;
+			const rect = { x, y, width: 8, height: 30 };
+			return {
+				charStart,
+				rect,
+				fontSize,
+				glyphs: [{ ...rect, flags: 0, tightY: y + 12, tightHeight }],
+			};
+		});
+		const page = { runs };
+		// Same x lies inside both loose boxes, but the visible ink is on different lines.
+		expect(resolvePdfDragEndpoint(page, 0, 7, false)).toBe(0);
+		expect(resolvePdfDragEndpoint(page, 1, 5, true)).toBe(1);
+	});
 	it("keeps the endpoint on the hit line and respects descending reading order", () => {
 		const geometry = (glyphs: (typeof geo.runs)[number]["glyphs"]) => ({
 			runs: [

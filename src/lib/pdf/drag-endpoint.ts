@@ -1,6 +1,15 @@
-import type { PdfGlyphSlim, PdfPageGeometry } from "@embedpdf/models";
+import type { PdfGlyphSlim, PdfPageGeometry, PdfRun } from "@embedpdf/models";
 
-const pages = new WeakMap<PdfPageGeometry, PdfGlyphSlim[]>();
+import { baselineTolerance } from "./layout/reading-order";
+
+// Keep the owning run so its nominal font size stays available during hit testing.
+const pages = new WeakMap<PdfPageGeometry, PdfRun[]>();
+
+function lineScale(run: PdfRun, glyph: PdfGlyphSlim): number {
+	if (run.fontSize && run.fontSize > 0) return run.fontSize;
+	// Missing font and ink metrics leave only the minimum baseline tolerance.
+	return glyph.tightHeight ?? 0;
+}
 
 function center(glyph: PdfGlyphSlim): number {
 	return glyph.tightWidth && glyph.tightWidth > 0
@@ -19,29 +28,40 @@ export function resolvePdfDragEndpoint(
 	x: number,
 	forward: boolean,
 ): number {
-	let glyphs = pages.get(geometry);
-	if (!glyphs) {
-		glyphs = [];
+	let runs = pages.get(geometry);
+	if (!runs) {
+		runs = [];
 		for (const run of geometry.runs) {
 			for (let offset = 0; offset < run.glyphs.length; offset++) {
-				glyphs[run.charStart + offset] = run.glyphs[offset];
+				runs[run.charStart + offset] = run;
 			}
 		}
-		pages.set(geometry, glyphs);
+		pages.set(geometry, runs);
 	}
-	const hit = glyphs[index];
+	const hitRun = runs[index];
+	const hit = hitRun?.glyphs[index - hitRun.charStart];
 	if (!hit || hit.flags === 2 || hit.width <= 0) return index;
+	const hitBottom = hit.y + hit.height;
+	const hitScale = lineScale(hitRun, hit);
 	let closest = index;
 	for (const step of [-1, 1]) {
 		let from = index;
+		let a = hit;
 		let target = from + step;
-		while (glyphs[target]) {
-			const a = glyphs[from];
-			const b = glyphs[target];
+		while (runs[target]) {
+			const run = runs[target];
+			const b = run.glyphs[target - run.charStart];
 			if (b.flags === 2) {
 				target += step;
 				continue;
 			}
+			// Loose font boxes can span several lines. Compare every candidate
+			// to the native hit, so successive small shifts cannot drift across lines.
+			if (
+				Math.abs(b.y + b.height - hitBottom) >
+				baselineTolerance(hitScale, lineScale(run, b))
+			)
+				break;
 			const overlap =
 				Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y);
 			const height = Math.min(a.height, b.height);
@@ -57,6 +77,7 @@ export function resolvePdfDragEndpoint(
 			if (Math.abs(right - x) >= Math.abs(left - x)) break;
 			closest = target;
 			from = target;
+			a = b;
 			target += step;
 		}
 	}
