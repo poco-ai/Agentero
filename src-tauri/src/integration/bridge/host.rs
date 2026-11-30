@@ -31,7 +31,7 @@ use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Component, Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, UNIX_EPOCH};
 use tauri::{AppHandle, Emitter, EventId, Listener, Manager};
 use tokio::sync::{mpsc, oneshot, watch};
@@ -1268,6 +1268,14 @@ fn file_info(vault_root: &Path, file: &Path) -> Result<BridgeFileInfo, AppError>
         .and_then(|modified| modified.duration_since(UNIX_EPOCH).ok())
         .map(|duration| duration.as_millis() as u64)
         .unwrap_or_default();
+    let cache_key = file.canonicalize()?;
+    if let Ok(cache) = bridge_file_info_cache().lock() {
+        if let Some(cached) = cache.get(&cache_key) {
+            if cached.size == metadata.len() && cached.modified_at == modified_at {
+                return Ok(cached.info.clone());
+            }
+        }
+    }
     let mut source = fs::File::open(file)?;
     let mut hasher = sha2::Sha256::new();
     let mut buffer = [0; 64 * 1024];
@@ -1278,12 +1286,40 @@ fn file_info(vault_root: &Path, file: &Path) -> Result<BridgeFileInfo, AppError>
         }
         sha2::Digest::update(&mut hasher, &buffer[..count]);
     }
-    Ok(BridgeFileInfo {
+    let info = BridgeFileInfo {
         path: rel,
         size: metadata.len(),
         modified_at,
         sha256: hex::encode(sha2::Digest::finalize(hasher)),
-    })
+    };
+    if let Ok(mut cache) = bridge_file_info_cache().lock() {
+        // PDF downloads ask for the same file hundreds of times; hashing it on
+        // every chunk would dominate the transfer. Keep a small metadata-keyed
+        // cache and drop it wholesale when it grows.
+        if cache.len() >= 128 {
+            cache.clear();
+        }
+        cache.insert(
+            cache_key,
+            CachedBridgeFileInfo {
+                size: metadata.len(),
+                modified_at,
+                info: info.clone(),
+            },
+        );
+    }
+    Ok(info)
+}
+
+struct CachedBridgeFileInfo {
+    size: u64,
+    modified_at: u64,
+    info: BridgeFileInfo,
+}
+
+fn bridge_file_info_cache() -> &'static Mutex<HashMap<PathBuf, CachedBridgeFileInfo>> {
+    static CACHE: OnceLock<Mutex<HashMap<PathBuf, CachedBridgeFileInfo>>> = OnceLock::new();
+    CACHE.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
 fn vault_relative_path(vault_root: &Path, value: &str, writing: bool) -> Result<PathBuf, AppError> {
