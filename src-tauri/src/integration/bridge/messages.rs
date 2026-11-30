@@ -37,6 +37,9 @@ pub enum RelayControlMessage {
         #[serde(rename = "connectionId")]
         connection_id: String,
     },
+    Ping {
+        ts: Option<i64>,
+    },
     Pong {
         ts: Option<i64>,
     },
@@ -140,6 +143,13 @@ mod tests {
                 connection_id: "clt_123".to_string()
             }
         );
+    }
+
+    #[test]
+    fn relay_control_ping_uses_the_v2_wire_shape() {
+        let value = serde_json::to_value(RelayControlMessage::Ping { ts: Some(123) })
+            .expect("serialize control ping");
+        assert_eq!(value, serde_json::json!({"type":"ping","ts":123}));
     }
 
     #[test]

@@ -6,6 +6,7 @@ use super::{
 use crate::core::error::AppError;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine;
+use chrono::Utc;
 use crypto_box::{PublicKey, SecretKey};
 use serde::Serialize;
 use serde_json::Value;
@@ -16,7 +17,7 @@ use tauri::{AppHandle, Emitter};
 use tokio::sync::{mpsc, oneshot, watch};
 
 const RECONNECT_DELAY: Duration = Duration::from_secs(2);
-const FRAME_POLL_INTERVAL: Duration = Duration::from_millis(100);
+const KEEPALIVE_INTERVAL: Duration = Duration::from_secs(30);
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -291,71 +292,97 @@ async fn run_client_session(
         }
     };
     send_encrypted(socket, &cipher, &initial).await?;
-    set_connected(app, status, true);
-    emit_progress(app, "connected");
+    // `connected` is emitted when the host confirms the session with
+    // ServerInfo; reporting it earlier lets the app fire RPCs that the host
+    // still rejects as unauthorized.
     let mut pending = HashMap::new();
+    let mut keepalive = tokio::time::interval(KEEPALIVE_INTERVAL);
+    keepalive.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    keepalive.tick().await; // consume the immediate first tick
 
     loop {
         if *stop.borrow() {
             fail_pending(&mut pending, "Bridge connection was closed");
             return Ok(());
         }
-        while let Ok(command) = commands.try_recv() {
-            let ClientCommand::Rpc {
-                id,
-                method,
-                params,
-                response,
-            } = command;
-            if !status_snapshot(status)?.paired {
-                let _ = response.send(Err(AppError::message(
-                    "Pair this device before using remote access",
-                )));
-                continue;
+        tokio::select! {
+            changed = stop.changed() => {
+                if changed.is_err() || *stop.borrow() {
+                    fail_pending(&mut pending, "Bridge connection was closed");
+                    return Ok(());
+                }
             }
-            if let Err(error) = send_encrypted(
-                socket,
-                &cipher,
-                &BridgeMessage::Rpc {
-                    id: id.clone(),
+            command = commands.recv() => {
+                let Some(ClientCommand::Rpc {
+                    id,
                     method,
                     params,
-                },
-            )
-            .await
-            {
-                let _ = response.send(Err(error));
-                continue;
+                    response,
+                }) = command
+                else {
+                    fail_pending(&mut pending, "Bridge connection was closed");
+                    return Ok(());
+                };
+                if !status_snapshot(status)?.paired {
+                    let _ = response.send(Err(AppError::message(
+                        "Pair this device before using remote access",
+                    )));
+                    continue;
+                }
+                if let Err(error) = send_encrypted(
+                    socket,
+                    &cipher,
+                    &BridgeMessage::Rpc {
+                        id: id.clone(),
+                        method,
+                        params,
+                    },
+                )
+                .await
+                {
+                    let _ = response.send(Err(error));
+                    continue;
+                }
+                pending.insert(id, response);
             }
-            pending.insert(id, response);
-        }
-        match tokio::time::timeout(FRAME_POLL_INTERVAL, next_frame(socket)).await {
-            Err(_) => continue,
-            Ok(Err(error)) => {
-                fail_pending(&mut pending, &error.to_string());
-                return Err(error);
+            frame = next_frame(socket) => {
+                match frame {
+                    Err(error) => {
+                        fail_pending(&mut pending, &error.to_string());
+                        return Err(error);
+                    }
+                    Ok(RelayFrame::Close) => {
+                        fail_pending(&mut pending, "Desktop connection was closed");
+                        return Ok(());
+                    }
+                    Ok(RelayFrame::Text(_)) => {}
+                    Ok(RelayFrame::Binary(frame)) => {
+                        let message = serde_json::from_slice(&cipher.decrypt(&frame)?)?;
+                        if let BridgeMessage::DeviceChallenge { nonce_b64 } = message {
+                            let nonce = URL_SAFE_NO_PAD.decode(nonce_b64).map_err(|_| {
+                                AppError::message("Bridge challenge is not valid base64url")
+                            })?;
+                            send_encrypted(
+                                socket,
+                                &cipher,
+                                &BridgeMessage::DeviceProof {
+                                    signature_b64: identity.sign_challenge(&nonce)?,
+                                },
+                            )
+                            .await?;
+                        } else {
+                            handle_message(app, status, &mut pending, message)?;
+                        }
+                    }
+                }
             }
-            Ok(Ok(RelayFrame::Close)) => {
-                fail_pending(&mut pending, "Desktop connection was closed");
-                return Ok(());
-            }
-            Ok(Ok(RelayFrame::Text(_))) => continue,
-            Ok(Ok(RelayFrame::Binary(frame))) => {
-                let message = serde_json::from_slice(&cipher.decrypt(&frame)?)?;
-                if let BridgeMessage::DeviceChallenge { nonce_b64 } = message {
-                    let nonce = URL_SAFE_NO_PAD.decode(nonce_b64).map_err(|_| {
-                        AppError::message("Bridge challenge is not valid base64url")
-                    })?;
-                    send_encrypted(
-                        socket,
-                        &cipher,
-                        &BridgeMessage::DeviceProof {
-                            signature_b64: identity.sign_challenge(&nonce)?,
-                        },
-                    )
-                    .await?;
-                } else {
-                    handle_message(app, status, &mut pending, message)?;
+            _ = keepalive.tick() => {
+                // Cloudflare drops idle WebSockets after roughly 100 seconds.
+                // Ping the Relay so a quiet session is not reset mid-read.
+                let ping = BridgeMessage::Ping { ts: Utc::now().timestamp_millis() };
+                if send_encrypted(socket, &cipher, &ping).await.is_err() {
+                    fail_pending(&mut pending, "Desktop connection was closed");
+                    return Ok(());
                 }
             }
         }
@@ -393,7 +420,11 @@ fn handle_message(
                 .lock()
                 .map_err(|_| AppError::message("Bridge client status lock poisoned"))?;
             current.vault_name = vault_name;
+            current.connected = true;
+            current.last_error = None;
             let _ = app.emit("bridge:status", current.clone());
+            drop(current);
+            emit_progress(app, "connected");
         }
         BridgeMessage::RpcResult {
             id,

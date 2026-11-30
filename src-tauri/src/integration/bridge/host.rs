@@ -38,6 +38,7 @@ use tokio::sync::{mpsc, oneshot, watch};
 
 const PAIRING_TIMEOUT: Duration = Duration::from_secs(300);
 const RECONNECT_DELAY: Duration = Duration::from_secs(2);
+const CONTROL_KEEPALIVE_INTERVAL: Duration = Duration::from_secs(30);
 const MAX_BRIDGE_READ_BYTES: usize = 256 * 1024;
 const FORWARDED_AGENT_EVENTS: [&str; 10] = [
     "agent:stream",
@@ -371,8 +372,22 @@ async fn run_control_loop(
         match connect_relay(url).await {
             Ok(mut socket) => {
                 set_online(&app, &shared, true);
+                let mut keepalive = tokio::time::interval(CONTROL_KEEPALIVE_INTERVAL);
+                keepalive.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+                keepalive.tick().await; // consume the immediate first tick
                 loop {
                     tokio::select! {
+                        _ = keepalive.tick() => {
+                            // The Relay closes idle control sockets; keep a
+                            // heartbeat so the desktop stays reachable.
+                            let ping = RelayControlMessage::Ping {
+                                ts: Some(Utc::now().timestamp_millis()),
+                            };
+                            let Ok(payload) = serde_json::to_string(&ping) else { break };
+                            if send_text(&mut socket, payload).await.is_err() {
+                                break;
+                            }
+                        }
                         changed = stop.changed() => {
                             if changed.is_err() || *stop.borrow() {
                                 return;
@@ -394,7 +409,7 @@ async fn run_control_loop(
                                             active.remove(&connection_id);
                                         }
                                     }
-                                    Ok(RelayControlMessage::Pong { .. }) => {}
+                                    Ok(RelayControlMessage::Ping { .. } | RelayControlMessage::Pong { .. }) => {}
                                     Err(error) => log::warn!(target: "agentero::bridge", "invalid Relay control message: {error}"),
                                 }
                             }
