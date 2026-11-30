@@ -89,6 +89,21 @@ fn record_path(dir: &Path, id: &str) -> Result<PathBuf, AppError> {
     check_child(&path)?;
     Ok(path)
 }
+/// The selected text a mark points at: highlights keep it under
+/// `annotation.custom.quote`, questions under `anchor.quote`, translations at the
+/// top level, and visual marks in their first selected element.
+fn quote(raw: &Value) -> Option<&str> {
+    raw["annotation"]["custom"]["quote"]
+        .as_str()
+        .or(raw["anchor"]["quote"].as_str())
+        .or(raw["quote"].as_str())
+        .or_else(|| {
+            raw["elements"]
+                .as_array()?
+                .iter()
+                .find_map(|e| e["quote"].as_str())
+        })
+}
 fn item(
     vault: &Path,
     p: &PaperRecord,
@@ -125,7 +140,8 @@ fn item(
     Ok(
         json!({"id":id(raw),"paper":p.path,"kind":kind,"cite":cite,"locator":loc,"revision":evidence::content_revision(&serde_json::to_vec(raw)?),
         "comment":anno["contents"].as_str().or(raw["comment"].as_str()),"color":anno["custom"]["paletteKey"].as_str(),
-        "question":raw.pointer("/messages/0/content").and_then(Value::as_str),"translation":raw["result"].as_str()}),
+        "question":raw.pointer("/messages/0/content").and_then(Value::as_str),"translation":raw["result"].as_str(),
+        "quote":quote(raw)}),
     )
 }
 pub(crate) async fn execute(

@@ -2462,7 +2462,7 @@
 		{
 			"name": "annotation_list",
 			"title": "List paper annotations",
-			"description": "List highlights, questions, translations and agent annotations, optionally filtered by kind or physical page.",
+			"description": "List highlights, questions, translations, visual marks and agent annotations, optionally filtered by kind or physical page.",
 			"inputSchema": {
 				"type": "object",
 				"properties": {
@@ -2475,7 +2475,7 @@
 						"type": "array",
 						"items": {
 							"type": "string",
-							"enum": ["highlight", "ask", "translate", "agent-trace"]
+							"enum": ["highlight", "ask", "translate", "visual", "agent-trace"]
 						},
 						"minItems": 1
 					},
@@ -2519,7 +2519,13 @@
 								},
 								"kind": {
 									"type": "string",
-									"enum": ["highlight", "ask", "translate", "agent-trace"]
+									"enum": [
+										"highlight",
+										"ask",
+										"translate",
+										"visual",
+										"agent-trace"
+									]
 								},
 								"cite": {
 									"type": "string"
@@ -2577,6 +2583,9 @@
 									"type": ["string", "null"]
 								},
 								"translation": {
+									"type": ["string", "null"]
+								},
+								"quote": {
 									"type": ["string", "null"]
 								}
 							},
@@ -2644,7 +2653,7 @@
 					},
 					"kind": {
 						"type": "string",
-						"enum": ["highlight", "ask", "translate", "agent-trace"]
+						"enum": ["highlight", "ask", "translate", "visual", "agent-trace"]
 					},
 					"cite": {
 						"type": "string"
@@ -2702,6 +2711,9 @@
 						"type": ["string", "null"]
 					},
 					"translation": {
+						"type": ["string", "null"]
+					},
+					"quote": {
 						"type": ["string", "null"]
 					}
 				},
@@ -2886,7 +2898,13 @@
 								},
 								"kind": {
 									"type": "string",
-									"enum": ["highlight", "ask", "translate", "agent-trace"]
+									"enum": [
+										"highlight",
+										"ask",
+										"translate",
+										"visual",
+										"agent-trace"
+									]
 								},
 								"cite": {
 									"type": "string"
@@ -2944,6 +2962,9 @@
 									"type": ["string", "null"]
 								},
 								"translation": {
+									"type": ["string", "null"]
+								},
+								"quote": {
 									"type": ["string", "null"]
 								}
 							},
@@ -3036,7 +3057,7 @@
 					},
 					"kind": {
 						"type": "string",
-						"enum": ["highlight", "ask", "translate", "agent-trace"]
+						"enum": ["highlight", "ask", "translate", "visual", "agent-trace"]
 					},
 					"cite": {
 						"type": "string"
@@ -3094,6 +3115,9 @@
 						"type": ["string", "null"]
 					},
 					"translation": {
+						"type": ["string", "null"]
+					},
+					"quote": {
 						"type": ["string", "null"]
 					}
 				},

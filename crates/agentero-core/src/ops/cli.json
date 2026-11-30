@@ -1396,7 +1396,7 @@
 		"sideEffects": "read",
 		"permission": "vault:read",
 		"stability": "stable",
-		"about": "列出论文中的高亮、提问、翻译及 Agent 标记",
+		"about": "列出论文中的高亮、提问、翻译、视觉标记及 Agent 标记",
 		"example": "agentero annotation list papers/atlas --page 8",
 		"tool": "annotation_list",
 		"result": "Marks",
@@ -1412,7 +1412,7 @@
 				"name": "kind",
 				"help": "筛选已有批注的类型",
 				"many": true,
-				"choices": ["highlight", "ask", "translate", "agent-trace"],
+				"choices": ["highlight", "ask", "translate", "visual", "agent-trace"],
 				"help_en": "Select a resource kind"
 			},
 			{
@@ -1469,7 +1469,7 @@
 		],
 		"about_en": "Inspect a single annotation",
 		"behavior": "返回定位、引用、备注、颜色及版本。",
-		"returns": "Mark · id, paper, kind, cite, locator, revision, comment, color, question, translation"
+		"returns": "Mark · id, paper, kind, cite, locator, revision, comment, color, question, translation, quote"
 	},
 	{
 		"path": "annotation add",
@@ -1615,7 +1615,7 @@
 		],
 		"about_en": "Update an annotation at a known revision",
 		"behavior": "至少提供 comment 或 mark-color；空 comment 清空备注。",
-		"returns": "Mark · id, paper, kind, cite, locator, revision, comment, color, question, translation"
+		"returns": "Mark · id, paper, kind, cite, locator, revision, comment, color, question, translation, quote"
 	},
 	{
 		"path": "annotation remove",

@@ -800,6 +800,8 @@ fn mark_add_quote_locates_text_and_writes_annotation() {
         ],
     );
     let fetched = ok(&vault, &["annotation", "get", "attn", "--", id]);
+    // The caller must be able to read back the highlighted text without re-opening the PDF.
+    assert_eq!(fetched["quote"], "novel mechanism");
     let u = ok(
         &vault,
         &[
@@ -847,6 +849,53 @@ fn mark_add_quote_locates_text_and_writes_annotation() {
         fail(&vault, &["annotation", "get", "attn", "--", "-abc"])["error"]["code"],
         "usage"
     );
+}
+/// A visual mark (`marks/<id>.json`, `kind: visual`) is a normal paper record: listing must not
+/// reject it as an unknown kind and `get` must return the quoted element it annotates.
+#[test]
+fn annotation_list_and_get_cover_visual_marks() {
+    let tmp = tempdir().unwrap();
+    let vault = tmp.path().join("v");
+    create_vault(&vault);
+
+    let paper = vault.join("papers").join("vis");
+    fs::create_dir_all(paper.join("marks")).unwrap();
+    fs::write(paper.join("NOTES.md"), "# Vis\n").unwrap();
+    fs::write(
+        paper.join("vis.pdf"),
+        tiny_pdf_pages(&["Table 1: Comparison with frameworks"]),
+    )
+    .unwrap();
+    seed_paper(&vault, "papers/vis", "vis", "Vis");
+    fs::write(
+        paper.join("marks").join("abcVIS12.json"),
+        serde_json::to_vec_pretty(&serde_json::json!({
+            "version": 2,
+            "kind": "visual",
+            "id": "abcVIS12",
+            "paperPath": "papers/vis",
+            "page": 1,
+            "rects": [{"x": 0.1, "y": 0.1, "w": 0.5, "h": 0.1}],
+            "comment": "harbor 的 hub 应该是 fully",
+            "elements": [{"kind": "table", "quote": "Table 1: Comparison with frameworks"}],
+        }))
+        .unwrap(),
+    )
+    .unwrap();
+
+    let listed = ok(&vault, &["annotation", "list", "vis"]);
+    let items = listed["items"].as_array().unwrap();
+    assert_eq!(items.len(), 1);
+    assert_eq!(items[0]["kind"], "visual");
+    assert_eq!(items[0]["locator"]["page"], 1);
+
+    let filtered = ok(&vault, &["annotation", "list", "vis", "--kind", "visual"]);
+    assert_eq!(filtered["items"].as_array().unwrap().len(), 1);
+
+    let fetched = ok(&vault, &["annotation", "get", "vis", "--", "abcVIS12"]);
+    assert_eq!(fetched["kind"], "visual");
+    assert_eq!(fetched["comment"], "harbor 的 hub 应该是 fully");
+    assert_eq!(fetched["quote"], "Table 1: Comparison with frameworks");
 }
 #[test]
 fn import_pdf_single_and_batch() {
