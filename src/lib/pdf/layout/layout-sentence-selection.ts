@@ -204,6 +204,7 @@ function glyphRectsForParts(
 	blockText: string,
 	parts: readonly string[],
 ): (Rect[] | undefined)[] {
+	const uniqueMatches = new Array<Rect[] | undefined>(parts.length);
 	for (const ignoreHyphens of [false, true]) {
 		const key = (text: string) =>
 			text
@@ -217,7 +218,32 @@ function glyphRectsForParts(
 				return value;
 			})
 			.join("");
-		if (text !== key(blockText)) continue;
+		const block = key(blockText);
+		const rectsAt = (start: number, length: number) =>
+			glyphs
+				.slice(refs[start], refs[start + length - 1] + 1)
+				.filter((glyph) => glyph.text.trim())
+				.map((glyph) => glyph.rect);
+		if (text !== block) {
+			// Superscript citations may move within the layout block. A unique
+			// exact sentence still has unambiguous first and last glyphs.
+			if (!ignoreHyphens) {
+				parts.forEach((part, index) => {
+					const needle = key(part);
+					if (!needle) return;
+					const at = text.indexOf(needle);
+					const inBlock = block.indexOf(needle);
+					if (
+						at >= 0 &&
+						inBlock >= 0 &&
+						at === text.lastIndexOf(needle) &&
+						inBlock === block.lastIndexOf(needle)
+					)
+						uniqueMatches[index] = rectsAt(at, needle.length);
+				});
+			}
+			continue;
+		}
 		let cursor = 0;
 		return parts.map((part) => {
 			const needle = key(part);
@@ -227,15 +253,10 @@ function glyphRectsForParts(
 				return undefined;
 			}
 			cursor = start + needle.length;
-			const first = refs[start];
-			const last = refs[cursor - 1];
-			return glyphs
-				.slice(first, last + 1)
-				.filter((glyph) => glyph.text.trim())
-				.map((glyph) => glyph.rect);
+			return rectsAt(start, needle.length);
 		});
 	}
-	return [];
+	return uniqueMatches;
 }
 
 /** Locate a selected sentence from exact PDFium glyphs, never a fraction of a run. */

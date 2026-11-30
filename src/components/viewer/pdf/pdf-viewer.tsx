@@ -58,12 +58,6 @@ import { PdfLeftToolbar } from "@/components/viewer/pdf/chrome/pdf-left-toolbar"
 import { PdfOutlinePanel } from "@/components/viewer/pdf/chrome/pdf-outline-panel";
 import { PdfReferencesPanel } from "@/components/viewer/pdf/chrome/pdf-references-panel";
 import { PdfToolbar } from "@/components/viewer/pdf/chrome/pdf-toolbar";
-import {
-	anchorFromEmbedSelection,
-	formattedSelectionPage,
-	pageElByIndex,
-	selectionBoundsOnScreen,
-} from "@/components/viewer/pdf/coords";
 import { usePdfEngineContext } from "@/components/viewer/pdf/engine-provider";
 import { EPHEMERAL_PREVIEW_OPEN_MS } from "@/components/viewer/pdf/floating-hover";
 import { useHoverIntent } from "@/components/viewer/pdf/hooks/use-hover-intent";
@@ -128,7 +122,6 @@ import {
 } from "@/components/viewer/pdf/layout-element-action-store";
 import {
 	bindLayoutSentenceGlyphs,
-	holdLayoutSentenceHover,
 	publishLayoutSentenceCatalog,
 	suppressLayoutSentenceHover,
 } from "@/components/viewer/pdf/layout-sentence-hover";
@@ -1033,6 +1026,7 @@ function PdfViewerInner({
 	const {
 		selectionMenu,
 		setSelectionMenu,
+		openSentenceMenu,
 		isSelecting,
 		selectionStartPageIndex,
 		selectionStartCharIndex,
@@ -2197,80 +2191,9 @@ function PdfViewerInner({
 		return () => window.removeEventListener("keydown", onKeyDown);
 	}, [docId, elementSelecting, closeSelectionMenu]);
 
-	usePdfSentenceInteraction(
-		docId,
-		hostRef,
-		(sentence, event) => {
-			const doc = docCapRef.current?.getDocument(docId);
-			// The document manager can still be opening. Fall back to the rendered
-			// page box so the source pane's double-click is not a no-op.
-			const zoom = zoomRef.current > 0 ? zoomRef.current : 1;
-			const sizeFor = (pageIndex: number) => {
-				const size = doc?.pages[pageIndex]?.size;
-				if (size) return size;
-				const box = pageElByIndex(
-					hostRef.current,
-					pageIndex,
-				)?.getBoundingClientRect();
-				return box && box.width > 0 && box.height > 0
-					? { width: box.width / zoom, height: box.height / zoom }
-					: null;
-			};
-			const pages = [
-				...new Set(sentence.members.map((member) => member.pageIndex)),
-			].flatMap((pageIndex) => {
-				const size = sizeFor(pageIndex);
-				if (!size) return [];
-				return formattedSelectionPage(
-					pageIndex,
-					sentence.members
-						.filter((member) => member.pageIndex === pageIndex)
-						.flatMap((member) => member.rects),
-					size,
-				);
-			});
-			const rects = sentence.members
-				.filter((member) => member.pageIndex === sentence.pageIndex)
-				.flatMap((member) => member.rects);
-			// Page-fraction rects are enough for the toolbar anchor, so a missing
-			// document size only disables highlight creation, not the menu.
-			const anchor =
-				anchorFromEmbedSelection(
-					pages,
-					sentence.quote,
-					sizeFor,
-					"selection",
-					sentence.pageIndex,
-				) ??
-				(rects.length
-					? {
-							page: sentence.pageIndex + 1,
-							rects,
-							quote: sentence.quote,
-							trigger: "selection" as const,
-						}
-					: null);
-			const bounds = selectionBoundsOnScreen(
-				pageElByIndex(hostRef.current, sentence.pageIndex),
-				rects,
-			);
-			if (!anchor || !bounds) return;
-			selectionCap?.clear(docId);
-			holdLayoutSentenceHover(docId);
-			setSelectionMenu({
-				anchor,
-				pages,
-				screen: {
-					x: (bounds.left + bounds.right) / 2,
-					y: bounds.top,
-					top: bounds.top,
-					bottom: bounds.bottom,
-					cursorX: event.clientX,
-				},
-			});
-		},
-		{ enabled: hoverRegions !== null },
-	);
+	usePdfSentenceInteraction(docId, hostRef, openSentenceMenu, {
+		enabled: hoverRegions !== null,
+	});
 
 	// ---- Selection action menu ----
 

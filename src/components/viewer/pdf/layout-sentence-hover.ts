@@ -345,13 +345,19 @@ function glyphsFor(
 	point?: { x: number; y: number },
 ): Map<string, readonly (readonly SentenceFractionRect[])[]> {
 	const map = new Map<string, readonly (readonly SentenceFractionRect[])[]>();
+	// An estimated run can put the pointer on the wrong side of a sentence
+	// boundary. Wait for the pending character read before offering that hit.
+	const awaitingGlyphs =
+		!sourceGlyphs.get(scope)?.has(pageIndex) &&
+		inflight.has(`${scope}:${pageIndex}:${scopeGeneration(scope)}`);
 	const pageLines = layoutSentenceLineRects(scope, pageIndex);
 	const lines = pageLines.length ? pageLines : EMPTY_LINE_RECTS;
 	const items = point
 		? sentenceItemsUnderPoint(itemsForScope(scope), pageIndex, point.x, point.y)
 		: itemsForScope(scope);
 	for (const item of items) {
-		if (item.pageIndex !== pageIndex) continue;
+		if (item.pageIndex !== pageIndex || (awaitingGlyphs && !item.reflow))
+			continue;
 		const cached = glyphs.get(glyphKey(scope, item));
 		if (!cached) continue;
 		let entry = sentenceBandCache.get(cached);
@@ -390,18 +396,23 @@ function rectsHaveBoxes(
 function adoptPublishedRuns(scope: string, pageIndex: number): boolean {
 	const published =
 		getTranslatedLinkSource(scope).glyphRunsByPage.get(pageIndex);
-	if (!published?.length) return false;
+	const exact = sourceGlyphs.get(scope)?.get(pageIndex);
+	if (!published?.length && !exact?.length) return false;
 	const items = itemsForScope(scope).filter(
 		(item) =>
 			item.pageIndex === pageIndex &&
 			!rectsHaveBoxes(glyphs.get(glyphKey(scope, item)) ?? []),
 	);
 	if (!items.length) return false;
-	const runs = published.map((glyph) => ({
+	// Keep exact endpoints when the catalog changes after a page has been read.
+	const page = sources.get(scope)?.getDocument()?.pages[pageIndex];
+	const width = page?.size.width || 1000;
+	const height = page?.size.height || 1000;
+	const runs = (published ?? []).map((glyph) => ({
 		text: glyph.text,
 		rect: {
-			origin: { x: glyph.box.x * 1000, y: glyph.box.y * 1000 },
-			size: { width: glyph.box.w * 1000, height: glyph.box.h * 1000 },
+			origin: { x: glyph.box.x * width, y: glyph.box.y * height },
+			size: { width: glyph.box.w * width, height: glyph.box.h * height },
 		},
 	}));
 	let changed = false;
@@ -416,8 +427,9 @@ function adoptPublishedRuns(scope: string, pageIndex: number): boolean {
 					raw: item.raw,
 					source: item.source,
 					runs,
-					pageWidth: 1000,
-					pageHeight: 1000,
+					glyphs: page ? exact : undefined,
+					pageWidth: width,
+					pageHeight: height,
 					bbox: item.bbox,
 				})
 			: [];
@@ -738,8 +750,8 @@ function applyPointer(query: PointerQuery, track = false): void {
 	adoptPublishedRuns(scope, query.pageIndex);
 	if (
 		!sourceGlyphs.get(scope)?.has(query.pageIndex) &&
-		!itemsForScope(scope).some(
-			(item) => item.pageIndex === query.pageIndex && item.reflow,
+		itemsForScope(scope).some(
+			(item) => item.pageIndex === query.pageIndex && !item.reflow,
 		)
 	) {
 		primeLayoutSentenceGlyphs(query.pageIndex, query.docId);
