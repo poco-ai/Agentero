@@ -269,7 +269,7 @@ jobs:
         run: |
           set -euo pipefail
           APP="$(find target -type d -path '*/release/bundle/macos/Agentero.app' -prune -print -quit)"
-          BIN="$APP/Contents/MacOS/agentero-turn"
+          BIN="$APP/Contents/MacOS/agentero-cli"
           test ! -f "$APP/Contents/Resources/cli/agentero-cli"
           node scripts/verify-packaged-cli.mjs "$BIN" "$APP/Contents/Frameworks/libpdfium.dylib"
           if [[ "$SIGNED" == true ]]; then

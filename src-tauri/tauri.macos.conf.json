@@ -19,7 +19,7 @@
     ]
   },
   "bundle": {
-    "externalBin": ["sidecars/agentero-turn"],
+    "externalBin": ["sidecars/agentero-cli"],
     "resources": ["adapters/**/*", "dictionary/*"],
     "macOS": {
       "frameworks": ["pdfium/libpdfium.dylib"]

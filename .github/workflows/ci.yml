@@ -41,7 +41,7 @@ jobs:
           const mac = require('./src-tauri/tauri.macos.conf.json').bundle;
           assert(base.resources.includes('cli'));
           assert.deepEqual(base.externalBin ?? [], []);
-          assert.deepEqual(mac.externalBin, ['sidecars/agentero-turn']);
+          assert.deepEqual(mac.externalBin, ['sidecars/agentero-cli']);
           assert(!mac.resources.includes('cli'), 'ship one signed executable');
           JS
       - name: Test release synchronization

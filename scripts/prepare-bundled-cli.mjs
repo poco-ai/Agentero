@@ -49,7 +49,7 @@ const outDir = path.join(root, "src-tauri", mac ? "sidecars" : "cli");
 fs.mkdirSync(outDir, { recursive: true });
 const dest = path.join(
 	outDir,
-	mac ? `agentero-turn-${triple}` : `agentero-cli${ext}`,
+	mac ? `agentero-cli-${triple}` : `agentero-cli${ext}`,
 );
 
 const profile = release ? "release" : "debug";

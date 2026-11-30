@@ -1639,7 +1639,7 @@ mod tests {
         {
             let contents = root.join("Agentero.app/Contents");
             expect(
-                &contents.join("MacOS/agentero-turn"),
+                &contents.join("MacOS/agentero-cli"),
                 &contents.join("Frameworks"),
             );
         }

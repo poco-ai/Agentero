@@ -231,22 +231,15 @@ pub(crate) fn clean_managed_cache(keep: Option<&Path>) {
     let _ = fs::remove_dir(root);
 }
 
+#[cfg_attr(target_os = "macos", allow(unused_variables))]
 fn shipped_cli<R: Runtime>(app: &AppHandle<R>) -> Option<PathBuf> {
+    // macOS signs the sidecar into Contents/MacOS beside the GUI executable;
+    // other platforms bundle it under Resources/cli.
     #[cfg(target_os = "macos")]
-    let path = {
-        let _ = app;
-        std::env::current_exe()
-            .ok()?
-            .parent()?
-            .join("agentero-turn")
-    };
+    let dir = std::env::current_exe().ok()?.parent()?.to_path_buf();
     #[cfg(not(target_os = "macos"))]
-    let path = app
-        .path()
-        .resource_dir()
-        .ok()?
-        .join("cli")
-        .join(BUNDLED_CLI_NAME);
+    let dir = app.path().resource_dir().ok()?.join("cli");
+    let path = dir.join(BUNDLED_CLI_NAME);
     is_plausible_cli_file(&path).then_some(path)
 }
 
@@ -449,6 +442,7 @@ fn known_install_target(path: &Path) -> bool {
     // was moved or uninstalled. Recognise its directory layout lexically.
     cached
         || path.ends_with(Path::new("Contents/Resources/cli").join(BUNDLED_CLI_NAME))
+        // Legacy macOS sidecar name (<= 0.18.x); keep old shims uninstallable.
         || path.ends_with("Contents/MacOS/agentero-turn")
         || path.ends_with(Path::new("Contents/MacOS").join(BUNDLED_CLI_NAME))
         || path.ends_with(Path::new("Agentero/cli").join(BUNDLED_CLI_NAME))
