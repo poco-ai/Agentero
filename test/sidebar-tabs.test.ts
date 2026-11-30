@@ -26,6 +26,7 @@ import {
 	openSidebarTranslation,
 	restrictSidebarTabDrop,
 	type SidebarTarget,
+	settleSidebarComparisons,
 	sidebarChatState,
 	sidebarTranslationOpen,
 	updateSidebarBrowser,
@@ -216,6 +217,68 @@ it("restores split comparison targets without persisting PDF bytes", async () =>
 	await vi.waitFor(() => expect(api.activePanel?.api.component).toBe("agent"));
 	expect(api.getPanel(companion)).toBeUndefined();
 	expect(api.groups).toHaveLength(1);
+});
+
+it("reorients an existing comparison only after the sidebar width settles", async () => {
+	api.layout(420, 800, true);
+	disconnect = connectSidebarDock(api, vault.path, {
+		title: (target) => target.kind,
+	});
+	const sourceId = await openOrActivateSidebarTarget({
+		kind: "pdf",
+		vaultRelPath: "papers/paper/paper.pdf",
+	});
+	const source = sourceId && api.getPanel(sourceId);
+	if (!source) throw new Error("PDF panel missing");
+	openSidebarTranslation(source.id, new ArrayBuffer(8));
+	const companion = api.activePanel;
+	if (!companion) throw new Error("Translation panel missing");
+	const sourceGroup = source.api.group;
+	const companionGroup = companion.api.group;
+	expect(companionGroup.api.height).toBe(400);
+
+	api.layout(790, 800, true);
+	expect(companionGroup.api.height).toBe(400);
+	settleSidebarComparisons(900);
+	expect(companionGroup.api.height).toBe(800);
+	expect(companionGroup.api.width + sourceGroup.api.width).toBe(900);
+	expect(companionGroup.api.width).toBeGreaterThanOrEqual(384);
+	expect(sourceGroup.api.width).toBeGreaterThanOrEqual(384);
+	expect(api.activePanel).toBe(companion);
+
+	api.layout(420, 800, true);
+	expect(companionGroup.api.height).toBe(800);
+	settleSidebarComparisons(420);
+	expect(companionGroup.api.width).toBe(420);
+	expect(companionGroup.api.height + sourceGroup.api.height).toBe(800);
+	expect(api.getPanel(source.id)).toBe(source);
+	expect(api.getPanel(companion.id)).toBe(companion);
+	expect(source.api.group).toBe(sourceGroup);
+	expect(companion.api.group).toBe(companionGroup);
+});
+
+it("keeps a comparison group in place when it also holds another tab", async () => {
+	api.layout(420, 800, true);
+	disconnect = connectSidebarDock(api, vault.path, {
+		title: (target) => target.kind,
+	});
+	const source = await openOrActivateSidebarTarget({
+		kind: "pdf",
+		vaultRelPath: "papers/paper/paper.pdf",
+	});
+	if (!source) throw new Error("PDF panel missing");
+	openSidebarTranslation(source, new ArrayBuffer(8));
+	const companionGroup = api.activePanel?.api.group;
+	if (!companionGroup) throw new Error("Translation group missing");
+	const notes = await openOrActivateSidebarTarget({
+		kind: "notes",
+		vaultRelPath: "papers/paper/NOTES.md",
+	});
+	if (!notes) throw new Error("Notes panel missing");
+	settleSidebarComparisons(900);
+	expect(companionGroup.api.width).toBe(900);
+	expect(companionGroup.api.height).toBe(400);
+	expect(api.getPanel(notes)?.api.group).toBe(companionGroup);
 });
 
 it("expands the collapsed rail and creates a fresh launcher for each new-tab request", async () => {

@@ -1,3 +1,5 @@
+import { viewportsOverlapVertically } from "@/lib/pdf/scroll-sync";
+
 export const PDF_ZOOM_MIN = 0.5;
 export const PDF_ZOOM_MAX = 4;
 
@@ -112,10 +114,9 @@ export function zoomPreviewTranslateForViewport(
 }
 
 /**
- * Map a gesture point from one synced pane to the other. The panes sit side by
- * side and share a screen height, so the vertical coordinate is the same —
- * even when one pane carries extra chrome (the paper path bar) above its
- * viewport. Horizontally their viewport centers are the shared reference.
+ * Map a gesture point between synced panes. Side-by-side panes share a screen
+ * row, including when their chrome differs. Stacked panes share a row relative
+ * to each viewport's top. The horizontal reference is the viewport center.
  */
 export function mapZoomPointToPeer(
 	source: { left: number; top: number; width: number; height: number },
@@ -127,7 +128,14 @@ export function mapZoomPointToPeer(
 			partner.left +
 			partner.width / 2 +
 			(point.x - (source.left + source.width / 2)),
-		y: point.y,
+		y: viewportsOverlapVertically(
+			source.top,
+			source.height,
+			partner.top,
+			partner.height,
+		)
+			? point.y
+			: point.y + partner.top - source.top,
 	};
 }
 

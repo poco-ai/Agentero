@@ -91,6 +91,7 @@ import {
 	newSidebarTab,
 	trackSidebarTabInteraction,
 } from "@/lib/shell/sidebar-tab-actions";
+import { settleSidebarComparisons } from "@/lib/shell/sidebar-tabs";
 import {
 	type LayoutMode,
 	layout,
@@ -577,6 +578,11 @@ export default function App() {
 									setLayoutMode("custom");
 								}
 								isResizingRightRef.current = false;
+								requestAnimationFrame(() => {
+									if (isResizingRightRef.current) return;
+									const size = rightSidebarPanelRef.current?.getSize();
+									if (size) settleSidebarComparisons(size.inPixels);
+								});
 								commitUserRailPx(
 									vaultPath
 										? sidebarPanelRef.current?.getSize().inPixels

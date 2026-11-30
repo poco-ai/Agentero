@@ -4,10 +4,9 @@
  * The pane under the fingers previews the pinch with a transform and only asks
  * the zoom plugin for the real zoom when the gesture ends. Without a matching
  * preview the partner stays frozen for the whole gesture, then jumps into a
- * full relayout. Both panes show the same content at the same zoom with their
- * viewport centers aligned, so the gesture point maps by center (see
- * mapZoomPointToPeer) and the partner can scale its current raster on the
- * compositor instead of re-rasterizing.
+ * full relayout. The gesture point maps to the same content in the partner
+ * pane (see mapZoomPointToPeer), where the compositor can scale the current
+ * raster.
  *
  * The real zoom re-lays out the page DOM under that transform, which would
  * double-scale the raster for the duration of the relayout. The commit
@@ -259,7 +258,7 @@ export function settlePeerZoomPreview(): boolean {
  * Hand the settled preview back to real scrolling. The page point is placed at
  * the same client position the preview showed before the transform is dropped,
  * so the swap is a no-op for the eye. Returns false when there was no anchored
- * preview and the caller should fall back to content-center alignment.
+ * preview and the caller should fall back to content alignment.
  */
 export function finishPeerZoomPreview(): boolean {
 	const current = preview;

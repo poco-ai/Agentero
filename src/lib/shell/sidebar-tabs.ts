@@ -12,6 +12,7 @@ import { isAgentDockPath } from "@/lib/agent/agent-dock-path";
 import type { AgentSessionRef } from "@/lib/agent/session-ref";
 import { readJsonStorage, writeStorageRaw } from "@/lib/core/storage";
 import { cancelPdfNavigationForTab } from "@/lib/pdf/pending-pdf-page";
+import { alignScrollSyncFrom } from "@/lib/pdf/scroll-sync";
 import {
 	layout,
 	readingRightSidebarOpen,
@@ -133,6 +134,47 @@ type SerializedGridNode = {
 	size?: number;
 	visible?: boolean;
 };
+
+type ComparisonDirection = "right" | "below";
+
+function comparisonDirection(width: number): ComparisonDirection {
+	const rem =
+		Number.parseFloat(getComputedStyle(document.documentElement).fontSize) ||
+		16;
+	return width >= 48 * rem ? "right" : "below";
+}
+
+type SidebarGridNode = SerializedDockview["grid"]["root"];
+
+function comparisonSplit(
+	node: SidebarGridNode,
+	horizontal: boolean,
+	sourceGroup: string,
+	translationGroup: string,
+): ComparisonDirection | undefined {
+	if (node.type !== "branch" || !Array.isArray(node.data)) return;
+	const groupId = (child: SidebarGridNode | undefined) =>
+		child?.type === "leaf" && !Array.isArray(child.data)
+			? child.data.id
+			: undefined;
+	const sourceIndex = node.data.findIndex(
+		(child) => groupId(child) === sourceGroup,
+	);
+	if (
+		sourceIndex >= 0 &&
+		groupId(node.data[sourceIndex + 1]) === translationGroup
+	)
+		return horizontal ? "right" : "below";
+	for (const child of node.data) {
+		const split = comparisonSplit(
+			child,
+			!horizontal,
+			sourceGroup,
+			translationGroup,
+		);
+		if (split) return split;
+	}
+}
 
 function pruneSidebarGridNode(
 	node: unknown,
@@ -330,6 +372,11 @@ function createSidebarDock(
 	let expandedDuringRestore: boolean | undefined;
 	const current = () => !disposed && getVaultPath() === vaultPath;
 	const panels = () => api.panels;
+	const relayout = (width: number) => {
+		if (!ready || !current() || width <= 0 || api.height <= 0) return false;
+		api.layout(width, api.height, true);
+		return true;
+	};
 	const find = (target: SidebarPanelTarget) =>
 		panels().find((panel) => sameTarget(targetOf(panel), target));
 	const translationFor = (sourceViewId: string) =>
@@ -349,16 +396,10 @@ function createSidebarDock(
 		splitFrom?: IDockviewPanel,
 	) => {
 		const group = placement?.group ?? api.activeGroup ?? api.groups[0];
-		const rem =
-			Number.parseFloat(getComputedStyle(document.documentElement).fontSize) ||
-			16;
 		const position = splitFrom
 			? {
 					referencePanel: splitFrom,
-					direction:
-						splitFrom.api.group.api.width >= 48 * rem
-							? ("right" as const)
-							: ("below" as const),
+					direction: comparisonDirection(splitFrom.api.group.api.width),
 				}
 			: group && {
 					referenceGroup: group,
@@ -634,11 +675,52 @@ function createSidebarDock(
 		 * sees one size change; handing it the final size up front keeps the
 		 * panels laid out at that width from the first frame.
 		 */
-		relayout(width: number) {
-			if (disposed || !ready) return;
-			const height = api.height;
-			if (width <= 0 || height <= 0) return;
-			api.layout(width, height, true);
+		relayout,
+		settleComparisons(width: number) {
+			const companions = panels().filter((panel) => {
+				const target = targetOf(panel);
+				return target.kind === "pdf" && target.pane === "translation";
+			});
+			if (!companions.length || !relayout(width) || api.hasMaximizedGroup())
+				return;
+			for (const companion of companions) {
+				const target = targetOf(companion);
+				if (target.kind !== "pdf" || target.pane !== "translation") continue;
+				const source = api.getPanel(target.sourceViewId)?.api.group;
+				const group = companion.api.group;
+				if (!source || group === source || group.panels.length !== 1) continue;
+				const { grid } = api.toJSON();
+				const split = comparisonSplit(
+					grid.root,
+					grid.orientation === "HORIZONTAL",
+					source.id,
+					group.id,
+				);
+				if (!split) continue;
+				const direction = comparisonDirection(
+					source.api.width + (split === "right" ? group.api.width : 0),
+				);
+				if (direction !== split) {
+					const anchorId =
+						api.activePanel === companion ? companion.id : target.sourceViewId;
+					group.api.moveTo({
+						group: source,
+						position: direction === "right" ? "right" : "bottom",
+						skipSetActive: true,
+					});
+					const span =
+						direction === "right"
+							? source.api.width + group.api.width
+							: source.api.height + group.api.height;
+					const half = Math.round(span / 2);
+					group.api.setSize(
+						direction === "right" ? { width: half } : { height: half },
+					);
+					if (source.activePanel?.id === target.sourceViewId) {
+						alignScrollSyncFrom(anchorId, true);
+					}
+				}
+			}
 		},
 		cycleTab(delta: -1 | 1) {
 			const tabs = panels();
@@ -729,6 +811,10 @@ export function connectSidebarDock(
 /** Lay the rail's Dockview out at the width its slide will settle on. */
 export function relayoutSidebarDock(width: number) {
 	dock?.relayout(width);
+}
+
+export function settleSidebarComparisons(width: number) {
+	dock?.settleComparisons(width);
 }
 
 export function sidebarAgentTargets(): SidebarAgentTarget[] {
