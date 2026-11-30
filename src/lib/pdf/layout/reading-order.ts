@@ -36,7 +36,7 @@ function toleranceHeight(box: ReadingBox): number {
 }
 
 /** Descenders and bold boxes shift the bottom by a fraction of the line, not a full line gap. */
-function baselineTolerance(heightA: number, heightB: number): number {
+export function baselineTolerance(heightA: number, heightB: number): number {
 	const positive = [heightA, heightB].filter((height) => height > 0);
 	const height = positive.length
 		? Math.min(...positive)

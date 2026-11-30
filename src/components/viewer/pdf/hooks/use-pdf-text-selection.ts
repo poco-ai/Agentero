@@ -37,15 +37,22 @@ import {
 } from "react";
 import {
 	anchorFromEmbedSelection,
+	formattedSelectionPage,
 	pageElByIndex,
 	rectBottomCenterScreen,
+	selectionBoundsOnScreen,
 } from "@/components/viewer/pdf/coords";
 import {
 	clearDomSelectionInside,
 	hasNativeSelectionOutsideHost,
 	isEditableClipboardTarget,
 } from "@/components/viewer/pdf/host-dom";
-import { releaseHeldLayoutSentenceHover } from "@/components/viewer/pdf/layout-sentence-hover";
+import {
+	heldLayoutSentenceDocument,
+	holdLayoutSentenceHover,
+	type LayoutSentenceHover,
+	releaseHeldLayoutSentenceHover,
+} from "@/components/viewer/pdf/layout-sentence-hover";
 import type {
 	ScreenPoint,
 	SelectionMenuState,
@@ -238,6 +245,7 @@ export type PdfTextSelection = {
 	selectionStartCharIndex: number | null;
 	selectionMenu: SelectionMenuState | null;
 	setSelectionMenu: Dispatch<SetStateAction<SelectionMenuState | null>>;
+	openSentenceMenu: (sentence: LayoutSentenceHover, event: MouseEvent) => void;
 	/**
 	 * True while the pointer is mid drag-select (between EmbedPDF begin/end).
 	 * Used to suppress ephemeral link previews that would otherwise pop while
@@ -321,6 +329,82 @@ export function usePdfTextSelection({
 	// selection subscriptions must stay registered.
 	const suppressSelectionMenuRef = useRef(suppressSelectionMenu);
 	suppressSelectionMenuRef.current = suppressSelectionMenu;
+
+	const openSentenceMenu = useCallback(
+		(sentence: LayoutSentenceHover, event: MouseEvent) => {
+			const doc = docCap?.getDocument(docId);
+			// The document manager can still be opening. Fall back to the rendered
+			// page box so the source pane's double-click is not a no-op.
+			const zoom = zoomRef.current > 0 ? zoomRef.current : 1;
+			const sizeFor = (pageIndex: number) => {
+				const size = doc?.pages[pageIndex]?.size;
+				if (size) return size;
+				const box = pageElByIndex(
+					hostRef.current,
+					pageIndex,
+				)?.getBoundingClientRect();
+				return box && box.width > 0 && box.height > 0
+					? { width: box.width / zoom, height: box.height / zoom }
+					: null;
+			};
+			const pages = [
+				...new Set(sentence.members.map((member) => member.pageIndex)),
+			].flatMap((pageIndex) => {
+				const size = sizeFor(pageIndex);
+				if (!size) return [];
+				return formattedSelectionPage(
+					pageIndex,
+					sentence.members
+						.filter((member) => member.pageIndex === pageIndex)
+						.flatMap((member) => member.rects),
+					size,
+				);
+			});
+			const rects = sentence.members
+				.filter((member) => member.pageIndex === sentence.pageIndex)
+				.flatMap((member) => member.rects);
+			// Page-fraction rects are enough for the toolbar anchor, so a missing
+			// document size only disables highlight creation, not the menu.
+			const anchor =
+				anchorFromEmbedSelection(
+					pages,
+					sentence.quote,
+					sizeFor,
+					"selection",
+					sentence.pageIndex,
+				) ??
+				(rects.length
+					? {
+							page: sentence.pageIndex + 1,
+							rects,
+							quote: sentence.quote,
+							trigger: "selection" as const,
+						}
+					: null);
+			const bounds = selectionBoundsOnScreen(
+				pageElByIndex(hostRef.current, sentence.pageIndex),
+				rects,
+			);
+			if (!anchor || !bounds) return;
+			// The same double-click may still have a native word extraction in flight.
+			selectionEpochRef.current += 1;
+			holdLayoutSentenceHover(docId);
+			selectionCap?.clear(docId);
+			setIsSelecting(false);
+			setSelectionMenu({
+				anchor,
+				pages,
+				screen: {
+					x: (bounds.left + bounds.right) / 2,
+					y: bounds.top,
+					top: bounds.top,
+					bottom: bounds.bottom,
+					cursorX: event.clientX,
+				},
+			});
+		},
+		[docCap, docId, hostRef, zoomRef, selectionCap],
+	);
 
 	const closeSelectionMenu = useCallback(() => {
 		releaseHeldLayoutSentenceHover(docId);
@@ -478,6 +562,7 @@ export function usePdfTextSelection({
 			return translationHitsFromRange(selection.getRangeAt(0), host).length > 0;
 		};
 		const offBegin = scope.onBeginSelection(({ page, index }) => {
+			if (heldLayoutSentenceDocument() === docId) return;
 			setSelectionStartPageIndex(page);
 			setSelectionStartCharIndex(index);
 			selectionEpochRef.current += 1;
@@ -486,6 +571,7 @@ export function usePdfTextSelection({
 			setIsSelecting(true);
 		});
 		const offEnd = scope.onEndSelection(async () => {
+			if (heldLayoutSentenceDocument() === docId) return;
 			const epoch = selectionEpochRef.current;
 			const drag = dragPointerRef.current;
 			dragPointerRef.current = null;
@@ -678,6 +764,7 @@ export function usePdfTextSelection({
 			})();
 		});
 		const offChange = scope.onSelectionChange((sel) => {
+			if (heldLayoutSentenceDocument() === docId) return;
 			if (!sel) {
 				selectionEpochRef.current += 1;
 				setIsSelecting(false);
@@ -772,6 +859,7 @@ export function usePdfTextSelection({
 		selectionStartCharIndex,
 		selectionMenu: interactive ? selectionMenu : null,
 		setSelectionMenu,
+		openSentenceMenu,
 		isSelecting,
 		closeSelectionMenu,
 		rePlaceSelectionMenu,
