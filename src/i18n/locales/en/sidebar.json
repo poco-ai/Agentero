@@ -160,6 +160,7 @@
 		"citingConfirm": "Import {{count}}",
 		"emptyTitle": "No papers yet",
 		"emptyHint": "Use the magic wand to add a paper by arXiv ID or DOI, or drop PDFs here.",
+		"addPaper": "Add paper",
 		"dropPdfHint": "Drop PDF to import",
 		"rescan": "Rescan papers/",
 		"rescanned": "Recovered {{count}} papers into the library.",

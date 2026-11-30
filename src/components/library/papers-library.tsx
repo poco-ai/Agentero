@@ -16,6 +16,7 @@ import {
 	ListFilter,
 	RefreshCw,
 	Upload,
+	WandSparkles,
 } from "lucide-react";
 import type { MouseEvent, ReactNode } from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -89,7 +90,7 @@ import { cn } from "@/lib/core/utils";
 import type { PaperLibraryRow, PaperMetadata } from "@/lib/paper";
 import { filterPapersByScope, libraryDropParentDir } from "@/lib/paper/api";
 import { loadCustomProperties } from "@/lib/paper/custom-properties-store";
-import { importLocalPdf } from "@/lib/paper/import-actions";
+import { importLocalPdf, openMagicWand } from "@/lib/paper/import-actions";
 import {
 	copyLibraryPapersTo,
 	libraryImport,
@@ -112,6 +113,7 @@ import {
 import { joinVaultPath } from "@/lib/vault";
 import { trashPathsAndNotify } from "@/lib/vault/actions";
 import { isRemoteVaultHandle } from "@/lib/vault/remote/remote-vault";
+import { setTreeSelectedPath } from "@/lib/vault/store";
 
 export type PapersLibraryProps = {
 	/** Full catalog list (or pre-scoped); further filtered by `scopePath`. */
@@ -818,6 +820,12 @@ export function PapersLibrary({
 	const initialLoad = Boolean(loading) && papers.length === 0;
 	const empty = rows.length === 0 && folders.length === 0;
 	const parentDir = libraryDropParentDir(scopePath);
+	// The wand aims at the tree selection; sync it to the folder on screen so
+	// the popover opens targeting this folder instead of wherever the tree is.
+	const handleAddPaper = useCallback(() => {
+		if (vaultPath) setTreeSelectedPath(joinVaultPath(vaultPath, parentDir));
+		openMagicWand();
+	}, [vaultPath, parentDir]);
 	const blankImportDir = useRef(parentDir);
 	const captureBlankImportDir = useCallback(() => {
 		blankImportDir.current = parentDir;
@@ -1130,20 +1138,29 @@ export function PapersLibrary({
 								{t("papersLibrary.emptyHint")}
 							</p>
 						)}
-						{!filtering && onRescan ? (
-							<Button
-								type="button"
-								variant="outline"
-								size="sm"
-								className="mt-1"
-								disabled={rescanning}
-								onClick={onRescan}
-							>
-								<RefreshCw
-									className={cn("size-3.5", rescanning && "animate-spin")}
-								/>
-								{t("papersLibrary.rescan")}
-							</Button>
+						{!filtering && (vaultPath || onRescan) ? (
+							<div className="mt-1 flex items-center gap-2">
+								{vaultPath ? (
+									<Button type="button" size="sm" onClick={handleAddPaper}>
+										<WandSparkles className="size-3.5" />
+										{t("papersLibrary.addPaper")}
+									</Button>
+								) : null}
+								{onRescan ? (
+									<Button
+										type="button"
+										variant="outline"
+										size="sm"
+										disabled={rescanning}
+										onClick={onRescan}
+									>
+										<RefreshCw
+											className={cn("size-3.5", rescanning && "animate-spin")}
+										/>
+										{t("papersLibrary.rescan")}
+									</Button>
+								) : null}
+							</div>
 						) : null}
 					</div>
 				) : null}
