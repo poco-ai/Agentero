@@ -247,7 +247,7 @@ it("saves the new order when a tab moves within the sidebar group", async () => 
 	).toEqual([pdfId, agentId]);
 });
 
-it("accepts tab-strip drops only from the same group", async () => {
+it("accepts internal sidebar drops across content, edges, and groups", async () => {
 	disconnect = connectSidebarDock(api, vault.path, {
 		title: (target) => target.kind,
 	});
@@ -275,10 +275,36 @@ it("accepts tab-strip drops only from the same group", async () => {
 	};
 	expect(drop("tab", group.id, viewId ?? null)).toBe(false);
 	expect(drop("header_space", group.id, viewId ?? null)).toBe(false);
-	expect(drop("content", group.id, viewId ?? null)).toBe(true);
-	expect(drop("tab", "external-group", viewId ?? null)).toBe(true);
+	expect(drop("content", group.id, viewId ?? null)).toBe(false);
+	expect(drop("tab", "external-group", viewId ?? null)).toBe(false);
 	expect(drop("tab", group.id, viewId ?? null, "external-dock")).toBe(true);
+	expect(
+		drop("content", "external-group", viewId ?? null, "external-dock"),
+	).toBe(true);
 	expect(drop("header_space", group.id, null)).toBe(true);
+});
+
+it("opens new tabs in the active right-sidebar group", async () => {
+	disconnect = connectSidebarDock(api, vault.path, {
+		title: (target) => target.kind,
+	});
+	await vi.waitFor(() => expect(api.groups).toHaveLength(1));
+	const firstGroupId = api.groups[0].id;
+	const anchor = api.addPanel({
+		id: "split-anchor",
+		component: "launcher",
+		params: { target: { kind: "launcher" } },
+		title: "launcher",
+		position: { referenceGroup: api.groups[0], direction: "right" },
+	});
+	const targetGroup = anchor.api.group;
+	expect(targetGroup.id).not.toBe(firstGroupId);
+	expect(api.groups).toHaveLength(2);
+	const pdfId = await openOrActivateSidebarTarget({
+		kind: "pdf",
+		vaultRelPath: "paper.pdf",
+	});
+	expect(api.getPanel(pdfId ?? "")?.api.group).toBe(targetGroup);
 });
 
 it("restores the saved order and active tab without rewriting the snapshot mid-restore", async () => {
@@ -313,6 +339,138 @@ it("restores the saved order and active tab without rewriting the snapshot mid-r
 	]);
 	openOrActivateSidebarTarget(DEFAULT_SIDEBAR_AGENT);
 	expect(api.groups[0].panels).toHaveLength(2);
+	const migrated = JSON.parse(localStorage.getItem(key) ?? "null");
+	expect(migrated.layout.grid.root.type).toBe("branch");
+	expect(migrated.layout.grid.root.data[0].type).toBe("leaf");
+	expect(migrated.layout.panels[first.viewId].params.target).toEqual(
+		first.target,
+	);
+});
+
+it("restores tab groups from a single-group layout", async () => {
+	disconnect = connectSidebarDock(api, vault.path, {
+		title: (target) => target.kind,
+	});
+	await vi.waitFor(() => expect(api.groups).toHaveLength(1));
+	const pdfId = await openOrActivateSidebarTarget({
+		kind: "pdf",
+		vaultRelPath: "papers/paper.pdf",
+	});
+	const panel = api.getPanel(pdfId ?? "");
+	if (!panel) throw new Error("PDF panel missing");
+	const groupId = panel.api.group.id;
+	const tabGroup = api.createTabGroup({
+		groupId,
+		label: "Reading",
+		color: "blue",
+	});
+	api.addPanelToTabGroup({
+		groupId,
+		tabGroupId: tabGroup.id,
+		panelId: panel.id,
+	});
+	tabGroup.collapse();
+	await vi.waitFor(() => {
+		const saved = JSON.parse(localStorage.getItem(key) ?? "null");
+		expect(saved.layout.grid.root.type).toBe("branch");
+		expect(saved.layout.grid.root.data).toHaveLength(1);
+		expect(saved.layout.grid.root.data[0].data.tabGroups).toEqual([
+			expect.objectContaining({
+				id: tabGroup.id,
+				label: "Reading",
+				color: "blue",
+				collapsed: true,
+			}),
+		]);
+	});
+
+	disconnect?.();
+	disconnect = undefined;
+	api.dispose();
+	root.remove();
+	root = document.createElement("div");
+	document.body.append(root);
+	api = createDockview(root, {
+		createComponent: () => ({
+			element: document.createElement("div"),
+			init() {},
+		}),
+	});
+	disconnect = connectSidebarDock(api, vault.path, {
+		title: (target) => target.kind,
+	});
+	await vi.waitFor(() => expect(api.getPanel(pdfId ?? "")).toBeDefined());
+	const restored = api.getTabGroups({ groupId });
+	expect(restored).toHaveLength(1);
+	expect(restored[0].label).toBe("Reading");
+	expect(restored[0].color).toBe("blue");
+	expect(restored[0].collapsed).toBe(true);
+});
+
+it("restores a saved split layout with its active group and panel order", async () => {
+	disconnect = connectSidebarDock(api, vault.path, {
+		title: (target) => target.kind,
+	});
+	await vi.waitFor(() => expect(api.groups).toHaveLength(1));
+	const agentId = api.groups[0].panels[0].id;
+	const pdf = {
+		kind: "pdf",
+		vaultRelPath: "papers/paper.pdf",
+	} as const;
+	const pdfId = await openOrActivateSidebarTarget(pdf);
+	const notes = api.addPanel({
+		id: "view-notes",
+		component: "notes",
+		params: {
+			target: {
+				kind: "notes",
+				vaultRelPath: "papers/paper/NOTES.md",
+			},
+		},
+		title: "NOTES.md",
+		position: { referenceGroup: api.groups[0], direction: "right" },
+	});
+	await vi.waitFor(() => {
+		const saved = JSON.parse(localStorage.getItem(key) ?? "null");
+		expect(saved.layout.grid.root.type).toBe("branch");
+		expect(saved.layout.activeGroup).toBe(notes.api.group.id);
+	});
+	const saved = JSON.parse(localStorage.getItem(key) ?? "null");
+	expect(saved.layout.grid.root.data).toHaveLength(2);
+	expect(
+		saved.layout.grid.root.data.every(
+			(node: { size?: number }) => typeof node.size === "number",
+		),
+	).toBe(true);
+	expect(saved.layout.panels[pdfId ?? ""].params).toEqual({ target: pdf });
+	expect(saved.layout.panels[notes.id].params.target.kind).toBe("notes");
+
+	disconnect?.();
+	disconnect = undefined;
+	api.dispose();
+	root.remove();
+	root = document.createElement("div");
+	document.body.append(root);
+	api = createDockview(root, {
+		createComponent: () => ({
+			element: document.createElement("div"),
+			init() {},
+		}),
+	});
+	disconnect = connectSidebarDock(api, vault.path, {
+		title: (target) => target.kind,
+	});
+	await vi.waitFor(() => expect(api.groups).toHaveLength(2));
+	expect(api.panels.map((panel) => panel.id)).toEqual([
+		agentId,
+		pdfId,
+		notes.id,
+	]);
+	expect(api.activePanel?.id).toBe(notes.id);
+	expect(api.groups.map((group) => group.panels[0].id)).toEqual([
+		agentId,
+		notes.id,
+	]);
 });
 
 it("restores an HTTP browser tab and saves its navigated address without persisting a page title", async () => {
@@ -350,6 +508,11 @@ it("restores an HTTP browser tab and saves its navigated address without persist
 			target: { kind: "browser", url: "https://example.org/reading" },
 		},
 	]);
+	expect(
+		JSON.parse(localStorage.getItem(key) ?? "null").layout.panels[
+			"view-browser"
+		].title,
+	).toBe("browser");
 });
 
 it("drains a pre-mount open intent after restoring the saved tabs", async () => {

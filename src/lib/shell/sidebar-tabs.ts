@@ -1,8 +1,11 @@
 import type {
 	DockviewApi,
+	DockviewGroupPanel,
 	DockviewWillDropEvent,
 	DockviewWillShowOverlayLocationEvent,
+	GroupviewPanelState,
 	IDockviewPanel,
+	SerializedDockview,
 } from "dockview-react";
 import { createStore } from "zustand/vanilla";
 import { isAgentDockPath } from "@/lib/agent/agent-dock-path";
@@ -52,6 +55,7 @@ type SidebarSnapshot = {
 	activeViewId: string | null;
 	expanded: boolean;
 	lastAgentViewId?: string;
+	layout?: SerializedDockview;
 };
 
 export type SidebarPanelParams = {
@@ -82,16 +86,10 @@ export function restrictSidebarTabDrop(
 ) {
 	const source = event.getData();
 	// The main workspace may hand a panel to the rail; the drop handler builds
-	// the rail tab. Everything else must stay inside this single group.
+	// the rail tab. Internal rail tabs may split, merge, or reorder anywhere.
 	if (isCrossDockTransfer(source, "sidebar")) return;
-	if (
-		(event.kind !== "tab" && event.kind !== "header_space") ||
-		!source?.panelId ||
-		source.viewId !== event.api.id ||
-		source.groupId !== event.group?.id
-	) {
-		event.preventDefault();
-	}
+	if (source?.panelId && source.viewId === event.api.id) return;
+	event.preventDefault();
 }
 
 function storageKey(vaultPath: string): string {
@@ -120,6 +118,123 @@ function sameTarget(left: SidebarPanelTarget, right: SidebarPanelTarget) {
 		);
 	}
 	return left.kind === right.kind && left.vaultRelPath === right.vaultRelPath;
+}
+
+type SerializedGridNode = {
+	type?: unknown;
+	data?: unknown;
+	size?: number;
+	visible?: boolean;
+};
+
+function pruneSidebarGridNode(
+	node: unknown,
+	keep: ReadonlySet<string>,
+): SerializedGridNode | null {
+	if (!node || typeof node !== "object") return null;
+	const current = node as SerializedGridNode;
+	if (current.type === "leaf") {
+		const data =
+			current.data && typeof current.data === "object"
+				? (current.data as Record<string, unknown>)
+				: {};
+		const views = Array.isArray(data.views)
+			? data.views.filter(
+					(view): view is string => typeof view === "string" && keep.has(view),
+				)
+			: [];
+		if (!views.length) return null;
+		return {
+			...current,
+			data: {
+				...data,
+				views,
+				activeView:
+					typeof data.activeView === "string" && views.includes(data.activeView)
+						? data.activeView
+						: views[0],
+			},
+		};
+	}
+	if (current.type !== "branch" || !Array.isArray(current.data)) return null;
+	const children = current.data
+		.map((child) => pruneSidebarGridNode(child, keep))
+		.filter((child): child is SerializedGridNode => child !== null);
+	if (!children.length) return null;
+	if (children.length === 1) {
+		const child = children[0];
+		return {
+			...child,
+			size: current.size ?? child.size,
+			visible: current.visible ?? child.visible,
+		};
+	}
+	return { ...current, data: children };
+}
+
+function collectSidebarGridGroups(
+	node: SerializedGridNode,
+	groups: Set<string>,
+): void {
+	if (node.type === "leaf") {
+		const data =
+			node.data && typeof node.data === "object"
+				? (node.data as Record<string, unknown>)
+				: {};
+		if (typeof data.id === "string") groups.add(data.id);
+		return;
+	}
+	if (node.type === "branch" && Array.isArray(node.data)) {
+		for (const child of node.data) collectSidebarGridGroups(child, groups);
+	}
+}
+
+/**
+ * Keep only live rail tabs in a Dockview layout. Launchers and rejected
+ * restore targets disappear with their groups; panel params are rebuilt from
+ * the hydrated target so file bytes and page titles never enter storage.
+ */
+function sidebarLayoutSnapshot(
+	layout: unknown,
+	targets: ReadonlyMap<string, SidebarTarget>,
+	title: (target: SidebarPanelTarget) => string,
+): SerializedDockview | null {
+	if (!layout || typeof layout !== "object" || !targets.size) return null;
+	const raw = layout as Partial<SerializedDockview>;
+	if (!raw.grid || typeof raw.grid !== "object" || !raw.panels) return null;
+	const keep = new Set(targets.keys());
+	const root = pruneSidebarGridNode(raw.grid.root, keep);
+	if (!root) return null;
+	const branchRoot: SerializedGridNode =
+		root.type === "branch"
+			? root
+			: { type: "branch", data: [root], size: root.size ?? 100 };
+	const panels: Record<string, GroupviewPanelState> = {};
+	const rawPanels = raw.panels as Record<string, unknown>;
+	for (const [panelId, target] of targets) {
+		const saved =
+			rawPanels[panelId] && typeof rawPanels[panelId] === "object"
+				? (rawPanels[panelId] as Record<string, unknown>)
+				: {};
+		panels[panelId] = {
+			...saved,
+			id: panelId,
+			contentComponent: target.kind,
+			title: title(target),
+			params: { target },
+		};
+	}
+	const groups = new Set<string>();
+	collectSidebarGridGroups(branchRoot, groups);
+	const activeGroup =
+		typeof raw.activeGroup === "string" && groups.has(raw.activeGroup)
+			? raw.activeGroup
+			: [...groups][0];
+	return {
+		grid: { ...raw.grid, root: branchRoot } as SerializedDockview["grid"],
+		panels,
+		...(activeGroup ? { activeGroup } : {}),
+	} as SerializedDockview;
 }
 
 function isSidebarTarget(target: SidebarTarget | undefined): boolean {
@@ -201,16 +316,16 @@ function createSidebarDock(
 	let savedJson: string | null = null;
 	let expandedDuringRestore: boolean | undefined;
 	const current = () => !disposed && getVaultPath() === vaultPath;
-	const panels = () => api.groups[0]?.panels ?? [];
+	const panels = () => api.panels;
 	const find = (target: SidebarPanelTarget) =>
 		panels().find((panel) => sameTarget(targetOf(panel), target));
 	const add = (
 		target: SidebarPanelTarget,
 		viewId = createViewId(),
-		index?: number,
+		placement?: { group?: DockviewGroupPanel; index?: number },
 		file?: SidebarFileData,
 	) => {
-		const group = api.groups[0];
+		const group = placement?.group ?? api.activeGroup ?? api.groups[0];
 		return api.addPanel({
 			id: viewId,
 			component: target.kind,
@@ -218,7 +333,13 @@ function createSidebarDock(
 			title: options.title(target),
 			renderer: "always",
 			...(group
-				? { position: { referenceGroup: group, direction: "within", index } }
+				? {
+						position: {
+							referenceGroup: group,
+							direction: "within",
+							index: placement?.index,
+						},
+					}
 				: {}),
 		});
 	};
@@ -228,6 +349,14 @@ function createSidebarDock(
 			const target = targetOf(panel);
 			return target.kind === "launcher" ? [] : [{ viewId: panel.id, target }];
 		});
+		const targetById = new Map(
+			tabs.map((tab) => [tab.viewId, tab.target] as const),
+		);
+		const serializedLayout = sidebarLayoutSnapshot(
+			api.toJSON(),
+			targetById,
+			options.title,
+		);
 		const activeViewId = api.activePanel?.id ?? null;
 		const lastAgentViewId = tabs.find(
 			({ target }) =>
@@ -241,6 +370,7 @@ function createSidebarDock(
 				: null,
 			expanded: readingRightSidebarOpen(),
 			lastAgentViewId,
+			...(serializedLayout ? { layout: serializedLayout } : {}),
 		};
 		const json = JSON.stringify(snapshot);
 		if (savedJson === json) return;
@@ -294,7 +424,7 @@ function createSidebarDock(
 	const restore = async () => {
 		const generation = vaultLoadGeneration();
 		const saved = readSnapshot(key);
-		const tabs = await Promise.all(
+		const restored = await Promise.all(
 			(saved?.tabs ?? []).map(async (tab) => ({
 				viewId: tab.viewId,
 				target: options.restoreTarget
@@ -305,11 +435,33 @@ function createSidebarDock(
 		if (!current()) return;
 		if (vaultLoadGeneration() !== generation) return restore();
 		const hostedAgentScopes = agentScopesHostedByMain(vaultPath);
-		for (const { viewId, target } of tabs) {
-			if (target?.kind === "agent" && hostedAgentScopes.has(target.scopeId)) {
+		const tabs: SidebarTab[] = [];
+		for (const { viewId, target } of restored) {
+			if (!target) continue;
+			if (target.kind === "agent" && hostedAgentScopes.has(target.scopeId)) {
 				continue;
 			}
-			if (target && !api.getPanel(viewId) && !find(target)) add(target, viewId);
+			tabs.push({ viewId, target });
+		}
+		const targetById = new Map(
+			tabs.map((tab) => [tab.viewId, tab.target] as const),
+		);
+		const restoredLayoutSnapshot = saved?.layout
+			? sidebarLayoutSnapshot(saved.layout, targetById, options.title)
+			: null;
+		let restoredLayout = false;
+		if (restoredLayoutSnapshot) {
+			try {
+				api.fromJSON(restoredLayoutSnapshot);
+				restoredLayout = true;
+			} catch {
+				api.clear();
+			}
+		}
+		if (!restoredLayout) {
+			for (const { viewId, target } of tabs) {
+				if (!api.getPanel(viewId) && !find(target)) add(target, viewId);
+			}
 		}
 		if (!panels().length)
 			add(saved ? { kind: "launcher" } : DEFAULT_SIDEBAR_AGENT);
@@ -435,12 +587,18 @@ function createSidebarDock(
 		) {
 			const replaced = replace ? api.getPanel(replace) : undefined;
 			const existing = find(target);
+			const replacedGroup = replaced?.api.group;
 			const panel =
 				existing ??
 				add(
 					target,
 					undefined,
-					replaced ? panels().indexOf(replaced) : undefined,
+					replacedGroup
+						? {
+								group: replacedGroup,
+								index: replacedGroup.panels.indexOf(replaced),
+							}
+						: undefined,
 					file,
 				);
 			if (
