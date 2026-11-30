@@ -8,6 +8,10 @@
 		"notInstalled": "Not installed"
 	},
 	"defaultName": "Agent",
+	"conversationToc": {
+		"label": "Conversation navigation",
+		"turn": "Turn {{number}}"
+	},
 	"login": {
 		"action": "Sign in"
 	},

@@ -76,6 +76,7 @@ import {
 	AnnotationMarkerText,
 	LooseSelectionChips,
 } from "@/components/agent/sent-annotation-chip";
+import { ConversationToc } from "@/components/agent/zen/conversation-toc";
 import { ZhihuDiscussions } from "@/components/agent/zhihu-discussions";
 import {
 	selectionSurfaceProps,
@@ -1036,6 +1037,7 @@ function TranscriptBody({
 	partOpenState,
 	onPartOpenChange,
 	forceVirtualize,
+	wide,
 	phase,
 }: {
 	lines: ChatLine[];
@@ -1050,6 +1052,7 @@ function TranscriptBody({
 	partOpenState: Record<string, boolean>;
 	onPartOpenChange: (key: string, open: boolean) => void;
 	forceVirtualize?: boolean;
+	wide?: boolean;
 	/** Loading phase, forwarded only to the last streaming agent row. */
 	phase?: AgentPhaseState | null;
 }) {
@@ -1128,41 +1131,61 @@ function TranscriptBody({
 
 	if (!virtualized) {
 		return (
-			<MessageScrollerContent className="w-full min-h-0">
-				{lines.map((line) => (
-					<MessageScrollerItem
-						key={transcriptLineKey(line, activeTabId)}
-						messageId={transcriptLineKey(line, activeTabId)}
-						className="[content-visibility:visible]"
-					>
-						{renderRow(line)}
-					</MessageScrollerItem>
-				))}
-			</MessageScrollerContent>
+			<>
+				{wide && (
+					<ConversationToc
+						lines={lines}
+						virtualized={false}
+						rowVirtualizer={rowVirtualizer}
+					/>
+				)}
+				<MessageScrollerContent className="w-full min-h-0">
+					{lines.map((line, index) => (
+						<MessageScrollerItem
+							data-toc-row={index}
+							key={transcriptLineKey(line, activeTabId)}
+							messageId={transcriptLineKey(line, activeTabId)}
+							className="[content-visibility:visible]"
+						>
+							{renderRow(line)}
+						</MessageScrollerItem>
+					))}
+				</MessageScrollerContent>
+			</>
 		);
 	}
 
 	return (
-		<MessageScrollerContent className="min-h-0 gap-0">
-			<MessageScrollerItem
-				messageId={`virtual:${activeTabId}`}
-				className="relative w-full [content-visibility:visible] [contain-intrinsic-size:none]"
-				style={{ height: rowVirtualizer.getTotalSize() }}
-			>
-				{rowVirtualizer.getVirtualItems().map((virtualRow) => (
-					// pb-8 replaces the flex gap-8 spacing (absolute rows have no gap).
-					<div
-						key={virtualRow.key}
-						className="absolute top-0 left-0 w-full pb-6"
-						style={{ transform: `translateY(${virtualRow.start}px)` }}
-						ref={rowVirtualizer.measureElement}
-						data-index={virtualRow.index}
-					>
-						{renderRow(lines[virtualRow.index])}
-					</div>
-				))}
-			</MessageScrollerItem>
-		</MessageScrollerContent>
+		<>
+			{wide && (
+				<ConversationToc
+					lines={lines}
+					virtualized
+					rowVirtualizer={rowVirtualizer}
+				/>
+			)}
+			<MessageScrollerContent className="min-h-0 gap-0">
+				<MessageScrollerItem
+					messageId={`virtual:${activeTabId}`}
+					className="relative w-full [content-visibility:visible] [contain-intrinsic-size:none]"
+					style={{ height: rowVirtualizer.getTotalSize() }}
+				>
+					{rowVirtualizer.getVirtualItems().map((virtualRow) => (
+						// pb-8 replaces the flex gap-8 spacing (absolute rows have no gap).
+						<div
+							key={virtualRow.key}
+							className="absolute top-0 left-0 w-full pb-6"
+							style={{ transform: `translateY(${virtualRow.start}px)` }}
+							ref={rowVirtualizer.measureElement}
+							data-index={virtualRow.index}
+							data-toc-row={virtualRow.index}
+						>
+							{renderRow(lines[virtualRow.index])}
+						</div>
+					))}
+				</MessageScrollerItem>
+			</MessageScrollerContent>
+		</>
 	);
 }
 
@@ -1424,6 +1447,7 @@ export const ChatTranscript = memo(function ChatTranscript({
 						partOpenState={partOpenState}
 						onPartOpenChange={handlePartOpenChange}
 						forceVirtualize={forceVirtualize}
+						wide={wide}
 						phase={phase}
 					/>
 				)}

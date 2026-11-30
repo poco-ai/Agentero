@@ -8,6 +8,7 @@
 		"notInstalled": "未安装"
 	},
 	"defaultName": "Agent",
+	"conversationToc": { "label": "对话导航", "turn": "第 {{number}} 轮对话" },
 	"login": {
 		"action": "登录"
 	},
