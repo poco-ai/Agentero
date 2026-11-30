@@ -627,10 +627,6 @@ function createSidebarDock(
 		activeViewId() {
 			return api.activePanel?.id;
 		},
-		onlyViewId() {
-			const tabs = panels();
-			return tabs.length === 1 ? tabs[0].id : undefined;
-		},
 		/**
 		 * Force the rail's Dockview to the width it is about to animate to. The
 		 * rail pins its content while the panel width slides, so Dockview only
@@ -801,10 +797,6 @@ export function removeSidebarViewForTransfer(viewId: string): void {
 
 export function activeSidebarViewId(): string | undefined {
 	return dock?.activeViewId();
-}
-
-export function onlySidebarViewId(): string | undefined {
-	return dock?.onlyViewId();
 }
 
 export function cycleSidebarTab(delta: -1 | 1): void {

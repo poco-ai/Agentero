@@ -327,7 +327,8 @@ it("routes a close from a non-focusable right sidebar surface to the active side
 	}
 });
 
-it("closes and collapses the sole visible sidebar tab even before the sidebar has taken focus", async () => {
+it("closes the sole sidebar tab only while the sidebar owns focus", async () => {
+	root.dataset.rightSidebar = "";
 	const stop = trackSidebarTabInteraction();
 	try {
 		registerLayoutController({
@@ -341,12 +342,39 @@ it("closes and collapses the sole visible sidebar tab even before the sidebar ha
 		const soleTab = api.panels[0].id;
 		uiStore.setState({ rightSidebarOpen: true });
 		document.body.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+		expect(closeFocusedSidebarTab()).toBe(false);
+		expect(api.getPanel(soleTab)).toBeDefined();
+		root.dispatchEvent(new Event("pointerdown", { bubbles: true }));
 		expect(closeFocusedSidebarTab()).toBe(true);
 		expect(api.getPanel(soleTab)).toBeUndefined();
 		expect(uiStore.getState().rightSidebarOpen).toBe(false);
 		expect(closeFocusedSidebarTab()).toBe(false);
 	} finally {
 		stop();
+	}
+});
+
+it("leaves the sole sidebar tab open after clicking back into the workspace", async () => {
+	root.dataset.rightSidebar = "";
+	const mainView = document.createElement("button");
+	mainView.dataset.workspaceView = "paper-source";
+	document.body.append(mainView);
+	const stop = trackSidebarTabInteraction();
+	try {
+		disconnect = connectSidebarDock(api, vault.path, {
+			title: (target) => target.kind,
+		});
+		const sidebarTab = await openOrActivateSidebarTarget({ kind: "launcher" });
+		uiStore.setState({ rightSidebarOpen: true });
+
+		root.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+		mainView.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+		mainView.dispatchEvent(new FocusEvent("focusin", { bubbles: true }));
+		expect(closeFocusedSidebarTab()).toBe(false);
+		expect(api.getPanel(sidebarTab ?? "")).toBeDefined();
+	} finally {
+		stop();
+		mainView.remove();
 	}
 });
 
