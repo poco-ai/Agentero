@@ -1,0 +1,3 @@
+# Cloudflare Pages 默认把 /foo.html 308 跳转到 /foo，Google 站点验证要求
+# 原始文件名直接返回 200，这里用 200 rewrite 保持 URL 不变地返回文件内容。
+/google2d9e7bb0f35e3ccf.html  /google2d9e7bb0f35e3ccf  200
