@@ -14,15 +14,26 @@ import {
 	setTabHighlights,
 	setTabVisualTraces,
 } from "@/lib/pdf/annotations-store";
+import {
+	registerPdfDocumentSurface,
+	usePdfTranslationPaneOpen,
+} from "@/lib/pdf/document-surface";
 import { resolveFontFamilyCss } from "@/lib/settings";
 import { openSettingsWindow } from "@/lib/shell/settings-window";
-import type { SidebarPanelParams } from "@/lib/shell/sidebar-tabs";
+import {
+	closeSidebarTranslation,
+	openSidebarTranslation,
+	type SidebarPanelParams,
+	sidebarPanelTarget,
+	sidebarTranslationOpen,
+} from "@/lib/shell/sidebar-tabs";
 import { joinVaultPath } from "@/lib/vault/path";
 import { isRemoteVaultHandle } from "@/lib/vault/remote/remote-vault";
 import { refreshTree } from "@/lib/vault/store";
 import { renameWikiHeadingAction } from "@/lib/wiki/actions";
 import { persistFile } from "@/lib/workspace/persistence";
 import {
+	getSidebarDocuments,
 	patchSidebarDocument,
 	setSidebarDocuments,
 	sidebarDocuments,
@@ -31,6 +42,7 @@ import {
 	readSidebarFile,
 	type SidebarFileData,
 	type SidebarFileTarget,
+	sidebarPaperForPdf,
 } from "@/lib/workspace/sidebar-files";
 import { createPlaceholderTab } from "@/lib/workspace/tabs/model";
 import { applyMarkdownConflictChoice } from "@/lib/workspace/tabs/notes-split";
@@ -43,6 +55,41 @@ const pdf = {
 	onAsksChange: setTabAsks,
 	onVisualTracesChange: setTabVisualTraces,
 };
+const plainPdf = { ...pdf, plainViewer: true };
+
+registerPdfDocumentSurface({
+	id: "sidebar",
+	tabs: getSidebarDocuments,
+	subscribe: sidebarDocuments.subscribe,
+	translationSourceId: (viewId) => {
+		const target = sidebarPanelTarget(viewId);
+		return target?.kind === "pdf" && target.pane === "translation"
+			? target.sourceViewId
+			: null;
+	},
+	translationPaneOpen: sidebarTranslationOpen,
+	openTranslation: (viewId) => {
+		const bytes = getSidebarDocuments().find(
+			(tab) => tab.id === viewId,
+		)?.pdfBytes;
+		if (bytes) openSidebarTranslation(viewId, bytes);
+	},
+	closeTranslation: closeSidebarTranslation,
+});
+
+const pendingPdfReads = new Map<string, Promise<SidebarFileData>>();
+
+function readPanelFile(vault: string, target: SidebarFileTarget) {
+	if (target.kind !== "pdf") return readSidebarFile(vault, target);
+	const path = joinVaultPath(vault, target.vaultRelPath);
+	const pending = pendingPdfReads.get(path);
+	if (pending) return pending;
+	const read = readSidebarFile(vault, target).finally(() => {
+		pendingPdfReads.delete(path);
+	});
+	pendingPdfReads.set(path, read);
+	return read;
+}
 
 export function SidebarFilePanel({
 	api,
@@ -64,11 +111,16 @@ export function SidebarFilePanel({
 	const lineHeight = useSettings((store) => store.editorLineHeight);
 	const showToolbar = useSettings((store) => store.showEditorToolbar);
 	const path = joinVaultPath(vault, target.vaultRelPath);
-	const paper = paperDirFromPath(path, paperFolders);
+	const paper =
+		target.kind === "pdf"
+			? sidebarPaperForPdf(path, paperFolders)
+			: paperDirFromPath(path, paperFolders);
 	const paperNotes = paper ? notesPathForPaper(paper) : null;
 	const notesPath =
 		target.kind === "notes" && path !== paperNotes ? null : paperNotes;
-	const mode = target.kind === "notes" ? "markdown" : target.kind;
+	const pane = target.pane;
+	const mode = pane ?? (target.kind === "notes" ? "markdown" : target.kind);
+	const comparisonOpen = usePdfTranslationPaneOpen(api.id, paper);
 	const editor = useMemo(
 		() => ({
 			fontSize,
@@ -107,18 +159,18 @@ export function SidebarFilePanel({
 	useEffect(() => {
 		setSidebarDocuments((tabs) => [
 			...tabs,
-			createPlaceholderTab(path, mode, api.id),
+			{ ...createPlaceholderTab(path, mode, api.id), pane },
 		]);
 		return () => {
 			removeTabAnnotations([api.id]);
 			setSidebarDocuments((tabs) => tabs.filter((tab) => tab.id !== api.id));
 		};
-	}, [api.id, mode, path]);
+	}, [api.id, mode, pane, path]);
 	useEffect(() => {
 		patchSidebarDocument(api.id, { notesPath });
 	}, [api.id, notesPath]);
 	useEffect(() => {
-		if ((!visible || !railOpen) && !params.file) return;
+		if ((!railOpen || (!visible && !comparisonOpen)) && !params.file) return;
 		if (tab?.loaded || loadError) return;
 		let cancelled = false;
 		const apply = (data: SidebarFileData) => {
@@ -131,9 +183,14 @@ export function SidebarFilePanel({
 				loaded: true,
 			});
 		};
+		const sourceBytes = pane
+			? getSidebarDocuments().find((tab) => tab.id === target.sourceViewId)
+					?.pdfBytes
+			: null;
 		if (params.file) apply(params.file);
+		else if (sourceBytes) apply({ pdfBytes: sourceBytes });
 		else
-			void readSidebarFile(vault, target).then(apply, (error: unknown) => {
+			void readPanelFile(vault, target).then(apply, (error: unknown) => {
 				if (!cancelled) setLoadError(errorText(error));
 			});
 		return () => {
@@ -141,6 +198,8 @@ export function SidebarFilePanel({
 		};
 	}, [
 		api.id,
+		comparisonOpen,
+		pane,
 		params.file,
 		target,
 		vault,
@@ -177,7 +236,7 @@ export function SidebarFilePanel({
 				keepMounted
 				vaultPath={vault}
 				editor={editor}
-				pdf={pdf}
+				pdf={target.kind === "pdf" && !paper ? plainPdf : pdf}
 				localHtmlGrant={htmlGrant}
 			/>
 		</div>

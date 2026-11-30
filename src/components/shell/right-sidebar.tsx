@@ -102,10 +102,11 @@ import { agenteroDockTheme } from "@/lib/workspace/dockview-theme";
 import { openSidebarCitation } from "@/lib/workspace/sidebar-citations";
 import {
 	collectSidebarSearchFiles,
+	isGeneratedTranslationPdf,
 	rankSidebarSearchFiles,
 	readSidebarFile,
 	restoreSidebarFile,
-	sidebarFileTarget,
+	sidebarLauncherFileTarget,
 	sidebarPaperTitle,
 } from "@/lib/workspace/sidebar-files";
 import { createViewId } from "@/lib/workspace/tabs/model";
@@ -386,23 +387,28 @@ function SidebarTab({
 	api,
 	params,
 }: IDockviewPanelHeaderProps<SidebarPanelParams>) {
-	const { t } = useTranslation("app");
+	const { t } = useTranslation(["app", "viewer"]);
 	const [title, setTitle] = useState(api.title);
 	const target = params.target;
 	const pdfTitle = useLibraryStore((store) =>
 		target.kind === "pdf"
-			? (sidebarPaperTitle(target.vaultRelPath, store.paperMetaByRelPath) ??
-				basenameOf(target.vaultRelPath))
+			? ((!isGeneratedTranslationPdf(target.vaultRelPath)
+					? sidebarPaperTitle(target.vaultRelPath, store.paperMetaByRelPath)
+					: undefined) ?? basenameOf(target.vaultRelPath))
 			: undefined,
 	);
+	const label = pdfTitle
+		? target.kind === "pdf" && target.pane === "translation"
+			? t("viewer:pdf.translation.tabTitle", { title: pdfTitle })
+			: pdfTitle
+		: title;
 	useEffect(() => {
 		const subscription = api.onDidTitleChange(({ title }) => setTitle(title));
 		return () => subscription.dispose();
 	}, [api]);
 	useEffect(() => {
-		if (pdfTitle && api.title !== pdfTitle) api.setTitle(pdfTitle);
-	}, [api, pdfTitle]);
-	const label = pdfTitle ?? title;
+		if (pdfTitle && label && api.title !== label) api.setTitle(label);
+	}, [api, pdfTitle, label]);
 	return (
 		<DocumentTab
 			data-sidebar-view={api.id}
@@ -530,7 +536,7 @@ function SidebarLauncher({
 		try {
 			const path = filePath ?? (await pickVaultPreviewFile(vault));
 			if (!path || !canOpen()) return;
-			const target = sidebarFileTarget(vault, path);
+			const target = sidebarLauncherFileTarget(vault, path);
 			if (!target) throw new Error(t("sidebarTabs.unsupportedFile"));
 			const file = await readSidebarFile(vault, target, {
 				allowMissingNotes: openNotes,
@@ -815,7 +821,11 @@ function SidebarDock({ vaultPath }: { vaultPath: string }) {
 								? target.url
 									? new URL(target.url).hostname
 									: t("sidebarBrowser.title")
-								: basenameOf(target.vaultRelPath),
+								: target.kind === "pdf" && target.pane === "translation"
+									? t("viewer:pdf.translation.tabTitle", {
+											title: basenameOf(target.vaultRelPath),
+										})
+									: basenameOf(target.vaultRelPath),
 				restoreTarget: async (target) => {
 					if (target.kind === "browser") return target;
 					if (target.kind !== "agent")

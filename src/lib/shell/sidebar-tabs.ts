@@ -117,7 +117,14 @@ function sameTarget(left: SidebarPanelTarget, right: SidebarPanelTarget) {
 			left.url === right.url
 		);
 	}
-	return left.kind === right.kind && left.vaultRelPath === right.vaultRelPath;
+	return (
+		left.kind === right.kind &&
+		left.vaultRelPath === right.vaultRelPath &&
+		left.pane === right.pane &&
+		(left.pane !== "translation" ||
+			(right.pane === "translation" &&
+				left.sourceViewId === right.sourceViewId))
+	);
 }
 
 type SerializedGridNode = {
@@ -161,7 +168,7 @@ function pruneSidebarGridNode(
 		.map((child) => pruneSidebarGridNode(child, keep))
 		.filter((child): child is SerializedGridNode => child !== null);
 	if (!children.length) return null;
-	if (children.length === 1) {
+	if (children.length === 1 && children[0].type === "leaf") {
 		const child = children[0];
 		return {
 			...child,
@@ -248,6 +255,12 @@ function isSidebarTarget(target: SidebarTarget | undefined): boolean {
 						typeof target.sessionRef.id === "string"))
 			);
 		case "pdf":
+			return (
+				typeof target.vaultRelPath === "string" &&
+				(target.pane === undefined ||
+					(target.pane === "translation" &&
+						typeof target.sourceViewId === "string"))
+			);
 		case "notes":
 		case "html":
 			return typeof target.vaultRelPath === "string";
@@ -319,28 +332,46 @@ function createSidebarDock(
 	const panels = () => api.panels;
 	const find = (target: SidebarPanelTarget) =>
 		panels().find((panel) => sameTarget(targetOf(panel), target));
+	const translationFor = (sourceViewId: string) =>
+		panels().find((panel) => {
+			const target = targetOf(panel);
+			return (
+				target.kind === "pdf" &&
+				target.pane === "translation" &&
+				target.sourceViewId === sourceViewId
+			);
+		});
 	const add = (
 		target: SidebarPanelTarget,
 		viewId = createViewId(),
 		placement?: { group?: DockviewGroupPanel; index?: number },
 		file?: SidebarFileData,
+		splitFrom?: IDockviewPanel,
 	) => {
 		const group = placement?.group ?? api.activeGroup ?? api.groups[0];
+		const rem =
+			Number.parseFloat(getComputedStyle(document.documentElement).fontSize) ||
+			16;
+		const position = splitFrom
+			? {
+					referencePanel: splitFrom,
+					direction:
+						splitFrom.api.group.api.width >= 48 * rem
+							? ("right" as const)
+							: ("below" as const),
+				}
+			: group && {
+					referenceGroup: group,
+					direction: "within" as const,
+					index: placement?.index,
+				};
 		return api.addPanel({
 			id: viewId,
 			component: target.kind,
 			params: { target, file } satisfies SidebarPanelParams,
 			title: options.title(target),
 			renderer: "always",
-			...(group
-				? {
-						position: {
-							referenceGroup: group,
-							direction: "within",
-							index: placement?.index,
-						},
-					}
-				: {}),
+			position,
 		});
 	};
 	const save = () => {
@@ -412,7 +443,10 @@ function createSidebarDock(
 		api.onDidActivePanelChange(syncActive),
 		api.onWillShowOverlay(restrictSidebarTabDrop),
 		api.onWillDrop(restrictSidebarTabDrop),
-		api.onDidRemovePanel((panel) => cancelPdfNavigationForTab(panel.id)),
+		api.onDidRemovePanel((panel) => {
+			cancelPdfNavigationForTab(panel.id);
+			if (ready && current()) translationFor(panel.id)?.api.close();
+		}),
 		uiStore.subscribe((state, previous) => {
 			if (
 				state.rightSidebarOpen !== previous.rightSidebarOpen ||
@@ -446,6 +480,17 @@ function createSidebarDock(
 		const targetById = new Map(
 			tabs.map((tab) => [tab.viewId, tab.target] as const),
 		);
+		for (const { viewId, target } of tabs) {
+			if (target.kind !== "pdf" || target.pane !== "translation") continue;
+			const source = targetById.get(target.sourceViewId);
+			if (
+				source?.kind !== "pdf" ||
+				source.pane ||
+				source.vaultRelPath !== target.vaultRelPath
+			) {
+				targetById.delete(viewId);
+			}
+		}
 		const restoredLayoutSnapshot = saved?.layout
 			? sidebarLayoutSnapshot(saved.layout, targetById, options.title)
 			: null;
@@ -459,8 +504,15 @@ function createSidebarDock(
 			}
 		}
 		if (!restoredLayout) {
-			for (const { viewId, target } of tabs) {
+			for (const [viewId, target] of targetById) {
+				if (target.kind === "pdf" && target.pane === "translation") continue;
 				if (!api.getPanel(viewId) && !find(target)) add(target, viewId);
+			}
+			for (const [viewId, target] of targetById) {
+				if (target.kind !== "pdf" || target.pane !== "translation") continue;
+				const source = api.getPanel(target.sourceViewId);
+				if (source && !translationFor(source.id))
+					add(target, viewId, undefined, undefined, source);
 			}
 		}
 		if (!panels().length)
@@ -534,6 +586,25 @@ function createSidebarDock(
 		panelTarget(viewId: string) {
 			const panel = api.getPanel(viewId);
 			return panel ? targetOf(panel) : undefined;
+		},
+		translationFor,
+		openTranslation(viewId: string, pdfBytes: ArrayBuffer) {
+			if (!ready || !current()) return;
+			const source = api.getPanel(viewId);
+			if (!source) return;
+			const target = targetOf(source);
+			if (target.kind !== "pdf" || target.pane) return;
+			const translation =
+				translationFor(viewId) ??
+				add(
+					{ ...target, kind: "pdf", pane: "translation", sourceViewId: viewId },
+					undefined,
+					undefined,
+					{ pdfBytes },
+					source,
+				);
+			translation.api.setActive();
+			save();
 		},
 		/**
 		 * Drop a panel because its content now lives in the main workspace.
@@ -617,8 +688,12 @@ function createSidebarDock(
 		close(viewId: string) {
 			const panel = api.getPanel(viewId);
 			if (!panel) return;
-			if (panels().length === 1) setExpanded(false);
+			const target = targetOf(panel);
+			if (panels().length === (translationFor(viewId) ? 2 : 1))
+				setExpanded(false);
 			panel.api.close();
+			if (target.kind === "pdf" && target.pane === "translation")
+				api.getPanel(target.sourceViewId)?.api.setActive();
 			save();
 		},
 		dispose() {
@@ -683,6 +758,22 @@ export function sidebarPanelTarget(
 	viewId: string,
 ): SidebarPanelTarget | undefined {
 	return dock?.panelTarget(viewId);
+}
+
+export function sidebarTranslationOpen(viewId: string): boolean {
+	return Boolean(dock?.translationFor(viewId));
+}
+
+export function openSidebarTranslation(
+	viewId: string,
+	pdfBytes: ArrayBuffer,
+): void {
+	dock?.openTranslation(viewId, pdfBytes);
+}
+
+export function closeSidebarTranslation(viewId: string): void {
+	const companion = dock?.translationFor(viewId);
+	if (companion) dock?.close(companion.id);
 }
 
 /** Remove a rail panel whose content the main workspace now hosts. */

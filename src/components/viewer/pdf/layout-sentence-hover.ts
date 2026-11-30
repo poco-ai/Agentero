@@ -6,6 +6,7 @@
  */
 
 import type { PdfEngine, Rect } from "@embedpdf/models";
+import { pdfTranslationSourceId } from "@/lib/pdf/document-surface";
 import {
 	type ElementSentenceHit,
 	type ElementSentenceMember,
@@ -34,12 +35,8 @@ import {
 	pageSelectionInkRects,
 	selectionGlyphInkRect,
 } from "@/lib/pdf/selection-appearance";
-import { getTabs } from "@/lib/workspace/store";
-import { findTranslationSourceId } from "@/lib/workspace/tabs/translation-split";
 
-setLayoutSentenceScopeLookup((documentId) =>
-	findTranslationSourceId(getTabs(), documentId),
-);
+setLayoutSentenceScopeLookup(pdfTranslationSourceId);
 
 export type LayoutSentenceMember = ElementSentenceMember & {
 	rects: SentenceFractionRect[];

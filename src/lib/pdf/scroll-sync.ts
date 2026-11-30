@@ -623,6 +623,9 @@ export function registerScrollSyncPair(
 ): string {
 	const source = syncKey(sourceDocId);
 	const target = syncKey(targetDocId);
+	for (const [id, pair] of pairs) {
+		if (pair.source === source && pair.target === target) return id;
+	}
 	// Remove any stale pairing that involves either docId so reopening the
 	// translation pane does not accumulate duplicate listeners. Comparing on
 	// the stripped ids also retires pairs left behind by earlier buffer

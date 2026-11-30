@@ -188,6 +188,10 @@ import {
 	removePageBookmark,
 } from "@/lib/pdf/bookmark-edit";
 import { embedPdfDocumentId } from "@/lib/pdf/document-id";
+import {
+	usePdfDocumentSurface,
+	usePdfTranslationPaneOpen,
+} from "@/lib/pdf/document-surface";
 import { PdfHistoryPluginPackage } from "@/lib/pdf/highlight/history";
 import { HIGHLIGHT_HEX_LIST } from "@/lib/pdf/highlight/palette";
 import { partitionHighlightPaint } from "@/lib/pdf/highlight/translated-geometry";
@@ -241,8 +245,7 @@ import { PDF_ZOOM_MAX, PDF_ZOOM_MIN } from "@/lib/pdf/zoom";
 import { loadSettings } from "@/lib/settings";
 import type { MenuContext } from "@/lib/shell/commands/menu-contributions";
 import { layout } from "@/lib/shell/ui-store";
-import { normalizePathKey, vaultRelativePath } from "@/lib/vault/path";
-import { workspaceStore } from "@/lib/workspace/store";
+import { vaultRelativePath } from "@/lib/vault/path";
 
 export type {
 	PdfViewerHandle,
@@ -584,8 +587,6 @@ function PdfViewerInner({
 	onHighlightsChange,
 	onAsksChange,
 	onVisualTracesChange,
-	onOpenTranslationTab,
-	onCloseTranslationTab,
 }: PdfViewerInnerProps) {
 	const { t } = useTranslation("viewer");
 	// Writing previews own the hover affordance via SyncTeX. The reading
@@ -710,35 +711,22 @@ function PdfViewerInner({
 	/** 对照 → 译文 closes the pane but keeps the running translation. */
 	const paneCloseKeepsJobRef = useRef(false);
 	const paneWasOpenRef = useRef(false);
-	const isWorkspaceDoc = useStore(workspaceStore, (s) =>
-		s.tabs.some((tab) => tab.id === baseDocId),
+	const documentSurface = usePdfDocumentSurface(baseDocId);
+	const translationPaneOpen = usePdfTranslationPaneOpen(
+		baseDocId,
+		paperAbsPath ?? paperKey,
 	);
-	// Tab paths are absolute paper directories; paperRelPath is vault-relative,
-	// so the pane lookup must use paperAbsPath when it is available.
-	const translationPaneKey = paperAbsPath
-		? normalizePathKey(paperAbsPath)
-		: paperKey
-			? normalizePathKey(paperKey)
-			: null;
-	const translationPaneOpen = useStore(workspaceStore, (s) => {
-		if (!translationPaneKey || !isWorkspaceDoc) return false;
-		return s.tabs.some(
-			(tab) =>
-				tab.pane === "translation" &&
-				normalizePathKey(tab.path) === translationPaneKey,
-		);
-	});
 	const viewMode: PdfViewMode = translationPaneOpen ? "dual" : singleViewMode;
 	const showTranslatedPages = translationPane || viewMode === "translated";
 	// 对照 is a comparison view: the left pane is the original, not 译文. Keep the
 	// stored single-pane view at 原文 while the pane is open so closing the pane
 	// (tab ×, ⇧⌘T cleanup, etc.) lands back on 原文 rather than a stale 译文.
 	useEffect(() => {
-		if (!isWorkspaceDoc || !translationPaneOpen) return;
+		if (!translationPaneOpen) return;
 		if (singleViewMode === "original") return;
 		setSingleViewMode("original");
 		writePdfViewMode(paperKey, "original");
-	}, [isWorkspaceDoc, translationPaneOpen, singleViewMode, paperKey]);
+	}, [translationPaneOpen, singleViewMode, paperKey]);
 	// Re-seed the persisted view and the ensure guards when this mounted viewer
 	// is reused for another paper, and re-arm the one-shot restore when the PDF
 	// is reloaded in place (same paper, new docId / wiped translation job).
@@ -1765,7 +1753,7 @@ function PdfViewerInner({
 		(next: PdfViewMode) => {
 			if (translationOnly || plainViewer || isRemotePaper) return;
 			if (next === "dual") {
-				if (!onOpenTranslationTab) return;
+				if (!documentSurface) return;
 				if (!translationPaneOpen) {
 					if (!paperAbsPath) {
 						notifyError(t("pdf.viewMode.paneUnavailable"));
@@ -1776,7 +1764,7 @@ function PdfViewerInner({
 					// falls back to this 原文 state.
 					setSingleViewMode("original");
 					writePdfViewMode(paperKey, "original");
-					onOpenTranslationTab?.(baseDocId, paperAbsPath, paperTitle ?? null);
+					documentSurface.openTranslation(baseDocId, paperAbsPath);
 				}
 				// 对照 reads the same translation as 译文: validate the cache / start
 				// the shared job from the source pane too, so the split pane always
@@ -1789,7 +1777,7 @@ function PdfViewerInner({
 				// 原文 is the "no translation" mode: close the comparison pane and
 				// kill the running job so the view and the task state agree.
 				paneCloseKeepsJobRef.current = false;
-				if (translationPaneOpen) onCloseTranslationTab?.(baseDocId);
+				if (translationPaneOpen) documentSurface?.closeTranslation(baseDocId);
 				setSingleViewMode("original");
 				writePdfViewMode(paperKey, "original");
 				cancelLayoutTranslate();
@@ -1799,7 +1787,7 @@ function PdfViewerInner({
 			// (cached pages show immediately; a running job keeps streaming).
 			if (translationPaneOpen) {
 				paneCloseKeepsJobRef.current = true;
-				onCloseTranslationTab?.(baseDocId);
+				documentSurface?.closeTranslation(baseDocId);
 			}
 			setSingleViewMode("translated");
 			writePdfViewMode(paperKey, "translated");
@@ -1811,11 +1799,9 @@ function PdfViewerInner({
 			plainViewer,
 			isRemotePaper,
 			translationPaneOpen,
+			documentSurface,
 			paperAbsPath,
-			onOpenTranslationTab,
 			baseDocId,
-			paperTitle,
-			onCloseTranslationTab,
 			paperKey,
 			showLayoutTranslate,
 			cancelLayoutTranslate,
@@ -1830,14 +1816,14 @@ function PdfViewerInner({
 	useEffect(() => {
 		const wasOpen = paneWasOpenRef.current;
 		paneWasOpenRef.current = translationPaneOpen;
-		if (!isWorkspaceDoc || !wasOpen || translationPaneOpen) return;
+		if (!documentSurface || !wasOpen || translationPaneOpen) return;
 		const keepJob = paneCloseKeepsJobRef.current;
 		paneCloseKeepsJobRef.current = false;
 		if (keepJob) return;
 		setSingleViewMode("original");
 		writePdfViewMode(paperKey, "original");
 		cancelLayoutTranslate();
-	}, [translationPaneOpen, isWorkspaceDoc, paperKey, cancelLayoutTranslate]);
+	}, [translationPaneOpen, documentSurface, paperKey, cancelLayoutTranslate]);
 
 	// ⌥A toggles the reading view: 原文 ↔ 译文 (leaving 对照 closes its pane).
 	// Stopping a run stays on the meter.
@@ -1851,9 +1837,9 @@ function PdfViewerInner({
 		if (restoredEnsureDoneRef.current) return;
 		if (translationPane || translationOnly || plainViewer || isRemotePaper)
 			return;
-		// Only the active workspace reader auto-attaches: inline wiki embeds and
+		// Only an active document surface auto-attaches: inline wiki embeds and
 		// inactive keep-alive tabs must not start full-document jobs by themselves.
-		if (!isWorkspaceDoc || !isActive) return;
+		if (!documentSurface || !isActive) return;
 		if (viewMode !== "translated") return;
 		restoredEnsureDoneRef.current = true;
 		ensureTranslationForReading();
@@ -1862,7 +1848,7 @@ function PdfViewerInner({
 		translationOnly,
 		plainViewer,
 		isRemotePaper,
-		isWorkspaceDoc,
+		documentSurface,
 		isActive,
 		viewMode,
 		ensureTranslationForReading,
@@ -3254,11 +3240,7 @@ function PdfViewerInner({
 					layoutTranslateQueued={layoutTranslateQueued}
 					viewMode={viewMode}
 					onSelectViewMode={handleSelectViewMode}
-					canCompare={
-						Boolean(onOpenTranslationTab) &&
-						Boolean(paperAbsPath) &&
-						isWorkspaceDoc
-					}
+					canCompare={Boolean(documentSurface && paperAbsPath)}
 					layoutTranslatePartial={layoutTranslatePartial}
 					layoutTranslateProgress={layoutTranslateProgress}
 					layoutTranslatePageCounts={layoutTranslatePageCounts}

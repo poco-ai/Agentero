@@ -78,11 +78,9 @@ import { backgroundTasksStore } from "@/lib/core/background-tasks";
 import { openExternalUrl } from "@/lib/core/open-external";
 import { sameRelPaperPath } from "@/lib/core/path";
 import { destinationInPageBox } from "@/lib/pdf/citation-dest-keys";
+import { usePdfTranslationSourceId } from "@/lib/pdf/document-surface";
 import { partitionHighlightPaint } from "@/lib/pdf/highlight/translated-geometry";
-import {
-	mirrorLayoutResultToTranslation,
-	translationSourceKey,
-} from "@/lib/pdf/layout";
+import { mirrorLayoutResultToTranslation } from "@/lib/pdf/layout";
 import {
 	splitLayoutSentences,
 	withHoverSentences,
@@ -101,8 +99,6 @@ import {
 } from "@/lib/pdf/link-preview-drag";
 import { pickPdfSearchDocumentId } from "@/lib/pdf/search-target";
 import { openSettingsWindow } from "@/lib/shell/settings-window";
-import { getTabs } from "@/lib/workspace/store";
-import { findTranslationSourceId } from "@/lib/workspace/tabs";
 
 const EMPTY_PAGE_MAP = new Map();
 
@@ -356,12 +352,11 @@ export function PdfTranslationViewerInner({
 	// `openTranslationTab` seeds a snapshot at open time; if layout analysis was
 	// still running then, mirror the source result when it lands so the
 	// auto-start below can fire.
+	const sourceKey = usePdfTranslationSourceId(docId);
 	useEffect(() => {
-		const sourceKey =
-			findTranslationSourceId(getTabs(), docId) ?? translationSourceKey(docId);
 		if (!sourceKey) return;
 		return mirrorLayoutResultToTranslation(docId, sourceKey);
-	}, [docId]);
+	}, [docId, sourceKey]);
 
 	const translationAutoStartedRef = useRef(false);
 	const hadLayoutRegionsRef = useRef(false);
@@ -456,8 +451,6 @@ export function PdfTranslationViewerInner({
 		return () => onHandle?.(null);
 	}, [onHandle]);
 
-	const sourceKey =
-		findTranslationSourceId(getTabs(), docId) ?? translationSourceKey(docId);
 	const linkSource = useSyncExternalStore(
 		subscribeTranslatedLinkSource,
 		() => getTranslatedLinkSource(sourceKey),

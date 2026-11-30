@@ -184,7 +184,7 @@ export function canMoveSidebarPanelToMain(viewId: string): boolean {
 	if (!target) return false;
 	if (target.kind === "launcher" || target.kind === "browser") return false;
 	if (target.kind === "agent") return canMoveAgentToMain(target);
-	return true;
+	return target.pane !== "translation";
 }
 
 function canMoveAgentToMain(target: SidebarAgentTarget): boolean {
@@ -283,7 +283,8 @@ export async function moveSidebarPanelToMain(args: {
 			}
 			return;
 		}
-		if (target.kind === "launcher" || target.kind === "browser") return;
+		if (target.kind === "launcher" || target.kind === "browser" || target.pane)
+			return;
 		await moveSidebarFileToMain(args.panelId, target, placement);
 	} catch (error) {
 		notifyError(errorText(error));

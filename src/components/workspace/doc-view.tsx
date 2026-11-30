@@ -129,22 +129,12 @@ export type DocViewEditorProps = {
 
 /** PDF viewer props. */
 export type DocViewPdfProps = {
+	plainViewer?: boolean;
 	onOpenSettings: () => void;
 	registerHandle: (tabId: string, handle: PdfViewerHandle | null) => void;
 	onHighlightsChange: (tabId: string, list: PdfHighlight[]) => void;
 	onAsksChange: (tabId: string, list: PdfAskThread[]) => void;
 	onVisualTracesChange: (tabId: string, list: PdfVisualSessionTrace[]) => void;
-	/**
-	 * Open a rendered-translation tab split to the right of the current PDF panel.
-	 * Called by the reading-view switch when the reader picks 对照.
-	 */
-	onOpenTranslationTab?: (
-		paperTabId: string,
-		paperAbsPath: string | null,
-		paperTitle?: string | null,
-	) => void;
-	/** Close that tab again when the reader leaves 对照. */
-	onCloseTranslationTab?: (paperTabId: string) => void;
 };
 
 /** Plain-text (CodeMirror) editor props. */
@@ -583,7 +573,7 @@ export const DocumentContent = memo(function DocumentContent({
 						paperMeta={tab.paperMeta}
 						isActive={active}
 						isRemotePaper={isRemoteArxivPath(tab.path)}
-						plainViewer={isPlainPdfPath(tab.path)}
+						plainViewer={pdf.plainViewer || isPlainPdfPath(tab.path)}
 						texRootPath={tab.texRoot}
 						pdfPath={tab.path}
 						importIdentifier={tab.paperMeta?.source_url ?? undefined}
@@ -593,8 +583,6 @@ export const DocumentContent = memo(function DocumentContent({
 						onHighlightsChange={handlePdfHighlightsChange}
 						onAsksChange={handlePdfAsksChange}
 						onVisualTracesChange={handlePdfVisualTracesChange}
-						onOpenTranslationTab={pdf.onOpenTranslationTab}
-						onCloseTranslationTab={pdf.onCloseTranslationTab}
 					/>
 				</Suspense>
 				{tab.texCompiling && <TexCompilingIndicator />}

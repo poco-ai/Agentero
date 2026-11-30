@@ -18,12 +18,16 @@ import {
 	trackSidebarTabInteraction,
 } from "@/lib/shell/sidebar-tab-actions";
 import {
+	closeSidebarTab,
+	closeSidebarTranslation,
 	connectSidebarDock,
 	DEFAULT_SIDEBAR_AGENT,
 	openOrActivateSidebarTarget,
+	openSidebarTranslation,
 	restrictSidebarTabDrop,
 	type SidebarTarget,
 	sidebarChatState,
+	sidebarTranslationOpen,
 	updateSidebarBrowser,
 } from "@/lib/shell/sidebar-tabs";
 import { registerLayoutController, uiStore } from "@/lib/shell/ui-store";
@@ -108,6 +112,110 @@ afterEach(() => {
 	api.dispose();
 	root.remove();
 	vi.unstubAllGlobals();
+});
+
+it.each([
+	[420, 420, 400],
+	[900, 450, 800],
+])("splits the comparison within a %ipx sidebar and closes the pair", async (width, paneWidth, paneHeight) => {
+	api.layout(width, 800, true);
+	disconnect = connectSidebarDock(api, vault.path, {
+		title: (target) => target.kind,
+	});
+	const target = {
+		kind: "pdf",
+		vaultRelPath: "papers/paper/paper.pdf",
+	} as const;
+	const source = await openOrActivateSidebarTarget(target);
+	const otherPdf = await openOrActivateSidebarTarget({
+		...target,
+		vaultRelPath: "papers/paper/appendix.pdf",
+	});
+	if (!source || !otherPdf) throw new Error("PDF panels missing");
+	const bytes = new ArrayBuffer(8);
+	openSidebarTranslation(source, bytes);
+	const translation = api.activePanel;
+	if (!translation) throw new Error("Translation panel missing");
+	expect(api.groups).toHaveLength(2);
+	expect(translation.api.group.api.width).toBe(paneWidth);
+	expect(translation.api.group.api.height).toBe(paneHeight);
+	expect(translation.params?.target).toEqual({
+		...target,
+		pane: "translation",
+		sourceViewId: source,
+	});
+	expect(translation.params?.file.pdfBytes).toBe(bytes);
+	expect(sidebarTranslationOpen(source)).toBe(true);
+	expect(sidebarTranslationOpen(otherPdf)).toBe(false);
+	openSidebarTranslation(source, bytes);
+	expect(api.activePanel?.id).toBe(translation.id);
+	expect(await openOrActivateSidebarTarget(target)).toBe(source);
+
+	closeSidebarTranslation(source);
+	expect(api.getPanel(translation.id)).toBeUndefined();
+	expect(api.activePanel?.id).toBe(source);
+	openSidebarTranslation(source, bytes);
+	const reopened = api.activePanel;
+	if (!reopened) throw new Error("Reopened translation panel missing");
+	api.getPanel(otherPdf)?.api.setActive();
+	expect(api.activePanel?.id).toBe(otherPdf);
+	await closeSidebarTab(reopened.id);
+	expect(sidebarTranslationOpen(source)).toBe(false);
+	expect(api.activePanel?.id).toBe(source);
+	openSidebarTranslation(source, bytes);
+	await closeSidebarTab(source);
+	expect(api.getPanel(source)).toBeUndefined();
+	expect(sidebarTranslationOpen(source)).toBe(false);
+	expect(api.getPanel(otherPdf)).toBeDefined();
+	expect(api.groups).toHaveLength(1);
+});
+
+it("restores split comparison targets without persisting PDF bytes", async () => {
+	api.layout(420, 800, true);
+	const options = { title: (target: { kind: string }) => target.kind };
+	disconnect = connectSidebarDock(api, vault.path, options);
+	const source = await openOrActivateSidebarTarget({
+		kind: "pdf",
+		vaultRelPath: "papers/paper/paper.pdf",
+	});
+	if (!source) throw new Error("PDF panel missing");
+	openSidebarTranslation(source, new ArrayBuffer(8));
+	const companion = api.activePanel?.id;
+	if (!companion) throw new Error("Translation panel missing");
+
+	disconnect();
+	api.dispose();
+	api = createDockview(root, {
+		createComponent: () => ({
+			element: document.createElement("div"),
+			init() {},
+		}),
+	});
+	disconnect = connectSidebarDock(api, vault.path, options);
+	await vi.waitFor(() => expect(api.activePanel?.id).toBe(companion));
+	api.layout(420, 800, true);
+	expect(api.groups).toHaveLength(2);
+	expect(api.activePanel?.api.group.api.width).toBe(420);
+	expect(api.activePanel?.api.group.api.height).toBe(400);
+	expect(api.getPanel(companion)?.params?.file).toBeUndefined();
+	expect(sidebarTranslationOpen(source)).toBe(true);
+
+	disconnect();
+	api.dispose();
+	api = createDockview(root, {
+		createComponent: () => ({
+			element: document.createElement("div"),
+			init() {},
+		}),
+	});
+	disconnect = connectSidebarDock(api, vault.path, {
+		...options,
+		restoreTarget: async (target) =>
+			target.kind === "pdf" && !target.pane ? null : target,
+	});
+	await vi.waitFor(() => expect(api.activePanel?.api.component).toBe("agent"));
+	expect(api.getPanel(companion)).toBeUndefined();
+	expect(api.groups).toHaveLength(1);
 });
 
 it("expands the collapsed rail and creates a fresh launcher for each new-tab request", async () => {

@@ -49,6 +49,7 @@ function sidebarNotesForTarget(
 	paperFolders?: readonly string[],
 ): SidebarFileTarget | null {
 	if (target.kind !== "pdf" && target.kind !== "html") return null;
+	if (target.pane) return null;
 	const paper = paperDirFromPath(
 		joinVaultPath(vaultPath, target.vaultRelPath),
 		paperFolders ? [...paperFolders] : null,
