@@ -1,0 +1,46 @@
+---
+title: Agentero 用户指南
+nav_title: 首页
+description: 用普通文件夹保存论文、PDF、笔记和批注；在 Agentero 里发现、精读、整理文献，并把阅读结果接进写作。四个研究场景的上手入口。
+meta_title: Agentero 用户指南：论文、笔记与 Agent 工作流
+---
+
+import { buttonVariants } from "fumadocs-ui/components/ui/button";
+
+Agentero 把论文、笔记和实验记录放在同一个知识库里。读论文时可以把批注留在笔记里，写稿时可以直接从论文库插入引用。
+
+<div className="home-actions">
+  <a href="/usage/getting-started/" className={buttonVariants({ variant: "primary" })}>读完第一篇论文</a>
+  <a href="/usage/help/" className={buttonVariants({ variant: "outline" })}>遇到问题</a>
+</div>
+
+## 四个研究场景
+
+<div className="home-scenarios">
+  <ul>
+    <li>
+      <h3>持续跟踪一条研究线</h3>
+      <a href="/assets/screenshots/discovery.webp"><img src="/assets/screenshots/discovery.webp" alt="演示订阅 Transformer 阅读线中的三篇公开论文" loading="lazy" /></a>
+      <p>在订阅或 arXiv Daily 看看最近有什么新论文。挑几篇感兴趣的，把摘要交给 Agent 比较，再决定哪些值得存下来。也可以查查最近有哪些文章引用了库里的论文。</p>
+      <p><a href="/usage/import-papers/">发现与管理文献</a></p>
+    </li>
+    <li>
+      <h3>看懂一张图或一条公式</h3>
+      <a href="/assets/screenshots/figures.webp"><img src="/assets/screenshots/figures.webp" alt="解析面板选中架构图并定位到论文中的图 1" loading="lazy" /></a>
+      <p>从解析面板跳到图、表、算法或公式。读到「见图 1」这样的引用，可以先预览，也可以跳过去看完再回来。读外文论文时，还能把原文和译文放在两栏对照。</p>
+      <p><a href="/usage/read-and-organize/">阅读、标注与翻译</a></p>
+    </li>
+    <li>
+      <h3>让一条笔记能回到证据</h3>
+      <a href="/assets/screenshots/evidence.webp"><img src="/assets/screenshots/evidence.webp" alt="左栏的 PDF 高亮与右栏笔记中同一条批注的嵌入卡片" loading="lazy" /></a>
+      <p>把 PDF 批注嵌进笔记，下次想核对时，点一下就能回到原页。遇到没看懂的段落或图表，也可以把原文或裁图发给 Agent。</p>
+      <p><a href="/usage/notes-and-tables/">写笔记与实验记录</a> · <a href="/usage/agents/">和 Agent 做研究</a></p>
+    </li>
+    <li>
+      <h3>从实验记录走到稿件</h3>
+      <a href="/assets/screenshots/writing.webp"><img src="/assets/screenshots/writing.webp" alt="阅读报告的 LaTeX 源码与实际编译出的 PDF" loading="lazy" /></a>
+      <p>新建实验记录时，应用会同时建好一篇笔记和一张表。写稿时可以从论文库插入引用，也可以从 LaTeX 源码跳到 PDF 的对应位置，再从 PDF 跳回来。</p>
+      <p><a href="/usage/notes-and-tables/">做实验记录</a> · <a href="/usage/writing/">写作与引用</a></p>
+    </li>
+  </ul>
+</div>

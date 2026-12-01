@@ -1,9 +1,9 @@
 ---
+title: 用 Agent 做文献研究
+nav_title: 和 Agent 做研究
 description: 通过 ACP 连接本机的 Claude Code、Codex 等 Agent，设置权限后划词提问；回答带出处，可以跳回 PDF 原文核对。
 meta_title: 接入 Agent：用 ACP 连接本机 Agent 做文献研究
 ---
-
-# 用 Agent 做文献研究
 
 ## 连接 Agent
 
@@ -19,7 +19,7 @@ meta_title: 接入 Agent：用 ACP 连接本机 Agent 做文献研究
 
 比较多篇论文时，在同一条消息里用 `@` 逐篇添加资料。可以问「这两篇论文用了哪些相同的数据集、基线和评估指标？请给出原文出处。」如果回复里有可定位的来源，点一下就能跳到 PDF 对应的页或段落。Agent 也可能在回复里附上表格、图示或文件。
 
-[![把订阅摘要加入 Agent 后的提问草稿](../assets/screenshots/agent.webp){ width="350" }](../assets/screenshots/agent.webp)
+<a href="/assets/screenshots/agent.webp"><img src="/assets/screenshots/agent.webp" alt="把订阅摘要加入 Agent 后的提问草稿" width={350} /></a>
 
 如果 Pi Desktop 消息里带有粘贴文本的临时附件，侧栏和 PDF 划词提问会用文件名标签显示它。将鼠标移到标签上，或用 Tab 聚焦，即可查看完整路径。
 
@@ -39,4 +39,4 @@ meta_title: 接入 Agent：用 ACP 连接本机 Agent 做文献研究
 
 例如，用 `deep-research` 梳理一个主题，用 `idea-evaluator` 检查选题的证据与风险，或用 `research-paper-writing` 辅助写作。可执行的步骤取决于所选 Agent、材料和权限。
 
-要让外部客户端通过 MCP 访问知识库，可查看[知识库与外部工具](vault.md)。
+要让外部客户端通过 MCP 访问知识库，可查看[知识库与外部工具](/usage/vault/)。

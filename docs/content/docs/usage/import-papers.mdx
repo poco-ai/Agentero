@@ -1,15 +1,15 @@
 ---
+title: 找论文、导入和整理论文库
+nav_title: 发现与管理文献
 description: 用 DOI、arXiv 编号、本地 PDF 或书目文件导入论文；从 Zotero 迁移整个书库、同步已有条目，并按标签和文件夹整理。
 meta_title: 导入论文：DOI、arXiv、本地 PDF 与 Zotero 迁移
 ---
-
-# 找论文、导入和整理论文库
 
 ## 按标题、DOI 或 arXiv 编号添加
 
 点侧栏顶部的魔棒，输入 DOI 或 arXiv 编号就能查到对应论文。只知道标题的话，先在搜索结果里核对作者和发表信息，再点 **添加**。
 
-[![魔棒弹窗中输入 arXiv 编号，底部是本地 PDF、书目导入与添加入口](../assets/screenshots/import.webp)](../assets/screenshots/import.webp)
+[![魔棒弹窗中输入 arXiv 编号，底部是本地 PDF、书目导入与添加入口](/assets/screenshots/import.webp)](/assets/screenshots/import.webp)
 
 有多篇论文时，可以一次粘贴多个编号。也可以粘贴一段对话或公开的 ChatGPT 分享链接，让魔棒找出其中的 DOI、arXiv 编号和 PMID，再勾选要保存的论文。也可以粘贴普通网页链接：它和论文条目一样入库，打开时显示网页本身，同时保存一份可读快照供离线阅读。同一网址重复导入会命中已有条目，不会重复收录。抓取失败或页面更新后，在论文库条目上右键选 **刷新网页快照** 重新保存。
 
@@ -29,7 +29,7 @@ meta_title: 导入论文：DOI、arXiv、本地 PDF 与 Zotero 迁移
 
 **Hugging Face 每日论文**默认显示热门论文，也可以切换到每日、每周或每月榜单。搜索、排序和「只看有 GitHub 仓库的论文」适用于已加载的条目。点击 **加载更多** 继续浏览，或点论文卡片的 **阅读** 在工作区打开 PDF。
 
-[![演示订阅里的三篇 Transformer 相关阅读](../assets/screenshots/discovery.webp)](../assets/screenshots/discovery.webp)
+[![演示订阅里的三篇 Transformer 相关阅读](/assets/screenshots/discovery.webp)](/assets/screenshots/discovery.webp)
 
 **arXiv Daily** 会参照你库里的论文摘要，给当天的新论文排序。使用前确认库里有摘要，且 Embedding 服务可用。想查有哪些新论文引用了库里的文献？右键点击 **论文库**，选 **发现引用我的新论文**，再勾选要导入的结果。
 
@@ -54,9 +54,9 @@ meta_title: 导入论文：DOI、arXiv、本地 PDF 与 Zotero 迁移
 2. 需要记录阅读优先级等信息时，从表头添加单选或文本列。选中多篇后，可以批量复制到文件夹或删除。
 3. 标题旁如果出现阅读热力标记，把鼠标停在标记上可以查看高亮、对话和翻译次数。
 
-[![演示论文库的标题、作者、日期、标签和标识符列](../assets/screenshots/library.webp)](../assets/screenshots/library.webp)
+[![演示论文库的标题、作者、日期、标签和标识符列](/assets/screenshots/library.webp)](/assets/screenshots/library.webp)
 
-导入后发现论文信息不对，可以用条目菜单编辑或刷新元数据。只有书目信息时，可以试试 **从来源下载 PDF**。缺 PDF 或源码时，也可以打开 **下载论文资源** 查看可用的文件。下载 OpenReview 论文时，可以先在 **设置 → 通用 → 集成 → OpenReview** 登录，Agentero 会使用账号授权从官方 API 下载。未登录或原站下载失败时，会尝试可用的 ICLR 官方副本，并按标题和作者查找匹配的 arXiv 预印本。如果仍需验证，点击 **验证并继续下载**，通过后会给原条目补上 PDF。书目页要求验证时，Agentero 会先按编号从 OpenReview 的公开索引补齐标题和作者。暂时只显示编号的条目，会在重试下载时再次检查书目，已有 PDF 时也可以从正文首页识别标题。要把书目带到其他工具，在论文库菜单选 **导出论文库**，就会生成 BibTeX。备份论文和笔记时请复制[整份知识库](vault.md)。
+导入后发现论文信息不对，可以用条目菜单编辑或刷新元数据。只有书目信息时，可以试试 **从来源下载 PDF**。缺 PDF 或源码时，也可以打开 **下载论文资源** 查看可用的文件。下载 OpenReview 论文时，可以先在 **设置 → 通用 → 集成 → OpenReview** 登录，Agentero 会使用账号授权从官方 API 下载。未登录或原站下载失败时，会尝试可用的 ICLR 官方副本，并按标题和作者查找匹配的 arXiv 预印本。如果仍需验证，点击 **验证并继续下载**，通过后会给原条目补上 PDF。书目页要求验证时，Agentero 会先按编号从 OpenReview 的公开索引补齐标题和作者。暂时只显示编号的条目，会在重试下载时再次检查书目，已有 PDF 时也可以从正文首页识别标题。要把书目带到其他工具，在论文库菜单选 **导出论文库**，就会生成 BibTeX。备份论文和笔记时请复制[整份知识库](/usage/vault/)。
 
 <a id="zotero"></a>
 

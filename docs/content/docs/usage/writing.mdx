@@ -1,9 +1,9 @@
 ---
+title: 从论文库写论文
+nav_title: 写作与引用
 description: 在知识库里新建 LaTeX 项目，从论文库插入引用并写入 BibTeX，编译后在源码和 PDF 之间双向定位。
 meta_title: 写作与引用：从论文库写 LaTeX 并插入 BibTeX
 ---
-
-# 从论文库写论文
 
 ## 建一个 LaTeX 项目
 
@@ -19,7 +19,7 @@ meta_title: 写作与引用：从论文库写 LaTeX 并插入 BibTeX
 
 本地编译需要 `latexmk` 和项目选用的 LaTeX 引擎。点击 PDF 栏上方的 **编译**。出错时，到 **问题** 面板看出错的文件和行号。要看完整输出，可以打开日志。编译成功后，在源码工具栏点 **在 PDF 中定位**，就能跳到 PDF 对应的位置。想从 PDF 跳回源码，按住 `⌘`（Windows/Linux 用 `Ctrl`）点 PDF 上要定位的位置。
 
-[![演示稿件的 TeX 源码和编译后的 PDF 预览](../assets/screenshots/writing.webp)](../assets/screenshots/writing.webp)
+[![演示稿件的 TeX 源码和编译后的 PDF 预览](/assets/screenshots/writing.webp)](/assets/screenshots/writing.webp)
 
 PDF 栏编译菜单还提供 **实时预览**。这项功能需要 LuaLaTeX 和 realtime-tex 支持文件。普通编译可以继续使用项目原本选择的引擎。
 
@@ -29,4 +29,4 @@ PDF 栏编译菜单还提供 **实时预览**。这项功能需要 LuaLaTeX 和 
 
 想保留稿件的改动历史，可以在 PDF 栏点 **上传**，连接事先建好的 GitHub 仓库。每个项目单独用一个仓库，上传时会带上源码和附件，跳过编译产物。上传后，到项目的 **历史** 里可以比较修改，也可以恢复旧版。本地和远端的改动发生冲突时，先在 Git 里解决冲突再重试。
 
-使用 Word 写作时，可查看[知识库与外部工具](vault.md)中的 Word 引文配置。
+使用 Word 写作时，可查看[知识库与外部工具](/usage/vault/)中的 Word 引文配置。
