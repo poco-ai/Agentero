@@ -17,12 +17,11 @@
  * changes, so the query does not re-run, and the editor inside keeps the width
  * it had when the gesture started.
  *
- * `content-visibility: auto` is the Chromium answer to the re-wrap and stays
- * gated off on WebKit (`lib/core/paint-perf.ts`): Chromium lays out about a
- * screen and a half ahead of the viewport while WebKit only reveals content on
- * entry, so enabling it there moves the jank from resizing to scrolling
- * (WebKit #276735, still open). Enabling it also measured no better than the
- * baseline for resizing here (42.0ms vs 42.0ms).
+ * `content-visibility: auto` looked like the Chromium answer to the re-wrap but
+ * measured no better than the baseline for resizing (42.0ms vs 42.0ms) and
+ * turned scrolling into whole-document style recalcs, so it is gone from the
+ * editor entirely — see the note in `index.css`. Pinning the query container is
+ * what actually removes the per-frame work.
  *
  * The pane keeps following the pointer — `.agentero-dock-sash-active` already
  * puts `contain: paint` on the view, so the pinned overflow is clipped instead

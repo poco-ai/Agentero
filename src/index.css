@@ -1874,28 +1874,20 @@ body.agentero-dockview-dragging * {
 }
 
 /*
- * Markdown reading performance (#702).
+ * Markdown reading performance (#702) — do NOT give blocks `content-visibility`.
  *
- * A long note renders every block; changing the pane width (dragging a rail or
- * a Dockview sash) re-wraps the whole document every frame, and scrolling
- * paints it all. `content-visibility: auto` lets Chromium skip layout and paint
- * for offscreen top-level blocks — the Slate-recommended technique for large
- * documents. It is scoped to the live editor (only it renders
- * `.slate-blockWrapper`) and disabled while the editor holds focus, so editing,
- * caret placement and IME keep their uncontained semantics. `contain-intrinsic-
- * size: auto` caches each block's real height after its first render, so the
- * `4rem` fallback only applies to never-seen blocks.
- *
- * WebKit is slower than not using this per element, so the attribute is set
- * only on non-WebKit webviews (see lib/core/paint-perf.ts).
+ * A long note renders every block, so skipping offscreen ones looked like the
+ * obvious win and this rule shipped for a while. Measurement says otherwise:
+ * `content-visibility: auto` makes every block a style/layout containment
+ * boundary whose "is it near the viewport" state is recomputed as you scroll,
+ * and `contain-intrinsic-size: auto` ties the scroll container's height to
+ * remembered sizes. On a 570-block note, scrolling with this rule measured a
+ * 563ms worst frame and 50ms p95; without it, 39ms and 35ms — the tall frames
+ * are whole-document style recalculations that follow the scroll container
+ * changing size. It also measured no benefit for pane resizing (42.0ms vs
+ * 42.0ms), which is what `lib/workspace/markdown-resize-freeze.ts` covers
+ * instead.
  */
-html[data-offscreen-md-blocks] [data-slate-editor][data-selection-chat-origin="markdown"]:not(
-		:focus-within
-	)
-	.slate-blockWrapper {
-	content-visibility: auto;
-	contain-intrinsic-size: auto 4rem;
-}
 
 ::highlight(agentero-context-selection),
 ::highlight(agentero-annotation-selection),
