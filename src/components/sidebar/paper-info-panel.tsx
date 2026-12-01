@@ -7,6 +7,7 @@ import {
 	Library,
 	Loader2,
 	Pencil,
+	Quote,
 	Tag,
 	Users,
 } from "lucide-react";
@@ -703,6 +704,15 @@ export function PaperInfoPanel({
 									<span className="text-muted-foreground">-</span>
 								)}
 							</MetaRow>
+							{meta.citation_count != null ? (
+								<MetaRow icon={Quote} label={t("papersLibrary.colCitations")}>
+									<span className="tabular-nums">
+										{new Intl.NumberFormat(undefined).format(
+											meta.citation_count,
+										)}
+									</span>
+								</MetaRow>
+							) : null}
 							<MetaRow icon={Tag} label={t("paperInfo.tags")}>
 								<TagsEditor
 									tags={meta.tags ?? []}

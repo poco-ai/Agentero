@@ -2,6 +2,7 @@
 
 use async_trait::async_trait;
 use serde_json::Value;
+use std::collections::HashMap;
 
 use crate::features::paper::util::{collapse_ws, str_field};
 use crate::features::scholar_api::client;
@@ -75,6 +76,53 @@ impl AcademicApi for CrossrefApi {
 
 const CROSSREF_MAILTO: &str = "agentero@users.noreply.github.com";
 
+impl CrossrefApi {
+    /// Max DOIs per `/works?filter=doi:...` batch request (keeps URLs well under 2 KB).
+    pub const CITATION_BATCH_MAX: usize = 25;
+
+    /// Fetch `lowercase_doi -> is-referenced-by-count` for one batch of DOIs.
+    pub async fn batch_citation_counts(
+        &self,
+        dois: &[String],
+    ) -> Result<HashMap<String, i64>, ApiError> {
+        if dois.is_empty() {
+            return Ok(HashMap::new());
+        }
+        let filter = dois
+            .iter()
+            .map(|doi| format!("doi:{}", urlencoding::encode(doi.trim())))
+            .collect::<Vec<_>>()
+            .join(",");
+        let rows = dois.len().max(Self::CITATION_BATCH_MAX);
+        let url = format!(
+            "{API_BASE}?filter={filter}&rows={rows}&select=DOI,is-referenced-by-count&mailto={CROSSREF_MAILTO}"
+        );
+        let value = client::get_json(&url).await?;
+        Ok(parse_batch_citation_counts(&value))
+    }
+}
+
+fn parse_batch_citation_counts(value: &Value) -> HashMap<String, i64> {
+    let mut out = HashMap::new();
+    let Some(items) = value.pointer("/message/items").and_then(|v| v.as_array()) else {
+        return out;
+    };
+    for item in items {
+        let Some(doi) = str_field(item, "DOI") else {
+            continue;
+        };
+        let Some(count) = item
+            .get("is-referenced-by-count")
+            .and_then(|v| v.as_i64())
+            .filter(|&c| c >= 0)
+        else {
+            continue;
+        };
+        out.insert(doi.to_ascii_lowercase(), count);
+    }
+    out
+}
+
 /// Crossref `date-parts[0]` → `YYYY` / `YYYY-MM` / `YYYY-MM-DD`; parts the
 /// publisher did not disclose are omitted.
 fn date_from_parts(parts: &[Value]) -> Option<String> {
@@ -140,7 +188,10 @@ fn map_reference(item: &Value) -> Option<ApiPaper> {
 }
 
 async fn fetch_by_doi(doi: &str) -> Result<ApiPaper, ApiError> {
-    let url = format!("{API_BASE}/{}", urlencoding::encode(doi.trim()));
+    let url = format!(
+        "{API_BASE}/{}?mailto={CROSSREF_MAILTO}",
+        urlencoding::encode(doi.trim())
+    );
     let value = client::get_json(&url).await?;
     let message = value.pointer("/message").unwrap_or(&Value::Null);
     map_work(message, Some(doi.trim())).ok_or(ApiError::NotFound)
@@ -349,5 +400,22 @@ mod tests {
             map_work(&without, None).expect("mapped").citation_count,
             None
         );
+    }
+
+    #[test]
+    fn parses_batch_citation_counts() {
+        let payload = json!({
+            "message": {
+                "items": [
+                    { "DOI": "10.1103/PhysRevB.100.014401", "is-referenced-by-count": 73 },
+                    { "DOI": "10.1038/s41467-024-00001-x", "is-referenced-by-count": 0 },
+                    { "DOI": "10.1000/missing-count" }
+                ]
+            }
+        });
+        let map = parse_batch_citation_counts(&payload);
+        assert_eq!(map.get("10.1103/physrevb.100.014401"), Some(&73));
+        assert_eq!(map.get("10.1038/s41467-024-00001-x"), Some(&0));
+        assert_eq!(map.len(), 2);
     }
 }

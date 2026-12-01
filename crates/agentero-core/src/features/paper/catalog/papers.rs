@@ -1350,6 +1350,8 @@ pub struct PaperMetaPatch {
     pub html_url: Option<String>,
     pub code_repo: Option<String>,
     pub openreview_url: Option<String>,
+    #[serde(default)]
+    pub citation_count: Option<i64>,
 }
 
 /// Whether Edit Metadata has written `code_repo` for this paper.
@@ -1487,6 +1489,9 @@ pub fn update_meta_checked(
             if let Some(v) = patch.openreview_url.as_deref() {
                 row.openreview_url = norm(v);
             }
+            if let Some(count) = patch.citation_count.filter(|&c| c >= 0) {
+                row.citation_count = Some(count);
+            }
 
             row.meta_source = Some("manual".to_string());
             Ok(())
@@ -1516,6 +1521,26 @@ pub fn set_is_read(vault_root: &Path, path: &str, is_read: bool) -> Result<Paper
         row.is_read = is_read;
         Ok(())
     })
+}
+
+/// Update `citation_count` for one paper without modifying `meta_source` or
+/// other metadata fields. Returns `Ok(true)` when the stored value changed,
+/// `Ok(false)` when the paper is missing or already has the same count.
+pub fn set_citation_count(vault_root: &Path, path: &str, count: i64) -> Result<bool, AppError> {
+    if count < 0 {
+        return Ok(false);
+    }
+    let Some(existing) = get_by_path(vault_root, path)? else {
+        return Ok(false);
+    };
+    if existing.citation_count == Some(count) {
+        return Ok(false);
+    }
+    mutate_paper(vault_root, path, |row| {
+        row.citation_count = Some(count);
+        Ok(())
+    })?;
+    Ok(true)
 }
 
 /// Replace tags for a paper path; returns the updated row.
@@ -3006,6 +3031,42 @@ mod tests {
         assert!(row.is_read);
         assert_eq!(row.publication.as_deref(), Some("NeurIPS"));
         assert_eq!(row.citation_count, Some(CITES));
+
+        // `set_citation_count` updates the count and sidecar without altering `meta_source`.
+        let mut auto_rec = PaperRecord::local_pdf("y".into(), "Y".into()).at_path("papers/y");
+        auto_rec.meta_source = Some("translator".into());
+        fs::create_dir_all(dir.join("papers/y")).unwrap();
+        upsert_paper(&dir, &auto_rec).unwrap();
+        assert!(set_citation_count(&dir, "papers/y", 42).unwrap());
+        assert!(!set_citation_count(&dir, "papers/y", 42).unwrap());
+        assert!(!set_citation_count(&dir, "papers/y", -1).unwrap());
+        let y = get_by_path(&dir, "papers/y").unwrap().unwrap();
+        assert_eq!(y.citation_count, Some(42));
+        assert_eq!(y.meta_source.as_deref(), Some("translator"));
+        assert_eq!(
+            super::super::sidecar::read_sidecar(&dir, "papers/y")
+                .unwrap()
+                .citation_count,
+            Some(42)
+        );
+
+        // `update_meta` can also write `citation_count` when provided.
+        update_meta(
+            &dir,
+            "papers/y",
+            &PaperMetaPatch {
+                citation_count: Some(99),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            get_by_path(&dir, "papers/y")
+                .unwrap()
+                .unwrap()
+                .citation_count,
+            Some(99)
+        );
 
         // A lost row is rebuilt from the sidecar projection, count included.
         delete_under_path(&dir, "papers/x").unwrap();

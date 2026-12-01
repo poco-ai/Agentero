@@ -28,6 +28,10 @@ import {
 	maybeShowPaperBackfill,
 } from "@/lib/paper/backfill";
 import {
+	cancelSilentCitationBackfill,
+	scheduleSilentCitationBackfill,
+} from "@/lib/paper/citation-backfill";
+import {
 	clearLibraryVaultState,
 	refreshLibrary,
 } from "@/lib/paper/library-store";
@@ -140,6 +144,7 @@ export function registerLifecycleHandlers(): () => void {
 			// different concern from releasing resources.
 			return () => {
 				dismissPaperBackfill(vaultId);
+				cancelSilentCitationBackfill(vaultId);
 				clearLibraryVaultState();
 				clearWikiVaultState();
 				clearAgentVaultState();
@@ -167,6 +172,7 @@ export function registerLifecycleHandlers(): () => void {
 				const abs = joinVaultPath(vaultId, folder);
 				noteCommittedPaths([abs]);
 				void syncRenamedPaperTabs(vaultId, abs);
+				scheduleSilentCitationBackfill(vaultId, folder);
 			} else {
 				noteCommittedLibraryList();
 				scheduleTreeRefresh();
@@ -196,6 +202,9 @@ export function registerLifecycleHandlers(): () => void {
 				void syncRenamedPaperTabs(vaultId, toAbs);
 			}
 			noteCommittedRename(fromAbs, toAbs);
+			if (newPath) {
+				scheduleSilentCitationBackfill(vaultId, newPath);
+			}
 			if (outcome === "merged") {
 				notifySuccess(
 					i18n.t("sidebar:papersLibrary.recognizeMerged", {

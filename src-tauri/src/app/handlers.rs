@@ -147,6 +147,7 @@ macro_rules! common_commands {
             crate::features::paper::catalog::commands::paper_update_meta,
             crate::features::paper::catalog::commands::paper_set_tags,
             crate::features::paper::catalog::commands::paper_sync_publication,
+            crate::features::paper::catalog::commands::paper_refresh_citations,
             crate::features::paper::catalog::commands::paper_rescan,
             crate::features::paper::catalog::commands::paper_ensure_rows,
             crate::features::paper::catalog::commands::paper_page_counts,

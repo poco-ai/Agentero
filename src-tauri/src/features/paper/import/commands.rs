@@ -359,6 +359,14 @@ pub async fn paper_resolve_identifier(args: PaperResolveIdentifierArgs) -> ApiRe
             Ok(resolved) => {
                 let mut meta = resolved.record;
                 enrich_publication_from_s2(&mut meta).await;
+                if meta.citation_count.is_none() {
+                    meta.citation_count =
+                        crate::features::paper::citations::fetch_citation_count_for_ids(
+                            meta.doi.as_deref(),
+                            meta.arxiv_id.as_deref(),
+                        )
+                        .await;
+                }
                 super::enrich_remote_urls(&mut meta);
                 op.finish_ok();
                 return ApiResult::ok(meta);

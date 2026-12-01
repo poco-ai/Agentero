@@ -83,6 +83,9 @@ type LibraryTableHeaderProps = {
 	/** Publication sync (metadata + Host tag/metrics projection). */
 	canSyncPublication: boolean;
 	onSyncPublication: () => void;
+	/** Batch citation-count refresh for papers in scope. */
+	canRefreshCitations: boolean;
+	onRefreshCitations: () => void;
 	/** Tags-column filter popover. */
 	availableTags: PaperTag[];
 	tagFilterSet: Set<string>;
@@ -116,6 +119,8 @@ export const LibraryTableHeader = memo(function LibraryTableHeader({
 	onInputChange,
 	canSyncPublication,
 	onSyncPublication,
+	canRefreshCitations,
+	onRefreshCitations,
 	availableTags,
 	tagFilterSet,
 	tagFilterActive,
@@ -189,6 +194,7 @@ export const LibraryTableHeader = memo(function LibraryTableHeader({
 							const isTitle = col.key === "title";
 							const isTags = col.key === "tags";
 							const isPublication = col.key === "publication";
+							const isCitations = col.key === "citations";
 							return (
 								<th
 									key={col.key}
@@ -336,6 +342,36 @@ export const LibraryTableHeader = memo(function LibraryTableHeader({
 												</TooltipTrigger>
 												<TooltipContent side="bottom">
 													{t("papersLibrary.syncPublication")}
+												</TooltipContent>
+											</Tooltip>
+										) : null}
+										{isCitations && canRefreshCitations ? (
+											<Tooltip>
+												<TooltipTrigger asChild>
+													<button
+														type="button"
+														data-library-header-action
+														tabIndex={showActions ? undefined : -1}
+														className={cn(
+															"ml-1 flex size-7 shrink-0 items-center justify-center rounded-md",
+															"hover:bg-muted/60 hover:text-foreground",
+															"focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring",
+															"transition-opacity ease-out",
+															chromeFadeClass,
+														)}
+														aria-hidden={!showActions}
+														aria-label={t("papersLibrary.refreshCitations")}
+														onClick={(e) => {
+															e.stopPropagation();
+															onRefreshCitations();
+														}}
+														onMouseDown={(e) => e.stopPropagation()}
+													>
+														<RefreshCw className="size-3.5" aria-hidden />
+													</button>
+												</TooltipTrigger>
+												<TooltipContent side="bottom">
+													{t("papersLibrary.refreshCitations")}
 												</TooltipContent>
 											</Tooltip>
 										) : null}

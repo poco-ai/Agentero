@@ -361,6 +361,40 @@ pub async fn paper_sync_publication(
 
 #[derive(Debug, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
+pub struct PaperRefreshCitationsArgs {
+    pub vault_path: String,
+    /// Vault-relative paper folder paths; empty refreshes all papers in the vault.
+    #[serde(default)]
+    pub paths: Vec<String>,
+    /// Skip papers that already have a stored `citation_count` (silent post-import backfill).
+    #[serde(default)]
+    pub only_missing: bool,
+}
+
+/// Refresh citation counts for papers in the vault using Crossref, Semantic Scholar,
+/// and OpenAlex without overwriting other bibliographic fields or `meta_source`.
+#[tauri::command]
+#[specta::specta]
+pub async fn paper_refresh_citations(
+    args: PaperRefreshCitationsArgs,
+) -> ApiResult<crate::features::paper::citations::CitationRefreshReport> {
+    let vault = try_vault!(&args.vault_path);
+    let allow_title_fallback = !args.only_missing;
+    match crate::features::paper::citations::refresh_citations(
+        &vault,
+        &args.paths,
+        args.only_missing,
+        allow_title_fallback,
+    )
+    .await
+    {
+        Ok(report) => ApiResult::ok(report),
+        Err(e) => map_err(e),
+    }
+}
+
+#[derive(Debug, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
 pub struct PaperRescanArgs {
     pub vault_path: String,
 }

@@ -314,7 +314,7 @@ export const COLUMN_META = {
 	citations: {
 		labelKey: "papersLibrary.colCitations",
 		widthWeight: 10,
-		headerClassName: "min-w-[80px]",
+		headerClassName: "min-w-[104px]",
 		render: (p) => {
 			const count = p.citation_count;
 			return (

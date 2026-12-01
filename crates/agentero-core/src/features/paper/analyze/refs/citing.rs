@@ -524,6 +524,9 @@ pub async fn scan(
                         .get("citationCount")
                         .and_then(|v| v.as_u64())
                         .map(|v| v as u32);
+                    if let Some(count) = library[*i].citation_count {
+                        let _ = papers::set_citation_count(vault, &library[*i].path, count as i64);
+                    }
                     library[*i].vector = row
                         .get("embedding")
                         .and_then(|e| e.get("vector"))
