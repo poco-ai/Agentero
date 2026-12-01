@@ -53,7 +53,7 @@ export function LibraryViewToolbar({
 	return (
 		<div
 			data-library-toolbar
-			className="flex min-w-0 shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-border/50 border-b px-3 py-1.5"
+			className="flex min-h-9 min-w-0 shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-border/50 border-b px-3 py-0"
 		>
 			<Breadcrumb
 				aria-label={t("papersLibrary.folderPath")}
