@@ -85,13 +85,19 @@ pub fn start(app: AppHandle) -> Result<(), crate::core::error::AppError> {
     ready.persist(&marker).map_err(|e| e.error)?;
     tauri::async_runtime::spawn(async move {
         let _lease = lease;
+        let mut logged_keys: Vec<String> = Vec::new();
         loop {
             tokio::time::sleep(Duration::from_millis(150)).await;
             // The endpoint dir vanishes when the host lease is released.
             if scan_dir(&app, dir.path(), &Origin::Endpoint).await.is_err() {
                 break;
             }
-            for key in app.state::<VaultHolders>().vault_keys() {
+            let keys = app.state::<VaultHolders>().vault_keys();
+            if keys != logged_keys {
+                log::info!(target: "agentero::cli", "vault mailboxes now {:?}", keys);
+                logged_keys = keys.clone();
+            }
+            for key in keys {
                 let root = PathBuf::from(key);
                 let ipc = root.join(".agentero").join("ipc");
                 let _ = scan_dir(&app, &ipc, &Origin::Vault(root)).await;

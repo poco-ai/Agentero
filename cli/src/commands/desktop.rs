@@ -103,7 +103,20 @@ async fn send(
                     endpoint = active_endpoint();
                 }
             }
-            endpoint.ok_or_else(|| unavailable("open Agentero desktop and retry"))?
+            endpoint.ok_or_else(|| {
+                // A hosted turn should have resolved its vault and used the
+                // in-vault mailbox; landing here means the vault was unknown
+                // (shell outside it, no AGENTERO_VAULT) and the config-dir
+                // endpoint is unreachable — typical of an agent file sandbox.
+                if token.is_some() {
+                    unavailable(
+                        "the desktop CLI endpoint is not reachable from this shell; \
+                         set AGENTERO_VAULT to the vault root so calls use the vault mailbox",
+                    )
+                } else {
+                    unavailable("open Agentero desktop and retry")
+                }
+            })?
         }
     };
     let dir = private_dir(Some(&endpoint), "request-")?;
@@ -145,7 +158,11 @@ async fn send(
         }
         tokio::time::sleep(Duration::from_millis(75)).await;
     }
-    Err(unavailable(
-        "desktop did not acknowledge the command before the timeout",
-    ))
+    // Name the mailbox: a hosted call that timed out in the config dir means the
+    // vault was not resolved (no AGENTERO_VAULT, cwd outside the vault), while a
+    // timeout under `<vault>/.agentero/ipc` means the desktop never polled it.
+    Err(unavailable(&format!(
+        "desktop did not acknowledge the command before the timeout (mailbox: {})",
+        dir.path().display()
+    )))
 }

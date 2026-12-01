@@ -288,8 +288,14 @@ async fn prepare_run_turn(params: &RunOnceParams) -> Result<RunTurnPrep, AppErro
         } else {
             agentero_core::features::context::TURN_ENV
         };
+        // Hosted CLI calls drop their request into `<vault>/.agentero/ipc`, so
+        // the CLI has to know the vault without guessing from its own cwd: an
+        // isolated shell (the agent sandbox) often starts elsewhere, and the
+        // config-dir fallback is exactly what a sandbox cannot reach (#1234).
+        let vault_env = agentero_core::features::context::VAULT_ENV;
+        let vault_path = lease.0.vault().display().to_string();
         let instruction = format!(
-            "Use the CLI at {}. Keep {binding} set to {} when invoking this executable from an isolated shell. \
+            "Use the CLI at {}. Keep {binding} set to {} and {vault_env} set to {vault_path} when invoking this executable from an isolated shell. \
              After writing a requested deliverable under this vault, call `app present FILE`. Keep the handle private.\n{}{}",
             exe.display(), lease.0.token, super::receipts::MARKER, params.message_id
         );
@@ -1366,6 +1372,13 @@ pub async fn run_once(mut params: RunOnceParams) -> Result<AgentResultPayload, A
                 turn.0.token.clone(),
             );
         }
+        // The CLI resolves its vault-mailbox path from this, so a hosted call
+        // doesn't depend on the agent shell's cwd or on reaching the
+        // config-dir endpoint (a file sandbox denies both, see #1234).
+        params.desc.env.insert(
+            agentero_core::features::context::VAULT_ENV.into(),
+            turn.0.vault().display().to_string(),
+        );
     }
 
     // Phase 2 — spawn the ACP agent process (local, or SSH wrapper for remote).
