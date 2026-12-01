@@ -70,6 +70,20 @@ jobs:
         if: matrix.task != 'quality'
         run: pnpm exec vitest run --shard=${{ matrix.task == 'test-1' && '1/2' || '2/2' }}
 
+  docs:
+    name: Docs site
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: docs/pnpm-lock.yaml
+      - run: pnpm --dir docs install --frozen-lockfile
+      - run: pnpm --dir docs build
+
   # The release APK build is the only thing that compiles the mobile cfg, so
   # target-gated `#[cfg]` drift (e.g. PDFium features left enabled on Android)
   # only surfaced after a version bump. Check the Android lib on every PR/merge
