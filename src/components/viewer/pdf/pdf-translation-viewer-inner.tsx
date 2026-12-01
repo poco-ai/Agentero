@@ -97,6 +97,7 @@ import {
 	linkPreviewDragActive,
 	subscribeLinkPreviewDrag,
 } from "@/lib/pdf/link-preview-drag";
+import { scrollToPdfPoint } from "@/lib/pdf/region-navigation";
 import { pickPdfSearchDocumentId } from "@/lib/pdf/search-target";
 import { openSettingsWindow } from "@/lib/shell/settings-window";
 
@@ -496,23 +497,19 @@ export function PdfTranslationViewerInner({
 			const height = page?.size.height ?? 0;
 			const width = page?.size.width ?? 0;
 			const anchored = destination.pdfY > 0 || destination.pdfX != null;
-			scrollRef.current?.scrollToPage({
-				pageNumber: destination.pageIndex + 1,
-				behavior: "instant",
-				...(anchored && height > 0
+			scrollToPdfPoint(
+				scrollRef.current,
+				destination.pageIndex,
+				anchored && height > 0
 					? {
-							pageCoordinates: {
-								x:
-									destination.pdfX != null && width > 0
-										? Math.max(0, destination.pdfX)
-										: 0,
-								y: Math.max(0, height - destination.pdfY),
-							},
-							alignX: 0,
-							alignY: 18,
+							x:
+								destination.pdfX != null && width > 0
+									? Math.max(0, destination.pdfX)
+									: 0,
+							y: Math.max(0, height - destination.pdfY),
 						}
-					: {}),
-			});
+					: undefined,
+			);
 		},
 		[docId, linkSource.pageOrigins],
 	);

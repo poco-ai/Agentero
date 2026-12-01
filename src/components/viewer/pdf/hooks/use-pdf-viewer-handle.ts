@@ -41,6 +41,7 @@ import {
 } from "@/lib/pdf/highlight/annotation-store";
 import type { PdfHighlight } from "@/lib/pdf/highlight/types";
 import { setFocusedLayoutRegion } from "@/lib/pdf/layout";
+import { scrollToPdfPoint } from "@/lib/pdf/region-navigation";
 import { planVisualTraceJump } from "@/lib/pdf/visual-trace-jump";
 import { writeVaultBytes } from "@/lib/vault/fs";
 
@@ -177,17 +178,11 @@ export function usePdfViewerHandle({
 					];
 				const plan = planVisualTraceJump(tr, page?.size);
 				// Locate only. The floating transcript card stays on the pin click.
-				scrollRef.current?.scrollToPage({
-					pageNumber: plan.pageNumber,
-					behavior: "instant",
-					...(plan.pageCoordinates
-						? {
-								pageCoordinates: plan.pageCoordinates,
-								alignX: 0,
-								alignY: 18,
-							}
-						: {}),
-				});
+				scrollToPdfPoint(
+					scrollRef.current,
+					plan.pageIndex,
+					plan.pageCoordinates,
+				);
 				if (plan.bbox) {
 					setFocusedLayoutRegion(
 						docId,
