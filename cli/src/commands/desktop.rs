@@ -1,7 +1,7 @@
 //! Execute an acknowledged command in the desktop process that owns the workspace.
 use crate::error::{CliError, ExitCode};
 use crate::resolve::{resolve_vault, GlobalOpts};
-use agentero_core::features::context::{CLI_GRANT_ENV, TURN_ENV, TURN_MAILBOX_ENV};
+use agentero_core::features::context::{CLI_GRANT_ENV, TURN_ENV};
 use agentero_core::features::open_request::desktop::{
     active_endpoint, private_dir, write_packet, WorkspaceReply, WorkspaceRequest,
 };
@@ -13,8 +13,20 @@ fn unavailable(message: &str) -> CliError {
     CliError::new("host_unavailable", message, ExitCode::Unavailable)
 }
 
-fn turn_mailbox() -> Option<PathBuf> {
-    std::env::var(TURN_MAILBOX_ENV).ok().map(PathBuf::from)
+fn turn_token() -> Option<String> {
+    std::env::var(CLI_GRANT_ENV)
+        .or_else(|_| std::env::var(TURN_ENV))
+        .ok()
+}
+
+/// A hosted turn drops requests into its vault's fixed mailbox, the only
+/// location an agent file sandbox can write. User shells use the config-dir
+/// endpoint, which also supports cold-starting the desktop.
+fn turn_mailbox(globals: &GlobalOpts) -> Option<PathBuf> {
+    let vault = resolve_vault(globals).ok()?;
+    let dir = vault.join(".agentero").join("ipc");
+    std::fs::create_dir_all(&dir).ok()?;
+    Some(dir)
 }
 
 pub async fn run(route: &str, mut args: Value, globals: &GlobalOpts) -> Result<Value, CliError> {
@@ -33,57 +45,25 @@ pub async fn run(route: &str, mut args: Value, globals: &GlobalOpts) -> Result<V
         args["prompt"] = json!(prompt);
     }
     let wait = args["wait"].as_u64().unwrap_or(0).min(300);
-    let token = std::env::var(CLI_GRANT_ENV)
-        .or_else(|_| std::env::var(TURN_ENV))
-        .ok();
-    // Inside an agent turn the vault mailbox is the only writable channel;
-    // every route goes through the token-authenticated turn call.
-    if let Some(mailbox) = turn_mailbox() {
-        if globals.vault_flag.is_some() {
-            return Err(CliError::new(
-                "scope_denied",
-                "hosted calls select their vault",
-                ExitCode::NeedsConfirmation,
-            ));
-        }
-        let token =
-            token.ok_or_else(|| unavailable("turn mailbox requires a live desktop agent turn"))?;
-        return send(
-            "turn call",
-            json!({"token":token,"operation":route,"input":args}),
-            None,
-            globals,
-            wait,
-            Some(mailbox),
-        )
-        .await;
+    let token = turn_token();
+    if token.is_some() && globals.vault_flag.is_some() {
+        return Err(CliError::new(
+            "scope_denied",
+            "hosted calls select their vault",
+            ExitCode::NeedsConfirmation,
+        ));
     }
+    let mailbox = if token.is_some() {
+        turn_mailbox(globals)
+    } else {
+        None
+    };
     let vault = if matches!(route, "app open" | "app split") || globals.vault_flag.is_some() {
         Some(resolve_vault(globals)?)
     } else {
         None
     };
-    if route == "app present" || (route.starts_with("delegate ") && token.is_some()) {
-        if globals.vault_flag.is_some() {
-            return Err(CliError::new(
-                "scope_denied",
-                "hosted calls select their vault",
-                ExitCode::NeedsConfirmation,
-            ));
-        }
-        let token =
-            token.ok_or_else(|| unavailable("app present requires a live desktop agent turn"))?;
-        return send(
-            "turn call",
-            json!({"token":token,"operation":route,"input":args}),
-            None,
-            globals,
-            wait,
-            None,
-        )
-        .await;
-    }
-    send(route, args, vault, globals, wait, None).await
+    send(route, args, vault, token, globals, wait, mailbox).await
 }
 
 pub async fn run_granted(name: &str, args: Value, globals: &GlobalOpts) -> Result<Value, CliError> {
@@ -94,21 +74,15 @@ pub async fn run_granted(name: &str, args: Value, globals: &GlobalOpts) -> Resul
             ExitCode::NeedsConfirmation,
         )
     })?;
-    send(
-        "turn call",
-        json!({"token":token,"operation":name,"input":args}),
-        None,
-        globals,
-        0,
-        turn_mailbox(),
-    )
-    .await
+    let mailbox = turn_mailbox(globals);
+    send(name, args, None, Some(token), globals, 0, mailbox).await
 }
 
 async fn send(
     route: &str,
     args: Value,
     vault: Option<PathBuf>,
+    token: Option<String>,
     globals: &GlobalOpts,
     wait: u64,
     mailbox: Option<PathBuf>,
@@ -143,6 +117,7 @@ async fn send(
         id: id.clone(),
         route: route.to_owned(),
         vault: vault.map(|p| p.display().to_string()),
+        token,
         args,
     };
     write_packet(dir.path(), "request", &req)?;
@@ -162,9 +137,6 @@ async fn send(
                         reply.value["message"].as_str().unwrap_or(code),
                         reply.value["details"].clone(),
                     ));
-                }
-                if route == "turn call" {
-                    return Ok(reply.value["data"].clone());
                 }
                 return Ok(reply.value);
             }

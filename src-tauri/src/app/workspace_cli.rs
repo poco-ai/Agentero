@@ -1,61 +1,27 @@
 //! Acknowledge CLI requests only after the owning desktop workspace has handled them.
 use agentero_core::features::open_request::desktop::*;
-use notify_debouncer_full::notify::{self, RecursiveMode, Watcher};
 use serde_json::{json, Value};
 use std::{
-    collections::HashMap,
     path::{Path, PathBuf},
-    sync::{Arc, LazyLock, Mutex},
+    sync::Arc,
     time::Duration,
 };
 use tauri::{AppHandle, Emitter, EventTarget, Manager};
+
+use crate::app::vault_session::VaultHolders;
 
 type ReplySender = (String, tokio::sync::oneshot::Sender<WorkspaceReply>);
 static PENDING: std::sync::LazyLock<
     std::sync::Mutex<std::collections::HashMap<String, ReplySender>>,
 > = std::sync::LazyLock::new(std::sync::Mutex::default);
 
-/// Per-turn mailboxes inside vaults, reachable from agent file sandboxes.
-/// Each only accepts `turn call` requests carrying its own token.
-static TURN_MAILBOXES: LazyLock<Mutex<HashMap<PathBuf, String>>> = LazyLock::new(Mutex::default);
-static WATCHER: LazyLock<Mutex<Option<notify::RecommendedWatcher>>> = LazyLock::new(Mutex::default);
-
-pub fn register_turn_mailbox(dir: &Path, token: &str) {
-    TURN_MAILBOXES
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .insert(dir.to_path_buf(), token.to_string());
-    if let Some(watcher) = WATCHER.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
-        let _ = watcher.watch(dir, RecursiveMode::Recursive);
-    }
-}
-
-pub fn unregister_turn_mailbox(dir: &Path) {
-    TURN_MAILBOXES
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .remove(dir);
-    if let Some(watcher) = WATCHER.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
-        let _ = watcher.unwatch(dir);
-    }
-}
-
-fn mailbox_token(dir: &Path) -> Option<String> {
-    TURN_MAILBOXES
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .get(dir)
-        .cloned()
-}
-
-fn turn_mailbox_admits(parent: Option<&Path>, request: &WorkspaceRequest) -> Result<(), String> {
-    if let Some(expected) = parent.and_then(mailbox_token) {
-        if request.route != "turn call" || request.args["token"].as_str() != Some(expected.as_str())
-        {
-            return Err("turn mailbox accepts only its own turn calls".into());
-        }
-    }
-    Ok(())
+/// Where a request directory was found. A vault mailbox only accepts requests
+/// carrying a live turn token bound to that vault; the config-dir endpoint
+/// serves tokenless user-shell calls.
+#[derive(Clone)]
+enum Origin {
+    Endpoint,
+    Vault(PathBuf),
 }
 
 #[tauri::command]
@@ -97,6 +63,7 @@ pub async fn workspace_open_source(
         id: uuid::Uuid::new_v4().to_string(),
         route: "app open".into(),
         vault: Some(vault),
+        token: None,
         args: json!({"target": source}),
     };
     let value = dispatch(&app, request).await?;
@@ -115,46 +82,26 @@ pub fn start(app: AppHandle) -> Result<(), crate::core::error::AppError> {
     let mut ready = tempfile::NamedTempFile::new_in(parent)?;
     ready.write_all(dir.path().file_name().unwrap().to_string_lossy().as_bytes())?;
     let lease = acquire_endpoint_lease(dir.path())?;
-    let wake = Arc::new(tokio::sync::Notify::new());
-    let changes = wake.clone();
-    let mut watcher = notify::recommended_watcher(move |event: notify::Result<notify::Event>| {
-        if event.map_or(true, |ev| {
-            ev.paths
-                .iter()
-                .any(|p| p.file_name().is_some_and(|n| n == "request"))
-        }) {
-            changes.notify_one();
-        }
-    })
-    .map_err(|e| crate::core::error::AppError::message(e.to_string()))?;
-    watcher
-        .watch(dir.path(), RecursiveMode::Recursive)
-        .map_err(|e| crate::core::error::AppError::message(e.to_string()))?;
-    *WATCHER.lock().unwrap_or_else(|e| e.into_inner()) = Some(watcher);
     ready.persist(&marker).map_err(|e| e.error)?;
     tauri::async_runtime::spawn(async move {
         let _lease = lease;
         loop {
-            // Periodic scan also recovers if the system drops a notification.
-            let _ = tokio::time::timeout(Duration::from_secs(2), wake.notified()).await;
-            if scan_dir(&app, dir.path()).await.is_err() {
+            tokio::time::sleep(Duration::from_millis(150)).await;
+            // The endpoint dir vanishes when the host lease is released.
+            if scan_dir(&app, dir.path(), &Origin::Endpoint).await.is_err() {
                 break;
             }
-            let mailboxes: Vec<PathBuf> = TURN_MAILBOXES
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .keys()
-                .cloned()
-                .collect();
-            for mailbox in mailboxes {
-                let _ = scan_dir(&app, &mailbox).await;
+            for key in app.state::<VaultHolders>().vault_keys() {
+                let root = PathBuf::from(key);
+                let ipc = root.join(".agentero").join("ipc");
+                let _ = scan_dir(&app, &ipc, &Origin::Vault(root)).await;
             }
         }
     });
     Ok(())
 }
 
-async fn scan_dir(app: &AppHandle, dir: &Path) -> Result<(), ()> {
+async fn scan_dir(app: &AppHandle, dir: &Path, origin: &Origin) -> Result<(), ()> {
     let Ok(entries) = tokio::fs::read_dir(dir).await else {
         return Err(());
     };
@@ -166,21 +113,37 @@ async fn scan_dir(app: &AppHandle, dir: &Path) -> Result<(), ()> {
             continue;
         }
         let path = entry.path();
+        // A crashed CLI can leave a request dir behind; the live deadline is
+        // under 7 minutes, so anything older is an orphan.
+        if matches!(origin, Origin::Vault(_)) && orphaned(&path).await {
+            let _ = tokio::fs::remove_dir_all(&path).await;
+            continue;
+        }
         let claimed = path.join("claimed");
         if tokio::fs::rename(path.join("request"), &claimed)
             .await
             .is_ok()
         {
             let app = app.clone();
+            let origin = origin.clone();
             tauri::async_runtime::spawn(async move {
-                handle(app, path, claimed).await;
+                handle(app, path, claimed, origin).await;
             });
         }
     }
     Ok(())
 }
 
-async fn handle(app: AppHandle, dir: PathBuf, file: PathBuf) {
+async fn orphaned(path: &Path) -> bool {
+    tokio::fs::metadata(path)
+        .await
+        .ok()
+        .and_then(|m| m.modified().ok())
+        .and_then(|t| t.elapsed().ok())
+        .is_some_and(|age| age > Duration::from_secs(600))
+}
+
+async fn handle(app: AppHandle, dir: PathBuf, file: PathBuf, origin: Origin) {
     let id = dir.file_name().unwrap().to_string_lossy().into_owned();
     let result = async {
         let info = tokio::fs::symlink_metadata(&file)
@@ -195,7 +158,7 @@ async fn handle(app: AppHandle, dir: PathBuf, file: PathBuf) {
         if request.id != id {
             return Err("request ID mismatch".into());
         }
-        turn_mailbox_admits(dir.parent(), &request)?;
+        admit(&origin, &request)?;
         dispatch(&app, request).await
     }
     .await;
@@ -214,23 +177,38 @@ async fn handle(app: AppHandle, dir: PathBuf, file: PathBuf) {
     let _ = write_packet(&dir, "reply", &reply);
 }
 
+/// Vault-mailbox requests must carry a live turn token bound to that vault;
+/// endpoint requests may be tokenless user-shell calls.
+fn admit(origin: &Origin, request: &WorkspaceRequest) -> Result<(), String> {
+    if let Origin::Vault(root) = origin {
+        let turn = crate::features::agent::hosted_turn::HostedTurn::lookup(
+            request.token.as_deref().unwrap_or(""),
+        )
+        .map_err(|e| e.to_string())?;
+        if turn.vault() != root.as_path() {
+            return Err("turn does not own this vault".into());
+        }
+    }
+    Ok(())
+}
+
 fn host_error(e: agentero_core::error::AppError) -> Value {
     json!({"error_code":e.code(),"message":e.to_string(),"details":e.details().cloned().unwrap_or_else(||json!({}))})
 }
 
 async fn dispatch(app: &AppHandle, request: WorkspaceRequest) -> Result<Value, String> {
-    if request.route == "turn call" {
+    if let Some(token) = request.token.clone() {
         use crate::features::agent::hosted_turn::HostedTurn;
         use agentero_core::error::AppError;
-        let turn = match HostedTurn::lookup(request.args["token"].as_str().unwrap_or("")) {
+        let turn = match HostedTurn::lookup(&token) {
             Ok(turn) => turn,
             Err(e) => return Ok(host_error(e)),
         };
-        let op = request.args["operation"].as_str().unwrap_or("").to_owned();
-        let input = request.args["input"].clone();
-        if op.starts_with("app ") && op != "app present" {
+        let route = request.route.clone();
+        let args = request.args.clone();
+        if route.starts_with("app ") && route != "app present" {
             if !matches!(
-                op.as_str(),
+                route.as_str(),
                 "app open" | "app split" | "app close" | "app window" | "app views"
             ) {
                 return Ok(host_error(AppError::domain(
@@ -240,32 +218,33 @@ async fn dispatch(app: &AppHandle, request: WorkspaceRequest) -> Result<Value, S
             }
             let mut forwarded = WorkspaceRequest {
                 id: request.id.clone(),
-                route: op,
+                route,
                 vault: Some(turn.vault().display().to_string()),
-                args: input,
+                token: None,
+                args,
             };
             if forwarded.args["window"].is_null() {
                 forwarded.args["window"] = json!(turn.window_label());
             }
             return Ok(match dispatch_app(app, forwarded).await {
-                Ok(data) => json!({"data":data}),
+                Ok(data) => data,
                 Err(e) => host_error(AppError::message(e)),
             });
         }
         let response = async move {
-            if op.starts_with("delegate ") {
+            if route.starts_with("delegate ") {
                 let label = turn.window_label();
                 return app
                     .state::<Arc<crate::features::agent::delegate::DelegateBridge>>()
-                    .call(&label, &op, &input)
+                    .call(&label, &route, &args)
                     .await
                     .map_err(AppError::message);
             }
             tokio::task::spawn_blocking(move || {
-                if op == "app present" {
-                    turn.present(&input)
+                if route == "app present" {
+                    turn.present(&args)
                 } else {
-                    turn.read(&op, input)
+                    turn.read(&route, args)
                 }
             })
             .await
@@ -273,7 +252,7 @@ async fn dispatch(app: &AppHandle, request: WorkspaceRequest) -> Result<Value, S
         }
         .await;
         return Ok(match response {
-            Ok(data) => json!({"data":data}),
+            Ok(data) => data,
             Err(e) => host_error(e),
         });
     }

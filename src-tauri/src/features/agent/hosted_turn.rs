@@ -3,7 +3,6 @@ use super::session::receipts::ReceiptFile;
 use agentero_core::{
     error::AppError,
     features::context::{present_files, ContextGrant, PresentedFile},
-    features::open_request::desktop::{private_dir, MailboxDir},
 };
 use serde_json::{json, Value};
 use std::{
@@ -38,7 +37,6 @@ pub(crate) struct HostedTurn {
     revoked: AtomicBool,
     pub grant: Option<ContextGrant>,
     usage: Mutex<Usage>,
-    mailbox: Option<MailboxDir>,
 }
 
 /// Only the running task owns the lease. In-flight requests cannot extend it.
@@ -50,10 +48,6 @@ impl Drop for TurnLease {
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .remove(&self.0.token);
-        #[cfg(not(any(target_os = "android", target_os = "ios")))]
-        if let Some(dir) = &self.0.mailbox {
-            crate::app::workspace_cli::unregister_turn_mailbox(dir.path());
-        }
     }
 }
 
@@ -65,19 +59,7 @@ impl HostedTurn {
         grant: Option<ContextGrant>,
     ) -> Arc<TurnLease> {
         let vault = crate::core::fs::canonicalize_best_effort(vault);
-        // Agent file sandboxes may only allow writes inside the vault, so the
-        // turn gets a mailbox there; the config-dir endpoint stays for user shells.
-        let parent = vault.join(".agentero");
-        let mailbox = std::fs::create_dir_all(&parent)
-            .map_err(|e| e.to_string())
-            .and_then(|_| private_dir(Some(&parent), "turn-").map_err(|e| e.to_string()))
-            .map_err(|e| log::warn!(target:"agentero::agent","create turn mailbox: {e}"))
-            .ok();
         let token = uuid::Uuid::new_v4().to_string();
-        #[cfg(not(any(target_os = "android", target_os = "ios")))]
-        if let Some(dir) = &mailbox {
-            crate::app::workspace_cli::register_turn_mailbox(dir.path(), &token);
-        }
         let turn = Arc::new(Self {
             token,
             vault,
@@ -86,7 +68,6 @@ impl HostedTurn {
             grant,
             revoked: AtomicBool::new(false),
             usage: Mutex::default(),
-            mailbox,
         });
         TURNS
             .lock()
@@ -119,9 +100,6 @@ impl HostedTurn {
     }
     pub fn vault(&self) -> &Path {
         &self.vault
-    }
-    pub fn mailbox_path(&self) -> Option<PathBuf> {
-        self.mailbox.as_ref().map(|dir| dir.path().to_path_buf())
     }
     pub fn read(&self, name: &str, args: Value) -> Result<Value, AppError> {
         let grant = self.grant.as_ref().ok_or_else(denied)?;

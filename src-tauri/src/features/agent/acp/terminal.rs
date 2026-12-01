@@ -37,7 +37,6 @@ pub struct AcpTerminalManager {
 pub(crate) struct TurnEnv {
     pub token: String,
     pub scoped: bool,
-    pub mailbox: Option<PathBuf>,
 }
 
 struct AcpTerminal {
@@ -155,9 +154,6 @@ impl AcpTerminalManager {
             cmd.env(agentero_core::features::context::TURN_ENV, &turn.token);
             if turn.scoped {
                 cmd.env(agentero_core::features::context::CLI_GRANT_ENV, &turn.token);
-            }
-            if let Some(dir) = &turn.mailbox {
-                cmd.env(agentero_core::features::context::TURN_MAILBOX_ENV, dir);
             }
         }
         cmd.sanitize_appimage_env();

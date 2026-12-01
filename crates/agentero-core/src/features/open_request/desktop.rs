@@ -11,6 +11,9 @@ pub struct WorkspaceRequest {
     pub id: String,
     pub route: String,
     pub vault: Option<String>,
+    /// Turn token authorizing vault-mailbox requests; absent for user-shell calls.
+    #[serde(default)]
+    pub token: Option<String>,
     #[specta(type = crate::json::Json)]
     pub args: Value,
 }

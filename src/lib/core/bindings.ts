@@ -7300,6 +7300,8 @@ export type WorkspaceRequest = {
 	id: string,
 	route: string,
 	vault: string | null,
+	/**  Turn token authorizing vault-mailbox requests; absent for user-shell calls. */
+	token?: string | null,
 	args: Json,
 };
 

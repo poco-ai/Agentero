@@ -288,19 +288,8 @@ async fn prepare_run_turn(params: &RunOnceParams) -> Result<RunTurnPrep, AppErro
         } else {
             agentero_core::features::context::TURN_ENV
         };
-        let mailbox_hint = lease
-            .0
-            .mailbox_path()
-            .map(|dir| {
-                format!(
-                    " Keep {} set to {} so the CLI reaches the desktop from sandboxed shells.",
-                    agentero_core::features::context::TURN_MAILBOX_ENV,
-                    dir.display()
-                )
-            })
-            .unwrap_or_default();
         let instruction = format!(
-            "Use the CLI at {}. Keep {binding} set to {} when invoking this executable from an isolated shell.{mailbox_hint} \
+            "Use the CLI at {}. Keep {binding} set to {} when invoking this executable from an isolated shell. \
              After writing a requested deliverable under this vault, call `app present FILE`. Keep the handle private.\n{}{}",
             exe.display(), lease.0.token, super::receipts::MARKER, params.message_id
         );
@@ -1167,7 +1156,6 @@ async fn run_on_pooled(
                 .map(|t| crate::features::agent::acp::terminal::TurnEnv {
                     token: t.0.token.clone(),
                     scoped: t.0.grant.is_some(),
-                    mailbox: t.0.mailbox_path(),
                 }),
         );
     state.bind_context(prep);
@@ -1378,12 +1366,6 @@ pub async fn run_once(mut params: RunOnceParams) -> Result<AgentResultPayload, A
                 turn.0.token.clone(),
             );
         }
-        if let Some(dir) = turn.0.mailbox_path() {
-            params.desc.env.insert(
-                agentero_core::features::context::TURN_MAILBOX_ENV.into(),
-                dir.display().to_string(),
-            );
-        }
     }
 
     // Phase 2 — spawn the ACP agent process (local, or SSH wrapper for remote).
@@ -1408,7 +1390,6 @@ pub async fn run_once(mut params: RunOnceParams) -> Result<AgentResultPayload, A
                 .map(|t| crate::features::agent::acp::terminal::TurnEnv {
                     token: t.0.token.clone(),
                     scoped: t.0.grant.is_some(),
-                    mailbox: t.0.mailbox_path(),
                 }),
         );
     state.bind_context(&prep);
