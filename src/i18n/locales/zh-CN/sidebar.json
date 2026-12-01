@@ -235,6 +235,12 @@
 		},
 		"noMatch": "没有匹配的论文。",
 		"columnsMenuLabel": "列",
+		"showColumn": "显示此列",
+		"dateFormat": {
+			"label": "日期格式",
+			"full": "完整日期",
+			"year": "仅年份"
+		},
 		"resetColumns": "重置列",
 		"import": "导入文献",
 		"importPdf": "导入 PDF",

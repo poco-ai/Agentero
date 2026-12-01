@@ -236,6 +236,12 @@
 		},
 		"noMatch": "No papers match your search.",
 		"columnsMenuLabel": "Columns",
+		"showColumn": "Show column",
+		"dateFormat": {
+			"label": "Date format",
+			"full": "Full date",
+			"year": "Year only"
+		},
 		"resetColumns": "Reset columns",
 		"import": "Import bibliography",
 		"importPdf": "Import PDF",
