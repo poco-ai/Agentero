@@ -2,7 +2,7 @@
 
 ## 项目
 
-- Agentero 是本地优先的科研桌面应用。React 在 `src/`，Tauri Host 在 `src-tauri/`，共享逻辑在 `crates/agentero-core/`，无头 CLI 在 `cli/`。用 `pnpm install` 安装依赖，再用 `pnpm tauri dev` 启动开发版。
+- Agentero 是本地优先的科研桌面应用。React 在 `src/`，Tauri Host 在 `src-tauri/`，共享逻辑在 `crates/agentero-core/`，无头 CLI 在 `cli/`，用户文档站在 `docs/`（Fumadocs + Next.js，独立依赖）。用 `pnpm install` 安装依赖，再用 `pnpm tauri dev` 启动开发版。
 - Vault 中的 Markdown 和源文件以文件为准，论文结构化元数据以 `.agentero/catalog.sqlite` 为准。路径统一用 `joinVaultPath` 并归一分隔符，尤其是 Windows 扩展路径和拖入文件。
 - 操作入口、数据行为或兼容范围的变化影响用户时，再补充说明。内部改动和一次性排查无需另写文档。
 
@@ -31,8 +31,8 @@
 
 ## 验证与提交
 
-- 按范围运行检查。前端依赖变化跑 `pnpm typecheck` 和 `pnpm deps:check`；IPC 跑 `cargo test -p agentero export_typescript_bindings` 和 `cargo test -p agentero app::events_contract`；界面用 `pnpm tauri dev` 走真实流程。用户站用 `uvx --with mkdocs-material==9.7.1 mkdocs build --strict`。
+- 按范围运行检查。前端依赖变化跑 `pnpm typecheck` 和 `pnpm deps:check`；IPC 跑 `cargo test -p agentero export_typescript_bindings` 和 `cargo test -p agentero app::events_contract`；界面用 `pnpm tauri dev` 走真实流程。用户站用 `pnpm --dir docs install` 后跑 `pnpm --dir docs build`。
 - 行为改动写有针对性的测试。新增测试默认本地验证后移除，除非用户要求保留。已有的数据、迁移、删除、路径与 IPC 回归测试随行为维护。纯文案和样式无需新增测试。
 - 修改 `templates/` 下受版本管理的 Skill 或 AGENTS 时同步版本。改动完成后按目的分开提交，使用无 emoji 的 Conventional Commits，按需引用关联 Issue。
-- UI 和功能 PR 在正文附前后对比，新功能附 10–60 秒演示。验收媒体放 PR 正文；用户教程使用演示数据实拍，压缩后可提交到 `docs/assets/screenshots/`。
+- UI 和功能 PR 在正文附前后对比，新功能附 10–60 秒演示。验收媒体放 PR 正文；用户教程使用演示数据实拍，压缩后可提交到 `docs/public/assets/screenshots/`。
 - 修改完成后，按照下面的要求 commit：如果库当中有对应的 issue，则在提交信息中引用（如 `Fix #123`）；并在 issue 区评论解决方案以及问题排查发现。如果有多个 unrelated changes，`git commit --only -m "msg" -- <path1> <path2>` 使用只提交指定路径的改动

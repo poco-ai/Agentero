@@ -17,7 +17,7 @@
   <a href="https://github.com/poco-ai/agentero/releases"><img alt="release" src="https://img.shields.io/github/v/release/poco-ai/agentero?include_prereleases&style=for-the-badge&logo=github&color=1B54E8&labelColor=20242D"></a>
   <a href="https://github.com/poco-ai/agentero/blob/main/LICENSE"><img alt="license" src="https://img.shields.io/github/license/poco-ai/agentero?style=for-the-badge&logo=opensourceinitiative&logoColor=white&color=34D399&labelColor=20242D"></a>
   <a href="https://agentero.app/"><img alt="website" src="https://img.shields.io/badge/website-agentero.app-5319E7?style=for-the-badge&labelColor=20242D"></a>
-  <a href="https://agentero-docs.poco-ai.com"><img alt="docs" src="https://img.shields.io/badge/docs-online-5319E7?style=for-the-badge&logo=mkdocs&logoColor=white&labelColor=20242D"></a>
+  <a href="https://agentero-docs.poco-ai.com"><img alt="docs" src="https://img.shields.io/badge/docs-online-5319E7?style=for-the-badge&labelColor=20242D"></a>
 </p>
 
 <p align="center">
@@ -158,7 +158,7 @@ brew install --cask agentero
 
 ```
 
-> **Note for Linux users**: Ubuntu 22.04+ is required (`webkit2gtk 4.1`). See the [installation docs](docs/usage/getting-started.md) for details.
+> **Note for Linux users**: Ubuntu 22.04+ is required (`webkit2gtk 4.1`). See the [installation docs](https://agentero-docs.poco-ai.com/usage/getting-started/) for details.
 
 #### Linux: blank window or sluggish UI
 

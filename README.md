@@ -17,7 +17,7 @@
   <a href="https://github.com/poco-ai/agentero/releases"><img alt="release" src="https://img.shields.io/github/v/release/poco-ai/agentero?include_prereleases&style=for-the-badge&logo=github&color=1B54E8&labelColor=20242D"></a>
   <a href="https://github.com/poco-ai/agentero/blob/main/LICENSE"><img alt="license" src="https://img.shields.io/github/license/poco-ai/agentero?style=for-the-badge&logo=opensourceinitiative&logoColor=white&color=34D399&labelColor=20242D"></a>
   <a href="https://agentero.app/"><img alt="website" src="https://img.shields.io/badge/官网-agentero.app-5319E7?style=for-the-badge&labelColor=20242D"></a>
-  <a href="https://agentero-docs.poco-ai.com"><img alt="docs" src="https://img.shields.io/badge/文档-在线查看-5319E7?style=for-the-badge&logo=mkdocs&logoColor=white&labelColor=20242D"></a>
+  <a href="https://agentero-docs.poco-ai.com"><img alt="docs" src="https://img.shields.io/badge/文档-在线查看-5319E7?style=for-the-badge&labelColor=20242D"></a>
 </p>
 
 <p align="center">
@@ -156,7 +156,7 @@ brew install --cask agentero
 
 ```
 
-> **Linux 用户须知**：系统环境要求 Ubuntu 22.04+（依赖 `webkit2gtk 4.1`），详细依赖说明请参考 [安装文档](docs/usage/getting-started.md)。
+> **Linux 用户须知**：系统环境要求 Ubuntu 22.04+（依赖 `webkit2gtk 4.1`），详细依赖说明请参考 [安装文档](https://agentero-docs.poco-ai.com/usage/getting-started/)。
 
 #### Linux 白屏 / 界面卡顿
 
