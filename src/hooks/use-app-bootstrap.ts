@@ -30,6 +30,7 @@ import { startJobCompletionRefresh } from "@/lib/paper/job-refresh";
 import { refreshLibrary } from "@/lib/paper/library-store";
 import { registerLibraryTaskExecutors } from "@/lib/paper/library-tasks";
 import { startPerfRun } from "@/lib/shell/perf-run";
+import { startSyncTaskProjection } from "@/lib/sync/task-projection";
 import { activeReadingPath } from "@/lib/workspace/navigation";
 // Side-effect: register catalog title lookup for JobCenter task subjects.
 import "@/lib/paper/task-label";
@@ -137,10 +138,12 @@ export function useAppBootstrap(): void {
 		const disposeRuntime = startTaskRuntime();
 		const disposeConnector = startConnectorProgressRelay();
 		const disposeRefresh = startJobCompletionRefresh();
+		const disposeSyncProjection = startSyncTaskProjection();
 		return () => {
 			disposeRuntime();
 			disposeConnector();
 			disposeRefresh();
+			disposeSyncProjection();
 		};
 	}, []);
 

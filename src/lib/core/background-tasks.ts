@@ -20,8 +20,19 @@ export type LocalActivityKind =
 	| "nodeInstall"
 	| "agentWarm";
 
-/** Panel row identity: a projected JobCenter kind, or a local activity. */
-export type BackgroundTaskKind = JobKind | LocalActivityKind;
+/**
+ * Rows mirrored from Host event streams that are not JobCenter jobs. The
+ * vault sync projection (`sync/task-projection.ts`) drives one `vaultSync`
+ * row from `sync:state` / `sync:progress`; its lifecycle is owned by the
+ * Host, so the row is non-cancellable.
+ */
+export type ProjectedActivityKind = "vaultSync";
+
+/** Panel row identity: a projected JobCenter kind, local activity, or Host stream. */
+export type BackgroundTaskKind =
+	| JobKind
+	| LocalActivityKind
+	| ProjectedActivityKind;
 
 /** Ring/row icon facet. Projection rows whose icon depends on job params
  * (import mode, libraryIo op) carry an explicit hint; the rest derive from
@@ -37,7 +48,8 @@ export type BackgroundTaskIcon =
 	| "scan"
 	| "fileCode"
 	| "list"
-	| "translate";
+	| "translate"
+	| "cloud";
 
 export type BackgroundTaskStatus =
 	| "queued"
@@ -323,6 +335,17 @@ export function cancelBackgroundTask(id: string): void {
 		status: "cancelled",
 		detail: i18n.t("app:tasks.cancelled"),
 	});
+}
+
+/**
+ * Drop one row outright (no terminal state, no dismissal window). Used when
+ * the row's scope leaves the window, e.g. a foreign vault's sync row when
+ * another vault is opened.
+ */
+export function removeBackgroundTask(id: string): void {
+	if (!store().tasks.some((t) => t.id === id)) return;
+	const tasks = store().tasks.filter((t) => t.id !== id);
+	setStore({ ...store(), tasks });
 }
 
 export function registerBackgroundTaskCancelHandler(
