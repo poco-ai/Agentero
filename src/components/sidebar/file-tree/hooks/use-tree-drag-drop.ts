@@ -21,8 +21,11 @@ import { notifyError } from "@/lib/core/notify";
 import { dirnameOf } from "@/lib/core/path";
 import {
 	beginVaultFileDrag,
+	clearVaultFileDragPaths,
 	endVaultFileDrag,
 	VAULT_FILE_DRAG_TYPE,
+	vaultFileDragGeneration,
+	vaultFileDragPaths,
 } from "@/lib/core/vault-file-drag";
 import { isPaperAssetPath, isPaperDirectory } from "@/lib/paper";
 import {
@@ -50,6 +53,7 @@ export function useTreeDragDrop({
 	createDraft,
 	renameDraft,
 	pathsForAction,
+	containerRef,
 	onDropMove,
 	onDropLocalPdfs,
 }: {
@@ -58,6 +62,7 @@ export function useTreeDragDrop({
 	createDraft: TreeCreateDraft | null;
 	renameDraft?: TreeRenameDraft | null;
 	pathsForAction: (path: string) => string[];
+	containerRef: { current: HTMLElement | null };
 	onDropMove?: (paths: string[], targetPath: string) => void;
 	onDropLocalPdfs?: (
 		items: Array<{ path: string; sourceName: string }>,
@@ -67,17 +72,8 @@ export function useTreeDragDrop({
 	const { t } = useTranslation("sidebar");
 	const [dragging, setDragging] = useState<string[] | null>(null);
 	const [dropTarget, setDropTarget] = useState<string | null>(null);
-	const draggingRef = useRef<string[] | null>(null);
-	const moveClaimedRef = useRef(false);
+	const moveClaimedGenerationRef = useRef(-1);
 	const nativeDropPathsRef = useRef<string[]>([]);
-	/**
-	 * macOS delivers the native drop *after* DOM `dragend`, which clears
-	 * `dragging`. Keep the paths alive briefly past dragend so that late drop
-	 * can still complete the move.
-	 */
-	const dragPathsRef = useRef<string[] | null>(null);
-	const dragPathsExpireRef = useRef(0);
-	draggingRef.current = dragging;
 
 	/** Org folder under papers/ (not a paper unit, not virtual). */
 	const isPapersOrgFolder = useCallback(
@@ -108,17 +104,6 @@ export function useTreeDragDrop({
 		[byPath],
 	);
 
-	/** Dragged paths, including the brief window after DOM `dragend`. */
-	const liveDragPaths = useCallback((): string[] | null => {
-		const live = draggingRef.current;
-		if (live?.length) return live;
-		const retained = dragPathsRef.current;
-		if (retained?.length && Date.now() < dragPathsExpireRef.current) {
-			return retained;
-		}
-		return null;
-	}, []);
-
 	const handleRowDragStart = useCallback(
 		(path: string, e: ReactDragEvent) => {
 			if (createDraft || renameDraft || isVirtualTreePath(path)) {
@@ -126,11 +111,8 @@ export function useTreeDragDrop({
 				return;
 			}
 			const paths = pathsForAction(path);
-			moveClaimedRef.current = false;
-			dragPathsRef.current = paths;
-			dragPathsExpireRef.current = Number.POSITIVE_INFINITY;
 			setDragging(paths);
-			beginVaultFileDrag();
+			beginVaultFileDrag(paths);
 			e.dataTransfer.effectAllowed = "move";
 			try {
 				e.dataTransfer.setData(VAULT_FILE_DRAG_TYPE, paths.join("\n"));
@@ -163,8 +145,11 @@ export function useTreeDragDrop({
 
 	const handleRowDragOver = useCallback(
 		(path: string, e: ReactDragEvent) => {
+			// The drag may have started on a Library card; the shared session
+			// carries those paths while local `dragging` stays null.
+			const activeDrag = dragging ?? vaultFileDragPaths();
 			// Internal vault move takes priority while a tree drag is active.
-			if (dragging && canDrop(path, dragging)) {
+			if (activeDrag?.length && canDrop(path, activeDrag)) {
 				e.preventDefault();
 				e.dataTransfer.dropEffect = "move";
 				const highlightPath = dropDirFor(path);
@@ -175,7 +160,7 @@ export function useTreeDragDrop({
 			}
 			// OS PDF → import parent (only when not mid vault-move).
 			if (
-				!dragging &&
+				!activeDrag?.length &&
 				onDropLocalPdfs &&
 				dataTransferHasFiles(e.dataTransfer) &&
 				isPapersOrgFolder(path)
@@ -200,10 +185,10 @@ export function useTreeDragDrop({
 
 	const finishVaultMove = useCallback(
 		(paths: string[], targetPath: string) => {
-			if (moveClaimedRef.current) return;
-			moveClaimedRef.current = true;
-			dragPathsRef.current = null;
-			dragPathsExpireRef.current = 0;
+			const generation = vaultFileDragGeneration();
+			if (moveClaimedGenerationRef.current === generation) return;
+			moveClaimedGenerationRef.current = generation;
+			clearVaultFileDragPaths();
 			setDragging(null);
 			setDropTarget(null);
 			endVaultFileDrag();
@@ -219,10 +204,13 @@ export function useTreeDragDrop({
 
 	const handleRowDrop = useCallback(
 		(path: string, e: ReactDragEvent) => {
-			const vaultMovePaths = dragging;
 			const markedVault = dataTransferTypes(e.dataTransfer).includes(
 				VAULT_FILE_DRAG_TYPE,
 			);
+			// Read the shared session first: the drag may have started on a
+			// Library card, so local `dragging` state knows nothing about it.
+			const vaultMovePaths =
+				vaultFileDragPaths() ?? (dragging?.length ? dragging : null);
 			if (vaultMovePaths || markedVault) {
 				e.preventDefault();
 				const paths =
@@ -283,8 +271,10 @@ export function useTreeDragDrop({
 	/** Innermost tree row under a native drag position, if any. */
 	const rowPathAtPoint = useCallback(
 		(position: { x: number; y: number }): string | null => {
+			const container = containerRef.current;
+			if (!container) return null;
 			let targetPath: string | null = null;
-			for (const row of document.querySelectorAll("[data-path]")) {
+			for (const row of container.querySelectorAll("[data-path]")) {
 				if (!(row instanceof HTMLElement)) continue;
 				if (!isPhysicalPointInRect(position, row.getBoundingClientRect())) {
 					continue;
@@ -294,7 +284,7 @@ export function useTreeDragDrop({
 			}
 			return targetPath;
 		},
-		[],
+		[containerRef],
 	);
 
 	/**
@@ -306,7 +296,7 @@ export function useTreeDragDrop({
 	 */
 	useEffect(() => {
 		return subscribeTauriFileDrop((payload) => {
-			const vaultPaths = liveDragPaths();
+			const vaultPaths = vaultFileDragPaths();
 			if (vaultPaths?.length) {
 				if (payload.type === "leave") {
 					nativeDropPathsRef.current = [];
@@ -376,18 +366,12 @@ export function useTreeDragDrop({
 		rowPathAtPoint,
 		canDrop,
 		dropDirFor,
-		liveDragPaths,
 		onDropLocalPdfs,
 		isPapersOrgFolder,
 		relPathForNode,
 	]);
 
 	const handleRowDragEnd = useCallback(() => {
-		// WebKit fires this source-side event *before* wry delivers the native
-		// drop, so keep the paths alive long enough for that drop to land.
-		if (!moveClaimedRef.current) {
-			dragPathsExpireRef.current = Date.now() + 1000;
-		}
 		setDragging(null);
 		setDropTarget(null);
 		endVaultFileDrag();

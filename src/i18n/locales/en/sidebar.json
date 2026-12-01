@@ -133,6 +133,8 @@
 		"cardView": "Card view",
 		"cardActions": "More actions for {{title}}",
 		"folderPath": "Library folder path",
+		"dragToAncestor": "Drag to a parent folder to move",
+		"dropOnAncestor": "Drop to move to {{name}}",
 		"folderName": "Folder name",
 		"folders": "Folders",
 		"papers": "Papers",
@@ -195,6 +197,19 @@
 			"busy": "Copying…",
 			"copied": "Copied {{count}} paper(s) to {{folder}}",
 			"failed": "{{count}} paper(s) could not be copied"
+		},
+		"move": {
+			"action": "Move to folder…",
+			"title": "Move {{count}} paper(s) to a folder",
+			"confirm": "Move",
+			"busy": "Moving…"
+		},
+		"undo": {
+			"action": "Undo",
+			"shortcut": "⌘Z",
+			"dismiss": "Dismiss",
+			"moved": "Moved {{count}} paper(s) to {{folder}}",
+			"deleted": "Deleted {{count}} item(s)"
 		},
 		"selection": {
 			"selectRow": "Select {{title}}",

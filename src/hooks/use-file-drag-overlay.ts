@@ -18,7 +18,7 @@ import {
 	dataTransferLooksLikeOsFiles,
 	dataTransferLooksLikeVaultMove,
 } from "@/lib/core/file-accept";
-import { isVaultFileDragActive } from "@/lib/core/vault-file-drag";
+import { isVaultFileDragRecent } from "@/lib/core/vault-file-drag";
 
 export type FileDragOverlayOptions = {
 	/** DataTransfer predicate gating the highlight (PDF / image / …). */
@@ -64,7 +64,7 @@ export function useFileDragOverlay({
 	useEffect(() => {
 		const onDragOver = (event: DragEvent) => {
 			if (
-				isVaultFileDragActive() ||
+				isVaultFileDragRecent() ||
 				dataTransferLooksLikeVaultMove(event.dataTransfer)
 			) {
 				setIsDragOver(false);
@@ -102,7 +102,7 @@ export function useFileDragOverlay({
 
 	useEffect(() => {
 		return subscribeTauriFileDrop((payload) => {
-			if (isVaultFileDragActive()) {
+			if (isVaultFileDragRecent()) {
 				setIsDragOver(false);
 				return false;
 			}

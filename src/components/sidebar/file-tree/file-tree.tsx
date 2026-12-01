@@ -334,6 +334,7 @@ export const FileTree = memo(
 			createDraft,
 			renameDraft,
 			pathsForAction: selection.pathsForAction,
+			containerRef,
 			onDropMove,
 			onDropLocalPdfs,
 		});

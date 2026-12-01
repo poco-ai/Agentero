@@ -3,18 +3,28 @@
  * are selected; overlays the bottom of the view (no layout shift, so a
  * marquee drag never moves rows under the pointer).
  */
-import { MessageSquarePlus, Trash2, XIcon } from "lucide-react";
+import {
+	Copy,
+	FolderInput,
+	MessageSquarePlus,
+	Trash2,
+	XIcon,
+} from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { SelectionPill } from "@/components/ui/selection-pill";
 
 export function LibrarySelectionBar({
 	count,
 	onAddToChat,
+	onCopy,
+	onMove,
 	onDelete,
 	onClear,
 }: {
 	count: number;
 	onAddToChat: () => void;
+	onCopy?: () => void;
+	onMove?: () => void;
 	onDelete: () => void;
 	onClear: () => void;
 }) {
@@ -33,6 +43,26 @@ export function LibrarySelectionBar({
 						icon: <MessageSquarePlus className="size-3.5" />,
 						onSelect: onAddToChat,
 					},
+					...(onCopy
+						? [
+								{
+									id: "copy",
+									label: t("papersLibrary.copy.action"),
+									icon: <Copy className="size-3.5" />,
+									onSelect: onCopy,
+								},
+							]
+						: []),
+					...(onMove
+						? [
+								{
+									id: "move",
+									label: t("papersLibrary.move.action"),
+									icon: <FolderInput className="size-3.5" />,
+									onSelect: onMove,
+								},
+							]
+						: []),
 					{
 						id: "delete",
 						label: t("papersLibrary.selection.delete", { count }),

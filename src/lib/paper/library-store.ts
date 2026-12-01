@@ -42,6 +42,11 @@ type LibraryStore = {
 	citingScanDraft: CitingScanResult | null;
 	/** Bump to force RecycleBinView reload after Empty Recycle Bin. */
 	trashReloadSignal: number;
+	/**
+	 * Last trash batch from a Library delete: lets the undo pill restore the
+	 * exact items even when the recycle bin holds older batches too.
+	 */
+	lastTrashBatch: { vaultPath: string; batchId: string } | null;
 	/** Catalog rows by vault-relative path (for read action / is_read). */
 	paperMetaByRelPath: Map<string, PaperMetadata>;
 };
@@ -65,6 +70,7 @@ export const libraryStore = createStore<LibraryStore>(() => ({
 	editMetaDraft: null,
 	citingScanDraft: null,
 	trashReloadSignal: 0,
+	lastTrashBatch: null,
 	paperMetaByRelPath: new Map(),
 }));
 
@@ -166,6 +172,13 @@ export function bumpTrashReloadSignal(): void {
 	libraryStore.setState((s) => ({
 		trashReloadSignal: s.trashReloadSignal + 1,
 	}));
+}
+
+/** Remember the trash batch a Library delete produced (for one-step undo). */
+export function setLastTrashBatch(
+	batch: { vaultPath: string; batchId: string } | null,
+): void {
+	libraryStore.setState({ lastTrashBatch: batch });
 }
 
 export async function refreshLibrary(): Promise<void> {

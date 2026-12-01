@@ -8,6 +8,7 @@ import {
 	BookOpen,
 	Copy,
 	Download,
+	FolderInput,
 	FolderOpen,
 	Loader2,
 	MessageSquarePlus,
@@ -110,6 +111,8 @@ export type LibraryRowMenuProps = {
 	onAddToChat: (papers: PaperLibraryRow[]) => void;
 	/** Open the "copy to folder" dialog for these papers. */
 	onCopyPapers: (papers: PaperLibraryRow[]) => void;
+	/** Open the "move to folder" dialog; absent on remote vaults. */
+	onMovePapers?: (papers: PaperLibraryRow[]) => void;
 	onDeletePapers: (papers: PaperLibraryRow[]) => void;
 	onClearSelection: () => void;
 	/** Right-click preparation: select the row unless it is already selected. */
@@ -238,6 +241,7 @@ export function LibraryPaperMenuItems({
 		onRefreshMetadata,
 		onAddToChat,
 		onCopyPapers,
+		onMovePapers,
 		onDeletePapers,
 		onClearSelection,
 		t,
@@ -269,6 +273,12 @@ export function LibraryPaperMenuItems({
 					<Copy className="size-3.5" />
 					{t("papersLibrary.copy.action")}
 				</Item>
+				{onMovePapers ? (
+					<Item onSelect={() => onMovePapers(selectedPapers)}>
+						<FolderInput className="size-3.5" />
+						{t("papersLibrary.move.action")}
+					</Item>
+				) : null}
 				{canEditMeta && missing.length > 0 ? (
 					<Item
 						onSelect={() => {
@@ -346,6 +356,12 @@ export function LibraryPaperMenuItems({
 						<Copy className="size-3.5" />
 						{t("papersLibrary.copy.action")}
 					</Item>
+					{onMovePapers ? (
+						<Item onSelect={() => onMovePapers([p])}>
+							<FolderInput className="size-3.5" />
+							{t("papersLibrary.move.action")}
+						</Item>
+					) : null}
 					{canEditMeta ? (
 						<Item
 							onSelect={() => {

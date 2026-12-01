@@ -28,7 +28,10 @@ import {
 	hasImageExtension,
 } from "@/lib/core/file-accept";
 import { notifyError } from "@/lib/core/notify";
-import { isVaultFileDragActive } from "@/lib/core/vault-file-drag";
+import {
+	isVaultFileDragActive,
+	isVaultFileDragRecent,
+} from "@/lib/core/vault-file-drag";
 
 export const ComposerDropTarget = forwardRef<
 	HTMLDivElement,
@@ -109,7 +112,7 @@ export const ComposerDropTarget = forwardRef<
 	useEffect(() => {
 		return subscribeTauriFileDrop((payload) => {
 			if (payload.type !== "drop") return;
-			if (isVaultFileDragActive()) return;
+			if (isVaultFileDragRecent()) return;
 			const imagePaths = payload.paths.filter((path) =>
 				hasImageExtension(path),
 			);

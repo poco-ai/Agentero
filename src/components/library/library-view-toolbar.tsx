@@ -1,7 +1,7 @@
 import { LayoutGrid, LibraryBig, Search, Table2 } from "lucide-react";
 import { Fragment, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { libraryBreadcrumbs } from "@/components/library/library-folders";
+import type { LibraryCardDrag } from "@/components/library/hooks/use-library-card-drag";
 import {
 	Breadcrumb,
 	BreadcrumbItem,
@@ -26,37 +26,45 @@ const viewModes = [
 export function LibraryViewToolbar({
 	mode,
 	onModeChange,
-	scopePath,
+	crumbs,
 	onNavigateFolder,
+	drag,
 	query,
 	onSearch,
 	children,
 }: {
 	mode: LibraryViewMode;
 	onModeChange: (mode: LibraryViewMode) => void;
-	scopePath: string | null;
+	crumbs: { name: string; path: string | null }[];
 	onNavigateFolder?: (path: string | null) => void;
+	drag?: LibraryCardDrag;
 	query: string;
 	onSearch?: (query: string) => void;
 	children?: ReactNode;
 }) {
 	const { t } = useTranslation("sidebar");
-	const crumbs = [
-		{ name: t("papersLibrary.title"), path: null },
-		...libraryBreadcrumbs(scopePath),
-	];
+	const targets = crumbs.map((crumb, index) => ({
+		...crumb,
+		dropProps:
+			index < crumbs.length - 1
+				? drag?.dropTargetProps(crumb.path ?? "papers")
+				: undefined,
+	}));
 	return (
-		<div className="flex min-w-0 shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-border/50 border-b px-3 py-1.5">
+		<div
+			data-library-toolbar
+			className="flex min-w-0 shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-border/50 border-b px-3 py-1.5"
+		>
 			<Breadcrumb
 				aria-label={t("papersLibrary.folderPath")}
 				className="min-w-0 flex-1 basis-36 overflow-x-auto [scrollbar-width:none]"
 			>
 				<BreadcrumbList className="w-max flex-nowrap gap-1">
-					{crumbs.map(({ name, path }, index) => (
+					{targets.map(({ name, path, dropProps }, index) => (
 						<Fragment key={path ?? "root"}>
 							{index > 0 ? <BreadcrumbSeparator className="shrink-0" /> : null}
 							<BreadcrumbItem>
-								{index === crumbs.length - 1 ? (
+								{index === targets.length - 1 ? (
 									<BreadcrumbPage className={crumbClass}>
 										{index === 0 ? (
 											<LibraryBig className="size-3.5" aria-hidden />
@@ -70,9 +78,18 @@ export function LibraryViewToolbar({
 										type="button"
 										variant="ghost"
 										size="sm"
-										className={crumbClass}
+										className={cn(
+											crumbClass,
+											"data-[drop-ready]:bg-primary/12 data-[drop-active]:bg-primary data-[drop-active]:text-primary-foreground data-[drop-active]:shadow-xs motion-safe:duration-(--motion-duration-fast) motion-safe:ease-(--motion-ease-out) motion-reduce:transition-none",
+										)}
 										title={name}
 										onClick={() => onNavigateFolder?.(path)}
+										data-drop-ready={
+											(drag?.isDraggingPaper &&
+												!dropProps?.["data-drop-active"]) ||
+											undefined
+										}
+										{...dropProps}
 									>
 										{index === 0 ? (
 											<LibraryBig className="size-3.5" aria-hidden />

@@ -5,7 +5,7 @@ import {
 } from "@/lib/agent/tauri-file-drop";
 import { errorText } from "@/lib/core/error";
 import { notifyError } from "@/lib/core/notify";
-import { isVaultFileDragActive } from "@/lib/core/vault-file-drag";
+import { isVaultFileDragRecent } from "@/lib/core/vault-file-drag";
 import { dropLocalPdfs } from "@/lib/paper/import-actions";
 import { currentLookupParentDir } from "@/lib/paper/library-actions";
 import {
@@ -71,7 +71,7 @@ export function useExternalFileDrop(): void {
 			(payload) => {
 				if (
 					payload.type !== "drop" ||
-					isVaultFileDragActive() ||
+					isVaultFileDragRecent() ||
 					nativeDropIsOverLibrary(payload.position)
 				) {
 					return false;

@@ -133,6 +133,8 @@
 		"cardView": "卡片视图",
 		"cardActions": "{{title}}的更多操作",
 		"folderPath": "论文库目录路径",
+		"dragToAncestor": "拖到上级路径即可移动",
+		"dropOnAncestor": "松手移到「{{name}}」",
 		"folderName": "文件夹名称",
 		"folders": "文件夹",
 		"papers": "论文",
@@ -194,6 +196,19 @@
 			"busy": "正在复制…",
 			"copied": "已复制 {{count}} 篇到 {{folder}}",
 			"failed": "{{count}} 篇复制失败"
+		},
+		"move": {
+			"action": "移动到文件夹…",
+			"title": "移动 {{count}} 篇到文件夹",
+			"confirm": "移动",
+			"busy": "正在移动…"
+		},
+		"undo": {
+			"action": "撤销",
+			"shortcut": "⌘Z",
+			"dismiss": "关闭",
+			"moved": "已移动 {{count}} 篇到 {{folder}}",
+			"deleted": "已删除 {{count}} 项"
 		},
 		"selection": {
 			"selectRow": "选择{{title}}",

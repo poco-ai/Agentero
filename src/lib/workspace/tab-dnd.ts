@@ -1,4 +1,12 @@
-import { dataTransferLooksLikeVaultMove } from "@/lib/core/file-accept";
+import {
+	dataTransferLooksLikeVaultMove,
+	dataTransferTypes,
+} from "@/lib/core/file-accept";
+import {
+	LIBRARY_CARD_DRAG_TYPE,
+	vaultFileDragPaths,
+	vaultFileDragPurpose,
+} from "@/lib/core/vault-file-drag";
 
 /**
  * Vault-relative or absolute paths from a file-tree drag (`text/plain`, one path per line).
@@ -27,5 +35,12 @@ export function readDraggedVaultPaths(dt: DataTransfer | null): string[] {
  * consulted here.
  */
 export function isSplitDragPayload(dt: DataTransfer | null): boolean {
+	// Card drags move papers between folders; they never split the workspace.
+	if (
+		dataTransferTypes(dt).includes(LIBRARY_CARD_DRAG_TYPE) ||
+		(vaultFileDragPurpose() === "library-card" && vaultFileDragPaths())
+	) {
+		return false;
+	}
 	return dataTransferLooksLikeVaultMove(dt);
 }
