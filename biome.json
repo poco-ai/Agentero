@@ -14,7 +14,7 @@
 			"!dist",
 			"!tmp",
 			"!overrides",
-			"!docs/google*.html",
+			"!docs",
 			"!target",
 			"!agentero",
 			"!src/lib/writing/templates/vendor",
