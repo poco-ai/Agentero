@@ -447,6 +447,7 @@ export function openTab(
 	path: string,
 	opts?: {
 		preferMode?: CenterViewMode;
+		inactive?: boolean;
 		/** Place relative to an existing panel (file-tree drop / NOTES). */
 		placement?: OpenPlacement;
 		/** Skip default paper→NOTES companion open. */
@@ -463,6 +464,7 @@ export function openTab(
 ): void {
 	const existing = findCanonicalTab(getTabs(), path);
 	if (existing) {
+		if (opts?.inactive) return;
 		const id = existing.id;
 		// Sync paper + NOTES tabs when re-opening an already-mounted paper.
 		if (
@@ -488,7 +490,7 @@ export function openTab(
 		return;
 	}
 
-	const replaceId = opts?.replaceNotesPaneId ?? null;
+	const replaceId = opts?.inactive ? null : (opts?.replaceNotesPaneId ?? null);
 	const candidate =
 		replaceId != null
 			? (getTabs().find((t) => t.id === replaceId) ?? null)
@@ -526,10 +528,12 @@ export function openTab(
 
 	const resources = loadPlaceholderResources(insertedId, path);
 	setTabs(nextTabs);
-	cacheActiveTabBeforeDock(insertedId);
+	if (!opts?.inactive) cacheActiveTabBeforeDock(insertedId);
 	if (replaced) {
 		dockHandle()?.remapPanel(replaced.id, placeholder);
 		dockHandle()?.activatePanel(insertedId);
+	} else if (opts?.inactive) {
+		dockHandle()?.openPanel(placeholder, initialPlacement, { inactive: true });
 	} else {
 		dockHandle()?.openPanel(placeholder, initialPlacement);
 	}
@@ -553,6 +557,7 @@ export function openTab(
 
 		// Paper default: NOTES in the notes column (or first-time right split).
 		const wantDefaultNotes =
+			!opts?.inactive &&
 			!opts?.skipDefaultNotes &&
 			!opts?.placement &&
 			res.kind === "paper" &&
@@ -579,11 +584,13 @@ export function openTab(
 					timestamp: Date.now(),
 				});
 			}
-			notePaperFocus(
-				res.kind === "paper" && (res.mode === "pdf" || res.mode === "html")
-					? path
-					: null,
-			);
+			if (!opts?.inactive || getActiveTabId() === insertedId) {
+				notePaperFocus(
+					res.kind === "paper" && (res.mode === "pdf" || res.mode === "html")
+						? path
+						: null,
+				);
+			}
 		}
 	})();
 }

@@ -56,6 +56,10 @@ import {
 	type TabContextMenuOptions,
 } from "@/components/workspace/tab-context-menu";
 import { AgenteroTabGroupChip } from "@/components/workspace/tab-group-chip";
+import {
+	PaperDropTab,
+	WorkspacePaperDrag,
+} from "@/components/workspace/workspace-paper-drag";
 import { errorText } from "@/lib/core/error";
 import { notifyError } from "@/lib/core/notify";
 import { displayPath } from "@/lib/core/path";
@@ -1208,33 +1212,36 @@ export const DockWorkspace = memo(
 						className,
 					)}
 				>
-					<DockviewReact
-						className="h-full w-full"
-						theme={agenteroDockTheme}
-						components={components}
-						tabComponents={tabComponents}
-						defaultTabComponent={WorkspaceTab}
-						disableFloatingGroups
-						// Tauri WKWebView: HTML5 DnD is unreliable; pointer covers mouse+touch.
-						// Floating/popout already disabled — no cross-window HTML5 drag needed.
-						dndStrategy="pointer"
-						// Floating selection overlays sit against the tab strip; freeze
-						// tab/group drag while one is open so a stray drag cannot split (#608).
-						disableDnd={selectionOverlayActive}
-						dndEdges={{ size: { value: 24, type: "pixels" } }}
-						dropOverlayModel={resolveDropOverlayModel}
-						// Within-group tabs + between groups + Ctrl+M keyboard dock.
-						// Orthogonal to App ⌥⌘←/→ which cycles all panels by visual order.
-						keyboardNavigation
-						tabGroupAccent="palette"
-						tabGroupColors={tabGroupColors}
-						tabGroupChipComponent={AgenteroTabGroupChip}
-						getTabContextMenuItems={getTabContextMenuItems}
-						getTabGroupChipContextMenuItems={getTabGroupChipContextMenuItems}
-						onReady={onReady}
-						onWillDrop={handleWillDrop}
-						onDidDrop={handleExternalDrop}
-					/>
+					<WorkspacePaperDrag workspaceRef={workspaceRootRef}>
+						<DockviewReact
+							className="h-full w-full"
+							theme={agenteroDockTheme}
+							components={components}
+							tabComponents={tabComponents}
+							defaultTabComponent={WorkspaceTab}
+							disableFloatingGroups
+							// Tauri WKWebView: HTML5 DnD is unreliable; pointer covers mouse+touch.
+							// Floating/popout already disabled — no cross-window HTML5 drag needed.
+							dndStrategy="pointer"
+							// Floating selection overlays sit against the tab strip; freeze
+							// tab/group drag while one is open so a stray drag cannot split (#608).
+							disableDnd={selectionOverlayActive}
+							dndEdges={{ size: { value: 24, type: "pixels" } }}
+							dropOverlayModel={resolveDropOverlayModel}
+							// Within-group tabs + between groups + Ctrl+M keyboard dock.
+							// Orthogonal to App ⌥⌘←/→ which cycles all panels by visual order.
+							keyboardNavigation
+							tabGroupAccent="palette"
+							tabGroupColors={tabGroupColors}
+							tabGroupChipComponent={AgenteroTabGroupChip}
+							leftHeaderActionsComponent={PaperDropTab}
+							getTabContextMenuItems={getTabContextMenuItems}
+							getTabGroupChipContextMenuItems={getTabGroupChipContextMenuItems}
+							onReady={onReady}
+							onWillDrop={handleWillDrop}
+							onDidDrop={handleExternalDrop}
+						/>
+					</WorkspacePaperDrag>
 				</div>
 			</WorkspaceContext.Provider>
 		);
