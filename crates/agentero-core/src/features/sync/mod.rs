@@ -16,6 +16,7 @@
 pub const SYNC_NO_CONDITIONAL_WRITES: &str = "sync_no_conditional_writes";
 
 mod agentero;
+pub use agentero::{list_vaults, CloudVaultRef};
 pub mod config;
 pub mod engine;
 pub mod git;

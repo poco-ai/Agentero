@@ -92,6 +92,19 @@ pub fn ensure_vault_id(vault: &Path) -> Result<String, AppError> {
     Ok(identity.id)
 }
 
+/// Current vault UUID without creating one: unlike [`ensure_vault_id`] this
+/// never writes, so the settings pane can mark the already-linked cloud vault
+/// on a fresh vault that has not synced yet.
+pub fn read_vault_id(vault: &Path) -> Option<String> {
+    read_json::<VaultIdentity>(&identity_path(vault))
+        .ok()
+        .flatten()
+        .and_then(|identity| {
+            let id = identity.id.trim().to_string();
+            (!id.is_empty()).then_some(id)
+        })
+}
+
 /// Adopt a remote store's vault id (first join of an existing remote).
 pub fn set_vault_id(vault: &Path, id: &str) -> Result<(), AppError> {
     write_json(
@@ -299,6 +312,37 @@ pub fn clear_pushed(vault: &Path) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn read_vault_id_never_creates_the_identity_file() {
+        let vault =
+            std::env::temp_dir().join(format!("agentero-sync-readid-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(&vault).unwrap();
+
+        // Absent identity stays absent: listing cloud vaults on a fresh vault
+        // must not lazily adopt one.
+        assert!(read_vault_id(&vault).is_none());
+        assert!(!identity_path(&vault).exists());
+
+        ensure_vault_id(&vault).unwrap();
+        assert_eq!(
+            read_vault_id(&vault).expect("id"),
+            ensure_vault_id(&vault).unwrap()
+        );
+
+        // A blank id is treated as absent rather than offered as a pairing key.
+        write_json(
+            &identity_path(&vault),
+            &VaultIdentity {
+                id: "  ".into(),
+                created_at: "unused".into(),
+            },
+        )
+        .unwrap();
+        assert!(read_vault_id(&vault).is_none());
+
+        let _ = fs::remove_dir_all(&vault);
+    }
 
     #[test]
     fn pushed_log_appends_dedupes_and_is_scoped_to_one_store() {

@@ -295,3 +295,49 @@ export function syncCloudUsage(
 		commands.syncCloudUsage({ subject, orgId: orgId ?? null }),
 	);
 }
+
+/** One vault already registered under the signed-in subject. */
+export type SyncCloudVault = {
+	/** Server row id (web browsing); pairing uses `vaultId`. */
+	id: string;
+	/** Pairing key: the client-side `.agentero/vault.json` UUID. */
+	vaultId: string;
+	name: string;
+	updatedAt: string;
+	/** True when the listed local vault's identity already pairs with it. */
+	matched: boolean;
+};
+
+/** Cloud vaults of the signed-in subject; empty when not signed in. */
+export function syncListCloudVaults(
+	vaultPath: string,
+	subject: "user" | "organization",
+	orgId?: string,
+): Promise<SyncCloudVault[]> {
+	return callApiResult(() =>
+		commands.syncListCloudVaults({ vaultPath, subject, orgId: orgId ?? null }),
+	);
+}
+
+/**
+ * Rebind the local vault onto an existing cloud vault (adopt its identity,
+ * drop the previous binding and local sync state). Follow up with
+ * {@link syncNow} for the first merge pass.
+ */
+export async function syncJoinCloudVault(
+	vaultPath: string,
+	vaultId: string,
+	subject: "user" | "organization",
+	orgId?: string,
+): Promise<SyncStatus> {
+	return statusFromWire(
+		await callApiResult(() =>
+			commands.syncJoinCloudVault({
+				vaultPath,
+				vaultId,
+				subject,
+				orgId: orgId ?? null,
+			}),
+		),
+	);
+}

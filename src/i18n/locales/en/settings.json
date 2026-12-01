@@ -1280,7 +1280,18 @@
 		"scopePdf": "PDFs",
 		"scopeSource": "LaTeX sources",
 		"scopeAttachments": "Attachments",
-		"scopeTranslation": "Translations"
+		"scopeTranslation": "Translations",
+		"cloudVaults": "Cloud vaults",
+		"cloudVaultsRefresh": "Refresh cloud vaults",
+		"cloudVaultsEmpty": "No cloud vaults yet.",
+		"cloudVaultUpdated": "Updated {{time}}",
+		"cloudVaultMatched": "Linked",
+		"joinVault": "Link",
+		"joinVaultTitle": "Link this vault to \"{{name}}\"?",
+		"joinVaultBody": "Merges this vault with the cloud vault \"{{name}}\" into one: identical files align automatically; notes edited on both sides keep a conflict copy; files deleted locally but present in the cloud come back. The current cloud binding (if any) is replaced; the previous cloud vault stays on the cloud.",
+		"joinConfirm": "Link and sync",
+		"downloadVault": "Download to this machine",
+		"downloadDialogTitle": "Choose a folder for the cloud vault"
 	},
 	"cloudSync": {
 		"title": "Cloud sync",

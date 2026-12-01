@@ -732,6 +732,19 @@ export const commands = {
 	 */
 	syncCloudUsage: (args: SyncCloudUsageArgs) => typedError<ApiResult<SyncCloudUsage>, string>(__TAURI_INVOKE("sync_cloud_usage", { args })),
 	/**
+	 *  Cloud vaults already registered under the signed-in subject, so the
+	 *  settings pane can offer linking or downloading one. Unsigned in → empty.
+	 */
+	syncListCloudVaults: (args: SyncCloudVaultsArgs) => typedError<ApiResult<SyncCloudVault[]>, string>(__TAURI_INVOKE("sync_list_cloud_vaults", { args })),
+	/**
+	 *  Rebind a local vault onto an existing cloud vault: adopt its identity,
+	 *  drop the previous binding and local sync state, then persist the binding.
+	 *  The first merge pass is the caller's `sync_now` (same engine semantics as
+	 *  any other vault: identical files align, divergent notes keep conflict
+	 *  copies, files deleted locally but present remotely come back).
+	 */
+	syncJoinCloudVault: (args: SyncJoinCloudVaultArgs) => typedError<ApiResult<SyncStatus_Serialize>, string>(__TAURI_INVOKE("sync_join_cloud_vault", { args })),
+	/**
 	 *  Start (or restart) watching `vault_path` for this window. Emits
 	 *  `vault:file-changed` to this window when files change on disk.
 	 */
@@ -6145,6 +6158,27 @@ export type SyncCloudUsageArgs = {
 	orgId: string | null,
 };
 
+export type SyncCloudVault = {
+	id: string,
+	/**  Pairing key: the client-side `.agentero/vault.json` UUID. */
+	vaultId: string,
+	name: string,
+	updatedAt: string,
+	/**
+	 *  True when the listed local vault's identity already pairs with this
+	 *  cloud vault (it is the entry `sync_now` would talk to).
+	 */
+	matched: boolean,
+};
+
+export type SyncCloudVaultsArgs = {
+	/**  Local vault whose identity marks the matching entry (optional). */
+	vaultPath?: string | null,
+	/**  `user` or `organization`. */
+	subject: string,
+	orgId: string | null,
+};
+
 export type SyncConfigureArgs = SyncConfigureArgs_Serialize | SyncConfigureArgs_Deserialize;
 
 export type SyncConfigureArgs_Deserialize = {
@@ -6175,6 +6209,15 @@ export type SyncConflict = {
 	paperPath: string,
 	title: string,
 	reason: string,
+};
+
+export type SyncJoinCloudVaultArgs = {
+	vaultPath: string,
+	/**  Pairing key from `sync_list_cloud_vaults` (`vaultId` of the entry). */
+	vaultId: string,
+	/**  `user` or `organization`. */
+	subject: string,
+	orgId: string | null,
 };
 
 /**

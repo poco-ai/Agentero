@@ -256,6 +256,8 @@ pub fn attach_handlers(builder: tauri::Builder<tauri::Wry>) -> tauri::Builder<ta
             crate::integration::sync::commands::sync_overwrite,
             crate::integration::sync::commands::sync_scope_sizes,
             crate::integration::sync::commands::sync_cloud_usage,
+            crate::integration::sync::commands::sync_list_cloud_vaults,
+            crate::integration::sync::commands::sync_join_cloud_vault,
             crate::features::vault::watcher::commands::fs_watch_start,
             crate::features::vault::watcher::commands::fs_watch_stop,
             crate::integration::word::word_get_status,
