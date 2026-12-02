@@ -7,10 +7,13 @@
  * paper metadata. Disabled systems sit below in canonical order.
  */
 import { Check, GripVertical, RotateCcw } from "lucide-react";
+import { ContextMenu } from "radix-ui";
 import {
+	Fragment,
 	type KeyboardEvent,
 	type PointerEvent as ReactPointerEvent,
 	useEffect,
+	useLayoutEffect,
 	useMemo,
 	useRef,
 	useState,
@@ -38,10 +41,12 @@ export function EasyScholarRanksList({
 	ranks,
 	onChange,
 	maxListHeightClass = "max-h-64",
+	inContextMenu = false,
 }: {
 	ranks: readonly EasyScholarRankId[];
 	onChange: (next: EasyScholarRankId[]) => void;
 	maxListHeightClass?: string;
+	inContextMenu?: boolean;
 }) {
 	const { t } = useTranslation("settings");
 	const selected = useMemo(() => new Set(ranks), [ranks]);
@@ -52,7 +57,8 @@ export function EasyScholarRanksList({
 	const isDefault = isDefaultEasyScholarRanks(ranks);
 
 	const [dragState, setDragState] = useState<DragState | null>(null);
-	const itemRefs = useRef<Map<EasyScholarRankId, HTMLDivElement>>(new Map());
+	const itemRefs = useRef<Map<EasyScholarRankId, HTMLButtonElement>>(new Map());
+	const focusAfterChange = useRef<EasyScholarRankId | null>(null);
 	const didDragRef = useRef(false);
 	const cleanupDragRef = useRef<(() => void) | null>(null);
 	const ranksRef = useRef(ranks);
@@ -61,9 +67,24 @@ export function EasyScholarRanksList({
 	onChangeRef.current = onChange;
 
 	useEffect(() => () => cleanupDragRef.current?.(), []);
+	useLayoutEffect(() => {
+		const id = focusAfterChange.current;
+		focusAfterChange.current = null;
+		if (!id) return;
+		const row = itemRefs.current.get(id);
+		row?.focus({ preventScroll: true });
+		row?.scrollIntoView?.({ block: "nearest" });
+	});
+
+	const toggleRank = (id: EasyScholarRankId) => {
+		if (document.activeElement === itemRefs.current.get(id)) {
+			focusAfterChange.current = id;
+		}
+		onChange(toggleEasyScholarRank(ranks, id));
+	};
 
 	const startPointerDrag = (
-		e: ReactPointerEvent<HTMLDivElement>,
+		e: ReactPointerEvent<HTMLButtonElement>,
 		id: EasyScholarRankId,
 		fromIndex: number,
 	) => {
@@ -150,24 +171,35 @@ export function EasyScholarRanksList({
 		window.addEventListener("pointercancel", onCancel, true);
 	};
 
-	const handleKeyDown = (
-		e: KeyboardEvent<HTMLDivElement>,
+	const handleReorderKeyDown = (
+		e: KeyboardEvent<HTMLButtonElement>,
 		id: EasyScholarRankId,
 		index: number,
 	) => {
 		if (e.altKey && (e.key === "ArrowUp" || e.key === "ArrowDown")) {
-			const nextIndex = e.key === "ArrowUp" ? index - 1 : index + 1;
-			const targetId = ranks[nextIndex];
-			if (!targetId) return;
 			e.preventDefault();
-			onChange(reorderEasyScholarRanks(ranks, id, targetId));
-			return;
-		}
-		if (e.key === "Enter" || e.key === " ") {
-			e.preventDefault();
-			onChange(toggleEasyScholarRank(ranks, id));
+			const targetId = ranks[index + (e.key === "ArrowUp" ? -1 : 1)];
+			if (targetId) {
+				focusAfterChange.current = id;
+				onChange(reorderEasyScholarRanks(ranks, id, targetId));
+			}
 		}
 	};
+	const resetButton = (
+		<button
+			type="button"
+			className="flex w-full items-center gap-1.5 rounded-md px-1.5 py-1 text-muted-foreground text-xs hover:bg-muted/60 hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring focus-visible:ring-inset"
+			onClick={(e) => {
+				if (e.currentTarget === document.activeElement) {
+					focusAfterChange.current = DEFAULT_EASY_SCHOLAR_RANKS[0];
+				}
+				onChange([...DEFAULT_EASY_SCHOLAR_RANKS]);
+			}}
+		>
+			<RotateCcw className="size-3" aria-hidden />
+			{t("general.easyScholar.ranksReset")}
+		</button>
+	);
 
 	return (
 		<div>
@@ -182,7 +214,8 @@ export function EasyScholarRanksList({
 					maxListHeightClass,
 				)}
 			>
-				{ranks.map((id, index) => {
+				{[...ranks, ...disabledIds].map((id, index) => {
+					const checked = index < ranks.length;
 					const isDragging = dragState?.id === id;
 					const dropBefore =
 						dragState !== null &&
@@ -192,31 +225,41 @@ export function EasyScholarRanksList({
 						dragState !== null &&
 						dragState.overIndex === index &&
 						dragState.fromIndex < index;
-					return (
-						// biome-ignore lint/a11y/useSemanticElements: draggable sortable row combining handle and toggle
-						<div
-							key={id}
+					const button = (
+						<button
+							type="button"
 							ref={(el) => {
 								if (el) itemRefs.current.set(id, el);
 								else itemRefs.current.delete(id);
 							}}
-							role="button"
-							tabIndex={0}
-							aria-pressed={true}
+							aria-pressed={inContextMenu ? undefined : checked}
+							aria-keyshortcuts={
+								checked && ranks.length > 1
+									? "Alt+ArrowUp Alt+ArrowDown"
+									: undefined
+							}
 							className={cn(
 								"relative flex w-full cursor-pointer items-center gap-1.5 rounded-md px-1.5 py-1.5 text-left text-xs",
-								"bg-muted/50 hover:bg-muted/70 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring",
+								"focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring focus-visible:ring-inset",
+								checked ? "bg-muted/50 hover:bg-muted/70" : "hover:bg-muted/60",
 								isDragging && "opacity-45",
 							)}
-							onPointerDown={(e) => startPointerDrag(e, id, index)}
+							onPointerDown={
+								checked ? (e) => startPointerDrag(e, id, index) : undefined
+							}
 							onClick={(e) => {
-								if (didDragRef.current) return;
-								if ((e.target as HTMLElement).closest("[data-drag-handle]")) {
+								if (
+									didDragRef.current ||
+									(e.target as Element).closest("[data-drag-handle]")
+								) {
+									e.preventDefault();
 									return;
 								}
-								onChange(toggleEasyScholarRank(ranks, id));
+								if (!inContextMenu) toggleRank(id);
 							}}
-							onKeyDown={(e) => handleKeyDown(e, id, index)}
+							onKeyDown={
+								checked ? (e) => handleReorderKeyDown(e, id, index) : undefined
+							}
 						>
 							{dropBefore ? (
 								<span
@@ -230,63 +273,77 @@ export function EasyScholarRanksList({
 									aria-hidden
 								/>
 							) : null}
+							{checked ? (
+								<span
+									data-drag-handle
+									className={cn(
+										"flex size-4 shrink-0 items-center justify-center text-muted-foreground/60",
+										ranks.length > 1
+											? "cursor-grab hover:text-foreground active:cursor-grabbing"
+											: "opacity-30",
+									)}
+									aria-hidden
+								>
+									<GripVertical className="size-3.5" />
+								</span>
+							) : (
+								<span className="size-4 shrink-0" aria-hidden />
+							)}
 							<span
-								data-drag-handle
 								className={cn(
-									"flex size-4 shrink-0 items-center justify-center text-muted-foreground/60",
-									ranks.length > 1
-										? "cursor-grab hover:text-foreground active:cursor-grabbing"
-										: "opacity-30",
+									"flex size-4 shrink-0 items-center justify-center rounded-[4px] border",
+									checked
+										? "border-primary bg-primary text-primary-foreground"
+										: "border-muted-foreground/40",
 								)}
 								aria-hidden
 							>
-								<GripVertical className="size-3.5" />
+								{checked ? <Check className="size-3.5" /> : null}
 							</span>
 							<span
-								className="flex size-4 shrink-0 items-center justify-center rounded-[4px] border border-primary bg-primary text-primary-foreground"
-								aria-hidden
+								className={cn(
+									"min-w-0 flex-1 truncate",
+									!checked && "text-muted-foreground",
+								)}
 							>
-								<Check className="size-3.5" />
-							</span>
-							<span className="min-w-0 flex-1 truncate">
 								{t(`general.easyScholar.rankNames.${id}`)}
 							</span>
-						</div>
+						</button>
+					);
+					return (
+						<Fragment key={id}>
+							{index > 0 && index === ranks.length ? (
+								<div className="my-1 h-px bg-border/70" />
+							) : null}
+							{inContextMenu ? (
+								<ContextMenu.CheckboxItem
+									asChild
+									checked={checked}
+									onSelect={(event) => event.preventDefault()}
+									onCheckedChange={() => toggleRank(id)}
+								>
+									{button}
+								</ContextMenu.CheckboxItem>
+							) : (
+								button
+							)}
+						</Fragment>
 					);
 				})}
-				{ranks.length > 0 && disabledIds.length > 0 ? (
-					<div className="my-1 h-px bg-border/70" />
-				) : null}
-				{disabledIds.map((id) => (
-					<button
-						key={id}
-						type="button"
-						aria-pressed={false}
-						className="flex w-full cursor-pointer items-center gap-1.5 rounded-md px-1.5 py-1.5 text-left text-xs hover:bg-muted/60 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
-						onClick={() => onChange(toggleEasyScholarRank(ranks, id))}
-					>
-						<span className="size-4 shrink-0" aria-hidden />
-						<span
-							className="flex size-4 shrink-0 items-center justify-center rounded-[4px] border border-muted-foreground/40"
-							aria-hidden
-						/>
-						<span className="min-w-0 flex-1 truncate text-muted-foreground">
-							{t(`general.easyScholar.rankNames.${id}`)}
-						</span>
-					</button>
-				))}
 			</div>
 			{isDefault ? null : (
 				<>
 					<div className="my-1.5 h-px bg-border" />
-					<button
-						type="button"
-						className="flex w-full items-center gap-1.5 rounded-md px-1.5 py-1 text-muted-foreground text-xs hover:bg-muted/60 hover:text-foreground"
-						onClick={() => onChange([...DEFAULT_EASY_SCHOLAR_RANKS])}
-					>
-						<RotateCcw className="size-3" aria-hidden />
-						{t("general.easyScholar.ranksReset")}
-					</button>
+					{inContextMenu ? (
+						<ContextMenu.Item
+							asChild
+							onSelect={(event) => event.preventDefault()}
+						>
+							{resetButton}
+						</ContextMenu.Item>
+					) : (
+						resetButton
+					)}
 				</>
 			)}
 		</div>

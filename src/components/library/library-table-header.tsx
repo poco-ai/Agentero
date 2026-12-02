@@ -266,6 +266,26 @@ export const LibraryTableHeader = memo(function LibraryTableHeader({
 												active && "text-foreground",
 											)}
 											onClick={() => onSort(col.key)}
+											onKeyDown={(event) => {
+												if (
+													event.key !== "ContextMenu" &&
+													!(event.shiftKey && event.key === "F10")
+												) {
+													return;
+												}
+												event.preventDefault();
+												const trigger = event.currentTarget;
+												const { left, bottom } =
+													trigger.getBoundingClientRect();
+												trigger.dispatchEvent(
+													new MouseEvent("contextmenu", {
+														bubbles: true,
+														cancelable: true,
+														clientX: left,
+														clientY: bottom,
+													}),
+												);
+											}}
 											aria-label={t("papersLibrary.sortBy", {
 												column: col.key.startsWith("prop:")
 													? meta.labelKey
@@ -611,19 +631,12 @@ export const LibraryTableHeader = memo(function LibraryTableHeader({
 											</ContextMenuRadioItem>
 										</ContextMenuRadioGroup>
 									) : (
-										// biome-ignore lint/a11y/noStaticElementInteractions: isolates pointer/key events for nested sortable checklist inside Radix submenu
-										<div
-											className="pb-0.5"
-											onPointerDown={(e) => e.stopPropagation()}
-											onMouseDown={(e) => e.stopPropagation()}
-											onKeyDown={(e) => {
-												if (e.key !== "Escape") e.stopPropagation();
-											}}
-										>
+										<div className="pb-0.5">
 											<EasyScholarRanksList
 												ranks={easyScholarRanks}
 												onChange={onEasyScholarRanksChange}
 												maxListHeightClass="max-h-56"
+												inContextMenu
 											/>
 										</div>
 									)}
