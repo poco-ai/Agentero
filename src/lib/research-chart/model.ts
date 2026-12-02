@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { TableField } from "@/lib/research-table/model";
 
 export const MAX_TABLE_CHARTS = 20;
 export const chartKinds = ["bar", "scatter", "line", "box"] as const;
@@ -91,4 +92,16 @@ export function chartAxisRules(kind: ChartKind): {
 		default:
 			return { x: "any", series: false, aggregate: true, error: true };
 	}
+}
+
+/** Fields eligible for the x axis under a kind's axis rule. */
+export function chartXFields(
+	fields: readonly TableField[],
+	kind: ChartKind,
+): TableField[] {
+	const rule = chartAxisRules(kind).x;
+	if (rule === "number") return fields.filter((f) => f.type === "number");
+	if (rule === "number-or-date")
+		return fields.filter((f) => f.type === "number" || f.type === "date");
+	return [...fields];
 }

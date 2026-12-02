@@ -12,6 +12,9 @@
 	},
 	"researchChart": {
 		"title": "Charts",
+		"explore": "Explore",
+		"reset": "Reset",
+		"clearField": "Clear field",
 		"add": "New chart",
 		"edit": "Edit chart",
 		"remove": "Delete chart",

@@ -12,6 +12,9 @@
 	},
 	"researchChart": {
 		"title": "图表",
+		"explore": "探索",
+		"reset": "重置",
+		"clearField": "清除字段",
 		"add": "新建图表",
 		"edit": "编辑图表",
 		"remove": "删除图表",

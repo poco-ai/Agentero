@@ -1,6 +1,7 @@
-import { Pencil, Plus, Trash2 } from "lucide-react";
+import { Compass, Pencil, Plus, Trash2 } from "lucide-react";
 import { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { ChartExplorer } from "@/components/research-chart/chart-explorer";
 import { ChartPlot } from "@/components/research-chart/chart-plot";
 import { Button } from "@/components/ui/button";
 import {
@@ -25,24 +26,14 @@ import {
 	chartAxisRules,
 	chartErrors,
 	chartKinds,
+	chartXFields,
 	createChart,
 	MAX_TABLE_CHARTS,
 	type TableChart,
 	upsertChart,
 } from "@/lib/research-chart/model";
 import { missingChartFields } from "@/lib/research-chart/series";
-import type { ResearchTable, TableField } from "@/lib/research-table/model";
-
-function fieldsForX(
-	fields: readonly TableField[],
-	kind: ChartKind,
-): TableField[] {
-	const rule = chartAxisRules(kind).x;
-	if (rule === "number") return fields.filter((f) => f.type === "number");
-	if (rule === "number-or-date")
-		return fields.filter((f) => f.type === "number" || f.type === "date");
-	return [...fields];
-}
+import type { ResearchTable } from "@/lib/research-table/model";
 
 function defaultTitle(table: ResearchTable, x: string, y: string): string {
 	const name = (id: string) =>
@@ -61,6 +52,7 @@ export function ChartPanel({
 	const formId = useId();
 	const charts = table.charts ?? [];
 	const [draft, setDraft] = useState<TableChart | null>(null);
+	const [exploring, setExploring] = useState(false);
 	const numberFields = table.fields.filter((field) => field.type === "number");
 	const save = () => {
 		if (!draft) return;
@@ -86,7 +78,7 @@ export function ChartPanel({
 	};
 	const setKind = (kind: ChartKind) => {
 		if (!draft) return;
-		const allowed = fieldsForX(table.fields, kind);
+		const allowed = chartXFields(table.fields, kind);
 		const distinct = allowed.filter((field) => field.id !== draft.y);
 		const x = allowed.some((field) => field.id === draft.x)
 			? draft.x
@@ -100,7 +92,7 @@ export function ChartPanel({
 		});
 	};
 	const draftRules = draft ? chartAxisRules(draft.kind) : null;
-	const xChoices = draft ? fieldsForX(table.fields, draft.kind) : [];
+	const xChoices = draft ? chartXFields(table.fields, draft.kind) : [];
 	const seriesChoices = table.fields.filter(
 		(field) =>
 			field.type === "text" ||
@@ -114,16 +106,49 @@ export function ChartPanel({
 		>
 			<div className="flex items-center justify-between gap-2">
 				<h3 className="text-sm font-medium">{t("researchChart.title")}</h3>
-				<Button
-					variant="outline"
-					size="sm"
-					onClick={startNew}
-					disabled={!numberFields.length || charts.length >= MAX_TABLE_CHARTS}
-				>
-					<Plus />
-					{t("researchChart.add")}
-				</Button>
+				<div className="flex items-center gap-1">
+					<Button
+						variant={exploring ? "secondary" : "ghost"}
+						size="sm"
+						aria-pressed={exploring}
+						onClick={() => setExploring((value) => !value)}
+						disabled={!numberFields.length}
+					>
+						<Compass />
+						{t("researchChart.explore")}
+					</Button>
+					<Button
+						variant="outline"
+						size="sm"
+						onClick={startNew}
+						disabled={!numberFields.length || charts.length >= MAX_TABLE_CHARTS}
+					>
+						<Plus />
+						{t("researchChart.add")}
+					</Button>
+				</div>
 			</div>
+			{exploring ? (
+				<ChartExplorer
+					table={table}
+					saveDisabled={charts.length >= MAX_TABLE_CHARTS}
+					onSave={(spec) => {
+						const title = defaultTitle(table, spec.x, spec.y);
+						try {
+							const next = upsertChart(table.charts, {
+								...createChart(spec.x, spec.y, title),
+								...spec,
+							});
+							onChange({ ...table, charts: next });
+							setExploring(false);
+						} catch (error) {
+							notifyError(
+								error instanceof Error ? error.message : String(error),
+							);
+						}
+					}}
+				/>
+			) : null}
 			{!numberFields.length ? (
 				<p className="text-sm text-muted-foreground">
 					{t("researchChart.needNumber")}
