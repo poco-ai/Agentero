@@ -56,6 +56,7 @@ pub async fn research_table_backlinks(
 }
 
 /// Run one read-only DuckDB SQL statement over the vault's research tables.
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
 #[tauri::command]
 #[specta::specta]
 pub async fn analytics_query(
@@ -85,6 +86,7 @@ pub async fn analytics_query(
 }
 
 /// Export one research table to a new vault-relative Parquet file.
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
 #[tauri::command]
 #[specta::specta]
 pub async fn analytics_export(
