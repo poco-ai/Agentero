@@ -1654,10 +1654,10 @@
 	},
 	{
 		"path": "table",
-		"about": "查询研究表，按记录 ID 写行或改单元格",
+		"about": "查询研究表，按记录 ID 写行或改单元格；图表配置存于表文件 charts 数组，经 file write 校验写入",
 		"example": "agentero table query experiments/results.table.json --field split --equals '\"test\"'",
 		"args": [],
-		"about_en": "Query and edit research tables"
+		"about_en": "Query and edit research tables; chart specs live in the table file's charts array, validated through file write"
 	},
 	{
 		"path": "table query",

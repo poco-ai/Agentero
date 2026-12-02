@@ -2093,7 +2093,7 @@
 		{
 			"name": "file_write",
 			"title": "Write a Vault file",
-			"description": "Create, append or replace a file. Create requires an unused path, replace requires the current revision, and UTF-8 append requires a request ID. Use standard Base64 for binary data. Use dedicated tools for existing tables and paper notes.",
+			"description": "Create, append or replace a file. Create requires an unused path, replace requires the current revision, and UTF-8 append requires a request ID. Use standard Base64 for binary data. Use dedicated tools for existing table rows and paper notes; table chart specs (charts array) are written here and validated.",
 			"inputSchema": {
 				"type": "object",
 				"properties": {

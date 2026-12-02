@@ -10,6 +10,44 @@
 		"steps": "Steps",
 		"results": "Results"
 	},
+	"researchChart": {
+		"title": "Charts",
+		"add": "New chart",
+		"edit": "Edit chart",
+		"remove": "Delete chart",
+		"save": "Save chart",
+		"name": "Title",
+		"titleRequired": "Name the chart before saving.",
+		"kindLabel": "Chart type",
+		"xAxis": "X axis",
+		"yAxis": "Y axis",
+		"series": "Series",
+		"noSeries": "None",
+		"aggregate": "Aggregate",
+		"errorBar": "Error bars",
+		"noData": "No plottable values",
+		"needNumber": "Add a number field to plot charts.",
+		"missingField": "A referenced field was deleted. Edit the chart to pick fields again.",
+		"kinds": {
+			"bar": "Compare groups",
+			"scatter": "Scatter",
+			"line": "Line",
+			"box": "Distribution"
+		},
+		"aggregates": {
+			"mean": "Mean",
+			"sum": "Sum",
+			"count": "Count",
+			"min": "Min",
+			"max": "Max",
+			"median": "Median"
+		},
+		"errors": {
+			"none": "None",
+			"sd": "Standard deviation (SD)",
+			"se": "Standard error (SE)"
+		}
+	},
 	"researchTable": {
 		"errors": {
 			"values": "Existing values are incompatible with this field definition. Check the existing values.",
