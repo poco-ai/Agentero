@@ -1,5 +1,5 @@
-import { Cloud, CloudDownload, CloudOff, Loader2 } from "lucide-react";
-import { useEffect, useId, useState } from "react";
+import { Cloud, CloudOff, Loader2 } from "lucide-react";
+import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
 	getSession,
@@ -7,7 +7,6 @@ import {
 	onSignedOut,
 	requestAuth,
 } from "tauri-plugin-better-auth/client";
-import { TreeRowActionButton } from "@/components/sidebar/tree-row-action-button";
 import { Button } from "@/components/ui/button";
 import {
 	Dialog,
@@ -17,7 +16,13 @@ import {
 	DialogTitle,
 	DialogTrigger,
 } from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
+import {
+	Select,
+	SelectContent,
+	SelectItem,
+	SelectTrigger,
+	SelectValue,
+} from "@/components/ui/select";
 import { accountWebOrigin } from "@/features/account/client";
 import { errorText } from "@/lib/core/error";
 import { notifyError, notifySuccess } from "@/lib/core/notify";
@@ -62,11 +67,11 @@ function useCloudAccount(open: boolean) {
 	return signedIn;
 }
 
-function CloudSignIn() {
+function CloudSignIn({ className }: { className?: string }) {
 	const { t } = useTranslation("sidebar");
 	const [link, setLink] = useState<string | null>(null);
 	return link ? (
-		<Button asChild type="button">
+		<Button asChild type="button" className={className}>
 			<a href={link} target="_blank" rel="noreferrer">
 				{t("writing.cloudSignIn")}
 			</a>
@@ -74,6 +79,7 @@ function CloudSignIn() {
 	) : (
 		<Button
 			type="button"
+			className={className}
 			onClick={() =>
 				void requestAuth()
 					.then((result) => {
@@ -186,25 +192,23 @@ export function WritingCloudControl({
 	);
 }
 
-export function WritingCloudDownloadButton({
+/** Active cloud projects as a picker; choosing one downloads and opens it. */
+export function CloudProjectPicker({
 	vault,
 	collection,
+	onOpened,
 }: {
 	vault: string;
 	collection: string;
+	onOpened?: () => void;
 }) {
 	const { t } = useTranslation("sidebar");
-	const [open, setOpen] = useState(false);
-	const signedIn = useCloudAccount(open);
+	const signedIn = useCloudAccount(true);
 	const [projects, setProjects] = useState<CloudProject[] | null>(null);
-	const [selection, setSelection] = useState<CloudProject | null>(null);
-	const [name, setName] = useState("");
 	const [busy, setBusy] = useState(false);
-	const nameId = useId();
 	useEffect(() => {
-		if (!open || !signedIn) return;
+		if (!signedIn) return;
 		let live = true;
-		setProjects(null);
 		void listCloudProjects()
 			.then((next) => {
 				if (live)
@@ -218,19 +222,34 @@ export function WritingCloudDownloadButton({
 		return () => {
 			live = false;
 		};
-	}, [open, signedIn]);
-	if (isMobileApp() || isRemoteVaultHandle(vault)) return null;
-	async function download() {
-		if (!selection || busy) return;
+	}, [signedIn]);
+	if (signedIn === false) return <CloudSignIn className="w-full" />;
+	if (!projects) {
+		return (
+			<div className="text-muted-foreground flex h-8 items-center gap-2 px-1 text-xs">
+				<Loader2 className="size-3.5 animate-spin" aria-hidden />
+				{t("writing.loading")}
+			</div>
+		);
+	}
+	if (projects.length === 0) {
+		return (
+			<p className="text-muted-foreground px-1 text-xs">
+				{t("writing.cloudEmpty")}
+			</p>
+		);
+	}
+	async function open(project: CloudProject) {
+		if (busy) return;
 		setBusy(true);
 		try {
 			const root = await downloadWritingCheckout(
 				vault,
 				collection,
-				selection,
-				name,
+				project,
+				project.name,
 			);
-			setOpen(false);
+			onOpened?.();
 			openWritingFile(root, root);
 		} catch (error) {
 			notifyError(errorText(error));
@@ -239,79 +258,30 @@ export function WritingCloudDownloadButton({
 		}
 	}
 	return (
-		<Dialog
-			open={open}
-			onOpenChange={(next) => {
-				if (next) setSelection(null);
-				setOpen(next);
+		<Select
+			value=""
+			disabled={busy}
+			onValueChange={(id) => {
+				const project = projects.find((item) => item.id === id);
+				if (project) void open(project);
 			}}
 		>
-			<TreeRowActionButton
-				label={t("writing.cloudDownload")}
-				trigger={(button) => <DialogTrigger asChild>{button}</DialogTrigger>}
+			<SelectTrigger
+				className="h-8 w-full text-sm"
+				aria-label={t("writing.cloudDownload")}
 			>
-				<CloudDownload className="size-3.5" aria-hidden />
-			</TreeRowActionButton>
-			<DialogContent className="sm:max-w-md">
-				<DialogTitle>{t("writing.cloudDownload")}</DialogTitle>
-				<DialogDescription>
-					{t("writing.cloudDownloadDescription")}
-				</DialogDescription>
-				{signedIn === false ? (
-					<DialogFooter>
-						<CloudSignIn />
-					</DialogFooter>
+				{busy ? (
+					<Loader2 className="size-3.5 animate-spin" aria-hidden />
 				) : null}
-				{signedIn && !projects ? (
-					<Loader2
-						className="size-4 animate-spin"
-						aria-label={t("writing.loading")}
-					/>
-				) : null}
-				{signedIn && projects?.length === 0 ? (
-					<p className="text-sm">{t("writing.cloudEmpty")}</p>
-				) : null}
-				{signedIn && projects?.length ? (
-					<div className="flex max-h-56 flex-col gap-1 overflow-auto">
-						{projects.map((item) => (
-							<Button
-								key={item.id}
-								type="button"
-								variant={selection?.id === item.id ? "secondary" : "ghost"}
-								aria-pressed={selection?.id === item.id}
-								className="justify-start"
-								onClick={() => {
-									setSelection(item);
-									setName(item.name);
-								}}
-							>
-								{item.name}
-							</Button>
-						))}
-					</div>
-				) : null}
-				{selection && signedIn ? (
-					<form
-						className="flex flex-col gap-2"
-						onSubmit={(event) => {
-							event.preventDefault();
-							void download();
-						}}
-					>
-						<label htmlFor={nameId}>{t("writing.projectName")}</label>
-						<Input
-							id={nameId}
-							value={name}
-							onChange={(event) => setName(event.target.value)}
-						/>
-						<DialogFooter>
-							<Button type="submit" disabled={busy || !name.trim()}>
-								{t("writing.cloudDownload")}
-							</Button>
-						</DialogFooter>
-					</form>
-				) : null}
-			</DialogContent>
-		</Dialog>
+				<SelectValue placeholder={t("writing.cloudDownload")} />
+			</SelectTrigger>
+			<SelectContent>
+				{projects.map((project) => (
+					<SelectItem key={project.id} value={project.id}>
+						{project.name}
+					</SelectItem>
+				))}
+			</SelectContent>
+		</Select>
 	);
 }
