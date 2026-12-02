@@ -95,7 +95,10 @@ function MenuRow({
 			type="button"
 			data-add-active={active ? "true" : undefined}
 			className={cn(
-				"flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm outline-none select-none hover:bg-muted focus-visible:bg-muted disabled:pointer-events-none disabled:opacity-50",
+				// Highlight is single-sourced from `active` (mouse enter, focus and
+				// arrows all write it); a separate :hover / :focus-visible background
+				// would leave a stale second highlight after keyboard moves.
+				"flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm outline-none select-none disabled:pointer-events-none disabled:opacity-50",
 				active && "bg-muted",
 				className,
 			)}
@@ -119,7 +122,6 @@ function PathRows({
 	items,
 	activeIndex,
 	attachedLabel,
-	emptyLabel,
 	directoryPaths,
 	paperPaths,
 	onActive,
@@ -128,19 +130,11 @@ function PathRows({
 	items: ComposerAddPathItem[];
 	activeIndex: number;
 	attachedLabel: string;
-	emptyLabel: string;
 	directoryPaths: ReadonlySet<string>;
 	paperPaths: ReadonlySet<string>;
 	onActive: (index: number) => void;
 	onPick: (item: ComposerAddPathItem) => void;
 }) {
-	if (items.length === 0) {
-		return (
-			<div className="px-2 py-3 text-muted-foreground text-xs">
-				{emptyLabel}
-			</div>
-		);
-	}
 	return items.map((item, index) => (
 		<MenuRow
 			key={item.path}
@@ -194,10 +188,6 @@ export function ComposerAddMenu({
 	const pickedRef = useRef(false);
 	const { attachImages, picking } = useComposerImageAttach(disabled);
 
-	const sectionLabel = section
-		? t(SECTION_META[section].labelKey)
-		: t("composer.addMenu.tooltip");
-
 	const papers = useMemo(
 		() => filterComposerAddMenuItems(data.papers, query),
 		[data.papers, query],
@@ -218,18 +208,21 @@ export function ComposerAddMenu({
 		() => filterComposerAddMenuItems(data.commands, query),
 		[data.commands, query],
 	);
-	const visibleCount =
+	const pathItems =
 		section === "papers"
-			? papers.length
+			? papers
 			: section === "files"
-				? files.length
+				? files
 				: section === "rss"
-					? rss.length
-					: section === "skills"
-						? skills.length
-						: section === "commands"
-							? commands.length
-							: 0;
+					? rss
+					: null;
+	const visibleCount = pathItems
+		? pathItems.length
+		: section === "skills"
+			? skills.length
+			: section === "commands"
+				? commands.length
+				: 0;
 
 	/**
 	 * `picked` keeps Radix from restoring focus to the "+" trigger after an
@@ -301,10 +294,6 @@ export function ComposerAddMenu({
 		void importLocalPdf();
 	};
 
-	const selectRoot = (index: number) => {
-		setRootIndex(index);
-	};
-
 	const previewRoot = (index: number) => {
 		setRootIndex(index);
 		const item = ROOT_MENU_ITEMS[index];
@@ -318,11 +307,17 @@ export function ComposerAddMenu({
 
 	const moveRoot = (delta: number) => {
 		const count = ROOT_MENU_ITEMS.length;
-		setRootIndex((rootIndex + delta + count) % count);
+		const next = (rootIndex + delta + count) % count;
+		setRootIndex(next);
 		// Up/down only move the first-level selection; right/enter opens it.
 		setSection(null);
 		setQuery("");
 		setActiveIndex(0);
+		window.requestAnimationFrame(() => {
+			menuRef.current
+				?.querySelector<HTMLElement>(`[data-add-root-index="${next}"]`)
+				?.focus({ preventScroll: true });
+		});
 	};
 
 	const moveSub = (delta: number) => {
@@ -363,22 +358,19 @@ export function ComposerAddMenu({
 	};
 
 	const pickActive = () => {
-		switch (section) {
-			case "papers":
-				if (papers[activeIndex]) pickPath(papers[activeIndex]);
-				return;
-			case "files":
-				if (files[activeIndex]) pickPath(files[activeIndex]);
-				return;
-			case "rss":
-				if (rss[activeIndex]) pickPath(rss[activeIndex]);
-				return;
-			case "skills":
-				if (skills[activeIndex]) pickSkill(skills[activeIndex]);
-				return;
-			case "commands":
-				if (commands[activeIndex]) pickCommand(commands[activeIndex]);
-				return;
+		if (pathItems) {
+			const item = pathItems[activeIndex];
+			if (item) pickPath(item);
+			return;
+		}
+		if (section === "skills") {
+			const item = skills[activeIndex];
+			if (item) pickSkill(item);
+			return;
+		}
+		if (section === "commands") {
+			const item = commands[activeIndex];
+			if (item) pickCommand(item);
 		}
 	};
 
@@ -432,100 +424,63 @@ export function ComposerAddMenu({
 	};
 
 	const renderList = () => {
-		switch (section) {
-			case "papers":
-				return (
-					<PathRows
-						items={papers}
-						activeIndex={activeIndex}
-						attachedLabel={t("composer.addMenu.attached")}
-						emptyLabel={t("composer.addMenu.empty")}
-						directoryPaths={directoryPaths}
-						paperPaths={paperPaths}
-						onActive={setActiveIndex}
-						onPick={pickPath}
-					/>
-				);
-			case "files":
-				return (
-					<PathRows
-						items={files}
-						activeIndex={activeIndex}
-						attachedLabel={t("composer.addMenu.attached")}
-						emptyLabel={t("composer.addMenu.empty")}
-						directoryPaths={directoryPaths}
-						paperPaths={paperPaths}
-						onActive={setActiveIndex}
-						onPick={pickPath}
-					/>
-				);
-			case "rss":
-				return (
-					<PathRows
-						items={rss}
-						activeIndex={activeIndex}
-						attachedLabel={t("composer.addMenu.attached")}
-						emptyLabel={t("composer.addMenu.empty")}
-						directoryPaths={directoryPaths}
-						paperPaths={paperPaths}
-						onActive={setActiveIndex}
-						onPick={pickPath}
-					/>
-				);
-			case "skills":
-				if (skills.length === 0) {
-					return (
-						<div className="px-2 py-3 text-muted-foreground text-xs">
-							{t("composer.addMenu.empty")}
-						</div>
-					);
-				}
-				return skills.map((item, index) => (
-					<MenuRow
-						key={item.skill.id}
-						active={activeIndex === index}
-						disabled={item.attached}
-						onFocus={() => setActiveIndex(index)}
-						onMouseEnter={() => setActiveIndex(index)}
-						onClick={() => pickSkill(item)}
-						title={item.attached ? t("composer.addMenu.attached") : item.label}
-					>
-						<Sparkles className="size-3.5 shrink-0 text-muted-foreground" />
-						<RowText
-							label={cleanSkillDisplayName(item.label)}
-							hint={item.hint}
-						/>
-						{item.attached ? (
-							<Check className="size-3.5 shrink-0 text-muted-foreground" />
-						) : null}
-					</MenuRow>
-				));
-			case "commands":
-				if (commands.length === 0) {
-					return (
-						<div className="px-2 py-3 text-muted-foreground text-xs">
-							{t("composer.addMenu.empty")}
-						</div>
-					);
-				}
-				return commands.map((item, index) => (
-					<MenuRow
-						key={item.command.id}
-						active={activeIndex === index}
-						onFocus={() => setActiveIndex(index)}
-						onMouseEnter={() => setActiveIndex(index)}
-						onClick={() => pickCommand(item)}
-						title={item.command.name}
-					>
-						<span className="shrink-0 font-mono text-muted-foreground">
-							{item.prefix}
-						</span>
-						<RowText label={item.command.title} hint={item.hint} />
-					</MenuRow>
-				));
-			default:
-				return null;
+		if (visibleCount === 0) {
+			return (
+				<div className="px-2 py-3 text-muted-foreground text-xs">
+					{t("composer.addMenu.empty")}
+				</div>
+			);
 		}
+		if (pathItems) {
+			return (
+				<PathRows
+					items={pathItems}
+					activeIndex={activeIndex}
+					attachedLabel={t("composer.addMenu.attached")}
+					directoryPaths={directoryPaths}
+					paperPaths={paperPaths}
+					onActive={setActiveIndex}
+					onPick={pickPath}
+				/>
+			);
+		}
+		if (section === "skills") {
+			return skills.map((item, index) => (
+				<MenuRow
+					key={item.skill.id}
+					active={activeIndex === index}
+					disabled={item.attached}
+					onFocus={() => setActiveIndex(index)}
+					onMouseEnter={() => setActiveIndex(index)}
+					onClick={() => pickSkill(item)}
+					title={item.attached ? t("composer.addMenu.attached") : item.label}
+				>
+					<Sparkles className="size-3.5 shrink-0 text-muted-foreground" />
+					<RowText label={cleanSkillDisplayName(item.label)} hint={item.hint} />
+					{item.attached ? (
+						<Check className="size-3.5 shrink-0 text-muted-foreground" />
+					) : null}
+				</MenuRow>
+			));
+		}
+		if (section === "commands") {
+			return commands.map((item, index) => (
+				<MenuRow
+					key={item.command.id}
+					active={activeIndex === index}
+					onFocus={() => setActiveIndex(index)}
+					onMouseEnter={() => setActiveIndex(index)}
+					onClick={() => pickCommand(item)}
+					title={item.command.name}
+				>
+					<span className="shrink-0 font-mono text-muted-foreground">
+						{item.prefix}
+					</span>
+					<RowText label={item.command.title} hint={item.hint} />
+				</MenuRow>
+			));
+		}
+		return null;
 	};
 
 	return (
@@ -586,7 +541,7 @@ export function ComposerAddMenu({
 							active={rootIndex === 0}
 							disabled={disabled || picking}
 							data-add-root-index={0}
-							onFocus={() => selectRoot(0)}
+							onFocus={() => setRootIndex(0)}
 							onMouseEnter={() => previewRoot(0)}
 							onClick={activateImage}
 						>
@@ -603,7 +558,7 @@ export function ComposerAddMenu({
 							active={rootIndex === 1}
 							disabled={disabled}
 							data-add-root-index={1}
-							onFocus={() => selectRoot(1)}
+							onFocus={() => setRootIndex(1)}
 							onMouseEnter={() => previewRoot(1)}
 							onClick={activateImportPdf}
 						>
@@ -623,7 +578,7 @@ export function ComposerAddMenu({
 									active={rootIndex === rootItemIndex}
 									data-add-root-index={rootItemIndex}
 									onMouseEnter={() => previewRoot(rootItemIndex)}
-									onFocus={() => selectRoot(rootItemIndex)}
+									onFocus={() => setRootIndex(rootItemIndex)}
 									onClick={() => enterSection(id, rootItemIndex)}
 								>
 									<Icon className="size-3.5 shrink-0 text-muted-foreground" />
@@ -649,7 +604,7 @@ export function ComposerAddMenu({
 										scrollActiveIntoView();
 									}}
 									placeholder={t("composer.addMenu.search", {
-										section: sectionLabel,
+										section: t(SECTION_META[section].labelKey),
 									})}
 									className="min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
 								/>

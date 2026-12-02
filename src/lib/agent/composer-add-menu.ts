@@ -49,12 +49,8 @@ export type ComposerAddMenuData = {
 	commands: ComposerAddCommandItem[];
 };
 
-function lower(value: string): string {
-	return value.toLocaleLowerCase();
-}
-
 function canSearch(...parts: Array<string | null | undefined>): string {
-	return lower(parts.filter(Boolean).join(" "));
+	return parts.filter(Boolean).join(" ").toLocaleLowerCase();
 }
 
 function compareByLabel(a: { label: string }, b: { label: string }): number {
@@ -113,11 +109,9 @@ export function buildComposerAddMenuData(options: {
 
 	const papers: ComposerAddPathItem[] = [];
 	const files: ComposerAddPathItem[] = [];
-	const seen = new Set<string>();
 	for (const candidate of options.mentionCandidates) {
 		const path = normalizeContextPath(candidate);
-		if (!path || seen.has(path) || isPlazaMentionPath(path)) continue;
-		seen.add(path);
+		if (!path || isPlazaMentionPath(path)) continue;
 		const item = pathItem({
 			path,
 			labelForPath: options.labelForPath,
