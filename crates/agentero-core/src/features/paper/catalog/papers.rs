@@ -23,7 +23,7 @@ const PAPER_COLUMNS: &str = "\
     creators_json, date, isbn, issn, pmid, publication, volume, issue, pages, \
     publisher, place, series, language, zotero_item_type, meta_source, extra, \
     is_read, zotero_item_id, zotero_last_synced, code_repo, openreview_url, \
-    custom_props_json";
+    custom_props_json, journal_abbreviation";
 
 /// Prefix for Connector provenance tags (hidden from user-facing tag UI).
 pub const ZOTERO_INTERNAL_TAG_PREFIX: &str = "@zotero:";
@@ -280,6 +280,8 @@ pub struct PaperRecord {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub publication: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub journal_abbreviation: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub volume: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub issue: Option<String>,
@@ -365,6 +367,7 @@ impl PaperRecord {
             issn: None,
             pmid: None,
             publication: None,
+            journal_abbreviation: None,
             volume: None,
             issue: None,
             pages: None,
@@ -1340,6 +1343,7 @@ pub struct PaperMetaPatch {
     pub doi: Option<String>,
     pub arxiv_id: Option<String>,
     pub publication: Option<String>,
+    pub journal_abbreviation: Option<String>,
     pub volume: Option<String>,
     pub issue: Option<String>,
     pub pages: Option<String>,
@@ -1459,6 +1463,9 @@ pub fn update_meta_checked(
                     });
                 }
                 row.publication = next;
+            }
+            if let Some(v) = patch.journal_abbreviation.as_deref() {
+                row.journal_abbreviation = norm(v);
             }
             if let Some(v) = patch.volume.as_deref() {
                 row.volume = norm(v);
@@ -1966,7 +1973,7 @@ fn upsert_conn_impl(
             ?20, ?21,
             ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29, ?30,
             ?31, ?32, ?33, ?34, ?35, ?36, ?37,
-            ?38, ?39, ?40, ?41, ?42, ?43
+            ?38, ?39, ?40, ?41, ?42, ?43, ?44
         )
         ON CONFLICT(path) DO UPDATE SET
             id = excluded.id,
@@ -2009,7 +2016,8 @@ fn upsert_conn_impl(
             zotero_last_synced = excluded.zotero_last_synced,
             code_repo = excluded.code_repo,
             openreview_url = excluded.openreview_url,
-            custom_props_json = excluded.custom_props_json
+            custom_props_json = excluded.custom_props_json,
+            journal_abbreviation = excluded.journal_abbreviation
         "#,
         ),
         params![
@@ -2056,6 +2064,7 @@ fn upsert_conn_impl(
             r.code_repo,
             r.openreview_url,
             custom_props_json,
+            r.journal_abbreviation,
         ],
     )
     .map_err(AppError::from)?;
@@ -2106,6 +2115,7 @@ fn map_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<PaperRecord> {
         issn: row.get(24)?,
         pmid: row.get(25)?,
         publication: row.get(26)?,
+        journal_abbreviation: row.get(43)?,
         volume: row.get(27)?,
         issue: row.get(28)?,
         pages: row.get(29)?,
@@ -2665,6 +2675,7 @@ mod tests {
             issn: None,
             pmid: None,
             publication: None,
+            journal_abbreviation: None,
             volume: None,
             issue: None,
             pages: None,
@@ -2700,6 +2711,66 @@ mod tests {
     }
 
     #[test]
+    fn journal_abbreviation_roundtrips_through_patch_sidecar_and_rebuild() {
+        let vault = tempfile::tempdir().unwrap();
+        let root = vault.path();
+        let path = "papers/review";
+        let folder = root.join(path);
+        fs::create_dir_all(&folder).unwrap();
+        fs::write(folder.join("NOTES.md"), "# Notes\n").unwrap();
+        fs::write(
+            folder.join("metadata.json"),
+            r#"{
+                "id": "review", "type": "doi", "title": "Example", "authors": ["A. Author"],
+                "publication": "Physical Review B", "doi": "10.1103/PhysRevB.103.224505",
+                "status": "completed", "added_at": "2026-01-01T00:00:00.000Z",
+                "updated_at": "2026-01-02T00:00:00.000Z"
+            }"#,
+        )
+        .unwrap();
+        assert_eq!(rebuild_from_disk(root).unwrap(), 1);
+        let original = get_by_path(root, path).unwrap().unwrap();
+        assert_eq!(original.journal_abbreviation, None);
+        assert_eq!(original.publication.as_deref(), Some("Physical Review B"));
+
+        let patch: PaperMetaPatch =
+            serde_json::from_value(serde_json::json!({"journalAbbreviation": "Phys. Rev. B"}))
+                .unwrap();
+        let updated = update_meta(root, path, &patch).unwrap();
+        let wire = serde_json::to_value(&updated).unwrap();
+        assert_eq!(wire["journal_abbreviation"], "Phys. Rev. B");
+        assert!(wire.get("journalAbbreviation").is_none());
+        let decoded: PaperRecord = serde_json::from_value(wire).unwrap();
+        assert_eq!(
+            decoded.journal_abbreviation.as_deref(),
+            Some("Phys. Rev. B")
+        );
+        let stored = get_by_path(root, path).unwrap().unwrap();
+        assert_eq!(stored.journal_abbreviation, updated.journal_abbreviation);
+        let unchanged = update_meta(root, path, &PaperMetaPatch::default()).unwrap();
+        assert_eq!(unchanged.journal_abbreviation, stored.journal_abbreviation);
+
+        assert_eq!(delete_under_path(root, path).unwrap(), 1);
+        assert_eq!(rebuild_from_disk(root).unwrap(), 1);
+        let restored = get_by_path(root, path).unwrap().unwrap();
+        assert_eq!(restored.journal_abbreviation, stored.journal_abbreviation);
+        assert_eq!(restored.publication, original.publication);
+        assert_eq!(restored.doi, original.doi);
+
+        let patch: PaperMetaPatch =
+            serde_json::from_value(serde_json::json!({"journalAbbreviation": ""})).unwrap();
+        let cleared = update_meta(root, path, &patch).unwrap();
+        assert_eq!(cleared.journal_abbreviation, None);
+        let stored = get_by_path(root, path).unwrap().unwrap();
+        assert_eq!(stored.journal_abbreviation, None);
+        assert_eq!(stored.publication, original.publication);
+        let sidecar: serde_json::Value =
+            serde_json::from_slice(&fs::read(folder.join("metadata.json")).unwrap()).unwrap();
+        assert!(sidecar.get("journal_abbreviation").is_none());
+        super::super::schema::evict_catalog_conn(root);
+    }
+
+    #[test]
     fn rebuild_from_disk_reimports_from_notes() {
         let dir = env::temp_dir().join(format!("agentero-rescan-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
@@ -2724,6 +2795,7 @@ mod tests {
             issn: None,
             pmid: None,
             publication: None,
+            journal_abbreviation: None,
             volume: None,
             issue: None,
             pages: None,
@@ -2800,6 +2872,7 @@ mod tests {
             issn: None,
             pmid: None,
             publication: None,
+            journal_abbreviation: None,
             volume: None,
             issue: None,
             pages: None,

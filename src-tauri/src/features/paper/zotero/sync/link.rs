@@ -151,6 +151,7 @@ mod tests {
             issn: None,
             pmid: None,
             publication: None,
+            journal_abbreviation: None,
             volume: None,
             issue: None,
             pages: None,

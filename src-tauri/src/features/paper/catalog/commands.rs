@@ -234,6 +234,7 @@ mod open_bundle_tests {
             issn: None,
             pmid: None,
             publication: None,
+            journal_abbreviation: None,
             volume: None,
             issue: None,
             pages: None,
@@ -305,6 +306,36 @@ mod open_bundle_tests {
         assert!(!bundle.has_tex);
         assert!(!bundle.has_paper_md);
         fs::remove_dir_all(vault).ok();
+    }
+
+    #[tokio::test]
+    async fn journal_abbreviation_update_and_get_use_the_paper_wire_contract() {
+        let vault = tempfile::tempdir().unwrap();
+        let path = "papers/review";
+        fs::create_dir_all(vault.path().join(path)).unwrap();
+        let mut record = sample_record(path, "review");
+        record.publication = Some("Physical Review B".into());
+        papers::upsert_paper(vault.path(), &record).unwrap();
+        let args = serde_json::from_value(serde_json::json!({
+            "vaultPath": vault.path(),
+            "path": path,
+            "patch": {"journalAbbreviation": "PRB"}
+        }))
+        .unwrap();
+        let update = serde_json::to_value(paper_update_meta(args).await).unwrap();
+        let get = serde_json::to_value(
+            paper_get(PaperGetArgs {
+                vault_path: vault.path().display().to_string(),
+                path: Some(path.into()),
+                id: None,
+            })
+            .await,
+        )
+        .unwrap();
+        for reply in [update, get] {
+            assert_eq!(reply["data"]["publication"], "Physical Review B", "{reply}");
+            assert_eq!(reply["data"]["journal_abbreviation"], "PRB", "{reply}");
+        }
     }
 }
 

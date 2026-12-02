@@ -450,6 +450,7 @@ export type PaperMetaPatch = {
 	doi?: string;
 	arxivId?: string;
 	publication?: string;
+	journalAbbreviation?: string;
 	volume?: string;
 	issue?: string;
 	pages?: string;
@@ -488,6 +489,7 @@ export async function updatePaperMeta(
 		doi: patch.doi ?? null,
 		arxivId: patch.arxivId ?? null,
 		publication: patch.publication ?? null,
+		journalAbbreviation: patch.journalAbbreviation ?? null,
 		volume: patch.volume ?? null,
 		issue: patch.issue ?? null,
 		pages: patch.pages ?? null,

@@ -17,6 +17,7 @@
 //! - v12: durable pending metadata sidecar paths
 //! - v13: `code_repo_manual` — set when Edit Metadata writes `code_repo`, so a
 //!   cleared value is not filled again from the PDF
+//! - v14: optional per-paper journal abbreviation
 
 use crate::error::AppError;
 use crate::sqlite::MigrationStep;
@@ -27,7 +28,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
 
 /// Current catalog schema version written to `schema_meta`.
-pub const SCHEMA_VERSION: i32 = 13;
+pub const SCHEMA_VERSION: i32 = 14;
 
 const DDL_V1: &str = r#"
 CREATE TABLE IF NOT EXISTS schema_meta (
@@ -311,7 +312,7 @@ pub fn with_catalog<T>(
 
 /// Migration ladder, applied by [`crate::sqlite::run_migrations`] (per-step
 /// version re-read, stamping, `newer than app` guard).
-const MIGRATION_STEPS: [MigrationStep; 13] = [
+const MIGRATION_STEPS: [MigrationStep; 14] = [
     MigrationStep::batch(1, DDL_V1),
     // SQLite ADD COLUMN is not fully batch-safe across existing cols; the
     // v2–v4 entries run one-by-one and ignore duplicate-column errors.
@@ -327,6 +328,10 @@ const MIGRATION_STEPS: [MigrationStep; 13] = [
     MigrationStep::script_tolerant(11, MIGRATE_V10_TO_V11),
     MigrationStep::batch(12, MIGRATE_V11_TO_V12),
     MigrationStep::script_tolerant(13, MIGRATE_V12_TO_V13),
+    MigrationStep::script_tolerant(
+        14,
+        "ALTER TABLE papers ADD COLUMN journal_abbreviation TEXT;",
+    ),
 ];
 
 fn migrate(conn: &Connection) -> Result<(), AppError> {
@@ -376,6 +381,52 @@ fn set_schema_version(conn: &Connection, version: i32) -> Result<(), AppError> {
 mod tests {
     use super::*;
     use std::env;
+
+    #[test]
+    fn migrates_v13_catalog_with_null_journal_abbreviation() {
+        let vault = tempfile::tempdir().unwrap();
+        let db = catalog_db_path(vault.path());
+        fs::create_dir_all(db.parent().unwrap()).unwrap();
+        let conn = Connection::open(db).unwrap();
+        crate::sqlite::run_migrations(
+            &conn,
+            crate::sqlite::DbMsgs::CATALOG,
+            13,
+            &MIGRATION_STEPS[..13],
+            set_schema_version,
+        )
+        .unwrap();
+        assert_eq!(schema_version(&conn).unwrap(), 13);
+        conn.execute(
+            "INSERT INTO papers (path, id, type, title, publication, doi, date, volume, issue,
+                pages, is_read, authors_json, custom_props_json, added_at, updated_at)
+             VALUES ('papers/review', 'review', 'doi', 'Example', 'Physical Review B',
+                '10.1103/PhysRevB.103.224505', '2021-06-11', '103', '22', '224505', 1,
+                ?1, ?2, '2026-01-01T00:00:00.000Z', '2026-01-02T00:00:00.000Z')",
+            [r#"["A. Author"]"#, r#"{"topic":"physics"}"#],
+        )
+        .unwrap();
+        drop(conn);
+
+        for _ in 0..2 {
+            let conn = ensure_catalog(vault.path()).unwrap();
+            assert_eq!(schema_version(&conn).unwrap(), SCHEMA_VERSION);
+            let paper = super::super::papers::get_conn(&conn, "papers/review")
+                .unwrap()
+                .unwrap();
+            assert_eq!(paper.publication.as_deref(), Some("Physical Review B"));
+            assert_eq!(paper.journal_abbreviation, None);
+            assert_eq!(paper.doi.as_deref(), Some("10.1103/PhysRevB.103.224505"));
+            assert_eq!(paper.date.as_deref(), Some("2021-06-11"));
+            assert_eq!(paper.volume.as_deref(), Some("103"));
+            assert_eq!(paper.issue.as_deref(), Some("22"));
+            assert_eq!(paper.pages.as_deref(), Some("224505"));
+            assert!(paper.is_read);
+            assert_eq!(paper.authors, ["A. Author"]);
+            assert_eq!(paper.custom_props["topic"], "physics");
+            assert_eq!(paper.updated_at, "2026-01-02T00:00:00.000Z");
+        }
+    }
 
     #[test]
     fn ensure_catalog_creates_schema_current() {
