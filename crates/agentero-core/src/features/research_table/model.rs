@@ -29,7 +29,19 @@ const TABLE_KEYS: &[&str] = &[
     "appliedKeys",
     "fields",
     "rows",
+    "charts",
 ];
+const CHART_KEYS: &[&str] = &[
+    "id",
+    "title",
+    "kind",
+    "x",
+    "y",
+    "series",
+    "aggregate",
+    "error",
+];
+const MAX_CHARTS: usize = 20;
 const FIELD_KEYS: &[&str] = &["id", "name", "type", "unit", "options", "target", "width"];
 const ROW_KEYS: &[&str] = &[
     "id",
@@ -65,7 +77,7 @@ impl FieldType {
         })
     }
 
-    fn as_str(self) -> &'static str {
+    pub(super) fn as_str(self) -> &'static str {
         match self {
             Self::Text => "text",
             Self::Number => "number",
@@ -112,6 +124,8 @@ pub(super) struct Table {
     pub applied_keys: Vec<String>,
     pub fields: Vec<Field>,
     pub rows: Vec<Row>,
+    /// Validated chart specs, preserved verbatim through row mutations.
+    pub charts: Option<Value>,
 }
 
 pub(super) struct CellEdit {
@@ -164,6 +178,7 @@ pub(super) fn parse_table(source: &str) -> Result<Table, TableError> {
     let applied_keys = optional_keys(obj)?;
     let fields = parse_fields(require(obj, "fields")?)?;
     let rows = parse_rows(require(obj, "rows")?, &fields)?;
+    let charts = parse_charts(obj.get("charts"))?;
     Ok(Table {
         id: id.to_string(),
         name: name.to_string(),
@@ -175,7 +190,69 @@ pub(super) fn parse_table(source: &str) -> Result<Table, TableError> {
         applied_keys,
         fields,
         rows,
+        charts,
     })
+}
+
+/// Structural validation only: field references may dangle after a field is
+/// deleted, and the viewer renders that state instead of rejecting the file.
+fn parse_charts(value: Option<&Value>) -> Result<Option<Value>, TableError> {
+    let Some(value) = value else { return Ok(None) };
+    let list = value
+        .as_array()
+        .ok_or_else(|| TableError::new("invalid_table"))?;
+    if list.len() > MAX_CHARTS {
+        return Err(TableError::new("invalid_table"));
+    }
+    let mut ids = std::collections::HashSet::new();
+    for chart in list {
+        let obj = chart
+            .as_object()
+            .ok_or_else(|| TableError::new("invalid_table"))?;
+        reject_unknown(obj, CHART_KEYS)?;
+        let id = required_str(obj, "id")?;
+        if id.is_empty() || FORBIDDEN_IDS.contains(&id) || !ids.insert(id.to_string()) {
+            return Err(TableError::new("invalid_table"));
+        }
+        let title = required_str(obj, "title")?.trim();
+        if title.is_empty() || title.chars().count() > MAX_NAME_CHARS {
+            return Err(TableError::new("invalid_table"));
+        }
+        let kind = required_str(obj, "kind")?;
+        if !matches!(kind, "bar" | "scatter" | "line" | "box") {
+            return Err(TableError::new("invalid_table"));
+        }
+        for key in ["x", "y"] {
+            if required_str(obj, key)?.is_empty() {
+                return Err(TableError::new("invalid_table"));
+            }
+        }
+        if let Some(series) = obj.get("series") {
+            if series.as_str().is_none_or(str::is_empty) {
+                return Err(TableError::new("invalid_table"));
+            }
+        }
+        let aggregate = match obj.get("aggregate") {
+            None => "mean",
+            Some(Value::String(agg)) => agg.as_str(),
+            Some(_) => return Err(TableError::new("invalid_table")),
+        };
+        if !matches!(
+            aggregate,
+            "mean" | "sum" | "count" | "min" | "max" | "median"
+        ) {
+            return Err(TableError::new("invalid_table"));
+        }
+        let error = match obj.get("error") {
+            None => "sd",
+            Some(Value::String(err)) => err.as_str(),
+            Some(_) => return Err(TableError::new("invalid_table")),
+        };
+        if !matches!(error, "none" | "sd" | "se") {
+            return Err(TableError::new("invalid_table"));
+        }
+    }
+    Ok(Some(value.clone()))
 }
 
 pub(super) fn encode_table(table: &Table) -> Result<Vec<u8>, TableError> {
@@ -216,6 +293,9 @@ pub(super) fn encode_table(table: &Table) -> Result<Vec<u8>, TableError> {
         "rows".into(),
         Value::Array(table.rows.iter().map(row_value).collect()),
     );
+    if let Some(charts) = &table.charts {
+        root.insert("charts".into(), charts.clone());
+    }
     let mut bytes = serde_json::to_vec_pretty(&Value::Object(root))
         .map_err(|_| TableError::new("invalid_table"))?;
     if !bytes.ends_with(b"\n") {

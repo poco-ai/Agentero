@@ -10,6 +10,47 @@
 		"steps": "步骤",
 		"results": "结果"
 	},
+	"researchChart": {
+		"title": "图表",
+		"explore": "探索",
+		"reset": "重置",
+		"clearField": "清除字段",
+		"add": "新建图表",
+		"edit": "编辑图表",
+		"remove": "删除图表",
+		"save": "保存图表",
+		"name": "标题",
+		"titleRequired": "请先填写图表标题。",
+		"kindLabel": "图表类型",
+		"xAxis": "X 轴",
+		"yAxis": "Y 轴",
+		"series": "系列",
+		"noSeries": "无",
+		"aggregate": "聚合",
+		"errorBar": "误差条",
+		"noData": "没有可绘制的数值",
+		"needNumber": "添加数值字段后即可绘图。",
+		"missingField": "引用的字段已删除，请编辑图表重新选择。",
+		"kinds": {
+			"bar": "分组比较",
+			"scatter": "散点",
+			"line": "折线",
+			"box": "分布"
+		},
+		"aggregates": {
+			"mean": "均值",
+			"sum": "求和",
+			"count": "计数",
+			"min": "最小值",
+			"max": "最大值",
+			"median": "中位数"
+		},
+		"errors": {
+			"none": "无",
+			"sd": "标准差（SD）",
+			"se": "标准误（SE）"
+		}
+	},
 	"researchTable": {
 		"errors": {
 			"values": "现有数据与字段定义不兼容，请检查已有取值。",

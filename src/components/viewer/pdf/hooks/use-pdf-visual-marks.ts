@@ -14,6 +14,7 @@
  *   supplies the visual-specific writers.
  */
 
+import { useCapability } from "@embedpdf/core/react";
 import {
 	type Dispatch,
 	type RefObject,
@@ -36,8 +37,47 @@ import {
 } from "@/lib/pdf/agent-trace";
 import { loadPdfVisualTraceImage } from "@/lib/pdf/agent-trace/image";
 import type { PdfAskNormalizedRect } from "@/lib/pdf/ask/types";
+import type {
+	PdfHistoryPlugin,
+	PdfHistoryScope,
+} from "@/lib/pdf/highlight/history";
+
+/** History topic for region-crop visual marks, beside the plugin's `annotations`. */
+const VISUAL_MARK_HISTORY_TOPIC = "visual-marks";
+
+/**
+ * Record a visual mark creation on the shared PDF history stack so ⌘Z removes it
+ * like a highlight does. The mark is already applied when this registers, hence
+ * the skipped first `execute`; a later redo re-applies it from the captured trace.
+ */
+function registerVisualMarkUndo(
+	history: PdfHistoryScope | undefined,
+	trace: PdfVisualSessionTrace,
+	apply: (trace: PdfVisualSessionTrace) => void,
+	remove: (id: string) => void,
+): void {
+	if (!history) return;
+	let applied = true;
+	history.register(
+		{
+			execute() {
+				if (applied) {
+					applied = false;
+					return;
+				}
+				apply(trace);
+			},
+			undo() {
+				remove(trace.id);
+			},
+		},
+		VISUAL_MARK_HISTORY_TOPIC,
+	);
+}
 
 export type UsePdfVisualMarksOptions = {
+	/** EmbedPDF document id, for the shared undo/redo stack. */
+	docId: string;
 	/** Sidecar root for `marks/<id>.json` (null for loose PDFs — nothing persists). */
 	paperAbsPath: string | null;
 	/** Vault-relative provenance for crops added to the composer. */
@@ -67,6 +107,7 @@ export type PdfVisualMarks = {
 };
 
 export function usePdfVisualMarks({
+	docId,
 	paperAbsPath,
 	paperRelPath,
 	visualTracesRef,
@@ -74,6 +115,28 @@ export function usePdfVisualMarks({
 	upsertVisualTrace,
 }: UsePdfVisualMarksOptions): PdfVisualMarks {
 	const { t } = useTranslation("viewer");
+	const { provides: historyCap } = useCapability<PdfHistoryPlugin>("history");
+	const history = historyCap?.forDocument(docId);
+
+	const applyVisualTrace = useCallback(
+		(trace: PdfVisualSessionTrace) => {
+			upsertVisualTrace(trace);
+			if (paperAbsPath) {
+				void writePdfVisualTrace(paperAbsPath, trace).catch((error) =>
+					notifyError(errorText(error)),
+				);
+			}
+		},
+		[paperAbsPath, upsertVisualTrace],
+	);
+
+	const removeVisualTrace = useCallback(
+		(id: string) => {
+			setVisualTraces((prev) => prev.filter((tr) => tr.id !== id));
+			if (paperAbsPath) void deletePdfVisualTrace(paperAbsPath, id);
+		},
+		[paperAbsPath, setVisualTraces],
+	);
 
 	const saveVisualNote = useCallback<PdfVisualMarks["saveVisualNote"]>(
 		async (page, rects, quote, elements, comment, image) => {
@@ -88,8 +151,21 @@ export function usePdfVisualMarks({
 			});
 			if (paperAbsPath) await writePdfVisualTrace(paperAbsPath, trace);
 			upsertVisualTrace(trace);
+			registerVisualMarkUndo(
+				history,
+				trace,
+				applyVisualTrace,
+				removeVisualTrace,
+			);
 		},
-		[paperAbsPath, paperRelPath, upsertVisualTrace],
+		[
+			applyVisualTrace,
+			history,
+			paperAbsPath,
+			paperRelPath,
+			removeVisualTrace,
+			upsertVisualTrace,
+		],
 	);
 
 	/** Persist a comment by mark id (rail in-place edit). */
@@ -165,13 +241,7 @@ export function usePdfVisualMarks({
 		[paperAbsPath, paperRelPath, t, visualTracesRef],
 	);
 
-	const deleteVisualTraceById = useCallback(
-		(id: string) => {
-			setVisualTraces((prev) => prev.filter((tr) => tr.id !== id));
-			if (paperAbsPath) void deletePdfVisualTrace(paperAbsPath, id);
-		},
-		[paperAbsPath, setVisualTraces],
-	);
+	const deleteVisualTraceById = removeVisualTrace;
 
 	return {
 		saveVisualNote,

@@ -191,6 +191,48 @@ pub fn query(vault: &Path, path: &str, filter: &QueryFilter) -> Result<QueryOut,
     query_table(&table, filter)
 }
 
+/// Full active-row snapshot for analytics: no pagination clamp, archived
+/// rows excluded, values keyed by field name like [`query`].
+pub fn snapshot(vault: &Path, path: &str) -> Result<QueryOut, TableError> {
+    let (_rel, _path, table, _bytes) = open_table(vault, path)?;
+    let rows = table
+        .rows
+        .iter()
+        .filter(|row| row.archived_at.is_none())
+        .map(|row| QueryRowOut {
+            public_id: row.public_id.clone(),
+            id: row.id.clone(),
+            registry_id: row.registry_id.clone(),
+            archived: false,
+            values: values_by_name(&table, row),
+        })
+        .collect();
+    Ok(QueryOut {
+        revision: table.revision,
+        id: table.id.clone(),
+        name: table.name.clone(),
+        id_prefix: shown_prefix(&table),
+        next_sequence: shown_sequence(&table),
+        fields: table
+            .fields
+            .iter()
+            .map(|field| QueryFieldOut {
+                id: field.id.clone(),
+                name: field.name.clone(),
+                field_type: field.type_.as_str().to_string(),
+                unit: field.unit.clone(),
+            })
+            .collect(),
+        match_count: table
+            .rows
+            .iter()
+            .filter(|r| r.archived_at.is_none())
+            .count() as u64,
+        truncated: false,
+        rows,
+    })
+}
+
 pub fn update_cells(
     vault: &Path,
     path: &str,
@@ -534,6 +576,77 @@ mod tests {
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(&path, sample()).unwrap();
         path
+    }
+
+    fn sample_with_charts(charts: serde_json::Value) -> String {
+        let mut value: serde_json::Value = serde_json::from_str(sample()).unwrap();
+        value["charts"] = charts;
+        serde_json::to_string(&value).unwrap()
+    }
+
+    #[test]
+    fn charts_validate_structure_and_survive_row_mutations() {
+        let charts = json!([
+            {"id":"c1","title":"Capacity by sample","kind":"bar","x":"sample","y":"capacity","aggregate":"mean","error":"sd"},
+            {"id":"c2","title":"Trade-off","kind":"scatter","x":"capacity","y":"capacity"}
+        ]);
+        let source = sample_with_charts(charts.clone());
+        let table = parse_table(&source).unwrap();
+        assert_eq!(table.charts.as_ref().unwrap(), &charts);
+        let encoded = String::from_utf8(encode_table(&table).unwrap()).unwrap();
+        assert_eq!(
+            parse_table(&encoded).unwrap().charts.as_ref().unwrap(),
+            &charts
+        );
+
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(dir.path().join("data")).unwrap();
+        std::fs::write(dir.path().join("data/run.table.json"), &source).unwrap();
+        let out = upsert(
+            dir.path(),
+            "data/run.table.json",
+            3,
+            &[RowInput {
+                registry_id: Some("EXP-0003".into()),
+                values: serde_json::Map::from_iter([
+                    ("sample".into(), json!("B")),
+                    ("capacity".into(), json!(2)),
+                ]),
+            }],
+            None,
+            false,
+        )
+        .unwrap();
+        assert_eq!(out.revision, 4);
+        let stored = std::fs::read_to_string(dir.path().join("data/run.table.json")).unwrap();
+        assert_eq!(
+            parse_table(&stored).unwrap().charts.as_ref().unwrap(),
+            &charts
+        );
+    }
+
+    #[test]
+    fn charts_reject_bad_specs_but_allow_dangling_field_refs() {
+        let ok = json!({"id":"c1","title":"T","kind":"bar","x":"sample","y":"capacity"});
+        assert!(parse_table(&sample_with_charts(json!([ok.clone()]))).is_ok());
+        // Dangling references stay parseable; the viewer reports them.
+        let dangling = json!({"id":"c1","title":"T","kind":"bar","x":"gone","y":"gone"});
+        assert!(parse_table(&sample_with_charts(json!([dangling]))).is_ok());
+        for bad in [
+            json!([{"id":"c1","title":"T","kind":"pie","x":"sample","y":"capacity"}]),
+            json!([{"id":"c1","title":" ","kind":"bar","x":"sample","y":"capacity"}]),
+            json!([{"id":"c1","title":"T","kind":"bar","x":"sample","y":"capacity","extra":1}]),
+            json!([{"id":"c1","title":"T","kind":"bar","x":"sample","y":"capacity","aggregate":"mode"}]),
+            json!([{"id":"c1","title":"T","kind":"bar","x":"sample","y":"capacity","error":"ci"}]),
+            json!([{"id":"__proto__","title":"T","kind":"bar","x":"sample","y":"capacity"}]),
+            json!([ok.clone(), ok.clone()]),
+            json!({"id":"c1"}),
+        ] {
+            assert!(
+                parse_table(&sample_with_charts(bad.clone())).is_err(),
+                "{bad}"
+            );
+        }
     }
 
     #[test]

@@ -156,6 +156,10 @@ macro_rules! common_commands {
             crate::features::markdown::search::commands::vault_search,
             crate::features::markdown::tables::commands::research_table_list,
             crate::features::markdown::tables::commands::research_table_backlinks,
+            #[cfg(not(any(target_os = "ios", target_os = "android")))]
+            crate::features::markdown::tables::commands::analytics_query,
+            #[cfg(not(any(target_os = "ios", target_os = "android")))]
+            crate::features::markdown::tables::commands::analytics_export,
             crate::core::usage::commands::activity_record_events,
             crate::core::usage::commands::usage_clear,
             crate::core::usage::commands::usage_board_query,

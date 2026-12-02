@@ -1298,8 +1298,10 @@
 		"cloudVaultUpdated": "Updated {{time}}",
 		"cloudVaultMatched": "Linked",
 		"joinVault": "Link",
-		"joinVaultTitle": "Link this Vault to \"{{name}}\"?",
-		"joinVaultBody": "Merges this Vault with the cloud Vault \"{{name}}\" into one: identical files align automatically; notes edited on both sides keep a conflict copy; files deleted locally but present in the cloud come back. The current cloud binding (if any) is replaced; the previous cloud Vault stays on the cloud.",
+		"joinVaultTitle": "Link this Vault to <b>{{name}}</b>?",
+		"joinVaultShort": "Merges this Vault with the cloud Vault into one; both devices then sync the same Vault.",
+		"joinVaultRules": "Merge rules",
+		"joinVaultBody": "Identical files align automatically; notes edited on both sides keep a conflict copy; files deleted locally but present in the cloud come back. The current cloud binding (if any) is replaced; the previous cloud Vault stays on the cloud.",
 		"joinConfirm": "Link and sync",
 		"downloadVault": "Download to this machine",
 		"downloadDialogTitle": "Choose a folder for the cloud Vault"

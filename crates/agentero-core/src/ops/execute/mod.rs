@@ -4,6 +4,8 @@ mod annotations;
 mod catalog;
 mod registry;
 pub use registry::{operation, Permissions, ResearchOperation, ToolId};
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
+mod analytics;
 mod documents;
 mod tables;
 
@@ -368,6 +370,19 @@ async fn dispatch(
                 }
                 TableQuery | TableUpsert | TablePatch => {
                     tables::execute(&vault, name, &args, p.full_text)
+                }
+                AnalyticsQuery | AnalyticsExport => {
+                    #[cfg(not(any(target_os = "ios", target_os = "android")))]
+                    {
+                        analytics::execute(&vault, name, &args)
+                    }
+                    #[cfg(any(target_os = "ios", target_os = "android"))]
+                    {
+                        Err(AppError::domain(
+                            "host_unavailable",
+                            "Analytics requires a desktop host",
+                        ))
+                    }
                 }
                 FileList | FileWrite | FileMove | FileRemove | TrashList | TrashRestore
                 | PaperNoteAppend | PaperNoteReplace => {

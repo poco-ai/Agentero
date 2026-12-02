@@ -479,6 +479,10 @@ export const commands = {
 	researchTableList: (args: ResearchTableListArgs) => __TAURI_INVOKE<ApiResult<ResearchTableListResult_Serialize>>("research_table_list", { args }),
 	/**  Notes that embed a research table by path or id. */
 	researchTableBacklinks: (args: ResearchTableBacklinkArgs) => __TAURI_INVOKE<ApiResult<ResearchTableBacklinkResult>>("research_table_backlinks", { args }),
+	/**  Run one read-only DuckDB SQL statement over the vault's research tables. */
+	analyticsQuery: (args: AnalyticsQueryArgs) => __TAURI_INVOKE<ApiResult<AnalyticsQueryResult>>("analytics_query", { args }),
+	/**  Export one research table to a new vault-relative Parquet file. */
+	analyticsExport: (args: AnalyticsExportArgs) => __TAURI_INVOKE<ApiResult<AnalyticsExportResult>>("analytics_export", { args }),
 	activityRecordEvents: (args: ActivityRecordArgs) => typedError<ApiResult<number>, string>(__TAURI_INVOKE("activity_record_events", { args })),
 	usageClear: (args: UsageClearArgs) => __TAURI_INVOKE<ApiResult<number>>("usage_clear", { args }),
 	usageBoardQuery: (args: UsageBoardArgs) => __TAURI_INVOKE<ApiResult<UsageBoard_Serialize>>("usage_board_query", { args }),
@@ -1891,6 +1895,38 @@ export type AlphaXivSettings = {
 	username?: string,
 	email?: string,
 	realName?: string,
+};
+
+export type AnalyticsExportArgs = {
+	vaultPath: string,
+	path: string,
+	dest: string,
+};
+
+export type AnalyticsExportResult = {
+	path: string,
+	rows: number,
+	revision: string,
+};
+
+export type AnalyticsQueryArgs = {
+	vaultPath: string,
+	sql: string,
+	limit: number | null,
+};
+
+export type AnalyticsQueryResult = {
+	columns: string[],
+	items: { [key in string]: Json }[],
+	truncated: boolean,
+	tables: AnalyticsTableInfo[],
+	loadedRows: number,
+};
+
+export type AnalyticsTableInfo = {
+	table: string,
+	path: string,
+	rows: number,
 };
 
 export type ApiResult<T> = {

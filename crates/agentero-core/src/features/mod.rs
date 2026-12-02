@@ -4,6 +4,8 @@
 //! like jobs/agent/watcher). The flat aliases below are kept for the headless
 //! CLI and migrated code; the desktop Host calls the semantic paths directly.
 
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
+pub mod analytics;
 pub mod context;
 pub mod evidence;
 pub mod lifecycle;

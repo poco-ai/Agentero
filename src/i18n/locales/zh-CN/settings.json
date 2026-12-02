@@ -1287,8 +1287,10 @@
 		"cloudVaultUpdated": "更新于 {{time}}",
 		"cloudVaultMatched": "已关联",
 		"joinVault": "关联",
-		"joinVaultTitle": "关联到云端知识库「{{name}}」？",
-		"joinVaultBody": "将把当前知识库与云端知识库「{{name}}」合并为一个知识库：相同文件自动匹配；两边各自修改的笔记会保留冲突副本；本地已删除但云端仍有的文件会恢复。当前云端绑定（如有）将被替换，原云端知识库仍保留在云端。",
+		"joinVaultTitle": "关联到云端知识库 <b>{{name}}</b>？",
+		"joinVaultShort": "将把当前知识库与云端知识库合并为一个知识库，之后两台设备同步同一个知识库。",
+		"joinVaultRules": "合并规则",
+		"joinVaultBody": "相同文件自动匹配；两边各自修改的笔记会保留冲突副本；本地已删除但云端仍有的文件会恢复。当前云端绑定（如有）将被替换，原云端知识库仍保留在云端。",
 		"joinConfirm": "关联并同步",
 		"downloadVault": "下载到本机",
 		"downloadDialogTitle": "选择云端知识库的保存位置"

@@ -81,6 +81,9 @@ liteparse = { version = "2.21.3", default-features = false, features = ["tessera
 # `features::pdf_locate` uses the text engine directly for quote → page rects,
 # bypassing liteparse's layout pass.
 liteparse-pdfium = "1.15"
+# DuckDB analytics engine (bundled, Parquet). Mobile uses the paired desktop
+# Host for analytics, matching the PDFium gate above.
+duckdb = { version = "1.20001.0", features = ["parquet"] }
 
 # `http::system_proxy_url` reads the WinINET proxy config (HKCU) on Windows;
 # target deps do not transfer from the `agentero` crate, so declare it here too.
