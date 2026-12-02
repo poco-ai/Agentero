@@ -72,3 +72,23 @@ it("preserves valid saved widths and sanitizes invalid widths", () => {
 	expect(columns.find((c) => c.key === "tags")?.widthRem).toBe(120);
 	expect(columns.find((c) => c.key === "id")?.widthRem).toBe(5);
 });
+
+it("preserves publicationFormat only on the publication column when short", () => {
+	const columns = normalize([
+		{ key: "title", visible: true, publicationFormat: "short" },
+		{ key: "publication", visible: true, publicationFormat: "short" },
+	]);
+	expect(
+		columns.find((c) => c.key === "title")?.publicationFormat,
+	).toBeUndefined();
+	expect(columns.find((c) => c.key === "publication")?.publicationFormat).toBe(
+		"short",
+	);
+
+	const fullCols = normalize([
+		{ key: "publication", visible: true, publicationFormat: "full" },
+	]);
+	expect(
+		fullCols.find((c) => c.key === "publication")?.publicationFormat,
+	).toBeUndefined();
+});

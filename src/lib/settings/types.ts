@@ -47,12 +47,17 @@ export type BuiltinLibraryColumnKey =
 /** Sortable / customizable columns in the papers Library table, including custom properties. */
 export type LibraryColumnKey = BuiltinLibraryColumnKey | `prop:${string}`;
 
+/** Display format for the publication / venue column (`full` is the default). */
+export type LibraryPublicationFormat = "full" | "short";
+
 /** Per-column display preference: order comes from array position. */
 export type LibraryColumnPref = {
 	key: LibraryColumnKey;
 	visible: boolean;
 	/** User-resized width in rem; omitted columns remain adaptive. */
 	widthRem?: number;
+	/** Publication column display format (`publication` only; omitted = `"full"`). */
+	publicationFormat?: LibraryPublicationFormat;
 };
 
 /** Canonical column order (also the source of truth for reconciliation). */

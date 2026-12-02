@@ -9,6 +9,7 @@ import {
 	type EasyScholarRankId,
 	easyScholarRankIdFromTagName,
 } from "@/lib/paper/easy-scholar-ranks";
+import { abbreviatePublication } from "@/lib/paper/journal-abbrev";
 import {
 	EASY_SCHOLAR_TAG_PREFIX,
 	isEasyScholarTagName,
@@ -18,6 +19,7 @@ import {
 import { type PaperTagInput, tagName } from "@/lib/paper/tags";
 
 export type VenueStatus = "published" | "submitted" | "preprint" | "none";
+export type VenueNameFormat = "full" | "short";
 
 export type VenueInfo = {
 	status: VenueStatus;
@@ -140,6 +142,7 @@ function venueMetrics(
 export function venueInfo(
 	paper: VenueSource,
 	ranks?: readonly EasyScholarRankId[],
+	options?: { publicationFormat?: VenueNameFormat },
 ): VenueInfo {
 	const publication = paper.publication?.trim() ?? "";
 	const tags = paper.tags ?? [];
@@ -147,9 +150,13 @@ export function venueInfo(
 	const published = publication.length > 0 && !isRepositoryVenue(publication);
 
 	if (published) {
+		const name =
+			options?.publicationFormat === "short"
+				? abbreviatePublication(publication)
+				: publication;
 		return {
 			status: "published",
-			name: publication,
+			name,
 			fullName: publication,
 			inferred: false,
 			metrics: venueMetrics(tags, ranks),

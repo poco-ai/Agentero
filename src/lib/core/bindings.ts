@@ -4376,6 +4376,7 @@ export type LibraryColumnPref_Deserialize = {
 	key: string,
 	visible: boolean,
 	widthRem?: number | null,
+	publicationFormat?: string | null,
 };
 
 /**  One column in the papers Library table: array order = display order. */
@@ -4383,6 +4384,7 @@ export type LibraryColumnPref_Serialize = {
 	key: string,
 	visible: boolean,
 	widthRem?: number | null,
+	publicationFormat?: string | null,
 };
 
 export type LinkFragment = { kind: "heading"; path: string[] } | { kind: "block"; id: string } | 

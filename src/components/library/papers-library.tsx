@@ -52,9 +52,11 @@ import {
 	type CellCtx,
 	type CellT,
 	comparePaperRows,
+	getPublicationFormat,
 	reorderColumns,
 	type SortDir,
 	type SortKey,
+	setPublicationFormat,
 	toggleColumnVisibility,
 } from "@/components/library/library-row-utils";
 import {
@@ -114,6 +116,7 @@ import { editablePaperTags, type PaperTag } from "@/lib/paper/tags";
 import {
 	DEFAULT_LIBRARY_COLUMNS,
 	type LibraryColumnPref,
+	type LibraryPublicationFormat,
 	useUiScale,
 } from "@/lib/settings";
 import { allowsNativeSelectAll } from "@/lib/shell/native-select-all";
@@ -384,6 +387,19 @@ export function PapersLibrary({
 		(key: SortKey) => {
 			if (!onColumnsChange || key === "title") return;
 			onColumnsChange(toggleColumnVisibility(columns, key));
+		},
+		[columns, onColumnsChange],
+	);
+
+	const publicationFormat = useMemo(
+		() => getPublicationFormat(columns),
+		[columns],
+	);
+
+	const handlePublicationFormatChange = useCallback(
+		(format: LibraryPublicationFormat) => {
+			if (!onColumnsChange) return;
+			onColumnsChange(setPublicationFormat(columns, format));
 		},
 		[columns, onColumnsChange],
 	);
@@ -664,10 +680,10 @@ export function PapersLibrary({
 
 	/** Stable t + onCellCopy pair shared by every memoized row. */
 	const cellCtx = useMemo<
-		Pick<CellCtx, "t" | "onCellCopy" | "easyScholarRanks">
+		Pick<CellCtx, "t" | "onCellCopy" | "easyScholarRanks" | "publicationFormat">
 	>(
-		() => ({ t, onCellCopy, easyScholarRanks }),
-		[t, onCellCopy, easyScholarRanks],
+		() => ({ t, onCellCopy, easyScholarRanks, publicationFormat }),
+		[t, onCellCopy, easyScholarRanks, publicationFormat],
 	);
 
 	/** Selected papers, resolved on action only (never per marquee frame). */
@@ -1192,6 +1208,8 @@ export function PapersLibrary({
 						onClearTagFilter={clearTagFilter}
 						canCustomizeColumns={Boolean(onColumnsChange)}
 						onToggleColumn={toggleColumn}
+						publicationFormat={publicationFormat}
+						onPublicationFormatChange={handlePublicationFormatChange}
 						onResetColumns={resetColumns}
 						onColumnReorder={handleColumnReorder}
 						onColumnResize={resizeColumn}

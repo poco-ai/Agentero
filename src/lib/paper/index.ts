@@ -33,6 +33,7 @@ export {
 	paperDirFromPath,
 	resolvePapersParentDir,
 } from "@/lib/paper/detect";
+export { abbreviatePublication } from "@/lib/paper/journal-abbrev";
 export {
 	loadPaperMetadata,
 	loadPaperOpenBundle,

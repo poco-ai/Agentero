@@ -39,6 +39,28 @@ describe("venueInfo", () => {
 	it("returns an empty venue when nothing is known", () => {
 		expect(venueInfo({ publication: "", tags: ["nlp"] }).status).toBe("none");
 	});
+
+	it("abbreviates published venue names when publicationFormat is short while keeping fullName", () => {
+		const info = venueInfo(
+			{
+				publication: "Physical Review B",
+				tags: ["#easyscholar:if=3.9"],
+			},
+			undefined,
+			{ publicationFormat: "short" },
+		);
+		expect(info.status).toBe("published");
+		expect(info.name).toBe("Phys. Rev. B");
+		expect(info.fullName).toBe("Physical Review B");
+		expect(info.metrics).toEqual(["IF 3.9"]);
+
+		const preprint = venueInfo(
+			{ publication: "arXiv (Cornell University)", tags: [] },
+			undefined,
+			{ publicationFormat: "short" },
+		);
+		expect(preprint.name).toBe("arXiv");
+	});
 });
 
 describe("formatEasyScholarMetric", () => {

@@ -416,6 +416,8 @@ pub struct LibraryColumnPref {
     pub visible: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub width_rem: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub publication_format: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, specta::Type)]
@@ -750,6 +752,7 @@ fn default_library_columns() -> Vec<LibraryColumnPref> {
             key: key.to_string(),
             visible: key != "addedAt",
             width_rem: None,
+            publication_format: None,
         })
         .collect()
 }
@@ -1771,6 +1774,12 @@ fn normalize(s: &mut AppSettings) {
             continue;
         }
         seen.push(key.clone());
+        let publication_format =
+            if key == "publication" && col.publication_format.as_deref() == Some("short") {
+                Some("short".to_string())
+            } else {
+                None
+            };
         cols.push(LibraryColumnPref {
             key,
             visible: col.visible,
@@ -1778,6 +1787,7 @@ fn normalize(s: &mut AppSettings) {
                 .width_rem
                 .filter(|w| w.is_finite() && *w > 0.0)
                 .map(|w| w.clamp(5.0, 120.0)),
+            publication_format,
         });
     }
     for fallback in default_library_columns() {
@@ -2592,21 +2602,25 @@ mod tests {
                     key: "bogus".into(),
                     width_rem: None,
                     visible: true,
+                    publication_format: Some("short".into()),
                 },
                 LibraryColumnPref {
                     key: "title".into(),
                     width_rem: None,
                     visible: false,
+                    publication_format: Some("short".into()),
                 },
                 LibraryColumnPref {
                     key: "year".into(),
                     width_rem: None,
                     visible: false,
+                    publication_format: None,
                 },
                 LibraryColumnPref {
                     key: "prop:test_prop".into(),
                     width_rem: Some(9.0),
                     visible: true,
+                    publication_format: None,
                 },
             ],
             ..AppSettings::default()
@@ -2628,9 +2642,10 @@ mod tests {
                 "addedAt"
             ]
         );
-        // Title forced visible even though stored hidden.
+        // Title forced visible even though stored hidden; non-publication drops publication_format.
         let title = s.library_columns.iter().find(|c| c.key == "title").unwrap();
         assert!(title.visible);
+        assert_eq!(title.publication_format, None);
         // Non-title hidden preference preserved through the rename.
         let date = s.library_columns.iter().find(|c| c.key == "date").unwrap();
         assert!(!date.visible);
@@ -2641,6 +2656,49 @@ mod tests {
             .find(|c| c.key == "authors")
             .unwrap();
         assert!(authors.visible);
+    }
+
+    #[test]
+    fn library_column_publication_format_roundtrip_and_normalize() {
+        let old: LibraryColumnPref =
+            serde_json::from_str(r#"{"key":"publication","visible":true}"#).unwrap();
+        assert_eq!(old.publication_format, None);
+
+        let mut s = AppSettings::default();
+        let pub_col = s
+            .library_columns
+            .iter_mut()
+            .find(|c| c.key == "publication")
+            .unwrap();
+        pub_col.publication_format = Some("short".into());
+        normalize(&mut s);
+        let encoded = serde_json::to_string(&s).unwrap();
+        let loaded: AppSettings = serde_json::from_str(&encoded).unwrap();
+        let loaded_pub = loaded
+            .library_columns
+            .iter()
+            .find(|c| c.key == "publication")
+            .unwrap();
+        assert_eq!(loaded_pub.publication_format.as_deref(), Some("short"));
+
+        // Default ("full") and unknown values normalize back to None (omitted on serialize).
+        let mut s2 = AppSettings::default();
+        let pub_col2 = s2
+            .library_columns
+            .iter_mut()
+            .find(|c| c.key == "publication")
+            .unwrap();
+        pub_col2.publication_format = Some("full".into());
+        normalize(&mut s2);
+        let pub_col2 = s2
+            .library_columns
+            .iter()
+            .find(|c| c.key == "publication")
+            .unwrap();
+        assert_eq!(pub_col2.publication_format, None);
+        assert!(!serde_json::to_string(pub_col2)
+            .unwrap()
+            .contains("publicationFormat"));
     }
 
     #[test]

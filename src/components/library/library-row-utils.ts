@@ -10,6 +10,7 @@ import {
 	propertyType,
 } from "@/lib/paper/custom-properties-store";
 import type { EasyScholarRankId } from "@/lib/paper/easy-scholar-ranks";
+import { abbreviatePublication } from "@/lib/paper/journal-abbrev";
 import { publicationDateSortKey } from "@/lib/paper/publication-date";
 import type { ReadingHeatmap } from "@/lib/paper/reading-heatmap";
 import {
@@ -18,7 +19,11 @@ import {
 	visiblePaperTags,
 } from "@/lib/paper/tags";
 import { venueInfo } from "@/lib/paper/venue-info";
-import type { LibraryColumnKey, LibraryColumnPref } from "@/lib/settings";
+import type {
+	LibraryColumnKey,
+	LibraryColumnPref,
+	LibraryPublicationFormat,
+} from "@/lib/settings";
 
 export type BuiltinLibraryColumnKey =
 	import("@/lib/settings").BuiltinLibraryColumnKey;
@@ -83,6 +88,9 @@ export function buildPaperSearchText(p: PaperMetadata): string {
 		.map((t) => t.name)
 		.join(" ")
 		.toLocaleLowerCase();
+	const pubAbbrev = p.publication?.trim()
+		? abbreviatePublication(p.publication)
+		: null;
 	return [
 		p.title,
 		p.id,
@@ -93,6 +101,7 @@ export function buildPaperSearchText(p: PaperMetadata): string {
 		p.pmid ? `PMID:${p.pmid}` : null,
 		p.isbn,
 		p.publication,
+		pubAbbrev && pubAbbrev !== p.publication ? pubAbbrev : null,
 		p.publisher,
 		...(p.authors ?? []),
 		tagSearch,
@@ -199,6 +208,27 @@ export function toggleColumnVisibility(
 	return cols.map((c) => (c.key === key ? { ...c, visible: !c.visible } : c));
 }
 
+/** Read the saved publication display format (`full` when unset). */
+export function getPublicationFormat(
+	cols: readonly LibraryColumnPref[],
+): LibraryPublicationFormat {
+	const col = cols.find((c) => c.key === "publication");
+	return col?.publicationFormat === "short" ? "short" : "full";
+}
+
+/** Persist the publication display format on the `publication` column pref. */
+export function setPublicationFormat(
+	cols: LibraryColumnPref[],
+	format: LibraryPublicationFormat,
+): LibraryColumnPref[] {
+	return cols.map((c) => {
+		if (c.key !== "publication") return c;
+		if (format === "short") return { ...c, publicationFormat: "short" };
+		const { publicationFormat: _, ...rest } = c;
+		return rest;
+	});
+}
+
 /** Narrow i18n helper for column renderers (avoids strict TFunction key unions). */
 export type CellT = (key: string, options?: Record<string, unknown>) => string;
 
@@ -209,6 +239,8 @@ export type CellCtx = {
 	tags: PaperTag[];
 	/** EasyScholar rank systems enabled in settings (display filter). */
 	easyScholarRanks: readonly EasyScholarRankId[];
+	/** Display mode for published venue names (`full` or `short`). */
+	publicationFormat: LibraryPublicationFormat;
 };
 
 export type ColumnDef = {
