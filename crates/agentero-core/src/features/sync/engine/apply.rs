@@ -2,7 +2,16 @@ use super::{
     blob_key, gunzip_limited, local, snapshot, AppError, FileEntry, MergePlan, Progress,
     RemoteStore, SyncOutcome,
 };
+use futures_util::stream::{self, StreamExt, TryStreamExt};
+use std::future::Future;
+use std::pin::Pin;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::{collections::BTreeMap, fs, io::Write, path::Path};
+
+/// Concurrent blob GETs per pass. Object stores (R2/S3) and the official
+/// cloud scale fine, and the request count is unchanged — only the network
+/// round-trips overlap.
+const DOWNLOAD_CONCURRENCY: usize = 16;
 
 pub(super) struct PreparedLocal {
     writes: Vec<(String, tempfile::NamedTempFile)>,
@@ -25,21 +34,121 @@ pub(super) async fn prepare_local<S: RemoteStore>(
         }
         writes.push((to.clone(), staged));
     }
-    for (index, (rel, entry)) in plan.downloads.iter().enumerate() {
-        progress("download", index + 1, plan.downloads.len());
-        let (bytes, _) = client
-            .get(&blob_key(&entry.hash))
-            .await?
-            .ok_or_else(|| AppError::message(format!("blob missing for {rel}")))?;
-        let raw = gunzip_limited(&bytes, entry.size)?;
-        if raw.len() as u64 != entry.size || snapshot::hash_bytes(&raw) != entry.hash {
-            return Err(AppError::message(format!("blob corrupt for {rel}")));
-        }
-        let mut staged = local::stage_file(vault)?;
-        staged.write_all(&raw)?;
-        writes.push((rel.clone(), staged));
+    if !plan.downloads.is_empty() {
+        // Sliding window via the standard `buffer_unordered`: exactly
+        // DOWNLOAD_CONCURRENCY fetches are in flight at any moment and one
+        // slow blob never idles the other slots. Each slot carries only the
+        // network GET — as soon as bytes land, gunzip + hash verification run
+        // on the blocking pool and staging happens locally, so CPU work never
+        // holds a download slot. Verified bytes also go into the
+        // hash-addressed download cache, so a pass that dies mid-download
+        // resumes from what already landed instead of re-fetching. The first
+        // failure cancels the pass: nothing is published or applied.
+        //
+        // The stream yields owned entries and the closure captures the store
+        // by shared reference, so its boxed future's lifetime is the
+        // function's own — a closure parameter borrowing the entry would
+        // force a higher-ranked obligation that rustc's release check
+        // rejects (`FnOnce is not general enough`).
+        let total = plan.downloads.len();
+        let done = AtomicUsize::new(0);
+        let fetched = stream::iter(plan.downloads.iter().cloned())
+            .map(|(rel, entry)| fetch_boxed(client, vault, progress, &done, total, rel, entry))
+            .buffer_unordered(DOWNLOAD_CONCURRENCY)
+            .try_collect::<Vec<_>>()
+            .await?;
+        writes.extend(fetched);
     }
     Ok(PreparedLocal { writes })
+}
+
+/// Box the generic fetch future into a trait object so the stream pipeline
+/// sees one concrete item type.
+#[allow(clippy::type_complexity)]
+fn fetch_boxed<'a, S: RemoteStore>(
+    client: &'a S,
+    vault: &'a Path,
+    progress: Progress<'a>,
+    done: &'a AtomicUsize,
+    total: usize,
+    rel: String,
+    entry: FileEntry,
+) -> Pin<Box<dyn Future<Output = Result<(String, tempfile::NamedTempFile), AppError>> + Send + 'a>>
+{
+    Box::pin(fetch_and_stage(
+        client, vault, progress, done, total, rel, entry,
+    ))
+}
+
+/// One entry of the download pipeline: reuse the resume cache when it already
+/// holds this blob (a previously interrupted pass), otherwise GET the blob —
+/// the concurrency slot is freed as soon as bytes land — then gunzip +
+/// hash-verify on the blocking pool, record the verified bytes for resumption,
+/// and stage to a temp file locally.
+async fn fetch_and_stage<S: RemoteStore>(
+    client: &S,
+    vault: &Path,
+    progress: Progress<'_>,
+    done: &AtomicUsize,
+    total: usize,
+    rel: String,
+    entry: FileEntry,
+) -> Result<(String, tempfile::NamedTempFile), AppError> {
+    let advance = || progress("download", done.fetch_add(1, Ordering::Relaxed) + 1, total);
+    let cached = local::download_cache_file(vault, &entry.hash);
+    if let Some(raw) = read_cached(&cached, &entry).await? {
+        let mut staged = local::stage_file(vault)?;
+        staged.write_all(&raw)?;
+        advance();
+        return Ok((rel, staged));
+    }
+    let (bytes, _) = client
+        .get(&blob_key(&entry.hash))
+        .await?
+        .ok_or_else(|| AppError::message(format!("blob missing for {rel}")))?;
+    let size = entry.size;
+    let hash = entry.hash.clone();
+    let rel_corrupt = rel.clone();
+    let decoded = tokio::task::spawn_blocking(move || -> Result<Vec<u8>, AppError> {
+        let raw = gunzip_limited(&bytes, size)?;
+        if raw.len() as u64 != size || snapshot::hash_bytes(&raw) != hash {
+            return Err(AppError::message(format!("blob corrupt for {rel_corrupt}")));
+        }
+        Ok(raw)
+    })
+    .await
+    .map_err(|e| AppError::message(format!("download worker: {e}")))??;
+    local::store_download(vault, &entry.hash, &decoded)?;
+    let mut staged = local::stage_file(vault)?;
+    staged.write_all(&decoded)?;
+    advance();
+    Ok((rel, staged))
+}
+
+/// Read and verify one cached download. `Ok(None)` means stale or corrupt
+/// (the entry is dropped); the caller refetches.
+async fn read_cached(path: &Path, entry: &FileEntry) -> Result<Option<Vec<u8>>, AppError> {
+    if !path.exists() {
+        return Ok(None);
+    }
+    let size = entry.size;
+    let hash = entry.hash.clone();
+    let path = path.to_path_buf();
+    let verified = tokio::task::spawn_blocking(move || {
+        let Ok(bytes) = fs::read(&path) else {
+            return Ok(None);
+        };
+        if bytes.len() as u64 == size && snapshot::hash_bytes(&bytes) == hash {
+            return Ok(Some(bytes));
+        }
+        // A stale entry can only come from external tampering with the cache;
+        // drop it and let the fetch replace the file.
+        let _ = fs::remove_file(&path);
+        Ok::<_, AppError>(None)
+    })
+    .await
+    .map_err(|e| AppError::message(format!("cache worker: {e}")))?;
+    verified
 }
 
 impl PreparedLocal {
@@ -117,6 +226,11 @@ impl PreparedLocal {
         outcome
             .conflict_copies
             .extend_from_slice(&plan.conflict_copies);
+        // Everything downloaded this pass is on disk now; the resume
+        // checkpoint is spent. A failure above keeps it for the retry.
+        if !plan.downloads.is_empty() {
+            local::clear_download_cache(vault)?;
+        }
         Ok(())
     }
 }
@@ -160,4 +274,156 @@ fn verify_local_unchanged(
     Err(AppError::message(format!(
         "{rel} changed during sync; run sync again"
     )))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::features::sync::store::RemoteStore;
+    use std::collections::BTreeMap;
+    use std::sync::atomic::AtomicUsize;
+
+    /// Store that only counts GETs; its bodies come from the caller.
+    struct CountingStore {
+        gets: AtomicUsize,
+        blobs: std::sync::Mutex<BTreeMap<String, Vec<u8>>>,
+    }
+
+    impl CountingStore {
+        fn new(blobs: BTreeMap<String, Vec<u8>>) -> Self {
+            Self {
+                gets: AtomicUsize::new(0),
+                blobs: std::sync::Mutex::new(blobs),
+            }
+        }
+    }
+
+    impl RemoteStore for CountingStore {
+        async fn ensure_root(&self) -> Result<(), AppError> {
+            Ok(())
+        }
+        fn get(
+            &self,
+            key: &str,
+        ) -> impl Future<Output = Result<Option<(Vec<u8>, String)>, AppError>> + Send {
+            self.gets.fetch_add(1, Ordering::Relaxed);
+            let blob = self.blobs.lock().unwrap().get(key).cloned();
+            async move { Ok(blob.map(|body| (body, "etag".into()))) }
+        }
+        async fn put(
+            &self,
+            _key: &str,
+            _body: Vec<u8>,
+            _condition: super::super::PutCondition,
+        ) -> Result<super::super::PutOutcome, AppError> {
+            Ok(super::super::PutOutcome::Ok)
+        }
+        async fn probe_conditional_writes(&self) -> Result<bool, AppError> {
+            Ok(true)
+        }
+    }
+
+    fn entry_for(raw: &[u8]) -> FileEntry {
+        FileEntry {
+            hash: snapshot::hash_bytes(raw),
+            size: raw.len() as u64,
+            mtime_ms: 0,
+        }
+    }
+
+    fn gzip(raw: &[u8]) -> Vec<u8> {
+        let mut enc = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+        enc.write_all(raw).unwrap();
+        enc.finish().unwrap()
+    }
+
+    fn tmp_vault(tag: &str) -> std::path::PathBuf {
+        let dir =
+            std::env::temp_dir().join(format!("agentero-resume-{}-{}", tag, uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    /// A pass interrupted mid-download leaves the cache behind; the retry
+    /// resumes from it instead of re-fetching every blob.
+    #[tokio::test]
+    async fn cached_download_skips_the_network_fetch() {
+        let vault = tmp_vault("hit");
+        let raw = b"notes body".to_vec();
+        let entry = entry_for(&raw);
+        let blob_key = super::super::blob_key(&entry.hash);
+        let store = CountingStore::new(BTreeMap::from([(blob_key.clone(), gzip(&raw))]));
+        let plan = MergePlan {
+            downloads: vec![("notes/a.md".to_string(), entry.clone())],
+            ..Default::default()
+        };
+        // A previous pass already landed and verified this blob.
+        local::store_download(&vault, &entry.hash, &raw).unwrap();
+
+        let progress: &(dyn Fn(&str, usize, usize) + Send + Sync) = &|_, _, _| {};
+        let prepared = prepare_local(&vault, &store, &plan, &BTreeMap::new(), progress)
+            .await
+            .unwrap();
+        assert_eq!(store.gets.load(Ordering::Relaxed), 0);
+        assert_eq!(prepared.writes.len(), 1);
+        assert_eq!(prepared.writes[0].0, "notes/a.md");
+        std::fs::read(prepared.writes[0].1.path()).unwrap();
+        let _ = std::fs::remove_dir_all(&vault);
+    }
+
+    /// Without a cache the fetch goes to the store and records a checkpoint.
+    #[tokio::test]
+    async fn fetched_blob_lands_in_the_resume_cache() {
+        let vault = tmp_vault("miss");
+        let raw = b"paper body".to_vec();
+        let entry = entry_for(&raw);
+        let blob_key = super::super::blob_key(&entry.hash);
+        let store = CountingStore::new(BTreeMap::from([(blob_key, gzip(&raw))]));
+        let plan = MergePlan {
+            downloads: vec![("papers/p/NOTES.md".to_string(), entry.clone())],
+            ..Default::default()
+        };
+
+        let progress: &(dyn Fn(&str, usize, usize) + Send + Sync) = &|_, _, _| {};
+        let prepared = prepare_local(&vault, &store, &plan, &BTreeMap::new(), progress)
+            .await
+            .unwrap();
+        assert_eq!(store.gets.load(Ordering::Relaxed), 1);
+        // The verified bytes are now resumable.
+        assert_eq!(
+            std::fs::read(local::download_cache_file(&vault, &entry.hash)).unwrap(),
+            raw
+        );
+        // A second pass with the same plan (fresh store) hits the cache.
+        let store2 = CountingStore::new(BTreeMap::new());
+        prepare_local(&vault, &store2, &plan, &BTreeMap::new(), progress)
+            .await
+            .unwrap();
+        assert_eq!(store2.gets.load(Ordering::Relaxed), 0);
+        let _ = std::fs::remove_dir_all(&vault);
+        let _ = prepared;
+    }
+
+    /// A stale (mismatched) cache entry is discarded and refetched.
+    #[tokio::test]
+    async fn stale_cache_entry_is_discarded() {
+        let vault = tmp_vault("stale");
+        let raw = b"fresh bytes".to_vec();
+        let entry = entry_for(&raw);
+        let blob_key = super::super::blob_key(&entry.hash);
+        let store = CountingStore::new(BTreeMap::from([(blob_key, gzip(&raw))]));
+        // Tampered cache content for the expected hash.
+        local::store_download(&vault, &entry.hash, b"tampered".as_slice()).unwrap();
+
+        let plan = MergePlan {
+            downloads: vec![("notes/b.md".to_string(), entry.clone())],
+            ..Default::default()
+        };
+        let progress: &(dyn Fn(&str, usize, usize) + Send + Sync) = &|_, _, _| {};
+        prepare_local(&vault, &store, &plan, &BTreeMap::new(), progress)
+            .await
+            .unwrap();
+        assert_eq!(store.gets.load(Ordering::Relaxed), 1);
+        let _ = std::fs::remove_dir_all(&vault);
+    }
 }

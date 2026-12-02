@@ -150,6 +150,11 @@ impl WebdavClient {
             .collect();
         Ok(Self {
             http: http::client_builder()
+                // Fail fast on a dead endpoint instead of hanging a sync
+                // pass; read-timeout only trips on a byte-free window, so
+                // slow-but-alive transfers are unaffected.
+                .connect_timeout(std::time::Duration::from_secs(15))
+                .read_timeout(std::time::Duration::from_secs(60))
                 .build()
                 .map_err(|e| AppError::message(e.to_string()))?,
             origin,
