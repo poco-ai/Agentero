@@ -66,6 +66,12 @@ fn main() -> ExitCode {
         return ExitCode::from(status as u8);
     }
     let argv: Vec<_> = std::env::args_os().skip(1).collect();
+    // ACP process-tree wrapper. Intercepted before argument parsing: it must not
+    // appear in help, and the wrapped agent's own flags (including `--help`)
+    // belong to the agent, not to this CLI.
+    if let Some(code) = commands::acp_wrap::try_run(&argv) {
+        return ExitCode::from(code as u8);
+    }
     let json_mode = argv
         .iter()
         .take_while(|x| x.as_os_str() != "--")

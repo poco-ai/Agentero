@@ -9,6 +9,15 @@ pub use discover::{
     resolve_command_in_paths,
 };
 
+/// Hidden CLI mode that runs a local ACP agent inside a kill-on-close job, so a
+/// launcher's descendants cannot outlive the desktop connection.
+pub const ACP_WRAP_FLAG: &str = "--acp-wrap";
+/// Capability probe for [`ACP_WRAP_FLAG`]: the CLI answers with
+/// [`ACP_WRAP_PROBE_LINE`] and exits 0, so the host can tell a sidecar that
+/// implements the wrapper from one that would merely reject the flag.
+pub const ACP_WRAP_PROBE_FLAG: &str = "--probe";
+pub const ACP_WRAP_PROBE_LINE: &str = "acp-wrap 1";
+
 /// Library-loader variables an AppImage runtime injects so its bundled libraries
 /// shadow the host's. Forwarding them to external tools makes a distro `node`
 /// load the AppImage's older libffi/libbrotli and abort at startup (#1002).
@@ -273,6 +282,12 @@ impl BlockingProcessTree {
 
     pub fn take_stderr(&mut self) -> Option<std::process::ChildStderr> {
         self.child.stderr.take()
+    }
+
+    /// Take the child's stdin so a wrapper can forward to it and close it when
+    /// its own input ends.
+    pub fn take_stdin(&mut self) -> Option<std::process::ChildStdin> {
+        self.child.stdin.take()
     }
 
     pub fn try_wait(&mut self) -> std::io::Result<Option<std::process::ExitStatus>> {
