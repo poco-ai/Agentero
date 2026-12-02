@@ -351,7 +351,7 @@ export type AppSettings = {
 	 */
 	telemetryEnabled: boolean;
 	/**
-	 * Plaza discovery sources (Cool Papers, feeds, Skill picks) in the sidebar.
+	 * Plaza discovery sources (Cool Papers, feeds, arXiv Daily) in the sidebar.
 	 * Default **on**. Off hides the node and does not mount Plaza panels.
 	 */
 	plazaEnabled: boolean;

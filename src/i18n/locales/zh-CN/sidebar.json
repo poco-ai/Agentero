@@ -408,19 +408,6 @@
 			"markRead": "标记为已读",
 			"markUnread": "标记为未读"
 		},
-		"skills": {
-			"title": "Skill 推荐",
-			"openGithub": "在 GitHub 打开",
-			"import": "导入 {{name}} 的 Skill",
-			"themes": {
-				"reading": "论文阅读",
-				"writing": "论文写作",
-				"figures": "绘图",
-				"ppt": "PPT制作",
-				"reproduce": "复现",
-				"submit": "投稿"
-			}
-		},
 		"ccfDeadlines": {
 			"label": "CCF 截稿",
 			"rankAll": "全部",

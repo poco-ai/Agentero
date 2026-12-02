@@ -409,19 +409,6 @@
 			"markRead": "Mark as read",
 			"markUnread": "Mark as unread"
 		},
-		"skills": {
-			"title": "Skill picks",
-			"openGithub": "Open on GitHub",
-			"import": "Import skills from {{name}}",
-			"themes": {
-				"reading": "Reading",
-				"writing": "Writing",
-				"figures": "Figures",
-				"ppt": "PPT",
-				"reproduce": "Reproduction",
-				"submit": "Submission"
-			}
-		},
 		"ccfDeadlines": {
 			"label": "CCF Deadlines",
 			"rankAll": "All",
