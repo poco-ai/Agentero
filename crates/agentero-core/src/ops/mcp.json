@@ -3487,6 +3487,109 @@
 			}
 		},
 		{
+			"name": "analytics_query",
+			"title": "SQL analytics over research tables",
+			"description": "Run one read-only SQL statement (SELECT/WITH/DESCRIBE/SHOW/EXPLAIN) over all research tables in the Vault using DuckDB. Table names are lowercased file stems without .table.json (duplicates get a numeric suffix); columns are field names plus row_id. Archived rows are excluded and empty cells stay NULL. Writes and external file access are rejected.",
+			"inputSchema": {
+				"type": "object",
+				"properties": {
+					"sql": {
+						"type": "string",
+						"minLength": 1,
+						"description": "One read-only SQL statement."
+					},
+					"limit": {
+						"type": "integer",
+						"minimum": 1,
+						"maximum": 5000,
+						"default": 200
+					},
+					"vault": {
+						"type": "string",
+						"description": "Authorized Vault ID. Omit to use the default Vault."
+					}
+				},
+				"required": ["sql"],
+				"additionalProperties": false
+			},
+			"outputSchema": {
+				"type": "object",
+				"properties": {
+					"columns": {
+						"type": "array",
+						"items": { "type": "string" }
+					},
+					"items": {
+						"type": "array",
+						"items": { "type": "object", "additionalProperties": true }
+					},
+					"truncated": { "type": "boolean" },
+					"tables": {
+						"type": "array",
+						"items": {
+							"type": "object",
+							"properties": {
+								"table": { "type": "string" },
+								"path": { "type": "string" },
+								"rows": { "type": "integer" }
+							},
+							"required": ["table", "path", "rows"],
+							"additionalProperties": false
+						}
+					},
+					"loadedRows": { "type": "integer" }
+				},
+				"required": ["columns", "items", "truncated", "tables", "loadedRows"],
+				"additionalProperties": false
+			},
+			"annotations": {
+				"readOnlyHint": true,
+				"destructiveHint": false,
+				"openWorldHint": false
+			}
+		},
+		{
+			"name": "analytics_export",
+			"title": "Export a research table to Parquet",
+			"description": "Export one research table's active rows to a new vault-relative .parquet file. The destination must not already exist; archived rows are excluded.",
+			"inputSchema": {
+				"type": "object",
+				"properties": {
+					"path": {
+						"type": "string",
+						"minLength": 1,
+						"description": "Source research table path."
+					},
+					"dest": {
+						"type": "string",
+						"minLength": 1,
+						"description": "New vault-relative .parquet destination."
+					},
+					"vault": {
+						"type": "string",
+						"description": "Authorized Vault ID. Omit to use the default Vault."
+					}
+				},
+				"required": ["path", "dest"],
+				"additionalProperties": false
+			},
+			"outputSchema": {
+				"type": "object",
+				"properties": {
+					"path": { "type": "string" },
+					"rows": { "type": "integer" },
+					"revision": { "type": "string" }
+				},
+				"required": ["path", "rows", "revision"],
+				"additionalProperties": false
+			},
+			"annotations": {
+				"readOnlyHint": false,
+				"destructiveHint": false,
+				"openWorldHint": false
+			}
+		},
+		{
 			"name": "vault_list",
 			"title": "List authorized Vaults",
 			"description": "List Vault IDs and names visible to this client and identify the current Vault. Use these IDs to select a Vault in subsequent calls.",

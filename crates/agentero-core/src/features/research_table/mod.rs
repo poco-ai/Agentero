@@ -191,6 +191,48 @@ pub fn query(vault: &Path, path: &str, filter: &QueryFilter) -> Result<QueryOut,
     query_table(&table, filter)
 }
 
+/// Full active-row snapshot for analytics: no pagination clamp, archived
+/// rows excluded, values keyed by field name like [`query`].
+pub fn snapshot(vault: &Path, path: &str) -> Result<QueryOut, TableError> {
+    let (_rel, _path, table, _bytes) = open_table(vault, path)?;
+    let rows = table
+        .rows
+        .iter()
+        .filter(|row| row.archived_at.is_none())
+        .map(|row| QueryRowOut {
+            public_id: row.public_id.clone(),
+            id: row.id.clone(),
+            registry_id: row.registry_id.clone(),
+            archived: false,
+            values: values_by_name(&table, row),
+        })
+        .collect();
+    Ok(QueryOut {
+        revision: table.revision,
+        id: table.id.clone(),
+        name: table.name.clone(),
+        id_prefix: shown_prefix(&table),
+        next_sequence: shown_sequence(&table),
+        fields: table
+            .fields
+            .iter()
+            .map(|field| QueryFieldOut {
+                id: field.id.clone(),
+                name: field.name.clone(),
+                field_type: field.type_.as_str().to_string(),
+                unit: field.unit.clone(),
+            })
+            .collect(),
+        match_count: table
+            .rows
+            .iter()
+            .filter(|r| r.archived_at.is_none())
+            .count() as u64,
+        truncated: false,
+        rows,
+    })
+}
+
 pub fn update_cells(
     vault: &Path,
     path: &str,
