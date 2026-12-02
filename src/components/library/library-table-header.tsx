@@ -33,6 +33,7 @@ import type {
 	SortKey,
 } from "@/components/library/library-row-utils";
 import { PaperTagChip } from "@/components/library/paper-tag-chip";
+import { EasyScholarRanksList } from "@/components/paper/easy-scholar-ranks-list";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
 	ContextMenu,
@@ -41,6 +42,9 @@ import {
 	ContextMenuItem,
 	ContextMenuLabel,
 	ContextMenuSeparator,
+	ContextMenuSub,
+	ContextMenuSubContent,
+	ContextMenuSubTrigger,
 	ContextMenuTrigger,
 } from "@/components/ui/context-menu";
 import { Input } from "@/components/ui/input";
@@ -59,6 +63,7 @@ import {
 	type CustomProperty,
 	useCustomProperties,
 } from "@/lib/paper/custom-properties-store";
+import type { EasyScholarRankId } from "@/lib/paper/easy-scholar-ranks";
 import type { PaperTag } from "@/lib/paper/tags";
 import type { LibraryColumnPref } from "@/lib/settings";
 
@@ -83,6 +88,9 @@ type LibraryTableHeaderProps = {
 	/** Publication sync (metadata + Host tag/metrics projection). */
 	canSyncPublication: boolean;
 	onSyncPublication: () => void;
+	/** EasyScholar metrics displayed under the publication column (in order). */
+	easyScholarRanks: readonly EasyScholarRankId[];
+	onEasyScholarRanksChange: (next: EasyScholarRankId[]) => void;
 	/** Tags-column filter popover. */
 	availableTags: PaperTag[];
 	tagFilterSet: Set<string>;
@@ -116,6 +124,8 @@ export const LibraryTableHeader = memo(function LibraryTableHeader({
 	onInputChange,
 	canSyncPublication,
 	onSyncPublication,
+	easyScholarRanks,
+	onEasyScholarRanksChange,
 	availableTags,
 	tagFilterSet,
 	tagFilterActive,
@@ -538,19 +548,66 @@ export const LibraryTableHeader = memo(function LibraryTableHeader({
 				<ContextMenuLabel>
 					{t("papersLibrary.columnsMenuLabel")}
 				</ContextMenuLabel>
-				{columns.map((col) => (
-					<ContextMenuCheckboxItem
-						key={col.key}
-						checked={col.visible}
-						disabled={col.key === "title" || !canCustomizeColumns}
-						onSelect={(e) => e.preventDefault()}
-						onCheckedChange={() => onToggleColumn(col.key)}
-					>
-						{col.key.startsWith("prop:")
-							? getColumnMeta(col.key).labelKey
-							: t(getColumnMeta(col.key).labelKey)}
-					</ContextMenuCheckboxItem>
-				))}
+				{columns.map((col) => {
+					const label = col.key.startsWith("prop:")
+						? getColumnMeta(col.key).labelKey
+						: t(getColumnMeta(col.key).labelKey);
+					if (col.key === "publication") {
+						return (
+							<ContextMenuSub key={col.key}>
+								<ContextMenuSubTrigger>
+									<span className="flex-1 truncate">{label}</span>
+									{col.visible ? (
+										<Check
+											className="size-3.5 shrink-0 text-muted-foreground"
+											aria-hidden
+										/>
+									) : null}
+								</ContextMenuSubTrigger>
+								<ContextMenuSubContent className="w-60">
+									<ContextMenuCheckboxItem
+										checked={col.visible}
+										disabled={!canCustomizeColumns}
+										onSelect={(e) => e.preventDefault()}
+										onCheckedChange={() => onToggleColumn(col.key)}
+									>
+										{t("papersLibrary.showColumn")}
+									</ContextMenuCheckboxItem>
+									<ContextMenuSeparator />
+									<ContextMenuLabel>
+										{t("papersLibrary.venueMetricsTitle")}
+									</ContextMenuLabel>
+									{/* biome-ignore lint/a11y/noStaticElementInteractions: isolates pointer/key events for nested sortable checklist inside Radix submenu */}
+									<div
+										className="pb-0.5"
+										onPointerDown={(e) => e.stopPropagation()}
+										onMouseDown={(e) => e.stopPropagation()}
+										onKeyDown={(e) => {
+											if (e.key !== "Escape") e.stopPropagation();
+										}}
+									>
+										<EasyScholarRanksList
+											ranks={easyScholarRanks}
+											onChange={onEasyScholarRanksChange}
+											maxListHeightClass="max-h-56"
+										/>
+									</div>
+								</ContextMenuSubContent>
+							</ContextMenuSub>
+						);
+					}
+					return (
+						<ContextMenuCheckboxItem
+							key={col.key}
+							checked={col.visible}
+							disabled={col.key === "title" || !canCustomizeColumns}
+							onSelect={(e) => e.preventDefault()}
+							onCheckedChange={() => onToggleColumn(col.key)}
+						>
+							{label}
+						</ContextMenuCheckboxItem>
+					);
+				})}
 				<ContextMenuSeparator />
 				<ContextMenuItem onSelect={() => setCreatePropOpen(true)}>
 					<Plus className="size-3.5 mr-1.5" />

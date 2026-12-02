@@ -101,6 +101,7 @@ import {
 	restoreTrashItem,
 } from "@/lib/paper/api";
 import { loadCustomProperties } from "@/lib/paper/custom-properties-store";
+import type { EasyScholarRankId } from "@/lib/paper/easy-scholar-ranks";
 import { importLocalPdf, openMagicWand } from "@/lib/paper/import-actions";
 import {
 	copyLibraryPapersTo,
@@ -116,6 +117,7 @@ import {
 	type LibraryColumnPref,
 	useUiScale,
 } from "@/lib/settings";
+import { patchSettings } from "@/lib/settings/react-store";
 import { allowsNativeSelectAll } from "@/lib/shell/native-select-all";
 import {
 	setAlphaXivOpen,
@@ -405,6 +407,12 @@ export function PapersLibrary({
 	const handleSyncPublication = useCallback(() => {
 		void syncLibraryPublication(vaultPath, scopedPapers);
 	}, [vaultPath, scopedPapers]);
+	const handleEasyScholarRanksChange = useCallback(
+		(next: EasyScholarRankId[]) => {
+			patchSettings({ easyScholarRanks: next });
+		},
+		[],
+	);
 
 	const handleRefreshPaperMetadata = useCallback(
 		(paper: PaperMetadata) => {
@@ -1185,6 +1193,8 @@ export function PapersLibrary({
 						onInputChange={onSearchInputChange}
 						canSyncPublication={canSyncPublication}
 						onSyncPublication={handleSyncPublication}
+						easyScholarRanks={easyScholarRanks}
+						onEasyScholarRanksChange={handleEasyScholarRanksChange}
 						availableTags={availableTags}
 						tagFilterSet={tagFilterSet}
 						tagFilterActive={tagFilterActive}

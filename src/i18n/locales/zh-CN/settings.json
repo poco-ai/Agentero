@@ -268,6 +268,7 @@
 			"probeProbing": "检测中…",
 			"ranksLabel": "显示等级",
 			"ranksPlaceholder": "选择要显示的等级",
+			"ranksReorderHint": "拖拽已选项调整显示顺序",
 			"ranksReset": "恢复默认",
 			"rankNames": {
 				"if": "IF",
