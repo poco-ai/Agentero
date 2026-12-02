@@ -1,0 +1,189 @@
+/**
+ * Data for the composer "+" menu: the same targets `@` / `$` / `/` accept,
+ * grouped so they can be picked without remembering trigger characters.
+ */
+
+import type { AgentSkill } from "@/lib/agent/api";
+import { normalizeContextPath } from "@/lib/agent/context-path-icon";
+import {
+	isPlazaMentionPath,
+	type PlazaMentionEntry,
+} from "@/lib/agent/plaza-mention";
+import type { AcpCommand } from "@/lib/agent/slash-commands";
+
+export type ComposerAddSection =
+	| "papers"
+	| "files"
+	| "rss"
+	| "skills"
+	| "commands";
+
+export type ComposerAddPathItem = {
+	path: string;
+	label: string;
+	hint: string | null;
+	attached: boolean;
+	searchText: string;
+};
+
+export type ComposerAddSkillItem = {
+	skill: AgentSkill;
+	label: string;
+	hint: string | null;
+	attached: boolean;
+	searchText: string;
+};
+
+export type ComposerAddCommandItem = {
+	command: AcpCommand;
+	prefix: string;
+	hint: string | null;
+	searchText: string;
+};
+
+export type ComposerAddMenuData = {
+	papers: ComposerAddPathItem[];
+	files: ComposerAddPathItem[];
+	rss: ComposerAddPathItem[];
+	skills: ComposerAddSkillItem[];
+	commands: ComposerAddCommandItem[];
+};
+
+function lower(value: string): string {
+	return value.toLocaleLowerCase();
+}
+
+function canSearch(...parts: Array<string | null | undefined>): string {
+	return lower(parts.filter(Boolean).join(" "));
+}
+
+function compareByLabel(a: { label: string }, b: { label: string }): number {
+	return a.label.localeCompare(b.label, undefined, { sensitivity: "base" });
+}
+
+/** Path items use the label as the title and the path as the disambiguating hint. */
+function pathItem(options: {
+	path: string;
+	labelForPath: (path: string) => string;
+	attached: ReadonlySet<string>;
+}): ComposerAddPathItem | null {
+	const path = normalizeContextPath(options.path);
+	if (!path) return null;
+	const label = options.labelForPath(path).trim() || path;
+	return {
+		path,
+		label,
+		hint: label === path ? null : path,
+		attached: options.attached.has(path),
+		searchText: canSearch(label, path),
+	};
+}
+
+export function buildComposerAddMenuData(options: {
+	mentionCandidates: readonly string[];
+	paperPathSet: ReadonlySet<string>;
+	labelForPath: (path: string) => string;
+	attachedPaths?: readonly string[];
+	recentPaths?: readonly string[];
+	plazaEntries?: readonly PlazaMentionEntry[];
+	skills?: readonly AgentSkill[];
+	commands?: readonly AcpCommand[];
+	selectedSkillIds?: readonly string[];
+}): ComposerAddMenuData {
+	// Only explicit mention chips count as attached. The focused paper is
+	// auto-attached as the current-file chip but stays selectable here, the
+	// same rule the `@` menu uses.
+	const attached = new Set(
+		(options.attachedPaths ?? []).map(normalizeContextPath).filter(Boolean),
+	);
+	const recentRank = new Map(
+		(options.recentPaths ?? [])
+			.map(normalizeContextPath)
+			.filter(Boolean)
+			.map((path, index) => [path, index]),
+	);
+	const ranked = (a: ComposerAddPathItem, b: ComposerAddPathItem) => {
+		const ar = recentRank.get(a.path);
+		const br = recentRank.get(b.path);
+		if (ar !== undefined || br !== undefined) {
+			return (ar ?? Number.MAX_SAFE_INTEGER) - (br ?? Number.MAX_SAFE_INTEGER);
+		}
+		return compareByLabel(a, b);
+	};
+
+	const papers: ComposerAddPathItem[] = [];
+	const files: ComposerAddPathItem[] = [];
+	const seen = new Set<string>();
+	for (const candidate of options.mentionCandidates) {
+		const path = normalizeContextPath(candidate);
+		if (!path || seen.has(path) || isPlazaMentionPath(path)) continue;
+		seen.add(path);
+		const item = pathItem({
+			path,
+			labelForPath: options.labelForPath,
+			attached,
+		});
+		if (!item) continue;
+		if (options.paperPathSet.has(path)) papers.push(item);
+		else files.push(item);
+	}
+	papers.sort(ranked);
+	files.sort(ranked);
+
+	const rss: ComposerAddPathItem[] = [];
+	for (const entry of options.plazaEntries ?? []) {
+		const path = normalizeContextPath(entry.path);
+		if (!path) continue;
+		const title = entry.title.trim() || path;
+		rss.push({
+			path,
+			label: title,
+			hint: entry.sourceLabel || null,
+			attached: attached.has(path),
+			searchText: canSearch(title, entry.sourceLabel, path),
+		});
+	}
+
+	const selectedSkills = new Set(options.selectedSkillIds ?? []);
+	const skills = [...(options.skills ?? [])]
+		.map((skill) => ({
+			skill,
+			label: skill.name,
+			hint: skill.description || null,
+			attached: selectedSkills.has(skill.id),
+			searchText: canSearch(skill.name, skill.id, skill.description),
+		}))
+		.sort(compareByLabel);
+
+	const commands = [...(options.commands ?? [])]
+		.map((command) => ({
+			command,
+			prefix: command.prefix,
+			hint: command.description || command.inputHint || null,
+			searchText: canSearch(
+				command.name,
+				command.title,
+				command.description,
+				command.inputHint,
+			),
+		}))
+		.sort((a, b) =>
+			a.command.title.localeCompare(b.command.title, undefined, {
+				sensitivity: "base",
+			}),
+		);
+
+	return { papers, files, rss, skills, commands };
+}
+
+/** Case-insensitive substring filter shared by every section list. */
+export function filterComposerAddMenuItems<T extends { searchText: string }>(
+	items: readonly T[],
+	query: string,
+): T[] {
+	let normalized = query.trim().toLocaleLowerCase();
+	// A leading trigger character is muscle memory from `@` / `$` / `/`.
+	normalized = normalized.replace(/^[@$/]+/, "");
+	if (!normalized) return [...items];
+	return items.filter((item) => item.searchText.includes(normalized));
+}

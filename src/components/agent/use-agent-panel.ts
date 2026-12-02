@@ -469,6 +469,8 @@ export function useAgentPanel({
 		visualDrafts,
 		removeContextPath,
 		selectedSkills,
+		plazaMentionEntries,
+		recentMentionPaths,
 		showMentionMenu,
 		mentionBrowseRoot,
 		mentionOptions,
@@ -770,6 +772,11 @@ export function useAgentPanel({
 		onOpenHistoryHandledRef.current?.();
 	}, [openHistoryItem, selectedAgentId, submitting]);
 
+	const selectedSlashCommands = useMemo(
+		() => acpCommandsByAgent[selectedAgentId ?? ""] ?? [],
+		[acpCommandsByAgent, selectedAgentId],
+	);
+
 	return {
 		t,
 		// Transcript (lines are owned by ChatTranscript's store subscription)
@@ -830,7 +837,11 @@ export function useAgentPanel({
 		labelForPath,
 		removeContextPath,
 		selectedSkills,
+		plazaMentionEntries,
+		recentMentionPaths,
 		setSelectedSkillIds,
+		skills,
+		slashCommands: selectedSlashCommands,
 		showMentionMenu,
 		mentionBrowseRoot,
 		mentionOptions,
