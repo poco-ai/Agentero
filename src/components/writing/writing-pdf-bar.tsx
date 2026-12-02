@@ -5,7 +5,6 @@
 import {
 	Check,
 	ChevronDown,
-	CloudUpload,
 	History,
 	Loader2,
 	MonitorPlay,
@@ -14,6 +13,7 @@ import {
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { SiGithub } from "react-icons/si";
 import { useStore } from "zustand";
 import { Button } from "@/components/ui/button";
 import {
@@ -405,15 +405,6 @@ export function WritingPdfBar({
 				</DropdownMenu>
 			</div>
 			<WritingProblems rootFile={rootFile} />
-			{accountSurfaceEnabled &&
-			vault &&
-			manifest.status === "ready" &&
-			manifest.project ? (
-				<WritingCloudControl
-					vault={vault}
-					directory={manifest.project.directory}
-				/>
-			) : null}
 			<span className="min-w-0 flex-1" />
 			<Button
 				type="button"
@@ -451,7 +442,7 @@ export function WritingPdfBar({
 					{syncing ? (
 						<Loader2 className="animate-spin" aria-hidden />
 					) : (
-						<CloudUpload aria-hidden />
+						<SiGithub aria-hidden />
 					)}
 					{/*
 					 * Both labels occupy one grid cell so the button keeps the
@@ -474,6 +465,15 @@ export function WritingPdfBar({
 					</span>
 				</Button>
 			)}
+			{accountSurfaceEnabled &&
+			vault &&
+			manifest.status === "ready" &&
+			manifest.project ? (
+				<WritingCloudControl
+					vault={vault}
+					directory={manifest.project.directory}
+				/>
+			) : null}
 		</div>
 	);
 }
