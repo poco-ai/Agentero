@@ -1252,6 +1252,22 @@
 	scrollbar-color: transparent transparent;
 }
 
+.mobile-shell {
+	--mobile-safe-top: env(safe-area-inset-top, 0px);
+	--mobile-safe-right: env(safe-area-inset-right, 0px);
+	--mobile-safe-bottom: env(safe-area-inset-bottom, 0px);
+	--mobile-safe-left: env(safe-area-inset-left, 0px);
+	--mobile-header-height: calc(var(--spacing) * 16 + var(--mobile-safe-top));
+}
+
+/* MainActivity already insets the Android Tauri WebView. */
+.mobile-shell[data-native-safe-area] {
+	--mobile-safe-top: 0px;
+	--mobile-safe-right: 0px;
+	--mobile-safe-bottom: 0px;
+	--mobile-safe-left: 0px;
+}
+
 @media (max-width: 767px) {
 	.mobile-shell :is(input, textarea, [contenteditable="true"]) {
 		font-size: 16px;
