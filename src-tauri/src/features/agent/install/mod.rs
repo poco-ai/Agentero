@@ -256,6 +256,68 @@ pub(crate) fn turn_cli(app: &AppHandle) -> Option<PathBuf> {
     })
 }
 
+/// Executable that wraps each local ACP launch so the agent's whole process
+/// tree dies with the connection (Windows; see
+/// `features::agent::acp::launch::wrap_launch_command`).
+///
+/// The wrapper is a hidden mode of this same CLI, so the two cannot drift: a
+/// CLI without it would turn every agent launch into a usage error. Version
+/// equality alone is not enough — the managed sidecar keeps its version while
+/// the app is rebuilt in place, which is how a same-version CLI that predates
+/// the mode survives — so every candidate must also answer the wrapper's probe.
+pub(crate) fn acp_wrap_exe<R: Runtime>(app: &AppHandle<R>) -> Option<PathBuf> {
+    #[cfg(not(windows))]
+    {
+        let _ = app;
+        None
+    }
+    #[cfg(windows)]
+    {
+        // Same order `turn_cli` prefers, but every candidate must actually be
+        // able to wrap. A sidecar can share this version and still be an older
+        // build: the managed copy is installed per version, and a dev
+        // `target/debug/cli` is staged by an earlier `tauri dev` run.
+        let mut candidates = Vec::new();
+        if let Some(path) = shipped_cli(app) {
+            candidates.push(path);
+        }
+        candidates.push(managed_cli_binary());
+        #[cfg(debug_assertions)]
+        if let Some(path) = std::env::current_exe()
+            .ok()
+            .and_then(|exe| exe.parent().map(|dir| dir.join(BUNDLED_CLI_NAME)))
+        {
+            candidates.push(path);
+        }
+        candidates.into_iter().find(|path| {
+            probe_cli_version(path).is_some_and(|version| versions_equal(&version, &app_version()))
+                && probe_acp_wrap(path)
+        })
+    }
+}
+
+/// True when `cli` implements the ACP process-tree wrapper.
+#[cfg(windows)]
+fn probe_acp_wrap(cli: &Path) -> bool {
+    if !is_plausible_cli_file(cli) {
+        return false;
+    }
+    let mut command = Command::new(cli);
+    command
+        .arg(agentero_core::process::ACP_WRAP_FLAG)
+        .arg(agentero_core::process::ACP_WRAP_PROBE_FLAG)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::null());
+    agentero_core::process::hide_console_window(&mut command);
+    command.output().ok().is_some_and(|output| {
+        output.status.success()
+            && String::from_utf8_lossy(&output.stdout)
+                .trim()
+                .ends_with(agentero_core::process::ACP_WRAP_PROBE_LINE)
+    })
+}
+
 pub(crate) fn resolve_local_cli<R: Runtime>(app: &AppHandle<R>) -> Option<ResolvedCli> {
     let mut candidates = vec![(managed_cli_binary(), "managed")];
     if let Some(path) = shipped_cli(app) {

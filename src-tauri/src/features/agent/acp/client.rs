@@ -963,6 +963,38 @@ mod cwd_shell_wrap_tests {
     }
 
     #[test]
+    fn acp_wrapper_prefixes_the_launch_and_keeps_agent_args_verbatim() {
+        let wrapper = Path::new(r"C:\Apps\Agentero\cli\agentero-cli.exe");
+        let (program, args) = wrap_launch_command(
+            Some(wrapper),
+            // Extended-length prefix must not reach the wrapped program.
+            PathBuf::from(r"\\?\C:\Users\me\AppData\Local\codebuddy\bin\codebuddy.exe"),
+            vec!["--acp".to_string(), "--model=x".to_string()],
+        );
+        assert_eq!(program, wrapper);
+        assert_eq!(
+            args,
+            vec![
+                "--acp-wrap".to_string(),
+                "--".to_string(),
+                r"C:\Users\me\AppData\Local\codebuddy\bin\codebuddy.exe".to_string(),
+                "--acp".to_string(),
+                "--model=x".to_string(),
+            ]
+        );
+    }
+
+    #[test]
+    fn acp_wrapper_is_skipped_without_a_wrapper_binary() {
+        let command = PathBuf::from("codebuddy");
+        let args = vec!["--acp".to_string()];
+        assert_eq!(
+            wrap_launch_command(None, command.clone(), args.clone()),
+            (command, args)
+        );
+    }
+
+    #[test]
     fn windows_preserves_native_launchers_and_unwrapped_probes() {
         use crate::features::agent::registry::templates::{builtin_templates, template_from_id};
 
