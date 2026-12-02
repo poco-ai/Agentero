@@ -1,4 +1,4 @@
 {
-	"syncFailed": "Could not synchronize the source and PDF.",
-	"noMatch": "No matching source location found. Compile the project to update SyncTeX."
+	"syncFailed": "Could not jump between source and PDF.",
+	"noMatch": "No matching location found. Compile the project to update SyncTeX."
 }

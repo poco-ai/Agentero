@@ -1,21 +1,24 @@
 {
-	"promptOnlySources": "此 Agent 通过提示接收随附证据，无法主动展开更多来源。",
+	"promptOnlySources": "此 Agent 只能使用随消息附上的资料，无法自行查找更多来源。",
 	"acpStatus": {
 		"ready": "ACP 就绪",
-		"failed": "ACP 失败",
+		"failed": "检测失败",
 		"notLoggedIn": "未登录",
-		"notProbed": "未探测",
+		"notProbed": "未测试",
 		"notInstalled": "未安装"
 	},
 	"defaultName": "Agent",
-	"conversationToc": { "label": "对话导航", "turn": "第 {{number}} 轮对话" },
+	"conversationToc": {
+		"label": "对话导航",
+		"turn": "第 {{number}} 轮对话"
+	},
 	"login": {
 		"action": "登录"
 	},
 	"permission": {
 		"title": "Agent 权限请求",
 		"remoteHost": "远程主机：{{host}}",
-		"deny": "拒绝",
+		"deny": "关闭并拒绝",
 		"kind": {
 			"allowOnce": "本次允许",
 			"allowAlways": "始终允许",
@@ -23,78 +26,66 @@
 			"rejectAlways": "始终拒绝"
 		}
 	},
-	"delegate": {
-		"targets": "远程库",
-		"result": "远程结果",
-		"cancel": "取消远程运行",
-		"run": "{{host}} · {{agent}} · {{status}}",
-		"status": {
-			"running": "运行中",
-			"completed": "已完成",
-			"failed": "失败",
-			"cancelled": "已取消"
-		}
-	},
 	"piTrust": {
-		"title": "Pi 未加载此 Vault 的项目资源",
-		"description": "Pi需要信任目录之后才能加载 skills",
-		"action": "信任此 Vault",
+		"title": "Pi 未加载此知识库的项目资源",
+		"description": "Pi 需要先信任此知识库，才能加载 Skill。",
+		"action": "信任此知识库",
 		"dismiss": "关闭提示"
 	},
 	"codexInstructionBudget": {
-		"title": "Codex 指令预算告警",
-		"description": "32KB 限制会把全局指令（~/.codex/AGENTS.md）和 thread 指令也算进去，不一定是当前 Vault 的 AGENTS.md 超限。"
+		"title": "Codex 指令长度超限提醒",
+		"description": "32KB 上限包含全局指令（~/.codex/AGENTS.md）和会话级指令，不一定是当前知识库的 AGENTS.md 超限。"
 	},
-	"switchAgent": "切换 ACP Agent",
+	"switchAgent": "切换 Agent",
 	"configBar": {
 		"label": "模型与会话选项"
 	},
 	"suggestions": {
 		"summarizePaper": "总结当前论文",
-		"askLibrary": "就我的文献库提问",
+		"askLibrary": "就我的论文库提问",
 		"listClaims": "列出关键论点与证据",
 		"draftRelatedWork": "撰写相关工作（Related Work）",
-		"continueManuscript": "从稿件停下的地方续写，保持现在的 LaTeX 和语气。",
-		"tightenProse": "把我正在改的这一节写得更紧。论点和引用保留。",
+		"continueManuscript": "从稿件停下的地方续写，沿用稿件的 LaTeX 风格与语气。",
+		"tightenProse": "精简我正在编辑的这一节的文字，保留论点和引用。",
 		"pressArgument": "指出论证里站不住的地方，并说明源文件该怎么改。",
-		"citeFromLibrary": "根据我文库里的论文，起草下一段并写上引用。"
+		"citeFromLibrary": "根据我论文库里的论文，起草下一段并写上引用。"
 	},
 	"history": {
 		"aria": "打开对话历史",
 		"label": "历史",
 		"title": "会话历史",
-		"description": "此对话中最近的 ACP 会话。",
+		"description": "此对话中最近的会话。",
 		"empty": "暂无会话。",
-		"restoring": "正在恢复会话……",
+		"restoring": "正在恢复会话…",
 		"rename": "重命名",
-		"renameAria": "对话标题",
+		"renameAria": "会话标题",
 		"delete": "删除",
-		"deleteConfirmTitle": "删除这段对话？",
-		"deleteFailed": "无法删除这段对话。",
-		"deleteAgentFailed": "已从这里隐藏。Agent 那边的记录没有删掉。",
+		"deleteConfirmTitle": "删除这个会话？",
+		"deleteFailed": "无法删除这个会话。",
+		"deleteAgentFailed": "已在此隐藏，Agent 仍保留自己的会话记录。",
 		"status": {
 			"running": "运行中",
 			"completed": "已完成",
-			"cancelled": "已中止",
+			"cancelled": "已取消",
 			"failed": "失败"
 		}
 	},
 	"zen": {
 		"title": "Zen",
-		"newConversation": "新会话",
-		"untitled": "新对话",
+		"newConversation": "新建对话",
+		"untitled": "新建对话",
 		"close": "关闭对话",
 		"showAllSessions": "显示全部",
 		"welcome": {
-			"headline": "在 {{vault}} 中与 {{agent}} 共建文献库"
+			"headline": "在 {{vault}} 中与 {{agent}} 共建论文库"
 		}
 	},
 	"tabs": {
-		"new": "新建会话"
+		"new": "新建对话"
 	},
 	"agentMenu": {
-		"title": "ACP 后端",
-		"empty": "没有就绪的 ACP Agent。请在设置中配置。",
+		"title": "Agent",
+		"empty": "没有就绪的 Agent，请在设置中配置。",
 		"openSettings": "打开 Agent 设置"
 	},
 	"composer": {
@@ -121,10 +112,10 @@
 		"removeSkill": "从上下文移除 ${{skill}}",
 		"selection": "选中文本",
 		"selectionChip": "{{title}}",
-		"selectionChipWithPage": "{{title}}:{{page}}页",
-		"selectionChipWithLine": "{{title}} {{from}}行",
-		"selectionChipWithLines": "{{title}} {{from}}-{{to}}行",
-		"referencePaperRoot": "Papers",
+		"selectionChipWithPage": "{{title}} · 第{{page}}页",
+		"selectionChipWithLine": "{{title}} 第{{from}}行",
+		"selectionChipWithLines": "{{title}} 第{{from}}–{{to}}行",
+		"referencePaperRoot": "论文库",
 		"visualAnnotation": "视觉批注",
 		"visualAnnotationPage": "第{{page}}页",
 		"visualAnnotationsTitle": "视觉批注（{{count}}）",
@@ -164,32 +155,32 @@
 	},
 	"empty": {
 		"title": "与你的知识库对话",
-		"description": "消息将发送给你的 ACP Agent。点击上方的 Agent 名称可切换后端。",
+		"description": "消息会发送给你的 Agent。点击上方的名称可切换。",
 		"writingDescription": "当前稿件已经附上。在源码或 PDF 里选中一段，就可以针对它提问。",
-		"waiting": "正在等待 Agent……"
+		"waiting": "正在等待 Agent…"
 	},
 	"zhihuDiscussions": {
 		"noPaper": "打开一篇论文后，这里会显示知乎上的相关讨论。",
 		"noSecret": "尚未配置知乎 Access Secret，请在 设置 → Agent → 知乎 中填入。",
-		"loading": "正在检索知乎……",
+		"loading": "正在检索知乎…",
 		"empty": "知乎上暂无与本文相关的讨论。",
 		"note": "按论文标题检索知乎，结果可能与本文无关。",
 		"retry": "重试",
-		"refresh": "换一批",
+		"refresh": "刷新",
 		"answer": "回答",
 		"article": "文章",
 		"votes": "{{votes}} 赞同"
 	},
-	"thinking": "思考中……",
-	"working": "执行中……",
-	"solving": "求解中……",
+	"thinking": "思考中…",
+	"working": "执行中…",
+	"solving": "执行计划中…",
 	"streaming": {
 		"thinking": "思考中",
 		"reasoning": "思考过程",
 		"plan": "规划中",
-		"starting": "启动 Agent 中…",
-		"waitingModel": "等待模型输出…",
-		"reconnecting": "上游重连中",
+		"starting": "正在启动 Agent…",
+		"waitingModel": "等待模型响应…",
+		"reconnecting": "正在重新连接…",
 		"elapsed": "{{count}}秒",
 		"expandProcess": "展开实时过程",
 		"collapseProcess": "收起实时过程"
@@ -215,11 +206,11 @@
 		"failed": "工具执行失败"
 	},
 	"uiBlock": {
-		"streaming": "正在生成 UI 块…",
-		"invalid": "该 UI 块使用了不支持的组件或参数，已显示源码。",
-		"tooLarge": "该 UI 块数据过大，无法安全渲染，已显示源码。",
-		"incomplete": "该 UI 块未完整结束，已显示源码。",
-		"empty": "该 UI 块没有可渲染的内容，已显示源码。",
+		"streaming": "正在生成内容卡片…",
+		"invalid": "此内容卡片使用了不支持的组件或参数，已改为显示源码。",
+		"tooLarge": "内容过大，无法安全渲染，已改为显示源码。",
+		"incomplete": "内容未生成完整，已改为显示源码。",
+		"empty": "没有可显示的内容，已改为显示源码。",
 		"tableEmpty": "没有数据行。",
 		"chartEmpty": "没有数据。",
 		"chartAria": "柱状图：{{title}}",
@@ -243,7 +234,7 @@
 		"claimStatus": {
 			"supports": "支持",
 			"contradicts": "矛盾",
-			"mixed": "混合",
+			"mixed": "部分支持",
 			"unclear": "不明确"
 		},
 		"stepsEmpty": "没有步骤。"
@@ -262,14 +253,14 @@
 		"pendingInComposer": "请在下方问卷中作答",
 		"noAnswer": "未作答",
 		"cancelled": "已取消",
-		"keyboardHint": "↑↓ 选项 · Space 勾选 · Enter 确认",
-		"keyboardHintMulti": "↑↓ 选项 · Space 勾选 · Enter 下一题 · ←→ 切题",
+		"keyboardHint": "↑↓ 选项 · Space 选择 · Enter 确认",
+		"keyboardHintMulti": "↑↓ 选项 · Space 选择 · Enter 下一题 · ←→ 切题",
 		"collapse": "收起问卷",
 		"expand": "展开问卷"
 	},
 	"citation": {
 		"resolveFailed": "无法打开引用：{{source}}",
-		"figureNotFound": "找不到 Figure：{{source}}",
+		"figureNotFound": "找不到插图：{{source}}",
 		"sectionNotFound": "找不到章节：{{source}}",
 		"tableNotFound": "找不到表格：{{source}}",
 		"algorithmNotFound": "找不到算法：{{source}}",
@@ -284,21 +275,21 @@
 		"favorites": "收藏",
 		"addToFavorites": "添加到收藏",
 		"removeFromFavorites": "取消收藏",
-		"selectTooltip": "选择模型 (ACP)",
+		"selectTooltip": "选择模型",
 		"customOrReportedTooltip": "搜索或输入自定义模型 id（第三方 / 中转）",
-		"loading": "加载中……",
+		"loading": "加载中…",
 		"button": "模型",
-		"searchOrCustomPlaceholder": "搜索或输入模型 id……",
+		"searchOrCustomPlaceholder": "搜索或输入模型 id…",
 		"customGroup": "自定义",
 		"useCustom": "使用 “{{id}}”",
 		"emptyNoneCustom": "暂无模型。可在上方输入模型 id 以使用第三方模型。",
 		"emptyNoMatch": "无匹配项。输入完整模型 id 可作为自定义模型使用。"
 	},
 	"messages": {
-		"cancelled": "已停止当前运行。",
+		"cancelled": "已停止本次任务。",
 		"desktopOnly": "请打开桌面应用以运行 Agent。",
 		"noAgent": "没有可用的 Agent。请在 设置 → Agent 中配置。",
-		"sessionUnavailable": "无法恢复该 Agent 会话。若有本地回答快照会一并展示。",
+		"sessionUnavailable": "无法恢复该 Agent 会话。如有已保存的回答，会一并展示。",
 		"sessionEmpty": "该会话没有可回放的消息。"
 	}
 }

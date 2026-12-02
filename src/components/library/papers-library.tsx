@@ -52,9 +52,11 @@ import {
 	type CellCtx,
 	type CellT,
 	comparePaperRows,
+	getDateColumnFormat,
 	reorderColumns,
 	type SortDir,
 	type SortKey,
+	setDateColumnFormat,
 	toggleColumnVisibility,
 } from "@/components/library/library-row-utils";
 import {
@@ -115,6 +117,7 @@ import { editablePaperTags, type PaperTag } from "@/lib/paper/tags";
 import {
 	DEFAULT_LIBRARY_COLUMNS,
 	type LibraryColumnPref,
+	type LibraryDateFormat,
 	useUiScale,
 } from "@/lib/settings";
 import { allowsNativeSelectAll } from "@/lib/shell/native-select-all";
@@ -385,6 +388,15 @@ export function PapersLibrary({
 		(key: SortKey) => {
 			if (!onColumnsChange || key === "title") return;
 			onColumnsChange(toggleColumnVisibility(columns, key));
+		},
+		[columns, onColumnsChange],
+	);
+
+	const dateFormat = useMemo(() => getDateColumnFormat(columns), [columns]);
+	const handleDateFormatChange = useCallback(
+		(format: LibraryDateFormat) => {
+			if (!onColumnsChange) return;
+			onColumnsChange(setDateColumnFormat(columns, format));
 		},
 		[columns, onColumnsChange],
 	);
@@ -668,10 +680,10 @@ export function PapersLibrary({
 
 	/** Stable t + onCellCopy pair shared by every memoized row. */
 	const cellCtx = useMemo<
-		Pick<CellCtx, "t" | "onCellCopy" | "easyScholarRanks">
+		Pick<CellCtx, "t" | "onCellCopy" | "easyScholarRanks" | "dateFormat">
 	>(
-		() => ({ t, onCellCopy, easyScholarRanks }),
-		[t, onCellCopy, easyScholarRanks],
+		() => ({ t, onCellCopy, easyScholarRanks, dateFormat }),
+		[t, onCellCopy, easyScholarRanks, dateFormat],
 	);
 
 	/** Selected papers, resolved on action only (never per marquee frame). */
@@ -1198,6 +1210,8 @@ export function PapersLibrary({
 						onClearTagFilter={clearTagFilter}
 						canCustomizeColumns={Boolean(onColumnsChange)}
 						onToggleColumn={toggleColumn}
+						dateFormat={dateFormat}
+						onDateFormatChange={handleDateFormatChange}
 						onResetColumns={resetColumns}
 						onColumnReorder={handleColumnReorder}
 						onColumnResize={resizeColumn}

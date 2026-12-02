@@ -18,7 +18,11 @@ import {
 	visiblePaperTags,
 } from "@/lib/paper/tags";
 import { venueInfo } from "@/lib/paper/venue-info";
-import type { LibraryColumnKey, LibraryColumnPref } from "@/lib/settings";
+import type {
+	LibraryColumnKey,
+	LibraryColumnPref,
+	LibraryDateFormat,
+} from "@/lib/settings";
 
 export type BuiltinLibraryColumnKey =
 	import("@/lib/settings").BuiltinLibraryColumnKey;
@@ -199,6 +203,28 @@ export function toggleColumnVisibility(
 	return cols.map((c) => (c.key === key ? { ...c, visible: !c.visible } : c));
 }
 
+/** Read the persisted date-column display format (`full` when unset). */
+export function getDateColumnFormat(
+	cols: LibraryColumnPref[],
+): LibraryDateFormat {
+	return cols.find((c) => c.key === "date")?.dateFormat === "year"
+		? "year"
+		: "full";
+}
+
+/** Update the `date` column display format without disturbing width/visibility. */
+export function setDateColumnFormat(
+	cols: LibraryColumnPref[],
+	format: LibraryDateFormat,
+): LibraryColumnPref[] {
+	return cols.map((c) => {
+		if (c.key !== "date") return c;
+		if (format === "year") return { ...c, dateFormat: "year" };
+		const { dateFormat: _, ...rest } = c;
+		return rest;
+	});
+}
+
 /** Narrow i18n helper for column renderers (avoids strict TFunction key unions). */
 export type CellT = (key: string, options?: Record<string, unknown>) => string;
 
@@ -209,6 +235,8 @@ export type CellCtx = {
 	tags: PaperTag[];
 	/** EasyScholar rank systems enabled in settings (display filter). */
 	easyScholarRanks: readonly EasyScholarRankId[];
+	/** Display format for the publication date column (sorting is unchanged). */
+	dateFormat: LibraryDateFormat;
 };
 
 export type ColumnDef = {

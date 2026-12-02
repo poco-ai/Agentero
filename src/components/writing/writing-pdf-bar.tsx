@@ -5,7 +5,6 @@
 import {
 	Check,
 	ChevronDown,
-	CloudUpload,
 	History,
 	Loader2,
 	MonitorPlay,
@@ -14,6 +13,7 @@ import {
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { SiGithub } from "react-icons/si";
 import { useStore } from "zustand";
 import { Button } from "@/components/ui/button";
 import {
@@ -405,75 +405,59 @@ export function WritingPdfBar({
 				</DropdownMenu>
 			</div>
 			<WritingProblems rootFile={rootFile} />
-			{accountSurfaceEnabled &&
-			vault &&
-			manifest.status === "ready" &&
-			manifest.project ? (
-				<WritingCloudControl
-					vault={vault}
-					directory={manifest.project.directory}
-				/>
-			) : null}
 			<span className="min-w-0 flex-1" />
-			<Button
-				type="button"
-				variant="ghost"
-				size="sm"
-				aria-pressed={historyActive}
-				className={cn(
-					"shrink-0 text-muted-foreground",
-					historyActive && "bg-muted text-foreground",
-				)}
-				onClick={() =>
-					historyActive ? closeWritingHistory() : openWritingHistory()
-				}
-			>
-				<History aria-hidden />
-				{t("writing.history")}
-			</Button>
-			{!cloud.session && (
+			<div className="flex shrink-0 items-center gap-0.5">
 				<Button
 					type="button"
 					variant="ghost"
 					size="sm"
-					className="shrink-0 text-muted-foreground"
-					aria-label={
-						syncing
-							? t("writing.syncing")
-							: github
-								? t("writing.syncTo", { repo: github.label })
-								: t("writing.sync")
-					}
-					aria-busy={syncing || undefined}
-					disabled={syncing}
-					onClick={syncProject}
-				>
-					{syncing ? (
-						<Loader2 className="animate-spin" aria-hidden />
-					) : (
-						<CloudUpload aria-hidden />
+					aria-pressed={historyActive}
+					className={cn(
+						"shrink-0 text-muted-foreground",
+						historyActive && "bg-muted text-foreground",
 					)}
-					{/*
-					 * Both labels occupy one grid cell so the button keeps the
-					 * wider "Uploading…" width while idle. Resizing the label
-					 * during the disabled/spinner animation lets WebKit keep the
-					 * previous text painted at its old x for a frame, which reads
-					 * as "UploadUpload" ghosting.
-					 */}
-					<span className="inline-grid">
-						<span
-							className={cn("col-start-1 row-start-1", syncing && "invisible")}
-						>
-							{t("writing.sync")}
-						</span>
-						<span
-							className={cn("col-start-1 row-start-1", !syncing && "invisible")}
-						>
-							{t("writing.syncing")}
-						</span>
-					</span>
+					onClick={() =>
+						historyActive ? closeWritingHistory() : openWritingHistory()
+					}
+				>
+					<History aria-hidden />
+					{t("writing.history")}
 				</Button>
-			)}
+				{!cloud.session && (
+					<Button
+						type="button"
+						variant="ghost"
+						size="sm"
+						className="shrink-0 text-muted-foreground"
+						aria-label={
+							syncing
+								? t("writing.syncing")
+								: github
+									? t("writing.syncTo", { repo: github.label })
+									: t("writing.sync")
+						}
+						aria-busy={syncing || undefined}
+						disabled={syncing}
+						onClick={syncProject}
+					>
+						{syncing ? (
+							<Loader2 className="animate-spin" aria-hidden />
+						) : (
+							<SiGithub aria-hidden />
+						)}
+						{t("writing.sync")}
+					</Button>
+				)}
+				{accountSurfaceEnabled &&
+				vault &&
+				manifest.status === "ready" &&
+				manifest.project ? (
+					<WritingCloudControl
+						vault={vault}
+						directory={manifest.project.directory}
+					/>
+				) : null}
+			</div>
 		</div>
 	);
 }

@@ -5,18 +5,18 @@
 	"problems": "问题",
 	"log": "编译日志",
 	"noProblems": "没有编译问题",
-	"noLog": "编译项目后显示日志。",
+	"noLog": "编译项目后，可在此查看编译日志。",
 	"fixAllErrors": "用 Agent 修复所有错误",
 	"fixThisError": "用 Agent 修复此错误",
-	"askAgentPrompt": "在 LaTeX 源文件里修掉这个问题，只改和它有关的地方。",
-	"askAgentAllPrompt": "在 LaTeX 源文件里修掉下面列出的所有错误，只改和这些错误有关的地方。",
+	"askAgentPrompt": "在 LaTeX 源文件里修复这个问题，只改和它有关的地方。",
+	"askAgentAllPrompt": "在 LaTeX 源文件里修复下面列出的所有错误，只改和这些错误有关的地方。",
 	"fixAllSummary_other": "{{count}} 个编译错误",
 	"copyProblem": "复制问题",
 	"copyFailed": "无法复制此问题。",
 	"requirement": {
-		"minted": "minted 会调用外部高亮程序。编译前要在这个项目的构建配方里允许 shell escape。",
-		"glossaries": "glossaries 需要额外的索引步骤。把它加进这个项目的构建配方。",
-		"pythontex": "pythontex 会在编译时运行 Python。把它加进这个项目的构建配方。",
-		"shellEscape": "这个文件使用了 \\write18。默认构建不允许 shell escape。"
+		"minted": "minted 宏包会调用外部语法高亮程序（Pygments）。请先在该项目的编译流程中允许 shell escape，再编译。",
+		"glossaries": "glossaries 宏包需要额外运行一次术语表处理（makeglossaries）。请把它加入该项目的编译流程。",
+		"pythontex": "pythontex 会在编译时运行 Python。请把它加入该项目的编译流程。",
+		"shellEscape": "这个文件使用了 \\write18。默认编译流程不允许 shell escape。"
 	}
 }

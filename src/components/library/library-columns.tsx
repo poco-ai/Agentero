@@ -29,6 +29,8 @@ import {
 	formatAuthorsShort,
 	type PaperLibraryRow,
 	publicationDateText,
+	publicationDateTimeValue,
+	publicationYearText,
 } from "@/lib/paper";
 import { type VenueStatus, venueInfo } from "@/lib/paper/venue-info";
 
@@ -242,11 +244,26 @@ export const COLUMN_META = {
 		labelKey: "papersLibrary.colDate",
 		widthWeight: 10,
 		headerClassName: "min-w-[92px]",
-		render: (p) => (
-			<td className="whitespace-nowrap px-3 py-2.5 tabular-nums text-muted-foreground text-xs">
-				{publicationDateText(p) || "—"}
-			</td>
-		),
+		render: (p, ctx) => {
+			const fullText = publicationDateText(p);
+			const text =
+				ctx.dateFormat === "year" ? publicationYearText(p) : fullText;
+			const dateTime = publicationDateTimeValue(p);
+			return (
+				<td className="whitespace-nowrap px-3 py-2.5 tabular-nums text-muted-foreground text-xs">
+					{text && dateTime !== null ? (
+						<time
+							dateTime={dateTime}
+							title={fullText && fullText !== text ? fullText : undefined}
+						>
+							{text}
+						</time>
+					) : (
+						text || "—"
+					)}
+				</td>
+			);
+		},
 	},
 	addedAt: {
 		labelKey: "papersLibrary.colAddedAt",

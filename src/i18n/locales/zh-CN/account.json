@@ -27,23 +27,23 @@
 	},
 	"errors": {
 		"generic": "操作失败，请检查网络后重试。",
-		"permission": "你没有执行此操作的权限，请刷新账号后重试。",
+		"permission": "你没有执行此操作的权限，请重新加载账号信息后重试。",
 		"limit": "已达到当前套餐限额。",
 		"frozen": "此团队已被冻结，请联系平台管理员。",
 		"owner": "退出团队前请先转让所有权。",
-		"storage": "系统凭据存储不可用，请解锁或允许访问后重试。"
+		"storage": "系统凭据存储（如 macOS 钥匙串）不可用，请解锁或允许访问后重试。"
 	},
 	"capabilities": {
-		"signInRequired": "请先登录 Agentero 账户再使用云端翻译。",
+		"signInRequired": "请先登录 Agentero 账号再使用云端翻译。",
 		"pending": "翻译仍在处理中，重试可获取同一任务的结果。",
 		"title": "云端服务",
-		"account": "计费账户",
-		"personal": "个人账户",
-		"description": "开关统一控制翻译和 Embedding 超额后是否使用当前账户的 Credit。托管翻译使用个人账户，已开始的任务正常结算。",
+		"account": "计费账号",
+		"personal": "个人账号",
+		"description": "此开关统一控制翻译和 Embedding 在免费额度用尽后，是否继续使用当前账号的 Credit。云端翻译始终使用个人账号，已开始的任务会正常完成。",
 		"translation": "翻译",
 		"embedding": "Embedding",
-		"remaining": "免费剩余：{{count}}",
-		"overage": "超额使用 Credit",
+		"remaining": "剩余免费额度：{{count}}",
+		"overage": "免费额度用尽后使用 Credit",
 		"manage": "查看 Credit",
 		"help": "额度说明"
 	}

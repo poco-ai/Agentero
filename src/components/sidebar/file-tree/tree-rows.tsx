@@ -46,8 +46,6 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { NewProjectButton } from "@/components/writing/new-project-button";
 import { NewProjectForm } from "@/components/writing/new-project-form";
 import { ProjectSettingsButton } from "@/components/writing/project-settings-button";
-import { WritingCloudDownloadButton } from "@/components/writing/writing-cloud-controls";
-import { accountSurfaceEnabled } from "@/features/account/visibility";
 import { useWritingProject } from "@/hooks/use-writing-project";
 import { contextPathIcon } from "@/lib/agent/context-path-icon";
 import { cn } from "@/lib/core/utils";
@@ -332,15 +330,7 @@ export function NodeTreeRow({
 						) : vaultPath &&
 							(rootFace === "thesis" ||
 								(rel && lookup.status === "ready" && !owningProject)) ? (
-							<>
-								<NewProjectButton vaultPath={vaultPath} parent={node.path} />
-								{accountSurfaceEnabled && (
-									<WritingCloudDownloadButton
-										vault={vaultPath}
-										collection={node.path}
-									/>
-								)}
-							</>
+							<NewProjectButton vaultPath={vaultPath} parent={node.path} />
 						) : undefined
 					}
 				/>
