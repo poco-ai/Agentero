@@ -654,6 +654,17 @@ const TRAILING_ACRONYM_RE = /\(([A-Z][A-Za-z0-9&/-]{1,14})\)\s*$/;
 const LEADING_PROCEEDINGS_RE =
 	/^(?:proceedings of (?:the )?)?(?:(?:\d{1,2}(?:st|nd|rd|th)|\d{4})\s+)+/i;
 
+/**
+ * Own-key lookups only: publication names are attacker-controllable input
+ * (e.g. a venue named `constructor` must not hit `Object.prototype`).
+ */
+const CURATED_LOOKUP: ReadonlyMap<string, string> = new Map(
+	Object.entries(CURATED_ABBREVS),
+);
+const LTWA_LOOKUP: ReadonlyMap<string, string> = new Map(
+	Object.entries(LTWA_WORDS),
+);
+
 function normalizeVenueKey(name: string): string {
 	return name
 		.trim()
@@ -677,7 +688,7 @@ function matchCase(source: string, replacement: string): string {
 function abbreviateSimpleWord(word: string): string {
 	// Keep short acronyms, single section letters (A/B/C/X), and Roman numerals.
 	if (/^[A-Z0-9&/]{1,6}$/.test(word)) return word;
-	const hit = LTWA_WORDS[word.toLowerCase()];
+	const hit = LTWA_LOOKUP.get(word.toLowerCase());
 	return hit ? matchCase(word, hit) : word;
 }
 
@@ -712,7 +723,8 @@ export function abbreviatePublication(raw: string): string {
 
 	// 1. Exact curated match (including `Proceedings of the YYYY <Venue>` forms).
 	const key = normalizeVenueKey(trimmed);
-	if (CURATED_ABBREVS[key]) return CURATED_ABBREVS[key];
+	const curated = CURATED_LOOKUP.get(key);
+	if (curated) return curated;
 
 	const strippedProc = trimmed
 		.replace(TRAILING_ACRONYM_RE, "")
@@ -720,8 +732,11 @@ export function abbreviatePublication(raw: string): string {
 		.replace(/^proceedings of (?:the )?/i, "")
 		.trim();
 	const strippedKey = normalizeVenueKey(strippedProc);
-	if (strippedKey && CURATED_ABBREVS[strippedKey]) {
-		return CURATED_ABBREVS[strippedKey];
+	const strippedCurated = strippedKey
+		? CURATED_LOOKUP.get(strippedKey)
+		: undefined;
+	if (strippedCurated) {
+		return strippedCurated;
 	}
 
 	// 2. Trailing explicit conference acronym, e.g. `... Conference ... (CVPR)`.

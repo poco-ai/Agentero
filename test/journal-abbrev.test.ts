@@ -58,6 +58,13 @@ describe("abbreviatePublication", () => {
 		).toBe("ISQS");
 	});
 
+	it("treats prototype property names as ordinary publication text", () => {
+		expect(abbreviatePublication("constructor")).toBe("constructor");
+		expect(abbreviatePublication("constructor of things")).toBe(
+			"constructor things",
+		);
+	});
+
 	it("leaves already-abbreviated, single-word, and non-Latin titles untouched", () => {
 		expect(abbreviatePublication("Phys. Rev. B")).toBe("Phys. Rev. B");
 		expect(abbreviatePublication("Nat. Commun.")).toBe("Nat. Commun.");
