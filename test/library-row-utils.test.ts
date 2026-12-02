@@ -7,6 +7,17 @@ import {
 } from "@/components/library/library-row-utils";
 import type { PaperLibraryRow } from "@/lib/paper";
 
+it("indexes both journal names while sorting by the full publication", () => {
+	const paper = buildPaperRow({
+		...row(false),
+		publication: "Physical Review B",
+		journal_abbreviation: "Phys. Rev. B",
+	});
+	expect(paper.searchText).toContain("physical review b");
+	expect(paper.searchText).toContain("phys. rev. b");
+	expect(paper.sort.publication).toBe("physical review b");
+});
+
 function row(has_pdf: boolean | undefined): PaperLibraryRow {
 	return {
 		path: "papers/x",

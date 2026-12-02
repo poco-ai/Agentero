@@ -19,6 +19,41 @@ function normalize(columns: unknown): LibraryColumnPref[] {
 }
 
 describe("library column settings migration", () => {
+	it("persists the short venue format independently from the date format", () => {
+		const columns = normalize([
+			{
+				key: "date",
+				visible: true,
+				dateFormat: "year",
+				publicationFormat: "short",
+			},
+			{
+				key: "publication",
+				visible: false,
+				publicationFormat: "short",
+				widthRem: 19,
+				dateFormat: "year",
+			},
+		]);
+		expect(columns.find((col) => col.key === "date")).toEqual({
+			key: "date",
+			visible: true,
+			dateFormat: "year",
+		});
+		expect(columns.find((col) => col.key === "publication")).toEqual({
+			key: "publication",
+			visible: false,
+			publicationFormat: "short",
+			widthRem: 19,
+		});
+		expect(normalize(columns)).toEqual(columns);
+		expect(
+			normalize([{ key: "publication", publicationFormat: "full" }]).find(
+				(col) => col.key === "publication",
+			)?.publicationFormat,
+		).toBeUndefined();
+	});
+
 	it("adds the date-added column hidden without changing existing order/visibility", () => {
 		const existing = DEFAULT_SETTINGS.libraryColumns.filter(
 			(c) => c.key !== "addedAt",

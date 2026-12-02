@@ -145,6 +145,7 @@ fn map_paper(item: &Value) -> Option<ApiPaper> {
         year,
         date,
         venue: None,
+        journal_abbreviation: None,
         volume: None,
         issue: None,
         pages: None,

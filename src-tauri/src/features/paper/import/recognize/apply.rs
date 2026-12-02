@@ -48,10 +48,15 @@ fn meta_update_in_place(
     probe: &PdfIdentProbe,
     meta_source: &str,
 ) -> Result<(), AppError> {
-    let old_title = record.title.clone();
     let path = record.path.clone();
-    apply_probe_fields(record, probe, meta_source);
-    papers::upsert_paper(vault, record)?;
+    let mut old_title = String::new();
+    *record = papers::mutate_paper(vault, &path, |current| {
+        old_title = current.title.clone();
+        if current.meta_source.as_deref() != Some("manual") {
+            apply_probe_fields(current, probe, meta_source);
+        }
+        Ok(())
+    })?;
     if record.title != old_title {
         log::info!(
             target: "agentero::import",
@@ -214,17 +219,22 @@ async fn rename_to_canonical(
 
     match result {
         Ok(rename_result) => {
-            record.path = to_rel.to_string();
-            record.id = base.clone();
-            let old_title = record.title.clone();
-            apply_probe_fields(&mut record, probe, "recognize");
-            if let Err(e) = papers::upsert_paper(vault, &record) {
+            let mut old_title = String::new();
+            let updated = papers::mutate_paper(vault, to_rel, |current| {
+                current.id = base.clone();
+                old_title = current.title.clone();
+                if current.meta_source.as_deref() != Some("manual") {
+                    apply_probe_fields(current, probe, "recognize");
+                }
+                Ok(())
+            });
+            if let Err(e) = &updated {
                 // Paths are already consistent; stale metadata is recoverable
                 // (Edit Metadata / re-recognition) — never fail the job.
                 log::warn!(target: "agentero::import",
                     "post-rename metadata upsert failed: {e}");
             }
-            if record.title != old_title {
+            if let Some(record) = updated.ok().filter(|record| record.title != old_title) {
                 log::info!(
                     target: "agentero::import",
                     "recognize rename syncing NOTES.md: path={to_rel}, old_title={:?}, new_title={:?}",
@@ -278,7 +288,7 @@ async fn rename_to_canonical(
 fn merge_placeholder_into(
     ctx: &ApplyCtx<'_>,
     record: &mut PaperRecord,
-    mut target: PaperRecord,
+    target: PaperRecord,
     path_rel: &str,
     probe: &PdfIdentProbe,
 ) -> Result<RecognizeApply, AppError> {
@@ -305,18 +315,23 @@ fn merge_placeholder_into(
         return Ok(RecognizeApply::MetaUpdated);
     }
 
-    for (slot, incoming) in [
-        (&mut target.arxiv_id, &probe.arxiv_id),
-        (&mut target.doi, &probe.doi),
-    ] {
-        if slot.is_none() {
-            if let Some(v) = incoming.as_deref().map(str::trim).filter(|v| !v.is_empty()) {
-                *slot = Some(v.to_string());
+    let target = papers::mutate_paper(vault, &target.path, |current| {
+        for (slot, incoming) in [
+            (&mut current.arxiv_id, &probe.arxiv_id),
+            (&mut current.doi, &probe.doi),
+        ] {
+            if slot.is_none() {
+                if let Some(v) = incoming.as_deref().map(str::trim).filter(|v| !v.is_empty()) {
+                    *slot = Some(v.to_string());
+                }
             }
         }
-    }
-    target.updated_at = crate::core::time::now_rfc3339_millis();
-    papers::upsert_paper(vault, &target)?;
+        current.fill_publication_metadata(
+            probe.publication.as_deref(),
+            probe.journal_abbreviation.as_deref(),
+        );
+        Ok(())
+    })?;
 
     papers::delete_under_path(vault, path_rel)?;
     if let Err(e) = std::fs::remove_dir_all(&placeholder_dir) {
@@ -387,6 +402,7 @@ mod tests {
             year: Some(2017),
             abstract_text: None,
             publication: None,
+            journal_abbreviation: None,
             volume: None,
             issue: None,
             pages: None,

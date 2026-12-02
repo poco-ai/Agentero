@@ -39,6 +39,36 @@ describe("venueInfo", () => {
 	it("returns an empty venue when nothing is known", () => {
 		expect(venueInfo({ publication: "", tags: ["nlp"] }).status).toBe("none");
 	});
+
+	it("uses the stored short name only for a published venue and keeps the full tooltip", () => {
+		const paper = {
+			publication: "Physical Review B",
+			journal_abbreviation: "Phys. Rev. B",
+			tags: ["#easyscholar:if=3.2"],
+		};
+		expect(venueInfo(paper)).toMatchObject({
+			name: "Physical Review B",
+			metrics: ["IF 3.2"],
+		});
+		expect(venueInfo(paper, ["if"], "short")).toMatchObject({
+			name: "Phys. Rev. B",
+			fullName: "Physical Review B",
+			metrics: ["IF 3.2"],
+		});
+		expect(
+			venueInfo({ publication: paper.publication }, undefined, "short").name,
+		).toBe("Physical Review B");
+		expect(
+			venueInfo({ ...paper, publication: "arXiv" }, undefined, "short").name,
+		).toBe("arXiv");
+		expect(
+			venueInfo(
+				{ ...paper, publication: "arXiv", tags: ["#submitted:NeurIPS"] },
+				undefined,
+				"short",
+			).name,
+		).toBe("NeurIPS");
+	});
 });
 
 describe("formatEasyScholarMetric", () => {

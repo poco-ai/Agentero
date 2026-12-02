@@ -53,10 +53,12 @@ import {
 	type CellT,
 	comparePaperRows,
 	getDateColumnFormat,
+	getPublicationColumnFormat,
 	reorderColumns,
 	type SortDir,
 	type SortKey,
 	setDateColumnFormat,
+	setPublicationColumnFormat,
 	toggleColumnVisibility,
 } from "@/components/library/library-row-utils";
 import {
@@ -117,6 +119,7 @@ import {
 	DEFAULT_LIBRARY_COLUMNS,
 	type LibraryColumnPref,
 	type LibraryDateFormat,
+	type LibraryPublicationFormat,
 	useUiScale,
 } from "@/lib/settings";
 import { allowsNativeSelectAll } from "@/lib/shell/native-select-all";
@@ -404,6 +407,14 @@ export function PapersLibrary({
 		onColumnsChange?.(DEFAULT_LIBRARY_COLUMNS.map((c) => ({ ...c })));
 	}, [onColumnsChange]);
 
+	const publicationFormat = getPublicationColumnFormat(columns);
+	const handlePublicationFormatChange = useCallback(
+		(format: LibraryPublicationFormat) => {
+			onColumnsChange?.(setPublicationColumnFormat(columns, format));
+		},
+		[columns, onColumnsChange],
+	);
+
 	const handleColumnReorder = useCallback(
 		(fromKey: SortKey, toKey: SortKey) => {
 			if (!onColumnsChange || !fromKey) return;
@@ -676,10 +687,17 @@ export function PapersLibrary({
 
 	/** Stable t + onCellCopy pair shared by every memoized row. */
 	const cellCtx = useMemo<
-		Pick<CellCtx, "t" | "onCellCopy" | "easyScholarRanks" | "dateFormat">
+		Pick<
+			CellCtx,
+			| "t"
+			| "onCellCopy"
+			| "easyScholarRanks"
+			| "dateFormat"
+			| "publicationFormat"
+		>
 	>(
-		() => ({ t, onCellCopy, easyScholarRanks, dateFormat }),
-		[t, onCellCopy, easyScholarRanks, dateFormat],
+		() => ({ t, onCellCopy, easyScholarRanks, dateFormat, publicationFormat }),
+		[t, onCellCopy, easyScholarRanks, dateFormat, publicationFormat],
 	);
 
 	/** Selected papers, resolved on action only (never per marquee frame). */
@@ -1206,6 +1224,8 @@ export function PapersLibrary({
 						onToggleColumn={toggleColumn}
 						dateFormat={dateFormat}
 						onDateFormatChange={handleDateFormatChange}
+						publicationFormat={publicationFormat}
+						onPublicationFormatChange={handlePublicationFormatChange}
 						onResetColumns={resetColumns}
 						onColumnReorder={handleColumnReorder}
 						onColumnResize={resizeColumn}

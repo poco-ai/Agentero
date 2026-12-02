@@ -720,6 +720,8 @@ function normalizeLibraryColumns(raw: unknown): LibraryColumnPref[] {
 			const visible = (item as { visible?: unknown }).visible;
 			const width = (item as { widthRem?: unknown }).widthRem;
 			const dateFormat = (item as { dateFormat?: unknown }).dateFormat;
+			const publicationFormat = (item as { publicationFormat?: unknown })
+				.publicationFormat;
 			saved.push({
 				key: k,
 				visible: typeof visible === "boolean" ? visible : true,
@@ -728,6 +730,9 @@ function normalizeLibraryColumns(raw: unknown): LibraryColumnPref[] {
 					: {}),
 				...(k === "date" && dateFormat === "year"
 					? { dateFormat: "year" as const }
+					: {}),
+				...(k === "publication" && publicationFormat === "short"
+					? { publicationFormat: "short" as const }
 					: {}),
 			});
 		}

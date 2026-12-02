@@ -52,6 +52,7 @@ export type {
 	LibraryColumnKey,
 	LibraryColumnPref,
 	LibraryDateFormat,
+	LibraryPublicationFormat,
 	LocalePreference,
 	PaperNoteMode,
 	PdfCommentDisplay,

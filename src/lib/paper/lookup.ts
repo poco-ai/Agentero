@@ -212,6 +212,7 @@ export type LocalPdfImportResult = {
 /** Structured fields fetched via identifier resolution (not user-edited). */
 export type LocalPdfExtraMeta = {
 	publication?: string;
+	journalAbbreviation?: string;
 	volume?: string;
 	issue?: string;
 	pages?: string;

@@ -251,6 +251,11 @@
 		"noMatch": "No papers match your search.",
 		"columnsMenuLabel": "Columns",
 		"showColumn": "Show column",
+		"publicationFormat": {
+			"label": "Venue name",
+			"full": "Full name",
+			"short": "Abbreviated"
+		},
 		"dateFormat": {
 			"label": "Date format",
 			"full": "Full date",
@@ -659,6 +664,7 @@
 		"authors": "Authors",
 		"date": "Date",
 		"publication": "Venue",
+		"journalAbbreviation": "Journal abbreviation",
 		"tags": "Tags",
 		"addTag": "Add tag…",
 		"removeTag": "Remove tag {{tag}}",

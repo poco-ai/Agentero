@@ -514,6 +514,7 @@ export async function paperTagsChange(
 export async function paperMetaChange(
 	paperMeta: PaperMetadata,
 	patch: PaperMetaPatch,
+	backfillVenue = false,
 ): Promise<PaperMetadata | null> {
 	const vaultPath = getVaultPath();
 	if (!vaultPath) return null;
@@ -523,7 +524,12 @@ export async function paperMetaChange(
 		return null;
 	}
 	try {
-		const updated = await updatePaperMeta(vaultPath, path, patch);
+		const updated = await updatePaperMeta(
+			vaultPath,
+			path,
+			patch,
+			backfillVenue,
+		);
 		track("paper.edit-meta", {
 			path,
 			extra: { fields: Object.keys(patch) },
@@ -597,6 +603,9 @@ export function resolvedMetaPatch(meta: PaperMetadata): PaperMetaPatch {
 	if (meta.doi?.trim()) patch.doi = meta.doi.trim();
 	if (meta.arxiv_id?.trim()) patch.arxivId = meta.arxiv_id.trim();
 	if (meta.publication?.trim()) patch.publication = meta.publication.trim();
+	if (patch.publication && meta.journal_abbreviation?.trim()) {
+		patch.journalAbbreviation = meta.journal_abbreviation;
+	}
 	if (meta.volume?.trim()) patch.volume = meta.volume.trim();
 	if (meta.issue?.trim()) patch.issue = meta.issue.trim();
 	if (meta.pages?.trim()) patch.pages = meta.pages.trim();
@@ -627,7 +636,7 @@ export async function refreshPaperMetadata(
 		const patch = resolvedMetaPatch(meta);
 
 		if (Object.keys(patch).length > 0) {
-			const updated = await updatePaperMeta(vaultPath, paper.path, patch);
+			const updated = await updatePaperMeta(vaultPath, paper.path, patch, true);
 			syncUpdatedPaperTabs(vaultPath, paper.path, updated, paper.id);
 			scheduleLibraryRefresh();
 			notifySuccess(i18n.t("sidebar:papersLibrary.refreshMetadataDone"));

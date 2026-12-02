@@ -169,6 +169,8 @@ pub struct LocalPdfExtraMeta {
     #[serde(default)]
     pub publication: Option<String>,
     #[serde(default)]
+    pub journal_abbreviation: Option<String>,
+    #[serde(default)]
     pub volume: Option<String>,
     #[serde(default)]
     pub issue: Option<String>,
@@ -903,6 +905,7 @@ async fn import_one_local_pdf(
     }
     if let Some(extra) = &entry.extra {
         if extra.publication.is_some()
+            || extra.journal_abbreviation.is_some()
             || extra.volume.is_some()
             || extra.issue.is_some()
             || extra.pages.is_some()
@@ -910,7 +913,20 @@ async fn import_one_local_pdf(
         {
             has_dialog_meta = true;
         }
-        meta.publication = extra.publication.clone().filter(|s| !s.trim().is_empty());
+        if let Some(publication) = extra
+            .publication
+            .as_deref()
+            .filter(|s| !s.trim().is_empty())
+        {
+            meta.replace_publication(Some(publication.trim().to_owned()));
+            if let Some(abbreviation) = extra
+                .journal_abbreviation
+                .as_ref()
+                .filter(|s| !s.trim().is_empty())
+            {
+                meta.journal_abbreviation = Some(abbreviation.clone());
+            }
+        }
         meta.volume = extra.volume.clone().filter(|s| !s.trim().is_empty());
         meta.issue = extra.issue.clone().filter(|s| !s.trim().is_empty());
         meta.pages = extra.pages.clone().filter(|s| !s.trim().is_empty());
@@ -1913,6 +1929,38 @@ mod tests {
         meta.doi = Some("10.48550/arXiv.1706.03762".into());
         meta.html_url = Some("https://arxiv.org/abs/1706.03762".into());
         meta
+    }
+
+    #[tokio::test]
+    async fn confirmed_local_pdf_stores_the_journal_abbreviation() {
+        let root = tempfile::tempdir().unwrap();
+        let vault = root.path().join("vault");
+        fs::create_dir(&vault).unwrap();
+        let source = root.path().join("example.pdf");
+        fs::write(&source, b"%PDF-1.4\n").unwrap();
+        let entry = serde_json::from_value(serde_json::json!({
+            "filePath": source,
+            "title": "Confirmed local PDF",
+            "doi": "10.1103/PhysRevB.103.224505",
+            "extra": {"publication": "Physical Review B", "journalAbbreviation": "Phys. Rev. B"}
+        }))
+        .unwrap();
+        let context = ImportLocalPdfContext {
+            task_id: None,
+            app: None,
+            cache: None,
+            note_mode: NoteShellMode::Standard,
+            recognize_sync: false,
+            translator_base_url: None,
+        };
+        let imported = import_one_local_pdf(&vault, "papers", &entry, &context)
+            .await
+            .unwrap();
+        let row = papers::get_by_path(&vault, &imported.path)
+            .unwrap()
+            .unwrap();
+        assert_eq!(row.publication.as_deref(), Some("Physical Review B"));
+        assert_eq!(row.journal_abbreviation.as_deref(), Some("Phys. Rev. B"));
     }
 
     fn note_shell_tmp_dir(tag: &str) -> PathBuf {

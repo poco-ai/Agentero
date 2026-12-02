@@ -26,3 +26,12 @@ pub(crate) fn str_field_at(value: &Value, pointer: &str) -> Option<String> {
 pub(crate) fn collapse_ws(s: &str) -> String {
     s.split_whitespace().collect::<Vec<_>>().join(" ")
 }
+
+pub(crate) fn same_publication(left: Option<&str>, right: Option<&str>) -> bool {
+    match (left, right) {
+        (Some(left), Some(right)) if !left.trim().is_empty() => {
+            collapse_ws(left).to_lowercase() == collapse_ws(right).to_lowercase()
+        }
+        _ => false,
+    }
+}

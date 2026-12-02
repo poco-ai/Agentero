@@ -395,7 +395,7 @@ async fn enrich_publication_from_s2(meta: &mut PaperRecord) {
         .fetch_venue_by_ids(meta.arxiv_id.as_deref(), meta.doi.as_deref())
         .await;
     if let Some(best) = better_publication(meta.publication.as_deref(), s2.as_deref()) {
-        meta.publication = Some(best);
+        meta.replace_publication(Some(best));
     }
 }
 

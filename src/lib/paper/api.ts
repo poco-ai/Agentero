@@ -463,13 +463,15 @@ export type PaperMetaPatch = {
 };
 
 /**
- * Manually edit paper metadata in catalog (patch semantics).
+ * Edit paper metadata in catalog. For lookup results, backfillVenue protects the
+ * current venue and short name at the time of the Host write.
  * Remote vaults are not supported yet.
  */
 export async function updatePaperMeta(
 	vaultPath: string,
 	path: string,
 	patch: PaperMetaPatch,
+	backfillVenue = false,
 ): Promise<PaperMetadata> {
 	if (!isTauri()) {
 		throw new Error(i18n.t("sidebar:paperInfo.editMeta.desktopOnly"));
@@ -501,7 +503,13 @@ export async function updatePaperMeta(
 		openreviewUrl: patch.openreviewUrl ?? null,
 	};
 	const paper = await callApi(
-		() => commands.paperUpdateMeta({ vaultPath, path, patch: wirePatch }),
+		() =>
+			commands.paperUpdateMeta({
+				vaultPath,
+				path,
+				patch: wirePatch,
+				backfillVenue,
+			}),
 		{ fallback: i18n.t("sidebar:paperInfo.editMeta.saveFailed") },
 	);
 	return paperFromWire(paper);

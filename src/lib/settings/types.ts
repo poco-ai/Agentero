@@ -50,6 +50,8 @@ export type LibraryColumnKey = BuiltinLibraryColumnKey | `prop:${string}`;
 /** Display format for the publication date column (`full` is the default). */
 export type LibraryDateFormat = "full" | "year";
 
+export type LibraryPublicationFormat = "full" | "short";
+
 /** Per-column display preference: order comes from array position. */
 export type LibraryColumnPref = {
 	key: LibraryColumnKey;
@@ -58,6 +60,7 @@ export type LibraryColumnPref = {
 	widthRem?: number;
 	/** Date column display format (`date` only; omitted = `"full"`). */
 	dateFormat?: LibraryDateFormat;
+	publicationFormat?: LibraryPublicationFormat;
 };
 
 /** Canonical column order (also the source of truth for reconciliation). */

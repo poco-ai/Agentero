@@ -100,6 +100,7 @@ describe("library date column rendering", () => {
 				tags: [],
 				easyScholarRanks: [],
 				dateFormat,
+				publicationFormat: "full",
 			}),
 		);
 	}

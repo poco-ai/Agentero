@@ -75,17 +75,7 @@ pub(crate) fn pull(
         };
         report.linked += 1;
 
-        let mut record = linked.record.clone();
-
-        // Backfill the exact linkage when matched via a fallback key.
-        if linked.matched_by != MatchedBy::ZoteroId && record.zotero_item_id.is_none() {
-            record.zotero_item_id = Some(item.item_id);
-            report.linkage_backfilled += 1;
-        }
-
-        if opts.metadata && fill_metadata(&mut record, &meta) {
-            report.metadata_filled += 1;
-        }
+        let record = &linked.record;
 
         let notes_path = vault.join(&record.path).join("NOTES.md");
         let watermark = record.zotero_last_synced.clone();
@@ -141,8 +131,17 @@ pub(crate) fn pull(
         }
 
         // Advance the watermark so the next pull starts from here.
-        record.zotero_last_synced = Some(now_iso());
-        papers::upsert_paper(vault, &record)?;
+        papers::mutate_paper(vault, &record.path, |current| {
+            if linked.matched_by != MatchedBy::ZoteroId && current.zotero_item_id.is_none() {
+                current.zotero_item_id = Some(item.item_id);
+                report.linkage_backfilled += 1;
+            }
+            if opts.metadata && fill_metadata(current, &meta) {
+                report.metadata_filled += 1;
+            }
+            current.zotero_last_synced = Some(now_iso());
+            Ok(())
+        })?;
     }
     progress(total, total);
     Ok(report)
@@ -174,7 +173,10 @@ fn fill_metadata(record: &mut papers::PaperRecord, meta: &papers::PaperRecord) -
     fill!(record.isbn, meta.isbn.as_deref());
     fill!(record.issn, meta.issn.as_deref());
     fill!(record.pmid, meta.pmid.as_deref());
-    fill!(record.publication, meta.publication.as_deref());
+    changed |= record.fill_publication_metadata(
+        meta.publication.as_deref(),
+        meta.journal_abbreviation.as_deref(),
+    );
     fill!(record.volume, meta.volume.as_deref());
     fill!(record.issue, meta.issue.as_deref());
     fill!(record.pages, meta.pages.as_deref());
@@ -298,5 +300,70 @@ mod tests {
         ));
         // No watermark → anything dated counts as newer.
         assert!(newer_than(Some("2020-01-01 00:00:00"), None));
+    }
+
+    #[test]
+    fn pull_fills_abbreviation_without_overwriting_a_manual_edit_after_indexing() {
+        let root = tempfile::tempdir().unwrap();
+        let vault = root.path();
+        let path = "papers/review";
+        fs::create_dir_all(vault.join(path)).unwrap();
+        let mut record =
+            papers::PaperRecord::local_pdf("review".into(), "Review".into()).at_path(path);
+        record.doi = Some("10.1103/PhysRevB.103.224505".into());
+        record.publication = Some("Physical Review B".into());
+        papers::upsert_paper(vault, &record).unwrap();
+        let item = SyncItem {
+            item_id: 10,
+            json: serde_json::json!({
+                "itemType": "journalArticle", "title": "Review", "DOI": "10.1103/PhysRevB.103.224505",
+                "publicationTitle": "Physical Review B", "journalAbbreviation": "Phys. Rev. B"
+            }),
+            notes: vec![],
+            annotations: vec![],
+        };
+        let options = PullOptions {
+            metadata: true,
+            notes: false,
+            annotations: false,
+        };
+        let report = pull(vault, std::slice::from_ref(&item), &options, |index, _| {
+            if index == 0 {
+                papers::update_meta(
+                    vault,
+                    path,
+                    &papers::PaperMetaPatch {
+                        journal_abbreviation: Some("PRB".into()),
+                        ..Default::default()
+                    },
+                )
+                .unwrap();
+            }
+        })
+        .unwrap();
+        assert_eq!(report.linked, 1);
+        let current = papers::get_by_path(vault, path).unwrap().unwrap();
+        assert_eq!(current.journal_abbreviation.as_deref(), Some("PRB"));
+
+        papers::update_meta(
+            vault,
+            path,
+            &papers::PaperMetaPatch {
+                journal_abbreviation: Some(String::new()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            pull(vault, &[item], &options, |_, _| {})
+                .unwrap()
+                .metadata_filled,
+            1
+        );
+        let current = papers::get_by_path(vault, path).unwrap().unwrap();
+        assert_eq!(
+            current.journal_abbreviation.as_deref(),
+            Some("Phys. Rev. B")
+        );
     }
 }

@@ -3,6 +3,7 @@
 use super::schema::with_catalog;
 use crate::error::AppError;
 use crate::features::paper::identity::is_paper_marker_file;
+use crate::features::paper::util::same_publication;
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use std::fs;
@@ -404,6 +405,47 @@ impl PaperRecord {
     pub fn at_path(mut self, path: &str) -> Self {
         self.path = path.replace('\\', "/");
         self
+    }
+
+    pub fn replace_publication(&mut self, publication: Option<String>) {
+        if publication != self.publication
+            && !same_publication(self.publication.as_deref(), publication.as_deref())
+        {
+            self.journal_abbreviation = None;
+        }
+        self.publication = publication;
+    }
+
+    /// Fill missing venue metadata; a short name is only backfilled for the same publication.
+    pub fn fill_publication_metadata(
+        &mut self,
+        publication: Option<&str>,
+        abbreviation: Option<&str>,
+    ) -> bool {
+        let Some(publication) = publication.map(str::trim).filter(|value| !value.is_empty()) else {
+            return false;
+        };
+        let mut changed = false;
+        if self
+            .publication
+            .as_deref()
+            .is_none_or(|value| value.trim().is_empty())
+        {
+            self.replace_publication(Some(publication.to_owned()));
+            changed = true;
+        }
+        if same_publication(self.publication.as_deref(), Some(publication))
+            && self
+                .journal_abbreviation
+                .as_deref()
+                .is_none_or(|value| value.trim().is_empty())
+        {
+            if let Some(abbreviation) = abbreviation.filter(|value| !value.trim().is_empty()) {
+                self.journal_abbreviation = Some(abbreviation.to_owned());
+                changed = true;
+            }
+        }
+        changed
     }
 }
 
@@ -1393,6 +1435,48 @@ pub fn update_meta_checked(
     status: Option<&str>,
     check: impl FnOnce(&PaperRecord) -> Result<(), AppError>,
 ) -> Result<PaperRecord, AppError> {
+    apply_meta_patch(
+        vault_root,
+        path,
+        patch,
+        is_read,
+        status,
+        check,
+        VenueEdit::Replace,
+    )
+}
+
+#[derive(Clone, Copy)]
+enum VenueEdit {
+    Replace,
+    Backfill,
+}
+
+pub fn update_meta_backfilling_venue(
+    vault_root: &Path,
+    path: &str,
+    patch: &PaperMetaPatch,
+) -> Result<PaperRecord, AppError> {
+    apply_meta_patch(
+        vault_root,
+        path,
+        patch,
+        None,
+        None,
+        |_| Ok(()),
+        VenueEdit::Backfill,
+    )
+}
+
+fn apply_meta_patch(
+    vault_root: &Path,
+    path: &str,
+    patch: &PaperMetaPatch,
+    is_read: Option<bool>,
+    status: Option<&str>,
+    check: impl FnOnce(&PaperRecord) -> Result<(), AppError>,
+    venue_edit: VenueEdit,
+) -> Result<PaperRecord, AppError> {
     let mut old_title = String::new();
     let mut title_changed = false;
     let updated = mutate_paper_inner(
@@ -1450,22 +1534,27 @@ pub fn update_meta_checked(
             if let Some(v) = patch.arxiv_id.as_deref() {
                 row.arxiv_id = norm(v);
             }
-            if let Some(v) = patch.publication.as_deref() {
-                let next = norm(v);
-                // Metrics are derived from the venue name; a changed publication
-                // invalidates them immediately instead of leaving stale ranks.
-                if next != row.publication {
-                    row.tags.retain(|tag| {
-                        !tag.name
-                            .trim()
-                            .to_ascii_lowercase()
-                            .starts_with("#easyscholar:")
-                    });
+            let previous_publication = row.publication.clone();
+            if matches!(venue_edit, VenueEdit::Replace) {
+                if let Some(value) = patch.publication.as_deref() {
+                    row.replace_publication(norm(value));
                 }
-                row.publication = next;
+                if let Some(value) = patch.journal_abbreviation.as_deref() {
+                    row.journal_abbreviation = norm(value);
+                }
+            } else {
+                row.fill_publication_metadata(
+                    patch.publication.as_deref(),
+                    patch.journal_abbreviation.as_deref(),
+                );
             }
-            if let Some(v) = patch.journal_abbreviation.as_deref() {
-                row.journal_abbreviation = norm(v);
+            if row.publication != previous_publication {
+                row.tags.retain(|tag| {
+                    !tag.name
+                        .trim()
+                        .to_ascii_lowercase()
+                        .starts_with("#easyscholar:")
+                });
             }
             if let Some(v) = patch.volume.as_deref() {
                 row.volume = norm(v);
@@ -1607,7 +1696,7 @@ pub fn set_body_source(
     })
 }
 
-pub(crate) fn mutate_paper(
+pub fn mutate_paper(
     vault_root: &Path,
     path: &str,
     patch: impl FnOnce(&mut PaperRecord) -> Result<(), AppError>,

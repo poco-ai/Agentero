@@ -122,6 +122,7 @@ fn map_reference(item: &Value) -> Option<ApiPaper> {
         year,
         date: year.map(|y| y.to_string()),
         venue: str_field(item, "journal-title"),
+        journal_abbreviation: None,
         volume: None,
         issue: None,
         pages: None,
@@ -148,7 +149,7 @@ async fn fetch_by_doi(doi: &str) -> Result<ApiPaper, ApiError> {
 
 async fn search_by_title(title: &str, limit: usize) -> Result<Vec<ApiPaper>, ApiError> {
     let url = format!(
-        "{API_BASE}?query.title={}&rows={}&select=title,author,issued,published-print,published-online,container-title,volume,issue,page,DOI,publisher,URL,type,abstract,is-referenced-by-count",
+        "{API_BASE}?query.title={}&rows={}&select=title,author,issued,published-print,published-online,container-title,short-container-title,volume,issue,page,DOI,publisher,URL,type,abstract,is-referenced-by-count",
         urlencoding::encode(title),
         limit
     );
@@ -237,6 +238,7 @@ fn map_work(message: &Value, known_doi: Option<&str>) -> Option<ApiPaper> {
         year,
         date,
         venue: str_or_first(message, "container-title"),
+        journal_abbreviation: str_or_first(message, "short-container-title"),
         volume: str_field(message, "volume"),
         issue: str_field(message, "issue"),
         pages: str_field(message, "page"),
@@ -306,6 +308,23 @@ mod tests {
             Some("The dominant sequence transduction models.")
         );
         assert_eq!(paper.authors, vec!["Ashish Vaswani", "Noam Shazeer"]);
+    }
+
+    #[test]
+    fn maps_journal_abbreviation_from_doi_and_title_results() {
+        let work = json!({
+            "DOI": "10.1103/physrevb.103.224505",
+            "title": ["Disorder effects on Majorana zero modes: Kitaev chain versus semiconductor nanowire"],
+            "container-title": ["Physical Review B"],
+            "short-container-title": ["Phys. Rev. B"],
+            "issued": {"date-parts": [[2021, 6, 2]]}
+        });
+        for known_doi in [Some("10.1103/PhysRevB.103.224505"), None] {
+            let paper = map_work(&work, known_doi).unwrap();
+            let stored = crate::features::paper::import::api_mapper::api_paper_to_meta(&paper);
+            assert_eq!(stored.publication.as_deref(), Some("Physical Review B"));
+            assert_eq!(stored.journal_abbreviation.as_deref(), Some("Phys. Rev. B"));
+        }
     }
 
     #[test]

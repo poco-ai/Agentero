@@ -442,6 +442,7 @@ mod tests {
             year: Some(2017),
             date: Some("2017".into()),
             venue: Some("NeurIPS".into()),
+            journal_abbreviation: None,
             volume: None,
             issue: None,
             pages: None,

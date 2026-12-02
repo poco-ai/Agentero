@@ -220,6 +220,7 @@ fn parse_article(xml: &str) -> Option<ApiPaper> {
         year,
         date,
         venue,
+        journal_abbreviation: None,
         volume,
         issue,
         pages,

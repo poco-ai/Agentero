@@ -4,7 +4,7 @@ use serde_json::Value;
 
 use crate::error::AppError;
 use crate::features::catalog::papers::{hide_arxiv_category_tag, PaperKind, PaperRecord, PaperTag};
-use crate::features::paper::util::str_field;
+use crate::features::paper::util::{same_publication, str_field};
 use crate::features::scholar_api::identifiers::{doi_slug, strip_arxiv_version};
 use crate::features::scholar_api::sources::translator::map_zotero_item;
 use crate::features::scholar_api::urls::{arxiv_canonical_urls, doi_landing_url};
@@ -38,6 +38,7 @@ pub fn api_paper_to_meta(paper: &ApiPaper) -> PaperRecord {
     meta.year = paper.year;
     meta.date = paper.date.clone();
     meta.publication = paper.venue.clone();
+    meta.journal_abbreviation = paper.journal_abbreviation.clone();
     meta.doi = paper.identifiers.doi.clone();
     meta.arxiv_id = paper.identifiers.arxiv_id.clone();
     meta.isbn = paper.identifiers.isbn.clone();
@@ -146,8 +147,15 @@ pub fn merge_api_papers(base: &ApiPaper, other: &ApiPaper) -> PaperRecord {
         merged.year = other.year;
         merged.date = other.date.clone();
     }
-    if other.venue.is_some() {
-        merged.publication = other.venue.clone();
+    if other
+        .venue
+        .as_deref()
+        .is_some_and(|name| !name.trim().is_empty())
+    {
+        merged.replace_publication(other.venue.clone());
+        if other.journal_abbreviation.is_some() {
+            merged.journal_abbreviation = other.journal_abbreviation.clone();
+        }
     }
     if other.volume.is_some() {
         merged.volume = other.volume.clone();
@@ -320,6 +328,13 @@ fn first_language(candidates: &[ApiPaper]) -> Option<String> {
 pub fn merge_api_paper_candidates(candidates: &[ApiPaper]) -> ApiPaper {
     assert!(!candidates.is_empty());
     let base = &candidates[0];
+    let venue = pick_by_source(candidates, |paper| &paper.venue, VENUE_SOURCE_ORDER);
+    let journal_abbreviation = candidates
+        .iter()
+        .filter(|paper| same_publication(venue.as_deref(), paper.venue.as_deref()))
+        .filter_map(|paper| paper.journal_abbreviation.as_ref())
+        .find(|name| !name.trim().is_empty())
+        .cloned();
 
     ApiPaper {
         identifiers: merge_identifiers(candidates),
@@ -327,7 +342,8 @@ pub fn merge_api_paper_candidates(candidates: &[ApiPaper]) -> ApiPaper {
         authors: best_authors(candidates),
         year: best_year(candidates),
         date: best_date(candidates),
-        venue: pick_by_source(candidates, |p| &p.venue, VENUE_SOURCE_ORDER),
+        venue,
+        journal_abbreviation,
         volume: pick_by_source(candidates, |p| &p.volume, BIBLIO_SOURCE_ORDER),
         issue: pick_by_source(candidates, |p| &p.issue, BIBLIO_SOURCE_ORDER),
         pages: pick_by_source(candidates, |p| &p.pages, BIBLIO_SOURCE_ORDER),
@@ -426,6 +442,7 @@ mod tests {
             year: Some(2017),
             date: None,
             venue: Some("NeurIPS".into()),
+            journal_abbreviation: None,
             volume: None,
             issue: None,
             pages: None,
@@ -649,6 +666,7 @@ mod tests {
             year: Some(2017),
             date: None,
             venue: None,
+            journal_abbreviation: None,
             volume: None,
             issue: None,
             pages: None,
@@ -663,6 +681,32 @@ mod tests {
         };
         extra(&mut p);
         p
+    }
+
+    #[test]
+    fn merged_abbreviation_belongs_to_the_selected_publication() {
+        let mut crossref = api_paper("crossref", None);
+        crossref.venue = Some("Physical Review B".into());
+        crossref.journal_abbreviation = Some("Phys. Rev. B".into());
+        let mut s2 = api_paper("s2", None);
+        s2.venue = Some("Physical Review Letters".into());
+
+        let merged = merge_api_paper_candidates(&[crossref.clone(), s2.clone()]);
+        assert_eq!(merged.venue.as_deref(), Some("Physical Review Letters"));
+        assert!(merged.journal_abbreviation.is_none());
+        let merged = merge_api_papers(&crossref, &s2);
+        assert_eq!(
+            merged.publication.as_deref(),
+            Some("Physical Review Letters")
+        );
+        assert!(merged.journal_abbreviation.is_none());
+
+        s2.venue = Some("Physical  Review B".into());
+        let merged = merge_api_paper_candidates(&[s2.clone(), crossref.clone()]);
+        assert_eq!(merged.venue, s2.venue);
+        assert_eq!(merged.journal_abbreviation.as_deref(), Some("Phys. Rev. B"));
+        let merged = merge_api_papers(&crossref, &s2);
+        assert_eq!(merged.journal_abbreviation.as_deref(), Some("Phys. Rev. B"));
     }
 
     #[test]

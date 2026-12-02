@@ -33,6 +33,7 @@ type Draft = {
 	doi: string;
 	arxivId: string;
 	publication: string;
+	journalAbbreviation: string;
 	volume: string;
 	issue: string;
 	pages: string;
@@ -42,6 +43,7 @@ type Draft = {
 	htmlUrl: string;
 	codeRepo: string;
 	openreviewUrl: string;
+	venueEdit: "none" | "manual" | "lookup";
 };
 
 function draftFromPaper(paper: PaperMetadata): Draft {
@@ -52,6 +54,7 @@ function draftFromPaper(paper: PaperMetadata): Draft {
 		doi: paper.doi ?? "",
 		arxivId: paper.arxiv_id ?? "",
 		publication: paper.publication ?? "",
+		journalAbbreviation: paper.journal_abbreviation ?? "",
 		volume: paper.volume ?? "",
 		issue: paper.issue ?? "",
 		pages: paper.pages ?? "",
@@ -61,6 +64,7 @@ function draftFromPaper(paper: PaperMetadata): Draft {
 		htmlUrl: paper.html_url ?? "",
 		codeRepo: paper.code_repo ?? "",
 		openreviewUrl: paper.openreview_url ?? "",
+		venueEdit: "none",
 	};
 }
 
@@ -79,6 +83,12 @@ function diffDraft(initial: Draft, current: Draft): PaperMetaPatch {
 	if (current.arxivId !== initial.arxivId) patch.arxivId = current.arxivId;
 	if (current.publication !== initial.publication)
 		patch.publication = current.publication;
+	if (current.journalAbbreviation !== initial.journalAbbreviation) {
+		patch.journalAbbreviation = current.journalAbbreviation;
+		if (current.venueEdit === "lookup") {
+			patch.publication = current.publication;
+		}
+	}
 	if (current.volume !== initial.volume) patch.volume = current.volume;
 	if (current.issue !== initial.issue) patch.issue = current.issue;
 	if (current.pages !== initial.pages) patch.pages = current.pages;
@@ -93,6 +103,10 @@ function diffDraft(initial: Draft, current: Draft): PaperMetaPatch {
 	return patch;
 }
 
+function publicationKey(value: string) {
+	return value.trim().replace(/\s+/g, " ").toLowerCase();
+}
+
 /**
  * Manual metadata editor shared by the Paper Info panel and the Library
  * table row context menu. Submits a patch (changed fields only).
@@ -104,7 +118,11 @@ export function EditPaperMetaDialog({
 }: {
 	paper: PaperMetadata | null;
 	onOpenChange: (open: boolean) => void;
-	onConfirm: (paper: PaperMetadata, patch: PaperMetaPatch) => Promise<void>;
+	onConfirm: (
+		paper: PaperMetadata,
+		patch: PaperMetaPatch,
+		backfillVenue: boolean,
+	) => Promise<void>;
 }) {
 	const { t } = useTranslation("sidebar");
 	const open = paper !== null;
@@ -141,14 +159,33 @@ export function EditPaperMetaDialog({
 		isPublicationDateInput(draft?.date ?? "");
 
 	const set = (key: keyof Draft, value: string) => {
-		setDraft((prev) => (prev ? { ...prev, [key]: value } : prev));
+		setDraft((prev) => {
+			if (!prev) return prev;
+			if (key === "publication") {
+				const sameVenue =
+					publicationKey(prev.publication) === publicationKey(value);
+				return {
+					...prev,
+					publication: value,
+					journalAbbreviation:
+						sameVenue && prev.venueEdit !== "lookup"
+							? prev.journalAbbreviation
+							: "",
+					venueEdit: "manual",
+				};
+			}
+			if (key === "journalAbbreviation") {
+				return { ...prev, journalAbbreviation: value, venueEdit: "manual" };
+			}
+			return { ...prev, [key]: value };
+		});
 	};
 
 	const handleConfirm = async () => {
-		if (!paper || !canSubmit) return;
+		if (!paper || !draft || !canSubmit) return;
 		setSaving(true);
 		try {
-			await onConfirm(paper, patch);
+			await onConfirm(paper, patch, draft.venueEdit === "lookup");
 		} finally {
 			setSaving(false);
 		}
@@ -163,28 +200,43 @@ export function EditPaperMetaDialog({
 		setRefreshError(false);
 		try {
 			const meta = await resolveIdentifierMetadata(text);
-			setDraft((prev) =>
-				prev
-					? {
-							...prev,
-							title: meta.title?.trim() || prev.title,
-							authors: meta.authors?.length
-								? meta.authors.join("\n")
-								: prev.authors,
-							date: publicationDateText(meta) || prev.date,
-							doi: meta.doi?.trim() || prev.doi,
-							arxivId: meta.arxiv_id?.trim() || prev.arxivId,
-							publication: meta.publication?.trim() || prev.publication,
-							volume: meta.volume?.trim() || prev.volume,
-							issue: meta.issue?.trim() || prev.issue,
-							pages: meta.pages?.trim() || prev.pages,
-							publisher: meta.publisher?.trim() || prev.publisher,
-							abstract: meta.abstract?.trim() || prev.abstract,
-							pdfUrl: meta.pdf_url?.trim() || prev.pdfUrl,
-							htmlUrl: meta.html_url?.trim() || prev.htmlUrl,
-						}
-					: prev,
-			);
+			setDraft((prev) => {
+				if (!prev) return prev;
+				const venue =
+					prev.venueEdit === "manual" ? undefined : meta.publication?.trim();
+				const publication =
+					prev.publication.trim() || venue || prev.publication;
+				const journalAbbreviation =
+					!prev.journalAbbreviation.trim() &&
+					venue &&
+					publicationKey(venue) === publicationKey(publication)
+						? meta.journal_abbreviation?.trim() || prev.journalAbbreviation
+						: prev.journalAbbreviation;
+				return {
+					...prev,
+					title: meta.title?.trim() || prev.title,
+					authors: meta.authors?.length
+						? meta.authors.join("\n")
+						: prev.authors,
+					date: publicationDateText(meta) || prev.date,
+					doi: meta.doi?.trim() || prev.doi,
+					arxivId: meta.arxiv_id?.trim() || prev.arxivId,
+					publication,
+					journalAbbreviation,
+					venueEdit:
+						publication !== prev.publication ||
+						journalAbbreviation !== prev.journalAbbreviation
+							? "lookup"
+							: prev.venueEdit,
+					volume: meta.volume?.trim() || prev.volume,
+					issue: meta.issue?.trim() || prev.issue,
+					pages: meta.pages?.trim() || prev.pages,
+					publisher: meta.publisher?.trim() || prev.publisher,
+					abstract: meta.abstract?.trim() || prev.abstract,
+					pdfUrl: meta.pdf_url?.trim() || prev.pdfUrl,
+					htmlUrl: meta.html_url?.trim() || prev.htmlUrl,
+				};
+			});
 		} catch {
 			setRefreshError(true);
 		} finally {
@@ -197,7 +249,7 @@ export function EditPaperMetaDialog({
 	}
 
 	const field = (
-		key: keyof Draft,
+		key: Exclude<keyof Draft, "venueEdit">,
 		label: string,
 		props?: React.ComponentProps<typeof Input>,
 	) => (
@@ -294,6 +346,7 @@ export function EditPaperMetaDialog({
 						</p>
 					)}
 					{field("publication", t("paperInfo.editMeta.fieldPublication"))}
+					{field("journalAbbreviation", t("paperInfo.journalAbbreviation"))}
 
 					<Collapsible open={moreOpen} onOpenChange={setMoreOpen}>
 						<CollapsibleTrigger asChild>

@@ -86,6 +86,8 @@ pub struct ApiPaper {
     pub year: Option<i32>,
     pub date: Option<String>,
     pub venue: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub journal_abbreviation: Option<String>,
     pub volume: Option<String>,
     pub issue: Option<String>,
     pub pages: Option<String>,

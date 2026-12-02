@@ -118,6 +118,7 @@ fn parse_entries(xml: &str, limit: usize) -> Vec<ApiPaper> {
             year,
             date: tag_text(entry, "published"),
             venue: tag_text(entry, "arxiv:journal_ref"),
+            journal_abbreviation: None,
             volume: None,
             issue: None,
             pages: None,

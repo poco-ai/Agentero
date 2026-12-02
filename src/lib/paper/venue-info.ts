@@ -16,6 +16,7 @@ import {
 	SUBMITTED_TAG_PREFIX,
 } from "@/lib/paper/tag-namespaces";
 import { type PaperTagInput, tagName } from "@/lib/paper/tags";
+import type { LibraryPublicationFormat } from "@/lib/settings";
 
 export type VenueStatus = "published" | "submitted" | "preprint" | "none";
 
@@ -33,6 +34,7 @@ export type VenueInfo = {
 
 type VenueSource = {
 	publication?: string | null;
+	journal_abbreviation?: string | null;
 	tags?: readonly PaperTagInput[] | null;
 };
 
@@ -140,6 +142,7 @@ function venueMetrics(
 export function venueInfo(
 	paper: VenueSource,
 	ranks?: readonly EasyScholarRankId[],
+	publicationFormat: LibraryPublicationFormat = "full",
 ): VenueInfo {
 	const publication = paper.publication?.trim() ?? "";
 	const tags = paper.tags ?? [];
@@ -149,7 +152,10 @@ export function venueInfo(
 	if (published) {
 		return {
 			status: "published",
-			name: publication,
+			name:
+				publicationFormat === "short"
+					? paper.journal_abbreviation?.trim() || publication
+					: publication,
 			fullName: publication,
 			inferred: false,
 			metrics: venueMetrics(tags, ranks),

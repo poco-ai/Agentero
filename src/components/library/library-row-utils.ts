@@ -22,6 +22,7 @@ import type {
 	LibraryColumnKey,
 	LibraryColumnPref,
 	LibraryDateFormat,
+	LibraryPublicationFormat,
 } from "@/lib/settings";
 
 export type BuiltinLibraryColumnKey =
@@ -97,6 +98,7 @@ export function buildPaperSearchText(p: PaperMetadata): string {
 		p.pmid ? `PMID:${p.pmid}` : null,
 		p.isbn,
 		p.publication,
+		p.journal_abbreviation,
 		p.publisher,
 		...(p.authors ?? []),
 		tagSearch,
@@ -225,6 +227,27 @@ export function setDateColumnFormat(
 	});
 }
 
+export function getPublicationColumnFormat(
+	cols: LibraryColumnPref[],
+): LibraryPublicationFormat {
+	return cols.find((col) => col.key === "publication")?.publicationFormat ===
+		"short"
+		? "short"
+		: "full";
+}
+
+export function setPublicationColumnFormat(
+	cols: LibraryColumnPref[],
+	format: LibraryPublicationFormat,
+): LibraryColumnPref[] {
+	return cols.map((col) => {
+		if (col.key !== "publication") return col;
+		if (format === "short") return { ...col, publicationFormat: "short" };
+		const { publicationFormat: _, ...rest } = col;
+		return rest;
+	});
+}
+
 /** Narrow i18n helper for column renderers (avoids strict TFunction key unions). */
 export type CellT = (key: string, options?: Record<string, unknown>) => string;
 
@@ -237,6 +260,7 @@ export type CellCtx = {
 	easyScholarRanks: readonly EasyScholarRankId[];
 	/** Display format for the publication date column (sorting is unchanged). */
 	dateFormat: LibraryDateFormat;
+	publicationFormat: LibraryPublicationFormat;
 };
 
 export type ColumnDef = {

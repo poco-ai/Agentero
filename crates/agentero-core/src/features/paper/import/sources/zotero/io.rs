@@ -299,6 +299,13 @@ pub fn paper_record_to_zotero_item(r: &PaperRecord) -> Value {
     if let Some(v) = r.publication.as_ref().filter(|s| !s.is_empty()) {
         map.insert("publicationTitle".into(), json!(v));
     }
+    if let Some(v) = r
+        .journal_abbreviation
+        .as_ref()
+        .filter(|s| !s.trim().is_empty())
+    {
+        map.insert("journalAbbreviation".into(), json!(v));
+    }
     if let Some(v) = r.volume.as_ref().filter(|s| !s.is_empty()) {
         map.insert("volume".into(), json!(v));
     }
@@ -409,6 +416,61 @@ fn http_client(timeout: Duration) -> Result<reqwest::Client, AppError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn zotero_file_item_preserves_the_short_name_on_import_and_reimport() {
+        let vault = tempfile::tempdir().unwrap();
+        let item = json!({
+            "itemType": "journalArticle", "title": "Example from an import file",
+            "publicationTitle": "Physical Review B", "journalAbbreviation": "Phys. Rev. B"
+        });
+        let note_mode = crate::features::import::NoteShellMode::Standard;
+        let (path, _) = import_one_item(vault.path(), "papers", &item, None, note_mode)
+            .await
+            .unwrap()
+            .unwrap();
+        let row = crate::features::catalog::papers::get_by_path(vault.path(), &path)
+            .unwrap()
+            .unwrap();
+        assert_eq!(row.journal_abbreviation.as_deref(), Some("Phys. Rev. B"));
+        let clear = papers::PaperMetaPatch {
+            journal_abbreviation: Some(String::new()),
+            ..Default::default()
+        };
+        papers::update_meta(vault.path(), &path, &clear).unwrap();
+        assert!(
+            import_one_item(vault.path(), "papers", &item, None, note_mode)
+                .await
+                .unwrap()
+                .is_none()
+        );
+        assert_eq!(
+            papers::get_by_path(vault.path(), &path)
+                .unwrap()
+                .unwrap()
+                .journal_abbreviation
+                .as_deref(),
+            Some("Phys. Rev. B")
+        );
+        let patch = crate::features::catalog::papers::PaperMetaPatch {
+            journal_abbreviation: Some("PRB".into()),
+            ..Default::default()
+        };
+        crate::features::catalog::papers::update_meta(vault.path(), &path, &patch).unwrap();
+        assert!(
+            import_one_item(vault.path(), "papers", &item, None, note_mode)
+                .await
+                .unwrap()
+                .is_none()
+        );
+        let row = crate::features::catalog::papers::get_by_path(vault.path(), &path)
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            paper_record_to_zotero_item(&row)["journalAbbreviation"],
+            "PRB"
+        );
+    }
 
     #[test]
     fn zotero_item_has_required_fields() {

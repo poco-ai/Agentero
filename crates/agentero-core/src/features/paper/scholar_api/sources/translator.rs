@@ -272,6 +272,7 @@ pub(crate) fn map_zotero_item(item: &Value) -> Option<ApiPaper> {
         year,
         date,
         venue: publication,
+        journal_abbreviation: str_field(item, "journalAbbreviation"),
         volume: str_field(item, "volume"),
         issue: str_field(item, "issue"),
         pages: str_field(item, "pages"),

@@ -65,7 +65,11 @@ import {
 	useCustomProperties,
 } from "@/lib/paper/custom-properties-store";
 import type { PaperTag } from "@/lib/paper/tags";
-import type { LibraryColumnPref, LibraryDateFormat } from "@/lib/settings";
+import type {
+	LibraryColumnPref,
+	LibraryDateFormat,
+	LibraryPublicationFormat,
+} from "@/lib/settings";
 
 type LibraryTableHeaderProps = {
 	t: CellT;
@@ -99,6 +103,8 @@ type LibraryTableHeaderProps = {
 	onToggleColumn: (key: SortKey) => void;
 	dateFormat: LibraryDateFormat;
 	onDateFormatChange: (format: LibraryDateFormat) => void;
+	publicationFormat: LibraryPublicationFormat;
+	onPublicationFormatChange: (format: LibraryPublicationFormat) => void;
 	onResetColumns: () => void;
 	onColumnReorder: (fromKey: SortKey, toKey: SortKey) => void;
 	onColumnResize: (key: SortKey, width: number | null, commit: boolean) => void;
@@ -132,6 +138,8 @@ export const LibraryTableHeader = memo(function LibraryTableHeader({
 	onToggleColumn,
 	dateFormat,
 	onDateFormatChange,
+	publicationFormat,
+	onPublicationFormatChange,
 	onResetColumns,
 	onColumnReorder,
 	onColumnResize,
@@ -551,7 +559,12 @@ export const LibraryTableHeader = memo(function LibraryTableHeader({
 					const label = col.key.startsWith("prop:")
 						? getColumnMeta(col.key).labelKey
 						: t(getColumnMeta(col.key).labelKey);
-					if (col.key === "date") {
+					if (col.key === "date" || col.key === "publication") {
+						const isDate = col.key === "date";
+						const formatKey = isDate
+							? "papersLibrary.dateFormat"
+							: "papersLibrary.publicationFormat";
+						const alternate = isDate ? "year" : "short";
 						return (
 							<ContextMenuSub key={col.key}>
 								<ContextMenuSubTrigger disabled={!canCustomizeColumns}>
@@ -573,14 +586,17 @@ export const LibraryTableHeader = memo(function LibraryTableHeader({
 										{t("papersLibrary.showColumn")}
 									</ContextMenuCheckboxItem>
 									<ContextMenuSeparator />
-									<ContextMenuLabel>
-										{t("papersLibrary.dateFormat.label")}
-									</ContextMenuLabel>
+									<ContextMenuLabel>{t(`${formatKey}.label`)}</ContextMenuLabel>
 									<ContextMenuRadioGroup
-										value={dateFormat}
+										value={isDate ? dateFormat : publicationFormat}
 										onValueChange={(value) => {
-											if (value === "full" || value === "year") {
+											if (isDate && (value === "full" || value === "year")) {
 												onDateFormatChange(value);
+											} else if (
+												!isDate &&
+												(value === "full" || value === "short")
+											) {
+												onPublicationFormatChange(value);
 											}
 										}}
 									>
@@ -588,13 +604,13 @@ export const LibraryTableHeader = memo(function LibraryTableHeader({
 											value="full"
 											onSelect={(e) => e.preventDefault()}
 										>
-											{t("papersLibrary.dateFormat.full")}
+											{t(`${formatKey}.full`)}
 										</ContextMenuRadioItem>
 										<ContextMenuRadioItem
-											value="year"
+											value={alternate}
 											onSelect={(e) => e.preventDefault()}
 										>
-											{t("papersLibrary.dateFormat.year")}
+											{t(`${formatKey}.${alternate}`)}
 										</ContextMenuRadioItem>
 									</ContextMenuRadioGroup>
 								</ContextMenuSubContent>

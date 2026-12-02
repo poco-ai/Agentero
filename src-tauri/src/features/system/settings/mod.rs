@@ -418,6 +418,8 @@ pub struct LibraryColumnPref {
     pub width_rem: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub date_format: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub publication_format: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, specta::Type)]
@@ -753,6 +755,7 @@ fn default_library_columns() -> Vec<LibraryColumnPref> {
             visible: key != "addedAt",
             width_rem: None,
             date_format: None,
+            publication_format: None,
         })
         .collect()
 }
@@ -1779,6 +1782,9 @@ fn normalize(s: &mut AppSettings) {
         } else {
             None
         };
+        let publication_format = (key == "publication"
+            && col.publication_format.as_deref() == Some("short"))
+        .then(|| "short".to_string());
         cols.push(LibraryColumnPref {
             key,
             visible: col.visible,
@@ -1787,6 +1793,7 @@ fn normalize(s: &mut AppSettings) {
                 .filter(|w| w.is_finite() && *w > 0.0)
                 .map(|w| w.clamp(5.0, 120.0)),
             date_format,
+            publication_format,
         });
     }
     for fallback in default_library_columns() {
@@ -2602,24 +2609,28 @@ mod tests {
                     width_rem: None,
                     visible: true,
                     date_format: Some("year".into()),
+                    publication_format: None,
                 },
                 LibraryColumnPref {
                     key: "title".into(),
                     width_rem: None,
                     visible: false,
                     date_format: Some("year".into()),
+                    publication_format: None,
                 },
                 LibraryColumnPref {
                     key: "year".into(),
                     width_rem: None,
                     visible: false,
                     date_format: Some("year".into()),
+                    publication_format: None,
                 },
                 LibraryColumnPref {
                     key: "prop:test_prop".into(),
                     width_rem: Some(9.0),
                     visible: true,
                     date_format: None,
+                    publication_format: None,
                 },
             ],
             ..AppSettings::default()
@@ -2694,6 +2705,38 @@ mod tests {
             serde_json::to_value(s2.library_columns.iter().find(|c| c.key == "date").unwrap())
                 .unwrap();
         assert!(date_val.get("dateFormat").is_none());
+    }
+
+    #[test]
+    fn library_column_publication_format_roundtrips_without_changing_date() {
+        let mut settings = AppSettings::default();
+        for column in &mut settings.library_columns {
+            column.publication_format = Some("short".into());
+            if column.key == "date" {
+                column.date_format = Some("year".into());
+            }
+        }
+        normalize(&mut settings);
+        let store = AppSettingsStore::for_tests(settings.clone());
+        store.set(settings.clone()).unwrap();
+        let (reopened, existed) = read_file(&store.path);
+        assert!(existed);
+        let saved = serde_json::to_value(reopened).unwrap();
+        let columns = saved["libraryColumns"].as_array().unwrap();
+        let date = columns
+            .iter()
+            .find(|column| column["key"] == "date")
+            .unwrap();
+        let venue = columns
+            .iter()
+            .find(|column| column["key"] == "publication")
+            .unwrap();
+        assert_eq!(date["dateFormat"], "year");
+        assert!(date.get("publicationFormat").is_none());
+        assert_eq!(venue["publicationFormat"], "short");
+        let restored: AppSettings = serde_json::from_value(saved).unwrap();
+        assert_eq!(restored.library_columns, settings.library_columns);
+        std::fs::remove_file(&store.path).unwrap();
     }
 
     #[test]

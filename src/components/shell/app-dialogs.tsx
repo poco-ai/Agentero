@@ -94,8 +94,8 @@ export function AppDialogs() {
 				onOpenChange={(open) => {
 					if (!open) setEditMetaDraft(null);
 				}}
-				onConfirm={async (paper, patch) => {
-					const updated = await paperMetaChange(paper, patch);
+				onConfirm={async (paper, patch, backfillVenue) => {
+					const updated = await paperMetaChange(paper, patch, backfillVenue);
 					if (updated) setEditMetaDraft(null);
 				}}
 			/>

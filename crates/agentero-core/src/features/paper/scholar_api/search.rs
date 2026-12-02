@@ -471,6 +471,7 @@ mod tests {
             year,
             date: year.map(|y| y.to_string()),
             venue: None,
+            journal_abbreviation: None,
             volume: None,
             issue: None,
             pages: None,

@@ -117,6 +117,7 @@ fn map_item(server: &str, item: &Value) -> Option<ApiPaper> {
         year,
         date,
         venue: Some(format!("{server} preprint")),
+        journal_abbreviation: None,
         volume: None,
         issue: None,
         pages: None,

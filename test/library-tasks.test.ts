@@ -282,6 +282,18 @@ describe("library task executors", () => {
 		expect(String(report?.error)).toContain("unknown library op");
 	});
 
+	it("exports the library in a format that retains journal abbreviations", async () => {
+		registerLibraryTaskExecutors();
+		startJobCenterExecutorListener();
+		await flush();
+		offer("job-lib-export", "libraryIo", { op: "export" });
+		await flush();
+		expect(deps.exportLibraryToFile).toHaveBeenCalledWith({
+			vaultPath: "/vault",
+			format: "biblatex",
+		});
+	});
+
 	it("refreshes metadata in batch with N/M progress and partial-failure reporting", async () => {
 		deps.resolveIdentifierMetadata
 			.mockResolvedValueOnce({ title: "A" })
@@ -304,6 +316,7 @@ describe("library task executors", () => {
 			"/vault",
 			expect.any(String),
 			{ title: "Resolved" },
+			true,
 		);
 		const reports = reportCalls("job-refresh-1");
 		expect(reports[0]?.progress).toBe(0);

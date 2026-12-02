@@ -568,33 +568,34 @@ async fn migrate_one(
         // that got merged into the existing paper.
         let mut duplicate = false;
         if let Some(p) = &path {
-            if let Ok(Some(mut rec)) = papers::get_by_path(vault, p) {
-                let mut changed = false;
-                // Existing papers may have been imported before full Zotero
-                // collection metadata existed. Merge this item's tags instead
-                // of replacing user-created tags, so a re-migration rebuilds
-                // the in-place virtual collection references.
-                for tag in &meta.tags {
-                    if !rec
-                        .tags
-                        .iter()
-                        .any(|existing| existing.name.eq_ignore_ascii_case(&tag.name))
-                    {
-                        rec.tags.push(tag.clone());
-                        changed = true;
+            if papers::get_by_path(vault, p)?.is_some() {
+                papers::mutate_paper(vault, p, |rec| {
+                    // Existing papers may have been imported before full Zotero
+                    // collection metadata existed. Merge this item's tags instead
+                    // of replacing user-created tags, so a re-migration rebuilds
+                    // the in-place virtual collection references.
+                    for tag in &meta.tags {
+                        if !rec
+                            .tags
+                            .iter()
+                            .any(|existing| existing.name.eq_ignore_ascii_case(&tag.name))
+                        {
+                            rec.tags.push(tag.clone());
+                        }
                     }
-                }
-                match rec.zotero_item_id {
-                    None => {
-                        rec.zotero_item_id = Some(item.item_id);
-                        changed = true;
+                    match rec.zotero_item_id {
+                        None => {
+                            rec.zotero_item_id = Some(item.item_id);
+                        }
+                        Some(zid) if zid != item.item_id => duplicate = true,
+                        _ => {}
                     }
-                    Some(zid) if zid != item.item_id => duplicate = true,
-                    _ => {}
-                }
-                if changed {
-                    let _ = papers::upsert_paper(vault, &rec);
-                }
+                    rec.fill_publication_metadata(
+                        meta.publication.as_deref(),
+                        meta.journal_abbreviation.as_deref(),
+                    );
+                    Ok(())
+                })?;
             }
         }
         if relocated {
@@ -716,7 +717,7 @@ fn plan_relocation(existing: &str, base_parent: &str) -> Option<String> {
 /// row (keyed by path). Refuses to overwrite anything on disk or in the
 /// catalog; rolls the folder back when the catalog rewrite fails.
 fn relocate_paper(vault: &Path, existing: &str, new_rel: &str) -> Result<(), AppError> {
-    let record = papers::get_by_path(vault, existing)?
+    papers::get_by_path(vault, existing)?
         .ok_or_else(|| AppError::message(format!("catalog row missing for {existing}")))?;
     if papers::get_by_path(vault, new_rel)?.is_some() {
         return Err(AppError::message(format!(
@@ -739,13 +740,15 @@ fn relocate_paper(vault: &Path, existing: &str, new_rel: &str) -> Result<(), App
         fs::create_dir_all(parent)?;
     }
     fs::rename(&src, &dst)?;
-    let rewrite = (|| -> Result<(), AppError> {
-        papers::delete_under_path(vault, existing)?;
-        let mut moved = record;
-        moved.path = new_rel.replace('\\', "/");
-        papers::upsert_paper(vault, &moved)?;
-        Ok(())
-    })();
+    let rewrite = papers::move_under_path(vault, existing, new_rel).and_then(|count| {
+        if count == 0 {
+            Err(AppError::message(format!(
+                "catalog row missing for {existing}"
+            )))
+        } else {
+            Ok(())
+        }
+    });
     if rewrite.is_err() {
         // Best-effort rollback so disk and catalog agree again.
         let _ = fs::rename(&dst, &src);
@@ -2234,6 +2237,94 @@ mod tests {
         let conn = Connection::open_in_memory().unwrap();
         conn.execute_batch(SEED_SQL).unwrap();
         conn
+    }
+
+    #[tokio::test]
+    async fn zotero_abbreviation_survives_doi_refresh_sync_and_export() {
+        use crate::features::paper::zotero::sync::pull::{pull, PullOptions};
+
+        let root = tempfile::tempdir().unwrap();
+        let vault = root.path().join("vault");
+        let zotero = root.path().join("zotero");
+        fs::create_dir(&vault).unwrap();
+        fs::create_dir(&zotero).unwrap();
+        let conn = Connection::open(zotero.join("zotero.sqlite")).unwrap();
+        conn.execute_batch(SEED_SQL).unwrap();
+        conn.execute_batch(
+            "INSERT INTO fields VALUES (4,'publicationTitle'),(5,'journalAbbreviation');
+             INSERT INTO itemDataValues VALUES (103,'Physical Review B'),(104,'PRB');
+             UPDATE itemDataValues SET value='10.1103/PhysRevB.103.224505' WHERE valueID=102;
+             INSERT INTO itemData VALUES (10,4,103),(10,5,104);",
+        )
+        .unwrap();
+        let report = migrate_zotero(
+            zotero_migrate_args(&vault, &zotero, false, false),
+            |_, _, _| {},
+            None,
+            NoteShellMode::Standard,
+        )
+        .await
+        .unwrap();
+        assert_eq!(report.imported, 1);
+        let path = &report.paths[0];
+        let paper = papers::get_by_path(&vault, path).unwrap().unwrap();
+        assert_eq!(paper.publication.as_deref(), Some("Physical Review B"));
+        assert_eq!(paper.journal_abbreviation.as_deref(), Some("PRB"));
+
+        let refreshed = papers::update_meta_backfilling_venue(
+            &vault,
+            path,
+            &papers::PaperMetaPatch {
+                doi: Some("10.1103/PhysRevB.103.224505".into()),
+                publication: Some("Physical Review B".into()),
+                journal_abbreviation: Some("Phys. Rev. B".into()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(refreshed.journal_abbreviation.as_deref(), Some("PRB"));
+        conn.execute(
+            "UPDATE itemDataValues SET value='Phys. Rev. B' WHERE valueID=104",
+            [],
+        )
+        .unwrap();
+        let sync_items = read_sync_items(&conn).unwrap();
+        assert_eq!(sync_items[0].json["journalAbbreviation"], "Phys. Rev. B");
+        let opts = PullOptions {
+            metadata: true,
+            notes: false,
+            annotations: false,
+        };
+        let report = pull(&vault, &sync_items, &opts, |_, _| {}).unwrap();
+        assert_eq!(report.linked, 1);
+
+        let current = papers::get_by_path(&vault, path).unwrap().unwrap();
+        let exported = agentero_core::features::paper::import::sources::zotero::io::paper_record_to_zotero_item(&current);
+        assert_eq!(exported["publicationTitle"], "Physical Review B");
+        assert_eq!(exported["journalAbbreviation"], "PRB");
+        let sidecar = fs::read_to_string(vault.join(path).join("metadata.json")).unwrap();
+        assert_eq!(
+            serde_json::from_str::<Value>(&sidecar).unwrap()["journal_abbreviation"],
+            "PRB"
+        );
+
+        let changed = papers::update_meta(
+            &vault,
+            path,
+            &papers::PaperMetaPatch {
+                publication: Some("Physical Review Letters".into()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert!(changed.journal_abbreviation.is_none());
+        pull(&vault, &sync_items, &opts, |_, _| {}).unwrap();
+        let changed = papers::get_by_path(&vault, path).unwrap().unwrap();
+        assert_eq!(
+            changed.publication.as_deref(),
+            Some("Physical Review Letters")
+        );
+        assert!(changed.journal_abbreviation.is_none());
     }
 
     #[test]

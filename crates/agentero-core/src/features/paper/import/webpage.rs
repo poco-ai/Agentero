@@ -373,7 +373,12 @@ pub(crate) async fn repair_openreview_bibliography(
             current.abstract_text = meta.abstract_text.or(current.abstract_text.take());
             current.year = meta.year.or(current.year);
             current.date = meta.date.or(current.date.take());
-            current.publication = meta.publication.or(current.publication.take());
+            if meta.publication.is_some() {
+                current.replace_publication(meta.publication);
+                if meta.journal_abbreviation.is_some() {
+                    current.journal_abbreviation = meta.journal_abbreviation;
+                }
+            }
             current.doi = current.doi.take().or(meta.doi);
             current.arxiv_id = current.arxiv_id.take().or(meta.arxiv_id);
             current.meta_source = meta.meta_source.or_else(|| Some("webpage".into()));
@@ -441,6 +446,10 @@ async fn enrich_page_record(
 }
 
 fn merge_page_with_api(page: PaperRecord, mut api: PaperRecord, page_url: &str) -> PaperRecord {
+    api.fill_publication_metadata(
+        page.publication.as_deref(),
+        page.journal_abbreviation.as_deref(),
+    );
     if api
         .source_url
         .as_ref()

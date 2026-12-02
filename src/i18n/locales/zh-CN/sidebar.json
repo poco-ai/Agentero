@@ -236,6 +236,11 @@
 		"noMatch": "没有匹配的论文。",
 		"columnsMenuLabel": "列",
 		"showColumn": "显示此列",
+		"publicationFormat": {
+			"label": "期刊名称",
+			"full": "全称",
+			"short": "简称"
+		},
 		"dateFormat": {
 			"label": "日期格式",
 			"full": "完整日期",
@@ -620,6 +625,7 @@
 		"authors": "作者",
 		"date": "日期",
 		"publication": "期刊 / 会议",
+		"journalAbbreviation": "期刊简称",
 		"tags": "标签",
 		"addTag": "添加标签…",
 		"removeTag": "移除标签 {{tag}}",

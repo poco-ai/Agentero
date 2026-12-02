@@ -426,8 +426,8 @@ export const commands = {
 	/**  Update catalog `is_read` after paper-reader workflow completes (or reset). */
 	paperSetIsRead: (args: PaperSetIsReadArgs) => __TAURI_INVOKE<ApiResult<PaperRecord_Serialize>>("paper_set_is_read", { args }),
 	/**
-	 *  Manually edit paper metadata (patch semantics: only provided fields change,
-	 *  empty strings clear). Marks the row `meta_source = "manual"`.
+	 *  Apply a metadata edit. Lookup refreshes only backfill venue metadata;
+	 *  explicit edits can replace and clear fields.
 	 */
 	paperUpdateMeta: (args: PaperUpdateMetaArgs) => __TAURI_INVOKE<ApiResult<PaperRecord_Serialize>>("paper_update_meta", { args }),
 	/**  Replace catalog tags for a paper (syncs metadata.json projection). */
@@ -4413,6 +4413,7 @@ export type LibraryColumnPref_Deserialize = {
 	visible: boolean,
 	widthRem?: number | null,
 	dateFormat?: string | null,
+	publicationFormat?: string | null,
 };
 
 /**  One column in the papers Library table: array order = display order. */
@@ -4421,6 +4422,7 @@ export type LibraryColumnPref_Serialize = {
 	visible: boolean,
 	widthRem?: number | null,
 	dateFormat?: string | null,
+	publicationFormat?: string | null,
 };
 
 export type LinkFragment = { kind: "heading"; path: string[] } | { kind: "block"; id: string } | 
@@ -4442,6 +4444,7 @@ export type LocalMatch = {
  */
 export type LocalPdfExtraMeta = {
 	publication?: string | null,
+	journalAbbreviation?: string | null,
 	volume?: string | null,
 	issue?: string | null,
 	pages?: string | null,
@@ -5250,6 +5253,7 @@ export type PaperUpdateMetaArgs = {
 	/**  Vault-relative paper folder path. */
 	path: string,
 	patch: PaperMetaPatch,
+	backfillVenue?: boolean,
 };
 
 /**  Which generated parse artifacts a bulk clear/reparse command touches. */

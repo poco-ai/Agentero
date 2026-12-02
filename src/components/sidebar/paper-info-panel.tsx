@@ -515,6 +515,8 @@ export function PaperInfoPanel({
 		(!targets.arxivUrl && !targets.doiUrl) ||
 		(openreviewUrl && targets.pdfUrl !== targets.arxivUrl);
 	const venue = meta ? venueInfo(meta, easyScholarRanks) : null;
+	const journalAbbreviation =
+		venue?.status === "published" ? meta?.journal_abbreviation?.trim() : null;
 
 	const copyField = async (text: string | null | undefined, label: string) => {
 		const value = text?.trim();
@@ -703,6 +705,18 @@ export function PaperInfoPanel({
 									<span className="text-muted-foreground">-</span>
 								)}
 							</MetaRow>
+							{journalAbbreviation ? (
+								<MetaRow
+									icon={Library}
+									label={t("paperInfo.journalAbbreviation")}
+								>
+									<CopyValue
+										text={journalAbbreviation}
+										label={t("paperInfo.journalAbbreviation")}
+										onCopy={copyField}
+									/>
+								</MetaRow>
+							) : null}
 							<MetaRow icon={Tag} label={t("paperInfo.tags")}>
 								<TagsEditor
 									tags={meta.tags ?? []}
