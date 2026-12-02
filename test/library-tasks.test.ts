@@ -282,7 +282,7 @@ describe("library task executors", () => {
 		expect(String(report?.error)).toContain("unknown library op");
 	});
 
-	it("exports the library in a format that retains journal abbreviations", async () => {
+	it("requests BibTeX for the desktop library export by default", async () => {
 		registerLibraryTaskExecutors();
 		startJobCenterExecutorListener();
 		await flush();
@@ -290,7 +290,7 @@ describe("library task executors", () => {
 		await flush();
 		expect(deps.exportLibraryToFile).toHaveBeenCalledWith({
 			vaultPath: "/vault",
-			format: "biblatex",
+			format: "bibtex",
 		});
 	});
 

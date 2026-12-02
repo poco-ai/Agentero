@@ -114,7 +114,7 @@
 		},
 		"library": {
 			"title": "Library",
-			"desc": "Every paper in your Vault shows up here. Sort columns, filter by tags, edit metadata and export a bibliography in one place."
+			"desc": "Every paper in your Vault shows up here. Sort columns, filter by tags, edit metadata and export BibTeX in one place."
 		},
 		"coolPapers": {
 			"title": "Cool Papers",

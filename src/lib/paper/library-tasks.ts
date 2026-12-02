@@ -94,7 +94,7 @@ async function runLibraryIoJob(ctx: TaskExecutorContext): Promise<void> {
 		// A dismissed save dialog resolves to null: soft cancel, job succeeds.
 		await exportLibraryToFile({
 			vaultPath: ctx.vaultPath,
-			format: "biblatex",
+			format: "bibtex",
 		});
 		return;
 	}
