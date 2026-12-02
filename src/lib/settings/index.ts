@@ -51,6 +51,7 @@ export type {
 	EmbeddingSource,
 	LibraryColumnKey,
 	LibraryColumnPref,
+	LibraryDateFormat,
 	LocalePreference,
 	PaperNoteMode,
 	PdfCommentDisplay,
