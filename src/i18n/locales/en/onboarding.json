@@ -8,7 +8,7 @@
 		"proxy": "Network",
 		"agent": "Agent",
 		"translate": "Translation",
-		"layout": "Formula & figure parsing",
+		"layout": "Layout analysis",
 		"vault": "Get started"
 	},
 	"welcome": {},
@@ -26,7 +26,7 @@
 		"hint": "Leave the switch off to connect directly, or enable it for a local HTTP/SOCKS proxy.",
 		"urlLabel": "Proxy URL",
 		"enabledLabel": "Enable network proxy",
-		"probe": "Probe"
+		"probe": "Test"
 	},
 	"agent": {
 		"title": "Choose your AI assistant",
@@ -35,17 +35,17 @@
 		"scanning": "Scanning…",
 		"none": "No agents found yet. Install one on this computer (e.g. OpenCode, or Claude Code plus its ACP adapter), then click Rescan.",
 		"installAgentAria": "Install {{name}} agent",
-		"installAgentTitle": "Install agent CLI",
+		"installAgentTitle": "Install agent command-line tool",
 		"installAdapterAria": "Install ACP adapter for {{name}}",
 		"installAdapterTitle": "Install ACP adapter",
 		"agentMissing": "Not installed",
 		"adapterMissing": "Installed, ACP adapter missing",
 		"default": "Default",
-		"probe": "Probe",
+		"probe": "Test",
 		"ready": "Ready",
 		"missing": "Not installed",
-		"failed": "Probe failed",
-		"notProbed": "Not probed",
+		"failed": "Test failed",
+		"notProbed": "Not tested",
 		"scanFailed": "Failed to scan agents",
 		"cliAgents": "CLI Agents",
 		"desktopApps": {
@@ -65,39 +65,39 @@
 		"desc": "Select text in foreign-language papers to translate it instantly. The built-in option works out of the box.",
 		"configureOwn": "I have my own translation API",
 		"configureOwnDesc": "Bring your own DeepL or other translation API key.",
-		"useDefault": "Use the built-in translator (recommended)",
+		"useDefault": "Use the built-in free translator (recommended)",
 		"useDefaultDesc": "Works out of the box with no setup.",
 		"apiKeyPlaceholder": "API key",
 		"endpointPlaceholder": "Endpoint (optional)",
 		"openDocs": "Open provider website",
 		"test": "Test",
-		"probeIdle": "Not tested yet",
+		"probeIdle": "Not tested",
 		"probeProbing": "Testing…",
 		"probeOk": "Works",
 		"probeFail": "Check your key and try again"
 	},
 	"layout": {
-		"title": "Formula & figure parsing",
+		"title": "Layout analysis",
 		"configureOwn": "Use a cloud service (recommended)",
 		"configureOwnDesc": "Bring your own Paddle, MinerU, or OpenAI-compatible API key for the best accuracy on figures and formulas.",
 		"useDefault": "Use the free on-device model",
 		"useDefaultDesc": "Runs entirely on your device with no setup and works offline, but uses system resources, is slower, and is less accurate on complex layouts.",
 		"openDocsLabel": "Get an API key",
-		"selfHostedHint": "Using a self-hosted MinerU? Choose \"Use the local model\" to skip this step, then turn on \"Self-hosted API\" under Settings → Layout Analysis and fill in the base URL.",
+		"selfHostedHint": "Using a self-hosted MinerU? Choose \"Use the free on-device model\" to skip this step, then turn on \"Self-hosted API\" under Settings → Layout analysis and fill in the base URL.",
 		"test": "Test",
-		"probeIdle": "Not tested yet",
+		"probeIdle": "Not tested",
 		"probeProbing": "Testing…",
 		"probeOk": "Works",
 		"probeFail": "Check your key and try again"
 	},
 	"vault": {
-		"title": "Create your library",
-		"desc": "A vault is just a plain folder on your computer where papers and notes live. You can create or switch to another one anytime.",
-		"create": "Create a vault",
-		"createDesc": "Choose a separate Agentero folder first. After it is created, you can import from Zotero.",
+		"title": "Create your Vault",
+		"desc": "A Vault is just a plain folder on your computer where papers and notes live. You can create or switch to another one anytime.",
+		"create": "Create a Vault",
+		"createDesc": "Pick a dedicated folder for your Vault first. Once it's created, you can import from Zotero.",
 		"zotero": "Import from Zotero",
-		"readyTitle": "Your library is ready",
-		"readyDesc": "Import your first paper to get started. The reading tour will continue when you open it.",
+		"readyTitle": "Your Vault is ready",
+		"readyDesc": "Import your first paper to get started. The reading tour will continue when you open it. Or explore the workspace first.",
 		"importPaper": "Import a paper",
 		"explore": "Explore the workspace"
 	},
@@ -109,12 +109,12 @@
 	},
 	"tour": {
 		"sidebar": {
-			"title": "Your library & vault",
-			"desc": "The sidebar holds your paper library, vault folders and discovery sources. Everything is just Markdown and files on your computer."
+			"title": "Library & Vault folders",
+			"desc": "The sidebar holds your papers library, Vault folders, and discovery feeds like Cool Papers and Plaza. Everything is just Markdown and files on your computer."
 		},
 		"library": {
-			"title": "Papers library",
-			"desc": "Every paper in your vault shows up here. Sort columns, filter by tags, edit metadata and export BibTeX in one place."
+			"title": "Library",
+			"desc": "Every paper in your Vault shows up here. Sort columns, filter by tags, edit metadata and export BibTeX in one place."
 		},
 		"coolPapers": {
 			"title": "Cool Papers",
@@ -137,7 +137,7 @@
 			"desc": "Translation / Compare on the PDF toolbar translates the whole paper: Translation overlays it on the page, Compare shows source and translation side by side."
 		},
 		"fetchCoolPapersNotes": {
-			"title": "Cool Paper notes",
+			"title": "Cool Papers notes",
 			"desc": "While editing a paper's NOTES.md, click this button to fetch public Kimi notes from Cool Papers and merge them into your own notes."
 		},
 		"agent": {
@@ -157,11 +157,11 @@
 		},
 		"annotations": {
 			"title": "Highlights & annotations",
-			"desc": "Select text to highlight it or add a comment. Long comments scroll within their own card without covering nearby notes."
+			"desc": "Select text to highlight it or add a comment."
 		},
 		"selectionTranslate": {
 			"title": "Translate selected text",
-			"desc": "Select a passage to translate it from the selection toolbar. Page translation is also available in the PDF toolbar, even when its floating entry is hidden."
+			"desc": "Select a passage to translate it from the selection toolbar. You can also translate the whole page from the PDF toolbar."
 		},
 		"workspaceNext": {
 			"title": "Try your first paper",

@@ -110,7 +110,7 @@ export function WritingHistory() {
 				notifyError(
 					report.code === "git_missing"
 						? t("writing.syncNoGit")
-						: t("writing.historyEmpty"),
+						: t("writing.restoreFailed"),
 				);
 				return;
 			}

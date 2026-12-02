@@ -21,7 +21,7 @@
 			"relayConnecting": "正在连接中转服务器…",
 			"e2eeHandshake": "正在建立加密连接…",
 			"pairing": "正在请求配对…",
-			"authenticating": "正在登录桌面端…",
+			"authenticating": "正在登录电脑…",
 			"connected": "已连接"
 		}
 	},
@@ -31,34 +31,32 @@
 		"empty": "暂无论文"
 	},
 	"reader": {
-		"title": "笔记",
 		"back": "返回论文库",
 		"pdf": "PDF",
 		"notes": "笔记",
 		"loadingPdf": "正在加载 PDF…",
-		"pdfUnavailable": "桌面端没有可用的论文 PDF。",
-		"empty": "选择一篇论文",
+		"pdfUnavailable": "电脑上没有这篇论文的 PDF。",
 		"save": "保存笔记",
 		"saving": "保存中…"
 	},
 	"agent": {
 		"title": "Agent",
-		"placeholder": "向 Agent 提问",
+		"placeholder": "问问你的研究问题",
 		"empty": "开始一段对话",
-		"thinking": "思考中...",
-		"starting": "启动 Agent 中…",
-		"waitingModel": "等待模型输出…",
-		"reconnecting": "上游重连中",
-		"failed": "桌面 Agent 未能完成此请求。",
-		"switchBackend": "切换 Agent 后端",
+		"thinking": "思考中…",
+		"starting": "正在启动 Agent…",
+		"waitingModel": "等待模型响应…",
+		"reconnecting": "正在重新连接…",
+		"failed": "电脑上的 Agent 未能完成此请求。",
+		"switchBackend": "切换 Agent",
 		"defaultBackend": "默认 Agent",
 		"history": "历史会话",
 		"historyEmpty": "暂无历史会话",
 		"historyUnsupported": "当前 Agent 不支持查看历史会话。",
 		"historyDelete": "删除",
-		"historyDeleteTitle": "删除这段对话？",
-		"historyDeleteFailed": "无法删除这段对话。",
-		"historyDeleteAgentFailed": "已从这里隐藏。Agent 那边的记录没有删掉。",
+		"historyDeleteTitle": "删除这个会话？",
+		"historyDeleteFailed": "无法删除这个会话。",
+		"historyDeleteAgentFailed": "已在此隐藏，Agent 仍保留自己的会话记录。",
 		"restoring": "正在恢复会话…"
 	},
 	"settings": {
@@ -71,6 +69,6 @@
 	},
 	"errors": {
 		"connect": "无法连接",
-		"networkPermission": "iOS 阻止了 Agentero 的网络访问。请在「设置 > Agentero > 无线数据」中选择「WLAN 与蜂窝数据」，然后重试。"
+		"networkPermission": "iOS 阻止了 Agentero 的网络访问。请在「设置 > Agentero > 无线数据」中选择「WLAN 与蜂窝网络」，然后重试。"
 	}
 }
