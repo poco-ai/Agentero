@@ -235,6 +235,7 @@
 		},
 		"noMatch": "没有匹配的论文。",
 		"columnsMenuLabel": "列",
+		"showColumn": "显示此列",
 		"resetColumns": "重置列",
 		"import": "导入文献",
 		"importPdf": "导入 PDF",

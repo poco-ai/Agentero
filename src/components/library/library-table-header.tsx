@@ -41,6 +41,9 @@ import {
 	ContextMenuItem,
 	ContextMenuLabel,
 	ContextMenuSeparator,
+	ContextMenuSub,
+	ContextMenuSubContent,
+	ContextMenuSubTrigger,
 	ContextMenuTrigger,
 } from "@/components/ui/context-menu";
 import { Input } from "@/components/ui/input";
@@ -194,7 +197,6 @@ export const LibraryTableHeader = memo(function LibraryTableHeader({
 							const isTitle = col.key === "title";
 							const isTags = col.key === "tags";
 							const isPublication = col.key === "publication";
-							const isCitations = col.key === "citations";
 							return (
 								<th
 									key={col.key}
@@ -342,36 +344,6 @@ export const LibraryTableHeader = memo(function LibraryTableHeader({
 												</TooltipTrigger>
 												<TooltipContent side="bottom">
 													{t("papersLibrary.syncPublication")}
-												</TooltipContent>
-											</Tooltip>
-										) : null}
-										{isCitations && canRefreshCitations ? (
-											<Tooltip>
-												<TooltipTrigger asChild>
-													<button
-														type="button"
-														data-library-header-action
-														tabIndex={showActions ? undefined : -1}
-														className={cn(
-															"ml-1 flex size-7 shrink-0 items-center justify-center rounded-md",
-															"hover:bg-muted/60 hover:text-foreground",
-															"focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring",
-															"transition-opacity ease-out",
-															chromeFadeClass,
-														)}
-														aria-hidden={!showActions}
-														aria-label={t("papersLibrary.refreshCitations")}
-														onClick={(e) => {
-															e.stopPropagation();
-															onRefreshCitations();
-														}}
-														onMouseDown={(e) => e.stopPropagation()}
-													>
-														<RefreshCw className="size-3.5" aria-hidden />
-													</button>
-												</TooltipTrigger>
-												<TooltipContent side="bottom">
-													{t("papersLibrary.refreshCitations")}
 												</TooltipContent>
 											</Tooltip>
 										) : null}
@@ -574,19 +546,56 @@ export const LibraryTableHeader = memo(function LibraryTableHeader({
 				<ContextMenuLabel>
 					{t("papersLibrary.columnsMenuLabel")}
 				</ContextMenuLabel>
-				{columns.map((col) => (
-					<ContextMenuCheckboxItem
-						key={col.key}
-						checked={col.visible}
-						disabled={col.key === "title" || !canCustomizeColumns}
-						onSelect={(e) => e.preventDefault()}
-						onCheckedChange={() => onToggleColumn(col.key)}
-					>
-						{col.key.startsWith("prop:")
-							? getColumnMeta(col.key).labelKey
-							: t(getColumnMeta(col.key).labelKey)}
-					</ContextMenuCheckboxItem>
-				))}
+				{columns.map((col) => {
+					const { labelKey } = getColumnMeta(col.key);
+					const label = col.key.startsWith("prop:") ? labelKey : t(labelKey);
+					if (col.key === "citations") {
+						return (
+							<ContextMenuSub key={col.key}>
+								<ContextMenuSubTrigger
+									disabled={!canCustomizeColumns && !canRefreshCitations}
+								>
+									<span className="flex-1 truncate">{label}</span>
+									{col.visible ? (
+										<Check
+											className="size-3.5 text-muted-foreground"
+											aria-hidden
+										/>
+									) : null}
+								</ContextMenuSubTrigger>
+								<ContextMenuSubContent className="w-44">
+									<ContextMenuCheckboxItem
+										checked={col.visible}
+										disabled={!canCustomizeColumns}
+										onSelect={(e) => e.preventDefault()}
+										onCheckedChange={() => onToggleColumn(col.key)}
+									>
+										{t("papersLibrary.showColumn")}
+									</ContextMenuCheckboxItem>
+									<ContextMenuSeparator />
+									<ContextMenuItem
+										disabled={!canRefreshCitations}
+										onSelect={onRefreshCitations}
+									>
+										<RefreshCw className="size-3.5" aria-hidden />
+										{t("papersLibrary.refreshCitations")}
+									</ContextMenuItem>
+								</ContextMenuSubContent>
+							</ContextMenuSub>
+						);
+					}
+					return (
+						<ContextMenuCheckboxItem
+							key={col.key}
+							checked={col.visible}
+							disabled={col.key === "title" || !canCustomizeColumns}
+							onSelect={(e) => e.preventDefault()}
+							onCheckedChange={() => onToggleColumn(col.key)}
+						>
+							{label}
+						</ContextMenuCheckboxItem>
+					);
+				})}
 				<ContextMenuSeparator />
 				<ContextMenuItem onSelect={() => setCreatePropOpen(true)}>
 					<Plus className="size-3.5 mr-1.5" />
