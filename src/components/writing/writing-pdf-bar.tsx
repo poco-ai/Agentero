@@ -444,25 +444,7 @@ export function WritingPdfBar({
 					) : (
 						<SiGithub aria-hidden />
 					)}
-					{/*
-					 * Both labels occupy one grid cell so the button keeps the
-					 * wider "Uploading…" width while idle. Resizing the label
-					 * during the disabled/spinner animation lets WebKit keep the
-					 * previous text painted at its old x for a frame, which reads
-					 * as "UploadUpload" ghosting.
-					 */}
-					<span className="inline-grid">
-						<span
-							className={cn("col-start-1 row-start-1", syncing && "invisible")}
-						>
-							{t("writing.sync")}
-						</span>
-						<span
-							className={cn("col-start-1 row-start-1", !syncing && "invisible")}
-						>
-							{t("writing.syncing")}
-						</span>
-					</span>
+					{t("writing.sync")}
 				</Button>
 			)}
 			{accountSurfaceEnabled &&
