@@ -141,10 +141,9 @@ export function WritingCloudControl({
 				<Button
 					type="button"
 					variant="ghost"
-					size="icon-sm"
-					className="shrink-0"
+					size="sm"
+					className="shrink-0 text-muted-foreground"
 					aria-label={label}
-					title={label}
 					disabled={pending}
 				>
 					{state?.status === "offline" || state?.status === "denied" ? (
@@ -152,6 +151,7 @@ export function WritingCloudControl({
 					) : (
 						<Cloud aria-hidden />
 					)}
+					{t("writing.cloudCollaborate")}
 				</Button>
 			</DialogTrigger>
 			<DialogContent className="sm:max-w-md">

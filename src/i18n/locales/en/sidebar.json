@@ -735,7 +735,8 @@
 			"failed": "Compile failed",
 			"cancelled": "Cancelled"
 		},
-		"cloudCheckoutDiffers": "Your local files differ from the cloud project. Make a copy of this project to keep your edits, then download the shared version.",
+"cloudCheckoutDiffers": "Your local files differ from the cloud project. Make a copy of this project to keep your edits, then download the shared version.",
+		"cloudCollaborate": "Collaborate",
 		"cloudProject": "Project collaboration",
 		"cloudPublish": "Enable collaboration",
 		"cloudPublishDescription": "Share this project’s source files and attachments with your Agentero account.",

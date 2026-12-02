@@ -697,6 +697,7 @@
 			"cancelled": "已取消"
 		},
 		"cloudCheckoutDiffers": "本地文件与云项目不同。请先复制项目以保留修改，再下载云版本。",
+		"cloudCollaborate": "协作",
 		"cloudProject": "项目云协作",
 		"cloudPublish": "启用云协作",
 		"cloudPublishDescription": "将当前项目的源码与附件同步到 Agentero 账号。",
