@@ -2,6 +2,7 @@ import {
 	ArrowDownToLine,
 	ArrowUpFromLine,
 	ChevronRight,
+	CircleHelp,
 	CloudDownload,
 	CloudUpload,
 	Link2,
@@ -15,7 +16,7 @@ import {
 } from "lucide-react";
 import type { ComponentType } from "react";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useTranslation } from "react-i18next";
+import { Trans, useTranslation } from "react-i18next";
 import { FaAws } from "react-icons/fa6";
 import {
 	SiAlibabacloud,
@@ -1373,11 +1374,34 @@ function VaultSyncForm({
 			>
 				<DialogContent className="sm:max-w-md">
 					<DialogHeader>
-						<DialogTitle>{t("sync.joinVaultTitle")}</DialogTitle>
-						<DialogDescription>
-							{joinDialog
-								? t("sync.joinVaultBody", { name: joinDialog.name })
-								: null}
+						<DialogTitle>
+							{joinDialog ? (
+								<Trans
+									t={t}
+									i18nKey="sync.joinVaultTitle"
+									values={{ name: joinDialog.name }}
+									components={{ b: <strong /> }}
+								/>
+							) : null}
+						</DialogTitle>
+						<DialogDescription className="flex items-start gap-1">
+							<span className="min-w-0 flex-1">{t("sync.joinVaultShort")}</span>
+							<Tooltip>
+								<TooltipTrigger asChild>
+									<button
+										type="button"
+										className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full text-muted-foreground outline-none transition-colors hover:bg-muted hover:text-foreground"
+										aria-label={t("sync.joinVaultRules")}
+									>
+										<CircleHelp className="size-4" aria-hidden />
+									</button>
+								</TooltipTrigger>
+								<TooltipContent side="top" className="max-w-72">
+									{joinDialog
+										? t("sync.joinVaultBody", { name: joinDialog.name })
+										: null}
+								</TooltipContent>
+							</Tooltip>
 						</DialogDescription>
 					</DialogHeader>
 					<DialogFooter>

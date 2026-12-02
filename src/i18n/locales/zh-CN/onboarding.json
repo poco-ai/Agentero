@@ -1,6 +1,6 @@
 {
 	"title": "欢迎使用 Agentero",
-	"subtitle": "在这里，你和 AI 助手一起读论文、记笔记。接下来几步，帮你把工作台调成顺手的样子。",
+	"subtitle": "在这里，你和 AI 助手一起读论文、记笔记。接下来几步，帮你把工作区调成顺手的样子。",
 	"recommended": "推荐",
 	"steps": {
 		"welcome": "欢迎",
@@ -8,12 +8,12 @@
 		"proxy": "网络",
 		"agent": "Agent",
 		"translate": "翻译",
-		"layout": "公式和图表解析配置",
+		"layout": "版面解析",
 		"vault": "开始使用"
 	},
 	"welcome": {},
 	"theme": {
-		"title": "选一个喜欢的主题色",
+		"title": "选一个喜欢的外观",
 		"desc": "先挑个顺眼的配色，之后随时可以在设置里改。",
 		"modeSystem": "跟随系统",
 		"modeLight": "浅色",
@@ -26,26 +26,26 @@
 		"hint": "关闭时直连；开启后使用本机 HTTP/SOCKS 代理。",
 		"urlLabel": "代理地址",
 		"enabledLabel": "启用网络代理",
-		"probe": "探测"
+		"probe": "测试"
 	},
 	"agent": {
 		"title": "选一个 AI 助手",
-		"desc": "Agentero 会调用你电脑上已安装的 AI 助手，帮你总结论文、回答问题。不用额外申请 API，选中一个就能用。",
+		"desc": "Agentero 会调用你电脑上已安装的 AI 助手，帮你总结论文、回答问题。不用额外申请 API Key，选中一个就能用。",
 		"rescan": "重新扫描",
 		"scanning": "扫描中…",
 		"none": "没有发现可用的 AI 助手。先在电脑上安装一个（如 OpenCode，或 Claude Code + ACP 适配器），再点「重新扫描」。",
 		"installAgentAria": "安装 {{name}} Agent",
-		"installAgentTitle": "安装 Agent CLI",
+		"installAgentTitle": "安装 Agent 命令行工具",
 		"installAdapterAria": "为 {{name}} 安装 ACP 适配器",
 		"installAdapterTitle": "安装 ACP 适配器",
 		"agentMissing": "未安装",
 		"adapterMissing": "已安装，缺 ACP 适配器",
 		"default": "默认",
-		"probe": "探测",
+		"probe": "测试",
 		"ready": "就绪",
 		"missing": "未安装",
-		"failed": "探测失败",
-		"notProbed": "未探测",
+		"failed": "测试失败",
+		"notProbed": "未测试",
 		"scanFailed": "扫描 Agent 失败",
 		"cliAgents": "CLI Agent",
 		"desktopApps": {
@@ -71,30 +71,30 @@
 		"endpointPlaceholder": "端点（可选）",
 		"openDocs": "打开服务商官网",
 		"test": "测试",
-		"probeIdle": "尚未测试",
+		"probeIdle": "未测试",
 		"probeProbing": "测试中…",
 		"probeOk": "可用",
 		"probeFail": "请检查你的 Key 后重试"
 	},
 	"layout": {
-		"title": "公式和图表解析配置",
+		"title": "版面解析",
 		"configureOwn": "配置云端服务（推荐）",
 		"configureOwnDesc": "填入 Paddle、MinerU 或兼容 OpenAI 的 API Key，图表公式识别更精准。",
 		"useDefault": "用本地免费模型",
-		"useDefaultDesc": "完全本地运行，无需配置，离线可用；会占用系统性能，速度较慢，复杂版面识别效果稍弱。",
+		"useDefaultDesc": "完全本地运行，无需配置，离线可用；会占用系统资源，速度较慢，复杂版面识别效果稍弱。",
 		"openDocsLabel": "获取 API Key",
 		"selfHostedHint": "使用自建 MinerU？选「用本地免费模型」跳过这一步，稍后在「设置 → 版面解析」中打开「自建 API」并填写 Base URL。",
 		"test": "测试",
-		"probeIdle": "尚未测试",
+		"probeIdle": "未测试",
 		"probeProbing": "测试中…",
 		"probeOk": "可用",
 		"probeFail": "请检查你的 Key 后重试"
 	},
 	"vault": {
-		"title": "建一个自己的文献库",
-		"desc": "文献库（Vault）就是一个普通文件夹，论文和笔记都存在你自己电脑上。之后随时可以创建新的或换着用。",
-		"create": "新建文献库",
-		"createDesc": "先选择一个独立的 Agentero 文件夹。创建完成后，可再选择是否从 Zotero 导入。",
+		"title": "建一个自己的知识库",
+		"desc": "知识库（Vault）就是一个普通文件夹，论文和笔记都存在你自己电脑上。之后随时可以创建新的或换着用。",
+		"create": "新建知识库",
+		"createDesc": "先选一个专门存放文献的文件夹。建好之后，可以从 Zotero 导入已有文献。",
 		"zotero": "从 Zotero 导入",
 		"readyTitle": "知识库已准备好",
 		"readyDesc": "先导入一篇论文，打开后会继续介绍阅读工具。也可以先认识工作区。",
@@ -102,19 +102,19 @@
 		"explore": "先看看工作区"
 	},
 	"actions": {
-		"start": "开始配置",
+		"start": "开始设置",
 		"next": "下一步",
 		"back": "上一步",
 		"finish": "完成设置"
 	},
 	"tour": {
 		"sidebar": {
-			"title": "文献库与 Vault",
-			"desc": "侧边栏集中了论文库、Vault 文件夹和发现源。所有内容都是你电脑上的 Markdown 与普通文件。"
+			"title": "论文库与知识库文件夹",
+			"desc": "侧栏集中了论文库、知识库文件夹，以及 Cool Papers、广场等发现入口。所有内容都是你电脑上的 Markdown 与普通文件。"
 		},
 		"library": {
 			"title": "论文库",
-			"desc": "Vault 里的每篇论文都会出现在这里。可排序、按标签筛选、编辑元数据，还能一键导出 BibTeX。"
+			"desc": "知识库里的每篇论文都会出现在这里。可排序、按标签筛选、编辑元数据，还能一键导出 BibTeX。"
 		},
 		"coolPapers": {
 			"title": "Cool Papers",
@@ -137,7 +137,7 @@
 			"desc": "PDF 工具栏的「译文 / 对照」可以直接翻译整篇论文：译文覆盖在原页面上，对照则并排显示原文与译文。"
 		},
 		"fetchCoolPapersNotes": {
-			"title": "Cool Paper 笔记",
+			"title": "Cool Papers 笔记",
 			"desc": "编辑论文的 NOTES.md 时，点击此按钮即可从 Cool Papers 抓取公开的 Kimi 笔记，并合并到自己的笔记中。"
 		},
 		"agent": {
@@ -157,11 +157,11 @@
 		},
 		"annotations": {
 			"title": "高亮与批注",
-			"desc": "选中文字即可高亮或添加批注。长批注在自己的卡片内滚动，不会遮挡附近的笔记。"
+			"desc": "选中文字即可高亮或添加批注。"
 		},
 		"selectionTranslate": {
 			"title": "划词翻译",
-			"desc": "选中段落后，通过划选工具栏翻译。即使隐藏了页面悬浮入口，也能在 PDF 工具栏发起翻译。"
+			"desc": "选中段落后，用划词工具栏即可翻译；也可以在 PDF 工具栏翻译整页。"
 		},
 		"workspaceNext": {
 			"title": "试试第一篇论文",

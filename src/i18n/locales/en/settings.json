@@ -8,7 +8,7 @@
 	},
 	"host": {
 		"remote": "Remote",
-		"remoteContextHint": "Vault is open on {{host}} ({{path}}). App appearance stays local; Agent catalog below probes that host when you open the Agent section."
+		"remoteContextHint": "Vault is open on {{host}} ({{path}}). Appearance settings stay on this device; opening the Agent section probes agents on that host."
 	},
 	"nav": {
 		"account": "Account and teams",
@@ -42,7 +42,7 @@
 			"papers": "Papers",
 			"agent": "Agent runs",
 			"tokens": "Tokens",
-			"unreported": "Not reported"
+			"unreported": "No data"
 		},
 		"heatmap": {
 			"reading": "Last 6 months",
@@ -64,7 +64,7 @@
 			"hoursMinutes": "{{hours}}h {{minutes}}m"
 		},
 		"workflow": {
-			"free": "Free",
+			"free": "Free chat",
 			"qa": "Q&A",
 			"summary": "Summary",
 			"related_work": "Related work",
@@ -84,7 +84,7 @@
 	},
 	"remoteAccess": {
 		"title": "Mobile access",
-		"localVaultRequired": "Open a local Vault to provide mobile access.",
+		"localVaultRequired": "Open a local Vault to enable mobile access.",
 		"hostName": {
 			"label": "Computer name"
 		},
@@ -108,10 +108,10 @@
 		"approve": "Approve",
 		"deny": "Deny",
 		"devices": {
-			"revoke": "Revoke {{device}}"
+			"revoke": "Revoke access for {{device}}"
 		},
 		"cache": {
-			"section": "Remote vault cache",
+			"section": "Remote Vault cache",
 			"label": "PDF preview cache",
 			"clear": "Clear remote cache",
 			"clearing": "Clearing…",
@@ -182,13 +182,13 @@
 			"label": "Replace current tab when opening a paper"
 		},
 		"autoUpdateInternalLinks": {
-			"label": "Update internal links after external renames",
+			"label": "Update wikilinks after external renames",
 			"ask": "Ask",
 			"always": "Always when safe"
 		},
 		"batchImportConcurrency": {
 			"label": "Background task concurrency",
-			"value": "{{value}} simultaneous"
+			"value": "{{value}} at a time"
 		},
 		"networkProxy": {
 			"label": "Network proxy",
@@ -231,7 +231,7 @@
 		"openreviewAuth": {
 			"label": "OpenReview",
 			"login": "Sign in",
-			"loggingIn": "Waiting…",
+			"loggingIn": "Waiting for sign-in…",
 			"statusIdle": "Not signed in",
 			"statusWaiting": "Waiting for sign-in…",
 			"statusOk": "Browser verified",
@@ -242,8 +242,8 @@
 		},
 		"alphaxiv": {
 			"label": "AlphaXiv",
-			"keyLabel": "API key",
-			"placeholder": "Paste an AlphaXiv API key",
+			"keyLabel": "API Key",
+			"placeholder": "Paste an AlphaXiv API Key",
 			"test": "Test connection",
 			"testing": "Testing…",
 			"disconnect": "Disconnect",
@@ -254,21 +254,21 @@
 			"statusProbing": "Testing…",
 			"testFailed": "AlphaXiv connection failed",
 			"clearFailed": "Could not disconnect AlphaXiv",
-			"openKeyPage": "Get a key"
+			"openKeyPage": "Get an API Key"
 		},
 		"easyScholar": {
 			"section": "EasyScholar",
-			"keyLabel": "Key",
-			"placeholder": "Enter EasyScholar key",
-			"openKeyPage": "Get an EasyScholar key",
-			"confirm": "Confirm",
+			"keyLabel": "API Key",
+			"placeholder": "Enter your EasyScholar API Key",
+			"openKeyPage": "Get an EasyScholar API Key",
+			"confirm": "Save",
 			"probeIdle": "Not configured",
 			"probeOk": "Available",
 			"probeFail": "Unavailable",
-			"probeProbing": "Checking…",
+			"probeProbing": "Testing…",
 			"ranksLabel": "Rank tags",
 			"ranksPlaceholder": "Select rank tags to show",
-			"ranksReset": "Reset",
+			"ranksReset": "Reset to defaults",
 			"rankNames": {
 				"if": "IF",
 				"if5": "IF5",
@@ -295,7 +295,7 @@
 		},
 		"mcp": {
 			"allowWrite": "Allow clients to modify the Vault",
-			"allowOnline": "Allow online tools",
+			"allowOnline": "Allow tools to access the network",
 			"exposeText": {
 				"label": "Allow clients to read full papers"
 			},
@@ -306,7 +306,7 @@
 			"copied": "Copied",
 			"tunnel": {
 				"tunnelIdLabel": "Tunnel ID",
-				"apiKeyLabel": "Runtime API key",
+				"apiKeyLabel": "Runtime API Key",
 				"invalidTunnelId": "Tunnel ID should look like `tunnel_` + 32 hex characters.",
 				"label": "ChatGPT tunnel",
 				"start": "Start",
@@ -320,7 +320,7 @@
 				"copyCommand": "Copy install command",
 				"copied": "Copied",
 				"openTunnels": "Open tunnels",
-				"openApiKeys": "Open API keys"
+				"openApiKeys": "Open API Keys"
 			}
 		},
 		"privacy": {
@@ -385,7 +385,7 @@
 			"even": "Two-page (cover separate)"
 		},
 		"pdfTranslateTab": {
-			"label": "PDF top-left translate-page button",
+			"label": "\"Translate page\" button (top-left of PDF)",
 			"hover": "Show on hover",
 			"always": "Always show",
 			"hidden": "Hidden"
@@ -429,7 +429,7 @@
 			"value": "{{value}}"
 		},
 		"wikiEmbedFontSize": {
-			"label": "Wiki embed font size",
+			"label": "Embedded note font size",
 			"value": "{{size}} px"
 		},
 		"markdownMaxWidth": {
@@ -450,8 +450,8 @@
 			"confirm": "Save",
 			"openKeyPage": "Open Zhihu developer console",
 			"probeIdle": "Not configured",
-			"probeProbing": "Checking…",
-			"probeOk": "Ready",
+			"probeProbing": "Testing…",
+			"probeOk": "Available",
 			"probeFail": "Unavailable"
 		},
 		"userAgent": {
@@ -466,7 +466,7 @@
 		"embedding": {
 			"section": "Embedding model",
 			"source": {
-				"label": "Source",
+				"label": "Provider",
 				"builtin": "Agentero built-in",
 				"custom": "Custom endpoint"
 			},
@@ -474,7 +474,7 @@
 				"label": "Base URL"
 			},
 			"apiKey": {
-				"label": "API key"
+				"label": "API Key"
 			},
 			"model": {
 				"label": "Model"
@@ -482,14 +482,14 @@
 			"test": "Test connection",
 			"testing": "Testing…",
 			"probeStatus": {
-				"idle": "Not tested yet",
+				"idle": "Not tested",
 				"probing": "Testing…",
-				"ok": "Reachable",
-				"failed": "Unreachable",
+				"ok": "Available",
+				"failed": "Unavailable",
 				"unconfigured": "Not configured"
 			},
 			"agentero": "Agentero Embedding",
-			"agenteroHint": "Use an Agentero account API key. Account allowances and overage settings apply. Switching clears the previous provider key.",
+			"agenteroHint": "Use an Agentero account API Key. Your account's free quota and overage settings apply. Switching clears the previous provider key.",
 			"useAgentero": "Use Agentero"
 		},
 		"desktopOnly": "Agent registry requires the desktop app.",
@@ -531,7 +531,7 @@
 		"custom": "Custom",
 		"addCustom": "Add custom agent",
 		"probe": "Refresh",
-		"probing": "Probing…",
+		"probing": "Testing…",
 		"scanning": "Scanning…",
 		"installAgent": "Install",
 		"installAgentAria": "Install {{name}} agent CLI",
@@ -552,9 +552,9 @@
 		"lifecycleWaiting": "Waiting for installer…",
 		"lifecycleInstalling": "Running installer…",
 		"lifecycleScanning": "Scanning PATH…",
-		"lifecycleProbing": "Probing ACP…",
+		"lifecycleProbing": "Testing ACP…",
 		"lifecycleUninstalling": "Uninstalling…",
-		"npmCacheWriteFailed": "npm cannot write to its cache. Agentero's managed installs use an isolated cache directory automatically — please retry. If it persists, run {{cacheCommand}} in Command Prompt and retry, close other Node/npm processes, allow Node.js in your antivirus, or correct the cache folder permissions.",
+		"npmCacheWriteFailed": "npm cannot write to its cache. Installs managed by Agentero automatically use an isolated cache directory — please retry. If it persists, run {{cacheCommand}} in a terminal and retry, close other Node/npm processes, allow Node.js in your antivirus, or correct the cache folder permissions.",
 		"uninstallAgentAria": "Uninstall {{name}} agent",
 		"uninstallAgentTitle": "Uninstall agent",
 		"uninstallSuccess": "Uninstalled {{name}}",
@@ -637,11 +637,11 @@
 			"confirm": "Uninstall"
 		},
 		"remote": {
-			"banner": "Probing ACP agents on {{host}}. Binaries must be installed and logged in on the server (PATH / login shell).",
+			"banner": "Testing ACP agents on {{host}}. The agent CLI must be installed and signed in on the server (available in the login-shell PATH).",
 			"commonAgents": "Agents on remote host",
-			"probeTitle": "Rescan & probe remote agents",
-			"empty": "No catalog results. Check the SSH session and remote PATH.",
-			"hint": "Refresh runs command -v then ACP initialize over SSH. If Claude shows “ACP adapter missing”, use Install ACP (opens Terminal → Enter → SSH install on the server). API keys stay on the remote machine (BYOA). If probe times out, enable Agent proxy (must be reachable from the server).",
+			"probeTitle": "Rescan & test remote agents",
+			"empty": "No agents found on the remote host. Check the SSH session and remote PATH.",
+			"hint": "Refresh runs command -v then ACP initialize over SSH. If Claude shows “No ACP”, use Install ACP (opens Terminal → Enter → SSH install on the server). API keys stay on the remote machine. If the test times out, enable the network proxy under General (the proxy must be reachable from the server).",
 			"installAdapterAria": "Install ACP adapter for {{name}} on remote host via Terminal",
 			"installAdapterTitle": "Open Terminal, then SSH to {{host}} and run: {{command}} (press Enter to confirm)"
 		}
@@ -659,10 +659,10 @@
 			"deepl": "DeepL API",
 			"openaiCompatible": "OpenAI-compatible",
 			"agent": "Agent",
-			"probeIdle": "Not checked yet",
+			"probeIdle": "Not tested",
 			"probeOk": "Available",
 			"probeFail": "Unavailable",
-			"probeProbing": "Checking availability…"
+			"probeProbing": "Testing…"
 		},
 		"errors": {
 			"noBuiltinKey": "Built-in translation is not available in this build.",
@@ -694,7 +694,7 @@
 		"cache": {
 			"section": "Cache",
 			"ir": {
-				"label": "Cache typesetting"
+				"label": "Cache layout intermediates"
 			},
 			"final": {
 				"label": "Cache translated PDF"
@@ -709,16 +709,16 @@
 			}
 		},
 		"providerConfig": {
-			"section": "API Services",
-			"confirm": "Confirm",
-			"openDocsLabel": "Get an API key",
+			"section": "API services",
+			"confirm": "Save",
+			"openDocsLabel": "Get an API Key",
 			"notConfigured": "Not configured",
 			"apiKey": {
-				"label": "API key",
+				"label": "API Key",
 				"placeholder": ""
 			},
 			"baseUrl": {
-				"label": "Endpoint (optional)"
+				"label": "Base URL (optional)"
 			},
 			"model": {
 				"label": "Model",
@@ -729,7 +729,7 @@
 				"label": "Concurrency"
 			},
 			"extraRequestBody": {
-				"label": "Extra JSON",
+				"label": "Extra parameters (JSON)",
 				"invalid": "Extra parameters must be a valid JSON object.",
 				"reserved": "Extra parameters cannot override model, messages or stream."
 			}
@@ -748,13 +748,13 @@
 		"modelId": {
 			"label": "Model",
 			"followAgent": "Follow agent default",
-			"needWarm": "Open this agent in Chat once to list models here."
+			"needWarm": "Open this Agent in chat once to list models here."
 		},
 		"customPrompt": {
 			"label": "Translation prompt",
 			"systemLabel": "System",
 			"userLabel": "User template",
-			"systemPlaceholder": "Empty keeps the built-in academic style. A one-line note is an extra preference; engine rules stay.",
+			"systemPlaceholder": "Leave empty to keep the built-in academic style. A one-line note adds a preference; the built-in engine rules still apply.",
 			"userPlaceholder": "Leave empty to send the source in quotes. In a template, the source replaces {{text}} only. {{targetLang}} and {{sourceLang}} are also available.",
 			"seed": "Insert default",
 			"reset": "Reset",
@@ -774,7 +774,7 @@
 		}
 	},
 	"layout": {
-		"title": "Layout Analysis",
+		"title": "Layout analysis",
 		"backend": {
 			"label": "Analysis engine",
 			"local": "On-device",
@@ -800,14 +800,14 @@
 				"openaiCompatible": "OpenAI-compatible"
 			},
 			"confirm": "Save",
-			"openDocsLabel": "Get an API key",
+			"openDocsLabel": "Get an API Key",
 			"advanced": "Advanced",
 			"apiKey": {
-				"label": "API key",
+				"label": "API Key",
 				"placeholder": {
-					"paddle": "Enter your Paddle API key",
-					"mineru": "Enter your MinerU API key",
-					"openaiCompatible": "Enter your API key (e.g. SiliconFlow)"
+					"paddle": "Enter your Paddle API Key",
+					"mineru": "Enter your MinerU API Key",
+					"openaiCompatible": "Enter your API Key (e.g. SiliconFlow)"
 				}
 			},
 			"baseUrl": {
@@ -827,7 +827,7 @@
 			},
 			"language": {
 				"label": "Language",
-				"help": "OCR language pack; ignored by self-hosted 4.0.",
+				"help": "OCR language pack. Self-hosted MinerU 4.0 ignores this setting.",
 				"options": {
 					"ch": "Chinese–English",
 					"en": "Pure English"
@@ -837,10 +837,10 @@
 				"label": "Force OCR",
 				"help": "OCR every page regardless of the text layer."
 			},
-			"probeIdle": "Not checked yet",
+			"probeIdle": "Not tested",
 			"probeOk": "Available",
 			"probeFail": "Unavailable",
-			"probeProbing": "Checking availability…"
+			"probeProbing": "Testing…"
 		},
 		"clearResults": {
 			"clear": "Clear parse results",
@@ -849,10 +849,10 @@
 			"reparsing": "Reparsing…",
 			"confirmClear": "Clear",
 			"confirmReparse": "Clear & reparse",
-			"clearDone": "Cleared {{removed}} file(s) across {{scanned}} paper(s).",
-			"reparseDone": "Cleared {{removed}} file(s) and enqueued {{layout}} layout / {{paper}} body job(s).",
+			"clearDone": "Files cleared: {{removed}} · Papers scanned: {{scanned}}",
+			"reparseDone": "Files cleared: {{removed}} · Jobs queued: {{layout}} layout, {{paper}} body",
 			"scope": {
-				"layout": "Layout sidecars",
+				"layout": "Layout results",
 				"paper": "Body parse results",
 				"all": "All (layout + body)"
 			},
@@ -867,31 +867,31 @@
 	"experimental": {
 		"title": "Experimental features",
 		"decision": {
-			"section": "Decision model",
-			"getKey": "Get an API key",
+			"section": "Highlighting model",
+			"getKey": "Get an API Key",
 			"smartHighlight": "Smart highlight",
 			"concurrency": {
 				"label": "Concurrent requests",
 				"description": "Lower this when a self-hosted model queues requests."
 			},
 			"timeout": {
-				"label": "Request timeout (seconds)",
-				"description": "Starts when the batch is sent, not while it waits."
+				"label": "Batch timeout (seconds)",
+				"description": "The timer starts when the batch is sent; queue time doesn't count."
 			},
 			"provider": {
 				"label": "Provider",
 				"jev": "TypeSafe Jev",
 				"vllm-sr": "System Duo (vLLM-SR)",
 				"clef": "Cloudflare Clef",
-				"openai": "OpenAI (config)",
+				"openai": "OpenAI",
 				"custom": "Custom"
 			},
 			"apiKey": {
-				"label": "API key",
-				"placeholder": "API key"
+				"label": "API Key",
+				"placeholder": "API Key"
 			},
 			"baseUrl": {
-				"label": "Endpoint URL"
+				"label": "Base URL"
 			},
 			"model": {
 				"label": "Model",
@@ -899,11 +899,11 @@
 			},
 			"test": "Test connection",
 			"probeStatus": {
-				"idle": "Not tested yet",
+				"idle": "Not tested",
 				"probing": "Testing…",
-				"ok": "Reachable",
-				"fail": "Unreachable",
-				"unconfigured": "API key required"
+				"ok": "Available",
+				"fail": "Unavailable",
+				"unconfigured": "API Key required"
 			}
 		}
 	},
@@ -918,19 +918,19 @@
 			"network": "Network connectivity",
 			"vault": "Vault structure",
 			"catalog": "Catalog schema",
-			"wikilinks": "Wiki links",
+			"wikilinks": "Wikilinks",
 			"aliases": "Paper aliases",
 			"visualMarks": "Visual annotations"
 		},
 		"sectionHints": {
 			"host": "Advisory checks for the Node.js and npm used by ACP Agents (path and version).",
-			"agents": "Re-probes each registered Agent via ACP initialize (no prompt is sent). Slow Agents can take up to 30s.",
-			"network": "Probes the paper sources and common hosts through the configured proxy.",
+			"agents": "Re-tests each registered Agent via ACP initialize (no prompt is sent). Slow Agents can take up to 30s.",
+			"network": "Tests the paper sources and common hosts through the configured proxy.",
 			"vault": "Checks top-level papers/, notes/, and .agentero/ folders.",
 			"catalog": "Checks that .agentero/catalog.sqlite exists and its schema matches this app.",
-			"wikilinks": "Checks local wiki links for missing, ambiguous, or invalid heading targets.",
+			"wikilinks": "Checks local wikilinks for missing, ambiguous, or invalid heading targets.",
 			"aliases": "Checks paper NOTES.md for at least two distinct frontmatter aliases.",
-			"visualMarks": "Migrates legacy agent-trace marks to nested visual v2 (note-only marks stay valid)."
+			"visualMarks": "Upgrades visual annotations created by older Agent versions to the current format (note-only annotations need no upgrade)."
 		},
 		"host": {
 			"toolStatus": {
@@ -939,7 +939,7 @@
 				"unusable": "Cannot run"
 			},
 			"install": {
-				"button": "Install Node.js",
+				"button": "Install Node.js automatically",
 				"installing": "Installing…",
 				"tooltip": "Install the Node.js LTS through your system package manager (winget or Homebrew)",
 				"hint": "Some ACP Agents need Node.js and npm on PATH. Install the LTS via your system package manager, then re-detect.",
@@ -949,7 +949,7 @@
 			}
 		},
 		"network": {
-			"probing": "Probing…",
+			"probing": "Testing…",
 			"none": "No endpoints configured.",
 			"status": {
 				"reachable": "Reachable",
@@ -972,7 +972,7 @@
 			"proxy": "Proxy: {{proxy}}"
 		},
 		"agent": {
-			"probing": "Probing agents…",
+			"probing": "Testing agents…",
 			"none": "No Agents registered yet.",
 			"locationMissing": "Not found",
 			"authLabel": "Sign-in",
@@ -1004,15 +1004,18 @@
 		},
 		"visualMarks": {
 			"select": "Select {{path}}",
-			"apply": "Upgrade {{count}}",
+			"apply_one": "Upgrade {{count}} file",
+			"apply_other": "Upgrade {{count}} files",
 			"applying": "Upgrading…",
-			"success": "Upgraded {{count}} visual mark file(s)."
+			"success_one": "Upgraded {{count}} visual mark file.",
+			"success_other": "Upgraded {{count}} visual mark files."
 		},
 		"catalogDuplicates": {
 			"fix": "Remove duplicates",
-			"success": "Removed {{removed}} duplicate catalog row(s), kept {{kept}}."
+			"success": "Duplicate catalog rows removed: {{removed}}; kept: {{kept}}."
 		},
-		"issueCount": "{{count}} issue(s)",
+		"issueCount_one": "{{count}} issue",
+		"issueCount_other": "{{count}} issues",
 		"repair": {
 			"select": "Select {{path}}",
 			"titleAlias": "Title alias",
@@ -1023,23 +1026,28 @@
 			"ignore": "Ignore {{path}}",
 			"ignoreHint": "Ignore this paper’s alias check (saved in the Vault)",
 			"ignoreSelected": "Ignore selected",
-			"ignored": "Ignored alias check for {{count}} paper note(s).",
-			"ignoredCount": "{{count}} ignored paper note(s)",
+			"ignored_one": "Ignored alias check for {{count}} paper note.",
+			"ignored_other": "Ignored alias check for {{count}} paper notes.",
+			"ignoredCount_one": "{{count}} ignored paper note",
+			"ignoredCount_other": "{{count}} ignored paper notes",
 			"restore": "Restore",
 			"restoreAll": "Restore all",
-			"restored": "Restored alias check for {{count}} paper note(s).",
+			"restored_one": "Restored alias check for {{count}} paper note.",
+			"restored_other": "Restored alias check for {{count}} paper notes.",
 			"confirmTitle": "Rewrite paper aliases?",
-			"confirmDescription": "Doctor will update {{count}} note(s) as one transaction. Existing aliases and unrelated frontmatter are preserved.",
+			"confirmDescription_one": "This will update {{count}} note in one go. Existing aliases and unrelated frontmatter are preserved.",
+			"confirmDescription_other": "This will update {{count}} notes in one go. Existing aliases and unrelated frontmatter are preserved.",
 			"cancel": "Cancel",
 			"confirm": "Apply changes",
 			"applying": "Applying…",
-			"success": "Updated aliases in {{count}} paper note(s)."
+			"success_one": "Updated aliases in {{count}} paper note.",
+			"success_other": "Updated aliases in {{count}} paper notes."
 		},
 		"wikilink": {
-			"probe": "Probe",
-			"planning": "Running lightweight probe…",
+			"probe": "Check",
+			"planning": "Running a lightweight check…",
 			"working": "Working…",
-			"probeDone": "Probe done: {{auto}} auto, {{manual}} manual ({{total}} total)",
+			"probeDone": "Check done: {{auto}} auto, {{manual}} manual ({{total}} total)",
 			"agentHint": "Not sure? Hand the prompt below to your Agent and ask for a fix plan first.",
 			"agentPromptLabel": "Agent prompt",
 			"copyPrompt": "Copy",
@@ -1051,8 +1059,10 @@
 			"deselectAll": "Deselect all",
 			"noSuggestions": "No automatic suggestions. Edit links in the notes manually.",
 			"confirmTitle": "Apply link repairs?",
-			"confirmDescription": "Doctor will rewrite {{count}} link target(s) as one transaction. Only the selected byte ranges change.",
-			"success": "Updated links in {{count}} file(s)."
+			"confirmDescription_one": "This will rewrite {{count}} link in one go. Only the selected link text changes.",
+			"confirmDescription_other": "This will rewrite {{count}} links in one go. Only the selected link text changes.",
+			"success_one": "Updated links in {{count}} file.",
+			"success_other": "Updated links in {{count}} files."
 		},
 		"backfill": {
 			"title": "Paper backfill",
@@ -1098,7 +1108,7 @@
 		},
 		"scratch": {
 			"label": "Paper full-text cache",
-			"summary": "{{papers}} papers · {{size}}",
+			"summary": "Papers: {{papers}} · {{size}}",
 			"clear": "Clear cache",
 			"clearDone": "Cache cleared",
 			"clearFailed": "Couldn't clear the paper full-text cache."
@@ -1118,10 +1128,10 @@
 			"openSettings": "Open network settings"
 		},
 		"update": {
-			"available": "Version {{version}} is ready",
-			"downloading": "Downloading update...",
+			"available": "Version {{version}} is available",
+			"downloading": "Downloading update…",
 			"downloadingProgress": "Downloading update: {{progress}}%",
-			"installing": "Installing update and restarting...",
+			"installing": "Installing update and restarting…",
 			"installFailed": "Couldn't install the update. Try again",
 			"check": "Check for updates",
 			"downloadInstall": "Install and restart",
@@ -1144,7 +1154,7 @@
 			"label": "Command-line tools",
 			"description": "Headless Vault / Catalog for scripts and external agents",
 			"notBundled": "CLI is not bundled in this build",
-			"versionMismatch": "CLI {{cli}} ≠ app {{app}}; reinstall to match",
+			"versionMismatch": "CLI {{cli}} doesn't match app {{app}}; reinstall to align",
 			"pathMissing": "CLI is installed; this terminal has not refreshed PATH",
 			"verifyHint": "Verify in a new terminal:",
 			"windowsVerifyHint": "Copy the CMD command below to verify:",
@@ -1173,7 +1183,7 @@
 			"description": "Send a problem or an idea to the team",
 			"open": "Write",
 			"title": "Feedback",
-			"hint": "Includes the app version and system. Your library, file names, and papers stay on this device.",
+			"hint": "Includes the app version and system. Your Vault, file names, and papers stay on this device.",
 			"kindBug": "Problem",
 			"kindIdea": "Idea",
 			"message": "Description",
@@ -1181,7 +1191,7 @@
 			"contact": "Email",
 			"contactPlaceholder": "Optional, if we should reply",
 			"send": "Send",
-			"sending": "Sending",
+			"sending": "Sending…",
 			"sent": "Sent",
 			"unavailable": "This build can't send feedback",
 			"invalid": "Write a short description first",
@@ -1191,9 +1201,9 @@
 	"sync": {
 		"title": "Cloud sync",
 		"advanced": "Advanced",
-		"localVaultOnly": "Cloud sync is available for local vaults only.",
+		"localVaultOnly": "Cloud sync is available for local Vaults only.",
 		"vault": "Vault",
-		"vaultPlaceholder": "Choose a vault",
+		"vaultPlaceholder": "Choose a Vault",
 		"backend": "Sync method",
 		"backendAgentero": "This account",
 		"backendS3": "Object storage",
@@ -1216,14 +1226,14 @@
 		"endpoint": "Endpoint",
 		"region": "Region",
 		"bucket": "Bucket",
-		"prefix": "Key prefix",
-		"prefixHint": "Optional. Lets multiple vaults share one bucket.",
+		"prefix": "Object key prefix",
+		"prefixHint": "Optional. Lets multiple Vaults share one bucket.",
 		"accessKey": "Access key ID",
 		"secretKey": "Secret access key",
 		"pathStyle": "Path-style addressing",
 		"pathStyleHint": "Keep on for R2 / MinIO; turn off for bucket subdomains.",
 		"gitRemote": "Repository URL",
-		"gitRemoteHint": "SSH uses your agent. HTTPS does not prompt: store a token with `git credential approve` or your credential helper before connecting.",
+		"gitRemoteHint": "SSH uses your ssh-agent keys. HTTPS does not prompt: store a token with `git credential approve` or your credential helper before connecting.",
 		"gitBranch": "Branch",
 		"gitAllowInsecureHttp": "Allow plain HTTP",
 		"gitAllowInsecureHttpHint": "Intranet servers without HTTPS only. The token is sent in cleartext.",
@@ -1240,8 +1250,8 @@
 		"overwritePush": "Local overwrites remote",
 		"overwritePullTitle": "Overwrite local with remote?",
 		"overwritePushTitle": "Overwrite remote with local?",
-		"overwritePullBody": "Deletes {{delete}} local-only file(s) and restores {{download}} file(s) to the remote version (remote v{{version}}). Discarded local content cannot be recovered.",
-		"overwritePushBody": "Uploads {{upload}} object(s) and drops {{remove}} remote-only file(s) from the manifest (remote v{{version}}). Other devices see these deletions on their next sync; superseded manifests stay on the store.",
+		"overwritePullBody": "Local-only files to delete: {{delete}}. Files to restore to the remote version: {{download}} (remote v{{version}}). Discarded local content cannot be recovered.",
+		"overwritePushBody": "Objects to upload: {{upload}}. Remote-only files to remove from the manifest: {{remove}} (remote v{{version}}). Other devices see these deletions on their next sync; superseded manifests stay on the store.",
 		"overwriteConfirm": "Overwrite",
 		"overwriteDone": "Overwrite complete: v{{version}}, {{up}} uploaded, {{down}} downloaded, {{deleted}} local deleted",
 		"cancel": "Cancel",
@@ -1256,9 +1266,10 @@
 		"lastSync": "Last synced {{time}}",
 		"neverSynced": "Not synced yet.",
 		"done": "Sync complete: {{up}} uploaded, {{down}} downloaded",
-		"conflicts": "{{count}} conflict copy(ies) saved next to the originals",
+		"conflicts_one": "{{count}} conflict copy saved next to the original",
+		"conflicts_other": "{{count}} conflict copies saved next to the originals",
 		"phase": {
-			"scan": "Scanning vault…",
+			"scan": "Scanning Vault…",
 			"pull": "Fetching remote state…",
 			"download": "Downloading {{current}}/{{total}}…",
 			"upload": "Uploading {{current}}/{{total}}…",
@@ -1275,23 +1286,25 @@
 		"interval": "Sync interval",
 		"intervalMinutes": "{{count}} min",
 		"scope": "Sync scope",
-		"scopeHint": "Notes, metadata and highlights always sync. Unselected content is neither uploaded nor downloaded — and is never deleted because of the filter. PDFs and LaTeX sources can be re-downloaded from their source at any time.",
+		"scopeHint": "Notes, metadata and highlights always sync. Unselected content is neither uploaded nor downloaded — and is never deleted because of the filter. PDFs and LaTeX sources can be re-downloaded from the original source at any time.",
 		"scopeHintGit": "Exclusions apply to new files only. Files already tracked by Git continue to sync across devices.",
 		"scopePdf": "PDFs",
 		"scopeSource": "LaTeX sources",
 		"scopeAttachments": "Attachments",
 		"scopeTranslation": "Translations",
-		"cloudVaults": "Cloud vaults",
-		"cloudVaultsRefresh": "Refresh cloud vaults",
-		"cloudVaultsEmpty": "No cloud vaults yet.",
+		"cloudVaults": "Cloud Vaults",
+		"cloudVaultsRefresh": "Refresh cloud Vaults",
+		"cloudVaultsEmpty": "No cloud Vaults yet.",
 		"cloudVaultUpdated": "Updated {{time}}",
 		"cloudVaultMatched": "Linked",
 		"joinVault": "Link",
-		"joinVaultTitle": "Link this vault to \"{{name}}\"?",
-		"joinVaultBody": "Merges this vault with the cloud vault \"{{name}}\" into one: identical files align automatically; notes edited on both sides keep a conflict copy; files deleted locally but present in the cloud come back. The current cloud binding (if any) is replaced; the previous cloud vault stays on the cloud.",
+		"joinVaultTitle": "Link this Vault to <b>{{name}}</b>?",
+		"joinVaultShort": "Merges this Vault with the cloud Vault into one; both devices then sync the same Vault.",
+		"joinVaultRules": "Merge rules",
+		"joinVaultBody": "Identical files align automatically; notes edited on both sides keep a conflict copy; files deleted locally but present in the cloud come back. The current cloud binding (if any) is replaced; the previous cloud Vault stays on the cloud.",
 		"joinConfirm": "Link and sync",
 		"downloadVault": "Download to this machine",
-		"downloadDialogTitle": "Choose a folder for the cloud vault"
+		"downloadDialogTitle": "Choose a folder for the cloud Vault"
 	},
 	"cloudSync": {
 		"title": "Cloud sync",
@@ -1301,7 +1314,7 @@
 		"notIncluded": "The current plan does not include cloud sync."
 	},
 	"word": {
-		"damagedField": "This citation has an empty or damaged field result. Restore the document or reinsert the citation in a copy.",
+		"damagedField": "This citation is empty or corrupted. Restore the document or reinsert the citation in a copy.",
 		"label": "Zotero Word plugin",
 		"search": "Search papers",
 		"pages": "Pages (for selected references)",
@@ -1313,7 +1326,7 @@
 		},
 		"cancel": "Cancel",
 		"apply": "Apply",
-		"working": "Updating Word…",
+		"working": "Updating the document…",
 		"noResults": "No papers found",
 		"actions": {
 			"addEditCitation": "Add / edit citation",
@@ -1323,16 +1336,16 @@
 		},
 		"noDocument": "Open a document in Word first.",
 		"readOnly": "The Word document is read-only.",
-		"trackChanges": "Turn off Track Changes before using this prototype.",
-		"notesUnsupported": "This prototype supports body citations only, without footnotes or endnotes.",
+		"trackChanges": "Turn off Track Changes before using this early-access feature.",
+		"notesUnsupported": "This early-access feature supports body citations only, not citations in footnotes or endnotes.",
 		"documentChanged": "The document changed. Run the Word command again.",
 		"selectionChanged": "The cursor moved. Run the Word command again.",
 		"insertFailed": "Word could not insert the citation field.",
-		"invalidPath": "Invalid Word driver path.",
-		"driverFailed": "Word automation failed.",
+		"invalidPath": "The Word integration component is missing or misconfigured. Reinstall it.",
+		"driverFailed": "Couldn't control Word. Try again.",
 		"timeout": "Word did not respond in time. Check the document before retrying.",
-		"platformUnsupported": "This prototype currently supports macOS and Windows.",
-		"foreignFields": "This document contains Zotero or unsupported citation fields. Use a new document for this prototype.",
+		"platformUnsupported": "This early-access feature currently supports macOS and Windows.",
+		"foreignFields": "This document contains Zotero or unsupported citation fields. Use a new document for this early-access feature.",
 		"unknownStyle": "Unsupported citation style.",
 		"connectorRequired": "Enable Zotero Connector before enabling the Word integration.",
 		"localVaultRequired": "Open a local Vault first.",
@@ -1340,7 +1353,7 @@
 		"busy": "A Word operation is already in progress.",
 		"expired": "The Word request expired. Run the command again.",
 		"disabled": "The Word integration is disabled.",
-		"commandUnsupported": "This Word command is not supported by the prototype.",
+		"commandUnsupported": "This Word command is not supported by this early-access feature.",
 		"collapseSelection": "Place the cursor at an insertion point without selecting text.",
 		"cursorInCitation": "Move the cursor outside the citation before inserting a bibliography.",
 		"vaultChanged": "The active Vault changed. Run the Word command again.",

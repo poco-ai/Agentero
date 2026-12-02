@@ -712,7 +712,7 @@ describe("Hugging Face Papers Plaza", () => {
 			view.container.querySelector("[data-summary]")?.textContent;
 		expect(view.container.querySelector("time")?.dateTime).toBe("2026-11-19");
 		expect(text()).toBe("Short summary");
-		await click("Full abstract");
+		await click("Expand abstract");
 		expect(text()).toBe("Full text");
 		await click("Translate abstract");
 		expect(runTranslate).toHaveBeenCalledWith(
@@ -742,7 +742,7 @@ describe("Hugging Face Papers Plaza", () => {
 				),
 			),
 		);
-		await click("Full abstract");
+		await click("Expand abstract");
 		await click("Translate abstract");
 		await click("Collapse abstract");
 		await act(async () => {
@@ -751,7 +751,7 @@ describe("Hugging Face Papers Plaza", () => {
 
 		const text = () =>
 			view.container.querySelector("[data-summary]")?.textContent;
-		expect(button("Full abstract")?.getAttribute("aria-expanded")).toBe(
+		expect(button("Expand abstract")?.getAttribute("aria-expanded")).toBe(
 			"false",
 		);
 		expect(text()).toBe("Short summary");
@@ -817,7 +817,7 @@ describe("Hugging Face Papers Plaza", () => {
 		expect(button("Open on Hugging Face")).toBeDefined();
 		expect(button("Open project page")).toBeDefined();
 
-		await click("Full abstract");
+		await click("Expand abstract");
 		expect(button("Planning")).toBeDefined();
 		expect(button("Diffusion")).toBeDefined();
 	});

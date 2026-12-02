@@ -9,8 +9,8 @@
 	"tool": {
 		"exitCode": "退出码 {{code}}",
 		"status": {
-			"awaitingApproval": "等待批准",
-			"responded": "已响应",
+			"awaitingApproval": "等待审批",
+			"responded": "审批已处理",
 			"running": "运行中",
 			"pending": "待处理",
 			"completed": "已完成",
@@ -34,7 +34,7 @@
 		}
 	},
 	"modelSelector": {
-		"label": "模型选择器"
+		"label": "选择模型"
 	},
 	"formula": {
 		"copyLatex": "复制 LaTeX",
@@ -42,7 +42,7 @@
 		"copyFailed": "复制 LaTeX 失败。"
 	},
 	"plan": {
-		"toggle": "切换计划",
+		"toggle": "展开或收起计划",
 		"status": {
 			"pending": "待处理",
 			"in_progress": "进行中",
@@ -50,7 +50,7 @@
 		}
 	},
 	"chainOfThought": {
-		"title": "思维链"
+		"title": "思考过程"
 	},
 	"table": {
 		"copy": "复制表格",
@@ -78,7 +78,7 @@
 		"fitToView": "适应视图",
 		"viewFullscreen": "全屏查看",
 		"exitFullscreen": "退出全屏",
-		"error": "这个 Mermaid 图表暂时无法渲染。"
+		"error": "这个 Mermaid 图表无法渲染。"
 	},
 	"promptInput": {
 		"placeholder": "想了解些什么？",
@@ -86,7 +86,7 @@
 		"stop": "停止",
 		"submit": "发送",
 		"error": {
-			"accept": "没有符合所选类型的文件。",
+			"accept": "没有符合支持类型的文件。",
 			"maxFileSize": "所有文件都超过了大小上限。",
 			"maxFiles": "文件过多，部分文件未添加。"
 		}

@@ -25,9 +25,22 @@ import { MobileSidebar } from "@/components/mobile/mobile-sidebar";
 import type { MobileReaderMode } from "@/components/mobile/types";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { isTauri } from "@/lib/core/tauri";
 import type { PaperMetadata } from "@/lib/paper/types";
 
 export default function MobileApp() {
+	const nativeSafeArea = isTauri() && /Android/.test(navigator.userAgent);
+	return (
+		<div
+			className="mobile-shell h-dvh bg-background pr-(--mobile-safe-right) pl-(--mobile-safe-left)"
+			data-native-safe-area={nativeSafeArea ? "" : undefined}
+		>
+			<MobileAppContent />
+		</div>
+	);
+}
+
+function MobileAppContent() {
 	const { t } = useTranslation("mobile");
 	const [tab, setTab] = useState<MobileTab>("library");
 	const [libraryQuery, setLibraryQuery] = useState("");
@@ -133,7 +146,7 @@ export default function MobileApp() {
 
 	return (
 		<div
-			className="mobile-shell flex h-dvh min-h-0 overflow-hidden bg-background text-foreground"
+			className="flex h-full min-h-0 overflow-hidden pb-(--mobile-safe-bottom) text-foreground md:pt-(--mobile-safe-top)"
 			{...swipeHandlers}
 		>
 			<aside className="hidden w-20 shrink-0 flex-col items-center border-r bg-muted/25 py-6 md:flex">
@@ -196,7 +209,10 @@ export default function MobileApp() {
 						)
 					}
 				/>
-				<div className="h-16 shrink-0 md:hidden" aria-hidden="true" />
+				<div
+					className="h-(--mobile-header-height) shrink-0 md:hidden"
+					aria-hidden="true"
+				/>
 				<div className="min-h-0 flex-1 overflow-hidden">
 					{tab === "library" ? (
 						selectedPaper ? (

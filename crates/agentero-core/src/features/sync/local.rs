@@ -190,10 +190,42 @@ pub(super) fn record_error_at(dir: &Path, error: &str) {
     let _ = write_meta_at(dir, &meta);
 }
 
+/// Staged download cache, keyed by blob content hash. A pass interrupted
+/// mid-download leaves these behind so the retry resumes from the blobs that
+/// already landed instead of re-fetching everything.
+pub(super) fn download_cache_file(vault: &Path, hash: &str) -> PathBuf {
+    sync_dir(vault)
+        .join("downloads")
+        .join(format!("{hash}.bin"))
+}
+
+/// Record verified download bytes. The temp name plus atomic rename keep a
+/// crash or a racing same-hash writer from ever exposing a partial file.
+pub(super) fn store_download(vault: &Path, hash: &str, bytes: &[u8]) -> Result<(), AppError> {
+    let target = download_cache_file(vault, hash);
+    fs::create_dir_all(target.parent().expect("downloads parent"))?;
+    let staging = target.with_extension(format!("tmp-{}", uuid::Uuid::new_v4().simple()));
+    fs::write(&staging, bytes)?;
+    // A racing writer with the same verified content overwrites identically.
+    fs::rename(&staging, &target)?;
+    Ok(())
+}
+
+/// Drop the resume checkpoint once a pass applied everything it downloaded.
+pub(super) fn clear_download_cache(vault: &Path) -> Result<(), AppError> {
+    match fs::remove_dir_all(sync_dir(vault).join("downloads")) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.into()),
+        _ => Ok(()),
+    }
+}
+
 /// Forget local sync state (disconnect). Keeps the vault identity.
 pub(super) fn clear(lock: &super::lock::SyncLock) -> Result<(), AppError> {
     let vault = lock.vault();
     clear_staged(vault)?;
+    // The download cache is a resume checkpoint for the bound store; a
+    // disconnect abandons the binding, so the checkpoint goes with it.
+    clear_download_cache(vault)?;
     for name in [
         "base.json",
         "state.json",

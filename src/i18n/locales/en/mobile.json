@@ -6,7 +6,7 @@
 		"settings": "Settings"
 	},
 	"connect": {
-		"title": "Connect a desktop",
+		"title": "Connect to your computer",
 		"paste": "Paste pairing link",
 		"placeholder": "agentero://pair#offer=…",
 		"action": "Connect",
@@ -16,12 +16,12 @@
 		"cancel": "Cancel",
 		"cameraHint": "Point the camera at the pairing code on your computer.",
 		"cameraUnavailable": "Camera access is unavailable. Paste the pairing link instead.",
-		"pending": "Confirm the code on your desktop",
+		"pending": "Confirm the code on your computer",
 		"progress": {
 			"relayConnecting": "Connecting to relay…",
 			"e2eeHandshake": "Securing the connection…",
 			"pairing": "Requesting pairing…",
-			"authenticating": "Signing in to the desktop…",
+			"authenticating": "Signing in to your computer…",
 			"connected": "Connected"
 		}
 	},
@@ -43,17 +43,17 @@
 		"clearFilters": "Clear filters"
 	},
 	"reader": {
-		"title": "Notes",
 		"back": "Back to library",
 		"pdf": "PDF",
 		"notes": "Notes",
+		"loadingPdf": "Loading PDF…",
 		"pdfLoading": {
 			"cache": "Checking for a cached PDF…",
 			"remote": "Downloading PDF…",
 			"bridge": "Downloading from desktop…",
 			"render": "Opening the first page…"
 		},
-		"pdfUnavailable": "Could not open the PDF.",
+		"pdfUnavailable": "This paper has no PDF on your computer.",
 		"retryPdf": "Retry",
 		"empty": "Choose a paper",
 		"save": "Save notes",
@@ -63,20 +63,20 @@
 		"title": "Agent",
 		"placeholder": "Ask about your research",
 		"empty": "Start a conversation",
-		"thinking": "Thinking...",
-		"starting": "Starting agent…",
+		"thinking": "Thinking…",
+		"starting": "Starting Agent…",
 		"waitingModel": "Waiting for model…",
-		"reconnecting": "Upstream reconnecting",
-		"failed": "The desktop Agent could not complete this request.",
-		"switchBackend": "Switch Agent backend",
+		"reconnecting": "Reconnecting…",
+		"failed": "The Agent on your computer could not complete this request.",
+		"switchBackend": "Switch Agent",
 		"defaultBackend": "Default Agent",
 		"history": "Sessions",
 		"historyEmpty": "No past sessions",
-		"historyUnsupported": "This Agent does not expose past sessions.",
+		"historyUnsupported": "This Agent doesn't support viewing past sessions.",
 		"historyDelete": "Delete",
-		"historyDeleteTitle": "Delete this conversation?",
-		"historyDeleteFailed": "Could not delete this conversation.",
-		"historyDeleteAgentFailed": "Hidden here. The agent kept its own copy.",
+		"historyDeleteTitle": "Delete this session?",
+		"historyDeleteFailed": "Could not delete this session.",
+		"historyDeleteAgentFailed": "Hidden here. The Agent kept its own copy.",
 		"restoring": "Restoring session…"
 	},
 	"settings": {
@@ -89,6 +89,6 @@
 	},
 	"errors": {
 		"connect": "Could not connect",
-		"networkPermission": "iOS is blocking network access for Agentero. Open Settings > Agentero and allow Wireless Data (WLAN & Cellular), then try again."
+		"networkPermission": "iOS is blocking network access for Agentero. Open Settings > Agentero and allow WLAN & Cellular Data, then try again."
 	}
 }
