@@ -102,16 +102,69 @@ async function putCachedFile(
 	}
 }
 
+async function deleteCachedFile(
+	key: string,
+	matches: (cached: CachedFile) => boolean,
+): Promise<void> {
+	let database: IDBDatabase | null = null;
+	try {
+		database = await openDatabase();
+		if (!database) return;
+		const transaction = database.transaction(STORE_NAME, "readwrite");
+		const store = transaction.objectStore(STORE_NAME);
+		const request = store.get(key);
+		request.onsuccess = () => {
+			const cached = request.result as CachedFile | undefined;
+			if (cached && matches(cached)) store.delete(key);
+		};
+		await transactionDone(transaction);
+	} catch {
+		// Cache invalidation is best effort, like reads and writes.
+	} finally {
+		database?.close();
+	}
+}
+
+/** Check locally whether Bridge could have a cached PDF before calling the desktop. */
+export async function hasCachedBridgePdf(paperPath: string): Promise<boolean> {
+	const prefix = `bridge-file:${paperPath.replaceAll("\\", "/").replace(/\/+$/, "")}`;
+	let database: IDBDatabase | null = null;
+	try {
+		database = await openDatabase();
+		if (!database) return false;
+		const transaction = database.transaction(STORE_NAME, "readonly");
+		// Include only keys with the folder prefix followed by '/'. No blobs are read.
+		const range = IDBKeyRange.bound(`${prefix}/`, `${prefix}0`, false, true);
+		const request = transaction.objectStore(STORE_NAME).getKey(range);
+		await transactionDone(transaction);
+		return request.result !== undefined;
+	} catch {
+		return false;
+	} finally {
+		database?.close();
+	}
+}
+
+function matchesBridgeVersion(file: BridgeFileVersion, cached: CachedFile) {
+	return (
+		cached.size === file.size &&
+		cached.modifiedAt === file.modifiedAt &&
+		cached.sha256 === file.sha256
+	);
+}
+
 /** Read a versioned Bridge file from the WebView's app-sandbox cache. */
 export function getCachedBridgeFile(
 	file: BridgeFileVersion,
 ): Promise<Blob | null> {
-	return getCachedFile(
-		`bridge-file:${file.path}`,
-		(cached) =>
-			cached.size === file.size &&
-			cached.modifiedAt === file.modifiedAt &&
-			cached.sha256 === file.sha256,
+	return getCachedFile(`bridge-file:${file.path}`, (cached) =>
+		matchesBridgeVersion(file, cached),
+	);
+}
+
+export function deleteCachedBridgeFile(file: BridgeFileVersion): Promise<void> {
+	return deleteCachedFile(`bridge-file:${file.path}`, (cached) =>
+		matchesBridgeVersion(file, cached),
 	);
 }
 
@@ -129,4 +182,8 @@ export function getCachedRemotePdf(url: string): Promise<Blob | null> {
 
 export function putCachedRemotePdf(url: string, blob: Blob): Promise<void> {
 	return putCachedFile({ key: `remote-pdf:${url}`, size: blob.size, blob });
+}
+
+export function deleteCachedRemotePdf(url: string): Promise<void> {
+	return deleteCachedFile(`remote-pdf:${url}`, () => true);
 }

@@ -16,6 +16,7 @@ import { PaperTitle } from "@/components/paper/paper-title";
 import { Button } from "@/components/ui/button";
 import { PageSkeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
+import type { PdfDocumentLoadResult } from "@/components/viewer/pdf/types";
 import { bridgeRpc } from "@/lib/bridge/client";
 import { paperRemoteAssetsFromMetadata } from "@/lib/paper";
 import { tagName } from "@/lib/paper/tags";
@@ -117,7 +118,11 @@ export function MobileReaderPage({
 
 type PdfPreviewState =
 	| { kind: "loading"; loading: MobilePdfLoading }
-	| { kind: "ready"; bytes: ArrayBuffer }
+	| {
+			kind: "ready";
+			bytes: ArrayBuffer;
+			onDocumentLoad: (result: PdfDocumentLoadResult) => void;
+	  }
 	| { kind: "error"; detail?: string };
 
 const checkingCache: PdfPreviewState = {
@@ -139,32 +144,64 @@ function MobilePdfPreview({
 	useEffect(() => {
 		const controller = new AbortController();
 		const { signal } = controller;
-		void loadMobilePaperPdf({
-			remoteUrl,
-			paperPath: path,
-			signal,
-			onLoading: (loading) => {
-				if (!signal.aborted) setState({ kind: "loading", loading });
-			},
-			refreshRemote: attempt > 0,
-		})
-			.then((bytes) => {
-				if (!signal.aborted) {
-					setState(bytes ? { kind: "ready", bytes } : { kind: "error" });
+		const load = async (url: string | null, refreshRemote: boolean) => {
+			try {
+				setState(checkingCache);
+				const candidate = await loadMobilePaperPdf({
+					remoteUrl: url,
+					paperPath: path,
+					signal,
+					onLoading: (loading) => {
+						if (!signal.aborted) setState({ kind: "loading", loading });
+					},
+					refreshRemote,
+				});
+				if (signal.aborted) return;
+				if (!candidate) {
+					setState({ kind: "error" });
+					return;
 				}
-			})
-			.catch((error: unknown) => {
+				let settled = false;
+				const onDocumentLoad = async (result: PdfDocumentLoadResult) => {
+					if (signal.aborted || settled) return;
+					settled = true;
+					if (result.ok) {
+						await candidate.cacheAfterOpen?.();
+						return;
+					}
+					await candidate.discardCached?.();
+					if (signal.aborted) return;
+					if (candidate.source === "remote" && path) {
+						// A parser rejection gets one Bridge-only attempt, never
+						// another GET. A failed Bridge open is terminal for this run.
+						void load(null, false);
+					} else {
+						setState({ kind: "error", detail: result.message });
+					}
+				};
+				setState({
+					kind: "ready",
+					bytes: candidate.bytes,
+					onDocumentLoad: (result) => void onDocumentLoad(result),
+				});
+			} catch (error) {
 				if (!signal.aborted) {
 					setState({
 						kind: "error",
 						detail: error instanceof Error ? error.message : undefined,
 					});
 				}
-			});
+			}
+		};
+		void load(remoteUrl, attempt > 0);
 		return () => controller.abort();
 	}, [attempt, path, remoteUrl]);
 
-	const renderError = (detail?: string) => (
+	const retryLoad = () => {
+		setState(checkingCache);
+		setAttempt((current) => current + 1);
+	};
+	const renderError = (detail: string | undefined, retry: () => void) => (
 		<div className="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center text-sm">
 			<div role="alert">
 				<p className="font-medium">{t("reader.pdfUnavailable")}</p>
@@ -172,15 +209,7 @@ function MobilePdfPreview({
 					<p className="mt-1 break-words text-muted-foreground">{detail}</p>
 				)}
 			</div>
-			<Button
-				type="button"
-				variant="outline"
-				className="h-11"
-				onClick={() => {
-					setState(checkingCache);
-					setAttempt((current) => current + 1);
-				}}
-			>
+			<Button type="button" variant="outline" className="h-11" onClick={retry}>
 				{t("reader.retryPdf")}
 			</Button>
 		</div>
@@ -208,7 +237,7 @@ function MobilePdfPreview({
 				{state.kind === "loading" ? (
 					<MobilePdfSkeleton loading={state.loading} />
 				) : state.kind === "error" ? (
-					renderError(state.detail)
+					renderError(state.detail, retryLoad)
 				) : (
 					<Suspense fallback={rendering}>
 						<MobilePdfViewer
@@ -218,7 +247,12 @@ function MobilePdfPreview({
 							paperRelPath={path || null}
 							className="h-full"
 							loadingFallback={rendering}
-							renderLoadError={renderError}
+							onDocumentLoad={state.onDocumentLoad}
+							renderLoadError={(error) =>
+								error.stage === "engine"
+									? renderError(error.message, error.retry)
+									: rendering
+							}
 						/>
 					</Suspense>
 				)}

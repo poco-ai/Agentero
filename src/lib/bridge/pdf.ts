@@ -1,6 +1,7 @@
 import { bridgeRpc } from "@/lib/bridge/client";
 import {
 	type BridgeFileVersion,
+	deleteCachedBridgeFile,
 	getCachedBridgeFile,
 	putCachedBridgeFile,
 } from "@/lib/bridge/file-cache";
@@ -27,11 +28,11 @@ function decodeBase64Url(value: string): Uint8Array {
 	return Uint8Array.from(binary, (character) => character.charCodeAt(0));
 }
 
-/** Fetch a paper PDF over the paired Bridge, preferring the app-sandbox cache. */
-export async function loadBridgePaperPdf(
+/** Resolve a version and its existing cache entry without starting a transfer. */
+export async function prepareBridgePaperPdf(
 	paperPath: string,
-	{ signal, onProgress }: BridgePdfLoadOptions = {},
-): Promise<Blob> {
+	signal?: AbortSignal,
+) {
 	signal?.throwIfAborted();
 	const file = await bridgeRpc<BridgeFileVersion>("bridge_paper_pdf_info", {
 		paperPath,
@@ -39,7 +40,20 @@ export async function loadBridgePaperPdf(
 	signal?.throwIfAborted();
 	const cached = await getCachedBridgeFile(file);
 	signal?.throwIfAborted();
-	if (cached) return cached;
+	return {
+		cached,
+		download: (onProgress?: BridgePdfLoadOptions["onProgress"]) =>
+			downloadBridgePaperPdf(file, { signal, onProgress }),
+		cache: (blob: Blob) => putCachedBridgeFile(file, blob),
+		discard: () => deleteCachedBridgeFile(file),
+	};
+}
+
+async function downloadBridgePaperPdf(
+	file: BridgeFileVersion,
+	{ signal, onProgress }: BridgePdfLoadOptions,
+): Promise<Blob> {
+	signal?.throwIfAborted();
 	if (file.size <= 0) throw new Error("The desktop PDF is empty");
 
 	const chunks: Uint8Array[] = [];
@@ -71,8 +85,19 @@ export async function loadBridgePaperPdf(
 		onProgress?.({ loaded: offset, total: file.size });
 	}
 	signal?.throwIfAborted();
-	const blob = new Blob(chunks, { type: "application/pdf" });
-	void putCachedBridgeFile(file, blob);
+	return new Blob(chunks, { type: "application/pdf" });
+}
+
+/** Fetch a paper PDF over the paired Bridge, preferring the app-sandbox cache. */
+export async function loadBridgePaperPdf(
+	paperPath: string,
+	{ signal, onProgress }: BridgePdfLoadOptions = {},
+): Promise<Blob> {
+	const pdf = await prepareBridgePaperPdf(paperPath, signal);
+	if (pdf.cached) return pdf.cached;
+	const blob = await pdf.download(onProgress);
+	signal?.throwIfAborted();
+	void pdf.cache(blob);
 	return blob;
 }
 

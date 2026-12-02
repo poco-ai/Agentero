@@ -52,6 +52,14 @@ export type SuggestedHighlight = {
 	pageHeight: number | null;
 };
 
+export type PdfDocumentLoadResult =
+	| { ok: true }
+	| { ok: false; message: string };
+
+type PdfViewerLoadError =
+	| { stage: "engine"; message: string; retry: () => void }
+	| { stage: "document"; message: string };
+
 export type PdfViewerProps = {
 	/**
 	 * PDF source: local `blob:` (bytes via fs) or remote https. Prefer local
@@ -67,7 +75,9 @@ export type PdfViewerProps = {
 	/** Optional host UI while the PDF engine or document is opening. */
 	loadingFallback?: ReactNode;
 	/** Optional host UI for a terminal engine or document load error. */
-	renderLoadError?: (message: string) => ReactNode;
+	renderLoadError?: (error: PdfViewerLoadError) => ReactNode;
+	/** Reports the actual document open result, separate from engine startup. */
+	onDocumentLoad?: (result: PdfDocumentLoadResult) => void;
 	/**
 	 * Base per-tab document id (EmbedPDF scope key). Buffer-backed sources get
 	 * a per-read revision suffix inside the viewer so a reloaded PDF registers
