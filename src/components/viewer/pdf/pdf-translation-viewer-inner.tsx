@@ -162,6 +162,7 @@ const PAGE_MODE: PdfPageModeSlice = {
 export function PdfTranslationViewerInner({
 	docId,
 	paperAbsPath = null,
+	sourcePdfKey,
 	paperRelPath = null,
 	vaultPath = null,
 	sourceBytes = null,
@@ -293,6 +294,7 @@ export function PdfTranslationViewerInner({
 		itemsByPage: layoutTranslateItemsByPage,
 		paperRelPath,
 		paperAbsPath,
+		sourcePdfKey,
 		highlights,
 		sentenceSelection: pdfSentenceHover,
 	});

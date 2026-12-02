@@ -1,6 +1,9 @@
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
 import { keepUnsavedVisualDrafts } from "@/components/viewer/pdf/hooks/use-pdf-marks-io";
+import { usePdfPinAnchors } from "@/components/viewer/pdf/hooks/use-pdf-pin-anchors";
 import {
 	askHighlightRects,
 	buildMarksIndex,
@@ -8,6 +11,7 @@ import {
 	selectionPinForVisibleTranslation,
 } from "@/components/viewer/pdf/marks-index";
 import type { PdfVisualSessionTrace } from "@/lib/pdf/agent-trace";
+import type { PdfAskThread } from "@/lib/pdf/ask/types";
 import type { PdfHighlight } from "@/lib/pdf/highlight/types";
 
 function visualTrace(opts: {
@@ -69,6 +73,54 @@ describe("keepUnsavedVisualDrafts", () => {
 });
 
 describe("buildMarksIndex", () => {
+	it("scopes ask pins to the opened PDF", () => {
+		const legacy: PdfAskThread = {
+			version: 1,
+			kind: "ask",
+			id: "legacy-main",
+			paperPath: "papers/test",
+			createdAt: "2026-09-30T00:00:00Z",
+			updatedAt: "2026-09-30T00:00:00Z",
+			status: "open",
+			anchor: {
+				page: 2,
+				rects: [{ x: 0.1, y: 0.5, w: 0.4, h: 0.04 }],
+				trigger: "selection",
+			},
+			messages: [
+				{
+					id: "question",
+					role: "user",
+					content: "What does this mean?",
+					createdAt: "2026-09-30T00:00:00Z",
+				},
+			],
+		};
+		function pinIds(threads: PdfAskThread[], sourcePdfKey: string) {
+			const options = { threads, sourcePdfKey };
+			let ids: string[] = [];
+			function Viewer() {
+				ids = usePdfPinAnchors(options).askPinAnchors.map((pin) => pin.id);
+				return null;
+			}
+			renderToStaticMarkup(createElement(Viewer));
+			return ids;
+		}
+
+		expect(pinIds([legacy], "main")).toEqual(["legacy-main"]);
+		expect(pinIds([legacy], "attachments/supp.pdf")).toEqual([]);
+
+		const threads: PdfAskThread[] = [
+			legacy,
+			{ ...legacy, id: "main", sourcePdfKey: "main" },
+			{ ...legacy, id: "supplement", sourcePdfKey: "attachments/supp.pdf" },
+			{ ...legacy, id: "translation", sourcePdfKey: "translations/supp.pdf" },
+		];
+		expect(pinIds(threads, "main")).toEqual(["legacy-main", "main"]);
+		expect(pinIds(threads, "attachments/supp.pdf")).toEqual(["supplement"]);
+		expect(pinIds(threads, "translations/supp.pdf")).toEqual(["translation"]);
+	});
+
 	it("anchors a translation note to the translated boxes only while translation is showing", () => {
 		const saved: PdfHighlight = {
 			version: 1,

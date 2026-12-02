@@ -1,5 +1,9 @@
 import { beforeEach, describe, expect, it } from "vitest";
 
+import {
+	encodeSelectionToken,
+	extractSelectionTokens,
+} from "@/lib/agent/composer-inline-tokens";
 import { selectionsPromptBlock } from "@/lib/agent/selection-prompt";
 import {
 	clearSelections,
@@ -42,6 +46,7 @@ describe("selection-store PDF anchor", () => {
 			page: 1,
 			rects: [rect],
 			paperAbsPath: "/vault/papers/bert",
+			sourcePdfKey: "attachments/supp.pdf",
 		});
 		expect(pinActiveSelection()).toBe(true);
 		const pinned = selectionStore.getState().pinned;
@@ -49,6 +54,12 @@ describe("selection-store PDF anchor", () => {
 		expect(pinned[0]?.rects).toEqual([rect]);
 		expect(pinned[0]?.paperAbsPath).toBe("/vault/papers/bert");
 		expect(pinned[0]?.pinned).toBe(true);
+		const decoded = extractSelectionTokens(
+			pinned.map(encodeSelectionToken).join(""),
+		);
+		expect(selectionsWithPdfAnchor(decoded)[0]?.sourcePdfKey).toBe(
+			"attachments/supp.pdf",
+		);
 	});
 
 	it("selectionsWithPdfAnchor only returns fully anchored PDF selections", () => {

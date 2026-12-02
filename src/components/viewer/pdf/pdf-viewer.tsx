@@ -561,6 +561,7 @@ function PdfViewerInner({
 	rememberReadingPosition = true,
 	sourceBytes = null,
 	paperAbsPath = null,
+	sourcePdfKey,
 	paperRelPath = null,
 	vaultPath = null,
 	pdfCacheBytes = null,
@@ -901,6 +902,13 @@ function PdfViewerInner({
 		onAsksChangeRef,
 		onVisualTracesChangeRef,
 	});
+	const { askPinAnchors, visibleAskThreads } = usePdfPinAnchors({
+		threads,
+		sourcePdfKey,
+	});
+	// The paper-level store feeds persistence and the annotations list.
+	const visibleAskThreadsRef = useRef(visibleAskThreads);
+	visibleAskThreadsRef.current = visibleAskThreads;
 	// Only pinned results keep a source tint once their card is gone; an
 	// unpinned record is discarded with its card, and any leftover (crashed
 	// session, card that never got placed) would paint a highlight with no
@@ -932,7 +940,7 @@ function PdfViewerInner({
 		currentPage,
 		paperTitle,
 		translates,
-		threads,
+		threads: visibleAskThreads,
 		highlights,
 		visualTraces,
 	});
@@ -1047,6 +1055,7 @@ function PdfViewerInner({
 		sideBySide: viewMode === "dual" && !translationPane,
 		paperRelPath,
 		paperAbsPath,
+		sourcePdfKey,
 		isCommentDraftActive: () => selectionCommentEngagedRef.current,
 		// A double-click in element selection opens the element action card; the
 		// instant word/line selection of that same gesture must not open a second
@@ -1146,7 +1155,7 @@ function PdfViewerInner({
 		isActive,
 		hostRef,
 		pageTextMapRef,
-		threadsRef,
+		threadsRef: visibleAskThreadsRef,
 		translatesRef,
 		visualTracesRef,
 		onCardOpen: resetChromeForOpenedCard,
@@ -1200,6 +1209,7 @@ function PdfViewerInner({
 	} = usePdfAskThreads({
 		paperAbsPath,
 		paperRelPath,
+		sourcePdfKey,
 		vaultPath,
 		captureRegion,
 		threadsRef,
@@ -1477,7 +1487,6 @@ function PdfViewerInner({
 		urlHoverIntent.cancel();
 	}, [docId]);
 
-	const { askPinAnchors } = usePdfPinAnchors({ threads });
 	// Fingerprint computed only when `translates` changes identity: streamed
 	// chunks replace the array, but hover / page turns re-render the viewer
 	// without touching it, so the eager stringify ran for nothing.
@@ -1536,7 +1545,12 @@ function PdfViewerInner({
 		activeVisualTrace,
 		activeAskAnchor,
 		activeTranslateAnchor,
-	} = usePdfActiveAnchors({ activeCard, threads, translates, visualTraces });
+	} = usePdfActiveAnchors({
+		activeCard,
+		threads: visibleAskThreads,
+		translates,
+		visualTraces,
+	});
 
 	// ---- Layout analysis ----
 	const {
@@ -1689,6 +1703,7 @@ function PdfViewerInner({
 		closeSelectionMenu,
 		paperRelPath,
 		paperAbsPath,
+		sourcePdfKey,
 		sentenceSelection: pdfSentenceHover,
 	});
 
@@ -2102,7 +2117,7 @@ function PdfViewerInner({
 		handleChangeHighlightColor,
 	} = usePdfMarkActions({
 		activeCardRef,
-		threadsRef,
+		threadsRef: visibleAskThreadsRef,
 		visualTracesRef,
 		upsertThread,
 		openThread,
@@ -2217,6 +2232,7 @@ function PdfViewerInner({
 		translateSelection,
 		paperRelPath,
 		paperAbsPath,
+		sourcePdfKey,
 	});
 
 	const autoTranslatedSelectionRef = useRef<string | null>(null);
@@ -2456,7 +2472,7 @@ function PdfViewerInner({
 		engineRef,
 		docCapRef,
 		highlightsRef,
-		threadsRef,
+		visibleAskThreadsRef,
 		visualTracesRef,
 		setThreads,
 		layoutTaskRef,
@@ -2680,6 +2696,7 @@ function PdfViewerInner({
 				page: comment.pageIndex + 1,
 				rects: comment.rects,
 				paperAbsPath: paperAbsPath ?? undefined,
+				sourcePdfKey,
 				comment: comment.comment,
 			});
 			if (!selection) return;
@@ -2687,7 +2704,7 @@ function PdfViewerInner({
 			pinSelection({ ...selection, id: `ann-${comment.id}` });
 			presentAgentComposer({ preserveCaret: true });
 		},
-		[handleVisualAddToChatById, paperAbsPath, paperRelPath],
+		[handleVisualAddToChatById, paperAbsPath, paperRelPath, sourcePdfKey],
 	);
 
 	// Page tags stay available in every view, but they must not toggle a hidden
@@ -3280,6 +3297,7 @@ function PdfViewerInner({
 					docCap={docCap}
 					paperRelPath={paperRelPath}
 					paperAbsPath={paperAbsPath}
+					sourcePdfKey={sourcePdfKey}
 					captureRegion={captureRegion}
 					onHighlight={(pages, color, quote, shape, translatedPages) =>
 						createHighlights(pages, color, quote, translatedPages, shape)

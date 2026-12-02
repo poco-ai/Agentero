@@ -83,6 +83,7 @@ export type PdfViewerProps = {
 	rememberReadingPosition?: boolean;
 	/** Absolute path to paper folder for annotations/marks persistence */
 	paperAbsPath?: string | null;
+	sourcePdfKey?: string;
 	/** Vault-relative paper path stored inside JSON */
 	paperRelPath?: string | null;
 	/** Current vault root for ACP cwd */

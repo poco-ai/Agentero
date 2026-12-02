@@ -30,6 +30,7 @@ export function newMessageId(): string {
 
 export function createEmptyThread(input: {
 	paperPath: string;
+	sourcePdfKey?: string;
 	anchor: PdfAskAnchor;
 	id?: string;
 }): PdfAskThread {
@@ -39,6 +40,7 @@ export function createEmptyThread(input: {
 		kind: "ask",
 		id: input.id ?? newThreadId(),
 		paperPath: input.paperPath,
+		...(input.sourcePdfKey ? { sourcePdfKey: input.sourcePdfKey } : {}),
 		createdAt: now,
 		updatedAt: now,
 		status: "open",
@@ -53,6 +55,7 @@ export function createEmptyThread(input: {
  */
 export function createAskThreadFromAgentSelection(input: {
 	paperPath: string;
+	sourcePdfKey?: string;
 	page: number;
 	rects: PdfAskNormalizedRect[];
 	quote: string;
@@ -78,6 +81,7 @@ export function createAskThreadFromAgentSelection(input: {
 		kind: "ask",
 		id: input.id ?? newThreadId(),
 		paperPath: input.paperPath,
+		...(input.sourcePdfKey ? { sourcePdfKey: input.sourcePdfKey } : {}),
 		createdAt: now,
 		updatedAt: now,
 		status: "open",

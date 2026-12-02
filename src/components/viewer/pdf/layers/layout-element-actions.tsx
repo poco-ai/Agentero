@@ -57,6 +57,7 @@ type LayoutElementActionsProps = {
 	docCap: DocumentManagerCapability;
 	paperRelPath: string | null;
 	paperAbsPath: string | null;
+	sourcePdfKey?: string;
 	captureRegion: (
 		pageIndex: number,
 		region: PdfAskNormalizedRect,
@@ -191,6 +192,7 @@ function LayoutElementMenu({
 	docCap,
 	paperRelPath,
 	paperAbsPath,
+	sourcePdfKey,
 	captureRegion,
 	onHighlight,
 	onNote,
@@ -283,6 +285,7 @@ function LayoutElementMenu({
 			page: anchor.page,
 			rects: anchor.rects,
 			paperAbsPath: paperAbsPath ?? undefined,
+			sourcePdfKey,
 		});
 		return true;
 	};

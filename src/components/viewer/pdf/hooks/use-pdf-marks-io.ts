@@ -321,7 +321,7 @@ export function usePdfMarksIo({
 		.filter(threadHasUserQuestion)
 		.map(
 			(th) =>
-				`${th.id}|${th.status}|${th.anchor.page}|${th.anchor.rects[0]?.y ?? 0}|${th.messages.length}|${threadPreview(th)}`,
+				`${th.id}|${th.sourcePdfKey ?? ""}|${th.status}|${th.anchor.page}|${th.anchor.rects[0]?.y ?? 0}|${th.messages.length}|${threadPreview(th)}`,
 		)
 		.join(";");
 	const publishedAsks = useStableDerived(
