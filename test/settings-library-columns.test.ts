@@ -72,3 +72,28 @@ it("preserves valid saved widths and sanitizes invalid widths", () => {
 	expect(columns.find((c) => c.key === "tags")?.widthRem).toBe(120);
 	expect(columns.find((c) => c.key === "id")?.widthRem).toBe(5);
 });
+
+it("preserves dateFormat only as year on the date column", () => {
+	const columns = normalize([
+		{ key: "title", visible: true, dateFormat: "year" },
+		{ key: "date", visible: true, widthRem: 8, dateFormat: "year" },
+		{ key: "addedAt", visible: true, dateFormat: "year" },
+	]);
+	expect(columns.find((c) => c.key === "title")?.dateFormat).toBeUndefined();
+	expect(columns.find((c) => c.key === "date")).toEqual({
+		key: "date",
+		visible: true,
+		widthRem: 8,
+		dateFormat: "year",
+	});
+	expect(columns.find((c) => c.key === "addedAt")?.dateFormat).toBeUndefined();
+
+	const full = normalize([
+		{ key: "date", visible: true, dateFormat: "full" },
+		{ key: "authors", visible: true, dateFormat: "bogus" },
+	]);
+	expect(full.find((c) => c.key === "date")).toEqual({
+		key: "date",
+		visible: true,
+	});
+});

@@ -68,6 +68,8 @@ export {
 	parsePublicationDate,
 	publicationDateSortKey,
 	publicationDateText,
+	publicationDateTimeValue,
+	publicationYearText,
 } from "@/lib/paper/publication-date";
 export {
 	getRemoteArxivPaper,

@@ -1,5 +1,16 @@
 import { describe, expect, it } from "vitest";
 import {
+	createChart,
+	MAX_TABLE_CHARTS,
+	removeChart,
+	upsertChart,
+} from "../src/lib/research-chart/model";
+import {
+	computeChartData,
+	errorExtent,
+	missingChartFields,
+} from "../src/lib/research-chart/series";
+import {
 	acceptsSchemaPath,
 	appendRows,
 	applySchemaFields,
@@ -13,6 +24,7 @@ import {
 	parseResearchTable,
 	pasteCells,
 	previewRows,
+	type ResearchTable,
 	removeRows,
 	replaceField,
 	researchTableStem,
@@ -585,5 +597,126 @@ describe("research table contracts", () => {
 		});
 		expect(agent.appliedKeys).toBeUndefined();
 		expect(JSON.stringify(agent)).not.toContain("appliedKeys");
+	});
+});
+
+describe("chart specs inside the table file", () => {
+	function tableWithRows(): ResearchTable {
+		const table = createResearchTable("results");
+		table.fields = [
+			{ id: "method", name: "Method", type: "text", unit: "", options: [] },
+			{ id: "acc", name: "Accuracy", type: "number", unit: "%", options: [] },
+			{ id: "ms", name: "Latency", type: "number", unit: "ms", options: [] },
+		];
+		table.rows = [
+			{ id: "r1", values: { method: "A", acc: 80, ms: 10 } },
+			{ id: "r2", values: { method: "A", acc: 90, ms: 20 } },
+			{ id: "r3", values: { method: "B", acc: 70, ms: 30 } },
+			{ id: "r4", values: { method: "B", acc: null, ms: 40 } },
+			{
+				id: "r5",
+				values: { method: "C", acc: 99, ms: 50 },
+				archivedAt: "2026-01-01T00:00:00.000Z",
+			},
+		];
+		return table;
+	}
+
+	it("round-trips charts through parseResearchTable", () => {
+		const table = tableWithRows();
+		table.charts = [createChart("method", "acc", "Accuracy by method")];
+		const parsed = parseResearchTable(JSON.stringify(table));
+		expect(parsed.charts).toHaveLength(1);
+		expect(parsed.charts?.[0].aggregate).toBe("mean");
+		expect(parsed.charts?.[0].error).toBe("sd");
+	});
+
+	it("rejects duplicate chart ids and unknown keys", () => {
+		const table = tableWithRows();
+		const chart = createChart("method", "acc", "One");
+		table.charts = [chart, { ...chart }];
+		expect(() => parseResearchTable(JSON.stringify(table))).toThrow();
+		const bad = tableWithRows();
+		bad.charts = [{ ...chart, extra: 1 } as never];
+		expect(() => parseResearchTable(JSON.stringify(bad))).toThrow();
+	});
+
+	it("keeps charts when a referenced field is gone, and reports it", () => {
+		const table = tableWithRows();
+		const chart = createChart("method", "acc", "One");
+		table.charts = [chart];
+		const parsed = parseResearchTable(JSON.stringify(table));
+		parsed.fields = parsed.fields.filter((field) => field.id !== "acc");
+		expect(missingChartFields(parsed, chart)).toEqual(["acc"]);
+		const data = computeChartData(parsed, chart);
+		expect(data.kind === "groups" && data.groups).toHaveLength(0);
+	});
+
+	it("upserts by id, enforces the cap, and removes to undefined", () => {
+		const chart = createChart("method", "acc", "One");
+		let charts = upsertChart(undefined, chart);
+		charts = upsertChart(charts, { ...chart, title: "Renamed" });
+		expect(charts).toHaveLength(1);
+		expect(charts[0].title).toBe("Renamed");
+		expect(removeChart(charts, chart.id)).toBeUndefined();
+		const full = Array.from({ length: MAX_TABLE_CHARTS }, () =>
+			createChart("method", "acc", "x"),
+		);
+		expect(() =>
+			upsertChart(full, createChart("method", "acc", "overflow")),
+		).toThrow("chart limit");
+	});
+
+	it("groups exclude null cells and archived rows, never zero-fill", () => {
+		const table = tableWithRows();
+		const chart = createChart("method", "acc", "By method");
+		const data = computeChartData(table, chart);
+		if (data.kind !== "groups") throw new Error("expected groups");
+		expect(data.excluded).toBe(1);
+		const a = data.groups.find((group) => group.label === "A");
+		const b = data.groups.find((group) => group.label === "B");
+		if (!a || !b) throw new Error("expected groups A and B");
+		expect(a.n).toBe(2);
+		expect(a.center).toBe(85);
+		expect(a.sd).toBeCloseTo(Math.sqrt(50), 6);
+		expect(b.n).toBe(1);
+		expect(b.sd).toBeNull();
+		expect(b.center).toBe(70);
+		expect(data.groups.some((group) => group.label === "C")).toBe(false);
+		expect(errorExtent(b, "sd")).toBeNull();
+		expect(errorExtent(a, "se")).toEqual([
+			85 - Math.sqrt(50) / Math.sqrt(2),
+			85 + Math.sqrt(50) / Math.sqrt(2),
+		]);
+	});
+
+	it("supports count/median aggregates and box quartiles", () => {
+		const table = tableWithRows();
+		const chart = {
+			...createChart("method", "acc", "Count", "box"),
+			aggregate: "count" as const,
+		};
+		const data = computeChartData(table, chart);
+		if (data.kind !== "groups") throw new Error("expected groups");
+		const a = data.groups.find((group) => group.label === "A");
+		if (!a) throw new Error("expected group A");
+		expect(a.center).toBe(2);
+		expect(a.median).toBe(85);
+		expect(a.q1).toBe(82.5);
+		expect(a.q3).toBe(87.5);
+	});
+
+	it("scatter drops rows with a missing axis and keeps series labels", () => {
+		const table = tableWithRows();
+		const chart = {
+			...createChart("ms", "acc", "Trade-off", "scatter"),
+			series: "method",
+		};
+		const data = computeChartData(table, chart);
+		if (data.kind !== "points") throw new Error("expected points");
+		expect(data.points).toHaveLength(3);
+		expect(data.excluded).toBe(1);
+		expect(data.series).toEqual(["A", "B"]);
+		expect(data.points[0]).toMatchObject({ x: 10, y: 80, series: "A" });
 	});
 });

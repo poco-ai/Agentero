@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { chartsSchema } from "@/lib/research-chart/model";
 import { safeTableReference } from "@/lib/research-table/markdown";
 
 export const TABLE_SUFFIX = ".table.json";
@@ -64,6 +65,7 @@ const tableSchema = z
 		appliedKeys: z.array(z.string().min(1).max(80)).max(50).optional(),
 		fields: z.array(fieldSchema).min(1).max(MAX_TABLE_COLUMNS),
 		rows: z.array(rowSchema).max(MAX_TABLE_ROWS),
+		charts: chartsSchema.optional(),
 	})
 	.strict();
 export type ResearchTable = z.infer<typeof tableSchema>;
@@ -168,6 +170,11 @@ export function parseResearchTable(source: string): ResearchTable {
 		throw new Error("duplicate identity or field name");
 	if (table.schemaPath !== undefined && !safeTableReference(table.schemaPath))
 		throw new Error("invalid table path");
+	if (
+		table.charts &&
+		new Set(table.charts.map((chart) => chart.id)).size !== table.charts.length
+	)
+		throw new Error("duplicate chart id");
 	for (const field of table.fields) assertFieldShape(field);
 	const registryIds: string[] = [];
 	for (const row of table.rows) {

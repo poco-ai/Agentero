@@ -333,6 +333,9 @@ export async function downloadWritingCheckout(
 		} satisfies WritingManifest;
 		await createWritingDirectory(destination);
 		created = true;
+		// Mark the project before any content lands so the live tree never
+		// shows the half-downloaded folder as a plain collection.
+		await writeWritingManifest(destination, manifest);
 		await saveCheckout(
 			vault,
 			project.id,
@@ -358,7 +361,6 @@ export async function downloadWritingCheckout(
 					await fetchAsset(ticket, project.id, file.asset),
 				);
 		}
-		await writeWritingManifest(destination, manifest);
 		await refreshTree(vault);
 		announceCheckoutChange();
 		return joinVaultPath(destination, mainFile);

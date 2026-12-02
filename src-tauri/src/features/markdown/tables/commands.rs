@@ -54,3 +54,57 @@ pub async fn research_table_backlinks(
     })
     .await
 }
+
+/// Run one read-only DuckDB SQL statement over the vault's research tables.
+#[tauri::command]
+#[specta::specta]
+pub async fn analytics_query(
+    args: agentero_core::features::analytics::AnalyticsQueryArgs,
+) -> ApiResult<agentero_core::features::analytics::AnalyticsQueryResult> {
+    run_blocking(move || {
+        let op = OpTimer::start("analytics_query");
+        let result = agentero_core::fs::resolve_vault(&args.vault_path).and_then(|vault| {
+            agentero_core::features::analytics::query(
+                &vault,
+                &args.sql,
+                args.limit.map(|v| v as usize),
+            )
+        });
+        match result {
+            Ok(result) => {
+                op.finish_ok();
+                ApiResult::ok(result)
+            }
+            Err(error) => {
+                op.finish_err(&error);
+                map_err(error)
+            }
+        }
+    })
+    .await
+}
+
+/// Export one research table to a new vault-relative Parquet file.
+#[tauri::command]
+#[specta::specta]
+pub async fn analytics_export(
+    args: agentero_core::features::analytics::AnalyticsExportArgs,
+) -> ApiResult<agentero_core::features::analytics::AnalyticsExportResult> {
+    run_blocking(move || {
+        let op = OpTimer::start("analytics_export");
+        let result = agentero_core::fs::resolve_vault(&args.vault_path).and_then(|vault| {
+            agentero_core::features::analytics::export_parquet(&vault, &args.path, &args.dest)
+        });
+        match result {
+            Ok(result) => {
+                op.finish_ok();
+                ApiResult::ok(result)
+            }
+            Err(error) => {
+                op.finish_err(&error);
+                map_err(error)
+            }
+        }
+    })
+    .await
+}

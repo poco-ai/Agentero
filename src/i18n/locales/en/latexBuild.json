@@ -15,9 +15,9 @@
 	"copyProblem": "Copy problem",
 	"copyFailed": "Could not copy the problem.",
 	"requirement": {
-		"minted": "minted runs an external highlighter. Allow shell escape in this project's build recipe before it can compile.",
-		"glossaries": "glossaries needs an index pass. Add it to this project's build recipe.",
-		"pythontex": "pythontex runs Python during the build. Add it to this project's build recipe.",
-		"shellEscape": "This file runs \\write18. The default build does not allow shell escape."
+		"minted": "The minted package calls an external syntax highlighter (Pygments). Enable shell escape in this project's build recipe to compile this file.",
+		"glossaries": "glossaries needs a separate makeglossaries pass. Add the glossaries pass to this project's build recipe.",
+		"pythontex": "pythontex runs Python during compilation. Add the pythontex step to this project's build recipe.",
+		"shellEscape": "This file uses \\write18. The default build recipe does not allow shell escape."
 	}
 }

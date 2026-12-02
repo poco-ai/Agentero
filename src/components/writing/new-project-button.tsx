@@ -7,7 +7,13 @@ import {
 	PopoverContent,
 	PopoverTrigger,
 } from "@/components/ui/popover";
+import { Separator } from "@/components/ui/separator";
+import { accountSurfaceEnabled } from "@/features/account/visibility";
+import { isMobileApp } from "@/lib/core/tauri";
+import { joinVaultPath } from "@/lib/vault";
+import { isRemoteVaultHandle } from "@/lib/vault/remote/remote-vault";
 import { NewProjectForm } from "./new-project-form";
+import { CloudProjectPicker } from "./writing-cloud-controls";
 
 export function NewProjectButton({
 	vaultPath,
@@ -18,6 +24,8 @@ export function NewProjectButton({
 }) {
 	const { t } = useTranslation("sidebar");
 	const [open, setOpen] = useState(false);
+	const cloudEnabled =
+		accountSurfaceEnabled && !isMobileApp() && !isRemoteVaultHandle(vaultPath);
 	return (
 		<Popover open={open} onOpenChange={setOpen}>
 			<TreeRowActionButton
@@ -33,6 +41,16 @@ export function NewProjectButton({
 					startOpen
 					onCreated={() => setOpen(false)}
 				/>
+				{cloudEnabled ? (
+					<>
+						<Separator />
+						<CloudProjectPicker
+							vault={vaultPath}
+							collection={parent ?? joinVaultPath(vaultPath, "thesis")}
+							onOpened={() => setOpen(false)}
+						/>
+					</>
+				) : null}
 			</PopoverContent>
 		</Popover>
 	);

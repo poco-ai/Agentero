@@ -41,6 +41,8 @@ import {
 	ContextMenuContent,
 	ContextMenuItem,
 	ContextMenuLabel,
+	ContextMenuRadioGroup,
+	ContextMenuRadioItem,
 	ContextMenuSeparator,
 	ContextMenuSub,
 	ContextMenuSubContent,
@@ -65,7 +67,7 @@ import {
 } from "@/lib/paper/custom-properties-store";
 import type { EasyScholarRankId } from "@/lib/paper/easy-scholar-ranks";
 import type { PaperTag } from "@/lib/paper/tags";
-import type { LibraryColumnPref } from "@/lib/settings";
+import type { LibraryColumnPref, LibraryDateFormat } from "@/lib/settings";
 
 type LibraryTableHeaderProps = {
 	t: CellT;
@@ -100,6 +102,8 @@ type LibraryTableHeaderProps = {
 	/** Column customization (drag reorder + show/hide menu). */
 	canCustomizeColumns: boolean;
 	onToggleColumn: (key: SortKey) => void;
+	dateFormat: LibraryDateFormat;
+	onDateFormatChange: (format: LibraryDateFormat) => void;
 	onResetColumns: () => void;
 	onColumnReorder: (fromKey: SortKey, toKey: SortKey) => void;
 	onColumnResize: (key: SortKey, width: number | null, commit: boolean) => void;
@@ -133,6 +137,8 @@ export const LibraryTableHeader = memo(function LibraryTableHeader({
 	onClearTagFilter,
 	canCustomizeColumns,
 	onToggleColumn,
+	dateFormat,
+	onDateFormatChange,
 	onResetColumns,
 	onColumnReorder,
 	onColumnResize,
@@ -552,10 +558,13 @@ export const LibraryTableHeader = memo(function LibraryTableHeader({
 					const label = col.key.startsWith("prop:")
 						? getColumnMeta(col.key).labelKey
 						: t(getColumnMeta(col.key).labelKey);
-					if (col.key === "publication") {
+					if (col.key === "date" || col.key === "publication") {
+						const isDate = col.key === "date";
 						return (
 							<ContextMenuSub key={col.key}>
-								<ContextMenuSubTrigger>
+								<ContextMenuSubTrigger
+									disabled={isDate && !canCustomizeColumns}
+								>
 									<span className="flex-1 truncate">{label}</span>
 									{col.visible ? (
 										<Check
@@ -564,7 +573,7 @@ export const LibraryTableHeader = memo(function LibraryTableHeader({
 										/>
 									) : null}
 								</ContextMenuSubTrigger>
-								<ContextMenuSubContent className="w-60">
+								<ContextMenuSubContent className={isDate ? "w-44" : "w-60"}>
 									<ContextMenuCheckboxItem
 										checked={col.visible}
 										disabled={!canCustomizeColumns}
@@ -575,23 +584,49 @@ export const LibraryTableHeader = memo(function LibraryTableHeader({
 									</ContextMenuCheckboxItem>
 									<ContextMenuSeparator />
 									<ContextMenuLabel>
-										{t("papersLibrary.venueMetricsTitle")}
+										{isDate
+											? t("papersLibrary.dateFormat.label")
+											: t("papersLibrary.venueMetricsTitle")}
 									</ContextMenuLabel>
-									{/* biome-ignore lint/a11y/noStaticElementInteractions: isolates pointer/key events for nested sortable checklist inside Radix submenu */}
-									<div
-										className="pb-0.5"
-										onPointerDown={(e) => e.stopPropagation()}
-										onMouseDown={(e) => e.stopPropagation()}
-										onKeyDown={(e) => {
-											if (e.key !== "Escape") e.stopPropagation();
-										}}
-									>
-										<EasyScholarRanksList
-											ranks={easyScholarRanks}
-											onChange={onEasyScholarRanksChange}
-											maxListHeightClass="max-h-56"
-										/>
-									</div>
+									{isDate ? (
+										<ContextMenuRadioGroup
+											value={dateFormat}
+											onValueChange={(value) => {
+												if (value === "full" || value === "year") {
+													onDateFormatChange(value);
+												}
+											}}
+										>
+											<ContextMenuRadioItem
+												value="full"
+												onSelect={(e) => e.preventDefault()}
+											>
+												{t("papersLibrary.dateFormat.full")}
+											</ContextMenuRadioItem>
+											<ContextMenuRadioItem
+												value="year"
+												onSelect={(e) => e.preventDefault()}
+											>
+												{t("papersLibrary.dateFormat.year")}
+											</ContextMenuRadioItem>
+										</ContextMenuRadioGroup>
+									) : (
+										// biome-ignore lint/a11y/noStaticElementInteractions: isolates pointer/key events for nested sortable checklist inside Radix submenu
+										<div
+											className="pb-0.5"
+											onPointerDown={(e) => e.stopPropagation()}
+											onMouseDown={(e) => e.stopPropagation()}
+											onKeyDown={(e) => {
+												if (e.key !== "Escape") e.stopPropagation();
+											}}
+										>
+											<EasyScholarRanksList
+												ranks={easyScholarRanks}
+												onChange={onEasyScholarRanksChange}
+												maxListHeightClass="max-h-56"
+											/>
+										</div>
+									)}
 								</ContextMenuSubContent>
 							</ContextMenuSub>
 						);
