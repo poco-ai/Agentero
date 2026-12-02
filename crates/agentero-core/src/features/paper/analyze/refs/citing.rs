@@ -460,6 +460,15 @@ struct LibPaper {
     vector: Option<Vec<f32>>,
 }
 
+/// S2 supplies this scan's graph and ranking metadata, but is not authoritative
+/// over higher citation counts previously fetched from another provider.
+fn merge_s2_citation_count(stored: Option<u32>, fetched: Option<u32>) -> Option<u32> {
+    match (stored, fetched) {
+        (Some(stored), Some(fetched)) => Some(stored.max(fetched)),
+        (stored, fetched) => stored.or(fetched),
+    }
+}
+
 /// Scan the whole library for new papers citing it.
 pub async fn scan(
     vault: &Path,
@@ -487,7 +496,12 @@ pub async fn scan(
                 doi,
                 s2_query_id,
                 s2_id: None,
-                citation_count: None,
+                // S2 is only one of the catalog's citation sources. Keep the
+                // stored count until this scan has a newer S2 value.
+                citation_count: r
+                    .citation_count
+                    .filter(|&c| c >= 0)
+                    .map(|c| c.min(u32::MAX as i64) as u32),
                 vector: None,
             }
         })
@@ -519,15 +533,19 @@ pub async fn scan(
             Ok(rows) => {
                 for (i, row) in chunk.iter().zip(rows) {
                     let Some(row) = row else { continue };
-                    library[*i].s2_id = str_field(&row, "paperId");
-                    library[*i].citation_count = row
+                    let paper = &mut library[*i];
+                    paper.s2_id = str_field(&row, "paperId");
+                    let s2_count = row
                         .get("citationCount")
                         .and_then(|v| v.as_u64())
-                        .map(|v| v as u32);
-                    if let Some(count) = library[*i].citation_count {
-                        let _ = papers::set_citation_count(vault, &library[*i].path, count as i64);
+                        .map(|v| v.min(u32::MAX as u64) as u32);
+                    // S2 may lag another provider. Never replace a higher stored
+                    // count, including the value used for the scan filters.
+                    paper.citation_count = merge_s2_citation_count(paper.citation_count, s2_count);
+                    if let Some(count) = paper.citation_count {
+                        let _ = papers::set_citation_count(vault, &paper.path, count as i64);
                     }
-                    library[*i].vector = row
+                    paper.vector = row
                         .get("embedding")
                         .and_then(|e| e.get("vector"))
                         .and_then(|v| v.as_array())
@@ -964,6 +982,15 @@ mod tests {
             &lib_arxiv,
             &lib_doi
         ));
+    }
+
+    #[test]
+    fn s2_scan_does_not_regress_a_higher_stored_count() {
+        assert_eq!(merge_s2_citation_count(Some(120), Some(100)), Some(120));
+        assert_eq!(merge_s2_citation_count(Some(100), Some(120)), Some(120));
+        assert_eq!(merge_s2_citation_count(Some(100), None), Some(100));
+        assert_eq!(merge_s2_citation_count(None, Some(8)), Some(8));
+        assert_eq!(merge_s2_citation_count(None, None), None);
     }
 
     #[test]

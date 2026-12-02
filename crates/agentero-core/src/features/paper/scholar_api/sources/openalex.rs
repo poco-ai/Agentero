@@ -41,6 +41,25 @@ fn env_api_key_suffix() -> String {
     api_key_query_suffix(std::env::var("OPENALEX_API_KEY").ok().as_deref())
 }
 
+/// Keep API keys out of errors and logs. Reqwest includes the full request URL
+/// in transport errors; replace only the credential, retaining the other query
+/// parameters needed for diagnosis.
+fn redact_api_key(message: &str, suffix: &str) -> String {
+    if suffix.is_empty() {
+        return message.to_string();
+    }
+    message.replace(suffix.trim_start_matches('&'), "api_key=[redacted]")
+}
+
+async fn get_citation_json(url: &str) -> Result<serde_json::Value, ApiError> {
+    client::get_json(url).await.map_err(|err| match err {
+        ApiError::Network(message) => {
+            ApiError::Network(redact_api_key(&message, &env_api_key_suffix()))
+        }
+        other => other,
+    })
+}
+
 /// OpenAlex metadata source.
 #[derive(Debug, Clone, Default)]
 pub struct OpenAlexApi;
@@ -61,7 +80,7 @@ impl OpenAlexApi {
             env_mailto(),
             env_api_key_suffix()
         );
-        let value = client::get_json(&url).await?;
+        let value = get_citation_json(&url).await?;
         Ok(value
             .get("cited_by_count")
             .and_then(|v| v.as_i64())
@@ -91,7 +110,7 @@ impl OpenAlexApi {
             env_mailto(),
             env_api_key_suffix()
         );
-        let value = client::get_json(&url).await?;
+        let value = get_citation_json(&url).await?;
         Ok(parse_batch_citation_counts(&value))
     }
 }
@@ -292,6 +311,20 @@ mod tests {
     #[test]
     fn mailto_prefers_env_override() {
         assert_eq!(mailto(Some(" me@example.org ")), "me@example.org");
+    }
+
+    #[test]
+    fn network_errors_do_not_leak_openalex_api_keys() {
+        let suffix = api_key_query_suffix(Some("test secret/123"));
+        let message = format!(
+            "error sending request for url ({API_BASE}/doi:10.1/x?select=cited_by_count&mailto=me@example.org{suffix})"
+        );
+        let redacted = redact_api_key(&message, &suffix);
+        assert!(!redacted.contains("test%20secret%2F123"), "{redacted}");
+        assert!(redacted.contains("api_key=[redacted]"), "{redacted}");
+        assert!(redacted.contains("select=cited_by_count"), "{redacted}");
+        assert!(redacted.contains("mailto=me@example.org"), "{redacted}");
+        assert_eq!(redact_api_key(&message, ""), message);
     }
 
     #[test]
