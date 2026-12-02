@@ -81,7 +81,7 @@ export function CitationImportPopover({
 				align="end"
 				side="bottom"
 				sideOffset={4}
-				className="w-56 p-2"
+				className="w-[min(28rem,calc(100vw-2rem))] p-2"
 			>
 				<div className="space-y-2">
 					<p className="font-medium text-xs text-foreground">
@@ -91,18 +91,31 @@ export function CitationImportPopover({
 						<div className="space-y-0.5 p-1">
 							{folders.map((folder) => {
 								const active = folder === lastImportParentDir;
+								const lastSlash = folder.lastIndexOf("/");
+								const parent =
+									lastSlash === -1 ? "" : `${folder.slice(0, lastSlash)}/`;
+								const leaf =
+									lastSlash === -1 ? folder : folder.slice(lastSlash + 1);
 								return (
 									<button
 										key={folder}
 										type="button"
 										disabled={importing}
+										title={folder}
 										className={cn(
-											"flex w-full items-center gap-2 rounded px-2 py-1 text-left text-xs outline-none transition-colors hover:bg-accent focus-visible:ring-1 focus-visible:ring-ring focus-visible:ring-inset",
+											"flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-xs outline-none transition-colors hover:bg-accent focus-visible:ring-1 focus-visible:ring-ring focus-visible:ring-inset",
 											active && "bg-muted",
 										)}
 										onClick={() => select(folder)}
 									>
-										<span className="flex-1 truncate font-mono">{folder}</span>
+										<span className="flex min-w-0 flex-1 flex-col font-mono">
+											{parent ? (
+												<span className="truncate text-[10px] text-muted-foreground">
+													{parent}
+												</span>
+											) : null}
+											<span className="truncate">{leaf}</span>
+										</span>
 										{active ? (
 											<Check className="size-3 shrink-0 text-primary" />
 										) : null}
