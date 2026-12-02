@@ -417,9 +417,11 @@ export const PdfViewer = memo(function PdfViewer(props: PdfViewerProps) {
 		return (
 			<div id="agentero-pdf-host" className={hostClass}>
 				<PdfReadyMark ok={false} />
-				<p className="p-6 text-destructive text-sm">
-					{engineError.message || t("pdf.loadError")}
-				</p>
+				{props.renderLoadError?.(engineError.message) ?? (
+					<p className="p-6 text-destructive text-sm">
+						{engineError.message || t("pdf.loadError")}
+					</p>
+				)}
 			</div>
 		);
 	}
@@ -427,7 +429,7 @@ export const PdfViewer = memo(function PdfViewer(props: PdfViewerProps) {
 	if (engineLoading || !engine || !plugins) {
 		return (
 			<div id="agentero-pdf-host" className={hostClass}>
-				<PageSkeleton label={t("pdf.loading")} />
+				{props.loadingFallback ?? <PageSkeleton label={t("pdf.loading")} />}
 			</div>
 		);
 	}
@@ -451,14 +453,17 @@ export const PdfViewer = memo(function PdfViewer(props: PdfViewerProps) {
 							return (
 								<>
 									<PdfReadyMark ok={false} />
-									<p className="p-6 text-center text-destructive text-sm">
-										{t("pdf.loadError")}
-										{documentState.error ? `: ${documentState.error}` : null}
-									</p>
+									{props.renderLoadError?.(documentState.error ?? "") ?? (
+										<p className="p-6 text-center text-destructive text-sm">
+											{t("pdf.loadError")}
+											{documentState.error ? `: ${documentState.error}` : null}
+										</p>
+									)}
 								</>
 							);
 						}
 						if (!isLoaded) {
+							if (props.loadingFallback) return props.loadingFallback;
 							return isLoading ? (
 								<PageSkeleton label={t("pdf.loading")} />
 							) : (

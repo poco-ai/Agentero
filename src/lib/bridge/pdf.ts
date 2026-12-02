@@ -7,7 +7,12 @@ import {
 
 export const BRIDGE_READ_CHUNK_BYTES = 256 * 1024;
 
-const pendingPdfLoads = new Map<string, Promise<Blob>>();
+export type PdfTransferProgress = { loaded: number; total: number };
+
+type BridgePdfLoadOptions = {
+	signal?: AbortSignal;
+	onProgress?: (progress: PdfTransferProgress) => void;
+};
 
 type BridgeReadBytesResult = {
 	file: BridgeFileVersion;
@@ -22,21 +27,33 @@ function decodeBase64Url(value: string): Uint8Array {
 	return Uint8Array.from(binary, (character) => character.charCodeAt(0));
 }
 
-async function fetchBridgePaperPdf(paperPath: string): Promise<Blob> {
+/** Fetch a paper PDF over the paired Bridge, preferring the app-sandbox cache. */
+export async function loadBridgePaperPdf(
+	paperPath: string,
+	{ signal, onProgress }: BridgePdfLoadOptions = {},
+): Promise<Blob> {
+	signal?.throwIfAborted();
 	const file = await bridgeRpc<BridgeFileVersion>("bridge_paper_pdf_info", {
 		paperPath,
 	});
+	signal?.throwIfAborted();
 	const cached = await getCachedBridgeFile(file);
+	signal?.throwIfAborted();
 	if (cached) return cached;
+	if (file.size <= 0) throw new Error("The desktop PDF is empty");
 
 	const chunks: Uint8Array[] = [];
 	let offset = 0;
+	onProgress?.({ loaded: 0, total: file.size });
 	while (offset < file.size) {
+		signal?.throwIfAborted();
 		const result = await bridgeRpc<BridgeReadBytesResult>("bridge_read_bytes", {
 			path: file.path,
 			offset,
 			len: BRIDGE_READ_CHUNK_BYTES,
 		});
+		// An in-flight RPC cannot be withdrawn; stop before reporting or requesting another chunk.
+		signal?.throwIfAborted();
 		if (
 			result.offset !== offset ||
 			result.file.size !== file.size ||
@@ -46,26 +63,17 @@ async function fetchBridgePaperPdf(paperPath: string): Promise<Blob> {
 			throw new Error("The desktop PDF changed while it was being downloaded");
 		}
 		const chunk = decodeBase64Url(result.bytesB64);
-		if (chunk.byteLength === 0) {
-			throw new Error("The desktop PDF ended before the advertised size");
+		if (chunk.byteLength === 0 || offset + chunk.byteLength > file.size) {
+			throw new Error("The desktop PDF did not match the advertised size");
 		}
 		chunks.push(chunk);
 		offset += chunk.byteLength;
+		onProgress?.({ loaded: offset, total: file.size });
 	}
+	signal?.throwIfAborted();
 	const blob = new Blob(chunks, { type: "application/pdf" });
-	await putCachedBridgeFile(file, blob);
+	void putCachedBridgeFile(file, blob);
 	return blob;
-}
-
-/** Fetch a paper PDF over the paired Bridge, preferring the app-sandbox cache. */
-export function loadBridgePaperPdf(paperPath: string): Promise<Blob> {
-	const existing = pendingPdfLoads.get(paperPath);
-	if (existing) return existing;
-	const pending = fetchBridgePaperPdf(paperPath).finally(() => {
-		pendingPdfLoads.delete(paperPath);
-	});
-	pendingPdfLoads.set(paperPath, pending);
-	return pending;
 }
 
 export const bridgePdfTest = { decodeBase64Url };

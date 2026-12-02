@@ -6,6 +6,7 @@ import { useBridgeStatus } from "@/components/mobile/hooks/use-bridge-status";
 import { useMobileAgents } from "@/components/mobile/hooks/use-mobile-agents";
 import { useMobilePapers } from "@/components/mobile/hooks/use-mobile-papers";
 import { usePairOfferLinks } from "@/components/mobile/hooks/use-pair-offer-links";
+import { emptyLibraryFilters } from "@/components/mobile/library-filters";
 import { MobileAgentPage } from "@/components/mobile/mobile-agent-page";
 import {
 	EdgeSwipeBack,
@@ -30,6 +31,7 @@ export default function MobileApp() {
 	const { t } = useTranslation("mobile");
 	const [tab, setTab] = useState<MobileTab>("library");
 	const [libraryQuery, setLibraryQuery] = useState("");
+	const [libraryFilters, setLibraryFilters] = useState(emptyLibraryFilters);
 	const [sidebarOpen, setSidebarOpen] = useState(false);
 	const [pairingRequested, setPairingRequested] = useState(false);
 	const [pendingOffer, setPendingOffer] = useState<string | null>(null);
@@ -66,11 +68,17 @@ export default function MobileApp() {
 	}, []);
 	usePairOfferLinks(acceptPairOffer);
 
+	const clearLibraryFilters = useCallback(() => {
+		setLibraryQuery("");
+		setLibraryFilters(emptyLibraryFilters);
+	}, []);
+
 	useEffect(() => {
 		if (paired) return;
+		clearLibraryFilters();
 		setSelectedPaper(null);
 		setAgentSessionId(null);
-	}, [paired]);
+	}, [paired, clearLibraryFilters]);
 
 	const closeReader = useCallback(() => {
 		setSelectedPaper(null);
@@ -193,7 +201,11 @@ export default function MobileApp() {
 					{tab === "library" ? (
 						selectedPaper ? (
 							<EdgeSwipeBack onBack={closeReader}>
-								<MobileReaderPage paper={selectedPaper} mode={readerMode} />
+								<MobileReaderPage
+									key={selectedPaper.path || selectedPaper.id}
+									paper={selectedPaper}
+									mode={readerMode}
+								/>
 							</EdgeSwipeBack>
 						) : (
 							<MobileLibraryPage
@@ -202,6 +214,9 @@ export default function MobileApp() {
 								selected={selectedPaper}
 								onSelect={setSelectedPaper}
 								query={libraryQuery}
+								filters={libraryFilters}
+								onFiltersChange={setLibraryFilters}
+								onClear={clearLibraryFilters}
 							/>
 						)
 					) : null}

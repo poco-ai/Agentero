@@ -1,12 +1,24 @@
 import { LoaderCircle } from "lucide-react";
-import { lazy, Suspense, useEffect, useState } from "react";
+import {
+	lazy,
+	Suspense,
+	useEffect,
+	useState,
+	useSyncExternalStore,
+} from "react";
 import { useTranslation } from "react-i18next";
+import {
+	loadMobilePaperPdf,
+	type MobilePdfLoading,
+} from "@/components/mobile/mobile-paper-pdf";
 import type { MobileReaderMode } from "@/components/mobile/types";
+import { PaperTitle } from "@/components/paper/paper-title";
 import { Button } from "@/components/ui/button";
+import { PageSkeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
 import { bridgeRpc } from "@/lib/bridge/client";
-import { loadBridgePaperPdf } from "@/lib/bridge/pdf";
 import { paperRemoteAssetsFromMetadata } from "@/lib/paper";
+import { tagName } from "@/lib/paper/tags";
 import type { PaperMetadata } from "@/lib/paper/types";
 
 const MobilePdfViewer = lazy(() =>
@@ -14,6 +26,18 @@ const MobilePdfViewer = lazy(() =>
 		default: module.PdfViewer,
 	})),
 );
+
+// Match Tailwind's md breakpoint: wide screens show both panes, while narrow
+// screens unmount the hidden PDF pane and stop its current download.
+const WIDE_READER_QUERY = "(min-width: 48rem)";
+function subscribeToReaderWidth(onChange: () => void) {
+	const media = window.matchMedia(WIDE_READER_QUERY);
+	media.addEventListener("change", onChange);
+	return () => media.removeEventListener("change", onChange);
+}
+function isWideReader() {
+	return window.matchMedia(WIDE_READER_QUERY).matches;
+}
 
 export function MobileReaderPage({
 	paper,
@@ -25,164 +49,206 @@ export function MobileReaderPage({
 	const { t } = useTranslation("mobile");
 	const [notes, setNotes] = useState("");
 	const [saving, setSaving] = useState(false);
-	const [pdfSource, setPdfSource] = useState<string | null>(null);
-	const [pdfBytes, setPdfBytes] = useState<ArrayBuffer | null>(null);
-	const [pdfError, setPdfError] = useState<string | null>(null);
+	const wide = useSyncExternalStore(subscribeToReaderWidth, isWideReader);
+	const paperPath = paper.path;
+	const remoteUrl = paperRemoteAssetsFromMetadata(paper).pdfUrl;
 
 	useEffect(() => {
-		setNotes("");
-		setPdfSource(null);
-		setPdfBytes(null);
-		setPdfError(null);
+		if (!paperPath) return;
 		let active = true;
-		if (paper.path) {
-			void bridgeRpc<string>("vault_read_text", {
-				path: `${paper.path}/NOTES.md`,
-			})
-				.then((content) => active && setNotes(content))
-				.catch(() => undefined);
-		}
-
-		const remotePdf = paperRemoteAssetsFromMetadata(paper).pdfUrl;
-		const loadPdf = async () => {
-			if (remotePdf) {
-				try {
-					const response = await fetch(remotePdf, {
-						method: "HEAD",
-						redirect: "follow",
-					});
-					if (response.ok) {
-						if (active) setPdfSource(remotePdf);
-						return;
-					}
-				} catch {
-					// Fall back to the encrypted Bridge transfer below.
-				}
-			}
-
-			if (!paper.path) {
-				if (active) setPdfError(t("reader.pdfUnavailable"));
-				return;
-			}
-			try {
-				const blob = await loadBridgePaperPdf(paper.path);
-				const bytes = await blob.arrayBuffer();
-				if (active) setPdfBytes(bytes);
-			} catch (error) {
-				if (!active) return;
-				setPdfError(
-					error instanceof Error ? error.message : t("reader.pdfUnavailable"),
-				);
-			}
-		};
-		void loadPdf();
+		void bridgeRpc<string>("vault_read_text", {
+			path: `${paperPath}/NOTES.md`,
+		})
+			.then((content) => active && setNotes(content))
+			.catch(() => undefined);
 		return () => {
 			active = false;
 		};
-	}, [paper, t]);
+	}, [paperPath]);
 
 	const save = async () => {
-		if (!paper.path) return;
+		if (!paperPath) return;
 		setSaving(true);
 		try {
 			await bridgeRpc("vault_write_text", {
-				path: `${paper.path}/NOTES.md`,
+				path: `${paperPath}/NOTES.md`,
 				content: notes,
 			});
 		} finally {
 			setSaving(false);
 		}
 	};
-	const pdf = (
-		<MobilePdfPreview
-			source={pdfSource}
-			bytes={pdfBytes}
-			error={pdfError}
-			docId={`bridge:${paper.id}`}
-			paperPath={paper.path ?? null}
-		/>
-	);
-	const notesEditor = (
-		<div className="relative flex h-full min-h-0 flex-1 flex-col">
-			<div className="min-h-0 flex-1 overflow-y-auto pb-20">
-				<Textarea
-					value={notes}
-					onChange={(event) => setNotes(event.target.value)}
-					className="min-h-full w-full resize-none overflow-y-auto rounded-none border-0 p-4 font-mono text-base leading-6 shadow-none field-sizing-fixed focus-visible:ring-0 md:px-6 md:text-base"
-				/>
-			</div>
-			<footer className="pointer-events-none absolute inset-x-0 bottom-0 flex justify-end border-t bg-background/95 px-4 py-3 backdrop-blur md:px-6">
-				<Button
-					size="sm"
-					className="pointer-events-auto"
-					disabled={saving}
-					onClick={() => void save()}
-				>
-					{saving ? <LoaderCircle className="size-3.5 animate-spin" /> : null}
-					{saving ? t("reader.saving") : t("reader.save")}
-				</Button>
-			</footer>
-		</div>
-	);
 	return (
-		<section className="flex h-full min-h-0 flex-col">
-			<div className="h-full min-h-0 flex-1 md:hidden">
-				{mode === "pdf" ? pdf : notesEditor}
-			</div>
-			<div className="hidden min-h-0 flex-1 md:grid md:grid-cols-2 md:divide-x">
-				{pdf}
-				{notesEditor}
-			</div>
+		<section className="flex h-full min-h-0 flex-col md:grid md:grid-cols-2 md:divide-x">
+			{(wide || mode === "pdf") && (
+				<MobilePdfPreview
+					key={paperPath || paper.id}
+					paper={paper}
+					remoteUrl={remoteUrl}
+				/>
+			)}
+			{(wide || mode === "notes") && (
+				<div className="relative flex h-full min-h-0 flex-1 flex-col">
+					<div className="min-h-0 flex-1 overflow-y-auto pb-20">
+						<Textarea
+							value={notes}
+							onChange={(event) => setNotes(event.target.value)}
+							className="min-h-full w-full resize-none overflow-y-auto rounded-none border-0 p-4 font-mono text-base leading-6 shadow-none field-sizing-fixed focus-visible:ring-0 md:px-6 md:text-base"
+						/>
+					</div>
+					<footer className="pointer-events-none absolute inset-x-0 bottom-0 flex justify-end border-t bg-background/95 px-4 py-3 backdrop-blur md:px-6">
+						<Button
+							size="sm"
+							className="pointer-events-auto"
+							disabled={saving}
+							onClick={() => void save()}
+						>
+							{saving ? (
+								<LoaderCircle className="size-3.5 animate-spin" />
+							) : null}
+							{saving ? t("reader.saving") : t("reader.save")}
+						</Button>
+					</footer>
+				</div>
+			)}
 		</section>
 	);
 }
 
+type PdfPreviewState =
+	| { kind: "loading"; loading: MobilePdfLoading }
+	| { kind: "ready"; bytes: ArrayBuffer }
+	| { kind: "error"; detail?: string };
+
+const checkingCache: PdfPreviewState = {
+	kind: "loading",
+	loading: { phase: "cache" },
+};
+
 function MobilePdfPreview({
-	source,
-	bytes,
-	error,
-	docId,
-	paperPath,
+	paper,
+	remoteUrl,
 }: {
-	source: string | null;
-	bytes: ArrayBuffer | null;
-	error: string | null;
-	docId: string;
-	paperPath: string | null;
+	paper: PaperMetadata;
+	remoteUrl: string | null;
 }) {
 	const { t } = useTranslation("mobile");
-	if (error) {
-		return (
-			<div className="grid h-full place-items-center p-6 text-center text-muted-foreground text-sm">
-				{error || t("reader.pdfUnavailable")}
-			</div>
-		);
-	}
-	if (!source && !bytes) {
-		return (
-			<div className="grid h-full place-items-center gap-2 text-muted-foreground text-sm">
-				<LoaderCircle className="size-5 animate-spin" />
-				{t("reader.loadingPdf")}
-			</div>
-		);
-	}
-	return (
-		<div className="h-full min-h-0">
-			<Suspense
-				fallback={
-					<div className="grid h-full place-items-center">
-						<LoaderCircle className="size-5 animate-spin text-muted-foreground" />
-					</div>
+	const [state, setState] = useState<PdfPreviewState>(checkingCache);
+	const [attempt, setAttempt] = useState(0);
+	const path = paper.path;
+	useEffect(() => {
+		const controller = new AbortController();
+		const { signal } = controller;
+		void loadMobilePaperPdf({
+			remoteUrl,
+			paperPath: path,
+			signal,
+			onLoading: (loading) => {
+				if (!signal.aborted) setState({ kind: "loading", loading });
+			},
+			refreshRemote: attempt > 0,
+		})
+			.then((bytes) => {
+				if (!signal.aborted) {
+					setState(bytes ? { kind: "ready", bytes } : { kind: "error" });
 				}
+			})
+			.catch((error: unknown) => {
+				if (!signal.aborted) {
+					setState({
+						kind: "error",
+						detail: error instanceof Error ? error.message : undefined,
+					});
+				}
+			});
+		return () => controller.abort();
+	}, [attempt, path, remoteUrl]);
+
+	const renderError = (detail?: string) => (
+		<div className="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center text-sm">
+			<div role="alert">
+				<p className="font-medium">{t("reader.pdfUnavailable")}</p>
+				{detail && (
+					<p className="mt-1 break-words text-muted-foreground">{detail}</p>
+				)}
+			</div>
+			<Button
+				type="button"
+				variant="outline"
+				className="h-11"
+				onClick={() => {
+					setState(checkingCache);
+					setAttempt((current) => current + 1);
+				}}
 			>
-				<MobilePdfViewer
-					source={source}
-					sourceBytes={bytes}
-					docId={docId}
-					paperRelPath={paperPath}
-					className="h-full"
-				/>
-			</Suspense>
+				{t("reader.retryPdf")}
+			</Button>
+		</div>
+	);
+	const rendering = <MobilePdfSkeleton loading={{ phase: "render" }} />;
+	return (
+		<div className="flex min-h-0 min-w-0 flex-1 flex-col">
+			<header className="shrink-0 space-y-1 border-b px-8 py-3 text-sm">
+				<h2 className="line-clamp-2 font-medium text-base">
+					<PaperTitle text={paper.title} />
+				</h2>
+				<p className="line-clamp-2 text-muted-foreground">
+					{[paper.authors.join(", "), paper.year].filter(Boolean).join(" · ")}
+				</p>
+				{paper.tags.length > 0 && (
+					<p className="truncate text-muted-foreground">
+						{paper.tags.map(tagName).join(" · ")}
+					</p>
+				)}
+				{paper.abstract && (
+					<p className="line-clamp-2 text-muted-foreground">{paper.abstract}</p>
+				)}
+			</header>
+			<div className="flex min-h-0 flex-1 flex-col">
+				{state.kind === "loading" ? (
+					<MobilePdfSkeleton loading={state.loading} />
+				) : state.kind === "error" ? (
+					renderError(state.detail)
+				) : (
+					<Suspense fallback={rendering}>
+						<MobilePdfViewer
+							source={null}
+							sourceBytes={state.bytes}
+							docId={`bridge:${paper.id}`}
+							paperRelPath={path || null}
+							className="h-full"
+							loadingFallback={rendering}
+							renderLoadError={renderError}
+						/>
+					</Suspense>
+				)}
+			</div>
+		</div>
+	);
+}
+
+function MobilePdfSkeleton({ loading }: { loading: MobilePdfLoading }) {
+	const { t } = useTranslation("mobile");
+	const label = t(`reader.pdfLoading.${loading.phase}`);
+	return (
+		<div className="flex min-h-0 flex-1 flex-col bg-muted/40">
+			<div className="flex shrink-0 flex-wrap items-center justify-center gap-2 px-8 pt-3 text-muted-foreground text-sm">
+				<span role="status">{label}</span>
+				{loading.phase === "bridge" && (
+					<>
+						<progress
+							aria-label={label}
+							max={loading.total}
+							value={loading.loaded}
+							className="h-2 w-24 accent-primary"
+						/>
+						<span aria-hidden="true">
+							{Math.floor((loading.loaded / loading.total) * 100)}%
+						</span>
+					</>
+				)}
+			</div>
+			<PageSkeleton />
 		</div>
 	);
 }

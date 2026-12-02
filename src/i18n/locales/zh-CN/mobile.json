@@ -28,15 +28,32 @@
 	"library": {
 		"search": "搜索论文",
 		"loading": "正在加载论文…",
-		"empty": "暂无论文"
+		"empty": "暂无论文",
+		"folder": "文件夹",
+		"rootFolder": "论文库根目录",
+		"tag": "标签",
+		"year": "年份",
+		"author": "作者",
+		"readStatus": "阅读状态",
+		"read": "已读",
+		"unread": "未读",
+		"resultCount_other": "{{count}} 篇论文",
+		"noMatches": "没有符合搜索和筛选条件的论文。",
+		"clearFilters": "清除筛选"
 	},
 	"reader": {
 		"title": "笔记",
 		"back": "返回论文库",
 		"pdf": "PDF",
 		"notes": "笔记",
-		"loadingPdf": "正在加载 PDF…",
-		"pdfUnavailable": "桌面端没有可用的论文 PDF。",
+		"pdfLoading": {
+			"cache": "正在查找 PDF 缓存…",
+			"remote": "正在下载 PDF…",
+			"bridge": "正在从桌面端下载…",
+			"render": "正在打开第一页…"
+		},
+		"pdfUnavailable": "无法打开 PDF。",
+		"retryPdf": "重试",
 		"empty": "选择一篇论文",
 		"save": "保存笔记",
 		"saving": "保存中…"
