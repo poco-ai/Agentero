@@ -39,6 +39,7 @@ import {
 	runOnce,
 	takeModelPickForce,
 } from "@/lib/agent";
+import { agentRolesStore } from "@/lib/agent/agent-roles";
 import {
 	type AgentTurnRequest,
 	isActiveTabRunning,
@@ -400,13 +401,20 @@ export function useAgentSend({
 			: sessionHistoryRef.current.find(
 					(item) => item.id === activeTabRef.current,
 				);
-		const providerContinueId = forceNewSession
-			? null
-			: activeConversationRef.current?.trim() ||
-				activeHistory?.providerSessionId?.trim() ||
-				null;
+		const sameAgent =
+			!activeHistory ||
+			!options?.agentId ||
+			activeHistory.agentId === options.agentId;
+		const providerContinueId =
+			forceNewSession || !sameAgent
+				? null
+				: activeConversationRef.current?.trim() ||
+					activeHistory?.providerSessionId?.trim() ||
+					null;
 		const resumeAllowed =
-			Boolean(providerContinueId) && activeHistory?.resumeable !== false;
+			sameAgent &&
+			Boolean(providerContinueId) &&
+			activeHistory?.resumeable !== false;
 		// Prefer explicit baseLines (external turn handler) — React `lines`
 		// can still be the previous panel session when setLines([]) has not
 		// flushed (Cmd+Enter inheritance bug).
@@ -470,6 +478,22 @@ export function useAgentSend({
 		// retried turn still forces the set instead of deduping against the
 		// adapter's possibly-wrong current (#1087).
 		const forceModel = takeModelPickForce(turn.agentId, turn.modelId);
+		const settings = loadSettings();
+		const roleState = agentRolesStore.getState();
+		const activeRoleKey = activeTabRef.current || "draft";
+		const activeRoleId =
+			roleState.activeRoleBySession[activeRoleKey] ??
+			roleState.activeRoleBySession.draft ??
+			null;
+		const activeRole = activeRoleId
+			? roleState.roles.find((r) => r.id === activeRoleId)
+			: null;
+		const mergedPersonalPrompt = [
+			settings.agentPersonalPrompt?.trim(),
+			activeRole?.instructions?.trim(),
+		]
+			.filter(Boolean)
+			.join("\n\n");
 		try {
 			return await runOnce({
 				agentId: turn.agentId,
@@ -496,7 +520,8 @@ export function useAgentSend({
 				preferHighestReasoningEffort: turn.preferredEffort === null,
 				fastMode: fastAvailable ? fastEnabled : undefined,
 				skillIds: turn.skillIds,
-				permissionMode: loadSettings().agentPermissionMode,
+				permissionMode: settings.agentPermissionMode,
+				personalPrompt: mergedPersonalPrompt || undefined,
 				context: turn.context ?? undefined,
 				resumeTranscript: turn.resumeTranscript,
 			});

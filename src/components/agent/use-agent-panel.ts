@@ -685,7 +685,10 @@ export function useAgentPanel({
 		vaultPath,
 	]);
 
-	const selectAgent = async (opt: AgentOption) => {
+	const selectAgent = async (
+		opt: AgentOption,
+		selectOpts?: { preserveConversation?: boolean },
+	) => {
 		if (
 			!isTauri() ||
 			switchingRef.current ||
@@ -707,16 +710,43 @@ export function useAgentPanel({
 			} else {
 				return;
 			}
-			resetSessionContext();
+			const currentTab = activeTabRef.current;
+			const currentSession = sessionHistoryRef.current.find(
+				(item) => item.id === currentTab,
+			);
+			const shouldPreserve =
+				Boolean(selectOpts?.preserveConversation) &&
+				Boolean(currentSession && currentSession.lines.length > 0);
+
 			selectedAgentIdRef.current = agentId;
 			activeConversationRef.current = null;
-			activateComposerSession("draft");
-			activeTabRef.current = "draft";
-			setActiveTabId("draft");
-			setHydratingSessionId(null);
-			setLines([]);
-			setSessionHistory([]);
-			clearMessageQueue();
+			if (shouldPreserve && currentSession) {
+				// Seamless cross-agent handoff: retain visible transcript and drop
+				// the previous harness's providerSessionId so the next turn injects
+				// prior context cleanly into the newly selected harness.
+				setSessionHistory((prev) =>
+					prev.map((item) =>
+						item.id === currentSession.id
+							? {
+									...item,
+									agentId: agentId as string,
+									agentName: opt.name,
+									providerSessionId: null,
+									resumeable: false,
+								}
+							: item,
+					),
+				);
+			} else {
+				resetSessionContext();
+				activateComposerSession("draft");
+				activeTabRef.current = "draft";
+				setActiveTabId("draft");
+				setHydratingSessionId(null);
+				setLines([]);
+				setSessionHistory([]);
+				clearMessageQueue();
+			}
 			setSelectedAgentId(agentId);
 			await refresh({ forceCatalog: true });
 		} catch (e) {

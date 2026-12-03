@@ -291,5 +291,120 @@
 		"noAgent": "没有可用的 Agent。请在 设置 → Agent 中配置。",
 		"sessionUnavailable": "无法恢复该 Agent 会话。如有已保存的回答，会一并展示。",
 		"sessionEmpty": "该会话没有可回放的消息。"
+	},
+	"telemetry": {
+		"title": "会话用量",
+		"context": "上下文",
+		"speed": "生成速度",
+		"elapsed": "总耗时",
+		"llmVsTool": "模型 / 工具",
+		"ttft": "首字延迟",
+		"cost": "费用",
+		"tokens": "Token 统计",
+		"scopeSession": "本会话",
+		"scopeLast": "上一轮",
+		"input": "输入",
+		"output": "输出",
+		"reasoning": "思考",
+		"cacheRead": "缓存读取",
+		"cacheWrite": "缓存写入",
+		"cacheHit": "缓存命中",
+		"prev": "上轮",
+		"segmentUser": "用户",
+		"segmentAssistant": "助手",
+		"segmentTools": "工具"
+	},
+	"roles": {
+		"sectionTitle": "角色分配",
+		"createTitle": "新建角色",
+		"editTitle": "编辑角色",
+		"namePlaceholder": "角色名称（如：论文写作、代码）",
+		"bindAgent": "绑定 Agent",
+		"autoAgent": "自动匹配",
+		"instructionsPlaceholder": "激活该角色时附加的指令…",
+		"save": "保存",
+		"clear": "取消角色",
+		"favorite": "收藏",
+		"shortcutHint": "Tab 快速切换",
+		"activated": "已切换角色：{{role}}（{{agent}}）"
+	},
+	"subagents": {
+		"title": "子 Agent",
+		"badge": "子 Agent",
+		"task": "子任务",
+		"background": "后台",
+		"prompt": "任务说明",
+		"report": "执行结果",
+		"openSession": "查看子会话",
+		"returnParent": "父会话",
+		"toggleTree": "侧栏显示子 Agent"
+	},
+	"fork": {
+		"action": "Fork 会话",
+		"fromUser": "分支编辑",
+		"fromAssistant": "从此轮 Fork",
+		"badge": "Fork",
+		"forkedBadge": "分支会话",
+		"created": "已创建分支会话",
+		"createdNative": "已原生 Fork 会话"
+	},
+	"archive": {
+		"title": "已归档",
+		"action": "归档",
+		"restore": "恢复",
+		"badge": "已归档",
+		"archived": "会话已归档",
+		"restored": "会话已恢复",
+		"undo": "撤销",
+		"empty": "暂无归档会话。"
+	},
+	"sessionMenu": {
+		"more": "更多操作",
+		"pin": "置顶",
+		"unpin": "取消置顶",
+		"copyMarkdown": "复制 Markdown",
+		"copyId": "复制会话 ID"
+	},
+	"selection": {
+		"selectMessages": "多选消息",
+		"selectAll": "全选",
+		"count": "已选 {{count}} 条",
+		"copyMarkdown": "复制 Markdown"
+	},
+	"saveNote": {
+		"title": "保存到笔记",
+		"action": "保存到笔记",
+		"messageAction": "保存到笔记",
+		"modeNew": "新建笔记",
+		"modeAppend": "追加到已有笔记",
+		"fileName": "文件名",
+		"folder": "保存目录",
+		"sectionHeading": "小节标题",
+		"searchNotes": "搜索笔记…",
+		"noNotes": "没有匹配的笔记。",
+		"includeReasoning": "包含思考过程",
+		"openAfterSave": "保存后打开",
+		"confirm": "保存",
+		"saved": "已保存到 {{path}}",
+		"open": "打开",
+		"failed": "保存笔记失败。"
+	},
+	"sidebar": {
+		"searchPlaceholder": "搜索会话…",
+		"noSearchResults": "没有匹配的会话。",
+		"pinned": "已置顶",
+		"groupByProject": "按知识库分组",
+		"groupByTime": "按时间分组",
+		"groupByAgent": "按 Agent 分组",
+		"newFolder": "新建分组",
+		"folderNamePlaceholder": "分组名称…",
+		"moveToFolder": "移至分组",
+		"removeFromFolder": "移出分组",
+		"time": {
+			"today": "今天",
+			"yesterday": "昨天",
+			"week": "近 7 天",
+			"earlier": "更早"
+		}
 	}
 }
