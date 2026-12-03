@@ -186,6 +186,31 @@ export async function loadAnnotationItems(
 	}
 }
 
+/**
+ * Read annotations from either location without migrating the legacy paper-root
+ * copy. Completion and embed rendering use this; the viewer's import path keeps
+ * `loadAnnotationItems` so the one-time migration still happens there.
+ */
+export async function readAnnotationItems(
+	paperAbsPath: string,
+): Promise<AnnotationTransferItem[]> {
+	if (!paperAbsPath) return [];
+	if (!isTauri()) {
+		return dedupeAnnotationItems(memoryStore.get(paperAbsPath) ?? []);
+	}
+	for (const path of [
+		annotationsPath(paperAbsPath),
+		legacyAnnotationsPath(paperAbsPath),
+	]) {
+		try {
+			return parseAnnotationItems(await readVaultFile(path));
+		} catch {
+			// Missing or unreadable here: try the next location.
+		}
+	}
+	return [];
+}
+
 export async function saveAnnotationItems(
 	paperAbsPath: string,
 	items: AnnotationTransferItem[],

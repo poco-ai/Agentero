@@ -427,6 +427,13 @@ export async function listPdfVisualTraces(
 	return reconcileOrphanRunningVisualTraces(paperAbsPath, traces);
 }
 
+/**
+ * List marks as stored, without reconciling orphaned `running` pins. Completion
+ * and embed rendering must not write to the vault; the PDF marks panel owns
+ * reconciliation.
+ */
+export const readPdfVisualTraces = store.list;
+
 export const readPdfVisualTrace = store.read;
 
 export async function writePdfVisualTrace(

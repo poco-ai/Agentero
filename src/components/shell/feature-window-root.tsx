@@ -44,7 +44,7 @@ import { toSafeDisposer } from "@/lib/core/tauri-events";
 import { isLibraryVirtualPath, isTrashVirtualPath } from "@/lib/paper/api";
 import { paperDirFromPath } from "@/lib/paper/detect";
 import { refreshLibrary } from "@/lib/paper/library-store";
-import { listPdfVisualTraces } from "@/lib/pdf/agent-trace/io";
+import { readPdfVisualTraces } from "@/lib/pdf/agent-trace/io";
 import { tracePreview } from "@/lib/pdf/agent-trace/schema";
 import {
 	loadPdfVisualTraceThumbnails,
@@ -185,7 +185,7 @@ function FeatureAnnotations({
 			const [summaries, asks, visuals] = await Promise.all([
 				listPaperAnnotationSummaries(paperAbs),
 				listPdfAskThreads(paperAbs),
-				listPdfVisualTraces(paperAbs),
+				readPdfVisualTraces(paperAbs),
 			]);
 			if (cancelled) return;
 			setDiskSummaries(summaries);

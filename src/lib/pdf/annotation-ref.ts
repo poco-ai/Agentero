@@ -14,7 +14,7 @@
 import type { PdfAnnotationObject } from "@embedpdf/models";
 import { paperDirFromPath } from "@/lib/paper/detect";
 import { loadPdfVisualTraceImage } from "@/lib/pdf/agent-trace/image";
-import { listPdfVisualTraces } from "@/lib/pdf/agent-trace/io";
+import { readPdfVisualTraces } from "@/lib/pdf/agent-trace/io";
 import {
 	parsePdfVisualSessionTrace,
 	traceMessagesForEmbed,
@@ -28,7 +28,7 @@ import {
 	highlightQuoteOf,
 	highlightViewFromObject,
 	isTextMarkupObject,
-	loadAnnotationItems,
+	readAnnotationItems,
 	textMarkupKindOf,
 } from "@/lib/pdf/highlight/annotation-store";
 import type { HighlightColor } from "@/lib/pdf/highlight/palette";
@@ -215,7 +215,7 @@ export async function lookupHighlightColor(
 ): Promise<HighlightColor | null> {
 	if (!paperAbsPath) return null;
 	if (!query.id && !query.quote?.trim()) return null;
-	const items = await loadAnnotationItems(paperAbsPath);
+	const items = await readAnnotationItems(paperAbsPath);
 	return highlightColorFromItems(items, query);
 }
 
@@ -227,7 +227,7 @@ export async function lookupAnnotationRef(
 ): Promise<AnnotationRef | null> {
 	if (!paperAbsPath || !id) return null;
 
-	const items = await loadAnnotationItems(paperAbsPath);
+	const items = await readAnnotationItems(paperAbsPath);
 	for (const item of items) {
 		const annotation = (item as { annotation?: unknown }).annotation;
 		if (!annotation || typeof annotation !== "object") continue;
@@ -449,7 +449,7 @@ export async function listPaperAnnotationSummaries(
 ): Promise<PaperAnnotationSummary[]> {
 	if (!paperAbsPath) return [];
 	const out: PaperAnnotationSummary[] = [];
-	const items = await loadAnnotationItems(paperAbsPath);
+	const items = await readAnnotationItems(paperAbsPath);
 	for (const item of items) {
 		const annotation = (item as { annotation?: unknown }).annotation;
 		if (!annotation || typeof annotation !== "object") continue;
@@ -472,7 +472,7 @@ export async function listPaperAnnotationSummaries(
 			preview: truncateAnnotationPreview(snippet) || view.id,
 		});
 	}
-	const traces = await listPdfVisualTraces(paperAbsPath);
+	const traces = await readPdfVisualTraces(paperAbsPath);
 	for (const trace of traces) {
 		const snippet = annotationSnippet({ comment: trace.comment });
 		out.push({
