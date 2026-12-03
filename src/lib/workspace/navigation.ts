@@ -1626,6 +1626,7 @@ export async function syncRenamedPaperTabs(
 				paperMeta: res.paperMeta ?? tab.paperMeta,
 				pdfUrl: res.pdfUrl ?? tab.pdfUrl,
 				pdfBytes: res.pdfBytes ?? tab.pdfBytes,
+				sourcePdfKey: res.sourcePdfKey ?? tab.sourcePdfKey,
 				notesPath,
 			});
 		} else if (tabPath === notesKey) {

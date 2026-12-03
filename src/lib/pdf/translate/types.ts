@@ -20,6 +20,8 @@ export type PdfTranslateRecord = {
 	id: string;
 	/** Vault-relative paper folder when known; else absolute hint */
 	paperPath: string;
+	/** Paper-relative PDF path or MAIN_PDF_KEY. Legacy records belong to the main PDF. */
+	sourcePdfKey?: string;
 	createdAt: string;
 	/** Last update (result stream / complete) */
 	updatedAt?: string;

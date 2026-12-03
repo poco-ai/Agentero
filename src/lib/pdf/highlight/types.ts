@@ -4,6 +4,7 @@ import type {
 	PdfHighlightAnnoObject,
 	PdfUnderlineAnnoObject,
 } from "@embedpdf/models";
+import type { HighlightColor } from "@/lib/pdf/highlight/palette";
 
 export type PdfHighlightRect = {
 	/** 0–1 relative to page box */
@@ -50,4 +51,22 @@ export type PdfHighlight = {
 	 * stay in `rects`.
 	 */
 	translatedRects?: PdfHighlightRect[];
+};
+
+/** App-specific metadata round-tripped through the annotation `custom` field. */
+export type HighlightCustom = {
+	app?: string;
+	paletteKey?: HighlightColor;
+	quote?: string;
+	/**
+	 * Paper-relative PDF path or MAIN_PDF_KEY. Legacy annotations without this
+	 * field belong to the main PDF. Sidecar `annotations.json` is paper-level,
+	 * so the viewer only imports/paints the entries for the opened PDF.
+	 */
+	sourcePdfKey?: string;
+	/**
+	 * Page-fraction boxes of the translated selection on this annotation's
+	 * page. Absent for a highlight made on the English text layer.
+	 */
+	translatedRects?: PdfHighlight["translatedRects"];
 };

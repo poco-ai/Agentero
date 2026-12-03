@@ -157,10 +157,10 @@ function annotationDisplayAlias(
 
 /**
  * Build annotation candidates for `@` completion.
- * Prefer the PDF tab store when the paper body is open; always fall back to
- * disk marks so NOTES-focused editing still lists ids.
+ * Prefer the PDF tab store for each annotation kind and read disk marks for
+ * any kind missing from the store.
  */
-async function buildAnnotationCandidates(
+export async function buildAnnotationCandidates(
 	query: string,
 	target: string,
 	paperAbs: string | null,
@@ -177,40 +177,40 @@ async function buildAnnotationCandidates(
 		: [];
 	const out: WikiSearchCandidate[] = [];
 
-	if (storeHighlights.length || storeVisuals.length) {
-		for (const h of storeHighlights) {
-			const alias = annotationDisplayAlias(h.comment, h.quote);
-			const preview = alias || h.id;
-			if (!filterAnnotationQuery(query, preview, h.id)) continue;
-			out.push({
-				kind: "annotation",
-				path: pathHint,
-				insertText: target ? `${target}@${h.id}` : `@${h.id}`,
-				label: preview,
-				detail: `p.${h.page} · highlight`,
-				alias,
-				fragment: { kind: "annotation", id: h.id },
-			});
-		}
-		for (const v of storeVisuals) {
-			const alias = annotationDisplayAlias(v.comment, null);
-			const preview = alias || v.id;
-			if (!filterAnnotationQuery(query, preview, v.id)) continue;
-			out.push({
-				kind: "annotation",
-				path: pathHint,
-				insertText: target ? `${target}@${v.id}` : `@${v.id}`,
-				label: preview,
-				detail: `p.${v.page} · visual`,
-				alias,
-				fragment: { kind: "annotation", id: v.id },
-			});
-		}
-		return out;
+	for (const h of storeHighlights) {
+		const alias = annotationDisplayAlias(h.comment, h.quote);
+		const preview = alias || h.id;
+		if (!filterAnnotationQuery(query, preview, h.id)) continue;
+		out.push({
+			kind: "annotation",
+			path: pathHint,
+			insertText: target ? `${target}@${h.id}` : `@${h.id}`,
+			label: preview,
+			detail: `p.${h.page} · highlight`,
+			alias,
+			fragment: { kind: "annotation", id: h.id },
+		});
 	}
+	for (const v of storeVisuals) {
+		const alias = annotationDisplayAlias(v.comment, null);
+		const preview = alias || v.id;
+		if (!filterAnnotationQuery(query, preview, v.id)) continue;
+		out.push({
+			kind: "annotation",
+			path: pathHint,
+			insertText: target ? `${target}@${v.id}` : `@${v.id}`,
+			label: preview,
+			detail: `p.${v.page} · visual`,
+			alias,
+			fragment: { kind: "annotation", id: v.id },
+		});
+	}
+	if (storeHighlights.length && storeVisuals.length) return out;
 
 	const summaries = await listPaperAnnotationSummaries(paperAbs);
 	for (const s of summaries) {
+		const isVisual = s.kind === "visual" || s.kind === "agent-trace";
+		if (isVisual ? storeVisuals.length : storeHighlights.length) continue;
 		const alias = annotationDisplayAlias(s.comment, s.quote);
 		const preview = alias || s.preview || s.id;
 		if (!filterAnnotationQuery(query, preview, s.id)) continue;
@@ -219,7 +219,7 @@ async function buildAnnotationCandidates(
 			path: pathHint,
 			insertText: target ? `${target}@${s.id}` : `@${s.id}`,
 			label: preview,
-			detail: `p.${s.page} · ${s.kind === "visual" || s.kind === "agent-trace" ? "visual" : "highlight"}`,
+			detail: `p.${s.page} · ${isVisual ? "visual" : "highlight"}`,
 			alias,
 			fragment: { kind: "annotation", id: s.id },
 		});

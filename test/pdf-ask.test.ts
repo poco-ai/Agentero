@@ -55,6 +55,32 @@ describe("pdf-ask schema", () => {
 		expect(pin.x).toBeGreaterThan(0.3);
 	});
 
+	it("round-trips the source PDF key from both Ask constructors", () => {
+		const paperPath = "papers/x";
+		const sourcePdfKey = "attachments/supp.pdf";
+		const rects = [{ x: 0.1, y: 0.2, w: 0.3, h: 0.05 }];
+		const threads = [
+			createEmptyThread({
+				paperPath,
+				sourcePdfKey,
+				anchor: { page: 2, rects, trigger: "selection" },
+			}),
+			createAskThreadFromAgentSelection({
+				paperPath,
+				sourcePdfKey,
+				page: 2,
+				rects,
+				quote: "selected text",
+				userContent: "What does this mean?",
+			}),
+		];
+		for (const thread of threads) {
+			expect(
+				parsePdfAskThread(JSON.parse(JSON.stringify(thread)))?.sourcePdfKey,
+			).toBe(sourcePdfKey);
+		}
+	});
+
 	it("uses empty fallback title when no messages", () => {
 		const t = createEmptyThread({
 			paperPath: "papers/x",

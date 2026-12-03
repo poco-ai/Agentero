@@ -30,7 +30,7 @@ import {
 	subscribeAnnotationPeer,
 } from "@/lib/pdf/highlight/annotation-sync";
 
-async function viewer(id: string) {
+async function viewer(id: string, sourcePdfKey?: string) {
 	const registry = new PluginRegistry({
 		getAllAnnotations: () => PdfTaskHelper.resolve({}),
 	} as unknown as PdfEngine);
@@ -52,16 +52,22 @@ async function viewer(id: string) {
 		.forDocument(id);
 	if (!scope) throw new Error("Annotation scope missing");
 	let receiving = false;
-	const offPeer = subscribeAnnotationPeer("/vault/papers/sync", id, (event) => {
-		receiving = true;
-		try {
-			applyAnnotationMutation(scope, event);
-		} finally {
-			receiving = false;
-		}
-	});
+	const offPeer = subscribeAnnotationPeer(
+		"/vault/papers/sync",
+		id,
+		(event) => {
+			receiving = true;
+			try {
+				applyAnnotationMutation(scope, event);
+			} finally {
+				receiving = false;
+			}
+		},
+		sourcePdfKey,
+	);
 	const offEvent = scope.onAnnotationEvent((event) => {
-		if (!receiving) publishAnnotationMutation("/vault/papers/sync", event);
+		if (!receiving)
+			publishAnnotationMutation("/vault/papers/sync", event, sourcePdfKey);
 	});
 	return {
 		scope,
@@ -142,4 +148,18 @@ it("serializes snapshot exports and continues after a failed write", async () =>
 	await failed;
 	await second;
 	expect(order).toEqual(["first", "second"]);
+});
+
+it("does not mirror annotations between the main and a supplement PDF", async () => {
+	const main = await viewer("main", "main");
+	const supplement = await viewer("supplement", "attachments/supp.pdf");
+	try {
+		main.scope.createAnnotation(0, highlight("main-h"));
+		supplement.scope.createAnnotation(0, highlight("supp-h"));
+		expect(live(main.scope).map((item) => item.id)).toEqual(["main-h"]);
+		expect(live(supplement.scope).map((item) => item.id)).toEqual(["supp-h"]);
+	} finally {
+		await main.dispose();
+		await supplement.dispose();
+	}
 });

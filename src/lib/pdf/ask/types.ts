@@ -1,5 +1,9 @@
 /** PDF selection-ask thread model. */
 
+import { MAIN_PDF_KEY } from "@/lib/pdf/source-pdf";
+
+export const MAIN_ASK_PDF_KEY = MAIN_PDF_KEY;
+
 export type PdfAskTrigger = "selection" | "dblclick" | "dwell" | "region";
 
 export type PdfAskVisualKind = "formula" | "figure";
@@ -49,6 +53,8 @@ export type PdfAskThread = {
 	id: string;
 	/** Vault-relative paper folder when known; else absolute hint */
 	paperPath: string;
+	/** Paper-relative PDF path or MAIN_ASK_PDF_KEY. Legacy threads belong to the main PDF. */
+	sourcePdfKey?: string;
 	createdAt: string;
 	updatedAt: string;
 	status: PdfAskStatus;

@@ -380,7 +380,13 @@ export function refreshPdfTab(
 			viewerModeSpec(t.mode).resource === "pdf" &&
 			!t.texCompiling
 		) {
-			return { ...t, pdfBytes: bytes, loaded: true };
+			return {
+				...t,
+				pdfBytes: bytes,
+				sourcePdfKey: t.requestedPdfKey ?? t.sourcePdfKey,
+				requestedPdfKey: undefined,
+				loaded: true,
+			};
 		}
 		return t;
 	});

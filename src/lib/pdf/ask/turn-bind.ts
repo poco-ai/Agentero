@@ -43,6 +43,7 @@ export async function bindAskThreadsForTurn({
 		try {
 			const thread = createAskThreadFromAgentSelection({
 				paperPath: sel.sourcePath || sel.paperAbsPath,
+				sourcePdfKey: sel.sourcePdfKey,
 				page: sel.page,
 				rects: sel.rects,
 				quote: sel.text,

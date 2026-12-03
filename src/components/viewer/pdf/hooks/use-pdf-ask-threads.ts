@@ -67,6 +67,7 @@ import type { ActiveSelectionCard } from "@/lib/pdf/selection";
 export type UsePdfAskThreadsOptions = {
 	/** Sidecar root for `marks/<id>.json` (null for loose PDFs — nothing persists). */
 	paperAbsPath: string | null;
+	sourcePdfKey?: string;
 	/** Vault-relative provenance stamped into new threads. */
 	paperRelPath: string | null;
 	/** Vault root passed to the Agent run as its cwd. */
@@ -119,6 +120,7 @@ export type PdfAskThreads = {
 
 export function usePdfAskThreads({
 	paperAbsPath,
+	sourcePdfKey,
 	paperRelPath,
 	vaultPath,
 	captureRegion,
@@ -224,7 +226,7 @@ export function usePdfAskThreads({
 	const createThreadFromAnchor = useCallback(
 		(anchor: PdfAskAnchor) => {
 			const paperPath = paperRelPath || paperAbsPath || "paper";
-			const thread = createEmptyThread({ paperPath, anchor });
+			const thread = createEmptyThread({ paperPath, anchor, sourcePdfKey });
 			// Keep conversations and started drafts; only untouched empties are
 			// dropped when the next Ask starts.
 			setThreads((prev) => [
@@ -235,7 +237,7 @@ export function usePdfAskThreads({
 			]);
 			return thread;
 		},
-		[paperAbsPath, paperRelPath, setThreads],
+		[paperAbsPath, paperRelPath, setThreads, sourcePdfKey],
 	);
 
 	const startFromAnchor = useCallback(
