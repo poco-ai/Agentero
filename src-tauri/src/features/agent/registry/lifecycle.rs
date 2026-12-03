@@ -10,6 +10,7 @@
 //! Scoped to Motif catalog templates.
 
 use crate::core::process::{SanitizeAppImageEnv, SpawnInAgentScratchDir};
+#[cfg(not(target_os = "windows"))]
 use crate::features::agent::env::extend_path_unique;
 use crate::features::agent::registry::discovery::{login_shell_env, path_entries, resolve_command};
 use crate::features::agent::registry::templates::{

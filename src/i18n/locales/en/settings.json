@@ -201,7 +201,7 @@
 			"login": "Open login",
 			"loginFailed": "Could not open the institution login",
 			"cookieExpired": "Institution login expired. Open the gateway and sign in again; cookies are saved automatically.",
-			"typeLabel": "Gateway type",
+			"typeLabel": "Access type",
 			"typeAuto": "Auto-detect",
 			"typeEzproxy": "EZProxy (login?url=)",
 			"typeWengine": "WebVPN (wengine)",
@@ -214,7 +214,8 @@
 			"probeProbing": "Testing…",
 			"probeScope": {
 				"campusPage": "Campus page access verified",
-				"pdf": "Publisher PDF access verified ({{bytes}} bytes, {{kind}})"
+				"pdf": "Publisher PDF access verified ({{bytes}} bytes, {{kind}})",
+				"session": "Institutional session active (PDF not verified)"
 			},
 			"presetsLabel": "Common institutions",
 			"presets": {
@@ -226,7 +227,25 @@
 				"fudan": "Fudan University",
 				"bjmu": "Peking University Health Science Center",
 				"pku": "Peking University"
-			}
+			},
+			"typeCarsi": "CARSI (publisher SSO)",
+			"detectLabel": "Campus access check",
+			"detectHint": "No sign-in needed: probes IEEE Xplore and ACM DL to see whether this network has direct access.",
+			"detectAction": "Check access",
+			"detectDirectOk": "Direct access works on this network; no sign-in needed.",
+			"detectNeedsGateway": "At least one publisher needs a CARSI sign-in on this network.",
+			"detectFailed": "Campus access check failed",
+			"carsiSaved": "Session saved",
+			"carsiPresets": {
+				"carsiAcm": "ACM Digital Library",
+				"carsiIeee": "IEEE Xplore",
+				"carsiSpringer": "SpringerLink",
+				"carsiElsevier": "ScienceDirect"
+			},
+			"carsiIntro": "CARSI signs you in to each publisher with your campus account. Every publisher keeps its own session, so sign in once per publisher you download from.",
+			"carsiNotSaved": "Not signed in",
+			"carsiRelogin": "Sign in again",
+			"carsiDirect": "Direct access"
 		},
 		"openreviewAuth": {
 			"label": "OpenReview",

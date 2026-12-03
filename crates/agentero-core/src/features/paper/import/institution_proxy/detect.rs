@@ -1,6 +1,7 @@
 //! Gateway classification for custom prefixes: URL heuristics, unauthenticated
 //! fingerprints, then rewrite probes.
 
+use super::carsi::is_carsi_sso_prefix;
 use super::kind::InstitutionProxyKind;
 use super::rewrite::{looks_like_ezproxy_prefix, subdomain_rewrite, wengine_rewrite};
 use crate::http;
@@ -24,6 +25,10 @@ pub async fn detect_institution_proxy_kind(
     // Explicit `/login?url=` (or a bare `/login`) only makes sense for EZProxy.
     if looks_like_ezproxy_prefix(prefix) {
         return Some(InstitutionProxyKind::EzProxy);
+    }
+    // Publisher Shibboleth entries are never gateways.
+    if is_carsi_sso_prefix(prefix) {
+        return Some(InstitutionProxyKind::Carsi);
     }
     let client = reqwest::Client::builder()
         .timeout(Duration::from_secs(10))
@@ -155,6 +160,9 @@ pub async fn resolve_institution_proxy_kind(
         return Some(kind);
     }
     let prefix = prefix.trim().trim_end_matches('/');
+    if is_carsi_sso_prefix(prefix) {
+        return Some(InstitutionProxyKind::Carsi);
+    }
     if let Some(kind) = cached_detected_kind(prefix) {
         return Some(kind);
     }
