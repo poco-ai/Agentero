@@ -11,9 +11,13 @@ const CHECK_INTERVAL = 24 * 60 * 60 * 1000;
 export function useInstitutionProxyHealth(): void {
 	const prefix = useSettings((s) => s.institutionProxyPrefix);
 	const cookie = useSettings((s) => s.institutionProxyCookie);
+	const kind = useSettings((s) => s.institutionProxyType);
 
 	useEffect(() => {
-		if (!isTauri() || !prefix || !cookie) return;
+		// CARSI sessions are per publisher and lapse independently; "no session
+		// yet" is normal there, so a daily auth_required probe would only cry
+		// wolf. Publisher state is surfaced on demand in the CARSI settings rows.
+		if (!isTauri() || kind === "carsi" || !prefix || !cookie) return;
 		let cancelled = false;
 		let checking = false;
 		const key = `institution-proxy-checked:${prefix}`;
@@ -48,5 +52,5 @@ export function useInstitutionProxyHealth(): void {
 			window.clearTimeout(initial);
 			window.clearInterval(interval);
 		};
-	}, [prefix, cookie]);
+	}, [kind, prefix, cookie]);
 }
