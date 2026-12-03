@@ -94,6 +94,7 @@ import { focusOwnedAgentSession } from "@/lib/agent/open-owned-session";
 import { displayHistoryTitle } from "@/lib/agent/prompt-display";
 import { invalidateHarnessHistory } from "@/lib/agent/session-history-cache";
 import {
+	hasPendingCompletion,
 	lookupSessionMeta,
 	normalizeVaultKey,
 	type SessionFolder,
@@ -115,6 +116,8 @@ type SidebarSessionRow = {
 	durableId: string;
 	title: string;
 	status: "running" | "failed" | null;
+	/** A finished reply the user has not opened yet: the row shows a green dot. */
+	unviewed: boolean;
 	sortAt: number;
 	active: boolean;
 	slotId: string | null;
@@ -384,13 +387,20 @@ function SidebarSessionRowView({
 	const age = formatRelativeAge(row.sortAt);
 	const canReorder = Boolean(reorder) && !isSubagent && !row.archivedAt;
 	/**
+	 * One marker per row: an open turn's dot outranks the completion dot, which
+	 * replaces the harness mark once a reply finished while the row was off
+	 * screen (and disappears as soon as the user opens the session).
+	 */
+	const marker: "running" | "failed" | "completed" | null =
+		row.status ?? (row.unviewed && !row.active ? "completed" : null);
+	/**
 	 * Vault/time groupings carry a logo per row, so every row reserves the
 	 * leading slot (status dot included). Agent groupings leave it out and
 	 * instead align the label with the section header's label; a running turn
 	 * shows its dot after the label so the title column does not jump.
 	 */
 	const showLeadingSlot = isSubagent || showAgentLogo;
-	const trailingStatus = Boolean(row.status) && !showLeadingSlot;
+	const trailingStatus = Boolean(marker) && !showLeadingSlot;
 	const rowIndent = sidebarTreeIndentStyle(depth);
 	const rowStyle =
 		showAgentLogo || isSubagent
@@ -490,24 +500,29 @@ function SidebarSessionRowView({
 			) : null}
 
 			{/* Leading column: brand mark in Vault/time groupings, status dot while
-			    a turn runs. Agent-grouped rows already carry their harness in the
-			    section header, so they skip the slot entirely and line up with that
+			    a turn runs, green dot for a reply the user has not opened yet.
+			    Agent-grouped rows already carry their harness in the section
+			    header, so they skip the slot entirely and line up with that
 			    header's label instead of leaving an empty icon column. */}
 			{showLeadingSlot ? (
 				<span className="flex size-4 shrink-0 items-center justify-center">
-					{row.status ? (
+					{marker ? (
 						<span
 							role="img"
-							aria-label={t(`history.status.${row.status}`)}
+							aria-label={t(`history.status.${marker}`)}
 							className="relative flex size-4 items-center justify-center"
 						>
-							{row.status === "running" ? (
+							{marker === "running" ? (
 								<span className="absolute size-2.5 animate-ping rounded-full bg-brand/35 motion-reduce:hidden" />
 							) : null}
 							<span
 								className={cn(
 									"relative size-1.5 rounded-full",
-									row.status === "running" ? "bg-brand" : "bg-destructive",
+									marker === "running"
+										? "bg-brand"
+										: marker === "failed"
+											? "bg-destructive"
+											: "bg-success",
 								)}
 							/>
 						</span>
@@ -569,19 +584,23 @@ function SidebarSessionRowView({
 					>
 						{label}
 					</span>
-					{trailingStatus && row.status ? (
+					{trailingStatus && marker ? (
 						<span
 							role="img"
-							aria-label={t(`history.status.${row.status}`)}
+							aria-label={t(`history.status.${marker}`)}
 							className="relative flex size-3 shrink-0 items-center justify-center"
 						>
-							{row.status === "running" ? (
+							{marker === "running" ? (
 								<span className="absolute size-2 animate-ping rounded-full bg-brand/35 motion-reduce:hidden" />
 							) : null}
 							<span
 								className={cn(
 									"relative size-1.5 rounded-full",
-									row.status === "running" ? "bg-brand" : "bg-destructive",
+									marker === "running"
+										? "bg-brand"
+										: marker === "failed"
+											? "bg-destructive"
+											: "bg-success",
 								)}
 							/>
 						</span>
@@ -972,6 +991,7 @@ export function AgentHistorySidebar({ active }: { active: boolean }) {
 							: row.status === "failed"
 								? "failed"
 								: null,
+					unviewed: hasPendingCompletion(meta),
 					sortAt: openSessionSortTime(row, historySectionsAdapter),
 					active: row.slotId === activeSlotId && row.activeTab,
 					slotId: row.slotId,
@@ -1007,6 +1027,7 @@ export function AgentHistorySidebar({ active }: { active: boolean }) {
 						durableId: session.sessionId,
 						title: session.title ?? "",
 						status: null,
+						unviewed: hasPendingCompletion(meta),
 						sortAt: Date.parse(session.updatedAt ?? "") || 0,
 						active: false,
 						slotId: null,
@@ -1071,6 +1092,25 @@ export function AgentHistorySidebar({ active }: { active: boolean }) {
 			t,
 		]);
 
+	/**
+	 * The session on screen counts as read: opening it, switching back to its
+	 * tab, or returning to a focused window clears its completion dot.
+	 */
+	useEffect(() => {
+		if (!active) return;
+		const markOnScreen = () => {
+			if (typeof document !== "undefined" && !document.hasFocus()) return;
+			const current = activeRows
+				.flatMap((row) => [row, ...(row.children ?? [])])
+				.find((row) => row.active);
+			if (!current?.metaKey || !current.unviewed) return;
+			sessionMetaStore.getState().markSessionSeen(current.metaKey);
+		};
+		markOnScreen();
+		window.addEventListener("focus", markOnScreen);
+		return () => window.removeEventListener("focus", markOnScreen);
+	}, [active, activeRows]);
+
 	const defaultAgent = agents[0] ?? null;
 
 	const newSlotFor = (opts?: {
@@ -1093,6 +1133,9 @@ export function AgentHistorySidebar({ active }: { active: boolean }) {
 	};
 
 	const openRow = (row: SidebarSessionRow) => {
+		if (row.metaKey) {
+			sessionMetaStore.getState().markSessionSeen(row.metaKey);
+		}
 		if (row.slotId) {
 			zenStore.getState().activateSlot(row.slotId);
 			const slot = zenStore

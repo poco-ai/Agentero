@@ -57,6 +57,13 @@ export type SessionMetaEntry = {
 	forkedFromSessionId?: string | null;
 	roleId?: string | null;
 	telemetry?: SessionTelemetrySummary;
+	/**
+	 * Last time a turn finished without the session on screen, and the last time
+	 * the user looked at it. `lastFinishedAt > lastSeenAt` marks a session whose
+	 * reply is waiting: the sidebar swaps its agent mark for a completion dot.
+	 */
+	lastFinishedAt?: number | null;
+	lastSeenAt?: number | null;
 };
 
 export type TurnTelemetryInput = {
@@ -104,6 +111,10 @@ export type SessionMetaState = PersistedState & {
 	setForkOrigin: (key: string, forkedFromSessionId: string) => void;
 	setParentSession: (key: string, parentSessionId: string | null) => void;
 	setSessionRole: (key: string, roleId: string | null) => void;
+	/** Remember a finished turn the user has not looked at yet. */
+	noteTurnFinished: (key: string, finishedAt?: number) => void;
+	/** The user is looking at the session now; clears its completion dot. */
+	markSessionSeen: (key: string, seenAt?: number) => void;
 	recordTurnTelemetry: (key: string, turn: TurnTelemetryInput) => void;
 	recordContextUsage: (
 		key: string,
@@ -394,6 +405,29 @@ export const sessionMetaStore = createStore<SessionMetaState>((set, get) => {
 			}));
 		},
 
+		noteTurnFinished: (key, finishedAt = Date.now()) => {
+			if (!key) return;
+			updateAndPersist((s) => ({
+				entries: patchEntry(s.entries, key, (prev) => ({
+					...prev,
+					lastFinishedAt: finishedAt,
+				})),
+			}));
+		},
+
+		markSessionSeen: (key, seenAt = Date.now()) => {
+			if (!key) return;
+			// Only a pending reply is worth clearing, so merely looking at a
+			// session never grows the stored metadata.
+			if (!hasPendingCompletion(get().entries[key])) return;
+			updateAndPersist((s) => ({
+				entries: patchEntry(s.entries, key, (entry) => ({
+					...entry,
+					lastSeenAt: seenAt,
+				})),
+			}));
+		},
+
 		recordTurnTelemetry: (key, turn) => {
 			if (!key) return;
 			updateAndPersist((s) => ({
@@ -472,6 +506,14 @@ export function useSessionMetaStore<T>(
 	selector: (state: SessionMetaState) => T,
 ): T {
 	return useStore(sessionMetaStore, selector);
+}
+
+/** A finished turn whose reply the user has not opened yet. */
+export function hasPendingCompletion(
+	entry: Pick<SessionMetaEntry, "lastFinishedAt" | "lastSeenAt"> | undefined,
+): boolean {
+	if (!entry?.lastFinishedAt) return false;
+	return entry.lastFinishedAt > (entry.lastSeenAt ?? 0);
 }
 
 /** Lookup entry by `(agentId, sessionId)` with bare `sessionId` fallback. */
