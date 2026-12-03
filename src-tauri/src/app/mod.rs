@@ -44,7 +44,7 @@ use crate::integration::mcp::McpController;
 use crate::integration::remote::RemoteRegistry;
 // Used on every platform: the exit handler shuts down the agent warm pool.
 use std::sync::Arc;
-#[cfg(not(target_os = "ios"))]
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
 use tauri::Emitter;
 use tauri::Manager;
 

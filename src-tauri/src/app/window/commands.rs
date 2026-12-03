@@ -332,10 +332,20 @@ pub async fn window_set_always_on_top(
     window: tauri::WebviewWindow,
     always_on_top: bool,
 ) -> Result<bool, String> {
-    window
-        .set_always_on_top(always_on_top)
-        .map_err(|e| e.to_string())?;
-    Ok(always_on_top)
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    {
+        window
+            .set_always_on_top(always_on_top)
+            .map_err(|e| e.to_string())?;
+        Ok(always_on_top)
+    }
+    // tauri only exposes set_always_on_top on desktop; keep the command
+    // registered so the shared bindings stay identical across platforms.
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    {
+        let _ = (window, always_on_top);
+        Err("Always-on-top is available on desktop".into())
+    }
 }
 
 /// Open (or focus) a singleton feature window for a right-rail view.

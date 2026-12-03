@@ -1,6 +1,8 @@
 use serde::{Deserialize, Serialize};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use tauri::{Emitter, WebviewWindow};
+#[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
+use tauri::Emitter;
+use tauri::WebviewWindow;
 
 pub static IMPORTING: AtomicBool = AtomicBool::new(false);
 pub static IMPORT_CANCEL: AtomicBool = AtomicBool::new(false);
