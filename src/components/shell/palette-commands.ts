@@ -33,6 +33,7 @@ import {
 	reopenClosedTab,
 	selectLibrary,
 	splitActivePane,
+	splitActivePaneDown,
 } from "@/lib/workspace/actions";
 import {
 	activeMarkdownEditorId,
@@ -180,6 +181,13 @@ export const paletteCommands: AppCommand[] = [
 		titleKey: "commands.tabSplitPane",
 		categoryKey: "commands.catTab",
 		run: () => splitActivePane(),
+	},
+	{
+		id: "tab.splitPaneDown",
+		titleKey: "commands.tabSplitPaneDown",
+		categoryKey: "commands.catTab",
+		keywords: ["split", "down", "below", "horizontal", "duplicate"],
+		run: () => splitActivePaneDown(),
 	},
 	{
 		id: "tab.next",

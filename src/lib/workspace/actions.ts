@@ -67,5 +67,6 @@ export {
 	openVaultRel,
 	scheduleCitationJump,
 	splitActivePane,
+	splitActivePaneDown,
 	tryOpenCitationHref,
 } from "./viewer-actions";

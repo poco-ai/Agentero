@@ -133,6 +133,7 @@ import {
 	dirtyVaultPaths,
 	reopenClosedTab,
 	splitActivePane,
+	splitActivePaneDown,
 } from "@/lib/workspace/actions";
 import { toggleActiveMarkdownSource } from "@/lib/workspace/markdown-source-toggle";
 import { workspaceStore } from "@/lib/workspace/store";
@@ -446,6 +447,7 @@ export default function App() {
 		closeTab: closeFocusedTab,
 		reopenTab: reopenClosedTab,
 		splitPane: splitActivePane,
+		splitPaneDown: splitActivePaneDown,
 		nextTab: () => cycleFocusedTab(1),
 		prevTab: () => cycleFocusedTab(-1),
 		nextGroupTab: () => {
@@ -508,6 +510,7 @@ export default function App() {
 		onRefresh: refreshAll,
 		onToggleSidebar: toggleSidebar,
 		onSplitPane: splitActivePane,
+		onSplitPaneDown: splitActivePaneDown,
 		onToggleChat: runChatShortcut,
 		onNewSidebarTab: () => {
 			if (!anyModalOverlayOpen) newSidebarTab();

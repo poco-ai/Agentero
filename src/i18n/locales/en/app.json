@@ -126,6 +126,7 @@
 		"tabClose": "Close tab",
 		"tabReopen": "Reopen closed tab",
 		"tabSplitPane": "Split pane right (TeX: open compiled PDF)",
+		"tabSplitPaneDown": "Split pane down (duplicate current view)",
 		"tabNext": "Next tab",
 		"tabPrev": "Previous tab",
 		"tabNextInGroup": "Next tab in group",

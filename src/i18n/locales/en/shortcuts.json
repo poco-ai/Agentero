@@ -43,6 +43,7 @@
 		"closeTab": "Close dialog, tab, or window",
 		"reopenTab": "Reopen closed tab",
 		"splitPane": "Split pane right (TeX: open compiled PDF)",
+		"splitPaneDown": "Split pane down (duplicate current view)",
 		"nextTab": "Next tab",
 		"prevTab": "Previous tab",
 		"nextGroupTab": "Next tab in group",

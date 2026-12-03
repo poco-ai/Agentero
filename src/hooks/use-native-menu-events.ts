@@ -14,6 +14,7 @@ type NativeMenuHandlers = {
 	onRefresh: () => void;
 	onToggleSidebar: () => void;
 	onSplitPane: () => void;
+	onSplitPaneDown: () => void;
 	onToggleChat: () => void;
 	onNewSidebarTab: () => void;
 	onCycleTab: (delta: -1 | 1, browserFocused: boolean) => void;
@@ -44,6 +45,9 @@ export function useNativeMenuEvents(handlers: NativeMenuHandlers): void {
 				break;
 			case "split_pane":
 				handlers.onSplitPane();
+				break;
+			case "split_pane_down":
+				handlers.onSplitPaneDown();
 				break;
 			case "toggle_chat":
 				handlers.onToggleChat();

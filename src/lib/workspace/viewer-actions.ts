@@ -661,13 +661,7 @@ export function splitActivePane(placement?: {
 	// A split under a maximized group would land in a hidden group (the new
 	// pane's always-rendered content then paints over the visible one). Leave
 	// the immersive maximize and split in the normal grid instead.
-	if (dockHandle()?.isMaximizedPanel?.()) {
-		dockHandle()?.exitMaximizedPanel?.();
-		if (uiStore.getState().layoutMode === "reading") {
-			const preset = uiStore.getState().lastAppliedPreset;
-			setLayoutMode(preset && preset !== "reading" ? preset : "custom");
-		}
-	}
+	exitMaximizeForSplit();
 
 	// NOTES (or an extra note inside a paper folder) → back to the body.
 	const paperBody = findPaperBodyForNotes(tabs, active);
@@ -714,6 +708,56 @@ export function splitActivePane(placement?: {
 	setTabs((prev) => [...prev, splitPane]);
 	cacheActiveTabBeforeDock(splitPane.id);
 	dockHandle()?.splitPanelRight(splitPane, active.id);
+}
+
+/**
+ * Whether the active tab may be duplicated into a second pane. Agent sessions,
+ * the resident Library, the editable NOTES buffer and writing projects all own
+ * per-scope state that must not be mounted twice.
+ */
+function tabSupportsSecondPane(tab: DocTab): boolean {
+	if (tab.kind === "agent") return false;
+	if (isLibraryVirtualPath(tab.path)) return false;
+	if (tab.writingRoot || tabIsPaperNoteDocument(tab)) return false;
+	return tab.kind !== "trash" && tab.kind !== "zen" && tab.kind !== "plaza";
+}
+
+/**
+ * A split under a maximized group would land in a hidden group (the new
+ * pane's always-rendered content then paints over the visible one). Leave the
+ * immersive maximize and the reading layout before splitting in the normal
+ * grid instead; reading mode re-maximizes on the next layout sync otherwise.
+ */
+function exitMaximizeForSplit(): void {
+	if (!dockHandle()?.isMaximizedPanel?.()) return;
+	dockHandle()?.exitMaximizedPanel?.();
+	if (uiStore.getState().layoutMode === "reading") {
+		const preset = uiStore.getState().lastAppliedPreset;
+		setLayoutMode(preset && preset !== "reading" ? preset : "custom");
+	}
+}
+
+/**
+ * ⇧⌘D — split the active view downward, showing the same document in a second
+ * pane (the Otty / iTerm2 / Ghostty ⇧⌘D gesture). Unlike ⌘\ this never rearranges
+ * paper companions: the whole point is the current view twice, so the active
+ * tab is cloned and placed below its own panel.
+ */
+export function splitActivePaneDown(): void {
+	const id = getActiveTabId();
+	if (!id) return;
+	const tabs = getTabs();
+	const active = tabs.find((tab) => tab.id === id);
+	if (!active || !tabSupportsSecondPane(active)) return;
+
+	exitMaximizeForSplit();
+
+	const splitPane = cloneTabForSplit(active, tabs);
+	setTabs((prev) => [...prev, splitPane]);
+	dockHandle()?.openPanel(splitPane, {
+		direction: "below",
+		referencePanelId: active.id,
+	});
 }
 
 /**
