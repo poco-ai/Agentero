@@ -359,13 +359,14 @@ pub(crate) async fn repair_openreview_bibliography(
         return Some(record);
     }
 
-    papers::mutate_paper(vault, path, |current| {
+    papers::mutate_paper_if_changed(vault, path, |current| {
         if sources::openreview::record_forum(current)
             .as_ref()
             .map(|(_, url)| url)
             == Some(&forum)
             && sources::openreview::is_stub(current, &id)
         {
+            let before = current.clone();
             current.title = meta.title;
             if !meta.authors.is_empty() {
                 current.authors = meta.authors;
@@ -373,17 +374,19 @@ pub(crate) async fn repair_openreview_bibliography(
             current.abstract_text = meta.abstract_text.or(current.abstract_text.take());
             current.year = meta.year.or(current.year);
             current.date = meta.date.or(current.date.take());
-            if meta.publication.is_some() {
-                current.replace_publication(meta.publication);
-                if meta.journal_abbreviation.is_some() {
-                    current.journal_abbreviation = meta.journal_abbreviation;
-                }
+            if let Some(publication) = meta.publication {
+                current.replace_publication(Some(publication.clone()));
+                current.fill_publication_metadata(
+                    Some(&publication),
+                    meta.journal_abbreviation.as_deref(),
+                );
             }
             current.doi = current.doi.take().or(meta.doi);
             current.arxiv_id = current.arxiv_id.take().or(meta.arxiv_id);
             current.meta_source = meta.meta_source.or_else(|| Some("webpage".into()));
+            return Ok(*current != before);
         }
-        Ok(())
+        Ok(false)
     })
     .ok()
     .or(Some(record))
@@ -446,6 +449,17 @@ async fn enrich_page_record(
 }
 
 fn merge_page_with_api(page: PaperRecord, mut api: PaperRecord, page_url: &str) -> PaperRecord {
+    if api
+        .publication
+        .as_deref()
+        .is_none_or(|name| name.trim().is_empty())
+        && page
+            .publication
+            .as_deref()
+            .is_some_and(|name| !name.trim().is_empty())
+    {
+        api.journal_abbreviation = None;
+    }
     api.fill_publication_metadata(
         page.publication.as_deref(),
         page.journal_abbreviation.as_deref(),
@@ -915,6 +929,17 @@ mod tests {
 <meta name="citation_firstpage" content="357">
 <meta name="citation_lastpage" content="362">
 </head></html>"#;
+
+    #[test]
+    fn page_fallback_does_not_pair_an_unattributed_abbreviation_with_its_publication() {
+        let url = "https://www.nature.com/articles/s41586-020-2649-2";
+        let page = record_from_html(url, PAPER);
+        let mut api = PaperRecord::local_pdf("review".into(), "Review".into());
+        api.journal_abbreviation = Some("PRB".into());
+        let merged = merge_page_with_api(page, api, url);
+        assert_eq!(merged.publication.as_deref(), Some("Nature"));
+        assert!(merged.journal_abbreviation.is_none());
+    }
 
     #[test]
     fn ordinary_page_uses_url_title_and_metadata() {

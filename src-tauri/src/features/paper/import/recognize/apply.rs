@@ -50,12 +50,10 @@ fn meta_update_in_place(
 ) -> Result<(), AppError> {
     let path = record.path.clone();
     let mut old_title = String::new();
-    *record = papers::mutate_paper(vault, &path, |current| {
+    *record = papers::mutate_paper_if_changed(vault, &path, |current| {
         old_title = current.title.clone();
-        if current.meta_source.as_deref() != Some("manual") {
-            apply_probe_fields(current, probe, meta_source);
-        }
-        Ok(())
+        Ok(current.meta_source.as_deref() != Some("manual")
+            && apply_probe_fields(current, probe, meta_source))
     })?;
     if record.title != old_title {
         log::info!(
@@ -220,13 +218,14 @@ async fn rename_to_canonical(
     match result {
         Ok(rename_result) => {
             let mut old_title = String::new();
-            let updated = papers::mutate_paper(vault, to_rel, |current| {
-                current.id = base.clone();
+            let updated = papers::mutate_paper_if_changed(vault, to_rel, |current| {
+                let mut changed = current.id != base;
+                current.id.clone_from(&base);
                 old_title = current.title.clone();
                 if current.meta_source.as_deref() != Some("manual") {
-                    apply_probe_fields(current, probe, "recognize");
+                    changed |= apply_probe_fields(current, probe, "recognize");
                 }
-                Ok(())
+                Ok(changed)
             });
             if let Err(e) = &updated {
                 // Paths are already consistent; stale metadata is recoverable
@@ -315,7 +314,11 @@ fn merge_placeholder_into(
         return Ok(RecognizeApply::MetaUpdated);
     }
 
-    let target = papers::mutate_paper(vault, &target.path, |current| {
+    let target = papers::mutate_paper_if_changed(vault, &target.path, |current| {
+        if !probe.matches_canonical_identifiers(current) {
+            return Ok(false);
+        }
+        let mut changed = false;
         for (slot, incoming) in [
             (&mut current.arxiv_id, &probe.arxiv_id),
             (&mut current.doi, &probe.doi),
@@ -323,14 +326,15 @@ fn merge_placeholder_into(
             if slot.is_none() {
                 if let Some(v) = incoming.as_deref().map(str::trim).filter(|v| !v.is_empty()) {
                     *slot = Some(v.to_string());
+                    changed = true;
                 }
             }
         }
-        current.fill_publication_metadata(
+        changed |= current.fill_publication_metadata(
             probe.publication.as_deref(),
             probe.journal_abbreviation.as_deref(),
         );
-        Ok(())
+        Ok(changed)
     })?;
 
     papers::delete_under_path(vault, path_rel)?;

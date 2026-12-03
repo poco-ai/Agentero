@@ -84,7 +84,7 @@ enum Scan {
 
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
 fn fill_once(vault: &Path, path_rel: &str) -> Result<Scan, AppError> {
-    let Some(mut record) = papers::get_by_path(vault, path_rel)? else {
+    let Some(record) = papers::get_by_path(vault, path_rel)? else {
         return Ok(Scan::AlreadySet);
     };
     if papers::code_repo_is_manual(vault, path_rel)?
@@ -113,9 +113,23 @@ fn fill_once(vault: &Path, path_rel: &str) -> Result<Scan, AppError> {
         return Ok(Scan::NoRepo);
     };
     let repo = found.url;
-    record.code_repo = Some(repo.clone());
-    record.updated_at = crate::time::now_rfc3339_millis();
-    papers::upsert_paper(vault, &record)?;
+    let mut wrote = false;
+    papers::mutate_paper_with_code_repo_status(vault, &record.path, |current, manual| {
+        if manual
+            || current
+                .code_repo
+                .as_deref()
+                .is_some_and(|value| !value.trim().is_empty())
+        {
+            return false;
+        }
+        current.code_repo = Some(repo.clone());
+        wrote = true;
+        true
+    })?;
+    if !wrote {
+        return Ok(Scan::AlreadySet);
+    }
     log::info!(
         target: "agentero::import",
         "code repo from PDF ({}, {}): {path_rel} -> {repo}",

@@ -168,13 +168,10 @@ pub async fn paper_commit(
                     .cache
                     .map(|c| c.caps_for(vault, &candidate))
                     .unwrap_or_else(|| probe_paper_caps(&dir));
-                if let Some(mut existing) = papers::get_by_path(vault, &candidate)? {
-                    if backfill_venue(&mut existing, &meta) {
-                        papers::mutate_paper(vault, &candidate, |current| {
-                            backfill_venue(current, &meta);
-                            Ok(())
-                        })?;
-                    }
+                if let Some(existing) = papers::get_by_path(vault, &candidate)? {
+                    papers::mutate_paper_if_changed(vault, &existing.path, |current| {
+                        Ok(backfill_venue(current, &meta))
+                    })?;
                 }
                 return Ok(PaperCommitResult {
                     status: CommitStatus::Skipped,
@@ -371,7 +368,7 @@ fn existing_result(
 
 async fn repair_existing_import_shell(
     vault: &Path,
-    mut existing: papers::PaperRecord,
+    existing: papers::PaperRecord,
     incoming: &papers::PaperRecord,
     opts: &PaperCommitOptions<'_>,
 ) -> Result<papers::PaperRecord, AppError> {
@@ -387,11 +384,12 @@ async fn repair_existing_import_shell(
             .await?;
     }
 
-    if shell_missing || backfill_existing_metadata(&mut existing, incoming) {
-        existing = papers::mutate_paper(vault, &existing.path, |current| {
-            backfill_existing_metadata(current, incoming);
-            Ok(())
-        })?;
+    let mut changed = false;
+    let existing = papers::mutate_paper_if_changed(vault, &existing.path, |current| {
+        changed = backfill_existing_metadata(current, incoming);
+        Ok(changed)
+    })?;
+    if changed || shell_missing {
         if let Some(c) = opts.cache {
             c.invalidate(vault, &existing.path);
         }
@@ -657,7 +655,8 @@ async fn merge_pdf_into_existing(
     fs::copy(src, &dest)
         .map_err(|e| AppError::message(format!("copy PDF into existing entry failed: {e}")))?;
 
-    let existing = papers::mutate_paper(vault, &existing.path, |current| {
+    let existing = papers::mutate_paper_if_changed(vault, &existing.path, |current| {
+        let mut changed = became_main;
         for (slot, incoming) in [
             (&mut current.arxiv_id, &meta.arxiv_id),
             (&mut current.doi, &meta.doi),
@@ -668,11 +667,12 @@ async fn merge_pdf_into_existing(
             if slot.is_none() {
                 if let Some(v) = incoming.as_deref().map(str::trim).filter(|v| !v.is_empty()) {
                     *slot = Some(v.to_string());
+                    changed = true;
                 }
             }
         }
-        backfill_venue(current, meta);
-        Ok(())
+        changed |= backfill_venue(current, meta);
+        Ok(changed)
     })?;
 
     if let Some(c) = cache {
@@ -839,6 +839,10 @@ mod tests {
         assert_eq!(row.doi.as_deref(), Some("10.1000/journal.123"));
         assert_eq!(row.pmid.as_deref(), Some("12345"));
 
+        let mut row = row;
+        row.updated_at = "2000-01-01T00:00:00.000Z".into();
+        papers::upsert_paper(&vault, &row).unwrap();
+
         // A second PDF for the same paper lands in attachments/.
         let src2 = vault.join("supplement.pdf");
         fs::write(&src2, b"%PDF-1.4 supplement").unwrap();
@@ -848,6 +852,7 @@ mod tests {
             .join("papers/pmid-12345/attachments/supplement.pdf")
             .is_file());
         assert!(!res2.preparation.has_parse_body());
+        assert_eq!(papers::get_by_path(&vault, &res2.path).unwrap(), Some(row));
         // Same filename again → suffixed, never overwritten.
         let res3 = commit_pdf(&vault, &src2, "10.1000/journal.123").await;
         assert_eq!(res3.status, CommitStatus::Deduped);

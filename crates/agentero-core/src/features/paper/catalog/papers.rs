@@ -243,7 +243,7 @@ impl rusqlite::types::FromSql for PaperKind {
 
 /// The single paper model: catalog row, `metadata.json` sidecar, IPC payload.
 /// JSON stays snake_case to match the frontend's `PaperMetadata`.
-#[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 pub struct PaperRecord {
     /// Vault-relative paper folder path (primary key).
     /// Defaults empty so sidecar files without `path` still parse; readers
@@ -408,7 +408,10 @@ impl PaperRecord {
     }
 
     pub fn replace_publication(&mut self, publication: Option<String>) {
-        if publication != self.publication
+        if self
+            .publication
+            .as_deref()
+            .is_some_and(|value| !value.trim().is_empty())
             && !same_publication(self.publication.as_deref(), publication.as_deref())
         {
             self.journal_abbreviation = None;
@@ -1402,16 +1405,18 @@ pub struct PaperMetaPatch {
 /// A missing row is not manual. The column is not part of [`PaperRecord`].
 pub fn code_repo_is_manual(vault_root: &Path, path: &str) -> Result<bool, AppError> {
     let path = crate::fs::normalize_rel_separators(path);
-    with_catalog(vault_root, |conn| {
-        let flagged: Option<i64> = conn
-            .query_row(
-                "SELECT code_repo_manual FROM papers WHERE path = ?1",
-                params![path],
-                |row| row.get(0),
-            )
-            .optional()?;
-        Ok(flagged.unwrap_or(0) != 0)
-    })
+    with_catalog(vault_root, |conn| code_repo_is_manual_conn(conn, &path))
+}
+
+fn code_repo_is_manual_conn(conn: &Connection, path: &str) -> Result<bool, AppError> {
+    let flagged: Option<i64> = conn
+        .query_row(
+            "SELECT code_repo_manual FROM papers WHERE path = ?1",
+            params![path],
+            |row| row.get(0),
+        )
+        .optional()?;
+    Ok(flagged.unwrap_or(0) != 0)
 }
 
 /// Apply a manual metadata patch; returns the updated row.
@@ -1482,8 +1487,9 @@ fn apply_meta_patch(
     let updated = mutate_paper_inner(
         vault_root,
         path,
-        |row| {
+        |_, row| {
             check(row)?;
+            let before = matches!(venue_edit, VenueEdit::Backfill).then(|| row.clone());
             if let Some(is_read) = is_read {
                 row.is_read = is_read;
             }
@@ -1584,8 +1590,11 @@ fn apply_meta_patch(
                 row.openreview_url = norm(v);
             }
 
+            if before.as_ref() == Some(row) {
+                return Ok(false);
+            }
             row.meta_source = Some("manual".to_string());
-            Ok(())
+            Ok(true)
         },
         patch.code_repo.is_some(),
     )?;
@@ -1681,9 +1690,6 @@ pub fn remove_tags(
     })
 }
 
-/// Keep the read/patch/write under one SQLite write reservation, including
-/// writers in other processes (e.g. CLI alongside desktop). A deferred
-/// transaction would allow a stale read before acquiring the write lock.
 pub fn set_body_source(
     vault_root: &Path,
     path: &str,
@@ -1701,43 +1707,77 @@ pub fn mutate_paper(
     path: &str,
     patch: impl FnOnce(&mut PaperRecord) -> Result<(), AppError>,
 ) -> Result<PaperRecord, AppError> {
-    mutate_paper_inner(vault_root, path, patch, false)
+    mutate_paper_if_changed(vault_root, path, |row| patch(row).map(|()| true))
 }
 
+/// Patch the current row; returning false leaves its timestamp and sidecar untouched.
+pub fn mutate_paper_if_changed(
+    vault_root: &Path,
+    path: &str,
+    patch: impl FnOnce(&mut PaperRecord) -> Result<bool, AppError>,
+) -> Result<PaperRecord, AppError> {
+    mutate_paper_inner(vault_root, path, |_, row| patch(row), false)
+}
+
+pub(crate) fn mutate_paper_with_code_repo_status(
+    vault_root: &Path,
+    path: &str,
+    patch: impl FnOnce(&mut PaperRecord, bool) -> bool,
+) -> Result<PaperRecord, AppError> {
+    mutate_paper_inner(
+        vault_root,
+        path,
+        |conn, row| {
+            let manual = code_repo_is_manual_conn(conn, &row.path)?;
+            Ok(patch(row, manual))
+        },
+        false,
+    )
+}
+
+/// Keep the read/patch/write under one SQLite write reservation, including
+/// writers in other processes (e.g. CLI alongside desktop). A deferred
+/// transaction would allow a stale read before acquiring the write lock.
+///
 /// `mark_code_repo` records that Edit Metadata wrote `code_repo`, including a
 /// clear. The flag lives beside the row so a later PDF scan does not put the
 /// automatic value back. Upsert leaves the column alone.
 fn mutate_paper_inner(
     vault_root: &Path,
     path: &str,
-    patch: impl FnOnce(&mut PaperRecord) -> Result<(), AppError>,
+    patch: impl FnOnce(&Connection, &mut PaperRecord) -> Result<bool, AppError>,
     mark_code_repo: bool,
 ) -> Result<PaperRecord, AppError> {
     let path = crate::fs::normalize_rel_separators(path);
-    let persisted = with_catalog(vault_root, |conn| {
+    let (persisted, changed) = with_catalog(vault_root, |conn| {
         let tx =
             rusqlite::Transaction::new_unchecked(conn, rusqlite::TransactionBehavior::Immediate)?;
         let mut row =
             get_conn(&tx, &path)?.ok_or_else(|| AppError::message("paper not found in catalog"))?;
-        patch(&mut row)?;
-        row.updated_at = crate::time::now_rfc3339_millis();
-        upsert_conn_impl(&tx, &row, false)?;
-        if mark_code_repo {
-            tx.execute(
-                "UPDATE papers SET code_repo_manual = 1 WHERE path = ?1",
-                params![path],
-            )?;
+        let changed = patch(&tx, &mut row)?;
+        let mark_code_repo = mark_code_repo && !code_repo_is_manual_conn(&tx, &path)?;
+        if changed || mark_code_repo {
+            row.updated_at = crate::time::now_rfc3339_millis();
+            upsert_conn_impl(&tx, &row, false)?;
+            if mark_code_repo {
+                tx.execute(
+                    "UPDATE papers SET code_repo_manual = 1 WHERE path = ?1",
+                    params![path],
+                )?;
+            }
         }
         let persisted =
             get_conn(&tx, &path)?.ok_or_else(|| AppError::message("paper not found in catalog"))?;
         tx.commit()?;
-        Ok(persisted)
+        Ok((persisted, changed || mark_code_repo))
     })?;
     // The durable pending path survives a failed projection.
-    with_catalog(vault_root, |conn| {
-        super::sidecar::retry_pending(vault_root, conn, Some(&persisted.path));
-        Ok(())
-    })?;
+    if changed {
+        with_catalog(vault_root, |conn| {
+            super::sidecar::retry_pending(vault_root, conn, Some(&persisted.path));
+            Ok(())
+        })?;
+    }
     Ok(persisted)
 }
 
@@ -2800,6 +2840,72 @@ mod tests {
     }
 
     #[test]
+    fn lookup_backfills_missing_full_name_without_replacing_the_abbreviation() {
+        let vault = tempfile::tempdir().unwrap();
+        for (id, original_publication, source_abbreviation) in [
+            ("no-short-name", None, None),
+            ("with-short-name", None, Some("Phys. Rev. B")),
+            ("blank-full-name", Some("  "), Some("Phys. Rev. B")),
+        ] {
+            let path = format!("papers/{id}");
+            let mut paper = PaperRecord::local_pdf(id.into(), "Example".into()).at_path(&path);
+            paper.publication = original_publication.map(str::to_owned);
+            paper.journal_abbreviation = Some("PRB".into());
+            fs::create_dir_all(vault.path().join(&path)).unwrap();
+            upsert_paper(vault.path(), &paper).unwrap();
+
+            let updated = update_meta_backfilling_venue(
+                vault.path(),
+                &path,
+                &PaperMetaPatch {
+                    publication: Some("Physical Review B".into()),
+                    journal_abbreviation: source_abbreviation.map(str::to_owned),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+            assert_eq!(updated.publication.as_deref(), Some("Physical Review B"));
+            assert_eq!(updated.journal_abbreviation.as_deref(), Some("PRB"));
+            assert_eq!(
+                super::super::sidecar::read_sidecar(vault.path(), &path),
+                Some(updated)
+            );
+        }
+    }
+
+    #[test]
+    fn lookup_rejected_or_unchanged_venue_skips_writing() {
+        let vault = tempfile::tempdir().unwrap();
+        let root = vault.path();
+        let path = "papers/review";
+        let mut paper = PaperRecord::local_pdf("review".into(), "Review".into()).at_path(path);
+        paper.publication = Some("Physical Review B".into());
+        paper.journal_abbreviation = Some("PRB".into());
+        paper.updated_at = "2000-01-01T00:00:00.000Z".into();
+        fs::create_dir_all(root.join(path)).unwrap();
+        upsert_paper(root, &paper).unwrap();
+
+        for publication in ["Physical Review B", "Physical Review Letters"] {
+            let updated = update_meta_backfilling_venue(
+                root,
+                path,
+                &PaperMetaPatch {
+                    title: Some(paper.title.clone()),
+                    publication: Some(publication.into()),
+                    journal_abbreviation: Some("Provider abbreviation".into()),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+            assert_eq!(updated, paper);
+            assert_eq!(
+                super::super::sidecar::read_sidecar(root, path),
+                Some(paper.clone())
+            );
+        }
+    }
+
+    #[test]
     fn journal_abbreviation_roundtrips_through_patch_sidecar_and_rebuild() {
         let vault = tempfile::tempdir().unwrap();
         let root = vault.path();
@@ -2856,6 +2962,30 @@ mod tests {
         let sidecar: serde_json::Value =
             serde_json::from_slice(&fs::read(folder.join("metadata.json")).unwrap()).unwrap();
         assert!(sidecar.get("journal_abbreviation").is_none());
+
+        update_meta(
+            root,
+            path,
+            &PaperMetaPatch {
+                journal_abbreviation: Some("PRB".into()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let updated = update_meta(
+            root,
+            path,
+            &PaperMetaPatch {
+                publication: Some("Physical Review Letters".into()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            updated.publication.as_deref(),
+            Some("Physical Review Letters")
+        );
+        assert!(updated.journal_abbreviation.is_none());
         super::super::schema::evict_catalog_conn(root);
     }
 

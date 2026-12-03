@@ -352,7 +352,7 @@ pub async fn enrich_from_pwc(vault: &Path, path_rel: &str) {
 }
 
 async fn enrich_from_pwc_inner(vault: &Path, path_rel: &str) -> Result<(), AppError> {
-    let Some(mut record) = papers::get_by_path(vault, path_rel)? else {
+    let Some(record) = papers::get_by_path(vault, path_rel)? else {
         return Ok(());
     };
     let Some(arxiv_id) = record.arxiv_id.as_deref().and_then(normalize_arxiv_id) else {
@@ -361,18 +361,36 @@ async fn enrich_from_pwc_inner(vault: &Path, path_rel: &str) -> Result<(), AppEr
     let Some(pwc) = fetch_paper(&arxiv_id).await? else {
         return Ok(());
     };
-    let manual = papers::code_repo_is_manual(vault, path_rel).unwrap_or(false);
-    let changed = apply_pwc_metadata(&mut record, &pwc, manual);
-    if changed.is_empty() {
-        return Ok(());
+    apply_enrichment(vault, &record.path, &arxiv_id, &pwc)
+}
+
+fn apply_enrichment(
+    vault: &Path,
+    path: &str,
+    arxiv_id: &str,
+    pwc: &PwcPaper,
+) -> Result<(), AppError> {
+    let mut changed = Vec::new();
+    papers::mutate_paper_with_code_repo_status(vault, path, |current, manual| {
+        if current
+            .arxiv_id
+            .as_deref()
+            .and_then(normalize_arxiv_id)
+            .as_deref()
+            != Some(arxiv_id)
+        {
+            return false;
+        }
+        changed = apply_pwc_metadata(current, pwc, manual);
+        !changed.is_empty()
+    })?;
+    if !changed.is_empty() {
+        log::info!(
+            target: "agentero::import",
+            "papers with code enriched {path} ({arxiv_id}): {}",
+            changed.join(", ")
+        );
     }
-    record.updated_at = crate::time::now_rfc3339_millis();
-    papers::upsert_paper(vault, &record)?;
-    log::info!(
-        target: "agentero::import",
-        "papers with code enriched {path_rel} ({arxiv_id}): {}",
-        changed.join(", ")
-    );
     Ok(())
 }
 
@@ -484,6 +502,84 @@ mod tests {
             Vec::<&str>::new()
         );
         assert!(official.code_repo.is_none());
+    }
+
+    #[test]
+    fn enrichment_merges_against_the_current_catalog_row() {
+        let vault = tempfile::tempdir().unwrap();
+        let root = vault.path();
+        let paper = record();
+        std::fs::create_dir_all(root.join(&paper.path)).unwrap();
+        papers::upsert_paper(root, &paper).unwrap();
+        let snapshot = papers::get_by_path(root, &paper.path).unwrap().unwrap();
+        papers::mutate_paper(root, &paper.path, |current| {
+            current.journal_abbreviation = Some("PRB".into());
+            current.title = "Locally edited".into();
+            Ok(())
+        })
+        .unwrap();
+        papers::update_meta(
+            root,
+            &paper.path,
+            &papers::PaperMetaPatch {
+                code_repo: Some(String::new()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+
+        let pwc = PwcPaper {
+            conference_name: Some("Physical Review B".into()),
+            citation_count: Some(42),
+            repositories: Some(vec![PwcRepository {
+                url: "https://github.com/official/repo".into(),
+                num_stars: 10,
+                is_official: true,
+            }]),
+            ..Default::default()
+        };
+        let requested_id = snapshot.arxiv_id.as_deref().unwrap();
+        apply_enrichment(root, &paper.path, requested_id, &pwc).unwrap();
+        let current = papers::get_by_path(root, &paper.path).unwrap().unwrap();
+        assert_eq!(current.publication.as_deref(), Some("Physical Review B"));
+        assert_eq!(current.citation_count, Some(42));
+        assert_eq!(current.journal_abbreviation.as_deref(), Some("PRB"));
+        assert_eq!(current.title, "Locally edited");
+        assert!(current.code_repo.is_none());
+
+        let mut current = current;
+        current.updated_at = "2000-01-01T00:00:00.000Z".into();
+        papers::upsert_paper(root, &current).unwrap();
+        apply_enrichment(root, &paper.path, requested_id, &pwc).unwrap();
+        assert_eq!(
+            papers::get_by_path(root, &paper.path).unwrap(),
+            Some(current)
+        );
+    }
+
+    #[test]
+    fn enrichment_does_not_apply_after_the_arxiv_id_changes() {
+        let vault = tempfile::tempdir().unwrap();
+        let root = vault.path();
+        let mut paper = record();
+        let requested_id = paper.arxiv_id.take().unwrap();
+        paper.arxiv_id = Some("1706.03762".into());
+        paper.updated_at = "2000-01-01T00:00:00.000Z".into();
+        papers::upsert_paper(root, &paper).unwrap();
+        apply_enrichment(
+            root,
+            &paper.path,
+            &requested_id,
+            &PwcPaper {
+                citation_count: Some(42),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            papers::get_by_path(root, &paper.path).unwrap(),
+            Some(paper.clone())
+        );
     }
 
     #[test]

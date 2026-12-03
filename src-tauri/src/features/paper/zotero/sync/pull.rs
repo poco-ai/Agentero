@@ -131,16 +131,23 @@ pub(crate) fn pull(
         }
 
         // Advance the watermark so the next pull starts from here.
-        papers::mutate_paper(vault, &record.path, |current| {
+        papers::mutate_paper_if_changed(vault, &record.path, |current| {
+            let mut changed = false;
             if linked.matched_by != MatchedBy::ZoteroId && current.zotero_item_id.is_none() {
                 current.zotero_item_id = Some(item.item_id);
                 report.linkage_backfilled += 1;
+                changed = true;
             }
             if opts.metadata && fill_metadata(current, &meta) {
                 report.metadata_filled += 1;
+                changed = true;
             }
-            current.zotero_last_synced = Some(now_iso());
-            Ok(())
+            let synced_at = now_iso();
+            if current.zotero_last_synced.as_ref() != Some(&synced_at) {
+                current.zotero_last_synced = Some(synced_at);
+                changed = true;
+            }
+            Ok(changed)
         })?;
     }
     progress(total, total);

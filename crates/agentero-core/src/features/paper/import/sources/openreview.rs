@@ -203,15 +203,16 @@ pub(crate) async fn matching_arxiv_id(paper: &PaperRecord) -> Option<String> {
 
 pub(crate) fn save_matched_arxiv_id(vault: &std::path::Path, paper: &PaperRecord, id: String) {
     use crate::features::catalog::papers;
-    let _ = papers::mutate_paper(vault, &paper.path, |current| {
+    let _ = papers::mutate_paper_if_changed(vault, &paper.path, |current| {
         if current.source_url == paper.source_url
             && current.title == paper.title
             && current.authors == paper.authors
             && current.arxiv_id.is_none()
         {
             current.arxiv_id = Some(id);
+            return Ok(true);
         }
-        Ok(())
+        Ok(false)
     });
 }
 

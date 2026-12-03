@@ -168,7 +168,8 @@ export function EditPaperMetaDialog({
 					...prev,
 					publication: value,
 					journalAbbreviation:
-						sameVenue && prev.venueEdit !== "lookup"
+						(sameVenue || !prev.publication.trim()) &&
+						prev.venueEdit !== "lookup"
 							? prev.journalAbbreviation
 							: "",
 					venueEdit: "manual",

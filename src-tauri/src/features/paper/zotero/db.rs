@@ -569,7 +569,8 @@ async fn migrate_one(
         let mut duplicate = false;
         if let Some(p) = &path {
             if papers::get_by_path(vault, p)?.is_some() {
-                papers::mutate_paper(vault, p, |rec| {
+                papers::mutate_paper_if_changed(vault, p, |rec| {
+                    let mut changed = false;
                     // Existing papers may have been imported before full Zotero
                     // collection metadata existed. Merge this item's tags instead
                     // of replacing user-created tags, so a re-migration rebuilds
@@ -581,20 +582,22 @@ async fn migrate_one(
                             .any(|existing| existing.name.eq_ignore_ascii_case(&tag.name))
                         {
                             rec.tags.push(tag.clone());
+                            changed = true;
                         }
                     }
                     match rec.zotero_item_id {
                         None => {
                             rec.zotero_item_id = Some(item.item_id);
+                            changed = true;
                         }
                         Some(zid) if zid != item.item_id => duplicate = true,
                         _ => {}
                     }
-                    rec.fill_publication_metadata(
+                    changed |= rec.fill_publication_metadata(
                         meta.publication.as_deref(),
                         meta.journal_abbreviation.as_deref(),
                     );
-                    Ok(())
+                    Ok(changed)
                 })?;
             }
         }
@@ -2325,6 +2328,72 @@ mod tests {
             Some("Physical Review Letters")
         );
         assert!(changed.journal_abbreviation.is_none());
+    }
+
+    #[tokio::test]
+    async fn remigration_only_writes_when_metadata_changes() {
+        let root = tempfile::tempdir().unwrap();
+        let vault = root.path().join("vault");
+        let zotero = root.path().join("zotero");
+        fs::create_dir(&vault).unwrap();
+        fs::create_dir(&zotero).unwrap();
+        let conn = Connection::open(zotero.join("zotero.sqlite")).unwrap();
+        conn.execute_batch(SEED_SQL).unwrap();
+        let migrate = || {
+            migrate_zotero(
+                zotero_migrate_args(&vault, &zotero, false, false),
+                |_, _, _| {},
+                None,
+                NoteShellMode::Standard,
+            )
+        };
+        let report = migrate().await.unwrap();
+        assert_eq!(report.imported, 1);
+        let path = &report.paths[0];
+        let mut original = papers::get_by_path(&vault, path).unwrap().unwrap();
+        original.updated_at = "2000-01-02T00:00:00.000Z".into();
+        original.journal_abbreviation = Some("PRB".into());
+        papers::upsert_paper(&vault, &original).unwrap();
+
+        let sidecar = vault.join(path).join("metadata.json");
+        let before = fs::read(&sidecar).unwrap();
+        fs::OpenOptions::new()
+            .write(true)
+            .open(&sidecar)
+            .unwrap()
+            .set_times(
+                fs::FileTimes::new()
+                    .set_modified(UNIX_EPOCH + std::time::Duration::from_secs(946684800)),
+            )
+            .unwrap();
+        let before_mtime = fs::metadata(&sidecar).unwrap().modified().unwrap();
+        assert_eq!(migrate().await.unwrap().skipped, 1);
+        assert_eq!(
+            papers::get_by_path(&vault, path).unwrap().as_ref(),
+            Some(&original)
+        );
+        assert_eq!(
+            fs::metadata(&sidecar).unwrap().modified().unwrap(),
+            before_mtime
+        );
+        assert_eq!(fs::read(&sidecar).unwrap(), before);
+
+        conn.execute_batch(
+            "INSERT INTO fields VALUES (4,'publicationTitle'),(5,'journalAbbreviation');
+             INSERT INTO itemDataValues VALUES (103,'Physical Review B'),(104,'Phys. Rev. B');
+             INSERT INTO itemData VALUES (10,4,103),(10,5,104);",
+        )
+        .unwrap();
+        assert_eq!(migrate().await.unwrap().skipped, 1);
+        let updated = papers::get_by_path(&vault, path).unwrap().unwrap();
+        assert_eq!(updated.publication.as_deref(), Some("Physical Review B"));
+        assert_eq!(updated.journal_abbreviation.as_deref(), Some("PRB"));
+        assert!(updated.updated_at > original.updated_at);
+        assert!(fs::metadata(&sidecar).unwrap().modified().unwrap() > before_mtime);
+        assert_eq!(
+            serde_json::from_slice::<papers::PaperRecord>(&fs::read(&sidecar).unwrap()).unwrap(),
+            updated
+        );
     }
 
     #[test]

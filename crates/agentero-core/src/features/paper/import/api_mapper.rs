@@ -152,7 +152,10 @@ pub fn merge_api_papers(base: &ApiPaper, other: &ApiPaper) -> PaperRecord {
         .as_deref()
         .is_some_and(|name| !name.trim().is_empty())
     {
-        merged.replace_publication(other.venue.clone());
+        if !same_publication(merged.publication.as_deref(), other.venue.as_deref()) {
+            merged.journal_abbreviation = None;
+        }
+        merged.publication.clone_from(&other.venue);
         if other.journal_abbreviation.is_some() {
             merged.journal_abbreviation = other.journal_abbreviation.clone();
         }
@@ -707,6 +710,10 @@ mod tests {
         assert_eq!(merged.journal_abbreviation.as_deref(), Some("Phys. Rev. B"));
         let merged = merge_api_papers(&crossref, &s2);
         assert_eq!(merged.journal_abbreviation.as_deref(), Some("Phys. Rev. B"));
+
+        crossref.venue = None;
+        let merged = merge_api_papers(&crossref, &s2);
+        assert!(merged.journal_abbreviation.is_none());
     }
 
     #[test]
