@@ -30,6 +30,6 @@ pub use runtime::{
     PermissionGate,
 };
 pub use session::{
-    delete_acp_session, list_acp_sessions, load_acp_session, new_ids, run_once, warm_agent,
-    AgentQueryPool, AgentWarmPool, RunOnceParams,
+    delete_acp_session, fork_acp_session, list_acp_sessions, load_acp_session, new_ids, run_once,
+    warm_agent, AgentQueryPool, AgentWarmPool, RunOnceParams,
 };

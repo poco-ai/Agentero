@@ -46,6 +46,7 @@ pub(crate) struct QueryCaps {
     pub list: bool,
     pub load: bool,
     pub delete: bool,
+    pub fork: bool,
 }
 
 pub(crate) type ReplaySink = Arc<Mutex<ReplayBuilder>>;
@@ -204,6 +205,7 @@ impl AgentQueryPool {
                             .session_capabilities
                             .delete
                             .is_some(),
+                        fork: init.agent_capabilities.session_capabilities.fork.is_some(),
                     };
                     let _ = ready_tx.send(Ok((connection.clone(), caps)));
                     loop {

@@ -515,6 +515,60 @@ pub struct RunOnceAccepted {
     pub agent_id: String,
 }
 
+#[derive(specta::Type, Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentCost {
+    pub amount: f64,
+    pub currency: String,
+}
+
+/// Per-turn token usage, cost, and timing telemetry captured from ACP
+/// `PromptResponse.usage`, `UsageUpdate.cost`, and host-side turn timers.
+#[derive(specta::Type, Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentTurnTelemetry {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub input_tokens: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub output_tokens: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thought_tokens: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cached_read_tokens: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cached_write_tokens: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub total_tokens: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cost: Option<AgentCost>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub elapsed_ms: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ttft_ms: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tool_ms: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub llm_ms: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tokens_per_second: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model_id: Option<String>,
+}
+
+/// Subagent metadata extracted from a task/subagent tool call.
+#[derive(specta::Type, Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentSubagentMeta {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub child_session_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent_type: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    #[serde(default)]
+    pub background: bool,
+}
+
 #[derive(specta::Type, Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AgentResultPayload {
@@ -536,6 +590,9 @@ pub struct AgentResultPayload {
     /// Distinct from Agentero's per-run event correlation id.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub provider_session_id: Option<String>,
+    /// Turn-level token/cost/timing telemetry when reported by the agent or host.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub telemetry: Option<Box<AgentTurnTelemetry>>,
 }
 
 /// Stream chunk kind: assistant message body vs internal thought/reasoning.
@@ -627,6 +684,9 @@ pub struct AgentToolEvent {
     /// When true, fields are a full snapshot (ToolCall); false = patch (ToolCallUpdate).
     #[serde(default)]
     pub full: bool,
+    /// Present when this tool call spawns or tracks a subagent task.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub subagent: Option<AgentSubagentMeta>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
@@ -652,6 +712,8 @@ pub struct AgentUsageEvent {
     pub session_id: String,
     pub used: u64,
     pub size: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cost: Option<AgentCost>,
 }
 
 #[derive(specta::Type, Debug, Clone, Serialize, Deserialize)]
@@ -819,6 +881,8 @@ pub struct AcpSessionInfo {
     pub title: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub updated_at: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent_session_id: Option<String>,
 }
 
 /// Response for `agent_list_sessions`.
@@ -847,6 +911,8 @@ pub struct AcpHistoryTool {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[specta(type = Option<crate::core::json::Json>)]
     pub output: Option<serde_json::Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub subagent: Option<AgentSubagentMeta>,
 }
 
 /// Ordered slice of a replayed agent turn (mirrors the frontend `AgentPart`).
@@ -902,6 +968,17 @@ pub struct AcpLoadSessionResult {
     pub lines: Vec<AcpHistoryLine>,
 }
 
+/// Response for `agent_fork_session`.
+#[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct AcpForkSessionResult {
+    /// New provider session id when the agent supports native `session/fork`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session_id: Option<String>,
+    /// True when the fork was executed natively via ACP `session/fork`.
+    pub native: bool,
+}
+
 /// Session capabilities advertised by an ACP agent during initialize.
 #[derive(Debug, Clone, Serialize, Deserialize, Default, specta::Type)]
 #[serde(rename_all = "camelCase")]
@@ -910,6 +987,8 @@ pub struct AcpSessionCapabilities {
     pub resume: bool,
     pub load: bool,
     pub delete: bool,
+    #[serde(default)]
+    pub fork: bool,
 }
 
 /// Wrapper response for commands that return a single agent.

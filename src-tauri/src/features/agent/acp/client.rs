@@ -380,6 +380,7 @@ pub(crate) fn cancelled_payload(
         reasoning: (!reasoning.is_empty()).then_some(reasoning),
         stop_reason: Some("cancelled".to_string()),
         provider_session_id,
+        telemetry: None,
     }
 }
 

@@ -325,6 +325,19 @@ pub fn doc_window_label(path: &str) -> String {
     format!("doc-{}", &hex[..16])
 }
 
+/// Toggle always-on-top pinning for the current window (used by floating Agent popout).
+#[tauri::command]
+#[specta::specta]
+pub async fn window_set_always_on_top(
+    window: tauri::WebviewWindow,
+    always_on_top: bool,
+) -> Result<bool, String> {
+    window
+        .set_always_on_top(always_on_top)
+        .map_err(|e| e.to_string())?;
+    Ok(always_on_top)
+}
+
 /// Open (or focus) a singleton feature window for a right-rail view.
 ///
 /// See [`window_new`] for why this must stay `async`.

@@ -9,18 +9,19 @@ use crate::features::agent::acp::client::{
 use crate::features::agent::acp::interaction::PermissionPolicy;
 use crate::features::agent::acp::terminal::AcpTerminalManager;
 use crate::features::agent::acp::updates::{
-    collaboration_from_config_options, effort_from_config_options, emit_rich_session_update,
-    emit_session_config_options, fast_mode_value_to_set, is_fast_option, is_pi_startup_banner,
-    models_from_config_options, should_drop_codex_instruction_warning, stream_from_update,
-    ToolOutputAccumulator,
+    agent_cost_from_acp, collaboration_from_config_options, effort_from_config_options,
+    emit_rich_session_update, emit_session_config_options, fast_mode_value_to_set, is_fast_option,
+    is_pi_startup_banner, models_from_config_options, should_drop_codex_instruction_warning,
+    stream_from_update, ToolOutputAccumulator,
 };
 use crate::features::agent::context_turn::{
     insert_context_block, insert_resume_transcript, prepare_context,
 };
 use crate::features::agent::hosted_turn::{HostedTurn, TurnLease};
 use crate::features::agent::models::{
-    is_builtin_template, AgentDescriptor, AgentFailedEvent, AgentResultPayload, AgentStatusEvent,
-    AgentStreamEvent, AgentStreamKind, AgentTemplate, PromptImage,
+    is_builtin_template, AgentCost, AgentDescriptor, AgentFailedEvent, AgentResultPayload,
+    AgentStatusEvent, AgentStreamEvent, AgentStreamKind, AgentTemplate, AgentTurnTelemetry,
+    PromptImage,
 };
 use crate::features::agent::prompt::envelope::build_prompt;
 use crate::features::agent::prompt::skills::{
@@ -144,6 +145,7 @@ struct ConnectedSession {
 }
 
 /// Outcome of a cancellable phase of the run turn.
+#[allow(clippy::large_enum_variant)]
 enum TurnPhase<T> {
     /// The phase completed; the turn continues with this value.
     Ready(T),
@@ -382,6 +384,144 @@ pub(crate) struct RunOnceContext {
     workflow: String,
     vault_path: Option<String>,
     target: Option<String>,
+    telemetry: Arc<Mutex<TurnTelemetryTracker>>,
+}
+
+const MAX_PLAUSIBLE_TPS: f64 = 5000.0;
+
+#[derive(Default)]
+struct TurnTelemetryTracker {
+    started_at: Option<std::time::Instant>,
+    first_token_at: Option<std::time::Instant>,
+    active_tools: std::collections::HashMap<String, std::time::Instant>,
+    tool_intervals: Vec<(u64, u64)>,
+    cost: Option<AgentCost>,
+    model_id: Option<String>,
+    usage: Option<agent_client_protocol::v1::schema::Usage>,
+}
+
+impl TurnTelemetryTracker {
+    fn start(&mut self, model_id: Option<String>) {
+        self.started_at = Some(std::time::Instant::now());
+        self.first_token_at = None;
+        self.active_tools.clear();
+        self.tool_intervals.clear();
+        self.usage = None;
+        if model_id.is_some() {
+            self.model_id = model_id;
+        }
+    }
+
+    fn note_first_token(&mut self) {
+        if self.started_at.is_some() && self.first_token_at.is_none() {
+            self.first_token_at = Some(std::time::Instant::now());
+        }
+    }
+
+    fn note_tool_start(&mut self, tool_call_id: &str) {
+        if self.started_at.is_some() {
+            self.active_tools
+                .entry(tool_call_id.to_string())
+                .or_insert_with(std::time::Instant::now);
+        }
+    }
+
+    fn note_tool_end(&mut self, tool_call_id: &str) {
+        let Some(started) = self.started_at else {
+            return;
+        };
+        if let Some(tool_start) = self.active_tools.remove(tool_call_id) {
+            let now = std::time::Instant::now();
+            let s = tool_start.saturating_duration_since(started).as_millis() as u64;
+            let e = now.saturating_duration_since(started).as_millis() as u64;
+            if e > s {
+                self.tool_intervals.push((s, e));
+            }
+        }
+    }
+
+    fn build(&mut self) -> Option<AgentTurnTelemetry> {
+        let started = self.started_at?;
+        let now = std::time::Instant::now();
+        let elapsed_ms = now.saturating_duration_since(started).as_millis() as u64;
+        // Close any tools that did not emit a terminal status before prompt end.
+        for (_, tool_start) in self.active_tools.drain() {
+            let s = tool_start.saturating_duration_since(started).as_millis() as u64;
+            if elapsed_ms > s {
+                self.tool_intervals.push((s, elapsed_ms));
+            }
+        }
+        let tool_ms = merge_intervals_ms(&self.tool_intervals);
+        let llm_ms = elapsed_ms.saturating_sub(tool_ms);
+        let ttft_ms = self
+            .first_token_at
+            .map(|t| t.saturating_duration_since(started).as_millis() as u64);
+
+        let (
+            input_tokens,
+            output_tokens,
+            thought_tokens,
+            cached_read_tokens,
+            cached_write_tokens,
+            total_tokens,
+        ) = match self.usage.as_ref() {
+            Some(u) => (
+                Some(u.input_tokens),
+                Some(u.output_tokens),
+                u.thought_tokens,
+                u.cached_read_tokens,
+                u.cached_write_tokens,
+                Some(u.total_tokens),
+            ),
+            None => (None, None, None, None, None, None),
+        };
+
+        let generated = output_tokens.unwrap_or(0) + thought_tokens.unwrap_or(0);
+        let tokens_per_second = if generated > 0 && llm_ms > 0 {
+            let rate = generated as f64 / (llm_ms as f64 / 1000.0);
+            (rate.is_finite() && rate > 0.0 && rate <= MAX_PLAUSIBLE_TPS)
+                .then_some((rate * 10.0).round() / 10.0)
+        } else {
+            None
+        };
+
+        Some(AgentTurnTelemetry {
+            input_tokens,
+            output_tokens,
+            thought_tokens,
+            cached_read_tokens,
+            cached_write_tokens,
+            total_tokens,
+            cost: self.cost.clone(),
+            elapsed_ms: Some(elapsed_ms),
+            ttft_ms,
+            tool_ms: Some(tool_ms),
+            llm_ms: Some(llm_ms),
+            tokens_per_second,
+            model_id: self.model_id.clone(),
+        })
+    }
+}
+
+fn merge_intervals_ms(intervals: &[(u64, u64)]) -> u64 {
+    if intervals.is_empty() {
+        return 0;
+    }
+    let mut sorted = intervals.to_vec();
+    sorted.sort_unstable_by_key(|(start, _)| *start);
+    let mut total = 0u64;
+    let mut cur_start = sorted[0].0;
+    let mut cur_end = sorted[0].1;
+    for &(start, end) in &sorted[1..] {
+        if start <= cur_end {
+            cur_end = cur_end.max(end);
+        } else {
+            total += cur_end.saturating_sub(cur_start);
+            cur_start = start;
+            cur_end = end;
+        }
+    }
+    total + cur_end.saturating_sub(cur_start)
 }
 
 impl RunOnceContext {
@@ -435,6 +575,7 @@ impl RunOnceContext {
                 .unwrap_or_else(|| "free".to_string()),
             vault_path: params.vault_path.clone(),
             target: params.target.clone(),
+            telemetry: Arc::new(Mutex::new(TurnTelemetryTracker::default())),
         }
     }
 
@@ -514,6 +655,9 @@ impl RunOnceContext {
                 }
             }
             if !drop_banner && !drop_codex_warning {
+                if let Ok(mut tracker) = self.telemetry.lock() {
+                    tracker.note_first_token();
+                }
                 match kind {
                     AgentStreamKind::Message => {
                         if let Ok(mut buf) = self.content_buf.lock() {
@@ -539,6 +683,49 @@ impl RunOnceContext {
             // Non-chunk update (tool/plan/…): flush buffered text first
             // so the transcript order stays text → tool/plan.
             self.coalescer.flush();
+        }
+        if let Ok(mut tracker) = self.telemetry.lock() {
+            match &notification.update {
+                SessionUpdate::ToolCall(tc) => {
+                    let id = tc.tool_call_id.to_string();
+                    match tc.status {
+                        agent_client_protocol::v1::schema::ToolCallStatus::Completed
+                        | agent_client_protocol::v1::schema::ToolCallStatus::Failed => {
+                            tracker.note_tool_end(&id);
+                        }
+                        _ => tracker.note_tool_start(&id),
+                    }
+                }
+                SessionUpdate::ToolCallUpdate(upd) => {
+                    let id = upd.tool_call_id.to_string();
+                    if let Some(status) = upd.fields.status {
+                        match status {
+                            agent_client_protocol::v1::schema::ToolCallStatus::Completed
+                            | agent_client_protocol::v1::schema::ToolCallStatus::Failed => {
+                                tracker.note_tool_end(&id);
+                            }
+                            _ => tracker.note_tool_start(&id),
+                        }
+                    }
+                }
+                SessionUpdate::UsageUpdate(u) => {
+                    if let Some(cost) = agent_cost_from_acp(u.cost.as_ref()) {
+                        tracker.cost = Some(cost);
+                    }
+                }
+                SessionUpdate::ConfigOptionUpdate(upd) => {
+                    if let Some(ev) = models_from_config_options(
+                        &self.session_id,
+                        &self.agent_id,
+                        &upd.config_options,
+                    ) {
+                        if !ev.current_id.is_empty() {
+                            tracker.model_id = Some(ev.current_id);
+                        }
+                    }
+                }
+                _ => {}
+            }
         }
         if !self.suppress_transcript {
             emit_rich_session_update(
@@ -778,6 +965,13 @@ impl RunOnceContext {
         }
 
         let session_id = session.acp_session_id.clone();
+        if let Ok(mut tracker) = self.telemetry.lock() {
+            let active_model =
+                models_from_config_options(&self.session_id, &self.agent_id, &config_options)
+                    .and_then(|ev| (!ev.current_id.is_empty()).then_some(ev.current_id))
+                    .or_else(|| preferences.model_id.clone());
+            tracker.start(active_model);
+        }
         // Status: the prompt is on the wire; the next signal is model output.
         if !self.suppress_transcript {
             let _ = self.app.emit(
@@ -809,6 +1003,9 @@ impl RunOnceContext {
             *s = Some(format!("{:?}", prompt_response.stop_reason));
         }
         if let Some(usage) = prompt_response.usage.as_ref() {
+            if let Ok(mut tracker) = self.telemetry.lock() {
+                tracker.usage = Some(usage.clone());
+            }
             super::tokens::record_turn_tokens(
                 self.app.app_handle(),
                 &self.session_id,
@@ -1110,6 +1307,12 @@ impl RunOnceContext {
                 log::warn!(target: "agentero::agent", "remember context fingerprint: {error}");
             }
         }
+        let telemetry = self
+            .telemetry
+            .lock()
+            .ok()
+            .and_then(|mut tracker| tracker.build())
+            .map(Box::new);
         let payload = AgentResultPayload {
             session_id: self.session_id.clone(),
             message_id: self.message_id.clone(),
@@ -1125,6 +1328,7 @@ impl RunOnceContext {
             artifacts: Vec::new(),
             stop_reason: self.stop_reason.lock().ok().and_then(|g| g.clone()),
             provider_session_id: Some(acp_session_id.to_string()),
+            telemetry,
         };
         self.emit_completed(payload)
     }
@@ -1133,6 +1337,7 @@ impl RunOnceContext {
 /// Terminal outcome of a pooled run: `Done` finishes the run (result or
 /// post-prompt error → `agent:failed` upstream); `Handoff` marks a pre-prompt
 /// failure that should fall back to the cold path.
+#[allow(clippy::large_enum_variant)]
 enum PooledOutcome {
     Done(Result<AgentResultPayload, agent_client_protocol::Error>),
     Handoff,
@@ -1564,6 +1769,7 @@ async fn serve_delegate_connection(
                     artifacts: Vec::new(),
                     stop_reason: None,
                     provider_session_id: None,
+                    telemetry: None,
                 })
             }
         })
