@@ -26,7 +26,7 @@ export type ZenSlotAgent = {
 };
 
 /** One ACP history row waiting to be loaded into a fresh slot. */
-type ZenHistoryItem = {
+export type ZenHistoryItem = {
 	/** Provider/runtime session id used for `session/load`. */
 	id: string;
 	agentId: string;
@@ -34,23 +34,28 @@ type ZenHistoryItem = {
 	title: string;
 	startedAt: string;
 	providerSessionId: string;
+	/** Vault root this session belongs to (supports cross-vault multi-project sidebar). */
+	vaultPath?: string | null;
 };
 
 export type ZenSlot = {
 	id: string;
 	store: AgentSessionStoreApi;
 	agent: ZenSlotAgent;
+	/** Optional Vault path override for sessions opened from another project/vault. */
+	vaultPath?: string | null;
 	/** One-shot history row; the panel loads it once its history probe is ready. */
 	pendingHistory?: ZenHistoryItem | null;
 };
 
 /** Initial session state for a new slot. */
-type ZenSlotSeed = {
+export type ZenSlotSeed = {
 	sessions?: AgentSessionRecord[];
 	activeTabId?: string;
 	agentId?: string | null;
 	agentName?: string | null;
 	agentTemplate?: string | null;
+	vaultPath?: string | null;
 	history?: ZenHistoryItem | null;
 };
 
@@ -115,6 +120,7 @@ export const zenStore = createStore<ZenState>((set, get) => ({
 				name: seed?.agentName ?? null,
 				template: seed?.agentTemplate ?? null,
 			},
+			vaultPath: seed?.vaultPath ?? seed?.history?.vaultPath ?? null,
 			pendingHistory: seed?.history ?? null,
 		};
 		set((state) => ({ slots: [...state.slots, slot], activeSlotId: id }));
