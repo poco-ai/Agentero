@@ -7,9 +7,14 @@
 //! grandchild dies with the wrapper — with the process killed, and with its
 //! stdin closed (the "desktop went away" case).
 
+use std::process::{Command, Stdio};
+#[cfg(windows)]
 use std::path::Path;
-use std::process::{Child, Command, Stdio};
+#[cfg(windows)]
+use std::process::Child;
+#[cfg(windows)]
 use std::time::{Duration, Instant};
+#[cfg(windows)]
 use tempfile::tempdir;
 
 fn wrapper() -> Command {
