@@ -413,11 +413,14 @@ export async function reconcileOrphanRunningVisualTraces(
 	return out;
 }
 
+/** List stored visual marks without reconciling in-flight sessions. */
+export const readPdfVisualTraces = store.list;
+
 /** List marks and fold orphaned `running` pins into `failed` when safe. */
 export async function listPdfVisualTraces(
 	paperAbsPath: string,
 ): Promise<PdfVisualSessionTrace[]> {
-	const traces = await store.list(paperAbsPath);
+	const traces = await readPdfVisualTraces(paperAbsPath);
 	return reconcileOrphanRunningVisualTraces(paperAbsPath, traces);
 }
 

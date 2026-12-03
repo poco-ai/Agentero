@@ -8,6 +8,7 @@ import {
 import { callApiResult } from "@/lib/core/ipc";
 import { normalizeRelPath, toVaultRelative } from "@/lib/core/path";
 import { isTauri } from "@/lib/core/tauri";
+import { unescapeWikiLinkText } from "@/lib/wiki/wikilink-model";
 import { prepareWritingPathMove } from "@/lib/writing/project-manifest";
 
 export { normalizeRelPath as normalizeVaultRel, toVaultRelative };
@@ -63,7 +64,7 @@ export function splitAnnotationSugar(
 	if (at < 0) return null;
 	// Unescape both sides: path stems often contain `_` (DOI-like paper folders)
 	// and may have been corrupted by mdast `state.safe` on a prior save.
-	const target = unescapeMarkdownEscapes(main.slice(0, at).trimEnd());
+	const target = unescapeWikiLinkText(main.slice(0, at).trimEnd());
 	const id = normalizeAnnotationId(main.slice(at + 1).trim());
 	if (!isValidAnnotationId(id)) return null;
 	return { target, id };

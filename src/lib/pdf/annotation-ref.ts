@@ -14,7 +14,7 @@
 import type { PdfAnnotationObject } from "@embedpdf/models";
 import { paperDirFromPath } from "@/lib/paper/detect";
 import { loadPdfVisualTraceImage } from "@/lib/pdf/agent-trace/image";
-import { listPdfVisualTraces } from "@/lib/pdf/agent-trace/io";
+import { readPdfVisualTraces } from "@/lib/pdf/agent-trace/io";
 import {
 	parsePdfVisualSessionTrace,
 	traceMessagesForEmbed,
@@ -29,6 +29,7 @@ import {
 	highlightViewFromObject,
 	isTextMarkupObject,
 	loadAnnotationItems,
+	readAnnotationSnapshot,
 	textMarkupKindOf,
 } from "@/lib/pdf/highlight/annotation-store";
 import type { HighlightColor } from "@/lib/pdf/highlight/palette";
@@ -37,7 +38,7 @@ import { normalizeSentenceKey } from "@/lib/pdf/layout/layout-sentences";
 import { readMarkRaw } from "@/lib/pdf/selection/marks-io";
 import type { PdfVisualNormalizedRect } from "@/lib/pdf-visual/types";
 import { joinVaultPath } from "@/lib/vault";
-import { formatWikiLinkBody } from "@/lib/wiki/api";
+import { wikiLinkToMarkdown } from "@/lib/wiki/wikilink-model";
 import { findCanonicalTab } from "@/lib/workspace/tabs/model";
 
 export type AnnotationRefKind = "highlight" | "visual" | "agent-trace";
@@ -331,6 +332,22 @@ export function wikiTargetForPaper(
 	return last.replace(/\.(md|mdx|markdown|pdf)$/i, "") || last;
 }
 
+/** Keep generated aliases on one line and out of Wiki/Markdown delimiters. */
+export function sanitizeAnnotationWikilinkAlias(
+	alias?: string,
+): string | undefined {
+	// The wiki tokenizer closes on `]` even when escaped, and the backlink
+	// scanner masks backticks as code. Use readable full-width forms for
+	// delimiters the parser can't quote; the serializer escapes pipes.
+	const safe = alias
+		?.replace(/\s+/g, " ")
+		.trim()
+		.replace(/[[\]\\<>{}`]/g, (char) =>
+			String.fromCharCode(char.charCodeAt(0) + 0xfee0),
+		);
+	return safe || undefined;
+}
+
 /**
  * Prefer a target that wiki resolve can open; optional alias is display-only
  * (paper title). Same-note form is `[[@id]]` when `sameNote` is true.
@@ -343,12 +360,12 @@ export function annotationWikilinkMarkdown(input: {
 	/** When true, omit target → `[[@id]]` (current NOTES / paper). */
 	sameNote?: boolean;
 }): string {
-	const body = formatWikiLinkBody(
-		input.sameNote ? "" : input.target,
-		{ kind: "annotation", id: input.id },
-		input.alias,
-	);
-	return `${input.embed ? "!" : ""}[[${body}]]`;
+	return wikiLinkToMarkdown({
+		value: input.sameNote ? "" : input.target,
+		heading: `@${input.id}`,
+		alias: sanitizeAnnotationWikilinkAlias(input.alias),
+		embed: input.embed,
+	});
 }
 
 /**
@@ -441,15 +458,17 @@ export function paperAbsFromSourceFile(
 }
 
 /**
- * Load all linkable marks for a paper from disk (not the in-memory PDF tab store).
- * Use when the NOTES companion is focused and the PDF tab store is empty/unmounted.
+ * Read saved linkable marks without migrating highlights or reconciling visual
+ * sessions. Callers can merge these with the open PDF tab's live state.
  */
 export async function listPaperAnnotationSummaries(
 	paperAbsPath: string,
 ): Promise<PaperAnnotationSummary[]> {
 	if (!paperAbsPath) return [];
 	const out: PaperAnnotationSummary[] = [];
-	const items = await loadAnnotationItems(paperAbsPath);
+	const { items } = await readAnnotationSnapshot(paperAbsPath).catch(() => ({
+		items: [],
+	}));
 	for (const item of items) {
 		const annotation = (item as { annotation?: unknown }).annotation;
 		if (!annotation || typeof annotation !== "object") continue;
@@ -472,7 +491,7 @@ export async function listPaperAnnotationSummaries(
 			preview: truncateAnnotationPreview(snippet) || view.id,
 		});
 	}
-	const traces = await listPdfVisualTraces(paperAbsPath);
+	const traces = await readPdfVisualTraces(paperAbsPath);
 	for (const trace of traces) {
 		const snippet = annotationSnippet({ comment: trace.comment });
 		out.push({

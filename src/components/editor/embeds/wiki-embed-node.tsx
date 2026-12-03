@@ -35,6 +35,7 @@ import { useSettings } from "@/hooks/use-app-stores";
 import { useInView } from "@/hooks/use-in-view";
 import { errorText } from "@/lib/core/error";
 import { createKeyedCache } from "@/lib/core/keyed-cache";
+import { normalizeRelPath, toVaultRelative } from "@/lib/core/path";
 import { cn } from "@/lib/core/utils";
 import type { AnnotationRefKind } from "@/lib/pdf/annotation-ref";
 import { useUiScale } from "@/lib/settings";
@@ -47,6 +48,7 @@ import {
 	type WikiEmbedResponse,
 } from "@/lib/wiki";
 import {
+	MAX_WIKI_EMBED_DEPTH,
 	wikiEmbedBoundary,
 	wikiEmbedKey,
 	wikiEmbedResponseKind,
@@ -131,32 +133,42 @@ function stateFromResponse(response: WikiEmbedResponse): EmbedLoadState {
 function recoverAnnotationEmbed(
 	target: string,
 	files: string[],
+	vaultPath: string,
 	sourcePath: string,
 ): WikiEmbedResponse | null {
 	const sugar = splitAnnotationSugar(target);
 	if (!sugar) return null;
-	const targetPath =
-		resolveWikiTarget(sugar.target, files) ||
-		// same-note form: resolve to the source file when listed
-		(sugar.target === ""
-			? files.find(
-					(f) =>
-						f.replace(/\\/g, "/").toLowerCase() ===
-						sourcePath.replace(/\\/g, "/").toLowerCase(),
-				) || null
-			: null);
-	if (!targetPath && sugar.target !== "") return null;
-	const path =
-		targetPath ||
-		sourcePath
-			.replace(/\\/g, "/")
-			.replace(/^.*\/(?=papers\/|notes\/)/i, "") // best-effort vault-rel
-			.replace(/^\//, "");
+	const source = toVaultRelative(vaultPath, sourcePath);
+	const raw = sugar.target.trim();
+	const qualified = /[\\/]/.test(raw);
+	const normalized = normalizeRelPath(raw);
+	const withMd =
+		normalized && !/\.(md|mdx|markdown)$/i.test(normalized)
+			? `${normalized}.md`
+			: null;
+	// The current paper's NOTES path is known even during index startup.
+	const isOwnNotes =
+		/^papers\/.+\/NOTES\.md$/i.test(source) &&
+		(!raw ||
+			normalized === source ||
+			withMd === source ||
+			(!qualified && /^NOTES(?:\.md)?$/i.test(raw)));
+	let path: string | null | undefined;
+	if (isOwnNotes || !raw) {
+		path = isOwnNotes ? source : files.find((file) => file === source);
+	} else if (qualified) {
+		// A scoped target must never borrow NOTES from another directory.
+		path =
+			files.find((file) => normalizeRelPath(file) === normalized) ??
+			files.find((file) => normalizeRelPath(file) === withMd);
+	} else {
+		path = resolveWikiTarget(raw, files);
+	}
 	if (!path) return null;
 	return {
 		link: {
 			occurrence: {
-				source: sourcePath,
+				source,
 				targetRaw: sugar.target,
 				syntax: "wikilink",
 				embed: true,
@@ -181,10 +193,11 @@ function loadEmbedState(
 	return embedCache.load(key, () =>
 		readWikiEmbed(vaultPath, sourcePath, target)
 			.then((response) => {
-				if (response.link.status === "missing" && vaultFiles.length) {
+				if (response.link.status === "missing") {
 					const recovered = recoverAnnotationEmbed(
 						target,
 						vaultFiles,
+						vaultPath,
 						sourcePath,
 					);
 					if (recovered) return stateFromResponse(recovered);
@@ -411,11 +424,27 @@ export function WikiEmbedElement({
 		wikiNav?.onWikiNavigate(navFromResolvedLink(resolvedLink));
 	}, [resolvedLink, wikiNav]);
 
+	// The top-level document is already rendered. Seed its whole-document
+	// key so both A → A and A → B → A stop at the first repeated projection.
+	const markdownAncestry = useMemo(
+		() =>
+			ancestry.length || !wikiNav?.vaultPath || !markdownDoc.filePath
+				? ancestry
+				: [toVaultRelative(wikiNav.vaultPath, markdownDoc.filePath)],
+		[ancestry, markdownDoc.filePath, wikiNav?.vaultPath],
+	);
 	const presentation = useMemo(() => {
-		if (state.kind !== "ready") return state;
-		const boundary = wikiEmbedBoundary(ancestry, state.key);
+		// Attachment/annotation bodies are leaves, not Markdown projections.
+		if (state.kind !== "ready" || state.response.contentKind !== "markdown") {
+			return state;
+		}
+		const boundary = wikiEmbedBoundary(
+			markdownAncestry,
+			state.key,
+			MAX_WIKI_EMBED_DEPTH + 1, // Don't charge the root document for an embed.
+		);
 		return boundary === "ready" ? state : { kind: boundary };
-	}, [ancestry, state]);
+	}, [markdownAncestry, state]);
 
 	const imageSizeAlias =
 		state.kind === "ready" &&
@@ -536,7 +565,7 @@ export function WikiEmbedElement({
 							{presentation.response.contentKind === "markdown" &&
 							EmbeddedMarkdownProjection ? (
 								<WikiEmbedAncestryProvider
-									ancestry={[...ancestry, presentation.key]}
+									ancestry={[...markdownAncestry, presentation.key]}
 								>
 									<EmbeddedMarkdownProjection
 										key={`${presentation.key}:${targetRevision}`}

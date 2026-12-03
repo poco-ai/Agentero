@@ -197,9 +197,12 @@ export function wikiCompletionInsert(
 		candidate.kind === "annotation" &&
 		candidate.fragment?.kind === "annotation"
 	) {
+		const heading = `@${candidate.fragment.id}`;
 		return {
-			target: request.target,
-			heading: `@${candidate.fragment.id}`,
+			target: candidate.insertText.endsWith(heading)
+				? candidate.insertText.slice(0, -heading.length)
+				: request.target,
+			heading,
 			alias: candidate.alias,
 		};
 	}

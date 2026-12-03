@@ -13,7 +13,9 @@
  * stem matches (e.g. many `NOTES`).
  */
 export function unescapeWikiLinkText(raw: string): string {
-	return raw.replace(/\\(.)/g, "$1");
+	// CommonMark escapes ASCII punctuation only. Keep separators such as `\N`
+	// in Windows-style paths for the path resolver to normalize.
+	return raw.replace(/\\([\x21-\x2f\x3a-\x40\x5b-\x60\x7b-\x7e])/g, "$1");
 }
 
 /** mdast node produced by `@flowershow/remark-wiki-link`. */

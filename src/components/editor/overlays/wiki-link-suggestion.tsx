@@ -21,17 +21,21 @@ import {
 } from "@/components/editor/hooks/use-completion-menu";
 import { ViewportFloating } from "@/components/ui/viewport-floating";
 import { useDebouncedCallback } from "@/hooks/use-debounce";
+import { dirnameOf, normalizeSlashes, toVaultRelative } from "@/lib/core/path";
 import {
 	annotationSnippet,
 	listPaperAnnotationSummaries,
+	type PaperAnnotationSummary,
 	paperAbsFromSourceFile,
 	paperAbsFromWikiTarget,
 	paperAbsFromWorkspaceTab,
 	pdfTabIdForPaper,
+	sanitizeAnnotationWikilinkAlias,
 	truncateAnnotationPreview,
 } from "@/lib/pdf/annotation-ref";
 import { annotationsStore } from "@/lib/pdf/annotations-store";
-import { getVaultPath, vaultStore } from "@/lib/vault/store";
+import { joinVaultPath } from "@/lib/vault";
+import { vaultStore } from "@/lib/vault/store";
 import {
 	resolveWikiReference,
 	searchWikiLinks,
@@ -89,6 +93,11 @@ type CandidateState = {
 /** Refinements to a Host-backed search wait for a pause in typing. */
 const WIKI_SEARCH_DEBOUNCE_MS = 200;
 
+type AnnotationCandidateMark = Pick<
+	PaperAnnotationSummary,
+	"id" | "kind" | "page" | "comment" | "quote"
+>;
+
 function completionRequestKey(
 	request: ReturnType<typeof parseWikiCompletionQuery>,
 ): string | null {
@@ -140,26 +149,35 @@ function filterAnnotationQuery(
 	return `${label} ${id}`.toLowerCase().includes(q);
 }
 
-/**
- * Default wikilink alias for an annotation pick: truncated comment/quote so Enter
- * fills `target@id|text` and display (link + embed chrome) never shows a bare UUID
- * when the mark has readable content.
- */
-function annotationDisplayAlias(
-	comment?: string | null,
-	quote?: string | null,
-): string | undefined {
-	const preview = truncateAnnotationPreview(
-		annotationSnippet({ comment, quote }),
-	);
-	return preview || undefined;
+function isRoundTripSafeWikiTarget(value: string): boolean {
+	return Boolean(value.trim()) && !/[#|[\]\\`\r\n]/.test(value);
 }
 
-/**
- * Build annotation candidates for `@` completion.
- * Prefer the PDF tab store when the paper body is open; always fall back to
- * disk marks so NOTES-focused editing still lists ids.
- */
+/** The resolved document's path is not always valid WikiLink syntax. */
+function annotationInsertTarget(
+	typedTarget: string,
+	resolvedPath: string,
+): string {
+	const canonical = normalizeSlashes(resolvedPath)
+		.replace(/^\/+/, "")
+		.replace(/\.(md|mdx|markdown)$/i, "");
+	if (isRoundTripSafeWikiTarget(canonical)) return canonical;
+
+	// Prefer the normalized alias or explicit relative path. When neither
+	// spelling is safe, keep the authored spelling rather than changing it.
+	return normalizeSlashes(typedTarget) || canonical;
+}
+
+function relativeNotesTarget(sourcePath: string, paperPath: string): string {
+	const from = dirnameOf(sourcePath).split("/").filter(Boolean);
+	const to = paperPath.split("/").filter(Boolean);
+	let shared = 0;
+	while (shared < from.length && from[shared] === to[shared]) shared += 1;
+	const prefix = "../".repeat(from.length - shared) || "./";
+	return prefix + [...to.slice(shared), "NOTES"].join("/");
+}
+
+/** Merge persisted marks with the open PDF's possibly partial live state. */
 async function buildAnnotationCandidates(
 	query: string,
 	target: string,
@@ -167,61 +185,40 @@ async function buildAnnotationCandidates(
 	pathHint: string,
 ): Promise<WikiSearchCandidate[]> {
 	if (!paperAbs) return [];
-	const pdfTabId = pdfTabIdForPaper(paperAbs, getTabs());
-	const state = annotationsStore.getState();
-	const storeHighlights = pdfTabId
-		? (state.highlightsByTab[pdfTabId] ?? [])
-		: [];
-	const storeVisuals = pdfTabId
-		? (state.visualTracesByTab[pdfTabId] ?? [])
-		: [];
-	const out: WikiSearchCandidate[] = [];
-
-	if (storeHighlights.length || storeVisuals.length) {
-		for (const h of storeHighlights) {
-			const alias = annotationDisplayAlias(h.comment, h.quote);
-			const preview = alias || h.id;
-			if (!filterAnnotationQuery(query, preview, h.id)) continue;
-			out.push({
-				kind: "annotation",
-				path: pathHint,
-				insertText: target ? `${target}@${h.id}` : `@${h.id}`,
-				label: preview,
-				detail: `p.${h.page} · highlight`,
-				alias,
-				fragment: { kind: "annotation", id: h.id },
-			});
-		}
-		for (const v of storeVisuals) {
-			const alias = annotationDisplayAlias(v.comment, null);
-			const preview = alias || v.id;
-			if (!filterAnnotationQuery(query, preview, v.id)) continue;
-			out.push({
-				kind: "annotation",
-				path: pathHint,
-				insertText: target ? `${target}@${v.id}` : `@${v.id}`,
-				label: preview,
-				detail: `p.${v.page} · visual`,
-				alias,
-				fragment: { kind: "annotation", id: v.id },
-			});
-		}
-		return out;
-	}
-
 	const summaries = await listPaperAnnotationSummaries(paperAbs);
-	for (const s of summaries) {
-		const alias = annotationDisplayAlias(s.comment, s.quote);
-		const preview = alias || s.preview || s.id;
-		if (!filterAnnotationQuery(query, preview, s.id)) continue;
+	const marks = new Map<string, AnnotationCandidateMark>(
+		summaries.map((mark) => [mark.id, mark]),
+	);
+	const pdfTabId = pdfTabIdForPaper(paperAbs, getTabs());
+	if (pdfTabId) {
+		const { highlightsByTab, visualTracesByTab } = annotationsStore.getState();
+		for (const mark of visualTracesByTab[pdfTabId] ?? []) {
+			marks.set(mark.id, { ...mark, kind: "visual", quote: "" });
+		}
+		for (const mark of highlightsByTab[pdfTabId] ?? []) {
+			marks.set(mark.id, {
+				...mark,
+				kind: "highlight",
+				comment: mark.comment ?? "",
+			});
+		}
+	}
+	const out: WikiSearchCandidate[] = [];
+	const ordered = [...marks.values()].sort(
+		(a, b) => a.page - b.page || a.id.localeCompare(b.id),
+	);
+	for (const mark of ordered) {
+		const preview = truncateAnnotationPreview(annotationSnippet(mark));
+		const label = preview || mark.id;
+		if (!filterAnnotationQuery(query, label, mark.id)) continue;
 		out.push({
 			kind: "annotation",
 			path: pathHint,
-			insertText: target ? `${target}@${s.id}` : `@${s.id}`,
-			label: preview,
-			detail: `p.${s.page} · ${s.kind === "visual" || s.kind === "agent-trace" ? "visual" : "highlight"}`,
-			alias,
-			fragment: { kind: "annotation", id: s.id },
+			insertText: `${target}@${mark.id}`,
+			label,
+			detail: `p.${mark.page} · ${mark.kind === "highlight" ? "highlight" : "visual"}`,
+			alias: sanitizeAnnotationWikilinkAlias(preview),
+			fragment: { kind: "annotation", id: mark.id },
 		});
 	}
 	return out;
@@ -276,8 +273,16 @@ export function WikiLinkSuggestion({
 		requestKey: null,
 		items: [],
 	});
+	// A debounced query may still show matches for the same paper, never a
+	// previous paper's marks after the annotation target has changed.
+	const staleAnnotationTarget =
+		request?.kind === "annotation" &&
+		(fetchRequest?.kind !== "annotation" ||
+			fetchRequest.target !== request.target);
 	const candidates =
-		candidateState.requestKey === fetchRequestKey ? candidateState.items : [];
+		!staleAnnotationTarget && candidateState.requestKey === fetchRequestKey
+			? candidateState.items
+			: [];
 	const candidatesRef = useRef(candidates);
 	candidatesRef.current = candidates;
 	const [recentCandidates, setRecentCandidates] = useState<
@@ -350,42 +355,56 @@ export function WikiLinkSuggestion({
 					return;
 				}
 				// Annotation completion is frontend-backed (marks live outside the
-				// Markdown wiki index). Resolve paper from target or NOTES path,
-				// then list from PDF-tab store or disk.
+				// Markdown wiki index). Merge the live and saved marks for one paper.
 				if (fetchRequest.kind === "annotation") {
 					let paperAbs: string | null = null;
-					let pathHint = filePath;
-					if (fetchRequest.target) {
+					let pathHint = toVaultRelative(vaultPath, filePath);
+					let { target } = fetchRequest;
+					if (target) {
+						// An empty canonical annotation fragment asks the Host to
+						// resolve the paper with annotation rules, without a mark id.
+						// A matched document is returned with an invalid fragment.
 						const resolved = await resolveWikiReference(
 							vaultPath,
 							filePath,
-							fetchRequest.target,
+							`${target}#@`,
 						);
-						if (resolved?.targetPath) {
+						if (cancelled) return;
+						if (
+							resolved?.status === "invalidFragment" &&
+							resolved.occurrence.fragment?.kind === "annotation" &&
+							resolved.targetPath
+						) {
 							pathHint = resolved.targetPath;
-							paperAbs = paperAbsFromWikiTarget(vaultPath, resolved.targetPath);
+							paperAbs = paperAbsFromWikiTarget(vaultPath, pathHint);
+							target = annotationInsertTarget(target, pathHint);
 						}
-					}
-					if (!paperAbs) {
-						paperAbs = paperAbsFromSourceFile(
-							filePath,
-							vaultStore.getState().paperFolders,
-						);
-					}
-					if (!paperAbs) {
+					} else {
+						const { paperFolders } = vaultStore.getState();
 						const tab = workspaceStore
 							.getState()
 							.tabs.find((item) => item.id === getActiveTabId());
-						paperAbs = paperAbsFromWorkspaceTab(
-							tab ?? null,
-							getVaultPath(),
-							vaultStore.getState().paperFolders,
-						);
-						if (tab?.paperMeta?.path) pathHint = tab.paperMeta.path;
+						paperAbs =
+							paperAbsFromSourceFile(filePath, paperFolders) ??
+							paperAbsFromWorkspaceTab(tab ?? null, vaultPath, paperFolders);
+						if (paperAbs) {
+							const paperRel = toVaultRelative(vaultPath, paperAbs);
+							paperAbs = joinVaultPath(vaultPath, paperRel);
+							// Bare @id resolves to the source file. Other notes in the
+							// paper need an explicit NOTES destination to open the mark.
+							const notesPath = `${paperRel}/NOTES.md`;
+							if (pathHint !== notesPath) {
+								target = annotationInsertTarget(
+									relativeNotesTarget(pathHint, paperRel),
+									notesPath,
+								);
+							}
+							pathHint = notesPath;
+						}
 					}
 					const items = await buildAnnotationCandidates(
 						fetchRequest.query,
-						fetchRequest.target,
+						target,
 						paperAbs,
 						pathHint,
 					);

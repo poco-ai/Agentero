@@ -67,7 +67,8 @@ fn unique(mut candidates: Vec<String>) -> Result<String, Vec<String>> {
 /// these maps replace the previous per-occurrence linear scans (O(E×D)) with
 /// hash lookups (~O(E)) while preserving `resolve_document` semantics exactly:
 /// the same priority order (exact path → case-insensitive path → path suffix →
-/// stem → alias) and the same candidate lists for ambiguous results.
+/// stem → alias) and candidate lists for ambiguous results. A path-qualified
+/// annotation WikiLink uses only the exact-path tiers.
 pub struct DocumentLookup<'a> {
     by_path: HashMap<&'a str, &'a WikiDocument>,
     by_path_lower: HashMap<String, Vec<&'a WikiDocument>>,
@@ -138,6 +139,15 @@ fn resolve_document(
     }
 
     let decoded = document_target(occurrence);
+    let exact_only = matches!(occurrence.syntax, InternalLinkSyntax::Wikilink)
+        && matches!(occurrence.fragment, Some(LinkFragment::Annotation { .. }))
+        && decoded.contains(['/', '\\']);
+    // Recognize explicit relative paths with either separator before joining.
+    let decoded = if exact_only && decoded.contains('\\') {
+        std::borrow::Cow::Owned(decoded.replace('\\', "/"))
+    } else {
+        decoded
+    };
     let raw = decoded.as_ref();
     // Source-relative resolution:
     // - Markdown destinations are always source-relative (CommonMark).
@@ -173,6 +183,12 @@ fn resolve_document(
                     .collect(),
             );
         }
+    }
+
+    // A qualified annotation names a specific paper. A suffix, stem or alias
+    // match could load a different paper's mark with the same id.
+    if exact_only {
+        return Err(Vec::new());
     }
 
     let suffixes = add_extensions(raw);
