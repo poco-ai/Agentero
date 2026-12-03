@@ -1,8 +1,8 @@
 use crate::features::agent::models::{
-    AgentCollaborationEvent, AgentCommand, AgentCommandInput, AgentCommandsEvent,
+    AgentCollaborationEvent, AgentCommand, AgentCommandInput, AgentCommandsEvent, AgentCost,
     AgentEffortChoice, AgentEffortEvent, AgentFastModeEvent, AgentModeChoice, AgentModelChoice,
     AgentModelsEvent, AgentPlanEntry, AgentPlanEvent, AgentSessionInfoEvent, AgentStatusEvent,
-    AgentStreamKind, AgentToolEvent, AgentUsageEvent,
+    AgentStreamKind, AgentSubagentMeta, AgentToolEvent, AgentUsageEvent,
 };
 use crate::features::agent::runtime::events::AgentEventEmitter;
 use agent_client_protocol::schema::MaybeUndefined;
@@ -13,6 +13,154 @@ use agent_client_protocol::v1::schema::{
     ToolCallStatus, ToolKind,
 };
 use std::collections::{HashMap, HashSet};
+
+pub(crate) fn agent_cost_from_acp(
+    cost: Option<&agent_client_protocol::v1::schema::Cost>,
+) -> Option<AgentCost> {
+    cost.map(|c| AgentCost {
+        amount: c.amount,
+        currency: c.currency.clone(),
+    })
+}
+
+fn json_str_at(value: Option<&serde_json::Value>, keys: &[&str]) -> Option<String> {
+    let obj = value?.as_object()?;
+    for key in keys {
+        if let Some(s) = obj.get(*key).and_then(|v| v.as_str()) {
+            let trimmed = s.trim();
+            if !trimmed.is_empty() {
+                return Some(trimmed.to_string());
+            }
+        }
+    }
+    None
+}
+
+fn meta_str_at(
+    meta: Option<&serde_json::Map<String, serde_json::Value>>,
+    keys: &[&str],
+) -> Option<String> {
+    let obj = meta?;
+    for key in keys {
+        if let Some(s) = obj.get(*key).and_then(|v| v.as_str()) {
+            let trimmed = s.trim();
+            if !trimmed.is_empty() {
+                return Some(trimmed.to_string());
+            }
+        }
+    }
+    None
+}
+
+/// Detect whether a tool call represents a spawned subagent (Claude Code `Agent`/`Task`,
+/// OpenCode `task`/`subtask`, Codex/Dsh/Antigravity subagent calls) and extract
+/// lightweight metadata for the subagent card & tree UI.
+pub(crate) fn detect_subagent_meta(
+    title: Option<&str>,
+    kind: Option<&str>,
+    input: Option<&serde_json::Value>,
+    output: Option<&serde_json::Value>,
+    meta: Option<&serde_json::Map<String, serde_json::Value>>,
+) -> Option<AgentSubagentMeta> {
+    let title_lower = title.unwrap_or("").trim().to_ascii_lowercase();
+    let kind_lower = kind.unwrap_or("").trim().to_ascii_lowercase();
+    let agent_type = json_str_at(
+        input,
+        &[
+            "subagent_type",
+            "subagentType",
+            "agent_type",
+            "agentType",
+            "agent",
+            "role",
+            "type_name",
+            "TypeName",
+        ],
+    )
+    .or_else(|| meta_str_at(meta, &["subagentType", "agentType", "agent"]));
+    let child_session_id = meta_str_at(
+        meta,
+        &[
+            "childSessionId",
+            "child_session_id",
+            "subagentSessionId",
+            "subagent_session_id",
+            "sessionId",
+            "session_id",
+        ],
+    )
+    .or_else(|| {
+        json_str_at(
+            output,
+            &[
+                "childSessionId",
+                "child_session_id",
+                "sessionId",
+                "session_id",
+                "conversationId",
+                "agentId",
+                "task_id",
+            ],
+        )
+    })
+    .or_else(|| {
+        json_str_at(
+            input,
+            &[
+                "childSessionId",
+                "child_session_id",
+                "sessionId",
+                "session_id",
+            ],
+        )
+    });
+    let description =
+        json_str_at(input, &["description", "prompt", "task", "Role", "Prompt"]).map(|s| {
+            let first_line = s.lines().next().unwrap_or(&s).trim();
+            if first_line.chars().count() > 160 {
+                let truncated: String = first_line.chars().take(157).collect();
+                format!("{truncated}...")
+            } else {
+                first_line.to_string()
+            }
+        });
+    let background = input
+        .and_then(|v| v.as_object())
+        .and_then(|obj| {
+            obj.get("run_in_background")
+                .or_else(|| obj.get("background"))
+                .and_then(|v| v.as_bool())
+        })
+        .unwrap_or(false);
+
+    let title_looks_subagent = title_lower == "task"
+        || title_lower == "agent"
+        || title_lower == "subtask"
+        || title_lower == "subagent"
+        || title_lower.starts_with("task:")
+        || title_lower.starts_with("task ")
+        || title_lower.starts_with("agent:")
+        || title_lower.starts_with("agent ")
+        || title_lower.starts_with("subagent")
+        || title_lower.contains("sub-agent")
+        || title_lower.contains("invoke_subagent");
+    let kind_looks_subagent = kind_lower == "subagent" || kind_lower == "task";
+
+    if title_looks_subagent
+        || kind_looks_subagent
+        || agent_type.is_some()
+        || child_session_id.is_some()
+    {
+        Some(AgentSubagentMeta {
+            child_session_id,
+            agent_type,
+            description,
+            background,
+        })
+    } else {
+        None
+    }
+}
 
 pub(crate) fn stream_from_update(update: &SessionUpdate) -> Option<(String, AgentStreamKind)> {
     match update {
@@ -66,12 +214,12 @@ pub(crate) fn is_codex_instruction_warning(text: &str) -> bool {
 /// Same window as the pi startup banner: Codex message chunks, and only before
 /// this turn has any assistant text.
 pub(crate) fn should_drop_codex_instruction_warning(
-    is_codex: bool,
+    drop_warnings: bool,
     kind: AgentStreamKind,
     chunk: &str,
     content_empty: bool,
 ) -> bool {
-    is_codex
+    drop_warnings
         && kind == AgentStreamKind::Message
         && content_empty
         && is_codex_instruction_warning(chunk)
@@ -974,17 +1122,26 @@ pub(crate) fn emit_rich_session_update(
                     )
                 })
                 .or_else(|| tool_output_payload(tc.raw_output.clone(), &tc.content));
+            let kind_str = tool_kind_str(tc.kind).to_string();
+            let subagent = detect_subagent_meta(
+                Some(tc.title.as_str()),
+                Some(kind_str.as_str()),
+                tc.raw_input.as_ref(),
+                output.as_ref(),
+                tc.meta.as_ref(),
+            );
             let _ = app.emit(
                 "agent:tool",
                 AgentToolEvent {
                     session_id: session_id.to_string(),
                     tool_call_id: tc.tool_call_id.to_string(),
                     title: Some(tc.title.clone()),
-                    kind: Some(tool_kind_str(tc.kind).to_string()),
+                    kind: Some(kind_str),
                     status: Some(tool_status_str(tc.status).to_string()),
                     input: cap_tool_payload(tc.raw_input.clone()),
                     output,
                     full: true,
+                    subagent,
                 },
             );
         }
@@ -1006,17 +1163,26 @@ pub(crate) fn emit_rich_session_update(
                         f.content.as_deref().unwrap_or_default(),
                     )
                 });
+            let kind_opt = f.kind.map(tool_kind_str).map(str::to_string);
+            let subagent = detect_subagent_meta(
+                f.title.as_deref(),
+                kind_opt.as_deref(),
+                f.raw_input.as_ref(),
+                output.as_ref(),
+                upd.meta.as_ref(),
+            );
             let _ = app.emit(
                 "agent:tool",
                 AgentToolEvent {
                     session_id: session_id.to_string(),
                     tool_call_id: upd.tool_call_id.to_string(),
                     title: f.title.clone(),
-                    kind: f.kind.map(tool_kind_str).map(str::to_string),
+                    kind: kind_opt,
                     status: f.status.map(tool_status_str).map(str::to_string),
                     input: cap_tool_payload(f.raw_input.clone()),
                     output,
                     full: false,
+                    subagent,
                 },
             );
         }
@@ -1045,6 +1211,7 @@ pub(crate) fn emit_rich_session_update(
                     session_id: session_id.to_string(),
                     used: u.used,
                     size: u.size,
+                    cost: agent_cost_from_acp(u.cost.as_ref()),
                 },
             );
         }

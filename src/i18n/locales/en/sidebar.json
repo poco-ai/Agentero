@@ -256,6 +256,7 @@
 			"full": "Full name",
 			"short": "Abbreviated"
 		},
+		"venueMetricsTitle": "Venue metrics",
 		"dateFormat": {
 			"label": "Date format",
 			"full": "Full date",

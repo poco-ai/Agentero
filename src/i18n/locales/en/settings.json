@@ -268,6 +268,7 @@
 			"probeProbing": "Testing…",
 			"ranksLabel": "Rank tags",
 			"ranksPlaceholder": "Select rank tags to show",
+			"ranksReorderHint": "Drag selected items to reorder",
 			"ranksReset": "Reset to defaults",
 			"rankNames": {
 				"if": "IF",

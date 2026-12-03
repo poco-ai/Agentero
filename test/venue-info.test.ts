@@ -69,6 +69,40 @@ describe("venueInfo", () => {
 			).name,
 		).toBe("NeurIPS");
 	});
+
+	it("orders and filters metrics according to the configured rank list", () => {
+		const paper = {
+			publication: "Nature",
+			tags: [
+				"#easyscholar:if=56.1",
+				"#easyscholar:if5=56.7",
+				"#easyscholar:rank=SCI=Q1",
+				"#easyscholar:rank=CCF=A",
+			],
+		};
+		expect(venueInfo(paper, ["sci", "if", "if5"]).metrics).toEqual([
+			"SCI Q1",
+			"IF 56.1",
+			"IF5 56.7",
+		]);
+		expect(venueInfo(paper, ["if5", "ccf", "if"]).metrics).toEqual([
+			"IF5 56.7",
+			"CCF-A",
+			"IF 56.1",
+		]);
+		expect(venueInfo(paper, []).metrics).toEqual([]);
+		expect(
+			venueInfo(
+				{ ...paper, journal_abbreviation: "Nat." },
+				["if5", "ccf", "if"],
+				"short",
+			),
+		).toMatchObject({
+			name: "Nat.",
+			fullName: "Nature",
+			metrics: ["IF5 56.7", "CCF-A", "IF 56.1"],
+		});
+	});
 });
 
 describe("formatEasyScholarMetric", () => {

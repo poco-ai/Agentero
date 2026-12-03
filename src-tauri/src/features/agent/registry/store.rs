@@ -1,6 +1,7 @@
 use crate::core::error::AppError;
-use crate::features::agent::acp::client::{
-    build_child_env, effective_local_agent_env, resolve_acp_entry, resolve_command_in_agent_env,
+use crate::features::agent::acp::client::resolve_acp_entry;
+use crate::features::agent::env::{
+    build_child_env, effective_local_agent_env, resolve_command_in_agent_env,
 };
 use crate::features::agent::models::{
     default_agent_proxy_url, is_builtin_template, merge_no_proxy, AgentDescriptor,

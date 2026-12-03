@@ -33,6 +33,7 @@ import type {
 	SortKey,
 } from "@/components/library/library-row-utils";
 import { PaperTagChip } from "@/components/library/paper-tag-chip";
+import { EasyScholarRanksList } from "@/components/paper/easy-scholar-ranks-list";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
 	ContextMenu,
@@ -64,6 +65,7 @@ import {
 	type CustomProperty,
 	useCustomProperties,
 } from "@/lib/paper/custom-properties-store";
+import type { EasyScholarRankId } from "@/lib/paper/easy-scholar-ranks";
 import type { PaperTag } from "@/lib/paper/tags";
 import type {
 	LibraryColumnPref,
@@ -92,6 +94,9 @@ type LibraryTableHeaderProps = {
 	/** Publication sync (metadata + Host tag/metrics projection). */
 	canSyncPublication: boolean;
 	onSyncPublication: () => void;
+	/** EasyScholar metrics displayed under the publication column (in order). */
+	easyScholarRanks: readonly EasyScholarRankId[];
+	onEasyScholarRanksChange: (next: EasyScholarRankId[]) => void;
 	/** Tags-column filter popover. */
 	availableTags: PaperTag[];
 	tagFilterSet: Set<string>;
@@ -129,6 +134,8 @@ export const LibraryTableHeader = memo(function LibraryTableHeader({
 	onInputChange,
 	canSyncPublication,
 	onSyncPublication,
+	easyScholarRanks,
+	onEasyScholarRanksChange,
 	availableTags,
 	tagFilterSet,
 	tagFilterActive,
@@ -267,6 +274,26 @@ export const LibraryTableHeader = memo(function LibraryTableHeader({
 												active && "text-foreground",
 											)}
 											onClick={() => onSort(col.key)}
+											onKeyDown={(event) => {
+												if (
+													event.key !== "ContextMenu" &&
+													!(event.shiftKey && event.key === "F10")
+												) {
+													return;
+												}
+												event.preventDefault();
+												const trigger = event.currentTarget;
+												const { left, bottom } =
+													trigger.getBoundingClientRect();
+												trigger.dispatchEvent(
+													new MouseEvent("contextmenu", {
+														bubbles: true,
+														cancelable: true,
+														clientX: left,
+														clientY: bottom,
+													}),
+												);
+											}}
 											aria-label={t("papersLibrary.sortBy", {
 												column: col.key.startsWith("prop:")
 													? meta.labelKey
@@ -567,7 +594,9 @@ export const LibraryTableHeader = memo(function LibraryTableHeader({
 						const alternate = isDate ? "year" : "short";
 						return (
 							<ContextMenuSub key={col.key}>
-								<ContextMenuSubTrigger disabled={!canCustomizeColumns}>
+								<ContextMenuSubTrigger
+									disabled={isDate && !canCustomizeColumns}
+								>
 									<span className="flex-1 truncate">{label}</span>
 									{col.visible ? (
 										<Check
@@ -576,7 +605,7 @@ export const LibraryTableHeader = memo(function LibraryTableHeader({
 										/>
 									) : null}
 								</ContextMenuSubTrigger>
-								<ContextMenuSubContent className="w-44">
+								<ContextMenuSubContent className={isDate ? "w-44" : "w-60"}>
 									<ContextMenuCheckboxItem
 										checked={col.visible}
 										disabled={!canCustomizeColumns}
@@ -613,6 +642,22 @@ export const LibraryTableHeader = memo(function LibraryTableHeader({
 											{t(`${formatKey}.${alternate}`)}
 										</ContextMenuRadioItem>
 									</ContextMenuRadioGroup>
+									{!isDate ? (
+										<>
+											<ContextMenuSeparator />
+											<ContextMenuLabel>
+												{t("papersLibrary.venueMetricsTitle")}
+											</ContextMenuLabel>
+											<div className="pb-0.5">
+												<EasyScholarRanksList
+													ranks={easyScholarRanks}
+													onChange={onEasyScholarRanksChange}
+													maxListHeightClass="max-h-56"
+													inContextMenu
+												/>
+											</div>
+										</>
+									) : null}
 								</ContextMenuSubContent>
 							</ContextMenuSub>
 						);

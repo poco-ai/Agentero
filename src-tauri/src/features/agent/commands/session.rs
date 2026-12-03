@@ -77,6 +77,32 @@ pub async fn agent_list_sessions(
     }
 }
 
+/// Fork an ACP session via `session/fork` when supported by the agent.
+#[tauri::command]
+#[specta::specta]
+pub async fn agent_fork_session(
+    registry: State<'_, AgentRegistry>,
+    remote_registry: State<'_, Arc<dyn RemoteAgentHosts>>,
+    queries: State<'_, Arc<AgentQueryPool>>,
+    agent_id: Option<String>,
+    session_id: String,
+    vault_path: Option<String>,
+) -> Result<ApiResult<crate::features::agent::models::AcpForkSessionResult>, String> {
+    match service::fork_session(
+        registry.inner(),
+        remote_registry.inner().as_ref(),
+        queries.inner(),
+        agent_id,
+        session_id,
+        vault_path,
+    )
+    .await
+    {
+        Ok(result) => Ok(ApiResult::ok(result)),
+        Err(e) => Ok(map_err(e)),
+    }
+}
+
 /// Remove one session from history.
 ///
 /// Always hides the id from later `session/list` results. Sends ACP

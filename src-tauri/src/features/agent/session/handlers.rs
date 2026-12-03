@@ -104,6 +104,9 @@ impl WarmIdleHooks {
                     session_id: self.session_id.clone(),
                     used: u.used,
                     size: u.size,
+                    cost: crate::features::agent::acp::updates::agent_cost_from_acp(
+                        u.cost.as_ref(),
+                    ),
                 },
             );
         }

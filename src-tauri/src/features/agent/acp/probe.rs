@@ -1,12 +1,12 @@
 use crate::features::agent::acp::client::{
     acp_err, acp_terminals, agent_spawn_cwd, agentero_acp_builder, client_initialize_request,
-    to_acp_agent, ACP_INITIALIZE_TIMEOUT,
+    to_acp_agent,
 };
 use crate::features::agent::acp::interaction::permission_response;
+use crate::features::agent::budget::ACP_INITIALIZE_TIMEOUT;
 use crate::features::agent::doctor::{diagnose_claude_auth, diagnose_codex_auth, CodexAuthStatus};
-use crate::features::agent::models::{
-    AcpSessionCapabilities, AgentDescriptor, AgentTemplate, ProbeResult,
-};
+use crate::features::agent::models::{AcpSessionCapabilities, AgentDescriptor, ProbeResult};
+use crate::features::agent::registry::templates::{agent_policy, HostCli};
 use agent_client_protocol::v1::schema::RequestPermissionRequest;
 use agent_client_protocol::{v1::ConnectionTo, Agent};
 use std::sync::{Arc, Mutex};
@@ -19,8 +19,10 @@ pub async fn probe_agent(
 ) -> ProbeResult {
     let agent_id = desc.id.clone();
     // Unix probes use scratch (or the remote vault) instead of inheriting `/`
-    // from LaunchServices. Windows probes keep their original direct launch:
-    // no cwd wrapper is added; launcher descendants may outlive SDK cleanup.
+    // from LaunchServices. Windows probes skip the cwd wrapper: a probe never
+    // runs a prompt, so it does not need the working directory. The launch is
+    // still guarded — `local_launch_command` applies the acp-wrap process-tree
+    // wrapper on Windows regardless of cwd.
     let cwd = if cfg!(windows) {
         Ok(None)
     } else {
@@ -75,6 +77,7 @@ pub async fn probe_agent(
                         resume: sc.resume.is_some(),
                         load: init.agent_capabilities.load_session,
                         delete: sc.delete.is_some(),
+                        fork: sc.fork.is_some(),
                     }
                 };
                 if let Ok(mut g) = captured.lock() {
@@ -109,20 +112,21 @@ pub async fn probe_agent(
                     // ACP adapters initialize fine without host-CLI auth, so OAuth-gated
                     // templates get an explicit login-status probe of their own.
                     if remote.is_none() {
-                        let unauthenticated = match desc.template {
-                            AgentTemplate::CodexAcp => {
+                        let policy = agent_policy(&desc.template);
+                        let unauthenticated = match policy.auth_probe {
+                            Some(HostCli::Codex) => {
                                 diagnose_codex_auth(desc).await.status
                                     == CodexAuthStatus::Unauthenticated
                             }
-                            AgentTemplate::ClaudeAcp => {
+                            Some(HostCli::Claude) => {
                                 diagnose_claude_auth(desc).await.status
                                     == CodexAuthStatus::Unauthenticated
                             }
-                            _ => false,
+                            None => false,
                         };
                         if unauthenticated {
-                            let host = match desc.template {
-                                AgentTemplate::ClaudeAcp => "Claude",
+                            let host = match policy.auth_probe {
+                                Some(HostCli::Claude) => "Claude",
                                 _ => "Codex",
                             };
                             return ProbeResult {

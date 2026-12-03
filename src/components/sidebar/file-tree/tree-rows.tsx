@@ -15,7 +15,6 @@ import {
 	Sparkles,
 	Table2,
 	Trash2,
-	WandSparkles,
 } from "lucide-react";
 import type { ButtonHTMLAttributes, CSSProperties, ReactNode } from "react";
 import { useState } from "react";
@@ -485,11 +484,7 @@ export function EmptyProjectRow({
 	return (
 		<Popover open={open} onOpenChange={setOpen}>
 			<PopoverTrigger asChild>
-				<EmptyRowButton
-					depth={depth}
-					icon={<BookOpen className="size-4 shrink-0 opacity-80" aria-hidden />}
-					label={t("writing.newProject")}
-				/>
+				<EmptyRowButton depth={depth} label={t("writing.newProject")} />
 			</PopoverTrigger>
 			<PopoverContent align="start" className="w-72">
 				<NewProjectForm
@@ -515,7 +510,6 @@ export function EmptyAddPaperRow({
 	return (
 		<EmptyRowButton
 			depth={depth}
-			icon={<WandSparkles className="size-4 shrink-0 opacity-80" aria-hidden />}
 			label={t("papersLibrary.addPaper")}
 			onClick={() => {
 				setTreeSelectedPath(parentPath);
@@ -532,7 +526,7 @@ function EmptyRowButton({
 	...rest
 }: ButtonHTMLAttributes<HTMLButtonElement> & {
 	depth: number;
-	icon: ReactNode;
+	icon?: ReactNode;
 	label: string;
 }) {
 	return (
@@ -548,7 +542,7 @@ function EmptyRowButton({
 			<span className="flex size-4 shrink-0 items-center justify-center">
 				<Plus className="size-3.5" aria-hidden />
 			</span>
-			{icon}
+			{icon ? icon : null}
 			<span className="min-w-0 flex-1 truncate">{label}</span>
 		</button>
 	);

@@ -245,15 +245,47 @@ fn shipped_cli<R: Runtime>(app: &AppHandle<R>) -> Option<PathBuf> {
 
 pub(crate) fn turn_cli(app: &AppHandle) -> Option<PathBuf> {
     agentero_core::features::open_request::desktop::active_endpoint()?;
-    shipped_cli(app).or_else(|| {
-        resolve_local_cli(app)
-            .filter(|cli| {
-                cli.version
-                    .as_deref()
-                    .is_some_and(|v| versions_equal(v, &app_version()))
-            })
-            .map(|cli| cli.path)
-    })
+    // The bundled sidecar ships with this exact app version, so it needs no
+    // probe; anything else must be version-matched.
+    shipped_cli(app).or_else(|| resolve_local_cli(app).map(|cli| cli.path))
+}
+
+/// Candidate CLI binaries with their install source, in resolution order.
+///
+/// One enumeration for every resolver below so their orders cannot drift.
+/// `prefer_shipped` walks the app-bundled sidecar before the managed copy
+/// (`turn_cli`, `acp_wrap_exe`); the About status resolves managed first so a
+/// user-installed CLI is reported even while the bundle ships one.
+fn cli_candidates<R: Runtime>(
+    app: &AppHandle<R>,
+    prefer_shipped: bool,
+) -> Vec<(PathBuf, &'static str)> {
+    let mut candidates = Vec::new();
+    let shipped = shipped_cli(app);
+    if prefer_shipped {
+        if let Some(path) = shipped {
+            candidates.push((path, "bundled"));
+        }
+        candidates.push((managed_cli_binary(), "managed"));
+    } else {
+        candidates.push((managed_cli_binary(), "managed"));
+        if let Some(path) = shipped {
+            candidates.push((path, "bundled"));
+        }
+    }
+    #[cfg(debug_assertions)]
+    if let Some(path) = std::env::current_exe()
+        .ok()
+        .and_then(|exe| exe.parent().map(|dir| dir.join(BUNDLED_CLI_NAME)))
+    {
+        candidates.push((path, "dev"));
+    }
+    candidates
+}
+
+/// A CLI candidate that answers `--version` with this app's version.
+fn version_matched(path: &Path) -> Option<String> {
+    probe_cli_version(path).filter(|version| versions_equal(version, &app_version()))
 }
 
 /// Executable that wraps each local ACP launch so the agent's whole process
@@ -273,26 +305,14 @@ pub(crate) fn acp_wrap_exe<R: Runtime>(app: &AppHandle<R>) -> Option<PathBuf> {
     }
     #[cfg(windows)]
     {
-        // Same order `turn_cli` prefers, but every candidate must actually be
-        // able to wrap. A sidecar can share this version and still be an older
-        // build: the managed copy is installed per version, and a dev
-        // `target/debug/cli` is staged by an earlier `tauri dev` run.
-        let mut candidates = Vec::new();
-        if let Some(path) = shipped_cli(app) {
-            candidates.push(path);
-        }
-        candidates.push(managed_cli_binary());
-        #[cfg(debug_assertions)]
-        if let Some(path) = std::env::current_exe()
-            .ok()
-            .and_then(|exe| exe.parent().map(|dir| dir.join(BUNDLED_CLI_NAME)))
-        {
-            candidates.push(path);
-        }
-        candidates.into_iter().find(|path| {
-            probe_cli_version(path).is_some_and(|version| versions_equal(&version, &app_version()))
-                && probe_acp_wrap(path)
-        })
+        // Every candidate must actually be able to wrap. A sidecar can share
+        // this version and still be an older build: the managed copy is
+        // installed per version, and a dev `target/debug/cli` is staged by an
+        // earlier `tauri dev` run.
+        cli_candidates(app, true)
+            .into_iter()
+            .find(|(path, _)| version_matched(path).is_some() && probe_acp_wrap(path))
+            .map(|(path, _)| path)
     }
 }
 
@@ -319,25 +339,15 @@ fn probe_acp_wrap(cli: &Path) -> bool {
 }
 
 pub(crate) fn resolve_local_cli<R: Runtime>(app: &AppHandle<R>) -> Option<ResolvedCli> {
-    let mut candidates = vec![(managed_cli_binary(), "managed")];
-    if let Some(path) = shipped_cli(app) {
-        candidates.push((path, "bundled"));
-    }
-    #[cfg(debug_assertions)]
-    if let Some(path) = std::env::current_exe()
-        .ok()
-        .and_then(|exe| exe.parent().map(|p| p.join(BUNDLED_CLI_NAME)))
-    {
-        candidates.push((path, "dev"));
-    }
-    candidates.into_iter().find_map(|(path, source)| {
-        let version = probe_cli_version(&path)?;
-        versions_equal(&version, &app_version()).then(|| ResolvedCli {
-            path: crate::core::fs::canonicalize_best_effort(&path),
-            source,
-            version: Some(version),
+    cli_candidates(app, false)
+        .into_iter()
+        .find_map(|(path, source)| {
+            version_matched(&path).map(|version| ResolvedCli {
+                path: crate::core::fs::canonicalize_best_effort(&path),
+                source,
+                version: Some(version),
+            })
         })
-    })
 }
 
 fn read_cli_version(bin: &Path) -> Option<String> {

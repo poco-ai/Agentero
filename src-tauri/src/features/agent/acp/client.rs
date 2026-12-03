@@ -2,9 +2,13 @@ use super::launch::local_launch_command;
 use crate::core::error::AppError;
 use crate::core::process::windows_shell_path;
 use crate::features::agent::acp::terminal::AcpTerminalManager;
-use crate::features::agent::models::{AgentDescriptor, AgentResultPayload, AgentTemplate};
+use crate::features::agent::models::{AgentDescriptor, AgentResultPayload};
+use crate::features::agent::registry::templates::agent_policy;
 
-use crate::features::agent::registry::discovery::{login_shell_env, path_entries};
+use crate::features::agent::budget::{
+    ACP_INITIALIZE_TIMEOUT, ACP_LOAD_SESSION_TIMEOUT, ACP_NEW_SESSION_TIMEOUT, ACP_TIMEOUT,
+};
+use crate::features::agent::env::{effective_local_agent_env, resolve_command_in_agent_env};
 use agent_client_protocol::schema::ProtocolVersion;
 use agent_client_protocol::v1::schema::{
     ClientCapabilities, ClientSessionCapabilities, ElicitationCapabilities,
@@ -88,92 +92,6 @@ fn acp_agent_with_debug(agent: AcpAgent, name: &str) -> AcpAgent {
     )
 }
 
-fn append_path_entries(entries: &mut Vec<PathBuf>, value: Option<&String>) {
-    let Some(value) = value else {
-        return;
-    };
-    for entry in std::env::split_paths(value) {
-        if !entry.as_os_str().is_empty() && !entries.iter().any(|existing| existing == &entry) {
-            entries.push(entry);
-        }
-    }
-}
-
-/// Build the environment for an ACP child process.
-///
-/// Non-PATH priority (low → high): process, missing login-shell values, descriptor.
-/// PATH is merged in executable-resolution order: descriptor, process, login shell,
-/// then common GUI-missing locations.
-pub(crate) fn build_child_env(
-    process_env: impl Iterator<Item = (String, String)>,
-    shell_env: Option<&HashMap<String, String>>,
-    desc_env: &HashMap<String, String>,
-) -> HashMap<String, String> {
-    let process_env: HashMap<String, String> = process_env.collect();
-    let mut child_env = process_env.clone();
-    if let Some(shell_env) = shell_env {
-        for (key, value) in shell_env {
-            child_env.entry(key.clone()).or_insert(value.clone());
-        }
-    }
-    for (key, value) in desc_env {
-        child_env.insert(key.clone(), value.clone());
-    }
-
-    let mut merged_path = Vec::new();
-    append_path_entries(&mut merged_path, desc_env.get("PATH"));
-    append_path_entries(&mut merged_path, process_env.get("PATH"));
-    append_path_entries(
-        &mut merged_path,
-        shell_env.and_then(|environment| environment.get("PATH")),
-    );
-    for entry in path_entries() {
-        if !merged_path.iter().any(|existing| existing == &entry) {
-            merged_path.push(entry);
-        }
-    }
-    if let Ok(path) = std::env::join_paths(&merged_path) {
-        child_env.insert("PATH".to_string(), path.to_string_lossy().to_string());
-    }
-
-    // AppImage's loader overrides make a host Node load the bundle's older
-    // libraries and die before ACP starts (#1002). Done after merging so the
-    // login shell cannot reintroduce them.
-    //
-    // The map is passed to `agent-client-protocol`'s spawner, which only calls
-    // `Command::env` on top of the inherited environment, so the keys have to
-    // be emptied rather than removed (#1115).
-    crate::core::process::clear_appimage_library_env(&mut child_env);
-
-    child_env
-}
-
-pub(crate) fn effective_local_agent_env(desc: &AgentDescriptor) -> HashMap<String, String> {
-    build_child_env(std::env::vars(), login_shell_env().as_deref(), &desc.env)
-}
-
-/// Merged process + login-shell environment without any per-agent overrides.
-/// Used when resolving a template-owned command (e.g. the login terminal) that
-/// is not tied to a registered `AgentDescriptor`.
-pub(crate) fn local_login_shell_env() -> HashMap<String, String> {
-    build_child_env(
-        std::env::vars(),
-        login_shell_env().as_deref(),
-        &HashMap::new(),
-    )
-}
-
-pub(crate) fn resolve_command_in_agent_env(
-    command: &str,
-    environment: &HashMap<String, String>,
-) -> Option<PathBuf> {
-    let paths = environment
-        .get("PATH")
-        .map(|value| std::env::split_paths(value).collect::<Vec<_>>())
-        .unwrap_or_default();
-    crate::core::process::resolve_command_in_paths(command, &paths)
-}
-
 /// Resolve a template's ACP entrypoint: PATH first, then a CLI that ships
 /// inside an already-installed desktop app (QwenWork bundles the Qoder /
 /// Qoder CN engine). Availability checks, catalog scan and the actual spawn all
@@ -250,7 +168,7 @@ fn plan_local_launch_with(
 ) -> Result<(AgentDescriptor, PathBuf), AppError> {
     if let Some(path) = resolve_acp_entry(&desc.command, child_env) {
         #[cfg(windows)]
-        if desc.template == AgentTemplate::Dsh {
+        if agent_policy(&desc.template).windows_npm_shim {
             if let Some((node, entry)) = crate::features::agent::registry::dsh::npm_launch(
                 &path,
                 resolve_command_in_agent_env("node", child_env),
@@ -296,7 +214,7 @@ pub(crate) fn to_acp_agent_local(
     // backend CLI that still supports the provider-registry push. Skip keys
     // already present (descriptor env and any user shell export), so explicit
     // user settings always win over auto-discovery.
-    if desc.template == AgentTemplate::Zcode {
+    if agent_policy(&desc.template).zcode_runtime_env {
         for (key, value) in crate::features::agent::registry::templates::zcode_runtime_env() {
             child_env.entry(key).or_insert(value);
         }
@@ -304,9 +222,9 @@ pub(crate) fn to_acp_agent_local(
     let (launch_desc, command) = plan_local_launch(desc, &mut child_env)?;
 
     // Unix agents must not inherit `/` from a Finder-launched app (#570).
-    // Windows wraps only Pi, Custom, and Zcode. Zcode's serve mode reads the
-    // process cwd; the rest stay direct children until native cwd and process
-    // tree teardown exist.
+    // Windows wraps only the templates whose policy sets `windows_cwd`
+    // (Zcode's serve mode reads the process cwd; the rest stay direct
+    // children until native cwd and process tree teardown exist).
     let (command, args) = local_launch_command(&launch_desc, command, &mut child_env, cwd);
 
     let config = AcpAgentConfig::new(command).args(args).envs(child_env);
@@ -346,27 +264,6 @@ pub(crate) async fn wait_for_cancellation(cancellation: &mut watch::Receiver<boo
     }
     let _ = cancellation.changed().await;
 }
-
-/// Shared budget for ACP session RPCs.
-pub(crate) const ACP_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(15);
-
-/// Initialize gets a longer budget: BYOA agents bootstrap heavy runtimes
-/// (python venvs, plugin and MCP discovery) before answering, and cold
-/// starts routinely exceed a 15s window — two cold spawns racing after an
-/// app start made Hermes miss it repeatedly. A hard 15s turns slow-but-
-/// working agents into hard "agent unavailable" failures.
-pub(crate) const ACP_INITIALIZE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
-
-/// `session/new` during warm gets the same allowance as `initialize`: heavy BYOA
-/// agents (Hermes profiles) build the full agent — provider inventory, tools,
-/// MCP — on session create, and a cold spawn racing other warm-ups blows the
-/// shared 15s budget even though the agent is healthy. Only warm uses this;
-/// interactive turns keep the responsive 15s budget.
-pub(crate) const ACP_NEW_SESSION_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
-
-/// Loading can bootstrap an agent runtime and replay the entire transcript.
-/// Keep this separate from interactive RPCs and cancellable by the caller.
-pub(crate) const ACP_LOAD_SESSION_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(60);
 
 /// Shared by history browsing and continuing a session (cold or pooled).
 pub(crate) async fn timed_acp_load_session<T, E>(
@@ -483,6 +380,7 @@ pub(crate) fn cancelled_payload(
         reasoning: (!reasoning.is_empty()).then_some(reasoning),
         stop_reason: Some("cancelled".to_string()),
         provider_session_id,
+        telemetry: None,
     }
 }
 
@@ -560,8 +458,7 @@ mod timeout_tests {
 }
 
 #[cfg(test)]
-mod cwd_shell_wrap_tests {
-    use super::super::launch::*;
+mod launch_planning_tests {
     use super::*;
     use crate::features::agent::models::AgentTemplate;
     use crate::features::agent::remote_host::RemoteAgentLaunch;
@@ -837,24 +734,6 @@ mod cwd_shell_wrap_tests {
     }
 
     #[test]
-    #[cfg(not(windows))]
-    fn dsh_gets_the_standard_cwd_wrapper_like_every_local_template() {
-        let desc = descriptor(AgentTemplate::Dsh);
-        let command = PathBuf::from(&desc.command);
-        let mut env = HashMap::new();
-        let (program, args) =
-            local_launch_command(&desc, command.clone(), &mut env, Some(Path::new("/vault")));
-        // `dsh --profile acp` resolves its default workspace root from the
-        // invoking directory, so it must go through the same `cd` wrapper.
-        assert_eq!(program, PathBuf::from("/bin/sh"));
-        assert!(
-            args.get(3).is_some_and(|arg| arg == "/vault"),
-            "dsh not wrapped: {args:?}"
-        );
-        assert!(env.is_empty());
-    }
-
-    #[test]
     fn stale_local_sim_is_rejected_without_checking_ssh_paths_locally() {
         let root = tempfile::tempdir().unwrap();
         let mut remote = RemoteTarget {
@@ -874,197 +753,6 @@ mod cwd_shell_wrap_tests {
         remote.ssh = true;
         assert_eq!(agent_spawn_cwd(Some(&remote), None).unwrap(), remote.cwd);
         assert!(to_acp_agent(&desc, Some(&remote.cwd), Some(&remote)).is_ok());
-    }
-
-    #[test]
-    #[cfg(not(windows))]
-    fn unix_wrapper_preserves_working_directory_and_literal_arguments() {
-        let root = tempfile::tempdir().unwrap();
-        let cwd = root.path().join("vault ' with spaces");
-        std::fs::create_dir(&cwd).unwrap();
-        let literal = "$(echo wrong) '\" $HOME";
-        let (program, args) = wrap_local_command_with_cwd(
-            Path::new("/bin/sh"),
-            &[
-                "-c".into(),
-                r#"printf '%s\n' "$PWD" "$1""#.into(),
-                "test".into(),
-                literal.into(),
-            ],
-            &cwd,
-        );
-        let output = std::process::Command::new(program)
-            .args(args)
-            .output()
-            .unwrap();
-        assert!(output.status.success());
-        let stdout = String::from_utf8(output.stdout).unwrap();
-        let mut lines = stdout.lines();
-        assert_eq!(
-            Path::new(lines.next().unwrap()).canonicalize().unwrap(),
-            cwd.canonicalize().unwrap()
-        );
-        assert_eq!(lines.next(), Some(literal));
-    }
-
-    /// #570 policy guard: on Unix every local template is wrapped with a
-    /// `cd <cwd> && exec …` shell (no per-template exemptions — `dsh --profile
-    /// acp` also resolves its default workspace root from the invoking cwd).
-    #[test]
-    #[cfg(not(windows))]
-    fn unix_wraps_every_local_template() {
-        use crate::features::agent::registry::templates::{builtin_templates, template_from_id};
-
-        let mut templates = builtin_templates()
-            .into_iter()
-            .map(|info| template_from_id(&info.id))
-            .collect::<Vec<_>>();
-        templates.push(AgentTemplate::Custom);
-
-        for template in templates {
-            let desc = descriptor(template);
-            let command = PathBuf::from(&desc.command);
-            let mut env = HashMap::new();
-            let (program, args) =
-                local_launch_command(&desc, command.clone(), &mut env, Some(Path::new("/vault")));
-
-            assert_eq!(program, PathBuf::from("/bin/sh"), "{}", desc.id);
-            assert!(
-                args.get(3).is_some_and(|arg| arg == "/vault"),
-                "{} not wrapped: {args:?}",
-                desc.id
-            );
-            assert!(env.is_empty(), "{}", desc.id);
-        }
-    }
-
-    /// #570 regression guard: Codex used to be excluded from the shell wrap
-    /// (only `Pi` / `Custom` were), yet it scans its process cwd on startup.
-    #[test]
-    #[cfg(not(windows))]
-    fn unix_codex_wraps_in_the_spawn_cwd() {
-        let mut desc = descriptor(AgentTemplate::CodexAcp);
-        desc.args = vec!["--flag".into()];
-        let mut env = HashMap::new();
-
-        let (cmd, args) = local_launch_command(
-            &desc,
-            PathBuf::from("codex-acp"),
-            &mut env,
-            Some(Path::new("/vault")),
-        );
-        assert_eq!(cmd, PathBuf::from("/bin/sh"));
-        assert_eq!(&args[3..], ["/vault", "codex-acp", "--flag"]);
-
-        // No cwd known: the bare command is kept.
-        let (cmd, args) = local_launch_command(&desc, PathBuf::from("codex-acp"), &mut env, None);
-        assert_eq!(cmd, PathBuf::from("codex-acp"));
-        assert_eq!(args, vec!["--flag".to_string()]);
-    }
-
-    #[test]
-    fn acp_wrapper_prefixes_the_launch_and_keeps_agent_args_verbatim() {
-        let wrapper = Path::new(r"C:\Apps\Agentero\cli\agentero-cli.exe");
-        let (program, args) = wrap_launch_command(
-            Some(wrapper),
-            // Extended-length prefix must not reach the wrapped program.
-            PathBuf::from(r"\\?\C:\Users\me\AppData\Local\codebuddy\bin\codebuddy.exe"),
-            vec!["--acp".to_string(), "--model=x".to_string()],
-        );
-        assert_eq!(program, wrapper);
-        assert_eq!(
-            args,
-            vec![
-                "--acp-wrap".to_string(),
-                "--".to_string(),
-                r"C:\Users\me\AppData\Local\codebuddy\bin\codebuddy.exe".to_string(),
-                "--acp".to_string(),
-                "--model=x".to_string(),
-            ]
-        );
-    }
-
-    #[test]
-    fn acp_wrapper_is_skipped_without_a_wrapper_binary() {
-        let command = PathBuf::from("codebuddy");
-        let args = vec!["--acp".to_string()];
-        assert_eq!(
-            wrap_launch_command(None, command.clone(), args.clone()),
-            (command, args)
-        );
-    }
-
-    #[test]
-    fn windows_preserves_native_launchers_and_unwrapped_probes() {
-        use crate::features::agent::registry::templates::{builtin_templates, template_from_id};
-
-        let mut templates = builtin_templates()
-            .into_iter()
-            .map(|info| template_from_id(&info.id))
-            .collect::<Vec<_>>();
-        templates.push(AgentTemplate::Custom);
-        for template in templates {
-            let desc = descriptor(template);
-            // Probe has no cwd wrapper, including Pi/Custom/Zcode. A native .exe
-            // remains the SDK's direct child and can still be killed on timeout.
-            let mut env = HashMap::new();
-            let command = PathBuf::from(&desc.command);
-            assert_eq!(
-                windows_launch_command(&desc, command.clone(), &mut env, None),
-                (command.clone(), desc.args.clone())
-            );
-            assert!(env.is_empty());
-
-            if windows_process_cwd_template(&desc.template) {
-                let (program, args) =
-                    windows_launch_command(&desc, command, &mut env, Some(Path::new(r"C:\Vault")));
-                assert_eq!(program, PathBuf::from("cmd"));
-                assert_eq!(
-                    args,
-                    vec![
-                        "/D".to_string(),
-                        "/C".to_string(),
-                        "cd /d %AGENTERO_AGENT_CWD% && %AGENTERO_AGENT_COMMAND%".to_string(),
-                    ]
-                );
-                assert!(env.contains_key("AGENTERO_AGENT_CWD"));
-                // Zcode's `server` subcommand must survive the wrap. Without it
-                // the adapter opens a TUI and never indexes `.agents/skills`.
-                if !desc.args.is_empty() {
-                    let suffix = format!(
-                        " {}",
-                        desc.args
-                            .iter()
-                            .map(|arg| windows_shell_quote(arg))
-                            .collect::<Vec<_>>()
-                            .join(" ")
-                    );
-                    let command_env = env.get("AGENTERO_AGENT_COMMAND").unwrap();
-                    assert!(
-                        command_env.ends_with(&suffix),
-                        "{} command {command_env} missing {suffix}",
-                        desc.id
-                    );
-                }
-                continue;
-            }
-            // Native launchers also remain direct for UNC vaults; they must not
-            // hit CMD's unsupported `cd /d` network path handling.
-            for cwd in [
-                r"C:\My Vault",
-                r"\\server\share\vault",
-                r"\\?\UNC\server\share\vault",
-            ] {
-                let mut env = HashMap::new();
-                assert_eq!(
-                    windows_launch_command(&desc, command.clone(), &mut env, Some(Path::new(cwd))),
-                    (command.clone(), desc.args.clone()),
-                    "{} at {cwd}",
-                    desc.id
-                );
-                assert!(env.is_empty());
-            }
-        }
     }
 
     #[cfg(windows)]
@@ -1117,204 +805,5 @@ mod cwd_shell_wrap_tests {
         );
 
         let _ = std::fs::remove_dir(&vault);
-    }
-
-    #[test]
-    fn windows_shell_quote_wraps_metacharacters() {
-        assert_eq!(windows_shell_quote("plain"), "plain");
-        assert_eq!(windows_shell_quote("with space"), "\"with space\"");
-        assert_eq!(windows_shell_quote("a\"b"), "\"a\\\"b\"");
-        assert_eq!(windows_shell_quote(""), "\"\"");
-    }
-
-    #[test]
-    fn windows_cmd_cwd_env_value_normalizes_and_always_quotes() {
-        assert_eq!(
-            windows_cmd_cwd_env_value(Path::new(r"\\?\C:\Vault)")),
-            r#""C:\Vault)""#
-        );
-        assert_eq!(
-            windows_cmd_cwd_env_value(Path::new(r"C:\Vault")),
-            r#""C:\Vault""#
-        );
-        assert_eq!(
-            windows_cmd_cwd(Path::new(r"\\?\UNC\server\share")),
-            r"\\?\UNC\server\share"
-        );
-    }
-
-    #[test]
-    fn wrap_windows_builds_cmd_cd_script() {
-        let mut env = HashMap::new();
-        let mut desc = descriptor(AgentTemplate::Pi);
-        desc.args = vec!["--foo".into(), "bar baz".into()];
-        let (cmd, args) = windows_launch_command(
-            &desc,
-            PathBuf::from(r"C:\Program Files\pi-acp.cmd"),
-            &mut env,
-            Some(Path::new(r"\\?\C:\My Vault")),
-        );
-        assert_eq!(cmd, PathBuf::from("cmd"));
-        assert_eq!(
-            args,
-            vec![
-                "/D".to_string(),
-                "/C".to_string(),
-                "cd /d %AGENTERO_AGENT_CWD% && %AGENTERO_AGENT_COMMAND%".to_string(),
-            ]
-        );
-        assert_eq!(
-            env.get("AGENTERO_AGENT_CWD"),
-            Some(&r#""C:\My Vault""#.to_string())
-        );
-        assert_eq!(
-            env.get("AGENTERO_AGENT_COMMAND"),
-            Some(&r#""C:\Program Files\pi-acp.cmd" --foo "bar baz""#.to_string())
-        );
-    }
-
-    #[test]
-    fn build_child_env_priority_order() {
-        let process_env = vec![
-            ("OPENAI_API_KEY".to_string(), "process-key".to_string()),
-            ("SHARED".to_string(), "process".to_string()),
-        ]
-        .into_iter();
-        let mut shell_env = HashMap::new();
-        shell_env.insert(
-            "OPENAI_BASE_URL".to_string(),
-            "https://shell/v1".to_string(),
-        );
-        shell_env.insert("SHARED".to_string(), "shell".to_string());
-        let mut desc_env = HashMap::new();
-        desc_env.insert("OPENAI_API_KEY".to_string(), "desc-key".to_string());
-
-        let env = build_child_env(process_env, Some(&shell_env), &desc_env);
-
-        // desc_env wins over everything.
-        assert_eq!(env.get("OPENAI_API_KEY"), Some(&"desc-key".to_string()));
-        // shell_env fills missing keys but does not overwrite process env.
-        assert_eq!(
-            env.get("OPENAI_BASE_URL"),
-            Some(&"https://shell/v1".to_string())
-        );
-        assert_eq!(env.get("SHARED"), Some(&"process".to_string()));
-    }
-
-    #[test]
-    fn build_child_env_merges_path_in_resolution_order() {
-        let process_path = std::env::join_paths(["/process/bin", "/shared/bin"]).unwrap();
-        let shell_path = std::env::join_paths(["/shell/bin", "/shared/bin"]).unwrap();
-        let descriptor_path = std::env::join_paths(["/descriptor/bin"]).unwrap();
-        let process_env = vec![(
-            "PATH".to_string(),
-            process_path.to_string_lossy().into_owned(),
-        )]
-        .into_iter();
-        let mut shell_env = HashMap::new();
-        shell_env.insert(
-            "PATH".to_string(),
-            shell_path.to_string_lossy().into_owned(),
-        );
-        let mut desc_env = HashMap::new();
-        desc_env.insert(
-            "PATH".to_string(),
-            descriptor_path.to_string_lossy().into_owned(),
-        );
-
-        let env = build_child_env(process_env, Some(&shell_env), &desc_env);
-        let entries = std::env::split_paths(env.get("PATH").unwrap()).collect::<Vec<_>>();
-
-        assert_eq!(entries[0], PathBuf::from("/descriptor/bin"));
-        assert_eq!(entries[1], PathBuf::from("/process/bin"));
-        assert_eq!(entries[2], PathBuf::from("/shared/bin"));
-        assert_eq!(entries[3], PathBuf::from("/shell/bin"));
-        assert_eq!(
-            entries
-                .iter()
-                .filter(|entry| entry.as_path() == Path::new("/shared/bin"))
-                .count(),
-            1
-        );
-    }
-
-    #[test]
-    fn build_child_env_drops_appimage_loader_overrides() {
-        let process_env = vec![
-            ("APPDIR".to_string(), "/tmp/.mount_Agentero".to_string()),
-            (
-                "LD_LIBRARY_PATH".to_string(),
-                "/tmp/.mount_Agentero/usr/lib".to_string(),
-            ),
-            (
-                "LD_PRELOAD".to_string(),
-                "/tmp/.mount_Agentero/lib.so".to_string(),
-            ),
-        ]
-        .into_iter();
-        let mut shell_env = HashMap::new();
-        shell_env.insert(
-            "LD_LIBRARY_PATH".to_string(),
-            "/tmp/.mount_Agentero/shell/lib".to_string(),
-        );
-
-        let env = build_child_env(process_env, Some(&shell_env), &HashMap::new());
-
-        // Emptied, not removed: the ACP spawner only adds variables on top of
-        // the inherited environment, so the parent's value must be overridden.
-        assert_eq!(env.get("LD_LIBRARY_PATH"), Some(&String::new()));
-        assert_eq!(env.get("LD_PRELOAD"), Some(&String::new()));
-    }
-
-    #[test]
-    fn build_child_env_keeps_user_loader_overrides_outside_appimage() {
-        let process_env =
-            vec![("LD_LIBRARY_PATH".to_string(), "/opt/cuda/lib".to_string())].into_iter();
-
-        let env = build_child_env(process_env, None, &HashMap::new());
-
-        assert_eq!(
-            env.get("LD_LIBRARY_PATH"),
-            Some(&"/opt/cuda/lib".to_string())
-        );
-        assert!(!env.contains_key("LD_PRELOAD"));
-    }
-
-    /// The reported failure (#1115) was an inherited `LD_LIBRARY_PATH` reaching a
-    /// real child, so assert on what the process actually receives.
-    #[cfg(unix)]
-    #[test]
-    fn spawned_child_does_not_inherit_appimage_loader_overrides() {
-        let env = build_child_env(
-            vec![
-                ("APPDIR".to_string(), "/tmp/.mount_Agentero".to_string()),
-                (
-                    "LD_LIBRARY_PATH".to_string(),
-                    "/tmp/.mount_Agentero/usr/lib".to_string(),
-                ),
-                (
-                    "LD_PRELOAD".to_string(),
-                    "/tmp/.mount_Agentero/lib.so".to_string(),
-                ),
-            ]
-            .into_iter(),
-            None,
-            &HashMap::new(),
-        );
-        // Simulate agent-client-protocol::spawn_process: add-on-top, no clear.
-        let mut command = std::process::Command::new("sh");
-        command
-            .args([
-                "-c",
-                "printf '%s\\n' \"${LD_LIBRARY_PATH-<unset>}\" \"${LD_PRELOAD-<unset>}\"",
-            ])
-            .env("LD_LIBRARY_PATH", "/tmp/.mount_Agentero/usr/lib")
-            .env("LD_PRELOAD", "/tmp/.mount_Agentero/lib.so");
-        for (key, value) in &env {
-            command.env(key, value);
-        }
-        let output = command.output().expect("spawn sh");
-        let stdout = String::from_utf8_lossy(&output.stdout);
-        assert_eq!(stdout.lines().collect::<Vec<_>>(), vec!["", ""]);
     }
 }

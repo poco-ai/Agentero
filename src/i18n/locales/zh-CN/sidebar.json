@@ -241,6 +241,7 @@
 			"full": "全称",
 			"short": "简称"
 		},
+		"venueMetricsTitle": "期刊指标",
 		"dateFormat": {
 			"label": "日期格式",
 			"full": "完整日期",
