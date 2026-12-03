@@ -28,6 +28,17 @@ export function toggleAgentWindow(): void {
 }
 
 /**
+ * ⌘D / ⇧⌘D while Agent mode owns the center: split the conversation dock and
+ * open a new session in the new pane. Returns false when Agent mode is closed
+ * so callers fall back to the document split.
+ */
+export function splitAgentModePane(direction: "right" | "below"): boolean {
+	if (!uiStore.getState().agentWindowOpen) return false;
+	agentDock()?.splitActive(direction);
+	return true;
+}
+
+/**
  * ⌘W inside the Agent window: close the active conversation tab. Closing the
  * last tab empties the workspace and exits Agent mode; with no panel active the
  * window closes directly so the shortcut always gets the user out.
