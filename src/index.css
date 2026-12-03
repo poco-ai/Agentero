@@ -2043,6 +2043,11 @@ body.agentero-dockview-dragging * {
 	transform: scale(0.97);
 }
 
+/* Text-like controls (editable titles) keep only a hint of press feedback. */
+.apple-press.apple-press-soft:active:not(:disabled) {
+	transform: scale(0.99);
+}
+
 .apple-fade-truncate {
 	overflow: hidden;
 	white-space: nowrap;
@@ -2051,7 +2056,8 @@ body.agentero-dockview-dragging * {
 
 @media (prefers-reduced-motion: reduce) {
 	.apple-press,
-	.apple-press:active:not(:disabled) {
+	.apple-press:active:not(:disabled),
+	.apple-press.apple-press-soft:active:not(:disabled) {
 		transition: none;
 		transform: none;
 	}

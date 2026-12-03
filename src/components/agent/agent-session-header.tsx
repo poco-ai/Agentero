@@ -20,6 +20,7 @@ import {
 	GitFork,
 	MoreHorizontal,
 	PanelRight,
+	PencilLine,
 	Pin,
 	PinOff,
 	Trash2,
@@ -114,8 +115,15 @@ export const AgentSessionHeader = memo(function AgentSessionHeader({
 	const displayTitle = displayHistoryTitle(title, "") || t("zen.untitled");
 	const [editingTitle, setEditingTitle] = useState(false);
 	const [draftTitle, setDraftTitle] = useState(displayTitle);
+	const [editWidth, setEditWidth] = useState<number | null>(null);
 	const [copied, setCopied] = useState(false);
 	const inputRef = useRef<HTMLInputElement>(null);
+	const titleButtonRef = useRef<HTMLButtonElement>(null);
+
+	const beginEditing = () => {
+		setEditWidth(titleButtonRef.current?.getBoundingClientRect().width ?? null);
+		setEditingTitle(true);
+	};
 
 	useEffect(() => {
 		if (!editingTitle) setDraftTitle(displayTitle);
@@ -207,21 +215,23 @@ export const AgentSessionHeader = memo(function AgentSessionHeader({
 							}
 						}}
 						aria-label={t("history.renameAria")}
-						className="h-6.5 min-w-28 max-w-96 flex-1 rounded-lg bg-background/90 px-2 text-sm font-medium tracking-[-0.008em] text-foreground shadow-xs outline-none ring-1 ring-brand/60"
+						style={{ width: editWidth ?? "16rem" }}
+						className="h-6.5 max-w-full shrink-0 rounded-lg bg-background/90 px-2 text-sm font-medium tracking-[-0.008em] text-foreground shadow-xs outline-none ring-1 ring-brand/60"
 					/>
 				) : (
 					<button
+						ref={titleButtonRef}
 						type="button"
 						disabled={!onRename}
 						title={onRename ? t("history.rename") : displayTitle}
 						onDoubleClick={() => {
-							if (onRename) setEditingTitle(true);
+							if (onRename) beginEditing();
 						}}
 						onClick={() => {
-							if (onRename) setEditingTitle(true);
+							if (onRename) beginEditing();
 						}}
 						className={cn(
-							"apple-press min-w-0 truncate rounded-lg px-1.5 py-0.5 text-left text-sm font-medium tracking-[-0.008em] text-foreground/92",
+							"apple-press apple-press-soft min-w-0 truncate rounded-lg px-1.5 py-0.5 text-left text-sm font-medium tracking-[-0.008em] text-foreground/92",
 							onRename && "hover:bg-foreground/[0.05]",
 						)}
 					>
@@ -360,10 +370,8 @@ export const AgentSessionHeader = memo(function AgentSessionHeader({
 							</DropdownMenuItem>
 						) : null}
 						{onRename ? (
-							<DropdownMenuItem
-								className="rounded-lg"
-								onSelect={() => setEditingTitle(true)}
-							>
+							<DropdownMenuItem className="rounded-lg" onSelect={beginEditing}>
+								<PencilLine className="mr-2 size-3.5" />
 								<span>{t("history.rename")}</span>
 							</DropdownMenuItem>
 						) : null}
