@@ -87,6 +87,34 @@ pub fn publisher_direct_pdf_targets(doi: &str) -> Vec<String> {
     out
 }
 
+/// Publisher origins a DOI's `doi.org` redirect lands on. Seeding the saved
+/// per-host cookie into these origins keeps the CARSI session alive across the
+/// cross-origin redirect, which a bare `Cookie` header would not survive.
+/// IEEE and Elsevier PDF URLs need internal ids (arnumber / PII) absent from
+/// the DOI, so their downloads rely on this seeded redirect plus PDF-link
+/// mining instead of a direct PDF target.
+pub fn publisher_origins_for_doi(doi: &str) -> Vec<&'static str> {
+    let lower = doi.trim().to_ascii_lowercase();
+    if lower.starts_with("10.1145/") {
+        vec!["https://dl.acm.org"]
+    } else if lower.starts_with("10.1007/") {
+        vec!["https://link.springer.com"]
+    } else if lower.starts_with("10.1038/") {
+        vec!["https://www.nature.com"]
+    } else if lower.starts_with("10.1002/") {
+        vec!["https://onlinelibrary.wiley.com"]
+    } else if lower.starts_with("10.1109/") {
+        vec!["https://ieeexplore.ieee.org"]
+    } else if lower.starts_with("10.1016/") {
+        vec![
+            "https://www.sciencedirect.com",
+            "https://linkinghub.elsevier.com",
+        ]
+    } else {
+        Vec::new()
+    }
+}
+
 /// Merge newly captured publisher-domain cookies `(host, cookie_header)` into
 /// an existing `institutionProxyCookie` value. Supports the JSON host->cookie
 /// map and legacy plain cookie strings (kept under `"*"`).
@@ -263,6 +291,26 @@ mod tests {
             vec!["https://www.nature.com/articles/nature12373.pdf"]
         );
         assert!(publisher_direct_pdf_targets("10.1109/ICSE.2024.1").is_empty());
+    }
+
+    #[test]
+    fn maps_dois_to_publisher_origins_for_cookie_seeding() {
+        assert_eq!(
+            publisher_origins_for_doi("10.1109/ICSE.2024.1"),
+            vec!["https://ieeexplore.ieee.org"]
+        );
+        assert_eq!(
+            publisher_origins_for_doi("10.1016/j.jss.2023.111878"),
+            vec![
+                "https://www.sciencedirect.com",
+                "https://linkinghub.elsevier.com"
+            ]
+        );
+        assert_eq!(
+            publisher_origins_for_doi("10.1145/2786805.2786814"),
+            vec!["https://dl.acm.org"]
+        );
+        assert!(publisher_origins_for_doi("10.48550/arXiv.2401.00001").is_empty());
     }
 
     #[test]

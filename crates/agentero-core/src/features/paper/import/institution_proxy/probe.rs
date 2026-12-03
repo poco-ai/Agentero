@@ -2,7 +2,9 @@
 //! publisher page rather than the PDF itself, so an HTML response is mined for
 //! direct PDF links and retried (bounded).
 
-use super::carsi::{cookie_for_url, publisher_direct_pdf_targets, publisher_probe_target};
+use super::carsi::{
+    cookie_for_url, publisher_direct_pdf_targets, publisher_origins_for_doi, publisher_probe_target,
+};
 use super::detect::resolve_institution_proxy_kind;
 use super::kind::{institution_proxy, InstitutionProxyConf, InstitutionProxyKind};
 use super::registry::{campus_probe, CampusProbe};
@@ -73,7 +75,16 @@ pub async fn fetch_pdf(doi: Option<&str>, pdf_url: Option<&str>) -> ProxyPdfOutc
             let (rewritten, req_cookie) = match conf.kind {
                 InstitutionProxyKind::Direct => (target.clone(), conf.cookie.clone()),
                 InstitutionProxyKind::Carsi => {
-                    (target.clone(), cookie_for_url(&conf.cookie, target))
+                    let cookie = match target.strip_prefix("https://doi.org/") {
+                        // The doi.org hop redirects cross-origin to the
+                        // publisher; attach that publisher's saved cookie.
+                        Some(doi) => publisher_origins_for_doi(doi)
+                            .first()
+                            .map(|origin| cookie_for_url(&conf.cookie, origin))
+                            .unwrap_or_default(),
+                        None => cookie_for_url(&conf.cookie, target),
+                    };
+                    (target.clone(), cookie)
                 }
                 InstitutionProxyKind::Auto => unreachable!("Auto is resolved above"),
                 InstitutionProxyKind::EzProxy => {
@@ -104,6 +115,16 @@ pub async fn fetch_pdf(doi: Option<&str>, pdf_url: Option<&str>) -> ProxyPdfOutc
                     }
                 }
             };
+            // A doi.org redirect drops a manually attached Cookie header, so
+            // CARSI seeds the publisher origins' cookies into the client jar.
+            let carsi_seeds: Vec<&str> = if conf.kind == InstitutionProxyKind::Carsi {
+                target
+                    .strip_prefix("https://doi.org/")
+                    .map(publisher_origins_for_doi)
+                    .unwrap_or_default()
+            } else {
+                Vec::new()
+            };
             let fetch = if conf.kind == InstitutionProxyKind::Subdomain {
                 fetch_bytes_checked_with_url_seeded(
                     &rewritten,
@@ -111,6 +132,8 @@ pub async fn fetch_pdf(doi: Option<&str>, pdf_url: Option<&str>) -> ProxyPdfOutc
                     &[proxy_origin.as_str(), rewritten.as_str()],
                 )
                 .await
+            } else if !carsi_seeds.is_empty() {
+                fetch_bytes_checked_with_url_seeded(&rewritten, &req_cookie, &carsi_seeds).await
             } else {
                 fetch_bytes_checked_with_url(&rewritten, &req_cookie).await
             };
