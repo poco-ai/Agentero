@@ -1156,7 +1156,7 @@ export function AgentHistorySidebar({ active }: { active: boolean }) {
 							<div className="flex items-center gap-1.5">
 								<button
 									type="button"
-									className="apple-press flex h-8 min-w-0 flex-1 items-center justify-center gap-1.5 rounded-xl bg-background/80 px-2.5 text-xs font-medium tracking-[-0.004em] text-foreground shadow-raised ring-1 ring-inset ring-foreground/[0.08] outline-none hover:bg-background focus-visible:ring-1 focus-visible:ring-brand"
+									className="apple-press flex h-8 min-w-0 flex-1 items-center justify-center gap-1.5 rounded-xl bg-sidebar-primary/75 px-2.5 text-xs font-semibold tracking-[-0.004em] text-sidebar-primary-foreground shadow-raised outline-none transition-[background-color,transform] duration-100 hover:bg-sidebar-primary/85 focus-visible:ring-2 focus-visible:ring-brand/70"
 									onClick={() => newSlotFor()}
 								>
 									<Plus className="size-3.5 shrink-0" aria-hidden />
