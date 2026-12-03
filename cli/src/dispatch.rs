@@ -172,9 +172,10 @@ pub async fn run(op: &Operation, mut a: Value, g: &GlobalOpts) -> Result<Value, 
     let p = || required(&a, "paper").map(str::to_owned);
     match op.native.expect("local command was validated at startup") {
         NativeCommand::McpServe | NativeCommand::McpTools => mcp::run(op.path, a, g).await,
-        NativeCommand::NodeServe | NativeCommand::NodeStatus | NativeCommand::NodeToken => {
-            node::run(op.path, g).await
-        }
+        NativeCommand::NodeServe
+        | NativeCommand::NodeStatus
+        | NativeCommand::NodeToken
+        | NativeCommand::NodeProbe => node::run(op.path, g).await,
         NativeCommand::FeedList
         | NativeCommand::FeedAdd
         | NativeCommand::FeedRefresh

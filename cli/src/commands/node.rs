@@ -19,8 +19,18 @@ pub async fn run(op: &str, globals: &GlobalOpts) -> Result<Value, CliError> {
         "node serve" => serve(globals).await,
         "node status" => status(globals).await,
         "node token" => token(globals),
+        "node probe" => probe(globals).await,
         _ => Err(CliError::usage(format!("unknown node command: {op}"))),
     }
+}
+
+/// Probe this machine's resources once (GPUs, load, interactive users) and
+/// print the snapshot. The same code path gates task admission in the daemon.
+async fn probe(globals: &GlobalOpts) -> Result<Value, CliError> {
+    let vault = resolve_vault(globals)?;
+    let snapshot = agentero_node::probe::probe_once(&vault).await;
+    Ok(serde_json::to_value(&snapshot)
+        .map_err(|e| CliError::message(format!("encode snapshot: {e}")))?)
 }
 
 async fn serve(globals: &GlobalOpts) -> Result<Value, CliError> {

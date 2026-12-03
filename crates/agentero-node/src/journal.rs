@@ -144,6 +144,36 @@ impl TaskJournal {
             .collect())
     }
 
+    /// The task submitted with this idempotency key, `None` when unseen.
+    pub fn find_by_request_hash(&self, key: &str) -> Result<Option<TaskRecord>, AppError> {
+        match self.conn.query_row(
+            "SELECT record FROM tasks WHERE request_hash = ?1 ORDER BY updated_at LIMIT 1",
+            rusqlite::params![key],
+            |row| row.get::<_, String>(0),
+        ) {
+            Ok(body) => parse_record(&body)
+                .map(Some)
+                .map_err(|e| AppError::message(format!("node journal record: {e}"))),
+            Err(rusqlite::Error::QueryReturnedNoRows) => Ok(None),
+            Err(err) => Err(AppError::message(format!(
+                "node journal find by request: {err}"
+            ))),
+        }
+    }
+
+    /// Highest event seq recorded for the task (`0` when none).
+    pub fn last_seq(&self, id: &str) -> Result<u64, AppError> {
+        let seq: Option<i64> = self
+            .conn
+            .query_row(
+                "SELECT MAX(seq) FROM events WHERE task_id = ?1",
+                rusqlite::params![id],
+                |row| row.get(0),
+            )
+            .map_err(|e| AppError::message(format!("node journal last seq: {e}")))?;
+        Ok(seq.map(|seq| seq as u64).unwrap_or(0))
+    }
+
     /// Append one event. A duplicate `(task_id, seq)` pair fails with
     /// `event_seq_conflict`; seq monotonicity is the caller's contract.
     pub fn append_event(&self, id: &str, event: &TaskEvent) -> Result<(), AppError> {
@@ -338,6 +368,35 @@ mod tests {
         journal
             .append_event("exp-000000000001", &event(2, "b"))
             .unwrap();
+    }
+
+    #[test]
+    fn find_by_request_hash_and_last_seq() {
+        let (journal, _dir) = journal();
+        assert!(journal.find_by_request_hash("missing").unwrap().is_none());
+        assert_eq!(journal.last_seq("exp-000000000001").unwrap(), 0);
+
+        journal
+            .upsert_task(
+                &record("exp-000000000001", TaskStatus::Queued),
+                Some("hash-b"),
+            )
+            .unwrap();
+        let found = journal.find_by_request_hash("hash-b").unwrap().unwrap();
+        assert_eq!(found.id.as_str(), "exp-000000000001");
+
+        journal
+            .append_event("exp-000000000001", &event(1, "a"))
+            .unwrap();
+        journal
+            .append_event("exp-000000000001", &event(2, "b"))
+            .unwrap();
+        assert_eq!(journal.last_seq("exp-000000000001").unwrap(), 2);
+        // Another task's events do not move the cursor.
+        journal
+            .append_event("exp-000000000002", &event(9, "x"))
+            .unwrap();
+        assert_eq!(journal.last_seq("exp-000000000001").unwrap(), 2);
     }
 
     #[test]

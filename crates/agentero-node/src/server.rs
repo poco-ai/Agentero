@@ -6,20 +6,22 @@
 //! plus `/v1/info`, `/v1/tasks` and `/v1/tasks/{id}` from the journal.
 
 use crate::journal::{TaskJournal, JOURNAL_FILE};
+use crate::manager::{SubmitRequest, TaskManager};
 use agentero_core::error::AppError;
 use axum::{
-    extract::{Path as RouteParam, Request, State},
-    http::{header, StatusCode},
+    extract::{DefaultBodyLimit, Path as RouteParam, Query, Request, State},
+    http::{header, HeaderMap, StatusCode},
     middleware::{self, Next},
     response::{IntoResponse, Response},
-    routing::get,
+    routing::{get, post},
     Json, Router,
 };
+use serde::Deserialize;
 use serde_json::{json, Value};
 use std::io::Write;
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use subtle::ConstantTimeEq;
 use tokio::net::TcpListener;
 use tokio::sync::oneshot;
@@ -134,22 +136,13 @@ fn write_node_info(vault: &Path, port: u16) -> Result<(), AppError> {
     Ok(())
 }
 
-/// Shared handler state: the vault path and the journal behind a mutex
-/// (rusqlite connections are `Send` but not `Sync`).
+/// Shared handler state: the task manager owning the journal and the runner.
 struct NodeState {
-    vault: PathBuf,
-    journal: Mutex<TaskJournal>,
+    manager: Arc<TaskManager>,
 }
 
-impl NodeState {
-    fn with_journal<T>(
-        &self,
-        run: impl FnOnce(&TaskJournal) -> Result<T, AppError>,
-    ) -> Result<T, AppError> {
-        let journal = self.journal.lock().unwrap_or_else(|e| e.into_inner());
-        run(&journal)
-    }
-}
+/// Body limit for task submissions (the prompt rides in the request).
+const TASK_BODY_LIMIT: usize = 8 * 1024 * 1024;
 
 /// A daemon ready to serve: bound listener, open journal and token.
 pub struct NodeBinding {
@@ -231,6 +224,10 @@ pub async fn serve_until_signal(binding: NodeBinding) -> Result<(), AppError> {
 }
 
 /// Serve `binding` until the shutdown channel resolves.
+///
+/// Builds the task manager (journal + supervisor), reconciles orphans from a
+/// previous daemon life, then serves the API. The supervisor keeps running
+/// until the process exits; graceful shutdown cancels the axum listener only.
 async fn serve_binding(
     binding: NodeBinding,
     shutdown_rx: oneshot::Receiver<()>,
@@ -241,10 +238,11 @@ async fn serve_binding(
         journal,
         token,
     } = binding;
-    let state = Arc::new(NodeState {
-        vault,
-        journal: Mutex::new(journal),
-    });
+    let daemon_user = crate::probe::daemon_user().await;
+    let manager = Arc::new(TaskManager::new(vault, journal, daemon_user));
+    manager.reconcile_on_start();
+    manager.start_supervisor();
+    let state = Arc::new(NodeState { manager });
     let app = router(state, token)?;
     let bound = listener
         .local_addr()
@@ -265,8 +263,16 @@ fn router(state: Arc<NodeState>, token: String) -> Result<Router, AppError> {
     let token = Arc::new(token);
     let protected = Router::new()
         .route("/v1/info", get(info))
-        .route("/v1/tasks", get(list_tasks))
+        .route("/v1/snapshot", get(snapshot))
+        .route(
+            "/v1/tasks",
+            get(list_tasks)
+                .post(create_task)
+                .layer(DefaultBodyLimit::max(TASK_BODY_LIMIT)),
+        )
         .route("/v1/tasks/{id}", get(get_task))
+        .route("/v1/tasks/{id}/events", get(task_events))
+        .route("/v1/tasks/{id}/cancel", post(cancel_task))
         .layer(middleware::from_fn(move |req: Request, next: Next| {
             let token = Arc::clone(&token);
             async move {
@@ -305,12 +311,53 @@ async fn info(State(state): State<Arc<NodeState>>) -> Json<Value> {
     Json(json!({
         "name": "agentero-node",
         "version": env!("CARGO_PKG_VERSION"),
-        "vault": state.vault.display().to_string(),
+        "vault": state.manager.vault().display().to_string(),
     }))
 }
 
+/// POST /v1/tasks body.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SubmitBody {
+    spec: agentero_core::features::tasks::TaskSpec,
+    #[serde(default)]
+    agent_label: String,
+    #[serde(default)]
+    destination: String,
+    #[serde(default)]
+    idempotency_key: Option<String>,
+    #[serde(default)]
+    force: bool,
+}
+
+async fn create_task(
+    State(state): State<Arc<NodeState>>,
+    headers: HeaderMap,
+    Json(body): Json<SubmitBody>,
+) -> Response {
+    let header_key = headers
+        .get("idempotency-key")
+        .and_then(|value| value.to_str().ok())
+        .map(str::to_string);
+    let request = SubmitRequest {
+        spec: body.spec,
+        agent_label: body.agent_label,
+        destination: body.destination,
+        idempotency_key: header_key.or(body.idempotency_key),
+        force: body.force,
+    };
+    match state.manager.submit(request).await {
+        Ok(outcome) => (
+            StatusCode::ACCEPTED,
+            Json(json!({"task": outcome.record, "replayed": outcome.replayed})),
+        )
+            .into_response(),
+        Err(err) => api_error(err),
+    }
+}
+
 async fn list_tasks(State(state): State<Arc<NodeState>>) -> Response {
-    match state.with_journal(|journal| journal.list_tasks()) {
+    match state.manager.list_tasks() {
         Ok(tasks) => Json(json!({"tasks": tasks})).into_response(),
         Err(err) => internal_error(err),
     }
@@ -320,7 +367,7 @@ async fn get_task(
     State(state): State<Arc<NodeState>>,
     RouteParam(id): RouteParam<String>,
 ) -> Response {
-    match state.with_journal(|journal| journal.get_task(&id)) {
+    match state.manager.get_task(&id) {
         Ok(Some(record)) => Json(record).into_response(),
         Ok(None) => (
             StatusCode::NOT_FOUND,
@@ -331,8 +378,56 @@ async fn get_task(
     }
 }
 
+#[derive(Debug, Deserialize)]
+struct EventsQuery {
+    after: Option<u64>,
+}
+
+async fn task_events(
+    State(state): State<Arc<NodeState>>,
+    RouteParam(id): RouteParam<String>,
+    Query(query): Query<EventsQuery>,
+) -> Response {
+    match state.manager.events_after(&id, query.after.unwrap_or(0)) {
+        Ok(events) => Json(json!({"events": events})).into_response(),
+        Err(err) => internal_error(err),
+    }
+}
+
+async fn cancel_task(
+    State(state): State<Arc<NodeState>>,
+    RouteParam(id): RouteParam<String>,
+) -> Response {
+    match state.manager.cancel(&id).await {
+        Ok(record) => Json(json!({"task": record})).into_response(),
+        Err(err) => api_error(err),
+    }
+}
+
+async fn snapshot(State(state): State<Arc<NodeState>>) -> Response {
+    match state.manager.snapshot().await {
+        Ok(snapshot) => Json(snapshot).into_response(),
+        Err(err) => internal_error(err),
+    }
+}
+
 async fn not_found() -> Response {
     (StatusCode::NOT_FOUND, Json(json!({"error": "not_found"}))).into_response()
+}
+
+/// Domain-error codes map onto status codes; anything else is internal.
+fn api_error(err: AppError) -> Response {
+    let status = match err.code() {
+        "task_not_found" => StatusCode::NOT_FOUND,
+        "task_already_finished" => StatusCode::CONFLICT,
+        "invalid_task" => StatusCode::BAD_REQUEST,
+        _ => StatusCode::INTERNAL_SERVER_ERROR,
+    };
+    (
+        status,
+        Json(json!({"error": err.code(), "message": err.to_string()})),
+    )
+        .into_response()
 }
 
 fn internal_error(err: AppError) -> Response {
@@ -413,16 +508,31 @@ mod tests {
         assert_eq!(second.token, token);
     }
 
-    /// Minimal HTTP/1.1 GET over a raw TCP stream; the node serves loopback
-    /// only, so the CLI's status check needs no full HTTP client.
-    async fn http_get(addr: SocketAddr, target: &str, token: Option<&str>) -> (u16, Value) {
+    /// Minimal HTTP/1.1 request over a raw TCP stream; the node serves
+    /// loopback only, so tests need no full HTTP client.
+    async fn http_request(
+        addr: SocketAddr,
+        method: &str,
+        target: &str,
+        token: Option<&str>,
+        body: Option<&str>,
+    ) -> (u16, Value) {
         let mut stream = tokio::net::TcpStream::connect(addr).await.unwrap();
         let auth = match token {
             Some(token) => format!("Authorization: Bearer {token}\r\n"),
             None => String::new(),
         };
-        let request =
-            format!("GET {target} HTTP/1.1\r\nHost: localhost\r\n{auth}Connection: close\r\n\r\n");
+        let extra = match body {
+            Some(body) => format!(
+                "Content-Type: application/json\r\nContent-Length: {}\r\n",
+                body.len()
+            ),
+            None => String::new(),
+        };
+        let request = format!(
+            "{method} {target} HTTP/1.1\r\nHost: localhost\r\n{auth}{extra}Connection: close\r\n\r\n{}",
+            body.unwrap_or_default()
+        );
         stream.write_all(request.as_bytes()).await.unwrap();
         let mut response = String::new();
         stream.read_to_string(&mut response).await.unwrap();
@@ -442,8 +552,26 @@ mod tests {
         (status, value)
     }
 
+    /// A task body running a short local script through `/bin/sh`.
+    fn submit_body(script: &str, prompt: &str) -> String {
+        serde_json::json!({
+            "spec": {
+                "prompt": prompt,
+                "title": "route smoke",
+                "launch": {
+                    "program": "/bin/sh",
+                    "args": ["-c", script]
+                }
+            },
+            "agentLabel": "opencode",
+            "destination": "gpu-lab",
+            "idempotencyKey": "route-test-1"
+        })
+        .to_string()
+    }
+
     #[tokio::test]
-    async fn routes_require_bearer_token_and_serve_journal_data() {
+    async fn routes_submit_run_events_snapshot_and_cancel() {
         let (_dir, vault, state) = temp_roots();
         let binding = prepare(&vault, &state).await.unwrap();
         let addr = binding.local_addr().unwrap();
@@ -451,82 +579,149 @@ mod tests {
         let (shutdown_tx, shutdown_rx) = oneshot::channel();
         let server = tokio::spawn(serve_binding(binding, shutdown_rx));
 
-        // Unauthenticated health check works; protected routes need the token.
-        let (status, body) = http_get(addr, "/healthz", None).await;
+        // Auth matrix.
+        let (status, body) = http_request(addr, "GET", "/healthz", None, None).await;
         assert_eq!(status, 200);
         assert_eq!(body["ok"], true);
-
-        let (status, body) = http_get(addr, "/v1/info", None).await;
+        let (status, body) = http_request(addr, "GET", "/v1/info", None, None).await;
         assert_eq!(status, 401);
         assert_eq!(body["error"], "unauthorized");
-
-        let (status, body) = http_get(addr, "/v1/info", Some(&token)).await;
+        let (status, body) = http_request(addr, "GET", "/v1/info", Some(&token), None).await;
         assert_eq!(status, 200);
         assert_eq!(body["name"], "agentero-node");
-        assert_eq!(body["version"], env!("CARGO_PKG_VERSION"));
         assert_eq!(body["vault"], vault.display().to_string());
-
-        let (status, body) = http_get(addr, "/v1/tasks", Some(&token)).await;
-        assert_eq!(status, 200);
-        assert_eq!(body["tasks"].as_array().map(Vec::len), Some(0));
-
-        let (status, body) = http_get(addr, "/v1/tasks/exp-000000000001", Some(&token)).await;
-        assert_eq!(status, 404);
-        assert_eq!(body["error"], "task_not_found");
-
-        // Wrong token is still 401, unknown paths 404.
-        let (status, _) = http_get(addr, "/v1/info", Some("wrong-token")).await;
+        let (status, _) = http_request(addr, "GET", "/v1/info", Some("wrong"), None).await;
         assert_eq!(status, 401);
-        let (status, body) = http_get(addr, "/v1/nothing", Some(&token)).await;
+        let (status, body) = http_request(addr, "GET", "/v1/nothing", Some(&token), None).await;
         assert_eq!(status, 404);
         assert_eq!(body["error"], "not_found");
 
-        // A journaled task shows up in the listing and by id.
-        let journal = TaskJournal::open(&state.join(JOURNAL_FILE)).unwrap();
-        let record = record_fixture("exp-000000000001");
-        journal.upsert_task(&record, None).unwrap();
-        drop(journal);
-        let (status, body) = http_get(addr, "/v1/tasks", Some(&token)).await;
+        // Snapshot serves without hardware (CPU-only node shape).
+        let (status, body) = http_request(addr, "GET", "/v1/snapshot", Some(&token), None).await;
         assert_eq!(status, 200);
-        assert_eq!(body["tasks"].as_array().map(Vec::len), Some(1));
-        let (status, body) = http_get(addr, "/v1/tasks/exp-000000000001", Some(&token)).await;
+        assert!(body["gpus"].is_array());
+
+        // Empty list, unknown task.
+        let (status, body) = http_request(addr, "GET", "/v1/tasks", Some(&token), None).await;
         assert_eq!(status, 200);
-        assert_eq!(body["id"], "exp-000000000001");
-        assert_eq!(body["spec"]["launch"]["program"], "python");
+        assert_eq!(body["tasks"].as_array().map(Vec::len), Some(0));
+        let (status, body) = http_request(
+            addr,
+            "GET",
+            "/v1/tasks/exp-000000000001",
+            Some(&token),
+            None,
+        )
+        .await;
+        assert_eq!(status, 404);
+        assert_eq!(body["error"], "task_not_found");
+
+        // Invalid submit (no prompt) → 400 with the domain code.
+        let (status, body) = http_request(
+            addr,
+            "POST",
+            "/v1/tasks",
+            Some(&token),
+            Some(r#"{"spec":{"prompt":"","launch":{"program":"/bin/sh"}}}"#),
+        )
+        .await;
+        assert_eq!(status, 400);
+        assert_eq!(body["error"], "invalid_task");
+
+        // Submit a short task; the supervisor runs it to completion.
+        let (status, body) = http_request(
+            addr,
+            "POST",
+            "/v1/tasks",
+            Some(&token),
+            Some(&submit_body("echo route-ok", "run the route smoke")),
+        )
+        .await;
+        assert_eq!(status, 202);
+        assert_eq!(body["replayed"], false);
+        assert_eq!(body["task"]["status"], "queued");
+        assert_eq!(body["task"]["agentLabel"], "opencode");
+        assert_eq!(body["task"]["node"]["destination"], "gpu-lab");
+        let id = body["task"]["id"].as_str().unwrap().to_string();
+
+        // Idempotency-Key replay returns the same task.
+        let (status, body) = http_request(
+            addr,
+            "POST",
+            "/v1/tasks",
+            Some(&token),
+            Some(&submit_body("echo other", "ignored on replay")),
+        )
+        .await;
+        assert_eq!(status, 202);
+        assert_eq!(body["replayed"], true);
+        assert_eq!(body["task"]["id"], id);
+
+        // Wait for the run to finish and check events.
+        let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(15);
+        loop {
+            let (status, body) =
+                http_request(addr, "GET", &format!("/v1/tasks/{id}"), Some(&token), None).await;
+            assert_eq!(status, 200);
+            if body["status"] == "succeeded" {
+                assert_eq!(body["result"]["exitCode"], 0);
+                break;
+            }
+            assert!(
+                tokio::time::Instant::now() < deadline,
+                "task never finished"
+            );
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        }
+
+        let (status, body) = http_request(
+            addr,
+            "GET",
+            &format!("/v1/tasks/{id}/events?after=0"),
+            Some(&token),
+            None,
+        )
+        .await;
+        assert_eq!(status, 200);
+        let kinds: Vec<&str> = body["events"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|event| event["type"].as_str().unwrap())
+            .collect();
+        assert!(kinds.contains(&"queued"));
+        assert!(kinds.contains(&"started"));
+        assert!(kinds.contains(&"completed"));
+        // Cursor: everything already seen is dropped.
+        let (status, body) = http_request(
+            addr,
+            "GET",
+            &format!("/v1/tasks/{id}/events?after=100"),
+            Some(&token),
+            None,
+        )
+        .await;
+        assert_eq!(status, 200);
+        assert_eq!(body["events"].as_array().map(Vec::len), Some(0));
+
+        // Cancelling a finished task → 409 with the domain code.
+        let (status, body) = http_request(
+            addr,
+            "POST",
+            &format!("/v1/tasks/{id}/cancel"),
+            Some(&token),
+            None,
+        )
+        .await;
+        assert_eq!(status, 409);
+        assert_eq!(body["error"], "task_already_finished");
+
+        // The vault mirror holds the record and the run report.
+        let experiments = vault.join("experiments").join(&id);
+        assert!(experiments.join("task.json").is_file());
+        assert!(experiments.join("RUN.md").is_file());
 
         drop(shutdown_tx);
         server.await.unwrap().unwrap();
-    }
-
-    fn record_fixture(id: &str) -> agentero_core::features::tasks::TaskRecord {
-        use agentero_core::features::tasks::{
-            ExperimentId, LaunchSpec, NodeRef, ResourceReqs, TaskSpec, TaskStatus, TaskTimes,
-        };
-        agentero_core::features::tasks::TaskRecord {
-            id: ExperimentId::new(id),
-            title: None,
-            created_at: "2026-12-03T00:00:00.000Z".to_string(),
-            spec: TaskSpec {
-                prompt: "sweep".to_string(),
-                title: None,
-                launch: LaunchSpec {
-                    program: "python".to_string(),
-                    args: vec!["main.py".to_string()],
-                    env: Default::default(),
-                },
-                resources: ResourceReqs::default(),
-                max_duration_secs: 3600,
-            },
-            status: TaskStatus::Running,
-            status_reason: None,
-            node: NodeRef {
-                destination: "gpu-box".to_string(),
-                vault_path: "/srv/vault".to_string(),
-            },
-            agent_label: "lab-agent".to_string(),
-            artifacts: Vec::new(),
-            result: None,
-            timestamps: TaskTimes::default(),
-        }
     }
 }

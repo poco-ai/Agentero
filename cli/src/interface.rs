@@ -113,6 +113,7 @@ pub enum NativeCommand {
     NodeServe,
     NodeStatus,
     NodeToken,
+    NodeProbe,
     Help,
 }
 

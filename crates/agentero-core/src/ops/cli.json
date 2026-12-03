@@ -2882,6 +2882,25 @@
 		"returns": "NodeStatus · node, health"
 	},
 	{
+		"path": "node probe",
+		"sideEffects": "read",
+		"permission": "none",
+		"stability": "experimental",
+		"about": "探测本机资源（GPU 空闲、负载、在线用户）",
+		"example": "agentero node probe --vault lab --json",
+		"result": "Snapshot",
+		"args": [
+			{
+				"name": "vault",
+				"help": "Vault ID 或本地根目录",
+				"help_en": "Vault ID or local root directory"
+			}
+		],
+		"about_en": "Probe local resources (free GPUs, load, interactive users)",
+		"behavior": "运行与任务准入相同的探针：nvidia-smi（GPU 清单与占用进程归属）、/proc 负载与内存、who 在线用户、vault 所在磁盘余量；无 GPU 时返回空列表。",
+		"returns": "Snapshot · gpus, load1, interactiveUsers, disks"
+	},
+	{
 		"path": "node token",
 		"hidden": true,
 		"sideEffects": "read",

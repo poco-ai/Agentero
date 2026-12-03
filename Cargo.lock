@@ -272,6 +272,7 @@ dependencies = [
  "agentero-core",
  "axum",
  "dirs 6.0.0",
+ "libc",
  "log",
  "rusqlite",
  "serde",
