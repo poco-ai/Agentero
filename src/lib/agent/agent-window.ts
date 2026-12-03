@@ -36,3 +36,28 @@ export function closeAgentTabOrWindow(): void {
 	if (agentDock()?.closeActive()) return;
 	closeAgentWindow();
 }
+
+/**
+ * Vault switch with Agent mode open (the greeting's vault menu): re-aim the
+ * window instead of leaving it. The old conversations belong to the vault being
+ * released and are cancelled with it, so Agent mode keeps its place with one
+ * fresh greeting that still uses the harness the user had picked. Returns
+ * whether Agent mode stays open, so the vault teardown can skip its usual close.
+ */
+export function rebaseAgentWindowForVaultSwitch(): boolean {
+	if (!uiStore.getState().agentWindowOpen) return false;
+	const { slots, activeSlotId } = zenStore.getState();
+	const active = slots.find((slot) => slot.id === activeSlotId) ?? slots[0];
+	const agent = active?.agent;
+	zenStore.getState().closeAll();
+	zenStore.getState().addSlot(
+		agent?.id || agent?.name
+			? {
+					agentId: agent.id,
+					agentName: agent.name,
+					agentTemplate: agent.template,
+				}
+			: undefined,
+	);
+	return true;
+}

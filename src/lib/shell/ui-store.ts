@@ -429,9 +429,13 @@ export function setFeaturePoppedOut(
  * closed. Deliberately narrow: user chrome (rail state), live window truth
  * (`agentPanelMounted`, `featurePoppedOut`, `settingsOpen`) and the monotonic
  * `lookupOpenSignal` all outlive a vault switch.
+ *
+ * `keepAgentWindow` is for a switch made from inside the Agent window, where
+ * the window stays open with a fresh greeting instead of falling back to the
+ * reading workspace (see `rebaseAgentWindowForVaultSwitch`).
  */
-export function clearUiVaultState(): void {
-	setAgentWindowOpen(false);
+export function clearUiVaultState(opts?: { keepAgentWindow?: boolean }): void {
+	if (!opts?.keepAgentWindow) setAgentWindowOpen(false);
 	uiStore.setState({
 		skillImportDraft: null,
 		paperSearchDraft: null,

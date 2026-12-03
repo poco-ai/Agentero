@@ -6,6 +6,7 @@ import { loadCustomProperties } from "@/lib/paper/custom-properties-store";
 
 import i18n from "@/i18n";
 import { clearAgentVaultState } from "@/lib/agent/agent-session-store";
+import { rebaseAgentWindowForVaultSwitch } from "@/lib/agent/agent-window";
 import { closeZenWorkspace } from "@/lib/agent/zen-store";
 import { commands } from "@/lib/core/bindings";
 import { errorText } from "@/lib/core/error";
@@ -143,10 +144,14 @@ export function registerLifecycleHandlers(): () => void {
 				clearLibraryVaultState();
 				clearWikiVaultState();
 				clearAgentVaultState();
-				closeZenWorkspace();
+				// A switch from inside the Agent window (the greeting's vault menu)
+				// keeps the window up with a fresh greeting; every other switch drops
+				// the old conversations and falls back to the reading workspace.
+				const keepAgentWindow = rebaseAgentWindowForVaultSwitch();
+				if (!keepAgentWindow) closeZenWorkspace();
 				clearAnnotationsVaultState();
 				clearLayoutVaultState();
-				clearUiVaultState();
+				clearUiVaultState({ keepAgentWindow });
 				if (isTauri() && !isRemoteVaultHandle(vaultId)) {
 					void callApi(() => commands.vaultRelease(vaultId), {
 						fallback: "vault release failed",
