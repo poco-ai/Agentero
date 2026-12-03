@@ -3,6 +3,17 @@ use serde::{Deserialize, Serialize};
 use tauri::Url;
 use tauri::WebviewWindow;
 
+pub(crate) mod annotation_commands;
+pub(crate) mod cookie_commands;
+#[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
+mod cookie_file;
+#[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
+mod cookie_native;
+#[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
+mod cookie_store;
+#[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
+mod screenshot_native;
+
 #[derive(Debug, Clone, Copy, Deserialize, specta::Type)]
 pub struct SidebarBrowserBounds {
     x: f64,
@@ -43,10 +54,9 @@ pub struct SidebarBrowserState {
 const MAX_BOUND_COORD: f64 = 32768.0;
 #[cfg(any(test, target_os = "macos", target_os = "windows", target_os = "linux"))]
 const MAX_TITLE_CHARS: usize = 256;
-/// Live WebViews kept per window. Hidden tabs beyond this are dropped and
-/// recreated from their retained URL on the next `Show`.
+// One hidden session anchor preserves private site data while tab views are recycled.
 #[cfg(any(test, target_os = "macos", target_os = "windows", target_os = "linux"))]
-const MAX_LIVE_VIEWS_PER_WINDOW: usize = 3;
+const MAX_LIVE_VIEWS_PER_WINDOW: usize = 2;
 /// A hidden tab idle this long drops its WebView at the next registry command;
 /// its URL and title stay for the reload.
 #[cfg(any(test, target_os = "macos", target_os = "windows", target_os = "linux"))]
@@ -403,40 +413,121 @@ pub async fn sidebar_browser_command(
 ) -> Result<Option<SidebarBrowserState>, String> {
     #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
     {
-        #[cfg(target_os = "windows")]
+        let mut state = cookie_store::STATE.lock().await;
         if matches!(command, SidebarBrowserCommand::Show { .. }) {
-            let (tx, rx) = tokio::sync::oneshot::channel();
-            let parent = window.clone();
-            // `with_webview` runs synchronously on the main/UI thread in Tauri's
-            // Wry runtime, giving us direct access to the host WebView2 environment
-            // before constructing a child WebView.
-            window
-                .with_webview(move |host| {
-                    let environment = host.environment();
-                    let _ = tx.send(native::apply_with_env(
-                        &parent,
-                        view_id,
-                        command,
-                        Some(environment),
-                    ));
-                })
-                .map_err(|error| error.to_string())?;
-            return rx.await.map_err(|error| error.to_string())?;
+            cookie_commands::desktop::ready(&window, &mut state).await?;
         }
-
-        let (tx, rx) = tokio::sync::oneshot::channel();
-        let parent = window.clone();
-        window
-            .run_on_main_thread(move || {
-                let _ = tx.send(native::apply(&parent, view_id, command));
-            })
-            .map_err(|error| error.to_string())?;
-        rx.await.map_err(|error| error.to_string())?
+        if matches!(
+            command,
+            SidebarBrowserCommand::Read
+                | SidebarBrowserCommand::Hide
+                | SidebarBrowserCommand::Close
+        ) {
+            if let Some(store) = state.as_mut() {
+                cookie_commands::desktop::sync_if_ready(&window, store).await?;
+            }
+        }
+        apply_browser_native(&window, view_id, command).await
     }
     #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
     {
         let _ = (window, view_id, command);
         Err("Embedded browsing is available on desktop".into())
+    }
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn sidebar_browser_snapshot(
+    window: WebviewWindow,
+    view_id: String,
+) -> Result<Option<crate::features::agent::models::PromptImage>, String> {
+    #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
+    {
+        use base64::Engine;
+        use cookie_commands::desktop::on_main;
+
+        let label = window.label().to_owned();
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        let capturing = on_main(&window, move || {
+            native::capture_snapshot(&label, &view_id, tx)
+        })
+        .await?;
+        if !capturing {
+            return Ok(None);
+        }
+        let image = tokio::time::timeout(std::time::Duration::from_secs(20), rx)
+            .await
+            .map_err(|_| "Browser screenshot timed out")?
+            .map_err(|_| "Browser screenshot was interrupted")??;
+        if image.len() > 16 * 1024 * 1024 {
+            return Err("Browser screenshot is too large".into());
+        }
+        Ok(Some(crate::features::agent::models::PromptImage {
+            data: base64::engine::general_purpose::STANDARD.encode(image),
+            mime_type: "image/png".into(),
+        }))
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
+    {
+        let _ = (window, view_id);
+        Err("Embedded browsing is available on desktop".into())
+    }
+}
+
+#[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
+async fn apply_browser_native(
+    window: &WebviewWindow,
+    view_id: String,
+    command: SidebarBrowserCommand,
+) -> Result<Option<SidebarBrowserState>, String> {
+    #[cfg(target_os = "windows")]
+    if matches!(command, SidebarBrowserCommand::Show { .. }) {
+        return with_host_environment(window, move |parent, environment| {
+            native::apply_with_env(parent, view_id, command, environment)
+        })
+        .await;
+    }
+    let parent = window.clone();
+    cookie_commands::desktop::on_main(window, move || native::apply(&parent, view_id, command))
+        .await
+}
+
+#[cfg(target_os = "windows")]
+async fn with_host_environment<T: Send + 'static>(
+    window: &WebviewWindow,
+    f: impl FnOnce(&WebviewWindow, native::HostContext) -> Result<T, String> + Send + 'static,
+) -> Result<T, String> {
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    let parent = window.clone();
+    // `with_webview` runs on the host UI thread: obtain and use its WebView2
+    // environment there, preserving the host data directory and COM apartment.
+    window
+        .with_webview(move |host| {
+            let _ = tx.send(f(&parent, Some(host.environment())));
+        })
+        .map_err(|error| error.to_string())?;
+    rx.await.map_err(|error| error.to_string())?
+}
+
+#[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
+async fn ensure_session(window: &WebviewWindow) -> Result<String, String> {
+    #[cfg(target_os = "windows")]
+    {
+        with_host_environment(window, |parent, environment| {
+            native::session(parent, environment)?;
+            native::session_id(parent.label())
+        })
+        .await
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let parent = window.clone();
+        cookie_commands::desktop::on_main(window, move || {
+            native::session(&parent, ())?;
+            native::session_id(parent.label())
+        })
+        .await
     }
 }
 
@@ -476,6 +567,7 @@ mod native {
     use super::*;
     use std::{
         cell::{Cell, RefCell},
+        rc::Rc,
         sync::{Arc, Mutex},
     };
     use wry::{
@@ -483,14 +575,57 @@ mod native {
         NewWindowResponse, PageLoadEvent, PermissionResponse, Rect, WebView, WebViewBuilder,
     };
 
+    type SelectionReply =
+        tokio::sync::oneshot::Sender<Result<Option<annotation_commands::PageSelection>, String>>;
+
+    struct SelectionRequest {
+        id: String,
+        reply: SelectionReply,
+    }
+
+    #[derive(Clone)]
+    pub(super) struct AnnotationStamp {
+        instance_id: String,
+        navigation: u64,
+        url: String,
+    }
+
     struct BrowserView {
-        webview: WebView,
+        webview: Rc<WebView>,
         status: Arc<Mutex<PageStatus>>,
         visible: Cell<bool>,
+        bounds: Cell<ValidatedBounds>,
+        instance_id: String,
+        navigation: Arc<std::sync::atomic::AtomicU64>,
+        selection: Arc<Mutex<Option<SelectionRequest>>>,
+    }
+
+    fn cancel_selection(selection: &Mutex<Option<SelectionRequest>>, error: Option<&str>) {
+        if let Some(request) = selection.lock().unwrap_or_else(|p| p.into_inner()).take() {
+            let _ = request.reply.send(match error {
+                Some(error) => Err(error.into()),
+                None => Ok(None),
+            });
+        }
+    }
+
+    impl Drop for BrowserView {
+        fn drop(&mut self) {
+            cancel_selection(&self.selection, None);
+        }
+    }
+
+    #[derive(Clone)]
+    struct BrowserSession {
+        id: String,
+        anchor: Rc<WebView>,
+        #[cfg(target_os = "windows")]
+        profile_name: String,
     }
 
     thread_local! {
         static REGISTRY: RefCell<BrowserRegistry<BrowserView>> = RefCell::default();
+        static SESSIONS: RefCell<std::collections::HashMap<String, BrowserSession>> = RefCell::default();
     }
 
     fn to_wry_rect(rect: ValidatedBounds) -> Rect {
@@ -522,12 +657,20 @@ mod native {
         }
 
         fn set_bounds(&self, rect: ValidatedBounds) -> Result<(), String> {
-            platform::set_bounds(&self.webview, rect)
+            platform::set_bounds(&self.webview, rect)?;
+            self.bounds.set(rect);
+            Ok(())
         }
 
         fn set_visible(&self, visible: bool) -> Result<(), String> {
             if self.visible.get() == visible {
                 return Ok(());
+            }
+            if !visible {
+                cancel_selection(&self.selection, None);
+                let _ = self
+                    .webview
+                    .evaluate_script("window.__agenteroBrowserPicker?.cancel()");
             }
             platform::set_visible(&self.webview, visible)?;
             self.visible.set(visible);
@@ -553,10 +696,116 @@ mod native {
     }
 
     #[cfg(target_os = "windows")]
-    type HostContext =
+    pub(super) type HostContext =
         Option<webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2Environment>;
     #[cfg(not(target_os = "windows"))]
     type HostContext = ();
+
+    pub(super) fn session(
+        window: &WebviewWindow,
+        #[allow(unused_variables)] host_ctx: HostContext,
+    ) -> Result<Rc<WebView>, String> {
+        if let Some(anchor) = SESSIONS.with(|sessions| {
+            sessions
+                .borrow()
+                .get(window.label())
+                .map(|session| Rc::clone(&session.anchor))
+        }) {
+            return Ok(anchor);
+        }
+        let builder = WebViewBuilder::new()
+            .with_html("")
+            .with_incognito(true)
+            .with_visible(false)
+            .with_focused(false)
+            .with_devtools(false)
+            .with_bounds(to_wry_rect(ValidatedBounds {
+                x: 0.0,
+                y: 0.0,
+                width: 1.0,
+                height: 1.0,
+            }))
+            .with_permission_handler(|_| PermissionResponse::Deny)
+            .with_download_started_handler(|_, _| false);
+        // Only UI anchors belong to windows. Every anchor and page uses the
+        // first preview's isolated context, never the main application WebView.
+        let shared = SESSIONS.with(|sessions| sessions.borrow().values().next().cloned());
+        let id = shared
+            .as_ref()
+            .map(|session| session.id.clone())
+            .unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
+        #[cfg(target_os = "windows")]
+        let profile_name = shared
+            .as_ref()
+            .map(|session| session.profile_name.clone())
+            .unwrap_or_else(|| format!("preview-{id}"));
+        #[cfg(target_os = "windows")]
+        let builder = {
+            use wry::WebViewBuilderExtWindows;
+            builder.with_profile_name(&profile_name)
+        };
+        let builder = match &shared {
+            Some(shared) => share_context(builder, shared)?,
+            None => builder,
+        };
+        #[cfg(target_os = "windows")]
+        let anchor = platform::build_webview(
+            window,
+            builder,
+            if shared.is_some() { None } else { host_ctx },
+        )?;
+        #[cfg(not(target_os = "windows"))]
+        let anchor = platform::build_webview(window, builder)?;
+        let anchor = Rc::new(anchor);
+        SESSIONS.with(|sessions| {
+            sessions.borrow_mut().insert(
+                window.label().to_owned(),
+                BrowserSession {
+                    id,
+                    anchor: Rc::clone(&anchor),
+                    #[cfg(target_os = "windows")]
+                    profile_name,
+                },
+            );
+        });
+        Ok(anchor)
+    }
+
+    fn share_context<'a>(
+        builder: WebViewBuilder<'a>,
+        session: &BrowserSession,
+    ) -> Result<WebViewBuilder<'a>, String> {
+        #[cfg(target_os = "macos")]
+        {
+            use objc2::MainThreadMarker;
+            use objc2_web_kit::WKWebViewConfiguration;
+            use wry::{WebViewBuilderExtMacos, WebViewExtMacOS};
+            // WKWebsiteDataStore::nonPersistentDataStore works on macOS 12.
+            let configuration = unsafe {
+                WKWebViewConfiguration::new(
+                    MainThreadMarker::new().ok_or("Browser requires the main thread")?,
+                )
+            };
+            unsafe {
+                configuration.setWebsiteDataStore(
+                    &session.anchor.webview().configuration().websiteDataStore(),
+                );
+            }
+            Ok(builder.with_webview_configuration(configuration))
+        }
+        #[cfg(target_os = "windows")]
+        {
+            use wry::{WebViewBuilderExtWindows, WebViewExtWindows};
+            Ok(builder
+                .with_profile_name(&session.profile_name)
+                .with_environment(session.anchor.environment()))
+        }
+        #[cfg(target_os = "linux")]
+        {
+            use wry::{WebViewBuilderExtUnix, WebViewExtUnix};
+            Ok(builder.with_related_view(session.anchor.webview()))
+        }
+    }
 
     fn create(
         window: &WebviewWindow,
@@ -565,12 +814,22 @@ mod native {
         rect: ValidatedBounds,
         #[allow(unused_variables)] host_ctx: HostContext,
     ) -> Result<BrowserView, String> {
+        let shared = SESSIONS
+            .with(|sessions| sessions.borrow().get(window.label()).cloned())
+            .ok_or("Browser cookies must be restored before opening a page")?;
+        let load_window = window.clone();
+        let load_session = shared.id.clone();
         let parent = window.clone();
         let window_label = window.label().to_owned();
         let view_id = id.to_owned();
         let status = Arc::new(Mutex::new(PageStatus::default()));
         let title_status = Arc::clone(&status);
         let load_status = Arc::clone(&status);
+        let navigation = Arc::new(std::sync::atomic::AtomicU64::new(0));
+        let navigation_events = Arc::clone(&navigation);
+        let selection = Arc::new(Mutex::new(None::<SelectionRequest>));
+        let navigation_selection = Arc::clone(&selection);
+        let ipc_selection = Arc::clone(&selection);
 
         let builder = WebViewBuilder::new()
             .with_url(url.as_str())
@@ -586,8 +845,57 @@ mod native {
                 }
             })
             .with_on_page_load_handler(move |event, _| {
+                if matches!(event, PageLoadEvent::Started) {
+                    navigation_events.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    cancel_selection(
+                        &navigation_selection,
+                        Some("Browser page changed; select again"),
+                    );
+                }
                 if let Ok(mut guard) = load_status.lock() {
                     guard.loading = matches!(event, PageLoadEvent::Started);
+                }
+                if matches!(event, PageLoadEvent::Finished) {
+                    cookie_commands::desktop::sync_after_load(
+                        load_window.clone(),
+                        load_session.clone(),
+                    );
+                }
+            })
+            .with_initialization_script(include_str!("sidebar_browser/selection.js"))
+            .with_ipc_handler(move |message| {
+                if message.body().len() > 32768 {
+                    return;
+                }
+                let Ok(payload) = serde_json::from_str::<serde_json::Value>(message.body()) else {
+                    return;
+                };
+                let mut pending = ipc_selection.lock().unwrap_or_else(|p| p.into_inner());
+                let Some(request) = pending.as_ref() else {
+                    return;
+                };
+                if payload.get("id").and_then(|v| v.as_str()) != Some(request.id.as_str()) {
+                    return;
+                }
+                if payload.get("type").and_then(|v| v.as_str()) == Some("cancel") {
+                    if let Some(request) = pending.take() {
+                        let _ = request.reply.send(Ok(None));
+                    }
+                    return;
+                }
+                if payload.get("type").and_then(|v| v.as_str()) != Some("selection") {
+                    return;
+                }
+                let Ok(result) =
+                    serde_json::from_value::<annotation_commands::PageSelection>(payload)
+                else {
+                    return;
+                };
+                if result.id != request.id || !annotation_commands::valid_selection(&result) {
+                    return;
+                }
+                if let Some(request) = pending.take() {
+                    let _ = request.reply.send(Ok(Some(result)));
                 }
             })
             .with_navigation_handler(|target| web_url(&target).is_some())
@@ -612,14 +920,19 @@ mod native {
             .with_permission_handler(|_| PermissionResponse::Deny)
             .with_download_started_handler(|_, _| false);
 
+        let builder = share_context(builder, &shared)?;
         #[cfg(target_os = "windows")]
-        let webview = platform::build_webview(window, builder, host_ctx)?;
+        let webview = platform::build_webview(window, builder, None)?;
         #[cfg(not(target_os = "windows"))]
         let webview = platform::build_webview(window, builder)?;
         Ok(BrowserView {
-            webview,
+            webview: Rc::new(webview),
             status,
             visible: Cell::new(false),
+            bounds: Cell::new(rect),
+            instance_id: uuid::Uuid::new_v4().to_string(),
+            navigation,
+            selection,
         })
     }
 
@@ -670,9 +983,257 @@ mod native {
         })
     }
 
+    pub(super) fn capture_snapshot(
+        window: &str,
+        view_id: &str,
+        reply: tokio::sync::oneshot::Sender<Result<Vec<u8>, String>>,
+    ) -> Result<bool, String> {
+        let view = REGISTRY.with(|registry| {
+            registry
+                .borrow()
+                .get(window, view_id)
+                .filter(|view| view.visible.get())
+                .map(|view| Rc::clone(&view.webview))
+        });
+        let Some(view) = view else {
+            return Ok(false);
+        };
+        screenshot_native::capture(&view, reply)?;
+        Ok(true)
+    }
+
+    pub(super) fn start_annotation(
+        window: &str,
+        view_id: &str,
+        mut ui: annotation_commands::BrowserAnnotationUi,
+        reply: SelectionReply,
+    ) -> Result<AnnotationStamp, String> {
+        if ui.types.len() > 32
+            || ui
+                .types
+                .iter()
+                .any(|(key, value)| key.chars().count() > 32 || value.chars().count() > 64)
+        {
+            return Err("Invalid browser annotation UI types".into());
+        }
+        for label in [&mut ui.primary, &mut ui.primary_foreground] {
+            *label = label.chars().take(200).collect();
+        }
+        REGISTRY.with(|registry| {
+            let registry = registry.borrow();
+            let view = registry
+                .get(window, view_id)
+                .ok_or("Browser page is unavailable")?;
+            if !view.visible.get() || view.snapshot().loading {
+                return Err("Wait for the browser page to load".into());
+            }
+            let stamp = AnnotationStamp {
+                instance_id: view.instance_id.clone(),
+                navigation: view.navigation.load(std::sync::atomic::Ordering::Relaxed),
+                url: view.snapshot().url,
+            };
+            cancel_selection(&view.selection, None);
+            let id = uuid::Uuid::new_v4().to_string();
+            let args = serde_json::json!([id, ui]);
+            *view.selection.lock().unwrap_or_else(|p| p.into_inner()) =
+                Some(SelectionRequest { id, reply });
+            if view
+                .webview
+                .evaluate_script(&format!("window.__agenteroBrowserPicker.start(...{args})"))
+                .is_err()
+            {
+                cancel_selection(&view.selection, None);
+                return Err("Cannot start browser annotation".into());
+            }
+            Ok(stamp)
+        })
+    }
+
+    pub(super) fn cancel_annotation(window: &str, view_id: &str) {
+        REGISTRY.with(|registry| {
+            if let Some(view) = registry.borrow().get(window, view_id) {
+                cancel_selection(&view.selection, None);
+                let _ = view
+                    .webview
+                    .evaluate_script("window.__agenteroBrowserPicker?.cancel()");
+            }
+        });
+    }
+
+    pub(super) fn validate_annotation(
+        window: &str,
+        view_id: &str,
+        stamp: &AnnotationStamp,
+    ) -> Result<(), String> {
+        REGISTRY.with(|registry| {
+            let registry = registry.borrow();
+            let view = registry
+                .get(window, view_id)
+                .ok_or("Browser page changed; select again")?;
+            if !view.visible.get()
+                || view.instance_id != stamp.instance_id
+                || view.navigation.load(std::sync::atomic::Ordering::Relaxed) != stamp.navigation
+                || view.snapshot().url != stamp.url
+            {
+                return Err("Browser page changed; select again".into());
+            }
+            Ok(())
+        })
+    }
+
+    pub(super) fn capture_annotation(
+        window: &str,
+        view_id: &str,
+        stamp: &AnnotationStamp,
+        reply: tokio::sync::oneshot::Sender<Result<Vec<u8>, String>>,
+    ) -> Result<(Url, String), String> {
+        validate_annotation(window, view_id, stamp)?;
+        let (view, state) = REGISTRY.with(|registry| {
+            let registry = registry.borrow();
+            let view = registry
+                .get(window, view_id)
+                .ok_or("Browser page is unavailable")?;
+            Ok::<_, String>((Rc::clone(&view.webview), view.snapshot()))
+        })?;
+        let url = web_url(&state.url).ok_or("Browser page is unavailable")?;
+        screenshot_native::capture(&view, reply)?;
+        Ok((url, state.title))
+    }
+
+    pub(super) fn annotation_geometry(
+        window: &str,
+        view_id: &str,
+        reply: tokio::sync::oneshot::Sender<String>,
+    ) -> Result<(), String> {
+        REGISTRY.with(|registry| {
+            let registry = registry.borrow();
+            let view = registry
+                .get(window, view_id)
+                .ok_or("Browser page is unavailable")?;
+            let reply = Mutex::new(Some(reply));
+            view.webview
+                .evaluate_script_with_callback(
+                    "JSON.stringify(window.__agenteroBrowserPicker.geometry())",
+                    move |value| {
+                        if let Some(reply) = reply.lock().unwrap_or_else(|p| p.into_inner()).take()
+                        {
+                            let _ = reply.send(value);
+                        }
+                    },
+                )
+                .map_err(|_| "Cannot read browser viewport".to_owned())
+        })
+    }
+
+    pub(super) fn session_id(window: &str) -> Result<String, String> {
+        SESSIONS
+            .with(|sessions| {
+                sessions
+                    .borrow()
+                    .get(window)
+                    .map(|session| session.id.clone())
+            })
+            .ok_or_else(|| "Browser session is unavailable".into())
+    }
+
+    pub(super) fn session_view(window: &str) -> Result<Rc<WebView>, String> {
+        SESSIONS
+            .with(|sessions| {
+                sessions
+                    .borrow()
+                    .get(window)
+                    .map(|session| Rc::clone(&session.anchor))
+            })
+            .ok_or_else(|| "Browser session is unavailable".into())
+    }
+
+    pub(super) fn browser_url(window: &str, view_id: &str) -> Result<Url, String> {
+        REGISTRY
+            .with(|registry| {
+                registry
+                    .borrow()
+                    .windows
+                    .get(window)
+                    .and_then(|views| views.get(view_id))
+                    .and_then(|entry| web_url(&entry.snapshot().url))
+            })
+            .ok_or_else(|| "Browser page is unavailable".into())
+    }
+
+    pub(super) fn reload_pages() -> Result<(), String> {
+        // Do not keep the registry borrowed across native calls/callbacks.
+        let views: Vec<_> = REGISTRY.with(|registry| {
+            registry
+                .borrow()
+                .windows
+                .values()
+                .flat_map(|entries| entries.values())
+                .filter_map(|entry| entry.view.as_ref())
+                .map(|view| Rc::clone(&view.webview))
+                .collect()
+        });
+        let mut error = None;
+        for view in views {
+            if let Err(failure) = view.reload().map_err(explain) {
+                error.get_or_insert(failure);
+            }
+        }
+        error.map_or(Ok(()), Err)
+    }
+
+    pub(super) struct Reopen {
+        pub window: String,
+        pub id: String,
+        pub url: String,
+        pub bounds: SidebarBrowserBounds,
+        pub visible: bool,
+    }
+
+    pub(super) fn reset_sessions() -> Vec<Reopen> {
+        cookie_commands::desktop::discard_all();
+        let mut pages = Vec::new();
+        REGISTRY.with(|registry| {
+            for (window, entries) in &mut registry.borrow_mut().windows {
+                for (id, entry) in entries {
+                    if let Some(view) = &entry.view {
+                        let bounds = view.bounds.get();
+                        let current_url = entry.snapshot().url;
+                        let url = if web_url(&current_url).is_some() {
+                            current_url
+                        } else {
+                            entry.url.clone()
+                        };
+                        pages.push(Reopen {
+                            window: window.clone(),
+                            id: id.clone(),
+                            url,
+                            bounds: SidebarBrowserBounds {
+                                x: bounds.x,
+                                y: bounds.y,
+                                width: bounds.width,
+                                height: bounds.height,
+                            },
+                            visible: entry.visible,
+                        });
+                    }
+                    entry.dormantize();
+                }
+            }
+        });
+        // All stores are nonpersistent. Dropping every anchor/page discards all
+        // site data; new anchors get a new shared id/profile (invalidating tokens).
+        SESSIONS.with(|sessions| sessions.borrow_mut().clear());
+        pages.sort_by_key(|page| page.visible);
+        pages
+    }
+
     pub fn close_window(window: &str) {
+        cookie_commands::discard_window(window);
         REGISTRY.with(|registry| {
             registry.borrow_mut().remove_window(window);
+        });
+        SESSIONS.with(|sessions| {
+            sessions.borrow_mut().remove(window);
         });
         platform::cleanup_window(window);
     }
@@ -1069,6 +1630,167 @@ mod tests {
             y: 40.0,
             width: 480.0,
             height: 720.0,
+        }
+    }
+
+    #[test]
+    fn browser_selection_rejects_invalid_geometry_and_unbounded_page_messages() {
+        let mut selection = annotation_commands::PageSelection {
+            id: "demo".into(),
+            mode: annotation_commands::BrowserAnnotationMode::Element,
+            text: "A local test paragraph".into(),
+            element_type: "paragraph".into(),
+            selector: Some("#claim".into()),
+            rect: annotation_commands::BrowserAnnotationRect {
+                x: 20.0,
+                y: 30.0,
+                width: 80.0,
+                height: 50.0,
+            },
+            viewport: annotation_commands::BrowserAnnotationViewport {
+                width: 640.0,
+                height: 480.0,
+            },
+            scroll_x: 0.0,
+            scroll_y: 100.0,
+        };
+        assert!(annotation_commands::valid_selection(&selection));
+        selection.rect.x = -1.0;
+        assert!(!annotation_commands::valid_selection(&selection));
+        selection.rect.x = 600.0;
+        assert!(!annotation_commands::valid_selection(&selection));
+        selection.rect.x = 20.0;
+        selection.viewport.width = f64::NAN;
+        assert!(!annotation_commands::valid_selection(&selection));
+        selection.viewport.width = 640.0;
+        selection.text = "x".repeat(4001);
+        assert!(!annotation_commands::valid_selection(&selection));
+        selection.text.clear();
+        selection.element_type = "x".repeat(32);
+        assert!(annotation_commands::valid_selection(&selection));
+        selection.element_type.push('x');
+        assert!(!annotation_commands::valid_selection(&selection));
+    }
+
+    #[test]
+    fn cookie_snapshot_encrypts_credentials_and_authenticates_before_restoring() {
+        cookie_store::test_encrypted_roundtrip();
+    }
+
+    #[test]
+    fn cookie_domain_clear_is_exact_while_clear_site_retains_parent_scope() {
+        let domain = cookie_file::normalize_domain(".Login.Example.org").unwrap();
+        let exact = cookie_native::Filter::Domain(domain);
+        assert!(exact.matches(".login.example.org"));
+        assert!(exact.matches("LOGIN.EXAMPLE.ORG"));
+        assert!(!exact.matches(".example.org"));
+        assert!(!exact.matches("other.example.org"));
+        assert!(!exact.matches("child.login.example.org"));
+        let site = cookie_native::Filter::Site("login.example.org".into());
+        assert!(site.matches(".example.org"));
+        assert!(!site.matches("example.org"));
+    }
+
+    #[test]
+    fn cookie_settings_commands_do_not_need_a_page_or_expose_credentials() {
+        use cookie_commands::{BrowserCookieCommand, BrowserCookieResult};
+        assert!(matches!(
+            serde_json::from_str::<BrowserCookieCommand>(r#"{"kind":"list"}"#).unwrap(),
+            BrowserCookieCommand::List
+        ));
+        assert!(matches!(
+            serde_json::from_str::<BrowserCookieCommand>(
+                r#"{"kind":"clearDomain","domain":"example.org"}"#
+            )
+            .unwrap(),
+            BrowserCookieCommand::ClearDomain { .. }
+        ));
+        assert_eq!(
+            serde_json::to_value(BrowserCookieResult::Sites(Vec::new())).unwrap(),
+            serde_json::json!({"kind": "sites", "data": []})
+        );
+    }
+
+    #[test]
+    fn cookie_files_preserve_session_host_scope_and_same_site() {
+        let parsed = cookie_file::parse(r#"[{"name":"session","value":"demo","domain":"localhost","path":"/","hostOnly":true,"httpOnly":true,"secure":false,"session":true,"expirationDate":1,"sameSite":null},{"name":"domain","value":"","domain":".example.org","path":"/read","secure":true,"sameSite":"no_restriction","expirationDate":2000.9}]"#, 1000).unwrap();
+        assert_eq!(parsed.cookies.len(), 2);
+        assert!(parsed.issues.is_empty());
+        assert!(parsed.cookies[0].host_only);
+        assert!(parsed.cookies[0].http_only);
+        assert_eq!(parsed.cookies[0].expires, None);
+        assert_eq!(parsed.cookies[0].same_site, None);
+        assert!(!parsed.cookies[1].host_only);
+        assert_eq!(parsed.cookies[1].domain, "example.org");
+        assert_eq!(parsed.cookies[1].expires, Some(2000));
+        assert_eq!(
+            parsed.cookies[1].same_site,
+            Some(wry::cookie::SameSite::None)
+        );
+    }
+
+    #[test]
+    fn netscape_cookie_files_keep_http_only_and_zero_expiry() {
+        let parsed = cookie_file::parse("# Netscape HTTP Cookie File\n#HttpOnly_localhost\tFALSE\t/\tFALSE\t0\tsession\tdemo\n.example.org\tTRUE\t/read\tTRUE\t2000\tempty\t\n", 1000).unwrap();
+        assert_eq!(parsed.cookies.len(), 2);
+        assert!(parsed.cookies[0].http_only);
+        assert!(parsed.cookies[0].host_only);
+        assert_eq!(parsed.cookies[0].expires, None);
+        assert!(!parsed.cookies[1].host_only);
+        assert_eq!(parsed.cookies[1].value, "");
+    }
+
+    #[test]
+    fn cookie_files_reject_unsafe_and_unsupported_entries_without_credentials_in_errors() {
+        let parsed = cookie_file::parse(r#"[{"name":"p","value":"private-demo","domain":"example.org","path":"/","partitionKey":{"topLevelSite":"https://example.org"}},{"name":"__Host-p","value":"private-demo","domain":".example.org","hostOnly":false,"path":"/","secure":true},{"name":"p","value":"private-demo","domain":"example.org","path":"/","expirationDate":999},{"name":"p","value":"private-demo\n","domain":"example.org","path":"/"}]"#, 1000).unwrap();
+        assert!(parsed.cookies.is_empty());
+        assert_eq!(
+            parsed
+                .issues
+                .iter()
+                .map(|issue| issue.reason.as_str())
+                .collect::<Vec<_>>(),
+            ["partitioned", "invalid", "expired", "invalid"]
+        );
+        assert!(!serde_json::to_string(&parsed.issues)
+            .unwrap()
+            .contains("private-demo"));
+        let error = cookie_file::parse(r#"{"cookies":[{"value":"private-demo"}]}"#, 1000)
+            .err()
+            .unwrap();
+        assert!(!error.contains("private-demo"));
+        assert!(cookie_file::parse("session=private-demo", 1000).is_err());
+    }
+
+    #[test]
+    fn cookie_files_bound_input_size_and_row_count() {
+        assert!(cookie_file::parse(&"x".repeat(cookie_file::MAX_FILE_BYTES + 1), 1000).is_err());
+        assert!(cookie_file::parse(
+            &format!(
+                "[{}]",
+                vec!["{}"; cookie_file::MAX_COOKIE_ROWS + 1].join(",")
+            ),
+            1000
+        )
+        .is_err());
+        assert!(cookie_file::parse(
+            &format!("[{}]", vec!["{}"; cookie_file::MAX_COOKIE_ROWS].join(",")),
+            1000
+        )
+        .is_ok());
+        for domain in [
+            "https://example.org",
+            "example.org:443",
+            "..example.org",
+            "*.example.org",
+            "example.org/path",
+        ] {
+            let input =
+                serde_json::json!([{ "name": "demo", "value": "", "domain": domain, "path": "/" }]);
+            assert!(cookie_file::parse(&input.to_string(), 1000)
+                .unwrap()
+                .cookies
+                .is_empty());
         }
     }
 

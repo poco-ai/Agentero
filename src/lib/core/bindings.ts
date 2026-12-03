@@ -854,6 +854,24 @@ export const commands = {
 	canGoBack: boolean,
 	canGoForward: boolean,
 } | null, string>(__TAURI_INVOKE("sidebar_browser_command", { viewId, command })),
+	sidebarBrowserSnapshot: (viewId: string) => typedError<{
+	/**  Raw base64 (no data: URL prefix). */
+	data: string,
+	mimeType: string,
+} | null, string>(__TAURI_INVOKE("sidebar_browser_snapshot", { viewId })),
+	sidebarBrowserCookieCommand: (viewId: string, command: BrowserCookieCommand) => typedError<BrowserCookieResult, string>(__TAURI_INVOKE("sidebar_browser_cookie_command", { viewId, command })),
+	sidebarBrowserAnnotationCommand: (viewId: string, command: BrowserAnnotationCommand) => typedError<{
+	url: string,
+	title: string,
+	capturedAt: string,
+	mode: BrowserAnnotationMode,
+	text: string,
+	elementType: string,
+	selector: string | null,
+	rect: BrowserAnnotationRect,
+	viewport: BrowserAnnotationViewport,
+	image: PromptImage,
+} | null, string>(__TAURI_INVOKE("sidebar_browser_annotation_command", { viewId, command })),
 	/**
 	 *  Detect available LaTeX engines on the system.
 	 *  Returns the engines that can actually compile — latexmk (the orchestrator)
@@ -2601,6 +2619,72 @@ export type BridgeStatus = {
 	pendingPairings: PairingRequest[],
 	lastError: string | null,
 };
+
+export type BrowserAnnotationCapture = {
+	url: string,
+	title: string,
+	capturedAt: string,
+	mode: BrowserAnnotationMode,
+	text: string,
+	elementType: string,
+	selector: string | null,
+	rect: BrowserAnnotationRect,
+	viewport: BrowserAnnotationViewport,
+	image: PromptImage,
+};
+
+export type BrowserAnnotationCommand = { kind: "start"; ui: BrowserAnnotationUi } | { kind: "cancel" };
+
+export type BrowserAnnotationMode = "element" | "text" | "region";
+
+export type BrowserAnnotationRect = {
+	x: number | null,
+	y: number | null,
+	width: number | null,
+	height: number | null,
+};
+
+export type BrowserAnnotationUi = {
+	primary: string,
+	primaryForeground: string,
+	types: { [key in string]: string },
+};
+
+export type BrowserAnnotationViewport = {
+	width: number | null,
+	height: number | null,
+};
+
+export type BrowserCookieCommand = { kind: "pick"; title: string } | { kind: "import"; token: string; domains: string[] } | { kind: "discard"; token: string } | { kind: "list" } | { kind: "importStatus" } | { kind: "cancelImport" } | { kind: "clearDomain"; domain: string } | { kind: "clearSite" } | { kind: "clearAll" } | { kind: "reset" };
+
+export type BrowserCookieDomain = {
+	domain: string,
+	count: number,
+};
+
+export type BrowserCookieIssue = {
+	row: number,
+	reason: string,
+};
+
+export type BrowserCookiePreview = {
+	token: string,
+	format: string,
+	domains: BrowserCookieDomain[],
+	issues: BrowserCookieIssue[],
+};
+
+export type BrowserCookieResult = { kind: "preview"; data: BrowserCookiePreview | null } | { kind: "sites"; data: BrowserCookieDomain[] } | { kind: "imported"; data: {
+	imported: number,
+	skipped: number,
+	failed: number,
+} } | { kind: "cleared"; data: {
+	removed: number,
+} } | { kind: "reset" } | { kind: "discarded" } | { kind: "importStatus"; data: {
+	importing: boolean,
+	done: number,
+	total: number,
+} } | { kind: "cancelled" };
 
 /**  Non-secret snapshot for Host-side consumers resolving built-in credentials. */
 export type BuiltinProviderStatus = {
