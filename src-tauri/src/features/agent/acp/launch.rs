@@ -30,6 +30,7 @@ pub(crate) fn init_process_wrapper<R: tauri::Runtime>(app: &tauri::AppHandle<R>)
     let _ = PROCESS_WRAPPER.set(wrapper);
 }
 
+#[cfg(windows)]
 fn process_wrapper() -> Option<&'static Path> {
     PROCESS_WRAPPER.get().and_then(|wrapper| wrapper.as_deref())
 }
@@ -186,5 +187,295 @@ pub(super) fn local_launch_command(
     match cwd {
         Some(cwd) => wrap_local_command_with_cwd(&command, &desc.args, cwd),
         None => (command, desc.args.clone()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn descriptor(template: AgentTemplate) -> AgentDescriptor {
+        let info = crate::features::agent::registry::templates::template_info(template.as_str());
+        AgentDescriptor {
+            supports_shell: false,
+            id: template.as_str().into(),
+            name: template.as_str().into(),
+            command: info
+                .as_ref()
+                .map(|info| info.command.clone())
+                .unwrap_or_else(|| "agent.exe".into()),
+            args: info.map(|info| info.args).unwrap_or_default(),
+            template,
+            env: HashMap::new(),
+            available: true,
+            last_error: None,
+            last_probe_ok: None,
+            last_probe_agent_name: None,
+            last_probe_error: None,
+            last_probed_at: None,
+        }
+    }
+
+    #[test]
+    #[cfg(not(windows))]
+    fn dsh_gets_the_standard_cwd_wrapper_like_every_local_template() {
+        let desc = descriptor(AgentTemplate::Dsh);
+        let command = PathBuf::from(&desc.command);
+        let mut env = HashMap::new();
+        let (program, args) =
+            local_launch_command(&desc, command.clone(), &mut env, Some(Path::new("/vault")));
+        // `dsh --profile acp` resolves its default workspace root from the
+        // invoking directory, so it must go through the same `cd` wrapper.
+        assert_eq!(program, PathBuf::from("/bin/sh"));
+        assert!(
+            args.get(3).is_some_and(|arg| arg == "/vault"),
+            "dsh not wrapped: {args:?}"
+        );
+        assert!(env.is_empty());
+    }
+
+    #[test]
+    #[cfg(not(windows))]
+    fn unix_wrapper_preserves_working_directory_and_literal_arguments() {
+        let root = tempfile::tempdir().unwrap();
+        let cwd = root.path().join("vault ' with spaces");
+        std::fs::create_dir(&cwd).unwrap();
+        let literal = "$(echo wrong) '\" $HOME";
+        let (program, args) = wrap_local_command_with_cwd(
+            Path::new("/bin/sh"),
+            &[
+                "-c".into(),
+                r#"printf '%s\n' "$PWD" "$1""#.into(),
+                "test".into(),
+                literal.into(),
+            ],
+            &cwd,
+        );
+        let output = std::process::Command::new(program)
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(output.status.success());
+        let stdout = String::from_utf8(output.stdout).unwrap();
+        let mut lines = stdout.lines();
+        assert_eq!(
+            Path::new(lines.next().unwrap()).canonicalize().unwrap(),
+            cwd.canonicalize().unwrap()
+        );
+        assert_eq!(lines.next(), Some(literal));
+    }
+
+    /// #570 policy guard: on Unix every local template is wrapped with a
+    /// `cd <cwd> && exec …` shell (no per-template exemptions — `dsh --profile
+    /// acp` also resolves its default workspace root from the invoking cwd).
+    #[test]
+    #[cfg(not(windows))]
+    fn unix_wraps_every_local_template() {
+        use crate::features::agent::registry::templates::{builtin_templates, template_from_id};
+
+        let mut templates = builtin_templates()
+            .into_iter()
+            .map(|info| template_from_id(&info.id))
+            .collect::<Vec<_>>();
+        templates.push(AgentTemplate::Custom);
+
+        for template in templates {
+            let desc = descriptor(template);
+            let command = PathBuf::from(&desc.command);
+            let mut env = HashMap::new();
+            let (program, args) =
+                local_launch_command(&desc, command.clone(), &mut env, Some(Path::new("/vault")));
+
+            assert_eq!(program, PathBuf::from("/bin/sh"), "{}", desc.id);
+            assert!(
+                args.get(3).is_some_and(|arg| arg == "/vault"),
+                "{} not wrapped: {args:?}",
+                desc.id
+            );
+            assert!(env.is_empty(), "{}", desc.id);
+        }
+    }
+
+    /// #570 regression guard: Codex used to be excluded from the shell wrap
+    /// (only `Pi` / `Custom` were), yet it scans its process cwd on startup.
+    #[test]
+    #[cfg(not(windows))]
+    fn unix_codex_wraps_in_the_spawn_cwd() {
+        let mut desc = descriptor(AgentTemplate::CodexAcp);
+        desc.args = vec!["--flag".into()];
+        let mut env = HashMap::new();
+
+        let (cmd, args) = local_launch_command(
+            &desc,
+            PathBuf::from("codex-acp"),
+            &mut env,
+            Some(Path::new("/vault")),
+        );
+        assert_eq!(cmd, PathBuf::from("/bin/sh"));
+        assert_eq!(&args[3..], ["/vault", "codex-acp", "--flag"]);
+
+        // No cwd known: the bare command is kept.
+        let (cmd, args) = local_launch_command(&desc, PathBuf::from("codex-acp"), &mut env, None);
+        assert_eq!(cmd, PathBuf::from("codex-acp"));
+        assert_eq!(args, vec!["--flag".to_string()]);
+    }
+
+    #[test]
+    fn acp_wrapper_prefixes_the_launch_and_keeps_agent_args_verbatim() {
+        let wrapper = Path::new(r"C:\Apps\Agentero\cli\agentero-cli.exe");
+        let (program, args) = wrap_launch_command(
+            Some(wrapper),
+            // Extended-length prefix must not reach the wrapped program.
+            PathBuf::from(r"\\?\C:\Users\me\AppData\Local\codebuddy\bin\codebuddy.exe"),
+            vec!["--acp".to_string(), "--model=x".to_string()],
+        );
+        assert_eq!(program, wrapper);
+        assert_eq!(
+            args,
+            vec![
+                "--acp-wrap".to_string(),
+                "--".to_string(),
+                r"C:\Users\me\AppData\Local\codebuddy\bin\codebuddy.exe".to_string(),
+                "--acp".to_string(),
+                "--model=x".to_string(),
+            ]
+        );
+    }
+
+    #[test]
+    fn acp_wrapper_is_skipped_without_a_wrapper_binary() {
+        let command = PathBuf::from("codebuddy");
+        let args = vec!["--acp".to_string()];
+        assert_eq!(
+            wrap_launch_command(None, command.clone(), args.clone()),
+            (command, args)
+        );
+    }
+
+    #[test]
+    fn windows_preserves_native_launchers_and_unwrapped_probes() {
+        use crate::features::agent::registry::templates::{builtin_templates, template_from_id};
+
+        let mut templates = builtin_templates()
+            .into_iter()
+            .map(|info| template_from_id(&info.id))
+            .collect::<Vec<_>>();
+        templates.push(AgentTemplate::Custom);
+        for template in templates {
+            let desc = descriptor(template);
+            // Probe has no cwd wrapper, including Pi/Custom/Zcode. A native .exe
+            // remains the SDK's direct child and can still be killed on timeout.
+            let mut env = HashMap::new();
+            let command = PathBuf::from(&desc.command);
+            assert_eq!(
+                windows_launch_command(&desc, command.clone(), &mut env, None),
+                (command.clone(), desc.args.clone())
+            );
+            assert!(env.is_empty());
+
+            if windows_process_cwd_template(&desc.template) {
+                let (program, args) =
+                    windows_launch_command(&desc, command, &mut env, Some(Path::new(r"C:\Vault")));
+                assert_eq!(program, PathBuf::from("cmd"));
+                assert_eq!(
+                    args,
+                    vec![
+                        "/D".to_string(),
+                        "/C".to_string(),
+                        "cd /d %AGENTERO_AGENT_CWD% && %AGENTERO_AGENT_COMMAND%".to_string(),
+                    ]
+                );
+                assert!(env.contains_key("AGENTERO_AGENT_CWD"));
+                // Zcode's `server` subcommand must survive the wrap. Without it
+                // the adapter opens a TUI and never indexes `.agents/skills`.
+                if !desc.args.is_empty() {
+                    let suffix = format!(
+                        " {}",
+                        desc.args
+                            .iter()
+                            .map(|arg| windows_shell_quote(arg))
+                            .collect::<Vec<_>>()
+                            .join(" ")
+                    );
+                    let command_env = env.get("AGENTERO_AGENT_COMMAND").unwrap();
+                    assert!(
+                        command_env.ends_with(&suffix),
+                        "{} command {command_env} missing {suffix}",
+                        desc.id
+                    );
+                }
+                continue;
+            }
+            // Native launchers also remain direct for UNC vaults; they must not
+            // hit CMD's unsupported `cd /d` network path handling.
+            for cwd in [
+                r"C:\My Vault",
+                r"\\server\share\vault",
+                r"\\?\UNC\server\share\vault",
+            ] {
+                let mut env = HashMap::new();
+                assert_eq!(
+                    windows_launch_command(&desc, command.clone(), &mut env, Some(Path::new(cwd))),
+                    (command.clone(), desc.args.clone()),
+                    "{} at {cwd}",
+                    desc.id
+                );
+                assert!(env.is_empty());
+            }
+        }
+    }
+
+    #[test]
+    fn windows_shell_quote_wraps_metacharacters() {
+        assert_eq!(windows_shell_quote("plain"), "plain");
+        assert_eq!(windows_shell_quote("with space"), "\"with space\"");
+        assert_eq!(windows_shell_quote("a\"b"), "\"a\\\"b\"");
+        assert_eq!(windows_shell_quote(""), "\"\"");
+    }
+
+    #[test]
+    fn windows_cmd_cwd_env_value_normalizes_and_always_quotes() {
+        assert_eq!(
+            windows_cmd_cwd_env_value(Path::new(r"\\?\C:\Vault)")),
+            r#""C:\Vault)""#
+        );
+        assert_eq!(
+            windows_cmd_cwd_env_value(Path::new(r"C:\Vault")),
+            r#""C:\Vault""#
+        );
+        assert_eq!(
+            windows_cmd_cwd(Path::new(r"\\?\UNC\server\share")),
+            r"\\?\UNC\server\share"
+        );
+    }
+
+    #[test]
+    fn wrap_windows_builds_cmd_cd_script() {
+        let mut env = HashMap::new();
+        let mut desc = descriptor(AgentTemplate::Pi);
+        desc.args = vec!["--foo".into(), "bar baz".into()];
+        let (cmd, args) = windows_launch_command(
+            &desc,
+            PathBuf::from(r"C:\Program Files\pi-acp.cmd"),
+            &mut env,
+            Some(Path::new(r"\\?\C:\My Vault")),
+        );
+        assert_eq!(cmd, PathBuf::from("cmd"));
+        assert_eq!(
+            args,
+            vec![
+                "/D".to_string(),
+                "/C".to_string(),
+                "cd /d %AGENTERO_AGENT_CWD% && %AGENTERO_AGENT_COMMAND%".to_string(),
+            ]
+        );
+        assert_eq!(
+            env.get("AGENTERO_AGENT_CWD"),
+            Some(&r#""C:\My Vault""#.to_string())
+        );
+        assert_eq!(
+            env.get("AGENTERO_AGENT_COMMAND"),
+            Some(&r#""C:\Program Files\pi-acp.cmd" --foo "bar baz""#.to_string())
+        );
     }
 }

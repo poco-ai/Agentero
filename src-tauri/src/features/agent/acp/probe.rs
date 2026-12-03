@@ -19,8 +19,10 @@ pub async fn probe_agent(
 ) -> ProbeResult {
     let agent_id = desc.id.clone();
     // Unix probes use scratch (or the remote vault) instead of inheriting `/`
-    // from LaunchServices. Windows probes keep their original direct launch:
-    // no cwd wrapper is added; launcher descendants may outlive SDK cleanup.
+    // from LaunchServices. Windows probes skip the cwd wrapper: a probe never
+    // runs a prompt, so it does not need the working directory. The launch is
+    // still guarded — `local_launch_command` applies the acp-wrap process-tree
+    // wrapper on Windows regardless of cwd.
     let cwd = if cfg!(windows) {
         Ok(None)
     } else {

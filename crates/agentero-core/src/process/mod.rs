@@ -33,30 +33,43 @@ pub fn running_in_appimage() -> bool {
     appimage_marker_present(|key| std::env::var_os(key).is_some())
 }
 
-/// Remove loader overrides leaked by the AppImage runtime from a child env map.
-pub fn strip_appimage_library_env(env: &mut std::collections::HashMap<String, String>) {
-    if !appimage_marker_present(|key| env.contains_key(key)) {
-        return;
-    }
-    for key in APPIMAGE_LIBRARY_ENV {
-        env.remove(key);
-    }
+/// How a child env map must neutralize the AppImage runtime's loader
+/// overrides, depending on what the receiving spawner does with the map.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AppImageEnvMode {
+    /// Remove the keys. Correct only for spawners that rebuild the child
+    /// environment (`env_clear` + `envs`); an add-on-top spawner would still
+    /// inherit the parent's values. Used by doctor diagnostics (#1002).
+    Remove,
+    /// Blank the values. For spawners that only add variables on top of the
+    /// inherited environment (`Command::envs`, and
+    /// `agent-client-protocol`'s `spawn_process`, which never calls
+    /// `env_clear`): an empty value overrides the inherited one for both
+    /// `execve` and the dynamic loader (#1115).
+    Blank,
 }
 
-/// Empty the loader overrides in a child env map that is handed to a spawner
-/// which only adds variables on top of the inherited environment.
+/// Neutralize loader overrides leaked by the AppImage runtime from a child
+/// env map, the way `mode` says the receiving spawner needs.
 ///
-/// Removing a key from a map only stops it being *set*; the parent's value is
-/// still inherited when the spawner (`Command::env`, and
-/// `agent-client-protocol`'s `spawn_process`) never calls `env_clear`. An empty
-/// value overrides the inherited one for both `execve` and the dynamic loader
-/// (#1115).
-pub fn clear_appimage_library_env(env: &mut std::collections::HashMap<String, String>) {
+/// A map without AppImage markers is left untouched: outside an AppImage the
+/// same variables are the user's own loader overrides.
+pub fn appimage_library_env(
+    env: &mut std::collections::HashMap<String, String>,
+    mode: AppImageEnvMode,
+) {
     if !appimage_marker_present(|key| env.contains_key(key)) {
         return;
     }
     for key in APPIMAGE_LIBRARY_ENV {
-        env.insert(key.to_string(), String::new());
+        match mode {
+            AppImageEnvMode::Remove => {
+                env.remove(key);
+            }
+            AppImageEnvMode::Blank => {
+                env.insert(key.to_string(), String::new());
+            }
+        }
     }
 }
 
@@ -429,7 +442,7 @@ mod tests {
     }
 
     #[test]
-    fn strip_appimage_library_env_only_touches_appimage_children() {
+    fn remove_mode_only_touches_appimage_children() {
         let mut appimage = std::collections::HashMap::from([
             (
                 "APPIMAGE".to_string(),
@@ -445,7 +458,7 @@ mod tests {
             ),
             ("PATH".to_string(), "/usr/bin".to_string()),
         ]);
-        strip_appimage_library_env(&mut appimage);
+        appimage_library_env(&mut appimage, AppImageEnvMode::Remove);
         assert!(!appimage.contains_key("LD_LIBRARY_PATH"));
         assert!(!appimage.contains_key("LD_PRELOAD"));
         assert_eq!(appimage.get("PATH").map(String::as_str), Some("/usr/bin"));
@@ -454,7 +467,7 @@ mod tests {
             ("LD_LIBRARY_PATH".to_string(), "/opt/cuda/lib".to_string()),
             ("LD_PRELOAD".to_string(), "/opt/lib.so".to_string()),
         ]);
-        strip_appimage_library_env(&mut native);
+        appimage_library_env(&mut native, AppImageEnvMode::Remove);
         assert_eq!(
             native.get("LD_LIBRARY_PATH").map(String::as_str),
             Some("/opt/cuda/lib")
@@ -466,7 +479,7 @@ mod tests {
     }
 
     #[test]
-    fn clear_appimage_library_env_overrides_inherited_values() {
+    fn blank_mode_overrides_inherited_values() {
         let mut appimage = std::collections::HashMap::from([
             ("APPIMAGE".to_string(), "/tmp/.mount/Agentero".to_string()),
             (
@@ -474,7 +487,7 @@ mod tests {
                 "/tmp/.mount/Agentero/usr/lib".to_string(),
             ),
         ]);
-        clear_appimage_library_env(&mut appimage);
+        appimage_library_env(&mut appimage, AppImageEnvMode::Blank);
         // Empty rather than absent: `Command::env` cannot unset an inherited value.
         assert_eq!(appimage.get("LD_LIBRARY_PATH"), Some(&String::new()));
         assert_eq!(appimage.get("LD_PRELOAD"), Some(&String::new()));
@@ -483,7 +496,7 @@ mod tests {
             "LD_LIBRARY_PATH".to_string(),
             "/opt/cuda/lib".to_string(),
         )]);
-        clear_appimage_library_env(&mut native);
+        appimage_library_env(&mut native, AppImageEnvMode::Blank);
         assert_eq!(
             native.get("LD_LIBRARY_PATH").map(String::as_str),
             Some("/opt/cuda/lib")

@@ -179,7 +179,12 @@ async fn run_command(
 /// own `node`/`npm`/adapter, which must load the distro's libraries (#1002).
 fn set_child_environment(command: &mut Command, environment: &HashMap<String, String>) {
     let mut environment = environment.clone();
-    crate::core::process::strip_appimage_library_env(&mut environment);
+    // Remove: the doctor rebuilds the child env (`env_clear`), so dropping the
+    // keys is enough to keep the distro's libraries (#1002).
+    crate::core::process::appimage_library_env(
+        &mut environment,
+        crate::core::process::AppImageEnvMode::Remove,
+    );
     command.env_clear().envs(environment);
 }
 
