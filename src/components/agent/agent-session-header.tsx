@@ -73,9 +73,9 @@ export type AgentSessionHeaderProps = {
 	onDelete?: () => void;
 	onOpenChildSession?: (childSessionId: string, label: string) => void;
 	onReturnToParent?: (parentSessionId: string) => void;
-	/** The user hid the work-status card; show the affordance that brings it back. */
+	/** Whether the work-status card is currently hidden (toggle tooltip state). */
 	workStatusHidden?: boolean;
-	onShowWorkStatus?: () => void;
+	onToggleWorkStatus?: () => void;
 };
 
 export const AgentSessionHeader = memo(function AgentSessionHeader({
@@ -98,7 +98,7 @@ export const AgentSessionHeader = memo(function AgentSessionHeader({
 	onOpenChildSession,
 	onReturnToParent,
 	workStatusHidden = false,
-	onShowWorkStatus,
+	onToggleWorkStatus,
 }: AgentSessionHeaderProps) {
 	const { t } = useTranslation("agent");
 	const durableId = providerSessionId?.trim() || sessionId;
@@ -259,20 +259,30 @@ export const AgentSessionHeader = memo(function AgentSessionHeader({
 
 			{/* Right: status indicators | hairline | session actions */}
 			<div className="flex shrink-0 items-center gap-1">
-				{workStatusHidden && onShowWorkStatus ? (
+				{onToggleWorkStatus ? (
 					<Tooltip>
 						<TooltipTrigger asChild>
 							<button
 								type="button"
-								aria-label={t("workStatus.show")}
-								onClick={onShowWorkStatus}
-								className="apple-press flex size-7 items-center justify-center rounded-lg text-muted-foreground outline-none hover:bg-foreground/[0.06] hover:text-foreground focus-visible:ring-1 focus-visible:ring-ring"
+								aria-label={
+									workStatusHidden
+										? t("workStatus.show")
+										: t("workStatus.hideCard")
+								}
+								aria-pressed={!workStatusHidden}
+								onClick={onToggleWorkStatus}
+								className={cn(
+									"apple-press flex size-7 items-center justify-center rounded-lg text-muted-foreground outline-none hover:bg-foreground/[0.06] hover:text-foreground focus-visible:ring-1 focus-visible:ring-ring",
+									!workStatusHidden && "bg-foreground/[0.06] text-foreground",
+								)}
 							>
 								<PanelRight className="size-3.5" />
 							</button>
 						</TooltipTrigger>
 						<TooltipContent side="bottom" className="text-xs">
-							{t("workStatus.show")}
+							{workStatusHidden
+								? t("workStatus.show")
+								: t("workStatus.hideCard")}
 						</TooltipContent>
 					</Tooltip>
 				) : null}

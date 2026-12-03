@@ -67,6 +67,12 @@ const TRANSCRIPT_MIN_HEIGHT_PX = 160;
 // bails out on unrelated panel re-renders (streaming phase flips, typing).
 const AgentConfigBarMemo = memo(AgentConfigBar);
 
+function toggleWorkStatusCard() {
+	const prefs = workStatusPrefsStore.getState();
+	if (prefs.cardHidden) prefs.showCard();
+	else prefs.hideCard();
+}
+
 /** Isolated header subscriber so AgentPanel itself never re-renders on stream line flushes. */
 const AgentWorkspaceHeaderSlot = memo(function AgentWorkspaceHeaderSlot({
 	activeTabId,
@@ -85,7 +91,7 @@ const AgentWorkspaceHeaderSlot = memo(function AgentWorkspaceHeaderSlot({
 	onOpenChildSession,
 	onReturnToParent,
 	workStatusHidden,
-	onShowWorkStatus,
+	onToggleWorkStatus,
 }: {
 	activeTabId: string;
 	agentId: string | null;
@@ -103,7 +109,7 @@ const AgentWorkspaceHeaderSlot = memo(function AgentWorkspaceHeaderSlot({
 	onOpenChildSession: (childSessionId: string, label: string) => void;
 	onReturnToParent: (parentSessionId: string) => void;
 	workStatusHidden?: boolean;
-	onShowWorkStatus?: () => void;
+	onToggleWorkStatus?: () => void;
 }) {
 	const lines = useActiveChatLines();
 	const title = useAgentSessionStore(
@@ -136,7 +142,7 @@ const AgentWorkspaceHeaderSlot = memo(function AgentWorkspaceHeaderSlot({
 			onOpenChildSession={onOpenChildSession}
 			onReturnToParent={onReturnToParent}
 			workStatusHidden={workStatusHidden}
-			onShowWorkStatus={onShowWorkStatus}
+			onToggleWorkStatus={onToggleWorkStatus}
 		/>
 	);
 });
@@ -684,9 +690,9 @@ export const AgentPanel = memo(function AgentPanel({
 							onDelete={() => void actions.handleDeleteActiveSession()}
 							onOpenChildSession={actions.handleOpenChildSession}
 							onReturnToParent={actions.handleReturnToParent}
-							workStatusHidden={showWorkStatusRestore}
-							onShowWorkStatus={() =>
-								workStatusPrefsStore.getState().showCard()
+							workStatusHidden={workStatusCardHidden}
+							onToggleWorkStatus={
+								workStatusVisible ? toggleWorkStatusCard : undefined
 							}
 						/>
 					) : (
