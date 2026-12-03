@@ -1,4 +1,6 @@
 import {
+	Copy,
+	FilePlus2,
 	Maximize2Icon,
 	MessageSquareIcon,
 	Minimize2Icon,
@@ -16,6 +18,7 @@ import {
 	useState,
 } from "react";
 import { useTranslation } from "react-i18next";
+import { toast } from "sonner";
 import {
 	PromptInput,
 	PromptInputBody,
@@ -37,12 +40,15 @@ import {
 	openInClaude,
 } from "@/components/agent/open-in-chat";
 import { UserMessageResponse } from "@/components/agent/rendering/user-message-response";
+import { SaveToNoteDialog } from "@/components/agent/save-to-note-dialog";
 import { Button } from "@/components/ui/button";
 import { Shimmer } from "@/components/ui/shimmer";
 import { SelectionCard } from "@/components/viewer/pdf/cards/selection-card";
 import { isEditableClipboardTarget } from "@/components/viewer/pdf/host-dom";
 import type { CardScreenPoint } from "@/components/viewer/pdf/types";
 import { useImeGuard } from "@/hooks/use-ime-guard";
+import { formatAskThreadAsMarkdown } from "@/lib/agent/transcript-markdown";
+import { copyTextToClipboard } from "@/lib/core/clipboard";
 import { cn } from "@/lib/core/utils";
 import { threadHasUserQuestion, threadTitle } from "@/lib/pdf/ask/schema";
 import type { PdfAskThread } from "@/lib/pdf/ask/types";
@@ -50,6 +56,7 @@ import {
 	findLastUserMessageIndex,
 	shouldRecallPreviousPrompt,
 } from "@/lib/ui/prompt-recall";
+import { openCitation } from "@/lib/workspace/actions";
 
 /** An untouched Quick Chat draft opens smaller than the compact conversation. */
 const QUICK_CHAT_DRAFT_HEIGHT = 140;
@@ -112,7 +119,8 @@ export function AskPopover({
 	onPointerEnter,
 	onPointerLeave,
 }: AskPopoverProps) {
-	const { t } = useTranslation("viewer");
+	const { t } = useTranslation(["viewer", "agent"]);
+	const [saveNoteOpen, setSaveNoteOpen] = useState(false);
 	const title = threadTitle(thread, t("pdfAsk.newTitle"));
 	const hasQuestion = threadHasUserQuestion(thread);
 	// An error needs the normal body height to be readable, so it also ends the
@@ -316,281 +324,322 @@ export function AskPopover({
 	};
 
 	return (
-		<SelectionCard
-			screen={screen}
-			width={expanded ? 720 : 360}
-			// An untouched draft is just the composer; the first question grows
-			// it to the normal conversation height.
-			height={expanded ? 600 : isDraft ? draftHeight : 360}
-			// Conversation UI stays at the app's body type scale, like the
-			// other floating selection cards.
-			// Fixed height so the nested scrollport has a definite viewport.
-			lockHeight
-			resizable
-			resizeMinHeight={isDraft ? draftHeight : undefined}
-			// Drag from the title bar; once moved, the card stays put instead of
-			// following the source anchor, and expand/restore only resizes it.
-			draggable
-			showDragHandle={false}
-			preferRight={preferRight}
-			title={title}
-			icon={<MessageSquareIcon />}
-			ariaLabel={t("pdfAsk.dialogLabel")}
-			onPointerEnter={onPointerEnter}
-			onPointerLeave={onPointerLeave}
-			// Leave WebKit's native resize corner outside the footer composer.
-			className={cn(
-				"pb-3",
-				growing &&
-					"transition-[height,top] duration-300 ease-out motion-reduce:transition-none",
-			)}
-			// Body only constrains flex; messages own their own scrollport.
-			bodyClassName="min-h-0 overflow-hidden p-0"
-			actions={[
-				{
-					id: "resize",
-					label: t(expanded ? "pdfAsk.restoreSize" : "pdfAsk.expand"),
-					onClick: () => setExpanded((value) => !value),
-					icon: expanded ? (
-						<Minimize2Icon className="size-3.5" />
-					) : (
-						<Maximize2Icon className="size-3.5" />
-					),
-				},
-				{
-					label: t("pdfAsk.openInChatGPT"),
-					onClick: () => openInChatGPT(openInQuery),
-					icon: <ChatGPTIcon className="size-3.5" />,
-				},
-				{
-					label: t("pdfAsk.openInClaude"),
-					onClick: () => openInClaude(openInQuery),
-					icon: <ClaudeIcon className="size-3.5" />,
-				},
-				{
-					label: t("pdfAsk.delete"),
-					onClick: onDelete,
-					icon: <Trash2Icon className="size-3.5" />,
-					destructive: true,
-				},
-				{
-					label: t("pdfAsk.hide"),
-					onClick: dismiss,
-					icon: <MinusIcon className="size-3.5" />,
-					shortcut: "Escape",
-				},
-			]}
-			footer={
-				<PromptInput
-					key={`${thread.id}-${initialPrompt ?? ""}`}
-					className="w-full rounded-full border-border/80 bg-background shadow-none"
-					inputGroupClassName="h-auto overflow-visible"
-					onSubmit={({ text }) => {
-						const q = text.trim();
-						if (streaming || !q || editingMessageId) return;
-						sentThreadRef.current = thread.id;
-						const composer = composerRef.current;
-						if (composer) composer.style.height = "";
-						if (isDraft) setGrowingThreadId(thread.id);
-						onSend(q);
-					}}
-				>
-					<PromptInputBody>
-						<div className="flex w-full items-center gap-1 px-1.5 py-0.5">
-							<PromptInputTextarea
-								ref={composerRef}
-								placeholder={t("pdfAsk.placeholder")}
-								defaultValue={thread.draft ?? initialPrompt}
-								disabled={streaming || Boolean(editingMessageId)}
-								rows={1}
-								className="min-h-8 max-h-[4.5rem] flex-1 resize-none overflow-y-auto border-0 bg-transparent px-2 py-1.5 text-sm leading-5 shadow-none focus-visible:ring-0"
-								onChange={(event) => {
-									const el = event.currentTarget;
-									el.style.height = "auto";
-									const height = Math.min(
-										el.scrollHeight || QUICK_CHAT_COMPOSER_MIN_HEIGHT,
-										QUICK_CHAT_COMPOSER_MAX_HEIGHT,
-									);
-									el.style.height = `${height}px`;
-									setComposerSize((prev) =>
-										prev.threadId === thread.id && prev.height === height
-											? prev
-											: { threadId: thread.id, height },
-									);
-								}}
-								onKeyDown={(e) => {
-									if (e.key === "Escape") {
-										e.preventDefault();
-										dismiss();
-										return;
-									}
-									// Empty input + ↑ → edit last user prompt (same as Agent chat).
-									if (
-										shouldRecallPreviousPrompt(e, e.currentTarget) &&
-										recallLastUserPrompt()
-									) {
-										e.preventDefault();
-									}
-								}}
-							/>
-							<PromptInputSubmit
-								className="shrink-0 rounded-full"
-								size="icon-xs"
-								status={streaming ? "streaming" : "ready"}
-								onStop={streaming ? onStop : undefined}
-							/>
-						</div>
-					</PromptInputBody>
-				</PromptInput>
-			}
-		>
-			{/* Plain scroll — not StickToBottom (hover/open must not jump to reply end). */}
-			{source}
-			<div
-				ref={scrollPortRef}
+		<>
+			<SelectionCard
+				screen={screen}
+				width={expanded ? 720 : 360}
+				// An untouched draft is just the composer; the first question grows
+				// it to the normal conversation height.
+				height={expanded ? 600 : isDraft ? draftHeight : 360}
+				// Conversation UI stays at the app's body type scale, like the
+				// other floating selection cards.
+				// Fixed height so the nested scrollport has a definite viewport.
+				lockHeight
+				resizable
+				resizeMinHeight={isDraft ? draftHeight : undefined}
+				// Drag from the title bar; once moved, the card stays put instead of
+				// following the source anchor, and expand/restore only resizes it.
+				draggable
+				showDragHandle={false}
+				preferRight={preferRight}
+				title={title}
+				icon={<MessageSquareIcon />}
+				ariaLabel={t("pdfAsk.dialogLabel")}
+				onPointerEnter={onPointerEnter}
+				onPointerLeave={onPointerLeave}
+				// Leave WebKit's native resize corner outside the footer composer.
 				className={cn(
-					"agentero-scroll h-full min-h-0 flex-1 overflow-x-hidden overflow-y-auto",
-					"[scrollbar-gutter:stable]",
+					"pb-3",
+					growing &&
+						"transition-[height,top] duration-300 ease-out motion-reduce:transition-none",
 				)}
-				role="log"
+				// Body only constrains flex; messages own their own scrollport.
+				bodyClassName="min-h-0 overflow-hidden p-0"
+				actions={[
+					...(hasQuestion
+						? [
+								{
+									id: "save-note",
+									label: t("agent:saveNote.action"),
+									onClick: () => setSaveNoteOpen(true),
+									icon: <FilePlus2 className="size-3.5" />,
+								},
+								{
+									id: "copy-md",
+									label: t("agent:sessionMenu.copyMarkdown"),
+									onClick: () => {
+										const md = formatAskThreadAsMarkdown(thread, {
+											title,
+											paperTitle,
+											paperLink,
+										});
+										void copyTextToClipboard(md);
+										toast.success(t("agent:copied"));
+									},
+									icon: <Copy className="size-3.5" />,
+								},
+							]
+						: []),
+					{
+						id: "resize",
+						label: t(expanded ? "pdfAsk.restoreSize" : "pdfAsk.expand"),
+						onClick: () => setExpanded((value) => !value),
+						icon: expanded ? (
+							<Minimize2Icon className="size-3.5" />
+						) : (
+							<Maximize2Icon className="size-3.5" />
+						),
+					},
+					{
+						label: t("pdfAsk.openInChatGPT"),
+						onClick: () => openInChatGPT(openInQuery),
+						icon: <ChatGPTIcon className="size-3.5" />,
+					},
+					{
+						label: t("pdfAsk.openInClaude"),
+						onClick: () => openInClaude(openInQuery),
+						icon: <ClaudeIcon className="size-3.5" />,
+					},
+					{
+						label: t("pdfAsk.delete"),
+						onClick: onDelete,
+						icon: <Trash2Icon className="size-3.5" />,
+						destructive: true,
+					},
+					{
+						label: t("pdfAsk.hide"),
+						onClick: dismiss,
+						icon: <MinusIcon className="size-3.5" />,
+						shortcut: "Escape",
+					},
+				]}
+				footer={
+					<PromptInput
+						key={`${thread.id}-${initialPrompt ?? ""}`}
+						className="w-full rounded-full border-border/80 bg-background shadow-none"
+						inputGroupClassName="h-auto overflow-visible"
+						onSubmit={({ text }) => {
+							const q = text.trim();
+							if (streaming || !q || editingMessageId) return;
+							sentThreadRef.current = thread.id;
+							const composer = composerRef.current;
+							if (composer) composer.style.height = "";
+							if (isDraft) setGrowingThreadId(thread.id);
+							onSend(q);
+						}}
+					>
+						<PromptInputBody>
+							<div className="flex w-full items-center gap-1 px-1.5 py-0.5">
+								<PromptInputTextarea
+									ref={composerRef}
+									placeholder={t("pdfAsk.placeholder")}
+									defaultValue={thread.draft ?? initialPrompt}
+									disabled={streaming || Boolean(editingMessageId)}
+									rows={1}
+									className="min-h-8 max-h-[4.5rem] flex-1 resize-none overflow-y-auto border-0 bg-transparent px-2 py-1.5 text-sm leading-5 shadow-none focus-visible:ring-0"
+									onChange={(event) => {
+										const el = event.currentTarget;
+										el.style.height = "auto";
+										const height = Math.min(
+											el.scrollHeight || QUICK_CHAT_COMPOSER_MIN_HEIGHT,
+											QUICK_CHAT_COMPOSER_MAX_HEIGHT,
+										);
+										el.style.height = `${height}px`;
+										setComposerSize((prev) =>
+											prev.threadId === thread.id && prev.height === height
+												? prev
+												: { threadId: thread.id, height },
+										);
+									}}
+									onKeyDown={(e) => {
+										if (e.key === "Escape") {
+											e.preventDefault();
+											dismiss();
+											return;
+										}
+										// Empty input + ↑ → edit last user prompt (same as Agent chat).
+										if (
+											shouldRecallPreviousPrompt(e, e.currentTarget) &&
+											recallLastUserPrompt()
+										) {
+											e.preventDefault();
+										}
+									}}
+								/>
+								<PromptInputSubmit
+									className="shrink-0 rounded-full"
+									size="icon-xs"
+									status={streaming ? "streaming" : "ready"}
+									onStop={streaming ? onStop : undefined}
+								/>
+							</div>
+						</PromptInputBody>
+					</PromptInput>
+				}
 			>
-				<div className="flex flex-col gap-3 px-3 py-2.5">
-					{thread.messages.map((m) => {
-						if (m.role === "system") {
-							return (
-								<p
-									key={m.id}
-									id={`pdf-ask-msg-${m.id}`}
-									className="text-center text-muted-foreground text-xs"
-								>
-									{m.content}
-								</p>
-							);
-						}
-						const from = m.role === "user" ? "user" : "assistant";
-						const Response =
-							from === "user" ? UserMessageResponse : MessageResponse;
-						const isEmptyAssistant =
-							from === "assistant" && !m.content.trim() && streaming;
+				{/* Plain scroll — not StickToBottom (hover/open must not jump to reply end). */}
+				{source}
+				<div
+					ref={scrollPortRef}
+					className={cn(
+						"agentero-scroll h-full min-h-0 flex-1 overflow-x-hidden overflow-y-auto",
+						"[scrollbar-gutter:stable]",
+					)}
+					role="log"
+				>
+					<div className="flex flex-col gap-3 px-3 py-2.5">
+						{thread.messages.map((m) => {
+							if (m.role === "system") {
+								return (
+									<p
+										key={m.id}
+										id={`pdf-ask-msg-${m.id}`}
+										className="text-center text-muted-foreground text-xs"
+									>
+										{m.content}
+									</p>
+								);
+							}
+							const from = m.role === "user" ? "user" : "assistant";
+							const Response =
+								from === "user" ? UserMessageResponse : MessageResponse;
+							const isEmptyAssistant =
+								from === "assistant" && !m.content.trim() && streaming;
 
-						if (from === "user" && editingMessageId === m.id) {
+							if (from === "user" && editingMessageId === m.id) {
+								return (
+									<Message
+										key={m.id}
+										id={`pdf-ask-msg-${m.id}`}
+										from="user"
+										className="max-w-full"
+									>
+										<div className="ml-auto flex w-full flex-col gap-2 rounded-lg bg-black/5 px-3 py-2 ring-1 ring-black/10 dark:bg-white/10 dark:ring-white/15">
+											<textarea
+												ref={editTextareaRef}
+												className="max-h-28 min-h-12 w-full resize-none overflow-y-auto bg-transparent text-foreground text-sm leading-5 outline-none"
+												value={editingText}
+												onChange={(event) =>
+													setEditingText(event.currentTarget.value)
+												}
+												{...editCompositionProps}
+												onKeyDown={(event) => {
+													if (event.key === "Escape") {
+														event.preventDefault();
+														cancelEditing();
+													} else if (
+														event.key === "Enter" &&
+														!event.shiftKey &&
+														!isEditBlockedByIme(event)
+													) {
+														event.preventDefault();
+														commitResend(m.id);
+													}
+												}}
+											/>
+											<div className="flex items-center justify-end gap-1.5">
+												<Button
+													type="button"
+													variant="ghost"
+													size="sm"
+													className="h-7 px-2 text-xs"
+													onClick={cancelEditing}
+												>
+													{t("pdfAsk.editCancel")}
+												</Button>
+												<Button
+													type="button"
+													size="sm"
+													className="h-7 px-2 text-xs"
+													disabled={!editingText.trim() || streaming}
+													onClick={() => commitResend(m.id)}
+												>
+													{t("pdfAsk.editResend")}
+												</Button>
+											</div>
+										</div>
+									</Message>
+								);
+							}
+
 							return (
 								<Message
 									key={m.id}
 									id={`pdf-ask-msg-${m.id}`}
-									from="user"
+									from={from}
 									className="max-w-full"
 								>
-									<div className="ml-auto flex w-full flex-col gap-2 rounded-lg bg-black/5 px-3 py-2 ring-1 ring-black/10 dark:bg-white/10 dark:ring-white/15">
-										<textarea
-											ref={editTextareaRef}
-											className="max-h-28 min-h-12 w-full resize-none overflow-y-auto bg-transparent text-foreground text-sm leading-5 outline-none"
-											value={editingText}
-											onChange={(event) =>
-												setEditingText(event.currentTarget.value)
-											}
-											{...editCompositionProps}
-											onKeyDown={(event) => {
-												if (event.key === "Escape") {
-													event.preventDefault();
-													cancelEditing();
-												} else if (
-													event.key === "Enter" &&
-													!event.shiftKey &&
-													!isEditBlockedByIme(event)
-												) {
-													event.preventDefault();
-													commitResend(m.id);
+									<MessageContent
+										className={cn(
+											"text-sm",
+											from === "user" && "px-3 py-2",
+											from === "assistant" && "w-full max-w-full",
+										)}
+									>
+										{isEmptyAssistant ? (
+											<Shimmer className="text-sm" as="p">
+												{t("pdfAsk.thinking")}
+											</Shimmer>
+										) : m.content.trim() ? (
+											// Avoid live markdown reflow thrash while streaming;
+											// animate only the latest assistant turn.
+											<Response
+												className="[&_.katex]:inline-block [&_.katex]:max-w-full [&_.katex]:overflow-x-auto [&_.katex]:overflow-y-hidden [&_.katex]:align-middle"
+												isAnimating={
+													streaming &&
+													from === "assistant" &&
+													m.id ===
+														thread.messages[thread.messages.length - 1]?.id
 												}
-											}}
-										/>
-										<div className="flex items-center justify-end gap-1.5">
-											<Button
-												type="button"
-												variant="ghost"
-												size="sm"
-												className="h-7 px-2 text-xs"
-												onClick={cancelEditing}
+												enableOpenUiBlocks={from === "assistant"}
 											>
-												{t("pdfAsk.editCancel")}
-											</Button>
-											<Button
-												type="button"
-												size="sm"
-												className="h-7 px-2 text-xs"
-												disabled={!editingText.trim() || streaming}
-												onClick={() => commitResend(m.id)}
+												{m.content}
+											</Response>
+										) : null}
+										{from === "assistant" && m.sources?.length ? (
+											<ContextSourceLinks
+												sources={m.sources.flatMap((source) =>
+													source.uri ? [source.uri] : [],
+												)}
+											/>
+										) : null}
+									</MessageContent>
+									{from === "user" && onResend && !streaming ? (
+										<MessageActions className="-mt-0.5 ml-auto opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100">
+											<MessageAction
+												tooltip={t("pdfAsk.editAction")}
+												label={t("pdfAsk.editAction")}
+												onClick={() => startEditing(m.id, m.content)}
 											>
-												{t("pdfAsk.editResend")}
-											</Button>
-										</div>
-									</div>
+												<Pencil className="size-3.5" />
+											</MessageAction>
+										</MessageActions>
+									) : null}
 								</Message>
 							);
-						}
-
-						return (
-							<Message
-								key={m.id}
-								id={`pdf-ask-msg-${m.id}`}
-								from={from}
-								className="max-w-full"
-							>
-								<MessageContent
-									className={cn(
-										"text-sm",
-										from === "user" && "px-3 py-2",
-										from === "assistant" && "w-full max-w-full",
-									)}
-								>
-									{isEmptyAssistant ? (
-										<Shimmer className="text-sm" as="p">
-											{t("pdfAsk.thinking")}
-										</Shimmer>
-									) : m.content.trim() ? (
-										// Avoid live markdown reflow thrash while streaming;
-										// animate only the latest assistant turn.
-										<Response
-											className="[&_.katex]:inline-block [&_.katex]:max-w-full [&_.katex]:overflow-x-auto [&_.katex]:overflow-y-hidden [&_.katex]:align-middle"
-											isAnimating={
-												streaming &&
-												from === "assistant" &&
-												m.id === thread.messages[thread.messages.length - 1]?.id
-											}
-											enableOpenUiBlocks={from === "assistant"}
-										>
-											{m.content}
-										</Response>
-									) : null}
-									{from === "assistant" && m.sources?.length ? (
-										<ContextSourceLinks
-											sources={m.sources.flatMap((source) =>
-												source.uri ? [source.uri] : [],
-											)}
-										/>
-									) : null}
-								</MessageContent>
-								{from === "user" && onResend && !streaming ? (
-									<MessageActions className="-mt-0.5 ml-auto opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100">
-										<MessageAction
-											tooltip={t("pdfAsk.editAction")}
-											label={t("pdfAsk.editAction")}
-											onClick={() => startEditing(m.id, m.content)}
-										>
-											<Pencil className="size-3.5" />
-										</MessageAction>
-									</MessageActions>
-								) : null}
-							</Message>
-						);
-					})}
-					{error ? (
-						<p className="text-destructive text-xs" role="alert">
-							{error}
-						</p>
-					) : null}
+						})}
+						{error ? (
+							<p className="text-destructive text-xs" role="alert">
+								{error}
+							</p>
+						) : null}
+					</div>
 				</div>
-			</div>
-		</SelectionCard>
+			</SelectionCard>
+			<SaveToNoteDialog
+				open={saveNoteOpen}
+				onOpenChange={setSaveNoteOpen}
+				defaultTitle={title}
+				content={() =>
+					formatAskThreadAsMarkdown(thread, {
+						title,
+						paperTitle,
+						paperLink,
+						includeFrontmatter: true,
+					})
+				}
+				onOpenSavedNote={(absPath) => void openCitation(absPath)}
+			/>
+		</>
 	);
 }
