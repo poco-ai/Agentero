@@ -236,6 +236,7 @@
 		"noMatch": "没有匹配的论文。",
 		"columnsMenuLabel": "列",
 		"showColumn": "显示此列",
+		"venueMetricsTitle": "期刊指标",
 		"dateFormat": {
 			"label": "日期格式",
 			"full": "完整日期",

@@ -44,14 +44,56 @@ export function isEasyScholarRankId(v: unknown): v is EasyScholarRankId {
 }
 
 /**
- * Keep only known ids, dedupe, and restore canonical order. An empty array is
- * meaningful ("hide all rank metrics") and therefore preserved.
+ * Keep only known ids and dedupe while preserving the configured order. An
+ * empty array is meaningful ("hide all rank metrics") and therefore preserved.
  */
 export function normalizeEasyScholarRanks(raw: unknown): EasyScholarRankId[] {
-	const selected = new Set(
-		Array.isArray(raw) ? raw.filter(isEasyScholarRankId) : [],
+	if (!Array.isArray(raw)) return [];
+	const out: EasyScholarRankId[] = [];
+	const seen = new Set<EasyScholarRankId>();
+	for (const entry of raw) {
+		if (!isEasyScholarRankId(entry) || seen.has(entry)) continue;
+		seen.add(entry);
+		out.push(entry);
+	}
+	return out;
+}
+
+/** True when `ranks` matches the default selection and order verbatim. */
+export function isDefaultEasyScholarRanks(
+	ranks: readonly EasyScholarRankId[],
+): boolean {
+	return (
+		ranks.length === DEFAULT_EASY_SCHOLAR_RANKS.length &&
+		ranks.every((id, index) => id === DEFAULT_EASY_SCHOLAR_RANKS[index])
 	);
-	return EASY_SCHOLAR_RANK_IDS.filter((id) => selected.has(id));
+}
+
+/** Toggle one rank system without disturbing the order of remaining items. */
+export function toggleEasyScholarRank(
+	ranks: readonly EasyScholarRankId[],
+	id: EasyScholarRankId,
+): EasyScholarRankId[] {
+	if (ranks.includes(id)) {
+		return ranks.filter((candidate) => candidate !== id);
+	}
+	return [...ranks, id];
+}
+
+/** Move `fromId` to the slot currently occupied by `toId`. */
+export function reorderEasyScholarRanks(
+	ranks: readonly EasyScholarRankId[],
+	fromId: EasyScholarRankId,
+	toId: EasyScholarRankId,
+): EasyScholarRankId[] {
+	if (fromId === toId) return [...ranks];
+	const fromIdx = ranks.indexOf(fromId);
+	const toIdx = ranks.indexOf(toId);
+	if (fromIdx < 0 || toIdx < 0) return [...ranks];
+	const next = [...ranks];
+	const [moved] = next.splice(fromIdx, 1);
+	next.splice(toIdx, 0, moved);
+	return next;
 }
 
 /** Host `rank=` labels → registry ids (labels are Host-owned, not i18n). */
