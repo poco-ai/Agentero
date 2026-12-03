@@ -67,7 +67,10 @@ import {
 	mentionPathHasChildren,
 	pushRecentMentionPath,
 } from "@/lib/agent/mention";
-import { isPlazaCollectionPath } from "@/lib/agent/plaza-mention";
+import {
+	isPlazaCollectionPath,
+	type PlazaMentionEntry,
+} from "@/lib/agent/plaza-mention";
 import { stripPromptEnvelopeForDisplay } from "@/lib/agent/prompt-display";
 import {
 	removeSelection,
@@ -150,6 +153,8 @@ export type AgentComposer = {
 	visualDrafts: PdfVisualDraft[];
 	removeContextPath: (path: string) => void;
 	selectedSkills: AgentSkill[];
+	plazaMentionEntries: PlazaMentionEntry[];
+	recentMentionPaths: string[];
 	showMentionMenu: boolean;
 	mentionBrowseRoot: string | null;
 	mentionOptions: string[];
@@ -626,6 +631,11 @@ export function useAgentComposer({
 					if (next.includes(token)) continue;
 					next = replaceTrailingTriggerWithToken(next, "mention", token);
 				}
+				if (next !== prev) {
+					composerInputRef.current?.setPendingCaret(next.length, next);
+				} else {
+					composerInputRef.current?.focusAtEnd();
+				}
 				setMentionedPaths(extractMentionPaths(next));
 				return next;
 			});
@@ -781,6 +791,7 @@ export function useAgentComposer({
 			setComposerText((prev) => {
 				const token = encodeSkillToken(skill.id);
 				if (prev.includes(token)) {
+					composerInputRef.current?.focusAtEnd();
 					setSelectedSkillIds(extractSkillIds(prev));
 					return prev.replace(
 						/(^|\s)[/$][^\s]*$/,
@@ -788,6 +799,7 @@ export function useAgentComposer({
 					);
 				}
 				const next = replaceTrailingTriggerWithToken(prev, "skill", token);
+				composerInputRef.current?.setPendingCaret(next.length, next);
 				setSelectedSkillIds(extractSkillIds(next));
 				return next;
 			});
@@ -824,12 +836,15 @@ export function useAgentComposer({
 			setComposerText((prev) => {
 				const token = encodeCommandToken(acpCommandInvocation(command));
 				if (prev.includes(token)) {
+					composerInputRef.current?.focusAtEnd();
 					return prev.replace(
 						/(^|\s)[/$][^\s]*$/,
 						(_m, prefix: string) => `${prefix}`,
 					);
 				}
-				return replaceTrailingTriggerWithToken(prev, "command", token);
+				const next = replaceTrailingTriggerWithToken(prev, "command", token);
+				composerInputRef.current?.setPendingCaret(next.length, next);
+				return next;
 			});
 		},
 		[attachSkill, setComposerText],
@@ -1034,6 +1049,8 @@ export function useAgentComposer({
 		visualDrafts,
 		removeContextPath,
 		selectedSkills,
+		plazaMentionEntries,
+		recentMentionPaths,
 		showMentionMenu,
 		mentionBrowseRoot,
 		mentionOptions,

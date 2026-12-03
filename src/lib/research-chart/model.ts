@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { TableField } from "@/lib/research-table/model";
+import type { TableField } from "@/lib/research-table/field";
 
 export const MAX_TABLE_CHARTS = 20;
 export const chartKinds = ["bar", "scatter", "line", "box"] as const;
