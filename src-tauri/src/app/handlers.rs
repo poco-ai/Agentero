@@ -287,9 +287,9 @@ pub fn attach_handlers(builder: tauri::Builder<tauri::Wry>) -> tauri::Builder<ta
             #[cfg(not(any(target_os = "ios", target_os = "android")))]
             crate::features::system::updater::app_update_check,
             crate::features::system::updater::app_changelog,
-            crate::features::cli_install::commands::cli_install_status,
-            crate::features::cli_install::commands::cli_install_command,
-            crate::features::cli_install::commands::cli_uninstall_command,
+            crate::features::agent::install::commands::cli_install_status,
+            crate::features::agent::install::commands::cli_install_command,
+            crate::features::agent::install::commands::cli_uninstall_command,
             crate::app::finder_service::commands::finder_service_status,
             crate::app::finder_service::commands::finder_service_install,
             crate::app::finder_service::commands::finder_service_uninstall,

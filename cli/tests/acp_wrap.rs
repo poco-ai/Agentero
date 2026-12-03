@@ -7,11 +7,11 @@
 //! grandchild dies with the wrapper — with the process killed, and with its
 //! stdin closed (the "desktop went away" case).
 
-use std::process::{Command, Stdio};
 #[cfg(windows)]
 use std::path::Path;
 #[cfg(windows)]
 use std::process::Child;
+use std::process::{Command, Stdio};
 #[cfg(windows)]
 use std::time::{Duration, Instant};
 #[cfg(windows)]

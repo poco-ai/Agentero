@@ -4,6 +4,9 @@ use crate::core::process::windows_shell_path;
 use crate::features::agent::acp::terminal::AcpTerminalManager;
 use crate::features::agent::models::{AgentDescriptor, AgentResultPayload, AgentTemplate};
 
+use crate::features::agent::budget::{
+    ACP_INITIALIZE_TIMEOUT, ACP_LOAD_SESSION_TIMEOUT, ACP_NEW_SESSION_TIMEOUT, ACP_TIMEOUT,
+};
 use crate::features::agent::registry::discovery::{login_shell_env, path_entries};
 use agent_client_protocol::schema::ProtocolVersion;
 use agent_client_protocol::v1::schema::{
@@ -352,27 +355,6 @@ pub(crate) async fn wait_for_cancellation(cancellation: &mut watch::Receiver<boo
     }
     let _ = cancellation.changed().await;
 }
-
-/// Shared budget for ACP session RPCs.
-pub(crate) const ACP_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(15);
-
-/// Initialize gets a longer budget: BYOA agents bootstrap heavy runtimes
-/// (python venvs, plugin and MCP discovery) before answering, and cold
-/// starts routinely exceed a 15s window — two cold spawns racing after an
-/// app start made Hermes miss it repeatedly. A hard 15s turns slow-but-
-/// working agents into hard "agent unavailable" failures.
-pub(crate) const ACP_INITIALIZE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
-
-/// `session/new` during warm gets the same allowance as `initialize`: heavy BYOA
-/// agents (Hermes profiles) build the full agent — provider inventory, tools,
-/// MCP — on session create, and a cold spawn racing other warm-ups blows the
-/// shared 15s budget even though the agent is healthy. Only warm uses this;
-/// interactive turns keep the responsive 15s budget.
-pub(crate) const ACP_NEW_SESSION_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
-
-/// Loading can bootstrap an agent runtime and replay the entire transcript.
-/// Keep this separate from interactive RPCs and cancellable by the caller.
-pub(crate) const ACP_LOAD_SESSION_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(60);
 
 /// Shared by history browsing and continuing a session (cold or pooled).
 pub(crate) async fn timed_acp_load_session<T, E>(

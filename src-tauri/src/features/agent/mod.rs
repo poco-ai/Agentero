@@ -1,6 +1,7 @@
 pub mod acp;
 #[cfg(test)]
 mod acp_tests;
+pub mod budget;
 pub mod citation;
 pub mod commands;
 mod context_turn;
@@ -8,6 +9,7 @@ pub mod delegate;
 pub mod doctor;
 pub mod doctor_agents;
 pub(crate) mod hosted_turn;
+pub mod install;
 pub mod models;
 pub mod pi_trust;
 pub mod prompt;

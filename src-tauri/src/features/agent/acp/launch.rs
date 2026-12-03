@@ -15,7 +15,7 @@ static PROCESS_WRAPPER: OnceLock<Option<PathBuf>> = OnceLock::new();
 /// Record the ACP process-tree wrapper for this process. Windows-only: other
 /// hosts get `None` from the resolver, so launches stay untouched.
 pub(crate) fn init_process_wrapper<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
-    let wrapper = crate::features::cli_install::acp_wrap_exe(app);
+    let wrapper = crate::features::agent::install::acp_wrap_exe(app);
     match &wrapper {
         Some(path) => log::info!(
             target: "agentero::agent",

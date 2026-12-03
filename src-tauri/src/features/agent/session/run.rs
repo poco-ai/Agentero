@@ -254,7 +254,7 @@ async fn prepare_run_turn(params: &RunOnceParams) -> Result<RunTurnPrep, AppErro
         && !is_builtin_template(&params.desc.template)
         && (params.desc.template != AgentTemplate::Custom || params.desc.supports_shell)
     {
-        crate::features::cli_install::turn_cli(params.app.app_handle())
+        crate::features::agent::install::turn_cli(params.app.app_handle())
     } else {
         None
     };

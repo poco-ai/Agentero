@@ -1,5 +1,10 @@
 //! Silent install / update / uninstall for catalog Agent CLIs.
 //!
+//! This is the *tooling* lifecycle: the executor that runs each template's
+//! install/update/uninstall commands (npm, official installers, PowerShell).
+//! The ACP *connection* lifecycle — spawn, warm pool, teardown — lives in
+//! `features/agent/acp/` and `features/agent/session/`, not here.
+//!
 //! Ported from CC Switch's tool-lifecycle patterns (official installer first,
 //! npm fallback; login-shell PATH for GUI apps; no `curl | bash` pipes).
 //! Scoped to Motif catalog templates.

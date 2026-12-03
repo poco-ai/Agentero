@@ -15,6 +15,7 @@ use crate::features::agent::acp::updates::{
     collaboration_from_config_options, emit_session_config_options, models_from_config_options,
     models_from_session_models_value, richer_models_event, store_richer_models,
 };
+use crate::features::agent::budget::{POOL_IDLE_TTL, WARM_SETUP_TIMEOUT};
 use crate::features::agent::models::{
     AgentCollaborationEvent, AgentDescriptor, AgentModelsEvent, AgentTemplate, WarmResult,
 };
@@ -23,9 +24,7 @@ use crate::features::agent::session::config::apply_model_and_collaboration_prefs
 use crate::features::agent::session::handlers::{
     agentero_turn_builder, new_registry, WarmIdleHooks,
 };
-use crate::features::agent::session::pool::{
-    pool_key, AgentWarmPool, PoolKey, PooledSlot, POOL_IDLE_TTL,
-};
+use crate::features::agent::session::pool::{pool_key, AgentWarmPool, PoolKey, PooledSlot};
 use agent_client_protocol::v1::schema::{
     DeleteSessionRequest, McpServer, NewSessionRequest, NewSessionResponse,
 };
@@ -37,9 +36,6 @@ use std::time::Duration;
 use tokio::sync::watch;
 use uuid::Uuid;
 
-/// Upper bound for the setup half of warm-up (initialize + session/new can be
-/// slow on cold disks / first login). Timeout cancels the connection task.
-const WARM_SETUP_TIMEOUT: Duration = Duration::from_secs(60);
 pub(crate) const WARM_CANCELLED_ERROR: &str = "warm setup cancelled";
 
 type SetupOutcome = Result<

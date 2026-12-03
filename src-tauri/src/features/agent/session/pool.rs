@@ -3,12 +3,14 @@
 //! `warm_agent` publishes its live connection + fresh session here instead of
 //! tearing it down; `run_once` takes a matching slot to skip the
 //! `spawn → initialize → session/new` cold chain (measured at 3.5s+ per turn,
-//! see #536). Idle slots are recycled after [`POOL_IDLE_TTL`] (or EOF /
+//! see #536). Idle slots are recycled after
+//! [`POOL_IDLE_TTL`](crate::features::agent::budget::POOL_IDLE_TTL) (or EOF /
 //! eviction). A warm session that never received a user prompt stays out of
 //! history: teardown calls `session/delete` when the agent allows it, and the
 //! id stays hidden when it does not.
 
 use crate::features::agent::acp::terminal::AcpTerminalManager;
+use crate::features::agent::budget::POOL_TAKE_WAIT;
 use crate::features::agent::models::{AgentCollaborationEvent, AgentModelsEvent};
 use crate::features::agent::remote_host::RemoteAgentLaunch;
 use crate::features::agent::session::handlers::TurnRegistry;
@@ -18,19 +20,9 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
 use tokio::sync::{watch, Notify};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
-
-/// Idle time before a pooled connection is torn down (and its empty session
-/// deleted when never used). Long-lived agent processes can grow memory and
-/// drift, so the pool trades a little warmth for bounded resource use.
-pub(crate) const POOL_IDLE_TTL: Duration = Duration::from_secs(600);
-
-/// How long `take` waits for an in-flight warm setup before falling back to
-/// the cold path (session/new alone measured 1–10s, so the wait is capped).
-const POOL_TAKE_WAIT: Duration = Duration::from_secs(5);
 
 /// Cached chat-UI payload a healthy slot can answer `agent_warm` with.
 pub(crate) type WarmSnapshot = (

@@ -1,8 +1,9 @@
 use crate::features::agent::acp::client::{
     acp_err, acp_terminals, agent_spawn_cwd, agentero_acp_builder, client_initialize_request,
-    to_acp_agent, ACP_INITIALIZE_TIMEOUT,
+    to_acp_agent,
 };
 use crate::features::agent::acp::interaction::permission_response;
+use crate::features::agent::budget::ACP_INITIALIZE_TIMEOUT;
 use crate::features::agent::doctor::{diagnose_claude_auth, diagnose_codex_auth, CodexAuthStatus};
 use crate::features::agent::models::{
     AcpSessionCapabilities, AgentDescriptor, AgentTemplate, ProbeResult,
