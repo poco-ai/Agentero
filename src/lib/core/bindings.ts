@@ -205,6 +205,8 @@ export const commands = {
 	 *  but no daemon answered (the board's "connect the daemon" state).
 	 */
 	experimentsNodeStatus: (sessionId: string) => typedError<ApiResult<NodeInfo | null>, string>(__TAURI_INVOKE("experiments_node_status", { sessionId })),
+	/**  Live resource snapshot of one node (CPU/memory/disk/GPU occupancy). */
+	experimentsNodeSnapshot: (sessionId: string) => typedError<ApiResult<NodeSnapshot>, string>(__TAURI_INVOKE("experiments_node_snapshot", { sessionId })),
 	/**  Submit an experiment to a node. */
 	experimentsSubmit: (args: ExperimentSubmitArgs) => typedError<ApiResult<TaskRecordWire>, string>(__TAURI_INVOKE("experiments_submit", { args })),
 	/**  Local board records (the vault mirror the poller refreshes). */
@@ -4861,6 +4863,28 @@ export type NetworkEndpointDiagnostic_Serialize = {
 
 export type NetworkStatus = "reachable" | "timeout" | "unreachable";
 
+export type NodeDisk = {
+	path: string,
+	freeGb: number,
+	totalGb: number,
+};
+
+export type NodeGpu = {
+	index: number,
+	name: string,
+	memTotalMb: number,
+	memUsedMb: number,
+	utilPct: number,
+	procs: NodeGpuProc[],
+};
+
+/**  One GPU as the node probe sees it (IPC mirror). */
+export type NodeGpuProc = {
+	pid: number,
+	user: string,
+	memMb: number,
+};
+
 /**  `GET /v1/info` from a node daemon. */
 export type NodeInfo = {
 	name: string,
@@ -4895,6 +4919,17 @@ export type NodeInstallResult_Serialize = {
 export type NodeRefWire = {
 	destination: string,
 	vaultPath: string,
+};
+
+/**  Live resource snapshot of one node (`GET /v1/snapshot`). */
+export type NodeSnapshot = {
+	at: string,
+	gpus: NodeGpu[],
+	load1: number | null,
+	memTotalMb: number | null,
+	memAvailableMb: number | null,
+	interactiveUsers: string[],
+	disks: NodeDisk[],
 };
 
 /**  One node daemon reachable through an attached remote session. */

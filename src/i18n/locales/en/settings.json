@@ -1407,6 +1407,16 @@
 			"port": "Port (default 22)",
 			"identity": "Private key (optional)",
 			"jump": "Jump host (optional)"
+		},
+		"snapshot": {
+			"title": "Resource usage",
+			"load": "Load {{value}}",
+			"memory": "Memory {{used}}/{{total}} GB",
+			"disk": "{{free}} GB free",
+			"users": "{{count}} users logged in",
+			"noGpu": "No GPU",
+			"gpuMem": "{{used}}/{{total}} GB",
+			"gpuProc": "{{user}} · {{mem}} GB"
 		}
 	}
 }

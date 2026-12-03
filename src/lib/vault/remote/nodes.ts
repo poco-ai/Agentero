@@ -11,6 +11,7 @@
 import {
 	commands,
 	type NodeInfo,
+	type NodeSnapshot,
 	type NodeTarget,
 	type RemoteBrowseResult,
 	type RemoteProbeResult,
@@ -117,6 +118,10 @@ export function forgetNode(
 export async function listNodes(): Promise<NodeTarget[]> {
 	if (!isTauri()) return [];
 	return (await callApiResult(() => commands.experimentsNodes())) ?? [];
+}
+
+export async function nodeSnapshot(sessionId: string): Promise<NodeSnapshot> {
+	return callApiResult(() => commands.experimentsNodeSnapshot(sessionId));
 }
 
 export async function nodeInfo(sessionId: string): Promise<NodeInfo | null> {

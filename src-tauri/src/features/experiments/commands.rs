@@ -68,6 +68,23 @@ pub async fn experiments_node_status(
     }
 }
 
+/// Live resource snapshot of one node (CPU/memory/disk/GPU occupancy).
+#[tauri::command]
+#[specta::specta]
+pub async fn experiments_node_snapshot(
+    factory: State<'_, Arc<dyn NodeClientFactory>>,
+    session_id: String,
+) -> Result<ApiResult<service::NodeSnapshot>, String> {
+    let client = match factory.client_for(&session_id).await {
+        Ok(client) => client,
+        Err(e) => return Ok(map_err(e)),
+    };
+    match client.snapshot().await {
+        Ok(snapshot) => Ok(ApiResult::ok(snapshot)),
+        Err(e) => Ok(map_err(e)),
+    }
+}
+
 /// Submit an experiment to a node.
 #[tauri::command]
 #[specta::specta]

@@ -85,6 +85,7 @@ pub(crate) fn export_typescript_bindings() {
             crate::features::jobs::commands::job_list,
             crate::features::experiments::commands::experiments_nodes,
             crate::features::experiments::commands::experiments_node_status,
+            crate::features::experiments::commands::experiments_node_snapshot,
             crate::features::experiments::commands::experiments_submit,
             crate::features::experiments::commands::experiments_list,
             crate::features::experiments::commands::experiments_events,

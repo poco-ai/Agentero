@@ -12,5 +12,5 @@ pub mod service;
 
 pub use service::{
     host_call, submit_experiment, ExperimentSubmitArgs, NodeClient, NodeClientFactory, NodeInfo,
-    NodeTarget, TaskEventWire, TaskRecordWire, EXPERIMENT_CHANGED_EVENT,
+    NodeSnapshot, NodeTarget, TaskEventWire, TaskRecordWire, EXPERIMENT_CHANGED_EVENT,
 };

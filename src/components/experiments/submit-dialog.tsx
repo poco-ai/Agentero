@@ -18,10 +18,15 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { commands, type NodeTarget } from "@/lib/core/bindings";
+import {
+	commands,
+	type NodeSnapshot,
+	type NodeTarget,
+} from "@/lib/core/bindings";
 import { errorText } from "@/lib/core/error";
 import { callApiResult } from "@/lib/core/ipc";
 import { notifyError } from "@/lib/core/notify";
+import { nodeSnapshot } from "@/lib/vault/remote/nodes";
 
 export interface SubmitDialogProps {
 	open: boolean;
@@ -43,6 +48,7 @@ export function SubmitDialog({
 	const [targets, setTargets] = useState<string[]>([]);
 	const [query, setQuery] = useState("");
 	const [submitting, setSubmitting] = useState(false);
+	const [summaries, setSummaries] = useState<Record<string, NodeSnapshot>>({});
 
 	// Default to the first machine; drop selections whose node went away.
 	useEffect(() => {
@@ -55,6 +61,42 @@ export function SubmitDialog({
 			return nodes.length > 0 ? [nodes[0].sessionId] : [];
 		});
 	}, [open, nodes]);
+
+	// One snapshot per machine when the dialog opens; no polling here.
+	useEffect(() => {
+		if (!open) return;
+		let cancelled = false;
+		setSummaries({});
+		for (const node of nodes) {
+			void nodeSnapshot(node.sessionId)
+				.then((snapshot) => {
+					if (!cancelled) {
+						setSummaries((prev) => ({ ...prev, [node.sessionId]: snapshot }));
+					}
+				})
+				.catch(() => {});
+		}
+		return () => {
+			cancelled = true;
+		};
+	}, [open, nodes]);
+
+	const summary = (node: NodeTarget) => {
+		const snapshot = summaries[node.sessionId];
+		if (!snapshot) return null;
+		const gpu =
+			snapshot.gpus.length === 0
+				? t("snapshot.noGpu")
+				: t("snapshot.gpuFree", {
+						free: snapshot.gpus.filter((gpu) => gpu.procs.length === 0).length,
+						total: snapshot.gpus.length,
+					});
+		const load =
+			snapshot.load1 != null
+				? ` · ${t("snapshot.load", { value: snapshot.load1.toFixed(1) })}`
+				: "";
+		return `${gpu}${load}`;
+	};
 
 	const groups = useMemo(() => {
 		const needle = query.trim().toLowerCase();
@@ -180,6 +222,11 @@ export function SubmitDialog({
 															<span className="min-w-0 flex-1 truncate text-xs">
 																{node.remotePath}
 															</span>
+															{summary(node) ? (
+																<span className="shrink-0 text-muted-foreground text-[11px]">
+																	{summary(node)}
+																</span>
+															) : null}
 														</label>
 													);
 												})}

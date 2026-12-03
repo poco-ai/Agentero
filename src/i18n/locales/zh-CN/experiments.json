@@ -30,5 +30,10 @@
 		"done": "成功",
 		"failed": "失败",
 		"cancelled": "已取消"
+	},
+	"snapshot": {
+		"gpuFree": "{{free}}/{{total}} 卡空闲",
+		"noGpu": "无 GPU",
+		"load": "负载 {{value}}"
 	}
 }

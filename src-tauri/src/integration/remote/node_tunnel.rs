@@ -11,7 +11,9 @@
 //! loopback-only by design).
 
 use crate::core::error::AppError;
-use crate::features::experiments::{NodeClient, NodeClientFactory, NodeInfo, NodeTarget};
+use crate::features::experiments::{
+    NodeClient, NodeClientFactory, NodeInfo, NodeSnapshot, NodeTarget,
+};
 use crate::integration::remote::{RemoteRegistry, RemoteSession, LOCAL_SIM_HOST};
 use agentero_core::features::tasks::{TaskEvent, TaskRecord, TaskSpec};
 use async_trait::async_trait;
@@ -168,6 +170,12 @@ impl NodeClient for RemoteNodeClient {
             version: value["version"].as_str().unwrap_or_default().to_string(),
             vault: value["vault"].as_str().unwrap_or_default().to_string(),
         })
+    }
+
+    async fn snapshot(&self) -> Result<NodeSnapshot, AppError> {
+        let value = self.call("GET", "/v1/snapshot", None).await?;
+        serde_json::from_value(value)
+            .map_err(|e| AppError::message(format!("node snapshot decode: {e}")))
     }
 
     async fn submit(

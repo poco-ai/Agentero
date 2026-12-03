@@ -201,12 +201,54 @@ pub struct NodeInfo {
     pub vault: String,
 }
 
+/// One GPU as the node probe sees it (IPC mirror).
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct NodeGpuProc {
+    pub pid: u32,
+    pub user: String,
+    pub mem_mb: u64,
+}
+
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct NodeGpu {
+    pub index: u32,
+    pub name: String,
+    pub mem_total_mb: u64,
+    pub mem_used_mb: u64,
+    pub util_pct: u32,
+    pub procs: Vec<NodeGpuProc>,
+}
+
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct NodeDisk {
+    pub path: String,
+    pub free_gb: u64,
+    pub total_gb: u64,
+}
+
+/// Live resource snapshot of one node (`GET /v1/snapshot`).
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct NodeSnapshot {
+    pub at: String,
+    pub gpus: Vec<NodeGpu>,
+    pub load1: Option<f32>,
+    pub mem_total_mb: Option<u64>,
+    pub mem_available_mb: Option<u64>,
+    pub interactive_users: Vec<String>,
+    pub disks: Vec<NodeDisk>,
+}
+
 /// The loopback API of one node daemon, reached over the session's SSH
 /// tunnel (or directly for local-sim sessions). Implemented by
 /// `integration::remote::node_tunnel`.
 #[async_trait]
 pub trait NodeClient: Send + Sync {
     async fn info(&self) -> Result<NodeInfo, AppError>;
+    async fn snapshot(&self) -> Result<NodeSnapshot, AppError>;
     async fn submit(
         &self,
         spec: &TaskSpec,

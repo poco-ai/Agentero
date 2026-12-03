@@ -5,6 +5,7 @@
  */
 
 import {
+	Activity,
 	Check,
 	ChevronRight,
 	ChevronUp,
@@ -18,8 +19,9 @@ import {
 	Trash2,
 	Unplug,
 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { NodeSnapshotCard } from "@/components/experiments/node-snapshot";
 import {
 	HelpLabel,
 	PageTitle,
@@ -43,6 +45,7 @@ import {
 } from "@/components/ui/tooltip";
 import type {
 	NodeInfo,
+	NodeSnapshot,
 	NodeTarget,
 	RemoteBrowseResult,
 	RemoteProbeResult,
@@ -64,6 +67,7 @@ import {
 	nodeDestination,
 	nodeInfo,
 	nodeKey,
+	nodeSnapshot,
 	probeHost,
 	rememberNode,
 	type SavedNode,
@@ -462,6 +466,9 @@ export function ServersPane() {
 	} | null>(null);
 	const [busy, setBusy] = useState<string | null>(null);
 	const [refreshing, setRefreshing] = useState(false);
+	const [snapshotFor, setSnapshotFor] = useState<string | null>(null);
+	const [snapshot, setSnapshot] = useState<NodeSnapshot | null>(null);
+	const [snapshotError, setSnapshotError] = useState<string | null>(null);
 
 	const refresh = useCallback(async () => {
 		if (!isTauri()) return;
@@ -489,6 +496,30 @@ export function ServersPane() {
 			.then(setSshHosts)
 			.catch(() => setSshHosts([]));
 	}, [refresh]);
+
+	// Poll only while one node's card is expanded; collapse stops the timer.
+	useEffect(() => {
+		if (!snapshotFor) return;
+		let cancelled = false;
+		const load = async () => {
+			try {
+				const next = await nodeSnapshot(snapshotFor);
+				if (cancelled) return;
+				setSnapshot(next);
+				setSnapshotError(null);
+			} catch (error) {
+				if (!cancelled) setSnapshotError(errorText(error));
+			}
+		};
+		setSnapshot(null);
+		setSnapshotError(null);
+		void load();
+		const timer = window.setInterval(() => void load(), 5000);
+		return () => {
+			cancelled = true;
+			window.clearInterval(timer);
+		};
+	}, [snapshotFor]);
 
 	const rows = useMemo<NodeRow[]>(() => {
 		const out: NodeRow[] = [];
@@ -590,94 +621,135 @@ export function ServersPane() {
 						const working = busy === row.key;
 						const savedEntry = row.saved;
 						const node = row.node;
+						const sessionId = node?.sessionId ?? null;
+						const expanded = sessionId != null && snapshotFor === sessionId;
 						return (
-							<SettingsRow
-								key={row.key}
-								label={
-									<span className="flex min-w-0 items-center gap-2">
-										<Tooltip>
-											<TooltipTrigger asChild>
-												<span
-													role="img"
-													aria-label={t(`servers.status.${state}`)}
-													className={`size-2 shrink-0 rounded-full ${STATE_DOT[state]}`}
-												/>
-											</TooltipTrigger>
-											<TooltipContent>
-												{t(`servers.status.${state}`)}
-												{row.info ? ` · v${row.info.version}` : ""}
-											</TooltipContent>
-										</Tooltip>
-										<span className="truncate font-medium">{row.title}</span>
-										<span className="truncate text-muted-foreground text-xs">
-											{row.remotePath}
+							<Fragment key={row.key}>
+								<SettingsRow
+									key={row.key}
+									label={
+										<span className="flex min-w-0 items-center gap-2">
+											<Tooltip>
+												<TooltipTrigger asChild>
+													<span
+														role="img"
+														aria-label={t(`servers.status.${state}`)}
+														className={`size-2 shrink-0 rounded-full ${STATE_DOT[state]}`}
+													/>
+												</TooltipTrigger>
+												<TooltipContent>
+													{t(`servers.status.${state}`)}
+													{row.info ? ` · v${row.info.version}` : ""}
+												</TooltipContent>
+											</Tooltip>
+											<span className="truncate font-medium">{row.title}</span>
+											<span className="truncate text-muted-foreground text-xs">
+												{row.remotePath}
+											</span>
 										</span>
+									}
+								>
+									<span className="flex items-center gap-1">
+										{sessionId ? (
+											<Tooltip>
+												<TooltipTrigger asChild>
+													<Button
+														type="button"
+														variant="ghost"
+														size="icon"
+														aria-label={t("servers.snapshot.title")}
+														aria-pressed={expanded}
+														onClick={() =>
+															setSnapshotFor(expanded ? null : sessionId)
+														}
+													>
+														<Activity
+															className={`size-4 ${expanded ? "text-primary" : ""}`}
+															aria-hidden
+														/>
+													</Button>
+												</TooltipTrigger>
+												<TooltipContent>
+													{t("servers.snapshot.title")}
+												</TooltipContent>
+											</Tooltip>
+										) : null}
+										{working ? (
+											<LoaderCircle
+												className="size-4 animate-spin text-muted-foreground"
+												aria-hidden
+											/>
+										) : node ? (
+											<Tooltip>
+												<TooltipTrigger asChild>
+													<Button
+														type="button"
+														variant="ghost"
+														size="icon"
+														aria-label={t("servers.nodes.disconnect")}
+														onClick={() =>
+															void disconnect(node.sessionId, row.key)
+														}
+													>
+														<Unplug className="size-4" aria-hidden />
+													</Button>
+												</TooltipTrigger>
+												<TooltipContent>
+													{t("servers.nodes.disconnect")}
+												</TooltipContent>
+											</Tooltip>
+										) : savedEntry ? (
+											<Tooltip>
+												<TooltipTrigger asChild>
+													<Button
+														type="button"
+														variant="ghost"
+														size="icon"
+														aria-label={t("servers.nodes.connect")}
+														onClick={() => void connect(savedEntry, row.key)}
+													>
+														<PlugZap className="size-4" aria-hidden />
+													</Button>
+												</TooltipTrigger>
+												<TooltipContent>
+													{t("servers.nodes.connect")}
+												</TooltipContent>
+											</Tooltip>
+										) : null}
+										{savedEntry ? (
+											<Tooltip>
+												<TooltipTrigger asChild>
+													<Button
+														type="button"
+														variant="ghost"
+														size="icon"
+														aria-label={t("servers.nodes.remove")}
+														onClick={() => setSaved(forgetNode(savedEntry))}
+													>
+														<Trash2 className="size-4" aria-hidden />
+													</Button>
+												</TooltipTrigger>
+												<TooltipContent>
+													{t("servers.nodes.remove")}
+												</TooltipContent>
+											</Tooltip>
+										) : null}
 									</span>
-								}
-							>
-								<span className="flex items-center gap-1">
-									{working ? (
-										<LoaderCircle
-											className="size-4 animate-spin text-muted-foreground"
-											aria-hidden
-										/>
-									) : node ? (
-										<Tooltip>
-											<TooltipTrigger asChild>
-												<Button
-													type="button"
-													variant="ghost"
-													size="icon"
-													aria-label={t("servers.nodes.disconnect")}
-													onClick={() =>
-														void disconnect(node.sessionId, row.key)
-													}
-												>
-													<Unplug className="size-4" aria-hidden />
-												</Button>
-											</TooltipTrigger>
-											<TooltipContent>
-												{t("servers.nodes.disconnect")}
-											</TooltipContent>
-										</Tooltip>
-									) : savedEntry ? (
-										<Tooltip>
-											<TooltipTrigger asChild>
-												<Button
-													type="button"
-													variant="ghost"
-													size="icon"
-													aria-label={t("servers.nodes.connect")}
-													onClick={() => void connect(savedEntry, row.key)}
-												>
-													<PlugZap className="size-4" aria-hidden />
-												</Button>
-											</TooltipTrigger>
-											<TooltipContent>
-												{t("servers.nodes.connect")}
-											</TooltipContent>
-										</Tooltip>
-									) : null}
-									{savedEntry ? (
-										<Tooltip>
-											<TooltipTrigger asChild>
-												<Button
-													type="button"
-													variant="ghost"
-													size="icon"
-													aria-label={t("servers.nodes.remove")}
-													onClick={() => setSaved(forgetNode(savedEntry))}
-												>
-													<Trash2 className="size-4" aria-hidden />
-												</Button>
-											</TooltipTrigger>
-											<TooltipContent>
-												{t("servers.nodes.remove")}
-											</TooltipContent>
-										</Tooltip>
-									) : null}
-								</span>
-							</SettingsRow>
+								</SettingsRow>
+								{expanded ? (
+									<div className="border-b border-border/50 bg-muted/20 px-4 py-2.5">
+										{snapshotError ? (
+											<p className="text-destructive text-xs">
+												{snapshotError}
+											</p>
+										) : snapshot ? (
+											<NodeSnapshotCard snapshot={snapshot} />
+										) : (
+											<span className="text-muted-foreground text-xs">…</span>
+										)}
+									</div>
+								) : null}
+							</Fragment>
 						);
 					})
 				)}
