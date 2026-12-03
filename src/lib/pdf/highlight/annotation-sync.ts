@@ -4,6 +4,7 @@ import type {
 	AnnotationTransferItem,
 } from "@embedpdf/plugin-annotation";
 import { isLiveAnnotation } from "@/lib/pdf/highlight/annotation-store";
+import { MAIN_PDF_KEY } from "@/lib/pdf/source-pdf";
 import { normalizePathKey } from "@/lib/vault/path";
 
 type Mutation = Exclude<AnnotationEvent, { type: "loaded" }>;
@@ -13,6 +14,15 @@ const groups = new Map<
 	{ peers: Set<Peer>; latest: Map<string, Mutation> }
 >();
 const saves = new Map<string, Promise<void>>();
+
+/**
+ * Peer mirroring is per paper folder *and* per source PDF: the main PDF and a
+ * supplement share `annotations.json`, but one viewer's edits must not be
+ * replayed into the sibling document's engine.
+ */
+function peerKey(paperPath: string, sourcePdfKey: string): string {
+	return `${normalizePathKey(paperPath)}\u0000${sourcePdfKey}`;
+}
 export function mergeAnnotationSnapshot(
 	snapshot: AnnotationTransferItem[],
 	disk: AnnotationTransferItem[],
@@ -40,8 +50,9 @@ export function subscribeAnnotationPeer(
 	paperPath: string,
 	documentId: string,
 	receive: Peer["receive"],
+	sourcePdfKey: string = MAIN_PDF_KEY,
 ): () => void {
-	const key = normalizePathKey(paperPath);
+	const key = peerKey(paperPath, sourcePdfKey);
 	let group = groups.get(key);
 	if (!group) {
 		group = { peers: new Set(), latest: new Map() };
@@ -60,9 +71,10 @@ export function subscribeAnnotationPeer(
 export function publishAnnotationMutation(
 	paperPath: string,
 	event: AnnotationEvent,
+	sourcePdfKey: string = MAIN_PDF_KEY,
 ): void {
 	if (event.type === "loaded" || event.committed) return;
-	const group = groups.get(normalizePathKey(paperPath));
+	const group = groups.get(peerKey(paperPath, sourcePdfKey));
 	if (!group) return;
 	group.latest.set(event.annotation.id, event);
 	for (const peer of group.peers) {

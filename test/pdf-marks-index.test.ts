@@ -13,6 +13,8 @@ import {
 import type { PdfVisualSessionTrace } from "@/lib/pdf/agent-trace";
 import type { PdfAskThread } from "@/lib/pdf/ask/types";
 import type { PdfHighlight } from "@/lib/pdf/highlight/types";
+import { filterMarksForPdf } from "@/lib/pdf/source-pdf";
+import type { PdfTranslateRecord } from "@/lib/pdf/translate/types";
 
 function visualTrace(opts: {
 	id: string;
@@ -275,5 +277,58 @@ describe("buildMarksIndex", () => {
 		const pins = index.pinsByPage.get(1) ?? [];
 		expect(pins).toHaveLength(1);
 		expect(pins[0]?.kind).toBe("visual");
+	});
+});
+
+describe("source PDF scoping", () => {
+	const rect = { x: 0.1, y: 0.2, w: 0.2, h: 0.05 };
+	const translate = (
+		id: string,
+		sourcePdfKey?: string,
+	): PdfTranslateRecord => ({
+		version: 1,
+		kind: "translate",
+		id,
+		paperPath: "papers/test",
+		...(sourcePdfKey ? { sourcePdfKey } : {}),
+		createdAt: "2026-09-30T00:00:00Z",
+		page: 1,
+		rects: [rect],
+		pinned: true,
+	});
+
+	it("emits translate and visual pins only for the opened PDF", () => {
+		const translates = [
+			translate("legacy-translate"),
+			translate("supp-translate", "attachments/supp.pdf"),
+		];
+		const traces = [
+			{
+				...visualTrace({ id: "main-visual", page: 1, y: 0.3, hasAgent: true }),
+				sourcePdfKey: "main",
+			},
+			{
+				...visualTrace({ id: "supp-visual", page: 1, y: 0.4, hasAgent: true }),
+				sourcePdfKey: "attachments/supp.pdf",
+			},
+		];
+		const pinsFor = (sourcePdfKey: string) =>
+			buildMarksIndex({
+				highlights: [],
+				highlightAnchors: new Map(),
+				askPinAnchors: [],
+				translates: filterMarksForPdf(translates, sourcePdfKey),
+				visualTraces: filterMarksForPdf(traces, sourcePdfKey),
+				pageTextMap: new Map(),
+				paperTitle: undefined,
+			})
+				.pinsByPage.get(1)
+				?.map((pin) => pin.id) ?? [];
+
+		expect(pinsFor("main")).toEqual(["legacy-translate", "main-visual"]);
+		expect(pinsFor("attachments/supp.pdf")).toEqual([
+			"supp-translate",
+			"supp-visual",
+		]);
 	});
 });

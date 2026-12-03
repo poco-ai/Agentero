@@ -49,11 +49,12 @@ import { errorText } from "@/lib/core/error";
 import { notifyError } from "@/lib/core/notify";
 import {
 	dedupeAnnotationItems,
+	filterAnnotationItemsForPdf,
 	planAnnotationItemImport,
+	stampAnnotationSourcePdfKey,
 } from "@/lib/pdf/highlight/annotation-items";
 import {
 	ANNOTATIONS_FILE,
-	type HighlightCustom,
 	highlightViewFromObject,
 	isLiveAnnotation,
 	isTextMarkupObject,
@@ -79,6 +80,7 @@ import {
 	type HighlightColor,
 } from "@/lib/pdf/highlight/palette";
 import type {
+	HighlightCustom,
 	PdfHighlight,
 	PdfTextMarkupKind,
 } from "@/lib/pdf/highlight/types";
@@ -86,6 +88,7 @@ import type { VisibleSelectionPage } from "@/lib/pdf/layout/visible-selection-re
 import type { NormalizedRect } from "@/lib/pdf/selection";
 import { marksDir } from "@/lib/pdf/selection";
 import { deleteMarkFile } from "@/lib/pdf/selection/marks-io";
+import { MAIN_PDF_KEY } from "@/lib/pdf/source-pdf";
 import { listenVaultFileChangedGated } from "@/lib/vault/file-change-gate";
 import { joinVaultPath, normalizePathKey } from "@/lib/vault/path";
 
@@ -111,6 +114,8 @@ export type UsePdfHighlightsOptions = {
 	docId: string;
 	/** Sidecar location for `marks/annotations.json` (null for loose PDFs). */
 	paperAbsPath: string | null;
+	/** Paper-relative PDF path; sidecar annotations are filtered by it. */
+	sourcePdfKey?: string;
 	vaultPath: string | null;
 	/** Stable paper key stamped onto the published highlight view models. */
 	paperKey: string | null;
@@ -165,6 +170,7 @@ export function usePdfHighlights({
 	docCap,
 	docId,
 	paperAbsPath,
+	sourcePdfKey = MAIN_PDF_KEY,
 	vaultPath,
 	paperKey,
 	totalPages,
@@ -246,8 +252,13 @@ export function usePdfHighlights({
 	);
 	useEffect(() => {
 		if (!paperAbsPath || !annotationCap) return;
-		return subscribeAnnotationPeer(paperAbsPath, docId, applyPeerEvent);
-	}, [paperAbsPath, docId, annotationCap, applyPeerEvent]);
+		return subscribeAnnotationPeer(
+			paperAbsPath,
+			docId,
+			applyPeerEvent,
+			sourcePdfKey,
+		);
+	}, [paperAbsPath, docId, annotationCap, applyPeerEvent, sourcePdfKey]);
 
 	const rebuildHighlights = useCallback(() => {
 		if (!annotationCap) return;
@@ -346,7 +357,7 @@ export function usePdfHighlights({
 			.exportAnnotations()
 			.toPromise();
 		void enqueueAnnotationSave(paperAbsPath, async () => {
-			const items = await snapshot;
+			const items = stampAnnotationSourcePdfKey(await snapshot, sourcePdfKey);
 			const editedIds = new Set(
 				[...changes.keys()].filter((id) =>
 					unsavedAnnotationChangesRef.current.has(id),
@@ -366,7 +377,7 @@ export function usePdfHighlights({
 				}
 			}
 		}).catch((error) => notifyError(errorText(error)));
-	}, [paperAbsPath, annotationCap, docId, vaultPath]);
+	}, [paperAbsPath, annotationCap, docId, vaultPath, sourcePdfKey]);
 
 	/** Deletions bypass the normal debounce. */
 	const scheduleSave = useCallback(
@@ -405,7 +416,8 @@ export function usePdfHighlights({
 			) {
 				knownAnnotationIdsRef.current.add(event.annotation.id);
 				unsavedAnnotationChangesRef.current.set(event.annotation.id, event);
-				if (paperAbsPath) publishAnnotationMutation(paperAbsPath, event);
+				if (paperAbsPath)
+					publishAnnotationMutation(paperAbsPath, event, sourcePdfKey);
 				scheduleSave(event.type === "delete");
 			}
 		});
@@ -415,6 +427,7 @@ export function usePdfHighlights({
 		annotationCap,
 		docId,
 		paperAbsPath,
+		sourcePdfKey,
 		rebuildHighlights,
 		scheduleRebuild,
 		scheduleSave,
@@ -453,6 +466,9 @@ export function usePdfHighlights({
 					}).catch((error) => notifyError(errorText(error)));
 				}
 			}
+			// `annotations.json` is paper-level: only import the entries made on
+			// the opened PDF (legacy entries belong to the main PDF).
+			items = filterAnnotationItemsForPdf(items, sourcePdfKey);
 			if (items.length) {
 				for (const item of items)
 					knownAnnotationIdsRef.current.add(item.annotation.id);
@@ -486,6 +502,7 @@ export function usePdfHighlights({
 		docId,
 		totalPages,
 		paperAbsPath,
+		sourcePdfKey,
 		vaultPath,
 		rebuildHighlights,
 		applyPeerEvent,
@@ -513,12 +530,13 @@ export function usePdfHighlights({
 		};
 
 		const applyItems = (items: AnnotationTransferItem[]) => {
+			const scoped = filterAnnotationItemsForPdf(items, sourcePdfKey);
 			const scope = annotationCap.forDocument(docId);
 			const tracked = scope.getAnnotations();
 			const existing = tracked
 				.filter(isLiveAnnotation)
 				.map((item) => item.object);
-			const plan = planAnnotationItemImport(items, existing);
+			const plan = planAnnotationItemImport(scoped, existing);
 			plan.imports = plan.imports.filter(
 				(item) => !knownAnnotationIdsRef.current.has(item.annotation.id),
 			);
@@ -577,6 +595,7 @@ export function usePdfHighlights({
 		annotationCap,
 		docId,
 		paperAbsPath,
+		sourcePdfKey,
 		totalPages,
 		vaultPath,
 		rebuildHighlights,
@@ -605,6 +624,7 @@ export function usePdfHighlights({
 						app: "agentero",
 						paletteKey: color,
 						quote,
+						sourcePdfKey,
 					};
 					if (translatedRects?.length) custom.translatedRects = translatedRects;
 					const base = {
@@ -628,7 +648,7 @@ export function usePdfHighlights({
 			});
 			return created;
 		},
-		[annotationCap, docId, runAnnotationBatch],
+		[annotationCap, docId, runAnnotationBatch, sourcePdfKey],
 	);
 
 	const updateHighlightComment = useCallback(

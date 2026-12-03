@@ -42,6 +42,8 @@ export type UsePdfVisualMarksOptions = {
 	paperAbsPath: string | null;
 	/** Vault-relative provenance for crops added to the composer. */
 	paperRelPath: string | null;
+	/** Paper-relative PDF path; scopes the mark to this file. */
+	sourcePdfKey?: string;
 	/** Persisted visual marks; owned by {@link usePdfMarksIo}. */
 	visualTracesRef: RefObject<PdfVisualSessionTrace[]>;
 	setVisualTraces: Dispatch<SetStateAction<PdfVisualSessionTrace[]>>;
@@ -69,6 +71,7 @@ export type PdfVisualMarks = {
 export function usePdfVisualMarks({
 	paperAbsPath,
 	paperRelPath,
+	sourcePdfKey,
 	visualTracesRef,
 	setVisualTraces,
 	upsertVisualTrace,
@@ -79,6 +82,7 @@ export function usePdfVisualMarks({
 		async (page, rects, quote, elements, comment, image) => {
 			const trace = createNoteTrace({
 				paperPath: paperRelPath ?? paperAbsPath ?? "paper",
+				sourcePdfKey,
 				page,
 				rects,
 				quote,
@@ -89,7 +93,7 @@ export function usePdfVisualMarks({
 			if (paperAbsPath) await writePdfVisualTrace(paperAbsPath, trace);
 			upsertVisualTrace(trace);
 		},
-		[paperAbsPath, paperRelPath, upsertVisualTrace],
+		[paperAbsPath, paperRelPath, sourcePdfKey, upsertVisualTrace],
 	);
 
 	/** Persist a comment by mark id (rail in-place edit). */

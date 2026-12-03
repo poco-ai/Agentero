@@ -85,6 +85,8 @@ export type PdfVisualSessionTrace = {
 	id: string;
 	/** Vault-relative paper folder when known; else absolute hint. */
 	paperPath: string;
+	/** Paper-relative PDF path or MAIN_PDF_KEY. Legacy marks belong to the main PDF. */
+	sourcePdfKey?: string;
 	/** 1-based PDF page number. */
 	page: number;
 	rects: PdfVisualNormalizedRect[];

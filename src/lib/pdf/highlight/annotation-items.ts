@@ -3,7 +3,11 @@ import {
 	PdfAnnotationSubtype,
 } from "@embedpdf/models";
 import type { AnnotationTransferItem } from "@embedpdf/plugin-annotation";
-import type { PdfTextMarkupAnnoObject } from "@/lib/pdf/highlight/types";
+import type {
+	HighlightCustom,
+	PdfTextMarkupAnnoObject,
+} from "@/lib/pdf/highlight/types";
+import { MAIN_PDF_KEY } from "@/lib/pdf/source-pdf";
 
 const MARKUP_OVERRIDE_FIELDS = [
 	"contents",
@@ -39,6 +43,59 @@ type SerializedAnnotation = Omit<
 	created?: Date | string | null;
 	modified?: Date | string | null;
 };
+
+/**
+ * PDF a text-markup annotation belongs to. `annotations.json` is paper-level,
+ * so without this field a supplementary PDF would import the main PDF's
+ * highlights. Legacy entries (and tools that do not know the source) belong to
+ * the main PDF.
+ */
+export function annotationSourcePdfKey(item: AnnotationTransferItem): string {
+	const custom = item.annotation?.custom as HighlightCustom | undefined;
+	return typeof custom?.sourcePdfKey === "string" && custom.sourcePdfKey
+		? custom.sourcePdfKey
+		: MAIN_PDF_KEY;
+}
+
+/**
+ * Keep only the annotations made on the opened PDF. Non-text annotations
+ * (links and native PDF objects) keep the existing paper-level behaviour.
+ */
+export function filterAnnotationItemsForPdf(
+	items: readonly AnnotationTransferItem[],
+	sourcePdfKey: string,
+): AnnotationTransferItem[] {
+	return items.filter(
+		(item) =>
+			!isTextMarkupType(item.annotation.type) ||
+			annotationSourcePdfKey(item) === sourcePdfKey,
+	);
+}
+
+/**
+ * Stamp the opened PDF onto exported text-markup annotations that have no
+ * source yet (native PDF annotations, legacy sidecar entries being edited).
+ * The sidecar stays paper-level; the next viewer only imports its own subset.
+ */
+export function stampAnnotationSourcePdfKey(
+	items: readonly AnnotationTransferItem[],
+	sourcePdfKey: string,
+): AnnotationTransferItem[] {
+	return items.map((item) => {
+		if (!isTextMarkupType(item.annotation.type)) return item;
+		const custom = (item.annotation.custom ?? {}) as HighlightCustom;
+		if (typeof custom.sourcePdfKey === "string" && custom.sourcePdfKey) {
+			return item;
+		}
+		return {
+			...item,
+			annotation: {
+				...item.annotation,
+				custom: { ...custom, sourcePdfKey },
+			},
+		} as AnnotationTransferItem;
+	});
+}
 
 function reviveDate(value: unknown): Date | undefined {
 	if (value instanceof Date)

@@ -224,6 +224,7 @@ import {
 	selectionAnchorKey,
 } from "@/lib/pdf/selection";
 import { isSelectionInsertionRegion } from "@/lib/pdf/selection-appearance";
+import { filterMarksForPdf, MAIN_PDF_KEY } from "@/lib/pdf/source-pdf";
 import { resolveSupplementFigureUrl } from "@/lib/pdf/supplement-figure-url";
 import {
 	tintedTranslateRecords,
@@ -874,6 +875,7 @@ function PdfViewerInner({
 		docCap,
 		docId,
 		paperAbsPath,
+		sourcePdfKey,
 		vaultPath,
 		paperKey,
 		totalPages,
@@ -906,16 +908,32 @@ function PdfViewerInner({
 		threads,
 		sourcePdfKey,
 	});
+	/**
+	 * Marks live once per paper folder, but page overlays are per PDF file.
+	 * Keep the full arrays for persistence and the paper-level annotations
+	 * list; paint/pin only what was created on the opened PDF (legacy → main).
+	 */
+	const pdfKey = sourcePdfKey ?? MAIN_PDF_KEY;
+	const visibleTranslates = useMemo(
+		() => filterMarksForPdf(translates, pdfKey),
+		[translates, pdfKey],
+	);
+	const visibleVisualTraces = useMemo(
+		() => filterMarksForPdf(visualTraces, pdfKey),
+		[visualTraces, pdfKey],
+	);
 	// The paper-level store feeds persistence and the annotations list.
 	const visibleAskThreadsRef = useRef(visibleAskThreads);
 	visibleAskThreadsRef.current = visibleAskThreads;
+	const visibleVisualTracesRef = useRef(visibleVisualTraces);
+	visibleVisualTracesRef.current = visibleVisualTraces;
 	// Only pinned results keep a source tint once their card is gone; an
 	// unpinned record is discarded with its card, and any leftover (crashed
 	// session, card that never got placed) would paint a highlight with no
 	// translation behind it.
 	const tintedTranslates = useStableDerived(
-		() => tintedTranslateRecords(translates),
-		translateHighlightsFingerprint(tintedTranslateRecords(translates)),
+		() => tintedTranslateRecords(visibleTranslates),
+		translateHighlightsFingerprint(tintedTranslateRecords(visibleTranslates)),
 	);
 	const translateHighlightsByPage = useStableDerived(
 		() => translateHighlightsByPageOf(tintedTranslates),
@@ -939,10 +957,10 @@ function PdfViewerInner({
 		totalPages,
 		currentPage,
 		paperTitle,
-		translates,
+		translates: visibleTranslates,
 		threads: visibleAskThreads,
 		highlights,
-		visualTraces,
+		visualTraces: visibleVisualTraces,
 	});
 	/**
 	 * Text links per page with native-link overlap excluded. Array identities
@@ -1179,6 +1197,7 @@ function PdfViewerInner({
 		isActive,
 		paperAbsPath,
 		paperRelPath,
+		sourcePdfKey,
 		vaultPath,
 		onOpenSettings,
 		translatesRef,
@@ -1487,13 +1506,13 @@ function PdfViewerInner({
 		urlHoverIntent.cancel();
 	}, [docId]);
 
-	// Fingerprint computed only when `translates` changes identity: streamed
+	// Fingerprint computed only when `visibleTranslates` changes identity: streamed
 	// chunks replace the array, but hover / page turns re-render the viewer
 	// without touching it, so the eager stringify ran for nothing.
 	const pinnedTranslatesFingerprint = useMemo(
 		() =>
 			JSON.stringify(
-				translates
+				visibleTranslates
 					.filter((record) => record.pinned)
 					.map((record) => [
 						record.id,
@@ -1502,10 +1521,10 @@ function PdfViewerInner({
 						record.quote || record.result || "",
 					]),
 			),
-		[translates],
+		[visibleTranslates],
 	);
 	const pinnedTranslates = useStableDerived(
-		() => translates.filter((record) => record.pinned),
+		() => visibleTranslates.filter((record) => record.pinned),
 		pinnedTranslatesFingerprint,
 	);
 
@@ -1522,7 +1541,7 @@ function PdfViewerInner({
 				highlightAnchors,
 				askPinAnchors,
 				translates: pinnedTranslates,
-				visualTraces,
+				visualTraces: visibleVisualTraces,
 				pageTextMap,
 				paperTitle,
 				commentPins,
@@ -1532,7 +1551,7 @@ function PdfViewerInner({
 			highlightAnchors,
 			askPinAnchors,
 			pinnedTranslates,
-			visualTraces,
+			visibleVisualTraces,
 			pageTextMap,
 			paperTitle,
 			commentPins,
@@ -1548,8 +1567,8 @@ function PdfViewerInner({
 	} = usePdfActiveAnchors({
 		activeCard,
 		threads: visibleAskThreads,
-		translates,
-		visualTraces,
+		translates: visibleTranslates,
+		visualTraces: visibleVisualTraces,
 	});
 
 	// ---- Layout analysis ----
@@ -2016,6 +2035,7 @@ function PdfViewerInner({
 	} = usePdfVisualMarks({
 		paperAbsPath,
 		paperRelPath,
+		sourcePdfKey,
 		visualTracesRef,
 		setVisualTraces,
 		upsertVisualTrace,
@@ -2473,7 +2493,7 @@ function PdfViewerInner({
 		docCapRef,
 		highlightsRef,
 		visibleAskThreadsRef,
-		visualTracesRef,
+		visualTracesRef: visibleVisualTracesRef,
 		setThreads,
 		layoutTaskRef,
 		startLayoutAnalysisRef,
@@ -2542,7 +2562,7 @@ function PdfViewerInner({
 			activeAskAnchor,
 			activeTranslateAnchor: translateCardPlaced ? activeTranslateAnchor : null,
 			activeVisualTrace,
-			visualTraces,
+			visualTraces: visibleVisualTraces,
 			focusedLayoutRegion,
 			focusedLayoutFlash,
 			focusedLayoutFlashToken,
@@ -2567,7 +2587,7 @@ function PdfViewerInner({
 			activeAskAnchor,
 			activeTranslateAnchor,
 			activeVisualTrace,
-			visualTraces,
+			visibleVisualTraces,
 			focusedLayoutRegion,
 			focusedLayoutFlash,
 			focusedLayoutFlashToken,

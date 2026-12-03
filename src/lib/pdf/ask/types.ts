@@ -1,6 +1,8 @@
 /** PDF selection-ask thread model. */
 
-export const MAIN_ASK_PDF_KEY = "main";
+import { MAIN_PDF_KEY } from "@/lib/pdf/source-pdf";
+
+export const MAIN_ASK_PDF_KEY = MAIN_PDF_KEY;
 
 export type PdfAskTrigger = "selection" | "dblclick" | "dwell" | "region";
 
