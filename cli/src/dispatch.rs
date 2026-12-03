@@ -135,6 +135,7 @@ pub async fn run(op: &Operation, mut a: Value, g: &GlobalOpts) -> Result<Value, 
         }
         if op.path != "app present"
             && !op.path.starts_with("delegate ")
+            && !op.path.starts_with("experiment ")
             && !op.path.starts_with("app ")
         {
             return Err(CliError::new(
@@ -176,6 +177,15 @@ pub async fn run(op: &Operation, mut a: Value, g: &GlobalOpts) -> Result<Value, 
         | NativeCommand::NodeStatus
         | NativeCommand::NodeToken
         | NativeCommand::NodeProbe => node::run(op.path, g).await,
+        NativeCommand::ExperimentSubmit
+        | NativeCommand::ExperimentList
+        | NativeCommand::ExperimentStatus
+        | NativeCommand::ExperimentCancel => {
+            if op.path == "experiment submit" && a["request_id"].is_null() {
+                a["request_id"] = json!(uuid::Uuid::new_v4().to_string());
+            }
+            crate::commands::experiment::run(op, a, g).await
+        }
         NativeCommand::FeedList
         | NativeCommand::FeedAdd
         | NativeCommand::FeedRefresh

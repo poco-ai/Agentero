@@ -198,6 +198,25 @@ export const commands = {
 	jobCancel: (jobId: string) => typedError<ApiResult<boolean>, string>(__TAURI_INVOKE("job_cancel", { jobId })),
 	jobReport: (args: JobReportArgs) => typedError<ApiResult<JobSnapshot>, string>(__TAURI_INVOKE("job_report", { args })),
 	jobList: (args: JobListArgs) => typedError<ApiResult<JobSnapshot[]>, string>(__TAURI_INVOKE("job_list", { args })),
+	/**  Attached remote vaults usable as experiment nodes. */
+	experimentsNodes: () => typedError<ApiResult<NodeTarget[]>, string>(__TAURI_INVOKE("experiments_nodes")),
+	/**
+	 *  `GET /v1/info` of one node's daemon; `null` means the session is attached
+	 *  but no daemon answered (the board's "connect the daemon" state).
+	 */
+	experimentsNodeStatus: (sessionId: string) => typedError<ApiResult<NodeInfo | null>, string>(__TAURI_INVOKE("experiments_node_status", { sessionId })),
+	/**  Submit an experiment to a node. */
+	experimentsSubmit: (args: ExperimentSubmitArgs) => typedError<ApiResult<TaskRecordWire>, string>(__TAURI_INVOKE("experiments_submit", { args })),
+	/**  Local board records (the vault mirror the poller refreshes). */
+	experimentsList: (vault: string) => typedError<ApiResult<TaskRecordWire[]>, string>(__TAURI_INVOKE("experiments_list", { vault })),
+	/**  Events of one task from the local mirror. */
+	experimentsEvents: (args: ExperimentEventArgs) => typedError<ApiResult<TaskEventWire[]>, string>(__TAURI_INVOKE("experiments_events", { args })),
+	/**  Cancel a task (searches the attached nodes). */
+	experimentsCancel: (args: ExperimentCancelArgs) => typedError<ApiResult<TaskRecordWire>, string>(__TAURI_INVOKE("experiments_cancel", { args })),
+	/**  One manual refresh pass over a node. */
+	experimentsRefresh: (args: ExperimentRefreshArgs) => typedError<ApiResult<TaskRecordWire[]>, string>(__TAURI_INVOKE("experiments_refresh", { args })),
+	/**  Start the background refresh poller for a vault (idempotent per vault). */
+	experimentsStartPolling: (vault: string) => typedError<ApiResult<null>, string>(__TAURI_INVOKE("experiments_start_polling", { vault })),
 	/**  Delete generated layout/paper parse artifacts for every paper in the vault. */
 	clearParseResults: (args: ClearParseResultsArgs) => typedError<ApiResult<ClearParseResultsResult>, string>(__TAURI_INVOKE("clear_parse_results", { args })),
 	/**
@@ -960,6 +979,7 @@ export const events = {
 	connectorItemSaved: makeEvent<ConnectorItemSavedEvent>("connector:item-saved"),
 	connectorProgress: makeEvent<ConnectorProgressEvent>("connector:progress"),
 	connectorStatus: makeEvent<ConnectorStatusEvent>("connector:status"),
+	experimentChanged: makeEvent<ExperimentChangedEvent>("experiment:changed"),
 	jobChanged: makeEvent<JobChangedEvent>("job:changed"),
 	jobCompleted: makeEvent<JobCompletedEvent_Deserialize>("job:completed"),
 	jobFailed: makeEvent<JobFailedEvent_Deserialize>("job:failed"),
@@ -3665,6 +3685,46 @@ export type ErrorBody = {
  */
 export type ExecHost = "host" | "renderer";
 
+export type ExperimentCancelArgs = {
+	vault?: string | null,
+	id: string,
+};
+
+/**
+ *  One experiment task record changed on the board (node poll or mutation).
+ *  Payload is the wire mirror of the core `TaskRecord` (camelCase).
+ */
+export type ExperimentChangedEvent = TaskRecordWire;
+
+export type ExperimentEventArgs = {
+	vault: string,
+	id: string,
+};
+
+export type ExperimentRefreshArgs = {
+	/**  Local vault root of the board. */
+	vault: string,
+	/**  Remote session id to refresh. */
+	target: string,
+};
+
+/**  Arguments of a submission (IPC command and mailbox route share them). */
+export type ExperimentSubmitArgs = {
+	/**  Local vault root for the board mirror. */
+	vault?: string | null,
+	/**  Remote session id, `remote:<id>` handle or SSH destination. */
+	target: string,
+	/**  Task text; the remote envelope is added here. */
+	prompt: string,
+	title?: string | null,
+	/**  Agent id; only `opencode` supports headless runs in this stage. */
+	agent?: string | null,
+	gpus?: number,
+	gpuMemGb?: number,
+	force?: boolean,
+	requestId?: string | null,
+};
+
 export type ExportFontPayload = {
 	path: string,
 	/**  Standard base64 of font bytes (JSON-safe; avoid megabyte number arrays). */
@@ -4369,6 +4429,12 @@ export type LatexTool = {
 	cwd: string | null,
 };
 
+export type LaunchSpecWire = {
+	program: string,
+	args?: string[],
+	env?: { [key in string]: string },
+};
+
 export type LayoutModelStatus = {
 	ready: boolean,
 	path: string,
@@ -4781,6 +4847,13 @@ export type NetworkEndpointDiagnostic_Serialize = {
 
 export type NetworkStatus = "reachable" | "timeout" | "unreachable";
 
+/**  `GET /v1/info` from a node daemon. */
+export type NodeInfo = {
+	name: string,
+	version: string,
+	vault: string,
+};
+
 export type NodeInstallOutcome = "installed" | "failed" | "no-package-manager";
 
 export type NodeInstallResult = NodeInstallResult_Serialize | NodeInstallResult_Deserialize;
@@ -4803,6 +4876,20 @@ export type NodeInstallResult_Serialize = {
 	error?: string | null,
 	/**  Host probe re-run after the install attempt. */
 	report: HostDoctorReport_Serialize,
+};
+
+export type NodeRefWire = {
+	destination: string,
+	vaultPath: string,
+};
+
+/**  One node daemon reachable through an attached remote session. */
+export type NodeTarget = {
+	sessionId: string,
+	/**  SSH destination as shown to the user (`user@host` or alias). */
+	destination: string,
+	remotePath: string,
+	localSim: boolean,
 };
 
 export type NotesTemplateSeedResult = {
@@ -5776,6 +5863,13 @@ export type ResolvedLink_Serialize = {
 	candidates?: string[],
 };
 
+export type ResourceReqsWire = {
+	gpus?: number,
+	gpuMemGb?: number,
+	cpus?: number,
+	memGb?: number,
+};
+
 export type RtexEventEvt = RtexEventPayload;
 
 /**
@@ -6556,6 +6650,49 @@ export type SyncTexSource = {
 
 export type SyncVaultArgs = {
 	vaultPath: string,
+};
+
+/**  Owned IPC mirror of the core `TaskEvent`. */
+export type TaskEventWire = {
+	seq: number,
+	at: string,
+	type: string,
+	text?: string | null,
+	payload?: Json | null,
+};
+
+export type TaskOutcomeWire = {
+	exitCode?: number | null,
+	summary?: string | null,
+};
+
+/**  Owned IPC mirror of the core `TaskRecord`. */
+export type TaskRecordWire = {
+	id: string,
+	title?: string | null,
+	createdAt: string,
+	spec: TaskSpecWire,
+	status: string,
+	statusReason?: string | null,
+	node: NodeRefWire,
+	agentLabel?: string,
+	artifacts?: string[],
+	result?: TaskOutcomeWire | null,
+	timestamps?: TaskTimesWire,
+};
+
+export type TaskSpecWire = {
+	prompt: string,
+	title?: string | null,
+	launch: LaunchSpecWire,
+	resources?: ResourceReqsWire,
+	maxDurationSecs?: number,
+};
+
+export type TaskTimesWire = {
+	submittedAt?: string | null,
+	startedAt?: string | null,
+	endedAt?: string | null,
 };
 
 /**  One row in Settings. `name` is a brand name shown verbatim. */

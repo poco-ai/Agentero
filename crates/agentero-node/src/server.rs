@@ -131,8 +131,7 @@ fn write_node_info(vault: &Path, port: u16) -> Result<(), AppError> {
     });
     let mut tmp = tempfile::NamedTempFile::new_in(&dir)?;
     serde_json::to_writer_pretty(tmp.as_file_mut(), &body)?;
-    tmp.persist(&dir.join(NODE_INFO_FILE))
-        .map_err(|e| e.error)?;
+    tmp.persist(dir.join(NODE_INFO_FILE)).map_err(|e| e.error)?;
     Ok(())
 }
 

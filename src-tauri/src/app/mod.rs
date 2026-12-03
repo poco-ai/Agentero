@@ -192,6 +192,9 @@ pub fn run() {
             .manage(remote_registry.clone())
             .manage(remote_registry.clone() as Arc<dyn crate::features::agent::RemoteAgentHosts>)
             .manage(
+                remote_registry.clone() as Arc<dyn crate::features::experiments::NodeClientFactory>
+            )
+            .manage(
                 remote_registry.clone() as Arc<dyn crate::features::paper::import::RemoteImportOps>
             )
             .manage(

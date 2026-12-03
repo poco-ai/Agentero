@@ -1,6 +1,7 @@
 pub mod acp_wrap;
 pub mod desktop;
 pub mod doctor;
+pub mod experiment;
 pub mod export;
 pub mod feed;
 pub mod import;

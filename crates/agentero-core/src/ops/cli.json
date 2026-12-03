@@ -2649,6 +2649,139 @@
 		"returns": "Artifacts · items"
 	},
 	{
+		"path": "experiment",
+		"about": "向远程实验节点提交并跟踪实验任务",
+		"example": "agentero experiment submit gpu-lab --input task.md\nagentero experiment list --json",
+		"args": [],
+		"about_en": "Submit and track experiment tasks on remote nodes"
+	},
+	{
+		"path": "experiment submit",
+		"sideEffects": "write",
+		"permission": "desktop",
+		"stability": "experimental",
+		"about": "向远程节点提交一个实验任务（在节点守护进程上自主执行）",
+		"example": "agentero experiment submit gpu-lab --input task.md --title ablation",
+		"result": "Task",
+		"args": [
+			{
+				"name": "target",
+				"help": "SSH 工作区 ID 或 destination",
+				"positional": true,
+				"required": true,
+				"help_en": "Workspace session id or SSH destination"
+			},
+			{
+				"name": "input",
+				"help": "任务说明文件，- 表示标准输入",
+				"required": true,
+				"help_en": "Task file, or - to read stdin"
+			},
+			{
+				"name": "title",
+				"help": "实验标题",
+				"help_en": "Experiment title"
+			},
+			{
+				"name": "agent",
+				"help": "Agent ID（本阶段支持 opencode）",
+				"help_en": "Agent ID (this stage supports opencode)"
+			},
+			{
+				"name": "gpus",
+				"kind": "number",
+				"help": "需要的 GPU 数量",
+				"help_en": "Number of GPUs to reserve"
+			},
+			{
+				"name": "gpu-mem",
+				"kind": "number",
+				"help": "每卡所需显存（GB）",
+				"help_en": "Per-GPU memory in GiB"
+			},
+			{
+				"name": "force",
+				"kind": "bool",
+				"help": "跳过资源占用检查直接排队",
+				"help_en": "Skip the busy check and queue immediately"
+			},
+			{
+				"name": "request-id",
+				"help": "幂等键；CLI 省略时自动生成",
+				"help_en": "Idempotency key to reuse for retries"
+			}
+		],
+		"about_en": "Submit an experiment to a remote node daemon",
+		"behavior": "input 为 UTF-8 任务说明。任务在节点上持久排队与执行；GPU 需求不足时按资源原因挂起，空闲后自动放行。返回任务记录（含状态与事件游标起点）。",
+		"returns": "Task · id, status, statusReason, node"
+	},
+	{
+		"path": "experiment list",
+		"sideEffects": "read",
+		"permission": "vault:read",
+		"stability": "experimental",
+		"about": "列出本地看板镜像中的实验任务",
+		"example": "agentero experiment list --json",
+		"result": "Tasks",
+		"args": [
+			{
+				"name": "vault",
+				"help": "Vault ID 或本地根目录",
+				"help_en": "Vault ID or local root directory"
+			}
+		],
+		"about_en": "List experiment tasks from the local board mirror",
+		"behavior": "读取 <vault>/experiments/<id>/task.json 镜像；镜像由桌面主机轮询节点刷新。",
+		"returns": "Tasks · id, title, status, node, agent, submittedAt"
+	},
+	{
+		"path": "experiment status",
+		"sideEffects": "read",
+		"permission": "vault:read",
+		"stability": "experimental",
+		"about": "查看一个实验的记录与事件",
+		"example": "agentero experiment status exp-0123456789ab",
+		"result": "Task",
+		"args": [
+			{
+				"name": "id",
+				"positional": true,
+				"required": true,
+				"help": "实验任务 ID",
+				"help_en": "Experiment task id"
+			},
+			{
+				"name": "vault",
+				"help": "Vault ID 或本地根目录",
+				"help_en": "Vault ID or local root directory"
+			}
+		],
+		"about_en": "Show one experiment's record and events",
+		"behavior": "读取任务镜像 task.json 与 events.jsonl 事件尾。",
+		"returns": "Task · task, events"
+	},
+	{
+		"path": "experiment cancel",
+		"sideEffects": "write",
+		"permission": "desktop",
+		"stability": "experimental",
+		"about": "取消一个实验任务",
+		"example": "agentero experiment cancel exp-0123456789ab",
+		"result": "Task",
+		"args": [
+			{
+				"name": "id",
+				"positional": true,
+				"required": true,
+				"help": "实验任务 ID",
+				"help_en": "Experiment task id"
+			}
+		],
+		"about_en": "Cancel an experiment task",
+		"behavior": "桌面主机在已连接节点中定位任务并请求取消；运行中的任务终止整个进程组。",
+		"returns": "Task · id, status"
+	},
+	{
 		"path": "delegate",
 		"about": "向已连接的远端研究工作区提交任务",
 		"example": "agentero delegate targets",

@@ -29,8 +29,7 @@ pub async fn run(op: &str, globals: &GlobalOpts) -> Result<Value, CliError> {
 async fn probe(globals: &GlobalOpts) -> Result<Value, CliError> {
     let vault = resolve_vault(globals)?;
     let snapshot = agentero_node::probe::probe_once(&vault).await;
-    Ok(serde_json::to_value(&snapshot)
-        .map_err(|e| CliError::message(format!("encode snapshot: {e}")))?)
+    serde_json::to_value(&snapshot).map_err(|e| CliError::message(format!("encode snapshot: {e}")))
 }
 
 async fn serve(globals: &GlobalOpts) -> Result<Value, CliError> {
@@ -89,7 +88,8 @@ async fn healthz(port: u16) -> Result<Value, CliError> {
                 ExitCode::Unavailable,
             )
         })?;
-    let request = format!("GET /healthz HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n");
+    let request =
+        "GET /healthz HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n".to_string();
     stream
         .write_all(request.as_bytes())
         .await

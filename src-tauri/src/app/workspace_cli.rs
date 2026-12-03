@@ -246,6 +246,18 @@ async fn dispatch(app: &AppHandle, request: WorkspaceRequest) -> Result<Value, S
                     .await
                     .map_err(AppError::message);
             }
+            if route.starts_with("experiment ") {
+                let label = turn.window_label();
+                let factory: Arc<dyn crate::features::experiments::NodeClientFactory> = app
+                    .state::<Arc<dyn crate::features::experiments::NodeClientFactory>>()
+                    .inner()
+                    .clone();
+                return crate::features::experiments::host_call(
+                    app, &factory, &label, &route, &args,
+                )
+                .await
+                .map_err(AppError::message);
+            }
             tokio::task::spawn_blocking(move || {
                 if route == "app present" {
                     turn.present(&args)
@@ -267,6 +279,20 @@ async fn dispatch(app: &AppHandle, request: WorkspaceRequest) -> Result<Value, S
             .state::<Arc<crate::features::agent::delegate::DelegateBridge>>()
             .call("main", &request.route, &request.args)
             .await;
+    }
+    if request.route.starts_with("experiment ") {
+        let factory: Arc<dyn crate::features::experiments::NodeClientFactory> = app
+            .state::<Arc<dyn crate::features::experiments::NodeClientFactory>>()
+            .inner()
+            .clone();
+        return crate::features::experiments::host_call(
+            app,
+            &factory,
+            "main",
+            &request.route,
+            &request.args,
+        )
+        .await;
     }
     dispatch_app(app, request).await
 }

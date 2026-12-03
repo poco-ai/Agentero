@@ -13,6 +13,8 @@ pub mod compile;
 #[cfg(feature = "desktop")]
 pub mod decision;
 #[cfg(feature = "desktop")]
+pub mod experiments;
+#[cfg(feature = "desktop")]
 pub mod host_hooks;
 #[cfg(feature = "desktop")]
 pub mod jobs;
