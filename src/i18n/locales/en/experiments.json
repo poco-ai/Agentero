@@ -9,23 +9,25 @@
 	"promptPlaceholder": "Describe what the remote agent should run…",
 	"node": "Node",
 	"agent": "Agent",
-	"gpus": "GPUs",
-	"gpuMem": "GPU memory (GB)",
-	"force": "Run even if busy",
 	"cancel": "Cancel",
 	"retry": "Retry",
 	"events": "Events",
 	"artifacts": "Artifacts",
 	"showMore": "Show more",
-	"noNodes": "No remote vault connected",
+	"noNodes": "No server connected",
 	"daemonDown": "Node daemon is not running",
-	"status": {
-		"submitted": "Submitted",
-		"held": "Held",
+	"refresh": "Refresh",
+	"noEvents": "No events yet",
+	"result": "Result",
+	"view": {
+		"list": "List",
+		"board": "Board"
+	},
+	"filterNodes": "Filter hosts or paths",
+	"phase": {
 		"queued": "Queued",
 		"running": "Running",
-		"collecting": "Collecting",
-		"succeeded": "Succeeded",
+		"done": "Succeeded",
 		"failed": "Failed",
 		"cancelled": "Cancelled"
 	}

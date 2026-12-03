@@ -1,23 +1,22 @@
 /**
- * New-experiment dialog: prompt, node picker, GPU ask, busy override.
+ * New-experiment dialog: prompt and machine picker.
  * The launch is resolved host-side (opencode headless in this stage), so the
  * form stays intentionally small — no secondary explanations.
  */
 
-import { CirclePause, Loader2 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { Loader2, Search, Server } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import {
 	Dialog,
 	DialogContent,
-	DialogFooter,
 	DialogHeader,
 	DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { commands, type NodeTarget } from "@/lib/core/bindings";
 import { errorText } from "@/lib/core/error";
@@ -41,42 +40,76 @@ export function SubmitDialog({
 }: SubmitDialogProps) {
 	const { t } = useTranslation("experiments");
 	const [prompt, setPrompt] = useState("");
-	const [title, setTitle] = useState("");
-	const [gpus, setGpus] = useState("0");
-	const [gpuMem, setGpuMem] = useState("0");
-	const [force, setForce] = useState(false);
-	const [target, setTarget] = useState("");
+	const [targets, setTargets] = useState<string[]>([]);
+	const [query, setQuery] = useState("");
 	const [submitting, setSubmitting] = useState(false);
 
+	// Default to the first machine; drop selections whose node went away.
 	useEffect(() => {
-		if (open && !target && nodes.length > 0) {
-			setTarget(nodes[0].sessionId);
+		if (!open) return;
+		setTargets((prev) => {
+			const alive = prev.filter((id) =>
+				nodes.some((node) => node.sessionId === id),
+			);
+			if (alive.length > 0) return alive;
+			return nodes.length > 0 ? [nodes[0].sessionId] : [];
+		});
+	}, [open, nodes]);
+
+	const groups = useMemo(() => {
+		const needle = query.trim().toLowerCase();
+		const map = new Map<string, NodeTarget[]>();
+		for (const node of nodes) {
+			const host = node.destination || node.remotePath;
+			if (
+				needle &&
+				!`${host} ${node.remotePath}`.toLowerCase().includes(needle)
+			) {
+				continue;
+			}
+			const bucket = map.get(host);
+			if (bucket) bucket.push(node);
+			else map.set(host, [node]);
 		}
-	}, [open, target, nodes]);
+		return [...map.entries()];
+	}, [nodes, query]);
+
+	const toggle = (sessionId: string) => {
+		setTargets((prev) =>
+			prev.includes(sessionId)
+				? prev.filter((id) => id !== sessionId)
+				: [...prev, sessionId],
+		);
+	};
 
 	const submit = async () => {
-		if (!target || !prompt.trim()) return;
+		const chosen = nodes.filter((node) => targets.includes(node.sessionId));
+		if (chosen.length === 0 || !prompt.trim()) return;
 		setSubmitting(true);
+		let ok = 0;
 		try {
-			await callApiResult(() =>
-				commands.experimentsSubmit({
-					vault: vaultPath,
-					target,
-					prompt,
-					title: title.trim() || null,
-					agent: "opencode",
-					gpus: Number.parseInt(gpus, 10) || 0,
-					gpuMemGb: Number.parseInt(gpuMem, 10) || 0,
-					force,
-					requestId: crypto.randomUUID(),
-				}),
-			);
-			onSubmitted();
-			onOpenChange(false);
-			setPrompt("");
-			setTitle("");
-		} catch (error) {
-			notifyError(errorText(error));
+			for (const node of chosen) {
+				try {
+					await callApiResult(() =>
+						commands.experimentsSubmit({
+							vault: vaultPath,
+							target: node.sessionId,
+							prompt,
+							title: null,
+							agent: "opencode",
+							requestId: crypto.randomUUID(),
+						}),
+					);
+					ok += 1;
+				} catch (error) {
+					notifyError(errorText(error));
+				}
+			}
+			if (ok > 0) {
+				onSubmitted();
+				onOpenChange(false);
+				setPrompt("");
+			}
 		} finally {
 			setSubmitting(false);
 		}
@@ -88,8 +121,8 @@ export function SubmitDialog({
 				<DialogHeader>
 					<DialogTitle>{t("submitTitle")}</DialogTitle>
 				</DialogHeader>
-				<div className="flex flex-col gap-3">
-					<div className="flex flex-col gap-1.5">
+				<div className="flex flex-col gap-4">
+					<div className="flex flex-col gap-2">
 						<Label htmlFor="experiment-prompt">{t("prompt")}</Label>
 						<Textarea
 							id="experiment-prompt"
@@ -100,79 +133,79 @@ export function SubmitDialog({
 							className="resize-none"
 						/>
 					</div>
-					<div className="flex gap-2">
-						<div className="flex-1">
-							<Label htmlFor="experiment-node">{t("node")}</Label>
-							<div className="mt-1.5 flex flex-wrap gap-1">
-								{nodes.map((node) => (
-									<button
-										key={node.sessionId}
-										type="button"
-										onClick={() => setTarget(node.sessionId)}
-										className={`rounded border px-2 py-1 text-xs ${
-											target === node.sessionId
-												? "border-primary bg-primary/10 text-primary"
-												: "border-border text-muted-foreground hover:text-foreground"
-										}`}
-										title={node.remotePath}
-									>
-										{node.destination || node.remotePath}
-									</button>
-								))}
-							</div>
-						</div>
-					</div>
-					<div className="flex gap-2">
-						<div className="w-24">
-							<Label htmlFor="experiment-gpus">{t("gpus")}</Label>
-							<Input
-								id="experiment-gpus"
-								type="number"
-								min={0}
-								value={gpus}
-								onChange={(event) => setGpus(event.target.value)}
-							/>
-						</div>
-						<div className="w-28">
-							<Label htmlFor="experiment-gpu-mem">{t("gpuMem")}</Label>
-							<Input
-								id="experiment-gpu-mem"
-								type="number"
-								min={0}
-								value={gpuMem}
-								onChange={(event) => setGpuMem(event.target.value)}
-							/>
-						</div>
-						<div className="flex items-end pb-1">
-							<Label
-								htmlFor="experiment-force"
-								className="flex cursor-pointer items-center gap-2 text-xs text-muted-foreground"
-							>
-								<CirclePause className="size-3.5" aria-hidden />
-								{t("force")}
-								<Switch
-									id="experiment-force"
-									checked={force}
-									onCheckedChange={setForce}
-								/>
-							</Label>
-						</div>
+					<div className="flex flex-col gap-2">
+						<Label htmlFor="experiment-node-filter">{t("node")}</Label>
+						{nodes.length === 0 ? (
+							<p className="text-muted-foreground text-xs">{t("noNodes")}</p>
+						) : (
+							<>
+								<div className="relative">
+									<Search
+										className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground"
+										aria-hidden
+									/>
+									<Input
+										id="experiment-node-filter"
+										value={query}
+										onChange={(event) => setQuery(event.target.value)}
+										placeholder={t("filterNodes")}
+										className="pl-8"
+									/>
+								</div>
+								<div className="max-h-44 overflow-auto rounded-lg border border-border">
+									{groups.length === 0 ? (
+										<p className="px-3 py-2 text-muted-foreground text-xs">
+											{t("noNodes")}
+										</p>
+									) : (
+										groups.map(([host, list]) => (
+											<div key={host}>
+												<div className="flex items-center gap-1.5 border-b border-border/50 bg-muted/40 px-2.5 py-1 text-muted-foreground text-xs">
+													<Server className="size-3" aria-hidden />
+													<span className="truncate">{host}</span>
+												</div>
+												{list.map((node) => {
+													const id = `experiment-node-${node.sessionId}`;
+													return (
+														<label
+															key={node.sessionId}
+															htmlFor={id}
+															className="flex cursor-pointer items-center gap-2 border-b border-border/40 px-2.5 py-1.5 last:border-b-0 hover:bg-muted/40"
+														>
+															<Checkbox
+																id={id}
+																checked={targets.includes(node.sessionId)}
+																onCheckedChange={() => toggle(node.sessionId)}
+															/>
+															<span className="min-w-0 flex-1 truncate text-xs">
+																{node.remotePath}
+															</span>
+														</label>
+													);
+												})}
+											</div>
+										))
+									)}
+								</div>
+							</>
+						)}
 					</div>
 				</div>
-				<DialogFooter>
-					<Button variant="outline" onClick={() => onOpenChange(false)}>
+				<div className="flex justify-end gap-2 pt-1">
+					<Button variant="ghost" onClick={() => onOpenChange(false)}>
 						{t("cancel")}
 					</Button>
 					<Button
-						disabled={submitting || !prompt.trim() || !target}
+						disabled={submitting || !prompt.trim() || targets.length === 0}
 						onClick={() => void submit()}
 					>
 						{submitting ? (
 							<Loader2 className="size-4 animate-spin" aria-hidden />
 						) : null}
 						{t("submit")}
+						{targets.length > 1 ? ` · ${targets.length}` : ""}
 					</Button>
-				</DialogFooter>
+				</div>
 			</DialogContent>
 		</Dialog>
 	);

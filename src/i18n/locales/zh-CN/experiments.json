@@ -9,23 +9,25 @@
 	"promptPlaceholder": "描述要让远端 agent 执行的实验…",
 	"node": "节点",
 	"agent": "Agent",
-	"gpus": "GPU 数",
-	"gpuMem": "显存（GB）",
-	"force": "忙时也直接排队",
 	"cancel": "取消",
 	"retry": "重试",
 	"events": "事件",
 	"artifacts": "产物",
 	"showMore": "更多",
-	"noNodes": "尚未连接远程 Vault",
+	"noNodes": "尚未连接服务器",
 	"daemonDown": "节点守护进程未运行",
-	"status": {
-		"submitted": "已提交",
-		"held": "等待资源",
+	"refresh": "刷新",
+	"noEvents": "暂无事件",
+	"result": "结果",
+	"view": {
+		"list": "列表",
+		"board": "看板"
+	},
+	"filterNodes": "筛选主机或路径",
+	"phase": {
 		"queued": "排队中",
 		"running": "运行中",
-		"collecting": "收集产物",
-		"succeeded": "成功",
+		"done": "成功",
 		"failed": "失败",
 		"cancelled": "已取消"
 	}
