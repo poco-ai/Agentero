@@ -212,7 +212,6 @@ pub trait NodeClient: Send + Sync {
         spec: &TaskSpec,
         agent_label: &str,
         destination: &str,
-        force: bool,
         idempotency_key: Option<&str>,
     ) -> Result<TaskRecord, AppError>;
     async fn list(&self) -> Result<Vec<TaskRecord>, AppError>;
@@ -245,12 +244,6 @@ pub struct ExperimentSubmitArgs {
     /// Agent id; only `opencode` supports headless runs in this stage.
     #[serde(default)]
     pub agent: Option<String>,
-    #[serde(default)]
-    pub gpus: u32,
-    #[serde(default)]
-    pub gpu_mem_gb: u32,
-    #[serde(default)]
-    pub force: bool,
     #[serde(default)]
     pub request_id: Option<String>,
 }
@@ -347,8 +340,8 @@ pub async fn submit_experiment(
         title: Some(title),
         launch,
         resources: ResourceReqs {
-            gpus: args.gpus,
-            gpu_mem_gb: args.gpu_mem_gb,
+            gpus: 0,
+            gpu_mem_gb: 0,
             cpus: 0,
             mem_gb: 0,
         },
@@ -360,7 +353,6 @@ pub async fn submit_experiment(
             &spec,
             agent_id,
             &node.destination,
-            args.force,
             args.request_id.as_deref(),
         )
         .await?;
@@ -484,9 +476,6 @@ pub async fn host_call(
                 prompt: args["prompt"].as_str().unwrap_or_default().to_string(),
                 title: args["title"].as_str().map(str::to_string),
                 agent: args["agent"].as_str().map(str::to_string),
-                gpus: args["gpus"].as_u64().unwrap_or(0) as u32,
-                gpu_mem_gb: args["gpu_mem_gb"].as_u64().unwrap_or(0) as u32,
-                force: args["force"].as_bool().unwrap_or(false),
                 request_id: args["request_id"].as_str().map(str::to_string),
             };
             let record = submit_experiment(app, factory, &submit_args)

@@ -325,8 +325,6 @@ struct SubmitBody {
     destination: String,
     #[serde(default)]
     idempotency_key: Option<String>,
-    #[serde(default)]
-    force: bool,
 }
 
 async fn create_task(
@@ -343,7 +341,6 @@ async fn create_task(
         agent_label: body.agent_label,
         destination: body.destination,
         idempotency_key: header_key.or(body.idempotency_key),
-        force: body.force,
     };
     match state.manager.submit(request).await {
         Ok(outcome) => (

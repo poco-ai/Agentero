@@ -12,11 +12,13 @@ pub mod session;
 #[cfg(unix)]
 pub mod sftp_fs;
 pub mod ssh_config;
+pub mod ssh_options;
 pub mod trash_bridge;
 
 pub use launch::{ensure_remote_vault_skills, materialize_skills_to_work};
 pub use session::{
     parse_remote_handle, RemoteRegistry, RemoteSession, RemoteSessionInfo, LOCAL_SIM_HOST,
 };
+pub use ssh_options::SshOptions;
 
 pub mod commands;

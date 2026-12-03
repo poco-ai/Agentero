@@ -23,6 +23,11 @@ use tokio::sync::Mutex;
 
 /// Request budget for one node API call.
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(20);
+/// Time `ssh -L` gets to bind the local forward and reach the daemon. A cold
+/// spawn takes ~150–400 ms, so the first TCP connect must not race it.
+const TUNNEL_READY_TIMEOUT: Duration = Duration::from_secs(10);
+/// Poll interval while waiting for the forward to accept connections.
+const TUNNEL_READY_POLL: Duration = Duration::from_millis(50);
 
 struct TunnelState {
     /// Local port of the forward (or the node's own port for local-sim).
@@ -78,6 +83,9 @@ impl RemoteNodeClient {
         }
         let local_port = pick_local_port().await?;
         let mut command = tokio::process::Command::new("ssh");
+        for arg in self.session.options.ssh_args() {
+            command.arg(arg);
+        }
         command
             .arg("-N")
             .arg("-L")
@@ -95,11 +103,24 @@ impl RemoteNodeClient {
             .arg(&self.session.destination)
             .stdin(std::process::Stdio::null())
             .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
+            .stderr(std::process::Stdio::piped())
             .kill_on_drop(true);
-        let child = command
+        let mut child = command
             .spawn()
             .map_err(|e| AppError::message(format!("spawn ssh tunnel: {e}")))?;
+        // `ssh` binds the forward asynchronously; hitting the local port first
+        // reads as ECONNREFUSED and used to make every first call fail.
+        if let Err(err) = wait_for_tunnel(&mut child, local_port).await {
+            state.port = 0;
+            return Err(err);
+        }
+        if let Some(mut stderr) = child.stderr.take() {
+            // Keep the pipe drained so a chatty `ssh` never blocks on it.
+            tokio::spawn(async move {
+                let mut buf = [0u8; 1024];
+                while matches!(stderr.read(&mut buf).await, Ok(n) if n > 0) {}
+            });
+        }
         state.child = Some(child);
         state.port = local_port;
         state.token = token;
@@ -154,14 +175,12 @@ impl NodeClient for RemoteNodeClient {
         spec: &TaskSpec,
         agent_label: &str,
         destination: &str,
-        force: bool,
         idempotency_key: Option<&str>,
     ) -> Result<TaskRecord, AppError> {
         let body = json!({
             "spec": spec,
             "agentLabel": agent_label,
             "destination": destination,
-            "force": force,
         });
         let key = idempotency_key.map(str::to_string);
         let value = self
@@ -288,7 +307,7 @@ async fn read_remote_json(session: &RemoteSession, rel: &str) -> Result<Value, A
 }
 
 /// Grab a free loopback port (bind :0, read it, drop). The ssh child binds
-/// the forward immediately after; the small race is local-machine only.
+/// the forward right after; [`wait_for_tunnel`] covers the gap.
 async fn pick_local_port() -> Result<u16, AppError> {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
         .await
@@ -299,6 +318,47 @@ async fn pick_local_port() -> Result<u16, AppError> {
         .port();
     drop(listener);
     Ok(port)
+}
+
+/// Wait until the local forward accepts TCP connections. `ssh -L` binds it a
+/// few hundred ms after spawn; connecting earlier reads as ECONNREFUSED.
+/// Fails fast when `ssh` exits (bad key, refused forward) and includes its
+/// stderr tail.
+async fn wait_for_tunnel(child: &mut tokio::process::Child, port: u16) -> Result<(), AppError> {
+    let deadline = tokio::time::Instant::now() + TUNNEL_READY_TIMEOUT;
+    loop {
+        if let Ok(Some(status)) = child.try_wait() {
+            let mut detail = String::new();
+            if let Some(mut stderr) = child.stderr.take() {
+                let mut text = String::new();
+                let _ = tokio::time::timeout(
+                    Duration::from_millis(300),
+                    stderr.read_to_string(&mut text),
+                )
+                .await;
+                let text = text.trim();
+                if !text.is_empty() {
+                    detail = format!(": {text}");
+                }
+            }
+            return Err(AppError::message(format!(
+                "ssh tunnel exited before it was ready ({status}){detail}"
+            )));
+        }
+        if tokio::net::TcpStream::connect(("127.0.0.1", port))
+            .await
+            .is_ok()
+        {
+            return Ok(());
+        }
+        if tokio::time::Instant::now() >= deadline {
+            return Err(AppError::message(format!(
+                "ssh tunnel did not open 127.0.0.1:{port} within {}s; check the host, key and remote port",
+                TUNNEL_READY_TIMEOUT.as_secs()
+            )));
+        }
+        tokio::time::sleep(TUNNEL_READY_POLL).await;
+    }
 }
 
 /// Minimal HTTP/1.1 JSON request over loopback (same approach as the CLI's

@@ -2,6 +2,7 @@
 
 use super::catalog_mirror::CatalogMirror;
 use super::catalog_snapshot::CatalogSource;
+use super::ssh_options::SshOptions;
 use crate::core::error::AppError;
 use crate::core::fs::{FsCaps, LocalFs, VaultFs};
 use serde::Serialize;
@@ -40,6 +41,8 @@ pub struct RemoteSession {
     pub work_root: PathBuf,
     pub blob_root: PathBuf,
     pub catalog: Mutex<CatalogMirror>,
+    /// Extra SSH parameters from the server wizard (empty = `~/.ssh/config`).
+    pub options: SshOptions,
 }
 
 impl RemoteSession {
@@ -127,6 +130,17 @@ impl RemoteRegistry {
         user: Option<&str>,
         remote_path: &str,
     ) -> Result<RemoteSessionInfo, AppError> {
+        self.connect_with_options(host, user, remote_path, SshOptions::default())
+            .await
+    }
+
+    pub async fn connect_with_options(
+        &self,
+        host: &str,
+        user: Option<&str>,
+        remote_path: &str,
+        options: SshOptions,
+    ) -> Result<RemoteSessionInfo, AppError> {
         let host = host.trim();
         let remote_path = remote_path.trim();
         if host.is_empty() || remote_path.is_empty() {
@@ -156,7 +170,8 @@ impl RemoteRegistry {
                 {
                     use super::sftp_fs::SftpFs;
                     let ssh_destination = format_ssh_destination(host, user);
-                    let sftp = SftpFs::connect(&ssh_destination, remote_path).await?;
+                    let sftp =
+                        SftpFs::connect_with(&ssh_destination, remote_path, &options).await?;
                     let display = format!("{ssh_destination}:{remote_path}");
                     source = CatalogSource::Ssh {
                         destination: ssh_destination.clone(),
@@ -201,6 +216,7 @@ impl RemoteRegistry {
             work_root,
             blob_root,
             catalog: Mutex::new(catalog),
+            options,
         });
 
         let info = session.info();

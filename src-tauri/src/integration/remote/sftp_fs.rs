@@ -1,5 +1,6 @@
 //! SFTP-backed [`VaultFs`] using system OpenSSH (`openssh` + `openssh-sftp-client`).
 
+use super::ssh_options::SshOptions;
 use crate::core::error::AppError;
 use crate::core::fs::{
     join_remote, normalize_rel, FsCaps, FsDirEntry, FsFileMeta, VaultFs, WriteOpts,
@@ -30,6 +31,15 @@ impl SftpFs {
     /// `destination` examples: `host`, `user@host`. Prefer ssh config Host
     /// entries for non-default ports / jump hosts.
     pub async fn connect(destination: &str, remote_root: &str) -> Result<Self, AppError> {
+        Self::connect_with(destination, remote_root, &SshOptions::default()).await
+    }
+
+    /// Connect with explicit port / identity file / jump host.
+    pub async fn connect_with(
+        destination: &str,
+        remote_root: &str,
+        options: &SshOptions,
+    ) -> Result<Self, AppError> {
         let destination = destination.trim();
         if destination.is_empty() {
             return Err(AppError::message("SSH destination is required"));
@@ -39,22 +49,29 @@ impl SftpFs {
             return Err(AppError::message("remote vault path is required"));
         }
 
-        let session = timeout(
-            SSH_CONNECT_TIMEOUT,
-            SessionBuilder::default()
-                .known_hosts_check(KnownHosts::Accept)
-                .connect_timeout(SSH_CONNECT_TIMEOUT)
-                .server_alive_interval(SSH_SERVER_ALIVE_INTERVAL)
-                .connect_mux(destination),
-        )
-        .await
-        .map_err(|_| {
-            AppError::message(format!(
-                "ssh connect timeout after {}s: {destination}",
-                SSH_CONNECT_TIMEOUT.as_secs()
-            ))
-        })?
-        .map_err(|e| AppError::message(format!("ssh connect {destination}: {e}")))?;
+        let mut builder = SessionBuilder::default();
+        builder
+            .known_hosts_check(KnownHosts::Accept)
+            .connect_timeout(SSH_CONNECT_TIMEOUT)
+            .server_alive_interval(SSH_SERVER_ALIVE_INTERVAL);
+        if let Some(port) = options.port {
+            builder.port(port);
+        }
+        if let Some(key) = options.identity_path() {
+            builder.keyfile(key);
+        }
+        if let Some(jump) = &options.proxy_jump {
+            builder.jump_hosts(jump.split(','));
+        }
+        let session = timeout(SSH_CONNECT_TIMEOUT, builder.connect_mux(destination))
+            .await
+            .map_err(|_| {
+                AppError::message(format!(
+                    "ssh connect timeout after {}s: {destination}",
+                    SSH_CONNECT_TIMEOUT.as_secs()
+                ))
+            })?
+            .map_err(|e| AppError::message(format!("ssh connect {destination}: {e}")))?;
 
         let sftp = timeout(
             SSH_CONNECT_TIMEOUT,

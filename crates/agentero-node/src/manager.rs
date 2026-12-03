@@ -44,8 +44,6 @@ pub struct SubmitRequest {
     pub destination: String,
     /// Idempotency key; `None` disables replay detection.
     pub idempotency_key: Option<String>,
-    /// Skip the resource gate (still bounded by duration and cancel).
-    pub force: bool,
 }
 
 /// Result of a submit call.
@@ -182,14 +180,10 @@ impl TaskManager {
             },
         };
 
-        let hold = if request.force {
-            None
-        } else {
-            let snapshot = self.snapshot_cache.fresh(&self.vault).await?;
-            snapshot
-                .gpu_hold_reason(&spec.resources, &self.daemon_user)
-                .map(|reason| (reason, snapshot.summary()))
-        };
+        let snapshot = self.snapshot_cache.fresh(&self.vault).await?;
+        let hold = snapshot
+            .gpu_hold_reason(&spec.resources, &self.daemon_user)
+            .map(|reason| (reason, snapshot.summary()));
 
         match hold {
             Some((reason, payload)) => {
@@ -883,7 +877,6 @@ mod tests {
                 agent_label: "opencode".to_string(),
                 destination: "gpu-lab".to_string(),
                 idempotency_key: key.map(str::to_string),
-                force: false,
             })
             .await
             .unwrap()
@@ -1048,29 +1041,6 @@ mod tests {
             .as_deref()
             .unwrap()
             .contains("spawn failed"));
-    }
-
-    #[tokio::test]
-    async fn force_bypasses_the_resource_gate() {
-        let (manager, _dir) = manager();
-        manager.seed_snapshot(busy_snapshot());
-        let mut gpu_spec = spec("/bin/sh", "echo forced");
-        gpu_spec.resources = ResourceReqs {
-            gpus: 1,
-            ..Default::default()
-        };
-        let record = manager
-            .submit(SubmitRequest {
-                spec: gpu_spec,
-                agent_label: "opencode".to_string(),
-                destination: "gpu-lab".to_string(),
-                idempotency_key: None,
-                force: true,
-            })
-            .await
-            .unwrap()
-            .record;
-        assert_eq!(record.status, TaskStatus::Queued);
     }
 
     #[tokio::test]
