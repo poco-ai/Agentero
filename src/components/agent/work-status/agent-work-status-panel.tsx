@@ -67,6 +67,7 @@ export type AgentWorkStatusPanelProps = {
 	liveUsage: { used: number; size: number } | null;
 	running: boolean;
 	onOpenChildSession?: (childSessionId: string, label: string) => void;
+	className?: string;
 };
 
 function formatPercent(percent: number): string {
@@ -240,6 +241,7 @@ export const AgentWorkStatusPanel = memo(function AgentWorkStatusPanel({
 	liveUsage,
 	running,
 	onOpenChildSession,
+	className,
 }: AgentWorkStatusPanelProps) {
 	const { t } = useTranslation("agent");
 	const lines = useActiveChatLines();
@@ -333,7 +335,7 @@ export const AgentWorkStatusPanel = memo(function AgentWorkStatusPanel({
 		<aside
 			data-agent-work-status
 			aria-label={t("workStatus.title")}
-			className="flex w-80 shrink-0 flex-col py-2 pr-2"
+			className={cn("flex w-80 shrink-0 flex-col py-2 pr-2", className)}
 		>
 			<div className="flex max-h-full min-h-0 flex-col overflow-hidden rounded-[1.25rem] bg-card shadow-overlay ring-1 ring-foreground/[0.07]">
 				<div className="flex items-center justify-between gap-2 border-b border-foreground/[0.06] px-4 pt-3 pb-2.5">

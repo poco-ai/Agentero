@@ -96,6 +96,7 @@ export function AgentWorkspace() {
 	const activeSlotId = useZenStore((s) => s.activeSlotId);
 	const openRows = useZenOpenRows(slots);
 	const apiRef = useRef<DockviewApi | null>(null);
+	const hostRef = useRef<HTMLDivElement>(null);
 	const removingRef = useRef(new Set<string>());
 	/** Split placement for a slot the mirror effect is about to create. */
 	const pendingPlacementRef = useRef(
@@ -135,7 +136,7 @@ export function AgentWorkspace() {
 				id: slot.id,
 				component: COMPONENT_SESSION,
 				title: titles.get(slot.id) ?? t("zen.untitled"),
-				renderer: "always",
+				renderer: "onlyWhenVisible",
 				params: { slotId: slot.id },
 				...(placement && reference
 					? {
@@ -192,7 +193,7 @@ export function AgentWorkspace() {
 					id: slot.id,
 					component: COMPONENT_SESSION,
 					title: titles.get(slot.id) ?? t("zen.untitled"),
-					renderer: "always",
+					renderer: "onlyWhenVisible",
 					params: { slotId: slot.id },
 				});
 			}
@@ -208,6 +209,24 @@ export function AgentWorkspace() {
 				zenStore.getState().removeSlot(panel.id);
 			}),
 		];
+		const host = hostRef.current;
+		if (host) {
+			// Dockview defers its ResizeObserver by a frame, behind the shell rail's animation.
+			const resize = () => {
+				const { width, height } = host.getBoundingClientRect();
+				const w = Math.round(width);
+				const h = Math.round(height);
+				if (w > 0 && h > 0 && (api.width !== w || api.height !== h)) {
+					api.layout(w, h);
+				}
+			};
+			const observer = new ResizeObserver(resize);
+			observer.observe(host);
+			const grid = host.querySelector(".dv-grid-view");
+			if (grid) observer.observe(grid);
+			resize();
+			disposables.push({ dispose: () => observer.disconnect() });
+		}
 		registerAgentDock({
 			closeActive: () => {
 				const panel = api.activePanel;
@@ -281,6 +300,7 @@ export function AgentWorkspace() {
 	return (
 		<div className="relative h-full min-h-0 w-full">
 			<div
+				ref={hostRef}
 				className="agentero-dockview agentero-dock-global h-full min-h-0 w-full"
 				data-agent-workspace
 			>
@@ -289,6 +309,7 @@ export function AgentWorkspace() {
 					theme={agenteroDockTheme}
 					components={components}
 					defaultTabComponent={AgentSessionTab}
+					disableAutoResizing
 					disableFloatingGroups
 					dndStrategy="pointer"
 					dndEdges={{ size: { value: 24, type: "pixels" } }}

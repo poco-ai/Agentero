@@ -2048,6 +2048,37 @@ body.agentero-dockview-dragging * {
 	transform: scale(0.99);
 }
 
+.agent-workspace-panel {
+	container: agent-session / inline-size;
+}
+
+/* Keep the inset continuous; the shell rail owns the only resize animation. */
+.agent-workspace-layout {
+	display: grid;
+	grid-template-columns:
+		min(max(0px, calc((100cqw - 56rem) / 2)), max(0px, calc(100cqw - 71.5rem)))
+		min(56rem, 100cqw)
+		minmax(0, 1fr);
+}
+
+.agent-workspace-chat {
+	grid-column: 2;
+	grid-row: 1;
+}
+
+.agent-workspace-status {
+	grid-column: 3;
+	grid-row: 1;
+	justify-self: end;
+	width: clamp(15rem, calc((100cqw - 56rem) / 2 - 0.5rem), 20rem);
+}
+
+@container agent-session (width < 71.5rem) {
+	.agent-workspace-status {
+		display: none;
+	}
+}
+
 .apple-fade-truncate {
 	overflow: hidden;
 	white-space: nowrap;

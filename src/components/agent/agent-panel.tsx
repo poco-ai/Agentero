@@ -628,9 +628,23 @@ export const AgentPanel = memo(function AgentPanel({
 	);
 	const workStatusEnabled = Boolean(wide || workspace);
 	const { sectionRef: workStatusSectionRef, visible: workStatusVisible } =
-		useWideWorkStatusPanel(workStatusEnabled);
+		useWideWorkStatusPanel(workStatusEnabled, Boolean(workspace));
 	const workStatusCardHidden = useWorkStatusCardHidden();
 	const showWorkStatusRestore = workStatusVisible && workStatusCardHidden;
+	const workStatusPanel =
+		workStatusVisible && !workStatusCardHidden ? (
+			<AgentWorkStatusPanel
+				agentId={selectedAgentId}
+				sessionId={activeTabId === "draft" ? null : activeTabId}
+				providerSessionId={providerSessionId}
+				modelName={selectedModelName}
+				vaultPath={vaultPath}
+				liveUsage={activeUsage ?? null}
+				running={activeTabIsRunning}
+				onOpenChildSession={actions.handleOpenChildSession}
+				className={workspace ? "w-full min-w-0 pt-11" : undefined}
+			/>
+		) : null;
 
 	const workspaceFooterEnd = workspace ? (
 		<div className="flex min-w-0 shrink items-center gap-1">
@@ -663,15 +677,21 @@ export const AgentPanel = memo(function AgentPanel({
 			data-agent-panel
 			className={cn(
 				"relative flex h-full min-h-0 select-none flex-col bg-sidebar",
+				workspace && "agent-workspace-panel",
 				className,
 			)}
 			aria-label={title}
 		>
-			<div className="flex min-h-0 min-w-0 flex-1 justify-center gap-2">
+			<div
+				className={cn(
+					"min-h-0 min-w-0 flex-1",
+					workspace ? "agent-workspace-layout" : "flex justify-center gap-2",
+				)}
+			>
 				<div
 					className={cn(
 						"relative flex h-full min-h-0 w-full min-w-0 flex-col",
-						workspace && "max-w-[min(56rem,calc(100%_-_4rem))]",
+						workspace && "agent-workspace-chat",
 					)}
 				>
 					{workspace ? (
@@ -984,18 +1004,13 @@ export const AgentPanel = memo(function AgentPanel({
 						) : null}
 					</div>
 				</div>
-				{workStatusVisible && !workStatusCardHidden ? (
-					<AgentWorkStatusPanel
-						agentId={selectedAgentId}
-						sessionId={activeTabId === "draft" ? null : activeTabId}
-						providerSessionId={providerSessionId}
-						modelName={selectedModelName}
-						vaultPath={vaultPath}
-						liveUsage={activeUsage ?? null}
-						running={activeTabIsRunning}
-						onOpenChildSession={actions.handleOpenChildSession}
-					/>
-				) : null}
+				{workspace ? (
+					<div className="agent-workspace-status flex min-w-0 justify-end">
+						{workStatusPanel}
+					</div>
+				) : (
+					workStatusPanel
+				)}
 			</div>
 
 			<AgentPermissionDialog
