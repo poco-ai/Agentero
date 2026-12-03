@@ -364,14 +364,22 @@ export function FileTreeDisclosureIcon({
 			<span className={cn("flex items-center justify-center", reveal.hide)}>
 				{icon}
 			</span>
-			<ChevronRightIcon
+			<span
 				className={cn(
-					"pointer-events-none absolute size-4 text-muted-foreground invisible transition-transform duration-100",
+					"absolute inset-0 flex cursor-pointer items-center justify-center rounded-[4px] border border-sidebar-border invisible",
+					"hover:border-sidebar-accent-foreground/40 hover:bg-sidebar-accent-foreground/10",
+					"group-aria-selected:border-sidebar-primary-foreground/40 group-aria-selected:hover:bg-sidebar-primary-foreground/15",
 					reveal.show,
-					isExpanded && "rotate-90",
 				)}
-				aria-hidden
-			/>
+			>
+				<ChevronRightIcon
+					className={cn(
+						"size-3.5 text-muted-foreground transition-transform duration-100",
+						isExpanded && "rotate-90",
+					)}
+					aria-hidden
+				/>
+			</span>
 		</span>
 	);
 }
@@ -390,8 +398,6 @@ export const FileTreeFolderRow = ({
 	icon,
 	className,
 	style,
-	openOnLabel = false,
-	expandOnOpen = false,
 	actions,
 }: {
 	path: string;
@@ -401,8 +407,6 @@ export const FileTreeFolderRow = ({
 	className?: string;
 	/** Content inset; the row background still spans the full container. */
 	style?: CSSProperties;
-	openOnLabel?: boolean;
-	expandOnOpen?: boolean;
 	/** Trailing actions rendered inside the row background. */
 	actions?: ReactNode;
 }) => {
@@ -457,17 +461,15 @@ export const FileTreeFolderRow = ({
 					});
 					return;
 				}
-				// Expand/collapse children in the tree AND notify selection so the
-				// host can open a folder-scoped paper list in the center pane.
-				if (
-					!openOnLabel ||
-					(e.target as HTMLElement).closest("[data-tree-disclosure]")
-				) {
+				// The disclosure button only expands/collapses; it never opens a
+				// panel, so browsing the tree leaves the center pane alone.
+				if ((e.target as HTMLElement).closest("[data-tree-disclosure]")) {
 					togglePath(path);
-					if (openOnLabel) return;
-				} else if (expandOnOpen && !isExpanded) {
-					togglePath(path);
+					return;
 				}
+				// Switching to another folder keeps its disclosure state as it was;
+				// a second click on the already-selected row toggles it.
+				if (isSelected) togglePath(path);
 				onSelectRow?.(path, {
 					meta: false,
 					ctrl: false,

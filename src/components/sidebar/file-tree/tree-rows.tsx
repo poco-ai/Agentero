@@ -295,8 +295,6 @@ export function NodeTreeRow({
 					: {})}
 			>
 				<FileTreeFolderRow
-					openOnLabel={Boolean(project || (rel && lookup.status === "error"))}
-					expandOnOpen={Boolean(project)}
 					path={node.path}
 					style={treeRowIndentStyle(depth)}
 					name={
