@@ -837,16 +837,15 @@
 	z-index: 7;
 	box-sizing: border-box;
 	border-radius: 2px;
-	border: 1px solid var(--pdf-mark-frame-edge);
-	background: var(--pdf-mark-frame-fill);
+	border: 1px solid var(--primary);
+	background: color-mix(in srgb, var(--primary) 6%, transparent);
 	pointer-events: none;
 }
 [data-layout-element].is-selected > .pdf-layout-element-frame {
 	opacity: 1;
 	transition: none;
 	border-width: 2px;
-	border-color: var(--pdf-mark-pinned-edge);
-	background: var(--pdf-mark-pinned-fill);
+	border-color: var(--primary);
 }
 .pdf-layout-element-chip {
 	position: absolute;
@@ -855,13 +854,13 @@
 	max-width: min(16rem, 70%);
 	pointer-events: none;
 	border-radius: 0.375rem;
-	border: 1px solid var(--border);
-	background: color-mix(in oklab, var(--background) 95%, transparent);
+	border: 1px solid var(--primary);
+	background: var(--primary);
 	padding: 0.125rem 0.375rem;
 	text-align: left;
 	font-size: var(--text-caption);
 	line-height: 1rem;
-	color: var(--foreground);
+	color: var(--primary-foreground);
 	box-shadow: var(--shadow-raised);
 }
 [data-layout-element].is-hot > .pdf-layout-element-chip,
@@ -916,7 +915,7 @@
 }
 .pdf-layout-sentence-frames > path {
 	fill: none;
-	stroke: var(--pdf-mark-frame-edge);
+	stroke: var(--primary);
 	stroke-linecap: round;
 	vector-effect: non-scaling-stroke;
 }
@@ -934,6 +933,12 @@
  * so it carries the same themed fill as a drag selection. */
 .pdf-layout-sentence-wash.is-held > span {
 	background: var(--pdf-mark-selection-fill);
+}
+.pdf-layout-sentence-wash[data-element-selection].is-on {
+	opacity: 0.06;
+}
+.pdf-layout-sentence-wash[data-element-selection] > span {
+	background: var(--primary);
 }
 .pdf-live-selection-band[data-source-sentence] {
 	transform: none;
