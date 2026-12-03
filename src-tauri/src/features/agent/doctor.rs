@@ -279,6 +279,111 @@ fn first_output_line(output: &CommandOutput) -> Option<String> {
         .map(|line| line.chars().take(160).collect())
 }
 
+/// Remove ANSI control sequences (CSI, OSC) so captured installer output is
+/// readable, and split `\r`-redrawn progress frames into separate lines.
+fn plain_installer_output(text: &str) -> Vec<String> {
+    let mut cleaned = String::with_capacity(text.len());
+    let mut chars = text.chars().peekable();
+    while let Some(ch) = chars.next() {
+        match ch {
+            '\u{1b}' => match chars.next() {
+                // CSI: ESC [ … final byte in 0x40..=0x7e.
+                Some('[') => {
+                    for next in chars.by_ref() {
+                        if ('\u{40}'..='\u{7e}').contains(&next) {
+                            break;
+                        }
+                    }
+                }
+                // OSC: ESC ] … BEL or ST.
+                Some(']') => {
+                    while let Some(next) = chars.next() {
+                        if next == '\u{7}' {
+                            break;
+                        }
+                        if next == '\u{1b}' && chars.peek() == Some(&'\\') {
+                            chars.next();
+                            break;
+                        }
+                    }
+                }
+                // Two-character escapes (ESC ( B, …).
+                Some(_) => {}
+                None => {}
+            },
+            // Progress redraws reuse one line, so every frame is a real line
+            // for our purposes.
+            '\r' => cleaned.push('\n'),
+            other => cleaned.push(other),
+        }
+    }
+    cleaned
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+        .map(str::to_string)
+        .collect()
+}
+
+/// True for a spinner frame or a redrawn progress bar, which carries no reason.
+fn is_progress_frame(line: &str) -> bool {
+    let text = line.trim();
+    if text.is_empty() {
+        return true;
+    }
+    // Spinner glyphs only: `-`, `\`, `|`, `/`, one per frame.
+    if text.chars().count() <= 4
+        && text
+            .chars()
+            .all(|ch| matches!(ch, '-' | '\\' | '|' | '/' | '+'))
+    {
+        return true;
+    }
+    // Percentage frames: "42%", "  ██████████ 42%", "⠹ 42%".
+    text.ends_with('%')
+        && text
+            .chars()
+            .filter(|ch| ch.is_ascii_alphanumeric())
+            .all(|ch| ch.is_ascii_digit())
+}
+
+/// The line an installer failure should be reported with.
+///
+/// Progress frames come first and the reason comes last (winget and brew both
+/// print the failing step, then their own error), so take the last readable
+/// line instead of the first. Reporting the first line surfaced a spinner frame
+/// such as `-\|/-` and hid the reason a user could act on.
+fn installer_failure_reason(output: &CommandOutput) -> Option<String> {
+    let mut reason = None;
+    for stream in [&output.stdout, &output.stderr] {
+        for line in plain_installer_output(stream) {
+            if is_progress_frame(&line) {
+                continue;
+            }
+            reason = Some(line);
+        }
+    }
+    reason.map(|line| line.chars().take(160).collect())
+}
+
+/// `winget install failed: <reason> (exit 0x8A15…)`.
+///
+/// winget reports HRESULTs as negative exit codes; print them in hexadecimal so
+/// they can be looked up (`0x8A150061` is "already installed", for instance).
+fn install_failure_message(installer: &str, output: &CommandOutput) -> String {
+    let reason = installer_failure_reason(output).unwrap_or_else(|| "no output".to_string());
+    match output.code {
+        Some(code) if code < 0 => {
+            format!(
+                "{installer} install failed: {reason} (exit {:#X})",
+                code as u32
+            )
+        }
+        Some(code) => format!("{installer} install failed: {reason} (exit {code})"),
+        None => format!("{installer} install failed: {reason}"),
+    }
+}
+
 pub(crate) async fn diagnose_tool(
     command: &str,
     environment: &HashMap<String, String>,
@@ -629,6 +734,10 @@ fn node_installer() -> Option<(&'static str, Vec<String>)> {
                 vec![
                     "install".to_string(),
                     NODE_WINGET_PACKAGE.to_string(),
+                    // The package lives in the winget source; naming it keeps a
+                    // broken or account-gated `msstore` source out of the way.
+                    "--source".to_string(),
+                    "winget".to_string(),
                     "--silent".to_string(),
                     "--accept-package-agreements".to_string(),
                     "--accept-source-agreements".to_string(),
@@ -725,26 +834,35 @@ pub async fn install_node(
             return Err(AppError::message("background task cancelled"));
         }
         Ok(CancellableOutcome::Output(output)) if output.success => None,
-        Ok(CancellableOutcome::Output(output)) => Some(format!(
-            "{} install failed: {}",
-            installer,
-            first_output_line(&output).unwrap_or_else(|| "no output".to_string())
-        )),
+        Ok(CancellableOutcome::Output(output)) => Some(install_failure_message(installer, &output)),
         Err(detail) => Some(format!("{installer} install failed: {detail}")),
-    };
-    let outcome = match install_error {
-        Some(_) => NodeInstallOutcome::Failed,
-        None => NodeInstallOutcome::Installed,
     };
 
     refresh_path_from_registry(&mut environment);
 
     let report = diagnose_host_in_env(&environment).await;
     let report_ok = report.node.status == HostToolStatus::Available;
+    // The button promises a usable Node, not a zero exit from the package
+    // manager: winget answers "already installed" with a failure code, and a
+    // Node that exists but was missing from this GUI process's PATH shows up
+    // only after the refresh above. Judge the outcome by the re-probe and keep
+    // the package manager's complaint for the log.
     let error = match install_error {
+        Some(detail) if report_ok => {
+            log::warn!(
+                target: "agentero::agent",
+                "node install reported a failure but node is usable now: {detail}"
+            );
+            None
+        }
         Some(detail) => Some(detail),
         None if !report_ok => Some("node still unavailable after install".to_string()),
         None => None,
+    };
+    let outcome = if error.is_none() {
+        NodeInstallOutcome::Installed
+    } else {
+        NodeInstallOutcome::Failed
     };
     Ok(NodeInstallResult {
         outcome,
@@ -780,6 +898,75 @@ mod tests {
 
         let exe = diagnostic_command(Path::new("hermes.exe"), &["--version"]);
         assert_eq!(exe.as_std().get_program(), "hermes.exe");
+    }
+
+    #[test]
+    fn installer_failure_reports_the_reason_not_the_spinner() {
+        // What a captured winget run looks like: ansi-coloured progress frames
+        // redrawn with `\r`, then the failing step and the reason.
+        let output = output(
+            false,
+            -1978335212,
+            "\u{1b}[?25l-\r\\\r|\r/\r\u{1b}[K   -\r   \\\r   |\r   /\r\r\n\
+             Found Node.js [OpenJS.NodeJS.LTS] Version 22.11.0\r\n\
+             \u{1b}[31mInstaller failed with exit code: 1603\u{1b}[0m\r\n",
+            "",
+        );
+        assert_eq!(
+            installer_failure_reason(&output).as_deref(),
+            Some("Installer failed with exit code: 1603")
+        );
+        assert_eq!(
+            install_failure_message("winget", &output),
+            "winget install failed: Installer failed with exit code: 1603 (exit 0x8A150014)"
+        );
+    }
+
+    #[test]
+    fn installer_failure_falls_back_to_the_exit_code_without_text() {
+        // Spinner frames only: nothing readable, so the HRESULT is the message.
+        let output = output(false, -1978335212, "-\r\\\r|\r/\r", "\u{1b}[K 42%\r");
+        assert_eq!(installer_failure_reason(&output), None);
+        assert_eq!(
+            install_failure_message("winget", &output),
+            "winget install failed: no output (exit 0x8A150014)"
+        );
+    }
+
+    #[test]
+    fn installer_failure_keeps_localized_reasons_and_positive_codes() {
+        let brew = output(
+            false,
+            1,
+            "==> Downloading https://nodejs.org/dist/v22.11.0/node-v22.11.0.tar.xz\r\
+             Error: nodejs: the bottle needs to be installed from source.\r\n",
+            "",
+        );
+        assert_eq!(
+            install_failure_message("brew", &brew),
+            "brew install failed: Error: nodejs: the bottle needs to be installed from source. (exit 1)"
+        );
+
+        let winget = output(
+            false,
+            -1978335135,
+            "已找到已安装的程序包，正在尝试升级…\r\n已安装的程序包不支持升级。\r\n",
+            "",
+        );
+        assert_eq!(
+            installer_failure_reason(&winget).as_deref(),
+            Some("已安装的程序包不支持升级。")
+        );
+    }
+
+    #[test]
+    fn installer_failure_prefers_the_last_line_across_streams() {
+        // winget writes progress to stdout and the real error to stderr.
+        let output = output(false, 1, "Downloading…\r  12%", "error: no network\n");
+        assert_eq!(
+            installer_failure_reason(&output).as_deref(),
+            Some("error: no network")
+        );
     }
 
     #[test]
