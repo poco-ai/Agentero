@@ -89,7 +89,6 @@ export type SessionMetaState = PersistedState & {
 	togglePin: (key: string) => void;
 	setPinned: (key: string, pinned: boolean) => void;
 	moveToFolder: (key: string, folderId: string | null) => void;
-	createFolder: (name: string, vaultPath: string | null) => SessionFolder;
 	renameFolder: (folderId: string, name: string) => void;
 	deleteFolder: (folderId: string) => void;
 	toggleFolderCollapsed: (folderId: string) => void;
@@ -174,10 +173,6 @@ function persist(state: PersistedState): void {
 		showSubagents: state.showSubagents,
 		collapsedGroups: state.collapsedGroups,
 	});
-}
-
-function makeFolderId(): string {
-	return `folder-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
 }
 
 function patchEntry(
@@ -283,21 +278,6 @@ export const sessionMetaStore = createStore<SessionMetaState>((set, get) => {
 					folderId,
 				})),
 			}));
-		},
-
-		createFolder: (name, vaultPath) => {
-			const trimmed = name.trim();
-			const folder: SessionFolder = {
-				id: makeFolderId(),
-				name: trimmed || "New Group",
-				vaultPath: vaultPath ? normalizeVaultKey(vaultPath) : null,
-				collapsed: false,
-				createdAt: Date.now(),
-			};
-			updateAndPersist((s) => ({
-				folders: [...s.folders, folder],
-			}));
-			return folder;
 		},
 
 		renameFolder: (folderId, name) => {

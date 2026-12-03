@@ -411,8 +411,6 @@
 		"groupByProject": "Group by Vault",
 		"groupByTime": "Group by time",
 		"groupByAgent": "Group by Agent",
-		"newFolder": "New group",
-		"folderNamePlaceholder": "Group name…",
 		"moveToFolder": "Move to group",
 		"removeFromFolder": "Remove from group",
 		"time": {

@@ -18,7 +18,6 @@ import {
 	Clock,
 	Folder,
 	FolderOpen,
-	FolderPlus,
 	GitFork,
 	MoreHorizontal,
 	Pencil,
@@ -172,7 +171,6 @@ function SessionMenuItems({
 	onStartRename,
 	onTogglePin,
 	onMoveFolder,
-	onCreateFolderForRow,
 	onArchive,
 	onRestore,
 	onDelete,
@@ -184,7 +182,6 @@ function SessionMenuItems({
 	onStartRename: () => void;
 	onTogglePin: () => void;
 	onMoveFolder: (folderId: string | null) => void;
-	onCreateFolderForRow: () => void;
 	onArchive: () => void;
 	onRestore: () => void;
 	onDelete: () => void;
@@ -219,7 +216,7 @@ function SessionMenuItems({
 				<Pencil className="mr-2 size-3.5" />
 				<span>{t("history.rename")}</span>
 			</Item>
-			{!row.archivedAt ? (
+			{!row.archivedAt && (row.folderId || matchingFolders.length > 0) ? (
 				<>
 					<Sep />
 					<Label className="text-[10px] font-medium text-muted-foreground">
@@ -237,10 +234,6 @@ function SessionMenuItems({
 							<span className="truncate">{folder.name}</span>
 						</Item>
 					))}
-					<Item onSelect={onCreateFolderForRow}>
-						<FolderPlus className="mr-2 size-3.5" />
-						<span>{t("sidebar.newFolder")}</span>
-					</Item>
 				</>
 			) : null}
 			{row.slotId ? (
@@ -285,7 +278,6 @@ function SidebarSessionRowView({
 	onArchive,
 	onRestore,
 	onDelete,
-	onCreateFolder,
 }: {
 	row: SidebarSessionRow;
 	depth?: number;
@@ -299,7 +291,6 @@ function SidebarSessionRowView({
 	onArchive: () => void;
 	onRestore: () => void;
 	onDelete: () => void;
-	onCreateFolder: (vaultPath: string | null, moveKey?: string) => void;
 }) {
 	const { t } = useTranslation("agent");
 	const label = displayHistoryTitle(row.title, "") || t("zen.untitled");
@@ -497,9 +488,6 @@ function SidebarSessionRowView({
 											.getState()
 											.moveToFolder(row.metaKey, folderId)
 									}
-									onCreateFolderForRow={() =>
-										onCreateFolder(row.vaultPath, row.metaKey)
-									}
 									onArchive={onArchive}
 									onRestore={onRestore}
 									onDelete={onDelete}
@@ -525,9 +513,6 @@ function SidebarSessionRowView({
 					onTogglePin={() => sessionMetaStore.getState().togglePin(row.metaKey)}
 					onMoveFolder={(folderId) =>
 						sessionMetaStore.getState().moveToFolder(row.metaKey, folderId)
-					}
-					onCreateFolderForRow={() =>
-						onCreateFolder(row.vaultPath, row.metaKey)
 					}
 					onArchive={onArchive}
 					onRestore={onRestore}
@@ -717,11 +702,6 @@ export function AgentHistorySidebar({ active }: { active: boolean }) {
 
 	const [searchQuery, setSearchQuery] = useState("");
 	const [archiveViewOpen, setArchiveViewOpen] = useState(false);
-	const [creatingFolderForVault, setCreatingFolderForVault] = useState<{
-		vaultPath: string | null;
-		moveKey?: string;
-	} | null>(null);
-	const [newFolderName, setNewFolderName] = useState("");
 	const searchInputRef = useRef<HTMLInputElement>(null);
 
 	// Deduplicated cross-vault project list (active Vault first, followed by recent Vaults).
@@ -1038,28 +1018,6 @@ export function AgentHistorySidebar({ active }: { active: boolean }) {
 		}
 	};
 
-	const startCreateFolder = (vaultPath: string | null, moveKey?: string) => {
-		setNewFolderName("");
-		setCreatingFolderForVault({ vaultPath, moveKey });
-	};
-
-	const commitCreateFolder = () => {
-		if (!creatingFolderForVault) return;
-		const trimmed = newFolderName.trim();
-		if (trimmed) {
-			const folder = sessionMetaStore
-				.getState()
-				.createFolder(trimmed, creatingFolderForVault.vaultPath);
-			if (creatingFolderForVault.moveKey) {
-				sessionMetaStore
-					.getState()
-					.moveToFolder(creatingFolderForVault.moveKey, folder.id);
-			}
-		}
-		setCreatingFolderForVault(null);
-		setNewFolderName("");
-	};
-
 	const renderRowTree = (
 		row: SidebarSessionRow,
 		depth = 0,
@@ -1083,7 +1041,6 @@ export function AgentHistorySidebar({ active }: { active: boolean }) {
 				onArchive={() => archiveRow(row)}
 				onRestore={() => restoreRow(row)}
 				onDelete={() => void deleteRow(row)}
-				onCreateFolder={startCreateFolder}
 			/>
 			{showSubagents && row.children?.length
 				? row.children.map((child) =>
@@ -1205,21 +1162,6 @@ export function AgentHistorySidebar({ active }: { active: boolean }) {
 									<Plus className="size-3.5 shrink-0" aria-hidden />
 									<span className="truncate">{t("zen.newConversation")}</span>
 								</button>
-								<Tooltip>
-									<TooltipTrigger asChild>
-										<button
-											type="button"
-											aria-label={t("sidebar.newFolder")}
-											onClick={() => startCreateFolder(currentVaultPath)}
-											className="apple-press flex size-8 shrink-0 items-center justify-center rounded-xl text-muted-foreground hover:bg-foreground/[0.06] hover:text-foreground"
-										>
-											<FolderPlus className="size-3.5" />
-										</button>
-									</TooltipTrigger>
-									<TooltipContent side="bottom" className="text-xs">
-										{t("sidebar.newFolder")}
-									</TooltipContent>
-								</Tooltip>
 							</div>
 
 							{/* Search + Sliding 3-Way macOS Segmented Control (motion-17) */}
@@ -1300,45 +1242,6 @@ export function AgentHistorySidebar({ active }: { active: boolean }) {
 									})}
 								</div>
 							</div>
-
-							{/* Inline New Folder Creator */}
-							{creatingFolderForVault ? (
-								<div className="content-arrive flex items-center gap-1.5 rounded-xl bg-background/95 px-2.5 py-1.5 shadow-raised ring-1 ring-brand/50">
-									<Folder className="size-3.5 shrink-0 text-brand" />
-									<input
-										ref={(el) => {
-											el?.focus();
-										}}
-										value={newFolderName}
-										onChange={(e) => setNewFolderName(e.target.value)}
-										onKeyDown={(e) => {
-											if (e.key === "Enter") {
-												e.preventDefault();
-												commitCreateFolder();
-											} else if (e.key === "Escape") {
-												e.preventDefault();
-												setCreatingFolderForVault(null);
-											}
-										}}
-										placeholder={t("sidebar.folderNamePlaceholder")}
-										className="h-5 min-w-0 flex-1 bg-transparent text-xs outline-none"
-									/>
-									<button
-										type="button"
-										onClick={commitCreateFolder}
-										className="apple-press rounded-md bg-brand/12 px-2 py-0.5 text-caption font-medium text-brand hover:bg-brand/20"
-									>
-										{t("roles.save")}
-									</button>
-									<button
-										type="button"
-										onClick={() => setCreatingFolderForVault(null)}
-										className="apple-press rounded-md p-0.5 text-muted-foreground hover:text-foreground"
-									>
-										<X className="size-3" />
-									</button>
-								</div>
-							) : null}
 						</div>
 
 						{/* Scrollable Tree / Flat Search Body */}
@@ -1470,14 +1373,6 @@ export function AgentHistorySidebar({ active }: { active: boolean }) {
 																) : null}
 															</button>
 															<div className="flex items-center gap-0.5 opacity-0 transition-opacity duration-100 group-hover:opacity-100">
-																<button
-																	type="button"
-																	aria-label={t("sidebar.newFolder")}
-																	onClick={() => startCreateFolder(vp)}
-																	className="apple-press flex size-5 items-center justify-center rounded-sm hover:bg-background/85"
-																>
-																	<FolderPlus className="size-3" />
-																</button>
 																<button
 																	type="button"
 																	aria-label={t("zen.newConversation")}

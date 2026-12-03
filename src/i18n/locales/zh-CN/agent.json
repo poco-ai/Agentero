@@ -411,8 +411,6 @@
 		"groupByProject": "按知识库分组",
 		"groupByTime": "按时间分组",
 		"groupByAgent": "按 Agent 分组",
-		"newFolder": "新建分组",
-		"folderNamePlaceholder": "分组名称…",
 		"moveToFolder": "移至分组",
 		"removeFromFolder": "移出分组",
 		"time": {
