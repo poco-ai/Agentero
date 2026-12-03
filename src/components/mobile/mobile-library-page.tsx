@@ -1,7 +1,13 @@
 import { BookOpen, ChevronRight } from "lucide-react";
 import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
+import {
+	filterLibraryPapers,
+	type LibraryFilters,
+	libraryFilterOptions,
+} from "@/components/mobile/library-filters";
 import { PaperTitle } from "@/components/paper/paper-title";
+import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/core/utils";
 import type { PaperMetadata } from "@/lib/paper/types";
@@ -12,27 +18,100 @@ export function MobileLibraryPage({
 	selected,
 	onSelect,
 	query,
+	filters,
+	onFiltersChange,
+	onClear,
 }: {
 	papers: PaperMetadata[];
 	loading: boolean;
 	selected: PaperMetadata | null;
 	onSelect: (paper: PaperMetadata) => void;
 	query: string;
+	filters: LibraryFilters;
+	onFiltersChange: (filters: LibraryFilters) => void;
+	onClear: () => void;
 }) {
 	const { t } = useTranslation("mobile");
-	const filtered = useMemo(() => {
-		const normalized = query.trim().toLowerCase();
-		if (!normalized) return papers;
-		return papers.filter((paper) =>
-			`${paper.title} ${paper.authors.join(" ")}`
-				.toLowerCase()
-				.includes(normalized),
-		);
-	}, [papers, query]);
+	const options = useMemo(() => libraryFilterOptions(papers), [papers]);
+	const filtered = useMemo(
+		() => filterLibraryPapers(papers, query, filters),
+		[papers, query, filters],
+	);
+	const isFiltered = Boolean(
+		query.trim() || Object.values(filters).some(Boolean),
+	);
+	const initialLoading = loading && papers.length === 0;
+	const clearButton = (
+		<Button variant="ghost" className="h-11" onClick={onClear}>
+			{t("library.clearFilters")}
+		</Button>
+	);
 	return (
 		<section className="flex h-full min-h-0 select-none flex-col">
+			{!initialLoading && (papers.length > 0 || isFiltered) && (
+				<div className="shrink-0 border-b">
+					{/* Scrolling filter controls must not trigger the app's tab swipe. */}
+					<div
+						className="flex gap-2 overflow-x-auto px-4 py-2 md:px-6"
+						onTouchStart={(event) => event.stopPropagation()}
+					>
+						<FilterSelect
+							label={t("library.folder")}
+							value={filters.folder}
+							options={options.folders.map(([key, label]) => [
+								key,
+								key === "papers"
+									? t("library.rootFolder")
+									: label.replace(/^papers\//i, ""),
+							])}
+							onChange={(folder) => onFiltersChange({ ...filters, folder })}
+						/>
+						<FilterSelect
+							label={t("library.tag")}
+							value={filters.tag}
+							options={options.tags.map((tag) => [tag, tag])}
+							onChange={(tag) => onFiltersChange({ ...filters, tag })}
+						/>
+						<FilterSelect
+							label={t("library.year")}
+							value={filters.year}
+							options={options.years.map((year) => [
+								String(year),
+								String(year),
+							])}
+							onChange={(year) => onFiltersChange({ ...filters, year })}
+						/>
+						<FilterSelect
+							label={t("library.author")}
+							value={filters.author}
+							options={options.authors.map((author) => [author, author])}
+							onChange={(author) => onFiltersChange({ ...filters, author })}
+						/>
+						<FilterSelect
+							label={t("library.readStatus")}
+							value={filters.read}
+							options={[
+								["read", t("library.read")],
+								["unread", t("library.unread")],
+							]}
+							onChange={(value) =>
+								onFiltersChange({
+									...filters,
+									read: value === "read" || value === "unread" ? value : "",
+								})
+							}
+						/>
+					</div>
+					<div className="flex min-h-8 items-center justify-between px-4 text-muted-foreground text-sm md:px-6">
+						<output aria-live="polite">
+							{t("library.resultCount", { count: filtered.length })}
+						</output>
+						{isFiltered && filtered.length > 0 && clearButton}
+					</div>
+				</div>
+			)}
 			<div className="agentero-scroll flex-1">
-				{loading && papers.length === 0 ? (
+				{initialLoading ? (
 					<ul className="divide-y" aria-busy="true">
 						<li className="sr-only" role="status">
 							{t("library.loading")}
@@ -82,13 +161,48 @@ export function MobileLibraryPage({
 							))}
 						</ul>
 						{filtered.length === 0 ? (
-							<div className="grid h-full place-items-center text-muted-foreground text-sm">
-								{t("library.empty")}
+							<div className="flex h-full flex-col items-center justify-center gap-2 p-4 text-center text-muted-foreground text-sm">
+								{isFiltered ? t("library.noMatches") : t("library.empty")}
+								{isFiltered && clearButton}
 							</div>
 						) : null}
 					</>
 				)}
 			</div>
 		</section>
+	);
+}
+
+function FilterSelect({
+	label,
+	value,
+	options,
+	onChange,
+}: {
+	label: string;
+	value: string;
+	options: [string, string][];
+	onChange: (value: string) => void;
+}) {
+	return (
+		<select
+			aria-label={label}
+			value={value}
+			onChange={(event) => onChange(event.target.value)}
+			className={cn(
+				"h-11 max-w-44 shrink-0 truncate rounded-md border bg-background px-2 text-base md:text-sm",
+				value && "border-primary",
+			)}
+		>
+			<option value="">{label}</option>
+			{value && !options.some(([key]) => key === value) && (
+				<option value={value}>{value}</option>
+			)}
+			{options.map(([key, name]) => (
+				<option key={key} value={key}>
+					{name}
+				</option>
+			))}
+		</select>
 	);
 }
