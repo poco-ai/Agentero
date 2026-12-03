@@ -214,7 +214,8 @@
 			"probeProbing": "检测中…",
 			"probeScope": {
 				"campusPage": "已验证校内页面访问",
-				"pdf": "已验证出版商 PDF 访问（{{bytes}} 字节，{{kind}}）"
+				"pdf": "已验证出版商 PDF 访问（{{bytes}} 字节，{{kind}}）",
+				"session": "机构会话有效（未验证 PDF）"
 			},
 			"presetsLabel": "常见院校",
 			"presets": {

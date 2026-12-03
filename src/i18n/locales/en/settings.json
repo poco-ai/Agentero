@@ -214,7 +214,8 @@
 			"probeProbing": "Testing…",
 			"probeScope": {
 				"campusPage": "Campus page access verified",
-				"pdf": "Publisher PDF access verified ({{bytes}} bytes, {{kind}})"
+				"pdf": "Publisher PDF access verified ({{bytes}} bytes, {{kind}})",
+				"session": "Institutional session active (PDF not verified)"
 			},
 			"presetsLabel": "Common institutions",
 			"presets": {

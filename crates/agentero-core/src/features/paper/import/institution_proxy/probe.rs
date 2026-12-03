@@ -3,7 +3,8 @@
 //! direct PDF links and retried (bounded).
 
 use super::carsi::{
-    cookie_for_url, publisher_direct_pdf_targets, publisher_origins_for_doi, publisher_probe_target,
+    cookie_for_url, has_institutional_auth_cookie, publisher_direct_pdf_targets,
+    publisher_origins_for_doi, publisher_probe_target,
 };
 use super::detect::resolve_institution_proxy_kind;
 use super::kind::{institution_proxy, InstitutionProxyConf, InstitutionProxyKind};
@@ -335,6 +336,11 @@ fn is_supplementary(link: &str) -> bool {
 pub enum InstitutionProxyProbeScope {
     CampusPage,
     Pdf,
+    /// A live institutional session was confirmed, but the probe PDF itself was
+    /// not served (the journal may be unsubscribed, or a bot wall blocks the
+    /// bare HTTP client). The session is valid; access to a specific paper is
+    /// not implied.
+    Session,
 }
 
 #[derive(serde::Serialize, specta::Type)]
@@ -441,10 +447,16 @@ async fn probe_campus_page(
 }
 
 /// Verify a CARSI publisher session. Prefer the login WebView's own profile
-/// (SAML sessions are bound to the Chromium TLS stack); fall back to the saved
-/// per-host cookie for headless runs.
+/// (SAML sessions are bound to the Chromium TLS stack and pass the publisher
+/// bot walls that reject bare `reqwest`); fall back to the saved per-host
+/// cookie for headless runs. A live institutional session is reported as
+/// `Session` even when the fixed probe paper is unsubscribed or bot-walled —
+/// only a redirect to login / SSO (or a missing session) means expired.
 async fn probe_carsi(prefix: &str, cookie: &str) -> Result<InstitutionProxyProbe, String> {
     let target = publisher_probe_target(prefix);
+    let host_cookie = cookie_for_url(cookie, target);
+    let has_session = has_institutional_auth_cookie(&host_cookie);
+
     if let Some(result) = browser_pdf_probe(target).await {
         match result {
             Ok(bytes) => {
@@ -454,28 +466,37 @@ async fn probe_carsi(prefix: &str, cookie: &str) -> Result<InstitutionProxyProbe
                     bytes,
                 });
             }
-            Err(e) if e.contains("authentication required") => return Err(e),
+            Err(e) if e.contains("authentication required") => {
+                return Err("authentication required: publisher redirected to login".into());
+            }
             _ => {}
         }
     }
-    let host_cookie = cookie_for_url(cookie, target);
-    if host_cookie.is_empty() {
+    if !has_session {
         return Err(
             "authentication required: sign in via CARSI so the publisher session is active".into(),
         );
     }
-    let (bytes, final_url) = fetch_bytes_checked_with_url(target, &host_cookie).await?;
-    if bytes.len() >= 4 && &bytes[..4] == b"%PDF" {
-        return Ok(InstitutionProxyProbe {
-            scope: InstitutionProxyProbeScope::Pdf,
-            kind: InstitutionProxyKind::Carsi.as_str(),
-            bytes: bytes.len(),
-        });
+    // HTTP fallback: a PDF confirms access, a login redirect means expired.
+    // Anything else with a live session marker (bot wall, unsubscribed journal)
+    // still proves the session itself is valid.
+    if let Ok((bytes, final_url)) = fetch_bytes_checked_with_url(target, &host_cookie).await {
+        if bytes.len() >= 4 && &bytes[..4] == b"%PDF" {
+            return Ok(InstitutionProxyProbe {
+                scope: InstitutionProxyProbeScope::Pdf,
+                kind: InstitutionProxyKind::Carsi.as_str(),
+                bytes: bytes.len(),
+            });
+        }
+        if is_login_url(&final_url) {
+            return Err("authentication required: publisher redirected to login".into());
+        }
     }
-    if is_login_url(&final_url) {
-        return Err("authentication required: publisher redirected to login".into());
-    }
-    Err("response was HTML, not a PDF (institution may not subscribe to this journal)".into())
+    Ok(InstitutionProxyProbe {
+        scope: InstitutionProxyProbeScope::Session,
+        kind: InstitutionProxyKind::Carsi.as_str(),
+        bytes: 0,
+    })
 }
 
 fn matches_campus_page(url: &reqwest::Url, final_url: &str, body: &[u8], marker: &str) -> bool {

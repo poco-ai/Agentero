@@ -3944,7 +3944,14 @@ export type InstitutionProxyProbe = {
 	bytes: number,
 };
 
-export type InstitutionProxyProbeScope = "campusPage" | "pdf";
+export type InstitutionProxyProbeScope = "campusPage" | "pdf" | 
+/**
+ *  A live institutional session was confirmed, but the probe PDF itself was
+ *  not served (the journal may be unsubscribed, or a bot wall blocks the
+ *  bare HTTP client). The session is valid; access to a specific paper is
+ *  not implied.
+ */
+"session";
 
 /**
  *  A parsed explicit Vault-local link. Markdown remains the source of truth; this
