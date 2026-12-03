@@ -1,4 +1,4 @@
 {
-	"syncFailed": "无法同步源码与 PDF。",
-	"noMatch": "未找到对应位置，请编译项目以更新 SyncTeX。"
+	"syncFailed": "源码与 PDF 位置跳转失败。",
+	"noMatch": "未找到对应位置。请重新编译项目，更新 SyncTeX 数据。"
 }

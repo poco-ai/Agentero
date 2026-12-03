@@ -1,36 +1,19 @@
 import { z } from "zod";
+import { chartsSchema } from "@/lib/research-chart/model";
+import { fieldSchema, type TableField } from "@/lib/research-table/field";
 import { safeTableReference } from "@/lib/research-table/markdown";
+
+export type { TableField } from "@/lib/research-table/field";
+export { fieldTypes } from "@/lib/research-table/field";
 
 export const TABLE_SUFFIX = ".table.json";
 export const MAX_TABLE_ROWS = 100_000;
 export const MAX_TABLE_COLUMNS = 100;
 export const MAX_PASTE_CELLS = 100_000;
-export const fieldTypes = [
-	"text",
-	"number",
-	"boolean",
-	"date",
-	"select",
-	"link",
-] as const;
 export type CellValue = string | number | boolean | null;
 const REGISTRY_ID = /^[A-Za-z][A-Za-z0-9]*-\d{4,}$/;
 const REGISTRY_PARTS = /^([A-Za-z][A-Za-z0-9]*)-(\d{4,})$/;
 const timestampSchema = z.iso.datetime();
-const fieldSchema = z
-	.object({
-		id: z
-			.string()
-			.min(1)
-			.refine((id) => !["__proto__", "constructor", "prototype"].includes(id)),
-		name: z.string().trim().min(1).max(120),
-		type: z.enum(fieldTypes),
-		unit: z.string().max(40).default(""),
-		options: z.array(z.string().min(1)).max(200).default([]),
-		target: z.string().optional(),
-		width: z.number().int().min(80).max(480).optional(),
-	})
-	.strict();
 const rowSchema = z
 	.object({
 		id: z.string().min(1),
@@ -64,10 +47,10 @@ const tableSchema = z
 		appliedKeys: z.array(z.string().min(1).max(80)).max(50).optional(),
 		fields: z.array(fieldSchema).min(1).max(MAX_TABLE_COLUMNS),
 		rows: z.array(rowSchema).max(MAX_TABLE_ROWS),
+		charts: chartsSchema.optional(),
 	})
 	.strict();
 export type ResearchTable = z.infer<typeof tableSchema>;
-export type TableField = z.infer<typeof fieldSchema>;
 export type TableRow = z.infer<typeof rowSchema>;
 export type SchemaProblem = {
 	id: string;
@@ -168,6 +151,11 @@ export function parseResearchTable(source: string): ResearchTable {
 		throw new Error("duplicate identity or field name");
 	if (table.schemaPath !== undefined && !safeTableReference(table.schemaPath))
 		throw new Error("invalid table path");
+	if (
+		table.charts &&
+		new Set(table.charts.map((chart) => chart.id)).size !== table.charts.length
+	)
+		throw new Error("duplicate chart id");
 	for (const field of table.fields) assertFieldShape(field);
 	const registryIds: string[] = [];
 	for (const row of table.rows) {

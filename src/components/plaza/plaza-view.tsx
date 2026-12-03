@@ -8,7 +8,6 @@ import { PlazaArxivRecView } from "@/components/plaza/plaza-arxiv-rec-view";
 import { PlazaCcfDeadlinesView } from "@/components/plaza/plaza-ccf-deadlines-view";
 import { PlazaFeedsView } from "@/components/plaza/plaza-feeds-view";
 import { PlazaHuggingFaceView } from "@/components/plaza/plaza-huggingface-view";
-import { PlazaSkillsView } from "@/components/plaza/plaza-skills-view";
 import { PlazaWebFrame } from "@/components/plaza/plaza-web-frame";
 import { EmptyState } from "@/components/ui/empty-state";
 import { plazaSourceForPath, plazaSourceLabel } from "@/lib/plaza";
@@ -22,10 +21,6 @@ export function PlazaView({
 }) {
 	const { t } = useTranslation("sidebar");
 	const source = plazaSourceForPath(path);
-
-	if (source?.panel === "skills") {
-		return <PlazaSkillsView className={className} />;
-	}
 
 	if (source?.panel === "feeds") {
 		return <PlazaFeedsView className={className} />;

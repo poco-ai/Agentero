@@ -176,6 +176,24 @@ export function collectDirectoryRelPaths(
 	return out;
 }
 
+/** Flatten the tree to vault-relative PDF paths (Agent `@` search aliases). */
+export function collectPdfRelPaths(
+	nodes: FileNode[],
+	vaultPath: string | null,
+): string[] {
+	const out: string[] = [];
+	const walk = (list: FileNode[]) => {
+		for (const n of list) {
+			if (n.kind === "directory" && n.children) walk(n.children);
+			else if (n.kind === "file" && /\.pdf$/i.test(n.path)) {
+				out.push(toVaultRelative(vaultPath, n.path));
+			}
+		}
+	};
+	walk(nodes);
+	return out;
+}
+
 /** Vault-relative paper folder path derived from a `.../NOTES.md` absolute path. */
 export function paperRelFromNotes(
 	notesPath: string | null,

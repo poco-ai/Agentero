@@ -21,7 +21,8 @@ When the user names a version and asks to ship it:
 1. Follow `.agents/skills/bump/SKILL.md` for the version change and
    `.agents/skills/commit/SKILL.md` for the dedicated
    `chore(release): bump version to <version>` commit. For a stable release, include
-   the reviewed bilingual changelog entry and its planned date in that commit.
+   the reviewed bilingual changelog entry and its planned date in that commit,
+   written per the `Changelog entry` rules in `.agents/skills/bump/SKILL.md`.
    Stop if unrelated work is present.
 2. Push the release branch, then create and push the annotated tag `v<version>`
    on that version commit. The tag without `v` must match every version field.
@@ -203,7 +204,7 @@ final body and assets have been reviewed.
 
 ## Verify the in-app changelog
 
-The bump commit holds the stable release's planned `releaseDate` and both Markdown summaries in `src/lib/update/changelog.json`. Review those summaries and the full Release body for agreement on the facts. The body keeps the source links and attribution required above.
+The bump commit holds the stable release's planned `releaseDate` and both Markdown summaries in `src/lib/update/changelog.json`; its wording rules live in the `Changelog entry` section of `.agents/skills/bump/SKILL.md`. Review those summaries and the full Release body for agreement on the facts. The body keeps the source links and attribution required above.
 
 Release CI validates the first changelog entry against the tag and uploads the file from that commit unchanged. The desktop build embeds the same source. Before asking for publication approval, download the draft asset and compare it byte for byte with `src/lib/update/changelog.json` at the tag. If it is missing or differs, keep the Release in draft and check the CI run; don't generate a replacement from the Release body or move the tag. Pre-releases neither add a stable history entry nor upload the stable changelog asset.
 

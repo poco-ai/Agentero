@@ -27,12 +27,7 @@ export type SyncScrollMetrics = {
 	scrollWidth: number;
 	clientHeight: number;
 	clientWidth: number;
-	/**
-	 * Client-space top of the scroll container. Panes sit side by side, so the
-	 * same content should land on the same screen height even when one pane has
-	 * extra chrome above it (the paper path bar); without this the mapping can
-	 * only align viewport centers.
-	 */
+	/** Client-space top of the scroll container. */
 	viewportTop?: number;
 };
 
@@ -448,7 +443,7 @@ export function followScrollSyncFrom(docId: string): void {
 }
 
 /**
- * Move the partner so its viewport center lands on the same content point.
+ * Move the partner so its viewport lands on the same content row.
  * Only axes that actually moved are written, so a vertical gesture does not
  * drag a wider pane sideways. `force` (zoom settle, first alignment) writes
  * both axes even when this pane has not moved since it registered.
@@ -623,6 +618,9 @@ export function registerScrollSyncPair(
 ): string {
 	const source = syncKey(sourceDocId);
 	const target = syncKey(targetDocId);
+	for (const [id, pair] of pairs) {
+		if (pair.source === source && pair.target === target) return id;
+	}
 	// Remove any stale pairing that involves either docId so reopening the
 	// translation pane does not accumulate duplicate listeners. Comparing on
 	// the stripped ids also retires pairs left behind by earlier buffer
@@ -681,15 +679,20 @@ export function isScrollSyncFollower(docId: string): boolean {
 	return getScrollSyncPartner(key) === scrollLeader;
 }
 
+export function viewportsOverlapVertically(
+	fromTop: number,
+	fromHeight: number,
+	toTop: number,
+	toHeight: number,
+): boolean {
+	return fromTop < toTop + toHeight && toTop < fromTop + fromHeight;
+}
+
 /**
- * Map scroll position from one viewport onto another in content coordinates.
- *
- * Paired panes render the same document at the same zoom. Vertically the same
- * content should land on the same screen height, so the offset is the panes'
- * client-space top difference (one pane may carry the paper path bar above its
- * viewport). When the tops are unknown, fall back to aiming both viewport
- * centers at the same content point. Horizontally the panes are side by side,
- * so their centers are the shared reference instead of a screen column.
+ * Map scroll position between panes at the same zoom. Side-by-side panes
+ * align content at the same screen height, accounting for pane chrome.
+ * Stacked panes align content at the top of each viewport. Unknown viewport
+ * tops fall back to center alignment, as does the horizontal axis.
  */
 export function mapScrollByContent(
 	from: SyncScrollMetrics,
@@ -699,16 +702,25 @@ export function mapScrollByContent(
 	if (from.clientHeight <= 0 || from.clientWidth <= 0) return null;
 	if (to.scrollHeight <= 0 || to.scrollWidth <= 0) return null;
 	if (to.clientHeight <= 0 || to.clientWidth <= 0) return null;
-	const fromCenterY = from.scrollTop + from.clientHeight / 2;
 	const fromCenterX = from.scrollLeft + from.clientWidth / 2;
 	const toMaxY = Math.max(0, to.scrollHeight - to.clientHeight);
 	const toMaxX = Math.max(0, to.scrollWidth - to.clientWidth);
 	const fromTop = from.viewportTop;
 	const toTop = to.viewportTop;
-	const mappedY =
-		fromTop !== undefined && toTop !== undefined
-			? from.scrollTop + toTop - fromTop
-			: fromCenterY - to.clientHeight / 2;
+	let mappedY = from.scrollTop + (from.clientHeight - to.clientHeight) / 2;
+	if (fromTop !== undefined && toTop !== undefined) {
+		mappedY = from.scrollTop;
+		if (
+			viewportsOverlapVertically(
+				fromTop,
+				from.clientHeight,
+				toTop,
+				to.clientHeight,
+			)
+		) {
+			mappedY += toTop - fromTop;
+		}
+	}
 	return {
 		x: Math.min(Math.max(fromCenterX - to.clientWidth / 2, 0), toMaxX),
 		y: Math.min(Math.max(mappedY, 0), toMaxY),

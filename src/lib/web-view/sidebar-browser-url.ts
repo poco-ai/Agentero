@@ -4,6 +4,20 @@ import { isHtmlPath } from "@/lib/workspace/viewer";
 
 export type SidebarBrowserTarget = { kind: "browser"; url: string | null };
 
+/**
+ * Overlays the native web view must yield to. It is an OS-level child
+ * window, so no DOM z-index can layer above it; a matching overlay hides
+ * the web view until it closes. Dockview's own popovers carry no
+ * `data-slot`, hence the `.dv-context-menu` entry.
+ */
+export const NATIVE_WEBVIEW_OVERLAY_SELECTOR = [
+	'[data-slot="dropdown-menu-content"]',
+	'[data-slot="context-menu-content"]',
+	".dv-context-menu",
+	'[data-slot="dialog-content"]',
+	'[role="alertdialog"]',
+].join(", ");
+
 export function supportsSidebarBrowser(): boolean {
 	return isTauri() && !isMobileApp() && getPlatformOS() !== "other";
 }

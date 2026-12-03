@@ -42,7 +42,6 @@ import { renameWikiHeadingAction } from "@/lib/wiki/actions";
 import {
 	closePlazaTabs,
 	closeTab,
-	closeTranslationTab,
 	compileTexOnManualSave,
 	ensureLibraryTabPresent,
 	handleActivePanelChange,
@@ -50,7 +49,6 @@ import {
 	openFolderLibrary,
 	openTab,
 	openTabNotes,
-	openTranslationTab,
 	persistFile,
 	persistTextFile,
 	rehydrateMisclassifiedPaperTabs,
@@ -58,6 +56,7 @@ import {
 } from "@/lib/workspace/actions";
 import { registerDockHandle } from "@/lib/workspace/dock-registry";
 import { evictPdfBuffers, nextPdfLru } from "@/lib/workspace/pdf-retention";
+import "@/lib/workspace/workspace-pdf-surface";
 import {
 	currentWindowLabel,
 	setDockLayout,
@@ -379,8 +378,6 @@ export function WorkspaceHost() {
 			onHighlightsChange: setTabHighlights,
 			onAsksChange: setTabAsks,
 			onVisualTracesChange: setTabVisualTraces,
-			onOpenTranslationTab: openTranslationTab,
-			onCloseTranslationTab: closeTranslationTab,
 		}),
 		[handleOpenSettings],
 	);

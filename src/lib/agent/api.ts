@@ -103,6 +103,40 @@ export type AcpSessionInfo = {
 	cwd: string;
 	title?: string | null;
 	updatedAt?: string | null;
+	parentSessionId?: string | null;
+};
+
+export type AcpForkSessionResult = {
+	sessionId?: string | null;
+	native: boolean;
+};
+
+export type AgentCost = {
+	amount: number | null;
+	currency: string;
+};
+
+export type AgentTurnTelemetry = {
+	inputTokens?: number | null;
+	outputTokens?: number | null;
+	thoughtTokens?: number | null;
+	cachedReadTokens?: number | null;
+	cachedWriteTokens?: number | null;
+	totalTokens?: number | null;
+	cost?: AgentCost | null;
+	elapsedMs?: number | null;
+	ttftMs?: number | null;
+	toolMs?: number | null;
+	llmMs?: number | null;
+	tokensPerSecond?: number | null;
+	modelId?: string | null;
+};
+
+export type AgentSubagentMeta = {
+	childSessionId?: string | null;
+	agentType?: string | null;
+	description?: string | null;
+	background?: boolean;
 };
 
 export type AcpListSessionsResult = {
@@ -130,6 +164,7 @@ export type AcpHistoryToolCall = {
 	status: string;
 	input?: unknown;
 	output?: unknown;
+	subagent?: AgentSubagentMeta | null;
 };
 
 export type AcpHistoryPart =
@@ -191,6 +226,8 @@ export type AgentResultPayload = {
 	stopReason?: string | null;
 	/** Durable ACP provider session id for the next `session/resume`. */
 	providerSessionId?: string | null;
+	/** Turn-level token, cost, and speed telemetry. */
+	telemetry?: AgentTurnTelemetry | null;
 };
 
 export type CitationTarget = {
@@ -222,6 +259,7 @@ export type AgentToolEvent = {
 	input?: unknown;
 	output?: unknown;
 	full?: boolean;
+	subagent?: AgentSubagentMeta | null;
 };
 
 export type AgentPlanEntry = {
@@ -239,6 +277,7 @@ export type AgentUsageEvent = {
 	sessionId: string;
 	used: number;
 	size: number;
+	cost?: AgentCost | null;
 };
 
 export type AgentSessionInfoEvent = {
@@ -760,6 +799,23 @@ export async function listSessions(request: {
 			),
 		AGENT_CALL_OPTS,
 	)) as AcpListSessionsResult;
+}
+
+/** Fork an ACP session natively when supported by the agent. */
+export async function forkSession(request: {
+	agentId?: string;
+	sessionId: string;
+	vaultPath?: string;
+}): Promise<AcpForkSessionResult> {
+	return (await callApiResult(
+		() =>
+			commands.agentForkSession(
+				request.agentId ?? null,
+				request.sessionId,
+				request.vaultPath ?? null,
+			),
+		AGENT_CALL_OPTS,
+	)) as AcpForkSessionResult;
 }
 
 /**

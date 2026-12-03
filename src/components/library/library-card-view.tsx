@@ -18,6 +18,7 @@ import {
 	useState,
 } from "react";
 import { useTranslation } from "react-i18next";
+import type { LibraryCardDrag } from "@/components/library/hooks/use-library-card-drag";
 import type { LibraryFolder } from "@/components/library/library-folders";
 import { LibraryPaperMenuItems } from "@/components/library/library-row-menu";
 import {
@@ -144,14 +145,16 @@ function PdfThumbnail({
 function FolderArtwork({
 	previews,
 	vaultPath,
+	dropEnabled,
 }: {
 	previews: LibraryFolder["previews"];
 	vaultPath: string | null;
+	dropEnabled: boolean;
 }) {
 	const ref = useRef<HTMLSpanElement>(null);
 	const inView = useInView(ref, { rootMargin: "160px 0px", keepAlive: false });
 	return (
-		<span
+		<div
 			aria-hidden
 			className="pointer-events-none absolute inset-0 text-(--folder-fill) peer-hover/open:text-[color-mix(in_oklab,var(--folder-fill),var(--foreground)_6%)] peer-focus-visible/open:text-[color-mix(in_oklab,var(--folder-fill),var(--foreground)_12%)] motion-safe:transition-colors motion-safe:duration-(--motion-duration-fast)"
 		>
@@ -166,7 +169,7 @@ function FolderArtwork({
 							<span
 								key={`${path}:${revision}`}
 								className={cn(
-									"absolute aspect-[3/4] w-3/4 overflow-hidden rounded-lg bg-card shadow-raised ring-1 ring-border/60 last:[--folder-paper-y:-0.4375rem] motion-safe:transform-[translate(0px,0px)] motion-safe:transition-[transform] motion-safe:duration-320 motion-safe:ease-[cubic-bezier(0.42,0,0.58,1)] motion-safe:group-hover:transform-[translate(var(--folder-paper-x,0px),var(--folder-paper-y,-0.25rem))]",
+									"absolute aspect-[3/4] w-3/4 overflow-hidden rounded-lg bg-card shadow-raised ring-1 ring-border/60 last:[--folder-paper-y:-0.4375rem] motion-safe:transform-[translate(0px,0px)] motion-safe:transition-[transform] motion-safe:duration-320 motion-safe:ease-[cubic-bezier(0.42,0,0.58,1)] motion-safe:group-hover:transform-[translate(var(--folder-paper-x,0px),var(--folder-paper-y,-0.25rem))] motion-safe:group-data-[drop-active]:transform-[translate(var(--folder-paper-x,0px),var(--folder-paper-y,-0.25rem))]",
 									folderStackLayouts[previews.length]?.[index],
 								)}
 							>
@@ -180,13 +183,19 @@ function FolderArtwork({
 						))
 					: null}
 			</span>
+			{dropEnabled ? (
+				<div
+					data-library-folder-preview-slot
+					className="absolute inset-0 overflow-clip rounded-xl"
+				/>
+			) : null}
 			<span
 				className={cn(
 					folderPocketClass,
 					"bg-linear-to-b from-(--folder-pocket-fill)/55 to-(--folder-pocket-fill)/95 to-70% shadow-raised ring-1 ring-border/70 ring-inset [--folder-pocket-fill:color-mix(in_oklab,var(--folder-fill),white_40%)] dark:[--folder-pocket-fill:color-mix(in_oklab,var(--folder-fill),var(--foreground)_6%)]",
 				)}
 			/>
-		</span>
+		</div>
 	);
 }
 
@@ -291,6 +300,7 @@ const PaperCard = memo(function PaperCard({
 	vaultPath,
 	selected,
 	dateFormat,
+	drag,
 	onSelect,
 	onPaperClick,
 }: {
@@ -299,6 +309,7 @@ const PaperCard = memo(function PaperCard({
 	vaultPath: string | null;
 	selected: boolean;
 	dateFormat: Intl.DateTimeFormat;
+	drag?: LibraryCardDrag;
 	onSelect: SelectCard;
 	onPaperClick: (
 		event: MouseEvent<HTMLButtonElement>,
@@ -319,11 +330,18 @@ const PaperCard = memo(function PaperCard({
 			className={cn(
 				cardSurfaceClass,
 				"before:pointer-events-none before:absolute before:-inset-1.5 before:-z-1 before:rounded-2xl data-selected:before:bg-primary/15 motion-safe:before:transition-colors motion-safe:before:duration-(--motion-duration-fast)",
+				drag && "cursor-grab active:cursor-grabbing",
 			)}
 			data-library-card
 			data-selected={selected || undefined}
 			data-library-paper
+			data-library-paper-title={title}
 			data-index={index}
+			draggable={drag ? true : undefined}
+			onDragStart={
+				drag ? (event) => drag.onPaperDragStart(row, event) : undefined
+			}
+			onDragEnd={drag?.onPaperDragEnd}
 		>
 			<button
 				type="button"
@@ -375,6 +393,7 @@ export function LibraryCardView({
 	vaultPath,
 	visible,
 	selectedKeys,
+	drag,
 	onSelect,
 	onNavigateFolder,
 	onRenameFolder,
@@ -386,6 +405,7 @@ export function LibraryCardView({
 	vaultPath: string | null;
 	visible: boolean;
 	selectedKeys: ReadonlySet<string>;
+	drag?: LibraryCardDrag;
 	onSelect: SelectCard;
 	onNavigateFolder?: (path: string) => void;
 	onRenameFolder?: (absPath: string, name: string) => void;
@@ -420,10 +440,11 @@ export function LibraryCardView({
 									key={key}
 									className={cn(
 										cardSurfaceClass,
-										"aspect-square min-h-36 self-start rounded-xl md:aspect-[10/11] [--folder-fill:var(--muted)] [--folder-pocket-height:max(40%,3.5rem)] data-selected:[--folder-fill:color-mix(in_oklab,var(--muted),var(--primary)_16%)]",
+										"aspect-square min-h-36 self-start rounded-xl md:aspect-[10/11] [--folder-fill:var(--muted)] [--folder-pocket-height:3.875rem] data-selected:[--folder-fill:color-mix(in_oklab,var(--muted),var(--primary)_16%)] data-[drop-active]:[--folder-fill:color-mix(in_oklab,var(--muted),var(--primary)_28%)]",
 									)}
 									data-library-card
 									data-selected={selected || undefined}
+									{...drag?.dropTargetProps(path)}
 								>
 									<button
 										type="button"
@@ -436,6 +457,7 @@ export function LibraryCardView({
 									<FolderArtwork
 										previews={previews}
 										vaultPath={localVaultPath}
+										dropEnabled={Boolean(drag)}
 									/>
 									<input
 										type="checkbox"
@@ -558,6 +580,7 @@ export function LibraryCardView({
 								index={index}
 								vaultPath={localVaultPath}
 								selected={selectedKeys.has(paperSelectionKey(row.paper))}
+								drag={drag}
 								onSelect={onSelect}
 								dateFormat={dateFormat}
 								onPaperClick={onPaperClick}

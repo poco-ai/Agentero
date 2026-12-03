@@ -1,7 +1,10 @@
 import {
 	Check,
+	CheckSquare,
 	ChevronDownIcon,
 	CopyIcon,
+	FilePlus2,
+	GitFork,
 	Pencil,
 	Terminal,
 } from "lucide-react";
@@ -76,12 +79,15 @@ import {
 	AnnotationMarkerText,
 	LooseSelectionChips,
 } from "@/components/agent/sent-annotation-chip";
+import { SubagentToolCard } from "@/components/agent/subagent-card";
+import { ConversationToc } from "@/components/agent/zen/conversation-toc";
 import { ZhihuDiscussions } from "@/components/agent/zhihu-discussions";
 import {
 	selectionSurfaceProps,
 	useSelectionSource,
 } from "@/components/selection/selection-surface";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import {
 	Collapsible,
 	CollapsibleContent,
@@ -124,9 +130,14 @@ import {
 	inlineMarkupToPlain,
 	stripInlineTokens,
 } from "@/lib/agent/composer-inline-tokens";
+import {
+	messageSelectionStore,
+	useMessageSelectionStore,
+} from "@/lib/agent/message-selection-store";
 import { stripPromptEnvelopeForDisplay } from "@/lib/agent/prompt-display";
 import { selectionNavigationStore } from "@/lib/agent/selection-navigation-state";
 import { selectionsPromptBlock } from "@/lib/agent/selection-prompt";
+import { formatDurationMs, formatTps } from "@/lib/agent/session-meta-store";
 import { terminalToolData } from "@/lib/agent/terminal-tool";
 import { commands, type PresentedFile } from "@/lib/core/bindings";
 import { errorText } from "@/lib/core/error";
@@ -403,11 +414,44 @@ type RowHandlers = {
 	onAgentLogin?: () => void;
 	onOpenSource?: (source: string) => void;
 	onOpenArtifact?: (file: PresentedFile) => void;
+	onForkFromMessage?: (lineId: string, kind: "user" | "agent") => void;
+	onSaveMessageToNote?: (lineId: string) => void;
+	onEnterSelectMode?: (lineId: string) => void;
+	onOpenChildSession?: (childSessionId: string, label: string) => void;
+	selectionScopeKey?: string;
 	editCompositionProps: {
 		onCompositionStart?: () => void;
 		onCompositionEnd?: () => void;
 	};
 };
+
+/** Narrowly subscribed checkbox gutter so toggling selection never re-renders the whole transcript. */
+function RowSelectionCheckbox({
+	scopeKey,
+	lineId,
+}: {
+	scopeKey?: string;
+	lineId: string;
+}) {
+	const active = useMessageSelectionStore(
+		(s) => Boolean(scopeKey) && s.scopeKey === scopeKey,
+	);
+	const checked = useMessageSelectionStore((s) =>
+		scopeKey && s.scopeKey === scopeKey ? s.selectedIds.has(lineId) : false,
+	);
+	if (!active || !scopeKey) return null;
+	return (
+		<div className="flex shrink-0 items-start pt-1.5 pr-2">
+			<Checkbox
+				checked={checked}
+				onCheckedChange={() =>
+					messageSelectionStore.getState().toggle(scopeKey, lineId)
+				}
+				aria-label="Select message"
+			/>
+		</div>
+	);
+}
 
 /**
  * Copy button with a brief checkmark feedback state. Takes a lazy getter so
@@ -609,69 +653,84 @@ const ChatTranscriptRow = memo(function ChatTranscriptRow({
 				.filter(Boolean)
 				.join("\n\n");
 		return (
-			<Message from="user" className="max-w-[85%]">
-				{/* Visual chips above the text bubble (not inside it). */}
-				{looseVisuals.length > 0 ? (
-					<ChatVisualAnnotations annotations={looseVisuals} />
-				) : null}
-				{/*
-				 * Right-anchored content block. Hover actions float at its
-				 * bottom-left corner, out of layout flow — a hidden action row
-				 * used to add a blank line between the user turn and the reply.
-				 */}
-				<div className="relative ml-auto w-fit max-w-full">
-					{attachedImages.length > 0 ? (
-						<ChatAttachedImages images={attachedImages} />
+			<div className="flex w-full items-start">
+				<RowSelectionCheckbox
+					scopeKey={handlers.selectionScopeKey}
+					lineId={line.id}
+				/>
+				<Message from="user" className="max-w-[85%] flex-1">
+					{/* Visual chips above the text bubble (not inside it). */}
+					{looseVisuals.length > 0 ? (
+						<ChatVisualAnnotations annotations={looseVisuals} />
 					) : null}
-					{/* Free-text only: skip empty bubble when the turn is image/visual-only. */}
-					{chipMarkup || userDisplay || looseSelections.length > 0 ? (
-						<MessageContent
-							className="rounded-2xl px-4 py-2.5"
-							{...selectionSurfaceProps({
-								sourcePath: `Chat ${activeTabId}`,
-								sourceTitle: t("viewer:selection.chatSource"),
-								origin: "chat",
-								surface: "chat",
-								messageId: line.id,
-							})}
-						>
-							{chipMarkup ? (
-								<InlineChipText
-									markup={chipMarkup}
-									visuals={visuals}
-									onOpenPath={onOpenSource}
-								/>
-							) : annotationCards.length > 0 ? (
-								<AnnotationMarkerText
-									text={userDisplay}
-									snapshots={annotationCards}
-								/>
-							) : (
-								<UserMessageResponse className="text-base leading-relaxed">
-									{userDisplay}
-								</UserMessageResponse>
-							)}
-							{looseSelections.length > 0 && annotationCards.length === 0 ? (
-								<LooseSelectionChips selections={looseSelections} />
-							) : null}
-						</MessageContent>
-					) : null}
-					{/* Hovers beside the bubble's bottom-left, outside the box. */}
-					<MessageActions className="absolute right-full bottom-0 mr-1.5 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100">
-						{activeTabIsRunning || !userDisplay ? null : (
-							<MessageAction
-								tooltip={t("edit.action")}
-								label={t("edit.action")}
-								disabled={submitting || switching}
-								onClick={() => handlers.onStartEditing(line.id, userDisplay)}
+					{/*
+					 * Right-anchored content block. Hover actions float at its
+					 * bottom-left corner, out of layout flow — a hidden action row
+					 * used to add a blank line between the user turn and the reply.
+					 */}
+					<div className="relative ml-auto w-fit max-w-full">
+						{attachedImages.length > 0 ? (
+							<ChatAttachedImages images={attachedImages} />
+						) : null}
+						{/* Free-text only: skip empty bubble when the turn is image/visual-only. */}
+						{chipMarkup || userDisplay || looseSelections.length > 0 ? (
+							<MessageContent
+								className="rounded-2xl px-4 py-2.5"
+								{...selectionSurfaceProps({
+									sourcePath: `Chat ${activeTabId}`,
+									sourceTitle: t("viewer:selection.chatSource"),
+									origin: "chat",
+									surface: "chat",
+									messageId: line.id,
+								})}
 							>
-								<Pencil className="size-3.5" />
-							</MessageAction>
-						)}
-						<CopyAction getText={buildCopyPayload} />
-					</MessageActions>
-				</div>
-			</Message>
+								{chipMarkup ? (
+									<InlineChipText
+										markup={chipMarkup}
+										visuals={visuals}
+										onOpenPath={onOpenSource}
+									/>
+								) : annotationCards.length > 0 ? (
+									<AnnotationMarkerText
+										text={userDisplay}
+										snapshots={annotationCards}
+									/>
+								) : (
+									<UserMessageResponse className="text-base leading-relaxed">
+										{userDisplay}
+									</UserMessageResponse>
+								)}
+								{looseSelections.length > 0 && annotationCards.length === 0 ? (
+									<LooseSelectionChips selections={looseSelections} />
+								) : null}
+							</MessageContent>
+						) : null}
+						{/* Hovers beside the bubble's bottom-left, outside the box. */}
+						<MessageActions className="absolute right-full bottom-0 mr-1.5 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100">
+							{activeTabIsRunning || !userDisplay ? null : (
+								<MessageAction
+									tooltip={t("edit.action")}
+									label={t("edit.action")}
+									disabled={submitting || switching}
+									onClick={() => handlers.onStartEditing(line.id, userDisplay)}
+								>
+									<Pencil className="size-3.5" />
+								</MessageAction>
+							)}
+							{handlers.onForkFromMessage && userDisplay ? (
+								<MessageAction
+									tooltip={t("fork.fromUser")}
+									label={t("fork.fromUser")}
+									onClick={() => handlers.onForkFromMessage?.(line.id, "user")}
+								>
+									<GitFork className="size-3.5" />
+								</MessageAction>
+							) : null}
+							<CopyAction getText={buildCopyPayload} />
+						</MessageActions>
+					</div>
+				</Message>
+			</div>
 		);
 	}
 	if (line.kind === "agent") {
@@ -781,6 +840,15 @@ const ChatTranscriptRow = memo(function ChatTranscriptRow({
 			}
 			if (part.type === "tool") {
 				const tool = part.tool;
+				if (tool.subagent) {
+					return (
+						<SubagentToolCard
+							key={partKey}
+							tool={tool}
+							onOpenChildSession={handlers.onOpenChildSession}
+						/>
+					);
+				}
 				const state = toolPartState(tool.status);
 				const parsedQuestions = cachedAskUserQuestions(tool.input);
 				const askRecord = tool.askUser;
@@ -878,105 +946,156 @@ const ChatTranscriptRow = memo(function ChatTranscriptRow({
 			);
 		};
 
-		const nonTextParts = parts.filter(isNonTextPart);
-		const textParts = parts.filter((p) => !isNonTextPart(p));
+		const isSubagentPart = (p: AgentPart) =>
+			p.type === "tool" && Boolean(p.tool.subagent);
+		const nonTextParts = parts.filter(
+			(p) => isNonTextPart(p) && !isSubagentPart(p),
+		);
+		const visibleInlineParts = parts.filter(
+			(p) => !isNonTextPart(p) || isSubagentPart(p),
+		);
 		const groupNonText = !line.streaming && nonTextParts.length > 0;
+		const turnTps = formatTps(line.telemetry?.tokensPerSecond);
+		const turnElapsed = formatDurationMs(line.telemetry?.elapsedMs);
+		const turnMetaLabel = [turnTps, turnElapsed].filter(Boolean).join(" · ");
 
 		return (
-			<div className="flex w-full flex-col gap-3">
-				<Message from="assistant">
-					<MessageContent className="w-full gap-3 text-base leading-relaxed">
-						{groupNonText ? (
-							<>
-								<AgentProcessCollapsible
-									rowKey={rowKey}
-									partOpenState={partOpenState}
-									onPartOpenChange={onPartOpenChange}
-								>
-									{nonTextParts.map((part, index) =>
-										renderAgentPart(part, index, true),
-									)}
-								</AgentProcessCollapsible>
-								{textParts.map((part, index) =>
-									renderAgentPart(part, index, false),
-								)}
-							</>
-						) : isStreaming ? (
-							<>
-								{/* Default view mirrors the old compact stream: one live line
-								    plus answer text. Clicking the line reveals the synchronized
-								    reasoning / plan / tool parts in place; clicking again folds
-								    them back. */}
-								{parts.length === 0 || nonTextParts.length > 0 || phase ? (
-									<StreamingActivityRow
-										parts={parts}
-										streaming={isStreaming}
-										phase={phase}
-										expanded={showLiveProcess}
-										onToggle={
-											nonTextParts.length > 0
-												? () => onPartOpenChange(liveKey, !showLiveProcess)
-												: undefined
-										}
-									/>
-								) : null}
-								{showLiveProcess
-									? parts.map((part, index) =>
-											renderAgentPart(part, index, false),
-										)
-									: parts.map((part, index) =>
-											isNonTextPart(part)
-												? null
-												: renderAgentPart(part, index, false),
+			<div className="flex w-full items-start">
+				<RowSelectionCheckbox
+					scopeKey={handlers.selectionScopeKey}
+					lineId={line.id}
+				/>
+				<div className="flex min-w-0 flex-1 flex-col gap-3">
+					<Message from="assistant">
+						<MessageContent className="w-full gap-3 text-base leading-relaxed">
+							{groupNonText ? (
+								<>
+									<AgentProcessCollapsible
+										rowKey={rowKey}
+										partOpenState={partOpenState}
+										onPartOpenChange={onPartOpenChange}
+									>
+										{nonTextParts.map((part, index) =>
+											renderAgentPart(part, index, true),
 										)}
-							</>
-						) : (
-							parts.map((part, index) => renderAgentPart(part, index, false))
-						)}
-					</MessageContent>
-					{!line.streaming &&
-						line.artifacts?.map((file) => (
-							<button
-								key={file.path}
-								type="button"
-								className="block rounded-md border px-3 py-2 text-left text-sm hover:bg-muted"
-								title={file.path}
-								onClick={() => {
-									if (handlers.onOpenArtifact) {
-										handlers.onOpenArtifact(file);
-										return;
-									}
-									void commands
-										.workspaceOpenSource(file.vault, file.path)
-										.then((result) => {
-											if (result.status === "error")
-												notifyError(errorText(result.error));
-										})
-										.catch((error) => notifyError(errorText(error)));
-								}}
-							>
-								{file.title || file.path}
-							</button>
-						))}
-					{!line.streaming && line.promptOnly ? (
-						<p className="px-1 text-xs text-muted-foreground">
-							{t("promptOnlySources")}
-						</p>
-					) : null}
-					{!line.streaming && line.sources?.length ? (
-						<div className="px-1">
-							<ContextSourceLinks
-								sources={line.sources}
-								onOpenSource={onOpenSource}
-							/>
-						</div>
-					) : null}
-					{!line.streaming && hasAgentText ? (
-						<MessageActions className="-mt-1 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100">
-							<CopyAction getText={() => agentTextFromParts(parts)} />
-						</MessageActions>
-					) : null}
-				</Message>
+									</AgentProcessCollapsible>
+									{visibleInlineParts.map((part, index) =>
+										renderAgentPart(part, index, false),
+									)}
+								</>
+							) : isStreaming ? (
+								<>
+									{/* Default view mirrors the old compact stream: one live line
+									    plus answer text. Clicking the line reveals the synchronized
+									    reasoning / plan / tool parts in place; clicking again folds
+									    them back. */}
+									{parts.length === 0 || nonTextParts.length > 0 || phase ? (
+										<StreamingActivityRow
+											parts={parts}
+											streaming={isStreaming}
+											phase={phase}
+											expanded={showLiveProcess}
+											onToggle={
+												nonTextParts.length > 0
+													? () => onPartOpenChange(liveKey, !showLiveProcess)
+													: undefined
+											}
+										/>
+									) : null}
+									{showLiveProcess
+										? parts.map((part, index) =>
+												renderAgentPart(part, index, false),
+											)
+										: parts.map((part, index) =>
+												isNonTextPart(part) && !isSubagentPart(part)
+													? null
+													: renderAgentPart(part, index, false),
+											)}
+								</>
+							) : (
+								parts.map((part, index) => renderAgentPart(part, index, false))
+							)}
+						</MessageContent>
+						{!line.streaming &&
+							line.artifacts?.map((file) => (
+								<button
+									key={file.path}
+									type="button"
+									className="block rounded-md border px-3 py-2 text-left text-sm hover:bg-muted"
+									title={file.path}
+									onClick={() => {
+										if (handlers.onOpenArtifact) {
+											handlers.onOpenArtifact(file);
+											return;
+										}
+										void commands
+											.workspaceOpenSource(file.vault, file.path)
+											.then((result) => {
+												if (result.status === "error")
+													notifyError(errorText(result.error));
+											})
+											.catch((error) => notifyError(errorText(error)));
+									}}
+								>
+									{file.title || file.path}
+								</button>
+							))}
+						{!line.streaming && line.promptOnly ? (
+							<p className="px-1 text-xs text-muted-foreground">
+								{t("promptOnlySources")}
+							</p>
+						) : null}
+						{!line.streaming && line.sources?.length ? (
+							<div className="px-1">
+								<ContextSourceLinks
+									sources={line.sources}
+									onOpenSource={onOpenSource}
+								/>
+							</div>
+						) : null}
+						{!line.streaming && hasAgentText ? (
+							<div className="-mt-1 flex items-center gap-2 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100">
+								<MessageActions>
+									<CopyAction getText={() => agentTextFromParts(parts)} />
+									{handlers.onForkFromMessage ? (
+										<MessageAction
+											tooltip={t("fork.fromAssistant")}
+											label={t("fork.fromAssistant")}
+											onClick={() =>
+												handlers.onForkFromMessage?.(line.id, "agent")
+											}
+										>
+											<GitFork className="size-3.5" />
+										</MessageAction>
+									) : null}
+									{handlers.onSaveMessageToNote ? (
+										<MessageAction
+											tooltip={t("saveNote.messageAction")}
+											label={t("saveNote.messageAction")}
+											onClick={() => handlers.onSaveMessageToNote?.(line.id)}
+										>
+											<FilePlus2 className="size-3.5" />
+										</MessageAction>
+									) : null}
+									{handlers.onEnterSelectMode ? (
+										<MessageAction
+											tooltip={t("selection.selectMessages")}
+											label={t("selection.selectMessages")}
+											onClick={() => handlers.onEnterSelectMode?.(line.id)}
+										>
+											<CheckSquare className="size-3.5" />
+										</MessageAction>
+									) : null}
+								</MessageActions>
+								{turnMetaLabel ? (
+									<span className="text-[11px] tabular-nums text-muted-foreground/75">
+										{turnMetaLabel}
+									</span>
+								) : null}
+							</div>
+						) : null}
+					</Message>
+				</div>
 			</div>
 		);
 	}
@@ -1036,6 +1155,7 @@ function TranscriptBody({
 	partOpenState,
 	onPartOpenChange,
 	forceVirtualize,
+	wide,
 	phase,
 }: {
 	lines: ChatLine[];
@@ -1050,6 +1170,7 @@ function TranscriptBody({
 	partOpenState: Record<string, boolean>;
 	onPartOpenChange: (key: string, open: boolean) => void;
 	forceVirtualize?: boolean;
+	wide?: boolean;
 	/** Loading phase, forwarded only to the last streaming agent row. */
 	phase?: AgentPhaseState | null;
 }) {
@@ -1128,41 +1249,61 @@ function TranscriptBody({
 
 	if (!virtualized) {
 		return (
-			<MessageScrollerContent className="w-full min-h-0">
-				{lines.map((line) => (
-					<MessageScrollerItem
-						key={transcriptLineKey(line, activeTabId)}
-						messageId={transcriptLineKey(line, activeTabId)}
-						className="[content-visibility:visible]"
-					>
-						{renderRow(line)}
-					</MessageScrollerItem>
-				))}
-			</MessageScrollerContent>
+			<>
+				{wide && (
+					<ConversationToc
+						lines={lines}
+						virtualized={false}
+						rowVirtualizer={rowVirtualizer}
+					/>
+				)}
+				<MessageScrollerContent className="w-full min-h-0">
+					{lines.map((line, index) => (
+						<MessageScrollerItem
+							data-toc-row={index}
+							key={transcriptLineKey(line, activeTabId)}
+							messageId={transcriptLineKey(line, activeTabId)}
+							className="[content-visibility:visible]"
+						>
+							{renderRow(line)}
+						</MessageScrollerItem>
+					))}
+				</MessageScrollerContent>
+			</>
 		);
 	}
 
 	return (
-		<MessageScrollerContent className="min-h-0 gap-0">
-			<MessageScrollerItem
-				messageId={`virtual:${activeTabId}`}
-				className="relative w-full [content-visibility:visible] [contain-intrinsic-size:none]"
-				style={{ height: rowVirtualizer.getTotalSize() }}
-			>
-				{rowVirtualizer.getVirtualItems().map((virtualRow) => (
-					// pb-8 replaces the flex gap-8 spacing (absolute rows have no gap).
-					<div
-						key={virtualRow.key}
-						className="absolute top-0 left-0 w-full pb-6"
-						style={{ transform: `translateY(${virtualRow.start}px)` }}
-						ref={rowVirtualizer.measureElement}
-						data-index={virtualRow.index}
-					>
-						{renderRow(lines[virtualRow.index])}
-					</div>
-				))}
-			</MessageScrollerItem>
-		</MessageScrollerContent>
+		<>
+			{wide && (
+				<ConversationToc
+					lines={lines}
+					virtualized
+					rowVirtualizer={rowVirtualizer}
+				/>
+			)}
+			<MessageScrollerContent className="min-h-0 gap-0">
+				<MessageScrollerItem
+					messageId={`virtual:${activeTabId}`}
+					className="relative w-full [content-visibility:visible] [contain-intrinsic-size:none]"
+					style={{ height: rowVirtualizer.getTotalSize() }}
+				>
+					{rowVirtualizer.getVirtualItems().map((virtualRow) => (
+						// pb-8 replaces the flex gap-8 spacing (absolute rows have no gap).
+						<div
+							key={virtualRow.key}
+							className="absolute top-0 left-0 w-full pb-6"
+							style={{ transform: `translateY(${virtualRow.start}px)` }}
+							ref={rowVirtualizer.measureElement}
+							data-index={virtualRow.index}
+							data-toc-row={virtualRow.index}
+						>
+							{renderRow(lines[virtualRow.index])}
+						</div>
+					))}
+				</MessageScrollerItem>
+			</MessageScrollerContent>
+		</>
 	);
 }
 
@@ -1194,6 +1335,11 @@ export const ChatTranscript = memo(function ChatTranscript({
 	onAgentLogin,
 	onOpenSource,
 	onOpenArtifact,
+	onForkFromMessage,
+	onSaveMessageToNote,
+	onEnterSelectMode,
+	onOpenChildSession,
+	selectionScopeKey,
 	agentTemplate = null,
 	paper = null,
 	phase = null,
@@ -1228,6 +1374,11 @@ export const ChatTranscript = memo(function ChatTranscript({
 	/** Open a vault path / paper (or external URL) from Sources / inline citation. */
 	onOpenSource?: (source: string) => void;
 	onOpenArtifact?: (file: PresentedFile) => void;
+	onForkFromMessage?: (lineId: string, kind: "user" | "agent") => void;
+	onSaveMessageToNote?: (lineId: string) => void;
+	onEnterSelectMode?: (lineId: string) => void;
+	onOpenChildSession?: (childSessionId: string, label: string) => void;
+	selectionScopeKey?: string;
 	/** Active agent template — chat-only built-ins (Zhihu) get a bespoke empty state. */
 	agentTemplate?: string | null;
 	/** Focused paper metadata, used by the Zhihu empty-state discussion cards. */
@@ -1280,6 +1431,11 @@ export const ChatTranscript = memo(function ChatTranscript({
 		onAgentLogin,
 		onOpenSource,
 		onOpenArtifact,
+		onForkFromMessage,
+		onSaveMessageToNote,
+		onEnterSelectMode,
+		onOpenChildSession,
+		selectionScopeKey,
 		editCompositionProps,
 	});
 	latestHandlersRef.current = {
@@ -1292,10 +1448,19 @@ export const ChatTranscript = memo(function ChatTranscript({
 		onAgentLogin,
 		onOpenSource,
 		onOpenArtifact,
+		onForkFromMessage,
+		onSaveMessageToNote,
+		onEnterSelectMode,
+		onOpenChildSession,
+		selectionScopeKey,
 		editCompositionProps,
 	};
 	const hasOpenSource = Boolean(onOpenSource);
 	const hasOpenArtifact = Boolean(onOpenArtifact);
+	const hasForkFromMessage = Boolean(onForkFromMessage);
+	const hasSaveMessageToNote = Boolean(onSaveMessageToNote);
+	const hasEnterSelectMode = Boolean(onEnterSelectMode);
+	const hasOpenChildSession = Boolean(onOpenChildSession);
 	const writing = useStore(workspaceStore, (state) => {
 		const tab = state.tabs.find((tab) => tab.id === state.activeTabId);
 		return Boolean(tab && (tab.texRoot || isTexPath(tab.path)));
@@ -1324,6 +1489,24 @@ export const ChatTranscript = memo(function ChatTranscript({
 			onOpenArtifact: hasOpenArtifact
 				? (file) => latestHandlersRef.current.onOpenArtifact?.(file)
 				: undefined,
+			onForkFromMessage: hasForkFromMessage
+				? (lineId, kind) =>
+						latestHandlersRef.current.onForkFromMessage?.(lineId, kind)
+				: undefined,
+			onSaveMessageToNote: hasSaveMessageToNote
+				? (lineId) => latestHandlersRef.current.onSaveMessageToNote?.(lineId)
+				: undefined,
+			onEnterSelectMode: hasEnterSelectMode
+				? (lineId) => latestHandlersRef.current.onEnterSelectMode?.(lineId)
+				: undefined,
+			onOpenChildSession: hasOpenChildSession
+				? (childSessionId, label) =>
+						latestHandlersRef.current.onOpenChildSession?.(
+							childSessionId,
+							label,
+						)
+				: undefined,
+			selectionScopeKey,
 			editCompositionProps: {
 				onCompositionStart: () =>
 					latestHandlersRef.current.editCompositionProps.onCompositionStart?.(),
@@ -1331,7 +1514,16 @@ export const ChatTranscript = memo(function ChatTranscript({
 					latestHandlersRef.current.editCompositionProps.onCompositionEnd?.(),
 			},
 		}),
-		[hasOpenArtifact, hasOpenSource, onAgentLogin],
+		[
+			hasEnterSelectMode,
+			hasForkFromMessage,
+			hasOpenArtifact,
+			hasOpenChildSession,
+			hasOpenSource,
+			hasSaveMessageToNote,
+			onAgentLogin,
+			selectionScopeKey,
+		],
 	);
 
 	return (
@@ -1424,6 +1616,7 @@ export const ChatTranscript = memo(function ChatTranscript({
 						partOpenState={partOpenState}
 						onPartOpenChange={handlePartOpenChange}
 						forceVirtualize={forceVirtualize}
+						wide={wide}
 						phase={phase}
 					/>
 				)}

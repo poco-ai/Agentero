@@ -49,7 +49,7 @@ pub fn resolve_vault(globals: &GlobalOpts) -> Result<PathBuf, CliError> {
     }
 
     // 2. AGENTERO_VAULT
-    if let Ok(env) = std::env::var("AGENTERO_VAULT") {
+    if let Ok(env) = std::env::var(agentero_core::features::context::VAULT_ENV) {
         let t = env.trim();
         if !t.is_empty() {
             let p = PathBuf::from(t);

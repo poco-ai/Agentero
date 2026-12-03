@@ -6,6 +6,7 @@
  * import components — see .dependency-cruiser.cjs).
  */
 
+import type { PdfComparisonDirection } from "@/lib/workspace/pdf-comparison-layout";
 import { setActiveTabId } from "@/lib/workspace/store";
 import type {
 	DocTab,
@@ -38,6 +39,8 @@ export type DockHandle = {
 	snapshotLayout: () => unknown | null;
 	/** Add a panel as a right split and rebalance visible grid columns. */
 	splitPanelRight: (tab: DocTab, referencePanelId: string | null) => void;
+	/** Settled width of the group holding `panelId`. */
+	panelColumnWidth: (panelId: string) => number | null;
 	/** Replace a panel id after a filesystem move while preserving its group. */
 	remapPanel: (previousPanelId: string, tab: DocTab) => void;
 	/** Cycle active panel by dockview `api.panels` order (wraps). */
@@ -73,6 +76,14 @@ export type DockHandle = {
 	/** Remember / restore the shared two-column PDF / Notes proportion. */
 	rememberNotesSplitWidth: (paperId: string, notesId: string) => void;
 	restoreNotesSplitWidth: (paperId: string, notesId: string) => void;
+	/**
+	 * Panel already filling the comparison column/row beside `sourcePanelId`
+	 * (another paper's translation), or null when none matches.
+	 */
+	translationCompanionAnchor: (
+		sourcePanelId: string,
+		direction: PdfComparisonDirection,
+	) => string | null;
 	/**
 	 * Anchors of the standard two-column reading layout, or null when the dock
 	 * is not exactly two side-by-side columns.

@@ -7,6 +7,7 @@
 import type { TFunction } from "i18next";
 import { type RefObject, useCallback, useMemo, useRef } from "react";
 import type { UseAgentPanelArgs } from "@/components/agent/types";
+import { useVaultStore } from "@/hooks/use-app-stores";
 import type {
 	ChatSessionHistoryItem,
 	PendingSessionEvent,
@@ -19,6 +20,7 @@ import {
 	paperContextRoot,
 	toPathSet,
 } from "@/lib/agent/context-path-icon";
+import { paperPdfSearchAliases } from "@/lib/agent/mention";
 import type { ThinkTagParser } from "@/lib/agent/stream-parse";
 import { isZenVirtualPath } from "@/lib/agent/zen-path";
 import type { PaperMetadata } from "@/lib/paper";
@@ -138,6 +140,7 @@ export function useAgentPanelContext({
 		() => toPathSet(vaultPaperPaths),
 		[vaultPaperPaths],
 	);
+	const vaultPdfPaths = useVaultStore((state) => state.vaultPdfPaths);
 
 	/** Label options shared by chips and @ menu (matches file-tree settings). */
 	const pathLabelOptions = useMemo(
@@ -157,12 +160,22 @@ export function useAgentPanelContext({
 	/** Searchable labels for @ filter (paper titles, not only folder names). */
 	const mentionLabelsByPath = useMemo(() => {
 		const map = new Map<string, string>();
+		const pdfAliases = paperPdfSearchAliases({
+			paperPaths: vaultPaperPaths,
+			pdfPaths: vaultPdfPaths,
+		});
 		for (const p of vaultPaperPaths) {
 			const label = contextPathLabel(p, pathLabelOptions);
-			if (label && label !== p) map.set(normalizeContextPath(p), label);
+			const searchable = [
+				label && label !== p ? label : "",
+				pdfAliases.get(normalizeContextPath(p)) ?? "",
+			]
+				.filter(Boolean)
+				.join(" ");
+			if (searchable) map.set(normalizeContextPath(p), searchable);
 		}
 		return map;
-	}, [pathLabelOptions, vaultPaperPaths]);
+	}, [pathLabelOptions, vaultPaperPaths, vaultPdfPaths]);
 
 	const activeConversationRef = useRef<string | null>(null);
 	const activeTabRef = useRef("draft");

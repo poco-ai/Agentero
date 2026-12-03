@@ -12,7 +12,6 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { errorText } from "@/lib/core/error";
 import { initLogger, logger } from "@/lib/core/logger";
 import { notifyError, notifyReminder } from "@/lib/core/notify";
-import { initPaintOptimizations } from "@/lib/core/paint-perf";
 import { perfActive, perfEmit } from "@/lib/core/perf";
 import { initAutoHideScrollbars } from "@/lib/core/scrollbars";
 import { isMobileApp, isTauri } from "@/lib/core/tauri";
@@ -117,7 +116,6 @@ async function boot() {
 		applyLocale(s.locale);
 	});
 	initAutoHideScrollbars();
-	initPaintOptimizations();
 	applyLocale(initialSettings.locale);
 	bootStage("i18n");
 

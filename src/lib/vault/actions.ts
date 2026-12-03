@@ -35,6 +35,7 @@ import { isZoteroDataDir } from "@/lib/paper/import/zotero-migrate";
 import {
 	bumpTrashReloadSignal,
 	refreshLibrary,
+	setLastTrashBatch,
 	setLibraryQuery,
 	setLibraryScopePath,
 } from "@/lib/paper/library-store";
@@ -513,7 +514,8 @@ export async function trashPathsAndNotify(absPaths: string[]): Promise<void> {
 		const rels = valid
 			.map((p) => vaultRelativePath(vaultPath, p))
 			.filter((r): r is string => Boolean(r));
-		await trashPaths(vaultPath, rels);
+		const trashed = await trashPaths(vaultPath, rels);
+		setLastTrashBatch({ vaultPath, batchId: trashed.batchId });
 		if (forgetPlan.paperKeys.length > 0 || forgetPlan.pdfSha256s.length > 0) {
 			await forgetPaperReflowCache(
 				forgetPlan.paperKeys,
@@ -602,15 +604,16 @@ export async function emptyTrash(): Promise<void> {
 export async function movePathsTo(
 	rawPaths: string[],
 	destParentRel: string,
-): Promise<void> {
+): Promise<MovedPathPair[]> {
 	const vaultPath = getVaultPath();
-	if (!vaultPath) return;
+	if (!vaultPath) return [];
 	const paths = rawPaths.filter(
 		(p) => !isLibraryVirtualPath(p) && !isTrashVirtualPath(p),
 	);
-	if (paths.length === 0) return;
+	if (paths.length === 0) return [];
 	setVaultBusy(true);
 	let failed = 0;
+	const moved: MovedPathPair[] = [];
 	try {
 		for (const path of paths) {
 			const rel = vaultRelativePath(vaultPath, path);
@@ -642,6 +645,7 @@ export async function movePathsTo(
 					result.newRel,
 					result.linkUpdate,
 				);
+				moved.push({ from: path, to: toAbs });
 			} catch {
 				trackInternalRenamePaths(pendingEventPaths, Date.now() + 2000);
 				failed++;
@@ -654,10 +658,12 @@ export async function movePathsTo(
 				i18n.t("sidebar:fileTree.movedWithErrors", { count: failed }),
 			);
 		}
+		return moved;
 	} catch (e) {
 		notifyError(
 			e instanceof Error ? e.message : i18n.t("sidebar:fileTree.moveFailed"),
 		);
+		return moved;
 	} finally {
 		setVaultBusy(false);
 	}
@@ -946,32 +952,32 @@ export async function pasteCutPaths(
 export async function dropMovePaths(
 	rawPaths: string[],
 	targetPath: string | null | undefined,
-): Promise<void> {
+): Promise<MovedPathPair[]> {
 	const vaultPath = getVaultPath();
 	if (!vaultPath) {
 		notifyError(i18n.t("sidebar:fileTree.needsVault"));
-		return;
+		return [];
 	}
 	if (!isTauri()) {
 		notifyError(i18n.t("sidebar:fileTree.moveDesktopOnly"));
-		return;
+		return [];
 	}
 	if (isRemoteVaultHandle(vaultPath)) {
 		notifyWarning(i18n.t("sidebar:fileTree.remoteCutPasteDisabled"));
-		return;
+		return [];
 	}
 
 	const { tree } = vaultStore.getState();
 	const dest = resolvePasteDestination(vaultPath, tree, targetPath);
 	if (!dest) {
 		notifyError(i18n.t("sidebar:fileTree.pasteNeedsSelection"));
-		return;
+		return [];
 	}
 
 	setVaultBusy(true);
 
 	try {
-		const { failed, blocked } = await movePathsToDestination(
+		const { failed, blocked, moved } = await movePathsToDestination(
 			vaultPath,
 			rawPaths,
 			dest,
@@ -988,10 +994,12 @@ export async function dropMovePaths(
 				}),
 			);
 		}
+		return moved;
 	} catch (e) {
 		notifyError(
 			e instanceof Error ? e.message : i18n.t("sidebar:fileTree.moveFailed"),
 		);
+		return [];
 	} finally {
 		setVaultBusy(false);
 	}

@@ -45,10 +45,10 @@
 	}
 }
 
-/* Citation jump attention flash: hold, then fade out (~CITATION_FOCUS_FLASH_MS). */
+/* Jump attention flash: hold ~1.3s, then fade out (~CITATION_FOCUS_FLASH_MS). */
 @keyframes citation-focus-flash {
 	0%,
-	55% {
+	72% {
 		opacity: 1;
 	}
 	100% {
@@ -57,7 +57,28 @@
 }
 
 .citation-focus-flash {
-	animation: citation-focus-flash 1.6s ease-out forwards;
+	animation: citation-focus-flash 1.8s ease-out forwards;
+}
+
+/* Reader interaction cut the flash short (~LAYOUT_FLASH_DISMISS_MS). */
+@keyframes citation-focus-flash-out {
+	from {
+		opacity: 1;
+	}
+	to {
+		opacity: 0;
+	}
+}
+
+.citation-focus-flash-out {
+	animation: citation-focus-flash-out 0.18s ease-out forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.citation-focus-flash,
+	.citation-focus-flash-out {
+		animation: none;
+	}
 }
 
 /* Settings search jump: hold the row highlight, then fade out (~1.5s). */
@@ -994,26 +1015,27 @@
 	box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.5);
 }
 
-/*
- * Visual crop / selection frame. Drawn on paper, so it follows the paper ink;
- * the double shadow keeps the edge readable on busy figures.
- */
 .pdf-visual-region-frame {
-	border: 2px solid color-mix(in oklch, var(--pdf-paper-ink) 90%, transparent);
-	background: color-mix(in oklch, var(--pdf-paper-ink) 8%, transparent);
-	outline: 1px solid color-mix(in oklch, var(--pdf-paper-ink) 35%, transparent);
-	box-shadow:
-		inset 0 0 0 1px rgba(255, 255, 255, 0.7),
-		0 0 0 1px rgba(255, 255, 255, 0.55),
-		0 10px 28px rgba(15, 23, 42, 0.16);
+	border: 1px solid
+		color-mix(in oklch, var(--pdf-mark-selection-fill) 55%, transparent);
+	background: color-mix(
+		in oklch,
+		var(--pdf-mark-selection-fill) 3%,
+		transparent
+	);
+	transition:
+		border-color 120ms ease,
+		background-color 120ms ease;
 }
-[data-paper="dark"] .pdf-visual-region-frame {
-	background: color-mix(in oklch, var(--pdf-paper-ink) 14%, transparent);
-	box-shadow:
-		inset 0 0 0 1px rgba(0, 0, 0, 0.55),
-		inset 0 0 0 2px rgba(255, 255, 255, 0.18),
-		0 0 0 1px rgba(0, 0, 0, 0.65),
-		0 10px 30px rgba(0, 0, 0, 0.42);
+.pdf-visual-region-frame.is-emphasized {
+	border-color: var(--pdf-mark-selection-fill);
+	background: color-mix(
+		in oklch,
+		var(--pdf-mark-selection-fill) 9%,
+		transparent
+	);
+	box-shadow: 0 1px 3px
+		color-mix(in oklch, var(--pdf-paper-ink) 12%, transparent);
 }
 
 /* In-place translation progress marks, on paper. */
@@ -1228,6 +1250,22 @@
 	overscroll-behavior: contain;
 	scrollbar-width: thin;
 	scrollbar-color: transparent transparent;
+}
+
+.mobile-shell {
+	--mobile-safe-top: env(safe-area-inset-top, 0px);
+	--mobile-safe-right: env(safe-area-inset-right, 0px);
+	--mobile-safe-bottom: env(safe-area-inset-bottom, 0px);
+	--mobile-safe-left: env(safe-area-inset-left, 0px);
+	--mobile-header-height: calc(var(--spacing) * 16 + var(--mobile-safe-top));
+}
+
+/* MainActivity already insets the Android Tauri WebView. */
+.mobile-shell[data-native-safe-area] {
+	--mobile-safe-top: 0px;
+	--mobile-safe-right: 0px;
+	--mobile-safe-bottom: 0px;
+	--mobile-safe-left: 0px;
 }
 
 @media (max-width: 767px) {
@@ -1852,28 +1890,20 @@ body.agentero-dockview-dragging * {
 }
 
 /*
- * Markdown reading performance (#702).
+ * Markdown reading performance (#702) — do NOT give blocks `content-visibility`.
  *
- * A long note renders every block; changing the pane width (dragging a rail or
- * a Dockview sash) re-wraps the whole document every frame, and scrolling
- * paints it all. `content-visibility: auto` lets Chromium skip layout and paint
- * for offscreen top-level blocks — the Slate-recommended technique for large
- * documents. It is scoped to the live editor (only it renders
- * `.slate-blockWrapper`) and disabled while the editor holds focus, so editing,
- * caret placement and IME keep their uncontained semantics. `contain-intrinsic-
- * size: auto` caches each block's real height after its first render, so the
- * `4rem` fallback only applies to never-seen blocks.
- *
- * WebKit is slower than not using this per element, so the attribute is set
- * only on non-WebKit webviews (see lib/core/paint-perf.ts).
+ * A long note renders every block, so skipping offscreen ones looked like the
+ * obvious win and this rule shipped for a while. Measurement says otherwise:
+ * `content-visibility: auto` makes every block a style/layout containment
+ * boundary whose "is it near the viewport" state is recomputed as you scroll,
+ * and `contain-intrinsic-size: auto` ties the scroll container's height to
+ * remembered sizes. On a 570-block note, scrolling with this rule measured a
+ * 563ms worst frame and 50ms p95; without it, 39ms and 35ms — the tall frames
+ * are whole-document style recalculations that follow the scroll container
+ * changing size. It also measured no benefit for pane resizing (42.0ms vs
+ * 42.0ms), which is what `lib/workspace/markdown-resize-freeze.ts` covers
+ * instead.
  */
-html[data-offscreen-md-blocks] [data-slate-editor][data-selection-chat-origin="markdown"]:not(
-		:focus-within
-	)
-	.slate-blockWrapper {
-	content-visibility: auto;
-	contain-intrinsic-size: auto 4rem;
-}
 
 ::highlight(agentero-context-selection),
 ::highlight(agentero-annotation-selection),
@@ -1910,4 +1940,127 @@ html[data-offscreen-md-blocks] [data-slate-editor][data-selection-chat-origin="m
 [data-sonner-toast][data-styled="true"].cn-reminder-toast [data-action] {
 	grid-column: 3;
 	grid-row: 2;
+}
+
+/*
+ * Apple-design translucent materials, tactile press response, and optical
+ * helpers for Agent surfaces (respecting reduced-motion / reduced-transparency
+ * / high-contrast system preferences).
+ */
+.apple-glass-bar {
+	background-color: color-mix(in oklch, var(--sidebar) 78%, transparent);
+	backdrop-filter: blur(20px) saturate(180%);
+	-webkit-backdrop-filter: blur(20px) saturate(180%);
+	box-shadow: inset 0 -0.5px 0
+		color-mix(in oklch, var(--foreground) 8%, transparent);
+}
+
+.apple-glass-footer {
+	background-color: color-mix(in oklch, var(--sidebar) 80%, transparent);
+	backdrop-filter: blur(20px) saturate(180%);
+	-webkit-backdrop-filter: blur(20px) saturate(180%);
+	box-shadow: inset 0 0.5px 0
+		color-mix(in oklch, var(--foreground) 8%, transparent);
+}
+
+.apple-glass-popover {
+	background-color: color-mix(in oklch, var(--popover) 86%, transparent);
+	backdrop-filter: blur(24px) saturate(185%);
+	-webkit-backdrop-filter: blur(24px) saturate(185%);
+	box-shadow:
+		inset 0 0.5px 0 oklch(1 0 0 / 0.55),
+		var(--agentero-shadow-overlay);
+}
+
+.dark .apple-glass-popover {
+	background-color: color-mix(in oklch, var(--popover) 82%, transparent);
+	box-shadow:
+		inset 0 0.5px 0 oklch(1 0 0 / 0.12),
+		var(--agentero-shadow-overlay);
+}
+
+.apple-glass-dock {
+	background-color: color-mix(in oklch, var(--popover) 84%, transparent);
+	backdrop-filter: blur(28px) saturate(190%);
+	-webkit-backdrop-filter: blur(28px) saturate(190%);
+	box-shadow:
+		inset 0 0.5px 0 oklch(1 0 0 / 0.6),
+		0 0 0 0.5px color-mix(in oklch, var(--foreground) 10%, transparent),
+		var(--agentero-shadow-overlay);
+}
+
+.dark .apple-glass-dock {
+	background-color: color-mix(in oklch, var(--popover) 80%, transparent);
+	box-shadow:
+		inset 0 0.5px 0 oklch(1 0 0 / 0.14),
+		0 0 0 0.5px oklch(1 0 0 / 0.1),
+		var(--agentero-shadow-overlay);
+}
+
+.apple-surface-card {
+	background-color: color-mix(in oklch, var(--card) 82%, transparent);
+	box-shadow:
+		inset 0 0 0 0.5px color-mix(in oklch, var(--foreground) 9%, transparent),
+		var(--agentero-shadow-raised);
+}
+
+.dark .apple-surface-card {
+	background-color: color-mix(in oklch, var(--card) 72%, transparent);
+	box-shadow:
+		inset 0 0.5px 0 oklch(1 0 0 / 0.08),
+		inset 0 0 0 0.5px oklch(1 0 0 / 0.09),
+		var(--agentero-shadow-raised);
+}
+
+.apple-press {
+	transition:
+		transform var(--motion-duration-micro) var(--motion-ease-out),
+		background-color var(--motion-duration-micro) var(--motion-ease-out),
+		color var(--motion-duration-micro) var(--motion-ease-out),
+		opacity var(--motion-duration-micro) var(--motion-ease-out);
+}
+
+.apple-press:active:not(:disabled) {
+	transform: scale(0.97);
+}
+
+.apple-fade-truncate {
+	overflow: hidden;
+	white-space: nowrap;
+	text-overflow: ellipsis;
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.apple-press,
+	.apple-press:active:not(:disabled) {
+		transition: none;
+		transform: none;
+	}
+}
+
+@media (prefers-reduced-transparency: reduce) {
+	.apple-glass-bar,
+	.apple-glass-footer {
+		background-color: var(--sidebar);
+		backdrop-filter: none;
+		-webkit-backdrop-filter: none;
+	}
+	.apple-glass-popover,
+	.apple-glass-dock {
+		background-color: var(--popover);
+		backdrop-filter: none;
+		-webkit-backdrop-filter: none;
+	}
+}
+
+@media (prefers-contrast: more) {
+	.apple-glass-bar,
+	.apple-glass-footer,
+	.apple-glass-popover,
+	.apple-glass-dock {
+		background-color: var(--popover);
+		backdrop-filter: none;
+		-webkit-backdrop-filter: none;
+		box-shadow: inset 0 0 0 1px var(--border);
+	}
 }

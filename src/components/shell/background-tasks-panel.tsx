@@ -8,6 +8,7 @@ import {
 	BookOpen,
 	CheckCircle2,
 	CircleX,
+	CloudUpload,
 	Download,
 	FileCode2,
 	FileUp,
@@ -82,6 +83,7 @@ const KIND_ICONS: Partial<Record<BackgroundTaskKind, BackgroundTaskIcon>> = {
 	paperRead: "read",
 	nodeInstall: "download",
 	agentWarm: "plug",
+	vaultSync: "cloud",
 };
 
 function taskIcon(task: BackgroundTask | undefined): BackgroundTaskIcon {
@@ -98,6 +100,15 @@ const LAYOUT_SETTINGS_KINDS: ReadonlySet<BackgroundTaskKind> = new Set([
 	"layoutRun",
 	"parseRefs",
 	"parseBody",
+]);
+
+/**
+ * Rows whose work has no cancellation channel: the vault sync row mirrors a
+ * Host-owned pass (the sync engine exposes no abort path), so clicking the
+ * panel's cancel would only lie about the row. Hide the button instead.
+ */
+const NON_CANCELLABLE_KINDS: ReadonlySet<BackgroundTaskKind> = new Set([
+	"vaultSync",
 ]);
 
 /**
@@ -138,6 +149,8 @@ function iconGlyph(icon: BackgroundTaskIcon) {
 			return <FileCode2 className={cls} aria-hidden />;
 		case "list":
 			return <ListOrdered className={cls} aria-hidden />;
+		case "cloud":
+			return <CloudUpload className={cls} aria-hidden />;
 	}
 }
 
@@ -216,21 +229,23 @@ function TaskRow({ task }: { task: BackgroundTask }) {
 					) : null}
 				</div>
 				{task.status === "queued" || task.status === "running" ? (
-					<Tooltip>
-						<TooltipTrigger asChild>
-							<Button
-								type="button"
-								variant="ghost"
-								size="icon-xs"
-								className="size-6 shrink-0"
-								aria-label={t("tasks.cancel")}
-								onClick={() => cancelBackgroundTask(task.id)}
-							>
-								<X className="size-3.5" />
-							</Button>
-						</TooltipTrigger>
-						<TooltipContent side="left">{t("tasks.cancel")}</TooltipContent>
-					</Tooltip>
+					NON_CANCELLABLE_KINDS.has(task.kind) ? null : (
+						<Tooltip>
+							<TooltipTrigger asChild>
+								<Button
+									type="button"
+									variant="ghost"
+									size="icon-xs"
+									className="size-6 shrink-0"
+									aria-label={t("tasks.cancel")}
+									onClick={() => cancelBackgroundTask(task.id)}
+								>
+									<X className="size-3.5" />
+								</Button>
+							</TooltipTrigger>
+							<TooltipContent side="left">{t("tasks.cancel")}</TooltipContent>
+						</Tooltip>
+					)
 				) : null}
 				{task.status === "failed" && LAYOUT_SETTINGS_KINDS.has(task.kind) ? (
 					<Tooltip>

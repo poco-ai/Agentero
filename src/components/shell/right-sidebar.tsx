@@ -3,12 +3,16 @@
  * Subscribes to stores directly.
  */
 
+import "dockview";
+
 import { Command as CommandPrimitive } from "cmdk";
 import {
 	type DockviewDidDropEvent,
 	DockviewReact,
 	type DockviewReadyEvent,
+	type DockviewTabGroupColorEntry,
 	type GetTabContextMenuItemsParams,
+	type GetTabGroupChipContextMenuItemsParams,
 	type IDockviewPanelHeaderProps,
 	type IDockviewPanelProps,
 } from "dockview-react";
@@ -33,11 +37,14 @@ import {
 } from "react";
 import { useTranslation } from "react-i18next";
 import { PaneHeader } from "@/components/shell/pane-header";
+import { sidebarTabContextMenuItems } from "@/components/shell/sidebar-tab-menu";
 import { Button } from "@/components/ui/button";
 import { Command, CommandItem, CommandList } from "@/components/ui/command";
 import { InputGroup, InputGroupAddon } from "@/components/ui/input-group";
 import { Skeleton } from "@/components/ui/skeleton";
 import { DocumentTab } from "@/components/workspace/document-tab";
+import { buildTabGroupChipContextMenuItems } from "@/components/workspace/tab-context-menu";
+import { AgenteroTabGroupChip } from "@/components/workspace/tab-group-chip";
 import { useAgentScope } from "@/hooks/use-agent-scope";
 import {
 	useLibraryStore,
@@ -73,6 +80,7 @@ import {
 	updateSidebarAgentTarget,
 } from "@/lib/shell/sidebar-tabs";
 import { setAgentPanelMounted } from "@/lib/shell/ui-store";
+import { TAG_COLOR_IDS, tagSwatchStyle } from "@/lib/ui/tag-colors";
 import { pickVaultPreviewFile } from "@/lib/vault/pick";
 import { getVaultPath, vaultLoadGeneration } from "@/lib/vault/store";
 import {
@@ -83,9 +91,7 @@ import { searchWikiLinks, type WikiSearchCandidate } from "@/lib/wiki/api";
 import { openCitation } from "@/lib/workspace/actions";
 import {
 	canMoveMainPanelToSidebar,
-	canMoveSidebarPanelToMain,
 	moveMainPanelToSidebar,
-	moveSidebarPanelToMain,
 } from "@/lib/workspace/dock-transfer";
 import {
 	isCrossDockTransfer,
@@ -96,10 +102,11 @@ import { agenteroDockTheme } from "@/lib/workspace/dockview-theme";
 import { openSidebarCitation } from "@/lib/workspace/sidebar-citations";
 import {
 	collectSidebarSearchFiles,
+	isGeneratedTranslationPdf,
 	rankSidebarSearchFiles,
 	readSidebarFile,
 	restoreSidebarFile,
-	sidebarFileTarget,
+	sidebarLauncherFileTarget,
 	sidebarPaperTitle,
 } from "@/lib/workspace/sidebar-files";
 import { createViewId } from "@/lib/workspace/tabs/model";
@@ -108,6 +115,7 @@ import { createViewId } from "@/lib/workspace/tabs/model";
 // thread is idle, mount it hidden so ACP warm runs as a background task
 // without the user opening the rail.
 const AGENT_PANEL_PREFETCH_DELAY_MS = 1500;
+const TAB_GROUP_COLORS = ["grey", ...TAG_COLOR_IDS] as const;
 
 const AgentPanel = lazy(() =>
 	import("@/components/agent/agent-panel").then((m) => ({
@@ -379,23 +387,28 @@ function SidebarTab({
 	api,
 	params,
 }: IDockviewPanelHeaderProps<SidebarPanelParams>) {
-	const { t } = useTranslation("app");
+	const { t } = useTranslation(["app", "viewer"]);
 	const [title, setTitle] = useState(api.title);
 	const target = params.target;
 	const pdfTitle = useLibraryStore((store) =>
 		target.kind === "pdf"
-			? (sidebarPaperTitle(target.vaultRelPath, store.paperMetaByRelPath) ??
-				basenameOf(target.vaultRelPath))
+			? ((!isGeneratedTranslationPdf(target.vaultRelPath)
+					? sidebarPaperTitle(target.vaultRelPath, store.paperMetaByRelPath)
+					: undefined) ?? basenameOf(target.vaultRelPath))
 			: undefined,
 	);
+	const label = pdfTitle
+		? target.kind === "pdf" && target.pane === "translation"
+			? t("viewer:pdf.translation.tabTitle", { title: pdfTitle })
+			: pdfTitle
+		: title;
 	useEffect(() => {
 		const subscription = api.onDidTitleChange(({ title }) => setTitle(title));
 		return () => subscription.dispose();
 	}, [api]);
 	useEffect(() => {
-		if (pdfTitle && api.title !== pdfTitle) api.setTitle(pdfTitle);
-	}, [api, pdfTitle]);
-	const label = pdfTitle ?? title;
+		if (pdfTitle && label && api.title !== label) api.setTitle(label);
+	}, [api, pdfTitle, label]);
 	return (
 		<DocumentTab
 			data-sidebar-view={api.id}
@@ -523,7 +536,7 @@ function SidebarLauncher({
 		try {
 			const path = filePath ?? (await pickVaultPreviewFile(vault));
 			if (!path || !canOpen()) return;
-			const target = sidebarFileTarget(vault, path);
+			const target = sidebarLauncherFileTarget(vault, path);
 			if (!target) throw new Error(t("sidebarTabs.unsupportedFile"));
 			const file = await readSidebarFile(vault, target, {
 				allowMissingNotes: openNotes,
@@ -724,30 +737,58 @@ const components = {
 };
 
 function SidebarDock({ vaultPath }: { vaultPath: string }) {
-	const { t } = useTranslation("app");
+	const { t } = useTranslation(["app", "viewer"]);
 	const root = useRef<HTMLElement>(null);
 	const disconnect = useRef<(() => void) | null>(null);
+	const paperFolders = useVaultStore((store) => store.paperFolders);
+	const tabGroupColors = useMemo<DockviewTabGroupColorEntry[]>(
+		() =>
+			TAB_GROUP_COLORS.map((id) => ({
+				id,
+				value:
+					id === "grey"
+						? "var(--muted-foreground)"
+						: (tagSwatchStyle(id)?.backgroundColor ?? ""),
+				label: t(`tabs.tabGroupColor.${id}` as const),
+			})),
+		[t],
+	);
 	const handleDrop = useCallback((event: DockviewDidDropEvent) => {
 		const data = event.getData();
 		if (!data?.panelId || !isCrossDockTransfer(data, "sidebar")) return;
 		void moveMainPanelToSidebar(data.panelId);
 	}, []);
 	const getTabContextMenuItems = useCallback(
-		({ panel }: GetTabContextMenuItemsParams) => {
-			if (!canMoveSidebarPanelToMain(panel.id)) return [];
-			return [
-				{
-					label: t("tabs.contextMoveToMain"),
-					action: () => {
-						void moveSidebarPanelToMain({
-							panelId: panel.id,
-							position: "center",
-							referencePanelId: null,
-						});
-					},
+		(params: GetTabContextMenuItemsParams) =>
+			sidebarTabContextMenuItems(params, {
+				vaultPath,
+				paperFolders,
+				labels: {
+					copyPath: t("tabs.contextCopyPath"),
+					copiedPath: t("tabs.copiedPath"),
+					copyPathFailed: t("tabs.copyPathFailed"),
+					openNotes: t("tabs.contextOpenNotes"),
+					exportAnnotatedPdf: t("viewer:pdf.exportAnnotatedPdf"),
+					moveToMain: t("tabs.contextMoveToMain"),
+					moveToNewWindow: t("tabs.contextMoveToNewWindow"),
+					close: t("tabs.contextClose"),
+					closeOthers: t("tabs.contextCloseOthers"),
+					closeAll: t("tabs.contextCloseAll"),
+					createTabGroup: t("tabs.contextCreateTabGroup"),
+					removeFromTabGroup: t("tabs.contextRemoveFromTabGroup"),
+					defaultGroupName: t("tabs.tabGroupDefaultName"),
 				},
-			];
-		},
+			}),
+		[paperFolders, t, vaultPath],
+	);
+	const getTabGroupChipContextMenuItems = useCallback(
+		({ tabGroup, group, api }: GetTabGroupChipContextMenuItemsParams) =>
+			buildTabGroupChipContextMenuItems({
+				tabGroup,
+				group,
+				api,
+				dissolveLabel: t("tabs.tabGroupDissolve"),
+			}),
 		[t],
 	);
 	const onReady = useCallback(
@@ -780,7 +821,11 @@ function SidebarDock({ vaultPath }: { vaultPath: string }) {
 								? target.url
 									? new URL(target.url).hostname
 									: t("sidebarBrowser.title")
-								: basenameOf(target.vaultRelPath),
+								: target.kind === "pdf" && target.pane === "translation"
+									? t("viewer:pdf.translation.tabTitle", {
+											title: basenameOf(target.vaultRelPath),
+										})
+									: basenameOf(target.vaultRelPath),
 				restoreTarget: async (target) => {
 					if (target.kind === "browser") return target;
 					if (target.kind !== "agent")
@@ -828,6 +873,10 @@ function SidebarDock({ vaultPath }: { vaultPath: string }) {
 				onReady={onReady}
 				onDidDrop={handleDrop}
 				getTabContextMenuItems={getTabContextMenuItems}
+				getTabGroupChipContextMenuItems={getTabGroupChipContextMenuItems}
+				tabGroupAccent="palette"
+				tabGroupColors={tabGroupColors}
+				tabGroupChipComponent={AgenteroTabGroupChip}
 			/>
 		</aside>
 	);

@@ -197,6 +197,38 @@ describe("translationSelectionFromHits", () => {
 		}
 	});
 
+	it("matches unique sentences around a misplaced citation without guessing repeated ones", () => {
+		const source = "Prior¹. Other. However. Again. Again.";
+		const extracted = "Prior.¹ Other. However. Again. Again.";
+		const quotes = ["Prior¹.", "Other.", "However.", "Again.", "Again."];
+		const item = {
+			...block,
+			source,
+			bbox: { x: 0, y: 0, w: 1, h: 1 },
+			sentences: quotes.map((quote) => sentence(quote, "")),
+		};
+		const glyphs = [...extracted].map((text, i) => ({
+			text,
+			rect: glyph(text, i * 5, 50, 5).rect,
+		}));
+		for (const index of [1, 2, 3, 4]) {
+			const pick = translationSelectionFromHits(
+				[{ itemId: "a", sentenceIndex: index }],
+				[item],
+				"zh-CN",
+				"译",
+			)?.pages[0];
+			if (!pick) throw new Error("missing source pick");
+			const quote = quotes[index];
+			const start = extracted.indexOf(quote);
+			const expected =
+				index < 3 ? glyphs.slice(start, start + quote.length) : [];
+			expect(locateSelectionGlyphs(pick, glyphs, 200, 200)).toEqual(
+				expected.map((g) => g.rect),
+			);
+		}
+	});
+
 	it("recovers both source pages when one or both boxes of a split sentence are selected", () => {
 		const quote = "It works on inputs.";
 		const splitSentence = {

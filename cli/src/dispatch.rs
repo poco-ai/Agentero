@@ -133,7 +133,10 @@ pub async fn run(op: &Operation, mut a: Value, g: &GlobalOpts) -> Result<Value, 
             let name = op.tool.unwrap();
             return desktop::run_granted(name, normalize(op, a)?, g).await;
         }
-        if op.path != "app present" && !op.path.starts_with("delegate ") {
+        if op.path != "app present"
+            && !op.path.starts_with("delegate ")
+            && !op.path.starts_with("app ")
+        {
             return Err(CliError::new(
                 "context_scope",
                 "operation is outside the current turn grant",

@@ -25,6 +25,7 @@ import {
 	updateSidebarBrowser,
 } from "@/lib/shell/sidebar-tabs";
 import {
+	NATIVE_WEBVIEW_OVERLAY_SELECTOR,
 	sidebarBrowserUrl,
 	supportsSidebarBrowser,
 } from "@/lib/web-view/sidebar-browser-url";
@@ -129,9 +130,7 @@ export function SidebarBrowserPanel({
 			const bounds =
 				document.visibilityState !== "hidden" &&
 				!document.body.classList.contains(DOCKVIEW_DRAGGING_CLASS) &&
-				!document.querySelector(
-					'[data-slot="dropdown-menu-content"], [data-slot="context-menu-content"], [data-slot="dialog-content"], [role="alertdialog"]',
-				)
+				!document.querySelector(NATIVE_WEBVIEW_OVERLAY_SELECTOR)
 					? boundsFor(element)
 					: null;
 			const key = bounds ? JSON.stringify(bounds) : "hidden";

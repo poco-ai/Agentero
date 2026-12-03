@@ -16,7 +16,7 @@ pub mod menu;
 mod sidebar_browser;
 pub mod vault_session;
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
-mod workspace_cli;
+pub(crate) mod workspace_cli;
 
 #[cfg(not(target_os = "ios"))]
 pub mod finder_service;
@@ -230,6 +230,9 @@ pub fn run() {
         // Bundled ACP adapter tier (offline fallback): record the packaged
         // adapters root before any catalog scan / spawn path can consult it.
         crate::features::agent::registry::bundled::init(app.handle());
+        // Windows ACP launches run through the CLI's process-tree wrapper so a
+        // launcher's descendants cannot outlive the connection.
+        crate::features::agent::acp::launch::init_process_wrapper(app.handle());
         app.state::<std::sync::Arc<crate::features::agent::delegate::DelegateBridge>>()
             .start(app.handle().clone());
         // JobCenter runner registry: business domains own their executors and

@@ -11,6 +11,9 @@ pub struct WorkspaceRequest {
     pub id: String,
     pub route: String,
     pub vault: Option<String>,
+    /// Turn token authorizing vault-mailbox requests; absent for user-shell calls.
+    #[serde(default)]
+    pub token: Option<String>,
     #[specta(type = crate::json::Json)]
     pub args: Value,
 }
@@ -34,11 +37,20 @@ pub fn active_endpoint() -> Option<PathBuf> {
         return None;
     }
     let path = marker.parent()?.join(name);
-    let probe = std::fs::OpenOptions::new()
+    let lease = path.join("lease");
+    let probe = match std::fs::OpenOptions::new()
         .read(true)
         .write(true)
-        .open(path.join("lease"))
-        .ok()?;
+        .open(&lease)
+    {
+        Ok(file) => file,
+        // Agent file sandboxes may deny writes outside the workspace; flock
+        // probes work on a read-only descriptor on Unix.
+        Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => {
+            std::fs::OpenOptions::new().read(true).open(&lease).ok()?
+        }
+        Err(_) => return None,
+    };
     let error = fs2::FileExt::try_lock_exclusive(&probe).err()?;
     (error.raw_os_error() == fs2::lock_contended_error().raw_os_error()).then_some(path)
 }
@@ -55,8 +67,9 @@ pub fn acquire_endpoint_lease(dir: &Path) -> Result<std::fs::File, AppError> {
     Ok(file)
 }
 
-#[cfg(not(windows))]
-pub fn private_dir(parent: Option<&Path>, prefix: &str) -> Result<tempfile::TempDir, AppError> {
+pub type MailboxDir = tempfile::TempDir;
+
+pub fn private_dir(parent: Option<&Path>, prefix: &str) -> Result<MailboxDir, AppError> {
     let mut builder = tempfile::Builder::new();
     builder.prefix(prefix);
     #[cfg(unix)]
@@ -69,11 +82,6 @@ pub fn private_dir(parent: Option<&Path>, prefix: &str) -> Result<tempfile::Temp
         None => builder.tempdir()?,
     })
 }
-
-#[cfg(windows)]
-mod windows_mailbox;
-#[cfg(windows)]
-pub use windows_mailbox::private_dir;
 
 pub fn write_packet<T: Serialize>(dir: &Path, name: &str, value: &T) -> Result<(), AppError> {
     let mut file = tempfile::NamedTempFile::new_in(dir)?;

@@ -14,6 +14,7 @@ import type { FileNode } from "@/lib/vault/types";
 import {
 	activatePaperWithNotes,
 	closeTab,
+	handleActivePanelChange,
 	hydratePlaceholderTabs,
 	openPath,
 	openTab,
@@ -1619,6 +1620,36 @@ describe("Notes layout actions", () => {
 		});
 	});
 
+	it("treats the comparison translation as the right reading column", () => {
+		const paper = makeTab("/vault/papers/a", {
+			kind: "paper",
+			mode: "pdf",
+			notesPath: "/vault/papers/a/NOTES.md",
+		});
+		const translation = createTranslationSplitPane(paper);
+		if (!translation) throw new Error("Missing translation fixture");
+		const group = (panels: { id: string }[], left: number) => ({
+			api: {
+				location: { type: "grid" },
+				boundingBox: { width: 450, height: 800, top: 0, left },
+			},
+			panels,
+		});
+		const mockApi = {
+			hasMaximizedGroup: () => false,
+			groups: [
+				group([{ id: paper.id }], 0),
+				group([{ id: translation.id }], 450),
+			],
+		};
+		expect(
+			readingColumnAnchors(mockApi as never, null, [paper, translation]),
+		).toEqual({
+			leftAnchorId: paper.id,
+			rightAnchorId: translation.id,
+		});
+	});
+
 	it("syncs companion notes with skipSetGroupActive in reading mode without un-maximizing", () => {
 		const paper = makeTab("/vault/papers/a", {
 			kind: "paper",
@@ -1646,6 +1677,62 @@ describe("Notes layout actions", () => {
 		} finally {
 			registerDockHandle(null);
 			uiStore.setState({ layoutMode: "custom" });
+		}
+	});
+
+	it("shows the comparison translation when its paper body becomes active", () => {
+		const paper = makeTab("/vault/papers/a", {
+			kind: "paper",
+			mode: "pdf",
+			notesPath: "/vault/papers/a/NOTES.md",
+		});
+		const translation = createTranslationSplitPane(paper);
+		const notes = createNotesSplitPane(paper);
+		if (!translation || !notes) throw new Error("Missing companion fixtures");
+		const handle = {
+			activatePanel: vi.fn(),
+			isMaximizedPanel: vi.fn(() => false),
+			maximizeActivePanel: vi.fn(() => true),
+		};
+		registerDockHandle(handle as unknown as DockHandle);
+		try {
+			setTabs([paper, translation, notes]);
+			handleActivePanelChange(paper.id);
+			expect(handle.activatePanel).toHaveBeenNthCalledWith(1, translation.id, {
+				skipSetGroupActive: true,
+				skipIfSameGroupAs: paper.id,
+			});
+			expect(handle.activatePanel).toHaveBeenNthCalledWith(2, notes.id, {
+				skipSetGroupActive: true,
+				skipIfSameGroupAs: translation.id,
+			});
+		} finally {
+			registerDockHandle(null);
+		}
+	});
+
+	it("shows the source paper when its comparison translation becomes active", () => {
+		const paper = makeTab("/vault/papers/a", {
+			kind: "paper",
+			mode: "pdf",
+			notesPath: "/vault/papers/a/NOTES.md",
+		});
+		const translation = createTranslationSplitPane(paper);
+		if (!translation) throw new Error("Missing translation fixture");
+		const handle = {
+			activatePanel: vi.fn(),
+			isMaximizedPanel: vi.fn(() => false),
+		};
+		registerDockHandle(handle as unknown as DockHandle);
+		try {
+			setTabs([paper, translation]);
+			handleActivePanelChange(translation.id);
+			expect(handle.activatePanel).toHaveBeenCalledExactlyOnceWith(paper.id, {
+				skipSetGroupActive: true,
+				skipIfSameGroupAs: translation.id,
+			});
+		} finally {
+			registerDockHandle(null);
 		}
 	});
 

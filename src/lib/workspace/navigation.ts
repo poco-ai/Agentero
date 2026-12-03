@@ -99,6 +99,8 @@ import {
 	findCanonicalTab,
 	findNotesPaneForPaper,
 	findNotesPaneForReplacement,
+	findTranslationPaneForPaper,
+	findTranslationSourceId,
 	insertPlaceholderTab,
 	isCanonicalView,
 	isPaperContentTab,
@@ -272,15 +274,40 @@ export function handleActivePanelChange(panelId: string | null): void {
 		rememberPaperNote(paperNotesDir(tab.notesPath), tab.path);
 	}
 
-	if (isPaperContentTab(tab) && tab.notesPath) {
-		const notesId = findNotesPaneForPaper(getTabs(), tab.notesPath)?.id ?? null;
-		if (!notesId) return;
-		readingSync = true;
-		try {
-			dockHandle()?.activatePanel(notesId, {
+	const tabs = getTabs();
+	if (tab.pane === "translation") {
+		const sourceId = findTranslationSourceId(tabs, tab.id);
+		if (sourceId) {
+			dockHandle()?.activatePanel(sourceId, {
 				skipSetGroupActive: true,
 				skipIfSameGroupAs: panelId,
 			});
+		}
+	}
+
+	if (isPaperContentTab(tab)) {
+		const translation = findTranslationPaneForPaper(tabs, tab);
+		const notesId = tab.notesPath
+			? (findNotesPaneForPaper(tabs, tab.notesPath)?.id ?? null)
+			: null;
+		if (!translation && !notesId) return;
+		readingSync = true;
+		try {
+			// 对照 keeps the translation beside the paper. Show the pair's
+			// translation when switching papers instead of leaving the previous
+			// paper's translation visible in the companion column.
+			if (translation) {
+				dockHandle()?.activatePanel(translation.id, {
+					skipSetGroupActive: true,
+					skipIfSameGroupAs: panelId,
+				});
+			}
+			if (notesId) {
+				dockHandle()?.activatePanel(notesId, {
+					skipSetGroupActive: true,
+					skipIfSameGroupAs: translation?.id ?? panelId,
+				});
+			}
 			if (
 				uiStore.getState().layoutMode === "reading" &&
 				!dockHandle()?.isMaximizedPanel()
@@ -420,6 +447,7 @@ export function openTab(
 	path: string,
 	opts?: {
 		preferMode?: CenterViewMode;
+		inactive?: boolean;
 		/** Place relative to an existing panel (file-tree drop / NOTES). */
 		placement?: OpenPlacement;
 		/** Skip default paper→NOTES companion open. */
@@ -436,6 +464,7 @@ export function openTab(
 ): void {
 	const existing = findCanonicalTab(getTabs(), path);
 	if (existing) {
+		if (opts?.inactive) return;
 		const id = existing.id;
 		// Sync paper + NOTES tabs when re-opening an already-mounted paper.
 		if (
@@ -461,7 +490,7 @@ export function openTab(
 		return;
 	}
 
-	const replaceId = opts?.replaceNotesPaneId ?? null;
+	const replaceId = opts?.inactive ? null : (opts?.replaceNotesPaneId ?? null);
 	const candidate =
 		replaceId != null
 			? (getTabs().find((t) => t.id === replaceId) ?? null)
@@ -499,10 +528,12 @@ export function openTab(
 
 	const resources = loadPlaceholderResources(insertedId, path);
 	setTabs(nextTabs);
-	cacheActiveTabBeforeDock(insertedId);
+	if (!opts?.inactive) cacheActiveTabBeforeDock(insertedId);
 	if (replaced) {
 		dockHandle()?.remapPanel(replaced.id, placeholder);
 		dockHandle()?.activatePanel(insertedId);
+	} else if (opts?.inactive) {
+		dockHandle()?.openPanel(placeholder, initialPlacement, { inactive: true });
 	} else {
 		dockHandle()?.openPanel(placeholder, initialPlacement);
 	}
@@ -526,6 +557,7 @@ export function openTab(
 
 		// Paper default: NOTES in the notes column (or first-time right split).
 		const wantDefaultNotes =
+			!opts?.inactive &&
 			!opts?.skipDefaultNotes &&
 			!opts?.placement &&
 			res.kind === "paper" &&
@@ -552,11 +584,13 @@ export function openTab(
 					timestamp: Date.now(),
 				});
 			}
-			notePaperFocus(
-				res.kind === "paper" && (res.mode === "pdf" || res.mode === "html")
-					? path
-					: null,
-			);
+			if (!opts?.inactive || getActiveTabId() === insertedId) {
+				notePaperFocus(
+					res.kind === "paper" && (res.mode === "pdf" || res.mode === "html")
+						? path
+						: null,
+				);
+			}
 		}
 	})();
 }

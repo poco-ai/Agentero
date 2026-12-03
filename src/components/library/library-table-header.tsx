@@ -40,7 +40,12 @@ import {
 	ContextMenuContent,
 	ContextMenuItem,
 	ContextMenuLabel,
+	ContextMenuRadioGroup,
+	ContextMenuRadioItem,
 	ContextMenuSeparator,
+	ContextMenuSub,
+	ContextMenuSubContent,
+	ContextMenuSubTrigger,
 	ContextMenuTrigger,
 } from "@/components/ui/context-menu";
 import { Input } from "@/components/ui/input";
@@ -60,7 +65,7 @@ import {
 	useCustomProperties,
 } from "@/lib/paper/custom-properties-store";
 import type { PaperTag } from "@/lib/paper/tags";
-import type { LibraryColumnPref } from "@/lib/settings";
+import type { LibraryColumnPref, LibraryDateFormat } from "@/lib/settings";
 
 type LibraryTableHeaderProps = {
 	t: CellT;
@@ -92,6 +97,8 @@ type LibraryTableHeaderProps = {
 	/** Column customization (drag reorder + show/hide menu). */
 	canCustomizeColumns: boolean;
 	onToggleColumn: (key: SortKey) => void;
+	dateFormat: LibraryDateFormat;
+	onDateFormatChange: (format: LibraryDateFormat) => void;
 	onResetColumns: () => void;
 	onColumnReorder: (fromKey: SortKey, toKey: SortKey) => void;
 	onColumnResize: (key: SortKey, width: number | null, commit: boolean) => void;
@@ -123,6 +130,8 @@ export const LibraryTableHeader = memo(function LibraryTableHeader({
 	onClearTagFilter,
 	canCustomizeColumns,
 	onToggleColumn,
+	dateFormat,
+	onDateFormatChange,
 	onResetColumns,
 	onColumnReorder,
 	onColumnResize,
@@ -302,7 +311,7 @@ export const LibraryTableHeader = memo(function LibraryTableHeader({
 													onChange={(e) => onInputChange(e.target.value)}
 													aria-label={t("papersLibrary.search")}
 													tabIndex={showActions ? undefined : -1}
-													className="h-7 border-transparent bg-muted/70 pl-7 pr-2 text-xs shadow-none placeholder:text-muted-foreground/70 focus-visible:border-border/60 focus-visible:bg-card"
+													className="h-7 border-transparent bg-muted/70 pl-7 pr-2 text-xs shadow-none placeholder:text-muted-foreground/70 focus:border-primary focus-visible:bg-card"
 													onMouseDown={(e) => e.stopPropagation()}
 													onClick={(e) => e.stopPropagation()}
 													onKeyDown={(e) => e.stopPropagation()}
@@ -538,19 +547,72 @@ export const LibraryTableHeader = memo(function LibraryTableHeader({
 				<ContextMenuLabel>
 					{t("papersLibrary.columnsMenuLabel")}
 				</ContextMenuLabel>
-				{columns.map((col) => (
-					<ContextMenuCheckboxItem
-						key={col.key}
-						checked={col.visible}
-						disabled={col.key === "title" || !canCustomizeColumns}
-						onSelect={(e) => e.preventDefault()}
-						onCheckedChange={() => onToggleColumn(col.key)}
-					>
-						{col.key.startsWith("prop:")
-							? getColumnMeta(col.key).labelKey
-							: t(getColumnMeta(col.key).labelKey)}
-					</ContextMenuCheckboxItem>
-				))}
+				{columns.map((col) => {
+					const label = col.key.startsWith("prop:")
+						? getColumnMeta(col.key).labelKey
+						: t(getColumnMeta(col.key).labelKey);
+					if (col.key === "date") {
+						return (
+							<ContextMenuSub key={col.key}>
+								<ContextMenuSubTrigger disabled={!canCustomizeColumns}>
+									<span className="flex-1 truncate">{label}</span>
+									{col.visible ? (
+										<Check
+											className="size-3.5 shrink-0 text-muted-foreground"
+											aria-hidden
+										/>
+									) : null}
+								</ContextMenuSubTrigger>
+								<ContextMenuSubContent className="w-44">
+									<ContextMenuCheckboxItem
+										checked={col.visible}
+										disabled={!canCustomizeColumns}
+										onSelect={(e) => e.preventDefault()}
+										onCheckedChange={() => onToggleColumn(col.key)}
+									>
+										{t("papersLibrary.showColumn")}
+									</ContextMenuCheckboxItem>
+									<ContextMenuSeparator />
+									<ContextMenuLabel>
+										{t("papersLibrary.dateFormat.label")}
+									</ContextMenuLabel>
+									<ContextMenuRadioGroup
+										value={dateFormat}
+										onValueChange={(value) => {
+											if (value === "full" || value === "year") {
+												onDateFormatChange(value);
+											}
+										}}
+									>
+										<ContextMenuRadioItem
+											value="full"
+											onSelect={(e) => e.preventDefault()}
+										>
+											{t("papersLibrary.dateFormat.full")}
+										</ContextMenuRadioItem>
+										<ContextMenuRadioItem
+											value="year"
+											onSelect={(e) => e.preventDefault()}
+										>
+											{t("papersLibrary.dateFormat.year")}
+										</ContextMenuRadioItem>
+									</ContextMenuRadioGroup>
+								</ContextMenuSubContent>
+							</ContextMenuSub>
+						);
+					}
+					return (
+						<ContextMenuCheckboxItem
+							key={col.key}
+							checked={col.visible}
+							disabled={col.key === "title" || !canCustomizeColumns}
+							onSelect={(e) => e.preventDefault()}
+							onCheckedChange={() => onToggleColumn(col.key)}
+						>
+							{label}
+						</ContextMenuCheckboxItem>
+					);
+				})}
 				<ContextMenuSeparator />
 				<ContextMenuItem onSelect={() => setCreatePropOpen(true)}>
 					<Plus className="size-3.5 mr-1.5" />

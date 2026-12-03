@@ -69,9 +69,9 @@ describe("configured LaTeX editor lint", () => {
 		expect(diagnostics(editor)).toEqual([]);
 	});
 
-	it("preserves native ChkTeX command-space warnings in the actual starter", async () => {
+	it("preserves native ChkTeX command-space warnings in the starter fixture", async () => {
 		const source = readFileSync(
-			resolve("templates/vault/thesis/main.tex"),
+			resolve("test/fixtures/thesis-starter.tex"),
 			"utf8",
 		);
 		// These are the native ChkTeX 1.7.9 results for the two newblock lines.

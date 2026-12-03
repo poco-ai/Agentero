@@ -632,7 +632,7 @@ const CommentCard = memo(function CommentCard({
 				className={cn(
 					COMMENT_CARD_SURFACE_CLASS,
 					editing
-						? "bg-background/92 ring-1 ring-ring"
+						? "border-primary/60 bg-background/92 ring-1 ring-primary/60 dark:border-primary/60"
 						: hovered
 							? "bg-background/92 ring-1 ring-primary/60"
 							: "",
@@ -1011,7 +1011,7 @@ const SelectionCommentAffordance = memo(function SelectionCommentAffordance({
 			data-comment-card
 			className={cn(
 				COMMENT_DRAFT_SURFACE_CLASS,
-				"z-[7] flex flex-col bg-background/92 ring-1 ring-ring",
+				"z-[7] flex flex-col border-primary/60 bg-background/92 ring-1 ring-primary/60 dark:border-primary/60",
 			)}
 			style={style}
 			onPointerDown={(e) => {

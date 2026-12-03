@@ -3,6 +3,7 @@ import { useViewportCapability } from "@embedpdf/plugin-viewport/react";
 import { useZoomCapability } from "@embedpdf/plugin-zoom/react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { stripEmbedPdfRevision } from "@/lib/pdf/document-id";
+import { usePdfTranslationSourceId } from "@/lib/pdf/document-surface";
 import {
 	alignScrollSyncFrom,
 	beginZoomSync,
@@ -19,6 +20,7 @@ import {
 	type ScrollSyncPeer,
 	subscribeScrollSyncPairs,
 	subscribeScrollSyncPeers,
+	unregisterScrollSyncPair,
 } from "@/lib/pdf/scroll-sync";
 import {
 	clearPeerZoomPreview,
@@ -27,8 +29,6 @@ import {
 	peerZoomPreviewToken,
 	settlePeerZoomPreview,
 } from "@/lib/pdf/zoom-preview";
-import { getTabs } from "@/lib/workspace/store";
-import { findTranslationSourceId } from "@/lib/workspace/tabs";
 
 /**
  * Frames to wait for the target's zoom relayout before realigning its scroll.
@@ -66,6 +66,7 @@ export function usePdfScrollSync(docId: string): void {
 	const [peerRevision, setPeerRevision] = useState(0);
 	const [scopeRetry, setScopeRetry] = useState(0);
 	const initialSyncDoneRef = useRef<string | null>(null);
+	const sourceId = usePdfTranslationSourceId(docId);
 
 	useEffect(
 		() => subscribeScrollSyncPairs(() => setPairRevision((n) => n + 1)),
@@ -80,10 +81,10 @@ export function usePdfScrollSync(docId: string): void {
 	// marker, and keep the legacy `::translation` id working across reload.
 	useEffect(() => {
 		const baseId = stripEmbedPdfRevision(docId);
-		const sourceId = findTranslationSourceId(getTabs(), baseId);
 		if (!sourceId || sourceId === baseId) return;
-		registerScrollSyncPair(sourceId, baseId);
-	}, [docId]);
+		const pair = registerScrollSyncPair(sourceId, baseId);
+		return () => unregisterScrollSyncPair(pair);
+	}, [docId, sourceId]);
 
 	// pairRevision is an external-store tick: re-read after registerScrollSyncPair.
 	// biome-ignore lint/correctness/useExhaustiveDependencies: pairRevision is a refresh signal

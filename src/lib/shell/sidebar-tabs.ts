@@ -1,8 +1,11 @@
 import type {
 	DockviewApi,
+	DockviewGroupPanel,
 	DockviewWillDropEvent,
 	DockviewWillShowOverlayLocationEvent,
+	GroupviewPanelState,
 	IDockviewPanel,
+	SerializedDockview,
 } from "dockview-react";
 import { createStore } from "zustand/vanilla";
 import { isAgentDockPath } from "@/lib/agent/agent-dock-path";
@@ -21,6 +24,12 @@ import {
 	sidebarBrowserUrl,
 } from "@/lib/web-view/sidebar-browser-url";
 import { isCrossDockTransfer } from "@/lib/workspace/dock-transfer-registry";
+import {
+	comparisonDirectionBetween,
+	type PdfComparisonDirection,
+	pdfComparisonDirection,
+	settlePdfComparisons,
+} from "@/lib/workspace/pdf-comparison-layout";
 import type {
 	SidebarFileData,
 	SidebarFileTarget,
@@ -52,6 +61,7 @@ type SidebarSnapshot = {
 	activeViewId: string | null;
 	expanded: boolean;
 	lastAgentViewId?: string;
+	layout?: SerializedDockview;
 };
 
 export type SidebarPanelParams = {
@@ -82,16 +92,10 @@ export function restrictSidebarTabDrop(
 ) {
 	const source = event.getData();
 	// The main workspace may hand a panel to the rail; the drop handler builds
-	// the rail tab. Everything else must stay inside this single group.
+	// the rail tab. Internal rail tabs may split, merge, or reorder anywhere.
 	if (isCrossDockTransfer(source, "sidebar")) return;
-	if (
-		(event.kind !== "tab" && event.kind !== "header_space") ||
-		!source?.panelId ||
-		source.viewId !== event.api.id ||
-		source.groupId !== event.group?.id
-	) {
-		event.preventDefault();
-	}
+	if (source?.panelId && source.viewId === event.api.id) return;
+	event.preventDefault();
 }
 
 function storageKey(vaultPath: string): string {
@@ -119,7 +123,131 @@ function sameTarget(left: SidebarPanelTarget, right: SidebarPanelTarget) {
 			left.url === right.url
 		);
 	}
-	return left.kind === right.kind && left.vaultRelPath === right.vaultRelPath;
+	return (
+		left.kind === right.kind &&
+		left.vaultRelPath === right.vaultRelPath &&
+		left.pane === right.pane &&
+		(left.pane !== "translation" ||
+			(right.pane === "translation" &&
+				left.sourceViewId === right.sourceViewId))
+	);
+}
+
+type SerializedGridNode = {
+	type?: unknown;
+	data?: unknown;
+	size?: number;
+	visible?: boolean;
+};
+
+function pruneSidebarGridNode(
+	node: unknown,
+	keep: ReadonlySet<string>,
+): SerializedGridNode | null {
+	if (!node || typeof node !== "object") return null;
+	const current = node as SerializedGridNode;
+	if (current.type === "leaf") {
+		const data =
+			current.data && typeof current.data === "object"
+				? (current.data as Record<string, unknown>)
+				: {};
+		const views = Array.isArray(data.views)
+			? data.views.filter(
+					(view): view is string => typeof view === "string" && keep.has(view),
+				)
+			: [];
+		if (!views.length) return null;
+		return {
+			...current,
+			data: {
+				...data,
+				views,
+				activeView:
+					typeof data.activeView === "string" && views.includes(data.activeView)
+						? data.activeView
+						: views[0],
+			},
+		};
+	}
+	if (current.type !== "branch" || !Array.isArray(current.data)) return null;
+	const children = current.data
+		.map((child) => pruneSidebarGridNode(child, keep))
+		.filter((child): child is SerializedGridNode => child !== null);
+	if (!children.length) return null;
+	if (children.length === 1 && children[0].type === "leaf") {
+		const child = children[0];
+		return {
+			...child,
+			size: current.size ?? child.size,
+			visible: current.visible ?? child.visible,
+		};
+	}
+	return { ...current, data: children };
+}
+
+function collectSidebarGridGroups(
+	node: SerializedGridNode,
+	groups: Set<string>,
+): void {
+	if (node.type === "leaf") {
+		const data =
+			node.data && typeof node.data === "object"
+				? (node.data as Record<string, unknown>)
+				: {};
+		if (typeof data.id === "string") groups.add(data.id);
+		return;
+	}
+	if (node.type === "branch" && Array.isArray(node.data)) {
+		for (const child of node.data) collectSidebarGridGroups(child, groups);
+	}
+}
+
+/**
+ * Keep only live rail tabs in a Dockview layout. Launchers and rejected
+ * restore targets disappear with their groups; panel params are rebuilt from
+ * the hydrated target so file bytes and page titles never enter storage.
+ */
+function sidebarLayoutSnapshot(
+	layout: unknown,
+	targets: ReadonlyMap<string, SidebarTarget>,
+	title: (target: SidebarPanelTarget) => string,
+): SerializedDockview | null {
+	if (!layout || typeof layout !== "object" || !targets.size) return null;
+	const raw = layout as Partial<SerializedDockview>;
+	if (!raw.grid || typeof raw.grid !== "object" || !raw.panels) return null;
+	const keep = new Set(targets.keys());
+	const root = pruneSidebarGridNode(raw.grid.root, keep);
+	if (!root) return null;
+	const branchRoot: SerializedGridNode =
+		root.type === "branch"
+			? root
+			: { type: "branch", data: [root], size: root.size ?? 100 };
+	const panels: Record<string, GroupviewPanelState> = {};
+	const rawPanels = raw.panels as Record<string, unknown>;
+	for (const [panelId, target] of targets) {
+		const saved =
+			rawPanels[panelId] && typeof rawPanels[panelId] === "object"
+				? (rawPanels[panelId] as Record<string, unknown>)
+				: {};
+		panels[panelId] = {
+			...saved,
+			id: panelId,
+			contentComponent: target.kind,
+			title: title(target),
+			params: { target },
+		};
+	}
+	const groups = new Set<string>();
+	collectSidebarGridGroups(branchRoot, groups);
+	const activeGroup =
+		typeof raw.activeGroup === "string" && groups.has(raw.activeGroup)
+			? raw.activeGroup
+			: [...groups][0];
+	return {
+		grid: { ...raw.grid, root: branchRoot } as SerializedDockview["grid"],
+		panels,
+		...(activeGroup ? { activeGroup } : {}),
+	} as SerializedDockview;
 }
 
 function isSidebarTarget(target: SidebarTarget | undefined): boolean {
@@ -133,6 +261,12 @@ function isSidebarTarget(target: SidebarTarget | undefined): boolean {
 						typeof target.sessionRef.id === "string"))
 			);
 		case "pdf":
+			return (
+				typeof target.vaultRelPath === "string" &&
+				(target.pane === undefined ||
+					(target.pane === "translation" &&
+						typeof target.sourceViewId === "string"))
+			);
 		case "notes":
 		case "html":
 			return typeof target.vaultRelPath === "string";
@@ -201,25 +335,111 @@ function createSidebarDock(
 	let savedJson: string | null = null;
 	let expandedDuringRestore: boolean | undefined;
 	const current = () => !disposed && getVaultPath() === vaultPath;
-	const panels = () => api.groups[0]?.panels ?? [];
+	const panels = () => api.panels;
+	const relayout = (width: number) => {
+		if (!ready || !current() || width <= 0 || api.height <= 0) return false;
+		api.layout(width, api.height, true);
+		return true;
+	};
 	const find = (target: SidebarPanelTarget) =>
 		panels().find((panel) => sameTarget(targetOf(panel), target));
+	const translationFor = (sourceViewId: string) =>
+		panels().find((panel) => {
+			const target = targetOf(panel);
+			return (
+				target.kind === "pdf" &&
+				target.pane === "translation" &&
+				target.sourceViewId === sourceViewId
+			);
+		});
+	/** Show the active source's translation without moving focus to the rail. */
+	const syncTranslationForSource = (panel: IDockviewPanel) => {
+		const target = targetOf(panel);
+		if (target.kind !== "pdf" || target.pane) return;
+		const translation = translationFor(panel.id);
+		if (!translation) return;
+		const group = translation.api.group;
+		if (group === panel.api.group || group.activePanel?.id === translation.id) {
+			return;
+		}
+		group.model.openPanel(translation, { skipSetGroupActive: true });
+	};
+	/** Bring the translation's canonical paper back in the source column. */
+	const syncSourceForTranslation = (panel: IDockviewPanel) => {
+		const target = targetOf(panel);
+		if (target.kind !== "pdf" || target.pane !== "translation") return;
+		const source = api.getPanel(target.sourceViewId);
+		if (!source) return;
+		const group = source.api.group;
+		if (group === panel.api.group || group.activePanel?.id === source.id) {
+			return;
+		}
+		group.model.openPanel(source, { skipSetGroupActive: true });
+	};
+	/**
+	 * Existing comparison column/row beside `source`. Reusing it keeps the
+	 * second comparison from splitting a third pane out of the paper column.
+	 */
+	const comparisonGroup = (
+		source: IDockviewPanel,
+		direction: PdfComparisonDirection,
+	): DockviewGroupPanel | null => {
+		const sourceGroup = source.api.group;
+		const { grid } = api.toJSON();
+		for (const panel of panels()) {
+			const target = targetOf(panel);
+			if (target.kind !== "pdf" || target.pane !== "translation") continue;
+			if (panel.api.group === sourceGroup) continue;
+			if (
+				comparisonDirectionBetween(grid, sourceGroup.id, panel.api.group.id) ===
+				direction
+			) {
+				return panel.api.group;
+			}
+		}
+		return null;
+	};
+	/** Source paper column of the translation pane filling `group`. */
+	const sourceGroupFor = (group: DockviewGroupPanel | undefined) => {
+		for (const panel of group?.panels ?? []) {
+			const target = targetOf(panel);
+			if (target.kind !== "pdf" || target.pane !== "translation") continue;
+			const source = api.getPanel(target.sourceViewId);
+			if (source && source.api.group !== group) return source.api.group;
+		}
+		return group;
+	};
 	const add = (
 		target: SidebarPanelTarget,
 		viewId = createViewId(),
-		index?: number,
+		placement?: { group?: DockviewGroupPanel; index?: number },
 		file?: SidebarFileData,
+		splitFrom?: IDockviewPanel,
 	) => {
-		const group = api.groups[0];
+		const requestedGroup = placement?.group ?? api.activeGroup ?? api.groups[0];
+		// A source PDF opened while the translation pane is active belongs in
+		// the paper column, so its own comparison can split from the right side.
+		const group =
+			target.kind === "pdf" && !target.pane
+				? (sourceGroupFor(requestedGroup) ?? requestedGroup)
+				: requestedGroup;
+		const position = splitFrom
+			? {
+					referencePanel: splitFrom,
+					direction: pdfComparisonDirection(splitFrom.api.group.api.width),
+				}
+			: group && {
+					referenceGroup: group,
+					direction: "within" as const,
+					index: placement?.index,
+				};
 		return api.addPanel({
 			id: viewId,
 			component: target.kind,
 			params: { target, file } satisfies SidebarPanelParams,
 			title: options.title(target),
 			renderer: "always",
-			...(group
-				? { position: { referenceGroup: group, direction: "within", index } }
-				: {}),
+			position,
 		});
 	};
 	const save = () => {
@@ -228,6 +448,14 @@ function createSidebarDock(
 			const target = targetOf(panel);
 			return target.kind === "launcher" ? [] : [{ viewId: panel.id, target }];
 		});
+		const targetById = new Map(
+			tabs.map((tab) => [tab.viewId, tab.target] as const),
+		);
+		const serializedLayout = sidebarLayoutSnapshot(
+			api.toJSON(),
+			targetById,
+			options.title,
+		);
 		const activeViewId = api.activePanel?.id ?? null;
 		const lastAgentViewId = tabs.find(
 			({ target }) =>
@@ -241,6 +469,7 @@ function createSidebarDock(
 				: null,
 			expanded: readingRightSidebarOpen(),
 			lastAgentViewId,
+			...(serializedLayout ? { layout: serializedLayout } : {}),
 		};
 		const json = JSON.stringify(snapshot);
 		if (savedJson === json) return;
@@ -248,7 +477,8 @@ function createSidebarDock(
 	};
 	const syncActive = () => {
 		if (!ready || !current()) return;
-		const active = api.activePanel && targetOf(api.activePanel);
+		const activePanel = api.activePanel;
+		const active = activePanel && targetOf(activePanel);
 		if (active?.kind === "agent") {
 			const sessionId = active.sessionRef?.id ?? "draft";
 			const state = sidebarChatState.getState();
@@ -274,6 +504,10 @@ function createSidebarDock(
 				});
 			}
 		}
+		if (activePanel) {
+			syncTranslationForSource(activePanel);
+			syncSourceForTranslation(activePanel);
+		}
 		save();
 	};
 	const subscriptions = [
@@ -282,7 +516,10 @@ function createSidebarDock(
 		api.onDidActivePanelChange(syncActive),
 		api.onWillShowOverlay(restrictSidebarTabDrop),
 		api.onWillDrop(restrictSidebarTabDrop),
-		api.onDidRemovePanel((panel) => cancelPdfNavigationForTab(panel.id)),
+		api.onDidRemovePanel((panel) => {
+			cancelPdfNavigationForTab(panel.id);
+			if (ready && current()) translationFor(panel.id)?.api.close();
+		}),
 		uiStore.subscribe((state, previous) => {
 			if (
 				state.rightSidebarOpen !== previous.rightSidebarOpen ||
@@ -294,7 +531,7 @@ function createSidebarDock(
 	const restore = async () => {
 		const generation = vaultLoadGeneration();
 		const saved = readSnapshot(key);
-		const tabs = await Promise.all(
+		const restored = await Promise.all(
 			(saved?.tabs ?? []).map(async (tab) => ({
 				viewId: tab.viewId,
 				target: options.restoreTarget
@@ -305,11 +542,51 @@ function createSidebarDock(
 		if (!current()) return;
 		if (vaultLoadGeneration() !== generation) return restore();
 		const hostedAgentScopes = agentScopesHostedByMain(vaultPath);
-		for (const { viewId, target } of tabs) {
-			if (target?.kind === "agent" && hostedAgentScopes.has(target.scopeId)) {
+		const tabs: SidebarTab[] = [];
+		for (const { viewId, target } of restored) {
+			if (!target) continue;
+			if (target.kind === "agent" && hostedAgentScopes.has(target.scopeId)) {
 				continue;
 			}
-			if (target && !api.getPanel(viewId) && !find(target)) add(target, viewId);
+			tabs.push({ viewId, target });
+		}
+		const targetById = new Map(
+			tabs.map((tab) => [tab.viewId, tab.target] as const),
+		);
+		for (const { viewId, target } of tabs) {
+			if (target.kind !== "pdf" || target.pane !== "translation") continue;
+			const source = targetById.get(target.sourceViewId);
+			if (
+				source?.kind !== "pdf" ||
+				source.pane ||
+				source.vaultRelPath !== target.vaultRelPath
+			) {
+				targetById.delete(viewId);
+			}
+		}
+		const restoredLayoutSnapshot = saved?.layout
+			? sidebarLayoutSnapshot(saved.layout, targetById, options.title)
+			: null;
+		let restoredLayout = false;
+		if (restoredLayoutSnapshot) {
+			try {
+				api.fromJSON(restoredLayoutSnapshot);
+				restoredLayout = true;
+			} catch {
+				api.clear();
+			}
+		}
+		if (!restoredLayout) {
+			for (const [viewId, target] of targetById) {
+				if (target.kind === "pdf" && target.pane === "translation") continue;
+				if (!api.getPanel(viewId) && !find(target)) add(target, viewId);
+			}
+			for (const [viewId, target] of targetById) {
+				if (target.kind !== "pdf" || target.pane !== "translation") continue;
+				const source = api.getPanel(target.sourceViewId);
+				if (source && !translationFor(source.id))
+					add(target, viewId, undefined, undefined, source);
+			}
 		}
 		if (!panels().length)
 			add(saved ? { kind: "launcher" } : DEFAULT_SIDEBAR_AGENT);
@@ -383,6 +660,30 @@ function createSidebarDock(
 			const panel = api.getPanel(viewId);
 			return panel ? targetOf(panel) : undefined;
 		},
+		translationFor,
+		openTranslation(viewId: string, pdfBytes: ArrayBuffer) {
+			if (!ready || !current()) return;
+			const source = api.getPanel(viewId);
+			if (!source) return;
+			const target = targetOf(source);
+			if (target.kind !== "pdf" || target.pane) return;
+			const direction = pdfComparisonDirection(source.api.group.api.width);
+			const otherDirection = direction === "right" ? "below" : "right";
+			const companion =
+				comparisonGroup(source, direction) ??
+				comparisonGroup(source, otherDirection);
+			const translation =
+				translationFor(viewId) ??
+				add(
+					{ ...target, kind: "pdf", pane: "translation", sourceViewId: viewId },
+					undefined,
+					companion ? { group: companion } : undefined,
+					{ pdfBytes },
+					companion ? undefined : source,
+				);
+			translation.api.setActive();
+			save();
+		},
 		/**
 		 * Drop a panel because its content now lives in the main workspace.
 		 * When that empties the rail, collapse it instead of leaving an empty
@@ -401,21 +702,28 @@ function createSidebarDock(
 		activeViewId() {
 			return api.activePanel?.id;
 		},
-		onlyViewId() {
-			const tabs = panels();
-			return tabs.length === 1 ? tabs[0].id : undefined;
-		},
 		/**
 		 * Force the rail's Dockview to the width it is about to animate to. The
 		 * rail pins its content while the panel width slides, so Dockview only
 		 * sees one size change; handing it the final size up front keeps the
 		 * panels laid out at that width from the first frame.
 		 */
-		relayout(width: number) {
-			if (disposed || !ready) return;
-			const height = api.height;
-			if (width <= 0 || height <= 0) return;
-			api.layout(width, height, true);
+		relayout,
+		settleComparisons(width: number) {
+			const companions = panels().filter((panel) => {
+				const target = targetOf(panel);
+				return target.kind === "pdf" && target.pane === "translation";
+			});
+			if (!companions.length || !relayout(width) || api.hasMaximizedGroup())
+				return;
+			settlePdfComparisons(api, (panelId) => {
+				const panel = api.getPanel(panelId);
+				if (!panel) return null;
+				const target = targetOf(panel);
+				return target.kind === "pdf" && target.pane === "translation"
+					? target.sourceViewId
+					: null;
+			});
 		},
 		cycleTab(delta: -1 | 1) {
 			const tabs = panels();
@@ -435,12 +743,18 @@ function createSidebarDock(
 		) {
 			const replaced = replace ? api.getPanel(replace) : undefined;
 			const existing = find(target);
+			const replacedGroup = replaced?.api.group;
 			const panel =
 				existing ??
 				add(
 					target,
 					undefined,
-					replaced ? panels().indexOf(replaced) : undefined,
+					replacedGroup
+						? {
+								group: replacedGroup,
+								index: replacedGroup.panels.indexOf(replaced),
+							}
+						: undefined,
 					file,
 				);
 			if (
@@ -459,8 +773,12 @@ function createSidebarDock(
 		close(viewId: string) {
 			const panel = api.getPanel(viewId);
 			if (!panel) return;
-			if (panels().length === 1) setExpanded(false);
+			const target = targetOf(panel);
+			if (panels().length === (translationFor(viewId) ? 2 : 1))
+				setExpanded(false);
 			panel.api.close();
+			if (target.kind === "pdf" && target.pane === "translation")
+				api.getPanel(target.sourceViewId)?.api.setActive();
 			save();
 		},
 		dispose() {
@@ -498,6 +816,10 @@ export function relayoutSidebarDock(width: number) {
 	dock?.relayout(width);
 }
 
+export function settleSidebarComparisons(width: number) {
+	dock?.settleComparisons(width);
+}
+
 export function sidebarAgentTargets(): SidebarAgentTarget[] {
 	return dock?.agents() ?? [];
 }
@@ -527,6 +849,22 @@ export function sidebarPanelTarget(
 	return dock?.panelTarget(viewId);
 }
 
+export function sidebarTranslationOpen(viewId: string): boolean {
+	return Boolean(dock?.translationFor(viewId));
+}
+
+export function openSidebarTranslation(
+	viewId: string,
+	pdfBytes: ArrayBuffer,
+): void {
+	dock?.openTranslation(viewId, pdfBytes);
+}
+
+export function closeSidebarTranslation(viewId: string): void {
+	const companion = dock?.translationFor(viewId);
+	if (companion) dock?.close(companion.id);
+}
+
 /** Remove a rail panel whose content the main workspace now hosts. */
 export function removeSidebarViewForTransfer(viewId: string): void {
 	dock?.removeForTransfer(viewId);
@@ -534,10 +872,6 @@ export function removeSidebarViewForTransfer(viewId: string): void {
 
 export function activeSidebarViewId(): string | undefined {
 	return dock?.activeViewId();
-}
-
-export function onlySidebarViewId(): string | undefined {
-	return dock?.onlyViewId();
 }
 
 export function cycleSidebarTab(delta: -1 | 1): void {

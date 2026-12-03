@@ -12,17 +12,21 @@ import { useVirtualizer } from "@tanstack/react-virtual";
 import {
 	Check,
 	FileUp,
+	FolderInput,
 	FolderPlus,
 	ListFilter,
 	RefreshCw,
 	Upload,
+	WandSparkles,
 } from "lucide-react";
 import type { MouseEvent, ReactNode } from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { SiZotero } from "react-icons/si";
+import { useStore } from "zustand";
 import { AlphaXivIcon } from "@/components/icons/paper-service-icons";
 import { useCellCopy } from "@/components/library/hooks/use-cell-copy";
+import { useLibraryCardDrag } from "@/components/library/hooks/use-library-card-drag";
 import { useLibraryHeatmap } from "@/components/library/hooks/use-library-heatmap";
 import { useLibraryMarquee } from "@/components/library/hooks/use-library-marquee";
 import { useLibraryPreview } from "@/components/library/hooks/use-library-preview";
@@ -36,6 +40,7 @@ import {
 	LibraryFolderNameDialog,
 } from "@/components/library/library-folder-name-dialog";
 import {
+	libraryBreadcrumbs,
 	libraryChildFolders,
 	paperIsInLibraryFolder,
 } from "@/components/library/library-folders";
@@ -47,9 +52,11 @@ import {
 	type CellCtx,
 	type CellT,
 	comparePaperRows,
+	getDateColumnFormat,
 	reorderColumns,
 	type SortDir,
 	type SortKey,
+	setDateColumnFormat,
 	toggleColumnVisibility,
 } from "@/components/library/library-row-utils";
 import {
@@ -58,6 +65,7 @@ import {
 } from "@/components/library/library-selection";
 import { LibrarySelectionBar } from "@/components/library/library-selection-bar";
 import { LibraryTableHeader } from "@/components/library/library-table-header";
+import { LibraryUndoBar } from "@/components/library/library-undo-bar";
 import {
 	type LibraryViewMode,
 	LibraryViewToolbar,
@@ -84,23 +92,31 @@ import {
 import { useDebouncedCallback } from "@/hooks/use-debounce";
 import { presentAgentComposer } from "@/lib/agent/composer-focus";
 import { broadcastAgentAttachContext } from "@/lib/agent/context-attach";
+import { dirnameOf } from "@/lib/core/path";
 import { isTauri } from "@/lib/core/tauri";
 import { cn } from "@/lib/core/utils";
 import type { PaperLibraryRow, PaperMetadata } from "@/lib/paper";
-import { filterPapersByScope, libraryDropParentDir } from "@/lib/paper/api";
+import {
+	filterPapersByScope,
+	libraryDropParentDir,
+	listTrash,
+	restoreTrashItem,
+} from "@/lib/paper/api";
 import { loadCustomProperties } from "@/lib/paper/custom-properties-store";
-import { importLocalPdf } from "@/lib/paper/import-actions";
+import { importLocalPdf, openMagicWand } from "@/lib/paper/import-actions";
 import {
 	copyLibraryPapersTo,
 	libraryImport,
 	refreshPaperMetadata,
 	syncLibraryPublication,
 } from "@/lib/paper/library-actions";
+import { libraryStore } from "@/lib/paper/library-store";
 import { heatmapCacheKey } from "@/lib/paper/reading-heatmap";
 import { editablePaperTags, type PaperTag } from "@/lib/paper/tags";
 import {
 	DEFAULT_LIBRARY_COLUMNS,
 	type LibraryColumnPref,
+	type LibraryDateFormat,
 	useUiScale,
 } from "@/lib/settings";
 import { allowsNativeSelectAll } from "@/lib/shell/native-select-all";
@@ -109,9 +125,21 @@ import {
 	setZoteroOpen,
 	setZoteroSyncOpen,
 } from "@/lib/shell/ui-store";
-import { joinVaultPath } from "@/lib/vault";
-import { trashPathsAndNotify } from "@/lib/vault/actions";
+import { joinVaultPath, vaultRelativePath } from "@/lib/vault";
+import {
+	dropMovePaths,
+	handleTrashChanged,
+	type MovedPathPair,
+	movePathsTo,
+	trashPathsAndNotify,
+} from "@/lib/vault/actions";
 import { isRemoteVaultHandle } from "@/lib/vault/remote/remote-vault";
+import { setTreeSelectedPath } from "@/lib/vault/store";
+import {
+	installVaultUndoShortcut,
+	offerVaultUndo,
+	vaultUndoStore,
+} from "@/lib/vault/undo-store";
 
 export type PapersLibraryProps = {
 	/** Full catalog list (or pre-scoped); further filtered by `scopePath`. */
@@ -178,6 +206,37 @@ function blockingOverlayOpen(): boolean {
 			"[data-radix-popper-content-wrapper] [data-state='open'], [role='dialog'][data-state='open'], [role='alertdialog'][data-state='open']",
 		),
 	);
+}
+
+/** Offer one-step undo for a completed move: send every pair back. */
+function offerMoveUndo(
+	moved: MovedPathPair[],
+	destDisplay: string,
+	t: CellT,
+): void {
+	if (!moved.length) return;
+	offerVaultUndo(
+		t("papersLibrary.undo.moved", { count: moved.length, folder: destDisplay }),
+		async () => {
+			for (const { from, to } of moved) {
+				await dropMovePaths([to], dirnameOf(from));
+			}
+		},
+	);
+}
+
+/** Offer one-step undo for a Library delete: restore that exact trash batch. */
+function offerDeleteUndo(count: number, t: CellT): void {
+	const batch = libraryStore.getState().lastTrashBatch;
+	if (!batch) return;
+	offerVaultUndo(t("papersLibrary.undo.deleted", { count }), async () => {
+		const items = await listTrash(batch.vaultPath);
+		for (const item of items) {
+			if (item.batchId !== batch.batchId) continue;
+			await restoreTrashItem(batch.vaultPath, item.batchId, item.stored);
+		}
+		await handleTrashChanged();
+	});
 }
 
 export function PapersLibrary({
@@ -328,6 +387,15 @@ export function PapersLibrary({
 		(key: SortKey) => {
 			if (!onColumnsChange || key === "title") return;
 			onColumnsChange(toggleColumnVisibility(columns, key));
+		},
+		[columns, onColumnsChange],
+	);
+
+	const dateFormat = useMemo(() => getDateColumnFormat(columns), [columns]);
+	const handleDateFormatChange = useCallback(
+		(format: LibraryDateFormat) => {
+			if (!onColumnsChange) return;
+			onColumnsChange(setDateColumnFormat(columns, format));
 		},
 		[columns, onColumnsChange],
 	);
@@ -608,10 +676,10 @@ export function PapersLibrary({
 
 	/** Stable t + onCellCopy pair shared by every memoized row. */
 	const cellCtx = useMemo<
-		Pick<CellCtx, "t" | "onCellCopy" | "easyScholarRanks">
+		Pick<CellCtx, "t" | "onCellCopy" | "easyScholarRanks" | "dateFormat">
 	>(
-		() => ({ t, onCellCopy, easyScholarRanks }),
-		[t, onCellCopy, easyScholarRanks],
+		() => ({ t, onCellCopy, easyScholarRanks, dateFormat }),
+		[t, onCellCopy, easyScholarRanks, dateFormat],
 	);
 
 	/** Selected papers, resolved on action only (never per marquee frame). */
@@ -660,9 +728,11 @@ export function PapersLibrary({
 	const deleteSelectedItems = useCallback(() => {
 		const paths = collectSelectedPaths();
 		if (!paths.length) return;
-		void trashPathsAndNotify(paths);
+		void trashPathsAndNotify(paths).then(() =>
+			offerDeleteUndo(paths.length, t),
+		);
 		clearSelection();
-	}, [clearSelection, collectSelectedPaths]);
+	}, [clearSelection, collectSelectedPaths, t]);
 
 	/** Papers pending "copy to folder" (dialog open while non-null). */
 	const [copyPapers, setCopyPapers] = useState<PaperLibraryRow[] | null>(null);
@@ -678,14 +748,111 @@ export function PapersLibrary({
 		[copyPapers],
 	);
 
+	/** Papers pending "move to folder" (dialog open while non-null). */
+	const [movePapers, setMovePapers] = useState<PaperLibraryRow[] | null>(null);
+	const openMoveDialog = useCallback((papers: PaperLibraryRow[]) => {
+		if (papers.length) setMovePapers(papers);
+	}, []);
+	const confirmMove = useCallback(
+		async (destParentRel: string) => {
+			const papers = movePapers ?? [];
+			setMovePapers(null);
+			const paths = absPathsForPapers(papers);
+			if (!paths.length) return;
+			const moved = await movePathsTo(paths, destParentRel);
+			clearSelection();
+			offerMoveUndo(moved, destParentRel, t);
+		},
+		[absPathsForPapers, clearSelection, movePapers, t],
+	);
+	const canMovePapers = canEditMeta && isTauri();
+	const moveSelectedPapers = useCallback(() => {
+		openMoveDialog(collectSelectedPapers());
+	}, [collectSelectedPapers, openMoveDialog]);
+	const copySelectedPapers = useCallback(() => {
+		openCopyDialog(collectSelectedPapers());
+	}, [collectSelectedPapers, openCopyDialog]);
+
+	const handleCardDropMove = useCallback(
+		(paths: string[], destAbsDir: string) => {
+			void dropMovePaths(paths, destAbsDir).then((moved) => {
+				clearSelection();
+				const destDisplay = vaultPath
+					? (vaultRelativePath(vaultPath, destAbsDir) ?? destAbsDir)
+					: destAbsDir;
+				offerMoveUndo(moved, destDisplay, t);
+			});
+		},
+		[clearSelection, t, vaultPath],
+	);
+	const cardDrag = useLibraryCardDrag({
+		enabled: showCards && visible && canMovePapers && !filtering,
+		vaultPath,
+		rows,
+		selectedKeys,
+		onDropMove: handleCardDropMove,
+	});
+	const crumbs = [
+		{ name: t("papersLibrary.title"), path: null },
+		...libraryBreadcrumbs(scopePath),
+	];
+	const parentFolderPath = crumbs.at(-2)?.path;
+	const currentFolderPath = crumbs.at(-1)?.path ?? null;
+	const folderHistory = useRef({
+		vaultPath,
+		current: currentFolderPath,
+		forward: [] as string[],
+	});
+	useEffect(() => {
+		const history = folderHistory.current;
+		if (!showCards || history.vaultPath !== vaultPath) {
+			history.forward.length = 0;
+		} else if (history.current !== currentFolderPath) {
+			if (history.forward.at(-1) === currentFolderPath) {
+				history.forward.pop();
+			} else if (
+				history.current?.startsWith(`${currentFolderPath ?? "papers"}/`)
+			) {
+				history.forward.push(history.current);
+			} else {
+				history.forward.length = 0;
+			}
+		}
+		history.vaultPath = vaultPath;
+		history.current = currentFolderPath;
+	}, [currentFolderPath, showCards, vaultPath]);
+	const dropTarget = cardDrag?.dropTarget;
+	const activeAncestor =
+		dropTarget && vaultPath
+			? crumbs.find(
+					({ path }, index) =>
+						index < crumbs.length - 1 &&
+						joinVaultPath(vaultPath, path ?? "papers") === dropTarget,
+				)
+			: null;
+	const dropHint = activeAncestor
+		? t("papersLibrary.dropOnAncestor", { name: activeAncestor.name })
+		: cardDrag?.isDraggingPaper && crumbs.length > 1
+			? t("papersLibrary.dragToAncestor")
+			: null;
+
+	// ⌘/Ctrl+Z reverts the pending move/delete while this Library is on screen.
+	useEffect(() => {
+		if (!active) return;
+		return installVaultUndoShortcut(() => true);
+	}, [active]);
+	const undoEntry = useStore(vaultUndoStore, (s) => s.entry);
+
 	const deletePapers = useCallback(
 		(papers: PaperLibraryRow[]) => {
 			const paths = absPathsForPapers(papers);
 			if (!paths.length) return;
-			void trashPathsAndNotify(paths);
+			void trashPathsAndNotify(paths).then(() =>
+				offerDeleteUndo(paths.length, t),
+			);
 			clearSelection();
 		},
-		[absPathsForPapers, clearSelection],
+		[absPathsForPapers, clearSelection, t],
 	);
 
 	/** Row press: selection mode toggles, everything else keeps open-on-click. */
@@ -709,13 +876,14 @@ export function PapersLibrary({
 
 	const handleCardClick = useCallback(
 		(event: MouseEvent<HTMLButtonElement>, paper: PaperMetadata) => {
+			if (cardDrag?.didJustDrag()) return;
 			if (selectionActive || event.shiftKey || event.metaKey || event.ctrlKey) {
 				selectRow(paperSelectionKey(paper), { shift: event.shiftKey });
 			} else {
 				openPaperFromRow(paper);
 			}
 		},
-		[openPaperFromRow, selectRow, selectionActive],
+		[cardDrag, openPaperFromRow, selectRow, selectionActive],
 	);
 
 	const handleViewChange = (next: LibraryViewMode) => {
@@ -729,12 +897,14 @@ export function PapersLibrary({
 		}
 	};
 
-	const handleNavigateFolder = onNavigateFolder
-		? (path: string | null) => {
-				clearSelection();
-				onNavigateFolder(path);
-			}
-		: undefined;
+	const handleNavigateFolder = useCallback(
+		(path: string | null) => {
+			if (!onNavigateFolder) return;
+			clearSelection();
+			onNavigateFolder(path);
+		},
+		[clearSelection, onNavigateFolder],
+	);
 
 	const handleToggleSelected = useCallback(
 		(paper: PaperMetadata, mods: { shift: boolean }) => {
@@ -771,6 +941,43 @@ export function PapersLibrary({
 		},
 		[clearSelection, marqueeDidJustDrag],
 	);
+
+	useEffect(() => {
+		if (!active || !showCards || !onNavigateFolder) return;
+		const onFolderShortcut = (event: KeyboardEvent) => {
+			const back = event.key === "ArrowLeft" || event.key === "ArrowUp";
+			const forward = event.key === "ArrowRight" || event.key === "ArrowDown";
+			if (
+				(!back && !forward) ||
+				!(event.metaKey || event.ctrlKey) ||
+				event.shiftKey ||
+				event.altKey ||
+				event.isComposing ||
+				event.defaultPrevented ||
+				allowsNativeSelectAll(event.target) ||
+				blockingOverlayOpen()
+			)
+				return;
+			const destination = back
+				? parentFolderPath
+				: folderHistory.current.forward.at(-1);
+			if (back && destination === undefined) return;
+			event.preventDefault();
+			event.stopPropagation();
+			if (!event.repeat && destination !== undefined) {
+				handleNavigateFolder(destination);
+			}
+		};
+		document.addEventListener("keydown", onFolderShortcut, true);
+		return () =>
+			document.removeEventListener("keydown", onFolderShortcut, true);
+	}, [
+		active,
+		handleNavigateFolder,
+		onNavigateFolder,
+		parentFolderPath,
+		showCards,
+	]);
 
 	// ⌘A / Delete / Esc on the library surface: kept out of text fields and
 	// open menus/dialogs so typing and other shortcuts keep working.
@@ -818,6 +1025,12 @@ export function PapersLibrary({
 	const initialLoad = Boolean(loading) && papers.length === 0;
 	const empty = rows.length === 0 && folders.length === 0;
 	const parentDir = libraryDropParentDir(scopePath);
+	// The wand aims at the tree selection; sync it to the folder on screen so
+	// the popover opens targeting this folder instead of wherever the tree is.
+	const handleAddPaper = useCallback(() => {
+		if (vaultPath) setTreeSelectedPath(joinVaultPath(vaultPath, parentDir));
+		openMagicWand();
+	}, [vaultPath, parentDir]);
 	const blankImportDir = useRef(parentDir);
 	const captureBlankImportDir = useCallback(() => {
 		blankImportDir.current = parentDir;
@@ -913,6 +1126,7 @@ export function PapersLibrary({
 						vaultPath={vaultPath}
 						visible={visible}
 						selectedKeys={selectedKeys}
+						drag={cardDrag}
 						onSelect={selectRow}
 						onNavigateFolder={handleNavigateFolder}
 						onRenameFolder={
@@ -990,6 +1204,8 @@ export function PapersLibrary({
 						onClearTagFilter={clearTagFilter}
 						canCustomizeColumns={Boolean(onColumnsChange)}
 						onToggleColumn={toggleColumn}
+						dateFormat={dateFormat}
+						onDateFormatChange={handleDateFormatChange}
 						onResetColumns={resetColumns}
 						onColumnReorder={handleColumnReorder}
 						onColumnResize={resizeColumn}
@@ -1098,17 +1314,36 @@ export function PapersLibrary({
 		body = (
 			<>
 				{cards ?? table}
-				<LibrarySelectionBar
-					count={selectedCount}
-					onAddToChat={() => {
-						const paths = collectSelectedPaths();
-						if (!paths.length) return;
-						broadcastAgentAttachContext(paths);
-						presentAgentComposer();
-					}}
-					onDelete={deleteSelectedItems}
-					onClear={clearSelection}
-				/>
+				{dropHint ? (
+					<div className="pointer-events-none absolute inset-x-0 bottom-4 z-30 flex justify-center px-3">
+						<div
+							role="status"
+							className="flex min-h-9 min-w-0 max-w-full items-center gap-1.5 rounded-full border border-border/60 bg-popover/95 px-3 py-1 text-popover-foreground text-xs shadow-raised backdrop-blur motion-safe:animate-in motion-safe:fade-in-0 motion-safe:slide-in-from-bottom-1 motion-safe:duration-(--motion-duration-fast)"
+						>
+							<FolderInput
+								className="size-3.5 shrink-0 text-primary"
+								aria-hidden
+							/>
+							<span className="truncate">{dropHint}</span>
+						</div>
+					</div>
+				) : selectedCount > 0 ? (
+					<LibrarySelectionBar
+						count={selectedCount}
+						onAddToChat={() => {
+							const paths = collectSelectedPaths();
+							if (!paths.length) return;
+							broadcastAgentAttachContext(paths);
+							presentAgentComposer();
+						}}
+						onCopy={canEditMeta ? copySelectedPapers : undefined}
+						onMove={canMovePapers ? moveSelectedPapers : undefined}
+						onDelete={deleteSelectedItems}
+						onClear={clearSelection}
+					/>
+				) : undoEntry ? (
+					<LibraryUndoBar />
+				) : null}
 				<LibraryCopyDialog
 					open={copyPapers !== null}
 					papers={copyPapers ?? []}
@@ -1117,6 +1352,16 @@ export function PapersLibrary({
 						if (!next) setCopyPapers(null);
 					}}
 					onConfirm={confirmCopy}
+				/>
+				<LibraryCopyDialog
+					open={movePapers !== null}
+					papers={movePapers ?? []}
+					vaultPath={vaultPath}
+					mode="move"
+					onOpenChange={(next) => {
+						if (!next) setMovePapers(null);
+					}}
+					onConfirm={confirmMove}
 				/>
 				{empty && !initialLoad ? (
 					<div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-2 p-8 text-center">
@@ -1130,20 +1375,29 @@ export function PapersLibrary({
 								{t("papersLibrary.emptyHint")}
 							</p>
 						)}
-						{!filtering && onRescan ? (
-							<Button
-								type="button"
-								variant="outline"
-								size="sm"
-								className="mt-1"
-								disabled={rescanning}
-								onClick={onRescan}
-							>
-								<RefreshCw
-									className={cn("size-3.5", rescanning && "animate-spin")}
-								/>
-								{t("papersLibrary.rescan")}
-							</Button>
+						{!filtering && (vaultPath || onRescan) ? (
+							<div className="mt-1 flex items-center gap-2">
+								{vaultPath ? (
+									<Button type="button" size="sm" onClick={handleAddPaper}>
+										<WandSparkles className="size-3.5" />
+										{t("papersLibrary.addPaper")}
+									</Button>
+								) : null}
+								{onRescan ? (
+									<Button
+										type="button"
+										variant="outline"
+										size="sm"
+										disabled={rescanning}
+										onClick={onRescan}
+									>
+										<RefreshCw
+											className={cn("size-3.5", rescanning && "animate-spin")}
+										/>
+										{t("papersLibrary.rescan")}
+									</Button>
+								) : null}
+							</div>
 						) : null}
 					</div>
 				) : null}
@@ -1159,8 +1413,9 @@ export function PapersLibrary({
 			<LibraryViewToolbar
 				mode={mode}
 				onModeChange={handleViewChange}
-				scopePath={scopePath}
+				crumbs={crumbs}
 				onNavigateFolder={handleNavigateFolder}
+				drag={cardDrag}
 				query={inputValue}
 				onSearch={onQueryChange ? onSearchInputChange : undefined}
 			>
@@ -1224,6 +1479,7 @@ export function PapersLibrary({
 				onRefreshMetadata={handleRefreshPaperMetadata}
 				onAddToChat={addPapersToChat}
 				onCopyPapers={openCopyDialog}
+				onMovePapers={canMovePapers ? openMoveDialog : undefined}
 				onDeletePapers={deletePapers}
 				onClearSelection={clearSelection}
 				onPrepareContext={prepareContext}

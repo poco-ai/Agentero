@@ -17,9 +17,12 @@
 use crate::core::error::AppError;
 use crate::features::agent::acp::client::{
     acp_terminals, agentero_acp_builder, client_initialize_request, timed_acp_initialize,
-    to_acp_agent, ACP_INITIALIZE_TIMEOUT,
+    to_acp_agent,
 };
 use crate::features::agent::acp::interaction::permission_response;
+use crate::features::agent::budget::{
+    ACP_INITIALIZE_TIMEOUT, QUERY_IDLE_TTL, QUERY_MAX_CONNECTIONS, QUERY_READY_SLACK,
+};
 use crate::features::agent::models::AgentDescriptor;
 use crate::features::agent::remote_host::RemoteAgentLaunch;
 use crate::features::agent::session::history::{apply_replay_update, ReplayBuilder};
@@ -34,14 +37,8 @@ use std::time::{Duration, Instant};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
-/// Idle time before a query connection is torn down. History browsing is
-/// bursty (open Zen → click a session), so a few minutes of warmth is enough.
-pub(crate) const QUERY_IDLE_TTL: Duration = Duration::from_secs(300);
+/// Keepalive cadence for the query-pool sweep (not a budget: see `budget.rs`).
 const QUERY_KEEPALIVE_TICK: Duration = Duration::from_secs(15);
-/// Upper bound on warm query processes, oldest-idle evicted first.
-const QUERY_MAX_CONNECTIONS: usize = 4;
-/// Extra slack on top of the initialize budget for publishing the connection.
-const QUERY_READY_SLACK: Duration = Duration::from_secs(5);
 
 /// Agent capabilities the history RPCs need, captured from `initialize`.
 #[derive(Clone, Copy, Debug, Default)]
@@ -49,6 +46,7 @@ pub(crate) struct QueryCaps {
     pub list: bool,
     pub load: bool,
     pub delete: bool,
+    pub fork: bool,
 }
 
 pub(crate) type ReplaySink = Arc<Mutex<ReplayBuilder>>;
@@ -207,6 +205,7 @@ impl AgentQueryPool {
                             .session_capabilities
                             .delete
                             .is_some(),
+                        fork: init.agent_capabilities.session_capabilities.fork.is_some(),
                     };
                     let _ = ready_tx.send(Ok((connection.clone(), caps)));
                     loop {

@@ -254,7 +254,7 @@ pub fn bundled_spawn(
     child_env: &HashMap<String, String>,
 ) -> Option<(PathBuf, BundledAdapter)> {
     let adapter = bundled_adapter(template_id)?;
-    let node = crate::features::agent::acp::client::resolve_command_in_agent_env("node", child_env)
+    let node = crate::features::agent::env::resolve_command_in_agent_env("node", child_env)
         .or_else(|| super::resolve_command("node"))?;
     if !node_meets(adapter.node_major, &node) {
         return None;
@@ -277,7 +277,7 @@ pub fn host_path(template_id: &str, child_env: &HashMap<String, String>) -> Opti
         return claude_host_path(child_env, command, key);
     }
     let command = child_env.get(key).map(String::as_str).unwrap_or(command);
-    crate::features::agent::acp::client::resolve_command_in_agent_env(command, child_env)
+    crate::features::agent::env::resolve_command_in_agent_env(command, child_env)
 }
 
 /// Resolve the Windows Claude host entrypoint the SDK can spawn.
@@ -296,7 +296,7 @@ fn claude_host_path(
 ) -> Option<PathBuf> {
     if let Some(explicit) = child_env.get(override_key) {
         let resolved =
-            crate::features::agent::acp::client::resolve_command_in_agent_env(explicit, child_env)?;
+            crate::features::agent::env::resolve_command_in_agent_env(explicit, child_env)?;
         return claude_sdk_path(&resolved);
     }
     let paths = child_env

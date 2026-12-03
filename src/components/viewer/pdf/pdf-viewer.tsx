@@ -58,12 +58,6 @@ import { PdfLeftToolbar } from "@/components/viewer/pdf/chrome/pdf-left-toolbar"
 import { PdfOutlinePanel } from "@/components/viewer/pdf/chrome/pdf-outline-panel";
 import { PdfReferencesPanel } from "@/components/viewer/pdf/chrome/pdf-references-panel";
 import { PdfToolbar } from "@/components/viewer/pdf/chrome/pdf-toolbar";
-import {
-	anchorFromEmbedSelection,
-	formattedSelectionPage,
-	pageElByIndex,
-	selectionBoundsOnScreen,
-} from "@/components/viewer/pdf/coords";
 import { usePdfEngineContext } from "@/components/viewer/pdf/engine-provider";
 import { EPHEMERAL_PREVIEW_OPEN_MS } from "@/components/viewer/pdf/floating-hover";
 import { useHoverIntent } from "@/components/viewer/pdf/hooks/use-hover-intent";
@@ -128,7 +122,6 @@ import {
 } from "@/components/viewer/pdf/layout-element-action-store";
 import {
 	bindLayoutSentenceGlyphs,
-	holdLayoutSentenceHover,
 	publishLayoutSentenceCatalog,
 	suppressLayoutSentenceHover,
 } from "@/components/viewer/pdf/layout-sentence-hover";
@@ -188,11 +181,17 @@ import {
 	removePageBookmark,
 } from "@/lib/pdf/bookmark-edit";
 import { embedPdfDocumentId } from "@/lib/pdf/document-id";
+import {
+	usePdfDocumentSurface,
+	usePdfTranslationPaneOpen,
+} from "@/lib/pdf/document-surface";
+import { resolvePdfDragEndpoint } from "@/lib/pdf/drag-endpoint";
 import { PdfHistoryPluginPackage } from "@/lib/pdf/highlight/history";
 import { HIGHLIGHT_HEX_LIST } from "@/lib/pdf/highlight/palette";
 import { partitionHighlightPaint } from "@/lib/pdf/highlight/translated-geometry";
 import type { PdfTextMarkupKind } from "@/lib/pdf/highlight/types";
 import {
+	dismissLayoutFocusFlash,
 	getPdfAiRuntime,
 	layoutAnalysisStore,
 	layoutDocumentKey,
@@ -240,8 +239,7 @@ import { PDF_ZOOM_MAX, PDF_ZOOM_MIN } from "@/lib/pdf/zoom";
 import { loadSettings } from "@/lib/settings";
 import type { MenuContext } from "@/lib/shell/commands/menu-contributions";
 import { layout } from "@/lib/shell/ui-store";
-import { normalizePathKey, vaultRelativePath } from "@/lib/vault/path";
-import { workspaceStore } from "@/lib/workspace/store";
+import { vaultRelativePath } from "@/lib/vault/path";
 
 export type {
 	PdfViewerHandle,
@@ -364,6 +362,7 @@ export const PdfViewer = memo(function PdfViewer(props: PdfViewerProps) {
 		const interactive = [
 			...core,
 			createPluginRegistration(SelectionPluginPackage, {
+				resolveDragEndpoint: resolvePdfDragEndpoint,
 				// Text selection is enough for the floating menu. EmbedPDF's built-in
 				// marquee can be triggered by slight misses around glyphs and paints a
 				// large blue rectangle over the page; visual region annotation uses our
@@ -583,8 +582,6 @@ function PdfViewerInner({
 	onHighlightsChange,
 	onAsksChange,
 	onVisualTracesChange,
-	onOpenTranslationTab,
-	onCloseTranslationTab,
 }: PdfViewerInnerProps) {
 	const { t } = useTranslation("viewer");
 	// Writing previews own the hover affordance via SyncTeX. The reading
@@ -680,6 +677,10 @@ function PdfViewerInner({
 	const focusedLayoutFlashToken = useStore(layoutAnalysisStore, (s) =>
 		s.focused?.documentId === docId ? (s.focused.flashToken ?? 0) : 0,
 	);
+	const focusedLayoutFlashOut = useStore(
+		layoutAnalysisStore,
+		(s) => s.focused?.documentId === docId && Boolean(s.focused.flashOut),
+	);
 	const zoomLevel = zoomState.currentZoomLevel || 1;
 
 	const { pdfTone, setPdfTone } = usePdfPaperTone();
@@ -705,35 +706,22 @@ function PdfViewerInner({
 	/** 对照 → 译文 closes the pane but keeps the running translation. */
 	const paneCloseKeepsJobRef = useRef(false);
 	const paneWasOpenRef = useRef(false);
-	const isWorkspaceDoc = useStore(workspaceStore, (s) =>
-		s.tabs.some((tab) => tab.id === baseDocId),
+	const documentSurface = usePdfDocumentSurface(baseDocId);
+	const translationPaneOpen = usePdfTranslationPaneOpen(
+		baseDocId,
+		paperAbsPath ?? paperKey,
 	);
-	// Tab paths are absolute paper directories; paperRelPath is vault-relative,
-	// so the pane lookup must use paperAbsPath when it is available.
-	const translationPaneKey = paperAbsPath
-		? normalizePathKey(paperAbsPath)
-		: paperKey
-			? normalizePathKey(paperKey)
-			: null;
-	const translationPaneOpen = useStore(workspaceStore, (s) => {
-		if (!translationPaneKey || !isWorkspaceDoc) return false;
-		return s.tabs.some(
-			(tab) =>
-				tab.pane === "translation" &&
-				normalizePathKey(tab.path) === translationPaneKey,
-		);
-	});
 	const viewMode: PdfViewMode = translationPaneOpen ? "dual" : singleViewMode;
 	const showTranslatedPages = translationPane || viewMode === "translated";
 	// 对照 is a comparison view: the left pane is the original, not 译文. Keep the
 	// stored single-pane view at 原文 while the pane is open so closing the pane
 	// (tab ×, ⇧⌘T cleanup, etc.) lands back on 原文 rather than a stale 译文.
 	useEffect(() => {
-		if (!isWorkspaceDoc || !translationPaneOpen) return;
+		if (!translationPaneOpen) return;
 		if (singleViewMode === "original") return;
 		setSingleViewMode("original");
 		writePdfViewMode(paperKey, "original");
-	}, [isWorkspaceDoc, translationPaneOpen, singleViewMode, paperKey]);
+	}, [translationPaneOpen, singleViewMode, paperKey]);
 	// Re-seed the persisted view and the ensure guards when this mounted viewer
 	// is reused for another paper, and re-arm the one-shot restore when the PDF
 	// is reloaded in place (same paper, new docId / wiped translation job).
@@ -1040,6 +1028,7 @@ function PdfViewerInner({
 	const {
 		selectionMenu,
 		setSelectionMenu,
+		openSentenceMenu,
 		isSelecting,
 		selectionStartPageIndex,
 		selectionStartCharIndex,
@@ -1342,6 +1331,26 @@ function PdfViewerInner({
 		},
 		[docId],
 	);
+
+	// Reader interaction (pointer / wheel / Esc) cuts the jump flash short so
+	// the destination can be read clean right away; capture phase beats layer
+	// handlers that stop propagation.
+	useEffect(() => {
+		const host = hostRef.current;
+		if (!host) return;
+		const dismiss = () => dismissLayoutFocusFlash(docId);
+		const onKeyDown = (event: KeyboardEvent) => {
+			if (event.key === "Escape") dismiss();
+		};
+		host.addEventListener("pointerdown", dismiss, true);
+		host.addEventListener("wheel", dismiss, { capture: true, passive: true });
+		host.addEventListener("keydown", onKeyDown, true);
+		return () => {
+			host.removeEventListener("pointerdown", dismiss, true);
+			host.removeEventListener("wheel", dismiss, true);
+			host.removeEventListener("keydown", onKeyDown, true);
+		};
+	}, [docId]);
 
 	const {
 		citationPreview,
@@ -1740,7 +1749,7 @@ function PdfViewerInner({
 		(next: PdfViewMode) => {
 			if (translationOnly || plainViewer || isRemotePaper) return;
 			if (next === "dual") {
-				if (!onOpenTranslationTab) return;
+				if (!documentSurface) return;
 				if (!translationPaneOpen) {
 					if (!paperAbsPath) {
 						notifyError(t("pdf.viewMode.paneUnavailable"));
@@ -1751,7 +1760,7 @@ function PdfViewerInner({
 					// falls back to this 原文 state.
 					setSingleViewMode("original");
 					writePdfViewMode(paperKey, "original");
-					onOpenTranslationTab?.(baseDocId, paperAbsPath, paperTitle ?? null);
+					documentSurface.openTranslation(baseDocId, paperAbsPath);
 				}
 				// 对照 reads the same translation as 译文: validate the cache / start
 				// the shared job from the source pane too, so the split pane always
@@ -1764,7 +1773,7 @@ function PdfViewerInner({
 				// 原文 is the "no translation" mode: close the comparison pane and
 				// kill the running job so the view and the task state agree.
 				paneCloseKeepsJobRef.current = false;
-				if (translationPaneOpen) onCloseTranslationTab?.(baseDocId);
+				if (translationPaneOpen) documentSurface?.closeTranslation(baseDocId);
 				setSingleViewMode("original");
 				writePdfViewMode(paperKey, "original");
 				cancelLayoutTranslate();
@@ -1774,7 +1783,7 @@ function PdfViewerInner({
 			// (cached pages show immediately; a running job keeps streaming).
 			if (translationPaneOpen) {
 				paneCloseKeepsJobRef.current = true;
-				onCloseTranslationTab?.(baseDocId);
+				documentSurface?.closeTranslation(baseDocId);
 			}
 			setSingleViewMode("translated");
 			writePdfViewMode(paperKey, "translated");
@@ -1786,11 +1795,9 @@ function PdfViewerInner({
 			plainViewer,
 			isRemotePaper,
 			translationPaneOpen,
+			documentSurface,
 			paperAbsPath,
-			onOpenTranslationTab,
 			baseDocId,
-			paperTitle,
-			onCloseTranslationTab,
 			paperKey,
 			showLayoutTranslate,
 			cancelLayoutTranslate,
@@ -1805,14 +1812,14 @@ function PdfViewerInner({
 	useEffect(() => {
 		const wasOpen = paneWasOpenRef.current;
 		paneWasOpenRef.current = translationPaneOpen;
-		if (!isWorkspaceDoc || !wasOpen || translationPaneOpen) return;
+		if (!documentSurface || !wasOpen || translationPaneOpen) return;
 		const keepJob = paneCloseKeepsJobRef.current;
 		paneCloseKeepsJobRef.current = false;
 		if (keepJob) return;
 		setSingleViewMode("original");
 		writePdfViewMode(paperKey, "original");
 		cancelLayoutTranslate();
-	}, [translationPaneOpen, isWorkspaceDoc, paperKey, cancelLayoutTranslate]);
+	}, [translationPaneOpen, documentSurface, paperKey, cancelLayoutTranslate]);
 
 	// ⌥A toggles the reading view: 原文 ↔ 译文 (leaving 对照 closes its pane).
 	// Stopping a run stays on the meter.
@@ -1826,9 +1833,9 @@ function PdfViewerInner({
 		if (restoredEnsureDoneRef.current) return;
 		if (translationPane || translationOnly || plainViewer || isRemotePaper)
 			return;
-		// Only the active workspace reader auto-attaches: inline wiki embeds and
+		// Only an active document surface auto-attaches: inline wiki embeds and
 		// inactive keep-alive tabs must not start full-document jobs by themselves.
-		if (!isWorkspaceDoc || !isActive) return;
+		if (!documentSurface || !isActive) return;
 		if (viewMode !== "translated") return;
 		restoredEnsureDoneRef.current = true;
 		ensureTranslationForReading();
@@ -1837,7 +1844,7 @@ function PdfViewerInner({
 		translationOnly,
 		plainViewer,
 		isRemotePaper,
-		isWorkspaceDoc,
+		documentSurface,
 		isActive,
 		viewMode,
 		ensureTranslationForReading,
@@ -1992,6 +1999,7 @@ function PdfViewerInner({
 		handleVisualAddToChatById,
 		deleteVisualTraceById,
 	} = usePdfVisualMarks({
+		docId,
 		paperAbsPath,
 		paperRelPath,
 		visualTracesRef,
@@ -2186,80 +2194,9 @@ function PdfViewerInner({
 		return () => window.removeEventListener("keydown", onKeyDown);
 	}, [docId, elementSelecting, closeSelectionMenu]);
 
-	usePdfSentenceInteraction(
-		docId,
-		hostRef,
-		(sentence, event) => {
-			const doc = docCapRef.current?.getDocument(docId);
-			// The document manager can still be opening. Fall back to the rendered
-			// page box so the source pane's double-click is not a no-op.
-			const zoom = zoomRef.current > 0 ? zoomRef.current : 1;
-			const sizeFor = (pageIndex: number) => {
-				const size = doc?.pages[pageIndex]?.size;
-				if (size) return size;
-				const box = pageElByIndex(
-					hostRef.current,
-					pageIndex,
-				)?.getBoundingClientRect();
-				return box && box.width > 0 && box.height > 0
-					? { width: box.width / zoom, height: box.height / zoom }
-					: null;
-			};
-			const pages = [
-				...new Set(sentence.members.map((member) => member.pageIndex)),
-			].flatMap((pageIndex) => {
-				const size = sizeFor(pageIndex);
-				if (!size) return [];
-				return formattedSelectionPage(
-					pageIndex,
-					sentence.members
-						.filter((member) => member.pageIndex === pageIndex)
-						.flatMap((member) => member.rects),
-					size,
-				);
-			});
-			const rects = sentence.members
-				.filter((member) => member.pageIndex === sentence.pageIndex)
-				.flatMap((member) => member.rects);
-			// Page-fraction rects are enough for the toolbar anchor, so a missing
-			// document size only disables highlight creation, not the menu.
-			const anchor =
-				anchorFromEmbedSelection(
-					pages,
-					sentence.quote,
-					sizeFor,
-					"selection",
-					sentence.pageIndex,
-				) ??
-				(rects.length
-					? {
-							page: sentence.pageIndex + 1,
-							rects,
-							quote: sentence.quote,
-							trigger: "selection" as const,
-						}
-					: null);
-			const bounds = selectionBoundsOnScreen(
-				pageElByIndex(hostRef.current, sentence.pageIndex),
-				rects,
-			);
-			if (!anchor || !bounds) return;
-			selectionCap?.clear(docId);
-			holdLayoutSentenceHover(docId);
-			setSelectionMenu({
-				anchor,
-				pages,
-				screen: {
-					x: (bounds.left + bounds.right) / 2,
-					y: bounds.top,
-					top: bounds.top,
-					bottom: bounds.bottom,
-					cursorX: event.clientX,
-				},
-			});
-		},
-		{ enabled: hoverRegions !== null },
-	);
+	usePdfSentenceInteraction(docId, hostRef, openSentenceMenu, {
+		enabled: hoverRegions !== null,
+	});
 
 	// ---- Selection action menu ----
 
@@ -2590,9 +2527,11 @@ function PdfViewerInner({
 			activeAskAnchor,
 			activeTranslateAnchor: translateCardPlaced ? activeTranslateAnchor : null,
 			activeVisualTrace,
+			visualTraces,
 			focusedLayoutRegion,
 			focusedLayoutFlash,
 			focusedLayoutFlashToken,
+			focusedLayoutFlashOut,
 			persistentRegion: embeddedTarget?.region,
 			pinsByPage,
 			commentsByPage,
@@ -2613,9 +2552,11 @@ function PdfViewerInner({
 			activeAskAnchor,
 			activeTranslateAnchor,
 			activeVisualTrace,
+			visualTraces,
 			focusedLayoutRegion,
 			focusedLayoutFlash,
 			focusedLayoutFlashToken,
+			focusedLayoutFlashOut,
 			embeddedTarget,
 			pinsByPage,
 			commentsByPage,
@@ -3227,11 +3168,7 @@ function PdfViewerInner({
 					layoutTranslateQueued={layoutTranslateQueued}
 					viewMode={viewMode}
 					onSelectViewMode={handleSelectViewMode}
-					canCompare={
-						Boolean(onOpenTranslationTab) &&
-						Boolean(paperAbsPath) &&
-						isWorkspaceDoc
-					}
+					canCompare={Boolean(documentSurface && paperAbsPath)}
 					layoutTranslatePartial={layoutTranslatePartial}
 					layoutTranslateProgress={layoutTranslateProgress}
 					layoutTranslatePageCounts={layoutTranslatePageCounts}

@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/assets/hero.png" alt="Agentero" width="100%" />
+  <img src="docs/public/assets/hero.png" alt="Agentero" width="100%" />
 </p>
 
 <h3 align="center">用来找论文、做笔记和跟 Agent 一起读文献的科研工作台</h3>
@@ -17,7 +17,7 @@
   <a href="https://github.com/poco-ai/agentero/releases"><img alt="release" src="https://img.shields.io/github/v/release/poco-ai/agentero?include_prereleases&style=for-the-badge&logo=github&color=1B54E8&labelColor=20242D"></a>
   <a href="https://github.com/poco-ai/agentero/blob/main/LICENSE"><img alt="license" src="https://img.shields.io/github/license/poco-ai/agentero?style=for-the-badge&logo=opensourceinitiative&logoColor=white&color=34D399&labelColor=20242D"></a>
   <a href="https://agentero.app/"><img alt="website" src="https://img.shields.io/badge/官网-agentero.app-5319E7?style=for-the-badge&labelColor=20242D"></a>
-  <a href="https://agentero-docs.poco-ai.com"><img alt="docs" src="https://img.shields.io/badge/文档-在线查看-5319E7?style=for-the-badge&logo=mkdocs&logoColor=white&labelColor=20242D"></a>
+  <a href="https://agentero-docs.poco-ai.com"><img alt="docs" src="https://img.shields.io/badge/文档-在线查看-5319E7?style=for-the-badge&labelColor=20242D"></a>
 </p>
 
 <p align="center">
@@ -57,13 +57,13 @@
 * **翻译选区、单页或全文。** 可以并排看原文和译文。用内置翻译服务，也可以配置自己的 API Key（BYOK）。
 
 <p align="center">
-  <img src="docs/assets/agent.png" alt="PDF 阅读与 Agent 伴读" width="90%" />
+  <img src="docs/public/assets/agent.png" alt="PDF 阅读与 Agent 伴读" width="90%" />
   <br/>
   <sub>左栏读原文、做批注，右栏把选中的内容交给 Agent 提问。</sub>
 </p>
 
 <p align="center">
-  <img src="docs/assets/translate.png" alt="划词翻译与笔记联动" width="90%" />
+  <img src="docs/public/assets/translate.png" alt="划词翻译与笔记联动" width="90%" />
   <br/>
   <sub>在 PDF 上划词翻译，顺手把读到的要点记进 Markdown 笔记。</sub>
 </p>
@@ -76,7 +76,7 @@
 * **用 CLI 批量处理文献。** 在终端或脚本里导入论文、提取元数据或写入笔记。
 
 <p align="center">
-  <img src="docs/assets/image.png" alt="内置 MCP 连接" width="90%" />
+  <img src="docs/public/assets/image.png" alt="内置 MCP 连接" width="90%" />
   <br/>
   <sub>开启 MCP 后，可以把本地文献库接到支持 MCP 的客户端。</sub>
 </p>
@@ -89,7 +89,7 @@
 * **顺着引用找论文。** 从解析出的参考文献里批量选论文入库，可以补齐出版商元数据，也能反过来查有哪些新论文引用了库里的文章。
 
 <p align="center">
-  <img src="docs/assets/coolpaper.png" alt="Cool Papers 集成" width="90%" />
+  <img src="docs/public/assets/coolpaper.png" alt="Cool Papers 集成" width="90%" />
   <br/>
   <sub>应用内直接浏览 Cool Papers 热门论文并一键导入本地知识库</sub>
 </p>
@@ -112,31 +112,31 @@
 #### 1. 学术 RSS 订阅
 订阅常看的学术博客和实验室主页，在应用里查看更新。
 <p align="center">
-  <img src="docs/assets/rss.png" alt="RSS 订阅" width="85%" />
+  <img src="docs/public/assets/rss.png" alt="RSS 订阅" width="85%" />
 </p>
 
 #### 2. Agent 技能（Skill）扩展
 浏览并安装社区提供的 Skill，用来精读论文或辅助写作。
 <p align="center">
-  <img src="docs/assets/skill-import.png" alt="Skill 扩展" width="85%" />
+  <img src="docs/public/assets/skill-import.png" alt="Skill 扩展" width="85%" />
 </p>
 
 #### 3. Agent 与连接配置
 在同一个设置页管理、升级和切换通过 ACP 连接的 Agent。
 <p align="center">
-  <img src="docs/assets/agent-setting.png" alt="Agent 设置" width="85%" />
+  <img src="docs/public/assets/agent-setting.png" alt="Agent 设置" width="85%" />
 </p>
 
 #### 4. S3 兼容云存储同步
 给几台电脑接上同一个 S3 兼容存储，就可以同步知识库。
 <p align="center">
-  <img src="docs/assets/s3-sync.png" alt="S3 同步设置" width="85%" />
+  <img src="docs/public/assets/s3-sync.png" alt="S3 同步设置" width="85%" />
 </p>
 
 #### 5. 多套界面主题
 可以选浅色或深色主题、调整配色，也可以跟随系统外观。
 <p align="center">
-  <img src="docs/assets/theme.png" alt="主题配置" width="85%" />
+  <img src="docs/public/assets/theme.png" alt="主题配置" width="85%" />
 </p>
 
 </details>
@@ -156,7 +156,7 @@ brew install --cask agentero
 
 ```
 
-> **Linux 用户须知**：系统环境要求 Ubuntu 22.04+（依赖 `webkit2gtk 4.1`），详细依赖说明请参考 [安装文档](docs/usage/getting-started.md)。
+> **Linux 用户须知**：系统环境要求 Ubuntu 22.04+（依赖 `webkit2gtk 4.1`），详细依赖说明请参考 [安装文档](https://agentero-docs.poco-ai.com/usage/getting-started/)。
 
 #### Linux 白屏 / 界面卡顿
 
@@ -212,7 +212,7 @@ agentero --help
 ### 用户交流群
 
 <p align="center">
-  <img src="docs/assets/community-qr.png" alt="Agentero 用户群二维码" width="240" />
+  <img src="docs/public/assets/community-qr.png" alt="Agentero 用户群二维码" width="240" />
   <br/>
   <sub>扫码加入微信群：使用心得、问题反馈与版本预告。二维码 7 天内有效，过期请在 <a href="https://github.com/poco-ai/Agentero/issues">Issue</a> 留言。</sub>
 </p>

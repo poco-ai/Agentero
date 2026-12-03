@@ -1,4 +1,5 @@
 import i18n from "@/i18n";
+import { pdfComparisonDirection } from "@/lib/workspace/pdf-comparison-layout";
 import {
 	createPlaceholderTab,
 	findCanonicalTab,
@@ -62,22 +63,19 @@ export function findTranslationSourceId(
 	return null;
 }
 
-/** Phone-width windows stack the comparison panes instead of squeezing columns. */
-const STACKED_TRANSLATION_MEDIA = "(max-width: 47.9375rem)";
-
 /**
- * Place the translation tab beside the source paper panel, or below it when
- * the window is phone-width.
+ * Place the translation beside the source paper panel, or below it when the
+ * panel's own settled width is too narrow for two readable columns.
  */
 export function translationSplitPlacement(
 	paperTabId: string,
 	_tabs: DocTab[],
+	availableWidth = typeof window === "undefined"
+		? Number.POSITIVE_INFINITY
+		: window.innerWidth,
 ): { direction: "right" | "below"; referencePanelId: string } {
-	const stacked =
-		typeof window !== "undefined" &&
-		window.matchMedia(STACKED_TRANSLATION_MEDIA).matches;
 	return {
-		direction: stacked ? "below" : "right",
+		direction: pdfComparisonDirection(availableWidth),
 		referencePanelId: paperTabId,
 	};
 }

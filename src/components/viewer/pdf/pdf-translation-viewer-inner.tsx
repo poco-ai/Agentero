@@ -78,11 +78,9 @@ import { backgroundTasksStore } from "@/lib/core/background-tasks";
 import { openExternalUrl } from "@/lib/core/open-external";
 import { sameRelPaperPath } from "@/lib/core/path";
 import { destinationInPageBox } from "@/lib/pdf/citation-dest-keys";
+import { usePdfTranslationSourceId } from "@/lib/pdf/document-surface";
 import { partitionHighlightPaint } from "@/lib/pdf/highlight/translated-geometry";
-import {
-	mirrorLayoutResultToTranslation,
-	translationSourceKey,
-} from "@/lib/pdf/layout";
+import { mirrorLayoutResultToTranslation } from "@/lib/pdf/layout";
 import {
 	splitLayoutSentences,
 	withHoverSentences,
@@ -99,10 +97,9 @@ import {
 	linkPreviewDragActive,
 	subscribeLinkPreviewDrag,
 } from "@/lib/pdf/link-preview-drag";
+import { scrollToPdfPoint } from "@/lib/pdf/region-navigation";
 import { pickPdfSearchDocumentId } from "@/lib/pdf/search-target";
 import { openSettingsWindow } from "@/lib/shell/settings-window";
-import { getTabs } from "@/lib/workspace/store";
-import { findTranslationSourceId } from "@/lib/workspace/tabs";
 
 const EMPTY_PAGE_MAP = new Map();
 
@@ -113,6 +110,7 @@ const EMPTY_MARKS: PdfPageMarksSlice = {
 	focusedLayoutRegion: null,
 	focusedLayoutFlash: false,
 	focusedLayoutFlashToken: 0,
+	focusedLayoutFlashOut: false,
 	pinsByPage: EMPTY_PAGE_MAP,
 	commentsByPage: EMPTY_PAGE_MAP,
 	editingCommentId: null,
@@ -197,6 +195,7 @@ export function PdfTranslationViewerInner({
 	engineRef.current = engine;
 	const { pdfTone } = usePdfPaperTone();
 	const paperKey = paperRelPath || paperAbsPath || null;
+	const sourceKey = usePdfTranslationSourceId(docId);
 
 	const { layoutRawRegions, rawRegionsByPage } = usePdfLayoutRegions(docId);
 	const {
@@ -216,7 +215,6 @@ export function PdfTranslationViewerInner({
 		ensureLayoutTranslate,
 		cancelLayoutTranslate,
 		layoutTranslateStatus,
-		toggleLayoutTranslate,
 		togglePageLayoutTranslate,
 		retryPageLayoutTranslate,
 	} = usePdfLayoutTranslate({
@@ -228,6 +226,7 @@ export function PdfTranslationViewerInner({
 		docId,
 		layoutRawRegions,
 		translationPane: true,
+		translationSourceId: sourceKey,
 		paperAbsPath,
 		paperRelPath,
 		paperKey,
@@ -356,11 +355,9 @@ export function PdfTranslationViewerInner({
 	// still running then, mirror the source result when it lands so the
 	// auto-start below can fire.
 	useEffect(() => {
-		const sourceKey =
-			findTranslationSourceId(getTabs(), docId) ?? translationSourceKey(docId);
 		if (!sourceKey) return;
 		return mirrorLayoutResultToTranslation(docId, sourceKey);
-	}, [docId]);
+	}, [docId, sourceKey]);
 
 	const translationAutoStartedRef = useRef(false);
 	const hadLayoutRegionsRef = useRef(false);
@@ -402,44 +399,36 @@ export function PdfTranslationViewerInner({
 		// row leaves "running", and another ensure() would set the status back to
 		// running and undo that stop. `ensureLayoutTranslate` attaches to the
 		// existing job without stopping or hiding anything.
-		if (
+		const followJob =
 			liveTranslateJobId !== null &&
 			liveTranslateJobId !== followedTranslateJobRef.current &&
 			!layoutTranslateRunning &&
-			layoutTranslateStatus !== "cancelled"
-		) {
-			followedTranslateJobRef.current = liveTranslateJobId;
-			ensureLayoutTranslateRef.current();
-			translationAutoStartedRef.current = true;
+			layoutTranslateStatus !== "cancelled";
+		if (
+			!followJob &&
+			(translationAutoStartedRef.current ||
+				layoutTranslateActive ||
+				layoutTranslateRunning)
+		)
 			return;
-		}
-		if (translationAutoStartedRef.current) return;
-		if (!hasRegions) {
-			// Layout is not ready yet. Park the job on the shared analysis queue
-			// so the user sees the "queued — waiting for layout analysis" toast
-			// (with a cancel action) instead of a silent empty pane. The hook
-			// starts the job once regions land; the mirror above delivers them
-			// even when the source pane finishes after this pane opened.
-			translationAutoStartedRef.current = true;
-			toggleLayoutTranslate();
-			return;
-		}
-		if (layoutTranslateActive || layoutTranslateRunning) {
-			translationAutoStartedRef.current = true;
-			return;
-		}
-		const timer = window.setTimeout(() => {
-			if (translationAutoStartedRef.current) return;
-			if (
-				layoutTranslateActiveRef.current ||
-				layoutTranslateRunningRef.current
-			) {
+		// A replayed mount can abort the first request in Strict Mode. Defer
+		// startup so the final mount owns it and any source handoff can paint.
+		const timer = window.setTimeout(
+			() => {
+				if (followJob) {
+					followedTranslateJobRef.current = liveTranslateJobId;
+				} else if (
+					translationAutoStartedRef.current ||
+					layoutTranslateActiveRef.current ||
+					layoutTranslateRunningRef.current
+				) {
+					return;
+				}
 				translationAutoStartedRef.current = true;
-				return;
-			}
-			translationAutoStartedRef.current = true;
-			toggleLayoutTranslate();
-		}, 250);
+				ensureLayoutTranslateRef.current();
+			},
+			followJob || !hasRegions ? 0 : 250,
+		);
 		return () => window.clearTimeout(timer);
 	}, [
 		layoutRawRegions,
@@ -447,7 +436,6 @@ export function PdfTranslationViewerInner({
 		layoutTranslateRunning,
 		layoutTranslateStatus,
 		liveTranslateJobId,
-		toggleLayoutTranslate,
 	]);
 
 	useEffect(() => {
@@ -455,8 +443,6 @@ export function PdfTranslationViewerInner({
 		return () => onHandle?.(null);
 	}, [onHandle]);
 
-	const sourceKey =
-		findTranslationSourceId(getTabs(), docId) ?? translationSourceKey(docId);
 	const linkSource = useSyncExternalStore(
 		subscribeTranslatedLinkSource,
 		() => getTranslatedLinkSource(sourceKey),
@@ -511,23 +497,19 @@ export function PdfTranslationViewerInner({
 			const height = page?.size.height ?? 0;
 			const width = page?.size.width ?? 0;
 			const anchored = destination.pdfY > 0 || destination.pdfX != null;
-			scrollRef.current?.scrollToPage({
-				pageNumber: destination.pageIndex + 1,
-				behavior: "instant",
-				...(anchored && height > 0
+			scrollToPdfPoint(
+				scrollRef.current,
+				destination.pageIndex,
+				anchored && height > 0
 					? {
-							pageCoordinates: {
-								x:
-									destination.pdfX != null && width > 0
-										? Math.max(0, destination.pdfX)
-										: 0,
-								y: Math.max(0, height - destination.pdfY),
-							},
-							alignX: 0,
-							alignY: 18,
+							x:
+								destination.pdfX != null && width > 0
+									? Math.max(0, destination.pdfX)
+									: 0,
+							y: Math.max(0, height - destination.pdfY),
 						}
-					: {}),
-			});
+					: undefined,
+			);
 		},
 		[docId, linkSource.pageOrigins],
 	);

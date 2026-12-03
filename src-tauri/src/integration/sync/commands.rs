@@ -605,6 +605,191 @@ pub async fn sync_cloud_usage(
     }))
 }
 
+#[derive(Debug, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct SyncCloudVaultsArgs {
+    /// Local vault whose identity marks the matching entry (optional).
+    #[serde(default)]
+    pub vault_path: Option<String>,
+    /// `user` or `organization`.
+    pub subject: String,
+    pub org_id: Option<String>,
+}
+
+#[derive(Debug, Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct SyncCloudVault {
+    pub id: String,
+    /// Pairing key: the client-side `.agentero/vault.json` UUID.
+    pub vault_id: String,
+    pub name: String,
+    pub updated_at: String,
+    /// True when the listed local vault's identity already pairs with this
+    /// cloud vault (it is the entry `sync_now` would talk to).
+    pub matched: bool,
+}
+
+/// Cloud vaults already registered under the signed-in subject, so the
+/// settings pane can offer linking or downloading one. Unsigned in → empty.
+#[tauri::command]
+#[specta::specta]
+pub async fn sync_list_cloud_vaults(
+    app: AppHandle,
+    args: SyncCloudVaultsArgs,
+) -> Result<ApiResult<Vec<SyncCloudVault>>, String> {
+    let Some(token) = session_bearer(&app).await else {
+        return Ok(ApiResult::ok(Vec::new()));
+    };
+    let subject = if args.subject == "organization" {
+        "organization"
+    } else {
+        "user"
+    };
+    if subject == "organization" && args.org_id.as_deref().unwrap_or("").trim().is_empty() {
+        return Ok(ApiResult::ok(Vec::new()));
+    }
+    let cfg = config::SyncBackendConfig {
+        backend: config::SyncBackendKind::Agentero,
+        agentero_subject: subject.into(),
+        agentero_org_id: args.org_id.unwrap_or_default(),
+        agentero_api: account_api_origin(),
+        agentero_token: token,
+        ..Default::default()
+    };
+    let local_id = args
+        .vault_path
+        .as_deref()
+        .and_then(|path| vault_dir(path).ok())
+        .and_then(|dir| local::read_vault_id(&dir));
+    let inner = async {
+        let vaults = agentero_core::features::sync::list_vaults(&cfg).await?;
+        Ok::<_, AppError>(
+            vaults
+                .into_iter()
+                .map(|vault| SyncCloudVault {
+                    matched: local_id.as_deref() == Some(vault.vault_id.as_str()),
+                    id: vault.id,
+                    vault_id: vault.vault_id,
+                    name: vault.name,
+                    updated_at: vault.updated_at,
+                })
+                .collect::<Vec<_>>(),
+        )
+    };
+    Ok(match inner.await {
+        Ok(vaults) => ApiResult::ok(vaults),
+        Err(e) => map_err(e),
+    })
+}
+
+#[derive(Debug, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct SyncJoinCloudVaultArgs {
+    pub vault_path: String,
+    /// Pairing key from `sync_list_cloud_vaults` (`vaultId` of the entry).
+    pub vault_id: String,
+    /// `user` or `organization`.
+    pub subject: String,
+    pub org_id: Option<String>,
+}
+
+/// Rebind a local vault onto an existing cloud vault: adopt its identity,
+/// drop the previous binding and local sync state, then persist the binding.
+/// The first merge pass is the caller's `sync_now` (same engine semantics as
+/// any other vault: identical files align, divergent notes keep conflict
+/// copies, files deleted locally but present remotely come back).
+#[tauri::command]
+#[specta::specta]
+pub async fn sync_join_cloud_vault(
+    app: AppHandle,
+    service: State<'_, SyncService>,
+    args: SyncJoinCloudVaultArgs,
+) -> Result<ApiResult<SyncStatus>, String> {
+    use crate::core::log_util::{trunc, OpTimer};
+
+    let key = args.vault_path.trim().to_string();
+    let vault_id = args.vault_id.trim().to_string();
+    let subject = if args.subject == "organization" {
+        "organization"
+    } else {
+        "user"
+    };
+    let op = OpTimer::start_with(
+        "sync_join_cloud_vault",
+        format!("vault={key} cloud_vault={}", trunc(&vault_id, 8)),
+    );
+    let inner = async {
+        if vault_id.is_empty() {
+            return Err(AppError::message("choose a cloud vault to join"));
+        }
+        let dir = vault_dir(&key)?;
+        let lock = SyncLock::acquire(&dir)?;
+        let previous = local::read_vault_id(&dir);
+        let mut primary = config::SyncBackendConfig {
+            backend: config::SyncBackendKind::Agentero,
+            agentero_subject: subject.to_string(),
+            agentero_org_id: args.org_id.unwrap_or_default(),
+            ..Default::default()
+        };
+        attach_agentero_session(&app, &mut primary).await;
+        primary.validate()?;
+        // Adopt the identity before the connection probe: register then hits
+        // the target cloud vault (an upsert, never a new row), while probing
+        // with the old id could register a throwaway vault on a fresh local
+        // vault. A probe failure rolls the swap back.
+        if previous.as_deref() != Some(vault_id.as_str()) {
+            local::set_vault_id(&dir, &vault_id)?;
+        }
+        let join = async {
+            primary.conditional_writes = engine::test_connection(&dir, &primary).await?;
+            // Drop the previous binding plus base/state/pushed so the merge
+            // starts from a clean union instead of the old vault's history.
+            config::disconnect(&key, &lock)?;
+            let binding = config::VaultSyncConfig {
+                primary: primary.clone(),
+                mirrors: Vec::new(),
+            };
+            config::set(&key, binding.clone())?;
+            let meta = local::read_meta(&dir)?;
+            Ok::<_, AppError>(SyncStatus {
+                configured: true,
+                config: Some(binding.primary.masked()),
+                running: false,
+                last_sync_at: meta.last_sync_at,
+                last_version: meta.last_version,
+                mirrors: Vec::new(),
+            })
+        };
+        match join.await {
+            Ok(status) => Ok(status),
+            Err(e) => {
+                // Restore the pre-join identity so a failed join leaves the
+                // old pairing intact (the old binding was never touched).
+                if previous.is_some() && previous.as_deref() != Some(vault_id.as_str()) {
+                    if let Some(previous_id) = previous {
+                        let _ = local::set_vault_id(&dir, &previous_id);
+                    }
+                }
+                Err(e)
+            }
+        }
+    };
+    let result = inner.await;
+    if result.is_ok() {
+        service.restart_scheduler(&app, &key);
+    }
+    match result {
+        Ok(status) => {
+            op.finish_ok();
+            Ok(ApiResult::ok(status))
+        }
+        Err(e) => {
+            op.finish_err(&e);
+            Ok(map_err(e))
+        }
+    }
+}
+
 fn emit_state(
     app: &AppHandle,
     vault_path: &str,

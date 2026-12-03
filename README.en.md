@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/assets/hero.png" alt="Agentero" width="100%" />
+  <img src="docs/public/assets/hero.png" alt="Agentero" width="100%" />
 </p>
 
 <h3 align="center">A research workbench for finding papers, taking notes, and reading with agents</h3>
@@ -17,7 +17,7 @@
   <a href="https://github.com/poco-ai/agentero/releases"><img alt="release" src="https://img.shields.io/github/v/release/poco-ai/agentero?include_prereleases&style=for-the-badge&logo=github&color=1B54E8&labelColor=20242D"></a>
   <a href="https://github.com/poco-ai/agentero/blob/main/LICENSE"><img alt="license" src="https://img.shields.io/github/license/poco-ai/agentero?style=for-the-badge&logo=opensourceinitiative&logoColor=white&color=34D399&labelColor=20242D"></a>
   <a href="https://agentero.app/"><img alt="website" src="https://img.shields.io/badge/website-agentero.app-5319E7?style=for-the-badge&labelColor=20242D"></a>
-  <a href="https://agentero-docs.poco-ai.com"><img alt="docs" src="https://img.shields.io/badge/docs-online-5319E7?style=for-the-badge&logo=mkdocs&logoColor=white&labelColor=20242D"></a>
+  <a href="https://agentero-docs.poco-ai.com"><img alt="docs" src="https://img.shields.io/badge/docs-online-5319E7?style=for-the-badge&labelColor=20242D"></a>
 </p>
 
 <p align="center">
@@ -59,13 +59,13 @@ However, when it comes to daily research and deep use of large language models (
 * **Multi-mode translation**: selection-based, side-by-side page-level, and full-text translation, with built-in available channels and support for custom API keys (BYOK).
 
 <p align="center">
-  <img src="docs/assets/agent.png" alt="PDF reading with agent assistance" width="90%" />
+  <img src="docs/public/assets/agent.png" alt="PDF reading with agent assistance" width="90%" />
   <br/>
   <sub>Read and annotate the paper on the left. Ask an agent about the selected material on the right.</sub>
 </p>
 
 <p align="center">
-  <img src="docs/assets/translate.png" alt="Selection translation linked to notes" width="90%" />
+  <img src="docs/public/assets/translate.png" alt="Selection translation linked to notes" width="90%" />
   <br/>
   <sub>Selection translation with live capture: points extracted while reading flow straight into local Markdown notes</sub>
 </p>
@@ -78,7 +78,7 @@ However, when it comes to daily research and deep use of large language models (
 * **CLI for hackers**: a built-in headless CLI for scripted workflows such as batch paper import, metadata extraction, and note writing.
 
 <p align="center">
-  <img src="docs/assets/image.png" alt="Built-in MCP" width="90%" />
+  <img src="docs/public/assets/image.png" alt="Built-in MCP" width="90%" />
   <br/>
   <sub>Built-in MCP server connects your local library seamlessly to external AI clients</sub>
 </p>
@@ -91,7 +91,7 @@ However, when it comes to daily research and deep use of large language models (
 * **Automatic citation mapping**: parses reference lists automatically with one-click batch import; fetches publisher metadata and tracks citations forward.
 
 <p align="center">
-  <img src="docs/assets/coolpaper.png" alt="Cool Papers integration" width="90%" />
+  <img src="docs/public/assets/coolpaper.png" alt="Cool Papers integration" width="90%" />
   <br/>
   <sub>Browse trending Cool Papers inside the app and import them into your local knowledge base in one click</sub>
 </p>
@@ -114,31 +114,31 @@ However, when it comes to daily research and deep use of large language models (
 #### 1. Academic RSS subscriptions
 Track academic blogs, lab homepages, and frontier updates:
 <p align="center">
-  <img src="docs/assets/rss.png" alt="RSS subscriptions" width="85%" />
+  <img src="docs/public/assets/rss.png" alt="RSS subscriptions" width="85%" />
 </p>
 
 #### 2. Agent Skill extensions
 Browse and install community research skills to extend close-reading and writing analysis:
 <p align="center">
-  <img src="docs/assets/skill-import.png" alt="Skill extensions" width="85%" />
+  <img src="docs/public/assets/skill-import.png" alt="Skill extensions" width="85%" />
 </p>
 
 #### 3. Agent & connection settings
 Manage, upgrade, and switch local agents via ACP:
 <p align="center">
-  <img src="docs/assets/agent-setting.png" alt="Agent settings" width="85%" />
+  <img src="docs/public/assets/agent-setting.png" alt="Agent settings" width="85%" />
 </p>
 
 #### 4. S3-compatible cloud sync
 Configure private or commercial S3 storage to sync your knowledge base across devices:
 <p align="center">
-  <img src="docs/assets/s3-sync.png" alt="S3 sync settings" width="85%" />
+  <img src="docs/public/assets/s3-sync.png" alt="S3 sync settings" width="85%" />
 </p>
 
 #### 5. Multiple themes
 Light/dark and multiple color schemes, following your system appearance:
 <p align="center">
-  <img src="docs/assets/theme.png" alt="Theme settings" width="85%" />
+  <img src="docs/public/assets/theme.png" alt="Theme settings" width="85%" />
 </p>
 
 </details>
@@ -158,7 +158,7 @@ brew install --cask agentero
 
 ```
 
-> **Note for Linux users**: Ubuntu 22.04+ is required (`webkit2gtk 4.1`). See the [installation docs](docs/usage/getting-started.md) for details.
+> **Note for Linux users**: Ubuntu 22.04+ is required (`webkit2gtk 4.1`). See the [installation docs](https://agentero-docs.poco-ai.com/usage/getting-started/) for details.
 
 #### Linux: blank window or sluggish UI
 
@@ -214,7 +214,7 @@ agentero --help
 ### Community chat
 
 <p align="center">
-  <img src="docs/assets/community-qr.png" alt="Agentero WeChat group QR code" width="240" />
+  <img src="docs/public/assets/community-qr.png" alt="Agentero WeChat group QR code" width="240" />
   <br/>
   <sub>Scan to join the WeChat user group (Chinese-speaking) for tips, feedback, and release news. The QR code is valid for 7 days; if it has expired, leave a note in the <a href="https://github.com/poco-ai/Agentero/issues">Issues</a>.</sub>
 </p>

@@ -1396,7 +1396,7 @@
 		"sideEffects": "read",
 		"permission": "vault:read",
 		"stability": "stable",
-		"about": "列出论文中的高亮、提问、翻译及 Agent 标记",
+		"about": "列出论文中的高亮、提问、翻译、视觉标记及 Agent 标记",
 		"example": "agentero annotation list papers/atlas --page 8",
 		"tool": "annotation_list",
 		"result": "Marks",
@@ -1412,7 +1412,7 @@
 				"name": "kind",
 				"help": "筛选已有批注的类型",
 				"many": true,
-				"choices": ["highlight", "ask", "translate", "agent-trace"],
+				"choices": ["highlight", "ask", "translate", "visual", "agent-trace"],
 				"help_en": "Select a resource kind"
 			},
 			{
@@ -1469,7 +1469,7 @@
 		],
 		"about_en": "Inspect a single annotation",
 		"behavior": "返回定位、引用、备注、颜色及版本。",
-		"returns": "Mark · id, paper, kind, cite, locator, revision, comment, color, question, translation"
+		"returns": "Mark · id, paper, kind, cite, locator, revision, comment, color, question, translation, quote"
 	},
 	{
 		"path": "annotation add",
@@ -1615,7 +1615,7 @@
 		],
 		"about_en": "Update an annotation at a known revision",
 		"behavior": "至少提供 comment 或 mark-color；空 comment 清空备注。",
-		"returns": "Mark · id, paper, kind, cite, locator, revision, comment, color, question, translation"
+		"returns": "Mark · id, paper, kind, cite, locator, revision, comment, color, question, translation, quote"
 	},
 	{
 		"path": "annotation remove",
@@ -1654,10 +1654,10 @@
 	},
 	{
 		"path": "table",
-		"about": "查询研究表，按记录 ID 写行或改单元格",
+		"about": "查询研究表，按记录 ID 写行或改单元格；图表配置存于表文件 charts 数组，经 file write 校验写入",
 		"example": "agentero table query experiments/results.table.json --field split --equals '\"test\"'",
 		"args": [],
-		"about_en": "Query and edit research tables"
+		"about_en": "Query and edit research tables; chart specs live in the table file's charts array, validated through file write"
 	},
 	{
 		"path": "table query",
@@ -1796,6 +1796,73 @@
 		"about_en": "Apply a batch of cell changes",
 		"behavior": "输入为 cells 数组；目标行和字段必须存在。重复坐标报错，整批原子提交。",
 		"returns": "TableChange · path, revision, changed_rows, changed_cells"
+	},
+	{
+		"path": "analytics",
+		"about": "用 DuckDB SQL 分析研究表，或导出 Parquet",
+		"example": "agentero analytics query \"SELECT method, AVG(accuracy) FROM results GROUP BY method\"",
+		"args": [],
+		"about_en": "Analyze research tables with DuckDB SQL, or export Parquet"
+	},
+	{
+		"path": "analytics query",
+		"sideEffects": "read",
+		"permission": "vault:read",
+		"stability": "stable",
+		"about": "对 Vault 内全部研究表执行一条只读 SQL",
+		"example": "agentero analytics query \"SELECT method, AVG(accuracy) AS mean FROM results GROUP BY method\" --limit 100",
+		"tool": "analytics_query",
+		"result": "AnalyticsRows",
+		"args": [
+			{
+				"name": "sql",
+				"help": "单条 SELECT/WITH/DESCRIBE/SHOW/EXPLAIN 语句",
+				"positional": true,
+				"required": true,
+				"help_en": "One read-only SQL statement"
+			},
+			{
+				"name": "limit",
+				"help": "本次返回的最大条目数",
+				"kind": "integer",
+				"default": "200",
+				"min": 1.0,
+				"max": 5000.0,
+				"help_en": "Maximum items to return"
+			}
+		],
+		"about_en": "Run one read-only SQL statement over all research tables",
+		"behavior": "表名为文件名去后缀的小写形式（重名加序号），列为字段名并附 row_id；归档行不入表，空值保持 NULL。禁止写入与外部文件访问。",
+		"returns": "AnalyticsRows · columns, items, truncated, tables, loadedRows"
+	},
+	{
+		"path": "analytics export",
+		"sideEffects": "write",
+		"permission": "vault:write",
+		"stability": "stable",
+		"about": "把一张研究表导出为新的 Parquet 文件",
+		"example": "agentero analytics export data/results.table.json data/results.parquet",
+		"tool": "analytics_export",
+		"result": "ParquetExport",
+		"args": [
+			{
+				"name": "path",
+				"help": "源研究表的 Vault 相对路径",
+				"positional": true,
+				"required": true,
+				"help_en": "Source table path"
+			},
+			{
+				"name": "dest",
+				"help": "目标 .parquet 的 Vault 相对路径，须不存在",
+				"positional": true,
+				"required": true,
+				"help_en": "New vault-relative .parquet destination"
+			}
+		],
+		"about_en": "Export one research table to a new Parquet file",
+		"behavior": "归档行不导出；目标已存在时报错，不覆盖。",
+		"returns": "ParquetExport · path, rows, revision"
 	},
 	{
 		"path": "feed",

@@ -58,9 +58,11 @@ impl HostedTurn {
         cancelled: watch::Receiver<bool>,
         grant: Option<ContextGrant>,
     ) -> Arc<TurnLease> {
+        let vault = crate::core::fs::canonicalize_best_effort(vault);
+        let token = uuid::Uuid::new_v4().to_string();
         let turn = Arc::new(Self {
-            token: uuid::Uuid::new_v4().to_string(),
-            vault: crate::core::fs::canonicalize_best_effort(vault),
+            token,
+            vault,
             window,
             cancelled,
             grant,
@@ -95,6 +97,9 @@ impl HostedTurn {
             .read()
             .unwrap_or_else(|e| e.into_inner())
             .clone()
+    }
+    pub fn vault(&self) -> &Path {
+        &self.vault
     }
     pub fn read(&self, name: &str, args: Value) -> Result<Value, AppError> {
         let grant = self.grant.as_ref().ok_or_else(denied)?;

@@ -1,4 +1,8 @@
 import { beforeEach, expect, it, vi } from "vitest";
+import {
+	resolveAgentReference,
+	vaultRelativeReference,
+} from "@/lib/workspace/agent-reference";
 import { openSidebarCitation } from "@/lib/workspace/sidebar-citations";
 
 const mocks = vi.hoisted(() => ({
@@ -92,4 +96,54 @@ it("does not activate a tab for an out-of-range page", async () => {
 	await openSidebarCitation("paper.pdf#page=11");
 	expect(mocks.open).not.toHaveBeenCalled();
 	expect(mocks.notify).toHaveBeenCalledWith("unresolved citation");
+});
+
+it("opens a Vault-rooted slash path in the sidebar with its page jump", async () => {
+	await openSidebarCitation("/papers/demo/main.pdf#page=2");
+	expect(mocks.open).toHaveBeenCalledOnce();
+	expect(mocks.open.mock.calls[0]?.[0]).toEqual({
+		kind: "pdf",
+		vaultRelPath: "papers/demo/main.pdf",
+	});
+	expect(mocks.jump).toHaveBeenCalledWith("view-right-pdf", { page: 2 });
+});
+
+it("normalizes Vault absolute and Vault-rooted references to one path", () => {
+	expect(vaultRelativeReference("/vault", "/papers/demo/main.pdf")).toBe(
+		"papers/demo/main.pdf",
+	);
+	expect(
+		resolveAgentReference("/vault/papers/demo/main.pdf#page=2", "/vault"),
+	).toEqual({
+		kind: "vault",
+		vaultRelPath: "papers/demo/main.pdf",
+		fragment: "page=2",
+		href: "papers/demo/main.pdf#page=2",
+	});
+	expect(
+		resolveAgentReference(
+			"/vault/papers/Quantum%20Error/main.pdf#figure=4",
+			"/vault",
+		),
+	).toEqual({
+		kind: "vault",
+		vaultRelPath: "papers/Quantum Error/main.pdf",
+		fragment: "figure=4",
+		href: "papers/Quantum Error/main.pdf#figure=4",
+	});
+});
+
+it("keeps evidence and web references destination-neutral", () => {
+	expect(resolveAgentReference("agentero://cite/payload", "/vault")).toEqual({
+		kind: "evidence",
+		href: "agentero://cite/payload",
+	});
+	expect(resolveAgentReference("https://example.org/page", "/vault")).toEqual({
+		kind: "web",
+		href: "https://example.org/page",
+	});
+});
+
+it("rejects drive paths outside the Vault", () => {
+	expect(vaultRelativeReference("/vault", "D:/other/paper.pdf")).toBeNull();
 });

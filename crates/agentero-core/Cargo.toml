@@ -2,7 +2,7 @@
 name = "agentero-core"
 # Keep in lockstep with the `agentero` / `agentero-cli` versions: `core::http`
 # bakes `CARGO_PKG_VERSION` into the product User-Agent string.
-version = "0.19.2"
+version = "0.19.3"
 edition = "2021"
 description = "Tauri-independent foundations of Agentero (errors, fs, http, paths, sqlite, usage log)"
 authors = ["you"]
@@ -81,10 +81,13 @@ liteparse = { version = "2.21.3", default-features = false, features = ["tessera
 # `features::pdf_locate` uses the text engine directly for quote → page rects,
 # bypassing liteparse's layout pass.
 liteparse-pdfium = "1.15"
+# DuckDB analytics engine (bundled, Parquet). Mobile uses the paired desktop
+# Host for analytics, matching the PDFium gate above.
+duckdb = { version = "1.20001.0", features = ["parquet"] }
 
 # `http::system_proxy_url` reads the WinINET proxy config (HKCU) on Windows;
 # target deps do not transfer from the `agentero` crate, so declare it here too.
 # `process::windows_job` owns Git invocation trees, including transport helpers.
 [target.'cfg(windows)'.dependencies]
 winreg = "0.55"
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_Security_Authorization", "Win32_Storage_FileSystem", "Win32_System_Diagnostics_ToolHelp", "Win32_System_JobObjects", "Win32_System_Threading"] }
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Diagnostics_ToolHelp", "Win32_System_JobObjects", "Win32_System_Threading"] }

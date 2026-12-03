@@ -2,7 +2,6 @@ import {
 	activeSidebarViewId,
 	closeSidebarTab,
 	cycleSidebarTab,
-	onlySidebarViewId,
 	openOrActivateSidebarTarget,
 } from "@/lib/shell/sidebar-tabs";
 import { uiStore } from "@/lib/shell/ui-store";
@@ -84,9 +83,8 @@ export function cycleFocusedSidebarTab(
 
 export function closeFocusedSidebarTab(browserFocused = false): boolean {
 	if (!uiStore.getState().rightSidebarOpen) return false;
-	const viewId =
-		onlySidebarViewId() ??
-		(isRightSidebarFocused(browserFocused) ? activeSidebarViewId() : undefined);
+	if (!isRightSidebarFocused(browserFocused)) return false;
+	const viewId = activeSidebarViewId();
 	if (!viewId) return false;
 	void closeSidebarTab(viewId);
 	return true;

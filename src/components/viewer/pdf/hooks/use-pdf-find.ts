@@ -19,11 +19,13 @@ import {
 	type Dispatch,
 	type RefObject,
 	type SetStateAction,
+	useCallback,
 	useEffect,
 	useRef,
 	useState,
 } from "react";
 import { useDebouncedCallback } from "@/hooks/use-debounce";
+import { scrollToPdfPoint } from "@/lib/pdf/region-navigation";
 import { isFindShortcut } from "@/lib/shell/shortcuts";
 
 /** How long the query rests before a full-document search is issued. */
@@ -102,14 +104,23 @@ export function usePdfFind({
 		return () => window.removeEventListener("keydown", onKey);
 	}, [hostRef, search]);
 
-	const scrollToResult = (idx: number) => {
-		const r = searchState.results[idx];
-		if (r && scroll)
-			scroll.scrollToPage({
-				pageNumber: r.pageIndex + 1,
-				behavior: "instant",
-			});
-	};
+	const scrollToResult = useCallback(
+		(idx: number) => {
+			const r = searchState.results[idx];
+			if (r) scrollToPdfPoint(scroll, r.pageIndex, r.rects[0]?.origin);
+		},
+		[searchState.results, scroll],
+	);
+
+	// A fresh search activates its first match without a next/prev press; scroll
+	// to it too, or a match below the fold stays invisible on a zoomed-in page.
+	const prevActiveIndexRef = useRef(-1);
+	useEffect(() => {
+		const idx = searchState.activeResultIndex;
+		const prev = prevActiveIndexRef.current;
+		prevActiveIndexRef.current = idx;
+		if (prev < 0 && idx >= 0) scrollToResult(idx);
+	}, [searchState.activeResultIndex, scrollToResult]);
 
 	const closeFind = () => {
 		setFindOpen(false);

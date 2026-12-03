@@ -41,6 +41,7 @@ import {
 } from "@/lib/pdf/highlight/annotation-store";
 import type { PdfHighlight } from "@/lib/pdf/highlight/types";
 import { setFocusedLayoutRegion } from "@/lib/pdf/layout";
+import { scrollToPdfPoint } from "@/lib/pdf/region-navigation";
 import { planVisualTraceJump } from "@/lib/pdf/visual-trace-jump";
 import { writeVaultBytes } from "@/lib/vault/fs";
 
@@ -140,11 +141,8 @@ export function usePdfViewerHandle({
 				if (!tracked || !isLiveAnnotation(tracked)) return;
 				const obj = tracked.object;
 				if (!isTextMarkupObject(obj)) return;
-				// Instant: smooth jumps across distant pages feel like slow render.
-				scrollRef.current?.scrollToPage({
-					pageNumber: obj.pageIndex + 1,
-					behavior: "instant",
-				});
+				const rect = obj.segmentRects?.[0] ?? obj.rect;
+				scrollToPdfPoint(scrollRef.current, obj.pageIndex, rect?.origin);
 				annotationCap?.forDocument(docId).selectAnnotation(obj.pageIndex, id);
 			},
 			editComment: (id) => openEditorForAnnotation(id),
@@ -157,10 +155,16 @@ export function usePdfViewerHandle({
 			scrollToAsk: (id) => {
 				const thread = threadsRef.current.find((th) => th.id === id);
 				if (!thread) return;
-				scrollRef.current?.scrollToPage({
-					pageNumber: thread.anchor.page,
-					behavior: "instant",
-				});
+				const page =
+					docCapRef.current?.getDocument(docId)?.pages[
+						Math.max(0, thread.anchor.page - 1)
+					];
+				const plan = planVisualTraceJump(thread.anchor, page?.size);
+				scrollToPdfPoint(
+					scrollRef.current,
+					plan.pageIndex,
+					plan.pageCoordinates,
+				);
 				// openThread → openCard places after page mount (retry if virtualized).
 				openThread({ ...thread, status: "open" });
 			},
@@ -177,17 +181,11 @@ export function usePdfViewerHandle({
 					];
 				const plan = planVisualTraceJump(tr, page?.size);
 				// Locate only. The floating transcript card stays on the pin click.
-				scrollRef.current?.scrollToPage({
-					pageNumber: plan.pageNumber,
-					behavior: "instant",
-					...(plan.pageCoordinates
-						? {
-								pageCoordinates: plan.pageCoordinates,
-								alignX: 0,
-								alignY: 18,
-							}
-						: {}),
-				});
+				scrollToPdfPoint(
+					scrollRef.current,
+					plan.pageIndex,
+					plan.pageCoordinates,
+				);
 				if (plan.bbox) {
 					setFocusedLayoutRegion(
 						docId,

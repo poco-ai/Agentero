@@ -92,6 +92,19 @@ pub fn ensure_vault_id(vault: &Path) -> Result<String, AppError> {
     Ok(identity.id)
 }
 
+/// Current vault UUID without creating one: unlike [`ensure_vault_id`] this
+/// never writes, so the settings pane can mark the already-linked cloud vault
+/// on a fresh vault that has not synced yet.
+pub fn read_vault_id(vault: &Path) -> Option<String> {
+    read_json::<VaultIdentity>(&identity_path(vault))
+        .ok()
+        .flatten()
+        .and_then(|identity| {
+            let id = identity.id.trim().to_string();
+            (!id.is_empty()).then_some(id)
+        })
+}
+
 /// Adopt a remote store's vault id (first join of an existing remote).
 pub fn set_vault_id(vault: &Path, id: &str) -> Result<(), AppError> {
     write_json(
@@ -177,10 +190,42 @@ pub(super) fn record_error_at(dir: &Path, error: &str) {
     let _ = write_meta_at(dir, &meta);
 }
 
+/// Staged download cache, keyed by blob content hash. A pass interrupted
+/// mid-download leaves these behind so the retry resumes from the blobs that
+/// already landed instead of re-fetching everything.
+pub(super) fn download_cache_file(vault: &Path, hash: &str) -> PathBuf {
+    sync_dir(vault)
+        .join("downloads")
+        .join(format!("{hash}.bin"))
+}
+
+/// Record verified download bytes. The temp name plus atomic rename keep a
+/// crash or a racing same-hash writer from ever exposing a partial file.
+pub(super) fn store_download(vault: &Path, hash: &str, bytes: &[u8]) -> Result<(), AppError> {
+    let target = download_cache_file(vault, hash);
+    fs::create_dir_all(target.parent().expect("downloads parent"))?;
+    let staging = target.with_extension(format!("tmp-{}", uuid::Uuid::new_v4().simple()));
+    fs::write(&staging, bytes)?;
+    // A racing writer with the same verified content overwrites identically.
+    fs::rename(&staging, &target)?;
+    Ok(())
+}
+
+/// Drop the resume checkpoint once a pass applied everything it downloaded.
+pub(super) fn clear_download_cache(vault: &Path) -> Result<(), AppError> {
+    match fs::remove_dir_all(sync_dir(vault).join("downloads")) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.into()),
+        _ => Ok(()),
+    }
+}
+
 /// Forget local sync state (disconnect). Keeps the vault identity.
 pub(super) fn clear(lock: &super::lock::SyncLock) -> Result<(), AppError> {
     let vault = lock.vault();
     clear_staged(vault)?;
+    // The download cache is a resume checkpoint for the bound store; a
+    // disconnect abandons the binding, so the checkpoint goes with it.
+    clear_download_cache(vault)?;
     for name in [
         "base.json",
         "state.json",
@@ -299,6 +344,37 @@ pub fn clear_pushed(vault: &Path) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn read_vault_id_never_creates_the_identity_file() {
+        let vault =
+            std::env::temp_dir().join(format!("agentero-sync-readid-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(&vault).unwrap();
+
+        // Absent identity stays absent: listing cloud vaults on a fresh vault
+        // must not lazily adopt one.
+        assert!(read_vault_id(&vault).is_none());
+        assert!(!identity_path(&vault).exists());
+
+        ensure_vault_id(&vault).unwrap();
+        assert_eq!(
+            read_vault_id(&vault).expect("id"),
+            ensure_vault_id(&vault).unwrap()
+        );
+
+        // A blank id is treated as absent rather than offered as a pairing key.
+        write_json(
+            &identity_path(&vault),
+            &VaultIdentity {
+                id: "  ".into(),
+                created_at: "unused".into(),
+            },
+        )
+        .unwrap();
+        assert!(read_vault_id(&vault).is_none());
+
+        let _ = fs::remove_dir_all(&vault);
+    }
 
     #[test]
     fn pushed_log_appends_dedupes_and_is_scoped_to_one_store() {

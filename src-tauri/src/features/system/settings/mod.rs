@@ -419,6 +419,8 @@ pub struct LibraryColumnPref {
     pub visible: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub width_rem: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub date_format: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, specta::Type)]
@@ -753,6 +755,7 @@ fn default_library_columns() -> Vec<LibraryColumnPref> {
             key: key.to_string(),
             visible: key != "addedAt",
             width_rem: None,
+            date_format: None,
         })
         .collect()
 }
@@ -1780,6 +1783,11 @@ fn normalize(s: &mut AppSettings) {
             continue;
         }
         seen.push(key.clone());
+        let date_format = if key == "date" && col.date_format.as_deref() == Some("year") {
+            Some("year".to_string())
+        } else {
+            None
+        };
         cols.push(LibraryColumnPref {
             key,
             visible: col.visible,
@@ -1787,6 +1795,7 @@ fn normalize(s: &mut AppSettings) {
                 .width_rem
                 .filter(|w| w.is_finite() && *w > 0.0)
                 .map(|w| w.clamp(5.0, 120.0)),
+            date_format,
         });
     }
     for fallback in default_library_columns() {
@@ -2601,21 +2610,25 @@ mod tests {
                     key: "bogus".into(),
                     width_rem: None,
                     visible: true,
+                    date_format: Some("year".into()),
                 },
                 LibraryColumnPref {
                     key: "title".into(),
                     width_rem: None,
                     visible: false,
+                    date_format: Some("year".into()),
                 },
                 LibraryColumnPref {
                     key: "year".into(),
                     width_rem: None,
                     visible: false,
+                    date_format: Some("year".into()),
                 },
                 LibraryColumnPref {
                     key: "prop:test_prop".into(),
                     width_rem: Some(9.0),
                     visible: true,
+                    date_format: None,
                 },
             ],
             ..AppSettings::default()
@@ -2637,12 +2650,14 @@ mod tests {
                 "addedAt"
             ]
         );
-        // Title forced visible even though stored hidden.
+        // Title forced visible even though stored hidden; non-date drops date_format.
         let title = s.library_columns.iter().find(|c| c.key == "title").unwrap();
         assert!(title.visible);
-        // Non-title hidden preference preserved through the rename.
+        assert_eq!(title.date_format, None);
+        // Non-title hidden preference and year-only date format preserved through the rename.
         let date = s.library_columns.iter().find(|c| c.key == "date").unwrap();
         assert!(!date.visible);
+        assert_eq!(date.date_format.as_deref(), Some("year"));
         // Appended column defaults to visible.
         let authors = s
             .library_columns
@@ -2650,6 +2665,44 @@ mod tests {
             .find(|c| c.key == "authors")
             .unwrap();
         assert!(authors.visible);
+    }
+
+    #[test]
+    fn library_column_date_format_roundtrip_and_normalize() {
+        let old: LibraryColumnPref =
+            serde_json::from_str(r#"{"key":"date","visible":true}"#).unwrap();
+        assert_eq!(old.date_format, None);
+
+        let mut s = AppSettings::default();
+        let date_col = s
+            .library_columns
+            .iter_mut()
+            .find(|c| c.key == "date")
+            .unwrap();
+        date_col.date_format = Some("year".into());
+        normalize(&mut s);
+        let encoded = serde_json::to_string(&s).unwrap();
+        let loaded: AppSettings = serde_json::from_str(&encoded).unwrap();
+        let loaded_date = loaded
+            .library_columns
+            .iter()
+            .find(|c| c.key == "date")
+            .unwrap();
+        assert_eq!(loaded_date.date_format.as_deref(), Some("year"));
+
+        // Default ("full") and unknown values normalize back to None (omitted on serialize).
+        let mut s2 = loaded;
+        let date_col2 = s2
+            .library_columns
+            .iter_mut()
+            .find(|c| c.key == "date")
+            .unwrap();
+        date_col2.date_format = Some("full".into());
+        normalize(&mut s2);
+        let date_val =
+            serde_json::to_value(s2.library_columns.iter().find(|c| c.key == "date").unwrap())
+                .unwrap();
+        assert!(date_val.get("dateFormat").is_none());
     }
 
     #[test]

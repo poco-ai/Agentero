@@ -31,16 +31,20 @@ export type FocusedLayoutState = {
 	 */
 	region?: PdfLayoutRegion;
 	/**
-	 * Citation-jump attention flash: bright yellow block that auto-clears.
-	 * Figures sidebar selection leaves this unset (persistent kind outline).
+	 * Jump attention flash (citation amber block / kind-coloured region
+	 * outline) that auto-clears once its fade completes.
 	 */
 	flash?: boolean;
 	/** Bumps when the same region is flashed again so the CSS animation restarts. */
 	flashToken?: number;
+	/** Interaction dismissed the flash early: quick fade, then clear. */
+	flashOut?: boolean;
 };
 
-/** How long a citation focus flash stays visible before clearing. */
-export const CITATION_FOCUS_FLASH_MS = 1600;
+/** How long a focus flash stays visible before clearing (hold + fade). */
+export const CITATION_FOCUS_FLASH_MS = 1800;
+/** Early-dismiss fade duration; keep in sync with `.citation-focus-flash-out`. */
+export const LAYOUT_FLASH_DISMISS_MS = 180;
 
 let citationFlashClearTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -332,6 +336,29 @@ export function setFocusedLayoutRegion(
 			}
 		}, CITATION_FOCUS_FLASH_MS);
 	}
+}
+
+/**
+ * Cut a focus flash short on reader interaction (pointer / wheel / Esc):
+ * swap the hold animation for a quick fade, then clear. No-op without an
+ * active flash, so it never touches a persistent selection.
+ */
+export function dismissLayoutFocusFlash(documentId?: string): void {
+	const current = layoutAnalysisStore.getState().focused;
+	if (!current?.flash || current.flashOut) return;
+	if (documentId !== undefined && current.documentId !== documentId) return;
+	if (citationFlashClearTimer) {
+		clearTimeout(citationFlashClearTimer);
+		citationFlashClearTimer = null;
+	}
+	layoutAnalysisStore.setState({ focused: { ...current, flashOut: true } });
+	citationFlashClearTimer = setTimeout(() => {
+		citationFlashClearTimer = null;
+		const still = layoutAnalysisStore.getState().focused;
+		if (still?.flashOut) {
+			layoutAnalysisStore.setState({ focused: null });
+		}
+	}, LAYOUT_FLASH_DISMISS_MS);
 }
 
 /** Infer a layout kind for citation / synthetic region ids. */

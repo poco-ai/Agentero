@@ -21,7 +21,6 @@ export type PlazaSourceIcon =
 	| "modelScope"
 	| "huggingFace"
 	| "conference"
-	| "sparkles"
 	| "rss"
 	| "telescope"
 	| "calendarClock";
@@ -39,7 +38,7 @@ export type PlazaSource = {
 	/** Minimum virtual viewport for a fixed desktop layout; other sites reflow normally. */
 	desktopWidth?: number;
 	/** Native plaza panel (not an iframe). */
-	panel?: "skills" | "feeds" | "arxivRec" | "ccfDeadlines" | "huggingface";
+	panel?: "feeds" | "arxivRec" | "ccfDeadlines" | "huggingface";
 	/**
 	 * Host proxy scheme origin used for embedding. A cross-origin frame cannot
 	 * retarget the site's `target="_blank"` links or report its navigations, so
@@ -100,15 +99,6 @@ export const PLAZA_SOURCES: readonly PlazaSource[] = [
 		icon: "conference",
 	},
 	{
-		id: "skills",
-		path: sourcePath("skills"),
-		label: "Skill picks",
-		url: null,
-		embedOrigin: null,
-		panel: "skills",
-		icon: "sparkles",
-	},
-	{
 		id: "feeds",
 		path: sourcePath("feeds"),
 		label: "Feeds",
@@ -165,8 +155,6 @@ export function visiblePlazaSources(
 /** Tab title for any Plaza path. */
 export function plazaSourceLabel(source: PlazaSource): string {
 	switch (source.id) {
-		case "skills":
-			return i18n.t("sidebar:plaza.skills.title");
 		case "modelscope":
 			return i18n.t("sidebar:plaza.modelscope");
 		case "huggingface":

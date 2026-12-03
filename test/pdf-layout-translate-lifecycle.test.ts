@@ -76,6 +76,7 @@ const io = vi.hoisted(() => ({
 		| ((items: LayoutTranslateItem[]) => LayoutTranslateItem[])
 		| null,
 	reflowInput: [] as LayoutTranslateItem[],
+	reflowOutputs: new Map<string, Uint8Array>(),
 	cacheKey: {
 		providerId: "tencenttransmart",
 		sourceLang: "en",
@@ -103,13 +104,16 @@ vi.mock("@/components/viewer/pdf/hooks/use-pdf-reflow", () => {
 			_context: unknown,
 			_regions: unknown,
 			items: LayoutTranslateItem[],
+			_running: boolean,
+			docId: string,
 		) => {
 			io.reflowInput = items;
+			const output = io.reflowOutputs.get(docId) ?? null;
 			return {
 				reflowItems: items,
 				reflowBusy: false,
-				reflowReady: false,
-				reflowOutput: null,
+				reflowReady: Boolean(output),
+				reflowOutput: output,
 				reflowPages: null,
 				prepare,
 				exportTranslatedPdf,
@@ -355,6 +359,7 @@ function resetIo() {
 	io.prepareGate = null;
 	io.prepareTransform = null;
 	io.reflowInput = [];
+	io.reflowOutputs.clear();
 }
 
 const mountedHooks: { unmount: () => Promise<void> }[] = [];
@@ -596,6 +601,33 @@ it("opens a cached paper translation pane before its layout store is populated",
 	expect(io.publishedLayouts.length).toBe(1);
 	expect(h.view.layoutTranslateStatus).toBe("done");
 	expect(io.reflowInput.length).toBe(2);
+});
+
+it("hands off the translated text and rendered PDF to a newly opened comparison pane", async () => {
+	setCachedLayout([region(0), region(1)]);
+	setTranslateSidecar([entry(0, "Cached 0"), entry(1, "Cached 1")]);
+	const output = new Uint8Array([1, 2, 3]);
+	io.reflowOutputs.set("view-source::r1", output);
+	const source = await mountHarness({
+		docId: "view-source::r1",
+		vaultPath: "/vault",
+	});
+	await source.start();
+	expect(source.view.reflowOutput).toBe(output);
+	expect(pageText(source, 0)).toBe("Cached 0");
+
+	io.translateSidecar = null;
+	const companion = await mountHarness({
+		docId: "view-companion::r2",
+		vaultPath: "/vault",
+		translationPane: true,
+		translationSourceId: "view-source",
+		layoutRawRegions: [],
+	});
+	expect(companion.view.reflowOutput).toBe(output);
+	expect(pageText(companion, 0)).toBe("Cached 0");
+	expect(companion.view.layoutTranslateStatus).toBe("done");
+	expect(io.observers).toHaveLength(0);
 });
 
 it("opens a partial paper cache with a warning and no automatic completion", async () => {

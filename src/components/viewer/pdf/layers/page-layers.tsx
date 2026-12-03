@@ -353,13 +353,16 @@ export type PdfPageMarksSlice = {
 	activeAskAnchor: PdfActiveCardAnchor | null;
 	activeTranslateAnchor: PdfActiveCardAnchor | null;
 	activeVisualTrace: PdfVisualSessionTrace | null;
+	visualTraces?: readonly PdfVisualSessionTrace[];
 	focusedLayoutRegion: PdfLayoutRegion | null;
 	/** Embed-owned citation highlight; never cleared by global focus or its timer. */
 	persistentRegion?: PdfNavigationRegion;
-	/** Citation jump: yellow flash that auto-clears (vs persistent figures selection). */
+	/** Jump attention flash that auto-clears (amber for text, kind colour else). */
 	focusedLayoutFlash: boolean;
 	/** Restarts the flash CSS animation when the same region is jumped again. */
 	focusedLayoutFlashToken: number;
+	/** Interaction dismissed the flash early: quick fade instead of the hold. */
+	focusedLayoutFlashOut: boolean;
 	pinsByPage: ReadonlyMap<number, SelectionPin[]>;
 	/** Annotated highlights per page for the right-edge comment rail. */
 	commentsByPage: ReadonlyMap<number, PageAnnotationComment[]>;
@@ -1710,7 +1713,17 @@ export const PdfPageLayers = memo(function PdfPageLayers({
 						className={cn(
 							"pointer-events-none absolute rounded-sm border",
 							marks.focusedLayoutFlash
-								? "pdf-mark-citation-flash citation-focus-flash z-[6]"
+								? cn(
+										marks.focusedLayoutFlashOut
+											? "citation-focus-flash-out"
+											: "citation-focus-flash",
+										// Text destinations keep the citation amber block; figures /
+										// tables / formulas flash in their own kind colour.
+										focusedLayoutOnPage.kind === "text"
+											? "pdf-mark-citation-flash"
+											: "pdf-mark-focus-frame",
+										"z-[6]",
+									)
 								: "pdf-mark-focus-frame z-[2]",
 						)}
 						style={
@@ -1720,6 +1733,10 @@ export const PdfPageLayers = memo(function PdfPageLayers({
 										top: `${focusedLayoutOnPage.bbox.y * 100}%`,
 										width: `${focusedLayoutOnPage.bbox.w * 100}%`,
 										height: `${focusedLayoutOnPage.bbox.h * 100}%`,
+										...(focusedLayoutOnPage.kind !== "text" && {
+											borderColor: `color-mix(in srgb, ${layoutKindHex(focusedLayoutOnPage.kind)} 75%, transparent)`,
+											backgroundColor: `color-mix(in srgb, ${layoutKindHex(focusedLayoutOnPage.kind)} 14%, transparent)`,
+										}),
 									}
 								: {
 										left: `${focusedLayoutOnPage.bbox.x * 100}%`,
@@ -1734,12 +1751,40 @@ export const PdfPageLayers = memo(function PdfPageLayers({
 						aria-hidden="true"
 					/>
 				) : null}
-				{/* Active visual mark: paper-ink outline of the crop region. */}
+				{marks.visualTraces
+					?.filter(
+						(trace) =>
+							trace.page === pageNumber &&
+							(trace.comment.trim() || trace.agent) &&
+							trace.id !== activeVisualOnPage?.id,
+					)
+					.flatMap((trace) =>
+						trace.rects.map((rect) => (
+							<div
+								key={`visual-saved-${trace.id}-${rect.x}-${rect.y}-${rect.w}-${rect.h}`}
+								className={cn(
+									PDF_VISUAL_REGION_FRAME_CLASS,
+									"z-[2]",
+									trace.id === emphasizedCommentId && "is-emphasized",
+								)}
+								style={{
+									left: `${rect.x * 100}%`,
+									top: `${rect.y * 100}%`,
+									width: `${rect.w * 100}%`,
+									height: `${rect.h * 100}%`,
+								}}
+								aria-hidden="true"
+							/>
+						)),
+					)}
 				{activeVisualRects
 					? activeVisualRects.map((rect) => (
 							<div
 								key={`visual-region-${rect.x}-${rect.y}-${rect.w}-${rect.h}`}
-								className={cn(PDF_VISUAL_REGION_FRAME_CLASS, "z-[2]")}
+								className={cn(
+									PDF_VISUAL_REGION_FRAME_CLASS,
+									"is-emphasized z-[2]",
+								)}
 								style={{
 									left: `${rect.x * 100}%`,
 									top: `${rect.y * 100}%`,
@@ -1759,12 +1804,6 @@ export const PdfPageLayers = memo(function PdfPageLayers({
 						onLeave={handlers.onLeavePin}
 					/>
 				) : null}
-				{/*
-				 * Emphasis overlay for the hovered or edited comment-rail card.
-				 * Visual notes reuse the shared region frame so the rail card,
-				 * the marquee draft and the click-crop all read as one UI; skip
-				 * it while the open trace already frames the same rects below.
-				 */}
 				{/*
 				 * Text-highlight emphasis uses unrotated page fractions, same
 				 * space as the annotation layer. Visual crops stay in the
@@ -1806,26 +1845,6 @@ export const PdfPageLayers = memo(function PdfPageLayers({
 						))}
 					</UnrotatedPageFrame>
 				) : null}
-				{emphasizedComment &&
-				emphasizedComment.kind === "visual" &&
-				!activeVisualOnPage
-					? emphasizedComment.rects.map((rect) => (
-							<div
-								key={`comment-hover-${emphasizedComment.id}-${rect.x}-${rect.y}-${rect.w}-${rect.h}`}
-								className={cn(
-									"pointer-events-none absolute z-[4]",
-									PDF_VISUAL_REGION_FRAME_CLASS,
-								)}
-								style={{
-									left: `${rect.x * 100}%`,
-									top: `${rect.y * 100}%`,
-									width: `${rect.w * 100}%`,
-									height: `${rect.h * 100}%`,
-								}}
-								aria-hidden="true"
-							/>
-						))
-					: null}
 				{/*
 				 * Bidirectional hover for rail comments: hovering the page region
 				 * (text highlight or visual crop) emphasizes the card and draws the

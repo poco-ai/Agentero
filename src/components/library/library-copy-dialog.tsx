@@ -1,8 +1,8 @@
 /**
- * "Copy to folder" dialog for the papers library: pick a folder under
- * `papers/` (or type a new one), then duplicate the selected paper folders
- * into it. A modal works better than the file tree's anchored popover here
- * because the action starts from a context menu that closes immediately.
+ * "Copy / Move to folder" dialog for the papers library: pick a folder under
+ * `papers/` (or type a new one), then duplicate or move the selected paper
+ * folders into it. A modal works better than the file tree's anchored popover
+ * here because the action starts from a context menu that closes immediately.
  */
 import { Check, FolderPlus } from "lucide-react";
 import { useEffect, useState } from "react";
@@ -30,12 +30,14 @@ export function LibraryCopyDialog({
 	open,
 	papers,
 	vaultPath,
+	mode = "copy",
 	onOpenChange,
 	onConfirm,
 }: {
 	open: boolean;
 	papers: PaperLibraryRow[];
 	vaultPath: string | null;
+	mode?: "copy" | "move";
 	onOpenChange: (open: boolean) => void;
 	onConfirm: (destParentRel: string) => Promise<void>;
 }) {
@@ -65,7 +67,7 @@ export function LibraryCopyDialog({
 		: selectedFolder;
 	const destValid = dest === "papers" || dest.startsWith("papers/");
 
-	const runCopy = async (folder: string) => {
+	const run = async (folder: string) => {
 		setBusy(true);
 		try {
 			await onConfirm(folder);
@@ -86,7 +88,7 @@ export function LibraryCopyDialog({
 			<DialogContent className="sm:max-w-md" aria-describedby={undefined}>
 				<DialogHeader>
 					<DialogTitle>
-						{t("papersLibrary.copy.title", { count: papers.length })}
+						{t(`papersLibrary.${mode}.title`, { count: papers.length })}
 					</DialogTitle>
 				</DialogHeader>
 
@@ -102,7 +104,7 @@ export function LibraryCopyDialog({
 									"group flex w-full items-start gap-2 rounded px-2 py-1 text-left text-xs transition-colors hover:bg-accent disabled:opacity-60",
 									active && "bg-muted",
 								)}
-								onClick={() => void runCopy(folder)}
+								onClick={() => void run(folder)}
 							>
 								<span className="min-w-0 flex-1 truncate font-mono group-hover:overflow-visible group-hover:whitespace-normal group-hover:break-all">
 									{folder === "papers"
@@ -119,7 +121,7 @@ export function LibraryCopyDialog({
 
 				<div className="space-y-1">
 					<Label
-						htmlFor="copy-new-folder"
+						htmlFor={`${mode}-new-folder`}
 						className="text-caption text-muted-foreground"
 					>
 						{t("fileTree.movePicker.newFolder")}
@@ -127,7 +129,7 @@ export function LibraryCopyDialog({
 					<div className="relative">
 						<FolderPlus className="-translate-y-1/2 absolute top-1/2 left-2 size-3 text-muted-foreground" />
 						<Input
-							id="copy-new-folder"
+							id={`${mode}-new-folder`}
 							value={newFolder}
 							onChange={(e) => setNewFolder(e.target.value)}
 							placeholder={t("fileTree.movePicker.newFolderHint")}
@@ -138,7 +140,7 @@ export function LibraryCopyDialog({
 								if (isBlockedByIme(e)) return;
 								if (e.key === "Enter" && destValid) {
 									e.preventDefault();
-									void runCopy(dest);
+									void run(dest);
 								}
 							}}
 							{...compositionProps}
@@ -165,11 +167,11 @@ export function LibraryCopyDialog({
 						type="button"
 						size="sm"
 						disabled={busy || !destValid}
-						onClick={() => void runCopy(dest)}
+						onClick={() => void run(dest)}
 					>
 						{busy
-							? t("papersLibrary.copy.busy")
-							: t("papersLibrary.copy.confirm")}
+							? t(`papersLibrary.${mode}.busy`)
+							: t(`papersLibrary.${mode}.confirm`)}
 					</Button>
 				</DialogFooter>
 			</DialogContent>

@@ -16,7 +16,8 @@ import {
 	Table2,
 	Trash2,
 } from "lucide-react";
-import type { CSSProperties } from "react";
+import type { ButtonHTMLAttributes, CSSProperties, ReactNode } from "react";
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { PaperTitle } from "@/components/paper/paper-title";
 import { PLAZA_SOURCE_ICONS } from "@/components/plaza/source-icons";
@@ -35,16 +36,21 @@ import {
 	TREE_ROW_INDENT_STEP_PX,
 	TREE_ROW_INSET_PX,
 } from "@/components/sidebar/tree-row-styles";
+import {
+	Popover,
+	PopoverContent,
+	PopoverTrigger,
+} from "@/components/ui/popover";
 import { Skeleton } from "@/components/ui/skeleton";
 import { NewProjectButton } from "@/components/writing/new-project-button";
+import { NewProjectForm } from "@/components/writing/new-project-form";
 import { ProjectSettingsButton } from "@/components/writing/project-settings-button";
-import { WritingCloudDownloadButton } from "@/components/writing/writing-cloud-controls";
-import { accountSurfaceEnabled } from "@/features/account/visibility";
 import { useWritingProject } from "@/hooks/use-writing-project";
 import { contextPathIcon } from "@/lib/agent/context-path-icon";
 import { cn } from "@/lib/core/utils";
 import { isPapersRoot } from "@/lib/paper";
 import { TRASH_VIRTUAL_PATH } from "@/lib/paper/api";
+import { openMagicWand } from "@/lib/paper/import-actions";
 import {
 	PLAZA_VIRTUAL_PATH,
 	type PlazaSource,
@@ -58,6 +64,7 @@ import {
 	skillDescriptionTooltip,
 } from "@/lib/vault/agent-tree";
 import { normalizePathKey } from "@/lib/vault/path";
+import { setTreeSelectedPath } from "@/lib/vault/store";
 import {
 	sameWritingDirectory,
 	writingLibraryRelative,
@@ -322,15 +329,7 @@ export function NodeTreeRow({
 						) : vaultPath &&
 							(rootFace === "thesis" ||
 								(rel && lookup.status === "ready" && !owningProject)) ? (
-							<>
-								<NewProjectButton vaultPath={vaultPath} parent={node.path} />
-								{accountSurfaceEnabled && (
-									<WritingCloudDownloadButton
-										vault={vaultPath}
-										collection={node.path}
-									/>
-								)}
-							</>
+							<NewProjectButton vaultPath={vaultPath} parent={node.path} />
 						) : undefined
 					}
 				/>
@@ -461,22 +460,90 @@ export function EmptyCreateRow({
 	const { t } = useTranslation("sidebar");
 	const Icon = kind === "table" ? Table2 : FileText;
 	return (
+		<EmptyRowButton
+			depth={depth}
+			onClick={onStart}
+			icon={<Icon className="size-4 shrink-0 opacity-80" aria-hidden />}
+			label={kind === "table" ? t("newTableLabel") : t("newNoteLabel")}
+		/>
+	);
+}
+
+/** Empty writing folder: create a project via the shared form popover. */
+export function EmptyProjectRow({
+	vaultPath,
+	parentPath,
+	depth,
+}: {
+	vaultPath: string;
+	parentPath: string;
+	depth: number;
+}) {
+	const { t } = useTranslation("sidebar");
+	const [open, setOpen] = useState(false);
+	return (
+		<Popover open={open} onOpenChange={setOpen}>
+			<PopoverTrigger asChild>
+				<EmptyRowButton depth={depth} label={t("writing.newProject")} />
+			</PopoverTrigger>
+			<PopoverContent align="start" className="w-72">
+				<NewProjectForm
+					vaultPath={vaultPath}
+					parent={parentPath}
+					startOpen
+					onCreated={() => setOpen(false)}
+				/>
+			</PopoverContent>
+		</Popover>
+	);
+}
+
+/** Empty papers folder: open the magic wand aimed at this folder. */
+export function EmptyAddPaperRow({
+	parentPath,
+	depth,
+}: {
+	parentPath: string;
+	depth: number;
+}) {
+	const { t } = useTranslation("sidebar");
+	return (
+		<EmptyRowButton
+			depth={depth}
+			label={t("papersLibrary.addPaper")}
+			onClick={() => {
+				setTreeSelectedPath(parentPath);
+				openMagicWand();
+			}}
+		/>
+	);
+}
+
+function EmptyRowButton({
+	depth,
+	icon,
+	label,
+	...rest
+}: ButtonHTMLAttributes<HTMLButtonElement> & {
+	depth: number;
+	icon?: ReactNode;
+	label: string;
+}) {
+	return (
 		<button
 			type="button"
-			onClick={onStart}
 			style={treeRowIndentStyle(depth)}
 			className={cn(
 				"flex h-7 w-full items-center gap-1.5 rounded-md pr-4 text-left text-sm",
 				FILE_TREE_ROW_STATE,
 			)}
+			{...rest}
 		>
 			<span className="flex size-4 shrink-0 items-center justify-center">
 				<Plus className="size-3.5" aria-hidden />
 			</span>
-			<Icon className="size-4 shrink-0 opacity-80" aria-hidden />
-			<span className="min-w-0 flex-1 truncate">
-				{kind === "table" ? t("newTableLabel") : t("newNoteLabel")}
-			</span>
+			{icon ? icon : null}
+			<span className="min-w-0 flex-1 truncate">{label}</span>
 		</button>
 	);
 }

@@ -8,9 +8,23 @@ use crate::features::sync::store::{
     check, etag_of, send_with_retries, PutCondition, PutOutcome, RemoteStore,
 };
 use crate::http;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use tokio::sync::Mutex;
+
+/// One vault already registered under the signed-in subject. The client pairs
+/// a local vault with one by adopting its `vault_id` (see
+/// `local::set_vault_id`); `id` only addresses the row for web browsing.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct CloudVaultRef {
+    /// Server row id (the `:vaultId` path segment of the browsing API).
+    pub id: String,
+    /// Pairing key: the client-side `.agentero/vault.json` UUID.
+    pub vault_id: String,
+    pub name: String,
+    pub updated_at: String,
+}
 
 pub struct AgenteroClient {
     http: reqwest::Client,
@@ -32,6 +46,94 @@ struct VaultRef {
     id: String,
 }
 
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct CloudVaultItem {
+    id: String,
+    vault_id: String,
+    name: String,
+    updated_at: String,
+}
+
+/// Parse the `GET /api/sync/vaults` payload (separate from HTTP for tests).
+fn parse_cloud_vaults(bytes: &[u8]) -> Result<Vec<CloudVaultRef>, AppError> {
+    let parsed: ApiOk<Vec<CloudVaultItem>> = serde_json::from_slice(bytes)
+        .map_err(|e| AppError::message(format!("list cloud vaults: {e}")))?;
+    Ok(parsed
+        .data
+        .unwrap_or_default()
+        .into_iter()
+        .map(|item| CloudVaultRef {
+            id: item.id,
+            vault_id: item.vault_id,
+            name: item.name,
+            updated_at: item.updated_at,
+        })
+        .collect())
+}
+
+/// Percent-encode a query value (org ids are UUID-ish, but stay safe).
+fn encode_query(value: &str) -> String {
+    let mut out = String::with_capacity(value.len());
+    for byte in value.bytes() {
+        match byte {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                out.push(byte as char)
+            }
+            _ => out.push_str(&format!("%{byte:02X}")),
+        }
+    }
+    out
+}
+
+/// Cloud vaults already registered under the configured subject. The same
+/// auth contract as [`AgenteroClient::new`]: a login bearer, the api origin,
+/// and the subject the vaults were registered under.
+pub async fn list_vaults(cfg: &SyncBackendConfig) -> Result<Vec<CloudVaultRef>, AppError> {
+    if cfg.agentero_token.trim().is_empty() {
+        return Err(AppError::message("sign in to use Agentero cloud sync"));
+    }
+    let api = cfg.agentero_api.trim().trim_end_matches('/');
+    if api.is_empty() {
+        return Err(AppError::message("cloud sync api is not configured"));
+    }
+    let subject = if cfg.agentero_subject == "organization" {
+        if cfg.agentero_org_id.trim().is_empty() {
+            return Err(AppError::message("choose a team to sync to"));
+        }
+        "organization"
+    } else {
+        "user"
+    };
+    let mut url = format!("{api}/api/sync/vaults?subject={subject}");
+    if subject == "organization" {
+        url.push_str("&id=");
+        url.push_str(&encode_query(cfg.agentero_org_id.trim()));
+    }
+    let client = http::client_builder()
+        // A stalled sync endpoint must fail the pass instead of hanging a
+        // download lane forever; read-timeout covers slow-but-alive
+        // transfers (it only trips on a byte-free window).
+        .connect_timeout(std::time::Duration::from_secs(15))
+        .read_timeout(std::time::Duration::from_secs(60))
+        .build()
+        .map_err(|e| AppError::message(e.to_string()))?;
+    let token = cfg.agentero_token.clone();
+    let resp = send_with_retries(&reqwest::Method::GET, &url, || {
+        client.get(&url).bearer_auth(&token)
+    })
+    .await?;
+    if resp.status().as_u16() == 401 {
+        return Err(AppError::message("sign in to use Agentero cloud sync"));
+    }
+    let resp = check(resp, "list", "cloud vaults").await?;
+    let bytes = resp
+        .bytes()
+        .await
+        .map_err(|e| AppError::message(format!("list cloud vaults: {e}")))?;
+    parse_cloud_vaults(&bytes)
+}
+
 impl AgenteroClient {
     pub fn new(cfg: &SyncBackendConfig, vault: &Path) -> Result<Self, AppError> {
         if cfg.agentero_token.trim().is_empty() {
@@ -42,6 +144,11 @@ impl AgenteroClient {
         }
         Ok(Self {
             http: http::client_builder()
+                // Fail fast on a dead endpoint instead of hanging a sync
+                // pass; read-timeout only trips on a byte-free window, so
+                // slow-but-alive transfers are unaffected.
+                .connect_timeout(std::time::Duration::from_secs(15))
+                .read_timeout(std::time::Duration::from_secs(60))
                 .build()
                 .map_err(|e| AppError::message(e.to_string()))?,
             api: cfg.agentero_api.trim().trim_end_matches('/').to_string(),
@@ -169,5 +276,43 @@ impl RemoteStore for AgenteroClient {
         // The API always honors If-Match / If-None-Match. A probe object would
         // not be on the relative-key allowlist.
         Ok(true)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cloud_vault_list_parses_entries() {
+        let body = br#"{"data":[
+            {"id":"srv-1","vaultId":"11111111-1111-1111-1111-111111111111","name":"kb1","updatedAt":"2026-11-30T08:00:00.000Z"},
+            {"id":"srv-2","vaultId":"22222222-2222-2222-2222-222222222222","name":"kb2","updatedAt":"2026-12-01T09:30:00.000Z"}
+        ]}"#;
+        let vaults = parse_cloud_vaults(body).unwrap();
+        assert_eq!(vaults.len(), 2);
+        assert_eq!(vaults[0].id, "srv-1");
+        assert_eq!(vaults[0].vault_id, "11111111-1111-1111-1111-111111111111");
+        assert_eq!(vaults[1].name, "kb2");
+        assert_eq!(vaults[1].updated_at, "2026-12-01T09:30:00.000Z");
+    }
+
+    #[test]
+    fn cloud_vault_list_without_data_yields_empty() {
+        assert!(parse_cloud_vaults(b"{}").unwrap().is_empty());
+        assert!(parse_cloud_vaults(br#"{"data":null}"#).unwrap().is_empty());
+    }
+
+    #[test]
+    fn cloud_vault_list_rejects_garbage() {
+        assert!(parse_cloud_vaults(b"not json").is_err());
+        // Partial entries never reach the pane as a pairing candidate.
+        assert!(parse_cloud_vaults(br#"{"data":[{"id":"x"}]}"#).is_err());
+    }
+
+    #[test]
+    fn query_encoding_passes_uuids_through() {
+        assert_eq!(encode_query("0f1e2d3c-4b5a"), "0f1e2d3c-4b5a");
+        assert_eq!(encode_query("a b/c"), "a%20b%2Fc");
     }
 }

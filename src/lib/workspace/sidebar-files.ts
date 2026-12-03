@@ -9,7 +9,7 @@ import {
 	normalizePath,
 } from "@/lib/core/path";
 import { paperDirFromPath } from "@/lib/paper/detect";
-import { findLocalPdfPath } from "@/lib/paper/media";
+import { canonicalPaperPdfPath, findLocalPdfPath } from "@/lib/paper/media";
 import { notesPathForPaper } from "@/lib/paper/paths";
 import { fuzzyScore } from "@/lib/shell/commands/match";
 import { readVaultBytes, readVaultFile } from "@/lib/vault/fs";
@@ -33,9 +33,23 @@ export type SidebarFileData = {
 };
 
 export type SidebarFileTarget = {
-	kind: "pdf" | "notes" | "html";
 	vaultRelPath: string;
-};
+} & (
+	| { kind: "pdf"; pane: "translation"; sourceViewId: string }
+	| { kind: "pdf" | "notes" | "html"; pane?: undefined }
+);
+
+/**
+ * PDFs a paper's translation step writes beside its source. They are
+ * generated artifacts: search and entry pages skip them, while a direct link
+ * still opens them as a plain PDF.
+ */
+const GENERATED_TRANSLATION_PDF =
+	/^papers\/.+\/translations\/(?:translated|bilingual)\.pdf$/i;
+
+export function isGeneratedTranslationPdf(vaultRelPath: string): boolean {
+	return GENERATED_TRANSLATION_PDF.test(vaultRelPath);
+}
 
 export function sidebarVaultRelative(
 	vault: string,
@@ -83,6 +97,27 @@ export function sidebarFileTarget(
 	return null;
 }
 
+export function sidebarLauncherFileTarget(
+	vault: string,
+	path: string,
+): SidebarFileTarget | null {
+	const target = sidebarFileTarget(vault, path);
+	return target && !isGeneratedTranslationPdf(target.vaultRelPath)
+		? target
+		: null;
+}
+
+export function sidebarPaperForPdf(
+	path: string,
+	paperFolders: string[] | null,
+): string | null {
+	const paper = paperDirFromPath(path, paperFolders);
+	const canonical = paper && canonicalPaperPdfPath(paper);
+	return canonical && normalizePath(path) === normalizePath(canonical)
+		? paper
+		: null;
+}
+
 type SidebarFileResult = SidebarFileTarget & { label: string };
 
 export function sidebarPaperTitle(
@@ -111,7 +146,7 @@ export function collectSidebarSearchFiles(
 			if (node.kind === "directory") {
 				if (node.children) visit(node.children);
 			} else {
-				const target = sidebarFileTarget(vault, node.path);
+				const target = sidebarLauncherFileTarget(vault, node.path);
 				if (!target) continue;
 				const name = basenameOf(target.vaultRelPath);
 				const paperTitle =
@@ -150,13 +185,13 @@ export function rankSidebarSearchFiles(
 	}
 	for (const hit of wikiHits) {
 		if (hit.kind !== "file") continue;
-		const target = sidebarFileTarget(vault, hit.path);
+		const target = sidebarLauncherFileTarget(vault, hit.path);
 		if (target) {
 			const labelScore = fuzzyScore(query, hit.label);
 			add({ ...target, label: hit.label }, Math.max(1, labelScore));
 		}
 	}
-	const exact = sidebarFileTarget(vault, query);
+	const exact = sidebarLauncherFileTarget(vault, query);
 	if (
 		exact &&
 		(results.has(exact.vaultRelPath) || !results.size || /[/\\]/.test(query))
@@ -230,14 +265,15 @@ export async function restoreSidebarFile(
 ): Promise<SidebarFileTarget | null> {
 	const normalized = sidebarFileTarget(vault, target.vaultRelPath);
 	if (normalized?.kind !== target.kind) return null;
+	const restored = { ...target, vaultRelPath: normalized.vaultRelPath };
 	const path = joinVaultPath(vault, normalized.vaultRelPath);
-	if (isRemoteVaultHandle(vault)) return normalized;
+	if (isRemoteVaultHandle(vault)) return restored;
 	try {
 		await ensureLocalFsScope(vault);
 		const exists = (await stat(normalizeLocalPath(path))).isFile;
-		return exists ? normalized : null;
+		return exists ? restored : null;
 	} catch (error) {
-		return isPathMissingError(error) ? null : normalized;
+		return isPathMissingError(error) ? null : restored;
 	}
 }
 

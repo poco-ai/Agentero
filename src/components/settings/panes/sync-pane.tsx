@@ -2,9 +2,13 @@ import {
 	ArrowDownToLine,
 	ArrowUpFromLine,
 	ChevronRight,
+	CircleHelp,
+	CloudDownload,
 	CloudUpload,
+	Link2,
 	LoaderCircle,
 	Plus,
+	RefreshCw,
 	Trash2,
 	TriangleAlert,
 	Unplug,
@@ -12,7 +16,7 @@ import {
 } from "lucide-react";
 import type { ComponentType } from "react";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useTranslation } from "react-i18next";
+import { Trans, useTranslation } from "react-i18next";
 import { FaAws } from "react-icons/fa6";
 import {
 	SiAlibabacloud,
@@ -83,6 +87,7 @@ import {
 	isSyncProgressPhase,
 	SYNC_INTERVAL_CHOICES,
 	type SyncBackendConfig,
+	type SyncCloudVault,
 	type SyncMirrorStatus,
 	type SyncOverwriteDirection,
 	type SyncOverwritePreview,
@@ -93,14 +98,17 @@ import {
 	syncConfigure,
 	syncDisconnect,
 	syncGetStatus,
+	syncJoinCloudVault,
+	syncListCloudVaults,
 	syncNow,
 	syncOverwrite,
 	syncOverwritePreview,
 	syncScopeSizes,
 } from "@/lib/sync/api";
 import { vaultDisplayName } from "@/lib/vault/path";
+import { createVault, pickCreateVaultDirectory } from "@/lib/vault/pick";
 import { isRemoteVaultHandle } from "@/lib/vault/remote/remote-vault";
-import { getRecentVaults } from "@/lib/vault/session";
+import { getRecentVaults, rememberRecentVault } from "@/lib/vault/session";
 
 type SyncProviderLink = {
 	id: string;
@@ -273,7 +281,7 @@ function VaultSyncForm({
 	vaults: string[];
 	setSelectedVault: (vault: string | null) => void;
 }) {
-	const { t } = useTranslation("settings");
+	const { t, i18n } = useTranslation("settings");
 	const formVersion = useRef(0);
 	const requestId = useRef(0);
 
@@ -305,6 +313,12 @@ function VaultSyncForm({
 	>({});
 	const [activeOrgId, setActiveOrgId] = useState("");
 	const [usageRevision, setUsageRevision] = useState(0);
+	// Cloud vaults of the signed-in subject, for linking or downloading.
+	const [cloudVaults, setCloudVaults] = useState<SyncCloudVault[] | null>(null);
+	const [cloudVaultsLoading, setCloudVaultsLoading] = useState(false);
+	const [joinDialog, setJoinDialog] = useState<SyncCloudVault | null>(null);
+	const [joining, setJoining] = useState(false);
+	const [downloading, setDownloading] = useState(false);
 	const cloudSubject =
 		form.agenteroSubject === "organization" ? "organization" : "user";
 	const cloudUsage = useCloudUsage(
@@ -383,6 +397,38 @@ function VaultSyncForm({
 			requestId.current++;
 		};
 	}, [refresh]);
+
+	// Cloud vaults for the selected space; empty until the subject is usable.
+	const cloudOrgId =
+		cloudSubject === "organization" ? activeOrgId || undefined : undefined;
+	const refreshCloudVaults = useCallback(async () => {
+		if (!localVault || !cloudUsage?.signedIn) {
+			setCloudVaults(null);
+			return;
+		}
+		if (cloudSubject === "organization" && !activeOrgId) {
+			setCloudVaults(null);
+			return;
+		}
+		setCloudVaultsLoading(true);
+		try {
+			const list = await syncListCloudVaults(
+				localVault,
+				cloudSubject,
+				cloudOrgId,
+			);
+			setCloudVaults(list);
+		} catch (error) {
+			setCloudVaults(null);
+			notifyError(errorMessage(error));
+		} finally {
+			setCloudVaultsLoading(false);
+		}
+	}, [localVault, cloudUsage?.signedIn, cloudSubject, activeOrgId, cloudOrgId]);
+
+	useEffect(() => {
+		void refreshCloudVaults();
+	}, [refreshCloudVaults]);
 
 	useEffect(() => {
 		if (!localVault) return;
@@ -576,6 +622,70 @@ function VaultSyncForm({
 			void refresh().catch(() => undefined);
 		} catch (error) {
 			reportSyncError(error);
+		}
+	};
+
+	// Link this local vault to a cloud vault: adopt its identity, rebind, then
+	// run the first merge pass (identical files align, divergent notes keep
+	// conflict copies).
+	const joinCloudVault = async (vault: SyncCloudVault) => {
+		setJoining(true);
+		try {
+			const next = await syncJoinCloudVault(
+				localVault,
+				vault.vaultId,
+				cloudSubject,
+				cloudOrgId,
+			);
+			setJoinDialog(null);
+			requestId.current++;
+			setStatus(next);
+			setMirrors(next.mirrors.map((mirror) => mirror.config));
+			setMirrorsDirty(false);
+			if (next.config) {
+				formVersion.current++;
+				setForm(next.config);
+			}
+			setSyncError(null);
+			void refreshCloudVaults();
+			await runSync();
+		} catch (error) {
+			reportSyncError(error);
+		} finally {
+			setJoining(false);
+			void refresh().catch(() => undefined);
+		}
+	};
+
+	// Download a cloud vault into a fresh local vault: scaffold, adopt its
+	// identity, then sync everything down. Switches the pane to the new vault
+	// so the progress and status below follow the download.
+	const downloadCloudVault = async (vault: SyncCloudVault) => {
+		const dir = await pickCreateVaultDirectory(t("sync.downloadDialogTitle"));
+		if (!dir) return;
+		setDownloading(true);
+		try {
+			await createVault(dir, i18n.language);
+			await syncJoinCloudVault(dir, vault.vaultId, cloudSubject, cloudOrgId);
+			rememberRecentVault(dir);
+			setSelectedVault(dir);
+			const outcome = await syncNow(dir);
+			notifySuccess(
+				t("sync.done", {
+					up: outcome.uploaded,
+					down: outcome.downloaded,
+				}),
+			);
+			if (outcome.conflictCopies.length > 0) {
+				notifySuccess(
+					t("sync.conflicts", { count: outcome.conflictCopies.length }),
+				);
+			}
+			void refreshCloudVaults();
+		} catch (error) {
+			notifyError(errorMessage(error));
+		} finally {
+			setDownloading(false);
 		}
 	};
 
@@ -917,6 +1027,16 @@ function VaultSyncForm({
 							</p>
 						) : null}
 					</div>
+					{cloudUsage?.signedIn ? (
+						<CloudVaultSection
+							vaults={cloudVaults}
+							loading={cloudVaultsLoading}
+							busy={joining || downloading || syncing || saving}
+							onRefresh={() => void refreshCloudVaults()}
+							onJoin={(vault) => setJoinDialog(vault)}
+							onDownload={(vault) => void downloadCloudVault(vault)}
+						/>
+					) : null}
 				</SettingsGroup>
 			) : isGit ? (
 				<SettingsGroup>
@@ -1246,7 +1366,175 @@ function VaultSyncForm({
 					</DialogFooter>
 				</DialogContent>
 			</Dialog>
+			<Dialog
+				open={joinDialog !== null}
+				onOpenChange={(open) => {
+					if (!open && !joining) setJoinDialog(null);
+				}}
+			>
+				<DialogContent className="sm:max-w-md">
+					<DialogHeader>
+						<DialogTitle>
+							{joinDialog ? (
+								<Trans
+									t={t}
+									i18nKey="sync.joinVaultTitle"
+									values={{ name: joinDialog.name }}
+									components={{ b: <strong /> }}
+								/>
+							) : null}
+						</DialogTitle>
+						<DialogDescription className="flex items-start gap-1">
+							<span className="min-w-0 flex-1">{t("sync.joinVaultShort")}</span>
+							<Tooltip>
+								<TooltipTrigger asChild>
+									<button
+										type="button"
+										className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full text-muted-foreground outline-none transition-colors hover:bg-muted hover:text-foreground"
+										aria-label={t("sync.joinVaultRules")}
+									>
+										<CircleHelp className="size-4" aria-hidden />
+									</button>
+								</TooltipTrigger>
+								<TooltipContent side="top" className="max-w-72">
+									{joinDialog
+										? t("sync.joinVaultBody", { name: joinDialog.name })
+										: null}
+								</TooltipContent>
+							</Tooltip>
+						</DialogDescription>
+					</DialogHeader>
+					<DialogFooter>
+						<Button
+							type="button"
+							variant="outline"
+							onClick={() => setJoinDialog(null)}
+							disabled={joining}
+						>
+							{t("sync.cancel")}
+						</Button>
+						<Button
+							type="button"
+							onClick={() => {
+								if (joinDialog) void joinCloudVault(joinDialog);
+							}}
+							disabled={joining}
+						>
+							{joining ? (
+								<LoaderCircle
+									data-icon="inline-start"
+									className="animate-spin"
+								/>
+							) : (
+								<Link2 data-icon="inline-start" />
+							)}
+							{t("sync.joinConfirm")}
+						</Button>
+					</DialogFooter>
+				</DialogContent>
+			</Dialog>
 		</section>
+	);
+}
+
+/** Cloud vaults of the signed-in subject: link this vault to one, or
+ * download one into a fresh local vault (new device / new machine). */
+function CloudVaultSection({
+	vaults,
+	loading,
+	busy,
+	onRefresh,
+	onJoin,
+	onDownload,
+}: {
+	vaults: SyncCloudVault[] | null;
+	loading: boolean;
+	busy: boolean;
+	onRefresh: () => void;
+	onJoin: (vault: SyncCloudVault) => void;
+	onDownload: (vault: SyncCloudVault) => void;
+}) {
+	const { t } = useTranslation("settings");
+	return (
+		<div className="border-t px-3 py-2.5">
+			<div className="mb-1.5 flex items-center justify-between gap-2">
+				<span className="text-muted-foreground text-xs">
+					{t("sync.cloudVaults")}
+				</span>
+				<Button
+					type="button"
+					variant="ghost"
+					size="icon-sm"
+					onClick={onRefresh}
+					disabled={loading || busy}
+					aria-label={t("sync.cloudVaultsRefresh")}
+				>
+					<RefreshCw
+						className={cn("size-3.5", loading && "animate-spin")}
+						aria-hidden
+					/>
+				</Button>
+			</div>
+			{vaults !== null && vaults.length === 0 ? (
+				<p className="text-muted-foreground text-xs">
+					{t("sync.cloudVaultsEmpty")}
+				</p>
+			) : (
+				<ul className="space-y-1">
+					{(vaults ?? []).map((vault) => (
+						<li
+							key={vault.id}
+							className="flex items-center gap-2 rounded-lg border px-2.5 py-1.5"
+						>
+							<span className="min-w-0 flex-1">
+								<span className="block truncate text-sm">{vault.name}</span>
+								<span className="block truncate text-muted-foreground text-xs">
+									{t("sync.cloudVaultUpdated", {
+										time: formatLocaleTimestamp(vault.updatedAt),
+									})}
+								</span>
+							</span>
+							{vault.matched ? (
+								<span className="inline-flex shrink-0 items-center gap-1 text-muted-foreground text-xs">
+									<Link2 className="size-3.5" aria-hidden />
+									{t("sync.cloudVaultMatched")}
+								</span>
+							) : (
+								<Button
+									type="button"
+									variant="outline"
+									size="sm"
+									className="shrink-0"
+									disabled={busy}
+									onClick={() => onJoin(vault)}
+								>
+									<Link2 data-icon="inline-start" />
+									{t("sync.joinVault")}
+								</Button>
+							)}
+							<Tooltip>
+								<TooltipTrigger asChild>
+									<Button
+										type="button"
+										variant="ghost"
+										size="icon-sm"
+										className="shrink-0"
+										disabled={busy}
+										aria-label={t("sync.downloadVault")}
+										onClick={() => onDownload(vault)}
+									>
+										<CloudDownload className="size-4" aria-hidden />
+									</Button>
+								</TooltipTrigger>
+								<TooltipContent side="bottom">
+									{t("sync.downloadVault")}
+								</TooltipContent>
+							</Tooltip>
+						</li>
+					))}
+				</ul>
+			)}
+		</div>
 	);
 }
 

@@ -28,11 +28,10 @@ export type Operation = {
 	error_code: string | null;
 	result: {
 		segments?: Array<{ id: string; text: string | null; status: string }>;
-		pages?: Array<{ page_number: number; markdown: string; status: string }>;
 	} | null;
 	usage: { free_quantity: number; charged_credit_units: number };
 };
-export const terminal = (operation: Operation) =>
+const terminal = (operation: Operation) =>
 	["succeeded", "partial", "failed", "cancelled"].includes(operation.status) &&
 	operation.billing_status !== "reserved";
 export const capabilityPath = (org: string | null) =>
@@ -77,18 +76,6 @@ export const overviewOptions = (user: string, org: string | null) =>
 		refetchInterval: 30000,
 		enabled: accountSurfaceEnabled && !!user,
 	});
-export const operationOptions = (
-	user: string,
-	org: string | null,
-	id: string | null,
-) =>
-	queryOptions({
-		queryKey: [...capabilityKey(user, org), "operation", id],
-		queryFn: () => capabilityRequest<Operation>(org, `/operations/${id}`),
-		enabled: accountSurfaceEnabled && !!user && !!id,
-		refetchInterval: (query) =>
-			query.state.data && terminal(query.state.data) ? false : 3000,
-	});
 export function useSpending(user: string, org: string | null) {
 	const client = useQueryClient();
 	return useMutation({
@@ -98,35 +85,6 @@ export function useSpending(user: string, org: string | null) {
 			client.invalidateQueries({ queryKey: capabilityKey(user, org) }),
 	});
 }
-export const uploadPdf = async (org: string | null, file: File) => {
-	const form = new FormData();
-	form.set("file", file);
-	return capabilityRequest<{ id: string }>(org, "/files", {
-		method: "POST",
-		body: form,
-	});
-};
-export const quoteOcr = (org: string | null, fileId: string) =>
-	capabilityRequest<{
-		id: string;
-		quantity: number;
-		free_quantity: number;
-		credit_units: number;
-	}>(org, "/quotes", json({ capability: "ocr", input: { file_id: fileId } }));
-export const createOcr = (
-	org: string | null,
-	fileId: string,
-	quoteId: string,
-	key: string,
-) =>
-	capabilityRequest<Operation>(
-		org,
-		"/ocr/jobs",
-		json({ file_id: fileId, billing: { quote_id: quoteId } }, "POST", key),
-	);
-export const cancelOperation = (org: string | null, id: string) =>
-	capabilityRequest<Operation>(org, `/operations/${id}/cancel`, json({}));
-
 // Only request identities are persisted; source text and credentials stay out of localStorage.
 export async function hostedTranslation(
 	text: string,

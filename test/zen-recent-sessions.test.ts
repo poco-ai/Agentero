@@ -4,12 +4,23 @@ import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
 import { AgentHistorySidebar } from "@/components/agent/zen/agent-history-sidebar";
 import type { ZenHarnessHistory } from "@/components/agent/zen/use-zen-history";
+import { sessionMetaStore } from "@/lib/agent/session-meta-store";
 import { closeZenWorkspace, zenStore } from "@/lib/agent/zen-store";
 
 const histories = vi.hoisted(() => [] as ZenHarnessHistory[]);
 
 vi.mock("@/components/agent/zen/use-zen-history", () => ({
-	useZenHarnessHistory: () => ({ sections: histories }),
+	useZenHarnessHistory: () => ({
+		sections: histories,
+		loading: false,
+		refresh: async () => {},
+	}),
+	useZenMultiVaultHistory: () => ({
+		agents: histories.map((h) => h.agent),
+		sections: histories.map((h) => ({ ...h, vaultPath: "/vault" })),
+		loading: false,
+		refresh: async () => {},
+	}),
 }));
 vi.mock("@/components/agent/agent-logo", () => ({ AgentLogo: () => null }));
 vi.mock("@/components/sidebar/file-tree/file-tree-primitives", () => ({
@@ -43,6 +54,7 @@ function agentHistory(name: string, count: number): ZenHarnessHistory {
 
 it("shows five recent sessions per agent and resets show-all after collapsing", async () => {
 	vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+	sessionMetaStore.getState().setGroupBy("agent");
 	histories.push(
 		agentHistory("Agent One", 7),
 		agentHistory("Agent Two", 6),
@@ -122,7 +134,7 @@ it("shows five recent sessions per agent and resets show-all after collapsing", 
 		);
 		expect(revealSlot?.contains(document.activeElement)).toBe(true);
 		expect(more?.contains(document.activeElement)).toBe(false);
-		expect(more?.textContent).toBe("Agent One session 2");
+		expect(more?.textContent).toContain("Agent One session 2");
 		expect(rows()).toHaveLength(7);
 		expect(rows()).toContain("Agent One session 2");
 		expect(showAllButtons(host)).toHaveLength(1);

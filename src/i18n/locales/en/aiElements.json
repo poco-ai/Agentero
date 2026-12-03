@@ -10,8 +10,8 @@
 	"tool": {
 		"exitCode": "Exit {{code}}",
 		"status": {
-			"awaitingApproval": "Awaiting Approval",
-			"responded": "Responded",
+			"awaitingApproval": "Awaiting approval",
+			"responded": "Approval handled",
 			"running": "Running",
 			"pending": "Pending",
 			"completed": "Completed",
@@ -23,7 +23,7 @@
 		"error": "Error"
 	},
 	"reasoning": {
-		"thinking": "Thinking...",
+		"thinking": "Thinking…",
 		"thought": "Thought process"
 	},
 	"conversation": {
@@ -35,7 +35,7 @@
 		}
 	},
 	"modelSelector": {
-		"label": "Model Selector"
+		"label": "Select model"
 	},
 	"formula": {
 		"copyLatex": "Copy LaTeX",
@@ -43,7 +43,7 @@
 		"copyFailed": "Could not copy LaTeX."
 	},
 	"plan": {
-		"toggle": "Toggle plan",
+		"toggle": "Expand or collapse plan",
 		"status": {
 			"pending": "Pending",
 			"in_progress": "In progress",
@@ -51,7 +51,7 @@
 		}
 	},
 	"chainOfThought": {
-		"title": "Chain of Thought"
+		"title": "Thought process"
 	},
 	"table": {
 		"copy": "Copy table",
@@ -85,7 +85,7 @@
 		"placeholder": "What would you like to know?",
 		"uploadFiles": "Upload files",
 		"stop": "Stop",
-		"submit": "Submit",
+		"submit": "Send",
 		"error": {
 			"accept": "No files match the accepted types.",
 			"maxFileSize": "All files exceed the maximum size.",

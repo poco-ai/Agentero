@@ -101,17 +101,6 @@ export type PdfViewerProps = {
 	/** Called whenever visual agent-trace marks change (for the annotations panel) */
 	onVisualTracesChange?: (traces: PdfVisualSessionTrace[]) => void;
 	/**
-	 * Open a rendered-translation workspace tab split to the right. The reading
-	 * view switch calls this when the reader picks 对照.
-	 */
-	onOpenTranslationTab?: (
-		paperTabId: string,
-		paperAbsPath: string | null,
-		paperTitle?: string | null,
-	) => void;
-	/** Close the paired translation tab when the reader leaves 对照. */
-	onCloseTranslationTab?: (paperTabId: string) => void;
-	/**
 	 * Workspace active tab. Dock may keep inactive PDFs mounted (`keepMounted`);
 	 * only the active viewer should refresh marks/ (expensive base64 JSON list).
 	 */
@@ -166,11 +155,7 @@ export type PdfViewerInnerProps = PdfViewerProps & {
 	 * must not depend on a buffer the PDF engine may have transferred.
 	 */
 	pdfCacheBytes?: ArrayBuffer | null;
-	/**
-	 * Revision-stripped document id (the tab id / stable scope key). Cross-pane
-	 * callers — e.g. `onOpenTranslationTab`, which resolves it back to a
-	 * workspace tab — need this form, not the per-buffer `docId`.
-	 */
+	/** Revision-stripped view id used to resolve the document surface. */
 	baseDocId: string;
 	/** Survives the inner EmbedPDF remount when the compiled buffer changes. */
 	reloadPositionRef?: RefObject<PdfReloadPosition | null>;
