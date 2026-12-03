@@ -351,8 +351,7 @@
 		"prompt": "Task",
 		"report": "Report",
 		"openSession": "Open subagent session",
-		"returnParent": "Parent",
-		"toggleTree": "Show subagents in sidebar"
+		"returnParent": "Parent"
 	},
 	"fork": {
 		"action": "Fork session",
@@ -440,11 +439,17 @@
 	},
 	"sidebar": {
 		"searchPlaceholder": "Search sessions…",
+		"searchSessions": "Search sessions",
 		"noSearchResults": "No matching sessions.",
 		"pinned": "Pinned",
-		"groupByProject": "Group by Vault",
-		"groupByTime": "Group by time",
-		"groupByAgent": "Group by Agent",
+		"groupByProject": "By vault",
+		"groupByTime": "By time",
+		"groupByAgent": "By Agent",
+		"viewOptions": "View options",
+		"grouping": "Group by",
+		"sorting": "Sort by",
+		"sortManual": "Manual order",
+		"sortRecent": "Recently updated",
 		"moveToFolder": "Move to group",
 		"removeFromFolder": "Remove from group",
 		"time": {

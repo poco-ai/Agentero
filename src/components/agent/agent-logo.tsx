@@ -67,6 +67,7 @@ export function AgentLogo({
 	className,
 	iconClassName,
 	plain = false,
+	inheritColor = false,
 }: {
 	template: AgentTemplate | string | null | undefined;
 	className?: string;
@@ -77,10 +78,19 @@ export function AgentLogo({
 	 * the logo lives inside an existing button or list item.
 	 */
 	plain?: boolean;
+	/**
+	 * Let monochrome brand marks follow the surrounding text color instead of
+	 * forcing the foreground. Selected sidebar rows need this so the glyph
+	 * stays legible when the row inverts.
+	 */
+	inheritColor?: boolean;
 }) {
 	const key = agentLogoKeyForTemplate(template);
 	const iconClass = cn("size-3.5", iconClassName);
-	const neutralIconClass = cn(iconClass, "!text-foreground");
+	const neutralIconClass = cn(
+		iconClass,
+		inheritColor ? "!text-current" : "!text-foreground",
+	);
 	const isolateSvgColorClass = "[&_svg_*]:!text-inherit";
 
 	let icon: ReactNode;

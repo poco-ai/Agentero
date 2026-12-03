@@ -351,8 +351,7 @@
 		"prompt": "任务说明",
 		"report": "执行结果",
 		"openSession": "查看子会话",
-		"returnParent": "父会话",
-		"toggleTree": "侧栏显示子 Agent"
+		"returnParent": "父会话"
 	},
 	"fork": {
 		"action": "Fork 会话",
@@ -440,11 +439,17 @@
 	},
 	"sidebar": {
 		"searchPlaceholder": "搜索会话…",
+		"searchSessions": "搜索会话",
 		"noSearchResults": "没有匹配的会话。",
 		"pinned": "已置顶",
-		"groupByProject": "按知识库分组",
-		"groupByTime": "按时间分组",
-		"groupByAgent": "按 Agent 分组",
+		"groupByProject": "按知识库",
+		"groupByTime": "按时间",
+		"groupByAgent": "按 Agent",
+		"viewOptions": "视图选项",
+		"grouping": "分组方式",
+		"sorting": "排序方式",
+		"sortManual": "手动排序",
+		"sortRecent": "最近更新",
 		"moveToFolder": "移至分组",
 		"removeFromFolder": "移出分组",
 		"time": {

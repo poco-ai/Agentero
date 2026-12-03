@@ -358,7 +358,12 @@ export function FileTreeDisclosureIcon({
 	const reveal = DISCLOSURE_REVEAL[revealOn];
 	return (
 		<span className="relative flex size-4 shrink-0 items-center justify-center">
-			<span className={reveal.hide}>{icon}</span>
+			{/* Flex, not a bare inline span: an inline-flex icon (AgentLogo plain)
+			    otherwise sits on the text baseline with descender space below,
+			    which lifts it a few pixels above the row's label. */}
+			<span className={cn("flex items-center justify-center", reveal.hide)}>
+				{icon}
+			</span>
 			<ChevronRightIcon
 				className={cn(
 					"pointer-events-none absolute size-4 text-muted-foreground invisible transition-transform duration-100",

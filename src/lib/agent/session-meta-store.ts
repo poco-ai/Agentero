@@ -13,6 +13,8 @@ const STORAGE_KEY = "agentero.agent-session-meta.v1";
 
 export type SessionGroupBy = "project" | "time" | "agent";
 
+export type SessionSortMode = "manual" | "recent";
+
 export type SessionFolder = {
 	id: string;
 	name: string;
@@ -77,7 +79,9 @@ type PersistedState = {
 	folders: SessionFolder[];
 	entries: Record<string, SessionMetaEntry>;
 	groupBy: SessionGroupBy;
-	showSubagents: boolean;
+	sortMode: SessionSortMode;
+	/** Manual drag order per session key. Lower renders first; groups renumber their own rows. */
+	manualRanks: Record<string, number>;
 	collapsedGroups: Record<string, boolean>;
 };
 
@@ -93,7 +97,8 @@ export type SessionMetaState = PersistedState & {
 	deleteFolder: (folderId: string) => void;
 	toggleFolderCollapsed: (folderId: string) => void;
 	setGroupBy: (groupBy: SessionGroupBy) => void;
-	setShowSubagents: (show: boolean) => void;
+	setSortMode: (sortMode: SessionSortMode) => void;
+	setManualRanks: (keysInOrder: string[]) => void;
 	toggleGroupCollapsed: (groupKey: string) => void;
 	setSessionVault: (key: string, vaultPath: string | null) => void;
 	setForkOrigin: (key: string, forkedFromSessionId: string) => void;
@@ -157,7 +162,11 @@ function loadInitial(): PersistedState {
 		folders: Array.isArray(raw.folders) ? raw.folders : [],
 		entries: raw.entries && typeof raw.entries === "object" ? raw.entries : {},
 		groupBy,
-		showSubagents: raw.showSubagents ?? true,
+		sortMode: raw.sortMode === "manual" ? "manual" : "recent",
+		manualRanks:
+			raw.manualRanks && typeof raw.manualRanks === "object"
+				? raw.manualRanks
+				: {},
 		collapsedGroups:
 			raw.collapsedGroups && typeof raw.collapsedGroups === "object"
 				? raw.collapsedGroups
@@ -170,7 +179,8 @@ function persist(state: PersistedState): void {
 		folders: state.folders,
 		entries: state.entries,
 		groupBy: state.groupBy,
-		showSubagents: state.showSubagents,
+		sortMode: state.sortMode,
+		manualRanks: state.manualRanks,
 		collapsedGroups: state.collapsedGroups,
 	});
 }
@@ -317,8 +327,20 @@ export const sessionMetaStore = createStore<SessionMetaState>((set, get) => {
 			updateAndPersist(() => ({ groupBy }));
 		},
 
-		setShowSubagents: (showSubagents) => {
-			updateAndPersist(() => ({ showSubagents }));
+		setSortMode: (sortMode) => {
+			updateAndPersist(() => ({ sortMode }));
+		},
+
+		setManualRanks: (keysInOrder) => {
+			const keys = keysInOrder.filter(Boolean);
+			if (!keys.length) return;
+			updateAndPersist((s) => {
+				const manualRanks = { ...s.manualRanks };
+				keys.forEach((key, index) => {
+					manualRanks[key] = index;
+				});
+				return { manualRanks };
+			});
 		},
 
 		toggleGroupCollapsed: (groupKey) => {
