@@ -48,7 +48,7 @@ function contextToneClass(percent: number): string {
 	return "text-muted-foreground";
 }
 
-function ContextDonutRing({
+export function ContextDonutRing({
 	percent,
 	className,
 }: {

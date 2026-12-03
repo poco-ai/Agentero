@@ -29,6 +29,8 @@ import { SaveToNoteDialog } from "@/components/agent/save-to-note-dialog";
 import { SessionTelemetryPopover } from "@/components/agent/session-telemetry-popover";
 import type { AgentPanelProps } from "@/components/agent/types";
 import { useAgentPanel } from "@/components/agent/use-agent-panel";
+import { AgentWorkStatusPanel } from "@/components/agent/work-status/agent-work-status-panel";
+import { useWideWorkStatusPanel } from "@/components/agent/work-status/use-work-status-visibility";
 import { ZenWelcome } from "@/components/agent/zen/zen-welcome";
 import { PaneHeader } from "@/components/shell/pane-header";
 import {
@@ -641,6 +643,20 @@ export const AgentPanel = memo(function AgentPanel({
 			onOpenAgentSettings={handleOpenAgentSettings}
 		/>
 	);
+	// Durable provider id keys the telemetry index; the rail reads the same
+	// entry as the header telemetry popover.
+	const providerSessionId = useAgentSessionStore(
+		useCallback(
+			(state) =>
+				state.sessions.find((item) => item.id === activeTabId)
+					?.providerSessionId ?? null,
+			[activeTabId],
+		),
+	);
+	const workStatusEnabled = Boolean(wide || workspace);
+	const { sectionRef: workStatusSectionRef, visible: workStatusVisible } =
+		useWideWorkStatusPanel(workStatusEnabled);
+
 	const workspaceFooterEnd = workspace ? (
 		<div className="flex min-w-0 shrink items-center gap-1">
 			<ComposerFastToggle
@@ -668,6 +684,7 @@ export const AgentPanel = memo(function AgentPanel({
 
 	return (
 		<section
+			ref={workStatusSectionRef}
 			data-agent-panel
 			className={cn(
 				"relative flex h-full min-h-0 select-none flex-col bg-sidebar",
@@ -675,10 +692,10 @@ export const AgentPanel = memo(function AgentPanel({
 			)}
 			aria-label={title}
 		>
-			<div className="flex min-h-0 min-w-0 flex-1 justify-center">
+			<div className="flex min-h-0 min-w-0 flex-1 justify-center gap-2">
 				<div
 					className={cn(
-						"relative flex h-full min-h-0 w-full flex-col",
+						"relative flex h-full min-h-0 w-full min-w-0 flex-col",
 						workspace && "max-w-[min(56rem,calc(100%_-_4rem))]",
 					)}
 				>
@@ -979,6 +996,18 @@ export const AgentPanel = memo(function AgentPanel({
 						) : null}
 					</div>
 				</div>
+				{workStatusVisible ? (
+					<AgentWorkStatusPanel
+						agentId={selectedAgentId}
+						sessionId={activeTabId === "draft" ? null : activeTabId}
+						providerSessionId={providerSessionId}
+						modelName={selectedModelName}
+						vaultPath={vaultPath}
+						liveUsage={activeUsage ?? null}
+						running={activeTabIsRunning}
+						onOpenChildSession={actions.handleOpenChildSession}
+					/>
+				) : null}
 			</div>
 
 			<AgentPermissionDialog
