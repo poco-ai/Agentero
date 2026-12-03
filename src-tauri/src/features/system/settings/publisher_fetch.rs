@@ -11,12 +11,63 @@
 use tauri::webview::{DownloadEvent, PageLoadEvent};
 use tauri::{AppHandle, Manager, Url, WebviewUrl, WebviewWindowBuilder};
 
+/// How long a publisher PDF may take inside the WebView. A first visit can
+/// answer with a Cloudflare / AWS WAF JavaScript challenge, and WKWebView
+/// needs 10–20s to clear it before the real document loads (measured against
+/// `dl.acm.org` on macOS), so the budget covers the wall plus the fetch.
+const PUBLISHER_FETCH_TIMEOUT: u64 = 50;
+const PUBLISHER_PROBE_TIMEOUT: u64 = 40;
+
+/// Challenge-page sniffing shared by both injected scripts. A bot wall is a
+/// document that will be replaced once its JavaScript challenge passes, not
+/// the publisher's answer: signalling a failure there is what made the ACM
+/// probe fail on macOS, where WKWebView takes much longer to clear the wall.
+const CARSI_CHALLENGE_JS: &str = r#"
+  function carsiChallengePage() {
+    const href = String(location.href || "").toLowerCase();
+    const title = String(document.title || "").toLowerCase();
+    const text = String((document.body && document.body.innerText) || "")
+      .slice(0, 6000)
+      .toLowerCase();
+    return carsiChallengeMarkup(href, title, text);
+  }
+  function carsiChallengeMarkup(href, title, text) {
+    return (
+      href.includes("__cf_chl") ||
+      href.includes("/cdn-cgi/challenge-platform") ||
+      title.includes("just a moment") ||
+      title.includes("请稍候") ||
+      title.includes("attention required") ||
+      title.includes("verify you are human") ||
+      title.includes("human verification") ||
+      title.includes("security verification") ||
+      title.includes("security check") ||
+      text.includes("cf-browser-verification") ||
+      text.includes("challenge-platform") ||
+      text.includes("正在安全验证") ||
+      text.includes("checking your browser") ||
+      text.includes("checking your browser before accessing") ||
+      text.includes("enable javascript and cookies to continue") ||
+      text.includes("are you a robot") ||
+      text.includes("confirm you are a human") ||
+      text.includes("verifying you are human") ||
+      text.includes("请确认您是人类")
+    );
+  }
+"#;
+
+const CARSI_CHALLENGE_MARKER: &str = "/*__CARSI_CHALLENGE_JS__*/";
+
+fn carsi_script(script: &str) -> String {
+    script.replace(CARSI_CHALLENGE_MARKER, CARSI_CHALLENGE_JS)
+}
+
 /// Fetch a publisher PDF inside a WebView sharing the app profile.
 pub async fn webview_fetch_publisher_pdf(
     app: AppHandle,
     target_url: String,
 ) -> Result<Vec<u8>, String> {
-    fetch_publisher_pdf(app, target_url, 25, false).await
+    fetch_publisher_pdf(app, target_url, PUBLISHER_FETCH_TIMEOUT, false).await
 }
 
 /// Head-only probe: confirms the publisher serves a `%PDF` body without
@@ -25,7 +76,7 @@ pub async fn webview_probe_publisher_pdf(
     app: AppHandle,
     target_url: String,
 ) -> Result<usize, String> {
-    fetch_publisher_pdf(app, target_url, 15, true)
+    fetch_publisher_pdf(app, target_url, PUBLISHER_PROBE_TIMEOUT, true)
         .await
         .map(|bytes| bytes.len())
 }
@@ -68,6 +119,7 @@ async fn fetch_publisher_pdf(
 
     let download_script = r#"
 (function () {
+/*__CARSI_CHALLENGE_JS__*/
   if (window.__agenteroCarsiHandled) return;
   window.__agenteroCarsiHandled = true;
   function signalSentinel(name) {
@@ -82,6 +134,9 @@ async fn fetch_publisher_pdf(
   }
   const href = String(location.href || "");
   const lower = href.toLowerCase();
+  // A bot wall replaces itself once its challenge passes; let the next
+  // PageLoadEvent run this script on the real page instead of failing here.
+  if (carsiChallengePage()) return;
   if (
     lower.includes("/ssostart") ||
     lower.includes("/showlogin") ||
@@ -152,6 +207,7 @@ async fn fetch_publisher_pdf(
 
     let probe_script = r#"
 (function () {
+/*__CARSI_CHALLENGE_JS__*/
   if (window.__agenteroCarsiHandled) return;
   window.__agenteroCarsiHandled = true;
   function signalSentinel(name) {
@@ -176,6 +232,9 @@ async fn fetch_publisher_pdf(
   }
   const href = String(location.href || "");
   const lower = href.toLowerCase();
+  // A bot wall replaces itself once its challenge passes; let the next
+  // PageLoadEvent run this script on the real page instead of failing here.
+  if (carsiChallengePage()) return;
   if (
     lower.includes("/ssostart") ||
     lower.includes("/showlogin") ||
@@ -256,7 +315,12 @@ async fn fetch_publisher_pdf(
   })();
 })();
 "#;
-    let eval_script = if probe { probe_script } else { download_script };
+    let eval_script = carsi_script(if probe { probe_script } else { download_script });
+    log::info!(
+        "carsi: {} {} in a shared WebView",
+        if probe { "probing" } else { "fetching" },
+        nav_url
+    );
 
     let builder = WebviewWindowBuilder::new(&app, &label, WebviewUrl::External(nav_url))
         .title("CARSI PDF Fetch")
@@ -319,7 +383,15 @@ async fn fetch_publisher_pdf(
         })
         .on_page_load(move |webview, payload| {
             if matches!(payload.event(), PageLoadEvent::Finished) {
-                let _ = webview.eval(eval_script);
+                if payload.url().as_str().contains("__cf_chl") {
+                    log::info!(
+                        "carsi: bot wall at {}; waiting for the challenge to clear",
+                        payload.url()
+                    );
+                } else {
+                    log::debug!("carsi: fetch page {}", payload.url());
+                }
+                let _ = webview.eval(eval_script.clone());
             }
         })
         .build();
@@ -334,6 +406,19 @@ async fn fetch_publisher_pdf(
         Ok(Err(_)) => Err("CARSI browser PDF channel closed unexpectedly".into()),
         Err(_) => Err("timed out waiting for publisher PDF in browser session".into()),
     };
+    match &result {
+        Ok(bytes) => log::info!(
+            "carsi: WebView {} returned {} bytes ({})",
+            if probe { "probe" } else { "download" },
+            bytes.len(),
+            normalized_url
+        ),
+        Err(e) => log::warn!(
+            "carsi: WebView {} failed for {}: {e}",
+            if probe { "probe" } else { "download" },
+            normalized_url
+        ),
+    }
 
     if let Some(win) = app.get_webview_window(&label) {
         let _ = win.close();

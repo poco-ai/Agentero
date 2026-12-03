@@ -160,37 +160,142 @@ pub async fn institution_proxy_login_open(
     } else {
         login_url.clone()
     };
+    if is_carsi {
+        log::info!("carsi: opening login window for {prefix}");
+    }
+    // Tell the command when the blank document has finished loading. On macOS
+    // a `navigate()` issued while WKWebView is still installing its first
+    // document can be dropped, which leaves the login window permanently blank.
+    let (blank_tx, mut blank_rx) = tokio::sync::mpsc::unbounded_channel::<()>();
+    let blank_ready = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let popup_app = app.clone();
+    let popup_label = label.clone();
     let builder = || {
+        let blank_tx = blank_tx.clone();
+        let blank_ready = blank_ready.clone();
+        let popup_app = popup_app.clone();
+        let popup_label = popup_label.clone();
         WebviewWindowBuilder::new(&app, &label, WebviewUrl::External(initial_url.clone()))
             .title(login_url.host_str().unwrap_or_default())
             .inner_size(1000.0, 750.0)
+            // SSO portals occasionally open the IdP round-trip with
+            // `window.open`; a dropped popup leaves the flow stuck. Keep the
+            // round-trip in the login window instead.
+            .on_new_window(move |url, _features| {
+                log::info!("carsi: login popup {url}; continuing in the login window");
+                if let Some(window) = popup_app.get_webview_window(&popup_label) {
+                    let _ = window.navigate(url);
+                }
+                tauri::webview::NewWindowResponse::Deny
+            })
+            .on_page_load(move |_window, payload| {
+                if matches!(payload.event(), tauri::webview::PageLoadEvent::Finished)
+                    && !blank_ready.swap(true, std::sync::atomic::Ordering::Relaxed)
+                {
+                    let _ = blank_tx.send(());
+                }
+            })
     };
     #[cfg(desktop)]
-    let window = if has_login_path {
-        builder()
-            .center()
-            .parent(&caller)
-            .unwrap_or_else(|_| builder().center())
-    } else {
-        builder()
+    let window = {
+        let base = builder().center();
+        if has_login_path || is_carsi {
+            // Keep the popup above the settings window (and in its Space when
+            // the app is fullscreen) instead of letting macOS drop it behind.
+            base.parent(&caller).unwrap_or_else(|_| builder().center())
+        } else {
+            base
+        }
     };
     #[cfg(not(desktop))]
     let window = builder();
     let window = window.build().map_err(|e| e.to_string())?;
+    // Window creation is the only serialized part; the blank-page wait and the
+    // SSO round-trip must not block another publisher's login window.
+    drop(opening);
+    let mut cookie_baseline = String::new();
     if is_carsi {
-        clear_stale_identity_cookies(&window);
+        // Let about:blank settle, drop remembered-institution cookies, and only
+        // then start the SSO round-trip. WKWebView resolves cookie-store
+        // operations asynchronously, so deleting once and navigating at the
+        // same time can still send the stale institution to PingFederate.
+        let _ = tokio::time::timeout(std::time::Duration::from_secs(3), blank_rx.recv()).await;
+        settle_stale_identity_cookies(&window).await;
+        // Record the window's own cookie state before the first SSO request.
+        // A publisher session left over from an earlier sign-in (for example
+        // an on-campus `sd_remoteaccess`) is not a new login; counting it as
+        // one closed the login window on the first poll and reported a bogus
+        // success.
+        let win = window.clone();
+        let cookie_prefix = prefix.clone();
+        cookie_baseline =
+            tauri::async_runtime::spawn_blocking(move || carsi_cookie_pairs(&win, &cookie_prefix))
+                .await
+                .map(|pairs| merge_carsi_cookie_map("", &pairs))
+                .unwrap_or_default();
         window
             .navigate(login_url.clone())
             .map_err(|e| e.to_string())?;
     }
-    drop(opening);
     #[cfg(desktop)]
-    if has_login_path {
+    {
         #[cfg(target_os = "macos")]
         let _ = app.show();
+        // A CARSI window is parented to the settings window on desktop, but
+        // ordering it in front is still what macOS needs after a rebuild.
+        let _ = window.show();
         crate::app::window::commands::raise_existing_window(&window);
     }
-    Ok(monitor_institution_login(app, window, kind, prefix, url, keep_portal_open).await)
+    Ok(monitor_institution_login(
+        app,
+        window,
+        kind,
+        prefix,
+        PolledLogin {
+            cookie_url: url,
+            login_url,
+            cookie_baseline,
+            keep_portal_open,
+        },
+    )
+    .await)
+}
+
+/// Clear remembered-institution cookies until the WebView cookie store answers
+/// a clean read. The first read right after window creation can race the store
+/// (macOS) or return before `delete_cookie` lands (Windows), and any stale
+/// `id.inst` cookie sends PingFederate into a refresh loop instead of the
+/// institution picker.
+async fn settle_stale_identity_cookies(window: &tauri::WebviewWindow) -> bool {
+    use std::time::{Duration, Instant};
+    tokio::time::sleep(Duration::from_millis(120)).await;
+    let deadline = Instant::now() + Duration::from_millis(1500);
+    loop {
+        let win = window.clone();
+        let clean =
+            tauri::async_runtime::spawn_blocking(move || clear_stale_identity_cookies(&win))
+                .await
+                .unwrap_or(false);
+        if clean || Instant::now() >= deadline {
+            if !clean {
+                log::warn!("carsi: cookie store did not settle before the SSO navigation");
+            }
+            return clean;
+        }
+        tokio::time::sleep(Duration::from_millis(120)).await;
+    }
+}
+
+/// Everything the login monitor needs beyond the window and the stored
+/// institution. Grouped so the monitor signatures stay small.
+struct PolledLogin {
+    /// Gateway origin used to read the session cookie.
+    cookie_url: Url,
+    /// Page the window was opened at; also the re-navigation target.
+    login_url: Url,
+    /// Publisher cookies present before the first SSO request.
+    cookie_baseline: String,
+    keep_portal_open: bool,
 }
 
 async fn monitor_institution_login(
@@ -198,13 +303,28 @@ async fn monitor_institution_login(
     window: tauri::WebviewWindow,
     kind: InstitutionProxyKind,
     prefix: String,
-    cookie_url: Url,
-    keep_portal_open: bool,
+    login: PolledLogin,
 ) -> bool {
     use std::time::{Duration, Instant};
 
+    let PolledLogin {
+        cookie_url,
+        login_url,
+        cookie_baseline,
+        keep_portal_open,
+    } = login;
+
     if kind == InstitutionProxyKind::Carsi {
-        return monitor_carsi_login(app, window, kind, prefix, keep_portal_open).await;
+        return monitor_carsi_login(
+            app,
+            window,
+            kind,
+            prefix,
+            login_url,
+            cookie_baseline,
+            keep_portal_open,
+        )
+        .await;
     }
 
     let mut verified = false;
@@ -285,37 +405,63 @@ async fn monitor_carsi_login(
     window: tauri::WebviewWindow,
     kind: InstitutionProxyKind,
     prefix: String,
+    login_url: Url,
+    baseline_cookie: String,
     keep_portal_open: bool,
 ) -> bool {
     use std::time::Duration;
 
+    let started = std::time::Instant::now();
     let mut persisted_any = false;
+    let mut confirmed = false;
     let mut saw_sso = false;
     let mut identity_cleared = false;
-    let mut baseline_cookie: Option<String> = None;
     let mut landing_streak = 0u32;
+    let mut blank_retried = false;
+    let mut logged_url: Option<String> = None;
     let mut interval = tokio::time::interval(Duration::from_secs(2));
     loop {
         interval.tick().await;
         let store = app.state::<AppSettingsStore>();
         let Some((saved_kind, saved_prefix, existing_cookie)) = store.institution_proxy() else {
+            log::info!("carsi: institution proxy was cleared; closing the login window");
             let _ = window.close();
             return persisted_any;
         };
-        if baseline_cookie.is_none() {
-            baseline_cookie = Some(existing_cookie.clone());
-        }
         if saved_kind != kind || saved_prefix != prefix {
+            log::info!("carsi: institution setting changed; closing the login window");
             let _ = window.close();
             return persisted_any;
         }
         if app.get_webview_window(window.label()).is_none() {
+            if !confirmed {
+                log::info!("carsi: login window closed before a publisher session was confirmed");
+            }
             return persisted_any;
         }
         if !identity_cleared {
             identity_cleared = clear_stale_identity_cookies(&window);
         }
         let current_url = window.url().ok();
+        if let Some(url) = current_url.as_ref() {
+            if logged_url.as_deref() != Some(url.as_str()) {
+                log::info!("carsi: login page {url}");
+                logged_url = Some(url.as_str().to_string());
+            }
+        }
+        // A navigate() issued while WKWebView is installing its first document
+        // can be dropped silently; retry once if the window is still blank.
+        if !blank_retried
+            && started.elapsed() >= Duration::from_secs(8)
+            && current_url
+                .as_ref()
+                .is_some_and(|url| url.scheme() == "about")
+        {
+            log::warn!("carsi: login window is still blank; navigating to {login_url} again");
+            if window.navigate(login_url.clone()).is_ok() {
+                blank_retried = true;
+            }
+        }
         // Only a hop off the publisher hosts counts as SSO: ACM, IEEE and
         // ScienceDirect start CARSI from a login-ish path on their own host,
         // which must not look like an IdP round-trip.
@@ -359,7 +505,7 @@ async fn monitor_carsi_login(
         // a session that already existed when the window opened only counts
         // after an actual off-publisher IdP hop, so opening a WAYF without
         // signing in never looks like success.
-        let baseline = baseline_cookie.as_deref().unwrap_or_default();
+        let baseline = baseline_cookie.as_str();
         let mut has_session = false;
         let mut gained_session = false;
         if let Some(url) = current_url.as_ref() {
@@ -389,6 +535,16 @@ async fn monitor_carsi_login(
         };
         let settled_landing = landing_streak >= 2;
         if on_publisher && (gained_session || (saw_sso && has_session) || settled_landing) {
+            if !confirmed {
+                confirmed = true;
+                log::info!(
+                    "carsi: publisher session confirmed on {} (gained={gained_session} sso={saw_sso} landing={settled_landing})",
+                    current_url
+                        .as_ref()
+                        .map(|url| url.as_str())
+                        .unwrap_or_default()
+                );
+            }
             if !keep_portal_open {
                 let _ = window.close();
                 return true;

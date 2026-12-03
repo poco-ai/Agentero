@@ -457,6 +457,7 @@ async fn probe_carsi(prefix: &str, cookie: &str) -> Result<InstitutionProxyProbe
     let host_cookie = cookie_for_url(cookie, target);
     let has_session = has_institutional_auth_cookie(&host_cookie);
 
+    let mut browser_error: Option<String> = None;
     if let Some(result) = browser_pdf_probe(target).await {
         match result {
             Ok(bytes) => {
@@ -469,13 +470,20 @@ async fn probe_carsi(prefix: &str, cookie: &str) -> Result<InstitutionProxyProbe
             Err(e) if e.contains("authentication required") => {
                 return Err("authentication required: publisher redirected to login".into());
             }
-            _ => {}
+            Err(e) => browser_error = Some(e),
         }
     }
     if !has_session {
-        return Err(
-            "authentication required: sign in via CARSI so the publisher session is active".into(),
-        );
+        // ACM keeps its session server-side, so this is the only signal. A
+        // timed-out bot challenge is not an expired sign-in: say so instead of
+        // telling the reader to sign in again.
+        return Err(match browser_error {
+            Some(e) => {
+                format!("publisher PDF probe failed and no CARSI session cookie was captured: {e}")
+            }
+            None => "authentication required: sign in via CARSI so the publisher session is active"
+                .to_string(),
+        });
     }
     // HTTP fallback: a PDF confirms access, a login redirect means expired.
     // Anything else with a live session marker (bot wall, unsubscribed journal)
