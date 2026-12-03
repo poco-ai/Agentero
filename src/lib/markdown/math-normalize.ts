@@ -304,6 +304,11 @@ const NOTE_FENCE_OPEN = /^(?:(?: {0,3}>[ \t]?)* {0,3})(`{3,}|~{3,})/;
 const NOTE_FENCE_CLOSE = /^(?:(?: {0,3}>[ \t]?)* {0,3})(`{3,}|~{3,})[ \t]*\r?$/;
 /** Inline code span on a single line; the delimiter may be 1+ backticks. */
 const NOTE_INLINE_CODE = /(`+)(.*?)\1/g;
+/**
+ * A complete wiki link / embed. Its alias escapes `[` and `]` as `\[` / `\]`,
+ * which is also the TeX display delimiter, so the token must stay literal.
+ */
+const NOTE_WIKI_LINK = /!?\[\[(?:\\.|[^\]\\\n])+\]\]/g;
 
 /** Existing dollar math plus TeX-delimited math in a note body. */
 const NOTE_MATH =
@@ -312,9 +317,10 @@ const NOTE_MATH =
 type NoteRange = { start: number; end: number };
 
 /**
- * Offsets of literal code regions: fenced code (``` / `~~~`, quote-prefixed,
- * closed or running to end) and inline code spans. Delimiter rewrites must
- * never touch these; rewrite matches are dropped when they overlap a range.
+ * Offsets of literal regions: fenced code (``` / `~~~`, quote-prefixed,
+ * closed or running to end), inline code spans, and complete wiki links.
+ * Delimiter rewrites must never touch these; rewrite matches are dropped when
+ * they overlap a range.
  *
  * The closing fence may be longer than the opening run (valid CommonMark) and
  * may be indented like the opening one.
@@ -345,10 +351,16 @@ function noteLiteralRanges(source: string): NoteRange[] {
 			ranges.push({ start: lineStart, end: lineEnd });
 			continue;
 		}
-		for (const match of line.matchAll(NOTE_INLINE_CODE)) {
-			const start = lineStart + (match.index ?? 0);
-			ranges.push({ start, end: start + match[0].length });
-		}
+		const spans = [
+			...line.matchAll(NOTE_INLINE_CODE),
+			...line.matchAll(NOTE_WIKI_LINK),
+		]
+			.map((match) => {
+				const start = lineStart + (match.index ?? 0);
+				return { start, end: start + match[0].length };
+			})
+			.sort((a, b) => a.start - b.start);
+		ranges.push(...spans);
 	}
 	return ranges;
 }

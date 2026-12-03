@@ -11,9 +11,21 @@
  * when serializing wiki-link targets. Paths like `papers/10_1007_…/NOTES` must
  * not become `papers/10\_1007\_…/NOTES` or resolution falls back to ambiguous
  * stem matches (e.g. many `NOTES`).
+ *
+ * Only ASCII punctuation is escapable in CommonMark, so a Windows relative
+ * target such as `..\NOTES` keeps its separators instead of losing `\N`.
  */
 export function unescapeWikiLinkText(raw: string): string {
-	return raw.replace(/\\(.)/g, "$1");
+	return raw.replace(/\\([!"#$%&'()*+,\-./:;<=>?@[\\\]^_`{|}~])/g, "$1");
+}
+
+/**
+ * Escape a display alias so it survives the `[[target|alias]]` round trip.
+ * `\` must go first or it would escape the escapes; `]` would otherwise close
+ * the body and `|` would start a second alias.
+ */
+export function escapeWikiLinkAlias(alias: string): string {
+	return alias.replace(/[\\[\]|]/g, "\\$&");
 }
 
 /** mdast node produced by `@flowershow/remark-wiki-link`. */
@@ -69,8 +81,12 @@ export function splitWikiLinkTarget(raw: string): {
 
 function findWikiLinkAliasSeparator(raw: string): number {
 	for (let index = 0; index < raw.length; index += 1) {
-		if (raw[index] !== "|" || raw[index - 1] === "\\") continue;
-		return index;
+		if (raw[index] !== "|") continue;
+		// An odd run of backslashes escapes the pipe; an even run escapes itself
+		// and leaves the pipe as a real separator.
+		let backslashes = 0;
+		for (let i = index - 1; i >= 0 && raw[i] === "\\"; i -= 1) backslashes += 1;
+		if (backslashes % 2 === 0) return index;
 	}
 	return -1;
 }
@@ -93,7 +109,7 @@ export function wikiLinkToMarkdown(node: {
 				? `${node.value}#${node.heading}`
 				: `#${node.heading}`;
 	}
-	const alias = node.alias ? `|${node.alias.replaceAll("|", "\\|")}` : "";
+	const alias = node.alias ? `|${escapeWikiLinkAlias(node.alias)}` : "";
 	return `${node.embed ? "!" : ""}[[${target}${alias}]]`;
 }
 
@@ -102,7 +118,7 @@ export function wikiLinkToMarkdown(node: {
  * remain ordinary Markdown text, so users never lose an in-progress edit.
  */
 export function parseWikiLinkMarkdown(raw: string): WikiSlateNode | null {
-	const match = raw.match(/^(!?)\[\[([^\]\n]+)\]\]$/);
+	const match = raw.match(/^(!?)\[\[((?:\\.|[^\]\\\n])+)\]\]$/);
 	if (!match) return null;
 	const [, embedMarker, body] = match;
 	const pipe = findWikiLinkAliasSeparator(body);
@@ -273,9 +289,9 @@ function formatWikiLinkMdastLiteral(
 		aliasOrDimensions =
 			width && height ? `${width}x${height}` : String(width || height || "");
 	} else if (node.data?.alias) {
-		aliasOrDimensions = unescapeWikiLinkText(
-			String(node.data.alias),
-		).replaceAll("|", "\\|");
+		aliasOrDimensions = escapeWikiLinkAlias(
+			unescapeWikiLinkText(String(node.data.alias)),
+		);
 	}
 	const open = embed ? "![[" : "[[";
 	return aliasOrDimensions
@@ -290,7 +306,8 @@ type RemarkPluginThis = {
 
 /**
  * Remark plugin (after `@flowershow/remark-wiki-link`) that replaces wiki/embed
- * toMarkdown handlers so path underscores are not re-escaped on save.
+ * toMarkdown handlers so path underscores are not re-escaped on save, and adds
+ * an escape-aware tokenizer so escaped aliases survive a reopen.
  */
 export function remarkWikiLinkLiteralPaths(this: RemarkPluginThis): void {
 	// unified binds `this` to the processor when the plugin is attached.
@@ -300,6 +317,8 @@ export function remarkWikiLinkLiteralPaths(this: RemarkPluginThis): void {
 		if (existing) existing.push(value);
 		else data[field] = [value];
 	};
+	// Later extensions win the construct slot, so this runs before upstream's.
+	add("micromarkExtensions", wikiLinkEscapeSyntax);
 	add("toMarkdownExtensions", {
 		handlers: {
 			wikiLink: (node: {
@@ -313,6 +332,160 @@ export function remarkWikiLinkLiteralPaths(this: RemarkPluginThis): void {
 		},
 	});
 }
+
+/**
+ * Minimal micromark surface. `micromark-util-symbol` / `-character` are
+ * transitive deps of remark, so the codes are spelled out here instead.
+ */
+type WikiCode = number | null;
+type WikiState = (code: WikiCode) => WikiState | undefined;
+type WikiEffects = {
+	enter: (type: string) => unknown;
+	exit: (type: string) => unknown;
+	consume: (code: WikiCode) => void;
+};
+
+const CODE_BANG = 33;
+const CODE_OPEN = 91;
+const CODE_BACKSLASH = 92;
+const CODE_CLOSE = 93;
+const CODE_PIPE = 124;
+
+/**
+ * Escape-aware replacement for `@flowershow/remark-wiki-link`'s tokenizer,
+ * which ends the target/alias at the first `]` or `|` even when escaped. An
+ * alias carrying `\]` therefore fell back to literal text and the next save
+ * escaped the whole token.
+ *
+ * Registered after upstream, so micromark tries this construct first and falls
+ * back to upstream on `nok`. Token names match upstream's `fromMarkdown`
+ * handlers. A `\` consumes the next code into the same token, so slices stay
+ * raw and `toSlate` unescapes them; a body without backslashes tokenizes
+ * exactly as upstream did.
+ */
+function escapeAwareWikiLink(embed: boolean) {
+	const marker = embed ? "embedMarker" : "wikiLinkMarker";
+	const outer = embed ? "embed" : "wikiLink";
+	return (effects: WikiEffects, ok: WikiState, nok: WikiState): WikiState => {
+		let openCount = 0;
+		let closeCount = 0;
+		let hasTargetChar = false;
+		let hasAliasChar = false;
+		return start;
+
+		function start(code: WikiCode): WikiState | undefined {
+			if (embed) {
+				if (code !== CODE_BANG) return nok(code);
+				effects.enter("embed");
+				effects.enter("embedMarker");
+				effects.consume(code);
+				effects.exit("embedMarker");
+				return firstBracket;
+			}
+			if (code !== CODE_OPEN) return nok(code);
+			effects.enter("wikiLinkOpenSequence");
+			return openSequence(code);
+		}
+
+		function firstBracket(code: WikiCode): WikiState | undefined {
+			if (code !== CODE_OPEN) return nok(code);
+			effects.enter("wikiLinkOpenSequence");
+			return openSequence(code);
+		}
+
+		function openSequence(code: WikiCode): WikiState | undefined {
+			if (code === CODE_OPEN) {
+				effects.consume(code);
+				openCount += 1;
+				return openSequence;
+			}
+			if (openCount < 2) return nok(code);
+			effects.exit("wikiLinkOpenSequence");
+			if (!embed) effects.enter("wikiLink");
+			effects.enter("wikiLinkData");
+			effects.enter("wikiLinkTarget");
+			return inTarget(code);
+		}
+
+		function inTarget(code: WikiCode): WikiState | undefined {
+			if (code === null || code < 0) return nok(code);
+			if (code === CODE_BACKSLASH) {
+				effects.consume(code);
+				return inTargetEscaped;
+			}
+			if (code === CODE_PIPE) {
+				if (!hasTargetChar) return nok(code);
+				effects.exit("wikiLinkTarget");
+				effects.enter("wikiLinkAliasMarker");
+				effects.consume(code);
+				effects.exit("wikiLinkAliasMarker");
+				effects.enter("wikiLinkAlias");
+				return inAlias;
+			}
+			if (code === CODE_CLOSE) {
+				if (!hasTargetChar) return nok(code);
+				effects.exit("wikiLinkTarget");
+				effects.exit("wikiLinkData");
+				effects.enter(marker);
+				closeCount = 0;
+				return closeSequence(code);
+			}
+			hasTargetChar = true;
+			effects.consume(code);
+			return inTarget;
+		}
+
+		function inTargetEscaped(code: WikiCode): WikiState | undefined {
+			if (code === null || code < 0) return nok(code);
+			hasTargetChar = true;
+			effects.consume(code);
+			return inTarget;
+		}
+
+		function inAlias(code: WikiCode): WikiState | undefined {
+			if (code === null || code < 0) return nok(code);
+			if (code === CODE_BACKSLASH) {
+				effects.consume(code);
+				return inAliasEscaped;
+			}
+			if (code === CODE_CLOSE) {
+				if (!hasAliasChar) return nok(code);
+				effects.exit("wikiLinkAlias");
+				effects.exit("wikiLinkData");
+				effects.enter(marker);
+				closeCount = 0;
+				return closeSequence(code);
+			}
+			hasAliasChar = true;
+			effects.consume(code);
+			return inAlias;
+		}
+
+		function inAliasEscaped(code: WikiCode): WikiState | undefined {
+			if (code === null || code < 0) return nok(code);
+			hasAliasChar = true;
+			effects.consume(code);
+			return inAlias;
+		}
+
+		function closeSequence(code: WikiCode): WikiState | undefined {
+			if (code !== CODE_CLOSE) return nok(code);
+			effects.consume(code);
+			closeCount += 1;
+			if (closeCount < 2) return closeSequence;
+			effects.exit(marker);
+			effects.exit(outer);
+			return ok;
+		}
+	};
+}
+
+const wikiLinkEscapeSyntax = {
+	text: {
+		[CODE_OPEN]: { tokenize: escapeAwareWikiLink(false) },
+		[CODE_BANG]: { tokenize: escapeAwareWikiLink(true) },
+	},
+};
 
 export const wikiLinkRules = {
 	wikiLink: {

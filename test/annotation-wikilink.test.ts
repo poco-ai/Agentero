@@ -23,6 +23,7 @@ import {
 import { parseWikiCompletionQuery } from "@/lib/wiki/completion";
 import {
 	parseWikiLinkMarkdown,
+	unescapeWikiLinkText,
 	wikiLinkRules,
 	wikiLinkToMarkdown,
 } from "@/lib/wiki/wikilink-model";
@@ -129,6 +130,30 @@ describe("annotation wikilink parse", () => {
 		).toBeNull();
 	});
 
+	it("keeps Windows path separators before letters while unescaping punctuation", () => {
+		const target = String.raw`papers\foo\NOTES`;
+		expect(splitAnnotationSugar(`${target}@ab_c`)).toEqual({
+			target,
+			id: "ab_c",
+		});
+		expect(parseWikiLinkMarkdown(`[[${target}@ab_c]]`)).toMatchObject({
+			value: target,
+			heading: "@ab_c",
+		});
+		expect(extractWikilinks(`[[${target}@ab_c]]`)[0]).toMatchObject({
+			targetRaw: target,
+			fragment: { kind: "annotation", id: "ab_c" },
+		});
+		expect(unescapeWikiLinkText(String.raw`papers\10\_1007\NOTES`)).toBe(
+			String.raw`papers\10_1007\NOTES`,
+		);
+		// Only ASCII punctuation is escapable: `\N` and `\n` stay literal.
+		expect(unescapeWikiLinkText(String.raw`\N \n \ `)).toBe(
+			String.raw`\N \n \ `,
+		);
+		expect(unescapeWikiLinkText(String.raw`\\ \_ \|`)).toBe(String.raw`\ _ |`);
+	});
+
 	it("serializes annotation embeds without escaping vault path underscores", () => {
 		const path = "papers/10_1007_s11390-025-5140-6/NOTES";
 		const md = `![[${path}@mh8SPQgbMG|Parfxxx]]`;
@@ -189,6 +214,83 @@ describe("annotation wikilink parse", () => {
 		});
 		expect(isValidAnnotationId("TGDf_eZGV4")).toBe(true);
 		expect(isValidAnnotationId("not id")).toBe(false);
+	});
+
+	it("escapes alias brackets, backslashes and pipes at the source", () => {
+		const alias = String.raw`图 [1] 与 \ 引用 | 竖线`;
+		const body = formatWikiLinkBody(
+			"papers/foo/NOTES",
+			{ kind: "annotation", id: "ab_c" },
+			alias,
+		);
+		expect(body).toBe(
+			String.raw`papers/foo/NOTES@ab_c|图 \[1\] 与 \\ 引用 \| 竖线`,
+		);
+		const md = `[[${body}]]`;
+		const node = parseWikiLinkMarkdown(md);
+		expect(node).toMatchObject({
+			value: "papers/foo/NOTES",
+			heading: "@ab_c",
+			alias,
+		});
+		if (!node) throw new Error("expected a parsed annotation wikilink");
+		expect(wikiLinkToMarkdown(node)).toBe(md);
+		expect(
+			annotationWikilinkMarkdown({
+				target: "papers/foo/NOTES",
+				id: "ab_c",
+				alias,
+			}),
+		).toBe(md);
+	});
+
+	it("tells an escaped pipe from a separator after an escaped backslash", () => {
+		// `\\|` is a literal backslash then a real separator.
+		expect(parseWikiLinkMarkdown(String.raw`[[Target\\|alias]]`)).toMatchObject(
+			{
+				value: "Target\\",
+				alias: "alias",
+			},
+		);
+		// `\|` is an escaped pipe inside the target, not a separator.
+		expect(parseWikiLinkMarkdown(String.raw`[[Target\|alias]]`)).toMatchObject({
+			value: "Target|alias",
+			alias: null,
+		});
+		expect(parseWikiLinkMarkdown(String.raw`[[Target|a \| b]]`)).toMatchObject({
+			value: "Target",
+			alias: "a | b",
+		});
+	});
+
+	it("keeps a bracketed alias through editor save and reopen", () => {
+		const alias = String.raw`图 [1] 与 \ 引用`;
+		const md = wikiLinkToMarkdown({
+			value: "papers/foo/NOTES",
+			heading: "@ab_c",
+			alias,
+			embed: true,
+		});
+		expect(md).toBe(String.raw`![[papers/foo/NOTES@ab_c|图 \[1\] 与 \\ 引用]]`);
+		const node = parseWikiLinkMarkdown(md);
+		if (!node) throw new Error("expected a parsed annotation embed");
+		const ParagraphPlugin = createSlatePlugin({
+			key: KEYS.p,
+			node: { isElement: true },
+		});
+		const editor = createSlateEditor({
+			plugins: [ParagraphPlugin, WikiLinkPlugin, ...MarkdownKit],
+			value: [{ type: "p", children: [node] }],
+		});
+		const serialized = editor.getApi(MarkdownPlugin).markdown.serialize();
+		expect(serialized.trimEnd()).toBe(md);
+		const reopened = createSlateEditor({
+			plugins: [ParagraphPlugin, WikiLinkPlugin, ...MarkdownKit],
+			value: (ed) => ed.getApi(MarkdownPlugin).markdown.deserialize(serialized),
+		});
+		expect(reopened.getApi(MarkdownPlugin).markdown.serialize()).toBe(
+			serialized,
+		);
 	});
 
 	it("demo resolver accepts annotation fragments when the target exists", () => {
