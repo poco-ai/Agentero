@@ -105,6 +105,7 @@ async fn fetch_publisher_pdf(
     lower.includes("/saml") ||
     lower.includes("/idp/") ||
     lower.includes("/cas/") ||
+    lower.includes("/as/authorization.oauth2") ||
     lower.includes("authn.sd.elsevier")
   ) {
     signalSentinel("__agentero_auth_required__");
@@ -152,19 +153,10 @@ async fn fetch_publisher_pdf(
         a.click();
         return;
       }
-      const txt = new TextDecoder().decode(buf.slice(0, 4096)).toLowerCase();
-      if (
-        txt.includes("institutional sign in") ||
-        txt.includes("access through your institution") ||
-        txt.includes("get access") ||
-        txt.includes("purchase pdf") ||
-        txt.includes("shibboleth") ||
-        txt.includes("sign in")
-      ) {
-        signalSentinel("__agentero_auth_required__");
-      } else {
-        signalSentinel("__agentero_not_pdf__");
-      }
+      // HTML body: a paywall / unsubscribed page is not an expired session.
+      // Real SSO redirects are caught by the URL check above; 401/403 by the
+      // status check. Leave session validity to the saved-cookie marker.
+      signalSentinel("__agentero_not_pdf__");
     } catch (_) {
       signalSentinel("__agentero_not_pdf__");
     }
@@ -207,6 +199,7 @@ async fn fetch_publisher_pdf(
     lower.includes("/saml") ||
     lower.includes("/idp/") ||
     lower.includes("/cas/") ||
+    lower.includes("/as/authorization.oauth2") ||
     lower.includes("authn.sd.elsevier")
   ) {
     signalSentinel("__agentero_auth_required__");
@@ -268,19 +261,9 @@ async fn fetch_publisher_pdf(
         signalPdf();
         return;
       }
-      const txt = new TextDecoder().decode(chunk).toLowerCase();
-      if (
-        txt.includes("institutional sign in") ||
-        txt.includes("access through your institution") ||
-        txt.includes("get access") ||
-        txt.includes("purchase pdf") ||
-        txt.includes("shibboleth") ||
-        txt.includes("sign in")
-      ) {
-        signalSentinel("__agentero_auth_required__");
-      } else {
-        signalSentinel("__agentero_not_pdf__");
-      }
+      // HTML body: paywall / unsubscribed is not an expired session (see the
+      // download script). SSO redirects and 401/403 are handled above.
+      signalSentinel("__agentero_not_pdf__");
     } catch (_) {
       signalSentinel("__agentero_not_pdf__");
     }
