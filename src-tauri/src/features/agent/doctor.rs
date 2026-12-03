@@ -29,6 +29,32 @@ pub enum NodeInstallOutcome {
     NoPackageManager,
 }
 
+/// Actionable follow-up for a failed package-manager install.
+///
+/// The message next to it carries the tool's own (localized) words; the hint is
+/// a stable code so the UI can add guidance in the user's language without the
+/// host guessing at translatable error text.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "kebab-case")]
+pub enum NodeInstallHint {
+    /// The package was not found: the source list is stale or broken.
+    RefreshSource,
+    /// Windows refused the write (UAC declined, or the process is not elevated).
+    NeedsElevation,
+    /// The download failed. winget ignores the app's proxy setting.
+    Network,
+    /// Another install is running, or a finished one needs a reboot.
+    RebootRequired,
+    /// A Node.js package is already present, but this process cannot see it.
+    AlreadyInstalled,
+    /// The install exceeded its time budget.
+    Timeout,
+    /// The package manager predates the flags this install passes.
+    UpgradePackageManager,
+    /// Nothing more specific than the installer's own exit code.
+    InstallerFailed,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, specta::Type)]
 #[serde(rename_all = "kebab-case")]
 pub enum HostToolStatus {
@@ -87,6 +113,9 @@ pub struct NodeInstallResult {
     /// Failure detail when the outcome is `failed`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
+    /// Actionable follow-up for that failure, if the exit status names one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub hint: Option<NodeInstallHint>,
     /// Host probe re-run after the install attempt.
     pub report: HostDoctorReport,
 }
@@ -96,6 +125,21 @@ struct CommandOutput {
     code: Option<i32>,
     stdout: String,
     stderr: String,
+}
+
+/// A failed installer run: the message shown next to the hint.
+struct InstallerFailure {
+    message: String,
+    hint: NodeInstallHint,
+}
+
+impl InstallerFailure {
+    fn new(message: String) -> Self {
+        Self {
+            message,
+            hint: NodeInstallHint::InstallerFailed,
+        }
+    }
 }
 
 fn codex_descriptor(registry: &AgentRegistry) -> Result<AgentDescriptor, AppError> {
@@ -224,7 +268,7 @@ async fn run_installer_cancellable(
     app: Option<&AppHandle>,
     task_id: Option<&str>,
     phase: &str,
-) -> Result<CancellableOutcome, String> {
+) -> Result<CancellableOutcome, InstallerFailure> {
     let arg_refs = args.iter().map(String::as_str).collect::<Vec<_>>();
     let mut command = diagnostic_command(path, &arg_refs);
     set_child_environment(&mut command, environment);
@@ -236,8 +280,8 @@ async fn run_installer_cancellable(
         tokio::select! {
             result = &mut joined => {
                 let output = result
-                    .map_err(|error| format!("installer task failed: {error}"))?
-                    .map_err(|error| format!("failed to start: {error}"))?;
+                    .map_err(|error| InstallerFailure::new(format!("installer task failed: {error}")))?
+                    .map_err(|error| InstallerFailure::new(format!("failed to start: {error}")))?;
                 return Ok(CancellableOutcome::Output(CommandOutput {
                     success: output.status.success(),
                     code: output.status.code(),
@@ -252,7 +296,10 @@ async fn run_installer_cancellable(
                 }
                 if started.elapsed() >= INSTALL_TIMEOUT {
                     joined.abort();
-                    return Err(format!("timed out after {}s", INSTALL_TIMEOUT.as_secs()));
+                    return Err(InstallerFailure {
+                        message: format!("timed out after {}s", INSTALL_TIMEOUT.as_secs()),
+                        hint: NodeInstallHint::Timeout,
+                    });
                 }
                 if last_emit.elapsed() >= Duration::from_millis(750) {
                     let elapsed_secs = started.elapsed().as_secs().min(30) as u8;
@@ -382,6 +429,111 @@ fn install_failure_message(installer: &str, output: &CommandOutput) -> String {
         Some(code) => format!("{installer} install failed: {reason} (exit {code})"),
         None => format!("{installer} install failed: {reason}"),
     }
+}
+
+/// winget failure codes worth naming. Values are the HRESULTs winget returns
+/// (`0x8A15xxxx` for its own errors, `0x8007xxxx` / bare Win32 values from the
+/// installer it ran); verified against winget 1.29 and the MSI error table.
+mod winget_code {
+    /// `install`/`search`: no package matches the query. Usually a stale or
+    /// broken source list, not a missing package.
+    pub const NO_MATCHING_PACKAGE: u32 = 0x8A15_0014;
+    /// The `--source` value does not exist.
+    pub const NO_MATCHING_SOURCE: u32 = 0x8A15_0012;
+    /// Unknown command-line argument: the CLI predates a flag we pass.
+    pub const INVALID_ARGUMENTS: u32 = 0x8A15_0002;
+
+    /// MSI 1603 / 1641 and their HRESULT spellings.
+    pub const MSI_FATAL: u32 = 1603;
+    pub const MSI_FATAL_HRESULT: u32 = 0x8007_0643;
+    /// MSI 1618: another installation is already in progress.
+    pub const MSI_BUSY: u32 = 1618;
+    pub const MSI_BUSY_HRESULT: u32 = 0x8007_0652;
+    /// MSI 3010 / 1641: success, but the machine must restart.
+    pub const MSI_REBOOT: u32 = 3010;
+    pub const MSI_REBOOT_STARTED: u32 = 1641;
+    pub const MSI_REBOOT_HRESULT: u32 = 0x8007_0BC2;
+    /// MSI 1638: another version is already installed.
+    pub const MSI_ALREADY_INSTALLED: u32 = 1638;
+    pub const MSI_ALREADY_INSTALLED_HRESULT: u32 = 0x8007_0666;
+    /// Package currently in use (MSIX/Store).
+    pub const PACKAGE_IN_USE: u32 = 0x8007_3D02;
+
+    /// UAC prompt declined, and plain access denied.
+    pub const ELEVATION_CANCELLED: u32 = 1223;
+    pub const ELEVATION_CANCELLED_HRESULT: u32 = 0x8007_04C7;
+    pub const ACCESS_DENIED: u32 = 5;
+    pub const ACCESS_DENIED_HRESULT: u32 = 0x8007_0005;
+
+    /// WinINet/HTTP failures winget surfaces verbatim.
+    pub const NETWORK: [u32; 5] = [
+        0x8007_2EE7, // name not resolved
+        0x8007_2EFD, // cannot connect
+        0x8007_2EE2, // timed out
+        0x8007_2F8F, // security/SSL
+        0x8007_274C, // connection aborted
+    ];
+}
+
+/// Every number a failed install reported: the process exit status plus the
+/// installer exit codes winget prints as `exit code: <n>`.
+fn reported_failure_codes(output: &CommandOutput) -> Vec<u32> {
+    let mut codes = Vec::new();
+    if let Some(code) = output.code {
+        codes.push(code as u32);
+    }
+    let text = format!("{}\n{}", output.stdout, output.stderr).to_ascii_lowercase();
+    for needle in ["exit code:", "exit code ", "code:"] {
+        let mut rest = text.as_str();
+        while let Some(index) = rest.find(needle) {
+            rest = &rest[index + needle.len()..];
+            let digits = rest
+                .trim_start()
+                .chars()
+                .take_while(char::is_ascii_digit)
+                .collect::<String>();
+            if let Ok(value) = digits.parse::<u32>() {
+                codes.push(value);
+            }
+        }
+    }
+    codes
+}
+
+/// Turn a package-manager failure into guidance the UI can localize.
+fn install_failure_hint(installer: &str, output: &CommandOutput) -> Option<NodeInstallHint> {
+    if installer != "winget" {
+        // brew reports formula/build errors in prose; nothing to key on.
+        return Some(NodeInstallHint::InstallerFailed);
+    }
+    use winget_code::*;
+    let mut hint = None;
+    for code in reported_failure_codes(output) {
+        let matched = match code {
+            NO_MATCHING_PACKAGE | NO_MATCHING_SOURCE => Some(NodeInstallHint::RefreshSource),
+            INVALID_ARGUMENTS => Some(NodeInstallHint::UpgradePackageManager),
+            ELEVATION_CANCELLED
+            | ELEVATION_CANCELLED_HRESULT
+            | ACCESS_DENIED
+            | ACCESS_DENIED_HRESULT => Some(NodeInstallHint::NeedsElevation),
+            MSI_BUSY | MSI_BUSY_HRESULT | PACKAGE_IN_USE => Some(NodeInstallHint::RebootRequired),
+            MSI_REBOOT | MSI_REBOOT_STARTED | MSI_REBOOT_HRESULT => {
+                Some(NodeInstallHint::RebootRequired)
+            }
+            MSI_ALREADY_INSTALLED | MSI_ALREADY_INSTALLED_HRESULT => {
+                Some(NodeInstallHint::AlreadyInstalled)
+            }
+            _ if NETWORK.contains(&code) => Some(NodeInstallHint::Network),
+            MSI_FATAL | MSI_FATAL_HRESULT => Some(NodeInstallHint::InstallerFailed),
+            _ => None,
+        };
+        // Keep the first specific classification; later codes are usually the
+        // wrapped installer's own, which is less actionable than winget's.
+        if matched.is_some() && hint.is_none() {
+            hint = matched;
+        }
+    }
+    hint.or(Some(NodeInstallHint::InstallerFailed))
 }
 
 pub(crate) async fn diagnose_tool(
@@ -809,6 +961,7 @@ pub async fn install_node(
             outcome: NodeInstallOutcome::NoPackageManager,
             installer: None,
             error: None,
+            hint: None,
             report,
         });
     };
@@ -818,7 +971,7 @@ pub async fn install_node(
             "resolved {installer} but failed to start it: {error}"
         ))
     })?;
-    let install_error = match run_installer_cancellable(
+    let (install_error, install_hint) = match run_installer_cancellable(
         &path,
         &args,
         &environment,
@@ -833,9 +986,15 @@ pub async fn install_node(
         Ok(CancellableOutcome::Cancelled) => {
             return Err(AppError::message("background task cancelled"));
         }
-        Ok(CancellableOutcome::Output(output)) if output.success => None,
-        Ok(CancellableOutcome::Output(output)) => Some(install_failure_message(installer, &output)),
-        Err(detail) => Some(format!("{installer} install failed: {detail}")),
+        Ok(CancellableOutcome::Output(output)) if output.success => (None, None),
+        Ok(CancellableOutcome::Output(output)) => (
+            Some(install_failure_message(installer, &output)),
+            install_failure_hint(installer, &output),
+        ),
+        Err(failure) => (
+            Some(format!("{installer} install failed: {}", failure.message)),
+            Some(failure.hint),
+        ),
     };
 
     refresh_path_from_registry(&mut environment);
@@ -847,17 +1006,20 @@ pub async fn install_node(
     // Node that exists but was missing from this GUI process's PATH shows up
     // only after the refresh above. Judge the outcome by the re-probe and keep
     // the package manager's complaint for the log.
-    let error = match install_error {
+    let (error, hint) = match install_error {
         Some(detail) if report_ok => {
             log::warn!(
                 target: "agentero::agent",
                 "node install reported a failure but node is usable now: {detail}"
             );
-            None
+            (None, None)
         }
-        Some(detail) => Some(detail),
-        None if !report_ok => Some("node still unavailable after install".to_string()),
-        None => None,
+        Some(detail) => (Some(detail), install_hint),
+        None if !report_ok => (
+            Some("node still unavailable after install".to_string()),
+            Some(NodeInstallHint::RebootRequired),
+        ),
+        None => (None, None),
     };
     let outcome = if error.is_none() {
         NodeInstallOutcome::Installed
@@ -868,6 +1030,7 @@ pub async fn install_node(
         outcome,
         installer: Some(installer.to_string()),
         error,
+        hint,
         report,
     })
 }
@@ -966,6 +1129,105 @@ mod tests {
         assert_eq!(
             installer_failure_reason(&output).as_deref(),
             Some("error: no network")
+        );
+    }
+
+    #[test]
+    fn install_hint_names_the_actionable_winget_failure() {
+        // Codes verified against winget 1.29 on Windows.
+        let cases = [
+            (
+                -1978335212,
+                "找不到与输入条件匹配的程序包。",
+                NodeInstallHint::RefreshSource,
+            ),
+            (
+                -1978335214,
+                "没有与给定值匹配的源: nope",
+                NodeInstallHint::RefreshSource,
+            ),
+            (
+                -1978335230,
+                "无法识别参数名称: \"--x\"",
+                NodeInstallHint::UpgradePackageManager,
+            ),
+            (
+                0x80070005_u32 as i32,
+                "拒绝访问。",
+                NodeInstallHint::NeedsElevation,
+            ),
+        ];
+        for (code, text, expected) in cases {
+            let failed = output(false, code, text, "");
+            assert_eq!(
+                install_failure_hint("winget", &failed),
+                Some(expected),
+                "code {code:#X}"
+            );
+        }
+    }
+
+    #[test]
+    fn install_hint_reads_the_wrapped_installer_exit_code() {
+        // winget surfaces the MSI code in prose; the number is language-neutral.
+        let fatal = output(
+            false,
+            -1978335135,
+            "Installer failed with exit code: 1603\r\n",
+            "",
+        );
+        assert_eq!(
+            install_failure_hint("winget", &fatal),
+            Some(NodeInstallHint::InstallerFailed)
+        );
+
+        let reboot = output(
+            false,
+            -1978335135,
+            "Installer failed with exit code: 3010",
+            "",
+        );
+        assert_eq!(
+            install_failure_hint("winget", &reboot),
+            Some(NodeInstallHint::RebootRequired)
+        );
+
+        let already = output(
+            false,
+            -1978335135,
+            "Installer failed with exit code: 1638",
+            "",
+        );
+        assert_eq!(
+            install_failure_hint("winget", &already),
+            Some(NodeInstallHint::AlreadyInstalled)
+        );
+
+        let busy = output(false, -1978335135, "exit code: 1618", "");
+        assert_eq!(
+            install_failure_hint("winget", &busy),
+            Some(NodeInstallHint::RebootRequired)
+        );
+
+        let cancelled = output(false, -1978335135, "exit code: 1223", "");
+        assert_eq!(
+            install_failure_hint("winget", &cancelled),
+            Some(NodeInstallHint::NeedsElevation)
+        );
+    }
+
+    #[test]
+    fn install_hint_flags_network_failures() {
+        let network = output(false, 0x80072EE7_u32 as i32, "下载失败。", "");
+        assert_eq!(
+            install_failure_hint("winget", &network),
+            Some(NodeInstallHint::Network)
+        );
+        // brew failures are prose only; they still get the generic hint.
+        let brew = output(false, 1, "Error: build failed", "");
+        assert_eq!(
+            install_failure_hint("brew", &brew),
+            Some(NodeInstallHint::InstallerFailed)
         );
     }
 

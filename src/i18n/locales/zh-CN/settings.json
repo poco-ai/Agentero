@@ -978,7 +978,17 @@
 				"hint": "部分 ACP Agent 需要 PATH 中的 Node.js 与 npm。可通过系统包管理器安装 LTS 版本，安装完成后重新检测。",
 				"noPackageManager": "未找到受支持的系统包管理器，请前往 nodejs.org 手动安装 Node.js，然后重新检测。",
 				"download": "从 nodejs.org 下载",
-				"success": "Node.js 安装完成，请重试安装 Agent。"
+				"success": "Node.js 安装完成，请重试安装 Agent。",
+				"hints": {
+					"refresh-source": "请先在终端执行 `winget source reset --force` 再重试——软件包列表已过期或指向了损坏的源。",
+					"needs-elevation": "Windows 拒绝了这次安装。请批准 UAC 提示，或以管理员身份运行 Agentero 后重试。",
+					"network": "下载失败。winget 不使用本应用的代理设置，请检查系统代理或网络后重试。",
+					"reboot-required": "另一个安装正在进行，或已完成的安装需要重启。请重启后再试。",
+					"already-installed": "Node.js 已安装，但当前应用看不到它。请重启 Agentero 让它读取新的 PATH，或从 nodejs.org 重新安装。",
+					"timeout": "安装超时。网络较慢或有被忽略的 UAC 提示都会导致超时——请重试，并留意弹出的权限窗口。",
+					"upgrade-package-manager": "本机的 winget 版本过旧，不支持这次安装。请从 Microsoft Store 更新「应用安装程序」后重试。",
+					"installer-failed": "Node.js 安装程序失败，请查看上方提示中的退出码。"
+				}
 			}
 		},
 		"network": {

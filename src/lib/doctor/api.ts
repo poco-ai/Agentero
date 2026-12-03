@@ -8,6 +8,7 @@ import {
 	type DuplicateRepairResult,
 	type NetworkDoctorReport_Serialize,
 	type NetworkEndpointDiagnostic_Serialize,
+	type NodeInstallHint,
 	type VisualMarkCandidate,
 	type WikiCheckIssue_Serialize,
 	type WikilinkRepairPlan_Serialize,
@@ -29,10 +30,13 @@ export type HostDoctorReport = {
 	npmPrefix?: string | null;
 };
 export type NodeInstallOutcome = "installed" | "failed" | "no-package-manager";
+/** Stable code for a failed install's follow-up; localized in the settings UI. */
+export type { NodeInstallHint };
 export type NodeInstallResult = {
 	outcome: NodeInstallOutcome;
 	installer?: string | null;
 	error?: string | null;
+	hint?: NodeInstallHint | null;
 	report: HostDoctorReport;
 };
 

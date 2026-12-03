@@ -4894,6 +4894,31 @@ export type NetworkEndpointDiagnostic_Serialize = {
 
 export type NetworkStatus = "reachable" | "timeout" | "unreachable";
 
+/**
+ *  Actionable follow-up for a failed package-manager install.
+ * 
+ *  The message next to it carries the tool's own (localized) words; the hint is
+ *  a stable code so the UI can add guidance in the user's language without the
+ *  host guessing at translatable error text.
+ */
+export type NodeInstallHint = 
+/**  The package was not found: the source list is stale or broken. */
+"refresh-source" | 
+/**  Windows refused the write (UAC declined, or the process is not elevated). */
+"needs-elevation" | 
+/**  The download failed. winget ignores the app's proxy setting. */
+"network" | 
+/**  Another install is running, or a finished one needs a reboot. */
+"reboot-required" | 
+/**  A Node.js package is already present, but this process cannot see it. */
+"already-installed" | 
+/**  The install exceeded its time budget. */
+"timeout" | 
+/**  The package manager predates the flags this install passes. */
+"upgrade-package-manager" | 
+/**  Nothing more specific than the installer's own exit code. */
+"installer-failed";
+
 export type NodeInstallOutcome = "installed" | "failed" | "no-package-manager";
 
 export type NodeInstallResult = NodeInstallResult_Serialize | NodeInstallResult_Deserialize;
@@ -4904,6 +4929,8 @@ export type NodeInstallResult_Deserialize = {
 	installer: string | null,
 	/**  Failure detail when the outcome is `failed`. */
 	error: string | null,
+	/**  Actionable follow-up for that failure, if the exit status names one. */
+	hint: NodeInstallHint | null,
 	/**  Host probe re-run after the install attempt. */
 	report: HostDoctorReport_Deserialize,
 };
@@ -4914,6 +4941,8 @@ export type NodeInstallResult_Serialize = {
 	installer?: string | null,
 	/**  Failure detail when the outcome is `failed`. */
 	error?: string | null,
+	/**  Actionable follow-up for that failure, if the exit status names one. */
+	hint?: NodeInstallHint | null,
 	/**  Host probe re-run after the install attempt. */
 	report: HostDoctorReport_Serialize,
 };

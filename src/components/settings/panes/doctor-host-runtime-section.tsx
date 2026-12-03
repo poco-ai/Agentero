@@ -14,7 +14,11 @@ import {
 } from "@/components/ui/tooltip";
 import { openExternalUrl } from "@/lib/core/open-external";
 import { cn } from "@/lib/core/utils";
-import type { HostDoctorReport, HostToolDiagnostic } from "@/lib/doctor/api";
+import type {
+	HostDoctorReport,
+	HostToolDiagnostic,
+	NodeInstallHint,
+} from "@/lib/doctor/api";
 import { installNodeInBackground } from "@/lib/doctor/install-node";
 import { NODE_DOWNLOAD_URL } from "@/lib/doctor/node-guidance";
 import { DoctorSection } from "./doctor-sections";
@@ -26,6 +30,23 @@ function StatusIcon({ ok }: { ok: boolean }) {
 		<TriangleAlert className="size-3.5 text-amber-600" aria-hidden />
 	);
 }
+
+/**
+ * Follow-up copy for each package-manager failure code. Localized here rather
+ * than in the host: the host reports a stable code, the copy lives with the
+ * translations.
+ */
+const INSTALL_HINT_KEYS = {
+	"refresh-source": "doctor.host.install.hints.refresh-source",
+	"needs-elevation": "doctor.host.install.hints.needs-elevation",
+	network: "doctor.host.install.hints.network",
+	"reboot-required": "doctor.host.install.hints.reboot-required",
+	"already-installed": "doctor.host.install.hints.already-installed",
+	timeout: "doctor.host.install.hints.timeout",
+	"upgrade-package-manager":
+		"doctor.host.install.hints.upgrade-package-manager",
+	"installer-failed": "doctor.host.install.hints.installer-failed",
+} as const satisfies Record<NodeInstallHint, string>;
 
 function ToolRow({ label, tool }: { label: string; tool: HostToolDiagnostic }) {
 	const { t } = useTranslation("settings");
@@ -76,6 +97,7 @@ export function DoctorHostRuntimeSection({
 	const { t } = useTranslation("settings");
 	const [installing, setInstalling] = useState(false);
 	const [installNotice, setInstallNotice] = useState<string | null>(null);
+	const [installHint, setInstallHint] = useState<NodeInstallHint | null>(null);
 
 	// "unusable" means a binary was found but cannot start (e.g. an AppImage
 	// loader conflict); installing another copy cannot fix it. Keep the row
@@ -86,6 +108,7 @@ export function DoctorHostRuntimeSection({
 
 	const handleInstall = async () => {
 		setInstalling(true);
+		setInstallHint(null);
 		try {
 			const result = await installNodeInBackground();
 			// null = not desktop / already running / cancelled: leave the row alone.
@@ -94,8 +117,10 @@ export function DoctorHostRuntimeSection({
 				setInstallNotice(t("doctor.host.install.noPackageManager"));
 			} else if (result.error) {
 				setInstallNotice(result.error);
+				setInstallHint(result.hint ?? null);
 			} else {
 				setInstallNotice(null);
+				setInstallHint(null);
 				await onRefresh();
 			}
 		} catch (installErr) {
@@ -163,9 +188,16 @@ export function DoctorHostRuntimeSection({
 					{showInstall ? (
 						<div className="space-y-2 px-3.5 py-2.5">
 							{installNotice ? (
-								<p className="whitespace-pre-wrap break-words text-amber-700 text-xs">
-									{installNotice}
-								</p>
+								<>
+									<p className="whitespace-pre-wrap break-words text-amber-700 text-xs">
+										{installNotice}
+									</p>
+									{installHint ? (
+										<p className="whitespace-pre-wrap break-words text-muted-foreground text-xs">
+											{t(INSTALL_HINT_KEYS[installHint])}
+										</p>
+									) : null}
+								</>
 							) : (
 								<p className="text-muted-foreground text-xs">
 									{t("doctor.host.install.hint")}

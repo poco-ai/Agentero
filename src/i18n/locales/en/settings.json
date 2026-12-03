@@ -979,7 +979,17 @@
 				"hint": "Some ACP Agents need Node.js and npm on PATH. Install the LTS via your system package manager, then re-detect.",
 				"noPackageManager": "No supported package manager found. Install Node.js manually from nodejs.org, then re-detect.",
 				"download": "Download from nodejs.org",
-				"success": "Node.js installed. Retry the Agent install."
+				"success": "Node.js installed. Retry the Agent install.",
+				"hints": {
+					"refresh-source": "Run `winget source reset --force` in a terminal, then retry — the package list is stale or points at a broken source.",
+					"needs-elevation": "Windows blocked the install. Approve the UAC prompt, or run Agentero as administrator and retry.",
+					"network": "The download failed. winget does not use this app's proxy setting, so check the system proxy or network and retry.",
+					"reboot-required": "Another installation is in progress, or a finished one needs a restart. Reboot, then retry.",
+					"already-installed": "Node.js is already installed but this app cannot see it. Restart Agentero so it picks up the new PATH, or reinstall from nodejs.org.",
+					"timeout": "The install did not finish in time. Slow networks and a hidden UAC prompt both cause this — retry and keep the prompt in view.",
+					"upgrade-package-manager": "The installed winget is too old for this install. Update App Installer from the Microsoft Store, then retry.",
+					"installer-failed": "The Node.js installer failed. See the message above for its exit code."
+				}
 			}
 		},
 		"network": {
