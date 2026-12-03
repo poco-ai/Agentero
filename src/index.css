@@ -1903,6 +1903,13 @@ body.agentero-dockview-dragging * {
  * changing size. It also measured no benefit for pane resizing (42.0ms vs
  * 42.0ms), which is what `lib/workspace/markdown-resize-freeze.ts` covers
  * instead.
+ *
+ * The rule also caused #1309. It was gated on `:not(:focus-within)`, so
+ * focusing or blurring a note switched every offscreen block between its real
+ * height and the 4rem intrinsic size in one frame. On a 241-block note the
+ * toggle moved `scrollTop` by up to ~2.9k px (browser demo, Chromium), which
+ * read as the note viewport jumping whenever focus changed. Do not bring this
+ * back behind a focus gate: focus/blur must not change block layout.
  */
 
 ::highlight(agentero-context-selection),
