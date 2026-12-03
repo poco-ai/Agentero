@@ -36,7 +36,7 @@ import {
 	focusAgentComposer,
 } from "@/lib/agent/composer-focus";
 import { pinSelection } from "@/lib/agent/selection-store";
-import { addBrowserVisualDraftForRecipient } from "@/lib/agent/visual-context-store";
+import { queueVisualDraftForRecipient } from "@/lib/agent/visual-context-store";
 import { toVaultRelative } from "@/lib/core/path";
 import { isMacOS, isTauri } from "@/lib/core/tauri";
 import { toSafeDisposer } from "@/lib/core/tauri-events";
@@ -337,8 +337,8 @@ export function FeatureWindowRoot() {
 						const recipient = { scopeId: null, sessionId };
 						for (const selection of payload.selections)
 							pinSelection(selection, recipient);
-						for (const draft of payload.browserVisualDrafts ?? [])
-							addBrowserVisualDraftForRecipient(draft, recipient);
+						for (const draft of payload.visualDrafts ?? [])
+							queueVisualDraftForRecipient(draft, recipient);
 						focusAgentComposer({ scopeId: null, preserveCaret: true });
 					},
 				),

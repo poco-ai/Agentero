@@ -82,7 +82,7 @@ import {
 	buildSlashOptions,
 } from "@/lib/agent/slash-commands";
 import {
-	claimBrowserVisualDraftsForRecipient,
+	claimVisualDraftsForRecipient,
 	forgetVisualInsertRequests,
 	pendingVisualInsertIds,
 	removeVisualDraft as removeDraft,
@@ -346,23 +346,21 @@ export function useAgentComposer({
 			? EMPTY_VISUAL_DRAFTS
 			: (s.buckets.get(sessionKey) ?? EMPTY_VISUAL_DRAFTS),
 	);
-	const pendingBrowserDrafts = useVisualContextStore(
-		(s) => s.pendingBrowserDrafts,
-	);
+	const pendingDrafts = useVisualContextStore((s) => s.pendingDrafts);
 	useEffect(() => {
 		const identity = composerIdentity();
 		// Wait for a real vault/agent key and the text identity to finish switching.
 		if (
-			pendingBrowserDrafts.size === 0 ||
+			pendingDrafts.size === 0 ||
 			!scopeKey ||
 			identity.scopeKey !== scopeKey ||
 			identity.sessionId !== sessionId
 		)
 			return;
-		claimBrowserVisualDraftsForRecipient({ scopeId, sessionId }, sessionKey);
+		claimVisualDraftsForRecipient({ scopeId, sessionId }, sessionKey);
 	}, [
 		composerIdentity,
-		pendingBrowserDrafts,
+		pendingDrafts,
 		scopeId,
 		scopeKey,
 		sessionId,
@@ -383,8 +381,8 @@ export function useAgentComposer({
 	const visualSyncRef = useRef<VisualMarkerBaseline | null>(null);
 	// Keep this session's visual drafts and inline markers in step.
 	// Switching sessions shows that session's own bucket; it does not delete
-	// or rewrite another session's unsent block. Explicit browser adds belong
-	// only to the recipient that claimed them.
+	// or rewrite another session's unsent block. Explicit adds belong only to
+	// the recipient that claimed them.
 	useEffect(() => {
 		const liveIdentity = composerIdentity();
 		const liveText = snapshotComposer().text;

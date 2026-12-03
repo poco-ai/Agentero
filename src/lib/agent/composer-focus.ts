@@ -8,8 +8,8 @@ import {
 	selectionsForRecipient,
 } from "@/lib/agent/selection-store";
 import {
-	type BrowserVisualDraft,
-	takePendingBrowserVisualDrafts,
+	takePendingVisualDrafts,
+	type VisualDraft,
 } from "@/lib/agent/visual-context-store";
 import { zenScopeId, zenStore } from "@/lib/agent/zen-store";
 import { broadcastSafe } from "@/lib/core/tauri-events";
@@ -37,7 +37,7 @@ export const FEATURE_COMPOSER_INPUT_EVENT = "agent:feature-composer-input";
 
 export type FeatureComposerInput = {
 	selections: SelectionContext[];
-	browserVisualDrafts?: BrowserVisualDraft[];
+	visualDrafts?: VisualDraft[];
 };
 
 function visibleComposerInput(scopeId: string | null): HTMLElement | null {
@@ -111,12 +111,12 @@ export function presentAgentComposer(options?: ComposerFocusOptions): void {
 				const selections = options?.recipient
 					? selectionsForRecipient(options.recipient)
 					: [];
-				const browserVisualDrafts = options?.recipient
-					? takePendingBrowserVisualDrafts(options.recipient)
+				const visualDrafts = options?.recipient
+					? takePendingVisualDrafts(options.recipient)
 					: [];
 				broadcastSafe(FEATURE_COMPOSER_INPUT_EVENT, {
 					selections,
-					browserVisualDrafts,
+					visualDrafts,
 				} satisfies FeatureComposerInput);
 				for (const selection of selections) removeSelection(selection.id);
 				return;

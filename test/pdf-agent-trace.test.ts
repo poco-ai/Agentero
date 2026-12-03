@@ -6,7 +6,7 @@ import {
 	addBrowserVisualDraft,
 	addBrowserVisualDraftForRecipient,
 	addVisualDraft,
-	claimBrowserVisualDraftsForRecipient,
+	claimVisualDraftsForRecipient,
 	clearVisualDraftSession,
 	clearVisualDrafts,
 	consumeVisualDrafts,
@@ -16,7 +16,7 @@ import {
 	rebindVisualDraftSession,
 	removeVisualDraft,
 	seedVisualDraftSession,
-	takePendingBrowserVisualDrafts,
+	takePendingVisualDrafts,
 	takeVisualDrafts,
 	updateVisualDraftComment,
 	visualContextStore,
@@ -139,16 +139,16 @@ describe("visual-context-store", () => {
 		};
 		const initial = visualContextStore.getState();
 		addBrowserVisualDraftForRecipient(input, recipient);
-		expect(visualContextStore.getState().pendingBrowserDrafts).not.toBe(
-			initial.pendingBrowserDrafts,
+		expect(visualContextStore.getState().pendingDrafts).not.toBe(
+			initial.pendingDrafts,
 		);
 		expect(visualContextStore.getState().buckets).toBe(initial.buckets);
 		activateVisualDraftSession("default\ndraft");
-		claimBrowserVisualDraftsForRecipient(
+		claimVisualDraftsForRecipient(
 			{ scopeId: null, sessionId: "draft" },
 			"default\ndraft",
 		);
-		claimBrowserVisualDraftsForRecipient(
+		claimVisualDraftsForRecipient(
 			{ ...recipient, sessionId: "other" },
 			"sidebar\nother",
 		);
@@ -165,17 +165,17 @@ describe("visual-context-store", () => {
 			'["vault","agent","sidebar:research"]',
 			"draft",
 		);
-		claimBrowserVisualDraftsForRecipient(recipient, key);
+		claimVisualDraftsForRecipient(recipient, key);
 		expect(visualDraftsForSession(key)).toEqual([refreshed]);
 		expect(pendingVisualInsertIds(key)).toEqual(["web"]);
 		expect(activeVisualDraftSessionKey()).toBe("default\ndraft");
 		expect(currentVisualDrafts()).toEqual([]);
-		claimBrowserVisualDraftsForRecipient(recipient, key);
+		claimVisualDraftsForRecipient(recipient, key);
 		expect(visualDraftsForSession(key)).toEqual([refreshed]);
-		expect(takePendingBrowserVisualDrafts(recipient)).toEqual([]);
+		expect(takePendingVisualDrafts(recipient)).toEqual([]);
 		// The feature-window transport takes only the addressed pending batch.
-		expect(takePendingBrowserVisualDrafts(other)).toHaveLength(1);
-		expect(takePendingBrowserVisualDrafts(other)).toEqual([]);
+		expect(takePendingVisualDrafts(other)).toHaveLength(1);
+		expect(takePendingVisualDrafts(other)).toEqual([]);
 	});
 
 	it("publishes non-active bucket edits, removals, rebinds and clears without changing the PDF active key", () => {
