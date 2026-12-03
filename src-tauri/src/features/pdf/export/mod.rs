@@ -70,14 +70,77 @@ fn cjk_font_candidates() -> Vec<PathBuf> {
     out
 }
 
-fn is_likely_font_file(path: &Path) -> bool {
-    matches!(
-        path.extension()
-            .and_then(|e| e.to_str())
-            .map(|e| e.to_ascii_lowercase())
-            .as_deref(),
-        Some("ttf") | Some("otf") | Some("otc") | Some("ttc")
-    )
+#[cfg(target_os = "linux")]
+fn fontconfig_cjk_font_candidates() -> Vec<PathBuf> {
+    use std::process::Command;
+
+    let mut stdout = Vec::new();
+    for language in [":lang=zh", ":lang=ja", ":lang=ko"] {
+        let Ok(output) = Command::new("fc-list")
+            .args(["--format", "%{file}\\t%{weight}\\t%{slant}\\n", language])
+            .output()
+        else {
+            continue;
+        };
+        if output.status.success() {
+            stdout.extend(output.stdout);
+            stdout.push(b'\n');
+        }
+    }
+    parse_fontconfig_candidates(&stdout)
+}
+
+#[cfg(not(target_os = "linux"))]
+fn fontconfig_cjk_font_candidates() -> Vec<PathBuf> {
+    Vec::new()
+}
+
+#[cfg(target_os = "linux")]
+fn parse_fontconfig_candidates(stdout: &[u8]) -> Vec<PathBuf> {
+    use std::collections::HashSet;
+    use std::ffi::OsStr;
+    use std::os::unix::ffi::OsStrExt;
+
+    let mut candidates: Vec<_> = stdout
+        .split(|&byte| byte == b'\n')
+        .filter_map(|line| {
+            let mut fields = line.splitn(3, |&byte| byte == b'\t');
+            let path = Path::new(OsStr::from_bytes(fields.next()?));
+            let regular_upright = fields.next() == Some(b"80") && fields.next() == Some(b"0");
+            path.is_absolute().then_some((path, regular_upright))
+        })
+        .collect();
+    candidates
+        .sort_by_key(|&(path, regular_upright)| (!regular_upright, font_extension_rank(path)));
+
+    let mut seen = HashSet::new();
+    candidates
+        .into_iter()
+        .filter(|&(path, _)| seen.insert(path))
+        .map(|(path, _)| path.to_path_buf())
+        .collect()
+}
+
+fn font_extension_rank(path: &Path) -> u8 {
+    let ext = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    match ext.as_str() {
+        "ttf" | "otf" => 0,
+        "ttc" | "otc" => 1,
+        _ => 2,
+    }
+}
+
+fn ordered_cjk_font_candidates(mut known: Vec<PathBuf>) -> impl Iterator<Item = PathBuf> {
+    known.sort_by_key(|path| font_extension_rank(path));
+
+    // fontconfig is only asked once none of the known paths gave a usable font.
+    known
+        .into_iter()
+        .chain(std::iter::once_with(fontconfig_cjk_font_candidates).flatten())
 }
 
 /// Reject aliases, broken symlinks, and placeholder files before sending
@@ -103,22 +166,8 @@ pub struct ExportFontPayload {
 
 pub(crate) fn load_system_cjk_font() -> Result<ExportFontPayload, AppError> {
     let mut last_err: Option<String> = None;
-    let mut ordered = cjk_font_candidates();
-    ordered.sort_by_key(|p| {
-        let ext = p
-            .extension()
-            .and_then(|e| e.to_str())
-            .unwrap_or("")
-            .to_ascii_lowercase();
-        match ext.as_str() {
-            "ttf" | "otf" => 0u8,
-            "ttc" | "otc" => 1,
-            _ => 2,
-        }
-    });
-
-    for path in ordered {
-        if !is_likely_font_file(&path) || !path.is_file() {
+    for path in ordered_cjk_font_candidates(cjk_font_candidates()) {
+        if font_extension_rank(&path) == 2 || !path.is_file() {
             continue;
         }
         match fs::read(&path) {
