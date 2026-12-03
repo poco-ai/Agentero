@@ -3,8 +3,8 @@
 use crate::core::error::AppError;
 use crate::features::agent::acp::client::{timed_acp_load_session, timed_acp_request};
 use crate::features::agent::acp::updates::{
-    plan_priority_str, plan_status_str, text_from_content_block, tool_kind_str, tool_status_str,
-    ToolOutputAccumulator,
+    detect_subagent_meta, plan_priority_str, plan_status_str, text_from_content_block,
+    tool_kind_str, tool_status_str, ToolOutputAccumulator,
 };
 use crate::features::agent::models::{
     AcpHistoryLine, AcpHistoryPart, AcpHistoryTool, AcpListSessionsResult, AcpLoadSessionResult,
@@ -17,7 +17,8 @@ use crate::features::agent::session::query::AgentQueryPool;
 mod dsh_history;
 
 use agent_client_protocol::v1::schema::{
-    DeleteSessionRequest, ListSessionsRequest, LoadSessionRequest, SessionId, SessionUpdate,
+    DeleteSessionRequest, ForkSessionRequest, ListSessionsRequest, LoadSessionRequest, SessionId,
+    SessionUpdate,
 };
 use std::collections::HashSet;
 use std::path::PathBuf;
@@ -104,11 +105,29 @@ pub async fn list_acp_sessions(
             if session_cwd != cwd && !session_cwd.starts_with(&cwd) {
                 continue;
             }
+            let parent_session_id = s.meta.as_ref().and_then(|meta| {
+                [
+                    "parentSessionId",
+                    "parent_session_id",
+                    "parentID",
+                    "parentId",
+                    "parentSession",
+                ]
+                .iter()
+                .find_map(|key| {
+                    meta.get(*key)
+                        .and_then(|v| v.as_str())
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty())
+                        .map(str::to_string)
+                })
+            });
             sessions.push(AcpSessionInfo {
                 session_id,
                 cwd: s.cwd.to_string_lossy().to_string(),
                 title: s.title,
                 updated_at: s.updated_at,
+                parent_session_id,
             });
         }
 
@@ -133,6 +152,37 @@ pub async fn list_acp_sessions(
         next_cursor: cursor,
         supported: true,
     })
+}
+
+/// Fork an ACP session via `session/fork` when advertised by the agent.
+///
+/// Returns `Ok(Some(new_session_id))` when the agent supports and completes
+/// native forking, or `Ok(None)` when `sessionCapabilities.fork` is not
+/// advertised (allowing the caller to fall back to context-seeded fork).
+pub async fn fork_acp_session(
+    queries: &Arc<AgentQueryPool>,
+    desc: &AgentDescriptor,
+    session_id: &str,
+    cwd: PathBuf,
+    remote: Option<&Arc<dyn RemoteAgentLaunch>>,
+) -> Result<Option<String>, AppError> {
+    if session_id.trim().is_empty() {
+        return Ok(None);
+    }
+    let conn = queries.acquire(desc, cwd.clone(), remote).await?;
+    if !conn.caps.fork {
+        return Ok(None);
+    }
+    conn.touch();
+    let resp = timed_acp_request(
+        "session/fork",
+        conn.connection
+            .send_request(ForkSessionRequest::new(SessionId::new(session_id), cwd))
+            .block_task(),
+    )
+    .await
+    .map_err(|e| AppError::domain("acp", format!("acp: fork session: {e}")))?;
+    Ok(Some(resp.session_id.to_string()))
 }
 
 /// Delete one session via ACP `session/delete`.
@@ -281,6 +331,20 @@ impl ReplayBuilder {
         input: Option<serde_json::Value>,
         output: Option<serde_json::Value>,
     ) {
+        self.apply_tool_with_meta(id, title, kind, status, input, output, None);
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn apply_tool_with_meta(
+        &mut self,
+        id: String,
+        title: Option<String>,
+        kind: Option<String>,
+        status: Option<String>,
+        input: Option<serde_json::Value>,
+        output: Option<serde_json::Value>,
+        meta: Option<&serde_json::Map<String, serde_json::Value>>,
+    ) {
         for line in self.lines.iter_mut().rev() {
             for part in line.parts.iter_mut().rev() {
                 if let AcpHistoryPart::Tool { tool } = part {
@@ -300,19 +364,38 @@ impl ReplayBuilder {
                         if output.is_some() {
                             tool.output = output;
                         }
+                        if let Some(detected) = detect_subagent_meta(
+                            Some(tool.title.as_str()),
+                            Some(tool.kind.as_str()),
+                            tool.input.as_ref(),
+                            tool.output.as_ref(),
+                            meta,
+                        ) {
+                            tool.subagent = Some(detected);
+                        }
                         return;
                     }
                 }
             }
         }
+        let title_resolved = title.unwrap_or_default();
+        let kind_resolved = kind.unwrap_or_else(|| "other".to_string());
+        let subagent = detect_subagent_meta(
+            Some(title_resolved.as_str()),
+            Some(kind_resolved.as_str()),
+            input.as_ref(),
+            output.as_ref(),
+            meta,
+        );
         self.current_agent_line().parts.push(AcpHistoryPart::Tool {
             tool: Box::new(AcpHistoryTool {
                 id,
-                title: title.unwrap_or_default(),
-                kind: kind.unwrap_or_else(|| "other".to_string()),
+                title: title_resolved,
+                kind: kind_resolved,
                 status: status.unwrap_or_else(|| "pending".to_string()),
                 input,
                 output,
+                subagent,
             }),
         });
     }
@@ -489,13 +572,14 @@ pub(crate) fn apply_replay_update(builder: &mut ReplayBuilder, update: &SessionU
                 &tc.content,
                 tc.meta.as_ref(),
             );
-            builder.apply_tool(
+            builder.apply_tool_with_meta(
                 id,
                 Some(tc.title.clone()),
                 Some(tool_kind_str(tc.kind).to_string()),
                 Some(tool_status_str(tc.status).to_string()),
                 tc.raw_input.clone(),
                 output,
+                tc.meta.as_ref(),
             );
         }
         SessionUpdate::ToolCallUpdate(upd) => {
@@ -507,13 +591,14 @@ pub(crate) fn apply_replay_update(builder: &mut ReplayBuilder, update: &SessionU
                 f.content.as_deref().unwrap_or_default(),
                 upd.meta.as_ref(),
             );
-            builder.apply_tool(
+            builder.apply_tool_with_meta(
                 id,
                 f.title.clone(),
                 f.kind.map(tool_kind_str).map(str::to_string),
                 f.status.map(tool_status_str).map(str::to_string),
                 f.raw_input.clone(),
                 output,
+                upd.meta.as_ref(),
             );
         }
         SessionUpdate::Plan(plan) => {

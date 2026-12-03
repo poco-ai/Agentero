@@ -8,7 +8,7 @@ pub mod run;
 mod tokens;
 pub mod warm;
 
-pub use history::{delete_acp_session, list_acp_sessions, load_acp_session};
+pub use history::{delete_acp_session, fork_acp_session, list_acp_sessions, load_acp_session};
 pub use pool::AgentWarmPool;
 pub use query::AgentQueryPool;
 pub use run::{

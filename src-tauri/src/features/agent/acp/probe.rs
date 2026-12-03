@@ -75,6 +75,7 @@ pub async fn probe_agent(
                         resume: sc.resume.is_some(),
                         load: init.agent_capabilities.load_session,
                         delete: sc.delete.is_some(),
+                        fork: sc.fork.is_some(),
                     }
                 };
                 if let Ok(mut g) = captured.lock() {

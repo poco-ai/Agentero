@@ -230,8 +230,6 @@ fn read_log(
         || !header["cwd"]
             .as_str()
             .is_some_and(|path| same_cwd(Path::new(path), cwd))
-        || header["origin"] == "subagent"
-        || header["parentSession"].is_string()
     {
         return Err(
             "Dsh history: session header does not match the requested session and workspace".into(),
