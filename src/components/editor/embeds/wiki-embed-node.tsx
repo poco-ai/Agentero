@@ -43,11 +43,10 @@ import { joinVaultPath } from "@/lib/vault";
 import {
 	navFromResolvedLink,
 	readWikiEmbed,
-	resolveWikiTarget,
-	splitAnnotationSugar,
 	type WikiEmbedResponse,
 } from "@/lib/wiki";
 import {
+	recoverAnnotationEmbed,
 	wikiEmbedBoundary,
 	wikiEmbedKey,
 	wikiEmbedResponseKind,
@@ -123,54 +122,6 @@ function stateFromResponse(response: WikiEmbedResponse): EmbedLoadState {
 	return kind === "ready"
 		? { kind, response, key: wikiEmbedKey(response.link) }
 		: { kind, response };
-}
-
-/**
- * When Host resolve returns `missing` for a `path@annotId` token (cold-start
- * race, escaped id, or path-like relative mishap), recover via client sugar
- * parse + vault file list so annotation embeds still open.
- */
-function recoverAnnotationEmbed(
-	target: string,
-	files: string[],
-	sourcePath: string,
-): WikiEmbedResponse | null {
-	const sugar = splitAnnotationSugar(target);
-	if (!sugar) return null;
-	const targetPath =
-		resolveWikiTarget(sugar.target, files) ||
-		// same-note form: resolve to the source file when listed
-		(sugar.target === ""
-			? files.find(
-					(f) =>
-						f.replace(/\\/g, "/").toLowerCase() ===
-						sourcePath.replace(/\\/g, "/").toLowerCase(),
-				) || null
-			: null);
-	if (!targetPath && sugar.target !== "") return null;
-	const path =
-		targetPath ||
-		sourcePath
-			.replace(/\\/g, "/")
-			.replace(/^.*\/(?=papers\/|notes\/)/i, "") // best-effort vault-rel
-			.replace(/^\//, "");
-	if (!path) return null;
-	return {
-		link: {
-			occurrence: {
-				source: sourcePath,
-				targetRaw: sugar.target,
-				syntax: "wikilink",
-				embed: true,
-				fragment: { kind: "annotation", id: sugar.id },
-				sourceRange: { start: 0, end: 0 },
-				line: 1,
-			},
-			status: "resolved",
-			targetPath: path,
-		},
-		contentKind: "annotation",
-	};
 }
 
 function loadEmbedState(
