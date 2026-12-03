@@ -236,6 +236,8 @@ pub struct NodeSnapshot {
     pub at: String,
     pub gpus: Vec<NodeGpu>,
     pub load1: Option<f32>,
+    #[serde(default)]
+    pub cpus: u32,
     pub mem_total_mb: Option<u64>,
     pub mem_available_mb: Option<u64>,
     pub interactive_users: Vec<String>,

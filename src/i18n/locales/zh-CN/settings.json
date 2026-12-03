@@ -1399,13 +1399,14 @@
 		},
 		"snapshot": {
 			"title": "资源占用",
-			"load": "负载 {{value}}",
+			"load": "CPU 负载 {{value}}",
 			"memory": "内存 {{used}}/{{total}} GB",
 			"disk": "磁盘剩余 {{free}} GB",
 			"users": "{{count}} 人登录",
 			"noGpu": "无 GPU",
 			"gpuMem": "{{used}}/{{total}} GB",
-			"gpuProc": "{{user}} · {{mem}} GB"
+			"gpuProc": "{{user}} · {{mem}} GB",
+			"cores": "{{count}} 核"
 		}
 	}
 }

@@ -1410,13 +1410,14 @@
 		},
 		"snapshot": {
 			"title": "Resource usage",
-			"load": "Load {{value}}",
+			"load": "CPU load {{value}}",
 			"memory": "Memory {{used}}/{{total}} GB",
 			"disk": "{{free}} GB free",
 			"users": "{{count}} users logged in",
 			"noGpu": "No GPU",
 			"gpuMem": "{{used}}/{{total}} GB",
-			"gpuProc": "{{user}} · {{mem}} GB"
+			"gpuProc": "{{user}} · {{mem}} GB",
+			"cores": "{{count}} cores"
 		}
 	}
 }

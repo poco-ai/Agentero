@@ -28,6 +28,9 @@ export function NodeSnapshotCard({ snapshot }: { snapshot: NodeSnapshot }) {
 						{t("servers.snapshot.load", {
 							value: snapshot.load1.toFixed(2),
 						})}
+						{snapshot.cpus
+							? ` · ${t("servers.snapshot.cores", { count: snapshot.cpus })}`
+							: ""}
 					</span>
 				) : null}
 				{memory ? (

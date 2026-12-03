@@ -817,6 +817,7 @@ mod tests {
                 procs: Vec::new(),
             }],
             load1: None,
+            cpus: 1,
             mem_total_mb: None,
             mem_available_mb: None,
             interactive_users: Vec::new(),

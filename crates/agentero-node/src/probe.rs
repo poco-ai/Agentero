@@ -61,6 +61,9 @@ pub struct ResourceSnapshot {
     pub gpus: Vec<GpuInfo>,
     /// 1-minute load average when readable.
     pub load1: Option<f32>,
+    /// Logical CPU count (0 when unavailable).
+    #[serde(default)]
+    pub cpus: u32,
     pub mem_total_mb: Option<u64>,
     pub mem_available_mb: Option<u64>,
     /// Login sessions other than the daemon's own user.
@@ -221,8 +224,11 @@ pub async fn probe_once(vault: &Path) -> ResourceSnapshot {
         at: agentero_core::time::now_rfc3339_millis(),
         gpus,
         load1: read_loadavg(),
-        mem_total_mb: read_meminfo("MemTotal"),
-        mem_available_mb: read_meminfo("MemAvailable"),
+        cpus: std::thread::available_parallelism()
+            .map(|count| count.get() as u32)
+            .unwrap_or(0),
+        mem_total_mb: read_mem_total_mb(),
+        mem_available_mb: read_mem_available_mb(),
         interactive_users: parse_interactive_users(who.as_deref().unwrap_or_default(), &user),
         disks: vec![disk_info(vault).await],
     }
@@ -379,10 +385,83 @@ fn attach_procs(gpus: &mut [GpuInfo], rows: &[(String, u32, u64)], users: &HashM
 }
 
 fn read_loadavg() -> Option<f32> {
-    let text = std::fs::read_to_string("/proc/loadavg").ok()?;
-    text.split_whitespace().next()?.parse::<f32>().ok()
+    if let Ok(text) = std::fs::read_to_string("/proc/loadavg") {
+        if let Some(first) = text.split_whitespace().next() {
+            if let Ok(value) = first.parse::<f32>() {
+                return Some(value);
+            }
+        }
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let out = std::process::Command::new("sysctl")
+            .arg("-n")
+            .arg("vm.loadavg")
+            .output()
+            .ok()?;
+        let text = String::from_utf8_lossy(&out.stdout);
+        text.split_whitespace().find_map(|part| {
+            part.trim_matches(|c: char| !c.is_ascii_digit() && c != '.')
+                .parse::<f32>()
+                .ok()
+        })
+    }
+    #[cfg(not(target_os = "macos"))]
+    None
 }
 
+#[cfg(target_os = "macos")]
+fn sysctl_u64(key: &str) -> Option<u64> {
+    let out = std::process::Command::new("sysctl")
+        .arg("-n")
+        .arg(key)
+        .output()
+        .ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    String::from_utf8_lossy(&out.stdout).trim().parse().ok()
+}
+
+fn read_mem_total_mb() -> Option<u64> {
+    #[cfg(target_os = "macos")]
+    {
+        sysctl_u64("hw.memsize").map(|bytes| bytes / 1024 / 1024)
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        read_meminfo("MemTotal")
+    }
+}
+
+fn read_mem_available_mb() -> Option<u64> {
+    #[cfg(target_os = "macos")]
+    {
+        // Free + inactive + speculative approximates what a new process can use.
+        let page_size = sysctl_u64("hw.pagesize")?;
+        let out = std::process::Command::new("vm_stat").output().ok()?;
+        if !out.status.success() {
+            return None;
+        }
+        let text = String::from_utf8_lossy(&out.stdout);
+        let pages = |key: &str| -> Option<u64> {
+            text.lines()
+                .find(|line| line.starts_with(key))
+                .and_then(|line| line.split(':').nth(1))
+                .and_then(|value| value.trim().trim_end_matches('.').parse::<u64>().ok())
+        };
+        let free = pages("Pages free")?;
+        let inactive = pages("Pages inactive").unwrap_or(0);
+        let speculative = pages("Pages speculative").unwrap_or(0);
+        Some((free + inactive + speculative) * page_size / 1024 / 1024)
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        read_meminfo("MemAvailable")
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
 fn read_meminfo(key: &str) -> Option<u64> {
     let text = std::fs::read_to_string("/proc/meminfo").ok()?;
     for line in text.lines() {
@@ -451,6 +530,7 @@ mod tests {
             at: "2026-12-03T00:00:00.000Z".into(),
             gpus,
             load1: Some(0.5),
+            cpus: 8,
             mem_total_mb: Some(65536),
             mem_available_mb: Some(32768),
             interactive_users: Vec::new(),
@@ -565,6 +645,7 @@ mod tests {
             at: "2026-12-03T00:00:00.000Z".into(),
             gpus: vec![gpu(0, 40960, 0, vec![])],
             load1: Some(1.25),
+            cpus: 8,
             mem_total_mb: Some(65536),
             mem_available_mb: Some(32768),
             interactive_users: vec!["alice".into()],

@@ -4926,6 +4926,7 @@ export type NodeSnapshot = {
 	at: string,
 	gpus: NodeGpu[],
 	load1: number | null,
+	cpus?: number,
 	memTotalMb: number | null,
 	memAvailableMb: number | null,
 	interactiveUsers: string[],
