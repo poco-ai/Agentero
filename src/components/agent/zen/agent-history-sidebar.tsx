@@ -51,6 +51,8 @@ import { FileTreeDisclosureIcon } from "@/components/sidebar/file-tree/file-tree
 import {
 	FILE_TREE_ROW_SELECTED_STATE,
 	FILE_TREE_ROW_STATE,
+	TREE_ROW_ACTION_SELECTED_STATE,
+	TREE_ROW_ACTION_STATE,
 	TREE_ROW_INDENT_STEP_PX,
 	TREE_ROW_INSET_PX,
 } from "@/components/sidebar/tree-row-styles";
@@ -411,6 +413,11 @@ function SidebarSessionRowView({
 						(rowIndent.paddingLeft as number) + AGENT_SECTION_LABEL_NUDGE_PX,
 				};
 
+	/** The row's own actions share one interaction tone so they invert together. */
+	const actionState = row.active
+		? TREE_ROW_ACTION_SELECTED_STATE
+		: TREE_ROW_ACTION_STATE;
+
 	const acceptsReorderDrag = (event: DragEvent<HTMLDivElement>) => {
 		if (!reorder || !canReorder) return false;
 		const source = reorder.dragRef.current;
@@ -616,15 +623,24 @@ function SidebarSessionRowView({
 				</button>
 			)}
 
-			{/* Resting timestamp yields smoothly to hover actions */}
+			{/* The resting timestamp and the hover actions share one grid slot, so
+			    the slot always reserves the wider of the two and the actions can
+			    never sit on top of the session title. */}
 			{!editing ? (
-				<div className="relative flex shrink-0 items-center">
+				<div className="grid shrink-0 items-center">
 					{age ? (
-						<span className="pr-0.5 text-caption tabular-nums text-muted-foreground/70 transition-opacity duration-100 group-hover/row:opacity-0 group-focus-within/row:opacity-0">
+						<span
+							className={cn(
+								"col-start-1 row-start-1 justify-self-end pr-0.5 text-caption tabular-nums transition-opacity duration-100 group-hover/row:opacity-0 group-focus-within/row:opacity-0",
+								row.active
+									? "text-sidebar-primary-foreground/70"
+									: "text-muted-foreground/70",
+							)}
+						>
 							{age}
 						</span>
 					) : null}
-					<div className="absolute right-0 flex items-center gap-0.5 opacity-0 transition-opacity duration-100 group-hover/row:opacity-100 group-focus-within/row:opacity-100">
+					<div className="col-start-1 row-start-1 flex items-center justify-self-end gap-0.5 opacity-0 transition-opacity duration-100 group-hover/row:opacity-100 group-focus-within/row:opacity-100">
 						{row.archivedAt ? (
 							<button
 								type="button"
@@ -633,7 +649,10 @@ function SidebarSessionRowView({
 									e.stopPropagation();
 									onRestore();
 								}}
-								className="apple-press flex size-5.5 items-center justify-center rounded-md text-muted-foreground hover:bg-background/85 hover:text-foreground"
+								className={cn(
+									"apple-press flex size-5.5 items-center justify-center rounded-md",
+									actionState,
+								)}
 							>
 								<ArchiveRestore className="size-3" />
 							</button>
@@ -645,7 +664,10 @@ function SidebarSessionRowView({
 									e.stopPropagation();
 									onArchive();
 								}}
-								className="apple-press flex size-5.5 items-center justify-center rounded-md text-muted-foreground hover:bg-background/85 hover:text-foreground"
+								className={cn(
+									"apple-press flex size-5.5 items-center justify-center rounded-md",
+									actionState,
+								)}
 							>
 								<Archive className="size-3" />
 							</button>
@@ -656,7 +678,10 @@ function SidebarSessionRowView({
 									type="button"
 									aria-label={t("sessionMenu.more")}
 									onClick={(e) => e.stopPropagation()}
-									className="apple-press flex size-5.5 items-center justify-center rounded-md text-muted-foreground hover:bg-background/85 hover:text-foreground"
+									className={cn(
+										"apple-press flex size-5.5 items-center justify-center rounded-md",
+										actionState,
+									)}
 								>
 									<MoreHorizontal className="size-3.5" />
 								</button>
