@@ -1,5 +1,7 @@
 use crate::features::agent::models::AgentDescriptor;
 #[cfg(any(windows, test))]
+use crate::features::agent::registry::templates::agent_policy;
+#[cfg(any(windows, test))]
 use crate::{core::process::windows_shell_path, features::agent::models::AgentTemplate};
 use std::{
     collections::HashMap,
@@ -114,21 +116,6 @@ pub(super) fn windows_cmd_cwd_env_value(cwd: &Path) -> String {
     format!("\"{}\"", windows_cmd_cwd(cwd))
 }
 
-/// Templates whose Windows process must start in the Vault.
-///
-/// ACP stdio has no cwd field. Pi and Custom already used a `cmd` `cd`.
-/// Zcode's `server` mode ignores the ACP session cwd and indexes
-/// `.agents/skills` from the process cwd, so a direct spawn never sees the
-/// Vault. Other templates stay direct children: wrapping them changes
-/// quoting, `cd /d` rejects UNC, and the SDK only kills the direct child.
-#[cfg(any(windows, test))]
-pub(super) fn windows_process_cwd_template(template: &AgentTemplate) -> bool {
-    matches!(
-        template,
-        AgentTemplate::Pi | AgentTemplate::Custom | AgentTemplate::Zcode
-    )
-}
-
 /// Windows launch policy and command construction. Kept available to unit
 /// tests on Unix so changes to the wrapper policy are checked on every CI run.
 #[cfg(any(windows, test))]
@@ -138,7 +125,8 @@ pub(super) fn windows_launch_command(
     env: &mut HashMap<String, String>,
     cwd: Option<&Path>,
 ) -> (PathBuf, Vec<String>) {
-    let Some(cwd) = cwd.filter(|_| windows_process_cwd_template(&desc.template)) else {
+    let needs_cwd = agent_policy(&desc.template).windows_cwd;
+    let Some(cwd) = cwd.filter(|_| needs_cwd) else {
         return (command, desc.args.clone());
     };
     env.insert(
@@ -373,7 +361,7 @@ mod tests {
             );
             assert!(env.is_empty());
 
-            if windows_process_cwd_template(&desc.template) {
+            if agent_policy(&desc.template).windows_cwd {
                 let (program, args) =
                     windows_launch_command(&desc, command, &mut env, Some(Path::new(r"C:\Vault")));
                 assert_eq!(program, PathBuf::from("cmd"));

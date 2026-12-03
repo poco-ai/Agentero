@@ -2,7 +2,8 @@ use super::launch::local_launch_command;
 use crate::core::error::AppError;
 use crate::core::process::windows_shell_path;
 use crate::features::agent::acp::terminal::AcpTerminalManager;
-use crate::features::agent::models::{AgentDescriptor, AgentResultPayload, AgentTemplate};
+use crate::features::agent::models::{AgentDescriptor, AgentResultPayload};
+use crate::features::agent::registry::templates::agent_policy;
 
 use crate::features::agent::budget::{
     ACP_INITIALIZE_TIMEOUT, ACP_LOAD_SESSION_TIMEOUT, ACP_NEW_SESSION_TIMEOUT, ACP_TIMEOUT,
@@ -167,7 +168,7 @@ fn plan_local_launch_with(
 ) -> Result<(AgentDescriptor, PathBuf), AppError> {
     if let Some(path) = resolve_acp_entry(&desc.command, child_env) {
         #[cfg(windows)]
-        if desc.template == AgentTemplate::Dsh {
+        if agent_policy(&desc.template).windows_npm_shim {
             if let Some((node, entry)) = crate::features::agent::registry::dsh::npm_launch(
                 &path,
                 resolve_command_in_agent_env("node", child_env),
@@ -213,7 +214,7 @@ pub(crate) fn to_acp_agent_local(
     // backend CLI that still supports the provider-registry push. Skip keys
     // already present (descriptor env and any user shell export), so explicit
     // user settings always win over auto-discovery.
-    if desc.template == AgentTemplate::Zcode {
+    if agent_policy(&desc.template).zcode_runtime_env {
         for (key, value) in crate::features::agent::registry::templates::zcode_runtime_env() {
             child_env.entry(key).or_insert(value);
         }
@@ -221,9 +222,9 @@ pub(crate) fn to_acp_agent_local(
     let (launch_desc, command) = plan_local_launch(desc, &mut child_env)?;
 
     // Unix agents must not inherit `/` from a Finder-launched app (#570).
-    // Windows wraps only Pi, Custom, and Zcode. Zcode's serve mode reads the
-    // process cwd; the rest stay direct children until native cwd and process
-    // tree teardown exist.
+    // Windows wraps only the templates whose policy sets `windows_cwd`
+    // (Zcode's serve mode reads the process cwd; the rest stay direct
+    // children until native cwd and process tree teardown exist).
     let (command, args) = local_launch_command(&launch_desc, command, &mut child_env, cwd);
 
     let config = AcpAgentConfig::new(command).args(args).envs(child_env);

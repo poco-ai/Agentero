@@ -66,12 +66,12 @@ pub(crate) fn is_codex_instruction_warning(text: &str) -> bool {
 /// Same window as the pi startup banner: Codex message chunks, and only before
 /// this turn has any assistant text.
 pub(crate) fn should_drop_codex_instruction_warning(
-    is_codex: bool,
+    drop_warnings: bool,
     kind: AgentStreamKind,
     chunk: &str,
     content_empty: bool,
 ) -> bool {
-    is_codex
+    drop_warnings
         && kind == AgentStreamKind::Message
         && content_empty
         && is_codex_instruction_warning(chunk)

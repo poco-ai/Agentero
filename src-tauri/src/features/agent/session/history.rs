@@ -10,6 +10,7 @@ use crate::features::agent::models::{
     AcpHistoryLine, AcpHistoryPart, AcpHistoryTool, AcpListSessionsResult, AcpLoadSessionResult,
     AcpSessionInfo, AgentDescriptor, AgentPlanEntry,
 };
+use crate::features::agent::registry::templates::agent_policy;
 use crate::features::agent::remote_host::RemoteAgentLaunch;
 use crate::features::agent::session::query::AgentQueryPool;
 
@@ -401,9 +402,7 @@ pub async fn load_acp_session(
     cwd: PathBuf,
     remote: Option<&Arc<dyn RemoteAgentLaunch>>,
 ) -> Result<AcpLoadSessionResult, AppError> {
-    let dsh_home = if remote.is_none()
-        && desc.template == crate::features::agent::models::AgentTemplate::Dsh
-    {
+    let dsh_home = if remote.is_none() && agent_policy(&desc.template).local_durable_history {
         Some(dsh_history::home(
             &crate::features::agent::env::effective_local_agent_env(desc),
             &cwd,

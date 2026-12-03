@@ -17,8 +17,9 @@ use crate::features::agent::acp::updates::{
 };
 use crate::features::agent::budget::{POOL_IDLE_TTL, WARM_SETUP_TIMEOUT};
 use crate::features::agent::models::{
-    AgentCollaborationEvent, AgentDescriptor, AgentModelsEvent, AgentTemplate, WarmResult,
+    AgentCollaborationEvent, AgentDescriptor, AgentModelsEvent, WarmResult,
 };
+use crate::features::agent::registry::templates::agent_policy;
 use crate::features::agent::runtime::events::AgentEventEmitter;
 use crate::features::agent::session::config::apply_model_and_collaboration_prefs;
 use crate::features::agent::session::handlers::{
@@ -168,7 +169,7 @@ pub async fn warm_agent(
         pool: pool.clone(),
         session_id: session_id.clone(),
         agent_id: agent_id.clone(),
-        template: desc.template,
+        policy: agent_policy(&desc.template),
         preferred_model_id,
         force_model,
         preferred_collaboration_mode_id,
@@ -284,7 +285,7 @@ struct WarmSetupCtx {
     pool: Arc<AgentWarmPool>,
     session_id: String,
     agent_id: String,
-    template: AgentTemplate,
+    policy: crate::features::agent::registry::templates::AgentPolicy,
     preferred_model_id: Option<String>,
     /// Explicit user pick: always send one model `set_config_option` even when
     /// the agent reports the same current (Fix #1087).
@@ -355,13 +356,7 @@ impl WarmSetupCtx {
         connection: &ConnectionTo<Agent>,
         request: NewSessionRequest,
     ) -> Result<(NewSessionResponse, Option<AgentModelsEvent>), agent_client_protocol::Error> {
-        if matches!(
-            self.template,
-            AgentTemplate::Hermes
-                | AgentTemplate::Opencode
-                | AgentTemplate::MimoCode
-                | AgentTemplate::Custom
-        ) {
+        if self.policy.legacy_session_new_models {
             let raw = timed_acp_new_session(
                 connection
                     .send_request(UntypedMessage::new("session/new", request)?)

@@ -26,6 +26,7 @@ use crate::features::agent::prompt::envelope::build_prompt;
 use crate::features::agent::prompt::skills::{
     load_skill_instructions, skill_activation_prefix, skill_mention_style,
 };
+use crate::features::agent::registry::templates::{agent_policy, AgentPolicy};
 use crate::features::agent::runtime::events::AgentEventEmitter;
 use crate::features::agent::runtime::gates::{AskUserGate, ElicitationGate, PermissionGate};
 use crate::features::agent::runtime::stream::{StreamCoalescer, STREAM_COALESCE_WINDOW};
@@ -353,11 +354,9 @@ pub(crate) struct RunOnceContext {
     pub(crate) session_id: String,
     message_id: String,
     agent_id: String,
-    /// pi-acp forwards a CLI startup banner that must be dropped from the stream.
-    is_pi: bool,
-    /// codex-acp forwards instruction warnings as assistant text when the
-    /// client has not negotiated a typed notice.
-    is_codex: bool,
+    /// Per-template stream policy: startup-banner and instruction-warning
+    /// chunks that must not reach the transcript (`registry::templates`).
+    policy: AgentPolicy,
     content_buf: Arc<Mutex<String>>,
     thought_buf: Arc<Mutex<String>>,
     coalescer: StreamCoalescer,
@@ -412,8 +411,7 @@ impl RunOnceContext {
             session_id: params.session_id.clone(),
             message_id: params.message_id.clone(),
             agent_id: params.desc.id.clone(),
-            is_pi: matches!(params.desc.template, AgentTemplate::Pi),
-            is_codex: matches!(params.desc.template, AgentTemplate::CodexAcp),
+            policy: agent_policy(&params.desc.template),
             content_buf: Arc::new(Mutex::new(String::new())),
             thought_buf: Arc::new(Mutex::new(String::new())),
             coalescer,
@@ -493,12 +491,16 @@ impl RunOnceContext {
                 .content_buf
                 .lock()
                 .is_ok_and(|buffer| buffer.is_empty());
-            let drop_banner = self.is_pi
+            let drop_banner = self.policy.drop_startup_banner
                 && matches!(kind, AgentStreamKind::Message)
                 && is_pi_startup_banner(&chunk)
                 && content_empty;
-            let drop_codex_warning =
-                should_drop_codex_instruction_warning(self.is_codex, kind, &chunk, content_empty);
+            let drop_codex_warning = should_drop_codex_instruction_warning(
+                self.policy.drop_instruction_warning,
+                kind,
+                &chunk,
+                content_empty,
+            );
             if drop_codex_warning {
                 log::info!(
                     target: "agentero::agent",

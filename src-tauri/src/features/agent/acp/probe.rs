@@ -5,9 +5,8 @@ use crate::features::agent::acp::client::{
 use crate::features::agent::acp::interaction::permission_response;
 use crate::features::agent::budget::ACP_INITIALIZE_TIMEOUT;
 use crate::features::agent::doctor::{diagnose_claude_auth, diagnose_codex_auth, CodexAuthStatus};
-use crate::features::agent::models::{
-    AcpSessionCapabilities, AgentDescriptor, AgentTemplate, ProbeResult,
-};
+use crate::features::agent::models::{AcpSessionCapabilities, AgentDescriptor, ProbeResult};
+use crate::features::agent::registry::templates::{agent_policy, HostCli};
 use agent_client_protocol::v1::schema::RequestPermissionRequest;
 use agent_client_protocol::{v1::ConnectionTo, Agent};
 use std::sync::{Arc, Mutex};
@@ -112,20 +111,21 @@ pub async fn probe_agent(
                     // ACP adapters initialize fine without host-CLI auth, so OAuth-gated
                     // templates get an explicit login-status probe of their own.
                     if remote.is_none() {
-                        let unauthenticated = match desc.template {
-                            AgentTemplate::CodexAcp => {
+                        let policy = agent_policy(&desc.template);
+                        let unauthenticated = match policy.auth_probe {
+                            Some(HostCli::Codex) => {
                                 diagnose_codex_auth(desc).await.status
                                     == CodexAuthStatus::Unauthenticated
                             }
-                            AgentTemplate::ClaudeAcp => {
+                            Some(HostCli::Claude) => {
                                 diagnose_claude_auth(desc).await.status
                                     == CodexAuthStatus::Unauthenticated
                             }
-                            _ => false,
+                            None => false,
                         };
                         if unauthenticated {
-                            let host = match desc.template {
-                                AgentTemplate::ClaudeAcp => "Claude",
+                            let host = match policy.auth_probe {
+                                Some(HostCli::Claude) => "Claude",
                                 _ => "Codex",
                             };
                             return ProbeResult {
