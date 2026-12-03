@@ -17,7 +17,14 @@ pub struct Operation {
     example: String,
     pub tool: Option<&'static str>,
     pub result: Option<&'static str>,
+    /// Hide this command from help listings (still dispatchable).
+    #[serde(default, skip_serializing_if = "is_false")]
+    hidden: bool,
     pub args: Vec<Parameter>,
+}
+
+fn is_false(value: &bool) -> bool {
+    !*value
 }
 
 #[derive(Deserialize, Serialize)]
@@ -103,6 +110,9 @@ pub enum NativeCommand {
     DelegateCancel,
     McpServe,
     McpTools,
+    NodeServe,
+    NodeStatus,
+    NodeToken,
     Help,
 }
 
@@ -149,6 +159,9 @@ fn build(op: &Operation, chinese: bool) -> Command {
         })
         .after_help(footer)
         .disable_help_subcommand(true);
+    if op.hidden {
+        cmd = cmd.hide(true);
+    }
     if op.path.is_empty() {
         cmd = cmd.version(env!("CARGO_PKG_VERSION"))
             .after_long_help(format!("Examples:\n  {}\n\nDocs: https://agentero-docs.poco-ai.com\nFeedback: https://github.com/poco-ai/Agentero/issues",op.example.replace('\n',"\n  ")));

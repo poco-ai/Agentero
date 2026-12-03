@@ -6,6 +6,7 @@ pub mod feed;
 pub mod import;
 pub mod layout;
 pub mod mcp;
+pub mod node;
 pub mod open;
 pub mod paper;
 pub mod sync;

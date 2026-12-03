@@ -1,0 +1,25 @@
+[package]
+name = "agentero-node"
+version = "0.19.3"
+edition = "2021"
+description = "Remote experiment node daemon for Agentero"
+authors = ["you"]
+license = "MIT"
+publish = false
+
+[dependencies]
+agentero-core = { path = "../agentero-core" }
+serde = { workspace = true }
+serde_json = { workspace = true }
+tokio = { workspace = true, features = ["rt-multi-thread", "macros", "net", "signal", "time", "io-util"] }
+log = { workspace = true }
+# Same version and feature set as `agentero-mcp`, plus `json` for the
+# `Json` extractor/responses the task routes use.
+axum = { version = "0.8", default-features = false, features = ["http1", "tokio", "json"] }
+subtle = "2"
+dirs = { workspace = true }
+tempfile = { workspace = true }
+rusqlite = { version = "0.32", features = ["bundled"] }
+uuid = { version = "1", features = ["v4"] }
+
+[dev-dependencies]

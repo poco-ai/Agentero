@@ -15,6 +15,7 @@ pub mod paper;
 pub mod pdf;
 pub mod research_table;
 pub mod sync;
+pub mod tasks;
 pub mod translate;
 pub mod vault;
 pub mod zhihu;

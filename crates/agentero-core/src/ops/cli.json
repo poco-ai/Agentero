@@ -2837,6 +2837,71 @@
 		"returns": "Tools · tools"
 	},
 	{
+		"path": "node",
+		"about": "在远端服务器上运行实验节点守护进程",
+		"example": "agentero node serve --vault /srv/vault\nagentero node status --vault lab --json",
+		"args": [],
+		"about_en": "Operate the remote experiment node daemon"
+	},
+	{
+		"path": "node serve",
+		"sideEffects": "write",
+		"permission": "none",
+		"stability": "experimental",
+		"about": "启动远端实验节点守护进程",
+		"example": "agentero node serve --vault /srv/vault",
+		"result": "Server",
+		"args": [
+			{
+				"name": "vault",
+				"help": "Vault ID 或本地根目录",
+				"help_en": "Vault ID or local root directory"
+			}
+		],
+		"about_en": "Run the remote experiment node daemon on this machine",
+		"behavior": "在本机 loopback 启动 HTTP 服务（默认 127.0.0.1:8790，端口被占用时自动改用临时端口），把端口、版本与进程号写入 <vault>/.agentero/node.json，首次运行时生成 bearer token 文件 <vault>/.agentero/node.token（仅属主可读）。Ctrl-C 或 SIGTERM 优雅退出。桌面端通过 SSH 隧道访问。",
+		"returns": "Server · address"
+	},
+	{
+		"path": "node status",
+		"sideEffects": "read",
+		"permission": "none",
+		"stability": "experimental",
+		"about": "查看实验节点守护进程的运行状态",
+		"example": "agentero node status --vault lab --json",
+		"result": "NodeStatus",
+		"args": [
+			{
+				"name": "vault",
+				"help": "Vault ID 或本地根目录",
+				"help_en": "Vault ID or local root directory"
+			}
+		],
+		"about_en": "Check the experiment node daemon health",
+		"behavior": "读取 <vault>/.agentero/node.json 记录的端口，请求 http://127.0.0.1:<port>/healthz 并汇总节点信息与健康结果。",
+		"returns": "NodeStatus · node, health"
+	},
+	{
+		"path": "node token",
+		"hidden": true,
+		"sideEffects": "read",
+		"permission": "none",
+		"stability": "internal",
+		"about": "输出实验节点的 bearer token（内部使用）",
+		"example": "agentero node token --vault lab",
+		"result": "Token",
+		"args": [
+			{
+				"name": "vault",
+				"help": "Vault ID 或本地根目录",
+				"help_en": "Vault ID or local root directory"
+			}
+		],
+		"about_en": "Print the experiment node bearer token (internal)",
+		"behavior": "读取 <vault>/.agentero/node.token 的内容与路径，仅供内部诊断使用。",
+		"returns": "Token · path, token"
+	},
+	{
 		"path": "help",
 		"sideEffects": "read",
 		"permission": "none",
