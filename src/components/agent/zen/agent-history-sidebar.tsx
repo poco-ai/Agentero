@@ -17,7 +17,6 @@ import {
 	Bot,
 	Clock,
 	Folder,
-	FolderKanban,
 	FolderOpen,
 	FolderPlus,
 	GitFork,
@@ -1259,7 +1258,7 @@ export function AgentHistorySidebar({ active }: { active: boolean }) {
 										[
 											{
 												id: "project",
-												icon: FolderKanban,
+												icon: Folder,
 												label: t("sidebar.groupByProject"),
 											},
 											{
@@ -1453,7 +1452,11 @@ export function AgentHistorySidebar({ active }: { active: boolean }) {
 																<FileTreeDisclosureIcon
 																	isExpanded={!collapsed}
 																	icon={
-																		<FolderKanban className="size-4 text-muted-foreground" />
+																		collapsed ? (
+																			<Folder className="size-4 text-muted-foreground" />
+																		) : (
+																			<FolderOpen className="size-4 text-muted-foreground" />
+																		)
 																	}
 																/>
 																<span className="min-w-0 flex-1 truncate">
