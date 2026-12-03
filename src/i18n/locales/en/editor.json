@@ -337,6 +337,7 @@
 		"depth": "Further embedded content is hidden at the nesting limit.",
 		"unsupported": "This embed type is preserved as Markdown but is not rendered yet.",
 		"error": "The embedded content could not be loaded.",
+		"retry": "Retry loading this embed",
 		"openSource": "Open {{target}}",
 		"locateTarget": "Return to cited location",
 		"annotationPage": "p.{{page}}",

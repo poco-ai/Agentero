@@ -7,6 +7,7 @@ import {
 	Highlighter,
 	ImageIcon,
 	LocateFixed,
+	RotateCw,
 	ScanSearch,
 	TextQuote,
 } from "lucide-react";
@@ -53,6 +54,7 @@ import {
 } from "@/lib/wiki/embed";
 import { subscribeWikiEmbedTarget } from "@/lib/wiki/embed-refresh";
 import { useWikiNav } from "@/lib/wiki/nav-context";
+import { subscribeWikiEmbedRetry } from "@/lib/wiki/store";
 import type { WikiSlateNode } from "@/lib/wiki/wikilink-model";
 
 const WikiAttachmentEmbed = lazy(async () => {
@@ -448,6 +450,22 @@ export function WikiEmbedElement({
 		});
 	}, [absoluteTarget, isAnnotationEmbed]);
 
+	// Exactly the states embedCache refuses to retain: a later resolve can win.
+	const retryable =
+		presentation.kind === "error" ||
+		presentation.kind === "missing" ||
+		presentation.kind === "ambiguous";
+	const retryableRef = useRef(retryable);
+	retryableRef.current = retryable;
+	useEffect(
+		() =>
+			subscribeWikiEmbedRetry(
+				() => retryableRef.current,
+				() => setTargetRevision((revision) => revision + 1),
+			),
+		[],
+	);
+
 	return (
 		<PlateElement
 			{...props}
@@ -509,6 +527,21 @@ export function WikiEmbedElement({
 							}}
 						>
 							<LocateFixed className="size-3.5" aria-hidden />
+						</button>
+					) : null}
+					{!hideChromeActions && retryable ? (
+						<button
+							type="button"
+							className={EMBED_HEADER_ACTION_CLASS}
+							aria-label={t("embed.retry")}
+							title={t("embed.retry")}
+							onClick={(event) => {
+								event.preventDefault();
+								event.stopPropagation();
+								setTargetRevision((revision) => revision + 1);
+							}}
+						>
+							<RotateCw className="size-3.5" aria-hidden />
 						</button>
 					) : null}
 					{!hideChromeActions && resolvedLink?.status === "resolved" ? (

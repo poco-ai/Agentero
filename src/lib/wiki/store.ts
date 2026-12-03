@@ -53,6 +53,22 @@ export function bumpWikiIndexRevision(): void {
 	wikiStore.setState((s) => ({ wikiIndexRevision: s.wikiIndexRevision + 1 }));
 }
 
+/**
+ * Retry a failed embed once the wiki index is rebuilt. A cold-start load error
+ * otherwise stays on screen until the app restarts, because nothing else
+ * re-runs the embed request for an unchanged target.
+ */
+export function subscribeWikiEmbedRetry(
+	isRetryable: () => boolean,
+	retry: () => void,
+): () => void {
+	return wikiStore.subscribe((next, previous) => {
+		if (next.wikiIndexRevision === previous.wikiIndexRevision) return;
+		if (!isRetryable()) return;
+		retry();
+	});
+}
+
 export function setExternalRenamePreview(
 	preview: WikiExternalRenamePreview | null,
 ): void {
