@@ -45,6 +45,19 @@ async function clearMainHostForFeature(view: FeatureViewType): Promise<void> {
 	ui.setFeaturePoppedOut(view, true);
 }
 
+/** Toggle native always-on-top pinning on the current window (used by floating Agent popout). */
+export async function setCurrentWindowAlwaysOnTop(
+	alwaysOnTop: boolean,
+): Promise<boolean> {
+	if (!isTauri()) return false;
+	const res = await commands.windowSetAlwaysOnTop(alwaysOnTop);
+	if (res.status === "error") {
+		notifyError(res.error);
+		return false;
+	}
+	return res.data;
+}
+
 /** Open or focus the singleton feature window for `view`. */
 export async function openFeatureWindow(view: FeatureViewType): Promise<void> {
 	if (!isTauri()) {

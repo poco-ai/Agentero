@@ -64,6 +64,10 @@ import {
 	upsertPlanPart,
 } from "@/lib/agent/chat-state";
 import { invalidateHarnessHistory } from "@/lib/agent/session-history-cache";
+import {
+	sessionMetaKey,
+	sessionMetaStore,
+} from "@/lib/agent/session-meta-store";
 import { type AcpCommand, mapAcpCommands } from "@/lib/agent/slash-commands";
 import {
 	classifyStreamChunk,
@@ -263,6 +267,26 @@ async function subscribeAgentRuntimeListeners(): Promise<void> {
 						...prev,
 						[ev.sessionId]: { used: ev.used, size: ev.size },
 					}));
+					const session = listener.sessionStore
+						.getState()
+						.sessions.find((s) => s.id === ev.sessionId);
+					if (session) {
+						const durableId = session.providerSessionId?.trim() || session.id;
+						const metaKey = sessionMetaKey(session.agentId, durableId);
+						sessionMetaStore
+							.getState()
+							.recordContextUsage(metaKey, ev.used, ev.size, ev.cost);
+						if (durableId !== session.id) {
+							sessionMetaStore
+								.getState()
+								.recordContextUsage(
+									sessionMetaKey(session.agentId, session.id),
+									ev.used,
+									ev.size,
+									ev.cost,
+								);
+						}
+					}
 				}
 			}),
 		);
@@ -597,6 +621,7 @@ export function useAgentSessionRuntime({
 					input: ev.input,
 					output: ev.output,
 					full: ev.full,
+					subagent: ev.subagent,
 				}),
 			);
 
@@ -857,12 +882,28 @@ export function useAgentSessionRuntime({
 						sources: ev.sources,
 						promptOnly: ev.promptOnly,
 						artifacts: ev.artifacts,
+						telemetry: ev.telemetry ?? last.telemetry,
 						streaming: false,
 					};
 					return next;
 				}
 				return prev;
 			});
+			if (ev.telemetry) {
+				const session = sessionStore
+					.getState()
+					.sessions.find((item) => item.id === ev.sessionId);
+				if (session) {
+					const durableId =
+						ev.providerSessionId?.trim() ||
+						session.providerSessionId?.trim() ||
+						session.id;
+					const metaKey = sessionMetaKey(session.agentId, durableId);
+					sessionMetaStore
+						.getState()
+						.recordTurnTelemetry(metaKey, ev.telemetry);
+				}
+			}
 			setSessionHistory((prev) =>
 				prev.map((item) =>
 					item.id === ev.sessionId ? { ...item, status: "completed" } : item,

@@ -9,15 +9,14 @@ export type BridgeFileVersion = {
 	sha256: string;
 };
 
-type CachedFile = BridgeFileVersion & {
+type CachedFile = {
 	key: string;
+	size: number;
 	blob: Blob;
 	accessedAt: number;
+	modifiedAt?: number;
+	sha256?: string;
 };
-
-function cacheKey(file: BridgeFileVersion): string {
-	return `bridge-file:${file.path}`;
-}
 
 function openDatabase(): Promise<IDBDatabase | null> {
 	if (typeof indexedDB === "undefined") return Promise.resolve(null);
@@ -33,25 +32,120 @@ function openDatabase(): Promise<IDBDatabase | null> {
 	});
 }
 
-function requestResult<T>(request: IDBRequest<T>): Promise<T> {
-	return new Promise((resolve, reject) => {
-		request.onsuccess = () => resolve(request.result);
-		request.onerror = () =>
-			reject(request.error ?? new Error("IndexedDB request failed"));
-	});
-}
-
 function transactionDone(transaction: IDBTransaction): Promise<void> {
 	return new Promise((resolve, reject) => {
 		transaction.oncomplete = () => resolve();
-		transaction.onerror = () =>
-			reject(transaction.error ?? new Error("IndexedDB transaction failed"));
 		transaction.onabort = () =>
 			reject(transaction.error ?? new Error("IndexedDB transaction aborted"));
 	});
 }
 
-function matchesVersion(cached: CachedFile, file: BridgeFileVersion): boolean {
+async function getCachedFile(
+	key: string,
+	matches: (cached: CachedFile) => boolean,
+): Promise<Blob | null> {
+	let database: IDBDatabase | null = null;
+	let blob: Blob | null = null;
+	try {
+		database = await openDatabase();
+		if (!database) return null;
+		const transaction = database.transaction(STORE_NAME, "readwrite");
+		const store = transaction.objectStore(STORE_NAME);
+		const request = store.get(key);
+		request.onsuccess = () => {
+			const cached = request.result as CachedFile | undefined;
+			if (!cached || !matches(cached)) return;
+			blob = cached.blob;
+			store.put({ ...cached, accessedAt: Date.now() });
+		};
+		await transactionDone(transaction);
+	} catch {
+		// The lookup is opportunistic, as is updating its access time.
+	} finally {
+		database?.close();
+	}
+	return blob;
+}
+
+async function putCachedFile(
+	file: Omit<CachedFile, "accessedAt">,
+): Promise<void> {
+	if (file.size > MAX_CACHE_BYTES) return;
+	let database: IDBDatabase | null = null;
+	try {
+		database = await openDatabase();
+		if (!database) return;
+		const transaction = database.transaction(STORE_NAME, "readwrite");
+		const store = transaction.objectStore(STORE_NAME);
+		const request = store.getAll();
+		request.onsuccess = () => {
+			const entries = (request.result as CachedFile[]).filter(
+				(entry) => entry.key !== file.key,
+			);
+			let total = entries.reduce((sum, entry) => sum + entry.size, file.size);
+			if (total > MAX_CACHE_BYTES) {
+				for (const entry of entries.sort(
+					(a, b) => a.accessedAt - b.accessedAt,
+				)) {
+					if (total <= MAX_CACHE_BYTES) break;
+					store.delete(entry.key);
+					total -= entry.size;
+				}
+			}
+			store.put({ ...file, accessedAt: Date.now() });
+		};
+		await transactionDone(transaction);
+	} catch {
+		// Unavailable storage or quota limits must not stop PDF reading.
+	} finally {
+		database?.close();
+	}
+}
+
+async function deleteCachedFile(
+	key: string,
+	matches: (cached: CachedFile) => boolean,
+): Promise<void> {
+	let database: IDBDatabase | null = null;
+	try {
+		database = await openDatabase();
+		if (!database) return;
+		const transaction = database.transaction(STORE_NAME, "readwrite");
+		const store = transaction.objectStore(STORE_NAME);
+		const request = store.get(key);
+		request.onsuccess = () => {
+			const cached = request.result as CachedFile | undefined;
+			if (cached && matches(cached)) store.delete(key);
+		};
+		await transactionDone(transaction);
+	} catch {
+		// Cache invalidation is best effort, like reads and writes.
+	} finally {
+		database?.close();
+	}
+}
+
+/** Check locally whether Bridge could have a cached PDF before calling the desktop. */
+export async function hasCachedBridgePdf(paperPath: string): Promise<boolean> {
+	const prefix = `bridge-file:${paperPath.replaceAll("\\", "/").replace(/\/+$/, "")}`;
+	let database: IDBDatabase | null = null;
+	try {
+		database = await openDatabase();
+		if (!database) return false;
+		const transaction = database.transaction(STORE_NAME, "readonly");
+		// Include only keys with the folder prefix followed by '/'. No blobs are read.
+		const range = IDBKeyRange.bound(`${prefix}/`, `${prefix}0`, false, true);
+		const request = transaction.objectStore(STORE_NAME).getKey(range);
+		await transactionDone(transaction);
+		return request.result !== undefined;
+	} catch {
+		return false;
+	} finally {
+		database?.close();
+	}
+}
+
+function matchesBridgeVersion(file: BridgeFileVersion, cached: CachedFile) {
 	return (
 		cached.size === file.size &&
 		cached.modifiedAt === file.modifiedAt &&
@@ -60,65 +154,36 @@ function matchesVersion(cached: CachedFile, file: BridgeFileVersion): boolean {
 }
 
 /** Read a versioned Bridge file from the WebView's app-sandbox cache. */
-export async function getCachedBridgeFile(
+export function getCachedBridgeFile(
 	file: BridgeFileVersion,
 ): Promise<Blob | null> {
-	const database = await openDatabase();
-	if (!database) return null;
-	try {
-		const read = database.transaction(STORE_NAME, "readonly");
-		const cached = (await requestResult(
-			read.objectStore(STORE_NAME).get(cacheKey(file)),
-		)) as CachedFile | undefined;
-		await transactionDone(read);
-		if (!cached || !matchesVersion(cached, file)) return null;
-
-		const write = database.transaction(STORE_NAME, "readwrite");
-		write.objectStore(STORE_NAME).put({ ...cached, accessedAt: Date.now() });
-		await transactionDone(write);
-		return cached.blob;
-	} catch {
-		return null;
-	} finally {
-		database.close();
-	}
+	return getCachedFile(`bridge-file:${file.path}`, (cached) =>
+		matchesBridgeVersion(file, cached),
+	);
 }
 
-/** Persist a Bridge file and evict least-recently-used entries over 512 MiB. */
-export async function putCachedBridgeFile(
+export function deleteCachedBridgeFile(file: BridgeFileVersion): Promise<void> {
+	return deleteCachedFile(`bridge-file:${file.path}`, (cached) =>
+		matchesBridgeVersion(file, cached),
+	);
+}
+
+/** Cache remote and Bridge PDFs under separate keys with a shared 512 MiB LRU. */
+export function putCachedBridgeFile(
 	file: BridgeFileVersion,
 	blob: Blob,
 ): Promise<void> {
-	const database = await openDatabase();
-	if (!database) return;
-	try {
-		const write = database.transaction(STORE_NAME, "readwrite");
-		write.objectStore(STORE_NAME).put({
-			...file,
-			key: cacheKey(file),
-			blob,
-			accessedAt: Date.now(),
-		} satisfies CachedFile);
-		await transactionDone(write);
+	return putCachedFile({ ...file, key: `bridge-file:${file.path}`, blob });
+}
 
-		const read = database.transaction(STORE_NAME, "readonly");
-		const entries = (await requestResult(
-			read.objectStore(STORE_NAME).getAll(),
-		)) as CachedFile[];
-		await transactionDone(read);
-		let total = entries.reduce((sum, entry) => sum + entry.size, 0);
-		if (total <= MAX_CACHE_BYTES) return;
+export function getCachedRemotePdf(url: string): Promise<Blob | null> {
+	return getCachedFile(`remote-pdf:${url}`, () => true);
+}
 
-		const prune = database.transaction(STORE_NAME, "readwrite");
-		for (const entry of entries.sort((a, b) => a.accessedAt - b.accessedAt)) {
-			if (total <= MAX_CACHE_BYTES) break;
-			prune.objectStore(STORE_NAME).delete(entry.key);
-			total -= entry.size;
-		}
-		await transactionDone(prune);
-	} catch {
-		// Cache failures must never prevent a paired desktop PDF from opening.
-	} finally {
-		database.close();
-	}
+export function putCachedRemotePdf(url: string, blob: Blob): Promise<void> {
+	return putCachedFile({ key: `remote-pdf:${url}`, size: blob.size, blob });
+}
+
+export function deleteCachedRemotePdf(url: string): Promise<void> {
+	return deleteCachedFile(`remote-pdf:${url}`, () => true);
 }

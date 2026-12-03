@@ -1,3 +1,4 @@
+pub mod acp_wrap;
 pub mod desktop;
 pub mod doctor;
 pub mod export;

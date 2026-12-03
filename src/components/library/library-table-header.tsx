@@ -33,6 +33,7 @@ import type {
 	SortKey,
 } from "@/components/library/library-row-utils";
 import { PaperTagChip } from "@/components/library/paper-tag-chip";
+import { EasyScholarRanksList } from "@/components/paper/easy-scholar-ranks-list";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
 	ContextMenu,
@@ -64,6 +65,7 @@ import {
 	type CustomProperty,
 	useCustomProperties,
 } from "@/lib/paper/custom-properties-store";
+import type { EasyScholarRankId } from "@/lib/paper/easy-scholar-ranks";
 import type { PaperTag } from "@/lib/paper/tags";
 import type { LibraryColumnPref, LibraryDateFormat } from "@/lib/settings";
 
@@ -91,6 +93,9 @@ type LibraryTableHeaderProps = {
 	/** Batch citation-count refresh for papers in scope. */
 	canRefreshCitations: boolean;
 	onRefreshCitations: () => void;
+	/** EasyScholar metrics displayed under the publication column (in order). */
+	easyScholarRanks: readonly EasyScholarRankId[];
+	onEasyScholarRanksChange: (next: EasyScholarRankId[]) => void;
 	/** Tags-column filter popover. */
 	availableTags: PaperTag[];
 	tagFilterSet: Set<string>;
@@ -128,6 +133,8 @@ export const LibraryTableHeader = memo(function LibraryTableHeader({
 	onSyncPublication,
 	canRefreshCitations,
 	onRefreshCitations,
+	easyScholarRanks,
+	onEasyScholarRanksChange,
 	availableTags,
 	tagFilterSet,
 	tagFilterActive,
@@ -264,6 +271,26 @@ export const LibraryTableHeader = memo(function LibraryTableHeader({
 												active && "text-foreground",
 											)}
 											onClick={() => onSort(col.key)}
+											onKeyDown={(event) => {
+												if (
+													event.key !== "ContextMenu" &&
+													!(event.shiftKey && event.key === "F10")
+												) {
+													return;
+												}
+												event.preventDefault();
+												const trigger = event.currentTarget;
+												const { left, bottom } =
+													trigger.getBoundingClientRect();
+												trigger.dispatchEvent(
+													new MouseEvent("contextmenu", {
+														bubbles: true,
+														cancelable: true,
+														clientX: left,
+														clientY: bottom,
+													}),
+												);
+											}}
 											aria-label={t("papersLibrary.sortBy", {
 												column: col.key.startsWith("prop:")
 													? meta.labelKey
@@ -555,13 +582,22 @@ export const LibraryTableHeader = memo(function LibraryTableHeader({
 				{columns.map((col) => {
 					const { labelKey } = getColumnMeta(col.key);
 					const label = col.key.startsWith("prop:") ? labelKey : t(labelKey);
-					if (col.key === "date" || col.key === "citations") {
+					if (
+						col.key === "date" ||
+						col.key === "publication" ||
+						col.key === "citations"
+					) {
+						const isDate = col.key === "date";
+						const isPublication = col.key === "publication";
+						const isCitations = col.key === "citations";
 						return (
 							<ContextMenuSub key={col.key}>
 								<ContextMenuSubTrigger
 									disabled={
-										!canCustomizeColumns &&
-										!(col.key === "citations" && canRefreshCitations)
+										(isDate && !canCustomizeColumns) ||
+										(isCitations &&
+											!canCustomizeColumns &&
+											!canRefreshCitations)
 									}
 								>
 									<span className="flex-1 truncate">{label}</span>
@@ -572,7 +608,9 @@ export const LibraryTableHeader = memo(function LibraryTableHeader({
 										/>
 									) : null}
 								</ContextMenuSubTrigger>
-								<ContextMenuSubContent className="w-44">
+								<ContextMenuSubContent
+									className={isPublication ? "w-60" : "w-44"}
+								>
 									<ContextMenuCheckboxItem
 										checked={col.visible}
 										disabled={!canCustomizeColumns}
@@ -582,7 +620,7 @@ export const LibraryTableHeader = memo(function LibraryTableHeader({
 										{t("papersLibrary.showColumn")}
 									</ContextMenuCheckboxItem>
 									<ContextMenuSeparator />
-									{col.key === "citations" ? (
+									{isCitations ? (
 										<ContextMenuItem
 											disabled={!canRefreshCitations}
 											onSelect={onRefreshCitations}
@@ -590,7 +628,8 @@ export const LibraryTableHeader = memo(function LibraryTableHeader({
 											<RefreshCw className="size-3.5" aria-hidden />
 											{t("papersLibrary.refreshCitations")}
 										</ContextMenuItem>
-									) : (
+									) : null}
+									{isDate ? (
 										<>
 											<ContextMenuLabel>
 												{t("papersLibrary.dateFormat.label")}
@@ -617,7 +656,22 @@ export const LibraryTableHeader = memo(function LibraryTableHeader({
 												</ContextMenuRadioItem>
 											</ContextMenuRadioGroup>
 										</>
-									)}
+									) : null}
+									{isPublication ? (
+										<>
+											<ContextMenuLabel>
+												{t("papersLibrary.venueMetricsTitle")}
+											</ContextMenuLabel>
+											<div className="pb-0.5">
+												<EasyScholarRanksList
+													ranks={easyScholarRanks}
+													onChange={onEasyScholarRanksChange}
+													maxListHeightClass="max-h-56"
+													inContextMenu
+												/>
+											</div>
+										</>
+									) : null}
 								</ContextMenuSubContent>
 							</ContextMenuSub>
 						);

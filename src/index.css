@@ -1903,6 +1903,13 @@ body.agentero-dockview-dragging * {
  * changing size. It also measured no benefit for pane resizing (42.0ms vs
  * 42.0ms), which is what `lib/workspace/markdown-resize-freeze.ts` covers
  * instead.
+ *
+ * The rule also caused #1309. It was gated on `:not(:focus-within)`, so
+ * focusing or blurring a note switched every offscreen block between its real
+ * height and the 4rem intrinsic size in one frame. On a 241-block note the
+ * toggle moved `scrollTop` by up to ~2.9k px (browser demo, Chromium), which
+ * read as the note viewport jumping whenever focus changed. Do not bring this
+ * back behind a focus gate: focus/blur must not change block layout.
  */
 
 ::highlight(agentero-context-selection),
@@ -1940,4 +1947,127 @@ body.agentero-dockview-dragging * {
 [data-sonner-toast][data-styled="true"].cn-reminder-toast [data-action] {
 	grid-column: 3;
 	grid-row: 2;
+}
+
+/*
+ * Apple-design translucent materials, tactile press response, and optical
+ * helpers for Agent surfaces (respecting reduced-motion / reduced-transparency
+ * / high-contrast system preferences).
+ */
+.apple-glass-bar {
+	background-color: color-mix(in oklch, var(--sidebar) 78%, transparent);
+	backdrop-filter: blur(20px) saturate(180%);
+	-webkit-backdrop-filter: blur(20px) saturate(180%);
+	box-shadow: inset 0 -0.5px 0
+		color-mix(in oklch, var(--foreground) 8%, transparent);
+}
+
+.apple-glass-footer {
+	background-color: color-mix(in oklch, var(--sidebar) 80%, transparent);
+	backdrop-filter: blur(20px) saturate(180%);
+	-webkit-backdrop-filter: blur(20px) saturate(180%);
+	box-shadow: inset 0 0.5px 0
+		color-mix(in oklch, var(--foreground) 8%, transparent);
+}
+
+.apple-glass-popover {
+	background-color: color-mix(in oklch, var(--popover) 86%, transparent);
+	backdrop-filter: blur(24px) saturate(185%);
+	-webkit-backdrop-filter: blur(24px) saturate(185%);
+	box-shadow:
+		inset 0 0.5px 0 oklch(1 0 0 / 0.55),
+		var(--agentero-shadow-overlay);
+}
+
+.dark .apple-glass-popover {
+	background-color: color-mix(in oklch, var(--popover) 82%, transparent);
+	box-shadow:
+		inset 0 0.5px 0 oklch(1 0 0 / 0.12),
+		var(--agentero-shadow-overlay);
+}
+
+.apple-glass-dock {
+	background-color: color-mix(in oklch, var(--popover) 84%, transparent);
+	backdrop-filter: blur(28px) saturate(190%);
+	-webkit-backdrop-filter: blur(28px) saturate(190%);
+	box-shadow:
+		inset 0 0.5px 0 oklch(1 0 0 / 0.6),
+		0 0 0 0.5px color-mix(in oklch, var(--foreground) 10%, transparent),
+		var(--agentero-shadow-overlay);
+}
+
+.dark .apple-glass-dock {
+	background-color: color-mix(in oklch, var(--popover) 80%, transparent);
+	box-shadow:
+		inset 0 0.5px 0 oklch(1 0 0 / 0.14),
+		0 0 0 0.5px oklch(1 0 0 / 0.1),
+		var(--agentero-shadow-overlay);
+}
+
+.apple-surface-card {
+	background-color: color-mix(in oklch, var(--card) 82%, transparent);
+	box-shadow:
+		inset 0 0 0 0.5px color-mix(in oklch, var(--foreground) 9%, transparent),
+		var(--agentero-shadow-raised);
+}
+
+.dark .apple-surface-card {
+	background-color: color-mix(in oklch, var(--card) 72%, transparent);
+	box-shadow:
+		inset 0 0.5px 0 oklch(1 0 0 / 0.08),
+		inset 0 0 0 0.5px oklch(1 0 0 / 0.09),
+		var(--agentero-shadow-raised);
+}
+
+.apple-press {
+	transition:
+		transform var(--motion-duration-micro) var(--motion-ease-out),
+		background-color var(--motion-duration-micro) var(--motion-ease-out),
+		color var(--motion-duration-micro) var(--motion-ease-out),
+		opacity var(--motion-duration-micro) var(--motion-ease-out);
+}
+
+.apple-press:active:not(:disabled) {
+	transform: scale(0.97);
+}
+
+.apple-fade-truncate {
+	overflow: hidden;
+	white-space: nowrap;
+	text-overflow: ellipsis;
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.apple-press,
+	.apple-press:active:not(:disabled) {
+		transition: none;
+		transform: none;
+	}
+}
+
+@media (prefers-reduced-transparency: reduce) {
+	.apple-glass-bar,
+	.apple-glass-footer {
+		background-color: var(--sidebar);
+		backdrop-filter: none;
+		-webkit-backdrop-filter: none;
+	}
+	.apple-glass-popover,
+	.apple-glass-dock {
+		background-color: var(--popover);
+		backdrop-filter: none;
+		-webkit-backdrop-filter: none;
+	}
+}
+
+@media (prefers-contrast: more) {
+	.apple-glass-bar,
+	.apple-glass-footer,
+	.apple-glass-popover,
+	.apple-glass-dock {
+		background-color: var(--popover);
+		backdrop-filter: none;
+		-webkit-backdrop-filter: none;
+		box-shadow: inset 0 0 0 1px var(--border);
+	}
 }

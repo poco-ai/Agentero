@@ -116,25 +116,43 @@ export function formatEasyScholarMetric(name: string): string | null {
 
 /**
  * Compact metrics for one paper. `ranks` narrows the display to the systems
- * enabled in settings; omitted means "show every stored metric" (used by
- * non-UI callers such as sort keys).
+ * enabled in settings and defines their display order; omitted means "show
+ * every stored metric in canonical order" (used by non-UI callers).
  */
 function venueMetrics(
 	tags: readonly PaperTagInput[],
 	ranks?: readonly EasyScholarRankId[],
 ): string[] {
-	const enabled = ranks ? new Set(ranks) : null;
-	const metrics = tags
-		.map((tag) => {
-			const name = tagName(tag);
-			const id = easyScholarRankIdFromTagName(name);
-			if (enabled && id !== null && !enabled.has(id)) return null;
-			return formatEasyScholarMetric(name);
-		})
-		.filter((value): value is string => Boolean(value));
-	return [...new Set(metrics)].sort(
-		(a, b) => metricRank(a) - metricRank(b) || a.localeCompare(b),
-	);
+	const rankOrder = ranks
+		? new Map<EasyScholarRankId, number>(ranks.map((id, index) => [id, index]))
+		: null;
+	const byLabel = new Map<string, EasyScholarRankId | null>();
+	for (const tag of tags) {
+		const name = tagName(tag);
+		const id = easyScholarRankIdFromTagName(name);
+		if (rankOrder && id !== null && !rankOrder.has(id)) continue;
+		const label = formatEasyScholarMetric(name);
+		if (!label || byLabel.has(label)) continue;
+		byLabel.set(label, id);
+	}
+	const entries = [...byLabel.entries()];
+	entries.sort(([aLabel, aId], [bLabel, bId]) => {
+		if (rankOrder) {
+			const aOrd =
+				aId !== null
+					? (rankOrder.get(aId) ?? Number.MAX_SAFE_INTEGER)
+					: Number.MAX_SAFE_INTEGER;
+			const bOrd =
+				bId !== null
+					? (rankOrder.get(bId) ?? Number.MAX_SAFE_INTEGER)
+					: Number.MAX_SAFE_INTEGER;
+			if (aOrd !== bOrd) return aOrd - bOrd;
+		}
+		return (
+			metricRank(aLabel) - metricRank(bLabel) || aLabel.localeCompare(bLabel)
+		);
+	});
+	return entries.map(([label]) => label);
 }
 
 export function venueInfo(

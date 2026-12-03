@@ -287,3 +287,167 @@ export function useZenHarnessHistory(
 
 	return { sections, loading, refresh };
 }
+
+export type VaultHarnessHistory = {
+	vaultPath: string;
+	agent: AgentDescriptor;
+	sessions: AcpSessionInfo[];
+	loading: boolean;
+};
+
+export type MultiVaultHistoryState = {
+	agents: AgentDescriptor[];
+	sections: VaultHarnessHistory[];
+	loading: boolean;
+	refresh: () => Promise<void>;
+};
+
+const MAX_SIDEBAR_VAULTS = 6;
+
+/**
+ * Multi-vault ACP session history aggregator for the Cross-Vault Multi-Project
+ * Agent sidebar. Paints cached history per `(vault, agent)` immediately and
+ * revalidates stale buckets with bounded concurrency.
+ */
+export function useZenMultiVaultHistory(
+	vaultPaths: string[],
+	enabled: boolean,
+): MultiVaultHistoryState {
+	const vaultsKey = vaultPaths.slice(0, MAX_SIDEBAR_VAULTS).join("\0");
+	const [agents, setAgents] = useState<AgentDescriptor[]>([]);
+	const [sections, setSections] = useState<VaultHarnessHistory[]>([]);
+	const [loading, setLoading] = useState(false);
+	const generationRef = useRef(0);
+	const refreshRef = useRef<Promise<void> | null>(null);
+	const rerunRef = useRef(false);
+
+	const refresh = useCallback((): Promise<void> => {
+		if (!isTauri()) return Promise.resolve();
+		if (refreshRef.current) {
+			rerunRef.current = true;
+			return refreshRef.current;
+		}
+		const targetVaults = vaultsKey ? vaultsKey.split("\0").filter(Boolean) : [];
+		const generation = generationRef.current + 1;
+		generationRef.current = generation;
+		const isCurrent = () => generation === generationRef.current;
+
+		const updateSection = (
+			vaultPath: string,
+			agentId: string,
+			update: (section: VaultHarnessHistory) => VaultHarnessHistory,
+		) => {
+			if (!isCurrent()) return;
+			setSections((prev) =>
+				prev.map((section) =>
+					section.vaultPath === vaultPath && section.agent.id === agentId
+						? update(section)
+						: section,
+				),
+			);
+		};
+
+		const run = (async () => {
+			setLoading(true);
+			try {
+				const registry = await listAgents();
+				if (!isCurrent()) return;
+				const readyAgents = registry.agents
+					.filter((agent) => agent.available)
+					.sort(byDefaultThenName(registry.defaultId));
+				setAgents(readyAgents);
+
+				const initial: VaultHarnessHistory[] = [];
+				for (const vp of targetVaults) {
+					for (const agent of readyAgents) {
+						const cached = cachedHarnessHistory(vp, agent.id);
+						initial.push({
+							vaultPath: vp,
+							agent,
+							sessions: cached
+								? visibleSessions(agent.id, cached.sessions)
+								: [],
+							loading: !isHarnessHistoryFresh(cached),
+						});
+					}
+				}
+				setSections(initial);
+
+				await mapLimit(
+					initial.filter((section) => section.loading),
+					LOAD_CONCURRENCY,
+					async (section) => {
+						if (!isCurrent()) return;
+						const entry = await fetchHarnessHistory({
+							vaultPath: section.vaultPath,
+							agentId: section.agent.id,
+						}).catch(() => null);
+						if (!isCurrent()) return;
+						const nextSessions = entry
+							? visibleSessions(section.agent.id, entry.sessions)
+							: section.sessions;
+						updateSection(section.vaultPath, section.agent.id, (current) => ({
+							...current,
+							sessions: nextSessions,
+							loading: false,
+						}));
+					},
+				);
+			} catch {
+				// Keep cached sections on transient failure.
+			} finally {
+				if (isCurrent()) setLoading(false);
+			}
+		})();
+
+		const tracked = run.finally(() => {
+			if (refreshRef.current !== tracked) return;
+			refreshRef.current = null;
+			if (rerunRef.current) {
+				rerunRef.current = false;
+				void refresh();
+			}
+		});
+		refreshRef.current = tracked;
+		return tracked;
+	}, [vaultsKey]);
+
+	useEffect(() => {
+		if (!enabled) return;
+		void refresh();
+		return () => {
+			generationRef.current += 1;
+			refreshRef.current = null;
+			rerunRef.current = false;
+		};
+	}, [enabled, refresh]);
+
+	useEffect(() => {
+		if (!enabled) return;
+		return subscribeHistoryEdits(() => {
+			setSections((prev) =>
+				prev.map((section) => ({
+					...section,
+					sessions: visibleSessions(section.agent.id, section.sessions),
+				})),
+			);
+		});
+	}, [enabled]);
+
+	useEffect(() => {
+		if (!enabled) return;
+		let timer: number | undefined;
+		const off = lifecycle.on("agent:registry-changed", () => {
+			window.clearTimeout(timer);
+			timer = window.setTimeout(() => {
+				void refresh();
+			}, 150);
+		});
+		return () => {
+			window.clearTimeout(timer);
+			off();
+		};
+	}, [enabled, refresh]);
+
+	return { agents, sections, loading, refresh };
+}

@@ -25,12 +25,13 @@ const LOADING: PdfEngineContextValue = {
 	error: null,
 };
 const PdfEngineContext = createContext<
-	PdfEngineContextValue & { acquire?: () => () => void }
->(LOADING);
+	PdfEngineContextValue & { acquire?: () => () => void; retry: () => void }
+>({ ...LOADING, retry: () => {} });
 
 type EngineSession = {
 	controller: AbortController;
 	engine?: PdfEngine;
+	failed?: boolean;
 	holders: number;
 	idleTimer?: ReturnType<typeof setTimeout>;
 };
@@ -53,6 +54,37 @@ export function PdfEngineHost({ children }: { children: ReactNode }) {
 	}, []);
 	useEffect(() => stop, [stop]);
 
+	const start = useCallback((session: EngineSession) => {
+		const { signal } = session.controller;
+		void createPdfEngine(signal)
+			.then((engine) => {
+				if (signal.aborted) {
+					disposePdfEngine(engine);
+					return;
+				}
+				session.engine = engine;
+				setState({ engine, isLoading: false, error: null });
+			})
+			.catch((error: unknown) => {
+				if (signal.aborted) return;
+				session.failed = true;
+				setState({
+					engine: null,
+					isLoading: false,
+					error: error instanceof Error ? error : new Error(String(error)),
+				});
+			});
+	}, []);
+
+	const retry = useCallback(() => {
+		const session = sessionRef.current;
+		if (!session?.failed) return;
+		// Keep the current viewers' leases and bytes; only restart PDFium.
+		session.failed = false;
+		setState(LOADING);
+		start(session);
+	}, [start]);
+
 	const acquire = useCallback(() => {
 		const session = sessionRef.current ?? {
 			controller: new AbortController(),
@@ -61,24 +93,7 @@ export function PdfEngineHost({ children }: { children: ReactNode }) {
 		clearTimeout(session.idleTimer);
 		if (sessionRef.current === null) {
 			sessionRef.current = session;
-			const { signal } = session.controller;
-			void createPdfEngine(signal)
-				.then((engine) => {
-					if (signal.aborted) {
-						disposePdfEngine(engine);
-						return;
-					}
-					session.engine = engine;
-					setState({ engine, isLoading: false, error: null });
-				})
-				.catch((error: unknown) => {
-					if (signal.aborted) return;
-					setState({
-						engine: null,
-						isLoading: false,
-						error: error instanceof Error ? error : new Error(String(error)),
-					});
-				});
+			start(session);
 		}
 		session.holders += 1;
 		return () => {
@@ -91,16 +106,16 @@ export function PdfEngineHost({ children }: { children: ReactNode }) {
 				flushSync(() => setState(LOADING));
 			}, IDLE_MS);
 		};
-	}, [stop]);
+	}, [start, stop]);
 
 	return (
-		<PdfEngineContext.Provider value={{ ...state, acquire }}>
+		<PdfEngineContext.Provider value={{ ...state, acquire, retry }}>
 			{children}
 		</PdfEngineContext.Provider>
 	);
 }
 
-export function usePdfEngineContext(): PdfEngineContextValue {
+export function usePdfEngineContext() {
 	const context = useContext(PdfEngineContext);
 	const { acquire } = context;
 	useLayoutEffect(() => acquire?.(), [acquire]);

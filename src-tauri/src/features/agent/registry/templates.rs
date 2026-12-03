@@ -664,6 +664,93 @@ pub fn template_info(id: &str) -> Option<AgentTemplateInfo> {
     builtin_templates().into_iter().find(|t| t.id == id)
 }
 
+/// Host CLI whose login state an ACP adapter can initialize without.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HostCli {
+    Codex,
+    Claude,
+}
+
+/// Per-template behavior policy: the declared home of every "this template
+/// needs X" special case. Adding or changing an agent means editing this one
+/// table, not hunting `matches!` sites across launch, warm, run, probe and
+/// history.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct AgentPolicy {
+    /// Windows: the process must start in the Vault, so the launch gets the
+    /// `cmd /D /C cd /d …` wrapper (`acp/launch.rs`). ACP stdio has no cwd
+    /// field. Pi and Custom historically needed it; Zcode's `server` mode
+    /// indexes `.agents/skills` from the process cwd, so a direct spawn never
+    /// sees the Vault. Everything else stays a direct child: wrapping changes
+    /// quoting, `cd /d` rejects UNC, and the SDK only kills the direct child.
+    pub windows_cwd: bool,
+    /// Windows: the command is an npm shim that must be resolved to
+    /// `node <entry.js>` (`registry::dsh::npm_launch`) before spawning.
+    pub windows_npm_shim: bool,
+    /// Inject the Zcode runtime provider table into the launch env (skipping
+    /// keys the user set explicitly).
+    pub zcode_runtime_env: bool,
+    /// Send `session/new` as an untyped message: Hermes, Opencode and MimoCode
+    /// still put the model catalog in legacy top-level `models` fields that
+    /// the strict v1 schema drops; Custom keeps the path for unregistered
+    /// agents cut from the same cloth.
+    pub legacy_session_new_models: bool,
+    /// Drop the pi CLI startup banner forwarded as the first agent message
+    /// right after `session/new` (`is_pi_startup_banner`).
+    pub drop_startup_banner: bool,
+    /// Drop Codex's legacy instruction-budget advisory chunk and surface it
+    /// as a status notice instead (`should_drop_codex_instruction_warning`).
+    pub drop_instruction_warning: bool,
+    /// Probe this host CLI's login state after `initialize`: ACP adapters
+    /// initialize fine without host-CLI auth, so OAuth-gated templates get an
+    /// explicit login check of their own (probe.rs).
+    pub auth_probe: Option<HostCli>,
+    /// `session/load` is not implemented; the transcript lives in a local
+    /// durable log recovered by `session/dsh_history` (history.rs).
+    pub local_durable_history: bool,
+}
+
+/// The per-template policy table.
+pub fn agent_policy(template: &AgentTemplate) -> AgentPolicy {
+    use AgentTemplate::*;
+    match template {
+        Pi => AgentPolicy {
+            windows_cwd: true,
+            drop_startup_banner: true,
+            ..AgentPolicy::default()
+        },
+        Custom => AgentPolicy {
+            windows_cwd: true,
+            legacy_session_new_models: true,
+            ..AgentPolicy::default()
+        },
+        Zcode => AgentPolicy {
+            windows_cwd: true,
+            zcode_runtime_env: true,
+            ..AgentPolicy::default()
+        },
+        Dsh => AgentPolicy {
+            windows_npm_shim: true,
+            local_durable_history: true,
+            ..AgentPolicy::default()
+        },
+        Hermes | Opencode | MimoCode => AgentPolicy {
+            legacy_session_new_models: true,
+            ..AgentPolicy::default()
+        },
+        CodexAcp => AgentPolicy {
+            drop_instruction_warning: true,
+            auth_probe: Some(HostCli::Codex),
+            ..AgentPolicy::default()
+        },
+        ClaudeAcp => AgentPolicy {
+            auth_probe: Some(HostCli::Claude),
+            ..AgentPolicy::default()
+        },
+        _ => AgentPolicy::default(),
+    }
+}
+
 /// Interactive host CLI for a template, when the Agent ships one.
 ///
 /// Usually the same binary as `detect_command`, but some agents differ
