@@ -50,6 +50,8 @@ export type SelectionContext = {
 	rects?: PdfVisualNormalizedRect[];
 	/** Absolute paper folder for mark writes (PDF only). */
 	paperAbsPath?: string;
+	/** Paper-scoped source PDF for the Ask card. */
+	sourcePdfKey?: string;
 	/** Optional instruction attached to this quote, not to the whole turn. */
 	comment?: string;
 	/** Source message within a chat conversation. */
@@ -101,6 +103,7 @@ export function createSelectionContext(
 		context: normalizeQuoteContext(input.context),
 		comment: input.comment?.trim() || undefined,
 		paperAbsPath: input.paperAbsPath?.trim() || undefined,
+		sourcePdfKey: input.origin === "pdf" ? input.sourcePdfKey : undefined,
 		rects: input.rects?.map((r) => ({ ...r })),
 		pinned: false,
 	};
@@ -185,6 +188,7 @@ export function pinSelection(
 			recipients[item.id]?.sessionId !== recipient?.sessionId ||
 			item.text !== active.text ||
 			item.sourcePath !== active.sourcePath ||
+			item.sourcePdfKey !== active.sourcePdfKey ||
 			item.origin !== active.origin ||
 			item.page !== active.page ||
 			item.lineFrom !== active.lineFrom ||

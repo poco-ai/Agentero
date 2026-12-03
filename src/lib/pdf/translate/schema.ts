@@ -22,6 +22,9 @@ export function parsePdfTranslateRecord(
 		kind: "translate",
 		id: raw.id,
 		paperPath: raw.paperPath,
+		...(typeof raw.sourcePdfKey === "string" && raw.sourcePdfKey
+			? { sourcePdfKey: raw.sourcePdfKey }
+			: {}),
 		createdAt: raw.createdAt,
 		page: Math.max(1, Math.floor(raw.page)),
 		rects: raw.rects as PdfTranslateRect[],

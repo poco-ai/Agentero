@@ -54,6 +54,7 @@ export type UsePdfSelectionActionsOptions = {
 	translateSelection: (anchor: PdfAskAnchor) => void;
 	paperRelPath: string | null;
 	paperAbsPath: string | null;
+	sourcePdfKey?: string;
 };
 
 export type PdfSelectionActions = {
@@ -89,6 +90,7 @@ export function usePdfSelectionActions({
 	translateSelection,
 	paperRelPath,
 	paperAbsPath,
+	sourcePdfKey,
 }: UsePdfSelectionActionsOptions): PdfSelectionActions {
 	// The right-rail note editor lives inside the page DOM. EmbedPDF often
 	// clears the live selection on pointerdown before React re-renders, so
@@ -196,9 +198,10 @@ export function usePdfSelectionActions({
 			page: anchor.page,
 			rects: anchor.rects,
 			paperAbsPath: paperAbsPath ?? undefined,
+			sourcePdfKey,
 		});
 		return true;
-	}, [closeSelectionMenu, docId, paperRelPath, paperAbsPath]);
+	}, [closeSelectionMenu, docId, paperRelPath, paperAbsPath, sourcePdfKey]);
 
 	useEffect(
 		() => registerSelectionAddToChat(handleMenuAddToChat),

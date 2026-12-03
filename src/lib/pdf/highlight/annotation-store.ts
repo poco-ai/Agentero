@@ -15,6 +15,7 @@ import {
 } from "@/lib/pdf/highlight/palette";
 import { sanitizeTranslatedRects } from "@/lib/pdf/highlight/translated-geometry";
 import type {
+	HighlightCustom,
 	PdfHighlight,
 	PdfTextMarkupAnnoObject,
 	PdfTextMarkupKind,
@@ -232,18 +233,6 @@ export function isLiveAnnotation(
 ): boolean {
 	return annotation.commitState !== "deleted";
 }
-
-/** App-specific metadata round-tripped through the annotation `custom` field. */
-export type HighlightCustom = {
-	app?: string;
-	paletteKey?: HighlightColor;
-	quote?: string;
-	/**
-	 * Page-fraction boxes of the translated selection on this annotation's
-	 * page. Absent for a highlight made on the English text layer.
-	 */
-	translatedRects?: PdfHighlight["translatedRects"];
-};
 
 export function highlightColorOf(obj: PdfTextMarkupAnnoObject): HighlightColor {
 	const custom = (obj.custom ?? {}) as HighlightCustom;

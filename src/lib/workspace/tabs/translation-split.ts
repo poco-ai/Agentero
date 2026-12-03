@@ -36,6 +36,8 @@ export function createTranslationSplitPane(paperTab: DocTab): DocTab | null {
 		// may transfer the underlying ArrayBuffer, so sharing the same reference
 		// between panes can leave the second pane with a detached buffer.
 		pdfBytes: paperTab.pdfBytes ? paperTab.pdfBytes.slice(0) : null,
+		sourcePdfKey: paperTab.sourcePdfKey,
+		requestedPdfKey: paperTab.requestedPdfKey,
 		notesPath: paperTab.notesPath,
 		loaded: true,
 	};

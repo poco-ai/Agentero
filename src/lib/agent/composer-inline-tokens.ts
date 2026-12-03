@@ -150,6 +150,10 @@ export function decodeSelectionTokenPayload(
 					: undefined,
 			rects: candidate.rects,
 			paperAbsPath: candidate.paperAbsPath,
+			sourcePdfKey:
+				candidate.origin === "pdf" && typeof candidate.sourcePdfKey === "string"
+					? candidate.sourcePdfKey
+					: undefined,
 			pinned: candidate.pinned === true,
 		};
 	} catch {

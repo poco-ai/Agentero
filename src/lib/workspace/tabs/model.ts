@@ -339,6 +339,8 @@ export function patchFromTabResources(
 			keepTranslation && res.pdfBytes
 				? res.pdfBytes.slice(0)
 				: (res.pdfBytes ?? null),
+		sourcePdfKey: res.sourcePdfKey,
+		requestedPdfKey: res.requestedPdfKey,
 		htmlUrl: res.htmlUrl,
 		htmlArchivePath: res.htmlArchivePath ?? null,
 		imageUrl: res.imageUrl,

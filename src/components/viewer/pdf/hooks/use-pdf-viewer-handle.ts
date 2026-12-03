@@ -75,7 +75,7 @@ export type UsePdfViewerHandleOptions = {
 	docCapRef: RefObject<DocumentManagerCapability>;
 	/** Mark mirrors, so a new mark never re-registers the handle. */
 	highlightsRef: RefObject<PdfHighlight[]>;
-	threadsRef: RefObject<PdfAskThread[]>;
+	visibleAskThreadsRef: RefObject<PdfAskThread[]>;
 	visualTracesRef: RefObject<PdfVisualSessionTrace[]>;
 	setThreads: Dispatch<SetStateAction<PdfAskThread[]>>;
 	/** Layout cluster; owned by {@link usePdfLayoutRun}. */
@@ -104,7 +104,7 @@ export function usePdfViewerHandle({
 	engineRef,
 	docCapRef,
 	highlightsRef,
-	threadsRef,
+	visibleAskThreadsRef,
 	visualTracesRef,
 	setThreads,
 	layoutTaskRef,
@@ -153,7 +153,7 @@ export function usePdfViewerHandle({
 				}
 			},
 			scrollToAsk: (id) => {
-				const thread = threadsRef.current.find((th) => th.id === id);
+				const thread = visibleAskThreadsRef.current.find((th) => th.id === id);
 				if (!thread) return;
 				const page =
 					docCapRef.current?.getDocument(docId)?.pages[

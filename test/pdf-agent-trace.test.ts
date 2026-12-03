@@ -350,6 +350,39 @@ describe("agent-trace schema and lifecycle", () => {
 		).toThrow(/comment or crop/i);
 	});
 
+	it("round-trips the source PDF key for note and agent marks", () => {
+		const supp = "attachments/supp.pdf";
+		const note = createNoteTrace({
+			paperPath: "papers/a",
+			sourcePdfKey: supp,
+			page: 2,
+			rects: [rect],
+			comment: "补充材料",
+			image,
+		});
+		expect(note.sourcePdfKey).toBe(supp);
+		const disk = serializePdfVisualSessionTrace(note);
+		expect(disk.sourcePdfKey).toBe(supp);
+		expect(parsePdfVisualSessionTrace(disk)?.sourcePdfKey).toBe(supp);
+
+		const [running] = createRunningTraces({
+			paperPath: "papers/a",
+			sourcePdfKey: "translations/zh.pdf",
+			items: [
+				{
+					page: 1,
+					rects: [rect],
+					comment: "region",
+					image,
+				},
+			],
+			agentId: "agent",
+			runtimeSessionId: "rt",
+			messageId: "msg",
+		});
+		expect(running?.sourcePdfKey).toBe("translations/zh.pdf");
+	});
+
 	it("rejects empty comment without agent", () => {
 		expect(
 			parsePdfVisualSessionTrace({

@@ -91,6 +91,7 @@ export type UsePdfTranslationSelectionOptions = {
 	closeSelectionMenu: () => void;
 	paperRelPath: string | null;
 	paperAbsPath: string | null;
+	sourcePdfKey?: string;
 	/**
 	 * Whole-sentence double-click. Off selects the word under the pointer
 	 * and does not pin the sentence wash. Default on.
@@ -225,6 +226,7 @@ export function usePdfTranslationSelection({
 	closeSelectionMenu,
 	paperRelPath,
 	paperAbsPath,
+	sourcePdfKey,
 	sentenceSelection = true,
 }: UsePdfTranslationSelectionOptions): void {
 	const { i18n } = useTranslation();
@@ -482,6 +484,7 @@ export function usePdfTranslationSelection({
 						page: anchor.page,
 						rects: anchor.rects,
 						paperAbsPath: paperAbsPath ?? undefined,
+						sourcePdfKey,
 						context: resolved.paired
 							? { status: "unavailable", translation: resolved.paired }
 							: undefined,
@@ -633,5 +636,6 @@ export function usePdfTranslationSelection({
 		closeSelectionMenu,
 		paperRelPath,
 		paperAbsPath,
+		sourcePdfKey,
 	]);
 }
