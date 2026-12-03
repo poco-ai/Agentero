@@ -34,20 +34,68 @@ type PublisherProbe = { status: ProbeStatus; message?: string };
 let cachedDetect: InstitutionAccessDetectResult | null = null;
 let autoDetectStarted = false;
 
-/** Hosts that already hold a saved CARSI session cookie. */
-function savedCarsiHosts(cookieRaw: string): Set<string> {
+/** Institutional session markers with a non-empty value (mirrors the Rust
+ * `has_institutional_auth_cookie`). Anonymous load-balancer / machine cookies
+ * and empty placeholders must not count as a sign-in. */
+function hasInstitutionalMarker(cookie: string): boolean {
+	const exact = new Set([
+		"erights",
+		"xpluserinfo",
+		"sim-inst-token",
+		"sd_remoteaccess",
+		"sns_session",
+		"i2kbrck",
+		"almighty",
+		"shibstate",
+		"wengine_vpn_ticket",
+	]);
+	return cookie.split(";").some((pair) => {
+		const eq = pair.indexOf("=");
+		if (eq < 1) return false;
+		const name = pair.slice(0, eq).trim().toLowerCase();
+		const value = pair
+			.slice(eq + 1)
+			.trim()
+			.replace(/^"|"$/g, "");
+		if (!value) return false;
+		return (
+			name.startsWith("_shibsession_") ||
+			exact.has(name) ||
+			name.includes("athens") ||
+			name.includes("ezproxy")
+		);
+	});
+}
+
+/** Cookie-map domains that hold a real institutional session. */
+function savedCarsiDomains(cookieRaw: string): Set<string> {
 	const trimmed = cookieRaw.trim();
 	if (!trimmed.startsWith("{")) return new Set();
 	try {
 		const parsed = JSON.parse(trimmed) as Record<string, unknown>;
 		return new Set(
 			Object.entries(parsed)
-				.filter(([, value]) => typeof value === "string" && value.trim())
-				.map(([host]) => host.trim().toLowerCase()),
+				.filter(
+					([host, value]) =>
+						host !== "*" &&
+						typeof value === "string" &&
+						hasInstitutionalMarker(value),
+				)
+				.map(([host]) => host.trim().toLowerCase().replace(/^\./, "")),
 		);
 	} catch {
 		return new Set();
 	}
+}
+
+/** A preset host is signed in when a saved session domain covers it (the
+ * session often lives on the parent domain, e.g. sciencedirect.com). */
+function hostHasSession(domains: Set<string>, host: string): boolean {
+	const h = host.trim().toLowerCase();
+	for (const domain of domains) {
+		if (h === domain || h.endsWith(`.${domain}`)) return true;
+	}
+	return false;
 }
 
 /**
@@ -64,7 +112,7 @@ export function CarsiAccessBlock({ settings }: { settings: AppSettings }) {
 	const [probes, setProbes] = useState<Record<string, PublisherProbe>>({});
 
 	const savedHosts = useMemo(
-		() => savedCarsiHosts(settings.institutionProxyCookie),
+		() => savedCarsiDomains(settings.institutionProxyCookie),
 		[settings.institutionProxyCookie],
 	);
 
@@ -99,7 +147,7 @@ export function CarsiAccessBlock({ settings }: { settings: AppSettings }) {
 	}, [detectAccess, settings.institutionProxyType]);
 
 	const probePublisher = useCallback(
-		async (preset: CarsiPublisherPreset) => {
+		async (preset: CarsiPublisherPreset, notifyAuth = true) => {
 			setProbes((prev) => ({
 				...prev,
 				[preset.id]: { status: "probing" },
@@ -112,16 +160,23 @@ export function CarsiAccessBlock({ settings }: { settings: AppSettings }) {
 						result.ok && result.data
 							? {
 									status: "ok",
-									message: `${result.data.scope} · ${result.data.bytes} B`,
+									message: t(
+										`general.institutionProxy.probeScope.${result.data.scope}`,
+										result.data,
+									),
 								}
 							: {
 									status: "fail",
 									message: result.error?.message ?? "failed",
 								},
 				}));
-				if (result.error?.code === "institution_proxy_auth_required") {
+				if (
+					notifyAuth &&
+					result.error?.code === "institution_proxy_auth_required"
+				) {
 					notifyError(t("general.institutionProxy.cookieExpired"));
 				}
+				return result.ok && Boolean(result.data);
 			} catch (error) {
 				setProbes((prev) => ({
 					...prev,
@@ -130,6 +185,7 @@ export function CarsiAccessBlock({ settings }: { settings: AppSettings }) {
 						message: errorText(error),
 					},
 				}));
+				return false;
 			}
 		},
 		[t],
@@ -149,8 +205,16 @@ export function CarsiAccessBlock({ settings }: { settings: AppSettings }) {
 				);
 				// Verify in the background: the login window closes as soon as the
 				// SSO round-trip lands, so the button should not wait for the PDF
-				// probe.
-				if (captured) void probePublisher(preset);
+				// probe. ACM binds the institution session server-side and can
+				// still answer the first PDF probe with a login wall, so a failure
+				// is retried once before it is reported as an expired login.
+				if (captured) {
+					void (async () => {
+						if (await probePublisher(preset, false)) return;
+						await new Promise((resolve) => setTimeout(resolve, 4000));
+						await probePublisher(preset);
+					})();
+				}
 			} catch (error) {
 				notifyError(t("general.institutionProxy.loginFailed"), {
 					description: errorText(error),
@@ -214,7 +278,7 @@ export function CarsiAccessBlock({ settings }: { settings: AppSettings }) {
 				</div>
 			</SettingsRow>
 			{CARSI_PUBLISHER_PRESETS.map((preset) => {
-				const saved = savedHosts.has(preset.host);
+				const saved = hostHasSession(savedHosts, preset.host);
 				const directOk =
 					preset.id === "carsiIeee"
 						? Boolean(detectResult?.ieee.directOk)
