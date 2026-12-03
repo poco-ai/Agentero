@@ -17,7 +17,7 @@ import {
 	useState,
 	useSyncExternalStore,
 } from "react";
-import { useTranslation } from "react-i18next";
+import { Trans, useTranslation } from "react-i18next";
 
 function SiteFavicon({ domain }: { domain: string }) {
 	const [failed, setFailed] = useState(false);
@@ -46,12 +46,12 @@ import {
 	DialogHeader,
 	DialogTitle,
 } from "@/components/ui/dialog";
-import { ScrollArea } from "@/components/ui/scroll-area";
 import {
-	Tooltip,
-	TooltipContent,
-	TooltipTrigger,
-} from "@/components/ui/tooltip";
+	HoverCard,
+	HoverCardContent,
+	HoverCardTrigger,
+} from "@/components/ui/hover-card";
+import { ScrollArea } from "@/components/ui/scroll-area";
 import { useOverlayRegistration } from "@/hooks/use-overlay-registration";
 import { backgroundTasksStore } from "@/lib/core/background-tasks";
 import {
@@ -60,12 +60,15 @@ import {
 	type BrowserCookiePreview,
 	commands,
 } from "@/lib/core/bindings";
+import { copyTextToClipboard } from "@/lib/core/clipboard";
 import { errorText } from "@/lib/core/error";
 import { notifyError, notifySuccess } from "@/lib/core/notify";
 import {
 	isCookieImportRunning,
 	runCookieImport,
 } from "@/lib/web-view/cookie-import-task";
+
+const COOKIE_EDITOR_EXTENSION_ID = "dhdfnoenjedcedipmdoeibpnmpojjpce";
 
 async function cookieCommand(viewId: string, command: BrowserCookieCommand) {
 	const result = await commands.sidebarBrowserCookieCommand(viewId, command);
@@ -322,8 +325,9 @@ export function SidebarBrowserCookies({
 							className="flex items-center gap-1 font-normal text-sm leading-snug text-foreground"
 						>
 							{t("settings:general.browser.importLabel")}
-							<Tooltip>
-								<TooltipTrigger asChild>
+							{/* HoverCard keeps the panel open under the pointer so the steps stay selectable and the ID clickable. */}
+							<HoverCard openDelay={200} closeDelay={150}>
+								<HoverCardTrigger asChild>
 									<button
 										type="button"
 										className="inline-flex size-5 shrink-0 items-center justify-center rounded-full text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-1 focus-visible:ring-ring"
@@ -331,11 +335,48 @@ export function SidebarBrowserCookies({
 									>
 										<CircleHelp className="size-3.5" aria-hidden />
 									</button>
-								</TooltipTrigger>
-								<TooltipContent className="max-w-72">
-									{t("settings:general.browser.importHelp")}
-								</TooltipContent>
-							</Tooltip>
+								</HoverCardTrigger>
+								<HoverCardContent className="w-80 select-text text-xs">
+									<p className="mb-1.5">
+										{t("settings:general.browser.importHelpIntro")}
+									</p>
+									<ol className="list-decimal space-y-0.5 pl-4">
+										<li>
+											<Trans
+												t={t}
+												i18nKey="settings:general.browser.importHelpStep1"
+												values={{ id: COOKIE_EDITOR_EXTENSION_ID }}
+												components={{
+													id: (
+														<button
+															type="button"
+															className="cursor-pointer break-all rounded-md bg-muted/60 px-[0.3em] py-[0.2em] font-mono select-text outline-none transition-colors duration-100 hover:bg-muted hover:text-foreground focus-visible:ring-1 focus-visible:ring-ring"
+															title={t(
+																"settings:general.browser.importHelpCopyId",
+															)}
+															onClick={() =>
+																void copyTextToClipboard(
+																	COOKIE_EDITOR_EXTENSION_ID,
+																	{
+																		successMessage: t(
+																			"settings:general.browser.importHelpCopied",
+																		),
+																		errorMessage: t(
+																			"settings:general.browser.importHelpCopyFailed",
+																		),
+																	},
+																)
+															}
+														/>
+													),
+												}}
+											/>
+										</li>
+										<li>{t("settings:general.browser.importHelpStep2")}</li>
+										<li>{t("settings:general.browser.importHelpStep3")}</li>
+									</ol>
+								</HoverCardContent>
+							</HoverCard>
 						</span>
 						<div className="flex shrink-0 items-center gap-2">
 							<Button
