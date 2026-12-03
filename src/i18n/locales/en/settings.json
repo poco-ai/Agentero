@@ -25,6 +25,7 @@
 		"about": "About",
 		"quickSetup": "Quick setup wizard",
 		"featureTour": "Feature tour",
+		"servers": "Servers",
 		"sync": "Sync"
 	},
 	"activity": {
@@ -1361,5 +1362,51 @@
 		"noCitations": "Insert a citation before adding a bibliography.",
 		"permission": "Allow Agentero to control Microsoft Word in macOS System Settings → Privacy & Security → Automation.",
 		"failed": "Word integration failed: {{detail}}"
+	},
+	"servers": {
+		"title": "Servers",
+		"refresh": "Refresh node status",
+		"connected": "Node connected",
+		"hint": "Run agentero node serve in the work directory on the server first.",
+		"nodes": {
+			"title": "Nodes",
+			"empty": "No nodes yet",
+			"connect": "Connect",
+			"disconnect": "Disconnect",
+			"remove": "Remove"
+		},
+		"status": {
+			"online": "Online",
+			"no-daemon": "Connected, daemon not responding",
+			"offline": "Disconnected"
+		},
+		"hosts": {
+			"title": "SSH hosts",
+			"empty": "No usable hosts in ~/.ssh/config.",
+			"open": "Open server"
+		},
+		"add": {
+			"title": "Add server"
+		},
+		"probe": {
+			"run": "Probe",
+			"ssh": "SSH",
+			"missing": "Not installed",
+			"install": "Install",
+			"installed": "Installed {{version}}"
+		},
+		"workdir": {
+			"up": "Parent folder",
+			"empty": "No subfolders",
+			"current": "Current folder",
+			"git": "Git repo",
+			"vault": "Agentero vault"
+		},
+		"ssh": {
+			"user": "User",
+			"port": "Port (default 22)",
+			"identity": "Private key (optional)",
+			"jump": "Jump host (optional)"
+		}
 	}
 }

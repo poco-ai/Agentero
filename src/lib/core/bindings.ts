@@ -621,6 +621,23 @@ export const commands = {
 	 */
 	agentPiProjectTrustGrant: (agentId: string, vaultPath: string) => __TAURI_INVOKE<ApiResult<PiProjectTrustStatus>>("agent_pi_project_trust_grant", { agentId, vaultPath }),
 	remoteConnect: (args: RemoteConnectArgs) => typedError<ApiResult<RemoteSessionInfo>, string>(__TAURI_INVOKE("remote_connect", { args })),
+	/**
+	 *  Attach a remote session as an experiment node **without** opening its vault
+	 *  as the workspace. `remote_connect` also rebinds the Zotero connector, which
+	 *  would hijack saves while the user stays on a local vault; the Servers pane
+	 *  and the startup re-connect only need the session.
+	 */
+	remoteNodeAttach: (args: RemoteConnectArgs) => typedError<ApiResult<RemoteSessionInfo>, string>(__TAURI_INVOKE("remote_node_attach", { args })),
+	/**  Detect the remote OS, CLI/agent runtimes and the login home. */
+	remoteProbe: (args: RemoteProbeArgs) => typedError<ApiResult<RemoteProbeResult>, string>(__TAURI_INVOKE("remote_probe", { args })),
+	/**  List the sub-directories of one remote folder for the work-directory picker. */
+	remoteBrowse: (args: RemoteBrowseArgs) => typedError<ApiResult<RemoteBrowseResult>, string>(__TAURI_INVOKE("remote_browse", { args })),
+	/**
+	 *  Install the same-version CLI on a remote host: reuse the bundled binary for
+	 *  the same platform, otherwise download the matching Release asset, then put
+	 *  it on `~/.local/bin/agentero` over SFTP.
+	 */
+	remoteInstallCli: (args: RemoteProbeArgs) => typedError<ApiResult<string>, string>(__TAURI_INVOKE("remote_install_cli", { args })),
 	/**  Host entries from `~/.ssh/config` for the connect dialog's suggestions (#339). */
 	remoteSshConfigHosts: () => typedError<ApiResult<SshConfigHost_Serialize[]>, string>(__TAURI_INVOKE("remote_ssh_config_hosts")),
 	remoteDisconnect: (args: RemoteSessionArgs) => typedError<ApiResult<null>, string>(__TAURI_INVOKE("remote_disconnect", { args })),
@@ -3719,9 +3736,6 @@ export type ExperimentSubmitArgs = {
 	title?: string | null,
 	/**  Agent id; only `opencode` supports headless runs in this stage. */
 	agent?: string | null,
-	gpus?: number,
-	gpuMemGb?: number,
-	force?: boolean,
 	requestId?: string | null,
 };
 
@@ -5710,6 +5724,30 @@ export type RemoteAgentScanResponse_Serialize = {
 	entries: CatalogEntry_Serialize[],
 };
 
+export type RemoteBrowseArgs = {
+	host: string,
+	user?: string | null,
+	/**  Absolute remote directory to list. Empty means the remote home. */
+	path?: string | null,
+	port?: number | null,
+	identityFile?: string | null,
+	proxyJump?: string | null,
+};
+
+export type RemoteBrowseEntry = {
+	name: string,
+	path: string,
+};
+
+export type RemoteBrowseResult = {
+	path: string,
+	parent: string | null,
+	dirs: RemoteBrowseEntry[],
+	/**  The listed directory itself carries a `.git` / `.agentero` marker. */
+	isGitRepo: boolean,
+	isVault: boolean,
+};
+
 export type RemoteCacheClearArgs = {
 	/**  When set, clear that session's blobs; otherwise all remote blob caches. */
 	sessionId?: string | null,
@@ -5735,6 +5773,10 @@ export type RemoteConnectArgs = {
 	host: string,
 	user?: string | null,
 	remotePath: string,
+	/**  Optional port; empty falls back to `~/.ssh/config`. */
+	port?: number | null,
+	identityFile?: string | null,
+	proxyJump?: string | null,
 };
 
 export type RemotePaperGetArgs = {
@@ -5762,6 +5804,26 @@ export type RemotePaperSetTagsArgs = {
 export type RemotePathArgs = {
 	sessionId: string,
 	path?: string,
+};
+
+export type RemoteProbeArgs = {
+	host: string,
+	user?: string | null,
+	port?: number | null,
+	identityFile?: string | null,
+	proxyJump?: string | null,
+};
+
+/**  What one SSH host offers for running experiments. */
+export type RemoteProbeResult = {
+	home: string,
+	os: string,
+	arch: string,
+	agentero: string | null,
+	agenteroVersion: string | null,
+	opencode: string | null,
+	opencodeVersion: string | null,
+	gitVersion: string | null,
 };
 
 export type RemoteRemoveArgs = {

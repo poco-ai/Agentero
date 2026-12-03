@@ -117,6 +117,7 @@ import {
 	removeRecent,
 	revealSelectedInFinder,
 } from "@/lib/vault/actions";
+import { ensureSavedNodesAttached } from "@/lib/vault/remote/nodes";
 import { isRemoteVaultHandle } from "@/lib/vault/remote/remote-vault";
 import { vaultStore } from "@/lib/vault/store";
 import { renameMayAffectWikiTargets } from "@/lib/wiki";
@@ -294,6 +295,12 @@ export default function App() {
 	useEffect(() => {
 		if (agentWindowOpen) setAgentWindowMounted(true);
 	}, [agentWindowOpen]);
+
+	// Re-attach saved experiment nodes in the background. The workspace stays
+	// on whatever vault this window opened; nodes are only remote workers.
+	useEffect(() => {
+		void ensureSavedNodesAttached();
+	}, []);
 
 	// The Settings window is a separate WebView. Mirror unsaved Markdown paths
 	// into Host state so Doctor can reject a batch before touching any file.

@@ -10,6 +10,7 @@ import {
 	LayoutTemplate,
 	Paintbrush,
 	Search,
+	Server,
 	SlidersHorizontal,
 	Smartphone,
 	Stethoscope,
@@ -77,6 +78,7 @@ const PANE_LOADERS = {
 	keyboard: () => import("@/components/settings/panes/keyboard-pane"),
 	"remote-access": () =>
 		import("@/components/settings/panes/remote-access-pane"),
+	servers: () => import("@/components/settings/panes/servers-pane"),
 	sync: () => import("@/components/settings/panes/sync-pane"),
 	about: () => import("@/components/settings/panes/about-pane"),
 } satisfies Record<SettingsSection, () => Promise<unknown>>;
@@ -155,6 +157,9 @@ const RemoteAccessPane = memo(
 		})),
 	),
 );
+const ServersPane = memo(
+	lazy(() => PANE_LOADERS.servers().then((m) => ({ default: m.ServersPane }))),
+);
 const SyncPane = memo(
 	lazy(() => PANE_LOADERS.sync().then((m) => ({ default: m.SyncPane }))),
 );
@@ -175,6 +180,7 @@ const NAV: {
 	{ id: "translate", icon: Languages },
 	{ id: "layout", icon: LayoutTemplate },
 	{ id: "remote-access", icon: Smartphone },
+	{ id: "servers", icon: Server },
 	{ id: "sync", icon: CloudUpload },
 	{ id: "experimental", icon: FlaskConical },
 	{ id: "doctor", icon: Stethoscope, dividerBefore: true },
@@ -220,7 +226,7 @@ export function SettingsContent({
 	titleId,
 	vaultPath = null,
 }: SettingsContentProps) {
-	const { t } = useTranslation(["settings", "common", "shortcuts"]);
+	const { t } = useTranslation(["settings", "common", "shortcuts", "app"]);
 	const fallbackTitleId = useId();
 	const headingId = titleId ?? fallbackTitleId;
 	const navItems = useMemo(
@@ -814,6 +820,17 @@ export function SettingsContent({
 						>
 							<Suspense fallback={<PaneFallback />}>
 								<RemoteAccessPane vaultPath={vaultPath} />
+							</Suspense>
+						</div>
+					)}
+					{visitedSections.includes("servers") && (
+						<div
+							data-settings-pane
+							data-active={activeSection === "servers" ? "true" : "false"}
+							hidden={activeSection !== "servers"}
+						>
+							<Suspense fallback={<PaneFallback />}>
+								<ServersPane />
 							</Suspense>
 						</div>
 					)}

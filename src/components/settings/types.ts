@@ -10,6 +10,7 @@ export type SettingsSection =
 	| "doctor"
 	| "keyboard"
 	| "remote-access"
+	| "servers"
 	| "sync"
 	| "about";
 
