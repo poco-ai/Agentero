@@ -1716,7 +1716,7 @@ export type AgentTemplate = "opencode" |
  *  Qoder CLI native ACP (`qodercli --acp`).
  *  Docs: https://docs.qoder.com/en/cli/acp
  */
-"qoder-cli" | 
+"qodercli" | 
 /**
  *  Qoder CN CLI (mainland build) with native ACP (`qodercn --acp`).
  *  Docs: https://docs.qoder.cn/cli/acp

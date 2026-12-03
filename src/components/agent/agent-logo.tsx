@@ -54,6 +54,9 @@ export function agentLogoKeyForTemplate(
 		case "qoder-cn":
 		case "zhihu":
 			return template;
+		// Older Host builds serialized the enum variant kebab-case.
+		case "qoder-cli":
+			return "qodercli";
 		default:
 			return "custom";
 	}
