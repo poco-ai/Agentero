@@ -2,13 +2,11 @@
 //! failure reasons so Settings can show actionable causes instead of raw text.
 
 use crate::core::error::AppError;
-use crate::features::agent::acp::client::{
-    effective_local_agent_env, resolve_command_in_agent_env,
-};
 use crate::features::agent::acp::probe_agent;
 use crate::features::agent::doctor::{
     diagnose_claude_auth, diagnose_codex_auth, diagnose_tool, CodexAuthStatus, HostToolStatus,
 };
+use crate::features::agent::env::{effective_local_agent_env, resolve_command_in_agent_env};
 use crate::features::agent::models::{
     builtin_probe_result, is_builtin_template, AgentDescriptor, AgentTemplate, ProbeResult,
 };

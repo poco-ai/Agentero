@@ -405,7 +405,7 @@ pub async fn load_acp_session(
         && desc.template == crate::features::agent::models::AgentTemplate::Dsh
     {
         Some(dsh_history::home(
-            &crate::features::agent::acp::client::effective_local_agent_env(desc),
+            &crate::features::agent::env::effective_local_agent_env(desc),
             &cwd,
         ))
     } else {

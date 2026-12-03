@@ -22,7 +22,7 @@
 //! changes `settings.json` and never trusts automatically.
 
 use crate::core::error::AppError;
-use crate::features::agent::acp::client::effective_local_agent_env;
+use crate::features::agent::env::effective_local_agent_env;
 use crate::features::agent::models::{AgentDescriptor, AgentTemplate};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap};

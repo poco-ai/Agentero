@@ -1,14 +1,14 @@
 #[cfg(not(target_os = "ios"))]
 use crate::app::terminal::{open_terminal_agent_cli, open_terminal_confirm_login};
 use crate::core::error::{map_err, ApiResult};
-#[cfg(not(target_os = "ios"))]
-use crate::features::agent::acp::client::{
-    effective_local_agent_env, local_login_shell_env, resolve_command_in_agent_env,
-};
 use crate::features::agent::doctor::{
     diagnose_host, install_node, HostDoctorReport, NodeInstallResult,
 };
 use crate::features::agent::doctor_agents::{diagnose_agents, AgentAcpDiagnostic};
+#[cfg(not(target_os = "ios"))]
+use crate::features::agent::env::{
+    effective_local_agent_env, local_login_shell_env, resolve_command_in_agent_env,
+};
 use crate::features::agent::registry::{interactive_cli, template_info};
 use crate::features::agent::{AgentRegistry, AgentWarmGate};
 #[cfg(not(target_os = "ios"))]

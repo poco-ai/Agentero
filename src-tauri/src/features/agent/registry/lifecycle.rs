@@ -10,6 +10,7 @@
 //! Scoped to Motif catalog templates.
 
 use crate::core::process::{SanitizeAppImageEnv, SpawnInAgentScratchDir};
+use crate::features::agent::env::extend_path_unique;
 use crate::features::agent::registry::discovery::{login_shell_env, path_entries, resolve_command};
 use crate::features::agent::registry::templates::{
     kimi_launcher_dir, template_info, zcode_host_path, CLAUDE_ACP_INSTALL_COMMAND,
@@ -1424,11 +1425,7 @@ fn run_tool_lifecycle_silently(
                 merge_path_segments(login_path, &inherited)
             });
         let mut merged_paths = std::env::split_paths(&base_path).collect::<Vec<_>>();
-        for entry in path_entries() {
-            if !merged_paths.iter().any(|existing| existing == &entry) {
-                merged_paths.push(entry);
-            }
-        }
+        extend_path_unique(&mut merged_paths, path_entries());
         if let Ok(path) = std::env::join_paths(&merged_paths) {
             cmd.env("PATH", path);
         }

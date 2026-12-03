@@ -8,6 +8,7 @@ mod context_turn;
 pub mod delegate;
 pub mod doctor;
 pub mod doctor_agents;
+pub mod env;
 pub(crate) mod hosted_turn;
 pub mod install;
 pub mod models;
