@@ -366,9 +366,9 @@ export function FileTreeDisclosureIcon({
 			</span>
 			<span
 				className={cn(
-					"absolute inset-0 flex cursor-pointer items-center justify-center rounded-[4px] border border-sidebar-border invisible",
-					"hover:border-sidebar-accent-foreground/40 hover:bg-sidebar-accent-foreground/10",
-					"group-aria-selected:border-sidebar-primary-foreground/40 group-aria-selected:hover:bg-sidebar-primary-foreground/15",
+					// A plain glyph: no border, fill or selected-state frame, so the
+					// row's own hover/selection styling is the only thing that changes.
+					"absolute inset-0 flex cursor-pointer items-center justify-center invisible",
 					reveal.show,
 				)}
 			>
