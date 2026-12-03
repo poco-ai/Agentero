@@ -1,4 +1,4 @@
-import { PencilLine } from "lucide-react";
+import { FilePlus2, GitFork, PencilLine } from "lucide-react";
 import type {
 	KeyboardEvent as ReactKeyboardEvent,
 	PointerEvent as ReactPointerEvent,
@@ -17,15 +17,33 @@ import {
 } from "@/components/agent/agent-config-bar";
 import { SidebarHistoryTrailing } from "@/components/agent/agent-history";
 import { AgentPermissionDialog } from "@/components/agent/agent-permission-dialog";
+import { AgentSessionHeader } from "@/components/agent/agent-session-header";
 import { AgentSwitcher } from "@/components/agent/agent-switcher";
 import { ChatTranscript } from "@/components/agent/chat-transcript";
 import { ComposerModelSelector } from "@/components/agent/composer/composer-model-selector";
+import { ComposerRolePicker } from "@/components/agent/composer/composer-role-picker";
+import { useAgentPanelActions } from "@/components/agent/hooks/use-agent-panel-actions";
+import { MessageSelectionBar } from "@/components/agent/message-selection-bar";
 import { PiProjectTrustNotice } from "@/components/agent/pi-project-trust-notice";
+import { SaveToNoteDialog } from "@/components/agent/save-to-note-dialog";
+import { SessionTelemetryPopover } from "@/components/agent/session-telemetry-popover";
 import type { AgentPanelProps } from "@/components/agent/types";
 import { useAgentPanel } from "@/components/agent/use-agent-panel";
 import { ZenWelcome } from "@/components/agent/zen/zen-welcome";
 import { PaneHeader } from "@/components/shell/pane-header";
+import {
+	Tooltip,
+	TooltipContent,
+	TooltipTrigger,
+} from "@/components/ui/tooltip";
+import { useAgentRolesStore } from "@/lib/agent/agent-roles";
+import {
+	useActiveChatLines,
+	useAgentSessionStore,
+} from "@/lib/agent/agent-session-store";
+import type { AgentTemplate } from "@/lib/agent/api";
 import type { AgentOption } from "@/lib/agent/chat-state";
+import { useMessageSelectionStore } from "@/lib/agent/message-selection-store";
 import { cn } from "@/lib/core/utils";
 
 const COMPOSER_DEFAULT_HEIGHT_PX = 208;
@@ -45,6 +63,110 @@ const TRANSCRIPT_MIN_HEIGHT_PX = 160;
 // primitive, stable state, or an identity-stable handler, so the config bar
 // bails out on unrelated panel re-renders (streaming phase flips, typing).
 const AgentConfigBarMemo = memo(AgentConfigBar);
+
+/** Isolated header subscriber so AgentPanel itself never re-renders on stream line flushes. */
+const AgentWorkspaceHeaderSlot = memo(function AgentWorkspaceHeaderSlot({
+	activeTabId,
+	agentId,
+	agentName,
+	agentTemplate,
+	liveUsage,
+	running,
+	compact,
+	onRename,
+	onFork,
+	onCopyMarkdown,
+	onSaveToNote,
+	onEnterSelectMode,
+	onArchive,
+	onUnarchive,
+	onDelete,
+	onOpenChildSession,
+	onReturnToParent,
+}: {
+	activeTabId: string;
+	agentId: string | null;
+	agentName: string;
+	agentTemplate: AgentTemplate | null;
+	liveUsage: { used: number; size: number } | null;
+	running: boolean;
+	compact?: boolean;
+	onRename: (title: string) => void;
+	onFork: () => void;
+	onCopyMarkdown: () => void;
+	onSaveToNote: () => void;
+	onEnterSelectMode: () => void;
+	onArchive: () => void;
+	onUnarchive: () => void;
+	onDelete: () => void;
+	onOpenChildSession: (childSessionId: string, label: string) => void;
+	onReturnToParent: (parentSessionId: string) => void;
+}) {
+	const lines = useActiveChatLines();
+	const title = useAgentSessionStore(
+		(s) => s.sessions.find((item) => item.id === activeTabId)?.title ?? "",
+	);
+	const providerSessionId = useAgentSessionStore(
+		(s) =>
+			s.sessions.find((item) => item.id === activeTabId)?.providerSessionId ??
+			null,
+	);
+	if (activeTabId === "draft" && lines.length === 0) return null;
+	return (
+		<AgentSessionHeader
+			agentId={agentId}
+			agentName={agentName}
+			agentTemplate={agentTemplate}
+			sessionId={activeTabId === "draft" ? null : activeTabId}
+			providerSessionId={providerSessionId}
+			title={title}
+			lines={lines}
+			liveUsage={liveUsage}
+			running={running}
+			compact={compact}
+			onRename={activeTabId !== "draft" ? onRename : undefined}
+			onFork={onFork}
+			onCopyMarkdown={onCopyMarkdown}
+			onSaveToNote={onSaveToNote}
+			onEnterSelectMode={onEnterSelectMode}
+			onArchive={activeTabId !== "draft" ? onArchive : undefined}
+			onUnarchive={activeTabId !== "draft" ? onUnarchive : undefined}
+			onDelete={activeTabId !== "draft" ? onDelete : undefined}
+			onOpenChildSession={onOpenChildSession}
+			onReturnToParent={onReturnToParent}
+		/>
+	);
+});
+
+/** Isolated selection bar subscriber mounted only when multi-message selection is active. */
+const AgentSelectionBarSlot = memo(function AgentSelectionBarSlot({
+	scopeKey,
+	onCopySelected,
+	onSaveSelectedToNote,
+}: {
+	scopeKey: string;
+	onCopySelected: (ids: ReadonlySet<string>) => void;
+	onSaveSelectedToNote: (ids: ReadonlySet<string>) => void;
+}) {
+	const lines = useActiveChatLines();
+	const allIds = useMemo(
+		() =>
+			lines
+				.filter((l) => l.kind === "user" || l.kind === "agent")
+				.map((l) => l.id),
+		[lines],
+	);
+	return (
+		<div className="shrink-0 px-3 pb-3 pt-1">
+			<MessageSelectionBar
+				scopeKey={scopeKey}
+				allLineIds={allIds}
+				onCopySelected={onCopySelected}
+				onSaveSelectedToNote={onSaveSelectedToNote}
+			/>
+		</div>
+	);
+});
 
 /** The rail's composer sizes, scaled down for workspace tabs. */
 function composerSizePx(railPx: number, workspace: boolean): number {
@@ -336,6 +458,33 @@ export const AgentPanel = memo(function AgentPanel({
 		submittingRef,
 	} = panel;
 
+	const actions = useAgentPanelActions({
+		vaultPath,
+		selectedPath,
+		selectedPaperTitle,
+		workspace,
+		activeTabId,
+		selected,
+		selectedAgentId,
+		modelId,
+		options,
+		selectAgent,
+		onComposerTextChange: onComposerTextChangeFromUser,
+		removeHistorySession,
+		newConversation,
+		onOpenSource,
+	});
+
+	const selectionModeActive = useMessageSelectionStore(
+		(s) => s.scopeKey === actions.selectionScopeKey,
+	);
+	const activeRoleId = useAgentRolesStore(
+		(s) =>
+			s.activeRoleBySession[activeTabId || "draft"] ??
+			s.activeRoleBySession.draft ??
+			null,
+	);
+
 	// Questionnaire and free-text composer are mutually exclusive.
 	const askUserActive = isAskUserSurfaceActive({
 		elicitationRequest,
@@ -449,15 +598,44 @@ export const AgentPanel = memo(function AgentPanel({
 	);
 
 	const workspaceFooterStart = workspace ? (
-		<ComposerCollaborationSelector
-			options={collaborationOptions}
-			value={collaborationModeId}
-			selectedName={selectedCollaborationName}
-			onPick={pickCollaborationMode}
-			labelPrefix={false}
-			icon={<PencilLine className="size-3.5 shrink-0" aria-hidden />}
+		<div className="flex min-w-0 items-center gap-1">
+			<ComposerRolePicker
+				options={welcomeOptions}
+				selectedAgent={selected}
+				activeRoleId={activeRoleId}
+				disabled={agentSwitchDisabled}
+				onSelectAgent={(opt) =>
+					void latestSelectAgentRef.current(opt, { preserveConversation: true })
+				}
+				onSelectRole={(role, resolved) =>
+					void actions.handleSelectRole(role, resolved)
+				}
+				onOpenAgentSettings={handleOpenAgentSettings}
+			/>
+			<ComposerCollaborationSelector
+				options={collaborationOptions}
+				value={collaborationModeId}
+				selectedName={selectedCollaborationName}
+				onPick={pickCollaborationMode}
+				labelPrefix={false}
+				icon={<PencilLine className="size-3.5 shrink-0" aria-hidden />}
+			/>
+		</div>
+	) : (
+		<ComposerRolePicker
+			options={welcomeOptions}
+			selectedAgent={selected}
+			activeRoleId={activeRoleId}
+			disabled={agentSwitchDisabled}
+			onSelectAgent={(opt) =>
+				void latestSelectAgentRef.current(opt, { preserveConversation: true })
+			}
+			onSelectRole={(role, resolved) =>
+				void actions.handleSelectRole(role, resolved)
+			}
+			onOpenAgentSettings={handleOpenAgentSettings}
 		/>
-	) : null;
+	);
 	const workspaceFooterEnd = workspace ? (
 		<div className="flex min-w-0 shrink items-center gap-1">
 			<ComposerFastToggle
@@ -499,24 +677,86 @@ export const AgentPanel = memo(function AgentPanel({
 						workspace && "max-w-[min(56rem,calc(100%_-_4rem))]",
 					)}
 				>
-					{workspace ? null : (
+					{workspace ? (
+						<AgentWorkspaceHeaderSlot
+							activeTabId={activeTabId}
+							agentId={selectedAgentId}
+							agentName={selected?.name ?? t("defaultName")}
+							agentTemplate={selected?.template ?? null}
+							liveUsage={activeUsage}
+							running={activeTabIsRunning}
+							onRename={actions.handleRenameSession}
+							onFork={() => void actions.handleForkSession()}
+							onCopyMarkdown={actions.handleCopySessionMarkdown}
+							onSaveToNote={actions.handleSaveSessionToNote}
+							onEnterSelectMode={() => actions.handleEnterSelectMode()}
+							onArchive={actions.handleArchiveSession}
+							onUnarchive={actions.handleUnarchiveSession}
+							onDelete={() => void actions.handleDeleteActiveSession()}
+							onOpenChildSession={actions.handleOpenChildSession}
+							onReturnToParent={actions.handleReturnToParent}
+						/>
+					) : (
 						<>
 							<PaneHeader
 								trailing={
-									<SidebarHistoryTrailing
-										historyOpen={historyOpen}
-										separateHistory={suppressHistoryImport}
-										agentId={selectedAgentId}
-										agentName={selected?.name ?? "Agent"}
-										vaultPath={vaultPath}
-										onHistoryOpenChange={setHistoryOpen}
-										activeTabId={activeTabId}
-										submitting={submitting}
-										headerActions={headerActions}
-										onNewConversation={newConversation}
-										onOpenSession={openHistorySession}
-										onDeleteSession={removeHistorySession}
-									/>
+									<div className="flex items-center gap-0.5">
+										<SessionTelemetryPopover
+											agentId={selectedAgentId}
+											sessionId={activeTabId === "draft" ? null : activeTabId}
+											liveUsage={activeUsage}
+											running={activeTabIsRunning}
+											compact
+										/>
+										{activeTabId !== "draft" ? (
+											<>
+												<Tooltip>
+													<TooltipTrigger asChild>
+														<button
+															type="button"
+															aria-label={t("fork.action")}
+															onClick={() => void actions.handleForkSession()}
+															className="apple-press flex size-7 items-center justify-center rounded-lg text-muted-foreground hover:bg-foreground/[0.06] hover:text-foreground"
+														>
+															<GitFork className="size-3.5" />
+														</button>
+													</TooltipTrigger>
+													<TooltipContent side="bottom" className="text-xs">
+														{t("fork.action")}
+													</TooltipContent>
+												</Tooltip>
+												<Tooltip>
+													<TooltipTrigger asChild>
+														<button
+															type="button"
+															aria-label={t("saveNote.action")}
+															onClick={actions.handleSaveSessionToNote}
+															className="apple-press flex size-7 items-center justify-center rounded-lg text-muted-foreground hover:bg-foreground/[0.06] hover:text-foreground"
+														>
+															<FilePlus2 className="size-3.5" />
+														</button>
+													</TooltipTrigger>
+													<TooltipContent side="bottom" className="text-xs">
+														{t("saveNote.action")}
+													</TooltipContent>
+												</Tooltip>
+											</>
+										) : null}
+										<SidebarHistoryTrailing
+											historyOpen={historyOpen}
+											separateHistory={suppressHistoryImport}
+											agentId={selectedAgentId}
+											agentName={selected?.name ?? "Agent"}
+											vaultPath={vaultPath}
+											onHistoryOpenChange={setHistoryOpen}
+											activeTabId={activeTabId}
+											submitting={submitting}
+											headerActions={headerActions}
+											onNewConversation={newConversation}
+											onOpenSession={openHistorySession}
+											onDeleteSession={removeHistorySession}
+										/>
+									</div>
 								}
 							>
 								<AgentSwitcher
@@ -579,6 +819,11 @@ export const AgentPanel = memo(function AgentPanel({
 							onAgentLogin={selectedLogin ? openSelectedAgentLogin : undefined}
 							onOpenSource={onOpenSource}
 							onOpenArtifact={onOpenArtifact}
+							onForkFromMessage={actions.handleForkFromMessage}
+							onSaveMessageToNote={actions.handleSaveMessageToNote}
+							onEnterSelectMode={actions.handleEnterSelectMode}
+							onOpenChildSession={actions.handleOpenChildSession}
+							selectionScopeKey={actions.selectionScopeKey}
 							agentTemplate={selected?.template ?? null}
 							paper={selectedPaperMeta}
 						/>
@@ -596,7 +841,13 @@ export const AgentPanel = memo(function AgentPanel({
 							disabled={switching}
 						/>
 
-						{!askUserActive ? (
+						{selectionModeActive ? (
+							<AgentSelectionBarSlot
+								scopeKey={actions.selectionScopeKey}
+								onCopySelected={actions.handleCopySelectedMarkdown}
+								onSaveSelectedToNote={actions.handleSaveSelectedToNote}
+							/>
+						) : !askUserActive ? (
 							<>
 								<PiProjectTrustNotice
 									vaultPath={vaultPath}
@@ -637,6 +888,17 @@ export const AgentPanel = memo(function AgentPanel({
 										setSlashActiveIndex(0);
 									}}
 									onSubmit={async (text, images) => {
+										const trimmed = text.trim();
+										if (trimmed === "/fork" || trimmed.startsWith("/fork ")) {
+											const followUp = trimmed.slice(5).trim();
+											await actions.handleForkSession();
+											if (followUp) {
+												onComposerTextChangeFromUser(followUp);
+											} else {
+												onComposerTextChangeFromUser("");
+											}
+											return;
+										}
 										if (switchingRef.current || submittingRef.current) {
 											// Keep PromptInput attachments when the submit is rejected.
 											throw new Error("composer busy");
@@ -647,7 +909,23 @@ export const AgentPanel = memo(function AgentPanel({
 											throw new Error("composer submit rejected");
 										}
 									}}
-									onComposerKeyDown={handleComposerMenuKeyDown}
+									onComposerKeyDown={(event) => {
+										if (
+											event.key === "Tab" &&
+											!event.metaKey &&
+											!event.ctrlKey &&
+											!event.altKey &&
+											!showMentionMenu &&
+											!showSkillMenu &&
+											!showSlashMenu &&
+											(event.shiftKey || composerText.trim() === "")
+										) {
+											event.preventDefault();
+											actions.handleCycleAgent(event.shiftKey ? -1 : 1);
+											return;
+										}
+										handleComposerMenuKeyDown(event);
+									}}
 									onComposerDragOver={handleComposerDragOver}
 									onComposerDrop={handleComposerDrop}
 									onDismissComposerMenu={() => setComposerMenuDismissed(true)}
@@ -697,6 +975,20 @@ export const AgentPanel = memo(function AgentPanel({
 				permissionRequest={permissionRequest}
 				onDismiss={() => setPermissionRequest(null)}
 			/>
+
+			{actions.saveNoteDraft ? (
+				<SaveToNoteDialog
+					open={Boolean(actions.saveNoteDraft)}
+					onOpenChange={(open) => {
+						if (!open) actions.setSaveNoteDraft(null);
+					}}
+					defaultTitle={actions.saveNoteDraft.defaultTitle}
+					content={actions.saveNoteDraft.content}
+					showReasoningOption={actions.saveNoteDraft.showReasoningOption}
+					vaultPath={vaultPath}
+					onOpenSavedNote={actions.handleOpenSavedNote}
+				/>
+			) : null}
 		</section>
 	);
 });
