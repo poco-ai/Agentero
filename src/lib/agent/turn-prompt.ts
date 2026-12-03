@@ -22,14 +22,17 @@ import {
 	plazaMentionPromptBlock,
 	splitContextPaths,
 } from "@/lib/agent/plaza-mention";
-import type { PdfVisualDraft } from "@/lib/agent/visual-context-store";
+import {
+	isPdfVisualDraft,
+	type VisualDraft,
+} from "@/lib/agent/visual-context-store";
 import type { PaperMetadata } from "@/lib/paper";
 import { buildVisualAnnotationsPrompt } from "@/lib/pdf/agent-trace/prompt";
 
 export type AssembleTurnPromptInput = {
 	text: string;
 	contextPaths: string[];
-	visualDrafts: PdfVisualDraft[];
+	visualDrafts: VisualDraft[];
 	attachedImages: PromptImage[];
 	isAcpCommand: boolean;
 	/** Mention path → scratch full-text markdown path (plaza entries). */
@@ -101,12 +104,45 @@ export function assembleTurnPrompt({
 	const prose =
 		annotationRefs.length > 0 ? proseWithAnnotationMarkers(text) : displayText;
 	const draftsById = new Map(visualDrafts.map((draft) => [draft.id, draft]));
+	// Older browser snapshots may have no marker. Keep their provenance on
+	// resend even when other, positioned references exist in the message.
+	if (annotationRefs.length > 0) {
+		const referenced = new Set(
+			annotationRefs.flatMap((ref) => (ref.kind === "visual" ? [ref.id] : [])),
+		);
+		for (const draft of visualDrafts) {
+			if (draft.kind !== "browser" || referenced.has(draft.id)) continue;
+			annotationRefs.push({
+				kind: "visual",
+				n: annotationRefs.length + 1,
+				id: draft.id,
+			});
+			referenced.add(draft.id);
+		}
+	}
 	const orderedVisualDrafts =
 		annotationRefs.length > 0
 			? visualDraftsInAnnotationOrder(annotationRefs, visualDrafts)
 			: visualDrafts;
 	const hasVisualDrafts = orderedVisualDrafts.length > 0;
 	const hasAttachedImages = attachedImages.length > 0;
+	const fallbackVisualPrompt = () =>
+		orderedVisualDrafts.some((draft) => draft.kind === "browser")
+			? annotationAppendix(
+					orderedVisualDrafts.map((draft, index) => ({
+						kind: "visual",
+						n: index + 1,
+						id: draft.id,
+					})),
+					draftsById,
+					hasAttachedImages,
+				)
+			: buildVisualAnnotationsPrompt(
+					orderedVisualDrafts.filter(isPdfVisualDraft).map((draft) => ({
+						page: draft.page,
+						comment: draft.comment,
+					})),
+				);
 
 	const contextBlocks: string[] = [];
 	// Chat-only agents cannot read Vault files, so the current paper is injected
@@ -136,14 +172,7 @@ export function assembleTurnPrompt({
 		if (appendix) contextBlocks.push(appendix);
 	}
 	if (annotationRefs.length === 0 && hasVisualDrafts && !isAcpCommand) {
-		contextBlocks.push(
-			buildVisualAnnotationsPrompt(
-				orderedVisualDrafts.map((draft) => ({
-					page: draft.page,
-					comment: draft.comment,
-				})),
-			),
-		);
+		contextBlocks.push(fallbackVisualPrompt());
 	}
 
 	const promptBodyParts: string[] = [];
@@ -156,12 +185,7 @@ export function assembleTurnPrompt({
 			? displayText
 			: promptBodyParts.join("\n\n") ||
 				(hasVisualDrafts
-					? buildVisualAnnotationsPrompt(
-							orderedVisualDrafts.map((draft) => ({
-								page: draft.page,
-								comment: draft.comment,
-							})),
-						)
+					? fallbackVisualPrompt()
 					: hasAttachedImages
 						? t("composer.imageOnlyPrompt", {
 								count: attachedImages.length,
@@ -176,17 +200,24 @@ export function assembleTurnPrompt({
 			? [...visualImages, ...attachedImages]
 			: undefined;
 
-	const visualAnnotations = hasVisualDrafts
-		? orderedVisualDrafts.map((draft) => ({
-				id: draft.id,
-				page: draft.page,
-				comment: draft.comment,
-				paperPath: draft.paperPath,
-				image: {
-					data: draft.image.data,
-					mimeType: draft.image.mimeType || "image/png",
-				},
-			}))
+	const visualAnnotations: ChatVisualAnnotation[] | undefined = hasVisualDrafts
+		? orderedVisualDrafts.map((draft) => {
+				const common = {
+					id: draft.id,
+					comment: draft.comment,
+					image: {
+						data: draft.image.data,
+						mimeType: draft.image.mimeType || "image/png",
+					},
+				};
+				return draft.kind === "browser"
+					? {
+							...common,
+							kind: "browser",
+							source: structuredClone(draft.source),
+						}
+					: { ...common, page: draft.page, paperPath: draft.paperPath };
+			})
 		: undefined;
 
 	const historyTitle =

@@ -17,7 +17,7 @@ import {
 } from "@/lib/agent/composer-state";
 import {
 	activateVisualDraftSession as activateRailVisualDraftSession,
-	clearVisualDraftSession as clearRailVisualDraftSession,
+	clearVisualDraftSession,
 	rebindVisualDraftSession as rebindRailVisualDraftSession,
 	visualDraftSessionKey,
 } from "@/lib/agent/visual-context-store";
@@ -69,8 +69,6 @@ export type SessionComposerStateApi = AgentComposerState & {
 	composerIdentity: () => ComposerIdentity;
 };
 
-function noopVisualDraftSession(..._keys: string[]): void {}
-
 export function useSessionComposerState({
 	vaultPath,
 	agentId,
@@ -78,18 +76,20 @@ export function useSessionComposerState({
 	defaultIncludeSelectedFile,
 }: SessionComposerStateOptions): SessionComposerStateApi {
 	const { scopeId } = useAgentSessionScope();
-	// PDF visual drafts follow the rail composer only; other chat surfaces
-	// (Zen slots) must not move the app-wide active draft bucket.
-	const railScope = scopeId === null;
-	const activateVisualDraftSession = railScope
-		? activateRailVisualDraftSession
-		: noopVisualDraftSession;
-	const clearVisualDraftSession = railScope
-		? clearRailVisualDraftSession
-		: noopVisualDraftSession;
-	const rebindVisualDraftSession = railScope
-		? rebindRailVisualDraftSession
-		: noopVisualDraftSession;
+	// Every surface owns its buckets; only the default PDF surface changes
+	// the legacy active key. Mounted sidebar/Zen composers must not compete for it.
+	const activateVisualDraftSession = useCallback(
+		(key: string) => {
+			if (scopeId === null) activateRailVisualDraftSession(key);
+		},
+		[scopeId],
+	);
+	const rebindVisualDraftSession = useCallback(
+		(fromKey: string, toKey: string) => {
+			rebindRailVisualDraftSession(fromKey, toKey, scopeId === null);
+		},
+		[scopeId],
+	);
 	const scopeKey = composerScopeKey(vaultPath, agentId, scopeId);
 	const defaultIncludeSelectedFileRef = useRef(defaultIncludeSelectedFile);
 	defaultIncludeSelectedFileRef.current = defaultIncludeSelectedFile;
@@ -207,11 +207,13 @@ export function useSessionComposerState({
 				nextIdentity.scopeKey,
 				nextIdentity.sessionId,
 			);
-			clearVisualDraftSession(sessionKey);
+			if (scopeId === null || nextIdentity.scopeKey) {
+				clearVisualDraftSession(sessionKey);
+			}
 			activateVisualDraftSession(sessionKey);
 			commitState(emptyComposerState(defaultIncludeSelectedFileRef.current));
 		},
-		[activateVisualDraftSession, clearVisualDraftSession, commitState],
+		[activateVisualDraftSession, commitState, scopeId],
 	);
 
 	const rebindSession = useCallback(
@@ -229,20 +231,24 @@ export function useSessionComposerState({
 					previousIdentity.sessionId,
 				);
 			}
-			rebindVisualDraftSession(
-				visualDraftSessionKey(
-					previousIdentity.scopeKey,
-					previousIdentity.sessionId,
-				),
-				visualDraftSessionKey(previousIdentity.scopeKey, nextSessionId),
-			);
+			// An unresolved scoped composer has no bucket to move; the null-key
+			// bucket may still belong to the default PDF composer.
+			if (scopeId === null || previousIdentity.scopeKey) {
+				rebindVisualDraftSession(
+					visualDraftSessionKey(
+						previousIdentity.scopeKey,
+						previousIdentity.sessionId,
+					),
+					visualDraftSessionKey(previousIdentity.scopeKey, nextSessionId),
+				);
+			}
 			identityRef.current = {
 				scopeKey: previousIdentity.scopeKey,
 				sessionId: nextSessionId,
 			};
 			commitState(next);
 		},
-		[commitState, rebindVisualDraftSession],
+		[commitState, rebindVisualDraftSession, scopeId],
 	);
 
 	const migrateSession = useCallback(
@@ -274,10 +280,12 @@ export function useSessionComposerState({
 				stateRef.current.mentionedPaths.length > 0 ||
 				stateRef.current.selectedSkillIds.length > 0)
 		) {
-			rebindVisualDraftSession(
-				visualDraftSessionKey(current.scopeKey, current.sessionId),
-				visualDraftSessionKey(scopeKey, sessionId),
-			);
+			if (scopeId === null) {
+				rebindVisualDraftSession(
+					visualDraftSessionKey(current.scopeKey, current.sessionId),
+					visualDraftSessionKey(scopeKey, sessionId),
+				);
+			}
 			commitState(stateRef.current);
 			return;
 		}
@@ -290,6 +298,7 @@ export function useSessionComposerState({
 		commitState,
 		readState,
 		rebindVisualDraftSession,
+		scopeId,
 		scopeKey,
 		sessionId,
 	]);

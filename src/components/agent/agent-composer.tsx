@@ -67,7 +67,7 @@ import {
 	promptImageToFile,
 } from "@/lib/agent/prompt-image";
 import type { AcpCommand } from "@/lib/agent/slash-commands";
-import type { PdfVisualDraft } from "@/lib/agent/visual-context-store";
+import type { VisualDraft } from "@/lib/agent/visual-context-store";
 import { notifyError } from "@/lib/core/notify";
 import { cn } from "@/lib/core/utils";
 import { registerAgentHandoffReaders } from "@/lib/shell/workspace-broadcast";
@@ -139,8 +139,9 @@ export type AgentComposerProps = {
 	currentFilePath: string | null;
 	currentFileLabel: string;
 	mentionChipPaths: string[];
-	visualDrafts: PdfVisualDraft[];
+	visualDrafts: VisualDraft[];
 	onRemoveVisualDraft: (id: string) => void;
+	onUpdateVisualDraftComment: (id: string, comment: string) => void;
 	directoryPathSet: ReadonlySet<string>;
 	paperPathSet: ReadonlySet<string>;
 	labelForPath: (path: string) => string;
@@ -424,6 +425,7 @@ export function AgentComposer(props: AgentComposerProps) {
 						onHoverHold={holdReferenceHover}
 						onHoverRelease={releaseReferenceHover}
 						onRemove={props.onRemoveVisualDraft}
+						onUpdateComment={props.onUpdateVisualDraftComment}
 					/>
 				) : null}
 				{plazaHover ? (

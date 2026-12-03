@@ -2,16 +2,26 @@ import { beforeEach, describe, expect, it } from "vitest";
 
 import {
 	activateVisualDraftSession,
+	activeVisualDraftSessionKey,
+	addBrowserVisualDraft,
+	addBrowserVisualDraftForRecipient,
 	addVisualDraft,
+	claimBrowserVisualDraftsForRecipient,
 	clearVisualDraftSession,
 	clearVisualDrafts,
 	consumeVisualDrafts,
 	currentVisualDrafts,
 	groupVisualDraftsByPaper,
+	pendingVisualInsertIds,
 	rebindVisualDraftSession,
 	removeVisualDraft,
+	seedVisualDraftSession,
+	takePendingBrowserVisualDrafts,
 	takeVisualDrafts,
 	updateVisualDraftComment,
+	visualContextStore,
+	visualDraftSessionKey,
+	visualDraftsForSession,
 } from "@/lib/agent/visual-context-store";
 import {
 	beginTraceContinue,
@@ -53,6 +63,199 @@ describe("visual-context-store", () => {
 	beforeEach(() => {
 		clearVisualDrafts();
 		activateVisualDraftSession("");
+	});
+
+	it("stores browser drafts with PDF drafts in the active bucket and pending inserts", () => {
+		const source = {
+			url: "https://example.org/page",
+			title: "Web page",
+			capturedAt: "2026-06-20T12:00:00Z",
+			mode: "text" as const,
+			text: "Quoted page text",
+			rect: { x: 1, y: 2, width: 100, height: 40 },
+			viewport: { width: 1024, height: 768 },
+		};
+		const unbound = addBrowserVisualDraft({ source, image });
+		activateVisualDraftSession("scope\nA");
+		expect(currentVisualDrafts()).toEqual([unbound]);
+		expect(pendingVisualInsertIds()).toEqual([unbound.id]);
+		const pdf = addVisualDraft({
+			id: "pdf",
+			paperPath: "papers/a",
+			page: 2,
+			rects: [rect],
+			image,
+		});
+		const web = addBrowserVisualDraft({
+			id: "web",
+			source,
+			image,
+			comment: "  note  ",
+		});
+		expect(web.kind).toBe("browser");
+		expect(web.comment).toBe("note");
+		expect(web).not.toHaveProperty("page");
+		expect(web).not.toHaveProperty("paperPath");
+		expect(web).not.toHaveProperty("rects");
+		expect(web.source).not.toBe(source);
+		addBrowserVisualDraft({ id: "web", source, image, comment: "refresh" });
+		expect(currentVisualDrafts().map((draft) => draft.id)).toEqual([
+			unbound.id,
+			"pdf",
+			"web",
+		]);
+		expect(pendingVisualInsertIds()).toEqual([unbound.id, "pdf", "web"]);
+		expect([
+			...groupVisualDraftsByPaper(currentVisualDrafts()).values(),
+		]).toEqual([[pdf]]);
+		activateVisualDraftSession("scope\nB");
+		addBrowserVisualDraft({ id: "web", source, image, comment: "B" });
+		updateVisualDraftComment("web", "B2");
+		expect(visualDraftsForSession("scope\nA").at(-1)?.comment).toBe("refresh");
+		rebindVisualDraftSession("scope\nB", "scope\nC");
+		expect(pendingVisualInsertIds()).toEqual(["web"]);
+		seedVisualDraftSession("scope\nD", currentVisualDrafts());
+		expect(takeVisualDrafts(["web", "web"], "scope\nD")).toHaveLength(1);
+		expect(currentVisualDrafts()[0]?.comment).toBe("B2");
+		expect(consumeVisualDrafts()).toHaveLength(1);
+		expect(pendingVisualInsertIds()).toEqual([]);
+		expect(currentVisualDrafts()).toEqual([]);
+	});
+
+	it("queues browser captures for the exact recipient, never the first active composer", () => {
+		const recipient = { scopeId: "sidebar:research", sessionId: "draft" };
+		const input = {
+			id: "web",
+			image,
+			source: {
+				url: "https://example.org/page",
+				title: "Page",
+				capturedAt: "2026-06-20T12:00:00Z",
+				mode: "region" as const,
+				text: "Chart",
+				rect: { x: 1, y: 2, width: 100, height: 40 },
+				viewport: { width: 1024, height: 768 },
+			},
+		};
+		const initial = visualContextStore.getState();
+		addBrowserVisualDraftForRecipient(input, recipient);
+		expect(visualContextStore.getState().pendingBrowserDrafts).not.toBe(
+			initial.pendingBrowserDrafts,
+		);
+		expect(visualContextStore.getState().buckets).toBe(initial.buckets);
+		activateVisualDraftSession("default\ndraft");
+		claimBrowserVisualDraftsForRecipient(
+			{ scopeId: null, sessionId: "draft" },
+			"default\ndraft",
+		);
+		claimBrowserVisualDraftsForRecipient(
+			{ ...recipient, sessionId: "other" },
+			"sidebar\nother",
+		);
+		expect(currentVisualDrafts()).toEqual([]);
+		expect(visualDraftsForSession("sidebar\nother")).toEqual([]);
+
+		const refreshed = addBrowserVisualDraftForRecipient(
+			{ ...input, comment: "latest" },
+			recipient,
+		);
+		const other = { scopeId: "sidebar:other", sessionId: "draft" };
+		addBrowserVisualDraftForRecipient(input, other);
+		const key = visualDraftSessionKey(
+			'["vault","agent","sidebar:research"]',
+			"draft",
+		);
+		claimBrowserVisualDraftsForRecipient(recipient, key);
+		expect(visualDraftsForSession(key)).toEqual([refreshed]);
+		expect(pendingVisualInsertIds(key)).toEqual(["web"]);
+		expect(activeVisualDraftSessionKey()).toBe("default\ndraft");
+		expect(currentVisualDrafts()).toEqual([]);
+		claimBrowserVisualDraftsForRecipient(recipient, key);
+		expect(visualDraftsForSession(key)).toEqual([refreshed]);
+		expect(takePendingBrowserVisualDrafts(recipient)).toEqual([]);
+		// The feature-window transport takes only the addressed pending batch.
+		expect(takePendingBrowserVisualDrafts(other)).toHaveLength(1);
+		expect(takePendingBrowserVisualDrafts(other)).toEqual([]);
+	});
+
+	it("publishes non-active bucket edits, removals, rebinds and clears without changing the PDF active key", () => {
+		activateVisualDraftSession("default\ndraft");
+		const original = addVisualDraft({
+			id: "shared",
+			paperPath: "papers/a",
+			page: 1,
+			rects: [rect],
+			image,
+		});
+		seedVisualDraftSession("sidebar\ndraft", [original]);
+		const changes: string[] = [];
+		const unsubscribe = visualContextStore.subscribe((state, prev) => {
+			for (const key of ["sidebar\ndraft", "sidebar\nruntime"]) {
+				if (state.buckets.get(key) !== prev.buckets.get(key)) changes.push(key);
+			}
+		});
+		try {
+			updateVisualDraftComment("shared", "sidebar note", "sidebar\ndraft");
+			expect(currentVisualDrafts("sidebar\ndraft")[0]?.comment).toBe(
+				"sidebar note",
+			);
+			expect(currentVisualDrafts()[0]?.comment).toBe("");
+			rebindVisualDraftSession("sidebar\ndraft", "sidebar\nruntime", false);
+			expect(visualDraftsForSession("sidebar\ndraft")).toEqual([]);
+			expect(visualDraftsForSession("sidebar\nruntime")[0]?.comment).toBe(
+				"sidebar note",
+			);
+			expect(activeVisualDraftSessionKey()).toBe("default\ndraft");
+			removeVisualDraft("shared", "sidebar\nruntime");
+			expect(currentVisualDrafts()).toEqual([original]);
+			seedVisualDraftSession("sidebar\ndraft", [original]);
+			clearVisualDraftSession("sidebar\ndraft");
+			expect(changes.filter((key) => key === "sidebar\ndraft")).toHaveLength(4);
+			expect(changes.filter((key) => key === "sidebar\nruntime")).toHaveLength(
+				2,
+			);
+			seedVisualDraftSession("sidebar\ndraft", [original]);
+			clearVisualDrafts();
+			expect(visualDraftsForSession("sidebar\ndraft")).toEqual([]);
+			expect(currentVisualDrafts()).toEqual([]);
+		} finally {
+			unsubscribe();
+		}
+	});
+
+	it("bounds browser capture text, keeps the shared cap and rejects unsafe URLs", () => {
+		const source = {
+			url: "https://example.org",
+			title: "Page",
+			capturedAt: "2026-06-20T12:00:00Z",
+			mode: "region" as const,
+			text: `${"x".repeat(11999)}𠮷${"y".repeat(10000)}`,
+			rect: { x: 0, y: 0, width: 100, height: 80 },
+			viewport: { width: 1024, height: 768 },
+		};
+		const draft = addBrowserVisualDraft({
+			source,
+			image,
+			comment: "z".repeat(10000),
+		});
+		expect(draft.source.text).toHaveLength(11999);
+		expect(draft.comment).toHaveLength(2000);
+		updateVisualDraftComment(draft.id, `${"z".repeat(1999)}𠮷`);
+		expect(currentVisualDrafts()[0]?.comment).toHaveLength(1999);
+		for (let i = 0; i < 15; i++)
+			addBrowserVisualDraft({ id: `web-${i}`, source, image });
+		expect(currentVisualDrafts()).toHaveLength(12);
+		expect(currentVisualDrafts()[0]?.id).toBe("web-3");
+		for (const url of [
+			"javascript:alert(1)",
+			"file:///vault/paper.pdf",
+			"not-a-url",
+		]) {
+			expect(() =>
+				addBrowserVisualDraft({ source: { ...source, url }, image }),
+			).toThrow();
+		}
+		expect(currentVisualDrafts()).toHaveLength(12);
 	});
 
 	it("adds, updates, removes, and consumes drafts", () => {

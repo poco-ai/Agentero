@@ -48,7 +48,7 @@ import {
 } from "@/lib/agent/agent-session-store";
 import {
 	planAnnotationRefs,
-	visualDraftsInAnnotationOrder,
+	visualDraftsForTurn,
 } from "@/lib/agent/annotation-prompt";
 import {
 	type AgentOption,
@@ -69,7 +69,6 @@ import {
 	extractMentionPaths,
 	extractSelectionTokens,
 	extractSkillIds,
-	extractVisualIds,
 	stripInlineTokens,
 	transcriptMarkup,
 } from "@/lib/agent/composer-inline-tokens";
@@ -92,9 +91,9 @@ import {
 } from "@/lib/agent/slash-commands";
 import { assembleTurnPrompt } from "@/lib/agent/turn-prompt";
 import {
-	activeVisualDraftSessionKey,
-	type PdfVisualDraft,
 	takeVisualDrafts,
+	type VisualDraft,
+	visualDraftSessionKey,
 	visualDraftsForSession,
 } from "@/lib/agent/visual-context-store";
 import { isTauri } from "@/lib/core/tauri";
@@ -116,8 +115,8 @@ export type SendOptions = {
 	skillIds?: string[];
 	/** Frozen selection chips from a waitlisted follow-up (else live store). */
 	selections?: SelectionContext[];
-	/** Frozen visual PDF annotation drafts (else live store). */
-	visualDrafts?: PdfVisualDraft[];
+	/** Frozen visual source drafts (else live store). */
+	visualDrafts?: VisualDraft[];
 	/** Composer image attachments (paste / file pick), frozen or live. */
 	images?: PromptImage[];
 	/**
@@ -259,6 +258,7 @@ export function useAgentSend({
 	selectedPaperMeta,
 	contextPaths,
 	composer: {
+		composerIdentity,
 		snapshot: snapshotComposerState,
 		completeSubmission: completeComposerSubmission,
 		setText: setComposerText,
@@ -682,11 +682,15 @@ export function useAgentSend({
 		// ACP body is plain text. `markup` keeps the chips for the user bubble.
 		const text = stripInlineTokens(textRaw).trim();
 		const markup = transcriptMarkup(textRaw);
-		const draftSessionKey = activeVisualDraftSessionKey();
+		const identity = composerIdentity();
+		const draftSessionKey = visualDraftSessionKey(
+			identity.scopeKey,
+			identity.sessionId,
+		);
 		const annotationRefs = planAnnotationRefs(textRaw);
 		const resolvedVisualDrafts =
 			options?.visualDrafts ??
-			visualDraftsInAnnotationOrder(
+			visualDraftsForTurn(
 				annotationRefs,
 				visualDraftsForSession(draftSessionKey),
 			);
@@ -892,7 +896,10 @@ export function useAgentSend({
 			// A submitted turn consumes its selection chips (queued turns already did).
 			if (!options?.selections) consumeSelections();
 			if (!options?.visualDrafts) {
-				takeVisualDrafts(extractVisualIds(textRaw), draftSessionKey);
+				takeVisualDrafts(
+					resolvedVisualDrafts.map((draft) => draft.id),
+					draftSessionKey,
+				);
 			}
 			const pendingTerminal = pendingTerminalEventsRef.current.get(
 				accepted.sessionId,
@@ -934,8 +941,12 @@ export function useAgentSend({
 	const enqueueMessage = useCallback(
 		(textRaw: string, workflow?: string, images?: PromptImage[]): boolean => {
 			const text = stripInlineTokens(textRaw).trim();
-			const draftSessionKey = activeVisualDraftSessionKey();
-			const referencedVisualDrafts = visualDraftsInAnnotationOrder(
+			const identity = composerIdentity();
+			const draftSessionKey = visualDraftSessionKey(
+				identity.scopeKey,
+				identity.sessionId,
+			);
+			const referencedVisualDrafts = visualDraftsForTurn(
 				planAnnotationRefs(textRaw),
 				visualDraftsForSession(draftSessionKey),
 			);
@@ -990,6 +1001,7 @@ export function useAgentSend({
 			return true;
 		},
 		[
+			composerIdentity,
 			selectedVaultPath,
 			setComposerText,
 			setMentionedPaths,

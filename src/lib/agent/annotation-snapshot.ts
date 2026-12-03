@@ -11,6 +11,8 @@
  *   for vault quotes, which are not repeated in the appendix
  */
 import { ANNOTATION_APPENDIX_LEAD } from "@/lib/agent/annotation-prompt";
+import type { BrowserVisualDraft } from "@/lib/agent/api-types";
+import { browserSourceLabel } from "@/lib/agent/browser-reference";
 
 export type AnnotationSnapshot = {
 	n: number;
@@ -22,6 +24,11 @@ export type AnnotationSnapshot = {
 	/** Location or title written next to the quote. */
 	source?: string;
 	page?: number;
+	/** Browser provenance written into the appendix (no invented PDF location). */
+	browserSource?: Pick<
+		BrowserVisualDraft["source"],
+		"title" | "url" | "capturedAt" | "mode" | "selector"
+	>;
 	/** Paired translation captured with the quote. */
 	translation?: string;
 };
@@ -90,7 +97,10 @@ export function annotationSnapshotsFromMessage(
 	if (!raw.trim()) return [];
 	const text = raw.replace(/\r\n/g, "\n");
 	const byN = new Map<number, AnnotationSnapshot>();
-	const appendixAt = text.lastIndexOf(ANNOTATION_APPENDIX_LEAD);
+	const appendixAt =
+		[...text.matchAll(/^Annotations marked \[Annotation N\].*$/gm)]
+			.filter((match) => match[0].startsWith(ANNOTATION_APPENDIX_LEAD))
+			.at(-1)?.index ?? -1;
 	if (appendixAt >= 0) {
 		parseAppendixSections(cutSkillTail(text.slice(appendixAt)), byN);
 	}
@@ -171,10 +181,57 @@ function parseAppendixSections(
 
 function parseAppendixBody(n: number, body: string): AnnotationSnapshot | null {
 	if (!body) return null;
+	if (body.startsWith("Browser annotation — "))
+		return parseBrowserBody(n, body);
 	if (body.startsWith("Visual annotation")) return parseVisualBody(n, body);
 	if (body.startsWith("Selected text from "))
 		return parseSelectedTextBody(n, body);
 	return null;
+}
+
+function parseBrowserBody(n: number, body: string): AnnotationSnapshot | null {
+	const lines = body.split("\n");
+	const title = lines[0].slice("Browser annotation — ".length).trim();
+	const url = hostField(lines, "Source URL:") ?? "";
+	const capturedAt = hostField(lines, "Captured at:") ?? "";
+	const target = hostField(lines, "Target:")?.match(
+		/^(element|text|region) · (.*)$/,
+	);
+	if (!target) return null;
+	const mode = target[1] as BrowserVisualDraft["source"]["mode"];
+	const browserSource = {
+		title,
+		url,
+		capturedAt,
+		mode,
+		...(target[2] !== "region" ? { selector: target[2] } : {}),
+	};
+	const quoteAt = lines.indexOf("Quoted page text:");
+	const quoted: string[] = [];
+	for (let i = quoteAt + 1; quoteAt >= 0 && i < lines.length; i++) {
+		if (!lines[i].startsWith("> ") && lines[i] !== ">") break;
+		quoted.push(lines[i] === ">" ? "" : lines[i].slice(2));
+	}
+	const commentAt = lines.findIndex((line) => line.startsWith("User comment:"));
+	const comment =
+		commentAt < 0
+			? undefined
+			: cleanComment(
+					[
+						lines[commentAt].slice("User comment:".length).trim(),
+						...lines
+							.slice(commentAt + 1)
+							.map((line) => (line.startsWith(" ") ? line.slice(1) : line)),
+					].join("\n"),
+				);
+	return {
+		n,
+		kind: "visual",
+		browserSource,
+		source: browserSourceLabel(browserSource),
+		quote: quoted.join("\n").trim() || undefined,
+		comment,
+	};
 }
 
 function parseVisualBody(n: number, body: string): AnnotationSnapshot {

@@ -1,6 +1,7 @@
 import type { UnlistenFn } from "@tauri-apps/api/event";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import i18n from "@/i18n";
+import type { ChatVisualAnnotation, PromptImage } from "@/lib/agent/api-types";
 import {
 	commands,
 	events,
@@ -19,6 +20,7 @@ export type {
 	CatalogAcpStatus,
 	CatalogEntry,
 	ProbeResult,
+	PromptImage,
 } from "./api-types";
 
 export type AgentTemplate =
@@ -151,12 +153,6 @@ export type AcpDeleteSessionResult = {
 	agentError?: string | null;
 };
 
-export type PromptImage = {
-	/** Raw base64 without data: prefix */
-	data: string;
-	mimeType: string;
-};
-
 export type AcpHistoryToolCall = {
 	id: string;
 	title: string;
@@ -182,16 +178,8 @@ export type AcpHistoryLine = {
 	/** Ordered parts for agent lines (reasoning/text/tool/plan). */
 	parts?: AcpHistoryPart[];
 	sources?: string[];
-	/** Visual PDF annotations attached to a user turn. */
-	visualAnnotations?: {
-		id: string;
-		/** 1-based PDF page number. */
-		page: number;
-		comment: string;
-		image: PromptImage;
-		/** Vault-relative paper path when known. */
-		paperPath?: string;
-	}[];
+	/** Visual source snapshots attached to a user turn. */
+	visualAnnotations?: ChatVisualAnnotation[];
 	/** Multimodal images attached to a user turn. */
 	images?: PromptImage[];
 };

@@ -21,6 +21,7 @@ export function AnnotationSnapshotCards({
 					snapshot.kind === "visual" &&
 					!snapshot.quote &&
 					!snapshot.comment &&
+					!snapshot.source &&
 					!snapshot.page;
 				return (
 					<article

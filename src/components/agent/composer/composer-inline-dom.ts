@@ -13,7 +13,7 @@ import {
 } from "@/lib/agent/composer-inline-tokens";
 import { plazaMentionTitle } from "@/lib/agent/plaza-mention";
 import { selectionLineLabel } from "@/lib/agent/selection-line-label";
-import type { PdfVisualDraft } from "@/lib/agent/visual-context-store";
+import type { VisualDraft } from "@/lib/agent/visual-context-store";
 import { basenameOf } from "@/lib/core/path";
 import { cn, truncateToChars } from "@/lib/core/utils";
 import { isFeedMentionPath } from "@/lib/plaza/feed-mention";
@@ -652,11 +652,13 @@ export function chipToken(part: InlineTokenPart): string {
 }
 
 export function visualReferenceSnippet(
-	draft: PdfVisualDraft | undefined,
+	draft: VisualDraft | undefined,
 	fallback: string,
 ): string {
-	const comment = draft?.comment.replace(/\s+/g, " ").trim() ?? "";
-	return comment || fallback;
+	if (draft?.kind === "browser") {
+		return draft.source.title.trim() || draft.source.url;
+	}
+	return draft?.comment.replace(/\s+/g, " ").trim() || fallback;
 }
 
 export function renderChip(
@@ -670,7 +672,7 @@ export function renderChip(
 	}: {
 		labelForPath: (path: string) => string;
 		skillLabel: (skillId: string) => string;
-		visualDrafts: readonly PdfVisualDraft[];
+		visualDrafts: readonly VisualDraft[];
 		t: TFunction<"agent", undefined>;
 		isNew?: boolean;
 	},
@@ -753,14 +755,18 @@ export function renderChip(
 		chip.dataset.visualId = part.id;
 		chip.setAttribute(TOKEN_ATTR, token);
 		const draft = visualDrafts.find((item) => item.id === part.id);
-		const pageLabel = t("composer.visualAnnotationPage", {
-			page: draft?.page ?? 1,
-		});
+		const pageLabel =
+			draft?.kind === "browser"
+				? t("composer.browserAnnotation")
+				: t("composer.visualAnnotationPage", { page: draft?.page ?? 1 });
 		const snippet = visualReferenceSnippet(draft, pageLabel);
 		const row = referenceRow(chip);
 		appendImageIcon(row);
 		row.appendChild(referenceLabel(snippet));
-		chip.setAttribute("aria-label", snippet);
+		chip.setAttribute(
+			"aria-label",
+			draft?.kind === "browser" ? `${snippet} · ${draft.source.url}` : snippet,
+		);
 	}
 
 	return chip;

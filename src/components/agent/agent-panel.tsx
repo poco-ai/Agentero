@@ -399,6 +399,7 @@ export const AgentPanel = memo(function AgentPanel({
 		mentionChipPaths,
 		visualDrafts,
 		removeVisualDraft,
+		updateVisualDraftComment,
 		directoryPathSet,
 		paperPathSet,
 		labelForPath,
@@ -940,6 +941,7 @@ export const AgentPanel = memo(function AgentPanel({
 									mentionChipPaths={mentionChipPaths}
 									visualDrafts={visualDrafts}
 									onRemoveVisualDraft={removeVisualDraft}
+									onUpdateVisualDraftComment={updateVisualDraftComment}
 									directoryPathSet={directoryPathSet}
 									paperPathSet={paperPathSet}
 									labelForPath={labelForPath}

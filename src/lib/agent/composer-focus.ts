@@ -1,9 +1,16 @@
 import { chatInputRecipient } from "@/lib/agent/chat-input-surface";
-import type { SelectionRecipient } from "@/lib/agent/selection-store";
+import type {
+	SelectionContext,
+	SelectionRecipient,
+} from "@/lib/agent/selection-store";
 import {
 	removeSelection,
 	selectionsForRecipient,
 } from "@/lib/agent/selection-store";
+import {
+	type BrowserVisualDraft,
+	takePendingBrowserVisualDrafts,
+} from "@/lib/agent/visual-context-store";
 import { zenScopeId, zenStore } from "@/lib/agent/zen-store";
 import { broadcastSafe } from "@/lib/core/tauri-events";
 import {
@@ -27,6 +34,11 @@ export const AGENT_COMPOSER_INPUT_ATTR = "data-agent-composer-input";
 const FOCUS_TIMEOUT_MS = 3000;
 
 export const FEATURE_COMPOSER_INPUT_EVENT = "agent:feature-composer-input";
+
+export type FeatureComposerInput = {
+	selections: SelectionContext[];
+	browserVisualDrafts?: BrowserVisualDraft[];
+};
 
 function visibleComposerInput(scopeId: string | null): HTMLElement | null {
 	const nodes = document.querySelectorAll<HTMLElement>(
@@ -99,7 +111,13 @@ export function presentAgentComposer(options?: ComposerFocusOptions): void {
 				const selections = options?.recipient
 					? selectionsForRecipient(options.recipient)
 					: [];
-				broadcastSafe(FEATURE_COMPOSER_INPUT_EVENT, { selections });
+				const browserVisualDrafts = options?.recipient
+					? takePendingBrowserVisualDrafts(options.recipient)
+					: [];
+				broadcastSafe(FEATURE_COMPOSER_INPUT_EVENT, {
+					selections,
+					browserVisualDrafts,
+				} satisfies FeatureComposerInput);
 				for (const selection of selections) removeSelection(selection.id);
 				return;
 			}

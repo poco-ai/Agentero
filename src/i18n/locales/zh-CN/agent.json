@@ -117,6 +117,8 @@
 		"selectionChipWithLines": "{{title}} 第{{from}}–{{to}}行",
 		"referencePaperRoot": "论文库",
 		"visualAnnotation": "视觉批注",
+		"browserAnnotation": "网页批注",
+		"browserAnnotationPreviewAlt": "网页批注预览",
 		"visualAnnotationPage": "第{{page}}页",
 		"visualAnnotationsTitle": "视觉批注（{{count}}）",
 		"visualAnnotationOpen": "查看裁剪图与批注",

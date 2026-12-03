@@ -31,11 +31,14 @@ export function SentAnnotationChip({
 }) {
 	const { t } = useTranslation("agent");
 	const [open, setOpen] = useState(false);
-	const label =
-		(snapshot.quote || snapshot.comment)?.replace(/\s+/g, " ").trim() ||
-		(snapshot.page
-			? t("composer.visualAnnotationPage", { page: snapshot.page })
-			: t("transcript.annotationLabel", { n: snapshot.n }));
+	const label = snapshot.browserSource
+		? snapshot.browserSource.title ||
+			snapshot.browserSource.url ||
+			t("composer.browserAnnotation")
+		: (snapshot.quote || snapshot.comment)?.replace(/\s+/g, " ").trim() ||
+			(snapshot.page
+				? t("composer.visualAnnotationPage", { page: snapshot.page })
+				: t("transcript.annotationLabel", { n: snapshot.n }));
 	const visual = snapshot.kind === "visual";
 	const buildLog = selection?.surface === "build-log";
 	const Icon = buildLog ? TriangleAlert : visual ? ImageIcon : QuoteIcon;
@@ -51,6 +54,11 @@ export function SentAnnotationChip({
 					type="button"
 					data-composer-chip={visual ? "visual" : "selection"}
 					data-annotation-snapshot={snapshot.n}
+					aria-label={
+						snapshot.browserSource
+							? `${t("composer.browserAnnotation")} · ${label} · ${snapshot.browserSource.url}`
+							: undefined
+					}
 					className={REFERENCE_CHIP_CLASS}
 					onFocus={() => setOpen(true)}
 					onBlur={() => setOpen(false)}
@@ -78,9 +86,13 @@ export function SentAnnotationChip({
 				{image?.data ? (
 					<img
 						src={`data:${image.mimeType || "image/png"};base64,${image.data}`}
-						alt={t("composer.visualAnnotationPreviewAlt", {
-							page: snapshot.page,
-						})}
+						alt={
+							snapshot.browserSource
+								? t("composer.browserAnnotationPreviewAlt")
+								: t("composer.visualAnnotationPreviewAlt", {
+										page: snapshot.page,
+									})
+						}
 						className="mb-2 max-h-48 w-full rounded-md object-contain"
 					/>
 				) : null}
