@@ -74,7 +74,6 @@ import {
 	DropdownMenuSeparator,
 	DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { Spinner } from "@/components/ui/spinner";
 import {
 	Tooltip,
 	TooltipContent,
@@ -1716,12 +1715,6 @@ export function AgentHistorySidebar({ active }: { active: boolean }) {
 																<span className="min-w-0 truncate">
 																	{vaultDisplayName(vp)}
 																</span>
-																{isCurrent && vaultList.length > 1 ? (
-																	<span className="size-1.5 shrink-0 rounded-full bg-brand" />
-																) : null}
-																{isLoading ? (
-																	<Spinner className="ml-auto size-3 shrink-0" />
-																) : null}
 															</button>
 															<div className="flex items-center gap-0.5 opacity-0 transition-opacity duration-100 group-hover:opacity-100">
 																<button
