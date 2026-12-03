@@ -429,7 +429,7 @@ function SidebarSessionRowView({
 						<GitFork className="size-2.5 shrink-0 text-muted-foreground/65" />
 					) : null}
 					{showVaultSubtitle && row.vaultPath ? (
-						<span className="max-w-16 shrink-0 truncate rounded-full bg-foreground/[0.055] px-1.5 py-0.5 text-[10px] text-muted-foreground">
+						<span className="max-w-16 shrink-0 truncate rounded-full bg-foreground/[0.055] px-1.5 py-0.5 text-[10px] text-muted-foreground transition-opacity duration-100 group-hover/row:opacity-0 group-focus-within/row:opacity-0">
 							{vaultDisplayName(row.vaultPath)}
 						</span>
 					) : null}
