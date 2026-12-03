@@ -17,7 +17,7 @@ use crate::features::agent::session::handlers::TurnRegistry;
 use agent_client_protocol::v1::schema::{SessionConfigOption, SessionId};
 use agent_client_protocol::{v1::ConnectionTo, Agent};
 use std::collections::{HashMap, HashSet};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use tokio::sync::{watch, Notify};
@@ -155,109 +155,8 @@ impl<T> SlotMap<T> {
     }
 }
 
-const UNPROMPTED_SESSION_CAP: usize = 2000;
-
-/// Warm `session/new` ids that have not had a user prompt delivered.
-/// History listing skips them. The file survives restart so an agent that
-/// cannot `session/delete` does not show the empty thread again.
-/// Session ids persisted across restarts so `session/list` can skip them.
-struct PersistedSessionIds {
-    ids: Mutex<Vec<String>>,
-    path: PathBuf,
-}
-
-fn unprompted_sessions_path() -> PathBuf {
-    crate::core::paths::agentero_data_dir().join("unprompted-acp-sessions.json")
-}
-
-fn dismissed_sessions_path() -> PathBuf {
-    crate::core::paths::agentero_data_dir().join("dismissed-acp-sessions.json")
-}
-
-fn read_unprompted_ids(path: &Path) -> Vec<String> {
-    let Ok(text) = std::fs::read_to_string(path) else {
-        return Vec::new();
-    };
-    let Ok(ids) = serde_json::from_str::<Vec<String>>(&text) else {
-        return Vec::new();
-    };
-    let mut out = Vec::new();
-    for id in ids {
-        let id = id.trim().to_string();
-        if id.is_empty() || out.iter().any(|existing| existing == &id) {
-            continue;
-        }
-        out.push(id);
-    }
-    if out.len() > UNPROMPTED_SESSION_CAP {
-        let overflow = out.len() - UNPROMPTED_SESSION_CAP;
-        out.drain(0..overflow);
-    }
-    out
-}
-
-impl PersistedSessionIds {
-    fn open(path: PathBuf) -> Self {
-        let ids = read_unprompted_ids(&path);
-        Self {
-            ids: Mutex::new(ids),
-            path,
-        }
-    }
-
-    fn persist(&self, ids: &[String]) {
-        if let Some(parent) = self.path.parent() {
-            let _ = std::fs::create_dir_all(parent);
-        }
-        if let Ok(body) = serde_json::to_vec(ids) {
-            let _ = std::fs::write(&self.path, body);
-        }
-    }
-
-    fn track(&self, session_id: &str) {
-        let session_id = session_id.trim();
-        if session_id.is_empty() {
-            return;
-        }
-        let Ok(mut ids) = self.ids.lock() else {
-            return;
-        };
-        if ids.iter().any(|id| id == session_id) {
-            return;
-        }
-        ids.push(session_id.to_string());
-        if ids.len() > UNPROMPTED_SESSION_CAP {
-            let overflow = ids.len() - UNPROMPTED_SESSION_CAP;
-            ids.drain(0..overflow);
-        }
-        self.persist(&ids);
-    }
-
-    fn forget(&self, session_id: &str) {
-        let Ok(mut ids) = self.ids.lock() else {
-            return;
-        };
-        let before = ids.len();
-        ids.retain(|id| id != session_id);
-        if ids.len() != before {
-            self.persist(&ids);
-        }
-    }
-
-    fn contains(&self, session_id: &str) -> bool {
-        self.ids
-            .lock()
-            .map(|ids| ids.iter().any(|id| id == session_id))
-            .unwrap_or(false)
-    }
-
-    fn snapshot(&self) -> HashSet<String> {
-        self.ids
-            .lock()
-            .map(|ids| ids.iter().cloned().collect())
-            .unwrap_or_default()
-    }
-}
+/// The two persisted hidden-session sets: see `session/visibility.rs`.
+use crate::features::agent::session::visibility::SessionVisibility;
 
 /// Registry of pooled warm connections (at most one per agent).
 pub struct AgentWarmPool {
@@ -265,10 +164,7 @@ pub struct AgentWarmPool {
     tasks: Mutex<HashMap<Uuid, WarmState>>,
     closed: AtomicBool,
     changed: Notify,
-    unprompted: PersistedSessionIds,
-    /// Sessions the user removed from history. Filtered out of `session/list`
-    /// even when the agent cannot `session/delete`.
-    dismissed: PersistedSessionIds,
+    visibility: SessionVisibility,
 }
 
 enum TakeState {
@@ -307,32 +203,31 @@ impl AgentWarmPool {
             tasks: Mutex::new(HashMap::new()),
             closed: AtomicBool::new(false),
             changed: Notify::new(),
-            unprompted: PersistedSessionIds::open(unprompted_sessions_path()),
-            dismissed: PersistedSessionIds::open(dismissed_sessions_path()),
+            visibility: SessionVisibility::open_default(),
         }
     }
 
     /// Hide a warm session until a user prompt is delivered on it.
     pub(crate) fn track_unprompted(&self, session_id: &str) {
-        self.unprompted.track(session_id);
+        self.visibility.track_unprompted(session_id);
     }
 
     /// The session received a prompt, or `session/delete` removed it.
     pub(crate) fn forget_unprompted(&self, session_id: &str) {
-        self.unprompted.forget(session_id);
+        self.visibility.forget_unprompted(session_id);
     }
 
     pub(crate) fn unprompted_ids(&self) -> HashSet<String> {
-        self.unprompted.snapshot()
+        self.visibility.unprompted_ids()
     }
 
     /// Hide `session_id` from later `session/list` results.
     pub(crate) fn dismiss_session(&self, session_id: &str) {
-        self.dismissed.track(session_id);
+        self.visibility.dismiss_session(session_id);
     }
 
     pub(crate) fn dismissed_ids(&self) -> HashSet<String> {
-        self.dismissed.snapshot()
+        self.visibility.dismissed_ids()
     }
 
     /// Stop an idle warm slot bound to a session the user just deleted.
@@ -540,7 +435,10 @@ impl AgentWarmPool {
     /// Return a slot after a finished turn; a dead or displaced connection is
     /// torn down instead of pooled again.
     pub(crate) fn release(&self, slot: PooledSlot) {
-        if self.dismissed.contains(&slot.acp_session_id.to_string()) {
+        if self
+            .visibility
+            .contains_dismissed(&slot.acp_session_id.to_string())
+        {
             slot.stop();
             return;
         }
@@ -795,26 +693,5 @@ mod slot_map_tests {
             })
             .await
             .unwrap();
-    }
-
-    #[test]
-    fn unprompted_ids_persist_until_forgotten() {
-        let path = std::env::temp_dir().join(format!(
-            "agentero-unprompted-{}-{}.json",
-            std::process::id(),
-            uuid::Uuid::new_v4()
-        ));
-        let store = super::PersistedSessionIds::open(path.clone());
-        store.track("warm-1");
-        store.track("warm-1");
-        store.track("warm-2");
-        let reloaded = super::PersistedSessionIds::open(path.clone());
-        assert!(reloaded.snapshot().contains("warm-1"));
-        assert!(reloaded.snapshot().contains("warm-2"));
-        reloaded.forget("warm-1");
-        let again = super::PersistedSessionIds::open(path.clone());
-        assert!(!again.snapshot().contains("warm-1"));
-        assert!(again.snapshot().contains("warm-2"));
-        let _ = std::fs::remove_file(path);
     }
 }
