@@ -16,29 +16,16 @@ pub async fn webview_fetch_publisher_pdf(
     app: AppHandle,
     target_url: String,
 ) -> Result<Vec<u8>, String> {
-    fetch_publisher_pdf(app, target_url, false, 25, false).await
+    fetch_publisher_pdf(app, target_url, 25, false).await
 }
 
 /// Head-only probe: confirms the publisher serves a `%PDF` body without
-/// downloading the whole file. Used for CARSI session verification and campus
-/// access detection.
+/// downloading the whole file. Used for CARSI session verification.
 pub async fn webview_probe_publisher_pdf(
     app: AppHandle,
     target_url: String,
 ) -> Result<usize, String> {
-    fetch_publisher_pdf(app, target_url, false, 15, true)
-        .await
-        .map(|bytes| bytes.len())
-}
-
-/// [`webview_probe_publisher_pdf`] with an incognito profile and a timeout.
-pub async fn webview_probe_publisher_pdf_with_options(
-    app: AppHandle,
-    target_url: String,
-    incognito: bool,
-    timeout_secs: u64,
-) -> Result<usize, String> {
-    fetch_publisher_pdf(app, target_url, incognito, timeout_secs, true)
+    fetch_publisher_pdf(app, target_url, 15, true)
         .await
         .map(|bytes| bytes.len())
 }
@@ -46,7 +33,6 @@ pub async fn webview_probe_publisher_pdf_with_options(
 async fn fetch_publisher_pdf(
     app: AppHandle,
     target_url: String,
-    incognito: bool,
     timeout_secs: u64,
     probe: bool,
 ) -> Result<Vec<u8>, String> {
@@ -272,14 +258,10 @@ async fn fetch_publisher_pdf(
 "#;
     let eval_script = if probe { probe_script } else { download_script };
 
-    let mut builder = WebviewWindowBuilder::new(&app, &label, WebviewUrl::External(nav_url))
+    let builder = WebviewWindowBuilder::new(&app, &label, WebviewUrl::External(nav_url))
         .title("CARSI PDF Fetch")
         .inner_size(900.0, 700.0)
         .visible(false);
-    #[cfg(not(any(target_os = "ios", target_os = "android")))]
-    if incognito {
-        builder = builder.incognito(true);
-    }
     let build_res = builder
         .on_download(move |_webview, event| match event {
             DownloadEvent::Requested { destination, .. } => {

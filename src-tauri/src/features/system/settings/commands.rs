@@ -6,7 +6,6 @@
 //! at app assembly, so this feature imports no other domain.
 
 use super::openreview_account;
-use super::publisher_fetch::webview_probe_publisher_pdf_with_options;
 use crate::core::error::{map_err, ApiResult};
 use crate::features::system::settings::{AppSettings, AppSettingsStore, SettingsGetResult};
 use agentero_core::features::paper::import::institution_proxy::{
@@ -859,80 +858,6 @@ pub async fn institution_proxy_probe(
             e,
         )),
     }
-}
-
-/// Direct-access probe result for a single academic publisher (`ieee`/`acm`).
-#[derive(Debug, Clone, serde::Serialize, specta::Type)]
-#[serde(rename_all = "camelCase")]
-pub struct PublisherAccessProbe {
-    pub publisher: String,
-    pub direct_ok: bool,
-    pub status: String,
-    pub detail: String,
-}
-
-/// Combined direct campus-network access detection for IEEE Xplore and ACM DL.
-#[derive(Debug, Clone, serde::Serialize, specta::Type)]
-#[serde(rename_all = "camelCase")]
-pub struct InstitutionAccessDetectResult {
-    pub ieee: PublisherAccessProbe,
-    pub acm: PublisherAccessProbe,
-    pub needs_gateway: bool,
-}
-
-fn classify_direct_probe(publisher: &str, res: Result<usize, String>) -> PublisherAccessProbe {
-    match res {
-        Ok(bytes) => PublisherAccessProbe {
-            publisher: publisher.to_string(),
-            direct_ok: true,
-            status: "ok".to_string(),
-            detail: format!("ok ({bytes} bytes)"),
-        },
-        Err(e) if e.contains("authentication required") || e.contains("not a PDF") => {
-            PublisherAccessProbe {
-                publisher: publisher.to_string(),
-                direct_ok: false,
-                status: "auth_required".to_string(),
-                detail: e,
-            }
-        }
-        Err(e) => PublisherAccessProbe {
-            publisher: publisher.to_string(),
-            direct_ok: false,
-            status: "error".to_string(),
-            detail: e,
-        },
-    }
-}
-
-/// Probe IEEE Xplore and the ACM Digital Library in isolated incognito browser
-/// sessions (without saved CARSI cookies) to learn whether the current network
-/// already has direct subscription access or needs an institutional login.
-#[tauri::command]
-#[specta::specta]
-pub async fn institution_access_detect(app: AppHandle) -> ApiResult<InstitutionAccessDetectResult> {
-    let ieee_res = webview_probe_publisher_pdf_with_options(
-        app.clone(),
-        "https://ieeexplore.ieee.org/stamp/stamp.jsp?tp=&arnumber=7194613".to_string(),
-        true,
-        15,
-    )
-    .await;
-    let acm_res = webview_probe_publisher_pdf_with_options(
-        app,
-        "https://dl.acm.org/doi/pdf/10.1145/2786805.2786814?download=true".to_string(),
-        true,
-        15,
-    )
-    .await;
-    let ieee = classify_direct_probe("ieee", ieee_res);
-    let acm = classify_direct_probe("acm", acm_res);
-    let needs_gateway = !(ieee.direct_ok && acm.direct_ok);
-    ApiResult::ok(InstitutionAccessDetectResult {
-        ieee,
-        acm,
-        needs_gateway,
-    })
 }
 
 /// Probe the configured EasyScholar key by querying a stable journal.

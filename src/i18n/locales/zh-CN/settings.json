@@ -242,12 +242,6 @@
 				"pku": "北京大学"
 			},
 			"typeCarsi": "CARSI（出版社单点登录）",
-			"detectLabel": "校园访问检测",
-			"detectHint": "不需要登录：用当前网络探测 IEEE Xplore 与 ACM DL，判断是否已有直连权限。",
-			"detectAction": "检测",
-			"detectDirectOk": "当前网络可直接访问，无需登录。",
-			"detectNeedsGateway": "当前网络至少有一家出版社需要通过 CARSI 登录。",
-			"detectFailed": "校园访问检测失败",
 			"carsiSaved": "已保存会话",
 			"carsiPresets": {
 				"carsiAcm": "ACM Digital Library",
@@ -257,8 +251,7 @@
 			},
 			"carsiIntro": "CARSI 用学校账号登录出版社。每家出版社各自保存会话，登录过哪家才能下载哪家的 PDF；同一个学校账号，分别登录一次即可。",
 			"carsiNotSaved": "未登录",
-			"carsiRelogin": "重新登录",
-			"carsiDirect": "直连可用"
+			"carsiRelogin": "重新登录"
 		},
 		"openreviewAuth": {
 			"label": "OpenReview",

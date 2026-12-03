@@ -243,12 +243,6 @@
 				"pku": "Peking University"
 			},
 			"typeCarsi": "CARSI (publisher SSO)",
-			"detectLabel": "Campus access check",
-			"detectHint": "No sign-in needed: probes IEEE Xplore and ACM DL to see whether this network has direct access.",
-			"detectAction": "Check access",
-			"detectDirectOk": "Direct access works on this network; no sign-in needed.",
-			"detectNeedsGateway": "At least one publisher needs a CARSI sign-in on this network.",
-			"detectFailed": "Campus access check failed",
 			"carsiSaved": "Session saved",
 			"carsiPresets": {
 				"carsiAcm": "ACM Digital Library",
@@ -258,8 +252,7 @@
 			},
 			"carsiIntro": "CARSI signs you in to each publisher with your campus account. Every publisher keeps its own session, so sign in once per publisher you download from.",
 			"carsiNotSaved": "Not signed in",
-			"carsiRelogin": "Sign in again",
-			"carsiDirect": "Direct access"
+			"carsiRelogin": "Sign in again"
 		},
 		"openreviewAuth": {
 			"label": "OpenReview",

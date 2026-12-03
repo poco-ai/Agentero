@@ -43,12 +43,6 @@ export const commands = {
 	/**  Verify access to the preset's campus page or the default publisher PDF. */
 	institutionProxyProbe: (prefixOverride: string | null) => __TAURI_INVOKE<ApiResult<InstitutionProxyProbe>>("institution_proxy_probe", { prefixOverride }),
 	/**
-	 *  Probe IEEE Xplore and the ACM Digital Library in isolated incognito browser
-	 *  sessions (without saved CARSI cookies) to learn whether the current network
-	 *  already has direct subscription access or needs an institutional login.
-	 */
-	institutionAccessDetect: () => __TAURI_INVOKE<ApiResult<InstitutionAccessDetectResult>>("institution_access_detect"),
-	/**
 	 *  Built-in institution gateway presets for the settings quick-fill menu.
 	 *  The registry lives in `agentero-core/.../institution_proxy/presets.json`;
 	 *  exposing it here keeps the UI free of a duplicated address list.
@@ -3996,13 +3990,6 @@ export type ImportedReadingRecord = {
 	excerpt: boolean,
 };
 
-/**  Combined direct campus-network access detection for IEEE Xplore and ACM DL. */
-export type InstitutionAccessDetectResult = {
-	ieee: PublisherAccessProbe,
-	acm: PublisherAccessProbe,
-	needsGateway: boolean,
-};
-
 export type InstitutionProxyPreset = {
 	id: string,
 	prefix: string,
@@ -5617,14 +5604,6 @@ export type PropertyOption_Serialize = {
 	id: string,
 	name: string,
 	color?: string | null,
-};
-
-/**  Direct-access probe result for a single academic publisher (`ieee`/`acm`). */
-export type PublisherAccessProbe = {
-	publisher: string,
-	directOk: boolean,
-	status: string,
-	detail: string,
 };
 
 export type PwcImportArgs = {
