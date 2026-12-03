@@ -536,8 +536,9 @@
 	--destructive: oklch(0.577 0.245 27.325);
 	--success: oklch(0.58 0.14 158);
 	--warning: oklch(0.6 0.15 68);
-	--border: oklch(0.905 0.008 260);
-	--input: oklch(0.905 0.008 260);
+	/* Hairlines clear the near-white canvas without becoming ink lines. */
+	--border: oklch(0.87 0.008 260);
+	--input: oklch(0.87 0.008 260);
 	--ring: oklch(0.62 0.02 260);
 	--chart-1: oklch(0.87 0.01 260);
 	--chart-2: oklch(0.556 0.014 260);
@@ -552,10 +553,14 @@
 	--sidebar-primary-foreground: oklch(0.99 0.001 260);
 	--sidebar-accent: oklch(0.935 0.01 260);
 	--sidebar-accent-foreground: oklch(0.25 0.012 260);
-	--sidebar-border: oklch(0.9 0.008 260);
+	--sidebar-border: oklch(0.865 0.008 260);
 	--sidebar-ring: oklch(0.62 0.02 260);
 	--brand: oklch(0.623 0.214 259.815);
 	--highlight: oklch(0.852 0.199 91.936);
+	/* User messages need one material step over the canvas: at muted (0.962)
+	   the bubble dissolves into the near-white page. */
+	--bubble-user-bg: oklch(0.925 0.006 260);
+	--bubble-user-border: oklch(0.87 0.008 260);
 }
 
 .dark {
@@ -596,6 +601,8 @@
 	--sidebar-ring: oklch(0.58 0.02 260);
 	--brand: oklch(0.707 0.165 254.624);
 	--highlight: oklch(0.852 0.199 91.936);
+	--bubble-user-bg: oklch(0.255 0.008 260);
+	--bubble-user-border: oklch(0.98 0.004 260 / 12%);
 	--agentero-shadow-raised:
 		0 1px 2px oklch(0 0 0 / 0.4), 0 2px 6px -1px oklch(0 0 0 / 0.35);
 	--agentero-shadow-overlay:
