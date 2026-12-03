@@ -363,7 +363,11 @@ export function WikiLinkSuggestion({
 						);
 						if (resolved?.targetPath) {
 							pathHint = resolved.targetPath;
-							paperAbs = paperAbsFromWikiTarget(vaultPath, resolved.targetPath);
+							paperAbs = paperAbsFromWikiTarget(
+								vaultPath,
+								resolved.targetPath,
+								vaultStore.getState().paperFolders,
+							);
 						}
 					}
 					if (!paperAbs) {

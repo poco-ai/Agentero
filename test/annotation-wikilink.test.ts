@@ -7,6 +7,7 @@ import { WikiLinkPlugin } from "@/components/editor/plugins/wikilink-plugin";
 import {
 	annotationWikilinkAlias,
 	annotationWikilinkMarkdown,
+	paperAbsFromWikiTarget,
 	truncateAnnotationPreview,
 	wikiTargetForPaper,
 } from "@/lib/pdf/annotation-ref";
@@ -214,6 +215,47 @@ describe("annotation wikilink parse", () => {
 		expect(
 			wikiTargetForPaper("/v/papers/foo/paper.pdf", "papers/foo/paper.pdf"),
 		).toBe("papers/foo/paper.pdf");
+	});
+
+	it("derives the paper folder from any document inside it", () => {
+		const vault = "/vault";
+		const folders = ["/vault/papers/foo", "/vault/papers/writing/Ageval-1202"];
+		for (const target of [
+			"papers/foo/NOTES.md",
+			"papers/foo/NOTES",
+			"papers/foo/PAPER.md",
+			"papers/foo/draft.md",
+			"papers/foo/paper.pdf",
+			"papers/foo/marks/ab_c.json",
+		]) {
+			expect(paperAbsFromWikiTarget(vault, target)).toBe("/vault/papers/foo");
+		}
+		// A PDF keeps its own directory: layout sidecars are read per PDF.
+		expect(
+			paperAbsFromWikiTarget(vault, "papers/foo/attachments/supp.pdf"),
+		).toBe("/vault/papers/foo/attachments");
+		// Nested notes need the authoritative folder list; the filename heuristic
+		// alone would claim the innermost directory.
+		expect(
+			paperAbsFromWikiTarget(vault, "papers/foo/drafts/2026/draft.md", folders),
+		).toBe("/vault/papers/foo");
+		expect(
+			paperAbsFromWikiTarget(
+				vault,
+				"papers/writing/Ageval-1202/draft.md",
+				folders,
+			),
+		).toBe("/vault/papers/writing/Ageval-1202");
+		expect(paperAbsFromWikiTarget(vault, "papers/foo", folders)).toBe(
+			"/vault/papers/foo",
+		);
+		expect(paperAbsFromWikiTarget("C:\\vault", "papers\\foo\\draft.md")).toBe(
+			"C:\\vault\\papers\\foo",
+		);
+		// A note outside any paper folder owns no marks; do not invent a paper.
+		expect(paperAbsFromWikiTarget(vault, "notes/reading.md", folders)).toBe(
+			"/vault/notes/reading.md",
+		);
 	});
 
 	it("completion grammar treats @ as annotation mode", () => {

@@ -35,6 +35,7 @@ import {
 } from "@/lib/pdf/outline-location";
 import { ANNOTATIONS_JSON, MARKS_FOLDER } from "@/lib/pdf/selection/marks-io";
 import { joinVaultPath } from "@/lib/vault";
+import { vaultStore } from "@/lib/vault/store";
 import { subscribeWikiEmbedTarget } from "@/lib/wiki/embed-refresh";
 
 const ANNOTATION_REF_CACHE_LIMIT = 64;
@@ -75,7 +76,11 @@ function loadAnnotationState(
 	targetPath: string,
 	annotationId: string,
 ): Promise<AnnotationLoadState> {
-	const paperAbs = paperAbsFromWikiTarget(vaultPath, targetPath);
+	const paperAbs = paperAbsFromWikiTarget(
+		vaultPath,
+		targetPath,
+		vaultStore.getState().paperFolders,
+	);
 	return annotationCache.load(key, () =>
 		lookupAnnotationRef(paperAbs, annotationId, { includeImage: true }).then(
 			(ref): AnnotationLoadState =>
@@ -93,7 +98,11 @@ export function annotationEmbedWatchPaths(
 	targetPath: string,
 	annotationId: string,
 ): string[] {
-	const paperAbs = paperAbsFromWikiTarget(vaultPath, targetPath);
+	const paperAbs = paperAbsFromWikiTarget(
+		vaultPath,
+		targetPath,
+		vaultStore.getState().paperFolders,
+	);
 	if (!paperAbs || !annotationId) return [];
 	return [
 		joinVaultPath(joinVaultPath(paperAbs, MARKS_FOLDER), ANNOTATIONS_JSON),
@@ -164,7 +173,12 @@ export const WikiAnnotationEmbed = memo(function WikiAnnotationEmbed({
 				(load.state.kind === "ready" ? load.state : { kind: "loading" }));
 
 	const paperAbs = useMemo(
-		() => paperAbsFromWikiTarget(vaultPath, targetPath),
+		() =>
+			paperAbsFromWikiTarget(
+				vaultPath,
+				targetPath,
+				vaultStore.getState().paperFolders,
+			),
 		[vaultPath, targetPath],
 	);
 

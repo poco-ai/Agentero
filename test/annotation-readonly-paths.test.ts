@@ -70,6 +70,7 @@ import {
 import {
 	listPaperAnnotationSummaries,
 	lookupAnnotationRef,
+	paperAbsFromWikiTarget,
 } from "@/lib/pdf/annotation-ref";
 import {
 	loadAnnotationItems,
@@ -162,4 +163,34 @@ it("lists and looks up annotations for completion without any vault write", asyn
 	});
 	expect(mocks.writes).toEqual([]);
 	expect(mocks.save).not.toHaveBeenCalled();
+});
+
+it("finds both mark sources from a bare @id in any note of the paper", async () => {
+	mocks.files.set(
+		`${marks}/annotations.json`,
+		JSON.stringify([highlightItem("h1")]),
+	);
+	mocks.files.set(`${marks}/v1.json`, JSON.stringify(visualMark("v1")));
+
+	// `[[@id]]` resolves to the note being edited; every document inside the
+	// paper folder must reach the same marks/, not just NOTES.md.
+	for (const target of [
+		"papers/p/NOTES.md",
+		"papers/p/PAPER.md",
+		"papers/p/draft.md",
+		"papers/p/drafts/2026/draft.md",
+		"papers/p/paper.pdf",
+	]) {
+		const paperAbs = paperAbsFromWikiTarget("/vault", target, [paper]);
+		expect(paperAbs).toBe(paper);
+		expect(await lookupAnnotationRef(paperAbs, "h1")).toMatchObject({
+			kind: "highlight",
+			id: "h1",
+		});
+		expect(await lookupAnnotationRef(paperAbs, "v1")).toMatchObject({
+			kind: "visual",
+			id: "v1",
+		});
+	}
+	expect(mocks.writes).toEqual([]);
 });
