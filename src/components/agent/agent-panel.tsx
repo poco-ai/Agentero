@@ -282,6 +282,10 @@ export const AgentPanel = memo(function AgentPanel({
 		labelForPath,
 		removeContextPath,
 		selectedSkills,
+		plazaMentionEntries,
+		recentMentionPaths,
+		skills,
+		slashCommands,
 		showMentionMenu,
 		mentionBrowseRoot,
 		mentionOptions,
@@ -664,6 +668,10 @@ export const AgentPanel = memo(function AgentPanel({
 									onRemoveContextPath={removeContextPath}
 									selectedSkills={selectedSkills}
 									onRemoveSkill={removeSkill}
+									skills={skills}
+									plazaMentionEntries={plazaMentionEntries}
+									recentMentionPaths={recentMentionPaths}
+									slashCommands={slashCommands}
 									showMentionMenu={showMentionMenu}
 									mentionBrowseRoot={mentionBrowseRoot}
 									mentionOptions={mentionOptions}

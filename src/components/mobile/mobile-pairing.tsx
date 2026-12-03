@@ -137,7 +137,7 @@ export function MobilePairing({
 	}, [initialOffer]);
 
 	return (
-		<div className="mobile-shell flex h-dvh min-h-0 w-full select-none flex-col overflow-hidden bg-background px-5 pt-[max(2rem,env(safe-area-inset-top))] pb-8 sm:px-8 md:mx-auto md:max-w-md">
+		<div className="flex h-full min-h-0 w-full select-none flex-col overflow-hidden bg-background px-5 pt-[max(2rem,var(--mobile-safe-top))] pb-[max(2rem,var(--mobile-safe-bottom))] sm:px-8 md:mx-auto md:max-w-md">
 			<div className="flex flex-1 flex-col items-center justify-center">
 				<img src={agenteroLogo} alt="Agentero" className="size-28" />
 				<h1 className="mt-6 font-semibold text-2xl">{t("connect.title")}</h1>
@@ -304,7 +304,7 @@ function MobileQrScanner({
 
 	return (
 		<div
-			className="fixed inset-0 z-50 flex flex-col bg-background px-5 pt-[max(1.5rem,env(safe-area-inset-top))] pb-[max(1.5rem,env(safe-area-inset-bottom))]"
+			className="fixed inset-0 z-50 flex flex-col bg-background pt-[max(1.5rem,var(--mobile-safe-top))] pr-[max(1.25rem,var(--mobile-safe-right))] pb-[max(1.5rem,var(--mobile-safe-bottom))] pl-[max(1.25rem,var(--mobile-safe-left))]"
 			role="dialog"
 			aria-modal="true"
 			aria-label={t("connect.camera")}

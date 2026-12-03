@@ -1,4 +1,4 @@
-import { ComposerAttachImageButton } from "@/components/agent/composer/composer-attachments";
+import type { ReactNode } from "react";
 import {
 	Context,
 	ContextContent,
@@ -6,14 +6,14 @@ import {
 	ContextTrigger,
 } from "@/components/agent/elements/context";
 
-/** Renders inside `PromptInputTools`; the attach-image button needs the PromptInput attachment context. */
+/** Renders inside `PromptInputTools`; the add button needs the PromptInput attachment context. */
 export function ComposerToolbar({
+	addButton,
 	compact = false,
-	switching,
 	activeUsage,
 }: {
+	addButton: ReactNode;
 	compact?: boolean;
-	switching: boolean;
 	activeUsage: { used: number; size: number } | null;
 }) {
 	return (
@@ -26,7 +26,7 @@ export function ComposerToolbar({
 					</ContextContent>
 				</Context>
 			) : null}
-			{compact ? null : <ComposerAttachImageButton disabled={switching} />}
+			{addButton}
 		</>
 	);
 }

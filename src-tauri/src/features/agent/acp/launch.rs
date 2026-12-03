@@ -4,7 +4,62 @@ use crate::{core::process::windows_shell_path, features::agent::models::AgentTem
 use std::{
     collections::HashMap,
     path::{Path, PathBuf},
+    sync::OnceLock,
 };
+
+/// Executable that owns each local agent's process tree (see
+/// [`wrap_launch_command`]). Resolved once at startup; `None` keeps the plain
+/// SDK launch, which is all non-Windows hosts need.
+static PROCESS_WRAPPER: OnceLock<Option<PathBuf>> = OnceLock::new();
+
+/// Record the ACP process-tree wrapper for this process. Windows-only: other
+/// hosts get `None` from the resolver, so launches stay untouched.
+pub(crate) fn init_process_wrapper<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
+    let wrapper = crate::features::cli_install::acp_wrap_exe(app);
+    match &wrapper {
+        Some(path) => log::info!(
+            target: "agentero::agent",
+            "ACP process-tree wrapper: {}",
+            path.display()
+        ),
+        None => log::debug!(
+            target: "agentero::agent",
+            "ACP process-tree wrapper unavailable; agents start unguarded"
+        ),
+    }
+    let _ = PROCESS_WRAPPER.set(wrapper);
+}
+
+fn process_wrapper() -> Option<&'static Path> {
+    PROCESS_WRAPPER.get().and_then(|wrapper| wrapper.as_deref())
+}
+
+/// Run the agent through `agentero --acp-wrap -- …`.
+///
+/// The SDK terminates only the process it spawned. With a launcher in between
+/// (an npm `.cmd` shim, or the `cmd` cwd wrapper below) the real agent is a
+/// grandchild that outlives the connection. The wrapper puts the agent in a
+/// kill-on-close Job Object, so closing its handle — connection teardown, app
+/// exit, or the wrapper process dying with the desktop — kills the tree.
+#[cfg(any(windows, test))]
+pub(super) fn wrap_launch_command(
+    wrapper: Option<&Path>,
+    command: PathBuf,
+    args: Vec<String>,
+) -> (PathBuf, Vec<String>) {
+    let Some(wrapper) = wrapper else {
+        return (command, args);
+    };
+    // The wrapper hands this to CreateProcess; `cmd`-based shims reject the
+    // extended-length prefix, so pass the plain drive path.
+    let mut argv = vec![
+        "--acp-wrap".to_string(),
+        "--".to_string(),
+        windows_shell_path(&command).to_string_lossy().into_owned(),
+    ];
+    argv.extend(args);
+    (wrapper.to_path_buf(), argv)
+}
 
 #[cfg(not(windows))]
 pub(super) fn wrap_local_command_with_cwd(
@@ -105,8 +160,18 @@ pub(super) fn windows_launch_command(
     )
 }
 
+/// Windows launch policy: apply the `cmd` cwd wrapper when the template needs
+/// it, then hand the whole thing to the process-tree wrapper.
 #[cfg(windows)]
-pub(super) use windows_launch_command as local_launch_command;
+pub(super) fn local_launch_command(
+    desc: &AgentDescriptor,
+    command: PathBuf,
+    env: &mut HashMap<String, String>,
+    cwd: Option<&Path>,
+) -> (PathBuf, Vec<String>) {
+    let (command, args) = windows_launch_command(desc, command, env, cwd);
+    wrap_launch_command(process_wrapper(), command, args)
+}
 
 /// Unix launches change cwd before exec (#570): Finder-launched apps inherit
 /// `/`, and `dsh --profile acp` treats the invoking directory as its default

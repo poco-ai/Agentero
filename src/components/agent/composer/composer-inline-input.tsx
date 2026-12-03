@@ -54,6 +54,8 @@ export type ComposerInlineInputHandle = {
 	insertAtCursor: (token: string, atEnd?: boolean) => void;
 	/** Return the underlying contenteditable element. */
 	getEditorElement: () => HTMLElement | null;
+	/** Focus the field and put the caret after the last chip / character. */
+	focusAtEnd: () => void;
 	/**
 	 * Serialized caret from the last time the selection was inside the field.
 	 * Survives focus moving to the PDF or note that triggered Add to chat.
@@ -242,6 +244,13 @@ export const ComposerInlineInput = forwardRef<
 			() => ({
 				getEditorElement: () => editorRef.current,
 				getCaretOffset: () => caretOffsetRef.current,
+				focusAtEnd: () => {
+					const root = editorRef.current;
+					if (!root) return;
+					root.focus({ preventScroll: true });
+					placeCaretAtEnd(root);
+					scrollEditorToBottom();
+				},
 				setPendingCaret: (offset: number, nextValue: string) => {
 					pendingCaretRef.current = { offset, value: nextValue };
 				},

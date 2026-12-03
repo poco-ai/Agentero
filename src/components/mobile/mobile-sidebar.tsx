@@ -88,7 +88,7 @@ export function MobileSidebar({
 			/>
 			<aside
 				className={cn(
-					"absolute inset-y-0 left-0 flex w-[min(20rem,85vw)] select-none flex-col border-r bg-background pt-[env(safe-area-inset-top)] shadow-dialog transition-transform duration-200 ease-out",
+					"absolute inset-y-0 left-0 flex w-[min(20rem,85vw)] select-none flex-col border-r bg-background pt-(--mobile-safe-top) pl-(--mobile-safe-left) shadow-dialog transition-transform duration-200 ease-out",
 					open ? "translate-x-0" : "-translate-x-full",
 				)}
 				aria-label={t("settings.menu")}
@@ -187,7 +187,7 @@ export function MobileSidebar({
 					</section>
 				</div>
 
-				<footer className="border-t p-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
+				<footer className="border-t p-4 pb-[max(1rem,var(--mobile-safe-bottom))]">
 					<Button
 						type="button"
 						size="lg"

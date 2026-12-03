@@ -1999,6 +1999,7 @@ function PdfViewerInner({
 		handleVisualAddToChatById,
 		deleteVisualTraceById,
 	} = usePdfVisualMarks({
+		docId,
 		paperAbsPath,
 		paperRelPath,
 		visualTracesRef,

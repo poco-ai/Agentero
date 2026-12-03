@@ -6,10 +6,12 @@ import {
 	type RefObject,
 	useCallback,
 	useEffect,
+	useMemo,
 	useRef,
 	useState,
 } from "react";
 import { useTranslation } from "react-i18next";
+import { ComposerAddMenu } from "@/components/agent/composer/composer-add-menu";
 import {
 	ComposerAnnotations,
 	type SelectionHoverAnchor,
@@ -49,11 +51,13 @@ import {
 	useAgentSessionStore,
 } from "@/lib/agent/agent-session-store";
 import { annotationOrdinal } from "@/lib/agent/annotation-prompt";
+import { buildComposerAddMenuData } from "@/lib/agent/composer-add-menu";
 import {
 	extractMentionPaths,
 	extractVisualIds,
 } from "@/lib/agent/composer-inline-tokens";
 import { openMentionTarget } from "@/lib/agent/mention-open";
+import type { PlazaMentionEntry } from "@/lib/agent/plaza-mention";
 import {
 	COMPOSER_IMAGE_ACCEPT,
 	COMPOSER_IMAGE_MAX_BYTES,
@@ -143,6 +147,10 @@ export type AgentComposerProps = {
 	onRemoveContextPath: (path: string) => void;
 	selectedSkills: AgentSkill[];
 	onRemoveSkill: (skillId: string) => void;
+	skills: AgentSkill[];
+	plazaMentionEntries: PlazaMentionEntry[];
+	recentMentionPaths: string[];
+	slashCommands: AcpCommand[];
 	showMentionMenu: boolean;
 	mentionBrowseRoot: string | null;
 	mentionOptions: string[];
@@ -209,6 +217,42 @@ export function AgentComposer(props: AgentComposerProps) {
 	const composerMenuOpen = showMentionMenu || showSkillMenu || showSlashMenu;
 	const hasQueuedMessages = props.messageQueue.length > 0;
 	const workspaceFooter = Boolean(props.footerStart || props.footerEnd);
+	const addMenuData = useMemo(
+		() =>
+			buildComposerAddMenuData({
+				mentionCandidates: props.mentionCandidates,
+				paperPathSet: props.paperPathSet,
+				labelForPath: props.labelForPath,
+				attachedPaths: props.mentionChipPaths,
+				recentPaths: props.recentMentionPaths,
+				plazaEntries: props.plazaMentionEntries,
+				skills: props.skills,
+				commands: props.slashCommands,
+				selectedSkillIds: props.selectedSkills.map((skill) => skill.id),
+			}),
+		[
+			props.labelForPath,
+			props.mentionCandidates,
+			props.mentionChipPaths,
+			props.paperPathSet,
+			props.plazaMentionEntries,
+			props.recentMentionPaths,
+			props.selectedSkills,
+			props.skills,
+			props.slashCommands,
+		],
+	);
+	const addMenu = (
+		<ComposerAddMenu
+			disabled={switching}
+			data={addMenuData}
+			directoryPaths={props.directoryPathSet}
+			paperPaths={props.paperPathSet}
+			onAttachPath={props.onAttachMention}
+			onAttachSkill={props.onAttachSkill}
+			onAttachCommand={props.onAttachSlashCommand}
+		/>
+	);
 	const [referenceHover, setReferenceHover] = useState<ReferenceHover | null>(
 		null,
 	);
@@ -464,6 +508,7 @@ export function AgentComposer(props: AgentComposerProps) {
 										onVaultPathDragOver={onComposerDragOver}
 										onVaultPathDrop={onComposerDrop}
 									>
+										{compact && !workspaceFooter ? addMenu : null}
 										<ComposerImageAttachments compact={compact} />
 										{/* The three menus stay in this Popover subtree on purpose — PopoverContent needs its context. */}
 										{showMentionMenu ? (
@@ -577,7 +622,8 @@ export function AgentComposer(props: AgentComposerProps) {
 								<PromptInputFooter className="flex-nowrap items-center gap-1 overflow-hidden px-3 pb-2">
 									<PromptInputTools className="min-w-0 flex-1 flex-nowrap gap-1 overflow-hidden">
 										<ComposerToolbar
-											switching={switching}
+											addButton={addMenu}
+											compact
 											activeUsage={props.activeUsage}
 										/>
 										{props.footerStart}
@@ -601,7 +647,7 @@ export function AgentComposer(props: AgentComposerProps) {
 									)}
 								>
 									<ComposerToolbar
-										switching={switching}
+										addButton={addMenu}
 										activeUsage={props.activeUsage}
 									/>
 									{props.footerStart}
