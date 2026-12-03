@@ -9,7 +9,6 @@ import { useTranslation } from "react-i18next";
 import { TrafficLightSpacer } from "@/components/shell/traffic-light-spacer";
 import { WindowControls } from "@/components/shell/window-controls";
 import { WindowHeader } from "@/components/shell/window-header";
-import { Skeleton } from "@/components/ui/skeleton";
 import {
 	AnnotationsPanel,
 	type AskRow,
@@ -84,11 +83,6 @@ import { currentWindowLabel } from "@/lib/workspace/store";
 const AgentPanel = lazy(() =>
 	import("@/components/agent/agent-panel").then((m) => ({
 		default: m.AgentPanel,
-	})),
-);
-const ExperimentsPanel = lazy(() =>
-	import("@/components/experiments/experiments-panel").then((m) => ({
-		default: m.ExperimentsPanel,
 	})),
 );
 
@@ -492,10 +486,6 @@ export function FeatureWindowRoot() {
 						vaultPath={vaultPath}
 						vaultPaperPaths={vaultPaperPaths}
 					/>
-				) : view === "experiments" ? (
-					<Suspense fallback={<Skeleton className="m-3 h-24 w-full" />}>
-						<ExperimentsPanel vaultPath={vaultPath} />
-					</Suspense>
 				) : null}
 			</div>
 		</div>

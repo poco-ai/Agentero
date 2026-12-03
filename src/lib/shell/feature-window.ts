@@ -20,11 +20,7 @@ import { getVaultPath } from "@/lib/vault/store";
 
 export type { FeatureViewType };
 
-const FEATURE_TAB_ORDER: FeatureViewType[] = [
-	"agent",
-	"annotations",
-	"experiments",
-];
+const FEATURE_TAB_ORDER: FeatureViewType[] = ["agent", "annotations"];
 
 function featureWindowTitle(view: FeatureViewType): string {
 	switch (view) {
@@ -32,8 +28,6 @@ function featureWindowTitle(view: FeatureViewType): string {
 			return i18n.t("app:windows.titleAgent");
 		case "annotations":
 			return i18n.t("app:windows.titleAnnotations");
-		case "experiments":
-			return i18n.t("app:windows.titleExperiments");
 	}
 }
 

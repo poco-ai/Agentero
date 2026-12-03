@@ -161,25 +161,27 @@ export function VaultSidebar() {
 	const tree = useVaultStore((s) => s.tree);
 	const treeWithWriting = useMemo(() => {
 		if (!vaultPath) return tree;
-		const path = joinVaultPath(vaultPath, "thesis");
-		if (
-			tree.some(
+		const withRoot = (nodes: typeof tree, name: string) => {
+			const path = joinVaultPath(vaultPath, name);
+			const present = nodes.some(
 				(node) =>
 					node.path.replaceAll("\\", "/").toLowerCase() ===
 					path.replaceAll("\\", "/").toLowerCase(),
-			)
-		)
-			return tree;
-		return [
-			...tree,
-			{
-				id: path,
-				path,
-				name: "thesis",
-				kind: "directory" as const,
-				children: [],
-			},
-		];
+			);
+			return present
+				? nodes
+				: [
+						...nodes,
+						{
+							id: path,
+							path,
+							name,
+							kind: "directory" as const,
+							children: [],
+						},
+					];
+		};
+		return withRoot(withRoot(tree, "thesis"), "experiments");
 	}, [tree, vaultPath]);
 	const treeLoading = useVaultStore((s) => s.treeLoading);
 	const treeSelectedPath = useVaultStore((s) => s.treeSelectedPath);

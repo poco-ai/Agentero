@@ -3,6 +3,7 @@
  * highlighted row, and the flattened row list consumed by the virtualizer.
  */
 import { useCallback, useMemo } from "react";
+import { EXPERIMENTS_VIRTUAL_PATH } from "@/lib/experiments/path";
 import {
 	isPaperDirectory,
 	isPapersRoot,
@@ -135,7 +136,7 @@ export function useTreeIndex({
 		if (!selectedPath) return undefined;
 		const visible =
 			agentTreeHighlightPath(vaultPath, selectedPath) ?? selectedPath;
-		return resolveTreeHighlightPath(visible, byPathKey);
+		return resolveTreeHighlightPath(visible, byPathKey, vaultPath);
 	}, [selectedPath, byPathKey, vaultPath]);
 
 	return {
@@ -154,6 +155,7 @@ export function useTreeIndex({
 export function resolveTreeHighlightPath(
 	selectedPath: string,
 	byPathKey: ReadonlyMap<string, FileNode>,
+	vaultPath?: string | null,
 ): string {
 	// The library is now the `papers/` row: highlight that folder instead of a
 	// dedicated virtual row.
@@ -162,6 +164,14 @@ export function resolveTreeHighlightPath(
 			(node) => node.kind === "directory" && isPapersRoot(node.path),
 		);
 		if (papersRoot) return papersRoot.path;
+	}
+	if (selectedPath === EXPERIMENTS_VIRTUAL_PATH && vaultPath) {
+		const experimentsRoot = [...byPathKey.values()].find(
+			(node) =>
+				node.kind === "directory" &&
+				vaultRootFace(vaultPath, node.path) === "experiments",
+		);
+		if (experimentsRoot) return experimentsRoot.path;
 	}
 	if (isVirtualTreePath(selectedPath)) return selectedPath;
 

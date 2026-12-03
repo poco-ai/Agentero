@@ -158,15 +158,17 @@ describe("normalizeTreeSelection", () => {
 });
 
 describe("vaultRootFace", () => {
-	it("labels only the three product folders at the vault root", () => {
+	it("labels only the four product folders at the vault root", () => {
 		const vault = "/Users/me/Research";
 		expect(vaultRootFace(vault, `${vault}/notes`)).toBe("notes");
 		expect(vaultRootFace(vault, `${vault}/thesis`)).toBe("thesis");
 		expect(vaultRootFace(vault, `${vault}/data`)).toBe("data");
+		expect(vaultRootFace(vault, `${vault}/experiments`)).toBe("experiments");
 		expect(vaultRootFace(vault, `${vault}/Notes`)).toBe("notes");
 		expect(vaultRootFace(vault, `${vault}/papers/notes`)).toBeNull();
 		expect(vaultRootFace(vault, `${vault}/my-notes`)).toBeNull();
 		expect(vaultRootFace(vault, `${vault}/thesis-draft`)).toBeNull();
+		expect(vaultRootFace(vault, `${vault}/papers/experiments`)).toBeNull();
 	});
 
 	it("accepts Windows and remote vault roots", () => {

@@ -7,6 +7,7 @@ import { callApiResult } from "@/lib/core/ipc";
 import { toVaultRelative } from "@/lib/core/path";
 import { enqueueTaskSettled } from "@/lib/core/tasks";
 import { isTauri } from "@/lib/core/tauri";
+import { isExperimentsVirtualPath } from "@/lib/experiments/path";
 import {
 	canAttemptPdfDownload,
 	detectPaperDirectory,
@@ -200,6 +201,23 @@ export async function loadTabResources(
 		return {
 			kind: "library",
 			title: "Library",
+			mode: "markdown",
+			paperMeta: null,
+			pdfUrl: null,
+			htmlUrl: null,
+			imageUrl: null,
+			notesPath: null,
+			notesSeed: "",
+			markdownSeed: "",
+			loaded: true,
+		};
+	}
+	// The experiments board is a virtual vault surface, not the `experiments/`
+	// mirror folder on disk.
+	if (isExperimentsVirtualPath(path)) {
+		return {
+			kind: "experiments",
+			title: i18n.t("experiments:title"),
 			mode: "markdown",
 			paperMeta: null,
 			pdfUrl: null,

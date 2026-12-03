@@ -13,6 +13,11 @@ import { notifyError } from "@/lib/core/notify";
 import { closeTopOverlay } from "@/lib/core/overlay-stack";
 import { isTauri } from "@/lib/core/tauri";
 import { decideSync, registerDecision } from "@/lib/decision/registry";
+import {
+	EXPERIMENTS_VIRTUAL_PATH,
+	isExperimentsRoot,
+	isExperimentsVirtualPath,
+} from "@/lib/experiments/path";
 import { lifecycle } from "@/lib/lifecycle";
 import {
 	findLocalPdfPath,
@@ -221,6 +226,7 @@ function readingPathForTab(tab: DocTab | null): string | null {
 		isLibraryVirtualPath(tab.path) ||
 		isTrashVirtualPath(tab.path) ||
 		isZenVirtualPath(tab.path) ||
+		isExperimentsVirtualPath(tab.path) ||
 		isRemoteArxivPath(tab.path) ||
 		isPlazaVirtualPath(tab.path)
 	) {
@@ -751,6 +757,7 @@ function rememberClosedTabs(idsToClose: readonly string[]): void {
 					!isLibraryVirtualPath(tab.path) &&
 					!isTrashVirtualPath(tab.path) &&
 					!isZenVirtualPath(tab.path) &&
+					!isExperimentsVirtualPath(tab.path) &&
 					!isAgentDockPath(tab.path),
 			)
 			.map((tab) => ({
@@ -1251,6 +1258,12 @@ export function selectTrash(): void {
 	openTab(TRASH_VIRTUAL_PATH);
 }
 
+/** Sidebar root `experiments/`: the board surface, not the mirror folder. */
+export function selectExperiments(): void {
+	setTreeSelectedPath(EXPERIMENTS_VIRTUAL_PATH);
+	openTab(EXPERIMENTS_VIRTUAL_PATH);
+}
+
 /** Open one Plaza source panel (from its tree child row). */
 export function openPlazaSource(source: PlazaSource): void {
 	if (!loadSettings().plazaEnabled) return;
@@ -1514,6 +1527,10 @@ export function selectFileNode(node: FileNode): void {
 	// the workspace is entered from the title-bar Agent card instead.
 	if (vault && isVaultAgentRoot(vault, node.path)) {
 		setTreeSelectedPath(node.path);
+		return;
+	}
+	if (vault && isExperimentsRoot(vault, node.path)) {
+		selectExperiments();
 		return;
 	}
 	if (

@@ -45,17 +45,6 @@ const hasVault = () => Boolean(getVaultPath());
 
 export const paletteCommands: AppCommand[] = [
 	{
-		id: "experiments.open",
-		titleKey: "commands.experimentsOpen",
-		categoryKey: "commands.catView",
-		keywords: ["experiments", "remote", "node", "gpu", "board"],
-		when: hasVault,
-		run: () =>
-			void import("@/lib/shell/feature-window").then((m) =>
-				m.openFeatureWindow("experiments"),
-			),
-	},
-	{
 		id: "settings.open",
 		titleKey: "commands.settingsOpen",
 		categoryKey: "commands.catApp",
