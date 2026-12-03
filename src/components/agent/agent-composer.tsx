@@ -171,7 +171,6 @@ export type AgentComposerProps = {
 	slashActiveIndex: number;
 	onAttachSlashCommand: (command: AcpCommand) => void;
 	onSlashActiveIndexChange: (index: number) => void;
-	activeUsage: { used: number; size: number } | null;
 	onCancelRun: () => void;
 	composerInputRef: RefObject<ComposerInlineInputHandle | null>;
 };
@@ -623,11 +622,7 @@ export function AgentComposer(props: AgentComposerProps) {
 								// composer is dragged down to the compact single-line shape.
 								<PromptInputFooter className="flex-nowrap items-center gap-1 overflow-hidden px-3 pb-2">
 									<PromptInputTools className="min-w-0 flex-1 flex-nowrap gap-1 overflow-hidden">
-										<ComposerToolbar
-											addButton={addMenu}
-											compact
-											activeUsage={props.activeUsage}
-										/>
+										<ComposerToolbar addButton={addMenu} />
 										{props.footerStart}
 									</PromptInputTools>
 									{props.footerEnd}
@@ -648,10 +643,7 @@ export function AgentComposer(props: AgentComposerProps) {
 											: "flex-wrap",
 									)}
 								>
-									<ComposerToolbar
-										addButton={addMenu}
-										activeUsage={props.activeUsage}
-									/>
+									<ComposerToolbar addButton={addMenu} />
 									{props.footerStart}
 								</PromptInputTools>
 								{props.footerEnd}

@@ -21,12 +21,10 @@ import { AgentSessionHeader } from "@/components/agent/agent-session-header";
 import { AgentSwitcher } from "@/components/agent/agent-switcher";
 import { ChatTranscript } from "@/components/agent/chat-transcript";
 import { ComposerModelSelector } from "@/components/agent/composer/composer-model-selector";
-import { ComposerRolePicker } from "@/components/agent/composer/composer-role-picker";
 import { useAgentPanelActions } from "@/components/agent/hooks/use-agent-panel-actions";
 import { MessageSelectionBar } from "@/components/agent/message-selection-bar";
 import { PiProjectTrustNotice } from "@/components/agent/pi-project-trust-notice";
 import { SaveToNoteDialog } from "@/components/agent/save-to-note-dialog";
-import { SessionTelemetryPopover } from "@/components/agent/session-telemetry-popover";
 import type { AgentPanelProps } from "@/components/agent/types";
 import { useAgentPanel } from "@/components/agent/use-agent-panel";
 import { AgentWorkStatusPanel } from "@/components/agent/work-status/agent-work-status-panel";
@@ -42,7 +40,6 @@ import {
 	TooltipContent,
 	TooltipTrigger,
 } from "@/components/ui/tooltip";
-import { useAgentRolesStore } from "@/lib/agent/agent-roles";
 import {
 	useActiveChatLines,
 	useAgentSessionStore,
@@ -76,8 +73,6 @@ const AgentWorkspaceHeaderSlot = memo(function AgentWorkspaceHeaderSlot({
 	agentId,
 	agentName,
 	agentTemplate,
-	liveUsage,
-	running,
 	compact,
 	onRename,
 	onFork,
@@ -96,8 +91,6 @@ const AgentWorkspaceHeaderSlot = memo(function AgentWorkspaceHeaderSlot({
 	agentId: string | null;
 	agentName: string;
 	agentTemplate: AgentTemplate | null;
-	liveUsage: { used: number; size: number } | null;
-	running: boolean;
 	compact?: boolean;
 	onRename: (title: string) => void;
 	onFork: () => void;
@@ -131,8 +124,6 @@ const AgentWorkspaceHeaderSlot = memo(function AgentWorkspaceHeaderSlot({
 			providerSessionId={providerSessionId}
 			title={title}
 			lines={lines}
-			liveUsage={liveUsage}
-			running={running}
 			compact={compact}
 			onRename={activeTabId !== "draft" ? onRename : undefined}
 			onFork={onFork}
@@ -495,12 +486,6 @@ export const AgentPanel = memo(function AgentPanel({
 	const selectionModeActive = useMessageSelectionStore(
 		(s) => s.scopeKey === actions.selectionScopeKey,
 	);
-	const activeRoleId = useAgentRolesStore(
-		(s) =>
-			s.activeRoleBySession[activeTabId || "draft"] ??
-			s.activeRoleBySession.draft ??
-			null,
-	);
 
 	// Questionnaire and free-text composer are mutually exclusive.
 	const askUserActive = isAskUserSurfaceActive({
@@ -616,19 +601,6 @@ export const AgentPanel = memo(function AgentPanel({
 
 	const workspaceFooterStart = workspace ? (
 		<div className="flex min-w-0 items-center gap-1">
-			<ComposerRolePicker
-				options={welcomeOptions}
-				selectedAgent={selected}
-				activeRoleId={activeRoleId}
-				disabled={agentSwitchDisabled}
-				onSelectAgent={(opt) =>
-					void latestSelectAgentRef.current(opt, { preserveConversation: true })
-				}
-				onSelectRole={(role, resolved) =>
-					void actions.handleSelectRole(role, resolved)
-				}
-				onOpenAgentSettings={handleOpenAgentSettings}
-			/>
 			<ComposerCollaborationSelector
 				options={collaborationOptions}
 				value={collaborationModeId}
@@ -638,23 +610,8 @@ export const AgentPanel = memo(function AgentPanel({
 				icon={<PencilLine className="size-3.5 shrink-0" aria-hidden />}
 			/>
 		</div>
-	) : (
-		<ComposerRolePicker
-			options={welcomeOptions}
-			selectedAgent={selected}
-			activeRoleId={activeRoleId}
-			disabled={agentSwitchDisabled}
-			onSelectAgent={(opt) =>
-				void latestSelectAgentRef.current(opt, { preserveConversation: true })
-			}
-			onSelectRole={(role, resolved) =>
-				void actions.handleSelectRole(role, resolved)
-			}
-			onOpenAgentSettings={handleOpenAgentSettings}
-		/>
-	);
-	// Durable provider id keys the telemetry index; the rail reads the same
-	// entry as the header telemetry popover.
+	) : null;
+	// Durable provider id keys the telemetry index the work-status rail reads.
 	const providerSessionId = useAgentSessionStore(
 		useCallback(
 			(state) =>
@@ -717,8 +674,6 @@ export const AgentPanel = memo(function AgentPanel({
 							agentId={selectedAgentId}
 							agentName={selected?.name ?? t("defaultName")}
 							agentTemplate={selected?.template ?? null}
-							liveUsage={activeUsage}
-							running={activeTabIsRunning}
 							onRename={actions.handleRenameSession}
 							onFork={() => void actions.handleForkSession()}
 							onCopyMarkdown={actions.handleCopySessionMarkdown}
@@ -758,13 +713,6 @@ export const AgentPanel = memo(function AgentPanel({
 												</TooltipContent>
 											</Tooltip>
 										) : null}
-										<SessionTelemetryPopover
-											agentId={selectedAgentId}
-											sessionId={activeTabId === "draft" ? null : activeTabId}
-											liveUsage={activeUsage}
-											running={activeTabIsRunning}
-											compact
-										/>
 										{activeTabId !== "draft" ? (
 											<>
 												<Tooltip>
@@ -1023,7 +971,6 @@ export const AgentPanel = memo(function AgentPanel({
 									slashActiveIndex={slashActiveIndex}
 									onAttachSlashCommand={attachSlashCommand}
 									onSlashActiveIndexChange={setSlashActiveIndex}
-									activeUsage={activeUsage}
 									composerInputRef={composerInputRef}
 									onCancelRun={() => void cancelCurrentRun()}
 								/>

@@ -160,7 +160,6 @@
 		"mentionBack": "Back to parent folder",
 		"mentionEmptyFolder": "No items in this folder",
 		"fastToggle": "Toggle Fast mode",
-		"collaborationTooltip": "Session mode",
 		"collaboration": {
 			"label": "Mode"
 		},

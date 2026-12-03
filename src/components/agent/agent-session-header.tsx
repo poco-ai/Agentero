@@ -28,7 +28,6 @@ import { memo, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
 import { AgentLogo } from "@/components/agent/agent-logo";
-import { SessionTelemetryPopover } from "@/components/agent/session-telemetry-popover";
 import { SessionSubagentsPopover } from "@/components/agent/subagent-card";
 import {
 	DropdownMenu,
@@ -62,8 +61,6 @@ export type AgentSessionHeaderProps = {
 	providerSessionId?: string | null;
 	title: string;
 	lines: ChatLine[];
-	liveUsage: { used: number; size: number } | null;
-	running?: boolean;
 	compact?: boolean;
 	onRename?: (nextTitle: string) => void;
 	onFork?: () => void;
@@ -88,8 +85,6 @@ export const AgentSessionHeader = memo(function AgentSessionHeader({
 	providerSessionId,
 	title,
 	lines,
-	liveUsage,
-	running = false,
 	compact = false,
 	onRename,
 	onFork,
@@ -275,16 +270,6 @@ export const AgentSessionHeader = memo(function AgentSessionHeader({
 				<SessionSubagentsPopover
 					lines={lines}
 					onOpenChildSession={onOpenChildSession}
-				/>
-
-				<SessionTelemetryPopover
-					agentId={agentId}
-					sessionId={sessionId}
-					providerSessionId={providerSessionId}
-					liveUsage={liveUsage}
-					lines={lines}
-					compact={compact}
-					running={running}
 				/>
 
 				{hasTranscript && (onFork || onSaveToNote) ? (

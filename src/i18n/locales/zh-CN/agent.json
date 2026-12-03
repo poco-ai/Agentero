@@ -160,7 +160,6 @@
 		"mentionBack": "返回上级目录",
 		"mentionEmptyFolder": "此文件夹中没有可选项",
 		"fastToggle": "切换快速模式",
-		"collaborationTooltip": "会话模式",
 		"collaboration": {
 			"label": "模式"
 		},
