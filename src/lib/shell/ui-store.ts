@@ -19,7 +19,7 @@ import {
 } from "@/lib/shell/layout-presets";
 
 /** Views that may live in a singleton native feature window (right-rail popouts). */
-export type FeatureViewType = "agent" | "annotations";
+export type FeatureViewType = "agent" | "annotations" | "experiments";
 /** Layout presets plus the free-form arrangement after any manual change. */
 export type LayoutMode = LayoutPresetMode | "custom";
 

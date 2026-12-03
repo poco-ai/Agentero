@@ -1,0 +1,32 @@
+{
+	"title": "实验",
+	"new": "新建实验",
+	"empty": "还没有实验",
+	"emptyHint": "向已连接的节点提交一个任务",
+	"submit": "提交",
+	"submitTitle": "新建实验",
+	"prompt": "任务",
+	"promptPlaceholder": "描述要让远端 agent 执行的实验…",
+	"node": "节点",
+	"agent": "Agent",
+	"gpus": "GPU 数",
+	"gpuMem": "显存（GB）",
+	"force": "忙时也直接排队",
+	"cancel": "取消",
+	"retry": "重试",
+	"events": "事件",
+	"artifacts": "产物",
+	"showMore": "更多",
+	"noNodes": "尚未连接远程 Vault",
+	"daemonDown": "节点守护进程未运行",
+	"status": {
+		"submitted": "已提交",
+		"held": "等待资源",
+		"queued": "排队中",
+		"running": "运行中",
+		"collecting": "收集产物",
+		"succeeded": "成功",
+		"failed": "失败",
+		"cancelled": "已取消"
+	}
+}

@@ -1,0 +1,32 @@
+{
+	"title": "Experiments",
+	"new": "New experiment",
+	"empty": "No experiments yet",
+	"emptyHint": "Submit a task to a connected node",
+	"submit": "Submit",
+	"submitTitle": "New experiment",
+	"prompt": "Task",
+	"promptPlaceholder": "Describe what the remote agent should run…",
+	"node": "Node",
+	"agent": "Agent",
+	"gpus": "GPUs",
+	"gpuMem": "GPU memory (GB)",
+	"force": "Run even if busy",
+	"cancel": "Cancel",
+	"retry": "Retry",
+	"events": "Events",
+	"artifacts": "Artifacts",
+	"showMore": "Show more",
+	"noNodes": "No remote vault connected",
+	"daemonDown": "Node daemon is not running",
+	"status": {
+		"submitted": "Submitted",
+		"held": "Held",
+		"queued": "Queued",
+		"running": "Running",
+		"collecting": "Collecting",
+		"succeeded": "Succeeded",
+		"failed": "Failed",
+		"cancelled": "Cancelled"
+	}
+}

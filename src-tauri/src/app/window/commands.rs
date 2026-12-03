@@ -285,12 +285,18 @@ pub async fn settings_window_open(
 }
 
 /// Valid right-rail feature views that may open as a singleton native window.
-pub(crate) const FEATURE_VIEWS: &[&str] =
-    &["agent", "backlinks", "annotations", "references", "figures"];
+pub(crate) const FEATURE_VIEWS: &[&str] = &[
+    "agent",
+    "backlinks",
+    "annotations",
+    "references",
+    "figures",
+    "experiments",
+];
 
 /// Feature views the desktop frontend can actually pop out today (see
 /// `FeatureViewType` in `lib/shell/ui-store`).
-pub(crate) const UI_OPENABLE_FEATURE_VIEWS: &[&str] = &["agent", "annotations"];
+pub(crate) const UI_OPENABLE_FEATURE_VIEWS: &[&str] = &["agent", "annotations", "experiments"];
 
 /// True for a window id the `ui:request` `open-window` action may target: the
 /// singleton Settings window or an openable right-rail feature window.
@@ -386,6 +392,7 @@ pub async fn feature_window_open(
                 "agent" => "Agent".into(),
                 "backlinks" => "Backlinks".into(),
                 "annotations" => "Annotations".into(),
+                "experiments" => "Experiments".into(),
                 "references" => "References".into(),
                 "figures" => "Figures".into(),
                 other => other.to_string(),
