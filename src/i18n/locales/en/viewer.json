@@ -225,6 +225,7 @@
 		"citationCount_one": "{{count}} citation",
 		"citationCount_other": "{{count}} citations",
 		"importToFolder": "Import to folder",
+		"resizeFolderPicker": "Resize folder picker (drag or use arrow keys)",
 		"newFolder": "New folder",
 		"newFolderHint": "papers/subfolder",
 		"invalidFolderPath": "Path must be under papers/"
