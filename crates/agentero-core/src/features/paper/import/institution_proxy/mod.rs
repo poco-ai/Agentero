@@ -14,9 +14,9 @@ mod rewrite;
 mod session;
 
 pub use carsi::{
-    cookie_for_url, has_institutional_auth_cookie, is_authenticated_publisher_landing,
-    is_carsi_sso_prefix, is_sso_or_wayf_url, merge_carsi_cookie_map, publisher_direct_pdf_targets,
-    publisher_probe_target, CARSI_PUBLISHER_ORIGINS,
+    completes_on_publisher_landing, cookie_for_url, has_institutional_auth_cookie,
+    is_carsi_publisher_host, is_carsi_sso_prefix, is_sso_or_wayf_url, merge_carsi_cookie_map,
+    publisher_direct_pdf_targets, publisher_probe_target, CARSI_PUBLISHER_ORIGINS,
 };
 pub use detect::{detect_institution_proxy_kind, resolve_institution_proxy_kind};
 pub use kind::{load_institution_proxy_from_settings, set_institution_proxy, InstitutionProxyKind};
