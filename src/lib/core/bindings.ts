@@ -978,6 +978,8 @@ export const events = {
 	connectorItemSaved: makeEvent<ConnectorItemSavedEvent>("connector:item-saved"),
 	connectorProgress: makeEvent<ConnectorProgressEvent>("connector:progress"),
 	connectorStatus: makeEvent<ConnectorStatusEvent>("connector:status"),
+	cookieImportFinished: makeEvent<CookieImportFinishedEvent>("cookie-import:finished"),
+	cookieImportProgress: makeEvent<CookieImportProgressEvent>("cookie-import:progress"),
 	jobChanged: makeEvent<JobChangedEvent>("job:changed"),
 	jobCompleted: makeEvent<JobCompletedEvent_Deserialize>("job:completed"),
 	jobFailed: makeEvent<JobFailedEvent_Deserialize>("job:failed"),
@@ -3337,6 +3339,26 @@ export type ContextRequest_Serialize = {
 
 /**  Where the turn started. Quick Chat and the sidebar share one resolver. */
 export type ContextSurface = "quick_chat" | "sidebar";
+
+/**
+ *  Mirror of the inline `json!({ "cancelled", "imported", "skipped", "failed" })`
+ *  terminal payload in `app::sidebar_browser::cookie_commands`.
+ */
+export type CookieImportFinishedEvent = {
+	cancelled: boolean,
+	imported: number,
+	skipped: number,
+	failed: number,
+};
+
+/**
+ *  Mirror of the inline `json!({ "done", "total" })` import progress in
+ *  `app::sidebar_browser::cookie_commands`.
+ */
+export type CookieImportProgressEvent = {
+	done: number,
+	total: number,
+};
 
 export type CoolPapersImportArgs = {
 	vaultPath: string,

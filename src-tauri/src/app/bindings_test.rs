@@ -376,6 +376,8 @@ pub(crate) fn export_typescript_bindings() {
             crate::app::events_contract::ConnectorItemSavedEvent,
             crate::app::events_contract::ConnectorProgressEvent,
             crate::app::events_contract::ConnectorErrorEvent,
+            crate::app::events_contract::CookieImportProgressEvent,
+            crate::app::events_contract::CookieImportFinishedEvent,
             crate::app::events_contract::McpStatusEvent,
             crate::app::events_contract::McpTunnelStatusEvent,
             crate::app::events_contract::SyncStateEvent,
