@@ -1,5 +1,5 @@
 ---
-version: 4
+version: 5
 ---
 
 # AGENTS.md
@@ -30,6 +30,10 @@ papers/<id>/
 
 - `notes/` — free-form concept notes (`[[wikilinks]]`, embeds, Mermaid, callouts).
 - `data/` — datasets and artifacts synced from a remote server; keep them out of `papers/`.
+- `experiments/` — remote experiment board mirror written by the desktop host.
+  One folder per task (`experiments/<id>/`): `task.json` (record), `events.jsonl`
+  (append-only event tail), `RUN.md` (run report), and artifacts. Treat these as
+  host-owned output: read and cite them, do not hand-edit or delete rows.
 - `thesis/` — LaTeX manuscript workspace (`thesis/<project>/main.tex`).
 - `.agents/` — vault-local skills (`skills/<id>/SKILL.md`).
 

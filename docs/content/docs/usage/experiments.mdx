@@ -1,0 +1,34 @@
+---
+title: 远程实验：把算力交给服务器上的 Agent
+nav_title: 远程实验
+description: 连接 SSH 服务器上的 Vault，在节点守护进程上提交自主运行的实验任务；看板实时显示进度，GPU 不足时按原因挂起，空闲后自动放行。
+meta_title: 远程实验：连接服务器算力，提交自主运行的实验任务
+---
+
+## 连接一台服务器
+
+1. **设置 → 远程 Vault**（或命令面板里的远程连接入口）里用 SSH 主机（`~/.ssh/config` 别名可直接选）加服务器上的 Vault 路径连接。和手动 SSH 相同，密钥与跳板配置都会生效。
+2. 在服务器上对该 Vault 启动节点守护进程：`agentero node serve --vault /srv/vault`。端口与令牌写在远端 `.agentero/node.json` 与 `node.token` 里，桌面会通过 SSH 隧道自动读取，节点不暴露公网端口。
+3. 用 `agentero node status` 确认守护进程健康；`agentero node probe` 可以随时看这台机器的空卡情况。
+
+## 提交实验
+
+命令面板里选 **打开实验看板**（`feature-experiments` 单例窗口），点 **新建实验**：
+
+- 写清楚任务（让远端 agent 执行的完整指令）；
+- 选目标节点、GPU 数与每卡显存需求；机器被人占用时勾选「忙时也直接排队」可跳过挂起。
+
+本地 Agent 也可以用 CLI 直接派活：
+
+```sh
+agentero experiment submit gpu-lab --input task.md --gpus 1
+agentero experiment status exp-0123456789ab
+```
+
+任务在节点上持久排队与执行：合上笔记本任务继续跑，重新打开后看板按事件游标补齐进度。执行时长默认 1 小时，超时自动终止整个进程组。
+
+## 看板与产物
+
+看板每行是一个实验：状态图标（排队 / 等待资源 / 运行中 / 成功 / 失败 / 已取消）、Agent 与节点、耗时。展开行可以看到事件尾（远端 stdout 与步骤）、产物列表和结果摘要，并可取消或重试。
+
+「等待资源」的行会写明原因（比如 GPU 0 正被谁占用、还剩多少显存）；机器空闲后任务自动放行。产物固定落在远端 Vault 的 `experiments/<id>/`（`RUN.md` 报告、指标、图表、脚本），并镜像回本地看板。
