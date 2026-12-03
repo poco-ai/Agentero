@@ -11,10 +11,13 @@ import {
 	type PublishSelectionInput,
 	pinActiveSelection,
 	publishSelection,
+	type SelectionRecipient,
 } from "@/lib/agent/selection-store";
 
-export function addSelectionToChat(payload: PublishSelectionInput): void {
-	const recipient = chatInputRecipient();
+export function addSelectionToChat(
+	payload: PublishSelectionInput,
+	recipient: SelectionRecipient = chatInputRecipient(),
+): void {
 	publishSelection(payload);
 	pinActiveSelection(recipient);
 	presentAgentComposer({

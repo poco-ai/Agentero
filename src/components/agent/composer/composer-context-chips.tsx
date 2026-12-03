@@ -16,9 +16,10 @@ import {
 	DialogTitle,
 } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/textarea";
+import { useAgentSessionScope } from "@/lib/agent/agent-session-store";
 import {
 	type PdfVisualDraft,
-	updateVisualDraftComment,
+	visualContextForScope,
 } from "@/lib/agent/visual-context-store";
 import { basenameOf } from "@/lib/core/path";
 import { cn } from "@/lib/core/utils";
@@ -269,6 +270,8 @@ function VisualReferenceCardBody({
 	removeLabel: string;
 	onRemove: () => void;
 }) {
+	const { scopeId } = useAgentSessionScope();
+	const { updateVisualDraftComment } = visualContextForScope(scopeId);
 	const [comment, setComment] = useState(draft.comment);
 	const thumb =
 		draft.image.data.length > 0

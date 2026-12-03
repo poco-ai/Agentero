@@ -16,9 +16,7 @@ import {
 	saveAgentComposerState,
 } from "@/lib/agent/composer-state";
 import {
-	activateVisualDraftSession as activateRailVisualDraftSession,
-	clearVisualDraftSession as clearRailVisualDraftSession,
-	rebindVisualDraftSession as rebindRailVisualDraftSession,
+	visualContextForScope,
 	visualDraftSessionKey,
 } from "@/lib/agent/visual-context-store";
 
@@ -69,8 +67,6 @@ export type SessionComposerStateApi = AgentComposerState & {
 	composerIdentity: () => ComposerIdentity;
 };
 
-function noopVisualDraftSession(..._keys: string[]): void {}
-
 export function useSessionComposerState({
 	vaultPath,
 	agentId,
@@ -78,18 +74,11 @@ export function useSessionComposerState({
 	defaultIncludeSelectedFile,
 }: SessionComposerStateOptions): SessionComposerStateApi {
 	const { scopeId } = useAgentSessionScope();
-	// PDF visual drafts follow the rail composer only; other chat surfaces
-	// (Zen slots) must not move the app-wide active draft bucket.
-	const railScope = scopeId === null;
-	const activateVisualDraftSession = railScope
-		? activateRailVisualDraftSession
-		: noopVisualDraftSession;
-	const clearVisualDraftSession = railScope
-		? clearRailVisualDraftSession
-		: noopVisualDraftSession;
-	const rebindVisualDraftSession = railScope
-		? rebindRailVisualDraftSession
-		: noopVisualDraftSession;
+	const {
+		activateVisualDraftSession,
+		clearVisualDraftSession,
+		rebindVisualDraftSession,
+	} = visualContextForScope(scopeId);
 	const scopeKey = composerScopeKey(vaultPath, agentId, scopeId);
 	const defaultIncludeSelectedFileRef = useRef(defaultIncludeSelectedFile);
 	defaultIncludeSelectedFileRef.current = defaultIncludeSelectedFile;

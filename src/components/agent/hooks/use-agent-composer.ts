@@ -15,14 +15,12 @@ import {
 	useRef,
 	useState,
 } from "react";
+import { useStore } from "zustand";
 import type { ComposerInlineInputHandle } from "@/components/agent/composer/composer-inline-input";
 import type { AgentPanelRefs } from "@/components/agent/hooks/use-agent-panel-context";
 import { useChatInputTarget } from "@/components/agent/hooks/use-chat-input-target";
 import { usePlazaMentionSource } from "@/components/agent/hooks/use-plaza-mention-source";
-import {
-	useSelectionStore,
-	useVisualContextStore,
-} from "@/hooks/use-app-stores";
+import { useSelectionStore } from "@/hooks/use-app-stores";
 import type { useSessionComposerState } from "@/hooks/use-session-composer-state";
 import type { AgentSkill } from "@/lib/agent";
 import { useAgentSessionScope } from "@/lib/agent/agent-session-store";
@@ -82,10 +80,9 @@ import {
 	buildSlashOptions,
 } from "@/lib/agent/slash-commands";
 import {
-	forgetVisualInsertRequests,
 	type PdfVisualDraft,
-	pendingVisualInsertIds,
-	removeVisualDraft,
+	visualContextForScope,
+	visualDraftSessionKey,
 } from "@/lib/agent/visual-context-store";
 import {
 	planVisualMarkerSync,
@@ -178,8 +175,6 @@ export type AgentComposer = {
 	composerInputRef: RefObject<ComposerInlineInputHandle | null>;
 };
 
-const EMPTY_VISUAL_DRAFTS: PdfVisualDraft[] = [];
-
 export function useAgentComposer({
 	refs: {
 		promptHistoryAppliedRef,
@@ -218,8 +213,7 @@ export function useAgentComposer({
 	cancelCurrentRun,
 }: UseAgentComposerOptions): AgentComposer {
 	const { scopeId } = useAgentSessionScope();
-	// PDF visual drafts follow the rail composer only.
-	const railScope = scopeId === null;
+	const visualContext = visualContextForScope(scopeId);
 	/** Pinned selections / Add to chat / seeds go to the visible chat surface. */
 	const inputTarget = useChatInputTarget();
 	const [composerMenuDismissed, setComposerMenuDismissed] = useState(false);
@@ -335,15 +329,13 @@ export function useAgentComposer({
 		setComposerText,
 	]);
 
-	const railVisualDrafts = useVisualContextStore((s) => s.drafts);
-	const visualDrafts = railScope ? railVisualDrafts : EMPTY_VISUAL_DRAFTS;
+	const visualDrafts = useStore(visualContext.store, (state) => state.drafts);
 	const visualSyncRef = useRef<VisualMarkerBaseline | null>(null);
 	// Keep this session's visual drafts and inline markers in step.
 	// Switching sessions shows that session's own bucket; it does not delete
 	// or rewrite another session's unsent block. An explicit add inserts into
 	// the composer that is open.
 	useEffect(() => {
-		if (!railScope) return;
 		const liveIdentity = composerIdentity();
 		const liveText = snapshotComposer().text;
 		if (
@@ -354,12 +346,15 @@ export function useAgentComposer({
 		) {
 			return;
 		}
-		const identity = `${liveIdentity.scopeKey ?? ""}\n${liveIdentity.sessionId}`;
+		const identity = visualDraftSessionKey(
+			liveIdentity.scopeKey,
+			liveIdentity.sessionId,
+		);
 		const textIds = extractVisualIds(composerText);
 		const storeIds = visualDrafts.map((draft) => draft.id);
-		const requestedIds = pendingVisualInsertIds(identity).filter((id) =>
-			storeIds.includes(id),
-		);
+		const requestedIds = visualContext
+			.pendingVisualInsertIds(identity)
+			.filter((id) => storeIds.includes(id));
 		const plan = planVisualMarkerSync({
 			identity,
 			textIds,
@@ -369,7 +364,7 @@ export function useAgentComposer({
 		});
 		visualSyncRef.current = { identity, textIds, storeIds };
 
-		for (const id of plan.removeDraftIds) removeVisualDraft(id);
+		for (const id of plan.removeDraftIds) visualContext.removeVisualDraft(id);
 
 		if (plan.insertDraftIds.length > 0) {
 			const caret = composerInputRef.current?.getCaretOffset() ?? null;
@@ -400,7 +395,7 @@ export function useAgentComposer({
 			});
 		}
 		const removed = new Set(plan.removeDraftIds);
-		forgetVisualInsertRequests(
+		visualContext.forgetVisualInsertRequests(
 			identity,
 			textIds,
 			storeIds.filter((id) => !removed.has(id)),
@@ -408,13 +403,13 @@ export function useAgentComposer({
 	}, [
 		composerIdentity,
 		composerText,
-		railScope,
 		scopeId,
 		selectedAgentId,
 		sessionId,
 		setComposerText,
 		snapshotComposer,
 		vaultPath,
+		visualContext,
 		visualDrafts,
 	]);
 

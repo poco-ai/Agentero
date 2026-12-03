@@ -53,8 +53,8 @@ import {
 } from "@/lib/agent/composer-state";
 import { claimInteractiveRequest } from "@/lib/agent/interactive-claims";
 import {
-	removeVisualDraft,
 	seedVisualDraftSession,
+	visualContextForScope,
 	visualDraftSessionKey,
 } from "@/lib/agent/visual-context-store";
 import { notifyError } from "@/lib/core/notify";
@@ -112,6 +112,7 @@ export function useAgentPanel({
 }: UseAgentPanelArgs) {
 	const { t, i18n } = useTranslation("agent");
 	const { store: sessionStore, scopeId } = useAgentSessionScope();
+	const { removeVisualDraft } = visualContextForScope(scopeId);
 	/** The shared rail store also drives app chrome and cross-window handoff. */
 	const isRailScope = scopeId === null;
 

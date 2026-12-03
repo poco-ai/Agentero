@@ -24,8 +24,9 @@ import {
 import { useTranslation } from "react-i18next";
 import { addSelectionToChat } from "@/components/selection/add-selection-to-chat";
 import type { PromptImage } from "@/lib/agent";
+import { chatInputRecipient } from "@/lib/agent/chat-input-surface";
 import { presentAgentComposer } from "@/lib/agent/composer-focus";
-import { addVisualDraft } from "@/lib/agent/visual-context-store";
+import { captureVisualDraftTarget } from "@/lib/agent/visual-context-store";
 import { errorText } from "@/lib/core/error";
 import { notifyError } from "@/lib/core/notify";
 import {
@@ -203,6 +204,7 @@ export function usePdfVisualMarks({
 		(id: string) => {
 			const latest = visualTracesRef.current.find((tr) => tr.id === id);
 			if (!latest) return;
+			const target = captureVisualDraftTarget(chatInputRecipient());
 			void (async () => {
 				const image = await loadPdfVisualTraceImage(
 					paperAbsPath ?? "",
@@ -212,7 +214,7 @@ export function usePdfVisualMarks({
 					notifyError(t("pdfExplain.cropFailed"));
 					return;
 				}
-				addVisualDraft({
+				const draft = target.addDraft({
 					id: latest.id,
 					paperPath:
 						latest.paperPath || paperRelPath || paperAbsPath || "paper",
@@ -225,17 +227,28 @@ export function usePdfVisualMarks({
 						mimeType: image.mimeType || "image/png",
 					},
 				});
+				if (!draft) return;
+				const recipient = target.currentRecipient();
+				if (!recipient) return;
 				if (latest.quote?.trim()) {
-					addSelectionToChat({
-						text: latest.quote.trim(),
-						sourcePath: paperRelPath ?? paperAbsPath ?? "PDF",
-						origin: "pdf",
-						page: latest.page,
-						rects: latest.rects,
-						paperAbsPath: paperAbsPath ?? undefined,
-					});
+					addSelectionToChat(
+						{
+							text: latest.quote.trim(),
+							sourcePath: paperRelPath ?? paperAbsPath ?? "PDF",
+							origin: "pdf",
+							page: latest.page,
+							rects: latest.rects,
+							paperAbsPath: paperAbsPath ?? undefined,
+						},
+						recipient,
+					);
+					return;
 				}
-				presentAgentComposer({ preserveCaret: true });
+				presentAgentComposer({
+					preserveCaret: true,
+					scopeId: recipient.scopeId,
+					recipient,
+				});
 			})();
 		},
 		[paperAbsPath, paperRelPath, t, visualTracesRef],

@@ -1417,6 +1417,7 @@ export function validateRestoredVault(): Promise<void> {
 			if (pathExists || getVaultPath() !== restoredPath) return;
 			saveVaultPath(null);
 			setVaultPath(null);
+			clearVisualDrafts();
 			setTree([]);
 			resetOpenTabs();
 			setActiveTabId(null);

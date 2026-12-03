@@ -43,8 +43,8 @@ import { agentRolesStore } from "@/lib/agent/agent-roles";
 import {
 	type AgentTurnRequest,
 	isActiveTabRunning,
+	useAgentSessionScope,
 	useAgentSessionStore,
-	useAgentSessionStoreApi,
 } from "@/lib/agent/agent-session-store";
 import {
 	planAnnotationRefs,
@@ -92,10 +92,8 @@ import {
 } from "@/lib/agent/slash-commands";
 import { assembleTurnPrompt } from "@/lib/agent/turn-prompt";
 import {
-	activeVisualDraftSessionKey,
 	type PdfVisualDraft,
-	takeVisualDrafts,
-	visualDraftsForSession,
+	visualContextForScope,
 } from "@/lib/agent/visual-context-store";
 import { isTauri } from "@/lib/core/tauri";
 import type { PaperMetadata } from "@/lib/paper";
@@ -288,7 +286,12 @@ export function useAgentSend({
 	},
 }: UseAgentSendOptions): AgentSend {
 	// Store-direct values (single source of truth for the transcript).
-	const sessionStore = useAgentSessionStoreApi();
+	const { store: sessionStore, scopeId } = useAgentSessionScope();
+	const {
+		activeVisualDraftSessionKey,
+		takeVisualDrafts,
+		visualDraftsForSession,
+	} = visualContextForScope(scopeId);
 	const setLines = useAgentSessionStore((s) => s.setLines);
 	const setSessionHistory = useAgentSessionStore((s) => s.setSessions);
 	const setActiveTabId = useAgentSessionStore((s) => s.setActiveTabId);
@@ -990,12 +993,15 @@ export function useAgentSend({
 			return true;
 		},
 		[
+			activeVisualDraftSessionKey,
 			selectedVaultPath,
 			setComposerText,
 			setMentionedPaths,
 			setSelectedSkillIds,
 			snapshotComposerState,
 			switchingRef,
+			takeVisualDrafts,
+			visualDraftsForSession,
 		],
 	);
 

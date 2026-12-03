@@ -23,6 +23,7 @@ import {
 import { layoutSentenceLineRects } from "@/components/viewer/pdf/layout-sentence-hover";
 import type { SelectionCommentDraft } from "@/components/viewer/pdf/types";
 import type { PromptImage } from "@/lib/agent";
+import { chatInputRecipient } from "@/lib/agent/chat-input-surface";
 import { presentAgentComposer } from "@/lib/agent/composer-focus";
 import {
 	normalizeQuoteContext,
@@ -32,7 +33,7 @@ import {
 	registerSelectionAddToChat,
 	registerSelectionQuickChat,
 } from "@/lib/agent/selection-quick-chat";
-import { addVisualDraft } from "@/lib/agent/visual-context-store";
+import { captureVisualDraftTarget } from "@/lib/agent/visual-context-store";
 import { copyTextToClipboard } from "@/lib/core/clipboard";
 import { notifyError } from "@/lib/core/notify";
 import type { PdfAskAnchor, PdfAskNormalizedRect } from "@/lib/pdf/ask/types";
@@ -273,26 +274,31 @@ function LayoutElementMenu({
 		trigger: "region",
 	};
 
-	const pinQuote = () => {
+	const pinQuote = (recipient: ReturnType<typeof chatInputRecipient>) => {
 		if (!quote) return false;
-		addSelectionToChat({
-			text: quote,
-			sourcePath: paperRelPath ?? paperAbsPath ?? "PDF",
-			origin: "pdf",
-			context: elementContext(docId, actionAnchor, kindLabel),
-			page: anchor.page,
-			rects: anchor.rects,
-			paperAbsPath: paperAbsPath ?? undefined,
-		});
+		addSelectionToChat(
+			{
+				text: quote,
+				sourcePath: paperRelPath ?? paperAbsPath ?? "PDF",
+				origin: "pdf",
+				context: elementContext(docId, actionAnchor, kindLabel),
+				page: anchor.page,
+				rects: anchor.rects,
+				paperAbsPath: paperAbsPath ?? undefined,
+			},
+			recipient,
+		);
 		return true;
 	};
 
 	const addToChat = () => {
+		const recipient = chatInputRecipient();
 		closeLayoutElementAction();
 		if (!needsCrop) {
-			pinQuote();
+			pinQuote(recipient);
 			return;
 		}
+		const target = captureVisualDraftTarget(recipient);
 		void (async () => {
 			let cropped = false;
 			let cropError: unknown = null;
@@ -300,7 +306,7 @@ function LayoutElementMenu({
 				try {
 					const image = await captureRegion(member.pageIndex, member.bbox);
 					if (!docCap?.isDocumentOpen(docId)) return;
-					addVisualDraft({
+					const draft = target.addDraft({
 						id: `layout-el:${member.id}`,
 						paperPath: paperRelPath || paperAbsPath || "paper",
 						paperAbsPath: paperAbsPath ?? undefined,
@@ -309,6 +315,7 @@ function LayoutElementMenu({
 						comment: labelForMember(member),
 						image,
 					});
+					if (!draft) return;
 					cropped = true;
 				} catch (error) {
 					if (
@@ -320,6 +327,8 @@ function LayoutElementMenu({
 					cropError = error;
 				}
 			}
+			const destination = target.currentRecipient();
+			if (!destination) return;
 			if (!cropped && !quote) {
 				const message =
 					cropError instanceof Error
@@ -328,8 +337,14 @@ function LayoutElementMenu({
 				notifyError(t("pdfExplain.cropFailed"), { description: message });
 				return;
 			}
-			if (pinQuote()) return;
-			if (cropped) presentAgentComposer({ preserveCaret: true });
+			if (pinQuote(destination)) return;
+			if (cropped) {
+				presentAgentComposer({
+					preserveCaret: true,
+					scopeId: destination.scopeId,
+					recipient: destination,
+				});
+			}
 		})();
 	};
 
