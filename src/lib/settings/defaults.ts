@@ -254,17 +254,19 @@ export const CARSI_PUBLISHER_PRESETS = [
 	},
 	{
 		id: "carsiIeee",
-		prefix: "https://ieeexplore.ieee.org",
+		prefix:
+			"https://ieeexplore.ieee.org/servlet/wayf.jsp?url=https%3A%2F%2Fieeexplore.ieee.org%2FXplore%2Fhome.jsp",
 		host: "ieeexplore.ieee.org",
 	},
 	{
 		id: "carsiSpringer",
-		prefix: "https://link.springer.com/institutional-login",
+		prefix:
+			"https://wayf.springernature.com/?redirect_uri=https%3A%2F%2Flink.springer.com%2F",
 		host: "link.springer.com",
 	},
 	{
 		id: "carsiElsevier",
-		prefix: "https://www.sciencedirect.com",
+		prefix: "https://www.sciencedirect.com/user/institution/login",
 		host: "www.sciencedirect.com",
 	},
 ] as const satisfies readonly CarsiPublisherPreset[];
