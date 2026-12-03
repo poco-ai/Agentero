@@ -12,6 +12,7 @@ import {
 	SettingsSectionLabel,
 } from "@/components/settings/settings-layout";
 import type { SettingsHostContext } from "@/components/settings/types";
+import { SidebarBrowserCookies } from "@/components/shell/sidebar-browser-cookies";
 import { Button } from "@/components/ui/button";
 import {
 	Select,
@@ -49,6 +50,7 @@ import {
 import { DEFAULT_NETWORK_PROXY_URL } from "@/lib/settings/defaults";
 import type { ProbeStatus } from "@/lib/ui/probe-status";
 import { notesTemplateSeed } from "@/lib/vault/note-template";
+import { supportsSidebarBrowser } from "@/lib/web-view/sidebar-browser-url";
 import { AlphaXivAuthCard } from "./general/alphaxiv-auth-card";
 import { CarsiAccessBlock } from "./general/carsi-access-block";
 import { ConnectorSettingsBlock } from "./general/connector-settings-block";
@@ -513,6 +515,17 @@ export function GeneralPane({
 					</Select>
 				</SettingsRow>
 			</SettingsGroup>
+
+			{supportsSidebarBrowser() ? (
+				<>
+					<SettingsSectionLabel className="mt-4">
+						{t("general.browser.section")}
+					</SettingsSectionLabel>
+					<SettingsGroup>
+						<SidebarBrowserCookies presentation="settings" />
+					</SettingsGroup>
+				</>
+			) : null}
 
 			<SettingsSectionLabel className="mt-4">
 				{t("general.sections.network")}

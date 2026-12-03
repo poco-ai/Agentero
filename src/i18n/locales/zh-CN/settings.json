@@ -120,6 +120,19 @@
 	},
 	"general": {
 		"title": "通用",
+		"browser": {
+			"section": "浏览器",
+			"importLabel": "导入 Cookie",
+			"fromFile": "从文件导入",
+			"importHelp": "安装 Cookie-Editor → 打开扩展的选项（Options）页 → Export all cookies → JSON → 保存为 .json 文件后在此导入。",
+			"persistence": "应用内所有浏览器窗口共享，在本机保存，重启后保留，直到手动清除或过期。",
+			"sites": "已导入 Cookie 的站点",
+			"empty": "暂无站点导入 Cookie",
+			"cookieCount": "{{count}} 个 Cookie",
+			"clearAll": "清除全部 Cookie",
+			"clearDomain": "清除 {{domain}} 的 Cookie",
+			"clearDomainDescription": "仅删除归属于 {{domain}} 的 Cookie 及其本机保存副本，不清除父域名、兄弟域名的独立 Cookie。该域名的 Cookie 可能也供其子域名使用。"
+		},
 		"sections": {
 			"papers": "论文库",
 			"system": "系统",

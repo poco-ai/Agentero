@@ -120,6 +120,20 @@
 	},
 	"general": {
 		"title": "General",
+		"browser": {
+			"section": "Browser",
+			"importLabel": "Import cookies",
+			"fromFile": "From file",
+			"importHelp": "Install Cookie-Editor → open the extension's Options page → Export all cookies → JSON → save as a .json file and import it here.",
+			"persistence": "Shared by all in-app browser windows. Saved locally across restarts until cleared or expired.",
+			"sites": "Sites with imported cookies",
+			"empty": "No sites have imported cookies",
+			"cookieCount_one": "{{count}} cookie",
+			"cookieCount_other": "{{count}} cookies",
+			"clearAll": "Clear all cookies",
+			"clearDomain": "Clear cookies for {{domain}}",
+			"clearDomainDescription": "Delete cookies stored for the exact domain {{domain}}, including the saved copy. Parent and sibling domains are not cleared. Cookies belonging to this domain may also be used by its subdomains."
+		},
 		"sections": {
 			"papers": "Paper library",
 			"system": "System",

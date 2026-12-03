@@ -68,6 +68,10 @@ const CATALOG = {
 			],
 		},
 		{
+			group: "general.browser.section",
+			labels: ["general.browser.importLabel"],
+		},
+		{
 			group: "general.privacy.section",
 			labels: [
 				"general.privacy.telemetry.label",

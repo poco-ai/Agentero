@@ -1,0 +1,574 @@
+import { LogicalPosition } from "@tauri-apps/api/dpi";
+import { Menu } from "@tauri-apps/api/menu";
+import {
+	CircleAlert,
+	CircleHelp,
+	Clock,
+	FileUp,
+	Globe,
+	Loader2,
+	MoreHorizontal,
+	Trash2,
+} from "lucide-react";
+import {
+	useCallback,
+	useEffect,
+	useRef,
+	useState,
+	useSyncExternalStore,
+} from "react";
+import { useTranslation } from "react-i18next";
+
+function SiteFavicon({ domain }: { domain: string }) {
+	const [failed, setFailed] = useState(false);
+	if (failed)
+		return (
+			<Globe className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
+		);
+	return (
+		<img
+			src={`https://www.google.com/s2/favicons?domain=${encodeURIComponent(domain)}&sz=32`}
+			alt=""
+			aria-hidden
+			className="size-3.5 shrink-0 rounded-sm object-contain"
+			onError={() => setFailed(true)}
+		/>
+	);
+}
+
+import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
+import {
+	Dialog,
+	DialogContent,
+	DialogDescription,
+	DialogFooter,
+	DialogHeader,
+	DialogTitle,
+} from "@/components/ui/dialog";
+import { ScrollArea } from "@/components/ui/scroll-area";
+import {
+	Tooltip,
+	TooltipContent,
+	TooltipTrigger,
+} from "@/components/ui/tooltip";
+import { useOverlayRegistration } from "@/hooks/use-overlay-registration";
+import { backgroundTasksStore } from "@/lib/core/background-tasks";
+import {
+	type BrowserCookieCommand,
+	type BrowserCookieDomain,
+	type BrowserCookiePreview,
+	commands,
+} from "@/lib/core/bindings";
+import { errorText } from "@/lib/core/error";
+import { notifyError, notifySuccess } from "@/lib/core/notify";
+import {
+	isCookieImportRunning,
+	runCookieImport,
+} from "@/lib/web-view/cookie-import-task";
+
+async function cookieCommand(viewId: string, command: BrowserCookieCommand) {
+	const result = await commands.sidebarBrowserCookieCommand(viewId, command);
+	if (result.status === "error") throw new Error(result.error);
+	return result.data;
+}
+
+export function SidebarBrowserCookies({
+	viewId = "",
+	url = "",
+	onReset,
+	presentation = "menu",
+}: {
+	viewId?: string;
+	url?: string;
+	onReset?: () => void;
+	presentation?: "menu" | "settings";
+}) {
+	const { t } = useTranslation(["app", "common", "settings"]);
+	const menu = useRef<Menu | null>(null);
+	const openingMenu = useRef(false);
+	const mounted = useRef(true);
+	useEffect(() => {
+		mounted.current = true;
+		return () => {
+			mounted.current = false;
+			void menu.current?.close().catch(() => undefined);
+		};
+	}, []);
+	const [busy, setBusy] = useState(false);
+	const [sites, setSites] = useState<BrowserCookieDomain[] | null>(null);
+	const [listing, setListing] = useState(false);
+	const listGeneration = useRef(0);
+	const refreshSites = useCallback(async () => {
+		if (presentation !== "settings") return;
+		const generation = ++listGeneration.current;
+		setListing(true);
+		try {
+			const result = await cookieCommand(viewId, { kind: "list" });
+			if (
+				mounted.current &&
+				generation === listGeneration.current &&
+				result.kind === "sites"
+			)
+				setSites(result.data);
+		} catch (error) {
+			if (mounted.current && generation === listGeneration.current)
+				notifyError(t("sidebarBrowser.cookieFailed"), {
+					description: errorText(error),
+				});
+		} finally {
+			if (mounted.current && generation === listGeneration.current)
+				setListing(false);
+		}
+	}, [presentation, t, viewId]);
+	useEffect(() => {
+		if (presentation !== "settings") return;
+		const refresh = () => void refreshSites();
+		refresh();
+		window.addEventListener("focus", refresh);
+		return () => {
+			listGeneration.current += 1;
+			window.removeEventListener("focus", refresh);
+		};
+	}, [presentation, refreshSites]);
+	const [preview, setPreview] = useState<BrowserCookiePreview | null>(null);
+	const [selected, setSelected] = useState<Set<string>>(new Set());
+	const importHost = useRef("");
+	const [clear, setClear] = useState<
+		"clearSite" | "clearAll" | "reset" | { domain: string } | null
+	>(null);
+	const closePreview = () => {
+		if (busy) return;
+		setPreview(null);
+	};
+	useOverlayRegistration(
+		`browser-cookie-preview-${viewId}`,
+		preview !== null,
+		closePreview,
+	);
+	useOverlayRegistration(
+		`browser-cookie-clear-${viewId}`,
+		clear !== null,
+		() => {
+			if (!busy) setClear(null);
+		},
+	);
+	useOverlayRegistration(`browser-cookie-busy-${viewId}`, busy, () => {});
+	useEffect(() => {
+		if (!preview) return;
+		const host = importHost.current;
+		setSelected(
+			new Set(
+				preview.domains
+					.filter(
+						(entry) =>
+							host === entry.domain || host.endsWith(`.${entry.domain}`),
+					)
+					.map((entry) => entry.domain),
+			),
+		);
+		return () => {
+			void cookieCommand(viewId, {
+				kind: "discard",
+				token: preview.token,
+			}).catch(() => undefined);
+		};
+	}, [preview, viewId]);
+
+	const pick = async () => {
+		importHost.current = url ? new URL(url).hostname : "";
+		setBusy(true);
+		try {
+			const result = await cookieCommand(viewId, {
+				kind: "pick",
+				title: t("sidebarBrowser.importCookies"),
+			});
+			if (result.kind === "preview" && result.data) setPreview(result.data);
+		} catch (error) {
+			notifyError(t("sidebarBrowser.cookieFailed"), {
+				description: errorText(error),
+			});
+		} finally {
+			setBusy(false);
+		}
+	};
+	const openMenu = async (button: HTMLButtonElement) => {
+		if (openingMenu.current || busy) return;
+		const bounds = button.getBoundingClientRect();
+		openingMenu.current = true;
+		try {
+			await menu.current?.close();
+			menu.current = await Menu.new({
+				items: [
+					{
+						text: t("sidebarBrowser.importCookies"),
+						action: () => void pick(),
+					},
+					{ item: "Separator" },
+					{
+						text: t("sidebarBrowser.clearSiteCookies"),
+						enabled: Boolean(url),
+						action: () => setClear("clearSite"),
+					},
+					{
+						text: t("sidebarBrowser.clearAllCookies"),
+						action: () => setClear("clearAll"),
+					},
+					{ item: "Separator" },
+					{
+						text: t("sidebarBrowser.resetBrowser"),
+						action: () => setClear("reset"),
+					},
+				],
+			});
+			if (!mounted.current) {
+				await menu.current.close();
+				return;
+			}
+			await menu.current.popup(new LogicalPosition(bounds.left, bounds.bottom));
+		} catch (error) {
+			notifyError(t("sidebarBrowser.cookieFailed"), {
+				description: errorText(error),
+			});
+		} finally {
+			openingMenu.current = false;
+		}
+	};
+	const importing = useSyncExternalStore(
+		backgroundTasksStore.subscribe,
+		isCookieImportRunning,
+		() => false,
+	);
+	const importCookies = () => {
+		if (!preview || !selected.size || importing) return;
+		const token = preview.token;
+		const domains = [...selected];
+		setPreview(null);
+		runCookieImport(viewId, token, domains, () => void refreshSites());
+	};
+	const clearCookies = async () => {
+		if (!clear || busy) return;
+		setBusy(true);
+		try {
+			const result = await cookieCommand(
+				viewId,
+				typeof clear === "string"
+					? { kind: clear }
+					: { kind: "clearDomain", domain: clear.domain },
+			);
+			if (result.kind === "reset") onReset?.();
+			if (result.kind === "cleared")
+				notifySuccess(
+					t("sidebarBrowser.cookieClearResult", { count: result.data.removed }),
+				);
+			setClear(null);
+			await refreshSites();
+		} catch (error) {
+			notifyError(t("sidebarBrowser.cookieFailed"), {
+				description: errorText(error),
+			});
+		} finally {
+			setBusy(false);
+		}
+	};
+	const toggle = (domain: string, checked: boolean) => {
+		setSelected((old) => {
+			const next = new Set(old);
+			if (checked) next.add(domain);
+			else next.delete(domain);
+			return next;
+		});
+	};
+	const issueCounts = new Map<
+		"invalid" | "expired" | "partitioned" | "unsupported",
+		number
+	>();
+	for (const issue of preview?.issues ?? [])
+		if (
+			issue.reason === "invalid" ||
+			issue.reason === "expired" ||
+			issue.reason === "partitioned" ||
+			issue.reason === "unsupported"
+		)
+			issueCounts.set(issue.reason, (issueCounts.get(issue.reason) ?? 0) + 1);
+	return (
+		<>
+			{presentation === "menu" ? (
+				<Button
+					type="button"
+					variant="ghost"
+					size="icon-xs"
+					disabled={busy}
+					aria-label={t("sidebarBrowser.browserMenu")}
+					aria-haspopup="menu"
+					onClick={(event) => void openMenu(event.currentTarget)}
+					onKeyDown={(event) => {
+						if (event.key === "ArrowDown") {
+							event.preventDefault();
+							void openMenu(event.currentTarget);
+						}
+					}}
+				>
+					<MoreHorizontal aria-hidden />
+				</Button>
+			) : (
+				<div aria-busy={busy || listing}>
+					<div
+						data-settings-row
+						className="flex items-center justify-between gap-4 border-b border-border/50 px-3.5 py-2.5 min-h-10"
+					>
+						<span
+							data-settings-label
+							className="flex items-center gap-1 font-normal text-sm leading-snug text-foreground"
+						>
+							{t("settings:general.browser.importLabel")}
+							<Tooltip>
+								<TooltipTrigger asChild>
+									<button
+										type="button"
+										className="inline-flex size-5 shrink-0 items-center justify-center rounded-full text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-1 focus-visible:ring-ring"
+										aria-label={t("settings:general.browser.importHelp")}
+									>
+										<CircleHelp className="size-3.5" aria-hidden />
+									</button>
+								</TooltipTrigger>
+								<TooltipContent className="max-w-72">
+									{t("settings:general.browser.importHelp")}
+								</TooltipContent>
+							</Tooltip>
+						</span>
+						<div className="flex shrink-0 items-center gap-2">
+							<Button
+								type="button"
+								variant="outline"
+								size="sm"
+								disabled={importing}
+								onClick={() => void pick()}
+							>
+								{importing ? (
+									<Loader2 className="size-3.5 animate-spin" aria-hidden />
+								) : (
+									<FileUp className="size-3.5" aria-hidden />
+								)}
+								{t("settings:general.browser.fromFile")}
+							</Button>
+							<Button
+								type="button"
+								variant="outline"
+								size="sm"
+								disabled={busy || sites === null}
+								onClick={() => setClear("clearAll")}
+							>
+								<Trash2 className="size-3.5" aria-hidden />
+								{t("settings:general.browser.clearAll")}
+							</Button>
+						</div>
+					</div>
+					<p className="px-3.5 py-2 text-xs text-muted-foreground">
+						{t("settings:general.browser.persistence")}
+					</p>
+					{sites?.length ? (
+						<ScrollArea className="max-h-60 border-t border-border/50 [&_[data-slot=scroll-area-viewport]]:max-h-60">
+							<ul
+								aria-label={t("settings:general.browser.sites")}
+								className="divide-y divide-border/50"
+							>
+								{sites.map((site) => (
+									<li
+										key={site.domain}
+										className="flex items-center gap-2.5 px-3.5 py-2"
+									>
+										<SiteFavicon domain={site.domain} />
+										<span
+											className="min-w-0 flex-1 truncate text-sm"
+											title={site.domain}
+										>
+											{site.domain}
+										</span>
+										<span className="shrink-0 text-xs tabular-nums text-muted-foreground">
+											{t("settings:general.browser.cookieCount", {
+												count: site.count,
+											})}
+										</span>
+										<Button
+											type="button"
+											variant="ghost"
+											size="icon-xs"
+											disabled={busy}
+											aria-label={t("settings:general.browser.clearDomain", {
+												domain: site.domain,
+											})}
+											onClick={() => setClear({ domain: site.domain })}
+										>
+											<Trash2 aria-hidden />
+										</Button>
+									</li>
+								))}
+							</ul>
+						</ScrollArea>
+					) : sites !== null ? (
+						<p className="border-t border-border/50 px-3.5 py-4 text-sm text-muted-foreground">
+							{t("settings:general.browser.empty")}
+						</p>
+					) : listing ? (
+						<div className="flex justify-center border-t border-border/50 p-4">
+							<Loader2
+								className="size-4 animate-spin text-muted-foreground"
+								aria-label={t("common:loading")}
+							/>
+						</div>
+					) : null}
+				</div>
+			)}
+			<Dialog
+				open={preview !== null}
+				onOpenChange={(open) => {
+					if (!open) closePreview();
+				}}
+			>
+				<DialogContent className="w-[min(36rem,calc(100vw-2rem))]">
+					<DialogHeader>
+						<DialogTitle>{t("sidebarBrowser.importCookies")}</DialogTitle>
+						<DialogDescription>
+							{t("sidebarBrowser.cookieSharedStore")}
+						</DialogDescription>
+					</DialogHeader>
+					{preview?.format === "netscape" ? (
+						<p className="text-muted-foreground text-sm">
+							{t("sidebarBrowser.netscapeLimitations")}
+						</p>
+					) : null}
+
+					<ScrollArea className="max-h-[40vh] overflow-hidden [&_[data-slot=scroll-area-viewport]]:max-h-[40vh] [&_[data-slot=scroll-area-viewport]]:overflow-x-hidden">
+						<div className="space-y-2 pr-1">
+							{preview?.domains.map((entry) => (
+								<label
+									key={entry.domain}
+									htmlFor={`browser-cookie-${viewId}-${entry.domain}`}
+									className="flex cursor-pointer items-center gap-3 rounded-md border px-3 py-2"
+								>
+									<Checkbox
+										id={`browser-cookie-${viewId}-${entry.domain}`}
+										checked={selected.has(entry.domain)}
+										disabled={busy}
+										onCheckedChange={(checked) =>
+											toggle(entry.domain, checked === true)
+										}
+									/>
+									<span className="min-w-0 flex-1 truncate text-sm">
+										{entry.domain}
+									</span>
+									<span className="text-muted-foreground text-xs">
+										{entry.count}
+									</span>
+								</label>
+							))}
+						</div>
+					</ScrollArea>
+					{issueCounts.size ? (
+						<div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-muted-foreground text-xs">
+							{[...issueCounts].map(([reason, count]) => (
+								<span key={reason} className="inline-flex items-center gap-1">
+									{reason === "expired" ? (
+										<Clock className="size-3" aria-hidden />
+									) : (
+										<CircleAlert className="size-3" aria-hidden />
+									)}
+									{t(`sidebarBrowser.cookieIssues.${reason}`, { count })}
+								</span>
+							))}
+						</div>
+					) : null}
+					<DialogFooter className="items-center justify-between sm:justify-between">
+						<div className="flex gap-1">
+							<Button
+								type="button"
+								variant="ghost"
+								size="sm"
+								disabled={
+									busy || !preview || selected.size === preview.domains.length
+								}
+								onClick={() =>
+									preview &&
+									setSelected(new Set(preview.domains.map((e) => e.domain)))
+								}
+							>
+								{t("sidebarBrowser.selectAllDomains")}
+							</Button>
+							<Button
+								type="button"
+								variant="ghost"
+								size="sm"
+								disabled={busy || !selected.size}
+								onClick={() => setSelected(new Set())}
+							>
+								{t("sidebarBrowser.deselectAllDomains")}
+							</Button>
+						</div>
+						<Button
+							disabled={busy || !selected.size}
+							onClick={() => void importCookies()}
+						>
+							{busy ? (
+								<Loader2 className="size-4 animate-spin" aria-hidden />
+							) : (
+								<FileUp className="size-4" aria-hidden />
+							)}
+							{t("sidebarBrowser.importCookiesConfirm")}
+						</Button>
+					</DialogFooter>
+				</DialogContent>
+			</Dialog>
+			<Dialog
+				open={clear !== null}
+				onOpenChange={(open) => {
+					if (!open && !busy) setClear(null);
+				}}
+			>
+				<DialogContent className="w-[min(28rem,calc(100vw-2rem))]">
+					<DialogHeader>
+						<DialogTitle>
+							{clear && typeof clear === "object"
+								? t("settings:general.browser.clearDomain", {
+										domain: clear.domain,
+									})
+								: clear === "reset"
+									? t("sidebarBrowser.resetBrowser")
+									: clear === "clearSite"
+										? t("sidebarBrowser.clearSiteCookies")
+										: t("sidebarBrowser.clearAllCookies")}
+						</DialogTitle>
+						<DialogDescription>
+							{clear && typeof clear === "object"
+								? t("settings:general.browser.clearDomainDescription", {
+										domain: clear.domain,
+									})
+								: clear === "reset"
+									? t("sidebarBrowser.resetBrowserDescription")
+									: t("sidebarBrowser.clearCookiesDescription")}
+						</DialogDescription>
+					</DialogHeader>
+					<DialogFooter>
+						<Button
+							variant="ghost"
+							disabled={busy}
+							onClick={() => setClear(null)}
+						>
+							{t("common:cancel")}
+						</Button>
+						<Button
+							variant="destructive"
+							disabled={busy}
+							onClick={() => void clearCookies()}
+						>
+							{busy ? (
+								<Loader2 className="size-4 animate-spin" aria-hidden />
+							) : null}
+							{t("sidebarBrowser.confirmClear")}
+						</Button>
+					</DialogFooter>
+				</DialogContent>
+			</Dialog>
+		</>
+	);
+}

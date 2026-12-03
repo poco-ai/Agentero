@@ -7,7 +7,10 @@ import {
 	RotateCw,
 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { useTranslation } from "react-i18next";
+import { SidebarBrowserAnnotations } from "@/components/shell/sidebar-browser-annotations";
+import { SidebarBrowserCookies } from "@/components/shell/sidebar-browser-cookies";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Input } from "@/components/ui/input";
@@ -73,6 +76,19 @@ export function SidebarBrowserPanel({
 	const [invalidAddress, setInvalidAddress] = useState(false);
 	const railOpen = useUiStore((state) => state.rightSidebarOpen);
 	const modalOpen = useAnyModalOverlayOpen();
+	const modalOpenRef = useRef(modalOpen);
+	const scheduleRef = useRef<(() => void) | null>(null);
+	const [backdrop, setBackdrop] = useState<string | null>(null);
+	const annotationPreview = useRef<string | null>(null);
+	const showAnnotationPreview = useCallback((src: string | null) => {
+		annotationPreview.current = src;
+		if (src) flushSync(() => setBackdrop(src));
+		scheduleRef.current?.();
+	}, []);
+	useEffect(() => {
+		modalOpenRef.current = modalOpen;
+		scheduleRef.current?.();
+	}, [modalOpen]);
 	const content = useRef<HTMLDivElement>(null);
 	const address = useRef<HTMLInputElement>(null);
 	const lifecycle = useRef(Promise.resolve());
@@ -93,8 +109,7 @@ export function SidebarBrowserPanel({
 		if (state) setPage((old) => (samePage(old, state) ? old : state));
 	}, []);
 	const supported = supportsSidebarBrowser();
-	const active =
-		supported && visible && railOpen && !modalOpen && Boolean(url) && !error;
+	const active = supported && visible && railOpen && Boolean(url) && !error;
 	const urlRef = useRef(url);
 	urlRef.current = url;
 
@@ -119,36 +134,66 @@ export function SidebarBrowserPanel({
 	);
 
 	useEffect(() => {
-		if (!active || !content.current) return;
+		if (!active || !content.current) {
+			setBackdrop(null);
+			return;
+		}
 		const element = content.current;
 		let stopped = false;
 		let pending = false;
+		let nativeVisible = false;
 		let previousBounds = "";
 		let frame = 0;
+		const obscured = () =>
+			Boolean(annotationPreview.current) ||
+			modalOpenRef.current ||
+			Boolean(document.querySelector(NATIVE_WEBVIEW_OVERLAY_SELECTOR));
+		const visibleBounds = () =>
+			document.visibilityState !== "hidden" &&
+			!document.body.classList.contains(DOCKVIEW_DRAGGING_CLASS) &&
+			!obscured()
+				? boundsFor(element)
+				: null;
 		const synchronize = () => {
 			frame = 0;
-			const bounds =
-				document.visibilityState !== "hidden" &&
-				!document.body.classList.contains(DOCKVIEW_DRAGGING_CLASS) &&
-				!document.querySelector(NATIVE_WEBVIEW_OVERLAY_SELECTOR)
-					? boundsFor(element)
-					: null;
+			const bounds = visibleBounds();
 			const key = bounds ? JSON.stringify(bounds) : "hidden";
 			if (pending || previousBounds === key) return;
-			previousBounds = key;
 			pending = true;
-			const command: SidebarBrowserCommand = bounds
-				? { kind: "show", bounds, url: urlRef.current }
-				: { kind: "hide" };
-			void submit(command)
-				.then(
-					(state) => {
-						if (!stopped) applyPage(state);
-					},
-					(failure: unknown) => {
-						if (!stopped) setError(errorText(failure));
-					},
-				)
+			void (async () => {
+				if (
+					!bounds &&
+					nativeVisible &&
+					obscured() &&
+					!annotationPreview.current
+				) {
+					const result = await commands.sidebarBrowserSnapshot(api.id);
+					if (result.status === "error") throw new Error(result.error);
+					if (result.data) {
+						const image = new Image();
+						image.src = `data:${result.data.mimeType};base64,${result.data.data}`;
+						await image.decode();
+						if (stopped) return;
+						// Native child views cover DOM overlays; paint their last frame before yielding.
+						flushSync(() => setBackdrop(image.src));
+					}
+				}
+				if (stopped) return;
+				const nextBounds = visibleBounds();
+				const state = await submit(
+					nextBounds
+						? { kind: "show", bounds: nextBounds, url: urlRef.current }
+						: { kind: "hide" },
+				);
+				if (stopped) return;
+				nativeVisible = Boolean(nextBounds);
+				previousBounds = nextBounds ? JSON.stringify(nextBounds) : "hidden";
+				applyPage(state);
+				if (nextBounds) setBackdrop(null);
+			})()
+				.catch((failure: unknown) => {
+					if (!stopped) setError(errorText(failure));
+				})
 				.finally(() => {
 					pending = false;
 					if (!stopped) schedule();
@@ -157,6 +202,7 @@ export function SidebarBrowserPanel({
 		const schedule = () => {
 			if (!frame) frame = requestAnimationFrame(synchronize);
 		};
+		scheduleRef.current = schedule;
 		const resize = new ResizeObserver(schedule);
 		resize.observe(element);
 		// The rail pins its content width while it slides (see index.css), so
@@ -189,6 +235,7 @@ export function SidebarBrowserPanel({
 		}, 400);
 		return () => {
 			stopped = true;
+			scheduleRef.current = null;
 			cancelAnimationFrame(frame);
 			clearInterval(poll);
 			resize.disconnect();
@@ -197,7 +244,7 @@ export function SidebarBrowserPanel({
 			document.removeEventListener("visibilitychange", schedule);
 			void submit({ kind: "hide" }).catch(() => undefined);
 		};
-	}, [active, applyPage, submit]);
+	}, [active, api.id, applyPage, submit]);
 
 	const current = page?.url || url;
 	const title = page?.title || (current ? new URL(current).hostname : "");
@@ -298,6 +345,28 @@ export function SidebarBrowserPanel({
 					autoComplete="off"
 					className="h-7 flex-1 text-xs"
 				/>
+				{supported ? (
+					<SidebarBrowserAnnotations
+						container={content}
+						active={visible && railOpen}
+						onPreviewChange={showAnnotationPreview}
+						viewId={api.id}
+						disabled={!page?.url || page.loading}
+						prepare={async () => {
+							const bounds = content.current && boundsFor(content.current);
+							if (!bounds)
+								throw new Error(t("sidebarBrowser.annotationFailed"));
+							await submit({ kind: "show", bounds, url: current });
+						}}
+					/>
+				) : null}
+				{supported ? (
+					<SidebarBrowserCookies
+						viewId={api.id}
+						url={current}
+						onReset={() => setPage(null)}
+					/>
+				) : null}
 				<Button
 					type="button"
 					variant="ghost"
@@ -314,6 +383,14 @@ export function SidebarBrowserPanel({
 				className="relative min-h-0 flex-1 overflow-hidden"
 				aria-busy={page?.loading}
 			>
+				{backdrop ? (
+					<img
+						src={backdrop}
+						alt=""
+						aria-hidden
+						className="pointer-events-none absolute inset-0 h-full w-full select-none"
+					/>
+				) : null}
 				{(!supported || !url || error) && (
 					<EmptyState className="h-full gap-2 px-4 text-center text-sm">
 						<Globe className="size-5 text-muted-foreground" aria-hidden />
