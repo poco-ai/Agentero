@@ -6,7 +6,7 @@
 	"editProfile": "Edit profile",
 	"manageTeams": "Manage teams",
 	"refresh": "Refresh",
-	"signIn": "Sign in with your browser",
+	"signIn": "Sign in via your browser",
 	"waiting": "Waiting for browser sign-in…",
 	"signOut": "Sign out",
 	"administration": "Platform administration",
@@ -27,24 +27,24 @@
 	},
 	"errors": {
 		"generic": "The operation failed. Check your connection and try again.",
-		"permission": "You do not have permission for this action. Refresh your account and retry.",
+		"permission": "You do not have permission for this action. Refresh your account info and try again.",
 		"limit": "Your plan limit has been reached.",
 		"frozen": "This team is frozen. Contact a platform administrator.",
 		"owner": "Transfer ownership before leaving the team.",
-		"storage": "The system credential store is unavailable. Unlock it or allow access, then retry."
+		"storage": "The system credential store (e.g. macOS Keychain) is unavailable. Unlock it or allow access, then retry."
 	},
 	"capabilities": {
-		"signInRequired": "Sign in to your Agentero account to translate.",
-		"pending": "Translation is still processing. Retry to retrieve the same operation.",
+		"signInRequired": "Sign in to your Agentero account to use cloud translation.",
+		"pending": "Translation is still processing. Retry to get the result of the same task.",
 		"title": "Cloud services",
 		"account": "Billing account",
 		"personal": "Personal account",
-		"description": "Allow translation and embeddings to use this account’s Credit beyond their free allowances. Hosted translation uses your personal account. Existing tasks finish normally.",
+		"description": "This switch controls whether translation and embeddings can keep using this account's Credit after their free quota runs out. Cloud translation always uses your personal account. Existing tasks finish normally.",
 		"translation": "Translation",
 		"embedding": "Embeddings",
-		"remaining": "Free remaining: {{count}}",
-		"overage": "Use Credit for overage",
+		"remaining": "Free quota left: {{count}}",
+		"overage": "Use Credit beyond free quota",
 		"manage": "View Credit",
-		"help": "About allowances"
+		"help": "About free quota"
 	}
 }

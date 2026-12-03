@@ -7,6 +7,7 @@ import {
 	useState,
 } from "react";
 import { useTranslation } from "react-i18next";
+import { ChartPanel } from "@/components/research-chart/chart-panel";
 import { ConfirmDialog } from "@/components/research-table/confirm-dialog";
 import {
 	type OptionDraft,
@@ -132,6 +133,7 @@ export function TableViewer({
 	const [query, setQuery] = useState("");
 	const [sort, setSort] = useState<TableSort | null>(null);
 	const [showArchived, setShowArchived] = useState(false);
+	const [showCharts, setShowCharts] = useState(false);
 	const [selectedRows, setSelectedRows] = useState<TableRowRef[]>([]);
 	const [selectionEpoch, setSelectionEpoch] = useState(0);
 	const [optionDrafts, setOptionDrafts] = useState<OptionDraft[]>([]);
@@ -356,6 +358,8 @@ export function TableViewer({
 				visibleRows={rowIndexes.length}
 				showArchived={showArchived}
 				onShowArchived={setShowArchived}
+				showCharts={showCharts}
+				onShowCharts={setShowCharts}
 				canManageArchived={archivedSelected.length > 0}
 				onRestoreArchived={() => {
 					change(
@@ -383,6 +387,11 @@ export function TableViewer({
 					}
 				}}
 			/>
+			{showCharts ? (
+				<div className="max-h-[45%] shrink-0 overflow-y-auto">
+					<ChartPanel table={table} onChange={change} />
+				</div>
+			) : null}
 			<div className="min-h-0 flex-1 overflow-hidden border-y border-border/60 bg-background">
 				<TableGrid
 					table={table}

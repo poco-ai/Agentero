@@ -3,6 +3,7 @@
  * Opens the vault from query params and follows main-window active path.
  */
 
+import { Pin, PinOff } from "lucide-react";
 import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { TrafficLightSpacer } from "@/components/shell/traffic-light-spacer";
@@ -61,6 +62,7 @@ import { closeCurrentWindow } from "@/lib/shell/close-window";
 import {
 	type FeatureViewType,
 	readFeatureWindowView,
+	setCurrentWindowAlwaysOnTop,
 } from "@/lib/shell/feature-window";
 import { openSettingsWindow } from "@/lib/shell/settings-window";
 import { resolveShortcutId } from "@/lib/shell/shortcuts";
@@ -396,6 +398,15 @@ export function FeatureWindowRoot() {
 	const selectedPath = followed.path;
 	const selectedPaperTitle = followed.paperTitle ?? null;
 	const title = t(viewTitleKey(view));
+	const [pinnedOnTop, setPinnedOnTop] = useState(false);
+
+	const toggleAlwaysOnTop = () => {
+		const next = !pinnedOnTop;
+		setPinnedOnTop(next);
+		void setCurrentWindowAlwaysOnTop(next).then((applied) => {
+			setPinnedOnTop(applied);
+		});
+	};
 
 	// Keep OS window caption in sync with locale (Host may have used a fallback).
 	useEffect(() => {
@@ -424,6 +435,25 @@ export function FeatureWindowRoot() {
 				>
 					{title}
 				</div>
+				{view === "agent" ? (
+					<button
+						type="button"
+						aria-label={pinnedOnTop ? "Unpin window" : "Pin window on top"}
+						title={pinnedOnTop ? "Unpin window" : "Pin window on top"}
+						onClick={toggleAlwaysOnTop}
+						className={`apple-press mr-1 flex size-6.5 items-center justify-center rounded-full ${
+							pinnedOnTop
+								? "bg-brand/15 text-brand ring-1 ring-inset ring-brand/25 hover:bg-brand/22"
+								: "text-muted-foreground hover:bg-foreground/[0.06] hover:text-foreground"
+						}`}
+					>
+						{pinnedOnTop ? (
+							<PinOff className="size-3.5" />
+						) : (
+							<Pin className="size-3.5" />
+						)}
+					</button>
+				) : null}
 				<WindowControls />
 			</WindowHeader>
 

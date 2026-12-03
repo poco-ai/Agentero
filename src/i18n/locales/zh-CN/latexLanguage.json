@@ -7,15 +7,15 @@
 	"syncPdf": "在 PDF 中定位",
 	"syncSource": "在源码中定位",
 	"syncPdfHint": "在 PDF 中定位当前源码位置（⌘/Ctrl+Alt+J）",
-	"syncSourceHint": "在源码中定位 PDF 位置（提示：⌘/Ctrl + 点击 PDF 中的具体位置可更准确地定位）",
-	"saveFailed": "请先保存项目中的修改，再插入引用。",
-	"noDocumentEnd": "请先在主文档中添加参考文献声明，再插入引用。",
+	"syncSourceHint": "在源码中定位 PDF 位置（⌘/Ctrl+点击 PDF 中的位置，定位更准确）",
+	"saveFailed": "保存项目修改失败。请手动保存后再插入引用。",
+	"noDocumentEnd": "主文档缺少 \\begin{document}/\\end{document}，无法自动添加参考文献声明。请补全文档结构，或手动添加 \\bibliography{…}。",
 	"addComment": "添加评论",
 	"addCommentToChat": "加入对话",
 	"review": "审阅",
 	"commentPlaceholder": "写下评论",
 	"replyPlaceholder": "回复",
-	"submitComment": "评论",
+	"submitComment": "发表评论",
 	"cancelComment": "取消",
 	"resolveComment": "解决",
 	"reopenComment": "重新打开",
@@ -24,5 +24,5 @@
 	"resolvedComments": "已解决",
 	"noComments": "选中一段文字后添加评论。",
 	"noResolvedComments": "还没有已解决的评论。",
-	"commentRemoved": "这段文字已经不在文件里。"
+	"commentRemoved": "这段文字已不在文件中。"
 }

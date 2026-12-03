@@ -9,9 +9,6 @@
 #[cfg(feature = "desktop")]
 pub mod agent;
 #[cfg(feature = "desktop")]
-#[path = "agent/install/mod.rs"]
-pub mod cli_install;
-#[cfg(feature = "desktop")]
 pub mod compile;
 #[cfg(feature = "desktop")]
 pub mod decision;

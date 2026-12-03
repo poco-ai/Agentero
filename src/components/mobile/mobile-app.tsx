@@ -6,6 +6,7 @@ import { useBridgeStatus } from "@/components/mobile/hooks/use-bridge-status";
 import { useMobileAgents } from "@/components/mobile/hooks/use-mobile-agents";
 import { useMobilePapers } from "@/components/mobile/hooks/use-mobile-papers";
 import { usePairOfferLinks } from "@/components/mobile/hooks/use-pair-offer-links";
+import { emptyLibraryFilters } from "@/components/mobile/library-filters";
 import { MobileAgentPage } from "@/components/mobile/mobile-agent-page";
 import {
 	EdgeSwipeBack,
@@ -24,12 +25,26 @@ import { MobileSidebar } from "@/components/mobile/mobile-sidebar";
 import type { MobileReaderMode } from "@/components/mobile/types";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { isTauri } from "@/lib/core/tauri";
 import type { PaperMetadata } from "@/lib/paper/types";
 
 export default function MobileApp() {
+	const nativeSafeArea = isTauri() && /Android/.test(navigator.userAgent);
+	return (
+		<div
+			className="mobile-shell h-dvh bg-background pr-(--mobile-safe-right) pl-(--mobile-safe-left)"
+			data-native-safe-area={nativeSafeArea ? "" : undefined}
+		>
+			<MobileAppContent />
+		</div>
+	);
+}
+
+function MobileAppContent() {
 	const { t } = useTranslation("mobile");
 	const [tab, setTab] = useState<MobileTab>("library");
 	const [libraryQuery, setLibraryQuery] = useState("");
+	const [libraryFilters, setLibraryFilters] = useState(emptyLibraryFilters);
 	const [sidebarOpen, setSidebarOpen] = useState(false);
 	const [pairingRequested, setPairingRequested] = useState(false);
 	const [pendingOffer, setPendingOffer] = useState<string | null>(null);
@@ -66,11 +81,17 @@ export default function MobileApp() {
 	}, []);
 	usePairOfferLinks(acceptPairOffer);
 
+	const clearLibraryFilters = useCallback(() => {
+		setLibraryQuery("");
+		setLibraryFilters(emptyLibraryFilters);
+	}, []);
+
 	useEffect(() => {
 		if (paired) return;
+		clearLibraryFilters();
 		setSelectedPaper(null);
 		setAgentSessionId(null);
-	}, [paired]);
+	}, [paired, clearLibraryFilters]);
 
 	const closeReader = useCallback(() => {
 		setSelectedPaper(null);
@@ -125,7 +146,7 @@ export default function MobileApp() {
 
 	return (
 		<div
-			className="mobile-shell flex h-dvh min-h-0 overflow-hidden bg-background text-foreground"
+			className="flex h-full min-h-0 overflow-hidden pb-(--mobile-safe-bottom) text-foreground md:pt-(--mobile-safe-top)"
 			{...swipeHandlers}
 		>
 			<aside className="hidden w-20 shrink-0 flex-col items-center border-r bg-muted/25 py-6 md:flex">
@@ -188,12 +209,19 @@ export default function MobileApp() {
 						)
 					}
 				/>
-				<div className="h-16 shrink-0 md:hidden" aria-hidden="true" />
+				<div
+					className="h-(--mobile-header-height) shrink-0 md:hidden"
+					aria-hidden="true"
+				/>
 				<div className="min-h-0 flex-1 overflow-hidden">
 					{tab === "library" ? (
 						selectedPaper ? (
 							<EdgeSwipeBack onBack={closeReader}>
-								<MobileReaderPage paper={selectedPaper} mode={readerMode} />
+								<MobileReaderPage
+									key={selectedPaper.path || selectedPaper.id}
+									paper={selectedPaper}
+									mode={readerMode}
+								/>
 							</EdgeSwipeBack>
 						) : (
 							<MobileLibraryPage
@@ -202,6 +230,9 @@ export default function MobileApp() {
 								selected={selectedPaper}
 								onSelect={setSelectedPaper}
 								query={libraryQuery}
+								filters={libraryFilters}
+								onFiltersChange={setLibraryFilters}
+								onClear={clearLibraryFilters}
 							/>
 						)
 					) : null}

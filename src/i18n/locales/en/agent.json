@@ -1,10 +1,10 @@
 {
-	"promptOnlySources": "This agent receives attached evidence in its prompt and cannot request additional sources.",
+	"promptOnlySources": "This Agent only uses the sources attached to your message — it can't look up more on its own.",
 	"acpStatus": {
 		"ready": "ACP ready",
-		"failed": "ACP failed",
+		"failed": "Probe failed",
 		"notLoggedIn": "Not logged in",
-		"notProbed": "Not probed",
+		"notProbed": "Not tested",
 		"notInstalled": "Not installed"
 	},
 	"defaultName": "Agent",
@@ -16,9 +16,9 @@
 		"action": "Sign in"
 	},
 	"permission": {
-		"title": "Agent permission",
+		"title": "Agent permission request",
 		"remoteHost": "Remote host: {{host}}",
-		"deny": "Deny",
+		"deny": "Close and deny",
 		"kind": {
 			"allowOnce": "Allow once",
 			"allowAlways": "Always allow",
@@ -26,29 +26,17 @@
 			"rejectAlways": "Always reject"
 		}
 	},
-	"delegate": {
-		"targets": "Remote vaults",
-		"result": "Remote result",
-		"cancel": "Cancel remote run",
-		"run": "{{host}} · {{agent}} · {{status}}",
-		"status": {
-			"running": "Running",
-			"completed": "Done",
-			"failed": "Failed",
-			"cancelled": "Cancelled"
-		}
-	},
 	"piTrust": {
 		"title": "Pi has not loaded this Vault's project resources",
-		"description": "Pi needs folder trust before it can load skills.",
+		"description": "Pi needs you to trust this Vault before it can load skills.",
 		"action": "Trust this Vault",
 		"dismiss": "Dismiss"
 	},
 	"codexInstructionBudget": {
-		"title": "Codex instruction budget warning",
-		"description": "The 32KB limit also counts global instructions (~/.codex/AGENTS.md) and thread instructions. This does not necessarily mean the current Vault AGENTS.md is over the limit."
+		"title": "Codex instruction size limit",
+		"description": "The 32KB limit also counts global instructions (~/.codex/AGENTS.md) and per-session instructions. This does not necessarily mean the current Vault AGENTS.md is over the limit."
 	},
-	"switchAgent": "Switch ACP agent",
+	"switchAgent": "Switch Agent",
 	"configBar": {
 		"label": "Model and session options"
 	},
@@ -66,15 +54,15 @@
 		"aria": "Open chat history",
 		"label": "History",
 		"title": "Session history",
-		"description": "Recent ACP sessions in this chat.",
+		"description": "Recent sessions in this chat.",
 		"empty": "No sessions yet.",
 		"restoring": "Restoring session…",
 		"rename": "Rename",
-		"renameAria": "Conversation title",
+		"renameAria": "Session title",
 		"delete": "Delete",
-		"deleteConfirmTitle": "Delete this conversation?",
-		"deleteFailed": "Could not delete this conversation.",
-		"deleteAgentFailed": "Hidden here. The agent kept its own copy.",
+		"deleteConfirmTitle": "Delete this session?",
+		"deleteFailed": "Could not delete this session.",
+		"deleteAgentFailed": "Hidden here. The Agent kept its own copy.",
 		"status": {
 			"running": "Running",
 			"completed": "Completed",
@@ -84,8 +72,8 @@
 	},
 	"zen": {
 		"title": "Zen",
-		"newConversation": "New Session",
-		"untitled": "New chat",
+		"newConversation": "New conversation",
+		"untitled": "New conversation",
 		"close": "Close conversation",
 		"showAllSessions": "Show all",
 		"welcome": {
@@ -93,11 +81,11 @@
 		}
 	},
 	"tabs": {
-		"new": "Start a new conversation"
+		"new": "New conversation"
 	},
 	"agentMenu": {
-		"title": "ACP backend",
-		"empty": "No ready ACP agents. Configure one in Settings.",
+		"title": "Agent",
+		"empty": "No ready Agents. Configure one in Settings.",
 		"openSettings": "Open Agent settings"
 	},
 	"composer": {
@@ -138,6 +126,19 @@
 		"visualAnnotationNoComment": "(no note)",
 		"visualAnnotationPreviewAlt": "Cropped PDF region from page {{page}}",
 		"attachImage": "Attach image",
+		"addMenu": {
+			"tooltip": "Add context",
+			"image": "Image",
+			"importPdf": "Import PDF",
+			"papers": "Papers",
+			"files": "Files",
+			"rss": "RSS",
+			"skills": "Skills",
+			"commands": "Commands",
+			"search": "Search {{section}}",
+			"empty": "Nothing found",
+			"attached": "Added"
+		},
 		"imageFilter": "Images",
 		"attachedImage": "Image",
 		"attachedImagesTitle": "Images ({{count}})",
@@ -166,10 +167,10 @@
 		}
 	},
 	"empty": {
-		"title": "Chat with your vault",
-		"description": "Messages go to your ACP agent. Click the agent name above to switch backends.",
+		"title": "Chat with your Vault",
+		"description": "Messages go to your Agent. Click the Agent name above to switch.",
 		"writingDescription": "The open manuscript is attached. Select a passage in the source or the PDF to ask about it.",
-		"waiting": "Waiting for agent…"
+		"waiting": "Waiting for Agent…"
 	},
 	"zhihuDiscussions": {
 		"noPaper": "Open a paper to see what Zhihu is saying about it.",
@@ -185,14 +186,14 @@
 	},
 	"thinking": "Thinking…",
 	"working": "Working…",
-	"solving": "Solving…",
+	"solving": "Working through the plan…",
 	"streaming": {
 		"thinking": "Thinking",
 		"reasoning": "Reasoning",
 		"plan": "Planning",
-		"starting": "Starting agent…",
+		"starting": "Starting Agent…",
 		"waitingModel": "Waiting for model…",
-		"reconnecting": "Upstream reconnecting",
+		"reconnecting": "Reconnecting…",
 		"elapsed": "{{count}}s",
 		"expandProcess": "Show live process",
 		"collapseProcess": "Collapse live process"
@@ -218,11 +219,11 @@
 		"failed": "Tool failed"
 	},
 	"uiBlock": {
-		"streaming": "Building UI block…",
-		"invalid": "This UI block uses unsupported components or props. Showing its source instead.",
-		"tooLarge": "This UI block is too large to render safely. Showing its source instead.",
-		"incomplete": "This UI block did not finish. Showing its source instead.",
-		"empty": "This UI block has no content to render. Showing its source instead.",
+		"streaming": "Building card…",
+		"invalid": "This card uses unsupported components or props. Showing its source instead.",
+		"tooLarge": "This card is too large to render safely. Showing its source instead.",
+		"incomplete": "This card did not finish generating. Showing its source instead.",
+		"empty": "This card has no content to show. Showing its source instead.",
 		"tableEmpty": "No rows.",
 		"chartEmpty": "No data.",
 		"chartAria": "Bar chart: {{title}}",
@@ -239,14 +240,14 @@
 		"figureKind": {
 			"figure": "Figure",
 			"table": "Table",
-			"formula": "Equation",
+			"formula": "Formula",
 			"algorithm": "Algorithm",
 			"section": "Section"
 		},
 		"claimStatus": {
 			"supports": "Supports",
 			"contradicts": "Contradicts",
-			"mixed": "Mixed",
+			"mixed": "Partly supports",
 			"unclear": "Unclear"
 		},
 		"stepsEmpty": "No steps."
@@ -287,7 +288,7 @@
 		"favorites": "Favorites",
 		"addToFavorites": "Add to favorites",
 		"removeFromFavorites": "Remove from favorites",
-		"selectTooltip": "Select model (ACP)",
+		"selectTooltip": "Select model",
 		"customOrReportedTooltip": "Search or type a custom model id (third-party / gateway)",
 		"loading": "Loading…",
 		"button": "Model",
@@ -299,9 +300,124 @@
 	},
 	"messages": {
 		"cancelled": "Stopped the current run.",
-		"desktopOnly": "Open the desktop app to run agents.",
-		"noAgent": "No available agent. Open Settings → Agent to configure one.",
-		"sessionUnavailable": "Could not restore this Agent session. Showing the saved answer snapshot when available.",
+		"desktopOnly": "Open the desktop app to run Agents.",
+		"noAgent": "No available Agent. Open Settings → Agent to configure one.",
+		"sessionUnavailable": "Could not restore this Agent session. Showing saved answers when available.",
 		"sessionEmpty": "This session has no replayable messages."
+	},
+	"telemetry": {
+		"title": "Session usage",
+		"context": "Context",
+		"speed": "Speed",
+		"elapsed": "Elapsed",
+		"llmVsTool": "LLM / Tools",
+		"ttft": "First token",
+		"cost": "Cost",
+		"tokens": "Tokens",
+		"scopeSession": "Session",
+		"scopeLast": "Last turn",
+		"input": "Input",
+		"output": "Output",
+		"reasoning": "Reasoning",
+		"cacheRead": "Cache read",
+		"cacheWrite": "Cache write",
+		"cacheHit": "Cache hit",
+		"prev": "Prev",
+		"segmentUser": "User",
+		"segmentAssistant": "Assistant",
+		"segmentTools": "Tools"
+	},
+	"roles": {
+		"sectionTitle": "Roles",
+		"createTitle": "New role",
+		"editTitle": "Edit role",
+		"namePlaceholder": "Role name (e.g. Writing, Coding)",
+		"bindAgent": "Agent",
+		"autoAgent": "Auto",
+		"instructionsPlaceholder": "Role instructions appended to prompts…",
+		"save": "Save",
+		"clear": "Clear",
+		"favorite": "Favorite",
+		"shortcutHint": "Tab to cycle",
+		"activated": "Role: {{role}} ({{agent}})"
+	},
+	"subagents": {
+		"title": "Subagents",
+		"badge": "Subagent",
+		"task": "Subagent task",
+		"background": "Background",
+		"prompt": "Task",
+		"report": "Report",
+		"openSession": "Open subagent session",
+		"returnParent": "Parent",
+		"toggleTree": "Show subagents in sidebar"
+	},
+	"fork": {
+		"action": "Fork session",
+		"fromUser": "Fork & edit",
+		"fromAssistant": "Fork from here",
+		"badge": "Fork",
+		"forkedBadge": "Forked session",
+		"created": "Forked session",
+		"createdNative": "Forked session"
+	},
+	"archive": {
+		"title": "Archived",
+		"action": "Archive",
+		"restore": "Restore",
+		"badge": "Archived",
+		"archived": "Session archived",
+		"restored": "Session restored",
+		"undo": "Undo",
+		"empty": "No archived sessions."
+	},
+	"sessionMenu": {
+		"more": "More actions",
+		"pin": "Pin",
+		"unpin": "Unpin",
+		"copyMarkdown": "Copy Markdown",
+		"copyId": "Copy session ID"
+	},
+	"selection": {
+		"selectMessages": "Select messages",
+		"selectAll": "All",
+		"count": "{{count}} selected",
+		"copyMarkdown": "Copy Markdown"
+	},
+	"saveNote": {
+		"title": "Save to Note",
+		"action": "Save to Note",
+		"messageAction": "Save to Note",
+		"modeNew": "New note",
+		"modeAppend": "Append to note",
+		"fileName": "File name",
+		"folder": "Folder",
+		"sectionHeading": "Section heading",
+		"searchNotes": "Search notes…",
+		"noNotes": "No matching notes.",
+		"includeReasoning": "Include reasoning",
+		"openAfterSave": "Open after saving",
+		"confirm": "Save",
+		"saved": "Saved to {{path}}",
+		"open": "Open",
+		"failed": "Could not save note."
+	},
+	"sidebar": {
+		"searchPlaceholder": "Search sessions…",
+		"noSearchResults": "No matching sessions.",
+		"pinned": "Pinned",
+		"groupByProject": "Group by Vault",
+		"groupByTime": "Group by time",
+		"groupByAgent": "Group by Agent",
+		"newFolder": "New group",
+		"folderNamePlaceholder": "Group name…",
+		"moveToFolder": "Move to group",
+		"removeFromFolder": "Remove from group",
+		"time": {
+			"today": "Today",
+			"yesterday": "Yesterday",
+			"week": "Last 7 days",
+			"earlier": "Earlier"
+		}
 	}
 }

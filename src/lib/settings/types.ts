@@ -47,12 +47,17 @@ export type BuiltinLibraryColumnKey =
 /** Sortable / customizable columns in the papers Library table, including custom properties. */
 export type LibraryColumnKey = BuiltinLibraryColumnKey | `prop:${string}`;
 
+/** Display format for the publication date column (`full` is the default). */
+export type LibraryDateFormat = "full" | "year";
+
 /** Per-column display preference: order comes from array position. */
 export type LibraryColumnPref = {
 	key: LibraryColumnKey;
 	visible: boolean;
 	/** User-resized width in rem; omitted columns remain adaptive. */
 	widthRem?: number;
+	/** Date column display format (`date` only; omitted = `"full"`). */
+	dateFormat?: LibraryDateFormat;
 };
 
 /** Canonical column order (also the source of truth for reconciliation). */
@@ -351,7 +356,7 @@ export type AppSettings = {
 	 */
 	telemetryEnabled: boolean;
 	/**
-	 * Plaza discovery sources (Cool Papers, feeds, Skill picks) in the sidebar.
+	 * Plaza discovery sources (Cool Papers, feeds, arXiv Daily) in the sidebar.
 	 * Default **on**. Off hides the node and does not mount Plaza panels.
 	 */
 	plazaEnabled: boolean;

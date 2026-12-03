@@ -111,6 +111,11 @@ pub async fn list_vaults(cfg: &SyncBackendConfig) -> Result<Vec<CloudVaultRef>, 
         url.push_str(&encode_query(cfg.agentero_org_id.trim()));
     }
     let client = http::client_builder()
+        // A stalled sync endpoint must fail the pass instead of hanging a
+        // download lane forever; read-timeout covers slow-but-alive
+        // transfers (it only trips on a byte-free window).
+        .connect_timeout(std::time::Duration::from_secs(15))
+        .read_timeout(std::time::Duration::from_secs(60))
         .build()
         .map_err(|e| AppError::message(e.to_string()))?;
     let token = cfg.agentero_token.clone();
@@ -139,6 +144,11 @@ impl AgenteroClient {
         }
         Ok(Self {
             http: http::client_builder()
+                // Fail fast on a dead endpoint instead of hanging a sync
+                // pass; read-timeout only trips on a byte-free window, so
+                // slow-but-alive transfers are unaffected.
+                .connect_timeout(std::time::Duration::from_secs(15))
+                .read_timeout(std::time::Duration::from_secs(60))
                 .build()
                 .map_err(|e| AppError::message(e.to_string()))?,
             api: cfg.agentero_api.trim().trim_end_matches('/').to_string(),

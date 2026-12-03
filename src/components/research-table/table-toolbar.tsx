@@ -1,6 +1,7 @@
 import {
 	Archive,
 	ArchiveRestore,
+	ChartColumn,
 	Check,
 	ChevronDown,
 	CircleAlert,
@@ -98,6 +99,8 @@ export function TableToolbar({
 	visibleRows,
 	showArchived,
 	onShowArchived,
+	showCharts,
+	onShowCharts,
 	canManageArchived,
 	onRestoreArchived,
 	onDeleteArchived,
@@ -120,6 +123,8 @@ export function TableToolbar({
 	visibleRows: number;
 	showArchived: boolean;
 	onShowArchived: (show: boolean) => void;
+	showCharts: boolean;
+	onShowCharts: (show: boolean) => void;
 	canManageArchived: boolean;
 	onRestoreArchived: () => void;
 	onDeleteArchived: () => void;
@@ -499,6 +504,15 @@ export function TableToolbar({
 						</Button>
 					</>
 				) : null}
+				<Button
+					variant={showCharts ? "secondary" : "ghost"}
+					size="sm"
+					aria-pressed={showCharts}
+					onClick={() => onShowCharts(!showCharts)}
+				>
+					<ChartColumn />
+					{t("researchChart.title")}
+				</Button>
 				<Button
 					variant={showArchived ? "secondary" : "ghost"}
 					size="sm"

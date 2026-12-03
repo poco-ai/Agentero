@@ -136,6 +136,7 @@ import { PdfTranslationViewerInner } from "@/components/viewer/pdf/pdf-translati
 import { renderPdfRegionPromptImage } from "@/components/viewer/pdf/region-crop";
 import type {
 	PageAnnotationComment,
+	PdfDocumentLoadResult,
 	PdfViewerInnerProps,
 	PdfViewerProps,
 	ScreenPoint,
@@ -247,11 +248,20 @@ export type {
 	PdfViewerProps,
 } from "@/components/viewer/pdf/types";
 
-/** First document load or terminal error. No-op unless a perf trace is on. */
-function PdfReadyMark({ ok }: { ok: boolean }) {
+/** Report a committed load outcome without side effects in the render callback. */
+function PdfReadyMark({
+	ok,
+	message,
+	onDocumentLoad,
+}: {
+	ok: boolean;
+	message?: string;
+	onDocumentLoad?: (result: PdfDocumentLoadResult) => void;
+}) {
 	useEffect(() => {
 		markOnce("pdf_first_page", { anchor: "open", ok });
-	}, [ok]);
+		onDocumentLoad?.(ok ? { ok: true } : { ok: false, message: message ?? "" });
+	}, [ok, message, onDocumentLoad]);
 	return null;
 }
 
@@ -273,6 +283,7 @@ export const PdfViewer = memo(function PdfViewer(props: PdfViewerProps) {
 		engine,
 		isLoading: engineLoading,
 		error: engineError,
+		retry: retryEngine,
 	} = usePdfEngineContext();
 
 	const source = isPdfViewerSource(props.source) ? props.source.trim() : null;
@@ -418,9 +429,15 @@ export const PdfViewer = memo(function PdfViewer(props: PdfViewerProps) {
 		return (
 			<div id="agentero-pdf-host" className={hostClass}>
 				<PdfReadyMark ok={false} />
-				<p className="p-6 text-destructive text-sm">
-					{engineError.message || t("pdf.loadError")}
-				</p>
+				{props.renderLoadError?.({
+					stage: "engine",
+					message: engineError.message,
+					retry: retryEngine,
+				}) ?? (
+					<p className="p-6 text-destructive text-sm">
+						{engineError.message || t("pdf.loadError")}
+					</p>
+				)}
 			</div>
 		);
 	}
@@ -428,7 +445,7 @@ export const PdfViewer = memo(function PdfViewer(props: PdfViewerProps) {
 	if (engineLoading || !engine || !plugins) {
 		return (
 			<div id="agentero-pdf-host" className={hostClass}>
-				<PageSkeleton label={t("pdf.loading")} />
+				{props.loadingFallback ?? <PageSkeleton label={t("pdf.loading")} />}
 			</div>
 		);
 	}
@@ -451,15 +468,25 @@ export const PdfViewer = memo(function PdfViewer(props: PdfViewerProps) {
 							);
 							return (
 								<>
-									<PdfReadyMark ok={false} />
-									<p className="p-6 text-center text-destructive text-sm">
-										{t("pdf.loadError")}
-										{documentState.error ? `: ${documentState.error}` : null}
-									</p>
+									<PdfReadyMark
+										ok={false}
+										message={documentState.error ?? ""}
+										onDocumentLoad={props.onDocumentLoad}
+									/>
+									{props.renderLoadError?.({
+										stage: "document",
+										message: documentState.error ?? "",
+									}) ?? (
+										<p className="p-6 text-center text-destructive text-sm">
+											{t("pdf.loadError")}
+											{documentState.error ? `: ${documentState.error}` : null}
+										</p>
+									)}
 								</>
 							);
 						}
 						if (!isLoaded) {
+							if (props.loadingFallback) return props.loadingFallback;
 							return isLoading ? (
 								<PageSkeleton label={t("pdf.loading")} />
 							) : (
@@ -470,7 +497,7 @@ export const PdfViewer = memo(function PdfViewer(props: PdfViewerProps) {
 						}
 						return (
 							<>
-								<PdfReadyMark ok />
+								<PdfReadyMark ok onDocumentLoad={props.onDocumentLoad} />
 								{props.translationOnly ? (
 									<PdfTranslationViewerInner
 										{...props}
@@ -2033,6 +2060,7 @@ function PdfViewerInner({
 		handleVisualAddToChatById,
 		deleteVisualTraceById,
 	} = usePdfVisualMarks({
+		docId,
 		paperAbsPath,
 		paperRelPath,
 		sourcePdfKey,

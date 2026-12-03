@@ -45,6 +45,8 @@ research_tools! {
     TableQuery => "table_query",
     TableUpsert => "table_upsert",
     TablePatch => "table_patch",
+    AnalyticsQuery => "analytics_query",
+    AnalyticsExport => "analytics_export",
     VaultList => "vault_list",
 }
 

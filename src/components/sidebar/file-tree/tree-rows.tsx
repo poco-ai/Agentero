@@ -15,7 +15,6 @@ import {
 	Sparkles,
 	Table2,
 	Trash2,
-	WandSparkles,
 } from "lucide-react";
 import type { ButtonHTMLAttributes, CSSProperties, ReactNode } from "react";
 import { useState } from "react";
@@ -46,8 +45,6 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { NewProjectButton } from "@/components/writing/new-project-button";
 import { NewProjectForm } from "@/components/writing/new-project-form";
 import { ProjectSettingsButton } from "@/components/writing/project-settings-button";
-import { WritingCloudDownloadButton } from "@/components/writing/writing-cloud-controls";
-import { accountSurfaceEnabled } from "@/features/account/visibility";
 import { useWritingProject } from "@/hooks/use-writing-project";
 import { contextPathIcon } from "@/lib/agent/context-path-icon";
 import { cn } from "@/lib/core/utils";
@@ -332,15 +329,7 @@ export function NodeTreeRow({
 						) : vaultPath &&
 							(rootFace === "thesis" ||
 								(rel && lookup.status === "ready" && !owningProject)) ? (
-							<>
-								<NewProjectButton vaultPath={vaultPath} parent={node.path} />
-								{accountSurfaceEnabled && (
-									<WritingCloudDownloadButton
-										vault={vaultPath}
-										collection={node.path}
-									/>
-								)}
-							</>
+							<NewProjectButton vaultPath={vaultPath} parent={node.path} />
 						) : undefined
 					}
 				/>
@@ -495,11 +484,7 @@ export function EmptyProjectRow({
 	return (
 		<Popover open={open} onOpenChange={setOpen}>
 			<PopoverTrigger asChild>
-				<EmptyRowButton
-					depth={depth}
-					icon={<BookOpen className="size-4 shrink-0 opacity-80" aria-hidden />}
-					label={t("writing.newProject")}
-				/>
+				<EmptyRowButton depth={depth} label={t("writing.newProject")} />
 			</PopoverTrigger>
 			<PopoverContent align="start" className="w-72">
 				<NewProjectForm
@@ -525,7 +510,6 @@ export function EmptyAddPaperRow({
 	return (
 		<EmptyRowButton
 			depth={depth}
-			icon={<WandSparkles className="size-4 shrink-0 opacity-80" aria-hidden />}
 			label={t("papersLibrary.addPaper")}
 			onClick={() => {
 				setTreeSelectedPath(parentPath);
@@ -542,7 +526,7 @@ function EmptyRowButton({
 	...rest
 }: ButtonHTMLAttributes<HTMLButtonElement> & {
 	depth: number;
-	icon: ReactNode;
+	icon?: ReactNode;
 	label: string;
 }) {
 	return (
@@ -558,7 +542,7 @@ function EmptyRowButton({
 			<span className="flex size-4 shrink-0 items-center justify-center">
 				<Plus className="size-3.5" aria-hidden />
 			</span>
-			{icon}
+			{icon ? icon : null}
 			<span className="min-w-0 flex-1 truncate">{label}</span>
 		</button>
 	);

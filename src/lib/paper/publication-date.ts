@@ -61,6 +61,32 @@ export function publicationDateText(paper: PaperDateSource): string {
 	return paper.date?.trim() ?? "";
 }
 
+export function publicationDateTimeValue(
+	paper: PaperDateSource,
+): string | null {
+	const parsed = parsePublicationDate(paper.date);
+	if (parsed) return formatPublicationDate(parsed);
+	if (
+		paper.year != null &&
+		Number.isInteger(paper.year) &&
+		paper.year >= 1000 &&
+		paper.year <= 2100
+	) {
+		return String(paper.year).padStart(4, "0");
+	}
+	return null;
+}
+
+/**
+ * Year-only display text: parsed 4-digit year, else stored year, else raw date.
+ */
+export function publicationYearText(paper: PaperDateSource): string {
+	const parsed = parsePublicationDate(paper.date);
+	if (parsed) return String(parsed.year).padStart(4, "0");
+	if (paper.year != null) return String(paper.year);
+	return paper.date?.trim() ?? "";
+}
+
 /** `YYYYMMDD` with undisclosed parts as `0` (start of period); null when unknown. */
 export function publicationDateSortKey(paper: PaperDateSource): number | null {
 	const parsed =

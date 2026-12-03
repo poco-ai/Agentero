@@ -2,13 +2,13 @@
 	"title": "设置",
 	"search": {
 		"placeholder": "搜索设置",
-		"resultsTitle": "“{{query}}” 的搜索结果",
+		"resultsTitle": "“{{query}}”的搜索结果",
 		"empty": "没有匹配的设置",
 		"clear": "清除搜索"
 	},
 	"host": {
-		"remote": "远端",
-		"remoteContextHint": "当前 Vault 在 {{host}}（{{path}}）。外观等仍为本机偏好；打开 Agent 分区时会对远端主机做探测。"
+		"remote": "远程",
+		"remoteContextHint": "当前知识库在 {{host}}（{{path}}）打开。外观等设置仍只作用于本机；打开 Agent 设置页时会检测该主机上的 Agent。"
 	},
 	"nav": {
 		"account": "账号与团队",
@@ -24,7 +24,7 @@
 		"remote-access": "移动端访问",
 		"about": "关于",
 		"quickSetup": "快速配置向导",
-		"featureTour": "功能导引",
+		"featureTour": "功能导览",
 		"sync": "同步"
 	},
 	"activity": {
@@ -40,9 +40,9 @@
 		"week": {
 			"reading": "阅读",
 			"papers": "论文",
-			"agent": "Agent 运行",
+			"agent": "Agent 运行次数",
 			"tokens": "Token",
-			"unreported": "未报告"
+			"unreported": "暂无数据"
 		},
 		"heatmap": {
 			"reading": "近 6 个月",
@@ -84,7 +84,7 @@
 	},
 	"remoteAccess": {
 		"title": "移动端访问",
-		"localVaultRequired": "请打开本地 Vault 后再提供移动端访问。",
+		"localVaultRequired": "请先打开本地知识库，再开启移动端访问。",
 		"hostName": {
 			"label": "电脑名称"
 		},
@@ -108,10 +108,10 @@
 		"approve": "允许",
 		"deny": "拒绝",
 		"devices": {
-			"revoke": "撤销 {{device}}"
+			"revoke": "撤销 {{device}} 的访问权限"
 		},
 		"cache": {
-			"section": "远程 Vault 缓存",
+			"section": "远程知识库缓存",
 			"label": "PDF 预览缓存",
 			"clear": "清除远程缓存",
 			"clearing": "清除中…",
@@ -134,23 +134,23 @@
 			"noneDetected": "未检测到支持的终端，选择「系统默认」即可使用桌面默认终端。"
 		},
 		"finder": {
-			"label": "访达集成",
-			"description": "在访达文件夹右键菜单中添加“用 Agentero 打开”",
-			"descriptionInstalled": "在访达中右键文件夹即可作为 Vault 打开",
+			"label": "Finder 集成",
+			"description": "在 Finder 文件夹右键菜单中添加“用 Agentero 打开”",
+			"descriptionInstalled": "在 Finder 中右键文件夹即可作为知识库打开",
 			"stale": "Agentero 位置已变化，更新以修复菜单项",
 			"install": "安装",
 			"update": "更新",
 			"uninstall": "移除",
-			"installSuccess": "已安装访达快捷操作",
-			"uninstallSuccess": "已移除访达快捷操作",
-			"installFailed": "无法安装访达快捷操作",
-			"uninstallFailed": "无法移除访达快捷操作"
+			"installSuccess": "已安装 Finder 快捷操作",
+			"uninstallSuccess": "已移除 Finder 快捷操作",
+			"installFailed": "无法安装 Finder 快捷操作",
+			"uninstallFailed": "无法移除 Finder 快捷操作"
 		},
 		"paperTreeLabelMode": {
 			"label": "文件树论文名称",
 			"title-author": "标题 · 作者",
 			"title": "标题",
-			"author-year-title": "作者 (年份) · 标题",
+			"author-year-title": "作者（年份） · 标题",
 			"folder": "文件夹名"
 		},
 		"paperTreeSortMode": {
@@ -200,15 +200,15 @@
 			"cookiePlaceholder": "粘贴 WebVPN Cookie",
 			"login": "打开登录",
 			"loginFailed": "无法打开机构登录页面",
-			"cookieExpired": "机构登录已失效，请重新打开网关登录，成功后会静默保存 Cookie。",
+			"cookieExpired": "机构登录已失效，请重新打开网关登录，成功后会自动保存 Cookie。",
 			"typeLabel": "网关类型",
 			"typeAuto": "自动检测",
 			"typeEzproxy": "EZProxy（login?url=）",
 			"typeWengine": "WebVPN（wengine 路径式）",
 			"typeSubdomain": "WebVPN（子域映射）",
 			"test": "测试",
-			"testing": "测试中…",
-			"probeIdle": "尚未检测",
+			"testing": "检测中…",
+			"probeIdle": "未测试",
 			"probeOk": "可用",
 			"probeFail": "不可用",
 			"probeProbing": "检测中…",
@@ -242,32 +242,33 @@
 		},
 		"alphaxiv": {
 			"label": "AlphaXiv",
-			"keyLabel": "API 密钥",
-			"placeholder": "粘贴 AlphaXiv API 密钥",
+			"keyLabel": "API Key",
+			"placeholder": "粘贴 AlphaXiv API Key",
 			"test": "测试连接",
-			"testing": "测试中…",
+			"testing": "检测中…",
 			"disconnect": "断开",
 			"disconnecting": "断开中…",
 			"statusIdle": "未连接",
 			"statusOk": "已连接",
 			"statusFail": "无法连接",
-			"statusProbing": "测试中…",
+			"statusProbing": "检测中…",
 			"testFailed": "AlphaXiv 连接失败",
 			"clearFailed": "无法断开 AlphaXiv",
-			"openKeyPage": "获取密钥"
+			"openKeyPage": "获取 API Key"
 		},
 		"easyScholar": {
 			"section": "EasyScholar",
-			"keyLabel": "Key",
-			"placeholder": "填写 EasyScholar Key",
-			"openKeyPage": "获取 EasyScholar 密钥",
-			"confirm": "确定",
+			"keyLabel": "API Key",
+			"placeholder": "填写 EasyScholar API Key",
+			"openKeyPage": "获取 EasyScholar API Key",
+			"confirm": "保存",
 			"probeIdle": "未配置",
 			"probeOk": "可用",
 			"probeFail": "不可用",
 			"probeProbing": "检测中…",
 			"ranksLabel": "显示等级",
 			"ranksPlaceholder": "选择要显示的等级",
+			"ranksReorderHint": "拖拽已选项调整显示顺序",
 			"ranksReset": "恢复默认",
 			"rankNames": {
 				"if": "IF",
@@ -285,7 +286,7 @@
 		},
 		"connector": {
 			"label": "兼容 Zotero Connector",
-			"hint": "请先退出本地Zotero",
+			"hint": "请先退出本地 Zotero",
 			"portLabel": "Connector 端口",
 			"invalidPort": "端口必须在 1 到 65535 之间。",
 			"notListening": "未监听",
@@ -294,7 +295,7 @@
 			"serverStopped": "Connector 服务已停止。Agentero 每 5 秒自动重试，也可立即重试。"
 		},
 		"mcp": {
-			"allowWrite": "允许客户端修改 Vault",
+			"allowWrite": "允许客户端修改知识库",
 			"allowOnline": "允许工具访问网络",
 			"exposeText": {
 				"label": "允许客户端读取论文全文"
@@ -369,7 +370,7 @@
 			"label": "广场"
 		},
 		"pdfScrollStrategy": {
-			"label": "PDF 翻页模式",
+			"label": "PDF 浏览方式",
 			"vertical": "纵向",
 			"horizontal": "横向",
 			"paginated": "逐页切换"
@@ -385,7 +386,7 @@
 			"even": "双页（封面单独）"
 		},
 		"pdfTranslateTab": {
-			"label": "PDF 左上角翻译本页入口",
+			"label": "PDF 左上角「翻译本页」按钮",
 			"hover": "悬停显示",
 			"always": "始终显示",
 			"hidden": "隐藏"
@@ -405,7 +406,7 @@
 			"mono": "代码字体"
 		},
 		"markdownEditor": {
-			"section": "Markdown编辑器"
+			"section": "Markdown 编辑器"
 		},
 		"fontSize": {
 			"label": "编辑器字号",
@@ -466,7 +467,7 @@
 		"embedding": {
 			"section": "Embedding 模型",
 			"source": {
-				"label": "来源",
+				"label": "服务商",
 				"builtin": "Agentero 内置",
 				"custom": "自定义接口"
 			},
@@ -480,22 +481,22 @@
 				"label": "模型"
 			},
 			"test": "测试连接",
-			"testing": "测试中…",
+			"testing": "检测中…",
 			"probeStatus": {
-				"idle": "尚未测试",
-				"probing": "测试中…",
+				"idle": "未测试",
+				"probing": "检测中…",
 				"ok": "可用",
-				"failed": "不可达",
+				"failed": "不可用",
 				"unconfigured": "未配置"
 			},
 			"agentero": "Agentero Embedding",
-			"agenteroHint": "使用 Agentero 账户的 API Key。免费额度及超额开关由账户控制；切换会清空旧服务的密钥。",
+			"agenteroHint": "使用 Agentero 账号的 API Key。免费额度及超额设置以账号为准；切换会清空原服务商的 API Key。",
 			"useAgentero": "使用 Agentero"
 		},
 		"desktopOnly": "Agent 注册表需要桌面应用。",
 		"desktopHint": "运行 `pnpm tauri dev` 以扫描本机上的 Agent。",
 		"commonAgents": "常用 Agent",
-		"commonAgentsHint": "若 ACP 失败，可尝试在「通用」当中配置代理。",
+		"commonAgentsHint": "若 ACP 失败，可尝试在「通用」中配置代理。",
 		"nodeNotice": {
 			"title": "需要 Node.js",
 			"npmTitle": "需要 npm",
@@ -531,7 +532,7 @@
 		"custom": "自定义",
 		"addCustom": "添加自定义 Agent",
 		"probe": "刷新",
-		"probing": "探测中…",
+		"probing": "检测中…",
 		"scanning": "扫描中…",
 		"installAgent": "安装",
 		"installAgentAria": "安装 {{name}} Agent CLI",
@@ -543,18 +544,18 @@
 		"loginAgent": "登录",
 		"loginAgentAria": "登录 {{name}}",
 		"loginAgentTitle": "打开终端执行 {{command}}",
-		"updateAgent": "升级",
-		"updateAgentAria": "升级 {{name}} Agent CLI",
-		"updateAgentTitle": "升级 Agent CLI",
+		"updateAgent": "更新",
+		"updateAgentAria": "更新 {{name}} Agent CLI",
+		"updateAgentTitle": "更新 Agent CLI",
 		"openCliAria": "在终端打开 {{name}} CLI",
 		"openCliTitle": "打开终端执行 {{command}}",
-		"updateSuccess": "已升级 {{name}}",
+		"updateSuccess": "已更新 {{name}}",
 		"lifecycleWaiting": "正在等待安装器…",
 		"lifecycleInstalling": "正在运行安装器…",
 		"lifecycleScanning": "正在扫描 PATH…",
-		"lifecycleProbing": "正在探测 ACP…",
+		"lifecycleProbing": "正在检测 ACP…",
 		"lifecycleUninstalling": "正在卸载…",
-		"npmCacheWriteFailed": "npm 无法写入缓存。Agentero 的受管安装会自动使用独立缓存目录——请重试。若仍失败，请在“命令提示符”中运行 {{cacheCommand}} 后重试，并关闭其他 Node/npm 进程、在杀毒软件中允许 Node.js、修正缓存目录权限。",
+		"npmCacheWriteFailed": "npm 无法写入缓存。Agentero 自动安装时会使用独立缓存目录——请重试。若仍失败，请在终端中运行 {{cacheCommand}} 后重试，并关闭其他 Node/npm 进程、在杀毒软件中允许 Node.js、修正缓存目录权限。",
 		"uninstallAgentAria": "卸载 {{name}} Agent",
 		"uninstallAgentTitle": "卸载 Agent",
 		"uninstallSuccess": "已卸载 {{name}}",
@@ -593,7 +594,7 @@
 		},
 		"personalPrompt": {
 			"label": "个人偏好提示词",
-			"placeholder": "例如：优先简洁要点列表；始终保留 [[双链]]；引用 Vault 路径。"
+			"placeholder": "例如：优先简洁要点列表；始终保留 [[双链]]；引用知识库路径。"
 		},
 		"pdfAsk": {
 			"section": "PDF 划词提问",
@@ -623,7 +624,7 @@
 			"name": "名称",
 			"command": "命令",
 			"args": "参数",
-			"hint": "在当前 Vault 中启动该命令，经标准输入/输出连接 ACP。参数按空格拆分。例如命令 opencode、参数 acp；或 Python 解释器绝对路径，参数为 bridge 脚本的绝对路径。"
+			"hint": "在当前知识库中启动该命令，经标准输入/输出连接 ACP。参数按空格拆分。例如命令 opencode、参数 acp；或 Python 解释器绝对路径，参数为 bridge 脚本的绝对路径。"
 		},
 		"uninstallDialog": {
 			"title": "卸载 {{name}}？",
@@ -637,12 +638,12 @@
 			"confirm": "卸载"
 		},
 		"remote": {
-			"banner": "正在探测 {{host}} 上的 ACP Agent。二进制需在服务器安装并完成登录（login shell PATH）。",
-			"commonAgents": "远端主机上的 Agent",
-			"probeTitle": "重新扫描并探测远端 Agent",
-			"empty": "没有目录结果。请检查 SSH 会话与远端 PATH。",
-			"hint": "刷新会经 SSH 执行 command -v 与 ACP initialize。若 Claude 显示「ACP adapter missing」，点「Install ACP」（打开终端 → Enter → 经 SSH 在服务器安装）。密钥留在远端（BYOA）。若探测超时，可开启 Agent 代理（代理需从服务器可达）。",
-			"installAdapterAria": "在终端中经 SSH 为 {{name}} 安装远端 ACP 适配器",
+			"banner": "正在检测 {{host}} 上的 ACP Agent。相关 CLI 需已在服务器上安装并完成登录（在 login shell 的 PATH 中可用）。",
+			"commonAgents": "远程主机上的 Agent",
+			"probeTitle": "重新扫描并检测远程 Agent",
+			"empty": "未检测到远程 Agent。请检查 SSH 连接与远程 PATH。",
+			"hint": "刷新会经 SSH 执行 command -v 与 ACP initialize。若 Claude 显示「无 ACP」，点「安装 ACP」（打开终端 → Enter → 经 SSH 在服务器安装）。API Key 留在远程机器。若检测超时，可在「通用」中开启网络代理（代理需从服务器可达）。",
+			"installAdapterAria": "在终端中经 SSH 为 {{name}} 安装远程 ACP 适配器",
 			"installAdapterTitle": "打开终端，SSH 到 {{host}} 并执行：{{command}}（按 Enter 确认）"
 		}
 	},
@@ -650,24 +651,24 @@
 		"title": "翻译",
 		"provider": {
 			"label": "默认服务",
-			"agentero": "Agentero 云端（个人账户）",
+			"agentero": "Agentero 云端（个人账号）",
 			"cnki": "CNKI 翻译助手",
 			"huoshanweb": "火山翻译 Web",
 			"tencenttransmart": "腾讯交互翻译",
-			"indextranslate": "Bilibili翻译-35B-A3B",
-			"indextranslate2b": "Bilibili翻译-2B",
+			"indextranslate": "Bilibili 翻译-35B-A3B",
+			"indextranslate2b": "Bilibili 翻译-2B",
 			"deepl": "DeepL API",
 			"openaiCompatible": "OpenAI 兼容",
 			"agent": "Agent",
-			"probeIdle": "尚未检测",
+			"probeIdle": "未测试",
 			"probeOk": "可用",
 			"probeFail": "不可用",
-			"probeProbing": "正在检测可用性…"
+			"probeProbing": "检测中…"
 		},
 		"errors": {
-			"noBuiltinKey": "当前构建未启用内置翻译。",
+			"noBuiltinKey": "当前版本未启用内置翻译。",
 			"unreachable": "无法连接翻译服务，请检查网络，或在翻译设置中更换服务。",
-			"timeout": "翻译超时了，服务有一段时间没有继续输出。请重试这一段。",
+			"timeout": "翻译超时：服务长时间未继续输出，请重试这一段。",
 			"incomplete": "译文没写完就被截断了。请重试这一段。",
 			"upstream": "翻译服务返回了错误：{{detail}}",
 			"terminology": "当前服务未能保留专业术语，请切换翻译服务后重试。",
@@ -683,7 +684,7 @@
 			"label": "PDF 划词后自动翻译"
 		},
 		"alwaysShowCard": {
-			"label": "翻译卡片常显示"
+			"label": "始终显示翻译卡片"
 		},
 		"autoImport": {
 			"label": "版面解析后自动翻译",
@@ -694,13 +695,13 @@
 		"cache": {
 			"section": "缓存",
 			"ir": {
-				"label": "缓存排版"
+				"label": "缓存版面解析中间结果"
 			},
 			"final": {
 				"label": "缓存译文 PDF"
 			},
 			"tip": "关闭开关只停止写入新文件，已有缓存仍会复用。",
-			"reset": "还原默认",
+			"reset": "恢复默认",
 			"dictionary": {
 				"label": "查词缓存",
 				"clear": "清除",
@@ -710,7 +711,7 @@
 		},
 		"providerConfig": {
 			"section": "API 服务",
-			"confirm": "确定",
+			"confirm": "保存",
 			"openDocsLabel": "获取 API Key",
 			"notConfigured": "未配置",
 			"apiKey": {
@@ -718,7 +719,7 @@
 				"placeholder": ""
 			},
 			"baseUrl": {
-				"label": "端点（可选）"
+				"label": "Base URL（可选）"
 			},
 			"model": {
 				"label": "模型",
@@ -729,7 +730,7 @@
 				"label": "并发数"
 			},
 			"extraRequestBody": {
-				"label": "额外参数",
+				"label": "额外参数（JSON）",
 				"invalid": "额外参数必须是有效的 JSON 对象。",
 				"reserved": "额外参数不能覆盖 model、messages 或 stream。"
 			}
@@ -748,13 +749,13 @@
 		"modelId": {
 			"label": "模型",
 			"followAgent": "跟随 Agent 默认",
-			"needWarm": "在 Chat 中打开过该 Agent 后，可在此选择具体模型。"
+			"needWarm": "先在对话中打开一次该 Agent，这里才会列出模型。"
 		},
 		"customPrompt": {
 			"label": "翻译提示词",
 			"systemLabel": "系统提示词",
 			"userLabel": "用户模板",
-			"systemPlaceholder": "留空使用内置学术风格。一行短口语只作为附加偏好，引擎规则仍然生效。",
+			"systemPlaceholder": "留空使用内置学术风格。一句话备注只作为附加偏好，引擎规则仍然生效。",
 			"userPlaceholder": "留空时，原文会用引号包住后发送。写了模板后，原文只替换 {{text}}，也可以使用 {{targetLang}} 和 {{sourceLang}}。",
 			"seed": "填入默认",
 			"reset": "恢复默认",
@@ -765,11 +766,11 @@
 			"section": "自动翻译"
 		},
 		"dictionaryMode": {
-			"label": "划词词典",
+			"label": "查词词典",
 			"auto": "自动",
 			"offline-first": "离线优先",
 			"off": "关闭",
-			"offline-firstDescription": "命中本地词典后不请求模型；未收录的词使用当前翻译服务。",
+			"offline-firstDescription": "命中本地词典后不再请求翻译服务；未收录的词使用当前翻译服务。",
 			"offDescription": "所有选区默认翻译，仍可从结果卡片手动切换到词典。"
 		}
 	},
@@ -777,13 +778,13 @@
 		"title": "版面解析",
 		"backend": {
 			"label": "解析方式",
-			"local": "本地推理",
+			"local": "本地",
 			"paddle": "Paddle",
 			"mineru": "MinerU"
 		},
 		"parserBackend": {
 			"label": "正文解析引擎",
-			"local": "本地解析",
+			"local": "本地",
 			"agentero": "Agentero 内置",
 			"paddle": "Paddle",
 			"mineru": "MinerU",
@@ -827,7 +828,7 @@
 			},
 			"language": {
 				"label": "语言",
-				"help": "OCR 语言包；自建 4.0 不生效。",
+				"help": "OCR 语言包；自建 MinerU 4.0 服务会忽略此项。",
 				"options": {
 					"ch": "中英文",
 					"en": "纯英文"
@@ -837,10 +838,10 @@
 				"label": "强制 OCR",
 				"help": "对所有页面强制 OCR，不按文本层自动判断。"
 			},
-			"probeIdle": "尚未检测",
+			"probeIdle": "未测试",
 			"probeOk": "可用",
 			"probeFail": "不可用",
-			"probeProbing": "正在检测可用性…"
+			"probeProbing": "检测中…"
 		},
 		"clearResults": {
 			"clear": "清除解析结果",
@@ -860,30 +861,30 @@
 				"clearTitle": "清除解析结果？",
 				"reparseTitle": "清除并重新解析？",
 				"scopeLabel": "选择范围",
-				"reparseTranslate": "已开启版面解析后自动翻译。本次会为包含版面的范围排队全文翻译，可能产生批量翻译请求和费用。已有译文会复用。"
+				"reparseTranslate": "已开启版面解析后自动翻译。本次会为所选范围内的每篇论文排队全文翻译，可能产生批量翻译请求和费用。已有译文会复用。"
 			}
 		}
 	},
 	"experimental": {
 		"title": "实验功能",
 		"decision": {
-			"section": "决策模型",
+			"section": "智能高亮模型",
 			"getKey": "获取 API Key",
 			"smartHighlight": "智能高亮",
 			"concurrency": {
 				"label": "并发请求数",
-				"description": "自建模型会排队时调低。"
+				"description": "若自建模型出现请求排队，请调低此值。"
 			},
 			"timeout": {
 				"label": "单批超时（秒）",
 				"description": "从该批请求发出时开始计时，等待调度不计入。"
 			},
 			"provider": {
-				"label": "提供方",
+				"label": "服务商",
 				"jev": "TypeSafe Jev",
 				"vllm-sr": "System Duo (vLLM-SR)",
 				"clef": "Cloudflare Clef",
-				"openai": "OpenAI（待公布）",
+				"openai": "OpenAI",
 				"custom": "自定义"
 			},
 			"apiKey": {
@@ -891,7 +892,7 @@
 				"placeholder": "API Key"
 			},
 			"baseUrl": {
-				"label": "接口地址"
+				"label": "Base URL"
 			},
 			"model": {
 				"label": "模型",
@@ -899,8 +900,8 @@
 			},
 			"test": "测试连接",
 			"probeStatus": {
-				"idle": "尚未测试",
-				"probing": "测试中…",
+				"idle": "未测试",
+				"probing": "检测中…",
 				"ok": "可用",
 				"fail": "不可用",
 				"unconfigured": "需要填写 API Key"
@@ -910,27 +911,27 @@
 	"doctor": {
 		"title": "问题诊断",
 		"refresh": "重新运行诊断",
-		"remoteUnavailable": "当前版本仅支持诊断本地 Vault。",
-		"openVault": "请打开本地 Vault 后运行诊断。",
+		"remoteUnavailable": "当前版本仅支持诊断本地知识库。",
+		"openVault": "请打开本地知识库后运行诊断。",
 		"sections": {
 			"host": "主机运行环境",
 			"agents": "Agent ACP 连通性",
 			"network": "网络连通性",
-			"vault": "Vault 结构",
-			"catalog": "Catalog 结构",
-			"wikilinks": "双链语义",
+			"vault": "知识库结构",
+			"catalog": "论文目录结构",
+			"wikilinks": "双链",
 			"aliases": "论文别名",
 			"visualMarks": "视觉批注"
 		},
 		"sectionHints": {
-			"host": "提示性检查 ACP Agent 使用的 Node.js 与 npm（路径与版本）。",
-			"agents": "对每个已注册 Agent 重新执行 ACP initialize 探测（不发送 prompt），慢速 Agent 可能需要 30 秒。",
-			"network": "按当前代理设置探测论文源与常用站点的连通性。",
+			"host": "检查 ACP Agent 使用的 Node.js 与 npm（路径与版本），仅提示、不阻断。",
+			"agents": "对每个已注册 Agent 重新执行 ACP initialize 检测（不发送提示词），慢速 Agent 可能需要 30 秒。",
+			"network": "按当前代理设置检测论文源与常用站点的连通性。",
 			"vault": "检查顶层 papers/、notes/、.agentero/ 目录是否齐全。",
-			"catalog": "检查 .agentero/catalog.sqlite 是否存在，以及 schema 是否与当前应用一致。",
+			"catalog": "检查 .agentero/catalog.sqlite 是否存在，以及表结构是否与当前应用一致。",
 			"wikilinks": "检查笔记中的本地双链是否可解析（缺失、歧义、无效标题锚点）。",
-			"aliases": "检查论文 NOTES.md 是否具备至少两个可区分的 frontmatter aliases。",
-			"visualMarks": "将旧版 agent-trace 批注升级为嵌套 visual v2（纯批注也可单独保存）。"
+			"aliases": "检查论文 NOTES.md 的笔记头部（frontmatter）中是否至少有两个不同的别名。",
+			"visualMarks": "将旧版 Agent 生成的视觉批注升级为新版格式（仅含笔记的批注无需升级）。"
 		},
 		"host": {
 			"toolStatus": {
@@ -949,8 +950,8 @@
 			}
 		},
 		"network": {
-			"probing": "正在探测…",
-			"none": "未配置探测端点。",
+			"probing": "检测中…",
+			"none": "未配置检测端点。",
 			"status": {
 				"reachable": "可达",
 				"timeout": "超时",
@@ -972,7 +973,7 @@
 			"proxy": "代理：{{proxy}}"
 		},
 		"agent": {
-			"probing": "正在探测 Agent…",
+			"probing": "正在检测 Agent…",
 			"none": "尚未注册 Agent。",
 			"locationMissing": "未找到",
 			"authLabel": "登录",
@@ -988,14 +989,14 @@
 				"timeout": "超时",
 				"spawn-failed": "启动失败",
 				"protocol-failed": "协议失败",
-				"unknown": "其他"
+				"unknown": "未知"
 			},
 			"hints": {
 				"command-missing": "安装对应 CLI（设置 → Agent）或修正 PATH 后重新诊断。",
 				"not-logged-in": "在终端用该 Agent 自带 CLI 登录（如 codex login）后重新诊断。",
 				"timeout": "检查代理/网络设置与 Agent 冷启动耗时。",
 				"spawn-failed": "进程无法启动，检查可执行权限与命令路径。",
-				"protocol-failed": "进程已启动但 ACP 握手失败，请更新 ACP adapter。",
+				"protocol-failed": "进程已启动但 ACP 握手失败，请更新 ACP 适配器。",
 				"unknown": "查看上方原始错误信息。"
 			},
 			"login": "登录",
@@ -1004,13 +1005,13 @@
 		},
 		"visualMarks": {
 			"select": "选择 {{path}}",
-			"apply": "升级 {{count}} 项",
+			"apply": "升级 {{count}} 个文件",
 			"applying": "升级中…",
 			"success": "已升级 {{count}} 个视觉批注文件。"
 		},
 		"catalogDuplicates": {
 			"fix": "去重",
-			"success": "已删除 {{removed}} 行重复 Catalog 记录，保留 {{kept}} 行。"
+			"success": "已删除 {{removed}} 行重复的论文目录记录，保留 {{kept}} 行。"
 		},
 		"issueCount": "{{count}} 个问题",
 		"repair": {
@@ -1021,7 +1022,7 @@
 			"manual": "需要手动检查",
 			"apply": "修复",
 			"ignore": "忽略 {{path}}",
-			"ignoreHint": "忽略该论文的别名检查（写入当前 Vault）",
+			"ignoreHint": "忽略该论文的别名检查（写入当前知识库）",
 			"ignoreSelected": "忽略所选",
 			"ignored": "已忽略 {{count}} 篇论文笔记的别名检查。",
 			"ignoredCount": "已忽略 {{count}} 篇",
@@ -1029,18 +1030,18 @@
 			"restoreAll": "全部恢复",
 			"restored": "已恢复 {{count}} 篇论文笔记的别名检查。",
 			"confirmTitle": "重写论文别名？",
-			"confirmDescription": "Doctor 将把 {{count}} 篇笔记作为一个事务更新；已有别名和其他 frontmatter 内容会保留。",
+			"confirmDescription": "将一次性更新 {{count}} 篇笔记；已有别名和其他 frontmatter 内容会保留。",
 			"cancel": "取消",
 			"confirm": "应用更改",
 			"applying": "正在应用…",
 			"success": "已更新 {{count}} 篇论文笔记的别名。"
 		},
 		"wikilink": {
-			"probe": "探测",
-			"planning": "正在做轻量探测…",
+			"probe": "检测",
+			"planning": "正在做轻量检测…",
 			"working": "处理中…",
-			"probeDone": "探测完成：自动建议 {{auto}} 条，可手改 {{manual}} 条（共 {{total}}）",
-			"agentHint": "并不确定？把下面的提示词交给 Agent，让它先给修改意见。",
+			"probeDone": "检测完成：自动建议 {{auto}} 条，需手动处理 {{manual}} 条（共 {{total}} 条）",
+			"agentHint": "拿不准？把下面的提示词交给 Agent，让它先给修改意见。",
 			"agentPromptLabel": "Agent 提示词",
 			"copyPrompt": "复制",
 			"promptCopied": "已复制提示词",
@@ -1051,14 +1052,14 @@
 			"deselectAll": "取消全选",
 			"noSuggestions": "没有自动建议，请在笔记中手动改链接。",
 			"confirmTitle": "应用双链修复？",
-			"confirmDescription": "Doctor 将把 {{count}} 处链接目标作为一个事务写入；只改选中的字节范围。",
+			"confirmDescription": "将一次性改写 {{count}} 处链接，只修改选中的链接文字。",
 			"success": "已更新 {{count}} 个文件中的链接。"
 		},
 		"backfill": {
 			"title": "论文补齐",
 			"downloadCount": "补源码：{{count}} 篇（联网）",
 			"parseCount": "解析正文：{{count}} 篇（写入 PAPER.md）",
-			"repairCount": "已修复状态：{{count}} 篇（本地）",
+			"repairCount": "状态修复：{{count}} 篇（本地）",
 			"hint": "检查缺失的论文源码和正文，确认后才会下载或解析 PDF。",
 			"selection": "已选 {{selected}} / {{total}} 篇",
 			"selectAll": "全选",
@@ -1086,15 +1087,15 @@
 	},
 	"about": {
 		"title": "关于",
-		"starGithub": "Star us on GitHub",
+		"starGithub": "在 GitHub 上给我们点星",
 		"version": "版本 {{version}}",
 		"logs": {
 			"label": "运行日志",
 			"open": "打开日志文件夹",
 			"openFailed": "无法打开日志文件夹。",
-			"clear": "清理日志",
-			"clearDone": "已清理日志",
-			"clearFailed": "无法清理日志。"
+			"clear": "清除日志",
+			"clearDone": "已清除日志",
+			"clearFailed": "无法清除日志。"
 		},
 		"scratch": {
 			"label": "论文全文缓存",
@@ -1118,18 +1119,18 @@
 			"openSettings": "打开网络设置"
 		},
 		"update": {
-			"available": "版本 {{version}} 已可用",
-			"downloading": "正在下载更新...",
+			"available": "发现新版本 {{version}}",
+			"downloading": "正在下载更新…",
 			"downloadingProgress": "正在下载更新：{{progress}}%",
-			"installing": "正在安装更新并重启...",
+			"installing": "正在安装更新并重启…",
 			"installFailed": "无法安装更新，请重试",
 			"check": "检查更新",
 			"downloadInstall": "安装并重启",
-			"releaseNotes": "更新详情",
+			"releaseNotes": "更新说明",
 			"history": "更新记录",
 			"selectVersion": "选择版本",
 			"currentVersion": "当前版本",
-			"fullReleaseNotes": "在 GitHub 查看完整发布说明",
+			"fullReleaseNotes": "在 GitHub 查看完整更新说明",
 			"loadingNotes": "正在加载更新说明…",
 			"noSummary": "此版本暂无应用内摘要。",
 			"refreshNotesFailed": "未能刷新更新记录。",
@@ -1137,13 +1138,13 @@
 			"tagUpdating": "更新中…",
 			"tagDownloading": "更新中 {{progress}}%",
 			"tagInstalling": "安装中…",
-			"toastTitle": "Agentero {{version}} 已可用",
+			"toastTitle": "发现新版本 {{version}}",
 			"toastDescription": "下载已验证的更新并重启 Agentero"
 		},
 		"cli": {
 			"label": "命令行工具",
-			"description": "无界面操作 Vault / Catalog，供脚本与外部 Agent 使用",
-			"notBundled": "当前构建未内置 CLI",
+			"description": "无界面操作知识库 / 论文目录，供脚本与外部 Agent 使用",
+			"notBundled": "当前版本未内置 CLI",
 			"versionMismatch": "CLI {{cli}} 与应用 {{app}} 不一致，请重新安装以对齐",
 			"pathMissing": "CLI 已安装，当前终端尚未更新 PATH",
 			"verifyHint": "在新终端中验证：",
@@ -1166,22 +1167,22 @@
 			"uninstallFailed": "无法移除 CLI 命令",
 			"statusFailed": "无法读取 CLI 状态",
 			"openReleaseFailed": "无法打开发布页",
-			"syncFailed": "未能自动安装或更新 CLI，请到 设置 → 关于 重试"
+			"syncFailed": "未能自动安装或更新 CLI，请到「设置 → 关于」重试"
 		},
 		"feedback": {
 			"label": "反馈",
 			"description": "把问题或想法发给开发团队",
 			"open": "填写",
 			"title": "反馈",
-			"hint": "会附带应用版本和系统信息。文库、文件名和论文内容留在这台设备上。",
-			"kindBug": "遇到问题",
+			"hint": "会附带应用版本和系统信息。知识库、文件名和论文内容留在这台设备上。",
+			"kindBug": "问题",
 			"kindIdea": "想法",
 			"message": "描述",
 			"messagePlaceholder": "发生了什么，或者你希望怎样",
 			"contact": "邮箱",
 			"contactPlaceholder": "选填，方便我们回复",
 			"send": "发送",
-			"sending": "发送中",
+			"sending": "发送中…",
 			"sent": "已发送",
 			"unavailable": "当前版本无法发送反馈",
 			"invalid": "请先写一段描述",
@@ -1191,39 +1192,39 @@
 	"sync": {
 		"title": "云同步",
 		"advanced": "高级",
-		"localVaultOnly": "云同步仅支持本地 Vault。",
-		"vault": "资料库",
-		"vaultPlaceholder": "选择资料库",
+		"localVaultOnly": "云同步仅支持本地知识库。",
+		"vault": "知识库",
+		"vaultPlaceholder": "选择知识库",
 		"backend": "同步方式",
 		"backendAgentero": "当前账号",
 		"backendS3": "对象存储",
 		"backendWebdav": "WebDAV",
 		"backendGit": "Git",
 		"mirrors": "镜像备份",
-		"mirrorsHint": "每次同步后单向发布的只读副本：不会被当成输入，因此镜像端改坏或删掉文件都不会影响本地。",
+		"mirrorsHint": "每次同步后单向发布的只读副本。Agentero 不会从镜像读回改动，镜像端改坏或删掉文件都不会影响本地。",
 		"mirrorAdd": "添加镜像",
 		"mirrorRemove": "移除镜像",
-		"mirrorBackend": "镜像后端",
+		"mirrorBackend": "镜像存储方式",
 		"mirrorReadOnly": "只读",
 		"mirrorNeverPublished": "尚未发布",
 		"mirrorLastPublished": "上次发布于 {{time}}",
 		"mirrorError": "上次发布失败",
 		"mirrorPublishing": "正在发布…",
-		"backendLocked": "切换存储后端前请先解绑。",
+		"backendLocked": "切换存储方式前请先解绑。",
 		"serverUrl": "服务器地址",
 		"username": "用户名",
 		"password": "密码",
 		"endpoint": "Endpoint",
 		"region": "区域",
 		"bucket": "Bucket",
-		"prefix": "键前缀",
-		"prefixHint": "可选。多个 Vault 可共用一个 Bucket。",
+		"prefix": "路径前缀（对象键）",
+		"prefixHint": "可选。多个知识库可共用一个 Bucket。",
 		"accessKey": "Access Key ID",
 		"secretKey": "Secret Access Key",
 		"pathStyle": "Path-style 寻址",
 		"pathStyleHint": "R2 / MinIO 保持开启；使用 Bucket 子域名时关闭。",
 		"gitRemote": "仓库地址",
-		"gitRemoteHint": "SSH 使用本机密钥。HTTPS 不会弹窗：连接前请用 `git credential approve` 或系统凭据助手存好 token。",
+		"gitRemoteHint": "SSH 使用 ssh-agent 中的密钥。HTTPS 不会弹窗：连接前请用 `git credential approve` 或系统凭据助手存好 token。",
 		"gitBranch": "分支",
 		"gitAllowInsecureHttp": "允许明文 HTTP",
 		"gitAllowInsecureHttpHint": "仅用于没有 HTTPS 的内网 Git。令牌会以明文传输。",
@@ -1231,19 +1232,19 @@
 		"gitSslCaHint": "自签 HTTPS 服务器的 PEM 文件绝对路径。留空则使用系统信任库。",
 		"gitAuthFailed": "Git 无法登录，同步不会弹出凭据窗口。\n{{detail}}\nHTTPS：先用 `git credential approve` 或系统凭据助手存好 token。SSH：运行 `ssh-add`。",
 		"gitTlsFailed": "Git 拒绝了服务器证书。\n{{detail}}\n自签 HTTPS 请填写 CA 证书路径后再连接。",
-		"noConditionalWrites": "缺少条件写入时，标准同步会停止。使用 S3 兼容存储或 WebDAV 时，可开启「允许降级同步」并保存。WebDAV 也可通过 CLI 配置实验日志。",
-		"noConditionalWritesShort": "服务端忽略条件写入，可启用允许降级同步",
+		"noConditionalWrites": "缺少条件写入时，标准同步会停止。使用 S3 兼容存储或 WebDAV 时，可开启「允许降级同步」并保存。WebDAV 还支持通过 CLI 配置实验性的日志式同步（journal）。",
+		"noConditionalWritesShort": "服务端忽略条件写入，可开启「允许降级同步」",
 		"dismissNotice": "关闭提醒",
 		"allowDegradedSync": "允许降级同步",
-		"degradedSyncRisk": "以发布锁代替原子写入。可能产生冲突副本，已删除的文件可能复活。共享此存储的每台设备都需单独开启，开启后请保存。",
-		"overwritePull": "远端覆盖本地",
-		"overwritePush": "本地覆盖远端",
-		"overwritePullTitle": "用远端覆盖本地？",
-		"overwritePushTitle": "用本地覆盖远端？",
-		"overwritePullBody": "将删除 {{delete}} 个本地独有文件，并把 {{download}} 个文件还原为远端版本（远端 v{{version}}）。被丢弃的本地内容无法恢复。",
-		"overwritePushBody": "将上传 {{upload}} 个对象，并从清单移除 {{remove}} 个远端独有文件（远端 v{{version}}）。其他设备下次同步会看到这些删除；被取代的旧清单仍保留在存储上。",
+		"degradedSyncRisk": "以发布锁代替原子写入。可能产生冲突副本，已删除的文件可能重新出现。共享此存储的每台设备都需单独开启，开启后请保存。",
+		"overwritePull": "远程覆盖本地",
+		"overwritePush": "本地覆盖远程",
+		"overwritePullTitle": "用远程覆盖本地？",
+		"overwritePushTitle": "用本地覆盖远程？",
+		"overwritePullBody": "将删除 {{delete}} 个本地独有文件，并把 {{download}} 个文件还原为远程版本（远程 v{{version}}）。被丢弃的本地内容无法恢复。",
+		"overwritePushBody": "将上传 {{upload}} 个对象，并从清单移除 {{remove}} 个远程独有文件（远程 v{{version}}）。其他设备下次同步会看到这些删除；被取代的旧清单仍保留在存储上。",
 		"overwriteConfirm": "覆盖",
-		"overwriteDone": "覆盖完成：v{{version}}，上传 {{up}}，下载 {{down}}，删除本地 {{deleted}}",
+		"overwriteDone": "覆盖完成：v{{version}}，上传 {{up}} 个，下载 {{down}} 个，删除本地 {{deleted}} 个",
 		"cancel": "取消",
 		"saved": "同步已配置",
 		"disconnect": "解绑",
@@ -1255,11 +1256,11 @@
 		"providerDocsAria": "打开 {{name}} 配置指南",
 		"lastSync": "上次同步 {{time}}",
 		"neverSynced": "尚未同步。",
-		"done": "同步完成：上传 {{up}}，下载 {{down}}",
+		"done": "同步完成：上传 {{up}} 个，下载 {{down}} 个",
 		"conflicts": "已在原文件旁保存 {{count}} 个冲突副本",
 		"phase": {
-			"scan": "正在扫描 Vault…",
-			"pull": "正在获取远端状态…",
+			"scan": "正在扫描知识库…",
+			"pull": "正在获取远程状态…",
 			"download": "下载中 {{current}}/{{total}}…",
 			"upload": "上传中 {{current}}/{{total}}…",
 			"finalize": "正在收尾…"
@@ -1275,23 +1276,25 @@
 		"interval": "同步间隔",
 		"intervalMinutes": "{{count}} 分钟",
 		"scope": "同步范围",
-		"scopeHint": "笔记、元数据与标注永远同步。未勾选的内容不会上传或下载，也不会因过滤而被删除。PDF 与 LaTeX 源码可随时从来源重新下载。",
+		"scopeHint": "笔记、元数据与高亮始终同步。未勾选的内容不会上传或下载，也不会因过滤而被删除。PDF 与 LaTeX 源码可随时从原始出处重新下载。",
 		"scopeHintGit": "排除项只对新文件生效。Git 已跟踪的文件仍会在各设备之间同步。",
 		"scopePdf": "PDF 文件",
 		"scopeSource": "LaTeX 源码",
-		"scopeAttachments": "支撑材料",
+		"scopeAttachments": "附件",
 		"scopeTranslation": "译文",
-		"cloudVaults": "云端库",
-		"cloudVaultsRefresh": "刷新云端库",
-		"cloudVaultsEmpty": "云端还没有库。",
+		"cloudVaults": "云端知识库",
+		"cloudVaultsRefresh": "刷新云端知识库",
+		"cloudVaultsEmpty": "云端还没有知识库。",
 		"cloudVaultUpdated": "更新于 {{time}}",
 		"cloudVaultMatched": "已关联",
 		"joinVault": "关联",
-		"joinVaultTitle": "关联到云端库「{{name}}」？",
-		"joinVaultBody": "将把当前库与云端库「{{name}}」合并为一个库：相同内容自动对齐；两边各自修改的笔记会保留冲突副本；本地已删除但云端仍有的文件会恢复。当前云端绑定（如有）将被替换，原云端库仍保留在云端。",
+		"joinVaultTitle": "关联到云端知识库 <b>{{name}}</b>？",
+		"joinVaultShort": "将把当前知识库与云端知识库合并为一个知识库，之后两台设备同步同一个知识库。",
+		"joinVaultRules": "合并规则",
+		"joinVaultBody": "相同文件自动匹配；两边各自修改的笔记会保留冲突副本；本地已删除但云端仍有的文件会恢复。当前云端绑定（如有）将被替换，原云端知识库仍保留在云端。",
 		"joinConfirm": "关联并同步",
 		"downloadVault": "下载到本机",
-		"downloadDialogTitle": "选择云端库的保存位置"
+		"downloadDialogTitle": "选择云端知识库的保存位置"
 	},
 	"cloudSync": {
 		"title": "云同步",
@@ -1301,7 +1304,7 @@
 		"notIncluded": "当前套餐不包含云同步。"
 	},
 	"word": {
-		"damagedField": "引文字段结果为空或已损坏。请恢复文档，或在副本中重新插入引文。",
+		"damagedField": "这条引文为空或已损坏。请恢复文档，或在副本中重新插入引文。",
 		"label": "Zotero Word 插件",
 		"search": "搜索论文",
 		"pages": "页码（应用于所选文献）",
@@ -1313,7 +1316,7 @@
 		},
 		"cancel": "取消",
 		"apply": "应用",
-		"working": "正在更新 Word…",
+		"working": "正在更新文档…",
 		"noResults": "未找到论文",
 		"actions": {
 			"addEditCitation": "添加 / 编辑引文",
@@ -1323,27 +1326,27 @@
 		},
 		"noDocument": "请先在 Word 中打开文档。",
 		"readOnly": "Word 文档为只读。",
-		"trackChanges": "使用此原型前请关闭修订模式。",
-		"notesUnsupported": "此原型仅支持正文引文，暂不处理含脚注或尾注的文档。",
+		"trackChanges": "使用该实验功能前请关闭修订模式。",
+		"notesUnsupported": "该实验功能仅支持正文引文，不支持脚注或尾注中的引文。",
 		"documentChanged": "文档已变更，请重新执行 Word 命令。",
 		"selectionChanged": "光标已移动，请重新执行 Word 命令。",
 		"insertFailed": "Word 无法插入引文字段。",
-		"invalidPath": "Word 驱动路径无效。",
-		"driverFailed": "Word 自动化失败。",
+		"invalidPath": "Word 集成组件缺失或配置有误，请重新安装。",
+		"driverFailed": "无法控制 Word，请重试。",
 		"timeout": "Word 响应超时，请检查文档后重试。",
-		"platformUnsupported": "此原型目前仅支持 macOS 与 Windows。",
-		"foreignFields": "文档包含 Zotero 或不支持的引文字段，请使用新文档测试此原型。",
+		"platformUnsupported": "该实验功能目前仅支持 macOS 与 Windows。",
+		"foreignFields": "文档包含 Zotero 或不支持的引文字段，请在新文档中使用该实验功能。",
 		"unknownStyle": "不支持此引用样式。",
 		"connectorRequired": "请先开启 Zotero Connector，再开启 Word 集成。",
-		"localVaultRequired": "请先打开本地 Vault。",
+		"localVaultRequired": "请先打开本地知识库。",
 		"zoteroRunning": "开启 Word 集成前请退出 Zotero 桌面端。",
 		"busy": "已有 Word 操作正在进行。",
 		"expired": "Word 请求已过期，请重新执行命令。",
-		"disabled": "Word 集成尚未开启。",
-		"commandUnsupported": "此原型暂不支持该 Word 命令。",
+		"disabled": "Word 集成未启用。",
+		"commandUnsupported": "该实验功能暂不支持此 Word 命令。",
 		"collapseSelection": "请将光标放在插入位置，不要选中文本。",
 		"cursorInCitation": "插入参考文献前请将光标移到引文之外。",
-		"vaultChanged": "当前 Vault 已切换，请重新执行 Word 命令。",
+		"vaultChanged": "当前知识库已切换，请重新执行 Word 命令。",
 		"invalidSelection": "请选择 1–50 篇有效文献。",
 		"noCitations": "请先插入引文，再添加参考文献。",
 		"permission": "请在 macOS 系统设置 → 隐私与安全性 → 自动化中，允许 Agentero 控制 Microsoft Word。",

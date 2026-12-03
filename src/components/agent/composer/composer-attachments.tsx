@@ -3,10 +3,9 @@
  * stay rendered inside the `PromptInput` provider subtree.
  */
 import { ImageIcon, X } from "lucide-react";
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
-	PromptInputButton,
 	PromptInputSubmit,
 	usePromptInputAttachments,
 } from "@/components/agent/composer/prompt-input";
@@ -90,16 +89,13 @@ export function ComposerImageAttachments({
 	);
 }
 
-export function ComposerAttachImageButton({
-	disabled,
-}: {
-	disabled?: boolean;
-}) {
+/** Shared by the "+" menu image row; must run inside the PromptInput subtree. */
+export function useComposerImageAttach(disabled?: boolean) {
 	const { t } = useTranslation("agent");
 	const attachments = usePromptInputAttachments();
 	const [picking, setPicking] = useState(false);
 
-	const onAttachClick = async () => {
+	const attachImages = useCallback(async () => {
 		if (disabled || picking) return;
 		const remaining = Math.max(
 			0,
@@ -146,20 +142,9 @@ export function ComposerAttachImageButton({
 		} finally {
 			setPicking(false);
 		}
-	};
+	}, [attachments, disabled, picking, t]);
 
-	return (
-		<PromptInputButton
-			type="button"
-			className="size-7 text-foreground"
-			disabled={disabled || picking}
-			onClick={() => void onAttachClick()}
-			tooltip={t("composer.attachImage")}
-			aria-label={t("composer.attachImage")}
-		>
-			<ImageIcon className="size-3.5" />
-		</PromptInputButton>
-	);
+	return { attachImages, picking };
 }
 
 export function ComposerSubmitControl({

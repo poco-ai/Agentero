@@ -230,7 +230,7 @@ function WelcomeCenter() {
 						{t("vault.runTauriPrefix")}{" "}
 						<code className="select-text rounded bg-muted px-1 py-0.5">
 							pnpm tauri dev
-						</code>{" "}
+						</code>
 						{t("vault.runTauriSuffix")}
 					</p>
 				</div>

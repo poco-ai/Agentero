@@ -4,7 +4,7 @@
  */
 
 import type { FormattedSelection } from "@embedpdf/plugin-selection/react";
-import type { RefObject } from "react";
+import type { ReactNode, RefObject } from "react";
 import type { PromptImage } from "@/lib/agent/api";
 import type { SelectionSide } from "@/lib/agent/selection-side";
 import type { PaperMetadata } from "@/lib/paper";
@@ -52,6 +52,14 @@ export type SuggestedHighlight = {
 	pageHeight: number | null;
 };
 
+export type PdfDocumentLoadResult =
+	| { ok: true }
+	| { ok: false; message: string };
+
+type PdfViewerLoadError =
+	| { stage: "engine"; message: string; retry: () => void }
+	| { stage: "document"; message: string };
+
 export type PdfViewerProps = {
 	/**
 	 * PDF source: local `blob:` (bytes via fs) or remote https. Prefer local
@@ -64,6 +72,12 @@ export type PdfViewerProps = {
 	 * some webviews (Windows WebView2). `source` is the fallback (remote https).
 	 */
 	sourceBytes?: ArrayBuffer | null;
+	/** Optional host UI while the PDF engine or document is opening. */
+	loadingFallback?: ReactNode;
+	/** Optional host UI for a terminal engine or document load error. */
+	renderLoadError?: (error: PdfViewerLoadError) => ReactNode;
+	/** Reports the actual document open result, separate from engine startup. */
+	onDocumentLoad?: (result: PdfDocumentLoadResult) => void;
 	/**
 	 * Base per-tab document id (EmbedPDF scope key). Buffer-backed sources get
 	 * a per-read revision suffix inside the viewer so a reloaded PDF registers

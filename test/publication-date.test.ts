@@ -1,15 +1,22 @@
+import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
+import { COLUMN_META } from "@/components/library/library-columns";
 import {
 	buildPaperRow,
+	type CellCtx,
 	comparePaperRows,
+	getDateColumnFormat,
+	setDateColumnFormat,
 } from "@/components/library/library-row-utils";
-import type { PaperLibraryRow } from "@/lib/paper";
+import { type PaperLibraryRow, publicationDateTimeValue } from "@/lib/paper";
 import {
 	isPublicationDateInput,
 	parsePublicationDate,
 	publicationDateSortKey,
 	publicationDateText,
+	publicationYearText,
 } from "@/lib/paper/publication-date";
+import { DEFAULT_LIBRARY_COLUMNS } from "@/lib/settings";
 
 describe("parsePublicationDate", () => {
 	it("keeps the precision the source provided", () => {
@@ -57,6 +64,105 @@ describe("publicationDateText", () => {
 			"2017",
 		);
 		expect(publicationDateText({ date: null, year: null })).toBe("");
+	});
+});
+
+describe("publicationDateTimeValue", () => {
+	it.each([
+		["2017-6-2", 2018, "2017-06-02"],
+		["2017-6", null, "2017-06"],
+		["Spring 2017", null, "2017"],
+		["2017", null, "2017"],
+		[null, 1000, "1000"],
+		["forthcoming", 2100, "2100"],
+		["forthcoming", null, null],
+		["n.d.", null, null],
+		["", null, null],
+		[null, 999, null],
+		[null, 2101, null],
+		[null, 2024.5, null],
+	])("maps date %s and year %s to %s", (date, year, expected) => {
+		expect(publicationDateTimeValue({ date, year })).toBe(expected);
+	});
+});
+
+describe("library date column rendering", () => {
+	function renderDate(
+		date: string | null,
+		year: number | null,
+		dateFormat: CellCtx["dateFormat"] = "full",
+	) {
+		return renderToStaticMarkup(
+			COLUMN_META.date.render({ date, year } as PaperLibraryRow, {
+				t: (key) => key,
+				onCellCopy: () => undefined,
+				heat: undefined,
+				tags: [],
+				easyScholarRanks: [],
+				dateFormat,
+			}),
+		);
+	}
+
+	it("renders canonical dates and keeps the full date in year mode", () => {
+		expect(renderDate("2017-6-2", null)).toContain(
+			'<time dateTime="2017-06-02">2017-06-02</time>',
+		);
+		expect(renderDate("2017-6-2", null, "year")).toContain(
+			'<time dateTime="2017-06-02" title="2017-06-02">2017</time>',
+		);
+		expect(renderDate(null, 2017)).toContain(
+			'<time dateTime="2017">2017</time>',
+		);
+	});
+
+	it("renders unparsed prose directly in the cell and dashes for missing dates", () => {
+		for (const dateFormat of ["full", "year"] as const) {
+			const markup = renderDate("forthcoming", null, dateFormat);
+			expect(markup).toContain(">forthcoming</td>");
+			expect(markup).not.toContain("<time");
+		}
+		expect(renderDate(null, null)).toContain(">—</td>");
+	});
+});
+
+describe("publicationYearText", () => {
+	it("renders only the 4-digit year while keeping fallbacks", () => {
+		expect(publicationYearText({ date: "2026-04-28", year: 2026 })).toBe(
+			"2026",
+		);
+		expect(publicationYearText({ date: "2026-04", year: null })).toBe("2026");
+		expect(publicationYearText({ date: "Spring 2017", year: null })).toBe(
+			"2017",
+		);
+		expect(publicationYearText({ date: null, year: 2027 })).toBe("2027");
+		expect(publicationYearText({ date: null, year: null })).toBe("");
+	});
+});
+
+describe("date column format helpers", () => {
+	it("toggles dateFormat without touching column order, visibility, or width", () => {
+		const initial = DEFAULT_LIBRARY_COLUMNS.map((c) =>
+			c.key === "date" ? { ...c, widthRem: 8 } : { ...c },
+		);
+		expect(getDateColumnFormat(initial)).toBe("full");
+
+		const yearOnly = setDateColumnFormat(initial, "year");
+		expect(getDateColumnFormat(yearOnly)).toBe("year");
+		expect(yearOnly.find((c) => c.key === "date")).toEqual({
+			key: "date",
+			visible: true,
+			widthRem: 8,
+			dateFormat: "year",
+		});
+
+		const restored = setDateColumnFormat(yearOnly, "full");
+		expect(getDateColumnFormat(restored)).toBe("full");
+		expect(restored.find((c) => c.key === "date")).toEqual({
+			key: "date",
+			visible: true,
+			widthRem: 8,
+		});
 	});
 });
 

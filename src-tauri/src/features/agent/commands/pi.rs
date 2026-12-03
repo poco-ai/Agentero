@@ -5,7 +5,7 @@
 //! user explicitly asks. The global Pi `settings.json` is read-only here.
 
 use crate::core::error::{map_err, ApiResult, AppError};
-use crate::features::agent::acp::client::effective_local_agent_env;
+use crate::features::agent::env::effective_local_agent_env;
 use crate::features::agent::models::AgentTemplate;
 use crate::features::agent::pi_trust::{self, PiProjectTrustStatus};
 use crate::features::agent::{AgentRegistry, AgentWarmPool};

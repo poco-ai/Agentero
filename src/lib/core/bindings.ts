@@ -474,6 +474,10 @@ export const commands = {
 	researchTableList: (args: ResearchTableListArgs) => __TAURI_INVOKE<ApiResult<ResearchTableListResult_Serialize>>("research_table_list", { args }),
 	/**  Notes that embed a research table by path or id. */
 	researchTableBacklinks: (args: ResearchTableBacklinkArgs) => __TAURI_INVOKE<ApiResult<ResearchTableBacklinkResult>>("research_table_backlinks", { args }),
+	/**  Run one read-only DuckDB SQL statement over the vault's research tables. */
+	analyticsQuery: (args: AnalyticsQueryArgs) => __TAURI_INVOKE<ApiResult<AnalyticsQueryResult>>("analytics_query", { args }),
+	/**  Export one research table to a new vault-relative Parquet file. */
+	analyticsExport: (args: AnalyticsExportArgs) => __TAURI_INVOKE<ApiResult<AnalyticsExportResult>>("analytics_export", { args }),
 	activityRecordEvents: (args: ActivityRecordArgs) => typedError<ApiResult<number>, string>(__TAURI_INVOKE("activity_record_events", { args })),
 	usageClear: (args: UsageClearArgs) => __TAURI_INVOKE<ApiResult<number>>("usage_clear", { args }),
 	usageBoardQuery: (args: UsageBoardArgs) => __TAURI_INVOKE<ApiResult<UsageBoard_Serialize>>("usage_board_query", { args }),
@@ -575,6 +579,8 @@ export const commands = {
 	agentListSessions: (agentId: string | null, vaultPath: string | null, cursor: string | null) => typedError<ApiResult<AcpListSessionsResult_Serialize>, string>(__TAURI_INVOKE("agent_list_sessions", { agentId, vaultPath, cursor })),
 	/**  Load an ACP session's history via `session/load`. */
 	agentLoadSession: (agentId: string | null, sessionId: string, vaultPath: string | null) => typedError<ApiResult<AcpLoadSessionResult_Serialize>, string>(__TAURI_INVOKE("agent_load_session", { agentId, sessionId, vaultPath })),
+	/**  Fork an ACP session via `session/fork` when supported by the agent. */
+	agentForkSession: (agentId: string | null, sessionId: string, vaultPath: string | null) => typedError<ApiResult<AcpForkSessionResult_Serialize>, string>(__TAURI_INVOKE("agent_fork_session", { agentId, sessionId, vaultPath })),
 	/**
 	 *  Remove one session from history.
 	 * 
@@ -669,6 +675,8 @@ export const commands = {
 	 *  See [`window_new`] for why this must stay `async`.
 	 */
 	featureWindowOpen: (view: string, vaultPath: string | null, activePath: string | null, paperTitle: string | null, title: string | null) => typedError<null, string>(__TAURI_INVOKE("feature_window_open", { view, vaultPath, activePath, paperTitle, title })),
+	/**  Toggle always-on-top pinning for the current window (used by floating Agent popout). */
+	windowSetAlwaysOnTop: (alwaysOnTop: boolean) => typedError<boolean, string>(__TAURI_INVOKE("window_set_always_on_top", { alwaysOnTop })),
 	/**
 	 *  Open (or focus) a per-path document window.
 	 * 
@@ -942,7 +950,7 @@ export const events = {
 	agentStatus: makeEvent<AgentStatusEvt_Deserialize>("agent:status"),
 	agentStream: makeEvent<AgentStreamEvt>("agent:stream"),
 	agentTool: makeEvent<AgentToolEvt_Deserialize>("agent:tool"),
-	agentUsage: makeEvent<AgentUsageEvt>("agent:usage"),
+	agentUsage: makeEvent<AgentUsageEvt_Deserialize>("agent:usage"),
 	bridgeHostStatus: makeEvent<BridgeHostStatusEvent>("bridge:host-status"),
 	bridgePairRequest: makeEvent<BridgePairRequestEvent>("bridge:pair-request"),
 	cliWorkspace: makeEvent<WorkspaceCliRequestEvent>("cli:workspace"),
@@ -1017,6 +1025,25 @@ export type AcpDeleteSessionResult_Serialize = {
 
 export type AcpFailureCategory = "command-missing" | "not-logged-in" | "timeout" | "spawn-failed" | "protocol-failed" | "unknown";
 
+/**  Response for `agent_fork_session`. */
+export type AcpForkSessionResult = AcpForkSessionResult_Serialize | AcpForkSessionResult_Deserialize;
+
+/**  Response for `agent_fork_session`. */
+export type AcpForkSessionResult_Deserialize = {
+	/**  New provider session id when the agent supports native `session/fork`. */
+	sessionId?: string | null,
+	/**  True when the fork was executed natively via ACP `session/fork`. */
+	native: boolean,
+};
+
+/**  Response for `agent_fork_session`. */
+export type AcpForkSessionResult_Serialize = {
+	/**  New provider session id when the agent supports native `session/fork`. */
+	sessionId?: string | null,
+	/**  True when the fork was executed natively via ACP `session/fork`. */
+	native: boolean,
+};
+
 /**  A single history line reconstructed from ACP `session/load` replay. */
 export type AcpHistoryLine = AcpHistoryLine_Serialize | AcpHistoryLine_Deserialize;
 
@@ -1067,6 +1094,7 @@ export type AcpHistoryTool_Deserialize = {
 	status: string,
 	input?: Json | null,
 	output?: Json | null,
+	subagent?: AgentSubagentMeta_Deserialize | null,
 };
 
 /**  Tool call snapshot rebuilt from ACP `session/load` replay. */
@@ -1078,6 +1106,7 @@ export type AcpHistoryTool_Serialize = {
 	status: string,
 	input?: Json | null,
 	output?: Json | null,
+	subagent?: AgentSubagentMeta_Serialize | null,
 };
 
 /**  Response for `agent_list_sessions`. */
@@ -1122,6 +1151,7 @@ export type AcpSessionCapabilities = {
 	resume: boolean,
 	load: boolean,
 	delete: boolean,
+	fork?: boolean,
 };
 
 /**  A single session entry from ACP `session/list`. */
@@ -1133,6 +1163,7 @@ export type AcpSessionInfo_Deserialize = {
 	cwd: string,
 	title?: string | null,
 	updatedAt?: string | null,
+	parentSessionId?: string | null,
 };
 
 /**  A single session entry from ACP `session/list`. */
@@ -1141,6 +1172,7 @@ export type AcpSessionInfo_Serialize = {
 	cwd: string,
 	title?: string | null,
 	updatedAt?: string | null,
+	parentSessionId?: string | null,
 };
 
 export type ActivityRecordArgs = {
@@ -1270,6 +1302,11 @@ export type AgentCompletedEvent = AgentCompletedEvent_Serialize | AgentCompleted
 export type AgentCompletedEvent_Deserialize = AgentResultPayload_Deserialize;
 
 export type AgentCompletedEvent_Serialize = AgentResultPayload_Serialize;
+
+export type AgentCost = {
+	amount: number | null,
+	currency: string,
+};
 
 export type AgentDescriptor = AgentDescriptor_Serialize | AgentDescriptor_Deserialize;
 
@@ -1512,6 +1549,8 @@ export type AgentResultPayload_Deserialize = {
 	 *  Distinct from Agentero's per-run event correlation id.
 	 */
 	providerSessionId?: string | null,
+	/**  Turn-level token/cost/timing telemetry when reported by the agent or host. */
+	telemetry?: AgentTurnTelemetry_Deserialize | null,
 };
 
 export type AgentResultPayload_Serialize = {
@@ -1530,6 +1569,8 @@ export type AgentResultPayload_Serialize = {
 	 *  Distinct from Agentero's per-run event correlation id.
 	 */
 	providerSessionId?: string | null,
+	/**  Turn-level token/cost/timing telemetry when reported by the agent or host. */
+	telemetry?: AgentTurnTelemetry_Serialize | null,
 };
 
 export type AgentSessionInfoEvent = AgentSessionInfoEvent_Serialize | AgentSessionInfoEvent_Deserialize;
@@ -1621,6 +1662,25 @@ export type AgentStreamEvt = AgentStreamEvent;
 /**  Stream chunk kind: assistant message body vs internal thought/reasoning. */
 export type AgentStreamKind = "message" | "thought";
 
+/**  Subagent metadata extracted from a task/subagent tool call. */
+export type AgentSubagentMeta = AgentSubagentMeta_Serialize | AgentSubagentMeta_Deserialize;
+
+/**  Subagent metadata extracted from a task/subagent tool call. */
+export type AgentSubagentMeta_Deserialize = {
+	childSessionId?: string | null,
+	agentType?: string | null,
+	description?: string | null,
+	background?: boolean,
+};
+
+/**  Subagent metadata extracted from a task/subagent tool call. */
+export type AgentSubagentMeta_Serialize = {
+	childSessionId?: string | null,
+	agentType?: string | null,
+	description?: string | null,
+	background: boolean,
+};
+
 export type AgentTemplate = "opencode" | 
 /**
  *  Hermes Agent native ACP (`hermes acp`).
@@ -1707,6 +1767,8 @@ export type AgentToolEvent_Deserialize = {
 	output?: Json | null,
 	/**  When true, fields are a full snapshot (ToolCall); false = patch (ToolCallUpdate). */
 	full?: boolean,
+	/**  Present when this tool call spawns or tracks a subagent task. */
+	subagent?: AgentSubagentMeta_Deserialize | null,
 };
 
 /**  ACP tool call create/update for UI (`Tool` element). */
@@ -1721,6 +1783,8 @@ export type AgentToolEvent_Serialize = {
 	output?: Json | null,
 	/**  When true, fields are a full snapshot (ToolCall); false = patch (ToolCallUpdate). */
 	full: boolean,
+	/**  Present when this tool call spawns or tracks a subagent task. */
+	subagent?: AgentSubagentMeta_Serialize | null,
 };
 
 export type AgentToolEvt = AgentToolEvt_Serialize | AgentToolEvt_Deserialize;
@@ -1729,13 +1793,73 @@ export type AgentToolEvt_Deserialize = AgentToolEvent_Deserialize;
 
 export type AgentToolEvt_Serialize = AgentToolEvent_Serialize;
 
-export type AgentUsageEvent = {
+/**
+ *  Per-turn token usage, cost, and timing telemetry captured from ACP
+ *  `PromptResponse.usage`, `UsageUpdate.cost`, and host-side turn timers.
+ */
+export type AgentTurnTelemetry = AgentTurnTelemetry_Serialize | AgentTurnTelemetry_Deserialize;
+
+/**
+ *  Per-turn token usage, cost, and timing telemetry captured from ACP
+ *  `PromptResponse.usage`, `UsageUpdate.cost`, and host-side turn timers.
+ */
+export type AgentTurnTelemetry_Deserialize = {
+	inputTokens?: number | null,
+	outputTokens?: number | null,
+	thoughtTokens?: number | null,
+	cachedReadTokens?: number | null,
+	cachedWriteTokens?: number | null,
+	totalTokens?: number | null,
+	cost?: AgentCost | null,
+	elapsedMs?: number | null,
+	ttftMs?: number | null,
+	toolMs?: number | null,
+	llmMs?: number | null,
+	tokensPerSecond?: number | null,
+	modelId?: string | null,
+};
+
+/**
+ *  Per-turn token usage, cost, and timing telemetry captured from ACP
+ *  `PromptResponse.usage`, `UsageUpdate.cost`, and host-side turn timers.
+ */
+export type AgentTurnTelemetry_Serialize = {
+	inputTokens?: number | null,
+	outputTokens?: number | null,
+	thoughtTokens?: number | null,
+	cachedReadTokens?: number | null,
+	cachedWriteTokens?: number | null,
+	totalTokens?: number | null,
+	cost?: AgentCost | null,
+	elapsedMs?: number | null,
+	ttftMs?: number | null,
+	toolMs?: number | null,
+	llmMs?: number | null,
+	tokensPerSecond?: number | null,
+	modelId?: string | null,
+};
+
+export type AgentUsageEvent = AgentUsageEvent_Serialize | AgentUsageEvent_Deserialize;
+
+export type AgentUsageEvent_Deserialize = {
 	sessionId: string,
 	used: number,
 	size: number,
+	cost?: AgentCost | null,
 };
 
-export type AgentUsageEvt = AgentUsageEvent;
+export type AgentUsageEvent_Serialize = {
+	sessionId: string,
+	used: number,
+	size: number,
+	cost?: AgentCost | null,
+};
+
+export type AgentUsageEvt = AgentUsageEvt_Serialize | AgentUsageEvt_Deserialize;
+
+export type AgentUsageEvt_Deserialize = AgentUsageEvent_Deserialize;
+
+export type AgentUsageEvt_Serialize = AgentUsageEvent_Serialize;
 
 export type AgentUserAgentResponse = {
 	userAgent: string,
@@ -1886,6 +2010,38 @@ export type AlphaXivSettings = {
 	username?: string,
 	email?: string,
 	realName?: string,
+};
+
+export type AnalyticsExportArgs = {
+	vaultPath: string,
+	path: string,
+	dest: string,
+};
+
+export type AnalyticsExportResult = {
+	path: string,
+	rows: number,
+	revision: string,
+};
+
+export type AnalyticsQueryArgs = {
+	vaultPath: string,
+	sql: string,
+	limit: number | null,
+};
+
+export type AnalyticsQueryResult = {
+	columns: string[],
+	items: { [key in string]: Json }[],
+	truncated: boolean,
+	tables: AnalyticsTableInfo[],
+	loadedRows: number,
+};
+
+export type AnalyticsTableInfo = {
+	table: string,
+	path: string,
+	rows: number,
 };
 
 export type ApiResult<T> = {
@@ -4376,6 +4532,7 @@ export type LibraryColumnPref_Deserialize = {
 	key: string,
 	visible: boolean,
 	widthRem?: number | null,
+	dateFormat?: string | null,
 };
 
 /**  One column in the papers Library table: array order = display order. */
@@ -4383,6 +4540,7 @@ export type LibraryColumnPref_Serialize = {
 	key: string,
 	visible: boolean,
 	widthRem?: number | null,
+	dateFormat?: string | null,
 };
 
 export type LinkFragment = { kind: "heading"; path: string[] } | { kind: "block"; id: string } | 

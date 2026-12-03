@@ -1,8 +1,6 @@
 use crate::core::error::AppError;
 use crate::core::process::SpawnInAgentScratchDir;
-use crate::features::agent::acp::client::{
-    effective_local_agent_env, resolve_command_in_agent_env,
-};
+use crate::features::agent::env::{effective_local_agent_env, resolve_command_in_agent_env};
 use crate::features::agent::models::{AgentDescriptor, AgentTemplate};
 use crate::features::agent::registry::lifecycle::{
     emit_lifecycle_progress, lifecycle_cancel_requested,
@@ -179,7 +177,12 @@ async fn run_command(
 /// own `node`/`npm`/adapter, which must load the distro's libraries (#1002).
 fn set_child_environment(command: &mut Command, environment: &HashMap<String, String>) {
     let mut environment = environment.clone();
-    crate::core::process::strip_appimage_library_env(&mut environment);
+    // Remove: the doctor rebuilds the child env (`env_clear`), so dropping the
+    // keys is enough to keep the distro's libraries (#1002).
+    crate::core::process::appimage_library_env(
+        &mut environment,
+        crate::core::process::AppImageEnvMode::Remove,
+    );
     command.env_clear().envs(environment);
 }
 

@@ -195,6 +195,7 @@ fn emit_completed(
             artifacts: Vec::new(),
             stop_reason: stop_reason.map(str::to_string),
             provider_session_id: Some(provider_session_id.to_string()),
+            telemetry: None,
         },
     );
 }

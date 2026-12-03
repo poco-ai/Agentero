@@ -46,7 +46,7 @@ export function AgentSessionView({
 	return (
 		<AgentSessionScopeContext.Provider value={scope}>
 			<AgentPanel
-				vaultPath={vaultPath}
+				vaultPath={slot.vaultPath ?? vaultPath}
 				vaultMarkdownPaths={vaultMarkdownPaths}
 				vaultDirectoryPaths={vaultDirectoryPaths}
 				vaultPaperPaths={vaultPaperPaths}
