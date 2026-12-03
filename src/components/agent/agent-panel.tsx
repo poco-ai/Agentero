@@ -1,4 +1,4 @@
-import { FilePlus2, GitFork, PencilLine } from "lucide-react";
+import { FilePlus2, GitFork, PanelRight, PencilLine } from "lucide-react";
 import type {
 	KeyboardEvent as ReactKeyboardEvent,
 	PointerEvent as ReactPointerEvent,
@@ -31,6 +31,10 @@ import type { AgentPanelProps } from "@/components/agent/types";
 import { useAgentPanel } from "@/components/agent/use-agent-panel";
 import { AgentWorkStatusPanel } from "@/components/agent/work-status/agent-work-status-panel";
 import { useWideWorkStatusPanel } from "@/components/agent/work-status/use-work-status-visibility";
+import {
+	useWorkStatusCardHidden,
+	workStatusPrefsStore,
+} from "@/components/agent/work-status/work-status-prefs";
 import { ZenWelcome } from "@/components/agent/zen/zen-welcome";
 import { PaneHeader } from "@/components/shell/pane-header";
 import {
@@ -85,6 +89,8 @@ const AgentWorkspaceHeaderSlot = memo(function AgentWorkspaceHeaderSlot({
 	onDelete,
 	onOpenChildSession,
 	onReturnToParent,
+	workStatusHidden,
+	onShowWorkStatus,
 }: {
 	activeTabId: string;
 	agentId: string | null;
@@ -103,6 +109,8 @@ const AgentWorkspaceHeaderSlot = memo(function AgentWorkspaceHeaderSlot({
 	onDelete: () => void;
 	onOpenChildSession: (childSessionId: string, label: string) => void;
 	onReturnToParent: (parentSessionId: string) => void;
+	workStatusHidden?: boolean;
+	onShowWorkStatus?: () => void;
 }) {
 	const lines = useActiveChatLines();
 	const title = useAgentSessionStore(
@@ -136,6 +144,8 @@ const AgentWorkspaceHeaderSlot = memo(function AgentWorkspaceHeaderSlot({
 			onDelete={activeTabId !== "draft" ? onDelete : undefined}
 			onOpenChildSession={onOpenChildSession}
 			onReturnToParent={onReturnToParent}
+			workStatusHidden={workStatusHidden}
+			onShowWorkStatus={onShowWorkStatus}
 		/>
 	);
 });
@@ -656,6 +666,8 @@ export const AgentPanel = memo(function AgentPanel({
 	const workStatusEnabled = Boolean(wide || workspace);
 	const { sectionRef: workStatusSectionRef, visible: workStatusVisible } =
 		useWideWorkStatusPanel(workStatusEnabled);
+	const workStatusCardHidden = useWorkStatusCardHidden();
+	const showWorkStatusRestore = workStatusVisible && workStatusCardHidden;
 
 	const workspaceFooterEnd = workspace ? (
 		<div className="flex min-w-0 shrink items-center gap-1">
@@ -717,12 +729,35 @@ export const AgentPanel = memo(function AgentPanel({
 							onDelete={() => void actions.handleDeleteActiveSession()}
 							onOpenChildSession={actions.handleOpenChildSession}
 							onReturnToParent={actions.handleReturnToParent}
+							workStatusHidden={showWorkStatusRestore}
+							onShowWorkStatus={() =>
+								workStatusPrefsStore.getState().showCard()
+							}
 						/>
 					) : (
 						<>
 							<PaneHeader
 								trailing={
 									<div className="flex items-center gap-0.5">
+										{showWorkStatusRestore ? (
+											<Tooltip>
+												<TooltipTrigger asChild>
+													<button
+														type="button"
+														aria-label={t("workStatus.show")}
+														onClick={() =>
+															workStatusPrefsStore.getState().showCard()
+														}
+														className="apple-press flex size-7 items-center justify-center rounded-lg text-muted-foreground outline-none hover:bg-foreground/[0.06] hover:text-foreground focus-visible:ring-1 focus-visible:ring-ring"
+													>
+														<PanelRight className="size-3.5" />
+													</button>
+												</TooltipTrigger>
+												<TooltipContent side="bottom" className="text-xs">
+													{t("workStatus.show")}
+												</TooltipContent>
+											</Tooltip>
+										) : null}
 										<SessionTelemetryPopover
 											agentId={selectedAgentId}
 											sessionId={activeTabId === "draft" ? null : activeTabId}
@@ -996,7 +1031,7 @@ export const AgentPanel = memo(function AgentPanel({
 						) : null}
 					</div>
 				</div>
-				{workStatusVisible ? (
+				{workStatusVisible && !workStatusCardHidden ? (
 					<AgentWorkStatusPanel
 						agentId={selectedAgentId}
 						sessionId={activeTabId === "draft" ? null : activeTabId}

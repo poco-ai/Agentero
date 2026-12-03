@@ -19,6 +19,7 @@ import {
 	FilePlus2,
 	GitFork,
 	MoreHorizontal,
+	PanelRight,
 	Pin,
 	PinOff,
 	Trash2,
@@ -74,6 +75,9 @@ export type AgentSessionHeaderProps = {
 	onDelete?: () => void;
 	onOpenChildSession?: (childSessionId: string, label: string) => void;
 	onReturnToParent?: (parentSessionId: string) => void;
+	/** The user hid the work-status card; show the affordance that brings it back. */
+	workStatusHidden?: boolean;
+	onShowWorkStatus?: () => void;
 };
 
 export const AgentSessionHeader = memo(function AgentSessionHeader({
@@ -97,6 +101,8 @@ export const AgentSessionHeader = memo(function AgentSessionHeader({
 	onDelete,
 	onOpenChildSession,
 	onReturnToParent,
+	workStatusHidden = false,
+	onShowWorkStatus,
 }: AgentSessionHeaderProps) {
 	const { t } = useTranslation("agent");
 	const durableId = providerSessionId?.trim() || sessionId;
@@ -248,6 +254,24 @@ export const AgentSessionHeader = memo(function AgentSessionHeader({
 
 			{/* Right: status indicators | hairline | session actions */}
 			<div className="flex shrink-0 items-center gap-1">
+				{workStatusHidden && onShowWorkStatus ? (
+					<Tooltip>
+						<TooltipTrigger asChild>
+							<button
+								type="button"
+								aria-label={t("workStatus.show")}
+								onClick={onShowWorkStatus}
+								className="apple-press flex size-7 items-center justify-center rounded-lg text-muted-foreground outline-none hover:bg-foreground/[0.06] hover:text-foreground focus-visible:ring-1 focus-visible:ring-ring"
+							>
+								<PanelRight className="size-3.5" />
+							</button>
+						</TooltipTrigger>
+						<TooltipContent side="bottom" className="text-xs">
+							{t("workStatus.show")}
+						</TooltipContent>
+					</Tooltip>
+				) : null}
+
 				<SessionSubagentsPopover
 					lines={lines}
 					onOpenChildSession={onOpenChildSession}

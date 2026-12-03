@@ -408,6 +408,8 @@
 		"running": "Running",
 		"chooseSections": "Sections",
 		"showAll": "Show all",
+		"hideCard": "Hide card",
+		"show": "Show work status",
 		"empty": "Pick the sections to show from the menu.",
 		"section": {
 			"project": "Project",

@@ -408,6 +408,8 @@
 		"running": "运行中",
 		"chooseSections": "选择板块",
 		"showAll": "全部显示",
+		"hideCard": "隐藏卡片",
+		"show": "显示工作状态",
 		"empty": "在菜单中选择要显示的板块。",
 		"section": {
 			"project": "项目",

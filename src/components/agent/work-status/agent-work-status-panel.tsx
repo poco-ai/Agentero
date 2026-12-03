@@ -395,6 +395,12 @@ export const AgentWorkStatusPanel = memo(function AgentWorkStatusPanel({
 									</DropdownMenuItem>
 								</>
 							) : null}
+							<DropdownMenuSeparator />
+							<DropdownMenuItem
+								onSelect={() => workStatusPrefsStore.getState().hideCard()}
+							>
+								{t("workStatus.hideCard")}
+							</DropdownMenuItem>
 						</DropdownMenuContent>
 					</DropdownMenu>
 				</div>
