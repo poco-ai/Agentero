@@ -439,6 +439,45 @@ export async function syncPublication(
 	};
 }
 
+export type CitationRefreshResult = {
+	total: number;
+	updated: number;
+	unchanged: number;
+	empty: number;
+	failed: number;
+};
+
+/**
+ * Refresh citation counts for papers in the vault via Crossref, Semantic
+ * Scholar, and OpenAlex without overwriting other metadata fields.
+ * Passing an empty `paths` array targets all papers in the vault.
+ */
+export async function refreshPaperCitations(
+	vaultPath: string,
+	paths: string[],
+	options?: { onlyMissing?: boolean },
+): Promise<CitationRefreshResult> {
+	if (!isTauri()) {
+		return { total: 0, updated: 0, unchanged: 0, empty: 0, failed: 0 };
+	}
+	const report = await callApi(
+		() =>
+			commands.paperRefreshCitations({
+				vaultPath,
+				paths,
+				onlyMissing: options?.onlyMissing ?? false,
+			}),
+		{ fallback: i18n.t("sidebar:papersLibrary.refreshCitationsFailed") },
+	);
+	return {
+		total: report.total,
+		updated: report.updated,
+		unchanged: report.unchanged,
+		empty: report.empty,
+		failed: report.failed,
+	};
+}
+
 /**
  * Manual metadata patch: omitted fields keep current values; empty strings
  * clear the column. Mirrors Host `PaperMetaPatch`.
@@ -459,6 +498,7 @@ export type PaperMetaPatch = {
 	htmlUrl?: string;
 	codeRepo?: string;
 	openreviewUrl?: string;
+	citationCount?: number;
 };
 
 /**
@@ -497,6 +537,7 @@ export async function updatePaperMeta(
 		htmlUrl: patch.htmlUrl ?? null,
 		codeRepo: patch.codeRepo ?? null,
 		openreviewUrl: patch.openreviewUrl ?? null,
+		citationCount: patch.citationCount ?? null,
 	};
 	const paper = await callApi(
 		() => commands.paperUpdateMeta({ vaultPath, path, patch: wirePatch }),

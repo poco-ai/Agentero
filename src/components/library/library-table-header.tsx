@@ -90,6 +90,9 @@ type LibraryTableHeaderProps = {
 	/** Publication sync (metadata + Host tag/metrics projection). */
 	canSyncPublication: boolean;
 	onSyncPublication: () => void;
+	/** Batch citation-count refresh for papers in scope. */
+	canRefreshCitations: boolean;
+	onRefreshCitations: () => void;
 	/** EasyScholar metrics displayed under the publication column (in order). */
 	easyScholarRanks: readonly EasyScholarRankId[];
 	onEasyScholarRanksChange: (next: EasyScholarRankId[]) => void;
@@ -128,6 +131,8 @@ export const LibraryTableHeader = memo(function LibraryTableHeader({
 	onInputChange,
 	canSyncPublication,
 	onSyncPublication,
+	canRefreshCitations,
+	onRefreshCitations,
 	easyScholarRanks,
 	onEasyScholarRanksChange,
 	availableTags,
@@ -575,15 +580,25 @@ export const LibraryTableHeader = memo(function LibraryTableHeader({
 					{t("papersLibrary.columnsMenuLabel")}
 				</ContextMenuLabel>
 				{columns.map((col) => {
-					const label = col.key.startsWith("prop:")
-						? getColumnMeta(col.key).labelKey
-						: t(getColumnMeta(col.key).labelKey);
-					if (col.key === "date" || col.key === "publication") {
+					const { labelKey } = getColumnMeta(col.key);
+					const label = col.key.startsWith("prop:") ? labelKey : t(labelKey);
+					if (
+						col.key === "date" ||
+						col.key === "publication" ||
+						col.key === "citations"
+					) {
 						const isDate = col.key === "date";
+						const isPublication = col.key === "publication";
+						const isCitations = col.key === "citations";
 						return (
 							<ContextMenuSub key={col.key}>
 								<ContextMenuSubTrigger
-									disabled={isDate && !canCustomizeColumns}
+									disabled={
+										(isDate && !canCustomizeColumns) ||
+										(isCitations &&
+											!canCustomizeColumns &&
+											!canRefreshCitations)
+									}
 								>
 									<span className="flex-1 truncate">{label}</span>
 									{col.visible ? (
@@ -593,7 +608,9 @@ export const LibraryTableHeader = memo(function LibraryTableHeader({
 										/>
 									) : null}
 								</ContextMenuSubTrigger>
-								<ContextMenuSubContent className={isDate ? "w-44" : "w-60"}>
+								<ContextMenuSubContent
+									className={isPublication ? "w-60" : "w-44"}
+								>
 									<ContextMenuCheckboxItem
 										checked={col.visible}
 										disabled={!canCustomizeColumns}
@@ -603,43 +620,58 @@ export const LibraryTableHeader = memo(function LibraryTableHeader({
 										{t("papersLibrary.showColumn")}
 									</ContextMenuCheckboxItem>
 									<ContextMenuSeparator />
-									<ContextMenuLabel>
-										{isDate
-											? t("papersLibrary.dateFormat.label")
-											: t("papersLibrary.venueMetricsTitle")}
-									</ContextMenuLabel>
-									{isDate ? (
-										<ContextMenuRadioGroup
-											value={dateFormat}
-											onValueChange={(value) => {
-												if (value === "full" || value === "year") {
-													onDateFormatChange(value);
-												}
-											}}
+									{isCitations ? (
+										<ContextMenuItem
+											disabled={!canRefreshCitations}
+											onSelect={onRefreshCitations}
 										>
-											<ContextMenuRadioItem
-												value="full"
-												onSelect={(e) => e.preventDefault()}
+											<RefreshCw className="size-3.5" aria-hidden />
+											{t("papersLibrary.refreshCitations")}
+										</ContextMenuItem>
+									) : null}
+									{isDate ? (
+										<>
+											<ContextMenuLabel>
+												{t("papersLibrary.dateFormat.label")}
+											</ContextMenuLabel>
+											<ContextMenuRadioGroup
+												value={dateFormat}
+												onValueChange={(value) => {
+													if (value === "full" || value === "year") {
+														onDateFormatChange(value);
+													}
+												}}
 											>
-												{t("papersLibrary.dateFormat.full")}
-											</ContextMenuRadioItem>
-											<ContextMenuRadioItem
-												value="year"
-												onSelect={(e) => e.preventDefault()}
-											>
-												{t("papersLibrary.dateFormat.year")}
-											</ContextMenuRadioItem>
-										</ContextMenuRadioGroup>
-									) : (
-										<div className="pb-0.5">
-											<EasyScholarRanksList
-												ranks={easyScholarRanks}
-												onChange={onEasyScholarRanksChange}
-												maxListHeightClass="max-h-56"
-												inContextMenu
-											/>
-										</div>
-									)}
+												<ContextMenuRadioItem
+													value="full"
+													onSelect={(e) => e.preventDefault()}
+												>
+													{t("papersLibrary.dateFormat.full")}
+												</ContextMenuRadioItem>
+												<ContextMenuRadioItem
+													value="year"
+													onSelect={(e) => e.preventDefault()}
+												>
+													{t("papersLibrary.dateFormat.year")}
+												</ContextMenuRadioItem>
+											</ContextMenuRadioGroup>
+										</>
+									) : null}
+									{isPublication ? (
+										<>
+											<ContextMenuLabel>
+												{t("papersLibrary.venueMetricsTitle")}
+											</ContextMenuLabel>
+											<div className="pb-0.5">
+												<EasyScholarRanksList
+													ranks={easyScholarRanks}
+													onChange={onEasyScholarRanksChange}
+													maxListHeightClass="max-h-56"
+													inContextMenu
+												/>
+											</div>
+										</>
+									) : null}
 								</ContextMenuSubContent>
 							</ContextMenuSub>
 						);

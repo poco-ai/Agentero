@@ -2,6 +2,7 @@
 
 use async_trait::async_trait;
 use serde_json::Value;
+use std::collections::HashMap;
 
 use crate::features::scholar_api::client;
 use crate::features::scholar_api::traits::AcademicApi;
@@ -28,9 +29,126 @@ fn env_mailto() -> String {
     mailto(std::env::var("OPENALEX_MAILTO").ok().as_deref())
 }
 
+fn api_key_query_suffix(env_override: Option<&str>) -> String {
+    env_override
+        .map(str::trim)
+        .filter(|k| !k.is_empty())
+        .map(|k| format!("&api_key={}", urlencoding::encode(k)))
+        .unwrap_or_default()
+}
+
+fn env_api_key_suffix() -> String {
+    api_key_query_suffix(std::env::var("OPENALEX_API_KEY").ok().as_deref())
+}
+
+/// Keep API keys out of errors and logs. Reqwest includes the full request URL
+/// in transport errors; replace only the credential, retaining the other query
+/// parameters needed for diagnosis.
+fn redact_api_key(message: &str, suffix: &str) -> String {
+    if suffix.is_empty() {
+        return message.to_string();
+    }
+    message.replace(suffix.trim_start_matches('&'), "api_key=[redacted]")
+}
+
+async fn get_citation_json(url: &str) -> Result<serde_json::Value, ApiError> {
+    client::get_json(url).await.map_err(|err| match err {
+        ApiError::Network(message) => {
+            ApiError::Network(redact_api_key(&message, &env_api_key_suffix()))
+        }
+        other => other,
+    })
+}
+
 /// OpenAlex metadata source.
 #[derive(Debug, Clone, Default)]
 pub struct OpenAlexApi;
+
+impl OpenAlexApi {
+    /// Max DOIs per `/works?filter=doi:...` pipe-separated batch request.
+    pub const CITATION_BATCH_MAX: usize = 25;
+
+    /// Lightweight singleton citation lookup by DOI (free tier on OpenAlex).
+    pub async fn fetch_citation_count_by_doi(&self, doi: &str) -> Result<Option<i64>, ApiError> {
+        let doi = doi.trim();
+        if doi.is_empty() {
+            return Ok(None);
+        }
+        let url = format!(
+            "{API_BASE}/doi:{}?select=cited_by_count&mailto={}{}",
+            urlencoding::encode(doi),
+            env_mailto(),
+            env_api_key_suffix()
+        );
+        let value = get_citation_json(&url).await?;
+        Ok(value
+            .get("cited_by_count")
+            .and_then(|v| v.as_i64())
+            .filter(|&c| c >= 0))
+    }
+
+    /// Batch citation-count lookup by DOI via `/works?filter=doi:a|b|...`.
+    /// Returns `lowercase_doi -> cited_by_count`.
+    pub async fn batch_citation_counts(
+        &self,
+        dois: &[String],
+    ) -> Result<HashMap<String, i64>, ApiError> {
+        if dois.is_empty() {
+            return Ok(HashMap::new());
+        }
+        let filter = dois
+            .iter()
+            .map(|doi| {
+                let bare = strip_doi_url(doi);
+                urlencoding::encode(&format!("https://doi.org/{bare}")).into_owned()
+            })
+            .collect::<Vec<_>>()
+            .join("|");
+        let per_page = dois.len().max(Self::CITATION_BATCH_MAX);
+        let url = format!(
+            "{API_BASE}?filter=doi:{filter}&per-page={per_page}&select=doi,cited_by_count&mailto={}{}",
+            env_mailto(),
+            env_api_key_suffix()
+        );
+        let value = get_citation_json(&url).await?;
+        Ok(parse_batch_citation_counts(&value))
+    }
+}
+
+fn strip_doi_url(raw: &str) -> &str {
+    let s = raw.trim();
+    s.strip_prefix("https://doi.org/")
+        .or_else(|| s.strip_prefix("http://doi.org/"))
+        .or_else(|| s.strip_prefix("https://dx.doi.org/"))
+        .or_else(|| s.strip_prefix("http://dx.doi.org/"))
+        .unwrap_or(s)
+        .trim()
+}
+
+fn parse_batch_citation_counts(value: &Value) -> HashMap<String, i64> {
+    let mut out = HashMap::new();
+    let Some(items) = value.get("results").and_then(|v| v.as_array()) else {
+        return out;
+    };
+    for item in items {
+        let Some(doi) = item.get("doi").and_then(|v| v.as_str()) else {
+            continue;
+        };
+        let bare = strip_doi_url(doi).to_ascii_lowercase();
+        if bare.is_empty() {
+            continue;
+        }
+        let Some(count) = item
+            .get("cited_by_count")
+            .and_then(|v| v.as_i64())
+            .filter(|&c| c >= 0)
+        else {
+            continue;
+        };
+        out.insert(bare, count);
+    }
+    out
+}
 
 #[async_trait]
 impl AcademicApi for OpenAlexApi {
@@ -196,6 +314,20 @@ mod tests {
     }
 
     #[test]
+    fn network_errors_do_not_leak_openalex_api_keys() {
+        let suffix = api_key_query_suffix(Some("test secret/123"));
+        let message = format!(
+            "error sending request for url ({API_BASE}/doi:10.1/x?select=cited_by_count&mailto=me@example.org{suffix})"
+        );
+        let redacted = redact_api_key(&message, &suffix);
+        assert!(!redacted.contains("test%20secret%2F123"), "{redacted}");
+        assert!(redacted.contains("api_key=[redacted]"), "{redacted}");
+        assert!(redacted.contains("select=cited_by_count"), "{redacted}");
+        assert!(redacted.contains("mailto=me@example.org"), "{redacted}");
+        assert_eq!(redact_api_key(&message, ""), message);
+    }
+
+    #[test]
     fn maps_openalex_work() {
         let work = json!({
             "display_name": "Attention Is All You Need",
@@ -240,5 +372,20 @@ mod tests {
             "display_name": "Attention Is All You Need"
         });
         assert_eq!(map_work(&without).expect("mapped").citation_count, None);
+    }
+
+    #[test]
+    fn parses_batch_citation_counts() {
+        let payload = json!({
+            "results": [
+                { "doi": "https://doi.org/10.1103/PhysRevB.100.014401", "cited_by_count": 88 },
+                { "doi": "https://doi.org/10.48550/arXiv.1706.03762", "cited_by_count": 120000 },
+                { "doi": null, "cited_by_count": 5 }
+            ]
+        });
+        let map = parse_batch_citation_counts(&payload);
+        assert_eq!(map.get("10.1103/physrevb.100.014401"), Some(&88));
+        assert_eq!(map.get("10.48550/arxiv.1706.03762"), Some(&120_000));
+        assert_eq!(map.len(), 2);
     }
 }

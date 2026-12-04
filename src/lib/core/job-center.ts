@@ -304,7 +304,9 @@ function jobPanelTitle(job: JobChangedSnapshot): string {
 		case "citingScan":
 			return i18n.t("app:tasks.citingScan");
 		case "metadataRefresh":
-			return i18n.t("sidebar:papersLibrary.refreshMetadataTaskTitle");
+			return jobParams(job.params).mode === "citations"
+				? i18n.t("sidebar:papersLibrary.refreshCitationsTaskTitle")
+				: i18n.t("sidebar:papersLibrary.refreshMetadataTaskTitle");
 		case "libraryIo":
 			return jobParams(job.params).op === "export"
 				? i18n.t("app:tasks.libraryExport")
@@ -331,6 +333,7 @@ type JobParams = {
 	entries?: Array<{ filePath?: string }>;
 	op?: string;
 	papers?: unknown[];
+	syncPaths?: string[];
 };
 
 function jobParams(params: unknown): JobParams {
@@ -438,10 +441,20 @@ function jobPanelDetail(job: JobChangedSnapshot): string | undefined {
 		return i18n.t("app:tasks.layoutModelDetail");
 	}
 	if (job.kind === "metadataRefresh") {
+		const params = jobParams(job.params);
 		// Covers only the queued window: the executor reports real counts as soon as it starts.
+		if (params.mode === "citations") {
+			return i18n.t("sidebar:papersLibrary.refreshCitationsTaskDetail", {
+				current: 0,
+				total: params.syncPaths?.length ?? 0,
+				updated: 0,
+				failed: 0,
+				empty: 0,
+			});
+		}
 		return i18n.t("sidebar:papersLibrary.refreshMetadataTaskDetail", {
 			current: 0,
-			total: jobParams(job.params).papers?.length ?? 0,
+			total: params.papers?.length ?? 0,
 			updated: 0,
 			failed: 0,
 			empty: 0,

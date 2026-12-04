@@ -5,6 +5,7 @@ pub mod alphaxiv;
 pub mod analyze;
 pub mod capabilities;
 pub mod catalog;
+pub mod citations;
 pub mod discovery;
 pub mod identity;
 pub mod import;

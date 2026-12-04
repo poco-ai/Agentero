@@ -22,10 +22,12 @@ import { mapLimit } from "@/lib/core/utils";
 import {
 	exportLibraryToFile,
 	importLibraryFromFile,
+	refreshPaperCitations,
 	resolveIdentifierMetadata,
 	syncPublication,
 	updatePaperMeta,
 } from "@/lib/paper/api";
+import { scheduleSilentCitationBackfillAllMissing } from "@/lib/paper/citation-backfill";
 import {
 	currentLookupParentDir,
 	resolvedMetaPatch,
@@ -113,6 +115,9 @@ async function runLibraryIoJob(ctx: TaskExecutorContext): Promise<void> {
 		);
 		await refreshTree(ctx.vaultPath);
 		await refreshLibrary();
+		if (r.imported > 0) {
+			scheduleSilentCitationBackfillAllMissing(ctx.vaultPath);
+		}
 		if (r.errors.length) {
 			notifyWarning(
 				`${i18n.t("sidebar:papersLibrary.importDone", { count: r.imported })}; ${r.errors.slice(0, 2).join("; ")}`,
@@ -153,9 +158,75 @@ function metadataSyncPaths(params: unknown): string[] {
 	);
 }
 
+function metadataRefreshMode(params: unknown): string | undefined {
+	if (!params || typeof params !== "object") return undefined;
+	const mode = (params as { mode?: unknown }).mode;
+	return typeof mode === "string" ? mode : undefined;
+}
+
+const CITATION_CHUNK_SIZE = 50;
+
+async function runCitationRefreshJob(
+	ctx: TaskExecutorContext,
+	syncPaths: string[],
+): Promise<void> {
+	if (!syncPaths.length) return;
+	const stats = { updated: 0, empty: 0, failed: 0, processed: 0 };
+	const total = syncPaths.length;
+	const reportStats = () =>
+		ctx
+			.report({
+				progress: Math.round((stats.processed / total) * 100),
+				phase: i18n.t("sidebar:papersLibrary.refreshCitationsTaskDetail", {
+					current: stats.processed,
+					total,
+					updated: stats.updated,
+					failed: stats.failed,
+					empty: stats.empty,
+				}),
+			})
+			.catch((error) => {
+				logger.warn("citation refresh report failed", {
+					jobId: ctx.jobId,
+					error: errorText(error),
+				});
+			});
+	await reportStats();
+	for (let i = 0; i < syncPaths.length; i += CITATION_CHUNK_SIZE) {
+		throwIfTaskCancelled(ctx);
+		const chunk = syncPaths.slice(i, i + CITATION_CHUNK_SIZE);
+		const report = await refreshPaperCitations(ctx.vaultPath, chunk, {
+			onlyMissing: false,
+		});
+		stats.updated += report.updated;
+		stats.empty += report.empty;
+		stats.failed += report.failed;
+		stats.processed = Math.min(total, i + chunk.length);
+		if (report.updated > 0) {
+			scheduleLibraryRefresh();
+		}
+		await reportStats();
+	}
+	await refreshLibrary();
+	throwIfTaskCancelled(ctx);
+	if (stats.failed > 0) {
+		throw new Error(
+			i18n.t("sidebar:papersLibrary.refreshCitationsPartial", {
+				updated: stats.updated,
+				failed: stats.failed,
+				empty: stats.empty,
+			}),
+		);
+	}
+}
+
 async function runMetadataRefreshJob(ctx: TaskExecutorContext): Promise<void> {
-	const papers = metadataRefreshTargets(ctx.params);
 	const syncPaths = metadataSyncPaths(ctx.params);
+	if (metadataRefreshMode(ctx.params) === "citations") {
+		await runCitationRefreshJob(ctx, syncPaths);
+		return;
+	}
+	const papers = metadataRefreshTargets(ctx.params);
 	if (!papers.length && !syncPaths.length) return;
 	const stats = { updated: 0, empty: 0, failed: 0, processed: 0 };
 	const maxMetadataProgress = syncPaths.length ? 90 : 100;

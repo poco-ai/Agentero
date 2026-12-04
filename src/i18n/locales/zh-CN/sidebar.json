@@ -280,6 +280,11 @@
 		"refreshMetadataTaskTitle": "同步出版信息",
 		"refreshMetadataTaskDetail": "{{current}} / {{total}} · 已更新 {{updated}} · 失败 {{failed}} · 未找到 {{empty}}",
 		"refreshMetadataPartial": "已更新 {{updated}} 篇，失败 {{failed}} 篇，未找到 {{empty}} 篇",
+		"refreshCitations": "刷新被引量",
+		"refreshCitationsFailed": "刷新被引量失败。",
+		"refreshCitationsTaskTitle": "刷新被引量",
+		"refreshCitationsTaskDetail": "{{current}} / {{total}} · 已更新 {{updated}} · 失败 {{failed}} · 未找到 {{empty}}",
+		"refreshCitationsPartial": "被引量已刷新：已更新 {{updated}} 篇，失败 {{failed}} 篇，未找到 {{empty}} 篇",
 		"customProperties": {
 			"addProperty": "添加属性",
 			"addPropertyDesc": "为论文库中的论文创建新的自定义属性：单选（Select）提供固定选项，文本（Text）可自由填写。",

@@ -298,6 +298,11 @@
 		"refreshMetadataTaskTitle": "Sync publication info",
 		"refreshMetadataTaskDetail": "{{current}} / {{total}} · {{updated}} updated · {{failed}} failed · {{empty}} not found",
 		"refreshMetadataPartial": "{{updated}} updated, {{failed}} failed, {{empty}} not found",
+		"refreshCitations": "Refresh citations",
+		"refreshCitationsFailed": "Failed to refresh citations.",
+		"refreshCitationsTaskTitle": "Refresh citations",
+		"refreshCitationsTaskDetail": "{{current}} / {{total}} · {{updated}} updated · {{failed}} failed · {{empty}} not found",
+		"refreshCitationsPartial": "Citations refreshed: {{updated}} updated, {{failed}} failed, {{empty}} not found",
 		"customProperties": {
 			"addProperty": "Add property",
 			"addPropertyDesc": "Create a new custom property for papers in your library. Select offers a fixed list of options, Text accepts free text.",

@@ -460,6 +460,11 @@ export const commands = {
 	 */
 	paperSyncPublication: (args: PaperSyncPublicationArgs) => __TAURI_INVOKE<ApiResult<VenueSyncReport>>("paper_sync_publication", { args }),
 	/**
+	 *  Refresh citation counts for papers in the vault using Crossref, Semantic Scholar,
+	 *  and OpenAlex without overwriting other bibliographic fields or `meta_source`.
+	 */
+	paperRefreshCitations: (args: PaperRefreshCitationsArgs) => __TAURI_INVOKE<ApiResult<CitationRefreshReport>>("paper_refresh_citations", { args }),
+	/**
 	 *  Rebuild catalog rows from `papers/` metadata.json — recovers papers that are
 	 *  on disk but missing from the catalog (added externally, or a lost row).
 	 */
@@ -3023,6 +3028,24 @@ export type CitationMeta_Serialize = {
 	url?: string | null,
 };
 
+/**
+ *  Summary of one citation-count refresh pass.
+ * 
+ *  Invariant: `total == updated + unchanged + empty + failed`.
+ */
+export type CitationRefreshReport = {
+	/**  Papers considered in scope (after `only_missing` filtering). */
+	total: number,
+	/**  Papers whose stored `citation_count` was newly written or changed. */
+	updated: number,
+	/**  Papers whose citation count resolved to the existing stored value. */
+	unchanged: number,
+	/**  Papers with no citation count found (and no upstream lookup error). */
+	empty: number,
+	/**  Papers with no citation count resolved because an upstream request failed. */
+	failed: number,
+};
+
 export type CitationTarget = {
 	/**  Vault-relative paper folder path (`papers/<id>`). */
 	paperPath: string,
@@ -5320,6 +5343,7 @@ export type PaperMetaPatch = {
 	htmlUrl: string | null,
 	codeRepo: string | null,
 	openreviewUrl: string | null,
+	citationCount?: number | null,
 };
 
 export type PaperMoveArgs = {
@@ -5523,6 +5547,14 @@ export type PaperRecord_Serialize = {
 	zotero_last_synced?: string | null,
 	added_at: string,
 	updated_at: string,
+};
+
+export type PaperRefreshCitationsArgs = {
+	vaultPath: string,
+	/**  Vault-relative paper folder paths; empty refreshes all papers in the vault. */
+	paths?: string[],
+	/**  Skip papers that already have a stored `citation_count` (silent post-import backfill). */
+	onlyMissing?: boolean,
 };
 
 export type PaperRefsListArgs = {

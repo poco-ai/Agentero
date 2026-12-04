@@ -584,6 +584,35 @@ export async function syncLibraryPublication(
 }
 
 /**
+ * Batch refresh citation counts for the papers in scope without overwriting
+ * any other bibliographic metadata. Runs as a `metadataRefresh` job with
+ * `mode: "citations"` (executor in `library-tasks.ts`).
+ */
+export async function refreshLibraryCitations(
+	vaultPath: string | null | undefined,
+	targets: PaperMetadata[],
+): Promise<void> {
+	if (!vaultPath || isRemoteVaultHandle(vaultPath)) return;
+	const syncPaths = targets
+		.map((p) => p.path?.trim())
+		.filter((path): path is string => Boolean(path));
+	if (syncPaths.length === 0) {
+		notifyError(i18n.t("sidebar:papersLibrary.refreshMetadataNoTargets"));
+		return;
+	}
+	try {
+		await enqueueTask({
+			kind: "metadataRefresh",
+			vaultPath,
+			path: "",
+			params: { mode: "citations", syncPaths },
+		});
+	} catch (e) {
+		notifyError(errorText(e));
+	}
+}
+
+/**
  * Catalog patch from an identifier-resolved record. Empty fields are skipped
  * so `paper_update_meta` keeps the stored value.
  */
@@ -604,6 +633,9 @@ export function resolvedMetaPatch(meta: PaperMetadata): PaperMetaPatch {
 	if (meta.abstract?.trim()) patch.abstract = meta.abstract.trim();
 	if (meta.pdf_url?.trim()) patch.pdfUrl = meta.pdf_url.trim();
 	if (meta.html_url?.trim()) patch.htmlUrl = meta.html_url.trim();
+	if (meta.citation_count != null && meta.citation_count >= 0) {
+		patch.citationCount = meta.citation_count;
+	}
 	return patch;
 }
 
