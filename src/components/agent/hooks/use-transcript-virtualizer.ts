@@ -11,7 +11,39 @@ import type { ChatLine } from "@/lib/agent/chat-state";
 import { useUiScale } from "@/lib/settings";
 
 /** Below this many turns the plain map path stays cheaper than virtualizing. */
-export const VIRTUALIZE_MIN_LINES = 80;
+export const VIRTUALIZE_MIN_LINES = 24;
+
+/**
+ * Even short conversations can carry tens of thousands of KaTeX/Markdown DOM
+ * nodes (e.g. 15 math-heavy turns ≈ 9,000 nodes). Virtualize once a chat has
+ * at least this many turns and exceeds the content weight budget.
+ */
+export const VIRTUALIZE_MIN_HEAVY_LINES = 6;
+export const VIRTUALIZE_HEAVY_WEIGHT_BUDGET = 6_000;
+
+/** Approximate DOM weight of a transcript (characters + extra cost per math delimiter). */
+export function estimateTranscriptWeight(lines: readonly ChatLine[]): number {
+	let weight = 0;
+	for (const line of lines) {
+		if (line.kind === "agent") {
+			for (const part of line.parts) {
+				if (part.type === "text" || part.type === "reasoning") {
+					weight += part.text.length;
+					for (let i = 0; i < part.text.length; i += 1) {
+						if (part.text.charCodeAt(i) === 36) weight += 80;
+					}
+				} else if (part.type === "tool") {
+					weight += 240;
+				}
+				if (weight >= VIRTUALIZE_HEAVY_WEIGHT_BUDGET) return weight;
+			}
+		} else {
+			weight += line.text.length;
+		}
+		if (weight >= VIRTUALIZE_HEAVY_WEIGHT_BUDGET) return weight;
+	}
+	return weight;
+}
 
 /**
  * Same key the plain map path uses as React key. Agent lines embed the tab id
@@ -46,7 +78,14 @@ export function useTranscriptVirtualizer({
 	// Share the upstream scroller viewport; virtualization owns row measurement.
 	const scrollRef = useConversationViewport();
 	const uiScale = useUiScale();
-	const virtualized = forceVirtualize || lines.length >= VIRTUALIZE_MIN_LINES;
+	const virtualized = useMemo(
+		() =>
+			forceVirtualize ||
+			lines.length >= VIRTUALIZE_MIN_LINES ||
+			(lines.length >= VIRTUALIZE_MIN_HEAVY_LINES &&
+				estimateTranscriptWeight(lines) >= VIRTUALIZE_HEAVY_WEIGHT_BUDGET),
+		[forceVirtualize, lines],
+	);
 
 	const lineKeys = useMemo(
 		() => lines.map((line) => transcriptLineKey(line, activeTabId)),
@@ -63,7 +102,7 @@ export function useTranscriptVirtualizer({
 		count: virtualized ? lines.length : 0,
 		getScrollElement: () => scrollRef.current,
 		estimateSize,
-		overscan: 10,
+		overscan: 2,
 		getItemKey: (index) => lineKeys[index] ?? index,
 	});
 

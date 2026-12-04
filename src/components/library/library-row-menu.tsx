@@ -14,6 +14,7 @@ import {
 	MessageSquarePlus,
 	Pencil,
 	RefreshCw,
+	ScanText,
 	Trash2,
 	X,
 } from "lucide-react";
@@ -107,6 +108,7 @@ export type LibraryRowMenuProps = {
 	selectedKeys: ReadonlySet<string>;
 	onOpenPaper: (paper: PaperMetadata) => void;
 	onRefreshMetadata?: (paper: PaperMetadata) => void;
+	onReanalyzeLayout?: (papers: PaperLibraryRow[]) => void;
 	/** Batch actions shared with the floating selection bar. */
 	onAddToChat: (papers: PaperLibraryRow[]) => void;
 	/** Open the "copy to folder" dialog for these papers. */
@@ -239,6 +241,7 @@ export function LibraryPaperMenuItems({
 		selectedKeys,
 		onOpenPaper,
 		onRefreshMetadata,
+		onReanalyzeLayout,
 		onAddToChat,
 		onCopyPapers,
 		onMovePapers,
@@ -258,6 +261,12 @@ export function LibraryPaperMenuItems({
 	if (selectedRows.length > 1 && selectedRows.length === selectedKeys.size) {
 		const selectedPapers = selectedRows.map(({ paper }) => paper);
 		const missing = selectedPapers.filter(isMissingLocalPdf);
+		const reanalyzable = selectedPapers.filter(
+			(paper) =>
+				Boolean(paperAbsPath(paper, vaultPath)) &&
+				!isMissingLocalPdf(paper) &&
+				paper.type !== "html",
+		);
 		return (
 			<>
 				<Label>
@@ -277,6 +286,12 @@ export function LibraryPaperMenuItems({
 					<Item onSelect={() => onMovePapers(selectedPapers)}>
 						<FolderInput className="size-3.5" />
 						{t("papersLibrary.move.action")}
+					</Item>
+				) : null}
+				{canEditMeta && onReanalyzeLayout && reanalyzable.length > 0 ? (
+					<Item onSelect={() => onReanalyzeLayout(reanalyzable)}>
+						<ScanText className="size-3.5" />
+						{t("papersLibrary.rowReanalyzeLayout")}
 					</Item>
 				) : null}
 				{canEditMeta && missing.length > 0 ? (
@@ -333,6 +348,16 @@ export function LibraryPaperMenuItems({
 				<Item onSelect={() => void onRefreshMetadata?.(p)}>
 					<RefreshCw className="size-3.5" />
 					{t("papersLibrary.rowRefreshMeta")}
+				</Item>
+			) : null}
+			{canEditMeta &&
+			onReanalyzeLayout &&
+			absPath &&
+			!isMissingLocalPdf(p) &&
+			p.type !== "html" ? (
+				<Item onSelect={() => onReanalyzeLayout([p])}>
+					<ScanText className="size-3.5" />
+					{t("papersLibrary.rowReanalyzeLayout")}
 				</Item>
 			) : null}
 			{canEditMeta && p.type === "html" ? (
