@@ -62,11 +62,13 @@ pub(crate) struct QueryConnection {
     sinks: SinkMap,
     end: CancellationToken,
     last_used: Arc<Mutex<Instant>>,
+    retired: AtomicBool,
 }
 
 impl QueryConnection {
     fn is_usable(&self) -> bool {
-        !self.end.is_cancelled()
+        !self.retired.load(Ordering::SeqCst)
+            && !self.end.is_cancelled()
             && !self.connection.is_incoming_closed()
             && self
                 .last_used
@@ -83,6 +85,22 @@ impl QueryConnection {
 
     fn stop(&self) {
         self.end.cancel();
+    }
+
+    /// Keep an active load alive while the pool removes this connection.
+    /// The last unregister stops the driver once the request has settled.
+    fn retire(&self) {
+        self.retired.store(true, Ordering::SeqCst);
+        if !self.has_active_load() {
+            self.stop();
+        }
+    }
+
+    fn has_active_load(&self) -> bool {
+        self.sinks
+            .lock()
+            .map(|sinks| !sinks.is_empty())
+            .unwrap_or(false)
     }
 }
 
@@ -268,6 +286,7 @@ impl AgentQueryPool {
             sinks,
             end,
             last_used,
+            retired: AtomicBool::new(false),
         });
         if self.closed.load(Ordering::SeqCst) {
             conn.stop();
@@ -287,8 +306,12 @@ impl AgentQueryPool {
         let mut conns = self.lock();
         let existing = conns.get(&key.agent_id)?.clone();
         if &existing.key != key || !existing.is_usable() {
+            if &existing.key != key && existing.has_active_load() {
+                // Leave the loader alive; insert() retires it after the load.
+                return None;
+            }
             if let Some(removed) = conns.remove(&key.agent_id) {
-                removed.stop();
+                removed.retire();
             }
             return None;
         }
@@ -304,6 +327,9 @@ impl AgentQueryPool {
                 let oldest = conns
                     .iter()
                     .filter(|(agent_id, _)| **agent_id != conn.key.agent_id)
+                    // Cursor reports a local shutdown if its loading process is
+                    // stopped for capacity, which surfaces as a failed load.
+                    .filter(|(_, candidate)| !candidate.has_active_load())
                     .min_by_key(|(_, candidate)| {
                         candidate
                             .last_used
@@ -315,7 +341,7 @@ impl AgentQueryPool {
                 match oldest {
                     Some(agent_id) => {
                         if let Some(removed) = conns.remove(&agent_id) {
-                            removed.stop();
+                            removed.retire();
                         }
                     }
                     None => break,
@@ -324,7 +350,7 @@ impl AgentQueryPool {
             previous
         };
         if let Some(old) = displaced {
-            old.stop();
+            old.retire();
         }
         log::debug!(
             target: "agentero::agent",
@@ -345,7 +371,7 @@ impl AgentQueryPool {
             conns.remove(agent_id)
         };
         if let Some(conn) = removed {
-            conn.stop();
+            conn.retire();
         }
     }
 
@@ -376,6 +402,11 @@ impl QueryConnection {
             if handles.is_empty() {
                 map.remove(session_id);
             }
+        }
+        let no_loads = map.is_empty();
+        drop(map);
+        if no_loads && self.retired.load(Ordering::SeqCst) {
+            self.stop();
         }
     }
 }
