@@ -17,8 +17,6 @@ import {
 	type IDockviewPanelProps,
 } from "dockview-react";
 import {
-	FileCode,
-	FileText,
 	FolderOpen,
 	Globe,
 	MessageSquarePlus,
@@ -57,6 +55,7 @@ import { useShortcutLabel } from "@/hooks/use-shortcut-label";
 import { AgentSessionScopeContext } from "@/lib/agent/agent-session-store";
 import { listAgents } from "@/lib/agent/api";
 import type { ChatSessionHistoryItem } from "@/lib/agent/chat-state";
+import { contextPathIcon } from "@/lib/agent/context-path-icon";
 import { isDismissedAcpSession } from "@/lib/agent/history-title-cache";
 import { sessionHistoryItem, sessionReference } from "@/lib/agent/session-ref";
 import { errorText } from "@/lib/core/error";
@@ -605,13 +604,8 @@ function SidebarLauncher({
 								</span>
 							</CommandItem>
 						) : matches.length ? (
-							matches.map(({ vaultRelPath: path, kind, label }) => {
-								const Icon =
-									kind === "notes"
-										? NotebookPen
-										: kind === "html"
-											? FileCode
-											: FileText;
+							matches.map(({ vaultRelPath: path, label }) => {
+								const Icon = contextPathIcon(path);
 								return (
 									<CommandItem
 										key={path}
@@ -733,6 +727,8 @@ const components = {
 	pdf: SidebarFile,
 	notes: SidebarFile,
 	html: SidebarFile,
+	image: SidebarFile,
+	text: SidebarFile,
 	browser: SidebarBrowser,
 };
 

@@ -17,6 +17,7 @@
 		"searchFiles": "搜索文件或输入网址",
 		"noMatchingFiles": "没有匹配的文件",
 		"unsupportedFile": "请选择当前知识库内受支持的文件。",
+		"previewableFiles": "可预览文件",
 		"retry": "重试"
 	},
 	"sidebarBrowser": {

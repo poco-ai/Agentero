@@ -38,7 +38,9 @@ function sidebarPathForTarget(
 ): string | null {
 	return target.kind === "pdf" ||
 		target.kind === "notes" ||
-		target.kind === "html"
+		target.kind === "html" ||
+		target.kind === "image" ||
+		target.kind === "text"
 		? joinVaultPath(vaultPath, target.vaultRelPath)
 		: null;
 }

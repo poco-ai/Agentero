@@ -14,7 +14,7 @@ import { notesPathForPaper } from "@/lib/paper/paths";
 import { fuzzyScore } from "@/lib/shell/commands/match";
 import { readVaultBytes, readVaultFile } from "@/lib/vault/fs";
 import { joinVaultPath } from "@/lib/vault/path";
-import { isMarkdownPath } from "@/lib/vault/path-kinds";
+import { isMarkdownPath, isTextOpenable } from "@/lib/vault/path-kinds";
 import { isRemoteVaultHandle } from "@/lib/vault/remote/remote-vault";
 import { ensureLocalFsScope } from "@/lib/vault/scope";
 import { getVaultPath, vaultStore } from "@/lib/vault/store";
@@ -24,11 +24,13 @@ import type { WikiSearchCandidate } from "@/lib/wiki/api";
 import { dockHandle } from "@/lib/workspace/dock-registry";
 import { getActiveTab, getTabs } from "@/lib/workspace/store";
 import { tabIsPaperNoteDocument } from "@/lib/workspace/tabs/notes-split";
-import { isHtmlPath } from "@/lib/workspace/viewer";
+import { isHtmlPath, isImagePath } from "@/lib/workspace/viewer";
 
 export type SidebarFileData = {
 	pdfBytes?: ArrayBuffer;
 	markdown?: string;
+	text?: string;
+	imageBytes?: Uint8Array;
 	htmlGrant?: HtmlPreviewGrant;
 };
 
@@ -36,7 +38,7 @@ export type SidebarFileTarget = {
 	vaultRelPath: string;
 } & (
 	| { kind: "pdf"; pane: "translation"; sourceViewId: string }
-	| { kind: "pdf" | "notes" | "html"; pane?: undefined }
+	| { kind: "pdf" | "notes" | "html" | "image" | "text"; pane?: undefined }
 );
 
 /**
@@ -94,6 +96,8 @@ export function sidebarFileTarget(
 	if (/\.pdf$/i.test(vaultRelPath)) return { kind: "pdf", vaultRelPath };
 	if (isHtmlPath(vaultRelPath)) return { kind: "html", vaultRelPath };
 	if (isMarkdownPath(vaultRelPath)) return { kind: "notes", vaultRelPath };
+	if (isImagePath(vaultRelPath)) return { kind: "image", vaultRelPath };
+	if (isTextOpenable(vaultRelPath)) return { kind: "text", vaultRelPath };
 	return null;
 }
 
@@ -324,6 +328,11 @@ export async function readSidebarFile(
 					return { markdown: "" };
 				throw error;
 			}
+		case "image": {
+			return { imageBytes: await readVaultBytes(path) };
+		}
+		case "text":
+			return { text: await readVaultFile(path) };
 		case "pdf": {
 			const bytes = await readVaultBytes(path);
 			const buffer = bytes.buffer;

@@ -7,6 +7,7 @@ import { DocumentContent } from "@/components/workspace/doc-view";
 import { useSettings, useUiStore, useVaultStore } from "@/hooks/use-app-stores";
 import { errorText } from "@/lib/core/error";
 import { paperDirFromPath } from "@/lib/paper/detect";
+import { revokePdfViewerSource } from "@/lib/paper/media";
 import { notesPathForPaper } from "@/lib/paper/paths";
 import {
 	removeTabAnnotations,
@@ -31,7 +32,7 @@ import { joinVaultPath } from "@/lib/vault/path";
 import { isRemoteVaultHandle } from "@/lib/vault/remote/remote-vault";
 import { refreshTree } from "@/lib/vault/store";
 import { renameWikiHeadingAction } from "@/lib/wiki/actions";
-import { persistFile } from "@/lib/workspace/persistence";
+import { persistFile, persistTextFile } from "@/lib/workspace/persistence";
 import {
 	getSidebarDocuments,
 	patchSidebarDocument,
@@ -46,6 +47,8 @@ import {
 } from "@/lib/workspace/sidebar-files";
 import { createPlaceholderTab } from "@/lib/workspace/tabs/model";
 import { applyMarkdownConflictChoice } from "@/lib/workspace/tabs/notes-split";
+import { revokeTabMediaSources } from "@/lib/workspace/tabs/resources";
+import { imageMimeFromPath } from "@/lib/workspace/viewer";
 import { registerPdfHandle } from "@/lib/workspace/viewer/pdf-viewer-registry";
 
 const pdf = {
@@ -56,6 +59,11 @@ const pdf = {
 	onVisualTracesChange: setTabVisualTraces,
 };
 const plainPdf = { ...pdf, plainViewer: true };
+const text = {
+	onPersistFile: persistTextFile,
+	onManualSave: () => {},
+	onTabPatch: patchSidebarDocument,
+};
 
 registerPdfDocumentSurface({
 	id: "sidebar",
@@ -163,6 +171,9 @@ export function SidebarFilePanel({
 		]);
 		return () => {
 			removeTabAnnotations([api.id]);
+			revokeTabMediaSources(
+				getSidebarDocuments().find((tab) => tab.id === api.id) ?? null,
+			);
 			setSidebarDocuments((tabs) => tabs.filter((tab) => tab.id !== api.id));
 		};
 	}, [api.id, mode, pane, path]);
@@ -175,11 +186,23 @@ export function SidebarFilePanel({
 		let cancelled = false;
 		const apply = (data: SidebarFileData) => {
 			if (cancelled) return;
+			const nextImageUrl = data.imageBytes
+				? URL.createObjectURL(
+						new Blob([data.imageBytes], { type: imageMimeFromPath(path) }),
+					)
+				: null;
+			const previousImageUrl = getSidebarDocuments().find(
+				(candidate) => candidate.id === api.id,
+			)?.imageUrl;
+			if (previousImageUrl && previousImageUrl !== nextImageUrl)
+				revokePdfViewerSource(previousImageUrl);
 			setHtmlGrant(data.htmlGrant);
 			patchSidebarDocument(api.id, {
 				pdfBytes: data.pdfBytes ?? null,
+				imageUrl: nextImageUrl,
 				markdownSeed: data.markdown ?? "",
 				notesSeed: data.markdown ?? "",
+				textSeed: data.text ?? "",
 				loaded: true,
 			});
 		};
@@ -199,6 +222,7 @@ export function SidebarFilePanel({
 	}, [
 		api.id,
 		comparisonOpen,
+		path,
 		pane,
 		params.file,
 		target,
@@ -237,6 +261,7 @@ export function SidebarFilePanel({
 				vaultPath={vault}
 				editor={editor}
 				pdf={target.kind === "pdf" && !paper ? plainPdf : pdf}
+				text={text}
 				localHtmlGrant={htmlGrant}
 			/>
 		</div>

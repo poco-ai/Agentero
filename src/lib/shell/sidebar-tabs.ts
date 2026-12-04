@@ -269,6 +269,8 @@ function isSidebarTarget(target: SidebarTarget | undefined): boolean {
 			);
 		case "notes":
 		case "html":
+		case "image":
+		case "text":
 			return typeof target.vaultRelPath === "string";
 		case "browser":
 			return (

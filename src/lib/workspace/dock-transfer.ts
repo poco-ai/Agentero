@@ -54,12 +54,14 @@ type Placement = {
 };
 
 const MODE_BY_TARGET: Record<
-	"pdf" | "notes" | "html",
-	"pdf" | "markdown" | "html"
+	"pdf" | "notes" | "html" | "image" | "text",
+	"pdf" | "markdown" | "html" | "image" | "text"
 > = {
 	pdf: "pdf",
 	notes: "markdown",
 	html: "html",
+	image: "image",
+	text: "text",
 };
 
 function placementFor(
@@ -108,7 +110,7 @@ export function canMoveMainPanelToSidebar(viewId: string): boolean {
 
 /**
  * A main-workspace tab the rail can host. Mirrors the rail's target kinds:
- * PDF, paper NOTES / Markdown, HTML, and Agent conversations.
+ * PDF, paper NOTES / Markdown, HTML, images, text, and Agent conversations.
  */
 export function sidebarTargetForTab(
 	tab: DocTab,
@@ -123,7 +125,13 @@ export function sidebarTargetForTab(
 	}
 	if (tab.pane || tab.texLive || tab.texRoot || tab.writingRoot) return null;
 	if (tab.kind !== "paper" && tab.kind !== "file") return null;
-	if (tab.mode !== "pdf" && tab.mode !== "markdown" && tab.mode !== "html") {
+	if (
+		tab.mode !== "pdf" &&
+		tab.mode !== "markdown" &&
+		tab.mode !== "html" &&
+		tab.mode !== "image" &&
+		tab.mode !== "text"
+	) {
 		return null;
 	}
 	const target = sidebarFileTarget(vault, tab.path);
@@ -339,7 +347,9 @@ export async function moveMainPanelToSidebar(viewId: string): Promise<void> {
 		if (
 			target.kind === "pdf" ||
 			target.kind === "notes" ||
-			target.kind === "html"
+			target.kind === "html" ||
+			target.kind === "image" ||
+			target.kind === "text"
 		) {
 			file = await sidebarFileData(vault, target);
 			if (!file) return;
