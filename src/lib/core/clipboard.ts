@@ -52,7 +52,23 @@ function copyWithExecCommand(text: string): boolean {
 		selection && selection.rangeCount > 0
 			? selection.getRangeAt(0).cloneRange()
 			: null;
+	const restoreSelection = () => {
+		if (!selection) return;
+		selection.removeAllRanges();
+		if (!saved) return;
+		try {
+			selection.addRange(saved);
+		} catch {
+			// The saved range can die if its node unmounted during the copy.
+		}
+	};
 	area.focus({ preventScroll: true });
+	const focused = document.activeElement === area;
+	if (!focused) {
+		area.remove();
+		restoreSelection();
+		return false;
+	}
 	area.select();
 	area.setSelectionRange(0, area.value.length);
 	let ok = false;
@@ -62,16 +78,7 @@ function copyWithExecCommand(text: string): boolean {
 		ok = false;
 	}
 	area.remove();
-	if (selection) {
-		selection.removeAllRanges();
-		if (saved) {
-			try {
-				selection.addRange(saved);
-			} catch {
-				// The saved range can die if its node unmounted during the copy.
-			}
-		}
-	}
+	restoreSelection();
 	return ok;
 }
 
