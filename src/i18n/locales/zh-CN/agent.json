@@ -306,6 +306,15 @@
 		"sessionUnavailable": "无法恢复该 Agent 会话。如有已保存的回答，会一并展示。",
 		"sessionEmpty": "该会话没有可回放的消息。"
 	},
+	"artifacts": {
+		"actions": "文件操作",
+		"file": "文件",
+		"openWith": "打开方式",
+		"openDefault": "用默认应用打开",
+		"openInSidebar": "在右侧栏查看",
+		"copyRelativePath": "复制相对路径",
+		"copyAbsolutePath": "复制绝对路径"
+	},
 	"telemetry": {
 		"title": "会话用量",
 		"context": "上下文",

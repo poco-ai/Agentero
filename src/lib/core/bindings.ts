@@ -694,6 +694,8 @@ export const commands = {
 	 *  themselves; files open their parent directory.
 	 */
 	pathOpenWith: (appId: string, path: string) => typedError<ApiResult<null>, string>(__TAURI_INVOKE("path_open_with", { appId, path })),
+	/**  Open a local file with the system default application. */
+	pathOpenDefault: (path: string) => typedError<ApiResult<null>, string>(__TAURI_INVOKE("path_open_default", { path })),
 	/**
 	 *  Open a fresh Agentero window without restoring the last vault (`?fresh=1`).
 	 * 

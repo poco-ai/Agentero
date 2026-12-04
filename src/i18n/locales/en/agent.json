@@ -306,6 +306,15 @@
 		"sessionUnavailable": "Could not restore this Agent session. Showing saved answers when available.",
 		"sessionEmpty": "This session has no replayable messages."
 	},
+	"artifacts": {
+		"actions": "File actions",
+		"file": "File",
+		"openWith": "Open with",
+		"openDefault": "Open with default app",
+		"openInSidebar": "Open in sidebar",
+		"copyRelativePath": "Copy relative path",
+		"copyAbsolutePath": "Copy absolute path"
+	},
 	"telemetry": {
 		"title": "Session usage",
 		"context": "Context",

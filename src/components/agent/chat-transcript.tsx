@@ -21,6 +21,7 @@ import {
 import { useTranslation } from "react-i18next";
 import { useStore } from "zustand";
 import { AgentThinkingOrb } from "@/components/agent/agent-thinking-orb";
+import { ArtifactCard } from "@/components/agent/artifact-card";
 import {
 	ChatAttachedImages,
 	ChatVisualAnnotations,
@@ -139,9 +140,7 @@ import { selectionNavigationStore } from "@/lib/agent/selection-navigation-state
 import { selectionsPromptBlock } from "@/lib/agent/selection-prompt";
 import { formatDurationMs, formatTps } from "@/lib/agent/session-meta-store";
 import { terminalToolData } from "@/lib/agent/terminal-tool";
-import { commands, type PresentedFile } from "@/lib/core/bindings";
-import { errorText } from "@/lib/core/error";
-import { notifyError } from "@/lib/core/notify";
+import type { PresentedFile } from "@/lib/core/bindings";
 import { cn } from "@/lib/core/utils";
 import type { PaperMetadata } from "@/lib/paper";
 import { workspaceStore } from "@/lib/workspace/store";
@@ -1018,27 +1017,11 @@ const ChatTranscriptRow = memo(function ChatTranscriptRow({
 						</MessageContent>
 						{!line.streaming &&
 							line.artifacts?.map((file) => (
-								<button
+								<ArtifactCard
 									key={file.path}
-									type="button"
-									className="block rounded-md border px-3 py-2 text-left text-sm hover:bg-muted"
-									title={file.path}
-									onClick={() => {
-										if (handlers.onOpenArtifact) {
-											handlers.onOpenArtifact(file);
-											return;
-										}
-										void commands
-											.workspaceOpenSource(file.vault, file.path)
-											.then((result) => {
-												if (result.status === "error")
-													notifyError(errorText(result.error));
-											})
-											.catch((error) => notifyError(errorText(error)));
-									}}
-								>
-									{file.title || file.path}
-								</button>
+									file={file}
+									onOpen={handlers.onOpenArtifact}
+								/>
 							))}
 						{!line.streaming && line.promptOnly ? (
 							<p className="px-1 text-xs text-muted-foreground">
