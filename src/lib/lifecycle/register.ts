@@ -7,6 +7,7 @@ import { loadCustomProperties } from "@/lib/paper/custom-properties-store";
 import i18n from "@/i18n";
 import { clearAgentVaultState } from "@/lib/agent/agent-session-store";
 import { rebaseAgentWindowForVaultSwitch } from "@/lib/agent/agent-window";
+import { sessionMetaStore } from "@/lib/agent/session-meta-store";
 import { closeZenWorkspace } from "@/lib/agent/zen-store";
 import { commands } from "@/lib/core/bindings";
 import { errorText } from "@/lib/core/error";
@@ -196,6 +197,16 @@ export function registerLifecycleHandlers(): () => void {
 		lifecycle.on("paper:renamed", (event) => {
 			const { vaultId, oldPath, newPath, outcome } = event;
 			if (vaultId !== getVaultPath()) return;
+			// Session-to-paper edges follow the paper so a rename or merge never
+			// strands a conversation.
+			sessionMetaStore.getState().remapSessionPapers({
+				vaultPath: vaultId,
+				oldPaperId: event.oldPaperId,
+				newPaperId: event.newPaperId,
+				oldPath,
+				newPath,
+				merged: outcome === "merged",
+			});
 			const fromAbs = joinVaultPath(vaultId, oldPath);
 			const toAbs = joinVaultPath(vaultId, newPath);
 			// The Host performed this rename itself: suppress the watcher's

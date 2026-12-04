@@ -63,6 +63,10 @@ import {
 	stripPromptEnvelopeForDisplay,
 } from "@/lib/agent/prompt-display";
 import { fetchHarnessHistory } from "@/lib/agent/session-history-cache";
+import {
+	sessionMetaKey,
+	sessionMetaStore,
+} from "@/lib/agent/session-meta-store";
 import { isTauri } from "@/lib/core/tauri";
 import { mapLimit } from "@/lib/core/utils";
 import { nextLineId } from "@/lib/pdf-visual/ids";
@@ -269,6 +273,15 @@ export async function deleteHistorySession(
 	rememberDismissedAcpSession(item.agentId, providerId);
 	if (item.id !== providerId) {
 		rememberDismissedAcpSession(item.agentId, item.id);
+	}
+	// The conversation is gone, so its metadata and paper edges go with it.
+	sessionMetaStore
+		.getState()
+		.removeSessionMeta(sessionMetaKey(item.agentId, providerId));
+	if (item.id !== providerId) {
+		sessionMetaStore
+			.getState()
+			.removeSessionMeta(sessionMetaKey(item.agentId, item.id));
 	}
 	const state = store.getState();
 	const removed =
