@@ -23,7 +23,7 @@ const PAPER_COLUMNS: &str = "\
     creators_json, date, isbn, issn, pmid, publication, volume, issue, pages, \
     publisher, place, series, language, zotero_item_type, meta_source, extra, \
     is_read, zotero_item_id, zotero_last_synced, code_repo, openreview_url, \
-    custom_props_json";
+    custom_props_json, rating";
 
 /// Prefix for Connector provenance tags (hidden from user-facing tag UI).
 pub const ZOTERO_INTERNAL_TAG_PREFIX: &str = "@zotero:";
@@ -242,7 +242,7 @@ impl rusqlite::types::FromSql for PaperKind {
 
 /// The single paper model: catalog row, `metadata.json` sidecar, IPC payload.
 /// JSON stays snake_case to match the frontend's `PaperMetadata`.
-#[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 pub struct PaperRecord {
     /// Vault-relative paper folder path (primary key).
     /// Defaults empty so sidecar files without `path` still parse; readers
@@ -329,6 +329,9 @@ pub struct PaperRecord {
     /// Whether paper-reader workflow has completed for this paper.
     #[serde(default)]
     pub is_read: bool,
+    /// User-assigned stars (1–5); omitted if unrated.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rating: Option<u8>,
     /// Zotero itemID this paper is linked to (bidirectional sync).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub zotero_item_id: Option<i64>,
@@ -388,6 +391,7 @@ impl PaperRecord {
             summary: None,
             status: "completed".into(),
             is_read: false,
+            rating: None,
             zotero_item_id: None,
             zotero_last_synced: None,
             added_at: now.clone(),
@@ -404,9 +408,20 @@ impl PaperRecord {
     }
 }
 
-/// Upsert paper row to catalog and project it into the paper's sidecar.
+/// Upsert paper metadata without overwriting an existing user's rating.
 pub fn upsert_paper(vault_root: &Path, record: &PaperRecord) -> Result<PaperRecord, AppError> {
-    let persisted = with_catalog(vault_root, |conn| upsert_conn(conn, record))?;
+    let persisted = with_catalog(vault_root, |conn| {
+        let tx =
+            rusqlite::Transaction::new_unchecked(conn, rusqlite::TransactionBehavior::Immediate)?;
+        let path = crate::fs::normalize_rel_separators(&record.path);
+        let mut record = record.clone();
+        if let Some(current) = get_conn(&tx, &path)? {
+            record.rating = current.rating;
+        }
+        let persisted = upsert_conn(&tx, &record)?;
+        tx.commit()?;
+        Ok(persisted)
+    })?;
     with_catalog(vault_root, |conn| {
         super::sidecar::retry_pending(vault_root, conn, Some(&persisted.path));
         Ok(())
@@ -1394,7 +1409,7 @@ pub fn update_meta_checked(
     let updated = mutate_paper_inner(
         vault_root,
         path,
-        |row| {
+        |_, row| {
             check(row)?;
             if let Some(is_read) = is_read {
                 row.is_read = is_read;
@@ -1489,7 +1504,7 @@ pub fn update_meta_checked(
             }
 
             row.meta_source = Some("manual".to_string());
-            Ok(())
+            Ok(true)
         },
         patch.code_repo.is_some(),
     )?;
@@ -1515,6 +1530,26 @@ pub fn set_is_read(vault_root: &Path, path: &str, is_read: bool) -> Result<Paper
     mutate_paper(vault_root, path, |row| {
         row.is_read = is_read;
         Ok(())
+    })
+}
+
+/// Set or clear the rating without changing any bibliographic fields.
+pub fn set_rating(
+    vault_root: &Path,
+    path: &str,
+    rating: Option<u8>,
+) -> Result<PaperRecord, AppError> {
+    if rating.is_some_and(|stars| !(1..=5).contains(&stars)) {
+        return Err(AppError::message("rating must be between 1 and 5"));
+    }
+    let path = crate::fs::normalize_rel_separators(path);
+    let path = crate::fs::linked_dir_vault_rel(vault_root, &path).unwrap_or(path);
+    mutate_paper_if_changed(vault_root, &path, |row| {
+        if row.rating == rating {
+            return Ok(false);
+        }
+        row.rating = rating;
+        Ok(true)
     })
 }
 
@@ -1605,7 +1640,46 @@ pub(crate) fn mutate_paper(
     path: &str,
     patch: impl FnOnce(&mut PaperRecord) -> Result<(), AppError>,
 ) -> Result<PaperRecord, AppError> {
-    mutate_paper_inner(vault_root, path, patch, false)
+    mutate_paper_if_changed(vault_root, path, |row| patch(row).map(|()| true))
+}
+
+/// Patch the current row; returning false leaves its timestamp and sidecar untouched.
+pub fn mutate_paper_if_changed(
+    vault_root: &Path,
+    path: &str,
+    patch: impl FnOnce(&mut PaperRecord) -> Result<bool, AppError>,
+) -> Result<PaperRecord, AppError> {
+    mutate_paper_inner(vault_root, path, |_, row| patch(row), false)
+}
+
+/// Merge recognized metadata and any rating from the disappearing placeholder.
+pub fn merge_recognized_placeholder(
+    vault_root: &Path,
+    placeholder_path: &str,
+    target_path: &str,
+    patch: impl FnOnce(&mut PaperRecord) -> Result<bool, AppError>,
+) -> Result<PaperRecord, AppError> {
+    let placeholder_path = crate::fs::normalize_rel_separators(placeholder_path);
+    let target_path = crate::fs::normalize_rel_separators(target_path);
+    if placeholder_path == target_path {
+        return Err(AppError::message("placeholder and target must differ"));
+    }
+    mutate_paper_inner(
+        vault_root,
+        &target_path,
+        |conn, target| {
+            let placeholder = get_conn(conn, &placeholder_path)?
+                .ok_or_else(|| AppError::message("placeholder not found in catalog"))?;
+            let mut changed = patch(target)?;
+            if target.rating.is_none() && placeholder.rating.is_some() {
+                target.rating = placeholder.rating;
+                changed = true;
+            }
+            delete_under_conn(conn, &placeholder_path)?;
+            Ok(changed)
+        },
+        false,
+    )
 }
 
 /// `mark_code_repo` records that Edit Metadata wrote `code_repo`, including a
@@ -1614,34 +1688,38 @@ pub(crate) fn mutate_paper(
 fn mutate_paper_inner(
     vault_root: &Path,
     path: &str,
-    patch: impl FnOnce(&mut PaperRecord) -> Result<(), AppError>,
+    patch: impl FnOnce(&Connection, &mut PaperRecord) -> Result<bool, AppError>,
     mark_code_repo: bool,
 ) -> Result<PaperRecord, AppError> {
     let path = crate::fs::normalize_rel_separators(path);
-    let persisted = with_catalog(vault_root, |conn| {
+    let (persisted, changed) = with_catalog(vault_root, |conn| {
         let tx =
             rusqlite::Transaction::new_unchecked(conn, rusqlite::TransactionBehavior::Immediate)?;
         let mut row =
             get_conn(&tx, &path)?.ok_or_else(|| AppError::message("paper not found in catalog"))?;
-        patch(&mut row)?;
-        row.updated_at = crate::time::now_rfc3339_millis();
-        upsert_conn_impl(&tx, &row, false)?;
-        if mark_code_repo {
-            tx.execute(
-                "UPDATE papers SET code_repo_manual = 1 WHERE path = ?1",
-                params![path],
-            )?;
+        let changed = patch(&tx, &mut row)?;
+        if changed || mark_code_repo {
+            row.updated_at = crate::time::now_rfc3339_millis();
+            upsert_conn_impl(&tx, &row, false)?;
+            if mark_code_repo {
+                tx.execute(
+                    "UPDATE papers SET code_repo_manual = 1 WHERE path = ?1",
+                    params![path],
+                )?;
+            }
         }
         let persisted =
             get_conn(&tx, &path)?.ok_or_else(|| AppError::message("paper not found in catalog"))?;
         tx.commit()?;
-        Ok(persisted)
+        Ok((persisted, changed || mark_code_repo))
     })?;
     // The durable pending path survives a failed projection.
-    with_catalog(vault_root, |conn| {
-        super::sidecar::retry_pending(vault_root, conn, Some(&persisted.path));
-        Ok(())
-    })?;
+    if changed {
+        with_catalog(vault_root, |conn| {
+            super::sidecar::retry_pending(vault_root, conn, Some(&persisted.path));
+            Ok(())
+        })?;
+    }
     Ok(persisted)
 }
 
@@ -1761,21 +1839,20 @@ pub fn delete_under_path(vault_root: &Path, path: &str) -> Result<usize, AppErro
     if path.is_empty() {
         return Err(AppError::message("path is required"));
     }
-    let like = crate::sqlite::descendant_path_pattern(&path);
-    with_catalog(vault_root, |conn| {
-        let n = conn
-            .execute(
-                "DELETE FROM papers WHERE path = ?1 OR path LIKE ?2 ESCAPE '!'",
-                params![path, like],
-            )
-            .map_err(AppError::from)?;
-        conn.execute(
-            "DELETE FROM pdf_page_counts WHERE path = ?1 OR path LIKE ?2 ESCAPE '!'",
-            params![path, like],
-        )
-        .map_err(AppError::from)?;
-        Ok(n)
-    })
+    with_catalog(vault_root, |conn| delete_under_conn(conn, &path))
+}
+
+fn delete_under_conn(conn: &Connection, path: &str) -> Result<usize, AppError> {
+    let like = crate::sqlite::descendant_path_pattern(path);
+    let count = conn.execute(
+        "DELETE FROM papers WHERE path = ?1 OR path LIKE ?2 ESCAPE '!'",
+        params![path, like],
+    )?;
+    conn.execute(
+        "DELETE FROM pdf_page_counts WHERE path = ?1 OR path LIKE ?2 ESCAPE '!'",
+        params![path, like],
+    )?;
+    Ok(count)
 }
 
 /// Move a paper folder (and any papers nested under it) in the catalog by
@@ -1966,7 +2043,7 @@ fn upsert_conn_impl(
             ?20, ?21,
             ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29, ?30,
             ?31, ?32, ?33, ?34, ?35, ?36, ?37,
-            ?38, ?39, ?40, ?41, ?42, ?43
+            ?38, ?39, ?40, ?41, ?42, ?43, ?44
         )
         ON CONFLICT(path) DO UPDATE SET
             id = excluded.id,
@@ -2009,7 +2086,8 @@ fn upsert_conn_impl(
             zotero_last_synced = excluded.zotero_last_synced,
             code_repo = excluded.code_repo,
             openreview_url = excluded.openreview_url,
-            custom_props_json = excluded.custom_props_json
+            custom_props_json = excluded.custom_props_json,
+            rating = excluded.rating
         "#,
         ),
         params![
@@ -2056,6 +2134,7 @@ fn upsert_conn_impl(
             r.code_repo,
             r.openreview_url,
             custom_props_json,
+            r.rating,
         ],
     )
     .map_err(AppError::from)?;
@@ -2122,6 +2201,7 @@ fn map_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<PaperRecord> {
         code_repo,
         openreview_url,
         custom_props,
+        rating: row.get(43)?,
     })
 }
 
@@ -2687,6 +2767,7 @@ mod tests {
             summary: None,
             status: "completed".into(),
             is_read: false,
+            rating: None,
             zotero_item_id: None,
             zotero_last_synced: None,
             custom_props: Default::default(),
@@ -2746,6 +2827,7 @@ mod tests {
             summary: None,
             status: "completed".into(),
             is_read: false,
+            rating: None,
             zotero_item_id: None,
             zotero_last_synced: None,
             custom_props: Default::default(),
@@ -2822,6 +2904,7 @@ mod tests {
             summary: None,
             status: "completed".into(),
             is_read: false,
+            rating: None,
             zotero_item_id: None,
             zotero_last_synced: None,
             custom_props: Default::default(),

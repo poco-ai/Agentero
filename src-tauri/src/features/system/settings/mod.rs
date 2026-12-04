@@ -747,13 +747,14 @@ const LIBRARY_COLUMN_KEYS: &[&str] = &[
     "id",
     "citations",
     "addedAt",
+    "rating",
 ];
 fn default_library_columns() -> Vec<LibraryColumnPref> {
     LIBRARY_COLUMN_KEYS
         .iter()
         .map(|&key| LibraryColumnPref {
             key: key.to_string(),
-            visible: key != "addedAt",
+            visible: !matches!(key, "addedAt" | "rating"),
             width_rem: None,
             date_format: None,
         })
@@ -2647,7 +2648,8 @@ mod tests {
                 "tags",
                 "id",
                 "citations",
-                "addedAt"
+                "addedAt",
+                "rating"
             ]
         );
         // Title forced visible even though stored hidden; non-date drops date_format.

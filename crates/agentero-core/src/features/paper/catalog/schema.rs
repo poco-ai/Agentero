@@ -17,6 +17,7 @@
 //! - v12: durable pending metadata sidecar paths
 //! - v13: `code_repo_manual` — set when Edit Metadata writes `code_repo`, so a
 //!   cleared value is not filled again from the PDF
+//! - v14: optional per-paper rating, restricted to the integers 1–5
 
 use crate::error::AppError;
 use crate::sqlite::MigrationStep;
@@ -27,7 +28,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
 
 /// Current catalog schema version written to `schema_meta`.
-pub const SCHEMA_VERSION: i32 = 13;
+pub const SCHEMA_VERSION: i32 = 14;
 
 const DDL_V1: &str = r#"
 CREATE TABLE IF NOT EXISTS schema_meta (
@@ -311,7 +312,7 @@ pub fn with_catalog<T>(
 
 /// Migration ladder, applied by [`crate::sqlite::run_migrations`] (per-step
 /// version re-read, stamping, `newer than app` guard).
-const MIGRATION_STEPS: [MigrationStep; 13] = [
+const MIGRATION_STEPS: [MigrationStep; 14] = [
     MigrationStep::batch(1, DDL_V1),
     // SQLite ADD COLUMN is not fully batch-safe across existing cols; the
     // v2–v4 entries run one-by-one and ignore duplicate-column errors.
@@ -327,6 +328,11 @@ const MIGRATION_STEPS: [MigrationStep; 13] = [
     MigrationStep::script_tolerant(11, MIGRATE_V10_TO_V11),
     MigrationStep::batch(12, MIGRATE_V11_TO_V12),
     MigrationStep::script_tolerant(13, MIGRATE_V12_TO_V13),
+    MigrationStep::script_tolerant(
+        14,
+        "ALTER TABLE papers ADD COLUMN rating INTEGER
+         CHECK (rating IS NULL OR (typeof(rating) = 'integer' AND rating BETWEEN 1 AND 5));",
+    ),
 ];
 
 fn migrate(conn: &Connection) -> Result<(), AppError> {

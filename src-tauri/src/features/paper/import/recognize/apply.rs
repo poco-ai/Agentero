@@ -278,7 +278,7 @@ async fn rename_to_canonical(
 fn merge_placeholder_into(
     ctx: &ApplyCtx<'_>,
     record: &mut PaperRecord,
-    mut target: PaperRecord,
+    target: PaperRecord,
     path_rel: &str,
     probe: &PdfIdentProbe,
 ) -> Result<RecognizeApply, AppError> {
@@ -305,20 +305,32 @@ fn merge_placeholder_into(
         return Ok(RecognizeApply::MetaUpdated);
     }
 
-    for (slot, incoming) in [
-        (&mut target.arxiv_id, &probe.arxiv_id),
-        (&mut target.doi, &probe.doi),
-    ] {
-        if slot.is_none() {
-            if let Some(v) = incoming.as_deref().map(str::trim).filter(|v| !v.is_empty()) {
-                *slot = Some(v.to_string());
+    let target = papers::merge_recognized_placeholder(vault, path_rel, &target.path, |current| {
+        if !probe.matches_canonical_identifiers(current) {
+            return Err(AppError::message("recognition merge target changed"));
+        }
+        let mut changed = false;
+        for (slot, incoming) in [
+            (&mut current.arxiv_id, &probe.arxiv_id),
+            (&mut current.doi, &probe.doi),
+        ] {
+            if slot.is_none() {
+                if let Some(v) = incoming.as_deref().map(str::trim).filter(|v| !v.is_empty()) {
+                    *slot = Some(v.to_string());
+                    changed = true;
+                }
             }
         }
-    }
-    target.updated_at = crate::core::time::now_rfc3339_millis();
-    papers::upsert_paper(vault, &target)?;
+        Ok(changed)
+    });
+    let target = match target {
+        Ok(target) => target,
+        Err(error) => {
+            std::fs::rename(&dest, &pdf)?;
+            return Err(error);
+        }
+    };
 
-    papers::delete_under_path(vault, path_rel)?;
     if let Err(e) = std::fs::remove_dir_all(&placeholder_dir) {
         log::warn!(target: "agentero::import",
             "placeholder folder removal failed: {e} ({path_rel})");

@@ -398,6 +398,7 @@ export function VaultSidebar() {
 			) : !displayedPaperMeta ? null : (
 				<PaperInfoPanel
 					meta={displayedPaperMeta}
+					vaultPath={vaultPath}
 					onTagsChange={onPaperTagsChange}
 				/>
 			)}

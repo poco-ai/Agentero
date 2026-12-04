@@ -9,7 +9,7 @@ pub fn paper_brief(r: &PaperRecord, internal: bool) -> Result<Value> {
         .map(|t| &t.name)
         .collect::<Vec<_>>();
     Ok(
-        json!({"id":r.id,"path":r.path,"title":r.title,"state":if r.is_read{"read"}else{"unread"},"tags":tags,"revision":content_revision(&serde_json::to_vec(r)?)}),
+        json!({"id":r.id,"path":r.path,"title":r.title,"state":if r.is_read{"read"}else{"unread"},"tags":tags,"rating":r.rating,"revision":content_revision(&serde_json::to_vec(r)?)}),
     )
 }
 pub fn paper_detail(vault: &Path, r: &PaperRecord, internal: bool) -> Result<Value> {

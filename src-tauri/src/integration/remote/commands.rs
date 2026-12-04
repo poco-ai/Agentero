@@ -797,6 +797,39 @@ pub async fn remote_paper_set_is_read(
     .await
 }
 
+#[derive(Debug, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct RemotePaperSetRatingArgs {
+    pub session_id: String,
+    pub path: String,
+    pub rating: Option<u8>,
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn remote_paper_set_rating(
+    registry: State<'_, Arc<RemoteRegistry>>,
+    args: RemotePaperSetRatingArgs,
+) -> Result<ApiResult<PaperRecord>, String> {
+    let session = try_session!(registry, &args.session_id);
+    let result = async {
+        let path = service::normalize_paper_path(&args.path)?;
+        let mut catalog = session.catalog.lock().await;
+        let previous = papers::get_by_path(&session.work_root, &path)?;
+        let updated = papers::set_rating(&session.work_root, &path, args.rating)?;
+        if previous.is_some_and(|row| row.rating != updated.rating) {
+            catalog.queue_sidecar(updated.path.clone());
+        }
+        catalog.push(session.fs.clone()).await?;
+        Ok::<_, AppError>(updated)
+    }
+    .await;
+    Ok(match result {
+        Ok(row) => ApiResult::ok(row),
+        Err(error) => map_err(error),
+    })
+}
+
 /// Ensure a remote PDF (or other file) is cached under the session blob dir; return local path.
 #[derive(Debug, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]

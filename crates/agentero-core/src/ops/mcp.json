@@ -466,6 +466,11 @@
 								"enum": ["read", "unread"],
 								"type": "string"
 							},
+							"rating": {
+								"type": ["integer", "null"],
+								"minimum": 1,
+								"maximum": 5
+							},
 							"tags": {
 								"type": "array",
 								"items": {
@@ -531,6 +536,7 @@
 							"title",
 							"state",
 							"tags",
+							"rating",
 							"revision",
 							"authors",
 							"venue",
@@ -644,6 +650,11 @@
 									"enum": ["read", "unread"],
 									"type": "string"
 								},
+								"rating": {
+									"type": ["integer", "null"],
+									"minimum": 1,
+									"maximum": 5
+								},
 								"tags": {
 									"type": "array",
 									"items": {
@@ -654,7 +665,15 @@
 									"type": "string"
 								}
 							},
-							"required": ["id", "path", "title", "state", "tags", "revision"],
+							"required": [
+								"id",
+								"path",
+								"title",
+								"state",
+								"tags",
+								"rating",
+								"revision"
+							],
 							"additionalProperties": false
 						}
 					},
@@ -710,6 +729,11 @@
 					"state": {
 						"enum": ["read", "unread"],
 						"type": "string"
+					},
+					"rating": {
+						"type": ["integer", "null"],
+						"minimum": 1,
+						"maximum": 5
 					},
 					"tags": {
 						"type": "array",
@@ -776,6 +800,7 @@
 					"title",
 					"state",
 					"tags",
+					"rating",
 					"revision",
 					"authors",
 					"venue",
@@ -919,6 +944,11 @@
 						"enum": ["read", "unread"],
 						"type": "string"
 					},
+					"rating": {
+						"type": ["integer", "null"],
+						"minimum": 1,
+						"maximum": 5
+					},
 					"tags": {
 						"type": "array",
 						"items": {
@@ -984,6 +1014,7 @@
 					"title",
 					"state",
 					"tags",
+					"rating",
 					"revision",
 					"authors",
 					"venue",
@@ -1540,6 +1571,11 @@
 						"enum": ["read", "unread"],
 						"type": "string"
 					},
+					"rating": {
+						"type": ["integer", "null"],
+						"minimum": 1,
+						"maximum": 5
+					},
 					"tags": {
 						"type": "array",
 						"items": {
@@ -1605,6 +1641,7 @@
 					"title",
 					"state",
 					"tags",
+					"rating",
 					"revision",
 					"authors",
 					"venue",
@@ -1668,6 +1705,11 @@
 						"enum": ["read", "unread"],
 						"type": "string"
 					},
+					"rating": {
+						"type": ["integer", "null"],
+						"minimum": 1,
+						"maximum": 5
+					},
 					"tags": {
 						"type": "array",
 						"items": {
@@ -1733,6 +1775,7 @@
 					"title",
 					"state",
 					"tags",
+					"rating",
 					"revision",
 					"authors",
 					"venue",
@@ -1830,6 +1873,11 @@
 						"enum": ["read", "unread"],
 						"type": "string"
 					},
+					"rating": {
+						"type": ["integer", "null"],
+						"minimum": 1,
+						"maximum": 5
+					},
 					"tags": {
 						"type": "array",
 						"items": {
@@ -1895,6 +1943,7 @@
 					"title",
 					"state",
 					"tags",
+					"rating",
 					"revision",
 					"authors",
 					"venue",

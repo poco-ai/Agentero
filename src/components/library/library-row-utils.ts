@@ -133,6 +133,7 @@ export function buildPaperRow(p: PaperLibraryRow): PaperRow {
 				.join(", ")
 				.toLocaleLowerCase(),
 			citations: p.citation_count ?? Number.NEGATIVE_INFINITY,
+			rating: p.rating ?? 0,
 		},
 	};
 	const customProps = customPropertiesStore.getState().properties;
@@ -158,6 +159,9 @@ export function comparePaperRows(
 ): number {
 	const av = a.sort[key];
 	const bv = b.sort[key];
+	if (key === "rating" && (av === 0) !== (bv === 0)) {
+		return av === 0 ? 1 : -1;
+	}
 	let cmp = 0;
 	if (typeof av === "number" && typeof bv === "number") {
 		// Equal missing values (-Infinity) must still use the stable tie-break.
@@ -230,6 +234,7 @@ export type CellT = (key: string, options?: Record<string, unknown>) => string;
 
 export type CellCtx = {
 	t: CellT;
+	vaultPath?: string | null;
 	onCellCopy: (text: string | null | undefined, label: string) => void;
 	heat: ReadingHeatmap | undefined;
 	tags: PaperTag[];

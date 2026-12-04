@@ -179,6 +179,29 @@ pub async fn paper_set_is_read(args: PaperSetIsReadArgs) -> ApiResult<PaperRecor
 
 #[derive(Debug, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
+pub struct PaperSetRatingArgs {
+    pub vault_path: String,
+    pub path: String,
+    pub rating: Option<u8>,
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn paper_set_rating(args: PaperSetRatingArgs) -> ApiResult<PaperRecord> {
+    run_blocking(move || {
+        let vault = try_vault!(&args.vault_path);
+        match service::normalize_paper_path(&args.path)
+            .and_then(|path| papers::set_rating(&vault, &path, args.rating))
+        {
+            Ok(row) => ApiResult::ok(row),
+            Err(error) => map_err(error),
+        }
+    })
+    .await
+}
+
+#[derive(Debug, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
 pub struct PaperUpdateMetaArgs {
     pub vault_path: String,
     /// Vault-relative paper folder path.
@@ -256,6 +279,7 @@ mod open_bundle_tests {
             summary: None,
             status: "completed".into(),
             is_read: false,
+            rating: None,
             zotero_item_id: None,
             zotero_last_synced: None,
             custom_props: Default::default(),

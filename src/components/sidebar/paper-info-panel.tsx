@@ -1,4 +1,5 @@
 import {
+	Award,
 	BookOpen,
 	Calendar,
 	ChevronRight,
@@ -37,6 +38,7 @@ import {
 import { EditablePaperTag } from "@/components/library/editable-paper-tag";
 import { PaperTagRemoveButton } from "@/components/library/paper-tag-chip";
 import { TagColorPalette } from "@/components/library/tag-color-palette";
+import { PaperRating } from "@/components/paper/paper-rating";
 import { PaperTitle } from "@/components/paper/paper-title";
 import { Button } from "@/components/ui/button";
 import {
@@ -78,11 +80,11 @@ import {
 } from "@/lib/paper/zhihu-ask";
 import { type TagColorId, tagSwatchStyle } from "@/lib/ui/tag-colors";
 import { isRemoteVaultHandle } from "@/lib/vault/remote/remote-vault";
-import { getVaultPath } from "@/lib/vault/store";
 import { ZHIHU_HOME_URL } from "@/lib/zhihu";
 
 type PaperInfoPanelProps = {
 	meta: PaperMetadata | null;
+	vaultPath: string | null;
 	className?: string;
 	/** Persist tags to catalog. Required for editing. */
 	onTagsChange?: (tags: PaperTag[]) => Promise<void> | void;
@@ -413,6 +415,7 @@ function loadStoredHeight(): number {
 
 export function PaperInfoPanel({
 	meta,
+	vaultPath,
 	className,
 	onTagsChange,
 }: PaperInfoPanelProps) {
@@ -496,7 +499,6 @@ export function PaperInfoPanel({
 	}, [meta]);
 
 	const resizable = open && Boolean(meta);
-	const vaultPath = getVaultPath();
 	const canEditMeta =
 		Boolean(meta) && !!vaultPath && !isRemoteVaultHandle(vaultPath);
 	const targets = paperLinkTargets(meta);
@@ -702,6 +704,14 @@ export function PaperInfoPanel({
 								) : (
 									<span className="text-muted-foreground">-</span>
 								)}
+							</MetaRow>
+							<MetaRow icon={Award} label={t("papersLibrary.colRating")}>
+								<PaperRating
+									paper={meta}
+									vaultPath={open ? vaultPath : null}
+									label={t("papersLibrary.colRating")}
+									revealUnrated
+								/>
 							</MetaRow>
 							<MetaRow icon={Tag} label={t("paperInfo.tags")}>
 								<TagsEditor

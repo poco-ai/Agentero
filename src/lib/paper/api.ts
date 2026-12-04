@@ -370,6 +370,32 @@ export async function copyPaperFolder(
 	return paperFromWire(paper);
 }
 
+export async function setPaperRating(
+	vaultPath: string,
+	path: string,
+	rating: number | null,
+): Promise<PaperMetadata> {
+	const fallback = i18n.t("sidebar:paperInfo.ratingSaveFailed");
+	const { isRemoteVaultHandle, remoteSessionIdFromHandle } = await import(
+		"@/lib/vault/remote/remote-vault"
+	);
+	if (isRemoteVaultHandle(vaultPath)) {
+		const sessionId = remoteSessionIdFromHandle(vaultPath);
+		if (!sessionId) throw new Error(fallback);
+		return paperFromWire(
+			await callApiResult(
+				() => commands.remotePaperSetRating({ sessionId, path, rating }),
+				{ fallback },
+			),
+		);
+	}
+	return paperFromWire(
+		await callApi(() => commands.paperSetRating({ vaultPath, path, rating }), {
+			fallback,
+		}),
+	);
+}
+
 /**
  * Replace paper tags in catalog (full list; Host normalizes trim/dedupe/color).
  * Items may be bare strings or `{ name, color? }`.

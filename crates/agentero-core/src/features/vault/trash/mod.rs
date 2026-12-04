@@ -786,6 +786,7 @@ mod tests {
             summary: None,
             status: "completed".into(),
             is_read: false,
+            rating: None,
             zotero_item_id: None,
             zotero_last_synced: None,
             custom_props: Default::default(),

@@ -317,9 +317,12 @@ export function PapersLibrary({
 				return;
 			}
 			setSortKey(key);
-			// Date / citation count default to newest/highest first; text columns ascending
+			// Date / citation count / rating default to newest/highest first; text columns ascending
 			setSortDir(
-				key === "date" || key === "addedAt" || key === "citations"
+				key === "date" ||
+					key === "addedAt" ||
+					key === "citations" ||
+					key === "rating"
 					? "desc"
 					: "asc",
 			);
@@ -684,10 +687,13 @@ export function PapersLibrary({
 
 	/** Stable t + onCellCopy pair shared by every memoized row. */
 	const cellCtx = useMemo<
-		Pick<CellCtx, "t" | "onCellCopy" | "easyScholarRanks" | "dateFormat">
+		Pick<
+			CellCtx,
+			"t" | "vaultPath" | "onCellCopy" | "easyScholarRanks" | "dateFormat"
+		>
 	>(
-		() => ({ t, onCellCopy, easyScholarRanks, dateFormat }),
-		[t, onCellCopy, easyScholarRanks, dateFormat],
+		() => ({ t, vaultPath, onCellCopy, easyScholarRanks, dateFormat }),
+		[t, vaultPath, onCellCopy, easyScholarRanks, dateFormat],
 	);
 
 	/** Selected papers, resolved on action only (never per marquee frame). */

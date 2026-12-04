@@ -5,9 +5,18 @@
  */
 
 import { createStore } from "zustand/vanilla";
+import i18n from "@/i18n";
+import { errorText } from "@/lib/core/error";
+import { notifyError } from "@/lib/core/notify";
+import { normalizeRelPaperPath } from "@/lib/core/path";
 import { perfWait } from "@/lib/core/perf";
 import { isTauri } from "@/lib/core/tauri";
-import { listPapers, rescanPapers, setPaperTags } from "@/lib/paper/api";
+import {
+	listPapers,
+	rescanPapers,
+	setPaperRating,
+	setPaperTags,
+} from "@/lib/paper/api";
 import type { LocalPdfImportEntry } from "@/lib/paper/lookup";
 import type { CitingScanResult } from "@/lib/paper/refs";
 import type { PaperTagInput } from "@/lib/paper/tags";
@@ -49,6 +58,7 @@ type LibraryStore = {
 	lastTrashBatch: { vaultPath: string; batchId: string } | null;
 	/** Catalog rows by vault-relative path (for read action / is_read). */
 	paperMetaByRelPath: Map<string, PaperMetadata>;
+	optimisticRatings: ReadonlyMap<string, number | null>;
 };
 
 function indexByRelPath(papers: PaperMetadata[]): Map<string, PaperMetadata> {
@@ -72,6 +82,7 @@ export const libraryStore = createStore<LibraryStore>(() => ({
 	trashReloadSignal: 0,
 	lastTrashBatch: null,
 	paperMetaByRelPath: new Map(),
+	optimisticRatings: new Map(),
 }));
 
 function tagsFingerprint(tags: PaperMetadata["tags"]): string {
@@ -97,6 +108,7 @@ function samePapers(a: PaperLibraryRow[], b: PaperLibraryRow[]): boolean {
 			x.path !== y.path ||
 			x.updated_at !== y.updated_at ||
 			x.is_read !== y.is_read ||
+			x.rating !== y.rating ||
 			x.has_pdf !== y.has_pdf ||
 			x.title !== y.title ||
 			(x.code_repo ?? "") !== (y.code_repo ?? "") ||
@@ -136,6 +148,72 @@ export function setLibraryPapers(
 	const prev = libraryStore.getState();
 	if (papers === prev.papers || samePapers(prev.papers, papers)) return;
 	libraryStore.setState({ papers, paperMetaByRelPath: indexByRelPath(papers) });
+}
+
+type RatingWrite = { desired: number | null; confirmed: number | null };
+const ratingWrites = new Map<string, RatingWrite>();
+
+export async function setLibraryPaperRating(
+	vaultPath: string,
+	paper: PaperMetadata,
+	rating: number | null,
+): Promise<void> {
+	if (getVaultPath() !== vaultPath || !paper.path) return;
+	const path = normalizeRelPaperPath(paper.path);
+	const existing = ratingWrites.get(path);
+	const confirmed =
+		libraryStore.getState().paperMetaByRelPath.get(path) ?? paper;
+	if ((existing ? existing.desired : (confirmed.rating ?? null)) === rating)
+		return;
+	const request = existing ?? {
+		desired: rating,
+		confirmed: confirmed.rating ?? null,
+	};
+	request.desired = rating;
+	const updateOverlay = (remove = false) => {
+		const next = new Map(libraryStore.getState().optimisticRatings);
+		if (remove) next.delete(path);
+		else next.set(path, request.desired);
+		libraryStore.setState({ optimisticRatings: next });
+	};
+	updateOverlay();
+	if (existing) return;
+	ratingWrites.set(path, request);
+	const stillCurrent = () =>
+		ratingWrites.get(path) === request && getVaultPath() === vaultPath;
+	try {
+		while (stillCurrent() && request.desired !== request.confirmed) {
+			const desired = request.desired;
+			try {
+				const updated = await setPaperRating(vaultPath, path, desired);
+				if (!stillCurrent()) return;
+				request.confirmed = updated.rating ?? null;
+				const updatedPath = normalizeRelPaperPath(updated.path);
+				if (libraryStore.getState().paperMetaByRelPath.has(updatedPath)) {
+					setLibraryPapers((prev) =>
+						prev.map((row) =>
+							normalizeRelPaperPath(row.path) === updatedPath
+								? { ...row, rating: updated.rating }
+								: row,
+						),
+					);
+				} else {
+					void refreshLibrary();
+				}
+			} catch (error) {
+				if (!stillCurrent()) return;
+				notifyError(i18n.t("sidebar:paperInfo.ratingSaveFailed"), {
+					description: errorText(error),
+				});
+				if (request.desired === desired) break;
+			}
+		}
+	} finally {
+		if (stillCurrent()) {
+			ratingWrites.delete(path);
+			updateOverlay(true);
+		}
+	}
 }
 
 export function setLibraryQuery(query: string): void {
@@ -262,9 +340,11 @@ export function clearLibraryVaultState(): void {
 		clearTimeout(libraryRefreshTimer);
 		libraryRefreshTimer = null;
 	}
+	ratingWrites.clear();
 	libraryStore.setState({
 		papers: [],
 		paperMetaByRelPath: new Map(),
+		optimisticRatings: new Map(),
 		editMetaDraft: null,
 		citingScanDraft: null,
 		loading: false,

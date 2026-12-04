@@ -18,6 +18,7 @@ import {
 	type SortKey,
 } from "@/components/library/library-row-utils";
 import { ReadingTitleHeat } from "@/components/library/reading-heatmap";
+import { PaperRating } from "@/components/paper/paper-rating";
 import { PaperTitle } from "@/components/paper/paper-title";
 import {
 	Tooltip,
@@ -340,6 +341,20 @@ export const COLUMN_META = {
 				</td>
 			);
 		},
+	},
+	rating: {
+		labelKey: "papersLibrary.colRating",
+		widthWeight: 12,
+		headerClassName: "min-w-20",
+		render: (paper, ctx) => (
+			<td className="min-w-0 px-1 align-middle">
+				<PaperRating
+					paper={paper}
+					vaultPath={ctx.vaultPath}
+					label={ctx.t("papersLibrary.colRating")}
+				/>
+			</td>
+		),
 	},
 } as const satisfies Record<BuiltinLibraryColumnKey, ColumnDef>;
 
