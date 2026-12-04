@@ -144,6 +144,13 @@
 		"loading": "正在加载论文…",
 		"rowOpen": "打开",
 		"rowEditMeta": "编辑元数据",
+		"rowTags": "标签",
+		"tagPicker": {
+			"searchPlaceholder": "搜索或创建标签…",
+			"create": "创建「{{name}}」",
+			"empty": "暂无标签，输入名称回车创建",
+			"clearSearch": "清除搜索"
+		},
 		"rowRefreshMeta": "刷新元数据",
 		"rowDownloadPdf": "从来源下载 PDF",
 		"rowRecaptureWebpage": "刷新网页快照",

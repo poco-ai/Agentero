@@ -150,6 +150,13 @@
 		"loading": "Loading papers…",
 		"rowOpen": "Open",
 		"rowEditMeta": "Edit metadata",
+		"rowTags": "Tags",
+		"tagPicker": {
+			"searchPlaceholder": "Search or create tag…",
+			"create": "Create “{{name}}”",
+			"empty": "No tags yet. Type to create one.",
+			"clearSearch": "Clear search"
+		},
 		"rowRefreshMeta": "Refresh metadata",
 		"rowDownloadPdf": "Download PDF from source",
 		"rowRecaptureWebpage": "Refresh webpage snapshot",

@@ -18,6 +18,7 @@ import {
 	type ReactNode,
 	type PointerEvent as ReactPointerEvent,
 	useEffect,
+	useId,
 	useRef,
 	useState,
 } from "react";
@@ -37,6 +38,10 @@ import {
 import { EditablePaperTag } from "@/components/library/editable-paper-tag";
 import { PaperTagRemoveButton } from "@/components/library/paper-tag-chip";
 import { TagColorPalette } from "@/components/library/tag-color-palette";
+import {
+	TagSuggestionList,
+	useLibraryTagSuggestions,
+} from "@/components/paper/paper-tag-picker";
 import { PaperTitle } from "@/components/paper/paper-title";
 import { Button } from "@/components/ui/button";
 import {
@@ -48,6 +53,7 @@ import { Input } from "@/components/ui/input";
 import { MathText } from "@/components/ui/math-text";
 import {
 	Popover,
+	PopoverAnchor,
 	PopoverContent,
 	PopoverTrigger,
 } from "@/components/ui/popover";
@@ -62,6 +68,7 @@ import type { PaperMetadata } from "@/lib/paper";
 import { paperLinkTargets } from "@/lib/paper/external-links";
 import { setEditMetaDraft } from "@/lib/paper/library-store";
 import { publicationDateText } from "@/lib/paper/publication-date";
+import { paperHasTag, resolveTagForPaper } from "@/lib/paper/tag-catalog";
 import {
 	coercePaperTags,
 	editablePaperTags,
@@ -254,13 +261,35 @@ function TagsEditor({
 	onChange: (tags: PaperTag[]) => void;
 }) {
 	const { t } = useTranslation("sidebar");
+	const listId = useId();
 	const [draft, setDraft] = useState("");
 	const [draftColor, setDraftColor] = useState<TagColorId | null>(null);
 	const [colorOpen, setColorOpen] = useState(false);
+	const [focused, setFocused] = useState(false);
+	const [dismissed, setDismissed] = useState(false);
+	const [activeIndex, setActiveIndex] = useState(-1);
 	const [busy, setBusy] = useState(false);
 	const inputRef = useRef<HTMLInputElement>(null);
+	const anchorRef = useRef({
+		getBoundingClientRect: () =>
+			inputRef.current?.getBoundingClientRect() ?? new DOMRect(),
+	});
 	const allTags = coercePaperTags(tags);
 	const list = editablePaperTags(allTags);
+	const { catalogTags, matches, trimmedQuery } = useLibraryTagSuggestions(
+		draft,
+		{ exclude: list },
+	);
+	const suggestionsOpen =
+		!disabled &&
+		!busy &&
+		focused &&
+		!colorOpen &&
+		!dismissed &&
+		trimmedQuery.length > 0 &&
+		matches.length > 0;
+	const clampedActiveIndex =
+		activeIndex >= 0 && activeIndex < matches.length ? activeIndex : -1;
 
 	const commit = async (next: PaperTag[]) => {
 		const hidden = allTags.filter((tag) => !isEditablePaperTag(tag));
@@ -273,14 +302,23 @@ function TagsEditor({
 		}
 	};
 
-	const addTag = () => {
-		const value = draft.trim();
-		if (!value || busy || disabled) return;
-		if (!isEditablePaperTag({ name: value })) return;
+	const selectSuggestion = (tag: PaperTag) => {
+		if (busy || disabled) return;
 		setDraft("");
-		const next: PaperTag = draftColor
-			? { name: value, color: draftColor }
-			: { name: value };
+		setDismissed(false);
+		setActiveIndex(-1);
+		void commit([...list, tag]);
+		inputRef.current?.focus();
+	};
+
+	const addTag = () => {
+		if (busy || disabled) return;
+		const next = resolveTagForPaper(catalogTags, draft, draftColor);
+		if (!next) return;
+		setDraft("");
+		setDismissed(false);
+		setActiveIndex(-1);
+		if (paperHasTag(list, next.name)) return;
 		// Keep selected color for consecutive tags of the same theme.
 		void commit([...list, next]);
 	};
@@ -295,8 +333,38 @@ function TagsEditor({
 	};
 
 	const onKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
+		if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+		if (suggestionsOpen) {
+			if (e.key === "ArrowDown") {
+				e.preventDefault();
+				setActiveIndex((prev) =>
+					prev < 0 || prev >= matches.length - 1 ? 0 : prev + 1,
+				);
+				return;
+			}
+			if (e.key === "ArrowUp") {
+				e.preventDefault();
+				setActiveIndex((prev) =>
+					prev <= 0 || prev >= matches.length ? matches.length - 1 : prev - 1,
+				);
+				return;
+			}
+			if (e.key === "Escape") {
+				e.preventDefault();
+				setDismissed(true);
+				setActiveIndex(-1);
+				return;
+			}
+		}
 		if (e.key === "Enter") {
 			e.preventDefault();
+			if (suggestionsOpen && clampedActiveIndex >= 0) {
+				const selected = matches[clampedActiveIndex];
+				if (selected) {
+					selectSuggestion(selected);
+					return;
+				}
+			}
 			addTag();
 		} else if (e.key === "Backspace" && !draft && list.length > 0) {
 			const last = list[list.length - 1];
@@ -314,7 +382,25 @@ function TagsEditor({
 					<Input
 						ref={inputRef}
 						value={draft}
-						onChange={(e) => setDraft(e.target.value)}
+						role="combobox"
+						aria-expanded={suggestionsOpen}
+						aria-autocomplete="list"
+						aria-controls={suggestionsOpen ? listId : undefined}
+						aria-activedescendant={
+							suggestionsOpen && clampedActiveIndex >= 0
+								? `${listId}-opt-${clampedActiveIndex}`
+								: undefined
+						}
+						onFocus={() => setFocused(true)}
+						onBlur={() => {
+							setFocused(false);
+							setActiveIndex(-1);
+						}}
+						onChange={(e) => {
+							setDraft(e.target.value);
+							setDismissed(false);
+							setActiveIndex(-1);
+						}}
 						onKeyDown={onKeyDown}
 						placeholder={t("paperInfo.addTag")}
 						aria-label={t("paperInfo.addTag")}
@@ -362,6 +448,31 @@ function TagsEditor({
 									setColorOpen(false);
 									inputRef.current?.focus();
 								}}
+							/>
+						</PopoverContent>
+					</Popover>
+					<Popover open={suggestionsOpen} modal={false}>
+						<PopoverAnchor virtualRef={anchorRef} />
+						<PopoverContent
+							data-tag-suggestions
+							side="bottom"
+							align="start"
+							sideOffset={4}
+							className="w-(--radix-popover-anchor-width) min-w-40 p-1"
+							onOpenAutoFocus={(e) => e.preventDefault()}
+							onCloseAutoFocus={(e) => e.preventDefault()}
+							onInteractOutside={(e) => {
+								if (inputRef.current?.contains(e.target as Node)) {
+									e.preventDefault();
+								}
+							}}
+						>
+							<TagSuggestionList
+								id={listId}
+								matches={matches}
+								activeIndex={clampedActiveIndex}
+								onHoverIndex={setActiveIndex}
+								onSelectTag={selectSuggestion}
 							/>
 						</PopoverContent>
 					</Popover>
