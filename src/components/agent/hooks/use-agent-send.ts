@@ -86,11 +86,6 @@ import {
 	type SelectionContext,
 } from "@/lib/agent/selection-store";
 import {
-	type SessionPaperRef,
-	sessionMetaKey,
-	sessionMetaStore,
-} from "@/lib/agent/session-meta-store";
-import {
 	type AcpCommand,
 	matchAcpCommandText,
 } from "@/lib/agent/slash-commands";
@@ -884,34 +879,23 @@ export function useAgentSend({
 			}
 			knownSessionIdsRef.current.add(accepted.sessionId);
 			pendingSubmissionSessionIdRef.current = accepted.sessionId;
-			// The paper focused when the turn was sent owns the conversation, so
-			// capture it before completion can observe a different focus.
-			const turnPaperRef: SessionPaperRef | null =
-				selectedPaperMeta?.id && requestVaultPath
-					? {
-							id: selectedPaperMeta.id,
-							path: selectedPaperMeta.path || selectedVaultPath || "",
-							vaultPath: requestVaultPath,
-							addedAt: Date.now(),
-						}
-					: null;
-			if (turnPaperRef) {
-				pendingPaperRefBySessionRef.current.set(
-					accepted.sessionId,
-					turnPaperRef,
-				);
-				// A resumed conversation already has its durable id; bind it now so
-				// the edge survives even when the agent reports no new provider id.
-				if (target.providerContinueId) {
-					sessionMetaStore
-						.getState()
-						.addSessionPaper(
-							sessionMetaKey(agent.agentId, target.providerContinueId),
-							turnPaperRef,
-						);
-				}
-			}
 			const binding = visualTraceBinding(target.activeHistory, options);
+			// The paper focused when the turn was sent owns the conversation, so
+			// capture it before completion can observe a different focus. Visual
+			// mark sessions already bind to their paper through the sidecar, and
+			// the durable id only exists once the turn completes.
+			if (
+				!binding.continueVisualTraceId &&
+				selectedPaperMeta?.id &&
+				requestVaultPath
+			) {
+				pendingPaperRefBySessionRef.current.set(accepted.sessionId, {
+					id: selectedPaperMeta.id,
+					path: selectedPaperMeta.path || selectedVaultPath || "",
+					vaultPath: requestVaultPath,
+					addedAt: Date.now(),
+				});
+			}
 			// Reference crops stay in the prompt. Only a session opened from a
 			// visual mark patches that mark when the turn completes.
 			await bindVisualTracesForTurn({

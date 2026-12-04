@@ -819,11 +819,12 @@ export function useAgentSessionRuntime({
 			}
 			if (turnPaperRef) {
 				// The durable id is only knowable here, so the edge is written under
-				// the same key telemetry uses.
+				// the same key telemetry uses. Visual mark sessions stay on their
+				// sidecar binding.
 				const session = sessionStore
 					.getState()
 					.sessions.find((item) => item.id === ev.sessionId);
-				if (session) {
+				if (session && !session.visualTraceId) {
 					const durableId =
 						ev.providerSessionId?.trim() ||
 						session.providerSessionId?.trim() ||

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type {
 	AgentOption,
@@ -63,8 +63,6 @@ export function AgentRelatedSessions({
 		() => new Set(),
 	);
 	const [pendingRow, setPendingRow] = useState<RelatedSessionRow | null>(null);
-	const selectedAgentIdRef = useRef(selectedAgentId);
-	selectedAgentIdRef.current = selectedAgentId;
 
 	const rows = useMemo<RelatedSessionRow[]>(() => {
 		const next: RelatedSessionRow[] = [];
@@ -119,20 +117,35 @@ export function AgentRelatedSessions({
 	}, []);
 
 	// A row from another agent only loads once the panel has switched, and the
-	// loader reads the render-time agent, so the open waits for that render.
+	// loader reads the render-time agent, so the open waits for that render. A
+	// switch that never starts leaves `switching` false, which drops the row.
 	useEffect(() => {
-		if (!pendingRow || pendingRow.item.agentId !== selectedAgentId) return;
+		if (!pendingRow) return;
+		if (pendingRow.item.agentId !== selectedAgentId) {
+			if (!switching) {
+				setPendingRow(null);
+				notifyError(t("relatedSessions.openFailed"));
+			}
+			return;
+		}
 		setPendingRow(null);
 		const started = onOpenSession(pendingRow.item, () =>
 			markUnavailable(pendingRow.key),
 		);
 		if (!started) notifyError(t("relatedSessions.openFailed"));
-	}, [markUnavailable, onOpenSession, pendingRow, selectedAgentId, t]);
+	}, [
+		markUnavailable,
+		onOpenSession,
+		pendingRow,
+		selectedAgentId,
+		switching,
+		t,
+	]);
 
 	const handleOpen = useCallback(
-		async (row: RelatedSessionRow) => {
+		(row: RelatedSessionRow) => {
 			if (unavailable.has(row.key)) return;
-			if (row.item.agentId !== selectedAgentIdRef.current) {
+			if (row.item.agentId !== selectedAgentId) {
 				const option = options.find(
 					(candidate) => candidate.id === row.item.agentId,
 				);
@@ -140,15 +153,13 @@ export function AgentRelatedSessions({
 					notifyError(t("relatedSessions.agentMissing"));
 					return;
 				}
-				await onSelectAgent(option);
-				if (selectedAgentIdRef.current !== row.item.agentId) {
-					notifyError(t("relatedSessions.openFailed"));
-					return;
-				}
+				setPendingRow(row);
+				void onSelectAgent(option);
+				return;
 			}
 			setPendingRow(row);
 		},
-		[onSelectAgent, options, t, unavailable],
+		[onSelectAgent, options, selectedAgentId, t, unavailable],
 	);
 
 	if (activeTabId !== "draft" || rows.length === 0) return null;
