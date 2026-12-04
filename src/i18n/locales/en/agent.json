@@ -10,7 +10,8 @@
 	"defaultName": "Agent",
 	"conversationToc": {
 		"label": "Conversation navigation",
-		"turn": "Turn {{number}}"
+		"turn": "Turn {{number}}",
+		"showAllArtifacts": "Show all"
 	},
 	"login": {
 		"action": "Sign in"
