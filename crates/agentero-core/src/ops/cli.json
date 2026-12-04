@@ -62,7 +62,9 @@
 			},
 			{
 				"name": "plain",
-				"binding": { "decode": "omit" },
+				"binding": {
+					"decode": "omit"
+				},
 				"help": "每行输出一个可传给 read 的 cite；与 --json 互斥",
 				"kind": "bool",
 				"help_en": "Print one identifier per line"
@@ -118,7 +120,10 @@
 		"args": [
 			{
 				"name": "source",
-				"binding": { "field": "source", "decode": "sourceOrStdin" },
+				"binding": {
+					"field": "source",
+					"decode": "sourceOrStdin"
+				},
 				"help": "论文 ID、Vault 相对路径或命中的 cite",
 				"positional": true,
 				"required": true,
@@ -133,7 +138,10 @@
 			},
 			{
 				"name": "page",
-				"binding": { "field": "pages", "decode": "pages" },
+				"binding": {
+					"field": "pages",
+					"decode": "pages"
+				},
 				"help": "物理页从 1 起，例 8 或 1-3,7",
 				"help_en": "Physical page selection, for example 1-3,7"
 			},
@@ -195,7 +203,9 @@
 		"args": [
 			{
 				"name": "plain",
-				"binding": { "decode": "omit" },
+				"binding": {
+					"decode": "omit"
+				},
 				"help": "每行输出一个论文 ID；与 --json 互斥",
 				"kind": "bool",
 				"help_en": "Print one identifier per line"
@@ -767,7 +777,10 @@
 			},
 			{
 				"name": "input",
-				"binding": { "field": "content", "decode": "textFile" },
+				"binding": {
+					"field": "content",
+					"decode": "textFile"
+				},
 				"help": "输入文件，- 表示标准输入",
 				"required": true,
 				"help_en": "Input path, or - to read stdin"
@@ -801,7 +814,10 @@
 			},
 			{
 				"name": "input",
-				"binding": { "field": "content", "decode": "textFile" },
+				"binding": {
+					"field": "content",
+					"decode": "textFile"
+				},
 				"help": "输入文件，- 表示标准输入",
 				"required": true,
 				"help_en": "Input path, or - to read stdin"
@@ -1190,7 +1206,10 @@
 			},
 			{
 				"name": "input",
-				"binding": { "field": "content", "decode": "fileContent" },
+				"binding": {
+					"field": "content",
+					"decode": "fileContent"
+				},
 				"help": "输入文件，- 表示标准输入",
 				"required": true,
 				"help_en": "Input path, or - to read stdin"
@@ -1544,7 +1563,9 @@
 			},
 			{
 				"name": "mark-color",
-				"binding": { "field": "color" },
+				"binding": {
+					"field": "color"
+				},
 				"help": "高亮颜色",
 				"default": "yellow",
 				"choices": ["yellow", "green", "blue", "pink", "purple"],
@@ -1601,7 +1622,9 @@
 			},
 			{
 				"name": "mark-color",
-				"binding": { "field": "color" },
+				"binding": {
+					"field": "color"
+				},
 				"help": "高亮颜色",
 				"choices": ["yellow", "green", "blue", "pink", "purple"],
 				"help_en": "Highlight palette color"
@@ -1736,7 +1759,10 @@
 			},
 			{
 				"name": "input",
-				"binding": { "field": "rows", "decode": "jsonMember" },
+				"binding": {
+					"field": "rows",
+					"decode": "jsonMember"
+				},
 				"help": "输入文件，- 表示标准输入",
 				"required": true,
 				"help_en": "Input path, or - to read stdin"
@@ -1776,7 +1802,10 @@
 			},
 			{
 				"name": "input",
-				"binding": { "field": "cells", "decode": "jsonMember" },
+				"binding": {
+					"field": "cells",
+					"decode": "jsonMember"
+				},
 				"help": "输入文件，- 表示标准输入",
 				"required": true,
 				"help_en": "Input path, or - to read stdin"
@@ -2649,6 +2678,122 @@
 		"returns": "Artifacts · items"
 	},
 	{
+		"path": "experiment",
+		"about": "向远程实验节点提交并跟踪实验任务",
+		"example": "agentero experiment submit gpu-lab --input task.md\nagentero experiment list --json",
+		"args": [],
+		"about_en": "Submit and track experiment tasks on remote nodes"
+	},
+	{
+		"path": "experiment submit",
+		"sideEffects": "write",
+		"permission": "desktop",
+		"stability": "experimental",
+		"about": "向远程节点提交一个实验任务（在节点守护进程上自主执行）",
+		"example": "agentero experiment submit gpu-lab --input task.md --title ablation",
+		"result": "Task",
+		"args": [
+			{
+				"name": "target",
+				"help": "SSH 工作区 ID 或 destination",
+				"positional": true,
+				"required": true,
+				"help_en": "Workspace session id or SSH destination"
+			},
+			{
+				"name": "input",
+				"help": "任务说明文件，- 表示标准输入",
+				"required": true,
+				"help_en": "Task file, or - to read stdin"
+			},
+			{
+				"name": "title",
+				"help": "实验标题",
+				"help_en": "Experiment title"
+			},
+			{
+				"name": "agent",
+				"help": "Agent ID（本阶段支持 opencode）",
+				"help_en": "Agent ID (this stage supports opencode)"
+			},
+			{
+				"name": "request-id",
+				"help": "幂等键；CLI 省略时自动生成",
+				"help_en": "Idempotency key to reuse for retries"
+			}
+		],
+		"about_en": "Submit an experiment to a remote node daemon",
+		"behavior": "input 为 UTF-8 任务说明。任务在节点上持久排队与执行；机器空闲后自动放行。返回任务记录（含状态与事件游标起点）。",
+		"returns": "Task · id, status, statusReason, node",
+		"behavior_en": "The input is a UTF-8 task description. Tasks queue durably on the node and run when the machine is free. Returns the task record with its status and event cursor start."
+	},
+	{
+		"path": "experiment list",
+		"sideEffects": "read",
+		"permission": "vault:read",
+		"stability": "experimental",
+		"about": "列出本地看板镜像中的实验任务",
+		"example": "agentero experiment list --json",
+		"result": "Tasks",
+		"args": [
+			{
+				"name": "vault",
+				"help": "Vault ID 或本地根目录",
+				"help_en": "Vault ID or local root directory"
+			}
+		],
+		"about_en": "List experiment tasks from the local board mirror",
+		"behavior": "读取 <vault>/experiments/<id>/task.json 镜像；镜像由桌面主机轮询节点刷新。",
+		"returns": "Tasks · id, title, status, node, agent, submittedAt"
+	},
+	{
+		"path": "experiment status",
+		"sideEffects": "read",
+		"permission": "vault:read",
+		"stability": "experimental",
+		"about": "查看一个实验的记录与事件",
+		"example": "agentero experiment status exp-0123456789ab",
+		"result": "Task",
+		"args": [
+			{
+				"name": "id",
+				"positional": true,
+				"required": true,
+				"help": "实验任务 ID",
+				"help_en": "Experiment task id"
+			},
+			{
+				"name": "vault",
+				"help": "Vault ID 或本地根目录",
+				"help_en": "Vault ID or local root directory"
+			}
+		],
+		"about_en": "Show one experiment's record and events",
+		"behavior": "读取任务镜像 task.json 与 events.jsonl 事件尾。",
+		"returns": "Task · task, events"
+	},
+	{
+		"path": "experiment cancel",
+		"sideEffects": "write",
+		"permission": "desktop",
+		"stability": "experimental",
+		"about": "取消一个实验任务",
+		"example": "agentero experiment cancel exp-0123456789ab",
+		"result": "Task",
+		"args": [
+			{
+				"name": "id",
+				"positional": true,
+				"required": true,
+				"help": "实验任务 ID",
+				"help_en": "Experiment task id"
+			}
+		],
+		"about_en": "Cancel an experiment task",
+		"behavior": "桌面主机在已连接节点中定位任务并请求取消；运行中的任务终止整个进程组。",
+		"returns": "Task · id, status"
+	},
+	{
 		"path": "delegate",
 		"about": "向已连接的远端研究工作区提交任务",
 		"example": "agentero delegate targets",
@@ -2835,6 +2980,90 @@
 		"about_en": "Inspect tools and schemas visible with these permissions",
 		"behavior": "使用相同发布规则，--json 返回 tools/list 的 result 对象，含输入输出 schema；无需启动监听。",
 		"returns": "Tools · tools"
+	},
+	{
+		"path": "node",
+		"about": "在远端服务器上运行实验节点守护进程",
+		"example": "agentero node serve --vault /srv/vault\nagentero node status --vault lab --json",
+		"args": [],
+		"about_en": "Operate the remote experiment node daemon"
+	},
+	{
+		"path": "node serve",
+		"sideEffects": "write",
+		"permission": "none",
+		"stability": "experimental",
+		"about": "启动远端实验节点守护进程",
+		"example": "agentero node serve --vault /srv/vault",
+		"result": "Server",
+		"args": [
+			{
+				"name": "vault",
+				"help": "Vault ID 或本地根目录",
+				"help_en": "Vault ID or local root directory"
+			}
+		],
+		"about_en": "Run the remote experiment node daemon on this machine",
+		"behavior": "在本机 loopback 启动 HTTP 服务（默认 127.0.0.1:8790，端口被占用时自动改用临时端口），把端口、版本与进程号写入 <vault>/.agentero/node.json，首次运行时生成 bearer token 文件 <vault>/.agentero/node.token（仅属主可读）。Ctrl-C 或 SIGTERM 优雅退出。桌面端通过 SSH 隧道访问。",
+		"returns": "Server · address"
+	},
+	{
+		"path": "node status",
+		"sideEffects": "read",
+		"permission": "none",
+		"stability": "experimental",
+		"about": "查看实验节点守护进程的运行状态",
+		"example": "agentero node status --vault lab --json",
+		"result": "NodeStatus",
+		"args": [
+			{
+				"name": "vault",
+				"help": "Vault ID 或本地根目录",
+				"help_en": "Vault ID or local root directory"
+			}
+		],
+		"about_en": "Check the experiment node daemon health",
+		"behavior": "读取 <vault>/.agentero/node.json 记录的端口，请求 http://127.0.0.1:<port>/healthz 并汇总节点信息与健康结果。",
+		"returns": "NodeStatus · node, health"
+	},
+	{
+		"path": "node probe",
+		"sideEffects": "read",
+		"permission": "none",
+		"stability": "experimental",
+		"about": "探测本机资源（GPU 空闲、负载、在线用户）",
+		"example": "agentero node probe --vault lab --json",
+		"result": "Snapshot",
+		"args": [
+			{
+				"name": "vault",
+				"help": "Vault ID 或本地根目录",
+				"help_en": "Vault ID or local root directory"
+			}
+		],
+		"about_en": "Probe local resources (free GPUs, load, interactive users)",
+		"behavior": "运行与任务准入相同的探针：nvidia-smi（GPU 清单与占用进程归属）、/proc 负载与内存、who 在线用户、vault 所在磁盘余量；无 GPU 时返回空列表。",
+		"returns": "Snapshot · gpus, load1, interactiveUsers, disks"
+	},
+	{
+		"path": "node token",
+		"hidden": true,
+		"sideEffects": "read",
+		"permission": "none",
+		"stability": "internal",
+		"about": "输出实验节点的 bearer token（内部使用）",
+		"example": "agentero node token --vault lab",
+		"result": "Token",
+		"args": [
+			{
+				"name": "vault",
+				"help": "Vault ID 或本地根目录",
+				"help_en": "Vault ID or local root directory"
+			}
+		],
+		"about_en": "Print the experiment node bearer token (internal)",
+		"behavior": "读取 <vault>/.agentero/node.token 的内容与路径，仅供内部诊断使用。",
+		"returns": "Token · path, token"
 	},
 	{
 		"path": "help",

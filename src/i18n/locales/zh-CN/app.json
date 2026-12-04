@@ -132,7 +132,8 @@
 		"tabPrevInGroup": "组内上一个标签页",
 		"exportAnnotatedPdf": "导出带批注的 PDF",
 		"wandOpen": "魔棒（按标识符入库）",
-		"immersiveReading": "沉浸阅读"
+		"immersiveReading": "沉浸阅读",
+		"experimentsOpen": "打开实验看板"
 	},
 	"titlebar": {
 		"showLeftSidebar": "显示左侧栏",
@@ -227,7 +228,8 @@
 		"moveFailed": "文档未能在新窗口打开，此标签页仍留在当前窗口。",
 		"titleAgent": "Agent",
 		"titleAnnotations": "批注",
-		"titleDocument": "文档"
+		"titleDocument": "文档",
+		"titleExperiments": "实验"
 	},
 	"errors": {
 		"openVaultDesktopOnly": "请在 Agentero 桌面应用中打开知识库。",

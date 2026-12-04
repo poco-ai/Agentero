@@ -39,6 +39,12 @@ pub struct JobOfferEvent(pub crate::features::jobs::JobOfferPayload);
 #[tauri_specta(event_name = "job:changed")]
 pub struct JobChangedEvent(pub crate::features::jobs::JobChangedPayload);
 
+/// One experiment task record changed on the board (node poll or mutation).
+/// Payload is the wire mirror of the core `TaskRecord` (camelCase).
+#[derive(specta::Type, tauri_specta::Event)]
+#[tauri_specta(event_name = "experiment:changed")]
+pub struct ExperimentChangedEvent(pub crate::features::experiments::service::TaskRecordWire);
+
 /// Owned mirror of the private `JobEventPayload` in `features::lifecycle`
 /// (shared by `job:completed` / `job:failed`).
 #[derive(serde::Serialize, specta::Type)]
@@ -504,6 +510,7 @@ fn registered_event_names() -> BTreeSet<String> {
     let mut names: Vec<&str> = vec![
         JobOfferEvent::NAME,
         JobChangedEvent::NAME,
+        ExperimentChangedEvent::NAME,
         JobCompletedEvent::NAME,
         JobFailedEvent::NAME,
         MenuInvokedEvent::NAME,

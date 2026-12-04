@@ -18,6 +18,7 @@ path = "src/main.rs"
 # Tauri-free domain services (catalog, vault, import, wiki, feeds, zotero, …).
 agentero-core = { path = "../crates/agentero-core" }
 agentero-mcp = { path = "../crates/agentero-mcp" }
+agentero-node = { path = "../crates/agentero-node" }
 clap = { version = "4", features = ["derive", "env"] }
 serde = { workspace = true }
 serde_json = { workspace = true }

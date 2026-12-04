@@ -1,5 +1,5 @@
 [workspace]
-members = ["src-tauri", "cli", "crates/agentero-core", "crates/agentero-mcp"]
+members = ["src-tauri", "cli", "crates/agentero-core", "crates/agentero-mcp", "crates/agentero-node"]
 resolver = "2"
 
 # Upstream tesseract-rs 0.4.2 rebuilds the native libraries when security

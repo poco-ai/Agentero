@@ -181,7 +181,7 @@ fn main() -> ExitCode {
     let (interrupted,result)=runtime.block_on(async {
         let work=dispatch::run(op,args,&g);
         tokio::pin!(work);
-        if path=="mcp serve"{return (false,Some(work.await))}
+        if path=="mcp serve"||path=="node serve"{return (false,Some(work.await))}
         tokio::select!{
             output=&mut work=>(false,Some(output)),
             _=tokio::signal::ctrl_c()=>{
@@ -237,7 +237,7 @@ fn print_result(
     plain: bool,
     style: style::Style,
 ) -> io::Result<()> {
-    if path == "mcp serve" {
+    if path == "mcp serve" || path == "node serve" {
         return Ok(());
     }
     let lines = data.as_object_mut().and_then(|obj| obj.remove("lines"));

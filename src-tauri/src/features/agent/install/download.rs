@@ -283,6 +283,16 @@ pub async fn download_and_extract(version: &str, dest_bin: &Path) -> Result<(), 
             "CLI download is not supported on this platform (no matching Release triple)",
         )
     })?;
+    download_and_extract_for(version, triple, dest_bin).await
+}
+
+/// Same as [`download_and_extract`] but for an explicit release triple, so a
+/// desktop can fetch the CLI for a remote machine of another architecture.
+pub async fn download_and_extract_for(
+    version: &str,
+    triple: &str,
+    dest_bin: &Path,
+) -> Result<(), AppError> {
     let ver = normalize_version(version).to_string();
     let archive_name = archive_file_name(&ver, triple);
     let archive_url = release_download_url(&ver, triple);

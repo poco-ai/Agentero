@@ -27,6 +27,13 @@ pub struct RemoteConnectArgs {
     #[serde(default)]
     pub user: Option<String>,
     pub remote_path: String,
+    /// Optional port; empty falls back to `~/.ssh/config`.
+    #[serde(default)]
+    pub port: Option<u16>,
+    #[serde(default)]
+    pub identity_file: Option<String>,
+    #[serde(default)]
+    pub proxy_jump: Option<String>,
 }
 
 #[tauri::command]
@@ -45,7 +52,16 @@ pub async fn remote_connect(
         ),
     );
     match registry
-        .connect(&args.host, args.user.as_deref(), &args.remote_path)
+        .connect_with_options(
+            &args.host,
+            args.user.as_deref(),
+            &args.remote_path,
+            crate::integration::remote::SshOptions::new(
+                args.port,
+                args.identity_file.clone(),
+                args.proxy_jump.clone(),
+            ),
+        )
         .await
     {
         Ok(info) => {
@@ -62,6 +78,412 @@ pub async fn remote_connect(
         Err(e) => {
             op.finish_err(&e);
             Ok(map_err(e))
+        }
+    }
+}
+
+/// Attach a remote session as an experiment node **without** opening its vault
+/// as the workspace. `remote_connect` also rebinds the Zotero connector, which
+/// would hijack saves while the user stays on a local vault; the Servers pane
+/// and the startup re-connect only need the session.
+#[tauri::command]
+#[specta::specta]
+pub async fn remote_node_attach(
+    registry: State<'_, Arc<RemoteRegistry>>,
+    args: RemoteConnectArgs,
+) -> Result<ApiResult<RemoteSessionInfo>, String> {
+    let op = OpTimer::start_with(
+        "remote_node_attach",
+        format!(
+            "host={} path={}",
+            trunc(&args.host, 80),
+            trunc(&args.remote_path, 120)
+        ),
+    );
+    match registry
+        .connect_with_options(
+            &args.host,
+            args.user.as_deref(),
+            &args.remote_path,
+            crate::integration::remote::SshOptions::new(
+                args.port,
+                args.identity_file.clone(),
+                args.proxy_jump.clone(),
+            ),
+        )
+        .await
+    {
+        Ok(info) => {
+            op.finish_ok();
+            Ok(ApiResult::ok(info))
+        }
+        Err(e) => {
+            op.finish_err(&e);
+            Ok(map_err(e))
+        }
+    }
+}
+
+#[derive(Debug, Clone, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct RemoteProbeArgs {
+    pub host: String,
+    #[serde(default)]
+    pub user: Option<String>,
+    #[serde(default)]
+    pub port: Option<u16>,
+    #[serde(default)]
+    pub identity_file: Option<String>,
+    #[serde(default)]
+    pub proxy_jump: Option<String>,
+}
+
+/// What one SSH host offers for running experiments.
+#[derive(Debug, Clone, Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct RemoteProbeResult {
+    pub home: String,
+    pub os: String,
+    pub arch: String,
+    pub agentero: Option<String>,
+    pub agentero_version: Option<String>,
+    pub opencode: Option<String>,
+    pub opencode_version: Option<String>,
+    pub git_version: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct RemoteBrowseArgs {
+    pub host: String,
+    #[serde(default)]
+    pub user: Option<String>,
+    /// Absolute remote directory to list. Empty means the remote home.
+    #[serde(default)]
+    pub path: Option<String>,
+    #[serde(default)]
+    pub port: Option<u16>,
+    #[serde(default)]
+    pub identity_file: Option<String>,
+    #[serde(default)]
+    pub proxy_jump: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct RemoteBrowseEntry {
+    pub name: String,
+    pub path: String,
+}
+
+#[derive(Debug, Clone, Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct RemoteBrowseResult {
+    pub path: String,
+    pub parent: Option<String>,
+    pub dirs: Vec<RemoteBrowseEntry>,
+    /// The listed directory itself carries a `.git` / `.agentero` marker.
+    pub is_git_repo: bool,
+    pub is_vault: bool,
+}
+
+/// One SSH exec with a quiet, non-interactive shell and a PATH that includes
+/// the usual user install roots (nvm / linuxbrew / ~/.local/bin).
+async fn run_ssh_script(
+    destination: &str,
+    options: &crate::integration::remote::SshOptions,
+    script: &str,
+) -> Result<String, AppError> {
+    let mut command = tokio::process::Command::new("ssh");
+    for arg in options.ssh_args() {
+        command.arg(arg);
+    }
+    let output = tokio::time::timeout(
+        std::time::Duration::from_secs(30),
+        command
+            .arg("-o")
+            .arg("BatchMode=yes")
+            .arg("-o")
+            .arg("ConnectTimeout=15")
+            .arg(destination)
+            .arg(script)
+            .output(),
+    )
+    .await
+    .map_err(|_| AppError::message(format!("ssh probe timeout: {destination}")))?
+    .map_err(|e| AppError::message(format!("ssh probe {destination}: {e}")))?;
+    let stdout = String::from_utf8_lossy(&output.stdout).trim().to_string();
+    if !output.status.success() && stdout.is_empty() {
+        let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
+        return Err(AppError::message(if stderr.is_empty() {
+            format!("ssh {destination} failed ({})", output.status)
+        } else {
+            stderr
+        }));
+    }
+    Ok(stdout)
+}
+
+/// Detect the remote OS, CLI/agent runtimes and the login home.
+#[tauri::command]
+#[specta::specta]
+pub async fn remote_probe(args: RemoteProbeArgs) -> Result<ApiResult<RemoteProbeResult>, String> {
+    let destination = crate::integration::remote::session::format_ssh_destination(
+        &args.host,
+        args.user.as_deref(),
+    );
+    let script = r#"
+for _d in "$HOME/.nvm"/versions/node/*/bin /home/linuxbrew/.linuxbrew/bin /opt/homebrew/bin /usr/local/bin "$HOME/.local/bin"; do
+  [ -d "$_d" ] && PATH="$_d:$PATH"
+done
+export PATH
+printf 'home=%s
+' "$HOME"
+printf 'os=%s
+' "$(uname -s 2>/dev/null)"
+printf 'arch=%s
+' "$(uname -m 2>/dev/null)"
+printf 'agentero=%s
+' "$(command -v agentero 2>/dev/null || command -v agentero-cli 2>/dev/null)"
+printf 'agenteroVersion=%s
+' "$( (agentero --version 2>/dev/null || agentero-cli --version 2>/dev/null) | head -1)"
+printf 'opencode=%s
+' "$(command -v opencode 2>/dev/null)"
+printf 'opencodeVersion=%s
+' "$(opencode --version 2>/dev/null | head -1)"
+printf 'gitVersion=%s
+' "$(git --version 2>/dev/null)"
+"#;
+    let options = crate::integration::remote::SshOptions::new(
+        args.port,
+        args.identity_file.clone(),
+        args.proxy_jump.clone(),
+    );
+    let output = match run_ssh_script(&destination, &options, script).await {
+        Ok(output) => output,
+        Err(e) => return Ok(map_err(e)),
+    };
+    let mut fields = std::collections::HashMap::new();
+    for line in output.lines() {
+        if let Some((key, value)) = line.split_once('=') {
+            fields.insert(key.trim().to_string(), value.trim().to_string());
+        }
+    }
+    let field = |key: &str| fields.get(key).filter(|v| !v.is_empty()).cloned();
+    Ok(ApiResult::ok(RemoteProbeResult {
+        home: field("home").unwrap_or_else(|| "~".into()),
+        os: field("os").unwrap_or_default(),
+        arch: field("arch").unwrap_or_default(),
+        agentero: field("agentero"),
+        agentero_version: field("agenteroVersion"),
+        opencode: field("opencode"),
+        opencode_version: field("opencodeVersion"),
+        git_version: field("gitVersion"),
+    }))
+}
+
+/// List the sub-directories of one remote folder for the work-directory picker.
+#[tauri::command]
+#[specta::specta]
+pub async fn remote_browse(
+    args: RemoteBrowseArgs,
+) -> Result<ApiResult<RemoteBrowseResult>, String> {
+    #[cfg(not(unix))]
+    {
+        let _ = args;
+        return Ok(map_err(AppError::message(
+            "Remote folders are not supported on Windows yet",
+        )));
+    }
+    #[cfg(unix)]
+    {
+        use crate::core::fs::VaultFs;
+        use crate::integration::remote::sftp_fs::SftpFs;
+
+        let destination = crate::integration::remote::session::format_ssh_destination(
+            &args.host,
+            args.user.as_deref(),
+        );
+        let path = args
+            .path
+            .as_deref()
+            .map(str::trim)
+            .filter(|p| !p.is_empty())
+            .unwrap_or("/");
+        let options = crate::integration::remote::SshOptions::new(
+            args.port,
+            args.identity_file.clone(),
+            args.proxy_jump.clone(),
+        );
+        let fs = match SftpFs::connect_with(&destination, path, &options).await {
+            Ok(fs) => fs,
+            Err(e) => return Ok(map_err(e)),
+        };
+        let entries = match fs.list("").await {
+            Ok(entries) => entries,
+            Err(e) => return Ok(map_err(e)),
+        };
+        let is_git_repo = entries.iter().any(|entry| entry.name == ".git");
+        let is_vault = entries.iter().any(|entry| entry.name == ".agentero");
+        let mut dirs: Vec<RemoteBrowseEntry> = entries
+            .iter()
+            .filter(|entry| entry.is_dir)
+            .map(|entry| RemoteBrowseEntry {
+                name: entry.name.clone(),
+                path: crate::core::fs::join_remote(path, &entry.name)
+                    .unwrap_or_else(|_| format!("{}/{}", path.trim_end_matches('/'), entry.name)),
+            })
+            .collect();
+        dirs.sort_by_key(|a| a.name.to_lowercase());
+        let parent = if path == "/" || path.is_empty() {
+            None
+        } else {
+            std::path::Path::new(path)
+                .parent()
+                .map(|p| p.to_string_lossy().to_string())
+                .filter(|p| !p.is_empty())
+        };
+        Ok(ApiResult::ok(RemoteBrowseResult {
+            path: path.to_string(),
+            parent,
+            dirs,
+            is_git_repo,
+            is_vault,
+        }))
+    }
+}
+
+fn remote_triple(os: &str, arch: &str) -> Option<&'static str> {
+    match (
+        os.to_ascii_lowercase().as_str(),
+        arch.to_ascii_lowercase().as_str(),
+    ) {
+        ("darwin", "arm64") | ("darwin", "aarch64") => Some("aarch64-apple-darwin"),
+        ("darwin", "x86_64") => Some("x86_64-apple-darwin"),
+        ("linux", "x86_64") | ("linux", "amd64") => Some("x86_64-unknown-linux-gnu"),
+        ("linux", "aarch64") | ("linux", "arm64") => Some("aarch64-unknown-linux-gnu"),
+        _ => None,
+    }
+}
+
+/// Install the same-version CLI on a remote host: reuse the bundled binary for
+/// the same platform, otherwise download the matching Release asset, then put
+/// it on `~/.local/bin/agentero` over SFTP.
+#[tauri::command]
+#[specta::specta]
+pub async fn remote_install_cli(
+    app: tauri::AppHandle,
+    args: RemoteProbeArgs,
+) -> Result<ApiResult<String>, String> {
+    #[cfg(not(unix))]
+    {
+        let _ = app;
+        let _ = args;
+        return Ok(map_err(AppError::message(
+            "Remote install is not supported on Windows yet",
+        )));
+    }
+    #[cfg(unix)]
+    {
+        use crate::core::fs::{VaultFs, WriteOpts};
+        use crate::integration::remote::sftp_fs::SftpFs;
+
+        let destination = crate::integration::remote::session::format_ssh_destination(
+            &args.host,
+            args.user.as_deref(),
+        );
+        let script = r#"
+printf 'home=%s
+' "$HOME"
+printf 'os=%s
+' "$(uname -s 2>/dev/null)"
+printf 'arch=%s
+' "$(uname -m 2>/dev/null)"
+"#;
+        let options = crate::integration::remote::SshOptions::new(
+            args.port,
+            args.identity_file.clone(),
+            args.proxy_jump.clone(),
+        );
+        let output = match run_ssh_script(&destination, &options, script).await {
+            Ok(output) => output,
+            Err(e) => return Ok(map_err(e)),
+        };
+        let mut home = String::new();
+        let mut os = String::new();
+        let mut arch = String::new();
+        for line in output.lines() {
+            match line.split_once('=') {
+                Some(("home", value)) => home = value.trim().to_string(),
+                Some(("os", value)) => os = value.trim().to_string(),
+                Some(("arch", value)) => arch = value.trim().to_string(),
+                _ => {}
+            }
+        }
+        let Some(triple) = remote_triple(&os, &arch) else {
+            return Ok(map_err(AppError::message(format!(
+                "unsupported remote platform: {os} {arch}"
+            ))));
+        };
+        let version = app.package_info().version.to_string();
+        let local_binary =
+            if Some(triple) == crate::features::agent::install::download::host_triple() {
+                crate::features::agent::install::shipped_cli(&app).or_else(|| {
+                    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                        .join("sidecars")
+                        .join(format!("agentero-cli-{triple}"));
+                    path.is_file().then_some(path)
+                })
+            } else {
+                None
+            };
+        let binary = match local_binary {
+            Some(path) => match std::fs::read(&path) {
+                Ok(bytes) => bytes,
+                Err(e) => return Ok(map_err(AppError::message(format!("read bundled CLI: {e}")))),
+            },
+            None => {
+                let temp = std::env::temp_dir()
+                    .join(format!("agentero-cli-remote-{}", uuid::Uuid::new_v4()));
+                if let Err(e) = crate::features::agent::install::download::download_and_extract_for(
+                    &version, triple, &temp,
+                )
+                .await
+                {
+                    return Ok(map_err(e));
+                }
+                let bytes = std::fs::read(&temp).unwrap_or_default();
+                let _ = std::fs::remove_file(&temp);
+                bytes
+            }
+        };
+        let fs = match SftpFs::connect_with(&destination, &home, &options).await {
+            Ok(fs) => fs,
+            Err(e) => return Ok(map_err(e)),
+        };
+        if let Err(e) = fs
+            .write(
+                ".local/bin/agentero",
+                &binary,
+                WriteOpts {
+                    create_parents: true,
+                },
+            )
+            .await
+        {
+            return Ok(map_err(e));
+        }
+        match run_ssh_script(
+            &destination,
+            &options,
+            "chmod +x \"$HOME/.local/bin/agentero\" && \"$HOME/.local/bin/agentero\" --version",
+        )
+        .await
+        {
+            Ok(output) => Ok(ApiResult::ok(
+                output.lines().next().unwrap_or("").to_string(),
+            )),
+            Err(e) => Ok(map_err(e)),
         }
     }
 }

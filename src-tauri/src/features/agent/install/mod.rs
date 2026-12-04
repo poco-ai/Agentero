@@ -8,7 +8,7 @@
 //! Dev note: the cargo bin is named `agentero-cli` so it never collides with
 //! the GUI binary `agentero` in `target/{debug,release}/`.
 
-mod download;
+pub(crate) mod download;
 #[cfg(windows)]
 pub(crate) mod windows_path;
 
@@ -232,7 +232,7 @@ pub(crate) fn clean_managed_cache(keep: Option<&Path>) {
 }
 
 #[cfg_attr(target_os = "macos", allow(unused_variables))]
-fn shipped_cli<R: Runtime>(app: &AppHandle<R>) -> Option<PathBuf> {
+pub(crate) fn shipped_cli<R: Runtime>(app: &AppHandle<R>) -> Option<PathBuf> {
     // macOS signs the sidecar into Contents/MacOS beside the GUI executable;
     // other platforms bundle it under Resources/cli.
     #[cfg(target_os = "macos")]

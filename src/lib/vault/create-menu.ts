@@ -14,6 +14,7 @@ export type CreateContext =
 	| "thesis"
 	| "papers"
 	| "agent"
+	| "experiments"
 	| null;
 
 const CONTEXT_KINDS = {
@@ -22,6 +23,7 @@ const CONTEXT_KINDS = {
 	thesis: ["file", "folder"],
 	papers: ["file", "folder"],
 	agent: [],
+	experiments: [],
 } as const satisfies Record<
 	Exclude<CreateContext, null>,
 	readonly TreeCreateKind[]
@@ -41,6 +43,9 @@ export function createContextFor(
 	const rel = toVaultRelative(vaultPath, path).toLowerCase();
 	if (rel === "agents.md" || rel === ".agents" || rel.startsWith(".agents/")) {
 		return "agent";
+	}
+	if (rel === "experiments" || rel.startsWith("experiments/")) {
+		return "experiments";
 	}
 	for (const face of ["data", "notes", "thesis", "papers"] as const) {
 		if (rel === face || rel.startsWith(`${face}/`)) return face;

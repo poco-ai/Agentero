@@ -7,6 +7,7 @@ import enAiElements from "./locales/en/aiElements.json";
 import enApp from "./locales/en/app.json";
 import enCommon from "./locales/en/common.json";
 import enEditor from "./locales/en/editor.json";
+import enExperiments from "./locales/en/experiments.json";
 import enLatexBuild from "./locales/en/latexBuild.json";
 import enLatexLanguage from "./locales/en/latexLanguage.json";
 import enLatexPdf from "./locales/en/latexPdf.json";
@@ -22,6 +23,7 @@ import zhAiElements from "./locales/zh-CN/aiElements.json";
 import zhApp from "./locales/zh-CN/app.json";
 import zhCommon from "./locales/zh-CN/common.json";
 import zhEditor from "./locales/zh-CN/editor.json";
+import zhExperiments from "./locales/zh-CN/experiments.json";
 import zhLatexBuild from "./locales/zh-CN/latexBuild.json";
 import zhLatexLanguage from "./locales/zh-CN/latexLanguage.json";
 import zhLatexPdf from "./locales/zh-CN/latexPdf.json";
@@ -47,6 +49,7 @@ export const resources = {
 		sidebar: enSidebar,
 		viewer: enViewer,
 		editor: enEditor,
+		experiments: enExperiments,
 		latexBuild: enLatexBuild,
 		latexLanguage: enLatexLanguage,
 		latexPdf: enLatexPdf,
@@ -64,6 +67,7 @@ export const resources = {
 		sidebar: zhSidebar,
 		viewer: zhViewer,
 		editor: zhEditor,
+		experiments: zhExperiments,
 		latexBuild: zhLatexBuild,
 		latexLanguage: zhLatexLanguage,
 		latexPdf: zhLatexPdf,

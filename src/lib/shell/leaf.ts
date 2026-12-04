@@ -58,6 +58,7 @@ function prepareDocMove(viewId: string): PreparedDocMove | null {
 		tab.kind === "trash" ||
 		tab.kind === "zen" ||
 		tab.kind === "agent" ||
+		tab.kind === "experiments" ||
 		isLibraryVirtualPath(tab.path) ||
 		isTrashVirtualPath(tab.path) ||
 		isZenVirtualPath(tab.path)

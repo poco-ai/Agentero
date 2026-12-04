@@ -33,6 +33,7 @@ export {
 	rehydrateMisclassifiedPaperTabs,
 	remapMovedWorkspacePaths,
 	reopenClosedTab,
+	selectExperiments,
 	selectFileNode,
 	selectLibrary,
 	selectTrash,

@@ -1,5 +1,5 @@
 use crate::commands::{
-    desktop, doctor, export, feed, import, layout, mcp, paper, sync, translate, vault,
+    desktop, doctor, export, feed, import, layout, mcp, node, paper, sync, translate, vault,
 };
 use crate::error::{CliError, ExitCode};
 use crate::interface::{Decode, Operation};
@@ -135,6 +135,7 @@ pub async fn run(op: &Operation, mut a: Value, g: &GlobalOpts) -> Result<Value, 
         }
         if op.path != "app present"
             && !op.path.starts_with("delegate ")
+            && !op.path.starts_with("experiment ")
             && !op.path.starts_with("app ")
         {
             return Err(CliError::new(
@@ -172,6 +173,19 @@ pub async fn run(op: &Operation, mut a: Value, g: &GlobalOpts) -> Result<Value, 
     let p = || required(&a, "paper").map(str::to_owned);
     match op.native.expect("local command was validated at startup") {
         NativeCommand::McpServe | NativeCommand::McpTools => mcp::run(op.path, a, g).await,
+        NativeCommand::NodeServe
+        | NativeCommand::NodeStatus
+        | NativeCommand::NodeToken
+        | NativeCommand::NodeProbe => node::run(op.path, g).await,
+        NativeCommand::ExperimentSubmit
+        | NativeCommand::ExperimentList
+        | NativeCommand::ExperimentStatus
+        | NativeCommand::ExperimentCancel => {
+            if op.path == "experiment submit" && a["request_id"].is_null() {
+                a["request_id"] = json!(uuid::Uuid::new_v4().to_string());
+            }
+            crate::commands::experiment::run(op, a, g).await
+        }
         NativeCommand::FeedList
         | NativeCommand::FeedAdd
         | NativeCommand::FeedRefresh

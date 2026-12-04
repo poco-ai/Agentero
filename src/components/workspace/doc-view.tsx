@@ -14,6 +14,7 @@ import { useSettings } from "@/hooks/use-app-stores";
 import type { HtmlPreviewGrant } from "@/lib/core/bindings";
 import { errorText } from "@/lib/core/error";
 import { notifyError } from "@/lib/core/notify";
+import { boardVaultPath } from "@/lib/experiments/board-vault";
 import type { PaperLibraryRow, PaperMetadata } from "@/lib/paper";
 import { isRemoteArxivPath } from "@/lib/paper";
 import type { PdfVisualSessionTrace } from "@/lib/pdf/agent-trace/types";
@@ -79,6 +80,12 @@ const ZenView = lazy(() =>
 const AgentDockView = lazy(() =>
 	import("@/components/workspace/agent-dock-view").then((m) => ({
 		default: m.AgentDockView,
+	})),
+);
+
+const ExperimentsPanel = lazy(() =>
+	import("@/components/experiments/experiments-panel").then((m) => ({
+		default: m.ExperimentsPanel,
 	})),
 );
 
@@ -186,6 +193,7 @@ function tabSkeletonShape(tab: DocTab): TabSkeletonShape {
 	if (
 		tab.kind === "library" ||
 		tab.kind === "trash" ||
+		tab.kind === "experiments" ||
 		tab.mode === "research-table"
 	) {
 		return "table";
@@ -318,6 +326,7 @@ function docViewPropsEqual(
 	}
 	if (tab.kind === "plaza") return true;
 	if (tab.kind === "zen") return true;
+	if (tab.kind === "experiments") return true;
 	// The Agent panel reads its title and session ref straight from the tab.
 	if (tab.kind === "agent") return prev.tab === next.tab;
 	switch (viewerModeSpec(tab.mode).props) {
@@ -477,6 +486,15 @@ export const DocumentContent = memo(function DocumentContent({
 		return (
 			<Suspense fallback={<TabLoadingSkeleton shape={tabSkeletonShape(tab)} />}>
 				<ZenView active={active} />
+			</Suspense>
+		);
+	}
+	if (tab.kind === "experiments") {
+		// The board mirrors into the local vault, even when the workspace is a
+		// remote handle.
+		return (
+			<Suspense fallback={<TabLoadingSkeleton shape={tabSkeletonShape(tab)} />}>
+				<ExperimentsPanel vaultPath={boardVaultPath(vaultPath)} />
 			</Suspense>
 		);
 	}

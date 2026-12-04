@@ -25,6 +25,7 @@
 		"about": "关于",
 		"quickSetup": "快速配置向导",
 		"featureTour": "功能导览",
+		"servers": "服务器",
 		"sync": "同步"
 	},
 	"activity": {
@@ -1393,5 +1394,62 @@
 		"noCitations": "请先插入引文，再添加参考文献。",
 		"permission": "请在 macOS 系统设置 → 隐私与安全性 → 自动化中，允许 Agentero 控制 Microsoft Word。",
 		"failed": "Word 集成失败：{{detail}}"
+	},
+	"servers": {
+		"title": "服务器",
+		"refresh": "刷新节点状态",
+		"connected": "节点已连接",
+		"hint": "先在服务器的工作目录里运行 agentero node serve。",
+		"nodes": {
+			"title": "节点",
+			"empty": "还没有节点",
+			"connect": "连接",
+			"disconnect": "断开",
+			"remove": "移除"
+		},
+		"status": {
+			"online": "在线",
+			"no-daemon": "已连接，守护进程未响应",
+			"offline": "未连接"
+		},
+		"hosts": {
+			"title": "SSH 主机",
+			"empty": "~/.ssh/config 里没有可用的主机。",
+			"open": "进入服务器"
+		},
+		"add": {
+			"title": "添加服务器"
+		},
+		"probe": {
+			"run": "探测",
+			"ssh": "SSH",
+			"missing": "未安装",
+			"install": "安装",
+			"installed": "已安装 {{version}}"
+		},
+		"workdir": {
+			"up": "上一级",
+			"empty": "没有子目录",
+			"current": "当前目录",
+			"git": "Git 仓库",
+			"vault": "Agentero 知识库"
+		},
+		"ssh": {
+			"user": "用户名",
+			"port": "端口（默认 22）",
+			"identity": "私钥路径（可选）",
+			"jump": "跳板机（可选）"
+		},
+		"snapshot": {
+			"title": "资源占用",
+			"load": "CPU 负载 {{value}}",
+			"memory": "内存 {{used}}/{{total}} GB",
+			"disk": "磁盘剩余 {{free}} GB",
+			"users": "{{count}} 人登录",
+			"noGpu": "无 GPU",
+			"gpuMem": "{{used}}/{{total}} GB",
+			"gpuProc": "{{user}} · {{mem}} GB",
+			"cores": "{{count}} 核"
+		}
 	}
 }

@@ -133,7 +133,8 @@
 		"tabPrevInGroup": "Previous tab in group",
 		"exportAnnotatedPdf": "Export annotated PDF",
 		"wandOpen": "Magic wand (import by ID)",
-		"immersiveReading": "Immersive reading"
+		"immersiveReading": "Immersive reading",
+		"experimentsOpen": "Open experiments board"
 	},
 	"titlebar": {
 		"showLeftSidebar": "Show left sidebar",
@@ -228,7 +229,8 @@
 		"moveFailed": "The document did not open in the new window, so the tab stayed open.",
 		"titleAgent": "Agent",
 		"titleAnnotations": "Annotations",
-		"titleDocument": "Document"
+		"titleDocument": "Document",
+		"titleExperiments": "Experiments"
 	},
 	"errors": {
 		"openVaultDesktopOnly": "Open the vault in the Agentero desktop app.",

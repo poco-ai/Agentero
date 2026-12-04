@@ -1,0 +1,39 @@
+{
+	"title": "Experiments",
+	"new": "New experiment",
+	"empty": "No experiments yet",
+	"emptyHint": "Submit a task to a connected node",
+	"submit": "Submit",
+	"submitTitle": "New experiment",
+	"prompt": "Task",
+	"promptPlaceholder": "Describe what the remote agent should run…",
+	"node": "Node",
+	"agent": "Agent",
+	"cancel": "Cancel",
+	"retry": "Retry",
+	"events": "Events",
+	"artifacts": "Artifacts",
+	"showMore": "Show more",
+	"noNodes": "No server connected",
+	"daemonDown": "Node daemon is not running",
+	"refresh": "Refresh",
+	"noEvents": "No events yet",
+	"result": "Result",
+	"view": {
+		"list": "List",
+		"board": "Board"
+	},
+	"filterNodes": "Filter hosts or paths",
+	"phase": {
+		"queued": "Queued",
+		"running": "Running",
+		"done": "Succeeded",
+		"failed": "Failed",
+		"cancelled": "Cancelled"
+	},
+	"snapshot": {
+		"gpuFree": "{{free}}/{{total}} GPUs free",
+		"noGpu": "No GPU",
+		"load": "Load {{value}}"
+	}
+}

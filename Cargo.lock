@@ -185,6 +185,7 @@ version = "0.19.4"
 dependencies = [
  "agentero-core",
  "agentero-mcp",
+ "agentero-node",
  "assert_cmd",
  "base64 0.22.1",
  "clap",
@@ -265,6 +266,24 @@ dependencies = [
  "serde",
  "serde_json",
  "specta",
+ "subtle",
+ "tempfile",
+ "tokio",
+ "uuid",
+]
+
+[[package]]
+name = "agentero-node"
+version = "0.19.3"
+dependencies = [
+ "agentero-core",
+ "axum",
+ "dirs 6.0.0",
+ "libc",
+ "log",
+ "rusqlite",
+ "serde",
+ "serde_json",
  "subtle",
  "tempfile",
  "tokio",
