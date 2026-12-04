@@ -25,6 +25,7 @@ import { messageSelectionStore } from "@/lib/agent/message-selection-store";
 import { focusOwnedAgentSession } from "@/lib/agent/open-owned-session";
 import { displayHistoryTitle } from "@/lib/agent/prompt-display";
 import {
+	lookupSessionMeta,
 	sessionMetaKey,
 	sessionMetaStore,
 } from "@/lib/agent/session-meta-store";
@@ -34,6 +35,23 @@ import { zenStore } from "@/lib/agent/zen-store";
 import { copyTextToClipboard } from "@/lib/core/clipboard";
 import { notifyError } from "@/lib/core/notify";
 import { toVaultRelative } from "@/lib/core/path";
+
+/** A fork or sub-agent continues its parent's papers, so both papers keep listing it. */
+function inheritSessionPapers(
+	childKey: string,
+	parentAgentId: string | null | undefined,
+	parentDurableId: string | null | undefined,
+): void {
+	if (!childKey || !parentDurableId) return;
+	const parent = lookupSessionMeta(
+		sessionMetaStore.getState().entries,
+		parentAgentId,
+		parentDurableId,
+	);
+	for (const paper of parent?.papers ?? []) {
+		sessionMetaStore.getState().addSessionPaper(childKey, paper);
+	}
+}
 
 export type SaveNoteDraft = {
 	defaultTitle: string;
@@ -204,6 +222,11 @@ export function useAgentPanelActions({
 					.getState()
 					.setSessionVault(sessionMetaKey(agentId, newId), vaultPath);
 			}
+			inheritSessionPapers(
+				sessionMetaKey(agentId, newId),
+				sourceSession?.agentId ?? agentId,
+				sourceDurableId,
+			);
 
 			if (workspace) {
 				const slotId = zenStore.getState().addSlot({
@@ -466,6 +489,11 @@ export function useAgentPanelActions({
 						parentDurableId,
 					);
 			}
+			inheritSessionPapers(
+				sessionMetaKey(agentId, childSessionId),
+				parent?.agentId ?? agentId,
+				parentDurableId,
+			);
 			const history = {
 				id: childSessionId,
 				agentId,

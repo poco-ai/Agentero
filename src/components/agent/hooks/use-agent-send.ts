@@ -86,6 +86,11 @@ import {
 	type SelectionContext,
 } from "@/lib/agent/selection-store";
 import {
+	type SessionPaperRef,
+	sessionMetaKey,
+	sessionMetaStore,
+} from "@/lib/agent/session-meta-store";
+import {
 	type AcpCommand,
 	matchAcpCommandText,
 } from "@/lib/agent/slash-commands";
@@ -163,6 +168,7 @@ export type UseAgentSendOptions = {
 		| "activeConversationRef"
 		| "activeTabRef"
 		| "knownSessionIdsRef"
+		| "pendingPaperRefBySessionRef"
 		| "pendingSessionEventsRef"
 		| "pendingSubmissionSessionIdRef"
 		| "pendingTerminalEventsRef"
@@ -233,6 +239,7 @@ export function useAgentSend({
 		knownSessionIdsRef,
 		pendingSessionEventsRef,
 		pendingSubmissionSessionIdRef,
+		pendingPaperRefBySessionRef,
 		pendingTerminalEventsRef,
 		promptHistoryAppliedRef,
 		promptHistoryDraftRef,
@@ -871,11 +878,39 @@ export function useAgentSend({
 			) {
 				pendingTerminalEventsRef.current.delete(accepted.sessionId);
 				pendingSessionEventsRef.current.delete(accepted.sessionId);
+				pendingPaperRefBySessionRef.current.delete(accepted.sessionId);
 				void cancelAgentRun(accepted.sessionId).catch(() => undefined);
 				return false;
 			}
 			knownSessionIdsRef.current.add(accepted.sessionId);
 			pendingSubmissionSessionIdRef.current = accepted.sessionId;
+			// The paper focused when the turn was sent owns the conversation, so
+			// capture it before completion can observe a different focus.
+			const turnPaperRef: SessionPaperRef | null =
+				selectedPaperMeta?.id && requestVaultPath
+					? {
+							id: selectedPaperMeta.id,
+							path: selectedPaperMeta.path || selectedVaultPath || "",
+							vaultPath: requestVaultPath,
+							addedAt: Date.now(),
+						}
+					: null;
+			if (turnPaperRef) {
+				pendingPaperRefBySessionRef.current.set(
+					accepted.sessionId,
+					turnPaperRef,
+				);
+				// A resumed conversation already has its durable id; bind it now so
+				// the edge survives even when the agent reports no new provider id.
+				if (target.providerContinueId) {
+					sessionMetaStore
+						.getState()
+						.addSessionPaper(
+							sessionMetaKey(agent.agentId, target.providerContinueId),
+							turnPaperRef,
+						);
+				}
+			}
 			const binding = visualTraceBinding(target.activeHistory, options);
 			// Reference crops stay in the prompt. Only a session opened from a
 			// visual mark patches that mark when the turn completes.

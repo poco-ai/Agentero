@@ -1,0 +1,195 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
+import type {
+	AgentOption,
+	ChatSessionHistoryItem,
+} from "@/lib/agent/chat-state";
+import {
+	getCachedHistoryTitle,
+	getOverriddenHistoryTitle,
+} from "@/lib/agent/history-title-cache";
+import { cachedHarnessHistory } from "@/lib/agent/session-history-cache";
+import {
+	hasPendingCompletion,
+	parseSessionMetaKey,
+	sessionMetaKeysForPaper,
+	sessionPaperRef,
+	useSessionMetaStore,
+} from "@/lib/agent/session-meta-store";
+import { notifyError } from "@/lib/core/notify";
+import { cn } from "@/lib/core/utils";
+
+export type AgentRelatedSessionsProps = {
+	paperId: string | null;
+	vaultPath: string | null;
+	/** The area belongs to the empty draft; an open conversation hides it. */
+	activeTabId: string;
+	selectedAgentId: string | null;
+	options: AgentOption[];
+	submitting: boolean;
+	switching: boolean;
+	onSelectAgent: (option: AgentOption) => Promise<void>;
+	onOpenSession: (
+		item: ChatSessionHistoryItem,
+		onLoadFailed: (item: ChatSessionHistoryItem) => void,
+	) => boolean;
+};
+
+type RelatedSessionRow = {
+	key: string;
+	item: ChatSessionHistoryItem;
+	pending: boolean;
+	sortTime: number;
+};
+
+/**
+ * Conversations this paper was used in, restored with one click. The edge is
+ * stored per session, so the paper side is looked up on read.
+ */
+export function AgentRelatedSessions({
+	paperId,
+	vaultPath,
+	activeTabId,
+	selectedAgentId,
+	options,
+	submitting,
+	switching,
+	onSelectAgent,
+	onOpenSession,
+}: AgentRelatedSessionsProps) {
+	const { t } = useTranslation("agent");
+	const entries = useSessionMetaStore((state) => state.entries);
+	const [unavailable, setUnavailable] = useState<ReadonlySet<string>>(
+		() => new Set(),
+	);
+	const [pendingRow, setPendingRow] = useState<RelatedSessionRow | null>(null);
+	const selectedAgentIdRef = useRef(selectedAgentId);
+	selectedAgentIdRef.current = selectedAgentId;
+
+	const rows = useMemo<RelatedSessionRow[]>(() => {
+		const next: RelatedSessionRow[] = [];
+		for (const key of sessionMetaKeysForPaper(entries, paperId, vaultPath)) {
+			const entry = entries[key];
+			const ref = sessionPaperRef(entry, paperId, vaultPath);
+			if (!entry || !ref) continue;
+			const { agentId, sessionId } = parseSessionMetaKey(key);
+			if (!sessionId) continue;
+			const agent = agentId ?? "";
+			const listed = agent
+				? cachedHarnessHistory(vaultPath, agent)?.sessions.find(
+						(session) => session.sessionId === sessionId,
+					)
+				: undefined;
+			const title =
+				getOverriddenHistoryTitle(agent, sessionId, sessionId) ??
+				getCachedHistoryTitle(agent, sessionId) ??
+				listed?.title?.trim() ??
+				entry.titleSnapshot ??
+				t("relatedSessions.untitled");
+			const updatedAt = listed?.updatedAt?.trim() || undefined;
+			const parsed = updatedAt ? Date.parse(updatedAt) : Number.NaN;
+			next.push({
+				key,
+				pending: hasPendingCompletion(entry),
+				sortTime: Number.isFinite(parsed) ? parsed : ref.addedAt,
+				item: {
+					id: sessionId,
+					agentId: agent,
+					agentName:
+						options.find((option) => option.id === agent)?.name ?? agent,
+					title,
+					source: "external",
+					startedAt: updatedAt ?? new Date(ref.addedAt).toISOString(),
+					updatedAt,
+					lines: [],
+					status: "completed",
+					providerSessionId: sessionId,
+					resumeable: true,
+				},
+			});
+		}
+		return next.sort((a, b) => {
+			if (a.pending !== b.pending) return a.pending ? -1 : 1;
+			return b.sortTime - a.sortTime;
+		});
+	}, [entries, options, paperId, t, vaultPath]);
+
+	const markUnavailable = useCallback((key: string) => {
+		setUnavailable((prev) => new Set(prev).add(key));
+	}, []);
+
+	// A row from another agent only loads once the panel has switched, and the
+	// loader reads the render-time agent, so the open waits for that render.
+	useEffect(() => {
+		if (!pendingRow || pendingRow.item.agentId !== selectedAgentId) return;
+		setPendingRow(null);
+		const started = onOpenSession(pendingRow.item, () =>
+			markUnavailable(pendingRow.key),
+		);
+		if (!started) notifyError(t("relatedSessions.openFailed"));
+	}, [markUnavailable, onOpenSession, pendingRow, selectedAgentId, t]);
+
+	const handleOpen = useCallback(
+		async (row: RelatedSessionRow) => {
+			if (unavailable.has(row.key)) return;
+			if (row.item.agentId !== selectedAgentIdRef.current) {
+				const option = options.find(
+					(candidate) => candidate.id === row.item.agentId,
+				);
+				if (!option) {
+					notifyError(t("relatedSessions.agentMissing"));
+					return;
+				}
+				await onSelectAgent(option);
+				if (selectedAgentIdRef.current !== row.item.agentId) {
+					notifyError(t("relatedSessions.openFailed"));
+					return;
+				}
+			}
+			setPendingRow(row);
+		},
+		[onSelectAgent, options, t, unavailable],
+	);
+
+	if (activeTabId !== "draft" || rows.length === 0) return null;
+
+	return (
+		<div className="flex max-h-48 shrink-0 flex-col gap-1 overflow-y-auto border-t border-border/60 px-3 py-2">
+			<span className="text-muted-foreground text-xs">
+				{t("relatedSessions.title")}
+			</span>
+			{rows.map((row) => {
+				const isUnavailable = unavailable.has(row.key);
+				return (
+					<button
+						key={row.key}
+						type="button"
+						disabled={isUnavailable || submitting || switching}
+						title={row.item.title}
+						className={cn(
+							"flex min-w-0 items-center gap-1.5 rounded-md px-2 py-1.5 text-left outline-none transition-colors focus-visible:ring-1 focus-visible:ring-ring",
+							"hover:bg-muted/70 disabled:cursor-not-allowed disabled:opacity-50",
+						)}
+						onClick={() => void handleOpen(row)}
+					>
+						{row.pending ? (
+							<span
+								role="img"
+								aria-label={t("relatedSessions.unread")}
+								className="size-1.5 shrink-0 rounded-full bg-primary"
+							/>
+						) : null}
+						<span className="min-w-0 flex-1 truncate text-sm">
+							{row.item.title}
+						</span>
+						<span className="shrink-0 text-muted-foreground text-xs">
+							{isUnavailable
+								? t("relatedSessions.unavailable")
+								: row.item.agentName}
+						</span>
+					</button>
+				);
+			})}
+		</div>
+	);
+}
