@@ -84,6 +84,7 @@ const KIND_ICONS: Partial<Record<BackgroundTaskKind, BackgroundTaskIcon>> = {
 	nodeInstall: "download",
 	agentWarm: "plug",
 	vaultSync: "cloud",
+	cookieImport: "fileUp",
 };
 
 function taskIcon(task: BackgroundTask | undefined): BackgroundTaskIcon {

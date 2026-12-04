@@ -1,5 +1,5 @@
 /**
- * PDF visual-region drafts for the Agent composer (ephemeral).
+ * PDF and browser visual drafts for the Agent composer (ephemeral).
  * One bucket per composer session, so the same mark can sit unsent in two
  * sessions without sharing a crop. Not persisted — consumed on submit,
  * independent of the text selection store.
@@ -8,12 +8,17 @@
 import { createStore } from "zustand/vanilla";
 
 import type { PromptImage } from "@/lib/agent/api";
+import type { BrowserVisualDraft } from "@/lib/agent/api-types";
+import { boundedBrowserText } from "@/lib/agent/browser-reference";
+import type { SelectionRecipient } from "@/lib/agent/selection-store";
 import { toVaultRelative } from "@/lib/core/path";
 import { newTraceId } from "@/lib/pdf-visual/ids";
 import type { PdfVisualNormalizedRect } from "@/lib/pdf-visual/types";
 import { vaultStore } from "@/lib/vault/store";
 
 export type PdfVisualDraft = {
+	/** Missing on historical PDF drafts. */
+	kind?: "pdf";
 	id: string;
 	/** Vault-relative paper path when known. */
 	paperPath: string;
@@ -27,25 +32,38 @@ export type PdfVisualDraft = {
 	image: PromptImage;
 };
 
+export type { BrowserVisualDraft } from "@/lib/agent/api-types";
+
+export type VisualDraft = PdfVisualDraft | BrowserVisualDraft;
+
+export function isPdfVisualDraft(draft: VisualDraft): draft is PdfVisualDraft {
+	return draft.kind !== "browser";
+}
+
 type VisualContextStore = {
 	/** `${scopeKey}\\n${sessionId}` of the composer currently on screen. */
 	activeKey: string;
-	/** Drafts for `activeKey`, in insertion order. */
-	drafts: PdfVisualDraft[];
+	/** Drafts for `activeKey`, in insertion order (legacy PDF API). */
+	drafts: VisualDraft[];
+	/** Immutable snapshots let every mounted composer subscribe to its own bucket. */
+	buckets: ReadonlyMap<string, VisualDraft[]>;
+	/** Captures wait for the exact recipient to resolve its composer key. */
+	pendingDrafts: ReadonlyMap<string, VisualDraft[]>;
 };
 
 const MAX_DRAFTS = 12;
 const MAX_COMMENT_CHARS = 2000;
-const EMPTY_DRAFTS: PdfVisualDraft[] = [];
+const EMPTY_DRAFTS: VisualDraft[] = [];
 const NO_IDS: readonly string[] = [];
 
-const buckets = new Map<string, PdfVisualDraft[]>();
 /** Mark ids `addVisualDraft` still needs the matching composer to show. */
 const pendingByKey = new Map<string, string[]>();
 
 export const visualContextStore = createStore<VisualContextStore>(() => ({
 	activeKey: "",
 	drafts: EMPTY_DRAFTS,
+	buckets: new Map(),
+	pendingDrafts: new Map(),
 }));
 
 /** Bucket key shared with the composer identity string. */
@@ -60,23 +78,27 @@ export function activeVisualDraftSessionKey(): string {
 	return visualContextStore.getState().activeKey;
 }
 
-function bucketOf(key: string): PdfVisualDraft[] {
-	return buckets.get(key) ?? EMPTY_DRAFTS;
+function bucketOf(key: string): VisualDraft[] {
+	return visualContextStore.getState().buckets.get(key) ?? EMPTY_DRAFTS;
 }
 
-function commitBucket(key: string, drafts: PdfVisualDraft[]): void {
+function commitBucket(key: string, drafts: VisualDraft[]): void {
 	const next = drafts.length === 0 ? EMPTY_DRAFTS : drafts;
+	const state = visualContextStore.getState();
+	if (bucketOf(key) === next) return;
+	const buckets = new Map(state.buckets);
 	if (next === EMPTY_DRAFTS) buckets.delete(key);
 	else buckets.set(key, next);
-	if (visualContextStore.getState().activeKey !== key) return;
-	if (visualContextStore.getState().drafts === next) return;
-	visualContextStore.setState({ drafts: next });
+	visualContextStore.setState({
+		buckets,
+		...(state.activeKey === key ? { drafts: next } : {}),
+	});
 }
 
 function mergeDrafts(
-	base: readonly PdfVisualDraft[],
-	incoming: readonly PdfVisualDraft[],
-): PdfVisualDraft[] {
+	base: readonly VisualDraft[],
+	incoming: readonly VisualDraft[],
+): VisualDraft[] {
 	const next = [...base];
 	for (const draft of incoming) {
 		const index = next.findIndex((item) => item.id === draft.id);
@@ -108,18 +130,18 @@ function movePending(fromKey: string, toKey: string): void {
  * The first real session adopts them.
  */
 function absorbUnboundBucket(key: string): void {
-	const unbound = buckets.get("");
-	if (unbound?.length) {
-		commitBucket(key, mergeDrafts(bucketOf(key), unbound));
-		buckets.delete("");
-	}
+	const unbound = bucketOf("");
 	movePending("", key);
+	if (unbound.length) {
+		commitBucket(key, mergeDrafts(bucketOf(key), unbound));
+		commitBucket("", EMPTY_DRAFTS);
+	}
 }
 
 /** Replace one session's unsent visual drafts (cross-window handoff seed). */
 export function seedVisualDraftSession(
 	key: string,
-	drafts: readonly PdfVisualDraft[],
+	drafts: readonly VisualDraft[],
 ): void {
 	commitBucket(
 		key,
@@ -148,18 +170,21 @@ export function clearVisualDraftSession(key: string): void {
  * The open composer changed id (draft → runtime session) and took its text
  * with it. Move that session's crops too.
  */
-export function rebindVisualDraftSession(fromKey: string, toKey: string): void {
-	if (fromKey === toKey) {
-		activateVisualDraftSession(toKey);
-		return;
+export function rebindVisualDraftSession(
+	fromKey: string,
+	toKey: string,
+	activate = true,
+): void {
+	if (fromKey !== toKey) {
+		const incoming = bucketOf(fromKey);
+		movePending(fromKey, toKey);
+		if (incoming.length) {
+			commitBucket(toKey, mergeDrafts(bucketOf(toKey), incoming));
+			commitBucket(fromKey, EMPTY_DRAFTS);
+		}
 	}
-	const incoming = buckets.get(fromKey);
-	if (incoming?.length) {
-		commitBucket(toKey, mergeDrafts(bucketOf(toKey), incoming));
-		buckets.delete(fromKey);
-	}
-	movePending(fromKey, toKey);
-	activateVisualDraftSession(toKey);
+	// Only the default PDF composer owns the legacy active bucket.
+	if (activate) activateVisualDraftSession(toKey);
 }
 
 function normalizeComment(comment: string): string {
@@ -170,12 +195,7 @@ function resolvePaperPath(sourcePath: string): string {
 	return toVaultRelative(vaultStore.getState().vaultPath, sourcePath);
 }
 
-/**
- * Add a visual annotation draft to the active session. A draft id is the mark
- * id, so one mark is at most one entry in that session: re-adding refreshes
- * it in place. Another session keeps its own copy.
- */
-export function addVisualDraft(input: {
+export type PdfVisualDraftInput = {
 	paperPath: string;
 	paperAbsPath?: string;
 	page: number;
@@ -183,7 +203,20 @@ export function addVisualDraft(input: {
 	comment?: string;
 	image: PromptImage;
 	id?: string;
-}): PdfVisualDraft {
+};
+
+/**
+ * Legacy active-session API. New PDF captures should specify a recipient.
+ * A draft id is the mark id, so one mark is at most one entry in that session:
+ * re-adding refreshes it in place. Another session keeps its own copy.
+ */
+export function addVisualDraft(input: PdfVisualDraftInput): PdfVisualDraft {
+	const draft = createPdfVisualDraft(input);
+	insertVisualDraft(draft);
+	return draft;
+}
+
+function createPdfVisualDraft(input: PdfVisualDraftInput): PdfVisualDraft {
 	const draft: PdfVisualDraft = {
 		// Existing marks pass their id. Sending uses the crop as prompt context
 		// and does not rewrite marks/<id>.json.
@@ -200,7 +233,143 @@ export function addVisualDraft(input: {
 	if (input.paperAbsPath?.trim()) {
 		draft.paperAbsPath = input.paperAbsPath.trim();
 	}
-	const key = visualContextStore.getState().activeKey;
+	return draft;
+}
+
+type BrowserVisualDraftInput = Omit<
+	BrowserVisualDraft,
+	"id" | "kind" | "comment"
+> & {
+	id?: string;
+	comment?: string;
+};
+
+/** Legacy active-session API. New browser captures should specify a recipient. */
+export function addBrowserVisualDraft(
+	input: BrowserVisualDraftInput,
+): BrowserVisualDraft {
+	const draft = createBrowserVisualDraft(input);
+	insertVisualDraft(draft);
+	return draft;
+}
+
+function recipientKey(recipient: SelectionRecipient): string {
+	return JSON.stringify([recipient.scopeId, recipient.sessionId]);
+}
+
+/**
+ * Queue a capture for the composer that owns `recipient`. The matching mounted
+ * composer claims it, so a crop never lands in whichever session happens to be
+ * active — or in the default tab — before the click's tab shows it.
+ */
+export function queueVisualDraftForRecipient(
+	draft: VisualDraft,
+	recipient: SelectionRecipient,
+): VisualDraft {
+	const key = recipientKey(recipient);
+	const pendingDrafts = new Map(visualContextStore.getState().pendingDrafts);
+	const drafts = pendingDrafts.get(key) ?? [];
+	const existing = drafts.findIndex((item) => item.id === draft.id);
+	pendingDrafts.set(
+		key,
+		existing >= 0
+			? drafts.map((item, index) => (index === existing ? draft : item))
+			: [...drafts, draft].slice(-MAX_DRAFTS),
+	);
+	visualContextStore.setState({ pendingDrafts });
+	return draft;
+}
+
+/** Queue without touching any session, including the unbound PDF bucket. */
+export function addBrowserVisualDraftForRecipient(
+	input: BrowserVisualDraftInput,
+	recipient: SelectionRecipient,
+): BrowserVisualDraft {
+	const draft = createBrowserVisualDraft(input);
+	queueVisualDraftForRecipient(draft, recipient);
+	return draft;
+}
+
+/** Queue a PDF crop for the composer that owns `recipient`. */
+export function addVisualDraftForRecipient(
+	input: PdfVisualDraftInput,
+	recipient: SelectionRecipient,
+): PdfVisualDraft {
+	const draft = createPdfVisualDraft(input);
+	queueVisualDraftForRecipient(draft, recipient);
+	return draft;
+}
+
+/** Transfer only this recipient's pending captures to the composer. */
+export function takePendingVisualDrafts(
+	recipient: SelectionRecipient,
+): VisualDraft[] {
+	const key = recipientKey(recipient);
+	const state = visualContextStore.getState();
+	const drafts = state.pendingDrafts.get(key);
+	if (!drafts?.length) return [];
+	const pendingDrafts = new Map(state.pendingDrafts);
+	pendingDrafts.delete(key);
+	visualContextStore.setState({ pendingDrafts });
+	return drafts;
+}
+
+/** The matching mounted composer supplies its real, vault/agent-scoped key. */
+export function claimVisualDraftsForRecipient(
+	recipient: SelectionRecipient,
+	sessionKey: string,
+): void {
+	for (const draft of takePendingVisualDrafts(recipient)) {
+		insertVisualDraft(draft, sessionKey);
+	}
+}
+
+function createBrowserVisualDraft(
+	input: BrowserVisualDraftInput,
+): BrowserVisualDraft {
+	const url = input.source.url.trim();
+	// Host sanitizes page captures. Reject unsafe URLs locally too; never turn
+	// one into a made-up PDF path or a different web source.
+	const parsed = new URL(url);
+	if (
+		!/^https?:$/.test(parsed.protocol) ||
+		!parsed.hostname ||
+		parsed.username ||
+		parsed.password ||
+		/\s/.test(url)
+	) {
+		throw new Error("Browser annotation requires an HTTP(S) source URL.");
+	}
+	const singleLine = (value: string, limit: number) =>
+		boundedBrowserText(value, limit).replace(/\s+/g, " ");
+	const draft: BrowserVisualDraft = {
+		kind: "browser",
+		id: input.id ?? newTraceId(),
+		comment: boundedBrowserText(input.comment ?? "", MAX_COMMENT_CHARS),
+		image: {
+			data: input.image.data,
+			mimeType: input.image.mimeType || "image/png",
+		},
+		source: {
+			url,
+			title: singleLine(input.source.title, 512),
+			capturedAt: singleLine(input.source.capturedAt, 64),
+			mode: input.source.mode,
+			text: boundedBrowserText(input.source.text, 12000),
+			...(input.source.selector
+				? { selector: singleLine(input.source.selector, 512) }
+				: {}),
+			rect: { ...input.source.rect },
+			viewport: { ...input.source.viewport },
+		},
+	};
+	return draft;
+}
+
+function insertVisualDraft(
+	draft: VisualDraft,
+	key = visualContextStore.getState().activeKey,
+): void {
 	const drafts = bucketOf(key);
 	const existing = drafts.findIndex((item) => item.id === draft.id);
 	queueVisualInsert(key, draft.id);
@@ -210,24 +379,34 @@ export function addVisualDraft(input: {
 			? drafts.map((item, index) => (index === existing ? draft : item))
 			: [...drafts, draft].slice(-MAX_DRAFTS),
 	);
-	return draft;
 }
 
-/** Update comment text for a draft in the active session. */
-export function updateVisualDraftComment(id: string, comment: string): boolean {
-	const key = visualContextStore.getState().activeKey;
+/** Update a session's draft comment; defaults to the legacy active session. */
+export function updateVisualDraftComment(
+	id: string,
+	comment: string,
+	key = visualContextStore.getState().activeKey,
+): boolean {
 	const drafts = bucketOf(key);
 	const index = drafts.findIndex((item) => item.id === id);
 	if (index < 0) return false;
 	const next = [...drafts];
-	next[index] = { ...next[index], comment: normalizeComment(comment) };
+	next[index] = {
+		...next[index],
+		comment:
+			next[index].kind === "browser"
+				? boundedBrowserText(comment, MAX_COMMENT_CHARS)
+				: normalizeComment(comment),
+	};
 	commitBucket(key, next);
 	return true;
 }
 
-/** Remove one draft from the active session. */
-export function removeVisualDraft(id: string): void {
-	const key = visualContextStore.getState().activeKey;
+/** Remove one session's draft; defaults to the legacy active session. */
+export function removeVisualDraft(
+	id: string,
+	key = visualContextStore.getState().activeKey,
+): void {
 	const drafts = bucketOf(key);
 	if (!drafts.some((item) => item.id === id)) return;
 	commitBucket(
@@ -236,16 +415,15 @@ export function removeVisualDraft(id: string): void {
 	);
 }
 
-/** Active session's drafts, in insertion order. */
-export function currentVisualDrafts(): PdfVisualDraft[] {
-	return visualContextStore.getState().drafts;
+/** Session drafts in insertion order; defaults to the legacy active session. */
+export function currentVisualDrafts(
+	sessionKey = visualContextStore.getState().activeKey,
+): VisualDraft[] {
+	return bucketOf(sessionKey);
 }
 
 /** Drafts stored for one session, whether or not it is on screen. */
-export function visualDraftsForSession(sessionKey: string): PdfVisualDraft[] {
-	if (sessionKey === visualContextStore.getState().activeKey) {
-		return visualContextStore.getState().drafts;
-	}
+export function visualDraftsForSession(sessionKey: string): VisualDraft[] {
 	return bucketOf(sessionKey);
 }
 
@@ -275,7 +453,7 @@ export function forgetVisualInsertRequests(
 }
 
 /** Snapshot and clear the active session — a submitted turn consumes its drafts. */
-export function consumeVisualDrafts(): PdfVisualDraft[] {
+export function consumeVisualDrafts(): VisualDraft[] {
 	const key = visualContextStore.getState().activeKey;
 	pendingByKey.delete(key);
 	const all = bucketOf(key);
@@ -290,11 +468,11 @@ export function consumeVisualDrafts(): PdfVisualDraft[] {
 export function takeVisualDrafts(
 	ids: readonly string[],
 	sessionKey = visualContextStore.getState().activeKey,
-): PdfVisualDraft[] {
+): VisualDraft[] {
 	if (ids.length === 0) return [];
 	const drafts = bucketOf(sessionKey);
 	const byId = new Map(drafts.map((draft) => [draft.id, draft]));
-	const taken: PdfVisualDraft[] = [];
+	const taken: VisualDraft[] = [];
 	const remove = new Set<string>();
 	for (const id of ids) {
 		if (remove.has(id)) continue;
@@ -319,10 +497,12 @@ export function takeVisualDrafts(
 
 /** Drop every session's drafts without consuming. */
 export function clearVisualDrafts(): void {
-	buckets.clear();
 	pendingByKey.clear();
-	if (visualContextStore.getState().drafts === EMPTY_DRAFTS) return;
-	visualContextStore.setState({ drafts: EMPTY_DRAFTS });
+	visualContextStore.setState({
+		drafts: EMPTY_DRAFTS,
+		buckets: new Map(),
+		pendingDrafts: new Map(),
+	});
 }
 
 /**
@@ -330,10 +510,11 @@ export function clearVisualDrafts(): void {
  * one Agent session.
  */
 export function groupVisualDraftsByPaper(
-	drafts: PdfVisualDraft[],
+	drafts: readonly VisualDraft[],
 ): Map<string, PdfVisualDraft[]> {
 	const groups = new Map<string, PdfVisualDraft[]>();
 	for (const draft of drafts) {
+		if (!isPdfVisualDraft(draft)) continue;
 		const key = draft.paperPath || draft.paperAbsPath || "";
 		const list = groups.get(key) ?? [];
 		list.push(draft);

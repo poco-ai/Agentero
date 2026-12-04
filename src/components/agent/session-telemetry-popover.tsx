@@ -48,7 +48,7 @@ function contextToneClass(percent: number): string {
 	return "text-muted-foreground";
 }
 
-function ContextDonutRing({
+export function ContextDonutRing({
 	percent,
 	className,
 }: {
@@ -318,6 +318,9 @@ export const SessionTelemetryPopover = memo(function SessionTelemetryPopover({
 				</TooltipTrigger>
 				<TooltipContent side="bottom" className="text-xs tabular-nums">
 					<div className="flex flex-col gap-0.5">
+						{!hasContext && !tpsLabel && !costLabel ? (
+							<span>{t("telemetry.title")}</span>
+						) : null}
 						{hasContext ? (
 							<span>
 								{t("telemetry.context")}: {formatCompactTokens(used)} /{" "}

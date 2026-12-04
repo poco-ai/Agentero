@@ -80,7 +80,14 @@ export function ZenHarnessSection<Row extends { status: string | null }>({
 					>
 						<FileTreeDisclosureIcon
 							isExpanded={open}
-							icon={<AgentLogo template={template} plain className="size-4" />}
+							icon={
+								<AgentLogo
+									template={template}
+									plain
+									className="size-4"
+									iconClassName="size-3.5"
+								/>
+							}
 						/>
 						<span className="min-w-0 flex-1 truncate font-medium text-xs">
 							{name}

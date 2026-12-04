@@ -44,7 +44,7 @@ use crate::integration::mcp::McpController;
 use crate::integration::remote::RemoteRegistry;
 // Used on every platform: the exit handler shuts down the agent warm pool.
 use std::sync::Arc;
-#[cfg(not(target_os = "ios"))]
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
 use tauri::Emitter;
 use tauri::Manager;
 
@@ -220,8 +220,9 @@ pub fn run() {
                 // On Linux/GTK, calling show() on an already-visible window can
                 // corrupt the native titlebar hit-test (buttons become dead until
                 // a resize/double-click). Only show if currently hidden.
+                // Offscreen CARSI publisher fetches stay invisible.
                 let win = webview.window();
-                if !win.is_visible().unwrap_or(false) {
+                if !win.is_visible().unwrap_or(false) && !win.label().starts_with("carsi-fetch-") {
                     let _ = win.show();
                 }
             }
@@ -256,6 +257,36 @@ pub fn run() {
             // Deep agentero-core pollers (pdf parse, asset downloads, citing
             // scans) check cancellation through the JobCenter task-id registry.
             crate::core::cancel::install_cancel_probe(crate::features::jobs::is_task_cancelled);
+            // CARSI publisher PDFs must be fetched inside the Chromium session
+            // that holds the SAML cookie; the download layer calls this back.
+            {
+                let handle = app.handle().clone();
+                agentero_core::features::paper::import::institution_proxy::install_browser_pdf_fetcher(
+                    std::sync::Arc::new(move |url| {
+                        let handle = handle.clone();
+                        Box::pin(async move {
+                            crate::features::system::settings::webview_fetch_publisher_pdf(
+                                handle, url,
+                            )
+                            .await
+                        })
+                    }),
+                );
+            }
+            {
+                let handle = app.handle().clone();
+                agentero_core::features::paper::import::institution_proxy::install_browser_pdf_probe(
+                    std::sync::Arc::new(move |url| {
+                        let handle = handle.clone();
+                        Box::pin(async move {
+                            crate::features::system::settings::webview_probe_publisher_pdf(
+                                handle, url,
+                            )
+                            .await
+                        })
+                    }),
+                );
+            }
         }
         // Shared System One provider for the smart-highlight stream.
         app.manage(crate::features::decision::build_provider(

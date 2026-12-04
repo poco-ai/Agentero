@@ -268,6 +268,28 @@ pub struct ConnectorErrorEvent {
     pub session_id: Option<String>,
 }
 
+/// Mirror of the inline `json!({ "done", "total" })` import progress in
+/// `app::sidebar_browser::cookie_commands`.
+#[derive(serde::Serialize, specta::Type, tauri_specta::Event)]
+#[serde(rename_all = "camelCase")]
+#[tauri_specta(event_name = "cookie-import:progress")]
+pub struct CookieImportProgressEvent {
+    pub done: usize,
+    pub total: usize,
+}
+
+/// Mirror of the inline `json!({ "cancelled", "imported", "skipped", "failed" })`
+/// terminal payload in `app::sidebar_browser::cookie_commands`.
+#[derive(serde::Serialize, specta::Type, tauri_specta::Event)]
+#[serde(rename_all = "camelCase")]
+#[tauri_specta(event_name = "cookie-import:finished")]
+pub struct CookieImportFinishedEvent {
+    pub cancelled: bool,
+    pub imported: usize,
+    pub skipped: usize,
+    pub failed: i32,
+}
+
 #[derive(specta::Type, tauri_specta::Event)]
 #[tauri_specta(event_name = "mcp:status")]
 pub struct McpStatusEvent(pub crate::integration::mcp::McpStatus);
@@ -528,6 +550,8 @@ fn registered_event_names() -> BTreeSet<String> {
         ConnectorItemSavedEvent::NAME,
         ConnectorProgressEvent::NAME,
         ConnectorErrorEvent::NAME,
+        CookieImportProgressEvent::NAME,
+        CookieImportFinishedEvent::NAME,
         McpStatusEvent::NAME,
         McpTunnelStatusEvent::NAME,
         SyncStateEvent::NAME,
@@ -1240,6 +1264,53 @@ fn connector_error_mirror_matches_inline_json_shape() {
     assert_eq!(
         sites[0], mirror,
         "ConnectorErrorEvent mirror drifted from the inline json! payload"
+    );
+}
+
+#[test]
+fn cookie_import_progress_mirror_matches_inline_json_shape() {
+    let sites = inline_json_keys(
+        "src/app/sidebar_browser/cookie_commands.rs",
+        "\"cookie-import:progress\"",
+    );
+    assert_eq!(
+        sites.len(),
+        2,
+        "expected the import start and per-cookie progress emits"
+    );
+    let mirror =
+        key_paths(&serde_json::to_value(CookieImportProgressEvent { done: 0, total: 0 }).unwrap());
+    for site in &sites {
+        assert_eq!(
+            site, &mirror,
+            "CookieImportProgressEvent mirror drifted from the inline json! payload"
+        );
+    }
+}
+
+#[test]
+fn cookie_import_finished_mirror_matches_inline_json_shape() {
+    let sites = inline_json_keys(
+        "src/app/sidebar_browser/cookie_commands.rs",
+        "\"cookie-import:finished\"",
+    );
+    assert_eq!(
+        sites.len(),
+        1,
+        "expected one cookie-import:finished emit site"
+    );
+    let mirror = key_paths(
+        &serde_json::to_value(CookieImportFinishedEvent {
+            cancelled: false,
+            imported: 0,
+            skipped: 0,
+            failed: 0,
+        })
+        .unwrap(),
+    );
+    assert_eq!(
+        sites[0], mirror,
+        "CookieImportFinishedEvent mirror drifted from the inline json! payload"
     );
 }
 

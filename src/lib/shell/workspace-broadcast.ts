@@ -28,7 +28,7 @@ import {
 	type HandoffPhase,
 	stepHandoffDelivery,
 } from "@/lib/agent/session-handoff";
-import type { PdfVisualDraft } from "@/lib/agent/visual-context-store";
+import type { VisualDraft } from "@/lib/agent/visual-context-store";
 import { currentVisualDrafts } from "@/lib/agent/visual-context-store";
 import { commands } from "@/lib/core/bindings";
 import { isTauri } from "@/lib/core/tauri";
@@ -67,7 +67,7 @@ export type AgentSessionHandoffSnapshot = {
 	composerSkillIds: string[];
 	includeSelectedFile: boolean;
 	images: PromptImage[];
-	visualRefs: PdfVisualDraft[];
+	visualRefs: VisualDraft[];
 	queue: AgentHandoffQueuedPrompt[];
 	permissionRequestId: string | null;
 	elicitationRequestId: string | null;

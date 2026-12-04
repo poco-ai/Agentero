@@ -1,10 +1,16 @@
 import { MarkdownPlugin } from "@platejs/markdown";
 import { createSlateEditor } from "platejs";
 import { ParagraphPlugin } from "platejs/react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
+import { buildAnnotationCandidates } from "@/components/editor/overlays/wiki-link-suggestion";
 import { MarkdownKit } from "@/components/editor/plugins/markdown-kit";
 import { WikiLinkPlugin } from "@/components/editor/plugins/wikilink-plugin";
+import * as annotationRef from "@/lib/pdf/annotation-ref";
+import {
+	annotationsStore,
+	setTabHighlights,
+} from "@/lib/pdf/annotations-store";
 import {
 	addRecentWikiCandidate,
 	findWikiCompletionMatch,
@@ -27,6 +33,84 @@ import {
 	wikiLinkRules,
 	wikiLinkToMarkdown,
 } from "@/lib/wiki/wikilink-model";
+import { workspaceStore } from "@/lib/workspace/store";
+import { createPlaceholderTab } from "@/lib/workspace/tabs";
+
+describe("annotation completion", () => {
+	it("includes a disk-only visual mark when the PDF tab already has a highlight", async () => {
+		const paper = "papers/foo";
+		const paperAbs = `/vault/${paper}`;
+		const pathHint = `${paper}/NOTES.md`;
+		const tab = createPlaceholderTab(paperAbs, "pdf", "pdf-tab");
+		const { tabs } = workspaceStore.getState();
+		const annotations = annotationsStore.getState();
+		const loadSummaries = vi
+			.spyOn(annotationRef, "listPaperAnnotationSummaries")
+			.mockResolvedValue([
+				{
+					kind: "highlight",
+					id: "h1",
+					page: 1,
+					quote: "Highlighted text",
+					comment: "Saved highlight comment",
+					preview: "Saved highlight comment",
+				},
+				{
+					kind: "visual",
+					id: "v1",
+					page: 2,
+					quote: "",
+					comment: "Visual mark comment",
+					preview: "Visual mark comment",
+				},
+			]);
+		try {
+			workspaceStore.setState({ tabs: [tab] });
+			annotationsStore.setState({ visualTracesByTab: { [tab.id]: [] } });
+			setTabHighlights(tab.id, [
+				{
+					version: 1,
+					kind: "highlight",
+					id: "h1",
+					paperPath: paper,
+					createdAt: "2026-01-01T00:00:00Z",
+					updatedAt: "2026-01-01T00:00:00Z",
+					page: 1,
+					rects: [{ x: 0.1, y: 0.1, w: 0.2, h: 0.1 }],
+					quote: "Highlighted text",
+					comment: "Live highlight comment",
+				},
+			]);
+
+			const candidates = await buildAnnotationCandidates(
+				"",
+				"",
+				paperAbs,
+				pathHint,
+			);
+			const visual = {
+				insertText: "@v1",
+				fragment: { kind: "annotation", id: "v1" },
+				alias: "Visual mark comment",
+			};
+			expect(candidates).toMatchObject([
+				{
+					fragment: { kind: "annotation", id: "h1" },
+					alias: "Live highlight comment",
+				},
+				visual,
+			]);
+			expect(loadSummaries).toHaveBeenCalledExactlyOnceWith(paperAbs);
+			expect(
+				await buildAnnotationCandidates("v1", "", paperAbs, pathHint),
+			).toMatchObject([visual]);
+		} finally {
+			loadSummaries.mockRestore();
+			annotationsStore.setState(annotations);
+			workspaceStore.setState({ tabs });
+		}
+	});
+});
 
 describe("wikilink completion grammar", () => {
 	it("separates file, heading, block, and same-file queries", () => {

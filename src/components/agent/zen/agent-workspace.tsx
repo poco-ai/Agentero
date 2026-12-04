@@ -96,7 +96,15 @@ export function AgentWorkspace() {
 	const activeSlotId = useZenStore((s) => s.activeSlotId);
 	const openRows = useZenOpenRows(slots);
 	const apiRef = useRef<DockviewApi | null>(null);
+	const hostRef = useRef<HTMLDivElement>(null);
 	const removingRef = useRef(new Set<string>());
+	/** Split placement for a slot the mirror effect is about to create. */
+	const pendingPlacementRef = useRef(
+		new Map<
+			string,
+			{ direction: "right" | "below"; referencePanelId: string | null }
+		>(),
+	);
 
 	const titles = useMemo(() => {
 		const map = new Map<string, string>();
@@ -118,12 +126,26 @@ export function AgentWorkspace() {
 		const live = new Set(slots.map((slot) => slot.id));
 		for (const slot of slots) {
 			if (api.getPanel(slot.id)) continue;
+			const placement = pendingPlacementRef.current.get(slot.id);
+			pendingPlacementRef.current.delete(slot.id);
+			const reference =
+				placement?.referencePanelId && api.getPanel(placement.referencePanelId)
+					? placement.referencePanelId
+					: null;
 			api.addPanel({
 				id: slot.id,
 				component: COMPONENT_SESSION,
 				title: titles.get(slot.id) ?? t("zen.untitled"),
-				renderer: "always",
+				renderer: "onlyWhenVisible",
 				params: { slotId: slot.id },
+				...(placement && reference
+					? {
+							position: {
+								direction: placement.direction,
+								referencePanel: reference,
+							},
+						}
+					: {}),
 			});
 		}
 		for (const panel of api.panels) {
@@ -171,7 +193,7 @@ export function AgentWorkspace() {
 					id: slot.id,
 					component: COMPONENT_SESSION,
 					title: titles.get(slot.id) ?? t("zen.untitled"),
-					renderer: "always",
+					renderer: "onlyWhenVisible",
 					params: { slotId: slot.id },
 				});
 			}
@@ -187,12 +209,58 @@ export function AgentWorkspace() {
 				zenStore.getState().removeSlot(panel.id);
 			}),
 		];
+		const host = hostRef.current;
+		if (host) {
+			// Dockview defers its ResizeObserver by a frame, behind the shell rail's animation.
+			const resize = () => {
+				const { width, height } = host.getBoundingClientRect();
+				const w = Math.round(width);
+				const h = Math.round(height);
+				if (w > 0 && h > 0 && (api.width !== w || api.height !== h)) {
+					api.layout(w, h);
+				}
+			};
+			const observer = new ResizeObserver(resize);
+			observer.observe(host);
+			const grid = host.querySelector(".dv-grid-view");
+			if (grid) observer.observe(grid);
+			resize();
+			disposables.push({ dispose: () => observer.disconnect() });
+		}
 		registerAgentDock({
 			closeActive: () => {
 				const panel = api.activePanel;
 				if (!panel) return false;
 				zenStore.getState().removeSlot(panel.id);
 				return true;
+			},
+			splitActive: (direction) => {
+				// A split under a maximized group would land in a hidden group.
+				if (api.hasMaximizedGroup()) api.exitMaximizedGroup();
+				const reference = api.activePanel?.id ?? null;
+				const source = reference
+					? zenStore.getState().slots.find((slot) => slot.id === reference)
+					: undefined;
+				// Every conversation owns its own slot store, so the split gets a
+				// fresh session (same Agent as the pane being split) rather than a
+				// second mount of the conversation already on screen.
+				const slotId = zenStore.getState().addSlot(
+					source
+						? {
+								agentId: source.agent.id,
+								agentName: source.agent.name,
+								agentTemplate: source.agent.template,
+								vaultPath: source.vaultPath ?? null,
+							}
+						: undefined,
+				);
+				// The mirror effect owns panel creation; hand it the split target so
+				// the fresh session opens in its own group instead of joining the
+				// reference conversation's tab strip.
+				pendingPlacementRef.current.set(slotId, {
+					direction,
+					referencePanelId: reference,
+				});
 			},
 			cycleActive: (delta) => {
 				const panel = api.activePanel;
@@ -232,6 +300,7 @@ export function AgentWorkspace() {
 	return (
 		<div className="relative h-full min-h-0 w-full">
 			<div
+				ref={hostRef}
 				className="agentero-dockview agentero-dock-global h-full min-h-0 w-full"
 				data-agent-workspace
 			>
@@ -240,6 +309,7 @@ export function AgentWorkspace() {
 					theme={agenteroDockTheme}
 					components={components}
 					defaultTabComponent={AgentSessionTab}
+					disableAutoResizing
 					disableFloatingGroups
 					dndStrategy="pointer"
 					dndEdges={{ size: { value: 24, type: "pixels" } }}

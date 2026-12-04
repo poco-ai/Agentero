@@ -164,8 +164,14 @@ describe("shell layout restoration", () => {
 		if (!left) throw new Error("Missing left test panel");
 		const expand = vi.spyOn(left, "expand");
 		const resize = vi.spyOn(left, "resize");
+		// The Agent window opens its history rail by default; start from a
+		// collapsed rail so the first toggle is the expanding one below.
 		setAgentWindowOpen(true);
+		expect(widths.left).toBeGreaterThan(0);
+		resize.mockClear();
 		try {
+			toggleSidebar();
+			expect(widths.left).toBe(0);
 			toggleSidebar();
 			expect(expand).not.toHaveBeenCalled();
 			expect(resize).toHaveBeenCalledExactlyOnceWith(200);
@@ -291,7 +297,7 @@ describe("shell layout restoration", () => {
 		expect(widths.left).toBe(0);
 		expect(shell.leftWidthPxRef.current).toBe(288);
 	});
-	it("collapses the right rail to open the Agent window and brings it back", () => {
+	it("opens the Agent window with its history rail and brings the right rail back", () => {
 		uiStore.setState({
 			agentWindowOpen: false,
 			layoutMode: "custom",
@@ -306,7 +312,8 @@ describe("shell layout restoration", () => {
 
 		setAgentWindowOpen(true);
 		expect(widths.right).toBe(0);
-		expect(widths.left).toBe(0);
+		expect(widths.left).toBeGreaterThan(0);
+		expect(uiStore.getState().sidebarCollapsed).toBe(false);
 		// The temporary collapse must not overwrite the reading arrangement.
 		expect(getShellLayoutPrefs().customRails?.rightOpen).toBe(true);
 

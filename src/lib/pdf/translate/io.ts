@@ -23,6 +23,7 @@ export function newTranslateId(): string {
 
 export function createTranslateRecord(input: {
 	paperPath: string;
+	sourcePdfKey?: string;
 	page: number;
 	rects: PdfTranslateRect[];
 	selectionPages?: PdfTranslateRecord["selectionPages"];
@@ -37,6 +38,7 @@ export function createTranslateRecord(input: {
 		kind: "translate",
 		id: input.id ?? newTranslateId(),
 		paperPath: input.paperPath,
+		...(input.sourcePdfKey ? { sourcePdfKey: input.sourcePdfKey } : {}),
 		createdAt: now,
 		updatedAt: now,
 		page: Math.max(1, Math.floor(input.page)),

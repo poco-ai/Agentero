@@ -10,6 +10,7 @@ import { isTauri } from "@/lib/core/tauri";
 import { isExperimentsVirtualPath } from "@/lib/experiments/path";
 import {
 	canAttemptPdfDownload,
+	canonicalPaperPdfPath,
 	detectPaperDirectory,
 	findLocalPdfPath,
 	getRemoteArxivPaperByPath,
@@ -29,6 +30,7 @@ import {
 	revokePdfViewerSource,
 } from "@/lib/paper";
 import { isLibraryVirtualPath, isTrashVirtualPath } from "@/lib/paper/api";
+import { MAIN_ASK_PDF_KEY } from "@/lib/pdf/ask/types";
 import {
 	isPlazaVirtualPath,
 	plazaSourceForPath,
@@ -42,7 +44,12 @@ import {
 	readVaultFile,
 	vaultPathExists,
 } from "@/lib/vault";
-import { basenameOf, normalizePathKey, treeFindNode } from "@/lib/vault/path";
+import {
+	basenameOf,
+	normalizePathKey,
+	treeFindNode,
+	vaultRelativePath,
+} from "@/lib/vault/path";
 import { isRemoteVaultHandle } from "@/lib/vault/remote/remote-vault";
 import { readSeedCached } from "@/lib/vault/seed-cache";
 import { tabTitleForPath } from "@/lib/workspace/tabs/model";
@@ -487,6 +494,7 @@ export async function loadTabResources(
 				paperMeta: meta,
 				pdfUrl,
 				pdfBytes,
+				sourcePdfKey: MAIN_ASK_PDF_KEY,
 				htmlUrl,
 				htmlArchivePath,
 				imageUrl: null,
@@ -529,6 +537,8 @@ export async function loadTabResources(
 		const isPaperNote = !isNotes && isPaperNoteDocPath(path, paperDir);
 		let pdfUrl: string | null = null;
 		let pdfBytes: ArrayBuffer | null = null;
+		let sourcePdfKey: string | undefined;
+		let requestedPdfKey: string | undefined;
 		let didDownload = false;
 		let imageUrl: string | null = null;
 		let markdownSeed = "";
@@ -537,6 +547,7 @@ export async function loadTabResources(
 
 		switch (viewerModeSpec(mode).resource) {
 			case "pdf": {
+				sourcePdfKey = MAIN_ASK_PDF_KEY;
 				// Prefer the exact file the user clicked (may differ from canonical {id}.pdf).
 				// When it is bundle.pdfPath, read that path once — readLocalPdfOnce
 				// returns the buffer if this load already took it.
@@ -548,12 +559,18 @@ export async function loadTabResources(
 					didDownload = loaded.didDownload;
 					break;
 				}
+				const mainPdfPath = localPdfPath ?? canonicalPaperPdfPath(paperDir);
+				const fileKey = samePdfPath(path, mainPdfPath)
+					? MAIN_ASK_PDF_KEY
+					: (vaultRelativePath(paperDir, path) ?? MAIN_ASK_PDF_KEY);
 				const exact = await readLocalPdfOnce(path);
 				if (exact) {
+					sourcePdfKey = fileKey;
 					pdfBytes = exact;
 					pdfUrl = null;
 					break;
 				}
+				if (fileKey !== MAIN_ASK_PDF_KEY) requestedPdfKey = fileKey;
 				if (localPdfPath && !samePdfPath(localPdfPath, path)) {
 					const loaded = await loadPaperPdf(localPdfPath, remotePdf, meta);
 					pdfUrl = loaded.pdfUrl;
@@ -640,6 +657,8 @@ export async function loadTabResources(
 			paperMeta: meta,
 			pdfUrl,
 			pdfBytes,
+			sourcePdfKey,
+			requestedPdfKey,
 			htmlUrl,
 			imageUrl,
 			notesPath,

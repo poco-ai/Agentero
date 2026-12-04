@@ -33,6 +33,8 @@ const store = createMarkStore<PdfVisualSessionTrace>({
 export type CreateNoteTraceInput = {
 	id?: string;
 	paperPath: string;
+	/** Paper-relative PDF path or MAIN_PDF_KEY. */
+	sourcePdfKey?: string;
 	page: number;
 	rects: PdfVisualNormalizedRect[];
 	/** Required non-empty user note for note-only marks. */
@@ -59,6 +61,7 @@ export function createNoteTrace(
 		kind: VISUAL_MARK_KIND,
 		id: input.id ?? newTraceId(),
 		paperPath: input.paperPath,
+		...(input.sourcePdfKey ? { sourcePdfKey: input.sourcePdfKey } : {}),
 		page: Math.max(1, Math.floor(input.page)),
 		rects: input.rects,
 		comment,
@@ -96,6 +99,8 @@ export type CreateRunningTraceItemInput = {
 
 export type CreateRunningTracesInput = {
 	paperPath: string;
+	/** Paper-relative PDF path or MAIN_PDF_KEY. */
+	sourcePdfKey?: string;
 	items: CreateRunningTraceItemInput[];
 	agentId: string;
 	runtimeSessionId: string;
@@ -138,6 +143,7 @@ export function createRunningTraces(
 			kind: VISUAL_MARK_KIND,
 			id: item.id ?? newTraceId(),
 			paperPath: input.paperPath,
+			...(input.sourcePdfKey ? { sourcePdfKey: input.sourcePdfKey } : {}),
 			page: Math.max(1, Math.floor(item.page)),
 			rects: item.rects,
 			comment,
@@ -420,6 +426,13 @@ export async function listPdfVisualTraces(
 	const traces = await store.list(paperAbsPath);
 	return reconcileOrphanRunningVisualTraces(paperAbsPath, traces);
 }
+
+/**
+ * List marks as stored, without reconciling orphaned `running` pins. Completion
+ * and embed rendering must not write to the vault; the PDF marks panel owns
+ * reconciliation.
+ */
+export const readPdfVisualTraces = store.list;
 
 export const readPdfVisualTrace = store.read;
 

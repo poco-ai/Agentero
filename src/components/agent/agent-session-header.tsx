@@ -19,6 +19,8 @@ import {
 	FilePlus2,
 	GitFork,
 	MoreHorizontal,
+	PanelRight,
+	PencilLine,
 	Pin,
 	PinOff,
 	Trash2,
@@ -27,7 +29,6 @@ import { memo, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
 import { AgentLogo } from "@/components/agent/agent-logo";
-import { SessionTelemetryPopover } from "@/components/agent/session-telemetry-popover";
 import { SessionSubagentsPopover } from "@/components/agent/subagent-card";
 import {
 	DropdownMenu,
@@ -61,8 +62,6 @@ export type AgentSessionHeaderProps = {
 	providerSessionId?: string | null;
 	title: string;
 	lines: ChatLine[];
-	liveUsage: { used: number; size: number } | null;
-	running?: boolean;
 	compact?: boolean;
 	onRename?: (nextTitle: string) => void;
 	onFork?: () => void;
@@ -74,6 +73,9 @@ export type AgentSessionHeaderProps = {
 	onDelete?: () => void;
 	onOpenChildSession?: (childSessionId: string, label: string) => void;
 	onReturnToParent?: (parentSessionId: string) => void;
+	/** Whether the work-status card is currently hidden (toggle tooltip state). */
+	workStatusHidden?: boolean;
+	onToggleWorkStatus?: () => void;
 };
 
 export const AgentSessionHeader = memo(function AgentSessionHeader({
@@ -84,8 +86,6 @@ export const AgentSessionHeader = memo(function AgentSessionHeader({
 	providerSessionId,
 	title,
 	lines,
-	liveUsage,
-	running = false,
 	compact = false,
 	onRename,
 	onFork,
@@ -97,6 +97,8 @@ export const AgentSessionHeader = memo(function AgentSessionHeader({
 	onDelete,
 	onOpenChildSession,
 	onReturnToParent,
+	workStatusHidden = false,
+	onToggleWorkStatus,
 }: AgentSessionHeaderProps) {
 	const { t } = useTranslation("agent");
 	const durableId = providerSessionId?.trim() || sessionId;
@@ -113,8 +115,15 @@ export const AgentSessionHeader = memo(function AgentSessionHeader({
 	const displayTitle = displayHistoryTitle(title, "") || t("zen.untitled");
 	const [editingTitle, setEditingTitle] = useState(false);
 	const [draftTitle, setDraftTitle] = useState(displayTitle);
+	const [editWidth, setEditWidth] = useState<number | null>(null);
 	const [copied, setCopied] = useState(false);
 	const inputRef = useRef<HTMLInputElement>(null);
+	const titleButtonRef = useRef<HTMLButtonElement>(null);
+
+	const beginEditing = () => {
+		setEditWidth(titleButtonRef.current?.getBoundingClientRect().width ?? null);
+		setEditingTitle(true);
+	};
 
 	useEffect(() => {
 		if (!editingTitle) setDraftTitle(displayTitle);
@@ -206,21 +215,23 @@ export const AgentSessionHeader = memo(function AgentSessionHeader({
 							}
 						}}
 						aria-label={t("history.renameAria")}
-						className="h-6.5 min-w-28 max-w-96 flex-1 rounded-lg bg-background/90 px-2 text-sm font-medium tracking-[-0.008em] text-foreground shadow-xs outline-none ring-1 ring-brand/60"
+						style={{ width: editWidth ?? "16rem" }}
+						className="h-6.5 max-w-full shrink-0 rounded-lg bg-background/90 px-2 text-sm font-medium tracking-[-0.008em] text-foreground shadow-xs outline-none ring-1 ring-brand/60"
 					/>
 				) : (
 					<button
+						ref={titleButtonRef}
 						type="button"
 						disabled={!onRename}
 						title={onRename ? t("history.rename") : displayTitle}
 						onDoubleClick={() => {
-							if (onRename) setEditingTitle(true);
+							if (onRename) beginEditing();
 						}}
 						onClick={() => {
-							if (onRename) setEditingTitle(true);
+							if (onRename) beginEditing();
 						}}
 						className={cn(
-							"apple-press min-w-0 truncate rounded-lg px-1.5 py-0.5 text-left text-sm font-medium tracking-[-0.008em] text-foreground/92",
+							"apple-press apple-press-soft min-w-0 truncate rounded-lg px-1.5 py-0.5 text-left text-sm font-medium tracking-[-0.008em] text-foreground/92",
 							onRename && "hover:bg-foreground/[0.05]",
 						)}
 					>
@@ -248,19 +259,37 @@ export const AgentSessionHeader = memo(function AgentSessionHeader({
 
 			{/* Right: status indicators | hairline | session actions */}
 			<div className="flex shrink-0 items-center gap-1">
+				{onToggleWorkStatus ? (
+					<Tooltip>
+						<TooltipTrigger asChild>
+							<button
+								type="button"
+								aria-label={
+									workStatusHidden
+										? t("workStatus.show")
+										: t("workStatus.hideCard")
+								}
+								aria-pressed={!workStatusHidden}
+								onClick={onToggleWorkStatus}
+								className={cn(
+									"apple-press flex size-7 items-center justify-center rounded-lg text-muted-foreground outline-none hover:bg-foreground/[0.06] hover:text-foreground focus-visible:ring-1 focus-visible:ring-ring",
+									!workStatusHidden && "bg-foreground/[0.06] text-foreground",
+								)}
+							>
+								<PanelRight className="size-3.5" />
+							</button>
+						</TooltipTrigger>
+						<TooltipContent side="bottom" className="text-xs">
+							{workStatusHidden
+								? t("workStatus.show")
+								: t("workStatus.hideCard")}
+						</TooltipContent>
+					</Tooltip>
+				) : null}
+
 				<SessionSubagentsPopover
 					lines={lines}
 					onOpenChildSession={onOpenChildSession}
-				/>
-
-				<SessionTelemetryPopover
-					agentId={agentId}
-					sessionId={sessionId}
-					providerSessionId={providerSessionId}
-					liveUsage={liveUsage}
-					lines={lines}
-					compact={compact}
-					running={running}
 				/>
 
 				{hasTranscript && (onFork || onSaveToNote) ? (
@@ -351,10 +380,8 @@ export const AgentSessionHeader = memo(function AgentSessionHeader({
 							</DropdownMenuItem>
 						) : null}
 						{onRename ? (
-							<DropdownMenuItem
-								className="rounded-lg"
-								onSelect={() => setEditingTitle(true)}
-							>
+							<DropdownMenuItem className="rounded-lg" onSelect={beginEditing}>
+								<PencilLine className="mr-2 size-3.5" />
 								<span>{t("history.rename")}</span>
 							</DropdownMenuItem>
 						) : null}

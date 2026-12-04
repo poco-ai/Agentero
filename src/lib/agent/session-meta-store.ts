@@ -13,6 +13,8 @@ const STORAGE_KEY = "agentero.agent-session-meta.v1";
 
 export type SessionGroupBy = "project" | "time" | "agent";
 
+export type SessionSortMode = "manual" | "recent";
+
 export type SessionFolder = {
 	id: string;
 	name: string;
@@ -55,6 +57,13 @@ export type SessionMetaEntry = {
 	forkedFromSessionId?: string | null;
 	roleId?: string | null;
 	telemetry?: SessionTelemetrySummary;
+	/**
+	 * Last time a turn finished without the session on screen, and the last time
+	 * the user looked at it. `lastFinishedAt > lastSeenAt` marks a session whose
+	 * reply is waiting: the sidebar swaps its agent mark for a completion dot.
+	 */
+	lastFinishedAt?: number | null;
+	lastSeenAt?: number | null;
 };
 
 export type TurnTelemetryInput = {
@@ -77,7 +86,9 @@ type PersistedState = {
 	folders: SessionFolder[];
 	entries: Record<string, SessionMetaEntry>;
 	groupBy: SessionGroupBy;
-	showSubagents: boolean;
+	sortMode: SessionSortMode;
+	/** Manual drag order per session key. Lower renders first; groups renumber their own rows. */
+	manualRanks: Record<string, number>;
 	collapsedGroups: Record<string, boolean>;
 };
 
@@ -89,17 +100,21 @@ export type SessionMetaState = PersistedState & {
 	togglePin: (key: string) => void;
 	setPinned: (key: string, pinned: boolean) => void;
 	moveToFolder: (key: string, folderId: string | null) => void;
-	createFolder: (name: string, vaultPath: string | null) => SessionFolder;
 	renameFolder: (folderId: string, name: string) => void;
 	deleteFolder: (folderId: string) => void;
 	toggleFolderCollapsed: (folderId: string) => void;
 	setGroupBy: (groupBy: SessionGroupBy) => void;
-	setShowSubagents: (show: boolean) => void;
+	setSortMode: (sortMode: SessionSortMode) => void;
+	setManualRanks: (keysInOrder: string[]) => void;
 	toggleGroupCollapsed: (groupKey: string) => void;
 	setSessionVault: (key: string, vaultPath: string | null) => void;
 	setForkOrigin: (key: string, forkedFromSessionId: string) => void;
 	setParentSession: (key: string, parentSessionId: string | null) => void;
 	setSessionRole: (key: string, roleId: string | null) => void;
+	/** Remember a finished turn the user has not looked at yet. */
+	noteTurnFinished: (key: string, finishedAt?: number) => void;
+	/** The user is looking at the session now; clears its completion dot. */
+	markSessionSeen: (key: string, seenAt?: number) => void;
 	recordTurnTelemetry: (key: string, turn: TurnTelemetryInput) => void;
 	recordContextUsage: (
 		key: string,
@@ -158,7 +173,11 @@ function loadInitial(): PersistedState {
 		folders: Array.isArray(raw.folders) ? raw.folders : [],
 		entries: raw.entries && typeof raw.entries === "object" ? raw.entries : {},
 		groupBy,
-		showSubagents: raw.showSubagents ?? true,
+		sortMode: raw.sortMode === "manual" ? "manual" : "recent",
+		manualRanks:
+			raw.manualRanks && typeof raw.manualRanks === "object"
+				? raw.manualRanks
+				: {},
 		collapsedGroups:
 			raw.collapsedGroups && typeof raw.collapsedGroups === "object"
 				? raw.collapsedGroups
@@ -171,13 +190,10 @@ function persist(state: PersistedState): void {
 		folders: state.folders,
 		entries: state.entries,
 		groupBy: state.groupBy,
-		showSubagents: state.showSubagents,
+		sortMode: state.sortMode,
+		manualRanks: state.manualRanks,
 		collapsedGroups: state.collapsedGroups,
 	});
-}
-
-function makeFolderId(): string {
-	return `folder-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
 }
 
 function patchEntry(
@@ -285,21 +301,6 @@ export const sessionMetaStore = createStore<SessionMetaState>((set, get) => {
 			}));
 		},
 
-		createFolder: (name, vaultPath) => {
-			const trimmed = name.trim();
-			const folder: SessionFolder = {
-				id: makeFolderId(),
-				name: trimmed || "New Group",
-				vaultPath: vaultPath ? normalizeVaultKey(vaultPath) : null,
-				collapsed: false,
-				createdAt: Date.now(),
-			};
-			updateAndPersist((s) => ({
-				folders: [...s.folders, folder],
-			}));
-			return folder;
-		},
-
 		renameFolder: (folderId, name) => {
 			const trimmed = name.trim();
 			if (!trimmed) return;
@@ -337,8 +338,20 @@ export const sessionMetaStore = createStore<SessionMetaState>((set, get) => {
 			updateAndPersist(() => ({ groupBy }));
 		},
 
-		setShowSubagents: (showSubagents) => {
-			updateAndPersist(() => ({ showSubagents }));
+		setSortMode: (sortMode) => {
+			updateAndPersist(() => ({ sortMode }));
+		},
+
+		setManualRanks: (keysInOrder) => {
+			const keys = keysInOrder.filter(Boolean);
+			if (!keys.length) return;
+			updateAndPersist((s) => {
+				const manualRanks = { ...s.manualRanks };
+				keys.forEach((key, index) => {
+					manualRanks[key] = index;
+				});
+				return { manualRanks };
+			});
 		},
 
 		toggleGroupCollapsed: (groupKey) => {
@@ -388,6 +401,29 @@ export const sessionMetaStore = createStore<SessionMetaState>((set, get) => {
 				entries: patchEntry(s.entries, key, (prev) => ({
 					...prev,
 					roleId,
+				})),
+			}));
+		},
+
+		noteTurnFinished: (key, finishedAt = Date.now()) => {
+			if (!key) return;
+			updateAndPersist((s) => ({
+				entries: patchEntry(s.entries, key, (prev) => ({
+					...prev,
+					lastFinishedAt: finishedAt,
+				})),
+			}));
+		},
+
+		markSessionSeen: (key, seenAt = Date.now()) => {
+			if (!key) return;
+			// Only a pending reply is worth clearing, so merely looking at a
+			// session never grows the stored metadata.
+			if (!hasPendingCompletion(get().entries[key])) return;
+			updateAndPersist((s) => ({
+				entries: patchEntry(s.entries, key, (entry) => ({
+					...entry,
+					lastSeenAt: seenAt,
 				})),
 			}));
 		},
@@ -470,6 +506,14 @@ export function useSessionMetaStore<T>(
 	selector: (state: SessionMetaState) => T,
 ): T {
 	return useStore(sessionMetaStore, selector);
+}
+
+/** A finished turn whose reply the user has not opened yet. */
+export function hasPendingCompletion(
+	entry: Pick<SessionMetaEntry, "lastFinishedAt" | "lastSeenAt"> | undefined,
+): boolean {
+	if (!entry?.lastFinishedAt) return false;
+	return entry.lastFinishedAt > (entry.lastSeenAt ?? 0);
 }
 
 /** Lookup entry by `(agentId, sessionId)` with bare `sessionId` fallback. */

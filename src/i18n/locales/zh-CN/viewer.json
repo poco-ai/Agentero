@@ -223,6 +223,7 @@
 		"remainingAuthors_other": "其余 {{count}} 位作者",
 		"citationCount_other": "被引 {{count}} 次",
 		"importToFolder": "导入到文件夹",
+		"resizeFolderPicker": "调整文件夹弹层宽度（拖动或使用方向键）",
 		"newFolder": "新建文件夹",
 		"newFolderHint": "papers/子文件夹",
 		"invalidFolderPath": "路径必须在 papers/ 下"

@@ -21,6 +21,7 @@ import type {
 	CatalogScanResponse,
 	PromptImage,
 } from "@/lib/agent/api";
+import type { ChatVisualAnnotation } from "@/lib/agent/api-types";
 import {
 	hasTranscriptChips,
 	inlineMarkupToPlain,
@@ -34,16 +35,7 @@ import { nextLineId, nextPartId } from "@/lib/pdf-visual/ids";
 import { selectionsPromptBlock } from "./selection-prompt";
 import type { SelectionContext } from "./selection-store";
 
-/** Snapshot of a visual PDF annotation attached to a local user chat line. */
-export type ChatVisualAnnotation = {
-	id: string;
-	/** 1-based PDF page number. */
-	page: number;
-	comment: string;
-	image: PromptImage;
-	/** Vault-relative paper path when known. */
-	paperPath?: string;
-};
+export type { ChatVisualAnnotation } from "@/lib/agent/api-types";
 
 /**
  * Label for the streaming activity row. Backend phases outrank part-derived

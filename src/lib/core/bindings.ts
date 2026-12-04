@@ -41,7 +41,7 @@ export const commands = {
 	 */
 	easyScholarProbe: () => __TAURI_INVOKE<ApiResult<boolean>>("easy_scholar_probe"),
 	/**  Verify access to the preset's campus page or the default publisher PDF. */
-	institutionProxyProbe: () => __TAURI_INVOKE<ApiResult<InstitutionProxyProbe>>("institution_proxy_probe"),
+	institutionProxyProbe: (prefixOverride: string | null) => __TAURI_INVOKE<ApiResult<InstitutionProxyProbe>>("institution_proxy_probe", { prefixOverride }),
 	/**
 	 *  Built-in institution gateway presets for the settings quick-fill menu.
 	 *  The registry lives in `agentero-core/.../institution_proxy/presets.json`;
@@ -886,6 +886,24 @@ export const commands = {
 	canGoBack: boolean,
 	canGoForward: boolean,
 } | null, string>(__TAURI_INVOKE("sidebar_browser_command", { viewId, command })),
+	sidebarBrowserSnapshot: (viewId: string) => typedError<{
+	/**  Raw base64 (no data: URL prefix). */
+	data: string,
+	mimeType: string,
+} | null, string>(__TAURI_INVOKE("sidebar_browser_snapshot", { viewId })),
+	sidebarBrowserCookieCommand: (viewId: string, command: BrowserCookieCommand) => typedError<BrowserCookieResult, string>(__TAURI_INVOKE("sidebar_browser_cookie_command", { viewId, command })),
+	sidebarBrowserAnnotationCommand: (viewId: string, command: BrowserAnnotationCommand) => typedError<{
+	url: string,
+	title: string,
+	capturedAt: string,
+	mode: BrowserAnnotationMode,
+	text: string,
+	elementType: string,
+	selector: string | null,
+	rect: BrowserAnnotationRect,
+	viewport: BrowserAnnotationViewport,
+	image: PromptImage,
+} | null, string>(__TAURI_INVOKE("sidebar_browser_annotation_command", { viewId, command })),
 	/**
 	 *  Detect available LaTeX engines on the system.
 	 *  Returns the engines that can actually compile — latexmk (the orchestrator)
@@ -998,6 +1016,8 @@ export const events = {
 	connectorItemSaved: makeEvent<ConnectorItemSavedEvent>("connector:item-saved"),
 	connectorProgress: makeEvent<ConnectorProgressEvent>("connector:progress"),
 	connectorStatus: makeEvent<ConnectorStatusEvent>("connector:status"),
+	cookieImportFinished: makeEvent<CookieImportFinishedEvent>("cookie-import:finished"),
+	cookieImportProgress: makeEvent<CookieImportProgressEvent>("cookie-import:progress"),
 	experimentChanged: makeEvent<ExperimentChangedEvent>("experiment:changed"),
 	jobChanged: makeEvent<JobChangedEvent>("job:changed"),
 	jobCompleted: makeEvent<JobCompletedEvent_Deserialize>("job:completed"),
@@ -1737,7 +1757,7 @@ export type AgentTemplate = "opencode" |
  *  Qoder CLI native ACP (`qodercli --acp`).
  *  Docs: https://docs.qoder.com/en/cli/acp
  */
-"qoder-cli" | 
+"qodercli" | 
 /**
  *  Qoder CN CLI (mainland build) with native ACP (`qodercn --acp`).
  *  Docs: https://docs.qoder.cn/cli/acp
@@ -2635,6 +2655,72 @@ export type BridgeStatus = {
 	lastError: string | null,
 };
 
+export type BrowserAnnotationCapture = {
+	url: string,
+	title: string,
+	capturedAt: string,
+	mode: BrowserAnnotationMode,
+	text: string,
+	elementType: string,
+	selector: string | null,
+	rect: BrowserAnnotationRect,
+	viewport: BrowserAnnotationViewport,
+	image: PromptImage,
+};
+
+export type BrowserAnnotationCommand = { kind: "start"; ui: BrowserAnnotationUi } | { kind: "cancel" };
+
+export type BrowserAnnotationMode = "element" | "text" | "region";
+
+export type BrowserAnnotationRect = {
+	x: number | null,
+	y: number | null,
+	width: number | null,
+	height: number | null,
+};
+
+export type BrowserAnnotationUi = {
+	primary: string,
+	primaryForeground: string,
+	types: { [key in string]: string },
+};
+
+export type BrowserAnnotationViewport = {
+	width: number | null,
+	height: number | null,
+};
+
+export type BrowserCookieCommand = { kind: "pick"; title: string } | { kind: "import"; token: string; domains: string[] } | { kind: "discard"; token: string } | { kind: "list" } | { kind: "importStatus" } | { kind: "cancelImport" } | { kind: "clearDomain"; domain: string } | { kind: "clearSite" } | { kind: "clearAll" } | { kind: "reset" };
+
+export type BrowserCookieDomain = {
+	domain: string,
+	count: number,
+};
+
+export type BrowserCookieIssue = {
+	row: number,
+	reason: string,
+};
+
+export type BrowserCookiePreview = {
+	token: string,
+	format: string,
+	domains: BrowserCookieDomain[],
+	issues: BrowserCookieIssue[],
+};
+
+export type BrowserCookieResult = { kind: "preview"; data: BrowserCookiePreview | null } | { kind: "sites"; data: BrowserCookieDomain[] } | { kind: "imported"; data: {
+	imported: number,
+	skipped: number,
+	failed: number,
+} } | { kind: "cleared"; data: {
+	removed: number,
+} } | { kind: "reset" } | { kind: "discarded" } | { kind: "importStatus"; data: {
+	importing: boolean,
+	done: number,
+	total: number,
+} } | { kind: "cancelled" };
+
 /**  Non-secret snapshot for Host-side consumers resolving built-in credentials. */
 export type BuiltinProviderStatus = {
 	available: boolean,
@@ -3292,6 +3378,26 @@ export type ContextRequest_Serialize = {
 
 /**  Where the turn started. Quick Chat and the sidebar share one resolver. */
 export type ContextSurface = "quick_chat" | "sidebar";
+
+/**
+ *  Mirror of the inline `json!({ "cancelled", "imported", "skipped", "failed" })`
+ *  terminal payload in `app::sidebar_browser::cookie_commands`.
+ */
+export type CookieImportFinishedEvent = {
+	cancelled: boolean,
+	imported: number,
+	skipped: number,
+	failed: number,
+};
+
+/**
+ *  Mirror of the inline `json!({ "done", "total" })` import progress in
+ *  `app::sidebar_browser::cookie_commands`.
+ */
+export type CookieImportProgressEvent = {
+	done: number,
+	total: number,
+};
 
 export type CoolPapersImportArgs = {
 	vaultPath: string,
@@ -4007,7 +4113,14 @@ export type InstitutionProxyProbe = {
 	bytes: number,
 };
 
-export type InstitutionProxyProbeScope = "campusPage" | "pdf";
+export type InstitutionProxyProbeScope = "campusPage" | "pdf" | 
+/**
+ *  A live institutional session was confirmed, but the probe PDF itself was
+ *  not served (the journal may be unsubscribed, or a bot wall blocks the
+ *  bare HTTP client). The session is valid; access to a specific paper is
+ *  not implied.
+ */
+"session";
 
 /**
  *  A parsed explicit Vault-local link. Markdown remains the source of truth; this
@@ -4892,6 +5005,31 @@ export type NodeInfo = {
 	vault: string,
 };
 
+/**
+ *  Actionable follow-up for a failed package-manager install.
+ * 
+ *  The message next to it carries the tool's own (localized) words; the hint is
+ *  a stable code so the UI can add guidance in the user's language without the
+ *  host guessing at translatable error text.
+ */
+export type NodeInstallHint = 
+/**  The package was not found: the source list is stale or broken. */
+"refresh-source" | 
+/**  Windows refused the write (UAC declined, or the process is not elevated). */
+"needs-elevation" | 
+/**  The download failed. winget ignores the app's proxy setting. */
+"network" | 
+/**  Another install is running, or a finished one needs a reboot. */
+"reboot-required" | 
+/**  A Node.js package is already present, but this process cannot see it. */
+"already-installed" | 
+/**  The install exceeded its time budget. */
+"timeout" | 
+/**  The package manager predates the flags this install passes. */
+"upgrade-package-manager" | 
+/**  Nothing more specific than the installer's own exit code. */
+"installer-failed";
+
 export type NodeInstallOutcome = "installed" | "failed" | "no-package-manager";
 
 export type NodeInstallResult = NodeInstallResult_Serialize | NodeInstallResult_Deserialize;
@@ -4902,6 +5040,8 @@ export type NodeInstallResult_Deserialize = {
 	installer: string | null,
 	/**  Failure detail when the outcome is `failed`. */
 	error: string | null,
+	/**  Actionable follow-up for that failure, if the exit status names one. */
+	hint: NodeInstallHint | null,
 	/**  Host probe re-run after the install attempt. */
 	report: HostDoctorReport_Deserialize,
 };
@@ -4912,6 +5052,8 @@ export type NodeInstallResult_Serialize = {
 	installer?: string | null,
 	/**  Failure detail when the outcome is `failed`. */
 	error?: string | null,
+	/**  Actionable follow-up for that failure, if the exit status names one. */
+	hint?: NodeInstallHint | null,
 	/**  Host probe re-run after the install attempt. */
 	report: HostDoctorReport_Serialize,
 };

@@ -5,7 +5,10 @@
  */
 
 import { fileTreeHandle } from "@/components/shell/file-tree-registry";
-import { closeAgentTabOrWindow } from "@/lib/agent/agent-window";
+import {
+	closeAgentTabOrWindow,
+	splitAgentModePane,
+} from "@/lib/agent/agent-window";
 import { presentAgentComposer } from "@/lib/agent/composer-focus";
 import { pinActiveSelection } from "@/lib/agent/selection-store";
 import { openMagicWand } from "@/lib/paper/import-actions";
@@ -33,6 +36,7 @@ import {
 	reopenClosedTab,
 	selectLibrary,
 	splitActivePane,
+	splitActivePaneDown,
 } from "@/lib/workspace/actions";
 import {
 	activeMarkdownEditorId,
@@ -179,7 +183,18 @@ export const paletteCommands: AppCommand[] = [
 		id: "tab.splitPane",
 		titleKey: "commands.tabSplitPane",
 		categoryKey: "commands.catTab",
-		run: () => splitActivePane(),
+		run: () => {
+			if (!splitAgentModePane("right")) splitActivePane();
+		},
+	},
+	{
+		id: "tab.splitPaneDown",
+		titleKey: "commands.tabSplitPaneDown",
+		categoryKey: "commands.catTab",
+		keywords: ["split", "down", "below", "horizontal", "duplicate"],
+		run: () => {
+			if (!splitAgentModePane("below")) splitActivePaneDown();
+		},
 	},
 	{
 		id: "tab.next",

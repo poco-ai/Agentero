@@ -1,5 +1,5 @@
 /**
- * Pin-anchor projections of the ask threads.
+ * Ask threads for the opened PDF and their pin-anchor projections.
  *
  * The viewer's marks arrays are replaced wholesale on every stream chunk, but
  * gutter pins only depend on anchor geometry — these projections isolate that
@@ -8,9 +8,18 @@
  * answer streams.
  */
 
+import { useMemo } from "react";
 import { useStableDerived } from "@/components/viewer/pdf/hooks/use-stable-derived";
-import { threadHasUserQuestion, threadPreview } from "@/lib/pdf/ask/schema";
-import type { PdfAskNormalizedRect, PdfAskThread } from "@/lib/pdf/ask/types";
+import {
+	askThreadBelongsToPdf,
+	threadHasUserQuestion,
+	threadPreview,
+} from "@/lib/pdf/ask/schema";
+import {
+	MAIN_ASK_PDF_KEY,
+	type PdfAskNormalizedRect,
+	type PdfAskThread,
+} from "@/lib/pdf/ask/types";
 
 /**
  * Geometry-only projection of a mark for gutter pins. Extracted from the ask
@@ -38,15 +47,23 @@ function rectsKey(
 
 export type UsePdfPinAnchorsOptions = {
 	threads: PdfAskThread[];
+	sourcePdfKey?: string;
 };
 
 export type PdfPinAnchors = {
 	askPinAnchors: AskPinAnchor[];
+	visibleAskThreads: PdfAskThread[];
 };
 
 export function usePdfPinAnchors({
 	threads,
+	sourcePdfKey = MAIN_ASK_PDF_KEY,
 }: UsePdfPinAnchorsOptions): PdfPinAnchors {
+	const visibleAskThreads = useMemo(
+		() =>
+			threads.filter((thread) => askThreadBelongsToPdf(thread, sourcePdfKey)),
+		[threads, sourcePdfKey],
+	);
 	/**
 	 * Pin geometry is anchor data only. While an answer streams, every chunk
 	 * replaces the whole threads array, but none of the fields fingerprinted
@@ -55,7 +72,7 @@ export function usePdfPinAnchors({
 	 */
 	const askPinAnchors = useStableDerived<AskPinAnchor[]>(
 		() =>
-			threads
+			visibleAskThreads
 				.filter((th) => (th.anchor.rects?.length ?? 0) > 0)
 				.map((th) => ({
 					id: th.id,
@@ -67,12 +84,12 @@ export function usePdfPinAnchors({
 					preview: threadPreview(th),
 					ended: th.status === "ended",
 				})),
-		threads
+		visibleAskThreads
 			.map(
 				(th) =>
 					`${th.id}|${threadHasUserQuestion(th) ? 1 : 0}|${th.anchor.page}|${th.status}|${threadPreview(th)}|${rectsKey(th.anchor.rects)}|${rectsKey(th.anchor.translatedRects ?? [])}`,
 			)
 			.join(";"),
 	);
-	return { askPinAnchors };
+	return { askPinAnchors, visibleAskThreads };
 }

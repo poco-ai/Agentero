@@ -21,6 +21,12 @@ pub enum InstitutionProxyKind {
     /// per-subdomain token, so the saved gateway cookie must ride along on
     /// redirects as well.
     Subdomain,
+    /// CARSI federated Shibboleth SSO on the publisher itself
+    /// (`dl.acm.org`, `ieeexplore.ieee.org`, `link.springer.com`,
+    /// `www.sciencedirect.com`, `onlinelibrary.wiley.com`, `www.nature.com`).
+    /// No URL rewrite: requests hit the publisher with a per-host session
+    /// cookie captured from the login WebView.
+    Carsi,
     /// Classify the entered prefix first (gateway fingerprint + rewrite
     /// probe), then use the detected kind. Lets custom gateways work without
     /// the user knowing the vendor.
@@ -33,6 +39,8 @@ impl InstitutionProxyKind {
             Self::Wengine
         } else if s.eq_ignore_ascii_case("subdomain") {
             Self::Subdomain
+        } else if s.eq_ignore_ascii_case("carsi") {
+            Self::Carsi
         } else if s.eq_ignore_ascii_case("ezproxy") {
             Self::EzProxy
         } else {
@@ -46,6 +54,7 @@ impl InstitutionProxyKind {
             Self::EzProxy => "ezproxy",
             Self::Wengine => "wengine",
             Self::Subdomain => "subdomain",
+            Self::Carsi => "carsi",
             Self::Auto => "auto",
         }
     }

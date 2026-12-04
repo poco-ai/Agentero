@@ -53,7 +53,6 @@ import {
 } from "@/lib/agent/composer-state";
 import { claimInteractiveRequest } from "@/lib/agent/interactive-claims";
 import {
-	removeVisualDraft,
 	seedVisualDraftSession,
 	visualDraftSessionKey,
 } from "@/lib/agent/visual-context-store";
@@ -467,6 +466,8 @@ export function useAgentPanel({
 		currentFileLabel,
 		mentionChipPaths,
 		visualDrafts,
+		removeVisualDraft,
+		updateVisualDraftComment,
 		removeContextPath,
 		selectedSkills,
 		plazaMentionEntries,
@@ -862,6 +863,7 @@ export function useAgentPanel({
 		mentionChipPaths,
 		visualDrafts,
 		removeVisualDraft,
+		updateVisualDraftComment,
 		directoryPathSet,
 		paperPathSet,
 		labelForPath,

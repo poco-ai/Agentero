@@ -1,4 +1,5 @@
 import { afterEach, expect, it, vi } from "vitest";
+import { browserRegionFromPoints } from "@/lib/web-view/browser-annotation";
 import {
 	sidebarBrowserUrl,
 	supportsSidebarBrowser,
@@ -6,6 +7,19 @@ import {
 
 afterEach(() => {
 	vi.unstubAllGlobals();
+});
+
+it("normalizes reverse crop gestures and clamps them to the captured viewport", () => {
+	const viewport = { width: 640, height: 480 };
+	expect(
+		browserRegionFromPoints({ x: 500, y: 350 }, { x: 100, y: 50 }, viewport),
+	).toEqual({ x: 100, y: 50, width: 400, height: 300 });
+	expect(
+		browserRegionFromPoints({ x: -20, y: -40 }, { x: 700, y: 600 }, viewport),
+	).toEqual({ x: 0, y: 0, width: 640, height: 480 });
+	expect(
+		browserRegionFromPoints({ x: 40, y: 50 }, { x: 40, y: 50 }, viewport),
+	).toEqual({ x: 40, y: 50, width: 0, height: 0 });
 });
 
 function stubPlatform(options: {

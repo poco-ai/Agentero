@@ -453,12 +453,14 @@ export function PdfSentenceHighlight({
 			<div
 				ref={selectedRef}
 				className="pdf-layout-sentence-wash is-held"
+				data-element-selection={elementSelection || undefined}
 				style={{ zIndex: source ? 6 : 4 }}
 				aria-hidden="true"
 			/>
 			<div
 				ref={hoverRef}
 				className="pdf-layout-sentence-wash"
+				data-element-selection={elementSelection || undefined}
 				style={{ zIndex: source ? 6 : 4 }}
 				aria-hidden="true"
 			/>

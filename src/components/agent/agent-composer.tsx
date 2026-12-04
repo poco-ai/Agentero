@@ -67,7 +67,7 @@ import {
 	promptImageToFile,
 } from "@/lib/agent/prompt-image";
 import type { AcpCommand } from "@/lib/agent/slash-commands";
-import type { PdfVisualDraft } from "@/lib/agent/visual-context-store";
+import type { VisualDraft } from "@/lib/agent/visual-context-store";
 import { notifyError } from "@/lib/core/notify";
 import { cn } from "@/lib/core/utils";
 import { registerAgentHandoffReaders } from "@/lib/shell/workspace-broadcast";
@@ -139,8 +139,9 @@ export type AgentComposerProps = {
 	currentFilePath: string | null;
 	currentFileLabel: string;
 	mentionChipPaths: string[];
-	visualDrafts: PdfVisualDraft[];
+	visualDrafts: VisualDraft[];
 	onRemoveVisualDraft: (id: string) => void;
+	onUpdateVisualDraftComment: (id: string, comment: string) => void;
 	directoryPathSet: ReadonlySet<string>;
 	paperPathSet: ReadonlySet<string>;
 	labelForPath: (path: string) => string;
@@ -170,7 +171,6 @@ export type AgentComposerProps = {
 	slashActiveIndex: number;
 	onAttachSlashCommand: (command: AcpCommand) => void;
 	onSlashActiveIndexChange: (index: number) => void;
-	activeUsage: { used: number; size: number } | null;
 	onCancelRun: () => void;
 	composerInputRef: RefObject<ComposerInlineInputHandle | null>;
 };
@@ -424,6 +424,7 @@ export function AgentComposer(props: AgentComposerProps) {
 						onHoverHold={holdReferenceHover}
 						onHoverRelease={releaseReferenceHover}
 						onRemove={props.onRemoveVisualDraft}
+						onUpdateComment={props.onUpdateVisualDraftComment}
 					/>
 				) : null}
 				{plazaHover ? (
@@ -621,11 +622,7 @@ export function AgentComposer(props: AgentComposerProps) {
 								// composer is dragged down to the compact single-line shape.
 								<PromptInputFooter className="flex-nowrap items-center gap-1 overflow-hidden px-3 pb-2">
 									<PromptInputTools className="min-w-0 flex-1 flex-nowrap gap-1 overflow-hidden">
-										<ComposerToolbar
-											addButton={addMenu}
-											compact
-											activeUsage={props.activeUsage}
-										/>
+										<ComposerToolbar addButton={addMenu} />
 										{props.footerStart}
 									</PromptInputTools>
 									{props.footerEnd}
@@ -646,10 +643,7 @@ export function AgentComposer(props: AgentComposerProps) {
 											: "flex-wrap",
 									)}
 								>
-									<ComposerToolbar
-										addButton={addMenu}
-										activeUsage={props.activeUsage}
-									/>
+									<ComposerToolbar addButton={addMenu} />
 									{props.footerStart}
 								</PromptInputTools>
 								{props.footerEnd}

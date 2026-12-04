@@ -34,6 +34,9 @@ const mocks = vi.hoisted(() => {
 		clearAnnotationsVaultState: vi.fn(),
 		clearLayoutVaultState: vi.fn(),
 		clearUiVaultState: vi.fn(),
+		/** False: the switch came from the reading workspace, so Agent mode drops. */
+		rebaseAgentWindowForVaultSwitch: vi.fn(() => false),
+		closeZenWorkspace: vi.fn(),
 		refreshTree: vi.fn(async () => undefined),
 		refreshLibrary: vi.fn(async () => undefined),
 		seedVaultSkills: vi.fn(),
@@ -62,6 +65,12 @@ vi.mock("@/lib/core/logger", () => ({
 }));
 vi.mock("@/lib/agent/agent-session-store", () => ({
 	clearAgentVaultState: mocks.clearAgentVaultState,
+}));
+vi.mock("@/lib/agent/agent-window", () => ({
+	rebaseAgentWindowForVaultSwitch: mocks.rebaseAgentWindowForVaultSwitch,
+}));
+vi.mock("@/lib/agent/zen-store", () => ({
+	closeZenWorkspace: mocks.closeZenWorkspace,
 }));
 vi.mock("@/lib/lifecycle/refresh-wave", () => ({
 	noteCommittedLibraryList: vi.fn(),
@@ -164,11 +173,34 @@ describe("vault:opened scope", () => {
 		await drain();
 
 		for (const clear of clears) expect(clear).toHaveBeenCalledTimes(1);
+		expect(mocks.clearUiVaultState).toHaveBeenCalledWith({
+			keepAgentWindow: false,
+		});
+		expect(mocks.closeZenWorkspace).toHaveBeenCalledTimes(1);
 		expect(mocks.dismissPaperBackfill).toHaveBeenCalledWith("/vault-a");
 		expect(mocks.commandSpy("vaultRelease")).toHaveBeenCalledWith("/vault-a");
 		expect(mocks.callApi).toHaveBeenCalledWith(expect.any(Function), {
 			fallback: "vault release failed",
 		});
+	});
+
+	it("keeps the Agent window when the switch came from its greeting", async () => {
+		mocks.rebaseAgentWindowForVaultSwitch.mockReturnValueOnce(true);
+		const release = emitScoped("vault:opened", {
+			vaultId: "/vault-a",
+			timestamp: 1,
+		});
+		await drain();
+		release();
+		await drain();
+
+		for (const clear of clears) expect(clear).toHaveBeenCalledTimes(1);
+		expect(mocks.clearUiVaultState).toHaveBeenCalledWith({
+			keepAgentWindow: true,
+		});
+		// The rebase already replaced the old conversations.
+		expect(mocks.closeZenWorkspace).not.toHaveBeenCalled();
+		expect(mocks.commandSpy("vaultRelease")).toHaveBeenCalledWith("/vault-a");
 	});
 
 	it("skips the Host hold and release for remote vaults, which have no local catalog", async () => {

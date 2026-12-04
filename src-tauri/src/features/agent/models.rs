@@ -17,6 +17,10 @@ pub enum AgentTemplate {
     AntigravityAcp,
     /// Qoder CLI native ACP (`qodercli --acp`).
     /// Docs: https://docs.qoder.com/en/cli/acp
+    // `rename_all = "kebab-case"` would render the CLI id as `qoder-cli`, but
+    // the registry, lifecycle table and frontend all key off `qodercli`;
+    // serializing the wrong id silently drops Qoder's brand mark.
+    #[serde(rename = "qodercli")]
     QoderCli,
     /// Qoder CN CLI (mainland build) with native ACP (`qodercn --acp`).
     /// Docs: https://docs.qoder.cn/cli/acp
@@ -93,6 +97,8 @@ impl<'de> serde::Deserialize<'de> for AgentTemplate {
             "cursor-agent" => Self::CursorAgent,
             "antigravity-acp" => Self::AntigravityAcp,
             "qodercli" => Self::QoderCli,
+            // Registries written while serde spelled the variant kebab-case.
+            "qoder-cli" => Self::QoderCli,
             "qoder-cn" => Self::QoderCn,
             "grok-build" => Self::GrokBuild,
             "pi" => Self::Pi,
@@ -1045,6 +1051,31 @@ pub struct AskUserResponseRequest {
     /// Parallel answer strings (multi-select joined with ", ").
     #[serde(default)]
     pub answers: Option<Vec<String>>,
+}
+
+#[cfg(test)]
+mod agent_template_tests {
+    use super::AgentTemplate;
+
+    /// The registry, lifecycle table and frontend all key Qoder off
+    /// `qodercli`; a serde kebab-case rename here would silently drop the
+    /// brand mark in every list that reads `AgentDescriptor.template`.
+    #[test]
+    fn qoder_cli_round_trips_as_qodercli() {
+        assert_eq!(
+            serde_json::to_string(&AgentTemplate::QoderCli).unwrap(),
+            "\"qodercli\""
+        );
+        assert_eq!(
+            serde_json::from_str::<AgentTemplate>("\"qodercli\"").unwrap(),
+            AgentTemplate::QoderCli
+        );
+        // Registries written while the kebab-case name leaked into the file.
+        assert_eq!(
+            serde_json::from_str::<AgentTemplate>("\"qoder-cli\"").unwrap(),
+            AgentTemplate::QoderCli
+        );
+    }
 }
 
 #[cfg(test)]

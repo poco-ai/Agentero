@@ -43,6 +43,8 @@ export type ShortcutId =
 	/** ⇧⌘T — reopen the most recently closed tab */
 	| "reopenTab"
 	| "splitPane"
+	/** ⇧⌘D — duplicate the active view into a new pane below */
+	| "splitPaneDown"
 	| "nextTab"
 	| "prevTab"
 	/** ⌃Tab — next tab within the active dock group */
@@ -329,9 +331,19 @@ export const SHORTCUTS: ShortcutDef[] = [
 	{
 		id: "splitPane",
 		group: "Navigation",
-		// ⌘\ — Obsidian-style split pane to the right.
-		key: "\\",
+		// ⌘D — split to the right (Otty / iTerm2 / Ghostty convention).
+		// ⌘\ stays as an Obsidian-style alias.
+		key: "d",
 		meta: true,
+		whenSettingsClosed: true,
+	},
+	{
+		id: "splitPaneDown",
+		group: "Navigation",
+		// ⇧⌘D — split downward, showing the active view again (Otty / iTerm2).
+		key: "d",
+		meta: true,
+		shift: true,
 		whenSettingsClosed: true,
 	},
 	{
@@ -430,6 +442,16 @@ const ALIASES: Partial<Record<ShortcutId, ShortcutDef[]>> = {
 			group: "App",
 			// ⌘= — alias for zoom in on keyboards where + shares the = key
 			key: "=",
+			meta: true,
+			whenSettingsClosed: true,
+		},
+	],
+	splitPane: [
+		{
+			id: "splitPane",
+			group: "Navigation",
+			// ⌘\ — Obsidian-style split to the right, kept after ⌘D took over.
+			key: "\\",
 			meta: true,
 			whenSettingsClosed: true,
 		},
@@ -688,6 +710,7 @@ const NATIVE_MENU_SHORTCUTS: ReadonlySet<ShortcutId> = new Set([
 	"closeTab",
 	"toggleSidebar",
 	"splitPane",
+	"splitPaneDown",
 	"toggleChat",
 ]);
 

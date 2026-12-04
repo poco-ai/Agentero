@@ -12,6 +12,7 @@ import {
 	SettingsSectionLabel,
 } from "@/components/settings/settings-layout";
 import type { SettingsHostContext } from "@/components/settings/types";
+import { SidebarBrowserCookies } from "@/components/shell/sidebar-browser-cookies";
 import { Button } from "@/components/ui/button";
 import {
 	Select,
@@ -49,7 +50,9 @@ import {
 import { DEFAULT_NETWORK_PROXY_URL } from "@/lib/settings/defaults";
 import type { ProbeStatus } from "@/lib/ui/probe-status";
 import { notesTemplateSeed } from "@/lib/vault/note-template";
+import { supportsSidebarBrowser } from "@/lib/web-view/sidebar-browser-url";
 import { AlphaXivAuthCard } from "./general/alphaxiv-auth-card";
+import { CarsiAccessBlock } from "./general/carsi-access-block";
 import { ConnectorSettingsBlock } from "./general/connector-settings-block";
 import { EasyScholarSettingsBlock } from "./general/easy-scholar-settings-block";
 import { FinderIntegrationRow } from "./general/finder-integration-row";
@@ -130,7 +133,7 @@ export function GeneralPane({
 		setInstitutionProxyTesting(true);
 		setInstitutionProxyResult(undefined);
 		try {
-			const result = await commands.institutionProxyProbe();
+			const result = await commands.institutionProxyProbe(null);
 			if (generation !== proxyProbeGeneration.current) return;
 			setInstitutionProxyResult(
 				result.ok && result.data
@@ -258,9 +261,17 @@ export function GeneralPane({
 		>
 			<Select
 				value={settings.institutionProxyType}
-				onValueChange={(institutionProxyType) =>
-					patch({ institutionProxyType, institutionProxyCookie: "" })
-				}
+				onValueChange={(institutionProxyType) => {
+					// Keep the CARSI session map when toggling modes; gateway
+					// cookies are cleared so they never leak into CARSI.
+					const keepCookie =
+						institutionProxyType === "carsi" ||
+						settings.institutionProxyType === "carsi";
+					patch({
+						institutionProxyType,
+						...(keepCookie ? {} : { institutionProxyCookie: "" }),
+					});
+				}}
 			>
 				<SelectTrigger
 					id="institution-proxy-type"
@@ -282,6 +293,9 @@ export function GeneralPane({
 					</SelectItem>
 					<SelectItem value="subdomain" className="text-xs">
 						{t("general.institutionProxy.typeSubdomain")}
+					</SelectItem>
+					<SelectItem value="carsi" className="text-xs">
+						{t("general.institutionProxy.typeCarsi")}
 					</SelectItem>
 				</SelectContent>
 			</Select>
@@ -502,6 +516,17 @@ export function GeneralPane({
 				</SettingsRow>
 			</SettingsGroup>
 
+			{supportsSidebarBrowser() ? (
+				<>
+					<SettingsSectionLabel className="mt-4">
+						{t("general.browser.section")}
+					</SettingsSectionLabel>
+					<SettingsGroup>
+						<SidebarBrowserCookies presentation="settings" />
+					</SettingsGroup>
+				</>
+			) : null}
+
 			<SettingsSectionLabel className="mt-4">
 				{t("general.sections.network")}
 			</SettingsSectionLabel>
@@ -540,7 +565,9 @@ export function GeneralPane({
 					prefixPlaceholder={
 						settings.institutionProxyType === "ezproxy"
 							? "https://webvpn.example.edu/login?url="
-							: "https://webvpn.example.edu"
+							: settings.institutionProxyType === "carsi"
+								? "https://dl.acm.org/action/ssostart"
+								: "https://webvpn.example.edu"
 					}
 					cookiePlaceholder={t("general.institutionProxy.cookiePlaceholder")}
 					cookieLabel={t("general.institutionProxy.cookieLabel")}
@@ -559,7 +586,11 @@ export function GeneralPane({
 					probeStatus={institutionProxyProbeStatus}
 					probeLabel={institutionProxyProbeLabel}
 					probeDetail={institutionProxyProbeDetail}
+					credentialsHidden={settings.institutionProxyType === "carsi"}
 				/>
+				{settings.institutionProxyType === "carsi" ? (
+					<CarsiAccessBlock settings={settings} />
+				) : null}
 			</SettingsGroup>
 			<SettingsSectionLabel className="mt-4">
 				{t("general.sections.integrations")}

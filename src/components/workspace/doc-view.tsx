@@ -578,6 +578,7 @@ export const DocumentContent = memo(function DocumentContent({
 					<PdfViewer
 						source={tab.pdfUrl}
 						sourceBytes={tab.pdfBytes}
+						sourcePdfKey={tab.sourcePdfKey}
 						docId={tab.id}
 						paperAbsPath={
 							tab.notesPath
@@ -620,6 +621,7 @@ export const DocumentContent = memo(function DocumentContent({
 					<PdfViewer
 						source={tab.pdfUrl}
 						sourceBytes={tab.pdfBytes}
+						sourcePdfKey={tab.sourcePdfKey}
 						docId={tab.id}
 						paperAbsPath={
 							tab.notesPath

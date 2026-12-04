@@ -44,13 +44,14 @@ function makePdfTab(path: string, overrides: Partial<DocTab> = {}): DocTab {
 }
 
 describe("refreshPdfTab", () => {
-	it("swaps bytes for matching pdf and translation panes", () => {
+	it("swaps bytes and Ask ownership for matching pdf and translation panes", () => {
 		const oldBytes = new ArrayBuffer(8);
-		const pdf = makePdfTab(PDF_PATH, { pdfBytes: oldBytes });
-		const translation = {
-			...makePdfTab(PDF_PATH, { pdfBytes: oldBytes }),
-			mode: "translation" as const,
-		};
+		const pdf = makePdfTab(PDF_PATH, {
+			pdfBytes: oldBytes,
+			sourcePdfKey: "main",
+			requestedPdfKey: "attachments/a.pdf",
+		});
+		const translation = { ...pdf, mode: "translation" as const };
 		const otherBytes = new ArrayBuffer(8);
 		const other = makePdfTab("/vault/other.pdf", { pdfBytes: otherBytes });
 
@@ -58,8 +59,11 @@ describe("refreshPdfTab", () => {
 		const next = refreshPdfTab([pdf, translation, other], PDF_PATH, fresh);
 
 		expect(next[0]?.pdfBytes).toBe(fresh);
+		expect(next[0]?.sourcePdfKey).toBe("attachments/a.pdf");
+		expect(next[0]?.requestedPdfKey).toBeUndefined();
 		expect(next[0]?.loaded).toBe(true);
 		expect(next[1]?.pdfBytes).toBe(fresh);
+		expect(next[1]?.sourcePdfKey).toBe("attachments/a.pdf");
 		expect(next[2]?.pdfBytes).toBe(otherBytes);
 	});
 

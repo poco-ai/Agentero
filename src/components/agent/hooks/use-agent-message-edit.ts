@@ -134,17 +134,21 @@ export function useAgentMessageEdit({
 		const visualDrafts =
 			original?.kind === "user"
 				? (original.visualAnnotations ?? [])
-						.filter((visual) => visualIds.has(visual.id))
-						.map((visual) => ({
-							...visual,
-							paperPath: visual.paperPath ?? "",
-							rects: [],
-						}))
+						.filter(
+							(visual) => visual.kind === "browser" || visualIds.has(visual.id),
+						)
+						.map((visual) =>
+							visual.kind === "browser"
+								? visual
+								: { ...visual, paperPath: visual.paperPath ?? "", rects: [] },
+						)
 				: [];
 		const visualAsImages =
 			original?.kind === "user"
 				? (original.visualAnnotations ?? [])
-						.filter((item) => !visualIds.has(item.id))
+						.filter(
+							(item) => item.kind !== "browser" && !visualIds.has(item.id),
+						)
 						.map((item) => item.image)
 				: [];
 		const mergedImages = [

@@ -7,6 +7,7 @@ import {
 	Highlighter,
 	ImageIcon,
 	LocateFixed,
+	RotateCw,
 	ScanSearch,
 	TextQuote,
 } from "lucide-react";
@@ -42,17 +43,17 @@ import { joinVaultPath } from "@/lib/vault";
 import {
 	navFromResolvedLink,
 	readWikiEmbed,
-	resolveWikiTarget,
-	splitAnnotationSugar,
 	type WikiEmbedResponse,
 } from "@/lib/wiki";
 import {
+	recoverAnnotationEmbed,
 	wikiEmbedBoundary,
 	wikiEmbedKey,
 	wikiEmbedResponseKind,
 } from "@/lib/wiki/embed";
 import { subscribeWikiEmbedTarget } from "@/lib/wiki/embed-refresh";
 import { useWikiNav } from "@/lib/wiki/nav-context";
+import { subscribeWikiEmbedRetry } from "@/lib/wiki/store";
 import type { WikiSlateNode } from "@/lib/wiki/wikilink-model";
 
 const WikiAttachmentEmbed = lazy(async () => {
@@ -121,54 +122,6 @@ function stateFromResponse(response: WikiEmbedResponse): EmbedLoadState {
 	return kind === "ready"
 		? { kind, response, key: wikiEmbedKey(response.link) }
 		: { kind, response };
-}
-
-/**
- * When Host resolve returns `missing` for a `path@annotId` token (cold-start
- * race, escaped id, or path-like relative mishap), recover via client sugar
- * parse + vault file list so annotation embeds still open.
- */
-function recoverAnnotationEmbed(
-	target: string,
-	files: string[],
-	sourcePath: string,
-): WikiEmbedResponse | null {
-	const sugar = splitAnnotationSugar(target);
-	if (!sugar) return null;
-	const targetPath =
-		resolveWikiTarget(sugar.target, files) ||
-		// same-note form: resolve to the source file when listed
-		(sugar.target === ""
-			? files.find(
-					(f) =>
-						f.replace(/\\/g, "/").toLowerCase() ===
-						sourcePath.replace(/\\/g, "/").toLowerCase(),
-				) || null
-			: null);
-	if (!targetPath && sugar.target !== "") return null;
-	const path =
-		targetPath ||
-		sourcePath
-			.replace(/\\/g, "/")
-			.replace(/^.*\/(?=papers\/|notes\/)/i, "") // best-effort vault-rel
-			.replace(/^\//, "");
-	if (!path) return null;
-	return {
-		link: {
-			occurrence: {
-				source: sourcePath,
-				targetRaw: sugar.target,
-				syntax: "wikilink",
-				embed: true,
-				fragment: { kind: "annotation", id: sugar.id },
-				sourceRange: { start: 0, end: 0 },
-				line: 1,
-			},
-			status: "resolved",
-			targetPath: path,
-		},
-		contentKind: "annotation",
-	};
 }
 
 function loadEmbedState(
@@ -448,6 +401,22 @@ export function WikiEmbedElement({
 		});
 	}, [absoluteTarget, isAnnotationEmbed]);
 
+	// Exactly the states embedCache refuses to retain: a later resolve can win.
+	const retryable =
+		presentation.kind === "error" ||
+		presentation.kind === "missing" ||
+		presentation.kind === "ambiguous";
+	const retryableRef = useRef(retryable);
+	retryableRef.current = retryable;
+	useEffect(
+		() =>
+			subscribeWikiEmbedRetry(
+				() => retryableRef.current,
+				() => setTargetRevision((revision) => revision + 1),
+			),
+		[],
+	);
+
 	return (
 		<PlateElement
 			{...props}
@@ -509,6 +478,21 @@ export function WikiEmbedElement({
 							}}
 						>
 							<LocateFixed className="size-3.5" aria-hidden />
+						</button>
+					) : null}
+					{!hideChromeActions && retryable ? (
+						<button
+							type="button"
+							className={EMBED_HEADER_ACTION_CLASS}
+							aria-label={t("embed.retry")}
+							title={t("embed.retry")}
+							onClick={(event) => {
+								event.preventDefault();
+								event.stopPropagation();
+								setTargetRevision((revision) => revision + 1);
+							}}
+						>
+							<RotateCw className="size-3.5" aria-hidden />
 						</button>
 					) : null}
 					{!hideChromeActions && resolvedLink?.status === "resolved" ? (

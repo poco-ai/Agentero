@@ -336,6 +336,7 @@
 		"depth": "已达到嵌入层级上限，后续内容已隐藏。",
 		"unsupported": "该嵌入类型会保留为 Markdown，但暂不渲染。",
 		"error": "无法加载嵌入内容。",
+		"retry": "重新加载嵌入内容",
 		"openSource": "打开 {{target}}",
 		"locateTarget": "回到引用位置",
 		"annotationPage": "第 {{page}} 页",

@@ -23,7 +23,7 @@ import {
 	stripInlineTokens,
 } from "@/lib/agent/composer-inline-tokens";
 import { decideComposerExternalValueSync } from "@/lib/agent/composer-sync";
-import type { PdfVisualDraft } from "@/lib/agent/visual-context-store";
+import type { VisualDraft } from "@/lib/agent/visual-context-store";
 import { filesFromDataTransfer } from "@/lib/core/file-accept";
 import { isImeKeyboardEvent } from "@/lib/core/ime";
 import { cn } from "@/lib/core/utils";
@@ -78,7 +78,7 @@ export type ComposerInlineInputProps = {
 	autoFocus?: boolean;
 	labelForPath: (path: string) => string;
 	skillLabel: (skillId: string) => string;
-	visualDrafts?: readonly PdfVisualDraft[];
+	visualDrafts?: readonly VisualDraft[];
 	/** Hover a text-annotation reference. `leave` starts the card's close delay. */
 	onSelectionPointer?: (
 		phase: "enter" | "leave",
@@ -494,11 +494,18 @@ export const ComposerInlineInput = forwardRef<
 				);
 				const label = node.querySelector("[data-chip-label]");
 				if (!label) continue;
-				const pageLabel = t("composer.visualAnnotationPage", {
-					page: draft?.page ?? 1,
-				});
+				const pageLabel =
+					draft?.kind === "browser"
+						? t("composer.browserAnnotation")
+						: t("composer.visualAnnotationPage", { page: draft?.page ?? 1 });
 				const snippet = visualReferenceSnippet(draft, pageLabel);
 				if (label.textContent !== snippet) label.textContent = snippet;
+				node.setAttribute(
+					"aria-label",
+					draft?.kind === "browser"
+						? `${snippet} · ${draft.source.url}`
+						: snippet,
+				);
 			}
 		}, [t, visualDrafts]);
 

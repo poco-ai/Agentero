@@ -16,8 +16,10 @@ import { SelectionPluginPackage } from "@embedpdf/plugin-selection";
 import { describe, expect, it } from "vitest";
 import {
 	dedupeAnnotationItems,
+	filterAnnotationItemsForPdf,
 	planAnnotationItemImport,
 	reviveAnnotationDates,
+	stampAnnotationSourcePdfKey,
 } from "@/lib/pdf/highlight/annotation-items";
 
 function link(id: string, pageIndex = 0): AnnotationTransferItem {
@@ -306,5 +308,44 @@ describe("annotation transfer dates", () => {
 			created: "not-a-date" as unknown as Date,
 		});
 		expect(reviveAnnotationDates(invalid).annotation.created).toBeUndefined();
+	});
+});
+
+describe("annotation source PDF scoping", () => {
+	const supp = "attachments/supp.pdf";
+
+	it("imports only text markup created on the opened PDF, keeping legacy on main", () => {
+		const items = [
+			highlight("legacy"),
+			highlight("main", { custom: { sourcePdfKey: "main" } }),
+			highlight("supp", { custom: { sourcePdfKey: supp } }),
+			underline("supp-underline", { custom: { sourcePdfKey: supp } }),
+			link("native-link"),
+		];
+		const ids = (list: AnnotationTransferItem[]) =>
+			list.map((item) => item.annotation.id);
+
+		expect(ids(filterAnnotationItemsForPdf(items, "main"))).toEqual([
+			"legacy",
+			"main",
+			"native-link",
+		]);
+		expect(ids(filterAnnotationItemsForPdf(items, supp))).toEqual([
+			"supp",
+			"supp-underline",
+			"native-link",
+		]);
+	});
+
+	it("stamps missing source keys on exported text markup only", () => {
+		const legacy = highlight("legacy");
+		const keyed = highlight("supp", { custom: { sourcePdfKey: supp } });
+		const stamped = stampAnnotationSourcePdfKey([legacy, keyed], supp);
+
+		expect(stamped[0]?.annotation.custom).toMatchObject({
+			sourcePdfKey: supp,
+		});
+		expect(stamped[1]).toBe(keyed);
+		expect(legacy.annotation.custom).toBeUndefined();
 	});
 });

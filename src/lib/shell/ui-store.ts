@@ -228,11 +228,13 @@ export function setAgentWindowOpen(open: boolean): void {
 	const state = uiStore.getState();
 	if (state.agentWindowOpen === open) return;
 	const controller = layout();
-	const collapsed =
-		open || (sidebarBeforeAgentWindow ?? state.sidebarCollapsed);
-	// Entering hides both rails so the conversation owns the window; leaving
-	// restores the reading arrangement unless the user rearranged the right rail
-	// while inside the Agent window.
+	// The left rail lists the Agent's conversations, so entering opens it by
+	// default and leaving puts the reading arrangement back.
+	const leftCollapsed = open
+		? false
+		: (sidebarBeforeAgentWindow ?? state.sidebarCollapsed);
+	// Entering still hides the right rail so the conversation owns the window;
+	// leaving restores it unless the user rearranged it while inside.
 	const restoreRight =
 		open || rightRailChangedInAgentWindow
 			? undefined
@@ -240,14 +242,14 @@ export function setAgentWindowOpen(open: boolean): void {
 	sidebarBeforeAgentWindow = open ? state.sidebarCollapsed : undefined;
 	uiStore.setState({ agentWindowOpen: open });
 	if (!controller) {
-		uiStore.setState({ sidebarCollapsed: collapsed });
+		uiStore.setState({ sidebarCollapsed: leftCollapsed });
 		rightSidebarBeforeAgentWindow = undefined;
 		rightRailChangedInAgentWindow = false;
 		return;
 	}
 	// Restore the left rail first: its persist step also records the right rail,
 	// and the right rail is put back right below.
-	controller.setLeftCollapsed(collapsed);
+	controller.setLeftCollapsed(leftCollapsed);
 	if (open) {
 		controller.setRightCollapsed(true);
 		// The collapse reports through setRightSidebarOpenState as an Agent
@@ -255,6 +257,19 @@ export function setAgentWindowOpen(open: boolean): void {
 		rightSidebarBeforeAgentWindow = state.rightSidebarOpen;
 		rightRailChangedInAgentWindow = false;
 		return;
+	}
+	// The right-rail setter skips persistence inside the Agent window; record
+	// the arrangement the user left it in now that the window is closing.
+	const rightRailChanged = rightRailChangedInAgentWindow;
+	if (
+		rightRailChanged &&
+		state.layoutMode === "custom" &&
+		!state.immersiveReading
+	) {
+		saveCustomRails({
+			leftCollapsed,
+			rightOpen: readingRightSidebarOpen(),
+		});
 	}
 	rightRailChangedInAgentWindow = false;
 	rightSidebarBeforeAgentWindow = undefined;
@@ -414,9 +429,13 @@ export function setFeaturePoppedOut(
  * closed. Deliberately narrow: user chrome (rail state), live window truth
  * (`agentPanelMounted`, `featurePoppedOut`, `settingsOpen`) and the monotonic
  * `lookupOpenSignal` all outlive a vault switch.
+ *
+ * `keepAgentWindow` is for a switch made from inside the Agent window, where
+ * the window stays open with a fresh greeting instead of falling back to the
+ * reading workspace (see `rebaseAgentWindowForVaultSwitch`).
  */
-export function clearUiVaultState(): void {
-	setAgentWindowOpen(false);
+export function clearUiVaultState(opts?: { keepAgentWindow?: boolean }): void {
+	if (!opts?.keepAgentWindow) setAgentWindowOpen(false);
 	uiStore.setState({
 		skillImportDraft: null,
 		paperSearchDraft: null,

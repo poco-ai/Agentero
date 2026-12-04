@@ -56,6 +56,7 @@ import { useVaultFileEvents } from "@/hooks/use-vault-file-events";
 import { agentDock } from "@/lib/agent/agent-dock-registry";
 import {
 	closeAgentTabOrWindow,
+	splitAgentModePane,
 	toggleAgentWindow,
 } from "@/lib/agent/agent-window";
 import { focusAgentComposer } from "@/lib/agent/composer-focus";
@@ -134,6 +135,7 @@ import {
 	dirtyVaultPaths,
 	reopenClosedTab,
 	splitActivePane,
+	splitActivePaneDown,
 } from "@/lib/workspace/actions";
 import { toggleActiveMarkdownSource } from "@/lib/workspace/markdown-source-toggle";
 import { workspaceStore } from "@/lib/workspace/store";
@@ -182,6 +184,16 @@ function cycleFocusedTab(delta: -1 | 1, browserFocused = false): void {
 	if (cycleFocusedSidebarTab(delta, browserFocused)) return;
 	if (uiStore.getState().agentWindowOpen) agentDock()?.cycleActive(delta);
 	else cycleActiveTab(delta);
+}
+
+/**
+ * ⌘D / ⇧⌘D: Agent mode owns the center, so a split there starts a new
+ * conversation in the new pane; outside it the document dock splits as usual.
+ */
+function splitFocusedPane(direction: "right" | "below"): void {
+	if (splitAgentModePane(direction)) return;
+	if (direction === "right") splitActivePane();
+	else splitActivePaneDown();
 }
 
 /** Title bar wrapper: subscribes to tabs/ui itself so the shell stays still. */
@@ -452,7 +464,8 @@ export default function App() {
 		newSidebarTab,
 		closeTab: closeFocusedTab,
 		reopenTab: reopenClosedTab,
-		splitPane: splitActivePane,
+		splitPane: () => splitFocusedPane("right"),
+		splitPaneDown: () => splitFocusedPane("below"),
 		nextTab: () => cycleFocusedTab(1),
 		prevTab: () => cycleFocusedTab(-1),
 		nextGroupTab: () => {
@@ -514,7 +527,8 @@ export default function App() {
 		onCreateVault: () => void createNewVault(),
 		onRefresh: refreshAll,
 		onToggleSidebar: toggleSidebar,
-		onSplitPane: splitActivePane,
+		onSplitPane: () => splitFocusedPane("right"),
+		onSplitPaneDown: () => splitFocusedPane("below"),
 		onToggleChat: runChatShortcut,
 		onNewSidebarTab: () => {
 			if (!anyModalOverlayOpen) newSidebarTab();

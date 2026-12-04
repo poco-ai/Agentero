@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import type { PromptImage } from "@/lib/agent/api";
 import type { ChatSessionHistoryItem } from "@/lib/agent/chat-state";
 import type { SelectionContext } from "@/lib/agent/selection-store";
-import type { PdfVisualDraft } from "@/lib/agent/visual-context-store";
+import type { VisualDraft } from "@/lib/agent/visual-context-store";
 import type { PresentedFile } from "@/lib/core/bindings";
 import type { PaperMetadata, PaperTreeLabelMode } from "@/lib/paper";
 
@@ -17,8 +17,8 @@ export type QueuedPrompt = {
 	skillIds: string[];
 	/** Selection chips frozen when the user queued the message. */
 	selections: SelectionContext[];
-	/** Visual PDF annotation drafts frozen when the user queued the message. */
-	visualDrafts: PdfVisualDraft[];
+	/** Visual source drafts frozen when the user queued the message. */
+	visualDrafts: VisualDraft[];
 	/** Composer image attachments frozen when the user queued the message. */
 	images?: PromptImage[];
 };

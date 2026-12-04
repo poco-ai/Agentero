@@ -18,7 +18,8 @@ export type LocalActivityKind =
 	| "zoteroMigrate"
 	| "layoutRun"
 	| "nodeInstall"
-	| "agentWarm";
+	| "agentWarm"
+	| "cookieImport";
 
 /**
  * Rows mirrored from Host event streams that are not JobCenter jobs. The

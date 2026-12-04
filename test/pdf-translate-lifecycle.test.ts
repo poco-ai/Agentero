@@ -54,7 +54,7 @@ function record(id: string): PdfTranslateRecord {
 	});
 }
 
-function harness() {
+function harness(sourcePdfKey?: string) {
 	const records = { current: [] as PdfTranslateRecord[] };
 	const protectedIds = { current: new Set<string>() };
 	// biome-ignore lint/correctness/useHookAtTopLevel: React hooks are mocked to exercise callback logic without mounting.
@@ -62,6 +62,7 @@ function harness() {
 		isActive: true,
 		paperAbsPath: "D:/vault/papers/test",
 		paperRelPath: "papers/test",
+		sourcePdfKey,
 		vaultPath: "D:/vault",
 		onOpenSettings: undefined,
 		translatesRef: records,
@@ -342,4 +343,30 @@ it("detaches the previous PDF stream before starting a different mode", () => {
 	expect(run.disposedRef.current).toBe(true);
 	run.commitProviderResult("late result");
 	expect(h.records.current[0].result).not.toBe("late result");
+});
+
+describe("translation source PDF scoping", () => {
+	it("records the PDF the translation was made on", () => {
+		const rec = createTranslateRecord({
+			id: "supp",
+			paperPath: "papers/test",
+			sourcePdfKey: "attachments/supp.pdf",
+			page: 1,
+			rects: [{ x: 0.1, y: 0.2, w: 0.3, h: 0.04 }],
+			result: "translation",
+		});
+		expect(
+			parsePdfTranslateRecord(JSON.parse(JSON.stringify(rec)))?.sourcePdfKey,
+		).toBe("attachments/supp.pdf");
+
+		// Records written before the field existed belong to the main PDF.
+		const { sourcePdfKey: _sourcePdfKey, ...legacy } = rec;
+		expect(parsePdfTranslateRecord(legacy)?.sourcePdfKey).toBeUndefined();
+	});
+
+	it("stamps the opened PDF on a new record", () => {
+		const h = harness("attachments/supp.pdf");
+		h.start();
+		expect(h.records.current[0]?.sourcePdfKey).toBe("attachments/supp.pdf");
+	});
 });

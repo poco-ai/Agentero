@@ -63,6 +63,8 @@ export type UsePdfSelectionTranslateOptions = {
 	paperAbsPath: string | null;
 	/** Vault-relative provenance stamped into the record. */
 	paperRelPath: string | null;
+	/** Paper-relative PDF path; scopes the record to this file. */
+	sourcePdfKey?: string;
 	/** Vault root passed to the Agent run as its cwd. */
 	vaultPath: string | null;
 	/** Viewer prop: open Translate settings from the error card. */
@@ -110,6 +112,7 @@ export function usePdfSelectionTranslate({
 	docId,
 	paperAbsPath,
 	paperRelPath,
+	sourcePdfKey,
 	vaultPath,
 	onOpenSettings,
 	translatesRef,
@@ -303,6 +306,7 @@ export function usePdfSelectionTranslate({
 				...(existing ??
 					createTranslateRecord({
 						paperPath,
+						sourcePdfKey,
 						page: anchor.page,
 						rects: anchor.rects,
 						selectionPages: anchor.selectionPages,
@@ -419,6 +423,7 @@ export function usePdfSelectionTranslate({
 			vaultPath,
 			paperAbsPath,
 			paperRelPath,
+			sourcePdfKey,
 			stopTranslateSession,
 			upsertTranslate,
 			protectedTranslateIdsRef,

@@ -229,6 +229,7 @@ export type UsePdfTextSelectionOptions = {
 	/** Provenance for the published selection (Agent chips / conversation pins). */
 	paperRelPath: string | null;
 	paperAbsPath: string | null;
+	sourcePdfKey?: string;
 	/** Keep toolbar placed while editing a selection note chip. */
 	isCommentDraftActive?: () => boolean;
 	/**
@@ -274,6 +275,7 @@ export function usePdfTextSelection({
 	sideBySide = false,
 	paperRelPath,
 	paperAbsPath,
+	sourcePdfKey,
 	isCommentDraftActive,
 	suppressSelectionMenu,
 }: UsePdfTextSelectionOptions): PdfTextSelection {
@@ -760,6 +762,7 @@ export function usePdfTextSelection({
 					page: anchor.page,
 					rects: anchor.rects,
 					paperAbsPath: paperAbsPath ?? undefined,
+					sourcePdfKey,
 				});
 			})();
 		});
@@ -793,6 +796,7 @@ export function usePdfTextSelection({
 		docId,
 		paperRelPath,
 		paperAbsPath,
+		sourcePdfKey,
 		hostRef,
 		zoomRef,
 		selectionGroup,

@@ -478,6 +478,9 @@ export function startTaskRuntime(): () => void {
 	startJobCenterExecutorListener();
 	startJobTaskProjection();
 	startJobProgressListener();
+	void import("@/lib/web-view/cookie-import-task").then((m) =>
+		m.ensureCookieImportListener(),
+	);
 	// Webview close does not always run the React unmount that owns this
 	// disposer. `pagehide` is the existing window-lifetime signal.
 	const onPageHide = () => abortTaskExecutors();

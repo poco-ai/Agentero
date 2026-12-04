@@ -5,6 +5,8 @@
  * History preview parses this appendix back out (`annotation-snapshot.ts`).
  * Keep the lead sentence and `## Annotation N` sections stable.
  */
+
+import { boundedBrowserText } from "@/lib/agent/browser-reference";
 import {
 	decodeSelectionTokenPayload,
 	decodeVisualTokenPayload,
@@ -13,7 +15,10 @@ import {
 import { selectionAnnotationBody } from "@/lib/agent/selection-prompt";
 import { isVaultSelection } from "@/lib/agent/selection-source-kind";
 import type { SelectionContext } from "@/lib/agent/selection-store";
-import type { PdfVisualDraft } from "@/lib/agent/visual-context-store";
+import type {
+	BrowserVisualDraft,
+	VisualDraft,
+} from "@/lib/agent/visual-context-store";
 
 const REF_TOKEN_RE = /\{\{(sel|vis):([^}]+)\}\}/g;
 
@@ -96,10 +101,10 @@ export function proseWithAnnotationMarkers(text: string): string {
 /** Visual drafts that have a marker, in annotation-number order. */
 export function visualDraftsInAnnotationOrder(
 	refs: readonly AnnotationRef[],
-	drafts: readonly PdfVisualDraft[],
-): PdfVisualDraft[] {
+	drafts: readonly VisualDraft[],
+): VisualDraft[] {
 	const byId = new Map(drafts.map((draft) => [draft.id, draft]));
-	const out: PdfVisualDraft[] = [];
+	const out: VisualDraft[] = [];
 	for (const ref of refs) {
 		if (ref.kind !== "visual") continue;
 		const draft = byId.get(ref.id);
@@ -108,10 +113,50 @@ export function visualDraftsInAnnotationOrder(
 	return out;
 }
 
+/** Unmarked browser captures still carry context; unreferenced PDFs stay unsent. */
+export function visualDraftsForTurn(
+	refs: readonly AnnotationRef[],
+	drafts: readonly VisualDraft[],
+): VisualDraft[] {
+	const ordered = visualDraftsInAnnotationOrder(refs, drafts);
+	const referenced = new Set(ordered.map((draft) => draft.id));
+	return [
+		...ordered,
+		...drafts.filter(
+			(draft) => draft.kind === "browser" && !referenced.has(draft.id),
+		),
+	];
+}
+
+/** Browser fields stay bounded and cannot create new appendix headings. */
+function browserAnnotationBody(draft: BrowserVisualDraft): string {
+	const field = (value: string, limit: number) =>
+		boundedBrowserText(value, limit).replace(/\s+/g, " ");
+	const source = draft.source;
+	const quote = boundedBrowserText(source.text, 12000)
+		.split("\n")
+		.map((line) => `> ${line}`)
+		.join("\n");
+	// Indent continuation lines, including empty ones: page text and user
+	// comments must never be read back as another `## Annotation N` section.
+	const comment = (boundedBrowserText(draft.comment, 2000) || "(no comment)")
+		.split("\n")
+		.join("\n ");
+	return [
+		`Browser annotation — ${field(source.title, 512)}`,
+		`Source URL: ${field(source.url, 2048)}`,
+		`Captured at: ${field(source.capturedAt, 64)}`,
+		`Target: ${source.mode} · ${field(source.selector ?? "", 512) || "region"}`,
+		"Quoted page text:",
+		quote,
+		`User comment: ${comment}`,
+	].join("\n");
+}
+
 /** Appendix placed after the user sentence. Numbers match the inline markers. */
 export function annotationAppendix(
 	refs: readonly AnnotationRef[],
-	draftsById: ReadonlyMap<string, PdfVisualDraft>,
+	draftsById: ReadonlyMap<string, VisualDraft>,
 	hasExtraImages: boolean,
 ): string {
 	const visualNums = refs.flatMap((ref) =>
@@ -135,6 +180,9 @@ export function annotationAppendix(
 				? []
 				: [`## Annotation ${ref.n}\n${selectionAnnotationBody(ref.selection)}`];
 		const draft = draftsById.get(ref.id);
+		if (draft?.kind === "browser") {
+			return [`## Annotation ${ref.n}\n${browserAnnotationBody(draft)}`];
+		}
 		const comment = draft?.comment.trim() || "(no comment)";
 		const lines = [
 			`## Annotation ${ref.n}`,

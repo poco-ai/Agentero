@@ -11,10 +11,17 @@ import {
 	type PublishSelectionInput,
 	pinActiveSelection,
 	publishSelection,
+	type SelectionRecipient,
 } from "@/lib/agent/selection-store";
 
-export function addSelectionToChat(payload: PublishSelectionInput): void {
-	const recipient = chatInputRecipient();
+/**
+ * `recipient` pins the click's chat surface. A crop that finishes after the
+ * user switched Agent tabs must still reach the tab that started the action.
+ */
+export function addSelectionToChat(
+	payload: PublishSelectionInput,
+	recipient: SelectionRecipient = chatInputRecipient(),
+): void {
 	publishSelection(payload);
 	pinActiveSelection(recipient);
 	presentAgentComposer({

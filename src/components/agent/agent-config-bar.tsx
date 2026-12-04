@@ -11,11 +11,6 @@ import {
 	DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { InputGroupButton } from "@/components/ui/input-group";
-import {
-	Tooltip,
-	TooltipContent,
-	TooltipTrigger,
-} from "@/components/ui/tooltip";
 import type {
 	AgentEffortChoice,
 	AgentModeChoice,
@@ -68,29 +63,22 @@ export function ComposerCollaborationSelector({
 	const label = selectedName ?? value ?? t("composer.collaboration.label");
 	return (
 		<DropdownMenu>
-			<Tooltip>
-				<TooltipTrigger asChild>
-					<DropdownMenuTrigger asChild>
-						<InputGroupButton
-							type="button"
-							variant="ghost"
-							size="sm"
-							className="h-7 min-w-0 max-w-[min(14rem,100%)] shrink gap-1 px-1.5 text-sm font-medium text-foreground"
-						>
-							{labelPrefix ? null : icon}
-							<span className="min-w-0 flex-1 truncate">
-								{labelPrefix
-									? `${t("composer.collaboration.label")}: ${label}`
-									: label}
-							</span>
-							<ChevronDown className="size-3 shrink-0 opacity-70" />
-						</InputGroupButton>
-					</DropdownMenuTrigger>
-				</TooltipTrigger>
-				<TooltipContent side="bottom">
-					{t("composer.collaborationTooltip")}
-				</TooltipContent>
-			</Tooltip>
+			<DropdownMenuTrigger asChild>
+				<InputGroupButton
+					type="button"
+					variant="ghost"
+					size="sm"
+					className="h-7 min-w-0 max-w-[min(14rem,100%)] shrink gap-1 px-1.5 text-sm font-medium text-foreground"
+				>
+					{labelPrefix ? null : icon}
+					<span className="min-w-0 flex-1 truncate">
+						{labelPrefix
+							? `${t("composer.collaboration.label")}: ${label}`
+							: label}
+					</span>
+					<ChevronDown className="size-3 shrink-0 opacity-70" />
+				</InputGroupButton>
+			</DropdownMenuTrigger>
 			<DropdownMenuContent align="start" className="min-w-36 p-1.5">
 				{options.map((mode) => (
 					<DropdownMenuItem

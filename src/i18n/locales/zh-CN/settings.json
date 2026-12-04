@@ -121,6 +121,26 @@
 	},
 	"general": {
 		"title": "通用",
+		"browser": {
+			"section": "浏览器",
+			"importLabel": "导入 Cookie",
+			"fromFile": "从文件导入",
+			"importHelp": "如何批量导出 Cookie",
+			"importHelpIntro": "以 Chrome 为例，使用 Cookie-Editor 扩展批量导出：",
+			"importHelpStep1": "在扩展程序商店搜索 Cookie Editor（或输入 ID: <id>{{id}}</id> 精确搜索）并安装。",
+			"importHelpCopyId": "复制扩展 ID",
+			"importHelpCopied": "扩展 ID 已复制",
+			"importHelpCopyFailed": "复制扩展 ID 失败",
+			"importHelpStep2": "打开扩展的「设置」页，全选 Cookie 并导出为 JSON。",
+			"importHelpStep3": "将导出内容保存为 .json 文件，在此点击「从文件导入」。",
+			"persistence": "应用内所有浏览器窗口共享，在本机保存，重启后保留，直到手动清除或过期。",
+			"sites": "已导入 Cookie 的站点",
+			"empty": "暂无站点导入 Cookie",
+			"cookieCount": "{{count}} 个 Cookie",
+			"clearAll": "清除全部 Cookie",
+			"clearDomain": "清除 {{domain}} 的 Cookie",
+			"clearDomainDescription": "仅删除归属于 {{domain}} 的 Cookie 及其本机保存副本，不清除父域名、兄弟域名的独立 Cookie。该域名的 Cookie 可能也供其子域名使用。"
+		},
 		"sections": {
 			"papers": "论文库",
 			"system": "系统",
@@ -202,7 +222,7 @@
 			"login": "打开登录",
 			"loginFailed": "无法打开机构登录页面",
 			"cookieExpired": "机构登录已失效，请重新打开网关登录，成功后会自动保存 Cookie。",
-			"typeLabel": "网关类型",
+			"typeLabel": "访问方式",
 			"typeAuto": "自动检测",
 			"typeEzproxy": "EZProxy（login?url=）",
 			"typeWengine": "WebVPN（wengine 路径式）",
@@ -215,7 +235,8 @@
 			"probeProbing": "检测中…",
 			"probeScope": {
 				"campusPage": "已验证校内页面访问",
-				"pdf": "已验证出版商 PDF 访问（{{bytes}} 字节，{{kind}}）"
+				"pdf": "已验证出版商 PDF 访问（{{bytes}} 字节，{{kind}}）",
+				"session": "机构会话有效（未验证 PDF）"
 			},
 			"presetsLabel": "常见院校",
 			"presets": {
@@ -227,7 +248,18 @@
 				"fudan": "复旦大学",
 				"bjmu": "北京大学医学部",
 				"pku": "北京大学"
-			}
+			},
+			"typeCarsi": "CARSI（出版社单点登录）",
+			"carsiSaved": "已保存会话",
+			"carsiPresets": {
+				"carsiAcm": "ACM Digital Library",
+				"carsiIeee": "IEEE Xplore",
+				"carsiSpringer": "SpringerLink",
+				"carsiElsevier": "ScienceDirect"
+			},
+			"carsiIntro": "CARSI 用学校账号登录出版社。每家出版社各自保存会话，登录过哪家才能下载哪家的 PDF；同一个学校账号，分别登录一次即可。",
+			"carsiNotSaved": "未登录",
+			"carsiRelogin": "重新登录"
 		},
 		"openreviewAuth": {
 			"label": "OpenReview",
@@ -269,6 +301,7 @@
 			"probeProbing": "检测中…",
 			"ranksLabel": "显示等级",
 			"ranksPlaceholder": "选择要显示的等级",
+			"ranksReorderHint": "拖拽已选项调整显示顺序",
 			"ranksReset": "恢复默认",
 			"rankNames": {
 				"if": "IF",
@@ -946,7 +979,17 @@
 				"hint": "部分 ACP Agent 需要 PATH 中的 Node.js 与 npm。可通过系统包管理器安装 LTS 版本，安装完成后重新检测。",
 				"noPackageManager": "未找到受支持的系统包管理器，请前往 nodejs.org 手动安装 Node.js，然后重新检测。",
 				"download": "从 nodejs.org 下载",
-				"success": "Node.js 安装完成，请重试安装 Agent。"
+				"success": "Node.js 安装完成，请重试安装 Agent。",
+				"hints": {
+					"refresh-source": "请先在终端执行 `winget source reset --force` 再重试——软件包列表已过期或指向了损坏的源。",
+					"needs-elevation": "Windows 拒绝了这次安装。请批准 UAC 提示，或以管理员身份运行 Agentero 后重试。",
+					"network": "下载失败。winget 不使用本应用的代理设置，请检查系统代理或网络后重试。",
+					"reboot-required": "另一个安装正在进行，或已完成的安装需要重启。请重启后再试。",
+					"already-installed": "Node.js 已安装，但当前应用看不到它。请重启 Agentero 让它读取新的 PATH，或从 nodejs.org 重新安装。",
+					"timeout": "安装超时。网络较慢或有被忽略的 UAC 提示都会导致超时——请重试，并留意弹出的权限窗口。",
+					"upgrade-package-manager": "本机的 winget 版本过旧，不支持这次安装。请从 Microsoft Store 更新「应用安装程序」后重试。",
+					"installer-failed": "Node.js 安装程序失败，请查看上方提示中的退出码。"
+				}
 			}
 		},
 		"network": {

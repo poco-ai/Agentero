@@ -536,8 +536,9 @@
 	--destructive: oklch(0.577 0.245 27.325);
 	--success: oklch(0.58 0.14 158);
 	--warning: oklch(0.6 0.15 68);
-	--border: oklch(0.905 0.008 260);
-	--input: oklch(0.905 0.008 260);
+	/* Hairlines clear the near-white canvas without becoming ink lines. */
+	--border: oklch(0.87 0.008 260);
+	--input: oklch(0.87 0.008 260);
 	--ring: oklch(0.62 0.02 260);
 	--chart-1: oklch(0.87 0.01 260);
 	--chart-2: oklch(0.556 0.014 260);
@@ -552,10 +553,14 @@
 	--sidebar-primary-foreground: oklch(0.99 0.001 260);
 	--sidebar-accent: oklch(0.935 0.01 260);
 	--sidebar-accent-foreground: oklch(0.25 0.012 260);
-	--sidebar-border: oklch(0.9 0.008 260);
+	--sidebar-border: oklch(0.865 0.008 260);
 	--sidebar-ring: oklch(0.62 0.02 260);
 	--brand: oklch(0.623 0.214 259.815);
 	--highlight: oklch(0.852 0.199 91.936);
+	/* User messages need one material step over the canvas: at muted (0.962)
+	   the bubble dissolves into the near-white page. */
+	--bubble-user-bg: oklch(0.925 0.006 260);
+	--bubble-user-border: oklch(0.87 0.008 260);
 }
 
 .dark {
@@ -596,6 +601,8 @@
 	--sidebar-ring: oklch(0.58 0.02 260);
 	--brand: oklch(0.707 0.165 254.624);
 	--highlight: oklch(0.852 0.199 91.936);
+	--bubble-user-bg: oklch(0.255 0.008 260);
+	--bubble-user-border: oklch(0.98 0.004 260 / 12%);
 	--agentero-shadow-raised:
 		0 1px 2px oklch(0 0 0 / 0.4), 0 2px 6px -1px oklch(0 0 0 / 0.35);
 	--agentero-shadow-overlay:
@@ -837,16 +844,15 @@
 	z-index: 7;
 	box-sizing: border-box;
 	border-radius: 2px;
-	border: 1px solid var(--pdf-mark-frame-edge);
-	background: var(--pdf-mark-frame-fill);
+	border: 1px solid var(--primary);
+	background: color-mix(in srgb, var(--primary) 6%, transparent);
 	pointer-events: none;
 }
 [data-layout-element].is-selected > .pdf-layout-element-frame {
 	opacity: 1;
 	transition: none;
 	border-width: 2px;
-	border-color: var(--pdf-mark-pinned-edge);
-	background: var(--pdf-mark-pinned-fill);
+	border-color: var(--primary);
 }
 .pdf-layout-element-chip {
 	position: absolute;
@@ -855,13 +861,13 @@
 	max-width: min(16rem, 70%);
 	pointer-events: none;
 	border-radius: 0.375rem;
-	border: 1px solid var(--border);
-	background: color-mix(in oklab, var(--background) 95%, transparent);
+	border: 1px solid var(--primary);
+	background: var(--primary);
 	padding: 0.125rem 0.375rem;
 	text-align: left;
 	font-size: var(--text-caption);
 	line-height: 1rem;
-	color: var(--foreground);
+	color: var(--primary-foreground);
 	box-shadow: var(--shadow-raised);
 }
 [data-layout-element].is-hot > .pdf-layout-element-chip,
@@ -916,7 +922,7 @@
 }
 .pdf-layout-sentence-frames > path {
 	fill: none;
-	stroke: var(--pdf-mark-frame-edge);
+	stroke: var(--primary);
 	stroke-linecap: round;
 	vector-effect: non-scaling-stroke;
 }
@@ -934,6 +940,12 @@
  * so it carries the same themed fill as a drag selection. */
 .pdf-layout-sentence-wash.is-held > span {
 	background: var(--pdf-mark-selection-fill);
+}
+.pdf-layout-sentence-wash[data-element-selection].is-on {
+	opacity: 0.06;
+}
+.pdf-layout-sentence-wash[data-element-selection] > span {
+	background: var(--primary);
 }
 .pdf-live-selection-band[data-source-sentence] {
 	transform: none;
@@ -1903,6 +1915,13 @@ body.agentero-dockview-dragging * {
  * changing size. It also measured no benefit for pane resizing (42.0ms vs
  * 42.0ms), which is what `lib/workspace/markdown-resize-freeze.ts` covers
  * instead.
+ *
+ * The rule also caused #1309. It was gated on `:not(:focus-within)`, so
+ * focusing or blurring a note switched every offscreen block between its real
+ * height and the 4rem intrinsic size in one frame. On a 241-block note the
+ * toggle moved `scrollTop` by up to ~2.9k px (browser demo, Chromium), which
+ * read as the note viewport jumping whenever focus changed. Do not bring this
+ * back behind a focus gate: focus/blur must not change block layout.
  */
 
 ::highlight(agentero-context-selection),
@@ -2024,6 +2043,42 @@ body.agentero-dockview-dragging * {
 	transform: scale(0.97);
 }
 
+/* Text-like controls (editable titles) keep only a hint of press feedback. */
+.apple-press.apple-press-soft:active:not(:disabled) {
+	transform: scale(0.99);
+}
+
+.agent-workspace-panel {
+	container: agent-session / inline-size;
+}
+
+/* Keep the inset continuous; the shell rail owns the only resize animation. */
+.agent-workspace-layout {
+	display: grid;
+	grid-template-columns:
+		min(max(0px, calc((100cqw - 56rem) / 2)), max(0px, calc(100cqw - 71.5rem)))
+		min(56rem, 100cqw)
+		minmax(0, 1fr);
+}
+
+.agent-workspace-chat {
+	grid-column: 2;
+	grid-row: 1;
+}
+
+.agent-workspace-status {
+	grid-column: 3;
+	grid-row: 1;
+	justify-self: end;
+	width: clamp(15rem, calc((100cqw - 56rem) / 2 - 0.5rem), 20rem);
+}
+
+@container agent-session (width < 71.5rem) {
+	.agent-workspace-status {
+		display: none;
+	}
+}
+
 .apple-fade-truncate {
 	overflow: hidden;
 	white-space: nowrap;
@@ -2032,7 +2087,8 @@ body.agentero-dockview-dragging * {
 
 @media (prefers-reduced-motion: reduce) {
 	.apple-press,
-	.apple-press:active:not(:disabled) {
+	.apple-press:active:not(:disabled),
+	.apple-press.apple-press-soft:active:not(:disabled) {
 		transition: none;
 		transform: none;
 	}

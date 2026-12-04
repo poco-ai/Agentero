@@ -121,6 +121,27 @@
 	},
 	"general": {
 		"title": "General",
+		"browser": {
+			"section": "Browser",
+			"importLabel": "Import cookies",
+			"fromFile": "From file",
+			"importHelp": "How to bulk-export cookies",
+			"importHelpIntro": "Using Chrome with the Cookie-Editor extension as an example:",
+			"importHelpStep1": "Search \"Cookie Editor\" in the Chrome Web Store (or enter ID: <id>{{id}}</id>) and install it.",
+			"importHelpCopyId": "Copy extension ID",
+			"importHelpCopied": "Extension ID copied",
+			"importHelpCopyFailed": "Could not copy extension ID",
+			"importHelpStep2": "Open the extension's Settings page, select all cookies, and export as JSON.",
+			"importHelpStep3": "Save the exported content as a .json file, then click \"From file\" here to import.",
+			"persistence": "Shared by all in-app browser windows. Saved locally across restarts until cleared or expired.",
+			"sites": "Sites with imported cookies",
+			"empty": "No sites have imported cookies",
+			"cookieCount_one": "{{count}} cookie",
+			"cookieCount_other": "{{count}} cookies",
+			"clearAll": "Clear all cookies",
+			"clearDomain": "Clear cookies for {{domain}}",
+			"clearDomainDescription": "Delete cookies stored for the exact domain {{domain}}, including the saved copy. Parent and sibling domains are not cleared. Cookies belonging to this domain may also be used by its subdomains."
+		},
 		"sections": {
 			"papers": "Paper library",
 			"system": "System",
@@ -202,7 +223,7 @@
 			"login": "Open login",
 			"loginFailed": "Could not open the institution login",
 			"cookieExpired": "Institution login expired. Open the gateway and sign in again; cookies are saved automatically.",
-			"typeLabel": "Gateway type",
+			"typeLabel": "Access type",
 			"typeAuto": "Auto-detect",
 			"typeEzproxy": "EZProxy (login?url=)",
 			"typeWengine": "WebVPN (wengine)",
@@ -215,7 +236,8 @@
 			"probeProbing": "Testing…",
 			"probeScope": {
 				"campusPage": "Campus page access verified",
-				"pdf": "Publisher PDF access verified ({{bytes}} bytes, {{kind}})"
+				"pdf": "Publisher PDF access verified ({{bytes}} bytes, {{kind}})",
+				"session": "Institutional session active (PDF not verified)"
 			},
 			"presetsLabel": "Common institutions",
 			"presets": {
@@ -227,7 +249,18 @@
 				"fudan": "Fudan University",
 				"bjmu": "Peking University Health Science Center",
 				"pku": "Peking University"
-			}
+			},
+			"typeCarsi": "CARSI (publisher SSO)",
+			"carsiSaved": "Session saved",
+			"carsiPresets": {
+				"carsiAcm": "ACM Digital Library",
+				"carsiIeee": "IEEE Xplore",
+				"carsiSpringer": "SpringerLink",
+				"carsiElsevier": "ScienceDirect"
+			},
+			"carsiIntro": "CARSI signs you in to each publisher with your campus account. Every publisher keeps its own session, so sign in once per publisher you download from.",
+			"carsiNotSaved": "Not signed in",
+			"carsiRelogin": "Sign in again"
 		},
 		"openreviewAuth": {
 			"label": "OpenReview",
@@ -269,6 +302,7 @@
 			"probeProbing": "Testing…",
 			"ranksLabel": "Rank tags",
 			"ranksPlaceholder": "Select rank tags to show",
+			"ranksReorderHint": "Drag selected items to reorder",
 			"ranksReset": "Reset to defaults",
 			"rankNames": {
 				"if": "IF",
@@ -946,7 +980,17 @@
 				"hint": "Some ACP Agents need Node.js and npm on PATH. Install the LTS via your system package manager, then re-detect.",
 				"noPackageManager": "No supported package manager found. Install Node.js manually from nodejs.org, then re-detect.",
 				"download": "Download from nodejs.org",
-				"success": "Node.js installed. Retry the Agent install."
+				"success": "Node.js installed. Retry the Agent install.",
+				"hints": {
+					"refresh-source": "Run `winget source reset --force` in a terminal, then retry — the package list is stale or points at a broken source.",
+					"needs-elevation": "Windows blocked the install. Approve the UAC prompt, or run Agentero as administrator and retry.",
+					"network": "The download failed. winget does not use this app's proxy setting, so check the system proxy or network and retry.",
+					"reboot-required": "Another installation is in progress, or a finished one needs a restart. Reboot, then retry.",
+					"already-installed": "Node.js is already installed but this app cannot see it. Restart Agentero so it picks up the new PATH, or reinstall from nodejs.org.",
+					"timeout": "The install did not finish in time. Slow networks and a hidden UAC prompt both cause this — retry and keep the prompt in view.",
+					"upgrade-package-manager": "The installed winget is too old for this install. Update App Installer from the Microsoft Store, then retry.",
+					"installer-failed": "The Node.js installer failed. See the message above for its exit code."
+				}
 			}
 		},
 		"network": {

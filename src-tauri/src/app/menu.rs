@@ -33,7 +33,8 @@ fn menu_shortcut(id: &str) -> Option<(&'static str, &'static str)> {
         "new_sidebar_tab" => ("newSidebarTab", "CmdOrCtrl+T"),
         "close_tab_or_window" => ("closeTab", "CmdOrCtrl+W"),
         "toggle_sidebar" => ("toggleSidebar", "CmdOrCtrl+Alt+S"),
-        "split_pane" => ("splitPane", "CmdOrCtrl+\\"),
+        "split_pane" => ("splitPane", "CmdOrCtrl+D"),
+        "split_pane_down" => ("splitPaneDown", "CmdOrCtrl+Shift+D"),
         "toggle_chat" => ("toggleChat", "CmdOrCtrl+L"),
         "previous_tab" => ("prevTab", "CmdOrCtrl+Alt+ArrowLeft"),
         "next_tab" => ("nextTab", "CmdOrCtrl+Alt+ArrowRight"),
@@ -163,6 +164,7 @@ pub struct MenuLabels {
     pub close: &'static str,
     pub toggle_sidebar: &'static str,
     pub split_pane: &'static str,
+    pub split_pane_down: &'static str,
     pub toggle_chat: &'static str,
     pub previous_tab: &'static str,
     pub next_tab: &'static str,
@@ -186,6 +188,7 @@ const EN: MenuLabels = MenuLabels {
     close: "Close",
     toggle_sidebar: "Toggle Sidebar",
     split_pane: "Split Pane Right",
+    split_pane_down: "Split Pane Down",
     toggle_chat: "Toggle Chat",
     previous_tab: "Previous Tab",
     next_tab: "Next Tab",
@@ -208,6 +211,7 @@ const ZH_CN: MenuLabels = MenuLabels {
     close: "关闭",
     toggle_sidebar: "切换侧边栏",
     split_pane: "向右分栏",
+    split_pane_down: "向下分栏",
     toggle_chat: "切换对话",
     previous_tab: "上一个标签",
     next_tab: "下一个标签",
@@ -267,6 +271,7 @@ pub fn build_menu(
     let close = item("close_tab_or_window", labels.close)?;
     let toggle_sidebar = item("toggle_sidebar", labels.toggle_sidebar)?;
     let split_pane = item("split_pane", labels.split_pane)?;
+    let split_pane_down = item("split_pane_down", labels.split_pane_down)?;
     let toggle_chat = item("toggle_chat", labels.toggle_chat)?;
     let previous_tab = item("previous_tab", labels.previous_tab)?;
     let next_tab = item("next_tab", labels.next_tab)?;
@@ -310,6 +315,7 @@ pub fn build_menu(
     let view_submenu = SubmenuBuilder::new(app, labels.view)
         .item(&toggle_sidebar)
         .item(&split_pane)
+        .item(&split_pane_down)
         .item(&toggle_chat)
         .separator()
         .item(&previous_tab)

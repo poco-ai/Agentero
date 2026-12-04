@@ -28,14 +28,34 @@
 	"library": {
 		"search": "Search papers",
 		"loading": "Loading papers…",
-		"empty": "No papers"
+		"empty": "No papers",
+		"folder": "Folder",
+		"rootFolder": "Library root",
+		"tag": "Tag",
+		"year": "Year",
+		"author": "Author",
+		"readStatus": "Reading status",
+		"read": "Read",
+		"unread": "Unread",
+		"resultCount_one": "{{count}} paper",
+		"resultCount_other": "{{count}} papers",
+		"noMatches": "No papers match your search and filters.",
+		"clearFilters": "Clear filters"
 	},
 	"reader": {
 		"back": "Back to library",
 		"pdf": "PDF",
 		"notes": "Notes",
 		"loadingPdf": "Loading PDF…",
+		"pdfLoading": {
+			"cache": "Checking for a cached PDF…",
+			"remote": "Downloading PDF…",
+			"bridge": "Downloading from desktop…",
+			"render": "Opening the first page…"
+		},
 		"pdfUnavailable": "This paper has no PDF on your computer.",
+		"retryPdf": "Retry",
+		"empty": "Choose a paper",
 		"save": "Save notes",
 		"saving": "Saving…"
 	},

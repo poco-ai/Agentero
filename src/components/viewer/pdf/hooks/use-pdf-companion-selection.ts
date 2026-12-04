@@ -7,10 +7,7 @@ import {
 	useRef,
 	useState,
 } from "react";
-import {
-	createSelectionAskThread,
-	useSelectionAsk,
-} from "@/components/selection/use-selection-ask";
+import { useSelectionAsk } from "@/components/selection/use-selection-ask";
 import { useSelectionTranslation } from "@/components/selection/use-selection-translation";
 import type { PdfHighlights } from "@/components/viewer/pdf/hooks/use-pdf-highlights";
 import { usePdfSelectionActions } from "@/components/viewer/pdf/hooks/use-pdf-selection-actions";
@@ -22,6 +19,7 @@ import type {
 } from "@/components/viewer/pdf/types";
 import { pdfAskContextRequest } from "@/lib/agent/context-request";
 import { createSelectionContext } from "@/lib/agent/selection-store";
+import { createEmptyThread } from "@/lib/pdf/ask/io";
 import {
 	buildPdfAskPrompt,
 	rememberPairedAskTranslation,
@@ -46,6 +44,7 @@ export function usePdfCompanionSelection({
 	itemsByPage,
 	paperRelPath,
 	paperAbsPath,
+	sourcePdfKey,
 	highlights,
 	sentenceSelection = true,
 }: {
@@ -59,6 +58,7 @@ export function usePdfCompanionSelection({
 	itemsByPage: ReadonlyMap<number, readonly LayoutTranslateItem[]>;
 	paperRelPath: string | null;
 	paperAbsPath: string | null;
+	sourcePdfKey?: string;
 	highlights: PdfHighlights;
 	/** Whole-sentence double-click on the translation. Default on. */
 	sentenceSelection?: boolean;
@@ -76,6 +76,7 @@ export function usePdfCompanionSelection({
 		sideBySide: true,
 		paperRelPath,
 		paperAbsPath,
+		sourcePdfKey,
 	});
 	usePdfTranslationSelection({
 		...selection,
@@ -88,6 +89,7 @@ export function usePdfCompanionSelection({
 		itemsByPage,
 		paperRelPath,
 		paperAbsPath,
+		sourcePdfKey,
 		sentenceSelection,
 	});
 	const activeSessionRef = useRef<string | null>(null);
@@ -101,16 +103,23 @@ export function usePdfCompanionSelection({
 	const startFromAnchor = useCallback(
 		(anchor: PdfAskAnchor, paired?: string) => {
 			if (!selectionMenu) return;
-			const thread = createSelectionAskThread(
-				paperRelPath ?? paperAbsPath ?? "PDF",
-				anchor.quote ?? "",
-			);
-			thread.anchor = anchor;
+			const thread = createEmptyThread({
+				paperPath: paperRelPath ?? paperAbsPath ?? "PDF",
+				sourcePdfKey,
+				anchor,
+			});
 			rememberPairedAskTranslation(thread.id, paired ?? "");
 			translation.close();
 			ask.setAsk({ thread, screen: selectionMenu.screen });
 		},
-		[selectionMenu, paperRelPath, paperAbsPath, translation.close, ask.setAsk],
+		[
+			selectionMenu,
+			paperRelPath,
+			paperAbsPath,
+			sourcePdfKey,
+			translation.close,
+			ask.setAsk,
+		],
 	);
 	const actions = usePdfSelectionActions({
 		...selection,
@@ -118,6 +127,7 @@ export function usePdfCompanionSelection({
 		docId,
 		paperRelPath,
 		paperAbsPath,
+		sourcePdfKey,
 		startFromAnchor,
 		translateSelection: () => {},
 	});
@@ -130,6 +140,7 @@ export function usePdfCompanionSelection({
 			page: selectionMenu.anchor.page,
 			rects: selectionMenu.anchor.rects,
 			paperAbsPath: paperAbsPath ?? undefined,
+			sourcePdfKey,
 		});
 		if (!context) return;
 		ask.hideAsk();
@@ -139,6 +150,7 @@ export function usePdfCompanionSelection({
 		selectionMenu,
 		paperRelPath,
 		paperAbsPath,
+		sourcePdfKey,
 		ask.hideAsk,
 		translation.translate,
 		closeSelectionMenu,

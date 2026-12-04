@@ -75,6 +75,7 @@ import {
 	type StreamSlice,
 	ThinkTagParser,
 } from "@/lib/agent/stream-parse";
+import { zenStore } from "@/lib/agent/zen-store";
 import { notifyError, notifyWarning } from "@/lib/core/notify";
 import { isTauri } from "@/lib/core/tauri";
 import {
@@ -488,6 +489,27 @@ export function useAgentSessionRuntime({
 }: UseAgentSessionRuntimeOptions): AgentSessionRuntime {
 	const { store: sessionStore, scopeId } = useAgentSessionScope();
 	const listenerScopeKey = scopeId ?? "rail";
+
+	/**
+	 * Whether this panel's own active session is actually on screen. Every Zen
+	 * slot stays mounted behind its Dockview tab, so a mounted panel is not
+	 * enough: the reply counts as read only in the focused, active slot.
+	 */
+	const isSessionOnScreen = useCallback(
+		(sessionId: string): boolean => {
+			if (activeTabRef.current !== sessionId) return false;
+			if (typeof document !== "undefined" && !document.hasFocus()) {
+				return false;
+			}
+			const slotId = scopeId?.startsWith("zen:")
+				? scopeId.slice("zen:".length)
+				: null;
+			if (!slotId) return true;
+			return zenStore.getState().activeSlotId === slotId;
+		},
+		[activeTabRef, scopeId],
+	);
+
 	const updateSessionLines = useCallback(
 		(sessionId: string, update: (lines: ChatLine[]) => ChatLine[]) => {
 			// Shared store: modal pin + sidebar both observe the same lines.
@@ -909,6 +931,22 @@ export function useAgentSessionRuntime({
 					item.id === ev.sessionId ? { ...item, status: "completed" } : item,
 				),
 			);
+			// A reply finished off screen stays unread: the session rail swaps the
+			// harness mark for a completion dot until the user opens the session.
+			const finished = sessionStore
+				.getState()
+				.sessions.find((item) => item.id === ev.sessionId);
+			if (finished) {
+				const metaKey = sessionMetaKey(
+					finished.agentId,
+					finished.providerSessionId?.trim() || finished.id,
+				);
+				if (isSessionOnScreen(ev.sessionId)) {
+					sessionMetaStore.getState().markSessionSeen(metaKey);
+				} else {
+					sessionMetaStore.getState().noteTurnFinished(metaKey);
+				}
+			}
 			void finalizeVisualTraces(ev.sessionId, {
 				kind: "completed",
 				providerSessionId: ev.providerSessionId,
@@ -928,6 +966,7 @@ export function useAgentSessionRuntime({
 			finalizeAskThreads,
 			finalizeVisualTraces,
 			isChatOwnedSession,
+			isSessionOnScreen,
 			sessionStore,
 			t,
 			thinkParsersRef,

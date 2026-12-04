@@ -33,6 +33,7 @@ import type {
 	SortKey,
 } from "@/components/library/library-row-utils";
 import { PaperTagChip } from "@/components/library/paper-tag-chip";
+import { EasyScholarRanksList } from "@/components/paper/easy-scholar-ranks-list";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
 	ContextMenu,
@@ -64,6 +65,7 @@ import {
 	type CustomProperty,
 	useCustomProperties,
 } from "@/lib/paper/custom-properties-store";
+import type { EasyScholarRankId } from "@/lib/paper/easy-scholar-ranks";
 import type { PaperTag } from "@/lib/paper/tags";
 import type { LibraryColumnPref, LibraryDateFormat } from "@/lib/settings";
 
@@ -88,6 +90,9 @@ type LibraryTableHeaderProps = {
 	/** Publication sync (metadata + Host tag/metrics projection). */
 	canSyncPublication: boolean;
 	onSyncPublication: () => void;
+	/** EasyScholar metrics displayed under the publication column (in order). */
+	easyScholarRanks: readonly EasyScholarRankId[];
+	onEasyScholarRanksChange: (next: EasyScholarRankId[]) => void;
 	/** Tags-column filter popover. */
 	availableTags: PaperTag[];
 	tagFilterSet: Set<string>;
@@ -123,6 +128,8 @@ export const LibraryTableHeader = memo(function LibraryTableHeader({
 	onInputChange,
 	canSyncPublication,
 	onSyncPublication,
+	easyScholarRanks,
+	onEasyScholarRanksChange,
 	availableTags,
 	tagFilterSet,
 	tagFilterActive,
@@ -259,6 +266,26 @@ export const LibraryTableHeader = memo(function LibraryTableHeader({
 												active && "text-foreground",
 											)}
 											onClick={() => onSort(col.key)}
+											onKeyDown={(event) => {
+												if (
+													event.key !== "ContextMenu" &&
+													!(event.shiftKey && event.key === "F10")
+												) {
+													return;
+												}
+												event.preventDefault();
+												const trigger = event.currentTarget;
+												const { left, bottom } =
+													trigger.getBoundingClientRect();
+												trigger.dispatchEvent(
+													new MouseEvent("contextmenu", {
+														bubbles: true,
+														cancelable: true,
+														clientX: left,
+														clientY: bottom,
+													}),
+												);
+											}}
 											aria-label={t("papersLibrary.sortBy", {
 												column: col.key.startsWith("prop:")
 													? meta.labelKey
@@ -551,10 +578,13 @@ export const LibraryTableHeader = memo(function LibraryTableHeader({
 					const label = col.key.startsWith("prop:")
 						? getColumnMeta(col.key).labelKey
 						: t(getColumnMeta(col.key).labelKey);
-					if (col.key === "date") {
+					if (col.key === "date" || col.key === "publication") {
+						const isDate = col.key === "date";
 						return (
 							<ContextMenuSub key={col.key}>
-								<ContextMenuSubTrigger disabled={!canCustomizeColumns}>
+								<ContextMenuSubTrigger
+									disabled={isDate && !canCustomizeColumns}
+								>
 									<span className="flex-1 truncate">{label}</span>
 									{col.visible ? (
 										<Check
@@ -563,7 +593,7 @@ export const LibraryTableHeader = memo(function LibraryTableHeader({
 										/>
 									) : null}
 								</ContextMenuSubTrigger>
-								<ContextMenuSubContent className="w-44">
+								<ContextMenuSubContent className={isDate ? "w-44" : "w-60"}>
 									<ContextMenuCheckboxItem
 										checked={col.visible}
 										disabled={!canCustomizeColumns}
@@ -574,29 +604,42 @@ export const LibraryTableHeader = memo(function LibraryTableHeader({
 									</ContextMenuCheckboxItem>
 									<ContextMenuSeparator />
 									<ContextMenuLabel>
-										{t("papersLibrary.dateFormat.label")}
+										{isDate
+											? t("papersLibrary.dateFormat.label")
+											: t("papersLibrary.venueMetricsTitle")}
 									</ContextMenuLabel>
-									<ContextMenuRadioGroup
-										value={dateFormat}
-										onValueChange={(value) => {
-											if (value === "full" || value === "year") {
-												onDateFormatChange(value);
-											}
-										}}
-									>
-										<ContextMenuRadioItem
-											value="full"
-											onSelect={(e) => e.preventDefault()}
+									{isDate ? (
+										<ContextMenuRadioGroup
+											value={dateFormat}
+											onValueChange={(value) => {
+												if (value === "full" || value === "year") {
+													onDateFormatChange(value);
+												}
+											}}
 										>
-											{t("papersLibrary.dateFormat.full")}
-										</ContextMenuRadioItem>
-										<ContextMenuRadioItem
-											value="year"
-											onSelect={(e) => e.preventDefault()}
-										>
-											{t("papersLibrary.dateFormat.year")}
-										</ContextMenuRadioItem>
-									</ContextMenuRadioGroup>
+											<ContextMenuRadioItem
+												value="full"
+												onSelect={(e) => e.preventDefault()}
+											>
+												{t("papersLibrary.dateFormat.full")}
+											</ContextMenuRadioItem>
+											<ContextMenuRadioItem
+												value="year"
+												onSelect={(e) => e.preventDefault()}
+											>
+												{t("papersLibrary.dateFormat.year")}
+											</ContextMenuRadioItem>
+										</ContextMenuRadioGroup>
+									) : (
+										<div className="pb-0.5">
+											<EasyScholarRanksList
+												ranks={easyScholarRanks}
+												onChange={onEasyScholarRanksChange}
+												maxListHeightClass="max-h-56"
+												inContextMenu
+											/>
+										</div>
+									)}
 								</ContextMenuSubContent>
 							</ContextMenuSub>
 						);

@@ -252,6 +252,7 @@
 		"noMatch": "No papers match your search.",
 		"columnsMenuLabel": "Columns",
 		"showColumn": "Show column",
+		"venueMetricsTitle": "Venue metrics",
 		"dateFormat": {
 			"label": "Date format",
 			"full": "Full date",

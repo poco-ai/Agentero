@@ -1,10 +1,11 @@
-import type {
-	PdfAskAnchor,
-	PdfAskMessage,
-	PdfAskNormalizedRect,
-	PdfAskThread,
-	PdfAskTrigger,
-	PdfAskVisualKind,
+import {
+	MAIN_ASK_PDF_KEY,
+	type PdfAskAnchor,
+	type PdfAskMessage,
+	type PdfAskNormalizedRect,
+	type PdfAskThread,
+	type PdfAskTrigger,
+	type PdfAskVisualKind,
 } from "@/lib/pdf/ask/types";
 import { sanitizeTranslatedRects } from "@/lib/pdf/highlight/translated-geometry";
 import { isRecord, isRect, shorten } from "@/lib/pdf/marks/schema";
@@ -90,12 +91,22 @@ export function parsePdfAskThread(raw: unknown): PdfAskThread | null {
 		kind: "ask",
 		id: raw.id,
 		paperPath: raw.paperPath,
+		...(typeof raw.sourcePdfKey === "string" && raw.sourcePdfKey
+			? { sourcePdfKey: raw.sourcePdfKey }
+			: {}),
 		createdAt: raw.createdAt,
 		updatedAt: raw.updatedAt,
 		status: raw.status,
 		anchor,
 		messages,
 	};
+}
+
+export function askThreadBelongsToPdf(
+	thread: PdfAskThread,
+	sourcePdfKey: string,
+): boolean {
+	return (thread.sourcePdfKey ?? MAIN_ASK_PDF_KEY) === sourcePdfKey;
 }
 
 /** True once the user has sent at least one turn. */

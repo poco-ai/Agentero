@@ -10,6 +10,7 @@ import {
 	selectionSnapshot,
 } from "@/components/agent/sent-annotation-chip";
 import { planAnnotationRefs } from "@/lib/agent/annotation-prompt";
+import { browserSourceLabel } from "@/lib/agent/browser-reference";
 import type { ChatVisualAnnotation } from "@/lib/agent/chat-state";
 import {
 	commandInvocationLabel,
@@ -158,9 +159,14 @@ export function InlineChipText({
 					snapshot={{
 						n: ordinals.get(`visual:${part.id}`) ?? index + 1,
 						kind: "visual",
-						page: visual?.page,
 						comment: visual?.comment,
-						source: visual?.paperPath,
+						...(visual?.kind === "browser"
+							? {
+									browserSource: visual.source,
+									quote: visual.source.text,
+									source: browserSourceLabel(visual.source),
+								}
+							: { page: visual?.page, source: visual?.paperPath }),
 					}}
 					image={visual?.image}
 				/>,

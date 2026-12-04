@@ -136,6 +136,7 @@ import { PdfTranslationViewerInner } from "@/components/viewer/pdf/pdf-translati
 import { renderPdfRegionPromptImage } from "@/components/viewer/pdf/region-crop";
 import type {
 	PageAnnotationComment,
+	PdfDocumentLoadResult,
 	PdfViewerInnerProps,
 	PdfViewerProps,
 	ScreenPoint,
@@ -224,6 +225,7 @@ import {
 	selectionAnchorKey,
 } from "@/lib/pdf/selection";
 import { isSelectionInsertionRegion } from "@/lib/pdf/selection-appearance";
+import { filterMarksForPdf, MAIN_PDF_KEY } from "@/lib/pdf/source-pdf";
 import { resolveSupplementFigureUrl } from "@/lib/pdf/supplement-figure-url";
 import {
 	tintedTranslateRecords,
@@ -246,11 +248,20 @@ export type {
 	PdfViewerProps,
 } from "@/components/viewer/pdf/types";
 
-/** First document load or terminal error. No-op unless a perf trace is on. */
-function PdfReadyMark({ ok }: { ok: boolean }) {
+/** Report a committed load outcome without side effects in the render callback. */
+function PdfReadyMark({
+	ok,
+	message,
+	onDocumentLoad,
+}: {
+	ok: boolean;
+	message?: string;
+	onDocumentLoad?: (result: PdfDocumentLoadResult) => void;
+}) {
 	useEffect(() => {
 		markOnce("pdf_first_page", { anchor: "open", ok });
-	}, [ok]);
+		onDocumentLoad?.(ok ? { ok: true } : { ok: false, message: message ?? "" });
+	}, [ok, message, onDocumentLoad]);
 	return null;
 }
 
@@ -272,6 +283,7 @@ export const PdfViewer = memo(function PdfViewer(props: PdfViewerProps) {
 		engine,
 		isLoading: engineLoading,
 		error: engineError,
+		retry: retryEngine,
 	} = usePdfEngineContext();
 
 	const source = isPdfViewerSource(props.source) ? props.source.trim() : null;
@@ -417,9 +429,15 @@ export const PdfViewer = memo(function PdfViewer(props: PdfViewerProps) {
 		return (
 			<div id="agentero-pdf-host" className={hostClass}>
 				<PdfReadyMark ok={false} />
-				<p className="p-6 text-destructive text-sm">
-					{engineError.message || t("pdf.loadError")}
-				</p>
+				{props.renderLoadError?.({
+					stage: "engine",
+					message: engineError.message,
+					retry: retryEngine,
+				}) ?? (
+					<p className="p-6 text-destructive text-sm">
+						{engineError.message || t("pdf.loadError")}
+					</p>
+				)}
 			</div>
 		);
 	}
@@ -427,7 +445,7 @@ export const PdfViewer = memo(function PdfViewer(props: PdfViewerProps) {
 	if (engineLoading || !engine || !plugins) {
 		return (
 			<div id="agentero-pdf-host" className={hostClass}>
-				<PageSkeleton label={t("pdf.loading")} />
+				{props.loadingFallback ?? <PageSkeleton label={t("pdf.loading")} />}
 			</div>
 		);
 	}
@@ -450,15 +468,25 @@ export const PdfViewer = memo(function PdfViewer(props: PdfViewerProps) {
 							);
 							return (
 								<>
-									<PdfReadyMark ok={false} />
-									<p className="p-6 text-center text-destructive text-sm">
-										{t("pdf.loadError")}
-										{documentState.error ? `: ${documentState.error}` : null}
-									</p>
+									<PdfReadyMark
+										ok={false}
+										message={documentState.error ?? ""}
+										onDocumentLoad={props.onDocumentLoad}
+									/>
+									{props.renderLoadError?.({
+										stage: "document",
+										message: documentState.error ?? "",
+									}) ?? (
+										<p className="p-6 text-center text-destructive text-sm">
+											{t("pdf.loadError")}
+											{documentState.error ? `: ${documentState.error}` : null}
+										</p>
+									)}
 								</>
 							);
 						}
 						if (!isLoaded) {
+							if (props.loadingFallback) return props.loadingFallback;
 							return isLoading ? (
 								<PageSkeleton label={t("pdf.loading")} />
 							) : (
@@ -469,7 +497,7 @@ export const PdfViewer = memo(function PdfViewer(props: PdfViewerProps) {
 						}
 						return (
 							<>
-								<PdfReadyMark ok />
+								<PdfReadyMark ok onDocumentLoad={props.onDocumentLoad} />
 								{props.translationOnly ? (
 									<PdfTranslationViewerInner
 										{...props}
@@ -561,6 +589,7 @@ function PdfViewerInner({
 	rememberReadingPosition = true,
 	sourceBytes = null,
 	paperAbsPath = null,
+	sourcePdfKey,
 	paperRelPath = null,
 	vaultPath = null,
 	pdfCacheBytes = null,
@@ -873,6 +902,7 @@ function PdfViewerInner({
 		docCap,
 		docId,
 		paperAbsPath,
+		sourcePdfKey,
 		vaultPath,
 		paperKey,
 		totalPages,
@@ -901,13 +931,36 @@ function PdfViewerInner({
 		onAsksChangeRef,
 		onVisualTracesChangeRef,
 	});
+	const { askPinAnchors, visibleAskThreads } = usePdfPinAnchors({
+		threads,
+		sourcePdfKey,
+	});
+	/**
+	 * Marks live once per paper folder, but page overlays are per PDF file.
+	 * Keep the full arrays for persistence and the paper-level annotations
+	 * list; paint/pin only what was created on the opened PDF (legacy → main).
+	 */
+	const pdfKey = sourcePdfKey ?? MAIN_PDF_KEY;
+	const visibleTranslates = useMemo(
+		() => filterMarksForPdf(translates, pdfKey),
+		[translates, pdfKey],
+	);
+	const visibleVisualTraces = useMemo(
+		() => filterMarksForPdf(visualTraces, pdfKey),
+		[visualTraces, pdfKey],
+	);
+	// The paper-level store feeds persistence and the annotations list.
+	const visibleAskThreadsRef = useRef(visibleAskThreads);
+	visibleAskThreadsRef.current = visibleAskThreads;
+	const visibleVisualTracesRef = useRef(visibleVisualTraces);
+	visibleVisualTracesRef.current = visibleVisualTraces;
 	// Only pinned results keep a source tint once their card is gone; an
 	// unpinned record is discarded with its card, and any leftover (crashed
 	// session, card that never got placed) would paint a highlight with no
 	// translation behind it.
 	const tintedTranslates = useStableDerived(
-		() => tintedTranslateRecords(translates),
-		translateHighlightsFingerprint(tintedTranslateRecords(translates)),
+		() => tintedTranslateRecords(visibleTranslates),
+		translateHighlightsFingerprint(tintedTranslateRecords(visibleTranslates)),
 	);
 	const translateHighlightsByPage = useStableDerived(
 		() => translateHighlightsByPageOf(tintedTranslates),
@@ -931,10 +984,10 @@ function PdfViewerInner({
 		totalPages,
 		currentPage,
 		paperTitle,
-		translates,
-		threads,
+		translates: visibleTranslates,
+		threads: visibleAskThreads,
 		highlights,
-		visualTraces,
+		visualTraces: visibleVisualTraces,
 	});
 	/**
 	 * Text links per page with native-link overlap excluded. Array identities
@@ -1047,6 +1100,7 @@ function PdfViewerInner({
 		sideBySide: viewMode === "dual" && !translationPane,
 		paperRelPath,
 		paperAbsPath,
+		sourcePdfKey,
 		isCommentDraftActive: () => selectionCommentEngagedRef.current,
 		// A double-click in element selection opens the element action card; the
 		// instant word/line selection of that same gesture must not open a second
@@ -1146,7 +1200,7 @@ function PdfViewerInner({
 		isActive,
 		hostRef,
 		pageTextMapRef,
-		threadsRef,
+		threadsRef: visibleAskThreadsRef,
 		translatesRef,
 		visualTracesRef,
 		onCardOpen: resetChromeForOpenedCard,
@@ -1170,6 +1224,7 @@ function PdfViewerInner({
 		isActive,
 		paperAbsPath,
 		paperRelPath,
+		sourcePdfKey,
 		vaultPath,
 		onOpenSettings,
 		translatesRef,
@@ -1200,6 +1255,7 @@ function PdfViewerInner({
 	} = usePdfAskThreads({
 		paperAbsPath,
 		paperRelPath,
+		sourcePdfKey,
 		vaultPath,
 		captureRegion,
 		threadsRef,
@@ -1477,14 +1533,13 @@ function PdfViewerInner({
 		urlHoverIntent.cancel();
 	}, [docId]);
 
-	const { askPinAnchors } = usePdfPinAnchors({ threads });
-	// Fingerprint computed only when `translates` changes identity: streamed
+	// Fingerprint computed only when `visibleTranslates` changes identity: streamed
 	// chunks replace the array, but hover / page turns re-render the viewer
 	// without touching it, so the eager stringify ran for nothing.
 	const pinnedTranslatesFingerprint = useMemo(
 		() =>
 			JSON.stringify(
-				translates
+				visibleTranslates
 					.filter((record) => record.pinned)
 					.map((record) => [
 						record.id,
@@ -1493,10 +1548,10 @@ function PdfViewerInner({
 						record.quote || record.result || "",
 					]),
 			),
-		[translates],
+		[visibleTranslates],
 	);
 	const pinnedTranslates = useStableDerived(
-		() => translates.filter((record) => record.pinned),
+		() => visibleTranslates.filter((record) => record.pinned),
 		pinnedTranslatesFingerprint,
 	);
 
@@ -1513,7 +1568,7 @@ function PdfViewerInner({
 				highlightAnchors,
 				askPinAnchors,
 				translates: pinnedTranslates,
-				visualTraces,
+				visualTraces: visibleVisualTraces,
 				pageTextMap,
 				paperTitle,
 				commentPins,
@@ -1523,7 +1578,7 @@ function PdfViewerInner({
 			highlightAnchors,
 			askPinAnchors,
 			pinnedTranslates,
-			visualTraces,
+			visibleVisualTraces,
 			pageTextMap,
 			paperTitle,
 			commentPins,
@@ -1536,7 +1591,12 @@ function PdfViewerInner({
 		activeVisualTrace,
 		activeAskAnchor,
 		activeTranslateAnchor,
-	} = usePdfActiveAnchors({ activeCard, threads, translates, visualTraces });
+	} = usePdfActiveAnchors({
+		activeCard,
+		threads: visibleAskThreads,
+		translates: visibleTranslates,
+		visualTraces: visibleVisualTraces,
+	});
 
 	// ---- Layout analysis ----
 	const {
@@ -1689,6 +1749,7 @@ function PdfViewerInner({
 		closeSelectionMenu,
 		paperRelPath,
 		paperAbsPath,
+		sourcePdfKey,
 		sentenceSelection: pdfSentenceHover,
 	});
 
@@ -2002,6 +2063,7 @@ function PdfViewerInner({
 		docId,
 		paperAbsPath,
 		paperRelPath,
+		sourcePdfKey,
 		visualTracesRef,
 		setVisualTraces,
 		upsertVisualTrace,
@@ -2103,7 +2165,7 @@ function PdfViewerInner({
 		handleChangeHighlightColor,
 	} = usePdfMarkActions({
 		activeCardRef,
-		threadsRef,
+		threadsRef: visibleAskThreadsRef,
 		visualTracesRef,
 		upsertThread,
 		openThread,
@@ -2218,6 +2280,7 @@ function PdfViewerInner({
 		translateSelection,
 		paperRelPath,
 		paperAbsPath,
+		sourcePdfKey,
 	});
 
 	const autoTranslatedSelectionRef = useRef<string | null>(null);
@@ -2457,8 +2520,8 @@ function PdfViewerInner({
 		engineRef,
 		docCapRef,
 		highlightsRef,
-		threadsRef,
-		visualTracesRef,
+		visibleAskThreadsRef,
+		visualTracesRef: visibleVisualTracesRef,
 		setThreads,
 		layoutTaskRef,
 		startLayoutAnalysisRef,
@@ -2527,7 +2590,7 @@ function PdfViewerInner({
 			activeAskAnchor,
 			activeTranslateAnchor: translateCardPlaced ? activeTranslateAnchor : null,
 			activeVisualTrace,
-			visualTraces,
+			visualTraces: visibleVisualTraces,
 			focusedLayoutRegion,
 			focusedLayoutFlash,
 			focusedLayoutFlashToken,
@@ -2552,7 +2615,7 @@ function PdfViewerInner({
 			activeAskAnchor,
 			activeTranslateAnchor,
 			activeVisualTrace,
-			visualTraces,
+			visibleVisualTraces,
 			focusedLayoutRegion,
 			focusedLayoutFlash,
 			focusedLayoutFlashToken,
@@ -2681,6 +2744,7 @@ function PdfViewerInner({
 				page: comment.pageIndex + 1,
 				rects: comment.rects,
 				paperAbsPath: paperAbsPath ?? undefined,
+				sourcePdfKey,
 				comment: comment.comment,
 			});
 			if (!selection) return;
@@ -2688,7 +2752,7 @@ function PdfViewerInner({
 			pinSelection({ ...selection, id: `ann-${comment.id}` });
 			presentAgentComposer({ preserveCaret: true });
 		},
-		[handleVisualAddToChatById, paperAbsPath, paperRelPath],
+		[handleVisualAddToChatById, paperAbsPath, paperRelPath, sourcePdfKey],
 	);
 
 	// Page tags stay available in every view, but they must not toggle a hidden
@@ -3281,6 +3345,7 @@ function PdfViewerInner({
 					docCap={docCap}
 					paperRelPath={paperRelPath}
 					paperAbsPath={paperAbsPath}
+					sourcePdfKey={sourcePdfKey}
 					captureRegion={captureRegion}
 					onHighlight={(pages, color, quote, shape, translatedPages) =>
 						createHighlights(pages, color, quote, translatedPages, shape)

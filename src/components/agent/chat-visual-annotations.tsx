@@ -2,6 +2,7 @@ import { ImageIcon, ScanSearch } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { ChatImageGallery } from "@/components/agent/chat-image-gallery";
 import type { PromptImage } from "@/lib/agent/api";
+import { browserSourceLabel } from "@/lib/agent/browser-reference";
 import type { ChatVisualAnnotation } from "@/lib/agent/chat-state";
 
 function promptImageSrc(image: PromptImage): string | null {
@@ -22,12 +23,15 @@ export function ChatVisualAnnotations({
 		<ChatImageGallery
 			className={className}
 			items={annotations.map((annotation, index) => {
-				const pageLabel = t("composer.visualAnnotationPage", {
-					page: annotation.page,
-				});
+				const browser = annotation.kind === "browser";
+				const pageLabel = browser
+					? t("composer.browserAnnotation")
+					: t("composer.visualAnnotationPage", { page: annotation.page });
 				const label =
 					annotation.comment.trim() ||
-					`${t("composer.visualAnnotation")} · ${pageLabel}`;
+					(browser
+						? annotation.source.title || annotation.source.url
+						: `${t("composer.visualAnnotation")} · ${pageLabel}`);
 				return {
 					id: annotation.id,
 					src: promptImageSrc(annotation.image),
@@ -39,10 +43,14 @@ export function ChatVisualAnnotations({
 					title: t("composer.visualAnnotationDetailTitle", {
 						index: index + 1,
 					}),
-					description: `${pageLabel}${annotation.paperPath ? ` · ${annotation.paperPath}` : ""}`,
-					previewAlt: t("composer.visualAnnotationPreviewAlt", {
-						page: annotation.page,
-					}),
+					description: browser
+						? browserSourceLabel(annotation.source)
+						: `${pageLabel}${annotation.paperPath ? ` · ${annotation.paperPath}` : ""}`,
+					previewAlt: browser
+						? t("composer.browserAnnotationPreviewAlt")
+						: t("composer.visualAnnotationPreviewAlt", {
+								page: annotation.page,
+							}),
 					fallback: <ScanSearch className="size-3.5 text-muted-foreground" />,
 					details: (
 						<div className="space-y-1">
@@ -106,6 +114,9 @@ export function formatUserLineForCopy(line: {
 		parts.push(
 			...visuals.map((item, index) => {
 				const comment = item.comment.trim();
+				if (item.kind === "browser") {
+					return `${index + 1}. ${browserSourceLabel(item.source)}${comment ? `\n${comment}` : ""}`;
+				}
 				return comment
 					? `${index + 1}. ${comment}`
 					: `${index + 1}. (p.${item.page})`;

@@ -15,6 +15,7 @@ import {
 } from "@/lib/pdf/highlight/palette";
 import { sanitizeTranslatedRects } from "@/lib/pdf/highlight/translated-geometry";
 import type {
+	HighlightCustom,
 	PdfHighlight,
 	PdfTextMarkupAnnoObject,
 	PdfTextMarkupKind,
@@ -185,6 +186,31 @@ export async function loadAnnotationItems(
 	}
 }
 
+/**
+ * Read annotations from either location without migrating the legacy paper-root
+ * copy. Completion and embed rendering use this; the viewer's import path keeps
+ * `loadAnnotationItems` so the one-time migration still happens there.
+ */
+export async function readAnnotationItems(
+	paperAbsPath: string,
+): Promise<AnnotationTransferItem[]> {
+	if (!paperAbsPath) return [];
+	if (!isTauri()) {
+		return dedupeAnnotationItems(memoryStore.get(paperAbsPath) ?? []);
+	}
+	for (const path of [
+		annotationsPath(paperAbsPath),
+		legacyAnnotationsPath(paperAbsPath),
+	]) {
+		try {
+			return parseAnnotationItems(await readVaultFile(path));
+		} catch {
+			// Missing or unreadable here: try the next location.
+		}
+	}
+	return [];
+}
+
 export async function saveAnnotationItems(
 	paperAbsPath: string,
 	items: AnnotationTransferItem[],
@@ -232,18 +258,6 @@ export function isLiveAnnotation(
 ): boolean {
 	return annotation.commitState !== "deleted";
 }
-
-/** App-specific metadata round-tripped through the annotation `custom` field. */
-export type HighlightCustom = {
-	app?: string;
-	paletteKey?: HighlightColor;
-	quote?: string;
-	/**
-	 * Page-fraction boxes of the translated selection on this annotation's
-	 * page. Absent for a highlight made on the English text layer.
-	 */
-	translatedRects?: PdfHighlight["translatedRects"];
-};
 
 export function highlightColorOf(obj: PdfTextMarkupAnnoObject): HighlightColor {
 	const custom = (obj.custom ?? {}) as HighlightCustom;

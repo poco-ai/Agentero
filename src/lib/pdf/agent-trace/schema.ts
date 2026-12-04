@@ -166,6 +166,9 @@ export function parsePdfVisualSessionTrace(
 		kind: VISUAL_MARK_KIND,
 		id: raw.id,
 		paperPath: raw.paperPath,
+		...(typeof raw.sourcePdfKey === "string" && raw.sourcePdfKey
+			? { sourcePdfKey: raw.sourcePdfKey }
+			: {}),
 		page: Math.max(1, Math.floor(raw.page)),
 		rects: raw.rects as PdfVisualNormalizedRect[],
 		comment: raw.comment,
@@ -198,6 +201,7 @@ export function serializePdfVisualSessionTrace(
 		kind: VISUAL_MARK_KIND,
 		id: trace.id,
 		paperPath: trace.paperPath,
+		...(trace.sourcePdfKey ? { sourcePdfKey: trace.sourcePdfKey } : {}),
 		page: trace.page,
 		rects: trace.rects,
 		comment: trace.comment,

@@ -32,19 +32,18 @@ import {
 } from "@/lib/agent/agent-session-store";
 import {
 	FEATURE_COMPOSER_INPUT_EVENT,
+	type FeatureComposerInput,
 	focusAgentComposer,
 } from "@/lib/agent/composer-focus";
-import {
-	pinSelection,
-	type SelectionContext,
-} from "@/lib/agent/selection-store";
+import { pinSelection } from "@/lib/agent/selection-store";
+import { queueVisualDraftForRecipient } from "@/lib/agent/visual-context-store";
 import { toVaultRelative } from "@/lib/core/path";
 import { isMacOS, isTauri } from "@/lib/core/tauri";
 import { toSafeDisposer } from "@/lib/core/tauri-events";
 import { isLibraryVirtualPath, isTrashVirtualPath } from "@/lib/paper/api";
 import { paperDirFromPath } from "@/lib/paper/detect";
 import { refreshLibrary } from "@/lib/paper/library-store";
-import { listPdfVisualTraces } from "@/lib/pdf/agent-trace/io";
+import { readPdfVisualTraces } from "@/lib/pdf/agent-trace/io";
 import { tracePreview } from "@/lib/pdf/agent-trace/schema";
 import {
 	loadPdfVisualTraceThumbnails,
@@ -185,7 +184,7 @@ function FeatureAnnotations({
 			const [summaries, asks, visuals] = await Promise.all([
 				listPaperAnnotationSummaries(paperAbs),
 				listPdfAskThreads(paperAbs),
-				listPdfVisualTraces(paperAbs),
+				readPdfVisualTraces(paperAbs),
 			]);
 			if (cancelled) return;
 			setDiskSummaries(summaries);
@@ -331,12 +330,15 @@ export function FeatureWindowRoot() {
 		if (!isTauri()) return;
 		return toSafeDisposer(
 			import("@tauri-apps/api/event").then(({ listen }) =>
-				listen<{ selections: SelectionContext[] }>(
+				listen<FeatureComposerInput>(
 					FEATURE_COMPOSER_INPUT_EVENT,
 					({ payload }) => {
 						const sessionId = getAgentSessionState().activeTabId;
+						const recipient = { scopeId: null, sessionId };
 						for (const selection of payload.selections)
-							pinSelection(selection, { scopeId: null, sessionId });
+							pinSelection(selection, recipient);
+						for (const draft of payload.visualDrafts ?? [])
+							queueVisualDraftForRecipient(draft, recipient);
 						focusAgentComposer({ scopeId: null, preserveCaret: true });
 					},
 				),

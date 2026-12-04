@@ -19,7 +19,7 @@ import type {
 } from "@/lib/agent/api";
 import type { ChatLine, ChatSessionHistoryItem } from "@/lib/agent/chat-state";
 import type { SelectionContext } from "@/lib/agent/selection-store";
-import type { PdfVisualDraft } from "@/lib/agent/visual-context-store";
+import type { VisualDraft } from "@/lib/agent/visual-context-store";
 
 export type AgentSessionRecord = ChatSessionHistoryItem & {
 	/** When set, this session is the pin-modal transcript for that mark. */
@@ -52,7 +52,7 @@ export type AgentTurnRequest = {
 	 * Same drafts as composer visual chips — send path already knows how to
 	 * attach images + build the annotation prompt.
 	 */
-	visualDrafts?: PdfVisualDraft[];
+	visualDrafts?: VisualDraft[];
 	/** Optional images if not using visualDrafts. */
 	images?: PromptImage[];
 };
@@ -65,7 +65,7 @@ export type AgentHandoffQueuedPrompt = {
 	contextPaths: string[];
 	skillIds: string[];
 	selections: SelectionContext[];
-	visualDrafts: PdfVisualDraft[];
+	visualDrafts: VisualDraft[];
 	images?: PromptImage[];
 };
 
@@ -87,7 +87,7 @@ export type AgentSessionHandoffSlice = {
 	composerSkillIds: string[];
 	includeSelectedFile: boolean;
 	images: PromptImage[];
-	visualRefs: PdfVisualDraft[];
+	visualRefs: VisualDraft[];
 	queue: AgentHandoffQueuedPrompt[];
 	permissionRequestId: string | null;
 	elicitationRequestId: string | null;

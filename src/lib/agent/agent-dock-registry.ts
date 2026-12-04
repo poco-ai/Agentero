@@ -7,6 +7,12 @@
 export type AgentDockHandle = {
 	/** Close the active conversation tab; false when the dock has no panel. */
 	closeActive: () => boolean;
+	/**
+	 * Split the active conversation's group and open a fresh conversation in
+	 * the new pane (⌘D / ⇧⌘D). Sessions own per-slot state, so a split starts a
+	 * new slot instead of mounting the same conversation twice.
+	 */
+	splitActive: (direction: "right" | "below") => void;
 	cycleActive: (delta: 1 | -1) => void;
 	cycleGroupTab: (delta: 1 | -1) => void;
 };

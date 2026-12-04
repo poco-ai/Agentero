@@ -16,10 +16,8 @@ import {
 	DialogTitle,
 } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/textarea";
-import {
-	type PdfVisualDraft,
-	updateVisualDraftComment,
-} from "@/lib/agent/visual-context-store";
+import { browserSourceLabel } from "@/lib/agent/browser-reference";
+import type { VisualDraft } from "@/lib/agent/visual-context-store";
 import { basenameOf } from "@/lib/core/path";
 import { cn } from "@/lib/core/utils";
 
@@ -149,13 +147,15 @@ export function VisualReferenceCard({
 	onHoverHold,
 	onHoverRelease,
 	onRemove,
+	onUpdateComment,
 }: {
-	draft: PdfVisualDraft;
+	draft: VisualDraft;
 	index: number;
 	anchor: HTMLElement;
 	onHoverHold: () => void;
 	onHoverRelease: () => void;
 	onRemove: (id: string) => void;
+	onUpdateComment: (id: string, comment: string) => void;
 }) {
 	const { t } = useTranslation(["agent", "common"]);
 	const [zoomOpen, setZoomOpenState] = useState(false);
@@ -196,10 +196,16 @@ export function VisualReferenceCard({
 		viewportWidth: window.innerWidth,
 		placeBelow,
 	});
-	const pageLabel = t("composer.visualAnnotationPage", { page: draft.page });
-	const where = draft.paperPath
-		? `${pageLabel} · ${draft.paperPath}`
-		: pageLabel;
+	const pageLabel =
+		draft.kind === "browser"
+			? t("composer.browserAnnotation")
+			: t("composer.visualAnnotationPage", { page: draft.page });
+	const where =
+		draft.kind === "browser"
+			? browserSourceLabel(draft.source)
+			: draft.paperPath
+				? `${pageLabel} · ${draft.paperPath}`
+				: pageLabel;
 	return createPortal(
 		// Hover bridge into the card. The note field and delete button own the actions.
 		// biome-ignore lint/a11y/noStaticElementInteractions: pointer bridge so the card stays open between the reference and its actions
@@ -229,13 +235,16 @@ export function VisualReferenceCard({
 				index={index}
 				where={where}
 				commentLabel={t("composer.visualAnnotationCommentLabel")}
-				previewAlt={t("composer.visualAnnotationPreviewAlt", {
-					page: draft.page,
-				})}
+				previewAlt={
+					draft.kind === "browser"
+						? t("composer.browserAnnotationPreviewAlt")
+						: t("composer.visualAnnotationPreviewAlt", { page: draft.page })
+				}
 				zoomLabel={t("composer.attachedImageOpen")}
 				zoomOpen={zoomOpen}
 				onZoomOpenChange={setZoomOpen}
 				removeLabel={t("common:remove")}
+				onUpdateComment={(comment) => onUpdateComment(draft.id, comment)}
 				onRemove={() => {
 					onRemove(draft.id);
 					onHoverRelease();
@@ -257,8 +266,9 @@ function VisualReferenceCardBody({
 	onZoomOpenChange,
 	removeLabel,
 	onRemove,
+	onUpdateComment,
 }: {
-	draft: PdfVisualDraft;
+	draft: VisualDraft;
 	index: number;
 	where: string;
 	commentLabel: string;
@@ -268,6 +278,7 @@ function VisualReferenceCardBody({
 	onZoomOpenChange: (open: boolean) => void;
 	removeLabel: string;
 	onRemove: () => void;
+	onUpdateComment: (comment: string) => void;
 }) {
 	const [comment, setComment] = useState(draft.comment);
 	const thumb =
@@ -279,7 +290,10 @@ function VisualReferenceCardBody({
 			<span className="text-muted-foreground">{index}.</span>
 			<div className="min-w-0 flex-1">
 				<div className="flex items-center gap-2">
-					<p className="min-w-0 flex-1 truncate text-xs text-muted-foreground">
+					<p
+						className="min-w-0 flex-1 truncate text-xs text-muted-foreground"
+						title={where}
+					>
 						{where}
 					</p>
 					<Button
@@ -304,7 +318,7 @@ function VisualReferenceCardBody({
 						>
 							<img
 								src={thumb}
-								alt=""
+								alt={draft.kind === "browser" ? previewAlt : ""}
 								draggable={false}
 								className="max-h-40 w-full rounded-md border border-border/70 bg-muted/30 object-contain"
 							/>
@@ -340,7 +354,7 @@ function VisualReferenceCardBody({
 					onChange={(event) => {
 						const next = event.target.value.slice(0, MAX_VISUAL_COMMENT_CHARS);
 						setComment(next);
-						updateVisualDraftComment(draft.id, next);
+						onUpdateComment(next);
 					}}
 				/>
 			</div>

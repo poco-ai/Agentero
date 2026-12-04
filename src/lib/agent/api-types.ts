@@ -6,6 +6,36 @@
  * create import cycles through the runtime module.
  */
 
+export type PromptImage = { data: string; mimeType: string };
+
+export type BrowserVisualDraft = {
+	kind: "browser";
+	id: string;
+	comment: string;
+	image: PromptImage;
+	source: {
+		url: string;
+		title: string;
+		capturedAt: string;
+		mode: "element" | "text" | "region";
+		text: string;
+		selector?: string;
+		rect: { x: number; y: number; width: number; height: number };
+		viewport: { width: number; height: number };
+	};
+};
+
+export type ChatVisualAnnotation =
+	| {
+			kind?: "pdf";
+			id: string;
+			page: number;
+			comment: string;
+			image: PromptImage;
+			paperPath?: string;
+	  }
+	| BrowserVisualDraft;
+
 export type CatalogAcpStatus = "missing" | "not-probed" | "ready" | "failed";
 
 export type CatalogEntry = {

@@ -215,7 +215,7 @@ export type AppSettings = {
 	institutionProxyPrefix: string;
 	/** Session cookie for institution proxy requests. */
 	institutionProxyCookie: string;
-	/** Gateway type: "auto" | "ezproxy" | "wengine" | "subdomain". */
+	/** Connection kind: "auto" | "ezproxy" | "wengine" | "subdomain" | "carsi". */
 	institutionProxyType: string;
 	/**
 	 * Host-captured OpenReview verification cookie (masked across IPC). The

@@ -28,6 +28,17 @@ export function toggleAgentWindow(): void {
 }
 
 /**
+ * ⌘D / ⇧⌘D while Agent mode owns the center: split the conversation dock and
+ * open a new session in the new pane. Returns false when Agent mode is closed
+ * so callers fall back to the document split.
+ */
+export function splitAgentModePane(direction: "right" | "below"): boolean {
+	if (!uiStore.getState().agentWindowOpen) return false;
+	agentDock()?.splitActive(direction);
+	return true;
+}
+
+/**
  * ⌘W inside the Agent window: close the active conversation tab. Closing the
  * last tab empties the workspace and exits Agent mode; with no panel active the
  * window closes directly so the shortcut always gets the user out.
@@ -35,4 +46,29 @@ export function toggleAgentWindow(): void {
 export function closeAgentTabOrWindow(): void {
 	if (agentDock()?.closeActive()) return;
 	closeAgentWindow();
+}
+
+/**
+ * Vault switch with Agent mode open (the greeting's vault menu): re-aim the
+ * window instead of leaving it. The old conversations belong to the vault being
+ * released and are cancelled with it, so Agent mode keeps its place with one
+ * fresh greeting that still uses the harness the user had picked. Returns
+ * whether Agent mode stays open, so the vault teardown can skip its usual close.
+ */
+export function rebaseAgentWindowForVaultSwitch(): boolean {
+	if (!uiStore.getState().agentWindowOpen) return false;
+	const { slots, activeSlotId } = zenStore.getState();
+	const active = slots.find((slot) => slot.id === activeSlotId) ?? slots[0];
+	const agent = active?.agent;
+	zenStore.getState().closeAll();
+	zenStore.getState().addSlot(
+		agent?.id || agent?.name
+			? {
+					agentId: agent.id,
+					agentName: agent.name,
+					agentTemplate: agent.template,
+				}
+			: undefined,
+	);
+	return true;
 }

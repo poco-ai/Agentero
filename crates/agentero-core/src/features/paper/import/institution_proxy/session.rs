@@ -6,7 +6,56 @@
 //! every relevant origin instead.
 
 use crate::http;
+use std::sync::Mutex;
 use std::time::Duration;
+
+/// Optional desktop WebView-backed publisher PDF fetcher installed by
+/// `src-tauri`.
+///
+/// Publisher CDNs such as `dl.acm.org` (Cloudflare) and `ieeexplore.ieee.org`
+/// bind CARSI SAML sessions to the Chromium TLS stack and `HttpOnly` cookies
+/// inside the login WebView, rejecting bare `reqwest` requests with HTTP 403 /
+/// 502. When installed, CARSI probes and downloads run inside an offscreen
+/// WebView sharing that exact profile.
+pub type BrowserPdfFetchFuture =
+    std::pin::Pin<Box<dyn std::future::Future<Output = Result<Vec<u8>, String>> + Send>>;
+pub type BrowserPdfFetcher = std::sync::Arc<dyn Fn(String) -> BrowserPdfFetchFuture + Send + Sync>;
+
+static BROWSER_PDF_FETCHER: Mutex<Option<BrowserPdfFetcher>> = Mutex::new(None);
+
+/// Register the desktop host's WebView-backed publisher PDF fetcher.
+pub fn install_browser_pdf_fetcher(fetcher: BrowserPdfFetcher) {
+    if let Ok(mut guard) = BROWSER_PDF_FETCHER.lock() {
+        *guard = Some(fetcher);
+    }
+}
+
+pub(crate) async fn browser_pdf_fetch(url: &str) -> Option<Result<Vec<u8>, String>> {
+    let fetcher = BROWSER_PDF_FETCHER.lock().ok().and_then(|g| g.clone())?;
+    Some((fetcher)(url.to_string()).await)
+}
+
+/// Head-only probe: resolves once the publisher answers with a `%PDF` body.
+///
+/// Verification does not need the whole file, so the host reads only the first
+/// chunk (a ranged GET, cancelled immediately) instead of downloading the PDF.
+pub type BrowserPdfProbeFuture =
+    std::pin::Pin<Box<dyn std::future::Future<Output = Result<usize, String>> + Send>>;
+pub type BrowserPdfProbe = std::sync::Arc<dyn Fn(String) -> BrowserPdfProbeFuture + Send + Sync>;
+
+static BROWSER_PDF_PROBE: Mutex<Option<BrowserPdfProbe>> = Mutex::new(None);
+
+/// Register the desktop host's head-only publisher probe.
+pub fn install_browser_pdf_probe(probe: BrowserPdfProbe) {
+    if let Ok(mut guard) = BROWSER_PDF_PROBE.lock() {
+        *guard = Some(probe);
+    }
+}
+
+pub(crate) async fn browser_pdf_probe(url: &str) -> Option<Result<usize, String>> {
+    let probe = BROWSER_PDF_PROBE.lock().ok().and_then(|g| g.clone())?;
+    Some((probe)(url.to_string()).await)
+}
 
 /// Fetch `url` and return `(body, final_url)`.
 pub(crate) async fn fetch_bytes_checked_with_url(

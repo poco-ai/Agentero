@@ -1,8 +1,10 @@
+#[cfg(any(windows, test))]
+use crate::core::process::windows_shell_path;
 use crate::features::agent::models::AgentDescriptor;
+#[cfg(test)]
+use crate::features::agent::models::AgentTemplate;
 #[cfg(any(windows, test))]
 use crate::features::agent::registry::templates::agent_policy;
-#[cfg(any(windows, test))]
-use crate::{core::process::windows_shell_path, features::agent::models::AgentTemplate};
 use std::{
     collections::HashMap,
     path::{Path, PathBuf},

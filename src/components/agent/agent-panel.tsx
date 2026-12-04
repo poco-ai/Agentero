@@ -1,4 +1,4 @@
-import { FilePlus2, GitFork, PencilLine } from "lucide-react";
+import { FilePlus2, GitFork, PanelRight, PencilLine } from "lucide-react";
 import type {
 	KeyboardEvent as ReactKeyboardEvent,
 	PointerEvent as ReactPointerEvent,
@@ -21,14 +21,18 @@ import { AgentSessionHeader } from "@/components/agent/agent-session-header";
 import { AgentSwitcher } from "@/components/agent/agent-switcher";
 import { ChatTranscript } from "@/components/agent/chat-transcript";
 import { ComposerModelSelector } from "@/components/agent/composer/composer-model-selector";
-import { ComposerRolePicker } from "@/components/agent/composer/composer-role-picker";
 import { useAgentPanelActions } from "@/components/agent/hooks/use-agent-panel-actions";
 import { MessageSelectionBar } from "@/components/agent/message-selection-bar";
 import { PiProjectTrustNotice } from "@/components/agent/pi-project-trust-notice";
 import { SaveToNoteDialog } from "@/components/agent/save-to-note-dialog";
-import { SessionTelemetryPopover } from "@/components/agent/session-telemetry-popover";
 import type { AgentPanelProps } from "@/components/agent/types";
 import { useAgentPanel } from "@/components/agent/use-agent-panel";
+import { AgentWorkStatusPanel } from "@/components/agent/work-status/agent-work-status-panel";
+import { useWideWorkStatusPanel } from "@/components/agent/work-status/use-work-status-visibility";
+import {
+	useWorkStatusCardHidden,
+	workStatusPrefsStore,
+} from "@/components/agent/work-status/work-status-prefs";
 import { ZenWelcome } from "@/components/agent/zen/zen-welcome";
 import { PaneHeader } from "@/components/shell/pane-header";
 import {
@@ -36,7 +40,6 @@ import {
 	TooltipContent,
 	TooltipTrigger,
 } from "@/components/ui/tooltip";
-import { useAgentRolesStore } from "@/lib/agent/agent-roles";
 import {
 	useActiveChatLines,
 	useAgentSessionStore,
@@ -64,14 +67,18 @@ const TRANSCRIPT_MIN_HEIGHT_PX = 160;
 // bails out on unrelated panel re-renders (streaming phase flips, typing).
 const AgentConfigBarMemo = memo(AgentConfigBar);
 
+function toggleWorkStatusCard() {
+	const prefs = workStatusPrefsStore.getState();
+	if (prefs.cardHidden) prefs.showCard();
+	else prefs.hideCard();
+}
+
 /** Isolated header subscriber so AgentPanel itself never re-renders on stream line flushes. */
 const AgentWorkspaceHeaderSlot = memo(function AgentWorkspaceHeaderSlot({
 	activeTabId,
 	agentId,
 	agentName,
 	agentTemplate,
-	liveUsage,
-	running,
 	compact,
 	onRename,
 	onFork,
@@ -83,13 +90,13 @@ const AgentWorkspaceHeaderSlot = memo(function AgentWorkspaceHeaderSlot({
 	onDelete,
 	onOpenChildSession,
 	onReturnToParent,
+	workStatusHidden,
+	onToggleWorkStatus,
 }: {
 	activeTabId: string;
 	agentId: string | null;
 	agentName: string;
 	agentTemplate: AgentTemplate | null;
-	liveUsage: { used: number; size: number } | null;
-	running: boolean;
 	compact?: boolean;
 	onRename: (title: string) => void;
 	onFork: () => void;
@@ -101,6 +108,8 @@ const AgentWorkspaceHeaderSlot = memo(function AgentWorkspaceHeaderSlot({
 	onDelete: () => void;
 	onOpenChildSession: (childSessionId: string, label: string) => void;
 	onReturnToParent: (parentSessionId: string) => void;
+	workStatusHidden?: boolean;
+	onToggleWorkStatus?: () => void;
 }) {
 	const lines = useActiveChatLines();
 	const title = useAgentSessionStore(
@@ -121,8 +130,6 @@ const AgentWorkspaceHeaderSlot = memo(function AgentWorkspaceHeaderSlot({
 			providerSessionId={providerSessionId}
 			title={title}
 			lines={lines}
-			liveUsage={liveUsage}
-			running={running}
 			compact={compact}
 			onRename={activeTabId !== "draft" ? onRename : undefined}
 			onFork={onFork}
@@ -134,6 +141,8 @@ const AgentWorkspaceHeaderSlot = memo(function AgentWorkspaceHeaderSlot({
 			onDelete={activeTabId !== "draft" ? onDelete : undefined}
 			onOpenChildSession={onOpenChildSession}
 			onReturnToParent={onReturnToParent}
+			workStatusHidden={workStatusHidden}
+			onToggleWorkStatus={onToggleWorkStatus}
 		/>
 	);
 });
@@ -399,6 +408,7 @@ export const AgentPanel = memo(function AgentPanel({
 		mentionChipPaths,
 		visualDrafts,
 		removeVisualDraft,
+		updateVisualDraftComment,
 		directoryPathSet,
 		paperPathSet,
 		labelForPath,
@@ -481,12 +491,6 @@ export const AgentPanel = memo(function AgentPanel({
 
 	const selectionModeActive = useMessageSelectionStore(
 		(s) => s.scopeKey === actions.selectionScopeKey,
-	);
-	const activeRoleId = useAgentRolesStore(
-		(s) =>
-			s.activeRoleBySession[activeTabId || "draft"] ??
-			s.activeRoleBySession.draft ??
-			null,
 	);
 
 	// Questionnaire and free-text composer are mutually exclusive.
@@ -603,19 +607,6 @@ export const AgentPanel = memo(function AgentPanel({
 
 	const workspaceFooterStart = workspace ? (
 		<div className="flex min-w-0 items-center gap-1">
-			<ComposerRolePicker
-				options={welcomeOptions}
-				selectedAgent={selected}
-				activeRoleId={activeRoleId}
-				disabled={agentSwitchDisabled}
-				onSelectAgent={(opt) =>
-					void latestSelectAgentRef.current(opt, { preserveConversation: true })
-				}
-				onSelectRole={(role, resolved) =>
-					void actions.handleSelectRole(role, resolved)
-				}
-				onOpenAgentSettings={handleOpenAgentSettings}
-			/>
 			<ComposerCollaborationSelector
 				options={collaborationOptions}
 				value={collaborationModeId}
@@ -625,21 +616,36 @@ export const AgentPanel = memo(function AgentPanel({
 				icon={<PencilLine className="size-3.5 shrink-0" aria-hidden />}
 			/>
 		</div>
-	) : (
-		<ComposerRolePicker
-			options={welcomeOptions}
-			selectedAgent={selected}
-			activeRoleId={activeRoleId}
-			disabled={agentSwitchDisabled}
-			onSelectAgent={(opt) =>
-				void latestSelectAgentRef.current(opt, { preserveConversation: true })
-			}
-			onSelectRole={(role, resolved) =>
-				void actions.handleSelectRole(role, resolved)
-			}
-			onOpenAgentSettings={handleOpenAgentSettings}
-		/>
+	) : null;
+	// Durable provider id keys the telemetry index the work-status rail reads.
+	const providerSessionId = useAgentSessionStore(
+		useCallback(
+			(state) =>
+				state.sessions.find((item) => item.id === activeTabId)
+					?.providerSessionId ?? null,
+			[activeTabId],
+		),
 	);
+	const workStatusEnabled = Boolean(wide || workspace);
+	const { sectionRef: workStatusSectionRef, visible: workStatusVisible } =
+		useWideWorkStatusPanel(workStatusEnabled, Boolean(workspace));
+	const workStatusCardHidden = useWorkStatusCardHidden();
+	const showWorkStatusRestore = workStatusVisible && workStatusCardHidden;
+	const workStatusPanel =
+		workStatusVisible && !workStatusCardHidden ? (
+			<AgentWorkStatusPanel
+				agentId={selectedAgentId}
+				sessionId={activeTabId === "draft" ? null : activeTabId}
+				providerSessionId={providerSessionId}
+				modelName={selectedModelName}
+				vaultPath={vaultPath}
+				liveUsage={activeUsage ?? null}
+				running={activeTabIsRunning}
+				onOpenChildSession={actions.handleOpenChildSession}
+				className={workspace ? "w-full min-w-0 pt-11" : undefined}
+			/>
+		) : null;
+
 	const workspaceFooterEnd = workspace ? (
 		<div className="flex min-w-0 shrink items-center gap-1">
 			<ComposerFastToggle
@@ -667,18 +673,25 @@ export const AgentPanel = memo(function AgentPanel({
 
 	return (
 		<section
+			ref={workStatusSectionRef}
 			data-agent-panel
 			className={cn(
 				"relative flex h-full min-h-0 select-none flex-col bg-sidebar",
+				workspace && "agent-workspace-panel",
 				className,
 			)}
 			aria-label={title}
 		>
-			<div className="flex min-h-0 min-w-0 flex-1 justify-center">
+			<div
+				className={cn(
+					"min-h-0 min-w-0 flex-1",
+					workspace ? "agent-workspace-layout" : "flex justify-center gap-2",
+				)}
+			>
 				<div
 					className={cn(
-						"relative flex h-full min-h-0 w-full flex-col",
-						workspace && "max-w-[min(56rem,calc(100%_-_4rem))]",
+						"relative flex h-full min-h-0 w-full min-w-0 flex-col",
+						workspace && "agent-workspace-chat",
 					)}
 				>
 					{workspace ? (
@@ -687,8 +700,6 @@ export const AgentPanel = memo(function AgentPanel({
 							agentId={selectedAgentId}
 							agentName={selected?.name ?? t("defaultName")}
 							agentTemplate={selected?.template ?? null}
-							liveUsage={activeUsage}
-							running={activeTabIsRunning}
 							onRename={actions.handleRenameSession}
 							onFork={() => void actions.handleForkSession()}
 							onCopyMarkdown={actions.handleCopySessionMarkdown}
@@ -699,19 +710,35 @@ export const AgentPanel = memo(function AgentPanel({
 							onDelete={() => void actions.handleDeleteActiveSession()}
 							onOpenChildSession={actions.handleOpenChildSession}
 							onReturnToParent={actions.handleReturnToParent}
+							workStatusHidden={workStatusCardHidden}
+							onToggleWorkStatus={
+								workStatusVisible ? toggleWorkStatusCard : undefined
+							}
 						/>
 					) : (
 						<>
 							<PaneHeader
 								trailing={
 									<div className="flex items-center gap-0.5">
-										<SessionTelemetryPopover
-											agentId={selectedAgentId}
-											sessionId={activeTabId === "draft" ? null : activeTabId}
-											liveUsage={activeUsage}
-											running={activeTabIsRunning}
-											compact
-										/>
+										{showWorkStatusRestore ? (
+											<Tooltip>
+												<TooltipTrigger asChild>
+													<button
+														type="button"
+														aria-label={t("workStatus.show")}
+														onClick={() =>
+															workStatusPrefsStore.getState().showCard()
+														}
+														className="apple-press flex size-7 items-center justify-center rounded-lg text-muted-foreground outline-none hover:bg-foreground/[0.06] hover:text-foreground focus-visible:ring-1 focus-visible:ring-ring"
+													>
+														<PanelRight className="size-3.5" />
+													</button>
+												</TooltipTrigger>
+												<TooltipContent side="bottom" className="text-xs">
+													{t("workStatus.show")}
+												</TooltipContent>
+											</Tooltip>
+										) : null}
 										{activeTabId !== "draft" ? (
 											<>
 												<Tooltip>
@@ -940,6 +967,7 @@ export const AgentPanel = memo(function AgentPanel({
 									mentionChipPaths={mentionChipPaths}
 									visualDrafts={visualDrafts}
 									onRemoveVisualDraft={removeVisualDraft}
+									onUpdateVisualDraftComment={updateVisualDraftComment}
 									directoryPathSet={directoryPathSet}
 									paperPathSet={paperPathSet}
 									labelForPath={labelForPath}
@@ -969,7 +997,6 @@ export const AgentPanel = memo(function AgentPanel({
 									slashActiveIndex={slashActiveIndex}
 									onAttachSlashCommand={attachSlashCommand}
 									onSlashActiveIndexChange={setSlashActiveIndex}
-									activeUsage={activeUsage}
 									composerInputRef={composerInputRef}
 									onCancelRun={() => void cancelCurrentRun()}
 								/>
@@ -977,6 +1004,13 @@ export const AgentPanel = memo(function AgentPanel({
 						) : null}
 					</div>
 				</div>
+				{workspace ? (
+					<div className="agent-workspace-status flex min-w-0 justify-end">
+						{workStatusPanel}
+					</div>
+				) : (
+					workStatusPanel
+				)}
 			</div>
 
 			<AgentPermissionDialog

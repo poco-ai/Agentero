@@ -82,10 +82,14 @@ import {
 	buildSlashOptions,
 } from "@/lib/agent/slash-commands";
 import {
+	claimVisualDraftsForRecipient,
 	forgetVisualInsertRequests,
-	type PdfVisualDraft,
 	pendingVisualInsertIds,
-	removeVisualDraft,
+	removeVisualDraft as removeDraft,
+	updateVisualDraftComment as updateDraftComment,
+	type VisualDraft,
+	visualDraftSessionKey,
+	visualDraftsForSession,
 } from "@/lib/agent/visual-context-store";
 import {
 	planVisualMarkerSync,
@@ -150,7 +154,9 @@ export type AgentComposer = {
 	setSlashActiveIndex: Dispatch<SetStateAction<number>>;
 	currentFileLabel: string;
 	mentionChipPaths: string[];
-	visualDrafts: PdfVisualDraft[];
+	visualDrafts: VisualDraft[];
+	removeVisualDraft: (id: string) => void;
+	updateVisualDraftComment: (id: string, comment: string) => void;
 	removeContextPath: (path: string) => void;
 	selectedSkills: AgentSkill[];
 	plazaMentionEntries: PlazaMentionEntry[];
@@ -178,7 +184,7 @@ export type AgentComposer = {
 	composerInputRef: RefObject<ComposerInlineInputHandle | null>;
 };
 
-const EMPTY_VISUAL_DRAFTS: PdfVisualDraft[] = [];
+const EMPTY_VISUAL_DRAFTS: VisualDraft[] = [];
 
 export function useAgentComposer({
 	refs: {
@@ -218,8 +224,6 @@ export function useAgentComposer({
 	cancelCurrentRun,
 }: UseAgentComposerOptions): AgentComposer {
 	const { scopeId } = useAgentSessionScope();
-	// PDF visual drafts follow the rail composer only.
-	const railScope = scopeId === null;
 	/** Pinned selections / Add to chat / seeds go to the visible chat surface. */
 	const inputTarget = useChatInputTarget();
 	const [composerMenuDismissed, setComposerMenuDismissed] = useState(false);
@@ -335,27 +339,73 @@ export function useAgentComposer({
 		setComposerText,
 	]);
 
-	const railVisualDrafts = useVisualContextStore((s) => s.drafts);
-	const visualDrafts = railScope ? railVisualDrafts : EMPTY_VISUAL_DRAFTS;
+	const scopeKey = composerScopeKey(vaultPath, selectedAgentId, scopeId);
+	const sessionKey = visualDraftSessionKey(scopeKey, sessionId);
+	const visualDrafts = useVisualContextStore((s) =>
+		scopeKey === null && scopeId !== null
+			? EMPTY_VISUAL_DRAFTS
+			: (s.buckets.get(sessionKey) ?? EMPTY_VISUAL_DRAFTS),
+	);
+	const pendingDrafts = useVisualContextStore((s) => s.pendingDrafts);
+	useEffect(() => {
+		const identity = composerIdentity();
+		// Wait for a real vault/agent key and the text identity to finish switching.
+		if (
+			pendingDrafts.size === 0 ||
+			!scopeKey ||
+			identity.scopeKey !== scopeKey ||
+			identity.sessionId !== sessionId
+		)
+			return;
+		claimVisualDraftsForRecipient({ scopeId, sessionId }, sessionKey);
+	}, [
+		composerIdentity,
+		pendingDrafts,
+		scopeId,
+		scopeKey,
+		sessionId,
+		sessionKey,
+	]);
+
+	// Bind card actions to the bucket being displayed, not a global active key.
+	const removeVisualDraft = useCallback(
+		(id: string) => removeDraft(id, sessionKey),
+		[sessionKey],
+	);
+	const updateVisualDraftComment = useCallback(
+		(id: string, comment: string) => {
+			updateDraftComment(id, comment, sessionKey);
+		},
+		[sessionKey],
+	);
 	const visualSyncRef = useRef<VisualMarkerBaseline | null>(null);
 	// Keep this session's visual drafts and inline markers in step.
 	// Switching sessions shows that session's own bucket; it does not delete
-	// or rewrite another session's unsent block. An explicit add inserts into
-	// the composer that is open.
+	// or rewrite another session's unsent block. Explicit adds belong only to
+	// the recipient that claimed them.
 	useEffect(() => {
-		if (!railScope) return;
 		const liveIdentity = composerIdentity();
 		const liveText = snapshotComposer().text;
 		if (
 			liveText !== composerText ||
 			liveIdentity.sessionId !== sessionId ||
-			liveIdentity.scopeKey !==
-				composerScopeKey(vaultPath, selectedAgentId, scopeId)
+			liveIdentity.scopeKey !== scopeKey
 		) {
 			return;
 		}
-		const identity = `${liveIdentity.scopeKey ?? ""}\n${liveIdentity.sessionId}`;
+		const identity = visualDraftSessionKey(
+			liveIdentity.scopeKey,
+			liveIdentity.sessionId,
+		);
 		const textIds = extractVisualIds(composerText);
+		// Claiming or rebinding may have changed the bucket since this render.
+		// Wait for its subscription before reconciling markers/pending requests.
+		const liveDrafts = visualDraftsForSession(identity);
+		if (
+			liveDrafts !== visualDrafts &&
+			(liveDrafts.length > 0 || visualDrafts.length > 0)
+		)
+			return;
 		const storeIds = visualDrafts.map((draft) => draft.id);
 		const requestedIds = pendingVisualInsertIds(identity).filter((id) =>
 			storeIds.includes(id),
@@ -369,7 +419,7 @@ export function useAgentComposer({
 		});
 		visualSyncRef.current = { identity, textIds, storeIds };
 
-		for (const id of plan.removeDraftIds) removeVisualDraft(id);
+		for (const id of plan.removeDraftIds) removeDraft(id, identity);
 
 		if (plan.insertDraftIds.length > 0) {
 			const caret = composerInputRef.current?.getCaretOffset() ?? null;
@@ -408,13 +458,10 @@ export function useAgentComposer({
 	}, [
 		composerIdentity,
 		composerText,
-		railScope,
-		scopeId,
-		selectedAgentId,
+		scopeKey,
 		sessionId,
 		setComposerText,
 		snapshotComposer,
-		vaultPath,
 		visualDrafts,
 	]);
 
@@ -1047,6 +1094,8 @@ export function useAgentComposer({
 		currentFileLabel,
 		mentionChipPaths,
 		visualDrafts,
+		removeVisualDraft,
+		updateVisualDraftComment,
 		removeContextPath,
 		selectedSkills,
 		plazaMentionEntries,

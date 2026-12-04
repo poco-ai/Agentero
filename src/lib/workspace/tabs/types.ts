@@ -43,6 +43,10 @@ export type DocTab = {
 	pdfUrl: string | null;
 	/** Local PDF bytes fed straight to the engine (avoids fragile `blob:` fetch). */
 	pdfBytes: ArrayBuffer | null;
+	/** Paper-scoped identity of the displayed PDF for Ask marks. */
+	sourcePdfKey?: string;
+	/** Key to use when a disk refresh replaces a fallback with the requested PDF. */
+	requestedPdfKey?: string;
 	htmlUrl: string | null;
 	/**
 	 * Absolute `webpage.html` offline snapshot beside the paper's NOTES.md.
@@ -127,6 +131,8 @@ export type TabResources = {
 	paperMeta: PaperMetadata | null;
 	pdfUrl: string | null;
 	pdfBytes?: ArrayBuffer | null;
+	sourcePdfKey?: string;
+	requestedPdfKey?: string;
 	htmlUrl: string | null;
 	/** Offline webpage snapshot (`<paperDir>/webpage.html`), when one exists. */
 	htmlArchivePath?: string | null;
