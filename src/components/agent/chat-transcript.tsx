@@ -1263,7 +1263,12 @@ function TranscriptBody({
 							data-toc-row={index}
 							key={transcriptLineKey(line, activeTabId)}
 							messageId={transcriptLineKey(line, activeTabId)}
-							className="[content-visibility:visible]"
+							className={
+								editingLineId === line.id ||
+								(line.kind === "agent" && line.streaming)
+									? "[content-visibility:visible] [contain:layout_style]"
+									: "[contain:layout_style]"
+							}
 						>
 							{renderRow(line)}
 						</MessageScrollerItem>
@@ -1292,7 +1297,7 @@ function TranscriptBody({
 						// pb-8 replaces the flex gap-8 spacing (absolute rows have no gap).
 						<div
 							key={virtualRow.key}
-							className="absolute top-0 left-0 w-full pb-6"
+							className="absolute top-0 left-0 w-full pb-6 [contain:layout_style]"
 							style={{ transform: `translateY(${virtualRow.start}px)` }}
 							ref={rowVirtualizer.measureElement}
 							data-index={virtualRow.index}
