@@ -474,7 +474,10 @@ export type AgentHistory = {
 	 * or a turn is in flight) so callers can retry instead of dropping the
 	 * request.
 	 */
-	openHistorySession: (item: ChatSessionHistoryItem) => boolean;
+	openHistorySession: (
+		item: ChatSessionHistoryItem,
+		onLoadFailed?: (item: ChatSessionHistoryItem, error: unknown) => void,
+	) => boolean;
 	removeHistorySession: (
 		item: ChatSessionHistoryItem,
 	) => Promise<AcpDeleteSessionResult>;
@@ -621,7 +624,10 @@ export function useAgentHistory({
 		sessionHistoryRef,
 	]);
 
-	const openHistorySession = (item: ChatSessionHistoryItem): boolean => {
+	const openHistorySession = (
+		item: ChatSessionHistoryItem,
+		onLoadFailed?: (item: ChatSessionHistoryItem, error: unknown) => void,
+	): boolean => {
 		if (submittingRef.current) return false;
 		if (focusOwnedAgentSession(item, scope)) return true;
 		const providerSessionId = providerSessionIdForHistoryLoad(item);
@@ -798,6 +804,7 @@ export function useAgentHistory({
 				}
 				setHydratingSessionId(null);
 				setLines((prev) => [...prev, errorChatLine(errorText(error))]);
+				onLoadFailed?.(item, error);
 				onOpenHistoryError?.(item, error);
 			}
 		})();

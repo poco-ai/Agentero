@@ -469,5 +469,13 @@
 			"week": "Last 7 days",
 			"earlier": "Earlier"
 		}
+	},
+	"relatedSessions": {
+		"title": "Related sessions",
+		"untitled": "Untitled session",
+		"unread": "Unread reply",
+		"unavailable": "Unavailable",
+		"agentMissing": "This session's agent is no longer available.",
+		"openFailed": "Could not open this session."
 	}
 }

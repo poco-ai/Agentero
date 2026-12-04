@@ -100,6 +100,7 @@ export type UseAgentSessionRuntimeOptions = {
 		| "activeConversationRef"
 		| "activeTabRef"
 		| "knownSessionIdsRef"
+		| "pendingPaperRefBySessionRef"
 		| "pendingSessionEventsRef"
 		| "pendingSubmissionSessionIdRef"
 		| "pendingTerminalEventsRef"
@@ -469,6 +470,7 @@ export function useAgentSessionRuntime({
 		activeConversationRef,
 		activeTabRef,
 		knownSessionIdsRef,
+		pendingPaperRefBySessionRef,
 		pendingSessionEventsRef,
 		pendingSubmissionSessionIdRef,
 		pendingTerminalEventsRef,
@@ -792,6 +794,10 @@ export function useAgentSessionRuntime({
 		(ev: AgentResultPayload) => {
 			if (!isChatOwnedSession(ev.sessionId)) return;
 			clearPhase(ev.sessionId);
+			const turnPaperRef = pendingPaperRefBySessionRef.current.get(
+				ev.sessionId,
+			);
+			pendingPaperRefBySessionRef.current.delete(ev.sessionId);
 			if (ev.providerSessionId) {
 				const session = sessionStore
 					.getState()
@@ -810,6 +816,22 @@ export function useAgentSessionRuntime({
 							: item,
 					),
 				);
+			}
+			if (turnPaperRef) {
+				// The durable id is only knowable here, so the edge is written under
+				// the same key telemetry uses.
+				const session = sessionStore
+					.getState()
+					.sessions.find((item) => item.id === ev.sessionId);
+				if (session) {
+					const durableId =
+						ev.providerSessionId?.trim() ||
+						session.providerSessionId?.trim() ||
+						session.id;
+					const metaKey = sessionMetaKey(session.agentId, durableId);
+					sessionMetaStore.getState().addSessionPaper(metaKey, turnPaperRef);
+					sessionMetaStore.getState().noteSessionTitle(metaKey, session.title);
+				}
 			}
 			if (ev.stopReason === "cancelled") {
 				const cancelledLine: ChatLine = {
@@ -967,6 +989,7 @@ export function useAgentSessionRuntime({
 			finalizeVisualTraces,
 			isChatOwnedSession,
 			isSessionOnScreen,
+			pendingPaperRefBySessionRef,
 			sessionStore,
 			t,
 			thinkParsersRef,
@@ -980,6 +1003,7 @@ export function useAgentSessionRuntime({
 			if (!isChatOwnedSession(sessionId)) return;
 			playCue("error");
 			clearPhase(sessionId);
+			pendingPaperRefBySessionRef.current.delete(sessionId);
 			const failedLine: ChatLine = errorChatLine(error);
 			updateSessionLinesOrdered(sessionId, (prev) => {
 				const next = [...prev];
@@ -1016,6 +1040,7 @@ export function useAgentSessionRuntime({
 			finalizeAskThreads,
 			finalizeVisualTraces,
 			isChatOwnedSession,
+			pendingPaperRefBySessionRef,
 			updateSessionLinesOrdered,
 			setSessionHistory,
 		],
