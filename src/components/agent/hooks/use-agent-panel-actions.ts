@@ -222,11 +222,15 @@ export function useAgentPanelActions({
 					.getState()
 					.setSessionVault(sessionMetaKey(agentId, newId), vaultPath);
 			}
-			inheritSessionPapers(
-				sessionMetaKey(agentId, newId),
-				sourceSession?.agentId ?? agentId,
-				sourceDurableId,
-			);
+			// A local-only fork has no durable id to restore, so an edge would only
+			// produce a row that can never open. Its first turn binds it properly.
+			if (nativeSessionId) {
+				inheritSessionPapers(
+					sessionMetaKey(agentId, newId),
+					sourceSession?.agentId ?? agentId,
+					sourceDurableId,
+				);
+			}
 
 			if (workspace) {
 				const slotId = zenStore.getState().addSlot({
