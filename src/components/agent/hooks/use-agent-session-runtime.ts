@@ -63,6 +63,7 @@ import {
 	type ToolAskUserRequest,
 	upsertPlanPart,
 } from "@/lib/agent/chat-state";
+import { forgetEmptyAcpSession } from "@/lib/agent/history-title-cache";
 import { invalidateHarnessHistory } from "@/lib/agent/session-history-cache";
 import {
 	sessionMetaKey,
@@ -817,21 +818,26 @@ export function useAgentSessionRuntime({
 					),
 				);
 			}
-			if (turnPaperRef) {
-				// The durable id is only knowable here, so the edge is written under
-				// the same key telemetry uses. Visual mark sessions stay on their
-				// sidecar binding.
-				const session = sessionStore
-					.getState()
-					.sessions.find((item) => item.id === ev.sessionId);
-				if (session && !session.visualTraceId) {
-					const durableId =
-						ev.providerSessionId?.trim() ||
-						session.providerSessionId?.trim() ||
-						session.id;
-					const metaKey = sessionMetaKey(session.agentId, durableId);
+			const completed = sessionStore
+				.getState()
+				.sessions.find((item) => item.id === ev.sessionId);
+			if (completed) {
+				const durableId =
+					ev.providerSessionId?.trim() ||
+					completed.providerSessionId?.trim() ||
+					completed.id;
+				// It just answered, so an earlier "empty" mark must not keep it out
+				// of history.
+				forgetEmptyAcpSession(completed.agentId, durableId);
+				if (turnPaperRef && !completed.visualTraceId) {
+					// The durable id is only knowable here, so the edge is written
+					// under the same key telemetry uses. Visual mark sessions stay on
+					// their sidecar binding.
+					const metaKey = sessionMetaKey(completed.agentId, durableId);
 					sessionMetaStore.getState().addSessionPaper(metaKey, turnPaperRef);
-					sessionMetaStore.getState().noteSessionTitle(metaKey, session.title);
+					sessionMetaStore
+						.getState()
+						.noteSessionTitle(metaKey, completed.title);
 				}
 			}
 			if (ev.stopReason === "cancelled") {

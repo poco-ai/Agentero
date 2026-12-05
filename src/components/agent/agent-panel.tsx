@@ -391,6 +391,8 @@ export const AgentPanel = memo(function AgentPanel({
 		newConversation,
 		openHistorySession,
 		removeHistorySession,
+		refreshHistory,
+		historyStatus,
 		options,
 		selectedAgentId,
 		hasRunningSessions,
@@ -788,6 +790,8 @@ export const AgentPanel = memo(function AgentPanel({
 											onNewConversation={newConversation}
 											onOpenSession={openHistorySession}
 											onDeleteSession={removeHistorySession}
+											onRefreshHistory={() => void refreshHistory()}
+											historyStatus={historyStatus}
 										/>
 									</div>
 								}
