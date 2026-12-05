@@ -134,34 +134,38 @@ export function SelectionMenu({
 			collapsedWidth={HIGHLIGHT_COLOR_STACK_COLLAPSED_W}
 			shortcutActions={showPalette ? shortcutActions : undefined}
 			beforeActions={
-				showHighlight && (showPalette || onNote) ? (
-					<>
-						{showPalette && (
-							<HighlightColorStack
-								ref={colorsRef}
-								shapes={shapes}
-								onToggleShape={toggleShape}
-								onSelect={applyShape}
-								shortcuts
-							/>
-						)}
-						{onNote && (
-							<SelectionToolbarIconButton
-								label={t("selection.note")}
-								shortcut="N"
-								onClick={() => onNote(noteShape)}
-							>
-								<MessageSquare className="size-3.5" />
-							</SelectionToolbarIconButton>
-						)}
-						{(onCopy || (showTranslate && onTranslate)) && (
-							<SelectionToolbarDivider
-								ref={dividerRef}
-								data-selection-anchor=""
-							/>
-						)}
-					</>
-				) : undefined
+				showHighlight && (showPalette || onNote)
+					? (tooltipSide) => (
+							<>
+								{showPalette && (
+									<HighlightColorStack
+										ref={colorsRef}
+										shapes={shapes}
+										onToggleShape={toggleShape}
+										onSelect={applyShape}
+										shortcuts
+										tooltipSide={tooltipSide}
+									/>
+								)}
+								{onNote && (
+									<SelectionToolbarIconButton
+										label={t("selection.note")}
+										shortcut="N"
+										tooltipSide={tooltipSide}
+										onClick={() => onNote(noteShape)}
+									>
+										<MessageSquare className="size-3.5" />
+									</SelectionToolbarIconButton>
+								)}
+								{(onCopy || (showTranslate && onTranslate)) && (
+									<SelectionToolbarDivider
+										ref={dividerRef}
+										data-selection-anchor=""
+									/>
+								)}
+							</>
+						)
+					: undefined
 			}
 			moreActions={
 				onBookmark

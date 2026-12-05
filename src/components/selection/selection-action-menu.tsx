@@ -77,7 +77,7 @@ export type SelectionActionMenuProps = {
 	selectionText?: string;
 	onCopy?: () => Promise<boolean>;
 	/** Source-specific actions, such as the PDF highlight palette. */
-	beforeActions?: ReactNode;
+	beforeActions?: ReactNode | ((tooltipSide: "top" | "bottom") => ReactNode);
 	afterActions?: ReactNode;
 	/** Secondary actions appended to the chat dropdown. */
 	moreActions?: SelectionMenuMoreAction[];
@@ -112,11 +112,13 @@ function SelectionCopyButton({
 	label,
 	copiedLabel,
 	shortcut,
+	tooltipSide,
 }: {
 	onCopy: () => Promise<boolean>;
 	label: string;
 	copiedLabel: string;
 	shortcut: string;
+	tooltipSide?: "top" | "bottom";
 }) {
 	const [copied, setCopied] = useState(false);
 	const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -148,6 +150,7 @@ function SelectionCopyButton({
 			label={copied ? copiedLabel : label}
 			shortcut={shortcut}
 			tooltip={label}
+			tooltipSide={tooltipSide}
 			onClick={handleClick}
 		>
 			{copied ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
@@ -195,6 +198,7 @@ export function SelectionActionMenu({
 		right: number;
 		top: number;
 		dimmed: boolean;
+		side: "above" | "below";
 	} | null>(null);
 
 	useEffect(() => {
@@ -354,10 +358,19 @@ export function SelectionActionMenu({
 					}
 				}
 			}
+			// Same rule as highlight-annotation-menu: tooltips point away
+			// from the selection, using the side the bar actually landed on
+			// (including flips when the preferred side has no room).
+			const selectionMid = (boundsTop + boundsBottom) / 2;
+			const side: "above" | "below" =
+				top + rect.height / 2 <= selectionMid ? "above" : "below";
 			setPosition((prev) =>
-				prev?.right === right && prev.top === top && prev.dimmed === dimmed
+				prev?.right === right &&
+				prev.top === top &&
+				prev.dimmed === dimmed &&
+				prev.side === side
 					? prev
-					: { right, top, dimmed },
+					: { right, top, dimmed, side },
 			);
 		};
 		place();
@@ -384,6 +397,8 @@ export function SelectionActionMenu({
 		collapsedWidth,
 	]);
 
+	const tooltipSide = position?.side === "above" ? "top" : "bottom";
+
 	return (
 		<SelectionToolbar
 			ref={menuRef}
@@ -405,13 +420,16 @@ export function SelectionActionMenu({
 			}}
 		>
 			<TooltipProvider delayDuration={200}>
-				{beforeActions}
+				{typeof beforeActions === "function"
+					? beforeActions(tooltipSide)
+					: beforeActions}
 				{onTranslate ? (
 					<SelectionToolbarIconButton
 						label={t(
 							dictionary ? "selection.dictionaryTitle" : "selection.translate",
 						)}
 						shortcut="T"
+						tooltipSide={tooltipSide}
 						onClick={onTranslate}
 					>
 						{dictionary ? (
@@ -427,6 +445,7 @@ export function SelectionActionMenu({
 						label={t("selection.copy")}
 						copiedLabel={t("selection.copied")}
 						shortcut="C"
+						tooltipSide={tooltipSide}
 					/>
 				) : null}
 
