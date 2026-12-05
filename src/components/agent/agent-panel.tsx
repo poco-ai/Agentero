@@ -537,10 +537,11 @@ export const AgentPanel = memo(function AgentPanel({
 	);
 	// editCompositionProps is a fresh object literal per render while its
 	// callbacks are useCallback-stable — rewrap so memo shallow-equality holds.
-	const { onCompositionStart, onCompositionEnd } = editCompositionProps;
+	const { onCompositionStart, onCompositionEnd, onKeyUp } =
+		editCompositionProps;
 	const stableEditCompositionProps = useMemo(
-		() => ({ onCompositionStart, onCompositionEnd }),
-		[onCompositionStart, onCompositionEnd],
+		() => ({ onCompositionStart, onCompositionEnd, onKeyUp }),
+		[onCompositionStart, onCompositionEnd, onKeyUp],
 	);
 
 	const latestPickModelRef = useRef(pickModel);
