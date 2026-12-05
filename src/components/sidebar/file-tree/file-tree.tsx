@@ -167,6 +167,13 @@ type FileTreeProps = {
 	picker?: boolean;
 	/** Message shown in picker mode when there is nothing to open. */
 	emptyLabel?: string;
+	/**
+	 * Exact folders opened on mount; also suppresses the papers/ default so a
+	 * locator popover shows only its target branch.
+	 */
+	defaultExpandedPaths?: readonly string[];
+	/** Reports the current number of displayed rows (expansion included). */
+	onVisibleRowCountChange?: (count: number) => void;
 	className?: string;
 };
 
@@ -242,6 +249,8 @@ export const FileTree = memo(
 			onLoadDirChildren,
 			picker = false,
 			emptyLabel,
+			defaultExpandedPaths,
+			onVisibleRowCountChange,
 			className,
 		},
 		ref,
@@ -295,6 +304,7 @@ export const FileTree = memo(
 			createDraft: effectiveCreateDraft,
 			byPathKey,
 			onLoadDirChildren,
+			initialExpandedPaths: defaultExpandedPaths,
 		});
 
 		const { selectableOrder, flatRows } = useTreeRows({
@@ -308,6 +318,10 @@ export const FileTree = memo(
 			picker,
 		});
 
+		useEffect(() => {
+			onVisibleRowCountChange?.(flatRows.length);
+		}, [flatRows.length, onVisibleRowCountChange]);
+
 		const activateNode = useCallback(
 			(node: FileNode) => {
 				// Picker folders browse; paper rows are file-like and open their PDF.
@@ -316,12 +330,13 @@ export const FileTree = memo(
 					node.kind === "directory" &&
 					!isPaperDirectory(node.path, node.children)
 				) {
-					expansion.togglePath(node.path);
+					// The folder row already toggled itself when it was selected.
+					if (treeSelectedPath !== node.path) expansion.togglePath(node.path);
 					return;
 				}
 				onSelectFile(node);
 			},
-			[picker, onSelectFile, expansion.togglePath],
+			[picker, onSelectFile, expansion.togglePath, treeSelectedPath],
 		);
 
 		const selection = useTreeSelection({

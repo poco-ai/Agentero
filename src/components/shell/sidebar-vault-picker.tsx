@@ -10,6 +10,8 @@ export function SidebarVaultPicker({
 	vaultPath,
 	loading,
 	selectedPath = null,
+	expandedPaths,
+	onVisibleRowCountChange,
 	paperMetaByRelPath,
 	emptyLabel,
 	onSelectFile,
@@ -19,6 +21,10 @@ export function SidebarVaultPicker({
 	loading: boolean;
 	/** Absolute path to reveal and highlight (breadcrumb locator). */
 	selectedPath?: string | null;
+	/** Exact folders to open; suppresses the papers/ default. */
+	expandedPaths?: readonly string[];
+	/** Current displayed row count (expansion included). */
+	onVisibleRowCountChange?: (count: number) => void;
 	paperMetaByRelPath: ReadonlyMap<string, PaperMetadata>;
 	emptyLabel: string;
 	onSelectFile: (node: FileNode) => void;
@@ -29,6 +35,8 @@ export function SidebarVaultPicker({
 			nodes={nodes}
 			loading={loading}
 			selectedPath={selectedPath}
+			defaultExpandedPaths={expandedPaths}
+			onVisibleRowCountChange={onVisibleRowCountChange}
 			vaultPath={vaultPath}
 			createDraft={null}
 			onConfirmCreate={noop}

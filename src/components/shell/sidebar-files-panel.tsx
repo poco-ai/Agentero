@@ -50,6 +50,9 @@ const TREE_MIN_PX = 140;
 const TREE_DEFAULT_PX = 240;
 const PREVIEW_MIN_PX = 100;
 const SPLITTER_PX = 5;
+const CRUMB_ROW_PX = 28;
+const CRUMB_MIN_HEIGHT_PX = 116;
+const CRUMB_MAX_HEIGHT_PX = 384;
 /** Session memory: survives rail collapse, tab switches, and tab reopen. */
 const treeViewMemory = { open: true, width: TREE_DEFAULT_PX };
 
@@ -93,6 +96,7 @@ function CrumbMenu({
 	vaultPath,
 	loading,
 	selectedPath,
+	expandedPaths,
 	papers,
 	onPick,
 }: {
@@ -101,11 +105,17 @@ function CrumbMenu({
 	vaultPath: string;
 	loading: boolean;
 	selectedPath: string | null;
+	expandedPaths: readonly string[];
 	papers: ReadonlyMap<string, PaperMetadata>;
 	onPick: (node: FileNode) => void;
 }) {
 	const { t } = useTranslation("app");
 	const [open, setOpen] = useState(false);
+	const [visibleRows, setVisibleRows] = useState(nodes.length);
+	const height = Math.min(
+		CRUMB_MAX_HEIGHT_PX,
+		Math.max(CRUMB_MIN_HEIGHT_PX, visibleRows * CRUMB_ROW_PX + 16),
+	);
 	return (
 		<Popover open={open} onOpenChange={setOpen}>
 			<PopoverTrigger asChild>
@@ -121,12 +131,17 @@ function CrumbMenu({
 				sideOffset={6}
 				className="w-[min(20rem,85vw)] p-1"
 			>
-				<div className="h-[min(22rem,50dvh)] min-h-32">
+				<div
+					style={{ height }}
+					className="max-h-[min(24rem,55dvh)] overflow-hidden"
+				>
 					<SidebarVaultPicker
 						nodes={nodes}
 						vaultPath={vaultPath}
 						loading={loading}
 						selectedPath={selectedPath}
+						expandedPaths={expandedPaths}
+						onVisibleRowCountChange={setVisibleRows}
 						paperMetaByRelPath={papers}
 						emptyLabel={t("sidebarTabs.noOpenableFiles")}
 						onSelectFile={(node) => {
@@ -222,6 +237,15 @@ export function SidebarFilesPanel({
 				)
 			: node.children;
 	};
+	/** Folder (or the file) the crumb at `depth` should expand and highlight. */
+	const crumbTargetPath = (depth: number): string | null => {
+		if (!vaultPath || !previewPath) return null;
+		const rel =
+			depth < previewFolders.length
+				? previewFolders.slice(0, depth + 1).join("/")
+				: previewPath;
+		return joinVaultPath(vaultPath, rel);
+	};
 
 	const previewNode = async (node: FileNode) => {
 		if (previewBusyRef.current) return;
@@ -261,6 +285,23 @@ export function SidebarFilesPanel({
 		}
 	};
 	const previewFromCrumb = (node: FileNode) => void previewNode(node);
+	// A crumb opens its parent's child list with that folder expanded/selected.
+	const renderCrumb = (label: string, depth: number) => {
+		if (!vaultPath) return null;
+		const target = crumbTargetPath(depth);
+		return (
+			<CrumbMenu
+				label={label}
+				nodes={crumbNodes(depth)}
+				vaultPath={vaultPath}
+				loading={treeLoading}
+				selectedPath={target}
+				expandedPaths={target ? [target] : []}
+				papers={papers}
+				onPick={previewFromCrumb}
+			/>
+		);
+	};
 
 	const maxTreeWidth = (width: number) =>
 		Math.max(TREE_MIN_PX, width - PREVIEW_MIN_PX - SPLITTER_PX);
@@ -343,29 +384,13 @@ export function SidebarFilesPanel({
 				{preview && vaultPath ? (
 					<div className="flex min-w-0 flex-1 items-center">
 						<div className="flex min-w-0 items-center gap-0.5 overflow-x-auto rounded-full bg-muted/60 px-2 py-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-							<CrumbMenu
-								label={basenameOf(vaultPath)}
-								nodes={pickerNodes}
-								vaultPath={vaultPath}
-								loading={treeLoading}
-								selectedPath={previewAbsolutePath}
-								papers={papers}
-								onPick={previewFromCrumb}
-							/>
+							{renderCrumb(basenameOf(vaultPath), 0)}
 							{previewFolders.map((part, index) => (
 								<Fragment key={previewFolders.slice(0, index + 1).join("/")}>
 									<span className="shrink-0 text-muted-foreground/60 text-xs">
 										/
 									</span>
-									<CrumbMenu
-										label={part}
-										nodes={crumbNodes(index + 1)}
-										vaultPath={vaultPath}
-										loading={treeLoading}
-										selectedPath={previewAbsolutePath}
-										papers={papers}
-										onPick={previewFromCrumb}
-									/>
+									{renderCrumb(part, index)}
 								</Fragment>
 							))}
 							<span className="shrink-0 text-muted-foreground/60 text-xs">
