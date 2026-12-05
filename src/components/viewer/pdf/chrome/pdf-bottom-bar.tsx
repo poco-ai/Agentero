@@ -116,7 +116,7 @@ export const PdfBottomBar = memo(function PdfBottomBar({
 					disabled={currentPage <= 1}
 					onClick={() => onGoToPage(currentPage - 1)}
 				>
-					<ChevronLeft />
+					<ChevronLeft className="size-3.5" />
 				</Button>
 			)}
 			<input
@@ -157,7 +157,7 @@ export const PdfBottomBar = memo(function PdfBottomBar({
 					disabled={currentPage >= totalPages}
 					onClick={() => onGoToPage(currentPage + 1)}
 				>
-					<ChevronRight />
+					<ChevronRight className="size-3.5" />
 				</Button>
 			)}
 		</div>
