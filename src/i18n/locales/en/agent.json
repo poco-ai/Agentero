@@ -390,6 +390,7 @@
 	},
 	"selection": {
 		"selectMessages": "Select messages",
+		"selectMessage": "Select message",
 		"selectAll": "All",
 		"count": "{{count}} selected",
 		"copyMarkdown": "Copy Markdown"

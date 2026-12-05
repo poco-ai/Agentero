@@ -432,6 +432,7 @@ function RowSelectionCheckbox({
 	scopeKey?: string;
 	lineId: string;
 }) {
+	const { t } = useTranslation("agent");
 	const active = useMessageSelectionStore(
 		(s) => Boolean(scopeKey) && s.scopeKey === scopeKey,
 	);
@@ -446,7 +447,7 @@ function RowSelectionCheckbox({
 				onCheckedChange={() =>
 					messageSelectionStore.getState().toggle(scopeKey, lineId)
 				}
-				aria-label="Select message"
+				aria-label={t("selection.selectMessage")}
 			/>
 		</div>
 	);

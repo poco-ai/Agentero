@@ -390,6 +390,7 @@
 	},
 	"selection": {
 		"selectMessages": "多选消息",
+		"selectMessage": "选择这条消息",
 		"selectAll": "全选",
 		"count": "已选 {{count}} 条",
 		"copyMarkdown": "复制 Markdown"
