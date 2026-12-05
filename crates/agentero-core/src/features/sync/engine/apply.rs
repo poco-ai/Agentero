@@ -14,7 +14,10 @@ use std::{collections::BTreeMap, fs, io::Write, path::Path};
 const DOWNLOAD_CONCURRENCY: usize = 16;
 
 pub(super) struct PreparedLocal {
-    writes: Vec<(String, tempfile::NamedTempFile)>,
+    /// Staged files are closed as soon as their bytes land (`TempPath`), so a
+    /// large download plan does not keep one descriptor open per file; the
+    /// process limit on macOS GUI apps is 256.
+    writes: Vec<(String, tempfile::TempPath)>,
 }
 
 pub(super) async fn prepare_local<S: RemoteStore>(
@@ -32,7 +35,7 @@ pub(super) async fn prepare_local<S: RemoteStore>(
         if snapshot::hash_file(staged.path())? != plan.merged[to].hash {
             return Err(AppError::message(format!("{from} changed during sync")));
         }
-        writes.push((to.clone(), staged));
+        writes.push((to.clone(), staged.into_temp_path()));
     }
     if !plan.downloads.is_empty() {
         // Sliding window via the standard `buffer_unordered`: exactly
@@ -73,8 +76,7 @@ fn fetch_boxed<'a, S: RemoteStore>(
     total: usize,
     rel: String,
     entry: FileEntry,
-) -> Pin<Box<dyn Future<Output = Result<(String, tempfile::NamedTempFile), AppError>> + Send + 'a>>
-{
+) -> Pin<Box<dyn Future<Output = Result<(String, tempfile::TempPath), AppError>> + Send + 'a>> {
     Box::pin(fetch_and_stage(
         client, vault, progress, done, total, rel, entry,
     ))
@@ -93,14 +95,14 @@ async fn fetch_and_stage<S: RemoteStore>(
     total: usize,
     rel: String,
     entry: FileEntry,
-) -> Result<(String, tempfile::NamedTempFile), AppError> {
+) -> Result<(String, tempfile::TempPath), AppError> {
     let advance = || progress("download", done.fetch_add(1, Ordering::Relaxed) + 1, total);
     let cached = local::download_cache_file(vault, &entry.hash);
     if let Some(raw) = read_cached(&cached, &entry).await? {
         let mut staged = local::stage_file(vault)?;
         staged.write_all(&raw)?;
         advance();
-        return Ok((rel, staged));
+        return Ok((rel, staged.into_temp_path()));
     }
     let (bytes, _) = client
         .get(&blob_key(&entry.hash))
@@ -122,7 +124,7 @@ async fn fetch_and_stage<S: RemoteStore>(
     let mut staged = local::stage_file(vault)?;
     staged.write_all(&decoded)?;
     advance();
-    Ok((rel, staged))
+    Ok((rel, staged.into_temp_path()))
 }
 
 /// Read and verify one cached download. `Ok(None)` means stale or corrupt
@@ -213,12 +215,13 @@ impl PreparedLocal {
                 let sibling = tempfile::Builder::new()
                     .suffix(".tmp")
                     .tempfile_in(target.parent().expect("vault descendant"))?;
-                fs::copy(error.file.path(), sibling.path())?;
+                fs::copy(&error.path, sibling.path())?;
                 if scanned.contains_key(&rel) {
                     sibling.persist(&target)
                 } else {
                     sibling.persist_noclobber(&target)
                 }
+                .map(|_| ())
                 .map_err(|e| e.error)
             })?;
         }
@@ -367,7 +370,7 @@ mod tests {
         assert_eq!(store.gets.load(Ordering::Relaxed), 0);
         assert_eq!(prepared.writes.len(), 1);
         assert_eq!(prepared.writes[0].0, "notes/a.md");
-        std::fs::read(prepared.writes[0].1.path()).unwrap();
+        std::fs::read(&prepared.writes[0].1).unwrap();
         let _ = std::fs::remove_dir_all(&vault);
     }
 
