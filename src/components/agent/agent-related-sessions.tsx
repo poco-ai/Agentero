@@ -1,5 +1,10 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
+import {
+	type AgentSessionRecord,
+	useAgentSessionScope,
+	useAgentSessionStore,
+} from "@/lib/agent/agent-session-store";
 import type {
 	AgentOption,
 	ChatSessionHistoryItem,
@@ -40,6 +45,8 @@ type RelatedSessionRow = {
 	item: ChatSessionHistoryItem;
 	pending: boolean;
 	sortTime: number;
+	/** The conversation already open in this panel, when there is one. */
+	live: AgentSessionRecord | undefined;
 };
 
 /**
@@ -58,13 +65,26 @@ export function AgentRelatedSessions({
 	onOpenSession,
 }: AgentRelatedSessionsProps) {
 	const { t } = useTranslation("agent");
+	const { store: sessionStore } = useAgentSessionScope();
 	const entries = useSessionMetaStore((state) => state.entries);
 	const [unavailable, setUnavailable] = useState<ReadonlySet<string>>(
 		() => new Set(),
 	);
 	const [pendingRow, setPendingRow] = useState<RelatedSessionRow | null>(null);
+	// Identity of the open conversations only: stream flushes swap `lines` and
+	// must not re-render this list.
+	const openSessionsKey = useAgentSessionStore((state) =>
+		state.sessions
+			.map(
+				(session) =>
+					`${session.agentId}\u0000${session.id}\u0000${session.providerSessionId ?? ""}`,
+			)
+			.join("\n"),
+	);
 
+	// biome-ignore lint/correctness/useExhaustiveDependencies: openSessionsKey is the re-read signal; dropping it would freeze the snapshot
 	const rows = useMemo<RelatedSessionRow[]>(() => {
+		const openSessions = sessionStore.getState().sessions;
 		const next: RelatedSessionRow[] = [];
 		for (const key of sessionMetaKeysForPaper(entries, paperId, vaultPath)) {
 			const entry = entries[key];
@@ -90,6 +110,12 @@ export function AgentRelatedSessions({
 				key,
 				pending: hasPendingCompletion(entry),
 				sortTime: Number.isFinite(parsed) ? parsed : ref.addedAt,
+				live: openSessions.find(
+					(session) =>
+						session.agentId === agent &&
+						(session.id === sessionId ||
+							session.providerSessionId?.trim() === sessionId),
+				),
 				item: {
 					id: sessionId,
 					agentId: agent,
@@ -110,7 +136,7 @@ export function AgentRelatedSessions({
 			if (a.pending !== b.pending) return a.pending ? -1 : 1;
 			return b.sortTime - a.sortTime;
 		});
-	}, [entries, options, paperId, t, vaultPath]);
+	}, [entries, openSessionsKey, options, paperId, sessionStore, t, vaultPath]);
 
 	const markUnavailable = useCallback((key: string) => {
 		setUnavailable((prev) => new Set(prev).add(key));
@@ -144,20 +170,26 @@ export function AgentRelatedSessions({
 
 	const handleOpen = useCallback(
 		(row: RelatedSessionRow) => {
-			if (unavailable.has(row.key)) return;
-			if (row.item.agentId !== selectedAgentId) {
+			// A conversation already open in this panel must be handed over as the
+			// live record: the synthesized row carries no transcript, so opening it
+			// would force a host load and fail for a session that is right here.
+			if (!row.live && unavailable.has(row.key)) return;
+			const target: RelatedSessionRow = row.live
+				? { ...row, item: row.live }
+				: row;
+			if (target.item.agentId !== selectedAgentId) {
 				const option = options.find(
-					(candidate) => candidate.id === row.item.agentId,
+					(candidate) => candidate.id === target.item.agentId,
 				);
 				if (!option) {
 					notifyError(t("relatedSessions.agentMissing"));
 					return;
 				}
-				setPendingRow(row);
+				setPendingRow(target);
 				void onSelectAgent(option);
 				return;
 			}
-			setPendingRow(row);
+			setPendingRow(target);
 		},
 		[onSelectAgent, options, selectedAgentId, t, unavailable],
 	);
@@ -170,7 +202,7 @@ export function AgentRelatedSessions({
 				{t("relatedSessions.title")}
 			</span>
 			{rows.map((row) => {
-				const isUnavailable = unavailable.has(row.key);
+				const isUnavailable = !row.live && unavailable.has(row.key);
 				return (
 					<button
 						key={row.key}
