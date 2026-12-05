@@ -58,7 +58,7 @@ fn tool_schemas_match_the_grants_and_annotate_read_effects() {
         ..Default::default()
     })
     .tools;
-    assert_eq!(online.len(), 15);
+    assert_eq!(online.len(), 16);
     assert!(online.iter().any(|tool| tool.name == "paper_discover"));
     let writes = tools_list(Permissions {
         write: true,
@@ -68,7 +68,7 @@ fn tool_schemas_match_the_grants_and_annotate_read_effects() {
     assert_eq!(writes.len(), 30);
     assert!(!writes.iter().any(|tool| tool.name == "paper_import"));
     let all = tools_list(Permissions::all()).tools;
-    assert_eq!(all.len(), 32);
+    assert_eq!(all.len(), 33);
     for t in all {
         assert!(t.output_schema.is_some());
         assert_eq!(t.input_schema.get("type"), Some(&json!("object")));

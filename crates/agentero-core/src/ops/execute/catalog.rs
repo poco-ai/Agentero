@@ -6,6 +6,8 @@ use crate::features::paper::{
     import::{self, LookupImportArgs, NoteShellMode},
 };
 use crate::features::pdf::layout_index;
+use crate::features::zotero;
+use std::collections::HashSet;
 
 use evidence::{paper_brief as brief, paper_detail as detail};
 pub(super) fn execute(vault: &Path, name: &str, a: &Value) -> Result<Value> {
@@ -153,6 +155,55 @@ pub(super) fn execute(vault: &Path, name: &str, a: &Value) -> Result<Value> {
         }
         _ => Err(usage("Unknown paper operation")),
     }
+}
+pub(super) async fn export(host: &dyn OperationHost, vault: &Path, a: &Value) -> Result<Value> {
+    let selected = a
+        .get("paper")
+        .map(|_| {
+            strings(a, "paper")
+                .iter()
+                .map(|source| paper::resolve_paper(vault, source))
+                .collect::<Result<Vec<_>>>()
+        })
+        .transpose()?;
+    export_selection(
+        vault,
+        selected,
+        &strings(a, "tag"),
+        a["format"].as_str().unwrap_or("bibtex"),
+        host.translator_url().as_deref(),
+    )
+    .await
+}
+
+/// Export already resolved records, or the full catalog when no papers were
+/// specified. The caller must check the Vault scope before resolving records.
+pub async fn export_selection(
+    vault: &Path,
+    selected: Option<Vec<PaperRecord>>,
+    tags: &[String],
+    format: &str,
+    translator_url: Option<&str>,
+) -> Result<Value> {
+    let mut rows = match selected {
+        Some(rows) => rows,
+        None => papers::list_all(vault)?,
+    };
+    let mut seen = HashSet::new();
+    rows.retain(|row| {
+        seen.insert(row.path.clone())
+            && tags
+                .iter()
+                .all(|tag| row.tags.iter().any(|t| t.name.eq_ignore_ascii_case(tag)))
+    });
+    let content = if rows.is_empty() {
+        String::new()
+    } else {
+        zotero::io::export_records(&rows, format, translator_url)
+            .await?
+            .content
+    };
+    Ok(json!({"format":format,"count":rows.len(),"content":content}))
 }
 pub(super) async fn network(
     host: &dyn OperationHost,

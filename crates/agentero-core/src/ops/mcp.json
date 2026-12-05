@@ -1222,6 +1222,69 @@
 			}
 		},
 		{
+			"name": "paper_export",
+			"title": "Export a bibliography",
+			"description": "Export catalog records as BibTeX, BibLaTeX or RIS through the configured citation translator. Without filters the whole catalog is exported; paper and tag filters intersect, and every tag must match. Returns the text; saving it with file_write requires a separate write grant.",
+			"inputSchema": {
+				"$comment": "Paper and tag patterns use the Unicode White_Space set recognized by Rust str::trim.",
+				"type": "object",
+				"properties": {
+					"paper": {
+						"type": "array",
+						"items": {
+							"type": "string",
+							"minLength": 1,
+							"pattern": "[^\\u0009-\\u000d\\u0020\\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]",
+							"description": "Nonblank paper ID or vault-relative paper folder."
+						},
+						"minItems": 1
+					},
+					"tag": {
+						"type": "array",
+						"items": {
+							"type": "string",
+							"minLength": 1,
+							"pattern": "[^\\u0009-\\u000d\\u0020\\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]",
+							"description": "Nonblank tag matched exactly, ignoring ASCII case."
+						},
+						"minItems": 1
+					},
+					"format": {
+						"type": "string",
+						"enum": ["bibtex", "biblatex", "ris"],
+						"default": "bibtex"
+					},
+					"vault": {
+						"type": "string",
+						"description": "Authorized Vault ID. Omit to use the default Vault."
+					}
+				},
+				"required": [],
+				"additionalProperties": false
+			},
+			"outputSchema": {
+				"type": "object",
+				"properties": {
+					"format": {
+						"type": "string"
+					},
+					"content": {
+						"type": "string"
+					},
+					"count": {
+						"type": "integer"
+					}
+				},
+				"required": ["format", "content", "count"],
+				"additionalProperties": false
+			},
+			"annotations": {
+				"readOnlyHint": true,
+				"destructiveHint": false,
+				"openWorldHint": true
+			}
+		},
+		{
 			"name": "paper_regions",
 			"title": "List paper regions",
 			"description": "List figures, tables, formulas or text regions with one-based physical pages, coordinates and citations. Filter by kind and page. Missing analysis returns a layout error.",
