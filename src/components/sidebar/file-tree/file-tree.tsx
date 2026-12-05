@@ -9,7 +9,10 @@ import {
 	useState,
 } from "react";
 import { useTranslation } from "react-i18next";
-import { FileTree as AiFileTree } from "@/components/sidebar/file-tree/file-tree-primitives";
+import {
+	FileTree as AiFileTree,
+	type SelectMods,
+} from "@/components/sidebar/file-tree/file-tree-primitives";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { useSettings } from "@/hooks/use-app-stores";
 import { cn } from "@/lib/core/utils";
@@ -19,6 +22,7 @@ import type {
 	PaperTreeLabelMode,
 	PaperTreeSortMode,
 } from "@/lib/paper";
+import { isPaperDirectory } from "@/lib/paper/detect";
 import {
 	PLAZA_VIRTUAL_PATH,
 	type PlazaSource,
@@ -155,6 +159,14 @@ type FileTreeProps = {
 	 * Parent should call `listVaultDirChildren` and merge via `replaceTreeNodeChildren`.
 	 */
 	onLoadDirChildren?: (dirPath: string) => void | Promise<void>;
+	/**
+	 * Read-only picker mode: only real rows (no Recycle Bin / 广场 / create /
+	 * Zotero), no rename, drag-drop, context menu or multi-select. Folders
+	 * toggle; files (and paper rows) call `onSelectFile`.
+	 */
+	picker?: boolean;
+	/** Message shown in picker mode when there is nothing to open. */
+	emptyLabel?: string;
 	className?: string;
 };
 
@@ -228,6 +240,8 @@ export const FileTree = memo(
 			cutPaths = [],
 			onDropLocalPdfs,
 			onLoadDirChildren,
+			picker = false,
+			emptyLabel,
 			className,
 		},
 		ref,
@@ -235,6 +249,8 @@ export const FileTree = memo(
 		const { t } = useTranslation("sidebar");
 		const plazaEnabled = useSettings((s) => s.plazaEnabled);
 		const plazaHiddenSources = useSettings((s) => s.plazaHiddenSources);
+		// A picker never creates/renames, so drafts are inert there.
+		const effectiveCreateDraft = picker ? null : createDraft;
 		const containerRef = useRef<HTMLDivElement>(null);
 		const [treeWidth, setTreeWidth] = useState(0);
 		useEffect(() => {
@@ -276,7 +292,7 @@ export const FileTree = memo(
 		const expansion = useTreeExpansion({
 			nodes,
 			vaultPath,
-			createDraft,
+			createDraft: effectiveCreateDraft,
 			byPathKey,
 			onLoadDirChildren,
 		});
@@ -284,22 +300,39 @@ export const FileTree = memo(
 		const { selectableOrder, flatRows } = useTreeRows({
 			displayNodes,
 			expanded: expansion.expanded,
-			createDraft,
+			createDraft: effectiveCreateDraft,
 			vaultPath,
 			plazaEnabled,
 			plazaHiddenSources,
 			zoteroCollectionReferences,
+			picker,
 		});
+
+		const activateNode = useCallback(
+			(node: FileNode) => {
+				// Picker folders browse; paper rows are file-like and open their PDF.
+				if (
+					picker &&
+					node.kind === "directory" &&
+					!isPaperDirectory(node.path, node.children)
+				) {
+					expansion.togglePath(node.path);
+					return;
+				}
+				onSelectFile(node);
+			},
+			[picker, onSelectFile, expansion.togglePath],
+		);
 
 		const selection = useTreeSelection({
 			vaultPath,
 			selectedPath,
 			selectableOrder,
 			byPath,
-			createDraft,
+			createDraft: effectiveCreateDraft,
 			renameDraft,
 			containerRef,
-			onSelectFile,
+			onSelectFile: activateNode,
 			onSelectLibrary,
 			onSelectTrash,
 			onSelectPlazaSource,
@@ -311,14 +344,25 @@ export const FileTree = memo(
 			onPasteInto,
 		});
 
+		const handleSelectRow = useCallback(
+			(path: string, mods: SelectMods) => {
+				selection.handleSelectRow(
+					path,
+					picker ? { meta: false, ctrl: false, shift: false } : mods,
+				);
+			},
+			[picker, selection.handleSelectRow],
+		);
+
 		const handleRenamePath = useCallback(
 			(path: string) => {
-				if (!onStartRename || createDraft || renameDraft) return false;
+				if (picker) return false;
+				if (!onStartRename || effectiveCreateDraft || renameDraft) return false;
 				if (isVirtualTreePath(path)) return false;
 				onStartRename(path);
 				return true;
 			},
-			[createDraft, onStartRename, renameDraft],
+			[effectiveCreateDraft, onStartRename, picker, renameDraft],
 		);
 
 		const { treeScrollRef, rowVirtualizer } = useTreeReveal({
@@ -454,10 +498,10 @@ export const FileTree = memo(
 			</>
 		) : null;
 		const createRow =
-			createDraft && vaultPath ? (
+			effectiveCreateDraft && vaultPath ? (
 				<TreeCreateInput
-					key={`create-${createDraft.kind}-${createDraft.parentPath}`}
-					kind={createDraft.kind}
+					key={`create-${effectiveCreateDraft.kind}-${effectiveCreateDraft.parentPath}`}
+					kind={effectiveCreateDraft.kind}
 					onConfirm={onConfirmCreate}
 					onCancel={onCancelCreate}
 				/>
@@ -469,17 +513,19 @@ export const FileTree = memo(
 					ref={containerRef}
 					// Scopes the global ⌘X / ⌘V tree shortcuts to this surface
 					// (see use-app-shortcuts) so viewers keep native cut/paste.
-					data-file-tree=""
+					{...(!picker ? { "data-file-tree": "" } : {})}
 					className={cn(
 						"relative flex min-h-0 flex-1 flex-col select-none text-sm",
 						className,
 					)}
 				>
-					<MovePickerPopover
-						picker={movePicker}
-						vaultPath={vaultPath}
-						nodes={nodes}
-					/>
+					{!picker ? (
+						<MovePickerPopover
+							picker={movePicker}
+							vaultPath={vaultPath}
+							nodes={nodes}
+						/>
+					) : null}
 					<div
 						ref={treeScrollRef}
 						className={cn(
@@ -487,49 +533,65 @@ export const FileTree = memo(
 							selection.selected.size >= 2 && "pb-10",
 						)}
 					>
-						{nodes.length === 0 && !createDraft ? (
-							<>
-								{/* Trash + 广场 always available (empty vault or no vault yet). */}
-								<AiFileTree
-									selectedPath={treeSelectedPath}
-									selectedPaths={selection.selected}
-									expanded={expansion.expanded}
-									onExpandedChange={expansion.setExpandedFromTree}
-									onContextMenuPath={handleContextMenuPath}
-									onRenamePath={handleRenamePath}
-									onSelectRow={selection.handleSelectRow}
-								>
-									{trashRow}
-									{plazaRows}
-								</AiFileTree>
-								{vaultPath && loading ? (
-									<LoadingRows />
-								) : vaultPath ? (
-									<p className="px-3 py-2 text-muted-foreground text-xs">
-										{t("fileTree.empty")}
-									</p>
-								) : null}
-							</>
+						{nodes.length === 0 && !effectiveCreateDraft ? (
+							picker ? (
+								<div className="px-1 py-1">
+									{loading ? (
+										<LoadingRows />
+									) : (
+										<p className="px-2 py-2 text-muted-foreground text-xs">
+											{emptyLabel ?? t("fileTree.empty")}
+										</p>
+									)}
+								</div>
+							) : (
+								<>
+									{/* Trash + 广场 always available (empty vault or no vault yet). */}
+									<AiFileTree
+										selectedPath={treeSelectedPath}
+										selectedPaths={selection.selected}
+										expanded={expansion.expanded}
+										onExpandedChange={expansion.setExpandedFromTree}
+										onContextMenuPath={handleContextMenuPath}
+										onRenamePath={handleRenamePath}
+										onSelectRow={handleSelectRow}
+									>
+										{trashRow}
+										{plazaRows}
+									</AiFileTree>
+									{vaultPath && loading ? (
+										<LoadingRows />
+									) : vaultPath ? (
+										<p className="px-3 py-2 text-muted-foreground text-xs">
+											{t("fileTree.empty")}
+										</p>
+									) : null}
+								</>
+							)
 						) : (
 							<AiFileTree
 								selectedPath={treeSelectedPath}
 								selectedPaths={selection.selected}
 								expanded={expansion.expanded}
 								onExpandedChange={expansion.setExpandedFromTree}
-								onContextMenuPath={handleContextMenuPath}
+								onContextMenuPath={picker ? undefined : handleContextMenuPath}
 								onRenamePath={handleRenamePath}
-								onSelectRow={selection.handleSelectRow}
-								dropTargetPath={dragDrop.dropTarget}
-								onRowDragStart={dragDrop.handleRowDragStart}
-								onRowDragOver={dragDrop.handleRowDragOver}
-								onRowDrop={dragDrop.handleRowDrop}
-								onRowDragEnd={dragDrop.handleRowDragEnd}
+								onSelectRow={handleSelectRow}
+								readOnly={picker}
+								dropTargetPath={picker ? undefined : dragDrop.dropTarget}
+								onRowDragStart={
+									picker ? undefined : dragDrop.handleRowDragStart
+								}
+								onRowDragOver={picker ? undefined : dragDrop.handleRowDragOver}
+								onRowDrop={picker ? undefined : dragDrop.handleRowDrop}
+								onRowDragEnd={picker ? undefined : dragDrop.handleRowDragEnd}
 							>
 								<TreeRowsViewport
 									flatRows={flatRows}
 									rowVirtualizer={rowVirtualizer}
 									trashRow={trashRow}
 									createRow={createRow}
+									picker={picker}
 									onStartCreate={onStartCreate}
 									renameDraft={renameDraft}
 									onConfirmRename={onConfirmRename}
@@ -548,7 +610,7 @@ export const FileTree = memo(
 							</AiFileTree>
 						)}
 					</div>
-					{selection.selected.size >= 2 ? (
+					{!picker && selection.selected.size >= 2 ? (
 						<TreeSelectionBar
 							count={selection.selected.size}
 							compact={treeWidth > 0 && treeWidth < 180}
@@ -558,7 +620,7 @@ export const FileTree = memo(
 							onDone={selection.clearSelection}
 						/>
 					) : null}
-					{menuProps ? (
+					{!picker && menuProps ? (
 						<TreeContextMenuPortal
 							{...menuProps}
 							scrollRootRef={treeScrollRef}

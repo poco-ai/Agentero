@@ -232,6 +232,7 @@ export function useTreeRows({
 	plazaEnabled,
 	plazaHiddenSources,
 	zoteroCollectionReferences,
+	picker = false,
 }: {
 	displayNodes: FileNode[];
 	expanded: ReadonlySet<string>;
@@ -240,6 +241,8 @@ export function useTreeRows({
 	plazaEnabled: boolean;
 	plazaHiddenSources: readonly string[];
 	zoteroCollectionReferences: ReadonlyMap<string, ZoteroCollectionReference[]>;
+	/** Read-only picker: only real tree rows, no virtual rows or create actions. */
+	picker?: boolean;
 }): TreeRows {
 	const selectableOrder = useMemo(() => {
 		const out: string[] = [];
@@ -263,8 +266,8 @@ export function useTreeRows({
 	const flatRows = useMemo<FlatRow[]>(() => {
 		// Virtual rows sit at the top: Recycle Bin, then 广场 + its sources.
 		// The library has no virtual row — the `papers/` folder row represents it.
-		const out: FlatRow[] = [{ key: "__trash__", kind: "trash" }];
-		if (plazaEnabled) {
+		const out: FlatRow[] = picker ? [] : [{ key: "__trash__", kind: "trash" }];
+		if (!picker && plazaEnabled) {
 			out.push({ key: "__plaza__", kind: "plaza" });
 			if (expanded.has(PLAZA_VIRTUAL_PATH)) {
 				for (const source of visiblePlazaSources(plazaHiddenSources)) {
@@ -278,7 +281,9 @@ export function useTreeRows({
 		}
 		const draftAt = (parent: string) =>
 			Boolean(
-				createDraft && pathKey(createDraft.parentPath) === pathKey(parent),
+				!picker &&
+					createDraft &&
+					pathKey(createDraft.parentPath) === pathKey(parent),
 			);
 		if (vaultPath && draftAt(vaultPath)) {
 			out.push({ key: "__create_root__", kind: "create", depth: 0 });
@@ -313,6 +318,7 @@ export function useTreeRows({
 					if (kids.length) {
 						walk(kids, depth + 1);
 					} else if (
+						!picker &&
 						!showDraft &&
 						!n.childrenPending &&
 						n.children?.length === 0 &&
@@ -363,6 +369,7 @@ export function useTreeRows({
 		plazaEnabled,
 		plazaHiddenSources,
 		zoteroCollectionReferences,
+		picker,
 	]);
 
 	return { selectableOrder, flatRows };
