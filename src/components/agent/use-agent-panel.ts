@@ -264,6 +264,7 @@ export function useAgentPanel({
 		modelSelectorOpen,
 		setModelSelectorOpen,
 		warming,
+		agentListenersReady,
 		setAgentListenersReady,
 		usage,
 		setUsage,
@@ -846,6 +847,7 @@ export function useAgentPanel({
 		selectedAgentId,
 		hasRunningSessions,
 		selectAgent,
+		agentListenersReady,
 		// Composer
 		composerText,
 		setComposerText,

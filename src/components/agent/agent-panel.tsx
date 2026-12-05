@@ -395,6 +395,7 @@ export const AgentPanel = memo(function AgentPanel({
 		selectedAgentId,
 		hasRunningSessions,
 		selectAgent,
+		agentListenersReady,
 		composerText,
 		onComposerTextChangeFromUser,
 		composerInputRef,
@@ -868,6 +869,7 @@ export const AgentPanel = memo(function AgentPanel({
 							options={options}
 							submitting={submitting}
 							switching={switching}
+							agentReady={agentListenersReady}
 							onSelectAgent={selectAgent}
 							onOpenSession={openHistorySession}
 						/>

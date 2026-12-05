@@ -1,5 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { AgentLogo } from "@/components/agent/agent-logo";
+import { formatLocaleTimestamp } from "@/i18n";
+import type { AgentTemplate } from "@/lib/agent";
 import {
 	type AgentSessionRecord,
 	useAgentSessionScope,
@@ -33,6 +36,8 @@ export type AgentRelatedSessionsProps = {
 	options: AgentOption[];
 	submitting: boolean;
 	switching: boolean;
+	/** The agent's listeners are up, so a row can actually be opened. */
+	agentReady: boolean;
 	onSelectAgent: (option: AgentOption) => Promise<void>;
 	onOpenSession: (
 		item: ChatSessionHistoryItem,
@@ -45,6 +50,7 @@ type RelatedSessionRow = {
 	item: ChatSessionHistoryItem;
 	pending: boolean;
 	sortTime: number;
+	agentTemplate: AgentTemplate | undefined;
 	/** The conversation already open in this panel, when there is one. */
 	live: AgentSessionRecord | undefined;
 };
@@ -61,10 +67,11 @@ export function AgentRelatedSessions({
 	options,
 	submitting,
 	switching,
+	agentReady,
 	onSelectAgent,
 	onOpenSession,
 }: AgentRelatedSessionsProps) {
-	const { t } = useTranslation("agent");
+	const { t, i18n } = useTranslation("agent");
 	const { store: sessionStore } = useAgentSessionScope();
 	const entries = useSessionMetaStore((state) => state.entries);
 	const [unavailable, setUnavailable] = useState<ReadonlySet<string>>(
@@ -106,10 +113,12 @@ export function AgentRelatedSessions({
 				t("relatedSessions.untitled");
 			const updatedAt = listed?.updatedAt?.trim() || undefined;
 			const parsed = updatedAt ? Date.parse(updatedAt) : Number.NaN;
+			const option = options.find((candidate) => candidate.id === agent);
 			next.push({
 				key,
 				pending: hasPendingCompletion(entry),
 				sortTime: Number.isFinite(parsed) ? parsed : ref.addedAt,
+				agentTemplate: option?.template,
 				live: openSessions.find(
 					(session) =>
 						session.agentId === agent &&
@@ -119,8 +128,7 @@ export function AgentRelatedSessions({
 				item: {
 					id: sessionId,
 					agentId: agent,
-					agentName:
-						options.find((option) => option.id === agent)?.name ?? agent,
+					agentName: option?.name ?? agent,
 					title,
 					source: "external",
 					startedAt: updatedAt ?? new Date(ref.addedAt).toISOString(),
@@ -170,6 +178,9 @@ export function AgentRelatedSessions({
 
 	const handleOpen = useCallback(
 		(row: RelatedSessionRow) => {
+			// The list shows before the agent finishes starting; a click now would
+			// only report a missing agent.
+			if (!agentReady) return;
 			// A conversation already open in this panel must be handed over as the
 			// live record: the synthesized row carries no transcript, so opening it
 			// would force a host load and fail for a session that is right here.
@@ -191,7 +202,7 @@ export function AgentRelatedSessions({
 			}
 			setPendingRow(target);
 		},
-		[onSelectAgent, options, selectedAgentId, t, unavailable],
+		[agentReady, onSelectAgent, options, selectedAgentId, t, unavailable],
 	);
 
 	if (activeTabId !== "draft" || rows.length === 0) return null;
@@ -207,7 +218,7 @@ export function AgentRelatedSessions({
 					<button
 						key={row.key}
 						type="button"
-						disabled={isUnavailable || submitting || switching}
+						disabled={!agentReady || isUnavailable || submitting || switching}
 						title={row.item.title}
 						className={cn(
 							"flex min-w-0 items-center gap-1.5 rounded-md px-2 py-1.5 text-left outline-none transition-colors focus-visible:ring-1 focus-visible:ring-ring",
@@ -215,6 +226,20 @@ export function AgentRelatedSessions({
 						)}
 						onClick={() => void handleOpen(row)}
 					>
+						<AgentLogo
+							template={row.agentTemplate}
+							plain
+							className="size-4"
+							iconClassName="size-3.5"
+						/>
+						<span className="min-w-0 flex-1 truncate text-sm">
+							{row.item.title}
+						</span>
+						{isUnavailable ? (
+							<span className="shrink-0 text-muted-foreground text-xs">
+								{t("relatedSessions.unavailable")}
+							</span>
+						) : null}
 						{row.pending ? (
 							<span
 								role="img"
@@ -222,13 +247,11 @@ export function AgentRelatedSessions({
 								className="size-1.5 shrink-0 rounded-full bg-primary"
 							/>
 						) : null}
-						<span className="min-w-0 flex-1 truncate text-sm">
-							{row.item.title}
-						</span>
-						<span className="shrink-0 text-muted-foreground text-xs">
-							{isUnavailable
-								? t("relatedSessions.unavailable")
-								: row.item.agentName}
+						<span className="shrink-0 font-mono text-muted-foreground text-xs tabular-nums">
+							{formatLocaleTimestamp(
+								row.item.updatedAt ?? row.item.startedAt,
+								i18n.language,
+							)}
 						</span>
 					</button>
 				);
