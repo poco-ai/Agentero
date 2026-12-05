@@ -185,14 +185,14 @@ export function HighlightAnnotationMenu({
 								onChangeColor(context.pageIndex, obj.id, color)
 							}
 						/>
-						<SelectionToolbarDivider className="mx-1" />
+						<SelectionToolbarDivider />
 						<SelectionToolbarIconButton
 							label={t("selection.editComment")}
 							tooltipSide={tooltipSide}
 							className="text-muted-foreground hover:text-foreground"
 							onClick={() => onEdit(obj.id)}
 						>
-							<Pencil className="size-4" />
+							<Pencil className="size-3.5" />
 						</SelectionToolbarIconButton>
 						<SelectionToolbarIconButton
 							label={t("selection.removeHighlight")}
@@ -200,7 +200,7 @@ export function HighlightAnnotationMenu({
 							className="text-muted-foreground hover:text-destructive"
 							onClick={() => onDelete(context.pageIndex, obj.id)}
 						>
-							<Trash2 className="size-4" />
+							<Trash2 className="size-3.5" />
 						</SelectionToolbarIconButton>
 					</SelectionToolbar>
 				</TooltipProvider>,
