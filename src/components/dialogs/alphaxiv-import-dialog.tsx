@@ -29,6 +29,7 @@ import { type ApiError, callApi } from "@/lib/core/ipc";
 import { notifyError, notifySuccess, notifyWarning } from "@/lib/core/notify";
 import { hasSecret } from "@/lib/core/secret-mask";
 import { isMobileApp, isTauri } from "@/lib/core/tauri";
+import { cn } from "@/lib/core/utils";
 import {
 	type AlphaXivImportPlanItem,
 	type AlphaXivImportSource,
@@ -105,11 +106,13 @@ function alreadyInLibrary(
 function defaultSelected(
 	folders: readonly AlphaXivFolder[],
 	inVault: ReadonlySet<string>,
+	includeExisting = false,
 ): Set<string> {
 	const selected = new Set<string>();
 	for (const folder of folders) {
 		folder.papers.forEach((paper, index) => {
-			if (!paper.importable || alreadyInLibrary(paper, inVault)) return;
+			if (!paper.importable) return;
+			if (!includeExisting && alreadyInLibrary(paper, inVault)) return;
 			selected.add(rowKey(folder.id, paper, index));
 		});
 	}
@@ -374,6 +377,12 @@ export function AlphaXivImportDialog({
 		});
 	};
 
+	const setAllSelected = (on: boolean) => {
+		setSelected(
+			on ? defaultSelected(folders, inVault, importNotes) : new Set(),
+		);
+	};
+
 	const runImport = () => {
 		if (!vaultPath || plan.length === 0 || importing) return;
 		setImporting(true);
@@ -525,18 +534,37 @@ export function AlphaXivImportDialog({
 												const inLibrary = inVault.has(
 													arxivMatchKey(paper.arxivId),
 												);
+												const selectable =
+													paper.importable && (!inLibrary || importNotes);
+												const checked = selected.has(key);
 												return (
-													<div
+													<button
+														type="button"
 														key={key}
-														className="flex w-full min-w-0 items-start gap-2 rounded px-1.5 py-1 hover:bg-accent/60"
+														aria-pressed={selectable ? checked : undefined}
+														className={cn(
+															"flex w-full min-w-0 items-start gap-2 rounded px-1.5 py-1 text-left font-normal outline-none disabled:opacity-100",
+															selectable
+																? "cursor-pointer hover:bg-accent/60 focus-visible:ring-2 focus-visible:ring-ring"
+																: "cursor-default",
+														)}
+														disabled={!selectable}
+														onClick={
+															selectable ? () => togglePaper(key) : undefined
+														}
 													>
-														{paper.importable && (!inLibrary || importNotes) ? (
-															<Checkbox
-																aria-label={paper.title || paper.arxivId}
-																className="mt-0.5"
-																checked={selected.has(key)}
-																onCheckedChange={() => togglePaper(key)}
-															/>
+														{selectable ? (
+															<span
+																aria-hidden="true"
+																className={cn(
+																	"mt-0.5 flex size-4 shrink-0 items-center justify-center rounded-[4px] border",
+																	checked
+																		? "border-primary bg-primary text-primary-foreground"
+																		: "border-input bg-background",
+																)}
+															>
+																{checked ? <Check className="size-3" /> : null}
+															</span>
 														) : paper.importable ? (
 															<span
 																aria-disabled="true"
@@ -552,24 +580,24 @@ export function AlphaXivImportDialog({
 																<X className="size-3" />
 															</span>
 														)}
-														<div className="min-w-0 flex-1">
-															<div className="flex min-w-0 items-center gap-2">
-																<p className="min-w-0 flex-1 truncate text-sm">
+														<span className="min-w-0 flex-1">
+															<span className="flex min-w-0 items-center gap-2">
+																<span className="block min-w-0 flex-1 truncate text-sm">
 																	{paper.title || paper.arxivId || key}
-																</p>
+																</span>
 																{inLibrary ? (
 																	<span className="shrink-0 whitespace-nowrap rounded bg-muted px-1 py-0.5 text-caption text-muted-foreground">
 																		{t("alphaxivImport.alreadyInVault")}
 																	</span>
 																) : null}
-															</div>
-															<p className="truncate text-muted-foreground text-xs">
+															</span>
+															<span className="block truncate text-muted-foreground text-xs">
 																{paper.importable
 																	? paperLine(paper)
 																	: t("alphaxivImport.privateReason")}
-															</p>
-														</div>
-													</div>
+															</span>
+														</span>
+													</button>
 												);
 											})
 										)}
@@ -587,7 +615,7 @@ export function AlphaXivImportDialog({
 					{needsKey || (!loading && folders.length === 0) ? (
 						<span />
 					) : (
-						<div className="flex flex-col gap-2">
+						<div className="flex flex-wrap items-center gap-x-4 gap-y-2">
 							<label
 								htmlFor="alphaxiv-tag-folders"
 								className={
@@ -631,6 +659,28 @@ export function AlphaXivImportDialog({
 								{t("alphaxivImport.selectedCount", { count: plan.length })}
 							</span>
 						) : null}
+						{!needsKey && folders.length > 0 ? (
+							<>
+								<Button
+									type="button"
+									variant="ghost"
+									size="sm"
+									disabled={loading}
+									onClick={() => setAllSelected(true)}
+								>
+									{t("alphaxivImport.selectAll")}
+								</Button>
+								<Button
+									type="button"
+									variant="ghost"
+									size="sm"
+									disabled={loading}
+									onClick={() => setAllSelected(false)}
+								>
+									{t("alphaxivImport.selectNone")}
+								</Button>
+							</>
+						) : null}
 						{needsKey ? (
 							<>
 								<Button
@@ -651,26 +701,17 @@ export function AlphaXivImportDialog({
 								</Button>
 							</>
 						) : (
-							<>
-								<Button
-									type="button"
-									variant="ghost"
-									onClick={() => onOpenChange(false)}
-								>
-									{t("alphaxivImport.cancel")}
-								</Button>
-								<Button
-									type="button"
-									className="gap-1.5"
-									disabled={importing || plan.length === 0 || !vaultPath}
-									onClick={runImport}
-								>
-									<Import className="size-3.5" />
-									{importing
-										? t("alphaxivImport.importing")
-										: t("alphaxivImport.import")}
-								</Button>
-							</>
+							<Button
+								type="button"
+								className="gap-1.5"
+								disabled={importing || plan.length === 0 || !vaultPath}
+								onClick={runImport}
+							>
+								<Import className="size-3.5" />
+								{importing
+									? t("alphaxivImport.importing")
+									: t("alphaxivImport.import")}
+							</Button>
 						)}
 					</div>
 				</DialogFooter>

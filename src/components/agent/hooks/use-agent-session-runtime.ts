@@ -63,6 +63,7 @@ import {
 	type ToolAskUserRequest,
 	upsertPlanPart,
 } from "@/lib/agent/chat-state";
+import { forgetEmptyAcpSession } from "@/lib/agent/history-title-cache";
 import { invalidateHarnessHistory } from "@/lib/agent/session-history-cache";
 import {
 	sessionMetaKey,
@@ -100,6 +101,7 @@ export type UseAgentSessionRuntimeOptions = {
 		| "activeConversationRef"
 		| "activeTabRef"
 		| "knownSessionIdsRef"
+		| "pendingPaperRefBySessionRef"
 		| "pendingSessionEventsRef"
 		| "pendingSubmissionSessionIdRef"
 		| "pendingTerminalEventsRef"
@@ -469,6 +471,7 @@ export function useAgentSessionRuntime({
 		activeConversationRef,
 		activeTabRef,
 		knownSessionIdsRef,
+		pendingPaperRefBySessionRef,
 		pendingSessionEventsRef,
 		pendingSubmissionSessionIdRef,
 		pendingTerminalEventsRef,
@@ -792,6 +795,10 @@ export function useAgentSessionRuntime({
 		(ev: AgentResultPayload) => {
 			if (!isChatOwnedSession(ev.sessionId)) return;
 			clearPhase(ev.sessionId);
+			const turnPaperRef = pendingPaperRefBySessionRef.current.get(
+				ev.sessionId,
+			);
+			pendingPaperRefBySessionRef.current.delete(ev.sessionId);
 			if (ev.providerSessionId) {
 				const session = sessionStore
 					.getState()
@@ -810,6 +817,28 @@ export function useAgentSessionRuntime({
 							: item,
 					),
 				);
+			}
+			const completed = sessionStore
+				.getState()
+				.sessions.find((item) => item.id === ev.sessionId);
+			if (completed) {
+				const durableId =
+					ev.providerSessionId?.trim() ||
+					completed.providerSessionId?.trim() ||
+					completed.id;
+				// It just answered, so an earlier "empty" mark must not keep it out
+				// of history.
+				forgetEmptyAcpSession(completed.agentId, durableId);
+				if (turnPaperRef && !completed.visualTraceId) {
+					// The durable id is only knowable here, so the edge is written
+					// under the same key telemetry uses. Visual mark sessions stay on
+					// their sidecar binding.
+					const metaKey = sessionMetaKey(completed.agentId, durableId);
+					sessionMetaStore.getState().addSessionPaper(metaKey, turnPaperRef);
+					sessionMetaStore
+						.getState()
+						.noteSessionTitle(metaKey, completed.title);
+				}
 			}
 			if (ev.stopReason === "cancelled") {
 				const cancelledLine: ChatLine = {
@@ -967,6 +996,7 @@ export function useAgentSessionRuntime({
 			finalizeVisualTraces,
 			isChatOwnedSession,
 			isSessionOnScreen,
+			pendingPaperRefBySessionRef,
 			sessionStore,
 			t,
 			thinkParsersRef,
@@ -980,6 +1010,7 @@ export function useAgentSessionRuntime({
 			if (!isChatOwnedSession(sessionId)) return;
 			playCue("error");
 			clearPhase(sessionId);
+			pendingPaperRefBySessionRef.current.delete(sessionId);
 			const failedLine: ChatLine = errorChatLine(error);
 			updateSessionLinesOrdered(sessionId, (prev) => {
 				const next = [...prev];
@@ -1016,6 +1047,7 @@ export function useAgentSessionRuntime({
 			finalizeAskThreads,
 			finalizeVisualTraces,
 			isChatOwnedSession,
+			pendingPaperRefBySessionRef,
 			updateSessionLinesOrdered,
 			setSessionHistory,
 		],

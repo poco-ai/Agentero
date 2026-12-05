@@ -48,6 +48,17 @@ export type SessionTelemetrySummary = {
 	lastContextSize: number | null;
 };
 
+export type SessionPaperRef = {
+	/** Catalog paper id (`PaperRecord_Serialize.id`). */
+	id: string;
+	/** Vault-relative paper folder, normalized by `normalizeVaultKey`. */
+	path: string;
+	/** Owning Vault; ids are folder-derived, so they collide across Vaults. */
+	vaultPath: string;
+	/** When the edge was first written, used to order rows the agent no longer lists. */
+	addedAt: number;
+};
+
 export type SessionMetaEntry = {
 	archivedAt?: number | null;
 	pinned?: boolean;
@@ -56,6 +67,14 @@ export type SessionMetaEntry = {
 	parentSessionId?: string | null;
 	forkedFromSessionId?: string | null;
 	roleId?: string | null;
+	/**
+	 * Papers this session was used with, deduplicated by paper id. A session
+	 * may touch several papers and a paper collects many sessions, so the
+	 * reverse lookup is computed on read instead of persisted.
+	 */
+	papers?: SessionPaperRef[];
+	/** Last title seen for the session, so a row outlives agent-side cleanup. */
+	titleSnapshot?: string;
 	telemetry?: SessionTelemetrySummary;
 	/**
 	 * Last time a turn finished without the session on screen, and the last time
@@ -111,6 +130,24 @@ export type SessionMetaState = PersistedState & {
 	setForkOrigin: (key: string, forkedFromSessionId: string) => void;
 	setParentSession: (key: string, parentSessionId: string | null) => void;
 	setSessionRole: (key: string, roleId: string | null) => void;
+	/** Record that a session was used with a paper. Idempotent per paper. */
+	addSessionPaper: (
+		key: string,
+		paper: Omit<SessionPaperRef, "addedAt">,
+	) => void;
+	/** Remember the session title so a row survives agent-side cleanup. */
+	noteSessionTitle: (key: string, title: string) => void;
+	/** Follow a paper rename or merge so edges keep pointing at the survivor. */
+	remapSessionPapers: (remap: {
+		vaultPath: string;
+		oldPaperId: string;
+		newPaperId: string;
+		oldPath: string;
+		newPath: string;
+		merged: boolean;
+	}) => void;
+	/** Drop everything stored for a session the user deleted. */
+	removeSessionMeta: (key: string) => void;
 	/** Remember a finished turn the user has not looked at yet. */
 	noteTurnFinished: (key: string, finishedAt?: number) => void;
 	/** The user is looking at the session now; clears its completion dot. */
@@ -194,6 +231,23 @@ function persist(state: PersistedState): void {
 		manualRanks: state.manualRanks,
 		collapsedGroups: state.collapsedGroups,
 	});
+}
+
+/** Keep one ref per paper; a later ref refreshes the stored path in place. */
+function dedupePapers(papers: SessionPaperRef[]): SessionPaperRef[] {
+	const byPaper = new Map<string, SessionPaperRef>();
+	for (const paper of papers) {
+		const id = paper.id.trim();
+		if (!id) continue;
+		const vaultPath = normalizeVaultKey(paper.vaultPath);
+		byPaper.set(`${vaultPath}\u0000${id}`, {
+			...paper,
+			id,
+			path: normalizeVaultKey(paper.path),
+			vaultPath,
+		});
+	}
+	return [...byPaper.values()];
 }
 
 function patchEntry(
@@ -405,6 +459,101 @@ export const sessionMetaStore = createStore<SessionMetaState>((set, get) => {
 			}));
 		},
 
+		addSessionPaper: (key, paper) => {
+			const id = paper.id.trim();
+			if (!key || !id) return;
+			const vaultPath = normalizeVaultKey(paper.vaultPath);
+			const prev = get().entries[key]?.papers ?? [];
+			const existing = prev.find(
+				(candidate) =>
+					candidate.id === id &&
+					normalizeVaultKey(candidate.vaultPath) === vaultPath,
+			);
+			const ref: SessionPaperRef = {
+				id,
+				path: normalizeVaultKey(paper.path),
+				vaultPath,
+				addedAt: existing?.addedAt ?? Date.now(),
+			};
+			if (
+				existing &&
+				existing.path === ref.path &&
+				normalizeVaultKey(existing.vaultPath) === ref.vaultPath
+			) {
+				return;
+			}
+			updateAndPersist((s) => ({
+				entries: patchEntry(s.entries, key, (entry) => ({
+					...entry,
+					papers: dedupePapers([...prev, ref]),
+				})),
+			}));
+		},
+
+		noteSessionTitle: (key, title) => {
+			const trimmed = title.trim();
+			if (!key || !trimmed) return;
+			if (get().entries[key]?.titleSnapshot === trimmed) return;
+			updateAndPersist((s) => ({
+				entries: patchEntry(s.entries, key, (entry) => ({
+					...entry,
+					titleSnapshot: trimmed,
+				})),
+			}));
+		},
+
+		remapSessionPapers: ({
+			vaultPath,
+			oldPaperId,
+			newPaperId,
+			oldPath,
+			newPath,
+			merged,
+		}) => {
+			const vault = normalizeVaultKey(vaultPath);
+			const oldId = oldPaperId.trim();
+			const newId = newPaperId.trim();
+			const from = normalizeVaultKey(oldPath);
+			const to = normalizeVaultKey(newPath);
+			if (!oldId && !from) return;
+			const patched: Record<string, SessionMetaEntry> = {};
+			for (const [key, entry] of Object.entries(get().entries)) {
+				if (!entry.papers?.length) continue;
+				let touched = false;
+				const remapped = entry.papers.map((paper) => {
+					if (normalizeVaultKey(paper.vaultPath) !== vault) return paper;
+					const hitsOld =
+						(oldId !== "" && paper.id === oldId) ||
+						(from !== "" && paper.path === from);
+					// A merge keeps the target paper's own edges; both sides collapse
+					// onto the survivor below.
+					const hitsNew = merged && newId !== "" && paper.id === newId;
+					if (!hitsOld && !hitsNew) return paper;
+					touched = true;
+					return { ...paper, id: newId || paper.id, path: to || paper.path };
+				});
+				if (!touched) continue;
+				patched[key] = { ...entry, papers: dedupePapers(remapped) };
+			}
+			if (!Object.keys(patched).length) return;
+			updateAndPersist((s) => ({
+				entries: { ...s.entries, ...patched },
+			}));
+		},
+
+		removeSessionMeta: (key) => {
+			if (!key) return;
+			const state = get();
+			if (!(key in state.entries) && !(key in state.manualRanks)) return;
+			updateAndPersist((s) => {
+				const entries = { ...s.entries };
+				delete entries[key];
+				const manualRanks = { ...s.manualRanks };
+				delete manualRanks[key];
+				return { entries, manualRanks };
+			});
+		},
+
 		noteTurnFinished: (key, finishedAt = Date.now()) => {
 			if (!key) return;
 			updateAndPersist((s) => ({
@@ -525,6 +674,48 @@ export function lookupSessionMeta(
 	if (!sessionId) return undefined;
 	const full = sessionMetaKey(agentId, sessionId);
 	return entries[full] ?? entries[sessionId];
+}
+
+/** Inverse of `sessionMetaKey`; a bare key carries no agent id. */
+export function parseSessionMetaKey(key: string): {
+	agentId: string | null;
+	sessionId: string;
+} {
+	const separator = key.indexOf("::");
+	if (separator < 0) return { agentId: null, sessionId: key };
+	return {
+		agentId: key.slice(0, separator),
+		sessionId: key.slice(separator + 2),
+	};
+}
+
+/** The edge for `paperId` inside `vaultPath`, if this session has one. */
+export function sessionPaperRef(
+	entry: SessionMetaEntry | undefined,
+	paperId: string | null | undefined,
+	vaultPath: string | null | undefined,
+): SessionPaperRef | undefined {
+	const id = paperId?.trim();
+	if (!id) return undefined;
+	const vault = normalizeVaultKey(vaultPath);
+	return entry?.papers?.find(
+		(paper) => paper.id === id && normalizeVaultKey(paper.vaultPath) === vault,
+	);
+}
+
+/** Session meta keys whose session was used with `paperId` in `vaultPath`. */
+export function sessionMetaKeysForPaper(
+	entries: Record<string, SessionMetaEntry>,
+	paperId: string | null | undefined,
+	vaultPath: string | null | undefined,
+): string[] {
+	const id = paperId?.trim();
+	if (!id) return [];
+	const keys: string[] = [];
+	for (const [key, entry] of Object.entries(entries)) {
+		if (sessionPaperRef(entry, id, vaultPath)) keys.push(key);
+	}
+	return keys;
 }
 
 export function formatCompactTokens(value: number | null | undefined): string {

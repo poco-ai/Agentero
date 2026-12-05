@@ -4,13 +4,17 @@ import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { useConversationViewport } from "@/components/agent/conversation";
 import {
-	Tooltip,
-	TooltipContent,
-	TooltipProvider,
-	TooltipTrigger,
-} from "@/components/ui/tooltip";
+	HoverCard,
+	HoverCardContent,
+	HoverCardTrigger,
+} from "@/components/ui/hover-card";
 import { agentTextFromParts, type ChatLine } from "@/lib/agent/chat-state";
+import { contextPathIcon } from "@/lib/agent/context-path-icon";
+import type { PresentedFile } from "@/lib/core/bindings";
+import { basenameOf } from "@/lib/core/path";
 import { cn } from "@/lib/core/utils";
+
+const MAX_TOC_ARTIFACTS = 3;
 
 export function ConversationToc({
 	lines,
@@ -26,19 +30,32 @@ export function ConversationToc({
 	const [host, setHost] = useState<HTMLElement | null>(null);
 	const [visible, setVisible] = useState<number[]>([]);
 	const [hovered, setHovered] = useState<number | null>(null);
+	const [expandedTurn, setExpandedTurn] = useState<string | null>(null);
 	const turns = useMemo(() => {
 		const result: {
 			index: number;
 			id: string;
 			question: string;
 			answer: string;
+			artifacts: PresentedFile[];
 		}[] = [];
 		for (const [index, line] of lines.entries()) {
 			if (line.kind === "user")
-				result.push({ index, id: line.id, question: line.text, answer: "" });
-			else if (line.kind === "agent" && result.length)
-				result[result.length - 1].answer +=
-					`${agentTextFromParts(line.parts)}\n`;
+				result.push({
+					index,
+					id: line.id,
+					question: line.text,
+					answer: "",
+					artifacts: [],
+				});
+			else if (line.kind === "agent" && result.length) {
+				const turn = result[result.length - 1];
+				turn.answer += `${agentTextFromParts(line.parts)}\n`;
+				for (const file of line.artifacts ?? []) {
+					if (!turn.artifacts.some((artifact) => artifact.path === file.path))
+						turn.artifacts.push(file);
+				}
+			}
 		}
 		return result;
 	}, [lines]);
@@ -97,10 +114,21 @@ export function ConversationToc({
 					setHovered(null);
 			}}
 		>
-			<TooltipProvider delayDuration={100}>
-				{turns.map((turn, index) => (
-					<Tooltip key={turn.id}>
-						<TooltipTrigger asChild>
+			{turns.map((turn, index) => {
+				const expanded = expandedTurn === turn.id;
+				const shownArtifacts = expanded
+					? turn.artifacts
+					: turn.artifacts.slice(0, MAX_TOC_ARTIFACTS);
+				return (
+					<HoverCard
+						key={turn.id}
+						openDelay={100}
+						closeDelay={100}
+						onOpenChange={(open) => {
+							if (!open) setExpandedTurn(null);
+						}}
+					>
+						<HoverCardTrigger asChild>
 							<button
 								type="button"
 								aria-label={
@@ -133,12 +161,11 @@ export function ConversationToc({
 									}}
 								/>
 							</button>
-						</TooltipTrigger>
-						<TooltipContent
-							hideArrow
+						</HoverCardTrigger>
+						<HoverCardContent
 							side="right"
 							sideOffset={6}
-							className="block w-72 max-w-[min(18rem,70vw)] border border-border bg-popover text-popover-foreground shadow-overlay"
+							className="block w-72 max-w-[min(18rem,70vw)] border border-border bg-popover p-3 text-xs text-popover-foreground shadow-overlay"
 						>
 							<div className="truncate font-medium">
 								{turn.question.trim() ||
@@ -149,10 +176,46 @@ export function ConversationToc({
 									{turn.answer.trim()}
 								</div>
 							)}
-						</TooltipContent>
-					</Tooltip>
-				))}
-			</TooltipProvider>
+							{turn.artifacts.length > 0 && (
+								<div
+									className={cn(
+										"mt-2 space-y-1 border-border/60 border-t pt-2",
+										expanded && "max-h-56 overflow-y-auto pr-1",
+									)}
+								>
+									{shownArtifacts.map((file) => {
+										const Icon = contextPathIcon(file.path);
+										return (
+											<div
+												key={file.path}
+												className="flex min-w-0 items-center gap-1.5 text-xs"
+												title={file.path}
+											>
+												<Icon
+													className="size-3.5 shrink-0 text-muted-foreground"
+													aria-hidden
+												/>
+												<span className="truncate">
+													{file.title?.trim() || basenameOf(file.path)}
+												</span>
+											</div>
+										);
+									})}
+									{!expanded && turn.artifacts.length > MAX_TOC_ARTIFACTS && (
+										<button
+											type="button"
+											className="block w-full pt-0.5 text-left text-muted-foreground/80 text-xs transition-colors hover:text-muted-foreground"
+											onClick={() => setExpandedTurn(turn.id)}
+										>
+											{t("conversationToc.showAllArtifacts")}
+										</button>
+									)}
+								</div>
+							)}
+						</HoverCardContent>
+					</HoverCard>
+				);
+			})}
 		</nav>,
 		host,
 	);

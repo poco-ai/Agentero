@@ -62,7 +62,14 @@ import {
 	displayHistoryTitle,
 	stripPromptEnvelopeForDisplay,
 } from "@/lib/agent/prompt-display";
-import { fetchHarnessHistory } from "@/lib/agent/session-history-cache";
+import {
+	fetchHarnessHistory,
+	invalidateHarnessHistory,
+} from "@/lib/agent/session-history-cache";
+import {
+	sessionMetaKey,
+	sessionMetaStore,
+} from "@/lib/agent/session-meta-store";
 import { isTauri } from "@/lib/core/tauri";
 import { mapLimit } from "@/lib/core/utils";
 import { nextLineId } from "@/lib/pdf-visual/ids";
@@ -177,6 +184,8 @@ export async function hydrateSessionTitles(
 			const title = titleFromLoadedHistory(history);
 			if (!title) return;
 
+			// A transcript arrived, so any earlier "empty" mark no longer holds.
+			forgetEmptyAcpSession(selectedAgentId, providerSessionId);
 			setCachedHistoryTitle(selectedAgentId, providerSessionId, title);
 			setSessionHistory((prev) =>
 				prev.map((s) =>
@@ -269,6 +278,15 @@ export async function deleteHistorySession(
 	rememberDismissedAcpSession(item.agentId, providerId);
 	if (item.id !== providerId) {
 		rememberDismissedAcpSession(item.agentId, item.id);
+	}
+	// The conversation is gone, so its metadata and paper edges go with it.
+	sessionMetaStore
+		.getState()
+		.removeSessionMeta(sessionMetaKey(item.agentId, providerId));
+	if (item.id !== providerId) {
+		sessionMetaStore
+			.getState()
+			.removeSessionMeta(sessionMetaKey(item.agentId, item.id));
 	}
 	const state = store.getState();
 	const removed =
@@ -465,8 +483,18 @@ export type UseAgentHistoryOptions = {
 	 * import would spawn an ACP process per slot and fake "open" tabs.
 	 */
 	importHistory?: boolean;
+	/** The agent's listeners are attached, so listing its sessions can succeed. */
+	agentListenersReady?: boolean;
 	onOpenHistoryError?: (item: ChatSessionHistoryItem, error: unknown) => void;
 };
+
+/** Why the history list is empty, so the panel can say more than "no sessions". */
+export type HistoryStatus =
+	| "idle"
+	| "loading"
+	| "unsupported"
+	| "failed"
+	| "ready";
 
 export type AgentHistory = {
 	/**
@@ -474,10 +502,17 @@ export type AgentHistory = {
 	 * or a turn is in flight) so callers can retry instead of dropping the
 	 * request.
 	 */
-	openHistorySession: (item: ChatSessionHistoryItem) => boolean;
+	openHistorySession: (
+		item: ChatSessionHistoryItem,
+		onLoadFailed?: (item: ChatSessionHistoryItem, error: unknown) => void,
+	) => boolean;
 	removeHistorySession: (
 		item: ChatSessionHistoryItem,
 	) => Promise<AcpDeleteSessionResult>;
+	/** Re-read the agent's history now, ignoring the cached list. */
+	refreshHistory: () => Promise<void>;
+	/** Why the history list is empty. */
+	historyStatus: HistoryStatus;
 };
 
 export function useAgentHistory({
@@ -505,13 +540,16 @@ export function useAgentHistory({
 	historyOpen,
 	clearMessageQueue,
 	importHistory = true,
+	agentListenersReady = false,
 	onOpenHistoryError,
 }: UseAgentHistoryOptions): AgentHistory {
 	const scope = useAgentSessionScope();
 	const { store: sessionStore } = scope;
 	const [supportsResume, setSupportsResume] = useState(false);
 
-	const [historyLoaded, setHistoryLoaded] = useState(false);
+	const [historyStatus, setHistoryStatus] = useState<HistoryStatus>("idle");
+	/** The list attempt settled, so the drawer can finish any missing titles. */
+	const historyLoaded = historyStatus !== "idle" && historyStatus !== "loading";
 
 	const runTitleHydration = useCallback(
 		(items: AgentSessionRecord[], generation: number) => {
@@ -527,73 +565,86 @@ export function useAgentHistory({
 		[historyGenRef, selectedAgentId, setSessionHistory, vaultPath],
 	);
 
-	const loadAgentHistory = useCallback(async () => {
-		// Zen panels leave the ACP list to the rail: importing it here spawned a
-		// process per slot and turned every history row into an "open" tab.
-		if (!importHistory) {
-			setHistoryLoaded(true);
-			return;
-		}
-		if (!isTauri() || !selectedAgentId) {
-			setHistoryLoaded(true);
-			return;
-		}
-		const generation = ++historyGenRef.current;
-		setHistoryLoaded(false);
-		try {
-			const result = await fetchHarnessHistory({
-				agentId: selectedAgentId,
-				vaultPath,
-				requireFullList: true,
-			});
-			if (generation !== historyGenRef.current) return;
-			setSupportsResume(result.supported);
-			if (!result.supported) return;
-			const chatSessions = result.sessions.filter(
-				(s) => !isBackgroundWorkflowHistoryTitle(s.title ?? ""),
-			);
-			const { sessions: mergedSessions, hydrationCandidates } =
-				mergeImportedSessions(
-					sessionStore.getState().sessions,
-					chatSessions,
-					selectedAgentId,
-					selected?.name ?? "Agent",
-					i18nLanguage,
+	const loadAgentHistory = useCallback(
+		async (options?: { force?: boolean }) => {
+			// Zen panels leave the ACP list to the rail: importing it here spawned a
+			// process per slot and turned every history row into an "open" tab.
+			if (!importHistory) {
+				setHistoryStatus("ready");
+				return;
+			}
+			// Listing sessions spawns the agent, so wait until its listeners are
+			// up. A list read before that caches an empty result for the whole TTL.
+			// An explicit reload from the user always tries.
+			if (
+				!isTauri() ||
+				!selectedAgentId ||
+				(!agentListenersReady && !options?.force)
+			) {
+				setHistoryStatus("idle");
+				return;
+			}
+			const generation = ++historyGenRef.current;
+			setHistoryStatus("loading");
+			invalidateHarnessHistory(selectedAgentId);
+			try {
+				const result = await fetchHarnessHistory({
+					agentId: selectedAgentId,
+					vaultPath,
+					requireFullList: true,
+				});
+				if (generation !== historyGenRef.current) return;
+				setSupportsResume(result.supported);
+				if (!result.supported) {
+					setHistoryStatus("unsupported");
+					return;
+				}
+				const chatSessions = result.sessions.filter(
+					(s) => !isBackgroundWorkflowHistoryTitle(s.title ?? ""),
 				);
-			// Instant titles from prior session/load results (localStorage).
-			const nextSessions = applyCachedHistoryTitles(
-				selectedAgentId,
-				mergedSessions,
-			) as AgentSessionRecord[];
-			setSessionHistory(nextSessions);
+				const { sessions: mergedSessions, hydrationCandidates } =
+					mergeImportedSessions(
+						sessionStore.getState().sessions,
+						chatSessions,
+						selectedAgentId,
+						selected?.name ?? "Agent",
+						i18nLanguage,
+					);
+				// Instant titles from prior session/load results (localStorage).
+				const nextSessions = applyCachedHistoryTitles(
+					selectedAgentId,
+					mergedSessions,
+				) as AgentSessionRecord[];
+				setSessionHistory(nextSessions);
+				setHistoryStatus("ready");
 
-			const needHydration = sessionsNeedingTitleHydration(
-				nextSessions,
-				selectedAgentId,
-			);
-			const candidates =
-				needHydration.length > 0 ? needHydration : hydrationCandidates;
-			if (candidates.length > 0 && generation === historyGenRef.current) {
-				runTitleHydration(candidates, generation);
+				const needHydration = sessionsNeedingTitleHydration(
+					nextSessions,
+					selectedAgentId,
+				);
+				const candidates =
+					needHydration.length > 0 ? needHydration : hydrationCandidates;
+				if (candidates.length > 0 && generation === historyGenRef.current) {
+					runTitleHydration(candidates, generation);
+				}
+			} catch {
+				// History is supplementary: a failed scan must not block the Composer.
+				if (generation === historyGenRef.current) setHistoryStatus("failed");
 			}
-		} catch {
-			// History is supplementary: a failed scan must not block the Composer.
-		} finally {
-			if (generation === historyGenRef.current) {
-				setHistoryLoaded(true);
-			}
-		}
-	}, [
-		i18nLanguage,
-		importHistory,
-		selected?.name,
-		selectedAgentId,
-		vaultPath,
-		setSessionHistory,
-		sessionStore,
-		historyGenRef,
-		runTitleHydration,
-	]);
+		},
+		[
+			agentListenersReady,
+			i18nLanguage,
+			importHistory,
+			selected?.name,
+			selectedAgentId,
+			vaultPath,
+			setSessionHistory,
+			sessionStore,
+			historyGenRef,
+			runTitleHydration,
+		],
+	);
 
 	useEffect(() => {
 		void loadAgentHistory();
@@ -621,7 +672,10 @@ export function useAgentHistory({
 		sessionHistoryRef,
 	]);
 
-	const openHistorySession = (item: ChatSessionHistoryItem): boolean => {
+	const openHistorySession = (
+		item: ChatSessionHistoryItem,
+		onLoadFailed?: (item: ChatSessionHistoryItem, error: unknown) => void,
+	): boolean => {
 		if (submittingRef.current) return false;
 		if (focusOwnedAgentSession(item, scope)) return true;
 		const providerSessionId = providerSessionIdForHistoryLoad(item);
@@ -775,6 +829,11 @@ export function useAgentHistory({
 					providerSessionId,
 				);
 				const loadedTitle = titleFromLoadedHistory(history);
+				// Opening it with a transcript clears any earlier "empty" mark, so
+				// the row can come back to history.
+				if (history.lines.length > 0) {
+					forgetEmptyAcpSession(requestAgentId, providerSessionId);
+				}
 				const titleFromBody =
 					overridden ||
 					(item.titleLocked ? item.title : loadedTitle || item.title);
@@ -798,6 +857,7 @@ export function useAgentHistory({
 				}
 				setHydratingSessionId(null);
 				setLines((prev) => [...prev, errorChatLine(errorText(error))]);
+				onLoadFailed?.(item, error);
 				onOpenHistoryError?.(item, error);
 			}
 		})();
@@ -843,5 +903,7 @@ export function useAgentHistory({
 	return {
 		openHistorySession,
 		removeHistorySession,
+		refreshHistory: () => loadAgentHistory({ force: true }),
+		historyStatus,
 	};
 }

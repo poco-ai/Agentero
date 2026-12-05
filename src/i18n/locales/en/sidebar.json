@@ -556,7 +556,6 @@
 		"import": "Import",
 		"importing": "Import in progress…",
 		"importFailed": "AlphaXiv import failed",
-		"cancel": "Cancel",
 		"done": "Done",
 		"privateReason": "Private papers cannot be imported automatically yet.",
 		"alreadyInVault": "In library",

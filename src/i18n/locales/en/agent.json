@@ -10,7 +10,8 @@
 	"defaultName": "Agent",
 	"conversationToc": {
 		"label": "Conversation navigation",
-		"turn": "Turn {{number}}"
+		"turn": "Turn {{number}}",
+		"showAllArtifacts": "Show all"
 	},
 	"login": {
 		"action": "Sign in"
@@ -56,6 +57,10 @@
 		"title": "Session history",
 		"description": "Recent sessions in this chat.",
 		"empty": "No sessions yet.",
+		"untitled": "Untitled session",
+		"unsupported": "This agent cannot list its sessions.",
+		"loadFailed": "Could not load history.",
+		"refresh": "Reload history",
 		"restoring": "Restoring session…",
 		"rename": "Rename",
 		"renameAria": "Session title",
@@ -468,5 +473,13 @@
 			"week": "Last 7 days",
 			"earlier": "Earlier"
 		}
+	},
+	"relatedSessions": {
+		"title": "Related sessions",
+		"untitled": "Untitled session",
+		"unread": "Unread reply",
+		"unavailable": "Unavailable",
+		"agentMissing": "This session's agent is no longer available.",
+		"openFailed": "Could not open this session."
 	}
 }

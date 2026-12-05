@@ -529,7 +529,6 @@
 		"import": "导入",
 		"importing": "正在导入…",
 		"importFailed": "AlphaXiv 导入失败",
-		"cancel": "取消",
 		"done": "完成",
 		"privateReason": "非公开论文，暂不支持自动导入。",
 		"alreadyInVault": "已在论文库",

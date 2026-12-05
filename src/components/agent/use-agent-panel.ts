@@ -264,6 +264,7 @@ export function useAgentPanel({
 		modelSelectorOpen,
 		setModelSelectorOpen,
 		warming,
+		agentListenersReady,
 		setAgentListenersReady,
 		usage,
 		setUsage,
@@ -770,7 +771,12 @@ export function useAgentPanel({
 		clearMessageQueue();
 	};
 
-	const { openHistorySession, removeHistorySession } = useAgentHistory({
+	const {
+		openHistorySession,
+		removeHistorySession,
+		refreshHistory,
+		historyStatus,
+	} = useAgentHistory({
 		refs,
 		t,
 		i18nLanguage: i18n.language,
@@ -786,6 +792,7 @@ export function useAgentPanel({
 		historyOpen,
 		clearMessageQueue,
 		importHistory: !suppressHistoryImport,
+		agentListenersReady,
 		onOpenHistoryError,
 	});
 
@@ -841,11 +848,14 @@ export function useAgentPanel({
 		newConversation,
 		openHistorySession,
 		removeHistorySession,
+		refreshHistory,
+		historyStatus,
 		// Agent switcher
 		options,
 		selectedAgentId,
 		hasRunningSessions,
 		selectAgent,
+		agentListenersReady,
 		// Composer
 		composerText,
 		setComposerText,

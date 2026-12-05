@@ -1,4 +1,4 @@
-import { History, Pencil, Plus, Trash2 } from "lucide-react";
+import { History, Pencil, Plus, RefreshCw, Trash2 } from "lucide-react";
 import {
 	type ReactNode,
 	useEffect,
@@ -9,6 +9,7 @@ import {
 } from "react";
 import { useTranslation } from "react-i18next";
 import {
+	type HistoryStatus,
 	hydrateSessionTitles,
 	mergeImportedSessions,
 	renameHistorySessionTitle,
@@ -49,12 +50,15 @@ import {
 	isSessionIdPrefixTitle,
 	subscribeHistoryEdits,
 } from "@/lib/agent/history-title-cache";
+import { localSessionsForAgent } from "@/lib/agent/local-session-rows";
 import { displayHistoryTitle } from "@/lib/agent/prompt-display";
 import {
 	cachedHarnessHistory,
 	fetchHarnessHistory,
+	invalidateHarnessHistory,
 	recentHarnessSessions,
 } from "@/lib/agent/session-history-cache";
+import { useSessionMetaStore } from "@/lib/agent/session-meta-store";
 import { errorText } from "@/lib/core/error";
 import { notifyError } from "@/lib/core/notify";
 import { isTauri } from "@/lib/core/tauri";
@@ -83,16 +87,20 @@ function firstUserLineText(item: ChatSessionHistoryItem): string {
 	);
 }
 
-function historyRowLabel(item: ChatSessionHistoryItem): string {
+function historyRowLabel(
+	item: ChatSessionHistoryItem,
+	untitled: string,
+): string {
 	const providerId = item.providerSessionId?.trim() || "";
 	const storedTitle =
 		isSessionIdPrefixTitle(item.title, item.id) ||
 		(providerId !== "" && isSessionIdPrefixTitle(item.title, providerId))
 			? ""
 			: item.title;
-	return displayHistoryTitle(
-		storedTitle || firstUserLineText(item) || "",
-		item.id.slice(0, 8),
+	// An id prefix reads as noise, so a row without a title says so instead.
+	return (
+		displayHistoryTitle(storedTitle || firstUserLineText(item) || "") ||
+		untitled
 	);
 }
 
@@ -136,9 +144,10 @@ export function HistorySessionList({
 	const { isBlockedByIme, compositionProps } = useImeGuard();
 
 	// Rename-dialog keystrokes re-render this component; don't relabel every row.
+	const untitled = t("history.untitled");
 	const labels = useMemo(
-		() => sessionHistory.map((item) => historyRowLabel(item)),
-		[sessionHistory],
+		() => sessionHistory.map((item) => historyRowLabel(item, untitled)),
+		[sessionHistory, untitled],
 	);
 	if (sessionHistory.length === 0) {
 		return (
@@ -150,7 +159,7 @@ export function HistorySessionList({
 
 	const beginRename = (item: ChatSessionHistoryItem) => {
 		setRenameTarget(item);
-		setRenameTitle(historyRowLabel(item));
+		setRenameTitle(historyRowLabel(item, t("history.untitled")));
 	};
 
 	const confirmRename = () => {
@@ -219,7 +228,7 @@ export function HistorySessionList({
 											/>
 										</span>
 									) : null}
-									<span className="line-clamp-2 min-w-0 font-medium text-sm leading-snug">
+									<span className="min-w-0 truncate font-medium text-sm leading-snug">
 										{label}
 									</span>
 								</span>
@@ -368,6 +377,9 @@ function SidebarHistorySessions({
 	vaultPath,
 	onOpen,
 	onDelete,
+	status,
+	reloadToken,
+	onReloadingChange,
 }: {
 	activeTabId: string;
 	submitting: boolean;
@@ -377,10 +389,17 @@ function SidebarHistorySessions({
 	vaultPath: string | null;
 	onOpen: (item: ChatSessionHistoryItem) => void;
 	onDelete: (item: ChatSessionHistoryItem) => Promise<AcpDeleteSessionResult>;
+	/** Why the panel's own list is empty; separate mode reads its own fetch. */
+	status?: HistoryStatus;
+	/** Bumped by the header button to force a re-read in separate mode. */
+	reloadToken: number;
+	/** The header button shows the spinner while a read is in flight. */
+	onReloadingChange?: (reloading: boolean) => void;
 }) {
 	const { t, i18n } = useTranslation(["agent", "common"]);
 	const [listed, setListed] = useState<AgentSessionRecord[]>([]);
 	const [loading, setLoading] = useState(false);
+	const [listedStatus, setListedStatus] = useState<HistoryStatus>("idle");
 	const historyGenRef = useRef(0);
 	// Subscribe to a derived primitive: every stream flush replaces the
 	// sessions array (only `lines` change), which used to re-render this list
@@ -429,29 +448,49 @@ function SidebarHistorySessions({
 		};
 		const cached = cachedHarnessHistory(vaultPath, agentId);
 		const cachedCandidates = cached ? applyList(cached.sessions) : [];
-		setLoading(!cached);
+		setLoading(true);
+		onReloadingChange?.(true);
+		setListedStatus("loading");
+		// An explicit reload must not be answered from the cached list.
+		if (reloadToken > 0) invalidateHarnessHistory(agentId);
 		void fetchHarnessHistory({ vaultPath, agentId })
 			.then((entry) => {
+				if (!active) return;
+				setListedStatus(entry.supported ? "ready" : "unsupported");
 				hydrate(
 					entry === cached ? cachedCandidates : applyList(entry.sessions),
 				);
 			})
 			.catch((error) => {
 				if (cached) hydrate(cachedCandidates);
-				else if (active) notifyError(errorText(error));
+				else if (active) {
+					setListedStatus("failed");
+					notifyError(errorText(error));
+				}
 			})
 			.finally(() => {
-				if (active) setLoading(false);
+				if (!active) return;
+				setLoading(false);
+				onReloadingChange?.(false);
 			});
 		return () => {
 			active = false;
 			historyGenRef.current += 1;
 		};
-	}, [separateHistory, agentId, agentName, vaultPath, i18n.language]);
+	}, [
+		separateHistory,
+		agentId,
+		agentName,
+		vaultPath,
+		i18n.language,
+		reloadToken,
+		onReloadingChange,
+	]);
 	const historyRevision = useSyncExternalStore(
 		subscribeHistoryEdits,
 		historyEditSnapshot,
 	);
+	const metaEntries = useSessionMetaStore((state) => state.entries);
 	const mergedSessions = useMemo(() => {
 		if (!separateHistory) return localSessions;
 		const local = localSessions.filter((item) => item.agentId === agentId);
@@ -468,18 +507,98 @@ function SidebarHistorySessions({
 		];
 	}, [separateHistory, localSessions, listed, agentId]);
 	// biome-ignore lint/correctness/useExhaustiveDependencies: historyRevision tracks edits outside the panel store
-	const sessionHistory = useMemo(
+	const listedHistory = useMemo(
 		() => applyHistoryEdits(mergedSessions),
 		[mergedSessions, historyRevision],
 	);
-	if (sessionHistory.length === 0) {
-		return (
-			<div className="px-3 py-4 text-muted-foreground text-sm leading-none">
-				{loading ? t("common:loading") : t("history.empty")}
-			</div>
+	// An agent that lists nothing still has conversations this device recorded,
+	// so those rows fill the gap instead of leaving an empty list.
+	const rememberedRows = useMemo(() => {
+		if (!agentId) return [];
+		const known = new Set(
+			listedHistory.flatMap(
+				(item) => [item.id, item.providerSessionId].filter(Boolean) as string[],
+			),
 		);
-	}
-	return (
+		return localSessionsForAgent({
+			entries: metaEntries,
+			agentId,
+			vaultPath,
+			agentName,
+			excludeIds: known,
+			locale: i18n.language,
+		});
+	}, [
+		agentId,
+		agentName,
+		i18n.language,
+		listedHistory,
+		metaEntries,
+		vaultPath,
+	]);
+	// These rows never came from `session/list`, so nothing has read their
+	// transcript yet. Hydrate their titles instead of waiting for a click.
+	const [hydratedTitles, setHydratedTitles] = useState<Record<string, string>>(
+		{},
+	);
+	const titleGenRef = useRef(0);
+	const rowsRef = useRef(rememberedRows);
+	rowsRef.current = rememberedRows;
+	const untitledRows = useMemo(
+		() =>
+			rememberedRows.filter(
+				(row) => !row.title.trim() || isSessionIdPrefixTitle(row.title, row.id),
+			),
+		[rememberedRows],
+	);
+	const untitledKey = untitledRows.map((row) => row.id).join("\n");
+	// biome-ignore lint/correctness/useExhaustiveDependencies: untitledKey is the re-read signal for untitledRows
+	useEffect(() => {
+		if (!agentId || !isTauri() || untitledRows.length === 0) return;
+		void hydrateSessionTitles(untitledRows, {
+			generation: ++titleGenRef.current,
+			historyGenRef: titleGenRef,
+			selectedAgentId: agentId,
+			vaultPath,
+			setSessionHistory: (update) => {
+				const next =
+					typeof update === "function" ? update(rowsRef.current) : update;
+				const titles: Record<string, string> = {};
+				for (const row of next) {
+					const title = row.title.trim();
+					if (title) titles[row.id] = title;
+				}
+				setHydratedTitles(titles);
+			},
+		});
+		return () => {
+			titleGenRef.current += 1;
+		};
+	}, [agentId, vaultPath, untitledKey, reloadToken]);
+	const sessionHistory = useMemo(() => {
+		const remembered = rememberedRows.map((row) => {
+			const loaded = hydratedTitles[row.id];
+			const usable =
+				row.title.trim() && !isSessionIdPrefixTitle(row.title, row.id);
+			return loaded && !usable ? { ...row, title: loaded } : row;
+		});
+		return [...listedHistory, ...remembered];
+	}, [hydratedTitles, listedHistory, rememberedRows]);
+	// The panel's status covers the rail; separate mode reads its own fetch.
+	const emptyStatus = separateHistory ? listedStatus : (status ?? "ready");
+	const emptyText =
+		emptyStatus === "loading" || loading
+			? t("common:loading")
+			: emptyStatus === "unsupported"
+				? t("history.unsupported")
+				: emptyStatus === "failed"
+					? t("history.loadFailed")
+					: t("history.empty");
+	return sessionHistory.length === 0 ? (
+		<div className="px-3 py-4 text-muted-foreground text-sm leading-none">
+			{emptyText}
+		</div>
+	) : (
 		<HistorySessionList
 			sessionHistory={sessionHistory}
 			activeTabId={activeTabId}
@@ -504,6 +623,8 @@ export function SidebarHistoryTrailing({
 	onNewConversation,
 	onOpenSession,
 	onDeleteSession,
+	onRefreshHistory,
+	historyStatus,
 }: {
 	historyOpen: boolean;
 	separateHistory: boolean;
@@ -519,8 +640,19 @@ export function SidebarHistoryTrailing({
 	onDeleteSession: (
 		item: ChatSessionHistoryItem,
 	) => Promise<AcpDeleteSessionResult>;
+	/** Re-read the agent's history when the panel owns the list. */
+	onRefreshHistory?: () => void;
+	/** Why the panel's own list is empty. */
+	historyStatus?: HistoryStatus;
 }) {
 	const { t } = useTranslation("agent");
+	// The reload button lives in the popover header, so its state lives here.
+	const [reloadToken, setReloadToken] = useState(0);
+	const [reloading, setReloading] = useState(false);
+	const handleRefresh = () => {
+		if (separateHistory) setReloadToken((token) => token + 1);
+		else onRefreshHistory?.();
+	};
 
 	return (
 		<>
@@ -560,12 +692,29 @@ export function SidebarHistoryTrailing({
 					}}
 				>
 					<PopoverHeader className="border-b px-3 py-2">
-						<PopoverTitle className="font-medium text-sm leading-none">
-							{t("history.title")}
-						</PopoverTitle>
-						<PopoverDescription className="text-muted-foreground text-sm leading-snug">
-							{t("history.description")}
-						</PopoverDescription>
+						<div className="flex items-start justify-between gap-2">
+							<div className="flex min-w-0 flex-col gap-1">
+								<PopoverTitle className="font-medium text-sm leading-none">
+									{t("history.title")}
+								</PopoverTitle>
+								<PopoverDescription className="text-muted-foreground text-sm leading-snug">
+									{t("history.description")}
+								</PopoverDescription>
+							</div>
+							<button
+								type="button"
+								aria-label={t("history.refresh")}
+								title={t("history.refresh")}
+								disabled={!agentId || submitting}
+								onClick={handleRefresh}
+								className="apple-press flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground outline-none hover:bg-foreground/[0.06] hover:text-foreground focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
+							>
+								<RefreshCw
+									className={cn("size-3.5", reloading && "animate-spin")}
+									aria-hidden
+								/>
+							</button>
+						</div>
 					</PopoverHeader>
 					{historyOpen && (
 						<SidebarHistorySessions
@@ -578,6 +727,9 @@ export function SidebarHistoryTrailing({
 							vaultPath={vaultPath}
 							onOpen={onOpenSession}
 							onDelete={onDeleteSession}
+							status={historyStatus}
+							reloadToken={reloadToken}
+							onReloadingChange={setReloading}
 						/>
 					)}
 				</PopoverContent>
