@@ -1125,7 +1125,7 @@ export function PapersLibrary({
 				aria-busy={loading || undefined}
 			>
 				{initialLoad ? (
-					<div className="p-5">
+					<div className="px-6 py-4 sm:px-7">
 						<p className="sr-only" role="status">
 							{t("papersLibrary.loading")}
 						</p>
