@@ -12,9 +12,53 @@ type State = {
 	error: Error | null;
 };
 
+type HotData = { live?: Set<ErrorBoundary>; gen?: number };
+
+const hot = import.meta.hot;
+
+function hotData(): HotData {
+	if (!hot) return {};
+	return hot.data as HotData;
+}
+
+function liveBoundaries(): Set<ErrorBoundary> {
+	const data = hotData();
+	data.live ??= new Set();
+	return data.live;
+}
+
+function retryStaleHotError(): void {
+	if (!hot) return;
+	const gen = hotData().gen ?? 0;
+	for (const boundary of liveBoundaries()) {
+		if (boundary.state.error && boundary.hotGen !== gen) {
+			boundary.hotGen = gen;
+			boundary.setState({ error: null });
+		}
+	}
+}
+
+if (hot) {
+	hot.data.gen = (hotData().gen ?? 0) + 1;
+	hot.on("vite:afterUpdate", retryStaleHotError);
+	hot.dispose(() => {
+		hot.off("vite:afterUpdate", retryStaleHotError);
+	});
+}
+
 /** Catches render crashes so the window does not go fully blank. */
 export class ErrorBoundary extends Component<Props, State> {
 	state: State = { error: null };
+	hotGen = hotData().gen ?? 0;
+
+	override componentDidMount(): void {
+		liveBoundaries().add(this);
+		queueMicrotask(retryStaleHotError);
+	}
+
+	override componentWillUnmount(): void {
+		liveBoundaries().delete(this);
+	}
 
 	static getDerivedStateFromError(error: Error): State {
 		return { error };
@@ -29,6 +73,9 @@ export class ErrorBoundary extends Component<Props, State> {
 	}
 
 	render() {
+		liveBoundaries().add(this);
+		queueMicrotask(retryStaleHotError);
+
 		const { error } = this.state;
 		if (!error) return this.props.children;
 
