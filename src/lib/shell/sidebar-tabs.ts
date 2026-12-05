@@ -48,10 +48,13 @@ export type SidebarAgentTarget = {
 	sessionRef?: AgentSessionRef;
 	agentId?: string;
 };
+/** Vault file browser: left preview, right tree. */
+export type SidebarFilesTarget = { kind: "files" };
 export type SidebarTarget =
 	| SidebarAgentTarget
 	| SidebarFileTarget
-	| SidebarBrowserTarget;
+	| SidebarBrowserTarget
+	| SidebarFilesTarget;
 export type SidebarPanelTarget =
 	| SidebarTarget
 	| { kind: "launcher"; notesPath?: string | null; focusSearch?: boolean };
@@ -122,6 +125,9 @@ function sameTarget(left: SidebarPanelTarget, right: SidebarPanelTarget) {
 			left.url !== null &&
 			left.url === right.url
 		);
+	}
+	if (left.kind === "files" || right.kind === "files") {
+		return left.kind === "files" && right.kind === "files";
 	}
 	return (
 		left.kind === right.kind &&
@@ -272,6 +278,8 @@ function isSidebarTarget(target: SidebarTarget | undefined): boolean {
 		case "image":
 		case "text":
 			return typeof target.vaultRelPath === "string";
+		case "files":
+			return true;
 		case "browser":
 			return (
 				target.url === null ||

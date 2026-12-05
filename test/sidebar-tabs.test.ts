@@ -171,6 +171,18 @@ it.each([
 	expect(api.groups).toHaveLength(1);
 });
 
+it("opens a single files tab and reuses it", async () => {
+	disconnect = connectSidebarDock(api, vault.path, {
+		title: (target) => target.kind,
+	});
+	const first = await openOrActivateSidebarTarget({ kind: "files" });
+	expect(first).toBeTruthy();
+	const panel = first ? api.getPanel(first) : undefined;
+	expect(panel?.params.target).toEqual({ kind: "files" });
+	expect(panel?.title).toBe("files");
+	expect(await openOrActivateSidebarTarget({ kind: "files" })).toBe(first);
+});
+
 it.each([
 	420, 900,
 ])("stacks a second paper's comparison into the existing translation pane at %ipx", async (width) => {

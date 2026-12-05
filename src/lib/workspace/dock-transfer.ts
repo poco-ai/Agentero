@@ -190,7 +190,12 @@ function commitMainPanelRemoval(viewId: string): void {
 export function canMoveSidebarPanelToMain(viewId: string): boolean {
 	const target = sidebarPanelTarget(viewId);
 	if (!target) return false;
-	if (target.kind === "launcher" || target.kind === "browser") return false;
+	if (
+		target.kind === "launcher" ||
+		target.kind === "browser" ||
+		target.kind === "files"
+	)
+		return false;
 	if (target.kind === "agent") return canMoveAgentToMain(target);
 	return target.pane !== "translation";
 }
@@ -291,7 +296,12 @@ export async function moveSidebarPanelToMain(args: {
 			}
 			return;
 		}
-		if (target.kind === "launcher" || target.kind === "browser" || target.pane)
+		if (
+			target.kind === "launcher" ||
+			target.kind === "browser" ||
+			target.kind === "files" ||
+			target.pane
+		)
 			return;
 		await moveSidebarFileToMain(args.panelId, target, placement);
 	} catch (error) {
