@@ -376,18 +376,26 @@ mod tests {
 
     #[test]
     fn workspace_layout_key_normalizes_separators_and_trailing_slashes() {
-        assert_eq!(
-            normalize_vault_layout_key("/Users/alice/Vault/"),
+        let expected = if cfg!(windows) {
+            "/users/alice/vault"
+        } else {
             "/Users/alice/Vault"
-        );
+        };
+        assert_eq!(normalize_vault_layout_key("/Users/alice/Vault/"), expected);
         assert_eq!(
             normalize_vault_layout_key("  /Users/alice/Vault/// "),
-            "/Users/alice/Vault"
+            expected
         );
+        assert_eq!(normalize_vault_layout_key(r"\Users\alice\Vault\"), expected);
         assert_eq!(normalize_vault_layout_key("/"), "/");
         assert_eq!(
             workspace_layout_stem("/Users/alice/Vault"),
             workspace_layout_stem("/Users/alice/Vault/")
+        );
+        #[cfg(windows)]
+        assert_eq!(
+            workspace_layout_stem(r"C:\Users\Alice\Vault\"),
+            workspace_layout_stem("c:/users/alice/vault")
         );
         assert_ne!(
             workspace_layout_stem("/Users/alice/VaultA"),
