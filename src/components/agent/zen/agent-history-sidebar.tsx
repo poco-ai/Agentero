@@ -41,6 +41,7 @@ import {
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
 import { AgentLogo } from "@/components/agent/agent-logo";
+import { AgentRailSurfaces } from "@/components/agent/zen/agent-rail-surfaces";
 import { useZenMultiVaultHistory } from "@/components/agent/zen/use-zen-history";
 import {
 	openSessionSortTime,
@@ -1449,8 +1450,10 @@ export function AgentHistorySidebar({ active }: { active: boolean }) {
 				) : (
 					/* Primary Multi-Project Sidebar View */
 					<>
-						{/* Top Controls: new session, search toggle, view options */}
+						{/* Top Controls: pinned surfaces, new session, search toggle,
+						    view options */}
 						<div className="shrink-0 px-2 pt-2.5 pb-2">
+							<AgentRailSurfaces className="mb-1.5" />
 							<div className="flex items-center gap-1.5">
 								{searchOpen ? (
 									<div className="relative min-w-0 flex-1">

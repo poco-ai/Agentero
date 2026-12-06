@@ -78,6 +78,7 @@
 	"zen": {
 		"title": "Zen",
 		"newConversation": "New conversation",
+		"surfaces": "Quick access",
 		"untitled": "New conversation",
 		"close": "Close conversation",
 		"showAllSessions": "Show all",
