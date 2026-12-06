@@ -9,7 +9,7 @@
 		"remoteArxiv": "远程 arXiv"
 	},
 	"sidebarTabs": {
-		"newTab": "新建右侧栏标签页",
+		"newTab": "新标签页",
 		"newAgent": "Agent 会话",
 		"currentNotes": "当前论文笔记",
 		"openFile": "工作区目录树",

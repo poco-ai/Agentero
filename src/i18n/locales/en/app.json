@@ -10,7 +10,7 @@
 		"remoteArxiv": "Remote arXiv"
 	},
 	"sidebarTabs": {
-		"newTab": "New right sidebar tab",
+		"newTab": "New tab",
 		"newAgent": "Agent session",
 		"currentNotes": "Current paper notes",
 		"openFile": "Workspace tree",
