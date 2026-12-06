@@ -20,6 +20,17 @@ export const commands = {
 	 *  borrow the invoke context.
 	 */
 	settingsSet: (settings: AppSettings_Deserialize) => __TAURI_INVOKE<ApiResult<AppSettings_Serialize>>("settings_set", { settings }),
+	/**  Read the device-local chrome layout preferences (`chrome.json`). */
+	layoutChromeGet: () => __TAURI_INVOKE<ApiResult<ChromeLayoutGetResult>>("layout_chrome_get"),
+	/**
+	 *  Apply a field-level patch to `chrome.json` and broadcast `layout:chrome-changed`
+	 *  to all open windows when persisted state changed.
+	 */
+	layoutChromePatch: (patch: ChromeLayoutPatch) => __TAURI_INVOKE<ApiResult<ChromeLayout>>("layout_chrome_patch", { patch }),
+	/**  Read the device-local workspace layout snapshot for a vault. */
+	layoutWorkspaceGet: (vaultPath: string) => __TAURI_INVOKE<ApiResult<WorkspaceLayoutGetResult>>("layout_workspace_get", { vaultPath }),
+	/**  Apply a field-level patch to a vault's workspace layout snapshot. */
+	layoutWorkspacePatch: (vaultPath: string, patch: WorkspaceLayoutPatch) => __TAURI_INVOKE<ApiResult<null>>("layout_workspace_patch", { vaultPath, patch }),
 	/**
 	 *  Detected OS system proxy (Windows "Internet Settings"). Host requests
 	 *  already fall back to it when the app proxy is off; the updater plugin and
@@ -1032,6 +1043,7 @@ export const events = {
 	jobOffer: makeEvent<JobOfferEvent>("job:offer"),
 	jobProgress: makeEvent<JobProgressEvent_Deserialize>("job:progress"),
 	layoutRemoteProgress: makeEvent<LayoutRemoteProgressEvent_Deserialize>("layout-remote:progress"),
+	layoutChromeChanged: makeEvent<LayoutChromeChangedEvent>("layout:chrome-changed"),
 	mcpStatus: makeEvent<McpStatusEvent>("mcp:status"),
 	mcpTunnelStatus: makeEvent<McpTunnelStatusEvent>("mcp:tunnel-status"),
 	menuInvoked: makeEvent<MenuInvokedEvent>("menu:invoked"),
@@ -3006,6 +3018,28 @@ export type ChatImportExtractResult = {
 	fetchedFrom: string | null,
 };
 
+export type ChromeLayout = {
+	version?: number,
+	left?: RailLayout,
+	right?: RailLayout,
+	readingMaximized?: boolean,
+	activePreset?: LayoutPresetSlot,
+	panels?: SubPanelLayouts,
+};
+
+export type ChromeLayoutGetResult = {
+	layout: ChromeLayout,
+	existed: boolean,
+};
+
+export type ChromeLayoutPatch = {
+	left?: RailLayoutPatch | null,
+	right?: RailLayoutPatch | null,
+	readingMaximized?: boolean | null,
+	activePreset?: LayoutPresetSlot | null,
+	panels?: SubPanelLayoutsPatch | null,
+};
+
 export type Citation = Citation_Serialize | Citation_Deserialize;
 
 export type CitationMeta = CitationMeta_Serialize | CitationMeta_Deserialize;
@@ -4589,6 +4623,8 @@ export type LaunchSpecWire = {
 	env?: { [key in string]: string },
 };
 
+export type LayoutChromeChangedEvent = ChromeLayout;
+
 export type LayoutModelStatus = {
 	ready: boolean,
 	path: string,
@@ -4597,6 +4633,8 @@ export type LayoutModelStatus = {
 	/**  Relative path segment for the `agentero-model` URI scheme. */
 	fileName: string,
 };
+
+export type LayoutPresetSlot = "none" | "agent" | "notes";
 
 export type LayoutProviderConfig = {
 	apiKey?: string,
@@ -5292,6 +5330,16 @@ export type PaperImportResult = {
 
 export type PaperImportedEvent = PaperFactPayload;
 
+export type PaperInfoPanelLayout = {
+	open?: boolean,
+	heightPx?: number,
+};
+
+export type PaperInfoPanelPatch = {
+	open?: boolean | null,
+	heightPx?: number | null,
+};
+
 export type PaperIngestReconcileArgs = {
 	vaultPath: string,
 };
@@ -5848,6 +5896,16 @@ export type QuestionDraftInput = {
 	/**  论文主页链接；为空时按 DOI / arXiv 推导。 */
 	url?: string,
 	abstractText?: string,
+};
+
+export type RailLayout = {
+	open?: boolean,
+	widthPx?: number,
+};
+
+export type RailLayoutPatch = {
+	open?: boolean | null,
+	widthPx?: number | null,
 };
 
 /**
@@ -6434,6 +6492,16 @@ export type SidebarBrowserState = {
 	canGoForward: boolean,
 };
 
+export type SidebarFilesTreeLayout = {
+	open?: boolean,
+	widthPx?: number,
+};
+
+export type SidebarFilesTreePatch = {
+	open?: boolean | null,
+	widthPx?: number | null,
+};
+
 export type SkillCandidate = {
 	name: string,
 	description: string,
@@ -6507,6 +6575,22 @@ export type StageImportFileArgs = {
 export type StageImportFileResult = {
 	/**  Absolute path written on disk. */
 	path: string,
+};
+
+export type SubPanelLayouts = {
+	paperInfo?: PaperInfoPanelLayout,
+	notesSplitRatio?: number | null,
+	texSplitRatio?: number | null,
+	texReviewWidthPx?: number,
+	sidebarFilesTree?: SidebarFilesTreeLayout,
+};
+
+export type SubPanelLayoutsPatch = {
+	paperInfo?: PaperInfoPanelPatch | null,
+	notesSplitRatio?: number | null,
+	texSplitRatio?: number | null,
+	texReviewWidthPx?: number | null,
+	sidebarFilesTree?: SidebarFilesTreePatch | null,
 };
 
 export type SyncBackendConfig = SyncBackendConfig_Serialize | SyncBackendConfig_Deserialize;
@@ -7901,6 +7985,29 @@ export type WordSubmit = {
 };
 
 export type WorkspaceCliRequestEvent = WorkspaceRequest;
+
+export type WorkspaceLayoutGetResult = {
+	snapshot: WorkspaceLayoutSnapshot | null,
+	existed: boolean,
+	unreadable: boolean,
+};
+
+export type WorkspaceLayoutPatch = {
+	mainDock?: Json | null,
+	clearMainDock?: boolean,
+	sidebarDock?: Json | null,
+	clearSidebarDock?: boolean,
+	treeExpanded?: string[] | null,
+};
+
+export type WorkspaceLayoutSnapshot = {
+	version?: number,
+	vaultPath?: string,
+	updatedAt?: number,
+	mainDock?: Json | null,
+	sidebarDock?: Json | null,
+	treeExpanded?: string[],
+};
 
 export type WorkspaceReply = {
 	id: string,
