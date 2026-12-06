@@ -246,6 +246,7 @@ export function NodeTreeRow({
 	skillLabels,
 }: NodeTreeRowProps) {
 	const { t } = useTranslation("sidebar");
+	const { readOnly } = useFileTree();
 	const lookup = useWritingProject(
 		vaultPath,
 		node.kind === "directory" ? node.path : null,
@@ -323,7 +324,7 @@ export function NodeTreeRow({
 						) : undefined
 					}
 					actions={
-						vaultPath && project ? (
+						readOnly ? undefined : vaultPath && project ? (
 							<ProjectSettingsButton vault={vaultPath} project={project} />
 						) : vaultPath &&
 							(rootFace === "thesis" ||

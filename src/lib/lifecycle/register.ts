@@ -7,6 +7,7 @@ import { loadCustomProperties } from "@/lib/paper/custom-properties-store";
 import i18n from "@/i18n";
 import { clearAgentVaultState } from "@/lib/agent/agent-session-store";
 import { rebaseAgentWindowForVaultSwitch } from "@/lib/agent/agent-window";
+import { sessionMetaStore } from "@/lib/agent/session-meta-store";
 import { closeZenWorkspace } from "@/lib/agent/zen-store";
 import { commands } from "@/lib/core/bindings";
 import { errorText } from "@/lib/core/error";
@@ -28,6 +29,10 @@ import {
 	dismissPaperBackfill,
 	maybeShowPaperBackfill,
 } from "@/lib/paper/backfill";
+import {
+	cancelSilentCitationBackfill,
+	scheduleSilentCitationBackfill,
+} from "@/lib/paper/citation-backfill";
 import {
 	clearLibraryVaultState,
 	refreshLibrary,
@@ -141,6 +146,7 @@ export function registerLifecycleHandlers(): () => void {
 			// different concern from releasing resources.
 			return () => {
 				dismissPaperBackfill(vaultId);
+				cancelSilentCitationBackfill(vaultId);
 				clearLibraryVaultState();
 				clearWikiVaultState();
 				clearAgentVaultState();
@@ -172,6 +178,7 @@ export function registerLifecycleHandlers(): () => void {
 				const abs = joinVaultPath(vaultId, folder);
 				noteCommittedPaths([abs]);
 				void syncRenamedPaperTabs(vaultId, abs);
+				scheduleSilentCitationBackfill(vaultId, folder);
 			} else {
 				noteCommittedLibraryList();
 				scheduleTreeRefresh();
@@ -190,6 +197,16 @@ export function registerLifecycleHandlers(): () => void {
 		lifecycle.on("paper:renamed", (event) => {
 			const { vaultId, oldPath, newPath, outcome } = event;
 			if (vaultId !== getVaultPath()) return;
+			// Session-to-paper edges follow the paper so a rename or merge never
+			// strands a conversation.
+			sessionMetaStore.getState().remapSessionPapers({
+				vaultPath: vaultId,
+				oldPaperId: event.oldPaperId,
+				newPaperId: event.newPaperId,
+				oldPath,
+				newPath,
+				merged: outcome === "merged",
+			});
 			const fromAbs = joinVaultPath(vaultId, oldPath);
 			const toAbs = joinVaultPath(vaultId, newPath);
 			// The Host performed this rename itself: suppress the watcher's
@@ -201,6 +218,9 @@ export function registerLifecycleHandlers(): () => void {
 				void syncRenamedPaperTabs(vaultId, toAbs);
 			}
 			noteCommittedRename(fromAbs, toAbs);
+			if (newPath) {
+				scheduleSilentCitationBackfill(vaultId, newPath);
+			}
 			if (outcome === "merged") {
 				notifySuccess(
 					i18n.t("sidebar:papersLibrary.recognizeMerged", {

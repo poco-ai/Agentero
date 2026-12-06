@@ -144,6 +144,13 @@
 		"loading": "正在加载论文…",
 		"rowOpen": "打开",
 		"rowEditMeta": "编辑元数据",
+		"rowTags": "标签",
+		"tagPicker": {
+			"searchPlaceholder": "搜索或创建标签…",
+			"create": "创建「{{name}}」",
+			"empty": "暂无标签，输入名称回车创建",
+			"clearSearch": "清除搜索"
+		},
 		"rowRefreshMeta": "刷新元数据",
 		"rowReanalyzeLayout": "重新解析版面",
 		"reanalyzeLayoutQueued": "已加入版面解析队列",
@@ -278,6 +285,11 @@
 		"refreshMetadataTaskTitle": "同步出版信息",
 		"refreshMetadataTaskDetail": "{{current}} / {{total}} · 已更新 {{updated}} · 失败 {{failed}} · 未找到 {{empty}}",
 		"refreshMetadataPartial": "已更新 {{updated}} 篇，失败 {{failed}} 篇，未找到 {{empty}} 篇",
+		"refreshCitations": "刷新被引量",
+		"refreshCitationsFailed": "刷新被引量失败。",
+		"refreshCitationsTaskTitle": "刷新被引量",
+		"refreshCitationsTaskDetail": "{{current}} / {{total}} · 已更新 {{updated}} · 失败 {{failed}} · 未找到 {{empty}}",
+		"refreshCitationsPartial": "被引量已刷新：已更新 {{updated}} 篇，失败 {{failed}} 篇，未找到 {{empty}} 篇",
 		"customProperties": {
 			"addProperty": "添加属性",
 			"addPropertyDesc": "为论文库中的论文创建新的自定义属性：单选（Select）提供固定选项，文本（Text）可自由填写。",
@@ -522,7 +534,6 @@
 		"import": "导入",
 		"importing": "正在导入…",
 		"importFailed": "AlphaXiv 导入失败",
-		"cancel": "取消",
 		"done": "完成",
 		"privateReason": "非公开论文，暂不支持自动导入。",
 		"alreadyInVault": "已在论文库",

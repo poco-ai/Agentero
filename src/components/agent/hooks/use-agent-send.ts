@@ -163,6 +163,7 @@ export type UseAgentSendOptions = {
 		| "activeConversationRef"
 		| "activeTabRef"
 		| "knownSessionIdsRef"
+		| "pendingPaperRefBySessionRef"
 		| "pendingSessionEventsRef"
 		| "pendingSubmissionSessionIdRef"
 		| "pendingTerminalEventsRef"
@@ -233,6 +234,7 @@ export function useAgentSend({
 		knownSessionIdsRef,
 		pendingSessionEventsRef,
 		pendingSubmissionSessionIdRef,
+		pendingPaperRefBySessionRef,
 		pendingTerminalEventsRef,
 		promptHistoryAppliedRef,
 		promptHistoryDraftRef,
@@ -871,12 +873,29 @@ export function useAgentSend({
 			) {
 				pendingTerminalEventsRef.current.delete(accepted.sessionId);
 				pendingSessionEventsRef.current.delete(accepted.sessionId);
+				pendingPaperRefBySessionRef.current.delete(accepted.sessionId);
 				void cancelAgentRun(accepted.sessionId).catch(() => undefined);
 				return false;
 			}
 			knownSessionIdsRef.current.add(accepted.sessionId);
 			pendingSubmissionSessionIdRef.current = accepted.sessionId;
 			const binding = visualTraceBinding(target.activeHistory, options);
+			// The paper focused when the turn was sent owns the conversation, so
+			// capture it before completion can observe a different focus. Visual
+			// mark sessions already bind to their paper through the sidecar, and
+			// the durable id only exists once the turn completes.
+			if (
+				!binding.continueVisualTraceId &&
+				selectedPaperMeta?.id &&
+				requestVaultPath
+			) {
+				pendingPaperRefBySessionRef.current.set(accepted.sessionId, {
+					id: selectedPaperMeta.id,
+					path: selectedPaperMeta.path || selectedVaultPath || "",
+					vaultPath: requestVaultPath,
+					addedAt: Date.now(),
+				});
+			}
 			// Reference crops stay in the prompt. Only a session opened from a
 			// visual mark patches that mark when the turn completes.
 			await bindVisualTracesForTurn({

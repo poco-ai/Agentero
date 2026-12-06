@@ -17,6 +17,7 @@ import {
 } from "@/components/agent/agent-config-bar";
 import { SidebarHistoryTrailing } from "@/components/agent/agent-history";
 import { AgentPermissionDialog } from "@/components/agent/agent-permission-dialog";
+import { AgentRelatedSessions } from "@/components/agent/agent-related-sessions";
 import { AgentSessionHeader } from "@/components/agent/agent-session-header";
 import { AgentSwitcher } from "@/components/agent/agent-switcher";
 import { ChatTranscript } from "@/components/agent/chat-transcript";
@@ -390,10 +391,13 @@ export const AgentPanel = memo(function AgentPanel({
 		newConversation,
 		openHistorySession,
 		removeHistorySession,
+		refreshHistory,
+		historyStatus,
 		options,
 		selectedAgentId,
 		hasRunningSessions,
 		selectAgent,
+		agentListenersReady,
 		composerText,
 		onComposerTextChangeFromUser,
 		composerInputRef,
@@ -533,10 +537,11 @@ export const AgentPanel = memo(function AgentPanel({
 	);
 	// editCompositionProps is a fresh object literal per render while its
 	// callbacks are useCallback-stable — rewrap so memo shallow-equality holds.
-	const { onCompositionStart, onCompositionEnd } = editCompositionProps;
+	const { onCompositionStart, onCompositionEnd, onKeyUp } =
+		editCompositionProps;
 	const stableEditCompositionProps = useMemo(
-		() => ({ onCompositionStart, onCompositionEnd }),
-		[onCompositionStart, onCompositionEnd],
+		() => ({ onCompositionStart, onCompositionEnd, onKeyUp }),
+		[onCompositionStart, onCompositionEnd, onKeyUp],
 	);
 
 	const latestPickModelRef = useRef(pickModel);
@@ -786,6 +791,8 @@ export const AgentPanel = memo(function AgentPanel({
 											onNewConversation={newConversation}
 											onOpenSession={openHistorySession}
 											onDeleteSession={removeHistorySession}
+											onRefreshHistory={() => void refreshHistory()}
+											historyStatus={historyStatus}
 										/>
 									</div>
 								}
@@ -857,6 +864,19 @@ export const AgentPanel = memo(function AgentPanel({
 							selectionScopeKey={actions.selectionScopeKey}
 							agentTemplate={selected?.template ?? null}
 							paper={selectedPaperMeta}
+						/>
+
+						<AgentRelatedSessions
+							paperId={selectedPaperMeta?.id ?? null}
+							vaultPath={vaultPath}
+							activeTabId={activeTabId}
+							selectedAgentId={selectedAgentId}
+							options={options}
+							submitting={submitting}
+							switching={switching}
+							agentReady={agentListenersReady}
+							onSelectAgent={selectAgent}
+							onOpenSession={openHistorySession}
 						/>
 
 						{/* Questionnaire replaces the composer until submit/cancel. */}

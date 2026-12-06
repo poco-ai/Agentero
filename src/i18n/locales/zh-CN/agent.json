@@ -10,7 +10,8 @@
 	"defaultName": "Agent",
 	"conversationToc": {
 		"label": "对话导航",
-		"turn": "第 {{number}} 轮对话"
+		"turn": "第 {{number}} 轮对话",
+		"showAllArtifacts": "显示全部"
 	},
 	"login": {
 		"action": "登录"
@@ -56,6 +57,10 @@
 		"title": "会话历史",
 		"description": "此对话中最近的会话。",
 		"empty": "暂无会话。",
+		"untitled": "未命名会话",
+		"unsupported": "这个 Agent 不支持列出会话。",
+		"loadFailed": "加载历史失败。",
+		"refresh": "重新加载历史",
 		"restoring": "正在恢复会话…",
 		"rename": "重命名",
 		"renameAria": "会话标题",
@@ -306,6 +311,15 @@
 		"sessionUnavailable": "无法恢复该 Agent 会话。如有已保存的回答，会一并展示。",
 		"sessionEmpty": "该会话没有可回放的消息。"
 	},
+	"artifacts": {
+		"actions": "文件操作",
+		"file": "文件",
+		"openWith": "打开方式",
+		"openDefault": "用默认应用打开",
+		"openInSidebar": "在右侧栏查看",
+		"copyRelativePath": "复制相对路径",
+		"copyAbsolutePath": "复制绝对路径"
+	},
 	"telemetry": {
 		"title": "会话用量",
 		"context": "上下文",
@@ -459,5 +473,13 @@
 			"week": "近 7 天",
 			"earlier": "更早"
 		}
+	},
+	"relatedSessions": {
+		"title": "相关会话",
+		"untitled": "未命名会话",
+		"unread": "有未读回复",
+		"unavailable": "不可用",
+		"agentMissing": "该会话所属的 Agent 已不可用。",
+		"openFailed": "无法打开该会话。"
 	}
 }

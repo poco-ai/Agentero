@@ -47,6 +47,7 @@ import i18n from "@/i18n";
 import { errorText } from "@/lib/core/error";
 import { writeJsonStorage } from "@/lib/core/storage";
 import { runLocalActivity } from "@/lib/core/tasks";
+import { scheduleSilentCitationBackfillAllMissing } from "@/lib/paper/citation-backfill";
 import {
 	discoverZoteroDirs,
 	isSqliteMissingError,
@@ -365,6 +366,9 @@ export function ZoteroMigrateDialog({
 				},
 			);
 			onDone();
+			if (res.imported > 0) {
+				scheduleSilentCitationBackfillAllMissing(vaultPath);
+			}
 			setResult(res);
 			setBusy(false);
 		} catch (e) {

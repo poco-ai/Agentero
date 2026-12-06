@@ -343,6 +343,35 @@ impl SemanticScholarApi {
         Err(ApiError::RateLimited)
     }
 
+    /// Max IDs per fast interactive citation-count batch request.
+    pub const CITATION_BATCH_MAX: usize = 100;
+
+    /// Fast best-effort batch citation lookup (`POST /paper/batch?fields=citationCount`).
+    /// Uses short timeout and at most one quick retry on 429 so interactive refreshes
+    /// do not block when S2's free tier throttles.
+    pub async fn batch_citation_counts(
+        &self,
+        ids: &[String],
+    ) -> Result<Vec<Option<i64>>, ApiError> {
+        if ids.is_empty() {
+            return Ok(Vec::new());
+        }
+        const FAST_TIMEOUT: Duration = Duration::from_secs(20);
+        const MAX_ATTEMPTS: usize = 2;
+        let url = format!("{API_BASE}/paper/batch?fields=citationCount");
+        let body = serde_json::json!({ "ids": ids });
+        for attempt in 0..MAX_ATTEMPTS {
+            match client::post_json_with_timeout(&url, body.clone(), FAST_TIMEOUT).await {
+                Ok(value) => return parse_batch_citation_counts(&value),
+                Err(ApiError::RateLimited) if attempt + 1 < MAX_ATTEMPTS => {
+                    tokio::time::sleep(Duration::from_millis(1500)).await;
+                }
+                Err(e) => return Err(e),
+            }
+        }
+        Err(ApiError::RateLimited)
+    }
+
     /// All citers of one paper. Paginated at 1000; the offset cap means the tail
     /// of a mega-cited paper is unreachable — callers should skip those upstream.
     pub async fn citations(&self, s2_id: &str) -> Result<Vec<Value>, ApiError> {
@@ -394,6 +423,24 @@ impl SemanticScholarApi {
     }
 }
 
+fn parse_batch_citation_counts(value: &Value) -> Result<Vec<Option<i64>>, ApiError> {
+    let Some(arr) = value.as_array() else {
+        return Err(ApiError::Parse("s2 batch: expected array".to_string()));
+    };
+    Ok(arr
+        .iter()
+        .map(|v| {
+            if v.is_null() {
+                None
+            } else {
+                v.get("citationCount")
+                    .and_then(|c| c.as_i64())
+                    .filter(|&c| c >= 0)
+            }
+        })
+        .collect())
+}
+
 fn is_arxiv_doi(doi: &str) -> bool {
     doi.to_ascii_lowercase().contains("10.48550/arxiv.")
 }
@@ -429,5 +476,18 @@ mod tests {
             "journal": { "name": "Nature" }
         });
         assert_eq!(venue_from_paper(&paper).as_deref(), Some("Nature"));
+    }
+
+    #[test]
+    fn parses_batch_citation_counts() {
+        let payload = json!([
+            { "paperId": "p1", "citationCount": 42 },
+            null,
+            { "paperId": "p3", "citationCount": 0 }
+        ]);
+        assert_eq!(
+            parse_batch_citation_counts(&payload).unwrap(),
+            vec![Some(42), None, Some(0)]
+        );
     }
 }

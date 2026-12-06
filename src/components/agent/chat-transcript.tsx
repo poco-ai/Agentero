@@ -21,6 +21,7 @@ import {
 import { useTranslation } from "react-i18next";
 import { useStore } from "zustand";
 import { AgentThinkingOrb } from "@/components/agent/agent-thinking-orb";
+import { ArtifactCard } from "@/components/agent/artifact-card";
 import {
 	ChatAttachedImages,
 	ChatVisualAnnotations,
@@ -61,6 +62,7 @@ import {
 	ToolInput,
 	ToolOutput,
 } from "@/components/agent/elements/tool";
+import type { AgentMessageEdit } from "@/components/agent/hooks/use-agent-message-edit";
 import {
 	transcriptLineKey,
 	useTranscriptVirtualizer,
@@ -139,9 +141,7 @@ import { selectionNavigationStore } from "@/lib/agent/selection-navigation-state
 import { selectionsPromptBlock } from "@/lib/agent/selection-prompt";
 import { formatDurationMs, formatTps } from "@/lib/agent/session-meta-store";
 import { terminalToolData } from "@/lib/agent/terminal-tool";
-import { commands, type PresentedFile } from "@/lib/core/bindings";
-import { errorText } from "@/lib/core/error";
-import { notifyError } from "@/lib/core/notify";
+import type { PresentedFile } from "@/lib/core/bindings";
 import { cn } from "@/lib/core/utils";
 import type { PaperMetadata } from "@/lib/paper";
 import { workspaceStore } from "@/lib/workspace/store";
@@ -393,19 +393,13 @@ function StreamingActivityRow({
 	);
 }
 
-type ImeGuardEvent = {
-	nativeEvent?: { isComposing?: boolean; keyCode?: number };
-	isComposing?: boolean;
-	keyCode?: number;
-};
-
 /**
  * Row callbacks bundled behind one identity-stable object so memoized rows
  * bail out during streaming. Wrappers read the latest handler from a ref, so
  * stability never means stale closures.
  */
 type RowHandlers = {
-	isEditBlockedByIme: (event: ImeGuardEvent) => boolean;
+	isEditBlockedByIme: AgentMessageEdit["isEditBlockedByIme"];
 	onEditingTextChange: (text: string) => void;
 	onCancelEditing: () => void;
 	onResendEdited: (lineId: string) => void;
@@ -419,10 +413,7 @@ type RowHandlers = {
 	onEnterSelectMode?: (lineId: string) => void;
 	onOpenChildSession?: (childSessionId: string, label: string) => void;
 	selectionScopeKey?: string;
-	editCompositionProps: {
-		onCompositionStart?: () => void;
-		onCompositionEnd?: () => void;
-	};
+	editCompositionProps: AgentMessageEdit["editCompositionProps"];
 };
 
 /** Narrowly subscribed checkbox gutter so toggling selection never re-renders the whole transcript. */
@@ -1018,27 +1009,11 @@ const ChatTranscriptRow = memo(function ChatTranscriptRow({
 						</MessageContent>
 						{!line.streaming &&
 							line.artifacts?.map((file) => (
-								<button
+								<ArtifactCard
 									key={file.path}
-									type="button"
-									className="block rounded-md border px-3 py-2 text-left text-sm hover:bg-muted"
-									title={file.path}
-									onClick={() => {
-										if (handlers.onOpenArtifact) {
-											handlers.onOpenArtifact(file);
-											return;
-										}
-										void commands
-											.workspaceOpenSource(file.vault, file.path)
-											.then((result) => {
-												if (result.status === "error")
-													notifyError(errorText(result.error));
-											})
-											.catch((error) => notifyError(errorText(error)));
-									}}
-								>
-									{file.title || file.path}
-								</button>
+									file={file}
+									onOpen={handlers.onOpenArtifact}
+								/>
 							))}
 						{!line.streaming && line.promptOnly ? (
 							<p className="px-1 text-xs text-muted-foreground">
@@ -1365,11 +1340,8 @@ export const ChatTranscript = memo(function ChatTranscript({
 	editingLineId: string | null;
 	editingText: string;
 	editTextareaRef: RefObject<HTMLTextAreaElement | null>;
-	editCompositionProps: {
-		onCompositionStart?: () => void;
-		onCompositionEnd?: () => void;
-	};
-	isEditBlockedByIme: (event: ImeGuardEvent) => boolean;
+	editCompositionProps: RowHandlers["editCompositionProps"];
+	isEditBlockedByIme: RowHandlers["isEditBlockedByIme"];
 	onEditingTextChange: (text: string) => void;
 	onCancelEditing: () => void;
 	onResendEdited: (lineId: string) => void;
@@ -1514,9 +1486,10 @@ export const ChatTranscript = memo(function ChatTranscript({
 			selectionScopeKey,
 			editCompositionProps: {
 				onCompositionStart: () =>
-					latestHandlersRef.current.editCompositionProps.onCompositionStart?.(),
+					latestHandlersRef.current.editCompositionProps.onCompositionStart(),
 				onCompositionEnd: () =>
-					latestHandlersRef.current.editCompositionProps.onCompositionEnd?.(),
+					latestHandlersRef.current.editCompositionProps.onCompositionEnd(),
+				onKeyUp: () => latestHandlersRef.current.editCompositionProps.onKeyUp(),
 			},
 		}),
 		[

@@ -49,3 +49,21 @@ pub async fn path_open_with(
     })
     .await)
 }
+
+/// Open a local file with the system default application.
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
+#[tauri::command]
+#[specta::specta]
+pub async fn path_open_default(path: String) -> Result<ApiResult<()>, String> {
+    Ok(run_blocking(move || {
+        let target = PathBuf::from(path.trim());
+        if target.as_os_str().is_empty() {
+            return map_err(AppError::message("path is required"));
+        }
+        match tauri_plugin_opener::open_path(&target, None::<&str>) {
+            Ok(()) => ApiResult::ok(()),
+            Err(error) => map_err(AppError::message(format!("failed to open path: {error}"))),
+        }
+    })
+    .await)
+}

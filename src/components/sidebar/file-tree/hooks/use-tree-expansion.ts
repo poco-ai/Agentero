@@ -61,16 +61,30 @@ export function useTreeExpansion({
 	createDraft,
 	byPathKey,
 	onLoadDirChildren,
+	initialExpandedPaths,
 }: {
 	nodes: FileNode[];
 	vaultPath: string | null;
 	createDraft: TreeCreateDraft | null;
 	byPathKey: ReadonlyMap<string, FileNode>;
 	onLoadDirChildren?: (dirPath: string) => void | Promise<void>;
+	/**
+	 * Exact folders to open on mount. When provided (even empty), the papers/
+	 * default expansion is skipped so a locator popover opens only its target.
+	 */
+	initialExpandedPaths?: readonly string[];
 }): TreeExpansion {
+	const seedExpanded = useCallback(
+		(open: Set<string>) => {
+			if (initialExpandedPaths === undefined)
+				collectDefaultExpanded(nodes, open);
+			for (const path of initialExpandedPaths ?? []) open.add(path);
+		},
+		[initialExpandedPaths, nodes],
+	);
 	const [expanded, setExpanded] = useState<Set<string>>(() => {
 		const open = new Set<string>();
-		collectDefaultExpanded(nodes, open);
+		seedExpanded(open);
 		return open;
 	});
 	const [loadingDirs, setLoadingDirs] = useState<Set<string>>(() => new Set());
@@ -92,10 +106,10 @@ export function useTreeExpansion({
 		if (defaultAppliedForVaultRef.current === vaultPath) return;
 		if (nodes.length === 0) return;
 		const open = new Set<string>();
-		collectDefaultExpanded(nodes, open);
+		seedExpanded(open);
 		setExpanded(open);
 		defaultAppliedForVaultRef.current = vaultPath;
-	}, [vaultPath, nodes]);
+	}, [nodes, seedExpanded, vaultPath]);
 
 	/**
 	 * When expanded folders still have `childrenPending`, ask parent to list them.

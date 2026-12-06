@@ -13,9 +13,11 @@ const columns: LibraryColumnPref[] = [
 	{ key: "title", visible: true },
 	{ key: "date", visible: true },
 	{ key: "publication", visible: true },
+	{ key: "citations", visible: true },
 ];
 const translate = i18n.getFixedT("en", "sidebar") as unknown as CellT;
 const noop = () => {};
+const onRefreshCitations = vi.fn();
 let container: HTMLDivElement;
 let root: Root;
 let header: HTMLButtonElement;
@@ -41,6 +43,8 @@ function Fixture() {
 				onInputChange: noop,
 				canSyncPublication: false,
 				onSyncPublication: noop,
+				canRefreshCitations: true,
+				onRefreshCitations,
 				easyScholarRanks: ranks,
 				onEasyScholarRanksChange: setRanks,
 				availableTags: [],
@@ -88,6 +92,7 @@ function expectFocus(label: string, role: string, checked?: boolean) {
 }
 
 beforeEach(async () => {
+	onRefreshCitations.mockReset();
 	vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
 	container = document.createElement("div");
 	document.body.append(container);
@@ -160,4 +165,25 @@ it.each([
 	expectFocus("Year only", "menuitemradio", true);
 	await press("Escape");
 	expect(document.activeElement).toBe(header);
+});
+
+it("keeps refresh citations inside the citations column submenu", async () => {
+	await act(async () => {
+		header.dispatchEvent(
+			new MouseEvent("contextmenu", { bubbles: true, cancelable: true }),
+		);
+	});
+	await press("ArrowDown");
+	await press("ArrowDown");
+	await press("ArrowDown");
+	expectFocus("Citations", "menuitem");
+	await press("ArrowRight");
+	expectFocus("Show column", "menuitemcheckbox", true);
+	const citationsMenu = document.activeElement?.closest('[role="menu"]');
+	expect(citationsMenu?.textContent).not.toContain("Venue metrics");
+	expect(citationsMenu?.textContent).not.toContain("Date format");
+	await press("ArrowDown");
+	expectFocus("Refresh citations", "menuitem");
+	await press("Enter");
+	expect(onRefreshCitations).toHaveBeenCalledTimes(1);
 });

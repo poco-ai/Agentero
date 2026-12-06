@@ -111,6 +111,7 @@ import { importLocalPdf, openMagicWand } from "@/lib/paper/import-actions";
 import {
 	copyLibraryPapersTo,
 	libraryImport,
+	refreshLibraryCitations,
 	refreshPaperMetadata,
 	syncLibraryPublication,
 } from "@/lib/paper/library-actions";
@@ -425,6 +426,9 @@ export function PapersLibrary({
 		Boolean(vaultPath) && !isRemoteVaultHandle(vaultPath);
 	const handleSyncPublication = useCallback(() => {
 		void syncLibraryPublication(vaultPath, scopedPapers);
+	}, [vaultPath, scopedPapers]);
+	const handleRefreshCitations = useCallback(() => {
+		void refreshLibraryCitations(vaultPath, scopedPapers);
 	}, [vaultPath, scopedPapers]);
 	const handleEasyScholarRanksChange = useCallback(
 		(next: EasyScholarRankId[]) => {
@@ -1265,6 +1269,8 @@ export function PapersLibrary({
 						onInputChange={onSearchInputChange}
 						canSyncPublication={canSyncPublication}
 						onSyncPublication={handleSyncPublication}
+						canRefreshCitations={canSyncPublication}
+						onRefreshCitations={handleRefreshCitations}
 						easyScholarRanks={easyScholarRanks}
 						onEasyScholarRanksChange={handleEasyScholarRanksChange}
 						availableTags={availableTags}

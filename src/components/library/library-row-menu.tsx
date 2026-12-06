@@ -15,6 +15,7 @@ import {
 	Pencil,
 	RefreshCw,
 	ScanText,
+	Tag,
 	Trash2,
 	X,
 } from "lucide-react";
@@ -26,18 +27,25 @@ import {
 	type PaperRow,
 } from "@/components/library/library-row-utils";
 import { paperSelectionKey } from "@/components/library/library-selection";
+import { PaperTagPickerPanel } from "@/components/paper/paper-tag-picker";
 import {
 	ContextMenu,
 	ContextMenuContent,
 	ContextMenuItem,
 	ContextMenuLabel,
 	ContextMenuSeparator,
+	ContextMenuSub,
+	ContextMenuSubContent,
+	ContextMenuSubTrigger,
 	ContextMenuTrigger,
 } from "@/components/ui/context-menu";
 import {
 	DropdownMenuItem,
 	DropdownMenuLabel,
 	DropdownMenuSeparator,
+	DropdownMenuSub,
+	DropdownMenuSubContent,
+	DropdownMenuSubTrigger,
 } from "@/components/ui/dropdown-menu";
 import { notifyError } from "@/lib/core/notify";
 import type { PaperLibraryRow, PaperMetadata } from "@/lib/paper";
@@ -253,6 +261,11 @@ export function LibraryPaperMenuItems({
 	const Separator =
 		mode === "dropdown" ? DropdownMenuSeparator : ContextMenuSeparator;
 	const Label = mode === "dropdown" ? DropdownMenuLabel : ContextMenuLabel;
+	const Sub = mode === "dropdown" ? DropdownMenuSub : ContextMenuSub;
+	const SubTrigger =
+		mode === "dropdown" ? DropdownMenuSubTrigger : ContextMenuSubTrigger;
+	const SubContent =
+		mode === "dropdown" ? DropdownMenuSubContent : ContextMenuSubContent;
 	const key = paperSelectionKey(row.paper);
 	const selectedRows =
 		selectedKeys.size > 1 && selectedKeys.has(key)
@@ -369,6 +382,25 @@ export function LibraryPaperMenuItems({
 					)}
 					{t("papersLibrary.rowRecaptureWebpage")}
 				</Item>
+			) : null}
+			{vaultPath && p.path ? (
+				<Sub>
+					<SubTrigger>
+						<Tag className="size-3.5" />
+						{t("papersLibrary.rowTags")}
+					</SubTrigger>
+					<SubContent
+						className="p-0"
+						onKeyDown={(event) => {
+							if (event.key !== "Escape") event.stopPropagation();
+						}}
+						onClick={(event) => event.stopPropagation()}
+						onDoubleClick={(event) => event.stopPropagation()}
+						onPointerDown={(event) => event.stopPropagation()}
+					>
+						<PaperTagPickerPanel paper={p} vaultPath={vaultPath} />
+					</SubContent>
+				</Sub>
 			) : null}
 			{absPath ? (
 				<>

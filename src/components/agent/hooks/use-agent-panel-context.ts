@@ -21,6 +21,7 @@ import {
 	toPathSet,
 } from "@/lib/agent/context-path-icon";
 import { paperPdfSearchAliases } from "@/lib/agent/mention";
+import type { SessionPaperRef } from "@/lib/agent/session-meta-store";
 import type { ThinkTagParser } from "@/lib/agent/stream-parse";
 import { isZenVirtualPath } from "@/lib/agent/zen-path";
 import type { PaperMetadata } from "@/lib/paper";
@@ -50,6 +51,12 @@ export type AgentPanelRefs = {
 	pendingTerminalEventsRef: RefObject<Map<string, PendingTerminalEvent>>;
 	pendingSessionEventsRef: RefObject<Map<string, PendingSessionEvent[]>>;
 	pendingSubmissionSessionIdRef: RefObject<string | null>;
+	/**
+	 * Paper focused when each in-flight turn was sent, keyed by runtime session
+	 * id. Completion reads it so a focus change mid-turn cannot bind the
+	 * conversation to the wrong paper.
+	 */
+	pendingPaperRefBySessionRef: RefObject<Map<string, SessionPaperRef>>;
 	knownSessionIdsRef: RefObject<Set<string>>;
 	thinkParsersRef: RefObject<Map<string, ThinkTagParser>>;
 	sessionHistoryRef: RefObject<ChatSessionHistoryItem[]>;
@@ -194,6 +201,9 @@ export function useAgentPanelContext({
 	);
 	/** Runtime id awaiting publication; never the provider id used for resume. */
 	const pendingSubmissionSessionIdRef = useRef<string | null>(null);
+	const pendingPaperRefBySessionRef = useRef(
+		new Map<string, SessionPaperRef>(),
+	);
 	const knownSessionIdsRef = useRef(new Set<string>());
 	/** Per-session <think> tag parsers for message-channel reasoning (DeepSeek etc.). */
 	const thinkParsersRef = useRef(new Map<string, ThinkTagParser>());
@@ -220,6 +230,7 @@ export function useAgentPanelContext({
 		pendingTerminalEventsRef,
 		pendingSessionEventsRef,
 		pendingSubmissionSessionIdRef,
+		pendingPaperRefBySessionRef,
 		knownSessionIdsRef,
 		thinkParsersRef,
 		sessionHistoryRef,
@@ -236,6 +247,7 @@ export function useAgentPanelContext({
 		pendingTerminalEventsRef.current.clear();
 		pendingSessionEventsRef.current.clear();
 		pendingSubmissionSessionIdRef.current = null;
+		pendingPaperRefBySessionRef.current.clear();
 		knownSessionIdsRef.current.clear();
 		thinkParsersRef.current.clear();
 	}, []);

@@ -17,8 +17,6 @@ import {
 	type IDockviewPanelProps,
 } from "dockview-react";
 import {
-	FileCode,
-	FileText,
 	FolderOpen,
 	Globe,
 	MessageSquarePlus,
@@ -57,6 +55,7 @@ import { useShortcutLabel } from "@/hooks/use-shortcut-label";
 import { AgentSessionScopeContext } from "@/lib/agent/agent-session-store";
 import { listAgents } from "@/lib/agent/api";
 import type { ChatSessionHistoryItem } from "@/lib/agent/chat-state";
+import { contextPathIcon } from "@/lib/agent/context-path-icon";
 import { isDismissedAcpSession } from "@/lib/agent/history-title-cache";
 import { sessionHistoryItem, sessionReference } from "@/lib/agent/session-ref";
 import { errorText } from "@/lib/core/error";
@@ -81,7 +80,6 @@ import {
 } from "@/lib/shell/sidebar-tabs";
 import { setAgentPanelMounted } from "@/lib/shell/ui-store";
 import { TAG_COLOR_IDS, tagSwatchStyle } from "@/lib/ui/tag-colors";
-import { pickVaultPreviewFile } from "@/lib/vault/pick";
 import { getVaultPath, vaultLoadGeneration } from "@/lib/vault/store";
 import {
 	sidebarBrowserUrl,
@@ -135,6 +133,12 @@ const SidebarBrowserPanel = lazy(() =>
 	})),
 );
 
+const SidebarFilesPanel = lazy(() =>
+	import("./sidebar-files-panel").then((module) => ({
+		default: module.SidebarFilesPanel,
+	})),
+);
+
 function SidebarBrowser(props: IDockviewPanelProps<SidebarPanelParams>) {
 	return (
 		<Suspense fallback={<Skeleton className="m-4 h-8" />}>
@@ -147,6 +151,14 @@ function SidebarFile(props: IDockviewPanelProps<SidebarPanelParams>) {
 	return (
 		<Suspense fallback={<Skeleton className="m-4 h-16" />}>
 			<SidebarFilePanel {...props} />
+		</Suspense>
+	);
+}
+
+function SidebarFiles(props: IDockviewPanelProps<SidebarPanelParams>) {
+	return (
+		<Suspense fallback={<Skeleton className="m-4 h-16" />}>
+			<SidebarFilesPanel {...props} />
 		</Suspense>
 	);
 }
@@ -524,7 +536,7 @@ function SidebarLauncher({
 				{ replace: api.id },
 			);
 	};
-	const openFile = async (filePath?: string, openNotes = false) => {
+	const openFile = async (filePath: string, openNotes = false) => {
 		const vault = getVaultPath();
 		if (!vault) return;
 		const generation = vaultLoadGeneration();
@@ -534,9 +546,8 @@ function SidebarLauncher({
 			api.isVisible;
 		setBusy(true);
 		try {
-			const path = filePath ?? (await pickVaultPreviewFile(vault));
-			if (!path || !canOpen()) return;
-			const target = sidebarLauncherFileTarget(vault, path);
+			if (!canOpen()) return;
+			const target = sidebarLauncherFileTarget(vault, filePath);
 			if (!target) throw new Error(t("sidebarTabs.unsupportedFile"));
 			const file = await readSidebarFile(vault, target, {
 				allowMissingNotes: openNotes,
@@ -605,13 +616,8 @@ function SidebarLauncher({
 								</span>
 							</CommandItem>
 						) : matches.length ? (
-							matches.map(({ vaultRelPath: path, kind, label }) => {
-								const Icon =
-									kind === "notes"
-										? NotebookPen
-										: kind === "html"
-											? FileCode
-											: FileText;
+							matches.map(({ vaultRelPath: path, label }) => {
+								const Icon = contextPathIcon(path);
 								return (
 									<CommandItem
 										key={path}
@@ -697,7 +703,12 @@ function SidebarLauncher({
 							variant="secondary"
 							className={cardClass}
 							disabled={busy}
-							onClick={() => void openFile()}
+							onClick={() =>
+								void openOrActivateSidebarTarget(
+									{ kind: "files" },
+									{ replace: api.id },
+								)
+							}
 						>
 							<span className={cardIconClass}>
 								<FolderOpen className="size-4" aria-hidden />
@@ -730,9 +741,12 @@ function SidebarLauncher({
 const components = {
 	agent: SidebarAgent,
 	launcher: SidebarLauncher,
+	files: SidebarFiles,
 	pdf: SidebarFile,
 	notes: SidebarFile,
 	html: SidebarFile,
+	image: SidebarFile,
+	text: SidebarFile,
 	browser: SidebarBrowser,
 };
 
@@ -821,13 +835,16 @@ function SidebarDock({ vaultPath }: { vaultPath: string }) {
 								? target.url
 									? new URL(target.url).hostname
 									: t("sidebarBrowser.title")
-								: target.kind === "pdf" && target.pane === "translation"
-									? t("viewer:pdf.translation.tabTitle", {
-											title: basenameOf(target.vaultRelPath),
-										})
-									: basenameOf(target.vaultRelPath),
+								: target.kind === "files"
+									? t("sidebarTabs.filesTab")
+									: target.kind === "pdf" && target.pane === "translation"
+										? t("viewer:pdf.translation.tabTitle", {
+												title: basenameOf(target.vaultRelPath),
+											})
+										: basenameOf(target.vaultRelPath),
 				restoreTarget: async (target) => {
-					if (target.kind === "browser") return target;
+					if (target.kind === "browser" || target.kind === "files")
+						return target;
 					if (target.kind !== "agent")
 						return restoreSidebarFile(vaultPath, target);
 					const ref = target.sessionRef;

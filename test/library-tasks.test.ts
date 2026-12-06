@@ -118,10 +118,18 @@ const deps = vi.hoisted(() => ({
 	citingScan: vi.fn(),
 	exportLibraryToFile: vi.fn(async () => null),
 	importLibraryFromFile: vi.fn(),
+	refreshPaperCitations: vi.fn(async () => ({
+		total: 0,
+		updated: 0,
+		unchanged: 0,
+		empty: 0,
+		failed: 0,
+	})),
 	resolveIdentifierMetadata: vi.fn(),
 	updatePaperMeta: vi.fn(async () => ({})),
 	refreshLibrary: vi.fn(async () => undefined),
 	scheduleLibraryRefresh: vi.fn(),
+	scheduleSilentCitationBackfillAllMissing: vi.fn(),
 	setCitingScanDraft: vi.fn(),
 	currentLookupParentDir: vi.fn(() => "papers"),
 	resolvedMetaPatch: vi.fn(() => ({ title: "Resolved" })),
@@ -136,8 +144,14 @@ vi.mock("@/lib/paper/refs", () => ({
 vi.mock("@/lib/paper/api", () => ({
 	exportLibraryToFile: deps.exportLibraryToFile,
 	importLibraryFromFile: deps.importLibraryFromFile,
+	refreshPaperCitations: deps.refreshPaperCitations,
 	resolveIdentifierMetadata: deps.resolveIdentifierMetadata,
 	updatePaperMeta: deps.updatePaperMeta,
+}));
+
+vi.mock("@/lib/paper/citation-backfill", () => ({
+	scheduleSilentCitationBackfillAllMissing:
+		deps.scheduleSilentCitationBackfillAllMissing,
 }));
 
 vi.mock("@/lib/paper/library-store", () => ({
@@ -255,6 +269,9 @@ describe("library task executors", () => {
 		);
 		expect(refreshTree).toHaveBeenCalledWith("/vault");
 		expect(deps.refreshLibrary).toHaveBeenCalledTimes(1);
+		expect(deps.scheduleSilentCitationBackfillAllMissing).toHaveBeenCalledWith(
+			"/vault",
+		);
 		expect(deps.notifyWarning).toHaveBeenCalledWith(
 			expect.stringContaining("bad entry"),
 		);
@@ -311,5 +328,44 @@ describe("library task executors", () => {
 		expect(last?.state).toBe("failed");
 		expect(String(last?.error)).toContain("1 failed");
 		expect(deps.refreshLibrary).toHaveBeenCalled();
+	});
+
+	it("refreshes citation counts in batch when metadataRefresh runs in citations mode", async () => {
+		deps.refreshPaperCitations.mockResolvedValueOnce({
+			total: 2,
+			updated: 1,
+			unchanged: 1,
+			empty: 0,
+			failed: 0,
+		});
+		registerLibraryTaskExecutors();
+		startJobCenterExecutorListener();
+		await flush();
+
+		offer("job-citations-1", "metadataRefresh", {
+			mode: "citations",
+			syncPaths: ["papers/a", "papers/b"],
+		});
+		await flush();
+		await flush();
+		await flush();
+
+		expect(deps.refreshPaperCitations).toHaveBeenCalledWith(
+			"/vault",
+			["papers/a", "papers/b"],
+			{ onlyMissing: false },
+		);
+		expect(deps.scheduleLibraryRefresh).toHaveBeenCalled();
+		expect(deps.refreshLibrary).toHaveBeenCalled();
+		const reports = reportCalls("job-citations-1");
+		expect(reports[0]?.progress).toBe(0);
+		expect(reports.at(-1)).toEqual({
+			jobId: "job-citations-1",
+			progress: 100,
+			phase: null,
+			error: null,
+			state: "succeeded",
+			params: null,
+		});
 	});
 });
