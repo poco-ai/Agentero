@@ -1,0 +1,16 @@
+---
+title: 命令行工具
+description: 安装 Agentero CLI，在终端里查看版本、列出知识库、查看指定知识库信息。
+---
+
+想在脚本或终端里操作知识库，用命令行工具。
+
+在 **设置 → 关于 → 命令行工具** 安装 CLI，再打开一个新终端。下面三条命令依次查看版本、列出知识库、查看指定知识库的信息（把最后一条的目录换成你自己的）：
+
+```sh
+agentero --version
+agentero vault list
+agentero vault info --vault ./research-vault
+```
+
+接下来：[用 MCP 连接外部工具](/usage/advanced/mcp/)。

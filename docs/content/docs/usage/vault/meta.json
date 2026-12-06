@@ -1,0 +1,6 @@
+{
+	"title": "同步与多设备",
+	"collapsible": true,
+	"defaultOpen": false,
+	"pages": ["sync", "remote", "mobile"]
+}
