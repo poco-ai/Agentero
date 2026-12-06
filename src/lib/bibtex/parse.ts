@@ -174,8 +174,7 @@ function plainFieldText(raw: string): string {
 		.replace(/\{\s*([^{}]*)\s*\}/g, "$1")
 		.replace(/[{}]/g, "")
 		.replace(/~/g, " ")
-		.replace(/\s+/g, " ")
-		.trim();
+		.replace(/\s+/g, " ");
 }
 
 /** `i` starts just after the opener; returns index just after the matching closer. */
