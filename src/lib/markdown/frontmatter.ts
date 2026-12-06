@@ -66,9 +66,9 @@ export function frontmatterInterior(block: string): string {
 	// Drop opening fence.
 	lines.shift();
 	// Drop closing fence when present.
-	const close = lines.findIndex(
-		(line) => line.trim() === "---" || line.trim() === "...",
-	);
+	// YAML document markers start at column 0; an indented `---` / `...` is
+	// block-scalar content (e.g. inside an abstract), not the closing fence.
+	const close = lines.findIndex((line) => /^(?:---|\.\.\.)[ \t]*$/.test(line));
 	if (close >= 0) lines.splice(close);
 	// Preserve interior indentation/newlines; only trim a single trailing blank.
 	return lines.join("\n").replace(/\n+$/, "");
