@@ -1,22 +1,23 @@
 /**
- * App shell UI state (zustand vanilla): side rails, palette and
- * dialog visibility, and one-shot open signals. Signal bumps only re-render
- * their subscribers instead of the whole App.
+ * App shell UI state (zustand vanilla): mirrors derived rail/mode state from
+ * `chromeLayoutStore`, and owns dialogs, palette, and one-shot open signals.
  */
 
 import { createStore } from "zustand/vanilla";
+import {
+	applyShellPreset,
+	chromeLayoutStore,
+	clearActivePreset,
+	deriveEffectiveShell,
+	patchChromeLayout,
+	setAgentWindowOverlay,
+	setLeftRailOpen,
+	setReadingMaximized,
+	setRightRailOpen,
+} from "@/lib/layout";
 import type { PaperSearchGroup, SkillDiscovery } from "@/lib/paper/lookup";
 import type { PaletteMode } from "@/lib/shell/commands/types";
-import {
-	getShellLayoutPrefs,
-	saveCustomRails,
-	saveLastMode,
-	saveLastPreset,
-} from "@/lib/shell/layout-persist";
-import {
-	type LayoutPresetMode,
-	layoutModeRightCollapsed,
-} from "@/lib/shell/layout-presets";
+import type { LayoutPresetMode } from "@/lib/shell/layout-presets";
 
 /** Views that may live in a singleton native feature window (right-rail popouts). */
 export type FeatureViewType = "agent" | "annotations";
@@ -39,13 +40,12 @@ type UiStore = {
 	 * fullscreen flag until Esc. Not the same as the Reading layout preset.
 	 */
 	immersiveReading: boolean;
-	/**
-	 * Preset whose width slot a manual drag commits into. Sticky: dragging
-	 * inside a preset still updates that preset's remembered widths even
-	 * though `layoutMode` itself flips to "custom".
-	 */
-	lastAppliedPreset: LayoutPresetMode | null;
 	rightSidebarOpen: boolean;
+	/**
+	 * True while the right rail is in its 200ms close slide animation so
+	 * content stays painted until the panel finishes collapsing.
+	 */
+	rightRailSlidingOut: boolean;
 	/**
 	 * Whole-window Agent workspace: the left rail lists ACP history and the
 	 * center Dockview owns one tab per conversation. Session-only.
@@ -90,13 +90,29 @@ type UiStore = {
 	paperSearchDraft: PaperSearchDraftGroup[] | null;
 };
 
+function currentViewportWidth(): number {
+	return typeof window !== "undefined" ? window.innerWidth : 1280;
+}
+
+function initialDerivedState() {
+	const { chrome, overlays } = chromeLayoutStore.getState();
+	const effective = deriveEffectiveShell(
+		chrome,
+		overlays,
+		currentViewportWidth(),
+	);
+	return {
+		sidebarCollapsed: !effective.leftOpen,
+		layoutMode: effective.layoutMode,
+		immersiveReading: overlays.immersive,
+		rightSidebarOpen: effective.rightOpen,
+		agentWindowOpen: overlays.agentWindow,
+	};
+}
+
 export const uiStore = createStore<UiStore>(() => ({
-	sidebarCollapsed: false,
-	layoutMode: "custom",
-	immersiveReading: false,
-	lastAppliedPreset: null,
-	rightSidebarOpen: false,
-	agentWindowOpen: false,
+	...initialDerivedState(),
+	rightRailSlidingOut: false,
 	agentPanelMounted: false,
 	featurePoppedOut: {},
 	lookupOpenSignal: 0,
@@ -113,167 +129,68 @@ export const uiStore = createStore<UiStore>(() => ({
 	paperSearchDraft: null,
 }));
 
-let sidebarBeforeAgentWindow: boolean | undefined;
-/** Right rail state the reading workspace comes back to after the Agent window. */
-let rightSidebarBeforeAgentWindow: boolean | undefined;
-/** The user opened or closed the right rail inside the Agent window: keep it. */
-let rightRailChangedInAgentWindow = false;
-
-/**
- * Right rail state the reading workspace owns. The Agent window collapses the
- * rail to give the conversation the whole window, and that temporary state must
- * not overwrite the arrangement saved for reading.
- */
-export function readingRightSidebarOpen(): boolean {
-	return rightSidebarBeforeAgentWindow ?? uiStore.getState().rightSidebarOpen;
-}
-
-export function setSidebarCollapsedState(collapsed: boolean): void {
-	const state = uiStore.getState();
-	uiStore.setState({ sidebarCollapsed: collapsed });
-	// Persist the left sidebar's state unless temporarily collapsed by Reading mode.
+function syncUiFromChrome(): void {
+	const { chrome, overlays } = chromeLayoutStore.getState();
+	const effective = deriveEffectiveShell(
+		chrome,
+		overlays,
+		currentViewportWidth(),
+	);
+	const current = uiStore.getState();
+	const nextCollapsed = !effective.leftOpen;
 	if (
-		state.sidebarCollapsed !== collapsed &&
-		state.layoutMode !== "reading" &&
-		!state.immersiveReading &&
-		!state.agentWindowOpen
+		current.sidebarCollapsed === nextCollapsed &&
+		current.rightSidebarOpen === effective.rightOpen &&
+		current.layoutMode === effective.layoutMode &&
+		current.immersiveReading === overlays.immersive &&
+		current.agentWindowOpen === overlays.agentWindow
 	) {
-		saveCustomRails({
-			leftCollapsed: collapsed,
-			rightOpen: readingRightSidebarOpen(),
-		});
-	}
-}
-
-export function setLayoutMode(layoutMode: LayoutMode): void {
-	// Called from every resize commit; only persist real transitions.
-	if (uiStore.getState().layoutMode === layoutMode) return;
-	uiStore.setState({ layoutMode });
-	saveLastMode(layoutMode);
-	if (layoutMode === "custom") {
-		const state = uiStore.getState();
-		if (state.lastAppliedPreset) saveLastPreset(state.lastAppliedPreset);
-		saveCustomRails({
-			leftCollapsed: sidebarBeforeAgentWindow ?? state.sidebarCollapsed,
-			rightOpen: readingRightSidebarOpen(),
-		});
-	}
-}
-
-export function setLastAppliedPreset(mode: LayoutPresetMode): void {
-	uiStore.setState({ lastAppliedPreset: mode });
-	saveLastPreset(mode);
-}
-
-export function setRightSidebarOpenState(open: boolean): void {
-	const state = uiStore.getState();
-	const prev = state.rightSidebarOpen;
-	// Opening a citation or closing the rail inside the Agent window changes what
-	// reading should come back to, so track it as the reading arrangement.
-	if (state.agentWindowOpen && !state.immersiveReading) {
-		rightRailChangedInAgentWindow = true;
-		rightSidebarBeforeAgentWindow = open;
-	}
-	uiStore.setState({ rightSidebarOpen: open });
-	// Inside the Agent window the rail is temporary chrome: turning it on or off
-	// there must not rewrite the reading arrangement.
-	if (
-		prev !== open &&
-		!state.agentWindowOpen &&
-		state.layoutMode === "custom" &&
-		!state.immersiveReading
-	) {
-		saveCustomRails({
-			leftCollapsed: sidebarBeforeAgentWindow ?? state.sidebarCollapsed,
-			rightOpen: open,
-		});
-	}
-}
-
-/**
- * Boot seed (desktop main window only, before first paint): restore the
- * persisted layout mode and rail flags so panels mount at the remembered
- * arrangement. Rail widths are seeded separately in `useShellLayout` from the
- * same prefs. Uses raw setState — going through `setLayoutMode` would write
- * the just-loaded value straight back to storage.
- */
-export function initShellLayoutFromPrefs(): void {
-	const prefs = getShellLayoutPrefs();
-	if (prefs.lastMode !== "custom") {
-		const mode = prefs.lastMode;
-		// Reading is a transient maximize over the previous preset; it has no
-		// width slot of its own (#764).
-		const previousPreset =
-			prefs.lastPreset && prefs.lastPreset !== "reading"
-				? prefs.lastPreset
-				: null;
-		uiStore.setState({
-			layoutMode: mode,
-			lastAppliedPreset: mode === "reading" ? previousPreset : mode,
-			sidebarCollapsed:
-				mode === "reading" ? true : (prefs.customRails?.leftCollapsed ?? false),
-			rightSidebarOpen: !layoutModeRightCollapsed(mode),
-		});
 		return;
 	}
 	uiStore.setState({
-		layoutMode: "custom",
-		lastAppliedPreset: prefs.lastPreset ?? null,
-		sidebarCollapsed: prefs.customRails?.leftCollapsed ?? false,
-		rightSidebarOpen: prefs.customRails?.rightOpen ?? false,
+		sidebarCollapsed: nextCollapsed,
+		rightSidebarOpen: effective.rightOpen,
+		layoutMode: effective.layoutMode,
+		immersiveReading: overlays.immersive,
+		agentWindowOpen: overlays.agentWindow,
 	});
 }
 
+chromeLayoutStore.subscribe(syncUiFromChrome);
+
+export function setSidebarCollapsedState(collapsed: boolean): void {
+	setLeftRailOpen(!collapsed);
+}
+
+export function setRightRailSlidingOut(sliding: boolean): void {
+	if (uiStore.getState().rightRailSlidingOut === sliding) return;
+	uiStore.setState({ rightRailSlidingOut: sliding });
+}
+
+export function setLayoutMode(layoutMode: LayoutMode): void {
+	if (layoutMode === "reading") {
+		setReadingMaximized(true);
+		return;
+	}
+	if (layoutMode === "agent" || layoutMode === "notes") {
+		applyShellPreset(layoutMode);
+		return;
+	}
+	const { chrome } = chromeLayoutStore.getState();
+	if (chrome.readingMaximized) {
+		patchChromeLayout({ readingMaximized: false, activePreset: "none" });
+	} else {
+		clearActivePreset();
+	}
+}
+
+export function setRightSidebarOpenState(open: boolean): void {
+	setRightRailOpen(open);
+}
+
 export function setAgentWindowOpen(open: boolean): void {
-	const state = uiStore.getState();
-	if (state.agentWindowOpen === open) return;
-	const controller = layout();
-	// The left rail lists the Agent's conversations, so entering opens it by
-	// default and leaving puts the reading arrangement back.
-	const leftCollapsed = open
-		? false
-		: (sidebarBeforeAgentWindow ?? state.sidebarCollapsed);
-	// Entering still hides the right rail so the conversation owns the window;
-	// leaving restores it unless the user rearranged it while inside.
-	const restoreRight =
-		open || rightRailChangedInAgentWindow
-			? undefined
-			: rightSidebarBeforeAgentWindow;
-	sidebarBeforeAgentWindow = open ? state.sidebarCollapsed : undefined;
-	uiStore.setState({ agentWindowOpen: open });
-	if (!controller) {
-		uiStore.setState({ sidebarCollapsed: leftCollapsed });
-		rightSidebarBeforeAgentWindow = undefined;
-		rightRailChangedInAgentWindow = false;
-		return;
-	}
-	// Restore the left rail first: its persist step also records the right rail,
-	// and the right rail is put back right below.
-	controller.setLeftCollapsed(leftCollapsed);
-	if (open) {
-		controller.setRightCollapsed(true);
-		// The collapse reports through setRightSidebarOpenState as an Agent
-		// window change; the reading workspace keeps the arrangement it had.
-		rightSidebarBeforeAgentWindow = state.rightSidebarOpen;
-		rightRailChangedInAgentWindow = false;
-		return;
-	}
-	// The right-rail setter skips persistence inside the Agent window; record
-	// the arrangement the user left it in now that the window is closing.
-	const rightRailChanged = rightRailChangedInAgentWindow;
-	if (
-		rightRailChanged &&
-		state.layoutMode === "custom" &&
-		!state.immersiveReading
-	) {
-		saveCustomRails({
-			leftCollapsed,
-			rightOpen: readingRightSidebarOpen(),
-		});
-	}
-	rightRailChangedInAgentWindow = false;
-	rightSidebarBeforeAgentWindow = undefined;
-	if (restoreRight !== undefined) controller.setRightCollapsed(!restoreRight);
+	if (uiStore.getState().agentWindowOpen === open) return;
+	setAgentWindowOverlay(open);
 }
 
 export function setAgentPanelMounted(mounted: boolean): void {
@@ -386,6 +303,7 @@ export function clearPaperSearchDraft(): void {
 export type LayoutController = {
 	setLeftCollapsed: (collapsed: boolean, animate?: boolean) => void;
 	setRightCollapsed: (collapsed: boolean, animate?: boolean) => void;
+	resetRailWidth: (side: "left" | "right") => void;
 	applyLayoutMode: (mode: Exclude<LayoutMode, "custom">) => void;
 	/** Fullscreen plus hidden chrome. A second call restores the snapshot. */
 	toggleImmersiveReading: () => void;

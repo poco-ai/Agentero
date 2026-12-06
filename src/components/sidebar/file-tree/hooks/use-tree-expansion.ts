@@ -12,9 +12,19 @@ import {
 	useRef,
 	useState,
 } from "react";
+import { toVaultRelative } from "@/lib/core/path";
+import {
+	getCachedWorkspaceLayout,
+	MAX_TREE_EXPANDED_PATHS,
+	patchWorkspaceLayout,
+	registerLayoutFlush,
+} from "@/lib/layout";
 import { isPaperDirectory, paperSurfacesChildPath } from "@/lib/paper";
 import type { FileNode } from "@/lib/vault";
 import { adjustAgentRevealAncestors } from "@/lib/vault/agent-tree";
+import { joinVaultPath } from "@/lib/vault/path";
+import { isFreshWindow } from "@/lib/vault/session";
+import { currentWindowLabel } from "@/lib/workspace/store";
 import {
 	ancestorPaths,
 	collectDefaultExpanded,
@@ -75,24 +85,61 @@ export function useTreeExpansion({
 	initialExpandedPaths?: readonly string[];
 }): TreeExpansion {
 	const seedExpanded = useCallback(
-		(open: Set<string>) => {
-			if (initialExpandedPaths === undefined)
-				collectDefaultExpanded(nodes, open);
-			for (const path of initialExpandedPaths ?? []) open.add(path);
+		(open: Set<string>, activeVault?: string | null) => {
+			if (initialExpandedPaths !== undefined) {
+				for (const path of initialExpandedPaths) open.add(path);
+				return;
+			}
+			const saved = activeVault
+				? getCachedWorkspaceLayout(activeVault, {
+						label: currentWindowLabel(),
+						fresh: isFreshWindow(),
+					})?.treeExpanded
+				: undefined;
+			if (activeVault && saved && saved.length > 0) {
+				for (const rel of saved) {
+					open.add(joinVaultPath(activeVault, rel));
+				}
+				return;
+			}
+			collectDefaultExpanded(nodes, open);
 		},
 		[initialExpandedPaths, nodes],
 	);
 	const [expanded, setExpanded] = useState<Set<string>>(() => {
 		const open = new Set<string>();
-		seedExpanded(open);
+		seedExpanded(open, vaultPath);
 		return open;
 	});
 	const [loadingDirs, setLoadingDirs] = useState<Set<string>>(() => new Set());
 	const loadingDirsRef = useRef<Set<string>>(new Set());
 	const suppressAutoRevealRef = useRef(false);
+	const saveTimerRef = useRef<number | undefined>(undefined);
+	const latestExpandedRef = useRef<Set<string>>(expanded);
+	latestExpandedRef.current = expanded;
+
+	const persistTreeExpansionNow = useCallback(
+		(targetVault: string | null, setToSave: Set<string>) => {
+			if (!targetVault || initialExpandedPaths !== undefined) return;
+			const rels: string[] = [];
+			for (const abs of setToSave) {
+				if (isVirtualTreePath(abs)) continue;
+				const rel = toVaultRelative(targetVault, abs);
+				if (!rel || rel === abs || rel.startsWith("..")) continue;
+				rels.push(rel);
+				if (rels.length >= MAX_TREE_EXPANDED_PATHS) break;
+			}
+			patchWorkspaceLayout(
+				targetVault,
+				{ treeExpanded: rels },
+				{ label: currentWindowLabel(), fresh: isFreshWindow() },
+			);
+		},
+		[initialExpandedPaths],
+	);
 
 	/**
-	 * Apply default expansion once per Vault open (when tree first has nodes).
+	 * Apply persisted or default expansion once per Vault open (when tree first has nodes).
 	 * Do not reset on every tree refresh — that would collapse user-expanded
 	 * folders and wipe ancestors opened for scroll-into-view.
 	 */
@@ -106,10 +153,43 @@ export function useTreeExpansion({
 		if (defaultAppliedForVaultRef.current === vaultPath) return;
 		if (nodes.length === 0) return;
 		const open = new Set<string>();
-		seedExpanded(open);
+		seedExpanded(open, vaultPath);
 		setExpanded(open);
 		defaultAppliedForVaultRef.current = vaultPath;
 	}, [nodes, seedExpanded, vaultPath]);
+
+	// Debounced persistence + pagehide/vault-switch flush for main Vault FileTree.
+	useEffect(() => {
+		if (
+			!vaultPath ||
+			initialExpandedPaths !== undefined ||
+			defaultAppliedForVaultRef.current !== vaultPath
+		) {
+			return;
+		}
+		window.clearTimeout(saveTimerRef.current);
+		saveTimerRef.current = window.setTimeout(() => {
+			saveTimerRef.current = undefined;
+			persistTreeExpansionNow(vaultPath, expanded);
+		}, 250);
+		return () => {
+			window.clearTimeout(saveTimerRef.current);
+			saveTimerRef.current = undefined;
+		};
+	}, [expanded, initialExpandedPaths, persistTreeExpansionNow, vaultPath]);
+
+	useEffect(() => {
+		if (!vaultPath || initialExpandedPaths !== undefined) return;
+		return registerLayoutFlush(() => {
+			if (saveTimerRef.current !== undefined) {
+				window.clearTimeout(saveTimerRef.current);
+				saveTimerRef.current = undefined;
+			}
+			if (defaultAppliedForVaultRef.current === vaultPath) {
+				persistTreeExpansionNow(vaultPath, latestExpandedRef.current);
+			}
+		});
+	}, [initialExpandedPaths, persistTreeExpansionNow, vaultPath]);
 
 	/**
 	 * When expanded folders still have `childrenPending`, ask parent to list them.

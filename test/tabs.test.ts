@@ -877,7 +877,7 @@ describe("tab session persistence", () => {
 		},
 	});
 
-	it("keeps two windows from sharing a vault layout", () => {
+	it("keeps workspace persistence scoped to the main window (secondary windows start empty)", () => {
 		saveWorkspaceLayout("main", "/vault/a", scopedLayout("/vault/a.md"));
 		saveWorkspaceLayout(
 			"agentero-other",
@@ -888,8 +888,13 @@ describe("tab session persistence", () => {
 			{ id: "/vault/a.md", path: "/vault/a.md", mode: "markdown" },
 		]);
 		expect(
-			loadWindowVaultLayout("agentero-other", "/vault/a", false)?.tabs,
-		).toEqual([{ id: "/vault/b.md", path: "/vault/b.md", mode: "markdown" }]);
+			loadWindowVaultLayout("agentero-other", "/vault/a", false),
+		).toBeNull();
+		expect(
+			localStorage.getItem(
+				workspaceLayoutStorageKey("agentero-other", "/vault/a"),
+			),
+		).toBeNull();
 	});
 
 	it("adopts the legacy global layout once, and only for the main window", () => {

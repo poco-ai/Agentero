@@ -125,8 +125,9 @@ pub fn run() {
             .plugin(account::plugin())
             .plugin(tauri_plugin_updater::Builder::new().build())
             .plugin(tauri_plugin_process::init())
-            // Only the main window remembers geometry; settings / feature /
-            // doc popouts keep their own fixed sizes.
+            // Main window and singleton settings/feature windows remember size
+            // and position; `doc-*`, `agentero-*`, and auth/verification
+            // windows keep their own defaults.
             .plugin(
                 tauri_plugin_window_state::Builder::default()
                     .with_state_flags(
@@ -134,7 +135,12 @@ pub fn run() {
                             | tauri_plugin_window_state::StateFlags::POSITION
                             | tauri_plugin_window_state::StateFlags::MAXIMIZED,
                     )
-                    .with_filter(|label| label == "main")
+                    .with_filter(|label| {
+                        matches!(
+                            label,
+                            "main" | "settings" | "feature-agent" | "feature-annotations"
+                        )
+                    })
                     .build(),
             );
     }
@@ -145,6 +151,7 @@ pub fn run() {
     let translate_concurrency = settings_store.auto_translate_import_concurrency();
     builder = builder
         .manage(settings_store)
+        .manage(crate::features::system::layout::LayoutStore::load())
         .manage(AgentRegistry::load())
         .manage(AgentRunController::new())
         .manage(std::sync::Arc::new(

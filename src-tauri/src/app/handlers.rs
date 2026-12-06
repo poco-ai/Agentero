@@ -12,6 +12,10 @@ macro_rules! common_commands {
         ::tauri::generate_handler![
             crate::features::system::settings::commands::settings_get,
             crate::features::system::settings::commands::settings_set,
+            crate::features::system::layout::commands::layout_chrome_get,
+            crate::features::system::layout::commands::layout_chrome_patch,
+            crate::features::system::layout::commands::layout_workspace_get,
+            crate::features::system::layout::commands::layout_workspace_patch,
             crate::features::system::settings::commands::network_system_proxy,
             crate::features::system::settings::commands::list_system_fonts,
             crate::features::system::settings::commands::easy_scholar_probe,

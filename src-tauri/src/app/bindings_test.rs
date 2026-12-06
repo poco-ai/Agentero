@@ -25,6 +25,10 @@ pub(crate) fn export_typescript_bindings() {
         .commands(tauri_specta::collect_commands![
             crate::features::system::settings::commands::settings_get,
             crate::features::system::settings::commands::settings_set,
+            crate::features::system::layout::commands::layout_chrome_get,
+            crate::features::system::layout::commands::layout_chrome_patch,
+            crate::features::system::layout::commands::layout_workspace_get,
+            crate::features::system::layout::commands::layout_workspace_patch,
             crate::features::system::settings::commands::network_system_proxy,
             crate::features::system::settings::commands::list_system_fonts,
             crate::features::system::settings::commands::easy_scholar_probe,
@@ -363,6 +367,7 @@ pub(crate) fn export_typescript_bindings() {
             crate::app::events_contract::WindowClosedEvent,
             crate::app::events_contract::VaultFileChangedEvent,
             crate::app::events_contract::SettingsChangedEvent,
+            crate::app::events_contract::LayoutChromeChangedEvent,
             crate::app::events_contract::SettingsSectionRequestedEvent,
             crate::app::events_contract::SettingsVaultRequestedEvent,
             crate::app::events_contract::JobProgressEvent,

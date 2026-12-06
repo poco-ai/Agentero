@@ -732,8 +732,7 @@ function exitMaximizeForSplit(): void {
 	if (!dockHandle()?.isMaximizedPanel?.()) return;
 	dockHandle()?.exitMaximizedPanel?.();
 	if (uiStore.getState().layoutMode === "reading") {
-		const preset = uiStore.getState().lastAppliedPreset;
-		setLayoutMode(preset && preset !== "reading" ? preset : "custom");
+		setLayoutMode("custom");
 	}
 }
 

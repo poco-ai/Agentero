@@ -1,7 +1,5 @@
 import type { DockviewApi } from "dockview-react";
-import { readJsonStorage, writeJsonStorage } from "@/lib/core/storage";
-
-const STORAGE_KEY = "agentero.notesSplitRatio.v1";
+import { getChromeLayout, setNotesSplitRatio } from "@/lib/layout";
 
 /** Only the standard two-column reading layout owns this shared preference. */
 function readingColumns(api: DockviewApi, paperId: string, notesId: string) {
@@ -36,7 +34,7 @@ export function rememberNotesSplitWidth(
 	const columns = readingColumns(api, paperId, notesId);
 	if (!columns) return;
 	const ratio = columns.width / columns.total;
-	if (ratio > 0 && ratio < 1) writeJsonStorage(STORAGE_KEY, ratio);
+	if (ratio > 0 && ratio < 1) setNotesSplitRatio(ratio);
 }
 
 export function restoreNotesSplitWidth(
@@ -44,7 +42,7 @@ export function restoreNotesSplitWidth(
 	paperId: string,
 	notesId: string,
 ): void {
-	const ratio = readJsonStorage<unknown>(STORAGE_KEY, null);
+	const ratio = getChromeLayout().panels.notesSplitRatio;
 	if (
 		typeof ratio !== "number" ||
 		!Number.isFinite(ratio) ||

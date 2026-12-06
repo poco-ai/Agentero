@@ -121,6 +121,10 @@ pub struct VaultFileChangedEvent(pub crate::features::vault::watcher::FileChange
 pub struct SettingsChangedEvent(pub crate::features::system::settings::AppSettings);
 
 #[derive(specta::Type, tauri_specta::Event)]
+#[tauri_specta(event_name = "layout:chrome-changed")]
+pub struct LayoutChromeChangedEvent(pub crate::features::system::layout::ChromeLayout);
+
+#[derive(specta::Type, tauri_specta::Event)]
 #[tauri_specta(event_name = "settings:section-requested")]
 pub struct SettingsSectionRequestedEvent(pub String);
 
@@ -454,6 +458,10 @@ fn event_names_match_emit_literals() {
         agentero_core::features::lifecycle::PAPER_RENAMED_EVENT
     );
     assert_eq!(
+        LayoutChromeChangedEvent::NAME,
+        crate::features::system::layout::LAYOUT_CHROME_CHANGED_EVENT
+    );
+    assert_eq!(
         McpStatusEvent::NAME,
         crate::integration::mcp::MCP_STATUS_EVENT
     );
@@ -521,6 +529,7 @@ fn registered_event_names() -> BTreeSet<String> {
         WindowClosedEvent::NAME,
         VaultFileChangedEvent::NAME,
         SettingsChangedEvent::NAME,
+        LayoutChromeChangedEvent::NAME,
         SettingsSectionRequestedEvent::NAME,
         SettingsVaultRequestedEvent::NAME,
         WordChangedEvent::NAME,

@@ -9,6 +9,7 @@ import {
 	createWritingSelectionGroup,
 	WritingSelectionGroupContext,
 } from "@/components/writing/writing-selection-group";
+import { usePersistedSplit } from "@/hooks/use-persisted-layout";
 import { useTexRoot } from "@/hooks/use-tex-root";
 import { WritingCloudBuildPreview } from "./writing-cloud-build";
 import {
@@ -37,7 +38,9 @@ export function TexProjectView({
 	const root = useTexRoot(projectRoot) ?? projectRoot;
 	const [live, setLive] = useState(false);
 	const [cloud, setCloud] = useState(false);
-	const [splitPosition, setSplitPosition] = useState(58);
+	const { initialPrimaryPct, initialSecondaryPct, handleLayoutChanged } =
+		usePersistedSplit("texSplitRatio", "project-source", 58);
+	const [splitPosition, setSplitPosition] = useState(initialPrimaryPct);
 	const selectionGroup = useMemo(createWritingSelectionGroup, []);
 	return (
 		<WritingSelectionGroupContext.Provider value={selectionGroup}>
@@ -47,12 +50,13 @@ export function TexProjectView({
 						orientation="horizontal"
 						className="h-full min-h-0"
 						onLayoutChange={(layout) =>
-							setSplitPosition(layout["project-source"] ?? 58)
+							setSplitPosition(layout["project-source"] ?? initialPrimaryPct)
 						}
+						onLayoutChanged={handleLayoutChanged}
 					>
 						<ResizablePanel
 							id="project-source"
-							defaultSize="58"
+							defaultSize={String(initialPrimaryPct)}
 							minSize="24"
 							className="flex min-h-0 min-w-0 flex-col"
 						>
@@ -61,7 +65,7 @@ export function TexProjectView({
 						<ResizableHandle className="z-30" />
 						<ResizablePanel
 							id="project-preview"
-							defaultSize="42"
+							defaultSize={String(initialSecondaryPct)}
 							minSize="20"
 							className="flex min-h-0 min-w-0 flex-col"
 						>

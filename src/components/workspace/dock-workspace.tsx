@@ -64,6 +64,7 @@ import { errorText } from "@/lib/core/error";
 import { notifyError } from "@/lib/core/notify";
 import { displayPath } from "@/lib/core/path";
 import { cn } from "@/lib/core/utils";
+import { installLayoutFlushListeners, registerLayoutFlush } from "@/lib/layout";
 import { isLibraryVirtualPath, isTrashVirtualPath } from "@/lib/paper/api";
 import { isPlazaVirtualPath } from "@/lib/plaza/sources";
 import { moveDocToWindow } from "@/lib/shell/leaf";
@@ -505,27 +506,55 @@ export const DockWorkspace = memo(
 			[t],
 		);
 
-		const scheduleLayoutSave = useCallback((api: DockviewApi) => {
-			if (layoutTimerRef.current != null) {
-				window.clearTimeout(layoutTimerRef.current);
-			}
-			layoutTimerRef.current = window.setTimeout(() => {
-				layoutTimerRef.current = null;
-				if (uiStore.getState().immersiveReading) return;
-				if (syncingRef.current) {
-					// Still mutating — try again after the batch settles.
-					scheduleLayoutSave(api);
-					return;
-				}
-				try {
-					if (api.panels.length > 0) {
-						onLayoutRef.current(api.toJSON());
+		const commitLiveLayout = useCallback((api: DockviewApi) => {
+			if (uiStore.getState().immersiveReading || syncingRef.current) return;
+			try {
+				if (api.panels.length > 0) {
+					const notesTab = tabsRef.current.find((t) => tabIsPaperNotes(t));
+					if (notesTab) {
+						const paperTab = tabsRef.current.find(
+							(t) => !tabIsPaperNotes(t) && tabNotesEligible(t),
+						);
+						if (paperTab)
+							rememberNotesSplitWidth(api, paperTab.id, notesTab.id);
 					}
-				} catch {
-					// ignore
+					onLayoutRef.current(api.toJSON());
 				}
-			}, 120);
+			} catch {
+				// ignore
+			}
 		}, []);
+
+		const scheduleLayoutSave = useCallback(
+			(api: DockviewApi) => {
+				if (layoutTimerRef.current != null) {
+					window.clearTimeout(layoutTimerRef.current);
+				}
+				layoutTimerRef.current = window.setTimeout(() => {
+					layoutTimerRef.current = null;
+					if (syncingRef.current) {
+						// Still mutating — try again after the batch settles.
+						scheduleLayoutSave(api);
+						return;
+					}
+					commitLiveLayout(api);
+				}, 120);
+			},
+			[commitLiveLayout],
+		);
+
+		useEffect(() => {
+			installLayoutFlushListeners();
+			return registerLayoutFlush(() => {
+				const api = apiRef.current;
+				if (!api) return;
+				if (layoutTimerRef.current != null) {
+					window.clearTimeout(layoutTimerRef.current);
+					layoutTimerRef.current = null;
+				}
+				commitLiveLayout(api);
+			});
+		}, [commitLiveLayout]);
 
 		const publishVisiblePanels = useCallback((api: DockviewApi) => {
 			onVisibleRef.current(visiblePanelIds(api));

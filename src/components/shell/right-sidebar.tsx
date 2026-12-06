@@ -217,7 +217,9 @@ function SidebarAgent({
 	params,
 }: IDockviewPanelProps<SidebarPanelParams>) {
 	const { t } = useTranslation(["app"]);
-	const rightSidebarOpen = useUiStore((s) => s.rightSidebarOpen);
+	const rightSidebarOpen = useUiStore(
+		(s) => s.rightSidebarOpen || s.rightRailSlidingOut,
+	);
 	const agentWindowOpen = useUiStore((s) => s.agentWindowOpen);
 	const agentPanelMounted = useUiStore((s) => s.agentPanelMounted);
 	const featurePoppedOut = useUiStore((s) => s.featurePoppedOut);

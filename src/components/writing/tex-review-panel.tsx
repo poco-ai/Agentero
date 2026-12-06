@@ -13,30 +13,10 @@ import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
-import { readJsonStorage, writeJsonStorage } from "@/lib/core/storage";
+import { TEX_REVIEW_MAX_PX, TEX_REVIEW_MIN_PX } from "@/lib/layout/schema";
 import type { TexComment } from "@/lib/tex/comments";
 
-const REVIEW_WIDTH_KEY = "agentero-tex-review-width";
-const REVIEW_DEFAULT_PX = 384;
-export const TEX_REVIEW_MIN_PX = 176;
-export const TEX_REVIEW_MAX_PX = 560;
-
-/** Last dragged review-column width, clamped to the sash limits. */
-export function readTexReviewWidth(): number {
-	const stored = readJsonStorage<number | null>(REVIEW_WIDTH_KEY, null);
-	if (typeof stored !== "number" || !Number.isFinite(stored)) {
-		return REVIEW_DEFAULT_PX;
-	}
-	return Math.min(TEX_REVIEW_MAX_PX, Math.max(TEX_REVIEW_MIN_PX, stored));
-}
-
-export function writeTexReviewWidth(px: number): void {
-	if (!Number.isFinite(px)) return;
-	writeJsonStorage(
-		REVIEW_WIDTH_KEY,
-		Math.round(Math.min(TEX_REVIEW_MAX_PX, Math.max(TEX_REVIEW_MIN_PX, px))),
-	);
-}
+export { TEX_REVIEW_MAX_PX, TEX_REVIEW_MIN_PX };
 
 export function TexReviewPanel({
 	threads,
