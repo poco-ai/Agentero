@@ -22,6 +22,7 @@ import { isPathMissingError } from "@/lib/vault/tree";
 import type { FileNode } from "@/lib/vault/types";
 import type { WikiSearchCandidate } from "@/lib/wiki/api";
 import { dockHandle } from "@/lib/workspace/dock-registry";
+import { resumePaperNote } from "@/lib/workspace/paper-notes";
 import { getActiveTab, getTabs } from "@/lib/workspace/store";
 import { tabIsPaperNoteDocument } from "@/lib/workspace/tabs/notes-split";
 import { isHtmlPath, isImagePath } from "@/lib/workspace/viewer";
@@ -306,6 +307,10 @@ export function rankSidebarSearchFiles(
 		.map(({ file }) => file);
 }
 
+export function preferredPaperNotePath(notesPath: string): string {
+	return resumePaperNote(notesPath, vaultStore.getState().tree) ?? notesPath;
+}
+
 export function currentSidebarPaperNotes(
 	workspaceViewId?: string,
 ): string | undefined {
@@ -322,13 +327,19 @@ export function currentSidebarPaperNotes(
 	const knownNotes =
 		tab?.notesPath ??
 		(tab?.paperMeta?.path ? notesPathForPaper(tab.paperMeta.path) : null);
-	if (knownNotes) return sidebarVaultRelative(vault, knownNotes) ?? undefined;
+	if (knownNotes) {
+		const notePath =
+			tab && tabIsPaperNoteDocument(tab) && tab.path
+				? tab.path
+				: preferredPaperNotePath(knownNotes);
+		return sidebarVaultRelative(vault, notePath) ?? undefined;
+	}
 	const path = tab?.path;
 	if (!path) return;
 	const paper = paperDirFromPath(path, vaultStore.getState().paperFolders);
-	return paper
-		? (sidebarVaultRelative(vault, notesPathForPaper(paper)) ?? undefined)
-		: undefined;
+	if (!paper) return;
+	const notesPath = preferredPaperNotePath(notesPathForPaper(paper));
+	return sidebarVaultRelative(vault, notesPath) ?? undefined;
 }
 
 export async function sidebarPaperPdf(
