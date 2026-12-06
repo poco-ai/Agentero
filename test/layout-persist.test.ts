@@ -1,33 +1,51 @@
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
-	commitShellRailWidths,
-	normalizeShellLayoutPrefs,
-	RAIL_RECORD_MIN_PX,
-	type RailLimits,
-	railPxFromRatio,
-	railWidthsForSlot,
-	SHELL_LAYOUT_STORAGE_KEY,
-	saveCustomRails,
-	saveLastMode,
-	seedBootWidths,
-} from "@/lib/shell/layout-persist";
+	CHROME_LAYOUT_WEB_KEY,
+	chromeLayoutStore,
+	chromeLayoutsEqual,
+	clampPaperInfoHeightPx,
+	clampRailPx,
+	commitRailWidths,
+	defaultChromeLayout,
+	defaultTransientOverlays,
+	deriveEffectiveShell,
+	ensureChromeLayoutLoaded,
+	flushPendingLayouts,
+	initChromeLayoutSync,
+	LEFT_RAIL_LIMITS,
+	mergeChromePatch,
+	migrateLegacyChromeLayout,
+	migrateLegacyWorkspaceLayout,
+	normalizeChromeLayout,
+	normalizeTreeExpanded,
+	normalizeVaultKey,
+	patchChromeLayout,
+	RIGHT_RAIL_LIMITS,
+	RIGHT_SIDEBAR_DEFAULT_PX,
+	registerLayoutFlush,
+	resetChromeLayoutStoreForTests,
+	resetRailWidth,
+	SIDEBAR_DEFAULT_PX,
+	sweepLegacySecondaryWindowKeys,
+} from "@/lib/layout";
 import {
 	LAYOUT_MODE_RIGHT_RATIOS,
 	layoutModeRightCollapsed,
 	layoutModeRightRatio,
 } from "@/lib/shell/layout-presets";
 
-const LEFT: RailLimits = { minPx: 160, maxRatio: 0.3 };
-const RIGHT: RailLimits = { minPx: 260, maxRatio: 0.5 };
-
-/** Map-backed StorageLike seeded with the given prefs payload under the key. */
-function makeStorage(initialPrefs?: unknown) {
-	const map = new Map<string, string>(
-		initialPrefs === undefined
-			? []
-			: [[SHELL_LAYOUT_STORAGE_KEY, JSON.stringify(initialPrefs)]],
-	);
+function makeStorage(initial?: Record<string, unknown>) {
+	const map = new Map<string, string>();
+	if (initial) {
+		for (const [k, v] of Object.entries(initial)) {
+			map.set(k, typeof v === "string" ? v : JSON.stringify(v));
+		}
+	}
 	const storage = {
+		get length() {
+			return map.size;
+		},
+		key: (index: number) => [...map.keys()][index] ?? null,
 		getItem: (key: string) => map.get(key) ?? null,
 		setItem: (key: string, value: string) => {
 			map.set(key, value);
@@ -36,264 +54,306 @@ function makeStorage(initialPrefs?: unknown) {
 			map.delete(key);
 		},
 	};
-	return { storage, read: () => map.get(SHELL_LAYOUT_STORAGE_KEY) };
+	return { storage, map };
 }
 
-describe("normalizeShellLayoutPrefs", () => {
-	it("passes a valid payload through and migrates legacy Agent widths", () => {
-		const prefs = normalizeShellLayoutPrefs({
-			lastMode: "agent",
-			widths: { agent: { left: 0.2, right: 0.35 }, custom: { left: 0.25 } },
-			customRails: { leftCollapsed: true, rightOpen: false },
-		});
-		expect(prefs).toEqual({
-			lastMode: "agent",
-			widths: { agent: { left: 0.2 }, custom: { left: 0.25 } },
-			aiWidth: 0.35,
-			customRails: { leftCollapsed: true, rightOpen: false },
-		});
-	});
+beforeEach(() => {
+	resetChromeLayoutStoreForTests();
+	vi.unstubAllGlobals();
+});
 
-	it("keeps a global Agent width and ignores per-slot legacy values", () => {
-		const prefs = normalizeShellLayoutPrefs({
-			lastMode: "notes",
-			aiWidth: 0.28,
-			widths: { notes: { left: 0.2, right: 0.4 } },
-		});
-		expect(prefs.aiWidth).toBe(0.28);
-		expect(prefs.widths.notes).toEqual({ left: 0.2 });
-	});
-
-	it("migrates the legacy right width from the active preset slot", () => {
-		const prefs = normalizeShellLayoutPrefs({
-			lastMode: "custom",
-			lastPreset: "reading",
-			widths: {
-				custom: { right: 0.24 },
-				reading: { right: 0.42 },
+describe("layout schema & clamping", () => {
+	it("normalizes out-of-bounds values and corrupt roots cleanly", () => {
+		const normalized = normalizeChromeLayout({
+			left: { open: false, widthPx: 9999 },
+			right: { open: true, widthPx: 40 },
+			readingMaximized: true,
+			activePreset: "bogus",
+			panels: {
+				paperInfo: { open: false, heightPx: 10 },
+				notesSplitRatio: 0.99,
+				texSplitRatio: 0.01,
+				texReviewWidthPx: 2000,
+				sidebarFilesTree: { open: false, widthPx: 999 },
 			},
 		});
-		expect(prefs.aiWidth).toBe(0.42);
+		expect(normalized.left).toEqual({ open: false, widthPx: 480 });
+		expect(normalized.right).toEqual({ open: true, widthPx: 260 });
+		expect(normalized.readingMaximized).toBe(true);
+		expect(normalized.activePreset).toBe("none");
+		expect(normalized.panels).toEqual({
+			paperInfo: { open: false, heightPx: 120 },
+			notesSplitRatio: 0.85,
+			texSplitRatio: 0.24,
+			texReviewWidthPx: 560,
+			sidebarFilesTree: { open: false, widthPx: 480 },
+		});
+
+		expect(
+			chromeLayoutsEqual(normalizeChromeLayout("bad"), defaultChromeLayout()),
+		).toBe(true);
 	});
 
-	it("falls back to an empty custom layout on corrupt roots", () => {
-		for (const raw of [null, "x", 42, []]) {
-			expect(normalizeShellLayoutPrefs(raw)).toEqual({
+	it("clamps rail px against viewport without returning null on degenerate windows", () => {
+		expect(clampRailPx(100, 1000, LEFT_RAIL_LIMITS)).toBe(160);
+		expect(clampRailPx(450, 1000, LEFT_RAIL_LIMITS)).toBe(300);
+		expect(clampRailPx(600, 1000, RIGHT_RAIL_LIMITS)).toBe(500);
+		// Narrow 500px window -> max 250px (< min 260): safely returns 250 without null.
+		expect(clampRailPx(400, 500, RIGHT_RAIL_LIMITS)).toBe(250);
+	});
+
+	it("clamps paperInfo height to 60% of sidebar container", () => {
+		expect(clampPaperInfoHeightPx(500, 600)).toBe(360);
+		expect(clampPaperInfoHeightPx(80, 600)).toBe(120);
+	});
+
+	it("normalizes vault keys and deduplicates/caps treeExpanded paths at 500", () => {
+		expect(normalizeVaultKey("/Users/alice/Vault/")).toBe("/Users/alice/Vault");
+		expect(normalizeVaultKey("C:\\Vault\\Papers\\")).toBe("C:/Vault/Papers");
+		const raw = Array.from({ length: 550 }, (_, i) =>
+			i === 0 ? "/papers\\intro/" : i === 1 ? "papers/intro" : `notes/n${i}`,
+		);
+		const normalized = normalizeTreeExpanded(raw);
+		expect(normalized).toHaveLength(500);
+		expect(normalized[0]).toBe("papers/intro");
+	});
+});
+
+describe("projection overlays", () => {
+	it("applies immersive > agentWindow > readingMaximized > base without mutating widthPx", () => {
+		const chrome = mergeChromePatch(defaultChromeLayout(), {
+			left: { open: true, widthPx: 240 },
+			right: { open: true, widthPx: 420 },
+			activePreset: "agent",
+		});
+
+		const narrowed = deriveEffectiveShell(
+			chrome,
+			defaultTransientOverlays(),
+			760,
+		);
+		expect(narrowed.rightPx).toBe(380);
+		expect(chrome.right.widthPx).toBe(420);
+
+		const reading = deriveEffectiveShell(
+			mergeChromePatch(chrome, { readingMaximized: true }),
+			defaultTransientOverlays(),
+			1280,
+		);
+		expect(reading).toMatchObject({
+			leftOpen: false,
+			rightOpen: false,
+			dockMaximized: true,
+			chromeHidden: false,
+			layoutMode: "reading",
+			leftPx: 240,
+			rightPx: 420,
+		});
+
+		const agentWin = deriveEffectiveShell(
+			chrome,
+			{
+				...defaultTransientOverlays(),
+				agentWindow: true,
+				agentWindowLeftOverride: true,
+				agentWindowRightOverride: false,
+			},
+			1280,
+		);
+		expect(agentWin).toMatchObject({
+			leftOpen: true,
+			rightOpen: false,
+			dockMaximized: false,
+			chromeHidden: false,
+		});
+
+		const immersive = deriveEffectiveShell(
+			chrome,
+			{
+				...defaultTransientOverlays(),
+				agentWindow: true,
+				immersive: true,
+			},
+			1280,
+		);
+		expect(immersive).toMatchObject({
+			leftOpen: false,
+			rightOpen: false,
+			dockMaximized: true,
+			chromeHidden: true,
+		});
+	});
+});
+
+describe("legacy migration & secondary-window GC", () => {
+	it("migrates legacy ratio shell layout and sub-panel keys into pixel ChromeLayout", () => {
+		const { storage } = makeStorage({
+			"agentero.shellLayout.v1": {
 				lastMode: "custom",
-				widths: {},
+				lastPreset: "agent",
+				aiWidth: 0.35,
+				widths: { agent: { left: 0.22 } },
+				customRails: { leftCollapsed: true, rightOpen: true },
+			},
+			"agentero.paperInfoHeight": 280,
+			"agentero.notesSplitRatio.v1": 0.52,
+			"agentero-tex-review-width": 410,
+		});
+		const migrated = migrateLegacyChromeLayout(1000, storage);
+		expect(migrated).toEqual({
+			left: { open: false, widthPx: 220 },
+			right: { open: true, widthPx: 350 },
+			readingMaximized: false,
+			// lastMode was "custom", so base preset stays "none" and customRails governs.
+			activePreset: "none",
+			panels: {
+				paperInfo: { heightPx: 280 },
+				notesSplitRatio: 0.52,
+				texReviewWidthPx: 410,
+			},
+		});
+	});
+
+	it("migrates reading mode preserving underlying preset", () => {
+		const { storage } = makeStorage({
+			"agentero.shellLayout.v1": {
+				lastMode: "reading",
+				lastPreset: "agent",
+				aiWidth: 0.36,
+			},
+		});
+		expect(migrateLegacyChromeLayout(1000, storage)).toEqual({
+			left: { open: true },
+			right: { open: true, widthPx: 360 },
+			readingMaximized: true,
+			activePreset: "agent",
+		});
+	});
+
+	it("migrates legacy workspace dock & sidebar dock while stripping expanded", () => {
+		const { storage } = makeStorage({
+			"agentero-open-tabs::main::%2Fvault": {
+				layout: { panels: { p1: { id: "p1" } } },
+			},
+			"agentero-sidebar-tabs::main::/vault": {
+				tabs: [{ viewId: "v1", target: { kind: "agent", scopeId: null } }],
+				activeViewId: "v1",
+				lastAgentViewId: "v1",
+				expanded: true,
+			},
+		});
+		const patch = migrateLegacyWorkspaceLayout("/vault/", storage);
+		expect(patch).toEqual({
+			mainDock: { panels: { p1: { id: "p1" } } },
+			sidebarDock: {
+				tabs: [{ viewId: "v1", target: { kind: "agent", scopeId: null } }],
+				activeViewId: "v1",
+				lastAgentViewId: "v1",
+			},
+		});
+		expect("expanded" in (patch?.sidebarDock as Record<string, unknown>)).toBe(
+			false,
+		);
+	});
+
+	it("sweeps orphaned agentero-<uuid> secondary-window keys while preserving main", () => {
+		const { storage, map } = makeStorage({
+			"agentero-open-tabs::main::%2Fvault": "keep",
+			"agentero-sidebar-tabs::main::/vault": "keep",
+			"agentero-open-tabs::agentero-1234::%2Fvault": "drop",
+			"agentero-sidebar-tabs::agentero-1234::/vault": "drop",
+		});
+		const removed = sweepLegacySecondaryWindowKeys(storage);
+		expect(removed).toBe(2);
+		expect(map.has("agentero-open-tabs::main::%2Fvault")).toBe(true);
+		expect(map.has("agentero-sidebar-tabs::main::/vault")).toBe(true);
+		expect(map.has("agentero-open-tabs::agentero-1234::%2Fvault")).toBe(false);
+		expect(map.has("agentero-sidebar-tabs::agentero-1234::/vault")).toBe(false);
+	});
+});
+
+describe("chromeStore persistence, multi-window merge, and flush registry", () => {
+	it("merges sibling fields from fresh storage instead of clobbering across windows", () => {
+		const { storage, map } = makeStorage({
+			[CHROME_LAYOUT_WEB_KEY]: mergeChromePatch(defaultChromeLayout(), {
+				right: { open: true, widthPx: 440 },
+			}),
+		});
+		// Local in-memory cache still holds stale default right width (320px).
+		resetChromeLayoutStoreForTests({ left: { open: true, widthPx: 200 } });
+		patchChromeLayout({ left: { open: false } }, storage);
+		const written = JSON.parse(map.get(CHROME_LAYOUT_WEB_KEY) ?? "{}");
+		expect(written.left.open).toBe(false);
+		expect(written.right).toEqual({ open: true, widthPx: 440 });
+	});
+
+	it("syncs external storage events across web contexts and resets rail defaults cleanly", async () => {
+		const { storage } = makeStorage();
+		const listeners = new Map<string, Set<(e: StorageEvent) => void>>();
+		vi.stubGlobal("localStorage", storage);
+		vi.stubGlobal("window", {
+			innerWidth: 1200,
+			addEventListener: (type: string, fn: (e: StorageEvent) => void) => {
+				if (!listeners.has(type)) listeners.set(type, new Set());
+				listeners.get(type)?.add(fn);
+			},
+			removeEventListener: (type: string, fn: (e: StorageEvent) => void) => {
+				listeners.get(type)?.delete(fn);
+			},
+		});
+		resetChromeLayoutStoreForTests(undefined, { loaded: false });
+		await ensureChromeLayoutLoaded(1200);
+		const unlisten = initChromeLayoutSync();
+		try {
+			const incoming = mergeChromePatch(defaultChromeLayout(), {
+				right: { open: true, widthPx: 480 },
 			});
+			for (const fn of listeners.get("storage") ?? []) {
+				fn({
+					key: CHROME_LAYOUT_WEB_KEY,
+					newValue: JSON.stringify(incoming),
+				} as StorageEvent);
+			}
+			expect(chromeLayoutStore.getState().chrome.right).toEqual({
+				open: true,
+				widthPx: 480,
+			});
+
+			resetRailWidth("right");
+			resetRailWidth("left");
+			expect(chromeLayoutStore.getState().chrome.right.widthPx).toBe(
+				RIGHT_SIDEBAR_DEFAULT_PX,
+			);
+			expect(chromeLayoutStore.getState().chrome.left.widthPx).toBe(
+				SIDEBAR_DEFAULT_PX,
+			);
+
+			commitRailWidths({ rightPx: 45, rightCollapsed: true });
+			expect(chromeLayoutStore.getState().chrome.right).toEqual({
+				open: false,
+				widthPx: RIGHT_SIDEBAR_DEFAULT_PX,
+			});
+		} finally {
+			unlisten();
 		}
 	});
 
-	it("drops out-of-bounds and non-finite ratios", () => {
-		const prefs = normalizeShellLayoutPrefs({
-			widths: {
-				agent: { left: 0.01, right: 0.61 },
-				notes: { left: Number.NaN, right: Number.POSITIVE_INFINITY },
-				reading: { left: "0.2", right: 0.3 },
-			},
+	it("runs registered flush handlers without throwing", () => {
+		const calls: string[] = [];
+		const offA = registerLayoutFlush(() => {
+			calls.push("a");
 		});
-		expect(prefs.widths.agent).toBeUndefined();
-		expect(prefs.widths.notes).toBeUndefined();
-		expect(prefs.widths.reading).toBeUndefined();
-		// The only valid legacy right width becomes the global Agent width.
-		expect(prefs.aiWidth).toBe(0.3);
-	});
-
-	it("drops unknown slots and empty entries", () => {
-		const prefs = normalizeShellLayoutPrefs({
-			lastMode: "bogus",
-			widths: { bogus: { left: 0.2 }, notes: {} },
+		const offB = registerLayoutFlush(() => {
+			throw new Error("ignored");
 		});
-		expect(prefs.lastMode).toBe("custom");
-		expect(prefs.widths).toEqual({});
-	});
-
-	it("rounds ratios to three decimals", () => {
-		const prefs = normalizeShellLayoutPrefs({
-			widths: { agent: { left: 0.20123456 } },
+		const offC = registerLayoutFlush(() => {
+			calls.push("c");
 		});
-		expect(prefs.widths.agent?.left).toBe(0.201);
-	});
-
-	it("keeps customRails only when both booleans are present", () => {
-		expect(
-			normalizeShellLayoutPrefs({ customRails: { leftCollapsed: true } })
-				.customRails,
-		).toBeUndefined();
-		expect(
-			normalizeShellLayoutPrefs({
-				customRails: { leftCollapsed: false, rightOpen: "yes" },
-			}).customRails,
-		).toBeUndefined();
-	});
-});
-
-describe("railPxFromRatio", () => {
-	it("clamps into the panel limits", () => {
-		expect(railPxFromRatio(0.1, 1000, LEFT)).toBe(160);
-		expect(railPxFromRatio(0.5, 1000, LEFT)).toBe(300);
-		expect(railPxFromRatio(0.5, 1000, RIGHT)).toBe(500);
-		expect(railPxFromRatio(0.9, 1000, RIGHT)).toBe(500);
-	});
-
-	it("rounds and returns null for missing ratios or degenerate windows", () => {
-		expect(railPxFromRatio(undefined, 1000, LEFT)).toBeNull();
-		expect(railPxFromRatio(0.2, 500, RIGHT)).toBeNull(); // maxPx 250 < minPx 260
-		expect(railPxFromRatio(0.251, 1000, LEFT)).toBe(251);
-	});
-});
-
-describe("railWidthsForSlot / seedBootWidths", () => {
-	it("restores the slot's left width and the global Agent width", () => {
-		const prefs = normalizeShellLayoutPrefs({
-			widths: { agent: { left: 0.25, right: 0.4 } },
-		});
-		expect(railWidthsForSlot(prefs, "agent", 1000, LEFT, RIGHT)).toEqual({
-			leftPx: 250,
-			rightPx: 400,
-		});
-		// The Agent width is shared: another slot still gets the same right px.
-		expect(railWidthsForSlot(prefs, "notes", 1000, LEFT, RIGHT)).toEqual({
-			rightPx: 400,
-		});
-		// Narrow window: the ratio re-derives smaller pixel widths that stay
-		// within the panel limits (left 0.25×700=175, right 0.4×700=280).
-		expect(railWidthsForSlot(prefs, "agent", 700, LEFT, RIGHT)).toEqual({
-			leftPx: 175,
-			rightPx: 280,
-		});
-	});
-
-	it("prefers the restored mode slot, then custom, then defaults", () => {
-		const prefs = normalizeShellLayoutPrefs({
-			lastMode: "agent",
-			widths: {
-				agent: { right: 0.4 },
-				custom: { left: 0.25, right: 0.3 },
-			},
-		});
-		expect(
-			seedBootWidths(prefs, 1000, LEFT, RIGHT, {
-				leftPx: 200,
-				rightPx: 320,
-			}),
-		).toEqual({ leftPx: 250, rightPx: 400 });
-	});
-
-	it("restores the global Agent width for any layout slot", () => {
-		const prefs = normalizeShellLayoutPrefs({
-			lastMode: "custom",
-			lastPreset: "reading",
-			aiWidth: 0.42,
-			widths: { custom: { left: 0.25 } },
-		});
-		// Left still falls back to the custom slot; AI keeps its global width.
-		expect(
-			seedBootWidths(prefs, 1000, LEFT, RIGHT, {
-				leftPx: 200,
-				rightPx: 320,
-			}),
-		).toEqual({ leftPx: 250, rightPx: 420 });
-	});
-
-	it("falls back to defaults when nothing is remembered", () => {
-		expect(
-			seedBootWidths(normalizeShellLayoutPrefs(null), 1000, LEFT, RIGHT, {
-				leftPx: 200,
-				rightPx: 320,
-			}),
-		).toEqual({ leftPx: 200, rightPx: 320 });
-	});
-});
-
-describe("commitShellRailWidths", () => {
-	it("stores the left width per slot and the Agent width globally", () => {
-		const { storage, read } = makeStorage();
-		commitShellRailWidths(
-			{ leftRatio: 0.2, rightRatio: 0.35 },
-			"agent",
-			1000,
-			storage,
-		);
-		expect(JSON.parse(read() ?? "{}")).toEqual({
-			lastMode: "custom",
-			widths: { agent: { left: 0.2 } },
-			aiWidth: 0.35,
-		});
-	});
-
-	it("keeps one Agent width across layout slots", () => {
-		const { storage, read } = makeStorage();
-		commitShellRailWidths({ rightRatio: 0.4 }, "agent", 1000, storage);
-		commitShellRailWidths({ rightRatio: 0.45 }, "notes", 1000, storage);
-		expect(JSON.parse(read() ?? "{}")).toMatchObject({
-			widths: {},
-			aiWidth: 0.45,
-		});
-	});
-
-	it("skips sides dragged below the recording threshold", () => {
-		const { storage, read } = makeStorage({
-			lastMode: "agent",
-			widths: { agent: { left: 0.2, right: 0.35 } },
-		});
-		// Right rail dragged shut (< 80px) must keep its remembered width.
-		commitShellRailWidths(
-			{ leftRatio: 0.25, rightRatio: 0.05 },
-			"agent",
-			1000,
-			storage,
-		);
-		const persisted = JSON.parse(read() ?? "{}");
-		expect(persisted.widths.agent).toEqual({ left: 0.25 });
-		expect(persisted.aiWidth).toBe(0.35);
-	});
-
-	it("does not rewrite storage when nothing changed", () => {
-		const initialPrefs = {
-			lastMode: "agent",
-			widths: { agent: { left: 0.2 } },
-		};
-		const { storage, read } = makeStorage(initialPrefs);
-		commitShellRailWidths({ leftRatio: 0.2 }, "agent", 1000, storage);
-		expect(read()).toBe(JSON.stringify(initialPrefs));
-	});
-
-	it("records at the 80px boundary", () => {
-		const { storage, read } = makeStorage();
-		commitShellRailWidths(
-			{ leftRatio: RAIL_RECORD_MIN_PX / 1000 },
-			"notes",
-			1000,
-			storage,
-		);
-		expect(JSON.parse(read() ?? "{}").widths.notes?.left).toBe(0.08);
-	});
-});
-
-describe("saveLastMode / saveCustomRails", () => {
-	it("mirror mode and custom rail state into storage", () => {
-		const { storage, read } = makeStorage();
-		saveLastMode("notes", storage);
-		saveCustomRails({ leftCollapsed: false, rightOpen: true }, storage);
-		expect(JSON.parse(read() ?? "{}")).toEqual({
-			lastMode: "notes",
-			widths: {},
-			customRails: { leftCollapsed: false, rightOpen: true },
-		});
-	});
-
-	it("skip redundant writes", () => {
-		const initialPrefs = {
-			lastMode: "reading",
-			widths: {},
-			customRails: { leftCollapsed: true, rightOpen: false },
-		};
-		const { storage, read } = makeStorage(initialPrefs);
-		saveLastMode("reading", storage);
-		saveCustomRails({ leftCollapsed: true, rightOpen: false }, storage);
-		expect(read()).toBe(JSON.stringify(initialPrefs));
+		flushPendingLayouts();
+		expect(calls).toEqual(["a", "c"]);
+		offA();
+		offB();
+		offC();
 	});
 });
 
