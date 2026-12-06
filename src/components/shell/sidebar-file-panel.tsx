@@ -57,7 +57,9 @@ export function SidebarFilePanel({
 	const target = params.target as SidebarFileTarget;
 	const vault = useVaultStore((store) => store.vaultPath) ?? "";
 	const paperFolders = useVaultStore((store) => store.paperFolders);
-	const railOpen = useUiStore((store) => store.rightSidebarOpen);
+	const railOpen = useUiStore(
+		(store) => store.rightSidebarOpen || store.rightRailSlidingOut,
+	);
 	const [visible, setVisible] = useState(api.isVisible);
 	const [htmlGrant, setHtmlGrant] = useState(params.file?.htmlGrant);
 	const [loadError, setLoadError] = useState<string>();

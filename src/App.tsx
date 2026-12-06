@@ -45,7 +45,6 @@ import { useNativeMenuEvents } from "@/hooks/use-native-menu-events";
 import { useAnyModalOverlayOpen } from "@/hooks/use-overlay-registration";
 import { usePaperBackfillPrompt } from "@/hooks/use-paper-backfill-prompt";
 import {
-	RAIL_COLLAPSED_MAX_PX,
 	RIGHT_SIDEBAR_MAX_RATIO,
 	RIGHT_SIDEBAR_MIN_PX,
 	SIDEBAR_MAX_RATIO,
@@ -70,6 +69,7 @@ import { closeTopOverlay } from "@/lib/core/overlay-stack";
 import { isMacOS, isTauri } from "@/lib/core/tauri";
 import { cn } from "@/lib/core/utils";
 import { doctorSetDirtyPaths } from "@/lib/doctor/api";
+import { RAIL_RECORD_MIN_PX } from "@/lib/layout";
 import {
 	isCommittedRefreshPath,
 	noteExternalLibraryPaths,
@@ -78,10 +78,6 @@ import {
 import { openMagicWand } from "@/lib/paper/import-actions";
 import { UI_SCALE_PRESETS } from "@/lib/settings";
 import { getSettings, patchSettings } from "@/lib/settings/react-store";
-import {
-	commitShellRailWidths,
-	RAIL_RECORD_MIN_PX,
-} from "@/lib/shell/layout-persist";
 import {
 	openSettingsWindow,
 	toggleSettingsWindow,
@@ -92,14 +88,10 @@ import {
 	newSidebarTab,
 	trackSidebarTabInteraction,
 } from "@/lib/shell/sidebar-tab-actions";
-import { settleSidebarComparisons } from "@/lib/shell/sidebar-tabs";
 import {
 	type LayoutMode,
 	layout,
 	openPalette,
-	setLayoutMode,
-	setRightSidebarOpenState,
-	setSidebarCollapsedState,
 	toggleSidebar,
 	uiStore,
 } from "@/lib/shell/ui-store";
@@ -294,6 +286,9 @@ export default function App() {
 		initialRightPx,
 		isRailTransitioning,
 		stopRailTransition,
+		beginRailDrag,
+		handleUserLayoutChanged,
+		resetRailWidth,
 	} = useShellLayout(vaultPath);
 
 	const sidebarCollapsed = useUiStore((s) => s.sidebarCollapsed);
@@ -301,8 +296,8 @@ export default function App() {
 	const immersiveReading = useUiStore((s) => s.immersiveReading);
 	const agentWindowOpen = useUiStore((s) => s.agentWindowOpen);
 	const initialSidebarSize = useRef(sidebarCollapsed ? 0 : initialLeftPx);
+	const initialRightSidebarSize = useRef(rightSidebarOpen ? initialRightPx : 0);
 	const [agentWindowMounted, setAgentWindowMounted] = useState(false);
-	const isResizingRightRef = useRef(false);
 
 	useEffect(() => {
 		if (agentWindowOpen) setAgentWindowMounted(true);
@@ -539,36 +534,6 @@ export default function App() {
 		onCloseTabOrWindow: closeFocusedTab,
 	});
 
-	// Persist a completed user resize into the active layout's width slot.
-	// Ratios are stored as fractions of the window width — the same base
-	// the restore path (railPxFromRatio) uses — so measured panel px map
-	// 1:1 onto the saved values. Sub-threshold px (rails dragged shut)
-	// keep the previously remembered width.
-	const commitUserRailPx = (leftPx?: number, rightPx?: number) => {
-		if (uiStore.getState().immersiveReading) return;
-		const ratio = (px?: number) =>
-			px !== undefined && px >= RAIL_RECORD_MIN_PX
-				? px / window.innerWidth
-				: undefined;
-		commitShellRailWidths(
-			{ leftRatio: ratio(leftPx), rightRatio: ratio(rightPx) },
-			uiStore.getState().lastAppliedPreset ?? "custom",
-			window.innerWidth,
-		);
-	};
-	// Double-click resets the adjacent rail to its session default via an
-	// imperative resize (isUserInteraction stays false), so persist the
-	// known reset target directly instead of racing a DOM read-back.
-	const commitRailReset = (side: "left" | "right") => {
-		if (side === "right" && uiStore.getState().layoutMode !== "reading") {
-			setLayoutMode("custom");
-		}
-		commitUserRailPx(
-			side === "left" ? initialLeftPx : undefined,
-			side === "right" ? initialRightPx : undefined,
-		);
-	};
-
 	return (
 		<HintModeProvider>
 			<WikiNavProvider>
@@ -584,32 +549,9 @@ export default function App() {
 							elementRef={groupElementRef}
 							orientation="horizontal"
 							className="h-full min-h-0 flex-1 overflow-hidden motion-safe:data-[animating-rail]:[&>[data-panel]]:transition-[flex-grow] motion-safe:data-[animating-rail]:[&>[data-panel]]:duration-(--motion-duration-normal) motion-safe:data-[animating-rail]:[&>[data-panel]]:ease-(--motion-ease-out)"
-							onLayoutChanged={(_nextLayout, meta) => {
-								// Only genuine user resizes (drag release / keyboard) update
-								// the remembered widths; mount echoes, window resizes and
-								// programmatic preset applies are filtered out here.
+							onLayoutChanged={(nextLayout, meta) => {
 								if (!meta.isUserInteraction) return;
-								// Only user resize of the right (Agent) rail transitions the
-								// layout into custom. The left Vault sidebar is independent of
-								// Agent / Notes presets.
-								if (
-									isResizingRightRef.current &&
-									uiStore.getState().layoutMode !== "reading"
-								) {
-									setLayoutMode("custom");
-								}
-								isResizingRightRef.current = false;
-								requestAnimationFrame(() => {
-									if (isResizingRightRef.current) return;
-									const size = rightSidebarPanelRef.current?.getSize();
-									if (size) settleSidebarComparisons(size.inPixels);
-								});
-								commitUserRailPx(
-									vaultPath
-										? sidebarPanelRef.current?.getSize().inPixels
-										: undefined,
-									rightSidebarPanelRef.current?.getSize().inPixels,
-								);
+								handleUserLayoutChanged(nextLayout, Boolean(vaultPath));
 							}}
 						>
 							{vaultPath ? (
@@ -627,11 +569,7 @@ export default function App() {
 										className="min-h-0 overflow-hidden"
 										onResize={(size) => {
 											if (isRailTransitioning()) return;
-											// Only mark collapsed after a real collapse, never mid-drag.
-											if (size.inPixels <= RAIL_COLLAPSED_MAX_PX) {
-												setSidebarCollapsedState(true);
-											} else if (size.inPixels >= RAIL_RECORD_MIN_PX) {
-												setSidebarCollapsedState(false);
+											if (size.inPixels >= RAIL_RECORD_MIN_PX) {
 												leftWidthPxRef.current = size.inPixels;
 											}
 										}}
@@ -678,20 +616,15 @@ export default function App() {
 									  instead.
 									*/}
 									<ResizableHandle
+										disableDoubleClick
 										className={cn(
 											sidebarCollapsed && "pointer-events-none opacity-0",
 											sidebarCollapsed && !agentWindowOpen && "w-0",
 										)}
 										disabled={sidebarCollapsed}
-										onDoubleClick={() => commitRailReset("left")}
-										onPointerDown={() => {
-											stopRailTransition();
-											isResizingRightRef.current = false;
-										}}
-										onKeyDown={() => {
-											stopRailTransition();
-											isResizingRightRef.current = false;
-										}}
+										onDoubleClick={() => resetRailWidth("left")}
+										onPointerDown={beginRailDrag}
+										onKeyDown={stopRailTransition}
 									/>
 								</Fragment>
 							) : null}
@@ -740,24 +673,19 @@ export default function App() {
 							{/* Right sidebar: always mounted + collapsible (same as left).
 							    Its Separator stays mounted too (see the left rail above). */}
 							<ResizableHandle
+								disableDoubleClick
 								className={cn(
 									!rightSidebarOpen && "pointer-events-none w-0 opacity-0",
 								)}
 								disabled={!rightSidebarOpen}
-								onDoubleClick={() => commitRailReset("right")}
-								onPointerDown={() => {
-									stopRailTransition();
-									isResizingRightRef.current = true;
-								}}
-								onKeyDown={() => {
-									stopRailTransition();
-									isResizingRightRef.current = true;
-								}}
+								onDoubleClick={() => resetRailWidth("right")}
+								onPointerDown={beginRailDrag}
+								onKeyDown={stopRailTransition}
 							/>
 							<ResizablePanel
 								id="right-sidebar"
 								panelRef={rightSidebarPanelRef}
-								defaultSize={rightSidebarOpen ? initialRightPx : 0}
+								defaultSize={initialRightSidebarSize.current}
 								minSize={RIGHT_SIDEBAR_MIN_PX}
 								maxSize={`${Math.round(RIGHT_SIDEBAR_MAX_RATIO * 100)}%`}
 								collapsible
@@ -766,10 +694,7 @@ export default function App() {
 								className="min-h-0 overflow-hidden"
 								onResize={(size) => {
 									if (isRailTransitioning()) return;
-									if (size.inPixels <= RAIL_COLLAPSED_MAX_PX) {
-										setRightSidebarOpenState(false);
-									} else if (size.inPixels >= RAIL_RECORD_MIN_PX) {
-										setRightSidebarOpenState(true);
+									if (size.inPixels >= RAIL_RECORD_MIN_PX) {
 										rightWidthPxRef.current = size.inPixels;
 									}
 								}}
