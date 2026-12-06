@@ -1,0 +1,6 @@
+{
+	"title": "写作与引用",
+	"collapsible": true,
+	"defaultOpen": false,
+	"pages": ["citations", "compile", "review"]
+}
