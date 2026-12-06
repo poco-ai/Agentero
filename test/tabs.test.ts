@@ -951,7 +951,7 @@ describe("flat workspace helpers", () => {
 		const pane = createNotesSplitPane(tab);
 		expect(pane).toMatchObject({ loaded: false, notesSeed: "" });
 		expect(pane?.path).toBe("/vault/p/NOTES.md");
-		expect(pane?.title).toBe("Notes");
+		expect(pane?.title).toBe("P");
 	});
 
 	it("createNotesSplitPane works even when catalog metadata is missing", () => {
@@ -1290,7 +1290,7 @@ describe("flat workspace helpers", () => {
 		expect(getTabs().map((t) => t.id)).toEqual([LIBRARY_VIRTUAL_PATH]);
 	});
 
-	it("syncUpdatedPaperTabs updates paper tab title and metadata while preserving notes title", () => {
+	it("syncUpdatedPaperTabs updates paper and notes tab titles and metadata", () => {
 		const vault = "/vault";
 		const paperTab = makeTab("/vault/papers/test-paper", {
 			kind: "paper",
@@ -1342,7 +1342,7 @@ describe("flat workspace helpers", () => {
 		expect(updatedPaper?.paperMeta?.title).toBe("Brand New Paper Title");
 		expect(updatedPaper?.paperMeta?.year).toBe(2026);
 
-		expect(updatedNotes?.title).toBe("Notes");
+		expect(updatedNotes?.title).toBe("Brand New Paper Title");
 		expect(updatedNotes?.paperMeta?.title).toBe("Brand New Paper Title");
 		expect(updatedNotes?.paperMeta?.year).toBe(2026);
 

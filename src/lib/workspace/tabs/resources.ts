@@ -53,6 +53,7 @@ import {
 import { isRemoteVaultHandle } from "@/lib/vault/remote/remote-vault";
 import { readSeedCached } from "@/lib/vault/seed-cache";
 import { tabTitleForPath } from "@/lib/workspace/tabs/model";
+import { paperNotePaneTitle } from "@/lib/workspace/tabs/notes-split";
 import {
 	type DocTab,
 	NOTES_PLACEHOLDER,
@@ -646,12 +647,9 @@ export async function loadTabResources(
 
 		return {
 			kind: "file",
-			title: isNotes
-				? i18n.t("app:labels.notes")
-				: isPaperNote
-					? i18n.t("app:tabs.paperNote", {
-							name: basenameOf(path).replace(/\.md$/i, ""),
-						})
+			title:
+				isNotes || isPaperNote
+					? paperNotePaneTitle(path, notesPath, meta)
 					: tabTitleForPath(path),
 			mode,
 			paperMeta: meta,

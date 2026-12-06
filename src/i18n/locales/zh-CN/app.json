@@ -190,7 +190,6 @@
 		"close": "关闭 {{title}}",
 		"showHtml": "显示 HTML 版本",
 		"showPdf": "显示 PDF 版本",
-		"paperNote": "笔记 · {{name}}",
 		"noteSwitcher": "切换笔记",
 		"noteMain": "主笔记",
 		"newNote": "新建笔记",

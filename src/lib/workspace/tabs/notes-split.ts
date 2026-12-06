@@ -1,6 +1,9 @@
 import i18n from "@/i18n";
+import type { PaperMetadata } from "@/lib/paper";
 import { isRemoteArxivPath, notesPathForPaper } from "@/lib/paper";
+import { paperNotesDir } from "@/lib/workspace/paper-notes";
 import {
+	basenameOf,
 	createPlaceholderTab,
 	findCanonicalTab,
 	isCanonicalView,
@@ -181,6 +184,27 @@ export function paperReadingPlacements(
 }
 
 /**
+ * Title of a panel living in a paper's notes column. The canonical `NOTES.md`
+ * reads like the paper body tab it belongs to; an extra note shows its own
+ * name, without the extension, so the tab reads like the note itself.
+ */
+export function paperNotePaneTitle(
+	path: string,
+	notesPath: string | null,
+	paperMeta: PaperMetadata | null,
+): string {
+	if (!notesPath || normalizeTabPath(path) === normalizeTabPath(notesPath)) {
+		const title = paperMeta?.title?.trim();
+		if (title) return title;
+		return (
+			(notesPath ? basenameOf(paperNotesDir(notesPath)) : "") ||
+			i18n.t("app:labels.notes")
+		);
+	}
+	return basenameOf(path).replace(/\.md$/i, "");
+}
+
+/**
  * Notes column panel for a paper. `notePath` opens one of the paper's extra
  * notes in that column instead of the canonical `NOTES.md`.
  */
@@ -197,7 +221,7 @@ export function createNotesSplitPane(
 	return {
 		...createPlaceholderTab(path, preferredModeForPath(path)),
 		kind: "file",
-		title: i18n.t("app:labels.notes"),
+		title: paperNotePaneTitle(path, tab.notesPath, tab.paperMeta),
 		paperMeta: tab.paperMeta,
 		notesPath: tab.notesPath,
 	};

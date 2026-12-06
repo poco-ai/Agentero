@@ -112,6 +112,7 @@ import {
 	loadTabResources,
 	normalizeTabPath,
 	type OpenPlacement,
+	paperNotePaneTitle,
 	paperReadingPlacements,
 	patchFromTabResources,
 	type ReadingColumns,
@@ -1650,6 +1651,11 @@ export async function syncRenamedPaperTabs(
 			updateTab(tab.id, {
 				paperMeta: res.paperMeta ?? tab.paperMeta,
 				notesPath,
+				title: paperNotePaneTitle(
+					tab.path,
+					notesPath,
+					res.paperMeta ?? tab.paperMeta,
+				),
 			});
 		}
 	}
@@ -1702,7 +1708,9 @@ export function syncUpdatedPaperTabs(
 			const nextTitle =
 				tab.kind === "paper"
 					? updated.title?.trim() || basenameOf(tab.path)
-					: tab.title;
+					: tab.notesPath
+						? paperNotePaneTitle(tab.path, tab.notesPath, updated)
+						: tab.title;
 
 			return {
 				...tab,
