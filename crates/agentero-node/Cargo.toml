@@ -1,6 +1,6 @@
 [package]
 name = "agentero-node"
-version = "0.19.3"
+version = "0.19.5"
 edition = "2021"
 description = "Remote experiment node daemon for Agentero"
 authors = ["you"]
