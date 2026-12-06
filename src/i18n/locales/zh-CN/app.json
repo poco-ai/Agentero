@@ -193,6 +193,8 @@
 		"noteSwitcher": "切换笔记",
 		"noteMain": "主笔记",
 		"newNote": "新建笔记",
+		"renameNote": "重命名",
+		"renameNoteAria": "重命名笔记 {{name}}",
 		"openTexPdf": "打开 PDF",
 		"texCompiling": "正在编译…",
 		"contextCopyPath": "复制路径",

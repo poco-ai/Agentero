@@ -43,6 +43,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { DocumentTab } from "@/components/workspace/document-tab";
 import { buildTabGroupChipContextMenuItems } from "@/components/workspace/tab-context-menu";
 import { AgenteroTabGroupChip } from "@/components/workspace/tab-group-chip";
+import { sidebarTabIcon } from "@/components/workspace/tab-icon";
 import { useAgentScope } from "@/hooks/use-agent-scope";
 import {
 	useLibraryStore,
@@ -423,9 +424,11 @@ function SidebarTab({
 	useEffect(() => {
 		if (pdfTitle && label && api.title !== label) api.setTitle(label);
 	}, [api, pdfTitle, label]);
+	const Icon = sidebarTabIcon(target);
 	return (
 		<DocumentTab
 			data-sidebar-view={api.id}
+			icon={<Icon className="size-3.5" aria-hidden />}
 			title={label}
 			closeLabel={t("tabs.close", { title: label })}
 			onClose={() => closeSidebarTab(api.id)}

@@ -194,6 +194,8 @@
 		"noteSwitcher": "Switch note",
 		"noteMain": "Main note",
 		"newNote": "New note",
+		"renameNote": "Rename",
+		"renameNoteAria": "Rename note {{name}}",
 		"openTexPdf": "Open PDF",
 		"texCompiling": "Compiling…",
 		"contextCopyPath": "Copy path",

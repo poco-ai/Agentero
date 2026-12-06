@@ -1330,12 +1330,15 @@ export async function confirmCreate(name: string): Promise<void> {
  * Create an empty note in `parentPath` under a unique default name and open it.
  * The file tree asks for a name inline; the notes column switcher has no input
  * on screen, so it starts one and lets the user rename it afterwards.
+ * Returns the created path so the caller can offer an inline rename.
  */
-export async function createNoteInFolder(parentPath: string): Promise<void> {
+export async function createNoteInFolder(
+	parentPath: string,
+): Promise<string | null> {
 	const vaultPath = getVaultPath();
 	if (!vaultPath || !isTauri()) {
 		notifyError(i18n.t("sidebar:fileTree.needsVault"));
-		return;
+		return null;
 	}
 	try {
 		setVaultBusy(true);
@@ -1349,8 +1352,10 @@ export async function createNoteInFolder(parentPath: string): Promise<void> {
 		await writeVaultFile(full, "");
 		await refreshTree(vaultPath);
 		openPath(full);
+		return full;
 	} catch (e) {
 		notifyError(errorText(e));
+		return null;
 	} finally {
 		setVaultBusy(false);
 	}

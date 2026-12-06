@@ -4,6 +4,10 @@ import { cn } from "@/lib/core/utils";
 
 type DocumentTabProps = Omit<ComponentProps<"div">, "title"> & {
 	title: ReactNode;
+	/** Type glyph shown before the title. */
+	icon?: ReactNode;
+	/** Double-click on the title; omit to keep the title inert. */
+	onTitleDoubleClick?: () => void;
 	closeLabel?: string;
 	/** Omit to render the tab without a close action. */
 	onClose?: () => void;
@@ -17,6 +21,8 @@ type DocumentTabProps = Omit<ComponentProps<"div">, "title"> & {
  */
 export function DocumentTab({
 	title,
+	icon,
+	onTitleDoubleClick,
 	closeLabel,
 	onClose,
 	trailing,
@@ -25,7 +31,14 @@ export function DocumentTab({
 }: DocumentTabProps) {
 	return (
 		<div {...rest} className={cn("dv-default-tab group", className)}>
-			<span className="dv-default-tab-content">{title}</span>
+			{icon ? <span className="dv-default-tab-icon">{icon}</span> : null}
+			{/* biome-ignore lint/a11y/noStaticElementInteractions: the enclosing tab already carries role="tab"; renaming is also reachable from the tab context menu */}
+			<span
+				className="dv-default-tab-content"
+				onDoubleClick={onTitleDoubleClick}
+			>
+				{title}
+			</span>
 			{trailing}
 			{onClose ? (
 				<button
