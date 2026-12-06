@@ -1,0 +1,6 @@
+{
+	"title": "阅读与批注",
+	"collapsible": true,
+	"defaultOpen": false,
+	"pages": ["navigation", "figures", "annotations"]
+}
