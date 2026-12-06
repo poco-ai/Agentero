@@ -6,6 +6,7 @@
 import { useStore } from "zustand";
 import { selectionStore } from "@/lib/agent/selection-store";
 import { visualContextStore } from "@/lib/agent/visual-context-store";
+import { chromeLayoutStore } from "@/lib/layout/chrome-store";
 import { libraryStore } from "@/lib/paper/library-store";
 import { settingsStore } from "@/lib/settings/react-store";
 import { uiStore } from "@/lib/shell/ui-store";
@@ -44,6 +45,12 @@ export function useUiStore<T>(
 	selector: (state: ExtractState<typeof uiStore>) => T,
 ): T {
 	return useStore(uiStore, selector);
+}
+
+export function useChromeLayoutStore<T>(
+	selector: (state: ExtractState<typeof chromeLayoutStore>) => T,
+): T {
+	return useStore(chromeLayoutStore, selector);
 }
 
 export function useSelectionStore<T>(

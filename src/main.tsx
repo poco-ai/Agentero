@@ -16,6 +16,12 @@ import { perfActive, perfEmit } from "@/lib/core/perf";
 import { initAutoHideScrollbars } from "@/lib/core/scrollbars";
 import { isMobileApp, isTauri } from "@/lib/core/tauri";
 import {
+	ensureChromeLayoutLoaded,
+	initChromeLayoutSync,
+	installLayoutFlushListeners,
+	preloadWorkspaceLayout,
+} from "@/lib/layout";
+import {
 	applyDocumentChrome,
 	ensureSettingsLoaded,
 	initSettingsSync,
@@ -24,11 +30,10 @@ import {
 } from "@/lib/settings";
 import { initSettingsStore } from "@/lib/settings/react-store";
 import { applyNativeWindowTheme } from "@/lib/shell/native-window-theme";
-import { initShellLayoutFromPrefs } from "@/lib/shell/ui-store";
 import { applyUiTheme } from "@/lib/ui/theme";
 import { checkForUpdate, installAvailableUpdate } from "@/lib/update";
-import { initVaultStore } from "@/lib/vault/store";
-import { initWorkspaceStore } from "@/lib/workspace/store";
+import { getVaultPath, initVaultStore } from "@/lib/vault/store";
+import { currentWindowLabel, initWorkspaceStore } from "@/lib/workspace/store";
 import i18n, { applyLocale } from "./i18n";
 import "./index.css";
 
@@ -81,12 +86,35 @@ async function boot() {
 	logger.info("op start frontend_boot");
 	bootStage("entry");
 
-	// Host XDG settings.json (migrates legacy localStorage once).
-	await ensureSettingsLoaded();
+	const desktopMainWindow =
+		!isSettingsWindow && !isFeatureWindow && !isDocWindow;
+	if (desktopMainWindow) {
+		initVaultStore();
+	}
+	const initialVault =
+		desktopMainWindow && !isMobileApp() ? getVaultPath() : null;
+
+	// Host XDG settings.json + layout chrome + initial vault workspace in parallel.
+	await Promise.all([
+		ensureSettingsLoaded(),
+		desktopMainWindow && !isMobileApp()
+			? ensureChromeLayoutLoaded(window.innerWidth)
+			: Promise.resolve(),
+		initialVault
+			? preloadWorkspaceLayout(initialVault, {
+					label: currentWindowLabel(),
+					fresh: searchParams.get("fresh") === "1",
+				})
+			: Promise.resolve(),
+	]);
 	// Every window must hydrate the React mirror before it can patch settings.
 	initSettingsStore();
 	bootStage("settings");
 	initSettingsSync();
+	if (desktopMainWindow && !isMobileApp()) {
+		initChromeLayoutSync();
+		installLayoutFlushListeners();
+	}
 	const initialSettings = loadSettings();
 	// Native caption (Windows / Linux) follows the stored preference from the
 	// first frame; the subscription below keeps later changes in sync.
@@ -246,9 +274,7 @@ async function boot() {
 			import("katex/dist/katex.min.css"),
 		]);
 	bootStage("app-module");
-	initVaultStore();
 	initWorkspaceStore();
-	if (!isMobileApp()) initShellLayoutFromPrefs();
 	ReactDOM.createRoot(root).render(
 		<PdfEngineHost>
 			{/* HTML5Backend cannot remount under StrictMode — drag sources go dead. */}

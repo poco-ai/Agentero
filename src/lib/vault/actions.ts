@@ -16,6 +16,7 @@ import {
 } from "@/lib/core/notify";
 import { dirnameOf, displayPath } from "@/lib/core/path";
 import { isTauri } from "@/lib/core/tauri";
+import { flushPendingLayouts, preloadWorkspaceLayout } from "@/lib/layout";
 import {
 	isPaperDirectory,
 	isPaperInternalDirName,
@@ -78,6 +79,7 @@ import {
 	saveRemoteSessionMeta,
 } from "@/lib/vault/remote/remote-vault";
 import { openInTerminal, revealInFileManager } from "@/lib/vault/reveal";
+import { isFreshWindow } from "@/lib/vault/session";
 import type { TreeCreateKind } from "@/lib/vault/store";
 import {
 	bumpTreeGeneration,
@@ -146,12 +148,17 @@ export async function activateVault(path: string): Promise<void> {
 	bumpTreeGeneration();
 	setTree([]);
 	setTreeLoading(true);
-	// Flush the live grid onto the vault we are leaving before the store
-	// swaps. The debounced layout save may not have run yet.
+	// Flush pending debounced layouts (tree expansion, sidebar dock, dockview)
+	// onto the vault we are leaving before the store swaps.
 	if (prev && prev !== path) {
+		flushPendingLayouts();
 		const live = dockHandle()?.snapshotLayout?.();
 		if (live) saveWorkspaceLayout(currentWindowLabel(), prev, live);
 	}
+	await preloadWorkspaceLayout(path, {
+		label: currentWindowLabel(),
+		fresh: isFreshWindow(),
+	});
 	saveVaultPath(path);
 	setVaultPath(path);
 	void import("@/lib/activity").then(({ track }) => {
