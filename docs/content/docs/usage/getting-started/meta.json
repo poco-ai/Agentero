@@ -1,0 +1,6 @@
+{
+	"title": "开始使用",
+	"collapsible": true,
+	"defaultOpen": true,
+	"pages": ["install", "first-vault", "interface", "first-paper"]
+}
