@@ -628,6 +628,7 @@ export const ComposerInlineInput = forwardRef<
 						)}
 						onInput={handleInput}
 						onKeyDown={handleKeyDown}
+						onKeyUp={compositionProps.onKeyUp}
 						onPaste={handlePaste}
 						onClick={handleChipClick}
 						onMouseOver={(event) => handleReferencePointer(event, "enter")}

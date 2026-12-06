@@ -45,3 +45,11 @@ export function isImeKeyboardEvent(event: KeyLike): boolean {
  * submit / menu select. ~100ms covers macOS Safari/Chrome + common IMEs.
  */
 export const IME_COMPOSITION_END_GRACE_MS = 100;
+
+/**
+ * Upper bound for treating the first Enter checked after `compositionend`
+ * (before any keyup) as the IME confirm key. Covers IMEs whose confirming
+ * Enter lands after the grace window or without keyCode 229; a keyup, that
+ * Enter or this cap (e.g. after a mouse-picked candidate) releases it.
+ */
+export const IME_CONFIRM_KEY_MAX_WAIT_MS = 1000;
