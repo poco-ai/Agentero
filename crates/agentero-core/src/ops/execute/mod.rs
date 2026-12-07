@@ -280,8 +280,10 @@ async fn dispatch(
 ) -> Result<Value> {
     use ToolId::*;
     let name = op.id.as_str();
-    if matches!(op.id, PaperDiscover | MachineList | MachineProbe | MachineExec)
-        && vault.as_os_str().is_empty()
+    if matches!(
+        op.id,
+        PaperDiscover | MachineList | MachineProbe | MachineExec
+    ) && vault.as_os_str().is_empty()
     {
         return if op.id == PaperDiscover {
             catalog::network(host.as_ref(), &vault, name, &args).await

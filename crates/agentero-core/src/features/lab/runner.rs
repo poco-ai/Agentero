@@ -101,7 +101,11 @@ pub async fn start_run(
         .or(campaign.base_branch.as_deref())
         .unwrap_or("HEAD");
     let branch_name = format!("agentero/{}/{}", campaign.id, run.id);
-    let tmux_name = format!("ag_{}_{}", sanitize_tmux(&campaign.id), sanitize_tmux(&run.id));
+    let tmux_name = format!(
+        "ag_{}_{}",
+        sanitize_tmux(&campaign.id),
+        sanitize_tmux(&run.id)
+    );
     let use_wt = if run.use_worktree && workdir.is_some() {
         "1"
     } else {
@@ -266,7 +270,12 @@ pub async fn poll_run(
     let tmux_check = run
         .tmux_session
         .as_deref()
-        .map(|t| format!("tmux has-session -t {} 2>/dev/null && ALIVE=1", shell_quote(t)))
+        .map(|t| {
+            format!(
+                "tmux has-session -t {} 2>/dev/null && ALIVE=1",
+                shell_quote(t)
+            )
+        })
         .unwrap_or_default();
     let pid_check = run
         .pid

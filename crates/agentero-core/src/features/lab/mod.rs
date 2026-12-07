@@ -15,8 +15,6 @@ pub use model::{
     AutonomyMode, CampaignBudget, CampaignKind, CampaignRecord, MetricDirection, MetricPoint,
     PrimaryMetric, RunDecision, RunRecord, RunStatus,
 };
-pub use runner::{
-    cancel_run, decide_run, poll_run, start_run, tail_run_logs, PollDelta,
-};
+pub use runner::{cancel_run, decide_run, poll_run, start_run, tail_run_logs, PollDelta};
 pub use ssh::{exec_command, probe_machine, shell_quote, ExecOutput};
 pub use store::{CreateCampaignInput, LabStore, ProposeRunInput, UpdateCampaignInput};

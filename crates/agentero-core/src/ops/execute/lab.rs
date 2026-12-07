@@ -27,7 +27,11 @@ pub(super) async fn execute_async(vault: &Path, name: &str, args: &Value) -> Res
             Ok(json!({ "items": items }))
         }
         "machine_probe" => {
-            let machines = if let Some(id) = args["machine"].as_str().map(str::trim).filter(|s| !s.is_empty()) {
+            let machines = if let Some(id) = args["machine"]
+                .as_str()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+            {
                 vec![resolve_machine(opt_vault, Some(id))?]
             } else {
                 load_machines(opt_vault)?
@@ -61,12 +65,20 @@ pub(super) async fn execute_async(vault: &Path, name: &str, args: &Value) -> Res
         }
         "run_start" => {
             let store = LabStore::new(vault.to_path_buf());
-            let run = if let Some(run_id) = args["run"].as_str().map(str::trim).filter(|s| !s.is_empty()) {
+            let run = if let Some(run_id) = args["run"]
+                .as_str()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+            {
                 let existing = resolve_run(&store, args["campaign"].as_str(), run_id)?;
                 if existing.status.is_terminal() {
                     return Err(AppError::domain(
                         "run_terminal",
-                        format!("Run {} is already {}", existing.id, existing.status.as_str()),
+                        format!(
+                            "Run {} is already {}",
+                            existing.id,
+                            existing.status.as_str()
+                        ),
                     ));
                 }
                 existing
@@ -148,7 +160,10 @@ pub(super) async fn execute_async(vault: &Path, name: &str, args: &Value) -> Res
                 "frontierBranch": campaign.frontier_branch,
             }))
         }
-        _ => Err(AppError::domain("unknown_tool", format!("Unknown async lab tool: {name}"))),
+        _ => Err(AppError::domain(
+            "unknown_tool",
+            format!("Unknown async lab tool: {name}"),
+        )),
     }
 }
 
@@ -275,7 +290,9 @@ pub(super) fn execute_blocking(vault: &Path, name: &str, args: &Value) -> Result
                 }
             }
             if metrics.is_empty() {
-                return Err(super::usage("values must contain at least one finite number"));
+                return Err(super::usage(
+                    "values must contain at least one finite number",
+                ));
             }
             let pt = MetricPoint {
                 step,
@@ -291,7 +308,10 @@ pub(super) fn execute_blocking(vault: &Path, name: &str, args: &Value) -> Result
                 "metrics": metrics,
             }))
         }
-        _ => Err(AppError::domain("unknown_tool", format!("Unknown lab tool: {name}"))),
+        _ => Err(AppError::domain(
+            "unknown_tool",
+            format!("Unknown lab tool: {name}"),
+        )),
     }
 }
 

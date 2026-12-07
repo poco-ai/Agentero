@@ -130,7 +130,11 @@ impl LabStore {
                 }
             }
         }
-        out.sort_by(|a, b| b.updated_at.cmp(&a.updated_at).then_with(|| a.id.cmp(&b.id)));
+        out.sort_by(|a, b| {
+            b.updated_at
+                .cmp(&a.updated_at)
+                .then_with(|| a.id.cmp(&b.id))
+        });
         Ok(out)
     }
 
@@ -220,7 +224,12 @@ impl LabStore {
             "RUN",
             &fields,
         )
-        .map_err(|e| AppError::domain("table_error", format!("Failed to create results table: {e}")))?;
+        .map_err(|e| {
+            AppError::domain(
+                "table_error",
+                format!("Failed to create results table: {e}"),
+            )
+        })?;
 
         let goal_line = record
             .goal
@@ -350,7 +359,11 @@ impl LabStore {
                 }
             }
         }
-        out.sort_by(|a, b| a.created_at.cmp(&b.created_at).then_with(|| a.id.cmp(&b.id)));
+        out.sort_by(|a, b| {
+            a.created_at
+                .cmp(&b.created_at)
+                .then_with(|| a.id.cmp(&b.id))
+        });
         Ok(out)
     }
 
@@ -359,7 +372,11 @@ impl LabStore {
         for c in self.list_campaigns()? {
             all.extend(self.list_runs(&c.id)?);
         }
-        all.sort_by(|a, b| b.created_at.cmp(&a.created_at).then_with(|| a.id.cmp(&b.id)));
+        all.sort_by(|a, b| {
+            b.created_at
+                .cmp(&a.created_at)
+                .then_with(|| a.id.cmp(&b.id))
+        });
         Ok(all)
     }
 
@@ -579,7 +596,10 @@ impl LabStore {
         let mut values = Map::new();
         values.insert("run_id".into(), Value::String(run.id.clone()));
         values.insert("title".into(), Value::String(run.title.clone()));
-        values.insert("status".into(), Value::String(run.status.as_str().to_string()));
+        values.insert(
+            "status".into(),
+            Value::String(run.status.as_str().to_string()),
+        );
         values.insert(
             "decision".into(),
             Value::String(run.decision.as_str().to_string()),
@@ -700,7 +720,10 @@ fn default_table_fields(
         ],
     };
     if let Some(metric) = primary_metric {
-        if !fields.iter().any(|f| f.name.eq_ignore_ascii_case(&metric.name)) {
+        if !fields
+            .iter()
+            .any(|f| f.name.eq_ignore_ascii_case(&metric.name))
+        {
             fields.push(FieldInput {
                 name: metric.name.clone(),
                 kind: "number".into(),
@@ -767,7 +790,10 @@ fn slugify(raw: &str) -> String {
     }
     let trimmed = out.trim_matches('-').to_string();
     if trimmed.is_empty() {
-        format!("campaign-{}", &uuid::Uuid::new_v4().simple().to_string()[..6])
+        format!(
+            "campaign-{}",
+            &uuid::Uuid::new_v4().simple().to_string()[..6]
+        )
     } else {
         trimmed.chars().take(48).collect()
     }
@@ -831,9 +857,8 @@ mod tests {
         store.save_run(&run).unwrap();
         store.sync_run_to_table(&campaign, &run).unwrap();
 
-        let snap =
-            research_table::snapshot(dir.path(), &LabStore::results_table_rel(&campaign.id))
-                .unwrap();
+        let snap = research_table::snapshot(dir.path(), &LabStore::results_table_rel(&campaign.id))
+            .unwrap();
         assert_eq!(snap.rows.len(), 1);
         assert_eq!(snap.rows[0].registry_id.as_deref(), Some("RUN-0001"));
         assert_eq!(snap.rows[0].values["val_acc"], serde_json::json!(80.5));

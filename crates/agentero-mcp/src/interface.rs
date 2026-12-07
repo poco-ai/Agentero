@@ -116,7 +116,10 @@ impl ResearchServer {
         let requested_vault = args["vault"].as_str();
         let vault = if matches!(
             op.id,
-            ToolId::PaperDiscover | ToolId::MachineList | ToolId::MachineProbe | ToolId::MachineExec
+            ToolId::PaperDiscover
+                | ToolId::MachineList
+                | ToolId::MachineProbe
+                | ToolId::MachineExec
         ) && requested_vault.is_none()
         {
             self.controller.local_vault().unwrap_or_default()

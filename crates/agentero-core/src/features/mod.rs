@@ -8,8 +8,8 @@
 pub mod analytics;
 pub mod context;
 pub mod evidence;
-pub mod lifecycle;
 pub mod lab;
+pub mod lifecycle;
 pub mod markdown;
 pub mod open_request;
 pub mod paper;

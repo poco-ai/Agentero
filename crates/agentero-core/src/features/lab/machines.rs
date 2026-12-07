@@ -117,7 +117,10 @@ pub fn default_local_machine() -> MachineConfig {
         datasets: Vec::new(),
         default_workdir: None,
         env_cmd: None,
-        note: Some("Local workstation for data analysis, DuckDB, plotting, and lightweight checks.".to_string()),
+        note: Some(
+            "Local workstation for data analysis, DuckDB, plotting, and lightweight checks."
+                .to_string(),
+        ),
         color: Some("#64748b".to_string()),
         hardware: None,
     }
