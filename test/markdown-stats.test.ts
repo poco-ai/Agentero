@@ -21,6 +21,12 @@ describe("markdown stats", () => {
 		expect(countWords("AI 技术正在改变 world")).toBe(8);
 	});
 
+	it("counts latin/number runs written directly next to CJK characters", () => {
+		expect(countWords("使用Python编程")).toBe(5);
+		expect(countWords("2024年")).toBe(2);
+		expect(countWords("GPT-4模型")).toBe(4);
+	});
+
 	it("ignores leading/trailing whitespace and empty input", () => {
 		expect(countWords("")).toBe(0);
 		expect(countWords("   ")).toBe(0);
