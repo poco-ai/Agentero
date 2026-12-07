@@ -1,6 +1,9 @@
 import { toVaultRelative } from "@/lib/core/path";
 import { getPlatformOS } from "@/lib/core/tauri";
-import { EXPERIMENTS_VIRTUAL_PATH } from "@/lib/experiments/path";
+import {
+	EXPERIMENTS_VIRTUAL_PATH,
+	isCampaignVirtualPath,
+} from "@/lib/experiments/path";
 import {
 	isPaperDirectory,
 	isPapersRoot,
@@ -98,6 +101,7 @@ export function isVirtualTreePath(path: string): boolean {
 		path === LIBRARY_VIRTUAL_PATH ||
 		path === TRASH_VIRTUAL_PATH ||
 		path === EXPERIMENTS_VIRTUAL_PATH ||
+		isCampaignVirtualPath(path) ||
 		isPlazaVirtualPath(path) ||
 		isZoteroCollectionReferencePath(path)
 	);

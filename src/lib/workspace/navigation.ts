@@ -14,9 +14,11 @@ import { closeTopOverlay } from "@/lib/core/overlay-stack";
 import { isTauri } from "@/lib/core/tauri";
 import { decideSync, registerDecision } from "@/lib/decision/registry";
 import {
+	campaignIdFromDiskPath,
+	campaignVirtualPath,
 	EXPERIMENTS_VIRTUAL_PATH,
+	isAnyLabVirtualPath,
 	isExperimentsRoot,
-	isExperimentsVirtualPath,
 } from "@/lib/experiments/path";
 import { lifecycle } from "@/lib/lifecycle";
 import {
@@ -112,6 +114,7 @@ import {
 	loadTabResources,
 	normalizeTabPath,
 	type OpenPlacement,
+	paperNotePaneTitle,
 	paperReadingPlacements,
 	patchFromTabResources,
 	type ReadingColumns,
@@ -226,7 +229,7 @@ function readingPathForTab(tab: DocTab | null): string | null {
 		isLibraryVirtualPath(tab.path) ||
 		isTrashVirtualPath(tab.path) ||
 		isZenVirtualPath(tab.path) ||
-		isExperimentsVirtualPath(tab.path) ||
+		isAnyLabVirtualPath(tab.path) ||
 		isRemoteArxivPath(tab.path) ||
 		isPlazaVirtualPath(tab.path)
 	) {
@@ -757,7 +760,7 @@ function rememberClosedTabs(idsToClose: readonly string[]): void {
 					!isLibraryVirtualPath(tab.path) &&
 					!isTrashVirtualPath(tab.path) &&
 					!isZenVirtualPath(tab.path) &&
-					!isExperimentsVirtualPath(tab.path) &&
+					!isAnyLabVirtualPath(tab.path) &&
 					!isAgentDockPath(tab.path),
 			)
 			.map((tab) => ({
@@ -1264,6 +1267,13 @@ export function selectExperiments(): void {
 	openTab(EXPERIMENTS_VIRTUAL_PATH);
 }
 
+/** Open one Campaign workbench tab. */
+export function selectCampaign(campaignId: string): void {
+	const vpath = campaignVirtualPath(campaignId);
+	setTreeSelectedPath(vpath);
+	openTab(vpath);
+}
+
 /** Open one Plaza source panel (from its tree child row). */
 export function openPlazaSource(source: PlazaSource): void {
 	if (!loadSettings().plazaEnabled) return;
@@ -1533,6 +1543,13 @@ export function selectFileNode(node: FileNode): void {
 		selectExperiments();
 		return;
 	}
+	if (vault && node.kind === "directory") {
+		const campaignId = campaignIdFromDiskPath(vault, node.path);
+		if (campaignId) {
+			selectCampaign(campaignId);
+			return;
+		}
+	}
 	if (
 		vault &&
 		normalizeTabPath(node.path) ===
@@ -1650,6 +1667,11 @@ export async function syncRenamedPaperTabs(
 			updateTab(tab.id, {
 				paperMeta: res.paperMeta ?? tab.paperMeta,
 				notesPath,
+				title: paperNotePaneTitle(
+					tab.path,
+					notesPath,
+					res.paperMeta ?? tab.paperMeta,
+				),
 			});
 		}
 	}
@@ -1702,7 +1724,9 @@ export function syncUpdatedPaperTabs(
 			const nextTitle =
 				tab.kind === "paper"
 					? updated.title?.trim() || basenameOf(tab.path)
-					: tab.title;
+					: tab.notesPath
+						? paperNotePaneTitle(tab.path, tab.notesPath, updated)
+						: tab.title;
 
 			return {
 				...tab,

@@ -15,6 +15,10 @@ import type { HtmlPreviewGrant } from "@/lib/core/bindings";
 import { errorText } from "@/lib/core/error";
 import { notifyError } from "@/lib/core/notify";
 import { boardVaultPath } from "@/lib/experiments/board-vault";
+import {
+	campaignIdFromVirtualPath,
+	isCampaignVirtualPath,
+} from "@/lib/experiments/path";
 import type { PaperLibraryRow, PaperMetadata } from "@/lib/paper";
 import { isRemoteArxivPath } from "@/lib/paper";
 import type { PdfVisualSessionTrace } from "@/lib/pdf/agent-trace/types";
@@ -86,6 +90,11 @@ const AgentDockView = lazy(() =>
 const ExperimentsPanel = lazy(() =>
 	import("@/components/experiments/experiments-panel").then((m) => ({
 		default: m.ExperimentsPanel,
+	})),
+);
+const CampaignView = lazy(() =>
+	import("@/components/experiments/campaign-view").then((m) => ({
+		default: m.CampaignView,
 	})),
 );
 
@@ -490,11 +499,19 @@ export const DocumentContent = memo(function DocumentContent({
 		);
 	}
 	if (tab.kind === "experiments") {
-		// The board mirrors into the local vault, even when the workspace is a
-		// remote handle.
+		const campaignId = isCampaignVirtualPath(tab.path)
+			? campaignIdFromVirtualPath(tab.path)
+			: null;
 		return (
 			<Suspense fallback={<TabLoadingSkeleton shape={tabSkeletonShape(tab)} />}>
-				<ExperimentsPanel vaultPath={boardVaultPath(vaultPath)} />
+				{campaignId ? (
+					<CampaignView
+						vaultPath={boardVaultPath(vaultPath)}
+						campaignId={campaignId}
+					/>
+				) : (
+					<ExperimentsPanel vaultPath={boardVaultPath(vaultPath)} />
+				)}
 			</Suspense>
 		);
 	}

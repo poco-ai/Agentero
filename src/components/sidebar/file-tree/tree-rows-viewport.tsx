@@ -60,6 +60,8 @@ export type TreeRowsViewportProps = RowContext & {
 	rowVirtualizer: Virtualizer<HTMLDivElement, Element>;
 	trashRow: ReactNode;
 	createRow: ReactNode;
+	/** Read-only picker: paper rows open their PDF instead of expanding. */
+	picker?: boolean;
 	/** Start inline create for a hint row under an empty product folder. */
 	onStartCreate?: (
 		kind: TreeCreateKind,
@@ -72,18 +74,24 @@ function PaperLeafRow({
 	node,
 	depth,
 	ctx,
+	picker,
 }: {
 	node: FileNode;
 	depth: number;
 	ctx: RowContext;
+	picker?: boolean;
 }): ReactNode {
 	const { paperActions: actions } = ctx;
 	const meta =
 		ctx.paperMetaByRelPath?.get(ctx.relPathForNode(node.path)) ?? null;
 	const downloadReasons = paperAssetDownloadReasons(node, meta);
-	const showDownload = actions.canDownloadPaper && downloadReasons.length > 0;
+	const showDownload =
+		!picker && actions.canDownloadPaper && downloadReasons.length > 0;
 	const showRead =
-		actions.canReadPaper && !showDownload && paperNeedsRead(node, meta);
+		!picker &&
+		actions.canReadPaper &&
+		!showDownload &&
+		paperNeedsRead(node, meta);
 	const isDownloading =
 		actions.downloadingPath === node.path || actions.downloadingAll;
 	const isReading = actions.readingPath === node.path;
@@ -92,7 +100,11 @@ function PaperLeafRow({
 			node={node}
 			depth={depth}
 			isCut={ctx.cutPathKeys.has(pathKey(node.path))}
-			label={formatPaperTreeLabel(ctx.paperTreeLabelMode, meta, node.name)}
+			label={
+				picker
+					? meta?.title?.trim() || node.name
+					: formatPaperTreeLabel(ctx.paperTreeLabelMode, meta, node.name)
+			}
 			downloadReasons={downloadReasons}
 			isDownloading={isDownloading}
 			isReading={isReading}
@@ -103,7 +115,7 @@ function PaperLeafRow({
 				actions.downloadingAll ||
 				Boolean(actions.readingPath)
 			}
-			expandable={paperHasVisibleChildren(node)}
+			expandable={!picker && paperHasVisibleChildren(node)}
 			expanded={ctx.expanded.has(node.path)}
 			onDownload={showDownload ? () => actions.downloadPaper(node) : undefined}
 			onRead={showRead ? () => actions.readPaper(node) : undefined}
@@ -201,7 +213,14 @@ function renderRow(
 		);
 	}
 	if (row.paperLeaf)
-		return <PaperLeafRow node={row.node} depth={depth} ctx={props} />;
+		return (
+			<PaperLeafRow
+				node={row.node}
+				depth={depth}
+				ctx={props}
+				picker={props.picker}
+			/>
+		);
 	return (
 		<NodeTreeRow
 			node={row.node}

@@ -9,7 +9,7 @@ use super::session::{parse_remote_handle, RemoteRegistry, RemoteSession, LOCAL_S
 use crate::core::error::AppError;
 use crate::core::fs::WriteOpts;
 use crate::core::remote::proxy_env_from_map;
-use crate::features::agent::remote_host::{RemoteAgentHosts, RemoteAgentLaunch, RemoteTargetInfo};
+use crate::features::agent::remote_host::{RemoteAgentHosts, RemoteAgentLaunch};
 use crate::features::vault::{self, CreateVaultResult};
 use async_trait::async_trait;
 use std::collections::HashMap;
@@ -112,22 +112,6 @@ impl RemoteAgentHosts for RemoteRegistry {
 
     async fn get_session(&self, session_id: &str) -> Result<Arc<dyn RemoteAgentLaunch>, AppError> {
         Ok(self.get(session_id).await?)
-    }
-
-    async fn list_targets(&self) -> Result<Vec<RemoteTargetInfo>, AppError> {
-        let mut targets: Vec<RemoteTargetInfo> = self
-            .list()
-            .await
-            .iter()
-            .map(|session| RemoteTargetInfo {
-                session_id: session.id.clone(),
-                destination: session.destination.clone(),
-                remote_path: session.remote_path.clone(),
-                local_sim: session.kind == "local-sim" || session.host == LOCAL_SIM_HOST,
-            })
-            .collect();
-        targets.sort_by(|a, b| a.session_id.cmp(&b.session_id));
-        Ok(targets)
     }
 }
 

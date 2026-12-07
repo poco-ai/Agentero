@@ -114,7 +114,14 @@ impl ResearchServer {
             return op.checked_output(json!({"items":items}));
         }
         let requested_vault = args["vault"].as_str();
-        let vault = if op.id == ToolId::PaperDiscover && requested_vault.is_none() {
+        let vault = if matches!(
+            op.id,
+            ToolId::PaperDiscover
+                | ToolId::MachineList
+                | ToolId::MachineProbe
+                | ToolId::MachineExec
+        ) && requested_vault.is_none()
+        {
             self.controller.local_vault().unwrap_or_default()
         } else {
             resolve_id(&self.controller, requested_vault)?

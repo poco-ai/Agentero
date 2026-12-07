@@ -69,17 +69,4 @@ pub trait RemoteAgentHosts: Send + Sync {
     ) -> Result<Option<Arc<dyn RemoteAgentLaunch>>, AppError>;
     /// Look up an active session by id.
     async fn get_session(&self, session_id: &str) -> Result<Arc<dyn RemoteAgentLaunch>, AppError>;
-    /// Connected remote vaults a local agent may delegate work to.
-    async fn list_targets(&self) -> Result<Vec<RemoteTargetInfo>, AppError>;
-}
-
-/// One open remote vault, as the delegate tool is allowed to see it.
-#[derive(Debug, Clone)]
-pub struct RemoteTargetInfo {
-    pub session_id: String,
-    /// `user@host` or ssh config alias. Local-sim stores the local-sim host marker;
-    /// callers display `remote_path` instead.
-    pub destination: String,
-    pub remote_path: String,
-    pub local_sim: bool,
 }

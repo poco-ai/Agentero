@@ -1,0 +1,6 @@
+{
+	"title": "遇到问题",
+	"collapsible": true,
+	"defaultOpen": false,
+	"pages": ["papers", "agent", "translation", "notes", "sync", "zotero-connector"]
+}

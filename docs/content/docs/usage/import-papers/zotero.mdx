@@ -1,0 +1,50 @@
+---
+title: 和 Zotero 一起用
+description: 用浏览器 Zotero Connector 收集论文、迁移整个 Zotero 书库、同步两边已有条目。
+---
+
+Agentero 和 Zotero 不用二选一：能迁移、能同步，可以继续一起用。
+
+## 从浏览器收集新论文
+
+<Steps>
+  <Step>
+    在 **设置 → 通用** 打开 **兼容 Zotero Connector**。
+  </Step>
+  <Step>
+    在浏览器安装 Zotero Connector 扩展。
+  </Step>
+  <Step>
+    看到想存的论文，点扩展的保存按钮。
+  </Step>
+</Steps>
+
+你会看到论文存进当前知识库。
+
+<Callout type="warn">
+  Zotero 桌面端占用了同一个端口时，先退出 Zotero 再重试。
+</Callout>
+
+## 搬来已有文库
+
+<Steps>
+  <Step>
+    打开左上角的知识库菜单，选 **从 Zotero 迁移**。想指定目标文件夹，就先进入那个文件夹，在空白处右键选同一项。
+  </Step>
+  <Step>
+    先选一个独立的 Agentero 文件夹，再选 Zotero 的数据目录（里面有 `zotero.sqlite`）。
+  </Step>
+  <Step>
+    扫描后选择要迁移的条目，以及是否复制 PDF、迁移笔记和批注、按收藏分类建文件夹。
+  </Step>
+</Steps>
+
+## 更新两边已有的条目
+
+在知识库菜单选 **与 Zotero 同步**。它先匹配两边的文献，再按你的选择填补空的元数据、拉取 Zotero 的笔记与批注，或把笔记推回 Zotero。同步只更新已对应上的文献，不会把新论文放进当前文件夹。
+
+<Callout type="warn">
+  推送前先关闭 Zotero。写入前会自动备份，冲突条目会跳过。推回的笔记要在 Zotero 里编辑后，才会由 Zotero 的云同步上传。
+</Callout>
+
+接下来：[整理论文库](/usage/library/)，或[从 AlphaXiv 导入](/usage/import-papers/alphaxiv/)。

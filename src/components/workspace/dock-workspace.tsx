@@ -46,6 +46,7 @@ import {
 import { TexLiveStatusDot } from "@/components/viewer/texlive/tex-live-status";
 import { DocView, type DocViewProps } from "@/components/workspace/doc-view";
 import { DocumentTab } from "@/components/workspace/document-tab";
+import { NoteNameInput } from "@/components/workspace/note-name-input";
 import { PaperNoteSwitcher } from "@/components/workspace/paper-note-switcher";
 import { PaperPathBar } from "@/components/workspace/paper-path-bar";
 import {
@@ -56,6 +57,7 @@ import {
 	type TabContextMenuOptions,
 } from "@/components/workspace/tab-context-menu";
 import { AgenteroTabGroupChip } from "@/components/workspace/tab-group-chip";
+import { workspaceTabIcon } from "@/components/workspace/tab-icon";
 import {
 	PaperDropTab,
 	WorkspacePaperDrag,
@@ -64,6 +66,7 @@ import { errorText } from "@/lib/core/error";
 import { notifyError } from "@/lib/core/notify";
 import { displayPath } from "@/lib/core/path";
 import { cn } from "@/lib/core/utils";
+import { installLayoutFlushListeners, registerLayoutFlush } from "@/lib/layout";
 import { isLibraryVirtualPath, isTrashVirtualPath } from "@/lib/paper/api";
 import { isPlazaVirtualPath } from "@/lib/plaza/sources";
 import { moveDocToWindow } from "@/lib/shell/leaf";
@@ -95,6 +98,13 @@ import {
 	rememberNotesSplitWidth,
 	restoreNotesSplitWidth,
 } from "@/lib/workspace/notes-split-width";
+import {
+	noteRenameRequest,
+	paperNoteRenameSeed,
+	renamePaperNote,
+	requestNoteRename,
+} from "@/lib/workspace/paper-note-rename";
+import { isMainPaperNote } from "@/lib/workspace/paper-notes";
 import { settlePdfComparisons } from "@/lib/workspace/pdf-comparison-layout";
 import {
 	installResizeGesture,
@@ -132,6 +142,10 @@ import {
 
 /** Grey + paper tag palette (same swatches as library tags). */
 const TAB_GROUP_COLORS = ["grey", ...TAG_COLOR_IDS] as const;
+
+/** Bounds for the tab rename field; the measured tab width is the default. */
+const RENAME_MIN_WIDTH = 128;
+const RENAME_MAX_WIDTH = 176;
 
 /** Virtual rows and `agentero:` paths have no filesystem location to copy. */
 function tabPathCopyable(tab: DocTab | null): tab is DocTab {
@@ -267,55 +281,117 @@ function WorkspaceTab({
 		},
 		[api.id, onToggleHtmlMode],
 	);
+	const Icon = tab ? workspaceTabIcon(tab) : null;
+	// Only an extra note may be renamed: the paper's canonical NOTES.md is
+	// addressed by path everywhere, so its file name is not the user's to change.
+	const canRename = Boolean(
+		tab && tabIsPaperNoteDocument(tab) && !isMainPaperNote(tab.path),
+	);
+	const [renaming, setRenaming] = useState(false);
+	// Tabs are content-sized, so hiding the trailing actions would shrink the
+	// tab and shift its neighbours. Pin the width measured before editing, and
+	// clamp it so the field can neither collapse nor outgrow the tab cap.
+	const rootRef = useRef<HTMLDivElement>(null);
+	const [renameWidth, setRenameWidth] = useState<number | null>(null);
+	const beginRename = useCallback(() => {
+		setRenameWidth(rootRef.current?.getBoundingClientRect().width ?? null);
+		setRenaming(true);
+	}, []);
+	const renameRequested = useStore(
+		noteRenameRequest,
+		(s) => s.panelId === api.id,
+	);
+	useEffect(() => {
+		if (!renameRequested) return;
+		noteRenameRequest.setState({ panelId: null });
+		beginRename();
+	}, [renameRequested, beginRename]);
 
 	return (
 		<DocumentTab
 			{...rest}
+			ref={rootRef}
 			data-panel-id={api.id}
 			data-workspace-view={api.id}
+			icon={Icon ? <Icon className="size-3.5" aria-hidden /> : undefined}
+			onTitleDoubleClick={canRename ? beginRename : undefined}
+			style={
+				renaming && renameWidth != null
+					? {
+							...rest.style,
+							width: renameWidth,
+							// Bounds that contain the measured width, so the guards
+							// never move the tab off its original size.
+							minWidth: Math.min(renameWidth, RENAME_MIN_WIDTH),
+							maxWidth: Math.max(renameWidth, RENAME_MAX_WIDTH),
+						}
+					: rest.style
+			}
 			title={
-				tab?.paperMeta ? (
+				renaming && tab ? (
+					<span className="relative block w-full min-w-0">
+						<span className="invisible block truncate">{title ?? ""}</span>
+						<NoteNameInput
+							className="absolute inset-0 h-full w-full"
+							// From the path, not the resolved title: a freshly created
+							// note opens as a placeholder whose notesPath is still null.
+							initialName={paperNoteRenameSeed(tab.path)}
+							ariaLabel={t("tabs.renameNoteAria", { name: title ?? "" })}
+							onConfirm={async (name) => {
+								await renamePaperNote(tab.path, name);
+								setRenaming(false);
+							}}
+							onCancel={() => setRenaming(false)}
+						/>
+					</span>
+				) : tab?.paperMeta ? (
 					<PaperTitle text={title ?? ""} />
 				) : (
 					<MathText text={title ?? ""} />
 				)
 			}
 			closeLabel={t("tabs.close", { title })}
-			onClose={isLibrary ? undefined : close}
+			onClose={renaming || isLibrary ? undefined : close}
 			trailing={
-				<>
-					{tab && tabIsPaperNoteDocument(tab) ? (
-						<PaperNoteSwitcher tab={tab} />
-					) : null}
-					{tab?.texLive ? (
-						<TexLiveStatusDot
-							rootPath={tab.texRoot ?? tab.path.replace(/\.pdf$/i, ".tex")}
-						/>
-					) : null}
-					{canToggleHtml ? (
-						<Tooltip>
-							<TooltipTrigger asChild>
-								<button
-									type="button"
-									className="dv-default-tab-action"
-									aria-label={
-										tab?.mode === "pdf" ? t("tabs.showHtml") : t("tabs.showPdf")
-									}
-									onPointerDown={(event) => {
-										event.preventDefault();
-										event.stopPropagation();
-									}}
-									onClick={toggleHtml}
-								>
-									<FileCode2 className="size-3.5" />
-								</button>
-							</TooltipTrigger>
-							<TooltipContent side="bottom">
-								{tab?.mode === "pdf" ? t("tabs.showHtml") : t("tabs.showPdf")}
-							</TooltipContent>
-						</Tooltip>
-					) : null}
-				</>
+				// While naming, the field takes the whole item: the trailing
+				// actions and the close button would only eat its width.
+				renaming ? undefined : (
+					<>
+						{tab && tabIsPaperNoteDocument(tab) ? (
+							<PaperNoteSwitcher tab={tab} />
+						) : null}
+						{tab?.texLive ? (
+							<TexLiveStatusDot
+								rootPath={tab.texRoot ?? tab.path.replace(/\.pdf$/i, ".tex")}
+							/>
+						) : null}
+						{canToggleHtml ? (
+							<Tooltip>
+								<TooltipTrigger asChild>
+									<button
+										type="button"
+										className="dv-default-tab-action"
+										aria-label={
+											tab?.mode === "pdf"
+												? t("tabs.showHtml")
+												: t("tabs.showPdf")
+										}
+										onPointerDown={(event) => {
+											event.preventDefault();
+											event.stopPropagation();
+										}}
+										onClick={toggleHtml}
+									>
+										<FileCode2 className="size-3.5" />
+									</button>
+								</TooltipTrigger>
+								<TooltipContent side="bottom">
+									{tab?.mode === "pdf" ? t("tabs.showHtml") : t("tabs.showPdf")}
+								</TooltipContent>
+							</Tooltip>
+						) : null}
+					</>
+				)
 			}
 			onPointerDown={(event) => {
 				middleClickRef.current = event.button === 1;
@@ -505,27 +581,55 @@ export const DockWorkspace = memo(
 			[t],
 		);
 
-		const scheduleLayoutSave = useCallback((api: DockviewApi) => {
-			if (layoutTimerRef.current != null) {
-				window.clearTimeout(layoutTimerRef.current);
-			}
-			layoutTimerRef.current = window.setTimeout(() => {
-				layoutTimerRef.current = null;
-				if (uiStore.getState().immersiveReading) return;
-				if (syncingRef.current) {
-					// Still mutating — try again after the batch settles.
-					scheduleLayoutSave(api);
-					return;
-				}
-				try {
-					if (api.panels.length > 0) {
-						onLayoutRef.current(api.toJSON());
+		const commitLiveLayout = useCallback((api: DockviewApi) => {
+			if (uiStore.getState().immersiveReading || syncingRef.current) return;
+			try {
+				if (api.panels.length > 0) {
+					const notesTab = tabsRef.current.find((t) => tabIsPaperNotes(t));
+					if (notesTab) {
+						const paperTab = tabsRef.current.find(
+							(t) => !tabIsPaperNotes(t) && tabNotesEligible(t),
+						);
+						if (paperTab)
+							rememberNotesSplitWidth(api, paperTab.id, notesTab.id);
 					}
-				} catch {
-					// ignore
+					onLayoutRef.current(api.toJSON());
 				}
-			}, 120);
+			} catch {
+				// ignore
+			}
 		}, []);
+
+		const scheduleLayoutSave = useCallback(
+			(api: DockviewApi) => {
+				if (layoutTimerRef.current != null) {
+					window.clearTimeout(layoutTimerRef.current);
+				}
+				layoutTimerRef.current = window.setTimeout(() => {
+					layoutTimerRef.current = null;
+					if (syncingRef.current) {
+						// Still mutating — try again after the batch settles.
+						scheduleLayoutSave(api);
+						return;
+					}
+					commitLiveLayout(api);
+				}, 120);
+			},
+			[commitLiveLayout],
+		);
+
+		useEffect(() => {
+			installLayoutFlushListeners();
+			return registerLayoutFlush(() => {
+				const api = apiRef.current;
+				if (!api) return;
+				if (layoutTimerRef.current != null) {
+					window.clearTimeout(layoutTimerRef.current);
+					layoutTimerRef.current = null;
+				}
+				commitLiveLayout(api);
+			});
+		}, [commitLiveLayout]);
 
 		const publishVisiblePanels = useCallback((api: DockviewApi) => {
 			onVisibleRef.current(visiblePanelIds(api));
@@ -1104,6 +1208,15 @@ export const DockWorkspace = memo(
 					return Boolean(found && isLibraryVirtualPath(found.path));
 				};
 				const leadingItems: TabContextMenuItem[] = [];
+				if (tab && tabIsPaperNoteDocument(tab) && !isMainPaperNote(tab.path)) {
+					leadingItems.push(
+						buildTabContextMenuItem({
+							label: t("tabs.renameNote"),
+							action: () => requestNoteRename(panel.id),
+						}),
+						"separator",
+					);
+				}
 				if (onOpenNotesRef.current && tabNotesEligible(tab) && tab?.notesPath) {
 					leadingItems.push(
 						buildTabContextMenuItem({

@@ -1,822 +1,555 @@
 /**
- * Servers pane: SSH hosts, work directories and daemon health for experiment
- * nodes. Attaching happens here without switching the workspace, so the board
- * keeps living in the local vault while nodes run remotely.
+ * Servers / Compute Machines pane: configure local and pure-SSH compute targets
+ * (machine aliases, tags, dataset paths, default workdir, env activation, notes,
+ * color badge) and probe live GPU/CPU/memory/disk capacity. No remote daemon
+ * installation is required.
  */
 
 import {
-	Activity,
-	Check,
+	ChevronDown,
 	ChevronRight,
-	ChevronUp,
-	CircleAlert,
-	Folder,
-	LoaderCircle,
-	PlugZap,
+	Pencil,
 	Plus,
 	RefreshCw,
 	Server,
 	Trash2,
-	Unplug,
 } from "lucide-react";
-import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { NodeSnapshotCard } from "@/components/experiments/node-snapshot";
 import {
-	HelpLabel,
 	PageTitle,
 	SettingsGroup,
 	SettingsRow,
-	settingsRowClassName,
+	SettingsSectionLabel,
 } from "@/components/settings/settings-layout";
 import { Button } from "@/components/ui/button";
 import {
 	Dialog,
 	DialogContent,
+	DialogFooter,
 	DialogHeader,
 	DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import {
-	Tooltip,
-	TooltipContent,
-	TooltipTrigger,
-} from "@/components/ui/tooltip";
-import type {
-	NodeInfo,
-	NodeSnapshot,
-	NodeTarget,
-	RemoteBrowseResult,
-	RemoteProbeResult,
-} from "@/lib/core/bindings";
+import { Textarea } from "@/components/ui/textarea";
 import { errorText } from "@/lib/core/error";
 import { notifyError, notifySuccess } from "@/lib/core/notify";
 import { isTauri } from "@/lib/core/tauri";
 import { cn } from "@/lib/core/utils";
-import {
-	attachNode,
-	browseRemote,
-	detachNode,
-	findAttachedNode,
-	forgetNode,
-	getSavedNodes,
-	installRemoteCli,
-	listNodes,
-	type NodeState,
-	nodeDestination,
-	nodeInfo,
-	nodeKey,
-	nodeSnapshot,
-	probeHost,
-	rememberNode,
-	type SavedNode,
-	type SshTarget,
-} from "@/lib/vault/remote/nodes";
+import { type LabMachine, useLabStore } from "@/lib/experiments/lab-store";
 import {
 	remoteSshConfigHosts,
 	type SshConfigHost,
 } from "@/lib/vault/remote/remote-vault";
 
-type NodeRow = {
-	key: string;
-	title: string;
-	remotePath: string;
-	saved?: SavedNode;
-	node?: NodeTarget;
-	info?: NodeInfo | null;
-};
+const MACHINE_COLORS = [
+	"#64748b",
+	"#8b5cf6",
+	"#10b981",
+	"#3b82f6",
+	"#f59e0b",
+	"#ec4899",
+];
 
-function stateOf(row: NodeRow): NodeState {
-	if (row.info) return "online";
-	return row.node ? "no-daemon" : "offline";
+function splitCommaList(raw: string): string[] {
+	return raw
+		.split(",")
+		.map((s) => s.trim())
+		.filter(Boolean);
 }
 
-const STATE_DOT: Record<NodeState, string> = {
-	online: "bg-emerald-500",
-	"no-daemon": "bg-amber-500",
-	offline: "bg-muted-foreground/40",
-};
-
-function ProbeRow({
-	ok,
-	label,
-	value,
-}: {
-	ok: boolean;
-	label: string;
-	value: string;
-}) {
-	return (
-		<span className="flex items-center gap-1.5">
-			{ok ? (
-				<Check className="size-3.5 shrink-0 text-emerald-500" aria-hidden />
-			) : (
-				<CircleAlert className="size-3.5 shrink-0 text-amber-500" aria-hidden />
-			)}
-			<span className="text-muted-foreground">{label}</span>
-			<span className="ml-auto max-w-2/3 truncate">{value}</span>
-		</span>
-	);
-}
-
-function AddServerDialog({
+function MachineDialog({
 	open,
-	initialHost,
-	manual,
-	sshHosts,
 	onOpenChange,
-	onConnected,
+	initial,
 }: {
 	open: boolean;
-	initialHost: string;
-	/** Manual host: show port / key / jump fields. Config alias: config owns them. */
-	manual: boolean;
-	sshHosts: SshConfigHost[];
 	onOpenChange: (open: boolean) => void;
-	onConnected: () => void;
+	initial: Partial<LabMachine> | null;
 }) {
-	const { t } = useTranslation(["settings", "app"]);
-	const [host, setHost] = useState("");
-	const [user, setUser] = useState("");
-	const [port, setPort] = useState("");
-	const [identityFile, setIdentityFile] = useState("");
-	const [proxyJump, setProxyJump] = useState("");
-	const [probe, setProbe] = useState<RemoteProbeResult | null>(null);
-	const [probing, setProbing] = useState(false);
-	const [listing, setListing] = useState<RemoteBrowseResult | null>(null);
-	const [path, setPath] = useState<string | null>(null);
-	const [connecting, setConnecting] = useState(false);
-	const [installing, setInstalling] = useState(false);
-	const [error, setError] = useState<string | null>(null);
+	const { t } = useTranslation("settings");
+	const saveMachine = useLabStore((s) => s.saveMachine);
 
-	const buildTarget = useCallback(
-		(): SshTarget => ({
-			host: host.trim(),
-			user: host.includes("@") ? undefined : user.trim() || undefined,
-			port: port.trim() ? Number.parseInt(port, 10) || undefined : undefined,
-			identityFile: identityFile.trim() || undefined,
-			proxyJump: proxyJump.trim() || undefined,
-		}),
-		[host, user, port, identityFile, proxyJump],
+	const editing = Boolean(initial?.id);
+	const isLocal = initial?.id === "local" || initial?.kind === "local";
+
+	const [id, setId] = useState(initial?.id ?? "");
+	const [label, setLabel] = useState(initial?.label ?? "");
+	const [sshHost, setSshHost] = useState(initial?.sshHost ?? "");
+	const [port, setPort] = useState(initial?.port ? String(initial.port) : "");
+	const [identityFile, setIdentityFile] = useState(initial?.identityFile ?? "");
+	const [proxyJump, setProxyJump] = useState(initial?.proxyJump ?? "");
+	const [tags, setTags] = useState((initial?.tags ?? []).join(", "));
+	const [datasets, setDatasets] = useState(
+		(initial?.datasets ?? []).join(", "),
 	);
-
-	const inspect = useCallback(async (target: SshTarget) => {
-		if (!target.host.trim()) return;
-		setProbing(true);
-		setError(null);
-		try {
-			const result = await probeHost(target);
-			setProbe(result);
-			const dir = await browseRemote(target, result.home || "/");
-			setListing(dir);
-			setPath(dir.path);
-		} catch (e) {
-			setProbe(null);
-			setListing(null);
-			setPath(null);
-			setError(errorText(e));
-		} finally {
-			setProbing(false);
-		}
-	}, []);
+	const [defaultWorkdir, setDefaultWorkdir] = useState(
+		initial?.defaultWorkdir ?? "",
+	);
+	const [envCmd, setEnvCmd] = useState(initial?.envCmd ?? "");
+	const [note, setNote] = useState(initial?.note ?? "");
+	const [color, setColor] = useState(initial?.color ?? MACHINE_COLORS[1]);
+	const [saving, setSaving] = useState(false);
 
 	useEffect(() => {
 		if (!open) return;
-		setHost(initialHost);
-		setUser("");
-		setPort("");
-		setIdentityFile("");
-		setProxyJump("");
-		setProbe(null);
-		setListing(null);
-		setPath(null);
-		setError(null);
-		if (initialHost.trim()) void inspect({ host: initialHost.trim() });
-	}, [open, initialHost, inspect]);
+		setId(initial?.id ?? "");
+		setLabel(initial?.label ?? "");
+		setSshHost(initial?.sshHost ?? "");
+		setPort(initial?.port ? String(initial.port) : "");
+		setIdentityFile(initial?.identityFile ?? "");
+		setProxyJump(initial?.proxyJump ?? "");
+		setTags((initial?.tags ?? []).join(", "));
+		setDatasets((initial?.datasets ?? []).join(", "));
+		setDefaultWorkdir(initial?.defaultWorkdir ?? "");
+		setEnvCmd(initial?.envCmd ?? "");
+		setNote(initial?.note ?? "");
+		setColor(initial?.color ?? MACHINE_COLORS[1]);
+	}, [open, initial]);
 
-	const navigate = async (target: string) => {
+	const save = async () => {
+		const trimmedId = id.trim().toLowerCase();
+		if (!trimmedId) return;
+		setSaving(true);
 		try {
-			const dir = await browseRemote(buildTarget(), target);
-			setListing(dir);
-			setPath(dir.path);
-		} catch (e) {
-			notifyError(errorText(e));
-		}
-	};
-
-	const install = async () => {
-		setInstalling(true);
-		try {
-			const target = buildTarget();
-			const version = await installRemoteCli(target);
-			notifySuccess(t("servers.probe.installed", { version }));
-			await inspect(target);
-		} catch (e) {
-			notifyError(errorText(e));
-		} finally {
-			setInstalling(false);
-		}
-	};
-
-	const connect = async () => {
-		if (!path) return;
-		setConnecting(true);
-		try {
-			const entry: SavedNode = { ...buildTarget(), remotePath: path };
-			await attachNode(entry);
-			rememberNode(entry);
-			notifySuccess(t("servers.connected"));
-			onConnected();
+			await saveMachine({
+				id: trimmedId,
+				label: label.trim() || null,
+				kind: isLocal ? "local" : "ssh",
+				sshHost: isLocal ? null : sshHost.trim() || null,
+				port: port.trim() ? Number(port) : null,
+				identityFile: identityFile.trim() || null,
+				proxyJump: proxyJump.trim() || null,
+				tags: splitCommaList(tags),
+				datasets: splitCommaList(datasets),
+				defaultWorkdir: defaultWorkdir.trim() || null,
+				envCmd: envCmd.trim() || null,
+				note: note.trim() || null,
+				color,
+				hardware: initial?.hardware ?? null,
+			});
 			onOpenChange(false);
-		} catch (e) {
-			notifyError(errorText(e));
+			notifySuccess(t("servers.machines.saved"));
+		} catch (err) {
+			notifyError(errorText(err));
 		} finally {
-			setConnecting(false);
+			setSaving(false);
 		}
 	};
-
-	const datalistId = "servers-ssh-hosts";
 
 	return (
 		<Dialog open={open} onOpenChange={onOpenChange}>
 			<DialogContent className="max-w-lg">
 				<DialogHeader>
 					<DialogTitle>
-						<HelpLabel
-							label={t("servers.add.title")}
-							help={t("servers.hint")}
-						/>
+						{editing ? t("servers.machines.edit") : t("servers.add.title")}
 					</DialogTitle>
 				</DialogHeader>
-				<div className="flex flex-col gap-3">
-					<div className="flex flex-col gap-1.5">
-						<Label htmlFor="servers-host">
-							{t("app:vault.remoteHostLabel")}
-						</Label>
-						<div className="flex gap-2">
+
+				<div className="flex flex-col gap-3 text-xs">
+					<div className="grid grid-cols-2 gap-2">
+						<div className="flex flex-col gap-1">
+							<Label>{t("servers.machines.id")}</Label>
 							<Input
-								id="servers-host"
-								value={host}
-								list={manual ? datalistId : undefined}
-								placeholder={t("app:vault.remoteHostPlaceholder")}
-								disabled={!manual}
-								autoComplete="off"
-								onChange={(event) => setHost(event.target.value)}
-								onKeyDown={(event) => {
-									if (event.key === "Enter") void inspect(buildTarget());
-								}}
+								value={id}
+								onChange={(e) => setId(e.target.value)}
+								disabled={editing}
+								placeholder="a100-prod"
 							/>
-							<datalist id={datalistId}>
-								{sshHosts.map((entry) => (
-									<option key={entry.alias} value={entry.alias} />
-								))}
-							</datalist>
-							<Button
-								type="button"
-								variant="outline"
-								disabled={!host.trim() || probing}
-								onClick={() => void inspect(buildTarget())}
-							>
-								{probing ? (
-									<LoaderCircle className="size-4 animate-spin" aria-hidden />
-								) : null}
-								{t("servers.probe.run")}
-							</Button>
 						</div>
-						{manual ? (
-							<div className="grid grid-cols-3 gap-2">
-								<Input
-									value={user}
-									placeholder={t("servers.ssh.user")}
-									aria-label={t("servers.ssh.user")}
-									autoComplete="off"
-									onChange={(event) => setUser(event.target.value)}
-								/>
-								<Input
-									value={port}
-									placeholder={t("servers.ssh.port")}
-									aria-label={t("servers.ssh.port")}
-									inputMode="numeric"
-									onChange={(event) => setPort(event.target.value)}
-								/>
-								<Input
-									value={identityFile}
-									placeholder={t("servers.ssh.identity")}
-									aria-label={t("servers.ssh.identity")}
-									autoComplete="off"
-									onChange={(event) => setIdentityFile(event.target.value)}
-								/>
-							</div>
-						) : null}
-						{manual ? (
+						<div className="flex flex-col gap-1">
+							<Label>{t("servers.machines.label")}</Label>
 							<Input
-								value={proxyJump}
-								placeholder={t("servers.ssh.jump")}
-								aria-label={t("servers.ssh.jump")}
-								autoComplete="off"
-								onChange={(event) => setProxyJump(event.target.value)}
+								value={label}
+								onChange={(e) => setLabel(e.target.value)}
+								placeholder="Lab 4x A100"
 							/>
-						) : null}
+						</div>
 					</div>
 
-					{error ? <p className="text-destructive text-xs">{error}</p> : null}
-
-					{probe ? (
-						<div className="flex flex-col gap-1 rounded-lg border bg-muted/20 p-2.5 text-xs">
-							<ProbeRow
-								ok
-								label={t("servers.probe.ssh")}
-								value={`${probe.os} · ${probe.arch}`}
-							/>
-							{probe.agentero ? (
-								<ProbeRow
-									ok
-									label="agentero"
-									value={probe.agenteroVersion ?? probe.agentero}
-								/>
-							) : (
-								<span className="flex items-center gap-1.5">
-									<CircleAlert
-										className="size-3.5 shrink-0 text-amber-500"
-										aria-hidden
+					{!isLocal ? (
+						<>
+							<div className="grid grid-cols-3 gap-2">
+								<div className="col-span-2 flex flex-col gap-1">
+									<Label>{t("servers.machines.sshHost")}</Label>
+									<Input
+										value={sshHost}
+										onChange={(e) => setSshHost(e.target.value)}
+										placeholder="user@host or ~/.ssh/config alias"
 									/>
-									<span className="text-muted-foreground">agentero</span>
-									<span className="ml-auto text-muted-foreground">
-										{t("servers.probe.missing")}
-									</span>
-									<Button
-										type="button"
-										size="sm"
-										variant="outline"
-										disabled={installing}
-										onClick={() => void install()}
-									>
-										{installing ? (
-											<LoaderCircle
-												className="size-3.5 animate-spin"
-												aria-hidden
-											/>
-										) : null}
-										{t("servers.probe.install")}
-									</Button>
-								</span>
-							)}
-							<ProbeRow
-								ok={Boolean(probe.opencode)}
-								label="opencode"
-								value={probe.opencodeVersion ?? t("servers.probe.missing")}
-							/>
-							<ProbeRow
-								ok={Boolean(probe.gitVersion)}
-								label="git"
-								value={probe.gitVersion ?? t("servers.probe.missing")}
-							/>
-						</div>
+								</div>
+								<div className="flex flex-col gap-1">
+									<Label>{t("servers.ssh.port")}</Label>
+									<Input
+										type="number"
+										value={port}
+										onChange={(e) => setPort(e.target.value)}
+										placeholder="22"
+									/>
+								</div>
+							</div>
+
+							<div className="grid grid-cols-2 gap-2">
+								<div className="flex flex-col gap-1">
+									<Label>{t("servers.ssh.identity")}</Label>
+									<Input
+										value={identityFile}
+										onChange={(e) => setIdentityFile(e.target.value)}
+										placeholder="~/.ssh/id_ed25519"
+									/>
+								</div>
+								<div className="flex flex-col gap-1">
+									<Label>{t("servers.ssh.jump")}</Label>
+									<Input
+										value={proxyJump}
+										onChange={(e) => setProxyJump(e.target.value)}
+										placeholder="bastion"
+									/>
+								</div>
+							</div>
+						</>
 					) : null}
 
-					{listing ? (
-						<div className="flex flex-col gap-1.5">
-							<div className="flex items-center gap-1">
-								<Button
-									type="button"
-									variant="ghost"
-									size="icon"
-									aria-label={t("servers.workdir.up")}
-									disabled={!listing.parent || probing}
-									onClick={() =>
-										listing.parent && void navigate(listing.parent)
-									}
-								>
-									<ChevronUp className="size-4" aria-hidden />
-								</Button>
-								<span className="min-w-0 flex-1 truncate rounded bg-muted/50 px-2 py-1 font-mono text-xs">
-									{listing.path}
-								</span>
-							</div>
-							<div className="max-h-52 overflow-auto rounded-lg border">
-								{listing.dirs.length === 0 ? (
-									<p className="px-2.5 py-2 text-muted-foreground text-xs">
-										{t("servers.workdir.empty")}
-									</p>
-								) : (
-									listing.dirs.map((dir) => (
-										<button
-											key={dir.path}
-											type="button"
-											onClick={() => void navigate(dir.path)}
-											className="flex w-full items-center gap-2 border-b border-border/40 px-2.5 py-1.5 text-left text-xs last:border-b-0 hover:bg-muted/50"
-										>
-											<Folder
-												className="size-3.5 shrink-0 text-muted-foreground"
-												aria-hidden
-											/>
-											<span className="truncate">{dir.name}</span>
-										</button>
-									))
-								)}
-							</div>
-							<div className="flex items-center gap-1.5 text-muted-foreground text-xs">
-								{listing.isGitRepo ? (
-									<span className="rounded bg-muted px-1.5 py-0.5">
-										{t("servers.workdir.git")}
-									</span>
-								) : null}
-								{listing.isVault ? (
-									<span className="rounded bg-muted px-1.5 py-0.5">
-										{t("servers.workdir.vault")}
-									</span>
-								) : null}
-								<span className="truncate">
-									{t("servers.workdir.current")}: {path}
-								</span>
-							</div>
+					<div className="grid grid-cols-2 gap-2">
+						<div className="flex flex-col gap-1">
+							<Label>{t("servers.machines.defaultWorkdir")}</Label>
+							<Input
+								value={defaultWorkdir}
+								onChange={(e) => setDefaultWorkdir(e.target.value)}
+								placeholder="~/projects/model"
+							/>
 						</div>
-					) : null}
+						<div className="flex flex-col gap-1">
+							<Label>{t("servers.machines.envCmd")}</Label>
+							<Input
+								value={envCmd}
+								onChange={(e) => setEnvCmd(e.target.value)}
+								placeholder="conda activate pt25"
+							/>
+						</div>
+					</div>
+
+					<div className="grid grid-cols-2 gap-2">
+						<div className="flex flex-col gap-1">
+							<Label>{t("servers.machines.tags")}</Label>
+							<Input
+								value={tags}
+								onChange={(e) => setTags(e.target.value)}
+								placeholder="a100-80g, training"
+							/>
+						</div>
+						<div className="flex flex-col gap-1">
+							<Label>{t("servers.machines.datasets")}</Label>
+							<Input
+								value={datasets}
+								onChange={(e) => setDatasets(e.target.value)}
+								placeholder="/data/imagenet, /data/coco"
+							/>
+						</div>
+					</div>
+
+					<div className="flex flex-col gap-1">
+						<Label>{t("servers.machines.note")}</Label>
+						<Textarea
+							rows={2}
+							value={note}
+							onChange={(e) => setNote(e.target.value)}
+							placeholder={t("servers.machines.notePlaceholder")}
+						/>
+					</div>
+
+					<div className="flex items-center gap-2">
+						<Label>{t("servers.machines.color")}</Label>
+						<div className="flex items-center gap-1.5">
+							{MACHINE_COLORS.map((c) => (
+								<button
+									key={c}
+									type="button"
+									onClick={() => setColor(c)}
+									className={cn(
+										"size-5 rounded-full border-2 transition-transform",
+										color === c
+											? "scale-110 border-foreground"
+											: "border-transparent",
+									)}
+									style={{ background: c }}
+									aria-label={c}
+								/>
+							))}
+						</div>
+					</div>
 				</div>
 
-				<div className="flex justify-end gap-2 pt-1">
-					<Button variant="ghost" onClick={() => onOpenChange(false)}>
-						{t("app:vault.remoteCancel")}
+				<DialogFooter>
+					<Button
+						variant="outline"
+						onClick={() => onOpenChange(false)}
+						disabled={saving}
+					>
+						{t("servers.machines.cancel")}
 					</Button>
 					<Button
-						disabled={!probe || !path || connecting}
-						onClick={() => void connect()}
+						onClick={() => void save()}
+						disabled={saving || !id.trim() || (!isLocal && !sshHost.trim())}
 					>
-						{connecting ? (
-							<LoaderCircle className="size-4 animate-spin" aria-hidden />
-						) : null}
-						{t("app:vault.remoteConnect")}
+						{t("servers.machines.save")}
 					</Button>
-				</div>
+				</DialogFooter>
 			</DialogContent>
 		</Dialog>
 	);
 }
 
 export function ServersPane() {
-	const { t } = useTranslation(["settings", "app"]);
-	const [saved, setSaved] = useState<SavedNode[]>(() => getSavedNodes());
-	const [nodes, setNodes] = useState<NodeTarget[]>([]);
-	const [infos, setInfos] = useState<Record<string, NodeInfo | null>>({});
+	const { t } = useTranslation("settings");
+	const machines = useLabStore((s) => s.machines);
+	const probesById = useLabStore((s) => s.probesById);
+	const probingIds = useLabStore((s) => s.probingIds);
+	const loadMachines = useLabStore((s) => s.loadMachines);
+	const probeMachine = useLabStore((s) => s.probeMachine);
+	const probeAllMachines = useLabStore((s) => s.probeAllMachines);
+	const removeMachine = useLabStore((s) => s.removeMachine);
+
 	const [sshHosts, setSshHosts] = useState<SshConfigHost[]>([]);
-	const [wizard, setWizard] = useState<{
-		host: string;
-		manual: boolean;
-	} | null>(null);
-	const [busy, setBusy] = useState<string | null>(null);
-	const [refreshing, setRefreshing] = useState(false);
-	const [snapshotFor, setSnapshotFor] = useState<string | null>(null);
-	const [snapshot, setSnapshot] = useState<NodeSnapshot | null>(null);
-	const [snapshotError, setSnapshotError] = useState<string | null>(null);
+	const [expandedId, setExpandedId] = useState<string | null>(null);
+	const [dialogOpen, setDialogOpen] = useState(false);
+	const [dialogInitial, setDialogInitial] =
+		useState<Partial<LabMachine> | null>(null);
 
 	const refresh = useCallback(async () => {
 		if (!isTauri()) return;
-		setRefreshing(true);
 		try {
-			const targets = await listNodes();
-			setNodes(targets);
-			const entries = await Promise.all(
-				targets.map(
-					async (node) =>
-						[node.sessionId, await nodeInfo(node.sessionId)] as const,
-				),
-			);
-			setInfos(Object.fromEntries(entries));
-			setSaved(getSavedNodes());
-		} finally {
-			setRefreshing(false);
+			await loadMachines(null);
+			const hosts = await remoteSshConfigHosts().catch(() => []);
+			setSshHosts(hosts);
+		} catch (err) {
+			notifyError(errorText(err));
 		}
-	}, []);
+	}, [loadMachines]);
 
 	useEffect(() => {
 		void refresh();
-		if (!isTauri()) return;
-		void remoteSshConfigHosts()
-			.then(setSshHosts)
-			.catch(() => setSshHosts([]));
 	}, [refresh]);
 
-	// Poll only while one node's card is expanded; collapse stops the timer.
-	useEffect(() => {
-		if (!snapshotFor) return;
-		let cancelled = false;
-		const load = async () => {
-			try {
-				const next = await nodeSnapshot(snapshotFor);
-				if (cancelled) return;
-				setSnapshot(next);
-				setSnapshotError(null);
-			} catch (error) {
-				if (!cancelled) setSnapshotError(errorText(error));
-			}
-		};
-		setSnapshot(null);
-		setSnapshotError(null);
-		void load();
-		const timer = window.setInterval(() => void load(), 5000);
-		return () => {
-			cancelled = true;
-			window.clearInterval(timer);
-		};
-	}, [snapshotFor]);
+	const openAdd = (prefill: Partial<LabMachine> | null = null) => {
+		setDialogInitial(prefill);
+		setDialogOpen(true);
+	};
 
-	const rows = useMemo<NodeRow[]>(() => {
-		const out: NodeRow[] = [];
-		const used = new Set<string>();
-		for (const entry of saved) {
-			const node = findAttachedNode(nodes, entry);
-			if (node) used.add(node.sessionId);
-			out.push({
-				key: node ? `session:${node.sessionId}` : `saved:${nodeKey(entry)}`,
-				title:
-					entry.label ||
-					(entry.port
-						? `${nodeDestination(entry)}:${entry.port}`
-						: nodeDestination(entry)),
-				remotePath: entry.remotePath,
-				saved: entry,
-				node,
-				info: node ? infos[node.sessionId] : undefined,
-			});
-		}
-		for (const node of nodes) {
-			if (used.has(node.sessionId)) continue;
-			out.push({
-				key: `session:${node.sessionId}`,
-				title: node.destination,
-				remotePath: node.remotePath,
-				node,
-				info: infos[node.sessionId],
-			});
-		}
-		return out;
-	}, [saved, nodes, infos]);
-
-	const connect = useCallback(
-		async (entry: SavedNode, rowKey: string) => {
-			setBusy(rowKey);
-			try {
-				await attachNode(entry);
-				setSaved(rememberNode(entry));
-				await refresh();
-				notifySuccess(t("servers.connected"));
-			} catch (error) {
-				notifyError(errorText(error));
-			} finally {
-				setBusy(null);
-			}
-		},
-		[refresh, t],
-	);
-
-	const disconnect = useCallback(
-		async (sessionId: string, rowKey: string) => {
-			setBusy(rowKey);
-			try {
-				await detachNode(sessionId);
-				await refresh();
-			} catch (error) {
-				notifyError(errorText(error));
-			} finally {
-				setBusy(null);
-			}
-		},
-		[refresh],
-	);
+	const anyProbing = Object.keys(probingIds).length > 0;
 
 	return (
-		<>
-			<PageTitle
-				title={t("servers.title")}
-				actions={
-					<Button
-						type="button"
-						variant="ghost"
-						size="icon"
-						aria-label={t("servers.refresh")}
-						disabled={refreshing}
-						onClick={() => void refresh()}
-					>
-						{refreshing ? (
-							<LoaderCircle className="size-4 animate-spin" aria-hidden />
-						) : (
-							<RefreshCw className="size-4" aria-hidden />
-						)}
-					</Button>
-				}
-			/>
+		<div className="flex flex-col gap-6">
+			<div>
+				<PageTitle
+					title={t("servers.title")}
+					className="mb-1"
+					actions={
+						<div className="flex items-center gap-2">
+							<Button
+								variant="outline"
+								size="sm"
+								disabled={anyProbing}
+								onClick={() => void probeAllMachines(null)}
+							>
+								<RefreshCw
+									className={cn(
+										"mr-1.5 size-3.5",
+										anyProbing && "animate-spin",
+									)}
+								/>
+								{t("servers.refresh")}
+							</Button>
+							<Button size="sm" onClick={() => openAdd(null)}>
+								<Plus className="mr-1.5 size-3.5" />
+								{t("servers.add.title")}
+							</Button>
+						</div>
+					}
+				/>
+				<p className="text-xs text-muted-foreground">{t("servers.hint")}</p>
+			</div>
 
-			<SettingsGroup>
-				<SettingsRow label={t("servers.nodes.title")}>
-					<span />
-				</SettingsRow>
-				{rows.length === 0 ? (
-					<SettingsRow label={t("servers.nodes.empty")}>
-						<span />
-					</SettingsRow>
-				) : (
-					rows.map((row) => {
-						const state = stateOf(row);
-						const working = busy === row.key;
-						const savedEntry = row.saved;
-						const node = row.node;
-						const sessionId = node?.sessionId ?? null;
-						const expanded = sessionId != null && snapshotFor === sessionId;
+			<div>
+				<SettingsSectionLabel>{t("servers.nodes.title")}</SettingsSectionLabel>
+				<SettingsGroup>
+					{machines.map((m) => {
+						const probe = probesById[m.id];
+						const isProbing = Boolean(probingIds[m.id]);
+						const isExpanded = expandedId === m.id;
+						const subtitle = [
+							m.kind === "local" ? "local" : m.sshHost,
+							m.hardware,
+							m.tags.length ? m.tags.join(", ") : null,
+						]
+							.filter(Boolean)
+							.join(" · ");
+
 						return (
-							<Fragment key={row.key}>
+							<div key={m.id} className="border-b last:border-b-0">
 								<SettingsRow
-									key={row.key}
 									label={
-										<span className="flex min-w-0 items-center gap-2">
-											<Tooltip>
-												<TooltipTrigger asChild>
-													<span
-														role="img"
-														aria-label={t(`servers.status.${state}`)}
-														className={`size-2 shrink-0 rounded-full ${STATE_DOT[state]}`}
-													/>
-												</TooltipTrigger>
-												<TooltipContent>
-													{t(`servers.status.${state}`)}
-													{row.info ? ` · v${row.info.version}` : ""}
-												</TooltipContent>
-											</Tooltip>
-											<span className="truncate font-medium">{row.title}</span>
-											<span className="truncate text-muted-foreground text-xs">
-												{row.remotePath}
-											</span>
+										<span className="inline-flex items-center gap-2">
+											<span
+												className="inline-block size-2.5 rounded-full"
+												style={{ background: m.color ?? "#64748b" }}
+											/>
+											<span className="font-mono">{m.id}</span>
+											{m.label ? (
+												<span className="font-normal text-muted-foreground">
+													({m.label})
+												</span>
+											) : null}
 										</span>
 									}
+									description={subtitle || undefined}
 								>
-									<span className="flex items-center gap-1">
-										{sessionId ? (
-											<Tooltip>
-												<TooltipTrigger asChild>
-													<Button
-														type="button"
-														variant="ghost"
-														size="icon"
-														aria-label={t("servers.snapshot.title")}
-														aria-pressed={expanded}
-														onClick={() =>
-															setSnapshotFor(expanded ? null : sessionId)
-														}
-													>
-														<Activity
-															className={`size-4 ${expanded ? "text-primary" : ""}`}
-															aria-hidden
-														/>
-													</Button>
-												</TooltipTrigger>
-												<TooltipContent>
-													{t("servers.snapshot.title")}
-												</TooltipContent>
-											</Tooltip>
-										) : null}
-										{working ? (
-											<LoaderCircle
-												className="size-4 animate-spin text-muted-foreground"
-												aria-hidden
+									<div className="flex items-center gap-1">
+										<Button
+											variant="ghost"
+											size="sm"
+											disabled={isProbing}
+											onClick={() => {
+												setExpandedId(m.id);
+												void probeMachine(m.id, null).catch((e) =>
+													notifyError(errorText(e)),
+												);
+											}}
+										>
+											<RefreshCw
+												className={cn(
+													"mr-1 size-3.5",
+													isProbing && "animate-spin",
+												)}
 											/>
-										) : node ? (
-											<Tooltip>
-												<TooltipTrigger asChild>
-													<Button
-														type="button"
-														variant="ghost"
-														size="icon"
-														aria-label={t("servers.nodes.disconnect")}
-														onClick={() =>
-															void disconnect(node.sessionId, row.key)
-														}
-													>
-														<Unplug className="size-4" aria-hidden />
-													</Button>
-												</TooltipTrigger>
-												<TooltipContent>
-													{t("servers.nodes.disconnect")}
-												</TooltipContent>
-											</Tooltip>
-										) : savedEntry ? (
-											<Tooltip>
-												<TooltipTrigger asChild>
-													<Button
-														type="button"
-														variant="ghost"
-														size="icon"
-														aria-label={t("servers.nodes.connect")}
-														onClick={() => void connect(savedEntry, row.key)}
-													>
-														<PlugZap className="size-4" aria-hidden />
-													</Button>
-												</TooltipTrigger>
-												<TooltipContent>
-													{t("servers.nodes.connect")}
-												</TooltipContent>
-											</Tooltip>
+											{t("servers.probe.run")}
+										</Button>
+										<Button
+											variant="ghost"
+											size="icon"
+											className="size-8"
+											onClick={() => openAdd(m)}
+											aria-label={t("servers.machines.edit")}
+										>
+											<Pencil className="size-3.5" />
+										</Button>
+										{m.id !== "local" ? (
+											<Button
+												variant="ghost"
+												size="icon"
+												className="size-8 text-muted-foreground hover:text-destructive"
+												onClick={() =>
+													void removeMachine(m.id).catch((e) =>
+														notifyError(errorText(e)),
+													)
+												}
+												aria-label={t("servers.nodes.remove")}
+											>
+												<Trash2 className="size-3.5" />
+											</Button>
 										) : null}
-										{savedEntry ? (
-											<Tooltip>
-												<TooltipTrigger asChild>
-													<Button
-														type="button"
-														variant="ghost"
-														size="icon"
-														aria-label={t("servers.nodes.remove")}
-														onClick={() => setSaved(forgetNode(savedEntry))}
-													>
-														<Trash2 className="size-4" aria-hidden />
-													</Button>
-												</TooltipTrigger>
-												<TooltipContent>
-													{t("servers.nodes.remove")}
-												</TooltipContent>
-											</Tooltip>
+										{probe ? (
+											<Button
+												variant="ghost"
+												size="icon"
+												className="size-8"
+												onClick={() => setExpandedId(isExpanded ? null : m.id)}
+											>
+												{isExpanded ? (
+													<ChevronDown className="size-4" />
+												) : (
+													<ChevronRight className="size-4" />
+												)}
+											</Button>
 										) : null}
-									</span>
+									</div>
 								</SettingsRow>
-								{expanded ? (
-									<div className="border-b border-border/50 bg-muted/20 px-4 py-2.5">
-										{snapshotError ? (
-											<p className="text-destructive text-xs">
-												{snapshotError}
-											</p>
-										) : snapshot ? (
-											<NodeSnapshotCard snapshot={snapshot} />
-										) : (
-											<span className="text-muted-foreground text-xs">…</span>
-										)}
+
+								{m.note || m.datasets.length > 0 ? (
+									<div className="flex flex-wrap items-center gap-x-4 gap-y-1 px-4 pb-2.5 text-xs text-muted-foreground">
+										{m.datasets.length > 0 ? (
+											<span>
+												{t("servers.machines.datasets")}:{" "}
+												<code className="text-foreground">
+													{m.datasets.join(", ")}
+												</code>
+											</span>
+										) : null}
+										{m.note ? <span>{m.note}</span> : null}
 									</div>
 								) : null}
-							</Fragment>
+
+								{isExpanded && probe ? (
+									<div className="bg-muted/20 px-4 py-3">
+										<NodeSnapshotCard snapshot={probe} />
+									</div>
+								) : null}
+							</div>
 						);
-					})
-				)}
-			</SettingsGroup>
+					})}
+				</SettingsGroup>
+			</div>
 
-			<SettingsGroup>
-				<SettingsRow label={t("servers.hosts.title")}>
-					<Button
-						type="button"
-						variant="ghost"
-						size="icon"
-						aria-label={t("servers.add.title")}
-						title={t("servers.add.title")}
-						onClick={() => setWizard({ host: "", manual: true })}
-					>
-						<Plus className="size-4" aria-hidden />
-					</Button>
-				</SettingsRow>
-				{sshHosts.length === 0 ? (
-					<SettingsRow label={t("servers.hosts.empty")}>
-						<span />
-					</SettingsRow>
-				) : (
-					sshHosts.map((entry) => (
-						<button
-							key={entry.alias}
-							type="button"
-							title={t("servers.hosts.open")}
-							onClick={() => setWizard({ host: entry.alias, manual: false })}
-							className={cn(
-								settingsRowClassName,
-								"group w-full cursor-pointer text-left hover:bg-muted/50",
-							)}
-						>
-							<span className="flex min-w-0 items-center gap-2">
-								<Server
-									className="size-3.5 shrink-0 text-muted-foreground"
-									aria-hidden
-								/>
-								<span className="truncate font-medium text-sm">
-									{entry.alias}
-								</span>
-								<span className="truncate text-muted-foreground text-xs">
-									{[entry.user, entry.hostname].filter(Boolean).join("@") ||
-										"—"}
-									{entry.port ? `:${entry.port}` : ""}
-								</span>
-							</span>
-							<ChevronRight
-								className="size-4 shrink-0 text-muted-foreground/50 opacity-0 transition-all group-hover:translate-x-0.5 group-hover:opacity-100 group-focus-visible:opacity-100"
-								aria-hidden
-							/>
-						</button>
-					))
-				)}
-			</SettingsGroup>
+			<div>
+				<SettingsSectionLabel>{t("servers.hosts.title")}</SettingsSectionLabel>
+				<SettingsGroup>
+					{sshHosts.length === 0 ? (
+						<div className="px-4 py-3 text-xs text-muted-foreground">
+							{t("servers.hosts.empty")}
+						</div>
+					) : (
+						sshHosts.map((h) => {
+							const alreadyAdded = machines.some(
+								(m) => m.sshHost === h.alias || m.id === h.alias,
+							);
+							return (
+								<SettingsRow
+									key={h.alias}
+									label={
+										<span className="inline-flex items-center gap-2 font-mono">
+											<Server className="size-3.5 text-muted-foreground" />
+											{h.alias}
+										</span>
+									}
+									description={[h.user, h.hostname, h.port]
+										.filter(Boolean)
+										.join(" · ")}
+								>
+									<Button
+										variant="outline"
+										size="sm"
+										disabled={alreadyAdded}
+										onClick={() =>
+											openAdd({
+												id: h.alias
+													.toLowerCase()
+													.replace(/[^a-z0-9_-]/g, "-")
+													.slice(0, 32),
+												kind: "ssh",
+												sshHost: h.alias,
+												port: h.port ?? null,
+												color: MACHINE_COLORS[2],
+											})
+										}
+									>
+										{alreadyAdded
+											? t("servers.machines.added")
+											: t("servers.machines.import")}
+									</Button>
+								</SettingsRow>
+							);
+						})
+					)}
+				</SettingsGroup>
+			</div>
 
-			<AddServerDialog
-				open={wizard !== null}
-				initialHost={wizard?.host ?? ""}
-				manual={wizard?.manual ?? true}
-				sshHosts={sshHosts}
-				onOpenChange={(next) => {
-					if (!next) setWizard(null);
-				}}
-				onConnected={() => void refresh()}
+			<MachineDialog
+				open={dialogOpen}
+				onOpenChange={setDialogOpen}
+				initial={dialogInitial}
 			/>
-		</>
+		</div>
 	);
 }

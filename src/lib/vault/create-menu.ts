@@ -23,7 +23,7 @@ const CONTEXT_KINDS = {
 	thesis: ["file", "folder"],
 	papers: ["file", "folder"],
 	agent: [],
-	experiments: [],
+	experiments: ["table"],
 } as const satisfies Record<
 	Exclude<CreateContext, null>,
 	readonly TreeCreateKind[]

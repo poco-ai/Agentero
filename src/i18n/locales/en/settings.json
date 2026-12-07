@@ -1408,29 +1408,47 @@
 		"failed": "Word integration failed: {{detail}}"
 	},
 	"servers": {
-		"title": "Servers",
-		"refresh": "Refresh node status",
-		"connected": "Node connected",
-		"hint": "Run agentero node serve in the work directory on the server first.",
+		"title": "Compute Machines",
+		"refresh": "Probe all",
+		"connected": "Online",
+		"hint": "Configure local and pure-SSH compute machines (aliases, datasets, workdirs, and environments). No daemon installation is required on remote servers.",
 		"nodes": {
-			"title": "Nodes",
-			"empty": "No nodes yet",
+			"title": "Machine Registry",
+			"empty": "No machines configured",
 			"connect": "Connect",
 			"disconnect": "Disconnect",
 			"remove": "Remove"
 		},
+		"machines": {
+			"id": "Alias (for Agent)",
+			"label": "Display label",
+			"sshHost": "SSH host / alias",
+			"defaultWorkdir": "Default workdir",
+			"envCmd": "Environment command",
+			"tags": "Tags (comma-separated)",
+			"datasets": "Datasets on this machine",
+			"note": "Usage rule for Agent",
+			"notePlaceholder": "e.g. Primary 4x A100 node with ImageNet; no internet access.",
+			"color": "Badge color",
+			"edit": "Edit machine",
+			"save": "Save",
+			"cancel": "Cancel",
+			"saved": "Machine saved",
+			"import": "Import",
+			"added": "Added"
+		},
 		"status": {
 			"online": "Online",
-			"no-daemon": "Connected, daemon not responding",
-			"offline": "Disconnected"
+			"no-daemon": "Unreachable",
+			"offline": "Offline"
 		},
 		"hosts": {
-			"title": "SSH hosts",
+			"title": "SSH hosts (~/.ssh/config)",
 			"empty": "No usable hosts in ~/.ssh/config.",
 			"open": "Open server"
 		},
 		"add": {
-			"title": "Add server"
+			"title": "Add machine"
 		},
 		"probe": {
 			"run": "Probe",

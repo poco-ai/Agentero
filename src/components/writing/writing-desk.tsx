@@ -17,6 +17,7 @@ import { WritingPdfBar } from "@/components/writing/writing-pdf-bar";
 import { WritingSyncButtons } from "@/components/writing/writing-sync-buttons";
 import { WritingSyncTab } from "@/components/writing/writing-sync-tab";
 import { useVaultStore, useWritingStore } from "@/hooks/use-app-stores";
+import { usePersistedSplit } from "@/hooks/use-persisted-layout";
 import { useTexRoot } from "@/hooks/use-tex-root";
 import { errorText } from "@/lib/core/error";
 import { notifyError } from "@/lib/core/notify";
@@ -64,7 +65,9 @@ export function WritingDesk() {
 	const discovering = useWritingStore((s) => s.discovering);
 	const historyActive = useWritingStore((s) => s.historyActive);
 	const syncActive = useWritingStore((s) => s.syncActive);
-	const [splitPosition, setSplitPosition] = useState(58);
+	const { initialPrimaryPct, initialSecondaryPct, handleLayoutChanged } =
+		usePersistedSplit("texSplitRatio", "writing-editor", 58);
+	const [splitPosition, setSplitPosition] = useState(initialPrimaryPct);
 	const [liveRoot, setLiveRoot] = useState<string | null>(null);
 	const livePreview = activeRoot != null && liveRoot === activeRoot;
 	const fallbackRoot =
@@ -93,12 +96,13 @@ export function WritingDesk() {
 				orientation="horizontal"
 				className="h-full min-h-0"
 				onLayoutChange={(layout) =>
-					setSplitPosition(layout["writing-editor"] ?? 58)
+					setSplitPosition(layout["writing-editor"] ?? initialPrimaryPct)
 				}
+				onLayoutChanged={handleLayoutChanged}
 			>
 				<ResizablePanel
 					id="writing-editor"
-					defaultSize="58"
+					defaultSize={String(initialPrimaryPct)}
 					minSize="24"
 					className="min-h-0 min-w-0"
 				>
@@ -128,7 +132,7 @@ export function WritingDesk() {
 				<ResizableHandle className="z-30" />
 				<ResizablePanel
 					id="writing-pdf"
-					defaultSize="42"
+					defaultSize={String(initialSecondaryPct)}
 					minSize="20"
 					className="min-h-0 min-w-0"
 				>

@@ -1,0 +1,34 @@
+---
+title: 从 AlphaXiv 导入
+description: 连接 AlphaXiv 账号，按文件夹批量导入论文，连同高亮和笔记一起搬过来。
+---
+
+在 AlphaXiv 上读过的论文，可以连同高亮和笔记一起搬进知识库。
+
+## 连接并导入
+
+<Steps>
+  <Step>
+    在 **设置 → 通用 → 集成** 粘贴 AlphaXiv 的 API key，点 **测试连接**。密钥在 [AlphaXiv API keys](https://www.alphaxiv.org/settings/api-keys) 创建。
+  </Step>
+  <Step>
+    打开知识库菜单，选 **从 AlphaXiv 导入**。想指定位置，就先进入目标文件夹再右键选同一项。
+  </Step>
+  <Step>
+    对话框按文件夹列出论文，勾选后点 **导入**。导入在后台继续，进度看左下角任务。
+  </Step>
+</Steps>
+
+你会看到勾选的论文出现在论文库里。
+
+## 会发生什么
+
+- 已在库里的论文不会重复下载，也不会被搬到新文件夹。
+- 默认用文件夹名作为论文标签，导入前可以取消。
+- 勾选 **同时导入高亮和笔记** 后，能定位的高亮显示在 PDF 中；独立笔记、网页高亮和无法定位的高亮存进这篇论文的笔记。补导不会重新下载 PDF，也不覆盖你改过的批注。
+
+<Callout type="info">
+  没有公开 arXiv 编号的论文会列在对话框里，注明暂不支持自动导入。
+</Callout>
+
+接下来：[整理论文库](/usage/library/)，或[和 Zotero 一起用](/usage/import-papers/zotero/)。

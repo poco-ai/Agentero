@@ -8,8 +8,8 @@
  * than one note, so single-note papers keep the plain tab.
  */
 
-import { ChevronDown, FilePlus2, FileText, NotebookPen } from "lucide-react";
-import { useMemo } from "react";
+import { ChevronDown, FilePlus2, NotebookPen } from "lucide-react";
+import { useCallback, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import {
 	DropdownMenu,
@@ -22,15 +22,22 @@ import {
 	DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { useVaultStore } from "@/hooks/use-app-stores";
+import { contextPathIcon } from "@/lib/agent/context-path-icon";
 import { basenameOf } from "@/lib/core/path";
 import { createNoteInFolder } from "@/lib/vault/actions";
 import { switchPaperNote } from "@/lib/workspace/actions";
+import { requestNoteRename } from "@/lib/workspace/paper-note-rename";
 import {
 	isMainPaperNote,
 	paperNotePaths,
 	paperNotesDir,
 } from "@/lib/workspace/paper-notes";
-import { type DocTab, normalizeTabPath } from "@/lib/workspace/tabs";
+import { getTabs } from "@/lib/workspace/store";
+import {
+	type DocTab,
+	findCanonicalTab,
+	normalizeTabPath,
+} from "@/lib/workspace/tabs";
 
 type NoteEntry = {
 	path: string;
@@ -63,6 +70,16 @@ export function PaperNoteSwitcher({ tab }: { tab: DocTab }) {
 		});
 	}, [notesPath, tree, t]);
 
+	// Two steps: the note is created and shown in this column, then its tab is
+	// put straight into rename mode with the placeholder name selected.
+	const createNote = useCallback(async () => {
+		if (!notesPath) return;
+		const created = await createNoteInFolder(paperNotesDir(notesPath));
+		if (!created) return;
+		const opened = findCanonicalTab(getTabs(), created);
+		if (opened) requestNoteRename(opened.id);
+	}, [notesPath]);
+
 	if (!notesPath || entries.length < 2) return null;
 
 	const current = normalizeTabPath(tab.path);
@@ -93,21 +110,19 @@ export function PaperNoteSwitcher({ tab }: { tab: DocTab }) {
 						if (entry) switchPaperNote(tab.id, entry.path);
 					}}
 				>
-					{entries.map((entry) => (
-						<DropdownMenuRadioItem key={entry.key} value={entry.key}>
-							{entry.main ? (
-								<NotebookPen className="size-3.5 shrink-0 text-muted-foreground" />
-							) : (
-								<FileText className="size-3.5 shrink-0 text-muted-foreground" />
-							)}
-							<span className="min-w-0 truncate">{entry.label}</span>
-						</DropdownMenuRadioItem>
-					))}
+					{entries.map((entry) => {
+						// Same glyph the file tree and the tab strip use for this path.
+						const Icon = entry.main ? NotebookPen : contextPathIcon(entry.path);
+						return (
+							<DropdownMenuRadioItem key={entry.key} value={entry.key}>
+								<Icon className="size-3.5 shrink-0 text-muted-foreground" />
+								<span className="min-w-0 truncate">{entry.label}</span>
+							</DropdownMenuRadioItem>
+						);
+					})}
 				</DropdownMenuRadioGroup>
 				<DropdownMenuSeparator />
-				<DropdownMenuItem
-					onSelect={() => void createNoteInFolder(paperNotesDir(notesPath))}
-				>
+				<DropdownMenuItem onSelect={() => void createNote()}>
 					<FilePlus2 className="size-3.5 shrink-0" />
 					{t("tabs.newNote")}
 				</DropdownMenuItem>

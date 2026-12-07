@@ -20,6 +20,17 @@ export const commands = {
 	 *  borrow the invoke context.
 	 */
 	settingsSet: (settings: AppSettings_Deserialize) => __TAURI_INVOKE<ApiResult<AppSettings_Serialize>>("settings_set", { settings }),
+	/**  Read the device-local chrome layout preferences (`chrome.json`). */
+	layoutChromeGet: () => __TAURI_INVOKE<ApiResult<ChromeLayoutGetResult>>("layout_chrome_get"),
+	/**
+	 *  Apply a field-level patch to `chrome.json` and broadcast `layout:chrome-changed`
+	 *  to all open windows when persisted state changed.
+	 */
+	layoutChromePatch: (patch: ChromeLayoutPatch) => __TAURI_INVOKE<ApiResult<ChromeLayout>>("layout_chrome_patch", { patch }),
+	/**  Read the device-local workspace layout snapshot for a vault. */
+	layoutWorkspaceGet: (vaultPath: string) => __TAURI_INVOKE<ApiResult<WorkspaceLayoutGetResult>>("layout_workspace_get", { vaultPath }),
+	/**  Apply a field-level patch to a vault's workspace layout snapshot. */
+	layoutWorkspacePatch: (vaultPath: string, patch: WorkspaceLayoutPatch) => __TAURI_INVOKE<ApiResult<null>>("layout_workspace_patch", { vaultPath, patch }),
 	/**
 	 *  Detected OS system proxy (Windows "Internet Settings"). Host requests
 	 *  already fall back to it when the app proxy is off; the updater plugin and
@@ -198,27 +209,25 @@ export const commands = {
 	jobCancel: (jobId: string) => typedError<ApiResult<boolean>, string>(__TAURI_INVOKE("job_cancel", { jobId })),
 	jobReport: (args: JobReportArgs) => typedError<ApiResult<JobSnapshot>, string>(__TAURI_INVOKE("job_report", { args })),
 	jobList: (args: JobListArgs) => typedError<ApiResult<JobSnapshot[]>, string>(__TAURI_INVOKE("job_list", { args })),
-	/**  Attached remote vaults usable as experiment nodes. */
-	experimentsNodes: () => typedError<ApiResult<NodeTarget[]>, string>(__TAURI_INVOKE("experiments_nodes")),
-	/**
-	 *  `GET /v1/info` of one node's daemon; `null` means the session is attached
-	 *  but no daemon answered (the board's "connect the daemon" state).
-	 */
-	experimentsNodeStatus: (sessionId: string) => typedError<ApiResult<NodeInfo | null>, string>(__TAURI_INVOKE("experiments_node_status", { sessionId })),
-	/**  Live resource snapshot of one node (CPU/memory/disk/GPU occupancy). */
-	experimentsNodeSnapshot: (sessionId: string) => typedError<ApiResult<NodeSnapshot>, string>(__TAURI_INVOKE("experiments_node_snapshot", { sessionId })),
-	/**  Submit an experiment to a node. */
-	experimentsSubmit: (args: ExperimentSubmitArgs) => typedError<ApiResult<TaskRecordWire>, string>(__TAURI_INVOKE("experiments_submit", { args })),
-	/**  Local board records (the vault mirror the poller refreshes). */
-	experimentsList: (vault: string) => typedError<ApiResult<TaskRecordWire[]>, string>(__TAURI_INVOKE("experiments_list", { vault })),
-	/**  Events of one task from the local mirror. */
-	experimentsEvents: (args: ExperimentEventArgs) => typedError<ApiResult<TaskEventWire[]>, string>(__TAURI_INVOKE("experiments_events", { args })),
-	/**  Cancel a task (searches the attached nodes). */
-	experimentsCancel: (args: ExperimentCancelArgs) => typedError<ApiResult<TaskRecordWire>, string>(__TAURI_INVOKE("experiments_cancel", { args })),
-	/**  One manual refresh pass over a node. */
-	experimentsRefresh: (args: ExperimentRefreshArgs) => typedError<ApiResult<TaskRecordWire[]>, string>(__TAURI_INVOKE("experiments_refresh", { args })),
-	/**  Start the background refresh poller for a vault (idempotent per vault). */
-	experimentsStartPolling: (vault: string) => typedError<ApiResult<null>, string>(__TAURI_INVOKE("experiments_start_polling", { vault })),
+	labMachinesList: (vault: string | null) => typedError<ApiResult<MachineConfig_Serialize[]>, string>(__TAURI_INVOKE("lab_machines_list", { vault })),
+	labMachineSave: (machine: MachineConfig_Deserialize) => typedError<ApiResult<MachineConfig_Serialize>, string>(__TAURI_INVOKE("lab_machine_save", { machine })),
+	labMachineRemove: (id: string) => typedError<ApiResult<boolean>, string>(__TAURI_INVOKE("lab_machine_remove", { id })),
+	labMachineProbe: (vault: string | null, machineId: string) => typedError<ApiResult<MachineProbe_Serialize>, string>(__TAURI_INVOKE("lab_machine_probe", { vault, machineId })),
+	labMachineExec: (args: LabMachineExecArgs) => typedError<ApiResult<ExecOutput>, string>(__TAURI_INVOKE("lab_machine_exec", { args })),
+	labCampaignsList: (vault: string) => typedError<ApiResult<CampaignRecord_Serialize[]>, string>(__TAURI_INVOKE("lab_campaigns_list", { vault })),
+	labCampaignGet: (vault: string, campaignId: string) => typedError<ApiResult<LabCampaignDetail_Serialize>, string>(__TAURI_INVOKE("lab_campaign_get", { vault, campaignId })),
+	labCampaignCreate: (args: LabCreateCampaignArgs) => typedError<ApiResult<CampaignRecord_Serialize>, string>(__TAURI_INVOKE("lab_campaign_create", { args })),
+	labCampaignUpdate: (args: LabUpdateCampaignArgs) => typedError<ApiResult<CampaignRecord_Serialize>, string>(__TAURI_INVOKE("lab_campaign_update", { args })),
+	labCampaignDelete: (vault: string, campaignId: string) => typedError<ApiResult<boolean>, string>(__TAURI_INVOKE("lab_campaign_delete", { vault, campaignId })),
+	labRunPropose: (args: LabProposeRunArgs) => typedError<ApiResult<RunRecord_Serialize>, string>(__TAURI_INVOKE("lab_run_propose", { args })),
+	labRunStart: (args: LabRunKeyArgs) => typedError<ApiResult<RunRecord_Serialize>, string>(__TAURI_INVOKE("lab_run_start", { args })),
+	labRunList: (vault: string, campaignId: string | null) => typedError<ApiResult<RunRecord_Serialize[]>, string>(__TAURI_INVOKE("lab_run_list", { vault, campaignId })),
+	labRunMetrics: (args: LabRunKeyArgs) => typedError<ApiResult<MetricPoint[]>, string>(__TAURI_INVOKE("lab_run_metrics", { args })),
+	labRunLogs: (args: LabRunLogsArgs) => typedError<ApiResult<string>, string>(__TAURI_INVOKE("lab_run_logs", { args })),
+	labRunCancel: (args: LabRunKeyArgs) => typedError<ApiResult<RunRecord_Serialize>, string>(__TAURI_INVOKE("lab_run_cancel", { args })),
+	labRunDecide: (args: LabRunDecideArgs) => typedError<ApiResult<RunRecord_Serialize>, string>(__TAURI_INVOKE("lab_run_decide", { args })),
+	labMetricLog: (args: LabMetricLogArgs) => typedError<ApiResult<RunRecord_Serialize>, string>(__TAURI_INVOKE("lab_metric_log", { args })),
+	labStartPolling: (vault: string) => typedError<ApiResult<null>, string>(__TAURI_INVOKE("lab_start_polling", { vault })),
 	/**  Delete generated layout/paper parse artifacts for every paper in the vault. */
 	clearParseResults: (args: ClearParseResultsArgs) => typedError<ApiResult<ClearParseResultsResult>, string>(__TAURI_INVOKE("clear_parse_results", { args })),
 	/**
@@ -628,13 +637,6 @@ export const commands = {
 	 */
 	agentPiProjectTrustGrant: (agentId: string, vaultPath: string) => __TAURI_INVOKE<ApiResult<PiProjectTrustStatus>>("agent_pi_project_trust_grant", { agentId, vaultPath }),
 	remoteConnect: (args: RemoteConnectArgs) => typedError<ApiResult<RemoteSessionInfo>, string>(__TAURI_INVOKE("remote_connect", { args })),
-	/**
-	 *  Attach a remote session as an experiment node **without** opening its vault
-	 *  as the workspace. `remote_connect` also rebinds the Zotero connector, which
-	 *  would hijack saves while the user stays on a local vault; the Servers pane
-	 *  and the startup re-connect only need the session.
-	 */
-	remoteNodeAttach: (args: RemoteConnectArgs) => typedError<ApiResult<RemoteSessionInfo>, string>(__TAURI_INVOKE("remote_node_attach", { args })),
 	/**  Detect the remote OS, CLI/agent runtimes and the login home. */
 	remoteProbe: (args: RemoteProbeArgs) => typedError<ApiResult<RemoteProbeResult>, string>(__TAURI_INVOKE("remote_probe", { args })),
 	/**  List the sub-directories of one remote folder for the work-directory picker. */
@@ -1025,13 +1027,15 @@ export const events = {
 	connectorStatus: makeEvent<ConnectorStatusEvent>("connector:status"),
 	cookieImportFinished: makeEvent<CookieImportFinishedEvent>("cookie-import:finished"),
 	cookieImportProgress: makeEvent<CookieImportProgressEvent>("cookie-import:progress"),
-	experimentChanged: makeEvent<ExperimentChangedEvent>("experiment:changed"),
 	jobChanged: makeEvent<JobChangedEvent>("job:changed"),
 	jobCompleted: makeEvent<JobCompletedEvent_Deserialize>("job:completed"),
 	jobFailed: makeEvent<JobFailedEvent_Deserialize>("job:failed"),
 	jobOffer: makeEvent<JobOfferEvent>("job:offer"),
 	jobProgress: makeEvent<JobProgressEvent_Deserialize>("job:progress"),
+	labRunUpdated: makeEvent<LabRunUpdatedEvent_Deserialize>("lab:run-updated"),
+	labWakeup: makeEvent<LabWakeupEvent>("lab:wakeup"),
 	layoutRemoteProgress: makeEvent<LayoutRemoteProgressEvent_Deserialize>("layout-remote:progress"),
+	layoutChromeChanged: makeEvent<LayoutChromeChangedEvent>("layout:chrome-changed"),
 	mcpStatus: makeEvent<McpStatusEvent>("mcp:status"),
 	mcpTunnelStatus: makeEvent<McpTunnelStatusEvent>("mcp:tunnel-status"),
 	menuInvoked: makeEvent<MenuInvokedEvent>("menu:invoked"),
@@ -2579,6 +2583,8 @@ export type AssetDownloadProgress_Serialize = {
 	totalCount?: number | null,
 };
 
+export type AutonomyMode = "eln" | "copilot" | "autoResearch";
+
 export type BackfillPaper = {
 	path: string,
 	title: string,
@@ -2735,6 +2741,64 @@ export type BuiltinProviderStatus = {
 	translateModel: string,
 	embeddingModel: string,
 	ocrModel: string,
+};
+
+export type CampaignBudget = CampaignBudget_Serialize | CampaignBudget_Deserialize;
+
+export type CampaignBudget_Deserialize = {
+	maxRuns?: number | null,
+	maxDurationMins?: number | null,
+};
+
+export type CampaignBudget_Serialize = {
+	maxRuns?: number | null,
+	maxDurationMins?: number | null,
+};
+
+export type CampaignKind = "ml" | "eln";
+
+export type CampaignRecord = CampaignRecord_Serialize | CampaignRecord_Deserialize;
+
+export type CampaignRecord_Deserialize = {
+	id: string,
+	title: string,
+	goal?: string | null,
+	kind: CampaignKind,
+	autonomy: AutonomyMode,
+	primaryMetric?: PrimaryMetric_Deserialize | null,
+	defaultMachine?: string | null,
+	allowedMachines?: string[],
+	repoPath?: string | null,
+	baseBranch?: string | null,
+	frontierBranch?: string | null,
+	envCmd?: string | null,
+	linkedPapers?: string[],
+	linkedNotes?: string[],
+	budget?: CampaignBudget_Deserialize,
+	agentSessionId?: string | null,
+	createdAt: string,
+	updatedAt: string,
+};
+
+export type CampaignRecord_Serialize = {
+	id: string,
+	title: string,
+	goal?: string | null,
+	kind: CampaignKind,
+	autonomy: AutonomyMode,
+	primaryMetric?: PrimaryMetric_Serialize | null,
+	defaultMachine?: string | null,
+	allowedMachines: string[],
+	repoPath?: string | null,
+	baseBranch?: string | null,
+	frontierBranch?: string | null,
+	envCmd?: string | null,
+	linkedPapers: string[],
+	linkedNotes: string[],
+	budget: CampaignBudget_Serialize,
+	agentSessionId?: string | null,
+	createdAt: string,
+	updatedAt: string,
 };
 
 /**  Status for a common agent row in Settings. */
@@ -3004,6 +3068,28 @@ export type ChatImportExtractResult = {
 	pmids: string[],
 	/**  Set when the input was a share link whose page we fetched. */
 	fetchedFrom: string | null,
+};
+
+export type ChromeLayout = {
+	version?: number,
+	left?: RailLayout,
+	right?: RailLayout,
+	readingMaximized?: boolean,
+	activePreset?: LayoutPresetSlot,
+	panels?: SubPanelLayouts,
+};
+
+export type ChromeLayoutGetResult = {
+	layout: ChromeLayout,
+	existed: boolean,
+};
+
+export type ChromeLayoutPatch = {
+	left?: RailLayoutPatch | null,
+	right?: RailLayoutPatch | null,
+	readingMaximized?: boolean | null,
+	activePreset?: LayoutPresetSlot | null,
+	panels?: SubPanelLayoutsPatch | null,
 };
 
 export type Citation = Citation_Serialize | Citation_Deserialize;
@@ -3835,41 +3921,13 @@ export type ErrorBody = {
  */
 export type ExecHost = "host" | "renderer";
 
-export type ExperimentCancelArgs = {
-	vault?: string | null,
-	id: string,
-};
-
-/**
- *  One experiment task record changed on the board (node poll or mutation).
- *  Payload is the wire mirror of the core `TaskRecord` (camelCase).
- */
-export type ExperimentChangedEvent = TaskRecordWire;
-
-export type ExperimentEventArgs = {
-	vault: string,
-	id: string,
-};
-
-export type ExperimentRefreshArgs = {
-	/**  Local vault root of the board. */
-	vault: string,
-	/**  Remote session id to refresh. */
-	target: string,
-};
-
-/**  Arguments of a submission (IPC command and mailbox route share them). */
-export type ExperimentSubmitArgs = {
-	/**  Local vault root for the board mirror. */
-	vault?: string | null,
-	/**  Remote session id, `remote:<id>` handle or SSH destination. */
-	target: string,
-	/**  Task text; the remote envelope is added here. */
-	prompt: string,
-	title?: string | null,
-	/**  Agent id; only `opencode` supports headless runs in this stage. */
-	agent?: string | null,
-	requestId?: string | null,
+export type ExecOutput = {
+	machineId: string,
+	workdir: string,
+	exitCode: number,
+	stdout: string,
+	stderr: string,
+	locationHeader: string,
 };
 
 export type ExportFontPayload = {
@@ -4023,6 +4081,14 @@ export type FsDirEntry = {
 	isFile: boolean,
 	/**  Vault-relative path using `/`. */
 	path: string,
+};
+
+export type GpuInfo = {
+	index: number,
+	name: string,
+	memTotalMb: number,
+	memUsedMb: number,
+	utilPct: number,
 };
 
 export type GraphApplyPathsArgs = {
@@ -4484,6 +4550,149 @@ Json[] |
 /**  JSON object. */
 { [key in string]: Json };
 
+export type LabCampaignDetail = LabCampaignDetail_Serialize | LabCampaignDetail_Deserialize;
+
+export type LabCampaignDetail_Deserialize = {
+	campaign: CampaignRecord_Deserialize,
+	runs: RunRecord_Deserialize[],
+	resultsTableRel: string,
+	studyNoteRel: string,
+};
+
+export type LabCampaignDetail_Serialize = {
+	campaign: CampaignRecord_Serialize,
+	runs: RunRecord_Serialize[],
+	resultsTableRel: string,
+	studyNoteRel: string,
+};
+
+export type LabCreateCampaignArgs = {
+	vault: string,
+	id: string | null,
+	title: string,
+	goal: string | null,
+	kind: CampaignKind,
+	autonomy: AutonomyMode,
+	metricName: string | null,
+	metricDirection: MetricDirection | null,
+	metricBaseline: number | null,
+	metricTarget: number | null,
+	defaultMachine: string | null,
+	allowedMachines?: string[],
+	repoPath: string | null,
+	baseBranch: string | null,
+	envCmd: string | null,
+	linkedPapers?: string[],
+	linkedNotes?: string[],
+	maxRuns: number | null,
+	maxDurationMins: number | null,
+};
+
+export type LabMachineExecArgs = {
+	vault: string | null,
+	machine: string,
+	workdir: string | null,
+	env: string | null,
+	command: string,
+	timeout: number | null,
+};
+
+export type LabMetricLogArgs = {
+	vault: string,
+	campaignId: string,
+	runId: string,
+	step: number | null,
+	values: { [key in string]: number | null },
+};
+
+export type LabProposeRunArgs = {
+	vault: string,
+	campaignId: string,
+	title: string,
+	hypothesis: string | null,
+	machineId: string | null,
+	workdir: string | null,
+	command: string | null,
+	gpus?: number,
+	useWorktree?: boolean,
+	params?: { [key in string]: Json },
+};
+
+export type LabRunDecideArgs = {
+	vault: string,
+	campaignId: string,
+	runId: string,
+	decision: RunDecision,
+	summary: string | null,
+};
+
+export type LabRunKeyArgs = {
+	vault: string,
+	campaignId: string,
+	runId: string,
+};
+
+export type LabRunLogsArgs = {
+	vault: string,
+	campaignId: string,
+	runId: string,
+	lines: number | null,
+};
+
+/**  One lab run updated (new metrics or terminal status). */
+export type LabRunUpdatedEvent = LabRunUpdatedEvent_Serialize | LabRunUpdatedEvent_Deserialize;
+
+/**  One lab run updated (new metrics or terminal status). */
+export type LabRunUpdatedEvent_Deserialize = LabRunUpdatedPayload_Deserialize;
+
+/**  One lab run updated (new metrics or terminal status). */
+export type LabRunUpdatedEvent_Serialize = LabRunUpdatedPayload_Serialize;
+
+export type LabRunUpdatedPayload = LabRunUpdatedPayload_Serialize | LabRunUpdatedPayload_Deserialize;
+
+export type LabRunUpdatedPayload_Deserialize = {
+	vault: string,
+	run: RunRecord_Deserialize,
+	newMetricsCount: number,
+};
+
+export type LabRunUpdatedPayload_Serialize = {
+	vault: string,
+	run: RunRecord_Serialize,
+	newMetricsCount: number,
+};
+
+export type LabUpdateCampaignArgs = {
+	vault: string,
+	campaignId: string,
+	title: string | null,
+	goal: string | null,
+	autonomy: AutonomyMode | null,
+	defaultMachine: string | null,
+	allowedMachines: string[] | null,
+	repoPath: string | null,
+	baseBranch: string | null,
+	envCmd: string | null,
+	linkedPapers: string[] | null,
+	linkedNotes: string[] | null,
+	maxRuns: number | null,
+	agentSessionId: string | null,
+};
+
+/**  Terminal run wakeup briefing for Copilot / AutoResearch loops. */
+export type LabWakeupEvent = LabWakeupPayload;
+
+export type LabWakeupPayload = {
+	vault: string,
+	campaignId: string,
+	campaignTitle: string,
+	runId: string,
+	autonomy: AutonomyMode,
+	status: RunStatus,
+	agentSessionId?: string | null,
+	briefing: string,
+};
+
 export type LatexArtifacts = {
 	pdfPath: string,
 	logPath: string,
@@ -4583,11 +4792,7 @@ export type LatexTool = {
 	cwd: string | null,
 };
 
-export type LaunchSpecWire = {
-	program: string,
-	args?: string[],
-	env?: { [key in string]: string },
-};
+export type LayoutChromeChangedEvent = ChromeLayout;
 
 export type LayoutModelStatus = {
 	ready: boolean,
@@ -4597,6 +4802,8 @@ export type LayoutModelStatus = {
 	/**  Relative path segment for the `agentero-model` URI scheme. */
 	fileName: string,
 };
+
+export type LayoutPresetSlot = "none" | "agent" | "notes";
 
 export type LayoutProviderConfig = {
 	apiKey?: string,
@@ -4901,6 +5108,74 @@ export type LookupImportResult_Serialize = {
 	recognizePending: boolean,
 };
 
+export type MachineConfig = MachineConfig_Serialize | MachineConfig_Deserialize;
+
+export type MachineConfig_Deserialize = {
+	id: string,
+	label?: string | null,
+	kind: MachineKind,
+	sshHost?: string | null,
+	port?: number | null,
+	identityFile?: string | null,
+	proxyJump?: string | null,
+	tags?: string[],
+	datasets?: string[],
+	defaultWorkdir?: string | null,
+	envCmd?: string | null,
+	note?: string | null,
+	color?: string | null,
+	hardware?: string | null,
+};
+
+export type MachineConfig_Serialize = {
+	id: string,
+	label?: string | null,
+	kind: MachineKind,
+	sshHost?: string | null,
+	port?: number | null,
+	identityFile?: string | null,
+	proxyJump?: string | null,
+	tags: string[],
+	datasets: string[],
+	defaultWorkdir?: string | null,
+	envCmd?: string | null,
+	note?: string | null,
+	color?: string | null,
+	hardware?: string | null,
+};
+
+export type MachineKind = "local" | "ssh";
+
+export type MachineProbe = MachineProbe_Serialize | MachineProbe_Deserialize;
+
+export type MachineProbe_Deserialize = {
+	machineId: string,
+	online: boolean,
+	at: string,
+	gpus?: GpuInfo[],
+	load1?: number | null,
+	cpus?: number | null,
+	memTotalMb?: number | null,
+	memAvailableMb?: number | null,
+	diskFreeGb?: number | null,
+	diskTotalGb?: number | null,
+	error?: string | null,
+};
+
+export type MachineProbe_Serialize = {
+	machineId: string,
+	online: boolean,
+	at: string,
+	gpus: GpuInfo[],
+	load1?: number | null,
+	cpus?: number | null,
+	memTotalMb?: number | null,
+	memAvailableMb?: number | null,
+	diskFreeGb?: number | null,
+	diskTotalGb?: number | null,
+	error?: string | null,
+};
+
 export type McpSetEnabledArgs = {
 	enabled: boolean,
 };
@@ -4960,6 +5235,14 @@ export type MenuInvokedEvent = {
 	browserFocused: boolean,
 };
 
+export type MetricDirection = "higher" | "lower";
+
+export type MetricPoint = {
+	step: number | null,
+	at: string,
+	metrics?: { [key in string]: number | null },
+};
+
 /**  Progress event streamed to the UI while a migration runs. */
 export type MigrateProgress = {
 	current: number,
@@ -5000,35 +5283,6 @@ export type NetworkEndpointDiagnostic_Serialize = {
 };
 
 export type NetworkStatus = "reachable" | "timeout" | "unreachable";
-
-export type NodeDisk = {
-	path: string,
-	freeGb: number,
-	totalGb: number,
-};
-
-export type NodeGpu = {
-	index: number,
-	name: string,
-	memTotalMb: number,
-	memUsedMb: number,
-	utilPct: number,
-	procs: NodeGpuProc[],
-};
-
-/**  One GPU as the node probe sees it (IPC mirror). */
-export type NodeGpuProc = {
-	pid: number,
-	user: string,
-	memMb: number,
-};
-
-/**  `GET /v1/info` from a node daemon. */
-export type NodeInfo = {
-	name: string,
-	version: string,
-	vault: string,
-};
 
 /**
  *  Actionable follow-up for a failed package-manager install.
@@ -5081,32 +5335,6 @@ export type NodeInstallResult_Serialize = {
 	hint?: NodeInstallHint | null,
 	/**  Host probe re-run after the install attempt. */
 	report: HostDoctorReport_Serialize,
-};
-
-export type NodeRefWire = {
-	destination: string,
-	vaultPath: string,
-};
-
-/**  Live resource snapshot of one node (`GET /v1/snapshot`). */
-export type NodeSnapshot = {
-	at: string,
-	gpus: NodeGpu[],
-	load1: number | null,
-	cpus?: number,
-	memTotalMb: number | null,
-	memAvailableMb: number | null,
-	interactiveUsers: string[],
-	disks: NodeDisk[],
-};
-
-/**  One node daemon reachable through an attached remote session. */
-export type NodeTarget = {
-	sessionId: string,
-	/**  SSH destination as shown to the user (`user@host` or alias). */
-	destination: string,
-	remotePath: string,
-	localSim: boolean,
 };
 
 export type NotesTemplateSeedResult = {
@@ -5291,6 +5519,16 @@ export type PaperImportResult = {
 };
 
 export type PaperImportedEvent = PaperFactPayload;
+
+export type PaperInfoPanelLayout = {
+	open?: boolean,
+	heightPx?: number,
+};
+
+export type PaperInfoPanelPatch = {
+	open?: boolean | null,
+	heightPx?: number | null,
+};
 
 export type PaperIngestReconcileArgs = {
 	vaultPath: string,
@@ -5715,8 +5953,6 @@ export type PermissionRequestEvent = {
 	kind: string | null,
 	paths: string[],
 	options: PermissionOptionView[],
-	/**  Remote host when this request came from a delegated run. */
-	host?: string | null,
 };
 
 export type PermissionRequestEvt = PermissionRequestEvent;
@@ -5766,6 +6002,22 @@ export type PresentedFile = {
 	vault: string,
 	path: string,
 	title: string | null,
+};
+
+export type PrimaryMetric = PrimaryMetric_Serialize | PrimaryMetric_Deserialize;
+
+export type PrimaryMetric_Deserialize = {
+	name: string,
+	direction: MetricDirection,
+	baseline?: number | null,
+	target?: number | null,
+};
+
+export type PrimaryMetric_Serialize = {
+	name: string,
+	direction: MetricDirection,
+	baseline?: number | null,
+	target?: number | null,
 };
 
 export type ProbeEmbeddingArgs = {
@@ -5848,6 +6100,16 @@ export type QuestionDraftInput = {
 	/**  论文主页链接；为空时按 DOI / arXiv 推导。 */
 	url?: string,
 	abstractText?: string,
+};
+
+export type RailLayout = {
+	open?: boolean,
+	widthPx?: number,
+};
+
+export type RailLayoutPatch = {
+	open?: boolean | null,
+	widthPx?: number | null,
 };
 
 /**
@@ -6137,13 +6399,6 @@ export type ResolvedLink_Serialize = {
 	candidates?: string[],
 };
 
-export type ResourceReqsWire = {
-	gpus?: number,
-	gpuMemGb?: number,
-	cpus?: number,
-	memGb?: number,
-};
-
 export type RtexEventEvt = RtexEventPayload;
 
 /**
@@ -6173,6 +6428,8 @@ export type RtexStatus = {
 	texdir: string | null,
 	error: string | null,
 };
+
+export type RunDecision = "pending" | "keep" | "discard";
 
 export type RunOnceAccepted = {
 	sessionId: string,
@@ -6326,6 +6583,70 @@ export type RunOnceRequest_Serialize = {
 	resumeTranscript?: string | null,
 };
 
+export type RunRecord = RunRecord_Serialize | RunRecord_Deserialize;
+
+export type RunRecord_Deserialize = {
+	id: string,
+	campaignId: string,
+	registryId?: string | null,
+	title: string,
+	hypothesis?: string | null,
+	machineId: string,
+	workdir?: string | null,
+	command?: string | null,
+	gpus?: number,
+	useWorktree?: boolean,
+	branch?: string | null,
+	baseCommit?: string | null,
+	finalCommit?: string | null,
+	remoteRunDir?: string | null,
+	pid?: number | null,
+	tmuxSession?: string | null,
+	status: RunStatus,
+	decision: RunDecision,
+	statusReason?: string | null,
+	params?: { [key in string]: Json },
+	latestMetrics?: { [key in string]: number | null },
+	summary?: string | null,
+	exitCode?: number | null,
+	metricsOffset?: number,
+	createdAt: string,
+	startedAt?: string | null,
+	endedAt?: string | null,
+};
+
+export type RunRecord_Serialize = {
+	id: string,
+	campaignId: string,
+	registryId?: string | null,
+	title: string,
+	hypothesis?: string | null,
+	machineId: string,
+	workdir?: string | null,
+	command?: string | null,
+	gpus: number,
+	useWorktree: boolean,
+	branch?: string | null,
+	baseCommit?: string | null,
+	finalCommit?: string | null,
+	remoteRunDir?: string | null,
+	pid?: number | null,
+	tmuxSession?: string | null,
+	status: RunStatus,
+	decision: RunDecision,
+	statusReason?: string | null,
+	params: { [key in string]: Json },
+	latestMetrics: { [key in string]: number | null },
+	summary?: string | null,
+	exitCode?: number | null,
+	metricsOffset: number,
+	createdAt: string,
+	startedAt?: string | null,
+	endedAt?: string | null,
+};
+
+export type RunStatus = "proposed" | "queued" | "running" | "succeeded" | "failed" | "cancelled";
+
 export type ScratchClearResult = {
 	freedBytes: number,
 };
@@ -6434,6 +6755,16 @@ export type SidebarBrowserState = {
 	canGoForward: boolean,
 };
 
+export type SidebarFilesTreeLayout = {
+	open?: boolean,
+	widthPx?: number,
+};
+
+export type SidebarFilesTreePatch = {
+	open?: boolean | null,
+	widthPx?: number | null,
+};
+
 export type SkillCandidate = {
 	name: string,
 	description: string,
@@ -6507,6 +6838,22 @@ export type StageImportFileArgs = {
 export type StageImportFileResult = {
 	/**  Absolute path written on disk. */
 	path: string,
+};
+
+export type SubPanelLayouts = {
+	paperInfo?: PaperInfoPanelLayout,
+	notesSplitRatio?: number | null,
+	texSplitRatio?: number | null,
+	texReviewWidthPx?: number,
+	sidebarFilesTree?: SidebarFilesTreeLayout,
+};
+
+export type SubPanelLayoutsPatch = {
+	paperInfo?: PaperInfoPanelPatch | null,
+	notesSplitRatio?: number | null,
+	texSplitRatio?: number | null,
+	texReviewWidthPx?: number | null,
+	sidebarFilesTree?: SidebarFilesTreePatch | null,
 };
 
 export type SyncBackendConfig = SyncBackendConfig_Serialize | SyncBackendConfig_Deserialize;
@@ -6924,49 +7271,6 @@ export type SyncTexSource = {
 
 export type SyncVaultArgs = {
 	vaultPath: string,
-};
-
-/**  Owned IPC mirror of the core `TaskEvent`. */
-export type TaskEventWire = {
-	seq: number,
-	at: string,
-	type: string,
-	text?: string | null,
-	payload?: Json | null,
-};
-
-export type TaskOutcomeWire = {
-	exitCode?: number | null,
-	summary?: string | null,
-};
-
-/**  Owned IPC mirror of the core `TaskRecord`. */
-export type TaskRecordWire = {
-	id: string,
-	title?: string | null,
-	createdAt: string,
-	spec: TaskSpecWire,
-	status: string,
-	statusReason?: string | null,
-	node: NodeRefWire,
-	agentLabel?: string,
-	artifacts?: string[],
-	result?: TaskOutcomeWire | null,
-	timestamps?: TaskTimesWire,
-};
-
-export type TaskSpecWire = {
-	prompt: string,
-	title?: string | null,
-	launch: LaunchSpecWire,
-	resources?: ResourceReqsWire,
-	maxDurationSecs?: number,
-};
-
-export type TaskTimesWire = {
-	submittedAt?: string | null,
-	startedAt?: string | null,
-	endedAt?: string | null,
 };
 
 /**  One row in Settings. `name` is a brand name shown verbatim. */
@@ -7901,6 +8205,29 @@ export type WordSubmit = {
 };
 
 export type WorkspaceCliRequestEvent = WorkspaceRequest;
+
+export type WorkspaceLayoutGetResult = {
+	snapshot: WorkspaceLayoutSnapshot | null,
+	existed: boolean,
+	unreadable: boolean,
+};
+
+export type WorkspaceLayoutPatch = {
+	mainDock?: Json | null,
+	clearMainDock?: boolean,
+	sidebarDock?: Json | null,
+	clearSidebarDock?: boolean,
+	treeExpanded?: string[] | null,
+};
+
+export type WorkspaceLayoutSnapshot = {
+	version?: number,
+	vaultPath?: string,
+	updatedAt?: number,
+	mainDock?: Json | null,
+	sidebarDock?: Json | null,
+	treeExpanded?: string[],
+};
 
 export type WorkspaceReply = {
 	id: string,

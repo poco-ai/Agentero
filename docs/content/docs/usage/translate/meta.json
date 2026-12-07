@@ -1,0 +1,6 @@
+{
+	"title": "翻译",
+	"collapsible": true,
+	"defaultOpen": false,
+	"pages": ["full-text", "service"]
+}

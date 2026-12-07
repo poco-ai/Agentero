@@ -8,6 +8,7 @@
 pub mod analytics;
 pub mod context;
 pub mod evidence;
+pub mod lab;
 pub mod lifecycle;
 pub mod markdown;
 pub mod open_request;
@@ -15,7 +16,6 @@ pub mod paper;
 pub mod pdf;
 pub mod research_table;
 pub mod sync;
-pub mod tasks;
 pub mod translate;
 pub mod vault;
 pub mod zhihu;

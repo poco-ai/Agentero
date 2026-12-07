@@ -1,354 +1,304 @@
 /**
- * Experiments surface: grouped list (Linear-style) and an optional read-only
- * board, both backed by the local vault mirror. Rows open a right-side detail
- * with the live event tail, artifacts and cancel/retry.
+ * Unified Lab Overview (`agentero:experiments`):
+ *  - Cluster Strip (all configured Local + SSH machines with live probe expand)
+ *  - Campaigns tab (cards with mini frontier sparklines, autonomy badges, + New Campaign)
+ *  - Tables & Datasets tab (unified view of all vault `*.table.json`)
  */
 
-import { Columns3, FlaskConical, List, Plus, RefreshCw } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+	ChevronDown,
+	ChevronRight,
+	Database,
+	FlaskConical,
+	Plus,
+	RefreshCw,
+	Settings,
+	Table2,
+} from "lucide-react";
+import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { ExperimentDetail } from "@/components/experiments/experiment-detail";
-import { ExperimentRow } from "@/components/experiments/experiment-row";
-import {
-	type ExperimentPhase,
-	nodeLabel,
-	PHASE_ORDER,
-	phaseIcon,
-	phaseLabelKey,
-	phaseOf,
-	timeLabel,
-} from "@/components/experiments/experiment-status";
-import { SubmitDialog } from "@/components/experiments/submit-dialog";
-import { PaneHeader } from "@/components/shell/pane-header";
 import { Button } from "@/components/ui/button";
-import { Skeleton } from "@/components/ui/skeleton";
-import {
-	commands,
-	events,
-	type NodeTarget,
-	type TaskRecordWire,
-} from "@/lib/core/bindings";
+import { EmptyState } from "@/components/ui/empty-state";
 import { errorText } from "@/lib/core/error";
-import { callApiResult } from "@/lib/core/ipc";
-import { logger } from "@/lib/core/logger";
 import { notifyError } from "@/lib/core/notify";
-import { readJsonStorage, writeStorageRaw } from "@/lib/core/storage";
-import { toSafeDisposer } from "@/lib/core/tauri-events";
+import { cn } from "@/lib/core/utils";
+import { useLabStore } from "@/lib/experiments/lab-store";
+import {
+	listResearchTables,
+	type ResearchTableSummary,
+} from "@/lib/research-table/catalog";
+import { openSettingsWindow } from "@/lib/shell/settings-window";
+import { joinVaultPath } from "@/lib/vault/path";
+import { openPath, selectCampaign } from "@/lib/workspace/navigation";
+import { FrontierMiniChart } from "./mini-charts";
+import { NewCampaignDialog } from "./new-campaign-dialog";
+import { NodeSnapshotCard } from "./node-snapshot";
 
-type BoardView = "list" | "board";
-
-const VIEW_KEY = "agentero-experiments-view";
-
-function initialView(): BoardView {
-	const raw = readJsonStorage<unknown>(VIEW_KEY, "list");
-	return raw === "board" ? "board" : "list";
-}
+type OverviewTab = "campaigns" | "tables";
 
 export function ExperimentsPanel({ vaultPath }: { vaultPath: string | null }) {
 	const { t } = useTranslation("experiments");
-	const [tasks, setTasks] = useState<TaskRecordWire[] | null>(null);
-	const [nodes, setNodes] = useState<NodeTarget[]>([]);
-	const [nodeHealth, setNodeHealth] = useState<Record<string, boolean>>({});
+	const machines = useLabStore((s) => s.machines);
+	const probesById = useLabStore((s) => s.probesById);
+	const probingIds = useLabStore((s) => s.probingIds);
+	const campaigns = useLabStore((s) => s.campaigns);
+	const runsByCampaign = useLabStore((s) => s.runsByCampaign);
+	const loadMachines = useLabStore((s) => s.loadMachines);
+	const probeMachine = useLabStore((s) => s.probeMachine);
+	const probeAllMachines = useLabStore((s) => s.probeAllMachines);
+	const loadCampaigns = useLabStore((s) => s.loadCampaigns);
+
+	const [tab, setTab] = useState<OverviewTab>("campaigns");
+	const [expandedMachine, setExpandedMachine] = useState<string | null>(null);
+	const [tables, setTables] = useState<ResearchTableSummary[]>([]);
 	const [dialogOpen, setDialogOpen] = useState(false);
-	const [selectedId, setSelectedId] = useState<string | null>(null);
-	const [view, setView] = useState<BoardView>(initialView);
-	const pollingStarted = useRef(false);
 
-	const setBoardView = useCallback((next: BoardView) => {
-		setView(next);
-		writeStorageRaw(VIEW_KEY, JSON.stringify(next));
-	}, []);
-
-	const reload = useCallback(async () => {
-		if (!vaultPath) return;
-		try {
-			const records = await callApiResult(() =>
-				commands.experimentsList(vaultPath),
-			);
-			setTasks(
-				[...(records ?? [])].sort((a, b) =>
-					b.createdAt.localeCompare(a.createdAt),
-				),
-			);
-		} catch (error) {
-			notifyError(errorText(error));
-			setTasks([]);
-		}
-	}, [vaultPath]);
-
-	// Bootstrap: mirror list, node targets, and the host-side poller.
 	useEffect(() => {
 		if (!vaultPath) return;
-		void reload();
-		callApiResult(() => commands.experimentsNodes())
-			.then((targets) => {
-				const list = targets ?? [];
-				setNodes(list);
-				for (const node of list) {
-					callApiResult(() => commands.experimentsNodeStatus(node.sessionId))
-						.then((info) => {
-							setNodeHealth((prev) => ({
-								...prev,
-								[node.sessionId]: Boolean(info),
-							}));
-						})
-						.catch(() => {
-							setNodeHealth((prev) => ({ ...prev, [node.sessionId]: false }));
-						});
-				}
-			})
-			.catch((error) => logger.warn("experiments nodes failed", { error }));
-		if (!pollingStarted.current) {
-			pollingStarted.current = true;
-			commands
-				.experimentsStartPolling(vaultPath)
-				.then((res) => {
-					if (res.status === "error") notifyError(res.error);
-				})
-				.catch((error) => notifyError(errorText(error)));
-		}
-	}, [vaultPath, reload]);
+		void loadMachines(vaultPath);
+		void loadCampaigns(vaultPath);
+		void listResearchTables(vaultPath)
+			.then((res) => setTables(res.tables))
+			.catch(() => setTables([]));
+	}, [vaultPath, loadMachines, loadCampaigns]);
 
-	// Live updates: merge changed records into the row list.
-	useEffect(() => {
-		const dispose = toSafeDisposer(
-			events.experimentChanged.listen((event) => {
-				const record = event.payload as unknown as TaskRecordWire;
-				setTasks((prev) => {
-					if (!prev) return prev;
-					const next = prev.filter((task) => task.id !== record.id);
-					next.unshift(record);
-					next.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-					return next;
-				});
-			}),
+	if (!vaultPath) {
+		return (
+			<EmptyState>
+				<div className="flex flex-col items-center gap-1">
+					<p className="font-medium text-foreground">{t("empty")}</p>
+					<p className="text-xs">{t("emptyHint")}</p>
+				</div>
+			</EmptyState>
 		);
-		return () => dispose();
-	}, []);
+	}
 
-	const retry = useCallback(
-		(task: TaskRecordWire) => {
-			if (!vaultPath || !task.node.destination) return;
-			callApiResult(() =>
-				commands.experimentsSubmit({
-					vault: vaultPath,
-					target: task.node.destination,
-					prompt: task.spec.prompt,
-					title: task.title ?? null,
-					agent: task.agentLabel || "opencode",
-					requestId: crypto.randomUUID(),
-				}),
-			).catch((error) => notifyError(errorText(error)));
-		},
-		[vaultPath],
-	);
-
-	const groups = useMemo(() => {
-		const buckets = new Map<ExperimentPhase, TaskRecordWire[]>();
-		for (const phase of PHASE_ORDER) buckets.set(phase, []);
-		for (const task of tasks ?? []) {
-			buckets.get(phaseOf(task.status))?.push(task);
-		}
-		return PHASE_ORDER.map((phase) => ({
-			phase,
-			items: buckets.get(phase) ?? [],
-		}));
-	}, [tasks]);
-
-	const selected = useMemo(
-		() => (tasks ?? []).find((task) => task.id === selectedId) ?? null,
-		[tasks, selectedId],
-	);
-
-	const empty = useMemo(() => tasks !== null && tasks.length === 0, [tasks]);
+	const anyProbing = Object.keys(probingIds).length > 0;
 
 	return (
-		<div className="flex h-full min-h-0 flex-col">
-			<PaneHeader
-				trailing={
-					<>
-						<div className="flex items-center rounded-md border border-border p-0.5">
+		<div className="flex h-full min-h-0 flex-col bg-background">
+			{/* Header */}
+			<div className="flex flex-wrap items-center justify-between gap-2 border-b px-4 py-2.5">
+				<div className="flex items-center gap-3">
+					<h2 className="text-sm font-semibold">{t("title")}</h2>
+					<div className="flex items-center gap-1 rounded-md border bg-muted/40 p-0.5 text-xs">
+						{(["campaigns", "tables"] as const).map((k) => (
 							<button
+								key={k}
 								type="button"
-								aria-label={t("view.list")}
-								aria-pressed={view === "list"}
-								onClick={() => setBoardView("list")}
-								className={`rounded p-1 ${view === "list" ? "bg-muted text-foreground" : "text-muted-foreground hover:text-foreground"}`}
+								onClick={() => setTab(k)}
+								className={cn(
+									"rounded px-2.5 py-0.5 font-medium transition-colors",
+									tab === k
+										? "bg-background text-foreground shadow-xs"
+										: "text-muted-foreground hover:text-foreground",
+								)}
 							>
-								<List className="size-3.5" aria-hidden />
+								{t(`overview.${k}`)}
 							</button>
+						))}
+					</div>
+				</div>
+
+				<div className="flex items-center gap-1.5">
+					<Button
+						variant="ghost"
+						size="sm"
+						onClick={() => openSettingsWindow("servers")}
+					>
+						<Settings className="mr-1 size-3.5" />
+						{t("cluster.manage")}
+					</Button>
+					<Button
+						variant="outline"
+						size="sm"
+						disabled={anyProbing}
+						onClick={() => void probeAllMachines(vaultPath)}
+					>
+						<RefreshCw
+							className={cn("mr-1 size-3.5", anyProbing && "animate-spin")}
+						/>
+						{t("cluster.probeAll")}
+					</Button>
+					<Button size="sm" onClick={() => setDialogOpen(true)}>
+						<Plus className="mr-1 size-3.5" />
+						{t("campaign.new")}
+					</Button>
+				</div>
+			</div>
+
+			{/* Cluster Strip */}
+			<div className="border-b px-4 py-2">
+				<div className="flex flex-wrap items-center gap-2">
+					{machines.map((m) => {
+						const probe = probesById[m.id];
+						const isExpanded = expandedMachine === m.id;
+						const gpuLabel = probe?.online
+							? probe.gpus.length > 0
+								? `${probe.gpus.length} GPU`
+								: `${probe.cpus ?? "?"}C`
+							: m.hardware || (m.kind === "local" ? "local" : "SSH");
+						return (
 							<button
+								key={m.id}
 								type="button"
-								aria-label={t("view.board")}
-								aria-pressed={view === "board"}
-								onClick={() => setBoardView("board")}
-								className={`rounded p-1 ${view === "board" ? "bg-muted text-foreground" : "text-muted-foreground hover:text-foreground"}`}
+								onClick={() => {
+									setExpandedMachine(isExpanded ? null : m.id);
+									if (!probe) {
+										void probeMachine(m.id, vaultPath).catch((e) =>
+											notifyError(errorText(e)),
+										);
+									}
+								}}
+								className={cn(
+									"inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs transition-colors hover:bg-muted/50",
+									isExpanded && "border-primary bg-muted/50",
+								)}
 							>
-								<Columns3 className="size-3.5" aria-hidden />
+								<span
+									className="inline-block size-2 rounded-full"
+									style={{ background: m.color ?? "#64748b" }}
+								/>
+								<span className="font-medium">{m.id}</span>
+								<span className="text-[11px] text-muted-foreground">
+									{gpuLabel}
+								</span>
+								{probe ? (
+									<span
+										className={cn(
+											"inline-block size-1.5 rounded-full",
+											probe.online ? "bg-emerald-500" : "bg-destructive",
+										)}
+									/>
+								) : null}
+								{isExpanded ? (
+									<ChevronDown className="size-3 text-muted-foreground" />
+								) : (
+									<ChevronRight className="size-3 text-muted-foreground" />
+								)}
 							</button>
-						</div>
-						<Button
-							variant="ghost"
-							size="icon"
-							onClick={() => void reload()}
-							aria-label={t("refresh")}
-						>
-							<RefreshCw className="size-4" aria-hidden />
-						</Button>
-						<Button size="sm" onClick={() => setDialogOpen(true)}>
-							<Plus className="size-4" aria-hidden />
-							{t("new")}
-						</Button>
-					</>
-				}
-			>
-				<span className="shrink-0 font-medium">{t("title")}</span>
-				<div className="flex min-w-0 flex-1 items-center gap-1 overflow-hidden">
-					{nodes.map((node) => (
-						<span
-							key={node.sessionId}
-							className="flex shrink-0 items-center gap-1 rounded border border-border px-1.5 py-0.5 text-muted-foreground text-xs"
-							title={
-								nodeHealth[node.sessionId] === false
-									? t("daemonDown")
-									: node.remotePath
-							}
-						>
-							<span
-								aria-hidden
-								className={`size-1.5 rounded-full ${
-									nodeHealth[node.sessionId]
-										? "bg-emerald-500"
-										: "bg-muted-foreground/40"
-								}`}
-							/>
-							<span className="max-w-40 truncate">
-								{node.destination || node.remotePath}
-							</span>
-						</span>
-					))}
+						);
+					})}
 				</div>
-			</PaneHeader>
-			<div className="flex min-h-0 flex-1">
-				<div className="min-h-0 flex-1 overflow-auto">
-					{tasks === null ? (
-						<div className="flex flex-col gap-2 p-3">
-							<Skeleton className="h-10 w-full" />
-							<Skeleton className="h-10 w-full" />
-						</div>
-					) : empty ? (
-						<div className="flex h-full flex-col items-center justify-center gap-1 p-6 text-center">
-							<FlaskConical
-								className="size-8 text-muted-foreground/50"
-								aria-hidden
-							/>
-							<span className="text-muted-foreground text-sm">
-								{t("empty")}
-							</span>
-							<span className="text-muted-foreground/70 text-xs">
-								{nodes.length === 0 ? t("noNodes") : t("emptyHint")}
-							</span>
-						</div>
-					) : view === "list" ? (
-						<div>
-							{groups
-								.filter((group) => group.items.length > 0)
-								.map((group) => (
-									<section key={group.phase}>
-										<div className="sticky top-0 z-10 flex items-center gap-1.5 border-b border-border/50 bg-background/95 px-3 py-1.5 backdrop-blur">
-											{phaseIcon(group.phase)}
-											<span className="font-medium text-muted-foreground text-xs">
-												{t(phaseLabelKey(group.phase))}
-											</span>
-											<span className="text-muted-foreground/60 text-xs tabular-nums">
-												{group.items.length}
-											</span>
-										</div>
-										{group.items.map((task) => (
-											<ExperimentRow
-												key={task.id}
-												task={task}
-												selected={task.id === selectedId}
-												onSelect={(next) =>
-													setSelectedId((prev) =>
-														prev === next.id ? null : next.id,
-													)
-												}
-											/>
-										))}
-									</section>
-								))}
-						</div>
-					) : (
-						<div className="flex h-full gap-2 overflow-x-auto p-3">
-							{groups.map((group) => (
-								<section
-									key={group.phase}
-									className="flex w-60 shrink-0 flex-col gap-1.5"
-								>
-									<div className="flex items-center gap-1.5 px-1">
-										{phaseIcon(group.phase)}
-										<span className="font-medium text-muted-foreground text-xs">
-											{t(phaseLabelKey(group.phase))}
-										</span>
-										<span className="text-muted-foreground/60 text-xs tabular-nums">
-											{group.items.length}
-										</span>
-									</div>
-									<div className="flex flex-col gap-1.5">
-										{group.items.map((task) => (
-											<button
-												key={task.id}
-												type="button"
-												onClick={() =>
-													setSelectedId((prev) =>
-														prev === task.id ? null : task.id,
-													)
-												}
-												className={`flex flex-col gap-1 rounded-md border border-border/70 bg-card p-2 text-left transition-colors hover:bg-muted/50 ${
-													task.id === selectedId ? "ring-1 ring-primary/50" : ""
-												}`}
-											>
-												<span className="line-clamp-2 font-medium text-sm">
-													{task.title ?? task.id}
-												</span>
-												<span className="flex items-center gap-1 text-muted-foreground text-xs">
-													<span className="truncate">{nodeLabel(task)}</span>
-													{timeLabel(task) ? (
-														<span className="ml-auto shrink-0 tabular-nums">
-															{timeLabel(task)}
-														</span>
-													) : null}
-												</span>
-											</button>
-										))}
-									</div>
-								</section>
-							))}
-						</div>
-					)}
-				</div>
-				{vaultPath && selected ? (
-					<ExperimentDetail
-						key={selected.id}
-						task={selected}
-						vaultPath={vaultPath}
-						nodes={nodes}
-						onRetry={retry}
-						onClose={() => setSelectedId(null)}
-					/>
+
+				{expandedMachine && probesById[expandedMachine] ? (
+					<div className="mt-2 rounded-md border bg-muted/20 p-2.5">
+						<NodeSnapshotCard snapshot={probesById[expandedMachine]} />
+					</div>
 				) : null}
 			</div>
 
-			{vaultPath ? (
-				<SubmitDialog
-					open={dialogOpen}
-					onOpenChange={setDialogOpen}
-					vaultPath={vaultPath}
-					nodes={nodes}
-					onSubmitted={() => void reload()}
-				/>
-			) : null}
+			{/* Body */}
+			<div className="flex-1 overflow-auto p-4">
+				{tab === "campaigns" ? (
+					campaigns.length === 0 ? (
+						<EmptyState>
+							<div className="flex flex-col items-center gap-2">
+								<FlaskConical className="size-6 opacity-60" />
+								<p className="font-medium text-foreground">{t("empty")}</p>
+								<p className="text-xs">{t("emptyHint")}</p>
+								<Button size="sm" onClick={() => setDialogOpen(true)}>
+									<Plus className="mr-1 size-3.5" />
+									{t("campaign.new")}
+								</Button>
+							</div>
+						</EmptyState>
+					) : (
+						<div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
+							{campaigns.map((camp) => {
+								const runs = runsByCampaign[camp.id] ?? [];
+								const runningCount = runs.filter(
+									(r) => r.status === "running",
+								).length;
+								const keptCount = runs.filter(
+									(r) => r.decision === "keep",
+								).length;
+								return (
+									<button
+										key={camp.id}
+										type="button"
+										onClick={() => selectCampaign(camp.id)}
+										className="flex flex-col gap-2.5 rounded-xl border bg-card p-3.5 text-left transition-colors hover:border-primary/60 hover:bg-muted/20"
+									>
+										<div className="flex items-start justify-between gap-2">
+											<div className="min-w-0">
+												<h3 className="truncate text-sm font-semibold">
+													{camp.title}
+												</h3>
+												{camp.goal ? (
+													<p className="mt-0.5 line-clamp-1 text-xs text-muted-foreground">
+														{camp.goal}
+													</p>
+												) : null}
+											</div>
+											<span className="shrink-0 rounded border px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
+												{t(`autonomy.${camp.autonomy}`)}
+											</span>
+										</div>
+
+										<FrontierMiniChart
+											runs={runs}
+											primaryMetric={camp.primaryMetric}
+											compact
+										/>
+
+										<div className="flex items-center justify-between text-[11px] text-muted-foreground">
+											<span>
+												{runs.length} runs · {keptCount} kept
+												{runningCount > 0 ? ` · ${runningCount} running` : ""}
+											</span>
+											{camp.defaultMachine ? (
+												<span className="font-mono">{camp.defaultMachine}</span>
+											) : null}
+										</div>
+									</button>
+								);
+							})}
+						</div>
+					)
+				) : tables.length === 0 ? (
+					<EmptyState>
+						<div className="flex flex-col items-center gap-1">
+							<Database className="size-6 opacity-60" />
+							<p className="font-medium text-foreground">
+								{t("overview.noTables")}
+							</p>
+							<p className="text-xs">{t("overview.noTablesHint")}</p>
+						</div>
+					</EmptyState>
+				) : (
+					<div className="divide-y rounded-lg border">
+						{tables.map((tbl) => (
+							<button
+								key={tbl.path}
+								type="button"
+								onClick={() => openPath(joinVaultPath(vaultPath, tbl.path))}
+								className="flex w-full items-center justify-between gap-3 px-3.5 py-2.5 text-left text-xs hover:bg-muted/40"
+							>
+								<div className="flex min-w-0 items-center gap-2.5">
+									<Table2 className="size-4 shrink-0 text-muted-foreground" />
+									<div className="min-w-0">
+										<div className="truncate font-medium">{tbl.name}</div>
+										<div className="truncate font-mono text-[11px] text-muted-foreground">
+											{tbl.path}
+										</div>
+									</div>
+								</div>
+								<span className="shrink-0 font-mono text-[11px] text-muted-foreground">
+									{tbl.idPrefix ?? "ID"}
+								</span>
+							</button>
+						))}
+					</div>
+				)}
+			</div>
+
+			<NewCampaignDialog
+				open={dialogOpen}
+				onOpenChange={setDialogOpen}
+				vaultPath={vaultPath}
+				onCreated={(c) => selectCampaign(c.id)}
+			/>
 		</div>
 	);
 }

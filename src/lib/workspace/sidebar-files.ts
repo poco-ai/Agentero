@@ -8,9 +8,10 @@ import {
 	normalizeLocalPath,
 	normalizePath,
 } from "@/lib/core/path";
-import { paperDirFromPath } from "@/lib/paper/detect";
+import { isPaperDirectory, paperDirFromPath } from "@/lib/paper/detect";
 import { canonicalPaperPdfPath, findLocalPdfPath } from "@/lib/paper/media";
 import { notesPathForPaper } from "@/lib/paper/paths";
+import { isResearchTablePath } from "@/lib/research-table/model";
 import { fuzzyScore } from "@/lib/shell/commands/match";
 import { readVaultBytes, readVaultFile } from "@/lib/vault/fs";
 import { joinVaultPath } from "@/lib/vault/path";
@@ -38,7 +39,10 @@ export type SidebarFileTarget = {
 	vaultRelPath: string;
 } & (
 	| { kind: "pdf"; pane: "translation"; sourceViewId: string }
-	| { kind: "pdf" | "notes" | "html" | "image" | "text"; pane?: undefined }
+	| {
+			kind: "pdf" | "notes" | "html" | "image" | "text" | "research-table";
+			pane?: undefined;
+	  }
 );
 
 /**
@@ -97,6 +101,8 @@ export function sidebarFileTarget(
 	if (isHtmlPath(vaultRelPath)) return { kind: "html", vaultRelPath };
 	if (isMarkdownPath(vaultRelPath)) return { kind: "notes", vaultRelPath };
 	if (isImagePath(vaultRelPath)) return { kind: "image", vaultRelPath };
+	if (isResearchTablePath(vaultRelPath))
+		return { kind: "research-table", vaultRelPath };
 	if (isTextOpenable(vaultRelPath)) return { kind: "text", vaultRelPath };
 	return null;
 }
@@ -123,6 +129,30 @@ export function sidebarPaperForPdf(
 }
 
 type SidebarFileResult = SidebarFileTarget & { label: string };
+
+/** Launcher picker surface: PDFs, Markdown notes, and HTML only. */
+export function sidebarPickerFileTarget(
+	vault: string,
+	path: string,
+): SidebarFileTarget | null {
+	const target = sidebarLauncherFileTarget(vault, path);
+	return target &&
+		(target.kind === "pdf" || target.kind === "notes" || target.kind === "html")
+		? target
+		: null;
+}
+
+function sidebarPickerFileLabel(
+	target: SidebarFileTarget,
+	papers: ReadonlyMap<string, { title: string }>,
+): string {
+	const name = basenameOf(target.vaultRelPath);
+	const paperTitle =
+		target.kind === "pdf" || /^notes\.md$/i.test(name)
+			? sidebarPaperTitle(target.vaultRelPath, papers)
+			: undefined;
+	return paperTitle || name;
+}
 
 export function sidebarPaperTitle(
 	vaultRelPath: string,
@@ -152,17 +182,85 @@ export function collectSidebarSearchFiles(
 			} else {
 				const target = sidebarLauncherFileTarget(vault, node.path);
 				if (!target) continue;
-				const name = basenameOf(target.vaultRelPath);
-				const paperTitle =
-					target.kind === "pdf" || /^notes\.md$/i.test(name)
-						? sidebarPaperTitle(target.vaultRelPath, papers)
-						: undefined;
-				files.push({ ...target, label: paperTitle || name });
+				files.push({
+					...target,
+					label: sidebarPickerFileLabel(target, papers),
+				});
 			}
 		}
 	};
 	visit(tree);
 	return files;
+}
+
+/**
+ * Vault tree for the rail's files tab: keeps directories and the picker-openable
+ * files they contain, drops everything else. A paper folder stays when it can
+ * open its PDF or its main note, so the row is never a dead end.
+ */
+export function collectSidebarPickerTree(
+	tree: FileNode[],
+	vault: string,
+): FileNode[] {
+	const keep = (node: FileNode): FileNode | null => {
+		if (node.kind === "file")
+			return sidebarPickerFileTarget(vault, node.path) ? node : null;
+		const paperChildren = node.children;
+		if (paperChildren && isPaperDirectory(node.path, paperChildren)) {
+			const hasOpenable = paperChildren.some(
+				(child) =>
+					child.kind === "file" &&
+					Boolean(sidebarPickerFileTarget(vault, child.path)),
+			);
+			return hasOpenable ? node : null;
+		}
+		// Lazy shells carry `children: []` until expanded; keep them expandable.
+		if (node.childrenPending || !node.children) return node;
+		const children = node.children
+			.map(keep)
+			.filter((child): child is FileNode => Boolean(child));
+		return children.length ? { ...node, children } : null;
+	};
+	return tree.map(keep).filter((node): node is FileNode => Boolean(node));
+}
+
+/**
+ * Narrow the picker tree to files matching `query` (label or vault path), plus
+ * the folders that lead to them. Paper rows match by paper title or folder.
+ */
+export function filterSidebarPickerTree(
+	tree: FileNode[],
+	vault: string,
+	query: string,
+	papers: ReadonlyMap<string, { title: string }>,
+): FileNode[] {
+	const trimmed = query.trim();
+	if (!trimmed) return tree;
+	const matches = (text: string) => fuzzyScore(trimmed, text) > 0;
+	const keep = (node: FileNode): FileNode | null => {
+		if (node.kind === "file") {
+			const target = sidebarPickerFileTarget(vault, node.path);
+			if (!target) return null;
+			return matches(sidebarPickerFileLabel(target, papers)) ||
+				matches(target.vaultRelPath)
+				? node
+				: null;
+		}
+		const relative = sidebarVaultRelative(vault, node.path);
+		if (isPaperDirectory(node.path, node.children)) {
+			const title = (relative && papers.get(relative)?.title.trim()) || "";
+			return matches(title) || matches(node.name) || matches(relative ?? "")
+				? node
+				: null;
+		}
+		// Unknown children cannot be ruled out by the query; keep the shell.
+		if (node.childrenPending) return node;
+		const children = (node.children ?? [])
+			.map(keep)
+			.filter((child): child is FileNode => Boolean(child));
+		return children.length ? { ...node, children } : null;
+	};
+	return tree.map(keep).filter((node): node is FileNode => Boolean(node));
 }
 
 export function rankSidebarSearchFiles(
@@ -332,6 +430,7 @@ export async function readSidebarFile(
 			return { imageBytes: await readVaultBytes(path) };
 		}
 		case "text":
+		case "research-table":
 			return { text: await readVaultFile(path) };
 		case "pdf": {
 			const bytes = await readVaultBytes(path);

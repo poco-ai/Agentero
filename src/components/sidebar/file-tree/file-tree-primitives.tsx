@@ -56,6 +56,8 @@ interface FileTreeContextType {
 	onRowDragOver?: (path: string, e: DragEvent) => void;
 	onRowDrop?: (path: string, e: DragEvent) => void;
 	onRowDragEnd?: () => void;
+	/** Read-only browsing (picker): rows are not draggable. */
+	readOnly?: boolean;
 }
 
 const noop = () => {};
@@ -89,6 +91,8 @@ export type FileTreeProps = Omit<HTMLAttributes<HTMLDivElement>, "onSelect"> & {
 	onRowDragOver?: (path: string, e: DragEvent) => void;
 	onRowDrop?: (path: string, e: DragEvent) => void;
 	onRowDragEnd?: () => void;
+	/** Read-only browsing (picker): rows are not draggable. */
+	readOnly?: boolean;
 };
 
 export const FileTree = ({
@@ -106,6 +110,7 @@ export const FileTree = ({
 	onRowDragOver,
 	onRowDrop,
 	onRowDragEnd,
+	readOnly = false,
 	onExpandedChange,
 	onKeyDown: onKeyDownProp,
 	className,
@@ -243,6 +248,7 @@ export const FileTree = ({
 			onRowDragOver,
 			onRowDrop,
 			onRowDragEnd,
+			readOnly,
 			togglePath,
 		}),
 		[
@@ -260,6 +266,7 @@ export const FileTree = ({
 			onRowDragOver,
 			onRowDrop,
 			onRowDragEnd,
+			readOnly,
 			togglePath,
 		],
 	);
@@ -426,6 +433,7 @@ export const FileTreeFolderRow = ({
 		onRowDragOver,
 		onRowDrop,
 		onRowDragEnd,
+		readOnly,
 	} = useContext(FileTreeContext);
 	const isExpanded = expandedPaths.has(path);
 	const selCount = selectedPaths?.size ?? 0;
@@ -435,7 +443,7 @@ export const FileTreeFolderRow = ({
 		<div
 			data-path={path}
 			data-cursor={cursorPath === path ? "true" : undefined}
-			draggable
+			draggable={!readOnly}
 			className={cn(
 				"group flex h-7 min-h-7 w-full cursor-pointer items-center gap-1 rounded-md pl-2.5 pr-4 text-left text-sm font-normal",
 				FILE_TREE_ROW_STATE,
@@ -569,6 +577,7 @@ export const FileTreeFile = ({
 		onRowDragOver,
 		onRowDrop,
 		onRowDragEnd,
+		readOnly,
 	} = useContext(FileTreeContext);
 	const selCount = selectedPaths?.size ?? 0;
 	const isSelected =
@@ -642,7 +651,7 @@ export const FileTreeFile = ({
 			<div
 				data-path={path}
 				data-cursor={cursorPath === path ? "true" : undefined}
-				draggable
+				draggable={!readOnly}
 				className={cn(
 					"group flex h-7 min-h-7 w-full cursor-pointer items-center gap-1 rounded-md pl-2.5 pr-4 text-sm font-normal",
 					FILE_TREE_ROW_STATE,

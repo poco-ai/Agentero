@@ -1709,6 +1709,14 @@ body.agentero-dockview-dragging * {
 	overflow: hidden;
 }
 
+.agentero-dockview .dv-tab .dv-default-tab-icon {
+	display: flex;
+	flex-shrink: 0;
+	align-items: center;
+	margin-right: 0.375rem;
+	opacity: 0.7;
+}
+
 .agentero-dockview .dv-tab .dv-default-tab-content {
 	min-width: 0;
 	overflow: hidden;
@@ -1923,6 +1931,42 @@ body.agentero-dockview-dragging * {
  * read as the note viewport jumping whenever focus changed. Do not bring this
  * back behind a focus gate: focus/blur must not change block layout.
  */
+
+/*
+ * Agent transcript: no scroll-driven edge fade (#1316). WKWebView was
+ * re-resolving styles for these timelines even when only the PDF scrolled.
+ * Unmask the content and let the browser show a scrollbar only on overflow.
+ */
+[data-slot="message-scroller-viewport"]
+	:is(.scroll-fade, .scroll-fade-x, .scroll-fade-y) {
+	--scroll-fade-mask: none;
+	animation: none;
+}
+
+[data-slot="message-scroller-viewport"]
+	:is([data-slot="code-block-content"], [data-slot="attachment-group"]) {
+	scrollbar-width: thin;
+	scrollbar-color: var(--muted-foreground) transparent;
+
+	@supports selector(::-webkit-scrollbar) {
+		/* Use a painted, non-overlay thumb even with macOS auto-hide enabled. */
+		scrollbar-width: auto;
+		scrollbar-color: auto;
+
+		&::-webkit-scrollbar {
+			width: 8px;
+			height: 8px;
+			background: transparent;
+		}
+
+		&::-webkit-scrollbar-thumb {
+			border: 2px solid transparent;
+			border-radius: 999px;
+			background-color: var(--muted-foreground);
+			background-clip: padding-box;
+		}
+	}
+}
 
 ::highlight(agentero-context-selection),
 ::highlight(agentero-annotation-selection),

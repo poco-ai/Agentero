@@ -1,39 +1,119 @@
 {
 	"title": "Experiments",
-	"new": "New experiment",
-	"empty": "No experiments yet",
-	"emptyHint": "Submit a task to a connected node",
-	"submit": "Submit",
-	"submitTitle": "New experiment",
-	"prompt": "Task",
-	"promptPlaceholder": "Describe what the remote agent should run…",
-	"node": "Node",
-	"agent": "Agent",
-	"cancel": "Cancel",
-	"retry": "Retry",
-	"events": "Events",
-	"artifacts": "Artifacts",
-	"showMore": "Show more",
-	"noNodes": "No server connected",
-	"daemonDown": "Node daemon is not running",
+	"empty": "No campaigns yet",
+	"emptyHint": "Create an ML or ELN campaign to track hypotheses, metrics, and runs",
 	"refresh": "Refresh",
-	"noEvents": "No events yet",
-	"result": "Result",
-	"view": {
-		"list": "List",
-		"board": "Board"
+	"cancel": "Cancel",
+	"close": "Close",
+	"overview": {
+		"campaigns": "Campaigns",
+		"tables": "Tables & Datasets",
+		"noTables": "No tables yet",
+		"noTablesHint": "Campaign results tables and standalone *.table.json files appear here"
 	},
-	"filterNodes": "Filter hosts or paths",
-	"phase": {
-		"queued": "Queued",
+	"cluster": {
+		"manage": "Machines",
+		"probeAll": "Probe all"
+	},
+	"autonomy": {
+		"eln": "ELN",
+		"copilot": "Copilot",
+		"autoResearch": "AutoResearch"
+	},
+	"tabs": {
+		"queue": "Plan & Runs",
+		"table": "Results Table",
+		"notebook": "ELN Notebook"
+	},
+	"charts": {
+		"stripTitle": "Mini Charts",
+		"frontierTitle": "Research Frontier",
+		"noPrimaryMetric": "Set a primary metric to track the campaign frontier",
+		"noMetricPoints": "No runs have logged {{metric}} yet",
+		"noLiveMetrics": "No live step curves logged yet",
+		"selectRunsHint": "Select runs below to compare curves",
+		"smooth": "Smooth"
+	},
+	"queue": {
+		"proposed": "Proposed",
 		"running": "Running",
-		"done": "Succeeded",
-		"failed": "Failed",
-		"cancelled": "Cancelled"
+		"completed": "Completed"
 	},
-	"snapshot": {
-		"gpuFree": "{{free}}/{{total}} GPUs free",
-		"noGpu": "No GPU",
-		"load": "Load {{value}}"
+	"actions": {
+		"run": "Run",
+		"approveRun": "Approve & Run",
+		"cancel": "Cancel"
+	},
+	"decision": {
+		"pending": "Pending",
+		"keep": "Keep",
+		"discard": "Discard"
+	},
+	"drawer": {
+		"summary": "ELN Summary",
+		"curves": "Curves",
+		"logs": "Logs",
+		"hypothesis": "Hypothesis",
+		"command": "Command",
+		"metrics": "Latest Metrics",
+		"params": "Parameters",
+		"summaryNote": "Conclusion",
+		"noRemoteDir": "No remote execution directory",
+		"noLogs": "No stdout logs yet"
+	},
+	"campaign": {
+		"new": "New campaign",
+		"newTitle": "New experiment campaign",
+		"create": "Create campaign",
+		"kind": {
+			"ml": "ML / Compute",
+			"eln": "ELN / Manual"
+		},
+		"kindHint": {
+			"ml": "SSH execution, git worktree, live curves, AutoResearch",
+			"eln": "Structured ELN table, study notes, manual/CSV entries"
+		},
+		"titleLabel": "Title",
+		"titlePlaceholder": "e.g. ViT Scaling Study",
+		"goalLabel": "Goal",
+		"goalPlaceholder": "What hypothesis or target are you testing?",
+		"metricLabel": "Primary metric",
+		"directionLabel": "Direction",
+		"higher": "Higher is better",
+		"lower": "Lower is better",
+		"baselineLabel": "Baseline",
+		"targetLabel": "Target",
+		"maxRunsLabel": "Max runs",
+		"machineLabel": "Default machine",
+		"branchLabel": "Base branch",
+		"repoLabel": "Remote repo path",
+		"envLabel": "Environment command"
+	},
+	"run": {
+		"new": "New run",
+		"newTitle": "New experiment run",
+		"empty": "No runs in this campaign yet",
+		"titleLabel": "Title",
+		"titlePlaceholder": "e.g. Cosine LR + Warmup",
+		"hypothesisLabel": "Hypothesis",
+		"hypothesisPlaceholder": "Why should this change improve the metric?",
+		"machineLabel": "Machine",
+		"gpusLabel": "GPUs",
+		"workdirLabel": "Working directory",
+		"commandLabel": "Command",
+		"worktreeLabel": "Isolate in git worktree",
+		"startNowLabel": "Start immediately",
+		"launch": "Start run",
+		"propose": "Add to queue"
+	},
+	"table": {
+		"copyLatex": "Copy LaTeX",
+		"latexCopied": "LaTeX tabular copied to clipboard",
+		"openStandalone": "Open tab",
+		"loading": "Loading results table…"
+	},
+	"notebook": {
+		"openEditor": "Open STUDY.md",
+		"empty": "Empty study notebook"
 	}
 }

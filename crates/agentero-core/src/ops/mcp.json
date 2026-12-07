@@ -3696,6 +3696,584 @@
 				"destructiveHint": false,
 				"openWorldHint": false
 			}
+		},
+		{
+			"name": "machine_list",
+			"title": "List compute machines",
+			"description": "List configured local and SSH compute machines, tags, available datasets, workdirs, and notes.",
+			"inputSchema": {
+				"type": "object",
+				"properties": {
+					"vault": {
+						"type": "string",
+						"description": "Authorized Vault ID. Omit to use the default Vault."
+					}
+				},
+				"required": [],
+				"additionalProperties": false
+			},
+			"outputSchema": {
+				"type": "object",
+				"properties": {
+					"items": {
+						"type": "array",
+						"items": { "type": "object", "additionalProperties": true }
+					}
+				},
+				"required": ["items"],
+				"additionalProperties": false
+			},
+			"annotations": {
+				"readOnlyHint": true,
+				"destructiveHint": false,
+				"openWorldHint": false
+			}
+		},
+		{
+			"name": "machine_probe",
+			"title": "Probe compute machines",
+			"description": "Probe GPU utilization, free VRAM, CPU load, memory, and disk space on one or all configured machines via SSH/local.",
+			"inputSchema": {
+				"type": "object",
+				"properties": {
+					"machine": {
+						"type": "string",
+						"minLength": 1,
+						"description": "Machine ID to probe; omit to probe all."
+					},
+					"vault": {
+						"type": "string",
+						"description": "Authorized Vault ID. Omit to use the default Vault."
+					}
+				},
+				"required": [],
+				"additionalProperties": false
+			},
+			"outputSchema": {
+				"type": "object",
+				"properties": {
+					"items": {
+						"type": "array",
+						"items": { "type": "object", "additionalProperties": true }
+					}
+				},
+				"required": ["items"],
+				"additionalProperties": false
+			},
+			"annotations": {
+				"readOnlyHint": true,
+				"destructiveHint": false,
+				"openWorldHint": true
+			}
+		},
+		{
+			"name": "machine_exec",
+			"title": "Execute command on a compute machine",
+			"description": "Run a shell command on a named local or SSH machine without raw SSH prefixes. Automatically enters the configured workdir and activates the configured environment.",
+			"inputSchema": {
+				"type": "object",
+				"properties": {
+					"command": {
+						"type": "string",
+						"minLength": 1,
+						"description": "Command to execute."
+					},
+					"machine": {
+						"type": "string",
+						"minLength": 1,
+						"description": "Target machine ID (defaults to AGENTERO_MACHINE or local)."
+					},
+					"workdir": {
+						"type": "string",
+						"minLength": 1,
+						"description": "Override working directory."
+					},
+					"env": {
+						"type": "string",
+						"minLength": 1,
+						"description": "Override environment setup command."
+					},
+					"timeout": {
+						"type": "integer",
+						"minimum": 5,
+						"maximum": 3600,
+						"description": "Timeout in seconds."
+					},
+					"vault": {
+						"type": "string",
+						"description": "Authorized Vault ID. Omit to use the default Vault."
+					}
+				},
+				"required": ["command"],
+				"additionalProperties": false
+			},
+			"outputSchema": {
+				"type": "object",
+				"properties": {
+					"machineId": { "type": "string" },
+					"workdir": { "type": "string" },
+					"exitCode": { "type": "integer" },
+					"stdout": { "type": "string" },
+					"stderr": { "type": "string" },
+					"locationHeader": { "type": "string" }
+				},
+				"required": [
+					"machineId",
+					"workdir",
+					"exitCode",
+					"stdout",
+					"stderr",
+					"locationHeader"
+				],
+				"additionalProperties": false
+			},
+			"annotations": {
+				"readOnlyHint": false,
+				"destructiveHint": false,
+				"openWorldHint": true
+			}
+		},
+		{
+			"name": "campaign_list",
+			"title": "List experiment campaigns",
+			"description": "List all unified ML and ELN experiment campaigns in the vault.",
+			"inputSchema": {
+				"type": "object",
+				"properties": {
+					"vault": {
+						"type": "string",
+						"description": "Authorized Vault ID. Omit to use the default Vault."
+					}
+				},
+				"required": [],
+				"additionalProperties": false
+			},
+			"outputSchema": {
+				"type": "object",
+				"properties": {
+					"items": {
+						"type": "array",
+						"items": { "type": "object", "additionalProperties": true }
+					}
+				},
+				"required": ["items"],
+				"additionalProperties": false
+			},
+			"annotations": {
+				"readOnlyHint": true,
+				"destructiveHint": false,
+				"openWorldHint": false
+			}
+		},
+		{
+			"name": "campaign_get",
+			"title": "Get experiment campaign",
+			"description": "Read a campaign's configuration, runs, and results table path.",
+			"inputSchema": {
+				"type": "object",
+				"properties": {
+					"campaign": {
+						"type": "string",
+						"minLength": 1,
+						"description": "Campaign ID."
+					},
+					"vault": {
+						"type": "string",
+						"description": "Authorized Vault ID. Omit to use the default Vault."
+					}
+				},
+				"required": ["campaign"],
+				"additionalProperties": false
+			},
+			"outputSchema": {
+				"type": "object",
+				"properties": {
+					"campaign": { "type": "object", "additionalProperties": true },
+					"runs": {
+						"type": "array",
+						"items": { "type": "object", "additionalProperties": true }
+					},
+					"resultsTable": { "type": "string" }
+				},
+				"required": ["campaign", "runs", "resultsTable"],
+				"additionalProperties": false
+			},
+			"annotations": {
+				"readOnlyHint": true,
+				"destructiveHint": false,
+				"openWorldHint": false
+			}
+		},
+		{
+			"name": "campaign_create",
+			"title": "Create experiment campaign",
+			"description": "Create a unified experiment campaign with results.table.json and STUDY.md.",
+			"inputSchema": {
+				"type": "object",
+				"properties": {
+					"title": { "type": "string", "minLength": 1 },
+					"id": { "type": "string", "minLength": 1 },
+					"goal": { "type": "string" },
+					"kind": { "type": "string", "enum": ["ml", "eln"] },
+					"autonomy": {
+						"type": "string",
+						"enum": ["eln", "copilot", "autoResearch"]
+					},
+					"metric": { "type": "string", "minLength": 1 },
+					"direction": { "type": "string", "enum": ["higher", "lower"] },
+					"baseline": { "type": "number" },
+					"target": { "type": "number" },
+					"machine": { "type": "string", "minLength": 1 },
+					"allowed_machines": {
+						"type": "array",
+						"items": { "type": "string", "minLength": 1 }
+					},
+					"repo": { "type": "string" },
+					"branch": { "type": "string" },
+					"env": { "type": "string" },
+					"papers": { "type": "array", "items": { "type": "string" } },
+					"notes": { "type": "array", "items": { "type": "string" } },
+					"max_runs": { "type": "integer", "minimum": 1 },
+					"request_id": { "type": "string", "minLength": 1 },
+					"vault": { "type": "string" }
+				},
+				"required": ["title"],
+				"additionalProperties": false
+			},
+			"outputSchema": {
+				"type": "object",
+				"properties": {
+					"campaign": { "type": "object", "additionalProperties": true },
+					"resultsTable": { "type": "string" }
+				},
+				"required": ["campaign", "resultsTable"],
+				"additionalProperties": false
+			},
+			"annotations": {
+				"readOnlyHint": false,
+				"destructiveHint": false,
+				"openWorldHint": false
+			}
+		},
+		{
+			"name": "campaign_update",
+			"title": "Update experiment campaign",
+			"description": "Update a campaign's title, goal, autonomy mode, default machine, repo, or budget.",
+			"inputSchema": {
+				"type": "object",
+				"properties": {
+					"campaign": { "type": "string", "minLength": 1 },
+					"title": { "type": "string" },
+					"goal": { "type": "string" },
+					"autonomy": {
+						"type": "string",
+						"enum": ["eln", "copilot", "autoResearch"]
+					},
+					"machine": { "type": "string" },
+					"repo": { "type": "string" },
+					"branch": { "type": "string" },
+					"env": { "type": "string" },
+					"agent_session_id": { "type": "string" },
+					"max_runs": { "type": "integer", "minimum": 1 },
+					"vault": { "type": "string" }
+				},
+				"required": ["campaign"],
+				"additionalProperties": false
+			},
+			"outputSchema": {
+				"type": "object",
+				"properties": {
+					"campaign": { "type": "object", "additionalProperties": true }
+				},
+				"required": ["campaign"],
+				"additionalProperties": false
+			},
+			"annotations": {
+				"readOnlyHint": false,
+				"destructiveHint": false,
+				"openWorldHint": false
+			}
+		},
+		{
+			"name": "run_propose",
+			"title": "Propose an experiment run",
+			"description": "Add a proposed run with hypothesis, target machine, command, and parameters into the campaign queue for review/approval.",
+			"inputSchema": {
+				"type": "object",
+				"properties": {
+					"campaign": { "type": "string", "minLength": 1 },
+					"title": { "type": "string", "minLength": 1 },
+					"hypothesis": { "type": "string" },
+					"machine": { "type": "string" },
+					"workdir": { "type": "string" },
+					"command": { "type": "string" },
+					"gpus": { "type": "integer", "minimum": 0 },
+					"worktree": { "type": "boolean" },
+					"params": { "type": "object", "additionalProperties": true },
+					"request_id": { "type": "string", "minLength": 1 },
+					"vault": { "type": "string" }
+				},
+				"required": ["campaign", "title"],
+				"additionalProperties": false
+			},
+			"outputSchema": {
+				"type": "object",
+				"properties": {
+					"run": { "type": "object", "additionalProperties": true }
+				},
+				"required": ["run"],
+				"additionalProperties": false
+			},
+			"annotations": {
+				"readOnlyHint": false,
+				"destructiveHint": false,
+				"openWorldHint": false
+			}
+		},
+		{
+			"name": "run_start",
+			"title": "Start an experiment run",
+			"description": "Launch a proposed run by ID, or create and start a new detached background run (tmux/nohup + optional git worktree + GPU selection) on a machine.",
+			"inputSchema": {
+				"type": "object",
+				"properties": {
+					"run": { "type": "string", "minLength": 1 },
+					"campaign": { "type": "string", "minLength": 1 },
+					"title": { "type": "string", "minLength": 1 },
+					"hypothesis": { "type": "string" },
+					"machine": { "type": "string" },
+					"workdir": { "type": "string" },
+					"command": { "type": "string" },
+					"gpus": { "type": "integer", "minimum": 0 },
+					"worktree": { "type": "boolean" },
+					"params": { "type": "object", "additionalProperties": true },
+					"request_id": { "type": "string", "minLength": 1 },
+					"vault": { "type": "string" }
+				},
+				"required": [],
+				"additionalProperties": false
+			},
+			"outputSchema": {
+				"type": "object",
+				"properties": {
+					"run": { "type": "object", "additionalProperties": true }
+				},
+				"required": ["run"],
+				"additionalProperties": false
+			},
+			"annotations": {
+				"readOnlyHint": false,
+				"destructiveHint": false,
+				"openWorldHint": true
+			}
+		},
+		{
+			"name": "run_list",
+			"title": "List experiment runs",
+			"description": "List experiment runs across all campaigns or for one campaign.",
+			"inputSchema": {
+				"type": "object",
+				"properties": {
+					"campaign": { "type": "string" },
+					"status": {
+						"type": "string",
+						"enum": [
+							"proposed",
+							"queued",
+							"running",
+							"succeeded",
+							"failed",
+							"cancelled"
+						]
+					},
+					"vault": { "type": "string" }
+				},
+				"required": [],
+				"additionalProperties": false
+			},
+			"outputSchema": {
+				"type": "object",
+				"properties": {
+					"items": {
+						"type": "array",
+						"items": { "type": "object", "additionalProperties": true }
+					}
+				},
+				"required": ["items"],
+				"additionalProperties": false
+			},
+			"annotations": {
+				"readOnlyHint": true,
+				"destructiveHint": false,
+				"openWorldHint": false
+			}
+		},
+		{
+			"name": "run_status",
+			"title": "Check run status and metrics",
+			"description": "Inspect a run's status, metric count, latest metrics, and summary. Pass refresh=true to poll the target machine live.",
+			"inputSchema": {
+				"type": "object",
+				"properties": {
+					"run": { "type": "string", "minLength": 1 },
+					"campaign": { "type": "string" },
+					"refresh": { "type": "boolean" },
+					"vault": { "type": "string" }
+				},
+				"required": ["run"],
+				"additionalProperties": false
+			},
+			"outputSchema": {
+				"type": "object",
+				"properties": {
+					"run": { "type": "object", "additionalProperties": true },
+					"metricsCount": { "type": "integer" },
+					"latestMetrics": {
+						"type": "object",
+						"additionalProperties": { "type": "number" }
+					},
+					"summary": { "type": ["string", "null"] }
+				},
+				"required": ["run", "metricsCount", "latestMetrics"],
+				"additionalProperties": false
+			},
+			"annotations": {
+				"readOnlyHint": true,
+				"destructiveHint": false,
+				"openWorldHint": true
+			}
+		},
+		{
+			"name": "run_logs",
+			"title": "Tail run stdout logs",
+			"description": "Fetch the tail of stdout.log for a run from its execution machine.",
+			"inputSchema": {
+				"type": "object",
+				"properties": {
+					"run": { "type": "string", "minLength": 1 },
+					"campaign": { "type": "string" },
+					"lines": { "type": "integer", "minimum": 1, "maximum": 1000 },
+					"vault": { "type": "string" }
+				},
+				"required": ["run"],
+				"additionalProperties": false
+			},
+			"outputSchema": {
+				"type": "object",
+				"properties": {
+					"runId": { "type": "string" },
+					"machineId": { "type": "string" },
+					"text": { "type": "string" }
+				},
+				"required": ["runId", "machineId", "text"],
+				"additionalProperties": false
+			},
+			"annotations": {
+				"readOnlyHint": true,
+				"destructiveHint": false,
+				"openWorldHint": true
+			}
+		},
+		{
+			"name": "run_cancel",
+			"title": "Cancel an experiment run",
+			"description": "Terminate a running experiment on its target machine.",
+			"inputSchema": {
+				"type": "object",
+				"properties": {
+					"run": { "type": "string", "minLength": 1 },
+					"campaign": { "type": "string" },
+					"vault": { "type": "string" }
+				},
+				"required": ["run"],
+				"additionalProperties": false
+			},
+			"outputSchema": {
+				"type": "object",
+				"properties": {
+					"run": { "type": "object", "additionalProperties": true }
+				},
+				"required": ["run"],
+				"additionalProperties": false
+			},
+			"annotations": {
+				"readOnlyHint": false,
+				"destructiveHint": true,
+				"openWorldHint": true
+			}
+		},
+		{
+			"name": "run_decide",
+			"title": "Decide keep or discard for a run",
+			"description": "Record keep/discard/pending decision for a run, sync to results.table.json, and advance the campaign frontier branch when keep.",
+			"inputSchema": {
+				"type": "object",
+				"properties": {
+					"run": { "type": "string", "minLength": 1 },
+					"decision": {
+						"type": "string",
+						"enum": ["keep", "discard", "pending"]
+					},
+					"campaign": { "type": "string" },
+					"summary": { "type": "string" },
+					"vault": { "type": "string" }
+				},
+				"required": ["run", "decision"],
+				"additionalProperties": false
+			},
+			"outputSchema": {
+				"type": "object",
+				"properties": {
+					"run": { "type": "object", "additionalProperties": true },
+					"frontierBranch": { "type": ["string", "null"] }
+				},
+				"required": ["run"],
+				"additionalProperties": false
+			},
+			"annotations": {
+				"readOnlyHint": false,
+				"destructiveHint": false,
+				"openWorldHint": true
+			}
+		},
+		{
+			"name": "metric_log",
+			"title": "Log scalar metric point",
+			"description": "Append a scalar metric step to a run's metrics.jsonl and sync the latest value into results.table.json.",
+			"inputSchema": {
+				"type": "object",
+				"properties": {
+					"run": { "type": "string", "minLength": 1 },
+					"step": { "type": "number" },
+					"values": {
+						"type": "object",
+						"additionalProperties": { "type": "number" }
+					},
+					"campaign": { "type": "string" },
+					"request_id": { "type": "string", "minLength": 1 },
+					"vault": { "type": "string" }
+				},
+				"required": ["run", "step", "values"],
+				"additionalProperties": false
+			},
+			"outputSchema": {
+				"type": "object",
+				"properties": {
+					"runId": { "type": "string" },
+					"step": { "type": "number" },
+					"metrics": {
+						"type": "object",
+						"additionalProperties": { "type": "number" }
+					}
+				},
+				"required": ["runId", "step", "metrics"],
+				"additionalProperties": false
+			},
+			"annotations": {
+				"readOnlyHint": false,
+				"destructiveHint": false,
+				"openWorldHint": false
+			}
 		}
 	]
 }

@@ -3,7 +3,6 @@ use agentero_core::features::open_request::desktop::*;
 use serde_json::{json, Value};
 use std::{
     path::{Path, PathBuf},
-    sync::Arc,
     time::Duration,
 };
 use tauri::{AppHandle, Emitter, EventTarget, Manager};
@@ -238,26 +237,6 @@ async fn dispatch(app: &AppHandle, request: WorkspaceRequest) -> Result<Value, S
             });
         }
         let response = async move {
-            if route.starts_with("delegate ") {
-                let label = turn.window_label();
-                return app
-                    .state::<Arc<crate::features::agent::delegate::DelegateBridge>>()
-                    .call(&label, &route, &args)
-                    .await
-                    .map_err(AppError::message);
-            }
-            if route.starts_with("experiment ") {
-                let label = turn.window_label();
-                let factory: Arc<dyn crate::features::experiments::NodeClientFactory> = app
-                    .state::<Arc<dyn crate::features::experiments::NodeClientFactory>>()
-                    .inner()
-                    .clone();
-                return crate::features::experiments::host_call(
-                    app, &factory, &label, &route, &args,
-                )
-                .await
-                .map_err(AppError::message);
-            }
             tokio::task::spawn_blocking(move || {
                 if route == "app present" {
                     turn.present(&args)
@@ -273,26 +252,6 @@ async fn dispatch(app: &AppHandle, request: WorkspaceRequest) -> Result<Value, S
             Ok(data) => data,
             Err(e) => host_error(e),
         });
-    }
-    if request.route.starts_with("delegate ") {
-        return app
-            .state::<Arc<crate::features::agent::delegate::DelegateBridge>>()
-            .call("main", &request.route, &request.args)
-            .await;
-    }
-    if request.route.starts_with("experiment ") {
-        let factory: Arc<dyn crate::features::experiments::NodeClientFactory> = app
-            .state::<Arc<dyn crate::features::experiments::NodeClientFactory>>()
-            .inner()
-            .clone();
-        return crate::features::experiments::host_call(
-            app,
-            &factory,
-            "main",
-            &request.route,
-            &request.args,
-        )
-        .await;
     }
     dispatch_app(app, request).await
 }

@@ -62,6 +62,7 @@ import {
 	ToolInput,
 	ToolOutput,
 } from "@/components/agent/elements/tool";
+import type { AgentMessageEdit } from "@/components/agent/hooks/use-agent-message-edit";
 import {
 	transcriptLineKey,
 	useTranscriptVirtualizer,
@@ -392,19 +393,13 @@ function StreamingActivityRow({
 	);
 }
 
-type ImeGuardEvent = {
-	nativeEvent?: { isComposing?: boolean; keyCode?: number };
-	isComposing?: boolean;
-	keyCode?: number;
-};
-
 /**
  * Row callbacks bundled behind one identity-stable object so memoized rows
  * bail out during streaming. Wrappers read the latest handler from a ref, so
  * stability never means stale closures.
  */
 type RowHandlers = {
-	isEditBlockedByIme: (event: ImeGuardEvent) => boolean;
+	isEditBlockedByIme: AgentMessageEdit["isEditBlockedByIme"];
 	onEditingTextChange: (text: string) => void;
 	onCancelEditing: () => void;
 	onResendEdited: (lineId: string) => void;
@@ -418,10 +413,7 @@ type RowHandlers = {
 	onEnterSelectMode?: (lineId: string) => void;
 	onOpenChildSession?: (childSessionId: string, label: string) => void;
 	selectionScopeKey?: string;
-	editCompositionProps: {
-		onCompositionStart?: () => void;
-		onCompositionEnd?: () => void;
-	};
+	editCompositionProps: AgentMessageEdit["editCompositionProps"];
 };
 
 /** Narrowly subscribed checkbox gutter so toggling selection never re-renders the whole transcript. */
@@ -1343,11 +1335,8 @@ export const ChatTranscript = memo(function ChatTranscript({
 	editingLineId: string | null;
 	editingText: string;
 	editTextareaRef: RefObject<HTMLTextAreaElement | null>;
-	editCompositionProps: {
-		onCompositionStart?: () => void;
-		onCompositionEnd?: () => void;
-	};
-	isEditBlockedByIme: (event: ImeGuardEvent) => boolean;
+	editCompositionProps: RowHandlers["editCompositionProps"];
+	isEditBlockedByIme: RowHandlers["isEditBlockedByIme"];
 	onEditingTextChange: (text: string) => void;
 	onCancelEditing: () => void;
 	onResendEdited: (lineId: string) => void;
@@ -1492,9 +1481,10 @@ export const ChatTranscript = memo(function ChatTranscript({
 			selectionScopeKey,
 			editCompositionProps: {
 				onCompositionStart: () =>
-					latestHandlersRef.current.editCompositionProps.onCompositionStart?.(),
+					latestHandlersRef.current.editCompositionProps.onCompositionStart(),
 				onCompositionEnd: () =>
-					latestHandlersRef.current.editCompositionProps.onCompositionEnd?.(),
+					latestHandlersRef.current.editCompositionProps.onCompositionEnd(),
+				onKeyUp: () => latestHandlersRef.current.editCompositionProps.onKeyUp(),
 			},
 		}),
 		[

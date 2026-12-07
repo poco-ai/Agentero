@@ -1,11 +1,17 @@
 import type { AgentSessionRef } from "@/lib/agent/session-ref";
+import type { Json } from "@/lib/core/bindings";
 import { perfActive } from "@/lib/core/perf";
 import {
 	readStorageRaw,
 	removeStorageKey,
-	writeJsonStorage,
 	writeStorageRaw,
 } from "@/lib/core/storage";
+import {
+	getCachedWorkspaceLayout,
+	isWorkspaceLayoutUnreadable,
+	markWorkspaceLayoutUnreadable,
+	patchWorkspaceLayout,
+} from "@/lib/layout";
 import { isRemoteArxivPath } from "@/lib/paper";
 import {
 	legacyPaneKindFromId,
@@ -26,25 +32,28 @@ const TABS_ROLLBACK_KEY = "agentero-open-tabs.rollback";
 /** Set once the main window has its own layout, so the legacy key is not adopted again. */
 const TABS_MIGRATED_KEY = "agentero-open-tabs.migrated";
 
-/**
- * Last primary-key read was corrupt or yielded no tabs.
- * A later null layout write must not delete that key.
- */
-let retainUnreadableLayout = false;
+/** Tracks last unreadable state across legacy `persistedLayoutIsUnreadable()` checks. */
+let lastReadUnreadable = false;
 /** This process already attached the legacy global layout to one vault. */
 let legacyClaimed = false;
 
-export function persistedLayoutIsUnreadable(): boolean {
-	return retainUnreadableLayout;
+export function persistedLayoutIsUnreadable(vaultPath?: string): boolean {
+	if (vaultPath) return isWorkspaceLayoutUnreadable(vaultPath);
+	return lastReadUnreadable;
 }
 
 /**
- * False when this write would erase a key the last read could not restore.
- * An empty Dockview snapshot is the same erasure as null: vault switch saves
- * `toJSON()` of a dock that failed to restore.
+ * False when this write would erase a snapshot that could not be restored.
+ * An empty Dockview snapshot is treated the same as null.
  */
-export function shouldWritePersistedLayout(layout: unknown | null): boolean {
-	if (!retainUnreadableLayout) return true;
+export function shouldWritePersistedLayout(
+	layout: unknown | null,
+	vaultPath?: string,
+): boolean {
+	const unreadable = vaultPath
+		? isWorkspaceLayoutUnreadable(vaultPath) || lastReadUnreadable
+		: lastReadUnreadable;
+	if (!unreadable) return true;
 	if (layout == null || typeof layout !== "object" || Array.isArray(layout)) {
 		return false;
 	}
@@ -52,7 +61,7 @@ export function shouldWritePersistedLayout(layout: unknown | null): boolean {
 	return Boolean(panels && Object.keys(panels).length > 0);
 }
 
-/** Copy the primary key's raw text into the rollback key once, before overwrite. */
+/** Copy the legacy global key into rollback storage once if still present. */
 function retainPrimaryRawForRollback(): void {
 	if (readStorageRaw(TABS_ROLLBACK_KEY).status !== "missing") return;
 	const current = readStorageRaw(TABS_STORAGE_KEY);
@@ -228,58 +237,26 @@ export function extractTabsFromLayout(layout: unknown): {
 	};
 }
 
-/** Read one layout key. Does not reset the one-shot legacy claim. */
-function readPersistedKey(key: string): PersistedTabs | null {
-	const stored = readStorageRaw(key);
-	if (stored.status === "missing" || stored.status === "unavailable") {
-		retainUnreadableLayout = false;
-		return null;
-	}
-
-	let parsed: unknown;
-	try {
-		parsed = JSON.parse(stored.raw);
-	} catch {
-		retainUnreadableLayout = true;
-		return null;
-	}
-	if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-		retainUnreadableLayout = true;
-		return null;
-	}
-
-	const record = parsed as {
-		layout?: unknown | null;
-		/** @deprecated layout-only storage; still accepted for one-shot restore */
+function parseMainDockValue(raw: unknown): PersistedTabs | null {
+	if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+	const rec = raw as {
+		panels?: unknown;
 		tabs?: Array<{ path?: string; mode?: string }>;
-		/** @deprecated */
 		activeIndex?: number;
 	};
-
-	// Preferred: layout alone (params carry path/mode). An unknown `version`
-	// is ignored when a usable layout or tabs list is still present.
-	if (record.layout != null && typeof record.layout === "object") {
-		const extracted = extractTabsFromLayout(record.layout);
-		if (!extracted.tabs.length) {
-			retainUnreadableLayout = true;
-			return null;
-		}
-		retainUnreadableLayout = false;
+	if (rec.panels && typeof rec.panels === "object") {
+		const extracted = extractTabsFromLayout(raw);
+		if (!extracted.tabs.length) return null;
 		return {
 			tabs: extracted.tabs,
 			activeId: extracted.activeId,
-			layout: record.layout,
+			layout: raw,
 		};
 	}
-
-	// Legacy: explicit tabs[] without layout (pre layout-only storage).
-	if (!Array.isArray(record.tabs) || !record.tabs.length) {
-		retainUnreadableLayout = true;
-		return null;
-	}
+	if (!Array.isArray(rec.tabs) || !rec.tabs.length) return null;
 	const flat: PersistedTab[] = [];
 	const seen = new Set<string>();
-	for (const pt of record.tabs) {
+	for (const pt of rec.tabs) {
 		if (!pt || typeof pt.path !== "string" || !pt.path) continue;
 		if (isRemoteArxivPath(pt.path)) continue;
 		const id = tabIdForPath(pt.path);
@@ -291,12 +268,8 @@ function readPersistedKey(key: string): PersistedTabs | null {
 			mode: isCenterViewMode(pt.mode) ? pt.mode : "markdown",
 		});
 	}
-	if (!flat.length) {
-		retainUnreadableLayout = true;
-		return null;
-	}
-	retainUnreadableLayout = false;
-	const idx = Math.min(Math.max(0, record.activeIndex ?? 0), flat.length - 1);
+	if (!flat.length) return null;
+	const idx = Math.min(Math.max(0, rec.activeIndex ?? 0), flat.length - 1);
 	const activePath = flat[idx]?.path;
 	return {
 		tabs: flat,
@@ -305,9 +278,31 @@ function readPersistedKey(key: string): PersistedTabs | null {
 	};
 }
 
+function readPersistedKey(key: string): PersistedTabs | null {
+	const stored = readStorageRaw(key);
+	if (stored.status === "missing" || stored.status === "unavailable") {
+		lastReadUnreadable = false;
+		return null;
+	}
+	let parsed: unknown;
+	try {
+		parsed = JSON.parse(stored.raw);
+	} catch {
+		lastReadUnreadable = true;
+		return null;
+	}
+	if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+		lastReadUnreadable = true;
+		return null;
+	}
+	const record = parsed as { layout?: unknown };
+	const result = parseMainDockValue(record.layout ?? parsed);
+	lastReadUnreadable = result == null;
+	return result;
+}
+
 /**
- * Read the legacy global layout key.
- * Also clears the in-process claim so tests can adopt again after `beforeEach`.
+ * Read the legacy global layout key (clears the in-process claim for tests).
  */
 export function loadPersistedTabs(): PersistedTabs | null {
 	legacyClaimed = false;
@@ -315,8 +310,7 @@ export function loadPersistedTabs(): PersistedTabs | null {
 }
 
 /**
- * localStorage key for one main window and one vault.
- * Trailing slashes are stripped so `/vault` and `/vault/` share a layout.
+ * Legacy localStorage key builder (retained for migration & test compatibility).
  */
 export function workspaceLayoutStorageKey(
 	label: string,
@@ -326,92 +320,116 @@ export function workspaceLayoutStorageKey(
 	return `agentero-open-tabs::${encodeURIComponent(label)}::${encodeURIComponent(vault)}`;
 }
 
-function legacyLayoutPending(): boolean {
-	return readStorageRaw(TABS_MIGRATED_KEY).status === "missing";
-}
-
 function markLegacyLayoutMigrated(): void {
-	if (!legacyLayoutPending()) return;
+	if (readStorageRaw(TABS_MIGRATED_KEY).status !== "missing") return;
 	writeStorageRaw(TABS_MIGRATED_KEY, "1");
 }
 
 /**
  * Layout for this window and vault.
- * A present scoped key is the only source, even when it cannot be parsed.
- * The legacy global key is adopted once, by the main window, into the vault
- * open at that moment. Other windows, and `fresh` windows, start empty.
+ * Only the primary `"main"` non-fresh window reads persisted workspace state.
  */
 export function loadWindowVaultLayout(
 	label: string,
 	vaultPath: string,
 	fresh: boolean,
 ): PersistedTabs | null {
-	const stored = readStorageRaw(workspaceLayoutStorageKey(label, vaultPath));
-	if (stored.status === "unavailable") {
-		retainUnreadableLayout = false;
+	if (!vaultPath || label !== "main" || fresh) {
+		lastReadUnreadable = false;
 		return null;
 	}
-	if (stored.status === "present") {
+	if (isWorkspaceLayoutUnreadable(vaultPath)) {
+		lastReadUnreadable = true;
+		return null;
+	}
+	const cached = getCachedWorkspaceLayout(vaultPath, {
+		label,
+		fresh,
+		skipLegacy: true,
+	});
+	if (cached?.mainDock != null) {
+		const parsed = parseMainDockValue(cached.mainDock);
+		if (!parsed) {
+			markWorkspaceLayoutUnreadable(vaultPath, true);
+			lastReadUnreadable = true;
+			return null;
+		}
+		markLegacyLayoutMigrated();
+		lastReadUnreadable = false;
+		return parsed;
+	}
+
+	const legacyScoped = readStorageRaw(
+		workspaceLayoutStorageKey(label, vaultPath),
+	);
+	if (legacyScoped.status === "present") {
 		const parsed = readPersistedKey(
 			workspaceLayoutStorageKey(label, vaultPath),
 		);
-		if (parsed && label === "main") markLegacyLayoutMigrated();
+		if (!parsed) {
+			markWorkspaceLayoutUnreadable(vaultPath, true);
+			return null;
+		}
+		markLegacyLayoutMigrated();
 		return parsed;
 	}
-	retainUnreadableLayout = false;
-	if (label !== "main" || fresh || legacyClaimed || !legacyLayoutPending()) {
+
+	lastReadUnreadable = false;
+	if (legacyClaimed || readStorageRaw(TABS_MIGRATED_KEY).status !== "missing") {
 		return null;
 	}
 	legacyClaimed = true;
 	return readPersistedKey(TABS_STORAGE_KEY);
 }
 
-/**
- * Persist dockview layout only (panel list, order, active, path/mode in params).
- * Empty / missing layout clears storage.
- */
-export function savePersistedTabs(layout: unknown | null): void {
-	// A perf run shares WebView storage with the daily app. Do not replace
-	// the user's open tabs, and do not clear them when this process starts empty.
-	if (perfActive()) return;
-	retainPrimaryRawForRollback();
-	if (layout == null || typeof layout !== "object") {
-		removeStorageKey(TABS_STORAGE_KEY);
-		return;
+function hasPanels(layout: unknown | null): layout is Record<string, unknown> {
+	if (layout == null || typeof layout !== "object" || Array.isArray(layout)) {
+		return false;
 	}
 	const panels = (layout as { panels?: Record<string, unknown> }).panels;
-	if (!panels || !Object.keys(panels).length) {
+	return Boolean(panels && Object.keys(panels).length > 0);
+}
+
+/** Legacy global save (kept only for legacy migration tests). */
+export function savePersistedTabs(layout: unknown | null): void {
+	if (perfActive()) return;
+	retainPrimaryRawForRollback();
+	if (!hasPanels(layout)) {
 		removeStorageKey(TABS_STORAGE_KEY);
 		return;
 	}
-	// localStorage may be unavailable; tab restore is best-effort.
-	writeJsonStorage(TABS_STORAGE_KEY, { layout });
+	writeStorageRaw(TABS_STORAGE_KEY, JSON.stringify({ layout }));
 }
 
 /**
- * Write this window's layout. Never deletes the legacy global key.
- * The main window's first write marks that key as migrated.
+ * Persist main Dockview layout for this vault via the unified workspace store.
+ * Secondary windows (`⌘N`) and `perfActive()` runs are no-ops.
  */
 export function saveWorkspaceLayout(
 	label: string,
 	vaultPath: string,
 	layout: unknown | null,
 ): void {
-	if (perfActive()) return;
-	if (!vaultPath) return;
-	if (!shouldWritePersistedLayout(layout)) return;
+	if (perfActive() || !vaultPath || label !== "main") return;
+	if (!shouldWritePersistedLayout(layout, vaultPath)) return;
 	retainPrimaryRawForRollback();
-	const key = workspaceLayoutStorageKey(label, vaultPath);
-	if (layout == null || typeof layout !== "object") {
-		removeStorageKey(key);
+	removeStorageKey(workspaceLayoutStorageKey(label, vaultPath));
+	if (hasPanels(layout)) {
+		patchWorkspaceLayout(
+			vaultPath,
+			{ mainDock: layout as Json },
+			{ label, fresh: false },
+		);
+		markWorkspaceLayoutUnreadable(vaultPath, false);
+		lastReadUnreadable = false;
 	} else {
-		const panels = (layout as { panels?: Record<string, unknown> }).panels;
-		if (!panels || !Object.keys(panels).length) {
-			removeStorageKey(key);
-		} else {
-			writeJsonStorage(key, { layout });
-			retainUnreadableLayout = false;
-		}
+		patchWorkspaceLayout(
+			vaultPath,
+			{ clearMainDock: true },
+			{ label, fresh: false },
+		);
+		markWorkspaceLayoutUnreadable(vaultPath, false);
+		lastReadUnreadable = false;
 	}
-	if (label === "main") markLegacyLayoutMigrated();
+	markLegacyLayoutMigrated();
 }

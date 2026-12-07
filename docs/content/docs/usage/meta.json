@@ -1,14 +1,22 @@
 {
 	"pages": [
 		"getting-started",
+		"---文献---",
 		"import-papers",
+		"library",
+		"discovery",
+		"---阅读与翻译---",
 		"read-and-organize",
+		"translate",
+		"---研究与写作---",
 		"agents",
-		"experiments",
 		"notes-and-tables",
 		"writing",
+		"---工作区与同步---",
 		"workspace",
 		"vault",
+		"advanced",
+		"---帮助---",
 		"help"
 	]
 }

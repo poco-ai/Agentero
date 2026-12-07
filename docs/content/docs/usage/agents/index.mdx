@@ -1,0 +1,36 @@
+---
+title: 接上你电脑上的 Agent
+description: Agentero 接你电脑上已登录的 Agent（如 Claude Code、Codex），设置权限后就能提问。
+---
+
+Agentero 不内置 AI，它接你电脑上已经登录的 Agent，比如 Claude Code、Codex。用哪个、数据怎么走，你决定。
+
+## 连接 Agent
+
+<Steps>
+  <Step>
+    打开 **设置 → Agent**，点 **刷新** 检查电脑上的 Agent。
+  </Step>
+  <Step>
+    列表里找到你装好的 Agent：提示登录就先登录，提示安装就跟着装完。
+  </Step>
+  <Step>
+    状态变成 **就绪** 后，选它做默认 Agent。
+  </Step>
+</Steps>
+
+你会看到右侧 Agent 栏能发消息了。打开一篇论文，试一句「这篇论文要解决什么问题？」。
+
+<Callout type="info">
+  已有自定义命令的话，可以通过 **添加自定义 Agent** 填写命令和参数。
+</Callout>
+
+## 权限
+
+默认权限是 **受限**，应用会拒绝 Agent 发出的权限请求。想自己决定，选 **每次询问**；选 **自动批准** 后应用会直接同意。
+
+<Callout type="warn">
+  发送消息时，你的问题和选入的材料会交给所用的 Agent。用哪个模型服务、怎样处理数据，取决于你选择的 Agent。
+</Callout>
+
+接下来：[在 PDF 上提问](/usage/agents/ask-pdf/)。

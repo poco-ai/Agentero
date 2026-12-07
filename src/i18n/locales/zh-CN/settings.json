@@ -1396,29 +1396,47 @@
 		"failed": "Word 集成失败：{{detail}}"
 	},
 	"servers": {
-		"title": "服务器",
-		"refresh": "刷新节点状态",
-		"connected": "节点已连接",
-		"hint": "先在服务器的工作目录里运行 agentero node serve。",
+		"title": "算力机器",
+		"refresh": "探测全部",
+		"connected": "在线",
+		"hint": "配置本地与纯 SSH 算力机器（短别名、数据集路径、工作目录与环境激活命令），远端服务器无需安装任何守护进程。",
 		"nodes": {
-			"title": "节点",
-			"empty": "还没有节点",
+			"title": "算力通讯录",
+			"empty": "还没有配置机器",
 			"connect": "连接",
 			"disconnect": "断开",
 			"remove": "移除"
 		},
+		"machines": {
+			"id": "短别名（供 Agent 识别）",
+			"label": "显示名称",
+			"sshHost": "SSH 主机 / 别名",
+			"defaultWorkdir": "默认工作目录",
+			"envCmd": "环境激活命令",
+			"tags": "标签（逗号分隔）",
+			"datasets": "本机已有数据集",
+			"note": "给 Agent 的使用规则",
+			"notePlaceholder": "例如：主力 4x A100 训练机，无外网，大实验用这台。",
+			"color": "标识颜色",
+			"edit": "编辑机器",
+			"save": "保存",
+			"cancel": "取消",
+			"saved": "机器配置已保存",
+			"import": "导入",
+			"added": "已添加"
+		},
 		"status": {
 			"online": "在线",
-			"no-daemon": "已连接，守护进程未响应",
-			"offline": "未连接"
+			"no-daemon": "不可达",
+			"offline": "离线"
 		},
 		"hosts": {
-			"title": "SSH 主机",
+			"title": "SSH 主机（~/.ssh/config）",
 			"empty": "~/.ssh/config 里没有可用的主机。",
 			"open": "进入服务器"
 		},
 		"add": {
-			"title": "添加服务器"
+			"title": "添加机器"
 		},
 		"probe": {
 			"run": "探测",

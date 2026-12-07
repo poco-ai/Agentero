@@ -54,14 +54,15 @@ type Placement = {
 };
 
 const MODE_BY_TARGET: Record<
-	"pdf" | "notes" | "html" | "image" | "text",
-	"pdf" | "markdown" | "html" | "image" | "text"
+	"pdf" | "notes" | "html" | "image" | "text" | "research-table",
+	"pdf" | "markdown" | "html" | "image" | "text" | "research-table"
 > = {
 	pdf: "pdf",
 	notes: "markdown",
 	html: "html",
 	image: "image",
 	text: "text",
+	"research-table": "research-table",
 };
 
 function placementFor(
@@ -130,7 +131,8 @@ export function sidebarTargetForTab(
 		tab.mode !== "markdown" &&
 		tab.mode !== "html" &&
 		tab.mode !== "image" &&
-		tab.mode !== "text"
+		tab.mode !== "text" &&
+		tab.mode !== "research-table"
 	) {
 		return null;
 	}
@@ -190,7 +192,12 @@ function commitMainPanelRemoval(viewId: string): void {
 export function canMoveSidebarPanelToMain(viewId: string): boolean {
 	const target = sidebarPanelTarget(viewId);
 	if (!target) return false;
-	if (target.kind === "launcher" || target.kind === "browser") return false;
+	if (
+		target.kind === "launcher" ||
+		target.kind === "browser" ||
+		target.kind === "files"
+	)
+		return false;
 	if (target.kind === "agent") return canMoveAgentToMain(target);
 	return target.pane !== "translation";
 }
@@ -291,7 +298,12 @@ export async function moveSidebarPanelToMain(args: {
 			}
 			return;
 		}
-		if (target.kind === "launcher" || target.kind === "browser" || target.pane)
+		if (
+			target.kind === "launcher" ||
+			target.kind === "browser" ||
+			target.kind === "files" ||
+			target.pane
+		)
 			return;
 		await moveSidebarFileToMain(args.panelId, target, placement);
 	} catch (error) {
@@ -349,7 +361,8 @@ export async function moveMainPanelToSidebar(viewId: string): Promise<void> {
 			target.kind === "notes" ||
 			target.kind === "html" ||
 			target.kind === "image" ||
-			target.kind === "text"
+			target.kind === "text" ||
+			target.kind === "research-table"
 		) {
 			file = await sidebarFileData(vault, target);
 			if (!file) return;

@@ -7,7 +7,11 @@ import { callApiResult } from "@/lib/core/ipc";
 import { toVaultRelative } from "@/lib/core/path";
 import { enqueueTaskSettled } from "@/lib/core/tasks";
 import { isTauri } from "@/lib/core/tauri";
-import { isExperimentsVirtualPath } from "@/lib/experiments/path";
+import {
+	campaignIdFromVirtualPath,
+	isAnyLabVirtualPath,
+	isCampaignVirtualPath,
+} from "@/lib/experiments/path";
 import {
 	canAttemptPdfDownload,
 	canonicalPaperPdfPath,
@@ -53,6 +57,7 @@ import {
 import { isRemoteVaultHandle } from "@/lib/vault/remote/remote-vault";
 import { readSeedCached } from "@/lib/vault/seed-cache";
 import { tabTitleForPath } from "@/lib/workspace/tabs/model";
+import { paperNotePaneTitle } from "@/lib/workspace/tabs/notes-split";
 import {
 	type DocTab,
 	NOTES_PLACEHOLDER,
@@ -221,10 +226,12 @@ export async function loadTabResources(
 	}
 	// The experiments board is a virtual vault surface, not the `experiments/`
 	// mirror folder on disk.
-	if (isExperimentsVirtualPath(path)) {
+	if (isAnyLabVirtualPath(path)) {
 		return {
 			kind: "experiments",
-			title: i18n.t("experiments:title"),
+			title: isCampaignVirtualPath(path)
+				? (campaignIdFromVirtualPath(path) ?? i18n.t("experiments:title"))
+				: i18n.t("experiments:title"),
 			mode: "markdown",
 			paperMeta: null,
 			pdfUrl: null,
@@ -646,12 +653,9 @@ export async function loadTabResources(
 
 		return {
 			kind: "file",
-			title: isNotes
-				? i18n.t("app:labels.notes")
-				: isPaperNote
-					? i18n.t("app:tabs.paperNote", {
-							name: basenameOf(path).replace(/\.md$/i, ""),
-						})
+			title:
+				isNotes || isPaperNote
+					? paperNotePaneTitle(path, notesPath, meta)
 					: tabTitleForPath(path),
 			mode,
 			paperMeta: meta,

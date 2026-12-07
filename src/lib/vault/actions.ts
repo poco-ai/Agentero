@@ -16,6 +16,7 @@ import {
 } from "@/lib/core/notify";
 import { dirnameOf, displayPath } from "@/lib/core/path";
 import { isTauri } from "@/lib/core/tauri";
+import { flushPendingLayouts, preloadWorkspaceLayout } from "@/lib/layout";
 import {
 	isPaperDirectory,
 	isPaperInternalDirName,
@@ -78,6 +79,7 @@ import {
 	saveRemoteSessionMeta,
 } from "@/lib/vault/remote/remote-vault";
 import { openInTerminal, revealInFileManager } from "@/lib/vault/reveal";
+import { isFreshWindow } from "@/lib/vault/session";
 import type { TreeCreateKind } from "@/lib/vault/store";
 import {
 	bumpTreeGeneration,
@@ -146,12 +148,17 @@ export async function activateVault(path: string): Promise<void> {
 	bumpTreeGeneration();
 	setTree([]);
 	setTreeLoading(true);
-	// Flush the live grid onto the vault we are leaving before the store
-	// swaps. The debounced layout save may not have run yet.
+	// Flush pending debounced layouts (tree expansion, sidebar dock, dockview)
+	// onto the vault we are leaving before the store swaps.
 	if (prev && prev !== path) {
+		flushPendingLayouts();
 		const live = dockHandle()?.snapshotLayout?.();
 		if (live) saveWorkspaceLayout(currentWindowLabel(), prev, live);
 	}
+	await preloadWorkspaceLayout(path, {
+		label: currentWindowLabel(),
+		fresh: isFreshWindow(),
+	});
 	saveVaultPath(path);
 	setVaultPath(path);
 	void import("@/lib/activity").then(({ track }) => {
@@ -1323,12 +1330,15 @@ export async function confirmCreate(name: string): Promise<void> {
  * Create an empty note in `parentPath` under a unique default name and open it.
  * The file tree asks for a name inline; the notes column switcher has no input
  * on screen, so it starts one and lets the user rename it afterwards.
+ * Returns the created path so the caller can offer an inline rename.
  */
-export async function createNoteInFolder(parentPath: string): Promise<void> {
+export async function createNoteInFolder(
+	parentPath: string,
+): Promise<string | null> {
 	const vaultPath = getVaultPath();
 	if (!vaultPath || !isTauri()) {
 		notifyError(i18n.t("sidebar:fileTree.needsVault"));
-		return;
+		return null;
 	}
 	try {
 		setVaultBusy(true);
@@ -1342,8 +1352,10 @@ export async function createNoteInFolder(parentPath: string): Promise<void> {
 		await writeVaultFile(full, "");
 		await refreshTree(vaultPath);
 		openPath(full);
+		return full;
 	} catch (e) {
 		notifyError(errorText(e));
+		return null;
 	} finally {
 		setVaultBusy(false);
 	}

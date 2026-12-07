@@ -1,0 +1,6 @@
+{
+	"title": "和 Agent 做研究",
+	"collapsible": true,
+	"defaultOpen": false,
+	"pages": ["ask-pdf", "multi-paper", "sessions", "deep-read", "skills"]
+}

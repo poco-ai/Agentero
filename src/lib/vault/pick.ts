@@ -25,52 +25,6 @@ export async function pickVaultDirectory(): Promise<string | null> {
 	return path ?? null;
 }
 
-export function pickVaultPreviewFile(
-	vaultPath: string,
-): Promise<string | null> {
-	if (!isTauri()) throw new Error(i18n.t("app:vault.openDesktopOnly"));
-	return open({
-		defaultPath: vaultPath,
-		multiple: false,
-		filters: [
-			{
-				name: i18n.t("app:sidebarTabs.previewableFiles"),
-				extensions: [
-					"pdf",
-					"md",
-					"mdx",
-					"markdown",
-					"html",
-					"htm",
-					"png",
-					"jpg",
-					"jpeg",
-					"gif",
-					"webp",
-					"bmp",
-					"svg",
-					"avif",
-					"ico",
-					"txt",
-					"json",
-					"bib",
-					"tex",
-					"css",
-					"ts",
-					"tsx",
-					"js",
-					"jsx",
-					"rs",
-					"toml",
-					"yaml",
-					"yml",
-					"excalidraw",
-				],
-			},
-		],
-	});
-}
-
 /** Pick a directory that will be scaffolded as a new Agentero vault. */
 export async function pickCreateVaultDirectory(
 	title = i18n.t("app:vault.createDialogTitle"),

@@ -1,0 +1,25 @@
+---
+title: 用 MCP 连接外部工具
+description: 开启 MCP 服务器，让支持 MCP 的客户端访问知识库；按需打开读取、修改、联网开关。
+---
+
+支持 MCP 的本机客户端可以连接 Agentero 访问你的知识库。
+
+<Steps>
+  <Step>
+    在 **设置 → 通用 → MCP** 开启服务器，复制 HTTP 地址。
+  </Step>
+  <Step>
+    在客户端配置该地址，并按提示填入访问令牌。
+  </Step>
+</Steps>
+
+读取全文、修改知识库和联网各有开关，默认关闭，只有需要相关操作时再开启。
+
+导出 BibTeX、BibLaTeX 或 RIS 需要开启联网。筛选无结果时返回空文本，不调用引文转换服务。导出内容直接返回给客户端；用 `file_write` 保存时，还需开启写入权限。
+
+<Callout type="info">
+  需要通过 ChatGPT 隧道连接时，还要安装隧道客户端并提供隧道 ID 和 Runtime API Key。支持标准输入输出的客户端也可以直接配置 CLI 命令 `agentero mcp serve --vault ./research-vault`。
+</Callout>
+
+接下来：[在 Word 中插入引文](/usage/advanced/word/)。

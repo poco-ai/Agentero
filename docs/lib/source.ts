@@ -50,15 +50,11 @@ function renameNode(node: PageTree.Node): PageTree.Node {
 
 const rawTree = source.getPageTree();
 
-/** The `/usage` folder only groups URLs; promote its pages into the sidebar root. */
-function flattenNodes(nodes: PageTree.Node[]): PageTree.Node[] {
+/** The `/usage` folder only groups URLs; promote its children into the sidebar root while keeping group folders and separators intact. */
+function promoteUsage(nodes: PageTree.Node[]): PageTree.Node[] {
 	return nodes.flatMap((node) => {
-		if (node.type === "separator") return [];
-		if (node.type === "folder") {
-			return flattenNodes([
-				...(node.index ? [renameItem(node.index)] : []),
-				...node.children.map(renameNode),
-			]);
+		if (node.type === "folder" && node.$ref?.folder === "usage") {
+			return node.children;
 		}
 		return [node];
 	});
@@ -66,5 +62,5 @@ function flattenNodes(nodes: PageTree.Node[]): PageTree.Node[] {
 
 export const pageTree: PageTree.Root = {
 	...rawTree,
-	children: flattenNodes(rawTree.children.map(renameNode)),
+	children: promoteUsage(rawTree.children.map(renameNode)),
 };

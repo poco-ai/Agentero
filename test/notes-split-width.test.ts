@@ -1,6 +1,10 @@
 import type { DockviewApi } from "dockview-react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+	NOTES_SPLIT_DEFAULT_RATIO,
+	resetChromeLayoutStoreForTests,
+} from "@/lib/layout";
+import {
 	rememberNotesSplitWidth,
 	restoreNotesSplitWidth,
 } from "@/lib/workspace/notes-split-width";
@@ -31,7 +35,9 @@ beforeEach(() => {
 	vi.stubGlobal("localStorage", {
 		getItem: (key: string) => data.get(key) ?? null,
 		setItem: (key: string, value: string) => data.set(key, value),
+		removeItem: (key: string) => data.delete(key),
 	});
+	resetChromeLayoutStoreForTests();
 });
 
 afterEach(() => vi.unstubAllGlobals());
@@ -44,10 +50,12 @@ describe("shared Notes split width", () => {
 		expect(reopened.notes.api.setSize).toHaveBeenCalledWith({ width: 360 });
 		expect(reopened.paper.api.setSize).not.toHaveBeenCalled();
 	});
-	it("leaves the default layout alone without a stored ratio", () => {
+	it("applies the default notes split ratio before any user resize", () => {
 		const current = dock();
 		restoreNotesSplitWidth(current.api, "paper", "notes");
-		expect(current.notes.api.setSize).not.toHaveBeenCalled();
+		expect(current.notes.api.setSize).toHaveBeenCalledWith({
+			width: Math.round(1000 * NOTES_SPLIT_DEFAULT_RATIO),
+		});
 	});
 	it("does not overwrite the preference or resize a vertical arrangement", () => {
 		rememberNotesSplitWidth(dock().api, "paper", "notes");

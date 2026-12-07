@@ -1,5 +1,5 @@
 use crate::commands::{
-    desktop, doctor, export, feed, import, layout, mcp, node, paper, sync, translate, vault,
+    desktop, doctor, export, feed, import, layout, mcp, paper, sync, translate, vault,
 };
 use crate::error::{CliError, ExitCode};
 use crate::interface::{Decode, Operation};
@@ -107,7 +107,14 @@ fn normalize(operation: &Operation, mut a: Value) -> Result<Value, CliError> {
     let op = operation.tool.expect("shared operation");
     if matches!(
         op,
-        "table_upsert" | "table_patch" | "paper_note_append" | "annotation_add"
+        "table_upsert"
+            | "table_patch"
+            | "paper_note_append"
+            | "annotation_add"
+            | "campaign_create"
+            | "run_propose"
+            | "run_start"
+            | "metric_log"
     ) || (op == "file_write" && values.get("mode") == Some(&json!("append")))
     {
         values
@@ -117,7 +124,7 @@ fn normalize(operation: &Operation, mut a: Value) -> Result<Value, CliError> {
     Ok(a)
 }
 
-pub async fn run(op: &Operation, mut a: Value, g: &GlobalOpts) -> Result<Value, CliError> {
+pub async fn run(op: &Operation, a: Value, g: &GlobalOpts) -> Result<Value, CliError> {
     if std::env::var_os("AGENTERO_CONTEXT_GRANT").is_some() {
         if matches!(
             op.tool,
@@ -134,9 +141,11 @@ pub async fn run(op: &Operation, mut a: Value, g: &GlobalOpts) -> Result<Value, 
             return desktop::run_granted(name, normalize(op, a)?, g).await;
         }
         if op.path != "app present"
-            && !op.path.starts_with("delegate ")
-            && !op.path.starts_with("experiment ")
             && !op.path.starts_with("app ")
+            && !op.path.starts_with("machine ")
+            && !op.path.starts_with("campaign ")
+            && !op.path.starts_with("run ")
+            && !op.path.starts_with("metric ")
         {
             return Err(CliError::new(
                 "context_scope",
@@ -149,8 +158,10 @@ pub async fn run(op: &Operation, mut a: Value, g: &GlobalOpts) -> Result<Value, 
         return vault::inventory(g);
     }
     if let Some(tool) = op.tool {
-        let vault = if tool == "paper_discover"
-            && g.vault_flag.is_none()
+        let vault = if matches!(
+            tool,
+            "paper_discover" | "machine_list" | "machine_probe" | "machine_exec"
+        ) && g.vault_flag.is_none()
             && std::env::var_os("AGENTERO_VAULT").is_none()
         {
             resolve_vault(g).unwrap_or_default()
@@ -177,19 +188,6 @@ pub async fn run(op: &Operation, mut a: Value, g: &GlobalOpts) -> Result<Value, 
     let p = || required(&a, "paper").map(str::to_owned);
     match op.native.expect("local command was validated at startup") {
         NativeCommand::McpServe | NativeCommand::McpTools => mcp::run(op.path, a, g).await,
-        NativeCommand::NodeServe
-        | NativeCommand::NodeStatus
-        | NativeCommand::NodeToken
-        | NativeCommand::NodeProbe => node::run(op.path, g).await,
-        NativeCommand::ExperimentSubmit
-        | NativeCommand::ExperimentList
-        | NativeCommand::ExperimentStatus
-        | NativeCommand::ExperimentCancel => {
-            if op.path == "experiment submit" && a["request_id"].is_null() {
-                a["request_id"] = json!(uuid::Uuid::new_v4().to_string());
-            }
-            crate::commands::experiment::run(op, a, g).await
-        }
         NativeCommand::FeedList
         | NativeCommand::FeedAdd
         | NativeCommand::FeedRefresh
@@ -209,16 +207,7 @@ pub async fn run(op: &Operation, mut a: Value, g: &GlobalOpts) -> Result<Value, 
         | NativeCommand::AppSplit
         | NativeCommand::AppClose
         | NativeCommand::AppWindow
-        | NativeCommand::AppPresent
-        | NativeCommand::DelegateTargets
-        | NativeCommand::DelegateRun
-        | NativeCommand::DelegateResult
-        | NativeCommand::DelegateCancel => {
-            if op.path == "delegate run" && a["request_id"].is_null() {
-                a["request_id"] = json!(uuid::Uuid::new_v4().to_string());
-            }
-            desktop::run(op.path, a, g).await
-        }
+        | NativeCommand::AppPresent => desktop::run(op.path, a, g).await,
         NativeCommand::VaultCreate => {
             vault::create_new(Path::new(required(&a, "directory")?), string(&a, "name"), g)
         }

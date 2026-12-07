@@ -8,7 +8,17 @@ import {
 import { EditorView, keymap } from "@codemirror/view";
 import { basicSetup } from "codemirror";
 import { useTheme } from "next-themes";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+	type Dispatch,
+	type RefObject,
+	type SetStateAction,
+	useCallback,
+	useEffect,
+	useMemo,
+	useRef,
+	useState,
+} from "react";
+import { usePanelRef } from "react-resizable-panels";
 import { yCollab, yUndoManagerKeymap } from "y-codemirror.next";
 import type { Awareness } from "y-protocols/awareness";
 import type { Text as YText } from "yjs";
@@ -21,6 +31,7 @@ import {
 } from "@/components/ui/resizable";
 import { useTextEditorFontSize } from "@/components/viewer/hooks/use-text-editor-font-size";
 import { TexCitationPicker } from "@/components/viewer/tex-citation-picker";
+import type { TextEditorFontSize } from "@/components/viewer/text-editor-font-size";
 import { textLanguageExtensions } from "@/components/viewer/text-editor-language";
 import {
 	type EditorDiagnostic,
@@ -39,14 +50,13 @@ import {
 	useTextEditorSelection,
 } from "@/components/viewer/use-text-editor-selection";
 import {
-	readTexReviewWidth,
 	TEX_REVIEW_MAX_PX,
 	TEX_REVIEW_MIN_PX,
 	TexReviewPanel,
-	writeTexReviewWidth,
 } from "@/components/writing/tex-review-panel";
 import { useWritingSelectionGroup } from "@/components/writing/writing-selection-group";
 import { dirnameOf, normalizePath } from "@/lib/core/path";
+import { getChromeLayout, setTexReviewWidthPx } from "@/lib/layout";
 import {
 	addTexComment,
 	commentFileKey,
@@ -839,118 +849,26 @@ export function TextEditor({
 			) : null}
 			{/* The chip anchors to the editor viewport, so the lint footer and
 			panel edges never affect its position. */}
-			<div className="flex min-h-0 w-full flex-1 overflow-hidden">
-				<ResizableGroup
-					orientation="horizontal"
-					className="h-full min-h-0 w-full"
-				>
-					<ResizablePanel
-						id="tex-source"
-						minSize={160}
-						className="min-h-0 min-w-0"
-					>
-						<div className="relative h-full min-h-0 min-w-0 overflow-hidden">
-							<TextEditorToolbar
-								fontSize={fontSize}
-								onFontSizeChange={setFontSize}
-								texTools={
-									isTexPath(path)
-										? { onCitation: () => setCitationOpen(true) }
-										: null
-								}
-								review={
-									isCommentableTexPath(path)
-										? {
-												open: reviewOpen,
-												count: openCommentCount,
-												onToggle: () => setReviewOpen((open) => !open),
-											}
-										: null
-								}
-							/>
-							<div ref={hostRef} className="h-full w-full overflow-hidden" />
-						</div>
-					</ResizablePanel>
-					{reviewOpen && isCommentableTexPath(path) ? (
-						<ResizableHandle />
-					) : null}
-					{reviewOpen && isCommentableTexPath(path) ? (
-						<ResizablePanel
-							id="tex-review"
-							defaultSize={readTexReviewWidth()}
-							minSize={TEX_REVIEW_MIN_PX}
-							maxSize={TEX_REVIEW_MAX_PX}
-							groupResizeBehavior="preserve-pixel-size"
-							className="min-h-0 min-w-0"
-							onResize={(size) => writeTexReviewWidth(size.inPixels)}
-						>
-							<TexReviewPanel
-								threads={fileThreads}
-								draft={draft}
-								activeId={activeCommentId}
-								showResolved={showResolved}
-								onShowResolved={setShowResolved}
-								onSubmitDraft={(body) => {
-									if (!draft) return;
-									const view = viewRef.current;
-									if (!view) return;
-									const thread = addTexComment(
-										fileKey,
-										view.state.doc.toString(),
-										draft.from,
-										draft.to,
-										body,
-									);
-									setDraft(null);
-									if (thread) setActiveCommentId(thread.id);
-								}}
-								onCancelDraft={() => {
-									setDraft(null);
-									if (fileThreads.length === 0) setReviewOpen(false);
-								}}
-								onReply={replyTexComment}
-								onEdit={editTexComment}
-								onDelete={(threadId, messageId) => {
-									const root = fileThreads.find(
-										(thread) => thread.id === threadId,
-									)?.messages[0]?.id;
-									deleteTexComment(threadId, messageId);
-									if (root === messageId) setActiveCommentId(null);
-								}}
-								onResolve={(threadId, resolved) => {
-									resolveTexComment(threadId, resolved);
-									if (resolved && activeCommentId === threadId) {
-										setActiveCommentId(null);
-									}
-								}}
-								onSelect={revealComment}
-								onAddToChat={(thread) => {
-									const doc = viewRef.current?.state.doc.toString() ?? null;
-									const quote = commentChatQuote(thread, doc);
-									if (!quote) return;
-									addSelectionToChat({
-										text: quote.text,
-										sourcePath: path,
-										origin: "markdown",
-										surface: "text",
-										lineFrom: quote.lineFrom,
-										lineTo: quote.lineTo,
-										context: {
-											status:
-												quote.before.trim() || quote.after.trim()
-													? "available"
-													: "unavailable",
-											before: quote.before,
-											after: quote.after,
-										},
-										comment: commentChatRecord(thread),
-									});
-								}}
-							/>
-						</ResizablePanel>
-					) : null}
-				</ResizableGroup>
-			</div>
+			<TexEditorResizableSplit
+				path={path}
+				fontSize={fontSize}
+				setFontSize={setFontSize}
+				setCitationOpen={setCitationOpen}
+				reviewOpen={reviewOpen}
+				setReviewOpen={setReviewOpen}
+				openCommentCount={openCommentCount}
+				hostRef={hostRef}
+				fileThreads={fileThreads}
+				draft={draft}
+				activeCommentId={activeCommentId}
+				showResolved={showResolved}
+				setShowResolved={setShowResolved}
+				fileKey={fileKey}
+				viewRef={viewRef}
+				setDraft={setDraft}
+				setActiveCommentId={setActiveCommentId}
+				revealComment={revealComment}
+			/>
 			{hasLintSources && !hideLintFooter ? (
 				<TextEditorLintFooter
 					path={path}
@@ -958,6 +876,196 @@ export function TextEditor({
 					onJump={jumpToDiagnostic}
 				/>
 			) : null}
+		</div>
+	);
+}
+
+function TexEditorResizableSplit({
+	path,
+	fontSize,
+	setFontSize,
+	setCitationOpen,
+	reviewOpen,
+	setReviewOpen,
+	openCommentCount,
+	hostRef,
+	fileThreads,
+	draft,
+	activeCommentId,
+	showResolved,
+	setShowResolved,
+	fileKey,
+	viewRef,
+	setDraft,
+	setActiveCommentId,
+	revealComment,
+}: {
+	path: string;
+	fontSize: TextEditorFontSize;
+	setFontSize: (size: TextEditorFontSize) => void;
+	setCitationOpen: (open: boolean) => void;
+	reviewOpen: boolean;
+	setReviewOpen: Dispatch<SetStateAction<boolean>>;
+	openCommentCount: number;
+	hostRef: RefObject<HTMLDivElement | null>;
+	fileThreads: readonly TexComment[];
+	draft: { from: number; to: number; quote: string } | null;
+	activeCommentId: string | null;
+	showResolved: boolean;
+	setShowResolved: (shown: boolean) => void;
+	fileKey: string;
+	viewRef: RefObject<EditorView | null>;
+	setDraft: (next: { from: number; to: number; quote: string } | null) => void;
+	setActiveCommentId: (id: string | null) => void;
+	revealComment: (thread: TexComment) => void;
+}) {
+	const groupRef = useRef<HTMLDivElement>(null);
+	const reviewPanelRef = usePanelRef();
+	const initialReviewWidth = useRef(getChromeLayout().panels.texReviewWidthPx);
+	if (!reviewOpen) {
+		initialReviewWidth.current = getChromeLayout().panels.texReviewWidthPx;
+	}
+
+	const handleLayoutChanged = (
+		layout: Record<string, number>,
+		meta: { isUserInteraction: boolean },
+	) => {
+		if (!meta.isUserInteraction) return;
+		const pct = layout["tex-review"];
+		const groupEl = groupRef.current;
+		let px: number | undefined;
+		if (typeof pct === "number" && Number.isFinite(pct) && groupEl) {
+			const separators =
+				groupEl.querySelectorAll<HTMLElement>("[data-separator]");
+			let sepWidth = 0;
+			for (const sep of separators) {
+				sepWidth += sep.getBoundingClientRect().width || sep.offsetWidth || 0;
+			}
+			const available =
+				(groupEl.getBoundingClientRect().width || groupEl.clientWidth) -
+				sepWidth;
+			if (available > 0) px = Math.round((pct / 100) * available);
+		}
+		if (px === undefined) {
+			px = reviewPanelRef.current?.getSize().inPixels;
+		}
+		if (px !== undefined && Number.isFinite(px) && px >= TEX_REVIEW_MIN_PX) {
+			setTexReviewWidthPx(px);
+		}
+	};
+
+	return (
+		<div className="flex min-h-0 w-full flex-1 overflow-hidden">
+			<ResizableGroup
+				elementRef={groupRef}
+				orientation="horizontal"
+				className="h-full min-h-0 w-full"
+				onLayoutChanged={handleLayoutChanged}
+			>
+				<ResizablePanel
+					id="tex-source"
+					minSize={160}
+					className="min-h-0 min-w-0"
+				>
+					<div className="relative h-full min-h-0 min-w-0 overflow-hidden">
+						<TextEditorToolbar
+							fontSize={fontSize}
+							onFontSizeChange={setFontSize}
+							texTools={
+								isTexPath(path)
+									? { onCitation: () => setCitationOpen(true) }
+									: null
+							}
+							review={
+								isCommentableTexPath(path)
+									? {
+											open: reviewOpen,
+											count: openCommentCount,
+											onToggle: () => setReviewOpen((open) => !open),
+										}
+									: null
+							}
+						/>
+						<div ref={hostRef} className="h-full w-full overflow-hidden" />
+					</div>
+				</ResizablePanel>
+				{reviewOpen && isCommentableTexPath(path) ? <ResizableHandle /> : null}
+				{reviewOpen && isCommentableTexPath(path) ? (
+					<ResizablePanel
+						id="tex-review"
+						panelRef={reviewPanelRef}
+						defaultSize={initialReviewWidth.current}
+						minSize={TEX_REVIEW_MIN_PX}
+						maxSize={TEX_REVIEW_MAX_PX}
+						groupResizeBehavior="preserve-pixel-size"
+						className="min-h-0 min-w-0"
+					>
+						<TexReviewPanel
+							threads={fileThreads}
+							draft={draft}
+							activeId={activeCommentId}
+							showResolved={showResolved}
+							onShowResolved={setShowResolved}
+							onSubmitDraft={(body) => {
+								if (!draft) return;
+								const view = viewRef.current;
+								if (!view) return;
+								const thread = addTexComment(
+									fileKey,
+									view.state.doc.toString(),
+									draft.from,
+									draft.to,
+									body,
+								);
+								setDraft(null);
+								if (thread) setActiveCommentId(thread.id);
+							}}
+							onCancelDraft={() => {
+								setDraft(null);
+								if (fileThreads.length === 0) setReviewOpen(false);
+							}}
+							onReply={replyTexComment}
+							onEdit={editTexComment}
+							onDelete={(threadId, messageId) => {
+								const root = fileThreads.find(
+									(thread) => thread.id === threadId,
+								)?.messages[0]?.id;
+								deleteTexComment(threadId, messageId);
+								if (root === messageId) setActiveCommentId(null);
+							}}
+							onResolve={(threadId, resolved) => {
+								resolveTexComment(threadId, resolved);
+								if (resolved && activeCommentId === threadId) {
+									setActiveCommentId(null);
+								}
+							}}
+							onSelect={revealComment}
+							onAddToChat={(thread) => {
+								const doc = viewRef.current?.state.doc.toString() ?? null;
+								const quote = commentChatQuote(thread, doc);
+								if (!quote) return;
+								addSelectionToChat({
+									text: quote.text,
+									sourcePath: path,
+									origin: "markdown",
+									surface: "text",
+									lineFrom: quote.lineFrom,
+									lineTo: quote.lineTo,
+									context: {
+										status:
+											quote.before.trim() || quote.after.trim()
+												? "available"
+												: "unavailable",
+										before: quote.before,
+										after: quote.after,
+									},
+									comment: commentChatRecord(thread),
+								});
+							}}
+						/>
+					</ResizablePanel>
+				) : null}
+			</ResizableGroup>
 		</div>
 	);
 }

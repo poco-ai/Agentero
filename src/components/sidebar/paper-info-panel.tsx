@@ -58,13 +58,17 @@ import {
 	PopoverContent,
 	PopoverTrigger,
 } from "@/components/ui/popover";
-import { useSettings } from "@/hooks/use-app-stores";
+import { useChromeLayoutStore, useSettings } from "@/hooks/use-app-stores";
 import { copyTextToClipboard } from "@/lib/core/clipboard";
 import { errorText } from "@/lib/core/error";
 import { notifyError } from "@/lib/core/notify";
 import { openExternalUrl } from "@/lib/core/open-external";
-import { readJsonStorage, writeJsonStorage } from "@/lib/core/storage";
 import { cn } from "@/lib/core/utils";
+import {
+	clampPaperInfoHeightPx,
+	PAPER_INFO_MIN_HEIGHT_PX,
+	setPaperInfoLayout,
+} from "@/lib/layout";
 import type { PaperMetadata } from "@/lib/paper";
 import { paperLinkTargets } from "@/lib/paper/external-links";
 import { setEditMetaDraft } from "@/lib/paper/library-store";
@@ -507,21 +511,8 @@ function TagsEditor({
 	);
 }
 
-const HEIGHT_STORAGE_KEY = "agentero.paperInfoHeight";
-const MIN_CONTENT_HEIGHT = 120;
-const DEFAULT_CONTENT_HEIGHT = 320;
+const MIN_CONTENT_HEIGHT = PAPER_INFO_MIN_HEIGHT_PX;
 const HEADER_HEIGHT = 32;
-
-function clampHeight(value: number) {
-	return Math.max(MIN_CONTENT_HEIGHT, value);
-}
-
-function loadStoredHeight(): number {
-	// Stored as a bare integer string; JSON numbers round-trip identically.
-	const parsed = readJsonStorage<number>(HEIGHT_STORAGE_KEY, Number.NaN);
-	if (Number.isFinite(parsed)) return clampHeight(parsed);
-	return DEFAULT_CONTENT_HEIGHT;
-}
 
 export function PaperInfoPanel({
 	meta,
@@ -530,8 +521,15 @@ export function PaperInfoPanel({
 }: PaperInfoPanelProps) {
 	const { t } = useTranslation("sidebar");
 	const easyScholarRanks = useSettings((s) => s.easyScholarRanks);
-	const [open, setOpen] = useState(Boolean(meta));
-	const [contentHeight, setContentHeight] = useState(loadStoredHeight);
+	const persistedPaperInfo = useChromeLayoutStore(
+		(s) => s.chrome.panels.paperInfo,
+	);
+	const open = persistedPaperInfo.open;
+	const [dragHeight, setDragHeight] = useState<number | null>(null);
+	const [containerHeight, setContainerHeight] = useState<number | undefined>(
+		undefined,
+	);
+	const panelRef = useRef<HTMLDivElement>(null);
 	/** Disable height transition while the user is dragging the resize handle. */
 	const [isDragging, setIsDragging] = useState(false);
 	/** Building the Zhihu question draft (Host round trip + optional translation). */
@@ -543,11 +541,26 @@ export function PaperInfoPanel({
 		startY: number;
 		startHeight: number;
 		collapseOnRelease: boolean;
+		currentHeight: number;
 	} | null>(null);
 
-	const persistHeight = (value: number) => {
-		writeJsonStorage(HEIGHT_STORAGE_KEY, Math.round(value));
-	};
+	useEffect(() => {
+		const parent = panelRef.current?.parentElement;
+		if (!parent || typeof ResizeObserver === "undefined") return;
+		const measure = () => {
+			const h = parent.clientHeight;
+			if (h > 0) setContainerHeight(h);
+		};
+		measure();
+		const observer = new ResizeObserver(measure);
+		observer.observe(parent);
+		return () => observer.disconnect();
+	}, []);
+
+	const contentHeight = clampPaperInfoHeightPx(
+		dragHeight ?? persistedPaperInfo.heightPx,
+		containerHeight,
+	);
 
 	const onHandlePointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
 		if (e.button !== 0) return;
@@ -555,6 +568,7 @@ export function PaperInfoPanel({
 			startY: e.clientY,
 			startHeight: contentHeight,
 			collapseOnRelease: false,
+			currentHeight: contentHeight,
 		};
 		setIsDragging(true);
 		e.currentTarget.setPointerCapture(e.pointerId);
@@ -566,7 +580,9 @@ export function PaperInfoPanel({
 		// Dragging up grows the panel.
 		const next = drag.startHeight + (drag.startY - e.clientY);
 		drag.collapseOnRelease = next <= MIN_CONTENT_HEIGHT;
-		setContentHeight(clampHeight(next));
+		const clamped = clampPaperInfoHeightPx(next, containerHeight);
+		drag.currentHeight = clamped;
+		setDragHeight(clamped);
 	};
 
 	const onHandlePointerUp = (e: ReactPointerEvent<HTMLDivElement>) => {
@@ -574,38 +590,33 @@ export function PaperInfoPanel({
 		if (!drag) return;
 		dragRef.current = null;
 		setIsDragging(false);
-		e.currentTarget.releasePointerCapture(e.pointerId);
-		setContentHeight((h) => {
-			persistHeight(h);
-			return h;
-		});
-		// Collapse after releasing drag so height can ease closed.
-		if (drag.collapseOnRelease) setOpen(false);
+		setDragHeight(null);
+		if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+			e.currentTarget.releasePointerCapture(e.pointerId);
+		}
+		if (drag.collapseOnRelease) {
+			setPaperInfoLayout({ open: false });
+		} else {
+			setPaperInfoLayout({ heightPx: drag.currentHeight });
+		}
 	};
 
 	const onHandleKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
 		const step = e.shiftKey ? 48 : 16;
 		let next: number | null = null;
-		if (e.key === "ArrowUp") next = clampHeight(contentHeight + step);
-		else if (e.key === "ArrowDown") next = clampHeight(contentHeight - step);
+		if (e.key === "ArrowUp") {
+			next = clampPaperInfoHeightPx(contentHeight + step, containerHeight);
+		} else if (e.key === "ArrowDown") {
+			next = clampPaperInfoHeightPx(contentHeight - step, containerHeight);
+		}
 		if (next == null) return;
 		e.preventDefault();
 		if (e.key === "ArrowDown" && contentHeight <= MIN_CONTENT_HEIGHT) {
-			setOpen(false);
+			setPaperInfoLayout({ open: false });
 			return;
 		}
-		setContentHeight(next);
-		persistHeight(next);
+		setPaperInfoLayout({ heightPx: next });
 	};
-
-	// Open when a paper is selected; collapse when none.
-	useEffect(() => {
-		if (!meta) {
-			setOpen(false);
-			return;
-		}
-		setOpen(true);
-	}, [meta]);
 
 	const resizable = open && Boolean(meta);
 	const vaultPath = getVaultPath();
@@ -665,6 +676,7 @@ export function PaperInfoPanel({
 
 	return (
 		<div
+			ref={panelRef}
 			data-paper-info
 			className={cn(
 				"relative flex min-h-0 shrink-0 flex-col overflow-hidden border-t",
@@ -692,6 +704,7 @@ export function PaperInfoPanel({
 					onLostPointerCapture={() => {
 						if (!dragRef.current) return;
 						dragRef.current = null;
+						setDragHeight(null);
 						setIsDragging(false);
 					}}
 					onKeyDown={onHandleKeyDown}
@@ -705,7 +718,7 @@ export function PaperInfoPanel({
 			) : null}
 			<Collapsible
 				open={open}
-				onOpenChange={setOpen}
+				onOpenChange={(nextOpen) => setPaperInfoLayout({ open: nextOpen })}
 				className="flex min-h-0 flex-1 flex-col"
 			>
 				<div className="flex h-8 min-h-8 shrink-0 items-center pr-1.5">

@@ -10,8 +10,8 @@ mod model;
 
 use model::{
     encode_table, find_field, normalize_input, parse_table, record_key, shown_prefix,
-    shown_sequence, update_cells as apply_cells, upsert_rows, values_by_name, CellEdit, Table,
-    UpsertRow,
+    shown_sequence, update_cells as apply_cells, upsert_rows, values_by_name, CellEdit, Field,
+    FieldType, Table, UpsertRow, MAX_TABLE_FIELDS,
 };
 use serde::Serialize;
 use serde_json::{Map, Value};
@@ -105,6 +105,15 @@ pub struct CellUpdate {
 pub struct RowInput {
     pub registry_id: Option<String>,
     pub values: Map<String, Value>,
+}
+
+#[derive(Debug, Clone)]
+pub struct FieldInput {
+    pub name: String,
+    pub kind: String,
+    pub unit: Option<String>,
+    pub options: Vec<String>,
+    pub target: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, schemars::JsonSchema)]
@@ -230,6 +239,136 @@ pub fn snapshot(vault: &Path, path: &str) -> Result<QueryOut, TableError> {
             .count() as u64,
         truncated: false,
         rows,
+    })
+}
+
+pub fn create_table(
+    vault: &Path,
+    path: &str,
+    name: &str,
+    kind: &str,
+    id_prefix: &str,
+    fields: &[FieldInput],
+) -> Result<QueryOut, TableError> {
+    let rel = table_rel(path)?;
+    if !matches!(kind, "result" | "entity") || fields.is_empty() || fields.len() > MAX_TABLE_FIELDS
+    {
+        return Err(TableError::new("invalid_table"));
+    }
+    let trimmed_prefix = id_prefix.trim();
+    if trimmed_prefix.is_empty()
+        || trimmed_prefix.len() > 12
+        || !trimmed_prefix
+            .chars()
+            .next()
+            .is_some_and(|c| c.is_ascii_alphabetic())
+        || !trimmed_prefix.chars().all(|c| c.is_ascii_alphanumeric())
+    {
+        return Err(TableError::new("invalid_table"));
+    }
+    let root = canonical_root(vault)?;
+    let dest = root.join(&rel);
+    if dest.exists() {
+        return Err(TableError::new("already_exists"));
+    }
+    let mut built_fields = Vec::with_capacity(fields.len());
+    for (idx, f) in fields.iter().enumerate() {
+        built_fields.push(build_field_input(f, idx, &built_fields)?);
+    }
+    let table = Table {
+        id: uuid::Uuid::new_v4().to_string(),
+        name: name.trim().to_string(),
+        kind: kind.to_string(),
+        revision: 0,
+        id_prefix: Some(trimmed_prefix.to_string()),
+        next_sequence: Some(1),
+        schema_path: None,
+        applied_keys: Vec::new(),
+        fields: built_fields,
+        rows: Vec::new(),
+        charts: Some(Value::Array(Vec::new())),
+    };
+    if let Some(parent) = dest.parent() {
+        std::fs::create_dir_all(parent).map_err(TableError::io)?;
+    }
+    atomic_write_table(&dest, &table)?;
+    snapshot(vault, &rel)
+}
+
+pub fn ensure_fields(
+    vault: &Path,
+    path: &str,
+    expected_revision: u64,
+    fields: &[FieldInput],
+) -> Result<u64, TableError> {
+    let (_rel, file, mut table, original) = open_table(vault, path)?;
+    if table.revision != expected_revision {
+        return Err(TableError::conflict(table.revision));
+    }
+    let mut added = false;
+    for f in fields {
+        if find_field(&table, &f.name).is_ok() {
+            continue;
+        }
+        if table.fields.len() >= MAX_TABLE_FIELDS {
+            return Err(TableError::new("field_limit"));
+        }
+        let field = build_field_input(f, table.fields.len(), &table.fields)?;
+        table.fields.push(field);
+        added = true;
+    }
+    if !added {
+        return Ok(table.revision);
+    }
+    if table.revision == u64::MAX {
+        return Err(TableError::new("invalid_table"));
+    }
+    table.revision += 1;
+    commit(&file, &original, &table)?;
+    Ok(table.revision)
+}
+
+fn build_field_input(
+    input: &FieldInput,
+    index: usize,
+    existing: &[Field],
+) -> Result<Field, TableError> {
+    let name = input.name.trim().to_string();
+    if name.is_empty() || name.chars().count() > 120 {
+        return Err(TableError::new("invalid_table"));
+    }
+    let field_type = FieldType::parse(input.kind.trim())?;
+    let slug: String = name
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() {
+                c.to_ascii_lowercase()
+            } else {
+                '_'
+            }
+        })
+        .collect::<String>()
+        .trim_matches('_')
+        .to_string();
+    let base_id = if slug.is_empty() {
+        format!("field_{index}")
+    } else {
+        slug
+    };
+    let mut id = base_id.clone();
+    let mut n = 2_usize;
+    while existing.iter().any(|f| f.id == id) {
+        id = format!("{base_id}_{n}");
+        n += 1;
+    }
+    Ok(Field {
+        id,
+        name,
+        type_: field_type,
+        unit: input.unit.clone().unwrap_or_default(),
+        options: input.options.clone(),
+        target: input.target.clone(),
+        width: None,
     })
 }
 
