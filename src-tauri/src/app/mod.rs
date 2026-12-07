@@ -164,7 +164,6 @@ pub fn run() {
         .manage(crate::features::agent::PermissionGate::new())
         .manage(crate::features::agent::ElicitationGate::new())
         .manage(crate::features::agent::AskUserGate::new())
-        .manage(crate::features::agent::delegate::DelegateBridge::new())
         .manage(crate::integration::bridge::BridgeController::new())
         .manage(crate::integration::bridge::BridgeClientController::new())
         .manage(
@@ -198,9 +197,6 @@ pub fn run() {
             .manage(Arc::new(McpTunnelController::new()))
             .manage(remote_registry.clone())
             .manage(remote_registry.clone() as Arc<dyn crate::features::agent::RemoteAgentHosts>)
-            .manage(
-                remote_registry.clone() as Arc<dyn crate::features::experiments::NodeClientFactory>
-            )
             .manage(
                 remote_registry.clone() as Arc<dyn crate::features::paper::import::RemoteImportOps>
             )
@@ -243,8 +239,6 @@ pub fn run() {
         // Windows ACP launches run through the CLI's process-tree wrapper so a
         // launcher's descendants cannot outlive the connection.
         crate::features::agent::acp::launch::init_process_wrapper(app.handle());
-        app.state::<std::sync::Arc<crate::features::agent::delegate::DelegateBridge>>()
-            .start(app.handle().clone());
         // JobCenter runner registry: business domains own their executors and
         // register them here at assembly time (P2 runner-registry refactor).
         // JobCenter itself lives in features/jobs, alongside the domains it
@@ -680,8 +674,6 @@ pub fn run() {
                 app.state::<Arc<crate::features::agent::session::pool::AgentWarmPool>>()
                     .shutdown();
                 app.state::<Arc<crate::features::agent::session::query::AgentQueryPool>>()
-                    .shutdown();
-                app.state::<Arc<crate::features::agent::delegate::DelegateBridge>>()
                     .shutdown();
                 #[cfg(not(target_os = "ios"))]
                 app.state::<Arc<ConnectorController>>().stop();

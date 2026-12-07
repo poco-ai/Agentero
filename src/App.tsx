@@ -65,10 +65,12 @@ import {
 } from "@/lib/agent/composer-seed";
 import { runChatShortcut } from "@/lib/agent/selection-chat-shortcut";
 import { runSelectionQuickChat } from "@/lib/agent/selection-quick-chat";
+import { commands } from "@/lib/core/bindings";
 import { closeTopOverlay } from "@/lib/core/overlay-stack";
 import { isMacOS, isTauri } from "@/lib/core/tauri";
 import { cn } from "@/lib/core/utils";
 import { doctorSetDirtyPaths } from "@/lib/doctor/api";
+import { startLabListeners } from "@/lib/experiments/lab-store";
 import { RAIL_RECORD_MIN_PX } from "@/lib/layout";
 import {
 	isCommittedRefreshPath,
@@ -110,7 +112,6 @@ import {
 	removeRecent,
 	revealSelectedInFinder,
 } from "@/lib/vault/actions";
-import { ensureSavedNodesAttached } from "@/lib/vault/remote/nodes";
 import { isRemoteVaultHandle } from "@/lib/vault/remote/remote-vault";
 import { vaultStore } from "@/lib/vault/store";
 import { renameMayAffectWikiTargets } from "@/lib/wiki";
@@ -303,11 +304,12 @@ export default function App() {
 		if (agentWindowOpen) setAgentWindowMounted(true);
 	}, [agentWindowOpen]);
 
-	// Re-attach saved experiment nodes in the background. The workspace stays
-	// on whatever vault this window opened; nodes are only remote workers.
+	// Start pure-SSH Lab polling and agent wakeup listeners for the active local vault.
 	useEffect(() => {
-		void ensureSavedNodesAttached();
-	}, []);
+		if (!isTauri() || !vaultPath || isRemoteVaultHandle(vaultPath)) return;
+		void commands.labStartPolling(vaultPath);
+		return startLabListeners(vaultPath);
+	}, [vaultPath]);
 
 	// The Settings window is a separate WebView. Mirror unsaved Markdown paths
 	// into Host state so Doctor can reject a batch before touching any file.

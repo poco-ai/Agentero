@@ -1186,12 +1186,20 @@ export function useAgentSend({
 		t,
 		i18nLanguage,
 		agentName: selected?.name as string | undefined,
+		activeTabIsRunning,
+		switchingRef,
+		submittingRef,
+		enqueueMessage,
 	});
 	externalTurnCtxRef.current = {
 		activateComposerSession,
 		t,
 		i18nLanguage,
 		agentName: selected?.name,
+		activeTabIsRunning,
+		switchingRef,
+		submittingRef,
+		enqueueMessage,
 	};
 
 	useEffect(() => {
@@ -1287,6 +1295,14 @@ export function useAgentSend({
 			setHistoryOpen(false);
 			// Keep ref in sync before send (upsert may not have flushed React yet).
 			sessionHistoryRef.current = sessionStore.getState().sessions;
+			if (
+				req.queueIfBusy &&
+				(ctx.activeTabIsRunning ||
+					ctx.switchingRef.current ||
+					ctx.submittingRef.current)
+			) {
+				return ctx.enqueueMessage(req.text, undefined, req.images);
+			}
 			return sendRef.current(req.text, {
 				visualDrafts: req.visualDrafts,
 				images: req.images,

@@ -1,16 +1,12 @@
-//! Remote experiment orchestration (desktop host side).
+//! Unified Pure-SSH Lab orchestration (desktop host side).
 //!
-//! The service routes submissions to node daemons through the
-//! [`NodeClientFactory`] implemented by `integration::remote` (SSH tunnel +
-//! loopback HTTP), mirrors task records and events into the local vault's
-//! `experiments/` via the shared core store, and emits `experiment:changed`
-//! so panels stay live. The mailbox surface used by local agents
-//! (`agentero experiment …`) routes through [`host_call`].
+//! Wraps `agentero_core::features::lab` with Tauri commands, a per-vault
+//! background poller that streams `lab:run-updated`, and a Delta Briefing
+//! wakeup emitter (`lab:wakeup`) for Copilot / AutoResearch loops.
 
 pub mod commands;
 pub mod service;
 
 pub use service::{
-    host_call, submit_experiment, ExperimentSubmitArgs, NodeClient, NodeClientFactory, NodeInfo,
-    NodeSnapshot, NodeTarget, TaskEventWire, TaskRecordWire, EXPERIMENT_CHANGED_EVENT,
+    start_poller, LabRunUpdatedPayload, LabWakeupPayload, LAB_RUN_UPDATED_EVENT, LAB_WAKEUP_EVENT,
 };

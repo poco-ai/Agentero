@@ -55,6 +55,8 @@ export type AgentTurnRequest = {
 	visualDrafts?: VisualDraft[];
 	/** Optional images if not using visualDrafts. */
 	images?: PromptImage[];
+	/** Enqueue into the active session waitlist if a turn is currently running. */
+	queueIfBusy?: boolean;
 };
 
 /** Follow-up frozen into a cross-window handoff. Same shape as the composer queue. */

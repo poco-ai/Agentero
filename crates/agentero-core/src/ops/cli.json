@@ -2678,229 +2678,683 @@
 		"returns": "Artifacts · items"
 	},
 	{
-		"path": "experiment",
-		"about": "向远程实验节点提交并跟踪实验任务",
-		"example": "agentero experiment submit gpu-lab --input task.md\nagentero experiment list --json",
+		"path": "machine",
+		"about": "管理本地与 SSH 算力机器并在目标机器上执行命令",
+		"example": "agentero machine list --json\nagentero machine probe a100-prod --json\nagentero machine exec -m a100-prod \"nvidia-smi\"",
 		"args": [],
-		"about_en": "Submit and track experiment tasks on remote nodes"
+		"about_en": "Manage local and SSH compute machines and execute commands"
 	},
 	{
-		"path": "experiment submit",
-		"sideEffects": "write",
-		"permission": "desktop",
+		"path": "machine list",
+		"tool": "machine_list",
+		"sideEffects": "read",
+		"permission": "none",
 		"stability": "experimental",
-		"about": "向远程节点提交一个实验任务（在节点守护进程上自主执行）",
-		"example": "agentero experiment submit gpu-lab --input task.md --title ablation",
-		"result": "Task",
+		"about": "列出已配置的本地与 SSH 算力机器",
+		"example": "agentero machine list --json",
+		"result": "Machines",
+		"args": [],
+		"about_en": "List configured local and SSH compute machines",
+		"returns": "Machines · items"
+	},
+	{
+		"path": "machine probe",
+		"tool": "machine_probe",
+		"sideEffects": "read",
+		"permission": "none",
+		"online": true,
+		"stability": "experimental",
+		"about": "通过 SSH 或本地探测机器 GPU、CPU、内存和磁盘余量",
+		"example": "agentero machine probe a100-prod --json",
+		"result": "Probes",
 		"args": [
 			{
-				"name": "target",
-				"help": "SSH 工作区 ID 或 destination",
+				"name": "machine",
+				"positional": true,
+				"help": "机器别名（省略则探测全部机器）",
+				"help_en": "Machine ID (omit to probe all configured machines)"
+			}
+		],
+		"about_en": "Probe GPU, CPU, memory, and disk status on one or all machines",
+		"returns": "Probes · items"
+	},
+	{
+		"path": "machine exec",
+		"tool": "machine_exec",
+		"sideEffects": "write",
+		"permission": "none",
+		"online": true,
+		"stability": "experimental",
+		"about": "在指定机器上执行命令（自动切换目录与虚拟环境，免写 SSH 前缀）",
+		"example": "agentero machine exec --machine a100-prod \"python eval.py\"",
+		"result": "ExecOutput",
+		"args": [
+			{
+				"name": "command",
 				"positional": true,
 				"required": true,
-				"help_en": "Workspace session id or SSH destination"
+				"help": "要执行的命令",
+				"help_en": "Shell command to execute"
 			},
 			{
-				"name": "input",
-				"help": "任务说明文件，- 表示标准输入",
+				"name": "machine",
+				"help": "目标机器别名（默认读 AGENTERO_MACHINE 或 local）",
+				"help_en": "Target machine ID (defaults to AGENTERO_MACHINE or local)"
+			},
+			{
+				"name": "workdir",
+				"help": "覆盖默认工作目录",
+				"help_en": "Override machine default workdir"
+			},
+			{
+				"name": "env",
+				"help": "覆盖默认环境激活命令",
+				"help_en": "Override environment activation command"
+			},
+			{
+				"name": "timeout",
+				"kind": "integer",
+				"min": 5.0,
+				"max": 3600.0,
+				"help": "超时秒数（5..3600）",
+				"help_en": "Timeout in seconds (5..3600)"
+			}
+		],
+		"about_en": "Execute a shell command on a target machine without raw SSH flags",
+		"returns": "ExecOutput · locationHeader, exitCode, stdout, stderr"
+	},
+	{
+		"path": "campaign",
+		"about": "管理统一实验课题（ML 训练与 ELN 实验记录）",
+		"example": "agentero campaign list --json\nagentero campaign create \"ViT Scaling\" --metric val_acc --machine a100-prod",
+		"args": [],
+		"about_en": "Manage unified experiment campaigns (ML & ELN)"
+	},
+	{
+		"path": "campaign list",
+		"tool": "campaign_list",
+		"sideEffects": "read",
+		"permission": "vault:read",
+		"stability": "experimental",
+		"about": "列出当前 Vault 下的所有实验课题",
+		"example": "agentero campaign list --json",
+		"result": "Campaigns",
+		"args": [],
+		"about_en": "List all experiment campaigns in the vault",
+		"returns": "Campaigns · items"
+	},
+	{
+		"path": "campaign get",
+		"tool": "campaign_get",
+		"sideEffects": "read",
+		"permission": "vault:read",
+		"stability": "experimental",
+		"about": "查看课题详情及所有实验 Run 列表",
+		"example": "agentero campaign get vit-scaling --json",
+		"result": "CampaignDetail",
+		"args": [
+			{
+				"name": "campaign",
+				"positional": true,
 				"required": true,
-				"help_en": "Task file, or - to read stdin"
+				"help": "课题 ID",
+				"help_en": "Campaign ID"
+			}
+		],
+		"about_en": "Get a campaign and its runs",
+		"returns": "CampaignDetail · campaign, runs, resultsTable"
+	},
+	{
+		"path": "campaign create",
+		"tool": "campaign_create",
+		"sideEffects": "write",
+		"permission": "vault:write",
+		"stability": "experimental",
+		"about": "创建新的实验课题并初始化 results.table.json 与 STUDY.md",
+		"example": "agentero campaign create \"ViT Scaling\" --metric val_acc --direction higher --machine a100-prod",
+		"result": "CampaignCreated",
+		"args": [
+			{
+				"name": "title",
+				"positional": true,
+				"required": true,
+				"help": "课题标题",
+				"help_en": "Campaign title"
+			},
+			{
+				"name": "id",
+				"help": "自定义 slug ID",
+				"help_en": "Explicit campaign slug ID"
+			},
+			{
+				"name": "goal",
+				"help": "研究目标",
+				"help_en": "Research goal"
+			},
+			{
+				"name": "kind",
+				"choices": ["ml", "eln"],
+				"help": "课题类型：ml 或 eln",
+				"help_en": "Campaign kind: ml or eln"
+			},
+			{
+				"name": "autonomy",
+				"choices": ["eln", "copilot", "autoResearch"],
+				"help": "自治档位",
+				"help_en": "Autonomy mode"
+			},
+			{
+				"name": "metric",
+				"help": "主优化指标名",
+				"help_en": "Primary metric name"
+			},
+			{
+				"name": "direction",
+				"choices": ["higher", "lower"],
+				"help": "主指标优化方向",
+				"help_en": "Metric optimization direction"
+			},
+			{
+				"name": "baseline",
+				"kind": "number",
+				"help": "基线值",
+				"help_en": "Baseline value"
+			},
+			{
+				"name": "target",
+				"kind": "number",
+				"help": "目标值",
+				"help_en": "Target value"
+			},
+			{
+				"name": "machine",
+				"help": "默认执行机器别名",
+				"help_en": "Default machine ID"
+			},
+			{
+				"name": "allowed-machines",
+				"many": true,
+				"help": "允许调度的机器列表",
+				"help_en": "Allowed machine IDs"
+			},
+			{
+				"name": "repo",
+				"help": "远端代码仓库路径",
+				"help_en": "Remote repository path"
+			},
+			{
+				"name": "branch",
+				"help": "基线 Git 分支",
+				"help_en": "Base Git branch"
+			},
+			{
+				"name": "env",
+				"help": "环境激活命令",
+				"help_en": "Environment activation command"
+			},
+			{
+				"name": "papers",
+				"many": true,
+				"help": "关联论文路径",
+				"help_en": "Linked paper paths"
+			},
+			{
+				"name": "notes",
+				"many": true,
+				"help": "关联笔记路径",
+				"help_en": "Linked note paths"
+			},
+			{
+				"name": "max-runs",
+				"kind": "integer",
+				"help": "预算最大轮次",
+				"help_en": "Max runs budget"
+			},
+			{
+				"name": "request-id",
+				"help": "幂等键",
+				"help_en": "Idempotency key"
+			}
+		],
+		"about_en": "Create a new experiment campaign with results.table.json and STUDY.md",
+		"returns": "CampaignCreated · campaign, resultsTable"
+	},
+	{
+		"path": "campaign update",
+		"tool": "campaign_update",
+		"sideEffects": "write",
+		"permission": "vault:write",
+		"stability": "experimental",
+		"about": "更新课题配置（自治档位、默认机器、预算或关联会话）",
+		"example": "agentero campaign update vit-scaling --autonomy autoResearch",
+		"result": "Campaign",
+		"args": [
+			{
+				"name": "campaign",
+				"positional": true,
+				"required": true,
+				"help": "课题 ID",
+				"help_en": "Campaign ID"
+			},
+			{
+				"name": "title",
+				"help": "新标题",
+				"help_en": "Updated title"
+			},
+			{
+				"name": "goal",
+				"help": "新研究目标",
+				"help_en": "Updated goal"
+			},
+			{
+				"name": "autonomy",
+				"choices": ["eln", "copilot", "autoResearch"],
+				"help": "自治档位",
+				"help_en": "Autonomy mode"
+			},
+			{
+				"name": "machine",
+				"help": "默认机器别名",
+				"help_en": "Default machine ID"
+			},
+			{
+				"name": "repo",
+				"help": "仓库路径",
+				"help_en": "Repository path"
+			},
+			{
+				"name": "branch",
+				"help": "基线分支",
+				"help_en": "Base branch"
+			},
+			{
+				"name": "env",
+				"help": "环境激活命令",
+				"help_en": "Environment command"
+			},
+			{
+				"name": "agent-session-id",
+				"help": "绑定的主 Agent 会话 ID",
+				"help_en": "Bound master agent session ID"
+			},
+			{
+				"name": "max-runs",
+				"kind": "integer",
+				"help": "预算最大轮次",
+				"help_en": "Max runs budget"
+			}
+		],
+		"about_en": "Update campaign configuration",
+		"returns": "Campaign · campaign"
+	},
+	{
+		"path": "run",
+		"about": "提议、启动、监控、取消与评审实验 Run",
+		"example": "agentero run start --campaign vit-scaling --title \"Cosine LR\" --command \"python train.py\"\nagentero run status run-0001 --refresh --json",
+		"args": [],
+		"about_en": "Propose, start, monitor, cancel, and decide experiment runs"
+	},
+	{
+		"path": "run propose",
+		"tool": "run_propose",
+		"sideEffects": "write",
+		"permission": "vault:write",
+		"stability": "experimental",
+		"about": "向课题队列提议一个待审批的新实验 Run",
+		"example": "agentero run propose vit-scaling --title \"Cosine LR\" --hypothesis \"Smooth decay\" --command \"python train.py\"",
+		"result": "Run",
+		"args": [
+			{
+				"name": "campaign",
+				"positional": true,
+				"required": true,
+				"help": "所属课题 ID",
+				"help_en": "Campaign ID"
+			},
+			{
+				"name": "title",
+				"required": true,
+				"help": "实验标题",
+				"help_en": "Run title"
+			},
+			{
+				"name": "hypothesis",
+				"help": "实验假设",
+				"help_en": "Hypothesis"
+			},
+			{
+				"name": "machine",
+				"help": "目标机器别名",
+				"help_en": "Machine ID"
+			},
+			{
+				"name": "workdir",
+				"help": "工作目录",
+				"help_en": "Working directory"
+			},
+			{
+				"name": "command",
+				"help": "执行命令",
+				"help_en": "Shell command"
+			},
+			{
+				"name": "gpus",
+				"kind": "integer",
+				"help": "申请 GPU 数",
+				"help_en": "Number of GPUs"
+			},
+			{
+				"name": "worktree",
+				"kind": "bool",
+				"help": "是否启用 Git Worktree 隔离",
+				"help_en": "Isolate with git worktree"
+			},
+			{
+				"name": "params",
+				"kind": "json",
+				"help": "超参数 JSON 对象",
+				"help_en": "Hyperparameters JSON object"
+			},
+			{
+				"name": "request-id",
+				"help": "幂等键",
+				"help_en": "Idempotency key"
+			}
+		],
+		"about_en": "Propose a new experiment run in the queue",
+		"returns": "Run · run"
+	},
+	{
+		"path": "run start",
+		"tool": "run_start",
+		"sideEffects": "write",
+		"permission": "vault:write",
+		"online": true,
+		"stability": "experimental",
+		"about": "启动一个已提议的 Run，或直接创建并启动新 Run（后台 tmux/nohup）",
+		"example": "agentero run start run-0001 --json",
+		"result": "Run",
+		"args": [
+			{
+				"name": "run",
+				"positional": true,
+				"help": "已有 Run ID（省略时需传 --campaign --title --command）",
+				"help_en": "Existing Run ID (or omit with --campaign --title --command)"
+			},
+			{
+				"name": "campaign",
+				"help": "课题 ID",
+				"help_en": "Campaign ID"
 			},
 			{
 				"name": "title",
 				"help": "实验标题",
-				"help_en": "Experiment title"
+				"help_en": "Run title"
 			},
 			{
-				"name": "agent",
-				"help": "Agent ID（本阶段支持 opencode）",
-				"help_en": "Agent ID (this stage supports opencode)"
+				"name": "hypothesis",
+				"help": "实验假设",
+				"help_en": "Hypothesis"
 			},
 			{
-				"name": "request-id",
-				"help": "幂等键；CLI 省略时自动生成",
-				"help_en": "Idempotency key to reuse for retries"
-			}
-		],
-		"about_en": "Submit an experiment to a remote node daemon",
-		"behavior": "input 为 UTF-8 任务说明。任务在节点上持久排队与执行；机器空闲后自动放行。返回任务记录（含状态与事件游标起点）。",
-		"returns": "Task · id, status, statusReason, node",
-		"behavior_en": "The input is a UTF-8 task description. Tasks queue durably on the node and run when the machine is free. Returns the task record with its status and event cursor start."
-	},
-	{
-		"path": "experiment list",
-		"sideEffects": "read",
-		"permission": "vault:read",
-		"stability": "experimental",
-		"about": "列出本地看板镜像中的实验任务",
-		"example": "agentero experiment list --json",
-		"result": "Tasks",
-		"args": [
-			{
-				"name": "vault",
-				"help": "Vault ID 或本地根目录",
-				"help_en": "Vault ID or local root directory"
-			}
-		],
-		"about_en": "List experiment tasks from the local board mirror",
-		"behavior": "读取 <vault>/experiments/<id>/task.json 镜像；镜像由桌面主机轮询节点刷新。",
-		"returns": "Tasks · id, title, status, node, agent, submittedAt"
-	},
-	{
-		"path": "experiment status",
-		"sideEffects": "read",
-		"permission": "vault:read",
-		"stability": "experimental",
-		"about": "查看一个实验的记录与事件",
-		"example": "agentero experiment status exp-0123456789ab",
-		"result": "Task",
-		"args": [
-			{
-				"name": "id",
-				"positional": true,
-				"required": true,
-				"help": "实验任务 ID",
-				"help_en": "Experiment task id"
+				"name": "machine",
+				"help": "目标机器别名",
+				"help_en": "Machine ID"
 			},
 			{
-				"name": "vault",
-				"help": "Vault ID 或本地根目录",
-				"help_en": "Vault ID or local root directory"
-			}
-		],
-		"about_en": "Show one experiment's record and events",
-		"behavior": "读取任务镜像 task.json 与 events.jsonl 事件尾。",
-		"returns": "Task · task, events"
-	},
-	{
-		"path": "experiment cancel",
-		"sideEffects": "write",
-		"permission": "desktop",
-		"stability": "experimental",
-		"about": "取消一个实验任务",
-		"example": "agentero experiment cancel exp-0123456789ab",
-		"result": "Task",
-		"args": [
-			{
-				"name": "id",
-				"positional": true,
-				"required": true,
-				"help": "实验任务 ID",
-				"help_en": "Experiment task id"
-			}
-		],
-		"about_en": "Cancel an experiment task",
-		"behavior": "桌面主机在已连接节点中定位任务并请求取消；运行中的任务终止整个进程组。",
-		"returns": "Task · id, status"
-	},
-	{
-		"path": "delegate",
-		"about": "向已连接的远端研究工作区提交任务",
-		"example": "agentero delegate targets",
-		"args": [],
-		"about_en": "Delegate tasks to research agents",
-		"returns": "cancel        请求取消仍在执行的远端任务"
-	},
-	{
-		"path": "delegate targets",
-		"sideEffects": "read",
-		"permission": "desktop",
-		"stability": "internal",
-		"about": "列出可委派的已连接 SSH 工作区",
-		"example": "agentero delegate targets",
-		"result": "Targets",
-		"args": [],
-		"about_en": "List available delegation targets",
-		"behavior": "依赖桌面 SSH 会话与平台支持。",
-		"returns": "Targets · items"
-	},
-	{
-		"path": "delegate run",
-		"sideEffects": "write",
-		"permission": "desktop",
-		"stability": "internal",
-		"about": "向指定工作区提交远端 Agent 任务",
-		"example": "agentero delegate run gpu-lab --input task.md --request-id job-17",
-		"result": "Job",
-		"args": [
-			{
-				"name": "target",
-				"help": "桌面目标引用或 SSH 工作区 ID",
-				"positional": true,
-				"required": true,
-				"help_en": "Resource or delegation target"
+				"name": "workdir",
+				"help": "工作目录",
+				"help_en": "Working directory"
 			},
 			{
-				"name": "input",
-				"help": "输入文件，- 表示标准输入",
-				"required": true,
-				"help_en": "Input path, or - to read stdin"
+				"name": "command",
+				"help": "执行命令",
+				"help_en": "Shell command"
 			},
 			{
-				"name": "agent",
-				"help": "使用 delegate targets 返回的 Agent ID；省略时使用可委派的默认 Agent 或唯一候选",
-				"help_en": "Agent ID from delegate targets (default: eligible default or sole candidate)"
-			},
-			{
-				"name": "request-id",
-				"help": "使用此幂等键重试同一操作；CLI 省略时自动生成",
-				"help_en": "Idempotency key to reuse for retries"
-			}
-		],
-		"about_en": "Submit a task to a selected target",
-		"behavior": "input 为 UTF-8 任务说明。立即返回任务 ID，执行目录由目标绑定决定。",
-		"returns": "Job · id, state, result"
-	},
-	{
-		"path": "delegate result",
-		"sideEffects": "read",
-		"permission": "desktop",
-		"stability": "internal",
-		"about": "读取任务状态及已有结果",
-		"example": "agentero delegate result j9 --wait 30",
-		"result": "Job",
-		"args": [
-			{
-				"name": "job",
-				"help": "远端任务 ID",
-				"positional": true,
-				"required": true,
-				"help_en": "Delegated job ID"
-			},
-			{
-				"name": "wait",
-				"help": "最多等待的秒数",
+				"name": "gpus",
 				"kind": "integer",
-				"default": "0",
-				"min": 0.0,
-				"max": 300.0,
-				"help_en": "Seconds to wait for a result"
+				"help": "申请 GPU 数",
+				"help_en": "Number of GPUs"
+			},
+			{
+				"name": "worktree",
+				"kind": "bool",
+				"help": "是否启用 Git Worktree 隔离",
+				"help_en": "Isolate with git worktree"
+			},
+			{
+				"name": "params",
+				"kind": "json",
+				"help": "超参数 JSON 对象",
+				"help_en": "Hyperparameters JSON object"
+			},
+			{
+				"name": "request-id",
+				"help": "幂等键",
+				"help_en": "Idempotency key"
 			}
 		],
-		"about_en": "Get or wait for a delegated job’s result",
-		"behavior": "wait 为最长等待秒数；超时返回当前状态。",
-		"returns": "用法\n  agentero delegate result JOB [--wait WAIT]"
+		"about_en": "Start a proposed run or create and launch a new background run",
+		"returns": "Run · run"
 	},
 	{
-		"path": "delegate cancel",
-		"sideEffects": "destructive",
-		"permission": "desktop",
-		"stability": "internal",
-		"about": "请求取消仍在执行的远端任务",
-		"example": "agentero delegate cancel j9",
-		"result": "Job",
+		"path": "run list",
+		"tool": "run_list",
+		"sideEffects": "read",
+		"permission": "vault:read",
+		"stability": "experimental",
+		"about": "列出实验 Run（可按课题或状态过滤）",
+		"example": "agentero run list --campaign vit-scaling --json",
+		"result": "Runs",
 		"args": [
 			{
-				"name": "job",
-				"help": "远端任务 ID",
-				"positional": true,
-				"required": true,
-				"help_en": "Delegated job ID"
+				"name": "campaign",
+				"help": "按课题过滤",
+				"help_en": "Filter by campaign ID"
+			},
+			{
+				"name": "status",
+				"choices": [
+					"proposed",
+					"queued",
+					"running",
+					"succeeded",
+					"failed",
+					"cancelled"
+				],
+				"help": "按状态过滤",
+				"help_en": "Filter by status"
 			}
 		],
-		"about_en": "Request cancellation of a delegated job",
-		"behavior": "已经终止的任务返回最终状态；取消与任务完成可能竞态。",
-		"returns": "Job · id, state, result"
+		"about_en": "List experiment runs",
+		"returns": "Runs · items"
+	},
+	{
+		"path": "run status",
+		"tool": "run_status",
+		"sideEffects": "read",
+		"permission": "vault:read",
+		"online": true,
+		"stability": "experimental",
+		"about": "查看 Run 状态与最新指标（--refresh 可实时通过 SSH 同步一次）",
+		"example": "agentero run status run-0001 --refresh --json",
+		"result": "RunStatus",
+		"args": [
+			{
+				"name": "run",
+				"positional": true,
+				"required": true,
+				"help": "Run ID",
+				"help_en": "Run ID"
+			},
+			{
+				"name": "campaign",
+				"help": "所属课题 ID（可选）",
+				"help_en": "Optional campaign ID"
+			},
+			{
+				"name": "refresh",
+				"kind": "bool",
+				"help": "从远端/本地进程实时拉取一次状态与新指标",
+				"help_en": "Poll remote/local run live before returning"
+			}
+		],
+		"about_en": "Inspect a run's status and latest metrics",
+		"returns": "RunStatus · run, metricsCount, latestMetrics, summary"
+	},
+	{
+		"path": "run logs",
+		"tool": "run_logs",
+		"sideEffects": "read",
+		"permission": "vault:read",
+		"online": true,
+		"stability": "experimental",
+		"about": "读取运行机器上的最近标准输出日志尾",
+		"example": "agentero run logs run-0001 --lines 80",
+		"result": "RunLogs",
+		"args": [
+			{
+				"name": "run",
+				"positional": true,
+				"required": true,
+				"help": "Run ID",
+				"help_en": "Run ID"
+			},
+			{
+				"name": "campaign",
+				"help": "所属课题 ID（可选）",
+				"help_en": "Optional campaign ID"
+			},
+			{
+				"name": "lines",
+				"kind": "integer",
+				"min": 1.0,
+				"max": 1000.0,
+				"help": "读取末尾行数（默认 100）",
+				"help_en": "Tail line count (default 100)"
+			}
+		],
+		"about_en": "Tail stdout logs for a run from its target machine",
+		"returns": "RunLogs · runId, machineId, text"
+	},
+	{
+		"path": "run cancel",
+		"tool": "run_cancel",
+		"sideEffects": "destructive",
+		"permission": "vault:write",
+		"online": true,
+		"stability": "experimental",
+		"about": "终止运行中的实验任务",
+		"example": "agentero run cancel run-0001",
+		"result": "Run",
+		"args": [
+			{
+				"name": "run",
+				"positional": true,
+				"required": true,
+				"help": "Run ID",
+				"help_en": "Run ID"
+			},
+			{
+				"name": "campaign",
+				"help": "所属课题 ID（可选）",
+				"help_en": "Optional campaign ID"
+			}
+		],
+		"about_en": "Cancel a running experiment",
+		"returns": "Run · run"
+	},
+	{
+		"path": "run decide",
+		"tool": "run_decide",
+		"sideEffects": "write",
+		"permission": "vault:write",
+		"online": true,
+		"stability": "experimental",
+		"about": "对实验结果做出 Keep / Discard / Pending 评审，Keep 时自动推进 frontier 分支",
+		"example": "agentero run decide run-0001 --decision keep --summary \"+1.2% val_acc\"",
+		"result": "RunDecision",
+		"args": [
+			{
+				"name": "run",
+				"positional": true,
+				"required": true,
+				"help": "Run ID",
+				"help_en": "Run ID"
+			},
+			{
+				"name": "decision",
+				"required": true,
+				"choices": ["keep", "discard", "pending"],
+				"help": "评审结论",
+				"help_en": "Decision: keep, discard, or pending"
+			},
+			{
+				"name": "campaign",
+				"help": "所属课题 ID（可选）",
+				"help_en": "Optional campaign ID"
+			},
+			{
+				"name": "summary",
+				"help": "结论摘要",
+				"help_en": "Summary note"
+			}
+		],
+		"about_en": "Mark a run as keep/discard and advance campaign frontier branch on keep",
+		"returns": "RunDecision · run, frontierBranch"
+	},
+	{
+		"path": "metric",
+		"about": "记录实验标量指标到时间序列并同步结果总表",
+		"example": "agentero metric log run-0001 --step 10 --values '{\"loss\":0.25,\"val_acc\":80.1}'",
+		"args": [],
+		"about_en": "Log scalar metrics to a run's time series and results table"
+	},
+	{
+		"path": "metric log",
+		"tool": "metric_log",
+		"sideEffects": "write",
+		"permission": "vault:write",
+		"stability": "experimental",
+		"about": "记录一步标量指标并自动同步至课题数据表",
+		"example": "agentero metric log run-0001 --step 10 --values '{\"loss\":0.25}'",
+		"result": "MetricLogged",
+		"args": [
+			{
+				"name": "run",
+				"positional": true,
+				"required": true,
+				"help": "Run ID",
+				"help_en": "Run ID"
+			},
+			{
+				"name": "step",
+				"kind": "number",
+				"required": true,
+				"help": "步数或轮次",
+				"help_en": "Step or epoch number"
+			},
+			{
+				"name": "values",
+				"kind": "json",
+				"required": true,
+				"help": "指标键值 JSON 对象",
+				"help_en": "Metric key-value JSON object"
+			},
+			{
+				"name": "campaign",
+				"help": "所属课题 ID（可选）",
+				"help_en": "Optional campaign ID"
+			},
+			{
+				"name": "request-id",
+				"help": "幂等键",
+				"help_en": "Idempotency key"
+			}
+		],
+		"about_en": "Append a metric point to a run and sync the results table",
+		"returns": "MetricLogged · runId, step, metrics"
 	},
 	{
 		"path": "mcp",
@@ -2980,90 +3434,6 @@
 		"about_en": "Inspect tools and schemas visible with these permissions",
 		"behavior": "使用相同发布规则，--json 返回 tools/list 的 result 对象，含输入输出 schema；无需启动监听。",
 		"returns": "Tools · tools"
-	},
-	{
-		"path": "node",
-		"about": "在远端服务器上运行实验节点守护进程",
-		"example": "agentero node serve --vault /srv/vault\nagentero node status --vault lab --json",
-		"args": [],
-		"about_en": "Operate the remote experiment node daemon"
-	},
-	{
-		"path": "node serve",
-		"sideEffects": "write",
-		"permission": "none",
-		"stability": "experimental",
-		"about": "启动远端实验节点守护进程",
-		"example": "agentero node serve --vault /srv/vault",
-		"result": "Server",
-		"args": [
-			{
-				"name": "vault",
-				"help": "Vault ID 或本地根目录",
-				"help_en": "Vault ID or local root directory"
-			}
-		],
-		"about_en": "Run the remote experiment node daemon on this machine",
-		"behavior": "在本机 loopback 启动 HTTP 服务（默认 127.0.0.1:8790，端口被占用时自动改用临时端口），把端口、版本与进程号写入 <vault>/.agentero/node.json，首次运行时生成 bearer token 文件 <vault>/.agentero/node.token（仅属主可读）。Ctrl-C 或 SIGTERM 优雅退出。桌面端通过 SSH 隧道访问。",
-		"returns": "Server · address"
-	},
-	{
-		"path": "node status",
-		"sideEffects": "read",
-		"permission": "none",
-		"stability": "experimental",
-		"about": "查看实验节点守护进程的运行状态",
-		"example": "agentero node status --vault lab --json",
-		"result": "NodeStatus",
-		"args": [
-			{
-				"name": "vault",
-				"help": "Vault ID 或本地根目录",
-				"help_en": "Vault ID or local root directory"
-			}
-		],
-		"about_en": "Check the experiment node daemon health",
-		"behavior": "读取 <vault>/.agentero/node.json 记录的端口，请求 http://127.0.0.1:<port>/healthz 并汇总节点信息与健康结果。",
-		"returns": "NodeStatus · node, health"
-	},
-	{
-		"path": "node probe",
-		"sideEffects": "read",
-		"permission": "none",
-		"stability": "experimental",
-		"about": "探测本机资源（GPU 空闲、负载、在线用户）",
-		"example": "agentero node probe --vault lab --json",
-		"result": "Snapshot",
-		"args": [
-			{
-				"name": "vault",
-				"help": "Vault ID 或本地根目录",
-				"help_en": "Vault ID or local root directory"
-			}
-		],
-		"about_en": "Probe local resources (free GPUs, load, interactive users)",
-		"behavior": "运行与任务准入相同的探针：nvidia-smi（GPU 清单与占用进程归属）、/proc 负载与内存、who 在线用户、vault 所在磁盘余量；无 GPU 时返回空列表。",
-		"returns": "Snapshot · gpus, load1, interactiveUsers, disks"
-	},
-	{
-		"path": "node token",
-		"hidden": true,
-		"sideEffects": "read",
-		"permission": "none",
-		"stability": "internal",
-		"about": "输出实验节点的 bearer token（内部使用）",
-		"example": "agentero node token --vault lab",
-		"result": "Token",
-		"args": [
-			{
-				"name": "vault",
-				"help": "Vault ID 或本地根目录",
-				"help_en": "Vault ID or local root directory"
-			}
-		],
-		"about_en": "Print the experiment node bearer token (internal)",
-		"behavior": "读取 <vault>/.agentero/node.token 的内容与路径，仅供内部诊断使用。",
-		"returns": "Token · path, token"
 	},
 	{
 		"path": "help",

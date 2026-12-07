@@ -12,9 +12,7 @@ pub mod warm;
 pub use history::{delete_acp_session, fork_acp_session, list_acp_sessions, load_acp_session};
 pub use pool::AgentWarmPool;
 pub use query::AgentQueryPool;
-pub use run::{
-    new_ids, run_once, serve_delegate_prompts, DelegatePrompt, DelegateUserWait, RunOnceParams,
-};
+pub use run::{new_ids, run_once, RunOnceParams};
 pub use warm::warm_agent;
 
 /// Paging helpers — used by unit tests (`acp_tests`).

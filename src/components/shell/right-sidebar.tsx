@@ -752,6 +752,7 @@ const components = {
 	html: SidebarFile,
 	image: SidebarFile,
 	text: SidebarFile,
+	"research-table": SidebarFile,
 	browser: SidebarBrowser,
 };
 

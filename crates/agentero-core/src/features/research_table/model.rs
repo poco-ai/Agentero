@@ -65,7 +65,7 @@ pub(super) enum FieldType {
 }
 
 impl FieldType {
-    fn parse(raw: &str) -> Result<Self, TableError> {
+    pub(super) fn parse(raw: &str) -> Result<Self, TableError> {
         Ok(match raw {
             "text" => Self::Text,
             "number" => Self::Number,

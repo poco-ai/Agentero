@@ -5,7 +5,7 @@ use agentero_core::features::context::{CLI_GRANT_ENV, TURN_ENV};
 use agentero_core::features::open_request::desktop::{
     active_endpoint, private_dir, write_packet, WorkspaceReply, WorkspaceRequest,
 };
-use serde_json::{json, Value};
+use serde_json::Value;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
@@ -29,21 +29,7 @@ fn turn_mailbox(globals: &GlobalOpts) -> Option<PathBuf> {
     Some(dir)
 }
 
-pub async fn run(route: &str, mut args: Value, globals: &GlobalOpts) -> Result<Value, CliError> {
-    if route == "delegate run" && args["prompt"].is_null() {
-        use std::io::Read;
-        let input = args["input"]
-            .as_str()
-            .ok_or_else(|| CliError::usage("provide --input FILE or --input -"))?;
-        let prompt = if input == "-" {
-            let mut s = String::new();
-            std::io::stdin().read_to_string(&mut s)?;
-            s
-        } else {
-            std::fs::read_to_string(input)?
-        };
-        args["prompt"] = json!(prompt);
-    }
+pub async fn run(route: &str, args: Value, globals: &GlobalOpts) -> Result<Value, CliError> {
     let wait = args["wait"].as_u64().unwrap_or(0).min(300);
     let token = turn_token();
     if token.is_some() && globals.vault_flag.is_some() {

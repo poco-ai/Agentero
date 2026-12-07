@@ -82,48 +82,6 @@ pub async fn remote_connect(
     }
 }
 
-/// Attach a remote session as an experiment node **without** opening its vault
-/// as the workspace. `remote_connect` also rebinds the Zotero connector, which
-/// would hijack saves while the user stays on a local vault; the Servers pane
-/// and the startup re-connect only need the session.
-#[tauri::command]
-#[specta::specta]
-pub async fn remote_node_attach(
-    registry: State<'_, Arc<RemoteRegistry>>,
-    args: RemoteConnectArgs,
-) -> Result<ApiResult<RemoteSessionInfo>, String> {
-    let op = OpTimer::start_with(
-        "remote_node_attach",
-        format!(
-            "host={} path={}",
-            trunc(&args.host, 80),
-            trunc(&args.remote_path, 120)
-        ),
-    );
-    match registry
-        .connect_with_options(
-            &args.host,
-            args.user.as_deref(),
-            &args.remote_path,
-            crate::integration::remote::SshOptions::new(
-                args.port,
-                args.identity_file.clone(),
-                args.proxy_jump.clone(),
-            ),
-        )
-        .await
-    {
-        Ok(info) => {
-            op.finish_ok();
-            Ok(ApiResult::ok(info))
-        }
-        Err(e) => {
-            op.finish_err(&e);
-            Ok(map_err(e))
-        }
-    }
-}
-
 #[derive(Debug, Clone, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct RemoteProbeArgs {

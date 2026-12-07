@@ -1,6 +1,6 @@
 ---
 name: agentero-cli
-version: 22
+version: 23
 description: Search and read cited research evidence, work with papers and notes, and manage an Agentero Vault using the local CLI.
 ---
 
@@ -36,19 +36,20 @@ For a replacement, pass the revision of the object being changed. Keep the same 
 
 Inside the desktop chat, `agentero app present outputs/comparison.md` publishes an existing file to the current turn. External MCP clients can discover their available operations via `tools/list`; the local CLI works independently.
 
-## Run an experiment on a remote node
+## Run experiments across local and SSH machines
 
 ```sh
-agentero experiment submit gpu-lab --input task.md --gpus 1 --json
-agentero experiment list --json
-agentero experiment status exp-0123456789ab --json
-agentero experiment cancel exp-0123456789ab --json
+agentero machine list --json
+agentero machine probe a100-prod --json
+agentero machine exec --machine a100-prod "nvidia-smi"
+agentero campaign list --json
+agentero campaign create "ViT Scaling" --metric val_acc --direction higher --machine a100-prod --json
+agentero run propose vit-scaling --title "Cosine LR" --hypothesis "Smooth decay" --command "python train.py" --json
+agentero run start run-0001 --json
+agentero run status run-0001 --refresh --json
+agentero run logs run-0001 --lines 100
+agentero run decide run-0001 --decision keep --summary "+1.2% val_acc" --json
+agentero metric log run-0001 --step 10 --values '{"loss":0.25}' --json
 ```
 
-`submit` sends the task to a connected node's daemon: it queues durably, runs
-headlessly with the agent resolved by the desktop (opencode in this stage), and
-keeps running when the laptop closes. GPU asks that cannot be met hold the task
-with the reason in `statusReason` and release it once the card frees up. Poll
-`experiment status` for progress; the event tail carries stdout lines. Outputs
-land under the remote vault's `experiments/<id>/` and mirror back to the local
-board. Pass `--request-id` to make retries idempotent.
+`machine exec` and `run start` execute over SSH ControlMaster (or locally on `local`) without raw SSH prefixes, automatically entering the machine/campaign workdir and activating the configured environment. Training scripts can import `agentero_metrics; agentero_metrics.log(step, loss=...)` or append JSON lines to `$AGENTERO_METRICS_FILE` so metrics stream into `results.table.json` and the campaign charts. Pass `--request-id` on create/propose/start/metric calls for idempotency.
