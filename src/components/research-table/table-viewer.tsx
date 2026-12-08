@@ -19,7 +19,6 @@ import {
 } from "@/components/research-table/table-grid";
 import {
 	TableBacklinks,
-	type TableSaveState,
 	TableToolbar,
 } from "@/components/research-table/table-toolbar";
 import { Button } from "@/components/ui/button";
@@ -63,18 +62,20 @@ import {
 	visibleRowIndexes,
 } from "@/lib/research-table/view";
 import { notifyWikiEmbedTargets } from "@/lib/wiki/embed-refresh";
+import {
+	createAutosave,
+	type SaveState,
+	type SaveTarget,
+} from "@/lib/workspace/autosave";
 import { registerTextEditorFlusher } from "@/lib/workspace/text-editor-flush";
 
 type Props = {
+	panelId?: string;
 	path: string;
 	seed: string;
 	reloadKey: number;
-	onPersist: (
-		path: string,
-		content: string,
-		lastSaved: string,
-	) => Promise<boolean>;
-	onDirtyChange: (dirty: boolean) => void;
+	onPersist: SaveTarget["onPersist"];
+	onDirtyChange: SaveTarget["onDirtyChange"];
 	vaultPath: string | null;
 };
 function readTable(source: string): {
@@ -114,6 +115,7 @@ function clipLabel(label: string): string {
 }
 
 export function TableViewer({
+	panelId,
 	path,
 	seed,
 	reloadKey,
@@ -145,24 +147,37 @@ export function TableViewer({
 	const [pendingFieldDelete, setPendingFieldDelete] = useState(false);
 	const current = useRef(table);
 	current.current = table;
-	const saved = useRef(seed);
+	const writerId = panelId ?? formId;
 	const savedRevision = useRef(table?.revision ?? 0);
-	const dirty = useRef(false);
-	const callbacks = useRef({ onPersist, onDirtyChange, path });
-	callbacks.current = { onPersist, onDirtyChange, path };
+	const callbacks = useRef({ onPersist, onDirtyChange, path, writerId });
+	callbacks.current = { onPersist, onDirtyChange, path, writerId };
+	const [saveState, setSaveState] = useState<SaveState>("saved");
+	const [autosave] = useState(() =>
+		createAutosave<ResearchTable>(
+			seed,
+			() => callbacks.current,
+			(snapshot) =>
+				`${JSON.stringify({ ...snapshot, revision: savedRevision.current + 1 }, null, 2)}\n`,
+			(path) => {
+				savedRevision.current++;
+				notifyWikiEmbedTargets([path]);
+			},
+			setSaveState,
+		),
+	);
+	const { flush } = autosave;
 	const history = useRef<ResearchTable[]>([]),
 		future = useRef<ResearchTable[]>([]);
-	const saving = useRef<Promise<boolean> | null>(null);
-	const [saveState, setSaveState] = useState<TableSaveState>("saved");
 	const [field, setField] = useState<TableField | null>(null);
-	const setSnapshot = useCallback((next: ResearchTable) => {
-		if (current.current === next) return;
-		current.current = next;
-		setTable(next);
-		dirty.current = true;
-		setSaveState("pending");
-		callbacks.current.onDirtyChange(true);
-	}, []);
+	const setSnapshot = useCallback(
+		(next: ResearchTable) => {
+			if (current.current === next) return;
+			current.current = next;
+			setTable(next);
+			autosave.edit(next);
+		},
+		[autosave],
+	);
 	const change = useCallback(
 		(next: ResearchTable) => {
 			if (current.current === next) return;
@@ -190,43 +205,15 @@ export function TableViewer({
 		},
 		[setSnapshot],
 	);
-	const flush = useCallback(async (): Promise<boolean> => {
-		if (saving.current) {
-			if (!(await saving.current)) return false;
-		}
-		const snapshot = current.current;
-		if (!dirty.current || !snapshot) return true;
-		const revision = savedRevision.current + 1;
-		const content = `${JSON.stringify({ ...snapshot, revision }, null, 2)}\n`;
-		setSaveState("saving");
-		const attempt = callbacks.current.onPersist(
-			callbacks.current.path,
-			content,
-			saved.current,
-		);
-		saving.current = attempt;
-		try {
-			const ok = await attempt;
-			if (ok) {
-				saved.current = content;
-				savedRevision.current = revision;
-				if (current.current === snapshot) {
-					dirty.current = false;
-					callbacks.current.onDirtyChange(false);
-				}
-				notifyWikiEmbedTargets([callbacks.current.path]);
-			}
-			setSaveState(ok ? (dirty.current ? "pending" : "saved") : "error");
-			return ok;
-		} finally {
-			if (saving.current === attempt) saving.current = null;
-		}
-	}, []);
-	useEffect(() => registerTextEditorFlusher(path, flush), [path, flush]);
+	useEffect(
+		() => registerTextEditorFlusher(path, flush, writerId, autosave.isDirty),
+		[path, flush, writerId, autosave],
+	);
 	useEffect(() => {
+		// An explicit disk reload replaces the draft. A background poll cannot.
 		if (
-			(seed === saved.current && lastReload.current === reloadKey) ||
-			dirty.current
+			lastReload.current === reloadKey &&
+			(autosave.isSaved(seed) || autosave.isDirty())
 		)
 			return;
 		lastReload.current = reloadKey;
@@ -234,19 +221,11 @@ export function TableViewer({
 		current.current = next.table;
 		setTable(next.table);
 		setReadError(next.error);
-		saved.current = seed;
+		autosave.reload(seed);
 		savedRevision.current = next.table?.revision ?? 0;
 		history.current = [];
 		future.current = [];
-		setSaveState("saved");
-	}, [seed, reloadKey]);
-	useEffect(() => {
-		if (!table || !dirty.current) return;
-		const timer = setTimeout(() => {
-			void flush();
-		}, 800);
-		return () => clearTimeout(timer);
-	}, [table, flush]);
+	}, [seed, reloadKey, autosave]);
 	useEffect(
 		() => () => {
 			void flush();

@@ -27,6 +27,7 @@ import type { PdfHighlight } from "@/lib/pdf/highlight/types";
 import type { LibraryColumnPref } from "@/lib/settings";
 import { isMarkdownPath, paperRelFromNotes } from "@/lib/vault";
 import type { WikiRenameHeadingRequest } from "@/lib/wiki";
+import type { SaveTarget } from "@/lib/workspace/autosave";
 import {
 	openWritingFile,
 	rememberWritingSource,
@@ -155,11 +156,7 @@ export type DocViewPdfProps = {
 
 /** Plain-text (CodeMirror) editor props. */
 export type DocViewTextProps = {
-	onPersistFile: (
-		path: string,
-		content: string,
-		lastSaved: string,
-	) => Promise<boolean>;
+	onPersistFile: SaveTarget["onPersist"];
 	/** ⌘S manual save: flush landed — TeX compiles here, others no-op. */
 	onManualSave: (path: string) => void;
 	onTabPatch: (id: string, patch: Partial<DocTab>) => void;
@@ -506,6 +503,8 @@ export const DocumentContent = memo(function DocumentContent({
 			<Suspense fallback={<TabLoadingSkeleton shape={tabSkeletonShape(tab)} />}>
 				{campaignId ? (
 					<CampaignView
+						key={campaignId}
+						panelId={tab.id}
 						vaultPath={boardVaultPath(vaultPath)}
 						campaignId={campaignId}
 					/>
@@ -679,7 +678,7 @@ export const DocumentContent = memo(function DocumentContent({
 	}
 	if (tab.mode === "research-table") {
 		if (!text) return null;
-		if (!active && !keepMounted)
+		if (!active && !keepMounted && !tab.textDirty)
 			return <TabLoadingSkeleton shape={tabSkeletonShape(tab)} />;
 		return (
 			<div className="relative min-h-0 min-w-0 flex-1 overflow-hidden">
@@ -688,6 +687,7 @@ export const DocumentContent = memo(function DocumentContent({
 				>
 					<TableViewer
 						key={tab.id}
+						panelId={tab.id}
 						path={tab.path}
 						seed={tab.textSeed}
 						reloadKey={tab.textKey}
@@ -705,9 +705,8 @@ export const DocumentContent = memo(function DocumentContent({
 		if (!text) return null;
 		if (cloud.pending || (cloud.session && !cloud.shared))
 			return <TabLoadingSkeleton shape={tabSkeletonShape(tab)} />;
-		// Same keep-alive gate as the Markdown editor: an evicted tab's
-		// unmount flushes its pending autosave; remount re-seeds from disk.
-		if (!active && !keepMounted)
+		// A failed save leaves the only draft in the mounted editor.
+		if (!active && !keepMounted && !tab.textDirty)
 			return <TabLoadingSkeleton shape={tabSkeletonShape(tab)} />;
 		const source = (
 			<div className="relative min-h-0 min-w-0 flex-1 overflow-hidden">

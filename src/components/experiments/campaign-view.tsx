@@ -33,9 +33,11 @@ import {
 	useLabStore,
 } from "@/lib/experiments/lab-store";
 import { parseResearchTable } from "@/lib/research-table/model";
-import { readVaultFile, writeVaultFile } from "@/lib/vault/fs";
+import { readVaultFile } from "@/lib/vault/fs";
 import { joinVaultPath } from "@/lib/vault/path";
 import { openPath, selectExperiments } from "@/lib/workspace/navigation";
+import { persistTextFile } from "@/lib/workspace/persistence";
+import { textEditorFor } from "@/lib/workspace/text-editor-flush";
 import { FrontierMiniChart, LiveMetricsChart } from "./mini-charts";
 import { NewRunDialog } from "./new-run-dialog";
 import { RunDetailDrawer } from "./run-detail-drawer";
@@ -77,9 +79,11 @@ function tableToLatex(rawJson: string): string {
 }
 
 export function CampaignView({
+	panelId,
 	vaultPath,
 	campaignId,
 }: {
+	panelId: string;
 	vaultPath: string | null;
 	campaignId: string;
 }) {
@@ -107,7 +111,7 @@ export function CampaignView({
 
 	// File-backed TableViewer state for results.table.json
 	const [tableSeed, setTableSeed] = useState<string | null>(null);
-	const [tableReloadKey, setTableReloadKey] = useState(0);
+
 	const [tableDirty, setTableDirty] = useState(false);
 	const [studyPreview, setStudyPreview] = useState<string>("");
 
@@ -137,22 +141,22 @@ export function CampaignView({
 		void refreshDetail();
 	}, [refreshDetail]);
 
-	const reloadTableFile = useCallback(async () => {
-		if (!vaultPath || tableDirty) return;
-		try {
-			const content = await readVaultFile(joinVaultPath(vaultPath, resultsRel));
-			setTableSeed(content);
-			setTableReloadKey((k) => k + 1);
-		} catch {
-			// Table may not exist yet before campaign creation finishes.
-		}
-	}, [vaultPath, resultsRel, tableDirty]);
-
+	// biome-ignore lint/correctness/useExhaustiveDependencies: new run snapshots can change the on-disk results table
 	useEffect(() => {
-		if (runs) {
-			void reloadTableFile();
-		}
-	}, [reloadTableFile, runs]);
+		if (!vaultPath || tableDirty) return;
+		let cancelled = false;
+		void readVaultFile(joinVaultPath(vaultPath, resultsRel))
+			.then((content) => {
+				if (cancelled || textEditorFor(panelId)?.isDirty?.()) return;
+				setTableSeed(content);
+			})
+			.catch(() => {
+				// A new campaign may not have a results file yet.
+			});
+		return () => {
+			cancelled = true;
+		};
+	}, [vaultPath, resultsRel, tableDirty, runs, panelId]);
 
 	useEffect(() => {
 		if (!vaultPath || bodyTab !== "notebook") return;
@@ -365,7 +369,14 @@ export function CampaignView({
 						<button
 							key={k}
 							type="button"
-							onClick={() => setBodyTab(k)}
+							onClick={async () => {
+								if (bodyTab === "table" && k !== bodyTab) {
+									const editor = textEditorFor(panelId);
+									if (editor && (!(await editor.flush()) || editor.isDirty?.()))
+										return;
+								}
+								setBodyTab(k);
+							}}
 							className={cn(
 								"rounded-md px-2.5 py-1 font-medium transition-colors",
 								bodyTab === k
@@ -538,20 +549,21 @@ export function CampaignView({
 						tableSeed != null ? (
 							<div className="h-full min-h-[420px]">
 								<TableViewer
+									panelId={panelId}
 									path={joinVaultPath(vaultPath, resultsRel)}
 									seed={tableSeed}
-									reloadKey={tableReloadKey}
+									reloadKey={0}
 									vaultPath={vaultPath}
 									onDirtyChange={setTableDirty}
-									onPersist={async (absPath, content) => {
-										try {
-											await writeVaultFile(absPath, content);
-											setTableSeed(content);
-											return true;
-										} catch (err) {
-											notifyError(errorText(err));
-											return false;
-										}
+									onPersist={async (absPath, content, saved, writerId) => {
+										const ok = await persistTextFile(
+											absPath,
+											content,
+											saved,
+											writerId,
+										);
+										if (ok) setTableSeed(content);
+										return ok;
 									}}
 								/>
 							</div>

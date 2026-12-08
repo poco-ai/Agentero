@@ -14,6 +14,7 @@ import {
 	type SetStateAction,
 	useCallback,
 	useEffect,
+	useId,
 	useMemo,
 	useRef,
 	useState,
@@ -31,7 +32,6 @@ import {
 } from "@/components/ui/resizable";
 import { useTextEditorFontSize } from "@/components/viewer/hooks/use-text-editor-font-size";
 import { TexCitationPicker } from "@/components/viewer/tex-citation-picker";
-import { createTextAutosave } from "@/components/viewer/text-editor-autosave";
 import type { TextEditorFontSize } from "@/components/viewer/text-editor-font-size";
 import { textLanguageExtensions } from "@/components/viewer/text-editor-language";
 import {
@@ -105,6 +105,7 @@ import {
 	texLiveApplyUpdate,
 	texLiveSetDocument,
 } from "@/lib/tex-live/session";
+import { createAutosave, type SaveTarget } from "@/lib/workspace/autosave";
 import { dockHandle } from "@/lib/workspace/dock-registry";
 import { getTabs } from "@/lib/workspace/store";
 import { isCanonicalView, legacyPaneKindFromId } from "@/lib/workspace/tabs";
@@ -139,12 +140,8 @@ interface TextEditorProps {
 	seed: string;
 	path: string;
 	reloadKey: number;
-	onPersist: (
-		path: string,
-		content: string,
-		lastSaved: string,
-	) => Promise<boolean>;
-	onDirtyChange: (dirty: boolean) => void;
+	onPersist: SaveTarget["onPersist"];
+	onDirtyChange: SaveTarget["onDirtyChange"];
 	/** Manual save (⌘S) after the flush landed — TeX compiles here. */
 	onManualSave?: (path: string) => void;
 	/** Whether the owning tab is the active panel — gates the selection toolbar. */
@@ -216,12 +213,15 @@ export function TextEditor({
 	const sharedText = shared?.text;
 	const sharedAwareness = shared?.awareness;
 	const accessCompartment = useRef(new Compartment());
-	const saveTarget = useRef({ path, onPersist, onDirtyChange });
-	saveTarget.current = { path, onPersist, onDirtyChange };
+	const instanceId = useId();
+	const writerId = panelId ?? instanceId;
+	const saveTarget = useRef({ path, writerId, onPersist, onDirtyChange });
+	saveTarget.current = { path, writerId, onPersist, onDirtyChange };
 	const [autosave] = useState(() =>
-		createTextAutosave(
+		createAutosave<Text>(
 			seed,
 			() => saveTarget.current,
+			(doc) => doc.toString(),
 			(path) => notifyTexProjectFilesChanged([path]),
 		),
 	);
@@ -359,7 +359,16 @@ export function TextEditor({
 
 	// Expose the flush to lib actions: the compile button builds disk bytes,
 	// so it must first land this editor's debounced autosave.
-	useEffect(() => registerTextEditorFlusher(path, flush), [path, flush]);
+	useEffect(
+		() =>
+			registerTextEditorFlusher(
+				path,
+				flush,
+				writerId,
+				sharedText ? undefined : autosave.isDirty,
+			),
+		[path, flush, writerId, sharedText, autosave],
+	);
 
 	// Filled after mount. The update listener (registered once) publishes
 	// through it; the effect below owns the binding.

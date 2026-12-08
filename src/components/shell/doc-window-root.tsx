@@ -12,6 +12,7 @@ import {
 	type DocViewEditorProps,
 	type DocViewLibraryProps,
 	type DocViewPdfProps,
+	type DocViewTextProps,
 } from "@/components/workspace/doc-view";
 import { useSettings, useVaultStore } from "@/hooks/use-app-stores";
 import { useExternalFileDrop } from "@/hooks/use-external-file-drop";
@@ -253,9 +254,13 @@ export function DocWindowRoot() {
 		[],
 	);
 
-	const textProps = useMemo(
+	const textProps = useMemo<DocViewTextProps>(
 		() => ({
-			onPersistFile: persistTextFile,
+			async onPersistFile(path, content, lastSaved, writerId) {
+				const ok = await persistTextFile(path, content, lastSaved, writerId);
+				if (ok) onTabPatch(writerId, { textSeed: content });
+				return ok;
+			},
 			// ⌘S in a popout window compiles the same way as the main dock.
 			onManualSave: (path: string) => void compileTexOnManualSave(path),
 			onTabPatch: onTabPatch,

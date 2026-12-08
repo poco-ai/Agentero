@@ -1,26 +1,30 @@
-import type { Text } from "@codemirror/state";
-
-type SaveTarget = {
+export type SaveTarget = {
+	writerId: string;
 	path: string;
 	onPersist: (
 		path: string,
 		content: string,
 		lastSaved: string,
+		writerId: string,
 	) => Promise<boolean>;
 	onDirtyChange: (dirty: boolean) => void;
 };
 
+export type SaveState = "saved" | "pending" | "saving" | "error";
+
 const AUTOSAVE_DELAY_MS = 800;
 
-/** One mounted, non-collaborative CodeMirror buffer. Keep the immutable Text
- * snapshot until its write succeeds, materializing the string only on flush. */
-export function createTextAutosave(
+/** One writer per mounted buffer. Keep the immutable snapshot until its
+ * write succeeds, materializing the string only on flush. */
+export function createAutosave<T extends object>(
 	seed: string,
 	target: () => SaveTarget,
+	serialize: (snapshot: T) => string,
 	onSaved: (path: string) => void,
+	onState?: (state: SaveState) => void,
 ) {
 	let saved = seed;
-	let pending: Text | null = null;
+	let pending: T | null = null;
 	let timer: ReturnType<typeof setTimeout> | undefined;
 	let writing: Promise<boolean> | null = null;
 	let generation = 0;
@@ -29,11 +33,12 @@ export function createTextAutosave(
 		while (pending) {
 			clearTimeout(timer);
 			const snapshot = pending;
-			const content = snapshot.toString();
-			const { path, onPersist } = target();
+			const content = serialize(snapshot);
+			onState?.("saving");
+			const { path, writerId, onPersist } = target();
 			let ok: boolean;
 			try {
-				ok = await onPersist(path, content, saved);
+				ok = await onPersist(path, content, saved, writerId);
 			} catch {
 				// Persistence owns the error prompt.
 				ok = false;
@@ -42,7 +47,10 @@ export function createTextAutosave(
 			if (!ok) {
 				// A later flush may have joined this write. Try its newer edit
 				// against the unchanged disk seed, never loop on a failed snapshot.
-				if (pending === snapshot) return false;
+				if (pending === snapshot) {
+					onState?.("error");
+					return false;
+				}
 				continue;
 			}
 			saved = content;
@@ -51,6 +59,7 @@ export function createTextAutosave(
 			// flag. Restore it if another edit arrived during that write.
 			target().onDirtyChange(pending !== null);
 			onSaved(path);
+			if (!pending) onState?.("saved");
 		}
 		return true;
 	}
@@ -68,14 +77,19 @@ export function createTextAutosave(
 
 	return {
 		flush,
-		edit(doc: Text) {
-			if (!pending) target().onDirtyChange(true);
+		isDirty: () => pending !== null,
+		isSaved: (content: string) => saved === content,
+		edit(doc: T) {
+			const clean = !pending;
 			pending = doc;
+			if (clean) target().onDirtyChange(true);
+			onState?.("pending");
 			clearTimeout(timer);
 			timer = setTimeout(() => void flush(), AUTOSAVE_DELAY_MS);
 		},
 		adoptSeed(seed: string) {
-			saved = seed;
+			// A sibling's save must never advance the baseline of a live draft.
+			if (!pending) saved = seed;
 		},
 		reload(seed: string) {
 			generation++;
@@ -84,6 +98,7 @@ export function createTextAutosave(
 			writing = null;
 			saved = seed;
 			target().onDirtyChange(false);
+			onState?.("saved");
 		},
 	};
 }
