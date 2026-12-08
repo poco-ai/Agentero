@@ -1149,13 +1149,22 @@ export const PdfPageLayers = memo(function PdfPageLayers({
 		</div>
 	);
 
+	const pageCitations = marks.citationLinks.get(pageIndex);
+	const pageTextLinks = marks.textLinks.get(pageIndex);
+	// Reflow paints link ink into the PDF itself. Only the live HTML overlay
+	// needs to update when a color sample arrives on another page.
+	const ink =
+		reflowDocumentId ||
+		layoutTranslateOnPage?.some((item) => item.reflowPreview)
+			? undefined
+			: layout.linkInkByKey;
 	const translateLinkBoxes = useMemo(() => {
 		const zoom = zoomRef.current || 1;
 		const pageWidthPt = width / zoom;
 		const pageHeightPt = height / zoom;
 		if (pageWidthPt <= 0 || pageHeightPt <= 0) return [] as TranslateLinkBox[];
 		const boxes: TranslateLinkBox[] = [];
-		const ink = layout.linkInkByKey;
+
 		const norm = (rect: {
 			origin: { x: number; y: number };
 			size: { width: number; height: number };
@@ -1169,9 +1178,7 @@ export const PdfPageLayers = memo(function PdfPageLayers({
 			const color = ink?.get(key);
 			return color ? { ...box, color } : box;
 		};
-		for (const link of citationLinksForTranslation(
-			marks.citationLinks.get(pageIndex) ?? [],
-		)) {
+		for (const link of citationLinksForTranslation(pageCitations ?? [])) {
 			const url = linkAnnotationUri(link);
 			boxes.push(
 				withInk(
@@ -1185,7 +1192,7 @@ export const PdfPageLayers = memo(function PdfPageLayers({
 				),
 			);
 		}
-		for (const link of marks.textLinks.get(pageIndex) ?? []) {
+		for (const link of pageTextLinks ?? []) {
 			const key = translatedTextLinkKey(link);
 			boxes.push(
 				withInk(
@@ -1200,36 +1207,34 @@ export const PdfPageLayers = memo(function PdfPageLayers({
 			);
 		}
 		return boxes;
-	}, [
-		height,
-		layout.linkInkByKey,
-		marks.citationLinks,
-		marks.textLinks,
-		pageIndex,
-		width,
-		zoomRef,
-	]);
+	}, [height, ink, pageCitations, pageTextLinks, width, zoomRef]);
 	const citationById = useMemo(() => {
 		const map = new Map<string, PdfLinkAnnoObject>();
-		for (const link of marks.citationLinks.get(pageIndex) ?? []) {
+		for (const link of pageCitations ?? []) {
 			map.set(link.id, link);
 		}
 		return map;
-	}, [marks.citationLinks, pageIndex]);
+	}, [pageCitations]);
+	const {
+		onTextLinkActivate,
+		onCitationActivate,
+		onCitationHover,
+		onLinkUrlHover,
+	} = handlers;
 	const openTranslatedLink = useCallback(
 		(assignment: PreservedLinkAssignment) => {
 			if (assignment.key) {
 				const link = citationById.get(assignment.key);
 				if (link) {
 					const url = linkAnnotationUri(link);
-					if (url) handlers.onTextLinkActivate(url);
-					else handlers.onCitationActivate(link);
+					if (url) onTextLinkActivate(url);
+					else onCitationActivate(link);
 					return;
 				}
 			}
-			if (assignment.url) handlers.onTextLinkActivate(assignment.url);
+			if (assignment.url) onTextLinkActivate(assignment.url);
 		},
-		[citationById, handlers],
+		[citationById, onTextLinkActivate, onCitationActivate],
 	);
 	const hoverTranslatedLink = useCallback(
 		(
@@ -1241,18 +1246,18 @@ export const PdfPageLayers = memo(function PdfPageLayers({
 				: undefined;
 			const action = translatedLinkHoverAction(assignment, link);
 			if (action.kind === "url") {
-				handlers.onCitationHover(null);
-				handlers.onLinkUrlHover?.(action.url, point);
+				onCitationHover(null);
+				onLinkUrlHover?.(action.url, point);
 				return;
 			}
-			handlers.onLinkUrlHover?.(null);
+			onLinkUrlHover?.(null);
 			if (action.kind === "citation") {
-				handlers.onCitationHover(action.link, point ?? undefined);
+				onCitationHover(action.link, point ?? undefined);
 				return;
 			}
-			handlers.onCitationHover(null);
+			onCitationHover(null);
 		},
-		[citationById, handlers],
+		[citationById, onCitationHover, onLinkUrlHover],
 	);
 	const translateOverlay =
 		layoutTranslateOnPage &&

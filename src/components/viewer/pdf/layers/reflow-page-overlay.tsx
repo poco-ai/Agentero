@@ -1,4 +1,4 @@
-import { type CSSProperties, type RefObject, useRef } from "react";
+import { type CSSProperties, memo, type RefObject, useRef } from "react";
 import { AgenteroRenderLayer } from "@/components/viewer/pdf/layers/agentero-render-layer";
 import { ReflowTileLayer } from "@/components/viewer/pdf/layers/reflow-tile-layer";
 import { cn } from "@/lib/core/utils";
@@ -68,6 +68,26 @@ function sameLinkLine(a: GlyphPlacement, b: GlyphPlacement): boolean {
 	return dy <= size * 0.35;
 }
 
+// Full-width Han ideographs share a one-em advance in the transparent
+// selection font. Keep all other glyphs individually positioned, including
+// punctuation, formulas, changes of baseline and nonuniform spacing.
+function sameTextRun(a: PlacedUnit, b: PlacedUnit): boolean {
+	return (
+		(a.font === "cjk" || a.font === "cjkBold") &&
+		a.font === b.font &&
+		!a.formula &&
+		!b.formula &&
+		a.y === b.y &&
+		a.height === b.height &&
+		a.fontSize === b.fontSize &&
+		a.width === b.width &&
+		Math.abs(a.width - a.fontSize) < 0.001 &&
+		Math.abs(a.x + a.width - b.x) < 0.001 &&
+		/^\p{Unified_Ideograph}$/u.test(a.text) &&
+		/^\p{Unified_Ideograph}$/u.test(b.text)
+	);
+}
+
 function chunkPlacements(
 	placed: readonly GlyphPlacement[],
 ): GlyphPlacement[][] {
@@ -75,7 +95,15 @@ function chunkPlacements(
 	for (const item of placed) {
 		const last = groups[groups.length - 1];
 		const prev = last?.[last.length - 1];
-		if (prev && last && sameLinkLine(prev, item)) last.push(item);
+		if (
+			prev &&
+			last &&
+			(sameLinkLine(prev, item) ||
+				(!prev.assignment &&
+					!item.assignment &&
+					sameTextRun(prev.unit, item.unit)))
+		)
+			last.push(item);
 		else groups.push([item]);
 	}
 	return groups;
@@ -103,7 +131,7 @@ function reflowSentenceGroups(
 }
 
 /** The PDF raster and transparent selection geometry share the export layout. */
-export function ReflowPageOverlay({
+export const ReflowPageOverlay = memo(function ReflowPageOverlay({
 	items,
 	tints,
 	preview,
@@ -293,15 +321,6 @@ export function ReflowPageOverlay({
 									{group.runs.map((run) => {
 										const first = run[0];
 										if (!first) return null;
-										const frames = run.map((placed) =>
-											glyphFrame(
-												placed.unit,
-												layout.box.x,
-												layout.box.y,
-												sx,
-												sy,
-											),
-										);
 										const glyphStyle = (
 											frame: GlyphFrame,
 											fontSize: number,
@@ -329,23 +348,40 @@ export function ReflowPageOverlay({
 										const key = `${first.unit.x}-${first.unit.y}-${first.start}`;
 										const assignment = first.assignment;
 										if (!assignment) {
-											const frame = frames[0];
-											if (!frame) return null;
+											const frame = glyphFrame(
+												first.unit,
+												layout.box.x,
+												layout.box.y,
+												sx,
+												sy,
+											);
+											const size = first.unit.fontSize * sy;
+											const style = glyphStyle(frame, size, 0, 0);
+											if (run.length > 1) {
+												style.width = frame.width * run.length;
+												style.letterSpacing = frame.width - size;
+											}
 											return (
 												<span
 													key={key}
 													data-highlight-id={tint?.highlightId}
-													style={glyphStyle(
-														frame,
-														first.unit.fontSize * sy,
-														0,
-														0,
-													)}
+													style={style}
 												>
-													{first.unit.text}
+													{run.length === 1
+														? first.unit.text
+														: run.map(({ unit }) => unit.text).join("")}
 												</span>
 											);
 										}
+										const frames = run.map((placed) =>
+											glyphFrame(
+												placed.unit,
+												layout.box.x,
+												layout.box.y,
+												sx,
+												sy,
+											),
+										);
 										const left = Math.min(...frames.map((frame) => frame.left));
 										const top = Math.min(...frames.map((frame) => frame.top));
 										const right = Math.max(
@@ -430,4 +466,4 @@ export function ReflowPageOverlay({
 			})}
 		</div>
 	);
-}
+});
