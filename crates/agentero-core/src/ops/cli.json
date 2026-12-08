@@ -2685,7 +2685,7 @@
 	},
 	{
 		"path": "machine",
-		"about": "管理本地与 SSH 算力机器并在目标机器上执行命令",
+		"about": "管理本地与 SSH 服务器并在目标服务器上执行命令",
 		"example": "agentero machine list --json\nagentero machine probe a100-prod --json\nagentero machine exec -m a100-prod \"nvidia-smi\"",
 		"args": [],
 		"about_en": "Manage local and SSH compute machines and execute commands"
@@ -2696,7 +2696,7 @@
 		"sideEffects": "read",
 		"permission": "none",
 		"stability": "experimental",
-		"about": "列出已配置的本地与 SSH 算力机器",
+		"about": "列出已配置的本地与 SSH 服务器",
 		"example": "agentero machine list --json",
 		"result": "Machines",
 		"args": [],
@@ -2710,14 +2710,14 @@
 		"permission": "none",
 		"online": true,
 		"stability": "experimental",
-		"about": "通过 SSH 或本地探测机器 GPU、CPU、内存和磁盘余量",
+		"about": "通过 SSH 或本地检查服务器 GPU、CPU、内存和磁盘余量",
 		"example": "agentero machine probe a100-prod --json",
 		"result": "Probes",
 		"args": [
 			{
 				"name": "machine",
 				"positional": true,
-				"help": "机器别名（省略则探测全部机器）",
+				"help": "服务器别名（省略则刷新全部服务器）",
 				"help_en": "Machine ID (omit to probe all configured machines)"
 			}
 		],
@@ -2731,7 +2731,7 @@
 		"permission": "none",
 		"online": true,
 		"stability": "experimental",
-		"about": "在指定机器上执行命令（自动切换目录与虚拟环境，免写 SSH 前缀）",
+		"about": "在指定服务器上执行命令（自动切换目录与虚拟环境，免写 SSH 前缀）",
 		"example": "agentero machine exec --machine a100-prod \"python eval.py\"",
 		"result": "ExecOutput",
 		"args": [
@@ -2744,7 +2744,7 @@
 			},
 			{
 				"name": "machine",
-				"help": "目标机器别名（默认读 AGENTERO_MACHINE 或 local）",
+				"help": "服务器别名（默认读 AGENTERO_MACHINE 或 local）",
 				"help_en": "Target machine ID (defaults to AGENTERO_MACHINE or local)"
 			},
 			{
@@ -2771,10 +2771,10 @@
 	},
 	{
 		"path": "campaign",
-		"about": "管理统一实验课题（ML 训练与 ELN 实验记录）",
+		"about": "管理实验（计算实验与记录实验）",
 		"example": "agentero campaign list --json\nagentero campaign create \"ViT Scaling\" --metric val_acc --machine a100-prod",
 		"args": [],
-		"about_en": "Manage unified experiment campaigns (ML & ELN)"
+		"about_en": "Manage experiments (compute and manual)"
 	},
 	{
 		"path": "campaign list",
@@ -2782,11 +2782,11 @@
 		"sideEffects": "read",
 		"permission": "vault:read",
 		"stability": "experimental",
-		"about": "列出当前 Vault 下的所有实验课题",
+		"about": "列出当前 Vault 下的所有实验",
 		"example": "agentero campaign list --json",
 		"result": "Campaigns",
 		"args": [],
-		"about_en": "List all experiment campaigns in the vault",
+		"about_en": "List all experiments in the vault",
 		"returns": "Campaigns · items"
 	},
 	{
@@ -2795,7 +2795,7 @@
 		"sideEffects": "read",
 		"permission": "vault:read",
 		"stability": "experimental",
-		"about": "查看课题详情及所有实验 Run 列表",
+		"about": "查看实验详情及所有运行列表",
 		"example": "agentero campaign get vit-scaling --json",
 		"result": "CampaignDetail",
 		"args": [
@@ -2803,11 +2803,11 @@
 				"name": "campaign",
 				"positional": true,
 				"required": true,
-				"help": "课题 ID",
-				"help_en": "Campaign ID"
+				"help": "实验 ID",
+				"help_en": "Experiment ID"
 			}
 		],
-		"about_en": "Get a campaign and its runs",
+		"about_en": "Get an experiment and its runs",
 		"returns": "CampaignDetail · campaign, runs, resultsTable"
 	},
 	{
@@ -2816,7 +2816,7 @@
 		"sideEffects": "write",
 		"permission": "vault:write",
 		"stability": "experimental",
-		"about": "创建新的实验课题并初始化 results.table.json 与 STUDY.md",
+		"about": "创建新的实验并初始化 results.table.json 与 STUDY.md",
 		"example": "agentero campaign create \"ViT Scaling\" --metric val_acc --direction higher --machine a100-prod",
 		"result": "CampaignCreated",
 		"args": [
@@ -2824,8 +2824,8 @@
 				"name": "title",
 				"positional": true,
 				"required": true,
-				"help": "课题标题",
-				"help_en": "Campaign title"
+				"help": "实验标题",
+				"help_en": "Experiment title"
 			},
 			{
 				"name": "id",
@@ -2840,14 +2840,14 @@
 			{
 				"name": "kind",
 				"choices": ["ml", "eln"],
-				"help": "课题类型：ml 或 eln",
-				"help_en": "Campaign kind: ml or eln"
+				"help": "实验类型：ml（计算实验）或 eln（记录实验）",
+				"help_en": "Experiment kind: ml (compute) or eln (manual)"
 			},
 			{
 				"name": "autonomy",
 				"choices": ["eln", "copilot", "autoResearch"],
-				"help": "自治档位",
-				"help_en": "Autonomy mode"
+				"help": "协作模式",
+				"help_en": "Collaboration mode"
 			},
 			{
 				"name": "metric",
@@ -2874,13 +2874,13 @@
 			},
 			{
 				"name": "machine",
-				"help": "默认执行机器别名",
+				"help": "默认执行服务器别名",
 				"help_en": "Default machine ID"
 			},
 			{
 				"name": "allowed-machines",
 				"many": true,
-				"help": "允许调度的机器列表",
+				"help": "允许调度的服务器列表",
 				"help_en": "Allowed machine IDs"
 			},
 			{
@@ -2913,8 +2913,8 @@
 			{
 				"name": "max-runs",
 				"kind": "integer",
-				"help": "预算最大轮次",
-				"help_en": "Max runs budget"
+				"help": "最大轮次",
+				"help_en": "Max runs"
 			},
 			{
 				"name": "request-id",
@@ -2922,7 +2922,7 @@
 				"help_en": "Idempotency key"
 			}
 		],
-		"about_en": "Create a new experiment campaign with results.table.json and STUDY.md",
+		"about_en": "Create a new experiment with results.table.json and STUDY.md",
 		"returns": "CampaignCreated · campaign, resultsTable"
 	},
 	{
@@ -2931,7 +2931,7 @@
 		"sideEffects": "write",
 		"permission": "vault:write",
 		"stability": "experimental",
-		"about": "更新课题配置（自治档位、默认机器、预算或关联会话）",
+		"about": "更新实验配置（协作模式、默认服务器、预算或关联会话）",
 		"example": "agentero campaign update vit-scaling --autonomy autoResearch",
 		"result": "Campaign",
 		"args": [
@@ -2939,8 +2939,8 @@
 				"name": "campaign",
 				"positional": true,
 				"required": true,
-				"help": "课题 ID",
-				"help_en": "Campaign ID"
+				"help": "实验 ID",
+				"help_en": "Experiment ID"
 			},
 			{
 				"name": "title",
@@ -2955,12 +2955,12 @@
 			{
 				"name": "autonomy",
 				"choices": ["eln", "copilot", "autoResearch"],
-				"help": "自治档位",
-				"help_en": "Autonomy mode"
+				"help": "协作模式",
+				"help_en": "Collaboration mode"
 			},
 			{
 				"name": "machine",
-				"help": "默认机器别名",
+				"help": "默认服务器别名",
 				"help_en": "Default machine ID"
 			},
 			{
@@ -2986,19 +2986,19 @@
 			{
 				"name": "max-runs",
 				"kind": "integer",
-				"help": "预算最大轮次",
-				"help_en": "Max runs budget"
+				"help": "最大轮次",
+				"help_en": "Max runs"
 			}
 		],
-		"about_en": "Update campaign configuration",
+		"about_en": "Update experiment configuration",
 		"returns": "Campaign · campaign"
 	},
 	{
 		"path": "run",
-		"about": "提议、启动、监控、取消与评审实验 Run",
+		"about": "提议、启动、监控、取消与评审运行",
 		"example": "agentero run start --campaign vit-scaling --title \"Cosine LR\" --command \"python train.py\"\nagentero run status run-0001 --refresh --json",
 		"args": [],
-		"about_en": "Propose, start, monitor, cancel, and decide experiment runs"
+		"about_en": "Propose, start, monitor, cancel, and decide runs"
 	},
 	{
 		"path": "run propose",
@@ -3006,7 +3006,7 @@
 		"sideEffects": "write",
 		"permission": "vault:write",
 		"stability": "experimental",
-		"about": "向课题队列提议一个待审批的新实验 Run",
+		"about": "向实验队列提议一个待审批的新运行",
 		"example": "agentero run propose vit-scaling --title \"Cosine LR\" --hypothesis \"Smooth decay\" --command \"python train.py\"",
 		"result": "Run",
 		"args": [
@@ -3014,13 +3014,13 @@
 				"name": "campaign",
 				"positional": true,
 				"required": true,
-				"help": "所属课题 ID",
-				"help_en": "Campaign ID"
+				"help": "所属实验 ID",
+				"help_en": "Experiment ID"
 			},
 			{
 				"name": "title",
 				"required": true,
-				"help": "实验标题",
+				"help": "运行标题",
 				"help_en": "Run title"
 			},
 			{
@@ -3030,7 +3030,7 @@
 			},
 			{
 				"name": "machine",
-				"help": "目标机器别名",
+				"help": "服务器别名",
 				"help_en": "Machine ID"
 			},
 			{
@@ -3067,7 +3067,7 @@
 				"help_en": "Idempotency key"
 			}
 		],
-		"about_en": "Propose a new experiment run in the queue",
+		"about_en": "Propose a new run in the queue",
 		"returns": "Run · run"
 	},
 	{
@@ -3084,17 +3084,17 @@
 			{
 				"name": "run",
 				"positional": true,
-				"help": "已有 Run ID（省略时需传 --campaign --title --command）",
+				"help": "已有运行 ID（省略时需传 --campaign --title --command）",
 				"help_en": "Existing Run ID (or omit with --campaign --title --command)"
 			},
 			{
 				"name": "campaign",
-				"help": "课题 ID",
-				"help_en": "Campaign ID"
+				"help": "实验 ID",
+				"help_en": "Experiment ID"
 			},
 			{
 				"name": "title",
-				"help": "实验标题",
+				"help": "运行标题",
 				"help_en": "Run title"
 			},
 			{
@@ -3104,7 +3104,7 @@
 			},
 			{
 				"name": "machine",
-				"help": "目标机器别名",
+				"help": "服务器别名",
 				"help_en": "Machine ID"
 			},
 			{
@@ -3150,14 +3150,14 @@
 		"sideEffects": "read",
 		"permission": "vault:read",
 		"stability": "experimental",
-		"about": "列出实验 Run（可按课题或状态过滤）",
+		"about": "列出运行（可按实验或状态过滤）",
 		"example": "agentero run list --campaign vit-scaling --json",
 		"result": "Runs",
 		"args": [
 			{
 				"name": "campaign",
-				"help": "按课题过滤",
-				"help_en": "Filter by campaign ID"
+				"help": "按实验过滤",
+				"help_en": "Filter by experiment ID"
 			},
 			{
 				"name": "status",
@@ -3173,7 +3173,7 @@
 				"help_en": "Filter by status"
 			}
 		],
-		"about_en": "List experiment runs",
+		"about_en": "List runs",
 		"returns": "Runs · items"
 	},
 	{
@@ -3196,8 +3196,8 @@
 			},
 			{
 				"name": "campaign",
-				"help": "所属课题 ID（可选）",
-				"help_en": "Optional campaign ID"
+				"help": "所属实验 ID（可选）",
+				"help_en": "Optional experiment ID"
 			},
 			{
 				"name": "refresh",
@@ -3216,7 +3216,7 @@
 		"permission": "vault:read",
 		"online": true,
 		"stability": "experimental",
-		"about": "读取运行机器上的最近标准输出日志尾",
+		"about": "读取运行服务器上的最近标准输出日志尾",
 		"example": "agentero run logs run-0001 --lines 80",
 		"result": "RunLogs",
 		"args": [
@@ -3229,8 +3229,8 @@
 			},
 			{
 				"name": "campaign",
-				"help": "所属课题 ID（可选）",
-				"help_en": "Optional campaign ID"
+				"help": "所属实验 ID（可选）",
+				"help_en": "Optional experiment ID"
 			},
 			{
 				"name": "lines",
@@ -3264,8 +3264,8 @@
 			},
 			{
 				"name": "campaign",
-				"help": "所属课题 ID（可选）",
-				"help_en": "Optional campaign ID"
+				"help": "所属实验 ID（可选）",
+				"help_en": "Optional experiment ID"
 			}
 		],
 		"about_en": "Cancel a running experiment",
@@ -3298,8 +3298,8 @@
 			},
 			{
 				"name": "campaign",
-				"help": "所属课题 ID（可选）",
-				"help_en": "Optional campaign ID"
+				"help": "所属实验 ID（可选）",
+				"help_en": "Optional experiment ID"
 			},
 			{
 				"name": "summary",
@@ -3323,7 +3323,7 @@
 		"sideEffects": "write",
 		"permission": "vault:write",
 		"stability": "experimental",
-		"about": "记录一步标量指标并自动同步至课题数据表",
+		"about": "记录一步标量指标并自动同步至实验数据表",
 		"example": "agentero metric log run-0001 --step 10 --values '{\"loss\":0.25}'",
 		"result": "MetricLogged",
 		"args": [
@@ -3350,8 +3350,8 @@
 			},
 			{
 				"name": "campaign",
-				"help": "所属课题 ID（可选）",
-				"help_en": "Optional campaign ID"
+				"help": "所属实验 ID（可选）",
+				"help_en": "Optional experiment ID"
 			},
 			{
 				"name": "request-id",

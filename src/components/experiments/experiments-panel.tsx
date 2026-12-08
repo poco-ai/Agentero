@@ -15,10 +15,20 @@ import {
 	Settings,
 	Table2,
 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
+import {
+	Dialog,
+	DialogContent,
+	DialogFooter,
+	DialogHeader,
+	DialogTitle,
+} from "@/components/ui/dialog";
 import { EmptyState } from "@/components/ui/empty-state";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import i18n from "@/i18n";
 import { errorText } from "@/lib/core/error";
 import { notifyError } from "@/lib/core/notify";
 import { cn } from "@/lib/core/utils";
@@ -27,8 +37,11 @@ import {
 	listResearchTables,
 	type ResearchTableSummary,
 } from "@/lib/research-table/catalog";
+import { createResearchTable, TABLE_SUFFIX } from "@/lib/research-table/model";
 import { openSettingsWindow } from "@/lib/shell/settings-window";
-import { joinVaultPath } from "@/lib/vault/path";
+import { joinVaultPath, vaultPathExists } from "@/lib/vault";
+import { writeVaultFile } from "@/lib/vault/fs";
+import { refreshTree } from "@/lib/vault/store";
 import { openPath, selectCampaign } from "@/lib/workspace/navigation";
 import { FrontierMiniChart } from "./mini-charts";
 import { NewCampaignDialog } from "./new-campaign-dialog";
@@ -52,15 +65,58 @@ export function ExperimentsPanel({ vaultPath }: { vaultPath: string | null }) {
 	const [expandedMachine, setExpandedMachine] = useState<string | null>(null);
 	const [tables, setTables] = useState<ResearchTableSummary[]>([]);
 	const [dialogOpen, setDialogOpen] = useState(false);
+	const [tableDialogOpen, setTableDialogOpen] = useState(false);
+	const [tableName, setTableName] = useState("");
+	const [creatingTable, setCreatingTable] = useState(false);
+
+	const loadTables = useCallback(() => {
+		if (!vaultPath) return;
+		void listResearchTables(vaultPath)
+			.then((res) => setTables(res.tables))
+			.catch(() => setTables([]));
+	}, [vaultPath]);
 
 	useEffect(() => {
 		if (!vaultPath) return;
 		void loadMachines(vaultPath);
 		void loadCampaigns(vaultPath);
-		void listResearchTables(vaultPath)
-			.then((res) => setTables(res.tables))
-			.catch(() => setTables([]));
-	}, [vaultPath, loadMachines, loadCampaigns]);
+		loadTables();
+	}, [vaultPath, loadMachines, loadCampaigns, loadTables]);
+
+	const createTable = async () => {
+		const trimmed = tableName.trim();
+		if (!vaultPath || !trimmed) return;
+		const fileName = trimmed.toLowerCase().endsWith(TABLE_SUFFIX)
+			? trimmed
+			: `${trimmed.replace(/\.json$/i, "")}${TABLE_SUFFIX}`;
+		const abs = joinVaultPath(
+			joinVaultPath(vaultPath, "experiments"),
+			fileName,
+		);
+		setCreatingTable(true);
+		try {
+			if (await vaultPathExists(abs)) {
+				notifyError(
+					i18n.t("sidebar:fileTree.alreadyExists", { name: fileName }),
+				);
+				return;
+			}
+			const table = createResearchTable(
+				fileName.slice(0, -TABLE_SUFFIX.length),
+			);
+			table.fields[0].name = i18n.t("editor:researchTable.name");
+			await writeVaultFile(abs, `${JSON.stringify(table, null, 2)}\n`);
+			await refreshTree(vaultPath);
+			setTableDialogOpen(false);
+			setTableName("");
+			loadTables();
+			openPath(abs);
+		} catch (err) {
+			notifyError(errorText(err));
+		} finally {
+			setCreatingTable(false);
+		}
+	};
 
 	if (!vaultPath) {
 		return (
@@ -120,9 +176,16 @@ export function ExperimentsPanel({ vaultPath }: { vaultPath: string | null }) {
 						/>
 						{t("cluster.probeAll")}
 					</Button>
-					<Button size="sm" onClick={() => setDialogOpen(true)}>
+					<Button
+						size="sm"
+						onClick={() =>
+							tab === "campaigns"
+								? setDialogOpen(true)
+								: setTableDialogOpen(true)
+						}
+					>
 						<Plus className="mr-1 size-3.5" />
-						{t("campaign.new")}
+						{tab === "campaigns" ? t("campaign.new") : t("overview.newTable")}
 					</Button>
 				</div>
 			</div>
@@ -137,7 +200,8 @@ export function ExperimentsPanel({ vaultPath }: { vaultPath: string | null }) {
 							? probe.gpus.length > 0
 								? `${probe.gpus.length} GPU`
 								: `${probe.cpus ?? "?"}C`
-							: m.hardware || (m.kind === "local" ? "local" : "SSH");
+							: m.hardware ||
+								(m.kind === "local" ? t("overview.localMachine") : "SSH");
 						return (
 							<button
 								key={m.id}
@@ -244,8 +308,16 @@ export function ExperimentsPanel({ vaultPath }: { vaultPath: string | null }) {
 
 										<div className="flex items-center justify-between text-[11px] text-muted-foreground">
 											<span>
-												{runs.length} runs · {keptCount} kept
-												{runningCount > 0 ? ` · ${runningCount} running` : ""}
+												{runningCount > 0
+													? t("overview.runStatsRunning", {
+															runs: runs.length,
+															kept: keptCount,
+															running: runningCount,
+														})
+													: t("overview.runStats", {
+															runs: runs.length,
+															kept: keptCount,
+														})}
 											</span>
 											{camp.defaultMachine ? (
 												<span className="font-mono">{camp.defaultMachine}</span>
@@ -258,12 +330,16 @@ export function ExperimentsPanel({ vaultPath }: { vaultPath: string | null }) {
 					)
 				) : tables.length === 0 ? (
 					<EmptyState>
-						<div className="flex flex-col items-center gap-1">
+						<div className="flex flex-col items-center gap-2">
 							<Database className="size-6 opacity-60" />
 							<p className="font-medium text-foreground">
 								{t("overview.noTables")}
 							</p>
 							<p className="text-xs">{t("overview.noTablesHint")}</p>
+							<Button size="sm" onClick={() => setTableDialogOpen(true)}>
+								<Plus className="mr-1 size-3.5" />
+								{t("overview.newTable")}
+							</Button>
 						</div>
 					</EmptyState>
 				) : (
@@ -299,6 +375,40 @@ export function ExperimentsPanel({ vaultPath }: { vaultPath: string | null }) {
 				vaultPath={vaultPath}
 				onCreated={(c) => selectCampaign(c.id)}
 			/>
+
+			<Dialog open={tableDialogOpen} onOpenChange={setTableDialogOpen}>
+				<DialogContent className="max-w-md">
+					<DialogHeader>
+						<DialogTitle>{t("overview.newTable")}</DialogTitle>
+					</DialogHeader>
+					<div className="flex flex-col gap-1 text-xs">
+						<Label>{t("overview.tableTitleLabel")}</Label>
+						<Input
+							value={tableName}
+							onChange={(e) => setTableName(e.target.value)}
+							placeholder={t("overview.tableTitlePlaceholder")}
+							onKeyDown={(e) => {
+								if (e.key === "Enter") void createTable();
+							}}
+						/>
+					</div>
+					<DialogFooter>
+						<Button
+							variant="outline"
+							onClick={() => setTableDialogOpen(false)}
+							disabled={creatingTable}
+						>
+							{t("cancel")}
+						</Button>
+						<Button
+							onClick={() => void createTable()}
+							disabled={creatingTable || !tableName.trim()}
+						>
+							{t("overview.createTable")}
+						</Button>
+					</DialogFooter>
+				</DialogContent>
+			</Dialog>
 		</div>
 	);
 }

@@ -1,38 +1,50 @@
 {
 	"title": "Experiments",
-	"empty": "No campaigns yet",
-	"emptyHint": "Create an ML or ELN campaign to track hypotheses, metrics, and runs",
+	"empty": "No experiments yet",
+	"emptyHint": "Create an experiment to organize hypotheses, result tables, and metrics",
 	"refresh": "Refresh",
 	"cancel": "Cancel",
 	"close": "Close",
+	"notify": {
+		"failed": "{{campaign}} · {{run}} failed",
+		"finished": "{{campaign}} · {{run}} finished"
+	},
 	"overview": {
-		"campaigns": "Campaigns",
-		"tables": "Tables & Datasets",
+		"campaigns": "Experiments",
+		"tables": "Tables",
 		"noTables": "No tables yet",
-		"noTablesHint": "Campaign results tables and standalone *.table.json files appear here"
+		"noTablesHint": "Experiment result tables and standalone tables appear here",
+		"newTable": "New table",
+		"tableTitleLabel": "Table name",
+		"tableTitlePlaceholder": "e.g. Comparison",
+		"createTable": "Create table",
+		"runStats": "{{runs}} runs · {{kept}} kept",
+		"runStatsRunning": "{{runs}} runs · {{kept}} kept · {{running}} running",
+		"localMachine": "Local"
 	},
 	"cluster": {
-		"manage": "Machines",
-		"probeAll": "Probe all"
+		"manage": "Servers",
+		"probeAll": "Refresh status"
 	},
 	"autonomy": {
-		"eln": "ELN",
+		"eln": "Manual",
 		"copilot": "Copilot",
-		"autoResearch": "AutoResearch"
+		"autoResearch": "Auto"
 	},
 	"tabs": {
-		"queue": "Plan & Runs",
-		"table": "Results Table",
-		"notebook": "ELN Notebook"
+		"queue": "Runs",
+		"table": "Results",
+		"notebook": "Notebook"
 	},
 	"charts": {
-		"stripTitle": "Mini Charts",
-		"frontierTitle": "Research Frontier",
-		"noPrimaryMetric": "Set a primary metric to track the campaign frontier",
-		"noMetricPoints": "No runs have logged {{metric}} yet",
-		"noLiveMetrics": "No live step curves logged yet",
+		"stripTitle": "Metrics",
+		"frontierTitle": "Best Metric Trend",
+		"noPrimaryMetric": "Set a primary metric to track the best result",
+		"noMetricPoints": "No runs have reported {{metric}} yet",
+		"noLiveMetrics": "No live metric curves yet",
 		"selectRunsHint": "Select runs below to compare curves",
-		"smooth": "Smooth"
+		"smooth": "Smooth",
+		"logScale": "Log scale"
 	},
 	"queue": {
 		"proposed": "Proposed",
@@ -41,7 +53,7 @@
 	},
 	"actions": {
 		"run": "Run",
-		"approveRun": "Approve & Run",
+		"approveRun": "Approve & run",
 		"cancel": "Cancel"
 	},
 	"decision": {
@@ -50,7 +62,7 @@
 		"discard": "Discard"
 	},
 	"drawer": {
-		"summary": "ELN Summary",
+		"summary": "Summary",
 		"curves": "Curves",
 		"logs": "Logs",
 		"hypothesis": "Hypothesis",
@@ -58,20 +70,25 @@
 		"metrics": "Latest Metrics",
 		"params": "Parameters",
 		"summaryNote": "Conclusion",
-		"noRemoteDir": "No remote execution directory",
+		"noRemoteDir": "No remote run directory",
 		"noLogs": "No stdout logs yet"
 	},
 	"campaign": {
-		"new": "New campaign",
-		"newTitle": "New experiment campaign",
-		"create": "Create campaign",
+		"new": "New experiment",
+		"newTitle": "New experiment",
+		"create": "Create experiment",
+		"edit": "Edit experiment",
+		"editTitle": "Edit experiment",
+		"delete": "Delete experiment",
+		"deleteConfirm": "Delete \"{{title}}\"? Its runs and result table will be removed permanently.",
+		"save": "Save",
 		"kind": {
-			"ml": "ML / Compute",
-			"eln": "ELN / Manual"
+			"ml": "Compute",
+			"eln": "Manual"
 		},
 		"kindHint": {
-			"ml": "SSH execution, git worktree, live curves, AutoResearch",
-			"eln": "Structured ELN table, study notes, manual/CSV entries"
+			"ml": "Run remotely on a server, isolate changes in a git worktree, and record live metrics",
+			"eln": "Record metrics by hand or from CSV; good for general lab notes"
 		},
 		"titleLabel": "Title",
 		"titlePlaceholder": "e.g. ViT Scaling Study",
@@ -84,27 +101,29 @@
 		"baselineLabel": "Baseline",
 		"targetLabel": "Target",
 		"maxRunsLabel": "Max runs",
-		"machineLabel": "Default machine",
+		"machineLabel": "Default server",
 		"branchLabel": "Base branch",
 		"repoLabel": "Remote repo path",
 		"envLabel": "Environment command"
 	},
 	"run": {
 		"new": "New run",
-		"newTitle": "New experiment run",
-		"empty": "No runs in this campaign yet",
-		"titleLabel": "Title",
+		"newTitle": "New run",
+		"empty": "No runs in this experiment yet",
+		"titleLabel": "Run title",
 		"titlePlaceholder": "e.g. Cosine LR + Warmup",
 		"hypothesisLabel": "Hypothesis",
 		"hypothesisPlaceholder": "Why should this change improve the metric?",
-		"machineLabel": "Machine",
+		"manualHint": "Manual experiments do not need a server. Add metrics to the results table after saving.",
+		"machineLabel": "Server",
 		"gpusLabel": "GPUs",
 		"workdirLabel": "Working directory",
 		"commandLabel": "Command",
-		"worktreeLabel": "Isolate in git worktree",
+		"worktreeLabel": "Isolate changes with a git worktree",
 		"startNowLabel": "Start immediately",
 		"launch": "Start run",
-		"propose": "Add to queue"
+		"propose": "Add to queue",
+		"saveRecord": "Save entry"
 	},
 	"table": {
 		"copyLatex": "Copy LaTeX",
@@ -113,7 +132,7 @@
 		"loading": "Loading results table…"
 	},
 	"notebook": {
-		"openEditor": "Open STUDY.md",
+		"openEditor": "Open in editor",
 		"empty": "Empty study notebook"
 	}
 }

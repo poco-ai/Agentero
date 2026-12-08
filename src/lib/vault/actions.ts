@@ -108,6 +108,7 @@ import {
 	openPath,
 } from "@/lib/workspace/actions";
 import { dockHandle } from "@/lib/workspace/dock-registry";
+import { selectCampaign } from "@/lib/workspace/navigation";
 import { prepareLeave } from "@/lib/workspace/prepare-leave";
 import {
 	clearClosedTabs,
@@ -1103,58 +1104,36 @@ async function confirmEmbeddedTableDelete(
 	);
 }
 
-async function writeExperimentPair(
+/** Create a campaign from the tree and open its workbench. */
+async function createExperimentCampaign(
 	vaultPath: string,
-	parent: string,
-	name: string,
+	title: string,
 ): Promise<void> {
-	const { createResearchTable, TABLE_SUFFIX } = await import(
-		"@/lib/research-table/model"
-	);
-	const { experimentFileStem, experimentNoteMarkdown } = await import(
-		"@/lib/markdown/experiment"
-	);
-	const stem = experimentFileStem(name);
-	const tableName = `${stem}${TABLE_SUFFIX}`;
-	const noteName = `${stem}.md`;
-	if (
-		!stem ||
-		!isValidVaultEntryName(tableName) ||
-		!isValidVaultEntryName(noteName)
-	) {
-		notifyError(i18n.t("sidebar:fileTree.invalidName"));
-		return;
-	}
-	const tableAbs = joinVaultPath(parent, tableName);
-	const noteAbs = joinVaultPath(parent, noteName);
-	if (await vaultPathExists(tableAbs)) {
-		notifyError(i18n.t("sidebar:fileTree.alreadyExists", { name: tableName }));
-		return;
-	}
-	if (await vaultPathExists(noteAbs)) {
-		notifyError(i18n.t("sidebar:fileTree.alreadyExists", { name: noteName }));
-		return;
-	}
-	const rel = vaultRelativePath(vaultPath, tableAbs);
-	if (!rel) {
-		notifyError(i18n.t("sidebar:fileTree.invalidName"));
-		return;
-	}
-	const table = createResearchTable(stem);
-	table.fields[0].name = i18n.t("editor:researchTable.name");
-	await writeVaultFile(tableAbs, `${JSON.stringify(table, null, 2)}\n`);
-	try {
-		await writeVaultFile(noteAbs, experimentNoteMarkdown(table.id, rel));
-	} catch (error) {
-		try {
-			await removeVaultPath(tableAbs);
-		} catch {
-			// The note error is the one the caller should see.
-		}
-		throw error;
-	}
+	const { useLabStore } = await import("@/lib/experiments/lab-store");
+	const created = await useLabStore.getState().createCampaign({
+		vault: vaultPath,
+		id: null,
+		title,
+		goal: null,
+		kind: "eln",
+		autonomy: "eln",
+		metricName: null,
+		metricDirection: null,
+		metricBaseline: null,
+		metricTarget: null,
+		defaultMachine: null,
+		allowedMachines: [],
+		repoPath: null,
+		baseBranch: null,
+		envCmd: null,
+		linkedPapers: [],
+		linkedNotes: [],
+		maxRuns: null,
+		maxDurationMins: null,
+		locale: i18n.language,
+	});
 	await refreshTree(vaultPath);
-	openPath(noteAbs);
+	selectCampaign(created.id);
 }
 
 export function startCreate(
@@ -1218,7 +1197,7 @@ export async function confirmCreate(name: string): Promise<void> {
 	try {
 		setVaultBusy(true);
 		if (kind === "experiment") {
-			await writeExperimentPair(vaultPath, targetParent, trimmed);
+			await createExperimentCampaign(vaultPath, trimmed);
 			return;
 		}
 		if (kind === "folder") {

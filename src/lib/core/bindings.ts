@@ -4614,6 +4614,8 @@ export type LabCreateCampaignArgs = {
 	linkedNotes?: string[],
 	maxRuns: number | null,
 	maxDurationMins: number | null,
+	/**  App locale, used for generated note headings and table titles. */
+	locale: string | null,
 };
 
 export type LabMachineExecArgs = {

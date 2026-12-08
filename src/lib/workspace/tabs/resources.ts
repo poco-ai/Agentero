@@ -12,6 +12,7 @@ import {
 	isAnyLabVirtualPath,
 	isCampaignVirtualPath,
 } from "@/lib/experiments/path";
+import { campaignTitleFor } from "@/lib/experiments/titles";
 import {
 	canAttemptPdfDownload,
 	canonicalPaperPdfPath,
@@ -230,7 +231,8 @@ export async function loadTabResources(
 		return {
 			kind: "experiments",
 			title: isCampaignVirtualPath(path)
-				? (campaignIdFromVirtualPath(path) ?? i18n.t("experiments:title"))
+				? (campaignTitleFor(campaignIdFromVirtualPath(path)) ??
+					i18n.t("experiments:title"))
 				: i18n.t("experiments:title"),
 			mode: "markdown",
 			paperMeta: null,

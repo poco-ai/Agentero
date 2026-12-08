@@ -9,6 +9,7 @@ import {
 	isCampaignVirtualPath,
 	isExperimentsVirtualPath,
 } from "@/lib/experiments/path";
+import { campaignTitleFor } from "@/lib/experiments/titles";
 import {
 	isLibraryVirtualPath,
 	isTrashVirtualPath,
@@ -264,7 +265,7 @@ export function createPlaceholderTab(
 						: isPlaza
 							? plazaTitleForPath(path)
 							: isCampaign
-								? (campaignIdFromVirtualPath(path) ??
+								? (campaignTitleFor(campaignIdFromVirtualPath(path)) ??
 									i18n.t("experiments:title"))
 								: isExperiments
 									? i18n.t("experiments:title")

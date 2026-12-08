@@ -604,6 +604,7 @@ mod tests {
                 linked_papers: Vec::new(),
                 linked_notes: Vec::new(),
                 budget: CampaignBudget::default(),
+                locale: None,
             })
             .unwrap();
 

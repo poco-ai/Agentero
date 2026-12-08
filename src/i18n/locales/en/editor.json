@@ -5,11 +5,6 @@
 		"copied": "Copied",
 		"copyFailed": "Could not copy the equation."
 	},
-	"experiment": {
-		"purpose": "Purpose",
-		"steps": "Steps",
-		"results": "Results"
-	},
 	"researchChart": {
 		"title": "Charts",
 		"explore": "Explore",

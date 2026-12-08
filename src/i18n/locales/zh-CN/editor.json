@@ -5,11 +5,6 @@
 		"copied": "已复制",
 		"copyFailed": "无法复制公式。"
 	},
-	"experiment": {
-		"purpose": "目的",
-		"steps": "步骤",
-		"results": "结果"
-	},
 	"researchChart": {
 		"title": "图表",
 		"explore": "探索",

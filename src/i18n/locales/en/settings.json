@@ -1413,15 +1413,13 @@
 		"failed": "Word integration failed: {{detail}}"
 	},
 	"servers": {
-		"title": "Compute Machines",
-		"refresh": "Probe all",
+		"title": "Servers",
+		"refresh": "Refresh status",
 		"connected": "Online",
-		"hint": "Configure local and pure-SSH compute machines (aliases, datasets, workdirs, and environments). No daemon installation is required on remote servers.",
+		"hint": "Configure local and SSH servers (aliases, dataset paths, workdirs, and environment commands). No extra software is required on remote servers.",
 		"nodes": {
-			"title": "Machine Registry",
-			"empty": "No machines configured",
-			"connect": "Connect",
-			"disconnect": "Disconnect",
+			"title": "Servers",
+			"empty": "No servers configured",
 			"remove": "Remove"
 		},
 		"machines": {
@@ -1431,49 +1429,37 @@
 			"defaultWorkdir": "Default workdir",
 			"envCmd": "Environment command",
 			"tags": "Tags (comma-separated)",
-			"datasets": "Datasets on this machine",
+			"datasets": "Datasets on this server",
 			"note": "Usage rule for Agent",
 			"notePlaceholder": "e.g. Primary 4x A100 node with ImageNet; no internet access.",
 			"color": "Badge color",
-			"edit": "Edit machine",
+			"local": "Local",
+			"edit": "Edit server",
 			"save": "Save",
 			"cancel": "Cancel",
-			"saved": "Machine saved",
-			"import": "Import",
+			"saved": "Server saved",
+			"import": "Add",
 			"added": "Added"
 		},
 		"status": {
-			"online": "Online",
-			"no-daemon": "Unreachable",
 			"offline": "Offline"
 		},
 		"hosts": {
 			"title": "SSH hosts (~/.ssh/config)",
-			"empty": "No usable hosts in ~/.ssh/config.",
-			"open": "Open server"
+			"empty": "No usable hosts in ~/.ssh/config."
 		},
 		"add": {
-			"title": "Add machine"
+			"title": "Add server"
 		},
 		"probe": {
-			"run": "Probe",
-			"ssh": "SSH",
-			"missing": "Not installed",
-			"install": "Install",
-			"installed": "Installed {{version}}"
-		},
-		"workdir": {
-			"up": "Parent folder",
-			"empty": "No subfolders",
-			"current": "Current folder",
-			"git": "Git repo",
-			"vault": "Agentero vault"
+			"run": "Refresh status"
 		},
 		"ssh": {
 			"user": "User",
 			"port": "Port (default 22)",
 			"identity": "Private key (optional)",
-			"jump": "Jump host (optional)"
+			"jump": "Jump host (optional)",
+			"hostPlaceholder": "user@host or ~/.ssh/config alias"
 		},
 		"snapshot": {
 			"title": "Resource usage",

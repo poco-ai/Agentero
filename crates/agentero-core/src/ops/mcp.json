@@ -3699,8 +3699,8 @@
 		},
 		{
 			"name": "machine_list",
-			"title": "List compute machines",
-			"description": "List configured local and SSH compute machines, tags, available datasets, workdirs, and notes.",
+			"title": "List servers",
+			"description": "List configured local and SSH servers with tags, available datasets, workdirs, and notes.",
 			"inputSchema": {
 				"type": "object",
 				"properties": {
@@ -3731,8 +3731,8 @@
 		},
 		{
 			"name": "machine_probe",
-			"title": "Probe compute machines",
-			"description": "Probe GPU utilization, free VRAM, CPU load, memory, and disk space on one or all configured machines via SSH/local.",
+			"title": "Check server status",
+			"description": "Check GPU utilization, free VRAM, CPU load, memory, and disk space on one or all configured servers via SSH/local.",
 			"inputSchema": {
 				"type": "object",
 				"properties": {
@@ -3768,8 +3768,8 @@
 		},
 		{
 			"name": "machine_exec",
-			"title": "Execute command on a compute machine",
-			"description": "Run a shell command on a named local or SSH machine without raw SSH prefixes. Automatically enters the configured workdir and activates the configured environment.",
+			"title": "Execute command on a server",
+			"description": "Run a shell command on a named local or SSH server without raw SSH prefixes. Automatically enters the configured workdir and activates the configured environment.",
 			"inputSchema": {
 				"type": "object",
 				"properties": {
@@ -3781,7 +3781,7 @@
 					"machine": {
 						"type": "string",
 						"minLength": 1,
-						"description": "Target machine ID (defaults to AGENTERO_MACHINE or local)."
+						"description": "Target server ID (defaults to AGENTERO_MACHINE or local)."
 					},
 					"workdir": {
 						"type": "string",
@@ -3835,8 +3835,8 @@
 		},
 		{
 			"name": "campaign_list",
-			"title": "List experiment campaigns",
-			"description": "List all unified ML and ELN experiment campaigns in the vault.",
+			"title": "List experiments",
+			"description": "List all experiments in the vault.",
 			"inputSchema": {
 				"type": "object",
 				"properties": {
@@ -3867,8 +3867,8 @@
 		},
 		{
 			"name": "campaign_get",
-			"title": "Get experiment campaign",
-			"description": "Read a campaign's configuration, runs, and results table path.",
+			"title": "Get experiment",
+			"description": "Read an experiment's configuration, runs, and results table path.",
 			"inputSchema": {
 				"type": "object",
 				"properties": {
@@ -3906,8 +3906,8 @@
 		},
 		{
 			"name": "campaign_create",
-			"title": "Create experiment campaign",
-			"description": "Create a unified experiment campaign with results.table.json and STUDY.md.",
+			"title": "Create experiment",
+			"description": "Create an experiment with results.table.json and STUDY.md.",
 			"inputSchema": {
 				"type": "object",
 				"properties": {
@@ -3957,8 +3957,8 @@
 		},
 		{
 			"name": "campaign_update",
-			"title": "Update experiment campaign",
-			"description": "Update a campaign's title, goal, autonomy mode, default machine, repo, or budget.",
+			"title": "Update experiment",
+			"description": "Update an experiment's title, goal, autonomy mode, default server, repo, or budget.",
 			"inputSchema": {
 				"type": "object",
 				"properties": {
@@ -3997,7 +3997,7 @@
 		{
 			"name": "run_propose",
 			"title": "Propose an experiment run",
-			"description": "Add a proposed run with hypothesis, target machine, command, and parameters into the campaign queue for review/approval.",
+			"description": "Add a proposed run with hypothesis, target server, command, and parameters into the experiment queue for review/approval.",
 			"inputSchema": {
 				"type": "object",
 				"properties": {
@@ -4033,7 +4033,7 @@
 		{
 			"name": "run_start",
 			"title": "Start an experiment run",
-			"description": "Launch a proposed run by ID, or create and start a new detached background run (tmux/nohup + optional git worktree + GPU selection) on a machine.",
+			"description": "Launch a proposed run by ID, or create and start a new detached background run (tmux/nohup + optional git worktree + GPU selection) on a server.",
 			"inputSchema": {
 				"type": "object",
 				"properties": {
@@ -4070,7 +4070,7 @@
 		{
 			"name": "run_list",
 			"title": "List experiment runs",
-			"description": "List experiment runs across all campaigns or for one campaign.",
+			"description": "List runs across all experiments or for one experiment.",
 			"inputSchema": {
 				"type": "object",
 				"properties": {
@@ -4111,7 +4111,7 @@
 		{
 			"name": "run_status",
 			"title": "Check run status and metrics",
-			"description": "Inspect a run's status, metric count, latest metrics, and summary. Pass refresh=true to poll the target machine live.",
+			"description": "Inspect a run's status, metric count, latest metrics, and summary. Pass refresh=true to poll the target server live.",
 			"inputSchema": {
 				"type": "object",
 				"properties": {
@@ -4146,7 +4146,7 @@
 		{
 			"name": "run_logs",
 			"title": "Tail run stdout logs",
-			"description": "Fetch the tail of stdout.log for a run from its execution machine.",
+			"description": "Fetch the tail of stdout.log for a run from its execution server.",
 			"inputSchema": {
 				"type": "object",
 				"properties": {
@@ -4177,7 +4177,7 @@
 		{
 			"name": "run_cancel",
 			"title": "Cancel an experiment run",
-			"description": "Terminate a running experiment on its target machine.",
+			"description": "Terminate a running experiment on its target server.",
 			"inputSchema": {
 				"type": "object",
 				"properties": {
@@ -4205,7 +4205,7 @@
 		{
 			"name": "run_decide",
 			"title": "Decide keep or discard for a run",
-			"description": "Record keep/discard/pending decision for a run, sync to results.table.json, and advance the campaign frontier branch when keep.",
+			"description": "Record keep/discard/pending decision for a run, sync to results.table.json, and advance the experiment frontier branch when keep.",
 			"inputSchema": {
 				"type": "object",
 				"properties": {
