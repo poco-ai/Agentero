@@ -2098,6 +2098,11 @@ body.agentero-dockview-dragging * {
 	transform: scale(0.99);
 }
 
+/* Keep the Agent sidebar spatially stable while rows and controls are pressed. */
+[data-agent-sidebar] .apple-press:active:not(:disabled) {
+	transform: none;
+}
+
 .agent-workspace-panel {
 	container: agent-session / inline-size;
 }
