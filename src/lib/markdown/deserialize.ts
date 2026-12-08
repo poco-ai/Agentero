@@ -24,7 +24,6 @@ import {
 	unescapeMathEntities,
 } from "@/lib/markdown/math-normalize";
 
-const CODE_FENCE = /^ {0,3}(`{3,}|~{3,})/;
 /** Matches Plate's empty-paragraph serialize placeholder. */
 const BLANK_PARAGRAPH_PLACEHOLDER = "\u200B";
 
@@ -94,8 +93,15 @@ type ClassifiedLine = {
 	kind: "code" | "math" | "text";
 	/** Source offset of `$$` when this line opens or closes flow math. */
 	fenceOffset?: number;
+	/** Opener that reached a container end or EOF without a closer. */
+	unclosed?: boolean;
 };
-type MathContext = { quoteDepth: number; lists: ListFrame[] };
+type MathContext = {
+	quoteDepth: number;
+	lists: ListFrame[];
+	openIndex: number;
+};
+type CodeFenceState = { character: string; length: number; quoteDepth: number };
 
 /**
  * Classify each line as code, flow math, or text.
@@ -111,11 +117,19 @@ function classifyLines(source: string): ClassifiedLine[] {
 	const lines = source.split("\n");
 	const out: ClassifiedLine[] = [];
 	let lists: ListFrame[] = [];
-	let codeFence: { character: string; length: number } | null = null;
+	let codeFence: CodeFenceState | null = null;
 	let inMath = false;
 	let mathCtx: MathContext | null = null;
 	let prev: PrevBlock = "blank";
 	let offset = 0;
+
+	const markUnclosed = () => {
+		if (!mathCtx) return;
+		const opener = out[mathCtx.openIndex];
+		if (opener) opener.unclosed = true;
+		mathCtx = null;
+		inMath = false;
+	};
 
 	for (const line of lines) {
 		const logical = line.endsWith("\r") ? line.slice(0, -1) : line;
@@ -133,28 +147,35 @@ function classifyLines(source: string): ClassifiedLine[] {
 				);
 				if (fenceAt !== null) {
 					inMath = false;
+					mathCtx = null;
 					push({ kind: "math", fenceOffset: offset + fenceAt });
 				} else {
 					push({ kind: "math" });
 				}
 				continue;
 			}
-			inMath = false;
+			markUnclosed();
 		}
 
 		if (codeFence) {
-			const codeMatch = line.match(CODE_FENCE);
-			const marker = codeMatch?.[1];
+			const quoted = stripAllQuotes(logical);
+			const found = codeFenceMarker(quoted.rest);
+			const closes =
+				found !== null &&
+				quoted.depth === codeFence.quoteDepth &&
+				found.character === codeFence.character &&
+				found.length >= codeFence.length;
 			if (
-				marker &&
-				marker[0] === codeFence.character &&
-				marker.length >= codeFence.length
+				closes ||
+				logical.trim() === "" ||
+				quoted.depth >= codeFence.quoteDepth
 			) {
-				codeFence = null;
+				if (closes) codeFence = null;
+				prev = "other";
+				push({ kind: "code" });
+				continue;
 			}
-			prev = "other";
-			push({ kind: "code" });
-			continue;
+			codeFence = null;
 		}
 
 		if (logical.trim() === "") {
@@ -164,20 +185,29 @@ function classifyLines(source: string): ClassifiedLine[] {
 		}
 
 		lists = popClosedLists(lists, logical);
-		const codeMatch = line.match(CODE_FENCE);
-		const marker = codeMatch?.[1];
-		if (marker) {
-			codeFence = { character: marker[0], length: marker.length };
+		const opened = readOpeningCodeFence(logical);
+		if (opened) {
+			codeFence = opened;
 			prev = "other";
 			push({ kind: "code" });
 			continue;
 		}
 
-		const fenceAt = fenceDollarIndex(logical, lists);
+		const peeked = updateLists(logical, lists, prev);
+		const markerOnLine = peeked.kind === "list";
+		const fenceLists = markerOnLine ? peeked.lists : lists;
+		const fenceAt = fenceDollarIndex(
+			logical,
+			fenceLists,
+			undefined,
+			markerOnLine,
+		);
 		if (fenceAt !== null) {
+			lists = fenceLists;
 			mathCtx = {
 				quoteDepth: stripAllQuotes(logical).depth,
 				lists: lists.map((frame) => ({ ...frame })),
+				openIndex: out.length,
 			};
 			inMath = true;
 			prev = "other";
@@ -185,11 +215,11 @@ function classifyLines(source: string): ClassifiedLine[] {
 			continue;
 		}
 
-		const updated = updateLists(logical, lists, prev);
-		lists = updated.lists;
-		prev = updated.kind;
+		lists = peeked.lists;
+		prev = peeked.kind;
 		push({ kind: "text" });
 	}
+	markUnclosed();
 	return out;
 }
 
@@ -203,18 +233,33 @@ function continuesMath(logical: string, ctx: MathContext): boolean {
 	return top !== undefined && stripped.offset + indent >= top.contentColumn;
 }
 
-/** Index of a flow-math `$$` on this line, or null when the line is not a fence. */
+/**
+ * Index of a flow-math `$$` on this line, or null when the line is not a fence.
+ * `markerOnLine` means this line just opened a list item, so the fence is the
+ * item content after the marker rather than the whole line.
+ */
 function fenceDollarIndex(
 	logical: string,
 	lists: readonly ListFrame[],
 	quoteDepth?: number,
+	markerOnLine = false,
 ): number | null {
 	const quoted = stripAllQuotes(logical);
 	if (quoteDepth !== undefined && quoted.depth !== quoteDepth) return null;
-	const indent = leadingSpaces(quoted.rest);
-	const after = quoted.rest.slice(indent);
+	let rest = quoted.rest;
+	let column = quoted.offset;
+	if (markerOnLine) {
+		const top = lists[lists.length - 1];
+		if (!top) return null;
+		const relative = top.contentColumn - quoted.offset;
+		if (relative < 0 || relative > rest.length) return null;
+		rest = rest.slice(relative);
+		column = top.contentColumn;
+	}
+	const indent = leadingSpaces(rest);
+	const after = rest.slice(indent);
 	if (!/^\$\$[ \t]*$/.test(after)) return null;
-	const dollarColumn = quoted.offset + indent;
+	const dollarColumn = column + indent;
 	if (lists.length === 0) {
 		return indent > MATH_FENCE_INDENT ? null : dollarColumn;
 	}
@@ -222,6 +267,24 @@ function fenceDollarIndex(
 	if (!top || dollarColumn < top.contentColumn) return null;
 	if (dollarColumn - top.contentColumn > MATH_FENCE_INDENT) return null;
 	return dollarColumn;
+}
+
+/** A code fence after the blockquote prefix, indented at most three spaces. */
+function codeFenceMarker(
+	rest: string,
+): { character: string; length: number } | null {
+	const indent = leadingSpaces(rest);
+	if (indent > MATH_FENCE_INDENT) return null;
+	const marker = /^(`{3,}|~{3,})/.exec(rest.slice(indent))?.[1];
+	if (!marker?.[0]) return null;
+	return { character: marker[0], length: marker.length };
+}
+
+function readOpeningCodeFence(logical: string): CodeFenceState | null {
+	const quoted = stripAllQuotes(logical);
+	const marker = codeFenceMarker(quoted.rest);
+	if (!marker) return null;
+	return { ...marker, quoteDepth: quoted.depth };
 }
 
 function popClosedLists(
@@ -372,36 +435,60 @@ function interruptsMathText(line: string, quoteDepth: number): boolean {
 	return MATH_TEXT_INTERRUPT.test(stripped.rest);
 }
 
-function quoteDepthAt(source: string, index: number): number {
-	const lineStart = source.lastIndexOf("\n", index - 1) + 1;
-	const lineEnd = source.indexOf("\n", index);
-	const line = source.slice(
-		lineStart,
-		lineEnd === -1 ? source.length : lineEnd,
-	);
-	const logical = line.endsWith("\r") ? line.slice(0, -1) : line;
-	return stripAllQuotes(logical).depth;
+/** ATX heading. Its phrasing content ends at the newline. */
+const ATX_HEADING = /^ {0,3}#{1,6}(?:[ \t]|$)/;
+
+type SourceLine = {
+	start: number;
+	end: number;
+	depth: number;
+	heading: boolean;
+};
+
+/** Line bounds, blockquote depth, and heading-ness, each computed once. */
+function indexSourceLines(source: string): SourceLine[] {
+	const lines: SourceLine[] = [];
+	let start = 0;
+	while (start <= source.length) {
+		const newline = source.indexOf("\n", start);
+		const end = newline === -1 ? source.length : newline;
+		const text = source.slice(start, end);
+		const logical = text.endsWith("\r") ? text.slice(0, -1) : text;
+		const depth = stripAllQuotes(logical).depth;
+		const stripped = stripQuoteDepth(logical, depth);
+		lines.push({
+			start,
+			end,
+			depth,
+			heading: stripped !== null && ATX_HEADING.test(stripped.rest),
+		});
+		if (newline === -1) break;
+		start = newline + 1;
+	}
+	return lines;
 }
 
 /**
  * Closing offset of a math-text span, or -1 when remark would not parse it.
- * The opener is `sizeOpen` dollars at `openIndex`; `contentStart` is just
- * after them. A closer must be the same number of dollars. Blank lines and
- * block starts end the paragraph, so they do not count as part of the span.
+ * The opener is `sizeOpen` dollars; `contentStart` is just after them. A
+ * closer must be the same number of dollars, inside the same inline block.
+ * Blank lines and block starts end a paragraph. An ATX heading is its own
+ * block, so its dollars do not pair with the next line.
  */
 function findMathTextEnd(
 	source: string,
-	openIndex: number,
 	contentStart: number,
 	sizeOpen: number,
 	blocked: Uint8Array,
+	openQuoteDepth: number,
+	headingLine: boolean,
 ): number {
-	const openQuoteDepth = quoteDepthAt(source, openIndex);
 	let index = contentStart;
 	while (index < source.length) {
 		if (blocked[index]) return -1;
 		const char = source[index];
 		if (char === "\n") {
+			if (headingLine) return -1;
 			const nextStart = index + 1;
 			const nextEnd = source.indexOf("\n", nextStart);
 			const nextLine = source.slice(
@@ -443,9 +530,18 @@ function maskInlineLiterals(
 	all: Uint8Array,
 	math: Uint8Array,
 ): void {
+	const lines = indexSourceLines(source);
+	let lineIndex = 0;
 	let index = 0;
 	while (index < source.length) {
-		if (all[index]) {
+		while (
+			lineIndex < lines.length - 1 &&
+			index > (lines[lineIndex]?.end ?? -1)
+		) {
+			lineIndex += 1;
+		}
+		const line = lines[lineIndex];
+		if (all[index] || !line) {
 			index += 1;
 			continue;
 		}
@@ -459,7 +555,14 @@ function maskInlineLiterals(
 			) {
 				size += 1;
 			}
-			const end = findMathTextEnd(source, index, index + size, size, all);
+			const end = findMathTextEnd(
+				source,
+				index + size,
+				size,
+				all,
+				line.depth,
+				line.heading,
+			);
 			if (end !== -1) {
 				all.fill(1, index, end);
 				math.fill(1, index, end);
@@ -506,9 +609,7 @@ function unescapeMathRegions(source: string): string {
 	if (
 		!source.includes("&#123;") &&
 		!source.includes("&#125;") &&
-		!source.includes("&lt;") &&
-		!source.includes("&gt;") &&
-		!source.includes("&amp;")
+		!source.includes("&lt;")
 	) {
 		return source;
 	}
@@ -516,7 +617,7 @@ function unescapeMathRegions(source: string): string {
 	let out = "";
 	let last = 0;
 	let changed = false;
-	for (const match of source.matchAll(/&#123;|&#125;|&lt;|&gt;|&amp;/g)) {
+	for (const match of source.matchAll(/&#123;|&#125;|&lt;/g)) {
 		const start = match.index ?? 0;
 		const entity = match[0];
 		const end = start + entity.length;
@@ -538,18 +639,21 @@ function unescapeMathRegions(source: string): string {
 
 /**
  * `remark-math` treats a standalone `$$` as a block fence. When its closing
- * fence is missing, the parser legitimately puts all following Markdown into
- * the equation node, which makes unrelated content appear broken in Plate.
+ * fence is missing, the parser puts the following Markdown into the equation
+ * until the container ends. Escape each opener that never met a closer —
+ * including one whose list or blockquote ended first — and leave later
+ * balanced fences alone.
  */
 function escapeUnclosedBlockMath(source: string): string {
-	const fences = classifyLines(source).flatMap((line) =>
-		line.fenceOffset === undefined ? [] : [line.fenceOffset],
+	const offsets = classifyLines(source).flatMap((line) =>
+		line.unclosed && line.fenceOffset !== undefined ? [line.fenceOffset] : [],
 	);
-	if (fences.length % 2 === 0) return source;
-
-	const dollarOffset = fences.at(-1);
-	if (dollarOffset === undefined) return source;
-	return `${source.slice(0, dollarOffset)}\\${source.slice(dollarOffset)}`;
+	if (offsets.length === 0) return source;
+	let out = source;
+	for (const dollarOffset of [...offsets].sort((a, b) => b - a)) {
+		out = `${out.slice(0, dollarOffset)}\\${out.slice(dollarOffset)}`;
+	}
+	return out;
 }
 
 export function prepareMarkdownForDeserialize(source: string): string {

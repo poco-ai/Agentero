@@ -441,6 +441,45 @@ describe("#1360 list-indented and multiline math stays literal", () => {
 			prepareMarkdownForDeserialize("1. item\n\n    $$\n    x\n\n{tail}\n"),
 		).toContain("&#123;tail&#125;");
 	});
+
+	it("treats $$ after a list marker as the opening fence", () => {
+		const source = "- $$\n  x_{i}\n  $$\n";
+		expect(prepareMarkdownForDeserialize(source)).toBe(source);
+	});
+
+	it("does not pair a heading's dollars with the next paragraph", () => {
+		const source = "# Price $5\nUse {two words} for $10\n";
+		expect(prepareMarkdownForDeserialize(source)).toBe(
+			"# Price $5\nUse &#123;two words&#125; for $10\n",
+		);
+	});
+
+	it("does not decode entities inside a quoted code fence", () => {
+		const source = "> ```\n> $a &lt; b$\n> ```\n";
+		expect(prepareMarkdownForDeserialize(source)).toBe(source);
+	});
+
+	it("disarms the list fence that ended with the list, not a later equation", () => {
+		const source = "1. item\n\n    $$\n    x\n\noutside\n\n$$\ny\n$$\n";
+		expect(prepareMarkdownForDeserialize(source)).toBe(
+			"1. item\n\n    \\$$\n    x\n\noutside\n\n$$\ny\n$$\n",
+		);
+	});
+
+	it("does not decode &amp; or &gt; inside math", () => {
+		const source = "see $\\text{\\&amp;lt;}$ and $a &gt; b$.";
+		expect(prepareMarkdownForDeserialize(source)).toBe(source);
+	});
+
+	it("scans a long line of inline math once per line", () => {
+		const source = `${"$x_{i}$ ".repeat(40_000)}{tail}`;
+		const start = performance.now();
+		const prepared = prepareMarkdownForDeserialize(source);
+		const elapsed = performance.now() - start;
+		expect(prepared).not.toContain("&#123;i&#125;");
+		expect(prepared.endsWith("&#123;tail&#125;")).toBe(true);
+		expect(elapsed).toBeLessThan(800);
+	});
 });
 
 describe("#1171 note TeX delimiters survive an edit", () => {

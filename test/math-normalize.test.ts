@@ -63,10 +63,22 @@ describe("normalizeMarkdownMath", () => {
 		const out = normalizeMarkdownMath(
 			"$$\\mathbf&#123;x&#125;^{&lt;b} &amp; y$$\n\n$&#123;z&#125;$",
 		);
-		expect(out).toContain("\\mathbf{x}^{<b} & y");
+		expect(out).toContain("\\mathbf{x}^{<b} &amp; y");
 		expect(out).toContain("$" + "{z}$");
 		expect(out).not.toContain("&#123;");
 		expect(out).not.toContain("&lt;");
+	});
+
+	it("does not decode entities inside code", () => {
+		expect(normalizeMarkdownMath("`$a &lt; b$`")).toBe("`$a &lt; b$`");
+		expect(normalizeMarkdownMath("```\n$a &lt; b$\n```")).toBe(
+			"```\n$a &lt; b$\n```",
+		);
+	});
+
+	it("does not decode &amp; or &gt; inside math", () => {
+		const source = "$$a &gt; b &amp; c$$";
+		expect(normalizeMarkdownMath(source)).toBe(source);
 	});
 
 	it("repairs htmd-escaped display math from older caches", () => {

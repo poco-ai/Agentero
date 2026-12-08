@@ -153,18 +153,15 @@ function collectNewcommands(source: string): {
 }
 
 /**
- * Older pipelines let bare `$$…$$` blocks run through the HTML→Markdown
- * converter, which markdown-escapes them (`\cmd` → `\\cmd`, `[` → `\[`).
- * Doubled backslashes before a letter mark such regions; unescape them.
- */
-/**
- * Turn HTML entities that the note loader writes for MDX (`&#123;`, `&lt;`, …)
- * back into the characters KaTeX needs. remark-math keeps math as raw text, so
- * an entity that was saved inside `$` / `$$` never becomes `{` on its own.
+ * Turn the entities the note loader writes (`&#123;`, `&#125;`, `&lt;`) back
+ * into the characters KaTeX needs. remark-math keeps math as raw text, so an
+ * entity saved inside `$` / `$$` never becomes `{` on its own. `&gt;` and
+ * `&amp;` are left alone: that pass never emits them, and decoding them makes
+ * `\&amp;lt;` drift across loads.
  */
 export function unescapeMathEntities(text: string): string {
 	if (!text.includes("&")) return text;
-	return text.replace(/&#123;|&#125;|&lt;|&gt;|&amp;/g, (entity) => {
+	return text.replace(/&#123;|&#125;|&lt;/g, (entity) => {
 		switch (entity) {
 			case "&#123;":
 				return "{";
@@ -172,18 +169,31 @@ export function unescapeMathEntities(text: string): string {
 				return "}";
 			case "&lt;":
 				return "<";
-			case "&gt;":
-				return ">";
-			case "&amp;":
-				return "&";
 			default:
 				return entity;
 		}
 	});
 }
 
+/**
+ * Older pipelines let bare `$$…$$` blocks run through the HTML→Markdown
+ * converter, which markdown-escapes them (`\cmd` → `\\cmd`, `[` → `\[`).
+ * Doubled backslashes before a letter mark such regions; unescape them.
+ * Entities are decoded only in math that is not inside code.
+ */
 function repairEscapedMath(source: string): string {
-	return source.replace(MATH_REGION, (region) => {
+	const literal = noteLiteralRanges(source);
+	let literalIndex = 0;
+	return source.replace(MATH_REGION, (region, offset: number) => {
+		const end = offset + region.length;
+		while (
+			literalIndex < literal.length &&
+			(literal[literalIndex]?.end ?? 0) <= offset
+		) {
+			literalIndex += 1;
+		}
+		const range = literal[literalIndex];
+		if (range && end > range.start && offset < range.end) return region;
 		let out = region;
 		if (region.startsWith("$$") && /\\\\[a-zA-Z]/.test(region)) {
 			out = out.replace(/\\\\/g, "\\").replace(/\\([[\]_{}#&*+!.|-])/g, "$1");
