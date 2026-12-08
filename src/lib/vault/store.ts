@@ -26,6 +26,7 @@ import {
 	isPathMissingError,
 	listVaultDirChildren,
 	loadVaultTree,
+	pendingDirsAmongExpanded,
 	removeTreeNode,
 	replaceTreeNodeChildren,
 	upsertTreeChild,
@@ -248,6 +249,8 @@ export function refreshRecentVaults(): void {
 
 /** Invalidates in-flight tree loads when the active Vault changes. */
 let treeLoadGeneration = 0;
+let latestFullRead = 0;
+let latestVisibleRead = 0;
 let treeRefreshTimer: ReturnType<typeof setTimeout> | null = null;
 /** Changed paths accumulated for the next debounced (targeted) tree refresh. */
 const treeRefreshPaths = new Set<string>();
@@ -272,16 +275,26 @@ export async function refreshTree(
 ): Promise<void> {
 	if (getVaultPath() !== path) return;
 	const generation = treeLoadGeneration;
+	const read = ++latestFullRead;
+	const initial = vaultStore.getState().tree;
+	const current = () =>
+		read === latestFullRead &&
+		getVaultPath() === path &&
+		generation === treeLoadGeneration;
 	if (!quiet) {
+		latestVisibleRead = read;
 		vaultStore.setState({ treeLoading: true, busy: true });
 	}
 	try {
 		const nodes = await loadVaultTree(path);
-		if (getVaultPath() === path && treeLoadGeneration === generation) {
-			setTree(nodes);
+		if (current()) {
+			// A directory patch landed during the read. Keep it and obtain a
+			// fresh full snapshot rather than overwriting it with older data.
+			if (vaultStore.getState().tree === initial) setTree(nodes);
+			else scheduleTreeRefresh();
 		}
 	} catch (e) {
-		if (getVaultPath() === path && treeLoadGeneration === generation) {
+		if (current()) {
 			if (quiet) {
 				// best-effort background refresh
 			} else {
@@ -291,10 +304,14 @@ export async function refreshTree(
 			}
 		}
 	} finally {
-		// Only the generation guards the reset: validateRestoredVault may clear
+		// Do not require path equality: validateRestoredVault may clear
 		// vaultPath mid-load (invalid restored path), and a path-based guard
 		// would strand busy:true, freezing the whole welcome page.
-		if (!quiet && treeLoadGeneration === generation) {
+		if (
+			!quiet &&
+			latestVisibleRead === read &&
+			treeLoadGeneration === generation
+		) {
 			vaultStore.setState({ treeLoading: false, busy: false });
 		}
 	}
@@ -307,22 +324,30 @@ export async function refreshTree(
 export async function loadDirChildren(dirPath: string): Promise<void> {
 	const vault = getVaultPath();
 	if (!vault) return;
-	const generation = treeLoadGeneration;
+	const session = currentVaultSession();
+	const initial = vaultStore.getState().tree;
+	const stale = () =>
+		!session.isActive() || vaultStore.getState().tree !== initial;
 	try {
 		const children = await listVaultDirChildren(vault, dirPath);
-		if (getVaultPath() === vault && treeLoadGeneration === generation) {
-			setTree(
-				replaceTreeNodeChildren(vaultStore.getState().tree, dirPath, children),
-			);
-		}
-	} catch (e) {
-		if (getVaultPath() !== vault || treeLoadGeneration !== generation) return;
-		// Path vanished mid-expand (e.g. remote delete): drop the ghost node quietly.
-		if (isPathMissingError(e)) {
-			setTree(removeTreeNode(vaultStore.getState().tree, dirPath));
+		if (!stale()) {
+			setTree(replaceTreeNodeChildren(initial, dirPath, children));
 			return;
 		}
-		notifyError(errorText(e));
+	} catch (e) {
+		if (!stale()) {
+			if (isPathMissingError(e)) setTree(removeTreeNode(initial, dirPath));
+			else notifyError(errorText(e));
+			return;
+		}
+	}
+	// A newer tree can remove the folder or already contain its children.
+	if (
+		session.isActive() &&
+		pendingDirsAmongExpanded(vaultStore.getState().tree, new Set([dirPath]))
+			.length
+	) {
+		await loadDirChildren(dirPath);
 	}
 }
 
@@ -349,7 +374,7 @@ export async function refreshKnownDirectories(
 	const generation = treeLoadGeneration;
 	const initial = vaultStore.getState().tree;
 	let tree = initial;
-	const updates: FileNode[] = [];
+
 	const fallback: string[] = [];
 	for (const abs of absPaths) {
 		const parent = parentPath(abs);
@@ -368,7 +393,7 @@ export async function refreshKnownDirectories(
 				children,
 				childrenPending: false,
 			};
-			updates.push(node);
+
 			tree = upsertTreeChild(tree, parent, node);
 		} catch {
 			// A file create/delete, or a directory that is already gone. The
@@ -377,15 +402,10 @@ export async function refreshKnownDirectories(
 		}
 		if (generation !== treeLoadGeneration || getVaultPath() !== vault) return;
 	}
-	// A concurrent expansion can replace the tree while directory reads await.
-	const current = vaultStore.getState().tree;
-	if (current !== initial) {
-		tree = updates.reduce(
-			(nodes, node) => upsertTreeChild(nodes, parentPath(node.path), node),
-			current,
-		);
-	}
-	if (tree !== current) setTree(tree);
+	// A delayed upsert must not resurrect a directory removed by a newer read.
+	if (vaultStore.getState().tree !== initial)
+		return scheduleTreeRefresh(absPaths);
+	if (tree !== initial) setTree(tree);
 	if (fallback.length > 0) scheduleTreeRefresh(fallback);
 }
 
@@ -421,6 +441,7 @@ export function scheduleTreeRefresh(changedAbsPaths?: string[]): void {
 
 		const refresh = async () => {
 			if (targets) {
+				const initial = vaultStore.getState().tree;
 				const patches = await Promise.all(
 					targets.map(async (dir) => ({
 						dir,
@@ -428,6 +449,8 @@ export function scheduleTreeRefresh(changedAbsPaths?: string[]): void {
 					})),
 				);
 				if (!fresh()) return;
+				if (initial !== vaultStore.getState().tree)
+					return scheduleTreeRefresh(changed);
 				setTree(
 					patches.reduce(
 						(acc, p) => replaceTreeNodeChildren(acc, p.dir, p.children),
@@ -436,19 +459,11 @@ export function scheduleTreeRefresh(changedAbsPaths?: string[]): void {
 				);
 				return;
 			}
-			const nodes = await loadVaultTree(vault);
-			if (fresh()) setTree(nodes);
+			if (fresh()) await refreshTree(vault, { quiet: true });
 		};
 		void refresh().catch(() => {
 			// A target may have vanished mid-refresh: fall back to a full reload.
-			if (!targets) return;
-			void loadVaultTree(vault)
-				.then((nodes) => {
-					if (fresh()) setTree(nodes);
-				})
-				.catch(() => {
-					// best-effort background refresh
-				});
+			if (targets && fresh()) void refreshTree(vault, { quiet: true });
 		});
 	}, delay);
 }

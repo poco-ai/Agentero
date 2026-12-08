@@ -1,3 +1,4 @@
+import { useCatalogChanges } from "@/hooks/use-catalog-changes";
 import { loadCustomProperties } from "@/lib/paper/custom-properties-store";
 /**
  * App bootstrap effects: theme / locale / uiScale application, restored-vault
@@ -41,6 +42,7 @@ import { validateRestoredVault } from "@/lib/vault/actions";
 import { setTree, setTreeLoading } from "@/lib/vault/store";
 
 export function useAppBootstrap(): void {
+	useCatalogChanges();
 	useInstitutionProxyHealth();
 	const { setTheme } = useTheme();
 	// CLI / deep-link: agentero open <path> → vault:open-request

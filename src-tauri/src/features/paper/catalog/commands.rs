@@ -14,9 +14,9 @@ use crate::features::paper::catalog::{probe_paper_caps, CapsCache};
 use crate::features::pdf::marks::activity as reading_activity;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
-use tauri::State;
+use tauri::{AppHandle, Emitter, State};
 
-use super::service;
+use super::{properties, service};
 
 #[derive(Debug, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
@@ -659,6 +659,49 @@ pub async fn paper_repath(args: PaperRepathArgs) -> ApiResult<PaperRepathResult>
     .await
 }
 
+#[derive(Clone, Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub enum CatalogChangeKind {
+    Properties,
+    Sync,
+}
+
+#[derive(Clone, Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct CatalogChangedPayload {
+    vault_id: String,
+    kind: CatalogChangeKind,
+}
+
+pub(crate) fn emit_catalog_changed(app: &AppHandle, vault_id: &str, kind: CatalogChangeKind) {
+    let _ = app.emit(
+        "catalog:changed",
+        CatalogChangedPayload {
+            vault_id: vault_id.to_owned(),
+            kind,
+        },
+    );
+}
+
+// Property writes can commit SQLite before a sidecar or cleanup fails. After
+// attempting the mutation, invalidate other windows even on a partial error.
+async fn mutate_properties<T: Serialize + Send + 'static>(
+    app: AppHandle,
+    vault_path: String,
+    mutate: impl FnOnce(&Path) -> Result<T, AppError> + Send + 'static,
+) -> ApiResult<T> {
+    run_blocking(move || {
+        let vault = try_vault!(&vault_path);
+        let result = mutate(&vault);
+        emit_catalog_changed(&app, &vault_path, CatalogChangeKind::Properties);
+        match result {
+            Ok(value) => ApiResult::ok(value),
+            Err(error) => map_err(error),
+        }
+    })
+    .await
+}
+
 // Custom Properties Commands
 
 #[derive(Debug, Deserialize, specta::Type)]
@@ -671,10 +714,10 @@ pub struct CatalogListPropertiesArgs {
 #[specta::specta]
 pub async fn catalog_list_properties(
     args: CatalogListPropertiesArgs,
-) -> ApiResult<Vec<crate::features::paper::catalog::properties::CustomProperty>> {
+) -> ApiResult<Vec<properties::CustomProperty>> {
     run_blocking(move || {
         let vault = try_vault!(&args.vault_path);
-        match crate::features::paper::catalog::properties::list_properties(&vault) {
+        match properties::list_properties(&vault) {
             Ok(v) => ApiResult::ok(v),
             Err(e) => map_err(e),
         }
@@ -691,25 +734,22 @@ pub struct CatalogCreatePropertyArgs {
     #[serde(default)]
     pub property_type: Option<String>,
     #[serde(default)]
-    pub options: Vec<crate::features::paper::catalog::properties::PropertyOption>,
+    pub options: Vec<properties::PropertyOption>,
 }
 
 #[tauri::command]
 #[specta::specta]
 pub async fn catalog_create_property(
+    app: AppHandle,
     args: CatalogCreatePropertyArgs,
-) -> ApiResult<crate::features::paper::catalog::properties::CustomProperty> {
-    run_blocking(move || {
-        let vault = try_vault!(&args.vault_path);
-        match crate::features::paper::catalog::properties::create_property(
-            &vault,
+) -> ApiResult<properties::CustomProperty> {
+    mutate_properties(app, args.vault_path, move |vault| {
+        properties::create_property(
+            vault,
             &args.name,
             args.property_type.as_deref().unwrap_or("select"),
             args.options,
-        ) {
-            Ok(v) => ApiResult::ok(v),
-            Err(e) => map_err(e),
-        }
+        )
     })
     .await
 }
@@ -718,20 +758,17 @@ pub async fn catalog_create_property(
 #[serde(rename_all = "camelCase")]
 pub struct CatalogUpdatePropertyArgs {
     pub vault_path: String,
-    pub property: crate::features::paper::catalog::properties::CustomProperty,
+    pub property: properties::CustomProperty,
 }
 
 #[tauri::command]
 #[specta::specta]
 pub async fn catalog_update_property(
+    app: AppHandle,
     args: CatalogUpdatePropertyArgs,
-) -> ApiResult<crate::features::paper::catalog::properties::CustomProperty> {
-    run_blocking(move || {
-        let vault = try_vault!(&args.vault_path);
-        match crate::features::paper::catalog::properties::update_property(&vault, &args.property) {
-            Ok(v) => ApiResult::ok(v),
-            Err(e) => map_err(e),
-        }
+) -> ApiResult<properties::CustomProperty> {
+    mutate_properties(app, args.vault_path, move |vault| {
+        properties::update_property(vault, &args.property)
     })
     .await
 }
@@ -745,16 +782,12 @@ pub struct CatalogDeletePropertyArgs {
 
 #[tauri::command]
 #[specta::specta]
-pub async fn catalog_delete_property(args: CatalogDeletePropertyArgs) -> ApiResult<()> {
-    run_blocking(move || {
-        let vault = try_vault!(&args.vault_path);
-        match crate::features::paper::catalog::properties::delete_property(
-            &vault,
-            &args.property_id,
-        ) {
-            Ok(()) => ApiResult::ok(()),
-            Err(e) => map_err(e),
-        }
+pub async fn catalog_delete_property(
+    app: AppHandle,
+    args: CatalogDeletePropertyArgs,
+) -> ApiResult<()> {
+    mutate_properties(app, args.vault_path, move |vault| {
+        properties::delete_property(vault, &args.property_id)
     })
     .await
 }
@@ -772,19 +805,16 @@ pub struct CatalogSetPaperPropertyArgs {
 #[tauri::command]
 #[specta::specta]
 pub async fn catalog_set_paper_property(
+    app: AppHandle,
     args: CatalogSetPaperPropertyArgs,
 ) -> ApiResult<PaperRecord> {
-    run_blocking(move || {
-        let vault = try_vault!(&args.vault_path);
-        match crate::features::paper::catalog::properties::set_paper_property(
-            &vault,
+    mutate_properties(app, args.vault_path, move |vault| {
+        properties::set_paper_property(
+            vault,
             &args.paper_path,
             &args.property_id,
             args.option_id.as_deref(),
-        ) {
-            Ok(v) => ApiResult::ok(v),
-            Err(e) => map_err(e),
-        }
+        )
     })
     .await
 }
@@ -802,30 +832,25 @@ pub struct CatalogCreateOptionAndSetArgs {
 #[derive(Debug, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct CatalogCreateOptionAndSetResult {
-    pub property: crate::features::paper::catalog::properties::CustomProperty,
+    pub property: properties::CustomProperty,
     pub paper: PaperRecord,
 }
 
 #[tauri::command]
 #[specta::specta]
 pub async fn catalog_create_option_and_set(
+    app: AppHandle,
     args: CatalogCreateOptionAndSetArgs,
 ) -> ApiResult<CatalogCreateOptionAndSetResult> {
-    run_blocking(move || {
-        let vault = try_vault!(&args.vault_path);
-        match crate::features::paper::catalog::properties::create_option_and_set(
-            &vault,
+    mutate_properties(app, args.vault_path, move |vault| {
+        properties::create_option_and_set(
+            vault,
             &args.paper_path,
             &args.property_id,
             &args.option_name,
             args.option_color.as_deref(),
-        ) {
-            Ok((prop, paper)) => ApiResult::ok(CatalogCreateOptionAndSetResult {
-                property: prop,
-                paper,
-            }),
-            Err(e) => map_err(e),
-        }
+        )
+        .map(|(property, paper)| CatalogCreateOptionAndSetResult { property, paper })
     })
     .await
 }
@@ -841,18 +866,11 @@ pub struct CatalogDeletePropertyOptionArgs {
 #[tauri::command]
 #[specta::specta]
 pub async fn catalog_delete_property_option(
+    app: AppHandle,
     args: CatalogDeletePropertyOptionArgs,
-) -> ApiResult<crate::features::paper::catalog::properties::CustomProperty> {
-    run_blocking(move || {
-        let vault = try_vault!(&args.vault_path);
-        match crate::features::paper::catalog::properties::delete_property_option(
-            &vault,
-            &args.property_id,
-            &args.option_id,
-        ) {
-            Ok(v) => ApiResult::ok(v),
-            Err(e) => map_err(e),
-        }
+) -> ApiResult<properties::CustomProperty> {
+    mutate_properties(app, args.vault_path, move |vault| {
+        properties::delete_property_option(vault, &args.property_id, &args.option_id)
     })
     .await
 }

@@ -8,6 +8,7 @@ use super::local;
 use super::snapshot;
 use super::SyncService;
 use crate::core::error::{map_err, ApiResult, AppError};
+use crate::features::paper::catalog::commands::{emit_catalog_changed, CatalogChangeKind};
 use agentero_core::features::sync::lock::SyncLock;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
@@ -300,6 +301,24 @@ pub async fn sync_scope_sizes(
     })
 }
 
+// A pass can repair an interrupted catalog rebuild during its initial scan,
+// even when there is nothing new to download. A partial apply leaves a marker.
+fn catalog_changed(
+    dir: &std::path::Path,
+    recovering: bool,
+    result: &Result<SyncOutcome, AppError>,
+) -> bool {
+    recovering
+        || match result {
+            Ok(outcome) => {
+                outcome.downloaded != 0
+                    || outcome.deleted_local != 0
+                    || !outcome.conflict_copies.is_empty()
+            }
+            Err(_) => local::catalog_refresh_pending(dir),
+        }
+}
+
 /// One full sync pass shared by the `sync_now` command and the auto-sync
 /// scheduler (scan → merge → publish → apply).
 pub async fn perform_sync(
@@ -352,10 +371,15 @@ pub async fn perform_sync(
             },
         );
     };
+    let recovering = local::catalog_refresh_pending(&dir);
     let result = engine::sync_all_locked(&lock, &binding, &progress, Some(&mirror_watch)).await;
+    let changed = catalog_changed(&dir, recovering, &result);
     drop(lock);
     // Terminal event consumers immediately re-read status; release first.
     drop(lease);
+    if changed {
+        emit_catalog_changed(app, vault_key, CatalogChangeKind::Sync);
+    }
     match result {
         Ok(outcome) => {
             emit_state(app, vault_key, "idle", None, None);
@@ -469,11 +493,16 @@ pub async fn sync_overwrite(
                 },
             );
         };
+        let recovering = local::catalog_refresh_pending(&dir);
         let result =
             engine::overwrite_locked(&lock, &binding.primary, args.direction, &progress).await;
+        let changed = catalog_changed(&dir, recovering, &result);
         drop(lock);
         // Terminal event consumers immediately re-read status; release first.
         drop(lease);
+        if changed {
+            emit_catalog_changed(&app, &vault_key, CatalogChangeKind::Sync);
+        }
         match &result {
             Ok(_) => emit_state(&app, &vault_key, "idle", None, None),
             Err(e) => emit_state(

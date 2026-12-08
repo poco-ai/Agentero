@@ -26,6 +26,7 @@ vi.mock("@/lib/paper/library-store", () => ({
 }));
 vi.mock("@/lib/vault/store", () => ({
 	getVaultPath: vi.fn(() => "/vault"),
+	currentVaultSession: () => ({ signal: undefined, onDispose: vi.fn() }),
 	scheduleTreeRefresh: vi.fn(),
 	refreshKnownDirectories: vi.fn(async () => undefined),
 	removeTreePaths: vi.fn(),

@@ -1198,7 +1198,7 @@ fn same_content(a: &BTreeMap<String, FileEntry>, b: &BTreeMap<String, FileEntry>
 
 /// Downloaded sidecars / deleted paper folders must be reflected in catalog.
 pub(super) fn refresh_catalog_if_needed(vault: &Path) -> Result<(), AppError> {
-    let marker = local::sync_dir(vault).join("catalog.dirty");
+    let marker = local::catalog_dirty_marker(vault);
     if marker.try_exists()? {
         crate::features::paper::catalog::papers::rebuild_from_disk(vault)?;
         crate::features::paper::catalog::papers::prune_missing(vault)?;

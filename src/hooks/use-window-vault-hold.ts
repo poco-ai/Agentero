@@ -10,6 +10,7 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef } from "react";
+import { useCatalogChanges } from "@/hooks/use-catalog-changes";
 import { commands } from "@/lib/core/bindings";
 import { errorText } from "@/lib/core/error";
 import { callApi } from "@/lib/core/ipc";
@@ -70,6 +71,7 @@ export type WindowVaultHold = {
 };
 
 export function useWindowVaultHold(): WindowVaultHold {
+	useCatalogChanges();
 	const heldRef = useRef<string | null>(null);
 	const epochRef = useRef(0);
 	const queueRef = useRef(Promise.resolve());

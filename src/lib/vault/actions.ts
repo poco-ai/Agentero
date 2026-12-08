@@ -312,18 +312,19 @@ export async function newWindow(): Promise<void> {
 	}
 }
 
-/** Full refresh: tree, wiki index, library rows. */
+/** Manual refresh and structural mutations share the same ordered reads. */
+async function refreshVaultContents(path: string) {
+	const session = currentVaultSession();
+	if (path !== session.vaultPath) return;
+	await refreshTree(path);
+	if (!session.isActive()) return;
+	if (!isRemoteVaultHandle(path)) await rebuildWikiAndNotify(path);
+	if (session.isActive()) await refreshLibrary();
+}
+
 export function refreshAll(): void {
-	const vaultPath = getVaultPath();
-	if (!vaultPath) return;
-	void (async () => {
-		await refreshTree(vaultPath);
-		// Wiki rebuild needs local fs semantics; a remote handle always fails.
-		if (!isRemoteVaultHandle(vaultPath)) {
-			await rebuildWikiAndNotify(vaultPath);
-		}
-		await refreshLibrary();
-	})();
+	const path = getVaultPath();
+	if (path) void refreshVaultContents(path);
 }
 
 /**
@@ -560,11 +561,7 @@ export async function trashPathsAndNotify(absPaths: string[]): Promise<void> {
 		) {
 			setTreeSelectedPath(null);
 		}
-		await refreshTree(vaultPath);
-		if (!isRemoteVaultHandle(vaultPath)) {
-			await rebuildWikiAndNotify(vaultPath);
-		}
-		await refreshLibrary();
+		await refreshVaultContents(vaultPath);
 	} catch (e) {
 		notifyError(
 			e instanceof Error ? e.message : i18n.t("sidebar:fileTree.deleteFailed"),
@@ -589,12 +586,7 @@ export async function handleTrashChanged(): Promise<void> {
 	const vaultPath = getVaultPath();
 	if (!vaultPath) return;
 	setTreeSelectedPath(null);
-	await refreshTree(vaultPath);
-	// Wiki rebuild needs local fs semantics; a remote handle always fails.
-	if (!isRemoteVaultHandle(vaultPath)) {
-		await rebuildWikiAndNotify(vaultPath);
-	}
-	await refreshLibrary();
+	await refreshVaultContents(vaultPath);
 }
 
 /** Empty recycle bin from the trash node context menu (confirm + purge). */

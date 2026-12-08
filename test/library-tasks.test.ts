@@ -128,7 +128,8 @@ const deps = vi.hoisted(() => ({
 	resolveIdentifierMetadata: vi.fn(),
 	updatePaperMeta: vi.fn(async () => ({})),
 	refreshLibrary: vi.fn(async () => undefined),
-	scheduleLibraryRefresh: vi.fn(),
+	noteCommittedLibraryList: vi.fn(),
+	flushCommittedLibraryList: vi.fn(async () => undefined),
 	scheduleSilentCitationBackfillAllMissing: vi.fn(),
 	setCitingScanDraft: vi.fn(),
 	currentLookupParentDir: vi.fn(() => "papers"),
@@ -154,9 +155,13 @@ vi.mock("@/lib/paper/citation-backfill", () => ({
 		deps.scheduleSilentCitationBackfillAllMissing,
 }));
 
+vi.mock("@/lib/lifecycle/refresh-wave", () => ({
+	noteCommittedLibraryList: deps.noteCommittedLibraryList,
+	flushCommittedLibraryList: deps.flushCommittedLibraryList,
+}));
 vi.mock("@/lib/paper/library-store", () => ({
 	refreshLibrary: deps.refreshLibrary,
-	scheduleLibraryRefresh: deps.scheduleLibraryRefresh,
+
 	setCitingScanDraft: deps.setCitingScanDraft,
 }));
 
@@ -327,7 +332,9 @@ describe("library task executors", () => {
 		const last = reports.at(-1);
 		expect(last?.state).toBe("failed");
 		expect(String(last?.error)).toContain("1 failed");
-		expect(deps.refreshLibrary).toHaveBeenCalled();
+		expect(deps.flushCommittedLibraryList).toHaveBeenCalledWith(
+			mocks.vaultPath,
+		);
 	});
 
 	it("refreshes citation counts in batch when metadataRefresh runs in citations mode", async () => {
@@ -355,8 +362,10 @@ describe("library task executors", () => {
 			["papers/a", "papers/b"],
 			{ onlyMissing: false },
 		);
-		expect(deps.scheduleLibraryRefresh).toHaveBeenCalled();
-		expect(deps.refreshLibrary).toHaveBeenCalled();
+		expect(deps.noteCommittedLibraryList).toHaveBeenCalled();
+		expect(deps.flushCommittedLibraryList).toHaveBeenCalledWith(
+			mocks.vaultPath,
+		);
 		const reports = reportCalls("job-citations-1");
 		expect(reports[0]?.progress).toBe(0);
 		expect(reports.at(-1)).toEqual({

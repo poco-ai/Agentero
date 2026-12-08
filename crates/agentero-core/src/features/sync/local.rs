@@ -273,10 +273,18 @@ pub(super) fn clear_staged(vault: &Path) -> Result<(), AppError> {
     Ok(())
 }
 
+pub(super) fn catalog_dirty_marker(vault: &Path) -> PathBuf {
+    sync_dir(vault).join("catalog.dirty")
+}
+
+pub fn catalog_refresh_pending(vault: &Path) -> bool {
+    catalog_dirty_marker(vault).exists()
+}
+
 pub(super) fn mark_catalog_dirty(vault: &Path) -> Result<(), AppError> {
     let dir = sync_dir(vault);
     fs::create_dir_all(&dir)?;
-    fs::write(dir.join("catalog.dirty"), [])?;
+    fs::write(catalog_dirty_marker(vault), [])?;
     Ok(())
 }
 

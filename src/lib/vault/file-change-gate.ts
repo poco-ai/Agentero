@@ -7,6 +7,7 @@
  */
 
 import { events } from "@/lib/core/bindings";
+import { logger } from "@/lib/core/logger";
 import { listenEventSafe } from "@/lib/core/tauri-events";
 import type { VaultFileChangedPayload } from "@/lib/vault/fs-watch";
 import {
@@ -24,14 +25,11 @@ export type VaultFileChangedHandler = (
  */
 export function listenVaultFileChangedGated(
 	handler: VaultFileChangedHandler,
+	accept?: (payload: VaultFileChangedPayload) => boolean,
 ): () => void {
 	const buffer: VaultFileChangedPayload[] = [];
 	let flushing = false;
 	let disposed = false;
-
-	const deliver = async (payload: VaultFileChangedPayload) => {
-		await handler(payload);
-	};
 
 	const flush = () => {
 		if (disposed || flushing) return;
@@ -42,7 +40,13 @@ export function listenVaultFileChangedGated(
 				while (!disposed && buffer.length > 0 && isShellActive()) {
 					const next = buffer.shift();
 					if (!next) break;
-					await deliver(next);
+					try {
+						await handler(next);
+					} catch (error) {
+						logger.warn("Vault change handler failed", {
+							error: String(error),
+						});
+					}
 				}
 			} finally {
 				flushing = false;
@@ -52,13 +56,13 @@ export function listenVaultFileChangedGated(
 	};
 
 	const unlisten = listenEventSafe(events.vaultFileChanged, (payload) => {
-		if (disposed) return;
-		if (!isShellActive() || buffer.length > 0 || flushing) {
-			buffer.push(payload);
-			if (isShellActive()) flush();
-			return;
-		}
-		void deliver(payload);
+		// Evaluate transaction echoes at arrival. A preceding rename may
+		// establish or expire a suppression window while this item is queued.
+		if (disposed || (accept && !accept(payload))) return;
+		// Foreground deliveries share the same FIFO. In particular, B → C
+		// cannot repath the catalog until A → B has finished remapping tabs.
+		buffer.push(payload);
+		flush();
 	});
 
 	const unsubActivity = subscribeShellActivity((active) => {

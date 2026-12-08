@@ -376,7 +376,7 @@ export default function App() {
 		shouldIgnoreEvent: shouldIgnoreInternalRenameEvent,
 		onExternalRename: (rename, payload) => {
 			if (renameMayAffectWikiTargets(payload.paths)) {
-				void handleExternalRename(rename);
+				return handleExternalRename(rename);
 			}
 		},
 		onUnverifiedRename: (payload) => {

@@ -16,12 +16,18 @@ import {
 	invalidateCatalogRefresh,
 	refreshCatalog,
 } from "@/lib/paper/catalog-refresh";
-import { libraryStore, setLibraryPapers } from "@/lib/paper/library-store";
+import { loadCustomProperties } from "@/lib/paper/custom-properties-store";
+import {
+	libraryStore,
+	refreshLibrary,
+	setLibraryPapers,
+} from "@/lib/paper/library-store";
 import type { PaperLibraryRow } from "@/lib/paper/types";
 import { normalizePathKey } from "@/lib/vault/path";
 import { isRemoteVaultHandle } from "@/lib/vault/remote/remote-vault";
 import { watchRefreshDelayMs } from "@/lib/vault/shell-activity";
 import {
+	currentVaultSession,
 	getVaultPath,
 	refreshKnownDirectories,
 	removeTreePaths,
@@ -33,6 +39,8 @@ import { notifyWikiEmbedTargets } from "@/lib/wiki/embed-refresh";
 const WAVE_KINDS = new Set(["import", "recognizeMetadata"]);
 
 type Bucket = {
+	properties: boolean;
+	completed?: Array<() => void>;
 	list: boolean;
 	committed: Set<string>;
 	ensurePaths: Set<string>;
@@ -43,6 +51,7 @@ type Bucket = {
 
 function emptyBucket(): Bucket {
 	return {
+		properties: false,
 		list: false,
 		committed: new Set(),
 		ensurePaths: new Set(),
@@ -73,6 +82,7 @@ function hasWork(bucket: Bucket): boolean {
 
 const wave = emptyQueue();
 const external = emptyQueue();
+let boundSession: AbortSignal | undefined;
 let releaseHold: (() => void) | undefined;
 let bumpWikiRevision: (() => void) | null = null;
 
@@ -160,6 +170,11 @@ function held(): boolean {
 }
 
 function schedule(queue: RefreshQueue): void {
+	const session = currentVaultSession();
+	if (boundSession !== session.signal) {
+		boundSession = session.signal;
+		session.onDispose(clearRefreshWave);
+	}
 	if (queue.timer) clearTimeout(queue.timer);
 	queue.timer = null;
 	if (held() || queue.running) return;
@@ -224,6 +239,31 @@ export function noteCommittedLibraryList(): void {
 	schedule(wave);
 }
 
+/** The Host committed a catalog change that the filesystem watcher cannot see. */
+export function noteCatalogChange(): void {
+	wave.pending.properties = true;
+	noteCommittedLibraryList();
+}
+
+/** Join just the pending batch, never all future work. A foreground job
+ * must not wait for a held import (which may itself depend on this job). */
+export async function flushCommittedLibraryList(vault: string): Promise<void> {
+	if (vault !== getVaultPath()) return;
+	if (isRemoteVaultHandle(vault) || waveActive()) return refreshLibrary();
+	noteCommittedLibraryList();
+	const batch = wave.pending;
+	const done = new Promise<void>((resolve) => {
+		batch.completed ??= [];
+		batch.completed.push(resolve);
+	});
+	if (!wave.running) {
+		if (wave.timer) clearTimeout(wave.timer);
+		wave.timer = null;
+		void flush(wave);
+	}
+	await done;
+}
+
 /**
  * Wiki path from the watcher. Files this wave just wrote stay on the wave;
  * everything else debounces on its own.
@@ -261,12 +301,18 @@ export function noteExternalLibraryPaths(paths: string[]): void {
 	schedule(external);
 }
 
+function completeBatch(callbacks?: Array<() => void>) {
+	for (const resolve of callbacks ?? []) resolve();
+}
+
 export function clearRefreshWave(): void {
 	releaseHold?.();
 	releaseHold = undefined;
 	invalidateCatalogRefresh();
 	for (const queue of [wave, external]) {
 		if (queue.timer) clearTimeout(queue.timer);
+		completeBatch(queue.pending.completed);
+		completeBatch(queue.running?.completed);
 		Object.assign(queue, emptyQueue());
 	}
 }
@@ -276,10 +322,12 @@ async function flush(queue: RefreshQueue): Promise<void> {
 	const vault = getVaultPath();
 	const bucket = queue.pending;
 	queue.pending = emptyBucket();
-	if (!vault || !isTauri() || isRemoteVaultHandle(vault)) return;
+	if (!vault || !isTauri() || isRemoteVaultHandle(vault))
+		return completeBatch(bucket.completed);
 	queue.running = bucket;
 	const active = () => queue.running === bucket && getVaultPath() === vault;
 	try {
+		if (bucket.properties) void loadCustomProperties(vault);
 		if (bucket.treeRemove.size) removeTreePaths([...bucket.treeRemove]);
 		if (bucket.treePaths.size)
 			await refreshKnownDirectories([...bucket.treePaths]);
@@ -311,9 +359,17 @@ async function flush(queue: RefreshQueue): Promise<void> {
 		}
 		if (active()) notifyWikiEmbedTargets(wikiPaths);
 	} finally {
+		completeBatch(bucket.completed);
 		if (queue.running === bucket) {
 			queue.running = null;
-			if (hasWork(queue.pending)) schedule(queue);
+			if (queue.pending.completed && waveActive()) {
+				// A new import started while the previous list was in flight.
+				const complete = queue.pending.completed;
+				queue.pending.completed = undefined;
+				void refreshLibrary().finally(() => completeBatch(complete));
+			}
+			if (queue.pending.completed) void flush(queue);
+			else if (hasWork(queue.pending)) schedule(queue);
 		}
 	}
 }
