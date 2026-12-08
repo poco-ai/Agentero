@@ -35,7 +35,7 @@ pub fn parse(input: &str) -> Vec<BibEntry> {
         let closer = if bytes[i] == b'{' { b'}' } else { b')' };
         i += 1;
         if kind == "comment" || kind == "preamble" || kind == "string" {
-            i = skip_balanced(bytes, i, closer);
+            i = (balanced_end(input, i, closer.into()) + 1).min(bytes.len());
             continue;
         }
         // Entry key up to first comma.
@@ -93,25 +93,31 @@ fn parse_value(input: &str, bytes: &[u8], mut i: usize, closer: u8) -> (String, 
         match bytes[i] {
             b'{' => {
                 let start = i + 1;
-                let end = skip_balanced(bytes, start, b'}');
-                parts.push(input[start..end.saturating_sub(1)].to_string());
-                i = end;
+                let end = balanced_end(input, start, '}');
+                parts.push(input[start..end].to_string());
+                i = (end + 1).min(bytes.len());
             }
             b'"' => {
                 let start = i + 1;
                 let mut depth = 0usize;
-                let mut j = start;
-                while j < bytes.len() {
-                    match bytes[j] {
-                        b'{' => depth += 1,
-                        b'}' => depth = depth.saturating_sub(1),
-                        b'"' if depth == 0 => break,
+                let mut chars = input[start..].char_indices();
+                let mut end = input.len();
+                while let Some((offset, ch)) = chars.next() {
+                    match ch {
+                        '\\' => {
+                            chars.next();
+                        }
+                        '{' => depth += 1,
+                        '}' => depth = depth.saturating_sub(1),
+                        '"' if depth == 0 => {
+                            end = start + offset;
+                            break;
+                        }
                         _ => {}
                     }
-                    j += 1;
                 }
-                parts.push(input[start..j].to_string());
-                i = (j + 1).min(bytes.len());
+                parts.push(input[start..end].to_string());
+                i = (end + 1).min(bytes.len());
             }
             _ => {
                 let start = i;
@@ -119,7 +125,8 @@ fn parse_value(input: &str, bytes: &[u8], mut i: usize, closer: u8) -> (String, 
                     && bytes[i] != b','
                     && bytes[i] != closer
                     && bytes[i] != b'#'
-                    && !(bytes[i] as char).is_whitespace()
+                    // Only ASCII whitespace can delimit a value in this byte scan.
+                    && !matches!(bytes[i], b'\t'..=b'\r' | b' ')
                 {
                     i += 1;
                 }
@@ -138,28 +145,25 @@ fn parse_value(input: &str, bytes: &[u8], mut i: usize, closer: u8) -> (String, 
     (latex::strip_tex(&parts.join("")), i)
 }
 
-/// Skip past a balanced `{…}` / `(…)` group; `i` starts just after the opener.
-/// Returns the index just after the matching closer.
-fn skip_balanced(bytes: &[u8], mut i: usize, closer: u8) -> usize {
-    let opener = if closer == b'}' { b'{' } else { b'(' };
+/// Find the content end of a balanced `{…}` / `(…)` group.
+/// `start` follows the opener; an unclosed group ends at EOF.
+fn balanced_end(input: &str, start: usize, closer: char) -> usize {
+    let opener = if closer == '}' { '{' } else { '(' };
     let mut depth = 1usize;
-    while i < bytes.len() {
-        let b = bytes[i];
-        if b == b'\\' {
-            i += 2;
-            continue;
-        }
-        if b == opener {
+    let mut chars = input[start..].char_indices();
+    while let Some((offset, ch)) = chars.next() {
+        if ch == '\\' {
+            chars.next();
+        } else if ch == opener {
             depth += 1;
-        } else if b == closer {
+        } else if ch == closer {
             depth -= 1;
             if depth == 0 {
-                return i + 1;
+                return start + offset;
             }
         }
-        i += 1;
     }
-    i
+    input.len()
 }
 
 /// Split a BibTeX author field on `and`, normalizing "Last, First" → "First Last".
