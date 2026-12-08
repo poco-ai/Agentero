@@ -125,6 +125,7 @@ pub fn run() {
             .plugin(account::plugin())
             .plugin(tauri_plugin_updater::Builder::new().build())
             .plugin(tauri_plugin_process::init())
+            .plugin(tauri_plugin_notification::init())
             // Main window and singleton settings/feature windows remember size
             // and position; `doc-*`, `agentero-*`, and auth/verification
             // windows keep their own defaults.

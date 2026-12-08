@@ -231,6 +231,11 @@ pub struct AppSettings {
     /// Subtle in-app sound cues (agent attention / turn done / failure).
     #[serde(default = "default_true")]
     pub sound_enabled: bool,
+    /// OS notifications for background work that finishes while the window is
+    /// unfocused. Off by default; the frontend asks the OS for permission when
+    /// the user enables it.
+    #[serde(default)]
+    pub system_notifications_enabled: bool,
     /// PDF page layout: `none` (single page) | `odd` | `even` (two-page spread).
     #[serde(default = "default_pdf_spread_mode")]
     pub pdf_spread_mode: String,
@@ -674,6 +679,7 @@ impl Default for AppSettings {
             vim_mode: false,
             hint_mode_enabled: true,
             sound_enabled: true,
+            system_notifications_enabled: false,
             pdf_spread_mode: default_pdf_spread_mode(),
             pdf_translate_tab: default_pdf_translate_tab(),
             pdf_sentence_hover: true,

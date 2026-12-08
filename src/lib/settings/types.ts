@@ -268,6 +268,12 @@ export type AppSettings = {
 	/** Subtle in-app sound cues for agent attention / turn done / failure. */
 	soundEnabled: boolean;
 	/**
+	 * OS notifications when background work (jobs, agent turns, updates)
+	 * finishes while the window is unfocused. Off by default: enabling it is
+	 * what grants the OS permission.
+	 */
+	systemNotificationsEnabled: boolean;
+	/**
 	 * PDF reader page layout: `none` (default) = one page per row, `odd`/`even`
 	 * = two-page spreads (paired from page 1 / after a standalone cover).
 	 */

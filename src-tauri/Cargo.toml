@@ -37,6 +37,7 @@ desktop = [
   "dep:tauri-plugin-opener",
   "dep:tauri-plugin-updater",
   "dep:tauri-plugin-process",
+  "dep:tauri-plugin-notification",
   "dep:tauri-plugin-single-instance",
   "dep:tauri-plugin-window-state",
 	"dep:tauri-plugin-better-auth",
@@ -147,6 +148,7 @@ tauri-plugin-better-auth = { version = "=0.1.2", optional = true }
 rtex-core = { git = "https://github.com/HenryXiaoYang/realtime-tex", tag = "v0.0.9", optional = true }
 tauri-plugin-updater = { version = "2.14.1", optional = true }
 tauri-plugin-process = { version = "2", optional = true }
+tauri-plugin-notification = { version = "2.8.1", optional = true }
 tauri-plugin-single-instance = { version = "2", features = ["deep-link"], optional = true }
 tauri-plugin-window-state = { version = "2", optional = true }
 # Blocking client: telemetry flush happens in the synchronous RunEvent::Exit callback.

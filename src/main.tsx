@@ -30,6 +30,7 @@ import {
 } from "@/lib/settings";
 import { initSettingsStore } from "@/lib/settings/react-store";
 import { applyNativeWindowTheme } from "@/lib/shell/native-window-theme";
+import { notifySystem } from "@/lib/system/notifications";
 import { applyUiTheme } from "@/lib/ui/theme";
 import { checkForUpdate, installAvailableUpdate } from "@/lib/update";
 import { getVaultPath, initVaultStore } from "@/lib/vault/store";
@@ -336,6 +337,11 @@ async function checkForStartupUpdate(): Promise<void> {
 				},
 			},
 		);
+		void notifySystem({
+			title: i18n.t("settings:about.update.toastTitle", { version }),
+			body: i18n.t("settings:about.update.toastDescription"),
+			key: `update:${version}`,
+		});
 	} catch (error) {
 		logger.warn("op end updater_startup_check ok=false", {
 			error: errorText(error),

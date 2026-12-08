@@ -50,7 +50,8 @@ import {
 	waitForTerminal,
 } from "@/lib/core/job-store";
 import { logger } from "@/lib/core/logger";
-
+import { listenEventSafe } from "@/lib/core/tauri-events";
+import { notifySystem } from "@/lib/system/notifications";
 import { enqueueLatexBuild, type LatexBuildOptions } from "@/lib/tex/host";
 
 export { isTerminalJobState } from "@/lib/core/job-store";
@@ -121,6 +122,37 @@ function getSemaphore(kind: LocalActivityKind, concurrency: number): Semaphore {
 	return sem;
 }
 
+/**
+ * Local activities worth an OS notification when the window is unfocused.
+ * `agentWarm` is an internal warm-up and `cookieImport` is over in a second.
+ */
+const NOTIFIABLE_LOCAL_KINDS: ReadonlySet<LocalActivityKind> = new Set([
+	"paperRead",
+	"zoteroMigrate",
+	"layoutRun",
+	"nodeInstall",
+]);
+
+function notifyLocalActivity(
+	id: string,
+	input: LocalActivityInput,
+	outcome: "completed" | "failed",
+	error?: string,
+): void {
+	if (!NOTIFIABLE_LOCAL_KINDS.has(input.kind)) return;
+	const status =
+		outcome === "completed"
+			? i18n.t("app:notifications.done")
+			: error?.trim()
+				? i18n.t("app:notifications.failedWith", { error: error.trim() })
+				: i18n.t("app:notifications.failed");
+	void notifySystem({
+		title: input.title,
+		body: [input.detail, status].filter(Boolean).join(" · "),
+		key: `local:${id}:${outcome}`,
+	});
+}
+
 function isActivityCancelled(id: string, signal: AbortSignal): boolean {
 	return (
 		signal.aborted ||
@@ -179,6 +211,7 @@ export async function runLocalActivity<T>(
 		});
 		throwIfCancelled();
 		completeBackgroundTask(id);
+		notifyLocalActivity(id, input, "completed");
 		return result;
 	} catch (e) {
 		if (
@@ -195,6 +228,7 @@ export async function runLocalActivity<T>(
 		}
 		const msg = errorText(e);
 		failBackgroundTask(id, msg);
+		notifyLocalActivity(id, input, "failed", msg);
 		throw e;
 	} finally {
 		if (acquired) {

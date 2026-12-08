@@ -141,6 +141,11 @@
 			"clearDomain": "清除 {{domain}} 的 Cookie",
 			"clearDomainDescription": "仅删除归属于 {{domain}} 的 Cookie 及其本机保存副本，不清除父域名、兄弟域名的独立 Cookie。该域名的 Cookie 可能也供其子域名使用。"
 		},
+		"systemNotifications": {
+			"label": "系统通知",
+			"description": "当后台任务或 Agent 回复完成时，如果 Agentero 不在前台，就发送系统通知。",
+			"denied": "未获得系统通知权限。"
+		},
 		"sections": {
 			"papers": "论文库",
 			"system": "系统",

@@ -12,7 +12,11 @@ const CATALOG = {
 	general: [
 		{
 			group: "general.sections.system",
-			labels: ["general.terminalApp.label", "general.finder.label"],
+			labels: [
+				"general.terminalApp.label",
+				"general.finder.label",
+				"general.systemNotifications.label",
+			],
 		},
 		{
 			group: "general.sections.papers",

@@ -484,6 +484,10 @@ function normalizePartial(
 	if (typeof parsed.soundEnabled !== "boolean") {
 		merged.soundEnabled = DEFAULT_SETTINGS.soundEnabled;
 	}
+	if (typeof parsed.systemNotificationsEnabled !== "boolean") {
+		merged.systemNotificationsEnabled =
+			DEFAULT_SETTINGS.systemNotificationsEnabled;
+	}
 	if (!isPdfSpreadMode(merged.pdfSpreadMode)) {
 		merged.pdfSpreadMode = DEFAULT_SETTINGS.pdfSpreadMode;
 	}

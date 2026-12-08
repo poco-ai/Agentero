@@ -189,6 +189,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
 	vimMode: false,
 	hintModeEnabled: true,
 	soundEnabled: true,
+	systemNotificationsEnabled: false,
 	pdfSpreadMode: "none",
 	pdfTranslateTab: "hover",
 	pdfSentenceHover: true,

@@ -418,6 +418,16 @@
 		"connectorComplete": "Connector 附件已就绪",
 		"connectorFailed": "保存 Connector 附件失败"
 	},
+	"notifications": {
+		"done": "已完成",
+		"failed": "失败",
+		"failedWith": "失败：{{error}}",
+		"connectorTitle": "Connector 附件",
+		"libraryIoTitle": "文献库导入/导出",
+		"agentDoneTitle": "Agent 已完成",
+		"agentFailedTitle": "Agent 运行失败",
+		"agentAttentionTitle": "Agent 需要你的确认"
+	},
 	"reminders": {
 		"dismiss": "不再提醒",
 		"layoutLocalModel": {

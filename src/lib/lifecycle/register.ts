@@ -18,6 +18,7 @@ import { perfActive, perfFollow } from "@/lib/core/perf";
 import { isTauri } from "@/lib/core/tauri";
 import { lifecycle } from "@/lib/lifecycle";
 import { jobTerminalCue } from "@/lib/lifecycle/job-cues";
+import { notifyJobTerminal } from "@/lib/lifecycle/job-notifications";
 import {
 	noteCommittedLibraryList,
 	noteCommittedPaths,
@@ -90,14 +91,17 @@ export function registerLifecycleHandlers(): () => void {
 	const offs = [
 		// Full-document layout translation runs for minutes with the user
 		// elsewhere, so its terminal state gets an audio cue. Other job kinds
-		// stay visual: they are frequent and usually already on screen.
-		lifecycle.on("job:completed", ({ kind }) => {
-			const cue = jobTerminalCue("completed", kind);
+		// stay visual: they are frequent and usually already on screen. The OS
+		// notification is separately limited to unfocused windows.
+		lifecycle.on("job:completed", (payload) => {
+			const cue = jobTerminalCue("completed", payload.kind);
 			if (cue && ownsJobAudioCues()) playCue(cue);
+			notifyJobTerminal("completed", payload);
 		}),
-		lifecycle.on("job:failed", ({ kind }) => {
-			const cue = jobTerminalCue("failed", kind);
+		lifecycle.on("job:failed", (payload) => {
+			const cue = jobTerminalCue("failed", payload.kind);
 			if (cue && ownsJobAudioCues()) playCue(cue);
+			notifyJobTerminal("failed", payload);
 		}),
 		lifecycle.on("window:closed", ({ kind, view }) => {
 			if (kind === "settings") {

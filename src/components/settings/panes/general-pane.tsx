@@ -48,6 +48,7 @@ import {
 	saveSettingsAsync,
 } from "@/lib/settings";
 import { DEFAULT_NETWORK_PROXY_URL } from "@/lib/settings/defaults";
+import { requestSystemNotificationPermission } from "@/lib/system/notifications";
 import type { ProbeStatus } from "@/lib/ui/probe-status";
 import { notesTemplateSeed } from "@/lib/vault/note-template";
 import { supportsSidebarBrowser } from "@/lib/web-view/sidebar-browser-url";
@@ -642,6 +643,26 @@ export function GeneralPane({
 					onChange={(terminalApp) => patch({ terminalApp })}
 				/>
 				<FinderIntegrationRow />
+				<SettingsRow
+					label={t("general.systemNotifications.label")}
+					description={t("general.systemNotifications.description")}
+					htmlFor="system-notifications-enabled"
+				>
+					<Switch
+						id="system-notifications-enabled"
+						checked={settings.systemNotificationsEnabled}
+						onCheckedChange={(checked) => {
+							if (!checked) {
+								patch({ systemNotificationsEnabled: false });
+								return;
+							}
+							void requestSystemNotificationPermission().then((granted) => {
+								if (granted) patch({ systemNotificationsEnabled: true });
+								else notifyError(t("general.systemNotifications.denied"));
+							});
+						}}
+					/>
+				</SettingsRow>
 			</SettingsGroup>
 			<PrivacySettingsBlock settings={settings} patch={patch} />
 		</>

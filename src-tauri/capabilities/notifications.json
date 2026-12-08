@@ -1,0 +1,8 @@
+{
+	"$schema": "../gen/schemas/desktop-schema.json",
+	"identifier": "notifications",
+	"description": "OS notifications for background work started from any app window",
+	"windows": ["main", "agentero-*", "settings", "feature-*", "doc-*"],
+	"platforms": ["macOS", "windows", "linux"],
+	"permissions": ["notification:default"]
+}

@@ -2219,6 +2219,12 @@ export type AppSettings_Deserialize = {
 	hintModeEnabled?: boolean,
 	/**  Subtle in-app sound cues (agent attention / turn done / failure). */
 	soundEnabled?: boolean,
+	/**
+	 *  OS notifications for background work that finishes while the window is
+	 *  unfocused. Off by default; the frontend asks the OS for permission when
+	 *  the user enables it.
+	 */
+	systemNotificationsEnabled?: boolean,
 	/**  PDF page layout: `none` (single page) | `odd` | `even` (two-page spread). */
 	pdfSpreadMode?: string,
 	/**  In-page translate tab: `hover` (default) | `always` | `hidden`. */
@@ -2403,6 +2409,12 @@ export type AppSettings_Serialize = {
 	hintModeEnabled: boolean,
 	/**  Subtle in-app sound cues (agent attention / turn done / failure). */
 	soundEnabled: boolean,
+	/**
+	 *  OS notifications for background work that finishes while the window is
+	 *  unfocused. Off by default; the frontend asks the OS for permission when
+	 *  the user enables it.
+	 */
+	systemNotificationsEnabled: boolean,
 	/**  PDF page layout: `none` (single page) | `odd` | `even` (two-page spread). */
 	pdfSpreadMode: string,
 	/**  In-page translate tab: `hover` (default) | `always` | `hidden`. */

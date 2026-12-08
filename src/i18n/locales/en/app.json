@@ -424,6 +424,16 @@
 		"connectorComplete": "Connector attachment ready",
 		"connectorFailed": "Failed to save Connector attachment"
 	},
+	"notifications": {
+		"done": "Completed",
+		"failed": "Failed",
+		"failedWith": "Failed: {{error}}",
+		"connectorTitle": "Connector attachment",
+		"libraryIoTitle": "Library import/export",
+		"agentDoneTitle": "Agent finished",
+		"agentFailedTitle": "Agent run failed",
+		"agentAttentionTitle": "Agent needs your input"
+	},
 	"reminders": {
 		"dismiss": "Don't remind me again",
 		"layoutLocalModel": {

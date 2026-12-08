@@ -16,6 +16,7 @@ import type {
 	AgentPanelRefs,
 	AgentPanelT,
 } from "@/components/agent/hooks/use-agent-panel-context";
+import i18n from "@/i18n";
 import {
 	type AgentEffortChoice,
 	type AgentModeChoice,
@@ -93,6 +94,7 @@ import {
 	writePdfAskThread,
 } from "@/lib/pdf/ask";
 import { nextLineId, nextPartId } from "@/lib/pdf-visual/ids";
+import { notifySystem } from "@/lib/system/notifications";
 import { playCue } from "@/lib/ui/sound";
 
 export type UseAgentSessionRuntimeOptions = {
@@ -881,6 +883,11 @@ export function useAgentSessionRuntime({
 				return;
 			}
 			playCue("done");
+			void notifySystem({
+				title: i18n.t("app:notifications.agentDoneTitle"),
+				body: completed?.title,
+				key: `agent:${ev.sessionId}:done`,
+			});
 			thinkParsersRef.current.delete(ev.sessionId);
 			updateSessionLinesOrdered(ev.sessionId, (prev) => {
 				const next = [...prev];
@@ -1009,6 +1016,11 @@ export function useAgentSessionRuntime({
 		(sessionId: string, error: string) => {
 			if (!isChatOwnedSession(sessionId)) return;
 			playCue("error");
+			void notifySystem({
+				title: i18n.t("app:notifications.agentFailedTitle"),
+				body: error,
+				key: `agent:${sessionId}:failed`,
+			});
 			clearPhase(sessionId);
 			pendingPaperRefBySessionRef.current.delete(sessionId);
 			const failedLine: ChatLine = errorChatLine(error);

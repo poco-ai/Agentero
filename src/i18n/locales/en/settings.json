@@ -142,6 +142,11 @@
 			"clearDomain": "Clear cookies for {{domain}}",
 			"clearDomainDescription": "Delete cookies stored for the exact domain {{domain}}, including the saved copy. Parent and sibling domains are not cleared. Cookies belonging to this domain may also be used by its subdomains."
 		},
+		"systemNotifications": {
+			"label": "System notifications",
+			"description": "Alert from the system when background work or an Agent turn finishes while Agentero is in the background.",
+			"denied": "Notification permission was not granted."
+		},
 		"sections": {
 			"papers": "Paper library",
 			"system": "System",
