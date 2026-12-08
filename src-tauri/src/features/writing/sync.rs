@@ -22,6 +22,12 @@ const RULES: &[&str] = &[
     "*.nav",
     "*.out",
     "*.pdf",
+    // Figure/source PDFs are project assets, not compiled manuscripts.
+    "!**/figures/**/*.pdf",
+    "!**/images/**/*.pdf",
+    "!**/img/**/*.pdf",
+    "!**/assets/**/*.pdf",
+    "!**/pictures/**/*.pdf",
     "*.run.xml",
     "*.snm",
     "*.synctex",
@@ -913,7 +919,27 @@ mod tests {
     #[test]
     fn keeps_an_existing_rule() {
         let merged = merge_gitignore("*.pdf\n");
-        assert_eq!(merged.matches("*.pdf").count(), 1);
+        assert_eq!(
+            merged.lines().filter(|line| line.trim() == "*.pdf").count(),
+            1
+        );
+    }
+
+    #[test]
+    fn keeps_pdf_assets_under_image_folders() {
+        let merged = merge_gitignore("");
+        let rules = merged.lines().map(str::trim).collect::<Vec<_>>();
+        let pdf_rule = rules.iter().position(|line| *line == "*.pdf").unwrap();
+        for rule in [
+            "!**/figures/**/*.pdf",
+            "!**/images/**/*.pdf",
+            "!**/img/**/*.pdf",
+            "!**/assets/**/*.pdf",
+            "!**/pictures/**/*.pdf",
+        ] {
+            let position = rules.iter().position(|line| *line == rule).unwrap();
+            assert!(position > pdf_rule, "{rule} must follow *.pdf");
+        }
     }
 
     #[test]
