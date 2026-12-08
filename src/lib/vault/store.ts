@@ -11,6 +11,7 @@ import { notifyError } from "@/lib/core/notify";
 import { toVaultRelative } from "@/lib/core/path";
 import { perfActive, perfWait } from "@/lib/core/perf";
 import { isTauri } from "@/lib/core/tauri";
+import { createDisposableScope } from "@/lib/lifecycle/scope";
 import { collectPaperFoldersFromTree } from "@/lib/paper/detect";
 import {
 	collectDirectoryRelPaths,
@@ -167,23 +168,37 @@ export function getVaultPath(): string | null {
 	return vaultStore.getState().vaultPath;
 }
 
+// Each WebView owns its session and local readers. A path alone cannot
+// distinguish A → B → A. The Host owns shared jobs and the set of holders:
+// main acquires in vault:opened, popouts adopt on open, settings holds none.
+let sessionScope = createDisposableScope();
+
+export function currentVaultSession() {
+	const vaultPath = getVaultPath();
+	const scope = sessionScope;
+	return {
+		vaultPath,
+		generation: treeLoadGeneration,
+		signal: scope.signal,
+		onDispose: scope.onDispose,
+		isActive: () => scope.isActive() && vaultPath === getVaultPath(),
+	};
+}
+
+/** Publish the new identity and its empty tree in one store notification. */
 export function setVaultPath(path: string | null): void {
-	const prev = vaultStore.getState();
-	const derived = deriveGuarded(prev.tree, path, prev);
-	// Same vault, nothing staged, identical lists: skip the notification.
-	if (
-		path === prev.vaultPath &&
-		prev.cutPaths.length === 0 &&
-		derived.vaultMdFiles === prev.vaultMdFiles &&
-		derived.vaultWikiTargetFiles === prev.vaultWikiTargetFiles &&
-		derived.vaultDirPaths === prev.vaultDirPaths &&
-		derived.paperFolders === prev.paperFolders &&
-		derived.vaultPaperPaths === prev.vaultPaperPaths &&
-		derived.vaultPdfPaths === prev.vaultPdfPaths
-	) {
-		return;
-	}
-	vaultStore.setState({ vaultPath: path, cutPaths: [], ...derived });
+	if (path === getVaultPath()) return;
+	sessionScope.dispose();
+	sessionScope = createDisposableScope();
+	bumpTreeGeneration();
+	vaultStore.setState({
+		vaultPath: path,
+		tree: [],
+		treeLoading: !!path,
+		...(path ? {} : { busy: false }),
+		cutPaths: [],
+		...deriveFromTree([], path),
+	});
 }
 
 export function setTree(tree: FileNode[]): void {
@@ -237,7 +252,7 @@ let treeRefreshTimer: ReturnType<typeof setTimeout> | null = null;
 /** Changed paths accumulated for the next debounced (targeted) tree refresh. */
 const treeRefreshPaths = new Set<string>();
 
-export function bumpTreeGeneration(): void {
+function bumpTreeGeneration(): void {
 	treeLoadGeneration += 1;
 	if (treeRefreshTimer) {
 		clearTimeout(treeRefreshTimer);

@@ -82,8 +82,8 @@ import { openInTerminal, revealInFileManager } from "@/lib/vault/reveal";
 import { isFreshWindow } from "@/lib/vault/session";
 import type { TreeCreateKind } from "@/lib/vault/store";
 import {
-	bumpTreeGeneration,
 	clearCutPaths,
+	currentVaultSession,
 	getVaultPath,
 	refreshRecentVaults,
 	refreshTree,
@@ -91,7 +91,6 @@ import {
 	setCutPaths,
 	setRenameDraft,
 	setTree,
-	setTreeLoading,
 	setTreeSelectedPath,
 	setVaultBusy,
 	setVaultPath,
@@ -131,34 +130,54 @@ function resetOpenTabs(): void {
 	for (const panelId of panelIds) dock?.removePanel(panelId);
 }
 
+// Preparation can overlap, but only the newest request can start committing.
+// Once disconnect begins the old remote may be gone, so finish that commit
+// before considering another one. A rejected commit never poisons the queue.
+let latestSwitch = 0;
+let switchQueue = Promise.resolve();
+
 export async function activateVault(path: string): Promise<void> {
-	// Do not vaultHold here. The main window holds from `vault:opened` and
-	// releases that scope once; a second hold would be dropped by that single
-	// release while the window still had the vault open. Popout windows hold
-	// after this returns.
-	// Tear down previous remote session so work catalogs are flushed.
-	const prev = getVaultPath();
-	if (prev && isRemoteVaultHandle(prev) && prev !== path) {
-		const prevId = remoteSessionIdFromHandle(prev);
-		if (prevId) {
-			await remoteDisconnect(prevId);
-		}
-		clearRemoteSessionMeta();
-	}
-	bumpTreeGeneration();
-	setTree([]);
-	setTreeLoading(true);
-	// Flush pending debounced layouts (tree expansion, sidebar dock, dockview)
-	// onto the vault we are leaving before the store swaps.
-	if (prev && prev !== path) {
-		flushPendingLayouts();
-		const live = dockHandle()?.snapshotLayout?.();
-		if (live) saveWorkspaceLayout(currentWindowLabel(), prev, live);
-	}
+	await switchVault(path, ++latestSwitch);
+}
+
+async function switchVault(path: string, ticket: number): Promise<boolean> {
+	const isCurrent = () => ticket === latestSwitch;
+	if (!isCurrent()) return false;
+	const current = getVaultPath();
+	if (current && current.replace(/[\\/]+$/, "") === path.replace(/[\\/]+$/, ""))
+		return true;
 	await preloadWorkspaceLayout(path, {
 		label: currentWindowLabel(),
 		fresh: isFreshWindow(),
+		isCurrent,
 	});
+	const commit = switchQueue.then(async () => {
+		if (!isCurrent()) return false;
+		const prev = getVaultPath();
+		if (prev) {
+			flushPendingLayouts();
+			const live = dockHandle()?.snapshotLayout?.();
+			if (live) saveWorkspaceLayout(currentWindowLabel(), prev, live);
+			const prevId = remoteSessionIdFromHandle(prev);
+			if (prevId) {
+				await remoteDisconnect(prevId);
+				clearRemoteSessionMeta();
+			}
+		}
+		commitVault(path);
+		return true;
+	});
+	switchQueue = commit.then(
+		() => {},
+		() => {},
+	);
+	if (!(await commit)) return false;
+	if (!isRemoteVaultHandle(path)) await rebuildWikiAndNotify(path);
+	return isCurrent();
+}
+
+function commitVault(path: string): void {
+	// The main window holds from vault:opened, popouts after activation.
 	saveVaultPath(path);
 	setVaultPath(path);
 	void import("@/lib/activity").then(({ track }) => {
@@ -178,47 +197,48 @@ export async function activateVault(path: string): Promise<void> {
 	clearVisualDrafts();
 	clearSelections();
 	refreshRecentVaults();
-	// Wiki rebuild needs local fs watcher semantics; remote is best-effort.
-	if (!isRemoteVaultHandle(path)) {
-		await rebuildWikiAndNotify(path);
-	}
 }
 
-export async function openVault(): Promise<void> {
+async function requestVaultOpen(
+	open: (ticket: number) => Promise<void>,
+): Promise<void> {
+	if (!isTauri()) {
+		notifyError(i18n.t("app:errors.openVaultDesktopOnly"));
+		return;
+	}
+	const ticket = ++latestSwitch;
+	setVaultBusy(true);
 	try {
-		if (!isTauri()) {
-			notifyError(i18n.t("app:errors.openVaultDesktopOnly"));
-			return;
-		}
-		setVaultBusy(true);
-		const path = await pickVaultDirectory();
-		if (!path) return;
-		await activateVault(path);
-	} catch (e) {
-		notifyError(errorText(e));
+		await open(ticket);
+	} catch (error) {
+		if (ticket === latestSwitch) notifyError(errorText(error));
 	} finally {
-		setVaultBusy(false);
+		if (ticket === latestSwitch) setVaultBusy(false);
 	}
 }
 
-export async function openRemoteVault(args: {
+export function openVault(): Promise<void> {
+	return requestVaultOpen(async (ticket) => {
+		const path = await pickVaultDirectory();
+		if (path) await switchVault(path, ticket);
+	});
+}
+
+export function openRemoteVault(args: {
 	host: string;
 	user?: string;
 	remotePath: string;
 }): Promise<void> {
-	try {
-		if (!isTauri()) {
-			notifyError(i18n.t("app:errors.openVaultDesktopOnly"));
-			return;
-		}
-		setVaultBusy(true);
+	return requestVaultOpen(async (ticket) => {
 		const info = await remoteConnect(args);
 		try {
-			await activateVault(info.vaultHandle);
-		} catch (error) {
-			await remoteDisconnect(info.sessionId);
-			throw error;
+			await switchVault(info.vaultHandle, ticket);
+		} finally {
+			// A superseded candidate never became this window's connection.
+			if (getVaultPath() !== info.vaultHandle)
+				await remoteDisconnect(info.sessionId);
 		}
+		if (getVaultPath() !== info.vaultHandle) return;
 		saveRemoteSessionMeta(info);
 		rememberRecentRemoteVault({
 			kind: "remote",
@@ -227,38 +247,26 @@ export async function openRemoteVault(args: {
 			remotePath: args.remotePath,
 			label: info.displayName,
 		});
-	} catch (e) {
-		notifyError(
-			e instanceof Error ? e.message : i18n.t("app:vault.remoteConnectFailed"),
-		);
-	} finally {
-		setVaultBusy(false);
-	}
+	});
 }
 
 export async function openRecentVault(path: string): Promise<void> {
 	await openLocalVaultPath(path, { missingAsRecentError: true });
 }
 
-/**
- * Open a local directory as the active Vault (picker, recent, deep link, CLI).
- * Host validates deep-link paths before emit; still re-check existence here.
- */
+/** Open a local directory (recent, deep link, CLI). */
 export async function openLocalVaultPath(
 	path: string,
 	opts?: { missingAsRecentError?: boolean },
 ): Promise<void> {
 	const trimmed = path?.trim();
 	if (!trimmed) return;
-	try {
-		if (!isTauri()) {
-			notifyError(i18n.t("app:errors.openVaultDesktopOnly"));
-			return;
-		}
-		setVaultBusy(true);
+	return requestVaultOpen(async (ticket) => {
 		await ensureLocalFsScope(trimmed);
 		const { exists } = await import("@tauri-apps/plugin-fs");
-		if (!(await exists(trimmed))) {
+		const found = await exists(trimmed);
+		if (ticket !== latestSwitch) return;
+		if (!found) {
 			if (opts?.missingAsRecentError) {
 				removeRecentVault(trimmed);
 				refreshRecentVaults();
@@ -268,18 +276,8 @@ export async function openLocalVaultPath(
 			}
 			return;
 		}
-		// Skip no-op switch to the already-active vault (normalize trailing slash).
-		const current = (getVaultPath() ?? "").replace(/[\\/]+$/, "");
-		const next = trimmed.replace(/[\\/]+$/, "");
-		if (current && current === next) {
-			return;
-		}
-		await activateVault(trimmed);
-	} catch (e) {
-		notifyError(errorText(e));
-	} finally {
-		setVaultBusy(false);
-	}
+		await switchVault(trimmed, ticket);
+	});
 }
 
 export function removeRecent(path: string): void {
@@ -1283,54 +1281,38 @@ export async function createNoteInFolder(
 	}
 }
 
-export async function createNewVault(): Promise<void> {
-	try {
-		if (!isTauri()) {
-			notifyError(i18n.t("app:errors.openVaultDesktopOnly"));
-			return;
-		}
-		setVaultBusy(true);
+export function createNewVault(): Promise<void> {
+	return requestVaultOpen(async (ticket) => {
 		const path = await pickCreateVaultDirectory();
-		if (!path) return;
+		if (!path || ticket !== latestSwitch) return;
 		const result = await createVault(path, i18n.language);
 		const root = result.path || path;
-		await activateVault(root);
+		if (!(await switchVault(root, ticket))) return;
 		const sep = root.includes("\\") ? "\\" : "/";
 		const openRel = result.openPath || "AGENTS.md";
 		const openAbs = `${root.replace(/[\\/]+$/, "")}${sep}${openRel.replace(/\//g, sep)}`;
 		openPath(openAbs);
-	} catch (e) {
-		notifyError(errorText(e));
-	} finally {
-		setVaultBusy(false);
-	}
+	});
 }
 
 /** Welcome-page entry: create a vault, then open the Zotero migrate dialog. */
-export async function migrateZoteroFromWelcome(): Promise<void> {
-	try {
-		if (!isTauri()) {
-			notifyError(i18n.t("app:errors.openVaultDesktopOnly"));
-			return;
-		}
-		setVaultBusy(true);
+export function migrateZoteroFromWelcome(): Promise<void> {
+	return requestVaultOpen(async (ticket) => {
 		const path = await pickCreateVaultDirectory(
 			i18n.t("app:vault.zoteroVaultDialogTitle"),
 		);
-		if (!path) return;
-		if (await isZoteroDataDir(path)) {
+		if (!path || ticket !== latestSwitch) return;
+		const isZotero = await isZoteroDataDir(path);
+		if (ticket !== latestSwitch) return;
+		if (isZotero) {
 			notifyError(i18n.t("sidebar:zoteroMigrate.vaultIsZotero"));
 			return;
 		}
 		const result = await createVault(path, i18n.language);
 		const root = result.path || path;
-		await activateVault(root);
+		if (!(await switchVault(root, ticket))) return;
 		setZoteroOpen(true);
-	} catch (e) {
-		notifyError(errorText(e));
-	} finally {
-		setVaultBusy(false);
-	}
+	});
 }
 
 /**
@@ -1340,7 +1322,8 @@ export async function migrateZoteroFromWelcome(): Promise<void> {
  * Resolves once the check settles so callers can order work after it.
  */
 export function validateRestoredVault(): Promise<void> {
-	const restoredPath = getVaultPath();
+	const session = currentVaultSession();
+	const restoredPath = session.vaultPath;
 	if (!isTauri() || !restoredPath || isRemoteVaultHandle(restoredPath)) {
 		return Promise.resolve();
 	}
@@ -1348,10 +1331,9 @@ export function validateRestoredVault(): Promise<void> {
 		.then(() => import("@tauri-apps/plugin-fs"))
 		.then(({ exists }) => exists(restoredPath))
 		.then((pathExists) => {
-			if (pathExists || getVaultPath() !== restoredPath) return;
+			if (pathExists || !session.isActive()) return;
 			saveVaultPath(null);
 			setVaultPath(null);
-			setTree([]);
 			resetOpenTabs();
 			setActiveTabId(null);
 			clearClosedTabs();

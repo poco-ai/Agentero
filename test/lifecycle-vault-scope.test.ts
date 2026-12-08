@@ -82,6 +82,9 @@ vi.mock("@/lib/paper/backfill", () => ({
 	maybeShowPaperBackfill: mocks.maybeShowPaperBackfill,
 	dismissPaperBackfill: mocks.dismissPaperBackfill,
 }));
+vi.mock("@/lib/paper/custom-properties-store", () => ({
+	loadCustomProperties: vi.fn(),
+}));
 vi.mock("@/lib/paper/library-store", () => ({
 	clearLibraryVaultState: mocks.clearLibraryVaultState,
 	refreshLibrary: mocks.refreshLibrary,
