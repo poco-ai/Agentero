@@ -6,7 +6,7 @@
  * the CCF rank, the submission deadline and the official site link.
  */
 
-import { ExternalLink, Loader2 } from "lucide-react";
+import { ExternalLink, Loader2, Star } from "lucide-react";
 import {
 	type ReactNode,
 	useCallback,
@@ -40,6 +40,7 @@ import {
 	ccfCategoriesOf,
 	loadCcfDeadlines,
 } from "@/lib/plaza/ccf-deadlines";
+import { useCcfStarredStore } from "@/lib/plaza/ccf-starred";
 
 const RANKS: readonly CcfRank[] = ["A", "B", "C", "N"];
 
@@ -80,6 +81,9 @@ export function PlazaCcfDeadlinesView({ className }: { className?: string }) {
 	const [busy, setBusy] = useState(true);
 	const [error, setError] = useState(false);
 	const [rankFilter, setRankFilter] = useState<CcfRank[]>([]);
+	const [starredOnly, setStarredOnly] = useState(false);
+	const starredKeys = useCcfStarredStore((state) => state.starredKeys);
+	const toggleStoredStar = useCcfStarredStore((state) => state.toggleStar);
 	/** Selected CCF sub-area code; null shows every category. */
 	const [category, setCategory] = useState<string | null>(null);
 	const loadedRef = useRef(false);
@@ -105,11 +109,16 @@ export function PlazaCcfDeadlinesView({ className }: { className?: string }) {
 	}, [load]);
 
 	const categories = useMemo(() => ccfCategoriesOf(items), [items]);
-
+	const toggleStar = (key: string) => {
+		if (!toggleStoredStar(key)) {
+			notifyError(t("plaza.ccfDeadlines.saveStarredFailed"));
+		}
+	};
 	const visible = items.filter(
 		(item) =>
 			(rankFilter.length === 0 || rankFilter.includes(item.rank)) &&
-			(category === null || item.sub === category),
+			(category === null || item.sub === category) &&
+			(!starredOnly || starredKeys.includes(item.key)),
 	);
 
 	const toggleRank = (rank: CcfRank) =>
@@ -135,6 +144,31 @@ export function PlazaCcfDeadlinesView({ className }: { className?: string }) {
 						onToggle={toggleRank}
 						onClear={() => setRankFilter([])}
 					/>
+					<Button
+						type="button"
+						variant="ghost"
+						size="icon-sm"
+						aria-label={t("plaza.ccfDeadlines.starredFilterLabel")}
+						aria-pressed={starredOnly}
+						title={t(
+							starredOnly
+								? "plaza.ccfDeadlines.clearStarredFilter"
+								: "plaza.ccfDeadlines.starredFilterLabel",
+						)}
+						onClick={() => setStarredOnly((previous) => !previous)}
+						className={cn(
+							"h-6 w-6 rounded-md",
+							starredOnly
+								? "bg-foreground/15 text-foreground"
+								: "bg-foreground/5 text-muted-foreground",
+						)}
+					>
+						<Star
+							aria-hidden
+							className="size-3.5"
+							fill={starredOnly ? "currentColor" : "none"}
+						/>
+					</Button>
 					{categories.length > 0 ? (
 						<Select
 							value={category ?? CATEGORY_ALL}
@@ -182,7 +216,14 @@ export function PlazaCcfDeadlinesView({ className }: { className?: string }) {
 								: t("plaza.ccfDeadlines.emptyFiltered")}
 						</p>
 					) : (
-						visible.map((item) => <DeadlineRow key={item.key} item={item} />)
+						visible.map((item) => (
+							<DeadlineRow
+								key={item.key}
+								item={item}
+								starred={starredKeys.includes(item.key)}
+								onToggleStar={() => toggleStar(item.key)}
+							/>
+						))
 					)}
 				</div>
 			</div>
@@ -190,8 +231,22 @@ export function PlazaCcfDeadlinesView({ className }: { className?: string }) {
 	);
 }
 
-function DeadlineRow({ item }: { item: CcfDeadlineItem }) {
+function DeadlineRow({
+	item,
+	starred,
+	onToggleStar,
+}: {
+	item: CcfDeadlineItem;
+	starred: boolean;
+	onToggleStar: () => void;
+}) {
 	const { t } = useTranslation("sidebar");
+	const starLabel = t(
+		starred
+			? "plaza.ccfDeadlines.unstarConference"
+			: "plaza.ccfDeadlines.starConference",
+		{ title: item.title },
+	);
 	const days =
 		item.at === null ? null : Math.ceil((item.at - Date.now()) / 86_400_000);
 	const urgent = days !== null && days <= 3;
@@ -253,6 +308,27 @@ function DeadlineRow({ item }: { item: CcfDeadlineItem }) {
 						{countdown}
 					</span>
 				) : null}
+				<Button
+					type="button"
+					variant="ghost"
+					size="icon-sm"
+					aria-label={starLabel}
+					aria-pressed={starred}
+					title={starLabel}
+					onClick={onToggleStar}
+					className={cn(
+						"transition-opacity",
+						starred
+							? "text-foreground"
+							: "text-muted-foreground opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 [@media(hover:none)]:opacity-100",
+					)}
+				>
+					<Star
+						aria-hidden
+						className="size-3.5"
+						fill={starred ? "currentColor" : "none"}
+					/>
+				</Button>
 				{item.link ? (
 					<Tooltip>
 						<TooltipTrigger asChild>

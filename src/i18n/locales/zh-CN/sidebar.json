@@ -435,6 +435,11 @@
 		},
 		"ccfDeadlines": {
 			"label": "CCF 截稿",
+			"starConference": "收藏 {{title}}",
+			"unstarConference": "取消收藏 {{title}}",
+			"starredFilterLabel": "只看收藏",
+			"clearStarredFilter": "关闭收藏筛选",
+			"saveStarredFailed": "收藏保存失败，请重试",
 			"rankAll": "全部",
 			"filterLabel": "按 CCF 评级筛选",
 			"categoryLabel": "按 CCF 分类筛选",

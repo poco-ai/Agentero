@@ -453,6 +453,11 @@
 		},
 		"ccfDeadlines": {
 			"label": "CCF Deadlines",
+			"starConference": "Star {{title}}",
+			"unstarConference": "Unstar {{title}}",
+			"starredFilterLabel": "Show starred conferences only",
+			"clearStarredFilter": "Turn off starred-only filter",
+			"saveStarredFailed": "Could not save starred conferences. Please try again.",
 			"rankAll": "All",
 			"filterLabel": "Filter by CCF rank",
 			"categoryLabel": "Filter by CCF category",
