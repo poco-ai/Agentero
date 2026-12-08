@@ -58,6 +58,7 @@ vi.mock("@/lib/workspace/store", () => ({
 vi.mock("@/lib/workspace/sidebar-files", () => ({
 	currentSidebarPaperNotes: (viewId?: string) =>
 		`papers/${viewId ?? "current"}/NOTES.md`,
+	preferredPaperNotePath: (path: string) => path,
 	sidebarVaultRelative: (root: string, path: string) =>
 		path.startsWith(`${root}/`) ? path.slice(root.length + 1) : null,
 }));

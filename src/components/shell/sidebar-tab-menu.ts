@@ -25,8 +25,8 @@ import {
 } from "@/lib/workspace/dock-transfer";
 import { requestNoteRename } from "@/lib/workspace/paper-note-rename";
 import {
-	type SidebarFileTarget,
 	preferredPaperNotePath,
+	type SidebarFileTarget,
 	sidebarVaultRelative,
 } from "@/lib/workspace/sidebar-files";
 import { pdfHandleFor } from "@/lib/workspace/viewer/pdf-viewer-registry";
