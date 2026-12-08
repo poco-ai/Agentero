@@ -8,12 +8,13 @@ import { python } from "@codemirror/lang-python";
 import { StreamLanguage } from "@codemirror/language";
 import { yaml } from "@codemirror/legacy-modes/mode/yaml";
 import { type Diagnostic, linter } from "@codemirror/lint";
-import type { Extension, Text } from "@codemirror/state";
-import type { EditorView } from "@codemirror/view";
+import { type Extension, Prec, type Text } from "@codemirror/state";
+import { type EditorView, keymap } from "@codemirror/view";
 import { latex, latexLanguage } from "codemirror-lang-latex";
 import { bibtexScholarExtension } from "@/components/viewer/bibtex-scholar-extension";
 import { commands } from "@/lib/core/bindings";
 import { basenameOf, dirnameOf, joinPath } from "@/lib/core/path";
+import { texCommentEnter } from "@/lib/tex/comment-continuation";
 import {
 	texIntelligenceExtensions,
 	texProjectCompletionSource,
@@ -376,6 +377,25 @@ export function texChktexLintSource(
 }
 
 /**
+ * Enter inside a `%` comment continues the comment at column 0 instead of
+ * inheriting the TeX indentation. `Prec.high` wins over `basicSetup`'s Enter;
+ * every other line keeps CodeMirror's normal newline-and-indent.
+ */
+const texCommentKeymap = Prec.high(
+	keymap.of([
+		{
+			key: "Enter",
+			run: (view) => {
+				const spec = texCommentEnter(view.state);
+				if (!spec) return false;
+				view.dispatch(spec);
+				return true;
+			},
+		},
+	]),
+);
+
+/**
  * Extensions for one file: the language plus (for TeX / BibTeX) a custom
  * completion source attached as language data, so `basicSetup`'s
  * autocompletion picks it up without overriding anything.
@@ -400,6 +420,7 @@ export function textLanguageExtensions(path: string): Extension[] {
 					autoCloseBrackets: false,
 					fileName: basenameOf(path),
 				}),
+				texCommentKeymap,
 				latexLanguage.data.of({
 					autocomplete: texPathCompletionSource(path, listVaultDirForTex),
 				}),
