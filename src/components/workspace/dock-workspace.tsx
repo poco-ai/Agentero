@@ -253,7 +253,9 @@ function WorkspaceTab({
 	...rest
 }: ComponentProps<typeof DockviewDefaultTab>) {
 	const { t } = useTranslation("app");
-	const { tabsById, onToggleHtmlMode, onClosePanel } = useWorkspace();
+	const { tabsById, activePanelId, onToggleHtmlMode, onClosePanel } =
+		useWorkspace();
+	const active = activePanelId === api.id;
 	const [title, setTitle] = useState(api.title);
 	const middleClickRef = useRef(false);
 	const tab = tabsById.get(api.id) ?? null;
@@ -351,6 +353,7 @@ function WorkspaceTab({
 				)
 			}
 			closeLabel={t("tabs.close", { title })}
+			closeShortcut={active ? "closeTab" : undefined}
 			onClose={renaming || isLibrary ? undefined : close}
 			trailing={
 				// While naming, the field takes the whole item: the trailing

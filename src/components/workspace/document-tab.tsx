@@ -1,6 +1,7 @@
 import { X } from "lucide-react";
 import type { ComponentProps, ReactNode } from "react";
 import { cn } from "@/lib/core/utils";
+import type { ShortcutId } from "@/lib/shell/shortcuts";
 
 type DocumentTabProps = Omit<ComponentProps<"div">, "title"> & {
 	title: ReactNode;
@@ -11,6 +12,8 @@ type DocumentTabProps = Omit<ComponentProps<"div">, "title"> & {
 	closeLabel?: string;
 	/** Omit to render the tab without a close action. */
 	onClose?: () => void;
+	/** Keycap the peek overlay shows on the close action (focused tab only). */
+	closeShortcut?: ShortcutId;
 	/** Extra actions shown before the close button. */
 	trailing?: ReactNode;
 };
@@ -25,6 +28,7 @@ export function DocumentTab({
 	onTitleDoubleClick,
 	closeLabel,
 	onClose,
+	closeShortcut,
 	trailing,
 	className,
 	...rest
@@ -44,6 +48,7 @@ export function DocumentTab({
 				<button
 					type="button"
 					className="dv-default-tab-action"
+					data-shortcut={closeShortcut}
 					aria-label={closeLabel}
 					onPointerDown={(event) => event.preventDefault()}
 					onClick={(event) => {

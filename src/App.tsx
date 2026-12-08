@@ -18,6 +18,7 @@ import { ErrorBoundary } from "@/components/shell/error-boundary";
 import { fileTreeHandle } from "@/components/shell/file-tree-registry";
 import { HintModeProvider } from "@/components/shell/hint-mode-provider";
 import { RightSidebar } from "@/components/shell/right-sidebar";
+import { ShortcutPeekProvider } from "@/components/shell/shortcut-peek-provider";
 import { TitleBar } from "@/components/shell/title-bar";
 import { VaultSidebar } from "@/components/shell/vault-sidebar";
 import { VaultWelcome } from "@/components/shell/vault-welcome";
@@ -538,6 +539,7 @@ export default function App() {
 
 	return (
 		<HintModeProvider>
+			<ShortcutPeekProvider />
 			<WikiNavProvider>
 				<div className="flex h-dvh max-h-dvh flex-col overflow-hidden bg-background text-foreground">
 					{/*

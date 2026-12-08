@@ -446,6 +446,7 @@ function SidebarNewTabButton() {
 				variant="ghost"
 				size="icon-xs"
 				className="rounded-md hover:bg-foreground/10 active:bg-foreground/15 dark:hover:bg-foreground/15 dark:active:bg-foreground/20"
+				data-shortcut="newSidebarTab"
 				aria-label={t("sidebarTabs.newTab")}
 				title={
 					shortcut
