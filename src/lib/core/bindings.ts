@@ -3505,6 +3505,11 @@ export type ContextRequest_Deserialize = {
 	question?: string,
 	anchors?: ContextAnchor_Deserialize[],
 	mode?: ContextMode,
+	/**
+	 * Cumulative evidence characters for this turn.
+	 * Only [`EVIDENCE_FULL_CHARS_PRESETS`] are honored; anything else keeps the default.
+	 */
+	fullChars?: number | null,
 };
 
 /**  What the host knows before it resolves a turn. */
@@ -3513,6 +3518,11 @@ export type ContextRequest_Serialize = {
 	question: string,
 	anchors: ContextAnchor_Serialize[],
 	mode: ContextMode,
+	/**
+	 * Cumulative evidence characters for this turn.
+	 * Only [`EVIDENCE_FULL_CHARS_PRESETS`] are honored; anything else keeps the default.
+	 */
+	fullChars?: number | null,
 };
 
 /**  Where the turn started. Quick Chat and the sidebar share one resolver. */

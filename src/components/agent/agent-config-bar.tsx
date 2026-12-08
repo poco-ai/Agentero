@@ -1,6 +1,7 @@
 import { CheckIcon, ChevronDown, Zap } from "lucide-react";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
+import { ComposerEvidenceBudget } from "@/components/agent/composer/composer-evidence-budget";
 import { ComposerModelSelector } from "@/components/agent/composer/composer-model-selector";
 import { PromptInputButton } from "@/components/agent/composer/prompt-input";
 import type { GroupedModel } from "@/components/agent/hooks/use-agent-config";
@@ -39,6 +40,9 @@ export type AgentConfigBarProps = {
 	fastAvailable: boolean;
 	fastEnabled: boolean;
 	onFastEnabledToggle: () => void;
+	evidenceFullChars: number;
+	onEvidenceFullCharsChange: (value: number) => void;
+	evidenceBudgetDisabled?: boolean;
 };
 
 /** Agent collaboration mode picker (Default / Plan / …). */
@@ -159,6 +163,9 @@ export function AgentConfigBar({
 	fastAvailable,
 	fastEnabled,
 	onFastEnabledToggle,
+	evidenceFullChars,
+	onEvidenceFullCharsChange,
+	evidenceBudgetDisabled,
 }: AgentConfigBarProps) {
 	const { t } = useTranslation("agent");
 
@@ -194,6 +201,11 @@ export function AgentConfigBar({
 					fastAvailable={fastAvailable}
 					fastEnabled={fastEnabled}
 					onToggle={onFastEnabledToggle}
+				/>
+				<ComposerEvidenceBudget
+					value={evidenceFullChars}
+					disabled={evidenceBudgetDisabled}
+					onChange={onEvidenceFullCharsChange}
 				/>
 			</div>
 		</div>

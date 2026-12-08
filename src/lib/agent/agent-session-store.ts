@@ -69,6 +69,8 @@ export type AgentHandoffQueuedPrompt = {
 	selections: SelectionContext[];
 	visualDrafts: VisualDraft[];
 	images?: PromptImage[];
+	/** Raised evidence cap frozen with this follow-up. Omit for the default. */
+	fullChars?: number;
 };
 
 /**

@@ -73,7 +73,11 @@ import {
 	transcriptMarkup,
 } from "@/lib/agent/composer-inline-tokens";
 import type { AgentComposerState } from "@/lib/agent/composer-state";
-import { sidebarContextRequest } from "@/lib/agent/context-request";
+import {
+	DEFAULT_EVIDENCE_FULL_CHARS,
+	evidenceFullCharsForTurn,
+	sidebarContextRequest,
+} from "@/lib/agent/context-request";
 import {
 	isPlazaMentionPath,
 	parseNeedFulltextIds,
@@ -133,6 +137,13 @@ export type SendOptions = {
 	forceNewSession?: boolean;
 	/** When true, do not wipe the live composer (already cleared on enqueue). */
 	fromQueue?: boolean;
+	/**
+	 * Use the composer's evidence-budget control for this turn, then return
+	 * it to the default after the host accepts the message.
+	 */
+	applyComposerEvidenceBudget?: boolean;
+	/** Raised cap frozen on a queued follow-up. Omit to keep the default. */
+	fullChars?: number;
 	/**
 	 * Force this agent for the turn (e.g. visual pin continue bound to mark
 	 * session). Overrides the switcher selection so setState races cannot
@@ -225,6 +236,9 @@ export type AgentSend = {
 		answers?: AskUserAnswer[];
 		cancelled?: boolean;
 	}) => void;
+	/** Cumulative characters the next composer message may read. */
+	evidenceFullChars: number;
+	setEvidenceFullChars: (value: number) => void;
 };
 
 export function useAgentSend({
@@ -299,6 +313,16 @@ export function useAgentSend({
 
 	/** Follow-ups typed while the active session is still running. */
 	const [messageQueue, setMessageQueue] = useState<QueuedPrompt[]>([]);
+	/** Characters the next composer message may read. Daily chat stays on the default. */
+	const [evidenceFullChars, setEvidenceFullChars] = useState<number>(
+		DEFAULT_EVIDENCE_FULL_CHARS,
+	);
+	const evidenceFullCharsRef = useRef(evidenceFullChars);
+	evidenceFullCharsRef.current = evidenceFullChars;
+	const releaseEvidenceBudget = useCallback(() => {
+		evidenceFullCharsRef.current = DEFAULT_EVIDENCE_FULL_CHARS;
+		setEvidenceFullChars(DEFAULT_EVIDENCE_FULL_CHARS);
+	}, []);
 	/** Prevents overlapping drain of the follow-up waitlist. */
 	const drainInFlightRef = useRef(false);
 
@@ -839,6 +863,9 @@ export function useAgentSend({
 			// id, not the provider id used to resume ACP. Keep this empty until the
 			// host accepts the request, then bind it to accepted.sessionId below.
 			pendingSubmissionSessionIdRef.current = null;
+			const fullChars = options?.applyComposerEvidenceBudget
+				? evidenceFullCharsForTurn(evidenceFullCharsRef.current)
+				: evidenceFullCharsForTurn(options?.fullChars);
 			const accepted = await startTurn({
 				agentId: agent.agentId,
 				resumeSessionId: target.resumeAllowed
@@ -864,6 +891,7 @@ export function useAgentSend({
 										: [],
 								),
 							),
+							fullChars,
 						}),
 				resumeTranscript,
 			});
@@ -876,6 +904,13 @@ export function useAgentSend({
 				pendingPaperRefBySessionRef.current.delete(accepted.sessionId);
 				void cancelAgentRun(accepted.sessionId).catch(() => undefined);
 				return false;
+			}
+			if (
+				options?.applyComposerEvidenceBudget &&
+				fullChars != null &&
+				evidenceFullCharsRef.current === fullChars
+			) {
+				releaseEvidenceBudget();
 			}
 			knownSessionIdsRef.current.add(accepted.sessionId);
 			pendingSubmissionSessionIdRef.current = accepted.sessionId;
@@ -958,7 +993,12 @@ export function useAgentSend({
 	};
 
 	const enqueueMessage = useCallback(
-		(textRaw: string, workflow?: string, images?: PromptImage[]): boolean => {
+		(
+			textRaw: string,
+			workflow?: string,
+			images?: PromptImage[],
+			applyComposerEvidenceBudget?: boolean,
+		): boolean => {
 			const text = stripInlineTokens(textRaw).trim();
 			const identity = composerIdentity();
 			const draftSessionKey = visualDraftSessionKey(
@@ -995,6 +1035,9 @@ export function useAgentSend({
 				draftSessionKey,
 			);
 			const inlineSelections = extractSelectionTokens(textRaw);
+			const fullChars = applyComposerEvidenceBudget
+				? evidenceFullCharsForTurn(evidenceFullCharsRef.current)
+				: undefined;
 			const item: QueuedPrompt = {
 				id: nextLineId("queue"),
 				// Keep reference tokens so a later send can put [Annotation N]
@@ -1007,7 +1050,11 @@ export function useAgentSend({
 					inlineSelections.length > 0 ? inlineSelections : consumeSelections(),
 				visualDrafts: frozenVisualDrafts,
 				...(attached.length ? { images: attached } : {}),
+				...(fullChars ? { fullChars } : {}),
 			};
+			if (fullChars && evidenceFullCharsRef.current === fullChars) {
+				releaseEvidenceBudget();
+			}
 			setMessageQueue((prev) => [...prev, item]);
 			// Mirror post-submit composer cleanup for the queued turn.
 			setComposerText((current) => (current === textRaw ? "" : current));
@@ -1027,6 +1074,7 @@ export function useAgentSend({
 			setSelectedSkillIds,
 			snapshotComposerState,
 			switchingRef,
+			releaseEvidenceBudget,
 		],
 	);
 
@@ -1045,9 +1093,13 @@ export function useAgentSend({
 		if (switchingRef.current || submittingRef.current) return false;
 		resetPromptHistoryBrowse();
 		if (activeTabIsRunning) {
-			return enqueueMessage(textRaw, workflow, images);
+			return enqueueMessage(textRaw, workflow, images, true);
 		}
-		return send(textRaw, { workflow, images });
+		return send(textRaw, {
+			workflow,
+			images,
+			applyComposerEvidenceBudget: true,
+		});
 	};
 
 	/**
@@ -1358,6 +1410,7 @@ export function useAgentSend({
 					selections: head.selections,
 					visualDrafts: head.visualDrafts,
 					images: head.images,
+					fullChars: head.fullChars,
 					fromQueue: true,
 				});
 			} finally {
@@ -1390,5 +1443,7 @@ export function useAgentSend({
 		cancelCurrentRun,
 		answerToolAskUser,
 		recordAskUserAnswers,
+		evidenceFullChars,
+		setEvidenceFullChars,
 	};
 }

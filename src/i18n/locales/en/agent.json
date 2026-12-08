@@ -171,6 +171,12 @@
 		},
 		"effort": {
 			"label": "Reasoning effort"
+		},
+		"evidenceBudget": {
+			"label": "Evidence budget",
+			"tooltip": "Characters this message may read from attached papers. The next message uses the default again.",
+			"default": "Default",
+			"raised": "This message"
 		}
 	},
 	"empty": {

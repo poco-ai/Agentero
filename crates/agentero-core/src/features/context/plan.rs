@@ -126,7 +126,10 @@ pub fn plan_from_facts(
     if allowed.is_empty() {
         expansion = ContextExpansion::PromptOnly;
     }
-    let budget = ContextBudget::default();
+    let budget = ContextBudget {
+        full_chars: resolve_turn_full_chars(request.full_chars),
+        ..ContextBudget::default()
+    };
     let fingerprint = fingerprint_of(&allowed, &budget, expansion);
     ContextPlan {
         mode: request.mode,
@@ -238,6 +241,11 @@ pub fn render_prompt_block(plan: &ContextPlan) -> String {
                 "When this is not enough, use the turn-bound Agentero CLI executable: read PAPER for metadata, search QUERY to find evidence, then read the returned cite. Read a section, page or region when you need a particular passage. Use paper relations PAPER for references. The host tracks returned evidence for this turn."
                     .to_string(),
             );
+            lines.push(format!(
+                "Evidence budget for this turn: {} characters. Each CLI result reports spent_chars, remaining_chars, and total_chars. Read the passages this question needs first. When remaining_chars is 0 or a call fails with budget_exhausted, stop and name the missing sections. {}",
+                plan.budget.full_chars,
+                EVIDENCE_BUDGET_CONTINUE,
+            ));
         }
         ContextExpansion::PromptOnly => {
             lines.push(
@@ -534,6 +542,7 @@ mod tests {
             question: "what does this mean?".into(),
             anchors: vec![],
             mode: ContextMode::ReadOnly,
+            full_chars: None,
         }
     }
 
@@ -614,6 +623,7 @@ mod tests {
             surface: ContextSurface::Sidebar,
             question: String::new(),
             mode: ContextMode::ReadOnly,
+            full_chars: None,
             anchors: vec![
                 ContextAnchor {
                     kind: ContextAnchorKind::Mention,
@@ -639,5 +649,26 @@ mod tests {
         assert!(block.contains("directory `notes`"));
         assert!(block.contains("Directory: notes"));
         assert!(block.contains("File: Makefile"));
+    }
+
+    #[test]
+    fn selected_evidence_budget_replaces_the_default_for_one_turn() {
+        let default = plan_from_facts(&request(), &[paper_fact("one")], ContextExpansion::Cli);
+        assert_eq!(default.budget.full_chars, 12_000);
+        let mut raised = request();
+        raised.full_chars = Some(48_000);
+        let plan = plan_from_facts(&raised, &[paper_fact("one")], ContextExpansion::Cli);
+        assert_eq!(plan.budget.full_chars, 48_000);
+        assert_eq!(plan.budget.read_chars, default.budget.read_chars);
+        assert_ne!(plan.fingerprint, default.fingerprint);
+        let block = render_prompt_block(&plan);
+        assert!(block.contains("48000"));
+        assert!(block.contains("remaining_chars"));
+        assert!(block.contains("already returned"));
+        let mut unknown = request();
+        unknown.full_chars = Some(15_000);
+        let ignored = plan_from_facts(&unknown, &[paper_fact("one")], ContextExpansion::Cli);
+        assert_eq!(ignored.budget.full_chars, 12_000);
+        assert_eq!(ignored.fingerprint, default.fingerprint);
     }
 }

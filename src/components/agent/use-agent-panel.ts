@@ -422,6 +422,8 @@ export function useAgentPanel({
 		cancelCurrentRun,
 		answerToolAskUser,
 		recordAskUserAnswers,
+		evidenceFullChars,
+		setEvidenceFullChars,
 	} = useAgentSend({
 		refs,
 		t,
@@ -937,6 +939,8 @@ export function useAgentPanel({
 		setToolAskUserRequest,
 		answerToolAskUser,
 		recordAskUserAnswers,
+		evidenceFullChars,
+		setEvidenceFullChars,
 		// Refs used by composer submit race guards
 		switchingRef,
 		submittingRef,

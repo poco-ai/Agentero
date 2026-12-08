@@ -21,6 +21,7 @@ import { AgentRelatedSessions } from "@/components/agent/agent-related-sessions"
 import { AgentSessionHeader } from "@/components/agent/agent-session-header";
 import { AgentSwitcher } from "@/components/agent/agent-switcher";
 import { ChatTranscript } from "@/components/agent/chat-transcript";
+import { ComposerEvidenceBudget } from "@/components/agent/composer/composer-evidence-budget";
 import { ComposerModelSelector } from "@/components/agent/composer/composer-model-selector";
 import { useAgentPanelActions } from "@/components/agent/hooks/use-agent-panel-actions";
 import { MessageSelectionBar } from "@/components/agent/message-selection-bar";
@@ -474,6 +475,8 @@ export const AgentPanel = memo(function AgentPanel({
 		setToolAskUserRequest,
 		answerToolAskUser,
 		recordAskUserAnswers,
+		evidenceFullChars,
+		setEvidenceFullChars,
 		switchingRef,
 		submittingRef,
 	} = panel;
@@ -621,6 +624,11 @@ export const AgentPanel = memo(function AgentPanel({
 				onPick={pickCollaborationMode}
 				labelPrefix={false}
 				icon={<PencilLine className="size-3.5 shrink-0" aria-hidden />}
+			/>
+			<ComposerEvidenceBudget
+				value={evidenceFullChars}
+				disabled={submitting}
+				onChange={setEvidenceFullChars}
 			/>
 		</div>
 	) : null;
@@ -830,6 +838,9 @@ export const AgentPanel = memo(function AgentPanel({
 								fastAvailable={fastAvailable}
 								fastEnabled={fastEnabled}
 								onFastEnabledToggle={toggleFastEnabled}
+								evidenceFullChars={evidenceFullChars}
+								onEvidenceFullCharsChange={setEvidenceFullChars}
+								evidenceBudgetDisabled={submitting}
 							/>
 						</>
 					)}

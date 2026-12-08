@@ -29,11 +29,39 @@ export type ContextAnchor = {
 	annotation?: number;
 };
 
+/**
+ * Cumulative characters one desktop turn may return. The first value is the
+ * daily default. The host ignores anything outside this list.
+ */
+export const EVIDENCE_FULL_CHARS_PRESETS = [
+	12_000, 24_000, 48_000, 96_000,
+] as const;
+
+export const DEFAULT_EVIDENCE_FULL_CHARS = EVIDENCE_FULL_CHARS_PRESETS[0];
+
+/** A raised preset for this turn. The default and unknown values stay omitted. */
+export function evidenceFullCharsForTurn(
+	value: number | null | undefined,
+): number | undefined {
+	if (
+		value == null ||
+		value === DEFAULT_EVIDENCE_FULL_CHARS ||
+		!EVIDENCE_FULL_CHARS_PRESETS.includes(
+			value as (typeof EVIDENCE_FULL_CHARS_PRESETS)[number],
+		)
+	) {
+		return undefined;
+	}
+	return value;
+}
+
 export type ContextRequest = {
 	surface: ContextSurface;
 	question: string;
 	anchors: ContextAnchor[];
 	mode?: "read_only";
+	/** Cumulative evidence characters for this turn. Omit to keep the default. */
+	fullChars?: number;
 };
 
 function selectionAnchor(
@@ -104,6 +132,8 @@ export function sidebarContextRequest(input: {
 	contextPaths: string[];
 	selections: SelectionContext[];
 	selectionAnnotations?: ReadonlyMap<string, number>;
+	/** Raised cumulative cap chosen before send. The default stays omitted. */
+	fullChars?: number;
 }): ContextRequest | null {
 	const anchors: ContextAnchor[] = input.selections
 		.filter(isVaultSelection)
@@ -115,10 +145,12 @@ export function sidebarContextRequest(input: {
 		anchors.push({ kind: "mention", filePath: path });
 	}
 	if (!anchors.length) return null;
+	const fullChars = evidenceFullCharsForTurn(input.fullChars);
 	return {
 		surface: "sidebar",
 		question: "",
 		mode: "read_only",
 		anchors,
+		...(fullChars ? { fullChars } : {}),
 	};
 }
