@@ -843,6 +843,9 @@ fn apply_proxy_env(command: &mut Command, proxy: Option<&str>) {
     let Some(proxy) = proxy else {
         return;
     };
+    // Windows treats variable names case-insensitively (and case-preserving),
+    // so the lowercase aliases collapse into the uppercase variables there;
+    // Unix keeps both spellings. Either way the child resolves every casing.
     for key in [
         "HTTP_PROXY",
         "HTTPS_PROXY",
@@ -902,6 +905,24 @@ mod tests {
         apply_proxy_env, commit_message, is_auth, is_conflict, merge_gitignore, normalize_branch,
         normalize_github_remote, parse_git_log, writing_project_dir_ok, Command,
     };
+
+    /// Env entry applied to the command. Windows matches names
+    /// case-insensitively, so a probe may resolve to any spelling.
+    fn env_value(
+        env: &std::collections::HashMap<String, Option<String>>,
+        name: &str,
+    ) -> Option<String> {
+        #[cfg(windows)]
+        {
+            env.iter()
+                .find(|(key, _)| key.eq_ignore_ascii_case(name))
+                .and_then(|(_, value)| value.clone())
+        }
+        #[cfg(not(windows))]
+        {
+            env.get(name).and_then(|value| value.clone())
+        }
+    }
 
     #[test]
     fn keeps_the_repository_inside_one_project_folder() {
@@ -993,18 +1014,13 @@ mod tests {
             "all_proxy",
         ] {
             assert_eq!(
-                env.get(key).and_then(|value| value.as_deref()),
-                Some("http://127.0.0.1:7890")
+                env_value(&env, key).as_deref(),
+                Some("http://127.0.0.1:7890"),
+                "{key} must reach git"
             );
         }
-        assert!(env
-            .get("NO_PROXY")
-            .and_then(|value| value.as_deref())
-            .is_some_and(|value| value.contains("127.0.0.1")));
-        assert!(env
-            .get("no_proxy")
-            .and_then(|value| value.as_deref())
-            .is_some_and(|value| value.contains("127.0.0.1")));
+        assert!(env_value(&env, "NO_PROXY").is_some_and(|value| value.contains("127.0.0.1")));
+        assert!(env_value(&env, "no_proxy").is_some_and(|value| value.contains("127.0.0.1")));
     }
 
     #[test]
