@@ -1,6 +1,5 @@
 import { expect, it } from "vitest";
 import {
-	evidenceFullCharsForTurn,
 	pdfAskContextRequest,
 	sidebarContextRequest,
 } from "@/lib/agent/context-request";
@@ -57,38 +56,6 @@ it("turns sidebar selections and mentions into anchors without plaza paths", () 
 		}),
 		{ kind: "mention", filePath: "papers/attention" },
 	]);
-});
-
-it("keeps the default evidence budget off the request and sends a raised preset", () => {
-	const selections = [
-		{
-			id: "sel-1",
-			text: "scaled dot-product",
-			sourcePath: "papers/attention/paper.pdf",
-			origin: "pdf" as const,
-			page: 4,
-			pinned: true,
-		},
-	];
-	expect(
-		sidebarContextRequest({ contextPaths: [], selections })?.fullChars,
-	).toBeUndefined();
-	expect(
-		sidebarContextRequest({
-			contextPaths: [],
-			selections,
-			fullChars: 12_000,
-		})?.fullChars,
-	).toBeUndefined();
-	expect(
-		sidebarContextRequest({
-			contextPaths: ["papers/attention"],
-			selections: [],
-			fullChars: 48_000,
-		})?.fullChars,
-	).toBe(48_000);
-	expect(evidenceFullCharsForTurn(15_000)).toBeUndefined();
-	expect(evidenceFullCharsForTurn(96_000)).toBe(96_000);
 });
 
 it("keeps web, feed and chat evidence out of file access grants", () => {

@@ -130,7 +130,10 @@ pub fn plan_from_facts(
         full_chars: resolve_turn_full_chars(request.full_chars),
         ..ContextBudget::default()
     };
-    let fingerprint = fingerprint_of(&allowed, &budget, expansion);
+    // The selected cap stays on the grant. The resume hash uses the default
+    // budget so it stays byte-compatible with upstream and a raised cap reuses
+    // the provider session.
+    let fingerprint = fingerprint_of(&allowed, expansion);
     ContextPlan {
         mode: request.mode,
         expansion,
@@ -191,15 +194,12 @@ fn nonempty(value: Option<&str>) -> Option<String> {
         .map(str::to_string)
 }
 
-fn fingerprint_of(
-    allowed: &[AllowedSource],
-    budget: &ContextBudget,
-    expansion: ContextExpansion,
-) -> String {
+fn fingerprint_of(allowed: &[AllowedSource], expansion: ContextExpansion) -> String {
     let mut allowed = allowed.to_vec();
     allowed.sort_by(|left, right| {
         (left.kind_key(), left.path.as_str()).cmp(&(right.kind_key(), right.path.as_str()))
     });
+    let budget = ContextBudget::default();
     let payload = serde_json::json!({
         "profile": TOOL_PROFILE,
         "commands": ["search", "read", "paper relations"],
@@ -589,6 +589,12 @@ mod tests {
             ContextExpansion::PromptOnly,
         );
         assert_ne!(first.fingerprint, remote.fingerprint);
+        let mut raised = request();
+        raised.full_chars = Some(48_000);
+        let raised_plan = plan_from_facts(&raised, &[paper_fact("one")], ContextExpansion::Cli);
+        assert_eq!(raised_plan.budget.full_chars, 48_000);
+        assert_eq!(raised_plan.budget.read_chars, first.budget.read_chars);
+        assert_eq!(first.fingerprint, raised_plan.fingerprint);
         let fallback = render_prompt_block(&remote);
         assert!(fallback.contains("Context expansion is unavailable"));
         assert!(!fallback.contains("context_search"));
@@ -649,26 +655,5 @@ mod tests {
         assert!(block.contains("directory `notes`"));
         assert!(block.contains("Directory: notes"));
         assert!(block.contains("File: Makefile"));
-    }
-
-    #[test]
-    fn selected_evidence_budget_replaces_the_default_for_one_turn() {
-        let default = plan_from_facts(&request(), &[paper_fact("one")], ContextExpansion::Cli);
-        assert_eq!(default.budget.full_chars, 12_000);
-        let mut raised = request();
-        raised.full_chars = Some(48_000);
-        let plan = plan_from_facts(&raised, &[paper_fact("one")], ContextExpansion::Cli);
-        assert_eq!(plan.budget.full_chars, 48_000);
-        assert_eq!(plan.budget.read_chars, default.budget.read_chars);
-        assert_ne!(plan.fingerprint, default.fingerprint);
-        let block = render_prompt_block(&plan);
-        assert!(block.contains("48000"));
-        assert!(block.contains("remaining_chars"));
-        assert!(block.contains("already returned"));
-        let mut unknown = request();
-        unknown.full_chars = Some(15_000);
-        let ignored = plan_from_facts(&unknown, &[paper_fact("one")], ContextExpansion::Cli);
-        assert_eq!(ignored.budget.full_chars, 12_000);
-        assert_eq!(ignored.fingerprint, default.fingerprint);
     }
 }

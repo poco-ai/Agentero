@@ -3,7 +3,8 @@ import { useTranslation } from "react-i18next";
 import {
 	DropdownMenu,
 	DropdownMenuContent,
-	DropdownMenuItem,
+	DropdownMenuRadioGroup,
+	DropdownMenuRadioItem,
 	DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { InputGroupButton } from "@/components/ui/input-group";
@@ -41,7 +42,9 @@ export function ComposerEvidenceBudget({
 							variant="ghost"
 							size="sm"
 							disabled={disabled}
-							aria-label={t("composer.evidenceBudget.label")}
+							aria-label={t("composer.evidenceBudget.label", {
+								value: format.format(value),
+							})}
 							className={cn(
 								"h-7 min-w-0 max-w-[9rem] shrink gap-1 px-1.5 text-sm font-medium",
 								raised ? "text-foreground" : "text-muted-foreground",
@@ -56,26 +59,32 @@ export function ComposerEvidenceBudget({
 				<TooltipContent>{t("composer.evidenceBudget.tooltip")}</TooltipContent>
 			</Tooltip>
 			<DropdownMenuContent align="start" className="min-w-44 p-1.5">
-				{EVIDENCE_FULL_CHARS_PRESETS.map((preset) => {
-					const selected = preset === value;
-					const hint =
-						preset === DEFAULT_EVIDENCE_FULL_CHARS
-							? t("composer.evidenceBudget.default")
-							: t("composer.evidenceBudget.raised");
-					return (
-						<DropdownMenuItem
-							key={preset}
-							className={cn(
-								"flex items-center justify-between gap-3 rounded-md",
-								selected && "bg-muted",
-							)}
-							onSelect={() => onChange(preset)}
-						>
-							<span className="tabular-nums">{format.format(preset)}</span>
-							<span className="text-muted-foreground text-xs">{hint}</span>
-						</DropdownMenuItem>
-					);
-				})}
+				<DropdownMenuRadioGroup
+					value={String(value)}
+					onValueChange={(next) => {
+						const preset = EVIDENCE_FULL_CHARS_PRESETS.find(
+							(item) => String(item) === next,
+						);
+						if (preset !== undefined) onChange(preset);
+					}}
+				>
+					{EVIDENCE_FULL_CHARS_PRESETS.map((preset) => {
+						const hint =
+							preset === DEFAULT_EVIDENCE_FULL_CHARS
+								? t("composer.evidenceBudget.default")
+								: t("composer.evidenceBudget.raised");
+						return (
+							<DropdownMenuRadioItem
+								key={preset}
+								value={String(preset)}
+								className="justify-between gap-3 rounded-md"
+							>
+								<span className="tabular-nums">{format.format(preset)}</span>
+								<span className="text-muted-foreground text-xs">{hint}</span>
+							</DropdownMenuRadioItem>
+						);
+					})}
+				</DropdownMenuRadioGroup>
 			</DropdownMenuContent>
 		</DropdownMenu>
 	);

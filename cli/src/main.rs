@@ -240,12 +240,14 @@ fn print_result(
     if path == "mcp serve" {
         return Ok(());
     }
+    // Stdout stays the evidence. The accounting line goes to stderr.
+    // `--json` keeps the structured budget object. `--plain` stays ids only.
     let budget_footer = if json_mode || plain {
         None
     } else {
         output::evidence_budget_footer(&data)
     };
-    if budget_footer.is_some() {
+    if !json_mode {
         if let Some(obj) = data.as_object_mut() {
             obj.remove("budget");
         }
@@ -264,12 +266,12 @@ fn print_result(
         Ok(())
     } else if let Some(raw) = data["text"].as_str().or_else(|| data["content"].as_str()) {
         write!(stdout, "{raw}")?;
-        write_budget_footer(&mut stdout, budget_footer.as_deref(), raw.ends_with('\n'))
+        write_budget_footer(budget_footer.as_deref())
     } else if let Some(lines) = lines.as_ref().and_then(Value::as_array) {
         for line in lines.iter().filter_map(Value::as_str) {
             writeln!(stdout, "{line}")?;
         }
-        write_budget_footer(&mut stdout, budget_footer.as_deref(), true)
+        write_budget_footer(budget_footer.as_deref())
     } else if let Some(items) = data["items"]
         .as_array()
         .or_else(|| data["tools"].as_array())
@@ -302,7 +304,7 @@ fn print_result(
                 writeln!(stdout, "{item}")?;
             }
         }
-        write_budget_footer(&mut stdout, budget_footer.as_deref(), true)
+        write_budget_footer(budget_footer.as_deref())
     } else if let Some(obj) = data.as_object() {
         for (key, value) in obj {
             if value.is_null() {
@@ -315,25 +317,18 @@ fn print_result(
                 writeln!(stdout, "{value}")?;
             }
         }
-        write_budget_footer(&mut stdout, budget_footer.as_deref(), true)
+        write_budget_footer(budget_footer.as_deref())
     } else {
         writeln!(stdout, "{data}")?;
-        write_budget_footer(&mut stdout, budget_footer.as_deref(), true)
+        write_budget_footer(budget_footer.as_deref())
     }
 }
 
-fn write_budget_footer(
-    stdout: &mut impl Write,
-    footer: Option<&str>,
-    ended_with_newline: bool,
-) -> io::Result<()> {
+fn write_budget_footer(footer: Option<&str>) -> io::Result<()> {
     let Some(footer) = footer else {
         return Ok(());
     };
-    if !ended_with_newline {
-        writeln!(stdout)?;
-    }
-    writeln!(stdout, "{footer}")
+    writeln!(io::stderr(), "{footer}")
 }
 
 fn fail(e: CliError, json_mode: bool) -> ExitCode {

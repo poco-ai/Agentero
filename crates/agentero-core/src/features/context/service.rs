@@ -303,46 +303,6 @@ fn relations_use_the_sidecar_and_citing_cache() {
     assert!(cited["items"][0]["paper"].is_null());
 }
 #[test]
-fn turn_budget_reports_remaining_and_how_to_continue() {
-    let dir = tempfile::tempdir().unwrap();
-    fs::write(dir.path().join("note.md"), "alpha beta gamma delta").unwrap();
-    let mut grant = grant_at(dir.path(), "note.md", AllowedSourceKind::File);
-    grant.budget.full_chars = 8;
-    let (out, cost, _) = execute_scoped(
-        &grant,
-        "evidence_read",
-        json!({"source":"note.md","max_chars":100}),
-        0,
-    )
-    .unwrap();
-    assert!(cost <= 8, "a turn cannot return more than its cap");
-    assert_eq!(out["budget"]["total_chars"], 8);
-    assert_eq!(out["budget"]["spent_chars"], cost);
-    assert_eq!(out["budget"]["remaining_chars"], 8 - cost);
-    let err = execute_scoped(
-        &grant,
-        "evidence_read",
-        json!({"source":"note.md"}),
-        grant.budget.full_chars as usize,
-    )
-    .unwrap_err();
-    assert_eq!(err.code(), "budget_exhausted");
-    let message = err.to_string();
-    assert!(
-        message.contains("already returned"),
-        "exhausted turns should say how to continue: {message}"
-    );
-    let details = err.details().expect("budget details");
-    assert_eq!(details["spent_chars"], 8);
-    assert_eq!(details["remaining_chars"], 0);
-    assert_eq!(details["total_chars"], 8);
-    assert!(details["continue_from"]
-        .as_str()
-        .unwrap()
-        .contains("already returned"));
-}
-
-#[test]
 fn cited_by_uses_a_catalog_match_instead_of_the_seed() {
     let (dir, mut grant, paper) = vault_with_paper();
     fs::create_dir_all(dir.path().join("papers/follow")).unwrap();

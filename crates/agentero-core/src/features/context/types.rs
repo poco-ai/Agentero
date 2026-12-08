@@ -199,8 +199,9 @@ pub struct ContextPlan {
     pub immediate: Vec<ImmediateEvidence>,
     pub allowed: Vec<AllowedSource>,
     pub budget: ContextBudget,
-    /// Stable hash of the tool profile, allowed sources, budget, and expansion.
-    /// A quote edit does not change it. A new source does.
+    /// Stable hash of the tool profile, allowed sources, the default budget,
+    /// and expansion. A quote edit or a per-turn evidence cap does not change
+    /// it. A new source does.
     pub fingerprint: String,
 }
 

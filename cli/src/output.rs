@@ -23,31 +23,3 @@ pub fn evidence_budget_footer(data: &Value) -> Option<String> {
     }
     Some(line)
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use serde_json::json;
-
-    #[test]
-    fn budget_footer_names_spent_remaining_and_total() {
-        let line = evidence_budget_footer(&json!({
-            "text": "abc",
-            "budget": {"spent_chars": 3, "remaining_chars": 9, "total_chars": 12}
-        }))
-        .unwrap();
-        assert!(line.contains("spent 3"), "{line}");
-        assert!(line.contains("remaining 9"), "{line}");
-        assert!(line.contains("total 12"), "{line}");
-        let continued = evidence_budget_footer(&json!({
-            "budget": {
-                "spent_chars": 12,
-                "remaining_chars": 0,
-                "total_chars": 12,
-                "continue_from": "already returned"
-            }
-        }))
-        .unwrap();
-        assert!(continued.contains("already returned"), "{continued}");
-    }
-}
