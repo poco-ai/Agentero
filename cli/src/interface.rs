@@ -71,7 +71,6 @@ pub enum Decode {
 pub enum NativeCommand {
     PaperImportPdf,
     PaperImportBib,
-    PaperExport,
     PaperNoteFetch,
     PaperDownload,
     PaperExtract,

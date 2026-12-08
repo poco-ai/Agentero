@@ -353,9 +353,9 @@
 			},
 			{
 				"name": "no-recognize",
-				"help": "跳过 PDF 题录识别",
+				"help": "跳过联网题录识别，使用文件名建立题录",
 				"kind": "bool",
-				"help_en": "Skip online metadata recognition"
+				"help_en": "Skip online metadata recognition and use the filename for the catalog entry"
 			},
 			{
 				"name": "analyze",
@@ -365,7 +365,7 @@
 			}
 		],
 		"about_en": "Import one or more local PDF files",
-		"behavior": "按文件报告。默认识别题录，--no-recognize 可跳过；analyze 在入库后做版面分析，失败可针对已入库的论文重做。",
+		"behavior": "按文件报告。默认尝试联网识别题录；--no-recognize 仅用文件名建立题录，可离线入库。--analyze 入库后另行调用已配置的远程版面分析服务。",
 		"returns": "Import · items"
 	},
 	{
@@ -373,6 +373,7 @@
 		"sideEffects": "write",
 		"permission": "vault:write",
 		"stability": "internal",
+		"online": true,
 		"about": "从本地参考文献文件或 stdin 批量入库",
 		"example": "agentero paper import bib - < library.bib",
 		"result": "Import",
@@ -399,7 +400,7 @@
 			}
 		],
 		"about_en": "Import a bibliography file",
-		"behavior": "input=- 读 stdin。逐条返回创建、重复或错误，自动识别失败提示显式指定 format。",
+		"behavior": "input=- 读 stdin。通过联网引文转换服务解析输入，逐条返回创建、重复或错误。",
 		"returns": "Import · items"
 	},
 	{
@@ -496,9 +497,11 @@
 		"path": "paper export",
 		"sideEffects": "read",
 		"permission": "vault:read",
-		"stability": "internal",
+		"stability": "stable",
+		"online": true,
 		"about": "将选中的题录导出为参考文献",
 		"example": "agentero paper export --tag survey --format bibtex > survey.bib",
+		"tool": "paper_export",
 		"result": "Export",
 		"args": [
 			{
@@ -522,13 +525,16 @@
 			},
 			{
 				"name": "output",
+				"binding": {
+					"decode": "omit"
+				},
 				"help": "导出目的地，- 表示标准输出",
 				"default": "-",
 				"help_en": "Output file, or - for stdout"
 			}
 		],
 		"about_en": "Export selected catalog records to a bibliography",
-		"behavior": "不指定筛选导出全库；论文集合与标签筛选取交集。默认写 stdout；已有目标文件报冲突。",
+		"behavior": "不指定筛选导出全库；论文集合与标签筛选取交集，标签逐字匹配（忽略 ASCII 大小写）。默认写 stdout；已有目标文件报冲突。",
 		"returns": "Export · format, content, path, count"
 	},
 	{
