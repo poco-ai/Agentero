@@ -11,6 +11,7 @@ import {
 	type ElementSentenceHit,
 	type ElementSentenceMember,
 	elementSentenceAtPoint,
+	indexSentenceMembers,
 	mergeSentenceItems,
 	type SentenceFractionRect,
 	type SentenceItem,
@@ -30,6 +31,7 @@ import {
 	getTranslatedLinkSource,
 	subscribeTranslatedLinkSource,
 } from "@/lib/pdf/layout/translated-link-source";
+import type { GlyphRun } from "@/lib/pdf/layout/translated-links";
 import type { Paragraph, ParagraphLayout } from "@/lib/pdf/reflow/types";
 import {
 	pageSelectionInkRects,
@@ -58,11 +60,12 @@ type CatalogItem = SentenceItem & {
 	translated?: string;
 };
 
-/** Blocks currently published for this paper, including reflow placement. */
+/** Blocks on one page of the shared paper catalog, including reflow placement. */
 export function layoutSentenceCatalogItems(
 	docId: string,
+	pageIndex: number,
 ): readonly CatalogItem[] {
-	return itemsForScope(layoutSentenceScope(docId));
+	return pageItems(layoutSentenceScope(docId), pageIndex);
 }
 
 type GlyphDocument = {
@@ -103,9 +106,22 @@ const sourceGlyphs = new Map<
 const generationByScope = new Map<string, number>();
 const glyphs = new Map<string, readonly (readonly SentenceFractionRect[])[]>();
 const inflight = new Set<string>();
-const listeners = new Set<() => void>();
+const listeners = new Map<() => void, { docId: string; pageIndex: number }>();
 
-const catalogCache = new Map<string, CatalogItem[]>();
+type CatalogPage = {
+	items: CatalogItem[];
+	reflowReady?: boolean;
+	adopted?: {
+		published: readonly GlyphRun[] | undefined;
+		exact: readonly { text: string; rect: Rect }[] | undefined;
+	};
+};
+type SentenceCatalog = {
+	items: CatalogItem[];
+	pages: Map<number, CatalogPage>;
+	chains?: ReturnType<typeof indexSentenceMembers>;
+};
+const catalogCache = new Map<string, SentenceCatalog>();
 const lineRectCache = new Map<string, Map<number, SentenceFractionRect[]>>();
 const sentenceBandCache = new WeakMap<
 	readonly (readonly SentenceFractionRect[])[],
@@ -146,37 +162,56 @@ function scopeStillPublished(scope: string): boolean {
 	return false;
 }
 
-function itemsForScope(scope: string): CatalogItem[] {
+function catalogFor(scope: string): SentenceCatalog {
 	const cached = catalogCache.get(scope);
 	if (cached) return cached;
 	const groups: CatalogItem[][] = [];
 	for (const slot of slots.values()) {
 		if (slot.scope === scope) groups.push(slot.items);
 	}
-	const paired = groups
-		.flat()
-		.filter((item) =>
-			item.sentences?.some((sentence) => sentence.translated.trim()),
-		);
-	const items = mergeSentenceItems(groups).filter(
-		(item) =>
-			item.sentences?.some((sentence) => sentence.translated.trim()) ||
-			!paired.some(
-				(partner) =>
-					partner.pageIndex === item.pageIndex &&
-					partner.sentences?.some((sentence) =>
-						item.source
-							.replace(/\s+/g, " ")
-							.includes(sentence.quote.replace(/\s+/g, " ")),
-					),
-			),
-	);
-	catalogCache.set(scope, items);
-	return items;
+	const paired = new Map<number, string[]>();
+	for (const group of groups) {
+		for (const item of group) {
+			if (!item.sentences?.some((s) => s.translated.trim())) continue;
+			const quotes = paired.get(item.pageIndex) ?? [];
+			for (const sentence of item.sentences)
+				quotes.push(sentence.quote.replace(/\s+/g, " "));
+			paired.set(item.pageIndex, quotes);
+		}
+	}
+	const items = mergeSentenceItems(groups).filter((item) => {
+		const quotes = paired.get(item.pageIndex);
+		if (!quotes || item.sentences?.some((s) => s.translated.trim()))
+			return true;
+		const source = item.source.replace(/\s+/g, " ");
+		return !quotes.some((quote) => source.includes(quote));
+	});
+	const pages = new Map<number, CatalogPage>();
+	for (const item of items) {
+		const page = pages.get(item.pageIndex);
+		if (page) page.items.push(item);
+		else pages.set(item.pageIndex, { items: [item] });
+	}
+	const catalog = { items, pages };
+	catalogCache.set(scope, catalog);
+	return catalog;
+}
+
+function pageItems(scope: string, pageIndex: number) {
+	return catalogFor(scope).pages.get(pageIndex)?.items ?? [];
+}
+
+function mountedPages(query: PointerQuery) {
+	const scope = layoutSentenceScope(query.docId);
+	const pages = new Set([query.pageIndex]);
+	for (const page of listeners.values()) {
+		if (layoutSentenceScope(page.docId) === scope) pages.add(page.pageIndex);
+	}
+	return pages;
 }
 
 function notify(): void {
-	for (const listener of listeners) listener();
+	for (const listener of listeners.keys()) listener();
 }
 
 function sameHover(
@@ -244,8 +279,20 @@ export function layoutSentencePointerHover(): LayoutSentenceHover | null {
 	return hover;
 }
 
-export function subscribeLayoutSentenceHover(listener: () => void): () => void {
-	listeners.add(listener);
+export function subscribeLayoutSentenceHover(
+	docId: string,
+	pageIndex: number,
+	listener: () => void,
+): () => void {
+	listeners.set(listener, { docId, pageIndex });
+	// A virtualized partner page can enter the buffer without another pointer move.
+	if (
+		lastQuery &&
+		hover &&
+		layoutSentenceScope(lastQuery.docId) === layoutSentenceScope(docId) &&
+		hover.members.some((m) => m.pageIndex === pageIndex && !m.rects.length)
+	)
+		applyPointer(lastQuery);
 	return () => listeners.delete(listener);
 }
 
@@ -278,21 +325,19 @@ export function layoutSentenceLineRects(
 	if (cachedInk?.length) return cachedInk;
 	const cachedLines = lineRectCache.get(scope)?.get(pageIndex);
 	if (cachedLines) return cachedLines;
-	const rects = itemsForScope(scope)
-		.filter((item) => item.pageIndex === pageIndex)
-		.flatMap((item) => {
-			if (!item.reflow || !item.bbox.w || !item.bbox.h) return [];
-			const width = item.reflow.box.w / item.bbox.w;
-			const height = item.reflow.box.h / item.bbox.h;
-			return item.reflow.characters
-				.filter((char) => char.text.trim())
-				.map((char) => ({
-					x: char.visualBox.x / width,
-					y: char.visualBox.y / height,
-					w: char.visualBox.w / width,
-					h: char.visualBox.h / height,
-				}));
-		});
+	const rects = pageItems(scope, pageIndex).flatMap((item) => {
+		if (!item.reflow || !item.bbox.w || !item.bbox.h) return [];
+		const width = item.reflow.box.w / item.bbox.w;
+		const height = item.reflow.box.h / item.bbox.h;
+		return item.reflow.characters
+			.filter((char) => char.text.trim())
+			.map((char) => ({
+				x: char.visualBox.x / width,
+				y: char.visualBox.y / height,
+				w: char.visualBox.w / width,
+				h: char.visualBox.h / height,
+			}));
+	});
 	const pages =
 		lineRectCache.get(scope) ?? new Map<number, SentenceFractionRect[]>();
 	pages.set(pageIndex, rects);
@@ -319,7 +364,7 @@ export function publishLayoutSentenceCatalog(
 		bumpScope(previous.scope);
 	}
 	if (!scopeStillPublished(scope) && !sources.has(scope)) bumpScope(scope);
-	const merged = itemsForScope(scope);
+	const merged = catalogFor(scope).items;
 	if (
 		hover &&
 		layoutSentenceScope(hover.docId) === scope &&
@@ -353,11 +398,15 @@ function glyphsFor(
 	const pageLines = layoutSentenceLineRects(scope, pageIndex);
 	const lines = pageLines.length ? pageLines : EMPTY_LINE_RECTS;
 	const items = point
-		? sentenceItemsUnderPoint(itemsForScope(scope), pageIndex, point.x, point.y)
-		: itemsForScope(scope);
+		? sentenceItemsUnderPoint(
+				pageItems(scope, pageIndex),
+				pageIndex,
+				point.x,
+				point.y,
+			)
+		: pageItems(scope, pageIndex);
 	for (const item of items) {
-		if (item.pageIndex !== pageIndex || (awaitingGlyphs && !item.reflow))
-			continue;
+		if (awaitingGlyphs && !item.reflow) continue;
 		const cached = glyphs.get(glyphKey(scope, item));
 		if (!cached) continue;
 		let entry = sentenceBandCache.get(cached);
@@ -398,10 +447,19 @@ function adoptPublishedRuns(scope: string, pageIndex: number): boolean {
 		getTranslatedLinkSource(scope).glyphRunsByPage.get(pageIndex);
 	const exact = sourceGlyphs.get(scope)?.get(pageIndex);
 	if (!published?.length && !exact?.length) return false;
-	const items = itemsForScope(scope).filter(
-		(item) =>
-			item.pageIndex === pageIndex &&
-			!rectsHaveBoxes(glyphs.get(glyphKey(scope, item)) ?? []),
+	const catalog = catalogFor(scope).pages.get(pageIndex);
+	if (!catalog) return false;
+	// An unsuccessful alignment is final for these inputs. A new catalog,
+	// published run array or exact geometry must still retry it.
+	if (
+		catalog.adopted &&
+		catalog.adopted.published === published &&
+		catalog.adopted.exact === exact
+	)
+		return false;
+	catalog.adopted = { published, exact };
+	const items = catalog.items.filter(
+		(item) => !rectsHaveBoxes(glyphs.get(glyphKey(scope, item)) ?? []),
 	);
 	if (!items.length) return false;
 	// Keep exact endpoints when the catalog changes after a page has been read.
@@ -417,41 +475,28 @@ function adoptPublishedRuns(scope: string, pageIndex: number): boolean {
 	}));
 	let changed = false;
 	for (const item of items) {
-		if (!(item.sentences?.length ?? 0)) continue;
-		const key = glyphKey(scope, item);
-		const existing = glyphs.get(key);
-		if (existing && rectsHaveBoxes(existing)) continue;
-		const rects = item.sentences?.length
-			? sentenceGlyphRects({
-					sentences: item.sentences,
-					raw: item.raw,
-					source: item.source,
-					runs,
-					glyphs: page ? exact : undefined,
-					pageWidth: width,
-					pageHeight: height,
-					bbox: item.bbox,
-				})
-			: [];
-		if (!rectsHaveBoxes(rects)) {
-			if (!existing) glyphs.set(key, rects);
-			continue;
-		}
-		glyphs.set(key, rects);
-		changed = true;
+		const rects = sentenceGlyphRects({
+			sentences: item.sentences ?? [],
+			raw: item.raw,
+			source: item.source,
+			runs,
+			glyphs: page ? exact : undefined,
+			pageWidth: width,
+			pageHeight: height,
+			bbox: item.bbox,
+		});
+		glyphs.set(glyphKey(scope, item), rects);
+		if (rectsHaveBoxes(rects)) changed = true;
 	}
 	return changed;
 }
 
 function adoptReflowGlyphs(scope: string, pageIndex: number): void {
-	for (const item of itemsForScope(scope)) {
-		if (
-			item.pageIndex !== pageIndex ||
-			!item.reflow ||
-			item.bbox.w <= 0 ||
-			item.bbox.h <= 0
-		)
-			continue;
+	const page = catalogFor(scope).pages.get(pageIndex);
+	if (!page || page.reflowReady) return;
+	page.reflowReady = true;
+	for (const item of page.items) {
+		if (!item.reflow || item.bbox.w <= 0 || item.bbox.h <= 0) continue;
 		const key = glyphKey(scope, item);
 		if (rectsHaveBoxes(glyphs.get(key) ?? [])) continue;
 		const width = item.reflow.box.w / item.bbox.w;
@@ -476,15 +521,13 @@ export function primeLayoutSentenceGlyphs(
 	const scope = layoutSentenceScope(documentId);
 	const source = sources.get(scope);
 	if (!source) return;
-	const pageItems = itemsForScope(scope).filter(
-		(item) => item.pageIndex === pageIndex,
-	);
-	if (pageItems.length === 0) return;
-	const items = pageItems.filter((item) => !glyphs.has(glyphKey(scope, item)));
-	if (items.length === 0 && sourceGlyphs.get(scope)?.has(pageIndex)) return;
 	const captured = scopeGeneration(scope);
 	const flight = `${scope}:${pageIndex}:${captured}`;
 	if (inflight.has(flight)) return;
+	const onPage = pageItems(scope, pageIndex);
+	if (onPage.length === 0) return;
+	const items = onPage.filter((item) => !glyphs.has(glyphKey(scope, item)));
+	if (items.length === 0 && sourceGlyphs.get(scope)?.has(pageIndex)) return;
 	const engine = source.engine;
 	const document = source.getDocument();
 	const page = document?.pages[pageIndex];
@@ -592,8 +635,8 @@ export function primeLayoutSentenceGlyphs(
 					new Map<number, { text: string; rect: Rect }[]>();
 				pages.set(pageIndex, exact);
 				sourceGlyphs.set(scope, pages);
-				for (const item of itemsForScope(scope).filter(
-					(item) => item.pageIndex === pageIndex && !item.reflow,
+				for (const item of pageItems(scope, pageIndex).filter(
+					(item) => !item.reflow,
 				)) {
 					glyphs.set(
 						glyphKey(scope, item),
@@ -638,23 +681,29 @@ export function primeLayoutSentenceGlyphs(
 	});
 }
 
-function hoveredMembers(query: PointerQuery, hit: ElementSentenceHit) {
+function hoveredMembers(
+	query: PointerQuery,
+	hit: ElementSentenceHit,
+	activate: boolean,
+) {
 	const scope = layoutSentenceScope(query.docId);
-	for (const member of hit.members) {
-		adoptReflowGlyphs(scope, member.pageIndex);
-		adoptPublishedRuns(scope, member.pageIndex);
-	}
+	// Hover only needs pages that can paint. An explicit activation still
+	// prepares the full chain for the cross-page selection toolbar.
+	const pages = activate ? null : mountedPages(query);
 	const pageMaps = new Map<number, ReturnType<typeof glyphsFor>>();
 	return hit.members.map((member) => {
-		let map = pageMaps.get(member.pageIndex);
+		const { pageIndex } = member;
+		if (pages && !pages.has(pageIndex)) return { ...member, rects: [] };
+		let map = pageMaps.get(pageIndex);
 		if (!map) {
-			map = glyphsFor(scope, member.pageIndex);
-			pageMaps.set(member.pageIndex, map);
+			adoptReflowGlyphs(scope, pageIndex);
+			adoptPublishedRuns(scope, pageIndex);
+			map = glyphsFor(scope, pageIndex);
+			pageMaps.set(pageIndex, map);
 		}
-		return {
-			...member,
-			rects: [...(map.get(member.itemId)?.[member.sentenceIndex] ?? [])],
-		};
+		const rects = map.get(member.itemId)?.[member.sentenceIndex] ?? [];
+		if (!rects.length) primeLayoutSentenceGlyphs(pageIndex, query.docId);
+		return { ...member, rects: [...rects] };
 	});
 }
 
@@ -724,8 +773,11 @@ function samplesNearPointer(query: PointerQuery): PointerQuery[] {
 }
 
 function locateSentence(scope: string, query: PointerQuery) {
+	const catalog = catalogFor(scope);
+	catalog.chains ??= indexSentenceMembers(catalog.items);
 	return elementSentenceAtPoint({
-		items: itemsForScope(scope),
+		items: pageItems(scope, query.pageIndex),
+		chains: catalog.chains,
 		glyphs: glyphsFor(scope, query.pageIndex, {
 			x: query.x,
 			y: query.y,
@@ -738,11 +790,19 @@ function locateSentence(scope: string, query: PointerQuery) {
 	});
 }
 
-function applyPointer(query: PointerQuery, track = false): void {
+function applyPointer(
+	query: PointerQuery,
+	mode: "move" | "activate" | "refresh" = "refresh",
+): void {
+	const track = mode === "move";
 	if (held) return;
 	if (suppressed) {
 		lastSample = null;
 		publish(null);
+		return;
+	}
+	if (track && pointerInCurrentSentence(query)) {
+		lastSample = query;
 		return;
 	}
 	const scope = layoutSentenceScope(query.docId);
@@ -750,15 +810,9 @@ function applyPointer(query: PointerQuery, track = false): void {
 	adoptPublishedRuns(scope, query.pageIndex);
 	if (
 		!sourceGlyphs.get(scope)?.has(query.pageIndex) &&
-		itemsForScope(scope).some(
-			(item) => item.pageIndex === query.pageIndex && !item.reflow,
-		)
+		pageItems(scope, query.pageIndex).some((item) => !item.reflow)
 	) {
 		primeLayoutSentenceGlyphs(query.pageIndex, query.docId);
-	}
-	if (track && pointerInCurrentSentence(query)) {
-		lastSample = query;
-		return;
 	}
 	const samples =
 		track && !query.elementSelection ? samplesNearPointer(query) : null;
@@ -794,7 +848,7 @@ function applyPointer(query: PointerQuery, track = false): void {
 		publish(null);
 		return;
 	}
-	const members = hoveredMembers(chosen, locate.hit);
+	const members = hoveredMembers(chosen, locate.hit, mode === "activate");
 	const regionId =
 		chosen === query
 			? query.regionId
@@ -808,23 +862,19 @@ function applyPointer(query: PointerQuery, track = false): void {
 		pageIndex: query.pageIndex,
 		members,
 	});
-	const primed = new Set<number>();
-	for (const member of members) {
-		if (member.rects.length > 0 || primed.has(member.pageIndex)) continue;
-		primed.add(member.pageIndex);
-		primeLayoutSentenceGlyphs(member.pageIndex, query.docId);
-	}
 }
 
 subscribeTranslatedLinkSource(() => {
 	if (!lastQuery || suppressed) return;
 	const scope = layoutSentenceScope(lastQuery.docId);
-	const pages = new Set<number>([lastQuery.pageIndex]);
-	if (hover && layoutSentenceScope(hover.docId) === scope) {
-		for (const member of hover.members) pages.add(member.pageIndex);
-	}
+	const pages = mountedPages(lastQuery);
 	let changed = false;
 	for (const pageIndex of pages) {
+		if (
+			pageIndex !== lastQuery.pageIndex &&
+			!hover?.members.some((m) => m.pageIndex === pageIndex)
+		)
+			continue;
 		if (adoptPublishedRuns(scope, pageIndex)) changed = true;
 	}
 	if (changed) applyPointer(lastQuery);
@@ -835,7 +885,7 @@ export function syncLayoutSentencePointer(query: PointerQuery): void {
 	if (held && query.elementSelection)
 		releaseHeldLayoutSentenceHover(held.docId);
 	lastQuery = query;
-	applyPointer(query, true);
+	applyPointer(query, "move");
 }
 
 /** Click / Enter resolves the sentence even if the drag guard had cleared it. */
@@ -847,7 +897,7 @@ export function sentenceForActivation(
 	// otherwise `applyPointer` stays frozen and resolves a stale document.
 	held = null;
 	lastQuery = query;
-	applyPointer(query);
+	applyPointer(query, "activate");
 	const current = hover;
 	if (
 		!current ||
