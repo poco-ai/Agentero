@@ -135,7 +135,23 @@ fn parse_value(input: &str, bytes: &[u8], mut i: usize, closer: u8) -> (String, 
         }
         break;
     }
-    (latex::strip_tex(&parts.join("")), i)
+    (latex::strip_tex(&escape_percent(&parts.join(""))), i)
+}
+
+/// BibTeX has no comments inside an entry, so a bare `%` (e.g. in a URL's
+/// `%20`) is literal text; escape it so `strip_tex` does not treat it as a
+/// TeX comment and drop the rest of the value.
+fn escape_percent(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut escaped = false;
+    for c in s.chars() {
+        if c == '%' && !escaped {
+            out.push('\\');
+        }
+        escaped = c == '\\' && !escaped;
+        out.push(c);
+    }
+    out
 }
 
 /// Skip past a balanced `{…}` / `(…)` group; `i` starts just after the opener.
@@ -230,3 +246,7 @@ mod tests {
         assert_eq!(authors, vec!["Ashish Vaswani", "Noam Shazeer"]);
     }
 }
+
+#[cfg(test)]
+#[path = "bib_tests.rs"]
+mod percent_tests;
