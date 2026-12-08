@@ -839,6 +839,32 @@ fn ensure(output: &std::process::Output, action: &str) -> Result<(), AppError> {
     }
 }
 
+fn apply_proxy_env(command: &mut Command, proxy: Option<&str>) {
+    let Some(proxy) = proxy else {
+        return;
+    };
+    for key in [
+        "HTTP_PROXY",
+        "HTTPS_PROXY",
+        "ALL_PROXY",
+        "http_proxy",
+        "https_proxy",
+        "all_proxy",
+    ] {
+        command.env(key, proxy);
+    }
+    let existing = std::env::var("NO_PROXY")
+        .or_else(|_| std::env::var("no_proxy"))
+        .ok()
+        .filter(|value| !value.trim().is_empty());
+    let no_proxy = match existing {
+        Some(existing) => format!("{existing},127.0.0.1,localhost,::1"),
+        None => "127.0.0.1,localhost,::1".to_string(),
+    };
+    command.env("NO_PROXY", no_proxy.clone());
+    command.env("no_proxy", no_proxy);
+}
+
 async fn git_run(
     dir: &Path,
     program: &Path,
@@ -853,6 +879,8 @@ async fn git_run(
         .args(args)
         .current_dir(dir)
         .env("GIT_TERMINAL_PROMPT", if interactive { "1" } else { "0" });
+    let proxy = crate::core::http::effective_proxy_url();
+    apply_proxy_env(&mut command, proxy.as_deref());
     if interactive {
         command.env("GCM_INTERACTIVE", "auto");
     }
@@ -871,8 +899,8 @@ async fn git_run(
 #[cfg(test)]
 mod tests {
     use super::{
-        commit_message, is_auth, is_conflict, merge_gitignore, normalize_branch,
-        normalize_github_remote, parse_git_log, writing_project_dir_ok,
+        apply_proxy_env, commit_message, is_auth, is_conflict, merge_gitignore, normalize_branch,
+        normalize_github_remote, parse_git_log, writing_project_dir_ok, Command,
     };
 
     #[test]
@@ -940,6 +968,43 @@ mod tests {
             let position = rules.iter().position(|line| *line == rule).unwrap();
             assert!(position > pdf_rule, "{rule} must follow *.pdf");
         }
+    }
+
+    #[test]
+    fn passes_the_effective_proxy_to_git_children() {
+        let mut command = Command::new("git");
+        apply_proxy_env(&mut command, Some("http://127.0.0.1:7890"));
+        let env = command
+            .as_std()
+            .get_envs()
+            .map(|(key, value)| {
+                (
+                    key.to_string_lossy().into_owned(),
+                    value.map(|v| v.to_string_lossy().into_owned()),
+                )
+            })
+            .collect::<std::collections::HashMap<_, _>>();
+        for key in [
+            "HTTP_PROXY",
+            "HTTPS_PROXY",
+            "ALL_PROXY",
+            "http_proxy",
+            "https_proxy",
+            "all_proxy",
+        ] {
+            assert_eq!(
+                env.get(key).and_then(|value| value.as_deref()),
+                Some("http://127.0.0.1:7890")
+            );
+        }
+        assert!(env
+            .get("NO_PROXY")
+            .and_then(|value| value.as_deref())
+            .is_some_and(|value| value.contains("127.0.0.1")));
+        assert!(env
+            .get("no_proxy")
+            .and_then(|value| value.as_deref())
+            .is_some_and(|value| value.contains("127.0.0.1")));
     }
 
     #[test]
