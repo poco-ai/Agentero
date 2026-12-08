@@ -120,11 +120,13 @@ fn location_of(cfg: &SyncBackendConfig) -> String {
     }
 }
 
-fn status(vault: &Path, globals: &GlobalOpts) -> Result<Value, CliError> {
-    let (key, cfg) = entry_for(vault);
-    let binding = binding_for(vault).1;
+fn status(vault: &Path) -> Result<Value, CliError> {
+    let (_, binding) = binding_for(vault);
     let meta = local::read_meta(vault)?;
-    let style = globals.style;
+    let (backend, location) = binding
+        .as_ref()
+        .map(|b| (backend_label(b.primary.backend), location_of(&b.primary)))
+        .unzip();
 
     // Mirrors are read-only copies; they have their own state and errors.
     let mirrors: Vec<Value> = binding
@@ -147,73 +149,12 @@ fn status(vault: &Path, globals: &GlobalOpts) -> Result<Value, CliError> {
         })
         .unwrap_or_default();
 
-    let mut v = json!({
-        "vault": key,
-        "configured": cfg.is_some(),
-        "lastSyncAt": meta.last_sync_at,
-        "lastVersion": meta.last_version,
-        "lastError": meta.last_error,
+    Ok(json!({
+        "backend": backend,
+        "location": location,
+        "last_run": meta.last_sync_at,
         "mirrors": mirrors,
-    });
-
-    let mut lines = Vec::new();
-    match &cfg {
-        Some(cfg) => {
-            let target = match cfg.backend {
-                SyncBackendKind::S3 => format!("s3 {} / {}", cfg.endpoint, cfg.bucket),
-                SyncBackendKind::Webdav => format!("webdav {}", cfg.webdav_url),
-                SyncBackendKind::Git => {
-                    format!("git {} ({})", cfg.git_remote, cfg.git_branch)
-                }
-                SyncBackendKind::Agentero => {
-                    format!("agentero {} ({})", cfg.agentero_subject, cfg.agentero_api)
-                }
-            };
-            lines.push(format!("{} {target}", style.key("backend")));
-            if !cfg.prefix.trim().is_empty() {
-                lines.push(format!("{} {}", style.key("prefix"), cfg.prefix));
-            }
-        }
-        None => lines.push(
-            style
-                .dim("not configured (`agentero sync configure`)")
-                .to_string(),
-        ),
-    }
-    match &meta.last_sync_at {
-        Some(at) => lines.push(format!(
-            "{} {at} ({})",
-            style.key("last sync"),
-            style.dim(&format!("version {}", meta.last_version))
-        )),
-        None => lines.push(style.dim("never synced").to_string()),
-    }
-    if let Some(err) = &meta.last_error {
-        lines.push(format!("{} {err}", style.error_label("last error:")));
-    }
-    if let (Some(obj), Some(cfg)) = (v.as_object_mut(), cfg) {
-        obj.insert("config".into(), serde_json::to_value(cfg.masked())?);
-    }
-    if let Some(binding) = &binding {
-        for (index, mirror) in binding.mirrors.iter().enumerate() {
-            let state = engine::mirror_state(vault, mirror);
-            let target = format!("{} {}", backend_label(mirror.backend), location_of(mirror));
-            let detail = match (&state.last_error, &state.last_sync_at) {
-                (Some(error), _) => format!("{} ({})", style.error_label("failed"), error),
-                (None, Some(at)) => format!("{} v{}", style.dim(at), state.last_version),
-                (None, None) => style.dim("never published").to_string(),
-            };
-            lines.push(format!(
-                "{} {} {target} — {detail}",
-                style.key("mirror"),
-                index + 1
-            ));
-        }
-    }
-    if let Some(obj) = v.as_object_mut() {
-        obj.insert("lines".into(), json!(lines));
-    }
-    Ok(v)
+    }))
 }
 
 async fn configure(
@@ -492,15 +433,13 @@ async fn test(vault: &Path) -> Result<Value, CliError> {
 async fn now(
     vault: &Path,
     selection: Option<&str>,
-    progress_flag: bool,
     globals: &GlobalOpts,
 ) -> Result<Value, CliError> {
     let lock = SyncLock::acquire(vault)?;
     let (_, binding) = binding_for(vault);
     let binding = binding.ok_or_else(sync_not_configured)?;
 
-    let show_progress =
-        !globals.quiet && (progress_flag || !matches!(globals.format, OutputFormat::Json));
+    let show_progress = !globals.quiet && !matches!(globals.format, OutputFormat::Json);
     let progress = move |phase: &str, current: usize, total: usize| {
         if show_progress {
             eprintln!("sync: {phase} {current}/{total}");
@@ -524,30 +463,17 @@ async fn now(
             engine::publish_mirror(vault, &binding.mirrors[index - 1], &progress).await?
         }
     };
-    let style = globals.style;
-    let mut v = serde_json::to_value(&outcome)?;
-    if let Some(obj) = v.as_object_mut() {
-        let mut lines = vec![format!(
-            "{} version={} up={} down={} deleted-local={} removed-remote={}",
-            style.ok("synced"),
-            outcome.version,
-            outcome.uploaded,
-            outcome.downloaded,
-            outcome.deleted_local,
-            outcome.removed_remote,
-        )];
-        for copy in &outcome.conflict_copies {
-            lines.push(format!("{} {copy}", style.error_label("conflict copy:")));
-        }
-        obj.insert("lines".into(), json!(lines));
-    }
-    Ok(v)
+    Ok(json!({
+        "uploaded": outcome.uploaded,
+        "downloaded": outcome.downloaded,
+        "conflicts": outcome.conflict_copies,
+        "errors": [],
+    }))
 }
 
 async fn overwrite(
     vault: &Path,
     direction: engine::OverwriteDirection,
-    progress_flag: bool,
     globals: &GlobalOpts,
 ) -> Result<Value, CliError> {
     let (_, cfg) = entry_for(vault);
@@ -577,35 +503,27 @@ async fn overwrite(
         return Err(CliError::needs_confirmation("overwrite cancelled"));
     }
     let lock = SyncLock::acquire(vault)?;
-    let show_progress = progress_flag || !matches!(globals.format, OutputFormat::Json);
+    let show_progress = !matches!(globals.format, OutputFormat::Json);
     let progress = move |phase: &str, current: usize, total: usize| {
         if show_progress {
             eprintln!("sync: {phase} {current}/{total}");
         }
     };
     let outcome = engine::overwrite_locked(&lock, &cfg, direction, &progress).await?;
-    let mut v = serde_json::to_value(&outcome)?;
-    if let Some(obj) = v.as_object_mut() {
-        obj.insert(
-            "direction".into(),
-            json!(match direction {
-                engine::OverwriteDirection::RemoteToLocal => "remoteToLocal",
-                engine::OverwriteDirection::LocalToRemote => "localToRemote",
-            }),
-        );
-        obj.insert("preview".into(), serde_json::to_value(&preview)?);
-        let lines = vec![format!(
-            "{} version={} up={} down={} deleted-local={} removed-remote={}",
-            style.ok("overwritten"),
-            outcome.version,
-            outcome.uploaded,
-            outcome.downloaded,
-            outcome.deleted_local,
-            outcome.removed_remote,
-        )];
-        obj.insert("lines".into(), json!(lines));
-    }
-    Ok(v)
+    Ok(json!({
+        "changed": true,
+        "preview": false,
+        "direction": match direction {
+            engine::OverwriteDirection::RemoteToLocal => "remoteToLocal",
+            engine::OverwriteDirection::LocalToRemote => "localToRemote",
+        },
+        "version": outcome.version,
+        "uploaded": outcome.uploaded,
+        "downloaded": outcome.downloaded,
+        "deleted_local": outcome.deleted_local,
+        "removed_remote": outcome.removed_remote,
+        "impact": preview,
+    }))
 }
 
 fn disconnect(vault: &Path, globals: &GlobalOpts) -> Result<Value, CliError> {
@@ -627,32 +545,15 @@ fn disconnect(vault: &Path, globals: &GlobalOpts) -> Result<Value, CliError> {
 pub async fn dispatch(route: &str, a: &Value, g: &GlobalOpts) -> Result<Value, CliError> {
     use crate::dispatch::{input_text, string, strings};
     let vault = resolve_vault(g)?;
-    let state = || -> Result<Value, CliError> {
-        let value = status(&vault, g)?;
-        let (_, cfg) = entry_for(&vault);
-        let (backend, location) = cfg
-            .as_ref()
-            .map(|c| (backend_label(c.backend).to_string(), location_of(c)))
-            .unzip();
-        Ok(json!({
-            "backend": backend,
-            "location": location,
-            "last_run": value["lastSyncAt"],
-            "mirrors": value["mirrors"],
-        }))
-    };
     match route {
-        "sync status" => return state(),
+        "sync status" => return status(&vault),
         "sync test" => {
             test(&vault).await?;
             return Ok(json!({"ok":true,"checks":[{"outcome":"passed","id":"connection"}]}));
         }
         "sync run" => {
             let selected = a.get("backend").and_then(|v| v.as_str());
-            let r = now(&vault, selected, false, g).await?;
-            return Ok(
-                json!({"uploaded":r["uploaded"],"downloaded":r["downloaded"],"conflicts":r["conflictCopies"],"errors":[]}),
-            );
+            return now(&vault, selected, g).await;
         }
         "sync disconnect" => {
             disconnect(&vault, g)?;
@@ -674,18 +575,7 @@ pub async fn dispatch(route: &str, a: &Value, g: &GlobalOpts) -> Result<Value, C
                     ))
                 }
             };
-            let r = overwrite(&vault, direction, false, g).await?;
-            return Ok(json!({
-                "changed": true,
-                "preview": false,
-                "direction": r["direction"],
-                "version": r["version"],
-                "uploaded": r["uploaded"],
-                "downloaded": r["downloaded"],
-                "deleted_local": r["deletedLocal"],
-                "removed_remote": r["removedRemote"],
-                "impact": r["preview"],
-            }));
+            return overwrite(&vault, direction, g).await;
         }
         _ => {}
     }
@@ -714,5 +604,5 @@ pub async fn dispatch(route: &str, a: &Value, g: &GlobalOpts) -> Result<Value, C
         .map(|p| serde_json::from_str::<Value>(&input_text(p)?).map_err(CliError::from))
         .transpose()?;
     configure(&vault, &flags, g, supplied.as_ref()).await?;
-    state()
+    status(&vault)
 }

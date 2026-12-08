@@ -1,6 +1,5 @@
 import { createPluginRegistration } from "@embedpdf/core";
 import { EmbedPDF } from "@embedpdf/core/react";
-import type { PdfLinkAnnoObject } from "@embedpdf/models";
 import { AiManagerPluginPackage } from "@embedpdf/plugin-ai-manager/react";
 import {
 	AnnotationPluginPackage,
@@ -59,15 +58,11 @@ import { PdfOutlinePanel } from "@/components/viewer/pdf/chrome/pdf-outline-pane
 import { PdfReferencesPanel } from "@/components/viewer/pdf/chrome/pdf-references-panel";
 import { PdfToolbar } from "@/components/viewer/pdf/chrome/pdf-toolbar";
 import { usePdfEngineContext } from "@/components/viewer/pdf/engine-provider";
-import { EPHEMERAL_PREVIEW_OPEN_MS } from "@/components/viewer/pdf/floating-hover";
-import { useHoverIntent } from "@/components/viewer/pdf/hooks/use-hover-intent";
 import { usePdfActiveAnchors } from "@/components/viewer/pdf/hooks/use-pdf-active-anchors";
 import { usePdfAskThreads } from "@/components/viewer/pdf/hooks/use-pdf-ask-threads";
 import { usePdfBookmarkEditor } from "@/components/viewer/pdf/hooks/use-pdf-bookmark-editor";
 import { usePdfCards } from "@/components/viewer/pdf/hooks/use-pdf-cards";
 import { usePdfChromeVisibility } from "@/components/viewer/pdf/hooks/use-pdf-chrome-visibility";
-import { usePdfCitations } from "@/components/viewer/pdf/hooks/use-pdf-citations";
-import { usePdfCrossrefPreview } from "@/components/viewer/pdf/hooks/use-pdf-crossref-preview";
 import { usePdfFind } from "@/components/viewer/pdf/hooks/use-pdf-find";
 import { usePdfHighlights } from "@/components/viewer/pdf/hooks/use-pdf-highlights";
 import { usePdfImmersivePosition } from "@/components/viewer/pdf/hooks/use-pdf-immersive-position";
@@ -75,7 +70,7 @@ import { usePdfJumpBack } from "@/components/viewer/pdf/hooks/use-pdf-jump-back"
 import { usePdfLayoutCluster } from "@/components/viewer/pdf/hooks/use-pdf-layout-cluster";
 import { usePdfLeftPanels } from "@/components/viewer/pdf/hooks/use-pdf-left-panels";
 import { usePdfLinkInk } from "@/components/viewer/pdf/hooks/use-pdf-link-ink";
-import { usePdfLinkUrlTip } from "@/components/viewer/pdf/hooks/use-pdf-link-url-tip";
+import { usePdfLinkPreviews } from "@/components/viewer/pdf/hooks/use-pdf-link-previews";
 import { usePdfMarkActions } from "@/components/viewer/pdf/hooks/use-pdf-mark-actions";
 import { usePdfMarksIo } from "@/components/viewer/pdf/hooks/use-pdf-marks-io";
 import { usePdfNavigation } from "@/components/viewer/pdf/hooks/use-pdf-navigation";
@@ -139,7 +134,6 @@ import type {
 	PdfDocumentLoadResult,
 	PdfViewerInnerProps,
 	PdfViewerProps,
-	ScreenPoint,
 	SelectionCommentDraft,
 	SelectionMenuState,
 } from "@/components/viewer/pdf/types";
@@ -213,10 +207,6 @@ import {
 	publishTranslatedLinkSource,
 } from "@/lib/pdf/layout/translated-link-source";
 import { selectionAnchorFromVisible } from "@/lib/pdf/layout/visible-selection-rects";
-import {
-	linkPreviewDragActive,
-	subscribeLinkPreviewDrag,
-} from "@/lib/pdf/link-preview-drag";
 import type { PdfReloadPosition } from "@/lib/pdf/reload-position";
 import { pickPdfSearchDocumentId } from "@/lib/pdf/search-target";
 import {
@@ -821,21 +811,6 @@ function PdfViewerInner({
 		return (figure: number, supplement: number) =>
 			resolveSupplementFigureUrl(identity, figure, supplement);
 	}, [paperMeta]);
-	/**
-	 * The supplement URL is shown through the shared external-link preview card;
-	 * its hook is created below the cross-reference preview, so route through a
-	 * ref (same pattern as the sibling `clear*Ref` callbacks).
-	 */
-	const showSupplementUrlRef = useRef<
-		(url: string, clientPoint?: ScreenPoint | null) => void
-	>(() => {});
-	const showSupplementUrl = useCallback(
-		(url: string, clientPoint?: ScreenPoint | null) => {
-			showSupplementUrlRef.current(url, clientPoint ?? null);
-		},
-		[],
-	);
-
 	const handleImportToLibrary = useCallback(async () => {
 		if (!importIdentifier || importBusy) return;
 		setImportBusy(true);
@@ -1343,12 +1318,6 @@ function PdfViewerInner({
 
 	// ---- In-text citation / internal PDF links ----
 
-	// Sibling clear refs so citation ↔ crossref can dismiss each other without
-	// a circular hook dependency (Fix #430 overlay exclusivity).
-	const clearCrossrefPreviewRef = useRef<() => void>(() => {});
-	const clearCitationPreviewRef = useRef<() => void>(() => {});
-	const clearLinkUrlTipRef = useRef<() => void>(() => {});
-
 	// Origin stack behind the "jump back" chip (#505).
 	const {
 		backTarget: jumpBackTarget,
@@ -1409,17 +1378,22 @@ function PdfViewerInner({
 	}, [docId]);
 
 	const {
-		citationPreview,
 		citationLinks,
-		scheduleCitationHide,
-		markCitationHoverEnter,
-		clearCitationPreview,
-		handleCitationLinkActivate,
-		handleCitationLinkHover,
-		hasCitationMatch,
-		citationImport,
 		pageOrigins,
-	} = usePdfCitations({
+		handleCitationLinkActivate,
+		handleLinkHover,
+		handleLinkUrlHover,
+		citationPreview,
+		markCitationHoverEnter,
+		scheduleCitationHide,
+		citationImportMenu,
+		crossrefPreview,
+		markCrossrefHoverEnter,
+		scheduleCrossrefHide,
+		linkUrlTip,
+		markLinkUrlHoverEnter,
+		scheduleLinkUrlHide,
+	} = usePdfLinkPreviews({
 		pageTextRects,
 		nativeCitationLinks,
 		engineRef,
@@ -1434,104 +1408,14 @@ function PdfViewerInner({
 		sourceBytes,
 		isRemotePaper,
 		importIdentifier,
-		onPreviewShow: () => {
-			clearCrossrefPreviewRef.current();
-			clearLinkUrlTipRef.current();
-		},
+		suppression: activeCard || selectionMenu || isSelecting ? "dismiss" : null,
+		supplementImageUrl: supplementFigureUrl,
 		onBeforeInternalJump: captureJumpOrigin,
 		onInternalJump: (target) => {
-			// Same as the citation card: the scroll strands a stationary pointer,
-			// so dismiss the crossref preview with the jump it caused (#528).
-			clearCrossrefPreviewRef.current();
-			clearLinkUrlTipRef.current();
 			commitJumpOrigin();
 			flashJumpTarget(target);
 		},
 	});
-
-	// Cross-reference (\ref) hover: preview the figure/table/equation crop,
-	// or fallback destination crop for unmapped citations / internal links.
-	// When structured metadata exists for a citation, hasCitationMatch suppresses
-	// this preview in favor of the rich metadata card.
-	const {
-		crossrefPreview,
-		scheduleCrossrefHide,
-		markCrossrefHoverEnter,
-		clearCrossrefPreview,
-		handleCrossrefLinkHover,
-	} = usePdfCrossrefPreview({
-		docId,
-		hostRef,
-		zoomRef,
-		paperAbsPath,
-		sourceBytes,
-		engineRef,
-		docCapRef,
-		onPreviewShow: () => {
-			clearCitationPreviewRef.current();
-			clearLinkUrlTipRef.current();
-		},
-		hasCitationMatch,
-		supplementImageUrl: supplementFigureUrl,
-		onSupplementPreview: showSupplementUrl,
-	});
-
-	const {
-		linkUrlTip,
-		scheduleLinkUrlHide,
-		markLinkUrlHoverEnter,
-		clearLinkUrlTip,
-		handleLinkUrlHover: hoverLinkUrl,
-	} = usePdfLinkUrlTip();
-
-	clearCitationPreviewRef.current = clearCitationPreview;
-	clearCrossrefPreviewRef.current = clearCrossrefPreview;
-	clearLinkUrlTipRef.current = clearLinkUrlTip;
-	showSupplementUrlRef.current = hoverLinkUrl;
-
-	// Hover intent (#1213): a card opens only after the pointer has rested on a
-	// link. Crossing dense citation / figure links on the way somewhere else
-	// must not flash a card or start the async crop behind it; leaving cancels
-	// the pending open. Hiding stays with the cards' sticky-hover timers.
-	const showLinkPreview = useCallback(
-		(payload: {
-			link: PdfLinkAnnoObject;
-			clientPoint?: ScreenPoint | null;
-		}) => {
-			handleCitationLinkHover(payload.link, payload.clientPoint);
-			handleCrossrefLinkHover(payload.link, payload.clientPoint);
-		},
-		[handleCitationLinkHover, handleCrossrefLinkHover],
-	);
-	const hideLinkPreview = useCallback(() => {
-		handleCitationLinkHover(null);
-		handleCrossrefLinkHover(null);
-	}, [handleCitationLinkHover, handleCrossrefLinkHover]);
-	const linkHoverIntent = useHoverIntent({
-		delayMs: EPHEMERAL_PREVIEW_OPEN_MS,
-		onOpen: showLinkPreview,
-		onLeave: hideLinkPreview,
-	});
-	const showUrlTip = useCallback(
-		(payload: { url: string; clientPoint: ScreenPoint }) => {
-			hoverLinkUrl(payload.url, payload.clientPoint);
-		},
-		[hoverLinkUrl],
-	);
-	const hideUrlTip = useCallback(() => {
-		hoverLinkUrl(null);
-	}, [hoverLinkUrl]);
-	const urlHoverIntent = useHoverIntent({
-		delayMs: EPHEMERAL_PREVIEW_OPEN_MS,
-		onOpen: showUrlTip,
-		onLeave: hideUrlTip,
-	});
-	// A pending open belongs to the document it was started on.
-	// biome-ignore lint/correctness/useExhaustiveDependencies: docId is the effect trigger.
-	useEffect(() => {
-		linkHoverIntent.cancel();
-		urlHoverIntent.cancel();
-	}, [docId]);
 
 	// Fingerprint computed only when `visibleTranslates` changes identity: streamed
 	// chunks replace the array, but hover / page turns re-render the viewer
@@ -1966,91 +1850,6 @@ function PdfViewerInner({
 		layoutTranslateRunning,
 		toggleLayoutTranslate,
 	]);
-
-	// Drag-select and pin cards suppress ephemeral link previews so the pointer
-	// cannot stack cards while sweeping across citation / crossref hit targets
-	// (#430). Translation drags are DOM selections, so EmbedPDF never sets
-	// `isSelecting`; handlers also read `linkPreviewDragActive`, which flips
-	// synchronously and must not be copied into this render snapshot. Keep
-	// previews suppressed while the selection action menu remains open so
-	// reference cards cannot stack on top of the selection controls.
-	const suppressLinkPreviews =
-		Boolean(activeCard) || Boolean(selectionMenu) || isSelecting;
-
-	useEffect(() => {
-		return subscribeLinkPreviewDrag(() => {
-			linkHoverIntent.cancel();
-			urlHoverIntent.cancel();
-			clearCitationPreview();
-			clearCrossrefPreview();
-			clearLinkUrlTip();
-		});
-	}, [
-		linkHoverIntent,
-		urlHoverIntent,
-		clearCitationPreview,
-		clearCrossrefPreview,
-		clearLinkUrlTip,
-	]);
-
-	useEffect(() => {
-		if (!suppressLinkPreviews) return;
-		linkHoverIntent.cancel();
-		urlHoverIntent.cancel();
-		clearCitationPreview();
-		clearCrossrefPreview();
-		clearLinkUrlTip();
-	}, [
-		suppressLinkPreviews,
-		linkHoverIntent,
-		urlHoverIntent,
-		clearCitationPreview,
-		clearCrossrefPreview,
-		clearLinkUrlTip,
-	]);
-
-	const handleLinkHover = useCallback(
-		(link: PdfLinkAnnoObject | null, clientPoint?: ScreenPoint | null) => {
-			if (suppressLinkPreviews || linkPreviewDragActive()) {
-				linkHoverIntent.cancel();
-				urlHoverIntent.cancel();
-				clearCitationPreview();
-				clearCrossrefPreview();
-				clearLinkUrlTip();
-				return;
-			}
-			if (!link) {
-				linkHoverIntent.leave();
-				return;
-			}
-			linkHoverIntent.enter({ link, clientPoint });
-		},
-		[
-			suppressLinkPreviews,
-			linkHoverIntent,
-			urlHoverIntent,
-			clearCitationPreview,
-			clearCrossrefPreview,
-			clearLinkUrlTip,
-		],
-	);
-
-	const handleLinkUrlHover = useCallback(
-		(url: string | null, clientPoint?: ScreenPoint | null) => {
-			if (suppressLinkPreviews || linkPreviewDragActive()) {
-				urlHoverIntent.cancel();
-				clearLinkUrlTip();
-				return;
-			}
-			const trimmed = url?.trim() ?? "";
-			if (!trimmed || !clientPoint) {
-				urlHoverIntent.leave();
-				return;
-			}
-			urlHoverIntent.enter({ url: trimmed, clientPoint });
-		},
-		[suppressLinkPreviews, urlHoverIntent, clearLinkUrlTip],
-	);
 
 	// ---- Visual marks ----
 
@@ -2916,27 +2715,6 @@ function PdfViewerInner({
 	// turns and unrelated mark churn. Objects rebuild only when the state they
 	// carry actually changes; every callback below is identity-stable.
 
-	const handleCitationImportOpenChange = useCallback(
-		(open: boolean) => {
-			if (open) markCitationHoverEnter();
-			else scheduleCitationHide();
-		},
-		[markCitationHoverEnter, scheduleCitationHide],
-	);
-	const citationImportMenu = useMemo(
-		() =>
-			citationImport
-				? {
-						folders: citationImport.folders,
-						lastImportParentDir: citationImport.lastImportParentDir,
-						importingId: citationImport.importingId,
-						onImport: citationImport.importCitation,
-						onOpenChange: handleCitationImportOpenChange,
-						remotePaper: isRemotePaper,
-					}
-				: undefined,
-		[citationImport, handleCitationImportOpenChange, isRemotePaper],
-	);
 	const canBookmark = bookmarkEditor.canEdit && !bookmarkEditor.draft?.saving;
 	const bookmarkSelection = useCallback(
 		(page: number, quote: string) => {

@@ -59,10 +59,6 @@ impl Style {
         self.paint("36", s)
     }
 
-    pub fn bright_red(self, s: &str) -> String {
-        self.paint("91", s)
-    }
-
     pub fn bright_green(self, s: &str) -> String {
         self.paint("92", s)
     }
@@ -75,11 +71,6 @@ impl Style {
     /// Success / ok line.
     pub fn ok(self, s: &str) -> String {
         self.bright_green(s)
-    }
-
-    /// Error prefix for stderr.
-    pub fn error_label(self, s: &str) -> String {
-        self.bright_red(&self.bold(s))
     }
 
     /// Key in `key=value` style lines.

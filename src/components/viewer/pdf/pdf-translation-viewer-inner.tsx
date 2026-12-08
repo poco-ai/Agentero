@@ -34,16 +34,12 @@ import { PdfFindBar } from "@/components/viewer/pdf/chrome/pdf-find-bar";
 import { PdfTranslateProgressChip } from "@/components/viewer/pdf/chrome/pdf-translate-progress";
 import { EMPTY_LAYOUT_REGIONS_BY_PAGE } from "@/components/viewer/pdf/constants";
 import { usePdfEngineContext } from "@/components/viewer/pdf/engine-provider";
-import { EPHEMERAL_PREVIEW_OPEN_MS } from "@/components/viewer/pdf/floating-hover";
-import { useHoverIntent } from "@/components/viewer/pdf/hooks/use-hover-intent";
-import { usePdfCitations } from "@/components/viewer/pdf/hooks/use-pdf-citations";
 import { usePdfCompanionSelection } from "@/components/viewer/pdf/hooks/use-pdf-companion-selection";
-import { usePdfCrossrefPreview } from "@/components/viewer/pdf/hooks/use-pdf-crossref-preview";
 import { usePdfFind } from "@/components/viewer/pdf/hooks/use-pdf-find";
 import { usePdfHighlights } from "@/components/viewer/pdf/hooks/use-pdf-highlights";
 import { usePdfLayoutRegions } from "@/components/viewer/pdf/hooks/use-pdf-layout-regions";
 import { usePdfLayoutTranslate } from "@/components/viewer/pdf/hooks/use-pdf-layout-translate";
-import { usePdfLinkUrlTip } from "@/components/viewer/pdf/hooks/use-pdf-link-url-tip";
+import { usePdfLinkPreviews } from "@/components/viewer/pdf/hooks/use-pdf-link-previews";
 import { usePdfPaperTone } from "@/components/viewer/pdf/hooks/use-pdf-paper-tone";
 import { usePdfReadingMode } from "@/components/viewer/pdf/hooks/use-pdf-reading-mode";
 import { usePdfScrollSync } from "@/components/viewer/pdf/hooks/use-pdf-scroll-sync";
@@ -61,10 +57,7 @@ import {
 import { publishLayoutSentenceCatalog } from "@/components/viewer/pdf/layout-sentence-hover";
 import { usePdfSentenceInteraction } from "@/components/viewer/pdf/layout-sentence-pairing";
 import { reportLayoutSourcePeekPress } from "@/components/viewer/pdf/layout-source-peek";
-import type {
-	PdfViewerInnerProps,
-	ScreenPoint,
-} from "@/components/viewer/pdf/types";
+import type { PdfViewerInnerProps } from "@/components/viewer/pdf/types";
 import { ActiveCardScrollSync } from "@/components/viewer/pdf/viewport/active-card-scroll-sync";
 import { DockviewViewport } from "@/components/viewer/pdf/viewport/dockview-viewport";
 import { KeyboardScrollHandler } from "@/components/viewer/pdf/viewport/keyboard-scroll-handler";
@@ -93,10 +86,6 @@ import {
 	getTranslatedLinkSource,
 	subscribeTranslatedLinkSource,
 } from "@/lib/pdf/layout/translated-link-source";
-import {
-	linkPreviewDragActive,
-	subscribeLinkPreviewDrag,
-} from "@/lib/pdf/link-preview-drag";
 import { scrollToPdfPoint } from "@/lib/pdf/region-navigation";
 import { pickPdfSearchDocumentId } from "@/lib/pdf/search-target";
 import { openSettingsWindow } from "@/lib/shell/settings-window";
@@ -517,20 +506,20 @@ export function PdfTranslationViewerInner({
 		[docId, linkSource.pageOrigins],
 	);
 
-	// Sibling clears so citation, crossref, and URL tips dismiss each other.
-	const clearCrossrefPreviewRef = useRef<() => void>(() => {});
-	const clearCitationPreviewRef = useRef<() => void>(() => {});
-	const clearLinkUrlTipRef = useRef<() => void>(() => {});
-
 	const {
+		handleLinkHover,
+		handleLinkUrlHover,
 		citationPreview,
-		scheduleCitationHide,
 		markCitationHoverEnter,
-		clearCitationPreview,
-		handleCitationLinkHover,
-		hasCitationMatch,
-		citationImport,
-	} = usePdfCitations({
+		scheduleCitationHide,
+		citationImportMenu,
+		crossrefPreview,
+		markCrossrefHoverEnter,
+		scheduleCrossrefHide,
+		linkUrlTip,
+		markLinkUrlHoverEnter,
+		scheduleLinkUrlHide,
+	} = usePdfLinkPreviews({
 		engineRef,
 		docCapRef,
 		docId,
@@ -543,168 +532,8 @@ export function PdfTranslationViewerInner({
 		sourceBytes,
 		isRemotePaper,
 		importIdentifier,
-		onPreviewShow: () => {
-			clearCrossrefPreviewRef.current();
-			clearLinkUrlTipRef.current();
-		},
+		suppression: selectionMenu ? "cancel" : null,
 	});
-
-	const {
-		crossrefPreview,
-		scheduleCrossrefHide,
-		markCrossrefHoverEnter,
-		clearCrossrefPreview,
-		handleCrossrefLinkHover,
-	} = usePdfCrossrefPreview({
-		docId,
-		hostRef,
-		zoomRef,
-		paperAbsPath,
-		sourceBytes,
-		engineRef,
-		docCapRef,
-		onPreviewShow: () => {
-			clearCitationPreviewRef.current();
-			clearLinkUrlTipRef.current();
-		},
-		hasCitationMatch,
-	});
-
-	const {
-		linkUrlTip,
-		scheduleLinkUrlHide,
-		markLinkUrlHoverEnter,
-		clearLinkUrlTip,
-		handleLinkUrlHover: hoverLinkUrl,
-	} = usePdfLinkUrlTip();
-
-	clearCitationPreviewRef.current = clearCitationPreview;
-	clearCrossrefPreviewRef.current = clearCrossrefPreview;
-	clearLinkUrlTipRef.current = clearLinkUrlTip;
-
-	// Hover intent (#1213): cards open only after the pointer rests on a link;
-	// crossing link text on the way somewhere else must not flash a card.
-	const showLinkPreview = useCallback(
-		(payload: {
-			link: PdfLinkAnnoObject;
-			clientPoint?: ScreenPoint | null;
-		}) => {
-			handleCitationLinkHover(payload.link, payload.clientPoint);
-			handleCrossrefLinkHover(payload.link, payload.clientPoint);
-		},
-		[handleCitationLinkHover, handleCrossrefLinkHover],
-	);
-	const hideLinkPreview = useCallback(() => {
-		handleCitationLinkHover(null);
-		handleCrossrefLinkHover(null);
-	}, [handleCitationLinkHover, handleCrossrefLinkHover]);
-	const linkHoverIntent = useHoverIntent({
-		delayMs: EPHEMERAL_PREVIEW_OPEN_MS,
-		onOpen: showLinkPreview,
-		onLeave: hideLinkPreview,
-	});
-	const showUrlTip = useCallback(
-		(payload: { url: string; clientPoint: ScreenPoint }) => {
-			hoverLinkUrl(payload.url, payload.clientPoint);
-		},
-		[hoverLinkUrl],
-	);
-	const hideUrlTip = useCallback(() => {
-		hoverLinkUrl(null);
-	}, [hoverLinkUrl]);
-	const urlHoverIntent = useHoverIntent({
-		delayMs: EPHEMERAL_PREVIEW_OPEN_MS,
-		onOpen: showUrlTip,
-		onLeave: hideUrlTip,
-	});
-
-	useEffect(() => {
-		return subscribeLinkPreviewDrag(() => {
-			linkHoverIntent.cancel();
-			urlHoverIntent.cancel();
-			clearCitationPreviewRef.current();
-			clearCrossrefPreviewRef.current();
-			clearLinkUrlTipRef.current();
-		});
-	}, [linkHoverIntent, urlHoverIntent]);
-
-	// A pending open must not outlive the document or land on the selection menu.
-	// biome-ignore lint/correctness/useExhaustiveDependencies: docId is the effect trigger.
-	useEffect(() => {
-		linkHoverIntent.cancel();
-		urlHoverIntent.cancel();
-	}, [docId]);
-
-	useEffect(() => {
-		if (!selectionMenu) return;
-		linkHoverIntent.cancel();
-		urlHoverIntent.cancel();
-	}, [selectionMenu, linkHoverIntent, urlHoverIntent]);
-
-	const handleLinkHover = useCallback(
-		(link: PdfLinkAnnoObject | null, point?: ScreenPoint | null) => {
-			if (linkPreviewDragActive() || selectionMenu) {
-				linkHoverIntent.cancel();
-				urlHoverIntent.cancel();
-				clearCitationPreview();
-				clearCrossrefPreview();
-				clearLinkUrlTip();
-				return;
-			}
-			if (!link) {
-				linkHoverIntent.leave();
-				return;
-			}
-			linkHoverIntent.enter({ link, clientPoint: point });
-		},
-		[
-			clearCitationPreview,
-			clearCrossrefPreview,
-			clearLinkUrlTip,
-			linkHoverIntent,
-			urlHoverIntent,
-			selectionMenu,
-		],
-	);
-
-	const handleLinkUrlHover = useCallback(
-		(url: string | null, point?: ScreenPoint | null) => {
-			if (linkPreviewDragActive() || selectionMenu) {
-				urlHoverIntent.cancel();
-				clearLinkUrlTip();
-				return;
-			}
-			const trimmed = url?.trim() ?? "";
-			if (!trimmed || !point) {
-				urlHoverIntent.leave();
-				return;
-			}
-			urlHoverIntent.enter({ url: trimmed, clientPoint: point });
-		},
-		[clearLinkUrlTip, urlHoverIntent, selectionMenu],
-	);
-
-	const handleCitationImportOpenChange = useCallback(
-		(open: boolean) => {
-			if (open) markCitationHoverEnter();
-			else scheduleCitationHide();
-		},
-		[markCitationHoverEnter, scheduleCitationHide],
-	);
-	const citationImportMenu = useMemo(
-		() =>
-			citationImport
-				? {
-						folders: citationImport.folders,
-						lastImportParentDir: citationImport.lastImportParentDir,
-						importingId: citationImport.importingId,
-						onImport: citationImport.importCitation,
-						onOpenChange: handleCitationImportOpenChange,
-						remotePaper: isRemotePaper,
-					}
-				: undefined,
-		[citationImport, handleCitationImportOpenChange, isRemotePaper],
-	);
 
 	const pageMode = PAGE_MODE;
 	const pageHandlers = useMemo<PdfPageHandlers>(

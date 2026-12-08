@@ -10,7 +10,7 @@
  * Waiting for all of them — the old behaviour — left the sidebar empty for as
  * long as the slowest harness needed to start.
  */
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import {
 	type AcpSessionInfo,
@@ -77,223 +77,10 @@ function visibleSessions(
 	);
 }
 
-export function useZenHarnessHistory(
-	vaultPath: string | null,
-	enabled: boolean,
-): ZenHarnessHistoryState {
-	const [sections, setSections] = useState<ZenHarnessHistory[]>([]);
-	const [loading, setLoading] = useState(false);
-	const generationRef = useRef(0);
-	const refreshRef = useRef<Promise<void> | null>(null);
-	/** A second request arrived while a refresh was running (e.g. install). */
-	const rerunRef = useRef(false);
-
-	const refresh = useCallback((): Promise<void> => {
-		if (!isTauri()) return Promise.resolve();
-		if (refreshRef.current) {
-			rerunRef.current = true;
-			return refreshRef.current;
-		}
-		const generation = generationRef.current + 1;
-		generationRef.current = generation;
-		const isCurrent = () => generation === generationRef.current;
-		const titleQueue: { agentId: string; sessionId: string }[] = [];
-		let titlesLoading = 0;
-		const updateSection = (
-			agentId: string,
-			update: (section: ZenHarnessHistory) => ZenHarnessHistory,
-		) => {
-			if (!isCurrent()) return;
-			setSections((prev) =>
-				prev.map((section) =>
-					section.agent.id === agentId ? update(section) : section,
-				),
-			);
-		};
-		const drainTitles = () => {
-			while (isCurrent() && titlesLoading < TITLE_CONCURRENCY) {
-				const item = titleQueue.shift();
-				if (!item) return;
-				const { agentId, sessionId } = item;
-				titlesLoading += 1;
-				void (async () => {
-					let title =
-						getOverriddenHistoryTitle(agentId, sessionId) ??
-						getCachedHistoryTitle(agentId, sessionId);
-					if (!title || isSessionIdPrefixTitle(title, sessionId)) {
-						const history = await loadSession({
-							agentId,
-							sessionId,
-							vaultPath: vaultPath ?? undefined,
-						});
-						if (!isCurrent()) return;
-						if (!history.lines.length) {
-							rememberEmptyAcpSession(agentId, sessionId);
-							updateSection(agentId, (section) => ({
-								...section,
-								sessions: section.sessions.filter(
-									(row) => row.sessionId !== sessionId,
-								),
-							}));
-							return;
-						}
-						title = titleFromLoadedHistory(history);
-						if (!title || isSessionIdPrefixTitle(title, sessionId)) return;
-						setCachedHistoryTitle(agentId, sessionId, title);
-					}
-					const resolved =
-						getOverriddenHistoryTitle(agentId, sessionId) ?? title;
-					updateSection(agentId, (section) => ({
-						...section,
-						sessions: section.sessions.map((row) =>
-							row.sessionId === sessionId ? { ...row, title: resolved } : row,
-						),
-					}));
-				})()
-					.catch(() => undefined)
-					.finally(() => {
-						titlesLoading -= 1;
-						drainTitles();
-					});
-			}
-		};
-		const queueTitles = (agentId: string, sessions: AcpSessionInfo[]) => {
-			for (const session of sessions) {
-				if (!session.title)
-					titleQueue.push({ agentId, sessionId: session.sessionId });
-			}
-			drainTitles();
-		};
-		const run = (async () => {
-			setLoading(true);
-			try {
-				const registry = await listAgents();
-				if (!isCurrent()) return;
-				const agents = registry.agents
-					.filter((agent) => agent.available)
-					.sort(byDefaultThenName(registry.defaultId));
-				const initial = agents.map((agent) => {
-					const cached = cachedHarnessHistory(vaultPath, agent.id);
-					return {
-						agent,
-						sessions: cached
-							? visibleSessions(agent.id, cached.sessions)
-							: null,
-						loading: !isHarnessHistoryFresh(cached),
-					};
-				});
-				// Publish every harness immediately — the registry is one cheap call —
-				// and let each harness fill in its own rows. The sidebar must not
-				// depend on the slowest ACP start to show which agents exist.
-				setSections((prev) => {
-					const previous = new Map(
-						prev.map((section) => [section.agent.id, section.sessions]),
-					);
-					return initial.map((section) => ({
-						...section,
-						sessions:
-							section.sessions ??
-							visibleSessions(
-								section.agent.id,
-								previous.get(section.agent.id) ?? [],
-							),
-					}));
-				});
-				for (const section of initial) {
-					if (!section.loading && section.sessions)
-						queueTitles(section.agent.id, section.sessions);
-				}
-				await mapLimit(
-					initial.filter((section) => section.loading),
-					LOAD_CONCURRENCY,
-					async (section) => {
-						if (!isCurrent()) return;
-						const agentId = section.agent.id;
-						const entry = await fetchHarnessHistory({
-							vaultPath,
-							agentId,
-						}).catch(() => null);
-						if (!isCurrent()) return;
-						const sessions = entry
-							? visibleSessions(agentId, entry.sessions)
-							: section.sessions;
-						updateSection(agentId, (current) => ({
-							...current,
-							sessions: sessions ?? current.sessions,
-							loading: false,
-						}));
-						if (sessions) queueTitles(agentId, sessions);
-					},
-				);
-			} catch {
-				// `listAgents` failed: keep the current list.
-			} finally {
-				if (isCurrent()) setLoading(false);
-			}
-		})();
-		const tracked = run.finally(() => {
-			if (refreshRef.current !== tracked) return;
-			refreshRef.current = null;
-			if (rerunRef.current) {
-				rerunRef.current = false;
-				void refresh();
-			}
-		});
-		refreshRef.current = tracked;
-		return tracked;
-	}, [vaultPath]);
-
-	useEffect(() => {
-		if (!enabled) return;
-		void refresh();
-		return () => {
-			generationRef.current += 1;
-			refreshRef.current = null;
-			rerunRef.current = false;
-			setSections([]);
-			setLoading(false);
-		};
-	}, [enabled, refresh]);
-
-	useEffect(() => {
-		if (!enabled) return;
-		return subscribeHistoryEdits(() => {
-			setSections((prev) =>
-				prev.map((section) => ({
-					...section,
-					sessions: visibleSessions(section.agent.id, section.sessions),
-				})),
-			);
-		});
-	}, [enabled]);
-
-	useEffect(() => {
-		if (!enabled) return;
-		let timer: number | undefined;
-		const off = lifecycle.on("agent:registry-changed", () => {
-			// Installs/removals change which harnesses exist, not what their
-			// history contains. Keep painting cached rows and refresh behind;
-			// a newly installed harness has no cache entry and gets queried.
-			window.clearTimeout(timer);
-			timer = window.setTimeout(() => {
-				void refresh();
-			}, 150);
-		});
-		return () => {
-			window.clearTimeout(timer);
-			off();
-		};
-	}, [enabled, refresh]);
-
-	return { sections, loading, refresh };
-}
-
-export type VaultHarnessHistory = {
-	vaultPath: string;
-	agent: AgentDescriptor;
-	sessions: AcpSessionInfo[];
-	loading: boolean;
+type HistorySection<T extends string | null> = ZenHarnessHistory & {
+	vaultPath: T;
 };
+export type VaultHarnessHistory = HistorySection<string>;
 
 export type MultiVaultHistoryState = {
 	agents: AgentDescriptor[];
@@ -303,6 +90,15 @@ export type MultiVaultHistoryState = {
 };
 
 const MAX_SIDEBAR_VAULTS = 6;
+
+export function useZenHarnessHistory(
+	vaultPath: string | null,
+	enabled: boolean,
+): ZenHarnessHistoryState {
+	const vaults = useMemo(() => [vaultPath], [vaultPath]);
+	const { sections, loading, refresh } = useHistory(vaults, enabled, "single");
+	return { sections, loading, refresh };
+}
 
 /**
  * Multi-vault ACP session history aggregator for the Cross-Vault Multi-Project
@@ -314,8 +110,82 @@ export function useZenMultiVaultHistory(
 	enabled: boolean,
 ): MultiVaultHistoryState {
 	const vaultsKey = vaultPaths.slice(0, MAX_SIDEBAR_VAULTS).join("\0");
+	const vaults = useMemo(
+		() => vaultsKey.split("\0").filter(Boolean),
+		[vaultsKey],
+	);
+	return useHistory(vaults, enabled, "multi");
+}
+
+/** Only the single-vault sidebar loads untitled sessions in the background. */
+function createTitleQueue(
+	vaultPath: string | null,
+	isCurrent: () => boolean,
+	updateRows: (
+		agentId: string,
+		change: (rows: AcpSessionInfo[]) => AcpSessionInfo[],
+	) => void,
+) {
+	const titleQueue: { agentId: string; sessionId: string }[] = [];
+	let titlesLoading = 0;
+	const drainTitles = () => {
+		while (isCurrent() && titlesLoading < TITLE_CONCURRENCY) {
+			const item = titleQueue.shift();
+			if (!item) return;
+			const { agentId, sessionId } = item;
+			titlesLoading += 1;
+			void (async () => {
+				let title =
+					getOverriddenHistoryTitle(agentId, sessionId) ??
+					getCachedHistoryTitle(agentId, sessionId);
+				if (!title || isSessionIdPrefixTitle(title, sessionId)) {
+					const history = await loadSession({
+						agentId,
+						sessionId,
+						vaultPath: vaultPath ?? undefined,
+					});
+					if (!isCurrent()) return;
+					if (!history.lines.length) {
+						rememberEmptyAcpSession(agentId, sessionId);
+						updateRows(agentId, (rows) =>
+							rows.filter((row) => row.sessionId !== sessionId),
+						);
+						return;
+					}
+					title = titleFromLoadedHistory(history);
+					if (!title || isSessionIdPrefixTitle(title, sessionId)) return;
+					setCachedHistoryTitle(agentId, sessionId, title);
+				}
+				const resolved = getOverriddenHistoryTitle(agentId, sessionId) ?? title;
+				updateRows(agentId, (rows) =>
+					rows.map((row) =>
+						row.sessionId === sessionId ? { ...row, title: resolved } : row,
+					),
+				);
+			})()
+				.catch(() => undefined)
+				.finally(() => {
+					titlesLoading -= 1;
+					drainTitles();
+				});
+		}
+	};
+	return (agentId: string, sessions: AcpSessionInfo[]) => {
+		for (const session of sessions) {
+			if (!session.title)
+				titleQueue.push({ agentId, sessionId: session.sessionId });
+		}
+		drainTitles();
+	};
+}
+
+function useHistory<T extends string | null>(
+	vaults: T[],
+	enabled: boolean,
+	mode: "single" | "multi",
+) {
 	const [agents, setAgents] = useState<AgentDescriptor[]>([]);
-	const [sections, setSections] = useState<VaultHarnessHistory[]>([]);
+	const [sections, setSections] = useState<HistorySection<T>[]>([]);
 	const [loading, setLoading] = useState(false);
 	const generationRef = useRef(0);
 	const refreshRef = useRef<Promise<void> | null>(null);
@@ -327,15 +197,14 @@ export function useZenMultiVaultHistory(
 			rerunRef.current = true;
 			return refreshRef.current;
 		}
-		const targetVaults = vaultsKey ? vaultsKey.split("\0").filter(Boolean) : [];
 		const generation = generationRef.current + 1;
 		generationRef.current = generation;
 		const isCurrent = () => generation === generationRef.current;
 
 		const updateSection = (
-			vaultPath: string,
+			vaultPath: T,
 			agentId: string,
-			update: (section: VaultHarnessHistory) => VaultHarnessHistory,
+			update: (section: HistorySection<T>) => HistorySection<T>,
 		) => {
 			if (!isCurrent()) return;
 			setSections((prev) =>
@@ -347,6 +216,16 @@ export function useZenMultiVaultHistory(
 			);
 		};
 
+		const queueTitles =
+			mode === "single"
+				? createTitleQueue(vaults[0], isCurrent, (agentId, change) => {
+						updateSection(vaults[0], agentId, (section) => ({
+							...section,
+							sessions: change(section.sessions),
+						}));
+					})
+				: null;
+
 		const run = (async () => {
 			setLoading(true);
 			try {
@@ -357,22 +236,41 @@ export function useZenMultiVaultHistory(
 					.sort(byDefaultThenName(registry.defaultId));
 				setAgents(readyAgents);
 
-				const initial: VaultHarnessHistory[] = [];
-				for (const vp of targetVaults) {
-					for (const agent of readyAgents) {
-						const cached = cachedHarnessHistory(vp, agent.id);
-						initial.push({
-							vaultPath: vp,
+				// Paint cached rows before any slow ACP starts. Only a single-vault
+				// refresh keeps previous rows when its cache entry was evicted.
+				const initial = vaults.flatMap((vaultPath) =>
+					readyAgents.map((agent) => {
+						const cached = cachedHarnessHistory(vaultPath, agent.id);
+						return {
+							vaultPath,
 							agent,
 							sessions: cached
 								? visibleSessions(agent.id, cached.sessions)
-								: [],
+								: null,
 							loading: !isHarnessHistoryFresh(cached),
-						});
-					}
+						};
+					}),
+				);
+				setSections((prev) =>
+					initial.map((section) => {
+						const previous =
+							mode === "single" && !section.sessions
+								? prev.find((row) => row.agent.id === section.agent.id)
+								: undefined;
+						return {
+							...section,
+							sessions:
+								section.sessions ??
+								(previous
+									? visibleSessions(section.agent.id, previous.sessions)
+									: []),
+						};
+					}),
+				);
+				for (const section of initial) {
+					if (!section.loading && section.sessions)
+						queueTitles?.(section.agent.id, section.sessions);
 				}
-				setSections(initial);
-
 				await mapLimit(
 					initial.filter((section) => section.loading),
 					LOAD_CONCURRENCY,
@@ -388,9 +286,10 @@ export function useZenMultiVaultHistory(
 							: section.sessions;
 						updateSection(section.vaultPath, section.agent.id, (current) => ({
 							...current,
-							sessions: nextSessions,
+							sessions: nextSessions ?? current.sessions,
 							loading: false,
 						}));
+						if (nextSessions) queueTitles?.(section.agent.id, nextSessions);
 					},
 				);
 			} catch {
@@ -410,7 +309,7 @@ export function useZenMultiVaultHistory(
 		});
 		refreshRef.current = tracked;
 		return tracked;
-	}, [vaultsKey]);
+	}, [vaults, mode]);
 
 	useEffect(() => {
 		if (!enabled) return;
@@ -419,8 +318,12 @@ export function useZenMultiVaultHistory(
 			generationRef.current += 1;
 			refreshRef.current = null;
 			rerunRef.current = false;
+			if (mode === "single") {
+				setSections([]);
+				setLoading(false);
+			}
 		};
-	}, [enabled, refresh]);
+	}, [enabled, refresh, mode]);
 
 	useEffect(() => {
 		if (!enabled) return;
