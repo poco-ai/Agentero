@@ -10,10 +10,9 @@ use crate::core::fs::{normalize_rel_separators, VaultFs, WriteOpts};
 use crate::features::paper::catalog::papers;
 use crate::features::vault::trash::remote_ops::RemoteTrashOps;
 use crate::features::vault::trash::{
-    delete_absent_paper_rows, delete_trashed_catalog, is_trash_candidate, plan_trash,
-    restore_action, restore_catalog, restore_sidecar_path, snapshot_title, trash_batch_rel,
-    validate_batch_id, RestoreAction, TrashEntry, TrashManifest, TrashPhase, TrashResult,
-    TRASH_REL,
+    delete_absent_paper_rows, is_trash_candidate, plan_trash, restore_action, restore_catalog,
+    restore_sidecar_path, trash_batch_rel, validate_batch_id, RestoreAction, TrashEntry,
+    TrashManifest, TrashPhase, TrashResult, TRASH_REL,
 };
 use std::collections::HashMap;
 use std::path::Path;
@@ -67,12 +66,8 @@ pub async fn trash_paths(
     }
 
     let batch_rel = trash_batch_rel(&plan.batch_id);
+    let mut manifest = plan.into_manifest()?;
     fs.mkdir(&batch_rel).await?;
-    let mut manifest = TrashManifest {
-        batch_id: plan.batch_id,
-        created_at: crate::core::time::now_rfc3339_millis(),
-        items: plan.items.into_iter().map(Into::into).collect(),
-    };
     write_manifest(fs.as_ref(), &batch_rel, &manifest).await?;
     for index in 0..manifest.items.len() {
         let item = &manifest.items[index];
@@ -81,23 +76,7 @@ pub async fn trash_paths(
         manifest.items[index].phase = TrashPhase::Trashed;
         write_manifest(fs.as_ref(), &batch_rel, &manifest).await?;
     }
-    let mut rels_out: Vec<String> = manifest.items.iter().map(|item| item.rel.clone()).collect();
-    let catalog_result =
-        delete_trashed_catalog(&session.work_root, &manifest.batch_id, &manifest.items);
-    let absent_result = if catalog_result.is_ok() {
-        let mut ids = Vec::new();
-        for item in &manifest.items {
-            for row in &item.catalog_rows {
-                if !row.id.is_empty() {
-                    ids.push(row.id.clone());
-                }
-            }
-        }
-        delete_absent_paper_rows(&session.work_root, rels, &ids)
-    } else {
-        Ok(Vec::new())
-    };
-
+    let result = manifest.finish_catalog(&session.work_root, rels);
     // Publish even when a catalog delete failed, so the mirror does not keep
     // a partial delete that the server has not seen. A push failure leaves
     // the batch in place.
@@ -105,14 +84,7 @@ pub async fn trash_paths(
         let mut cat = session.catalog.lock().await;
         cat.push(fs.clone()).await?;
     }
-    catalog_result?;
-    rels_out.extend(absent_result?);
-
-    Ok(TrashResult {
-        batch_id: manifest.batch_id,
-        count: manifest.items.len(),
-        rels: rels_out,
-    })
+    result
 }
 
 pub async fn restore_batch(session: &RemoteSession, batch_id: &str) -> Result<usize, AppError> {
@@ -220,21 +192,7 @@ pub async fn list_trash(session: &RemoteSession) -> Result<Vec<TrashEntry>, AppE
                 .await
                 .map(|m| m.is_dir)
                 .unwrap_or(false);
-            let name = Path::new(&item.rel)
-                .file_name()
-                .and_then(|s| s.to_str())
-                .unwrap_or(item.rel.as_str())
-                .to_string();
-            out.push(TrashEntry {
-                id: format!("{}::{}", manifest.batch_id, item.stored),
-                batch_id: manifest.batch_id.clone(),
-                stored: item.stored.clone(),
-                rel: item.rel.clone(),
-                name,
-                title: snapshot_title(&item.catalog_rows),
-                deleted_at: manifest.created_at.clone(),
-                is_dir,
-            });
+            out.push(manifest.entry(item, is_dir));
         }
     }
     out.sort_by(|a, b| b.deleted_at.cmp(&a.deleted_at));
@@ -302,7 +260,7 @@ pub async fn purge_all(session: &RemoteSession) -> Result<(), AppError> {
 
 async fn read_manifest(fs: &dyn VaultFs, batch_rel: &str) -> Result<TrashManifest, AppError> {
     let bytes = fs.read(&format!("{batch_rel}/manifest.json")).await?;
-    Ok(serde_json::from_slice(&bytes)?)
+    TrashManifest::parse(&bytes, batch_rel.rsplit('/').next().unwrap_or_default())
 }
 
 async fn write_manifest(

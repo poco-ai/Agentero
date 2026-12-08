@@ -31,6 +31,7 @@ import {
 } from "@/components/ui/resizable";
 import { useTextEditorFontSize } from "@/components/viewer/hooks/use-text-editor-font-size";
 import { TexCitationPicker } from "@/components/viewer/tex-citation-picker";
+import { createTextAutosave } from "@/components/viewer/text-editor-autosave";
 import type { TextEditorFontSize } from "@/components/viewer/text-editor-font-size";
 import { textLanguageExtensions } from "@/components/viewer/text-editor-language";
 import {
@@ -155,8 +156,6 @@ interface TextEditorProps {
 	className?: string;
 }
 
-const AUTOSAVE_DELAY_MS = 800;
-
 /**
  * Plain-text / code editor (CodeMirror 6) for the `text` fallback mode.
  * Same lifecycle contract as the document registry's text-like editors: React
@@ -217,13 +216,19 @@ export function TextEditor({
 	const sharedText = shared?.text;
 	const sharedAwareness = shared?.awareness;
 	const accessCompartment = useRef(new Compartment());
-	const lastSavedRef = useRef(seed);
-	// PERF: pending edits are kept as the CodeMirror `Text` doc (a persistent
-	// structure shared with the editor, zero-copy) — the string is
-	// materialized once inside the debounced flush, not per keystroke.
-	const pendingContentRef = useRef<Text | null>(null);
-	const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-	const dirtyRef = useRef(false);
+	const saveTarget = useRef({ path, onPersist, onDirtyChange });
+	saveTarget.current = { path, onPersist, onDirtyChange };
+	const [autosave] = useState(() =>
+		createTextAutosave(
+			seed,
+			() => saveTarget.current,
+			(path) => notifyTexProjectFilesChanged([path]),
+		),
+	);
+	const flush = useCallback(
+		() => sharedRef.current?.flush() ?? autosave.flush(),
+		[autosave],
+	);
 	// rtex replays full-buffer `set_document` on reload instead of diff edits.
 	const texLiveReloadRef = useRef(false);
 
@@ -239,54 +244,12 @@ export function TextEditor({
 	const fontSizeRef = useRef(fontSize);
 	fontSizeRef.current = fontSize;
 
-	// Keep callbacks stable across parent re-renders (doc-view passes inline
-	// arrows for `onDirtyChange`).
-	const onDirtyChangeRef = useRef(onDirtyChange);
-	onDirtyChangeRef.current = onDirtyChange;
-
-	// True when disk is current after the flush (nothing pending, or the save
-	// landed); false when the save was refused (conflict guard / write error).
-	const flush = useCallback(async (): Promise<boolean> => {
-		if (sharedRef.current) return sharedRef.current.flush();
-		const doc = pendingContentRef.current;
-		if (doc == null) return true;
-		pendingContentRef.current = null;
-		const content = doc.toString();
-		const ok = await onPersist(path, content, lastSavedRef.current);
-		if (ok) {
-			lastSavedRef.current = content;
-			dirtyRef.current = false;
-			onDirtyChangeRef.current(false);
-			notifyTexProjectFilesChanged([path]);
-		}
-		return ok;
-	}, [onPersist, path]);
-
-	const schedulePersist = useCallback(
-		(doc: Text) => {
-			pendingContentRef.current = doc;
-			if (debounceRef.current) clearTimeout(debounceRef.current);
-			debounceRef.current = setTimeout(() => {
-				debounceRef.current = null;
-				void flush();
-			}, AUTOSAVE_DELAY_MS);
-		},
-		[flush],
-	);
-
-	// The update listener is registered once at mount; route it through a ref
-	// so a path change (rename) keeps saving to the current file.
-	const schedulePersistRef = useRef(schedulePersist);
-	schedulePersistRef.current = schedulePersist;
-
 	// Manual save (⌘S / Ctrl+S) rides the CodeMirror keymap (only when the
 	// editor is focused, same as its other bindings): flush immediately,
 	// skipping the debounce, then fire the hook — the TeX path compiles there.
 	// A clean buffer still fires it (explicit rebuild, Overleaf-style); a
 	// refused save (conflict guard) does not — compiling the disk copy would
 	// mislead. Routed through refs since the keymap registers once at mount.
-	const flushRef = useRef(flush);
-	flushRef.current = flush;
 	const onManualSaveRef = useRef(onManualSave);
 	onManualSaveRef.current = onManualSave;
 	const manualSaveKeymap = useMemo(
@@ -312,14 +275,14 @@ export function TextEditor({
 				key: "Mod-s",
 				preventDefault: true,
 				run: () => {
-					void flushRef.current().then((ok) => {
+					void flush().then((ok) => {
 						if (ok) onManualSaveRef.current?.(pathRef.current);
 					});
 					return true;
 				},
 			},
 		],
-		[],
+		[flush],
 	);
 
 	// Selection → floating Quick chat / Add to chat toolbar (same chrome the
@@ -489,10 +452,6 @@ export function TextEditor({
 				if (!update.docChanged) return;
 				if (isTexPath(pathRef.current) || /\.bib$/i.test(pathRef.current))
 					invalidateTexProjectIndex();
-				if (!sharedRef.current && !dirtyRef.current) {
-					dirtyRef.current = true;
-					onDirtyChangeRef.current(true);
-				}
 				if (isTexPath(pathRef.current) && !texLiveReloadRef.current) {
 					texLiveApplyUpdate(pathRef.current, view, update);
 				}
@@ -537,7 +496,8 @@ export function TextEditor({
 						}
 					}
 				}
-				if (!sharedRef.current) schedulePersistRef.current(update.state.doc);
+				if (!sharedRef.current && !texLiveReloadRef.current)
+					autosave.edit(update.state.doc);
 			}),
 		];
 		const view = new EditorView({
@@ -556,6 +516,7 @@ export function TextEditor({
 		// (`manualSaveKeymap` / `selection.selectionListener` /
 		// `handleDiagnostics` are stable — never re-mount the editor).
 	}, [
+		autosave,
 		manualSaveKeymap,
 		selection.selectionListener,
 		handleDiagnostics,
@@ -726,39 +687,29 @@ export function TextEditor({
 		});
 	}, [language]);
 
-	// The seed is authoritative: after our own save it equals what we wrote
-	// (idempotent), after an external change it is the new disk snapshot.
 	useEffect(() => {
-		lastSavedRef.current = seed;
-	}, [seed]);
+		autosave.adoptSeed(seed);
+	}, [autosave, seed]);
 
-	// Flush pending autosave on unmount (tab close / LRU eviction).
-	useEffect(() => {
-		return () => {
-			if (debounceRef.current) {
-				clearTimeout(debounceRef.current);
-				debounceRef.current = null;
-			}
-			if (pendingContentRef.current) {
-				void flush();
-			}
-		};
-	}, [flush]);
+	// Flush on close / LRU eviction. A rename keeps the buffer and updates its target.
+	useEffect(
+		() => () => {
+			void autosave.flush();
+		},
+		[autosave],
+	);
 
+	const lastReloadKey = useRef(reloadKey);
 	// A `reloadKey` bump means the file was reloaded from disk (external
 	// change the user accepted). Drop any pending autosave from the superseded
 	// session — its flush would pass the conflict check (disk === lastSaved)
 	// and overwrite the reloaded content — and swap the document in place.
 	useEffect(() => {
-		if (reloadKey === 0 || sharedRef.current) return; // mount: document was seeded directly
-		if (debounceRef.current) {
-			clearTimeout(debounceRef.current);
-			debounceRef.current = null;
-		}
-		pendingContentRef.current = null;
+		if (reloadKey === lastReloadKey.current || sharedRef.current) return;
+		lastReloadKey.current = reloadKey;
 		const view = viewRef.current;
 		const next = seedRef.current;
-		lastSavedRef.current = next;
+		autosave.reload(next);
 		if (view && view.state.doc.toString() !== next) {
 			texLiveReloadRef.current = true;
 			try {
@@ -770,9 +721,7 @@ export function TextEditor({
 			}
 		}
 		texLiveSetDocument(path, next);
-		dirtyRef.current = false;
-		onDirtyChangeRef.current(false);
-	}, [reloadKey, path]);
+	}, [autosave, reloadKey, path]);
 
 	useEffect(() => {
 		if (!isCommentableTexPath(path)) return;

@@ -607,7 +607,34 @@ export async function emptyTrash(): Promise<void> {
 	}
 }
 
-/** Core move loop reused by the dialog and by drag-and-drop. */
+/** Keep watcher suppression and workspace updates paired with each host move. */
+async function moveItem(
+	vault: string,
+	from: string,
+	fromRel: string,
+	toRel: string,
+	paperParent?: string,
+): Promise<MovedPathPair> {
+	const pending = [from, joinVaultPath(vault, toRel)];
+	trackInternalRenamePaths(pending, Number.POSITIVE_INFINITY);
+	try {
+		const dirty = dirtyVaultPaths(vault);
+		const { newRel, linkUpdate } =
+			paperParent !== undefined
+				? await movePaperFolder(vault, fromRel, paperParent, dirty)
+				: {
+						newRel: toRel,
+						linkUpdate: await moveVaultPath(vault, fromRel, toRel, dirty),
+					};
+		const to = joinVaultPath(vault, newRel);
+		syncMovedPaths(vault, from, to, fromRel, newRel, linkUpdate);
+		return { from, to };
+	} finally {
+		trackInternalRenamePaths(pending, Date.now() + 2000);
+	}
+}
+
+/** Library and sidebar dialogs move paper folders only. */
 export async function movePathsTo(
 	rawPaths: string[],
 	destParentRel: string,
@@ -634,27 +661,11 @@ export async function movePathsTo(
 			if (normalizeVaultRel(expectedToRel) === normalizeVaultRel(rel)) {
 				continue;
 			}
-			const pendingEventPaths = [path, joinVaultPath(vaultPath, expectedToRel)];
-			trackInternalRenamePaths(pendingEventPaths, Number.POSITIVE_INFINITY);
 			try {
-				const result = await movePaperFolder(
-					vaultPath,
-					rel,
-					destParentRel,
-					dirtyVaultPaths(vaultPath),
+				moved.push(
+					await moveItem(vaultPath, path, rel, expectedToRel, destParentRel),
 				);
-				const toAbs = joinVaultPath(vaultPath, result.newRel);
-				syncMovedPaths(
-					vaultPath,
-					path,
-					toAbs,
-					rel,
-					result.newRel,
-					result.linkUpdate,
-				);
-				moved.push({ from: path, to: toAbs });
 			} catch {
-				trackInternalRenamePaths(pendingEventPaths, Date.now() + 2000);
 				failed++;
 			}
 		}
@@ -736,7 +747,7 @@ export function resolvePasteDestination(
 	vaultPath: string,
 	tree: FileNode[],
 	targetPath: string | null | undefined,
-): { abs: string; rel: string; isPaperLeaf: boolean } | null {
+): PasteDestination | null {
 	if (
 		!targetPath ||
 		isLibraryVirtualPath(targetPath) ||
@@ -754,37 +765,12 @@ export function resolvePasteDestination(
 	const isPaperLeaf =
 		node?.kind === "directory" && isPaperDirectory(node.path, node.children);
 
-	// Paper folders are minimal catalog units: never paste inside them.
-	if (isPaperLeaf) {
-		const parentAbs = dirnameOf(norm);
-		if (!parentAbs || pathKey(parentAbs) === rootKey) {
-			return { abs: vaultPath, rel: "", isPaperLeaf: true };
-		}
-		return {
-			abs: parentAbs,
-			rel: vaultRelativePath(vaultPath, parentAbs) || "",
-			isPaperLeaf: true,
-		};
-	}
-
-	if (node?.kind === "directory") {
-		return {
-			abs: norm,
-			rel: vaultRelativePath(vaultPath, norm) || "",
-			isPaperLeaf: false,
-		};
-	}
-
-	// File → use parent directory.
-	const parentAbs = dirnameOf(norm);
-	if (!parentAbs || pathKey(parentAbs) === rootKey) {
-		return { abs: vaultPath, rel: "", isPaperLeaf: false };
-	}
-	return {
-		abs: parentAbs,
-		rel: vaultRelativePath(vaultPath, parentAbs) || "",
-		isPaperLeaf: false,
-	};
+	// Both files and paper leaves target their parent folder.
+	const abs =
+		node?.kind === "directory" && !isPaperLeaf ? norm : dirnameOf(norm);
+	if (!abs || pathKey(abs) === rootKey)
+		return { abs: vaultPath, rel: "", isPaperLeaf };
+	return { abs, rel: vaultRelativePath(vaultPath, abs) || "", isPaperLeaf };
 }
 
 type PasteDestination = {
@@ -853,160 +839,97 @@ async function movePathsToDestination(
 		if (pathKey(toAbs) === srcKey) {
 			continue;
 		}
-		const pendingEventPaths = [normSrc, toAbs];
-		trackInternalRenamePaths(pendingEventPaths, Number.POSITIVE_INFINITY);
-
 		try {
-			if (destUnderPapers && isUnderPapers(srcRel)) {
-				const result = await movePaperFolder(
-					vaultPath,
-					srcRel,
-					destRel || "papers",
-					dirtyVaultPaths(vaultPath),
-				);
-				syncMovedPaths(
-					vaultPath,
-					normSrc,
-					toAbs,
-					srcRel,
-					result.newRel,
-					result.linkUpdate,
-				);
-			} else {
-				const result = await moveVaultPath(
-					vaultPath,
-					srcRel,
-					toRel,
-					dirtyVaultPaths(vaultPath),
-				);
-				syncMovedPaths(vaultPath, normSrc, toAbs, srcRel, toRel, result);
-			}
+			const paperParent =
+				destUnderPapers && isUnderPapers(srcRel) ? destRel : undefined;
+			moved.push(
+				await moveItem(vaultPath, normSrc, srcRel, toRel, paperParent),
+			);
 		} catch {
-			trackInternalRenamePaths(pendingEventPaths, Date.now() + 2000);
 			failed.push(srcAbs);
-			continue;
 		}
-		moved.push({ from: normSrc, to: toAbs });
 	}
 
 	return { failed, blocked, moved };
 }
 
-/** Paste previously cut paths into the given target (folder, file, or vault root). */
-export async function pasteCutPaths(
-	targetPath: string | null | undefined,
-): Promise<MovedPathPair[]> {
-	const vaultPath = getVaultPath();
-	if (!vaultPath) {
-		notifyError(i18n.t("sidebar:fileTree.needsVault"));
-		return [];
-	}
-	if (!isTauri()) {
-		notifyError(i18n.t("sidebar:fileTree.pasteDesktopOnly"));
-		return [];
-	}
-	if (isRemoteVaultHandle(vaultPath)) {
-		notifyWarning(i18n.t("sidebar:fileTree.remoteCutPasteDisabled"));
-		return [];
-	}
-
-	const { cutPaths } = vaultStore.getState();
-	if (cutPaths.length === 0) return [];
-
-	const { tree } = vaultStore.getState();
-	const dest = resolvePasteDestination(vaultPath, tree, targetPath);
-	if (!dest) {
-		notifyError(i18n.t("sidebar:fileTree.pasteNeedsSelection"));
-		return [];
-	}
-
-	setVaultBusy(true);
-	let moved: MovedPathPair[] = [];
-
-	try {
-		const {
-			failed,
-			blocked,
-			moved: applied,
-		} = await movePathsToDestination(vaultPath, cutPaths, dest);
-		moved = applied;
-		// Clear successfully moved items; keep failed/blocked ones staged so the
-		// user sees what did not move.
-		setCutPaths([...failed, ...blocked]);
-		await refreshTree(vaultPath);
-		await refreshLibrary();
-		if (!isRemoteVaultHandle(vaultPath)) {
-			await rebuildWikiAndNotify(vaultPath);
-		}
-		if (failed.length > 0 || blocked.length > 0) {
-			notifyWarning(
-				i18n.t("sidebar:fileTree.pastedWithErrors", {
-					count: failed.length + blocked.length,
-				}),
-			);
-		}
-	} catch (e) {
-		notifyError(
-			e instanceof Error ? e.message : i18n.t("sidebar:fileTree.pasteFailed"),
-		);
-	} finally {
-		setVaultBusy(false);
-	}
-	return moved;
+export function pasteCutPaths(targetPath: string | null | undefined) {
+	return moveTreeSelection(targetPath, "paste");
 }
 
-/** Move a list of paths to the destination implied by the drop target. */
-export async function dropMovePaths(
+export function dropMovePaths(
 	rawPaths: string[],
 	targetPath: string | null | undefined,
+) {
+	return moveTreeSelection(targetPath, rawPaths);
+}
+
+async function moveTreeSelection(
+	targetPath: string | null | undefined,
+	source: "paste" | string[],
 ): Promise<MovedPathPair[]> {
+	const paste = source === "paste";
 	const vaultPath = getVaultPath();
 	if (!vaultPath) {
 		notifyError(i18n.t("sidebar:fileTree.needsVault"));
 		return [];
 	}
 	if (!isTauri()) {
-		notifyError(i18n.t("sidebar:fileTree.moveDesktopOnly"));
+		notifyError(
+			i18n.t(
+				paste
+					? "sidebar:fileTree.pasteDesktopOnly"
+					: "sidebar:fileTree.moveDesktopOnly",
+			),
+		);
 		return [];
 	}
 	if (isRemoteVaultHandle(vaultPath)) {
 		notifyWarning(i18n.t("sidebar:fileTree.remoteCutPasteDisabled"));
 		return [];
 	}
-
-	const { tree } = vaultStore.getState();
+	const { tree, cutPaths } = vaultStore.getState();
+	if (paste && !cutPaths.length) return [];
 	const dest = resolvePasteDestination(vaultPath, tree, targetPath);
 	if (!dest) {
 		notifyError(i18n.t("sidebar:fileTree.pasteNeedsSelection"));
 		return [];
 	}
-
 	setVaultBusy(true);
-
+	let moved: MovedPathPair[] = [];
 	try {
-		const { failed, blocked, moved } = await movePathsToDestination(
+		const result = await movePathsToDestination(
 			vaultPath,
-			rawPaths,
+			paste ? cutPaths : source,
 			dest,
 		);
+		moved = result.moved;
+		const remaining = [...result.failed, ...result.blocked];
+		if (paste) setCutPaths(remaining);
 		await refreshTree(vaultPath);
 		await refreshLibrary();
-		if (!isRemoteVaultHandle(vaultPath)) {
-			await rebuildWikiAndNotify(vaultPath);
-		}
-		if (failed.length > 0 || blocked.length > 0) {
+		await rebuildWikiAndNotify(vaultPath);
+		if (remaining.length)
 			notifyWarning(
-				i18n.t("sidebar:fileTree.movedWithErrors", {
-					count: failed.length + blocked.length,
-				}),
+				i18n.t(
+					paste
+						? "sidebar:fileTree.pastedWithErrors"
+						: "sidebar:fileTree.movedWithErrors",
+					{ count: remaining.length },
+				),
 			);
-		}
 		return moved;
 	} catch (e) {
 		notifyError(
-			e instanceof Error ? e.message : i18n.t("sidebar:fileTree.moveFailed"),
+			e instanceof Error
+				? e.message
+				: i18n.t(
+						paste
+							? "sidebar:fileTree.pasteFailed"
+							: "sidebar:fileTree.moveFailed",
+					),
 		);
-		return [];
+		return paste ? moved : [];
 	} finally {
 		setVaultBusy(false);
 	}
@@ -1074,11 +997,11 @@ export async function confirmRenamePath(
 		: [path, toAbs];
 	trackInternalRenamePaths(pendingEventPaths, Number.POSITIVE_INFINITY);
 	setVaultBusy(true);
-	let createdFolder = false;
+	let rollbackFolder: string | null = null;
 	try {
 		if (folderAbs && !(await vaultPathExists(folderAbs))) {
 			await createVaultDirectory(folderAbs);
-			createdFolder = true;
+			rollbackFolder = folderAbs;
 		}
 		const result = await moveVaultPath(
 			vaultPath,
@@ -1086,6 +1009,8 @@ export async function confirmRenamePath(
 			toRel,
 			dirtyVaultPaths(vaultPath),
 		);
+		// The move is committed. A later refresh failure must not undo it.
+		rollbackFolder = null;
 		syncMovedPaths(vaultPath, path, toAbs, fromRel, toRel, result);
 		await refreshTree(vaultPath);
 		await refreshLibrary();
@@ -1101,19 +1026,15 @@ export async function confirmRenamePath(
 		// handler, so the tree never recovers. Restore the row instead and let
 		// the toast explain the failure.
 		setRenameDraft(null);
-		if (createdFolder && folderAbs) {
+		if (rollbackFolder) {
 			// Do not leave an empty folder behind when the move is rejected.
 			try {
-				await removeVaultPath(folderAbs);
+				await removeVaultPath(rollbackFolder, { recursive: false });
 				await refreshTree(vaultPath);
 			} catch {
 				// Best-effort cleanup; the original error is more useful.
 			}
 		}
-		trackInternalRenamePaths(pendingEventPaths, Date.now() + 2000);
-		// The row stays in edit mode until this clears, and selection, context
-		// menus, and drag all refuse to run while a rename draft exists.
-		setRenameDraft(null);
 		notifyError(
 			error instanceof Error
 				? error.message
@@ -1123,6 +1044,7 @@ export async function confirmRenamePath(
 		// accept Escape again if it is still mounted.
 		throw error;
 	} finally {
+		trackInternalRenamePaths(pendingEventPaths, Date.now() + 2000);
 		setVaultBusy(false);
 	}
 }

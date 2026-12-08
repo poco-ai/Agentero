@@ -7,7 +7,11 @@
 import { createStore } from "zustand/vanilla";
 import { perfWait } from "@/lib/core/perf";
 import { isTauri } from "@/lib/core/tauri";
-import { listPapers, rescanPapers, setPaperTags } from "@/lib/paper/api";
+import { setPaperTags } from "@/lib/paper/api";
+import {
+	invalidateCatalogRefresh,
+	refreshCatalog,
+} from "@/lib/paper/catalog-refresh";
 import type { LocalPdfImportEntry } from "@/lib/paper/lookup";
 import type { CitingScanResult } from "@/lib/paper/refs";
 import type { PaperTagInput } from "@/lib/paper/tags";
@@ -181,20 +185,28 @@ export function setLastTrashBatch(
 	libraryStore.setState({ lastTrashBatch: batch });
 }
 
-export async function refreshLibrary(): Promise<void> {
+let visibleRefresh = 0;
+
+async function reloadLibrary(mode: "list" | "rescan"): Promise<void> {
 	const vaultPath = getVaultPath();
 	if (!vaultPath || !isTauri()) {
 		setLibraryPapers([]);
 		return;
 	}
+	// A background rescan never takes ownership of the foreground spinner.
+	if (mode === "rescan")
+		return refreshCatalog(vaultPath, mode, setLibraryPapers);
+	const request = ++visibleRefresh;
 	libraryStore.setState({ loading: true });
 	try {
-		setLibraryPapers(await listPapers(vaultPath));
-	} catch {
-		setLibraryPapers([]);
+		await refreshCatalog(vaultPath, mode, setLibraryPapers);
 	} finally {
-		libraryStore.setState({ loading: false });
+		if (request === visibleRefresh) libraryStore.setState({ loading: false });
 	}
+}
+
+export function refreshLibrary(): Promise<void> {
+	return reloadLibrary("list");
 }
 
 /**
@@ -217,23 +229,10 @@ export async function setLibraryPaperTags(
 /** Quiet catalog reload coalesced across external-change bursts (CLI, sync). */
 let libraryRefreshTimer: ReturnType<typeof setTimeout> | null = null;
 
-export async function runLibraryRefresh(): Promise<void> {
+export function runLibraryRefresh(): Promise<void> {
+	if (libraryRefreshTimer) clearTimeout(libraryRefreshTimer);
 	libraryRefreshTimer = null;
-	const vaultPath = getVaultPath();
-	if (!vaultPath || !isTauri()) {
-		setLibraryPapers([]);
-		return;
-	}
-	try {
-		// External moves (especially cross-directory drags in Finder) may not
-		// arrive as a trustworthy rename pair. Rebuild catalog rows from disk
-		// sidecars first so titles/metadata follow the new paths, then list.
-		await rescanPapers(vaultPath);
-		const papers = await listPapers(vaultPath);
-		if (getVaultPath() === vaultPath) setLibraryPapers(papers);
-	} catch {
-		setLibraryPapers([]);
-	}
+	return reloadLibrary("rescan");
 }
 
 /**
@@ -258,6 +257,8 @@ export function scheduleLibraryRefresh(): void {
  * `trashReloadSignal`, whose monotonic value subscribers compare against.
  */
 export function clearLibraryVaultState(): void {
+	visibleRefresh++;
+	invalidateCatalogRefresh();
 	if (libraryRefreshTimer) {
 		clearTimeout(libraryRefreshTimer);
 		libraryRefreshTimer = null;

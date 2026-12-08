@@ -331,7 +331,10 @@ export async function refreshKnownDirectories(
 ): Promise<void> {
 	const vault = getVaultPath();
 	if (!vault || !isTauri() || absPaths.length === 0) return;
-	let tree = vaultStore.getState().tree;
+	const generation = treeLoadGeneration;
+	const initial = vaultStore.getState().tree;
+	let tree = initial;
+	const updates: FileNode[] = [];
 	const fallback: string[] = [];
 	for (const abs of absPaths) {
 		const parent = parentPath(abs);
@@ -342,21 +345,32 @@ export async function refreshKnownDirectories(
 		try {
 			const children = await listVaultDirChildren(vault, abs);
 			const name = abs.split(/[/\\]/).pop() || abs;
-			tree = upsertTreeChild(tree, parent, {
+			const node: FileNode = {
 				id: abs,
 				name,
 				path: abs,
 				kind: "directory",
 				children,
 				childrenPending: false,
-			});
+			};
+			updates.push(node);
+			tree = upsertTreeChild(tree, parent, node);
 		} catch {
 			// A file create/delete, or a directory that is already gone. The
 			// targeted tree refresh lists the loaded parent and applies it.
 			fallback.push(abs);
 		}
+		if (generation !== treeLoadGeneration || getVaultPath() !== vault) return;
 	}
-	setTree(tree);
+	// A concurrent expansion can replace the tree while directory reads await.
+	const current = vaultStore.getState().tree;
+	if (current !== initial) {
+		tree = updates.reduce(
+			(nodes, node) => upsertTreeChild(nodes, parentPath(node.path), node),
+			current,
+		);
+	}
+	if (tree !== current) setTree(tree);
 	if (fallback.length > 0) scheduleTreeRefresh(fallback);
 }
 
