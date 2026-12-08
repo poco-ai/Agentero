@@ -1260,8 +1260,6 @@
 	overflow-x: hidden;
 	overflow-y: auto;
 	overscroll-behavior: contain;
-	scrollbar-width: thin;
-	scrollbar-color: transparent transparent;
 }
 
 .mobile-shell {
@@ -1290,8 +1288,6 @@
 .agentero-scroll-both {
 	overflow: auto;
 	overscroll-behavior: contain;
-	scrollbar-width: thin;
-	scrollbar-color: transparent transparent;
 }
 
 /*
@@ -1371,19 +1367,37 @@
 	background: transparent;
 }
 
-/* scrollbar-color inherits. Keep hover/scroll changes at the scroller's
- * boundary, even for a long transcript or note. Zero specificity lets a
- * nested scroller keep its own colors. */
-:where(.agentero-scroll, .agentero-scroll-both, .cm-scroller) > * {
-	scrollbar-color: auto;
-}
+/*
+ * Firefox: standard scrollbar properties (scoped to Gecko so Chromium/WebView2
+ * keeps ::-webkit-scrollbar and avoids inheriting scrollbar-color changes across
+ * thousands of descendant nodes on every hover / scroll start-stop).
+ */
+@supports (-moz-appearance: none) {
+	/* Keep hover/scroll changes at the scroller boundary, including in Firefox. */
+	:where(.agentero-scroll, .agentero-scroll-both, .cm-scroller) > * {
+		scrollbar-color: auto;
+	}
 
-.agentero-scroll.scrolling,
-.agentero-scroll-both.scrolling,
-.agentero-scroll:hover,
-.agentero-scroll-both:hover {
-	scrollbar-color: color-mix(in oklch, var(--muted-foreground) 32%, transparent)
-		transparent;
+	.agentero-scroll,
+	.agentero-scroll-both,
+	.cm-scroller {
+		scrollbar-width: thin;
+		scrollbar-color: transparent transparent;
+	}
+
+	.agentero-scroll.scrolling,
+	.agentero-scroll-both.scrolling,
+	.agentero-scroll:hover,
+	.agentero-scroll-both:hover,
+	.agentero-scroll-visible,
+	.cm-scroller.scrolling {
+		scrollbar-color: color-mix(
+				in oklch,
+				var(--muted-foreground) 32%,
+				transparent
+			)
+			transparent;
+	}
 }
 
 /*
@@ -1398,11 +1412,6 @@
  * repaint of a hover-only thumb), so the auto-hiding material fades out exactly
  * when the reader reaches for it.
  */
-.agentero-scroll-visible {
-	scrollbar-color: color-mix(in oklch, var(--muted-foreground) 32%, transparent)
-		transparent;
-}
-
 .agentero-scroll-visible::-webkit-scrollbar-thumb {
 	background-color: color-mix(
 		in oklch,
@@ -1415,16 +1424,6 @@
  * CodeMirror's scroller draws a native scrollbar; keep the thumb hidden while
  * idle so the source pane matches the app's auto-hiding pane scrollbars.
  */
-.cm-scroller {
-	scrollbar-width: thin;
-	scrollbar-color: transparent transparent;
-}
-
-.cm-scroller.scrolling {
-	scrollbar-color: color-mix(in oklch, var(--muted-foreground) 32%, transparent)
-		transparent;
-}
-
 .cm-scroller::-webkit-scrollbar {
 	width: 8px;
 	height: 8px;

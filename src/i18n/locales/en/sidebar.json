@@ -158,6 +158,11 @@
 			"clearSearch": "Clear search"
 		},
 		"rowRefreshMeta": "Refresh metadata",
+		"rowReanalyzeLayout": "Re-analyze layout",
+		"reanalyzeLayoutQueued": "Layout analysis queued",
+		"reanalyzeLayoutQueuedBatch": "Queued layout analysis for {{count}} papers",
+		"reanalyzeLayoutMissingPdf": "No local PDF available to analyze",
+		"reanalyzeLayoutFailed": "Failed to re-analyze layout",
 		"rowDownloadPdf": "Download PDF from source",
 		"rowRecaptureWebpage": "Refresh webpage snapshot",
 		"recaptureWebpageDone": "Webpage snapshot refreshed",

@@ -152,6 +152,11 @@
 			"clearSearch": "清除搜索"
 		},
 		"rowRefreshMeta": "刷新元数据",
+		"rowReanalyzeLayout": "重新解析版面",
+		"reanalyzeLayoutQueued": "已加入版面解析队列",
+		"reanalyzeLayoutQueuedBatch": "已将 {{count}} 篇论文加入版面解析队列",
+		"reanalyzeLayoutMissingPdf": "本地无可用 PDF，无法解析",
+		"reanalyzeLayoutFailed": "重新解析版面失败",
 		"rowDownloadPdf": "从来源下载 PDF",
 		"rowRecaptureWebpage": "刷新网页快照",
 		"recaptureWebpageDone": "网页快照已刷新",
