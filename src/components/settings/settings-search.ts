@@ -275,8 +275,6 @@ const CATALOG = {
 				"about.logs.label",
 				"about.scratch.label",
 				"about.reflowCache.label",
-				"about.cli.label",
-				"about.feedback.label",
 			],
 		},
 	],
