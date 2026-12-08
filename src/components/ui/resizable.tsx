@@ -31,7 +31,11 @@ export function ResizableGroup({
 	className,
 	...props
 }: ComponentPropsWithRef<typeof Group>) {
-	return <Group className={cn("isolate", className)} {...props} />;
+	// The library's default cursor toggles a universal stylesheet on hover.
+	// The separator already captures the pointer while dragging.
+	return (
+		<Group className={cn("isolate", className)} {...props} disableCursor />
+	);
 }
 
 /**
@@ -44,11 +48,15 @@ export function ResizableHandle({
 	return (
 		<Separator
 			className={cn(
-				// Visual: single 1px rule; hit area via ::after (~5px)
 				"relative z-10 w-px shrink-0 bg-border outline-none transition-colors",
+				"aria-[orientation=horizontal]:h-px aria-[orientation=horizontal]:w-auto",
 				"hover:bg-foreground/25 data-[separator=active]:bg-foreground/35",
-				"after:absolute after:inset-y-0 after:left-1/2 after:w-[5px] after:-translate-x-1/2",
-				"after:content-['']",
+				// Match the library's default 10px mouse target without widening the line.
+				!props.disabled && [
+					"after:absolute after:inset-0 after:content-['']",
+					"aria-[orientation=vertical]:cursor-col-resize aria-[orientation=vertical]:after:-inset-x-[4.5px]",
+					"aria-[orientation=horizontal]:cursor-row-resize aria-[orientation=horizontal]:after:-inset-y-[4.5px]",
+				],
 				className,
 			)}
 			{...props}

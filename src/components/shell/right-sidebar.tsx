@@ -341,6 +341,24 @@ function SidebarAgent({
 		return afterRailPaint(() => setAgentPanelMounted(true));
 	}, [agentVisible, agentPanelMounted]);
 
+	const onOpenHistoryHandled = useCallback(() => setHistoryItem(null), []);
+	const onOpenHistoryError = useCallback(
+		(item: ChatSessionHistoryItem, error: unknown) => {
+			const code = (error as ApiError | null)?.code;
+			if (
+				initialTarget.sessionRef?.id === item.id &&
+				(code === "agent_not_found" ||
+					code === "session_not_found" ||
+					/\b(?:session|thread)(?:\s+\S+)?\s+(?:not found|does not exist)\b/i.test(
+						errorText(error),
+					))
+			) {
+				void closeSidebarTab(api.id);
+			} else setFailedHistory(item);
+		},
+		[api.id, initialTarget.sessionRef?.id],
+	);
+
 	const agentTitle = t("labels.agent");
 	const showShell = agentVisible && !agentPanelMounted;
 
@@ -367,20 +385,8 @@ function SidebarAgent({
 									initialTarget.agentId ?? initialTarget.sessionRef?.agentId
 								}
 								openHistoryItem={historyItem}
-								onOpenHistoryHandled={() => setHistoryItem(null)}
-								onOpenHistoryError={(item, error) => {
-									const code = (error as ApiError | null)?.code;
-									if (
-										initialTarget.sessionRef?.id === item.id &&
-										(code === "agent_not_found" ||
-											code === "session_not_found" ||
-											/\b(?:session|thread)(?:\s+\S+)?\s+(?:not found|does not exist)\b/i.test(
-												errorText(error),
-											))
-									) {
-										void closeSidebarTab(api.id);
-									} else setFailedHistory(item);
-								}}
+								onOpenHistoryHandled={onOpenHistoryHandled}
+								onOpenHistoryError={onOpenHistoryError}
 								headerActions={
 									failedHistory ? (
 										<Button

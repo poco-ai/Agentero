@@ -1,6 +1,10 @@
 import { useViewportElement } from "@embedpdf/plugin-viewport/react";
 import { type RefObject, useEffect, useRef } from "react";
-import { EMBED_PAGE_ATTR, pageElByIndex } from "@/components/viewer/pdf/coords";
+import {
+	EMBED_PAGE_ATTR,
+	measurePointerFrame,
+	pageElByIndex,
+} from "@/components/viewer/pdf/coords";
 import { railPeekKeepsOpen, railPeekScrollDelta } from "@/lib/pdf/rail-peek";
 
 /** Strip along the viewport's right edge that arms the peek. */
@@ -110,11 +114,12 @@ export function RailPeek({
 			leave = null;
 		};
 
+		const bounds = measurePointerFrame(() => viewport.getBoundingClientRect());
 		/** Vertical span of the comment cards currently on screen. */
-		const cardSpan = () => {
+		const cardSpan = measurePointerFrame(() => {
 			const host = hostRef.current;
 			if (!host) return null;
-			const view = viewport.getBoundingClientRect();
+			const view = bounds.read();
 			let top = Number.POSITIVE_INFINITY;
 			let bottom = Number.NEGATIVE_INFINITY;
 			for (const element of host.querySelectorAll<HTMLElement>(
@@ -127,23 +132,17 @@ export function RailPeek({
 				bottom = Math.max(bottom, box.bottom);
 			}
 			return Number.isFinite(top) ? { top, bottom } : null;
-		};
+		});
 
 		const keepsOpen = (clientX: number, clientY: number) => {
-			const rect = viewport.getBoundingClientRect();
 			return railPeekKeepsOpen({
 				x: clientX,
 				y: clientY,
-				viewport: {
-					left: rect.left,
-					right: rect.right,
-					top: rect.top,
-					bottom: rect.bottom,
-				},
+				viewport: bounds.read(),
 				revealed,
 				edge: PEEK_EDGE_PX,
 				railColumn: railWidth,
-				cards: revealed ? cardSpan() : null,
+				cards: revealed ? cardSpan.read() : null,
 				halo: PEEK_CARD_HALO_PX,
 			});
 		};
@@ -388,6 +387,8 @@ export function RailPeek({
 			clearDwell();
 			clearHoverDwell();
 			clearLeave();
+			bounds.clear();
+			cardSpan.clear();
 			apiRef.current = null;
 			viewport.removeEventListener("pointermove", handlePointerMove);
 			viewport.removeEventListener("pointerleave", handlePointerLeave);

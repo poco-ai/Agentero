@@ -437,8 +437,8 @@ export const LayoutElementSelectionLayer = memo(
 				if (span) {
 					const exact = regions.find((region) => region.id === span.itemId);
 					if (exact) return exact;
-					const item = layoutSentenceCatalogItems(docId).find(
-						(item) => item.id === span.itemId && item.pageIndex === pageIndex,
+					const item = layoutSentenceCatalogItems(docId, pageIndex).find(
+						(item) => item.id === span.itemId,
 					);
 					const textRegions = regions.filter((region) =>
 						isLayoutElementTextKind(region.kind),

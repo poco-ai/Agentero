@@ -131,8 +131,10 @@ function safeHostname(url: string): string | null {
  * spans are left intact.
  */
 export function linkifyBareVaultCitations(text: string): string {
+	// The path class already includes slashes. Repeating a directory pattern
+	// inside it makes a missing fragment backtrack over every possible split.
 	const citationPattern =
-		/(^|[("'\s])(papers\/(?:[^\s()[\]`<>,;:!?]+\/)*[^\s()[\]`<>,;:!?]+\.(?:pdf|tex|ltx|md|mdx|markdown)#(?:page|section|figure|table|algorithm|formula|region)=[^\s()[\]`<>,;:!?]+)/gi;
+		/(^|[("'\s])(papers\/[^\s()[\]`<>,;:!?]+\.(?:pdf|tex|ltx|md|mdx|markdown)#(?:page|section|figure|table|algorithm|formula|region)=[^\s()[\]`<>,;:!?]+)/gi;
 
 	let out = "";
 	let lastIndex = 0;

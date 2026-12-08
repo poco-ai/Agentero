@@ -1,6 +1,7 @@
 import type { ScrollScope } from "@embedpdf/plugin-scroll";
 import type { RefObject } from "react";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { measurePointerFrame } from "@/components/viewer/pdf/coords";
 
 /** Keep the chrome visible this long after the last scroll event. */
 const HIDE_AFTER_SCROLL_MS = 1200;
@@ -90,9 +91,9 @@ export function usePdfChromeVisibility({
 	useEffect(() => {
 		const host = hostRef.current;
 		if (!host) return;
+		const top = measurePointerFrame(() => host.getBoundingClientRect().top);
 		const handleMove = (event: MouseEvent) => {
-			const near =
-				event.clientY - host.getBoundingClientRect().top <= TOP_ZONE_PX;
+			const near = event.clientY - top.read() <= TOP_ZONE_PX;
 			if (near) {
 				nearTopRef.current = true;
 				cancelHide();
@@ -103,6 +104,7 @@ export function usePdfChromeVisibility({
 			}
 		};
 		const handleLeave = () => {
+			top.clear();
 			if (!nearTopRef.current) return;
 			nearTopRef.current = false;
 			scheduleHide(HIDE_AFTER_LEAVE_MS);
@@ -110,6 +112,7 @@ export function usePdfChromeVisibility({
 		host.addEventListener("mousemove", handleMove);
 		host.addEventListener("mouseleave", handleLeave);
 		return () => {
+			top.clear();
 			host.removeEventListener("mousemove", handleMove);
 			host.removeEventListener("mouseleave", handleLeave);
 		};

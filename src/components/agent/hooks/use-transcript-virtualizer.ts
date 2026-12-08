@@ -1,7 +1,7 @@
 /**
  * Windowed rendering for long agent transcripts. Rows are conversation turns
  * whose height spans tens to tens of thousands of pixels (Streamdown with
- * katex / shiki / mermaid), so beyond ~80 turns mounting every row at once
+ * katex / shiki / mermaid), so mounting every row in a large history
  * dominates memory even with row-level memoization.
  */
 import { useVirtualizer, type Virtualizer } from "@tanstack/react-virtual";
@@ -10,8 +10,34 @@ import { useConversationViewport } from "@/components/agent/conversation";
 import type { ChatLine } from "@/lib/agent/chat-state";
 import { useUiScale } from "@/lib/settings";
 
-/** Below this many turns the plain map path stays cheaper than virtualizing. */
+/** Even short messages benefit from windowing once the history gets long. */
 export const VIRTUALIZE_MIN_LINES = 80;
+
+const OVERSCAN = 3;
+
+// A reply finishing, failing or being cancelled must not replace the scroll
+// layout under a reader. Ignore trailing status rows and the latest reply's
+// text until the next turn begins.
+function needsWindowing(lines: ChatLine[]): boolean {
+	let count = lines.length;
+	while (count > 0) {
+		const kind = lines[count - 1].kind;
+		if (kind !== "system" && kind !== "error") break;
+		count--;
+	}
+	if (count >= VIRTUALIZE_MIN_LINES) return true;
+	if (count <= 2 * OVERSCAN + 1) return false;
+	let characters = 0;
+	for (let index = 0; index < count - 1; index++) {
+		const line = lines[index];
+		if (line.kind !== "agent" || line.streaming) continue;
+		for (const part of line.parts) {
+			if (part.type === "text") characters += part.text.length;
+			if (characters >= 24_000) return true;
+		}
+	}
+	return false;
+}
 
 /**
  * Same key the plain map path uses as React key. Agent lines embed the tab id
@@ -46,7 +72,7 @@ export function useTranscriptVirtualizer({
 	// Share the upstream scroller viewport; virtualization owns row measurement.
 	const scrollRef = useConversationViewport();
 	const uiScale = useUiScale();
-	const virtualized = forceVirtualize || lines.length >= VIRTUALIZE_MIN_LINES;
+	const virtualized = forceVirtualize || needsWindowing(lines);
 
 	const lineKeys = useMemo(
 		() => lines.map((line) => transcriptLineKey(line, activeTabId)),
@@ -63,7 +89,7 @@ export function useTranscriptVirtualizer({
 		count: virtualized ? lines.length : 0,
 		getScrollElement: () => scrollRef.current,
 		estimateSize,
-		overscan: 10,
+		overscan: OVERSCAN,
 		getItemKey: (index) => lineKeys[index] ?? index,
 	});
 

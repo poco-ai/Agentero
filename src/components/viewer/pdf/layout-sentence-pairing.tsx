@@ -266,14 +266,19 @@ function sentenceBandsOnPage(
 	);
 	if (!members.length || !page.width || !page.height) return [];
 	if (!source) {
-		const rendered = translatedSentenceRects(shell, pageIndex, sentence, page);
-		const translated = rendered.length
-			? rendered
-			: companionReflowSentenceBands(
-					layoutSentenceCatalogItems(docId),
-					members,
-					pageIndex,
-				);
+		// Reflow already has positioned glyphs. Use them for the hover wash
+		// and keep DOM measurement for native selections and block overlays.
+		const bands = () =>
+			companionReflowSentenceBands(
+				layoutSentenceCatalogItems(docId, pageIndex),
+				members,
+				pageIndex,
+			);
+		const reflow = shell.querySelector("[data-reflow-selection]");
+		let translated = reflow ? bands() : null;
+		if (!translated?.length)
+			translated = translatedSentenceRects(shell, pageIndex, sentence, page);
+		if (!translated.length && !reflow) translated = bands();
 		if (translated?.length) {
 			return translated.map((rect) => ({ ...rect, y: rect.y - rect.h * 0.12 }));
 		}
@@ -422,7 +427,11 @@ export function PdfSentenceHighlight({
 			paintHover();
 		};
 		repaintRef.current = repaint;
-		const unsubscribeHover = subscribeLayoutSentenceHover(paintHover);
+		const unsubscribeHover = subscribeLayoutSentenceHover(
+			docId,
+			pageIndex,
+			paintHover,
+		);
 		const unsubscribeAction = layoutElementActionStore.subscribe(
 			(state, previous) => {
 				if (state.action?.members !== previous.action?.members) paintSelected();

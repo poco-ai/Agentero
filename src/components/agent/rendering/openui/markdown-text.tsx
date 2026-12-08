@@ -4,7 +4,6 @@ import { useMemo } from "react";
 import { prepareAgentMessageMarkdown } from "@/lib/agent/message-markdown";
 import { cn } from "@/lib/core/utils";
 import { MarkdownSurface } from "../markdown-surface";
-import { useOpenUiSource } from "./source-context";
 
 /**
  * Markdown inside a structured block. It deliberately disables OpenUI UI-block
@@ -18,7 +17,6 @@ export function MarkdownText({
 	text: string;
 	className?: string;
 }) {
-	const onOpenSource = useOpenUiSource();
 	const content = useMemo(() => prepareAgentMessageMarkdown(text), [text]);
 	return (
 		<MarkdownSurface
@@ -26,7 +24,6 @@ export function MarkdownText({
 				"text-sm leading-relaxed [&>*:first-child]:mt-0 [&>*:last-child]:mb-0",
 				className,
 			)}
-			onOpenSource={onOpenSource}
 		>
 			{content}
 		</MarkdownSurface>
