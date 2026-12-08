@@ -40,7 +40,10 @@ pub mod pdf;
 ))]
 pub mod rtex;
 pub mod system;
-#[cfg(all(feature = "desktop", not(any(target_os = "ios", target_os = "android"))))]
+#[cfg(all(
+    feature = "desktop",
+    not(any(target_os = "ios", target_os = "android"))
+))]
 pub mod terminal_session;
 pub mod translate;
 pub mod vault;

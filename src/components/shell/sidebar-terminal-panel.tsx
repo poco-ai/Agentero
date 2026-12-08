@@ -20,6 +20,7 @@ import { errorText } from "@/lib/core/error";
 import { notifyError } from "@/lib/core/notify";
 import { openExternalUrl } from "@/lib/core/open-external";
 import type { SidebarPanelParams } from "@/lib/shell/sidebar-tabs";
+import { uiStore } from "@/lib/shell/ui-store";
 import {
 	decodeTerminalData,
 	killTerminal,
@@ -106,8 +107,10 @@ function SidebarTerminal(props: IDockviewPanelProps<SidebarPanelParams>) {
 		let exited = false;
 		let frame = 0;
 		let fitTimer = 0;
+		let focusTimer = 0;
 		let writeTimer = 0;
 		let settleWrite: (() => void) | null = null;
+		let inputChain: Promise<unknown> = Promise.resolve();
 
 		setExitCode(null);
 
@@ -156,6 +159,27 @@ function SidebarTerminal(props: IDockviewPanelProps<SidebarPanelParams>) {
 		fitTerminal();
 		void document.fonts?.ready.then(() => fitTerminal());
 
+		/**
+		 * xterm only accepts keys while its hidden textarea owns focus. Clicking
+		 * the Dockview tab focuses the tab button, not the terminal, so every
+		 * activation path funnels through here with one trailing retry.
+		 */
+		const focusTerminal = () => {
+			if (disposed || !api.isVisible) return;
+			term.focus();
+		};
+		const focusTerminalSoon = () => {
+			if (disposed) return;
+			requestAnimationFrame(focusTerminal);
+			window.clearTimeout(focusTimer);
+			focusTimer = window.setTimeout(focusTerminal, 60);
+		};
+
+		// Clicking the panel's padding (or any empty area below the screen) must
+		// focus the terminal too, not just clicks on xterm's own canvas.
+		const focusFromPointer = () => focusTerminal();
+		host.addEventListener("pointerdown", focusFromPointer, true);
+
 		const scheduleFit = () => {
 			cancelAnimationFrame(frame);
 			frame = requestAnimationFrame(() => {
@@ -171,13 +195,23 @@ function SidebarTerminal(props: IDockviewPanelProps<SidebarPanelParams>) {
 			void resizeTerminal(sessionRef, cols, rows).catch(() => {});
 		});
 
+		const sendInput = (data: string) => {
+			const id = sessionRef;
+			if (!id) return;
+			// Each invoke is its own async task; chaining keeps keystroke order
+			// deterministic instead of relying on lock acquisition order.
+			inputChain = inputChain
+				.then(() => writeTerminal(id, data))
+				.catch(() => {});
+		};
+
 		const dataSub = term.onData((data) => {
 			if (disposed || exited) return;
 			if (!sessionRef) {
 				pendingInput.push(data);
 				return;
 			}
-			void writeTerminal(sessionRef, data).catch(() => {});
+			sendInput(data);
 		});
 
 		const titleSub = term.onTitleChange((title) => {
@@ -202,13 +236,31 @@ function SidebarTerminal(props: IDockviewPanelProps<SidebarPanelParams>) {
 			return true;
 		});
 
+		const activeSub = api.onDidActiveChange(({ isActive }) => {
+			if (isActive) focusTerminalSoon();
+		});
+
+		const focusSub = api.onDidFocusChange(({ isFocused }) => {
+			if (isFocused) focusTerminalSoon();
+		});
+
 		const visibilitySub = api.onDidVisibilityChange(({ isVisible }) => {
 			if (!isVisible || disposed) return;
 			requestAnimationFrame(() => {
 				fitTerminal();
-				if (api.isActive) term.focus();
+				focusTerminalSoon();
 			});
 		});
+
+		// Re-focus when the rail reopens; the toggle button keeps focus
+		// otherwise, and the first keystroke would land nowhere.
+		const railSub = uiStore.subscribe((state, previous) => {
+			if (state.rightSidebarOpen && !previous.rightSidebarOpen) {
+				focusTerminalSoon();
+			}
+		});
+
+		if (api.isActive) focusTerminalSoon();
 
 		const writeChunk = (bytes: Uint8Array) =>
 			new Promise<void>((resolve) => {
@@ -272,9 +324,9 @@ function SidebarTerminal(props: IDockviewPanelProps<SidebarPanelParams>) {
 				if (pendingInput.length) {
 					const buffered = pendingInput.join("");
 					pendingInput = [];
-					void writeTerminal(result.id, buffered).catch(() => {});
+					sendInput(buffered);
 				}
-				if (api.isActive) term.focus();
+				if (api.isActive) focusTerminalSoon();
 				void pump(result.id);
 			} catch (error) {
 				if (disposed) return;
@@ -288,12 +340,17 @@ function SidebarTerminal(props: IDockviewPanelProps<SidebarPanelParams>) {
 			disposed = true;
 			cancelAnimationFrame(frame);
 			window.clearTimeout(fitTimer);
+			window.clearTimeout(focusTimer);
 			window.clearTimeout(writeTimer);
 			settleWrite?.();
+			host.removeEventListener("pointerdown", focusFromPointer, true);
+			railSub();
 			observer.disconnect();
 			resizeSub.dispose();
 			dataSub.dispose();
 			titleSub.dispose();
+			activeSub.dispose();
+			focusSub.dispose();
 			visibilitySub.dispose();
 			stopTheme();
 			term.dispose();
