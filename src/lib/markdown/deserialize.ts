@@ -87,7 +87,15 @@ function isCollapsibleBlankLine(line: string): boolean {
  */
 const MATH_FENCE_INDENT = 3;
 
-type ListFrame = { markerColumn: number; contentColumn: number };
+/**
+ * List columns are measured from the end of the line's blockquote prefix, so
+ * ` > - $$` and `>   x` (prefixes of different widths) compare correctly.
+ */
+type ListFrame = {
+	markerColumn: number;
+	contentColumn: number;
+	quoteDepth: number;
+};
 type PrevBlock = "blank" | "list" | "paragraph" | "other";
 type ClassifiedLine = {
 	kind: "code" | "math" | "text";
@@ -101,7 +109,15 @@ type MathContext = {
 	lists: ListFrame[];
 	openIndex: number;
 };
-type CodeFenceState = { character: string; length: number; quoteDepth: number };
+type CodeFenceState = {
+	character: string;
+	length: number;
+	quoteDepth: number;
+	lists: ListFrame[];
+};
+
+/** Indented code block: container prefix it belongs to, and whether it is open. */
+type IndentedCodeState = { quoteDepth: number; lists: ListFrame[] };
 
 /**
  * Classify each line as code, flow math, or text.
@@ -118,6 +134,7 @@ function classifyLines(source: string): ClassifiedLine[] {
 	const out: ClassifiedLine[] = [];
 	let lists: ListFrame[] = [];
 	let codeFence: CodeFenceState | null = null;
+	let indentedCode: IndentedCodeState | null = null;
 	let inMath = false;
 	let mathCtx: MathContext | null = null;
 	let prev: PrevBlock = "blank";
@@ -159,23 +176,46 @@ function classifyLines(source: string): ClassifiedLine[] {
 
 		if (codeFence) {
 			const quoted = stripAllQuotes(logical);
-			const found = codeFenceMarker(quoted.rest);
+			const inContainer =
+				quoted.depth >= codeFence.quoteDepth &&
+				withinLists(quoted, codeFence.lists);
+			const found = codeFenceMarker(quoted.rest, codeFence.lists, true);
 			const closes =
+				inContainer &&
 				found !== null &&
 				quoted.depth === codeFence.quoteDepth &&
 				found.character === codeFence.character &&
 				found.length >= codeFence.length;
-			if (
-				closes ||
-				logical.trim() === "" ||
-				quoted.depth >= codeFence.quoteDepth
-			) {
-				if (closes) codeFence = null;
+			if (closes) {
+				codeFence = null;
 				prev = "other";
 				push({ kind: "code" });
 				continue;
 			}
+			if (logical.trim() === "" || inContainer) {
+				prev = "other";
+				push({ kind: "code" });
+				continue;
+			}
+			// The container ended, so the fence ended with it; re-read this line.
 			codeFence = null;
+		}
+
+		if (indentedCode) {
+			const quoted = stripAllQuotes(logical);
+			if (logical.trim() === "") {
+				push({ kind: "code" });
+				continue;
+			}
+			if (
+				quoted.depth >= indentedCode.quoteDepth &&
+				withinLists(quoted, indentedCode.lists) &&
+				leadingSpaces(quoted.rest) >= containerIndent(indentedCode.lists) + 4
+			) {
+				push({ kind: "code" });
+				continue;
+			}
+			indentedCode = null;
 		}
 
 		if (logical.trim() === "") {
@@ -185,9 +225,9 @@ function classifyLines(source: string): ClassifiedLine[] {
 		}
 
 		lists = popClosedLists(lists, logical);
-		const opened = readOpeningCodeFence(logical);
-		if (opened) {
-			codeFence = opened;
+		const openedBefore = readOpeningCodeFence(logical, lists);
+		if (openedBefore) {
+			codeFence = openedBefore;
 			prev = "other";
 			push({ kind: "code" });
 			continue;
@@ -196,6 +236,29 @@ function classifyLines(source: string): ClassifiedLine[] {
 		const peeked = updateLists(logical, lists, prev);
 		const markerOnLine = peeked.kind === "list";
 		const fenceLists = markerOnLine ? peeked.lists : lists;
+		if (markerOnLine) {
+			const openedInItem = readOpeningCodeFence(logical, fenceLists, true);
+			if (openedInItem) {
+				lists = fenceLists;
+				codeFence = openedInItem;
+				prev = "other";
+				push({ kind: "code" });
+				continue;
+			}
+		}
+		if (
+			(prev === "blank" || prev === "other") &&
+			isIndentedCodeLine(logical, fenceLists)
+		) {
+			lists = fenceLists;
+			indentedCode = {
+				quoteDepth: stripAllQuotes(logical).depth,
+				lists: fenceLists.map((frame) => ({ ...frame })),
+			};
+			prev = "other";
+			push({ kind: "code" });
+			continue;
+		}
 		const fenceAt = fenceDollarIndex(
 			logical,
 			fenceLists,
@@ -230,7 +293,7 @@ function continuesMath(logical: string, ctx: MathContext): boolean {
 	if (stripped.rest.trim() === "") return true;
 	const indent = leadingSpaces(stripped.rest);
 	const top = ctx.lists[ctx.lists.length - 1];
-	return top !== undefined && stripped.offset + indent >= top.contentColumn;
+	return top !== undefined && indent >= top.contentColumn;
 }
 
 /**
@@ -247,11 +310,11 @@ function fenceDollarIndex(
 	const quoted = stripAllQuotes(logical);
 	if (quoteDepth !== undefined && quoted.depth !== quoteDepth) return null;
 	let rest = quoted.rest;
-	let column = quoted.offset;
+	let column = 0;
 	if (markerOnLine) {
 		const top = lists[lists.length - 1];
 		if (!top) return null;
-		const relative = top.contentColumn - quoted.offset;
+		const relative = top.contentColumn;
 		if (relative < 0 || relative > rest.length) return null;
 		rest = rest.slice(relative);
 		column = top.contentColumn;
@@ -261,30 +324,85 @@ function fenceDollarIndex(
 	if (!/^\$\$[ \t]*$/.test(after)) return null;
 	const dollarColumn = column + indent;
 	if (lists.length === 0) {
-		return indent > MATH_FENCE_INDENT ? null : dollarColumn;
+		return indent > MATH_FENCE_INDENT ? null : quoted.offset + dollarColumn;
 	}
 	const top = lists[lists.length - 1];
 	if (!top || dollarColumn < top.contentColumn) return null;
 	if (dollarColumn - top.contentColumn > MATH_FENCE_INDENT) return null;
-	return dollarColumn;
+	return quoted.offset + dollarColumn;
 }
 
-/** A code fence after the blockquote prefix, indented at most three spaces. */
+/** Column where container content starts, relative to the blockquote prefix. */
+function containerIndent(lists: readonly ListFrame[]): number {
+	return lists[lists.length - 1]?.contentColumn ?? 0;
+}
+
+/** True when the line still sits inside every list in `lists`. */
+function withinLists(
+	quoted: { rest: string; depth: number },
+	lists: readonly ListFrame[],
+): boolean {
+	const top = lists[lists.length - 1];
+	if (!top) return true;
+	if (quoted.rest.trim() === "") return true;
+	return (
+		quoted.depth >= top.quoteDepth &&
+		leadingSpaces(quoted.rest) >= top.contentColumn
+	);
+}
+
+/**
+ * A code fence after the blockquote prefix and any list content indent,
+ * indented at most three spaces further. A closing fence may be followed only
+ * by spaces or tabs; an opening fence may carry an info string.
+ */
 function codeFenceMarker(
 	rest: string,
+	lists: readonly ListFrame[] = [],
+	closing = false,
 ): { character: string; length: number } | null {
+	const content = containerIndent(lists);
 	const indent = leadingSpaces(rest);
-	if (indent > MATH_FENCE_INDENT) return null;
-	const marker = /^(`{3,}|~{3,})/.exec(rest.slice(indent))?.[1];
+	if (indent < content) return null;
+	if (indent - content > MATH_FENCE_INDENT) return null;
+	const after = rest.slice(indent);
+	const marker = /^(`{3,}|~{3,})/.exec(after)?.[1];
 	if (!marker?.[0]) return null;
+	if (closing && after.slice(marker.length).trim() !== "") return null;
 	return { character: marker[0], length: marker.length };
 }
 
-function readOpeningCodeFence(logical: string): CodeFenceState | null {
+function readOpeningCodeFence(
+	logical: string,
+	lists: readonly ListFrame[],
+	markerOnLine = false,
+): CodeFenceState | null {
 	const quoted = stripAllQuotes(logical);
-	const marker = codeFenceMarker(quoted.rest);
+	let rest = quoted.rest;
+	if (markerOnLine) {
+		const top = lists[lists.length - 1];
+		if (!top || top.contentColumn > rest.length) return null;
+		rest = rest.slice(top.contentColumn);
+	}
+	const marker = codeFenceMarker(rest, markerOnLine ? [] : lists);
 	if (!marker) return null;
-	return { ...marker, quoteDepth: quoted.depth };
+	return {
+		...marker,
+		quoteDepth: quoted.depth,
+		lists: lists.map((frame) => ({ ...frame })),
+	};
+}
+
+/** Indented code: four spaces past the container content, after a blank line or block. */
+function isIndentedCodeLine(
+	logical: string,
+	lists: readonly ListFrame[],
+): boolean {
+	const quoted = stripAllQuotes(logical);
+	const content = containerIndent(lists);
+	const indent = leadingSpaces(quoted.rest);
+	if (quoted.rest.trim() === "") return false;
+	return indent >= content + 4;
 }
 
 function popClosedLists(
@@ -293,11 +411,15 @@ function popClosedLists(
 ): ListFrame[] {
 	const quoted = stripAllQuotes(logical);
 	if (quoted.rest.trim() === "") return [...lists];
-	const absolute = quoted.offset + leadingSpaces(quoted.rest);
+	const absolute = leadingSpaces(quoted.rest);
 	const next = [...lists];
 	while (next.length > 0) {
 		const top = next[next.length - 1];
-		if (!top || absolute >= top.contentColumn) break;
+		if (
+			!top ||
+			(quoted.depth >= top.quoteDepth && absolute >= top.contentColumn)
+		)
+			break;
 		next.pop();
 	}
 	return next;
@@ -311,12 +433,16 @@ function updateLists(
 	const quoted = stripAllQuotes(logical);
 	const indent = leadingSpaces(quoted.rest);
 	const after = quoted.rest.slice(indent);
-	const absolute = quoted.offset + indent;
+	const absolute = indent;
 	const next = [...lists];
 	const startedInList = next.length > 0;
 	while (next.length > 0) {
 		const top = next[next.length - 1];
-		if (!top || absolute >= top.contentColumn) break;
+		if (
+			!top ||
+			(quoted.depth >= top.quoteDepth && absolute >= top.contentColumn)
+		)
+			break;
 		next.pop();
 	}
 	const marker = parseListMarker(after);
@@ -337,6 +463,7 @@ function updateLists(
 			next.push({
 				markerColumn: absolute,
 				contentColumn: absolute + marker.markerWidth + marker.padding,
+				quoteDepth: quoted.depth,
 			});
 			return { lists: next, kind: "list" };
 		}
@@ -426,17 +553,47 @@ function stripAllQuotes(line: string): {
  * not one math span. Checked after the opener's blockquote prefix is removed.
  */
 const MATH_TEXT_INTERRUPT =
-	/^ {0,3}(?:#{1,6}(?:[ \t]|$)|`{3,}|~{3,}|>|<(?:[A-Za-z!?/]|!--)|[-+*](?:[ \t]|$)|\d{1,9}[.)](?:[ \t]|$)|([-*_])(?:[ \t]*\1){2,}[ \t]*$)/;
+	/^ {0,3}(?:#{1,6}(?:[ \t]|$)|`{3,}|~{3,}|>|<(?:[A-Za-z!?/]|!--)|[-+*](?:[ \t]|$)|1[.)](?:[ \t]|$)|(?:=+|-+)[ \t]*$|([-*_])(?:[ \t]*\1){2,}[ \t]*$)/;
 
 function interruptsMathText(line: string, quoteDepth: number): boolean {
 	const logical = line.endsWith("\r") ? line.slice(0, -1) : line;
+	if (logical.trim() === "") return true;
 	const stripped = stripQuoteDepth(logical, quoteDepth);
-	if (!stripped || stripped.rest.trim() === "") return true;
-	return MATH_TEXT_INTERRUPT.test(stripped.rest);
+	if (!stripped) {
+		// Fewer `>` markers than the opener: a lazy continuation unless the
+		// line starts a block of its own after the markers it does have.
+		const lazy = stripAllQuotes(logical);
+		if (lazy.depth >= quoteDepth) return true;
+		return startsParagraphInterrupt(lazy.rest);
+	}
+	// A deeper blockquote on the next line is a new block.
+	if (stripAllQuotes(stripped.rest).depth > 0) return true;
+	return startsParagraphInterrupt(stripped.rest);
+}
+
+/** Block starts that end the paragraph an inline `$…$` is open in. */
+function startsParagraphInterrupt(rest: string): boolean {
+	if (MATH_TEXT_INTERRUPT.test(rest)) return true;
+	// A heading right after a list marker (`- # Title`) is still a heading.
+	const marker = parseListMarker(rest.slice(leadingSpaces(rest)));
+	if (!marker) return false;
+	const afterMarker = rest
+		.slice(leadingSpaces(rest))
+		.slice(marker.markerWidth + marker.padding);
+	return ATX_HEADING.test(afterMarker);
 }
 
 /** ATX heading. Its phrasing content ends at the newline. */
 const ATX_HEADING = /^ {0,3}#{1,6}(?:[ \t]|$)/;
+
+/** ATX heading, optionally right after one list marker (`- # Title`). */
+function isHeadingContent(rest: string): boolean {
+	if (ATX_HEADING.test(rest)) return true;
+	const body = rest.slice(leadingSpaces(rest));
+	const marker = parseListMarker(body);
+	if (!marker) return false;
+	return ATX_HEADING.test(body.slice(marker.markerWidth + marker.padding));
+}
 
 type SourceLine = {
 	start: number;
@@ -460,7 +617,7 @@ function indexSourceLines(source: string): SourceLine[] {
 			start,
 			end,
 			depth,
-			heading: stripped !== null && ATX_HEADING.test(stripped.rest),
+			heading: stripped !== null && isHeadingContent(stripped.rest),
 		});
 		if (newline === -1) break;
 		start = newline + 1;
@@ -517,12 +674,50 @@ function findMathTextEnd(
 	return -1;
 }
 
-function findInlineCodeEnd(source: string, index: number): number {
-	const lineEnd = source.indexOf("\n", index);
-	const slice = source.slice(index, lineEnd === -1 ? source.length : lineEnd);
-	const match = /^`+[^`\n]*?`+/.exec(slice);
-	if (!match) return -1;
-	return index + match[0].length;
+/**
+ * End offset of the inline code span opening at `index`, or -1. Code spans may
+ * cross single newlines inside one paragraph, but not a blank line or a line
+ * that starts a new block. The closing backtick run must match the opener.
+ */
+function findInlineCodeEnd(
+	source: string,
+	index: number,
+	lines: readonly SourceLine[],
+): number {
+	let openLength = 0;
+	while (source[index + openLength] === "`") openLength += 1;
+	let cursor = index + openLength;
+	while (cursor < source.length) {
+		const char = source[cursor];
+		if (char === "\n") {
+			const nextStart = cursor + 1;
+			const nextEnd = source.indexOf("\n", nextStart);
+			const nextLine = source.slice(
+				nextStart,
+				nextEnd === -1 ? source.length : nextEnd,
+			);
+			const depth = lineDepthAt(lines, cursor);
+			if (interruptsMathText(nextLine, depth)) return -1;
+			cursor += 1;
+			continue;
+		}
+		if (char === "`") {
+			let run = 0;
+			while (source[cursor + run] === "`") run += 1;
+			if (run === openLength) return cursor + run;
+			cursor += run;
+			continue;
+		}
+		cursor += 1;
+	}
+	return -1;
+}
+
+function lineDepthAt(lines: readonly SourceLine[], index: number): number {
+	for (const line of lines) {
+		if (index >= line.start && index <= line.end) return line.depth;
+	}
+	return 0;
 }
 
 function maskInlineLiterals(
@@ -573,7 +768,7 @@ function maskInlineLiterals(
 			continue;
 		}
 		if (char === "`") {
-			const end = findInlineCodeEnd(source, index);
+			const end = findInlineCodeEnd(source, index, lines);
 			if (end !== -1) {
 				all.fill(1, index, end);
 				index = end;

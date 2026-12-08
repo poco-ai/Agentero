@@ -471,6 +471,41 @@ describe("#1360 list-indented and multiline math stays literal", () => {
 		expect(prepareMarkdownForDeserialize(source)).toBe(source);
 	});
 
+	it("does not decode entities inside code after a list marker or in indented code", () => {
+		for (const source of [
+			"- ~~~\n  $a &lt; b$\n  ~~~\n",
+			"    $a &lt; b$\n",
+			"- item\n\n      $a &lt; b$\n",
+			"> ~~~\n> ~~~info\n> $a &lt; b$\n> ~~~\n",
+		]) {
+			expect(prepareMarkdownForDeserialize(source)).toBe(source);
+		}
+	});
+
+	it("does not decode entities inside a code span that crosses a newline", () => {
+		const source = "`first\n$a &lt; b$`\n";
+		expect(prepareMarkdownForDeserialize(source)).toBe(source);
+	});
+
+	it("keeps a quoted list equation when the quote marker changes column", () => {
+		const source = " > - $$\n>   x_{i}\n>   $$\n";
+		expect(prepareMarkdownForDeserialize(source)).toBe(source);
+	});
+
+	it("keeps multiline inline math across a non-interrupting list marker or lazy quote line", () => {
+		const ordered = "text $x\n2. y_{i}$\n";
+		expect(prepareMarkdownForDeserialize(ordered)).toBe(ordered);
+		const lazy = "> $x\ny_{i}$\n";
+		expect(prepareMarkdownForDeserialize(lazy)).toBe(lazy);
+	});
+
+	it("does not pair dollars of a heading after a list marker with the next line", () => {
+		const source = "- # Price $5\n  Use {two words} for $10\n";
+		expect(prepareMarkdownForDeserialize(source)).toBe(
+			"- # Price $5\n  Use &#123;two words&#125; for $10\n",
+		);
+	});
+
 	it("scans a long line of inline math once per line", () => {
 		const source = `${"$x_{i}$ ".repeat(40_000)}{tail}`;
 		const start = performance.now();
