@@ -191,14 +191,7 @@ async fn run_sync<S: RemoteStore>(
     let mut degraded = false;
     for attempt in 0..MAX_CAS_RETRIES {
         progress("pull", 0, 0);
-        let head = client.get(HEAD_KEY).await?;
-        let (head_ptr, head_etag) = match &head {
-            Some((bytes, etag)) => (
-                Some(serde_json::from_slice::<HeadPointer>(bytes)?),
-                Some(etag.clone()),
-            ),
-            None => (None, None),
-        };
+        let (head_ptr, head_etag) = read_head(client).await?;
 
         if !repointed
             && meta.manifest_key.is_some()
@@ -304,40 +297,12 @@ async fn run_sync<S: RemoteStore>(
                 .upload_missing(vault, &store_id, client, remote_files, progress)
                 .await?;
             progress("finalize", 0, 0);
-            let new_version = head_ptr
-                .as_ref()
-                .map_or(0, |p| p.version)
-                .checked_add(1)
-                .ok_or_else(|| AppError::message("sync version exhausted"))?;
-            let manifest_key = format!(
-                "manifests/{new_version:010}-{}.json.gz",
-                &uuid::Uuid::new_v4().simple().to_string()[..8]
-            );
-            let manifest = Manifest {
-                version: new_version,
-                files: merged.clone(),
-                // Old clients could omit entries entirely. Keep that ambiguity
-                // for absent paths while preserving every explicit remote entry.
-                scope: remote_scope,
-            };
-            validate_manifest(&manifest)?;
-            if client
-                .put(
-                    &manifest_key,
-                    gzip(&serde_json::to_vec(&manifest)?)?,
-                    PutCondition::IfNoneMatch,
-                )
-                .await?
-                != PutOutcome::Ok
-            {
+            // Preserve the remote scope, including legacy omissions.
+            let Some(next_head) =
+                upload_manifest(client, head_ptr.as_ref(), merged, remote_scope, None).await?
+            else {
                 continue;
-            }
-            let next_head = HeadPointer {
-                version: new_version,
-                manifest_key,
-                updated_at: now(),
             };
-            let head_bytes = serde_json::to_vec(&next_head)?;
             recovery::save(
                 vault,
                 &store_id,
@@ -347,16 +312,16 @@ async fn run_sync<S: RemoteStore>(
                 &local_files,
                 false,
             )?;
-            let lost_race = if degraded {
-                !publish_head_locked(vault, client, &head_bytes, head_ptr.as_ref()).await?
-            } else {
-                let condition = match head_etag {
-                    Some(etag) => PutCondition::IfMatch(etag),
-                    None => PutCondition::IfNoneMatch,
-                };
-                client.put(HEAD_KEY, head_bytes, condition).await? == PutOutcome::PreconditionFailed
-            };
-            if lost_race {
+            if !publish_head(
+                vault,
+                client,
+                &next_head,
+                head_ptr.as_ref(),
+                head_etag,
+                degraded,
+            )
+            .await?
+            {
                 recovery::discard(vault)?;
                 continue;
             }
@@ -423,11 +388,7 @@ async fn overwrite_preview_with<S: RemoteStore>(
     direction: OverwriteDirection,
 ) -> Result<OverwritePreview, AppError> {
     let local_files = visible_files(scan_local_read_only(vault, cfg.scope).await?, &cfg.scope);
-    let head = client.get(HEAD_KEY).await?;
-    let head_ptr = match &head {
-        Some((bytes, _)) => Some(serde_json::from_slice::<HeadPointer>(bytes)?),
-        None => None,
-    };
+    let (head_ptr, _) = read_head(client).await?;
     if direction == OverwriteDirection::RemoteToLocal && head_ptr.is_none() {
         return Err(AppError::domain(
             "sync_remote_history_missing",
@@ -566,11 +527,7 @@ async fn force_push<S: RemoteStore>(
         if attempt > 0 {
             progress("pull", 0, 0);
         }
-        let head = client.get(HEAD_KEY).await?;
-        let head_ptr = match &head {
-            Some((bytes, _)) => Some(serde_json::from_slice::<HeadPointer>(bytes)?),
-            None => None,
-        };
+        let (head_ptr, head_etag) = read_head(client).await?;
         let remote_manifest = match &head_ptr {
             Some(ptr) => Some(load_manifest(client, ptr).await?),
             None => None,
@@ -583,50 +540,28 @@ async fn force_push<S: RemoteStore>(
         outcome.uploaded += plan
             .upload_missing(vault, &store_id, client, remote_files, progress)
             .await?;
-        let new_version = head_ptr
-            .as_ref()
-            .map_or(0, |p| p.version)
-            .checked_add(1)
-            .ok_or_else(|| AppError::message("sync version exhausted"))?;
-        let manifest_key = format!(
-            "manifests/{new_version:010}-{}.json.gz",
-            &uuid::Uuid::new_v4().simple().to_string()[..8]
-        );
-        let next_head = HeadPointer {
-            version: new_version,
-            manifest_key: manifest_key.clone(),
-            updated_at: now(),
-        };
-        let manifest = Manifest {
-            version: new_version,
-            files: merged.clone(),
-            // Keep the remote's scope declaration; this pass has no new
-            // exclusions to announce beyond what the store already carries.
-            scope: remote_scope,
-        };
-        validate_manifest(&manifest)?;
-        if client
-            .put(
-                &manifest_key,
-                gzip(&serde_json::to_vec(&manifest)?)?,
-                PutCondition::IfNoneMatch,
-            )
-            .await?
-            != PutOutcome::Ok
-        {
+        // Force-push timestamps the snapshot before uploading its manifest.
+        let Some(next_head) = upload_manifest(
+            client,
+            head_ptr.as_ref(),
+            &merged,
+            remote_scope,
+            Some(now()),
+        )
+        .await?
+        else {
             continue;
-        }
-        let head_bytes = serde_json::to_vec(&next_head)?;
-        let lost_race = if degraded {
-            !publish_head_locked(vault, client, &head_bytes, head_ptr.as_ref()).await?
-        } else {
-            let condition = match &head {
-                Some((_, etag)) => PutCondition::IfMatch(etag.clone()),
-                None => PutCondition::IfNoneMatch,
-            };
-            client.put(HEAD_KEY, head_bytes, condition).await? == PutOutcome::PreconditionFailed
         };
-        if lost_race {
+        if !publish_head(
+            vault,
+            client,
+            &next_head,
+            head_ptr.as_ref(),
+            head_etag,
+            degraded,
+        )
+        .await?
+        {
             continue;
         }
         outcome.removed_remote = remote_files
@@ -642,12 +577,75 @@ async fn force_push<S: RemoteStore>(
             false,
         )?;
         local::clear_pushed(vault);
-        outcome.version = new_version;
+        outcome.version = next_head.version;
         return Ok(outcome);
     }
     Err(AppError::message(
         "sync contention: too many concurrent updates, try again",
     ))
+}
+
+async fn read_head(
+    client: &impl RemoteStore,
+) -> Result<(Option<HeadPointer>, Option<String>), AppError> {
+    match client.get(HEAD_KEY).await? {
+        Some((bytes, etag)) => Ok((Some(serde_json::from_slice(&bytes)?), Some(etag))),
+        None => Ok((None, None)),
+    }
+}
+
+// A collision on the create-only manifest key is retried by the caller.
+// Keep publication separate: normal sync persists recovery state in between.
+async fn upload_manifest(
+    client: &impl RemoteStore,
+    previous: Option<&HeadPointer>,
+    files: &BTreeMap<String, FileEntry>,
+    scope: SyncScope,
+    updated_at: Option<String>,
+) -> Result<Option<HeadPointer>, AppError> {
+    let version = previous
+        .map_or(0, |p| p.version)
+        .checked_add(1)
+        .ok_or_else(|| AppError::message("sync version exhausted"))?;
+    let manifest_key = format!(
+        "manifests/{version:010}-{}.json.gz",
+        &uuid::Uuid::new_v4().simple().to_string()[..8]
+    );
+    let manifest = Manifest {
+        version,
+        files: files.clone(),
+        scope,
+    };
+    validate_manifest(&manifest)?;
+    let bytes = gzip(&serde_json::to_vec(&manifest)?)?;
+    if client
+        .put(&manifest_key, bytes, PutCondition::IfNoneMatch)
+        .await?
+        != PutOutcome::Ok
+    {
+        return Ok(None);
+    }
+    Ok(Some(HeadPointer {
+        version,
+        manifest_key,
+        updated_at: updated_at.unwrap_or_else(now),
+    }))
+}
+
+async fn publish_head(
+    vault: &Path,
+    client: &impl RemoteStore,
+    next: &HeadPointer,
+    previous: Option<&HeadPointer>,
+    etag: Option<String>,
+    degraded: bool,
+) -> Result<bool, AppError> {
+    let bytes = serde_json::to_vec(next)?;
+    if degraded {
+        return publish_head_locked(vault, client, &bytes, previous).await;
+    }
+    let condition = etag.map_or(PutCondition::IfNoneMatch, PutCondition::IfMatch);
+    Ok(client.put(HEAD_KEY, bytes, condition).await? == PutOutcome::Ok)
 }
 
 /// Degraded-mode HEAD publication: acquire the publish lock, re-read HEAD
@@ -677,11 +675,7 @@ async fn publish_head_locked<S: RemoteStore>(
         }
         let acquired = std::time::Instant::now();
         let result = async {
-            let head = client.get(HEAD_KEY).await?;
-            let current = match &head {
-                Some((bytes, _)) => Some(serde_json::from_slice::<HeadPointer>(bytes)?),
-                None => None,
-            };
+            let (current, _) = read_head(client).await?;
             let unchanged = match (&current, expected_head) {
                 (Some(a), Some(b)) => a.version == b.version && a.manifest_key == b.manifest_key,
                 (None, None) => true,
@@ -1314,14 +1308,7 @@ async fn run_mirror<S: RemoteStore>(
 
     for _ in 0..MAX_CAS_RETRIES {
         progress("pull", 0, 0);
-        let head = client.get(HEAD_KEY).await?;
-        let (head_ptr, head_etag) = match &head {
-            Some((bytes, etag)) => (
-                Some(serde_json::from_slice::<HeadPointer>(bytes)?),
-                Some(etag.clone()),
-            ),
-            None => (None, None),
-        };
+        let (head_ptr, head_etag) = read_head(client).await?;
         // A mirror has no degraded protocol, so a HEAD without a strong
         // ETag can never be replaced. Stop here instead of uploading blobs
         // and a manifest that no HEAD would reference.
@@ -1361,48 +1348,22 @@ async fn run_mirror<S: RemoteStore>(
         outcome.uploaded += uploaded;
 
         progress("finalize", 0, 0);
-        let new_version = head_ptr
-            .as_ref()
-            .map_or(0, |pointer| pointer.version)
-            .checked_add(1)
-            .ok_or_else(|| AppError::message("sync version exhausted"))?;
-        let manifest_key = format!(
-            "manifests/{new_version:010}-{}.json.gz",
-            &uuid::Uuid::new_v4().simple().to_string()[..8]
-        );
-        // Keep the scope the mirror was first published with; changing the
-        // primary's scope must not silently reinterpret an existing mirror.
+        // A published mirror retains its original scope.
         let scope = head_ptr.as_ref().map_or(cfg.scope, |_| base.scope);
-        let manifest = Manifest {
-            version: new_version,
-            files: files.clone(),
-            scope,
-        };
-        validate_manifest(&manifest)?;
-        if client
-            .put(
-                &manifest_key,
-                gzip(&serde_json::to_vec(&manifest)?)?,
-                PutCondition::IfNoneMatch,
-            )
-            .await?
-            != PutOutcome::Ok
-        {
+        let Some(next_head) =
+            upload_manifest(client, head_ptr.as_ref(), &files, scope, None).await?
+        else {
             continue;
-        }
-        let next_head = HeadPointer {
-            version: new_version,
-            manifest_key,
-            updated_at: now(),
         };
-        let condition = match head_etag {
-            Some(etag) => PutCondition::IfMatch(etag),
-            None => PutCondition::IfNoneMatch,
-        };
-        if client
-            .put(HEAD_KEY, serde_json::to_vec(&next_head)?, condition)
-            .await?
-            == PutOutcome::PreconditionFailed
+        if !publish_head(
+            vault,
+            client,
+            &next_head,
+            head_ptr.as_ref(),
+            head_etag,
+            false,
+        )
+        .await?
         {
             continue;
         }

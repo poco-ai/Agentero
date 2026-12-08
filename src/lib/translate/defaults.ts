@@ -1,36 +1,20 @@
+import { HOST_SETTINGS } from "@/lib/settings/host-defaults";
 import type {
 	TranslateProviderConfig,
 	TranslateSettings,
 } from "@/lib/translate/types";
 
-export const DEFAULT_TRANSLATE_SETTINGS: TranslateSettings = {
-	/** Prefer Bilibili Translate 2B: free, no-key and fast for short passages. */
-	provider: "indextranslate2b",
-	dictionary: { mode: "auto" },
-	targetLang: "ui",
-	sourceLang: "auto",
-	providerConfigs: {},
-	autoTranslateSelection: false,
-	agentId: "",
-	modelId: "",
-	customPrompt: "",
-	customSystem: "",
-	customUser: "",
-	cacheReflowIr: true,
-	cacheReflowFinal: false,
-	autoTranslateImport: false,
-	autoTranslateImportConcurrency: 1,
-	alwaysShowTranslateCard: false,
-};
+export const DEFAULT_TRANSLATE_SETTINGS: TranslateSettings =
+	HOST_SETTINGS.translate;
 
 /**
  * Full-document translation batch pool size (settings UI offers 1–8). Only the
  * OpenAI-compatible provider exposes it; other providers keep the old fixed 2.
  */
 export const TRANSLATE_CONCURRENCY_MIN = 1;
-export const TRANSLATE_CONCURRENCY_MAX = 8;
+export const TRANSLATE_CONCURRENCY_MAX = HOST_SETTINGS.maxTranslateConcurrency;
 /** Matches the previous fixed pool so upgrading does not change throughput. */
-export const DEFAULT_TRANSLATE_CONCURRENCY = 2;
+export const DEFAULT_TRANSLATE_CONCURRENCY = HOST_SETTINGS.translateConcurrency;
 
 /** Select options for Settings → Translate → OpenAI-compatible. */
 export const TRANSLATE_CONCURRENCY_CHOICES = Array.from(

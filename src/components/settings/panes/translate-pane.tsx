@@ -61,6 +61,7 @@ import type {
 	TranslateTargetLang,
 } from "@/lib/settings";
 import { saveSettingsAsync } from "@/lib/settings";
+import { HOST_SETTINGS } from "@/lib/settings/host-defaults";
 import {
 	COMMERCIAL_MT_DEFAULT_BASE_URLS,
 	COMMERCIAL_MT_DOCS_URLS,
@@ -578,13 +579,16 @@ export function TranslatePane({
 							id="translate-auto-import-concurrency"
 							type="number"
 							min={1}
-							max={5}
+							max={HOST_SETTINGS.maxImportConcurrency}
 							className="h-8 w-24"
 							defaultValue={tr.autoTranslateImportConcurrency}
 							onBlur={(e) => {
 								const parsed = Number(e.currentTarget.value);
 								const next = Number.isFinite(parsed)
-									? Math.min(5, Math.max(1, Math.round(parsed)))
+									? Math.min(
+											HOST_SETTINGS.maxImportConcurrency,
+											Math.max(1, Math.round(parsed)),
+										)
 									: DEFAULT_TRANSLATE_SETTINGS.autoTranslateImportConcurrency;
 								e.currentTarget.value = String(next);
 								if (next !== tr.autoTranslateImportConcurrency) {
@@ -995,11 +999,15 @@ export function TranslatePane({
 								id="translate-custom-system"
 								value={systemDraft}
 								onChange={(e) => {
-									setSystemDraft(e.target.value.slice(0, 8000));
+									setSystemDraft(
+										e.target.value.slice(0, HOST_SETTINGS.maxTemplateChars),
+									);
 									setSystemError(null);
 								}}
 								onBlur={() => {
-									const trimmed = systemDraft.trim().slice(0, 8000);
+									const trimmed = systemDraft
+										.trim()
+										.slice(0, HOST_SETTINGS.maxTemplateChars);
 									const issue = translateSystemTemplateIssue(trimmed);
 									if (issue?.kind === "unknown") {
 										setSystemError(
@@ -1048,11 +1056,15 @@ export function TranslatePane({
 								id="translate-custom-user"
 								value={userDraft}
 								onChange={(e) => {
-									setUserDraft(e.target.value.slice(0, 8000));
+									setUserDraft(
+										e.target.value.slice(0, HOST_SETTINGS.maxTemplateChars),
+									);
 									setUserError(null);
 								}}
 								onBlur={() => {
-									const trimmed = userDraft.trim().slice(0, 8000);
+									const trimmed = userDraft
+										.trim()
+										.slice(0, HOST_SETTINGS.maxTemplateChars);
 									const issue = translateUserTemplateIssue(trimmed);
 									if (issue?.kind === "unknown") {
 										setUserError(
