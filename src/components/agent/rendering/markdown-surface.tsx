@@ -4,7 +4,7 @@ import { cjk } from "@streamdown/cjk";
 import { code } from "@streamdown/code";
 import { createMathPlugin } from "@streamdown/math";
 import type { ComponentProps } from "react";
-import { memo } from "react";
+import { memo, useMemo } from "react";
 import {
 	type AllowedTags,
 	defaultRemarkPlugins,
@@ -16,14 +16,13 @@ import { MathCopy } from "@/components/markdown/math-copy";
 import { cn } from "@/lib/core/utils";
 import { remarkHighlightToHtml } from "@/lib/markdown/highlight-to-html";
 import { AgentCitationLink } from "./agent-citation-link";
+import { useOpenUiSource } from "./openui/source-context";
 import { PlainCodeBlock } from "./plain-code-block";
 import { PlainTable } from "./plain-table";
 
-export type MarkdownSurfaceProps = ComponentProps<typeof Streamdown> & {
-	/** Open a vault-relative source path from an inline citation pill. */
-	onOpenSource?: (source: string) => void;
-};
+export type MarkdownSurfaceProps = ComponentProps<typeof Streamdown>;
 
+const linkSafety = { enabled: false };
 const streamdownMath = createMathPlugin({ singleDollarTextMath: true });
 const streamdownPlugins: PluginConfig = {
 	cjk,
@@ -63,6 +62,19 @@ function MathSpan({
 	);
 }
 
+// Streamdown compares each renderer by identity when reusing completed blocks.
+// Read navigation from context so an existing citation always opens in the current session.
+function CitationLink(props: ComponentProps<"a"> & ExtraProps) {
+	return <AgentCitationLink {...props} onOpenSource={useOpenUiSource()} />;
+}
+
+const defaultComponents = {
+	span: MathSpan,
+	a: CitationLink,
+	code: PlainCodeBlock,
+	table: PlainTable,
+};
+
 /**
  * Shared Streamdown surface for chat replies and Markdown inside OpenUI Text.
  * Callers prepare the source (citations, math normalization) before rendering;
@@ -73,13 +85,14 @@ function MathSpan({
  * replaces Streamdown's built-in renderer (and therefore its `renderers` hook).
  */
 export const MarkdownSurface = memo(
-	({
-		className,
-		children,
-		components,
-		onOpenSource,
-		...props
-	}: MarkdownSurfaceProps) => {
+	({ className, children, components, ...props }: MarkdownSurfaceProps) => {
+		const renderers = useMemo(
+			() =>
+				components
+					? { ...defaultComponents, ...components }
+					: defaultComponents,
+			[components],
+		);
 		return (
 			<Streamdown
 				mode={props.isAnimating ? "streaming" : "static"}
@@ -87,16 +100,8 @@ export const MarkdownSurface = memo(
 					"w-full min-w-0 select-text text-base leading-relaxed [&>*:first-child]:mt-0 [&>*:last-child]:mb-0",
 					className,
 				)}
-				components={{
-					span: MathSpan,
-					a: (linkProps) => (
-						<AgentCitationLink {...linkProps} onOpenSource={onOpenSource} />
-					),
-					code: PlainCodeBlock,
-					table: PlainTable,
-					...components,
-				}}
-				linkSafety={{ enabled: false }}
+				components={renderers}
+				linkSafety={linkSafety}
 				plugins={streamdownPlugins}
 				allowedTags={streamdownAllowedTags}
 				remarkPlugins={streamdownRemarkPlugins}

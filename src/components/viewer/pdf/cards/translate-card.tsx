@@ -332,6 +332,7 @@ export function TranslateCard({
 
 				{showResult ? (
 					<MessageResponse
+						isAnimating={typing}
 						className={`min-w-0 break-words text-[0.9375rem] text-foreground leading-relaxed ${mode === "dictionary" ? "space-y-2 whitespace-normal [&_p]:my-0" : "whitespace-pre-wrap"}`}
 					>
 						{mode === "dictionary" ? result : typed.text}
