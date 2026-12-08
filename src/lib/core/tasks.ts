@@ -50,7 +50,6 @@ import {
 	waitForTerminal,
 } from "@/lib/core/job-store";
 import { logger } from "@/lib/core/logger";
-import { listenEventSafe } from "@/lib/core/tauri-events";
 import { notifySystem } from "@/lib/system/notifications";
 import { enqueueLatexBuild, type LatexBuildOptions } from "@/lib/tex/host";
 
