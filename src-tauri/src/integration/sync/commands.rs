@@ -378,7 +378,7 @@ pub async fn perform_sync(
     // Terminal event consumers immediately re-read status; release first.
     drop(lease);
     if changed {
-        emit_catalog_changed(app, vault_key, CatalogChangeKind::Sync);
+        emit_catalog_changed(app, vault_key, CatalogChangeKind::Sync, None);
     }
     match result {
         Ok(outcome) => {
@@ -501,7 +501,7 @@ pub async fn sync_overwrite(
         // Terminal event consumers immediately re-read status; release first.
         drop(lease);
         if changed {
-            emit_catalog_changed(&app, &vault_key, CatalogChangeKind::Sync);
+            emit_catalog_changed(&app, &vault_key, CatalogChangeKind::Sync, None);
         }
         match &result {
             Ok(_) => emit_state(&app, &vault_key, "idle", None, None),

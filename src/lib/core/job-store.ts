@@ -156,13 +156,16 @@ export function waitForTerminal(
 ): Promise<JobSnapshot> {
 	if (signal?.aborted) return Promise.reject(signal.reason);
 	if (isTerminalJobState(job.state)) return Promise.resolve(job);
+	if (!isTauri()) return Promise.reject(new Error("Host jobs require Tauri"));
 	const cached = finished.get(job.id);
 	if (cached) return Promise.resolve(cached);
 	return new Promise<JobSnapshot>((resolve, reject) => {
-		const stop = subscribeJobs((next) => {
+		let done = false;
+		let stop: (() => void) | undefined;
+		stop = subscribeJobs((next) => {
 			if (next.id === job.id && isTerminalJobState(next.state)) settle(next);
 		});
-		let done = false;
+		if (done) return stop();
 		function abort() {
 			settle(null, signal?.reason);
 		}
@@ -170,7 +173,7 @@ export function waitForTerminal(
 			if (done) return;
 			done = true;
 			signal?.removeEventListener("abort", abort);
-			stop();
+			stop?.();
 			if (next) resolve(next);
 			else reject(error);
 		}

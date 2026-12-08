@@ -7,6 +7,7 @@ use crate::app::command_util::try_session;
 use crate::core::error::{map_err, ApiResult, AppError};
 use crate::core::fs::{FsDirEntry, WriteOpts};
 use crate::core::log_util::{trunc, OpTimer};
+use crate::features::paper::catalog::commands::{emit_catalog_changed, CatalogChangeKind};
 use crate::features::paper::catalog::papers::{self, PaperRecord};
 use crate::features::paper::catalog::service;
 use crate::features::paper::identity::is_paper_marker_file;
@@ -17,7 +18,7 @@ use crate::integration::remote::{
 use serde::Deserialize;
 use serde::Serialize;
 use std::sync::Arc;
-use tauri::State;
+use tauri::{Manager, State};
 
 #[derive(Debug, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
@@ -699,16 +700,26 @@ pub async fn remote_paper_list(
 /// the unified entry — session lookup in the command via `try_session!`,
 /// push here, both out of the use case bodies.
 async fn commit_paper_write<T: Serialize>(
+    window: &tauri::WebviewWindow,
     session: &RemoteSession,
     result: ApiResult<T>,
+    caller_updates_rows: bool,
 ) -> Result<ApiResult<T>, String> {
-    if !result.ok {
-        return Ok(result);
-    }
-    match session.push_catalog().await {
-        Ok(()) => Ok(result),
-        Err(e) => Ok(map_err(e)),
-    }
+    let result = if result.ok {
+        match session.push_catalog().await {
+            Ok(()) => result,
+            Err(e) => map_err(e),
+        }
+    } else {
+        result
+    };
+    emit_catalog_changed(
+        window.app_handle(),
+        &format!("remote:{}", session.id),
+        CatalogChangeKind::Papers,
+        (caller_updates_rows && result.ok).then(|| window.label()),
+    );
+    Ok(result)
 }
 
 #[derive(Debug, Deserialize, specta::Type)]
@@ -722,13 +733,16 @@ pub struct RemotePaperSetTagsArgs {
 #[tauri::command]
 #[specta::specta]
 pub async fn remote_paper_set_tags(
+    window: tauri::WebviewWindow,
     registry: State<'_, Arc<RemoteRegistry>>,
     args: RemotePaperSetTagsArgs,
 ) -> Result<ApiResult<PaperRecord>, String> {
     let session = try_session!(registry, &args.session_id);
     commit_paper_write(
+        &window,
         &session,
         service::set_tags(&session.work_root, &args.path, &args.tags),
+        true,
     )
     .await
 }
@@ -744,13 +758,16 @@ pub struct RemotePaperSetIsReadArgs {
 #[tauri::command]
 #[specta::specta]
 pub async fn remote_paper_set_is_read(
+    window: tauri::WebviewWindow,
     registry: State<'_, Arc<RemoteRegistry>>,
     args: RemotePaperSetIsReadArgs,
 ) -> Result<ApiResult<PaperRecord>, String> {
     let session = try_session!(registry, &args.session_id);
     commit_paper_write(
+        &window,
         &session,
         service::set_is_read(&session.work_root, &args.path, args.is_read),
+        false,
     )
     .await
 }
@@ -855,6 +872,7 @@ pub struct RemotePaperRescanResult {
 #[tauri::command]
 #[specta::specta]
 pub async fn remote_paper_rescan(
+    window: tauri::WebviewWindow,
     registry: State<'_, Arc<RemoteRegistry>>,
     args: RemoteSessionArgs,
 ) -> Result<ApiResult<RemotePaperRescanResult>, String> {
@@ -863,7 +881,7 @@ pub async fn remote_paper_rescan(
         Ok(r) => ApiResult::ok(r),
         Err(e) => map_err(e),
     };
-    commit_paper_write(&session, result).await
+    commit_paper_write(&window, &session, result, true).await
 }
 
 /// Remote-only rescan: walk `papers/` over the session FS (local rescan uses

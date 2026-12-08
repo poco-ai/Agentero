@@ -14,7 +14,7 @@ use crate::features::paper::catalog::{probe_paper_caps, CapsCache};
 use crate::features::pdf::marks::activity as reading_activity;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
-use tauri::{AppHandle, Emitter, State};
+use tauri::{AppHandle, Emitter, Manager, State};
 
 use super::{properties, service};
 
@@ -169,10 +169,12 @@ pub struct PaperSetIsReadArgs {
 /// Update catalog `is_read` after paper-reader workflow completes (or reset).
 #[tauri::command]
 #[specta::specta]
-pub async fn paper_set_is_read(args: PaperSetIsReadArgs) -> ApiResult<PaperRecord> {
+pub async fn paper_set_is_read(app: AppHandle, args: PaperSetIsReadArgs) -> ApiResult<PaperRecord> {
     run_blocking(move || {
         let vault = try_vault!(&args.vault_path);
-        service::set_is_read(&vault, &args.path, args.is_read)
+        let result = service::set_is_read(&vault, &args.path, args.is_read);
+        emit_catalog_changed(&app, &args.vault_path, CatalogChangeKind::Papers, None);
+        result
     })
     .await
 }
@@ -190,15 +192,25 @@ pub struct PaperUpdateMetaArgs {
 /// empty strings clear). Marks the row `meta_source = "manual"`.
 #[tauri::command]
 #[specta::specta]
-pub async fn paper_update_meta(args: PaperUpdateMetaArgs) -> ApiResult<PaperRecord> {
+pub async fn paper_update_meta(
+    window: tauri::WebviewWindow,
+    args: PaperUpdateMetaArgs,
+) -> ApiResult<PaperRecord> {
     run_blocking(move || {
         let vault = try_vault!(&args.vault_path);
-        match service::normalize_paper_path(&args.path)
+        let result = match service::normalize_paper_path(&args.path)
             .and_then(|path| papers::update_meta(&vault, &path, &args.patch))
         {
             Ok(row) => ApiResult::ok(row),
             Err(e) => map_err(e),
-        }
+        };
+        emit_catalog_changed(
+            window.app_handle(),
+            &args.vault_path,
+            CatalogChangeKind::Papers,
+            result.ok.then(|| window.label()),
+        );
+        result
     })
     .await
 }
@@ -322,10 +334,20 @@ pub struct PaperSetTagsArgs {
 /// Replace catalog tags for a paper (syncs metadata.json projection).
 #[tauri::command]
 #[specta::specta]
-pub async fn paper_set_tags(args: PaperSetTagsArgs) -> ApiResult<PaperRecord> {
+pub async fn paper_set_tags(
+    window: tauri::WebviewWindow,
+    args: PaperSetTagsArgs,
+) -> ApiResult<PaperRecord> {
     run_blocking(move || {
         let vault = try_vault!(&args.vault_path);
-        service::set_tags(&vault, &args.path, &args.tags)
+        let result = service::set_tags(&vault, &args.path, &args.tags);
+        emit_catalog_changed(
+            window.app_handle(),
+            &args.vault_path,
+            CatalogChangeKind::Papers,
+            result.ok.then(|| window.label()),
+        );
+        result
     })
     .await
 }
@@ -663,6 +685,8 @@ pub async fn paper_repath(args: PaperRepathArgs) -> ApiResult<PaperRepathResult>
 #[serde(rename_all = "camelCase")]
 pub enum CatalogChangeKind {
     Properties,
+    Papers,
+    PropertiesAndPapers,
     Sync,
 }
 
@@ -671,14 +695,21 @@ pub enum CatalogChangeKind {
 pub struct CatalogChangedPayload {
     vault_id: String,
     kind: CatalogChangeKind,
+    source_window: Option<String>,
 }
 
-pub(crate) fn emit_catalog_changed(app: &AppHandle, vault_id: &str, kind: CatalogChangeKind) {
+pub(crate) fn emit_catalog_changed(
+    app: &AppHandle,
+    vault_id: &str,
+    kind: CatalogChangeKind,
+    source_window: Option<&str>,
+) {
     let _ = app.emit(
         "catalog:changed",
         CatalogChangedPayload {
             vault_id: vault_id.to_owned(),
             kind,
+            source_window: source_window.map(str::to_owned),
         },
     );
 }
@@ -686,14 +717,22 @@ pub(crate) fn emit_catalog_changed(app: &AppHandle, vault_id: &str, kind: Catalo
 // Property writes can commit SQLite before a sidecar or cleanup fails. After
 // attempting the mutation, invalidate other windows even on a partial error.
 async fn mutate_properties<T: Serialize + Send + 'static>(
-    app: AppHandle,
+    window: tauri::WebviewWindow,
     vault_path: String,
+    kind: CatalogChangeKind,
     mutate: impl FnOnce(&Path) -> Result<T, AppError> + Send + 'static,
 ) -> ApiResult<T> {
     run_blocking(move || {
         let vault = try_vault!(&vault_path);
         let result = mutate(&vault);
-        emit_catalog_changed(&app, &vault_path, CatalogChangeKind::Properties);
+        // Successful property commands patch the caller's local store.
+        // A partial failure needs an authoritative reread there too.
+        emit_catalog_changed(
+            window.app_handle(),
+            &vault_path,
+            kind,
+            result.is_ok().then(|| window.label()),
+        );
         match result {
             Ok(value) => ApiResult::ok(value),
             Err(error) => map_err(error),
@@ -740,17 +779,22 @@ pub struct CatalogCreatePropertyArgs {
 #[tauri::command]
 #[specta::specta]
 pub async fn catalog_create_property(
-    app: AppHandle,
+    window: tauri::WebviewWindow,
     args: CatalogCreatePropertyArgs,
 ) -> ApiResult<properties::CustomProperty> {
-    mutate_properties(app, args.vault_path, move |vault| {
-        properties::create_property(
-            vault,
-            &args.name,
-            args.property_type.as_deref().unwrap_or("select"),
-            args.options,
-        )
-    })
+    mutate_properties(
+        window,
+        args.vault_path,
+        CatalogChangeKind::Properties,
+        move |vault| {
+            properties::create_property(
+                vault,
+                &args.name,
+                args.property_type.as_deref().unwrap_or("select"),
+                args.options,
+            )
+        },
+    )
     .await
 }
 
@@ -764,12 +808,15 @@ pub struct CatalogUpdatePropertyArgs {
 #[tauri::command]
 #[specta::specta]
 pub async fn catalog_update_property(
-    app: AppHandle,
+    window: tauri::WebviewWindow,
     args: CatalogUpdatePropertyArgs,
 ) -> ApiResult<properties::CustomProperty> {
-    mutate_properties(app, args.vault_path, move |vault| {
-        properties::update_property(vault, &args.property)
-    })
+    mutate_properties(
+        window,
+        args.vault_path,
+        CatalogChangeKind::PropertiesAndPapers,
+        move |vault| properties::update_property(vault, &args.property),
+    )
     .await
 }
 
@@ -783,12 +830,15 @@ pub struct CatalogDeletePropertyArgs {
 #[tauri::command]
 #[specta::specta]
 pub async fn catalog_delete_property(
-    app: AppHandle,
+    window: tauri::WebviewWindow,
     args: CatalogDeletePropertyArgs,
 ) -> ApiResult<()> {
-    mutate_properties(app, args.vault_path, move |vault| {
-        properties::delete_property(vault, &args.property_id)
-    })
+    mutate_properties(
+        window,
+        args.vault_path,
+        CatalogChangeKind::PropertiesAndPapers,
+        move |vault| properties::delete_property(vault, &args.property_id),
+    )
     .await
 }
 
@@ -805,17 +855,22 @@ pub struct CatalogSetPaperPropertyArgs {
 #[tauri::command]
 #[specta::specta]
 pub async fn catalog_set_paper_property(
-    app: AppHandle,
+    window: tauri::WebviewWindow,
     args: CatalogSetPaperPropertyArgs,
 ) -> ApiResult<PaperRecord> {
-    mutate_properties(app, args.vault_path, move |vault| {
-        properties::set_paper_property(
-            vault,
-            &args.paper_path,
-            &args.property_id,
-            args.option_id.as_deref(),
-        )
-    })
+    mutate_properties(
+        window,
+        args.vault_path,
+        CatalogChangeKind::Papers,
+        move |vault| {
+            properties::set_paper_property(
+                vault,
+                &args.paper_path,
+                &args.property_id,
+                args.option_id.as_deref(),
+            )
+        },
+    )
     .await
 }
 
@@ -839,19 +894,24 @@ pub struct CatalogCreateOptionAndSetResult {
 #[tauri::command]
 #[specta::specta]
 pub async fn catalog_create_option_and_set(
-    app: AppHandle,
+    window: tauri::WebviewWindow,
     args: CatalogCreateOptionAndSetArgs,
 ) -> ApiResult<CatalogCreateOptionAndSetResult> {
-    mutate_properties(app, args.vault_path, move |vault| {
-        properties::create_option_and_set(
-            vault,
-            &args.paper_path,
-            &args.property_id,
-            &args.option_name,
-            args.option_color.as_deref(),
-        )
-        .map(|(property, paper)| CatalogCreateOptionAndSetResult { property, paper })
-    })
+    mutate_properties(
+        window,
+        args.vault_path,
+        CatalogChangeKind::PropertiesAndPapers,
+        move |vault| {
+            properties::create_option_and_set(
+                vault,
+                &args.paper_path,
+                &args.property_id,
+                &args.option_name,
+                args.option_color.as_deref(),
+            )
+            .map(|(property, paper)| CatalogCreateOptionAndSetResult { property, paper })
+        },
+    )
     .await
 }
 
@@ -866,11 +926,14 @@ pub struct CatalogDeletePropertyOptionArgs {
 #[tauri::command]
 #[specta::specta]
 pub async fn catalog_delete_property_option(
-    app: AppHandle,
+    window: tauri::WebviewWindow,
     args: CatalogDeletePropertyOptionArgs,
 ) -> ApiResult<properties::CustomProperty> {
-    mutate_properties(app, args.vault_path, move |vault| {
-        properties::delete_property_option(vault, &args.property_id, &args.option_id)
-    })
+    mutate_properties(
+        window,
+        args.vault_path,
+        CatalogChangeKind::PropertiesAndPapers,
+        move |vault| properties::delete_property_option(vault, &args.property_id, &args.option_id),
+    )
     .await
 }

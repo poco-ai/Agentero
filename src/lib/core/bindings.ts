@@ -2813,13 +2813,14 @@ export type CatalogAcpStatus =
 /**  ACP initialize failed. */
 "failed";
 
-export type CatalogChangeKind = "properties" | "sync";
+export type CatalogChangeKind = "properties" | "papers" | "propertiesAndPapers" | "sync";
 
 export type CatalogChangedEvent = CatalogChangedPayload;
 
 export type CatalogChangedPayload = {
 	vaultId: string,
 	kind: CatalogChangeKind,
+	sourceWindow: string | null,
 };
 
 export type CatalogCreateOptionAndSetArgs = {

@@ -8,6 +8,7 @@
  * whose papers land slower than the old debounce still refreshes once.
  */
 
+import type { CatalogChangeKind } from "@/lib/core/bindings";
 import { activeJobs, subscribeJobs } from "@/lib/core/job-store";
 import { matchesVault } from "@/lib/core/path";
 import { perfWait } from "@/lib/core/perf";
@@ -73,6 +74,7 @@ function emptyQueue(): RefreshQueue {
 
 function hasWork(bucket: Bucket): boolean {
 	return (
+		bucket.properties ||
 		bucket.list ||
 		bucket.wikiPaths.size > 0 ||
 		bucket.treePaths.size > 0 ||
@@ -240,16 +242,27 @@ export function noteCommittedLibraryList(): void {
 }
 
 /** The Host committed a catalog change that the filesystem watcher cannot see. */
-export function noteCatalogChange(): void {
-	wave.pending.properties = true;
-	noteCommittedLibraryList();
+export function noteCatalogChange(kind: CatalogChangeKind): void {
+	if (kind !== "papers") wave.pending.properties = true;
+	if (kind !== "properties") wave.pending.list = true;
+	schedule(wave);
+}
+
+async function refreshWhileHeld(vault: string) {
+	const session = currentVaultSession();
+	if (wave.pending.properties || wave.running?.properties) {
+		wave.pending.properties = false;
+		await loadCustomProperties(vault);
+		if (!session.isActive()) return;
+	}
+	await refreshLibrary();
 }
 
 /** Join just the pending batch, never all future work. A foreground job
  * must not wait for a held import (which may itself depend on this job). */
 export async function flushCommittedLibraryList(vault: string): Promise<void> {
 	if (vault !== getVaultPath()) return;
-	if (isRemoteVaultHandle(vault) || waveActive()) return refreshLibrary();
+	if (waveActive()) return refreshWhileHeld(vault);
 	noteCommittedLibraryList();
 	const batch = wave.pending;
 	const done = new Promise<void>((resolve) => {
@@ -322,12 +335,20 @@ async function flush(queue: RefreshQueue): Promise<void> {
 	const vault = getVaultPath();
 	const bucket = queue.pending;
 	queue.pending = emptyBucket();
-	if (!vault || !isTauri() || isRemoteVaultHandle(vault))
-		return completeBatch(bucket.completed);
+	if (!vault || !isTauri()) return completeBatch(bucket.completed);
 	queue.running = bucket;
 	const active = () => queue.running === bucket && getVaultPath() === vault;
 	try {
-		if (bucket.properties) void loadCustomProperties(vault);
+		// Remote catalogs have a list command, but no local directory,
+		// custom-property or wiki index operations.
+		if (isRemoteVaultHandle(vault)) {
+			if (bucket.list) await refreshCatalog(vault, "list", setLibraryPapers);
+			return;
+		}
+		if (bucket.properties) {
+			await loadCustomProperties(vault);
+			if (!active()) return;
+		}
 		if (bucket.treeRemove.size) removeTreePaths([...bucket.treeRemove]);
 		if (bucket.treePaths.size)
 			await refreshKnownDirectories([...bucket.treePaths]);
@@ -366,7 +387,7 @@ async function flush(queue: RefreshQueue): Promise<void> {
 				// A new import started while the previous list was in flight.
 				const complete = queue.pending.completed;
 				queue.pending.completed = undefined;
-				void refreshLibrary().finally(() => completeBatch(complete));
+				void refreshWhileHeld(vault).finally(() => completeBatch(complete));
 			}
 			if (queue.pending.completed) void flush(queue);
 			else if (hasWork(queue.pending)) schedule(queue);

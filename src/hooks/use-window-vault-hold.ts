@@ -16,6 +16,7 @@ import { errorText } from "@/lib/core/error";
 import { callApi } from "@/lib/core/ipc";
 import { logger } from "@/lib/core/logger";
 import { isTauri } from "@/lib/core/tauri";
+import { startJobCompletionRefresh } from "@/lib/paper/job-refresh";
 import { isRemoteVaultHandle } from "@/lib/vault/remote/remote-vault";
 
 function canonicalVaultPath(path: string | null | undefined): string {
@@ -72,6 +73,9 @@ export type WindowVaultHold = {
 
 export function useWindowVaultHold(): WindowVaultHold {
 	useCatalogChanges();
+	// Keep the shared stream alive without claiming executor work or
+	// duplicating main-window notifications.
+	useEffect(() => startJobCompletionRefresh({ popout: true }), []);
 	const heldRef = useRef<string | null>(null);
 	const epochRef = useRef(0);
 	const queueRef = useRef(Promise.resolve());

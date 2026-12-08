@@ -9,6 +9,7 @@ import { callApi } from "@/lib/core/ipc";
 import { notifyError } from "@/lib/core/notify";
 import { isTauri } from "@/lib/core/tauri";
 import { patchSettings, settingsStore } from "@/lib/settings/react-store";
+import { isRemoteVaultHandle } from "@/lib/vault/remote/remote-vault";
 import { currentVaultSession } from "@/lib/vault/store";
 import { setLibraryPapers } from "./library-store";
 
@@ -55,7 +56,7 @@ export async function loadCustomProperties(
 	if (pathOverride && pathOverride !== vaultPath) return;
 	const request = ++latestRead;
 	const currentRead = () => session.isActive() && request === latestRead;
-	if (!vaultPath || !isTauri()) {
+	if (!vaultPath || !isTauri() || isRemoteVaultHandle(vaultPath)) {
 		customPropertiesStore.setState({ properties: [], loading: false });
 		return;
 	}
@@ -167,9 +168,21 @@ export async function updateCustomProperty(
 			}),
 		);
 		if (!session.isActive()) return null;
+		const old = customPropertiesStore
+			.getState()
+			.properties.find((p) => p.id === updated.id);
 		customPropertiesStore.setState((s) => ({
 			properties: s.properties.map((p) => (p.id === updated.id ? updated : p)),
 		}));
+		// The Host also removes assignments for any options deleted by this edit.
+		const removed = new Set(
+			old?.options
+				.filter(
+					(option) => !updated.options.some((next) => next.id === option.id),
+				)
+				.map((option) => option.id),
+		);
+		if (removed.size) removeAssignments(updated.id, removed);
 		refreshAfterMutation();
 		return updated;
 	} catch (e) {
@@ -315,20 +328,23 @@ export async function deleteCustomPropertyOption(
 		customPropertiesStore.setState((s) => ({
 			properties: s.properties.map((p) => (p.id === updated.id ? updated : p)),
 		}));
-		setLibraryPapers((prev) =>
-			prev.map((paper) => {
-				if (paper.custom_props?.[propertyId] === optionId) {
-					const nextProps = { ...paper.custom_props };
-					delete nextProps[propertyId];
-					return { ...paper, custom_props: nextProps };
-				}
-				return paper;
-			}),
-		);
+		removeAssignments(propertyId, new Set([optionId]));
 		refreshAfterMutation();
 		return true;
 	} catch (e) {
 		if (session.isActive()) notifyError(errorText(e));
 		return false;
 	}
+}
+
+function removeAssignments(propertyId: string, removed: Set<string>) {
+	setLibraryPapers((prev) =>
+		prev.map((paper) => {
+			const value = paper.custom_props?.[propertyId];
+			if (!value || !removed.has(value)) return paper;
+			const custom_props = { ...paper.custom_props };
+			delete custom_props[propertyId];
+			return { ...paper, custom_props };
+		}),
+	);
 }

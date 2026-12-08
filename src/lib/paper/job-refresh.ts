@@ -90,12 +90,15 @@ function notifyRecognitionOutcome(job: JobSnapshot): void {
 }
 
 /** Caller owns the returned disposer. */
-export function startJobCompletionRefresh(): () => void {
+export function startJobCompletionRefresh({ popout = false } = {}): () => void {
 	return subscribeLiveJobs((job) => {
 		const vault = getVaultPath();
 		if (!vault || !matchesVault(vault, job.vaultId, job.vaultPath)) return;
-		if (!REFRESH_ON_KINDS.has(job.kind)) return;
+		if (!REFRESH_ON_KINDS.has(job.kind) && !(popout && job.kind === "import"))
+			return;
 		if (!isTerminalJobState(job.state)) return;
+		noteCommittedLibraryList();
+		if (popout) return;
 		if (job.kind === "recognizeMetadata") notifyRecognitionOutcome(job);
 		const issue =
 			job.kind === "downloadAssets" && job.state === "failed"
@@ -104,6 +107,5 @@ export function startJobCompletionRefresh(): () => void {
 		if (issue && job.paperPath) {
 			notifyOpenReviewDownloadIssue(vault, job.paperPath, issue);
 		}
-		noteCommittedLibraryList();
 	});
 }
