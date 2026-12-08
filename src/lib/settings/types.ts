@@ -286,7 +286,7 @@ export type AppSettings = {
 	/**
 	 * Sentence wash while the pointer is over body text, and whole-sentence
 	 * selection on double-click. Off clears the wash and selects one word.
-	 * Default on. The writing preview keeps its SyncTeX line hint either way.
+	 * Default on. The writing preview does not paint a sentence wash.
 	 */
 	pdfSentenceHover: boolean;
 	/**
