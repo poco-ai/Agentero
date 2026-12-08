@@ -1,12 +1,13 @@
 /** Shared document execution: local prepared items, Host snapshots across windows. */
-import {
-	commands,
-	events,
-	type JobSnapshot,
-	type Json,
-} from "@/lib/core/bindings";
+import { commands, type JobSnapshot, type Json } from "@/lib/core/bindings";
 import { callApiResult } from "@/lib/core/ipc";
-import { normalizePath, sameRelPaperPath } from "@/lib/core/path";
+import {
+	isTerminalJobState,
+	jobSnapshot,
+	jobsReady,
+	subscribeLiveJobs,
+} from "@/lib/core/job-store";
+import { matchesVault, sameRelPaperPath } from "@/lib/core/path";
 import type { TaskReportArgs } from "@/lib/core/tasks";
 import { isTauri } from "@/lib/core/tauri";
 import type { LayoutCompletenessWarning } from "@/lib/pdf/layout/completeness";
@@ -137,10 +138,7 @@ export async function observePaperTranslation(options: {
 	const matches = (job: JobSnapshot) =>
 		job.kind === "layoutTranslate" &&
 		sameRelPaperPath(job.paperPath, options.paperPath) &&
-		[job.vaultPath, job.vaultId].some(
-			(path) =>
-				path && normalizePath(path) === normalizePath(options.vaultPath),
-		);
+		matchesVault(options.vaultPath, job.vaultPath, job.vaultId);
 	const accept = (job: JobSnapshot) => {
 		if (!matches(job) || options.signal.aborted) return;
 		seen.set(job.id, job);
@@ -162,7 +160,8 @@ export async function observePaperTranslation(options: {
 	};
 	options.signal.addEventListener("abort", dispose, { once: true });
 	try {
-		off = await events.jobChanged.listen(({ payload }) => accept(payload.job));
+		off = subscribeLiveJobs(accept);
+		await jobsReady();
 		if (options.signal.aborted) {
 			dispose();
 			return null;
@@ -200,10 +199,15 @@ export async function observePaperTranslation(options: {
 			return null;
 		}
 		jobId = job.id;
-		accept(seen.get(job.id) ?? job);
+		accept(
+			isTerminalJobState(job.state)
+				? job
+				: (seen.get(job.id) ?? jobSnapshot(job.id) ?? job),
+		);
 		return { jobId, dispose };
 	} catch (error) {
 		dispose();
+		if (options.signal.aborted) return null;
 		throw error;
 	}
 }

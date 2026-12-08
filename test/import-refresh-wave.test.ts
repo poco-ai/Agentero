@@ -1,9 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
-	backgroundTasksStore,
-	startBackgroundTask,
-} from "@/lib/core/background-tasks";
-import {
 	clearRefreshWave,
 	noteCommittedPaths,
 	noteExternalLibraryPaths,
@@ -48,12 +44,26 @@ vi.mock("@/lib/wiki/embed-refresh", () => ({
 	notifyWikiEmbedTargets: vi.fn(),
 }));
 
+type Job = { id: string; kind: string; vaultPath: string };
+const active = new Map<string, Job>();
+const listeners = new Set<(job: Job) => void>();
+vi.mock("@/lib/core/job-store", () => ({
+	activeJobs: () => [...active.values()],
+	subscribeJobs: (listener: (job: Job) => void) => {
+		listeners.add(listener);
+		return () => listeners.delete(listener);
+	},
+}));
+
+function startJob({ id, kind }: Pick<Job, "id" | "kind">) {
+	active.set(id, { id, kind, vaultPath: "/vault" });
+	return id;
+}
 function settleTask(id: string): void {
-	backgroundTasksStore.setState((state) => ({
-		tasks: state.tasks.map((task) =>
-			task.id === id ? { ...task, status: "completed" as const } : task,
-		),
-	}));
+	const job = active.get(id);
+	if (!job) throw new Error(id);
+	active.delete(id);
+	for (const listener of listeners) listener(job);
 }
 
 describe("import refresh wave", () => {
@@ -63,14 +73,13 @@ describe("import refresh wave", () => {
 		vi.clearAllMocks();
 		vi.useFakeTimers();
 		clearRefreshWave();
-		backgroundTasksStore.setState({ tasks: [], expanded: false });
+		active.clear();
 		registerWikiRevisionBump(bump);
 	});
 
 	it("refreshes once after an import and recognition wave, not once per paper", async () => {
-		const first = startBackgroundTask({
+		const first = startJob({
 			kind: "import",
-			title: "import",
 			id: "import-1",
 		});
 		noteCommittedPaths(["/vault/papers/a"]);
@@ -80,9 +89,8 @@ describe("import refresh wave", () => {
 		expect(applyWikiPaths).not.toHaveBeenCalled();
 
 		settleTask(first);
-		const recognize = startBackgroundTask({
+		const recognize = startJob({
 			kind: "recognizeMetadata",
-			title: "recognize",
 			id: "recognize-1",
 		});
 		await vi.advanceTimersByTimeAsync(1000);
@@ -109,9 +117,8 @@ describe("import refresh wave", () => {
 	});
 
 	it("holds watcher refreshes until the import wave finishes", async () => {
-		const job = startBackgroundTask({
+		const job = startJob({
 			kind: "import",
-			title: "import",
 			id: "import-hold",
 		});
 		noteCommittedPaths(["/vault/papers/nlp/a"]);

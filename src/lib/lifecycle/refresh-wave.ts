@@ -8,7 +8,8 @@
  * whose papers land slower than the old debounce still refreshes once.
  */
 
-import { backgroundTasksStore } from "@/lib/core/background-tasks";
+import { activeJobs, subscribeJobs } from "@/lib/core/job-store";
+import { matchesVault } from "@/lib/core/path";
 import { perfWait } from "@/lib/core/perf";
 import { isTauri } from "@/lib/core/tauri";
 import {
@@ -72,7 +73,7 @@ function hasWork(bucket: Bucket): boolean {
 
 const wave = emptyQueue();
 const external = emptyQueue();
-let waveSubscribed = false;
+let releaseHold: (() => void) | undefined;
 let bumpWikiRevision: (() => void) | null = null;
 
 function norm(path: string): string {
@@ -136,27 +137,32 @@ function forgetCommitted(path: string): void {
 }
 
 function waveActive(): boolean {
-	return backgroundTasksStore.getState().tasks.some((task) => {
-		return (
-			WAVE_KINDS.has(task.kind) &&
-			(task.status === "queued" || task.status === "running")
-		);
+	const vault = getVaultPath();
+	return activeJobs().some(
+		(job) =>
+			WAVE_KINDS.has(job.kind) &&
+			matchesVault(vault, job.vaultId, job.vaultPath),
+	);
+}
+
+// Only observe a blocked queue. Progress elsewhere must not restart a debounce.
+function held(): boolean {
+	if (!waveActive()) return false;
+	releaseHold ??= subscribeJobs((job) => {
+		if (!WAVE_KINDS.has(job.kind) || waveActive()) return;
+		releaseHold?.();
+		releaseHold = undefined;
+		for (const queue of [wave, external]) {
+			if (hasWork(queue.pending)) schedule(queue);
+		}
 	});
+	return true;
 }
 
 function schedule(queue: RefreshQueue): void {
-	if (!waveSubscribed) {
-		waveSubscribed = true;
-		backgroundTasksStore.subscribe(() => {
-			if (waveActive()) return;
-			for (const queue of [wave, external]) {
-				if (hasWork(queue.pending)) schedule(queue);
-			}
-		});
-	}
 	if (queue.timer) clearTimeout(queue.timer);
 	queue.timer = null;
-	if (waveActive() || queue.running) return;
+	if (held() || queue.running) return;
 	const kind = queue === external && !queue.pending.list ? "wiki" : "library";
 	const scheduledAt = performance.now();
 	queue.timer = setTimeout(() => {
@@ -256,6 +262,8 @@ export function noteExternalLibraryPaths(paths: string[]): void {
 }
 
 export function clearRefreshWave(): void {
+	releaseHold?.();
+	releaseHold = undefined;
 	invalidateCatalogRefresh();
 	for (const queue of [wave, external]) {
 		if (queue.timer) clearTimeout(queue.timer);
@@ -264,7 +272,7 @@ export function clearRefreshWave(): void {
 }
 
 async function flush(queue: RefreshQueue): Promise<void> {
-	if (waveActive() || queue.running || !hasWork(queue.pending)) return;
+	if (held() || queue.running || !hasWork(queue.pending)) return;
 	const vault = getVaultPath();
 	const bucket = queue.pending;
 	queue.pending = emptyBucket();
