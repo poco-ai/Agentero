@@ -25,7 +25,7 @@ import { joinVaultPath } from "@/lib/vault/path";
 import { getVaultPath, vaultLoadGeneration } from "@/lib/vault/store";
 import { dockHandle } from "@/lib/workspace/dock-registry";
 import { openTab } from "@/lib/workspace/navigation";
-import { getSidebarDocuments } from "@/lib/workspace/sidebar-documents";
+import { hasUnsavedChanges, prepareLeave } from "@/lib/workspace/prepare-leave";
 import {
 	readSidebarFile,
 	type SidebarFileData,
@@ -43,8 +43,6 @@ import {
 	tabsAfterMovedView,
 } from "@/lib/workspace/tabs";
 import { revokeTabMediaSources } from "@/lib/workspace/tabs/resources";
-import { flushTextEditorFor } from "@/lib/workspace/text-editor-flush";
-import { markdownEditorFor } from "@/lib/workspace/viewer/markdown-editor-registry";
 
 export type DockDropPosition = "left" | "right" | "top" | "bottom" | "center";
 
@@ -54,14 +52,15 @@ type Placement = {
 };
 
 const MODE_BY_TARGET: Record<
-	"pdf" | "notes" | "html" | "image" | "text",
-	"pdf" | "markdown" | "html" | "image" | "text"
+	"pdf" | "notes" | "html" | "image" | "text" | "research-table",
+	"pdf" | "markdown" | "html" | "image" | "text" | "research-table"
 > = {
 	pdf: "pdf",
 	notes: "markdown",
 	html: "html",
 	image: "image",
 	text: "text",
+	"research-table": "research-table",
 };
 
 function placementFor(
@@ -130,7 +129,8 @@ export function sidebarTargetForTab(
 		tab.mode !== "markdown" &&
 		tab.mode !== "html" &&
 		tab.mode !== "image" &&
-		tab.mode !== "text"
+		tab.mode !== "text" &&
+		tab.mode !== "research-table"
 	) {
 		return null;
 	}
@@ -141,24 +141,7 @@ export function sidebarTargetForTab(
 	return tab.mode === expectedMode ? target : null;
 }
 
-async function flushTabDocument(
-	viewId: string,
-	tab: DocTab | null,
-): Promise<boolean> {
-	const handle = markdownEditorFor(viewId);
-	if (handle?.isDirty()) {
-		try {
-			if (!(await handle.save())) return false;
-		} catch {
-			return false;
-		}
-	} else if (tab && (tab.markdownDirty || tab.notesDirty) && !handle) {
-		// Unsaved edits exist but no mounted editor can flush them.
-		return false;
-	}
-	if (tab?.path && !(await flushTextEditorFor(tab.path))) return false;
-	return true;
-}
+const movingPanels = new Set<string>();
 
 /**
  * Write the workspace layout before the rail drops its copy. The dock's own
@@ -171,10 +154,6 @@ function persistMainLayoutNow(): void {
 	if (vault && layout) {
 		saveWorkspaceLayout(currentWindowLabel(), vault, layout);
 	}
-}
-
-function notifyUnsaved(): void {
-	notifyError(i18n.t("app:tabs.moveUnsaved"));
 }
 
 function commitMainPanelRemoval(viewId: string): void {
@@ -193,7 +172,9 @@ export function canMoveSidebarPanelToMain(viewId: string): boolean {
 	if (
 		target.kind === "launcher" ||
 		target.kind === "browser" ||
-		target.kind === "files"
+		target.kind === "files" ||
+		// The main workspace has no terminal host; keep shells in the rail.
+		target.kind === "terminal"
 	)
 		return false;
 	if (target.kind === "agent") return canMoveAgentToMain(target);
@@ -248,14 +229,14 @@ async function moveSidebarFileToMain(
 	const vault = getVaultPath();
 	if (!vault) return;
 	const path = joinVaultPath(vault, target.vaultRelPath);
-	const document =
-		getSidebarDocuments().find((tab) => tab.id === viewId) ?? null;
 	const generation = vaultLoadGeneration();
-	if (!(await flushTabDocument(viewId, document))) {
-		notifyUnsaved();
+	if (!(await prepareLeave({ reason: "move-view", viewIds: [viewId] }))) return;
+	if (
+		vaultLoadGeneration() !== generation ||
+		getVaultPath() !== vault ||
+		sidebarPanelTarget(viewId) !== target
+	)
 		return;
-	}
-	if (vaultLoadGeneration() !== generation || getVaultPath() !== vault) return;
 	const alreadyOpen = findCanonicalTab(getTabs(), path)?.id ?? null;
 	openTab(path, {
 		preferMode: MODE_BY_TARGET[target.kind],
@@ -285,6 +266,8 @@ export async function moveSidebarPanelToMain(args: {
 	position: DockDropPosition;
 	referencePanelId: string | null;
 }): Promise<void> {
+	if (movingPanels.has(args.panelId)) return;
+	movingPanels.add(args.panelId);
 	try {
 		const target = sidebarPanelTarget(args.panelId);
 		if (!target) return;
@@ -300,12 +283,15 @@ export async function moveSidebarPanelToMain(args: {
 			target.kind === "launcher" ||
 			target.kind === "browser" ||
 			target.kind === "files" ||
+			target.kind === "terminal" ||
 			target.pane
 		)
 			return;
 		await moveSidebarFileToMain(args.panelId, target, placement);
 	} catch (error) {
 		notifyError(errorText(error));
+	} finally {
+		movingPanels.delete(args.panelId);
 	}
 }
 
@@ -328,6 +314,8 @@ async function sidebarFileData(
  * so the drop position only decides placement inside that group.
  */
 export async function moveMainPanelToSidebar(viewId: string): Promise<void> {
+	if (movingPanels.has(viewId)) return;
+	movingPanels.add(viewId);
 	try {
 		const vault = getVaultPath();
 		if (!vault) return;
@@ -346,12 +334,36 @@ export async function moveMainPanelToSidebar(viewId: string): Promise<void> {
 			return;
 		}
 		const generation = vaultLoadGeneration();
-		if (!(await flushTabDocument(viewId, tab))) {
-			notifyUnsaved();
+		if (!(await prepareLeave({ reason: "move-view", viewIds: [viewId] })))
 			return;
-		}
-		if (vaultLoadGeneration() !== generation || getVaultPath() !== vault)
+		const currentSource = () =>
+			getTabs().find(
+				(candidate) =>
+					candidate.id === viewId &&
+					candidate.path === tab.path &&
+					candidate.mode === tab.mode,
+			);
+		const saved = currentSource();
+		if (
+			!saved ||
+			generation !== vaultLoadGeneration() ||
+			getVaultPath() !== vault
+		)
 			return;
+		// The source remains editable while the file loads or the rail mounts.
+		const canOpen = () => {
+			const current = currentSource();
+			return (
+				generation === vaultLoadGeneration() &&
+				getVaultPath() === vault &&
+				!!current &&
+				current.markdownSeed === saved.markdownSeed &&
+				current.textSeed === saved.textSeed &&
+				current.notesSeed === saved.notesSeed &&
+				!hasUnsavedChanges([viewId]) &&
+				canMoveMainPanelToSidebar(viewId)
+			);
+		};
 
 		let file: SidebarFileData | undefined;
 		if (
@@ -359,19 +371,23 @@ export async function moveMainPanelToSidebar(viewId: string): Promise<void> {
 			target.kind === "notes" ||
 			target.kind === "html" ||
 			target.kind === "image" ||
-			target.kind === "text"
+			target.kind === "text" ||
+			target.kind === "research-table"
 		) {
 			file = await sidebarFileData(vault, target);
 			if (!file) return;
 		} else if (target.kind !== "agent") {
 			return;
 		}
-		const newViewId = await openOrActivateSidebarTarget(target, { file });
-		if (!newViewId) return;
-		if (vaultLoadGeneration() !== generation || getVaultPath() !== vault)
-			return;
+		const newViewId = await openOrActivateSidebarTarget(target, {
+			file,
+			canOpen,
+		});
+		if (!newViewId || !canOpen() || !sidebarPanelTarget(newViewId)) return;
 		commitMainPanelRemoval(viewId);
 	} catch (error) {
 		notifyError(errorText(error));
+	} finally {
+		movingPanels.delete(viewId);
 	}
 }

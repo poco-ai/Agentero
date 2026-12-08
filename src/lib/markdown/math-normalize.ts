@@ -20,9 +20,10 @@
  * - definitions inside `align` that do not survive `&`/`\\` cell boundaries;
  * - `\label` / `\eqref` cross-references, which KaTeX only supports inside
  *   numbered environments.
- * Definitions are therefore collected document-wide and textually expanded at
- * every use site, statements are dropped, labels are numbered in display order
- * and `\eqref`/`\ref` resolve to those numbers. MathJax-only `\require` and
+ * Definitions are therefore collected document-wide, skipping fenced and inline
+ * code, and textually expanded at use sites outside that code. Statements are
+ * dropped, labels are numbered in display order and `\eqref`/`\ref` resolve to
+ * those numbers. MathJax-only `\require` and
  * `\cancel` are stripped (degrading to the argument), and older cached markdown
  * whose `$$…$$` blocks were escaped by the HTML→Markdown step is unescaped.
  */
@@ -266,6 +267,30 @@ function rewriteMathRegions(
 	);
 }
 
+/**
+ * Fenced and inline code, stashed with the same spans `PROTECTED` treats as
+ * code. Dollar math stays in place. Private-use sentinels cannot collide with
+ * TeX or with the note-delimiter markers.
+ */
+function maskCodeRegions(source: string): { text: string; code: string[] } {
+	if (!source.includes("`")) return { text: source, code: [] };
+	const code: string[] = [];
+	const text = source.replace(PROTECTED, (region) => {
+		if (!region.startsWith("`")) return region;
+		code.push(region);
+		return `\uE002${code.length - 1}\uE003`;
+	});
+	return { text, code };
+}
+
+function unmaskCodeRegions(source: string, code: string[]): string {
+	if (code.length === 0) return source;
+	return source.replace(
+		/\uE002(\d+)\uE003/g,
+		(region, index: string) => code[Number(index)] ?? region,
+	);
+}
+
 /** Prepare markdown so KaTeX can render common agent LaTeX forms. */
 export function normalizeMarkdownMath(source: string): string {
 	if (!source?.includes("\\")) return source;
@@ -277,9 +302,11 @@ export function normalizeMarkdownMath(source: string): string {
 		(_m, _env: string, body: string) => `$$${body.trim()}$$`,
 	);
 
-	const { text: fixed, defs } = collectNewcommands(
-		repairEscapedMath(unwrapped),
-	);
+	// Collect macros only from prose and math. A literal `\newcommand` in
+	// code must stay text, and must not expand math elsewhere. The stash
+	// is restored after region rewrites so those expansions stay out of code.
+	const { text: visible, code } = maskCodeRegions(repairEscapedMath(unwrapped));
+	const { text: fixed, defs } = collectNewcommands(visible);
 
 	let result = "";
 	let last = 0;
@@ -295,7 +322,10 @@ export function normalizeMarkdownMath(source: string): string {
 		result += transformMathRegion(fixed.slice(last));
 	}
 
-	return rewriteMathRegions(result, defs, numberLabels(result));
+	return unmaskCodeRegions(
+		rewriteMathRegions(result, defs, numberLabels(result)),
+		code,
+	);
 }
 
 /** Opening fence (any info string), quote-prefixed; ` ``` ` or `~~~`. */

@@ -1,34 +1,45 @@
 /**
- * Rail layout controller: owns the resizable panel refs and the
- * imperative collapse / expand commands, and registers them into the
- * ui-store so plain actions (palette, shortcuts, agent) can drive layout.
+ * Rail layout controller: bridges `chromeLayoutStore` (pure persisted prefs +
+ * Base/Overlay projection) to `react-resizable-panels` imperative panel refs
+ * and ResizeObserver viewport clamping.
  */
 
-import { type RefObject, useEffect, useMemo, useRef } from "react";
+import { type RefObject, useCallback, useEffect, useMemo, useRef } from "react";
 import { usePanelRef } from "react-resizable-panels";
 import { errorText } from "@/lib/core/error";
 import { MOTION_MS, prefersReducedMotion } from "@/lib/core/motion";
 import { notifyError } from "@/lib/core/notify";
 import { isTauri } from "@/lib/core/tauri";
 import {
-	getShellLayoutPrefs,
-	type RailLimits,
-	railWidthsForSlot,
-	seedBootWidths,
-} from "@/lib/shell/layout-persist";
+	applyShellPreset,
+	chromeLayoutStore,
+	commitRailWidths,
+	deriveEffectiveShell,
+	type EffectiveShellState,
+	getChromeLayout,
+	getTransientOverlays,
+	LEFT_RAIL_LIMITS,
+	RAIL_COLLAPSED_MAX_PX,
+	RAIL_RECORD_MIN_PX,
+	RIGHT_RAIL_LIMITS,
+	RIGHT_SIDEBAR_MAX_RATIO,
+	RIGHT_SIDEBAR_MIN_PX,
+	SIDEBAR_MAX_RATIO,
+	SIDEBAR_MIN_PX,
+	setImmersiveOverlay,
+	setLeftRailOpen,
+	setReadingMaximized,
+	setRightRailOpen,
+	resetRailWidth as storeResetRailWidth,
+} from "@/lib/layout";
+import type { LayoutPresetMode } from "@/lib/shell/layout-presets";
 import {
-	type LayoutPresetMode,
-	layoutModeRightCollapsed,
-	layoutModeRightRatio,
-} from "@/lib/shell/layout-presets";
-import { relayoutSidebarDock } from "@/lib/shell/sidebar-tabs";
+	relayoutSidebarDock,
+	settleSidebarComparisons,
+} from "@/lib/shell/sidebar-tabs";
 import {
-	type LayoutMode,
 	registerLayoutController,
-	setLastAppliedPreset,
-	setLayoutMode,
-	setRightSidebarOpenState,
-	setSidebarCollapsedState,
+	setRightRailSlidingOut,
 	uiStore,
 } from "@/lib/shell/ui-store";
 import {
@@ -41,33 +52,16 @@ import { getActiveTabId, getTabs } from "@/lib/workspace/store";
 import { tabHasNotesSplit, tabNotesEligible } from "@/lib/workspace/tabs";
 import { resolveActivePdfTabId } from "@/lib/workspace/viewer/pdf-viewer-registry";
 
-const SIDEBAR_DEFAULT_PX = 200;
-const RIGHT_SIDEBAR_DEFAULT_PX = 320;
-// Keep in sync with the Panel min/max constraints in App.tsx.
-export const SIDEBAR_MIN_PX = 160;
-export const SIDEBAR_MAX_RATIO = 0.3;
-export const RIGHT_SIDEBAR_MIN_PX = 260;
-export const RIGHT_SIDEBAR_MAX_RATIO = 0.5;
-/** Collapse detection tolerance (collapsedSize is 0; sub-pixel rounding). */
-export const RAIL_COLLAPSED_MAX_PX = 1;
-
-type ReadingSnapshot = {
-	/** Layout to restore when reading is toggled off (reading never nests). */
-	mode: Exclude<LayoutMode, "reading">;
-	leftCollapsed: boolean;
-	rightOpen: boolean;
-	leftPx: number;
-	rightPx: number;
+export {
+	RAIL_COLLAPSED_MAX_PX,
+	RAIL_RECORD_MIN_PX,
+	RIGHT_SIDEBAR_MAX_RATIO,
+	RIGHT_SIDEBAR_MIN_PX,
+	SIDEBAR_MAX_RATIO,
+	SIDEBAR_MIN_PX,
 };
 
-const LEFT_LIMITS: RailLimits = {
-	minPx: SIDEBAR_MIN_PX,
-	maxRatio: SIDEBAR_MAX_RATIO,
-};
-const RIGHT_LIMITS: RailLimits = {
-	minPx: RIGHT_SIDEBAR_MIN_PX,
-	maxRatio: RIGHT_SIDEBAR_MAX_RATIO,
-};
+export const SHELL_RAIL_DRAGGING_CLASS = "agentero-rail-dragging";
 
 type ShellLayout = {
 	groupElementRef: RefObject<HTMLDivElement | null>;
@@ -76,23 +70,59 @@ type ShellLayout = {
 	sourcePanelRef: ReturnType<typeof usePanelRef>;
 	sidebarAsideRef: RefObject<HTMLElement | null>;
 	editorPaneRef: RefObject<HTMLDivElement | null>;
-	/** Last expanded rail widths in px (survive collapse / PDF immersive round-trips). */
+	/** Last expanded rail widths in px (kept up to date for UI consumers). */
 	leftWidthPxRef: RefObject<number>;
 	rightWidthPxRef: RefObject<number>;
-	/** Restored boot widths (remembered ratios × current window, clamped). */
+	/** Restored boot widths for initial frozen panel `defaultSize`. */
 	initialLeftPx: number;
 	initialRightPx: number;
 	isRailTransitioning: () => boolean;
 	stopRailTransition: () => void;
+	beginRailDrag: () => void;
+	handleUserLayoutChanged: (
+		nextLayout: Record<string, number>,
+		hasLeftRail: boolean,
+	) => void;
+	resetRailWidth: (side: "left" | "right") => void;
 };
 
-/** Wait for the post-boot window restore/maximize animation to settle. */
-const RAIL_BOOT_RESIZE_DEBOUNCE_MS = 150;
-const RAIL_BOOT_RESIZE_LISTEN_MS = 2000;
 const RAIL_TRANSITION = "data-animating-rail";
-/** Width the rail content keeps while the panel animates (see setRightCollapsed). */
+/** Width the right rail keeps while closing so content doesn't reflow mid-slide. */
 const RAIL_WIDTH_VAR = "--rail-transition-width";
 const RAIL_TRANSITION_SETTLE_MS = 32;
+
+function viewportWidth(): number {
+	return typeof window !== "undefined" ? window.innerWidth : 1280;
+}
+
+function measureGroupAvailablePx(groupEl: HTMLDivElement | null): number {
+	if (!groupEl) return 0;
+	const groupWidth =
+		groupEl.getBoundingClientRect().width || groupEl.clientWidth;
+	if (groupWidth <= 0) return 0;
+	let separatorsWidth = 0;
+	for (const child of Array.from(groupEl.children)) {
+		if (child instanceof HTMLElement && child.hasAttribute("data-separator")) {
+			separatorsWidth +=
+				child.getBoundingClientRect().width || child.offsetWidth || 0;
+		}
+	}
+	return Math.max(0, groupWidth - separatorsWidth);
+}
+
+function effectiveChanged(
+	a: EffectiveShellState,
+	b: EffectiveShellState,
+): boolean {
+	return (
+		a.leftOpen !== b.leftOpen ||
+		Math.abs(a.leftPx - b.leftPx) > 1 ||
+		a.rightOpen !== b.rightOpen ||
+		Math.abs(a.rightPx - b.rightPx) > 1 ||
+		a.dockMaximized !== b.dockMaximized ||
+		a.chromeHidden !== b.chromeHidden
+	);
+}
 
 export function useShellLayout(vaultPath: string | null = null): ShellLayout {
 	const groupElementRef = useRef<HTMLDivElement>(null);
@@ -101,52 +131,56 @@ export function useShellLayout(vaultPath: string | null = null): ShellLayout {
 	const sourcePanelRef = usePanelRef();
 	const sidebarAsideRef = useRef<HTMLElement>(null);
 	const editorPaneRef = useRef<HTMLDivElement>(null);
-	// Seed the left rail from its per-layout ratio and the Agent rail from its
-	// global width so the first paint already matches the remembered
-	// arrangement (see lib/shell/layout-persist.ts).
-	const bootWidths = useMemo(
+
+	const bootEffective = useMemo(
 		() =>
-			seedBootWidths(
-				getShellLayoutPrefs(),
-				window.innerWidth,
-				LEFT_LIMITS,
-				RIGHT_LIMITS,
-				{ leftPx: SIDEBAR_DEFAULT_PX, rightPx: RIGHT_SIDEBAR_DEFAULT_PX },
+			deriveEffectiveShell(
+				getChromeLayout(),
+				getTransientOverlays(),
+				viewportWidth(),
 			),
 		[],
 	);
-	const leftWidthPxRef = useRef(bootWidths.leftPx);
-	const rightWidthPxRef = useRef(bootWidths.rightPx);
+
+	const leftWidthPxRef = useRef(bootEffective.leftPx);
+	const rightWidthPxRef = useRef(bootEffective.rightPx);
+	const appliedEffectiveRef = useRef<EffectiveShellState>(bootEffective);
+	const observedGroupPxRef = useRef({
+		left: bootEffective.leftOpen ? bootEffective.leftPx : 0,
+		right: bootEffective.rightOpen ? bootEffective.rightPx : 0,
+	});
+	const draggingRailRef = useRef(false);
 
 	const controller = useMemo(() => {
-		/** Pre-reading arrangement, restored when reading is toggled off. */
-		let readingSnapshot: ReadingSnapshot | null = null;
 		let railTimer: number | undefined;
-		/** Deferred right-rail close so its content survives the slide-out. */
 		let rightCloseTimer: number | undefined;
+		let suppressStoreSync = false;
 		const isRailTransitioning = () => railTimer !== undefined;
+
 		const clearRightCloseTimer = () => {
-			window.clearTimeout(rightCloseTimer);
-			rightCloseTimer = undefined;
+			if (rightCloseTimer !== undefined) {
+				window.clearTimeout(rightCloseTimer);
+				rightCloseTimer = undefined;
+			}
+			setRightRailSlidingOut(false);
 		};
+
 		const clearRailTransition = () => {
 			const group = groupElementRef.current;
 			group?.removeAttribute(RAIL_TRANSITION);
 			group?.style.removeProperty(RAIL_WIDTH_VAR);
 		};
-		/** Cut the slide short; a pending right-rail close still lands below. */
+
 		const stopRailTransition = () => {
-			window.clearTimeout(railTimer);
-			railTimer = undefined;
+			if (railTimer !== undefined) {
+				window.clearTimeout(railTimer);
+				railTimer = undefined;
+			}
 			clearRailTransition();
 		};
-		/**
-		 * Let the panel group's `flex-grow` change paint as a slide. `pinPx`
-		 * freezes the right rail's content at that width for the duration so
-		 * the drawer reveals a settled layout instead of reflowing mid-slide.
-		 */
+
 		const beginRailTransition = (pinPx?: number) => {
-			window.clearTimeout(railTimer);
+			if (railTimer !== undefined) window.clearTimeout(railTimer);
 			const group = groupElementRef.current;
 			if (group) {
 				if (pinPx === undefined) group.style.removeProperty(RAIL_WIDTH_VAR);
@@ -159,257 +193,181 @@ export function useShellLayout(vaultPath: string | null = null): ShellLayout {
 			}, MOTION_MS.normal + RAIL_TRANSITION_SETTLE_MS);
 		};
 
-		const rememberedWidths = () =>
-			railWidthsForSlot(
-				getShellLayoutPrefs(),
-				uiStore.getState().lastAppliedPreset ?? "custom",
-				window.innerWidth,
-				LEFT_LIMITS,
-				RIGHT_LIMITS,
-			);
-
-		/** Collapse / expand left file-tree panel without remounting. */
-		const setLeftCollapsed = (collapsed: boolean, animate = false) => {
+		const syncLeftPanel = (open: boolean, widthPx: number, animate = false) => {
 			const panel = sidebarPanelRef.current;
-			if (panel && animate && !prefersReducedMotion()) beginRailTransition();
+			if (animate && !prefersReducedMotion()) beginRailTransition();
 			else stopRailTransition();
 			if (panel) {
-				if (collapsed) {
-					try {
-						panel.collapse();
-					} catch {
-						// ignore
-					}
-				} else {
-					const targetPx =
-						rememberedWidths().leftPx ??
-						(leftWidthPxRef.current || SIDEBAR_DEFAULT_PX);
-					try {
-						panel.resize(targetPx);
-					} catch {
-						// ignore
-					}
-					leftWidthPxRef.current = targetPx;
+				try {
+					if (!open) panel.collapse();
+					else panel.resize(widthPx);
+				} catch {
+					// Panel may not be mounted on welcome screen.
 				}
 			}
-			setSidebarCollapsedState(collapsed);
+			leftWidthPxRef.current = widthPx;
+			observedGroupPxRef.current.left = open ? widthPx : 0;
 		};
 
-		/** Collapse / expand right Agent/Backlinks panel (always mounted). */
-		const setRightCollapsed = (collapsed: boolean, animate = false) => {
-			// Any explicit rail command supersedes a slide that has not landed yet.
+		const syncRightPanel = (
+			open: boolean,
+			widthPx: number,
+			animate = false,
+		) => {
 			clearRightCloseTimer();
 			const panel = rightSidebarPanelRef.current;
 			const sliding = Boolean(panel) && animate && !prefersReducedMotion();
-			const targetPx = collapsed
+			const pinPx = !open
 				? (panel?.getSize().inPixels ?? rightWidthPxRef.current)
-				: (rememberedWidths().rightPx ??
-					(rightWidthPxRef.current || RIGHT_SIDEBAR_DEFAULT_PX));
+				: widthPx;
 			if (sliding) {
-				beginRailTransition(targetPx);
-				if (!collapsed) relayoutSidebarDock(targetPx);
-			} else stopRailTransition();
+				beginRailTransition(pinPx);
+				if (open) relayoutSidebarDock(widthPx);
+			} else {
+				stopRailTransition();
+			}
 			if (panel) {
-				if (collapsed) {
-					try {
-						panel.collapse();
-					} catch {
-						// ignore
-					}
-					if (sliding) {
-						// Keep the rail "open" until the slide lands: the panel content
-						// (and any native web view) stays painted instead of blanking
-						// the moment the drawer starts to close.
-						rightCloseTimer = window.setTimeout(() => {
-							rightCloseTimer = undefined;
-							setRightSidebarOpenState(false);
-						}, MOTION_MS.normal);
-						return;
-					}
-				} else {
-					try {
-						panel.expand();
-						panel.resize(targetPx);
-					} catch {
-						// ignore
-					}
-					rightWidthPxRef.current = targetPx;
+				try {
+					if (!open) panel.collapse();
+					else panel.resize(widthPx);
+				} catch {
+					// ignore
+				}
+				if (!open && sliding) {
+					setRightRailSlidingOut(true);
+					rightCloseTimer = window.setTimeout(() => {
+						rightCloseTimer = undefined;
+						setRightRailSlidingOut(false);
+					}, MOTION_MS.normal);
 				}
 			}
-			setRightSidebarOpenState(!collapsed);
+			rightWidthPxRef.current = widthPx;
+			observedGroupPxRef.current.right = open ? widthPx : 0;
 		};
 
-		/** Expand + resize the Agent rail to an absolute pixel width. */
-		const setRightPx = (px: number) => {
-			clearRightCloseTimer();
-			stopRailTransition();
-			const panel = rightSidebarPanelRef.current;
-			if (!panel) return;
-			try {
-				panel.expand();
-				panel.resize(px);
-			} catch {
-				// ignore
-			}
-			rightWidthPxRef.current = px;
-			setRightSidebarOpenState(true);
-		};
-
-		/** Resize the Agent rail as a fraction of the source + Agent area. */
-		const setRightRatio = (ratio: number) => {
-			const panel = rightSidebarPanelRef.current;
-			const source = sourcePanelRef.current;
-			if (!panel || !source) return;
-			const total = source.getSize().inPixels + panel.getSize().inPixels;
-			if (total <= 0) return;
-			setRightPx(Math.round(total * ratio));
-		};
-
-		const applyPreset = (mode: Exclude<LayoutPresetMode, "reading">) => {
-			// Stop recording custom visibility before programmatic panel changes.
-			setLayoutMode(mode);
-			setLastAppliedPreset(mode);
-			// Agent / Notes presets do not dictate left Vault sidebar visibility;
-			// the left rail retains whatever state it had.
-			const saved = railWidthsForSlot(
-				getShellLayoutPrefs(),
-				mode,
-				window.innerWidth,
-				LEFT_LIMITS,
-				RIGHT_LIMITS,
+		const syncAllPanelsFromStore = () => {
+			const next = deriveEffectiveShell(
+				getChromeLayout(),
+				getTransientOverlays(),
+				viewportWidth(),
 			);
-			const rightPx = saved.rightPx ?? RIGHT_SIDEBAR_DEFAULT_PX;
-
-			if (mode === "notes") setNotesSplit(true, { preserveLayoutMode: true });
-			else setNotesSplit(false, { preserveLayoutMode: true });
-
-			if (layoutModeRightCollapsed(mode)) {
-				setRightCollapsed(true);
-				// Collapse can synchronously report the outgoing layout's width.
-				rightWidthPxRef.current = rightPx;
-			} else if (saved.rightPx !== undefined) {
-				setRightPx(saved.rightPx);
-			} else {
-				setRightRatio(layoutModeRightRatio(mode));
-			}
+			syncLeftPanel(next.leftOpen, next.leftPx, false);
+			syncRightPanel(next.rightOpen, next.rightPx, false);
+			appliedEffectiveRef.current = next;
 		};
 
-		/** Reading has no saved rail arrangement of its own; fall back to the
-		 * previous preset (restored layouts) or the custom snapshot. */
-		const fallbackReadingSnapshot = (): ReadingSnapshot => {
-			const prefs = getShellLayoutPrefs();
-			const lastPreset = uiStore.getState().lastAppliedPreset;
-			const preset = lastPreset && lastPreset !== "reading" ? lastPreset : null;
-			const slot = preset ?? "custom";
-			const saved = railWidthsForSlot(
-				prefs,
-				slot,
-				window.innerWidth,
-				LEFT_LIMITS,
-				RIGHT_LIMITS,
-			);
-			return {
-				mode: preset ?? "custom",
-				leftCollapsed: prefs.customRails?.leftCollapsed ?? false,
-				rightOpen: preset
-					? !layoutModeRightCollapsed(preset)
-					: (prefs.customRails?.rightOpen ?? false),
-				leftPx: saved.leftPx ?? leftWidthPxRef.current,
-				rightPx: saved.rightPx ?? rightWidthPxRef.current,
-			};
-		};
-
-		const enterReading = () => {
-			const state = uiStore.getState();
-			readingSnapshot =
-				state.layoutMode === "reading"
-					? fallbackReadingSnapshot()
-					: {
-							mode: state.layoutMode,
-							leftCollapsed: state.sidebarCollapsed,
-							rightOpen: state.rightSidebarOpen,
-							leftPx:
-								sidebarPanelRef.current?.getSize().inPixels ??
-								leftWidthPxRef.current,
-							rightPx:
-								rightSidebarPanelRef.current?.getSize().inPixels ??
-								rightWidthPxRef.current,
-						};
-			// Do not touch lastAppliedPreset: it keeps the pre-reading width slot.
-			setLayoutMode("reading");
-			setLeftCollapsed(true);
-			setRightCollapsed(true);
-			// Maximize the active group; other splits stay mounted but hidden.
-			dockHandle()?.maximizeActivePanel();
-		};
-
-		const exitReading = (restore: boolean) => {
-			const snapshot = readingSnapshot ?? fallbackReadingSnapshot();
-			readingSnapshot = null;
-			dockHandle()?.exitMaximizedPanel();
-			if (!restore) return;
-
-			// Restore left rail before restoring preset or custom mode.
-			if (snapshot.leftCollapsed) {
-				setLeftCollapsed(true);
-			} else {
-				setLeftCollapsed(false);
-				sidebarPanelRef.current?.resize(snapshot.leftPx);
-				leftWidthPxRef.current = snapshot.leftPx;
-			}
-
-			if (snapshot.mode !== "custom") {
-				applyPreset(snapshot.mode);
+		const applyEffectiveDelta = (
+			next: EffectiveShellState,
+			opts?: { animateLeft?: boolean; animateRight?: boolean },
+		) => {
+			const prev = appliedEffectiveRef.current;
+			if (!effectiveChanged(prev, next)) {
+				appliedEffectiveRef.current = next;
 				return;
 			}
-
-			// Restore right rail for custom mode.
-			if (snapshot.rightOpen) {
-				setRightPx(snapshot.rightPx);
-			} else {
-				setRightCollapsed(true);
+			appliedEffectiveRef.current = next;
+			const leftChanged =
+				prev.leftOpen !== next.leftOpen ||
+				(next.leftOpen && Math.abs(prev.leftPx - next.leftPx) > 1);
+			const rightChanged =
+				prev.rightOpen !== next.rightOpen ||
+				(next.rightOpen && Math.abs(prev.rightPx - next.rightPx) > 1);
+			if (leftChanged) {
+				syncLeftPanel(next.leftOpen, next.leftPx, Boolean(opts?.animateLeft));
 			}
-			setLayoutMode("custom");
+			if (rightChanged) {
+				syncRightPanel(
+					next.rightOpen,
+					next.rightPx,
+					Boolean(opts?.animateRight),
+				);
+			}
+		};
+
+		const setLeftCollapsed = (collapsed: boolean, animate = false) => {
+			if (getTransientOverlays().immersive) return;
+			suppressStoreSync = true;
+			try {
+				if (!collapsed && getChromeLayout().readingMaximized) {
+					dockHandle()?.exitMaximizedPanel();
+				}
+				setLeftRailOpen(!collapsed);
+			} finally {
+				suppressStoreSync = false;
+			}
+			const next = deriveEffectiveShell(
+				getChromeLayout(),
+				getTransientOverlays(),
+				viewportWidth(),
+			);
+			applyEffectiveDelta(next, { animateLeft: animate });
+		};
+
+		const setRightCollapsed = (collapsed: boolean, animate = false) => {
+			if (getTransientOverlays().immersive) return;
+			suppressStoreSync = true;
+			try {
+				if (!collapsed && getChromeLayout().readingMaximized) {
+					dockHandle()?.exitMaximizedPanel();
+				}
+				setRightRailOpen(!collapsed);
+			} finally {
+				suppressStoreSync = false;
+			}
+			const next = deriveEffectiveShell(
+				getChromeLayout(),
+				getTransientOverlays(),
+				viewportWidth(),
+			);
+			applyEffectiveDelta(next, { animateRight: animate });
+		};
+
+		const resetRailWidth = (side: "left" | "right") => {
+			if (getTransientOverlays().immersive) return;
+			stopRailTransition();
+			suppressStoreSync = true;
+			try {
+				storeResetRailWidth(side);
+			} finally {
+				suppressStoreSync = false;
+			}
+			const next = deriveEffectiveShell(
+				getChromeLayout(),
+				getTransientOverlays(),
+				viewportWidth(),
+			);
+			appliedEffectiveRef.current = next;
+			if (side === "left") {
+				syncLeftPanel(next.leftOpen, next.leftPx, false);
+			} else {
+				syncRightPanel(next.rightOpen, next.rightPx, false);
+			}
 		};
 
 		const applyLayoutMode = (mode: LayoutPresetMode) => {
-			const state = uiStore.getState();
+			if (getTransientOverlays().immersive) return;
 			if (mode === "reading") {
-				// Reading is a toggle: a second click restores the previous
-				// arrangement. Checking the dock's real state handles a restored
-				// or externally exited maximize without a snapshot.
-				if (
-					(state.layoutMode === "reading" ||
-						dockHandle()?.isMaximizedPanel()) &&
-					(readingSnapshot !== null || dockHandle()?.isMaximizedPanel())
-				) {
-					exitReading(true);
+				const isReading =
+					getChromeLayout().readingMaximized ||
+					Boolean(dockHandle()?.isMaximizedPanel());
+				if (isReading) {
+					dockHandle()?.exitMaximizedPanel();
+					setReadingMaximized(false);
 				} else {
-					enterReading();
+					setReadingMaximized(true);
+					dockHandle()?.maximizeActivePanel();
 				}
 				return;
 			}
-			// Any other preset leaves reading (and restores its maximize and rails).
-			if (state.layoutMode === "reading" || dockHandle()?.isMaximizedPanel()) {
-				const snapshot = readingSnapshot ?? fallbackReadingSnapshot();
+			if (dockHandle()?.isMaximizedPanel()) {
 				dockHandle()?.exitMaximizedPanel();
-				readingSnapshot = null;
-				if (snapshot.leftCollapsed) {
-					setLeftCollapsed(true);
-				} else {
-					setLeftCollapsed(false);
-					sidebarPanelRef.current?.resize(snapshot.leftPx);
-					leftWidthPxRef.current = snapshot.leftPx;
-				}
 			}
-			applyPreset(mode);
+			if (mode === "notes") setNotesSplit(true, { preserveLayoutMode: true });
+			else setNotesSplit(false, { preserveLayoutMode: true });
+			applyShellPreset(mode);
 		};
 
 		type ImmersiveSnapshot = {
-			leftCollapsed: boolean;
-			rightOpen: boolean;
-			leftPx: number;
-			rightPx: number;
 			maximized: boolean;
 			activePanelId: string | null;
 			fullscreen: boolean;
@@ -460,30 +418,15 @@ export function useShellLayout(vaultPath: string | null = null): ShellLayout {
 			groupSizes = dockHandle()?.isMaximizedPanel()
 				? undefined
 				: dockHandle()?.captureGroupSizes?.();
-			const state = uiStore.getState();
 			const fullscreen = await readBorderlessFullscreen();
 			immersiveSnapshot = {
-				leftCollapsed: state.sidebarCollapsed,
-				rightOpen: state.rightSidebarOpen,
-				leftPx: state.sidebarCollapsed
-					? leftWidthPxRef.current
-					: (sidebarPanelRef.current?.getSize().inPixels ??
-						leftWidthPxRef.current),
-				rightPx: state.rightSidebarOpen
-					? (rightSidebarPanelRef.current?.getSize().inPixels ??
-						rightWidthPxRef.current)
-					: rightWidthPxRef.current,
 				maximized: Boolean(dockHandle()?.isMaximizedPanel()),
 				activePanelId: getActiveTabId(),
 				fullscreen,
 			};
-			// A hidden notes editor must not keep consuming Escape in fullscreen.
 			if (document.activeElement instanceof HTMLElement)
 				document.activeElement.blur();
-			// Flag first so the rail setters do not persist the temporary collapse.
-			uiStore.setState({ immersiveReading: true });
-			setLeftCollapsed(true);
-			setRightCollapsed(true);
+			setImmersiveOverlay(true);
 			if (!immersiveSnapshot.maximized)
 				dockHandle()?.maximizeActivePanel(resolveActivePdfTabId() ?? undefined);
 			try {
@@ -515,8 +458,6 @@ export function useShellLayout(vaultPath: string | null = null): ShellLayout {
 			const snapshot = immersiveSnapshot;
 			immersiveSnapshot = null;
 			if (snapshot) {
-				// The OS may already have left fullscreen (macOS Esc). Don't
-				// push the window back into it on the way out.
 				if (restoreFullscreen) {
 					await setBorderlessFullscreen(snapshot.fullscreen);
 				}
@@ -525,26 +466,8 @@ export function useShellLayout(vaultPath: string | null = null): ShellLayout {
 					if (snapshot.activePanelId)
 						dockHandle()?.activatePanel?.(snapshot.activePanelId);
 				}
-				if (snapshot.leftCollapsed) {
-					setLeftCollapsed(true);
-				} else {
-					const panel = sidebarPanelRef.current;
-					try {
-						panel?.expand();
-						panel?.resize(snapshot.leftPx);
-					} catch {
-						// ignore
-					}
-					leftWidthPxRef.current = snapshot.leftPx;
-					setSidebarCollapsedState(false);
-				}
-				if (snapshot.rightOpen) {
-					setRightPx(snapshot.rightPx);
-				} else {
-					setRightCollapsed(true);
-				}
 			}
-			uiStore.setState({ immersiveReading: false });
+			setImmersiveOverlay(false);
 			groupSizes?.restore();
 			immersivePhase = "idle";
 		};
@@ -553,6 +476,7 @@ export function useShellLayout(vaultPath: string | null = null): ShellLayout {
 			if (uiStore.getState().immersiveReading) void exitImmersive(true);
 			else void enterImmersive();
 		};
+
 		const dispose = () => {
 			clearRightCloseTimer();
 			stopRailTransition();
@@ -594,7 +518,6 @@ export function useShellLayout(vaultPath: string | null = null): ShellLayout {
 			}
 			requestAnimationFrame(() => {
 				requestAnimationFrame(() => {
-					// Prefer a NOTES secondary-pane editor when present.
 					const root = editorPaneRef.current;
 					if (!root) return;
 					const editables = root.querySelectorAll<HTMLElement>(
@@ -606,11 +529,19 @@ export function useShellLayout(vaultPath: string | null = null): ShellLayout {
 			});
 		};
 
+		const onExternalStoreChange = (next: EffectiveShellState) => {
+			if (!suppressStoreSync) applyEffectiveDelta(next);
+		};
+
 		return {
 			setLeftCollapsed,
+			setRightCollapsed,
+			resetRailWidth,
 			isRailTransitioning,
 			stopRailTransition,
-			setRightCollapsed,
+			applyEffectiveDelta,
+			onExternalStoreChange,
+			syncAllPanelsFromStore,
 			applyLayoutMode,
 			toggleImmersiveReading,
 			dispose,
@@ -618,81 +549,188 @@ export function useShellLayout(vaultPath: string | null = null): ShellLayout {
 			focusEditorPane,
 			focusNotesEditor,
 		};
-	}, [sidebarPanelRef, rightSidebarPanelRef, sourcePanelRef]);
+	}, [sidebarPanelRef, rightSidebarPanelRef]);
+
+	const endRailDrag = useCallback(() => {
+		draggingRailRef.current = false;
+		document.body.classList.remove(SHELL_RAIL_DRAGGING_CLASS);
+	}, []);
+
+	const beginRailDrag = () => {
+		controller.stopRailTransition();
+		if (draggingRailRef.current) return;
+		draggingRailRef.current = true;
+		document.body.classList.add(SHELL_RAIL_DRAGGING_CLASS);
+		const finish = () => {
+			endRailDrag();
+			window.removeEventListener("pointerup", finish);
+			window.removeEventListener("pointercancel", finish);
+			window.removeEventListener("blur", finish);
+		};
+		window.addEventListener("pointerup", finish, { once: true });
+		window.addEventListener("pointercancel", finish, { once: true });
+		window.addEventListener("blur", finish, { once: true });
+	};
+
+	const handleUserLayoutChanged = (
+		nextLayout: Record<string, number>,
+		hasLeftRail: boolean,
+	) => {
+		endRailDrag();
+		if (getTransientOverlays().immersive) return;
+		const availablePx = measureGroupAvailablePx(groupElementRef.current);
+		const measureSide = (
+			id: "sidebar" | "right-sidebar",
+			panel: ReturnType<typeof usePanelRef>["current"],
+		): number | undefined => {
+			const pct = nextLayout[id];
+			if (typeof pct === "number" && Number.isFinite(pct) && availablePx > 0) {
+				return Math.round((pct / 100) * availablePx);
+			}
+			return panel?.getSize().inPixels;
+		};
+
+		const measuredLeft = hasLeftRail
+			? measureSide("sidebar", sidebarPanelRef.current)
+			: undefined;
+		const measuredRight = measureSide(
+			"right-sidebar",
+			rightSidebarPanelRef.current,
+		);
+
+		const leftChanged =
+			measuredLeft !== undefined &&
+			Math.abs(measuredLeft - observedGroupPxRef.current.left) > 1;
+		const rightChanged =
+			measuredRight !== undefined &&
+			Math.abs(measuredRight - observedGroupPxRef.current.right) > 1;
+
+		if (!leftChanged && !rightChanged) return;
+
+		const delta: {
+			leftPx?: number;
+			rightPx?: number;
+			leftCollapsed?: boolean;
+			rightCollapsed?: boolean;
+		} = {};
+
+		if (leftChanged && measuredLeft !== undefined) {
+			observedGroupPxRef.current.left = measuredLeft;
+			if (measuredLeft <= RAIL_COLLAPSED_MAX_PX) {
+				delta.leftCollapsed = true;
+			} else if (measuredLeft >= RAIL_RECORD_MIN_PX) {
+				delta.leftPx = measuredLeft;
+				leftWidthPxRef.current = measuredLeft;
+			}
+		}
+
+		if (rightChanged && measuredRight !== undefined) {
+			observedGroupPxRef.current.right = measuredRight;
+			if (measuredRight <= RAIL_COLLAPSED_MAX_PX) {
+				delta.rightCollapsed = true;
+			} else if (measuredRight >= RAIL_RECORD_MIN_PX) {
+				delta.rightPx = measuredRight;
+				rightWidthPxRef.current = measuredRight;
+			}
+		}
+
+		commitRailWidths(delta);
+		appliedEffectiveRef.current = deriveEffectiveShell(
+			getChromeLayout(),
+			getTransientOverlays(),
+			viewportWidth(),
+		);
+
+		if (
+			rightChanged &&
+			measuredRight !== undefined &&
+			measuredRight >= RAIL_RECORD_MIN_PX
+		) {
+			requestAnimationFrame(() => {
+				if (!draggingRailRef.current) settleSidebarComparisons(measuredRight);
+			});
+		}
+	};
 
 	useEffect(() => {
 		registerLayoutController(controller);
 		return () => {
+			endRailDrag();
 			controller.dispose();
 			registerLayoutController(null);
 		};
+	}, [controller, endRailDrag]);
+
+	// Keep panels synced with external chromeLayoutStore mutations (cross-window
+	// `layout:chrome-changed`, `setAgentWindowOpen`, `applyLayoutMode`, etc.).
+	useEffect(() => {
+		return chromeLayoutStore.subscribe((state) => {
+			const next = deriveEffectiveShell(
+				state.chrome,
+				state.overlays,
+				viewportWidth(),
+			);
+			controller.onExternalStoreChange(next);
+		});
 	}, [controller]);
 
+	// When switching between WelcomeCenter and a Vault, reconcile BOTH left and
+	// right panels after Panel mount/registration completes.
 	useEffect(() => {
 		if (!vaultPath) return;
-		// The left panel is conditional on the Vault. Its initial default and
-		// the panel library's cached layout can predate the latest user resize.
-		// Wait for panel registration, then restore from the current width slot.
 		const frame = requestAnimationFrame(() => {
-			const panel = sidebarPanelRef.current;
-			if (!panel) return;
-			const state = uiStore.getState();
-			const saved = railWidthsForSlot(
-				getShellLayoutPrefs(),
-				state.lastAppliedPreset ?? "custom",
-				window.innerWidth,
-				LEFT_LIMITS,
-				RIGHT_LIMITS,
-			);
-			const width = saved.leftPx ?? leftWidthPxRef.current;
-			if (state.sidebarCollapsed) panel.collapse();
-			else panel.resize(width);
-			leftWidthPxRef.current = width;
+			controller.syncAllPanelsFromStore();
 		});
 		return () => cancelAnimationFrame(frame);
-	}, [vaultPath, sidebarPanelRef]);
+	}, [vaultPath, controller]);
 
+	// Re-clamp rendered widths when the window or PanelGroup resizes (including
+	// async macOS window restore/maximize) without mutating persisted desired widths.
 	useEffect(() => {
-		// macOS restores (and maximizes) the main window asynchronously: the
-		// zoom animation can finish after React's first paint, so `bootWidths`
-		// may have been seeded from the pre-restore viewport and
-		// `preserve-pixel-size` then keeps that stale pixel width. Re-apply the
-		// remembered ratios once the resize settles; outside this boot window
-		// the rails keep their pixel widths when the window is resized.
-		let settleTimer = 0;
-		const applyRememberedWidths = () => {
-			if (controller.isRailTransitioning()) return;
-			const state = uiStore.getState();
-			const saved = railWidthsForSlot(
-				getShellLayoutPrefs(),
-				state.lastAppliedPreset ?? "custom",
-				window.innerWidth,
-				LEFT_LIMITS,
-				RIGHT_LIMITS,
-			);
-			if (!state.sidebarCollapsed && saved.leftPx !== undefined) {
-				sidebarPanelRef.current?.resize(saved.leftPx);
-			}
-			if (state.rightSidebarOpen && saved.rightPx !== undefined) {
-				rightSidebarPanelRef.current?.resize(saved.rightPx);
-			}
-		};
-		const onResize = () => {
-			window.clearTimeout(settleTimer);
-			settleTimer = window.setTimeout(
-				applyRememberedWidths,
-				RAIL_BOOT_RESIZE_DEBOUNCE_MS,
-			);
-		};
-		const stopTimer = window.setTimeout(() => {
-			window.removeEventListener("resize", onResize);
-			window.clearTimeout(settleTimer);
-		}, RAIL_BOOT_RESIZE_LISTEN_MS);
-		window.addEventListener("resize", onResize);
+		const el = groupElementRef.current;
+		if (!el || typeof ResizeObserver === "undefined") return;
+		let frame = 0;
+		const observer = new ResizeObserver(() => {
+			cancelAnimationFrame(frame);
+			frame = requestAnimationFrame(() => {
+				frame = 0;
+				if (draggingRailRef.current || controller.isRailTransitioning()) return;
+				const next = deriveEffectiveShell(
+					getChromeLayout(),
+					getTransientOverlays(),
+					viewportWidth(),
+				);
+				appliedEffectiveRef.current = next;
+				if (next.leftOpen && sidebarPanelRef.current) {
+					const actual = sidebarPanelRef.current.getSize().inPixels;
+					if (Math.abs(actual - next.leftPx) > 1) {
+						try {
+							sidebarPanelRef.current.resize(next.leftPx);
+							leftWidthPxRef.current = next.leftPx;
+							observedGroupPxRef.current.left = next.leftPx;
+						} catch {
+							// ignore
+						}
+					}
+				}
+				if (next.rightOpen && rightSidebarPanelRef.current) {
+					const actual = rightSidebarPanelRef.current.getSize().inPixels;
+					if (Math.abs(actual - next.rightPx) > 1) {
+						try {
+							rightSidebarPanelRef.current.resize(next.rightPx);
+							rightWidthPxRef.current = next.rightPx;
+							observedGroupPxRef.current.right = next.rightPx;
+						} catch {
+							// ignore
+						}
+					}
+				}
+			});
+		});
+		observer.observe(el);
 		return () => {
-			window.removeEventListener("resize", onResize);
-			window.clearTimeout(settleTimer);
-			window.clearTimeout(stopTimer);
+			cancelAnimationFrame(frame);
+			observer.disconnect();
 		};
 	}, [controller, sidebarPanelRef, rightSidebarPanelRef]);
 
@@ -705,9 +743,14 @@ export function useShellLayout(vaultPath: string | null = null): ShellLayout {
 		editorPaneRef,
 		leftWidthPxRef,
 		rightWidthPxRef,
-		initialLeftPx: bootWidths.leftPx,
-		initialRightPx: bootWidths.rightPx,
+		initialLeftPx: bootEffective.leftPx,
+		initialRightPx: bootEffective.rightPx,
 		isRailTransitioning: controller.isRailTransitioning,
 		stopRailTransition: controller.stopRailTransition,
+		beginRailDrag,
+		handleUserLayoutChanged,
+		resetRailWidth: controller.resetRailWidth,
 	};
 }
+
+export { LEFT_RAIL_LIMITS, RIGHT_RAIL_LIMITS };

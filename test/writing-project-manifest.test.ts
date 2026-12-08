@@ -3,6 +3,9 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
 	readDir: vi.fn(),
 	readTextFile: vi.fn(),
+	writeTextFile: vi.fn(),
+	rename: vi.fn(),
+	remove: vi.fn(),
 }));
 vi.mock("@tauri-apps/plugin-fs", () => mocks);
 vi.mock("@/lib/core/tauri", () => ({ isTauri: () => true }));
@@ -13,6 +16,7 @@ import {
 	hasWritingMainFile,
 	listExplicitWritingProjects,
 	parseWritingManifest,
+	setWritingProjectCompiler,
 	type WritingManifest,
 } from "@/lib/writing/project-manifest";
 
@@ -53,6 +57,9 @@ beforeEach(() => {
 		return children;
 	});
 	mocks.readTextFile.mockResolvedValue(JSON.stringify(manifest));
+	mocks.writeTextFile.mockResolvedValue(undefined);
+	mocks.rename.mockResolvedValue(undefined);
+	mocks.remove.mockResolvedValue(undefined);
 });
 
 describe("writing project manifests", () => {
@@ -73,6 +80,24 @@ describe("writing project manifests", () => {
 		expect(await hasWritingMainFile(vault, project)).toBe(false);
 		entries.set(`${root}/src`, [{ ...file("paper.tex"), isSymlink: true }]);
 		await expect(hasWritingMainFile(vault, project)).rejects.toThrow();
+	});
+
+	it("changes the compile engine without touching the main file", async () => {
+		const updated = await setWritingProjectCompiler(
+			vault,
+			`${root}/src/paper.tex`,
+			"lualatex",
+		);
+		expect(updated).toEqual({ ...manifest, compiler: "lualatex" });
+		expect(mocks.writeTextFile).toHaveBeenCalledWith(
+			expect.stringMatching(/\/agentero\.project\.[0-9a-f-]+\.tmp$/i),
+			expect.stringContaining('"compiler": "lualatex"'),
+			{ createNew: true },
+		);
+		expect(mocks.rename).toHaveBeenCalledWith(
+			expect.stringMatching(/\/agentero\.project\.[0-9a-f-]+\.tmp$/i),
+			`${root}/agentero.project.json`,
+		);
 	});
 
 	it("rejects an explicitly nested project instead of changing ownership", async () => {

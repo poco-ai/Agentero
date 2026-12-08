@@ -1,7 +1,7 @@
 /**
  * Windowed rendering for long agent transcripts. Rows are conversation turns
  * whose height spans tens to tens of thousands of pixels (Streamdown with
- * katex / shiki / mermaid), so beyond ~80 turns mounting every row at once
+ * katex / shiki / mermaid), so mounting every row in a large history
  * dominates memory even with row-level memoization.
  */
 import { useVirtualizer, type Virtualizer } from "@tanstack/react-virtual";
@@ -26,6 +26,8 @@ export function estimateTranscriptWeight(lines: readonly ChatLine[]): number {
 	let weight = 0;
 	for (const line of lines) {
 		if (line.kind === "agent") {
+			// A growing reply must not switch scroll strategies mid-stream.
+			if (line.streaming) continue;
 			for (const part of line.parts) {
 				if (part.type === "text" || part.type === "reasoning") {
 					weight += part.text.length;
@@ -43,6 +45,25 @@ export function estimateTranscriptWeight(lines: readonly ChatLine[]): number {
 		if (weight >= VIRTUALIZE_HEAVY_WEIGHT_BUDGET) return weight;
 	}
 	return weight;
+}
+
+const OVERSCAN = 2;
+
+// Ignore trailing status rows so finishing, failing or cancelling a reply does
+// not replace the scroll layout under a reader.
+function needsWindowing(lines: ChatLine[]): boolean {
+	let count = lines.length;
+	while (count > 0) {
+		const kind = lines[count - 1].kind;
+		if (kind !== "system" && kind !== "error") break;
+		count--;
+	}
+	if (count >= VIRTUALIZE_MIN_LINES) return true;
+	if (count < VIRTUALIZE_MIN_HEAVY_LINES) return false;
+	return (
+		estimateTranscriptWeight(lines.slice(0, count)) >=
+		VIRTUALIZE_HEAVY_WEIGHT_BUDGET
+	);
 }
 
 /**
@@ -79,11 +100,7 @@ export function useTranscriptVirtualizer({
 	const scrollRef = useConversationViewport();
 	const uiScale = useUiScale();
 	const virtualized = useMemo(
-		() =>
-			forceVirtualize ||
-			lines.length >= VIRTUALIZE_MIN_LINES ||
-			(lines.length >= VIRTUALIZE_MIN_HEAVY_LINES &&
-				estimateTranscriptWeight(lines) >= VIRTUALIZE_HEAVY_WEIGHT_BUDGET),
+		() => forceVirtualize || needsWindowing(lines),
 		[forceVirtualize, lines],
 	);
 
@@ -102,7 +119,7 @@ export function useTranscriptVirtualizer({
 		count: virtualized ? lines.length : 0,
 		getScrollElement: () => scrollRef.current,
 		estimateSize,
-		overscan: 2,
+		overscan: OVERSCAN,
 		getItemKey: (index) => lineKeys[index] ?? index,
 	});
 

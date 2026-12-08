@@ -1,6 +1,6 @@
 [package]
 name = "agentero"
-version = "0.19.4"
+version = "0.20.0"
 description = "A Tauri App"
 authors = ["you"]
 edition = "2021"
@@ -37,11 +37,13 @@ desktop = [
   "dep:tauri-plugin-opener",
   "dep:tauri-plugin-updater",
   "dep:tauri-plugin-process",
+  "dep:tauri-plugin-notification",
   "dep:tauri-plugin-single-instance",
   "dep:tauri-plugin-window-state",
 	"dep:tauri-plugin-better-auth",
   "dep:tauri-specta",
   "dep:specta-typescript",
+  "dep:portable-pty",
   "dep:posthog-rs",
   "dep:rmcp",
   "dep:agentero-mcp",
@@ -97,6 +99,8 @@ schemars = { version = "1", optional = true }
 uuid = { version = "1", features = ["v4", "serde"] }
 dirs = { workspace = true }
 which = "7"
+# Real PTY for the embedded sidebar terminal (Unix pty + Windows ConPTY).
+portable-pty = { version = "0.9", optional = true }
 semver = "1"
 rusqlite = { version = "0.32", features = ["bundled", "backup"] }
 keyring = { version = "4.2", optional = true }
@@ -141,9 +145,10 @@ hayagriva = { version = "0.10.1", default-features = false, features = ["archive
 tauri-plugin-better-auth = { version = "=0.1.2", optional = true }
 # Real-time LuaLaTeX preview. In-process (no sidecar): the desktop host owns
 # one session per project root; mobile has no local lualatex and gates it off.
-rtex-core = { git = "https://github.com/HenryXiaoYang/realtime-tex", tag = "v0.0.6", optional = true }
+rtex-core = { git = "https://github.com/HenryXiaoYang/realtime-tex", tag = "v0.0.9", optional = true }
 tauri-plugin-updater = { version = "2.14.1", optional = true }
 tauri-plugin-process = { version = "2", optional = true }
+tauri-plugin-notification = { version = "2.8.1", optional = true }
 tauri-plugin-single-instance = { version = "2", features = ["deep-link"], optional = true }
 tauri-plugin-window-state = { version = "2", optional = true }
 # Blocking client: telemetry flush happens in the synchronous RunEvent::Exit callback.
@@ -157,7 +162,7 @@ security-framework-sys = "2.17"
 objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSView", "NSWindow", "NSImage", "NSImageRep", "NSBitmapImageRep"] }
 objc2 = "0.6"
 block2 = "0.6"
-objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSData", "NSDictionary", "NSDate", "NSString", "NSHTTPCookie", "NSArray", "NSObject"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSData", "NSDictionary", "NSDate", "NSString", "NSUserDefaults", "NSHTTPCookie", "NSArray", "NSObject"] }
 objc2-web-kit = { version = "0.3", default-features = false, features = ["std", "block2", "WKWebView", "WKWebViewConfiguration", "WKWebsiteDataStore", "WKHTTPCookieStore", "WKSnapshotConfiguration"] }
 wry = { version = "0.57", default-features = false, optional = true }
 

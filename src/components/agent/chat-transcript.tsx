@@ -483,6 +483,9 @@ function CopyAction({ getText }: { getText: () => string }) {
 	);
 }
 
+type OpenPartsByRow = Record<string, Record<string, boolean>>;
+type PartOpenChange = (row: string, key: string, open: boolean) => void;
+
 /**
  * One transcript line. Memoized so a streaming update to the last line does
  * not re-render the whole history: `updateSessionLines` keeps unchanged line
@@ -500,8 +503,8 @@ const ChatTranscriptRow = memo(function ChatTranscriptRow({
 	editingText,
 	editTextareaRef,
 	handlers,
-	partOpenState,
-	onPartOpenChange,
+	partOpenState = {},
+	onPartOpenChange: updateRow,
 	phase = null,
 }: {
 	line: ChatLine;
@@ -518,8 +521,8 @@ const ChatTranscriptRow = memo(function ChatTranscriptRow({
 	 * Lifted Reasoning/Tool/Plan open state (key = `${rowKey}:${part.id}`) so
 	 * virtualized rows keep their fold state across unmount/remount.
 	 */
-	partOpenState: Record<string, boolean>;
-	onPartOpenChange: (key: string, open: boolean) => void;
+	partOpenState?: Record<string, boolean>;
+	onPartOpenChange: PartOpenChange;
 	/** Loading phase, only passed to the last streaming agent row. */
 	phase?: AgentPhaseState | null;
 }) {
@@ -728,7 +731,9 @@ const ChatTranscriptRow = memo(function ChatTranscriptRow({
 		// Include activeTabId so per-part Reasoning/Tool state never
 		// leaks across sessions when history line ids collide
 		// (e.g. Codex thread message ids).
-		const rowKey = `${activeTabId}:${line.id}`;
+		const rowKey = transcriptLineKey(line, activeTabId);
+		const onPartOpenChange = (key: string, open: boolean) =>
+			updateRow(rowKey, key, open);
 		const liveKey = `${rowKey}:__live__`;
 		const showLiveProcess = partOpenState[liveKey] ?? false;
 		const parts = line.parts;
@@ -1142,8 +1147,8 @@ function TranscriptBody({
 	editingText: string;
 	editTextareaRef: RefObject<HTMLTextAreaElement | null>;
 	handlers: RowHandlers;
-	partOpenState: Record<string, boolean>;
-	onPartOpenChange: (key: string, open: boolean) => void;
+	partOpenState: OpenPartsByRow;
+	onPartOpenChange: PartOpenChange;
 	forceVirtualize?: boolean;
 	wide?: boolean;
 	/** Loading phase, forwarded only to the last streaming agent row. */
@@ -1215,7 +1220,7 @@ function TranscriptBody({
 				editingText={isEditing ? editingText : ""}
 				editTextareaRef={editTextareaRef}
 				handlers={handlers}
-				partOpenState={partOpenState}
+				partOpenState={partOpenState[transcriptLineKey(line, activeTabId)]}
 				onPartOpenChange={onPartOpenChange}
 				phase={phase && line.id === lastStreamingAgentId ? phase : null}
 			/>
@@ -1381,18 +1386,18 @@ export const ChatTranscript = memo(function ChatTranscript({
 	const showWelcome = Boolean(welcome) && activeTabId === "draft";
 
 	// Lifted Reasoning/Tool/Plan open state so virtualized rows keep their
-	// fold state across unmount/remount. Keyed by `${rowKey}:${part.id}`.
-	const [partOpenState, setPartOpenState] = useState<Record<string, boolean>>(
-		{},
-	);
+	// fold state across unmount/remount. Only the affected row gets a new prop.
+	const [partOpenState, setPartOpenState] = useState<OpenPartsByRow>({});
 	// Tab switch resets the table (non-agent line ids can collide across tabs).
 	// biome-ignore lint/correctness/useExhaustiveDependencies: reset on tab switch
 	useEffect(() => {
 		setPartOpenState({});
 	}, [activeTabId]);
-	const handlePartOpenChange = useCallback((key: string, open: boolean) => {
+	const handlePartOpenChange = useCallback<PartOpenChange>((row, key, open) => {
 		setPartOpenState((prev) =>
-			prev[key] === open ? prev : { ...prev, [key]: open },
+			prev[row]?.[key] === open
+				? prev
+				: { ...prev, [row]: { ...prev[row], [key]: open } },
 		);
 	}, []);
 

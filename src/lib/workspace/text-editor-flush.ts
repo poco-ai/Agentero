@@ -1,61 +1,81 @@
-/**
- * Debounced-autosave flush registry for the CodeMirror TextEditor.
- *
- * Lib-layer registry (no JSX, outside the lazy text-editor chunk) so workspace
- * actions can flush a mounted editor's pending autosave before reading the
- * file — e.g. the compile button must not hand latexmk the pre-autosave disk
- * snapshot now that saves no longer auto-compile. Unmounted editors have no
- * entry: their unmount flush already landed, so disk is current.
- */
-
 import { normalizeTabPath } from "@/lib/workspace/tabs";
 
 export type TextEditorFlusher = () => Promise<boolean>;
+type Participant = {
+	path: string;
+	flush: TextEditorFlusher;
+	isDirty?: () => boolean;
+	draft?: () => string | null;
+	reload?: (content: string) => void;
+	discard?: () => void;
+};
 
-const flushers = new Map<string, TextEditorFlusher>();
+// A resource can have several independent buffers. Mount identity, not path,
+// determines which registration an unmount can release.
+const editors = new Map<string | symbol, Participant>();
 
-/**
- * Register the flusher of the mounted editor for `path` (one per path; a
- * later mount replaces an earlier one). Returns its unregister fn — an
- * unregister only drops the entry when it still owns it, so split panes of
- * the same path unmount without clobbering each other.
- */
 export function registerTextEditorFlusher(
 	path: string,
-	flusher: TextEditorFlusher,
+	flush: TextEditorFlusher,
+	viewId: string | symbol = Symbol(),
+	buffer?: {
+		isDirty: () => boolean;
+		draft: () => string | null;
+		restore: (content: string) => void;
+		discard: () => void;
+	},
 ): () => void {
-	const key = normalizeTabPath(path);
-	flushers.set(key, flusher);
+	const entry = {
+		path: normalizeTabPath(path),
+		flush,
+		isDirty: buffer?.isDirty,
+		draft: buffer?.draft,
+		reload: buffer?.restore,
+		discard: buffer?.discard,
+	};
+	editors.set(viewId, entry);
 	return () => {
-		if (flushers.get(key) === flusher) flushers.delete(key);
+		if (editors.get(viewId) === entry) editors.delete(viewId);
 	};
 }
 
-/**
- * Flush the pending autosave of the editor mounted at `path`. Resolves true
- * when there is nothing to flush or the flush landed (disk is current);
- * false when the save was refused (disk-conflict guard, write error).
- */
-export async function flushTextEditorFor(path: string): Promise<boolean> {
-	const flusher = flushers.get(normalizeTabPath(path));
-	if (!flusher) return true;
+export function textEditorIds() {
+	return [...editors.keys()].filter((id) => typeof id === "string");
+}
+
+export function textEditorFor(viewId: string) {
+	return editors.get(viewId);
+}
+
+async function flushResource(group: Participant[]): Promise<boolean> {
+	// Each write checks its own disk baseline. Never race two drafts through
+	// the same resource, or report success while a newer edit is pending.
 	try {
-		return await flusher();
+		for (const entry of group) {
+			if (!(await entry.flush())) return false;
+		}
+		return !group.some((entry) => entry.isDirty?.());
 	} catch {
 		return false;
 	}
 }
 
-/**
- * Flush every mounted editor's pending autosave — the saveAll equivalent
- * before a TeX build: a multi-file project's root compile must read the
- * latest bytes of all its sections, not just the triggered file. Best-effort:
- * a refused flush (disk-conflict guard / write error) counts as false but
- * never rejects; callers compile from whatever landed on disk.
- */
-export async function flushAllTextEditors(): Promise<boolean> {
-	const results = await Promise.all(
-		[...flushers.values()].map((flush) => flush().catch(() => false)),
+export function flushTextEditorFor(path: string): Promise<boolean> {
+	const key = normalizeTabPath(path);
+	return flushResource(
+		[...editors.values()].filter((entry) => entry.path === key),
 	);
-	return results.every(Boolean);
+}
+
+/** Unrelated files can save concurrently, including during a multi-file build. */
+export async function flushAllTextEditors(): Promise<boolean> {
+	const groups = new Map<string, Participant[]>();
+	for (const entry of editors.values()) {
+		const group = groups.get(entry.path);
+		if (group) group.push(entry);
+		else groups.set(entry.path, [entry]);
+	}
+	return (await Promise.all([...groups.values()].map(flushResource))).every(
+		Boolean,
+	);
 }

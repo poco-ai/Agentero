@@ -1,0 +1,20 @@
+---
+title: Agent 问题
+description: Agent 装了仍显示未就绪、精读一直没有结果的排查。
+---
+
+## Agent 安装了，仍显示未就绪
+
+打开 **设置 → 问题诊断**，查看主机运行环境和 Agent 连通性。
+
+- 提示找不到命令：检查 CLI 路径和 Node.js。
+- 提示未登录：用该 Agent 的 CLI 登录。
+- 握手失败：检查适配器；超时：先看网络连通性。
+
+重新诊断后回到 **设置 → Agent** 刷新，看到 **就绪** 再发一条测试消息。
+
+[![问题诊断：论文补齐、主机运行环境、网络连通性检查](/assets/screenshots/settings-diagnostics.png)](/assets/screenshots/settings-diagnostics.png)
+
+## 精读一直没有结果
+
+精读需要本地 PDF 和可读的正文。先看后台任务报了什么错；缺正文时到 **问题诊断 → 论文补齐** 看哪些论文需要下载源码或解析正文，确认运行。精读完成后打开笔记看结果。详见[让 Agent 精读写进笔记](/usage/agents/deep-read/)。

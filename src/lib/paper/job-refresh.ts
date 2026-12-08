@@ -11,20 +11,15 @@
  */
 
 import i18n from "@/i18n";
-import { events, type JobSnapshot } from "@/lib/core/bindings";
+import type { JobSnapshot } from "@/lib/core/bindings";
+import { subscribeLiveJobs } from "@/lib/core/job-store";
 import {
 	type NotifyOptions,
 	notifyError,
 	notifyWarning,
 } from "@/lib/core/notify";
-import {
-	basenameOf,
-	displayPath,
-	joinPath,
-	normalizePath,
-} from "@/lib/core/path";
+import { basenameOf, joinPath, matchesVault } from "@/lib/core/path";
 import { isTerminalJobState, type JobKind } from "@/lib/core/tasks";
-import { listenEventSafe } from "@/lib/core/tauri-events";
 import { noteCommittedLibraryList } from "@/lib/lifecycle/refresh-wave";
 import { libraryStore, setEditMetaDraft } from "@/lib/paper/library-store";
 import { loadPaperMetadata } from "@/lib/paper/load-meta";
@@ -47,15 +42,6 @@ function notifyRecognitionOutcome(job: JobSnapshot): void {
 	const vault = getVaultPath();
 	const path = job.paperPath;
 	if (!vault || !path) return;
-	const vaultKey = (value: string) => normalizePath(displayPath(value));
-	if (
-		![job.vaultId, job.vaultPath].some(
-			(value) => vaultKey(value) === vaultKey(vault),
-		)
-	) {
-		return;
-	}
-
 	const params =
 		job.params && typeof job.params === "object" && !Array.isArray(job.params)
 			? job.params
@@ -104,27 +90,22 @@ function notifyRecognitionOutcome(job: JobSnapshot): void {
 }
 
 /** Caller owns the returned disposer. */
-export function startJobCompletionRefresh(): () => void {
-	return listenEventSafe(events.jobChanged, ({ job }) => {
-		if (!REFRESH_ON_KINDS.has(job.kind)) return;
+export function startJobCompletionRefresh({ popout = false } = {}): () => void {
+	return subscribeLiveJobs((job) => {
+		const vault = getVaultPath();
+		if (!vault || !matchesVault(vault, job.vaultId, job.vaultPath)) return;
+		if (!REFRESH_ON_KINDS.has(job.kind) && !(popout && job.kind === "import"))
+			return;
 		if (!isTerminalJobState(job.state)) return;
+		noteCommittedLibraryList();
+		if (popout) return;
 		if (job.kind === "recognizeMetadata") notifyRecognitionOutcome(job);
 		const issue =
 			job.kind === "downloadAssets" && job.state === "failed"
 				? openReviewPdfIssue(job.phase)
 				: undefined;
 		if (issue && job.paperPath) {
-			const vault = getVaultPath();
-			if (
-				vault &&
-				[job.vaultId, job.vaultPath].some(
-					(value) =>
-						normalizePath(displayPath(value)) ===
-						normalizePath(displayPath(vault)),
-				)
-			)
-				notifyOpenReviewDownloadIssue(vault, job.paperPath, issue);
+			notifyOpenReviewDownloadIssue(vault, job.paperPath, issue);
 		}
-		noteCommittedLibraryList();
 	});
 }

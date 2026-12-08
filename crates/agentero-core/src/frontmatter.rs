@@ -46,7 +46,7 @@ pub fn scalar_field(frontmatter: &str, key: &str) -> Option<String> {
                     text.push(' ');
                     text.push_str(line);
                 }
-                unquote(text.trim()).to_string()
+                unquote(text.trim())
             }
         };
         let resolved = resolved.trim().to_string();
@@ -86,16 +86,38 @@ fn fold_block(lines: &[&str], literal: bool) -> String {
     out
 }
 
-fn unquote(value: &str) -> &str {
+fn unquote(value: &str) -> String {
     let bytes = value.as_bytes();
     let quoted = bytes.len() >= 2
         && (bytes[0] == b'"' || bytes[0] == b'\'')
         && bytes[bytes.len() - 1] == bytes[0];
-    if quoted {
-        &value[1..value.len() - 1]
-    } else {
-        value
+    if !quoted {
+        return value.to_string();
     }
+    let inner = &value[1..value.len() - 1];
+    if bytes[0] == b'\'' {
+        return inner.replace("''", "'");
+    }
+    let mut out = String::with_capacity(inner.len());
+    let mut chars = inner.chars();
+    while let Some(c) = chars.next() {
+        if c != '\\' {
+            out.push(c);
+            continue;
+        }
+        match chars.next() {
+            Some('"') => out.push('"'),
+            Some('\\') => out.push('\\'),
+            Some('n') => out.push('\n'),
+            Some('t') => out.push('\t'),
+            Some(other) => {
+                out.push('\\');
+                out.push(other);
+            }
+            None => out.push('\\'),
+        }
+    }
+    out
 }
 
 #[cfg(test)]
@@ -146,6 +168,17 @@ mod tests {
             scalar_field(block, "description").as_deref(),
             Some("one two")
         );
+    }
+
+    #[test]
+    fn resolves_quote_escapes() {
+        let block = frontmatter_block("---\ndescription: \"Say \\\"hi\\\"\"\nname: 'it''s'\n---\n")
+            .unwrap();
+        assert_eq!(
+            scalar_field(block, "description").as_deref(),
+            Some("Say \"hi\"")
+        );
+        assert_eq!(scalar_field(block, "name").as_deref(), Some("it's"));
     }
 
     #[test]

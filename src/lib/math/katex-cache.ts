@@ -4,20 +4,6 @@ const CACHE_LIMIT = 1000;
 
 const cache = new Map<string, string>();
 
-function makeKey(tex: string, options: katex.KatexOptions): string {
-	return [
-		tex,
-		options.displayMode ? "1" : "0",
-		options.output ?? "html",
-		String(options.throwOnError ?? false),
-		options.errorColor ?? "",
-		String(options.strict ?? "ignore"),
-		String(options.trust ?? false),
-		options.fleqn ? "1" : "0",
-		options.leqno ? "1" : "0",
-	].join("::");
-}
-
 function retain(key: string, html: string): void {
 	cache.delete(key);
 	cache.set(key, html);
@@ -32,7 +18,17 @@ const originalRenderToString = katex.renderToString.bind(katex);
 
 /** Render TeX to HTML, reusing a bounded module-level cache by input + options. */
 export function getKatexHtml(tex: string, options: katex.KatexOptions): string {
-	const key = makeKey(tex, options);
+	// Callback policies and mutable macro dictionaries must run on every call.
+	// Include all scalar options without guessing KaTeX defaults (in particular,
+	// omitting output produces both HTML and MathML).
+	if (
+		options.macros ||
+		typeof options.trust === "function" ||
+		typeof options.strict === "function"
+	) {
+		return originalRenderToString(tex, options);
+	}
+	const key = JSON.stringify([tex, options]);
 	const cached = cache.get(key);
 	if (cached !== undefined) {
 		retain(key, cached);

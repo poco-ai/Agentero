@@ -9,6 +9,7 @@ import {
 	Loader2,
 	MonitorPlay,
 	Play,
+	Settings,
 	Square,
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
@@ -31,6 +32,7 @@ import {
 	useWritingProjectRelative,
 } from "@/hooks/use-writing-project";
 import { commands } from "@/lib/core/bindings";
+import { errorText } from "@/lib/core/error";
 import { notifyError } from "@/lib/core/notify";
 import { normalizePath } from "@/lib/core/path";
 import { cancelTask } from "@/lib/core/tasks";
@@ -58,12 +60,17 @@ import {
 	type WritingGitHubLink,
 } from "@/lib/writing/github";
 import {
+	isWritingCompiler,
+	setWritingProjectCompiler,
+} from "@/lib/writing/project-manifest";
+import {
 	closeWritingHistory,
 	openWritingHistory,
 	openWritingSync,
 	writingStore,
 } from "@/lib/writing/store";
 import { readWritingSyncPrefs } from "@/lib/writing/sync-prefs";
+import { bumpWritingTreeRevision } from "@/lib/writing/tree-target";
 import {
 	isWritingAutoSyncPaused,
 	resumeWritingAutoSync,
@@ -120,15 +127,20 @@ export function WritingPdfBar({
 	const running = display === "running";
 	const ready = enginesLoading || engines.length > 0;
 	const vault = getVaultPath();
-	const project = useWritingProjectRelative(vault, rootFile);
-	const manifest = useWritingProject(vault, rootFile);
+	const projectRelative = useWritingProjectRelative(vault, rootFile);
+	const projectLookup = useWritingProject(vault, rootFile);
+	const writingProject =
+		projectLookup.status === "ready" ? projectLookup.project : null;
+	const engineEditable =
+		!cloud.session ||
+		(cloud.state?.role !== "viewer" && cloud.state?.status !== "denied");
 	const historyActive = useStore(writingStore, (state) => state.historyActive);
 	const [engineChoice, setEngineChoice] = useState<TexEngineChoice | null>(
 		null,
 	);
 	const [syncing, setSyncing] = useState(false);
 	const [github, setGithub] = useState<WritingGitHubLink | null>(() =>
-		vault && project ? readWritingGitHub(vault, project) : null,
+		vault && projectRelative ? readWritingGitHub(vault, projectRelative) : null,
 	);
 	const [syncMode, setSyncMode] = useState(() =>
 		vault ? readWritingSyncPrefs(vault).mode : "manual",
@@ -144,7 +156,7 @@ export function WritingPdfBar({
 
 	useEffect(() => {
 		if (
-			manifest.status === "pending" ||
+			projectLookup.status === "pending" ||
 			(enginesLoading && engines.length === 0)
 		)
 			return;
@@ -159,13 +171,15 @@ export function WritingPdfBar({
 		return () => {
 			cancelled = true;
 		};
-	}, [key, engines, enginesLoading, manifest]);
+	}, [key, engines, enginesLoading, projectLookup]);
 
 	useEffect(() => {
 		const refresh = () => {
 			const current = getVaultPath();
 			setGithub(
-				current && project ? readWritingGitHub(current, project) : null,
+				current && projectRelative
+					? readWritingGitHub(current, projectRelative)
+					: null,
 			);
 			const prefs = current ? readWritingSyncPrefs(current) : null;
 			setSyncMode(prefs?.mode ?? "manual");
@@ -174,13 +188,13 @@ export function WritingPdfBar({
 		refresh();
 		window.addEventListener("storage", refresh);
 		return () => window.removeEventListener("storage", refresh);
-	}, [project]);
+	}, [projectRelative]);
 
 	async function runSync(link: WritingGitHubLink, quiet = false) {
-		if (!project) return;
+		if (!projectRelative) return;
 		setSyncing(true);
 		try {
-			await uploadWritingProject(project, link, quiet);
+			await uploadWritingProject(projectRelative, link, quiet);
 		} finally {
 			setSyncing(false);
 		}
@@ -202,15 +216,21 @@ export function WritingPdfBar({
 			}
 			if (seenJob.current === snap.jobId) return;
 			seenJob.current = snap.jobId;
-			if (!manageSync || !project || syncMode !== "onCompile" || !github)
+			if (
+				!manageSync ||
+				!projectRelative ||
+				syncMode !== "onCompile" ||
+				!github
+			)
 				return;
 			if (isWritingAutoSyncPaused()) return;
 			void runSyncRef.current(github, true);
 		});
-	}, [key, project, syncMode, github, manageSync]);
+	}, [key, projectRelative, syncMode, github, manageSync]);
 
 	useEffect(() => {
-		if (!manageSync || !project || syncMode !== "interval" || !github) return;
+		if (!manageSync || !projectRelative || syncMode !== "interval" || !github)
+			return;
 		const timer = window.setInterval(
 			() => {
 				if (isWritingAutoSyncPaused()) return;
@@ -219,13 +239,33 @@ export function WritingPdfBar({
 			syncMinutes * 60 * 1000,
 		);
 		return () => window.clearInterval(timer);
-	}, [project, syncMode, syncMinutes, github, manageSync]);
+	}, [projectRelative, syncMode, syncMinutes, github, manageSync]);
+
+	async function selectEngine(engineId: string) {
+		if (!engineChoice || engineChoice.locked || !engineEditable) return;
+		if (engineChoice.engineId === engineId) return;
+		if (writingProject) {
+			if (!vault || !isWritingCompiler(engineId)) return;
+			try {
+				await setWritingProjectCompiler(vault, key, engineId);
+				bumpWritingTreeRevision();
+				setEngineChoice({ ...engineChoice, engineId });
+			} catch (error) {
+				notifyError(errorText(error));
+			}
+			return;
+		}
+		rememberTexEngine(engineChoice.rootPath, engineId);
+		setEngineChoice({ ...engineChoice, engineId });
+	}
 
 	function syncProject() {
 		resumeWritingAutoSync();
 		const current = getVaultPath();
 		const link =
-			current && project ? readWritingGitHub(current, project) : null;
+			current && projectRelative
+				? readWritingGitHub(current, projectRelative)
+				: null;
 		setGithub(link);
 		if (!link) {
 			openWritingSync();
@@ -357,14 +397,9 @@ export function WritingPdfBar({
 								return (
 									<DropdownMenuItem
 										key={engine.id}
-										disabled={engineChoice?.locked}
+										disabled={engineChoice?.locked || !engineEditable}
 										onSelect={() => {
-											if (!engineChoice || engineChoice.locked) return;
-											rememberTexEngine(engineChoice.rootPath, engine.id);
-											setEngineChoice({
-												...engineChoice,
-												engineId: engine.id,
-											});
+											void selectEngine(engine.id);
 										}}
 										className="justify-between"
 									>
@@ -424,37 +459,56 @@ export function WritingPdfBar({
 					{t("writing.history")}
 				</Button>
 				{!cloud.session && (
-					<Button
-						type="button"
-						variant="ghost"
-						size="sm"
-						className="shrink-0 text-muted-foreground"
-						aria-label={
-							syncing
-								? t("writing.syncing")
-								: github
-									? t("writing.syncTo", { repo: github.label })
-									: t("writing.sync")
-						}
-						aria-busy={syncing || undefined}
-						disabled={syncing}
-						onClick={syncProject}
-					>
-						{syncing ? (
-							<Loader2 className="animate-spin" aria-hidden />
-						) : (
-							<SiGithub aria-hidden />
-						)}
-						{t("writing.sync")}
-					</Button>
+					<div className="flex shrink-0 items-stretch">
+						<Button
+							type="button"
+							variant="ghost"
+							size="sm"
+							className="shrink-0 rounded-r-none text-muted-foreground"
+							aria-label={
+								syncing
+									? t("writing.syncing")
+									: github
+										? t("writing.syncTo", { repo: github.label })
+										: t("writing.sync")
+							}
+							aria-busy={syncing || undefined}
+							disabled={syncing}
+							onClick={syncProject}
+						>
+							{syncing ? (
+								<Loader2 className="animate-spin" aria-hidden />
+							) : (
+								<SiGithub aria-hidden />
+							)}
+							{t("writing.sync")}
+						</Button>
+						<DropdownMenu>
+							<DropdownMenuTrigger asChild>
+								<Button
+									type="button"
+									variant="ghost"
+									size="sm"
+									className="rounded-l-none border-l border-border px-1.5 text-muted-foreground"
+									aria-label={t("writing.syncMenu")}
+									disabled={syncing}
+								>
+									<ChevronDown aria-hidden />
+								</Button>
+							</DropdownMenuTrigger>
+							<DropdownMenuContent align="end">
+								<DropdownMenuItem onSelect={openWritingSync}>
+									<Settings aria-hidden />
+									{t("writing.syncSettings")}
+								</DropdownMenuItem>
+							</DropdownMenuContent>
+						</DropdownMenu>
+					</div>
 				)}
-				{accountSurfaceEnabled &&
-				vault &&
-				manifest.status === "ready" &&
-				manifest.project ? (
+				{accountSurfaceEnabled && vault && writingProject ? (
 					<WritingCloudControl
 						vault={vault}
-						directory={manifest.project.directory}
+						directory={writingProject.directory}
 					/>
 				) : null}
 			</div>

@@ -12,6 +12,11 @@ import {
 	type TabContextMenuItem,
 } from "@/components/workspace/tab-context-menu";
 import {
+	getCachedWorkspaceLayout,
+	resetChromeLayoutStoreForTests,
+	resetWorkspaceLayoutCacheForTests,
+} from "@/lib/layout";
+import {
 	closeFocusedSidebarTab,
 	cycleFocusedSidebarTab,
 	newSidebarTab,
@@ -42,7 +47,10 @@ vi.mock("@/lib/vault/store", () => ({
 	getVaultPath: () => vault.path,
 	vaultLoadGeneration: () => 0,
 }));
-vi.mock("@/lib/workspace/store", () => ({ currentWindowLabel: () => "main" }));
+vi.mock("@/lib/workspace/store", () => ({
+	currentWindowLabel: () => "main",
+	getTabs: () => [],
+}));
 vi.mock("@/lib/workspace/sidebar-files", () => ({
 	currentSidebarPaperNotes: (viewId?: string) =>
 		`papers/${viewId ?? "current"}/NOTES.md`,
@@ -95,7 +103,10 @@ beforeEach(() => {
 	vi.stubGlobal("localStorage", {
 		getItem: (key: string) => storage.get(key) ?? null,
 		setItem: (key: string, value: string) => storage.set(key, value),
+		removeItem: (key: string) => storage.delete(key),
 	});
+	resetWorkspaceLayoutCacheForTests();
+	resetChromeLayoutStoreForTests();
 	uiStore.setState({ rightSidebarOpen: false, agentWindowOpen: false });
 	root = document.createElement("div");
 	document.body.append(root);
@@ -169,6 +180,33 @@ it.each([
 	expect(sidebarTranslationOpen(source)).toBe(false);
 	expect(api.getPanel(otherPdf)).toBeDefined();
 	expect(api.groups).toHaveLength(1);
+});
+
+it("opens a fresh terminal tab each time and keeps its cwd", async () => {
+	disconnect = connectSidebarDock(api, vault.path, {
+		title: (target) => target.kind,
+	});
+	const first = await openOrActivateSidebarTarget({
+		kind: "terminal",
+		cwd: "/vault/sub",
+	});
+	if (!first) throw new Error("terminal panel missing");
+	expect(api.getPanel(first)?.params?.target).toEqual({
+		kind: "terminal",
+		cwd: "/vault/sub",
+	});
+	const second = await openOrActivateSidebarTarget({
+		kind: "terminal",
+		cwd: "/vault/sub",
+	});
+	expect(second).not.toBe(first);
+	expect(
+		api.panels.filter(
+			(panel) =>
+				(panel.params?.target as SidebarTarget | undefined)?.kind ===
+				"terminal",
+		),
+	).toHaveLength(2);
 });
 
 it("opens a single files tab and reuses it", async () => {
@@ -571,9 +609,13 @@ it("saves the new order when a tab moves within the sidebar group", async () => 
 		agentId,
 	]);
 	expect(
-		JSON.parse(localStorage.getItem(key) ?? "null").tabs.map(
-			(tab: { viewId: string }) => tab.viewId,
-		),
+		(
+			(
+				getCachedWorkspaceLayout(vault.path)?.sidebarDock as
+					| { tabs?: Array<{ viewId: string }> }
+					| undefined
+			)?.tabs ?? []
+		).map((tab) => tab.viewId),
 	).toEqual([pdfId, agentId]);
 });
 
@@ -669,10 +711,18 @@ it("restores the saved order and active tab without rewriting the snapshot mid-r
 	]);
 	openOrActivateSidebarTarget(DEFAULT_SIDEBAR_AGENT);
 	expect(api.groups[0].panels).toHaveLength(2);
-	const migrated = JSON.parse(localStorage.getItem(key) ?? "null");
-	expect(migrated.layout.grid.root.type).toBe("branch");
-	expect(migrated.layout.grid.root.data[0].type).toBe("leaf");
-	expect(migrated.layout.panels[first.viewId].params.target).toEqual(
+	const migrated = getCachedWorkspaceLayout(vault.path)?.sidebarDock as
+		| Record<string, unknown>
+		| undefined;
+	expect(migrated).toBeDefined();
+	expect("expanded" in (migrated ?? {})).toBe(false);
+	const migratedLayout = migrated?.layout as {
+		grid: { root: { type: string; data: Array<{ type: string }> } };
+		panels: Record<string, { params: { target: unknown } }>;
+	};
+	expect(migratedLayout.grid.root.type).toBe("branch");
+	expect(migratedLayout.grid.root.data[0].type).toBe("leaf");
+	expect(migratedLayout.panels[first.viewId].params.target).toEqual(
 		first.target,
 	);
 });
@@ -701,10 +751,21 @@ it("restores tab groups from a single-group layout", async () => {
 	});
 	tabGroup.collapse();
 	await vi.waitFor(() => {
-		const saved = JSON.parse(localStorage.getItem(key) ?? "null");
-		expect(saved.layout.grid.root.type).toBe("branch");
-		expect(saved.layout.grid.root.data).toHaveLength(1);
-		expect(saved.layout.grid.root.data[0].data.tabGroups).toEqual([
+		const saved = getCachedWorkspaceLayout(vault.path)?.sidebarDock as
+			| {
+					layout?: {
+						grid: {
+							root: {
+								type: string;
+								data: Array<{ data: { tabGroups: unknown[] } }>;
+							};
+						};
+					};
+			  }
+			| undefined;
+		expect(saved?.layout?.grid.root.type).toBe("branch");
+		expect(saved?.layout?.grid.root.data).toHaveLength(1);
+		expect(saved?.layout?.grid.root.data[0].data.tabGroups).toEqual([
 			expect.objectContaining({
 				id: tabGroup.id,
 				label: "Reading",
@@ -760,20 +821,28 @@ it("restores a saved split layout with its active group and panel order", async 
 		title: "NOTES.md",
 		position: { referenceGroup: api.groups[0], direction: "right" },
 	});
+	type SavedSplitDock = {
+		layout?: {
+			grid: { root: { type: string; data: Array<{ size?: number }> } };
+			activeGroup?: string;
+			panels: Record<string, { params: { target: { kind: string } } }>;
+		};
+	};
 	await vi.waitFor(() => {
-		const saved = JSON.parse(localStorage.getItem(key) ?? "null");
-		expect(saved.layout.grid.root.type).toBe("branch");
-		expect(saved.layout.activeGroup).toBe(notes.api.group.id);
+		const saved = getCachedWorkspaceLayout(vault.path)?.sidebarDock as
+			| SavedSplitDock
+			| undefined;
+		expect(saved?.layout?.grid.root.type).toBe("branch");
+		expect(saved?.layout?.activeGroup).toBe(notes.api.group.id);
 	});
-	const saved = JSON.parse(localStorage.getItem(key) ?? "null");
-	expect(saved.layout.grid.root.data).toHaveLength(2);
+	const saved = getCachedWorkspaceLayout(vault.path)
+		?.sidebarDock as SavedSplitDock;
+	expect(saved.layout?.grid.root.data).toHaveLength(2);
 	expect(
-		saved.layout.grid.root.data.every(
-			(node: { size?: number }) => typeof node.size === "number",
-		),
+		saved.layout?.grid.root.data.every((node) => typeof node.size === "number"),
 	).toBe(true);
-	expect(saved.layout.panels[pdfId ?? ""].params).toEqual({ target: pdf });
-	expect(saved.layout.panels[notes.id].params.target.kind).toBe("notes");
+	expect(saved.layout?.panels[pdfId ?? ""].params).toEqual({ target: pdf });
+	expect(saved.layout?.panels[notes.id].params.target.kind).toBe("notes");
 
 	disconnect?.();
 	disconnect = undefined;
@@ -832,17 +901,19 @@ it("restores an HTTP browser tab and saves its navigated address without persist
 		"Example Reading",
 	);
 	expect(api.activePanel?.api.title).toBe("Example Reading");
-	expect(JSON.parse(localStorage.getItem(key) ?? "null").tabs).toEqual([
+	const savedSidebar = getCachedWorkspaceLayout(vault.path)?.sidebarDock as
+		| {
+				tabs?: unknown[];
+				layout?: { panels: Record<string, { title: string }> };
+		  }
+		| undefined;
+	expect(savedSidebar?.tabs).toEqual([
 		{
 			viewId: "view-browser",
 			target: { kind: "browser", url: "https://example.org/reading" },
 		},
 	]);
-	expect(
-		JSON.parse(localStorage.getItem(key) ?? "null").layout.panels[
-			"view-browser"
-		].title,
-	).toBe("browser");
+	expect(savedSidebar?.layout?.panels["view-browser"].title).toBe("browser");
 });
 
 it("offers file, notes, PDF, close, group, and move actions in the rail tab menu", async () => {
@@ -1014,7 +1085,13 @@ it("drains a pre-mount open intent after restoring the saved tabs", async () => 
 		"agent",
 		"launcher",
 	]);
-	expect(JSON.parse(localStorage.getItem(key) ?? "null").tabs).toHaveLength(1);
+	expect(
+		(
+			getCachedWorkspaceLayout(vault.path)?.sidebarDock as
+				| { tabs?: unknown[] }
+				| undefined
+		)?.tabs,
+	).toHaveLength(1);
 });
 
 it("skips missing files, falls back to the first surviving tab, and reuses it", async () => {

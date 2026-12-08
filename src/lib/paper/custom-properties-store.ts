@@ -9,7 +9,8 @@ import { callApi } from "@/lib/core/ipc";
 import { notifyError } from "@/lib/core/notify";
 import { isTauri } from "@/lib/core/tauri";
 import { patchSettings, settingsStore } from "@/lib/settings/react-store";
-import { getVaultPath } from "@/lib/vault/store";
+import { isRemoteVaultHandle } from "@/lib/vault/remote/remote-vault";
+import { currentVaultSession } from "@/lib/vault/store";
 import { setLibraryPapers } from "./library-store";
 
 export type CustomProperty = CustomProperty_Serialize;
@@ -44,19 +45,36 @@ function errorText(e: unknown): string {
 	return String(e ?? "Unknown error");
 }
 
+let latestRead = 0;
+let loadedScope: AbortSignal | undefined;
+
 export async function loadCustomProperties(
 	pathOverride?: string | null,
 ): Promise<void> {
-	const vaultPath = pathOverride ?? getVaultPath();
-	if (!vaultPath || !isTauri()) {
+	const session = currentVaultSession();
+	const { vaultPath } = session;
+	if (pathOverride && pathOverride !== vaultPath) return;
+	const request = ++latestRead;
+	const currentRead = () => session.isActive() && request === latestRead;
+	if (!vaultPath || !isTauri() || isRemoteVaultHandle(vaultPath)) {
 		customPropertiesStore.setState({ properties: [], loading: false });
 		return;
+	}
+	if (loadedScope !== session.signal) {
+		loadedScope = session.signal;
+		session.onDispose(() => {
+			if (loadedScope === session.signal) {
+				loadedScope = undefined;
+				customPropertiesStore.setState({ properties: [], loading: false });
+			}
+		});
 	}
 	customPropertiesStore.setState({ loading: true });
 	try {
 		const data = await callApi(() =>
 			commands.catalogListProperties({ vaultPath }),
 		);
+		if (!currentRead()) return;
 		customPropertiesStore.setState({ properties: data, loading: false });
 		const current = settingsStore.getState().libraryColumns;
 		const missing = data
@@ -72,9 +90,16 @@ export async function loadCustomProperties(
 			});
 		}
 	} catch (e) {
+		if (!currentRead()) return;
 		notifyError(errorText(e));
 		customPropertiesStore.setState({ loading: false });
 	}
+}
+
+// A list already in flight can predate this write. Replace it with a read
+// of the committed state so that neither the list nor its column patch goes stale.
+function refreshAfterMutation() {
+	if (customPropertiesStore.getState().loading) void loadCustomProperties();
 }
 
 export async function createCustomProperty(
@@ -83,7 +108,9 @@ export async function createCustomProperty(
 	options: PropertyOption[] = [],
 	vaultPathOverride?: string | null,
 ): Promise<CustomProperty | null> {
-	const vaultPath = vaultPathOverride ?? getVaultPath();
+	const session = currentVaultSession();
+	const { vaultPath } = session;
+	if (vaultPathOverride && vaultPathOverride !== vaultPath) return null;
 	if (!vaultPath || !isTauri()) return null;
 	try {
 		const prop = await callApi(() =>
@@ -98,8 +125,11 @@ export async function createCustomProperty(
 				})),
 			}),
 		);
+		if (!session.isActive()) return null;
 		customPropertiesStore.setState((s) => ({
-			properties: [...s.properties, prop],
+			properties: s.properties.some((p) => p.id === prop.id)
+				? s.properties
+				: [...s.properties, prop],
 		}));
 		// Add to visible columns by default
 		const key = `prop:${prop.id}` as const;
@@ -109,9 +139,10 @@ export async function createCustomProperty(
 				libraryColumns: [...current, { key, visible: true, widthRem: 9 }],
 			});
 		}
+		refreshAfterMutation();
 		return prop;
 	} catch (e) {
-		notifyError(errorText(e));
+		if (session.isActive()) notifyError(errorText(e));
 		return null;
 	}
 }
@@ -119,7 +150,8 @@ export async function createCustomProperty(
 export async function updateCustomProperty(
 	property: CustomProperty,
 ): Promise<CustomProperty | null> {
-	const vaultPath = getVaultPath();
+	const session = currentVaultSession();
+	const { vaultPath } = session;
 	if (!vaultPath || !isTauri()) return null;
 	try {
 		const updated = await callApi(() =>
@@ -135,12 +167,26 @@ export async function updateCustomProperty(
 				},
 			}),
 		);
+		if (!session.isActive()) return null;
+		const old = customPropertiesStore
+			.getState()
+			.properties.find((p) => p.id === updated.id);
 		customPropertiesStore.setState((s) => ({
 			properties: s.properties.map((p) => (p.id === updated.id ? updated : p)),
 		}));
+		// The Host also removes assignments for any options deleted by this edit.
+		const removed = new Set(
+			old?.options
+				.filter(
+					(option) => !updated.options.some((next) => next.id === option.id),
+				)
+				.map((option) => option.id),
+		);
+		if (removed.size) removeAssignments(updated.id, removed);
+		refreshAfterMutation();
 		return updated;
 	} catch (e) {
-		notifyError(errorText(e));
+		if (session.isActive()) notifyError(errorText(e));
 		return null;
 	}
 }
@@ -148,12 +194,14 @@ export async function updateCustomProperty(
 export async function deleteCustomProperty(
 	propertyId: string,
 ): Promise<boolean> {
-	const vaultPath = getVaultPath();
+	const session = currentVaultSession();
+	const { vaultPath } = session;
 	if (!vaultPath || !isTauri()) return false;
 	try {
 		await callApi(() =>
 			commands.catalogDeleteProperty({ vaultPath, propertyId }),
 		);
+		if (!session.isActive()) return false;
 		customPropertiesStore.setState((s) => ({
 			properties: s.properties.filter((p) => p.id !== propertyId),
 		}));
@@ -175,9 +223,10 @@ export async function deleteCustomProperty(
 				return { ...paper, custom_props: nextProps };
 			}),
 		);
+		refreshAfterMutation();
 		return true;
 	} catch (e) {
-		notifyError(errorText(e));
+		if (session.isActive()) notifyError(errorText(e));
 		return false;
 	}
 }
@@ -187,7 +236,8 @@ export async function setPaperCustomProperty(
 	propertyId: string,
 	value: string | null,
 ): Promise<boolean> {
-	const vaultPath = getVaultPath();
+	const session = currentVaultSession();
+	const { vaultPath } = session;
 	if (!vaultPath || !isTauri()) return false;
 	try {
 		await callApi(() =>
@@ -198,6 +248,7 @@ export async function setPaperCustomProperty(
 				optionId: value,
 			}),
 		);
+		if (!session.isActive()) return false;
 		setLibraryPapers((prev) =>
 			prev.map((p) => {
 				if (p.path !== paperPath) return p;
@@ -211,9 +262,10 @@ export async function setPaperCustomProperty(
 				return { ...p, custom_props };
 			}),
 		);
+		refreshAfterMutation();
 		return true;
 	} catch (e) {
-		notifyError(errorText(e));
+		if (session.isActive()) notifyError(errorText(e));
 		return false;
 	}
 }
@@ -224,7 +276,8 @@ export async function createOptionAndSetCustomProperty(
 	optionName: string,
 	optionColor: string | null = null,
 ): Promise<boolean> {
-	const vaultPath = getVaultPath();
+	const session = currentVaultSession();
+	const { vaultPath } = session;
 	if (!vaultPath || !isTauri()) return false;
 	try {
 		const res = await callApi(() =>
@@ -236,6 +289,7 @@ export async function createOptionAndSetCustomProperty(
 				optionColor,
 			}),
 		);
+		if (!session.isActive()) return false;
 		const { property, paper } = res;
 		customPropertiesStore.setState((s) => ({
 			properties: s.properties.map((p) =>
@@ -247,9 +301,10 @@ export async function createOptionAndSetCustomProperty(
 				p.path === paperPath ? { ...p, custom_props: paper.custom_props } : p,
 			),
 		);
+		refreshAfterMutation();
 		return true;
 	} catch (e) {
-		notifyError(errorText(e));
+		if (session.isActive()) notifyError(errorText(e));
 		return false;
 	}
 }
@@ -258,7 +313,8 @@ export async function deleteCustomPropertyOption(
 	propertyId: string,
 	optionId: string,
 ): Promise<boolean> {
-	const vaultPath = getVaultPath();
+	const session = currentVaultSession();
+	const { vaultPath } = session;
 	if (!vaultPath || !isTauri()) return false;
 	try {
 		const updated = await callApi(() =>
@@ -268,22 +324,27 @@ export async function deleteCustomPropertyOption(
 				optionId,
 			}),
 		);
+		if (!session.isActive()) return false;
 		customPropertiesStore.setState((s) => ({
 			properties: s.properties.map((p) => (p.id === updated.id ? updated : p)),
 		}));
-		setLibraryPapers((prev) =>
-			prev.map((paper) => {
-				if (paper.custom_props?.[propertyId] === optionId) {
-					const nextProps = { ...paper.custom_props };
-					delete nextProps[propertyId];
-					return { ...paper, custom_props: nextProps };
-				}
-				return paper;
-			}),
-		);
+		removeAssignments(propertyId, new Set([optionId]));
+		refreshAfterMutation();
 		return true;
 	} catch (e) {
-		notifyError(errorText(e));
+		if (session.isActive()) notifyError(errorText(e));
 		return false;
 	}
+}
+
+function removeAssignments(propertyId: string, removed: Set<string>) {
+	setLibraryPapers((prev) =>
+		prev.map((paper) => {
+			const value = paper.custom_props?.[propertyId];
+			if (!value || !removed.has(value)) return paper;
+			const custom_props = { ...paper.custom_props };
+			delete custom_props[propertyId];
+			return { ...paper, custom_props };
+		}),
+	);
 }

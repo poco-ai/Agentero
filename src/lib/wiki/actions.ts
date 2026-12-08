@@ -14,7 +14,11 @@ import { getSettings } from "@/lib/settings/react-store";
 import { joinVaultPath, vaultRelativePath } from "@/lib/vault";
 import type { VaultFileChangedPayload } from "@/lib/vault/fs-watch";
 import { isRemoteVaultHandle } from "@/lib/vault/remote/remote-vault";
-import { getVaultPath, refreshTree } from "@/lib/vault/store";
+import {
+	currentVaultSession,
+	getVaultPath,
+	refreshTree,
+} from "@/lib/vault/store";
 import {
 	applyExternalRenameRepair,
 	externalRenameRepairHadZeroWrites,
@@ -110,11 +114,23 @@ export function syncMovedPaths(
 	);
 	remapMovedWorkspacePaths(fromAbs, toAbs, fromRel, toRel);
 	bumpWikiIndexRevision();
+	const session = currentVaultSession();
 	window.setTimeout(() => {
+		if (!session.isActive()) return;
 		for (const source of linkUpdate.updatedSources) {
 			void applyDiskChange(joinVaultPath(root, source));
 		}
 	}, 0);
+}
+
+async function refreshMovedPaths(
+	root: string,
+	session: ReturnType<typeof currentVaultSession>,
+) {
+	await refreshTree(root);
+	if (!session.isActive()) return false;
+	await refreshLibrary();
+	return session.isActive();
 }
 
 export async function applyPendingExternalRenameRepair(
@@ -124,6 +140,7 @@ export async function applyPendingExternalRenameRepair(
 	if (getVaultPath() !== root || isRemoteVaultHandle(root)) {
 		throw new Error(i18n.t("app:vault.externalRename.vaultChanged"));
 	}
+	const session = currentVaultSession();
 	setExternalRenameRepairing(true);
 	try {
 		const result = await applyExternalRenameRepair(
@@ -131,11 +148,11 @@ export async function applyPendingExternalRenameRepair(
 			preview.candidateId,
 			dirtyVaultPaths(root),
 		);
+		if (!session.isActive()) return;
 		const fromAbs = joinVaultPath(root, preview.from);
 		const toAbs = joinVaultPath(root, preview.to);
 		syncMovedPaths(root, fromAbs, toAbs, preview.from, preview.to, result);
-		await refreshTree(root);
-		await refreshLibrary();
+		if (!(await refreshMovedPaths(root, session))) return;
 		setExternalRenamePreview(null);
 		setExternalRenameVaultPath(null);
 		setExternalRenameFailure(null);
@@ -145,14 +162,15 @@ export async function applyPendingExternalRenameRepair(
 			}),
 		);
 	} finally {
-		setExternalRenameRepairing(false);
+		if (session.isActive()) setExternalRenameRepairing(false);
 	}
 }
 
 export async function handleExternalRename(
 	rename: NonNullable<VaultFileChangedPayload["rename"]>,
 ): Promise<void> {
-	const root = getVaultPath();
+	const session = currentVaultSession();
+	const root = session.vaultPath;
 	if (!root || isRemoteVaultHandle(root)) return;
 	const fromRel = vaultRelativePath(root, rename.from);
 	const toRel = vaultRelativePath(root, rename.to);
@@ -175,10 +193,12 @@ export async function handleExternalRename(
 				commands.paperRepath({ vaultPath: root, fromRel, toRel }),
 			);
 		} catch (error) {
+			if (!session.isActive()) return;
 			console.warn("[wiki] paper_repath failed", error);
 		}
 	}
 
+	if (!session.isActive()) return;
 	const emptyResult: WikiRenameResult = {
 		movedPath: toRel,
 		updatedSources: [],
@@ -192,12 +212,12 @@ export async function handleExternalRename(
 			toRel,
 			dirtyVaultPaths(root),
 		);
+		if (!session.isActive()) return;
 		if (!externalRenameRepairNeeded(preview)) {
 			// No markdown links need repair, but open tabs / tree selection still
 			// must follow the filesystem move.
 			syncMovedPaths(root, fromAbs, toAbs, fromRel, toRel, emptyResult);
-			await refreshTree(root);
-			await refreshLibrary();
+			if (!(await refreshMovedPaths(root, session))) return;
 			setExternalRenameVaultPath(null);
 			setExternalRenamePreview(null);
 			setExternalRenameFailure(null);
@@ -209,6 +229,7 @@ export async function handleExternalRename(
 			try {
 				await applyPendingExternalRenameRepair(preview, root);
 			} catch (error) {
+				if (!session.isActive()) return;
 				console.warn("[wiki] automatic external rename repair blocked", error);
 				setExternalRenameVaultPath(root);
 				setExternalRenamePreview(null);
@@ -230,18 +251,17 @@ export async function handleExternalRename(
 		// Ask mode: keep the workspace in sync immediately, then present the link
 		// repair dialog for the user to confirm.
 		syncMovedPaths(root, fromAbs, toAbs, fromRel, toRel, emptyResult);
-		await refreshTree(root);
-		await refreshLibrary();
+		if (!(await refreshMovedPaths(root, session))) return;
 		setExternalRenameVaultPath(root);
 		setExternalRenameFailure(null);
 		setExternalRenamePreview(preview);
 	} catch (error) {
+		if (!session.isActive()) return;
 		// Even if link-repair preview or apply failed, the move already happened
 		// on disk: remap open tabs so they don't point at a stale path.
 		console.warn("[wiki] external rename repair unavailable", error);
 		syncMovedPaths(root, fromAbs, toAbs, fromRel, toRel, emptyResult);
-		await refreshTree(root);
-		await refreshLibrary();
+		if (!(await refreshMovedPaths(root, session))) return;
 		setExternalRenameVaultPath(root);
 		setExternalRenamePreview(null);
 		setExternalRenameFailure({

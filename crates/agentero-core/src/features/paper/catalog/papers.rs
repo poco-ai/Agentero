@@ -1065,26 +1065,11 @@ pub fn rebuild_from_disk(vault_root: &Path) -> Result<usize, AppError> {
                     .and_then(|p| p.to_str())
                     .map(crate::fs::normalize_rel_separators);
                 if let Some(rel_path) = rel.filter(|r| !r.is_empty()) {
-                    let existing = get_conn(conn, &rel_path).ok().flatten();
-                    let sidecar = super::sidecar::read_sidecar(vault_root, &rel_path);
-                    let next = match (existing, sidecar) {
-                        // Sidecar newer than the row (e.g. pulled in by sync).
-                        // Compare by parsed instant: legacy sidecars may carry
-                        // second-precision timestamps that never lose (and
-                        // re-pollute) under plain string compare.
-                        (Some(row), Some(sc))
-                            if crate::time::rfc3339_after(&sc.updated_at, &row.updated_at) =>
-                        {
-                            Some(sc)
-                        }
-                        (Some(_), _) => None,
-                        (None, Some(sc)) => Some(sc),
-                        (None, None) => Some(minimal_record_for(&dir, &rel_path)),
-                    };
-                    if let Some(record) = next {
-                        if import_disk_row(conn, &record).is_ok() {
-                            written.insert(rel_path);
-                        }
+                    // Scans tolerate a bad row without mistaking a read error for a missing row.
+                    if let Ok((_, RowChange::Inserted | RowChange::Refreshed)) =
+                        reconcile_disk_row(conn, vault_root, &rel_path)
+                    {
+                        written.insert(rel_path);
                     }
                 }
                 continue;
@@ -1106,6 +1091,33 @@ pub fn rebuild_from_disk(vault_root: &Path) -> Result<usize, AppError> {
     })
 }
 
+enum RowChange {
+    Unchanged,
+    Inserted,
+    Refreshed,
+}
+
+// Compare instants, not timestamp strings: older sidecars use whole seconds.
+fn reconcile_disk_row(
+    conn: &Connection,
+    vault: &Path,
+    rel: &str,
+) -> Result<(PaperRecord, RowChange), AppError> {
+    let existing = get_conn(conn, rel)?;
+    let sidecar = super::sidecar::read_sidecar(vault, rel);
+    let (record, change) = match (existing, sidecar) {
+        (Some(row), Some(sc)) if crate::time::rfc3339_after(&sc.updated_at, &row.updated_at) => {
+            (sc, RowChange::Refreshed)
+        }
+        (Some(row), _) => return Ok((row, RowChange::Unchanged)),
+        (None, sc) => (
+            sc.unwrap_or_else(|| minimal_record_for(&vault.join(rel), rel)),
+            RowChange::Inserted,
+        ),
+    };
+    Ok((import_disk_row(conn, &record)?, change))
+}
+
 /// Ensure a catalog row exists for the paper folder at `rel_path`.
 /// Single-path variant of [`rebuild_from_disk`]: missing rows are rebuilt
 /// from the sidecar (preferred) or a minimal folder-name record, so orphaned
@@ -1115,27 +1127,22 @@ pub fn ensure_row_for_path(
     vault_root: &Path,
     rel_path: &str,
 ) -> Result<Option<PaperRecord>, AppError> {
+    Ok(ensure_disk_row(vault_root, rel_path)?.map(|(row, _)| row))
+}
+
+fn ensure_disk_row(
+    vault_root: &Path,
+    rel_path: &str,
+) -> Result<Option<(PaperRecord, RowChange)>, AppError> {
     let rel_path = crate::fs::normalize_rel_separators(rel_path);
     if let Some(canon) = crate::fs::linked_dir_vault_rel(vault_root, &rel_path) {
-        return ensure_row_for_path(vault_root, &canon);
+        return ensure_disk_row(vault_root, &canon);
     }
     if crate::fs::is_linked_dir(&vault_root.join(&rel_path)) {
         return Ok(None);
     }
     with_catalog(vault_root, |conn| {
-        if let Some(row) = get_conn(conn, &rel_path)? {
-            // Same sidecar rule as `rebuild_from_disk`: a newer metadata.json
-            // (sync, or an external replace) updates this one row.
-            if let Some(sidecar) = super::sidecar::read_sidecar(vault_root, &rel_path) {
-                if crate::time::rfc3339_after(&sidecar.updated_at, &row.updated_at) {
-                    return import_disk_row(conn, &sidecar).map(Some);
-                }
-            }
-            return Ok(Some(row));
-        }
-        let record = super::sidecar::read_sidecar(vault_root, &rel_path)
-            .unwrap_or_else(|| minimal_record_for(&vault_root.join(&rel_path), &rel_path));
-        import_disk_row(conn, &record).map(Some)
+        reconcile_disk_row(conn, vault_root, &rel_path).map(Some)
     })
 }
 
@@ -1177,8 +1184,10 @@ pub fn ensure_rows_for_paths(
     }
     let mut count = 0usize;
     for rel in papers {
-        let existing = get_by_path(vault_root, &rel)?.is_some();
-        if ensure_row_for_path(vault_root, &rel)?.is_some() && !existing {
+        if matches!(
+            ensure_disk_row(vault_root, &rel)?,
+            Some((_, RowChange::Inserted))
+        ) {
             count += 1;
         }
     }

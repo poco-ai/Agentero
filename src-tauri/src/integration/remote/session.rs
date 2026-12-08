@@ -264,23 +264,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn local_sim_lists_one_delegate_target() {
-        use crate::features::agent::remote_host::RemoteAgentHosts;
-        let root = tmp_vault();
-        let reg = RemoteRegistry::new();
-        let info = reg
-            .connect(LOCAL_SIM_HOST, None, &root.to_string_lossy())
-            .await
-            .expect("connect");
-        let targets = RemoteAgentHosts::list_targets(&reg).await.expect("targets");
-        assert_eq!(targets.len(), 1);
-        assert!(targets[0].local_sim);
-        assert_eq!(targets[0].destination, LOCAL_SIM_HOST);
-        assert_eq!(targets[0].remote_path, root.to_string_lossy());
-        assert_eq!(targets[0].session_id, info.session_id);
-    }
-
-    #[tokio::test]
     async fn local_sim_connect_list_read_write_catalog() {
         let root = tmp_vault();
         let reg = RemoteRegistry::new();

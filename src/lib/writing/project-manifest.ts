@@ -234,6 +234,19 @@ export async function writeWritingManifest(
 	}
 }
 
+/** Change the compile engine of an existing project without touching its main file. */
+export async function setWritingProjectCompiler(
+	vault: string,
+	path: string,
+	compiler: WritingCompiler,
+): Promise<WritingManifest> {
+	const project = await explicitWritingProjectForPath(vault, path);
+	if (!project) throw new Error(i18n.t("sidebar:writing.invalidProjectConfig"));
+	const manifest = { ...project.manifest, compiler };
+	await writeWritingManifest(project.directory, manifest);
+	return manifest;
+}
+
 export async function createWritingDirectory(path: string): Promise<void> {
 	if (isRemoteVaultHandle(path)) await createVaultDirectory(path);
 	else await mkdir(path);

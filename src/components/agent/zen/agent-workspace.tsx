@@ -3,7 +3,10 @@
  *
  * Zen slots stay mounted behind their tabs (Dockview keeps inactive panels
  * alive), so background turns keep streaming. The left history rail creates
- * and focuses slots; this host mirrors them into Dockview panels.
+ * and focuses slots; this host mirrors them into Dockview panels. Pinned
+ * surfaces (广场 → CCF 截稿) are panels too: the rail opens them here so the
+ * conversation stays on screen instead of handing the user back to the
+ * workspace.
  */
 
 import "dockview";
@@ -17,6 +20,7 @@ import {
 } from "dockview-react";
 import {
 	type ComponentProps,
+	Suspense,
 	useEffect,
 	useMemo,
 	useRef,
@@ -25,11 +29,19 @@ import {
 import { useTranslation } from "react-i18next";
 import { AgentSessionView } from "@/components/agent/zen/agent-session-panel";
 import { useZenOpenRows } from "@/components/agent/zen/use-zen-open-rows";
+import { PlazaTabView } from "@/components/plaza/plaza-tab-view";
+import { PLAZA_SOURCE_ICONS } from "@/components/plaza/source-icons";
 import { DocumentTab } from "@/components/workspace/document-tab";
 import { registerAgentDock } from "@/lib/agent/agent-dock-registry";
+import {
+	AGENT_SURFACE_COMPONENT,
+	isAgentSurfacePath,
+	openAgentSurfacePanel,
+} from "@/lib/agent/agent-surface";
 import { closeAgentWindow } from "@/lib/agent/agent-window";
 import { displayHistoryTitle } from "@/lib/agent/prompt-display";
 import { useZenStore, zenStore } from "@/lib/agent/zen-store";
+import { plazaSourceForPath } from "@/lib/plaza";
 import { uiStore } from "@/lib/shell/ui-store";
 import { agenteroDockTheme } from "@/lib/workspace/dockview-theme";
 
@@ -40,6 +52,17 @@ function AgentSessionPanel(props: IDockviewPanelProps<{ slotId: string }>) {
 	const slotId = props.params.slotId;
 	const active = useZenStore((s) => s.activeSlotId === slotId);
 	return <AgentSessionView slotId={slotId} autoFocus={active} />;
+}
+
+/** Panel content: a pinned surface rendered natively, no embedded browser. */
+function AgentSurfacePanel(props: IDockviewPanelProps<{ path: string }>) {
+	const path = props.params.path;
+	if (!isAgentSurfacePath(path)) return null;
+	return (
+		<Suspense fallback={<div className="h-full min-h-0 bg-background" />}>
+			<PlazaTabView path={path} active className="bg-background" />
+		</Suspense>
+	);
 }
 
 /** Tab chrome matches document tabs; the title follows session updates. */
@@ -62,20 +85,35 @@ function AgentSessionTab({
 		return () => disposable.dispose();
 	}, [api]);
 
+	// Surface panels own no slot, so they close straight through Dockview.
+	const closeTab = () => {
+		if (isAgentSurfacePath(api.id)) {
+			api.close();
+			return;
+		}
+		zenStore.getState().removeSlot(api.id);
+	};
+
+	const surface = isAgentSurfacePath(api.id)
+		? plazaSourceForPath(api.id)
+		: null;
+	const SurfaceIcon = surface ? PLAZA_SOURCE_ICONS[surface.icon] : null;
+
 	return (
 		<DocumentTab
 			{...rest}
 			data-panel-id={api.id}
 			title={title}
+			icon={SurfaceIcon ? <SurfaceIcon className="size-3.5" /> : undefined}
 			closeLabel={t("zen.close")}
-			onClose={() => zenStore.getState().removeSlot(api.id)}
+			onClose={closeTab}
 			onPointerDown={(event) => {
 				middleClickRef.current = event.button === 1;
 				onPointerDown?.(event);
 			}}
 			onPointerUp={(event) => {
 				if (middleClickRef.current && event.button === 1) {
-					zenStore.getState().removeSlot(api.id);
+					closeTab();
 				}
 				middleClickRef.current = false;
 				onPointerUp?.(event);
@@ -88,7 +126,10 @@ function AgentSessionTab({
 	);
 }
 
-const components = { [COMPONENT_SESSION]: AgentSessionPanel };
+const components = {
+	[COMPONENT_SESSION]: AgentSessionPanel,
+	[AGENT_SURFACE_COMPONENT]: AgentSurfacePanel,
+};
 
 export function AgentWorkspace() {
 	const { t } = useTranslation("agent");
@@ -98,6 +139,8 @@ export function AgentWorkspace() {
 	const apiRef = useRef<DockviewApi | null>(null);
 	const hostRef = useRef<HTMLDivElement>(null);
 	const removingRef = useRef(new Set<string>());
+	/** Surface tabs (CCF 截稿) bound to no slot, so the mirror skips them. */
+	const [surfacePanelIds, setSurfacePanelIds] = useState<string[]>([]);
 	/** Split placement for a slot the mirror effect is about to create. */
 	const pendingPlacementRef = useRef(
 		new Map<
@@ -149,19 +192,24 @@ export function AgentWorkspace() {
 			});
 		}
 		for (const panel of api.panels) {
-			if (live.has(panel.id)) continue;
+			if (live.has(panel.id) || isAgentSurfacePath(panel.id)) continue;
 			removingRef.current.add(panel.id);
 			api.removePanel(panel);
 		}
 	}, [slots, t, titles]);
 
 	// Closing the last conversation leaves nothing to show, so leave Agent mode
-	// instead of parking on an empty workspace.
+	// instead of parking on an empty workspace. A surface tab is still worth
+	// showing on its own.
 	useEffect(() => {
-		if (slots.length === 0 && uiStore.getState().agentWindowOpen) {
+		if (
+			slots.length === 0 &&
+			surfacePanelIds.length === 0 &&
+			uiStore.getState().agentWindowOpen
+		) {
 			closeAgentWindow();
 		}
-	}, [slots.length]);
+	}, [slots.length, surfacePanelIds.length]);
 
 	// Session title can change after the prompt starts streaming.
 	useEffect(() => {
@@ -202,9 +250,14 @@ export function AgentWorkspace() {
 		const disposables = [
 			api.onDidActivePanelChange((change) => {
 				const id = change.panel?.id;
-				if (id) zenStore.getState().activateSlot(id);
+				// Surface tabs have no slot to activate; the conversation keeps focus.
+				if (id && !isAgentSurfacePath(id)) zenStore.getState().activateSlot(id);
 			}),
 			api.onDidRemovePanel((panel) => {
+				if (isAgentSurfacePath(panel.id)) {
+					setSurfacePanelIds((prev) => prev.filter((id) => id !== panel.id));
+					return;
+				}
 				if (removingRef.current.delete(panel.id)) return;
 				zenStore.getState().removeSlot(panel.id);
 			}),
@@ -228,9 +281,22 @@ export function AgentWorkspace() {
 			disposables.push({ dispose: () => observer.disconnect() });
 		}
 		registerAgentDock({
+			openSurface: (path) => {
+				if (!openAgentSurfacePanel(api, path)) return;
+				setSurfacePanelIds((prev) =>
+					prev.includes(path) ? prev : [...prev, path],
+				);
+			},
+			focusSlot: (slotId) => {
+				api.getPanel(slotId)?.api.setActive();
+			},
 			closeActive: () => {
 				const panel = api.activePanel;
 				if (!panel) return false;
+				if (isAgentSurfacePath(panel.id)) {
+					panel.api.close();
+					return true;
+				}
 				zenStore.getState().removeSlot(panel.id);
 				return true;
 			},

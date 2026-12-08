@@ -23,11 +23,12 @@ import {
 	type FeatureViewType,
 	openFeatureWindow,
 } from "@/lib/shell/feature-window";
+import { currentVaultSession } from "@/lib/vault/store";
 import { dockHandle } from "@/lib/workspace/dock-registry";
+import { prepareLeave } from "@/lib/workspace/prepare-leave";
 import { currentWindowLabel, getTabs, setTabs } from "@/lib/workspace/store";
 import { tabsAfterMovedView } from "@/lib/workspace/tabs/model";
 import { revokeTabMediaSources } from "@/lib/workspace/tabs/resources";
-import { markdownEditorFor } from "@/lib/workspace/viewer/markdown-editor-registry";
 
 /** Move (or open) a feature view in its singleton native window. */
 export async function moveFeatureToWindow(
@@ -74,20 +75,7 @@ function prepareDocMove(viewId: string): PreparedDocMove | null {
 	};
 }
 
-/**
- * Markdown source mode of this view only. Plate, CodeMirror, and Excalidraw
- * do not get a save gate here. Failure leaves the view open; the save path
- * already reports the error.
- */
-async function flushMovedViewSource(viewId: string): Promise<boolean> {
-	const handle = markdownEditorFor(viewId);
-	if (!handle?.hasPendingSource()) return true;
-	try {
-		return await handle.flushSource();
-	} catch {
-		return false;
-	}
-}
+const movingViews = new Set<string>();
 
 /**
  * Commit: delete this one view from the tab store, then drop its dock panel.
@@ -118,16 +106,31 @@ function notifyMoveKept(reason: "unsaved" | "load" | "timeout"): void {
  */
 export async function moveDocToWindow(viewId: string): Promise<void> {
 	const prepared = prepareDocMove(viewId);
-	if (!prepared) return;
+	if (!prepared || movingViews.has(viewId)) return;
+	movingViews.add(viewId);
+	try {
+		await movePreparedDoc(prepared);
+	} finally {
+		movingViews.delete(viewId);
+	}
+}
+
+async function movePreparedDoc(prepared: PreparedDocMove): Promise<void> {
+	const session = currentVaultSession();
+	const stillCurrent = () =>
+		session.isActive() &&
+		prepareDocMove(prepared.viewId)?.path === prepared.path;
 
 	const opened = await openDocWindow(prepared.path, prepared.mode, {
 		title: prepared.title,
 	});
-	if (!opened) return;
+	if (!opened || !stillCurrent()) return;
 
 	let outcome: Awaited<ReturnType<typeof requestDocMoveAccept>>;
 	try {
-		outcome = await requestDocMoveAccept(await docWindowLabel(prepared.path), {
+		const label = await docWindowLabel(prepared.path);
+		if (!stillCurrent()) return;
+		outcome = await requestDocMoveAccept(label, {
 			requestId: moveRequestId(),
 			path: prepared.path,
 			sourceLabel: prepared.sourceLabel,
@@ -136,16 +139,20 @@ export async function moveDocToWindow(viewId: string): Promise<void> {
 		notifyError(errorText(error));
 		return;
 	}
+	if (!stillCurrent()) return;
 	if (outcome.status !== "accept") {
 		notifyMoveKept(outcome.status === "timeout" ? "timeout" : outcome.reason);
 		return;
 	}
 
-	const flushed = await flushMovedViewSource(prepared.viewId);
-	if (!flushed) return;
-
-	const current = getTabs().find((tab) => tab.id === prepared.viewId);
-	if (!current || current.path !== prepared.path) return;
+	if (
+		!(await prepareLeave({
+			reason: "move-view",
+			viewIds: [prepared.viewId],
+		})) ||
+		!stillCurrent()
+	)
+		return;
 	commitMovedDocView(prepared.viewId);
 }
 

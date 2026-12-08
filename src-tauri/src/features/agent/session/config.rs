@@ -1,20 +1,18 @@
-//! Session model / mode / effort / fast-mode preference types and warm helpers.
-//!
-//! Warm applies model + collaboration via [`apply_model_and_collaboration_prefs`].
-//! Run's cancel-aware `apply_session_preferences` (model/collab/effort/fast) remains
-//! on `RunOnceContext` in `run.rs` because it is tightly coupled to cancellation
-//! and `agent:completed` emission.
+//! Session preferences. Warm sets model and collaboration only. A live turn
+//! also sets reasoning effort and fast mode, and can cancel each ACP write.
 
 use crate::features::agent::acp::client::{timed_acp_request, wait_for_cancellation};
 use crate::features::agent::acp::updates::{
-    collaboration_from_config_options, models_from_config_options,
+    collaboration_from_config_options, effort_from_config_options, fast_mode_value_to_set,
+    is_fast_option, models_from_config_options,
 };
 use crate::features::agent::models::AgentModelsEvent;
 use agent_client_protocol::v1::schema::{
     SessionConfigId, SessionConfigOption, SessionConfigOptionValue, SessionId,
-    SetSessionConfigOptionRequest,
+    SetSessionConfigOptionRequest, SetSessionConfigOptionResponse,
 };
 use agent_client_protocol::{v1::ConnectionTo, Agent};
+use tokio::sync::watch;
 
 /// User-selected session preferences applied after the session opens.
 #[derive(Debug, Clone, Default)]
@@ -64,48 +62,27 @@ impl RunPreferences {
         if self.reasoning_effort.is_some() {
             return self.reasoning_effort.clone();
         }
-        if self.prefer_lowest_reasoning_effort {
-            return lowest_known_effort(choices);
-        }
-        if !self.prefer_highest_reasoning_effort {
+        let lowest = self.prefer_lowest_reasoning_effort;
+        if !lowest && !self.prefer_highest_reasoning_effort {
             return None;
         }
         // ACP supplies no rank. Keep this known ordering in sync with reasoning-effort.ts.
         let order = [
             "none", "off", "minimal", "low", "medium", "high", "xhigh", "max", "ultra",
         ];
-        let mut highest = None;
+        let mut selected = None;
         for choice in choices {
+            // One unrecognized id makes the entire ordering ambiguous.
             let rank = order
                 .iter()
-                .position(|id| *id == choice.id.to_ascii_lowercase())?;
-            if highest.as_ref().is_none_or(|(best, _)| rank > *best) {
-                highest = Some((rank, choice.id.clone()));
+                .position(|id| id.eq_ignore_ascii_case(&choice.id))?;
+            let score = if lowest { order.len() - rank } else { rank };
+            if selected.is_none_or(|(best, _)| score > best) {
+                selected = Some((score, choice.id.as_str()));
             }
         }
-        highest.map(|(_, id)| id)
+        selected.map(|(_, id)| id.to_string())
     }
-}
-
-/// Lowest id in the known effort order. An unrecognized id makes the whole
-/// catalog unresolved, matching the highest-effort path, so we never invent
-/// an effort the agent did not list under a name we understand.
-fn lowest_known_effort(
-    choices: &[crate::features::agent::models::AgentEffortChoice],
-) -> Option<String> {
-    let order = [
-        "none", "off", "minimal", "low", "medium", "high", "xhigh", "max", "ultra",
-    ];
-    let mut lowest = None;
-    for choice in choices {
-        let rank = order
-            .iter()
-            .position(|id| *id == choice.id.to_ascii_lowercase())?;
-        if lowest.as_ref().is_none_or(|(best, _)| rank < *best) {
-            lowest = Some((rank, choice.id.clone()));
-        }
-    }
-    lowest.map(|(_, id)| id)
 }
 
 /// Whether the model preference needs a `session/set_config_option` request.
@@ -122,6 +99,35 @@ pub(crate) fn model_change_needed(current_id: &str, model_id: &str, force: bool)
         return false;
     }
     force || current_id.trim().is_empty() || pref != current_id.trim()
+}
+
+// None means the caller cancelled. An ACP rejection or timeout is best-effort:
+// the next preference must still be resolved against the last accepted options.
+async fn set_option(
+    connection: &ConnectionTo<Agent>,
+    session_id: &SessionId,
+    label: &str,
+    id: SessionConfigId,
+    value: SessionConfigOptionValue,
+    cancellation: Option<&mut watch::Receiver<bool>>,
+) -> Option<Result<SetSessionConfigOptionResponse, agent_client_protocol::Error>> {
+    let request = timed_acp_request(
+        label,
+        connection
+            .send_request(SetSessionConfigOptionRequest::new(
+                session_id.clone(),
+                id,
+                value,
+            ))
+            .block_task(),
+    );
+    match cancellation {
+        Some(cancel) => tokio::select! {
+            result = request => Some(result),
+            () = wait_for_cancellation(cancel) => None,
+        },
+        None => Some(request.await),
+    }
 }
 
 /// Result of applying the model preference to an open ACP session.
@@ -147,31 +153,26 @@ pub(crate) async fn apply_model_preference(
     models: &AgentModelsEvent,
     model_id: &str,
     force: bool,
-    cancellation: Option<&mut tokio::sync::watch::Receiver<bool>>,
+    cancellation: Option<&mut watch::Receiver<bool>>,
 ) -> ModelApply {
     if !model_change_needed(&models.current_id, model_id, force) {
         return ModelApply::Unchanged;
     }
-    let pref = model_id.trim().to_string();
+    let pref = model_id.trim();
     // Attempt the preferred model even when it is not in the advertised
     // catalog (third-party / gateway free-form ids).
     let listed = models.models.iter().any(|m| m.id == pref);
-    let request = timed_acp_request(
+    let Some(response) = set_option(
+        connection,
+        acp_session_id,
         "set model",
-        connection
-            .send_request(SetSessionConfigOptionRequest::new(
-                acp_session_id.clone(),
-                SessionConfigId::new(models.config_id.as_str()),
-                SessionConfigOptionValue::value_id(pref.clone()),
-            ))
-            .block_task(),
-    );
-    let response = match cancellation {
-        Some(cancel) => tokio::select! {
-            response = request => response,
-            () = wait_for_cancellation(cancel) => return ModelApply::Cancelled,
-        },
-        None => request.await,
+        SessionConfigId::new(models.config_id.as_str()),
+        SessionConfigOptionValue::value_id(pref.to_owned()),
+        cancellation,
+    )
+    .await
+    else {
+        return ModelApply::Cancelled;
     };
     match response {
         Ok(response) => ModelApply::Updated(response.config_options),
@@ -190,72 +191,133 @@ pub(crate) async fn apply_model_preference(
     }
 }
 
+impl RunPreferences {
+    /// Each response replaces the entire option set. A model switch can change
+    /// the available modes, efforts and service tiers. Only cancellation stops the turn.
+    pub(crate) async fn apply(
+        &self,
+        connection: &ConnectionTo<Agent>,
+        runtime_session_id: &str,
+        agent_id: &str,
+        session_id: &SessionId,
+        mut options: Vec<SessionConfigOption>,
+        mut cancellation: Option<&mut watch::Receiver<bool>>,
+    ) -> Option<Vec<SessionConfigOption>> {
+        if let Some(model) = self.model_id.as_deref() {
+            if let Some(models) = models_from_config_options(runtime_session_id, agent_id, &options)
+            {
+                match apply_model_preference(
+                    connection,
+                    agent_id,
+                    session_id,
+                    &models,
+                    model,
+                    self.force_model,
+                    cancellation.as_deref_mut(),
+                )
+                .await
+                {
+                    ModelApply::Updated(next) => options = next,
+                    ModelApply::Unchanged => {}
+                    ModelApply::Cancelled => return None,
+                }
+            }
+        }
+        let collaboration = self.collaboration_mode_id.as_deref().and_then(|pref| {
+            let ev = collaboration_from_config_options(runtime_session_id, agent_id, &options)?;
+            (pref != ev.current_id && ev.modes.iter().any(|mode| mode.id == pref))
+                .then_some((ev.config_id, pref))
+        });
+        if let Some((id, pref)) = collaboration {
+            match set_option(
+                connection,
+                session_id,
+                "set collaboration mode",
+                SessionConfigId::new(id),
+                SessionConfigOptionValue::value_id(pref.to_owned()),
+                cancellation.as_deref_mut(),
+            )
+            .await?
+            {
+                Ok(response) => options = response.config_options,
+                Err(error) if cancellation.is_none() => log::debug!(
+                    target: "agentero::agent",
+                    "agent={} warm set collaboration mode failed: pref={} err={}",
+                    agent_id, pref, error
+                ),
+                Err(_) => {}
+            }
+        }
+        let effort =
+            effort_from_config_options(runtime_session_id, agent_id, &options).and_then(|ev| {
+                let pref = self.resolve_reasoning_effort(&ev.efforts)?;
+                (pref != ev.current_id && ev.efforts.iter().any(|effort| effort.id == pref))
+                    .then_some((ev.config_id, pref))
+            });
+        if let Some((id, pref)) = effort {
+            if let Ok(response) = set_option(
+                connection,
+                session_id,
+                "set effort",
+                SessionConfigId::new(id),
+                SessionConfigOptionValue::value_id(pref),
+                cancellation.as_deref_mut(),
+            )
+            .await?
+            {
+                options = response.config_options;
+            }
+        }
+        let fast = self.fast_mode.and_then(|enabled| {
+            let opt = options.iter().find(|opt| is_fast_option(opt))?;
+            Some((opt.id.clone(), fast_mode_value_to_set(opt, enabled)?))
+        });
+        if let Some((id, value)) = fast {
+            if let Ok(response) = set_option(
+                connection,
+                session_id,
+                "set fast mode",
+                id,
+                value,
+                cancellation,
+            )
+            .await?
+            {
+                options = response.config_options;
+            }
+        }
+        Some(options)
+    }
+}
+
 /// Apply preferred model (free-form) and collaboration mode after session/new.
-/// Failures are logged and do not abort the warm path.
 #[allow(clippy::too_many_arguments)]
 pub(crate) async fn apply_model_and_collaboration_prefs(
     connection: &ConnectionTo<Agent>,
     runtime_session_id: &str,
     agent_id: &str,
     acp_session_id: &SessionId,
-    mut config_options: Vec<SessionConfigOption>,
+    config_options: Vec<SessionConfigOption>,
     preferred_model: Option<String>,
     force_model: bool,
     preferred_collab: Option<String>,
 ) -> Vec<SessionConfigOption> {
-    if let Some(ev) = models_from_config_options(runtime_session_id, agent_id, &config_options) {
-        if let Some(pref) = preferred_model.as_deref() {
-            match apply_model_preference(
-                connection,
-                agent_id,
-                acp_session_id,
-                &ev,
-                pref,
-                force_model,
-                None,
-            )
-            .await
-            {
-                ModelApply::Updated(options) => config_options = options,
-                // Warm has no cancellation source; Unchanged keeps the options.
-                ModelApply::Unchanged | ModelApply::Cancelled => {}
-            }
-        }
+    RunPreferences {
+        model_id: preferred_model,
+        force_model,
+        collaboration_mode_id: preferred_collab,
+        ..Default::default()
     }
-    if let Some(pref) = preferred_collab {
-        if let Some(ev) =
-            collaboration_from_config_options(runtime_session_id, agent_id, &config_options)
-        {
-            if pref != ev.current_id && ev.modes.iter().any(|mode| mode.id == pref) {
-                match timed_acp_request(
-                    "set collaboration mode",
-                    connection
-                        .send_request(SetSessionConfigOptionRequest::new(
-                            acp_session_id.clone(),
-                            SessionConfigId::new(ev.config_id.as_str()),
-                            SessionConfigOptionValue::value_id(pref.clone()),
-                        ))
-                        .block_task(),
-                )
-                .await
-                {
-                    Ok(response) => {
-                        config_options = response.config_options;
-                    }
-                    Err(e) => {
-                        log::debug!(
-                            target: "agentero::agent",
-                            "agent={} warm set collaboration mode failed: pref={} err={}",
-                            agent_id,
-                            pref,
-                            e
-                        );
-                    }
-                }
-            }
-        }
-    }
-    config_options
+    .apply(
+        connection,
+        runtime_session_id,
+        agent_id,
+        acp_session_id,
+        config_options,
+        None,
+    )
+    .await
+    .expect("warm preferences have no cancellation receiver")
 }
 
 #[cfg(test)]

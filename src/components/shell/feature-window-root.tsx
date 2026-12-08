@@ -1,3 +1,4 @@
+import { useSaveOnWindowClose } from "@/hooks/use-save-on-window-close";
 /**
  * Lightweight root for `?window=feature&view=…` singleton popouts.
  * Opens the vault from query params and follows main-window active path.
@@ -268,6 +269,7 @@ function FeatureAnnotations({
 }
 
 export function FeatureWindowRoot() {
+	useSaveOnWindowClose();
 	useExternalFileDrop();
 
 	const { t } = useTranslation(["app"]);

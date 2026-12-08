@@ -46,6 +46,15 @@ function formatTick(value: number): string {
 	return String(Number(value.toFixed(2)));
 }
 
+function formatDateTick(ms: number): string {
+	const d = new Date(ms);
+	if (Number.isNaN(d.getTime())) return formatTick(ms);
+	const yyyy = d.getFullYear();
+	const mm = String(d.getMonth() + 1).padStart(2, "0");
+	const dd = String(d.getDate()).padStart(2, "0");
+	return `${yyyy}-${mm}-${dd}`;
+}
+
 type Scale = { min: number; max: number; y: (value: number) => number };
 
 function makeScale(values: readonly number[], includeZero: boolean): Scale {
@@ -283,10 +292,9 @@ export function ChartPlot({
 		[table, chart],
 	);
 	const yLabel = axisLabel(table, chart.y);
-	const xLabel =
-		chart.kind === "scatter" || chart.kind === "line"
-			? axisLabel(table, chart.x)
-			: axisLabel(table, chart.x);
+	const xField = table.fields.find((item) => item.id === chart.x);
+	const isDateX = xField?.type === "date";
+	const xLabel = axisLabel(table, chart.x);
 	if (
 		(data.kind === "groups" && !data.groups.length) ||
 		(data.kind === "points" && !data.points.length)
@@ -333,8 +341,20 @@ export function ChartPlot({
 		);
 	}
 	const plotW = W - PAD.left - PAD.right;
-	const xMin = Math.min(0, ...data.points.map((p) => p.x));
-	const xMax = niceMax(Math.max(...data.points.map((p) => p.x)));
+	const xs = data.points.map((p) => p.x);
+	const rawXMin = Math.min(...xs);
+	const rawXMax = Math.max(...xs);
+	const xMin = isDateX
+		? rawXMin === rawXMax
+			? rawXMin - 86_400_000
+			: rawXMin
+		: Math.min(0, rawXMin);
+	const xMax = isDateX
+		? rawXMin === rawXMax
+			? rawXMax + 86_400_000
+			: rawXMax
+		: niceMax(rawXMax);
+	const formatX = (v: number) => (isDateX ? formatDateTick(v) : formatTick(v));
 	const px = (value: number) =>
 		PAD.left + (plotW * (value - xMin)) / (xMax - xMin || 1);
 	const scale = makeScale(
@@ -380,7 +400,7 @@ export function ChartPlot({
 							textAnchor="middle"
 							className="fill-muted-foreground text-[10px] tabular-nums"
 						>
-							{formatTick(tick)}
+							{formatX(tick)}
 						</text>
 					);
 				})}
@@ -412,7 +432,7 @@ export function ChartPlot({
 										fill={color}
 										opacity={0.85}
 									>
-										<title>{`${name ? `${name} · ` : ""}${formatTick(point.x)}, ${formatTick(point.y)}`}</title>
+										<title>{`${name ? `${name} · ` : ""}${formatX(point.x)}, ${formatTick(point.y)}`}</title>
 									</circle>
 								))}
 							</g>

@@ -4,10 +4,12 @@ import type { TFunction } from "i18next";
 import { useCallback, useEffect, useState } from "react";
 import type { PdfHighlights } from "@/components/viewer/pdf/hooks/use-pdf-highlights";
 import type { SuggestedHighlight } from "@/components/viewer/pdf/types";
-import { commands, events } from "@/lib/core/bindings";
+import { commands, type JobSnapshot } from "@/lib/core/bindings";
 import { errorText } from "@/lib/core/error";
 import { callApiResult } from "@/lib/core/ipc";
+import { waitForTerminal } from "@/lib/core/job-store";
 import { notifyError } from "@/lib/core/notify";
+import { matchesVault, sameRelPaperPath } from "@/lib/core/path";
 import { normalizeHighlightColor } from "@/lib/pdf/highlight/palette";
 
 /** Smart-highlight job submission, result application, and subscription lifetime. */
@@ -77,40 +79,49 @@ export function usePdfSmartHighlights({
 		[createHighlights],
 	);
 
-	const [jevJobId, setJevJobId] = useState<string | null>(null);
-	const smartHighlightBusy = jevJobId != null;
+	const [pending, setPending] = useState<JobSnapshot | null>(null);
+	const smartHighlightBusy = pending != null;
 
 	useEffect(() => {
-		if (!jevJobId) return;
-		let active = true;
-		const unlistenPromise = events.jobChanged.listen((event) => {
-			if (!active) return;
-			const job = event.payload.job;
-			if (job.id !== jevJobId || job.kind !== "jevSmartHighlights") return;
-			if (job.state === "succeeded") {
-				const result = (
-					job.params as {
-						result?: { highlights?: SuggestedHighlight[] };
-					} | null
-				)?.result;
-				const highlights = result?.highlights ?? [];
-				applyJevHighlights(highlights);
-				setJevJobId(null);
-			} else if (job.state === "failed" || job.state === "cancelled") {
-				const raw = job.error?.trim();
-				const message =
-					raw === "jevNoReadableText"
-						? t("pdf.jevNoReadableText")
-						: raw || t("pdf.smartHighlightFailed");
-				notifyError(message);
-				setJevJobId(null);
-			}
-		});
-		return () => {
-			active = false;
-			void unlistenPromise.then((dispose) => dispose());
-		};
-	}, [jevJobId, applyJevHighlights, t]);
+		if (!pending) return;
+		if (
+			!matchesVault(vaultPath, pending.vaultId, pending.vaultPath) ||
+			!sameRelPaperPath(paperRelPath, pending.paperPath)
+		) {
+			setPending(null);
+			return;
+		}
+		const controller = new AbortController();
+		void waitForTerminal(pending, controller.signal)
+			.then((job) => {
+				if (controller.signal.aborted) return;
+				if (job.state === "succeeded") {
+					const result = (
+						job.params as {
+							result?: { highlights?: SuggestedHighlight[] };
+						} | null
+					)?.result;
+					const highlights = result?.highlights ?? [];
+					applyJevHighlights(highlights);
+					setPending(null);
+				} else {
+					const raw = job.error?.trim();
+					const message =
+						raw === "jevNoReadableText"
+							? t("pdf.jevNoReadableText")
+							: raw || t("pdf.smartHighlightFailed");
+					notifyError(message);
+					setPending(null);
+				}
+			})
+			.catch((error) => {
+				if (!controller.signal.aborted) {
+					notifyError(errorText(error));
+					setPending(null);
+				}
+			});
+		return () => controller.abort();
+	}, [pending, vaultPath, paperRelPath, applyJevHighlights, t]);
 
 	const handleSmartHighlight = useCallback(async () => {
 		if (!vaultPath || !paperRelPath) return;
@@ -121,7 +132,7 @@ export function usePdfSmartHighlights({
 					path: paperRelPath,
 				}),
 			);
-			setJevJobId(snapshot.id);
+			setPending(snapshot);
 		} catch (err) {
 			notifyError(errorText(err));
 		}

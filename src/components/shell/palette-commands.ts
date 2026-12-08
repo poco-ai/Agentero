@@ -19,6 +19,7 @@ import {
 	closeSettingsWindow,
 	openSettingsWindow,
 } from "@/lib/shell/settings-window";
+import { openOrActivateSidebarTarget } from "@/lib/shell/sidebar-tabs";
 import { layout, toggleSidebar, uiStore } from "@/lib/shell/ui-store";
 import { toggleChat } from "@/lib/shell/ui-window-actions";
 import {
@@ -132,6 +133,19 @@ export const paletteCommands: AppCommand[] = [
 		run: () => {
 			pinActiveSelection();
 			presentAgentComposer();
+		},
+	},
+	{
+		id: "terminal.open",
+		titleKey: "commands.terminalOpen",
+		categoryKey: "commands.catView",
+		keywords: ["shell", "console", "command", "pty"],
+		when: hasVault,
+		run: () => {
+			void openOrActivateSidebarTarget({
+				kind: "terminal",
+				cwd: getVaultPath() ?? null,
+			});
 		},
 	},
 	{

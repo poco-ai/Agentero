@@ -111,6 +111,58 @@ pub fn bridge_config_dir() -> PathBuf {
     agentero_config_dir().join("bridge")
 }
 
+/// Device-local UI layout storage directory: `$XDG_DATA_HOME/agentero/layout`.
+/// Kept outside user Vaults so Git / iCloud syncs stay free of UI geometry churn.
+pub fn layout_dir() -> PathBuf {
+    agentero_data_dir().join("layout")
+}
+
+/// Global chrome & panel geometry preferences: `…/agentero/layout/chrome.json`.
+pub fn chrome_layout_path() -> PathBuf {
+    layout_dir().join("chrome.json")
+}
+
+/// Per-vault workspace layout snapshots: `…/agentero/layout/workspaces`.
+pub fn workspace_layouts_dir() -> PathBuf {
+    layout_dir().join("workspaces")
+}
+
+/// Normalize a vault path into a canonical key for device-local layout lookup.
+/// Normalizes backslashes to forward slashes and strips trailing separators
+/// (preserving `"/"` for root).
+pub fn normalize_vault_layout_key(vault_path: &str) -> String {
+    let trimmed = vault_path.trim().replace('\\', "/");
+    let stripped = trimmed.trim_end_matches('/');
+    let key = if stripped.is_empty() && trimmed.starts_with('/') {
+        "/".to_string()
+    } else {
+        stripped.to_string()
+    };
+    #[cfg(windows)]
+    {
+        return key.to_ascii_lowercase();
+    }
+    #[cfg(not(windows))]
+    {
+        key
+    }
+}
+
+/// Deterministic filename stem (24-char SHA-256 hex prefix) for a vault's
+/// device-local workspace layout snapshot.
+pub fn workspace_layout_stem(vault_path: &str) -> String {
+    use sha2::{Digest, Sha256};
+    let key = normalize_vault_layout_key(vault_path);
+    let digest = Sha256::digest(key.as_bytes());
+    let encoded = hex::encode(digest);
+    encoded[..24].to_string()
+}
+
+/// Per-vault workspace snapshot file: `…/agentero/layout/workspaces/<hash>.json`.
+pub fn workspace_layout_path(vault_path: &str) -> PathBuf {
+    workspace_layouts_dir().join(format!("{}.json", workspace_layout_stem(vault_path)))
+}
+
 /// Private working directory for a spawned ACP agent when no Vault is known
 /// (initialize probe, warm before a Vault opens, history listing).
 ///
@@ -311,5 +363,44 @@ mod tests {
         let p = feeds_db_path();
         assert_eq!(p.file_name().and_then(|s| s.to_str()), Some("feeds.sqlite"));
         assert_eq!(p.parent(), Some(agentero_data_dir().as_path()));
+    }
+
+    #[test]
+    fn layout_paths_under_data_dir() {
+        let dir = layout_dir();
+        assert_eq!(dir.parent(), Some(agentero_data_dir().as_path()));
+        assert_eq!(dir.file_name().and_then(|s| s.to_str()), Some("layout"));
+        assert_eq!(chrome_layout_path(), dir.join("chrome.json"));
+        assert_eq!(workspace_layouts_dir(), dir.join("workspaces"));
+    }
+
+    #[test]
+    fn workspace_layout_key_normalizes_separators_and_trailing_slashes() {
+        let expected = if cfg!(windows) {
+            "/users/alice/vault"
+        } else {
+            "/Users/alice/Vault"
+        };
+        assert_eq!(normalize_vault_layout_key("/Users/alice/Vault/"), expected);
+        assert_eq!(
+            normalize_vault_layout_key("  /Users/alice/Vault/// "),
+            expected
+        );
+        assert_eq!(normalize_vault_layout_key(r"\Users\alice\Vault\"), expected);
+        assert_eq!(normalize_vault_layout_key("/"), "/");
+        assert_eq!(
+            workspace_layout_stem("/Users/alice/Vault"),
+            workspace_layout_stem("/Users/alice/Vault/")
+        );
+        #[cfg(windows)]
+        assert_eq!(
+            workspace_layout_stem(r"C:\Users\Alice\Vault\"),
+            workspace_layout_stem("c:/users/alice/vault")
+        );
+        assert_ne!(
+            workspace_layout_stem("/Users/alice/VaultA"),
+            workspace_layout_stem("/Users/alice/VaultB")
+        );
+        assert_eq!(workspace_layout_stem("/Users/alice/Vault").len(), 24);
     }
 }

@@ -566,10 +566,41 @@ fn is_terminal_state(state: JobState) -> bool {
     )
 }
 
-fn release_running_slot(inner: &mut JobCenterInner, kind: JobKind) {
-    if let Some(n) = inner.running_by_kind.get_mut(&kind) {
-        *n = n.saturating_sub(1);
+// All terminal transitions release ownership under the scheduler lock.
+// Only an explicit cancel signals the runner. A renderer report is already final.
+fn settle_locked(inner: &mut JobCenterInner, id: &JobId, state: JobState) -> Option<JobSnapshot> {
+    debug_assert!(is_terminal_state(state));
+    let job = inner.jobs.get_mut(id)?;
+    if is_terminal_state(job.state) {
+        return None;
     }
+    let previous = job.state;
+    job.state = state;
+    let snapshot = job.snapshot();
+    if previous == JobState::Running {
+        if let Some(count) = inner.running_by_kind.get_mut(&job.kind) {
+            *count = count.saturating_sub(1);
+        }
+    } else {
+        inner.lanes.remove(id);
+    }
+    inner.cancel_tokens.remove(id);
+    inner.renderer_owners.remove(id);
+    inner.active_keys.retain(|_, active| active != id);
+    Some(snapshot)
+}
+
+fn cancel_locked(inner: &mut JobCenterInner, id: &JobId) -> Option<JobSnapshot> {
+    let job = inner.jobs.get_mut(id)?;
+    if is_terminal_state(job.state) {
+        return None;
+    }
+    job.progress = None;
+    job.phase = Some("cancelled".into());
+    if let Some(token) = inner.cancel_tokens.get(id) {
+        token.cancel();
+    }
+    settle_locked(inner, id, JobState::Cancelled)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1275,41 +1306,27 @@ impl JobCenter {
 
     pub async fn cancel(&self, job_id: &str) -> bool {
         let mut inner = self.inner.lock().await;
-        let id = JobId(job_id.to_string());
-        let Some(job) = inner.jobs.get_mut(&id) else {
-            return false;
-        };
-        match job.state {
-            JobState::Queued => {
-                job.state = JobState::Cancelled;
-                job.progress = None;
-                job.phase = Some("cancelled".into());
-                inner.lanes.remove(&id);
-                release_active_key(&mut inner, &id);
-                true
-            }
-            JobState::Running => {
-                job.state = JobState::Cancelled;
-                job.progress = None;
-                job.phase = Some("cancelled".into());
-                let kind = job.kind;
-                release_running_slot(&mut inner, kind);
-                // Signal the executing runner through the job's own token and
-                // drop the registry entry in the same step: cancel state dies
-                // with the job instead of leaking into a global flag set.
-                // `run_started` indexes the token by task id
-                // (`is_task_cancelled`) for the ParseBody liteparse worker and
-                // other cooperative pollers; the layout renderer executor
-                // aborts on the `job:changed(cancelled)` event emitted by the
-                // caller.
-                if let Some(token) = inner.cancel_tokens.remove(&id) {
-                    token.cancel();
-                }
-                release_active_key(&mut inner, &id);
-                true
-            }
-            _ => false,
-        }
+        cancel_locked(&mut inner, &JobId(job_id.to_owned())).is_some()
+    }
+
+    async fn cancel_matching(
+        &self,
+        vault: &Path,
+        matches: impl Fn(&Job) -> bool,
+    ) -> Vec<JobSnapshot> {
+        let vault = canonicalize_best_effort(vault);
+        let mut inner = self.inner.lock().await;
+        let ids: Vec<_> = inner
+            .jobs
+            .iter()
+            .filter(|(_, job)| {
+                job.vault_path == vault && !is_terminal_state(job.state) && matches(job)
+            })
+            .map(|(id, _)| id.clone())
+            .collect();
+        ids.iter()
+            .filter_map(|id| cancel_locked(&mut inner, id))
+            .collect()
     }
 
     /// Cancel every queued/running job for one paper (or for papers nested
@@ -1317,32 +1334,13 @@ impl JobCenter {
     /// Returns the snapshots of the cancelled jobs so callers can emit
     /// `job:changed` and drain freed slots.
     pub async fn cancel_for_paper(&self, vault: &Path, rel: &str) -> Vec<JobSnapshot> {
-        let vault = canonicalize_best_effort(vault);
         let prefix = format!("{rel}/");
-        let ids: Vec<JobId> = {
-            let inner = self.inner.lock().await;
-            inner
-                .jobs
-                .iter()
-                .filter(|(_, job)| {
-                    job.vault_path == vault
-                        && job
-                            .paper_path
-                            .as_deref()
-                            .is_some_and(|p| p == rel || p.starts_with(prefix.as_str()))
-                })
-                .map(|(id, _)| id.clone())
-                .collect()
-        };
-        let mut cancelled = Vec::new();
-        for id in ids {
-            if self.cancel(&id.0).await {
-                if let Some(snapshot) = self.snapshot(&id.0).await {
-                    cancelled.push(snapshot);
-                }
-            }
-        }
-        cancelled
+        self.cancel_matching(vault, |job| {
+            job.paper_path
+                .as_deref()
+                .is_some_and(|p| p == rel || p.starts_with(&prefix))
+        })
+        .await
     }
 
     /// Cancel every queued/running job for one vault, e.g. when the app
@@ -1350,28 +1348,7 @@ impl JobCenter {
     /// Returns the snapshots of the cancelled jobs so callers can emit
     /// `job:changed` and drain freed slots.
     pub async fn cancel_for_vault(&self, vault: &Path) -> Vec<JobSnapshot> {
-        let vault = canonicalize_best_effort(vault);
-        let ids: Vec<JobId> = {
-            let inner = self.inner.lock().await;
-            inner
-                .jobs
-                .iter()
-                .filter(|(_, job)| {
-                    job.vault_path == vault
-                        && matches!(job.state, JobState::Queued | JobState::Running)
-                })
-                .map(|(id, _)| id.clone())
-                .collect()
-        };
-        let mut cancelled = Vec::new();
-        for id in ids {
-            if self.cancel(&id.0).await {
-                if let Some(snapshot) = self.snapshot(&id.0).await {
-                    cancelled.push(snapshot);
-                }
-            }
-        }
-        cancelled
+        self.cancel_matching(vault, |_| true).await
     }
 
     /// Returns true if there is an active (Queued or Running) job of `kind`
@@ -1426,11 +1403,9 @@ impl JobCenter {
             DepsReadiness::Pending => StartOutcome::Waiting,
             DepsReadiness::Unreachable => {
                 let job = inner.jobs.get_mut(&id).expect("job exists");
-                job.state = JobState::Skipped;
                 job.phase = Some("dependency failed".into());
-                let snapshot = job.snapshot();
-                inner.lanes.remove(&id);
-                release_active_key(&mut inner, &id);
+                let snapshot =
+                    settle_locked(&mut inner, &id, JobState::Skipped).expect("queued job");
                 StartOutcome::Skipped(snapshot)
             }
             DepsReadiness::Ready => {
@@ -1714,29 +1689,14 @@ impl JobCenter {
         let mut inner = self.inner.lock().await;
         let id = JobId(job_id.to_string());
         let job = inner.jobs.get_mut(&id)?;
-        // Already settled (e.g. cancelled mid-run or renderer job_report set the
-        // terminal state): keep it so a runner's late finish() cannot overwrite
-        // it, don't double-free the slot, and return None so the terminal
-        // snapshot (already emitted at the real transition) isn't emitted twice.
-        if matches!(
-            job.state,
-            JobState::Succeeded | JobState::Failed | JobState::Cancelled | JobState::Skipped
-        ) {
+        // A late runner must not overwrite cancellation or a renderer report.
+        if is_terminal_state(job.state) {
             return None;
         }
-        let was_running = job.state == JobState::Running;
-        let kind = job.kind;
-        job.state = state;
         job.progress = progress;
         job.phase = phase.map(str::to_string);
         job.error = error;
-        let snapshot = job.snapshot();
-        release_active_key(&mut inner, &id);
-        inner.cancel_tokens.remove(&id);
-        if was_running {
-            release_running_slot(&mut inner, kind);
-        }
-        Some(snapshot)
+        settle_locked(&mut inner, &id, state)
     }
 
     /// Apply a progress or terminal-state report from the renderer executor.
@@ -1756,39 +1716,26 @@ impl JobCenter {
     ) -> Option<JobSnapshot> {
         let mut inner = self.inner.lock().await;
         let id = JobId(job_id.to_string());
-        let (snapshot, terminal_kind) = {
-            let job = inner.jobs.get_mut(&id)?;
-            if job.state != JobState::Running {
-                return None;
-            }
-            if let Some(p) = progress {
-                job.progress = Some(p);
-            }
-            if let Some(phase) = phase {
-                job.phase = Some(phase);
-            }
-            if let Some(error) = error {
-                job.error = Some(error);
-            }
-            let terminal_kind = match state {
-                Some(next) if is_terminal_state(next) => {
-                    job.state = next;
-                    Some(job.kind)
-                }
-                Some(next) => {
-                    job.state = next;
-                    None
-                }
-                None => None,
-            };
-            (job.snapshot(), terminal_kind)
-        };
-        if let Some(kind) = terminal_kind {
-            release_active_key(&mut inner, &id);
-            inner.cancel_tokens.remove(&id);
-            release_running_slot(&mut inner, kind);
+        let job = inner.jobs.get_mut(&id)?;
+        if job.state != JobState::Running {
+            return None;
         }
-        Some(snapshot)
+        if progress.is_some() {
+            job.progress = progress;
+        }
+        if phase.is_some() {
+            job.phase = phase;
+        }
+        if error.is_some() {
+            job.error = error;
+        }
+        if let Some(next) = state {
+            if is_terminal_state(next) {
+                return settle_locked(&mut inner, &id, next);
+            }
+            job.state = next;
+        }
+        Some(job.snapshot())
     }
 
     async fn wait_for_terminal(
@@ -2130,11 +2077,6 @@ impl Drop for TaskCancelRegistration {
             tokens.remove(&self.task_id);
         }
     }
-}
-
-fn release_active_key(inner: &mut JobCenterInner, job_id: &JobId) {
-    inner.renderer_owners.remove(job_id);
-    inner.active_keys.retain(|_, id| id != job_id);
 }
 
 #[cfg(test)]

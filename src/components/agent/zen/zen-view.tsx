@@ -368,7 +368,7 @@ export function ZenView({ active }: { active: boolean }) {
 				<div className="px-1.5 pt-2 pb-2">
 					<button
 						type="button"
-						className="flex w-full min-w-0 items-center justify-center gap-2 rounded-lg bg-foreground/5 py-2.5 pe-2 ps-2 text-foreground text-sm outline-none transition-[background-color,transform] duration-150 ease-out hover:bg-foreground/10 focus-visible:ring-1 focus-visible:ring-ring active:scale-[0.985] motion-reduce:transform-none"
+						className="flex w-full min-w-0 items-center justify-center gap-2 rounded-lg bg-foreground/5 py-2.5 pe-2 ps-2 text-foreground text-sm outline-none transition-[background-color] duration-150 ease-out hover:bg-foreground/10 focus-visible:ring-1 focus-visible:ring-ring"
 						onClick={() => newSlotFor(activeGroup)}
 					>
 						<Plus className="size-4 shrink-0" aria-hidden />

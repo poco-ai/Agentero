@@ -624,11 +624,21 @@ export const MarkdownEditor = memo(function MarkdownEditor({
 			},
 			hasPendingSource,
 			flushSource: saveNow,
+			draft: serialize,
+			discard: () => {
+				const saved = savedRef.current;
+				if (applyExternalMarkdown(saved)) replaceSource(saved);
+				if (saveConflict) onResolveSaveConflict?.(tabId, "keep", saved);
+			},
 			save: () => saveNow(),
 			isDirty: () => dirtyRef.current,
 		});
 	}, [
 		canToggleSource,
+		applyExternalMarkdown,
+		replaceSource,
+		saveConflict,
+		onResolveSaveConflict,
 		hasPendingSource,
 		saveNow,
 		tabId,

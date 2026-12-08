@@ -11,6 +11,7 @@ import {
 import { isPaperDirectory, paperDirFromPath } from "@/lib/paper/detect";
 import { canonicalPaperPdfPath, findLocalPdfPath } from "@/lib/paper/media";
 import { notesPathForPaper } from "@/lib/paper/paths";
+import { isResearchTablePath } from "@/lib/research-table/model";
 import { fuzzyScore } from "@/lib/shell/commands/match";
 import { readVaultBytes, readVaultFile } from "@/lib/vault/fs";
 import { joinVaultPath } from "@/lib/vault/path";
@@ -38,7 +39,10 @@ export type SidebarFileTarget = {
 	vaultRelPath: string;
 } & (
 	| { kind: "pdf"; pane: "translation"; sourceViewId: string }
-	| { kind: "pdf" | "notes" | "html" | "image" | "text"; pane?: undefined }
+	| {
+			kind: "pdf" | "notes" | "html" | "image" | "text" | "research-table";
+			pane?: undefined;
+	  }
 );
 
 /**
@@ -97,6 +101,8 @@ export function sidebarFileTarget(
 	if (isHtmlPath(vaultRelPath)) return { kind: "html", vaultRelPath };
 	if (isMarkdownPath(vaultRelPath)) return { kind: "notes", vaultRelPath };
 	if (isImagePath(vaultRelPath)) return { kind: "image", vaultRelPath };
+	if (isResearchTablePath(vaultRelPath))
+		return { kind: "research-table", vaultRelPath };
 	if (isTextOpenable(vaultRelPath)) return { kind: "text", vaultRelPath };
 	return null;
 }
@@ -424,6 +430,7 @@ export async function readSidebarFile(
 			return { imageBytes: await readVaultBytes(path) };
 		}
 		case "text":
+		case "research-table":
 			return { text: await readVaultFile(path) };
 		case "pdf": {
 			const bytes = await readVaultBytes(path);

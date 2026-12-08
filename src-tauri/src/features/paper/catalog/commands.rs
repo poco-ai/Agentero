@@ -14,9 +14,9 @@ use crate::features::paper::catalog::{probe_paper_caps, CapsCache};
 use crate::features::pdf::marks::activity as reading_activity;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
-use tauri::State;
+use tauri::{AppHandle, Emitter, Manager, State};
 
-use super::service;
+use super::{properties, service};
 
 #[derive(Debug, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
@@ -169,10 +169,12 @@ pub struct PaperSetIsReadArgs {
 /// Update catalog `is_read` after paper-reader workflow completes (or reset).
 #[tauri::command]
 #[specta::specta]
-pub async fn paper_set_is_read(args: PaperSetIsReadArgs) -> ApiResult<PaperRecord> {
+pub async fn paper_set_is_read(app: AppHandle, args: PaperSetIsReadArgs) -> ApiResult<PaperRecord> {
     run_blocking(move || {
         let vault = try_vault!(&args.vault_path);
-        service::set_is_read(&vault, &args.path, args.is_read)
+        let result = service::set_is_read(&vault, &args.path, args.is_read);
+        emit_catalog_changed(&app, &args.vault_path, CatalogChangeKind::Papers, None);
+        result
     })
     .await
 }
@@ -190,15 +192,25 @@ pub struct PaperUpdateMetaArgs {
 /// empty strings clear). Marks the row `meta_source = "manual"`.
 #[tauri::command]
 #[specta::specta]
-pub async fn paper_update_meta(args: PaperUpdateMetaArgs) -> ApiResult<PaperRecord> {
+pub async fn paper_update_meta(
+    window: tauri::WebviewWindow,
+    args: PaperUpdateMetaArgs,
+) -> ApiResult<PaperRecord> {
     run_blocking(move || {
         let vault = try_vault!(&args.vault_path);
-        match service::normalize_paper_path(&args.path)
+        let result = match service::normalize_paper_path(&args.path)
             .and_then(|path| papers::update_meta(&vault, &path, &args.patch))
         {
             Ok(row) => ApiResult::ok(row),
             Err(e) => map_err(e),
-        }
+        };
+        emit_catalog_changed(
+            window.app_handle(),
+            &args.vault_path,
+            CatalogChangeKind::Papers,
+            result.ok.then(|| window.label()),
+        );
+        result
     })
     .await
 }
@@ -322,10 +334,20 @@ pub struct PaperSetTagsArgs {
 /// Replace catalog tags for a paper (syncs metadata.json projection).
 #[tauri::command]
 #[specta::specta]
-pub async fn paper_set_tags(args: PaperSetTagsArgs) -> ApiResult<PaperRecord> {
+pub async fn paper_set_tags(
+    window: tauri::WebviewWindow,
+    args: PaperSetTagsArgs,
+) -> ApiResult<PaperRecord> {
     run_blocking(move || {
         let vault = try_vault!(&args.vault_path);
-        service::set_tags(&vault, &args.path, &args.tags)
+        let result = service::set_tags(&vault, &args.path, &args.tags);
+        emit_catalog_changed(
+            window.app_handle(),
+            &args.vault_path,
+            CatalogChangeKind::Papers,
+            result.ok.then(|| window.label()),
+        );
+        result
     })
     .await
 }
@@ -659,6 +681,66 @@ pub async fn paper_repath(args: PaperRepathArgs) -> ApiResult<PaperRepathResult>
     .await
 }
 
+#[derive(Clone, Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub enum CatalogChangeKind {
+    Properties,
+    Papers,
+    PropertiesAndPapers,
+    Sync,
+}
+
+#[derive(Clone, Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct CatalogChangedPayload {
+    vault_id: String,
+    kind: CatalogChangeKind,
+    source_window: Option<String>,
+}
+
+pub(crate) fn emit_catalog_changed(
+    app: &AppHandle,
+    vault_id: &str,
+    kind: CatalogChangeKind,
+    source_window: Option<&str>,
+) {
+    let _ = app.emit(
+        "catalog:changed",
+        CatalogChangedPayload {
+            vault_id: vault_id.to_owned(),
+            kind,
+            source_window: source_window.map(str::to_owned),
+        },
+    );
+}
+
+// Property writes can commit SQLite before a sidecar or cleanup fails. After
+// attempting the mutation, invalidate other windows even on a partial error.
+async fn mutate_properties<T: Serialize + Send + 'static>(
+    window: tauri::WebviewWindow,
+    vault_path: String,
+    kind: CatalogChangeKind,
+    mutate: impl FnOnce(&Path) -> Result<T, AppError> + Send + 'static,
+) -> ApiResult<T> {
+    run_blocking(move || {
+        let vault = try_vault!(&vault_path);
+        let result = mutate(&vault);
+        // Successful property commands patch the caller's local store.
+        // A partial failure needs an authoritative reread there too.
+        emit_catalog_changed(
+            window.app_handle(),
+            &vault_path,
+            kind,
+            result.is_ok().then(|| window.label()),
+        );
+        match result {
+            Ok(value) => ApiResult::ok(value),
+            Err(error) => map_err(error),
+        }
+    })
+    .await
+}
+
 // Custom Properties Commands
 
 #[derive(Debug, Deserialize, specta::Type)]
@@ -671,10 +753,10 @@ pub struct CatalogListPropertiesArgs {
 #[specta::specta]
 pub async fn catalog_list_properties(
     args: CatalogListPropertiesArgs,
-) -> ApiResult<Vec<crate::features::paper::catalog::properties::CustomProperty>> {
+) -> ApiResult<Vec<properties::CustomProperty>> {
     run_blocking(move || {
         let vault = try_vault!(&args.vault_path);
-        match crate::features::paper::catalog::properties::list_properties(&vault) {
+        match properties::list_properties(&vault) {
             Ok(v) => ApiResult::ok(v),
             Err(e) => map_err(e),
         }
@@ -691,26 +773,28 @@ pub struct CatalogCreatePropertyArgs {
     #[serde(default)]
     pub property_type: Option<String>,
     #[serde(default)]
-    pub options: Vec<crate::features::paper::catalog::properties::PropertyOption>,
+    pub options: Vec<properties::PropertyOption>,
 }
 
 #[tauri::command]
 #[specta::specta]
 pub async fn catalog_create_property(
+    window: tauri::WebviewWindow,
     args: CatalogCreatePropertyArgs,
-) -> ApiResult<crate::features::paper::catalog::properties::CustomProperty> {
-    run_blocking(move || {
-        let vault = try_vault!(&args.vault_path);
-        match crate::features::paper::catalog::properties::create_property(
-            &vault,
-            &args.name,
-            args.property_type.as_deref().unwrap_or("select"),
-            args.options,
-        ) {
-            Ok(v) => ApiResult::ok(v),
-            Err(e) => map_err(e),
-        }
-    })
+) -> ApiResult<properties::CustomProperty> {
+    mutate_properties(
+        window,
+        args.vault_path,
+        CatalogChangeKind::Properties,
+        move |vault| {
+            properties::create_property(
+                vault,
+                &args.name,
+                args.property_type.as_deref().unwrap_or("select"),
+                args.options,
+            )
+        },
+    )
     .await
 }
 
@@ -718,21 +802,21 @@ pub async fn catalog_create_property(
 #[serde(rename_all = "camelCase")]
 pub struct CatalogUpdatePropertyArgs {
     pub vault_path: String,
-    pub property: crate::features::paper::catalog::properties::CustomProperty,
+    pub property: properties::CustomProperty,
 }
 
 #[tauri::command]
 #[specta::specta]
 pub async fn catalog_update_property(
+    window: tauri::WebviewWindow,
     args: CatalogUpdatePropertyArgs,
-) -> ApiResult<crate::features::paper::catalog::properties::CustomProperty> {
-    run_blocking(move || {
-        let vault = try_vault!(&args.vault_path);
-        match crate::features::paper::catalog::properties::update_property(&vault, &args.property) {
-            Ok(v) => ApiResult::ok(v),
-            Err(e) => map_err(e),
-        }
-    })
+) -> ApiResult<properties::CustomProperty> {
+    mutate_properties(
+        window,
+        args.vault_path,
+        CatalogChangeKind::PropertiesAndPapers,
+        move |vault| properties::update_property(vault, &args.property),
+    )
     .await
 }
 
@@ -745,17 +829,16 @@ pub struct CatalogDeletePropertyArgs {
 
 #[tauri::command]
 #[specta::specta]
-pub async fn catalog_delete_property(args: CatalogDeletePropertyArgs) -> ApiResult<()> {
-    run_blocking(move || {
-        let vault = try_vault!(&args.vault_path);
-        match crate::features::paper::catalog::properties::delete_property(
-            &vault,
-            &args.property_id,
-        ) {
-            Ok(()) => ApiResult::ok(()),
-            Err(e) => map_err(e),
-        }
-    })
+pub async fn catalog_delete_property(
+    window: tauri::WebviewWindow,
+    args: CatalogDeletePropertyArgs,
+) -> ApiResult<()> {
+    mutate_properties(
+        window,
+        args.vault_path,
+        CatalogChangeKind::PropertiesAndPapers,
+        move |vault| properties::delete_property(vault, &args.property_id),
+    )
     .await
 }
 
@@ -772,20 +855,22 @@ pub struct CatalogSetPaperPropertyArgs {
 #[tauri::command]
 #[specta::specta]
 pub async fn catalog_set_paper_property(
+    window: tauri::WebviewWindow,
     args: CatalogSetPaperPropertyArgs,
 ) -> ApiResult<PaperRecord> {
-    run_blocking(move || {
-        let vault = try_vault!(&args.vault_path);
-        match crate::features::paper::catalog::properties::set_paper_property(
-            &vault,
-            &args.paper_path,
-            &args.property_id,
-            args.option_id.as_deref(),
-        ) {
-            Ok(v) => ApiResult::ok(v),
-            Err(e) => map_err(e),
-        }
-    })
+    mutate_properties(
+        window,
+        args.vault_path,
+        CatalogChangeKind::Papers,
+        move |vault| {
+            properties::set_paper_property(
+                vault,
+                &args.paper_path,
+                &args.property_id,
+                args.option_id.as_deref(),
+            )
+        },
+    )
     .await
 }
 
@@ -802,31 +887,31 @@ pub struct CatalogCreateOptionAndSetArgs {
 #[derive(Debug, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct CatalogCreateOptionAndSetResult {
-    pub property: crate::features::paper::catalog::properties::CustomProperty,
+    pub property: properties::CustomProperty,
     pub paper: PaperRecord,
 }
 
 #[tauri::command]
 #[specta::specta]
 pub async fn catalog_create_option_and_set(
+    window: tauri::WebviewWindow,
     args: CatalogCreateOptionAndSetArgs,
 ) -> ApiResult<CatalogCreateOptionAndSetResult> {
-    run_blocking(move || {
-        let vault = try_vault!(&args.vault_path);
-        match crate::features::paper::catalog::properties::create_option_and_set(
-            &vault,
-            &args.paper_path,
-            &args.property_id,
-            &args.option_name,
-            args.option_color.as_deref(),
-        ) {
-            Ok((prop, paper)) => ApiResult::ok(CatalogCreateOptionAndSetResult {
-                property: prop,
-                paper,
-            }),
-            Err(e) => map_err(e),
-        }
-    })
+    mutate_properties(
+        window,
+        args.vault_path,
+        CatalogChangeKind::PropertiesAndPapers,
+        move |vault| {
+            properties::create_option_and_set(
+                vault,
+                &args.paper_path,
+                &args.property_id,
+                &args.option_name,
+                args.option_color.as_deref(),
+            )
+            .map(|(property, paper)| CatalogCreateOptionAndSetResult { property, paper })
+        },
+    )
     .await
 }
 
@@ -841,18 +926,14 @@ pub struct CatalogDeletePropertyOptionArgs {
 #[tauri::command]
 #[specta::specta]
 pub async fn catalog_delete_property_option(
+    window: tauri::WebviewWindow,
     args: CatalogDeletePropertyOptionArgs,
-) -> ApiResult<crate::features::paper::catalog::properties::CustomProperty> {
-    run_blocking(move || {
-        let vault = try_vault!(&args.vault_path);
-        match crate::features::paper::catalog::properties::delete_property_option(
-            &vault,
-            &args.property_id,
-            &args.option_id,
-        ) {
-            Ok(v) => ApiResult::ok(v),
-            Err(e) => map_err(e),
-        }
-    })
+) -> ApiResult<properties::CustomProperty> {
+    mutate_properties(
+        window,
+        args.vault_path,
+        CatalogChangeKind::PropertiesAndPapers,
+        move |vault| properties::delete_property_option(vault, &args.property_id, &args.option_id),
+    )
     .await
 }

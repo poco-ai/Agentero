@@ -27,7 +27,6 @@ import {
 	isWritingPathSegment,
 	listWritingProjectFiles,
 	sameWritingDirectory,
-	type WritingCompiler,
 	type WritingManifest,
 	writeWritingManifest,
 	writingLibraryRelative,
@@ -48,7 +47,6 @@ export async function createWritingProject(
 	name: string,
 	template: WritingTemplateId = "blank",
 	parent = joinVaultPath(vaultPath, "thesis"),
-	compiler?: WritingCompiler,
 ): Promise<CreateWritingProjectResult> {
 	const trimmed = name.trim();
 	const collection = writingLibraryRelative(vaultPath, parent);
@@ -66,7 +64,7 @@ export async function createWritingProject(
 		projectId: crypto.randomUUID(),
 		name: trimmed,
 		mainFile,
-		compiler: compiler ?? (isWritingCompiler(inferred) ? inferred : "xelatex"),
+		compiler: isWritingCompiler(inferred) ? inferred : "xelatex",
 	};
 	let created = false;
 	try {

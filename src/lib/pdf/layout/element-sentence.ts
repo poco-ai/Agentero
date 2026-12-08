@@ -442,6 +442,28 @@ export function mergeSentenceItems<T extends SentenceItem>(
 	return [...byId.values()];
 }
 
+/** Keep cross-page sentence chains even when hit-testing just one page. */
+export function indexSentenceMembers(items: readonly SentenceItem[]) {
+	const chains = new Map<string, ElementSentenceMember[]>();
+	for (const item of items) {
+		item.sentences?.forEach((pair, sentenceIndex) => {
+			const quote = pair.quote.replace(/\s+/g, " ").trim();
+			if (!quote) return;
+			const key = chainKey(pair.quote, pair.translated);
+			const member = {
+				itemId: item.id,
+				pageIndex: item.pageIndex,
+				sentenceIndex,
+				quote,
+			};
+			const chain = chains.get(key);
+			if (chain) chain.push(member);
+			else chains.set(key, [member]);
+		});
+	}
+	return chains;
+}
+
 /**
  * Sentence under a point in one text element.
  * `glyphs` maps an item id to per-sentence boxes. A missing entry means the
@@ -451,6 +473,7 @@ export function mergeSentenceItems<T extends SentenceItem>(
  * a `[data-sentence]` node.
  */
 export function elementSentenceAtPoint(options: {
+	chains?: ReadonlyMap<string, ElementSentenceMember[]>;
 	items: readonly SentenceItem[];
 	glyphs: ReadonlyMap<string, readonly (readonly SentenceFractionRect[])[]>;
 	regionId: string;
@@ -531,21 +554,10 @@ export function elementSentenceAtPoint(options: {
 	if (!sentence?.quote.trim()) return { status: "element" };
 
 	const key = chainKey(sentence.quote, sentence.translated);
-	const members: ElementSentenceMember[] = [];
-	for (const entry of options.items) {
-		entry.sentences?.forEach((pair, index) => {
-			if (chainKey(pair.quote, pair.translated) !== key) return;
-			const quote = pair.quote.replace(/\s+/g, " ").trim();
-			if (!quote) return;
-			members.push({
-				itemId: entry.id,
-				pageIndex: entry.pageIndex,
-				sentenceIndex: index,
-				quote,
-			});
-		});
-	}
-	if (members.length === 0) return { status: "element" };
+	const members = (options.chains ?? indexSentenceMembers(options.items)).get(
+		key,
+	);
+	if (!members?.length) return { status: "element" };
 	const quote = sentence.quote.replace(/\s+/g, " ").trim();
 	return {
 		status: "sentence",

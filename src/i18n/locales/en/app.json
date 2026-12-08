@@ -10,7 +10,7 @@
 		"remoteArxiv": "Remote arXiv"
 	},
 	"sidebarTabs": {
-		"newTab": "New right sidebar tab",
+		"newTab": "New tab",
 		"newAgent": "Agent session",
 		"currentNotes": "Current paper notes",
 		"openFile": "Workspace tree",
@@ -27,7 +27,8 @@
 		"hideFileTree": "Hide file tree",
 		"resizeFileTree": "Resize file tree",
 		"noOpenableFiles": "No openable files in this vault.",
-		"retry": "Retry"
+		"retry": "Retry",
+		"terminal": "Terminal"
 	},
 	"sidebarBrowser": {
 		"title": "Browser",
@@ -123,6 +124,7 @@
 		"vaultRefresh": "Refresh file tree",
 		"vaultReveal": "Reveal in Finder",
 		"vaultTerminal": "Open in Terminal",
+		"terminalOpen": "New terminal",
 		"vaultCollapseTreeCurrent": "Collapse selected folder",
 		"vaultCollapseTreeDefault": "Collapse tree (keep papers/ expanded)",
 		"viewToggleSidebar": "Toggle sidebar",
@@ -178,6 +180,11 @@
 		"notesPlaceholder": "Write notes for this paper…"
 	},
 	"diskConflict": {
+		"discard": "Discard draft",
+		"confirmDiscard": "Discard unsaved changes to “{{name}}” and restore the last saved text? This cannot be undone. Writes already sent may still complete. Retry closing or switching afterwards.",
+		"leaveBlocked": "Could not finish saving. Your document is still open. Check the file and try again.",
+		"remoteUncertain": "The remote write may still finish. Your document is open. Verify the remote file before retrying.",
+		"localCopy": "Save a local copy",
 		"title": "“{{name}}” changed on disk — kept your unsaved edits",
 		"reload": "Load disk version",
 		"keepDraft": "Keep draft",
@@ -191,10 +198,11 @@
 		"close": "Close {{title}}",
 		"showHtml": "Show HTML version",
 		"showPdf": "Show PDF version",
-		"paperNote": "Note · {{name}}",
 		"noteSwitcher": "Switch note",
 		"noteMain": "Main note",
 		"newNote": "New note",
+		"renameNote": "Rename",
+		"renameNoteAria": "Rename note {{name}}",
 		"openTexPdf": "Open PDF",
 		"texCompiling": "Compiling…",
 		"contextCopyPath": "Copy path",
@@ -412,6 +420,16 @@
 		"connector": "Saving Connector attachment",
 		"connectorComplete": "Connector attachment ready",
 		"connectorFailed": "Failed to save Connector attachment"
+	},
+	"notifications": {
+		"done": "Completed",
+		"failed": "Failed",
+		"failedWith": "Failed: {{error}}",
+		"connectorTitle": "Connector attachment",
+		"libraryIoTitle": "Library import/export",
+		"agentDoneTitle": "Agent finished",
+		"agentFailedTitle": "Agent run failed",
+		"agentAttentionTitle": "Agent needs your input"
 	},
 	"reminders": {
 		"dismiss": "Don't remind me again",

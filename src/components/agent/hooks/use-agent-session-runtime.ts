@@ -16,6 +16,7 @@ import type {
 	AgentPanelRefs,
 	AgentPanelT,
 } from "@/components/agent/hooks/use-agent-panel-context";
+import i18n from "@/i18n";
 import {
 	type AgentEffortChoice,
 	type AgentModeChoice,
@@ -93,6 +94,7 @@ import {
 	writePdfAskThread,
 } from "@/lib/pdf/ask";
 import { nextLineId, nextPartId } from "@/lib/pdf-visual/ids";
+import { notifySystem } from "@/lib/system/notifications";
 import { playCue } from "@/lib/ui/sound";
 
 export type UseAgentSessionRuntimeOptions = {
@@ -263,32 +265,40 @@ async function subscribeAgentRuntimeListeners(): Promise<void> {
 				if (ev.size <= 0) return;
 				for (const listener of agentRuntimeListeners.values()) {
 					if (ev.sessionId === "warm") {
-						listener.setUsage({ used: ev.used, size: ev.size });
+						listener.setUsage((prev) =>
+							prev?.used === ev.used && prev.size === ev.size
+								? prev
+								: { used: ev.used, size: ev.size },
+						);
 						continue;
 					}
-					listener.setUsageBySession((prev) => ({
-						...prev,
-						[ev.sessionId]: { used: ev.used, size: ev.size },
-					}));
 					const session = listener.sessionStore
 						.getState()
 						.sessions.find((s) => s.id === ev.sessionId);
-					if (session) {
-						const durableId = session.providerSessionId?.trim() || session.id;
-						const metaKey = sessionMetaKey(session.agentId, durableId);
+					if (!session) continue;
+					listener.setUsageBySession((prev) => {
+						const current = prev[ev.sessionId];
+						if (current?.used === ev.used && current.size === ev.size)
+							return prev;
+						return {
+							...prev,
+							[ev.sessionId]: { used: ev.used, size: ev.size },
+						};
+					});
+					const durableId = session.providerSessionId?.trim() || session.id;
+					const metaKey = sessionMetaKey(session.agentId, durableId);
+					sessionMetaStore
+						.getState()
+						.recordContextUsage(metaKey, ev.used, ev.size, ev.cost);
+					if (durableId !== session.id) {
 						sessionMetaStore
 							.getState()
-							.recordContextUsage(metaKey, ev.used, ev.size, ev.cost);
-						if (durableId !== session.id) {
-							sessionMetaStore
-								.getState()
-								.recordContextUsage(
-									sessionMetaKey(session.agentId, session.id),
-									ev.used,
-									ev.size,
-									ev.cost,
-								);
-						}
+							.recordContextUsage(
+								sessionMetaKey(session.agentId, session.id),
+								ev.used,
+								ev.size,
+								ev.cost,
+							);
 					}
 				}
 			}),
@@ -881,6 +891,11 @@ export function useAgentSessionRuntime({
 				return;
 			}
 			playCue("done");
+			void notifySystem({
+				title: i18n.t("app:notifications.agentDoneTitle"),
+				body: completed?.title,
+				key: `agent:${ev.sessionId}:done`,
+			});
 			thinkParsersRef.current.delete(ev.sessionId);
 			updateSessionLinesOrdered(ev.sessionId, (prev) => {
 				const next = [...prev];
@@ -1009,6 +1024,11 @@ export function useAgentSessionRuntime({
 		(sessionId: string, error: string) => {
 			if (!isChatOwnedSession(sessionId)) return;
 			playCue("error");
+			void notifySystem({
+				title: i18n.t("app:notifications.agentFailedTitle"),
+				body: error,
+				key: `agent:${sessionId}:failed`,
+			});
 			clearPhase(sessionId);
 			pendingPaperRefBySessionRef.current.delete(sessionId);
 			const failedLine: ChatLine = errorChatLine(error);

@@ -1,0 +1,63 @@
+/**
+ * Typed IPC for the embedded terminal.
+ *
+ * PTY output crosses the boundary as base64 because Tauri's typed command
+ * envelope is JSON; 16 KiB chunks keep the decode cost negligible while the
+ * Rust side's bounded queue provides the real backpressure.
+ */
+
+import type {
+	TerminalChunk,
+	TerminalSpawnArgs,
+	TerminalSpawnResult,
+} from "@/lib/core/bindings";
+import { commands } from "@/lib/core/bindings";
+import { callApi } from "@/lib/core/ipc";
+
+const DESKTOP_ONLY = "The terminal requires the desktop app.";
+
+export function spawnTerminal(
+	args: TerminalSpawnArgs,
+): Promise<TerminalSpawnResult> {
+	return callApi(() => commands.terminalSpawn(args), {
+		desktopOnly: DESKTOP_ONLY,
+	});
+}
+
+export function readTerminal(id: string): Promise<TerminalChunk> {
+	return callApi(() => commands.terminalRead(id), {
+		desktopOnly: DESKTOP_ONLY,
+	});
+}
+
+export function writeTerminal(id: string, data: string): Promise<null> {
+	return callApi(() => commands.terminalWrite(id, data), {
+		desktopOnly: DESKTOP_ONLY,
+	});
+}
+
+export function resizeTerminal(
+	id: string,
+	cols: number,
+	rows: number,
+): Promise<null> {
+	return callApi(() => commands.terminalResize(id, cols, rows), {
+		desktopOnly: DESKTOP_ONLY,
+	});
+}
+
+export function killTerminal(id: string): Promise<null> {
+	return callApi(() => commands.terminalKill(id), {
+		desktopOnly: DESKTOP_ONLY,
+	});
+}
+
+/** Decode one base64 chunk into the bytes xterm's UTF-8 parser expects. */
+export function decodeTerminalData(data: string): Uint8Array {
+	const binary = atob(data);
+	const bytes = new Uint8Array(binary.length);
+	for (let index = 0; index < binary.length; index += 1) {
+		bytes[index] = binary.charCodeAt(index);
+	}
+	return bytes;
+}

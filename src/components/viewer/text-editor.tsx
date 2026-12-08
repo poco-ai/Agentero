@@ -8,7 +8,18 @@ import {
 import { EditorView, keymap } from "@codemirror/view";
 import { basicSetup } from "codemirror";
 import { useTheme } from "next-themes";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+	type Dispatch,
+	type RefObject,
+	type SetStateAction,
+	useCallback,
+	useEffect,
+	useId,
+	useMemo,
+	useRef,
+	useState,
+} from "react";
+import { usePanelRef } from "react-resizable-panels";
 import { yCollab, yUndoManagerKeymap } from "y-codemirror.next";
 import type { Awareness } from "y-protocols/awareness";
 import type { Text as YText } from "yjs";
@@ -21,6 +32,7 @@ import {
 } from "@/components/ui/resizable";
 import { useTextEditorFontSize } from "@/components/viewer/hooks/use-text-editor-font-size";
 import { TexCitationPicker } from "@/components/viewer/tex-citation-picker";
+import type { TextEditorFontSize } from "@/components/viewer/text-editor-font-size";
 import { textLanguageExtensions } from "@/components/viewer/text-editor-language";
 import {
 	type EditorDiagnostic,
@@ -39,14 +51,13 @@ import {
 	useTextEditorSelection,
 } from "@/components/viewer/use-text-editor-selection";
 import {
-	readTexReviewWidth,
 	TEX_REVIEW_MAX_PX,
 	TEX_REVIEW_MIN_PX,
 	TexReviewPanel,
-	writeTexReviewWidth,
 } from "@/components/writing/tex-review-panel";
 import { useWritingSelectionGroup } from "@/components/writing/writing-selection-group";
 import { dirnameOf, normalizePath } from "@/lib/core/path";
+import { getChromeLayout, setTexReviewWidthPx } from "@/lib/layout";
 import {
 	addTexComment,
 	commentFileKey,
@@ -94,6 +105,7 @@ import {
 	texLiveApplyUpdate,
 	texLiveSetDocument,
 } from "@/lib/tex-live/session";
+import { createAutosave, type SaveTarget } from "@/lib/workspace/autosave";
 import { dockHandle } from "@/lib/workspace/dock-registry";
 import { getTabs } from "@/lib/workspace/store";
 import { isCanonicalView, legacyPaneKindFromId } from "@/lib/workspace/tabs";
@@ -128,12 +140,9 @@ interface TextEditorProps {
 	seed: string;
 	path: string;
 	reloadKey: number;
-	onPersist: (
-		path: string,
-		content: string,
-		lastSaved: string,
-	) => Promise<boolean>;
-	onDirtyChange: (dirty: boolean) => void;
+	onReload?: (content: string) => void;
+	onPersist: SaveTarget["onPersist"];
+	onDirtyChange: SaveTarget["onDirtyChange"];
 	/** Manual save (⌘S) after the flush landed — TeX compiles here. */
 	onManualSave?: (path: string) => void;
 	/** Whether the owning tab is the active panel — gates the selection toolbar. */
@@ -144,8 +153,6 @@ interface TextEditorProps {
 	hideLintFooter?: boolean;
 	className?: string;
 }
-
-const AUTOSAVE_DELAY_MS = 800;
 
 /**
  * Plain-text / code editor (CodeMirror 6) for the `text` fallback mode.
@@ -161,6 +168,7 @@ export function TextEditor({
 	seed,
 	path,
 	reloadKey,
+	onReload,
 	onPersist,
 	onDirtyChange,
 	onManualSave,
@@ -207,13 +215,28 @@ export function TextEditor({
 	const sharedText = shared?.text;
 	const sharedAwareness = shared?.awareness;
 	const accessCompartment = useRef(new Compartment());
-	const lastSavedRef = useRef(seed);
-	// PERF: pending edits are kept as the CodeMirror `Text` doc (a persistent
-	// structure shared with the editor, zero-copy) — the string is
-	// materialized once inside the debounced flush, not per keystroke.
-	const pendingContentRef = useRef<Text | null>(null);
-	const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-	const dirtyRef = useRef(false);
+	const instanceId = useId();
+	const writerId = panelId ?? instanceId;
+	const saveTarget = useRef({
+		path,
+		writerId,
+		onPersist,
+		onReload,
+		onDirtyChange,
+	});
+	saveTarget.current = { path, writerId, onPersist, onReload, onDirtyChange };
+	const [autosave] = useState(() =>
+		createAutosave<Text>(
+			seed,
+			() => saveTarget.current,
+			(doc) => doc.toString(),
+			(path) => notifyTexProjectFilesChanged([path]),
+		),
+	);
+	const flush = useCallback(
+		() => sharedRef.current?.flush() ?? autosave.flush(),
+		[autosave],
+	);
 	// rtex replays full-buffer `set_document` on reload instead of diff edits.
 	const texLiveReloadRef = useRef(false);
 
@@ -229,54 +252,12 @@ export function TextEditor({
 	const fontSizeRef = useRef(fontSize);
 	fontSizeRef.current = fontSize;
 
-	// Keep callbacks stable across parent re-renders (doc-view passes inline
-	// arrows for `onDirtyChange`).
-	const onDirtyChangeRef = useRef(onDirtyChange);
-	onDirtyChangeRef.current = onDirtyChange;
-
-	// True when disk is current after the flush (nothing pending, or the save
-	// landed); false when the save was refused (conflict guard / write error).
-	const flush = useCallback(async (): Promise<boolean> => {
-		if (sharedRef.current) return sharedRef.current.flush();
-		const doc = pendingContentRef.current;
-		if (doc == null) return true;
-		pendingContentRef.current = null;
-		const content = doc.toString();
-		const ok = await onPersist(path, content, lastSavedRef.current);
-		if (ok) {
-			lastSavedRef.current = content;
-			dirtyRef.current = false;
-			onDirtyChangeRef.current(false);
-			notifyTexProjectFilesChanged([path]);
-		}
-		return ok;
-	}, [onPersist, path]);
-
-	const schedulePersist = useCallback(
-		(doc: Text) => {
-			pendingContentRef.current = doc;
-			if (debounceRef.current) clearTimeout(debounceRef.current);
-			debounceRef.current = setTimeout(() => {
-				debounceRef.current = null;
-				void flush();
-			}, AUTOSAVE_DELAY_MS);
-		},
-		[flush],
-	);
-
-	// The update listener is registered once at mount; route it through a ref
-	// so a path change (rename) keeps saving to the current file.
-	const schedulePersistRef = useRef(schedulePersist);
-	schedulePersistRef.current = schedulePersist;
-
 	// Manual save (⌘S / Ctrl+S) rides the CodeMirror keymap (only when the
 	// editor is focused, same as its other bindings): flush immediately,
 	// skipping the debounce, then fire the hook — the TeX path compiles there.
 	// A clean buffer still fires it (explicit rebuild, Overleaf-style); a
 	// refused save (conflict guard) does not — compiling the disk copy would
 	// mislead. Routed through refs since the keymap registers once at mount.
-	const flushRef = useRef(flush);
-	flushRef.current = flush;
 	const onManualSaveRef = useRef(onManualSave);
 	onManualSaveRef.current = onManualSave;
 	const manualSaveKeymap = useMemo(
@@ -302,14 +283,14 @@ export function TextEditor({
 				key: "Mod-s",
 				preventDefault: true,
 				run: () => {
-					void flushRef.current().then((ok) => {
+					void flush().then((ok) => {
 						if (ok) onManualSaveRef.current?.(pathRef.current);
 					});
 					return true;
 				},
 			},
 		],
-		[],
+		[flush],
 	);
 
 	// Selection → floating Quick chat / Add to chat toolbar (same chrome the
@@ -386,7 +367,16 @@ export function TextEditor({
 
 	// Expose the flush to lib actions: the compile button builds disk bytes,
 	// so it must first land this editor's debounced autosave.
-	useEffect(() => registerTextEditorFlusher(path, flush), [path, flush]);
+	useEffect(
+		() =>
+			registerTextEditorFlusher(
+				path,
+				flush,
+				writerId,
+				sharedText ? undefined : autosave,
+			),
+		[path, flush, writerId, sharedText, autosave],
+	);
 
 	// Filled after mount. The update listener (registered once) publishes
 	// through it; the effect below owns the binding.
@@ -479,10 +469,6 @@ export function TextEditor({
 				if (!update.docChanged) return;
 				if (isTexPath(pathRef.current) || /\.bib$/i.test(pathRef.current))
 					invalidateTexProjectIndex();
-				if (!sharedRef.current && !dirtyRef.current) {
-					dirtyRef.current = true;
-					onDirtyChangeRef.current(true);
-				}
 				if (isTexPath(pathRef.current) && !texLiveReloadRef.current) {
 					texLiveApplyUpdate(pathRef.current, view, update);
 				}
@@ -527,7 +513,8 @@ export function TextEditor({
 						}
 					}
 				}
-				if (!sharedRef.current) schedulePersistRef.current(update.state.doc);
+				if (!sharedRef.current && !texLiveReloadRef.current)
+					autosave.edit(update.state.doc);
 			}),
 		];
 		const view = new EditorView({
@@ -546,6 +533,7 @@ export function TextEditor({
 		// (`manualSaveKeymap` / `selection.selectionListener` /
 		// `handleDiagnostics` are stable — never re-mount the editor).
 	}, [
+		autosave,
 		manualSaveKeymap,
 		selection.selectionListener,
 		handleDiagnostics,
@@ -716,39 +704,29 @@ export function TextEditor({
 		});
 	}, [language]);
 
-	// The seed is authoritative: after our own save it equals what we wrote
-	// (idempotent), after an external change it is the new disk snapshot.
 	useEffect(() => {
-		lastSavedRef.current = seed;
-	}, [seed]);
+		autosave.adoptSeed(seed);
+	}, [autosave, seed]);
 
-	// Flush pending autosave on unmount (tab close / LRU eviction).
-	useEffect(() => {
-		return () => {
-			if (debounceRef.current) {
-				clearTimeout(debounceRef.current);
-				debounceRef.current = null;
-			}
-			if (pendingContentRef.current) {
-				void flush();
-			}
-		};
-	}, [flush]);
+	// Flush on close / LRU eviction. A rename keeps the buffer and updates its target.
+	useEffect(
+		() => () => {
+			void autosave.flush();
+		},
+		[autosave],
+	);
 
+	const lastReloadKey = useRef(reloadKey);
 	// A `reloadKey` bump means the file was reloaded from disk (external
 	// change the user accepted). Drop any pending autosave from the superseded
 	// session — its flush would pass the conflict check (disk === lastSaved)
 	// and overwrite the reloaded content — and swap the document in place.
 	useEffect(() => {
-		if (reloadKey === 0 || sharedRef.current) return; // mount: document was seeded directly
-		if (debounceRef.current) {
-			clearTimeout(debounceRef.current);
-			debounceRef.current = null;
-		}
-		pendingContentRef.current = null;
+		if (reloadKey === lastReloadKey.current || sharedRef.current) return;
+		lastReloadKey.current = reloadKey;
 		const view = viewRef.current;
 		const next = seedRef.current;
-		lastSavedRef.current = next;
+		autosave.reload(next);
 		if (view && view.state.doc.toString() !== next) {
 			texLiveReloadRef.current = true;
 			try {
@@ -760,9 +738,7 @@ export function TextEditor({
 			}
 		}
 		texLiveSetDocument(path, next);
-		dirtyRef.current = false;
-		onDirtyChangeRef.current(false);
-	}, [reloadKey, path]);
+	}, [autosave, reloadKey, path]);
 
 	useEffect(() => {
 		if (!isCommentableTexPath(path)) return;
@@ -839,118 +815,26 @@ export function TextEditor({
 			) : null}
 			{/* The chip anchors to the editor viewport, so the lint footer and
 			panel edges never affect its position. */}
-			<div className="flex min-h-0 w-full flex-1 overflow-hidden">
-				<ResizableGroup
-					orientation="horizontal"
-					className="h-full min-h-0 w-full"
-				>
-					<ResizablePanel
-						id="tex-source"
-						minSize={160}
-						className="min-h-0 min-w-0"
-					>
-						<div className="relative h-full min-h-0 min-w-0 overflow-hidden">
-							<TextEditorToolbar
-								fontSize={fontSize}
-								onFontSizeChange={setFontSize}
-								texTools={
-									isTexPath(path)
-										? { onCitation: () => setCitationOpen(true) }
-										: null
-								}
-								review={
-									isCommentableTexPath(path)
-										? {
-												open: reviewOpen,
-												count: openCommentCount,
-												onToggle: () => setReviewOpen((open) => !open),
-											}
-										: null
-								}
-							/>
-							<div ref={hostRef} className="h-full w-full overflow-hidden" />
-						</div>
-					</ResizablePanel>
-					{reviewOpen && isCommentableTexPath(path) ? (
-						<ResizableHandle />
-					) : null}
-					{reviewOpen && isCommentableTexPath(path) ? (
-						<ResizablePanel
-							id="tex-review"
-							defaultSize={readTexReviewWidth()}
-							minSize={TEX_REVIEW_MIN_PX}
-							maxSize={TEX_REVIEW_MAX_PX}
-							groupResizeBehavior="preserve-pixel-size"
-							className="min-h-0 min-w-0"
-							onResize={(size) => writeTexReviewWidth(size.inPixels)}
-						>
-							<TexReviewPanel
-								threads={fileThreads}
-								draft={draft}
-								activeId={activeCommentId}
-								showResolved={showResolved}
-								onShowResolved={setShowResolved}
-								onSubmitDraft={(body) => {
-									if (!draft) return;
-									const view = viewRef.current;
-									if (!view) return;
-									const thread = addTexComment(
-										fileKey,
-										view.state.doc.toString(),
-										draft.from,
-										draft.to,
-										body,
-									);
-									setDraft(null);
-									if (thread) setActiveCommentId(thread.id);
-								}}
-								onCancelDraft={() => {
-									setDraft(null);
-									if (fileThreads.length === 0) setReviewOpen(false);
-								}}
-								onReply={replyTexComment}
-								onEdit={editTexComment}
-								onDelete={(threadId, messageId) => {
-									const root = fileThreads.find(
-										(thread) => thread.id === threadId,
-									)?.messages[0]?.id;
-									deleteTexComment(threadId, messageId);
-									if (root === messageId) setActiveCommentId(null);
-								}}
-								onResolve={(threadId, resolved) => {
-									resolveTexComment(threadId, resolved);
-									if (resolved && activeCommentId === threadId) {
-										setActiveCommentId(null);
-									}
-								}}
-								onSelect={revealComment}
-								onAddToChat={(thread) => {
-									const doc = viewRef.current?.state.doc.toString() ?? null;
-									const quote = commentChatQuote(thread, doc);
-									if (!quote) return;
-									addSelectionToChat({
-										text: quote.text,
-										sourcePath: path,
-										origin: "markdown",
-										surface: "text",
-										lineFrom: quote.lineFrom,
-										lineTo: quote.lineTo,
-										context: {
-											status:
-												quote.before.trim() || quote.after.trim()
-													? "available"
-													: "unavailable",
-											before: quote.before,
-											after: quote.after,
-										},
-										comment: commentChatRecord(thread),
-									});
-								}}
-							/>
-						</ResizablePanel>
-					) : null}
-				</ResizableGroup>
-			</div>
+			<TexEditorResizableSplit
+				path={path}
+				fontSize={fontSize}
+				setFontSize={setFontSize}
+				setCitationOpen={setCitationOpen}
+				reviewOpen={reviewOpen}
+				setReviewOpen={setReviewOpen}
+				openCommentCount={openCommentCount}
+				hostRef={hostRef}
+				fileThreads={fileThreads}
+				draft={draft}
+				activeCommentId={activeCommentId}
+				showResolved={showResolved}
+				setShowResolved={setShowResolved}
+				fileKey={fileKey}
+				viewRef={viewRef}
+				setDraft={setDraft}
+				setActiveCommentId={setActiveCommentId}
+				revealComment={revealComment}
+			/>
 			{hasLintSources && !hideLintFooter ? (
 				<TextEditorLintFooter
 					path={path}
@@ -958,6 +842,196 @@ export function TextEditor({
 					onJump={jumpToDiagnostic}
 				/>
 			) : null}
+		</div>
+	);
+}
+
+function TexEditorResizableSplit({
+	path,
+	fontSize,
+	setFontSize,
+	setCitationOpen,
+	reviewOpen,
+	setReviewOpen,
+	openCommentCount,
+	hostRef,
+	fileThreads,
+	draft,
+	activeCommentId,
+	showResolved,
+	setShowResolved,
+	fileKey,
+	viewRef,
+	setDraft,
+	setActiveCommentId,
+	revealComment,
+}: {
+	path: string;
+	fontSize: TextEditorFontSize;
+	setFontSize: (size: TextEditorFontSize) => void;
+	setCitationOpen: (open: boolean) => void;
+	reviewOpen: boolean;
+	setReviewOpen: Dispatch<SetStateAction<boolean>>;
+	openCommentCount: number;
+	hostRef: RefObject<HTMLDivElement | null>;
+	fileThreads: readonly TexComment[];
+	draft: { from: number; to: number; quote: string } | null;
+	activeCommentId: string | null;
+	showResolved: boolean;
+	setShowResolved: (shown: boolean) => void;
+	fileKey: string;
+	viewRef: RefObject<EditorView | null>;
+	setDraft: (next: { from: number; to: number; quote: string } | null) => void;
+	setActiveCommentId: (id: string | null) => void;
+	revealComment: (thread: TexComment) => void;
+}) {
+	const groupRef = useRef<HTMLDivElement>(null);
+	const reviewPanelRef = usePanelRef();
+	const initialReviewWidth = useRef(getChromeLayout().panels.texReviewWidthPx);
+	if (!reviewOpen) {
+		initialReviewWidth.current = getChromeLayout().panels.texReviewWidthPx;
+	}
+
+	const handleLayoutChanged = (
+		layout: Record<string, number>,
+		meta: { isUserInteraction: boolean },
+	) => {
+		if (!meta.isUserInteraction) return;
+		const pct = layout["tex-review"];
+		const groupEl = groupRef.current;
+		let px: number | undefined;
+		if (typeof pct === "number" && Number.isFinite(pct) && groupEl) {
+			const separators =
+				groupEl.querySelectorAll<HTMLElement>("[data-separator]");
+			let sepWidth = 0;
+			for (const sep of separators) {
+				sepWidth += sep.getBoundingClientRect().width || sep.offsetWidth || 0;
+			}
+			const available =
+				(groupEl.getBoundingClientRect().width || groupEl.clientWidth) -
+				sepWidth;
+			if (available > 0) px = Math.round((pct / 100) * available);
+		}
+		if (px === undefined) {
+			px = reviewPanelRef.current?.getSize().inPixels;
+		}
+		if (px !== undefined && Number.isFinite(px) && px >= TEX_REVIEW_MIN_PX) {
+			setTexReviewWidthPx(px);
+		}
+	};
+
+	return (
+		<div className="flex min-h-0 w-full flex-1 overflow-hidden">
+			<ResizableGroup
+				elementRef={groupRef}
+				orientation="horizontal"
+				className="h-full min-h-0 w-full"
+				onLayoutChanged={handleLayoutChanged}
+			>
+				<ResizablePanel
+					id="tex-source"
+					minSize={160}
+					className="min-h-0 min-w-0"
+				>
+					<div className="relative h-full min-h-0 min-w-0 overflow-hidden">
+						<TextEditorToolbar
+							fontSize={fontSize}
+							onFontSizeChange={setFontSize}
+							texTools={
+								isTexPath(path)
+									? { onCitation: () => setCitationOpen(true) }
+									: null
+							}
+							review={
+								isCommentableTexPath(path)
+									? {
+											open: reviewOpen,
+											count: openCommentCount,
+											onToggle: () => setReviewOpen((open) => !open),
+										}
+									: null
+							}
+						/>
+						<div ref={hostRef} className="h-full w-full overflow-hidden" />
+					</div>
+				</ResizablePanel>
+				{reviewOpen && isCommentableTexPath(path) ? <ResizableHandle /> : null}
+				{reviewOpen && isCommentableTexPath(path) ? (
+					<ResizablePanel
+						id="tex-review"
+						panelRef={reviewPanelRef}
+						defaultSize={initialReviewWidth.current}
+						minSize={TEX_REVIEW_MIN_PX}
+						maxSize={TEX_REVIEW_MAX_PX}
+						groupResizeBehavior="preserve-pixel-size"
+						className="min-h-0 min-w-0"
+					>
+						<TexReviewPanel
+							threads={fileThreads}
+							draft={draft}
+							activeId={activeCommentId}
+							showResolved={showResolved}
+							onShowResolved={setShowResolved}
+							onSubmitDraft={(body) => {
+								if (!draft) return;
+								const view = viewRef.current;
+								if (!view) return;
+								const thread = addTexComment(
+									fileKey,
+									view.state.doc.toString(),
+									draft.from,
+									draft.to,
+									body,
+								);
+								setDraft(null);
+								if (thread) setActiveCommentId(thread.id);
+							}}
+							onCancelDraft={() => {
+								setDraft(null);
+								if (fileThreads.length === 0) setReviewOpen(false);
+							}}
+							onReply={replyTexComment}
+							onEdit={editTexComment}
+							onDelete={(threadId, messageId) => {
+								const root = fileThreads.find(
+									(thread) => thread.id === threadId,
+								)?.messages[0]?.id;
+								deleteTexComment(threadId, messageId);
+								if (root === messageId) setActiveCommentId(null);
+							}}
+							onResolve={(threadId, resolved) => {
+								resolveTexComment(threadId, resolved);
+								if (resolved && activeCommentId === threadId) {
+									setActiveCommentId(null);
+								}
+							}}
+							onSelect={revealComment}
+							onAddToChat={(thread) => {
+								const doc = viewRef.current?.state.doc.toString() ?? null;
+								const quote = commentChatQuote(thread, doc);
+								if (!quote) return;
+								addSelectionToChat({
+									text: quote.text,
+									sourcePath: path,
+									origin: "markdown",
+									surface: "text",
+									lineFrom: quote.lineFrom,
+									lineTo: quote.lineTo,
+									context: {
+										status:
+											quote.before.trim() || quote.after.trim()
+												? "available"
+												: "unavailable",
+										before: quote.before,
+										after: quote.after,
+									},
+									comment: commentChatRecord(thread),
+								});
+							}}
+						/>
+					</ResizablePanel>
+				) : null}
+			</ResizableGroup>
 		</div>
 	);
 }

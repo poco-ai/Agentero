@@ -1,0 +1,6 @@
+{
+	"title": "发现新论文",
+	"collapsible": true,
+	"defaultOpen": false,
+	"pages": ["subscriptions", "ccf-deadlines", "new-citations"]
+}

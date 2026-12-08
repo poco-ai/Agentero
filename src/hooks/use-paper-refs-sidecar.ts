@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { useTauriEvent } from "@/hooks/use-tauri-event";
-import { events } from "@/lib/core/bindings";
+import { subscribeLiveJobs } from "@/lib/core/job-store";
+import { matchesVault } from "@/lib/core/path";
 import { type CiteSidecar, loadPaperRefsReadOnly } from "@/lib/paper/refs";
 
 const normPaperPath = (p: string | null | undefined) =>
@@ -25,17 +25,22 @@ export function usePaperRefsSidecar(
 
 	// Reload when this paper's ParseRefs backfill settles (event-driven,
 	// replacing the old blocking list→parse fallback).
-	useTauriEvent(events.jobChanged, ({ job }) => {
-		if (job.kind !== "parseRefs") return;
-		if (normPaperPath(job.paperPath) !== normPaperPath(paperPath)) return;
-		if (
-			job.state === "succeeded" ||
-			job.state === "failed" ||
-			job.state === "cancelled"
-		) {
-			reloadRef.current?.();
-		}
-	});
+	useEffect(() => {
+		if (!vaultPath || !paperPath) return;
+		return subscribeLiveJobs((job) => {
+			if (!matchesVault(vaultPath, job.vaultId, job.vaultPath)) return;
+			if (job.kind !== "parseRefs") return;
+			if (normPaperPath(job.paperPath) !== normPaperPath(paperPath)) return;
+			if (
+				job.state === "succeeded" ||
+				job.state === "failed" ||
+				job.state === "cancelled" ||
+				job.state === "skipped"
+			) {
+				reloadRef.current?.();
+			}
+		});
+	}, [vaultPath, paperPath]);
 
 	useEffect(() => {
 		setSidecar(null);

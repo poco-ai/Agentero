@@ -74,7 +74,9 @@ export function SidebarBrowserPanel({
 	const [page, setPage] = useState<SidebarBrowserState | null>(null);
 	const [error, setError] = useState<string>();
 	const [invalidAddress, setInvalidAddress] = useState(false);
-	const railOpen = useUiStore((state) => state.rightSidebarOpen);
+	const railOpen = useUiStore(
+		(state) => state.rightSidebarOpen || state.rightRailSlidingOut,
+	);
 	const modalOpen = useAnyModalOverlayOpen();
 	const modalOpenRef = useRef(modalOpen);
 	const scheduleRef = useRef<(() => void) | null>(null);
@@ -151,6 +153,7 @@ export function SidebarBrowserPanel({
 		const visibleBounds = () =>
 			document.visibilityState !== "hidden" &&
 			!document.body.classList.contains(DOCKVIEW_DRAGGING_CLASS) &&
+			!document.body.classList.contains("agentero-rail-dragging") &&
 			!obscured()
 				? boundsFor(element)
 				: null;

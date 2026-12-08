@@ -1,5 +1,5 @@
 ---
-version: 5
+version: 6
 ---
 
 # AGENTS.md
@@ -29,11 +29,12 @@ papers/<id>/
   empty `attachments/` folders.
 
 - `notes/` — free-form concept notes (`[[wikilinks]]`, embeds, Mermaid, callouts).
-- `data/` — datasets and artifacts synced from a remote server; keep them out of `papers/`.
-- `experiments/` — remote experiment board mirror written by the desktop host.
-  One folder per task (`experiments/<id>/`): `task.json` (record), `events.jsonl`
-  (append-only event tail), `RUN.md` (run report), and artifacts. Treat these as
-  host-owned output: read and cite them, do not hand-edit or delete rows.
+- `experiments/` — unified Lab & Data workspace. Each campaign lives in
+  `experiments/<campaign>/`: `campaign.json` (goal, metric, machines, budget),
+  `results.table.json` (auto-synced structured table), `STUDY.md` (ELN study
+  notes), and `runs/<run-id>/` (`run.json`, `metrics.jsonl`, `RUN.md`).
+  Standalone tables and datasets may also live under `data/` (`*.table.json`).
+  Keep heavy model checkpoints and large datasets on remote compute machines.
 - `thesis/` — LaTeX manuscript workspace (`thesis/<project>/main.tex`).
 - `.agents/` — vault-local skills (`skills/<id>/SKILL.md`).
 

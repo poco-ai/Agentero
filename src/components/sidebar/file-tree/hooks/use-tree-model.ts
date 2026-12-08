@@ -3,7 +3,11 @@
  * highlighted row, and the flattened row list consumed by the virtualizer.
  */
 import { useCallback, useMemo } from "react";
-import { EXPERIMENTS_VIRTUAL_PATH } from "@/lib/experiments/path";
+import {
+	campaignIdFromVirtualPath,
+	EXPERIMENTS_ROOT_DIR,
+	EXPERIMENTS_VIRTUAL_PATH,
+} from "@/lib/experiments/path";
 import {
 	isPaperDirectory,
 	isPapersRoot,
@@ -172,6 +176,14 @@ export function resolveTreeHighlightPath(
 				vaultRootFace(vaultPath, node.path) === "experiments",
 		);
 		if (experimentsRoot) return experimentsRoot.path;
+	}
+	const activeCampaignId = campaignIdFromVirtualPath(selectedPath);
+	if (activeCampaignId && vaultPath) {
+		const cleanVault = vaultPath.replace(/\\/g, "/").replace(/\/+$/, "");
+		const campaignDir = byPathKey.get(
+			pathKey(`${cleanVault}/${EXPERIMENTS_ROOT_DIR}/${activeCampaignId}`),
+		);
+		if (campaignDir) return campaignDir.path;
 	}
 	if (isVirtualTreePath(selectedPath)) return selectedPath;
 

@@ -20,6 +20,10 @@ import {
 } from "@/lib/core/tasks";
 import { mapLimit } from "@/lib/core/utils";
 import {
+	flushCommittedLibraryList,
+	noteCommittedLibraryList,
+} from "@/lib/lifecycle/refresh-wave";
+import {
 	exportLibraryToFile,
 	importLibraryFromFile,
 	refreshPaperCitations,
@@ -32,11 +36,7 @@ import {
 	currentLookupParentDir,
 	resolvedMetaPatch,
 } from "@/lib/paper/library-actions";
-import {
-	refreshLibrary,
-	scheduleLibraryRefresh,
-	setCitingScanDraft,
-} from "@/lib/paper/library-store";
+import { refreshLibrary, setCitingScanDraft } from "@/lib/paper/library-store";
 import { libraryCitingScan } from "@/lib/paper/refs";
 import { getVaultPath, refreshTree } from "@/lib/vault/store";
 
@@ -203,11 +203,11 @@ async function runCitationRefreshJob(
 		stats.failed += report.failed;
 		stats.processed = Math.min(total, i + chunk.length);
 		if (report.updated > 0) {
-			scheduleLibraryRefresh();
+			if (getVaultPath() === ctx.vaultPath) noteCommittedLibraryList();
 		}
 		await reportStats();
 	}
-	await refreshLibrary();
+	await flushCommittedLibraryList(ctx.vaultPath);
 	throwIfTaskCancelled(ctx);
 	if (stats.failed > 0) {
 		throw new Error(
@@ -260,7 +260,7 @@ async function runMetadataRefreshJob(ctx: TaskExecutorContext): Promise<void> {
 			if (Object.keys(patch).length > 0 && paper.path) {
 				await updatePaperMeta(ctx.vaultPath, paper.path, patch);
 				stats.updated++;
-				scheduleLibraryRefresh();
+				if (getVaultPath() === ctx.vaultPath) noteCommittedLibraryList();
 			} else {
 				stats.empty++;
 			}
@@ -290,7 +290,7 @@ async function runMetadataRefreshJob(ctx: TaskExecutorContext): Promise<void> {
 			);
 		}
 	}
-	await refreshLibrary();
+	await flushCommittedLibraryList(ctx.vaultPath);
 	throwIfTaskCancelled(ctx);
 	if (stats.failed > 0) {
 		throw new Error(

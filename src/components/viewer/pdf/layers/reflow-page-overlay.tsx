@@ -86,6 +86,26 @@ function samePlainTextLine(a: GlyphPlacement, b: GlyphPlacement): boolean {
 	return gap >= -1 && gap <= size * 0.5;
 }
 
+// Full-width Han ideographs share a one-em advance in the transparent
+// selection font. Keep all other glyphs individually positioned, including
+// punctuation, formulas, changes of baseline and nonuniform spacing.
+function sameTextRun(a: PlacedUnit, b: PlacedUnit): boolean {
+	return (
+		(a.font === "cjk" || a.font === "cjkBold") &&
+		a.font === b.font &&
+		!a.formula &&
+		!b.formula &&
+		a.y === b.y &&
+		a.height === b.height &&
+		a.fontSize === b.fontSize &&
+		a.width === b.width &&
+		Math.abs(a.width - a.fontSize) < 0.001 &&
+		Math.abs(a.x + a.width - b.x) < 0.001 &&
+		/^\p{Unified_Ideograph}$/u.test(a.text) &&
+		/^\p{Unified_Ideograph}$/u.test(b.text)
+	);
+}
+
 function chunkPlacements(
 	placed: readonly GlyphPlacement[],
 ): GlyphPlacement[][] {
@@ -357,15 +377,6 @@ export const ReflowPageOverlay = memo(function ReflowPageOverlay({
 											{group.runs.map((run) => {
 												const first = run[0];
 												if (!first) return null;
-												const frames = run.map((placed) =>
-													glyphFrame(
-														placed.unit,
-														layout.box.x,
-														layout.box.y,
-														sx,
-														sy,
-													),
-												);
 												const glyphStyle = (
 													frame: GlyphFrame,
 													fontSize: number,
@@ -393,24 +404,61 @@ export const ReflowPageOverlay = memo(function ReflowPageOverlay({
 												const key = `${first.unit.x}-${first.unit.y}-${first.start}`;
 												const assignment = first.assignment;
 												if (!assignment) {
-													const firstFrame = frames[0];
-													if (!firstFrame) return null;
+													const firstFrame = glyphFrame(
+														first.unit,
+														layout.box.x,
+														layout.box.y,
+														sx,
+														sy,
+													);
+													const size = first.unit.fontSize * sy;
 													if (run.length === 1) {
 														return (
 															<span
 																key={key}
 																data-highlight-id={tint?.highlightId}
-																style={glyphStyle(
-																	firstFrame,
-																	first.unit.fontSize * sy,
-																	0,
-																	0,
-																)}
+																style={glyphStyle(firstFrame, size, 0, 0)}
 															>
 																{first.unit.text}
 															</span>
 														);
 													}
+													let uniform = true;
+													for (let index = 1; index < run.length; index += 1) {
+														const previous = run[index - 1];
+														const current = run[index];
+														if (
+															!previous ||
+															!current ||
+															!sameTextRun(previous.unit, current.unit)
+														) {
+															uniform = false;
+															break;
+														}
+													}
+													if (uniform) {
+														const style = glyphStyle(firstFrame, size, 0, 0);
+														style.width = firstFrame.width * run.length;
+														style.letterSpacing = firstFrame.width - size;
+														return (
+															<span
+																key={key}
+																data-highlight-id={tint?.highlightId}
+																style={style}
+															>
+																{run.map((placed) => placed.unit.text).join("")}
+															</span>
+														);
+													}
+													const frames = run.map((placed) =>
+														glyphFrame(
+															placed.unit,
+															layout.box.x,
+															layout.box.y,
+															sx,
+															sy,
+														),
+													);
 													const left = Math.min(
 														...frames.map((frame) => frame.left),
 													);
@@ -434,7 +482,7 @@ export const ReflowPageOverlay = memo(function ReflowPageOverlay({
 																	width: Math.max(0, right - left),
 																	height: Math.max(0, bottom - top),
 																},
-																first.unit.fontSize * sy,
+																size,
 																0,
 																0,
 															)}
@@ -443,6 +491,15 @@ export const ReflowPageOverlay = memo(function ReflowPageOverlay({
 														</span>
 													);
 												}
+												const frames = run.map((placed) =>
+													glyphFrame(
+														placed.unit,
+														layout.box.x,
+														layout.box.y,
+														sx,
+														sy,
+													),
+												);
 												const left = Math.min(
 													...frames.map((frame) => frame.left),
 												);

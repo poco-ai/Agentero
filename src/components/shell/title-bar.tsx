@@ -116,6 +116,7 @@ export const TitleBar = memo(function TitleBar({
 								data-tb-sidebar
 								data-hint
 								data-hint-priority="1"
+								data-shortcut="toggleSidebar"
 								aria-label={
 									sidebarCollapsed
 										? t("titlebar.showLeftSidebar")
@@ -269,6 +270,8 @@ export const TitleBar = memo(function TitleBar({
 												data-tb-agent
 												data-hint
 												data-hint-priority="1"
+												data-shortcut="toggleChat"
+												data-shortcut-side="below"
 												aria-label={
 													rightSidebarOpen
 														? t("titlebar.hideRightSidebar")

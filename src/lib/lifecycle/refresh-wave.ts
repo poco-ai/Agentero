@@ -8,16 +8,27 @@
  * whose papers land slower than the old debounce still refreshes once.
  */
 
-import { backgroundTasksStore } from "@/lib/core/background-tasks";
+import type { CatalogChangeKind } from "@/lib/core/bindings";
+import { activeJobs, subscribeJobs } from "@/lib/core/job-store";
+import { matchesVault } from "@/lib/core/path";
 import { perfWait } from "@/lib/core/perf";
 import { isTauri } from "@/lib/core/tauri";
-import { ensurePaperRows, listPapers } from "@/lib/paper/api";
-import { libraryStore, setLibraryPapers } from "@/lib/paper/library-store";
+import {
+	invalidateCatalogRefresh,
+	refreshCatalog,
+} from "@/lib/paper/catalog-refresh";
+import { loadCustomProperties } from "@/lib/paper/custom-properties-store";
+import {
+	libraryStore,
+	refreshLibrary,
+	setLibraryPapers,
+} from "@/lib/paper/library-store";
 import type { PaperLibraryRow } from "@/lib/paper/types";
 import { normalizePathKey } from "@/lib/vault/path";
 import { isRemoteVaultHandle } from "@/lib/vault/remote/remote-vault";
 import { watchRefreshDelayMs } from "@/lib/vault/shell-activity";
 import {
+	currentVaultSession,
 	getVaultPath,
 	refreshKnownDirectories,
 	removeTreePaths,
@@ -28,10 +39,11 @@ import { notifyWikiEmbedTargets } from "@/lib/wiki/embed-refresh";
 
 const WAVE_KINDS = new Set(["import", "recognizeMetadata"]);
 
-type LibraryMode = "none" | "list" | "ensure";
-
 type Bucket = {
-	library: LibraryMode;
+	properties: boolean;
+	completed?: Array<() => void>;
+	list: boolean;
+	committed: Set<string>;
 	ensurePaths: Set<string>;
 	wikiPaths: Set<string>;
 	treePaths: Set<string>;
@@ -40,7 +52,9 @@ type Bucket = {
 
 function emptyBucket(): Bucket {
 	return {
-		library: "none",
+		properties: false,
+		list: false,
+		committed: new Set(),
 		ensurePaths: new Set(),
 		wikiPaths: new Set(),
 		treePaths: new Set(),
@@ -48,33 +62,30 @@ function emptyBucket(): Bucket {
 	};
 }
 
-function rank(mode: LibraryMode): number {
-	if (mode === "ensure") return 2;
-	if (mode === "list") return 1;
-	return 0;
-}
+type RefreshQueue = {
+	pending: Bucket;
+	running: Bucket | null;
+	timer: ReturnType<typeof setTimeout> | null;
+};
 
-function upgrade(bucket: Bucket, mode: LibraryMode): void {
-	if (rank(mode) > rank(bucket.library)) bucket.library = mode;
+function emptyQueue(): RefreshQueue {
+	return { pending: emptyBucket(), running: null, timer: null };
 }
 
 function hasWork(bucket: Bucket): boolean {
 	return (
-		bucket.library !== "none" ||
+		bucket.properties ||
+		bucket.list ||
 		bucket.wikiPaths.size > 0 ||
 		bucket.treePaths.size > 0 ||
 		bucket.treeRemove.size > 0
 	);
 }
 
-let wave = emptyBucket();
-let external = emptyBucket();
-let waveTimer: ReturnType<typeof setTimeout> | null = null;
-let externalTimer: ReturnType<typeof setTimeout> | null = null;
-let waveFlushing = false;
-let externalFlushing = false;
-const committedPrefixes = new Set<string>();
-let waveSubscribed = false;
+const wave = emptyQueue();
+const external = emptyQueue();
+let boundSession: AbortSignal | undefined;
+let releaseHold: (() => void) | undefined;
 let bumpWikiRevision: (() => void) | null = null;
 
 function norm(path: string): string {
@@ -94,6 +105,7 @@ export type ExternalLibraryReconciler = (
 	vaultPath: string,
 	previous: readonly PaperLibraryRow[],
 	next: readonly PaperLibraryRow[],
+	isCurrent: () => boolean,
 ) => Promise<void>;
 
 let externalLibraryReconciler: ExternalLibraryReconciler | null = null;
@@ -104,10 +116,17 @@ export function registerExternalLibraryReconciler(
 	externalLibraryReconciler = reconciler;
 }
 
+// Keep watcher echoes attached to the batch that wrote the path, even
+// when the next batch starts before the previous list has returned.
+function* committedPrefixes() {
+	yield* wave.pending.committed;
+	if (wave.running) yield* wave.running.committed;
+}
+
 export function isCommittedRefreshPath(path: string): boolean {
 	const key = norm(path);
 	if (!key) return false;
-	for (const prefix of committedPrefixes) {
+	for (const prefix of committedPrefixes()) {
 		if (key === prefix || key.startsWith(`${prefix}/`)) return true;
 	}
 	return false;
@@ -115,71 +134,59 @@ export function isCommittedRefreshPath(path: string): boolean {
 
 function rememberCommitted(path: string): void {
 	const key = norm(path);
-	if (key) committedPrefixes.add(key);
+	if (key) wave.pending.committed.add(key);
 }
 
 function forgetCommitted(path: string): void {
 	const key = norm(path);
 	if (!key) return;
-	for (const prefix of committedPrefixes) {
+	for (const prefix of committedPrefixes()) {
 		if (prefix === key || prefix.startsWith(`${key}/`)) {
-			committedPrefixes.delete(prefix);
+			wave.pending.committed.delete(prefix);
+			wave.running?.committed.delete(prefix);
 		}
 	}
 }
 
 function waveActive(): boolean {
-	return backgroundTasksStore.getState().tasks.some((task) => {
-		return (
-			WAVE_KINDS.has(task.kind) &&
-			(task.status === "queued" || task.status === "running")
-		);
+	const vault = getVaultPath();
+	return activeJobs().some(
+		(job) =>
+			WAVE_KINDS.has(job.kind) &&
+			matchesVault(vault, job.vaultId, job.vaultPath),
+	);
+}
+
+// Only observe a blocked queue. Progress elsewhere must not restart a debounce.
+function held(): boolean {
+	if (!waveActive()) return false;
+	releaseHold ??= subscribeJobs((job) => {
+		if (!WAVE_KINDS.has(job.kind) || waveActive()) return;
+		releaseHold?.();
+		releaseHold = undefined;
+		for (const queue of [wave, external]) {
+			if (hasWork(queue.pending)) schedule(queue);
+		}
 	});
+	return true;
 }
 
-function ensureWaveSubscription(): void {
-	if (waveSubscribed) return;
-	waveSubscribed = true;
-	backgroundTasksStore.subscribe(() => {
-		if (waveActive()) return;
-		if (hasWork(wave)) scheduleWaveFlush();
-		if (hasWork(external)) scheduleExternalFlush();
-	});
-}
-
-function scheduleWaveFlush(): void {
-	ensureWaveSubscription();
-	if (waveTimer) clearTimeout(waveTimer);
-	if (waveActive()) {
-		waveTimer = null;
-		return;
+function schedule(queue: RefreshQueue): void {
+	const session = currentVaultSession();
+	if (boundSession !== session.signal) {
+		boundSession = session.signal;
+		session.onDispose(clearRefreshWave);
 	}
+	if (queue.timer) clearTimeout(queue.timer);
+	queue.timer = null;
+	if (held() || queue.running) return;
+	const kind = queue === external && !queue.pending.list ? "wiki" : "library";
 	const scheduledAt = performance.now();
-	const delay = watchRefreshDelayMs("library");
-	waveTimer = setTimeout(() => {
-		waveTimer = null;
-		perfWait("watch_wait.library", performance.now() - scheduledAt);
-		void flushWave();
-	}, delay);
-}
-
-function scheduleExternalFlush(): void {
-	if (externalTimer) clearTimeout(externalTimer);
-	if (waveActive()) {
-		externalTimer = null;
-		return;
-	}
-	const wikiOnly = external.library === "none";
-	const scheduledAt = performance.now();
-	const delay = watchRefreshDelayMs(wikiOnly ? "wiki" : "library");
-	externalTimer = setTimeout(() => {
-		externalTimer = null;
-		perfWait(
-			wikiOnly ? "watch_wait.wiki" : "watch_wait.library",
-			performance.now() - scheduledAt,
-		);
-		void flushExternal();
-	}, delay);
+	queue.timer = setTimeout(() => {
+		queue.timer = null;
+		perfWait(`watch_wait.${kind}`, performance.now() - scheduledAt);
+		void flush(queue);
+	}, watchRefreshDelayMs(kind));
 }
 
 /** Catalog row is already written. Refresh the list and these paths once. */
@@ -188,25 +195,25 @@ export function noteCommittedPaths(paths: string[]): void {
 		noteCommittedLibraryList();
 		return;
 	}
-	upgrade(wave, "list");
+	wave.pending.list = true;
 	for (const path of paths) {
 		rememberCommitted(path);
-		wave.wikiPaths.add(path);
-		wave.treePaths.add(path);
+		wave.pending.wikiPaths.add(path);
+		wave.pending.treePaths.add(path);
 	}
-	scheduleWaveFlush();
+	schedule(wave);
 }
 
 /** A committed rename: drop the old prefix and refresh both endpoints. */
 export function noteCommittedRename(fromAbs: string, toAbs: string): void {
 	forgetCommitted(fromAbs);
 	rememberCommitted(toAbs);
-	upgrade(wave, "list");
-	wave.wikiPaths.add(fromAbs);
-	wave.wikiPaths.add(toAbs);
-	wave.treeRemove.add(fromAbs);
-	wave.treePaths.add(toAbs);
-	scheduleWaveFlush();
+	wave.pending.list = true;
+	wave.pending.wikiPaths.add(fromAbs);
+	wave.pending.wikiPaths.add(toAbs);
+	wave.pending.treeRemove.add(fromAbs);
+	wave.pending.treePaths.add(toAbs);
+	schedule(wave);
 }
 
 /**
@@ -222,16 +229,52 @@ export function noteTreePaths(paths: string[]): void {
 		else immediate.push(path);
 	}
 	if (deferred.length > 0) {
-		for (const path of deferred) wave.treePaths.add(path);
-		scheduleWaveFlush();
+		for (const path of deferred) wave.pending.treePaths.add(path);
+		schedule(wave);
 	}
 	if (immediate.length > 0) scheduleTreeRefresh(immediate);
 }
 
 /** Quiet catalog list, coalesced with an in-flight import wave. */
 export function noteCommittedLibraryList(): void {
-	upgrade(wave, "list");
-	scheduleWaveFlush();
+	wave.pending.list = true;
+	schedule(wave);
+}
+
+/** The Host committed a catalog change that the filesystem watcher cannot see. */
+export function noteCatalogChange(kind: CatalogChangeKind): void {
+	if (kind !== "papers") wave.pending.properties = true;
+	if (kind !== "properties") wave.pending.list = true;
+	schedule(wave);
+}
+
+async function refreshWhileHeld(vault: string) {
+	const session = currentVaultSession();
+	if (wave.pending.properties || wave.running?.properties) {
+		wave.pending.properties = false;
+		await loadCustomProperties(vault);
+		if (!session.isActive()) return;
+	}
+	await refreshLibrary();
+}
+
+/** Join just the pending batch, never all future work. A foreground job
+ * must not wait for a held import (which may itself depend on this job). */
+export async function flushCommittedLibraryList(vault: string): Promise<void> {
+	if (vault !== getVaultPath()) return;
+	if (waveActive()) return refreshWhileHeld(vault);
+	noteCommittedLibraryList();
+	const batch = wave.pending;
+	const done = new Promise<void>((resolve) => {
+		batch.completed ??= [];
+		batch.completed.push(resolve);
+	});
+	if (!wave.running) {
+		if (wave.timer) clearTimeout(wave.timer);
+		wave.timer = null;
+		void flush(wave);
+	}
+	await done;
 }
 
 /**
@@ -241,12 +284,12 @@ export function noteCommittedLibraryList(): void {
 export function noteWikiPath(path: string): void {
 	if (!path) return;
 	if (isCommittedRefreshPath(path)) {
-		wave.wikiPaths.add(path);
-		scheduleWaveFlush();
+		wave.pending.wikiPaths.add(path);
+		schedule(wave);
 		return;
 	}
-	external.wikiPaths.add(path);
-	scheduleExternalFlush();
+	external.pending.wikiPaths.add(path);
+	schedule(external);
 }
 
 /** Watcher paths under papers/ that this app did not just commit. */
@@ -255,106 +298,99 @@ export function noteExternalLibraryPaths(paths: string[]): void {
 	let held = false;
 	for (const path of paths) {
 		if (isCommittedRefreshPath(path)) {
-			wave.wikiPaths.add(path);
+			wave.pending.wikiPaths.add(path);
 			held = true;
 		} else {
 			outside.push(path);
 		}
 	}
-	if (held) scheduleWaveFlush();
+	if (held) schedule(wave);
 	if (outside.length === 0) return;
-	upgrade(external, "ensure");
+	external.pending.list = true;
 	for (const path of outside) {
-		external.ensurePaths.add(path);
-		external.wikiPaths.add(path);
+		external.pending.ensurePaths.add(path);
+		external.pending.wikiPaths.add(path);
 	}
-	scheduleExternalFlush();
+	schedule(external);
+}
+
+function completeBatch(callbacks?: Array<() => void>) {
+	for (const resolve of callbacks ?? []) resolve();
 }
 
 export function clearRefreshWave(): void {
-	if (waveTimer) clearTimeout(waveTimer);
-	if (externalTimer) clearTimeout(externalTimer);
-	waveTimer = null;
-	externalTimer = null;
-	wave = emptyBucket();
-	external = emptyBucket();
-	committedPrefixes.clear();
-}
-
-async function flushWave(): Promise<void> {
-	if (waveActive()) {
-		scheduleWaveFlush();
-		return;
-	}
-	if (waveFlushing || !hasWork(wave)) return;
-	waveFlushing = true;
-	const bucket = wave;
-	wave = emptyBucket();
-	try {
-		await flushBucket(bucket);
-	} finally {
-		committedPrefixes.clear();
-		waveFlushing = false;
-		if (hasWork(wave)) scheduleWaveFlush();
+	releaseHold?.();
+	releaseHold = undefined;
+	invalidateCatalogRefresh();
+	for (const queue of [wave, external]) {
+		if (queue.timer) clearTimeout(queue.timer);
+		completeBatch(queue.pending.completed);
+		completeBatch(queue.running?.completed);
+		Object.assign(queue, emptyQueue());
 	}
 }
 
-async function flushExternal(): Promise<void> {
-	if (externalFlushing || !hasWork(external)) return;
-	externalFlushing = true;
-	const bucket = external;
-	external = emptyBucket();
-	try {
-		await flushBucket(bucket);
-	} finally {
-		externalFlushing = false;
-		if (hasWork(external)) scheduleExternalFlush();
-	}
-}
-
-async function flushBucket(bucket: Bucket): Promise<void> {
+async function flush(queue: RefreshQueue): Promise<void> {
+	if (held() || queue.running || !hasWork(queue.pending)) return;
 	const vault = getVaultPath();
-	if (!vault || !isTauri() || isRemoteVaultHandle(vault)) return;
-	if (bucket.treeRemove.size > 0) {
-		removeTreePaths([...bucket.treeRemove]);
-	}
-	if (bucket.treePaths.size > 0) {
-		await refreshKnownDirectories([...bucket.treePaths]);
-	}
+	const bucket = queue.pending;
+	queue.pending = emptyBucket();
+	if (!vault || !isTauri()) return completeBatch(bucket.completed);
+	queue.running = bucket;
+	const active = () => queue.running === bucket && getVaultPath() === vault;
 	try {
-		if (bucket.library === "ensure") {
-			await ensurePaperRows(vault, [...bucket.ensurePaths]);
+		// Remote catalogs have a list command, but no local directory,
+		// custom-property or wiki index operations.
+		if (isRemoteVaultHandle(vault)) {
+			if (bucket.list) await refreshCatalog(vault, "list", setLibraryPapers);
+			return;
 		}
-		if (bucket.library !== "none") {
-			const papers = await listPapers(vault);
-			if (getVaultPath() === vault) {
-				// External tools move papers without a trustworthy rename pair;
-				// carry open tabs/annotations to the catalog's new paths first.
-				if (externalLibraryReconciler) {
-					try {
-						await externalLibraryReconciler(
+		if (bucket.properties) {
+			await loadCustomProperties(vault);
+			if (!active()) return;
+		}
+		if (bucket.treeRemove.size) removeTreePaths([...bucket.treeRemove]);
+		if (bucket.treePaths.size)
+			await refreshKnownDirectories([...bucket.treePaths]);
+		if (!active()) return;
+		if (bucket.list) {
+			await refreshCatalog(
+				vault,
+				{
+					ensurePaths: [...bucket.ensurePaths],
+					async beforePublish(papers, isCurrent) {
+						await externalLibraryReconciler?.(
 							vault,
 							libraryStore.getState().papers,
 							papers,
+							isCurrent,
 						);
-					} catch {
-						// Workspace remap is best-effort; the catalog rows below
-						// must still publish.
-					}
-				}
-				setLibraryPapers(papers);
-			}
+					},
+				},
+				setLibraryPapers,
+			);
 		}
-	} catch {
-		// Background catalog refresh is best-effort. The next watcher burst retries.
+		if (!active() || !bucket.wikiPaths.size) return;
+		const wikiPaths = [...bucket.wikiPaths];
+		try {
+			await applyWikiPaths(vault, wikiPaths);
+			if (active()) bumpWikiRevision?.();
+		} catch {
+			// Even on index failure, mounted embeds can re-read the changed paths.
+		}
+		if (active()) notifyWikiEmbedTargets(wikiPaths);
+	} finally {
+		completeBatch(bucket.completed);
+		if (queue.running === bucket) {
+			queue.running = null;
+			if (queue.pending.completed && waveActive()) {
+				// A new import started while the previous list was in flight.
+				const complete = queue.pending.completed;
+				queue.pending.completed = undefined;
+				void refreshWhileHeld(vault).finally(() => completeBatch(complete));
+			}
+			if (queue.pending.completed) void flush(queue);
+			else if (hasWork(queue.pending)) schedule(queue);
+		}
 	}
-	if (bucket.wikiPaths.size === 0) return;
-	const wikiPaths = [...bucket.wikiPaths];
-	try {
-		await applyWikiPaths(vault, wikiPaths);
-		bumpWikiRevision?.();
-	} catch {
-		// Index update is best-effort; panels re-fetch on the next path change.
-	}
-	notifyWikiEmbedTargets(wikiPaths);
 }

@@ -877,7 +877,7 @@ describe("tab session persistence", () => {
 		},
 	});
 
-	it("keeps two windows from sharing a vault layout", () => {
+	it("keeps workspace persistence scoped to the main window (secondary windows start empty)", () => {
 		saveWorkspaceLayout("main", "/vault/a", scopedLayout("/vault/a.md"));
 		saveWorkspaceLayout(
 			"agentero-other",
@@ -888,8 +888,13 @@ describe("tab session persistence", () => {
 			{ id: "/vault/a.md", path: "/vault/a.md", mode: "markdown" },
 		]);
 		expect(
-			loadWindowVaultLayout("agentero-other", "/vault/a", false)?.tabs,
-		).toEqual([{ id: "/vault/b.md", path: "/vault/b.md", mode: "markdown" }]);
+			loadWindowVaultLayout("agentero-other", "/vault/a", false),
+		).toBeNull();
+		expect(
+			localStorage.getItem(
+				workspaceLayoutStorageKey("agentero-other", "/vault/a"),
+			),
+		).toBeNull();
 	});
 
 	it("adopts the legacy global layout once, and only for the main window", () => {
@@ -946,7 +951,7 @@ describe("flat workspace helpers", () => {
 		const pane = createNotesSplitPane(tab);
 		expect(pane).toMatchObject({ loaded: false, notesSeed: "" });
 		expect(pane?.path).toBe("/vault/p/NOTES.md");
-		expect(pane?.title).toBe("Notes");
+		expect(pane?.title).toBe("P");
 	});
 
 	it("createNotesSplitPane works even when catalog metadata is missing", () => {
@@ -1285,7 +1290,7 @@ describe("flat workspace helpers", () => {
 		expect(getTabs().map((t) => t.id)).toEqual([LIBRARY_VIRTUAL_PATH]);
 	});
 
-	it("syncUpdatedPaperTabs updates paper tab title and metadata while preserving notes title", () => {
+	it("syncUpdatedPaperTabs updates paper and notes tab titles and metadata", () => {
 		const vault = "/vault";
 		const paperTab = makeTab("/vault/papers/test-paper", {
 			kind: "paper",
@@ -1337,7 +1342,7 @@ describe("flat workspace helpers", () => {
 		expect(updatedPaper?.paperMeta?.title).toBe("Brand New Paper Title");
 		expect(updatedPaper?.paperMeta?.year).toBe(2026);
 
-		expect(updatedNotes?.title).toBe("Notes");
+		expect(updatedNotes?.title).toBe("Brand New Paper Title");
 		expect(updatedNotes?.paperMeta?.title).toBe("Brand New Paper Title");
 		expect(updatedNotes?.paperMeta?.year).toBe(2026);
 

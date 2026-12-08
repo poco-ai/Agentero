@@ -105,7 +105,12 @@ async function drainAutoBuilds(): Promise<void> {
 	}
 }
 
-/** Explicit save hooks include .bib/.sty/.cls, which may not have a TeX editor. */
+/**
+ * Explicit ⌘S save of a project input — .bib/.sty/.cls, which have no TeX
+ * editor of their own. Builds every root that tracks the file. Autosave never
+ * reaches this, so typing cannot schedule builds; the editor's manual-save
+ * hook is the only caller.
+ */
 export function onTexFileSaved(path: string): void {
 	if (INPUT_EXCLUDES.test(path)) return;
 	const roots = new Set([

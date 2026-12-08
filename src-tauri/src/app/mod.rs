@@ -48,8 +48,22 @@ use std::sync::Arc;
 use tauri::Emitter;
 use tauri::Manager;
 
+/// WKWebView shows the macOS press-and-hold accent popover when a key is
+/// held, which suppresses key repeat and swallows keys typed while it is
+/// open. Terminals need repeat, not diacritics. Release bundles set this in
+/// Info.plist; `tauri dev` runs a bare executable without one, so register the
+/// default before any webview is created.
+#[cfg(target_os = "macos")]
+fn disable_press_and_hold() {
+    use objc2_foundation::{NSString, NSUserDefaults};
+    let defaults = NSUserDefaults::standardUserDefaults();
+    defaults.setBool_forKey(false, &NSString::from_str("ApplePressAndHoldEnabled"));
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    #[cfg(target_os = "macos")]
+    disable_press_and_hold();
     // Both ring and aws-lc-rs backends exist in the dependency tree; rustls
     // panics at connect time unless a process-wide default is installed.
     let _ = rustls::crypto::ring::default_provider().install_default();
@@ -125,8 +139,10 @@ pub fn run() {
             .plugin(account::plugin())
             .plugin(tauri_plugin_updater::Builder::new().build())
             .plugin(tauri_plugin_process::init())
-            // Only the main window remembers geometry; settings / feature /
-            // doc popouts keep their own fixed sizes.
+            .plugin(tauri_plugin_notification::init())
+            // Main window and singleton settings/feature windows remember size
+            // and position; `doc-*`, `agentero-*`, and auth/verification
+            // windows keep their own defaults.
             .plugin(
                 tauri_plugin_window_state::Builder::default()
                     .with_state_flags(
@@ -134,7 +150,12 @@ pub fn run() {
                             | tauri_plugin_window_state::StateFlags::POSITION
                             | tauri_plugin_window_state::StateFlags::MAXIMIZED,
                     )
-                    .with_filter(|label| label == "main")
+                    .with_filter(|label| {
+                        matches!(
+                            label,
+                            "main" | "settings" | "feature-agent" | "feature-annotations"
+                        )
+                    })
                     .build(),
             );
     }
@@ -145,6 +166,7 @@ pub fn run() {
     let translate_concurrency = settings_store.auto_translate_import_concurrency();
     builder = builder
         .manage(settings_store)
+        .manage(crate::features::system::layout::LayoutStore::load())
         .manage(AgentRegistry::load())
         .manage(AgentRunController::new())
         .manage(std::sync::Arc::new(
@@ -157,7 +179,6 @@ pub fn run() {
         .manage(crate::features::agent::PermissionGate::new())
         .manage(crate::features::agent::ElicitationGate::new())
         .manage(crate::features::agent::AskUserGate::new())
-        .manage(crate::features::agent::delegate::DelegateBridge::new())
         .manage(crate::integration::bridge::BridgeController::new())
         .manage(crate::integration::bridge::BridgeClientController::new())
         .manage(
@@ -191,9 +212,6 @@ pub fn run() {
             .manage(Arc::new(McpTunnelController::new()))
             .manage(remote_registry.clone())
             .manage(remote_registry.clone() as Arc<dyn crate::features::agent::RemoteAgentHosts>)
-            .manage(
-                remote_registry.clone() as Arc<dyn crate::features::experiments::NodeClientFactory>
-            )
             .manage(
                 remote_registry.clone() as Arc<dyn crate::features::paper::import::RemoteImportOps>
             )
@@ -236,8 +254,6 @@ pub fn run() {
         // Windows ACP launches run through the CLI's process-tree wrapper so a
         // launcher's descendants cannot outlive the connection.
         crate::features::agent::acp::launch::init_process_wrapper(app.handle());
-        app.state::<std::sync::Arc<crate::features::agent::delegate::DelegateBridge>>()
-            .start(app.handle().clone());
         // JobCenter runner registry: business domains own their executors and
         // register them here at assembly time (P2 runner-registry refactor).
         // JobCenter itself lives in features/jobs, alongside the domains it
@@ -608,6 +624,8 @@ pub fn run() {
         builder = builder.on_window_event(|window, event| {
             if matches!(event, tauri::WindowEvent::Destroyed) {
                 sidebar_browser::close_window(window.label());
+                #[cfg(not(any(target_os = "android", target_os = "ios")))]
+                crate::features::terminal_session::close_window_sessions(window.label());
                 #[cfg(target_os = "macos")]
                 menu::release_window(window.app_handle(), window.label());
                 window.state::<FsWatchController>().stop(window.label());
@@ -674,8 +692,6 @@ pub fn run() {
                     .shutdown();
                 app.state::<Arc<crate::features::agent::session::query::AgentQueryPool>>()
                     .shutdown();
-                app.state::<Arc<crate::features::agent::delegate::DelegateBridge>>()
-                    .shutdown();
                 #[cfg(not(target_os = "ios"))]
                 app.state::<Arc<ConnectorController>>().stop();
                 // The MCP HTTP listener and the ChatGPT tunnel child are both
@@ -698,6 +714,8 @@ pub fn run() {
                 #[cfg(not(any(target_os = "android", target_os = "ios")))]
                 app.state::<crate::features::rtex::RtexSessions>()
                     .stop_all();
+                #[cfg(not(any(target_os = "android", target_os = "ios")))]
+                crate::features::terminal_session::shutdown_all();
             }
             // Best-effort final push (bounded); only on Exit so it runs once.
             if matches!(event, tauri::RunEvent::Exit) {

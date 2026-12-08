@@ -10,14 +10,18 @@ import type {
 import { createStore } from "zustand/vanilla";
 import { isAgentDockPath } from "@/lib/agent/agent-dock-path";
 import type { AgentSessionRef } from "@/lib/agent/session-ref";
-import { readJsonStorage, writeStorageRaw } from "@/lib/core/storage";
-import { cancelPdfNavigationForTab } from "@/lib/pdf/pending-pdf-page";
+import type { Json } from "@/lib/core/bindings";
 import {
-	layout,
-	readingRightSidebarOpen,
-	setLayoutMode,
-	uiStore,
-} from "@/lib/shell/ui-store";
+	chromeLayoutStore,
+	deriveEffectiveShell,
+	getCachedWorkspaceLayout,
+	getTransientOverlays,
+	patchWorkspaceLayout,
+	registerLayoutFlush,
+} from "@/lib/layout";
+import { cancelPdfNavigationForTab } from "@/lib/pdf/pending-pdf-page";
+import { layout, setLayoutMode, uiStore } from "@/lib/shell/ui-store";
+import { isFreshWindow } from "@/lib/vault/session";
 import { getVaultPath, vaultLoadGeneration } from "@/lib/vault/store";
 import {
 	type SidebarBrowserTarget,
@@ -30,17 +34,14 @@ import {
 	pdfComparisonDirection,
 	settlePdfComparisons,
 } from "@/lib/workspace/pdf-comparison-layout";
+import { needsSave, prepareLeave } from "@/lib/workspace/prepare-leave";
 import type {
 	SidebarFileData,
 	SidebarFileTarget,
 } from "@/lib/workspace/sidebar-files";
 import { currentWindowLabel } from "@/lib/workspace/store";
-import {
-	extractTabsFromLayout,
-	workspaceLayoutStorageKey,
-} from "@/lib/workspace/tabs";
+import { extractTabsFromLayout } from "@/lib/workspace/tabs";
 import { createViewId } from "@/lib/workspace/tabs/model";
-import { markdownEditorFor } from "@/lib/workspace/viewer/markdown-editor-registry";
 
 export type SidebarAgentTarget = {
 	kind: "agent";
@@ -50,11 +51,15 @@ export type SidebarAgentTarget = {
 };
 /** Vault file browser: left preview, right tree. */
 export type SidebarFilesTarget = { kind: "files" };
+/** Embedded shell. `cwd` is only the starting directory, never a session id:
+ *  restoring the rail respawns the shell instead of replaying its buffer. */
+export type SidebarTerminalTarget = { kind: "terminal"; cwd?: string | null };
 export type SidebarTarget =
 	| SidebarAgentTarget
 	| SidebarFileTarget
 	| SidebarBrowserTarget
-	| SidebarFilesTarget;
+	| SidebarFilesTarget
+	| SidebarTerminalTarget;
 export type SidebarPanelTarget =
 	| SidebarTarget
 	| { kind: "launcher"; notesPath?: string | null; focusSearch?: boolean };
@@ -62,7 +67,6 @@ type SidebarTab = { viewId: string; target: SidebarTarget };
 type SidebarSnapshot = {
 	tabs: SidebarTab[];
 	activeViewId: string | null;
-	expanded: boolean;
 	lastAgentViewId?: string;
 	layout?: SerializedDockview;
 };
@@ -101,16 +105,14 @@ export function restrictSidebarTabDrop(
 	event.preventDefault();
 }
 
-function storageKey(vaultPath: string): string {
-	return `agentero-sidebar-tabs::${currentWindowLabel()}::${vaultPath}`;
-}
-
 function targetOf(panel: IDockviewPanel): SidebarPanelTarget {
 	return (panel.params as { target: SidebarPanelTarget }).target;
 }
 
 function sameTarget(left: SidebarPanelTarget, right: SidebarPanelTarget) {
 	if (left.kind === "launcher" || right.kind === "launcher") return false;
+	// Every "new terminal" click opens its own shell, like VS Code.
+	if (left.kind === "terminal" || right.kind === "terminal") return false;
 	if (left.kind === "agent" || right.kind === "agent") {
 		return (
 			left.kind === "agent" &&
@@ -277,9 +279,16 @@ function isSidebarTarget(target: SidebarTarget | undefined): boolean {
 		case "html":
 		case "image":
 		case "text":
+		case "research-table":
 			return typeof target.vaultRelPath === "string";
 		case "files":
 			return true;
+		case "terminal":
+			return (
+				target.cwd === undefined ||
+				target.cwd === null ||
+				typeof target.cwd === "string"
+			);
 		case "browser":
 			return (
 				target.url === null ||
@@ -298,30 +307,43 @@ function isSidebarTarget(target: SidebarTarget | undefined): boolean {
  * panel is the long-lived one, so the rail skips it.
  */
 function agentScopesHostedByMain(vaultPath: string): Set<string | null> {
-	const key = workspaceLayoutStorageKey(currentWindowLabel(), vaultPath);
-	const saved = readJsonStorage<{ layout?: unknown } | null>(key, null);
+	const snap = getCachedWorkspaceLayout(vaultPath, {
+		label: currentWindowLabel(),
+		fresh: isFreshWindow(),
+	});
 	const hosted = new Set<string | null>();
-	if (!saved?.layout) return hosted;
-	for (const tab of extractTabsFromLayout(saved.layout).tabs) {
+	if (!snap?.mainDock) return hosted;
+	for (const tab of extractTabsFromLayout(snap.mainDock).tabs) {
 		if (isAgentDockPath(tab.path)) hosted.add(tab.agentScopeId ?? null);
 	}
 	return hosted;
 }
 
-function readSnapshot(key: string): SidebarSnapshot | null {
-	const saved = readJsonStorage<SidebarSnapshot | null>(key, null);
-	if (
-		!saved ||
-		typeof saved.expanded !== "boolean" ||
-		!Array.isArray(saved.tabs)
-	) {
+function readSnapshot(vaultPath: string): SidebarSnapshot | null {
+	const snap = getCachedWorkspaceLayout(vaultPath, {
+		label: currentWindowLabel(),
+		fresh: isFreshWindow(),
+	});
+	const saved = snap?.sidebarDock as
+		| Partial<SidebarSnapshot>
+		| null
+		| undefined;
+	if (!saved || typeof saved !== "object" || !Array.isArray(saved.tabs)) {
 		return null;
 	}
 	return {
-		...saved,
 		tabs: saved.tabs.filter(
-			(tab) => typeof tab?.viewId === "string" && isSidebarTarget(tab.target),
+			(tab): tab is SidebarTab =>
+				typeof tab?.viewId === "string" && isSidebarTarget(tab.target),
 		),
+		activeViewId:
+			typeof saved.activeViewId === "string" ? saved.activeViewId : null,
+		...(typeof saved.lastAgentViewId === "string"
+			? { lastAgentViewId: saved.lastAgentViewId }
+			: {}),
+		...(saved.layout && typeof saved.layout === "object"
+			? { layout: saved.layout }
+			: {}),
 	};
 }
 
@@ -339,11 +361,9 @@ function createSidebarDock(
 	vaultPath: string,
 	options: DockOptions,
 ) {
-	const key = storageKey(vaultPath);
 	let disposed = false;
 	let ready = false;
 	let savedJson: string | null = null;
-	let expandedDuringRestore: boolean | undefined;
 	const current = () => !disposed && getVaultPath() === vaultPath;
 	const panels = () => api.panels;
 	const relayout = (width: number) => {
@@ -477,13 +497,17 @@ function createSidebarDock(
 			activeViewId: tabs.some((tab) => tab.viewId === activeViewId)
 				? activeViewId
 				: null,
-			expanded: readingRightSidebarOpen(),
 			lastAgentViewId,
 			...(serializedLayout ? { layout: serializedLayout } : {}),
 		};
 		const json = JSON.stringify(snapshot);
 		if (savedJson === json) return;
-		if (writeStorageRaw(key, json)) savedJson = json;
+		savedJson = json;
+		patchWorkspaceLayout(
+			vaultPath,
+			{ sidebarDock: snapshot as unknown as Json },
+			{ label: currentWindowLabel(), fresh: isFreshWindow() },
+		);
 	};
 	const syncActive = () => {
 		if (!ready || !current()) return;
@@ -530,17 +554,11 @@ function createSidebarDock(
 			cancelPdfNavigationForTab(panel.id);
 			if (ready && current()) translationFor(panel.id)?.api.close();
 		}),
-		uiStore.subscribe((state, previous) => {
-			if (
-				state.rightSidebarOpen !== previous.rightSidebarOpen ||
-				state.immersiveReading !== previous.immersiveReading
-			)
-				save();
-		}),
+		registerLayoutFlush(save),
 	];
 	const restore = async () => {
 		const generation = vaultLoadGeneration();
-		const saved = readSnapshot(key);
+		const saved = readSnapshot(vaultPath);
 		const restored = await Promise.all(
 			(saved?.tabs ?? []).map(async (tab) => ({
 				viewId: tab.viewId,
@@ -612,11 +630,7 @@ function createSidebarDock(
 			sessionId:
 				target?.kind === "agent" ? (target.sessionRef?.id ?? "draft") : "draft",
 		});
-		const expanded =
-			expandedDuringRestore ?? saved?.expanded ?? readingRightSidebarOpen();
-		// The restored arrangement is part of the launch paint, not a slide.
-		if (!uiStore.getState().immersiveReading)
-			layout()?.setRightCollapsed(!expanded);
+		// Right rail visibility is exclusively owned by chromeLayoutStore.
 		ready = true;
 		syncActive();
 	};
@@ -627,9 +641,14 @@ function createSidebarDock(
 			return ready;
 		},
 		toggle() {
-			const expanded = !uiStore.getState().rightSidebarOpen;
-			if (!ready) expandedDuringRestore = expanded;
-			else if (expanded && !panels().length) add({ kind: "launcher" });
+			const viewport = typeof window !== "undefined" ? window.innerWidth : 1280;
+			const wasOpen = deriveEffectiveShell(
+				chromeLayoutStore.getState().chrome,
+				getTransientOverlays(),
+				viewport,
+			).rightOpen;
+			const expanded = !wasOpen;
+			if (ready && expanded && !panels().length) add({ kind: "launcher" });
 			setExpanded(expanded);
 		},
 		agents() {
@@ -914,14 +933,34 @@ export function openOrActivateSidebarTarget(
 
 export async function closeSidebarTab(viewId: string) {
 	const current = dock;
-	const editor = markdownEditorFor(viewId);
-	if (editor?.hasPendingSource() && !(await editor.flushSource())) return;
-	if (dock === current) current?.close(viewId);
+	if (!current) return;
+	if (needsSave([viewId])) {
+		const target = current.panelTarget(viewId);
+		const generation = vaultLoadGeneration();
+		if (
+			!target ||
+			!(await prepareLeave({ reason: "close-view", viewIds: [viewId] })) ||
+			dock !== current ||
+			generation !== vaultLoadGeneration() ||
+			current.panelTarget(viewId) !== target
+		)
+			return;
+	}
+	current.close(viewId);
 }
 
 export function toggleSidebarTabs() {
 	const vaultPath = getVaultPath();
 	if (uiStore.getState().immersiveReading || !vaultPath) return;
-	if (dock?.vaultPath === vaultPath) dock.toggle();
-	else setExpanded(!uiStore.getState().rightSidebarOpen);
+	if (dock?.vaultPath === vaultPath) {
+		dock.toggle();
+		return;
+	}
+	const viewport = typeof window !== "undefined" ? window.innerWidth : 1280;
+	const wasOpen = deriveEffectiveShell(
+		chromeLayoutStore.getState().chrome,
+		getTransientOverlays(),
+		viewport,
+	).rightOpen;
+	setExpanded(!wasOpen);
 }

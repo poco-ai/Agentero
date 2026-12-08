@@ -23,6 +23,7 @@ import {
 	NotebookPen,
 	Plus,
 	Search,
+	SquareTerminal,
 } from "lucide-react";
 import {
 	lazy,
@@ -43,6 +44,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { DocumentTab } from "@/components/workspace/document-tab";
 import { buildTabGroupChipContextMenuItems } from "@/components/workspace/tab-context-menu";
 import { AgenteroTabGroupChip } from "@/components/workspace/tab-group-chip";
+import { sidebarTabIcon } from "@/components/workspace/tab-icon";
 import { useAgentScope } from "@/hooks/use-agent-scope";
 import {
 	useLibraryStore,
@@ -139,6 +141,20 @@ const SidebarFilesPanel = lazy(() =>
 	})),
 );
 
+const SidebarTerminalPanel = lazy(() =>
+	import("./sidebar-terminal-panel").then((module) => ({
+		default: module.SidebarTerminal,
+	})),
+);
+
+function SidebarTerminal(props: IDockviewPanelProps<SidebarPanelParams>) {
+	return (
+		<Suspense fallback={<Skeleton className="m-4 h-16" />}>
+			<SidebarTerminalPanel {...props} />
+		</Suspense>
+	);
+}
+
 function SidebarBrowser(props: IDockviewPanelProps<SidebarPanelParams>) {
 	return (
 		<Suspense fallback={<Skeleton className="m-4 h-8" />}>
@@ -217,7 +233,9 @@ function SidebarAgent({
 	params,
 }: IDockviewPanelProps<SidebarPanelParams>) {
 	const { t } = useTranslation(["app"]);
-	const rightSidebarOpen = useUiStore((s) => s.rightSidebarOpen);
+	const rightSidebarOpen = useUiStore(
+		(s) => s.rightSidebarOpen || s.rightRailSlidingOut,
+	);
 	const agentWindowOpen = useUiStore((s) => s.agentWindowOpen);
 	const agentPanelMounted = useUiStore((s) => s.agentPanelMounted);
 	const featurePoppedOut = useUiStore((s) => s.featurePoppedOut);
@@ -323,6 +341,24 @@ function SidebarAgent({
 		return afterRailPaint(() => setAgentPanelMounted(true));
 	}, [agentVisible, agentPanelMounted]);
 
+	const onOpenHistoryHandled = useCallback(() => setHistoryItem(null), []);
+	const onOpenHistoryError = useCallback(
+		(item: ChatSessionHistoryItem, error: unknown) => {
+			const code = (error as ApiError | null)?.code;
+			if (
+				initialTarget.sessionRef?.id === item.id &&
+				(code === "agent_not_found" ||
+					code === "session_not_found" ||
+					/\b(?:session|thread)(?:\s+\S+)?\s+(?:not found|does not exist)\b/i.test(
+						errorText(error),
+					))
+			) {
+				void closeSidebarTab(api.id);
+			} else setFailedHistory(item);
+		},
+		[api.id, initialTarget.sessionRef?.id],
+	);
+
 	const agentTitle = t("labels.agent");
 	const showShell = agentVisible && !agentPanelMounted;
 
@@ -349,20 +385,8 @@ function SidebarAgent({
 									initialTarget.agentId ?? initialTarget.sessionRef?.agentId
 								}
 								openHistoryItem={historyItem}
-								onOpenHistoryHandled={() => setHistoryItem(null)}
-								onOpenHistoryError={(item, error) => {
-									const code = (error as ApiError | null)?.code;
-									if (
-										initialTarget.sessionRef?.id === item.id &&
-										(code === "agent_not_found" ||
-											code === "session_not_found" ||
-											/\b(?:session|thread)(?:\s+\S+)?\s+(?:not found|does not exist)\b/i.test(
-												errorText(error),
-											))
-									) {
-										void closeSidebarTab(api.id);
-									} else setFailedHistory(item);
-								}}
+								onOpenHistoryHandled={onOpenHistoryHandled}
+								onOpenHistoryError={onOpenHistoryError}
 								headerActions={
 									failedHistory ? (
 										<Button
@@ -421,9 +445,11 @@ function SidebarTab({
 	useEffect(() => {
 		if (pdfTitle && label && api.title !== label) api.setTitle(label);
 	}, [api, pdfTitle, label]);
+	const Icon = sidebarTabIcon(target);
 	return (
 		<DocumentTab
 			data-sidebar-view={api.id}
+			icon={<Icon className="size-3.5" aria-hidden />}
 			title={label}
 			closeLabel={t("tabs.close", { title: label })}
 			onClose={() => closeSidebarTab(api.id)}
@@ -441,6 +467,7 @@ function SidebarNewTabButton() {
 				variant="ghost"
 				size="icon-xs"
 				className="rounded-md hover:bg-foreground/10 active:bg-foreground/15 dark:hover:bg-foreground/15 dark:active:bg-foreground/20"
+				data-shortcut="newSidebarTab"
 				aria-label={t("sidebarTabs.newTab")}
 				title={
 					shortcut
@@ -731,6 +758,25 @@ function SidebarLauncher({
 								{t("sidebarBrowser.title")}
 							</span>
 						</Button>
+						<Button
+							type="button"
+							variant="secondary"
+							className={cardClass}
+							disabled={busy}
+							onClick={() =>
+								void openOrActivateSidebarTarget(
+									{ kind: "terminal", cwd: getVaultPath() ?? null },
+									{ replace: api.id },
+								)
+							}
+						>
+							<span className={cardIconClass}>
+								<SquareTerminal className="size-4" aria-hidden />
+							</span>
+							<span className="min-w-0 truncate">
+								{t("sidebarTabs.terminal")}
+							</span>
+						</Button>
 					</div>
 				</div>
 			</div>
@@ -747,7 +793,9 @@ const components = {
 	html: SidebarFile,
 	image: SidebarFile,
 	text: SidebarFile,
+	"research-table": SidebarFile,
 	browser: SidebarBrowser,
+	terminal: SidebarTerminal,
 };
 
 function SidebarDock({ vaultPath }: { vaultPath: string }) {
@@ -837,13 +885,19 @@ function SidebarDock({ vaultPath }: { vaultPath: string }) {
 									: t("sidebarBrowser.title")
 								: target.kind === "files"
 									? t("sidebarTabs.filesTab")
-									: target.kind === "pdf" && target.pane === "translation"
-										? t("viewer:pdf.translation.tabTitle", {
-												title: basenameOf(target.vaultRelPath),
-											})
-										: basenameOf(target.vaultRelPath),
+									: target.kind === "terminal"
+										? t("sidebarTabs.terminal")
+										: target.kind === "pdf" && target.pane === "translation"
+											? t("viewer:pdf.translation.tabTitle", {
+													title: basenameOf(target.vaultRelPath),
+												})
+											: basenameOf(target.vaultRelPath),
 				restoreTarget: async (target) => {
-					if (target.kind === "browser" || target.kind === "files")
+					if (
+						target.kind === "browser" ||
+						target.kind === "files" ||
+						target.kind === "terminal"
+					)
 						return target;
 					if (target.kind !== "agent")
 						return restoreSidebarFile(vaultPath, target);

@@ -78,6 +78,7 @@
 	"zen": {
 		"title": "Zen",
 		"newConversation": "新建对话",
+		"surfaces": "快捷入口",
 		"untitled": "新建对话",
 		"close": "关闭对话",
 		"showAllSessions": "显示全部",

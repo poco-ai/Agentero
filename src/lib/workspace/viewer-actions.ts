@@ -47,6 +47,7 @@ import { registerScrollSyncPair } from "@/lib/pdf/scroll-sync";
 import { setLayoutMode, uiStore } from "@/lib/shell/ui-store";
 import {
 	cancelScheduledTexAutoBuild,
+	onTexFileSaved,
 	registerTexAutoBuildRunner,
 } from "@/lib/tex/auto-build";
 import { queueTexBuild } from "@/lib/tex/build-queue";
@@ -576,11 +577,15 @@ async function compileTexAndRefreshNow(
 /**
  * ⌘S manual-save trigger for text tabs: compile the .tex once its save landed
  * (the editor flushes before calling this). Unlike the quiet path this
- * surfaces a missing engine — the user explicitly asked to build. Non-TeX
- * paths are a no-op (⌘S on them just saved).
+ * surfaces a missing engine — the user explicitly asked to build. Saves of a
+ * project input without a TeX editor of its own (.bib/.sty/.cls) build the
+ * roots that track it instead.
  */
 export async function compileTexOnManualSave(path: string): Promise<void> {
-	if (!isTexPath(path)) return;
+	if (!isTexPath(path)) {
+		onTexFileSaved(path);
+		return;
+	}
 	await ensureTexEngines();
 	const { engines, selectedEngine } = texCompileStore.getState();
 	const root = await resolveTexRoot(path);
@@ -732,8 +737,7 @@ function exitMaximizeForSplit(): void {
 	if (!dockHandle()?.isMaximizedPanel?.()) return;
 	dockHandle()?.exitMaximizedPanel?.();
 	if (uiStore.getState().layoutMode === "reading") {
-		const preset = uiStore.getState().lastAppliedPreset;
-		setLayoutMode(preset && preset !== "reading" ? preset : "custom");
+		setLayoutMode("custom");
 	}
 }
 

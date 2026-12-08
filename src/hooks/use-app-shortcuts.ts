@@ -5,6 +5,7 @@ import {
 	type ShortcutId,
 	shortcutBelongsToTextField,
 } from "@/lib/shell/shortcuts";
+import { activeMarkdownEditorId } from "@/lib/workspace/markdown-source-toggle";
 
 /** One handler per global keyboard shortcut. */
 export type ShortcutHandlers = Record<ShortcutId, () => void>;
@@ -81,6 +82,17 @@ export function useAppShortcuts(
 			});
 			if (!id) return;
 
+			// A focused terminal owns its chords: Ctrl+W deletes a shell word,
+			// Ctrl+K kills to end of line, etc. Keep only tab close, which users
+			// still expect to close the rail tab (and its shell).
+			if (
+				id !== "closeTab" &&
+				event.target instanceof Element &&
+				event.target.closest("[data-terminal]")
+			) {
+				return;
+			}
+
 			// Text fields keep their editor-native combos — ⌘⌫ delete-to-line,
 			// ⌘← / ⇧⌘← line jumps, ⌘X/⌘V native cut/paste, ⌥A composed chars,
 			// ⌘B bold. The shared helper owns that id/target decision.
@@ -92,6 +104,18 @@ export function useAppShortcuts(
 			// event, and preventDefault on the keydown suppresses it.
 			if (TREE_SURFACE_SHORTCUTS.has(id) && !treeSurfaceActiveRef.current) {
 				return;
+			}
+
+			// ⌘/ toggles the Markdown source view, but a focused TeX / BibTeX /
+			// Python CodeMirror editor owns the chord for its own toggle-comment
+			// command (`%` / `#`). The Markdown source view is CodeMirror too, so
+			// it stays a toggle target through its `data-markdown-source` wrapper.
+			if (id === "toggleMarkdownSource") {
+				const target = event.target instanceof Element ? event.target : null;
+				const typingInCode =
+					target?.closest(".cm-editor") != null &&
+					target.closest("[data-markdown-source]") == null;
+				if (typingInCode || !activeMarkdownEditorId()) return;
 			}
 
 			event.preventDefault();

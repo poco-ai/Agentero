@@ -11,6 +11,7 @@
 import { type Dispatch, type SetStateAction, useRef, useState } from "react";
 import { useOverlayRegistration } from "@/hooks/use-overlay-registration";
 import { useTauriEvent } from "@/hooks/use-tauri-event";
+import i18n from "@/i18n";
 import {
 	type AskUserRequest,
 	type ElicitationRequest,
@@ -26,6 +27,7 @@ import {
 import type { ToolAskUserRequest } from "@/lib/agent/chat-state";
 import { claimInteractiveRequest } from "@/lib/agent/interactive-claims";
 import { events } from "@/lib/core/bindings";
+import { notifySystem } from "@/lib/system/notifications";
 import { playCue } from "@/lib/ui/sound";
 
 export type UseAgentPermissionSurfacesOptions = {
@@ -129,6 +131,11 @@ export function useAgentPermissionSurfaces({
 		if (!ownsSession(payload.sessionId)) return;
 		if (!claimInteractiveRequest(payload.requestId)) return;
 		playCue("attention");
+		void notifySystem({
+			title: i18n.t("app:notifications.agentAttentionTitle"),
+			body: payload.title,
+			key: `agent:${payload.sessionId}:permission:${payload.requestId}`,
+		});
 		setPermissionRequest(payload);
 	});
 
@@ -137,6 +144,11 @@ export function useAgentPermissionSurfaces({
 		if (!claimInteractiveRequest(payload.requestId)) return;
 		// Prefer host elicitation over tool-card promote.
 		playCue("attention");
+		void notifySystem({
+			title: i18n.t("app:notifications.agentAttentionTitle"),
+			body: payload.message,
+			key: `agent:${payload.sessionId}:elicitation:${payload.requestId}`,
+		});
 		setToolAskUserRequest(null);
 		setElicitationRequest(payload);
 	});
@@ -146,6 +158,11 @@ export function useAgentPermissionSurfaces({
 		if (!claimInteractiveRequest(payload.requestId)) return;
 		// Grok ext is the authoritative respond path; drop tool-promote duplicate.
 		playCue("attention");
+		void notifySystem({
+			title: i18n.t("app:notifications.agentAttentionTitle"),
+			body: payload.questions[0]?.question,
+			key: `agent:${payload.sessionId}:ask:${payload.requestId}`,
+		});
 		setToolAskUserRequest(null);
 		setAskUserRequest(payload);
 	});

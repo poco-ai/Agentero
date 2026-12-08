@@ -48,6 +48,21 @@ research_tools! {
     AnalyticsQuery => "analytics_query",
     AnalyticsExport => "analytics_export",
     VaultList => "vault_list",
+    MachineList => "machine_list",
+    MachineProbe => "machine_probe",
+    MachineExec => "machine_exec",
+    CampaignList => "campaign_list",
+    CampaignGet => "campaign_get",
+    CampaignCreate => "campaign_create",
+    CampaignUpdate => "campaign_update",
+    RunPropose => "run_propose",
+    RunStart => "run_start",
+    RunList => "run_list",
+    RunStatus => "run_status",
+    RunLogs => "run_logs",
+    RunCancel => "run_cancel",
+    RunDecide => "run_decide",
+    MetricLog => "metric_log",
 }
 
 #[derive(Clone, Copy, Debug, Default)]

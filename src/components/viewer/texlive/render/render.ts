@@ -173,24 +173,14 @@ export class ImageStore {
 	}
 }
 
-/** The image an IMAGE item refers to. Items carry LuaTeX's image index (1, 2, … in creation
- * order) while rtex keys `images_info` by \lastsavedimageresourceindex (an object number); when
- * the key does not match, map by rank: both grow in creation order. */
+/** The image an IMAGE item refers to. `images_info` is keyed by the resource index the item
+ * carries; rtex 0.0.8 stopped keying it by `\lastsavedimageresourceindex` (a PDF object
+ * number), so the rank fallback this used to carry is gone. */
 export function imageInfo(
 	dl: DisplayList,
 	index: number,
 ): ImageInfo | undefined {
-	const infos = dl.images_info;
-	if (!infos) return undefined;
-	const direct = infos[String(index)];
-	if (direct) return direct;
-	// cached pictures are not LuaTeX images: leave them out of the ranking
-	const sorted = Object.keys(infos)
-		.filter((k) => !infos[k].cached_picture)
-		.map(Number)
-		.sort((a, b) => a - b);
-	const key = sorted[index - 1];
-	return key === undefined ? undefined : infos[String(key)];
+	return dl.images_info?.[String(index)];
 }
 
 /** Why a display list cannot be drawn exactly (undefined when it can). */

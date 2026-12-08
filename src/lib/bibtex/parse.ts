@@ -165,7 +165,9 @@ function parseValue(
 		break;
 	}
 
-	return [parts.join("").trim(), i];
+	// Join first, then fold whitespace the way Rust `parse_value` does via
+	// `strip_tex` → `collapse_ws`: edge spaces on adjacent pieces become one.
+	return [parts.join("").replace(/\s+/g, " ").trim(), i];
 }
 
 /** Drop protection braces and light TeX noise for search queries. */
@@ -174,8 +176,7 @@ function plainFieldText(raw: string): string {
 		.replace(/\{\s*([^{}]*)\s*\}/g, "$1")
 		.replace(/[{}]/g, "")
 		.replace(/~/g, " ")
-		.replace(/\s+/g, " ")
-		.trim();
+		.replace(/\s+/g, " ");
 }
 
 /** `i` starts just after the opener; returns index just after the matching closer. */

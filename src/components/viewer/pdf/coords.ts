@@ -22,6 +22,30 @@ import {
 
 export { EMBED_PAGE_ATTR };
 
+/**
+ * Share geometry across pointer samples until the next paint. Keep hit tests
+ * synchronous so even a brief edge exit cancels a pending dwell timer.
+ */
+export function measurePointerFrame<T>(measure: () => T) {
+	let frame: number | null = null;
+	let value: T;
+	return {
+		read() {
+			if (frame === null) {
+				value = measure();
+				frame = requestAnimationFrame(() => {
+					frame = null;
+				});
+			}
+			return value;
+		},
+		clear() {
+			if (frame !== null) cancelAnimationFrame(frame);
+			frame = null;
+		},
+	};
+}
+
 export function pageElByIndex(
 	host: HTMLElement | null,
 	pageIndex: number,

@@ -128,15 +128,21 @@ export function translatedSelectionLineRects(
 	root: HTMLElement,
 	range: Range,
 ): ClientRectLike[] {
-	const fullLines = Array.from(
-		root.querySelectorAll<HTMLElement>("[data-layout-item]"),
-	)
-		.filter((item) => range.intersectsNode(item))
-		.flatMap((item) => {
-			const whole = document.createRange();
-			whole.selectNodeContents(item);
-			return mergeClientRectsIntoLines(Array.from(whole.getClientRects()));
-		});
+	const ancestor = range.commonAncestorContainer;
+	const block = (
+		ancestor instanceof Element ? ancestor : ancestor.parentElement
+	)?.closest<HTMLElement>("[data-layout-item]");
+	const items =
+		block && root.contains(block)
+			? [block]
+			: Array.from(
+					root.querySelectorAll<HTMLElement>("[data-layout-item]"),
+				).filter((item) => range.intersectsNode(item));
+	const fullLines = items.flatMap((item) => {
+		const whole = document.createRange();
+		whole.selectNodeContents(item);
+		return mergeClientRectsIntoLines(Array.from(whole.getClientRects()));
+	});
 	return fullLineSelectionRects(
 		mergeClientRectsIntoLines(Array.from(range.getClientRects())),
 		fullLines,
@@ -163,8 +169,10 @@ export function translatedSentenceAtPoint(
 		x <= rect.left + rect.width &&
 		y >= rect.top &&
 		y <= rect.top + rect.height;
+	// Empty paragraph margins and line gaps cannot belong to any sentence.
+	if (!fullLines.some(containsPoint)) return null;
 	const spans = block.querySelectorAll<HTMLElement>("[data-sentence]");
-	if (!spans.length) return fullLines.some(containsPoint) ? block : null;
+	if (!spans.length) return block;
 	for (const span of spans) {
 		if (fullLineSelectionRects(lines(span), fullLines).some(containsPoint)) {
 			return span;

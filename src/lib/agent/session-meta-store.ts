@@ -626,26 +626,31 @@ export const sessionMetaStore = createStore<SessionMetaState>((set, get) => {
 
 		recordContextUsage: (key, used, size, cost) => {
 			if (!key || size <= 0) return;
+			const base = get().entries[key]?.telemetry ?? EMPTY_TELEMETRY;
+			const amount = cost?.amount;
+			const totalCostAmount =
+				typeof amount === "number" && Number.isFinite(amount)
+					? Math.max(base.totalCostAmount, amount)
+					: base.totalCostAmount;
+			const costCurrency = cost?.currency || base.costCurrency;
+			if (
+				base.lastContextUsed === used &&
+				base.lastContextSize === size &&
+				base.totalCostAmount === totalCostAmount &&
+				base.costCurrency === costCurrency
+			)
+				return;
 			updateAndPersist((s) => ({
-				entries: patchEntry(s.entries, key, (prev) => {
-					const base = prev.telemetry ?? EMPTY_TELEMETRY;
-					const nextCost =
-						cost &&
-						typeof cost.amount === "number" &&
-						Number.isFinite(cost.amount)
-							? Math.max(base.totalCostAmount, cost.amount)
-							: base.totalCostAmount;
-					return {
-						...prev,
-						telemetry: {
-							...base,
-							lastContextUsed: used,
-							lastContextSize: size,
-							totalCostAmount: nextCost,
-							costCurrency: cost?.currency || base.costCurrency,
-						},
-					};
-				}),
+				entries: patchEntry(s.entries, key, (prev) => ({
+					...prev,
+					telemetry: {
+						...base,
+						lastContextUsed: used,
+						lastContextSize: size,
+						totalCostAmount,
+						costCurrency,
+					},
+				})),
 			}));
 		},
 	};

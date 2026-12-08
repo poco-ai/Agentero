@@ -43,6 +43,54 @@ pub const MAX_AUTO_TRANSLATE_IMPORT_CONCURRENCY: u32 = 5;
 /// (the settings UI offers 1–8; higher values trigger provider rate limits).
 pub const MAX_TRANSLATE_CONCURRENCY: u32 = 8;
 
+const LAYOUT_BACKENDS: &[&str] = &["local", "paddle", "mineru"];
+const PARSER_BACKENDS: &[&str] = &[
+    "local",
+    BUILTIN_PROVIDER_ID,
+    "paddle",
+    "mineru",
+    "openaiCompatible",
+];
+// MinerU `language` vocabulary (API v4); anything else resets to the
+// Chinese-English default so the request never carries an unknown pack id.
+const MINERU_LANGUAGES: &[&str] = &[
+    "ch",
+    "ch_server",
+    "en",
+    "japan",
+    "korean",
+    "chinese_cht",
+    "ta",
+    "te",
+    "ka",
+    "el",
+    "th",
+    "latin",
+    "arabic",
+    "cyrillic",
+    "east_slavic",
+    "devanagari",
+];
+
+const MAX_TRANSLATE_TEMPLATE_CHARS: usize = 8000;
+
+// A small data-only export keeps settings usable without loading Tauri (web,
+// workers and tests). Only compile-time defaults, never a user's credentials.
+#[cfg(any(test, feature = "bindings-export"))]
+pub(crate) fn frontend_settings() -> serde_json::Value {
+    serde_json::json!({
+        "layout": LayoutSettings::default(),
+        "layoutBackends": LAYOUT_BACKENDS,
+        "parserBackends": PARSER_BACKENDS,
+        "mineruLanguages": MINERU_LANGUAGES,
+        "translate": TranslateSettings::default(),
+        "translateConcurrency": default_translate_concurrency(),
+        "maxTranslateConcurrency": MAX_TRANSLATE_CONCURRENCY,
+        "maxImportConcurrency": MAX_AUTO_TRANSLATE_IMPORT_CONCURRENCY,
+        "maxTemplateChars": MAX_TRANSLATE_TEMPLATE_CHARS,
+    })
+}
+
 /// Built-in provider id, re-exported so the Host never re-types the literal.
 pub use agentero_core::features::translate::BUILTIN_PROVIDER_ID;
 
@@ -183,6 +231,11 @@ pub struct AppSettings {
     /// Subtle in-app sound cues (agent attention / turn done / failure).
     #[serde(default = "default_true")]
     pub sound_enabled: bool,
+    /// OS notifications for background work that finishes while the window is
+    /// unfocused. Off by default; the frontend asks the OS for permission when
+    /// the user enables it.
+    #[serde(default)]
+    pub system_notifications_enabled: bool,
     /// PDF page layout: `none` (single page) | `odd` | `even` (two-page spread).
     #[serde(default = "default_pdf_spread_mode")]
     pub pdf_spread_mode: String,
@@ -626,6 +679,7 @@ impl Default for AppSettings {
             vim_mode: false,
             hint_mode_enabled: true,
             sound_enabled: true,
+            system_notifications_enabled: false,
             pdf_spread_mode: default_pdf_spread_mode(),
             pdf_translate_tab: default_pdf_translate_tab(),
             pdf_sentence_hover: true,
@@ -1606,7 +1660,7 @@ fn merge_secrets(incoming: &mut AppSettings, previous: &AppSettings) {
 fn cap_translate_template(raw: &str) -> String {
     agentero_core::features::translate::strip_unknown_translate_placeholders(raw)
         .chars()
-        .take(8000)
+        .take(MAX_TRANSLATE_TEMPLATE_CHARS)
         .collect()
 }
 
@@ -1888,19 +1942,11 @@ fn normalize(s: &mut AppSettings) {
     s.translate.custom_system = cap_translate_template(&s.translate.custom_system);
     s.translate.custom_user = cap_translate_template(&s.translate.custom_user);
 
-    const LAYOUT_BACKENDS: &[&str] = &["local", "paddle", "mineru"];
     if !LAYOUT_BACKENDS.contains(&s.layout.backend.as_str()) {
         s.layout.backend = default_layout_backend();
     }
     // The whitelist is what makes a selection stick: normalize runs on every
     // save, so an unlisted parser backend is silently reset and persisted.
-    const PARSER_BACKENDS: &[&str] = &[
-        "local",
-        "paddle",
-        "mineru",
-        "openaiCompatible",
-        BUILTIN_PROVIDER_ID,
-    ];
     if !PARSER_BACKENDS.contains(&s.layout.parser_backend.as_str()) {
         s.layout.parser_backend = default_parser_backend();
     }
@@ -1955,26 +2001,6 @@ fn embedding_uses_builtin(settings: &EmbeddingSettings) -> bool {
 
 fn normalize_layout_provider_configs(configs: &mut HashMap<String, LayoutProviderConfig>) {
     const PROVIDERS: &[&str] = &["paddle", "mineru", "openaiCompatible"];
-    // MinerU `language` vocabulary (API v4); anything else resets to the
-    // Chinese-English default so the request never carries an unknown pack id.
-    const MINERU_LANGUAGES: &[&str] = &[
-        "ch",
-        "ch_server",
-        "en",
-        "japan",
-        "korean",
-        "chinese_cht",
-        "ta",
-        "te",
-        "ka",
-        "el",
-        "th",
-        "latin",
-        "arabic",
-        "cyrillic",
-        "east_slavic",
-        "devanagari",
-    ];
     configs.retain(|k, _| PROVIDERS.contains(&k.as_str()));
     for cfg in configs.values_mut() {
         cfg.api_key = cfg.api_key.trim().to_string();

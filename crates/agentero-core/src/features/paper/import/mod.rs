@@ -693,23 +693,7 @@ pub async fn import_local_pdfs(
     let task_id = args.task_id.clone();
     let recognize_sync = args.recognize_sync;
     let translator_base_url = args.translator_base_url.clone();
-    let entries: Vec<LocalPdfImportEntry> = if !args.entries.is_empty() {
-        args.entries
-    } else {
-        args.file_paths
-            .into_iter()
-            .map(|file_path| LocalPdfImportEntry {
-                file_path,
-                title: None,
-                authors: None,
-                year: None,
-                doi: None,
-                arxiv_id: None,
-                extra: None,
-            })
-            .collect()
-    };
-    let entries = dedupe_local_pdf_entries(entries);
+    let entries = dedupe_local_pdf_entries(args.into_entries());
 
     let mut papers_out = Vec::new();
     let mut errors = Vec::new();
@@ -752,6 +736,71 @@ pub async fn import_local_pdfs(
     })
 }
 
+impl ImportLocalPdfArgs {
+    pub fn into_entries(self) -> Vec<LocalPdfImportEntry> {
+        if !self.entries.is_empty() {
+            self.entries
+        } else {
+            self.file_paths
+                .into_iter()
+                .map(|file_path| LocalPdfImportEntry {
+                    file_path,
+                    title: None,
+                    authors: None,
+                    year: None,
+                    doi: None,
+                    arxiv_id: None,
+                    extra: None,
+                })
+                .collect()
+        }
+    }
+}
+
+impl LocalPdfImportEntry {
+    pub fn pdf_path(&self) -> Result<PathBuf, AppError> {
+        let src = PathBuf::from(self.file_path.trim());
+        if !src.is_file() {
+            return Err(AppError::message("file not found"));
+        }
+        let is_pdf = src
+            .extension()
+            .and_then(|e| e.to_str())
+            .is_some_and(|e| e.eq_ignore_ascii_case("pdf"));
+        if !is_pdf {
+            return Err(AppError::message("not a PDF file"));
+        }
+
+        Ok(src)
+    }
+
+    pub fn title_and_id(&self, stem: &str) -> (String, String) {
+        let title = self
+            .title
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(|s| s.to_string())
+            .unwrap_or_else(|| title_from_stem(stem));
+        let base_id = self
+            .arxiv_id
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(slug_from_stem)
+            .or_else(|| {
+                self.doi
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .map(doi_slug)
+            })
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| slug_from_stem(stem));
+        (title, base_id)
+    }
+}
+
 /// Drop repeated source files (same path spelled with `\` vs `/`, or Windows
 /// case variants) so one drop/pick never commits the same PDF twice.
 fn dedupe_local_pdf_entries(entries: Vec<LocalPdfImportEntry>) -> Vec<LocalPdfImportEntry> {
@@ -788,44 +837,12 @@ async fn import_one_local_pdf(
         paper_commit, AssetsPolicy, CommitStatus, DedupePolicy, PaperCommitOptions,
     };
 
-    let src = PathBuf::from(entry.file_path.trim());
-    if !src.is_file() {
-        return Err(AppError::message("file not found"));
-    }
-    let is_pdf = src
-        .extension()
-        .and_then(|e| e.to_str())
-        .is_some_and(|e| e.eq_ignore_ascii_case("pdf"));
-    if !is_pdf {
-        return Err(AppError::message("not a PDF file"));
-    }
+    let src = entry.pdf_path()?;
 
     // Path-less drops are staged as `<import-tmp>/<stamp>-<name>`; never derive
     // the paper title/id from the Host stamp (#801).
     let stem = import_metadata_stem(&src, import_staging_dir().as_deref());
-    let mut title = entry
-        .title
-        .as_deref()
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(|s| s.to_string())
-        .unwrap_or_else(|| title_from_stem(stem));
-    let mut base_id = entry
-        .arxiv_id
-        .as_deref()
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(slug_from_stem)
-        .or_else(|| {
-            entry
-                .doi
-                .as_deref()
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
-                .map(doi_slug)
-        })
-        .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| slug_from_stem(stem));
+    let (mut title, mut base_id) = entry.title_and_id(stem);
 
     let dialog_meta = entry.title.is_some()
         || entry.doi.is_some()
@@ -1077,7 +1094,7 @@ pub fn allocate_paper_path(
     unique_local_id: bool,
 ) -> (String, String, PathBuf) {
     let taken = |id: &str, path_rel: &str| -> bool {
-        vault.join(path_rel).exists()
+        vault.join(path_rel).symlink_metadata().is_ok()
             || matches!(papers::get_by_path(vault, path_rel), Ok(Some(_)))
             || (unique_local_id && matches!(papers::get_by_id(vault, id), Ok(Some(_))))
     };
@@ -1091,6 +1108,32 @@ pub fn allocate_paper_path(
         }
         id = format!("{base_id}-{n}");
         n += 1;
+    }
+}
+
+// Both local imports and Zotero must own the leaf before writing or rolling
+// back. A concurrent import can take a candidate after the catalog check.
+pub fn create_paper_folder(
+    vault: &Path,
+    parent: &str,
+    meta: &mut PaperRecord,
+) -> Result<(String, PathBuf), AppError> {
+    let local =
+        meta.paper_type == papers::PaperKind::Pdf && meta.doi.is_none() && meta.arxiv_id.is_none();
+    loop {
+        let (id, rel, dir) = allocate_paper_path(vault, parent, &meta.id, local);
+        // Legacy arXiv ids such as hep-th/9901001 include a directory.
+        if let Some(parent_dir) = dir.parent() {
+            fs::create_dir_all(parent_dir)?;
+        }
+        match fs::create_dir(&dir) {
+            Ok(()) => {
+                meta.id = id;
+                return Ok((rel, dir));
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(e.into()),
+        }
     }
 }
 

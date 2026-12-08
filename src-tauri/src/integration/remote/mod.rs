@@ -6,7 +6,6 @@ pub mod catalog_mirror;
 mod catalog_snapshot;
 pub mod import_bridge;
 pub mod launch;
-pub mod node_tunnel;
 pub(crate) mod paper_commit;
 pub mod session;
 #[cfg(unix)]

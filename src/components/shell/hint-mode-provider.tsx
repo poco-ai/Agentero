@@ -1,4 +1,10 @@
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import {
+	type ReactNode,
+	useEffect,
+	useLayoutEffect,
+	useRef,
+	useState,
+} from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { useSettings } from "@/hooks/use-app-stores";
@@ -34,7 +40,6 @@ export function HintModeProvider({ children }: { children: ReactNode }) {
 	const enabled = useSettings((settings) => settings.hintModeEnabled);
 	const vimMode = useSettings((settings) => settings.vimMode);
 	const [session, setSession] = useState<HintSession | null>(null);
-	const [announcement, setAnnouncement] = useState("");
 	const sessionRef = useRef(session);
 	sessionRef.current = session;
 
@@ -46,9 +51,7 @@ export function HintModeProvider({ children }: { children: ReactNode }) {
 	useEffect(() => {
 		const doc = document;
 		const exit = () => {
-			if (!sessionRef.current) return;
 			setSession(null);
-			setAnnouncement("");
 		};
 		const enter = () => {
 			// Only real modals own the scan scope. PDF / hover cards are
@@ -62,7 +65,6 @@ export function HintModeProvider({ children }: { children: ReactNode }) {
 			const targets = collectHintTargets(root);
 			const labels = assignHintLabels(targets.length);
 			setSession({ targets, labels, query: "" });
-			setAnnouncement(t("navigator.hintTargets", { count: targets.length }));
 		};
 		const onKeyDown = (event: KeyboardEvent) => {
 			// Read the module cache rather than a render-time ref: cross-window
@@ -150,28 +152,32 @@ export function HintModeProvider({ children }: { children: ReactNode }) {
 			// Unknown keys keep the current prefix so the labels stay readable.
 			if (match.kind === "partial") setSession({ ...current, query });
 		};
-		const onCancel = () => exit();
-		const observer = new MutationObserver(() => {
-			if (
-				sessionRef.current?.targets.some(({ element }) => !element.isConnected)
-			)
-				exit();
-		});
-		observer.observe(doc.body, { childList: true, subtree: true });
 		window.addEventListener("keydown", onKeyDown, true);
+		return () => window.removeEventListener("keydown", onKeyDown, true);
+	}, []);
+
+	// Only a live set of labels needs to watch the document for removals.
+	// Typing a partial label leaves this set and its listeners intact.
+	const targets = session?.targets;
+	useLayoutEffect(() => {
+		if (!targets) return;
+		const onCancel = () => setSession(null);
+		const observer = new MutationObserver(() => {
+			if (targets.some(({ element }) => !element.isConnected)) onCancel();
+		});
+		observer.observe(document.body, { childList: true, subtree: true });
 		window.addEventListener("scroll", onCancel, true);
 		window.addEventListener("resize", onCancel);
 		window.addEventListener("blur", onCancel);
 		window.addEventListener("pointerdown", onCancel, true);
 		return () => {
 			observer.disconnect();
-			window.removeEventListener("keydown", onKeyDown, true);
 			window.removeEventListener("scroll", onCancel, true);
 			window.removeEventListener("resize", onCancel);
 			window.removeEventListener("blur", onCancel);
 			window.removeEventListener("pointerdown", onCancel, true);
 		};
-	}, [t]);
+	}, [targets]);
 
 	return (
 		<>
@@ -212,7 +218,7 @@ export function HintModeProvider({ children }: { children: ReactNode }) {
 					)
 				: null}
 			<div aria-live="polite" className="sr-only">
-				{announcement}
+				{targets ? t("navigator.hintTargets", { count: targets.length }) : ""}
 			</div>
 		</>
 	);

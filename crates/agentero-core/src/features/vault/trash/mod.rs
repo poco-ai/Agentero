@@ -364,48 +364,119 @@ fn read_manifest(batch_dir: &Path) -> Result<TrashManifest, AppError> {
             "Invalid trash manifest location",
         ));
     }
-    let raw = fs::read_to_string(manifest_path)
-        .map_err(|_| AppError::message("trash batch not found"))?;
-    let manifest: TrashManifest = serde_json::from_str(&raw)?;
-    validate_batch_id(&manifest.batch_id)?;
-    if batch_dir.file_name().and_then(|s| s.to_str()) != Some(&manifest.batch_id) {
-        return Err(AppError::message("Trash batch ID mismatch"));
+    let raw = fs::read(manifest_path).map_err(|_| AppError::message("trash batch not found"))?;
+    let batch_id = batch_dir
+        .file_name()
+        .and_then(|s| s.to_str())
+        .unwrap_or_default();
+    TrashManifest::parse(&raw, batch_id)
+}
+
+impl TrashPlan {
+    pub fn into_manifest(self) -> Result<TrashManifest, AppError> {
+        let manifest = TrashManifest {
+            batch_id: self.batch_id,
+            created_at: crate::time::now_rfc3339_millis(),
+            items: self.items.into_iter().map(Into::into).collect(),
+        };
+        // Never move a file into a batch we could not read back.
+        manifest.validate()?;
+        Ok(manifest)
     }
-    for item in &manifest.items {
-        let rel = normalize_rel_separators(&item.rel);
-        if !is_trash_candidate(&rel)
-            || crate::fs::sanitize_vault_rel(&rel).as_deref() != Ok(rel.as_str())
-            || rel.as_bytes().get(1) == Some(&b':')
-        {
-            return Err(AppError::domain(
-                "scope_denied",
-                "Invalid trash destination",
-            ));
+}
+
+impl TrashManifest {
+    pub fn parse(bytes: &[u8], batch_id: &str) -> Result<Self, AppError> {
+        let manifest: Self = serde_json::from_slice(bytes)?;
+        if batch_id != manifest.batch_id {
+            return Err(AppError::message("Trash batch ID mismatch"));
         }
-        if item.stored.is_empty()
-            || item.stored == "."
-            || item.stored == ".."
-            || item.stored.contains(['/', '\\'])
-            || item.stored.as_bytes().get(1) == Some(&b':')
-        {
-            return Err(AppError::domain(
-                "scope_denied",
-                "Invalid trash storage name",
-            ));
-        }
-        for row in &item.catalog_rows {
-            let path = normalize_rel_separators(&row.path);
-            if crate::fs::sanitize_vault_rel(&path).as_deref() != Ok(path.as_str())
-                || !Path::new(&path).starts_with(&rel)
+        manifest.validate()?;
+        Ok(manifest)
+    }
+
+    fn validate(&self) -> Result<(), AppError> {
+        validate_batch_id(&self.batch_id)?;
+        for item in &self.items {
+            let rel = normalize_rel_separators(&item.rel);
+            if item.rel.starts_with(['/', '\\'])
+                || !is_trash_candidate(&rel)
+                || crate::fs::sanitize_vault_rel(&rel).as_deref() != Ok(rel.as_str())
+                || rel.as_bytes().get(1) == Some(&b':')
             {
                 return Err(AppError::domain(
                     "scope_denied",
-                    "Invalid catalog snapshot path",
+                    "Invalid trash destination",
                 ));
             }
+            if item.stored.is_empty()
+                || item.stored == "."
+                || item.stored == ".."
+                || item.stored.contains(['/', '\\'])
+                || item.stored.as_bytes().get(1) == Some(&b':')
+            {
+                return Err(AppError::domain(
+                    "scope_denied",
+                    "Invalid trash storage name",
+                ));
+            }
+            for row in &item.catalog_rows {
+                let path = normalize_rel_separators(&row.path);
+                if row.path.starts_with(['/', '\\'])
+                    || crate::fs::sanitize_vault_rel(&path).as_deref() != Ok(path.as_str())
+                    || !Path::new(&path).starts_with(&rel)
+                {
+                    return Err(AppError::domain(
+                        "scope_denied",
+                        "Invalid catalog snapshot path",
+                    ));
+                }
+            }
+        }
+        Ok(())
+    }
+
+    pub fn entry(&self, item: &TrashItem, is_dir: bool) -> TrashEntry {
+        let name = Path::new(&item.rel)
+            .file_name()
+            .and_then(|s| s.to_str())
+            .unwrap_or(item.rel.as_str())
+            .to_string();
+        TrashEntry {
+            id: format!("{}::{}", self.batch_id, item.stored),
+            batch_id: self.batch_id.clone(),
+            stored: item.stored.clone(),
+            rel: item.rel.clone(),
+            name,
+            title: snapshot_title(&item.catalog_rows),
+            deleted_at: self.created_at.clone(),
+            is_dir,
         }
     }
-    Ok(manifest)
+
+    pub fn finish_catalog(
+        self,
+        vault_root: &Path,
+        rels: &[String],
+    ) -> Result<TrashResult, AppError> {
+        let mut rels_out: Vec<String> = self.items.iter().map(|item| item.rel.clone()).collect();
+        delete_trashed_catalog(vault_root, &self.batch_id, &self.items)?;
+        let mut ids = Vec::new();
+        for item in &self.items {
+            for row in &item.catalog_rows {
+                if !row.id.is_empty() {
+                    ids.push(row.id.clone());
+                }
+            }
+        }
+        rels_out.extend(delete_absent_paper_rows(vault_root, rels, &ids)?);
+
+        Ok(TrashResult {
+            batch_id: self.batch_id,
+            count: self.items.len(),
+            rels: rels_out,
+        })
+    }
 }
 
 fn write_manifest(batch_dir: &Path, manifest: &TrashManifest) -> Result<(), AppError> {
@@ -457,12 +528,8 @@ pub fn trash_paths(vault_root: &Path, rels: &[String]) -> Result<TrashResult, Ap
     // Join the trash root and the batch id as path components. The id has
     // already rejected `/` and `\`, so it cannot add another segment.
     let batch_dir = vault_root.join(TRASH_REL).join(&plan.batch_id);
+    let mut manifest = plan.into_manifest()?;
     fs::create_dir_all(&batch_dir)?;
-    let mut manifest = TrashManifest {
-        batch_id: plan.batch_id,
-        created_at: crate::time::now_rfc3339_millis(),
-        items: plan.items.into_iter().map(Into::into).collect(),
-    };
     write_manifest(&batch_dir, &manifest)?;
     for index in 0..manifest.items.len() {
         let item = &manifest.items[index];
@@ -470,23 +537,7 @@ pub fn trash_paths(vault_root: &Path, rels: &[String]) -> Result<TrashResult, Ap
         manifest.items[index].phase = TrashPhase::Trashed;
         write_manifest(&batch_dir, &manifest)?;
     }
-    let mut rels_out: Vec<String> = manifest.items.iter().map(|item| item.rel.clone()).collect();
-    delete_trashed_catalog(vault_root, &manifest.batch_id, &manifest.items)?;
-    let mut ids = Vec::new();
-    for item in &manifest.items {
-        for row in &item.catalog_rows {
-            if !row.id.is_empty() {
-                ids.push(row.id.clone());
-            }
-        }
-    }
-    rels_out.extend(delete_absent_paper_rows(vault_root, rels, &ids)?);
-
-    Ok(TrashResult {
-        batch_id: manifest.batch_id,
-        count: manifest.items.len(),
-        rels: rels_out,
-    })
+    manifest.finish_catalog(vault_root, rels)
 }
 
 /// Result of a delete request (trash or permanent).
@@ -662,21 +713,7 @@ pub fn list_trash(vault_root: &Path) -> Result<Vec<TrashEntry>, AppError> {
                 continue;
             }
             let is_dir = batch_dir.join(&item.stored).is_dir();
-            let name = Path::new(&item.rel)
-                .file_name()
-                .and_then(|s| s.to_str())
-                .unwrap_or(item.rel.as_str())
-                .to_string();
-            out.push(TrashEntry {
-                id: format!("{}::{}", manifest.batch_id, item.stored),
-                batch_id: manifest.batch_id.clone(),
-                stored: item.stored.clone(),
-                rel: item.rel.clone(),
-                name,
-                title: snapshot_title(&item.catalog_rows),
-                deleted_at: manifest.created_at.clone(),
-                is_dir,
-            });
+            out.push(manifest.entry(item, is_dir));
         }
     }
     out.sort_by(|a, b| b.deleted_at.cmp(&a.deleted_at));

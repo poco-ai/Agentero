@@ -39,11 +39,15 @@ pub struct JobOfferEvent(pub crate::features::jobs::JobOfferPayload);
 #[tauri_specta(event_name = "job:changed")]
 pub struct JobChangedEvent(pub crate::features::jobs::JobChangedPayload);
 
-/// One experiment task record changed on the board (node poll or mutation).
-/// Payload is the wire mirror of the core `TaskRecord` (camelCase).
+/// One lab run updated (new metrics or terminal status).
 #[derive(specta::Type, tauri_specta::Event)]
-#[tauri_specta(event_name = "experiment:changed")]
-pub struct ExperimentChangedEvent(pub crate::features::experiments::service::TaskRecordWire);
+#[tauri_specta(event_name = "lab:run-updated")]
+pub struct LabRunUpdatedEvent(pub crate::features::experiments::service::LabRunUpdatedPayload);
+
+/// Terminal run wakeup briefing for Copilot / AutoResearch loops.
+#[derive(specta::Type, tauri_specta::Event)]
+#[tauri_specta(event_name = "lab:wakeup")]
+pub struct LabWakeupEvent(pub crate::features::experiments::service::LabWakeupPayload);
 
 /// Owned mirror of the private `JobEventPayload` in `features::lifecycle`
 /// (shared by `job:completed` / `job:failed`).
@@ -119,6 +123,10 @@ pub struct VaultFileChangedEvent(pub crate::features::vault::watcher::FileChange
 #[derive(specta::Type, tauri_specta::Event)]
 #[tauri_specta(event_name = "settings:changed")]
 pub struct SettingsChangedEvent(pub crate::features::system::settings::AppSettings);
+
+#[derive(specta::Type, tauri_specta::Event)]
+#[tauri_specta(event_name = "layout:chrome-changed")]
+pub struct LayoutChromeChangedEvent(pub crate::features::system::layout::ChromeLayout);
 
 #[derive(specta::Type, tauri_specta::Event)]
 #[tauri_specta(event_name = "settings:section-requested")]
@@ -340,6 +348,12 @@ pub struct SyncMirrorEvent {
     pub error: Option<String>,
 }
 
+#[derive(specta::Type, tauri_specta::Event)]
+#[tauri_specta(event_name = "catalog:changed")]
+pub struct CatalogChangedEvent(
+    pub crate::features::paper::catalog::commands::CatalogChangedPayload,
+);
+
 /// Owned mirror of the private core `PaperEventPayload` envelope
 /// (`paper:imported` / `paper:assets-ready`).
 #[derive(serde::Serialize, specta::Type)]
@@ -454,6 +468,10 @@ fn event_names_match_emit_literals() {
         agentero_core::features::lifecycle::PAPER_RENAMED_EVENT
     );
     assert_eq!(
+        LayoutChromeChangedEvent::NAME,
+        crate::features::system::layout::LAYOUT_CHROME_CHANGED_EVENT
+    );
+    assert_eq!(
         McpStatusEvent::NAME,
         crate::integration::mcp::MCP_STATUS_EVENT
     );
@@ -510,7 +528,8 @@ fn registered_event_names() -> BTreeSet<String> {
     let mut names: Vec<&str> = vec![
         JobOfferEvent::NAME,
         JobChangedEvent::NAME,
-        ExperimentChangedEvent::NAME,
+        LabRunUpdatedEvent::NAME,
+        LabWakeupEvent::NAME,
         JobCompletedEvent::NAME,
         JobFailedEvent::NAME,
         MenuInvokedEvent::NAME,
@@ -521,6 +540,7 @@ fn registered_event_names() -> BTreeSet<String> {
         WindowClosedEvent::NAME,
         VaultFileChangedEvent::NAME,
         SettingsChangedEvent::NAME,
+        LayoutChromeChangedEvent::NAME,
         SettingsSectionRequestedEvent::NAME,
         SettingsVaultRequestedEvent::NAME,
         WordChangedEvent::NAME,
@@ -557,6 +577,7 @@ fn registered_event_names() -> BTreeSet<String> {
         SyncStateEvent::NAME,
         SyncProgressEvent::NAME,
         SyncMirrorEvent::NAME,
+        CatalogChangedEvent::NAME,
         PaperImportedEvent::NAME,
         PaperAssetsReadyEvent::NAME,
         PaperRenamedEventPayload::NAME,

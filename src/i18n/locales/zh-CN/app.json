@@ -9,7 +9,7 @@
 		"remoteArxiv": "远程 arXiv"
 	},
 	"sidebarTabs": {
-		"newTab": "新建右侧栏标签页",
+		"newTab": "新标签页",
 		"newAgent": "Agent 会话",
 		"currentNotes": "当前论文笔记",
 		"openFile": "工作区目录树",
@@ -26,7 +26,8 @@
 		"hideFileTree": "隐藏文件树",
 		"resizeFileTree": "调整文件树宽度",
 		"noOpenableFiles": "当前知识库没有可打开的文件",
-		"retry": "重试"
+		"retry": "重试",
+		"terminal": "终端"
 	},
 	"sidebarBrowser": {
 		"title": "浏览器",
@@ -122,6 +123,7 @@
 		"vaultRefresh": "刷新文件树",
 		"vaultReveal": "在 Finder 中显示",
 		"vaultTerminal": "在终端中打开",
+		"terminalOpen": "新建终端",
 		"vaultCollapseTreeCurrent": "折叠选中文件夹",
 		"vaultCollapseTreeDefault": "折叠文件树（仅展开 papers/）",
 		"viewToggleSidebar": "显示/隐藏侧栏",
@@ -177,6 +179,11 @@
 		"notesPlaceholder": "在此撰写这篇论文的笔记…"
 	},
 	"diskConflict": {
+		"discard": "放弃此草稿",
+		"confirmDiscard": "放弃“{{name}}”的未保存改动并恢复上次保存的内容？此操作无法撤销，已经发出的写入仍可能完成。之后请重新执行关闭或切换操作。",
+		"leaveBlocked": "保存未完成，文档仍然打开。请检查文件后重试。",
+		"remoteUncertain": "远程写入可能仍在进行，文档已保留。请核对远程文件后再重试。",
+		"localCopy": "另存本地副本",
 		"title": "“{{name}}”已被外部修改（已保留你的草稿）",
 		"reload": "载入磁盘版",
 		"keepDraft": "保留草稿",
@@ -190,10 +197,11 @@
 		"close": "关闭 {{title}}",
 		"showHtml": "显示 HTML 版本",
 		"showPdf": "显示 PDF 版本",
-		"paperNote": "笔记 · {{name}}",
 		"noteSwitcher": "切换笔记",
 		"noteMain": "主笔记",
 		"newNote": "新建笔记",
+		"renameNote": "重命名",
+		"renameNoteAria": "重命名笔记 {{name}}",
 		"openTexPdf": "打开 PDF",
 		"texCompiling": "正在编译…",
 		"contextCopyPath": "复制路径",
@@ -406,6 +414,16 @@
 		"connector": "正在保存 Connector 附件",
 		"connectorComplete": "Connector 附件已就绪",
 		"connectorFailed": "保存 Connector 附件失败"
+	},
+	"notifications": {
+		"done": "已完成",
+		"failed": "失败",
+		"failedWith": "失败：{{error}}",
+		"connectorTitle": "Connector 附件",
+		"libraryIoTitle": "文献库导入/导出",
+		"agentDoneTitle": "Agent 已完成",
+		"agentFailedTitle": "Agent 运行失败",
+		"agentAttentionTitle": "Agent 需要你的确认"
 	},
 	"reminders": {
 		"dismiss": "不再提醒",

@@ -14,7 +14,6 @@ import { isTauri } from "@/lib/core/tauri";
 import { localFileToArrayBuffer } from "@/lib/paper";
 import { isRecentBookmarkWrite } from "@/lib/pdf/bookmark-echo";
 import { isResearchTablePath } from "@/lib/research-table/model";
-import { onTexFileSaved } from "@/lib/tex/auto-build";
 import {
 	isMarkdownPath,
 	isPathMissingError,
@@ -23,7 +22,7 @@ import {
 	writeVaultFile,
 } from "@/lib/vault";
 import { primeSeedCache } from "@/lib/vault/seed-cache";
-import { getVaultPath } from "@/lib/vault/store";
+import { currentVaultSession, getVaultPath } from "@/lib/vault/store";
 import { applyWikiPaths } from "@/lib/wiki/api";
 import {
 	bumpWikiIndexRevision,
@@ -44,6 +43,7 @@ import {
 	syncTabSeedsForPath,
 	tabIsPaperNotes,
 } from "./tabs";
+import { textEditorFor } from "./text-editor-flush";
 import { isHtmlPath, viewerModeSpec } from "./viewer";
 
 /** Collect vault-relative paths with unsaved edits (rename preflight). */
@@ -70,12 +70,8 @@ const reseedGuard = new Set<string>();
 /** The editors that autosave through the shared persist pipeline. */
 type PersistKind = "markdown" | "text";
 
-/** Serialized saves per kind, keyed by normalized absolute path: overlapping
- * editor lifecycles cannot race their disk snapshot checks and writes. */
-const persistQueues: Record<PersistKind, Map<string, Promise<boolean>>> = {
-	markdown: new Map(),
-	text: new Map(),
-};
+/** One write lane per resource, even if two viewers use different modes. */
+const persistQueues = new Map<string, Promise<boolean>>();
 
 export async function updateMarkdownOnDisk(
 	path: string,
@@ -83,8 +79,7 @@ export async function updateMarkdownOnDisk(
 	dirtyError: string,
 ): Promise<void> {
 	const key = normalizeTabPath(path);
-	const queue = persistQueues.markdown;
-	const attempt = (queue.get(key) ?? Promise.resolve(false))
+	const attempt = (persistQueues.get(key) ?? Promise.resolve(false))
 		.catch(() => false)
 		.then(async () => {
 			const current = await readVaultFile(path).catch((error: unknown) => {
@@ -106,11 +101,11 @@ export async function updateMarkdownOnDisk(
 			await applyDiskChange(path);
 			return true;
 		});
-	queue.set(key, attempt);
+	persistQueues.set(key, attempt);
 	try {
 		await attempt;
 	} finally {
-		if (queue.get(key) === attempt) queue.delete(key);
+		if (persistQueues.get(key) === attempt) persistQueues.delete(key);
 	}
 }
 
@@ -133,9 +128,25 @@ const persistOutcomes: Record<
 		});
 		for (const id of conflicts) promptMarkdownConflict(path, id);
 	},
-	text: (path, content) => {
-		setTabs((prev) => seedTabs(prev, path, content, "text"));
-		onTexFileSaved(path);
+	text: (path, content, writerId) => {
+		const key = normalizeTabPath(path);
+		updateDocuments((tabs) =>
+			tabs.map((tab) => {
+				if (
+					(tab.mode !== "text" && tab.mode !== "research-table") ||
+					normalizeTabPath(tab.path) !== key
+				)
+					return tab;
+				// The writer controls its own dirty flag. An independent dirty
+				// sibling must retain its old baseline for the next conflict check.
+				if (tab.id === writerId) return { ...tab, textSeed: content };
+				if (tab.textDirty || tab.textSeed === content) return tab;
+				return { ...tab, textSeed: content, textKey: tab.textKey + 1 };
+			}),
+		);
+		// No TeX build here: autosave flows through this outcome too, so a build
+		// would re-run latexmk on every typing pause. Only an explicit ⌘S save
+		// compiles (compileTexOnManualSave).
 	},
 };
 
@@ -172,6 +183,17 @@ const defaultDiskChangeSink: DiskChangeSink = {
  * pane changes and what its seed becomes.
  */
 function promptMarkdownConflict(path: string, tabId: string): void {
+	const session = currentVaultSession();
+	const current = () =>
+		session.isActive() &&
+		openDocuments().some(
+			(tab) =>
+				tab.id === tabId &&
+				tab.markdownConflict &&
+				normalizeTabPath(
+					(tabIsPaperNotes(tab) && tab.notesPath) || tab.path,
+				) === normalizeTabPath(path),
+		);
 	const name = path.split(/[\\/]/).pop() ?? path;
 	notifyReminder(i18n.t("app:diskConflict.title", { name }), {
 		id: `markdown-save-conflict:${tabId}`,
@@ -179,7 +201,9 @@ function promptMarkdownConflict(path: string, tabId: string): void {
 		onAction: () => {
 			void (async () => {
 				try {
+					if (!current()) return;
 					const content = await readVaultFile(path);
+					if (!current()) return;
 					primeSeedCache(path, content);
 					updateDocuments((prev) =>
 						applyMarkdownConflictChoice(prev, tabId, "load", content),
@@ -393,11 +417,12 @@ function persistTextLike(
 	content: string,
 	lastSaved: string,
 	writerId = "",
+	onMarkdownConflict?: () => void,
 ): Promise<boolean> {
 	if (!isTauri() || !getVaultPath() || !path) return Promise.resolve(false);
-	const queues = persistQueues[kind];
+	const session = currentVaultSession();
 	const normalizedPath = normalizeTabPath(path);
-	const previous = queues.get(normalizedPath) ?? Promise.resolve(false);
+	const previous = persistQueues.get(normalizedPath) ?? Promise.resolve(false);
 	let resolveEditor: (ok: boolean) => void = () => {};
 	const editorResult = new Promise<boolean>((resolve) => {
 		resolveEditor = resolve;
@@ -409,7 +434,8 @@ function persistTextLike(
 			try {
 				// Skip while this path is being reloaded from disk (external/Agent
 				// write): the unmount-flush must not clobber the fresh disk content.
-				if (reseedGuard.has(normalizedPath)) return false;
+				if (!session.isActive() || reseedGuard.has(normalizedPath))
+					return false;
 				const writer =
 					kind === "markdown"
 						? openDocuments().find((tab) => tab.id === writerId)
@@ -420,22 +446,33 @@ function persistTextLike(
 				}
 				// Conflict guard: if the file changed on disk since we last saved,
 				// do NOT silently overwrite — keep the user's in-memory edit and warn.
-				// A body this window wrote is not that external edit, even when the
+				// Only this writer can reuse its previous write, even when the
 				// editor snapshot is still the pre-index text.
-				try {
-					const disk = await readVaultFile(path);
+				const disk = await readVaultFile(path).catch((error: unknown) => {
+					// A failed read is not evidence that it is safe to overwrite.
+					if (isResearchTablePath(path) || !isPathMissingError(error))
+						throw error;
+					return null;
+				});
+				if (!session.isActive() || reseedGuard.has(normalizedPath))
+					return false;
+				if (disk !== null && disk !== content) {
 					const ownWrite = lastOwnWriteByPath.get(normalizedPath);
 					if (
 						isResearchTablePath(path)
-							? disk !== lastSaved && disk !== content
+							? disk !== lastSaved
 							: markdownDiskConflicts(
 									disk,
 									lastSaved,
-									kind !== "markdown" || ownWrite?.writerId === writerId
+									writerId && ownWrite?.writerId === writerId
 										? ownWrite?.content
 										: undefined,
 								)
 					) {
+						if (kind === "markdown" && onMarkdownConflict) {
+							onMarkdownConflict();
+							return false;
+						}
 						if (writer) {
 							updateDocuments((prev) =>
 								prev.map((tab) =>
@@ -448,6 +485,28 @@ function persistTextLike(
 							return false;
 						}
 						const name = path.split(/[\\/]/).pop() ?? path;
+						const editor =
+							kind === "text" ? textEditorFor(writerId) : undefined;
+						if (editor?.reload && editor.path === normalizedPath) {
+							notifyReminder(i18n.t("app:diskConflict.title", { name }), {
+								id: `text-save-conflict:${writerId}`,
+								actionLabel: i18n.t("app:diskConflict.reload"),
+								async onAction() {
+									const current = () =>
+										session.isActive() &&
+										textEditorFor(writerId) === editor &&
+										editor.draft?.() === content;
+									try {
+										if (!current()) return;
+										const disk = await readVaultFile(path);
+										if (current()) editor.reload?.(disk);
+									} catch (error) {
+										notifyError(errorText(error));
+									}
+								},
+							});
+							return false;
+						}
 						const notify = isResearchTablePath(path)
 							? notifyError
 							: notifyWarning;
@@ -459,11 +518,9 @@ function persistTextLike(
 						);
 						return false;
 					}
-				} catch (error) {
-					if (isResearchTablePath(path)) throw error;
-					// Missing/unreadable file → no conflict to guard against.
 				}
 				await writeVaultFile(path, content);
+				if (!session.isActive()) return false;
 				lastOwnWriteByPath.set(normalizedPath, { content, writerId });
 				// Advance the seed and remember the body before any await. Wiki
 				// indexing yields long enough for the watcher echo to land; if the
@@ -480,7 +537,7 @@ function persistTextLike(
 					if (vault) {
 						try {
 							await applyWikiPaths(vault, [path]);
-							bumpWikiIndexRevision();
+							if (session.isActive()) bumpWikiIndexRevision();
 						} catch {
 							// The watcher recorded the path; rename re-reads it.
 						}
@@ -494,10 +551,11 @@ function persistTextLike(
 				resolveEditor(editorOk);
 			}
 		});
-	queues.set(normalizedPath, attempt);
+	persistQueues.set(normalizedPath, attempt);
 	// Drop the queue entry once this attempt settles and is still the tail.
 	const settle = () => {
-		if (queues.get(normalizedPath) === attempt) queues.delete(normalizedPath);
+		if (persistQueues.get(normalizedPath) === attempt)
+			persistQueues.delete(normalizedPath);
 	};
 	void attempt.then(settle, settle);
 	return editorResult;
@@ -513,8 +571,9 @@ export function persistFile(
 	md: string,
 	lastSaved: string,
 	tabId: string,
+	onConflict?: () => void,
 ): Promise<boolean> {
-	return persistTextLike("markdown", path, md, lastSaved, tabId);
+	return persistTextLike("markdown", path, md, lastSaved, tabId, onConflict);
 }
 
 /**
@@ -525,6 +584,7 @@ export function persistTextFile(
 	path: string,
 	content: string,
 	lastSaved: string,
+	writerId?: string,
 ): Promise<boolean> {
-	return persistTextLike("text", path, content, lastSaved);
+	return persistTextLike("text", path, content, lastSaved, writerId);
 }

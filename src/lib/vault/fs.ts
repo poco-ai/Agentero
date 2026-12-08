@@ -223,10 +223,13 @@ export async function createVaultDirectory(path: string): Promise<void> {
 
 /**
  * Remove a file or directory under the vault.
- * Directories are removed recursively (including non-empty).
+ * Directories are removed recursively by default. Rollbacks can require an empty directory.
  * Remote vaults use SFTP remove (no recycle bin in MVP).
  */
-export async function removeVaultPath(path: string): Promise<void> {
+export async function removeVaultPath(
+	path: string,
+	{ recursive = true } = {},
+): Promise<void> {
 	if (!isTauri()) {
 		throw new Error(i18n.t("app:vault.writeDesktopOnly"));
 	}
@@ -237,9 +240,9 @@ export async function removeVaultPath(path: string): Promise<void> {
 	const remote = parseRemoteJoinedPath(trimmed);
 	if (remote) {
 		if (!remote.rel) throw new Error("invalid remote path");
-		await remoteRemove(remote.sessionId, remote.rel, true);
+		await remoteRemove(remote.sessionId, remote.rel, recursive);
 		return;
 	}
 	const { remove } = await import("@tauri-apps/plugin-fs");
-	await remove(normalizeLocalPath(trimmed), { recursive: true });
+	await remove(normalizeLocalPath(trimmed), { recursive });
 }

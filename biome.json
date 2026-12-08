@@ -19,6 +19,7 @@
 			"!agentero",
 			"!src/lib/writing/templates/vendor",
 			"!src/lib/core/bindings.ts",
+			"!src/lib/settings/host-defaults.ts",
 			"!src/lib/agent/openui/generated",
 			"!test/fixtures/openui-catalog.snapshot.json",
 			"!scripts/templates/openui-blocks.SKILL.md",

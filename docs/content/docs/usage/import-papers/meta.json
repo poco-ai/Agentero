@@ -1,0 +1,6 @@
+{
+	"title": "导入论文",
+	"collapsible": true,
+	"defaultOpen": false,
+	"pages": ["magic-wand", "local-pdf", "bibliography", "papers-folder", "zotero", "alphaxiv", "fix-metadata"]
+}

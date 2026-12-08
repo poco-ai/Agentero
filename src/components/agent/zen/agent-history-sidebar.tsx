@@ -41,6 +41,7 @@ import {
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
 import { AgentLogo } from "@/components/agent/agent-logo";
+import { AgentRailSurfaces } from "@/components/agent/zen/agent-rail-surfaces";
 import { useZenMultiVaultHistory } from "@/components/agent/zen/use-zen-history";
 import {
 	openSessionSortTime,
@@ -81,6 +82,7 @@ import {
 	TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { useVaultStore } from "@/hooks/use-app-stores";
+import { agentDock } from "@/lib/agent/agent-dock-registry";
 import {
 	type AcpSessionInfo,
 	type AgentTemplate,
@@ -1162,6 +1164,9 @@ export function AgentHistorySidebar({ active }: { active: boolean }) {
 		}
 		if (row.slotId) {
 			zenStore.getState().activateSlot(row.slotId);
+			// The row may already be the active slot while a surface tab holds
+			// the front, so ask the dock for the tab explicitly.
+			agentDock()?.focusSlot(row.slotId);
 			const slot = zenStore
 				.getState()
 				.slots.find((candidate) => candidate.id === row.slotId);
@@ -1449,9 +1454,10 @@ export function AgentHistorySidebar({ active }: { active: boolean }) {
 				) : (
 					/* Primary Multi-Project Sidebar View */
 					<>
-						{/* Top Controls: new session, search toggle, view options */}
-						<div className="shrink-0 px-2 pt-2.5 pb-2">
-							<div className="flex items-center gap-1.5">
+						{/* Top Controls: new session, search toggle and view options,
+						    with the pinned surfaces underneath */}
+						<div className="shrink-0 px-1.5 pt-2.5 pb-2 [&:has(nav)]:pb-1.5">
+							<div className="flex items-center gap-1.5 px-0.5">
 								{searchOpen ? (
 									<div className="relative min-w-0 flex-1">
 										<Search className="pointer-events-none absolute left-2.5 top-2.5 size-3.5 text-muted-foreground/75" />
@@ -1592,6 +1598,7 @@ export function AgentHistorySidebar({ active }: { active: boolean }) {
 									</DropdownMenuContent>
 								</DropdownMenu>
 							</div>
+							<AgentRailSurfaces className="mt-1.5" />
 						</div>
 
 						{/* Scrollable Tree / Flat Search Body */}

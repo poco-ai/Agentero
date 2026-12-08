@@ -15,6 +15,10 @@ import type { HtmlPreviewGrant } from "@/lib/core/bindings";
 import { errorText } from "@/lib/core/error";
 import { notifyError } from "@/lib/core/notify";
 import { boardVaultPath } from "@/lib/experiments/board-vault";
+import {
+	campaignIdFromVirtualPath,
+	isCampaignVirtualPath,
+} from "@/lib/experiments/path";
 import type { PaperLibraryRow, PaperMetadata } from "@/lib/paper";
 import { isRemoteArxivPath } from "@/lib/paper";
 import type { PdfVisualSessionTrace } from "@/lib/pdf/agent-trace/types";
@@ -23,6 +27,7 @@ import type { PdfHighlight } from "@/lib/pdf/highlight/types";
 import type { LibraryColumnPref } from "@/lib/settings";
 import { isMarkdownPath, paperRelFromNotes } from "@/lib/vault";
 import type { WikiRenameHeadingRequest } from "@/lib/wiki";
+import type { SaveTarget } from "@/lib/workspace/autosave";
 import {
 	openWritingFile,
 	rememberWritingSource,
@@ -88,6 +93,11 @@ const ExperimentsPanel = lazy(() =>
 		default: m.ExperimentsPanel,
 	})),
 );
+const CampaignView = lazy(() =>
+	import("@/components/experiments/campaign-view").then((m) => ({
+		default: m.CampaignView,
+	})),
+);
 
 /** Library-tab-only props (ignored by PDF / editor / trash). */
 export type DocViewLibraryProps = {
@@ -146,11 +156,7 @@ export type DocViewPdfProps = {
 
 /** Plain-text (CodeMirror) editor props. */
 export type DocViewTextProps = {
-	onPersistFile: (
-		path: string,
-		content: string,
-		lastSaved: string,
-	) => Promise<boolean>;
+	onPersistFile: SaveTarget["onPersist"];
 	/** ⌘S manual save: flush landed — TeX compiles here, others no-op. */
 	onManualSave: (path: string) => void;
 	onTabPatch: (id: string, patch: Partial<DocTab>) => void;
@@ -490,11 +496,21 @@ export const DocumentContent = memo(function DocumentContent({
 		);
 	}
 	if (tab.kind === "experiments") {
-		// The board mirrors into the local vault, even when the workspace is a
-		// remote handle.
+		const campaignId = isCampaignVirtualPath(tab.path)
+			? campaignIdFromVirtualPath(tab.path)
+			: null;
 		return (
 			<Suspense fallback={<TabLoadingSkeleton shape={tabSkeletonShape(tab)} />}>
-				<ExperimentsPanel vaultPath={boardVaultPath(vaultPath)} />
+				{campaignId ? (
+					<CampaignView
+						key={campaignId}
+						panelId={tab.id}
+						vaultPath={boardVaultPath(vaultPath)}
+						campaignId={campaignId}
+					/>
+				) : (
+					<ExperimentsPanel vaultPath={boardVaultPath(vaultPath)} />
+				)}
 			</Suspense>
 		);
 	}
@@ -662,7 +678,7 @@ export const DocumentContent = memo(function DocumentContent({
 	}
 	if (tab.mode === "research-table") {
 		if (!text) return null;
-		if (!active && !keepMounted)
+		if (!active && !keepMounted && !tab.textDirty)
 			return <TabLoadingSkeleton shape={tabSkeletonShape(tab)} />;
 		return (
 			<div className="relative min-h-0 min-w-0 flex-1 overflow-hidden">
@@ -671,10 +687,14 @@ export const DocumentContent = memo(function DocumentContent({
 				>
 					<TableViewer
 						key={tab.id}
+						panelId={tab.id}
 						path={tab.path}
 						seed={tab.textSeed}
 						reloadKey={tab.textKey}
 						vaultPath={vaultPath}
+						onReload={(textSeed) =>
+							text.onTabPatch(tab.id, { textSeed, textKey: tab.textKey + 1 })
+						}
 						onPersist={text.onPersistFile}
 						onDirtyChange={(dirty) =>
 							text.onTabPatch(tab.id, { textDirty: dirty })
@@ -688,9 +708,8 @@ export const DocumentContent = memo(function DocumentContent({
 		if (!text) return null;
 		if (cloud.pending || (cloud.session && !cloud.shared))
 			return <TabLoadingSkeleton shape={tabSkeletonShape(tab)} />;
-		// Same keep-alive gate as the Markdown editor: an evicted tab's
-		// unmount flushes its pending autosave; remount re-seeds from disk.
-		if (!active && !keepMounted)
+		// A failed save leaves the only draft in the mounted editor.
+		if (!active && !keepMounted && !tab.textDirty)
 			return <TabLoadingSkeleton shape={tabSkeletonShape(tab)} />;
 		const source = (
 			<div className="relative min-h-0 min-w-0 flex-1 overflow-hidden">
@@ -710,6 +729,9 @@ export const DocumentContent = memo(function DocumentContent({
 						path={tab.path}
 						reloadKey={tab.textKey}
 						active={active}
+						onReload={(textSeed) =>
+							text.onTabPatch(tab.id, { textSeed, textKey: tab.textKey + 1 })
+						}
 						onPersist={text.onPersistFile}
 						onManualSave={text.onManualSave}
 						onDirtyChange={(d) => text.onTabPatch(tab.id, { textDirty: d })}
@@ -800,7 +822,10 @@ export function DocView(props: DocViewProps) {
 		};
 	}, [active, vaultPath, tab.id, tab.path, tab.writingRoot]);
 	const content = <DocumentContent {...props} />;
-	if (vaultPath && tab.writingRoot && (active || keepMounted)) {
+	// Removing the project wrapper remounts its editor, even if the inner
+	// content itself opts out of LRU eviction while a save is pending.
+	const dirty = tab.textDirty || tab.markdownDirty || tab.notesDirty;
+	if (vaultPath && tab.writingRoot && (active || keepMounted || dirty)) {
 		return (
 			<TexProjectView
 				panelId={tab.id}

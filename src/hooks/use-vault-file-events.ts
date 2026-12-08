@@ -1,4 +1,5 @@
 import { useEffect, useRef } from "react";
+import { useVaultStore } from "@/hooks/use-app-stores";
 import { isTauri } from "@/lib/core/tauri";
 import { isPaperAssetPath, isUnderPapers } from "@/lib/paper/paths";
 import { listenVaultFileChangedGated } from "@/lib/vault/file-change-gate";
@@ -8,6 +9,7 @@ import {
 	type VaultFileChangedPayload,
 } from "@/lib/vault/fs-watch";
 import { invalidateSeedCache } from "@/lib/vault/seed-cache";
+import { currentVaultSession, vaultLoadGeneration } from "@/lib/vault/store";
 import { isWritingManifestPath } from "@/lib/writing/project-manifest";
 import { bumpWritingTreeRevision } from "@/lib/writing/tree-target";
 
@@ -49,6 +51,7 @@ export function useVaultFileEvents({
 	onExternalRename,
 	onUnverifiedRename,
 }: VaultFileEventsParams): void {
+	const generation = useVaultStore(vaultLoadGeneration);
 	// start() replaces any existing watcher for this window, so a Vault switch needs
 	// only a fresh start (no cleanup-stop, which could race the new start). Window
 	// close is handled by the Host's on_window_event(Destroyed).
@@ -88,32 +91,40 @@ export function useVaultFileEvents({
 	useEffect(() => {
 		// Buffer while the window is hidden/unfocused; flush on return so refresh
 		// work does not run against an invisible shell.
-		return listenVaultFileChangedGated(async (payload) => {
-			const h = handlersRef.current;
-			if (h.shouldIgnoreEvent?.(payload)) return;
-			if (h.onLibraryChange && payloadAffectsLibrary(payload)) {
-				h.onLibraryChange(payload.paths);
-			}
-			if (payload.rename) {
-				await h.onExternalRename?.(payload.rename, payload);
-			} else if (payload.kind === "rename") {
-				h.onUnverifiedRename?.(payload);
-			}
-			for (const p of payload.paths) {
-				invalidateSeedCache(p);
-				h.onDiskChange(p);
-				h.onWikiChange?.(p);
-			}
-			if (
-				vaultPath &&
-				payload.paths.some((path) => isWritingManifestPath(vaultPath, path))
-			) {
-				bumpWritingTreeRevision();
-			}
-			// Structural changes affect the tree; plain content edits don't.
-			if (payload.kind !== "modify") h.onStructuralChange(payload.paths);
-		});
-	}, [vaultPath]);
+		const session = currentVaultSession();
+		if (session.generation !== generation) return;
+		return listenVaultFileChangedGated(
+			async (payload) => {
+				if (!session.isActive() || session.vaultPath !== vaultPath) return;
+				const h = handlersRef.current;
+
+				if (h.onLibraryChange && payloadAffectsLibrary(payload)) {
+					h.onLibraryChange(payload.paths);
+				}
+				if (payload.rename) {
+					await h.onExternalRename?.(payload.rename, payload);
+					if (!session.isActive()) return;
+				} else if (payload.kind === "rename") {
+					h.onUnverifiedRename?.(payload);
+				}
+				for (const p of payload.paths) {
+					invalidateSeedCache(p);
+					h.onDiskChange(p);
+					h.onWikiChange?.(p);
+				}
+				if (
+					vaultPath &&
+					payload.paths.some((path) => isWritingManifestPath(vaultPath, path))
+				) {
+					bumpWritingTreeRevision();
+				}
+				// Structural changes affect the tree; plain content edits don't.
+				if (payload.kind !== "modify") h.onStructuralChange(payload.paths);
+			},
+			(payload) =>
+				session.isActive() && !handlersRef.current.shouldIgnoreEvent?.(payload),
+		);
+	}, [vaultPath, generation]);
 }
 
 function payloadAffectsLibrary(payload: VaultFileChangedPayload): boolean {

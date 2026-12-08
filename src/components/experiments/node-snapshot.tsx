@@ -1,15 +1,22 @@
-/** Compact live snapshot of one experiment node (load, memory, disks, GPUs). */
+/** Compact live snapshot of one compute machine (load, memory, disks, GPUs). */
 
-import { Activity, Cpu, HardDrive, MemoryStick, Users } from "lucide-react";
+import { Activity, Cpu, HardDrive, MemoryStick } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import type { NodeSnapshot } from "@/lib/core/bindings";
+import type { LabProbe } from "@/lib/experiments/lab-store";
 
 function gib(mb: number): string {
 	return (mb / 1024).toFixed(mb >= 10 * 1024 ? 0 : 1);
 }
 
-export function NodeSnapshotCard({ snapshot }: { snapshot: NodeSnapshot }) {
+export function NodeSnapshotCard({ snapshot }: { snapshot: LabProbe }) {
 	const { t } = useTranslation("settings");
+	if (!snapshot.online) {
+		return (
+			<p className="text-xs text-destructive">
+				{snapshot.error || t("servers.status.offline")}
+			</p>
+		);
+	}
 	const memory =
 		snapshot.memTotalMb != null && snapshot.memAvailableMb != null
 			? {
@@ -17,7 +24,6 @@ export function NodeSnapshotCard({ snapshot }: { snapshot: NodeSnapshot }) {
 					total: gib(snapshot.memTotalMb),
 				}
 			: null;
-	const disk = snapshot.disks[0];
 
 	return (
 		<div className="flex flex-col gap-2 text-xs">
@@ -39,18 +45,10 @@ export function NodeSnapshotCard({ snapshot }: { snapshot: NodeSnapshot }) {
 						{t("servers.snapshot.memory", memory)}
 					</span>
 				) : null}
-				{disk ? (
+				{snapshot.diskFreeGb != null ? (
 					<span className="flex items-center gap-1">
 						<HardDrive className="size-3.5" aria-hidden />
-						{t("servers.snapshot.disk", { free: disk.freeGb })}
-					</span>
-				) : null}
-				{snapshot.interactiveUsers.length > 0 ? (
-					<span className="flex items-center gap-1">
-						<Users className="size-3.5" aria-hidden />
-						{t("servers.snapshot.users", {
-							count: snapshot.interactiveUsers.length,
-						})}
+						{t("servers.snapshot.disk", { free: snapshot.diskFreeGb })}
 					</span>
 				) : null}
 			</div>
@@ -61,31 +59,18 @@ export function NodeSnapshotCard({ snapshot }: { snapshot: NodeSnapshot }) {
 				</span>
 			) : (
 				snapshot.gpus.map((gpu) => (
-					<div key={gpu.index} className="flex flex-col gap-0.5">
-						<span className="flex items-center gap-1.5">
-							<Cpu className="size-3.5 text-muted-foreground" aria-hidden />
-							<span className="font-medium">
-								GPU{gpu.index} · {gpu.name}
-							</span>
-							<span className="text-muted-foreground">
-								{gpu.utilPct}% ·{" "}
-								{t("servers.snapshot.gpuMem", {
-									used: gib(gpu.memUsedMb),
-									total: gib(gpu.memTotalMb),
-								})}
-							</span>
+					<div key={gpu.index} className="flex items-center gap-1.5">
+						<Cpu className="size-3.5 text-muted-foreground" aria-hidden />
+						<span className="font-medium">
+							GPU{gpu.index} · {gpu.name}
 						</span>
-						{gpu.procs.slice(0, 3).map((proc) => (
-							<span
-								key={proc.pid}
-								className="truncate pl-5 text-muted-foreground"
-							>
-								{t("servers.snapshot.gpuProc", {
-									user: proc.user || `pid ${proc.pid}`,
-									mem: gib(proc.memMb),
-								})}
-							</span>
-						))}
+						<span className="text-muted-foreground">
+							{gpu.utilPct}% ·{" "}
+							{t("servers.snapshot.gpuMem", {
+								used: gib(gpu.memUsedMb),
+								total: gib(gpu.memTotalMb),
+							})}
+						</span>
 					</div>
 				))
 			)}

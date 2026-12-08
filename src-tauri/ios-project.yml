@@ -55,8 +55,8 @@ targets:
           - UIInterfaceOrientationPortraitUpsideDown
           - UIInterfaceOrientationLandscapeLeft
           - UIInterfaceOrientationLandscapeRight
-        CFBundleShortVersionString: 0.19.4
-        CFBundleVersion: "0.19.4"
+        CFBundleShortVersionString: 0.20.0
+        CFBundleVersion: "0.20.0"
     entitlements:
       path: agentero_iOS/agentero_iOS.entitlements
     scheme:

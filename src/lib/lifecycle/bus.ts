@@ -11,7 +11,7 @@ export type Teardown = () => void;
 
 type ScopedHandler<E extends ScopedLifecycleEvent> = (
 	payload: LifecycleEventMap[E],
-) => Teardown | void | Promise<Teardown> | Promise<void>;
+) => Teardown | void | Promise<Teardown | undefined> | Promise<void>;
 
 type FactHandler<E extends FactLifecycleEvent> = (
 	payload: LifecycleEventMap[E],

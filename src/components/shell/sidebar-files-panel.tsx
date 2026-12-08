@@ -20,6 +20,7 @@ import {
 	PopoverTrigger,
 } from "@/components/ui/popover";
 import {
+	useChromeLayoutStore,
 	useLibraryStore,
 	useUiStore,
 	useVaultStore,
@@ -28,6 +29,10 @@ import { errorText } from "@/lib/core/error";
 import { notifyError } from "@/lib/core/notify";
 import { basenameOf } from "@/lib/core/path";
 import { cn } from "@/lib/core/utils";
+import {
+	SIDEBAR_FILES_TREE_MIN_PX,
+	setSidebarFilesTreeLayout,
+} from "@/lib/layout";
 import { isPaperDirectory, type PaperMetadata } from "@/lib/paper";
 import type { SidebarPanelParams } from "@/lib/shell/sidebar-tabs";
 import type { FileNode } from "@/lib/vault";
@@ -46,15 +51,12 @@ import { SidebarFilePreview } from "./sidebar-file-view";
 
 type Preview = { id: string; target: SidebarFileTarget };
 
-const TREE_MIN_PX = 140;
-const TREE_DEFAULT_PX = 240;
+const TREE_MIN_PX = SIDEBAR_FILES_TREE_MIN_PX;
 const PREVIEW_MIN_PX = 100;
 const SPLITTER_PX = 5;
 const CRUMB_ROW_PX = 28;
 const CRUMB_MIN_HEIGHT_PX = 116;
 const CRUMB_MAX_HEIGHT_PX = 384;
-/** Session memory: survives rail collapse, tab switches, and tab reopen. */
-const treeViewMemory = { open: true, width: TREE_DEFAULT_PX };
 
 function EmptyPreview() {
 	const { t } = useTranslation("app");
@@ -163,17 +165,27 @@ export function SidebarFilesPanel({
 	const tree = useVaultStore((store) => store.tree);
 	const treeLoading = useVaultStore((store) => store.treeLoading);
 	const papers = useLibraryStore((store) => store.paperMetaByRelPath);
-	const railOpen = useUiStore((store) => store.rightSidebarOpen);
+	const railOpen = useUiStore(
+		(store) => store.rightSidebarOpen || store.rightRailSlidingOut,
+	);
+	const persistedTree = useChromeLayoutStore(
+		(s) => s.chrome.panels.sidebarFilesTree,
+	);
+	const treeOpen = persistedTree.open;
+	const [dragTreeWidth, setDragTreeWidth] = useState<number | null>(null);
+	const treeWidth = dragTreeWidth ?? persistedTree.widthPx;
 	const [visible, setVisible] = useState(api.isVisible);
-	const [treeOpen, setTreeOpen] = useState(treeViewMemory.open);
-	const [treeWidth, setTreeWidth] = useState(treeViewMemory.width);
 	const [containerWidth, setContainerWidth] = useState(0);
 	const [resizingTree, setResizingTree] = useState(false);
 	const [query, setQuery] = useState("");
 	const [preview, setPreview] = useState<Preview | null>(null);
 	const previewBusyRef = useRef(false);
 	const splitRef = useRef<HTMLDivElement>(null);
-	const dragRef = useRef<{ startX: number; startWidth: number } | null>(null);
+	const dragRef = useRef<{
+		startX: number;
+		startWidth: number;
+		currentWidth: number;
+	} | null>(null);
 
 	useEffect(() => {
 		const subscription = api.onDidVisibilityChange(({ isVisible }) =>
@@ -182,13 +194,6 @@ export function SidebarFilesPanel({
 		return () => subscription.dispose();
 	}, [api]);
 
-	// Remember the split across tab switches and rail collapses. The rail is
-	// display:none/zero-width while hidden, so the rendered width is clamped
-	// separately instead of writing the transient width back into the state.
-	useEffect(() => {
-		treeViewMemory.open = treeOpen;
-		treeViewMemory.width = treeWidth;
-	}, [treeOpen, treeWidth]);
 	useLayoutEffect(() => {
 		const element = splitRef.current;
 		if (!element || typeof ResizeObserver === "undefined") return;
@@ -323,37 +328,45 @@ export function SidebarFilesPanel({
 		if (event.button !== 0) return;
 		event.preventDefault();
 		event.currentTarget.setPointerCapture(event.pointerId);
-		dragRef.current = { startX: event.clientX, startWidth: renderedTreeWidth };
+		dragRef.current = {
+			startX: event.clientX,
+			startWidth: renderedTreeWidth,
+			currentWidth: renderedTreeWidth,
+		};
 		setResizingTree(true);
 	};
 	const moveTreeResize = (event: ReactPointerEvent<HTMLDivElement>) => {
 		const drag = dragRef.current;
 		if (!drag) return;
-		const next = drag.startWidth - (event.clientX - drag.startX);
-		setTreeWidth(
-			Math.min(Math.max(next, TREE_MIN_PX), maxTreeWidth(containerWidth)),
+		const next = Math.min(
+			Math.max(drag.startWidth - (event.clientX - drag.startX), TREE_MIN_PX),
+			maxTreeWidth(containerWidth),
 		);
+		drag.currentWidth = next;
+		setDragTreeWidth(next);
 	};
 	const endTreeResize = (event: ReactPointerEvent<HTMLDivElement>) => {
-		if (!dragRef.current) return;
+		const drag = dragRef.current;
+		if (!drag) return;
 		dragRef.current = null;
 		setResizingTree(false);
+		setDragTreeWidth(null);
 		if (event.currentTarget.hasPointerCapture(event.pointerId))
 			event.currentTarget.releasePointerCapture(event.pointerId);
+		setSidebarFilesTreeLayout({ widthPx: Math.round(drag.currentWidth) });
 	};
 	const nudgeTreeWidth = (event: ReactKeyboardEvent<HTMLDivElement>) => {
 		if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
 		event.preventDefault();
 		const delta = event.key === "ArrowLeft" ? 16 : -16;
-		setTreeWidth((width) =>
-			Math.min(
-				Math.max(width + delta, TREE_MIN_PX),
-				maxTreeWidth(containerWidth),
-			),
+		const next = Math.min(
+			Math.max(renderedTreeWidth + delta, TREE_MIN_PX),
+			maxTreeWidth(containerWidth),
 		);
+		setSidebarFilesTreeLayout({ widthPx: Math.round(next) });
 	};
 
-	const toggleTree = () => setTreeOpen((open) => !open);
+	const toggleTree = () => setSidebarFilesTreeLayout({ open: !treeOpen });
 	const treeToggle = (
 		<Button
 			type="button"

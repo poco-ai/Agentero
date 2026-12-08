@@ -28,6 +28,7 @@ export {
 	findNotesPaneForReplacement,
 	findPaperBodyForNotes,
 	isPaperContentTab,
+	paperNotePaneTitle,
 	paperReadingPlacements,
 	readingPairCloseIds,
 	refreshPdfTab,

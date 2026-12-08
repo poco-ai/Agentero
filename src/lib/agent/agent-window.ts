@@ -39,9 +39,10 @@ export function splitAgentModePane(direction: "right" | "below"): boolean {
 }
 
 /**
- * ⌘W inside the Agent window: close the active conversation tab. Closing the
- * last tab empties the workspace and exits Agent mode; with no panel active the
- * window closes directly so the shortcut always gets the user out.
+ * ⌘W inside the Agent window: close the active tab (conversation or pinned
+ * surface). Closing the last tab empties the workspace and exits Agent mode;
+ * with no panel active the window closes directly so the shortcut always gets
+ * the user out.
  */
 export function closeAgentTabOrWindow(): void {
 	if (agentDock()?.closeActive()) return;
