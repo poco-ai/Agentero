@@ -28,10 +28,7 @@
 		"resizeFileTree": "Resize file tree",
 		"noOpenableFiles": "No openable files in this vault.",
 		"retry": "Retry",
-		"terminal": "Terminal",
-		"terminalExited": "Process exited with code {{code}}",
-		"terminalExitedUnknown": "Process exited",
-		"terminalRestart": "Restart"
+		"terminal": "Terminal"
 	},
 	"sidebarBrowser": {
 		"title": "Browser",

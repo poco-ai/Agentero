@@ -12,14 +12,14 @@ import { WebLinksAddon } from "@xterm/addon-web-links";
 import { WebglAddon } from "@xterm/addon-webgl";
 import { Terminal } from "@xterm/xterm";
 import type { IDockviewPanelProps } from "dockview-react";
-import { RotateCcw } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
-import { useTranslation } from "react-i18next";
-import { Button } from "@/components/ui/button";
+import { useEffect, useRef } from "react";
 import { errorText } from "@/lib/core/error";
 import { notifyError } from "@/lib/core/notify";
 import { openExternalUrl } from "@/lib/core/open-external";
-import type { SidebarPanelParams } from "@/lib/shell/sidebar-tabs";
+import {
+	closeSidebarTab,
+	type SidebarPanelParams,
+} from "@/lib/shell/sidebar-tabs";
 import { uiStore } from "@/lib/shell/ui-store";
 import {
 	decodeTerminalData,
@@ -40,6 +40,8 @@ import "@xterm/xterm/css/xterm.css";
 const SCROLLBACK_LINES = 5_000;
 const TERMINAL_FONT_SIZE = 12;
 const FIT_DEBOUNCE_MS = 70;
+/** Keys that should flush batching immediately instead of waiting 4 ms. */
+const COMMAND_END_KEYS = ["\r", "\n", "\x03", "\x04", "\x1b"];
 /** A disposed xterm can drop the write callback; never wedge the pump on it. */
 const WRITE_CALLBACK_TIMEOUT_MS = 1_000;
 
@@ -82,21 +84,11 @@ function loadGpuRenderer(term: Terminal): void {
 
 function SidebarTerminal(props: IDockviewPanelProps<SidebarPanelParams>) {
 	const { api, params } = props;
-	const { t } = useTranslation("app");
-	// Keep the effect independent of the translator identity: a language
-	// change must not restart a running shell.
-	const tRef = useRef(t);
-	tRef.current = t;
 	const hostRef = useRef<HTMLDivElement>(null);
 	const termRef = useRef<Terminal | null>(null);
-	const [generation, setGeneration] = useState(0);
-	// `null` while the shell runs; the exit code (or -1) after it stops.
-	const [exitCode, setExitCode] = useState<number | null>(null);
 	const cwd =
 		params.target.kind === "terminal" ? (params.target.cwd ?? null) : null;
 
-	// `generation` is the restart trigger; the effect body does not read it.
-	// biome-ignore lint/correctness/useExhaustiveDependencies: restart re-runs the shell
 	useEffect(() => {
 		const host = hostRef.current;
 		if (!host) return;
@@ -109,10 +101,10 @@ function SidebarTerminal(props: IDockviewPanelProps<SidebarPanelParams>) {
 		let fitTimer = 0;
 		let focusTimer = 0;
 		let writeTimer = 0;
+		let inputTimer = 0;
 		let settleWrite: (() => void) | null = null;
 		let inputChain: Promise<unknown> = Promise.resolve();
-
-		setExitCode(null);
+		let inputBuffer = "";
 
 		const term = new Terminal({
 			cursorBlink: true,
@@ -166,6 +158,9 @@ function SidebarTerminal(props: IDockviewPanelProps<SidebarPanelParams>) {
 		 */
 		const focusTerminal = () => {
 			if (disposed || !api.isVisible) return;
+			// Calling focus() while the user is already typing can cancel an IME
+			// composition and swallow the next key; only move focus when needed.
+			if (term.textarea && document.activeElement === term.textarea) return;
 			term.focus();
 		};
 		const focusTerminalSoon = () => {
@@ -195,9 +190,13 @@ function SidebarTerminal(props: IDockviewPanelProps<SidebarPanelParams>) {
 			void resizeTerminal(sessionRef, cols, rows).catch(() => {});
 		});
 
-		const sendInput = (data: string) => {
+		const flushInput = () => {
+			window.clearTimeout(inputTimer);
+			inputTimer = 0;
 			const id = sessionRef;
-			if (!id) return;
+			const data = inputBuffer;
+			inputBuffer = "";
+			if (disposed || !id || !data) return;
 			// Each invoke is its own async task; chaining keeps keystroke order
 			// deterministic instead of relying on lock acquisition order.
 			inputChain = inputChain
@@ -205,13 +204,23 @@ function SidebarTerminal(props: IDockviewPanelProps<SidebarPanelParams>) {
 				.catch(() => {});
 		};
 
-		const dataSub = term.onData((data) => {
+		const queueInput = (data: string) => {
 			if (disposed || exited) return;
 			if (!sessionRef) {
 				pendingInput.push(data);
 				return;
 			}
-			sendInput(data);
+			inputBuffer += data;
+			// Chords that end a command must not wait for the batching window.
+			if (COMMAND_END_KEYS.some((key) => data.includes(key))) {
+				flushInput();
+				return;
+			}
+			if (!inputTimer) inputTimer = window.setTimeout(flushInput, 4);
+		};
+
+		const dataSub = term.onData((data) => {
+			queueInput(data);
 		});
 
 		const titleSub = term.onTitleChange((title) => {
@@ -295,14 +304,9 @@ function SidebarTerminal(props: IDockviewPanelProps<SidebarPanelParams>) {
 				if (chunk.exited) {
 					exited = true;
 					term.options.disableStdin = true;
-					const message =
-						chunk.exitCode === null
-							? tRef.current("sidebarTabs.terminalExitedUnknown")
-							: tRef.current("sidebarTabs.terminalExited", {
-									code: chunk.exitCode,
-								});
-					term.write(`\r\n\x1b[2m${message}\x1b[0m\r\n`);
-					setExitCode(chunk.exitCode ?? -1);
+					// A dead shell should not leave a blank panel behind; close the
+					// rail tab the same way the system terminal closes its window.
+					void closeSidebarTab(api.id);
 					return;
 				}
 			}
@@ -322,9 +326,9 @@ function SidebarTerminal(props: IDockviewPanelProps<SidebarPanelParams>) {
 				sessionId = result.id;
 				sessionRef = result.id;
 				if (pendingInput.length) {
-					const buffered = pendingInput.join("");
+					inputBuffer += pendingInput.join("");
 					pendingInput = [];
-					sendInput(buffered);
+					flushInput();
 				}
 				if (api.isActive) focusTerminalSoon();
 				void pump(result.id);
@@ -341,6 +345,7 @@ function SidebarTerminal(props: IDockviewPanelProps<SidebarPanelParams>) {
 			cancelAnimationFrame(frame);
 			window.clearTimeout(fitTimer);
 			window.clearTimeout(focusTimer);
+			window.clearTimeout(inputTimer);
 			window.clearTimeout(writeTimer);
 			settleWrite?.();
 			host.removeEventListener("pointerdown", focusFromPointer, true);
@@ -360,7 +365,7 @@ function SidebarTerminal(props: IDockviewPanelProps<SidebarPanelParams>) {
 			sessionId = null;
 			if (id) void killTerminal(id).catch(() => {});
 		};
-	}, [api, cwd, generation]);
+	}, [api, cwd]);
 
 	return (
 		<div
@@ -369,20 +374,6 @@ function SidebarTerminal(props: IDockviewPanelProps<SidebarPanelParams>) {
 			className="relative h-full min-h-0 w-full overflow-hidden bg-sidebar"
 		>
 			<div ref={hostRef} className="agentero-terminal h-full w-full" />
-			{exitCode !== null ? (
-				<div className="pointer-events-none absolute inset-x-0 bottom-0 flex justify-center pb-2">
-					<Button
-						type="button"
-						size="sm"
-						variant="secondary"
-						className="pointer-events-auto shadow-sm"
-						onClick={() => setGeneration((value) => value + 1)}
-					>
-						<RotateCcw className="size-3.5" aria-hidden />
-						{t("sidebarTabs.terminalRestart")}
-					</Button>
-				</div>
-			) : null}
 		</div>
 	);
 }

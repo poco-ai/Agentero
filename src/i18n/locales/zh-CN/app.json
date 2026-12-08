@@ -27,10 +27,7 @@
 		"resizeFileTree": "调整文件树宽度",
 		"noOpenableFiles": "当前知识库没有可打开的文件",
 		"retry": "重试",
-		"terminal": "终端",
-		"terminalExited": "进程已退出，代码 {{code}}",
-		"terminalExitedUnknown": "进程已退出",
-		"terminalRestart": "重新启动"
+		"terminal": "终端"
 	},
 	"sidebarBrowser": {
 		"title": "浏览器",
