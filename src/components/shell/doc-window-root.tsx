@@ -224,10 +224,14 @@ export function DocWindowRoot() {
 				resolveShortcutId(event, { settingsOpen: false }) ===
 					"toggleMarkdownSource";
 			if (source) {
+				const editor = markdownEditorFor(tabRef.current?.id);
+				// No Markdown editor in this window (a .tex / .bib tab): ⌘/ belongs
+				// to the focused CodeMirror editor's own toggle-comment command, so
+				// leave the event alone.
+				if (!editor) return;
 				event.preventDefault();
 				event.stopPropagation();
-				if (!event.repeat)
-					markdownEditorFor(tabRef.current?.id)?.toggleSource();
+				if (!event.repeat) editor.toggleSource();
 				return;
 			}
 			const id = resolveShortcutId(event, { settingsOpen: true });
