@@ -116,6 +116,11 @@ pub fn set_vault_id(vault: &Path, id: &str) -> Result<(), AppError> {
     )
 }
 
+/// Drop `.agentero/vault.json` (used when rolling back a failed first join).
+pub fn clear_vault_id(vault: &Path) {
+    let _ = fs::remove_file(identity_path(vault));
+}
+
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct DeviceIdentity {

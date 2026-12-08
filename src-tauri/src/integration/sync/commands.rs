@@ -794,10 +794,12 @@ pub async fn sync_join_cloud_vault(
             Err(e) => {
                 // Restore the pre-join identity so a failed join leaves the
                 // old pairing intact (the old binding was never touched).
-                if previous.is_some() && previous.as_deref() != Some(vault_id.as_str()) {
-                    if let Some(previous_id) = previous {
-                        let _ = local::set_vault_id(&dir, &previous_id);
+                match previous.as_deref() {
+                    Some(previous_id) if previous_id != vault_id => {
+                        let _ = local::set_vault_id(&dir, previous_id);
                     }
+                    None => local::clear_vault_id(&dir),
+                    _ => {}
                 }
                 Err(e)
             }

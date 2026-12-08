@@ -33,7 +33,7 @@ import {
 } from "@/lib/vault";
 import { watchRefreshDelayMs } from "@/lib/vault/shell-activity";
 
-export type TreeCreateKind = "file" | "folder" | "table" | "experiment";
+export type TreeCreateKind = "file" | "folder" | "table";
 
 export type TreeCreateDraft = {
 	kind: TreeCreateKind;
@@ -163,6 +163,13 @@ export function initVaultStore(): void {
 		recentVaults: getRecentVaults(),
 		...deriveFromTree([], vaultPath),
 	});
+	if (typeof window !== "undefined") {
+		window.addEventListener("storage", (e) => {
+			if (e.key === "agentero-recent-vaults" || e.key === null) {
+				refreshRecentVaults();
+			}
+		});
+	}
 }
 
 export function getVaultPath(): string | null {

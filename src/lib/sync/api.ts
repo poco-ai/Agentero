@@ -310,12 +310,16 @@ export type SyncCloudVault = {
 
 /** Cloud vaults of the signed-in subject; empty when not signed in. */
 export function syncListCloudVaults(
-	vaultPath: string,
+	vaultPath: string | null,
 	subject: "user" | "organization",
 	orgId?: string,
 ): Promise<SyncCloudVault[]> {
 	return callApiResult(() =>
-		commands.syncListCloudVaults({ vaultPath, subject, orgId: orgId ?? null }),
+		commands.syncListCloudVaults({
+			vaultPath: vaultPath ?? null,
+			subject,
+			orgId: orgId ?? null,
+		}),
 	);
 }
 

@@ -95,6 +95,8 @@
 		"desc": "A Vault is just a plain folder on your computer where papers and notes live. You can create or switch to another one anytime.",
 		"create": "Create a Vault",
 		"createDesc": "Pick a dedicated folder for your Vault first. Once it's created, you can import from Zotero.",
+		"restoreCloud": "Restore from cloud",
+		"restoreCloudDesc": "Sign in and download an existing Vault to this computer.",
 		"zotero": "Import from Zotero",
 		"readyTitle": "Your Vault is ready",
 		"readyDesc": "Import your first paper to get started. The reading tour will continue when you open it. Or explore the workspace first.",

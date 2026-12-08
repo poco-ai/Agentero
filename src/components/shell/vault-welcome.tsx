@@ -12,11 +12,13 @@ import {
 	type OpenRemoteVaultArgs,
 	RemoteVaultDialog,
 } from "@/components/dialogs/remote-vault-dialog";
+import { CloudVaultRestoreCard } from "@/components/shell/cloud-vault-restore-card";
 import { Button } from "@/components/ui/button";
 import { accountSurfaceEnabled } from "@/features/account/visibility";
 import { displayPath } from "@/lib/core/path";
 import { cn } from "@/lib/core/utils";
 import { openSettingsWindow } from "@/lib/shell/settings-window";
+import { useAccountCloudVaults } from "@/lib/sync/cloud-vaults";
 import { vaultDisplayName } from "@/lib/vault";
 import {
 	getRecentRemoteVaults,
@@ -89,6 +91,7 @@ export function VaultWelcome({
 	onMigrateZotero,
 	onOpenRecent,
 	onRemoveRecent,
+	onOpenRestoredVault,
 	className,
 }: {
 	recentVaults: string[];
@@ -100,6 +103,7 @@ export function VaultWelcome({
 	onMigrateZotero: () => void;
 	onOpenRecent: (path: string) => void;
 	onRemoveRecent: (path: string) => void;
+	onOpenRestoredVault?: (path: string) => void | Promise<void>;
 	className?: string;
 }) {
 	const { t } = useTranslation(["app", "sidebar", "settings"]);
@@ -108,6 +112,13 @@ export function VaultWelcome({
 	const [recentRemotes, setRecentRemotes] = useState<RecentRemoteVault[]>(() =>
 		getRecentRemoteVaults(),
 	);
+	const {
+		signedIn,
+		loading: cloudLoading,
+		vaults: cloudVaults,
+		refresh: refreshCloudVaults,
+	} = useAccountCloudVaults(accountSurfaceEnabled);
+	const [restoringCloud, setRestoringCloud] = useState(false);
 
 	const runRemoteConnect = async (args: OpenRemoteVaultArgs) => {
 		setConnecting(true);
@@ -118,6 +129,10 @@ export function VaultWelcome({
 			setConnecting(false);
 		}
 	};
+
+	const actionBusy = Boolean(busy) || restoringCloud;
+	const showCloudCard = signedIn && (cloudLoading || cloudVaults.length > 0);
+	const hasRecent = recentVaults.length > 0 || recentRemotes.length > 0;
 
 	return (
 		<div
@@ -146,7 +161,7 @@ export function VaultWelcome({
 						type="button"
 						variant="default"
 						size="sm"
-						disabled={busy}
+						disabled={actionBusy}
 						onClick={onCreateVault}
 					>
 						<FolderPlus className="size-3.5" />
@@ -156,7 +171,7 @@ export function VaultWelcome({
 						type="button"
 						variant="outline"
 						size="sm"
-						disabled={busy}
+						disabled={actionBusy}
 						onClick={onOpenVault}
 					>
 						<FolderOpen className="size-3.5" />
@@ -166,7 +181,7 @@ export function VaultWelcome({
 						type="button"
 						variant="outline"
 						size="sm"
-						disabled={busy}
+						disabled={actionBusy}
 						onClick={() => setRemoteOpen(true)}
 					>
 						<Server className="size-3.5" />
@@ -176,7 +191,7 @@ export function VaultWelcome({
 						type="button"
 						variant="outline"
 						size="sm"
-						disabled={busy}
+						disabled={actionBusy}
 						onClick={onMigrateZotero}
 					>
 						<SiZotero className="size-3.5 text-[#CC2936]" />
@@ -184,7 +199,7 @@ export function VaultWelcome({
 					</Button>
 				</div>
 
-				{recentVaults.length > 0 || recentRemotes.length > 0 ? (
+				{hasRecent ? (
 					<div className="overflow-hidden rounded-lg border bg-background shadow-raised">
 						<div className="border-b px-3 py-2">
 							<p className="font-medium text-muted-foreground text-xs">
@@ -198,7 +213,7 @@ export function VaultWelcome({
 								return (
 									<RecentRow
 										key={key}
-										disabled={busy || connecting}
+										disabled={actionBusy || connecting}
 										title={name}
 										leading={
 											<Server className="size-3 shrink-0 text-muted-foreground" />
@@ -231,7 +246,7 @@ export function VaultWelcome({
 								return (
 									<RecentRow
 										key={path}
-										disabled={busy}
+										disabled={actionBusy}
 										title={name}
 										subtitle={displayPath(path)}
 										onOpen={() => onOpenRecent(path)}
@@ -242,11 +257,22 @@ export function VaultWelcome({
 							})}
 						</ul>
 					</div>
-				) : (
+				) : !showCloudCard ? (
 					<p className="text-center text-muted-foreground text-sm">
 						{t("vault.recentEmpty")}
 					</p>
-				)}
+				) : null}
+
+				{showCloudCard ? (
+					<CloudVaultRestoreCard
+						vaults={cloudVaults}
+						loading={cloudLoading}
+						disabled={Boolean(busy)}
+						onRefresh={refreshCloudVaults}
+						onRestored={onOpenRestoredVault}
+						onRestoringChange={setRestoringCloud}
+					/>
+				) : null}
 			</div>
 
 			<RemoteVaultDialog
