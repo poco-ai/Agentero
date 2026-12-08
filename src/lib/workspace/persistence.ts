@@ -14,7 +14,6 @@ import { isTauri } from "@/lib/core/tauri";
 import { localFileToArrayBuffer } from "@/lib/paper";
 import { isRecentBookmarkWrite } from "@/lib/pdf/bookmark-echo";
 import { isResearchTablePath } from "@/lib/research-table/model";
-import { onTexFileSaved } from "@/lib/tex/auto-build";
 import {
 	isMarkdownPath,
 	isPathMissingError,
@@ -145,7 +144,9 @@ const persistOutcomes: Record<
 				return { ...tab, textSeed: content, textKey: tab.textKey + 1 };
 			}),
 		);
-		onTexFileSaved(path);
+		// No TeX build here: autosave flows through this outcome too, so a build
+		// would re-run latexmk on every typing pause. Only an explicit ⌘S save
+		// compiles (compileTexOnManualSave).
 	},
 };
 

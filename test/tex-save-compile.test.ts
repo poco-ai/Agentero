@@ -52,6 +52,7 @@ vi.mock("@/lib/workspace/tex-compile", async (importOriginal) => {
 });
 
 import { notifyError } from "@/lib/core/notify";
+import { texBuildStore } from "@/lib/tex/build-state";
 import {
 	DEFAULT_TEX_SETTINGS,
 	setTexProjectRoot,
@@ -114,6 +115,7 @@ beforeEach(() => {
 		compilingPath: null,
 	});
 	workspaceStore.setState({ tabs: [], activeTabId: null });
+	texBuildStore.setState({ byRoot: {}, dependencies: {} });
 	vaultStore.setState({ vaultPath: VAULT });
 });
 
@@ -126,6 +128,22 @@ describe("persistTextFile (autosave) never compiles", () => {
 			"\\documentclass",
 		);
 		await flushMicrotasks();
+		expect(compileTexFileMock).not.toHaveBeenCalled();
+	});
+
+	it("does not schedule a build even when the project tracks the file", async () => {
+		// A tracked project used to compile on every autosave pause (the
+		// dependency save hook): typing must not re-run latexmk on its own.
+		texBuildStore.setState({
+			dependencies: { [TEX_PATH]: [TEX_PATH, `${VAULT}/refs.bib`] },
+		});
+		vi.useFakeTimers();
+		try {
+			await persistTextFile(TEX_PATH, "\\documentclass", SEED);
+			await vi.advanceTimersByTimeAsync(5_000);
+		} finally {
+			vi.useRealTimers();
+		}
 		expect(compileTexFileMock).not.toHaveBeenCalled();
 	});
 });
@@ -347,6 +365,25 @@ describe("manual save surfaces a missing engine", () => {
 		await flushMicrotasks();
 		expect(compileTexFileMock).toHaveBeenCalledTimes(1);
 		expect(notifyError).not.toHaveBeenCalled();
+	});
+
+	it("builds the root that tracks a .bib saved with ⌘S", async () => {
+		const bibPath = `${VAULT}/plans/refs.bib`;
+		texBuildStore.setState({
+			dependencies: { [TEX_PATH]: [TEX_PATH, bibPath] },
+		});
+		const { compileTexOnManualSave } = await import("@/lib/workspace/actions");
+		await compileTexOnManualSave(bibPath);
+		await vi.waitFor(
+			() => {
+				expect(compileTexFileMock).toHaveBeenCalledTimes(1);
+			},
+			{ timeout: 3_000 },
+		);
+		expect(compileTexFileMock).toHaveBeenCalledWith(TEX_PATH, {
+			quietSuccess: true,
+			triggerPath: TEX_PATH,
+		});
 	});
 });
 
