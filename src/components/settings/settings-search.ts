@@ -255,15 +255,6 @@ const CATALOG = {
 			labels: ["remoteAccess.cache.label"],
 		},
 	],
-	servers: [
-		{
-			labels: [
-				"servers.nodes.title",
-				"servers.hosts.title",
-				"app:vault.remotePathLabel",
-			],
-		},
-	],
 	keyboard: [
 		{
 			labels: ["keyboard.vimMode", "shortcuts:hintModeEnabled"],
