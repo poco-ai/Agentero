@@ -67,11 +67,22 @@ export function CodeBlock({
 		<CodeContext.Provider value={code}>
 			<CodeBlockRoot {...props}>
 				{children}
-				<CodeBlockContent
-					code={code}
-					language={language}
-					showLineNumbers={showLineNumbers}
-				/>
+				{/* A large tool result stays fully selectable and copyable without
+				    tokenizing an entire log or creating a DOM node per token. */}
+				{code.length > 32_768 && !showLineNumbers ? (
+					<>
+						<CodeBlockActions>
+							<CodeBlockCopyButton />
+						</CodeBlockActions>
+						<CodeBlockPre className="max-h-96">{code}</CodeBlockPre>
+					</>
+				) : (
+					<CodeBlockContent
+						code={code}
+						language={language}
+						showLineNumbers={showLineNumbers}
+					/>
+				)}
 			</CodeBlockRoot>
 		</CodeContext.Provider>
 	);

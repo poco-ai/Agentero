@@ -263,32 +263,40 @@ async function subscribeAgentRuntimeListeners(): Promise<void> {
 				if (ev.size <= 0) return;
 				for (const listener of agentRuntimeListeners.values()) {
 					if (ev.sessionId === "warm") {
-						listener.setUsage({ used: ev.used, size: ev.size });
+						listener.setUsage((prev) =>
+							prev?.used === ev.used && prev.size === ev.size
+								? prev
+								: { used: ev.used, size: ev.size },
+						);
 						continue;
 					}
-					listener.setUsageBySession((prev) => ({
-						...prev,
-						[ev.sessionId]: { used: ev.used, size: ev.size },
-					}));
 					const session = listener.sessionStore
 						.getState()
 						.sessions.find((s) => s.id === ev.sessionId);
-					if (session) {
-						const durableId = session.providerSessionId?.trim() || session.id;
-						const metaKey = sessionMetaKey(session.agentId, durableId);
+					if (!session) continue;
+					listener.setUsageBySession((prev) => {
+						const current = prev[ev.sessionId];
+						if (current?.used === ev.used && current.size === ev.size)
+							return prev;
+						return {
+							...prev,
+							[ev.sessionId]: { used: ev.used, size: ev.size },
+						};
+					});
+					const durableId = session.providerSessionId?.trim() || session.id;
+					const metaKey = sessionMetaKey(session.agentId, durableId);
+					sessionMetaStore
+						.getState()
+						.recordContextUsage(metaKey, ev.used, ev.size, ev.cost);
+					if (durableId !== session.id) {
 						sessionMetaStore
 							.getState()
-							.recordContextUsage(metaKey, ev.used, ev.size, ev.cost);
-						if (durableId !== session.id) {
-							sessionMetaStore
-								.getState()
-								.recordContextUsage(
-									sessionMetaKey(session.agentId, session.id),
-									ev.used,
-									ev.size,
-									ev.cost,
-								);
-						}
+							.recordContextUsage(
+								sessionMetaKey(session.agentId, session.id),
+								ev.used,
+								ev.size,
+								ev.cost,
+							);
 					}
 				}
 			}),

@@ -9,7 +9,7 @@ import {
 	XCircleIcon,
 } from "lucide-react";
 import type { ComponentProps, ReactNode } from "react";
-import { isValidElement } from "react";
+import { isValidElement, memo } from "react";
 import { useTranslation } from "react-i18next";
 import { CodeBlock } from "@/components/agent/rendering/code-block";
 import { Badge } from "@/components/ui/badge";
@@ -133,7 +133,11 @@ export type ToolInputProps = ComponentProps<"div"> & {
 	input: ToolPart["input"];
 };
 
-export const ToolInput = ({ className, input, ...props }: ToolInputProps) => {
+export const ToolInput = memo(function ToolInput({
+	className,
+	input,
+	...props
+}: ToolInputProps) {
 	const { t } = useTranslation("aiElements");
 
 	return (
@@ -146,19 +150,19 @@ export const ToolInput = ({ className, input, ...props }: ToolInputProps) => {
 			</div>
 		</div>
 	);
-};
+});
 
 export type ToolOutputProps = ComponentProps<"div"> & {
 	output: ToolPart["output"];
 	errorText: ToolPart["errorText"];
 };
 
-export const ToolOutput = ({
+export const ToolOutput = memo(function ToolOutput({
 	className,
 	output,
 	errorText,
 	...props
-}: ToolOutputProps) => {
+}: ToolOutputProps) {
 	const { t } = useTranslation("aiElements");
 
 	if (!(output || errorText)) {
@@ -193,4 +197,4 @@ export const ToolOutput = ({
 			</div>
 		</div>
 	);
-};
+});
