@@ -1,5 +1,5 @@
 ---
-version: 6
+version: 7
 ---
 
 # AGENTS.md
@@ -29,12 +29,14 @@ papers/<id>/
   empty `attachments/` folders.
 
 - `notes/` — free-form concept notes (`[[wikilinks]]`, embeds, Mermaid, callouts).
-- `experiments/` — unified Lab & Data workspace. Each campaign lives in
-  `experiments/<campaign>/`: `campaign.json` (goal, metric, machines, budget),
-  `results.table.json` (auto-synced structured table), `STUDY.md` (ELN study
+- `experiments/` — unified experiments workspace. Each experiment lives in
+  `experiments/<slug>/`: `campaign.json` (goal, metric, servers, budget),
+  `results.table.json` (auto-synced structured table), `STUDY.md` (study
   notes), and `runs/<run-id>/` (`run.json`, `metrics.jsonl`, `RUN.md`).
-  Standalone tables and datasets may also live under `data/` (`*.table.json`).
-  Keep heavy model checkpoints and large datasets on remote compute machines.
+  Standalone research tables also live under `experiments/` (`*.table.json`).
+  Legacy `data/` folders may still exist in older vaults; keep them readable
+  and put new tables under `experiments/`.
+  Keep heavy model checkpoints and large datasets on remote servers.
 - `thesis/` — LaTeX manuscript workspace (`thesis/<project>/main.tex`).
 - `.agents/` — vault-local skills (`skills/<id>/SKILL.md`).
 

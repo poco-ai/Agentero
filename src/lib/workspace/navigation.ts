@@ -57,8 +57,9 @@ import {
 } from "@/lib/plaza";
 import { loadSettings } from "@/lib/settings";
 import { closeCurrentWindow } from "@/lib/shell/close-window";
+import { remapSidebarPaths } from "@/lib/shell/sidebar-tabs";
 import { setLayoutMode, uiStore } from "@/lib/shell/ui-store";
-import { type FileNode, joinVaultPath } from "@/lib/vault";
+import { type FileNode, joinVaultPath, vaultPathExists } from "@/lib/vault";
 import {
 	isVaultAgentRoot,
 	isVaultSkillDirectory,
@@ -884,7 +885,22 @@ export function remapMovedWorkspacePaths(
 		toAbs,
 		fromRel,
 		toRel,
-	);
+	).map((tab, index) => {
+		const previous = previousTabs[index];
+		// Derive the title from the move, not from a new lookup by destination.
+		if (
+			!previous ||
+			previous.path === tab.path ||
+			basenameOf(previous.path) === basenameOf(tab.path) ||
+			!tabIsPaperNoteDocument(tab)
+		) {
+			return tab;
+		}
+		return {
+			...tab,
+			title: paperNotePaneTitle(tab.path, tab.notesPath, tab.paperMeta),
+		};
+	});
 	for (let index = 0; index < previousTabs.length; index++) {
 		const previous = previousTabs[index];
 		const remapped = remappedTabs[index];
@@ -904,6 +920,7 @@ export function remapMovedWorkspacePaths(
 	});
 	if (annotationMoves.length) remapTabAnnotations(annotationMoves);
 	setTabs(remappedTabs);
+	remapSidebarPaths(fromAbs, toAbs, fromRel, toRel);
 	const movedLoads = remappedTabs
 		.filter(
 			(tab, index) =>
@@ -1597,7 +1614,15 @@ export function selectFileNode(node: FileNode): void {
 	if (vault && node.kind === "directory") {
 		const campaignId = campaignIdFromDiskPath(vault, node.path);
 		if (campaignId) {
-			selectCampaign(campaignId);
+			// Only real campaigns (with campaign.json) open the workbench; plain
+			// subfolders under experiments/ stay ordinary folders.
+			void vaultPathExists(joinVaultPath(node.path, "campaign.json")).then(
+				(exists) => {
+					if (vault !== getVaultPath()) return;
+					if (exists) selectCampaign(campaignId);
+					else selectFileNodeNormally(node);
+				},
+			);
 			return;
 		}
 	}

@@ -13,7 +13,7 @@
 
 use crate::error::AppError;
 use crate::features::sync::config::SyncBackendConfig;
-use crate::features::sync::engine::{self, Progress, SyncOutcome};
+use crate::features::sync::engine::{self, Progress, ProgressSample, SyncOutcome};
 use crate::features::sync::local::{self, SyncMeta};
 use crate::features::sync::scope;
 use crate::features::sync::snapshot::SyncScope;
@@ -120,7 +120,7 @@ pub(super) async fn sync_vault(
     .await
     .map_err(|e| AppError::message(format!("sidecar projection task: {e}")))??;
     engine::refresh_catalog_if_needed(vault)?;
-    progress("scan", 0, 0);
+    progress(ProgressSample::phase("scan", 0, 0));
     git.ensure_repo(cfg).await?;
     let committed = git.commit_local(&cfg.scope).await?;
     let mut outcome = SyncOutcome::default();
@@ -129,7 +129,7 @@ pub(super) async fn sync_vault(
         outcome.removed_remote = counts.deleted;
     }
 
-    progress("pull", 0, 0);
+    progress(ProgressSample::phase("pull", 0, 0));
     let mut remote_tip = git.ls_remote_branch(cfg).await?;
     let mut local_head = git.head().await?;
     if committed.is_some() && local_head.is_none() {
@@ -174,7 +174,7 @@ pub(super) async fn sync_vault(
         }
     }
 
-    progress("finalize", 0, 0);
+    progress(ProgressSample::phase("finalize", 0, 0));
     let mut retries = 0;
     loop {
         let need_push = match (&local_head, &remote_tip) {
@@ -258,7 +258,7 @@ pub(super) async fn publish_mirror(
     .map_err(|e| AppError::message(format!("sidecar projection task: {e}")))??;
     engine::refresh_catalog_if_needed(vault)?;
 
-    progress("scan", 0, 0);
+    progress(ProgressSample::phase("scan", 0, 0));
     git.ensure_mirror_work_tree(cfg).await?;
     let committed = git.commit_local(&cfg.scope).await?;
     let mut outcome = SyncOutcome::default();
@@ -267,7 +267,7 @@ pub(super) async fn publish_mirror(
         outcome.removed_remote = counts.deleted;
     }
 
-    progress("finalize", 0, 0);
+    progress(ProgressSample::phase("finalize", 0, 0));
     let local_head = git
         .head()
         .await?
@@ -1481,8 +1481,8 @@ mod tests {
         .normalized()
     }
 
-    fn noop_progress() -> &'static (dyn Fn(&str, usize, usize) + Send + Sync) {
-        &|_, _, _| {}
+    fn noop_progress() -> Progress<'static> {
+        &|_| {}
     }
 
     fn remote_count(remote: &Path) -> usize {

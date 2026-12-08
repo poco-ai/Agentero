@@ -1222,6 +1222,69 @@
 			}
 		},
 		{
+			"name": "paper_export",
+			"title": "Export a bibliography",
+			"description": "Export catalog records as BibTeX, BibLaTeX or RIS through the configured citation translator. Without filters the whole catalog is exported; paper and tag filters intersect, and every tag must match. Returns the text; saving it with file_write requires a separate write grant.",
+			"inputSchema": {
+				"$comment": "Paper and tag patterns use the Unicode White_Space set recognized by Rust str::trim.",
+				"type": "object",
+				"properties": {
+					"paper": {
+						"type": "array",
+						"items": {
+							"type": "string",
+							"minLength": 1,
+							"pattern": "[^\\u0009-\\u000d\\u0020\\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]",
+							"description": "Nonblank paper ID or vault-relative paper folder."
+						},
+						"minItems": 1
+					},
+					"tag": {
+						"type": "array",
+						"items": {
+							"type": "string",
+							"minLength": 1,
+							"pattern": "[^\\u0009-\\u000d\\u0020\\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]",
+							"description": "Nonblank tag matched exactly, ignoring ASCII case."
+						},
+						"minItems": 1
+					},
+					"format": {
+						"type": "string",
+						"enum": ["bibtex", "biblatex", "ris"],
+						"default": "bibtex"
+					},
+					"vault": {
+						"type": "string",
+						"description": "Authorized Vault ID. Omit to use the default Vault."
+					}
+				},
+				"required": [],
+				"additionalProperties": false
+			},
+			"outputSchema": {
+				"type": "object",
+				"properties": {
+					"format": {
+						"type": "string"
+					},
+					"content": {
+						"type": "string"
+					},
+					"count": {
+						"type": "integer"
+					}
+				},
+				"required": ["format", "content", "count"],
+				"additionalProperties": false
+			},
+			"annotations": {
+				"readOnlyHint": true,
+				"destructiveHint": false,
+				"openWorldHint": true
+			}
+		},
+		{
 			"name": "paper_regions",
 			"title": "List paper regions",
 			"description": "List figures, tables, formulas or text regions with one-based physical pages, coordinates and citations. Filter by kind and page. Missing analysis returns a layout error.",
@@ -3636,8 +3699,8 @@
 		},
 		{
 			"name": "machine_list",
-			"title": "List compute machines",
-			"description": "List configured local and SSH compute machines, tags, available datasets, workdirs, and notes.",
+			"title": "List servers",
+			"description": "List configured local and SSH servers with tags, available datasets, workdirs, and notes.",
 			"inputSchema": {
 				"type": "object",
 				"properties": {
@@ -3668,8 +3731,8 @@
 		},
 		{
 			"name": "machine_probe",
-			"title": "Probe compute machines",
-			"description": "Probe GPU utilization, free VRAM, CPU load, memory, and disk space on one or all configured machines via SSH/local.",
+			"title": "Check server status",
+			"description": "Check GPU utilization, free VRAM, CPU load, memory, and disk space on one or all configured servers via SSH/local.",
 			"inputSchema": {
 				"type": "object",
 				"properties": {
@@ -3705,8 +3768,8 @@
 		},
 		{
 			"name": "machine_exec",
-			"title": "Execute command on a compute machine",
-			"description": "Run a shell command on a named local or SSH machine without raw SSH prefixes. Automatically enters the configured workdir and activates the configured environment.",
+			"title": "Execute command on a server",
+			"description": "Run a shell command on a named local or SSH server without raw SSH prefixes. Automatically enters the configured workdir and activates the configured environment.",
 			"inputSchema": {
 				"type": "object",
 				"properties": {
@@ -3718,7 +3781,7 @@
 					"machine": {
 						"type": "string",
 						"minLength": 1,
-						"description": "Target machine ID (defaults to AGENTERO_MACHINE or local)."
+						"description": "Target server ID (defaults to AGENTERO_MACHINE or local)."
 					},
 					"workdir": {
 						"type": "string",
@@ -3772,8 +3835,8 @@
 		},
 		{
 			"name": "campaign_list",
-			"title": "List experiment campaigns",
-			"description": "List all unified ML and ELN experiment campaigns in the vault.",
+			"title": "List experiments",
+			"description": "List all experiments in the vault.",
 			"inputSchema": {
 				"type": "object",
 				"properties": {
@@ -3804,8 +3867,8 @@
 		},
 		{
 			"name": "campaign_get",
-			"title": "Get experiment campaign",
-			"description": "Read a campaign's configuration, runs, and results table path.",
+			"title": "Get experiment",
+			"description": "Read an experiment's configuration, runs, and results table path.",
 			"inputSchema": {
 				"type": "object",
 				"properties": {
@@ -3843,8 +3906,8 @@
 		},
 		{
 			"name": "campaign_create",
-			"title": "Create experiment campaign",
-			"description": "Create a unified experiment campaign with results.table.json and STUDY.md.",
+			"title": "Create experiment",
+			"description": "Create an experiment with results.table.json and STUDY.md.",
 			"inputSchema": {
 				"type": "object",
 				"properties": {
@@ -3894,8 +3957,8 @@
 		},
 		{
 			"name": "campaign_update",
-			"title": "Update experiment campaign",
-			"description": "Update a campaign's title, goal, autonomy mode, default machine, repo, or budget.",
+			"title": "Update experiment",
+			"description": "Update an experiment's title, goal, autonomy mode, default server, repo, or budget.",
 			"inputSchema": {
 				"type": "object",
 				"properties": {
@@ -3934,7 +3997,7 @@
 		{
 			"name": "run_propose",
 			"title": "Propose an experiment run",
-			"description": "Add a proposed run with hypothesis, target machine, command, and parameters into the campaign queue for review/approval.",
+			"description": "Add a proposed run with hypothesis, target server, command, and parameters into the experiment queue for review/approval.",
 			"inputSchema": {
 				"type": "object",
 				"properties": {
@@ -3970,7 +4033,7 @@
 		{
 			"name": "run_start",
 			"title": "Start an experiment run",
-			"description": "Launch a proposed run by ID, or create and start a new detached background run (tmux/nohup + optional git worktree + GPU selection) on a machine.",
+			"description": "Launch a proposed run by ID, or create and start a new detached background run (tmux/nohup + optional git worktree + GPU selection) on a server.",
 			"inputSchema": {
 				"type": "object",
 				"properties": {
@@ -4007,7 +4070,7 @@
 		{
 			"name": "run_list",
 			"title": "List experiment runs",
-			"description": "List experiment runs across all campaigns or for one campaign.",
+			"description": "List runs across all experiments or for one experiment.",
 			"inputSchema": {
 				"type": "object",
 				"properties": {
@@ -4048,7 +4111,7 @@
 		{
 			"name": "run_status",
 			"title": "Check run status and metrics",
-			"description": "Inspect a run's status, metric count, latest metrics, and summary. Pass refresh=true to poll the target machine live.",
+			"description": "Inspect a run's status, metric count, latest metrics, and summary. Pass refresh=true to poll the target server live.",
 			"inputSchema": {
 				"type": "object",
 				"properties": {
@@ -4083,7 +4146,7 @@
 		{
 			"name": "run_logs",
 			"title": "Tail run stdout logs",
-			"description": "Fetch the tail of stdout.log for a run from its execution machine.",
+			"description": "Fetch the tail of stdout.log for a run from its execution server.",
 			"inputSchema": {
 				"type": "object",
 				"properties": {
@@ -4114,7 +4177,7 @@
 		{
 			"name": "run_cancel",
 			"title": "Cancel an experiment run",
-			"description": "Terminate a running experiment on its target machine.",
+			"description": "Terminate a running experiment on its target server.",
 			"inputSchema": {
 				"type": "object",
 				"properties": {
@@ -4142,7 +4205,7 @@
 		{
 			"name": "run_decide",
 			"title": "Decide keep or discard for a run",
-			"description": "Record keep/discard/pending decision for a run, sync to results.table.json, and advance the campaign frontier branch when keep.",
+			"description": "Record keep/discard/pending decision for a run, sync to results.table.json, and advance the experiment frontier branch when keep.",
 			"inputSchema": {
 				"type": "object",
 				"properties": {

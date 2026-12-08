@@ -10,14 +10,47 @@ import { useConversationViewport } from "@/components/agent/conversation";
 import type { ChatLine } from "@/lib/agent/chat-state";
 import { useUiScale } from "@/lib/settings";
 
-/** Even short messages benefit from windowing once the history gets long. */
-export const VIRTUALIZE_MIN_LINES = 80;
+/** Below this many turns the plain map path stays cheaper than virtualizing. */
+export const VIRTUALIZE_MIN_LINES = 24;
 
-const OVERSCAN = 3;
+/**
+ * Even short conversations can carry tens of thousands of KaTeX/Markdown DOM
+ * nodes (e.g. 15 math-heavy turns ≈ 9,000 nodes). Virtualize once a chat has
+ * at least this many turns and exceeds the content weight budget.
+ */
+export const VIRTUALIZE_MIN_HEAVY_LINES = 6;
+export const VIRTUALIZE_HEAVY_WEIGHT_BUDGET = 6_000;
 
-// A reply finishing, failing or being cancelled must not replace the scroll
-// layout under a reader. Ignore trailing status rows and the latest reply's
-// text until the next turn begins.
+/** Approximate DOM weight of a transcript (characters + extra cost per math delimiter). */
+export function estimateTranscriptWeight(lines: readonly ChatLine[]): number {
+	let weight = 0;
+	for (const line of lines) {
+		if (line.kind === "agent") {
+			// A growing reply must not switch scroll strategies mid-stream.
+			if (line.streaming) continue;
+			for (const part of line.parts) {
+				if (part.type === "text" || part.type === "reasoning") {
+					weight += part.text.length;
+					for (let i = 0; i < part.text.length; i += 1) {
+						if (part.text.charCodeAt(i) === 36) weight += 80;
+					}
+				} else if (part.type === "tool") {
+					weight += 240;
+				}
+				if (weight >= VIRTUALIZE_HEAVY_WEIGHT_BUDGET) return weight;
+			}
+		} else {
+			weight += line.text.length;
+		}
+		if (weight >= VIRTUALIZE_HEAVY_WEIGHT_BUDGET) return weight;
+	}
+	return weight;
+}
+
+const OVERSCAN = 2;
+
+// Ignore trailing status rows so finishing, failing or cancelling a reply does
+// not replace the scroll layout under a reader.
 function needsWindowing(lines: ChatLine[]): boolean {
 	let count = lines.length;
 	while (count > 0) {
@@ -26,17 +59,11 @@ function needsWindowing(lines: ChatLine[]): boolean {
 		count--;
 	}
 	if (count >= VIRTUALIZE_MIN_LINES) return true;
-	if (count <= 2 * OVERSCAN + 1) return false;
-	let characters = 0;
-	for (let index = 0; index < count - 1; index++) {
-		const line = lines[index];
-		if (line.kind !== "agent" || line.streaming) continue;
-		for (const part of line.parts) {
-			if (part.type === "text") characters += part.text.length;
-			if (characters >= 24_000) return true;
-		}
-	}
-	return false;
+	if (count < VIRTUALIZE_MIN_HEAVY_LINES) return false;
+	return (
+		estimateTranscriptWeight(lines.slice(0, count)) >=
+		VIRTUALIZE_HEAVY_WEIGHT_BUDGET
+	);
 }
 
 /**
@@ -72,7 +99,10 @@ export function useTranscriptVirtualizer({
 	// Share the upstream scroller viewport; virtualization owns row measurement.
 	const scrollRef = useConversationViewport();
 	const uiScale = useUiScale();
-	const virtualized = forceVirtualize || needsWindowing(lines);
+	const virtualized = useMemo(
+		() => forceVirtualize || needsWindowing(lines),
+		[forceVirtualize, lines],
+	);
 
 	const lineKeys = useMemo(
 		() => lines.map((line) => transcriptLineKey(line, activeTabId)),

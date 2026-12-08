@@ -161,6 +161,21 @@ export function VaultSidebar() {
 	const tree = useVaultStore((s) => s.tree);
 	const treeWithWriting = useMemo(() => {
 		if (!vaultPath) return tree;
+		const dataRoot = joinVaultPath(vaultPath, "data")
+			.replaceAll("\\", "/")
+			.toLowerCase();
+		// Legacy `data/` folders stay visible only while they hold content. New
+		// vaults never scaffold one, and new work belongs in `experiments/`.
+		const withoutEmptyData = tree.filter((node) => {
+			if (node.kind !== "directory") return true;
+			if (node.path.replaceAll("\\", "/").toLowerCase() !== dataRoot)
+				return true;
+			return !(
+				Array.isArray(node.children) &&
+				node.children.length === 0 &&
+				!node.childrenPending
+			);
+		});
 		const withRoot = (nodes: typeof tree, name: string) => {
 			const path = joinVaultPath(vaultPath, name);
 			const present = nodes.some(
@@ -181,7 +196,7 @@ export function VaultSidebar() {
 						},
 					];
 		};
-		return withRoot(withRoot(tree, "thesis"), "experiments");
+		return withRoot(withRoot(withoutEmptyData, "thesis"), "experiments");
 	}, [tree, vaultPath]);
 	const treeLoading = useVaultStore((s) => s.treeLoading);
 	const treeSelectedPath = useVaultStore((s) => s.treeSelectedPath);

@@ -1053,7 +1053,7 @@ export const events = {
 	settingsSectionRequested: makeEvent<SettingsSectionRequestedEvent>("settings:section-requested"),
 	settingsVaultRequested: makeEvent<SettingsVaultRequestedEvent>("settings:vault-requested"),
 	syncMirror: makeEvent<SyncMirrorEvent_Deserialize>("sync:mirror"),
-	syncProgress: makeEvent<SyncProgressEvent>("sync:progress"),
+	syncProgress: makeEvent<SyncProgressEvent_Deserialize>("sync:progress"),
 	syncState: makeEvent<SyncStateEvent_Deserialize>("sync:state"),
 	uiRequest: makeEvent<UiRequestEvent_Deserialize>("ui:request"),
 	vaultFileChanged: makeEvent<VaultFileChangedEvent_Deserialize>("vault:file-changed"),
@@ -4614,6 +4614,8 @@ export type LabCreateCampaignArgs = {
 	linkedNotes?: string[],
 	maxRuns: number | null,
 	maxDurationMins: number | null,
+	/**  App locale, used for generated note headings and table titles. */
+	locale: string | null,
 };
 
 export type LabMachineExecArgs = {
@@ -7199,11 +7201,34 @@ export type SyncProgress = {
  *  Owned mirror of the private borrowed `SyncProgressEvent` in
  *  `integration::sync::commands`.
  */
-export type SyncProgressEvent = {
+export type SyncProgressEvent = SyncProgressEvent_Serialize | SyncProgressEvent_Deserialize;
+
+/**
+ *  Owned mirror of the private borrowed `SyncProgressEvent` in
+ *  `integration::sync::commands`.
+ */
+export type SyncProgressEvent_Deserialize = {
 	vaultPath: string,
 	phase: string,
 	current: number,
 	total: number,
+	bytesDone?: number | null,
+	bytesTotal?: number | null,
+	bytesPerSec?: number | null,
+};
+
+/**
+ *  Owned mirror of the private borrowed `SyncProgressEvent` in
+ *  `integration::sync::commands`.
+ */
+export type SyncProgressEvent_Serialize = {
+	vaultPath: string,
+	phase: string,
+	current: number,
+	total: number,
+	bytesDone?: number | null,
+	bytesTotal?: number | null,
+	bytesPerSec?: number | null,
 };
 
 /**

@@ -1,46 +1,44 @@
-//! Export selected catalog records using the shared Zotero translator.
-use crate::dispatch::{required, string, strings};
+//! CLI reference resolution and output for the shared `paper_export` operation.
+use crate::dispatch::{required, strings};
 use crate::error::{CliError, ExitCode};
-use crate::resolve::{resolve_paper, resolve_vault, GlobalOpts};
-use agentero_core::features::{catalog::papers, zotero};
+use crate::resolve::{resolve_paper, GlobalOpts};
+use agentero_core::ops::execute::{check_private_store, export_selection};
 use serde_json::{json, Value};
 use std::io::Write;
 use std::path::Path;
 
-pub async fn selected(a: &Value, g: &GlobalOpts) -> Result<Value, CliError> {
-    let vault = resolve_vault(g)?;
-    let sources = strings(a, "paper");
-    let tags = strings(a, "tag");
-    let mut rows = if sources.is_empty() {
-        papers::list_all(&vault)?
-    } else {
-        let mut selected = Vec::new();
-        for source in sources {
-            let paper = resolve_paper(&vault, &source, g)?;
-            if !selected
+pub async fn run(
+    vault: &Path,
+    args: Value,
+    output: &str,
+    globals: &GlobalOpts,
+) -> Result<Value, CliError> {
+    check_private_store(vault)?;
+    // Keep the CLI's errors, interactive choice and literal tag values. Do
+    // not look up the selected row again by path: it might be a directory alias.
+    let selected = args
+        .get("paper")
+        .map(|_| {
+            strings(&args, "paper")
                 .iter()
-                .any(|r: &papers::PaperRecord| r.path == paper.path)
-            {
-                selected.push(paper)
-            }
-        }
-        selected
-    };
-    rows.retain(|row| {
-        tags.iter()
-            .all(|tag| row.tags.iter().any(|t| t.name.eq_ignore_ascii_case(tag)))
-    });
-    let format = required(a, "format")?;
-    let content = if rows.is_empty() {
-        String::new()
-    } else {
-        zotero::io::export_records(&rows, format, g.translator_base_url().as_deref())
-            .await?
-            .content
-    };
-    let output = string(a, "output").unwrap_or("-");
+                .map(|source| resolve_paper(vault, source, globals))
+                .collect::<Result<Vec<_>, _>>()
+        })
+        .transpose()?;
+    let result = export_selection(
+        vault,
+        selected,
+        &strings(&args, "tag"),
+        required(&args, "format")?,
+        globals.translator_base_url().as_deref(),
+    )
+    .await?;
+    write_output(result, output)
+}
+
+fn write_output(result: Value, output: &str) -> Result<Value, CliError> {
     if output == "-" {
-        return Ok(json!({"format":format,"count":rows.len(),"content":content}));
+        return Ok(result);
     }
     let path = Path::new(output);
     let mut temporary = tempfile::NamedTempFile::new_in(
@@ -48,7 +46,7 @@ pub async fn selected(a: &Value, g: &GlobalOpts) -> Result<Value, CliError> {
             .filter(|p| !p.as_os_str().is_empty())
             .unwrap_or(Path::new(".")),
     )?;
-    temporary.write_all(content.as_bytes())?;
+    temporary.write_all(result["content"].as_str().unwrap_or_default().as_bytes())?;
     temporary.persist_noclobber(path).map_err(|e| {
         if e.error.kind() == std::io::ErrorKind::AlreadyExists {
             CliError::new(
@@ -60,5 +58,5 @@ pub async fn selected(a: &Value, g: &GlobalOpts) -> Result<Value, CliError> {
             CliError::from(e.error)
         }
     })?;
-    Ok(json!({"format":format,"count":rows.len(),"path":output}))
+    Ok(json!({"format":result["format"],"count":result["count"],"path":output}))
 }

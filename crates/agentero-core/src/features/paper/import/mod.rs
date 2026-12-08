@@ -866,11 +866,10 @@ async fn import_one_local_pdf(
         None
     };
 
-    // Entries straight from the picker/drop (no dialog metadata) without
-    // synchronous recognition commit instantly with filename-derived metadata;
-    // a RecognizeMetadata job then resolves DOI/arXiv/title in the background
-    // and renames the folder to the canonical id (see `recognize::apply`).
-    let recognize_deferred = !dialog_meta && !ctx.recognize_sync;
+    // The desktop picker/drop can finish recognition in a background job.
+    // Headless callers that skip synchronous recognition keep filename-derived
+    // metadata and the ordinary local preparation plan.
+    let recognize_deferred = !dialog_meta && !ctx.recognize_sync && ctx.app.is_some();
     let mut meta = PaperRecord::local_pdf(base_id, title);
     if let Some(probe) = &sync_probe {
         let meta_source = match probe.status.as_str() {

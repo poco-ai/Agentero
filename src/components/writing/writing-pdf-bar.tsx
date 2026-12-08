@@ -9,6 +9,7 @@ import {
 	Loader2,
 	MonitorPlay,
 	Play,
+	Settings,
 	Square,
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
@@ -458,29 +459,51 @@ export function WritingPdfBar({
 					{t("writing.history")}
 				</Button>
 				{!cloud.session && (
-					<Button
-						type="button"
-						variant="ghost"
-						size="sm"
-						className="shrink-0 text-muted-foreground"
-						aria-label={
-							syncing
-								? t("writing.syncing")
-								: github
-									? t("writing.syncTo", { repo: github.label })
-									: t("writing.sync")
-						}
-						aria-busy={syncing || undefined}
-						disabled={syncing}
-						onClick={syncProject}
-					>
-						{syncing ? (
-							<Loader2 className="animate-spin" aria-hidden />
-						) : (
-							<SiGithub aria-hidden />
-						)}
-						{t("writing.sync")}
-					</Button>
+					<div className="flex shrink-0 items-stretch">
+						<Button
+							type="button"
+							variant="ghost"
+							size="sm"
+							className="shrink-0 rounded-r-none text-muted-foreground"
+							aria-label={
+								syncing
+									? t("writing.syncing")
+									: github
+										? t("writing.syncTo", { repo: github.label })
+										: t("writing.sync")
+							}
+							aria-busy={syncing || undefined}
+							disabled={syncing}
+							onClick={syncProject}
+						>
+							{syncing ? (
+								<Loader2 className="animate-spin" aria-hidden />
+							) : (
+								<SiGithub aria-hidden />
+							)}
+							{t("writing.sync")}
+						</Button>
+						<DropdownMenu>
+							<DropdownMenuTrigger asChild>
+								<Button
+									type="button"
+									variant="ghost"
+									size="sm"
+									className="rounded-l-none border-l border-border px-1.5 text-muted-foreground"
+									aria-label={t("writing.syncMenu")}
+									disabled={syncing}
+								>
+									<ChevronDown aria-hidden />
+								</Button>
+							</DropdownMenuTrigger>
+							<DropdownMenuContent align="end">
+								<DropdownMenuItem onSelect={openWritingSync}>
+									<Settings aria-hidden />
+									{t("writing.syncSettings")}
+								</DropdownMenuItem>
+							</DropdownMenuContent>
+						</DropdownMenu>
+					</div>
 				)}
 				{accountSurfaceEnabled && vault && writingProject ? (
 					<WritingCloudControl

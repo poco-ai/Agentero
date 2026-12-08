@@ -34,7 +34,7 @@ import { cn } from "@/lib/core/utils";
 import { listenOnboardingRequest } from "@/lib/onboarding/api";
 import { patchSettings } from "@/lib/settings/react-store";
 import { bumpLookupOpenSignal, setZoteroOpen } from "@/lib/shell/ui-store";
-import { createNewVault } from "@/lib/vault/actions";
+import { createNewVault, openLocalVaultPath } from "@/lib/vault/actions";
 import { vaultStore } from "@/lib/vault/store";
 import type { OnboardingStepId } from "./flow";
 import { onboardingFlow } from "./flow";
@@ -246,7 +246,15 @@ function OnboardingDialog({ onVaultCreated }: { onVaultCreated: () => void }) {
 					/>
 				);
 			case "vault":
-				return <VaultChoiceStep onCreate={onCreateVault} />;
+				return (
+					<VaultChoiceStep
+						onCreate={onCreateVault}
+						onRestoreCloudVault={(dir) => {
+							finish();
+							void openLocalVaultPath(dir);
+						}}
+					/>
+				);
 		}
 	};
 

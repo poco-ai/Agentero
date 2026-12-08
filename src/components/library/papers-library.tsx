@@ -53,6 +53,7 @@ import {
 	type CellT,
 	comparePaperRows,
 	getDateColumnFormat,
+	isMissingLocalPdf,
 	reorderColumns,
 	type SortDir,
 	type SortKey,
@@ -92,6 +93,8 @@ import {
 import { useDebouncedCallback } from "@/hooks/use-debounce";
 import { presentAgentComposer } from "@/lib/agent/composer-focus";
 import { broadcastAgentAttachContext } from "@/lib/agent/context-attach";
+import { errorText } from "@/lib/core/error";
+import { notifyError, notifySuccess } from "@/lib/core/notify";
 import { dirnameOf } from "@/lib/core/path";
 import { isTauri } from "@/lib/core/tauri";
 import { cn } from "@/lib/core/utils";
@@ -115,6 +118,10 @@ import {
 import { libraryStore } from "@/lib/paper/library-store";
 import { heatmapCacheKey } from "@/lib/paper/reading-heatmap";
 import { editablePaperTags, type PaperTag } from "@/lib/paper/tags";
+import {
+	forcePaperLayoutAnalysis,
+	LayoutReanalyzeError,
+} from "@/lib/pdf/layout";
 import {
 	DEFAULT_LIBRARY_COLUMNS,
 	type LibraryColumnPref,
@@ -867,6 +874,59 @@ export function PapersLibrary({
 		[absPathsForPapers, clearSelection, t],
 	);
 
+	const reanalyzePapersLayout = useCallback(
+		async (papers: PaperLibraryRow[]) => {
+			if (!vaultPath) return;
+			const targets = papers.filter(
+				(paper) =>
+					Boolean(paper.path) &&
+					!isMissingLocalPdf(paper) &&
+					paper.type !== "html",
+			);
+			if (targets.length === 0) {
+				notifyError(t("papersLibrary.reanalyzeLayoutMissingPdf"));
+				return;
+			}
+			let queued = 0;
+			let missingPdf = 0;
+			let lastError: unknown = null;
+			for (const paper of targets) {
+				if (!paper.path) continue;
+				try {
+					await forcePaperLayoutAnalysis({
+						paperAbsPath: joinVaultPath(vaultPath, paper.path),
+						paperRelPath: paper.path,
+					});
+					queued += 1;
+				} catch (error: unknown) {
+					if (
+						error instanceof LayoutReanalyzeError &&
+						error.code === "missing-pdf"
+					) {
+						missingPdf += 1;
+					} else {
+						lastError = error;
+					}
+				}
+			}
+			if (queued === 1 && targets.length === 1) {
+				notifySuccess(t("papersLibrary.reanalyzeLayoutQueued"));
+			} else if (queued > 0) {
+				notifySuccess(
+					t("papersLibrary.reanalyzeLayoutQueuedBatch", { count: queued }),
+				);
+			}
+			if (lastError !== null) {
+				notifyError(t("papersLibrary.reanalyzeLayoutFailed"), {
+					description: errorText(lastError),
+				});
+			} else if (missingPdf > 0 && queued === 0) {
+				notifyError(t("papersLibrary.reanalyzeLayoutMissingPdf"));
+			}
+		},
+		[t, vaultPath],
+	);
+
 	/** Row press: selection mode toggles, everything else keeps open-on-click. */
 	const handleRowClick = useCallback(
 		(event: MouseEvent<HTMLTableRowElement>, paper: PaperMetadata) => {
@@ -1354,6 +1414,16 @@ export function PapersLibrary({
 						}}
 						onCopy={canEditMeta ? copySelectedPapers : undefined}
 						onMove={canMovePapers ? moveSelectedPapers : undefined}
+						onReanalyzeLayout={
+							canEditMeta
+								? () => {
+										const selected = collectSelectedPapers();
+										if (!selected.length) return;
+										void reanalyzePapersLayout(selected);
+										clearSelection();
+									}
+								: undefined
+						}
 						onDelete={deleteSelectedItems}
 						onClear={clearSelection}
 					/>
@@ -1493,6 +1563,13 @@ export function PapersLibrary({
 				selectedKeys={selectedKeys}
 				onOpenPaper={openPaperFromRow}
 				onRefreshMetadata={handleRefreshPaperMetadata}
+				onReanalyzeLayout={
+					canEditMeta
+						? (papers) => {
+								void reanalyzePapersLayout(papers);
+							}
+						: undefined
+				}
 				onAddToChat={addPapersToChat}
 				onCopyPapers={openCopyDialog}
 				onMovePapers={canMovePapers ? openMoveDialog : undefined}

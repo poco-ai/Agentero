@@ -1,39 +1,58 @@
 ---
 title: 远程实验
-description: 连接服务器节点，提交自主运行的实验任务，看板实时显示进度，机器空闲后自动放行。
+description: 配置服务器，提交、跟踪与复盘实验运行，看板实时显示指标进度。
 ---
 
-把耗时的实验任务交给服务器上的 Agent，合上笔记本它也继续跑。
+把耗时的实验交给服务器执行，合上笔记本它也继续跑。
 
-[![实验页：连接服务器后在这里提交和跟踪实验](/assets/screenshots/experiments.webp)](/assets/screenshots/experiments.webp)
+[![实验页：配置服务器后在这里创建和跟踪实验](/assets/screenshots/experiments.webp)](/assets/screenshots/experiments.webp)
 
-## 连接一台服务器
+## 添加服务器
 
 <Steps>
   <Step>
-    **设置 → 服务器 → 添加服务器**，选已配置的主机或手填 `user@host`。桌面会探测这台机器，缺命令行工具时可在向导里直接安装。
+    **设置 → 服务器 → 添加服务器**。可以直接从 `~/.ssh/config` 里选一台主机，也可以填写自己的 SSH 别名或 `user@host`。
   </Step>
   <Step>
-    从远程文件树里选一个工作目录（代码仓库、数据目录或知识库都行）。
+    按需补充默认工作目录、环境激活命令、数据集和用途说明；这些信息会作为 Agent 选择服务器的依据。
   </Step>
   <Step>
-    在服务器的这个目录里启动节点：`agentero node serve --vault <工作目录>`。桌面通过 SSH 隧道自动连接，不暴露公网端口。
+    点 **刷新状态** 检查连通性，以及 CPU、内存、磁盘和 GPU 占用。
   </Step>
 </Steps>
 
-**设置 → 服务器** 列出已连接的节点，可以连接、断开或移除，展开资源按钮看实时负载、内存、磁盘和 GPU 占用。连接节点不会切换当前知识库，看板始终落在本地。
+服务器只通过本地 SSH 访问，不需要在远端安装任何守护进程或 Agentero 组件。
 
-## 提交实验
+## 创建实验
 
-左侧栏点 **实验** 打开看板，点 **新建实验**：写清楚任务指令，选目标节点（可多选，同一任务在每台机器各跑一次）。也可以用命令行派活：
+左侧栏点 **实验**，再点 **新建实验**：
 
-```sh
-agentero experiment submit gpu-lab --input task.md
-agentero experiment status exp-0123456789ab
+- **计算实验**：在服务器上远程执行命令，用 Git 工作树隔离改动，并自动记录指标曲线。
+- **记录实验**：手工或从 CSV 记录指标，适合通用实验记录。
+
+可以设置研究目标、主指标与优化方向、最大轮次和默认服务器。创建后会生成 `experiments/<实验>/`：
+
+```text
+experiments/<experiment>/
+├── campaign.json       # 目标、指标、服务器、预算
+├── results.table.json  # 自动同步的结构化结果表
+├── STUDY.md            # 实验笔记
+└── runs/<run-id>/      # run.json、metrics.jsonl、RUN.md
 ```
 
-任务在节点上持久排队执行，合上笔记本继续跑，重新打开后看板补齐进度。执行时长默认 1 小时，超时自动终止。
+## 提交运行
 
-## 看板与产物
+打开一个实验，点 **新建运行**。计算实验可以填写服务器、GPU 数、工作目录和执行命令，选择是否立即启动；记录实验只需填写标题与假设。运行进入 **运行记录**，可以批准、启动、终止或标记采纳/舍弃。
 
-看板按状态分组（排队中 / 运行中 / 成功 / 失败 / 已取消）。点一行查看事件尾、产物列表和结果摘要，可以取消或重试。机器有人使用时任务保持排队，空闲后自动放行。产物落在远端工作目录的 `experiments/<id>/`（报告、指标、图表、脚本），并镜像回本地看板。
+也可以用命令行操作：
+
+```sh
+agentero machine list --json
+agentero campaign create "ViT Scaling" --metric val_acc --machine a100-prod
+agentero run start --campaign vit-scaling --title "Cosine LR" --command "python train.py"
+agentero run status run-0001 --refresh --json
+```
+
+## 看板与结果
+
+运行记录按状态分组（待审批 / 运行中 / 已完成）。点一行查看实时日志、最新指标和参数，可以取消或评审结果。最佳指标趋势会随运行更新；结果数据表会自动汇总每次运行的指标，实验笔记则保留目标、结论与观察。

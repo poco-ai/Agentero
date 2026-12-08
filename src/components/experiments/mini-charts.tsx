@@ -218,7 +218,7 @@ export function FrontierMiniChart({
 							}
 							strokeWidth={isSel ? 2 : 1.4}
 						>
-							<title>{`${pt.run.id} (${pt.run.title}): ${fmtVal(pt.value)} [${pt.run.decision}]`}</title>
+							<title>{`${pt.run.id} (${pt.run.title}): ${fmtVal(pt.value)} [${t(`decision.${pt.run.decision}`)}]`}</title>
 						</circle>
 					);
 				})}
@@ -232,7 +232,7 @@ export function FrontierMiniChart({
 							key={pt.run.id}
 							type="button"
 							aria-label={`${pt.run.id} (${pt.run.title}): ${fmtVal(pt.value)}`}
-							title={`${pt.run.id} (${pt.run.title}): ${fmtVal(pt.value)} [${pt.run.decision}]`}
+							title={`${pt.run.id} (${pt.run.title}): ${fmtVal(pt.value)} [${t(`decision.${pt.run.decision}`)}]`}
 							onClick={() => onSelectRun(pt.run.id)}
 							style={{
 								left: `${(cx / W) * 100}%`,
@@ -373,6 +373,8 @@ export function LiveMetricsChart({
 					<button
 						type="button"
 						onClick={() => setLogScale((v) => !v)}
+						aria-label={t("charts.logScale")}
+						title={t("charts.logScale")}
 						className={cn(
 							"rounded border px-1.5 py-0.5",
 							logScale ? "border-primary text-primary" : "border-border",

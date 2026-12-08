@@ -25,7 +25,8 @@ overrides:
   # (Dependabot #79 #81 #82 #84). shadcn 4.13 allows ^1.26.0.
   '@modelcontextprotocol/sdk@<1.32.0': '>=1.32.0 <2'
   browserslist@<4.28.7: '>=4.28.7 <5'
-  dompurify@<3.4.17: '>=3.4.17 <4'
+  # DOMPurify SAFE_FOR_TEMPLATES bypasses (Dependabot #145–#148).
+  dompurify@<3.5.0: '>=3.5.0 <4'
   fast-uri@<3.1.8: '>=3.1.8 <4'
   hono@<4.13.7: '>=4.13.7 <5'
   # Address6 zone-identifier quadratic scan (GHSA-rxp7-6hxx-x8q5).

@@ -177,7 +177,7 @@ function MachineDialog({
 									<Input
 										value={sshHost}
 										onChange={(e) => setSshHost(e.target.value)}
-										placeholder="user@host or ~/.ssh/config alias"
+										placeholder={t("servers.ssh.hostPlaceholder")}
 									/>
 								</div>
 								<div className="flex flex-col gap-1">
@@ -380,7 +380,7 @@ export function ServersPane() {
 						const isProbing = Boolean(probingIds[m.id]);
 						const isExpanded = expandedId === m.id;
 						const subtitle = [
-							m.kind === "local" ? "local" : m.sshHost,
+							m.kind === "local" ? t("servers.machines.local") : m.sshHost,
 							m.hardware,
 							m.tags.length ? m.tags.join(", ") : null,
 						]

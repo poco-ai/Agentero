@@ -20,9 +20,10 @@
  * - definitions inside `align` that do not survive `&`/`\\` cell boundaries;
  * - `\label` / `\eqref` cross-references, which KaTeX only supports inside
  *   numbered environments.
- * Definitions are therefore collected document-wide and textually expanded at
- * every use site, statements are dropped, labels are numbered in display order
- * and `\eqref`/`\ref` resolve to those numbers. MathJax-only `\require` and
+ * Definitions are therefore collected document-wide, skipping fenced and inline
+ * code, and textually expanded at use sites outside that code. Statements are
+ * dropped, labels are numbered in display order and `\eqref`/`\ref` resolve to
+ * those numbers. MathJax-only `\require` and
  * `\cancel` are stripped (degrading to the argument), and older cached markdown
  * whose `$$…$$` blocks were escaped by the HTML→Markdown step is unescaped.
  */
@@ -57,6 +58,13 @@ const BARE_BRACED = /(?<![$\\])\\[a-zA-Z]+(?:\{[^{}]*\})+/g;
 
 /** Dollar math regions after all transforms: display `$$…$$` or inline `$…$`. */
 const MATH_REGION = /\$\$[\s\S]*?\$\$|\$[^$\n]+\$/g;
+/**
+ * Math regions for entity repair in agent messages. Openers preceded by a
+ * backslash are escaped dollars, not math. Inline `$…$` may cross single
+ * newlines inside one paragraph, but not a blank line.
+ */
+const REPAIR_MATH_REGION =
+	/(?<!\\)\$\$[\s\S]*?\$\$|(?<!\\)\$(?:\\\$|[^$\n]|\n(?![ \t\r]*\n))+?\$/g;
 
 function transformMathRegion(text: string): string {
 	if (!text.includes("\\")) return text;
@@ -153,14 +161,52 @@ function collectNewcommands(source: string): {
 }
 
 /**
+ * Turn the entities the note loader writes (`&#123;`, `&#125;`, `&lt;`) back
+ * into the characters KaTeX needs. remark-math keeps math as raw text, so an
+ * entity saved inside `$` / `$$` never becomes `{` on its own. `&gt;` and
+ * `&amp;` are left alone: that pass never emits them, and decoding them makes
+ * `\&amp;lt;` drift across loads.
+ */
+export function unescapeMathEntities(text: string): string {
+	if (!text.includes("&")) return text;
+	return text.replace(/&#123;|&#125;|&lt;/g, (entity) => {
+		switch (entity) {
+			case "&#123;":
+				return "{";
+			case "&#125;":
+				return "}";
+			case "&lt;":
+				return "<";
+			default:
+				return entity;
+		}
+	});
+}
+
+/**
  * Older pipelines let bare `$$…$$` blocks run through the HTML→Markdown
  * converter, which markdown-escapes them (`\cmd` → `\\cmd`, `[` → `\[`).
  * Doubled backslashes before a letter mark such regions; unescape them.
+ * Entities are decoded only in math that is not inside code.
  */
 function repairEscapedMath(source: string): string {
-	return source.replace(MATH_REGION, (region) => {
-		if (!region.startsWith("$$") || !/\\\\[a-zA-Z]/.test(region)) return region;
-		return region.replace(/\\\\/g, "\\").replace(/\\([[\]_{}#&*+!.|-])/g, "$1");
+	const literal = noteLiteralRanges(source);
+	let literalIndex = 0;
+	return source.replace(REPAIR_MATH_REGION, (region, offset: number) => {
+		const end = offset + region.length;
+		while (
+			literalIndex < literal.length &&
+			(literal[literalIndex]?.end ?? 0) <= offset
+		) {
+			literalIndex += 1;
+		}
+		const range = literal[literalIndex];
+		if (range && end > range.start && offset < range.end) return region;
+		let out = region;
+		if (region.startsWith("$$") && /\\\\[a-zA-Z]/.test(region)) {
+			out = out.replace(/\\\\/g, "\\").replace(/\\([[\]_{}#&*+!.|-])/g, "$1");
+		}
+		return unescapeMathEntities(out);
 	});
 }
 
@@ -266,9 +312,36 @@ function rewriteMathRegions(
 	);
 }
 
+/**
+ * Fenced and inline code, stashed with the same spans `PROTECTED` treats as
+ * code. Dollar math stays in place. Private-use sentinels cannot collide with
+ * TeX or with the note-delimiter markers.
+ */
+function maskCodeRegions(source: string): { text: string; code: string[] } {
+	if (!source.includes("`")) return { text: source, code: [] };
+	const code: string[] = [];
+	const text = source.replace(PROTECTED, (region) => {
+		if (!region.startsWith("`")) return region;
+		code.push(region);
+		return `\uE002${code.length - 1}\uE003`;
+	});
+	return { text, code };
+}
+
+function unmaskCodeRegions(source: string, code: string[]): string {
+	if (code.length === 0) return source;
+	return source.replace(
+		/\uE002(\d+)\uE003/g,
+		(region, index: string) => code[Number(index)] ?? region,
+	);
+}
+
 /** Prepare markdown so KaTeX can render common agent LaTeX forms. */
 export function normalizeMarkdownMath(source: string): string {
-	if (!source?.includes("\\")) return source;
+	if (!source?.includes("\\")) {
+		// Entity repair does not need a backslash (`$$a^{&#123;b&#125;}$$`).
+		return source?.includes("&") ? repairEscapedMath(source) : source;
+	}
 
 	// Older cached markdown may still carry KaTeX-unsupported env
 	// wrappers inside $$…$$; $$ regions are protected below, so unwrap first.
@@ -277,9 +350,11 @@ export function normalizeMarkdownMath(source: string): string {
 		(_m, _env: string, body: string) => `$$${body.trim()}$$`,
 	);
 
-	const { text: fixed, defs } = collectNewcommands(
-		repairEscapedMath(unwrapped),
-	);
+	// Collect macros only from prose and math. A literal `\newcommand` in
+	// code must stay text, and must not expand math elsewhere. The stash
+	// is restored after region rewrites so those expansions stay out of code.
+	const { text: visible, code } = maskCodeRegions(repairEscapedMath(unwrapped));
+	const { text: fixed, defs } = collectNewcommands(visible);
 
 	let result = "";
 	let last = 0;
@@ -295,15 +370,12 @@ export function normalizeMarkdownMath(source: string): string {
 		result += transformMathRegion(fixed.slice(last));
 	}
 
-	return rewriteMathRegions(result, defs, numberLabels(result));
+	return unmaskCodeRegions(
+		rewriteMathRegions(result, defs, numberLabels(result)),
+		code,
+	);
 }
 
-/** Opening fence (any info string), quote-prefixed; ` ``` ` or `~~~`. */
-const NOTE_FENCE_OPEN = /^(?:(?: {0,3}>[ \t]?)* {0,3})(`{3,}|~{3,})/;
-/** Closing fence: same character, run length >= the opening one, no info. */
-const NOTE_FENCE_CLOSE = /^(?:(?: {0,3}>[ \t]?)* {0,3})(`{3,}|~{3,})[ \t]*\r?$/;
-/** Inline code span on a single line; the delimiter may be 1+ backticks. */
-const NOTE_INLINE_CODE = /(`+)(.*?)\1/g;
 /**
  * A complete wiki link / embed. Its alias escapes `[` and `]` as `\[` / `\]`,
  * which is also the TeX display delimiter, so the token must stay literal.
@@ -316,53 +388,303 @@ const NOTE_MATH =
 
 type NoteRange = { start: number; end: number };
 
+type NotePrefix = {
+	/** Offset in the line after blockquote markers and the spaces that follow. */
+	offset: number;
+	depth: number;
+};
+
+/** Blockquote markers (`>` with up to three leading spaces each) at line start. */
+function readNoteQuotePrefix(line: string): NotePrefix {
+	let offset = 0;
+	let depth = 0;
+	while (true) {
+		let index = offset;
+		let spaces = 0;
+		while (spaces < 3 && line[index] === " ") {
+			spaces += 1;
+			index += 1;
+		}
+		if (line[index] !== ">") break;
+		index += 1;
+		if (line[index] === " " || line[index] === "\t") index += 1;
+		offset = index;
+		depth += 1;
+	}
+	return { offset, depth };
+}
+
+type NoteList = { contentColumn: number; quoteDepth: number };
+
+const NOTE_LIST_MARKER = /^([-+*]|\d{1,9}[.)])(?:( {1,4})(?=[^ \t])|[ \t]*$)/;
+
+function readNoteListMarker(rest: string): { contentWidth: number } | null {
+	const match = NOTE_LIST_MARKER.exec(rest);
+	if (!match?.[1]) return null;
+	const padding = match[2]?.length ?? 1;
+	return { contentWidth: match[1].length + padding };
+}
+
+/** Content column of the innermost list, relative to the blockquote prefix. */
+function noteContainerIndent(lists: readonly NoteList[]): number {
+	return lists[lists.length - 1]?.contentColumn ?? 0;
+}
+
+function popNoteLists(
+	lists: readonly NoteList[],
+	prefix: NotePrefix,
+	rest: string,
+): NoteList[] {
+	if (rest.trim() === "") return [...lists];
+	const indent = leadingNoteSpaces(rest);
+	const next = [...lists];
+	while (next.length > 0) {
+		const top = next[next.length - 1];
+		if (!top) break;
+		if (prefix.depth >= top.quoteDepth && indent >= top.contentColumn) break;
+		next.pop();
+	}
+	return next;
+}
+
+/** ATX heading or thematic break, after the blockquote prefix. */
+const NOTE_BLOCK_LINE =
+	/^ {0,3}(?:#{1,6}(?:[ \t]|$)|(?:(?:-[ \t]*){3,}|(?:\*[ \t]*){3,}|(?:_[ \t]*){3,})$)/;
+
+function leadingNoteSpaces(text: string): number {
+	let count = 0;
+	while (text[count] === " ") count += 1;
+	return count;
+}
+
+type NoteFence = {
+	character: string;
+	length: number;
+	quoteDepth: number;
+	lists: NoteList[];
+};
+
 /**
- * Offsets of literal regions: fenced code (``` / `~~~`, quote-prefixed,
- * closed or running to end), inline code spans, and complete wiki links.
- * Delimiter rewrites must never touch these; rewrite matches are dropped when
- * they overlap a range.
+ * Code fence in `rest` (after the blockquote prefix). Inside a list the fence
+ * may follow the item's content indent, plus up to three spaces. A closing
+ * fence has nothing but spaces after it.
+ */
+function readNoteCodeFence(
+	rest: string,
+	lists: readonly NoteList[],
+	closing: boolean,
+): { character: string; length: number } | null {
+	const content = noteContainerIndent(lists);
+	const indent = leadingNoteSpaces(rest);
+	if (indent < content || indent - content > 3) return null;
+	const after = rest.slice(indent);
+	const marker = /^(`{3,}|~{3,})/.exec(after)?.[1];
+	if (!marker?.[0]) return null;
+	if (closing && after.slice(marker.length).trim() !== "") return null;
+	return { character: marker[0], length: marker.length };
+}
+
+/**
+ * Offsets of literal regions: fenced code (``` / `~~~`, quote- and
+ * list-prefixed, closed or running to the container end), indented code
+ * blocks, inline code spans (which may cross single newlines), and complete
+ * wiki links. Delimiter rewrites must never touch these; rewrite matches are
+ * dropped when they overlap a range.
  *
- * The closing fence may be longer than the opening run (valid CommonMark) and
- * may be indented like the opening one.
+ * The closing fence may be longer than the opening run (valid CommonMark).
  */
 function noteLiteralRanges(source: string): NoteRange[] {
 	const ranges: NoteRange[] = [];
+	const lines = source.split("\n");
 	let offset = 0;
-	let fence: { character: string; length: number } | null = null;
-	for (const line of source.split("\n")) {
+	let fence: NoteFence | null = null;
+	let indented: { quoteDepth: number; lists: NoteList[] } | null = null;
+	let lists: NoteList[] = [];
+	// Indented code cannot interrupt a paragraph, but may follow a blank line
+	// or another block (heading, thematic break, closed fence).
+	let prevAllowsIndentedCode = true;
+	for (const line of lines) {
 		const lineStart = offset;
 		const lineEnd = offset + line.length;
 		offset = lineEnd + 1;
+		const logical = line.endsWith("\r") ? line.slice(0, -1) : line;
+		const prefix = readNoteQuotePrefix(logical);
+		const rest = logical.slice(prefix.offset);
+		const blank = logical.trim() === "";
+
 		if (fence) {
-			const close = NOTE_FENCE_CLOSE.exec(line);
+			const close = readNoteCodeFence(rest, fence.lists, true);
+			const inContainer =
+				prefix.depth >= fence.quoteDepth &&
+				(fence.lists.length === 0 ||
+					blank ||
+					leadingNoteSpaces(rest) >= noteContainerIndent(fence.lists));
 			if (
-				close?.[1] &&
-				close[1][0] === fence.character &&
-				close[1].length >= fence.length
+				close &&
+				inContainer &&
+				prefix.depth === fence.quoteDepth &&
+				close.character === fence.character &&
+				close.length >= fence.length
 			) {
 				fence = null;
+				ranges.push({ start: lineStart, end: lineEnd });
+				prevAllowsIndentedCode = true;
+				continue;
 			}
-			ranges.push({ start: lineStart, end: lineEnd });
+			if (blank || inContainer) {
+				ranges.push({ start: lineStart, end: lineEnd });
+				prevAllowsIndentedCode = true;
+				continue;
+			}
+			fence = null;
+		}
+
+		if (indented) {
+			if (blank) {
+				ranges.push({ start: lineStart, end: lineEnd });
+				continue;
+			}
+			const inContainer =
+				prefix.depth >= indented.quoteDepth &&
+				(indented.lists.length === 0 ||
+					leadingNoteSpaces(rest) >= noteContainerIndent(indented.lists));
+			if (
+				inContainer &&
+				leadingNoteSpaces(rest) >= noteContainerIndent(indented.lists) + 4
+			) {
+				ranges.push({ start: lineStart, end: lineEnd });
+				prevAllowsIndentedCode = false;
+				continue;
+			}
+			indented = null;
+		}
+
+		if (blank) {
+			prevAllowsIndentedCode = true;
 			continue;
 		}
-		const open = NOTE_FENCE_OPEN.exec(line);
-		if (open?.[1]) {
-			fence = { character: open[1][0], length: open[1].length };
+
+		lists = popNoteLists(lists, prefix, rest);
+		let contentRest = rest;
+		let markerOnLine = false;
+		const marker = readNoteListMarker(rest.slice(leadingNoteSpaces(rest)));
+		if (marker) {
+			const indent = leadingNoteSpaces(rest);
+			const parent = noteContainerIndent(lists);
+			if (indent - parent >= 0 && indent - parent <= 3) {
+				lists = [
+					...lists,
+					{
+						contentColumn: indent + marker.contentWidth,
+						quoteDepth: prefix.depth,
+					},
+				];
+				markerOnLine = true;
+				contentRest = rest;
+			}
+		}
+
+		const open =
+			readNoteCodeFence(contentRest, lists, false) ??
+			(markerOnLine
+				? readNoteCodeFence(
+						contentRest.slice(noteContainerIndent(lists)),
+						[],
+						false,
+					)
+				: null);
+		if (open) {
+			fence = {
+				...open,
+				quoteDepth: prefix.depth,
+				lists: lists.map((item) => ({ ...item })),
+			};
 			ranges.push({ start: lineStart, end: lineEnd });
+			prevAllowsIndentedCode = false;
 			continue;
 		}
-		const spans = [
-			...line.matchAll(NOTE_INLINE_CODE),
-			...line.matchAll(NOTE_WIKI_LINK),
-		]
-			.map((match) => {
-				const start = lineStart + (match.index ?? 0);
-				return { start, end: start + match[0].length };
-			})
-			.sort((a, b) => a.start - b.start);
-		ranges.push(...spans);
+
+		if (
+			prevAllowsIndentedCode &&
+			leadingNoteSpaces(rest) >= noteContainerIndent(lists) + 4
+		) {
+			indented = {
+				quoteDepth: prefix.depth,
+				lists: lists.map((item) => ({ ...item })),
+			};
+			ranges.push({ start: lineStart, end: lineEnd });
+			prevAllowsIndentedCode = false;
+			continue;
+		}
+		prevAllowsIndentedCode = NOTE_BLOCK_LINE.test(rest);
 	}
-	return ranges;
+
+	// Inline code spans and wiki links, skipping anything already literal.
+	const sorted = ranges.sort((a, b) => a.start - b.start);
+	const spans: NoteRange[] = [];
+	let rangeIndex = 0;
+	let index = 0;
+	while (index < source.length) {
+		while (
+			rangeIndex < sorted.length &&
+			(sorted[rangeIndex]?.end ?? 0) <= index
+		) {
+			rangeIndex += 1;
+		}
+		const current = sorted[rangeIndex];
+		if (current && index >= current.start && index < current.end) {
+			index = current.end;
+			continue;
+		}
+		if (source[index] === "`" && !isNoteEscaped(source, index)) {
+			const end = findNoteInlineCodeEnd(source, index);
+			if (end !== -1) {
+				spans.push({ start: index, end });
+				index = end;
+				continue;
+			}
+		}
+		index += 1;
+	}
+	for (const match of source.matchAll(NOTE_WIKI_LINK)) {
+		const start = match.index ?? 0;
+		spans.push({ start, end: start + match[0].length });
+	}
+	return [...sorted, ...spans].sort((a, b) => a.start - b.start);
+}
+
+function isNoteEscaped(text: string, index: number): boolean {
+	let backslashes = 0;
+	for (let j = index - 1; j >= 0 && text[j] === "\\"; j -= 1) backslashes += 1;
+	return backslashes % 2 === 1;
+}
+
+/** Closing offset of an inline code span, allowing single newlines, or -1. */
+function findNoteInlineCodeEnd(source: string, index: number): number {
+	let openLength = 0;
+	while (source[index + openLength] === "`") openLength += 1;
+	let cursor = index + openLength;
+	while (cursor < source.length) {
+		if (source[cursor] === "\n") {
+			const next = source.indexOf("\n", cursor + 1);
+			const nextLine = source.slice(
+				cursor + 1,
+				next === -1 ? source.length : next,
+			);
+			if (nextLine.trim() === "") return -1;
+			cursor += 1;
+			continue;
+		}
+		if (source[cursor] === "`") {
+			let run = 0;
+			while (source[cursor + run] === "`") run += 1;
+			if (run === openLength) return cursor + run;
+			cursor += run;
+			continue;
+		}
+		cursor += 1;
+	}
+	return -1;
 }
 
 /** Delimiter a note formula was written with; kept so a save can restore it. */

@@ -45,7 +45,6 @@ import {
 	translatedSentenceAtPoint,
 } from "@/lib/pdf/layout/visible-selection-rects";
 import { linkPreviewDragActive } from "@/lib/pdf/link-preview-drag";
-import { synctexHoverSupersedes } from "@/lib/tex/synctex-boxes";
 
 function spanFromTarget(
 	event: PointerEvent,
@@ -89,7 +88,7 @@ function selectionOwns(
 /**
  * Sentence hover stays active during reading and element selection.
  * `enabled: false` turns off both the hover wash and the double-click sentence
- * selection; the writing preview keeps only its SyncTeX line hover.
+ * selection; the writing preview has neither.
  */
 export function usePdfSentenceInteraction(
 	docId: string,
@@ -116,10 +115,6 @@ export function usePdfSentenceInteraction(
 			const event = pending;
 			pending = null;
 			if (!event) return;
-			if (synctexHoverSupersedes(docId)) {
-				clearLayoutSentenceHover();
-				return;
-			}
 			const page =
 				event.target instanceof Element
 					? event.target.closest<HTMLElement>(`[${EMBED_PAGE_ATTR}]`)
@@ -175,7 +170,6 @@ export function usePdfSentenceInteraction(
 		};
 
 		const onDoubleClick = (event: MouseEvent) => {
-			if (synctexHoverSupersedes(docId)) return;
 			if (!doubleClickRef.current || !(event.target instanceof Element)) return;
 			// The layout-element action card is the active toolbar for the
 			// element under the pointer. This same double-click must not also

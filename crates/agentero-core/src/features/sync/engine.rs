@@ -31,17 +31,24 @@ use crate::features::sync::snapshot::{self, FileEntry, Manifest, SyncScope};
 use crate::features::sync::store::{PutCondition, PutOutcome, RemoteStore, SyncStore};
 use flate2::read::GzDecoder;
 use flate2::write::GzEncoder;
+use futures_util::stream::{self, StreamExt};
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, HashSet};
 use std::fs;
 use std::io::{Read, Write};
 use std::path::Path;
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::Mutex;
 
 mod apply;
 mod journal;
+mod progress;
 mod recovery;
 use apply::prepare_local;
 pub use journal::configure_webdav_journal;
+use progress::{emit_throttled, map_file_bytes, ProgressThrottle, PROGRESS_EMIT_INTERVAL};
+pub use progress::{ByteTotals, Progress, ProgressSample};
 
 pub const FORMAT_VERSION: u32 = 1;
 const HEAD_KEY: &str = "HEAD";
@@ -76,9 +83,6 @@ pub struct SyncOutcome {
     pub removed_remote: usize,
     pub conflict_copies: Vec<String>,
 }
-
-/// `(phase, current, total)` — totals of 0 mean indeterminate.
-pub type Progress<'a> = &'a (dyn Fn(&str, usize, usize) + Send + Sync);
 
 /// Test the configured endpoint and its conditional-write semantics.
 pub async fn test_connection(vault: &Path, cfg: &SyncBackendConfig) -> Result<bool, AppError> {
@@ -155,7 +159,7 @@ async fn run_sync<S: RemoteStore>(
     client: &S,
     progress: Progress<'_>,
 ) -> Result<SyncOutcome, AppError> {
-    progress("scan", 0, 0);
+    progress(ProgressSample::phase("scan", 0, 0));
     // Pin both the merge baseline and the pushed-blob log to this store.
     let store_id = snapshot::hash_bytes(cfg.remote_identity().as_bytes());
     local::clear_staged(vault)?;
@@ -183,14 +187,14 @@ async fn run_sync<S: RemoteStore>(
     } else {
         base
     };
-    let local_files = scan_local(vault, scan_cache, cfg.scope).await?;
+    let local_files = scan_local(vault, scan_cache, cfg.scope, progress).await?;
 
     let mut outcome = SyncOutcome::default();
     // Resolve opt-in degraded sync from the live probe on the first attempt;
     // keep that decision across CAS retries.
     let mut degraded = false;
     for attempt in 0..MAX_CAS_RETRIES {
-        progress("pull", 0, 0);
+        progress(ProgressSample::phase("pull", 0, 0));
         let (head_ptr, head_etag) = read_head(client).await?;
 
         if !repointed
@@ -296,7 +300,7 @@ async fn run_sync<S: RemoteStore>(
             outcome.uploaded += plan
                 .upload_missing(vault, &store_id, client, remote_files, progress)
                 .await?;
-            progress("finalize", 0, 0);
+            progress(ProgressSample::phase("finalize", 0, 0));
             // Preserve the remote scope, including legacy omissions.
             let Some(next_head) =
                 upload_manifest(client, head_ptr.as_ref(), merged, remote_scope, None).await?
@@ -349,15 +353,56 @@ async fn scan_local(
     vault: &Path,
     cache: Manifest,
     scope: SyncScope,
+    progress: Progress<'_>,
 ) -> Result<BTreeMap<String, FileEntry>, AppError> {
     let dir = vault.to_owned();
-    tokio::task::spawn_blocking(move || {
+    // The scan runs on the blocking pool, so its progress travels through a
+    // channel: the borrowed `Progress` callback cannot be moved into a
+    // `'static` blocking task.
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<(usize, usize, u64, u64)>();
+    let handle = tokio::task::spawn_blocking(move || {
         crate::features::paper::catalog::sidecar::flush_pending(&dir)?;
         refresh_catalog_if_needed(&dir)?;
-        snapshot::scan_vault(&dir, &cache, &scope)
-    })
-    .await
-    .map_err(|e| AppError::message(format!("scan task: {e}")))?
+        snapshot::scan_vault_with_progress(
+            &dir,
+            &cache,
+            &scope,
+            &|current, total, bytes_done, bytes_total| {
+                let _ = tx.send((current, total, bytes_done, bytes_total));
+            },
+        )
+    });
+    tokio::pin!(handle);
+    loop {
+        tokio::select! {
+            result = &mut handle => {
+                let scanned = result
+                    .map_err(|e| AppError::message(format!("scan task: {e}")))??;
+                // The final sample may still be queued when the task returns.
+                while let Ok((current, total, bytes_done, bytes_total)) = rx.try_recv() {
+                    progress(ProgressSample::bytes(
+                        "scan",
+                        current,
+                        total,
+                        bytes_done,
+                        bytes_total,
+                    ));
+                }
+                return Ok(scanned);
+            }
+            sample = rx.recv() => {
+                if let Some((current, total, bytes_done, bytes_total)) = sample {
+                    progress(ProgressSample::bytes(
+                        "scan",
+                        current,
+                        total,
+                        bytes_done,
+                        bytes_total,
+                    ));
+                }
+            }
+        }
+    }
 }
 
 /// Read-only impact preview for both overwrite directions.
@@ -472,7 +517,7 @@ async fn force_pull<S: RemoteStore>(
     let store_id = snapshot::hash_bytes(cfg.remote_identity().as_bytes());
     local::clear_staged(vault)?;
     ensure_remote_identity(vault, client, false).await?;
-    progress("pull", 0, 0);
+    progress(ProgressSample::phase("pull", 0, 0));
     let Some((head_bytes, _)) = client.get(HEAD_KEY).await? else {
         return Err(AppError::domain(
             "sync_remote_history_missing",
@@ -481,7 +526,7 @@ async fn force_pull<S: RemoteStore>(
     };
     let head_ptr: HeadPointer = serde_json::from_slice(&head_bytes)?;
     let remote_manifest = load_manifest(client, &head_ptr).await?;
-    let scanned = scan_local(vault, Manifest::default(), cfg.scope).await?;
+    let scanned = scan_local(vault, Manifest::default(), cfg.scope, progress).await?;
     let local_files = visible_files(scanned.clone(), &cfg.scope);
     let plan = plan_remote_mirror(&local_files, &remote_manifest.files, &cfg.scope);
     validate_tree(&plan.merged)?;
@@ -514,7 +559,7 @@ async fn force_push<S: RemoteStore>(
     local::clear_staged(vault)?;
     let degraded = resolve_degraded(cfg, client).await?;
     ensure_remote_identity(vault, client, degraded).await?;
-    let scanned = scan_local(vault, Manifest::default(), cfg.scope).await?;
+    let scanned = scan_local(vault, Manifest::default(), cfg.scope, progress).await?;
     let merged = visible_files(scanned, &cfg.scope);
     validate_tree(&merged)?;
     let plan = MergePlan {
@@ -525,7 +570,7 @@ async fn force_push<S: RemoteStore>(
     let empty = BTreeMap::new();
     for attempt in 0..MAX_CAS_RETRIES {
         if attempt > 0 {
-            progress("pull", 0, 0);
+            progress(ProgressSample::phase("pull", 0, 0));
         }
         let (head_ptr, head_etag) = read_head(client).await?;
         let remote_manifest = match &head_ptr {
@@ -1019,43 +1064,149 @@ impl MergePlan {
         remote_files: &BTreeMap<String, FileEntry>,
         progress: Progress<'_>,
     ) -> Result<usize, AppError> {
-        let mut uploaded = 0;
         let remote_hashes: HashSet<&str> = remote_files.values().map(|e| e.hash.as_str()).collect();
-        let mut pushed = local::read_pushed(vault, store_id);
-        let uploads: Vec<(&String, &FileEntry)> = self
-            .merged
-            .iter()
-            .filter(|(_, e)| !remote_hashes.contains(e.hash.as_str()))
-            .collect();
-        let total = uploads.len();
-        for (i, (rel, entry)) in uploads.into_iter().enumerate() {
-            progress("upload", i + 1, total);
-            // Also covers two paths with identical content in one pass.
-            if pushed.contains(&entry.hash) {
+        let pushed = local::read_pushed(vault, store_id);
+        // Deduplicate by content hash: two paths with identical bytes share
+        // one blob, and uploading it twice would race on the same key.
+        let mut seen = HashSet::new();
+        let mut uploads = Vec::new();
+        for (rel, entry) in &self.merged {
+            if remote_hashes.contains(entry.hash.as_str()) || pushed.contains(&entry.hash) {
+                continue;
+            }
+            if !seen.insert(entry.hash.as_str()) {
                 continue;
             }
             // A preserved conflict copy is staged by `prepare_local` and applied only
             // after publication, so upload from the original file it is taken
-            // from; `read_blob` verifies the content hash either way.
+            // from; `prepare_blob` verifies the content hash either way.
             let source = self
                 .preserve_local
                 .iter()
                 .find(|(_, copy)| copy == rel)
-                .map_or(rel, |(from, _)| from);
-            client
-                .put(
-                    &blob_key(&entry.hash),
-                    read_blob(vault, source, entry)?,
-                    PutCondition::IfNoneMatch,
-                )
-                .await?;
-            pushed.insert(entry.hash.clone());
-            local::record_pushed(vault, store_id, &entry.hash);
+                .map_or(rel.as_str(), |(from, _)| from.as_str());
+            uploads.push((source.to_string(), entry.clone()));
+        }
+        let total = uploads.len();
+        if total == 0 {
+            return Ok(0);
+        }
+        let bytes_total = uploads.iter().map(|(_, entry)| entry.size).sum();
+        let done = AtomicUsize::new(0);
+        let bytes_done = AtomicU64::new(0);
+        let throttle = Mutex::new(ProgressThrottle::new(PROGRESS_EMIT_INTERVAL));
+        let shared = UploadProgress {
+            done: &done,
+            bytes_done: &bytes_done,
+            total,
+            bytes_total,
+            throttle: &throttle,
+            progress,
+        };
+        let mut uploaded = 0;
+        let mut pending = stream::iter(uploads.into_iter().map(|(source, entry)| async move {
+            let hash = entry.hash.clone();
+            let outcome = upload_one(
+                client,
+                vault,
+                &source,
+                &entry,
+                PutCondition::IfNoneMatch,
+                &shared,
+            )
+            .await?;
+            Ok::<_, AppError>((hash, outcome))
+        }))
+        .buffer_unordered(UPLOAD_CONCURRENCY);
+        while let Some(result) = pending.next().await {
+            let (hash, _) = result?;
+            local::record_pushed(vault, store_id, &hash);
             uploaded += 1;
         }
-
         Ok(uploaded)
     }
+}
+
+/// Concurrent blob uploads per pass. Downloads can open more lanes because
+/// they mostly wait on the server; uploads share the local uplink and a
+/// metered backend, so keep this modest.
+const UPLOAD_CONCURRENCY: usize = 4;
+
+#[derive(Clone, Copy)]
+struct UploadProgress<'a> {
+    done: &'a AtomicUsize,
+    bytes_done: &'a AtomicU64,
+    total: usize,
+    bytes_total: u64,
+    throttle: &'a Mutex<ProgressThrottle>,
+    progress: Progress<'a>,
+}
+
+/// Compress and upload one blob, reporting original-file bytes as the encoded
+/// stream is consumed. Staging the gzip output in a temp file keeps a large
+/// PDF out of memory while the request is in flight.
+async fn upload_one<S: RemoteStore>(
+    client: &S,
+    vault: &Path,
+    source_rel: &str,
+    entry: &FileEntry,
+    condition: PutCondition,
+    shared: &UploadProgress<'_>,
+) -> Result<PutOutcome, AppError> {
+    let blob = {
+        let vault = vault.to_path_buf();
+        let rel = source_rel.to_string();
+        let entry = entry.clone();
+        tokio::task::spawn_blocking(move || prepare_blob(&vault, &rel, &entry))
+            .await
+            .map_err(|e| AppError::message(format!("blob prepare task: {e}")))?
+    }?;
+    let report = |force: bool| {
+        emit_throttled(
+            shared.progress,
+            shared.throttle,
+            ProgressSample::bytes(
+                "upload",
+                shared.done.load(Ordering::Relaxed),
+                shared.total,
+                shared.bytes_done.load(Ordering::Relaxed),
+                shared.bytes_total,
+            ),
+            force,
+        );
+    };
+    report(false);
+    let file_reported = AtomicU64::new(0);
+    let file_size = entry.size;
+    let on_bytes = |net_done: u64, net_total: Option<u64>| {
+        let mapped = map_file_bytes(file_size, net_done, net_total);
+        let previous = file_reported.swap(mapped, Ordering::Relaxed);
+        if mapped > previous {
+            shared
+                .bytes_done
+                .fetch_add(mapped - previous, Ordering::Relaxed);
+        }
+        report(false);
+    };
+    let outcome = client
+        .put_file_with_progress(
+            &blob_key(&entry.hash),
+            &blob.path,
+            blob.encoded_len,
+            Some(&blob.encoded_hash),
+            condition,
+            &on_bytes,
+        )
+        .await?;
+    let previous = file_reported.swap(entry.size, Ordering::Relaxed);
+    if entry.size > previous {
+        shared
+            .bytes_done
+            .fetch_add(entry.size - previous, Ordering::Relaxed);
+    }
+    shared.done.fetch_add(1, Ordering::Relaxed);
+    report(true);
+    Ok(outcome)
 }
 
 fn visible_files(
@@ -1211,14 +1362,73 @@ fn blob_key(hash: &str) -> String {
     format!("blobs/{}/{hash}", &hash[..2])
 }
 
-fn read_blob(vault: &Path, rel: &str, entry: &FileEntry) -> Result<Vec<u8>, AppError> {
-    let raw = fs::read(vault.join(rel))?;
-    if snapshot::hash_bytes(&raw) != entry.hash {
+struct PreparedBlob {
+    /// Gzip-compressed bytes staged on disk; dropped after the PUT.
+    path: tempfile::TempPath,
+    encoded_len: u64,
+    encoded_hash: String,
+}
+
+/// Hash bytes while they are written through to the staged file.
+struct HashingWriter<'a, W: Write> {
+    inner: W,
+    hasher: &'a mut Sha256,
+}
+
+impl<W: Write> Write for HashingWriter<'_, W> {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        let written = self.inner.write(buf)?;
+        self.hasher.update(&buf[..written]);
+        Ok(written)
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        self.inner.flush()
+    }
+}
+
+/// Compress one vault file to a staged temp file while verifying its content
+/// hash. Returns the encoded hash S3 needs for signing and the encoded length
+/// for the progress total. Nothing larger than one read buffer is held in
+/// memory, so a big PDF upload no longer costs raw + gzip + retry copies.
+fn prepare_blob(vault: &Path, rel: &str, entry: &FileEntry) -> Result<PreparedBlob, AppError> {
+    let staged = local::stage_file(vault)?;
+    let mut raw_hasher = Sha256::new();
+    let mut encoded_hasher = Sha256::new();
+    let mut raw_len = 0_u64;
+    {
+        let file = fs::File::open(vault.join(rel))?;
+        let mut reader = std::io::BufReader::new(file);
+        let mut encoder = GzEncoder::new(
+            HashingWriter {
+                inner: staged.as_file(),
+                hasher: &mut encoded_hasher,
+            },
+            flate2::Compression::default(),
+        );
+        let mut buf = [0u8; 65536];
+        loop {
+            let n = reader.read(&mut buf)?;
+            if n == 0 {
+                break;
+            }
+            raw_len = raw_len.saturating_add(n as u64);
+            raw_hasher.update(&buf[..n]);
+            encoder.write_all(&buf[..n])?;
+        }
+        encoder.finish()?;
+    }
+    if raw_len != entry.size || hex::encode(raw_hasher.finalize()) != entry.hash {
         return Err(AppError::message(format!(
             "{rel} changed during sync; run sync again"
         )));
     }
-    gzip(&raw)
+    let encoded_len = staged.as_file().metadata()?.len();
+    Ok(PreparedBlob {
+        path: staged.into_temp_path(),
+        encoded_len,
+        encoded_hash: hex::encode(encoded_hasher.finalize()),
+    })
 }
 
 fn conflict_name(path: &str, hash: &str, index: u64) -> String {
@@ -1289,11 +1499,11 @@ async fn run_mirror<S: RemoteStore>(
 ) -> Result<SyncOutcome, AppError> {
     let store_id = config::backend_identity(cfg);
     let state_dir = local::mirror_dir(vault, &store_id);
-    progress("scan", 0, 0);
+    progress(ProgressSample::phase("scan", 0, 0));
     let base = local::read_base_at(&state_dir)?;
     // The base doubles as the scan cache: unchanged files keep their mtime/hash.
     let files = visible_files(
-        scan_local(vault, base.clone(), cfg.scope).await?,
+        scan_local(vault, base.clone(), cfg.scope, progress).await?,
         &cfg.scope,
     );
     validate_tree(&files)?;
@@ -1307,7 +1517,7 @@ async fn run_mirror<S: RemoteStore>(
     ensure_mirror_identity(vault, client).await?;
 
     for _ in 0..MAX_CAS_RETRIES {
-        progress("pull", 0, 0);
+        progress(ProgressSample::phase("pull", 0, 0));
         let (head_ptr, head_etag) = read_head(client).await?;
         // A mirror has no degraded protocol, so a HEAD without a strong
         // ETag can never be replaced. Stop here instead of uploading blobs
@@ -1325,29 +1535,56 @@ async fn run_mirror<S: RemoteStore>(
         } else {
             HashSet::new()
         };
-        let mut uploaded = 0;
-        let total = files.len();
-        for (i, (rel, entry)) in files.iter().enumerate() {
+        let mut seen = HashSet::new();
+        let mut uploads = Vec::new();
+        for (rel, entry) in &files {
             if known.contains(entry.hash.as_str()) {
                 continue;
             }
-            progress("upload", i + 1, total);
-            match client
-                .put(
-                    &blob_key(&entry.hash),
-                    read_blob(vault, rel, entry)?,
+            // Two paths with identical content share one blob.
+            if !seen.insert(entry.hash.as_str()) {
+                continue;
+            }
+            uploads.push((rel.clone(), entry.clone()));
+        }
+        let total = uploads.len();
+        let mut uploaded = 0;
+        if total > 0 {
+            let bytes_total = uploads.iter().map(|(_, entry)| entry.size).sum();
+            let done = AtomicUsize::new(0);
+            let bytes_done = AtomicU64::new(0);
+            let throttle = Mutex::new(ProgressThrottle::new(PROGRESS_EMIT_INTERVAL));
+            let shared = UploadProgress {
+                done: &done,
+                bytes_done: &bytes_done,
+                total,
+                bytes_total,
+                throttle: &throttle,
+                progress,
+            };
+            let mut pending = stream::iter(uploads.into_iter().map(|(rel, entry)| async move {
+                upload_one(
+                    client,
+                    vault,
+                    &rel,
+                    &entry,
                     PutCondition::IfNoneMatch,
+                    &shared,
                 )
-                .await?
-            {
-                PutOutcome::Ok => uploaded += 1,
-                // Already present (a previous pass uploaded it before publishing).
-                PutOutcome::PreconditionFailed => {}
+                .await
+            }))
+            .buffer_unordered(UPLOAD_CONCURRENCY);
+            while let Some(result) = pending.next().await {
+                match result? {
+                    PutOutcome::Ok => uploaded += 1,
+                    // Already present (a previous pass uploaded it before publishing).
+                    PutOutcome::PreconditionFailed => {}
+                }
             }
         }
         outcome.uploaded += uploaded;
 
-        progress("finalize", 0, 0);
+        progress(ProgressSample::phase("finalize", 0, 0));
         // A published mirror retains its original scope.
         let scope = head_ptr.as_ref().map_or(cfg.scope, |_| base.scope);
         let Some(next_head) =
@@ -1636,8 +1873,8 @@ mod tests {
         dir
     }
 
-    fn noop_progress() -> &'static (dyn Fn(&str, usize, usize) + Send + Sync) {
-        &|_, _, _| {}
+    fn noop_progress() -> Progress<'static> {
+        &|_| {}
     }
 
     /// The point of the up-to-date check: an idle vault costs one request per
@@ -2053,7 +2290,7 @@ mod tests {
             scope: snapshot::SyncScope::all(),
             ..SyncBackendConfig::default()
         };
-        let noop: &(dyn Fn(&str, usize, usize) + Send + Sync) = &|_, _, _| {};
+        let noop: Progress<'_> = &|_| {};
 
         let tmp = std::env::temp_dir().join(format!("agentero-sync-it-{}", Uuid::new_v4()));
         let (a, b) = (tmp.join("a"), tmp.join("b"));
@@ -2152,7 +2389,7 @@ mod tests {
             .unwrap_or(false);
         eprintln!("webdav conditional writes: {probed}");
 
-        let noop: &(dyn Fn(&str, usize, usize) + Send + Sync) = &|_, _, _| {};
+        let noop: Progress<'_> = &|_| {};
 
         let tmp = std::env::temp_dir().join(format!("agentero-sync-it-{}", Uuid::new_v4()));
         let (a, b) = (tmp.join("a"), tmp.join("b"));
@@ -2199,5 +2436,49 @@ mod tests {
         assert_eq!(hashes(&a), hashes(&b), "both devices converge");
 
         let _ = fs::remove_dir_all(&tmp);
+    }
+
+    /// Upload progress reports original-file bytes and deduplicates identical
+    /// content to one network blob.
+    #[tokio::test]
+    async fn upload_reports_byte_progress_and_deduplicates_content() {
+        let store = MemStore::default();
+        let cfg = SyncBackendConfig::default();
+        let vault = temp_vault("upload-bytes");
+        fs::create_dir_all(vault.join("papers/x")).unwrap();
+        let body = vec![9_u8; 150_000];
+        fs::write(vault.join("papers/x/a.bin"), &body).unwrap();
+        fs::write(vault.join("papers/x/b.bin"), &body).unwrap();
+
+        let samples = Mutex::new(Vec::<(String, usize, usize, Option<ByteTotals>)>::new());
+        let progress = |sample: ProgressSample<'_>| {
+            samples.lock().unwrap().push((
+                sample.phase.to_string(),
+                sample.current,
+                sample.total,
+                sample.bytes,
+            ));
+        };
+        let outcome = run_sync(&vault, &cfg, &store, &progress).await.unwrap();
+        assert_eq!(outcome.uploaded, 1, "identical content uploads one blob");
+
+        let samples = samples.lock().unwrap();
+        let uploads: Vec<_> = samples
+            .iter()
+            .filter(|(phase, ..)| phase == "upload")
+            .collect();
+        assert!(!uploads.is_empty());
+        let last = uploads.last().unwrap();
+        assert_eq!(last.1, 1);
+        assert_eq!(last.2, 1);
+        assert_eq!(
+            last.3,
+            Some(ByteTotals {
+                done: body.len() as u64,
+                total: body.len() as u64,
+            })
+        );
+        drop(samples);
+        let _ = fs::remove_dir_all(&vault);
     }
 }

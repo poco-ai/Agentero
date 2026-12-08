@@ -62,6 +62,12 @@ export function useTranslationSelectionBands(
 		if (!host) return;
 		let visible = true;
 		let frame = 0;
+		let hasBands = false;
+		const clearIfNeeded = () => {
+			if (!hasBands) return;
+			hasBands = false;
+			clearTranslationSelectionBands(docId);
+		};
 		const paint = () => {
 			frame = 0;
 			if (!visible) return;
@@ -80,10 +86,11 @@ export function useTranslationSelectionBands(
 				selection?.isCollapsed ||
 				(!inside(range.startContainer) && !inside(range.endContainer))
 			) {
-				clearTranslationSelectionBands(docId);
+				clearIfNeeded();
 				return;
 			}
 			const parts = clippedPartsFor(range, clippedRef.current) ?? [range];
+			hasBands = true;
 			publishTranslationSelectionBands(
 				docId,
 				visiblePagesFromClientRects(
@@ -93,7 +100,14 @@ export function useTranslationSelectionBands(
 			);
 		};
 		const schedule = () => {
-			if (visible && !frame) frame = requestAnimationFrame(paint);
+			if (!visible || frame) return;
+			if (!hasBands) {
+				const selection = window.getSelection();
+				if (!selection || selection.isCollapsed || selection.rangeCount === 0) {
+					return;
+				}
+			}
+			frame = requestAnimationFrame(paint);
 		};
 		const observer =
 			typeof IntersectionObserver === "undefined"
@@ -106,7 +120,7 @@ export function useTranslationSelectionBands(
 						}
 						if (frame) cancelAnimationFrame(frame);
 						frame = 0;
-						clearTranslationSelectionBands(docId);
+						clearIfNeeded();
 						clearDomSelectionInside(host);
 					});
 		observer?.observe(host);

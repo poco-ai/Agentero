@@ -7,7 +7,7 @@
 	"syncPdf": "Locate in PDF",
 	"syncSource": "Locate in source",
 	"syncPdfHint": "Jump to the current source location in the PDF (⌘/Ctrl+Alt+J)",
-	"syncSourceHint": "Jump to the current PDF location in the source (tip: ⌘/Ctrl-click a spot on the PDF for best results)",
+	"syncSourceHint": "Jump to the current PDF location in the source (tip: double-click a spot on the PDF to jump straight there)",
 	"saveFailed": "Could not save the project. Save your changes, then insert the citation again.",
 	"noDocumentEnd": "The root document is missing \\begin{document}/\\end{document}, so the bibliography can't be attached. Complete the document structure or add \\bibliography{…} manually.",
 	"addComment": "Add comment",

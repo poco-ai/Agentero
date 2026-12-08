@@ -504,7 +504,7 @@ export function TableViewer({
 									<Input
 										id={`${formId}-target`}
 										value={field.target ?? ""}
-										placeholder="data/other.table.json"
+										placeholder="experiments/other.table.json"
 										onChange={(e) =>
 											setField({ ...field, target: e.target.value })
 										}

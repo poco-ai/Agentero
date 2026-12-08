@@ -162,7 +162,7 @@ security-framework-sys = "2.17"
 objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSView", "NSWindow", "NSImage", "NSImageRep", "NSBitmapImageRep"] }
 objc2 = "0.6"
 block2 = "0.6"
-objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSData", "NSDictionary", "NSDate", "NSString", "NSHTTPCookie", "NSArray", "NSObject"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSData", "NSDictionary", "NSDate", "NSString", "NSUserDefaults", "NSHTTPCookie", "NSArray", "NSObject"] }
 objc2-web-kit = { version = "0.3", default-features = false, features = ["std", "block2", "WKWebView", "WKWebViewConfiguration", "WKWebsiteDataStore", "WKHTTPCookieStore", "WKSnapshotConfiguration"] }
 wry = { version = "0.57", default-features = false, optional = true }
 

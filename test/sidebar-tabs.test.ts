@@ -46,6 +46,10 @@ const vault = vi.hoisted(() => ({ path: "/vault" }));
 vi.mock("@/lib/vault/store", () => ({
 	getVaultPath: () => vault.path,
 	vaultLoadGeneration: () => 0,
+	vaultStore: {
+		getState: () => ({ paperFolders: [] }),
+		subscribe: () => () => {},
+	},
 }));
 vi.mock("@/lib/workspace/store", () => ({
 	currentWindowLabel: () => "main",
@@ -54,6 +58,7 @@ vi.mock("@/lib/workspace/store", () => ({
 vi.mock("@/lib/workspace/sidebar-files", () => ({
 	currentSidebarPaperNotes: (viewId?: string) =>
 		`papers/${viewId ?? "current"}/NOTES.md`,
+	preferredPaperNotePath: (path: string) => path,
 	sidebarVaultRelative: (root: string, path: string) =>
 		path.startsWith(`${root}/`) ? path.slice(root.length + 1) : null,
 }));

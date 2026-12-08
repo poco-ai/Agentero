@@ -603,8 +603,8 @@ function PdfViewerInner({
 	onVisualTracesChange,
 }: PdfViewerInnerProps) {
 	const { t } = useTranslation("viewer");
-	// Writing previews own the hover affordance via SyncTeX. The reading
-	// setting turns the sentence wash off without replacing that line hint.
+	// The writing preview does not paint sentence hover; only the reading
+	// viewer follows this setting.
 	const pdfSentenceHover = useSettings((s) => s.pdfSentenceHover);
 	const commentDisplay = useSettings((s) => s.pdfCommentDisplay);
 	const readingSentenceLayer = syncTexScope !== "writing";

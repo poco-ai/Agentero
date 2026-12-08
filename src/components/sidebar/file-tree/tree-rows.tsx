@@ -464,13 +464,20 @@ export function EmptyCreateRow({
 	onStart: () => void;
 }) {
 	const { t } = useTranslation("sidebar");
-	const Icon = kind === "table" ? Table2 : FileText;
+	const Icon =
+		kind === "table" ? Table2 : kind === "experiment" ? FlaskConical : FileText;
 	return (
 		<EmptyRowButton
 			depth={depth}
 			onClick={onStart}
 			icon={<Icon className="size-4 shrink-0 opacity-80" aria-hidden />}
-			label={kind === "table" ? t("newTableLabel") : t("newNoteLabel")}
+			label={
+				kind === "table"
+					? t("newTableLabel")
+					: kind === "experiment"
+						? t("newExperimentLabel")
+						: t("newNoteLabel")
+			}
 		/>
 	);
 }

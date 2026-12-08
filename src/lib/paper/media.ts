@@ -177,14 +177,14 @@ export async function findCanonicalPaperPdfPath(
 	const path = canonicalPaperPdfPath(paperDir);
 	if (!path || !isTauri()) return null;
 	try {
-		return (await vaultPathExists(path)) ? path : null;
+		if (await vaultPathExists(path)) return path;
 	} catch (e) {
 		logger.warn("pdf: canonical paper pdf check failed", {
 			path,
 			error: errorText(e),
 		});
-		return null;
 	}
+	return findLocalPdfPath(paperDir);
 }
 
 /**
