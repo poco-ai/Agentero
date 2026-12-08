@@ -9,9 +9,22 @@ import { SiGithub } from "react-icons/si";
 import { WritingSyncForm } from "@/components/writing/writing-sync-form";
 import {
 	useActiveWritingRoot,
+	useWritingProject,
 	useWritingProjectRelative,
 } from "@/hooks/use-writing-project";
-import type { WritingGitHubLink } from "@/lib/writing/github";
+import { errorText } from "@/lib/core/error";
+import { notifyError } from "@/lib/core/notify";
+import {
+	readLegacyWritingGitHubSyncConfig,
+	writeWritingGitHub,
+	writingGitHubLinkFromConfig,
+} from "@/lib/writing/github";
+import {
+	parseWritingManifest,
+	writeWritingManifest,
+} from "@/lib/writing/project-manifest";
+import { writeWritingSyncPrefs } from "@/lib/writing/sync-prefs";
+import { bumpWritingTreeRevision } from "@/lib/writing/tree-target";
 import { uploadWritingProject } from "@/lib/writing/upload";
 
 export function WritingSyncTab({
@@ -24,17 +37,42 @@ export function WritingSyncTab({
 }) {
 	const { t } = useTranslation("sidebar");
 	const activeRoot = useActiveWritingRoot();
-	const project = useWritingProjectRelative(vaultPath, activeRoot);
+	const projectRelative = useWritingProjectRelative(vaultPath, activeRoot);
+	const lookup = useWritingProject(vaultPath, activeRoot);
+	const project = lookup.status === "ready" ? lookup.project : null;
 	const [syncing, setSyncing] = useState(false);
+	const legacy =
+		vaultPath && projectRelative
+			? readLegacyWritingGitHubSyncConfig(vaultPath, projectRelative)
+			: null;
+	const config = project?.manifest.githubSync ?? legacy;
 
-	async function saveAndUpload(link: WritingGitHubLink) {
-		if (!project) return;
-		// Writes in this window do not fire a real storage event, but the
-		// toolbar reads the link from storage and needs to refresh.
-		window.dispatchEvent(new Event("storage"));
+	async function saveAndUpload(next: typeof config) {
+		if (!projectRelative || !next) return;
+		const link = writingGitHubLinkFromConfig(next);
+		if (!link) return;
 		setSyncing(true);
 		try {
-			await uploadWritingProject(project, link);
+			if (project) {
+				const manifest = parseWritingManifest(
+					JSON.stringify({ ...project.manifest, githubSync: next }),
+				);
+				await writeWritingManifest(project.directory, manifest);
+				bumpWritingTreeRevision();
+			} else {
+				// Legacy flat `thesis/` projects have no manifest to extend.
+				writeWritingGitHub(vaultPath, projectRelative, link);
+				writeWritingSyncPrefs(vaultPath, {
+					mode: next.mode,
+					intervalMinutes: next.intervalMinutes,
+				});
+			}
+			// Writes in this window do not fire a real storage event, but older
+			// consumers still read the legacy key while a project is loading.
+			window.dispatchEvent(new Event("storage"));
+			await uploadWritingProject(projectRelative, link);
+		} catch (error) {
+			notifyError(errorText(error));
 		} finally {
 			setSyncing(false);
 		}
@@ -42,11 +80,12 @@ export function WritingSyncTab({
 
 	const form = (
 		<WritingSyncForm
-			vaultPath={vaultPath}
-			project={project}
+			key={config?.remote ?? config?.branch ?? "new"}
+			config={config}
 			submitLabel={t("writing.syncSave")}
 			busy={syncing}
-			onSaved={(link) => void saveAndUpload(link)}
+			disabled={!projectRelative}
+			onSaved={(next) => void saveAndUpload(next)}
 		/>
 	);
 
