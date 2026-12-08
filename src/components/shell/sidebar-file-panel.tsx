@@ -38,7 +38,10 @@ import {
 const pendingPdfReads = new Map<string, Promise<SidebarFileData>>();
 
 function readPanelFile(vault: string, target: SidebarFileTarget) {
-	if (target.kind !== "pdf") return readSidebarFile(vault, target);
+	if (target.kind !== "pdf")
+		// A notes tab may show the paper's canonical note before it exists on
+		// disk; the editor seeds it on the first save.
+		return readSidebarFile(vault, target, { allowMissingNotes: true });
 	const path = joinVaultPath(vault, target.vaultRelPath);
 	const pending = pendingPdfReads.get(path);
 	if (pending) return pending;
@@ -122,7 +125,7 @@ export function SidebarFilePanel({
 		let cancelled = false;
 		const apply = (data: SidebarFileData) => {
 			const current = getSidebarDocuments().find((tab) => tab.id === api.id);
-			if (cancelled || current?.path !== path) return;
+			if (cancelled || !current || current.path !== path) return;
 			const nextImageUrl = data.imageBytes
 				? URL.createObjectURL(
 						new Blob([data.imageBytes], { type: imageMimeFromPath(path) }),
@@ -139,6 +142,15 @@ export function SidebarFilePanel({
 				notesSeed: data.markdown ?? "",
 				textSeed: data.text ?? "",
 				loaded: true,
+				// A rail notes tab swaps documents in place (same panel id), so the
+				// fresh seed must arrive with a reload signal or the editor keeps
+				// the previous note.
+				...(!current.loaded
+					? {
+							notesKey: current.notesKey + 1,
+							seedKey: current.seedKey + 1,
+						}
+					: {}),
 			});
 		};
 		const sourceBytes = pane

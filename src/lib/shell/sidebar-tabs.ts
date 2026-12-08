@@ -38,7 +38,11 @@ import {
 	sidebarBrowserUrl,
 } from "@/lib/web-view/sidebar-browser-url";
 import { isCrossDockTransfer } from "@/lib/workspace/dock-transfer-registry";
-import { isMainPaperNote } from "@/lib/workspace/paper-notes";
+import {
+	isMainPaperNote,
+	paperNotesDir,
+	rememberPaperNote,
+} from "@/lib/workspace/paper-notes";
 import {
 	comparisonDirectionBetween,
 	type PdfComparisonDirection,
@@ -47,9 +51,10 @@ import {
 } from "@/lib/workspace/pdf-comparison-layout";
 import { needsSave, prepareLeave } from "@/lib/workspace/prepare-leave";
 import { patchSidebarDocument } from "@/lib/workspace/sidebar-documents";
-import type {
-	SidebarFileData,
-	SidebarFileTarget,
+import {
+	type SidebarFileData,
+	type SidebarFileTarget,
+	sidebarVaultRelative,
 } from "@/lib/workspace/sidebar-files";
 import { currentWindowLabel } from "@/lib/workspace/store";
 import { extractTabsFromLayout } from "@/lib/workspace/tabs";
@@ -794,6 +799,52 @@ function createSidebarDock(
 			}
 			save();
 		},
+		/** Swap a rail notes tab to another note of the same paper, in place. */
+		async switchNote(viewId: string, notePath: string) {
+			if (!ready || !current()) return;
+			const panel = api.getPanel(viewId);
+			if (!panel) return;
+			const target = targetOf(panel);
+			if (target.kind !== "notes") return;
+			const vaultRelPath = sidebarVaultRelative(vaultPath, notePath);
+			if (!vaultRelPath || vaultRelPath === target.vaultRelPath) return;
+			const next = { kind: "notes", vaultRelPath } satisfies SidebarFileTarget;
+			const { title, paperNotes } = presentation(next);
+			if (!paperNotes) return;
+			const opened = find(next);
+			if (opened && opened.id !== panel.id) {
+				opened.api.setActive();
+				return;
+			}
+			// The panel keeps its id, so flush the note it shows before swapping
+			// the document underneath it.
+			if (needsSave([viewId])) {
+				if (
+					!(await prepareLeave({ reason: "replace-view", viewIds: [viewId] }))
+				)
+					return;
+				if (!current()) return;
+			}
+			const after = api.getPanel(viewId);
+			if (!after) return;
+			after.api.updateParameters({ target: next, file: undefined, paperNotes });
+			if (after.api.title !== title) after.api.setTitle(title);
+			patchSidebarDocument(after.id, {
+				path: joinVaultPath(vaultPath, vaultRelPath),
+				title,
+				notesPath: paperNotes,
+				// The panel loader re-reads by path and bumps the editor keys.
+				loaded: false,
+				markdownDirty: false,
+				notesDirty: false,
+			});
+			// The rail and the main notes column share one "last opened" record.
+			rememberPaperNote(
+				paperNotesDir(paperNotes),
+				joinVaultPath(vaultPath, vaultRelPath),
+			);
+			save();
+		},
 		updateAgent(viewId: string, target: SidebarAgentTarget) {
 			const panel = api.getPanel(viewId);
 			if (!panel) return;
@@ -1074,6 +1125,14 @@ export function openOrActivateSidebarTarget(
 			),
 		);
 	});
+}
+
+/** Show another note of the same paper in one rail notes tab, in place. */
+export async function switchSidebarPaperNote(
+	viewId: string,
+	notePath: string,
+): Promise<void> {
+	await dock?.switchNote(viewId, notePath);
 }
 
 export async function closeSidebarTab(viewId: string) {
