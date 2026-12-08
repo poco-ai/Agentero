@@ -34,6 +34,7 @@ import {
 	useState,
 } from "react";
 import { useTranslation } from "react-i18next";
+import { useStore } from "zustand";
 import { PaneHeader } from "@/components/shell/pane-header";
 import { sidebarTabContextMenuItems } from "@/components/shell/sidebar-tab-menu";
 import { Button } from "@/components/ui/button";
@@ -41,6 +42,7 @@ import { Command, CommandItem, CommandList } from "@/components/ui/command";
 import { InputGroup, InputGroupAddon } from "@/components/ui/input-group";
 import { Skeleton } from "@/components/ui/skeleton";
 import { DocumentTab } from "@/components/workspace/document-tab";
+import { NoteNameInput } from "@/components/workspace/note-name-input";
 import { buildTabGroupChipContextMenuItems } from "@/components/workspace/tab-context-menu";
 import { AgenteroTabGroupChip } from "@/components/workspace/tab-group-chip";
 import { sidebarTabIcon } from "@/components/workspace/tab-icon";
@@ -77,6 +79,7 @@ import {
 	openOrActivateSidebarTarget,
 	type SidebarAgentTarget,
 	type SidebarPanelParams,
+	sidebarExtraNotePath,
 	updateSidebarAgentTarget,
 } from "@/lib/shell/sidebar-tabs";
 import { setAgentPanelMounted } from "@/lib/shell/ui-store";
@@ -98,6 +101,11 @@ import {
 } from "@/lib/workspace/dock-transfer-registry";
 import { installDockviewDragSelectionGuard } from "@/lib/workspace/dockview-drag-selection";
 import { agenteroDockTheme } from "@/lib/workspace/dockview-theme";
+import {
+	noteRenameRequest,
+	paperNoteRenameSeed,
+	renamePaperNote,
+} from "@/lib/workspace/paper-note-rename";
 import { openSidebarCitation } from "@/lib/workspace/sidebar-citations";
 import {
 	collectSidebarSearchFiles,
@@ -404,7 +412,25 @@ function SidebarTab({
 }: IDockviewPanelHeaderProps<SidebarPanelParams>) {
 	const { t } = useTranslation(["app", "viewer"]);
 	const [title, setTitle] = useState(api.title);
+	const vaultPath = useVaultStore((store) => store.vaultPath);
 	const target = params.target;
+	const renamePath = vaultPath && sidebarExtraNotePath(vaultPath, params);
+	const root = useRef<HTMLDivElement>(null);
+	const [renameWidth, setRenameWidth] = useState<number | null>(null);
+	const renaming = renamePath && renameWidth !== null;
+	const beginRename = useCallback(() => {
+		if (renamePath && root.current)
+			setRenameWidth(root.current.getBoundingClientRect().width);
+	}, [renamePath]);
+	const renameRequested = useStore(
+		noteRenameRequest,
+		(s) => s.panelId === api.id,
+	);
+	useEffect(() => {
+		if (!renameRequested) return;
+		noteRenameRequest.setState({ panelId: null });
+		beginRename();
+	}, [renameRequested, beginRename]);
 	const pdfTitle = useLibraryStore((store) =>
 		target.kind === "pdf"
 			? ((!isGeneratedTranslationPdf(target.vaultRelPath)
@@ -419,6 +445,7 @@ function SidebarTab({
 		: title;
 	useEffect(() => {
 		const subscription = api.onDidTitleChange(({ title }) => setTitle(title));
+		setTitle(api.title);
 		return () => subscription.dispose();
 	}, [api]);
 	useEffect(() => {
@@ -427,11 +454,36 @@ function SidebarTab({
 	const Icon = sidebarTabIcon(target);
 	return (
 		<DocumentTab
+			ref={root}
 			data-sidebar-view={api.id}
 			icon={<Icon className="size-3.5" aria-hidden />}
-			title={label}
+			onTitleDoubleClick={renamePath ? beginRename : undefined}
+			style={
+				renaming
+					? { width: renameWidth, minWidth: renameWidth, maxWidth: renameWidth }
+					: undefined
+			}
+			title={
+				renaming ? (
+					<span className="relative block w-full min-w-0">
+						<span className="invisible block truncate">{label}</span>
+						<NoteNameInput
+							className="absolute inset-0 h-full w-full"
+							initialName={paperNoteRenameSeed(renamePath)}
+							ariaLabel={t("tabs.renameNoteAria", { name: label })}
+							onConfirm={async (name) => {
+								await renamePaperNote(renamePath, name);
+								setRenameWidth(null);
+							}}
+							onCancel={() => setRenameWidth(null)}
+						/>
+					</span>
+				) : (
+					label
+				)
+			}
 			closeLabel={t("tabs.close", { title: label })}
-			onClose={() => closeSidebarTab(api.id)}
+			onClose={renaming ? undefined : () => closeSidebarTab(api.id)}
 		/>
 	);
 }

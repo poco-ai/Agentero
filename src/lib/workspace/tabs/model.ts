@@ -1,6 +1,7 @@
 import i18n from "@/i18n";
 import { agentDockPath, isAgentDockPath } from "@/lib/agent/agent-dock-path";
 import { isZenVirtualPath, ZEN_VIRTUAL_PATH } from "@/lib/agent/zen-path";
+import { normalizePath } from "@/lib/core/path";
 import {
 	campaignIdFromVirtualPath,
 	EXPERIMENTS_VIRTUAL_PATH,
@@ -144,19 +145,18 @@ export function splitPaneIdForPath(
 	return id;
 }
 
-/** Rewrite one absolute or Vault-relative path under a moved root. */
+/** Rewrite one absolute or Vault-relative path under the exact moved root. */
 export function remapPathUnder(path: string, from: string, to: string): string {
 	if (isLibraryVirtualPath(path) || isTrashVirtualPath(path)) return path;
 	if (isZenVirtualPath(path)) return path;
 	if (isAnyLabVirtualPath(path)) return path;
 	if (isPlazaVirtualPath(path)) return path;
-	const current = path.replace(/\\/g, "/").replace(/\/+$/, "");
-	const oldRoot = from.replace(/\\/g, "/").replace(/\/+$/, "");
-	const newRoot = to.replace(/\\/g, "/").replace(/\/+$/, "");
-	const currentKey = current.toLowerCase();
-	const oldKey = oldRoot.toLowerCase();
-	if (currentKey === oldKey) return newRoot;
-	if (currentKey.startsWith(`${oldKey}/`)) {
+	const current = normalizePath(path);
+	const oldRoot = normalizePath(from);
+	const newRoot = normalizePath(to);
+	// Paths that differ only by case can name different entries in a Vault.
+	if (current === oldRoot) return newRoot;
+	if (current.startsWith(`${oldRoot}/`)) {
 		return `${newRoot}${current.slice(oldRoot.length)}`;
 	}
 	return path;

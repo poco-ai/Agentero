@@ -200,6 +200,7 @@
 		"newNote": "新建笔记",
 		"renameNote": "重命名",
 		"renameNoteAria": "重命名笔记 {{name}}",
+		"renameNoteMarkdownOnly": "重命名此笔记时，请保留 Markdown 扩展名。",
 		"openTexPdf": "打开 PDF",
 		"texCompiling": "正在编译…",
 		"contextCopyPath": "复制路径",
