@@ -440,9 +440,19 @@ async fn now(
     let binding = binding.ok_or_else(sync_not_configured)?;
 
     let show_progress = !globals.quiet && !matches!(globals.format, OutputFormat::Json);
-    let progress = move |phase: &str, current: usize, total: usize| {
+    let progress = move |sample: engine::ProgressSample<'_>| {
         if show_progress {
-            eprintln!("sync: {phase} {current}/{total}");
+            match sample.bytes {
+                Some(bytes) => eprintln!(
+                    "sync: {} {}/{} {} / {}",
+                    sample.phase,
+                    sample.current,
+                    sample.total,
+                    human_bytes(bytes.done),
+                    human_bytes(bytes.total)
+                ),
+                None => eprintln!("sync: {} {}/{}", sample.phase, sample.current, sample.total),
+            }
         }
     };
 
@@ -504,9 +514,19 @@ async fn overwrite(
     }
     let lock = SyncLock::acquire(vault)?;
     let show_progress = !matches!(globals.format, OutputFormat::Json);
-    let progress = move |phase: &str, current: usize, total: usize| {
+    let progress = move |sample: engine::ProgressSample<'_>| {
         if show_progress {
-            eprintln!("sync: {phase} {current}/{total}");
+            match sample.bytes {
+                Some(bytes) => eprintln!(
+                    "sync: {} {}/{} {} / {}",
+                    sample.phase,
+                    sample.current,
+                    sample.total,
+                    human_bytes(bytes.done),
+                    human_bytes(bytes.total)
+                ),
+                None => eprintln!("sync: {} {}/{}", sample.phase, sample.current, sample.total),
+            }
         }
     };
     let outcome = engine::overwrite_locked(&lock, &cfg, direction, &progress).await?;
@@ -605,4 +625,19 @@ pub async fn dispatch(route: &str, a: &Value, g: &GlobalOpts) -> Result<Value, C
         .transpose()?;
     configure(&vault, &flags, g, supplied.as_ref()).await?;
     status(&vault)
+}
+
+fn human_bytes(bytes: u64) -> String {
+    const UNITS: [&str; 4] = ["B", "KB", "MB", "GB"];
+    let mut value = bytes as f64;
+    let mut unit = 0;
+    while value >= 1024.0 && unit + 1 < UNITS.len() {
+        value /= 1024.0;
+        unit += 1;
+    }
+    if unit == 0 {
+        format!("{bytes} B")
+    } else {
+        format!("{value:.1} {}", UNITS[unit])
+    }
 }

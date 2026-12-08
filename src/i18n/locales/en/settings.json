@@ -1320,9 +1320,12 @@
 		"conflicts_other": "{{count}} conflict copies saved next to the originals",
 		"phase": {
 			"scan": "Scanning Vault…",
+			"scanning": "Scanning",
 			"pull": "Fetching remote state…",
 			"download": "Downloading {{current}}/{{total}}…",
+			"downloading": "Downloading",
 			"upload": "Uploading {{current}}/{{total}}…",
+			"uploading": "Uploading",
 			"finalize": "Finalizing…"
 		},
 		"connect": "Connect",

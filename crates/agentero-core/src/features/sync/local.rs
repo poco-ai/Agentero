@@ -204,14 +204,26 @@ pub(super) fn download_cache_file(vault: &Path, hash: &str) -> PathBuf {
         .join(format!("{hash}.bin"))
 }
 
-/// Record verified download bytes. The temp name plus atomic rename keep a
-/// crash or a racing same-hash writer from ever exposing a partial file.
+/// Record verified download bytes for tests. The temp name plus atomic rename
+/// keep a crash or a racing same-hash writer from ever exposing a partial file.
+#[cfg(test)]
 pub(super) fn store_download(vault: &Path, hash: &str, bytes: &[u8]) -> Result<(), AppError> {
     let target = download_cache_file(vault, hash);
     fs::create_dir_all(target.parent().expect("downloads parent"))?;
     let staging = target.with_extension(format!("tmp-{}", uuid::Uuid::new_v4().simple()));
     fs::write(&staging, bytes)?;
     // A racing writer with the same verified content overwrites identically.
+    fs::rename(&staging, &target)?;
+    Ok(())
+}
+
+/// Copy an already-verified staged file into the resume cache. Used by the
+/// streaming download path, which never holds the decoded bytes in memory.
+pub(super) fn store_download_file(vault: &Path, hash: &str, source: &Path) -> Result<(), AppError> {
+    let target = download_cache_file(vault, hash);
+    fs::create_dir_all(target.parent().expect("downloads parent"))?;
+    let staging = target.with_extension(format!("tmp-{}", uuid::Uuid::new_v4().simple()));
+    fs::copy(source, &staging)?;
     fs::rename(&staging, &target)?;
     Ok(())
 }
@@ -255,10 +267,12 @@ pub(super) fn clear(lock: &super::lock::SyncLock) -> Result<(), AppError> {
 const STAGE_PREFIX: &str = "download-";
 
 pub(super) fn stage_file(vault: &Path) -> Result<tempfile::NamedTempFile, AppError> {
+    let dir = sync_dir(vault);
+    fs::create_dir_all(&dir)?;
     Ok(tempfile::Builder::new()
         .prefix(STAGE_PREFIX)
         .suffix(".tmp")
-        .tempfile_in(sync_dir(vault))?)
+        .tempfile_in(dir)?)
 }
 
 pub(super) fn clear_staged(vault: &Path) -> Result<(), AppError> {

@@ -91,12 +91,12 @@ export async function restoreCloudVault(args: {
 	const offProgress = args.onProgress
 		? toSafeDisposer(
 				events.syncProgress.listen((event) => {
-					const { vaultPath, phase, current, total } = event.payload;
+					const { vaultPath, phase } = event.payload;
 					if (
 						vaultMatchKey(vaultPath) === targetKey &&
 						isSyncProgressPhase(phase)
 					) {
-						args.onProgress?.({ vaultPath, phase, current, total });
+						args.onProgress?.(event.payload);
 					}
 				}),
 			)

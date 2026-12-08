@@ -106,6 +106,7 @@ import {
 	syncScopeSizes,
 } from "@/lib/sync/api";
 import { notifySyncOutcome, restoreCloudVault } from "@/lib/sync/cloud-vaults";
+import { syncPhaseDetail } from "@/lib/sync/progress";
 import { vaultDisplayName } from "@/lib/vault/path";
 import { isRemoteVaultHandle } from "@/lib/vault/remote/remote-vault";
 import { getRecentVaults } from "@/lib/vault/session";
@@ -486,9 +487,9 @@ function VaultSyncForm({
 			),
 			toSafeDisposer(
 				events.syncProgress.listen((event) => {
-					const { vaultPath, phase, current, total } = event.payload;
+					const { vaultPath, phase } = event.payload;
 					if (vaultPath === localVault && isSyncProgressPhase(phase)) {
-						setProgress({ vaultPath, phase, current, total });
+						setProgress(event.payload);
 					}
 				}),
 			),
@@ -796,10 +797,7 @@ function VaultSyncForm({
 
 	const statusText =
 		syncing && progress
-			? t(`sync.phase.${progress.phase}`, {
-					current: progress.current,
-					total: progress.total,
-				})
+			? syncPhaseDetail(progress)
 			: status?.lastSyncAt
 				? t("sync.lastSync", {
 						time: formatLocaleTimestamp(status.lastSyncAt),

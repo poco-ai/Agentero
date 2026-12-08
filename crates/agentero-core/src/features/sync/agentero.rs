@@ -5,11 +5,14 @@ use crate::error::AppError;
 use crate::features::sync::config::SyncBackendConfig;
 use crate::features::sync::local;
 use crate::features::sync::store::{
-    check, etag_of, send_with_retries, PutCondition, PutOutcome, RemoteStore,
+    check, etag_of, file_body, response_to_file_with_progress, send_once_with_progress,
+    send_with_retries, ByteProgress, PutCondition, PutOutcome, RemoteStore,
 };
 use crate::http;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::AtomicU64;
+use std::sync::Arc;
 use tokio::sync::Mutex;
 
 /// One vault already registered under the signed-in subject. The client pairs
@@ -244,6 +247,31 @@ impl RemoteStore for AgenteroClient {
         Ok(Some((body, etag)))
     }
 
+    async fn get_to_file_with_progress(
+        &self,
+        key: &str,
+        dest: &Path,
+        on_bytes: ByteProgress<'_>,
+    ) -> Result<Option<String>, AppError> {
+        let id = self.server_id().await?;
+        let url = self.object_url(&id, key);
+        let resp = send_with_retries(&reqwest::Method::GET, &url, || {
+            self.auth(self.http.get(&url))
+        })
+        .await?;
+        let status = resp.status().as_u16();
+        if status == 404 {
+            return Ok(None);
+        }
+        if status == 401 {
+            return Err(AppError::message("sign in to use Agentero cloud sync"));
+        }
+        let resp = check(resp, "get", key).await?;
+        let etag = etag_of(&resp);
+        response_to_file_with_progress(resp, &format!("get {key}"), dest, on_bytes).await?;
+        Ok(Some(etag))
+    }
+
     async fn put(
         &self,
         key: &str,
@@ -261,6 +289,42 @@ impl RemoteStore for AgenteroClient {
             self.auth(req)
         })
         .await?;
+        let status = resp.status().as_u16();
+        if status == 412 || status == 409 {
+            return Ok(PutOutcome::PreconditionFailed);
+        }
+        if status == 401 {
+            return Err(AppError::message("sign in to use Agentero cloud sync"));
+        }
+        check(resp, "put", key).await?;
+        Ok(PutOutcome::Ok)
+    }
+
+    async fn put_file_with_progress(
+        &self,
+        key: &str,
+        file: &Path,
+        len: u64,
+        _sha256: Option<&str>,
+        condition: PutCondition,
+        on_bytes: ByteProgress<'_>,
+    ) -> Result<PutOutcome, AppError> {
+        let id = self.server_id().await?;
+        let url = self.object_url(&id, key);
+        let condition_header = condition.header()?;
+        let counter = Arc::new(AtomicU64::new(0));
+        let body = file_body(file, counter.clone()).await?;
+        let mut req = self
+            .http
+            .put(&url)
+            .header(reqwest::header::CONTENT_LENGTH, len)
+            .body(body);
+        if let Some((header, value)) = &condition_header {
+            req = req.header(*header, value);
+        }
+        let req = self.auth(req);
+        let resp = send_once_with_progress(reqwest::Method::PUT, &url, req, counter, len, on_bytes)
+            .await?;
         let status = resp.status().as_u16();
         if status == 412 || status == 409 {
             return Ok(PutOutcome::PreconditionFailed);

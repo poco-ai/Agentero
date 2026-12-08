@@ -9,12 +9,17 @@
 use crate::error::AppError;
 use crate::features::sync::config::SyncBackendConfig;
 use crate::features::sync::store::{
-    check, etag_of, lock_key, send_with_retries, LockInfo, LockOutcome, PutCondition, PutOutcome,
-    RemoteStore, PUBLISH_LOCK_PREFIX, PUBLISH_LOCK_TTL_SECS,
+    check, etag_of, file_body, lock_key, response_to_file_with_progress, send_once_with_progress,
+    send_with_retries, ByteProgress, LockInfo, LockOutcome, PutCondition, PutOutcome, RemoteStore,
+    PUBLISH_LOCK_PREFIX, PUBLISH_LOCK_TTL_SECS,
 };
 use crate::http;
 use chrono::Utc;
 use sha2::{Digest, Sha256};
+use std::io::Read;
+use std::path::Path;
+use std::sync::atomic::AtomicU64;
+use std::sync::Arc;
 
 pub struct S3Client {
     http: reqwest::Client,
@@ -174,15 +179,15 @@ impl S3Client {
         Ok(candidates)
     }
 
-    /// Sign and send one request. `key` empty → bucket-level request.
-    async fn send(
+    /// Sign one request. The caller decides whether the body is buffered
+    /// (small metadata) or streamed (blob uploads).
+    fn sign(
         &self,
         method: &str,
         key: &str,
         query: &[(String, String)],
-        extra_header: Option<(&str, String)>,
-        body: Vec<u8>,
-    ) -> Result<reqwest::Response, AppError> {
+        payload_hash: &str,
+    ) -> Result<SignedRequest, AppError> {
         let uri = if key.is_empty() {
             format!("{}/", self.base_path)
         } else {
@@ -191,7 +196,6 @@ impl S3Client {
         let now = Utc::now();
         let amz_date = now.format("%Y%m%dT%H%M%SZ").to_string();
         let date = now.format("%Y%m%d").to_string();
-        let payload_hash = hex::encode(Sha256::digest(&body));
 
         let mut sorted_query: Vec<(String, String)> = query.to_vec();
         sorted_query.sort();
@@ -239,29 +243,77 @@ impl S3Client {
         let method = method
             .parse::<reqwest::Method>()
             .map_err(|e| AppError::message(e.to_string()))?;
+        let mut signed = vec![
+            ("x-amz-date", amz_date),
+            ("x-amz-content-sha256", payload_hash.to_string()),
+            ("authorization", authorization),
+        ];
+        if let Some(token) = &self.session_token {
+            signed.push(("x-amz-security-token", token.clone()));
+        }
+        Ok(SignedRequest {
+            method,
+            url,
+            headers: signed,
+        })
+    }
+
+    /// Sign and send one buffered request. `key` empty → bucket-level request.
+    async fn send(
+        &self,
+        method: &str,
+        key: &str,
+        query: &[(String, String)],
+        extra_header: Option<(&str, String)>,
+        body: Vec<u8>,
+    ) -> Result<reqwest::Response, AppError> {
+        let payload_hash = hex::encode(Sha256::digest(&body));
+        let signed = self.sign(method, key, query, &payload_hash)?;
         let extra = extra_header.map(|(name, value)| (name, value.clone()));
         // Transport-level retries live in `send_with_retries`; every sync
         // operation is idempotent (see its doc comment).
-        send_with_retries(&method, &url, || {
-            let mut req = self
-                .http
-                .request(method.clone(), url.clone())
-                .header("x-amz-date", amz_date.clone())
-                .header("x-amz-content-sha256", payload_hash.clone())
-                .header("authorization", authorization.clone());
-            if let Some(token) = &self.session_token {
-                req = req.header("x-amz-security-token", token);
+        send_with_retries(&signed.method, &signed.url, || {
+            let mut req = self.http.request(signed.method.clone(), signed.url.clone());
+            for (name, value) in &signed.headers {
+                req = req.header(*name, value.clone());
             }
             if let Some((name, value)) = &extra {
                 req = req.header(*name, value.clone());
             }
-            if !body.is_empty() || method == reqwest::Method::PUT {
+            if !body.is_empty() || signed.method == reqwest::Method::PUT {
                 req = req.body(body.clone());
             }
             req
         })
         .await
     }
+}
+
+struct SignedRequest {
+    method: reqwest::Method,
+    url: String,
+    headers: Vec<(&'static str, String)>,
+}
+
+/// Hash an upload file on the blocking pool when a caller did not already
+/// have the encoded payload digest (S3 signs it).
+async fn sha256_file(path: &Path) -> Result<String, AppError> {
+    let path = path.to_path_buf();
+    tokio::task::spawn_blocking(move || {
+        let mut file = std::fs::File::open(path)?;
+        let mut hasher = Sha256::new();
+        let mut buf = [0u8; 65536];
+        loop {
+            let n = file.read(&mut buf)?;
+            if n == 0 {
+                break;
+            }
+            hasher.update(&buf[..n]);
+        }
+        Ok::<_, AppError>(hex::encode(hasher.finalize()))
+    })
+    .await
+    .map_err(|e| AppError::message(format!("hash upload: {e}")))?
 }
 
 impl RemoteStore for S3Client {
@@ -285,6 +337,22 @@ impl RemoteStore for S3Client {
         Ok(Some((body.to_vec(), etag)))
     }
 
+    async fn get_to_file_with_progress(
+        &self,
+        key: &str,
+        dest: &Path,
+        on_bytes: ByteProgress<'_>,
+    ) -> Result<Option<String>, AppError> {
+        let resp = self.send("GET", key, &[], None, Vec::new()).await?;
+        if resp.status() == reqwest::StatusCode::NOT_FOUND {
+            return Ok(None);
+        }
+        let resp = check(resp, "GET", key).await?;
+        let etag = etag_of(&resp);
+        response_to_file_with_progress(resp, &format!("GET {key}"), dest, on_bytes).await?;
+        Ok(Some(etag))
+    }
+
     async fn put(
         &self,
         key: &str,
@@ -294,6 +362,45 @@ impl RemoteStore for S3Client {
         let resp = self
             .send("PUT", key, &[], condition.header()?, body)
             .await?;
+        if resp.status() == reqwest::StatusCode::PRECONDITION_FAILED {
+            return Ok(PutOutcome::PreconditionFailed);
+        }
+        check(resp, "PUT", key).await?;
+        Ok(PutOutcome::Ok)
+    }
+
+    async fn put_file_with_progress(
+        &self,
+        key: &str,
+        file: &Path,
+        len: u64,
+        sha256: Option<&str>,
+        condition: PutCondition,
+        on_bytes: ByteProgress<'_>,
+    ) -> Result<PutOutcome, AppError> {
+        // S3 signs the encoded payload, so it must be known before the body
+        // is streamed. Callers that compressed the blob already have it.
+        let payload_hash = match sha256 {
+            Some(hash) => hash.to_string(),
+            None => sha256_file(file).await?,
+        };
+        let signed = self.sign("PUT", key, &[], &payload_hash)?;
+        let counter = Arc::new(AtomicU64::new(0));
+        let body = file_body(file, counter.clone()).await?;
+        let mut request = self
+            .http
+            .request(signed.method.clone(), signed.url.clone())
+            .header(reqwest::header::CONTENT_LENGTH, len)
+            .body(body);
+        for (name, value) in &signed.headers {
+            request = request.header(*name, value.clone());
+        }
+        if let Some((name, value)) = condition.header()? {
+            request = request.header(name, value);
+        }
+        let resp =
+            send_once_with_progress(signed.method, &signed.url, request, counter, len, on_bytes)
+                .await?;
         if resp.status() == reqwest::StatusCode::PRECONDITION_FAILED {
             return Ok(PutOutcome::PreconditionFailed);
         }

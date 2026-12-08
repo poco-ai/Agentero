@@ -283,13 +283,13 @@ pub(super) async fn run(
 ) -> Result<SyncOutcome, AppError> {
     let client = WebdavClient::new(cfg)?;
     state.verify_remote(&client).await?;
-    progress("pull", 0, 0);
+    progress(ProgressSample::phase("pull", 0, 0));
     let mut records = std::mem::take(&mut state.records);
     let previous = records.keys().cloned().collect::<BTreeSet<_>>();
     let mut seen = fetch_records(&client, &mut records, &previous).await?;
     let remote = view(&records, &seen)?;
     let base = view(&records, &previous)?;
-    progress("scan", 0, 0);
+    progress(ProgressSample::phase("scan", 0, 0));
     local::clear_staged(vault)?;
     let scope = cfg.scope;
     let mut scan_cache = Manifest::default();
@@ -299,7 +299,7 @@ pub(super) async fn run(
             .map(|(path, value)| (path.clone(), value.entry.clone()))
             .collect();
     }
-    let local = scan_local(vault, scan_cache, scope).await?;
+    let local = scan_local(vault, scan_cache, scope, progress).await?;
     let mut change = local_changes(&state, scope, &local, &base, &remote);
     let mut outcome = SyncOutcome::default();
     let target = if change.adds.is_empty() && change.removes.is_empty() {
@@ -317,14 +317,76 @@ pub(super) async fn run(
             .values()
             .flat_map(|r| r.adds.values().map(|e| e.hash.clone()))
             .collect();
-        for (i, (path, entry)) in change.adds.iter().enumerate() {
-            if available.insert(entry.hash.clone()) {
-                progress("upload", i + 1, change.adds.len());
-                client
-                    .journal_put(&blob_key(&entry.hash), read_blob(vault, path, entry)?)
-                    .await?;
-                outcome.uploaded += 1;
+        let mut upload_hashes = HashSet::new();
+        let mut uploads = Vec::new();
+        for (path, entry) in &change.adds {
+            if available.contains(&entry.hash) || !upload_hashes.insert(entry.hash.clone()) {
+                continue;
             }
+            uploads.push((path.clone(), entry.clone()));
+        }
+        let total = uploads.len();
+        let bytes_total = uploads.iter().map(|(_, entry)| entry.size).sum();
+        let bytes_done = AtomicU64::new(0);
+        let done = AtomicUsize::new(0);
+        let throttle = Mutex::new(ProgressThrottle::new(PROGRESS_EMIT_INTERVAL));
+        for (path, entry) in uploads {
+            let blob = {
+                let vault = vault.to_path_buf();
+                let path = path.clone();
+                let entry = entry.clone();
+                tokio::task::spawn_blocking(move || prepare_blob(&vault, &path, &entry))
+                    .await
+                    .map_err(|e| AppError::message(format!("blob prepare task: {e}")))?
+            }?;
+            let file_reported = AtomicU64::new(0);
+            let file_size = entry.size;
+            let on_bytes = |net_done: u64, net_total: Option<u64>| {
+                let mapped = map_file_bytes(file_size, net_done, net_total);
+                let previous = file_reported.swap(mapped, Ordering::Relaxed);
+                if mapped > previous {
+                    bytes_done.fetch_add(mapped - previous, Ordering::Relaxed);
+                }
+                emit_throttled(
+                    progress,
+                    &throttle,
+                    ProgressSample::bytes(
+                        "upload",
+                        done.load(Ordering::Relaxed),
+                        total,
+                        bytes_done.load(Ordering::Relaxed),
+                        bytes_total,
+                    ),
+                    false,
+                );
+            };
+            client
+                .journal_put_file(
+                    &blob_key(&entry.hash),
+                    &blob.path,
+                    blob.encoded_len,
+                    &on_bytes,
+                )
+                .await?;
+            let previous = file_reported.swap(file_size, Ordering::Relaxed);
+            if file_size > previous {
+                bytes_done.fetch_add(file_size - previous, Ordering::Relaxed);
+            }
+            done.fetch_add(1, Ordering::Relaxed);
+            emit_throttled(
+                progress,
+                &throttle,
+                ProgressSample::bytes(
+                    "upload",
+                    done.load(Ordering::Relaxed),
+                    total,
+                    bytes_done.load(Ordering::Relaxed),
+                    bytes_total,
+                ),
+                true,
+            );
+            available.insert(entry.hash.clone());
+            outcome.uploaded += 1;
         }
         let bytes = serde_json::to_vec(&change)?;
         if bytes.len() > MAX_MANIFEST_BYTES as usize {

@@ -34,7 +34,8 @@ import { logger } from "@/lib/core/logger";
 import { displayPath, normalizePath } from "@/lib/core/path";
 import { isWindows } from "@/lib/core/tauri";
 import { listenEventSafe } from "@/lib/core/tauri-events";
-import { isSyncProgressPhase, syncGetStatus } from "@/lib/sync/api";
+import { syncGetStatus } from "@/lib/sync/api";
+import { syncPhaseDetail, syncPhaseProgress } from "@/lib/sync/progress";
 import { isRemoteVaultHandle } from "@/lib/vault/remote/remote-vault";
 import { getVaultPath, vaultStore } from "@/lib/vault/store";
 
@@ -71,34 +72,9 @@ function syncRowTitle(): string {
  * (git: scan / pull / finalize; WebDAV journal: pull / scan / upload), so
  * every phase carries a floor and the transfer phases fill their own share.
  * The store's monotonic clamp keeps out-of-order floors from moving the
- * bar backwards.
+ * bar backwards. Byte counters drive the fill when the backend has them.
  */
-export function syncPhaseProgress(
-	phase: string,
-	current: number,
-	total: number,
-): number | null {
-	if (phase === "scan") return 2;
-	if (phase === "pull") return 5;
-	if (phase === "download") {
-		return total > 0 ? 5 + (65 * Math.min(current, total)) / total : 5;
-	}
-	if (phase === "upload") {
-		return total > 0 ? 70 + (25 * Math.min(current, total)) / total : 70;
-	}
-	if (phase === "finalize") return 95;
-	return null;
-}
-
-/** Phase status line reusing the settings pane's sync phase copy. */
-function syncPhaseDetail(
-	phase: string,
-	current: number,
-	total: number,
-): string | undefined {
-	if (!isSyncProgressPhase(phase)) return undefined;
-	return i18n.t(`settings:sync.phase.${phase}`, { current, total });
-}
+export { syncPhaseProgress } from "@/lib/sync/progress";
 
 function onSyncState(payload: SyncStateEvent_Deserialize): void {
 	if (!matchesActiveVault(payload.vaultPath)) return;
@@ -138,10 +114,10 @@ function onSyncProgress(payload: SyncProgressEvent): void {
 	// Rows settle before their visible window ends; a late progress event
 	// must not revive one (same guard as the JobCenter projection).
 	if (row?.status !== "running") return;
-	const detail = syncPhaseDetail(payload.phase, payload.current, payload.total);
+	const detail = syncPhaseDetail(payload);
 	updateBackgroundTask(id, {
 		...(detail === undefined ? {} : { detail }),
-		progress: syncPhaseProgress(payload.phase, payload.current, payload.total),
+		progress: syncPhaseProgress(payload),
 	});
 }
 

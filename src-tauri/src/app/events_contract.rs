@@ -330,6 +330,12 @@ pub struct SyncProgressEvent {
     pub phase: String,
     pub current: usize,
     pub total: usize,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bytes_done: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bytes_total: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bytes_per_sec: Option<u64>,
 }
 
 /// Owned mirror of the private borrowed `SyncMirrorEvent` in

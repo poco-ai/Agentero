@@ -1308,9 +1308,12 @@
 		"conflicts": "已在原文件旁保存 {{count}} 个冲突副本",
 		"phase": {
 			"scan": "正在扫描知识库…",
+			"scanning": "正在扫描",
 			"pull": "正在获取远程状态…",
 			"download": "下载中 {{current}}/{{total}}…",
+			"downloading": "下载中",
 			"upload": "上传中 {{current}}/{{total}}…",
+			"uploading": "上传中",
 			"finalize": "正在收尾…"
 		},
 		"connect": "连接",

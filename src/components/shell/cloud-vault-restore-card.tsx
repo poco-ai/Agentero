@@ -10,6 +10,7 @@ import {
 	notifySyncOutcome,
 	restoreCloudVault,
 } from "@/lib/sync/cloud-vaults";
+import { syncPhaseDetail } from "@/lib/sync/progress";
 
 /**
  * Compact list of cloud vaults with one-click download/restore and live sync
@@ -99,15 +100,13 @@ export function CloudVaultRestoreCard({
 					{vaults.map((vault) => {
 						const key = `${vault.subject}:${vault.orgId ?? ""}:${vault.id}`;
 						const restoring = restoringKey === key;
+						const detail =
+							restoring && progress ? syncPhaseDetail(progress) : undefined;
 						const subtitle =
-							restoring && progress
-								? t(`sync.phase.${progress.phase}`, {
-										current: progress.current,
-										total: progress.total,
-									})
-								: t("sync.cloudVaultUpdated", {
-										time: formatLocaleTimestamp(vault.updatedAt),
-									});
+							detail ??
+							t("sync.cloudVaultUpdated", {
+								time: formatLocaleTimestamp(vault.updatedAt),
+							});
 						return (
 							<li key={key}>
 								<button
