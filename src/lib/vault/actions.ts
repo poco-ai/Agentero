@@ -108,6 +108,7 @@ import {
 	openPath,
 } from "@/lib/workspace/actions";
 import { dockHandle } from "@/lib/workspace/dock-registry";
+import { prepareLeave } from "@/lib/workspace/prepare-leave";
 import {
 	clearClosedTabs,
 	clearWorkspace,
@@ -155,13 +156,27 @@ async function switchVault(path: string, ticket: number): Promise<boolean> {
 		if (!isCurrent()) return false;
 		const prev = getVaultPath();
 		if (prev) {
+			if (!(await prepareLeave({ reason: "switch-vault" })) || !isCurrent())
+				return false;
 			flushPendingLayouts();
 			const live = dockHandle()?.snapshotLayout?.();
 			if (live) saveWorkspaceLayout(currentWindowLabel(), prev, live);
 			const prevId = remoteSessionIdFromHandle(prev);
 			if (prevId) {
-				await remoteDisconnect(prevId);
-				clearRemoteSessionMeta();
+				// Once remote publication starts there is no safe way to edit
+				// against the outgoing connection. Restore input even on failure.
+				const root =
+					typeof document === "undefined"
+						? null
+						: document.getElementById("root");
+				const inert = root?.inert ?? false;
+				if (root) root.inert = true;
+				try {
+					await remoteDisconnect(prevId);
+					clearRemoteSessionMeta();
+				} finally {
+					if (root) root.inert = inert;
+				}
 			}
 		}
 		commitVault(path);

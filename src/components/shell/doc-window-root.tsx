@@ -16,9 +16,9 @@ import {
 } from "@/components/workspace/doc-view";
 import { useSettings, useVaultStore } from "@/hooks/use-app-stores";
 import { useExternalFileDrop } from "@/hooks/use-external-file-drop";
-import { useFlushMarkdownOnClose } from "@/hooks/use-flush-markdown-on-close";
 import { useNativeSelectAllGuard } from "@/hooks/use-native-select-all-guard";
 import { useAnyModalOverlayOpen } from "@/hooks/use-overlay-registration";
+import { useSaveOnWindowClose } from "@/hooks/use-save-on-window-close";
 import { useVaultFileEvents } from "@/hooks/use-vault-file-events";
 import {
 	useWindowVaultHold,
@@ -51,8 +51,10 @@ import {
 	createPlaceholderTab,
 	type DocTab,
 	loadTabResources,
+	normalizeTabPath,
 	patchFromTabResources,
 	syncTabSeedsForPath,
+	tabIsPaperNotes,
 } from "@/lib/workspace/tabs";
 import { isCenterViewMode } from "@/lib/workspace/viewer";
 import { markdownEditorFor } from "@/lib/workspace/viewer/markdown-editor-registry";
@@ -107,7 +109,7 @@ export function DocWindowRoot() {
 	readyRef.current = ready;
 	errorRef.current = error;
 	useNativeSelectAllGuard();
-	useFlushMarkdownOnClose();
+	useSaveOnWindowClose();
 	const modalOverlayOpen = useAnyModalOverlayOpen();
 
 	const vaultPath = useVaultStore((s) => s.vaultPath);
@@ -290,7 +292,16 @@ export function DocWindowRoot() {
 
 	const onPersistFile = useCallback(
 		async (path: string, md: string, lastSaved: string, tabId: string) => {
-			const ok = await persistFile(path, md, lastSaved, tabId);
+			const ok = await persistFile(path, md, lastSaved, tabId, () => {
+				// The popout owns its tab outside the main workspace store.
+				setTab((prev) => {
+					if (!prev || prev.id !== tabId) return prev;
+					const file = (tabIsPaperNotes(prev) && prev.notesPath) || prev.path;
+					return normalizeTabPath(file) === normalizeTabPath(path)
+						? { ...prev, markdownConflict: true }
+						: prev;
+				});
+			});
 			if (ok) {
 				// Popout tabs live in local state. Refresh this pane the same way
 				// the main window refreshes its siblings.

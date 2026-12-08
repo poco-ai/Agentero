@@ -177,6 +177,10 @@
 		"notesPlaceholder": "在此撰写这篇论文的笔记…"
 	},
 	"diskConflict": {
+		"undoClear": "恢复上次保存的内容",
+		"leaveBlocked": "保存未完成，文档仍然打开。请检查文件后重试。",
+		"remoteUncertain": "远程写入可能仍在进行，文档已保留。请核对远程文件后再重试。",
+		"localCopy": "另存本地副本",
 		"title": "“{{name}}”已被外部修改（已保留你的草稿）",
 		"reload": "载入磁盘版",
 		"keepDraft": "保留草稿",

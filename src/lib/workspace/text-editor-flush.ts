@@ -5,6 +5,8 @@ type Participant = {
 	path: string;
 	flush: TextEditorFlusher;
 	isDirty?: () => boolean;
+	draft?: () => string | null;
+	reload?: (content: string) => void;
 };
 
 // A resource can have several independent buffers. Mount identity, not path,
@@ -16,12 +18,18 @@ export function registerTextEditorFlusher(
 	flush: TextEditorFlusher,
 	viewId: string | symbol = Symbol(),
 	isDirty?: () => boolean,
+	draft?: () => string | null,
+	reload?: (content: string) => void,
 ): () => void {
-	const entry = { path: normalizeTabPath(path), flush, isDirty };
+	const entry = { path: normalizeTabPath(path), flush, isDirty, draft, reload };
 	editors.set(viewId, entry);
 	return () => {
 		if (editors.get(viewId) === entry) editors.delete(viewId);
 	};
+}
+
+export function textEditorIds() {
+	return [...editors.keys()].filter((id) => typeof id === "string");
 }
 
 export function textEditorFor(viewId: string) {

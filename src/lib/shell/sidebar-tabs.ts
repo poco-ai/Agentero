@@ -34,6 +34,7 @@ import {
 	pdfComparisonDirection,
 	settlePdfComparisons,
 } from "@/lib/workspace/pdf-comparison-layout";
+import { needsSave, prepareLeave } from "@/lib/workspace/prepare-leave";
 import type {
 	SidebarFileData,
 	SidebarFileTarget,
@@ -41,7 +42,6 @@ import type {
 import { currentWindowLabel } from "@/lib/workspace/store";
 import { extractTabsFromLayout } from "@/lib/workspace/tabs";
 import { createViewId } from "@/lib/workspace/tabs/model";
-import { markdownEditorFor } from "@/lib/workspace/viewer/markdown-editor-registry";
 
 export type SidebarAgentTarget = {
 	kind: "agent";
@@ -921,9 +921,20 @@ export function openOrActivateSidebarTarget(
 
 export async function closeSidebarTab(viewId: string) {
 	const current = dock;
-	const editor = markdownEditorFor(viewId);
-	if (editor?.hasPendingSource() && !(await editor.flushSource())) return;
-	if (dock === current) current?.close(viewId);
+	if (!current) return;
+	if (needsSave([viewId])) {
+		const target = current.panelTarget(viewId);
+		const generation = vaultLoadGeneration();
+		if (
+			!target ||
+			!(await prepareLeave({ reason: "close-view", viewIds: [viewId] })) ||
+			dock !== current ||
+			generation !== vaultLoadGeneration() ||
+			current.panelTarget(viewId) !== target
+		)
+			return;
+	}
+	current.close(viewId);
 }
 
 export function toggleSidebarTabs() {

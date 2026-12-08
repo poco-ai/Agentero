@@ -38,12 +38,12 @@ import { useConfigReminders } from "@/hooks/use-config-reminders";
 import { useConnectorSync } from "@/hooks/use-connector-sync";
 import { useExternalFileDrop } from "@/hooks/use-external-file-drop";
 import { useFeatureTour } from "@/hooks/use-feature-tour";
-import { useFlushMarkdownOnClose } from "@/hooks/use-flush-markdown-on-close";
 import { useLayoutModelPrefetch } from "@/hooks/use-layout-model-prefetch";
 import { useMcpSync } from "@/hooks/use-mcp-sync";
 import { useNativeMenuEvents } from "@/hooks/use-native-menu-events";
 import { useAnyModalOverlayOpen } from "@/hooks/use-overlay-registration";
 import { usePaperBackfillPrompt } from "@/hooks/use-paper-backfill-prompt";
+import { useSaveOnWindowClose } from "@/hooks/use-save-on-window-close";
 import {
 	RIGHT_SIDEBAR_MAX_RATIO,
 	RIGHT_SIDEBAR_MIN_PX,
@@ -394,7 +394,7 @@ export default function App() {
 
 	const anyModalOverlayOpen = useAnyModalOverlayOpen();
 	useEffect(trackSidebarTabInteraction, []);
-	useFlushMarkdownOnClose();
+	useSaveOnWindowClose();
 	useAppShortcuts(anyModalOverlayOpen, {
 		settings: toggleSettingsWindow,
 		// Esc → dismiss top overlay (settings, palette, dialogs…)

@@ -140,6 +140,7 @@ interface TextEditorProps {
 	seed: string;
 	path: string;
 	reloadKey: number;
+	onReload?: (content: string) => void;
 	onPersist: SaveTarget["onPersist"];
 	onDirtyChange: SaveTarget["onDirtyChange"];
 	/** Manual save (⌘S) after the flush landed — TeX compiles here. */
@@ -167,6 +168,7 @@ export function TextEditor({
 	seed,
 	path,
 	reloadKey,
+	onReload,
 	onPersist,
 	onDirtyChange,
 	onManualSave,
@@ -215,8 +217,14 @@ export function TextEditor({
 	const accessCompartment = useRef(new Compartment());
 	const instanceId = useId();
 	const writerId = panelId ?? instanceId;
-	const saveTarget = useRef({ path, writerId, onPersist, onDirtyChange });
-	saveTarget.current = { path, writerId, onPersist, onDirtyChange };
+	const saveTarget = useRef({
+		path,
+		writerId,
+		onPersist,
+		onReload,
+		onDirtyChange,
+	});
+	saveTarget.current = { path, writerId, onPersist, onReload, onDirtyChange };
 	const [autosave] = useState(() =>
 		createAutosave<Text>(
 			seed,
@@ -366,6 +374,8 @@ export function TextEditor({
 				flush,
 				writerId,
 				sharedText ? undefined : autosave.isDirty,
+				sharedText ? undefined : autosave.draft,
+				(content) => saveTarget.current.onReload?.(content),
 			),
 		[path, flush, writerId, sharedText, autosave],
 	);

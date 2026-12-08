@@ -74,6 +74,7 @@ type Props = {
 	path: string;
 	seed: string;
 	reloadKey: number;
+	onReload?: (content: string) => void;
 	onPersist: SaveTarget["onPersist"];
 	onDirtyChange: SaveTarget["onDirtyChange"];
 	vaultPath: string | null;
@@ -119,6 +120,7 @@ export function TableViewer({
 	path,
 	seed,
 	reloadKey,
+	onReload,
 	onPersist,
 	onDirtyChange,
 	vaultPath,
@@ -149,8 +151,14 @@ export function TableViewer({
 	current.current = table;
 	const writerId = panelId ?? formId;
 	const savedRevision = useRef(table?.revision ?? 0);
-	const callbacks = useRef({ onPersist, onDirtyChange, path, writerId });
-	callbacks.current = { onPersist, onDirtyChange, path, writerId };
+	const callbacks = useRef({
+		onPersist,
+		onReload,
+		onDirtyChange,
+		path,
+		writerId,
+	});
+	callbacks.current = { onPersist, onReload, onDirtyChange, path, writerId };
 	const [saveState, setSaveState] = useState<SaveState>("saved");
 	const [autosave] = useState(() =>
 		createAutosave<ResearchTable>(
@@ -206,7 +214,15 @@ export function TableViewer({
 		[setSnapshot],
 	);
 	useEffect(
-		() => registerTextEditorFlusher(path, flush, writerId, autosave.isDirty),
+		() =>
+			registerTextEditorFlusher(
+				path,
+				flush,
+				writerId,
+				autosave.isDirty,
+				autosave.draft,
+				(content) => callbacks.current.onReload?.(content),
+			),
 		[path, flush, writerId, autosave],
 	);
 	useEffect(() => {

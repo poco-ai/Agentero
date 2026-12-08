@@ -178,6 +178,10 @@
 		"notesPlaceholder": "Write notes for this paper…"
 	},
 	"diskConflict": {
+		"undoClear": "Restore last saved text",
+		"leaveBlocked": "Could not finish saving. Your document is still open. Check the file and try again.",
+		"remoteUncertain": "The remote write may still finish. Your document is open. Verify the remote file before retrying.",
+		"localCopy": "Save a local copy",
 		"title": "“{{name}}” changed on disk — kept your unsaved edits",
 		"reload": "Load disk version",
 		"keepDraft": "Keep draft",

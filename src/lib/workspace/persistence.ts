@@ -44,6 +44,7 @@ import {
 	syncTabSeedsForPath,
 	tabIsPaperNotes,
 } from "./tabs";
+import { textEditorFor } from "./text-editor-flush";
 import { isHtmlPath, viewerModeSpec } from "./viewer";
 
 /** Collect vault-relative paths with unsaved edits (rename preflight). */
@@ -181,6 +182,17 @@ const defaultDiskChangeSink: DiskChangeSink = {
  * pane changes and what its seed becomes.
  */
 function promptMarkdownConflict(path: string, tabId: string): void {
+	const session = currentVaultSession();
+	const current = () =>
+		session.isActive() &&
+		openDocuments().some(
+			(tab) =>
+				tab.id === tabId &&
+				tab.markdownConflict &&
+				normalizeTabPath(
+					(tabIsPaperNotes(tab) && tab.notesPath) || tab.path,
+				) === normalizeTabPath(path),
+		);
 	const name = path.split(/[\\/]/).pop() ?? path;
 	notifyReminder(i18n.t("app:diskConflict.title", { name }), {
 		id: `markdown-save-conflict:${tabId}`,
@@ -188,7 +200,9 @@ function promptMarkdownConflict(path: string, tabId: string): void {
 		onAction: () => {
 			void (async () => {
 				try {
+					if (!current()) return;
 					const content = await readVaultFile(path);
+					if (!current()) return;
 					primeSeedCache(path, content);
 					updateDocuments((prev) =>
 						applyMarkdownConflictChoice(prev, tabId, "load", content),
@@ -402,6 +416,7 @@ function persistTextLike(
 	content: string,
 	lastSaved: string,
 	writerId = "",
+	onMarkdownConflict?: () => void,
 ): Promise<boolean> {
 	if (!isTauri() || !getVaultPath() || !path) return Promise.resolve(false);
 	const session = currentVaultSession();
@@ -453,6 +468,10 @@ function persistTextLike(
 										: undefined,
 								)
 					) {
+						if (kind === "markdown" && onMarkdownConflict) {
+							onMarkdownConflict();
+							return false;
+						}
 						if (writer) {
 							updateDocuments((prev) =>
 								prev.map((tab) =>
@@ -465,6 +484,28 @@ function persistTextLike(
 							return false;
 						}
 						const name = path.split(/[\\/]/).pop() ?? path;
+						const editor =
+							kind === "text" ? textEditorFor(writerId) : undefined;
+						if (editor?.reload && editor.path === normalizedPath) {
+							notifyReminder(i18n.t("app:diskConflict.title", { name }), {
+								id: `text-save-conflict:${writerId}`,
+								actionLabel: i18n.t("app:diskConflict.reload"),
+								async onAction() {
+									const current = () =>
+										session.isActive() &&
+										textEditorFor(writerId) === editor &&
+										editor.draft?.() === content;
+									try {
+										if (!current()) return;
+										const disk = await readVaultFile(path);
+										if (current()) editor.reload?.(disk);
+									} catch (error) {
+										notifyError(errorText(error));
+									}
+								},
+							});
+							return false;
+						}
 						const notify = isResearchTablePath(path)
 							? notifyError
 							: notifyWarning;
@@ -529,8 +570,9 @@ export function persistFile(
 	md: string,
 	lastSaved: string,
 	tabId: string,
+	onConflict?: () => void,
 ): Promise<boolean> {
-	return persistTextLike("markdown", path, md, lastSaved, tabId);
+	return persistTextLike("markdown", path, md, lastSaved, tabId, onConflict);
 }
 
 /**

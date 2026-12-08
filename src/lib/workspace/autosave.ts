@@ -78,6 +78,7 @@ export function createAutosave<T extends object>(
 	return {
 		flush,
 		isDirty: () => pending !== null,
+		draft: () => pending && serialize(pending),
 		isSaved: (content: string) => saved === content,
 		edit(doc: T) {
 			const clean = !pending;

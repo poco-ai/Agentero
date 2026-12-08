@@ -110,6 +110,7 @@ export function CampaignView({
 	const [runDialogOpen, setRunDialogOpen] = useState(false);
 
 	// File-backed TableViewer state for results.table.json
+	const [diskReload, setDiskReload] = useState(0);
 	const [tableSeed, setTableSeed] = useState<string | null>(null);
 
 	const [tableDirty, setTableDirty] = useState(false);
@@ -552,7 +553,11 @@ export function CampaignView({
 									panelId={panelId}
 									path={joinVaultPath(vaultPath, resultsRel)}
 									seed={tableSeed}
-									reloadKey={0}
+									reloadKey={diskReload}
+									onReload={(content) => {
+										setTableSeed(content);
+										setDiskReload((n) => n + 1);
+									}}
 									vaultPath={vaultPath}
 									onDirtyChange={setTableDirty}
 									onPersist={async (absPath, content, saved, writerId) => {

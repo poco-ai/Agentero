@@ -692,6 +692,9 @@ export const DocumentContent = memo(function DocumentContent({
 						seed={tab.textSeed}
 						reloadKey={tab.textKey}
 						vaultPath={vaultPath}
+						onReload={(textSeed) =>
+							text.onTabPatch(tab.id, { textSeed, textKey: tab.textKey + 1 })
+						}
 						onPersist={text.onPersistFile}
 						onDirtyChange={(dirty) =>
 							text.onTabPatch(tab.id, { textDirty: dirty })
@@ -726,6 +729,9 @@ export const DocumentContent = memo(function DocumentContent({
 						path={tab.path}
 						reloadKey={tab.textKey}
 						active={active}
+						onReload={(textSeed) =>
+							text.onTabPatch(tab.id, { textSeed, textKey: tab.textKey + 1 })
+						}
 						onPersist={text.onPersistFile}
 						onManualSave={text.onManualSave}
 						onDirtyChange={(d) => text.onTabPatch(tab.id, { textDirty: d })}
@@ -816,7 +822,10 @@ export function DocView(props: DocViewProps) {
 		};
 	}, [active, vaultPath, tab.id, tab.path, tab.writingRoot]);
 	const content = <DocumentContent {...props} />;
-	if (vaultPath && tab.writingRoot && (active || keepMounted)) {
+	// Removing the project wrapper remounts its editor, even if the inner
+	// content itself opts out of LRU eviction while a save is pending.
+	const dirty = tab.textDirty || tab.markdownDirty || tab.notesDirty;
+	if (vaultPath && tab.writingRoot && (active || keepMounted || dirty)) {
 		return (
 			<TexProjectView
 				panelId={tab.id}
