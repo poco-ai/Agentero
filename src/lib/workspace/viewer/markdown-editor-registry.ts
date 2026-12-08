@@ -9,7 +9,7 @@ type MarkdownEditorHandle = {
 	/** True while the rendered document has unsaved changes. */
 	isDirty: () => boolean;
 	draft?: () => string;
-	undoClear?: () => void;
+	discard?: () => void;
 };
 
 const handles = new Map<string, MarkdownEditorHandle>();

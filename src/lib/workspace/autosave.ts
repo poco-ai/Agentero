@@ -8,6 +8,7 @@ export type SaveTarget = {
 		writerId: string,
 	) => Promise<boolean>;
 	onDirtyChange: (dirty: boolean) => void;
+	onReload?: (content: string) => void;
 };
 
 export type SaveState = "saved" | "pending" | "saving" | "error";
@@ -75,11 +76,30 @@ export function createAutosave<T extends object>(
 		return writing;
 	}
 
+	function reload(seed: string) {
+		generation++;
+		clearTimeout(timer);
+		pending = null;
+		writing = null;
+		saved = seed;
+		target().onDirtyChange(false);
+		onState?.("saved");
+	}
+	function restore(content: string) {
+		const { onReload } = target();
+		if (!onReload) return;
+		// Invalidate the timer and in-flight settlement before React can
+		// unmount this editor or present the replacement seed.
+		reload(content);
+		onReload(content);
+	}
 	return {
 		flush,
 		isDirty: () => pending !== null,
 		draft: () => pending && serialize(pending),
 		isSaved: (content: string) => saved === content,
+		restore,
+		discard: () => restore(saved),
 		edit(doc: T) {
 			const clean = !pending;
 			pending = doc;
@@ -92,14 +112,6 @@ export function createAutosave<T extends object>(
 			// A sibling's save must never advance the baseline of a live draft.
 			if (!pending) saved = seed;
 		},
-		reload(seed: string) {
-			generation++;
-			clearTimeout(timer);
-			pending = null;
-			writing = null;
-			saved = seed;
-			target().onDirtyChange(false);
-			onState?.("saved");
-		},
+		reload,
 	};
 }

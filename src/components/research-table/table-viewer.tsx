@@ -214,15 +214,7 @@ export function TableViewer({
 		[setSnapshot],
 	);
 	useEffect(
-		() =>
-			registerTextEditorFlusher(
-				path,
-				flush,
-				writerId,
-				autosave.isDirty,
-				autosave.draft,
-				(content) => callbacks.current.onReload?.(content),
-			),
+		() => registerTextEditorFlusher(path, flush, writerId, autosave),
 		[path, flush, writerId, autosave],
 	);
 	useEffect(() => {

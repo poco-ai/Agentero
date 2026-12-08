@@ -373,9 +373,7 @@ export function TextEditor({
 				path,
 				flush,
 				writerId,
-				sharedText ? undefined : autosave.isDirty,
-				sharedText ? undefined : autosave.draft,
-				(content) => saveTarget.current.onReload?.(content),
+				sharedText ? undefined : autosave,
 			),
 		[path, flush, writerId, sharedText, autosave],
 	);

@@ -177,7 +177,8 @@
 		"notesPlaceholder": "在此撰写这篇论文的笔记…"
 	},
 	"diskConflict": {
-		"undoClear": "恢复上次保存的内容",
+		"discard": "放弃此草稿",
+		"confirmDiscard": "放弃“{{name}}”的未保存改动并恢复上次保存的内容？此操作无法撤销，已经发出的写入仍可能完成。之后请重新执行关闭或切换操作。",
 		"leaveBlocked": "保存未完成，文档仍然打开。请检查文件后重试。",
 		"remoteUncertain": "远程写入可能仍在进行，文档已保留。请核对远程文件后再重试。",
 		"localCopy": "另存本地副本",

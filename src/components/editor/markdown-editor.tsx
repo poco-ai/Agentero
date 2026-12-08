@@ -625,10 +625,10 @@ export const MarkdownEditor = memo(function MarkdownEditor({
 			hasPendingSource,
 			flushSource: saveNow,
 			draft: serialize,
-			undoClear: () => {
-				if (dirtyRef.current && !hasSourceSnapshot() && !serialize().trim()) {
-					applyExternalMarkdown(savedRef.current);
-				}
+			discard: () => {
+				const saved = savedRef.current;
+				if (applyExternalMarkdown(saved)) replaceSource(saved);
+				if (saveConflict) onResolveSaveConflict?.(tabId, "keep", saved);
 			},
 			save: () => saveNow(),
 			isDirty: () => dirtyRef.current,
@@ -636,7 +636,9 @@ export const MarkdownEditor = memo(function MarkdownEditor({
 	}, [
 		canToggleSource,
 		applyExternalMarkdown,
-		hasSourceSnapshot,
+		replaceSource,
+		saveConflict,
+		onResolveSaveConflict,
 		hasPendingSource,
 		saveNow,
 		tabId,

@@ -155,9 +155,12 @@ async function switchVault(path: string, ticket: number): Promise<boolean> {
 	const commit = switchQueue.then(async () => {
 		if (!isCurrent()) return false;
 		const prev = getVaultPath();
-		if (prev) {
-			if (!(await prepareLeave({ reason: "switch-vault" })) || !isCurrent())
-				return false;
+		if (!prev) {
+			commitVault(path);
+			return true;
+		}
+		return prepareLeave({ reason: "switch-vault" }, async () => {
+			if (!isCurrent()) return false;
 			flushPendingLayouts();
 			const live = dockHandle()?.snapshotLayout?.();
 			if (live) saveWorkspaceLayout(currentWindowLabel(), prev, live);
@@ -178,9 +181,9 @@ async function switchVault(path: string, ticket: number): Promise<boolean> {
 					if (root) root.inert = inert;
 				}
 			}
-		}
-		commitVault(path);
-		return true;
+			commitVault(path);
+			return true;
+		});
 	});
 	switchQueue = commit.then(
 		() => {},

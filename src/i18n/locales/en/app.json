@@ -178,7 +178,8 @@
 		"notesPlaceholder": "Write notes for this paper…"
 	},
 	"diskConflict": {
-		"undoClear": "Restore last saved text",
+		"discard": "Discard draft",
+		"confirmDiscard": "Discard unsaved changes to “{{name}}” and restore the last saved text? This cannot be undone. Writes already sent may still complete. Retry closing or switching afterwards.",
 		"leaveBlocked": "Could not finish saving. Your document is still open. Check the file and try again.",
 		"remoteUncertain": "The remote write may still finish. Your document is open. Verify the remote file before retrying.",
 		"localCopy": "Save a local copy",
