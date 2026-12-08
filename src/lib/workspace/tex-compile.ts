@@ -110,7 +110,7 @@ export function selectTexEngine(id: string): void {
 export type TexEngineChoice = {
 	rootPath: string;
 	engineId: string | null;
-	/** Root file names an engine that is installed. The settings list stays put. */
+	/** The root file's magic comment fixes the engine; project engines stay editable. */
 	locked: boolean;
 };
 
@@ -130,7 +130,7 @@ export async function engineChoiceForRoot(
 		return {
 			rootPath,
 			engineId: available.includes(compiler) ? compiler : null,
-			locked: true,
+			locked: false,
 		};
 	}
 	let source = "";

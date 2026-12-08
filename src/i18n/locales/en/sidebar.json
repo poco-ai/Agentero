@@ -800,7 +800,6 @@
 		},
 		"projectSettings": "Project settings",
 		"compiler": "Compiler",
-		"templateCompiler": "Template default",
 		"projectSave": "Save settings",
 		"invalidProjectConfig": "This project configuration is invalid.",
 		"missingMainFile": "Select an existing TeX main file in Project settings.",

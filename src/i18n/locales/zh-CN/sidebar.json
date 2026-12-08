@@ -761,7 +761,6 @@
 		},
 		"projectSettings": "项目设置",
 		"compiler": "编译引擎",
-		"templateCompiler": "模板默认",
 		"projectSave": "保存设置",
 		"invalidProjectConfig": "项目配置无效。",
 		"missingMainFile": "请在项目设置中选择已存在的 TeX 主文件。",
