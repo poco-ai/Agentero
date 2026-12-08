@@ -19,6 +19,7 @@ import {
 	texIntelligenceExtensions,
 	texProjectCompletionSource,
 } from "@/lib/tex/editor-intelligence";
+import { type TexItemTiming, texItemEnter } from "@/lib/tex/item-continuation";
 import { type FileNode, listVaultDirChildren } from "@/lib/vault";
 import { vaultStore } from "@/lib/vault/store";
 import { textLanguageIdForPath } from "@/lib/workspace/viewer";
@@ -376,18 +377,34 @@ export function texChktexLintSource(
 	};
 }
 
+/** Per editor, so two windows cannot read each other's Enter timing. */
+const lastItemEnterAt = new WeakMap<EditorView, number>();
+
 /**
- * Enter inside a `%` comment continues the comment at column 0 instead of
- * inheriting the TeX indentation. `Prec.high` wins over `basicSetup`'s Enter;
- * every other line keeps CodeMirror's normal newline-and-indent.
+ * Enter on a TeX source line that continues itself: a `%` comment at column 0,
+ * the next `\item` of a list (ordered labels included), or — when two Enters
+ * come in quick succession on an empty item — the end of that list.
+ * `Prec.high` wins over `basicSetup`'s Enter; every other line keeps
+ * CodeMirror's normal newline-and-indent.
  */
-const texCommentKeymap = Prec.high(
+const texEnterKeymap = Prec.high(
 	keymap.of([
 		{
 			key: "Enter",
 			run: (view) => {
-				const spec = texCommentEnter(view.state);
+				const comment = texCommentEnter(view.state);
+				if (comment) {
+					view.dispatch(comment);
+					return true;
+				}
+				const now = Date.now();
+				const timing: TexItemTiming = {
+					now,
+					lastEnterAt: lastItemEnterAt.get(view) ?? 0,
+				};
+				const spec = texItemEnter(view.state, timing);
 				if (!spec) return false;
+				lastItemEnterAt.set(view, now);
 				view.dispatch(spec);
 				return true;
 			},
@@ -420,7 +437,7 @@ export function textLanguageExtensions(path: string): Extension[] {
 					autoCloseBrackets: false,
 					fileName: basenameOf(path),
 				}),
-				texCommentKeymap,
+				texEnterKeymap,
 				latexLanguage.data.of({
 					autocomplete: texPathCompletionSource(path, listVaultDirForTex),
 				}),
