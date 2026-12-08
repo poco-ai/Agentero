@@ -59,6 +59,45 @@ function enqueue(path: string, task: () => Promise<void>): void {
 	});
 }
 
+/** Keep full-document passes off the CPU while the user is typing. */
+const BACKGROUND_IDLE_MS = 1200;
+const backgroundHolds = new Map<string, ReturnType<typeof setTimeout>>();
+/** Sessions that already painted a layout; before that the first pass must run. */
+const layoutsSeen = new Set<string>();
+
+export function noteTexLiveLayout(sessionId: string): void {
+	layoutsSeen.add(sessionId);
+}
+
+/**
+ * rtex schedules a background pass (whole-document relayout) after every edit.
+ * On a long document that pass competes with the keystroke fast path and makes
+ * the editor stutter, so hold it while edits keep arriving and release it once
+ * the user pauses; the per-paragraph fast path keeps updating the page.
+ */
+function holdBackgroundPasses(session: TexLiveSession): void {
+	// The first layout comes from a background pass too — never hold it.
+	if (!layoutsSeen.has(session.id)) return;
+	if (!backgroundHolds.has(session.id)) {
+		void commands.rtexPauseBackground(session.id, true);
+	}
+	const timer = backgroundHolds.get(session.id);
+	if (timer) clearTimeout(timer);
+	backgroundHolds.set(
+		session.id,
+		setTimeout(() => {
+			backgroundHolds.delete(session.id);
+			void commands.rtexPauseBackground(session.id, false);
+		}, BACKGROUND_IDLE_MS),
+	);
+}
+
+function releaseBackgroundPasses(sessionId: string): void {
+	const timer = backgroundHolds.get(sessionId);
+	if (timer) clearTimeout(timer);
+	backgroundHolds.delete(sessionId);
+}
+
 function attachEditor(
 	session: TexLiveSession,
 	path: string,
@@ -135,6 +174,8 @@ export async function startTexLiveSession(
 async function finalizeStop(sessionId: string): Promise<void> {
 	const session = sessions.get(sessionId);
 	if (!session || session.refs > 0) return;
+	releaseBackgroundPasses(sessionId);
+	layoutsSeen.delete(sessionId);
 	sessions.delete(sessionId);
 	for (const [path, id] of [...fileSessions]) {
 		if (id === sessionId) fileSessions.delete(path);
@@ -200,6 +241,7 @@ export function texLiveApplyUpdate(
 	const edits = editsFromUpdate(update, index);
 	if (edits.length === 0) return;
 
+	holdBackgroundPasses(session);
 	enqueue(path, async () => {
 		for (const edit of [...edits].reverse()) {
 			const result = await commands.rtexEdit(

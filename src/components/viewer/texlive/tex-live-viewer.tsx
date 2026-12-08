@@ -45,6 +45,7 @@ import { errorText } from "@/lib/core/error";
 import { logger } from "@/lib/core/logger";
 import { cn } from "@/lib/core/utils";
 import {
+	noteTexLiveLayout,
 	startTexLiveSession,
 	stopTexLiveSession,
 	type TexLiveSession,
@@ -594,7 +595,10 @@ export function TexLiveViewer({
 			switch (event.event) {
 				case "LayoutUpdate": {
 					const layout = event as LayoutUpdateEvent;
-					if (sessionId) cacheLayout(sessionId, layout);
+					if (sessionId) {
+						cacheLayout(sessionId, layout);
+						noteTexLiveLayout(sessionId);
+					}
 					const model = modelRef.current;
 					const keepFromRevision =
 						layout.convergence.state === "Stale"
