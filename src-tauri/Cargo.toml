@@ -141,7 +141,7 @@ hayagriva = { version = "0.10.1", default-features = false, features = ["archive
 tauri-plugin-better-auth = { version = "=0.1.2", optional = true }
 # Real-time LuaLaTeX preview. In-process (no sidecar): the desktop host owns
 # one session per project root; mobile has no local lualatex and gates it off.
-rtex-core = { git = "https://github.com/HenryXiaoYang/realtime-tex", tag = "v0.0.6", optional = true }
+rtex-core = { git = "https://github.com/HenryXiaoYang/realtime-tex", tag = "v0.0.9", optional = true }
 tauri-plugin-updater = { version = "2.14.1", optional = true }
 tauri-plugin-process = { version = "2", optional = true }
 tauri-plugin-single-instance = { version = "2", features = ["deep-link"], optional = true }
