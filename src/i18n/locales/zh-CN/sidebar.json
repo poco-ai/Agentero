@@ -810,6 +810,8 @@
 		"sync": "GitHub 同步",
 		"syncing": "正在同步…",
 		"syncTo": "同步到 {{repo}}",
+		"syncMenu": "GitHub 同步菜单",
+		"syncSettings": "同步设置",
 		"syncSetup": "连接 GitHub",
 		"syncSetupHint": "每个论文项目单独用一个仓库。这个项目的目录会提交并推送到下面填的仓库，编译产物和正文 PDF 不会上传；figures、images 等图片目录下的 PDF 会上传。请先在 GitHub 上建好空仓库；登录在 Git 弹出的窗口中完成，密码不会保存在 Agentero。",
 		"syncRemote": "仓库",
