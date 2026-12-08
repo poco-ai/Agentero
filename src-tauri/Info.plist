@@ -11,5 +11,9 @@
 	<string>Agentero inserts and refreshes citations in Microsoft Word when you use the Word integration.</string>
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
+	<!-- Terminals need key repeat; WKWebView's press-and-hold accent popover
+	     otherwise swallows keys typed while it is open. -->
+	<key>ApplePressAndHoldEnabled</key>
+	<false/>
 </dict>
 </plist>
