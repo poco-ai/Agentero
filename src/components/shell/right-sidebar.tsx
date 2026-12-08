@@ -23,6 +23,7 @@ import {
 	NotebookPen,
 	Plus,
 	Search,
+	SquareTerminal,
 } from "lucide-react";
 import {
 	lazy,
@@ -139,6 +140,20 @@ const SidebarFilesPanel = lazy(() =>
 		default: module.SidebarFilesPanel,
 	})),
 );
+
+const SidebarTerminalPanel = lazy(() =>
+	import("./sidebar-terminal-panel").then((module) => ({
+		default: module.SidebarTerminal,
+	})),
+);
+
+function SidebarTerminal(props: IDockviewPanelProps<SidebarPanelParams>) {
+	return (
+		<Suspense fallback={<Skeleton className="m-4 h-16" />}>
+			<SidebarTerminalPanel {...props} />
+		</Suspense>
+	);
+}
 
 function SidebarBrowser(props: IDockviewPanelProps<SidebarPanelParams>) {
 	return (
@@ -737,6 +752,25 @@ function SidebarLauncher({
 								{t("sidebarBrowser.title")}
 							</span>
 						</Button>
+						<Button
+							type="button"
+							variant="secondary"
+							className={cardClass}
+							disabled={busy}
+							onClick={() =>
+								void openOrActivateSidebarTarget(
+									{ kind: "terminal", cwd: getVaultPath() ?? null },
+									{ replace: api.id },
+								)
+							}
+						>
+							<span className={cardIconClass}>
+								<SquareTerminal className="size-4" aria-hidden />
+							</span>
+							<span className="min-w-0 truncate">
+								{t("sidebarTabs.terminal")}
+							</span>
+						</Button>
 					</div>
 				</div>
 			</div>
@@ -755,6 +789,7 @@ const components = {
 	text: SidebarFile,
 	"research-table": SidebarFile,
 	browser: SidebarBrowser,
+	terminal: SidebarTerminal,
 };
 
 function SidebarDock({ vaultPath }: { vaultPath: string }) {
@@ -844,13 +879,19 @@ function SidebarDock({ vaultPath }: { vaultPath: string }) {
 									: t("sidebarBrowser.title")
 								: target.kind === "files"
 									? t("sidebarTabs.filesTab")
-									: target.kind === "pdf" && target.pane === "translation"
-										? t("viewer:pdf.translation.tabTitle", {
-												title: basenameOf(target.vaultRelPath),
-											})
-										: basenameOf(target.vaultRelPath),
+									: target.kind === "terminal"
+										? t("sidebarTabs.terminal")
+										: target.kind === "pdf" && target.pane === "translation"
+											? t("viewer:pdf.translation.tabTitle", {
+													title: basenameOf(target.vaultRelPath),
+												})
+											: basenameOf(target.vaultRelPath),
 				restoreTarget: async (target) => {
-					if (target.kind === "browser" || target.kind === "files")
+					if (
+						target.kind === "browser" ||
+						target.kind === "files" ||
+						target.kind === "terminal"
+					)
 						return target;
 					if (target.kind !== "agent")
 						return restoreSidebarFile(vaultPath, target);

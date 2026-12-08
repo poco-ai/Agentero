@@ -994,6 +994,11 @@ export const commands = {
 	writingGitLog: (projectDir: string) => __TAURI_INVOKE<ApiResult<WritingGitLog>>("writing_git_log", { projectDir }),
 	writingGitDiff: (projectDir: string, commit: string) => __TAURI_INVOKE<ApiResult<WritingGitDiff>>("writing_git_diff", { projectDir, commit }),
 	writingGitRestore: (projectDir: string, commit: string) => __TAURI_INVOKE<ApiResult<WritingSyncReport>>("writing_git_restore", { projectDir, commit }),
+	terminalSpawn: (args: TerminalSpawnArgs) => __TAURI_INVOKE<ApiResult<TerminalSpawnResult>>("terminal_spawn", { args }),
+	terminalRead: (id: string) => __TAURI_INVOKE<ApiResult<TerminalChunk>>("terminal_read", { id }),
+	terminalWrite: (id: string, data: string) => __TAURI_INVOKE<ApiResult<null>>("terminal_write", { id, data }),
+	terminalResize: (id: string, cols: number, rows: number) => __TAURI_INVOKE<ApiResult<null>>("terminal_resize", { id, cols, rows }),
+	terminalKill: (id: string) => __TAURI_INVOKE<ApiResult<null>>("terminal_kill", { id }),
 };
 
 /** Events */
@@ -7289,6 +7294,30 @@ export type TerminalAppStatus = {
 	id: string,
 	name: string,
 	installed: boolean,
+};
+
+export type TerminalChunk = {
+	/**  Base64-encoded raw PTY bytes; empty when the shell has exited. */
+	data: string,
+	/**  True on the terminal's final chunk. */
+	exited: boolean,
+	/**
+	 *  Shell exit code when `exited`; `None` when the process was killed
+	 *  before it could report one.
+	 */
+	exitCode: number | null,
+};
+
+export type TerminalSpawnArgs = {
+	cols: number,
+	rows: number,
+	cwd?: string | null,
+};
+
+export type TerminalSpawnResult = {
+	id: string,
+	shell: string,
+	cwd: string,
 };
 
 export type TranslateProviderConfig = {

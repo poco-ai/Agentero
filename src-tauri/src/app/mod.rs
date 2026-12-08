@@ -609,6 +609,8 @@ pub fn run() {
         builder = builder.on_window_event(|window, event| {
             if matches!(event, tauri::WindowEvent::Destroyed) {
                 sidebar_browser::close_window(window.label());
+                #[cfg(not(any(target_os = "android", target_os = "ios")))]
+                crate::features::terminal_session::close_window_sessions(window.label());
                 #[cfg(target_os = "macos")]
                 menu::release_window(window.app_handle(), window.label());
                 window.state::<FsWatchController>().stop(window.label());
@@ -697,6 +699,8 @@ pub fn run() {
                 #[cfg(not(any(target_os = "android", target_os = "ios")))]
                 app.state::<crate::features::rtex::RtexSessions>()
                     .stop_all();
+                #[cfg(not(any(target_os = "android", target_os = "ios")))]
+                crate::features::terminal_session::shutdown_all();
             }
             // Best-effort final push (bounded); only on Exit so it runs once.
             if matches!(event, tauri::RunEvent::Exit) {

@@ -27,7 +27,11 @@
 		"hideFileTree": "Hide file tree",
 		"resizeFileTree": "Resize file tree",
 		"noOpenableFiles": "No openable files in this vault.",
-		"retry": "Retry"
+		"retry": "Retry",
+		"terminal": "Terminal",
+		"terminalExited": "Process exited with code {{code}}",
+		"terminalExitedUnknown": "Process exited",
+		"terminalRestart": "Restart"
 	},
 	"sidebarBrowser": {
 		"title": "Browser",
@@ -123,6 +127,7 @@
 		"vaultRefresh": "Refresh file tree",
 		"vaultReveal": "Reveal in Finder",
 		"vaultTerminal": "Open in Terminal",
+		"terminalOpen": "New terminal",
 		"vaultCollapseTreeCurrent": "Collapse selected folder",
 		"vaultCollapseTreeDefault": "Collapse tree (keep papers/ expanded)",
 		"viewToggleSidebar": "Toggle sidebar",

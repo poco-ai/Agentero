@@ -2164,3 +2164,18 @@ body.agentero-dockview-dragging * {
 		box-shadow: inset 0 0 0 1px var(--border);
 	}
 }
+
+/*
+ * Embedded rail terminal. FitAddon subtracts the terminal element's padding
+ * from the panel height, so keep it on `.xterm` (with border-box) rather than
+ * on the Dockview panel, or the PTY grid and the visible text drift apart.
+ */
+.agentero-terminal .xterm {
+	height: 100%;
+	box-sizing: border-box;
+	padding: 6px 8px 4px;
+}
+
+.agentero-terminal .xterm-screen canvas {
+	display: block;
+}

@@ -26,7 +26,11 @@
 		"hideFileTree": "隐藏文件树",
 		"resizeFileTree": "调整文件树宽度",
 		"noOpenableFiles": "当前知识库没有可打开的文件",
-		"retry": "重试"
+		"retry": "重试",
+		"terminal": "终端",
+		"terminalExited": "进程已退出，代码 {{code}}",
+		"terminalExitedUnknown": "进程已退出",
+		"terminalRestart": "重新启动"
 	},
 	"sidebarBrowser": {
 		"title": "浏览器",
@@ -122,6 +126,7 @@
 		"vaultRefresh": "刷新文件树",
 		"vaultReveal": "在 Finder 中显示",
 		"vaultTerminal": "在终端中打开",
+		"terminalOpen": "新建终端",
 		"vaultCollapseTreeCurrent": "折叠选中文件夹",
 		"vaultCollapseTreeDefault": "折叠文件树（仅展开 papers/）",
 		"viewToggleSidebar": "显示/隐藏侧栏",

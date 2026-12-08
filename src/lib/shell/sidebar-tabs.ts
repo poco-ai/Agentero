@@ -51,11 +51,15 @@ export type SidebarAgentTarget = {
 };
 /** Vault file browser: left preview, right tree. */
 export type SidebarFilesTarget = { kind: "files" };
+/** Embedded shell. `cwd` is only the starting directory, never a session id:
+ *  restoring the rail respawns the shell instead of replaying its buffer. */
+export type SidebarTerminalTarget = { kind: "terminal"; cwd?: string | null };
 export type SidebarTarget =
 	| SidebarAgentTarget
 	| SidebarFileTarget
 	| SidebarBrowserTarget
-	| SidebarFilesTarget;
+	| SidebarFilesTarget
+	| SidebarTerminalTarget;
 export type SidebarPanelTarget =
 	| SidebarTarget
 	| { kind: "launcher"; notesPath?: string | null; focusSearch?: boolean };
@@ -107,6 +111,8 @@ function targetOf(panel: IDockviewPanel): SidebarPanelTarget {
 
 function sameTarget(left: SidebarPanelTarget, right: SidebarPanelTarget) {
 	if (left.kind === "launcher" || right.kind === "launcher") return false;
+	// Every "new terminal" click opens its own shell, like VS Code.
+	if (left.kind === "terminal" || right.kind === "terminal") return false;
 	if (left.kind === "agent" || right.kind === "agent") {
 		return (
 			left.kind === "agent" &&
@@ -277,6 +283,12 @@ function isSidebarTarget(target: SidebarTarget | undefined): boolean {
 			return typeof target.vaultRelPath === "string";
 		case "files":
 			return true;
+		case "terminal":
+			return (
+				target.cwd === undefined ||
+				target.cwd === null ||
+				typeof target.cwd === "string"
+			);
 		case "browser":
 			return (
 				target.url === null ||

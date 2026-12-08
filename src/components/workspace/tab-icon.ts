@@ -16,6 +16,7 @@ import {
 	type LucideIcon,
 	Plus,
 	Sparkles,
+	SquareTerminal,
 	Trash2,
 } from "lucide-react";
 import type { ComponentType, SVGProps } from "react";
@@ -61,6 +62,8 @@ export function sidebarTabIcon(target: SidebarPanelTarget): TabIcon {
 			return FolderOpen;
 		case "launcher":
 			return Plus;
+		case "terminal":
+			return SquareTerminal;
 		case "pdf":
 			return target.pane === "translation" ? Languages : FileType2;
 		default:

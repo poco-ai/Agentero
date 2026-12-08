@@ -82,6 +82,17 @@ export function useAppShortcuts(
 			});
 			if (!id) return;
 
+			// A focused terminal owns its chords: Ctrl+W deletes a shell word,
+			// Ctrl+K kills to end of line, etc. Keep only tab close, which users
+			// still expect to close the rail tab (and its shell).
+			if (
+				id !== "closeTab" &&
+				event.target instanceof Element &&
+				event.target.closest("[data-terminal]")
+			) {
+				return;
+			}
+
 			// Text fields keep their editor-native combos — ⌘⌫ delete-to-line,
 			// ⌘← / ⇧⌘← line jumps, ⌘X/⌘V native cut/paste, ⌥A composed chars,
 			// ⌘B bold. The shared helper owns that id/target decision.

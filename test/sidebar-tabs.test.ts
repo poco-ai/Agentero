@@ -182,6 +182,33 @@ it.each([
 	expect(api.groups).toHaveLength(1);
 });
 
+it("opens a fresh terminal tab each time and keeps its cwd", async () => {
+	disconnect = connectSidebarDock(api, vault.path, {
+		title: (target) => target.kind,
+	});
+	const first = await openOrActivateSidebarTarget({
+		kind: "terminal",
+		cwd: "/vault/sub",
+	});
+	if (!first) throw new Error("terminal panel missing");
+	expect(api.getPanel(first)?.params?.target).toEqual({
+		kind: "terminal",
+		cwd: "/vault/sub",
+	});
+	const second = await openOrActivateSidebarTarget({
+		kind: "terminal",
+		cwd: "/vault/sub",
+	});
+	expect(second).not.toBe(first);
+	expect(
+		api.panels.filter(
+			(panel) =>
+				(panel.params?.target as SidebarTarget | undefined)?.kind ===
+				"terminal",
+		),
+	).toHaveLength(2);
+});
+
 it("opens a single files tab and reuses it", async () => {
 	disconnect = connectSidebarDock(api, vault.path, {
 		title: (target) => target.kind,

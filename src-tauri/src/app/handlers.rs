@@ -359,6 +359,11 @@ macro_rules! desktop_commands {
             crate::features::writing::sync::writing_git_log,
             crate::features::writing::sync::writing_git_diff,
             crate::features::writing::sync::writing_git_restore,
+            crate::features::terminal_session::terminal_spawn,
+            crate::features::terminal_session::terminal_read,
+            crate::features::terminal_session::terminal_write,
+            crate::features::terminal_session::terminal_resize,
+            crate::features::terminal_session::terminal_kill,
         ]
     };
 }

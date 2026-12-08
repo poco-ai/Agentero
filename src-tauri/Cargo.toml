@@ -42,6 +42,7 @@ desktop = [
 	"dep:tauri-plugin-better-auth",
   "dep:tauri-specta",
   "dep:specta-typescript",
+  "dep:portable-pty",
   "dep:posthog-rs",
   "dep:rmcp",
   "dep:agentero-mcp",
@@ -97,6 +98,8 @@ schemars = { version = "1", optional = true }
 uuid = { version = "1", features = ["v4", "serde"] }
 dirs = { workspace = true }
 which = "7"
+# Real PTY for the embedded sidebar terminal (Unix pty + Windows ConPTY).
+portable-pty = { version = "0.9", optional = true }
 semver = "1"
 rusqlite = { version = "0.32", features = ["bundled", "backup"] }
 keyring = { version = "4.2", optional = true }
