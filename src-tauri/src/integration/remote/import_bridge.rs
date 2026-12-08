@@ -6,20 +6,20 @@ use crate::core::error::AppError;
 use crate::core::fs::{VaultFs, WriteOpts};
 use crate::features::paper::catalog::papers;
 use crate::features::paper::import::remote_ops::RemoteImportOps;
-use crate::features::paper::import::{
-    doi_slug, map_zotero_item_to_record, normalize_parent_dir, preflight_identifier_batch,
-    resolve_metadata, slug_from_stem, title_from_stem, translator_import_items, ImportLocalPdfArgs,
-    ImportLocalPdfResult, LocalPdfImportEntry, LookupImportArgs, LookupImportBatchArgs,
-    LookupImportBatchResult, LookupImportResult, NoteShellMode, PaperImportArgs, PaperImportResult,
-    PreparationPlan, SkillBatchMode, DEFAULT_TRANSLATOR_BASE_URL,
-};
 #[cfg(test)]
 use crate::features::paper::import::{
     ensure_paper_assets, extract_arxiv_id, AssetDownloadResult, PaperDownloadAssetsArgs,
 };
+use crate::features::paper::import::{
+    map_zotero_item_to_record, normalize_parent_dir, preflight_identifier_batch, resolve_metadata,
+    translator_import_items, ImportLocalPdfArgs, ImportLocalPdfResult, LocalPdfImportEntry,
+    LookupImportArgs, LookupImportBatchArgs, LookupImportBatchResult, LookupImportResult,
+    NoteShellMode, PaperImportArgs, PaperImportResult, PreparationPlan, SkillBatchMode,
+    DEFAULT_TRANSLATOR_BASE_URL,
+};
 use async_trait::async_trait;
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::Arc;
 use walkdir::WalkDir;
 
@@ -222,22 +222,8 @@ pub async fn import_local_pdfs_remote(
     note_mode: NoteShellMode,
 ) -> Result<ImportLocalPdfResult, AppError> {
     let parent_rel = normalize_parent_dir(&args.parent_dir)?;
-    let entries: Vec<LocalPdfImportEntry> = if !args.entries.is_empty() {
-        args.entries
-    } else {
-        args.file_paths
-            .into_iter()
-            .map(|file_path| LocalPdfImportEntry {
-                file_path,
-                title: None,
-                authors: None,
-                year: None,
-                doi: None,
-                arxiv_id: None,
-                extra: None,
-            })
-            .collect()
-    };
+    let task_id = args.task_id.clone();
+    let entries = args.into_entries();
 
     let mut papers_out = Vec::new();
     let mut errors = Vec::new();
@@ -246,7 +232,7 @@ pub async fn import_local_pdfs_remote(
             session.clone(),
             &parent_rel,
             entry,
-            args.task_id.as_deref(),
+            task_id.as_deref(),
             note_mode,
         )
         .await
@@ -281,42 +267,10 @@ async fn import_one_local_pdf_remote(
     task_id: Option<&str>,
     note_mode: NoteShellMode,
 ) -> Result<LookupImportResult, AppError> {
-    let src = PathBuf::from(entry.file_path.trim());
-    if !src.is_file() {
-        return Err(AppError::message("file not found"));
-    }
-    let is_pdf = src
-        .extension()
-        .and_then(|e| e.to_str())
-        .is_some_and(|e| e.eq_ignore_ascii_case("pdf"));
-    if !is_pdf {
-        return Err(AppError::message("not a PDF file"));
-    }
+    let src = entry.pdf_path()?;
 
     let stem = src.file_stem().and_then(|s| s.to_str()).unwrap_or("paper");
-    let title = entry
-        .title
-        .as_deref()
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(|s| s.to_string())
-        .unwrap_or_else(|| title_from_stem(stem));
-    let base_id = entry
-        .arxiv_id
-        .as_deref()
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(slug_from_stem)
-        .or_else(|| {
-            entry
-                .doi
-                .as_deref()
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
-                .map(doi_slug)
-        })
-        .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| slug_from_stem(stem));
+    let (title, base_id) = entry.title_and_id(stem);
     let mut meta = papers::PaperRecord::local_pdf(base_id, title);
     meta.arxiv_id = entry
         .arxiv_id

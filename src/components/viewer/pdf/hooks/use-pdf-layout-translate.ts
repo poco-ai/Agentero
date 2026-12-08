@@ -318,6 +318,18 @@ function resetRunningTranslateItems(
 	);
 }
 
+type InitialRun = {
+	previous: LayoutTranslateItem[];
+} & (
+	| { mode: "document"; completePending: boolean }
+	| { mode: "page"; pageIndex: number }
+);
+
+type RetryRun = {
+	mode: "retry";
+	snapshot: ReadonlyMap<string, TranslatedSnapshot>;
+};
+
 type TranslatedSnapshot = {
 	translated: string;
 	sentences?: LayoutTranslateItem["sentences"];
@@ -362,6 +374,39 @@ function restoreTranslatedItems(
 			error: undefined,
 		};
 	});
+}
+
+/** A page refresh replaces only its own blocks, but status describes the whole visible job. */
+function withPageItems(
+	job: LayoutTranslateJobState,
+	page: number,
+	next: LayoutTranslateItem[],
+	running: boolean,
+): LayoutTranslateJobState {
+	const items = mergeTranslatePageItems(job.items, page, next);
+	return {
+		...job,
+		items,
+		status: running
+			? "running"
+			: hasPendingLayoutTranslateItems(items)
+				? "partial"
+				: "done",
+	};
+}
+
+function settleRetry(
+	job: LayoutTranslateJobState,
+	items: LayoutTranslateItem[],
+	failed: boolean,
+): LayoutTranslateJobState {
+	const gaps = countPendingLayoutTranslateItems(items) > 0;
+	return {
+		...job,
+		items,
+		status: gaps || (failed && job.runScope === "pending") ? "partial" : "done",
+		partialCompletionFailed: gaps,
+	};
 }
 
 /**
@@ -421,8 +466,10 @@ function createTranslatePublishCoalescer(
 ): { push: (items: LayoutTranslateItem[]) => void; cancel: () => void } {
 	let pending: LayoutTranslateItem[] | null = null;
 	let cancelScheduled: CancelScheduled | undefined;
+	let closed = false;
 	return {
 		push(items) {
+			if (closed) return;
 			pending = items;
 			if (cancelScheduled) return;
 			cancelScheduled =
@@ -434,6 +481,7 @@ function createTranslatePublishCoalescer(
 				}) ?? undefined;
 		},
 		cancel() {
+			closed = true;
 			cancelScheduled?.();
 			cancelScheduled = undefined;
 			pending = null;
@@ -837,6 +885,23 @@ export function usePdfLayoutTranslate({
 		[paperAbsPath, paperRelPath, vaultPath, prepareReflow, t],
 	);
 
+	const canShareDocument = Boolean(
+		paperAbsPath &&
+			paperRelPath &&
+			vaultPath &&
+			!vaultPath.startsWith("remote:"),
+	);
+
+	// Replacing a viewer subscription only detaches it. Explicit cancellation
+	// of the shared host job remains owned by stopLayoutTranslate.
+	const beginRun = useCallback(() => {
+		layoutTranslateRunEpochRef.current++;
+		layoutTranslateAbortRef.current?.abort();
+		const ac = new AbortController();
+		layoutTranslateAbortRef.current = ac;
+		return ac;
+	}, []);
+
 	const startSharedDocumentTranslate = useCallback(
 		(
 			force = false,
@@ -844,11 +909,8 @@ export function usePdfLayoutTranslate({
 			reanalyzeLayout = false,
 			completePending = false,
 		) => {
-			layoutTranslateRunEpochRef.current += 1;
+			const ac = beginRun();
 			progressFloorRef.current = 0;
-			layoutTranslateAbortRef.current?.abort();
-			const ac = new AbortController();
-			layoutTranslateAbortRef.current = ac;
 			setHiddenPageIndexes(new Set());
 			setPartialDialogOpen(false);
 			setSourcePreparing(true);
@@ -996,6 +1058,7 @@ export function usePdfLayoutTranslate({
 		},
 		[
 			attachSharedTranslate,
+			beginRun,
 			paperAbsPath,
 			paperRelPath,
 			layoutRawRegions,
@@ -1004,217 +1067,238 @@ export function usePdfLayoutTranslate({
 		],
 	);
 
+	// Cache policy differs by entry: a page fills its own gaps immediately,
+	// while the document paints any hit and waits for an explicit completion.
+	const prepareLocalRun = useCallback(
+		async (
+			ac: AbortController,
+			cacheKey: LayoutTranslateCacheKey,
+			seed: LayoutTranslateItem[],
+			run: InitialRun,
+		) => {
+			const sidecar = await readLayoutTranslateSidecar(paperAbsPath, cacheKey);
+			if (ac.signal.aborted) return null;
+			const prepared = await prepareReflow(seed, ac.signal);
+			if (ac.signal.aborted) return null;
+			setSourcePreparing(false);
+			// Protected formula/style sources can match in-memory translations only
+			// after preparation, including blocks not yet flushed to disk.
+			const hydration = hydrateLayoutTranslateItems(
+				reuseCompletedTranslateItems(prepared, run.previous),
+				sidecar,
+				{ requireReflowSentencePairs: true },
+			);
+			const { items, fromCache, pendingRequired } = hydration;
+			if (run.mode === "page") {
+				const needsRun = hasPendingLayoutTranslateItems(items);
+				setCacheOnly(!needsRun);
+				setLayoutTranslateJob((prev) =>
+					withPageItems(prev, run.pageIndex, items, needsRun),
+				);
+				return needsRun ? items : null;
+			}
+			setCacheOnly(fromCache);
+			const painted: LayoutTranslateJobState = {
+				...layoutTranslateJobRef.current,
+				status: !fromCache ? "running" : pendingRequired ? "partial" : "done",
+				items,
+				fromCache,
+				runScopeIds: items.map((item) => item.id),
+			};
+			layoutTranslateJobRef.current = painted;
+			setLayoutTranslateJob(painted);
+			if (!fromCache) return items;
+			if (run.completePending && pendingRequired > 0)
+				beginPendingCompletionRef.current(painted);
+			return null;
+		},
+		[paperAbsPath, prepareReflow],
+	);
+
+	/** A local run owns progress and sidecar writes until cancelled or replaced.
+	 * Retries only persist after restoring old translations for failed blocks. */
+	const runLocalTranslate = useCallback(
+		async (
+			ac: AbortController,
+			cacheKey: LayoutTranslateCacheKey,
+			seed: LayoutTranslateItem[],
+			run: InitialRun | RetryRun,
+		) => {
+			const current = () =>
+				!ac.signal.aborted && layoutTranslateAbortRef.current === ac;
+			const page = run.mode === "page" ? run.pageIndex : null;
+			const writeOptions =
+				page === null ? undefined : { preserveExisting: true };
+			const publishes = createTranslatePublishCoalescer((next) => {
+				if (!current()) return;
+				if (run.mode !== "retry")
+					persistLayoutTranslateSidecarBestEffort(
+						paperAbsPath,
+						cacheKey,
+						next,
+						writeOptions,
+					);
+				setLayoutTranslateJob((prev) => ({
+					...prev,
+					status: prev.status === "cancelled" ? "cancelled" : "running",
+					items:
+						page === null
+							? next
+							: mergeTranslatePageItems(prev.items, page, next),
+				}));
+			});
+			let attached = false;
+			try {
+				if (page !== null) {
+					attached = await attachSharedTranslate(page, false, ac);
+					if (attached || !current()) return;
+				}
+				const items =
+					run.mode !== "retry"
+						? await prepareLocalRun(ac, cacheKey, seed, run)
+						: seed;
+				if (!items || !current()) return;
+				const final = await runLayoutRegionTranslate({
+					items,
+					signal: ac.signal,
+					paperKey,
+					vaultPath,
+					onUpdate: (next) => {
+						if (current()) publishes.push(next);
+					},
+				});
+				if (!current()) return;
+				// Don't let a queued progress frame schedule a second, older write
+				// while the final sidecar is being flushed.
+				publishes.cancel();
+				const settled =
+					run.mode === "retry"
+						? restoreTranslatedItems(final, run.snapshot)
+						: final;
+				await flushLayoutTranslateSidecar(
+					paperAbsPath,
+					cacheKey,
+					settled,
+					writeOptions,
+				);
+				if (!current()) return;
+				setLayoutTranslateJob((prev) => {
+					if (page !== null) return withPageItems(prev, page, settled, false);
+					if (run.mode === "retry") return settleRetry(prev, settled, false);
+					return {
+						...prev,
+						status: hasPendingLayoutTranslateItems(settled)
+							? "partial"
+							: "done",
+						items: settled,
+						partialCompletionFailed: false,
+					};
+				});
+			} catch (error) {
+				if (!current()) return;
+				setLayoutTranslateJob((prev) => {
+					if (run.mode === "document") return { ...prev, status: "partial" };
+					const items = resetRunningTranslateItems(prev.items);
+					if (run.mode === "page") return { ...prev, status: "partial", items };
+					return settleRetry(
+						prev,
+						restoreTranslatedItems(items, run.snapshot),
+						true,
+					);
+				});
+				// Individual block failures are in-band; only infrastructure errors prompt.
+				notifyError(displayTranslateError(errorText(error)));
+			} finally {
+				publishes.cancel();
+				if (!attached && layoutTranslateAbortRef.current === ac) {
+					if (!ac.signal.aborted) setSourcePreparing(false);
+					layoutTranslateAbortRef.current = null;
+				}
+			}
+		},
+		[attachSharedTranslate, paperAbsPath, paperKey, prepareLocalRun, vaultPath],
+	);
+
+	const revealPage = useCallback((pageIndex: number) => {
+		setHiddenPageIndexes((hidden) => {
+			if (!hidden.has(pageIndex)) return hidden;
+			const next = new Set(hidden);
+			next.delete(pageIndex);
+			return next;
+		});
+	}, []);
+
 	const startLayoutTranslate = useCallback(
-		(options?: { completePending?: boolean }) => {
-			const completePending = options?.completePending ?? false;
-			if (
-				paperAbsPath &&
-				paperRelPath &&
-				vaultPath &&
-				!vaultPath.startsWith("remote:")
-			) {
+		({
+			completePending = false,
+			pageIndex,
+		}: {
+			completePending?: boolean;
+			pageIndex?: number;
+		} = {}) => {
+			if (pageIndex === undefined && canShareDocument) {
 				startSharedDocumentTranslate(false, [], false, completePending);
 				return;
 			}
 			const raw = layoutRawRegions;
 			if (!raw?.length) {
 				completePendingAfterLayoutRef.current = completePending;
-				enterWaitingLayout({ mode: "document" });
+				enterWaitingLayout(
+					pageIndex === undefined
+						? { mode: "document" }
+						: { mode: "page", pageIndex },
+				);
 				return;
 			}
 			completePendingAfterLayoutRef.current = false;
 			const regions = listTranslatableLayoutRegions(raw);
-			if (regions.length === 0) {
+			const selected =
+				pageIndex === undefined
+					? regions
+					: regions.filter((region) => region.pageIndex === pageIndex);
+			if (selected.length === 0) {
 				notifyError(t("pdf.layoutTranslate.noText"));
 				return;
 			}
-			layoutTranslateRunEpochRef.current += 1;
-			layoutTranslateAbortRef.current?.abort();
-			const ac = new AbortController();
-			layoutTranslateAbortRef.current = ac;
+			const ac = beginRun();
 			setSourcePreparing(true);
-			setHiddenPageIndexes(new Set());
-			progressFloorRef.current = 0;
 			const cacheKey = currentLayoutTranslateCacheKey();
-			// Raw region text differs from the prepared protected text, so the
-			// seed-time reuse misses formula/style blocks; the prepared pass below
-			// matches again by id + prepared source.
-			const previousItems = sameLayoutTranslateCacheIdentity(
-				layoutTranslateJobRef.current.cacheKey,
+			const current = layoutTranslateJobRef.current;
+			const previous = sameLayoutTranslateCacheIdentity(
+				current.cacheKey,
 				cacheKey,
 			)
-				? layoutTranslateJobRef.current.items
+				? pageIndex === undefined
+					? current.items
+					: current.items.filter((item) => item.pageIndex === pageIndex)
 				: [];
-			const pendingItems = reuseCompletedTranslateItems(
-				toLayoutTranslateItems(regions),
-				previousItems,
+			const seed = reuseCompletedTranslateItems(
+				toLayoutTranslateItems(selected),
+				previous,
 			);
-			const seedScopeIds = layoutTranslateScopeIds(pendingItems, true);
-			const seedJob = layoutTranslateJobPatch({
-				status: "running",
-				items: pendingItems,
-				scope: "document",
-				reflowPageOnly: false,
-				fromCache: false,
-				runScope: "initial",
-				runScopeIds: seedScopeIds,
-				cacheKey,
-			});
-			layoutTranslateJobRef.current = seedJob;
-			setLayoutTranslateJob(seedJob);
-			const publishes = createTranslatePublishCoalescer((next) => {
-				if (ac.signal.aborted) return;
-				persistLayoutTranslateSidecarBestEffort(paperAbsPath, cacheKey, next);
-				setLayoutTranslateJob((prev) => ({
-					...prev,
-					status: prev.status === "cancelled" ? "cancelled" : "running",
-					items: next,
-				}));
-			});
-			void (async () => {
-				const sidecar = await readLayoutTranslateSidecar(
-					paperAbsPath,
-					cacheKey,
-				);
-				if (ac.signal.aborted) return;
-				const prepared = await prepareReflow(pendingItems, ac.signal);
-				if (ac.signal.aborted) return;
-				setSourcePreparing(false);
-				// Cached text renders immediately. Filling gaps stays explicit, except
-				// for a user gesture into 译文 which queues a pending-only run below.
-				const hydration = hydrateLayoutTranslateItems(
-					reuseCompletedTranslateItems(prepared, previousItems),
-					sidecar,
-					{ requireReflowSentencePairs: true },
-				);
-				const needsRun = !hydration.fromCache;
-				setCacheOnly(!needsRun);
-				const painted = {
-					...layoutTranslateJobRef.current,
-					status: needsRun
-						? ("running" as const)
-						: hydration.pendingRequired > 0
-							? ("partial" as const)
-							: ("done" as const),
-					items: hydration.items,
-					scope: "document" as const,
+			if (pageIndex === undefined) {
+				setHiddenPageIndexes(new Set());
+				progressFloorRef.current = 0;
+				const job = layoutTranslateJobPatch({
+					status: "running",
+					items: seed,
+					scope: "document",
 					reflowPageOnly: false,
-					fromCache: hydration.fromCache,
-					runScope: "initial" as const,
-					// Include cached blocks in document-wide progress.
-					runScopeIds: hydration.items.map((item) => item.id),
+					runScopeIds: layoutTranslateScopeIds(seed, true),
 					cacheKey,
-					partialCompletionFailed: false,
-				};
-				layoutTranslateJobRef.current = painted;
-				setLayoutTranslateJob(painted);
-				if (!needsRun) {
-					if (
-						completePending &&
-						hydration.pendingRequired > 0 &&
-						!ac.signal.aborted
-					) {
-						beginPendingCompletionRef.current(painted);
-					}
-					return;
-				}
-				const finalItems = await runLayoutRegionTranslate({
-					items: hydration.items,
-					signal: ac.signal,
-					paperKey,
-					vaultPath,
-					onUpdate: (next) => {
-						if (ac.signal.aborted) return;
-						publishes.push(next);
-					},
 				});
-				// Cancellation/replacement owns the visible state now. A late result
-				// must not restore hidden overlays or overwrite a newer sidecar write.
-				if (ac.signal.aborted || layoutTranslateAbortRef.current !== ac) return;
-				await flushLayoutTranslateSidecar(paperAbsPath, cacheKey, finalItems);
-				setLayoutTranslateJob((prev) => ({
-					...prev,
-					status: hasPendingLayoutTranslateItems(finalItems)
-						? "partial"
-						: "done",
-					items: finalItems,
-					partialCompletionFailed: false,
-				}));
-			})()
-				.catch((error) => {
-					if (ac.signal.aborted) return;
-					setLayoutTranslateJob((prev) => ({
-						...prev,
-						status: "partial",
-					}));
-					// Sidecar / preparation failures keep their own prompt.
-					notifyError(displayTranslateError(errorText(error)));
-				})
-				.finally(() => {
-					publishes.cancel();
-					if (layoutTranslateAbortRef.current === ac) {
-						if (!ac.signal.aborted) setSourcePreparing(false);
-						layoutTranslateAbortRef.current = null;
-					}
+				layoutTranslateJobRef.current = job;
+				setLayoutTranslateJob(job);
+				void runLocalTranslate(ac, cacheKey, seed, {
+					mode: "document",
+					previous,
+					completePending,
 				});
-		},
-		[
-			layoutRawRegions,
-			paperAbsPath,
-			paperKey,
-			vaultPath,
-			enterWaitingLayout,
-			prepareReflow,
-			startSharedDocumentTranslate,
-			paperRelPath,
-			t,
-		],
-	);
-	/** Cache-miss fallback from the translation pane's hydrate effect. */
-	const startLayoutTranslateRef = useRef(startLayoutTranslate);
-	startLayoutTranslateRef.current = startLayoutTranslate;
+				return;
+			}
 
-	const startPageLayoutTranslate = useCallback(
-		(pageIndex: number) => {
-			const raw = layoutRawRegions;
-			if (!raw?.length) {
-				enterWaitingLayout({ mode: "page", pageIndex });
-				return;
-			}
-			const regions = listTranslatableLayoutRegions(raw).filter(
-				(region) => region.pageIndex === pageIndex,
-			);
-			if (regions.length === 0) {
-				notifyError(t("pdf.layoutTranslate.noText"));
-				return;
-			}
-			layoutTranslateRunEpochRef.current += 1;
-			layoutTranslateAbortRef.current?.abort();
-			const ac = new AbortController();
-			layoutTranslateAbortRef.current = ac;
-			setSourcePreparing(true);
-			setHiddenPageIndexes((hidden) => {
-				if (!hidden.has(pageIndex)) return hidden;
-				const next = new Set(hidden);
-				next.delete(pageIndex);
-				return next;
-			});
-			const cacheKey = currentLayoutTranslateCacheKey();
-			const previousItems = sameLayoutTranslateCacheIdentity(
-				layoutTranslateJobRef.current.cacheKey,
-				cacheKey,
-			)
-				? layoutTranslateJobRef.current.items.filter(
-						(item) => item.pageIndex === pageIndex,
-					)
-				: [];
-			const pendingItems = reuseCompletedTranslateItems(
-				toLayoutTranslateItems(regions),
-				previousItems,
-			);
-			// A page run keeps measuring the whole visible job, as before, but
-			// stays marked as page-scoped unless a document run already owns the
-			// job. The toolbar must not treat this subset as the document.
+			revealPage(pageIndex);
+			// A subset must not turn the toolbar into a document visibility toggle.
 			setLayoutTranslateJob((prev) => ({
 				...prev,
 				status: "running",
@@ -1226,190 +1310,66 @@ export function usePdfLayoutTranslate({
 				items: mergeTranslatePageItems(
 					resetRunningTranslateItems(prev.items),
 					pageIndex,
-					pendingItems,
+					seed,
 				),
 			}));
-			const publishes = createTranslatePublishCoalescer((next) => {
-				if (ac.signal.aborted) return;
-				persistLayoutTranslateSidecarBestEffort(paperAbsPath, cacheKey, next, {
-					preserveExisting: true,
-				});
-				setLayoutTranslateJob((prev) => ({
-					...prev,
-					status: prev.status === "cancelled" ? "cancelled" : "running",
-					items: mergeTranslatePageItems(prev.items, pageIndex, next),
-				}));
+			void runLocalTranslate(ac, cacheKey, seed, {
+				mode: "page",
+				pageIndex,
+				previous,
 			});
-			void (async () => {
-				if (await attachSharedTranslate(pageIndex, false, ac)) return;
-				if (ac.signal.aborted) return;
-				const sidecar = await readLayoutTranslateSidecar(
-					paperAbsPath,
-					cacheKey,
-				);
-				if (ac.signal.aborted) return;
-				const prepared = await prepareReflow(pendingItems, ac.signal);
-				if (ac.signal.aborted) return;
-				setSourcePreparing(false);
-				// The finished document run may not have flushed the sidecar yet;
-				// reuse its prepared blocks before deciding the page needs work.
-				const pageItems = applyLayoutTranslateSidecar(
-					reuseCompletedTranslateItems(prepared, previousItems),
-					sidecar,
-					{ requireReflowSentencePairs: true },
-				);
-				const needsRun = hasPendingLayoutTranslateItems(pageItems);
-				setCacheOnly(!needsRun);
-				setLayoutTranslateJob((prev) => {
-					const merged = mergeTranslatePageItems(
-						prev.items,
-						pageIndex,
-						pageItems,
-					);
-					return {
-						...prev,
-						status: needsRun
-							? "running"
-							: hasPendingLayoutTranslateItems(merged)
-								? "partial"
-								: "done",
-						items: merged,
-					};
-				});
-				if (!needsRun) return;
-				const finalPageItems = await runLayoutRegionTranslate({
-					items: pageItems,
-					signal: ac.signal,
-					paperKey,
-					vaultPath,
-					onUpdate: (next) => {
-						if (ac.signal.aborted) return;
-						publishes.push(next);
-					},
-				});
-				// Only the current live run may publish or persist its final result.
-				if (ac.signal.aborted || layoutTranslateAbortRef.current !== ac) return;
-				await flushLayoutTranslateSidecar(
-					paperAbsPath,
-					cacheKey,
-					finalPageItems,
-					{
-						preserveExisting: true,
-					},
-				);
-				setLayoutTranslateJob((prev) => {
-					const merged = mergeTranslatePageItems(
-						prev.items,
-						pageIndex,
-						finalPageItems,
-					);
-					return {
-						...prev,
-						status: hasPendingLayoutTranslateItems(merged) ? "partial" : "done",
-						items: merged,
-					};
-				});
-			})()
-				.catch((e) => {
-					if (ac.signal.aborted) return;
-					// A block failure is shown in place at the paragraph tail;
-					// only a failure outside the translation itself still prompts.
-					setLayoutTranslateJob((prev) => ({
-						...prev,
-						status: "partial",
-						items: resetRunningTranslateItems(prev.items),
-					}));
-					notifyError(displayTranslateError(errorText(e)));
-				})
-				.finally(() => {
-					publishes.cancel();
-					if (
-						layoutTranslateAbortRef.current === ac &&
-						!sharedTranslateRef.current
-					) {
-						if (!ac.signal.aborted) setSourcePreparing(false);
-						layoutTranslateAbortRef.current = null;
-					}
-				});
 		},
 		[
-			layoutRawRegions,
-			paperAbsPath,
-			paperKey,
-			vaultPath,
+			beginRun,
+			canShareDocument,
 			enterWaitingLayout,
-			prepareReflow,
-			attachSharedTranslate,
+			layoutRawRegions,
+			revealPage,
+			runLocalTranslate,
+			startSharedDocumentTranslate,
 			t,
 		],
+	);
+	/** Cache-miss fallback from the translation pane's hydrate effect. */
+	const startLayoutTranslateRef = useRef(startLayoutTranslate);
+	startLayoutTranslateRef.current = startLayoutTranslate;
+
+	const startPageLayoutTranslate = useCallback(
+		(pageIndex: number) => startLayoutTranslate({ pageIndex }),
+		[startLayoutTranslate],
 	);
 
 	const togglePageLayoutTranslate = useCallback(
 		(pageIndex: number) => {
-			// Waiting re-click cancels the queue instead of re-queueing.
-			if (layoutTranslateJobRef.current.status === "waitingLayout") {
-				cancelWaitingLayout();
-				return;
-			}
-			if (hiddenPageIndexes.has(pageIndex)) {
-				setHiddenPageIndexes((hidden) => {
-					const next = new Set(hidden);
-					next.delete(pageIndex);
-					return next;
-				});
-				return;
-			}
-			const pageItems = layoutTranslateJobRef.current.items.filter(
-				(item) => item.pageIndex === pageIndex,
-			);
-			const pagePending =
-				pageItems.length > 0 && hasPendingLayoutTranslateItems(pageItems);
-			const runActive =
-				layoutTranslateJobRef.current.status === "running" ||
-				layoutTranslateQueued;
-			// A failed page's tag is a retry entry, not a visibility toggle: with
-			// nothing running, retranslate its missing blocks even when other
-			// blocks on the page already show a translation.
-			if (!runActive && pagePending) {
-				startPageLayoutTranslate(pageIndex);
-				return;
-			}
+			const job = layoutTranslateJobRef.current;
+			if (job.status === "waitingLayout") return cancelWaitingLayout();
+			if (hiddenPageIndexes.has(pageIndex)) return revealPage(pageIndex);
+			const items = job.items.filter((item) => item.pageIndex === pageIndex);
+			const pending = hasPendingLayoutTranslateItems(items);
+			const active = job.status === "running" || layoutTranslateQueued;
+			const shared = sharedTranslateRef.current;
+			if (!active && pending) return startPageLayoutTranslate(pageIndex);
+
+			// A page click must never interrupt the rest of a document or a
+			// shared job. Only finished pages can toggle during such a run.
+			const protectedRun =
+				(job.status === "running" && job.scope === "document") ||
+				(shared && active);
+			const translated = items.some((item) => item.translated?.trim());
+			if (protectedRun && (pending || !translated)) return;
 			if (
-				layoutTranslateJobRef.current.status === "running" &&
-				layoutTranslateJobRef.current.scope === "document"
-			) {
-				// The run owns its failed blocks; retrying one page now would abort
-				// the rest, so only a complete page toggles its visibility.
-				if (!pagePending && pageItems.some((item) => item.translated?.trim()))
-					setHiddenPageIndexes((hidden) => new Set([...hidden, pageIndex]));
-				return;
-			}
-			if (sharedTranslateRef.current) {
-				// Selecting a page never issues the document-wide cancel.
-				if (runActive) {
-					if (!pagePending && pageItems.some((item) => item.translated?.trim()))
-						setHiddenPageIndexes((hidden) => new Set([...hidden, pageIndex]));
-					return;
-				}
-				if (pageItems.some((item) => item.translated?.trim()))
-					setHiddenPageIndexes((hidden) => new Set([...hidden, pageIndex]));
-				else startPageLayoutTranslate(pageIndex);
-				return;
-			}
-			if (pageItems.some((item) => item.status === "running")) {
-				stopLayoutTranslate();
-				return;
-			}
-			const pageActive = pageItems.some((item) => item.translated?.trim());
-			if (pageActive) {
-				setHiddenPageIndexes((hidden) => new Set([...hidden, pageIndex]));
-				return;
-			}
-			startPageLayoutTranslate(pageIndex);
+				!protectedRun &&
+				!shared &&
+				items.some((item) => item.status === "running")
+			)
+				return stopLayoutTranslate();
+			if (!translated) return startPageLayoutTranslate(pageIndex);
+			setHiddenPageIndexes((hidden) => new Set([...hidden, pageIndex]));
 		},
 		[
 			hiddenPageIndexes,
 			layoutTranslateQueued,
+			revealPage,
 			startPageLayoutTranslate,
 			stopLayoutTranslate,
 			cancelWaitingLayout,
@@ -1437,148 +1397,81 @@ export function usePdfLayoutTranslate({
 				(item) => item.pageIndex === pageIndex,
 			);
 			if (pageItems.some((item) => item.status === "running")) return;
-			if (hiddenPageIndexes.has(pageIndex)) {
-				setHiddenPageIndexes((hidden) => {
-					const next = new Set(hidden);
-					next.delete(pageIndex);
-					return next;
-				});
-			}
+			revealPage(pageIndex);
 			startPageLayoutTranslate(pageIndex);
 		},
-		[hiddenPageIndexes, layoutTranslateQueued, startPageLayoutTranslate],
+		[layoutTranslateQueued, revealPage, startPageLayoutTranslate],
 	);
 
-	/**
-	 * Translate only the blocks still missing a translation. Completed blocks
-	 * keep their text and the sidecar is rewritten from the merged result, so a
-	 * partial run can never drop cached translations.
-	 */
-	const beginPendingCompletion = useCallback(
-		(job: LayoutTranslateJobState) => {
-			if (job.status === "running" || job.status === "waitingLayout") return;
-			if (layoutTranslateQueuedRef.current) return;
-			const pendingIds = new Set(
-				job.items
-					.filter((item) => !item.translated?.trim())
-					.map((item) => item.id),
-			);
-			if (pendingIds.size === 0) return;
-			// Claim the run before any await so a second gesture in this turn no-ops.
-			layoutTranslateJobRef.current = { ...job, status: "running" };
-			if (
-				paperAbsPath &&
-				paperRelPath &&
-				vaultPath &&
-				!vaultPath.startsWith("remote:")
-			) {
-				startSharedDocumentTranslate(false, [...pendingIds]);
+	/** A retry keeps old text visible. Pending completion reuses finished
+	 * blocks; full retranslation marks all blocks for a new request. */
+	const retryDocument = useCallback(
+		(job: LayoutTranslateJobState, mode: "pending" | "all") => {
+			if (mode === "all" && canShareDocument) {
+				startSharedDocumentTranslate(true);
 				return;
 			}
-			const cacheKey = job.cacheKey ?? currentLayoutTranslateCacheKey();
-			const snapshot = snapshotTranslatedItems(job.items);
-			layoutTranslateRunEpochRef.current += 1;
-			layoutTranslateAbortRef.current?.abort();
-			const ac = new AbortController();
-			layoutTranslateAbortRef.current = ac;
+			if (job.status === "running" || job.status === "waitingLayout") return;
+			if (mode === "pending" && layoutTranslateQueuedRef.current) return;
+			const scopeIds = layoutTranslateScopeIds(job.items, mode === "pending");
+			if (!scopeIds.length) return;
+			if (canShareDocument) {
+				// Claim the run synchronously so repeated gestures cannot queue it twice.
+				layoutTranslateJobRef.current = { ...job, status: "running" };
+				startSharedDocumentTranslate(false, scopeIds);
+				return;
+			}
+			const ac = beginRun();
 			progressFloorRef.current = 0;
 			setPartialDialogOpen(false);
 			setHiddenPageIndexes(new Set());
 			setSourcePreparing(false);
 			setCacheOnly(false);
-			const scopeIds = [...pendingIds];
-			const seed = job.items.map((item) =>
-				pendingIds.has(item.id)
-					? { ...item, status: "running" as const, error: undefined }
-					: item,
+			const cacheKey = job.cacheKey ?? currentLayoutTranslateCacheKey();
+			const seed = job.items.map(
+				(item): LayoutTranslateItem =>
+					mode === "pending" && item.translated?.trim()
+						? item
+						: {
+								...item,
+								status: mode === "all" ? "pending" : "running",
+								error: undefined,
+							},
 			);
-			const runningJob = {
+			const running: LayoutTranslateJobState = {
 				...job,
-				status: "running" as const,
+				status: "running",
 				items: seed,
 				cacheKey,
-				scope: "document" as const,
-				runScope: "pending" as const,
+				scope: mode === "pending" ? "document" : job.scope,
+				runScope: mode,
 				reflowPageOnly: false,
 				runScopeIds: scopeIds,
 				partialCompletionFailed: false,
 			};
-			layoutTranslateJobRef.current = runningJob;
-			setLayoutTranslateJob(runningJob);
-			const publishes = createTranslatePublishCoalescer((next) => {
-				if (ac.signal.aborted) return;
-				setLayoutTranslateJob((prev) => ({
-					...prev,
-					status: prev.status === "cancelled" ? "cancelled" : "running",
-					items: next,
-				}));
+			layoutTranslateJobRef.current = running;
+			setLayoutTranslateJob(running);
+			void runLocalTranslate(ac, cacheKey, seed, {
+				mode: "retry",
+				snapshot: snapshotTranslatedItems(job.items),
 			});
-			void (async () => {
-				const finalItems = await runLayoutRegionTranslate({
-					items: seed.map((item) => ({ ...item })),
-					signal: ac.signal,
-					paperKey,
-					vaultPath,
-					onUpdate: (next) => {
-						if (ac.signal.aborted) return;
-						publishes.push(next);
-					},
-				});
-				if (ac.signal.aborted || layoutTranslateAbortRef.current !== ac) return;
-				const settled = restoreTranslatedItems(finalItems, snapshot);
-				await flushLayoutTranslateSidecar(paperAbsPath, cacheKey, settled);
-				const pending = settled.filter((item) => !item.translated?.trim());
-				setLayoutTranslateJob((prev) => ({
-					...prev,
-					status: pending.length > 0 ? "partial" : "done",
-					items: settled,
-					cacheKey,
-					runScope: "pending",
-					runScopeIds: scopeIds,
-					// Failure keeps the button visible but must not auto-open again.
-					partialCompletionFailed: pending.length > 0,
-				}));
-			})()
-				.catch((error) => {
-					if (ac.signal.aborted) return;
-					// The remaining gaps stay on the partial entry; this prompt is
-					// for the sidecar / preparation failure itself.
-					notifyError(displayTranslateError(errorText(error)));
-					setLayoutTranslateJob((prev) => {
-						const settled = restoreTranslatedItems(
-							resetRunningTranslateItems(prev.items),
-							snapshot,
-						);
-						const pending = settled.filter((item) => !item.translated?.trim());
-						return {
-							...prev,
-							status: "partial",
-							items: settled,
-							partialCompletionFailed: pending.length > 0,
-						};
-					});
-				})
-				.finally(() => {
-					publishes.cancel();
-					if (layoutTranslateAbortRef.current === ac) {
-						if (!ac.signal.aborted) setSourcePreparing(false);
-						layoutTranslateAbortRef.current = null;
-					}
-				});
 		},
 		[
-			paperAbsPath,
-			paperKey,
-			vaultPath,
-			paperRelPath,
+			beginRun,
+			canShareDocument,
+			runLocalTranslate,
 			startSharedDocumentTranslate,
 		],
 	);
-	beginPendingCompletionRef.current = beginPendingCompletion;
+	beginPendingCompletionRef.current = (job) => retryDocument(job, "pending");
 
 	const completeMissingLayoutTranslate = useCallback(() => {
-		beginPendingCompletion(layoutTranslateJobRef.current);
-	}, [beginPendingCompletion]);
+		retryDocument(layoutTranslateJobRef.current, "pending");
+	}, [retryDocument]);
+
+	const retranslateAllLayoutTranslate = useCallback(() => {
+		retryDocument(layoutTranslateJobRef.current, "all");
+	}, [retryDocument]);
 
 	/**
 	 * Reading-view entry. A running, queued, or layout-wait job is left alone.
@@ -1600,132 +1493,10 @@ export function usePdfLayoutTranslate({
 		[startLayoutTranslate],
 	);
 
-	/**
-	 * Re-request the whole document after an explicit confirmation. Every
-	 * successful block is replaced; a failed block falls back to its pre-run
-	 * translation so one bad pass cannot empty the cache.
-	 */
-	const retranslateAllLayoutTranslate = useCallback(() => {
-		if (
-			paperAbsPath &&
-			paperRelPath &&
-			vaultPath &&
-			!vaultPath.startsWith("remote:")
-		) {
-			startSharedDocumentTranslate(true);
-			return;
-		}
-		const job = layoutTranslateJobRef.current;
-		if (job.status === "running" || job.status === "waitingLayout") return;
-		if (job.items.length === 0) return;
-		const cacheKey = job.cacheKey ?? currentLayoutTranslateCacheKey();
-		const snapshot = snapshotTranslatedItems(job.items);
-		layoutTranslateRunEpochRef.current += 1;
-		layoutTranslateAbortRef.current?.abort();
-		const ac = new AbortController();
-		layoutTranslateAbortRef.current = ac;
-		progressFloorRef.current = 0;
-		setPartialDialogOpen(false);
-		setHiddenPageIndexes(new Set());
-		setSourcePreparing(false);
-		setCacheOnly(false);
-		const scopeIds = job.items.map((item) => item.id);
-		// Keep the old text painted while the new pass streams; status alone
-		// tells the runner that every block still needs a request.
-		const seed = job.items.map((item) => ({
-			...item,
-			status: "pending" as const,
-			error: undefined,
-		}));
-		setLayoutTranslateJob({
-			...job,
-			status: "running",
-			items: seed,
-			cacheKey,
-			runScope: "all",
-			reflowPageOnly: false,
-			runScopeIds: scopeIds,
-			partialCompletionFailed: false,
-		});
-		const publishes = createTranslatePublishCoalescer((next) => {
-			if (ac.signal.aborted) return;
-			setLayoutTranslateJob((prev) => ({
-				...prev,
-				status: prev.status === "cancelled" ? "cancelled" : "running",
-				items: next,
-			}));
-		});
-		void (async () => {
-			const finalItems = await runLayoutRegionTranslate({
-				items: seed.map((item) => ({ ...item })),
-				signal: ac.signal,
-				paperKey,
-				vaultPath,
-				onUpdate: (next) => {
-					if (ac.signal.aborted) return;
-					publishes.push(next);
-				},
-			});
-			if (ac.signal.aborted || layoutTranslateAbortRef.current !== ac) return;
-			const settled = restoreTranslatedItems(finalItems, snapshot);
-			await flushLayoutTranslateSidecar(paperAbsPath, cacheKey, settled);
-			const pending = settled.filter((item) => !item.translated?.trim());
-			setLayoutTranslateJob((prev) => ({
-				...prev,
-				status: pending.length > 0 ? "partial" : "done",
-				items: settled,
-				cacheKey,
-				runScope: "all",
-				runScopeIds: scopeIds,
-				partialCompletionFailed: pending.length > 0,
-			}));
-		})()
-			.catch((error) => {
-				if (ac.signal.aborted) return;
-				// Failed blocks fall back to their pre-run translation; only the
-				// sidecar / preparation failure itself prompts.
-				notifyError(displayTranslateError(errorText(error)));
-				setLayoutTranslateJob((prev) => {
-					const settled = restoreTranslatedItems(
-						resetRunningTranslateItems(prev.items),
-						snapshot,
-					);
-					const pending = settled.filter((item) => !item.translated?.trim());
-					return {
-						...prev,
-						status: pending.length > 0 ? "partial" : "done",
-						items: settled,
-						partialCompletionFailed: pending.length > 0,
-					};
-				});
-			})
-			.finally(() => {
-				publishes.cancel();
-				if (layoutTranslateAbortRef.current === ac) {
-					if (!ac.signal.aborted) setSourcePreparing(false);
-					layoutTranslateAbortRef.current = null;
-				}
-			});
-	}, [
-		paperAbsPath,
-		paperKey,
-		vaultPath,
-		paperRelPath,
-		startSharedDocumentTranslate,
-	]);
-
 	const reparseAndTranslateLayout = useCallback(() => {
-		if (
-			paperAbsPath &&
-			paperRelPath &&
-			vaultPath &&
-			!vaultPath.startsWith("remote:")
-		) {
-			startSharedDocumentTranslate(false, [], true);
-			return;
-		}
-		notifyError(t("pdf.layoutTranslate.needLayout"));
-	}, [paperAbsPath, paperRelPath, startSharedDocumentTranslate, t, vaultPath]);
+		if (canShareDocument) startSharedDocumentTranslate(false, [], true);
+		else notifyError(t("pdf.layoutTranslate.needLayout"));
+	}, [canShareDocument, startSharedDocumentTranslate, t]);
 
 	/**
 	 * The main button owns original/translated switching. Pending gaps never

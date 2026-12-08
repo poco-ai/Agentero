@@ -10,7 +10,7 @@ use crate::features::import::preparation::{
     plan_after_assets, plan_after_merged_pdf, PreparationPlan,
 };
 use crate::features::import::{
-    allocate_paper_path, ensure_paper_assets_with_progress, normalize_parent_dir,
+    create_paper_folder, ensure_paper_assets_with_progress, normalize_parent_dir,
     write_paper_shell_opts, AssetDownloadResult, AssetProgressContext, NoteShellMode,
     OpenReviewPdfIssue,
 };
@@ -187,17 +187,12 @@ pub async fn paper_commit(
         DedupePolicy::None => {}
     }
 
-    let unique_local_id =
-        meta.paper_type == papers::PaperKind::Pdf && meta.doi.is_none() && meta.arxiv_id.is_none();
-    let (folder_id, path_rel, paper_dir) =
-        allocate_paper_path(vault, &parent_rel, &meta.id, unique_local_id);
-    meta.id = folder_id;
+    let (path_rel, paper_dir) = create_paper_folder(vault, &parent_rel, &mut meta)?;
     if opts.fresh_timestamps {
         let now = crate::time::now_rfc3339_millis();
         meta.added_at = now.clone();
         meta.updated_at = now;
     }
-    fs::create_dir_all(&paper_dir)?;
 
     // Copy → shell → catalog must succeed as a unit. The folder was just
     // created by us; if any step fails, roll it back so a half-written paper
