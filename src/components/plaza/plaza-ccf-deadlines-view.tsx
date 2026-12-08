@@ -6,7 +6,7 @@
  * the CCF rank, the submission deadline and the official site link.
  */
 
-import { ExternalLink, Loader2 } from "lucide-react";
+import { ExternalLink, Loader2, Search } from "lucide-react";
 import {
 	type ReactNode,
 	useCallback,
@@ -17,6 +17,7 @@ import {
 } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import {
 	Select,
 	SelectContent,
@@ -80,6 +81,7 @@ export function PlazaCcfDeadlinesView({ className }: { className?: string }) {
 	const [busy, setBusy] = useState(true);
 	const [error, setError] = useState(false);
 	const [rankFilter, setRankFilter] = useState<CcfRank[]>([]);
+	const [searchQuery, setSearchQuery] = useState("");
 	/** Selected CCF sub-area code; null shows every category. */
 	const [category, setCategory] = useState<string | null>(null);
 	const loadedRef = useRef(false);
@@ -106,10 +108,13 @@ export function PlazaCcfDeadlinesView({ className }: { className?: string }) {
 
 	const categories = useMemo(() => ccfCategoriesOf(items), [items]);
 
+	const normalizedQuery = searchQuery.trim().toLowerCase();
+
 	const visible = items.filter(
 		(item) =>
 			(rankFilter.length === 0 || rankFilter.includes(item.rank)) &&
-			(category === null || item.sub === category),
+			(category === null || item.sub === category) &&
+			item.title.toLowerCase().includes(normalizedQuery),
 	);
 
 	const toggleRank = (rank: CcfRank) =>
@@ -135,6 +140,20 @@ export function PlazaCcfDeadlinesView({ className }: { className?: string }) {
 						onToggle={toggleRank}
 						onClear={() => setRankFilter([])}
 					/>
+					<div className="relative w-22 max-w-full shrink-0">
+						<Search
+							aria-hidden="true"
+							className="pointer-events-none absolute top-1/2 left-2 size-3.5 -translate-y-1/2 text-muted-foreground"
+						/>
+						<Input
+							type="search"
+							value={searchQuery}
+							onChange={(event) => setSearchQuery(event.target.value)}
+							placeholder={t("plaza.ccfDeadlines.searchPlaceholder")}
+							aria-label={t("plaza.ccfDeadlines.searchLabel")}
+							className="h-7 w-full border-border/40 bg-foreground/5 pl-7 pr-2 shadow-none focus:border-ring focus:ring-2 focus:ring-ring/10 dark:bg-foreground/2"
+						/>
+					</div>
 					{categories.length > 0 ? (
 						<Select
 							value={category ?? CATEGORY_ALL}

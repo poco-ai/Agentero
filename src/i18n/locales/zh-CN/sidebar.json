@@ -430,6 +430,8 @@
 		},
 		"ccfDeadlines": {
 			"label": "CCF 截稿",
+			"searchPlaceholder": "搜索…",
+			"searchLabel": "搜索会议",
 			"rankAll": "全部",
 			"filterLabel": "按 CCF 评级筛选",
 			"categoryLabel": "按 CCF 分类筛选",

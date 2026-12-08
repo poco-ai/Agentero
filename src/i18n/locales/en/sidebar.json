@@ -448,6 +448,8 @@
 		},
 		"ccfDeadlines": {
 			"label": "CCF Deadlines",
+			"searchPlaceholder": "Search…",
+			"searchLabel": "Search conferences",
 			"rankAll": "All",
 			"filterLabel": "Filter by CCF rank",
 			"categoryLabel": "Filter by CCF category",
