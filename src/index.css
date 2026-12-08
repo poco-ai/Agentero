@@ -1371,7 +1371,13 @@
 	background: transparent;
 }
 
-/* Firefox: restore thumb color while scrolling or hovering. */
+/* scrollbar-color inherits. Keep hover/scroll changes at the scroller's
+ * boundary, even for a long transcript or note. Zero specificity lets a
+ * nested scroller keep its own colors. */
+:where(.agentero-scroll, .agentero-scroll-both, .cm-scroller) > * {
+	scrollbar-color: auto;
+}
+
 .agentero-scroll.scrolling,
 .agentero-scroll-both.scrolling,
 .agentero-scroll:hover,

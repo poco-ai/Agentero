@@ -294,27 +294,29 @@ export const AgentPanel = memo(function AgentPanel({
 		return () => window.removeEventListener("resize", handleResize);
 	}, [clampComposerHeight, compactThresholdPx, fixedComposerHeight, workspace]);
 
-	const onComposerResizePointerDown = useCallback(
-		(event: ReactPointerEvent<HTMLButtonElement>) => {
-			if (event.button !== 0) return;
-			event.preventDefault();
-			const startY = event.clientY;
-			const startHeight = composerHeightPx;
-
-			const handlePointerMove = (moveEvent: PointerEvent) => {
-				const deltaY = startY - moveEvent.clientY;
-				setComposerHeightPx(clampComposerHeight(startHeight + deltaY));
-			};
-			const handlePointerUp = () => {
-				window.removeEventListener("pointermove", handlePointerMove);
-				window.removeEventListener("pointerup", handlePointerUp);
-			};
-
-			window.addEventListener("pointermove", handlePointerMove);
-			window.addEventListener("pointerup", handlePointerUp, { once: true });
-		},
-		[clampComposerHeight, composerHeightPx],
-	);
+	// Capture belongs to the button and ends on pointerup, cancellation or unmount.
+	const composerResizeOrigin = useRef(0);
+	function onComposerResizePointerDown(
+		event: ReactPointerEvent<HTMLButtonElement>,
+	) {
+		if (event.button !== 0 || !event.isPrimary) return;
+		event.preventDefault();
+		event.currentTarget.setPointerCapture(event.pointerId);
+		composerResizeOrigin.current = composerHeightPx + event.clientY;
+	}
+	function onComposerResizePointerMove(
+		event: ReactPointerEvent<HTMLButtonElement>,
+	) {
+		if (
+			!event.isPrimary ||
+			!(event.buttons & 1) ||
+			!event.currentTarget.hasPointerCapture(event.pointerId)
+		)
+			return;
+		setComposerHeightPx(
+			clampComposerHeight(composerResizeOrigin.current - event.clientY),
+		);
+	}
 	const onComposerResizeKeyDown = useCallback(
 		(event: ReactKeyboardEvent<HTMLButtonElement>) => {
 			const smallStep = event.shiftKey ? 32 : 16;
@@ -913,6 +915,7 @@ export const AgentPanel = memo(function AgentPanel({
 										title={t("composer.resizeHandle")}
 										className="group relative h-2 shrink-0 cursor-row-resize touch-none bg-muted/10 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
 										onPointerDown={onComposerResizePointerDown}
+										onPointerMove={onComposerResizePointerMove}
 										onKeyDown={onComposerResizeKeyDown}
 									>
 										<div className="-translate-x-1/2 -translate-y-1/2 absolute top-1/2 left-1/2 h-px w-12 rounded-full bg-border transition-colors group-hover:bg-foreground/35 group-active:bg-foreground/45" />
