@@ -65,10 +65,7 @@ mod acp_live {
         assert!(ids.contains(&"cursor-agent"));
         assert!(ids.contains(&"hermes"));
         assert!(!ids.contains(&"antigravity"));
-        assert_eq!(
-            ids.contains(&"antigravity-acp"),
-            !cfg!(all(target_os = "macos", target_arch = "x86_64"))
-        );
+        assert!(ids.contains(&"antigravity-acp"));
         assert!(ids.contains(&"qodercli"));
         assert!(ids.contains(&"qoder-cn"));
         assert!(ids.contains(&"grok-build"));
