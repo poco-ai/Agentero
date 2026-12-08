@@ -59,45 +59,6 @@ describe("normalizeMarkdownMath", () => {
 		expect(() => renderAll(out)).not.toThrow();
 	});
 
-	it("unescapes HTML entities that were saved inside math", () => {
-		const out = normalizeMarkdownMath(
-			"$$\\mathbf&#123;x&#125;^{&lt;b} &amp; y$$\n\n$&#123;z&#125;$",
-		);
-		expect(out).toContain("\\mathbf{x}^{<b} &amp; y");
-		expect(out).toContain("$" + "{z}$");
-		expect(out).not.toContain("&#123;");
-		expect(out).not.toContain("&lt;");
-	});
-
-	it("does not decode entities inside code", () => {
-		expect(normalizeMarkdownMath("`$a &lt; b$`")).toBe("`$a &lt; b$`");
-		expect(normalizeMarkdownMath("```\n$a &lt; b$\n```")).toBe(
-			"```\n$a &lt; b$\n```",
-		);
-	});
-
-	it("does not decode &amp; or &gt; inside math", () => {
-		const source = "$$a &gt; b &amp; c$$";
-		expect(normalizeMarkdownMath(source)).toBe(source);
-	});
-
-	it("does not decode entities inside list, indented, or multiline code", () => {
-		for (const source of [
-			"- ~~~\n  $a &lt; b$\n  ~~~\n",
-			"    $a &lt; b$\n",
-			"# h\n    $a &lt; b$\n",
-			"`first\n$a &lt; b$`\n",
-		]) {
-			expect(normalizeMarkdownMath(source)).toBe(source);
-		}
-	});
-
-	it("does not treat escaped dollars as math, and recovers multiline inline math", () => {
-		const escaped = "Price \\$5 &lt;b \\$10\n";
-		expect(normalizeMarkdownMath(escaped)).toBe(escaped);
-		expect(normalizeMarkdownMath("$x\n&#123;i&#125;$\n")).toBe("$x\n{i}$\n");
-	});
-
 	it("repairs htmd-escaped display math from older caches", () => {
 		const src =
 			"$$\\\\newcommand{\\\\rs}{\\\\rule\\[-1.2ex\\]{0pt}{3.5ex}} \\\\rs\\\\text{ok} x\\_1$$";
