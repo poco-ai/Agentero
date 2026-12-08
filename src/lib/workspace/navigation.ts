@@ -1,4 +1,3 @@
-import { markdownEditorFor } from "@/lib/workspace/viewer/markdown-editor-registry";
 /**
  * Tab open/close, paper+NOTES pairing, and library / file-tree selection.
  */
@@ -66,6 +65,7 @@ import {
 	skillMarkdownPath,
 } from "@/lib/vault/agent-tree";
 import {
+	currentVaultSession,
 	getVaultPath,
 	refreshTree,
 	setTreeSelectedPath,
@@ -77,6 +77,7 @@ import {
 	dockHandle,
 } from "@/lib/workspace/dock-registry";
 import { vaultLoadGeneration } from "@/lib/workspace/identity";
+import { needsSave, prepareLeave } from "@/lib/workspace/prepare-leave";
 import {
 	getActiveTabId,
 	getTabs,
@@ -131,7 +132,7 @@ import {
 	tabNotesEligible,
 	tabTitleForPath,
 } from "./tabs";
-import { flushTextEditorFor } from "./text-editor-flush";
+
 import { type CenterViewMode, preferredModeForPath } from "./viewer";
 
 /**
@@ -446,31 +447,65 @@ export async function refreshOpenPaperPdf(paperDir: string): Promise<void> {
 	await probe;
 }
 
+const noteReplacements = new Map<string, symbol>();
+
+type OpenTabOptions = {
+	preferMode?: CenterViewMode;
+	inactive?: boolean;
+	/** Place relative to an existing panel (file-tree drop / NOTES). */
+	placement?: OpenPlacement;
+	/** Skip default paper→NOTES companion open. */
+	skipDefaultNotes?: boolean;
+	/** Open the NOTES companion even when autoOpenPaperNotes is off. */
+	forceNotes?: boolean;
+	/**
+	 * Replace this notes panel in place instead of adding another tab.
+	 * Used when the reading layout already shows a notes column and the
+	 * user opens another note.
+	 */
+	replaceNotesPaneId?: string | null;
+};
+
 /**
  * Open a document panel. If already open → activate it (and companion NOTES).
  * Otherwise insert a placeholder, place in dockview (stack into the paper
  * column when one exists), load resources, and open NOTES into the notes
  * column (or create a right split for the first paper).
  */
-export function openTab(
-	path: string,
-	opts?: {
-		preferMode?: CenterViewMode;
-		inactive?: boolean;
-		/** Place relative to an existing panel (file-tree drop / NOTES). */
-		placement?: OpenPlacement;
-		/** Skip default paper→NOTES companion open. */
-		skipDefaultNotes?: boolean;
-		/** Open the NOTES companion even when autoOpenPaperNotes is off. */
-		forceNotes?: boolean;
-		/**
-		 * Replace this notes panel in place instead of adding another tab.
-		 * Used when the reading layout already shows a notes column and the
-		 * user opens another note.
-		 */
-		replaceNotesPaneId?: string | null;
-	},
-): void {
+export function openTab(path: string, opts?: OpenTabOptions): void {
+	const id = !opts?.inactive && opts?.replaceNotesPaneId;
+	if (id) {
+		noteReplacements.delete(id);
+		const from = getTabs().find((tab) => tab.id === id);
+		if (
+			from &&
+			!findCanonicalTab(getTabs(), path) &&
+			dockHandle()?.canActivatePanel(id) &&
+			needsSave([id])
+		) {
+			const session = currentVaultSession();
+			const ticket = Symbol();
+			noteReplacements.set(id, ticket);
+			void prepareLeave({ reason: "replace-view", viewIds: [id] }).then(
+				(saved) => {
+					if (noteReplacements.get(id) !== ticket) return;
+					noteReplacements.delete(id);
+					if (
+						saved &&
+						session.isActive() &&
+						getTabs().some((tab) => tab.id === id && tab.path === from.path)
+					) {
+						openPreparedTab(path, opts);
+					}
+				},
+			);
+			return;
+		}
+	}
+	openPreparedTab(path, opts);
+}
+
+function openPreparedTab(path: string, opts?: OpenTabOptions): void {
 	const existing = findCanonicalTab(getTabs(), path);
 	if (existing) {
 		if (opts?.inactive) return;
@@ -687,6 +722,8 @@ function openNotesForPaper(
 	}
 }
 
+const closingTabs = new Set<string>();
+
 /**
  * Close a tab; focus stays with dockview; full Library when emptied.
  * Closing a paper body (PDF/HTML) also closes its NOTES companion;
@@ -695,20 +732,44 @@ function openNotesForPaper(
 export function closeTab(id: string, opts: { remember?: boolean } = {}): void {
 	// Library is resident — never closable (its close affordance is hidden).
 	const target = getTabs().find((t) => t.id === id);
-	if (target && isLibraryVirtualPath(target.path)) return;
+	if (!target || isLibraryVirtualPath(target.path)) return;
 	// Resolve pair before setState so Strict Mode double-invoke is stable.
 	const idsToClose = readingPairCloseIds(getTabs(), id);
-	const pending = idsToClose
-		.map(markdownEditorFor)
-		.filter((handle) => handle?.hasPendingSource());
-	if (pending.length) {
-		void Promise.all(pending.map((handle) => handle?.flushSource())).then(
-			(saved) => {
-				if (saved.every(Boolean)) closeTab(id, opts);
-			},
-		);
+	if (closingTabs.has(id)) return;
+	if (!needsSave(idsToClose)) {
+		commitCloseTab(target, idsToClose, opts);
 		return;
 	}
+	const session = currentVaultSession();
+	const sources = getTabs().filter((tab) => idsToClose.includes(tab.id));
+	closingTabs.add(id);
+	void prepareLeave({ reason: "close-view", viewIds: idsToClose }).then(
+		(saved) => {
+			closingTabs.delete(id);
+			if (!saved || !session.isActive()) return;
+			const tabs = getTabs();
+			const pair = readingPairCloseIds(tabs, id);
+			if (
+				pair.length !== idsToClose.length ||
+				!sources.every(
+					(source) =>
+						pair.includes(source.id) &&
+						tabs.some(
+							(tab) => tab.id === source.id && tab.path === source.path,
+						),
+				)
+			)
+				return;
+			commitCloseTab(target, idsToClose, opts);
+		},
+	);
+}
+
+function commitCloseTab(
+	target: DocTab,
+	idsToClose: string[],
+	opts: { remember?: boolean },
+): void {
 	const active = getActiveTabId();
 	if (active && idsToClose.includes(active)) {
 		notePaperFocus(null);
@@ -734,7 +795,7 @@ export function closeTab(id: string, opts: { remember?: boolean } = {}): void {
 	detachClosedPanels(before, removedIds);
 	for (const closeId of idsToClose) cancelPdfNavigationForTab(closeId);
 	removeTabAnnotations(idsToClose);
-	if (target && isZenVirtualPath(target.path)) closeZenWorkspace();
+	if (isZenVirtualPath(target.path)) closeZenWorkspace();
 }
 
 /**
@@ -1046,26 +1107,14 @@ export function openTabNotes(tabId: string): void {
 export function switchPaperNote(fromPanelId: string, notePath: string): void {
 	const from = getTabs().find((t) => t.id === fromPanelId) ?? null;
 	if (!from) return;
-	if (normalizeTabPath(from.path) === normalizeTabPath(notePath)) return;
-	const open = findCanonicalTab(getTabs(), notePath);
-	if (open) {
-		dockHandle()?.activatePanel(open.id);
+	if (normalizeTabPath(from.path) === normalizeTabPath(notePath)) {
+		noteReplacements.delete(fromPanelId);
 		return;
 	}
-	const replace = () =>
-		openTab(notePath, {
-			preferMode: preferredModeForPath(notePath),
-			replaceNotesPaneId: fromPanelId,
-		});
-	// The outgoing note must not lose its raw-source draft to the remount.
-	const editor = markdownEditorFor(fromPanelId);
-	if (editor?.hasPendingSource()) {
-		void editor.flushSource().then((saved) => {
-			if (saved) replace();
-		});
-		return;
-	}
-	replace();
+	openTab(notePath, {
+		preferMode: preferredModeForPath(notePath),
+		replaceNotesPaneId: fromPanelId,
+	});
 }
 
 /**
@@ -1449,15 +1498,15 @@ function swapWritingSource(panel: DocTab, target: string, root: string): void {
 			vaultState.tree,
 			vaultState.paperFolders,
 		);
-		if (
-			writingSourceSwaps.get(panel.id) !== token ||
-			vaultLoadGeneration() !== generation ||
-			vaultStore.getState().vaultPath !== vaultState.vaultPath
-		) {
+		const stillCurrent = () =>
+			writingSourceSwaps.get(panel.id) === token &&
+			vaultLoadGeneration() === generation &&
+			getVaultPath() === vaultState.vaultPath &&
+			getTabs().find((tab) => tab.id === panel.id && tab.path === panel.path);
+		if (!stillCurrent()) {
+			revokeTabMediaSources(res);
 			return;
 		}
-		const current = getTabs().find((tab) => tab.id === panel.id);
-		if (!current || current.path !== panel.path) return;
 		if (res.error) {
 			notifyError(
 				res.error === "cannotPreview"
@@ -1468,13 +1517,15 @@ function swapWritingSource(panel: DocTab, target: string, root: string): void {
 		}
 		// The outgoing editor must not lose its debounced autosave to the
 		// remount below. A refused save (disk conflict) keeps the panel as-is.
-		const markdown = markdownEditorFor(panel.id);
-		if (markdown?.hasPendingSource() && !(await markdown.flushSource())) {
+		const saved = await prepareLeave({
+			reason: "replace-view",
+			viewIds: [panel.id],
+		});
+		const latest = saved && stillCurrent();
+		if (!latest) {
+			revokeTabMediaSources(res);
 			return;
 		}
-		if (!(await flushTextEditorFor(panel.path))) return;
-		const latest = getTabs().find((tab) => tab.id === panel.id);
-		if (!latest || latest.path !== panel.path) return;
 		// The outgoing source pane may currently show a project asset (image /
 		// material PDF) holding a viewer source lease; replace releases it.
 		revokeTabMediaSources(latest);

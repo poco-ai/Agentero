@@ -1,25 +1,23 @@
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { useEffect } from "react";
-import { accountSurfaceEnabled } from "@/features/account/visibility";
+
 import { logger } from "@/lib/core/logger";
 import { isMobileApp, isTauri } from "@/lib/core/tauri";
-import { flushMarkdownSources } from "@/lib/workspace/viewer/markdown-editor-registry";
+import { prepareLeave } from "@/lib/workspace/prepare-leave";
 
-export function useFlushMarkdownOnClose() {
+export function useSaveOnWindowClose() {
 	useEffect(() => {
 		if (!isTauri() || isMobileApp()) return;
+		let closing = false;
 		const listener = getCurrentWindow().onCloseRequested(async (event) => {
+			if (closing) return event.preventDefault();
+			closing = true;
 			try {
-				if (await flushMarkdownSources()) {
-					if (!accountSurfaceEnabled) return;
-					const { flushCloudCheckouts } = await import(
-						"@/lib/writing/cloud/session"
-					);
-					if (await flushCloudCheckouts()) return;
-				}
-			} catch {
-				// Keep the document open when the save could not finish.
+				if (await prepareLeave({ reason: "close-window" })) return;
+			} catch (error) {
+				logger.warn("Window save failed", { error: String(error) });
 			}
+			closing = false;
 			event.preventDefault();
 		});
 		void listener.catch((error) =>

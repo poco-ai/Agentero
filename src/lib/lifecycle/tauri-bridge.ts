@@ -1,59 +1,57 @@
-import type { UnlistenFn } from "@tauri-apps/api/event";
 import { events } from "@/lib/core/bindings";
-import type { TypedEventBinding } from "@/lib/core/tauri-events";
+import { logger } from "@/lib/core/logger";
+import {
+	type TypedEventBinding,
+	toSafeDisposer,
+} from "@/lib/core/tauri-events";
 import { emit } from "@/lib/lifecycle/bus";
 import type {
 	FactLifecycleEvent,
 	LifecycleEventMap,
 } from "@/lib/lifecycle/events";
+import { createDisposableScope } from "@/lib/lifecycle/scope";
 
-/**
- * Forward one typed wire event into the frontend lifecycle bus. `LifecycleEventMap`
- * mirrors the wire payload for every bridged event, so incompatible payload changes
- * (wire fields removed or retyped) fail the build instead of silently crossing a
- * cast; additive wire-only changes still pass.
- */
-function forward<E extends FactLifecycleEvent>(
-	wire: TypedEventBinding<LifecycleEventMap[E]>,
-	event: E,
-): Promise<UnlistenFn> {
-	return wire.listen((e) => {
-		void emit(event, e.payload);
-	});
+function connect() {
+	const scope = createDisposableScope();
+	function forward<E extends FactLifecycleEvent>(
+		wire: TypedEventBinding<LifecycleEventMap[E]>,
+		event: E,
+	) {
+		const pending = wire.listen(({ payload }) => {
+			if (scope.isActive()) void emit(event, payload);
+		});
+		void pending.catch((error) =>
+			logger.warn("Lifecycle subscription failed", {
+				event,
+				error: String(error),
+			}),
+		);
+		scope.onDispose(toSafeDisposer(pending));
+	}
+	forward(events.windowClosed, "window:closed");
+	forward(events.paperImported, "paper:imported");
+	forward(events.paperAssetsReady, "paper:assets-ready");
+	forward(events.paperRenamed, "paper:renamed");
+	forward(events.jobCompleted, "job:completed");
+	forward(events.jobFailed, "job:failed");
+	forward(events.agentRegistryChanged, "agent:registry-changed");
+	return scope;
 }
 
-function wireSubscriptions(): Array<Promise<UnlistenFn>> {
-	return [
-		forward(events.windowClosed, "window:closed"),
-		forward(events.paperImported, "paper:imported"),
-		forward(events.paperAssetsReady, "paper:assets-ready"),
-		forward(events.paperRenamed, "paper:renamed"),
-		forward(events.jobCompleted, "job:completed"),
-		forward(events.jobFailed, "job:failed"),
-		forward(events.agentRegistryChanged, "agent:registry-changed"),
-	];
-}
-
-let bridgePromise: Promise<Array<() => void>> | null = null;
+let bridge: ReturnType<typeof connect> | undefined;
 let consumers = 0;
 
-/** Forwards Tauri wire lifecycle events into the frontend bus. Idempotent;
- *  the returned disposer waits for pending `listen` calls before unlistening. */
+/** A failed or late listen must not prevent the other listeners from detaching. */
 export function initLifecycleBridge(): () => void {
-	consumers += 1;
-	if (!bridgePromise) {
-		bridgePromise = Promise.all(wireSubscriptions());
-	}
-	const pending = bridgePromise;
+	bridge ??= connect();
+	consumers++;
 	let disposed = false;
 	return () => {
 		if (disposed) return;
 		disposed = true;
-		consumers -= 1;
-		void pending.then((unlistens) => {
-			if (consumers > 0 || bridgePromise !== pending) return;
-			bridgePromise = null;
-			for (const unlisten of unlistens) unlisten();
-		});
+		if (--consumers === 0) {
+			bridge?.dispose();
+			bridge = undefined;
+		}
 	};
 }

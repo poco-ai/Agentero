@@ -41,6 +41,7 @@ import {
 	snapUiScale,
 } from "@/lib/settings/defaults";
 import { normalizeFontFamilyValue } from "@/lib/settings/fonts";
+import { HOST_SETTINGS } from "@/lib/settings/host-defaults";
 import { normalizeShortcutOverrides } from "@/lib/settings/shortcut-bindings";
 import {
 	type AlphaXivSettings,
@@ -876,7 +877,7 @@ function normalizeTranslateSettings(
 		typeof raw.autoTranslateImportConcurrency === "number" &&
 		Number.isInteger(raw.autoTranslateImportConcurrency) &&
 		raw.autoTranslateImportConcurrency >= 1 &&
-		raw.autoTranslateImportConcurrency <= 5
+		raw.autoTranslateImportConcurrency <= HOST_SETTINGS.maxImportConcurrency
 	) {
 		base.autoTranslateImportConcurrency = raw.autoTranslateImportConcurrency;
 	}
@@ -888,7 +889,10 @@ function normalizeTranslateSettings(
 
 /** Cap a template and drop placeholders other than the three known ones. */
 function normalizeTranslateTemplate(value: string): string {
-	return stripUnknownTranslatePlaceholders(value).slice(0, 8000);
+	return stripUnknownTranslatePlaceholders(value).slice(
+		0,
+		HOST_SETTINGS.maxTemplateChars,
+	);
 }
 
 function normalizeTranslateProviderConfigs(

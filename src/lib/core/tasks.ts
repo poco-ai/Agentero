@@ -23,7 +23,6 @@ import {
 } from "@/lib/core/background-tasks";
 import {
 	commands,
-	events,
 	type JobKind,
 	type JobLane,
 	type JobOfferPayload,
@@ -45,10 +44,16 @@ import {
 	stopJobProgressListener,
 	stopJobTaskProjection,
 } from "@/lib/core/job-center";
+import {
+	jobSnapshot,
+	subscribeJobs,
+	waitForTerminal,
+} from "@/lib/core/job-store";
 import { logger } from "@/lib/core/logger";
-import { listenEventSafe } from "@/lib/core/tauri-events";
+
 import { enqueueLatexBuild, type LatexBuildOptions } from "@/lib/tex/host";
 
+export { isTerminalJobState } from "@/lib/core/job-store";
 export type { JobKind, JobSnapshot, JobState };
 
 export type LocalActivityInput = {
@@ -302,43 +307,6 @@ export async function enqueueTask(spec: TaskSpec): Promise<JobSnapshot> {
 	);
 }
 
-export function isTerminalJobState(state: JobState): boolean {
-	return (
-		state === "succeeded" ||
-		state === "failed" ||
-		state === "cancelled" ||
-		state === "skipped"
-	);
-}
-
-/**
- * Resolve with the job's terminal snapshot: enqueue + this settles like the
- * legacy runner did, so awaiting callers get one terminal result.
- */
-function terminalSnapshot(job: JobSnapshot): Promise<JobSnapshot> {
-	if (isTerminalJobState(job.state)) return Promise.resolve(job);
-	return new Promise<JobSnapshot>((resolve) => {
-		let off: (() => void) | null = null;
-		const settle = (snapshot: JobSnapshot | null | undefined): void => {
-			if (!snapshot || !isTerminalJobState(snapshot.state)) return;
-			off?.();
-			off = null;
-			resolve(snapshot);
-		};
-		off = listenEventSafe(events.jobChanged, ({ job: next }) => {
-			if (next.id === job.id) settle(next);
-		});
-		// The job can settle between the enqueue response and this subscription
-		// (a deduped job, or a fast Host runner): re-read it once so the waiter
-		// cannot hang forever.
-		void callApiResult(() => commands.jobList({}), {
-			fallback: "job list failed",
-		})
-			.then((jobs) => settle(jobs?.find((item) => item.id === job.id)))
-			.catch(() => undefined);
-	});
-}
-
 /**
  * Enqueue, then settle like the legacy runner did: resolves on success/skip,
  * throws {@link BackgroundTaskCancelledError} on cancel and the job's error on
@@ -358,7 +326,7 @@ export class JobFailedError extends Error {
 
 /** Settle an already-enqueued job (for callers that need the job id first). */
 export async function awaitTaskSettled(job: JobSnapshot): Promise<JobSnapshot> {
-	const terminal = await terminalSnapshot(job);
+	const terminal = await waitForTerminal(job);
 	if (terminal.state === "cancelled") throw new BackgroundTaskCancelledError();
 	if (terminal.state === "failed") {
 		throw new JobFailedError(terminal);
@@ -437,14 +405,17 @@ function runTaskExecutor(
 ): Promise<void> {
 	const controller = new AbortController();
 	activeExecutors.add(controller);
-	const dispose = listenEventSafe(events.jobChanged, ({ job }) => {
+	const checkAbort = (job: JobSnapshot) => {
 		if (
 			job.id === offer.jobId &&
 			(job.state === "cancelled" || job.state === "failed")
 		) {
 			controller.abort();
 		}
-	});
+	};
+	const dispose = subscribeJobs(checkAbort);
+	const current = jobSnapshot(offer.jobId);
+	if (current) checkAbort(current);
 	return executor({
 		jobId: offer.jobId,
 		kind: offer.kind,

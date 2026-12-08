@@ -10,7 +10,7 @@ use super::ZOTERO_INTERNAL_TAG_PREFIX;
 use crate::core::error::AppError;
 use crate::features::paper::catalog::papers;
 use crate::features::paper::import::{
-    allocate_paper_path, map_zotero_item_to_record, normalize_parent_dir, write_paper_shell,
+    create_paper_folder, map_zotero_item_to_record, normalize_parent_dir, write_paper_shell,
     NoteShellMode,
 };
 use rusqlite::{params, Connection};
@@ -497,8 +497,7 @@ async fn migrate_one(
     note_mode: NoteShellMode,
 ) -> Result<(MigrateOutcome, bool), AppError> {
     let mut meta = map_zotero_item_to_record(&item.json)?; // errors when the item has no title
-    let id = meta.id.clone();
-    if id.is_empty() {
+    if meta.id.is_empty() {
         return Err(AppError::message("mapped item has empty id"));
     }
 
@@ -617,12 +616,7 @@ async fn migrate_one(
         return Ok((MigrateOutcome::Skipped, duplicate));
     }
 
-    let unique_local_id =
-        meta.paper_type == papers::PaperKind::Pdf && meta.doi.is_none() && meta.arxiv_id.is_none();
-    let (folder_id, path_rel, paper_dir) =
-        allocate_paper_path(vault, &base_parent, &id, unique_local_id);
-    meta.id = folder_id;
-    fs::create_dir_all(&paper_dir)?;
+    let (path_rel, paper_dir) = create_paper_folder(vault, &base_parent, &mut meta)?;
     write_paper_shell(&paper_dir, vault, &meta, note_mode).await?;
     if !blocks.is_empty() {
         append_markdown_blocks(&paper_dir.join("NOTES.md"), &blocks);

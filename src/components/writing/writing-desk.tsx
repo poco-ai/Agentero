@@ -164,6 +164,7 @@ export function WritingDesk() {
 
 function ProjectEditor({ path }: { path: string }) {
 	const { t } = useTranslation("sidebar");
+	const [diskReload, setDiskReload] = useState(0);
 	const [seed, setSeed] = useState<string | null>(null);
 	const [failed, setFailed] = useState(false);
 	const reloadToken = useStore(writingFileReloadStore, (state) =>
@@ -203,7 +204,11 @@ function ProjectEditor({ path }: { path: string }) {
 			key={`${path}:${reloadToken}`}
 			seed={seed}
 			path={path}
-			reloadKey={0}
+			reloadKey={diskReload}
+			onReload={(content) => {
+				setSeed(content);
+				setDiskReload((n) => n + 1);
+			}}
 			active
 			texLiveOwner="writing"
 			onPersist={persistTextFile}

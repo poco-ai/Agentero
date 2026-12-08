@@ -114,3 +114,15 @@ export function createPathRemapper(
 		return path;
 	};
 }
+
+/** Job events carry both the original vault spelling and the Host's canonical path. */
+export function matchesVault(
+	vault: string | null,
+	...paths: (string | null | undefined)[]
+): boolean {
+	if (!vault) return false;
+	const key = normalizePath(displayPath(vault));
+	return paths.some(
+		(path) => !!path && normalizePath(displayPath(path)) === key,
+	);
+}

@@ -82,8 +82,8 @@ import { openInTerminal, revealInFileManager } from "@/lib/vault/reveal";
 import { isFreshWindow } from "@/lib/vault/session";
 import type { TreeCreateKind } from "@/lib/vault/store";
 import {
-	bumpTreeGeneration,
 	clearCutPaths,
+	currentVaultSession,
 	getVaultPath,
 	refreshRecentVaults,
 	refreshTree,
@@ -91,7 +91,6 @@ import {
 	setCutPaths,
 	setRenameDraft,
 	setTree,
-	setTreeLoading,
 	setTreeSelectedPath,
 	setVaultBusy,
 	setVaultPath,
@@ -109,6 +108,7 @@ import {
 	openPath,
 } from "@/lib/workspace/actions";
 import { dockHandle } from "@/lib/workspace/dock-registry";
+import { prepareLeave } from "@/lib/workspace/prepare-leave";
 import {
 	clearClosedTabs,
 	clearWorkspace,
@@ -131,34 +131,71 @@ function resetOpenTabs(): void {
 	for (const panelId of panelIds) dock?.removePanel(panelId);
 }
 
+// Preparation can overlap, but only the newest request can start committing.
+// Once disconnect begins the old remote may be gone, so finish that commit
+// before considering another one. A rejected commit never poisons the queue.
+let latestSwitch = 0;
+let switchQueue = Promise.resolve();
+
 export async function activateVault(path: string): Promise<void> {
-	// Do not vaultHold here. The main window holds from `vault:opened` and
-	// releases that scope once; a second hold would be dropped by that single
-	// release while the window still had the vault open. Popout windows hold
-	// after this returns.
-	// Tear down previous remote session so work catalogs are flushed.
-	const prev = getVaultPath();
-	if (prev && isRemoteVaultHandle(prev) && prev !== path) {
-		const prevId = remoteSessionIdFromHandle(prev);
-		if (prevId) {
-			await remoteDisconnect(prevId);
-		}
-		clearRemoteSessionMeta();
-	}
-	bumpTreeGeneration();
-	setTree([]);
-	setTreeLoading(true);
-	// Flush pending debounced layouts (tree expansion, sidebar dock, dockview)
-	// onto the vault we are leaving before the store swaps.
-	if (prev && prev !== path) {
-		flushPendingLayouts();
-		const live = dockHandle()?.snapshotLayout?.();
-		if (live) saveWorkspaceLayout(currentWindowLabel(), prev, live);
-	}
+	await switchVault(path, ++latestSwitch);
+}
+
+async function switchVault(path: string, ticket: number): Promise<boolean> {
+	const isCurrent = () => ticket === latestSwitch;
+	if (!isCurrent()) return false;
+	const current = getVaultPath();
+	if (current && current.replace(/[\\/]+$/, "") === path.replace(/[\\/]+$/, ""))
+		return true;
 	await preloadWorkspaceLayout(path, {
 		label: currentWindowLabel(),
 		fresh: isFreshWindow(),
+		isCurrent,
 	});
+	const commit = switchQueue.then(async () => {
+		if (!isCurrent()) return false;
+		const prev = getVaultPath();
+		if (!prev) {
+			commitVault(path);
+			return true;
+		}
+		return prepareLeave({ reason: "switch-vault" }, async () => {
+			if (!isCurrent()) return false;
+			flushPendingLayouts();
+			const live = dockHandle()?.snapshotLayout?.();
+			if (live) saveWorkspaceLayout(currentWindowLabel(), prev, live);
+			const prevId = remoteSessionIdFromHandle(prev);
+			if (prevId) {
+				// Once remote publication starts there is no safe way to edit
+				// against the outgoing connection. Restore input even on failure.
+				const root =
+					typeof document === "undefined"
+						? null
+						: document.getElementById("root");
+				const inert = root?.inert ?? false;
+				if (root) root.inert = true;
+				try {
+					await remoteDisconnect(prevId);
+					clearRemoteSessionMeta();
+				} finally {
+					if (root) root.inert = inert;
+				}
+			}
+			commitVault(path);
+			return true;
+		});
+	});
+	switchQueue = commit.then(
+		() => {},
+		() => {},
+	);
+	if (!(await commit)) return false;
+	if (!isRemoteVaultHandle(path)) await rebuildWikiAndNotify(path);
+	return isCurrent();
+}
+
+function commitVault(path: string): void {
+	// The main window holds from vault:opened, popouts after activation.
 	saveVaultPath(path);
 	setVaultPath(path);
 	void import("@/lib/activity").then(({ track }) => {
@@ -178,47 +215,48 @@ export async function activateVault(path: string): Promise<void> {
 	clearVisualDrafts();
 	clearSelections();
 	refreshRecentVaults();
-	// Wiki rebuild needs local fs watcher semantics; remote is best-effort.
-	if (!isRemoteVaultHandle(path)) {
-		await rebuildWikiAndNotify(path);
-	}
 }
 
-export async function openVault(): Promise<void> {
+async function requestVaultOpen(
+	open: (ticket: number) => Promise<void>,
+): Promise<void> {
+	if (!isTauri()) {
+		notifyError(i18n.t("app:errors.openVaultDesktopOnly"));
+		return;
+	}
+	const ticket = ++latestSwitch;
+	setVaultBusy(true);
 	try {
-		if (!isTauri()) {
-			notifyError(i18n.t("app:errors.openVaultDesktopOnly"));
-			return;
-		}
-		setVaultBusy(true);
-		const path = await pickVaultDirectory();
-		if (!path) return;
-		await activateVault(path);
-	} catch (e) {
-		notifyError(errorText(e));
+		await open(ticket);
+	} catch (error) {
+		if (ticket === latestSwitch) notifyError(errorText(error));
 	} finally {
-		setVaultBusy(false);
+		if (ticket === latestSwitch) setVaultBusy(false);
 	}
 }
 
-export async function openRemoteVault(args: {
+export function openVault(): Promise<void> {
+	return requestVaultOpen(async (ticket) => {
+		const path = await pickVaultDirectory();
+		if (path) await switchVault(path, ticket);
+	});
+}
+
+export function openRemoteVault(args: {
 	host: string;
 	user?: string;
 	remotePath: string;
 }): Promise<void> {
-	try {
-		if (!isTauri()) {
-			notifyError(i18n.t("app:errors.openVaultDesktopOnly"));
-			return;
-		}
-		setVaultBusy(true);
+	return requestVaultOpen(async (ticket) => {
 		const info = await remoteConnect(args);
 		try {
-			await activateVault(info.vaultHandle);
-		} catch (error) {
-			await remoteDisconnect(info.sessionId);
-			throw error;
+			await switchVault(info.vaultHandle, ticket);
+		} finally {
+			// A superseded candidate never became this window's connection.
+			if (getVaultPath() !== info.vaultHandle)
+				await remoteDisconnect(info.sessionId);
 		}
+		if (getVaultPath() !== info.vaultHandle) return;
 		saveRemoteSessionMeta(info);
 		rememberRecentRemoteVault({
 			kind: "remote",
@@ -227,38 +265,26 @@ export async function openRemoteVault(args: {
 			remotePath: args.remotePath,
 			label: info.displayName,
 		});
-	} catch (e) {
-		notifyError(
-			e instanceof Error ? e.message : i18n.t("app:vault.remoteConnectFailed"),
-		);
-	} finally {
-		setVaultBusy(false);
-	}
+	});
 }
 
 export async function openRecentVault(path: string): Promise<void> {
 	await openLocalVaultPath(path, { missingAsRecentError: true });
 }
 
-/**
- * Open a local directory as the active Vault (picker, recent, deep link, CLI).
- * Host validates deep-link paths before emit; still re-check existence here.
- */
+/** Open a local directory (recent, deep link, CLI). */
 export async function openLocalVaultPath(
 	path: string,
 	opts?: { missingAsRecentError?: boolean },
 ): Promise<void> {
 	const trimmed = path?.trim();
 	if (!trimmed) return;
-	try {
-		if (!isTauri()) {
-			notifyError(i18n.t("app:errors.openVaultDesktopOnly"));
-			return;
-		}
-		setVaultBusy(true);
+	return requestVaultOpen(async (ticket) => {
 		await ensureLocalFsScope(trimmed);
 		const { exists } = await import("@tauri-apps/plugin-fs");
-		if (!(await exists(trimmed))) {
+		const found = await exists(trimmed);
+		if (ticket !== latestSwitch) return;
+		if (!found) {
 			if (opts?.missingAsRecentError) {
 				removeRecentVault(trimmed);
 				refreshRecentVaults();
@@ -268,18 +294,8 @@ export async function openLocalVaultPath(
 			}
 			return;
 		}
-		// Skip no-op switch to the already-active vault (normalize trailing slash).
-		const current = (getVaultPath() ?? "").replace(/[\\/]+$/, "");
-		const next = trimmed.replace(/[\\/]+$/, "");
-		if (current && current === next) {
-			return;
-		}
-		await activateVault(trimmed);
-	} catch (e) {
-		notifyError(errorText(e));
-	} finally {
-		setVaultBusy(false);
-	}
+		await switchVault(trimmed, ticket);
+	});
 }
 
 export function removeRecent(path: string): void {
@@ -299,18 +315,19 @@ export async function newWindow(): Promise<void> {
 	}
 }
 
-/** Full refresh: tree, wiki index, library rows. */
+/** Manual refresh and structural mutations share the same ordered reads. */
+async function refreshVaultContents(path: string) {
+	const session = currentVaultSession();
+	if (path !== session.vaultPath) return;
+	await refreshTree(path);
+	if (!session.isActive()) return;
+	if (!isRemoteVaultHandle(path)) await rebuildWikiAndNotify(path);
+	if (session.isActive()) await refreshLibrary();
+}
+
 export function refreshAll(): void {
-	const vaultPath = getVaultPath();
-	if (!vaultPath) return;
-	void (async () => {
-		await refreshTree(vaultPath);
-		// Wiki rebuild needs local fs semantics; a remote handle always fails.
-		if (!isRemoteVaultHandle(vaultPath)) {
-			await rebuildWikiAndNotify(vaultPath);
-		}
-		await refreshLibrary();
-	})();
+	const path = getVaultPath();
+	if (path) void refreshVaultContents(path);
 }
 
 /**
@@ -547,11 +564,7 @@ export async function trashPathsAndNotify(absPaths: string[]): Promise<void> {
 		) {
 			setTreeSelectedPath(null);
 		}
-		await refreshTree(vaultPath);
-		if (!isRemoteVaultHandle(vaultPath)) {
-			await rebuildWikiAndNotify(vaultPath);
-		}
-		await refreshLibrary();
+		await refreshVaultContents(vaultPath);
 	} catch (e) {
 		notifyError(
 			e instanceof Error ? e.message : i18n.t("sidebar:fileTree.deleteFailed"),
@@ -576,12 +589,7 @@ export async function handleTrashChanged(): Promise<void> {
 	const vaultPath = getVaultPath();
 	if (!vaultPath) return;
 	setTreeSelectedPath(null);
-	await refreshTree(vaultPath);
-	// Wiki rebuild needs local fs semantics; a remote handle always fails.
-	if (!isRemoteVaultHandle(vaultPath)) {
-		await rebuildWikiAndNotify(vaultPath);
-	}
-	await refreshLibrary();
+	await refreshVaultContents(vaultPath);
 }
 
 /** Empty recycle bin from the trash node context menu (confirm + purge). */
@@ -607,7 +615,34 @@ export async function emptyTrash(): Promise<void> {
 	}
 }
 
-/** Core move loop reused by the dialog and by drag-and-drop. */
+/** Keep watcher suppression and workspace updates paired with each host move. */
+async function moveItem(
+	vault: string,
+	from: string,
+	fromRel: string,
+	toRel: string,
+	paperParent?: string,
+): Promise<MovedPathPair> {
+	const pending = [from, joinVaultPath(vault, toRel)];
+	trackInternalRenamePaths(pending, Number.POSITIVE_INFINITY);
+	try {
+		const dirty = dirtyVaultPaths(vault);
+		const { newRel, linkUpdate } =
+			paperParent !== undefined
+				? await movePaperFolder(vault, fromRel, paperParent, dirty)
+				: {
+						newRel: toRel,
+						linkUpdate: await moveVaultPath(vault, fromRel, toRel, dirty),
+					};
+		const to = joinVaultPath(vault, newRel);
+		syncMovedPaths(vault, from, to, fromRel, newRel, linkUpdate);
+		return { from, to };
+	} finally {
+		trackInternalRenamePaths(pending, Date.now() + 2000);
+	}
+}
+
+/** Library and sidebar dialogs move paper folders only. */
 export async function movePathsTo(
 	rawPaths: string[],
 	destParentRel: string,
@@ -634,27 +669,11 @@ export async function movePathsTo(
 			if (normalizeVaultRel(expectedToRel) === normalizeVaultRel(rel)) {
 				continue;
 			}
-			const pendingEventPaths = [path, joinVaultPath(vaultPath, expectedToRel)];
-			trackInternalRenamePaths(pendingEventPaths, Number.POSITIVE_INFINITY);
 			try {
-				const result = await movePaperFolder(
-					vaultPath,
-					rel,
-					destParentRel,
-					dirtyVaultPaths(vaultPath),
+				moved.push(
+					await moveItem(vaultPath, path, rel, expectedToRel, destParentRel),
 				);
-				const toAbs = joinVaultPath(vaultPath, result.newRel);
-				syncMovedPaths(
-					vaultPath,
-					path,
-					toAbs,
-					rel,
-					result.newRel,
-					result.linkUpdate,
-				);
-				moved.push({ from: path, to: toAbs });
 			} catch {
-				trackInternalRenamePaths(pendingEventPaths, Date.now() + 2000);
 				failed++;
 			}
 		}
@@ -736,7 +755,7 @@ export function resolvePasteDestination(
 	vaultPath: string,
 	tree: FileNode[],
 	targetPath: string | null | undefined,
-): { abs: string; rel: string; isPaperLeaf: boolean } | null {
+): PasteDestination | null {
 	if (
 		!targetPath ||
 		isLibraryVirtualPath(targetPath) ||
@@ -754,37 +773,12 @@ export function resolvePasteDestination(
 	const isPaperLeaf =
 		node?.kind === "directory" && isPaperDirectory(node.path, node.children);
 
-	// Paper folders are minimal catalog units: never paste inside them.
-	if (isPaperLeaf) {
-		const parentAbs = dirnameOf(norm);
-		if (!parentAbs || pathKey(parentAbs) === rootKey) {
-			return { abs: vaultPath, rel: "", isPaperLeaf: true };
-		}
-		return {
-			abs: parentAbs,
-			rel: vaultRelativePath(vaultPath, parentAbs) || "",
-			isPaperLeaf: true,
-		};
-	}
-
-	if (node?.kind === "directory") {
-		return {
-			abs: norm,
-			rel: vaultRelativePath(vaultPath, norm) || "",
-			isPaperLeaf: false,
-		};
-	}
-
-	// File → use parent directory.
-	const parentAbs = dirnameOf(norm);
-	if (!parentAbs || pathKey(parentAbs) === rootKey) {
-		return { abs: vaultPath, rel: "", isPaperLeaf: false };
-	}
-	return {
-		abs: parentAbs,
-		rel: vaultRelativePath(vaultPath, parentAbs) || "",
-		isPaperLeaf: false,
-	};
+	// Both files and paper leaves target their parent folder.
+	const abs =
+		node?.kind === "directory" && !isPaperLeaf ? norm : dirnameOf(norm);
+	if (!abs || pathKey(abs) === rootKey)
+		return { abs: vaultPath, rel: "", isPaperLeaf };
+	return { abs, rel: vaultRelativePath(vaultPath, abs) || "", isPaperLeaf };
 }
 
 type PasteDestination = {
@@ -853,160 +847,97 @@ async function movePathsToDestination(
 		if (pathKey(toAbs) === srcKey) {
 			continue;
 		}
-		const pendingEventPaths = [normSrc, toAbs];
-		trackInternalRenamePaths(pendingEventPaths, Number.POSITIVE_INFINITY);
-
 		try {
-			if (destUnderPapers && isUnderPapers(srcRel)) {
-				const result = await movePaperFolder(
-					vaultPath,
-					srcRel,
-					destRel || "papers",
-					dirtyVaultPaths(vaultPath),
-				);
-				syncMovedPaths(
-					vaultPath,
-					normSrc,
-					toAbs,
-					srcRel,
-					result.newRel,
-					result.linkUpdate,
-				);
-			} else {
-				const result = await moveVaultPath(
-					vaultPath,
-					srcRel,
-					toRel,
-					dirtyVaultPaths(vaultPath),
-				);
-				syncMovedPaths(vaultPath, normSrc, toAbs, srcRel, toRel, result);
-			}
+			const paperParent =
+				destUnderPapers && isUnderPapers(srcRel) ? destRel : undefined;
+			moved.push(
+				await moveItem(vaultPath, normSrc, srcRel, toRel, paperParent),
+			);
 		} catch {
-			trackInternalRenamePaths(pendingEventPaths, Date.now() + 2000);
 			failed.push(srcAbs);
-			continue;
 		}
-		moved.push({ from: normSrc, to: toAbs });
 	}
 
 	return { failed, blocked, moved };
 }
 
-/** Paste previously cut paths into the given target (folder, file, or vault root). */
-export async function pasteCutPaths(
-	targetPath: string | null | undefined,
-): Promise<MovedPathPair[]> {
-	const vaultPath = getVaultPath();
-	if (!vaultPath) {
-		notifyError(i18n.t("sidebar:fileTree.needsVault"));
-		return [];
-	}
-	if (!isTauri()) {
-		notifyError(i18n.t("sidebar:fileTree.pasteDesktopOnly"));
-		return [];
-	}
-	if (isRemoteVaultHandle(vaultPath)) {
-		notifyWarning(i18n.t("sidebar:fileTree.remoteCutPasteDisabled"));
-		return [];
-	}
-
-	const { cutPaths } = vaultStore.getState();
-	if (cutPaths.length === 0) return [];
-
-	const { tree } = vaultStore.getState();
-	const dest = resolvePasteDestination(vaultPath, tree, targetPath);
-	if (!dest) {
-		notifyError(i18n.t("sidebar:fileTree.pasteNeedsSelection"));
-		return [];
-	}
-
-	setVaultBusy(true);
-	let moved: MovedPathPair[] = [];
-
-	try {
-		const {
-			failed,
-			blocked,
-			moved: applied,
-		} = await movePathsToDestination(vaultPath, cutPaths, dest);
-		moved = applied;
-		// Clear successfully moved items; keep failed/blocked ones staged so the
-		// user sees what did not move.
-		setCutPaths([...failed, ...blocked]);
-		await refreshTree(vaultPath);
-		await refreshLibrary();
-		if (!isRemoteVaultHandle(vaultPath)) {
-			await rebuildWikiAndNotify(vaultPath);
-		}
-		if (failed.length > 0 || blocked.length > 0) {
-			notifyWarning(
-				i18n.t("sidebar:fileTree.pastedWithErrors", {
-					count: failed.length + blocked.length,
-				}),
-			);
-		}
-	} catch (e) {
-		notifyError(
-			e instanceof Error ? e.message : i18n.t("sidebar:fileTree.pasteFailed"),
-		);
-	} finally {
-		setVaultBusy(false);
-	}
-	return moved;
+export function pasteCutPaths(targetPath: string | null | undefined) {
+	return moveTreeSelection(targetPath, "paste");
 }
 
-/** Move a list of paths to the destination implied by the drop target. */
-export async function dropMovePaths(
+export function dropMovePaths(
 	rawPaths: string[],
 	targetPath: string | null | undefined,
+) {
+	return moveTreeSelection(targetPath, rawPaths);
+}
+
+async function moveTreeSelection(
+	targetPath: string | null | undefined,
+	source: "paste" | string[],
 ): Promise<MovedPathPair[]> {
+	const paste = source === "paste";
 	const vaultPath = getVaultPath();
 	if (!vaultPath) {
 		notifyError(i18n.t("sidebar:fileTree.needsVault"));
 		return [];
 	}
 	if (!isTauri()) {
-		notifyError(i18n.t("sidebar:fileTree.moveDesktopOnly"));
+		notifyError(
+			i18n.t(
+				paste
+					? "sidebar:fileTree.pasteDesktopOnly"
+					: "sidebar:fileTree.moveDesktopOnly",
+			),
+		);
 		return [];
 	}
 	if (isRemoteVaultHandle(vaultPath)) {
 		notifyWarning(i18n.t("sidebar:fileTree.remoteCutPasteDisabled"));
 		return [];
 	}
-
-	const { tree } = vaultStore.getState();
+	const { tree, cutPaths } = vaultStore.getState();
+	if (paste && !cutPaths.length) return [];
 	const dest = resolvePasteDestination(vaultPath, tree, targetPath);
 	if (!dest) {
 		notifyError(i18n.t("sidebar:fileTree.pasteNeedsSelection"));
 		return [];
 	}
-
 	setVaultBusy(true);
-
+	let moved: MovedPathPair[] = [];
 	try {
-		const { failed, blocked, moved } = await movePathsToDestination(
+		const result = await movePathsToDestination(
 			vaultPath,
-			rawPaths,
+			paste ? cutPaths : source,
 			dest,
 		);
+		moved = result.moved;
+		const remaining = [...result.failed, ...result.blocked];
+		if (paste) setCutPaths(remaining);
 		await refreshTree(vaultPath);
 		await refreshLibrary();
-		if (!isRemoteVaultHandle(vaultPath)) {
-			await rebuildWikiAndNotify(vaultPath);
-		}
-		if (failed.length > 0 || blocked.length > 0) {
+		await rebuildWikiAndNotify(vaultPath);
+		if (remaining.length)
 			notifyWarning(
-				i18n.t("sidebar:fileTree.movedWithErrors", {
-					count: failed.length + blocked.length,
-				}),
+				i18n.t(
+					paste
+						? "sidebar:fileTree.pastedWithErrors"
+						: "sidebar:fileTree.movedWithErrors",
+					{ count: remaining.length },
+				),
 			);
-		}
 		return moved;
 	} catch (e) {
 		notifyError(
-			e instanceof Error ? e.message : i18n.t("sidebar:fileTree.moveFailed"),
+			e instanceof Error
+				? e.message
+				: i18n.t(
+						paste
+							? "sidebar:fileTree.pasteFailed"
+							: "sidebar:fileTree.moveFailed",
+					),
 		);
-		return [];
+		return paste ? moved : [];
 	} finally {
 		setVaultBusy(false);
 	}
@@ -1074,11 +1005,11 @@ export async function confirmRenamePath(
 		: [path, toAbs];
 	trackInternalRenamePaths(pendingEventPaths, Number.POSITIVE_INFINITY);
 	setVaultBusy(true);
-	let createdFolder = false;
+	let rollbackFolder: string | null = null;
 	try {
 		if (folderAbs && !(await vaultPathExists(folderAbs))) {
 			await createVaultDirectory(folderAbs);
-			createdFolder = true;
+			rollbackFolder = folderAbs;
 		}
 		const result = await moveVaultPath(
 			vaultPath,
@@ -1086,6 +1017,8 @@ export async function confirmRenamePath(
 			toRel,
 			dirtyVaultPaths(vaultPath),
 		);
+		// The move is committed. A later refresh failure must not undo it.
+		rollbackFolder = null;
 		syncMovedPaths(vaultPath, path, toAbs, fromRel, toRel, result);
 		await refreshTree(vaultPath);
 		await refreshLibrary();
@@ -1101,19 +1034,15 @@ export async function confirmRenamePath(
 		// handler, so the tree never recovers. Restore the row instead and let
 		// the toast explain the failure.
 		setRenameDraft(null);
-		if (createdFolder && folderAbs) {
+		if (rollbackFolder) {
 			// Do not leave an empty folder behind when the move is rejected.
 			try {
-				await removeVaultPath(folderAbs);
+				await removeVaultPath(rollbackFolder, { recursive: false });
 				await refreshTree(vaultPath);
 			} catch {
 				// Best-effort cleanup; the original error is more useful.
 			}
 		}
-		trackInternalRenamePaths(pendingEventPaths, Date.now() + 2000);
-		// The row stays in edit mode until this clears, and selection, context
-		// menus, and drag all refuse to run while a rename draft exists.
-		setRenameDraft(null);
 		notifyError(
 			error instanceof Error
 				? error.message
@@ -1123,6 +1052,7 @@ export async function confirmRenamePath(
 		// accept Escape again if it is still mounted.
 		throw error;
 	} finally {
+		trackInternalRenamePaths(pendingEventPaths, Date.now() + 2000);
 		setVaultBusy(false);
 	}
 }
@@ -1361,54 +1291,38 @@ export async function createNoteInFolder(
 	}
 }
 
-export async function createNewVault(): Promise<void> {
-	try {
-		if (!isTauri()) {
-			notifyError(i18n.t("app:errors.openVaultDesktopOnly"));
-			return;
-		}
-		setVaultBusy(true);
+export function createNewVault(): Promise<void> {
+	return requestVaultOpen(async (ticket) => {
 		const path = await pickCreateVaultDirectory();
-		if (!path) return;
+		if (!path || ticket !== latestSwitch) return;
 		const result = await createVault(path, i18n.language);
 		const root = result.path || path;
-		await activateVault(root);
+		if (!(await switchVault(root, ticket))) return;
 		const sep = root.includes("\\") ? "\\" : "/";
 		const openRel = result.openPath || "AGENTS.md";
 		const openAbs = `${root.replace(/[\\/]+$/, "")}${sep}${openRel.replace(/\//g, sep)}`;
 		openPath(openAbs);
-	} catch (e) {
-		notifyError(errorText(e));
-	} finally {
-		setVaultBusy(false);
-	}
+	});
 }
 
 /** Welcome-page entry: create a vault, then open the Zotero migrate dialog. */
-export async function migrateZoteroFromWelcome(): Promise<void> {
-	try {
-		if (!isTauri()) {
-			notifyError(i18n.t("app:errors.openVaultDesktopOnly"));
-			return;
-		}
-		setVaultBusy(true);
+export function migrateZoteroFromWelcome(): Promise<void> {
+	return requestVaultOpen(async (ticket) => {
 		const path = await pickCreateVaultDirectory(
 			i18n.t("app:vault.zoteroVaultDialogTitle"),
 		);
-		if (!path) return;
-		if (await isZoteroDataDir(path)) {
+		if (!path || ticket !== latestSwitch) return;
+		const isZotero = await isZoteroDataDir(path);
+		if (ticket !== latestSwitch) return;
+		if (isZotero) {
 			notifyError(i18n.t("sidebar:zoteroMigrate.vaultIsZotero"));
 			return;
 		}
 		const result = await createVault(path, i18n.language);
 		const root = result.path || path;
-		await activateVault(root);
+		if (!(await switchVault(root, ticket))) return;
 		setZoteroOpen(true);
-	} catch (e) {
-		notifyError(errorText(e));
-	} finally {
-		setVaultBusy(false);
-	}
+	});
 }
 
 /**
@@ -1418,7 +1332,8 @@ export async function migrateZoteroFromWelcome(): Promise<void> {
  * Resolves once the check settles so callers can order work after it.
  */
 export function validateRestoredVault(): Promise<void> {
-	const restoredPath = getVaultPath();
+	const session = currentVaultSession();
+	const restoredPath = session.vaultPath;
 	if (!isTauri() || !restoredPath || isRemoteVaultHandle(restoredPath)) {
 		return Promise.resolve();
 	}
@@ -1426,10 +1341,9 @@ export function validateRestoredVault(): Promise<void> {
 		.then(() => import("@tauri-apps/plugin-fs"))
 		.then(({ exists }) => exists(restoredPath))
 		.then((pathExists) => {
-			if (pathExists || getVaultPath() !== restoredPath) return;
+			if (pathExists || !session.isActive()) return;
 			saveVaultPath(null);
 			setVaultPath(null);
-			setTree([]);
 			resetOpenTabs();
 			setActiveTabId(null);
 			clearClosedTabs();

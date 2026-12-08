@@ -40,6 +40,11 @@ import {
 } from "@/lib/core/bindings";
 import { errorText } from "@/lib/core/error";
 import { callApiResult } from "@/lib/core/ipc";
+import {
+	initialActiveJobs,
+	isTerminalJobState,
+	subscribeJobs,
+} from "@/lib/core/job-store";
 import { logger } from "@/lib/core/logger";
 import { joinTaskDetail, paperTaskLabel } from "@/lib/core/task-label";
 import { isTauri } from "@/lib/core/tauri";
@@ -122,12 +127,12 @@ async function claimJobOffer(jobId: string): Promise<boolean> {
  * `job:offer` was emitted while no listener was attached (first paint, webview
  * reload), and Rust is still blocking on a report for them.
  */
-async function claimRunningJobOffers(): Promise<void> {
+async function claimRunningJobOffers(current: () => boolean): Promise<void> {
+	const release = subscribeJobs(() => {});
 	try {
-		const jobs = await callApiResult(() => commands.jobList({}), {
-			fallback: "job list failed",
-		});
-		for (const job of jobs ?? []) {
+		const jobs = await initialActiveJobs();
+		if (!current()) return;
+		for (const job of jobs) {
 			if (job.state !== "running" || !executors.has(job.kind)) continue;
 			void dispatchJobOffer({
 				jobId: job.id,
@@ -142,21 +147,28 @@ async function claimRunningJobOffers(): Promise<void> {
 		logger.warn("claiming running job offers failed", {
 			error: errorText(error),
 		});
+	} finally {
+		release();
 	}
 }
 
 export function startJobCenterExecutorListener(): void {
-	if (offerSubscription) return;
-	if (isTauri()) {
-		offerSubscription = toSafeDisposer(
-			events.jobOffer.listen((event) => {
-				void dispatchJobOffer(event.payload);
-			}),
-		);
-	} else {
-		offerSubscription = () => undefined;
-	}
-	void claimRunningJobOffers();
+	if (offerSubscription || !isTauri()) return;
+	const pending = events.jobOffer.listen((event) => {
+		if (offerSubscription === dispose) void dispatchJobOffer(event.payload);
+	});
+	const dispose = toSafeDisposer(pending);
+	offerSubscription = dispose;
+	void pending.then(
+		() => {
+			const current = () => offerSubscription === dispose;
+			if (current()) void claimRunningJobOffers(current);
+		},
+		(error) => {
+			if (offerSubscription === dispose) offerSubscription = null;
+			logger.warn("job offer listener failed", { error: errorText(error) });
+		},
+	);
 }
 
 export function stopJobCenterExecutorListener(): void {
@@ -487,60 +499,27 @@ let projectionSubscription: (() => void) | null = null;
 const wiredJobCancels = new Set<string>();
 
 /**
- * Settled JobCenter job ids. Finished rows dismiss themselves shortly after
- * they settle, so the row alone can no longer guard against a late
- * `job:changed` replaying a queued/running state (which would leave a ghost
- * row that never finishes). Job ids are unique, so remembering terminals is
- * safe; the set is bounded and cleared when the projection stops.
- */
-const finishedJobIds = new Set<string>();
-const MAX_FINISHED_JOB_IDS = 256;
-
-function rememberFinishedJob(id: string): void {
-	if (finishedJobIds.has(id)) return;
-	finishedJobIds.add(id);
-	if (finishedJobIds.size > MAX_FINISHED_JOB_IDS) {
-		const oldest = finishedJobIds.values().next().value;
-		if (oldest !== undefined) finishedJobIds.delete(oldest);
-	}
-}
-
-/**
  * Single global `job:changed` → background-tasks-panel projection (§7.6).
  * Mirrors projected JobCenter jobs into the task store keyed by job id, and
  * routes panel cancellation to `job_cancel`.
  */
 export function startJobTaskProjection(): void {
 	if (projectionSubscription) return;
-	if (isTauri()) {
-		projectionSubscription = toSafeDisposer(
-			events.jobChanged.listen((event) => {
-				projectJobToBackgroundTask(event.payload.job);
-			}),
-		);
-	} else {
-		projectionSubscription = () => undefined;
-	}
-	void (async () => {
-		try {
-			const jobs = await callApiResult(() => commands.jobList({}), {
-				fallback: "job list failed",
-			});
-			for (const job of jobs ?? []) {
-				projectJobToBackgroundTask(job);
-			}
-		} catch (error) {
-			logger.warn("job task projection failed to start", {
-				error: errorText(error),
-			});
-		}
-	})();
+	projectionSubscription = subscribeJobs((job, source) => {
+		// A historical failure must not expand the panel on startup.
+		if (
+			source === "snapshot" &&
+			isTerminalJobState(job.state) &&
+			!wiredJobCancels.has(job.id)
+		)
+			return;
+		projectJobToBackgroundTask(job);
+	});
 }
 
 export function stopJobTaskProjection(): void {
 	projectionSubscription?.();
 	projectionSubscription = null;
-	finishedJobIds.clear();
 }
 
 export function projectJobToBackgroundTask(job: JobChangedSnapshot): void {
@@ -554,10 +533,6 @@ export function projectJobToBackgroundTask(job: JobChangedSnapshot): void {
 	switch (job.state) {
 		case "queued":
 		case "running": {
-			// A late event must not revive a row that already settled (Cancel
-			// looked like a no-op, and the real JobCenter slot leak stayed
-			// hidden). Rows are dropped after a short window, hence the id set.
-			if (finishedJobIds.has(job.id)) return;
 			const existing = getBackgroundTasksSnapshot().tasks.find(
 				(task) => task.id === job.id,
 			);
@@ -608,7 +583,6 @@ export function projectJobToBackgroundTask(job: JobChangedSnapshot): void {
 		}
 		case "succeeded":
 		case "skipped":
-			rememberFinishedJob(job.id);
 			completeBackgroundTask(
 				job.id,
 				joinTaskDetail(resolveTaskSubject(job.id), status ?? detail),
@@ -617,13 +591,11 @@ export function projectJobToBackgroundTask(job: JobChangedSnapshot): void {
 			releaseJobCancellation(job.id);
 			return;
 		case "failed":
-			rememberFinishedJob(job.id);
 			failBackgroundTask(job.id, jobFailureMessage(job) || title);
 			clearTaskSubject(job.id);
 			releaseJobCancellation(job.id);
 			return;
 		case "cancelled":
-			rememberFinishedJob(job.id);
 			cancelBackgroundTask(job.id);
 			clearTaskSubject(job.id);
 			releaseJobCancellation(job.id);

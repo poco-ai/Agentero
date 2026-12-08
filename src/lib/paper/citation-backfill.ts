@@ -9,8 +9,8 @@
 import { errorText } from "@/lib/core/error";
 import { logger } from "@/lib/core/logger";
 import { isTauri } from "@/lib/core/tauri";
+import { noteCommittedLibraryList } from "@/lib/lifecycle/refresh-wave";
 import { refreshPaperCitations } from "@/lib/paper/api";
-import { scheduleLibraryRefresh } from "@/lib/paper/library-store";
 import { isRemoteVaultHandle } from "@/lib/vault/remote/remote-vault";
 import { getVaultPath } from "@/lib/vault/store";
 
@@ -78,7 +78,7 @@ async function flushVault(vaultPath: string): Promise<void> {
 			onlyMissing: true,
 		});
 		if (report.updated > 0 && getVaultPath() === vaultPath) {
-			scheduleLibraryRefresh();
+			noteCommittedLibraryList();
 		}
 	} catch (error) {
 		logger.debug("silent citation backfill failed", {

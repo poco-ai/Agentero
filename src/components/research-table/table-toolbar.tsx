@@ -75,9 +75,8 @@ import {
 	vaultPathExists,
 	vaultRelativePath,
 } from "@/lib/vault";
+import type { SaveState } from "@/lib/workspace/autosave";
 import { openPath } from "@/lib/workspace/navigation";
-
-export type TableSaveState = "saved" | "pending" | "saving" | "error";
 
 const BATCH_ROW_CAP = 500;
 const BATCH_ROW_CONFIRM = 100;
@@ -117,7 +116,7 @@ export function TableToolbar({
 	canUndo: boolean;
 	canRedo: boolean;
 	onSave: () => void;
-	saveState: TableSaveState;
+	saveState: SaveState;
 	query: string;
 	onQueryChange: (query: string) => void;
 	visibleRows: number;

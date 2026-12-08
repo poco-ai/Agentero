@@ -348,6 +348,12 @@ pub struct SyncMirrorEvent {
     pub error: Option<String>,
 }
 
+#[derive(specta::Type, tauri_specta::Event)]
+#[tauri_specta(event_name = "catalog:changed")]
+pub struct CatalogChangedEvent(
+    pub crate::features::paper::catalog::commands::CatalogChangedPayload,
+);
+
 /// Owned mirror of the private core `PaperEventPayload` envelope
 /// (`paper:imported` / `paper:assets-ready`).
 #[derive(serde::Serialize, specta::Type)]
@@ -571,6 +577,7 @@ fn registered_event_names() -> BTreeSet<String> {
         SyncStateEvent::NAME,
         SyncProgressEvent::NAME,
         SyncMirrorEvent::NAME,
+        CatalogChangedEvent::NAME,
         PaperImportedEvent::NAME,
         PaperAssetsReadyEvent::NAME,
         PaperRenamedEventPayload::NAME,

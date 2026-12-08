@@ -8,6 +8,8 @@ type MarkdownEditorHandle = {
 	save: () => Promise<boolean>;
 	/** True while the rendered document has unsaved changes. */
 	isDirty: () => boolean;
+	draft?: () => string;
+	discard?: () => void;
 };
 
 const handles = new Map<string, MarkdownEditorHandle>();
@@ -29,12 +31,4 @@ export function markdownEditorFor(tabId: string | null | undefined) {
 /** Registered tab ids, in registration order (oldest first). */
 export function markdownEditorIds(): string[] {
 	return [...handles.keys()];
-}
-
-export function flushMarkdownSources() {
-	return Promise.all(
-		Array.from(handles.values())
-			.filter((handle) => handle.hasPendingSource())
-			.map((handle) => handle.flushSource()),
-	).then((results) => results.every(Boolean));
 }

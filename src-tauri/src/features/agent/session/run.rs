@@ -9,8 +9,7 @@ use crate::features::agent::acp::client::{
 use crate::features::agent::acp::interaction::PermissionPolicy;
 use crate::features::agent::acp::terminal::AcpTerminalManager;
 use crate::features::agent::acp::updates::{
-    agent_cost_from_acp, collaboration_from_config_options, effort_from_config_options,
-    emit_rich_session_update, emit_session_config_options, fast_mode_value_to_set, is_fast_option,
+    agent_cost_from_acp, emit_rich_session_update, emit_session_config_options,
     is_pi_startup_banner, models_from_config_options, should_drop_codex_instruction_warning,
     stream_from_update, ToolOutputAccumulator,
 };
@@ -31,7 +30,7 @@ use crate::features::agent::registry::templates::{agent_policy, AgentPolicy};
 use crate::features::agent::runtime::events::AgentEventEmitter;
 use crate::features::agent::runtime::gates::{AskUserGate, ElicitationGate, PermissionGate};
 use crate::features::agent::runtime::stream::{StreamCoalescer, STREAM_COALESCE_WINDOW};
-use crate::features::agent::session::config::{apply_model_preference, ModelApply, RunPreferences};
+use crate::features::agent::session::config::RunPreferences;
 use crate::features::agent::session::handlers::{
     agentero_turn_builder, clear_turn, install_turn, new_registry, ActiveTurn,
 };
@@ -39,8 +38,8 @@ use crate::features::agent::session::pool::{pool_key, AgentWarmPool, PooledSlot}
 use crate::features::agent::session::warm::discard_unprompted_session;
 use agent_client_protocol::v1::schema::{
     CancelNotification, ContentBlock, ImageContent, LoadSessionRequest, NewSessionRequest,
-    PromptRequest, ResumeSessionRequest, SessionConfigId, SessionConfigOptionValue, SessionId,
-    SessionNotification, SessionUpdate, SetSessionConfigOptionRequest, TextContent,
+    PromptRequest, ResumeSessionRequest, SessionId, SessionNotification, SessionUpdate,
+    TextContent,
 };
 use agent_client_protocol::{v1::ConnectionTo, Agent};
 use std::path::{Path, PathBuf};
@@ -843,19 +842,18 @@ impl RunOnceContext {
         full_prompt: String,
         prompt_images: Vec<PromptImage>,
     ) -> Result<AgentResultPayload, PromptPhaseError> {
-        let config_options = match self
-            .apply_session_preferences(
+        let Some(config_options) = preferences
+            .apply(
                 connection,
-                cancellation,
+                &self.session_id,
+                &self.agent_id,
                 &session.acp_session_id,
                 session.config_options,
-                preferences,
+                Some(cancellation),
             )
             .await
-        {
-            Ok(TurnPhase::Ready(options)) => options,
-            Ok(TurnPhase::Cancelled(payload)) => return Ok(payload),
-            Err(error) => return Err(PromptPhaseError::pre_prompt(error)),
+        else {
+            return Ok(self.cancel_completed(Some(session.acp_session_id.to_string())));
         };
         emit_session_config_options(&self.app, &self.session_id, &self.agent_id, &config_options);
 
@@ -1095,124 +1093,6 @@ impl RunOnceContext {
                 resume_id: Some(rid.to_string()),
             }))
         }
-    }
-
-    /// Apply the user's model / collaboration / effort / fast-mode preferences
-    /// via `set_config_option`, refreshing `config_options` after each write.
-    async fn apply_session_preferences(
-        &self,
-        connection: &ConnectionTo<Agent>,
-        cancellation: &mut watch::Receiver<bool>,
-        acp_session_id: &SessionId,
-        mut config_options: Vec<agent_client_protocol::v1::schema::SessionConfigOption>,
-        prefs: &RunPreferences,
-    ) -> Result<
-        TurnPhase<Vec<agent_client_protocol::v1::schema::SessionConfigOption>>,
-        agent_client_protocol::Error,
-    > {
-        macro_rules! return_cancelled {
-            () => {
-                return Ok(TurnPhase::Cancelled(
-                    self.cancel_completed(Some(acp_session_id.to_string())),
-                ))
-            };
-        }
-        if let Some(ev) =
-            models_from_config_options(&self.session_id, &self.agent_id, &config_options)
-        {
-            // Model changes can affect supported effort and service tiers, so retain the
-            // complete response before resolving the remaining preferences.
-            // Also attempt custom / third-party model ids not in the advertised catalog
-            // (gateway models, cc-switch, free-form provider ids).
-            if let Some(pref) = prefs.model_id.as_deref() {
-                match apply_model_preference(
-                    connection,
-                    &self.agent_id,
-                    acp_session_id,
-                    &ev,
-                    pref,
-                    prefs.force_model,
-                    Some(&mut *cancellation),
-                )
-                .await
-                {
-                    ModelApply::Updated(options) => config_options = options,
-                    ModelApply::Unchanged => {}
-                    ModelApply::Cancelled => return_cancelled!(),
-                }
-            }
-        }
-        if let Some(pref) = prefs.collaboration_mode_id.clone() {
-            if let Some(ev) =
-                collaboration_from_config_options(&self.session_id, &self.agent_id, &config_options)
-            {
-                if pref != ev.current_id && ev.modes.iter().any(|mode| mode.id == pref) {
-                    let response = tokio::select! {
-                        result = timed_acp_request(
-                            "set collaboration mode",
-                            connection
-                                .send_request(SetSessionConfigOptionRequest::new(
-                                    acp_session_id.clone(),
-                                    SessionConfigId::new(ev.config_id.as_str()),
-                                    SessionConfigOptionValue::value_id(pref),
-                                ))
-                                .block_task(),
-                        ) => result.ok(),
-                        () = wait_for_cancellation(&mut *cancellation) => return_cancelled!(),
-                    };
-                    if let Some(response) = response {
-                        config_options = response.config_options;
-                    }
-                }
-            }
-        }
-        if let Some(ev) =
-            effort_from_config_options(&self.session_id, &self.agent_id, &config_options)
-        {
-            if let Some(pref) = prefs.resolve_reasoning_effort(&ev.efforts) {
-                if pref != ev.current_id && ev.efforts.iter().any(|effort| effort.id == pref) {
-                    let response = tokio::select! {
-                        result = timed_acp_request(
-                            "set effort",
-                            connection
-                                .send_request(SetSessionConfigOptionRequest::new(
-                                    acp_session_id.clone(),
-                                    SessionConfigId::new(ev.config_id.as_str()),
-                                    SessionConfigOptionValue::value_id(pref),
-                                ))
-                                .block_task(),
-                        ) => result.ok(),
-                        () = wait_for_cancellation(&mut *cancellation) => return_cancelled!(),
-                    };
-                    if let Some(response) = response {
-                        config_options = response.config_options;
-                    }
-                }
-            }
-        }
-        if let Some(enabled) = prefs.fast_mode {
-            if let Some(opt) = config_options.iter().find(|opt| is_fast_option(opt)) {
-                if let Some(value) = fast_mode_value_to_set(opt, enabled) {
-                    let response = tokio::select! {
-                        result = timed_acp_request(
-                            "set fast mode",
-                            connection
-                                .send_request(SetSessionConfigOptionRequest::new(
-                                    acp_session_id.clone(),
-                                    opt.id.clone(),
-                                    value,
-                                ))
-                                .block_task(),
-                        ) => result.ok(),
-                        () = wait_for_cancellation(&mut *cancellation) => return_cancelled!(),
-                    };
-                    if let Some(response) = response {
-                        config_options = response.config_options;
-                    }
-                }
-            }
-        }
-        Ok(TurnPhase::Ready(config_options))
     }
 
     /// Finalize phase: snapshot the streamed buffers into the result payload and

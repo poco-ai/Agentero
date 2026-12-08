@@ -4,18 +4,16 @@
  * real API key; the WebView only ever sees a `*` mask.
  */
 
+import { HOST_SETTINGS } from "@/lib/settings/host-defaults";
 /**
  * Layout provider ids with remote credentials (shared with the body parser).
  * `agentero` is the built-in parser: the Host injects its compiled-in
  * credential, so it has no user-facing config card. It is a PARSER backend
  * only — layout analysis stays on the local ONNX model (`LAYOUT_BACKENDS`).
  */
-export const LAYOUT_PROVIDER_IDS = [
-	"agentero",
-	"paddle",
-	"mineru",
-	"openaiCompatible",
-] as const;
+export const LAYOUT_PROVIDER_IDS = HOST_SETTINGS.parserBackends.filter(
+	(backend) => backend !== "local",
+);
 export type LayoutProviderId = (typeof LAYOUT_PROVIDER_IDS)[number];
 
 /**
@@ -23,7 +21,7 @@ export type LayoutProviderId = (typeof LAYOUT_PROVIDER_IDS)[number];
  * - `paddle`: remote PP-StructureV3 async job API (`/api/v2/ocr/jobs`).
  * - `mineru`: remote MinerU batch extract API (`/api/v4/file-urls/batch`).
  */
-export const LAYOUT_BACKENDS = ["local", "paddle", "mineru"] as const;
+export const LAYOUT_BACKENDS = HOST_SETTINGS.layoutBackends;
 export type LayoutBackend = (typeof LAYOUT_BACKENDS)[number];
 
 /**
@@ -33,13 +31,7 @@ export type LayoutBackend = (typeof LAYOUT_BACKENDS)[number];
  * `agentero` is the built-in VLM parser (no user credential); it is a parser
  * backend only and never a layout-analysis backend.
  */
-export const PARSER_BACKENDS = [
-	"local",
-	"agentero",
-	"paddle",
-	"mineru",
-	"openaiCompatible",
-] as const;
+export const PARSER_BACKENDS = HOST_SETTINGS.parserBackends;
 export type ParserBackend = (typeof PARSER_BACKENDS)[number];
 
 export type LayoutProviderConfig = {
@@ -70,23 +62,8 @@ export const MINERU_LANGUAGES = ["ch", "en"] as const;
 export const DEFAULT_MINERU_LANGUAGE = "ch";
 
 /** Full Host-side whitelist (`settings/mod.rs`); the UI only offers `ch` / `en`. */
-const MINERU_LANGUAGE_WHITELIST: readonly string[] = [
-	...MINERU_LANGUAGES,
-	"ch_server",
-	"japan",
-	"korean",
-	"chinese_cht",
-	"ta",
-	"te",
-	"ka",
-	"el",
-	"th",
-	"latin",
-	"arabic",
-	"cyrillic",
-	"east_slavic",
-	"devanagari",
-];
+const MINERU_LANGUAGE_WHITELIST: readonly string[] =
+	HOST_SETTINGS.mineruLanguages;
 
 export function isMineruLanguage(value: string): boolean {
 	return MINERU_LANGUAGE_WHITELIST.includes(value);
@@ -98,11 +75,7 @@ export type LayoutSettings = {
 	providerConfigs: Partial<Record<LayoutProviderId, LayoutProviderConfig>>;
 };
 
-export const DEFAULT_LAYOUT_SETTINGS: LayoutSettings = {
-	backend: "local",
-	parserBackend: "local",
-	providerConfigs: {},
-};
+export const DEFAULT_LAYOUT_SETTINGS: LayoutSettings = HOST_SETTINGS.layout;
 
 /** Docs / console pages for obtaining keys (settings UI external link). */
 export const LAYOUT_PROVIDER_DOCS_URLS: Record<LayoutProviderId, string> = {

@@ -136,7 +136,12 @@ function enqueueVaultWrite(vaultKey: string, work: () => Promise<void>): void {
  */
 export async function preloadWorkspaceLayout(
 	vaultPath: string,
-	opts?: { label?: string; fresh?: boolean; storage?: StorageLike | null },
+	opts?: {
+		label?: string;
+		fresh?: boolean;
+		storage?: StorageLike | null;
+		isCurrent?: () => boolean;
+	},
 ): Promise<WorkspaceLayoutSnapshot | null> {
 	const vaultKey = normalizeVaultKey(vaultPath);
 	if (!vaultKey || !canPersistWindow(opts)) return null;
@@ -146,6 +151,7 @@ export async function preloadWorkspaceLayout(
 			const res = await callApi(() => commands.layoutWorkspaceGet(vaultPath), {
 				fallback: "layout_workspace_get failed",
 			});
+			if (opts?.isCurrent && !opts.isCurrent()) return null;
 			if (res.unreadable) {
 				unreadableVaults.add(vaultKey);
 				cache.delete(vaultKey);
@@ -200,7 +206,9 @@ export async function preloadWorkspaceLayout(
 		else cache.delete(vaultKey);
 		unreadableVaults.delete(vaultKey);
 		return snapshot;
-	} catch {
+	} catch (error) {
+		// Startup can use defaults. An explicit switch still has a live workspace.
+		if (opts?.isCurrent?.()) throw error;
 		return null;
 	}
 }

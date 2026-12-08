@@ -1018,6 +1018,7 @@ export const events = {
 	agentUsage: makeEvent<AgentUsageEvt_Deserialize>("agent:usage"),
 	bridgeHostStatus: makeEvent<BridgeHostStatusEvent>("bridge:host-status"),
 	bridgePairRequest: makeEvent<BridgePairRequestEvent>("bridge:pair-request"),
+	catalogChanged: makeEvent<CatalogChangedEvent>("catalog:changed"),
 	cliWorkspace: makeEvent<WorkspaceCliRequestEvent>("cli:workspace"),
 	compileFinished: makeEvent<LatexCompileResult>("compile:finished"),
 	compileLog: makeEvent<CompileLogEvent>("compile:log"),
@@ -2811,6 +2812,16 @@ export type CatalogAcpStatus =
 "ready" | 
 /**  ACP initialize failed. */
 "failed";
+
+export type CatalogChangeKind = "properties" | "papers" | "propertiesAndPapers" | "sync";
+
+export type CatalogChangedEvent = CatalogChangedPayload;
+
+export type CatalogChangedPayload = {
+	vaultId: string,
+	kind: CatalogChangeKind,
+	sourceWindow: string | null,
+};
 
 export type CatalogCreateOptionAndSetArgs = {
 	vaultPath: string,

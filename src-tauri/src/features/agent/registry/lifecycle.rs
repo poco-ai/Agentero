@@ -148,7 +148,7 @@ const OPENCODE_NPM_INSTALL_COMMAND: &str = if cfg!(windows) {
     "npm i -g @opencode/cli@latest --prefix \"$HOME/.local\""
 };
 #[cfg(not(target_os = "windows"))]
-const GROK_INSTALL_UNIX: &str = "bash -c 'tmp=$(mktemp) && curl -fsSL https://x.ai/cli/install.sh -o $tmp && bash $tmp; status=$?; rm -f $tmp; exit $status'";
+const GROK_INSTALL_SCRIPT: &str = "bash -c 'tmp=$(mktemp) && curl -fsSL https://x.ai/cli/install.sh -o $tmp && bash $tmp; status=$?; rm -f $tmp; exit $status'";
 /// npm fallback for Grok Build (#791).
 const GROK_NPM_INSTALL_COMMAND: &str = if cfg!(windows) {
     "npm i -g @xai-official/grok@latest"
@@ -156,15 +156,13 @@ const GROK_NPM_INSTALL_COMMAND: &str = if cfg!(windows) {
     "npm i -g @xai-official/grok@latest --prefix \"$HOME/.local\""
 };
 #[cfg(not(target_os = "windows"))]
-const HERMES_INSTALL_UNIX: &str = "bash -c 'tmp=$(mktemp) && curl -fsSL https://raw.githubusercontent.com/NousResearch/hermes-agent/main/scripts/install.sh -o $tmp && bash $tmp; status=$?; rm -f $tmp; exit $status'";
-#[cfg(not(target_os = "windows"))]
-const HERMES_UPDATE_UNIX: &str = "hermes update || bash -c 'tmp=$(mktemp) && curl -fsSL https://raw.githubusercontent.com/NousResearch/hermes-agent/main/scripts/install.sh -o $tmp && bash $tmp; status=$?; rm -f $tmp; exit $status'";
+const HERMES_INSTALL_SCRIPT: &str = "bash -c 'tmp=$(mktemp) && curl -fsSL https://raw.githubusercontent.com/NousResearch/hermes-agent/main/scripts/install.sh -o $tmp && bash $tmp; status=$?; rm -f $tmp; exit $status'";
 
 /// Kimi Code official installer (single binary, no Node needed). Same
 /// download-then-exec shape as the other official installers — never pipe
 /// curl into bash. Defaults to `~/.kimi-code` and writes it into the shell rc.
 #[cfg(not(target_os = "windows"))]
-const KIMI_INSTALL_UNIX: &str = "bash -c 'tmp=$(mktemp) && curl -fsSL https://code.kimi.com/kimi-code/install.sh -o $tmp && bash $tmp; status=$?; rm -f $tmp; exit $status'";
+const KIMI_INSTALL_SCRIPT: &str = "bash -c 'tmp=$(mktemp) && curl -fsSL https://code.kimi.com/kimi-code/install.sh -o $tmp && bash $tmp; status=$?; rm -f $tmp; exit $status'";
 
 /// npm fallback for Kimi Code (npm installs the same `kimi` binary).
 /// Unix uses the user prefix so the fallback does not need a writable system
@@ -179,7 +177,7 @@ pub const KIMI_NPM_INSTALL_COMMAND: &str = if cfg!(windows) {
 /// and delegates to `qodercli install --force` (non-interactive). npm is only
 /// the Node compatibility build, so it stays the fallback.
 #[cfg(not(target_os = "windows"))]
-const QODER_INSTALL_UNIX: &str = "bash -c 'tmp=$(mktemp) && curl -fsSL https://qoder.com/install -o $tmp && bash $tmp; status=$?; rm -f $tmp; exit $status'";
+const QODER_INSTALL_SCRIPT: &str = "bash -c 'tmp=$(mktemp) && curl -fsSL https://qoder.com/install -o $tmp && bash $tmp; status=$?; rm -f $tmp; exit $status'";
 /// npm fallback for Qoder CLI (#791).
 const QODER_NPM_INSTALL_COMMAND: &str = if cfg!(windows) {
     "npm i -g @qoder-ai/qodercli@latest"
@@ -191,7 +189,7 @@ const QODER_NPM_INSTALL_COMMAND: &str = if cfg!(windows) {
 /// dispatcher under `~/.qoder-cn/entry`; npm is only the Node compatibility
 /// build, so it stays the fallback. Windows-arm64 has no native build.
 #[cfg(not(target_os = "windows"))]
-const QODER_CN_INSTALL_UNIX: &str = "bash -c 'tmp=$(mktemp) && curl -fsSL https://static.qoder.com.cn/qoder-cli-cn/install.sh -o $tmp && bash $tmp; status=$?; rm -f $tmp; exit $status'";
+const QODER_CN_INSTALL_SCRIPT: &str = "bash -c 'tmp=$(mktemp) && curl -fsSL https://static.qoder.com.cn/qoder-cli-cn/install.sh -o $tmp && bash $tmp; status=$?; rm -f $tmp; exit $status'";
 const QODER_CN_NPM_INSTALL_COMMAND: &str = if cfg!(windows) {
     "npm i -g @qodercn-ai/qoderclicn@latest"
 } else {
@@ -202,32 +200,31 @@ const QODER_CN_NPM_INSTALL_COMMAND: &str = if cfg!(windows) {
 /// into `~/.local/share/cursor-agent/versions/<release>` and symlinks
 /// `~/.local/bin/{agent,cursor-agent}`. There is no npm package.
 #[cfg(not(target_os = "windows"))]
-const CURSOR_INSTALL_UNIX: &str = "bash -c 'tmp=$(mktemp) && curl -fsSL https://cursor.com/install -o $tmp && bash $tmp; status=$?; rm -f $tmp; exit $status'";
+const CURSOR_INSTALL_SCRIPT: &str = "bash -c 'tmp=$(mktemp) && curl -fsSL https://cursor.com/install -o $tmp && bash $tmp; status=$?; rm -f $tmp; exit $status'";
 
 #[cfg(target_os = "windows")]
-const CURSOR_INSTALL_WINDOWS_SCRIPT: &str = "irm 'https://cursor.com/install?win32=true' | iex";
+const CURSOR_INSTALL_SCRIPT: &str = "irm 'https://cursor.com/install?win32=true' | iex";
 
 #[cfg(target_os = "windows")]
-const GROK_INSTALL_WINDOWS_SCRIPT: &str = "irm https://x.ai/cli/install.ps1 | iex";
+const GROK_INSTALL_SCRIPT: &str = "irm https://x.ai/cli/install.ps1 | iex";
 #[cfg(target_os = "windows")]
-const HERMES_INSTALL_WINDOWS_SCRIPT: &str =
+const HERMES_INSTALL_SCRIPT: &str =
     "irm https://raw.githubusercontent.com/NousResearch/hermes-agent/main/scripts/install.ps1 | iex";
 #[cfg(target_os = "windows")]
-const KIMI_INSTALL_WINDOWS_SCRIPT: &str = "irm https://code.kimi.com/kimi-code/install.ps1 | iex";
+const KIMI_INSTALL_SCRIPT: &str = "irm https://code.kimi.com/kimi-code/install.ps1 | iex";
 #[cfg(target_os = "windows")]
-const QODER_INSTALL_WINDOWS_SCRIPT: &str = "irm https://qoder.com/install.ps1 | iex";
+const QODER_INSTALL_SCRIPT: &str = "irm https://qoder.com/install.ps1 | iex";
 #[cfg(target_os = "windows")]
-const QODER_CN_INSTALL_WINDOWS_SCRIPT: &str =
+const QODER_CN_INSTALL_SCRIPT: &str =
     "irm https://static.qoder.com.cn/qoder-cli-cn/install.ps1 | iex";
 
 /// CodeBuddy Code native installer (Beta) — no Node.js required, installs into
 /// `~/.local/bin` on Unix and `%USERPROFILE%\AppData\Local\codebuddy\bin` on
 /// Windows. Same download-then-exec shape as the other official installers.
 #[cfg(not(target_os = "windows"))]
-const CODEBUDDY_INSTALL_UNIX: &str = "bash -c 'tmp=$(mktemp) && curl -fsSL https://copilot.tencent.com/cli/install.sh -o $tmp && bash $tmp; status=$?; rm -f $tmp; exit $status'";
+const CODEBUDDY_INSTALL_SCRIPT: &str = "bash -c 'tmp=$(mktemp) && curl -fsSL https://copilot.tencent.com/cli/install.sh -o $tmp && bash $tmp; status=$?; rm -f $tmp; exit $status'";
 #[cfg(target_os = "windows")]
-const CODEBUDDY_INSTALL_WINDOWS_SCRIPT: &str =
-    "irm https://copilot.tencent.com/cli/install.ps1 | iex";
+const CODEBUDDY_INSTALL_SCRIPT: &str = "irm https://copilot.tencent.com/cli/install.ps1 | iex";
 
 /// Antigravity CLI official installer. It stages a flat native `agy` binary in
 /// `~/.local/bin` (Windows: `%LOCALAPPDATA%\agy\bin`), verifies its SHA-512 and
@@ -237,10 +234,9 @@ const CODEBUDDY_INSTALL_WINDOWS_SCRIPT: &str =
 /// Re-running it while the binary exists is an explicit no-op ("The Antigravity
 /// CLI automatically self-updates"), so update has to go through `agy update`.
 #[cfg(not(target_os = "windows"))]
-const ANTIGRAVITY_INSTALL_UNIX: &str = "bash -c 'tmp=$(mktemp) && curl -fsSL https://antigravity.google/cli/install.sh -o $tmp && bash $tmp; status=$?; rm -f $tmp; exit $status'";
+const ANTIGRAVITY_INSTALL_SCRIPT: &str = "bash -c 'tmp=$(mktemp) && curl -fsSL https://antigravity.google/cli/install.sh -o $tmp && bash $tmp; status=$?; rm -f $tmp; exit $status'";
 #[cfg(target_os = "windows")]
-const ANTIGRAVITY_INSTALL_WINDOWS_SCRIPT: &str =
-    "irm https://antigravity.google/cli/install.ps1 | iex";
+const ANTIGRAVITY_INSTALL_SCRIPT: &str = "irm https://antigravity.google/cli/install.ps1 | iex";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ToolLifecycleAction {
@@ -780,45 +776,26 @@ pub fn run_template_lifecycle(
             .is_some_and(|d| d != &info.command);
 
     let command = match action {
-        ToolLifecycleAction::Install => {
-            if needs_separate_adapter {
-                if host_present && !acp_present {
-                    adapter_install_command(template_id)?
-                } else if !host_present && !bundled_tier_active {
-                    chain_host_and_adapter(
-                        host_install_command(template_id)?,
-                        adapter_install_command(template_id)?,
-                    )
-                } else if !host_present {
-                    // Bundled adapter already covers the ACP layer.
-                    host_install_command(template_id)?
-                } else {
-                    // Host + adapter both present — treat install as update.
-                    update_command(
-                        template_id,
-                        host_present,
-                        acp_present,
-                        needs_separate_adapter,
-                        bundled_tier_active,
-                    )?
-                }
-            } else if host_present {
-                host_update_command(template_id)?
+        ToolLifecycleAction::Install if needs_separate_adapter && host_present && !acp_present => {
+            adapter_install_command(template_id)?
+        }
+        ToolLifecycleAction::Install if !host_present => {
+            let host = host_install_command(template_id)?;
+            if needs_separate_adapter && !bundled_tier_active {
+                chain_host_and_adapter(host, adapter_install_command(template_id)?)
             } else {
-                host_install_command(template_id)?
+                host
             }
         }
-        ToolLifecycleAction::Update => update_command(
+        // Installing an already available tool refreshes it.
+        ToolLifecycleAction::Install | ToolLifecycleAction::Update => update_command(
             template_id,
             host_present,
             acp_present,
             needs_separate_adapter,
             bundled_tier_active,
         )?,
-        // Diverted to `run_template_uninstall` above.
-        ToolLifecycleAction::Uninstall => {
-            unreachable!("uninstall handled before command selection")
-        }
+        ToolLifecycleAction::Uninstall => unreachable!("handled before command selection"),
     };
 
     if command.trim().is_empty() {
@@ -851,12 +828,6 @@ pub fn run_template_lifecycle(
     )
 }
 
-fn host_update_includes_adapter(template_id: &str) -> bool {
-    // Must match any host_update_command branch that already chains the
-    // adapter install. Currently only pi does this to keep pi-acp in sync.
-    template_id == "pi"
-}
-
 fn update_command(
     template_id: &str,
     host_present: bool,
@@ -869,26 +840,24 @@ fn update_command(
     if template_id == "zcode" {
         return adapter_install_command(template_id);
     }
-    if needs_separate_adapter {
-        let mut parts = Vec::new();
-        if host_present {
-            parts.push(host_update_command(template_id)?);
-        } else {
-            parts.push(host_install_command(template_id)?);
-        }
-        let host_update_has_adapter = host_present && host_update_includes_adapter(template_id);
-        // While the bundled tier is the active adapter, update refreshes the
-        // host only; a PATH-installed adapter (bundled_tier_active=false)
-        // restores the chained refresh below.
-        if !bundled_tier_active && !host_update_has_adapter && (!acp_present || host_present) {
-            // Always refresh adapter on update when host path exists; install if missing.
-            parts.push(adapter_install_command(template_id)?);
-        }
-        Ok(chain_commands(&parts))
-    } else if host_present {
-        host_update_command(template_id)
+    let host = if host_present {
+        host_update_command(template_id)?
     } else {
-        host_install_command(template_id)
+        host_install_command(template_id)?
+    };
+    // Pi's self-update already refreshes pi-acp. Bundled adapters are
+    // refreshed with Agentero, and a standalone adapter can outlive its host.
+    let update_adapter = needs_separate_adapter
+        && !bundled_tier_active
+        && !(host_present && template_id == "pi")
+        && (host_present || !acp_present);
+    if update_adapter {
+        Ok(chain_host_and_adapter(
+            host,
+            adapter_install_command(template_id)?,
+        ))
+    } else {
+        Ok(host)
     }
 }
 
@@ -903,247 +872,81 @@ fn adapter_install_command(template_id: &str) -> Result<String, String> {
 }
 
 fn host_install_command(template_id: &str) -> Result<String, String> {
-    #[cfg(target_os = "windows")]
-    {
-        match template_id {
-            "claude-acp" => Ok(CLAUDE_NPM_INSTALL_COMMAND.to_string()),
-            "codex-acp" => Ok(CODEX_HOST_INSTALL_COMMAND.to_string()),
-            "cursor-agent" => Ok(cursor_install_windows_command()),
-            "antigravity-acp" => Ok(antigravity_install_windows_command()),
-            "opencode" => Ok(OPENCODE_NPM_INSTALL_COMMAND.to_string()),
-            "hermes" => Ok(hermes_install_windows_command()),
-            "qodercli" => Ok(chain_or(
-                &qoder_install_windows_command(),
-                QODER_NPM_INSTALL_COMMAND,
-            )),
-            "qoder-cn" => Ok(chain_or(
-                &qoder_cn_install_windows_command(),
-                QODER_CN_NPM_INSTALL_COMMAND,
-            )),
-            "pi" => Ok(PI_HOST_INSTALL_COMMAND.to_string()),
-            "dsh" => Ok(DSH_INSTALL_COMMAND.to_string()),
-            "kimi-code" => Ok(chain_or(
-                &kimi_install_windows_command(),
-                KIMI_NPM_INSTALL_COMMAND,
-            )),
-            "minimax-code" => Ok(MINIMAX_CODE_INSTALL_COMMAND.to_string()),
-            "mimo-code" => Ok(MIMO_CODE_INSTALL_COMMAND.to_string()),
-            "codebuddy" => Ok(chain_or(
-                &codebuddy_install_windows_command(),
-                CODEBUDDY_NPM_INSTALL_COMMAND,
-            )),
-            "grok-build" => Ok(chain_or(
-                &grok_install_windows_command(),
-                GROK_NPM_INSTALL_COMMAND,
-            )),
-            "zcode" => Err(
+    // The same reinstall chain is also the fallback for a failed self-update.
+    let command = match template_id {
+        "codex-acp" => CODEX_HOST_INSTALL_COMMAND.to_string(),
+        "pi" => PI_HOST_INSTALL_COMMAND.to_string(),
+        "dsh" => DSH_INSTALL_COMMAND.to_string(),
+        "minimax-code" => MINIMAX_CODE_INSTALL_COMMAND.to_string(),
+        "mimo-code" => MIMO_CODE_INSTALL_COMMAND.to_string(),
+        "zcode" => {
+            return Err(
                 "ZCode desktop app is required; install it first, then install the ACP bridge"
                     .to_string(),
-            ),
-            _ => Err(format!("no host install for {template_id}")),
+            )
         }
-    }
-    #[cfg(not(target_os = "windows"))]
-    {
-        match template_id {
-            "claude-acp" => Ok(chain_or(CLAUDE_INSTALL_UNIX, CLAUDE_NPM_INSTALL_COMMAND)),
-            "codex-acp" => Ok(CODEX_HOST_INSTALL_COMMAND.to_string()),
-            "cursor-agent" => Ok(CURSOR_INSTALL_UNIX.to_string()),
-            "antigravity-acp" => Ok(ANTIGRAVITY_INSTALL_UNIX.to_string()),
-            "opencode" => Ok(chain_or(
-                OPENCODE_INSTALL_UNIX,
-                OPENCODE_NPM_INSTALL_COMMAND,
-            )),
-            "hermes" => Ok(HERMES_INSTALL_UNIX.to_string()),
-            "qodercli" => Ok(chain_or(QODER_INSTALL_UNIX, QODER_NPM_INSTALL_COMMAND)),
-            "qoder-cn" => Ok(chain_or(
-                QODER_CN_INSTALL_UNIX,
-                QODER_CN_NPM_INSTALL_COMMAND,
-            )),
-            "pi" => Ok(PI_HOST_INSTALL_COMMAND.to_string()),
-            "dsh" => Ok(DSH_INSTALL_COMMAND.to_string()),
-            "kimi-code" => Ok(chain_or(KIMI_INSTALL_UNIX, KIMI_NPM_INSTALL_COMMAND)),
-            "minimax-code" => Ok(MINIMAX_CODE_INSTALL_COMMAND.to_string()),
-            "mimo-code" => Ok(MIMO_CODE_INSTALL_COMMAND.to_string()),
-            "codebuddy" => Ok(chain_or(
-                CODEBUDDY_INSTALL_UNIX,
-                CODEBUDDY_NPM_INSTALL_COMMAND,
-            )),
-            "grok-build" => Ok(chain_or(GROK_INSTALL_UNIX, GROK_NPM_INSTALL_COMMAND)),
-            "zcode" => Err(
-                "ZCode desktop app is required; install it first, then install the ACP bridge"
-                    .to_string(),
-            ),
-            _ => Err(format!("no host install for {template_id}")),
-        }
-    }
+        #[cfg(target_os = "windows")]
+        "claude-acp" => CLAUDE_NPM_INSTALL_COMMAND.to_string(),
+        #[cfg(target_os = "windows")]
+        "opencode" => OPENCODE_NPM_INSTALL_COMMAND.to_string(),
+        #[cfg(not(target_os = "windows"))]
+        "claude-acp" => chain_or(CLAUDE_INSTALL_UNIX, CLAUDE_NPM_INSTALL_COMMAND),
+        #[cfg(not(target_os = "windows"))]
+        "opencode" => chain_or(OPENCODE_INSTALL_UNIX, OPENCODE_NPM_INSTALL_COMMAND),
+        "cursor-agent" => installer_command(CURSOR_INSTALL_SCRIPT),
+        "antigravity-acp" => installer_command(ANTIGRAVITY_INSTALL_SCRIPT),
+        "hermes" => installer_command(HERMES_INSTALL_SCRIPT),
+        "qodercli" => chain_or(
+            &installer_command(QODER_INSTALL_SCRIPT),
+            QODER_NPM_INSTALL_COMMAND,
+        ),
+        "qoder-cn" => chain_or(
+            &installer_command(QODER_CN_INSTALL_SCRIPT),
+            QODER_CN_NPM_INSTALL_COMMAND,
+        ),
+        "kimi-code" => chain_or(
+            &installer_command(KIMI_INSTALL_SCRIPT),
+            KIMI_NPM_INSTALL_COMMAND,
+        ),
+        "codebuddy" => chain_or(
+            &installer_command(CODEBUDDY_INSTALL_SCRIPT),
+            CODEBUDDY_NPM_INSTALL_COMMAND,
+        ),
+        "grok-build" => chain_or(
+            &installer_command(GROK_INSTALL_SCRIPT),
+            GROK_NPM_INSTALL_COMMAND,
+        ),
+        _ => return Err(format!("no host install for {template_id}")),
+    };
+    Ok(command)
 }
 
 fn host_update_command(template_id: &str) -> Result<String, String> {
-    // Prefer official self-update where safe; fall back to reinstall chain.
-    // Codex self-update can report success without refreshing platform bins — use npm.
-    // OpenCode upgrade on Windows may prompt interactively — use npm only.
-    match template_id {
-        "claude-acp" => {
-            #[cfg(target_os = "windows")]
-            {
-                Ok(chain_or("claude update", CLAUDE_NPM_INSTALL_COMMAND))
-            }
-            #[cfg(not(target_os = "windows"))]
-            {
-                Ok(chain_or(
-                    "claude update",
-                    &chain_or(CLAUDE_INSTALL_UNIX, CLAUDE_NPM_INSTALL_COMMAND),
-                ))
-            }
-        }
-        "codex-acp" => Ok(CODEX_HOST_INSTALL_COMMAND.to_string()),
-        "cursor-agent" => {
-            // Cursor also auto-updates on launch; `cursor-agent update` is the
-            // documented manual path, with the installer as the fallback.
-            #[cfg(target_os = "windows")]
-            {
-                Ok(chain_or(
-                    "cursor-agent update",
-                    &cursor_install_windows_command(),
-                ))
-            }
-            #[cfg(not(target_os = "windows"))]
-            {
-                Ok(chain_or("cursor-agent update", CURSOR_INSTALL_UNIX))
-            }
-        }
-        // The official installer is a no-op while `agy` exists (the CLI
-        // self-updates in the background), so refresh through `agy update` and
-        // only fall back to the installer when the binary is gone.
-        "antigravity-acp" => {
-            #[cfg(target_os = "windows")]
-            {
-                Ok(chain_or(
-                    "agy update",
-                    &antigravity_install_windows_command(),
-                ))
-            }
-            #[cfg(not(target_os = "windows"))]
-            {
-                Ok(chain_or("agy update", ANTIGRAVITY_INSTALL_UNIX))
-            }
-        }
+    let install = host_install_command(template_id)?;
+    let update = match template_id {
+        "claude-acp" => "claude update",
+        "cursor-agent" => "cursor-agent update",
+        // The installer is a no-op while agy exists.
+        "antigravity-acp" => "agy update",
+        "hermes" => "hermes update",
+        "codebuddy" => "codebuddy update",
+        "grok-build" => "grok update",
+        "qodercli" => "qodercli update",
+        "qoder-cn" => "qodercn update",
+        #[cfg(not(target_os = "windows"))]
+        "opencode" => "opencode upgrade",
+        // Updating only the Pi host can leave its community adapter incompatible.
         "pi" => {
-            // pi is a host CLI plus a community ACP adapter. Updating only the
-            // host frequently leaves the adapter out of sync after a `pi` release,
-            // which then fails during ACP initialize. Chain both together.
-            let host = chain_or("pi update --self", PI_HOST_INSTALL_COMMAND);
-            Ok(chain_host_and_adapter(
-                host,
-                PI_ACP_INSTALL_COMMAND.to_string(),
+            return Ok(chain_host_and_adapter(
+                chain_or("pi update --self", &install),
+                adapter_install_command(template_id)?,
             ))
         }
-        // `kimi upgrade` is interactive (prints an update prompt and waits for a
-        // selection), so silent update re-runs the idempotent official installer
-        // (latest version) with the npm install as fallback.
-        "kimi-code" => Ok(host_install_command(template_id)?),
-        "minimax-code" => Ok(MINIMAX_CODE_INSTALL_COMMAND.to_string()),
-        "mimo-code" => Ok(MIMO_CODE_INSTALL_COMMAND.to_string()),
-        "codebuddy" => {
-            #[cfg(target_os = "windows")]
-            {
-                Ok(chain_or(
-                    "codebuddy update",
-                    &chain_or(
-                        &codebuddy_install_windows_command(),
-                        CODEBUDDY_NPM_INSTALL_COMMAND,
-                    ),
-                ))
-            }
-            #[cfg(not(target_os = "windows"))]
-            {
-                Ok(chain_or(
-                    "codebuddy update",
-                    &chain_or(CODEBUDDY_INSTALL_UNIX, CODEBUDDY_NPM_INSTALL_COMMAND),
-                ))
-            }
-        }
-        "hermes" => {
-            #[cfg(target_os = "windows")]
-            {
-                Ok(chain_or("hermes update", &hermes_install_windows_command()))
-            }
-            #[cfg(not(target_os = "windows"))]
-            {
-                Ok(HERMES_UPDATE_UNIX.to_string())
-            }
-        }
-        "opencode" => {
-            #[cfg(target_os = "windows")]
-            {
-                Ok(OPENCODE_NPM_INSTALL_COMMAND.to_string())
-            }
-            #[cfg(not(target_os = "windows"))]
-            {
-                Ok(chain_or(
-                    "opencode upgrade",
-                    &chain_or(OPENCODE_INSTALL_UNIX, OPENCODE_NPM_INSTALL_COMMAND),
-                ))
-            }
-        }
-        "grok-build" => {
-            #[cfg(target_os = "windows")]
-            {
-                Ok(chain_or(
-                    "grok update",
-                    &chain_or(&grok_install_windows_command(), GROK_NPM_INSTALL_COMMAND),
-                ))
-            }
-            #[cfg(not(target_os = "windows"))]
-            {
-                Ok(chain_or(
-                    "grok update",
-                    &chain_or(GROK_INSTALL_UNIX, GROK_NPM_INSTALL_COMMAND),
-                ))
-            }
-        }
-        // `qodercli update` is a non-interactive self-update. If it fails,
-        // re-run the official installer (already passes --force) then npm.
-        "qodercli" => {
-            #[cfg(target_os = "windows")]
-            {
-                Ok(chain_or(
-                    "qodercli update",
-                    &chain_or(&qoder_install_windows_command(), QODER_NPM_INSTALL_COMMAND),
-                ))
-            }
-            #[cfg(not(target_os = "windows"))]
-            {
-                Ok(chain_or(
-                    "qodercli update",
-                    &chain_or(QODER_INSTALL_UNIX, QODER_NPM_INSTALL_COMMAND),
-                ))
-            }
-        }
-        // Qoder CN's dispatcher forwards `update` to the CLI's non-interactive
-        // self-updater; fall back to the official installer then npm.
-        "qoder-cn" => {
-            #[cfg(target_os = "windows")]
-            {
-                Ok(chain_or(
-                    "qodercn update",
-                    &chain_or(
-                        &qoder_cn_install_windows_command(),
-                        QODER_CN_NPM_INSTALL_COMMAND,
-                    ),
-                ))
-            }
-            #[cfg(not(target_os = "windows"))]
-            {
-                Ok(chain_or(
-                    "qodercn update",
-                    &chain_or(QODER_CN_INSTALL_UNIX, QODER_CN_NPM_INSTALL_COMMAND),
-                ))
-            }
-        }
-        _ => host_install_command(template_id),
-    }
+        // Kimi and Windows OpenCode can prompt interactively. Codex's self-update
+        // can report success without refreshing the platform binaries.
+        _ => return Ok(install),
+    };
+    Ok(chain_or(update, &install))
 }
 
 fn chain_or(primary: &str, fallback: &str) -> String {
@@ -1202,67 +1005,16 @@ fn powershell_encoded_command(script: &str) -> String {
     STANDARD.encode(bytes)
 }
 
-#[cfg(target_os = "windows")]
-fn grok_install_windows_command() -> String {
-    format!(
-        "powershell -NoProfile -ExecutionPolicy Bypass -EncodedCommand {}",
-        powershell_encoded_command(GROK_INSTALL_WINDOWS_SCRIPT)
-    )
+#[cfg(not(target_os = "windows"))]
+fn installer_command(script: &str) -> String {
+    script.to_string()
 }
 
 #[cfg(target_os = "windows")]
-fn hermes_install_windows_command() -> String {
+fn installer_command(script: &str) -> String {
     format!(
         "powershell -NoProfile -ExecutionPolicy Bypass -EncodedCommand {}",
-        powershell_encoded_command(HERMES_INSTALL_WINDOWS_SCRIPT)
-    )
-}
-
-#[cfg(target_os = "windows")]
-fn kimi_install_windows_command() -> String {
-    format!(
-        "powershell -NoProfile -ExecutionPolicy Bypass -EncodedCommand {}",
-        powershell_encoded_command(KIMI_INSTALL_WINDOWS_SCRIPT)
-    )
-}
-
-#[cfg(target_os = "windows")]
-fn codebuddy_install_windows_command() -> String {
-    format!(
-        "powershell -NoProfile -ExecutionPolicy Bypass -EncodedCommand {}",
-        powershell_encoded_command(CODEBUDDY_INSTALL_WINDOWS_SCRIPT)
-    )
-}
-
-#[cfg(target_os = "windows")]
-fn qoder_install_windows_command() -> String {
-    format!(
-        "powershell -NoProfile -ExecutionPolicy Bypass -EncodedCommand {}",
-        powershell_encoded_command(QODER_INSTALL_WINDOWS_SCRIPT)
-    )
-}
-
-#[cfg(target_os = "windows")]
-fn qoder_cn_install_windows_command() -> String {
-    format!(
-        "powershell -NoProfile -ExecutionPolicy Bypass -EncodedCommand {}",
-        powershell_encoded_command(QODER_CN_INSTALL_WINDOWS_SCRIPT)
-    )
-}
-
-#[cfg(target_os = "windows")]
-fn cursor_install_windows_command() -> String {
-    format!(
-        "powershell -NoProfile -ExecutionPolicy Bypass -EncodedCommand {}",
-        powershell_encoded_command(CURSOR_INSTALL_WINDOWS_SCRIPT)
-    )
-}
-
-#[cfg(target_os = "windows")]
-fn antigravity_install_windows_command() -> String {
-    format!(
-        "powershell -NoProfile -ExecutionPolicy Bypass -EncodedCommand {}",
-        powershell_encoded_command(ANTIGRAVITY_INSTALL_WINDOWS_SCRIPT)
+        powershell_encoded_command(script)
     )
 }
 
@@ -1309,21 +1061,21 @@ pub fn manual_install_commands_text() -> String {
             claude_acp = CLAUDE_ACP_INSTALL_COMMAND,
             codex_host = CODEX_HOST_INSTALL_COMMAND,
             codex_acp = CODEX_ACP_INSTALL_COMMAND,
-            cursor = cursor_install_windows_command(),
+            cursor = installer_command(CURSOR_INSTALL_SCRIPT),
             opencode_npm = OPENCODE_NPM_INSTALL_COMMAND,
             pi_host = PI_HOST_INSTALL_COMMAND,
             pi_acp = PI_ACP_INSTALL_COMMAND,
-            hermes = hermes_install_windows_command(),
-            qoder = qoder_install_windows_command(),
+            hermes = installer_command(HERMES_INSTALL_SCRIPT),
+            qoder = installer_command(QODER_INSTALL_SCRIPT),
             qoder_npm = QODER_NPM_INSTALL_COMMAND,
-            qoder_cn = qoder_cn_install_windows_command(),
+            qoder_cn = installer_command(QODER_CN_INSTALL_SCRIPT),
             qoder_cn_npm = QODER_CN_NPM_INSTALL_COMMAND,
-            grok = grok_install_windows_command(),
+            grok = installer_command(GROK_INSTALL_SCRIPT),
             grok_npm = GROK_NPM_INSTALL_COMMAND,
-            kimi = kimi_install_windows_command(),
+            kimi = installer_command(KIMI_INSTALL_SCRIPT),
             kimi_npm = KIMI_NPM_INSTALL_COMMAND,
             minimax = MINIMAX_CODE_INSTALL_COMMAND,
-            codebuddy = codebuddy_install_windows_command(),
+            codebuddy = installer_command(CODEBUDDY_INSTALL_SCRIPT),
             codebuddy_npm = CODEBUDDY_NPM_INSTALL_COMMAND,
             dsh = DSH_INSTALL_COMMAND,
         )
@@ -1365,22 +1117,22 @@ pub fn manual_install_commands_text() -> String {
             claude_acp = CLAUDE_ACP_INSTALL_COMMAND,
             codex_host = CODEX_HOST_INSTALL_COMMAND,
             codex_acp = CODEX_ACP_INSTALL_COMMAND,
-            cursor = CURSOR_INSTALL_UNIX,
+            cursor = CURSOR_INSTALL_SCRIPT,
             opencode = OPENCODE_INSTALL_UNIX,
             opencode_npm = OPENCODE_NPM_INSTALL_COMMAND,
             pi_host = PI_HOST_INSTALL_COMMAND,
             pi_acp = PI_ACP_INSTALL_COMMAND,
-            hermes = HERMES_INSTALL_UNIX,
-            qoder = QODER_INSTALL_UNIX,
+            hermes = HERMES_INSTALL_SCRIPT,
+            qoder = QODER_INSTALL_SCRIPT,
             qoder_npm = QODER_NPM_INSTALL_COMMAND,
-            qoder_cn = QODER_CN_INSTALL_UNIX,
+            qoder_cn = QODER_CN_INSTALL_SCRIPT,
             qoder_cn_npm = QODER_CN_NPM_INSTALL_COMMAND,
-            grok = GROK_INSTALL_UNIX,
+            grok = GROK_INSTALL_SCRIPT,
             grok_npm = GROK_NPM_INSTALL_COMMAND,
-            kimi = KIMI_INSTALL_UNIX,
+            kimi = KIMI_INSTALL_SCRIPT,
             kimi_npm = KIMI_NPM_INSTALL_COMMAND,
             minimax = MINIMAX_CODE_INSTALL_COMMAND,
-            codebuddy = CODEBUDDY_INSTALL_UNIX,
+            codebuddy = CODEBUDDY_INSTALL_SCRIPT,
             codebuddy_npm = CODEBUDDY_NPM_INSTALL_COMMAND,
             dsh = DSH_INSTALL_COMMAND,
         )

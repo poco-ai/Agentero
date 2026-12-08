@@ -47,7 +47,10 @@ vi.mock("@/lib/vault/store", () => ({
 	getVaultPath: () => vault.path,
 	vaultLoadGeneration: () => 0,
 }));
-vi.mock("@/lib/workspace/store", () => ({ currentWindowLabel: () => "main" }));
+vi.mock("@/lib/workspace/store", () => ({
+	currentWindowLabel: () => "main",
+	getTabs: () => [],
+}));
 vi.mock("@/lib/workspace/sidebar-files", () => ({
 	currentSidebarPaperNotes: (viewId?: string) =>
 		`papers/${viewId ?? "current"}/NOTES.md`,

@@ -101,16 +101,26 @@ export async function reconcileExternalLibraryChange(
 	vaultPath: string,
 	previous: readonly PaperLibraryRow[],
 	next: readonly PaperLibraryRow[],
+	isCurrent = () => getVaultPath() === vaultPath,
 ): Promise<void> {
 	if (
 		previous.length === 0 ||
 		!isTauri() ||
 		isRemoteVaultHandle(vaultPath) ||
-		getVaultPath() !== vaultPath
+		!isCurrent()
 	) {
 		return;
 	}
 	const { moves, removals } = planPaperPathChanges(previous, next);
+	// Do all asynchronous probes before mutating the workspace. A newer
+	// snapshot must never observe half of this one's moves.
+	const missing: string[] = [];
+	const removedPaths = removals.map(({ rel }) => joinVaultPath(vaultPath, rel));
+	for (const path of removedPaths) {
+		// Only a confirmed absence can close an open tab.
+		if (!(await vaultPathExists(path).catch(() => true))) missing.push(path);
+		if (!isCurrent()) return;
+	}
 	const treePaths: string[] = [];
 
 	for (const move of moves) {
@@ -122,14 +132,9 @@ export async function reconcileExternalLibraryChange(
 		treePaths.push(fromAbs, toAbs);
 	}
 
-	for (const removal of removals) {
-		const fromAbs = joinVaultPath(vaultPath, removal.rel);
-		// Moving a folder out of the watch root reports only its old path; the
-		// parent still needs a fresh listing to drop the stale tree node.
-		treePaths.push(fromAbs);
-		// A catalog row can briefly vanish while a write is in flight; only a
-		// folder that is really gone loses its state.
-		if (await vaultPathExists(fromAbs)) continue;
+	// A move out of the watch root may report only the old parent.
+	for (const path of removedPaths) treePaths.push(path);
+	for (const fromAbs of missing) {
 		closeTabsUnderPath(fromAbs);
 		setTreeSelectedPath((current) =>
 			current && isAtOrUnder(current, fromAbs) ? null : current,

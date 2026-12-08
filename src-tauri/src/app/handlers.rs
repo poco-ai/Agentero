@@ -1,15 +1,10 @@
-//! Command registration shared between desktop and mobile.
-//!
-//! Desktop-only commands are listed once so mobile targets do not
-//! duplicate the common list.
+//! One command list for the runtime and TypeScript export.
 
-/// Commands available on every platform (including iOS and Android).
-/// Desktop-only extras are appended by the caller; `$extra` stays a raw token
-/// stream so individual entries can carry `#[cfg(...)]` (e.g. features that
-/// need the desktop PDFium stack and are absent on mobile targets).
-macro_rules! common_commands {
-    ($($extra:tt)*) => {
-        ::tauri::generate_handler![
+// Tauri takes plain paths. Specta also needs the concrete runtime for generic
+// commands. Keep desktop-only entries in export order, gated on mobile.
+macro_rules! command_list {
+    ($emit:ident, [$($runtime:tt)*], [$($desktop_only:tt)*], $($extra:tt)*) => {
+        $emit![
             crate::features::system::settings::commands::settings_get,
             crate::features::system::settings::commands::settings_set,
             crate::features::system::layout::commands::layout_chrome_get,
@@ -44,6 +39,10 @@ macro_rules! common_commands {
             crate::features::agent::commands::doctor_check_host,
             crate::features::agent::commands::doctor_install_node,
             crate::features::agent::commands::doctor_check_agents,
+            $($desktop_only)*
+            crate::features::agent::commands::doctor_open_agent_login_terminal,
+            $($desktop_only)*
+            crate::features::agent::commands::doctor_open_agent_cli_terminal,
             crate::features::system::network::commands::doctor_check_network,
             crate::features::system::desktop_apps::commands::desktop_apps_probe,
             crate::features::system::desktop_apps::commands::desktop_app_open,
@@ -98,9 +97,9 @@ macro_rules! common_commands {
             crate::features::agent::commands::agent_respond_ask_user,
             crate::features::agent::commands::agent_resolve_citation,
             crate::features::agent::commands::agent_resolve_evidence,
-            #[cfg(not(any(target_os = "android",target_os = "ios")))]
+            $($desktop_only)*
             crate::app::workspace_cli::workspace_cli_reply,
-            #[cfg(not(any(target_os = "android",target_os = "ios")))]
+            $($desktop_only)*
             crate::app::workspace_cli::workspace_open_source,
             crate::features::markdown::wiki::commands::graph_get_backlinks,
             crate::features::markdown::wiki::commands::wiki_resolve,
@@ -119,7 +118,7 @@ macro_rules! common_commands {
             crate::features::vault::doctor::commands::doctor_fix_catalog_duplicates,
             crate::features::vault::commands::vault_create,
             crate::features::vault::commands::vault_ensure,
-            crate::app::vault_session::fs_scope::vault_allow_fs_scope,
+            crate::app::vault_session::fs_scope::vault_allow_fs_scope $($runtime)*,
             crate::app::vault_session::lifecycle::vault_hold,
             crate::app::vault_session::lifecycle::vault_release,
             crate::features::vault::commands::vault_tree_build,
@@ -153,7 +152,7 @@ macro_rules! common_commands {
             crate::features::paper::analyze::refs::commands::library_citing_scan,
             crate::features::paper::discovery::coolpapers::commands::paper_coolpapers_notes,
             crate::features::paper::discovery::coolpapers::commands::paper_coolpapers_import,
-                        crate::features::paper::catalog::commands::catalog_list_properties,
+            crate::features::paper::catalog::commands::catalog_list_properties,
             crate::features::paper::catalog::commands::catalog_create_property,
             crate::features::paper::catalog::commands::catalog_update_property,
             crate::features::paper::catalog::commands::catalog_delete_property,
@@ -179,13 +178,15 @@ macro_rules! common_commands {
             crate::features::markdown::search::commands::vault_search,
             crate::features::markdown::tables::commands::research_table_list,
             crate::features::markdown::tables::commands::research_table_backlinks,
-            #[cfg(not(any(target_os = "ios", target_os = "android")))]
+            $($desktop_only)*
             crate::features::markdown::tables::commands::analytics_query,
-            #[cfg(not(any(target_os = "ios", target_os = "android")))]
+            $($desktop_only)*
             crate::features::markdown::tables::commands::analytics_export,
             crate::core::usage::commands::activity_record_events,
             crate::core::usage::commands::usage_clear,
             crate::core::usage::commands::usage_board_query,
+            $($desktop_only)*
+            crate::core::telemetry::commands::feedback_submit,
             crate::app::logging::logs_clear,
             crate::features::paper::discovery::feeds::commands::feeds_list,
             crate::features::paper::discovery::feeds::commands::feeds_add,
@@ -211,11 +212,14 @@ macro_rules! common_commands {
     };
 }
 
-/// Attach the platform-appropriate invoke handler to the builder.
-pub fn attach_handlers(builder: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wry> {
-    #[cfg(not(any(target_os = "ios", target_os = "android")))]
-    {
-        builder.invoke_handler(common_commands![
+#[cfg(any(
+    test,
+    feature = "bindings-export",
+    not(any(target_os = "ios", target_os = "android"))
+))]
+macro_rules! desktop_commands {
+    ($emit:ident, [$($runtime:tt)*]) => {
+        command_list![$emit, [$($runtime)*], [],
             crate::integration::bridge::commands::bridge_start,
             crate::integration::bridge::commands::bridge_stop,
             crate::integration::bridge::commands::bridge_status,
@@ -223,13 +227,13 @@ pub fn attach_handlers(builder: tauri::Builder<tauri::Wry>) -> tauri::Builder<ta
             crate::integration::bridge::commands::bridge_pair_respond,
             crate::integration::bridge::commands::bridge_devices,
             crate::integration::bridge::commands::bridge_revoke_device,
-            crate::features::zhihu::commands::zhihu_probe,
-            crate::features::zhihu::commands::zhihu_search,
-            crate::features::zhihu::commands::zhihu_question_draft,
             crate::features::agent::commands::agent_run_tool_lifecycle,
             crate::features::agent::commands::agent_run_partial_uninstall,
             crate::features::agent::commands::agent_lifecycle_cancel,
             crate::features::agent::commands::agent_tool_uninstall_info,
+            crate::features::zhihu::commands::zhihu_probe,
+            crate::features::zhihu::commands::zhihu_search,
+            crate::features::zhihu::commands::zhihu_question_draft,
             crate::features::agent::commands::agent_run_once,
             crate::features::agent::commands::agent_list_sessions,
             crate::features::agent::commands::agent_load_session,
@@ -238,8 +242,6 @@ pub fn attach_handlers(builder: tauri::Builder<tauri::Wry>) -> tauri::Builder<ta
             crate::features::agent::commands::agent_warm,
             crate::features::agent::commands::agent_pi_project_trust_status,
             crate::features::agent::commands::agent_pi_project_trust_grant,
-            crate::features::agent::commands::doctor_open_agent_login_terminal,
-            crate::features::agent::commands::doctor_open_agent_cli_terminal,
             crate::integration::remote::commands::remote_connect,
             crate::integration::remote::commands::remote_probe,
             crate::integration::remote::commands::remote_browse,
@@ -267,7 +269,6 @@ pub fn attach_handlers(builder: tauri::Builder<tauri::Wry>) -> tauri::Builder<ta
             crate::app::terminal::commands::terminal_apps_probe,
             crate::app::open_with::commands::path_open_with_apps,
             crate::app::open_with::commands::path_open_with,
-            #[cfg(not(any(target_os = "ios", target_os = "android")))]
             crate::app::open_with::commands::path_open_default,
             crate::app::window::commands::window_new,
             crate::app::window::commands::settings_window_open,
@@ -281,7 +282,6 @@ pub fn attach_handlers(builder: tauri::Builder<tauri::Wry>) -> tauri::Builder<ta
             crate::features::paper::alphaxiv::commands::alphaxiv_save_key,
             crate::features::paper::alphaxiv::commands::alphaxiv_clear_key,
             crate::features::paper::alphaxiv::commands::alphaxiv_list_folders,
-            #[cfg(not(any(target_os = "ios", target_os = "android")))]
             crate::features::paper::alphaxiv::commands::alphaxiv_prepare_notes,
             crate::integration::sync::commands::sync_get_status,
             crate::integration::sync::commands::sync_configure,
@@ -315,17 +315,14 @@ pub fn attach_handlers(builder: tauri::Builder<tauri::Wry>) -> tauri::Builder<ta
             crate::integration::mcp::commands::mcp_tunnel_stop,
             crate::app::open_request::commands::vault_open_take_pending,
             crate::app::open_request::commands::ui_request_take_pending,
-            #[cfg(not(any(target_os = "ios", target_os = "android")))]
-            crate::features::system::updater::app_update_check,
+            crate::features::system::updater::app_update_check $($runtime)*,
             crate::features::system::updater::app_changelog,
-            crate::features::agent::install::commands::cli_install_status,
-            crate::features::agent::install::commands::cli_install_command,
-            crate::features::agent::install::commands::cli_uninstall_command,
-            crate::app::finder_service::commands::finder_service_status,
-            crate::app::finder_service::commands::finder_service_install,
-            crate::app::finder_service::commands::finder_service_uninstall,
-            #[cfg(not(any(target_os = "ios", target_os = "android")))]
-            crate::core::telemetry::commands::feedback_submit,
+            crate::features::agent::install::commands::cli_install_status $($runtime)*,
+            crate::features::agent::install::commands::cli_install_command $($runtime)*,
+            crate::features::agent::install::commands::cli_uninstall_command $($runtime)*,
+            crate::app::finder_service::commands::finder_service_status $($runtime)*,
+            crate::app::finder_service::commands::finder_service_install $($runtime)*,
+            crate::app::finder_service::commands::finder_service_uninstall $($runtime)*,
             crate::features::pdf::export::commands::export_system_cjk_font,
             crate::features::pdf::bookmarks::pdf_save_bookmarks,
             crate::features::pdf::annotations::pdf_save_annotations,
@@ -337,6 +334,15 @@ pub fn attach_handlers(builder: tauri::Builder<tauri::Wry>) -> tauri::Builder<ta
             crate::app::sidebar_browser::cookie_commands::sidebar_browser_cookie_command,
             crate::app::sidebar_browser::annotation_commands::sidebar_browser_annotation_command,
             crate::features::compile::detect_latex_engines,
+            crate::features::rtex::rtex_status,
+            crate::features::rtex::rtex_start,
+            crate::features::rtex::rtex_edit,
+            crate::features::rtex::rtex_set_document,
+            crate::features::rtex::rtex_request_layout,
+            crate::features::rtex::rtex_pause_background,
+            crate::features::rtex::rtex_stop,
+            crate::features::rtex::rtex_kpsewhich,
+            crate::features::rtex::rtex_read_tex_file,
             crate::features::compile::clean_latex_aux_files,
             crate::features::compile::chktex_lint,
             crate::features::compile::root::resolve_latex_root,
@@ -345,43 +351,33 @@ pub fn attach_handlers(builder: tauri::Builder<tauri::Wry>) -> tauri::Builder<ta
             crate::features::compile::tools::latex_synctex_forward,
             crate::features::compile::tools::latex_synctex_backward,
             crate::features::compile::tools::latex_clean,
+            crate::features::jobs::commands::job_latex_compile_enqueue,
+            crate::features::jobs::commands::job_jev_smart_highlights_enqueue,
+            crate::features::jev::commands::jev_probe_health,
             crate::features::writing::cloud::writing_cloud_state,
             crate::features::writing::sync::writing_sync_project,
             crate::features::writing::sync::writing_git_log,
             crate::features::writing::sync::writing_git_diff,
             crate::features::writing::sync::writing_git_restore,
-            // Real-time preview shells out to LuaLaTeX and is desktop-only
-            // (see `features::rtex`'s cfg gate).
-            #[cfg(not(any(target_os = "ios", target_os = "android")))]
-            crate::features::rtex::rtex_status,
-            #[cfg(not(any(target_os = "ios", target_os = "android")))]
-            crate::features::rtex::rtex_start,
-            #[cfg(not(any(target_os = "ios", target_os = "android")))]
-            crate::features::rtex::rtex_edit,
-            #[cfg(not(any(target_os = "ios", target_os = "android")))]
-            crate::features::rtex::rtex_set_document,
-            #[cfg(not(any(target_os = "ios", target_os = "android")))]
-            crate::features::rtex::rtex_request_layout,
-            #[cfg(not(any(target_os = "ios", target_os = "android")))]
-            crate::features::rtex::rtex_pause_background,
-            #[cfg(not(any(target_os = "ios", target_os = "android")))]
-            crate::features::rtex::rtex_stop,
-            #[cfg(not(any(target_os = "ios", target_os = "android")))]
-            crate::features::rtex::rtex_kpsewhich,
-            #[cfg(not(any(target_os = "ios", target_os = "android")))]
-            crate::features::rtex::rtex_read_tex_file,
-            crate::features::jobs::commands::job_latex_compile_enqueue,
-            // jEV smart highlights need the desktop PDFium stack (see
-            // `features::jev`), so they are absent on mobile targets.
-            #[cfg(not(any(target_os = "ios", target_os = "android")))]
-            crate::features::jobs::commands::job_jev_smart_highlights_enqueue,
-            #[cfg(not(any(target_os = "ios", target_os = "android")))]
-            crate::features::jev::commands::jev_probe_health,
-        ])
+        ]
+    };
+}
+
+#[cfg(any(test, feature = "bindings-export"))]
+pub(super) fn desktop_bindings() -> tauri_specta::Commands<tauri::Wry> {
+    use tauri_specta::collect_commands;
+    desktop_commands!(collect_commands, [::<tauri::Wry>])
+}
+
+pub fn attach_handlers(builder: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wry> {
+    use tauri::generate_handler;
+    #[cfg(not(any(target_os = "ios", target_os = "android")))]
+    {
+        builder.invoke_handler(desktop_commands!(generate_handler, []))
     }
     #[cfg(any(target_os = "ios", target_os = "android"))]
     {
-        builder.invoke_handler(common_commands![
+        builder.invoke_handler(command_list![generate_handler, [], [#[cfg(desktop)]],
             crate::integration::bridge::client_commands::bridge_connect,
             crate::integration::bridge::client_commands::bridge_resume,
             crate::integration::bridge::client_commands::bridge_disconnect,
