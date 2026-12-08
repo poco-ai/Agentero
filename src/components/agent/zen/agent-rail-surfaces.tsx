@@ -5,12 +5,17 @@
  * surfaces (广场 → CCF 截稿) would otherwise be out of reach while a
  * conversation is open. These rows mirror those virtual nodes as shortcuts and
  * open them as tabs in the Agent workspace itself, so the conversation keeps
- * running and is still on screen next to the panel.
+ * running and is still on screen next to the panel. Rows borrow the file
+ * tree's inset and icon box, so they line up with the vault groups below
+ * instead of floating on their own grid.
  */
 
 import { useTranslation } from "react-i18next";
 import { PLAZA_SOURCE_ICONS } from "@/components/plaza/source-icons";
-import { FILE_TREE_ROW_STATE } from "@/components/sidebar/tree-row-styles";
+import {
+	FILE_TREE_ROW_STATE,
+	TREE_ROW_INSET_PX,
+} from "@/components/sidebar/tree-row-styles";
 import { useSettings } from "@/hooks/use-app-stores";
 import { agentDock } from "@/lib/agent/agent-dock-registry";
 import { closeAgentWindow } from "@/lib/agent/agent-window";
@@ -54,8 +59,9 @@ export function AgentRailSurfaces({ className }: { className?: string }) {
 						key={surface.id}
 						type="button"
 						onClick={() => openSurfaceTab(surface.path)}
+						style={{ paddingLeft: TREE_ROW_INSET_PX }}
 						className={cn(
-							"apple-press flex h-7 w-full min-w-0 items-center gap-1.5 rounded-md px-2.5 text-xs",
+							"apple-press flex h-7 w-full min-w-0 items-center gap-1 rounded-md pr-2 text-xs",
 							FILE_TREE_ROW_STATE,
 						)}
 					>
