@@ -4,7 +4,7 @@ import { commands } from "@/lib/core/bindings";
 import { errorText } from "@/lib/core/error";
 import { scheduleIdle } from "@/lib/core/idle";
 import { callApiResult } from "@/lib/core/ipc";
-import { toVaultRelative } from "@/lib/core/path";
+import { normalizePath, toVaultRelative } from "@/lib/core/path";
 import { enqueueTaskSettled } from "@/lib/core/tasks";
 import { isTauri } from "@/lib/core/tauri";
 import {
@@ -538,7 +538,7 @@ export async function loadTabResources(
 		// The resource strategy comes from the mode registry (viewer/index.ts).
 		// PDF bytes are read only when this file's resource is pdf.
 		const mode = preferredModeForPath(path);
-		const isNotes = normalizePathKey(path) === normalizePathKey(notesPath);
+		const isNotes = normalizePath(path) === normalizePath(notesPath);
 		// Any other root-level document of the paper is a note the notes column
 		// can show; name it after the paper column it belongs to.
 		const isPaperNote = !isNotes && isPaperNoteDocPath(path, paperDir);

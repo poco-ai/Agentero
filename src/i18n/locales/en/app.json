@@ -203,6 +203,7 @@
 		"newNote": "New note",
 		"renameNote": "Rename",
 		"renameNoteAria": "Rename note {{name}}",
+		"renameNoteMarkdownOnly": "Keep a Markdown extension when renaming this note.",
 		"openTexPdf": "Open PDF",
 		"texCompiling": "Compiling…",
 		"contextCopyPath": "Copy path",

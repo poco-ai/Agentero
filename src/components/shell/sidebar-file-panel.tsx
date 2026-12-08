@@ -60,24 +60,42 @@ export function SidebarFilePanel({
 	const railOpen = useUiStore(
 		(store) => store.rightSidebarOpen || store.rightRailSlidingOut,
 	);
+	const path = joinVaultPath(vault, target.vaultRelPath);
 	const [visible, setVisible] = useState(api.isVisible);
-	const [htmlGrant, setHtmlGrant] = useState(params.file?.htmlGrant);
-	const [loadError, setLoadError] = useState<string>();
+	const [html, setHtml] = useState(() => ({
+		path,
+		grant: params.file?.htmlGrant,
+	}));
+	const [failedLoad, setFailedLoad] = useState<{
+		path: string;
+		message: string;
+	}>();
+	const loadError = failedLoad?.path === path ? failedLoad.message : undefined;
 	const tab = useStore(sidebarDocuments, (store) =>
 		store.tabs.find((tab) => tab.id === api.id),
 	);
 	const editor = useSidebarEditor(vault);
-	const path = joinVaultPath(vault, target.vaultRelPath);
 	const paper =
 		target.kind === "pdf"
 			? sidebarPaperForPdf(path, paperFolders)
 			: paperDirFromPath(path, paperFolders);
-	const paperNotes = paper ? notesPathForPaper(paper) : null;
 	const notesPath =
-		target.kind === "notes" && path !== paperNotes ? null : paperNotes;
+		target.kind === "notes"
+			? (params.paperNotes ?? null)
+			: paper
+				? notesPathForPaper(paper)
+				: null;
 	const pane = target.pane;
 	const mode = pane ?? (target.kind === "notes" ? "markdown" : target.kind);
 	const comparisonOpen = usePdfTranslationPaneOpen(api.id, paper);
+	// Dockview moves the live document record in place. Register it for the
+	// panel's lifetime so path changes don't discard seeds or editor state.
+	const [initialDocument] = useState(() => ({
+		...createPlaceholderTab(path, mode, api.id),
+		pane,
+		title: api.title ?? "",
+		notesPath,
+	}));
 
 	useEffect(() => {
 		const listener = api.onDidVisibilityChange(({ isVisible }) =>
@@ -86,10 +104,7 @@ export function SidebarFilePanel({
 		return () => listener.dispose();
 	}, [api]);
 	useEffect(() => {
-		setSidebarDocuments((tabs) => [
-			...tabs,
-			{ ...createPlaceholderTab(path, mode, api.id), pane },
-		]);
+		setSidebarDocuments((tabs) => [...tabs, initialDocument]);
 		return () => {
 			removeTabAnnotations([api.id]);
 			revokeTabMediaSources(
@@ -97,27 +112,26 @@ export function SidebarFilePanel({
 			);
 			setSidebarDocuments((tabs) => tabs.filter((tab) => tab.id !== api.id));
 		};
-	}, [api.id, mode, pane, path]);
+	}, [api.id, initialDocument]);
 	useEffect(() => {
 		patchSidebarDocument(api.id, { notesPath });
 	}, [api.id, notesPath]);
 	useEffect(() => {
 		if ((!railOpen || (!visible && !comparisonOpen)) && !params.file) return;
-		if (tab?.loaded || loadError) return;
+		if (tab?.path !== path || tab.loaded || loadError) return;
 		let cancelled = false;
 		const apply = (data: SidebarFileData) => {
-			if (cancelled) return;
+			const current = getSidebarDocuments().find((tab) => tab.id === api.id);
+			if (cancelled || current?.path !== path) return;
 			const nextImageUrl = data.imageBytes
 				? URL.createObjectURL(
 						new Blob([data.imageBytes], { type: imageMimeFromPath(path) }),
 					)
 				: null;
-			const previousImageUrl = getSidebarDocuments().find(
-				(candidate) => candidate.id === api.id,
-			)?.imageUrl;
+			const previousImageUrl = current.imageUrl;
 			if (previousImageUrl && previousImageUrl !== nextImageUrl)
 				revokePdfViewerSource(previousImageUrl);
-			setHtmlGrant(data.htmlGrant);
+			setHtml({ path, grant: data.htmlGrant });
 			patchSidebarDocument(api.id, {
 				pdfBytes: data.pdfBytes ?? null,
 				imageUrl: nextImageUrl,
@@ -135,7 +149,7 @@ export function SidebarFilePanel({
 		else if (sourceBytes) apply({ pdfBytes: sourceBytes });
 		else
 			void readPanelFile(vault, target).then(apply, (error: unknown) => {
-				if (!cancelled) setLoadError(errorText(error));
+				if (!cancelled) setFailedLoad({ path, message: errorText(error) });
 			});
 		return () => {
 			cancelled = true;
@@ -150,6 +164,7 @@ export function SidebarFilePanel({
 		vault,
 		visible,
 		railOpen,
+		tab?.path,
 		tab?.loaded,
 		loadError,
 	]);
@@ -162,7 +177,7 @@ export function SidebarFilePanel({
 					type="button"
 					variant="outline"
 					onClick={() => {
-						setLoadError(undefined);
+						setFailedLoad(undefined);
 					}}
 				>
 					{t("sidebarTabs.retry")}
@@ -185,7 +200,7 @@ export function SidebarFilePanel({
 					target.kind === "pdf" && !paper ? sidebarPreviewPdf : sidebarFilePdf
 				}
 				text={sidebarTextActions}
-				localHtmlGrant={htmlGrant}
+				localHtmlGrant={html.path === tab.path ? html.grant : undefined}
 			/>
 		</div>
 	);

@@ -57,6 +57,7 @@ import {
 } from "@/lib/plaza";
 import { loadSettings } from "@/lib/settings";
 import { closeCurrentWindow } from "@/lib/shell/close-window";
+import { remapSidebarPaths } from "@/lib/shell/sidebar-tabs";
 import { setLayoutMode, uiStore } from "@/lib/shell/ui-store";
 import { type FileNode, joinVaultPath } from "@/lib/vault";
 import {
@@ -884,7 +885,22 @@ export function remapMovedWorkspacePaths(
 		toAbs,
 		fromRel,
 		toRel,
-	);
+	).map((tab, index) => {
+		const previous = previousTabs[index];
+		// Derive the title from the move, not from a new lookup by destination.
+		if (
+			!previous ||
+			previous.path === tab.path ||
+			basenameOf(previous.path) === basenameOf(tab.path) ||
+			!tabIsPaperNoteDocument(tab)
+		) {
+			return tab;
+		}
+		return {
+			...tab,
+			title: paperNotePaneTitle(tab.path, tab.notesPath, tab.paperMeta),
+		};
+	});
 	for (let index = 0; index < previousTabs.length; index++) {
 		const previous = previousTabs[index];
 		const remapped = remappedTabs[index];
@@ -904,6 +920,7 @@ export function remapMovedWorkspacePaths(
 	});
 	if (annotationMoves.length) remapTabAnnotations(annotationMoves);
 	setTabs(remappedTabs);
+	remapSidebarPaths(fromAbs, toAbs, fromRel, toRel);
 	const movedLoads = remappedTabs
 		.filter(
 			(tab, index) =>
