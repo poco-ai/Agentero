@@ -137,7 +137,7 @@
 		"codemirror-lang-latex": "^0.6.1",
 		"dockview": "7.0.4",
 		"dockview-react": "^7.0.4",
-		"dompurify": "3.4.17",
+		"dompurify": "3.5.1",
 		"driver.js": "^1.8.0",
 		"harfbuzzjs": "1.6.1",
 		"html-react-parser": "^6.1.9",
