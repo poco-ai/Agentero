@@ -33,9 +33,26 @@ const buffers = new Map<string, () => string>();
 let bufferVersion = 0;
 const bufferListeners = new Set<() => void>();
 
-function touchTexBuffers(): void {
+/**
+ * Keystrokes call `invalidateTexProjectIndex` once per doc change, but the
+ * subscribers (the problems bar) re-read every open buffer and re-scan it.
+ * Publishing once per burst keeps typing off that path; the trailing edge
+ * still lands the final state ~160ms after the user stops.
+ */
+const BUFFER_NOTIFY_DELAY_MS = 160;
+let bufferNotifyTimer: ReturnType<typeof setTimeout> | null = null;
+
+function publishTexBuffers(): void {
 	bufferVersion += 1;
 	for (const listener of bufferListeners) listener();
+}
+
+function touchTexBuffers(): void {
+	if (bufferNotifyTimer !== null) clearTimeout(bufferNotifyTimer);
+	bufferNotifyTimer = setTimeout(() => {
+		bufferNotifyTimer = null;
+		publishTexBuffers();
+	}, BUFFER_NOTIFY_DELAY_MS);
 }
 
 /** Re-read mounted TeX buffers after an edit. The snapshot is the version. */
@@ -138,6 +155,66 @@ function lineNumber(source: string, offset: number): number {
 	return line;
 }
 
+/**
+ * Parsing every project file costs ~200ms on a thesis-sized project, and the
+ * outline rebuild runs it after each typing pause. A file's parse depends only
+ * on its own bytes, so keep the last result per path and re-parse just the
+ * buffer that changed.
+ */
+type ParsedTexFile = {
+	source: string;
+	items: TexOutlineItem[];
+	citations: TexCitation[];
+	labels: TexLabel[];
+};
+type ParsedBibFile = {
+	source: string;
+	citations: TexCitation[];
+};
+const texFileCache = new Map<string, ParsedTexFile>();
+const bibFileCache = new Map<string, ParsedBibFile>();
+
+function parseTexFile(
+	key: string,
+	path: string,
+	source: string,
+): ParsedTexFile {
+	const doc = EditorState.create({ doc: source }).doc;
+	const items = texOutlineFromTree(
+		latexLanguage.parser.parse(source).topNode,
+		doc,
+	).map((item) => ({ ...item, path, id: `${key}:${item.id}` }));
+	const citations = parseTexBibitems(source).map((entry) => ({
+		...entry,
+		path,
+		line: lineNumber(source, entry.from),
+	}));
+	const labels: TexLabel[] = [];
+	for (const item of items) {
+		if (item.kind !== "label") continue;
+		const from = doc.line(Math.max(1, item.line - 2)).from;
+		const to = doc.line(Math.min(doc.lines, item.line + 3)).to;
+		labels.push({
+			key: item.title,
+			path,
+			line: item.line,
+			preview: source.slice(from, to),
+		});
+	}
+	return { source, items, citations, labels };
+}
+
+function parseBibFile(path: string, source: string): ParsedBibFile {
+	return {
+		source,
+		citations: parseBibEntries(source).map((entry) => ({
+			...entry,
+			path,
+			line: lineNumber(source, entry.from),
+		})),
+	};
+}
+
 /** Pure project index builder shared by completion, navigation and outline. */
 export function buildTexProjectIndex(
 	info: LatexProjectInfo,
@@ -149,35 +226,39 @@ export function buildTexProjectIndex(
 	const labels: TexLabel[] = [];
 	const citations: TexCitation[] = [];
 	const outlines = new Map<string, TexOutlineItem[]>();
+	const seenTex = new Set<string>();
+	const seenBib = new Set<string>();
 	for (const path of info.texFiles) {
-		const source = docs.get(texPathKey(path));
+		const key = texPathKey(path);
+		const source = docs.get(key);
 		if (source === undefined) continue;
-		const doc = EditorState.create({ doc: source }).doc;
-		const items = texOutlineFromTree(
-			latexLanguage.parser.parse(source).topNode,
-			doc,
-		).map((item) => ({ ...item, path, id: `${texPathKey(path)}:${item.id}` }));
-		outlines.set(texPathKey(path), items);
-		for (const entry of parseTexBibitems(source))
-			citations.push({ ...entry, path, line: lineNumber(source, entry.from) });
-		for (const item of items) {
-			if (item.kind !== "label") continue;
-			const from = doc.line(Math.max(1, item.line - 2)).from;
-			const to = doc.line(Math.min(doc.lines, item.line + 3)).to;
-			labels.push({
-				key: item.title,
-				path,
-				line: item.line,
-				preview: source.slice(from, to),
-			});
+		seenTex.add(key);
+		let parsed = texFileCache.get(key);
+		if (!parsed || parsed.source !== source) {
+			parsed = parseTexFile(key, path, source);
+			texFileCache.set(key, parsed);
 		}
+		outlines.set(key, parsed.items);
+		for (const entry of parsed.citations) citations.push(entry);
+		for (const entry of parsed.labels) labels.push(entry);
 	}
 	for (const path of info.bibFiles) {
-		const source = docs.get(texPathKey(path));
+		const key = texPathKey(path);
+		const source = docs.get(key);
 		if (source === undefined) continue;
-		for (const entry of parseBibEntries(source))
-			citations.push({ ...entry, path, line: lineNumber(source, entry.from) });
+		seenBib.add(key);
+		let parsed = bibFileCache.get(key);
+		if (!parsed || parsed.source !== source) {
+			parsed = parseBibFile(path, source);
+			bibFileCache.set(key, parsed);
+		}
+		for (const entry of parsed.citations) citations.push(entry);
 	}
+	// A project rename/removal must not keep stale sources alive.
+	for (const key of texFileCache.keys())
+		if (!seenTex.has(key)) texFileCache.delete(key);
+	for (const key of bibFileCache.keys())
+		if (!seenBib.has(key)) bibFileCache.delete(key);
 	const outline: TexOutlineItem[] = [];
 	const visit = (path: string, indent: number, ancestry: Set<string>) => {
 		const key = texPathKey(path);
