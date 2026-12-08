@@ -115,6 +115,11 @@ vi.mock("@/lib/vault/remote/remote-vault", () => ({
 }));
 vi.mock("@/lib/vault/store", () => ({
 	getVaultPath: mocks.getVaultPath,
+	currentVaultSession: () => ({
+		vaultPath: mocks.getVaultPath(),
+		isActive: () => true,
+		onDispose: () => () => {},
+	}),
 	refreshTree: mocks.refreshTree,
 	scheduleTreeRefresh: mocks.scheduleTreeRefresh,
 }));
@@ -207,6 +212,7 @@ describe("vault:opened scope", () => {
 	});
 
 	it("skips the Host hold and release for remote vaults, which have no local catalog", async () => {
+		mocks.getVaultPath.mockReturnValueOnce("remote:abc");
 		const release = emitScoped("vault:opened", {
 			vaultId: "remote:abc",
 			timestamp: 1,

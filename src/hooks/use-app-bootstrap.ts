@@ -9,7 +9,7 @@ import { loadCustomProperties } from "@/lib/paper/custom-properties-store";
 
 import { useTheme } from "next-themes";
 import { useEffect } from "react";
-import { useSettings, useVaultStore } from "@/hooks/use-app-stores";
+import { useSettings } from "@/hooks/use-app-stores";
 import { useInstitutionProxyHealth } from "@/hooks/use-institution-proxy-health";
 import { useUiRequest } from "@/hooks/use-ui-request";
 import { useVaultOpenRequest } from "@/hooks/use-vault-open-request";
@@ -39,7 +39,7 @@ import { registerLayoutTaskExecutor } from "@/lib/pdf/layout/enqueue-paper-layou
 import { registerLayoutTranslateTaskExecutor } from "@/lib/pdf/layout/headless-translate";
 import { applyDocumentChrome } from "@/lib/settings";
 import { validateRestoredVault } from "@/lib/vault/actions";
-import { setTree, setTreeLoading } from "@/lib/vault/store";
+import { setTree, setTreeLoading, vaultStore } from "@/lib/vault/store";
 
 export function useAppBootstrap(): void {
 	useCatalogChanges();
@@ -56,7 +56,6 @@ export function useAppBootstrap(): void {
 	const uiScale = useSettings((s) => s.uiScale);
 	const interfaceFontFamily = useSettings((s) => s.interfaceFontFamily);
 	const monoFontFamily = useSettings((s) => s.monoFontFamily);
-	const vaultPath = useVaultStore((s) => s.vaultPath);
 
 	useEffect(() => {
 		setTheme(theme);
@@ -113,21 +112,30 @@ export function useAppBootstrap(): void {
 		};
 	}, []);
 
-	// Per-vault side effects hang off vault:opened (see lifecycle/register.ts).
-	// Returning the scope release makes switch / close / unmount all tear down.
+	// Observe every switch, including A → B → A within a single React render.
 	useEffect(() => {
-		if (!vaultPath) {
+		function open(vaultPath: string | null) {
+			if (vaultPath)
+				return lifecycle.emitScoped("vault:opened", {
+					vaultId: vaultPath,
+					timestamp: Date.now(),
+				});
 			setTree([]);
 			setTreeLoading(false);
 			void refreshLibrary();
 			void loadCustomProperties();
-			return;
 		}
-		return lifecycle.emitScoped("vault:opened", {
-			vaultId: vaultPath,
-			timestamp: Date.now(),
+		let release = open(vaultStore.getState().vaultPath);
+		const unsubscribe = vaultStore.subscribe(({ vaultPath }, previous) => {
+			if (vaultPath === previous.vaultPath) return;
+			release?.();
+			release = open(vaultPath);
 		});
-	}, [vaultPath]);
+		return () => {
+			unsubscribe();
+			release?.();
+		};
+	}, []);
 
 	// Start listening for renderer-executed JobCenter offers.
 	useEffect(() => {

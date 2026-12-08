@@ -52,6 +52,7 @@ import { seedVaultSkills } from "@/lib/vault/actions";
 import { joinVaultPath } from "@/lib/vault/path";
 import { isRemoteVaultHandle } from "@/lib/vault/remote/remote-vault";
 import {
+	currentVaultSession,
 	getVaultPath,
 	refreshTree,
 	scheduleTreeRefresh,
@@ -108,6 +109,25 @@ export function registerLifecycleHandlers(): () => void {
 			}
 		}),
 		lifecycle.on("vault:opened", async ({ vaultId }) => {
+			const session = currentVaultSession();
+			if (session.vaultPath !== vaultId) return;
+			const clearState = () => {
+				dismissPaperBackfill(vaultId);
+				cancelSilentCitationBackfill(vaultId);
+				clearLibraryVaultState();
+				clearWikiVaultState();
+				clearAgentVaultState();
+				// A switch from inside the Agent window (the greeting's vault menu)
+				// keeps the window up with a fresh greeting; every other switch drops
+				// the old conversations and falls back to the reading workspace.
+				const keepAgentWindow = rebaseAgentWindowForVaultSwitch();
+				if (!keepAgentWindow) closeZenWorkspace();
+				clearAnnotationsVaultState();
+				clearLayoutVaultState();
+				clearUiVaultState({ keepAgentWindow });
+			};
+			// The old window state must be gone before the next vault is published.
+			const detach = session.onDispose(clearState);
 			const opened = Promise.all([
 				refreshTree(vaultId),
 				refreshLibrary(),
@@ -123,41 +143,29 @@ export function registerLifecycleHandlers(): () => void {
 					logger.warn("vault hold failed", { error: errorText(e) });
 				});
 			}
-			if (isTauri() && !perfActive() && !isRemoteVaultHandle(vaultId)) {
+			if (
+				session.isActive() &&
+				isTauri() &&
+				!perfActive() &&
+				!isRemoteVaultHandle(vaultId)
+			) {
 				void maybeShowPaperBackfill(vaultId);
-			}
-			if (isTauri() && !perfActive() && !isRemoteVaultHandle(vaultId)) {
 				// Auto-ingest: adopt bare papers/ folders created while the app
 				// was closed; the FS watcher only covers the live session.
 				void callApiResult(
 					() => commands.paperIngestReconcile({ vaultPath: vaultId }),
 					{ fallback: "paper ingest reconcile failed" },
 				).catch(() => undefined);
-			}
-			if (isTauri() && !perfActive() && !isRemoteVaultHandle(vaultId)) {
 				// Warm today's arXiv ranking so the Plaza panel opens instantly. The
 				// Host returns its stored same-day run untouched and exits early when
 				// no embedding endpoint is configured, so this is usually free.
 				void recommendArxiv({ vaultPath: vaultId }).catch(() => undefined);
 			}
-			// `vaultId` is captured at setup, so this names the vault being closed.
-			// `activateVault` keeps its own synchronous clears: those stop the first
-			// painted frame of the new vault from showing the old one, which is a
-			// different concern from releasing resources.
+			// The bus serializes Host release after hold, including a switch
+			// that occurred while the hold IPC was pending.
 			return () => {
-				dismissPaperBackfill(vaultId);
-				cancelSilentCitationBackfill(vaultId);
-				clearLibraryVaultState();
-				clearWikiVaultState();
-				clearAgentVaultState();
-				// A switch from inside the Agent window (the greeting's vault menu)
-				// keeps the window up with a fresh greeting; every other switch drops
-				// the old conversations and falls back to the reading workspace.
-				const keepAgentWindow = rebaseAgentWindowForVaultSwitch();
-				if (!keepAgentWindow) closeZenWorkspace();
-				clearAnnotationsVaultState();
-				clearLayoutVaultState();
-				clearUiVaultState({ keepAgentWindow });
+				detach();
+				if (session.isActive()) clearState();
 				if (isTauri() && !isRemoteVaultHandle(vaultId)) {
 					void callApi(() => commands.vaultRelease(vaultId), {
 						fallback: "vault release failed",
