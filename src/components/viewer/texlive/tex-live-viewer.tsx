@@ -689,6 +689,15 @@ export function TexLiveViewer({
 				unlisten = await listen<RtexEventPayload>("rtex:event", (event) =>
 					onEvent(event.payload),
 				);
+				// StrictMode runs the cleanup before this await settles, so the
+				// cleanup saw `unlisten == null`. Returning without unlistening
+				// leaked one listener per mount: every rtex event was handled
+				// twice, doubling the per-keystroke render work.
+				if (disposed) {
+					unlisten();
+					unlisten = null;
+					return;
+				}
 				const session = await startTexLiveSession(rootPath, vaultPath);
 				if (disposed) {
 					await stopTexLiveSession(session.id);
