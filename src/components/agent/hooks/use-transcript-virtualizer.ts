@@ -13,14 +13,23 @@ import { useUiScale } from "@/lib/settings";
 /** Even short messages benefit from windowing once the history gets long. */
 export const VIRTUALIZE_MIN_LINES = 80;
 
-// Count completed rich text only. A growing reply must not switch scroll
-// strategies mid-stream, and a handful of rows cannot benefit from windowing.
 const OVERSCAN = 3;
+
+// A reply finishing, failing or being cancelled must not replace the scroll
+// layout under a reader. Ignore trailing status rows and the latest reply's
+// text until the next turn begins.
 function needsWindowing(lines: ChatLine[]): boolean {
-	if (lines.length >= VIRTUALIZE_MIN_LINES) return true;
-	if (lines.length <= 2 * OVERSCAN + 1) return false;
+	let count = lines.length;
+	while (count > 0) {
+		const kind = lines[count - 1].kind;
+		if (kind !== "system" && kind !== "error") break;
+		count--;
+	}
+	if (count >= VIRTUALIZE_MIN_LINES) return true;
+	if (count <= 2 * OVERSCAN + 1) return false;
 	let characters = 0;
-	for (const line of lines) {
+	for (let index = 0; index < count - 1; index++) {
+		const line = lines[index];
 		if (line.kind !== "agent" || line.streaming) continue;
 		for (const part of line.parts) {
 			if (part.type === "text") characters += part.text.length;
