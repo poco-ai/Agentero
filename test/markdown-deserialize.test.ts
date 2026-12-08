@@ -362,6 +362,87 @@ describe("escapeStrayMdxBraces", () => {
 	});
 });
 
+describe("#1360 list-indented and multiline math stays literal", () => {
+	const formula = String.raw`\log p_\theta(\mathbf{x}) = \sum_{b=1}^{B} \log p_\theta(\mathbf{x}^b \mid \mathbf{x}^{<b})`;
+	const lineOne = String.raw`\log p_\theta(\mathbf{x}) = \sum_{b=1}^{B}`;
+	const lineTwo = String.raw`\log p_\theta(\mathbf{x}^b \mid \mathbf{x}^{<b})`;
+
+	function texOf(source: string): string[] {
+		const value = deserializeMarkdownBody(
+			createSlateEditor({ plugins: MarkdownKit }),
+			source,
+		);
+		const out: string[] = [];
+		const walk = (node: unknown) => {
+			if (!node || typeof node !== "object") return;
+			const record = node as { texExpression?: unknown; children?: unknown[] };
+			if (typeof record.texExpression === "string")
+				out.push(record.texExpression);
+			for (const child of record.children ?? []) walk(child);
+		};
+		for (const node of value) walk(node);
+		return out;
+	}
+
+	function roundTrip(source: string): string {
+		const value = deserializeMarkdownBody(
+			createSlateEditor({ plugins: MarkdownKit }),
+			source,
+		);
+		return createSlateEditor({ plugins: MarkdownKit, value })
+			.getApi(MarkdownPlugin)
+			.markdown.serialize();
+	}
+
+	it("keeps a display formula indented under a list item", () => {
+		const source = `1. 全局似然可以分解：\n\n    $$${formula}$$\n\n2. 下一步\n`;
+		expect(texOf(source)).toEqual([formula]);
+		expect(roundTrip(source)).not.toContain("&#123;");
+		expect(roundTrip(source)).not.toContain("&lt;");
+	});
+
+	it("keeps a dollar formula that spans lines", () => {
+		const inner = `${lineOne}\n${lineTwo}`;
+		const source = `$${inner}$\n`;
+		expect(texOf(source)).toEqual([inner]);
+		expect(roundTrip(source)).not.toContain("&#123;");
+		expect(roundTrip(source)).not.toContain("&lt;");
+	});
+
+	it("keeps a display formula that shares its opening line with text", () => {
+		const inner = `${lineOne}\n${lineTwo}`;
+		const source = `其中：$$${inner}$$\n`;
+		expect(texOf(source)).toEqual([inner]);
+		expect(roundTrip(source)).not.toContain("&#123;");
+		expect(roundTrip(source)).not.toContain("&lt;");
+	});
+
+	it("restores math that was already saved with HTML entities", () => {
+		const source = "$$\n\\mathbf&#123;x&#125;^{&lt;b}\n$$\n";
+		expect(texOf(source)).toEqual(["\\mathbf{x}^{<b}"]);
+		expect(roundTrip(source)).not.toContain("&#123;");
+		expect(roundTrip(source)).not.toContain("&lt;");
+	});
+
+	it("still escapes prose braces that follow a list formula", () => {
+		const prepared = prepareMarkdownForDeserialize(
+			`1. item\n\n    $$${formula}$$\n\n{not math}\n`,
+		);
+		expect(prepared).toContain(formula);
+		expect(prepared).toContain("&#123;not math&#125;");
+		expect(prepared).not.toContain("mathbf&#123;");
+	});
+
+	it("does not keep a formula open across a blank line or out of a list", () => {
+		expect(prepareMarkdownForDeserialize("$a\n\n{not math}\n")).toContain(
+			"&#123;not math&#125;",
+		);
+		expect(
+			prepareMarkdownForDeserialize("1. item\n\n    $$\n    x\n\n{tail}\n"),
+		).toContain("&#123;tail&#125;");
+	});
+});
+
 describe("#1171 note TeX delimiters survive an edit", () => {
 	const roundTrip = (source: string) => {
 		const parser = createSlateEditor({ plugins: MarkdownKit });

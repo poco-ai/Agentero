@@ -59,6 +59,16 @@ describe("normalizeMarkdownMath", () => {
 		expect(() => renderAll(out)).not.toThrow();
 	});
 
+	it("unescapes HTML entities that were saved inside math", () => {
+		const out = normalizeMarkdownMath(
+			"$$\\mathbf&#123;x&#125;^{&lt;b} &amp; y$$\n\n$&#123;z&#125;$",
+		);
+		expect(out).toContain("\\mathbf{x}^{<b} & y");
+		expect(out).toContain("$" + "{z}$");
+		expect(out).not.toContain("&#123;");
+		expect(out).not.toContain("&lt;");
+	});
+
 	it("repairs htmd-escaped display math from older caches", () => {
 		const src =
 			"$$\\\\newcommand{\\\\rs}{\\\\rule\\[-1.2ex\\]{0pt}{3.5ex}} \\\\rs\\\\text{ok} x\\_1$$";

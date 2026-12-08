@@ -157,10 +157,38 @@ function collectNewcommands(source: string): {
  * converter, which markdown-escapes them (`\cmd` → `\\cmd`, `[` → `\[`).
  * Doubled backslashes before a letter mark such regions; unescape them.
  */
+/**
+ * Turn HTML entities that the note loader writes for MDX (`&#123;`, `&lt;`, …)
+ * back into the characters KaTeX needs. remark-math keeps math as raw text, so
+ * an entity that was saved inside `$` / `$$` never becomes `{` on its own.
+ */
+export function unescapeMathEntities(text: string): string {
+	if (!text.includes("&")) return text;
+	return text.replace(/&#123;|&#125;|&lt;|&gt;|&amp;/g, (entity) => {
+		switch (entity) {
+			case "&#123;":
+				return "{";
+			case "&#125;":
+				return "}";
+			case "&lt;":
+				return "<";
+			case "&gt;":
+				return ">";
+			case "&amp;":
+				return "&";
+			default:
+				return entity;
+		}
+	});
+}
+
 function repairEscapedMath(source: string): string {
 	return source.replace(MATH_REGION, (region) => {
-		if (!region.startsWith("$$") || !/\\\\[a-zA-Z]/.test(region)) return region;
-		return region.replace(/\\\\/g, "\\").replace(/\\([[\]_{}#&*+!.|-])/g, "$1");
+		let out = region;
+		if (region.startsWith("$$") && /\\\\[a-zA-Z]/.test(region)) {
+			out = out.replace(/\\\\/g, "\\").replace(/\\([[\]_{}#&*+!.|-])/g, "$1");
+		}
+		return unescapeMathEntities(out);
 	});
 }
 
@@ -268,7 +296,10 @@ function rewriteMathRegions(
 
 /** Prepare markdown so KaTeX can render common agent LaTeX forms. */
 export function normalizeMarkdownMath(source: string): string {
-	if (!source?.includes("\\")) return source;
+	if (!source?.includes("\\")) {
+		// Entity repair does not need a backslash (`$$a^{&#123;b&#125;}$$`).
+		return source?.includes("&") ? repairEscapedMath(source) : source;
+	}
 
 	// Older cached markdown may still carry KaTeX-unsupported env
 	// wrappers inside $$…$$; $$ regions are protected below, so unwrap first.
