@@ -26,6 +26,7 @@ import {
 import { requestNoteRename } from "@/lib/workspace/paper-note-rename";
 import {
 	type SidebarFileTarget,
+	preferredPaperNotePath,
 	sidebarVaultRelative,
 } from "@/lib/workspace/sidebar-files";
 import { pdfHandleFor } from "@/lib/workspace/viewer/pdf-viewer-registry";
@@ -61,7 +62,8 @@ function sidebarNotesForTarget(
 		paperFolders ? [...paperFolders] : null,
 	);
 	if (!paper) return null;
-	const notes = sidebarVaultRelative(vaultPath, notesPathForPaper(paper));
+	const notesPath = preferredPaperNotePath(notesPathForPaper(paper));
+	const notes = sidebarVaultRelative(vaultPath, notesPath);
 	return notes ? { kind: "notes", vaultRelPath: notes } : null;
 }
 
