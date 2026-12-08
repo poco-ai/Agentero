@@ -1,3 +1,4 @@
+import { agentDock } from "@/lib/agent/agent-dock-registry";
 import {
 	type AgentSessionStoreApi,
 	agentSessionStore,
@@ -37,6 +38,9 @@ export function focusOwnedAgentSession(
 		if (session && session.id !== state.activeTabId)
 			state.setActiveTabId(session.id);
 		zen.activateSlot(slot.id);
+		// A pinned surface tab may hold the front, so bring the conversation
+		// forward even when the slot was already the active one.
+		agentDock()?.focusSlot(slot.id);
 		if (!uiStore.getState().agentWindowOpen) {
 			void import("@/lib/agent/agent-window").then(({ openAgentWindow }) => {
 				openAgentWindow();

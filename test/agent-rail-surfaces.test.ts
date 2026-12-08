@@ -1,31 +1,16 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
-
-const { openPlazaSource } = vi.hoisted(() => ({ openPlazaSource: vi.fn() }));
-vi.mock("@/lib/workspace/navigation", () => ({ openPlazaSource }));
+import { describe, expect, it } from "vitest";
 
 import { agentRailSurfaces } from "@/lib/workspace/agent-rail-surfaces";
 
 const enabled = { plazaEnabled: true };
 
-beforeEach(() => {
-	openPlazaSource.mockClear();
-});
-
 describe("agentRailSurfaces", () => {
-	it("pins the CCF deadlines panel above the conversation list", () => {
+	it("pins the CCF deadlines panel in the conversation rail", () => {
 		const surfaces = agentRailSurfaces(enabled);
 
 		expect(surfaces.map((surface) => surface.id)).toEqual(["ccf-deadlines"]);
 		expect(surfaces[0]?.icon).toBe("calendarClock");
-	});
-
-	it("opens the same virtual path as the file-tree row", () => {
-		agentRailSurfaces(enabled)[0]?.open();
-
-		expect(openPlazaSource).toHaveBeenCalledOnce();
-		expect(openPlazaSource).toHaveBeenCalledWith(
-			expect.objectContaining({ path: "agentero:plaza/ccf-deadlines" }),
-		);
+		expect(surfaces[0]?.path).toBe("agentero:plaza/ccf-deadlines");
 	});
 
 	it("drops Plaza shortcuts while Plaza is disabled in Settings", () => {

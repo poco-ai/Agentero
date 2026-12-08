@@ -1,11 +1,12 @@
 /**
- * Virtual file-tree surfaces pinned above the Agent window's new-conversation
+ * Virtual file-tree surfaces pinned below the Agent window's new-conversation
  * button.
  *
- * These rows are shortcuts, not files: each one opens the same dock surface its
- * file-tree row opens. The list is curated rather than derived from the whole
- * tree — only the always-on research surfaces belong next to the conversation
- * rail. Today that is the Plaza's CCF deadlines panel; the experiments board
+ * These rows are shortcuts, not files: each one opens the surface as a tab in
+ * the Agent workspace dock, next to the conversations, so a running turn stays
+ * on screen. The list is curated rather than derived from the whole tree — only
+ * the always-on research surfaces belong next to the conversation rail. Today
+ * that is the Plaza's CCF deadlines panel; the experiments board
  * (`agentero:experiments`) joins it once that surface lands.
  */
 
@@ -15,7 +16,6 @@ import {
 	type PlazaSourceIcon,
 	plazaSourceLabel,
 } from "@/lib/plaza";
-import { openPlazaSource } from "@/lib/workspace/navigation";
 
 /** Plaza sources that also get a pinned shortcut row, in display order. */
 const PINNED_PLAZA_SOURCE_IDS = ["ccf-deadlines"] as const;
@@ -32,10 +32,10 @@ export type AgentRailSurface = {
 	/** Icon name the components layer resolves through `PLAZA_SOURCE_ICONS`. */
 	icon: PlazaSourceIcon;
 	label: string;
+	/** Virtual path the row opens as an Agent-window tab. */
+	path: string;
 	/** Whether this row applies under the current settings. */
 	visible: (context: AgentRailSurfaceContext) => boolean;
-	/** Opens the surface's dock tab — the same action as the tree row. */
-	open: () => void;
 };
 
 function plazaSourceById(id: string): PlazaSource | null {
@@ -58,8 +58,8 @@ export function agentRailSurfaces(
 			id: source.id,
 			icon: source.icon,
 			label: plazaSourceLabel(source),
+			path: source.path,
 			visible: ({ plazaEnabled }) => plazaEnabled,
-			open: () => openPlazaSource(source),
 		});
 	}
 	return out.filter((surface) => surface.visible(context));

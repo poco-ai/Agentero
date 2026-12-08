@@ -1,22 +1,40 @@
 /**
- * Pinned virtual surfaces above the new-conversation button.
+ * Pinned virtual surfaces below the new-conversation button.
  *
  * The Agent window replaces the reading rail, so the file tree's always-on
  * surfaces (广场 → CCF 截稿) would otherwise be out of reach while a
- * conversation is open. These rows mirror those virtual nodes as shortcuts.
- * Opening one drops back to the workspace first — the same hand-off the quick
- * open uses — so the tab lands in a visible document dock instead of the one
- * hidden behind Agent mode. The conversation keeps running and is back when
- * Agent mode reopens.
+ * conversation is open. These rows mirror those virtual nodes as shortcuts and
+ * open them as tabs in the Agent workspace itself, so the conversation keeps
+ * running and is still on screen next to the panel.
  */
 
 import { useTranslation } from "react-i18next";
 import { PLAZA_SOURCE_ICONS } from "@/components/plaza/source-icons";
 import { FILE_TREE_ROW_STATE } from "@/components/sidebar/tree-row-styles";
 import { useSettings } from "@/hooks/use-app-stores";
+import { agentDock } from "@/lib/agent/agent-dock-registry";
 import { closeAgentWindow } from "@/lib/agent/agent-window";
 import { cn } from "@/lib/core/utils";
+import { plazaSourceForPath } from "@/lib/plaza";
 import { agentRailSurfaces } from "@/lib/workspace/agent-rail-surfaces";
+import { openPlazaSource } from "@/lib/workspace/navigation";
+
+/**
+ * Open the surface as a tab in the Agent dock. Before the dock has registered
+ * (Agent workspace still mounting) fall back to the workspace tab so the click
+ * is never a no-op.
+ */
+function openSurfaceTab(path: string): void {
+	const dock = agentDock();
+	if (dock) {
+		dock.openSurface(path);
+		return;
+	}
+	const source = plazaSourceForPath(path);
+	if (!source) return;
+	closeAgentWindow();
+	openPlazaSource(source);
+}
 
 export function AgentRailSurfaces({ className }: { className?: string }) {
 	const { t } = useTranslation("agent");
@@ -35,10 +53,7 @@ export function AgentRailSurfaces({ className }: { className?: string }) {
 					<button
 						key={surface.id}
 						type="button"
-						onClick={() => {
-							closeAgentWindow();
-							surface.open();
-						}}
+						onClick={() => openSurfaceTab(surface.path)}
 						className={cn(
 							"apple-press flex h-7 w-full min-w-0 items-center gap-1.5 rounded-md px-2.5 text-xs",
 							FILE_TREE_ROW_STATE,

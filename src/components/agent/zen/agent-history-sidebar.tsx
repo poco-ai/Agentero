@@ -82,6 +82,7 @@ import {
 	TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { useVaultStore } from "@/hooks/use-app-stores";
+import { agentDock } from "@/lib/agent/agent-dock-registry";
 import {
 	type AcpSessionInfo,
 	type AgentTemplate,
@@ -1163,6 +1164,9 @@ export function AgentHistorySidebar({ active }: { active: boolean }) {
 		}
 		if (row.slotId) {
 			zenStore.getState().activateSlot(row.slotId);
+			// The row may already be the active slot while a surface tab holds
+			// the front, so ask the dock for the tab explicitly.
+			agentDock()?.focusSlot(row.slotId);
 			const slot = zenStore
 				.getState()
 				.slots.find((candidate) => candidate.id === row.slotId);
@@ -1450,10 +1454,9 @@ export function AgentHistorySidebar({ active }: { active: boolean }) {
 				) : (
 					/* Primary Multi-Project Sidebar View */
 					<>
-						{/* Top Controls: pinned surfaces, new session, search toggle,
-						    view options */}
+						{/* Top Controls: new session, search toggle and view options,
+						    with the pinned surfaces underneath */}
 						<div className="shrink-0 px-2 pt-2.5 pb-2">
-							<AgentRailSurfaces className="mb-1.5" />
 							<div className="flex items-center gap-1.5">
 								{searchOpen ? (
 									<div className="relative min-w-0 flex-1">
@@ -1595,6 +1598,7 @@ export function AgentHistorySidebar({ active }: { active: boolean }) {
 									</DropdownMenuContent>
 								</DropdownMenu>
 							</div>
+							<AgentRailSurfaces className="mt-1.5" />
 						</div>
 
 						{/* Scrollable Tree / Flat Search Body */}
