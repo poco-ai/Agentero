@@ -8,7 +8,10 @@ on:
 
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  # Release automation can push several main-branch commits while Rust jobs are
+  # still running. Let those runs finish instead of canceling them mid-check;
+  # pull requests still cancel superseded runs to save runner capacity.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
