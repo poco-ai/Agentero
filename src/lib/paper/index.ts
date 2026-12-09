@@ -14,6 +14,7 @@ export {
 	paperHasVisibleAttachments,
 } from "@/lib/paper/attachments";
 export {
+	arePaperNotes,
 	isPaperChildDocName,
 	isPaperChildDocPath,
 	isPaperNoteDocPath,

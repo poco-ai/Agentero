@@ -74,6 +74,7 @@
 		"cutNeedsSelection": "请先选中要剪切的文件或文件夹。",
 		"pasteNeedsSelection": "请先选中粘贴目标。",
 		"paperMoveOutsidePapers": "无法将「{{name}}」移出 papers/。",
+		"moveTargetExists": "「{{name}}」在目标位置已存在，未覆盖。",
 		"pastedWithErrors": "{{count}} 项粘贴失败。",
 		"pasteFailed": "粘贴失败。",
 		"movePicker": {

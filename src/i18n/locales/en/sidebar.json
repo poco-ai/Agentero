@@ -77,6 +77,7 @@
 		"cutNeedsSelection": "Select a file or folder to cut.",
 		"pasteNeedsSelection": "Select a destination to paste into.",
 		"paperMoveOutsidePapers": "Cannot move “{{name}}” outside papers/.",
+		"moveTargetExists": "“{{name}}” already exists at the destination and was not overwritten.",
 		"pastedWithErrors_one": "{{count}} item could not be pasted.",
 		"pastedWithErrors_other": "{{count}} items could not be pasted.",
 		"pasteFailed": "Failed to paste.",

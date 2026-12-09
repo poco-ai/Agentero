@@ -18,6 +18,8 @@ import { dirnameOf, displayPath } from "@/lib/core/path";
 import { isTauri } from "@/lib/core/tauri";
 import { flushPendingLayouts, preloadWorkspaceLayout } from "@/lib/layout";
 import {
+	arePaperNotes,
+	collectPaperFoldersFromTree,
 	isPaperDirectory,
 	isPaperInternalDirName,
 	isPapersRoot,
@@ -674,8 +676,9 @@ export async function movePathsTo(
 				moved.push(
 					await moveItem(vaultPath, path, rel, expectedToRel, destParentRel),
 				);
-			} catch {
+			} catch (e) {
 				failed++;
+				notifyMoveTargetExists(e, basenameOf(rel));
 			}
 		}
 		await refreshTree(vaultPath);
@@ -751,11 +754,16 @@ export function cutSelectedPaths(rawPaths: string[]): void {
 	});
 }
 
-/** Resolve the destination parent folder for a paste or drop target. */
+/**
+ * Destination parent folder for a paste or drop target. Files land in their
+ * parent folder, and so does a paper unit — unless every source is a note the
+ * paper can take, then the notes land in the paper root.
+ */
 export function resolvePasteDestination(
 	vaultPath: string,
 	tree: FileNode[],
 	targetPath: string | null | undefined,
+	srcAbsPaths: string[],
 ): PasteDestination | null {
 	if (
 		!targetPath ||
@@ -763,30 +771,39 @@ export function resolvePasteDestination(
 		isTrashVirtualPath(targetPath)
 	) {
 		// No selection / virtual target → paste at vault root.
-		return { abs: vaultPath, rel: "", isPaperLeaf: false };
+		return { abs: vaultPath, rel: "" };
 	}
 	const norm = targetPath.replace(/\\/g, "/").replace(/\/+$/, "");
 	const rootKey = pathKey(vaultPath);
 	if (pathKey(norm) === rootKey) {
-		return { abs: vaultPath, rel: "", isPaperLeaf: false };
+		return { abs: vaultPath, rel: "" };
 	}
 	const node = findTreeNode(tree, norm);
-	const isPaperLeaf =
+	const paper =
 		node?.kind === "directory" && isPaperDirectory(node.path, node.children);
-
-	// Both files and paper leaves target their parent folder.
 	const abs =
-		node?.kind === "directory" && !isPaperLeaf ? norm : dirnameOf(norm);
-	if (!abs || pathKey(abs) === rootKey)
-		return { abs: vaultPath, rel: "", isPaperLeaf };
-	return { abs, rel: vaultRelativePath(vaultPath, abs) || "", isPaperLeaf };
+		node?.kind === "directory" &&
+		(!paper || arePaperNotes(srcAbsPaths, (src) => findTreeNode(tree, src)))
+			? norm
+			: dirnameOf(norm);
+	if (!abs || pathKey(abs) === rootKey) return { abs: vaultPath, rel: "" };
+	return { abs, rel: vaultRelativePath(vaultPath, abs) || "" };
 }
 
 type PasteDestination = {
 	abs: string;
 	rel: string;
-	isPaperLeaf: boolean;
 };
+
+/**
+ * The Host never overwrites a move target. Name that reason instead of only
+ * counting the item as failed.
+ */
+function notifyMoveTargetExists(error: unknown, name: string): void {
+	if (/already exists/i.test(errorText(error))) {
+		notifyWarning(i18n.t("sidebar:fileTree.moveTargetExists", { name }));
+	}
+}
 
 /** A source path and the absolute path it now lives at. */
 export type MovedPathPair = { from: string; to: string };
@@ -796,6 +813,7 @@ async function movePathsToDestination(
 	vaultPath: string,
 	srcAbsPaths: string[],
 	dest: PasteDestination,
+	tree: FileNode[],
 ): Promise<{ failed: string[]; blocked: string[]; moved: MovedPathPair[] }> {
 	const destRel = normalizeVaultRel(dest.rel);
 	const destUnderPapers = destRel === "papers" || destRel.startsWith("papers/");
@@ -830,8 +848,13 @@ async function movePathsToDestination(
 			continue;
 		}
 
-		// Keep items currently under papers/ inside papers/ to preserve catalog integrity.
-		if (isUnderPapers(srcRel) && !destUnderPapers) {
+		// A paper unit, or a folder holding one, stays under papers/ to preserve
+		// catalog integrity. Notes and attachments inside a unit may leave.
+		const srcNode = findTreeNode(tree, normSrc);
+		const holdsPaper = srcNode
+			? collectPaperFoldersFromTree([srcNode]).length > 0
+			: isUnderPapers(srcRel);
+		if (holdsPaper && !destUnderPapers) {
 			notifyWarning(
 				i18n.t("sidebar:fileTree.paperMoveOutsidePapers", {
 					name: basenameOf(srcRel),
@@ -854,8 +877,9 @@ async function movePathsToDestination(
 			moved.push(
 				await moveItem(vaultPath, normSrc, srcRel, toRel, paperParent),
 			);
-		} catch {
+		} catch (e) {
 			failed.push(srcAbs);
+			notifyMoveTargetExists(e, base);
 		}
 	}
 
@@ -899,7 +923,8 @@ async function moveTreeSelection(
 	}
 	const { tree, cutPaths } = vaultStore.getState();
 	if (paste && !cutPaths.length) return [];
-	const dest = resolvePasteDestination(vaultPath, tree, targetPath);
+	const sources = paste ? cutPaths : source;
+	const dest = resolvePasteDestination(vaultPath, tree, targetPath, sources);
 	if (!dest) {
 		notifyError(i18n.t("sidebar:fileTree.pasteNeedsSelection"));
 		return [];
@@ -907,11 +932,7 @@ async function moveTreeSelection(
 	setVaultBusy(true);
 	let moved: MovedPathPair[] = [];
 	try {
-		const result = await movePathsToDestination(
-			vaultPath,
-			paste ? cutPaths : source,
-			dest,
-		);
+		const result = await movePathsToDestination(vaultPath, sources, dest, tree);
 		moved = result.moved;
 		const remaining = [...result.failed, ...result.blocked];
 		if (paste) setCutPaths(remaining);
