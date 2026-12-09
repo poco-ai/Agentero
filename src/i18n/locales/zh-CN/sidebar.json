@@ -79,6 +79,7 @@
 		"pasteFailed": "粘贴失败。",
 		"movePicker": {
 			"papersRoot": "papers（顶层）",
+			"papers": "论文",
 			"newFolder": "新建文件夹",
 			"newFolderHint": "例如 papers/archive",
 			"invalidFolderPath": "必须位于 papers/ 下"

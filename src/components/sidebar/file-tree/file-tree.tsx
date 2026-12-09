@@ -539,6 +539,8 @@ export const FileTree = memo(
 							picker={movePicker}
 							vaultPath={vaultPath}
 							nodes={nodes}
+							paperMetaByRelPath={paperMetaByRelPath}
+							paperTreeLabelMode={paperTreeLabelMode}
 						/>
 					) : null}
 					<div

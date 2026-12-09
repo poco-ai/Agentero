@@ -83,6 +83,7 @@
 		"pasteFailed": "Failed to paste.",
 		"movePicker": {
 			"papersRoot": "papers (top level)",
+			"papers": "Papers",
 			"newFolder": "New folder",
 			"newFolderHint": "e.g. papers/archive",
 			"invalidFolderPath": "Must be under papers/"
