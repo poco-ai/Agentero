@@ -6,7 +6,7 @@
  * the CCF rank, the submission deadline and the official site link.
  */
 
-import { ExternalLink, Loader2, Star } from "lucide-react";
+import { ExternalLink, Loader2, Settings2, Star } from "lucide-react";
 import {
 	type ReactNode,
 	useCallback,
@@ -17,6 +17,12 @@ import {
 } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
+import {
+	DropdownMenu,
+	DropdownMenuCheckboxItem,
+	DropdownMenuContent,
+	DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import {
 	Select,
 	SelectContent,
@@ -83,10 +89,22 @@ export function PlazaCcfDeadlinesView({ className }: { className?: string }) {
 	const [rankFilter, setRankFilter] = useState<CcfRank[]>([]);
 	const [starredOnly, setStarredOnly] = useState(false);
 	const starredKeys = useCcfStarredStore((state) => state.starredKeys);
+	const cardVisible = useCcfStarredStore((state) => state.cardVisible);
+	const setCardVisible = useCcfStarredStore((state) => state.setCardVisible);
+	const starredViewRequest = useCcfStarredStore(
+		(state) => state.starredViewRequest,
+	);
 	const toggleStoredStar = useCcfStarredStore((state) => state.toggleStar);
 	/** Selected CCF sub-area code; null shows every category. */
 	const [category, setCategory] = useState<string | null>(null);
 	const loadedRef = useRef(false);
+	useEffect(() => {
+		if (starredViewRequest === 0) return;
+
+		setStarredOnly(true);
+		setRankFilter([]);
+		setCategory(null);
+	}, [starredViewRequest]);
 
 	const load = useCallback(async () => {
 		setBusy(true);
@@ -169,6 +187,33 @@ export function PlazaCcfDeadlinesView({ className }: { className?: string }) {
 							fill={starredOnly ? "currentColor" : "none"}
 						/>
 					</Button>
+					<DropdownMenu>
+						<DropdownMenuTrigger asChild>
+							<Button
+								type="button"
+								variant="ghost"
+								size="icon-sm"
+								className="h-6 w-6 text-muted-foreground"
+								aria-label={t("plaza.ccfDeadlines.displayOptions")}
+								title={t("plaza.ccfDeadlines.displayOptions")}
+							>
+								<Settings2 aria-hidden className="size-3.5" />
+							</Button>
+						</DropdownMenuTrigger>
+
+						<DropdownMenuContent align="start" className="w-64">
+							<DropdownMenuCheckboxItem
+								checked={cardVisible}
+								onCheckedChange={(checked) => {
+									if (!setCardVisible(checked === true)) {
+										notifyError(t("plaza.ccfDeadlines.saveDisplayFailed"));
+									}
+								}}
+							>
+								{t("plaza.ccfDeadlines.showStarredCard")}
+							</DropdownMenuCheckboxItem>
+						</DropdownMenuContent>
+					</DropdownMenu>
 					{categories.length > 0 ? (
 						<Select
 							value={category ?? CATEGORY_ALL}
