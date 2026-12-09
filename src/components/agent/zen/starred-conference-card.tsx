@@ -143,8 +143,8 @@ export function StarredConferenceCard() {
 			)}
 
 			{!loading && !error && (
-				<div className="mt-3 flex min-h-0 flex-1 flex-col gap-2">
-					<ul className="grid min-h-0 flex-1 grid-cols-2 grid-rows-2 gap-2">
+				<div className="mt-3 flex flex-col gap-2">
+					<ul className="grid grid-cols-2 gap-2">
 						{nearestFavorites.map((item) => {
 							const days =
 								item.at === null ? null : Math.ceil((item.at - now) / DAY_MS);

@@ -451,6 +451,8 @@
 			"displayOptions": "显示设置",
 			"showStarredCard": "在 Agent 欢迎页显示收藏",
 			"saveDisplayFailed": "显示设置保存失败，请重试",
+			"searchPlaceholder": "搜索…",
+			"searchLabel": "搜索会议",
 			"rankAll": "全部",
 			"filterLabel": "按 CCF 评级筛选",
 			"categoryLabel": "按 CCF 分类筛选",

@@ -5,8 +5,7 @@
  * ccf-deadlines dataset (see `lib/plaza/ccf-deadlines.ts`). Each row keeps only
  * the CCF rank, the submission deadline and the official site link.
  */
-
-import { ExternalLink, Loader2, Settings2, Star } from "lucide-react";
+import { ExternalLink, Loader2, Search, Settings2, Star } from "lucide-react";
 import {
 	type ReactNode,
 	useCallback,
@@ -23,6 +22,7 @@ import {
 	DropdownMenuContent,
 	DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { Input } from "@/components/ui/input";
 import {
 	Select,
 	SelectContent,
@@ -87,6 +87,7 @@ export function PlazaCcfDeadlinesView({ className }: { className?: string }) {
 	const [busy, setBusy] = useState(true);
 	const [error, setError] = useState(false);
 	const [rankFilter, setRankFilter] = useState<CcfRank[]>([]);
+	const [searchQuery, setSearchQuery] = useState("");
 	const [starredOnly, setStarredOnly] = useState(false);
 	const starredKeys = useCcfStarredStore((state) => state.starredKeys);
 	const cardVisible = useCcfStarredStore((state) => state.cardVisible);
@@ -104,6 +105,7 @@ export function PlazaCcfDeadlinesView({ className }: { className?: string }) {
 		setStarredOnly(true);
 		setRankFilter([]);
 		setCategory(null);
+		setSearchQuery("");
 	}, [starredViewRequest]);
 
 	const load = useCallback(async () => {
@@ -132,11 +134,14 @@ export function PlazaCcfDeadlinesView({ className }: { className?: string }) {
 			notifyError(t("plaza.ccfDeadlines.saveStarredFailed"));
 		}
 	};
+	const normalizedQuery = searchQuery.trim().toLowerCase();
+
 	const visible = items.filter(
 		(item) =>
 			(rankFilter.length === 0 || rankFilter.includes(item.rank)) &&
 			(category === null || item.sub === category) &&
-			(!starredOnly || starredKeys.includes(item.key)),
+			(!starredOnly || starredKeys.includes(item.key)) &&
+			item.title.toLowerCase().includes(normalizedQuery),
 	);
 
 	const toggleRank = (rank: CcfRank) =>
@@ -214,6 +219,20 @@ export function PlazaCcfDeadlinesView({ className }: { className?: string }) {
 							</DropdownMenuCheckboxItem>
 						</DropdownMenuContent>
 					</DropdownMenu>
+					<div className="relative w-22 max-w-full shrink-0">
+						<Search
+							aria-hidden="true"
+							className="pointer-events-none absolute top-1/2 left-2 size-3.5 -translate-y-1/2 text-muted-foreground"
+						/>
+						<Input
+							type="search"
+							value={searchQuery}
+							onChange={(event) => setSearchQuery(event.target.value)}
+							placeholder={t("plaza.ccfDeadlines.searchPlaceholder")}
+							aria-label={t("plaza.ccfDeadlines.searchLabel")}
+							className="h-7 w-full border-border/40 bg-foreground/5 pl-7 pr-2 shadow-none focus:border-ring focus:ring-2 focus:ring-ring/10 dark:bg-foreground/2 [&::-webkit-search-cancel-button]:grayscale [&::-webkit-search-cancel-button]:opacity-50"
+						/>
+					</div>
 					{categories.length > 0 ? (
 						<Select
 							value={category ?? CATEGORY_ALL}

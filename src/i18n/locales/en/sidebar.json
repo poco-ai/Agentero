@@ -469,6 +469,8 @@
 			"displayOptions": "Display options",
 			"showStarredCard": "Show starred conferences on Agent welcome",
 			"saveDisplayFailed": "Could not save display settings. Please try again.",
+			"searchPlaceholder": "Search…",
+			"searchLabel": "Search conferences",
 			"rankAll": "All",
 			"filterLabel": "Filter by CCF rank",
 			"categoryLabel": "Filter by CCF category",
