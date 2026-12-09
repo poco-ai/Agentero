@@ -4,6 +4,7 @@ import { callApi } from "@/lib/core/ipc";
 import { logger } from "@/lib/core/logger";
 import { enqueueTask, enqueueTaskSettled } from "@/lib/core/tasks";
 import { isTauri } from "@/lib/core/tauri";
+import { loadSettings } from "@/lib/settings";
 
 /** Local custom-protocol URL for the XDG-cached ONNX (Host serves the file). */
 export function layoutModelLocalUrl(fileName = "pp-doclayoutv3.onnx"): string {
@@ -44,9 +45,14 @@ export async function ensureLayoutModel(): Promise<LayoutModelStatus | null> {
  * Kick the download job if the model is still missing (Host startup may have
  * enqueued it already — dedupe joins that job). Safe to call once from App
  * mount; progress / failure surface on the projected panel row.
+ *
+ * Remote layout backends do not need the on-device model, so skip the prefetch
+ * there; `ensureLayoutModel` still downloads it on demand if a run falls back
+ * to local (e.g. a loose PDF with no page count).
  */
 export function prefetchLayoutModel(): void {
 	if (!isTauri()) return;
+	if (loadSettings().layout.backend !== "local") return;
 	void (async () => {
 		try {
 			const s = await getLayoutModelStatus();

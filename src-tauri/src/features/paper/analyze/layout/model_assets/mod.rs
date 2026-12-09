@@ -353,6 +353,18 @@ fn model_download_runner(
 pub fn spawn_background_download(app: AppHandle) {
     use crate::features::jobs::{emit_job_changed, JobLane, StartOutcome};
     use tauri::Manager;
+    // Remote layout backends never touch the on-device model. The renderer
+    // still downloads it on demand if a run falls back to local.
+    let backend = app
+        .state::<crate::features::system::settings::AppSettingsStore>()
+        .layout_backend();
+    if backend != "local" {
+        log::info!(
+            target: TARGET,
+            "layout backend is {backend}, skip startup download"
+        );
+        return;
+    }
     if model_ready(&layout_model_path()) {
         log::info!(
             target: TARGET,
