@@ -9,7 +9,10 @@ import { DocumentContent } from "@/components/workspace/doc-view";
 import i18n from "@/i18n";
 import * as tauri from "@/lib/core/tauri";
 import { resetWorkspaceLayoutCacheForTests } from "@/lib/layout";
-import { openOrActivateSidebarTarget } from "@/lib/shell/sidebar-tabs";
+import {
+	openOrActivateSidebarTarget,
+	switchSidebarPaperNote,
+} from "@/lib/shell/sidebar-tabs";
 import { uiStore } from "@/lib/shell/ui-store";
 import { readVaultFile, writeVaultFile } from "@/lib/vault/fs";
 import {
@@ -64,6 +67,11 @@ vi.mock("@/lib/vault/fs", async (original) => ({
 	...(await original<typeof import("@/lib/vault/fs")>()),
 	readVaultFile: vi.fn(),
 	writeVaultFile: vi.fn(),
+}));
+// The rail reads a note it swaps to through the same file guard as the app.
+vi.mock("@tauri-apps/plugin-fs", async (original) => ({
+	...(await original<typeof import("@tauri-apps/plugin-fs")>()),
+	lstat: vi.fn(async () => ({ isSymlink: false })),
 }));
 vi.mock("@/lib/wiki/api", async (original) => ({
 	...(await original<typeof import("@/lib/wiki/api")>()),
@@ -180,6 +188,12 @@ function tabTitle(id: string) {
 	);
 	if (!title) throw new Error(`Missing sidebar tab title for ${id}`);
 	return title;
+}
+
+function noteSwitcherButton(id: string) {
+	return host.querySelector<HTMLElement>(
+		`[data-sidebar-view="${id}"].dv-default-tab button[aria-label="${i18n.t("app:tabs.noteSwitcher")}"]`,
+	);
 }
 
 async function editor(id: string) {
@@ -342,4 +356,42 @@ it("keeps ordinary Markdown out of the rename UI with a fully loaded tree", asyn
 		renameMenu: labels.includes(i18n.t("app:tabs.renameNote")),
 		renameInput: Boolean(await doubleClickTitle(id)),
 	}).toEqual({ title: "outline.md", renameMenu: false, renameInput: false });
+});
+
+it("shows the note switcher on a rail note tab once the paper has several notes", async () => {
+	await act(async () => loadTree("NOTES.md"));
+	const single = await openSidebarNote("NOTES.md", "Canonical note");
+	expect(noteSwitcherButton(single)).toBeNull();
+
+	await act(async () => loadTree("NOTES.md", "ideas.md"));
+	const extra = await openSidebarNote("ideas.md", "Extra note");
+	expect(noteSwitcherButton(extra)).not.toBeNull();
+});
+
+it("swaps the rail note tab's document when another note is chosen", async () => {
+	const files = new Map([
+		[`${folder}/NOTES.md`, "Canonical note"],
+		[`${folder}/ideas.md`, "Extra note"],
+	]);
+	vi.mocked(readVaultFile).mockImplementation(async (path) => {
+		const content = files.get(path.slice(vault.length + 1));
+		if (content === undefined) throw new Error(`No such file: ${path}`);
+		return content;
+	});
+	await act(async () => loadTree("NOTES.md", "ideas.md"));
+	const id = await openSidebarNote("NOTES.md", "Canonical note");
+	expect((await editor(id)).textContent).toBe("Canonical note");
+
+	await act(async () => {
+		await switchSidebarPaperNote(id, pathFor("ideas.md"));
+	});
+
+	await vi.waitFor(async () => {
+		expect(tabTitle(id).textContent).toBe("ideas");
+		expect((await editor(id)).textContent).toBe("Extra note");
+	});
+	expect(getSidebarDocuments().find((tab) => tab.id === id)).toMatchObject({
+		path: pathFor("ideas.md"),
+		notesPath: pathFor("NOTES.md"),
+	});
 });

@@ -34,20 +34,25 @@ import {
 	settleSidebarComparisons,
 	sidebarChatState,
 	sidebarTranslationOpen,
+	switchSidebarPaperNote,
 	updateSidebarBrowser,
 } from "@/lib/shell/sidebar-tabs";
 import { registerLayoutController, uiStore } from "@/lib/shell/ui-store";
+import { lastPaperNote } from "@/lib/workspace/paper-notes";
 import {
 	type PdfViewerHandle,
 	registerPdfHandle,
 } from "@/lib/workspace/viewer/pdf-viewer-registry";
 
-const vault = vi.hoisted(() => ({ path: "/vault" }));
+const vault = vi.hoisted(() => ({
+	path: "/vault",
+	paperFolders: [] as string[],
+}));
 vi.mock("@/lib/vault/store", () => ({
 	getVaultPath: () => vault.path,
 	vaultLoadGeneration: () => 0,
 	vaultStore: {
-		getState: () => ({ paperFolders: [] }),
+		getState: () => ({ paperFolders: vault.paperFolders }),
 		subscribe: () => () => {},
 	},
 }));
@@ -104,6 +109,7 @@ function runTabMenuItem(items: TabContextMenuItem[], label: string): void {
 
 beforeEach(() => {
 	vault.path = "/vault";
+	vault.paperFolders = [];
 	const storage = new Map<string, string>();
 	vi.stubGlobal("localStorage", {
 		getItem: (key: string) => storage.get(key) ?? null,
@@ -224,6 +230,30 @@ it("opens a single files tab and reuses it", async () => {
 	expect(panel?.params.target).toEqual({ kind: "files" });
 	expect(panel?.title).toBe("files");
 	expect(await openOrActivateSidebarTarget({ kind: "files" })).toBe(first);
+});
+
+it("switches a rail notes tab to another note of the paper in place", async () => {
+	vault.paperFolders = ["/vault/papers/paper"];
+	disconnect = connectSidebarDock(api, vault.path, {
+		title: (target) => target.kind,
+	});
+	const id = await openOrActivateSidebarTarget({
+		kind: "notes",
+		vaultRelPath: "papers/paper/NOTES.md",
+	});
+	if (!id) throw new Error("notes panel missing");
+	expect(api.getPanel(id)?.title).toBe("paper");
+
+	await switchSidebarPaperNote(id, "/vault/papers/paper/ideas.md");
+
+	expect(api.getPanel(id)?.params).toMatchObject({
+		target: { kind: "notes", vaultRelPath: "papers/paper/ideas.md" },
+		paperNotes: "/vault/papers/paper/NOTES.md",
+	});
+	expect(api.getPanel(id)?.title).toBe("ideas");
+	expect(lastPaperNote("/vault/papers/paper")).toBe(
+		"/vault/papers/paper/ideas.md",
+	);
 });
 
 it.each([

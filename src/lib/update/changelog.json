@@ -2,6 +2,14 @@
 	"schemaVersion": 1,
 	"releases": [
 		{
+			"tag": "v0.20.1",
+			"releaseDate": "2026-12-09",
+			"summary": {
+				"zh-CN": "### 新功能\n\n- **右栏终端**: 右栏新增终端，可直接在资料库目录中运行命令。\n- **系统通知**: 开启系统通知后，窗口未聚焦时会提醒任务完成、Agent 回复和授权请求。\n- **广场固定入口**: Agent 窗口在会话栏固定显示广场入口，对应面板以独立标签打开。\n- **MCP 引文导出**: MCP 获得联网授权后可将论文导出为 BibTeX、BibLaTeX 或 RIS。\n\n### 改进\n\n- **写作项目设置**: 写作项目可切换编译引擎、在项目设置中保存 GitHub 同步配置，并仅在手动保存时编译。\n- **TeX 编辑**: TeX 编辑器支持回车延续列表和注释，并可用 `⌘/`（Windows / Linux 为 `Ctrl+/`）切换注释。\n- **账户与团队**: 账户页重新整理，云同步用量、云端额度与团队入口集中展示。\n- **快捷键速览**: 按住 `⌘`（Windows / Linux 为 `Ctrl`）可预览当前可用的窗口快捷键。\n\n### 修复\n\n- **Windows 阅读性能**: Windows 上长 Agent 会话和双语 PDF 的滚动、切窗卡顿已修复。\n- **Markdown 公式与代码**: 修复 Markdown 列表内及跨行公式的显示异常，以及代码中宏定义被误删的问题。\n- **参考文献解析**: 参考文献中的多语言文本、转义分隔符和百分号不再乱码或截断。\n- **论文笔记**: 右栏论文笔记支持切换和重命名，标题、路径及上次打开的笔记均与主区同步。",
+				"en": "### Features\n\n- **Terminal in the right rail**: run commands directly from your vault folder in the new right-rail terminal.\n- **System notifications**: with OS notifications enabled, the app alerts you to finished tasks, completed Agent replies, and permission requests while its window is unfocused.\n- **Pinned Plaza shortcuts**: the Agent window keeps Plaza shortcuts in its conversation rail and opens their panels as separate tabs.\n- **MCP citation export**: MCP can export papers as BibTeX, BibLaTeX, or RIS once online access is granted.\n\n### Improvements\n\n- **Writing project settings**: writing projects can switch compile engines, save GitHub sync settings in project settings, and compile only on an explicit save.\n- **TeX editing**: the TeX editor continues lists and comments on Enter and toggles comments with `⌘/` (`Ctrl+/` on Windows/Linux).\n- **Account and teams**: the redesigned account page brings cloud sync usage, cloud quotas, and team memberships together.\n- **Shortcut peek**: hold `⌘` (`Ctrl` on Windows/Linux) to preview the available window shortcuts.\n\n### Fixes\n\n- **Windows reading performance**: long Agent conversations and bilingual PDFs no longer freeze when scrolling or switching windows on Windows.\n- **Markdown formulas and code**: fixed broken formulas inside Markdown lists and across lines, and macro definitions being removed from code.\n- **Bibliography parsing**: bibliography entries now preserve multilingual text, escaped delimiters, and percent signs without garbling or truncation.\n- **Paper notes**: right-rail paper notes now support switching and renaming, with titles, paths, and the last-opened note kept in sync with the main workspace."
+			}
+		},
+		{
 			"tag": "v0.20.0",
 			"releaseDate": "2026-12-08",
 			"summary": {

@@ -9,10 +9,9 @@ import {
 	Loader2,
 	MonitorPlay,
 	Play,
-	Settings,
 	Square,
 } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useReducer, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { SiGithub } from "react-icons/si";
 import { useStore } from "zustand";
@@ -56,8 +55,9 @@ import {
 	shouldFlashCompileSuccess,
 } from "@/lib/writing/compile-button";
 import {
-	readWritingGitHub,
+	readLegacyWritingGitHubSyncConfig,
 	type WritingGitHubLink,
+	writingGitHubLinkFromConfig,
 } from "@/lib/writing/github";
 import {
 	isWritingCompiler,
@@ -69,7 +69,7 @@ import {
 	openWritingSync,
 	writingStore,
 } from "@/lib/writing/store";
-import { readWritingSyncPrefs } from "@/lib/writing/sync-prefs";
+import { writingSyncPrefsFromConfig } from "@/lib/writing/sync-prefs";
 import { bumpWritingTreeRevision } from "@/lib/writing/tree-target";
 import {
 	isWritingAutoSyncPaused,
@@ -139,19 +139,24 @@ export function WritingPdfBar({
 		null,
 	);
 	const [syncing, setSyncing] = useState(false);
-	const [github, setGithub] = useState<WritingGitHubLink | null>(() =>
-		vault && projectRelative ? readWritingGitHub(vault, projectRelative) : null,
-	);
-	const [syncMode, setSyncMode] = useState(() =>
-		vault ? readWritingSyncPrefs(vault).mode : "manual",
-	);
-	const [syncMinutes, setSyncMinutes] = useState(() =>
-		vault ? readWritingSyncPrefs(vault).intervalMinutes : 15,
-	);
+	const [, refreshLegacySync] = useReducer((value: number) => value + 1, 0);
+	const syncConfig =
+		writingProject?.manifest.githubSync ??
+		(vault && projectRelative
+			? readLegacyWritingGitHubSyncConfig(vault, projectRelative)
+			: null);
+	const github = writingGitHubLinkFromConfig(syncConfig);
+	const { mode: syncMode, intervalMinutes: syncMinutes } =
+		writingSyncPrefsFromConfig(syncConfig);
 
 	useEffect(() => {
 		initTexEngines();
 		void ensureTexBuildEvents();
+	}, []);
+
+	useEffect(() => {
+		window.addEventListener("storage", refreshLegacySync);
+		return () => window.removeEventListener("storage", refreshLegacySync);
 	}, []);
 
 	useEffect(() => {
@@ -172,23 +177,6 @@ export function WritingPdfBar({
 			cancelled = true;
 		};
 	}, [key, engines, enginesLoading, projectLookup]);
-
-	useEffect(() => {
-		const refresh = () => {
-			const current = getVaultPath();
-			setGithub(
-				current && projectRelative
-					? readWritingGitHub(current, projectRelative)
-					: null,
-			);
-			const prefs = current ? readWritingSyncPrefs(current) : null;
-			setSyncMode(prefs?.mode ?? "manual");
-			setSyncMinutes(prefs?.intervalMinutes ?? 15);
-		};
-		refresh();
-		window.addEventListener("storage", refresh);
-		return () => window.removeEventListener("storage", refresh);
-	}, [projectRelative]);
 
 	async function runSync(link: WritingGitHubLink, quiet = false) {
 		if (!projectRelative) return;
@@ -261,17 +249,11 @@ export function WritingPdfBar({
 
 	function syncProject() {
 		resumeWritingAutoSync();
-		const current = getVaultPath();
-		const link =
-			current && projectRelative
-				? readWritingGitHub(current, projectRelative)
-				: null;
-		setGithub(link);
-		if (!link) {
+		if (!github) {
 			openWritingSync();
 			return;
 		}
-		void runSync(link);
+		void runSync(github);
 	}
 
 	async function toggleLivePreview() {
@@ -459,51 +441,29 @@ export function WritingPdfBar({
 					{t("writing.history")}
 				</Button>
 				{!cloud.session && (
-					<div className="flex shrink-0 items-stretch">
-						<Button
-							type="button"
-							variant="ghost"
-							size="sm"
-							className="shrink-0 rounded-r-none text-muted-foreground"
-							aria-label={
-								syncing
-									? t("writing.syncing")
-									: github
-										? t("writing.syncTo", { repo: github.label })
-										: t("writing.sync")
-							}
-							aria-busy={syncing || undefined}
-							disabled={syncing}
-							onClick={syncProject}
-						>
-							{syncing ? (
-								<Loader2 className="animate-spin" aria-hidden />
-							) : (
-								<SiGithub aria-hidden />
-							)}
-							{t("writing.sync")}
-						</Button>
-						<DropdownMenu>
-							<DropdownMenuTrigger asChild>
-								<Button
-									type="button"
-									variant="ghost"
-									size="sm"
-									className="rounded-l-none border-l border-border px-1.5 text-muted-foreground"
-									aria-label={t("writing.syncMenu")}
-									disabled={syncing}
-								>
-									<ChevronDown aria-hidden />
-								</Button>
-							</DropdownMenuTrigger>
-							<DropdownMenuContent align="end">
-								<DropdownMenuItem onSelect={openWritingSync}>
-									<Settings aria-hidden />
-									{t("writing.syncSettings")}
-								</DropdownMenuItem>
-							</DropdownMenuContent>
-						</DropdownMenu>
-					</div>
+					<Button
+						type="button"
+						variant="ghost"
+						size="sm"
+						className="shrink-0 text-muted-foreground"
+						aria-label={
+							syncing
+								? t("writing.syncing")
+								: github
+									? t("writing.syncTo", { repo: github.label })
+									: t("writing.sync")
+						}
+						aria-busy={syncing || undefined}
+						disabled={syncing}
+						onClick={syncProject}
+					>
+						{syncing ? (
+							<Loader2 className="animate-spin" aria-hidden />
+						) : (
+							<SiGithub aria-hidden />
+						)}
+						{t("writing.sync")}
+					</Button>
 				)}
 				{accountSurfaceEnabled && vault && writingProject ? (
 					<WritingCloudControl

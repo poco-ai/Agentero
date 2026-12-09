@@ -1,6 +1,7 @@
 import { Settings2 } from "lucide-react";
 import { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { SiGithub } from "react-icons/si";
 import { TreeRowActionButton } from "@/components/sidebar/tree-row-action-button";
 import { Button } from "@/components/ui/button";
 import {
@@ -18,10 +19,15 @@ import {
 	SelectTrigger,
 	SelectValue,
 } from "@/components/ui/select";
+import { WritingSyncFields } from "@/components/writing/writing-sync-fields";
 import { errorText } from "@/lib/core/error";
 import { notifyError } from "@/lib/core/notify";
-import { joinVaultPath } from "@/lib/vault/path";
+import { joinVaultPath, vaultRelativePath } from "@/lib/vault/path";
 import { openWritingFile } from "@/lib/workspace/navigation";
+import {
+	clearWritingGitHub,
+	readLegacyWritingGitHubSyncConfig,
+} from "@/lib/writing/github";
 import {
 	type ExplicitWritingProject,
 	explicitWritingProjectForPath,
@@ -32,6 +38,12 @@ import {
 	writeWritingManifest,
 } from "@/lib/writing/project-manifest";
 import { copyWritingProject } from "@/lib/writing/projects";
+import {
+	normalizeBranch,
+	parseGitHubRemote,
+	type WritingGitHubSyncConfig,
+} from "@/lib/writing/sync-config";
+import type { WritingSyncMode } from "@/lib/writing/sync-prefs";
 import { bumpWritingTreeRevision } from "@/lib/writing/tree-target";
 
 export function ProjectSettingsButton({
@@ -41,17 +53,63 @@ export function ProjectSettingsButton({
 	vault: string;
 	project: ExplicitWritingProject;
 }) {
-	const { t } = useTranslation("sidebar");
+	const { t } = useTranslation(["sidebar", "settings"]);
 	const [open, setOpen] = useState(false);
 	const [copyName, setCopyName] = useState<string | null>(null);
 	const [draft, setDraft] = useState(project.manifest);
 	const [busy, setBusy] = useState(false);
+	const [invalidSync, setInvalidSync] = useState(false);
 	const nameId = useId();
 	const mainId = useId();
 	const compilerId = useId();
+	const syncId = useId();
+	const projectRelative = vaultRelativePath(vault, project.directory);
+	const storedSync =
+		project.manifest.githubSync ??
+		(projectRelative
+			? readLegacyWritingGitHubSyncConfig(vault, projectRelative)
+			: null);
+	const [remote, setRemote] = useState(
+		storedSync ? (parseGitHubRemote(storedSync.remote)?.label ?? "") : "",
+	);
+	const [branch, setBranch] = useState(storedSync?.branch ?? "main");
+	const [syncMode, setSyncMode] = useState<WritingSyncMode>(
+		storedSync?.mode ?? "onCompile",
+	);
+	const [syncMinutes, setSyncMinutes] = useState(
+		storedSync?.intervalMinutes ?? 15,
+	);
+
+	function resetSyncFields() {
+		const current =
+			project.manifest.githubSync ??
+			(projectRelative
+				? readLegacyWritingGitHubSyncConfig(vault, projectRelative)
+				: null);
+		setRemote(current ? (parseGitHubRemote(current.remote)?.label ?? "") : "");
+		setBranch(current?.branch ?? "main");
+		setSyncMode(current?.mode ?? "onCompile");
+		setSyncMinutes(current?.intervalMinutes ?? 15);
+		setInvalidSync(false);
+	}
 
 	async function save() {
 		if (busy) return;
+		let githubSync: WritingGitHubSyncConfig | undefined;
+		if (remote.trim()) {
+			const parsed = parseGitHubRemote(remote);
+			const nextBranch = normalizeBranch(branch);
+			if (!parsed || !nextBranch) {
+				setInvalidSync(true);
+				return;
+			}
+			githubSync = {
+				remote: parsed.remote,
+				branch: nextBranch,
+				mode: syncMode,
+				intervalMinutes: syncMinutes,
+			};
+		}
 		setBusy(true);
 		try {
 			const current = await explicitWritingProjectForPath(
@@ -61,7 +119,10 @@ export function ProjectSettingsButton({
 			);
 			if (current?.manifest.projectId !== project.manifest.projectId)
 				throw new Error(t("writing.invalidProjectConfig"));
-			const manifest = parseWritingManifest(JSON.stringify(draft));
+			const nextDraft = { ...draft };
+			delete nextDraft.githubSync;
+			if (githubSync) nextDraft.githubSync = githubSync;
+			const manifest = parseWritingManifest(JSON.stringify(nextDraft));
 			const candidate = {
 				...current,
 				manifest,
@@ -70,7 +131,10 @@ export function ProjectSettingsButton({
 			if (!(await hasWritingMainFile(vault, candidate)))
 				throw new Error(t("writing.missingMainFile"));
 			await writeWritingManifest(current.directory, manifest);
+			if (!githubSync && projectRelative)
+				clearWritingGitHub(vault, projectRelative);
 			bumpWritingTreeRevision();
+			window.dispatchEvent(new Event("storage"));
 			setOpen(false);
 		} catch (error) {
 			notifyError(errorText(error));
@@ -106,6 +170,7 @@ export function ProjectSettingsButton({
 				if (next) {
 					setDraft(project.manifest);
 					setCopyName(null);
+					resetSyncFields();
 				}
 				setOpen(next);
 			}}
@@ -116,7 +181,7 @@ export function ProjectSettingsButton({
 			>
 				<Settings2 className="size-3.5" aria-hidden />
 			</TreeRowActionButton>
-			<DialogContent className="sm:max-w-sm">
+			<DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-lg">
 				<DialogTitle>
 					{t(
 						copyName === null
@@ -187,6 +252,42 @@ export function ProjectSettingsButton({
 								))}
 							</SelectContent>
 						</Select>
+						<div className="mt-1 flex flex-col gap-3 border-t border-border pt-4">
+							<h3 className="flex items-center gap-2 font-medium text-sm">
+								<SiGithub
+									className="size-4 shrink-0 text-muted-foreground"
+									aria-hidden
+								/>
+								{t("writing.syncSettings")}
+							</h3>
+							<p className="text-muted-foreground text-xs leading-relaxed">
+								{t("writing.syncSetupHint")}
+							</p>
+							<WritingSyncFields
+								id={syncId}
+								remote={remote}
+								branch={branch}
+								mode={syncMode}
+								intervalMinutes={syncMinutes}
+								disabled={busy}
+								invalid={invalidSync}
+								onRemoteChange={(value) => {
+									setRemote(value);
+									setInvalidSync(false);
+								}}
+								onBranchChange={(value) => {
+									setBranch(value);
+									setInvalidSync(false);
+								}}
+								onModeChange={setSyncMode}
+								onIntervalChange={setSyncMinutes}
+							/>
+							{invalidSync ? (
+								<p className="text-destructive text-xs leading-snug">
+									{t("writing.syncInvalid")}
+								</p>
+							) : null}
+						</div>
 						<DialogFooter>
 							<Button
 								type="button"

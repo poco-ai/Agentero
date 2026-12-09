@@ -20,6 +20,10 @@ import {
 	remoteList,
 } from "@/lib/vault/remote/remote-vault";
 import { ensureLocalFsScope } from "@/lib/vault/scope";
+import {
+	parseWritingGitHubSyncConfig,
+	type WritingGitHubSyncConfig,
+} from "@/lib/writing/sync-config";
 
 export const WRITING_MANIFEST = "agentero.project.json";
 const MANIFEST_TEMPORARY = /^agentero\.project\.[0-9a-f-]{36}\.tmp$/i;
@@ -32,6 +36,8 @@ export type WritingManifest = {
 	name: string;
 	mainFile: string;
 	compiler: WritingCompiler;
+	/** Local-only GitHub destination and schedule; never uploaded as source. */
+	githubSync?: WritingGitHubSyncConfig;
 };
 
 export type ExplicitWritingProject = {
@@ -74,6 +80,10 @@ export function parseWritingManifest(source: string): WritingManifest {
 		if (!value || typeof value !== "object") throw new Error();
 		const record = value as Record<string, unknown>;
 		const { schemaVersion, projectId, name, mainFile, compiler } = record;
+		const githubSync =
+			record.githubSync === undefined
+				? undefined
+				: parseWritingGitHubSyncConfig(record.githubSync);
 		if (
 			schemaVersion !== 1 ||
 			typeof projectId !== "string" ||
@@ -86,7 +96,8 @@ export function parseWritingManifest(source: string): WritingManifest {
 			!mainFile.split("/").every(isWritingPathSegment) ||
 			!mainFile.toLowerCase().endsWith(".tex") ||
 			typeof compiler !== "string" ||
-			!isWritingCompiler(compiler)
+			!isWritingCompiler(compiler) ||
+			(record.githubSync !== undefined && !githubSync)
 		)
 			throw new Error();
 		return {
@@ -95,6 +106,7 @@ export function parseWritingManifest(source: string): WritingManifest {
 			name,
 			mainFile,
 			compiler,
+			...(githubSync ? { githubSync } : {}),
 		};
 	} catch {
 		throw new Error(i18n.t("sidebar:writing.invalidProjectConfig"));

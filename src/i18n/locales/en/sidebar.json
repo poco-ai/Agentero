@@ -872,7 +872,6 @@
 		"sync": "GitHub sync",
 		"syncing": "Syncing…",
 		"syncTo": "Sync to {{repo}}",
-		"syncMenu": "GitHub sync menu",
 		"syncSettings": "Sync settings",
 		"syncSetup": "Connect GitHub",
 		"syncSetupHint": "Each paper project keeps its own repository. This project's folder is committed and pushed to the repository below. Build files and compiled manuscript PDFs stay out; PDFs under image folders such as figures and images are included. Create the empty repository on GitHub first; sign-in happens in Git's own window, and your password is not saved in Agentero.",

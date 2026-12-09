@@ -44,6 +44,7 @@ import { InputGroup, InputGroupAddon } from "@/components/ui/input-group";
 import { Skeleton } from "@/components/ui/skeleton";
 import { DocumentTab } from "@/components/workspace/document-tab";
 import { NoteNameInput } from "@/components/workspace/note-name-input";
+import { PaperNoteMenu } from "@/components/workspace/paper-note-switcher";
 import { buildTabGroupChipContextMenuItems } from "@/components/workspace/tab-context-menu";
 import { AgenteroTabGroupChip } from "@/components/workspace/tab-group-chip";
 import { sidebarTabIcon } from "@/components/workspace/tab-icon";
@@ -67,7 +68,7 @@ import { scheduleIdle } from "@/lib/core/idle";
 import type { ApiError } from "@/lib/core/ipc";
 import { notifyError } from "@/lib/core/notify";
 import { openExternalUrl } from "@/lib/core/open-external";
-import { basenameOf } from "@/lib/core/path";
+import { basenameOf, toVaultRelative } from "@/lib/core/path";
 import { cn } from "@/lib/core/utils";
 import { openSettingsWindow } from "@/lib/shell/settings-window";
 import {
@@ -81,10 +82,12 @@ import {
 	type SidebarAgentTarget,
 	type SidebarPanelParams,
 	sidebarExtraNotePath,
+	switchSidebarPaperNote,
 	updateSidebarAgentTarget,
 } from "@/lib/shell/sidebar-tabs";
 import { setAgentPanelMounted } from "@/lib/shell/ui-store";
 import { TAG_COLOR_IDS, tagSwatchStyle } from "@/lib/ui/tag-colors";
+import { joinVaultPath } from "@/lib/vault/path";
 import { getVaultPath, vaultLoadGeneration } from "@/lib/vault/store";
 import {
 	sidebarBrowserUrl,
@@ -107,6 +110,7 @@ import {
 	paperNoteRenameSeed,
 	renamePaperNote,
 } from "@/lib/workspace/paper-note-rename";
+import { paperNotesDir } from "@/lib/workspace/paper-notes";
 import { openSidebarCitation } from "@/lib/workspace/sidebar-citations";
 import {
 	collectSidebarSearchFiles,
@@ -436,6 +440,20 @@ function SidebarTab({
 	const vaultPath = useVaultStore((store) => store.vaultPath);
 	const target = params.target;
 	const renamePath = vaultPath && sidebarExtraNotePath(vaultPath, params);
+	// Canonical note of the paper this tab shows, when it is a paper note tab.
+	const notesPath =
+		target.kind === "notes" ? (params.paperNotes ?? null) : null;
+	const notePath =
+		target.kind === "notes" && vaultPath
+			? joinVaultPath(vaultPath, target.vaultRelPath)
+			: null;
+	const paperTitle = useLibraryStore((store) => {
+		if (!notesPath || !vaultPath) return "";
+		const title = store.paperMetaByRelPath
+			.get(toVaultRelative(vaultPath, paperNotesDir(notesPath)))
+			?.title?.trim();
+		return title || basenameOf(paperNotesDir(notesPath));
+	});
 	const root = useRef<HTMLDivElement>(null);
 	const [renameWidth, setRenameWidth] = useState<number | null>(null);
 	const renaming = renamePath && renameWidth !== null;
@@ -502,6 +520,17 @@ function SidebarTab({
 				) : (
 					label
 				)
+			}
+			trailing={
+				!renaming && notesPath && notePath ? (
+					<PaperNoteMenu
+						notesPath={notesPath}
+						currentPath={notePath}
+						paperTitle={paperTitle}
+						markdownOnly
+						onSelect={(path) => void switchSidebarPaperNote(api.id, path)}
+					/>
+				) : undefined
 			}
 			closeLabel={t("tabs.close", { title: label })}
 			onClose={renaming ? undefined : () => closeSidebarTab(api.id)}

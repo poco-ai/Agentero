@@ -2,7 +2,17 @@ import { authQueryKeys } from "@better-auth-ui/core";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import type { TFunction } from "i18next";
-import { LogOut, RefreshCw } from "lucide-react";
+import {
+	ArrowUpRight,
+	Building2,
+	Cloud,
+	LogIn,
+	LogOut,
+	Pencil,
+	RefreshCw,
+	ShieldCheck,
+	Users,
+} from "lucide-react";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
@@ -15,6 +25,12 @@ import {
 } from "tauri-plugin-better-auth/client";
 import { CloudCapabilities } from "@/components/settings/capabilities";
 import { CloudUsageLine } from "@/components/settings/cloud-usage";
+import {
+	PageTitle,
+	SettingsGroup,
+	SettingsSectionLabel,
+	settingsCardClassName,
+} from "@/components/settings/settings-layout";
 import { Button } from "@/components/ui/button";
 import { accountWebOrigin } from "@/features/account/client";
 import {
@@ -31,7 +47,7 @@ import {
 } from "@/features/account/primitives/avatar";
 import { notifyError } from "@/lib/core/notify";
 import { isTauri } from "@/lib/core/tauri";
-import { PageTitle } from "../settings-layout";
+import { cn } from "@/lib/core/utils";
 
 function openWeb(path: string, t: TFunction<"account">) {
 	void openUrl(`${accountWebOrigin}${path}`).catch((error) =>
@@ -50,44 +66,69 @@ function SignedInAccount({ revision }: { revision: number }) {
 	const isAdmin = "role" in user && user.role === "admin";
 	return (
 		<div className="space-y-5">
-			<div className="flex items-center gap-3">
-				<Avatar size="lg">
-					{user.image ? <AvatarImage src={user.image} alt="" /> : null}
-					<AvatarFallback>{initial}</AvatarFallback>
-				</Avatar>
-				<div className="min-w-0 flex-1">
-					<p className="truncate text-sm font-medium">
-						{user.name || user.email}
-					</p>
-					{user.name ? (
-						<p className="truncate text-sm text-muted-foreground">
-							{user.email}
-						</p>
-					) : null}
+			<section className={settingsCardClassName}>
+				<div className="flex items-center gap-4 p-4">
+					<Avatar size="lg" className="size-14 shadow-sm">
+						{user.image ? <AvatarImage src={user.image} alt="" /> : null}
+						<AvatarFallback className="bg-primary/10 text-lg text-primary">
+							{initial}
+						</AvatarFallback>
+					</Avatar>
+					<div className="min-w-0 flex-1">
+						<div className="flex flex-wrap items-center gap-2">
+							<h3 className="truncate font-semibold text-base tracking-tight">
+								{user.name || user.email}
+							</h3>
+							<span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/10 px-2 py-0.5 font-medium text-emerald-700 text-xs dark:text-emerald-400">
+								<span className="size-1.5 rounded-full bg-emerald-500" />
+								{t("signedIn")}
+							</span>
+						</div>
+						{user.name ? (
+							<p className="mt-1 truncate text-muted-foreground text-sm">
+								{user.email}
+							</p>
+						) : null}
+					</div>
+					<Button
+						variant="outline"
+						size="sm"
+						className="shrink-0 bg-background/60"
+						onClick={() => openWeb("/account", t)}
+					>
+						<Pencil data-icon="inline-start" />
+						{t("editProfile")}
+					</Button>
 				</div>
-				<Button
-					variant="ghost"
-					size="sm"
-					className="shrink-0"
-					onClick={() => openWeb("/account", t)}
-				>
-					{t("editProfile")}
-				</Button>
-			</div>
-			<div className="grid items-start gap-x-8 gap-y-6 md:grid-cols-2">
-				<section className="min-w-0 space-y-2">
-					<p className="text-sm font-medium">{t("cloudSync.title")}</p>
-					<CloudUsageLine
-						subject="user"
-						namespace="account"
-						revision={revision}
-					/>
-				</section>
-				<CloudCapabilities user={user.id} org={org} onOrgChange={setOrg} />
-			</div>
-			<div className="space-y-2">
-				<div className="flex items-center justify-between gap-3">
-					<p className="text-sm font-medium">{t("teams")}</p>
+			</section>
+
+			<SettingsSectionLabel>{t("capabilities.title")}</SettingsSectionLabel>
+			<SettingsGroup>
+				<CloudUsageLine
+					subject="user"
+					namespace="account"
+					revision={revision}
+					variant="account"
+				/>
+				<CloudCapabilities
+					user={user.id}
+					org={org}
+					onOrgChange={setOrg}
+					variant="account"
+				/>
+			</SettingsGroup>
+
+			<SettingsSectionLabel>{t("teams")}</SettingsSectionLabel>
+			<SettingsGroup>
+				<div className="flex items-center justify-between gap-3 border-b border-border/50 px-3.5 py-3">
+					<div className="flex min-w-0 items-center gap-2.5">
+						<span className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground">
+							<Users className="size-4" />
+						</span>
+						<p className="truncate text-sm font-medium">
+							{t("teamMembership")}
+						</p>
+					</div>
 					<Button
 						variant="ghost"
 						size="sm"
@@ -95,39 +136,114 @@ function SignedInAccount({ revision }: { revision: number }) {
 						onClick={() => openWeb("/teams", t)}
 					>
 						{t("manageTeams")}
+						<ArrowUpRight data-icon="inline-end" />
 					</Button>
 				</div>
-				{organizations.isPending ? null : organizations.data?.length ? (
-					<ul className="space-y-1 text-sm text-muted-foreground">
-						{organizations.data.map((org) => (
-							<li key={org.id} className="truncate">
-								{org.name}
+				{organizations.isPending ? (
+					<p
+						className="px-3.5 py-3 text-muted-foreground text-sm"
+						role="status"
+					>
+						{t("loadingTeams")}
+					</p>
+				) : organizations.data?.length ? (
+					<ul className="divide-y divide-border/50">
+						{organizations.data.map((organization) => (
+							<li
+								key={organization.id}
+								className="flex items-center gap-3 px-3.5 py-2.5"
+							>
+								<span className="flex size-8 shrink-0 items-center justify-center rounded-lg border border-border/60 bg-muted/40 text-muted-foreground">
+									<Building2 className="size-4" />
+								</span>
+								<span className="min-w-0 flex-1 truncate text-sm">
+									{organization.name}
+								</span>
+								<span className="shrink-0 text-muted-foreground text-xs">
+									{t("team")}
+								</span>
 							</li>
 						))}
 					</ul>
 				) : (
-					<p className="text-sm text-muted-foreground">{t("noTeams")}</p>
+					<div className="flex items-center gap-3 px-3.5 py-4">
+						<span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-muted/50 text-muted-foreground">
+							<Building2 className="size-4" />
+						</span>
+						<p className="text-muted-foreground text-sm">{t("noTeams")}</p>
+					</div>
 				)}
-			</div>
-			<div className="flex items-center gap-2">
-				<Button
-					variant="outline"
-					onClick={() =>
-						void signOut().catch((error) =>
-							notifyError(apiErrorMessage(t, error)),
-						)
-					}
-				>
-					<LogOut className="size-4" />
-					{t("signOut")}
-				</Button>
-				{isAdmin ? (
-					<Button variant="outline" onClick={() => openWeb("/admin/users", t)}>
-						{t("administration")}
+			</SettingsGroup>
+
+			<SettingsSectionLabel>{t("session")}</SettingsSectionLabel>
+			<SettingsGroup>
+				<div className="flex items-center justify-between gap-4 px-3.5 py-3">
+					<div className="flex min-w-0 items-center gap-2.5">
+						<span className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground">
+							<LogOut className="size-4" />
+						</span>
+						<div className="min-w-0">
+							<p className="text-sm font-medium">{t("signOut")}</p>
+							<p className="mt-0.5 text-muted-foreground text-xs">
+								{t("signOutDescription")}
+							</p>
+						</div>
+					</div>
+					<Button
+						variant="outline"
+						size="sm"
+						className="shrink-0 text-destructive"
+						onClick={() =>
+							void signOut().catch((error) =>
+								notifyError(apiErrorMessage(t, error)),
+							)
+						}
+					>
+						{t("signOut")}
 					</Button>
+				</div>
+				{isAdmin ? (
+					<button
+						type="button"
+						className={cn(
+							"flex w-full items-center gap-3 border-t border-border/50 px-3.5 py-3 text-left",
+							"transition-colors hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring focus-visible:ring-inset",
+						)}
+						onClick={() => openWeb("/admin/users", t)}
+					>
+						<span className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground">
+							<ShieldCheck className="size-4" />
+						</span>
+						<span className="min-w-0 flex-1 text-sm font-medium">
+							{t("administration")}
+						</span>
+						<ArrowUpRight className="size-4 text-muted-foreground" />
+					</button>
 				) : null}
-			</div>
+			</SettingsGroup>
 		</div>
+	);
+}
+
+function SignedOutAccount() {
+	const { t } = useTranslation("account");
+	return (
+		<section
+			className={cn(
+				settingsCardClassName,
+				"flex flex-col items-center px-6 py-10 text-center",
+			)}
+		>
+			<span className="mb-5 flex size-16 items-center justify-center rounded-2xl border border-border/60 bg-background/80 text-primary shadow-sm">
+				<Cloud className="size-8" strokeWidth={1.5} />
+			</span>
+			<h3 className="font-semibold text-lg tracking-tight">
+				{t("signInTitle")}
+			</h3>
+			<p className="mt-2 max-w-sm text-muted-foreground text-sm leading-relaxed">
+				{t("signInDescription")}
+			</p>
+		</section>
 	);
 }
 
@@ -196,32 +312,39 @@ function AccountContent() {
 						size="icon"
 						variant="ghost"
 						aria-label={t("refresh")}
+						disabled={session.isPending}
 						onClick={() => void refresh()}
 					>
-						<RefreshCw className="size-4" />
+						<RefreshCw
+							className={cn("size-4", session.isFetching && "animate-spin")}
+						/>
 					</Button>
 				}
 			/>
 			{!session.data ? (
-				<div className="flex items-center gap-2">
-					<Button
-						disabled={pending || session.isPending}
-						onClick={() => void start()}
-					>
-						{t(pending ? "waiting" : "signIn")}
-					</Button>
-					{pending && (
+				<div className="space-y-4">
+					<SignedOutAccount />
+					<div className="flex flex-wrap items-center justify-center gap-2">
 						<Button
-							variant="outline"
-							onClick={() =>
-								void cancelAuth()
-									.then(() => setPending(false))
-									.catch((error) => notifyError(apiErrorMessage(t, error)))
-							}
+							disabled={pending || session.isPending}
+							onClick={() => void start()}
 						>
-							{t("common.cancel")}
+							<LogIn data-icon="inline-start" />
+							{t(pending ? "waiting" : "signIn")}
 						</Button>
-					)}
+						{pending && (
+							<Button
+								variant="outline"
+								onClick={() =>
+									void cancelAuth()
+										.then(() => setPending(false))
+										.catch((error) => notifyError(apiErrorMessage(t, error)))
+								}
+							>
+								{t("common.cancel")}
+							</Button>
+						)}
+					</div>
 				</div>
 			) : (
 				<SignedInAccount revision={revision} />

@@ -1,8 +1,8 @@
 /**
- * Servers / Compute Machines pane: configure local and pure-SSH compute targets
- * (machine aliases, tags, dataset paths, default workdir, env activation, notes,
- * color badge) and probe live GPU/CPU/memory/disk capacity. No remote daemon
- * installation is required.
+ * Servers / Compute Machines content for the Lab server dialog: configure local
+ * and pure-SSH compute targets (machine aliases, tags, dataset paths, default
+ * workdir, env activation, notes, color badge) and probe live GPU/CPU/memory/disk
+ * capacity. No remote daemon installation is required.
  */
 
 import {
@@ -18,7 +18,6 @@ import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { NodeSnapshotCard } from "@/components/experiments/node-snapshot";
 import {
-	PageTitle,
 	SettingsGroup,
 	SettingsRow,
 	SettingsSectionLabel,
@@ -302,7 +301,7 @@ function MachineDialog({
 	);
 }
 
-export function ServersPane() {
+export function ServersPane({ vaultPath }: { vaultPath: string }) {
 	const { t } = useTranslation("settings");
 	const machines = useLabStore((s) => s.machines);
 	const probesById = useLabStore((s) => s.probesById);
@@ -321,13 +320,13 @@ export function ServersPane() {
 	const refresh = useCallback(async () => {
 		if (!isTauri()) return;
 		try {
-			await loadMachines(null);
+			await loadMachines(vaultPath);
 			const hosts = await remoteSshConfigHosts().catch(() => []);
 			setSshHosts(hosts);
 		} catch (err) {
 			notifyError(errorText(err));
 		}
-	}, [loadMachines]);
+	}, [loadMachines, vaultPath]);
 
 	useEffect(() => {
 		void refresh();
@@ -342,34 +341,22 @@ export function ServersPane() {
 
 	return (
 		<div className="flex flex-col gap-6">
-			<div>
-				<PageTitle
-					title={t("servers.title")}
-					className="mb-1"
-					actions={
-						<div className="flex items-center gap-2">
-							<Button
-								variant="outline"
-								size="sm"
-								disabled={anyProbing}
-								onClick={() => void probeAllMachines(null)}
-							>
-								<RefreshCw
-									className={cn(
-										"mr-1.5 size-3.5",
-										anyProbing && "animate-spin",
-									)}
-								/>
-								{t("servers.refresh")}
-							</Button>
-							<Button size="sm" onClick={() => openAdd(null)}>
-								<Plus className="mr-1.5 size-3.5" />
-								{t("servers.add.title")}
-							</Button>
-						</div>
-					}
-				/>
-				<p className="text-xs text-muted-foreground">{t("servers.hint")}</p>
+			<div className="flex flex-wrap items-center justify-end gap-2">
+				<Button
+					variant="outline"
+					size="sm"
+					disabled={anyProbing}
+					onClick={() => void probeAllMachines(vaultPath)}
+				>
+					<RefreshCw
+						className={cn("mr-1.5 size-3.5", anyProbing && "animate-spin")}
+					/>
+					{t("servers.refresh")}
+				</Button>
+				<Button size="sm" onClick={() => openAdd(null)}>
+					<Plus className="mr-1.5 size-3.5" />
+					{t("servers.add.title")}
+				</Button>
 			</div>
 
 			<div>
@@ -413,7 +400,7 @@ export function ServersPane() {
 											disabled={isProbing}
 											onClick={() => {
 												setExpandedId(m.id);
-												void probeMachine(m.id, null).catch((e) =>
+												void probeMachine(m.id, vaultPath).catch((e) =>
 													notifyError(errorText(e)),
 												);
 											}}

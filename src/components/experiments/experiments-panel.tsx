@@ -12,7 +12,7 @@ import {
 	FlaskConical,
 	Plus,
 	RefreshCw,
-	Settings,
+	Server,
 	Table2,
 } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
@@ -38,7 +38,6 @@ import {
 	type ResearchTableSummary,
 } from "@/lib/research-table/catalog";
 import { createResearchTable, TABLE_SUFFIX } from "@/lib/research-table/model";
-import { openSettingsWindow } from "@/lib/shell/settings-window";
 import { joinVaultPath, vaultPathExists } from "@/lib/vault";
 import { writeVaultFile } from "@/lib/vault/fs";
 import { refreshTree } from "@/lib/vault/store";
@@ -46,6 +45,7 @@ import { openPath, selectCampaign } from "@/lib/workspace/navigation";
 import { FrontierMiniChart } from "./mini-charts";
 import { NewCampaignDialog } from "./new-campaign-dialog";
 import { NodeSnapshotCard } from "./node-snapshot";
+import { ServersDialog } from "./servers-dialog";
 
 type OverviewTab = "campaigns" | "tables";
 
@@ -65,6 +65,7 @@ export function ExperimentsPanel({ vaultPath }: { vaultPath: string | null }) {
 	const [expandedMachine, setExpandedMachine] = useState<string | null>(null);
 	const [tables, setTables] = useState<ResearchTableSummary[]>([]);
 	const [dialogOpen, setDialogOpen] = useState(false);
+	const [serversDialogOpen, setServersDialogOpen] = useState(false);
 	const [tableDialogOpen, setTableDialogOpen] = useState(false);
 	const [tableName, setTableName] = useState("");
 	const [creatingTable, setCreatingTable] = useState(false);
@@ -160,9 +161,9 @@ export function ExperimentsPanel({ vaultPath }: { vaultPath: string | null }) {
 					<Button
 						variant="ghost"
 						size="sm"
-						onClick={() => openSettingsWindow("servers")}
+						onClick={() => setServersDialogOpen(true)}
 					>
-						<Settings className="mr-1 size-3.5" />
+						<Server className="mr-1 size-3.5" />
 						{t("cluster.manage")}
 					</Button>
 					<Button
@@ -374,6 +375,12 @@ export function ExperimentsPanel({ vaultPath }: { vaultPath: string | null }) {
 				onOpenChange={setDialogOpen}
 				vaultPath={vaultPath}
 				onCreated={(c) => selectCampaign(c.id)}
+			/>
+
+			<ServersDialog
+				open={serversDialogOpen}
+				onOpenChange={setServersDialogOpen}
+				vaultPath={vaultPath}
 			/>
 
 			<Dialog open={tableDialogOpen} onOpenChange={setTableDialogOpen}>

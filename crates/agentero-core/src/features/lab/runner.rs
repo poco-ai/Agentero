@@ -584,6 +584,10 @@ mod tests {
     use crate::features::lab::model::{AutonomyMode, CampaignBudget, CampaignKind};
     use crate::features::lab::store::{CreateCampaignInput, ProposeRunInput};
 
+    // This exercises the POSIX tmux/nohup runner script. Windows CI only has
+    // Git Bash's compatibility shell, which can terminate intermittently with
+    // STATUS_SINGLE_STEP while the rest of the suite spawns processes.
+    #[cfg(unix)]
     #[tokio::test]
     async fn local_run_executes_logs_metrics_and_syncs_table() {
         let dir = tempfile::tempdir().unwrap();
