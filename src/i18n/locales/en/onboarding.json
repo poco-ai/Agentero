@@ -84,7 +84,7 @@
 		"useDefaultDesc": "Runs entirely on your device with no setup and works offline, but uses system resources, is slower, and is less accurate on complex layouts.",
 		"openDocsLabel": "Get an API key",
 		"selfHostedHint": "Using a self-hosted MinerU? Choose \"Use the free on-device model\" to skip this step, then turn on \"Self-hosted API\" under Settings → Layout analysis and fill in the base URL.",
-		"test": "Test",
+		"test": "Save & test",
 		"probeIdle": "Not tested",
 		"probeProbing": "Testing…",
 		"probeOk": "Works",

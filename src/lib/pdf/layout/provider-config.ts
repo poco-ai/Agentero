@@ -51,6 +51,10 @@ export function layoutBackendsAfterClearingProvider(
  * `local` when they pointed at this provider, unless the caller overrides them
  * or `ready` says the card is still usable without a key (a self-hosted
  * endpoint, see `isProviderReady`).
+ *
+ * A ready remote provider also becomes the active layout backend when the
+ * current backend is still `local`: configuring a key is the user's signal to
+ * stop using the on-device model. An explicit remote choice is never overridden.
  */
 export async function persistLayoutProviderConfig(opts: {
 	settings: AppSettings;
@@ -69,9 +73,14 @@ export async function persistLayoutProviderConfig(opts: {
 	const clearedBackends = clearing
 		? layoutBackendsAfterClearingProvider(layout, opts.provider)
 		: null;
+	const autoBackend =
+		ready && isLayoutBackend(opts.provider) && layout.backend === "local"
+			? opts.provider
+			: null;
 	const savedLayout: LayoutSettings = {
 		...layout,
-		backend: opts.backend ?? clearedBackends?.backend ?? layout.backend,
+		backend:
+			opts.backend ?? clearedBackends?.backend ?? autoBackend ?? layout.backend,
 		parserBackend:
 			opts.parserBackend ??
 			clearedBackends?.parserBackend ??
