@@ -315,9 +315,9 @@ export const FileTreeName = ({
 );
 
 /**
- * Hover group that reveals the disclosure chevron. Folder rows reveal it from
- * the row itself; rows whose disclosure is a nested button scope it to that
- * button's own named group (`attachment`, `skill`).
+ * Hover group that reveals the disclosure chevron. Folder and paper rows
+ * reveal it from the row itself; skill rows scope it to the nested disclosure
+ * button's own named group (`skill`).
  *
  * Both class sets are written out so Tailwind can see them.
  */
@@ -325,10 +325,6 @@ const DISCLOSURE_REVEAL = {
 	row: {
 		hide: "group-hover:invisible group-focus-visible:invisible",
 		show: "group-hover:visible group-focus-visible:visible",
-	},
-	attachment: {
-		hide: "group-hover/attachment:invisible group-focus-visible/attachment:invisible",
-		show: "group-hover/attachment:visible group-focus-visible/attachment:visible",
 	},
 	skill: {
 		hide: "group-hover/skill:invisible group-focus-visible/skill:invisible",
@@ -552,12 +548,15 @@ export type FileTreeFileProps = HTMLAttributes<HTMLDivElement> & {
 	path: string;
 	name: string;
 	icon?: ReactNode;
+	/** Like a folder row: a plain second click on the already-selected row toggles its disclosure. */
+	toggleOnReselect?: boolean;
 };
 
 export const FileTreeFile = ({
 	path,
 	name,
 	icon,
+	toggleOnReselect = false,
 	className,
 	children,
 	...props
@@ -578,6 +577,7 @@ export const FileTreeFile = ({
 		onRowDrop,
 		onRowDragEnd,
 		readOnly,
+		togglePath,
 	} = useContext(FileTreeContext);
 	const selCount = selectedPaths?.size ?? 0;
 	const isSelected =
@@ -591,6 +591,18 @@ export const FileTreeFile = ({
 			// macOS Ctrl-click is the native context-menu gesture.
 			if (isMacCtrlClick(e)) return;
 			const selectMod = isTreeSelectModifier(e);
+			// Same rule as a folder row: switching to another row leaves this
+			// one as it was; a plain second click on the already-selected row
+			// toggles it. Keyboard activation (`detail === 0`) only selects.
+			if (
+				toggleOnReselect &&
+				isSelected &&
+				!selectMod &&
+				!e.shiftKey &&
+				e.detail > 0
+			) {
+				togglePath(path);
+			}
 			if (onSelectRow) {
 				onSelectRow(path, {
 					meta: selectMod,
@@ -601,7 +613,7 @@ export const FileTreeFile = ({
 				onSelect?.(path);
 			}
 		},
-		[onSelect, onSelectRow, path],
+		[onSelect, onSelectRow, path, isSelected, toggleOnReselect, togglePath],
 	);
 
 	const handleDoubleClick = useCallback(

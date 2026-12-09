@@ -132,6 +132,7 @@ export function PaperTreeRow({
 			path={node.path}
 			name={label}
 			data-hint
+			toggleOnReselect={expandable}
 			className={cn(isCut && "opacity-50")}
 			style={treeRowIndentStyle(depth)}
 		>
@@ -140,10 +141,7 @@ export function PaperTreeRow({
 					type="button"
 					aria-expanded={expanded}
 					aria-label={expandLabel}
-					className={cn(
-						"group/attachment relative flex size-4 shrink-0 items-center justify-center",
-						"text-muted-foreground focus-visible:outline-none",
-					)}
+					className="relative flex size-4 shrink-0 items-center justify-center text-muted-foreground focus-visible:outline-none"
 					onClick={(e) => {
 						e.stopPropagation();
 						e.preventDefault();
@@ -154,7 +152,6 @@ export function PaperTreeRow({
 				>
 					<FileTreeDisclosureIcon
 						isExpanded={expanded}
-						revealOn="attachment"
 						icon={<ScrollText className="size-4" aria-hidden />}
 					/>
 				</button>
