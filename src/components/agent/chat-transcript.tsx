@@ -549,6 +549,7 @@ const ChatTranscriptRow = memo(function ChatTranscriptRow({
 								onOpenPath={onOpenSource}
 								chipsOnly
 								visuals={visuals}
+								annotationSnapshots={line.annotationSnapshots}
 							/>
 						</div>
 					) : null}
@@ -682,6 +683,7 @@ const ChatTranscriptRow = memo(function ChatTranscriptRow({
 									<InlineChipText
 										markup={chipMarkup}
 										visuals={visuals}
+										annotationSnapshots={line.annotationSnapshots}
 										onOpenPath={onOpenSource}
 									/>
 								) : annotationCards.length > 0 ? (

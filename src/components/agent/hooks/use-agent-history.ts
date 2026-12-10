@@ -67,16 +67,27 @@ import {
 	invalidateHarnessHistory,
 } from "@/lib/agent/session-history-cache";
 import {
+	lookupSessionMeta,
+	type SessionTurnMarkup,
 	sessionMetaKey,
 	sessionMetaStore,
 } from "@/lib/agent/session-meta-store";
+import {
+	matchSavedTurnMarkup,
+	normalizeTurnPlainForMatch,
+} from "@/lib/agent/turn-markup-persistence";
 import { isTauri } from "@/lib/core/tauri";
 import { mapLimit } from "@/lib/core/utils";
 import { nextLineId } from "@/lib/pdf-visual/ids";
 
 /** Strip Host/Codex machine envelopes so Chat never shows system preamble. */
-export const sanitizeChatLines = (raw: ChatLine[]): ChatLine[] =>
-	raw
+export const sanitizeChatLines = (
+	raw: ChatLine[],
+	savedTurnMarkups?: readonly SessionTurnMarkup[],
+): ChatLine[] => {
+	let userIndex = 0;
+	const used = new Set<number>();
+	return raw
 		.map((line) => {
 			if (line.kind !== "user") return line;
 			// Keep the appendix quote before the display strip throws it away.
@@ -84,11 +95,32 @@ export const sanitizeChatLines = (raw: ChatLine[]): ChatLine[] =>
 			const text = stripPromptEnvelopeForDisplay(line.text);
 			const hasVisual = Boolean(line.visualAnnotations?.length);
 			const hasImages = Boolean(line.images?.length);
-			const hasChips = Boolean(line.markup && hasTranscriptChips(line.markup));
+			const hasExistingChips = Boolean(
+				line.markup && hasTranscriptChips(line.markup),
+			);
+			const isEmptyEnvelopeUserTurn =
+				!text &&
+				(line.text.includes("User request:\n") ||
+					line.text.trimEnd().endsWith("User request:"));
+			const matchedMarkup =
+				!hasExistingChips &&
+				savedTurnMarkups?.length &&
+				(text || isEmptyEnvelopeUserTurn)
+					? matchSavedTurnMarkup(
+							userIndex,
+							normalizeTurnPlainForMatch(text),
+							savedTurnMarkups,
+							used,
+						)
+					: undefined;
+			const markup = hasExistingChips ? line.markup : matchedMarkup;
+			const hasChips = Boolean(markup && hasTranscriptChips(markup));
 			if (!text && !hasVisual && !hasImages && !hasChips) return null;
+			userIndex += 1;
 			return {
 				...line,
 				text: text || "",
+				...(markup ? { markup } : {}),
 				...(parsed.length > 0 ? { annotationSnapshots: parsed } : {}),
 				...(line.visualAnnotations?.length
 					? { visualAnnotations: line.visualAnnotations }
@@ -97,6 +129,7 @@ export const sanitizeChatLines = (raw: ChatLine[]): ChatLine[] =>
 			};
 		})
 		.filter((line): line is ChatLine => line !== null);
+};
 
 /** First user-turn label from already-hydrated local lines (empty if none). */
 export function titleFromSessionLines(
@@ -739,6 +772,11 @@ export function useAgentHistory({
 				) {
 					return;
 				}
+				const savedTurnMarkups = lookupSessionMeta(
+					sessionMetaStore.getState().entries,
+					requestAgentId,
+					providerSessionId,
+				)?.turnMarkups;
 				const nextLines = sanitizeChatLines(
 					history.lines.map((line) => {
 						if (line.kind === "user") {
@@ -815,6 +853,7 @@ export function useAgentHistory({
 									: undefined,
 						};
 					}),
+					savedTurnMarkups,
 				);
 				if (nextLines.length === 0) {
 					nextLines.push({
@@ -828,7 +867,8 @@ export function useAgentHistory({
 					item.id,
 					providerSessionId,
 				);
-				const loadedTitle = titleFromLoadedHistory(history);
+				const loadedTitle =
+					titleFromSessionLines(nextLines) || titleFromLoadedHistory(history);
 				// Opening it with a transcript clears any earlier "empty" mark, so
 				// the row can come back to history.
 				if (history.lines.length > 0) {

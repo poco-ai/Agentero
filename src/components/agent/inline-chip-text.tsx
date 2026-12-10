@@ -9,7 +9,14 @@ import {
 	SentAnnotationChip,
 	selectionSnapshot,
 } from "@/components/agent/sent-annotation-chip";
+import {
+	Tooltip,
+	TooltipContent,
+	TooltipProvider,
+	TooltipTrigger,
+} from "@/components/ui/tooltip";
 import { planAnnotationRefs } from "@/lib/agent/annotation-prompt";
+import type { AnnotationSnapshot } from "@/lib/agent/annotation-snapshot";
 import { browserSourceLabel } from "@/lib/agent/browser-reference";
 import type { ChatVisualAnnotation } from "@/lib/agent/chat-state";
 import {
@@ -33,29 +40,29 @@ function ChipShell({
 	prefix: ReactNode;
 	onOpen?: () => void;
 }) {
-	if (!onOpen) {
-		return (
-			<span
-				data-composer-chip="true"
-				className={SENT_MESSAGE_CHIP_CLASS}
-				title={title}
-			>
-				{prefix}
-				<span className="min-w-0 truncate">{label}</span>
-			</span>
-		);
-	}
-	return (
+	const chip = onOpen ? (
 		<button
 			type="button"
 			data-composer-chip="true"
 			className={cn(SENT_MESSAGE_CHIP_CLASS, "cursor-pointer hover:bg-muted")}
-			title={title}
+			aria-label={title || label}
 			onClick={onOpen}
 		>
 			{prefix}
 			<span className="min-w-0 truncate">{label}</span>
 		</button>
+	) : (
+		<span data-composer-chip="true" className={SENT_MESSAGE_CHIP_CLASS}>
+			{prefix}
+			<span className="min-w-0 truncate">{label}</span>
+		</span>
+	);
+	if (!title) return chip;
+	return (
+		<Tooltip>
+			<TooltipTrigger asChild>{chip}</TooltipTrigger>
+			<TooltipContent side="top">{title}</TooltipContent>
+		</Tooltip>
 	);
 }
 
@@ -63,12 +70,15 @@ export function InlineChipText({
 	markup,
 	onOpenPath,
 	visuals = [],
+	annotationSnapshots = [],
 	chipsOnly = false,
 }: {
 	markup: string;
 	onOpenPath?: (path: string) => void;
 	/** Send-time crops, used to label `{{vis}}` chips. */
 	visuals?: readonly ChatVisualAnnotation[];
+	/** Reloaded annotation snapshots used when session-local crops are absent. */
+	annotationSnapshots?: readonly AnnotationSnapshot[];
 	/** Edit box: chips only, the textarea holds the prose. */
 	chipsOnly?: boolean;
 }) {
@@ -82,6 +92,9 @@ export function InlineChipText({
 		]),
 	);
 	const visualsById = new Map(visuals.map((item) => [item.id, item]));
+	const snapshotsByN = new Map(
+		annotationSnapshots.map((snapshot) => [snapshot.n, snapshot]),
+	);
 	const nodes: ReactNode[] = [];
 	parts.forEach((part, index) => {
 		const key = `${part.type}-${index}`;
@@ -100,7 +113,7 @@ export function InlineChipText({
 				<ChipShell
 					key={key}
 					label={label}
-					title={part.path}
+					title={isPlazaMentionPath(part.path) ? label : part.path}
 					prefix={<span className="font-mono text-muted-foreground">@</span>}
 					onOpen={open}
 				/>,
@@ -152,22 +165,26 @@ export function InlineChipText({
 			return;
 		}
 		if (part.type === "visual") {
+			const n = ordinals.get(`visual:${part.id}`) ?? index + 1;
 			const visual = visualsById.get(part.id);
+			const storedSnapshot = visual ? undefined : snapshotsByN.get(n);
 			nodes.push(
 				<SentAnnotationChip
 					key={key}
-					snapshot={{
-						n: ordinals.get(`visual:${part.id}`) ?? index + 1,
-						kind: "visual",
-						comment: visual?.comment,
-						...(visual?.kind === "browser"
-							? {
-									browserSource: visual.source,
-									quote: visual.source.text,
-									source: browserSourceLabel(visual.source),
-								}
-							: { page: visual?.page, source: visual?.paperPath }),
-					}}
+					snapshot={
+						storedSnapshot ?? {
+							n,
+							kind: "visual",
+							comment: visual?.comment,
+							...(visual?.kind === "browser"
+								? {
+										browserSource: visual.source,
+										quote: visual.source.text,
+										source: browserSourceLabel(visual.source),
+									}
+								: { page: visual?.page, source: visual?.paperPath }),
+						}
+					}
 					image={visual?.image}
 				/>,
 			);
@@ -175,8 +192,10 @@ export function InlineChipText({
 	});
 	if (nodes.length === 0) return null;
 	return (
-		<span className="whitespace-pre-wrap break-words text-base leading-relaxed">
-			{nodes}
-		</span>
+		<TooltipProvider delayDuration={300}>
+			<span className="whitespace-pre-wrap break-words text-base leading-relaxed">
+				{nodes}
+			</span>
+		</TooltipProvider>
 	);
 }

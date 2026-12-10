@@ -144,7 +144,7 @@ export type ChatLine =
 			text: string;
 			/**
 			 * Composer draft with inline tokens, so the bubble and queue can redraw
-			 * @ / $ / / chips. Session-local: ACP `session/load` does not return it.
+			 * @ / $ / / chips. Persisted locally via `sessionMetaStore.turnMarkups` for reload.
 			 */
 			markup?: string;
 			/** Local multimodal visual crops sent with this turn (session-local). */

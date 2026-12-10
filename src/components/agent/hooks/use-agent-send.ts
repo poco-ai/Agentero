@@ -96,6 +96,7 @@ import {
 	canSteerRun,
 	isQueuedPromptSteerable,
 } from "@/lib/agent/steering";
+import { persistSessionTurnMarkups } from "@/lib/agent/turn-markup-persistence";
 import { assembleTurnPrompt } from "@/lib/agent/turn-prompt";
 import {
 	takeVisualDrafts,
@@ -969,6 +970,11 @@ export function useAgentSend({
 				sessionStartLines,
 				submittedComposerState,
 			});
+			persistSessionTurnMarkups(
+				agent.agentId,
+				target.providerContinueId,
+				sessionStartLines,
+			);
 			return replayDeferredEvents(
 				accepted.sessionId,
 				pendingSessionEvents,

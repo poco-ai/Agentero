@@ -182,6 +182,12 @@ export function stripPromptEnvelopeForDisplay(text: string): string {
 			withoutContext.slice(markerIdx + USER_REQUEST_MARKER.length),
 		);
 	}
+	if (
+		withoutContext === "User request:" ||
+		withoutContext.endsWith("\nUser request:")
+	) {
+		return "";
+	}
 
 	if (ENVELOPE_PREFIXES.some((p) => withoutContext.startsWith(p))) {
 		const parts = withoutContext.split(/\n\n+/);

@@ -79,6 +79,7 @@ import {
 	type StreamSlice,
 	ThinkTagParser,
 } from "@/lib/agent/stream-parse";
+import { persistSessionTurnMarkups } from "@/lib/agent/turn-markup-persistence";
 import { zenStore } from "@/lib/agent/zen-store";
 import { notifyError, notifyWarning } from "@/lib/core/notify";
 import { isTauri } from "@/lib/core/tauri";
@@ -904,6 +905,11 @@ export function useAgentSessionRuntime({
 				// It just answered, so an earlier "empty" mark must not keep it out
 				// of history.
 				forgetEmptyAcpSession(completed.agentId, durableId);
+				persistSessionTurnMarkups(
+					completed.agentId,
+					durableId,
+					completed.lines,
+				);
 				if (turnPaperRef && !completed.visualTraceId) {
 					// The durable id is only knowable here, so the edge is written
 					// under the same key telemetry uses. Visual mark sessions stay on
@@ -1113,6 +1119,16 @@ export function useAgentSessionRuntime({
 			clearPhase(sessionId);
 			clearSteering(sessionId);
 			pendingPaperRefBySessionRef.current.delete(sessionId);
+			const failed = sessionStore
+				.getState()
+				.sessions.find((item) => item.id === sessionId);
+			if (failed) {
+				persistSessionTurnMarkups(
+					failed.agentId,
+					failed.providerSessionId,
+					failed.lines,
+				);
+			}
 			const failedLine: ChatLine = errorChatLine(error);
 			updateSessionLinesOrdered(sessionId, (prev) =>
 				appendTerminalAfterStreaming(prev, failedLine),
@@ -1138,6 +1154,7 @@ export function useAgentSessionRuntime({
 			finalizeVisualTraces,
 			isChatOwnedSession,
 			pendingPaperRefBySessionRef,
+			sessionStore,
 			updateSessionLinesOrdered,
 			setSessionHistory,
 		],
