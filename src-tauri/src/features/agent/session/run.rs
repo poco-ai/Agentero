@@ -7,7 +7,7 @@ use crate::features::agent::acp::client::{
     to_acp_agent, wait_for_cancellation,
 };
 use crate::features::agent::acp::interaction::PermissionPolicy;
-use crate::features::agent::acp::probe::steering_supported_from_meta;
+use crate::features::agent::acp::probe::sync_steering_capability;
 use crate::features::agent::acp::terminal::AcpTerminalManager;
 use crate::features::agent::acp::updates::{
     agent_cost_from_acp, emit_rich_session_update, emit_session_config_options,
@@ -50,7 +50,6 @@ use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use tauri::Manager;
 use tokio::sync::{mpsc, watch};
 use uuid::Uuid;
 
@@ -1035,19 +1034,8 @@ impl RunOnceContext {
             .resume
             .is_some();
         let can_load = init.agent_capabilities.load_session;
-        let supports_steering = steering_supported_from_meta(init.meta.as_ref());
-        if let Some(reg) = self
-            .app
-            .app_handle()
-            .try_state::<crate::features::agent::AgentRegistry>()
-        {
-            if reg
-                .set_supports_steering(&self.agent_id, supports_steering)
-                .unwrap_or(false)
-            {
-                crate::features::agent::service::emit_registry_changed(self.app.app_handle());
-            }
-        }
+        let supports_steering =
+            sync_steering_capability(self.app.app_handle(), &self.agent_id, init.meta.as_ref());
 
         let resume_id = if let Some(rid) = &resume_session_id {
             if can_resume || can_load {

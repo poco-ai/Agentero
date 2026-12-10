@@ -160,6 +160,29 @@ export type AgentSessionRuntime = {
 	steeringReady: ReadonlySet<string>;
 };
 
+function appendTerminalAfterStreaming(
+	lines: ChatLine[],
+	terminalLine: ChatLine,
+): ChatLine[] {
+	const next = [...lines];
+	const streamingIndex = findLastStreamingAgentIndex(next);
+	if (streamingIndex >= 0) {
+		const last = next[streamingIndex];
+		if (last?.kind === "agent") {
+			if (agentHasContent(last.parts)) {
+				next[streamingIndex] = {
+					...last,
+					parts: failIncompleteTools(last.parts),
+					streaming: false,
+				};
+			} else {
+				next.splice(streamingIndex, 1);
+			}
+		}
+	}
+	return [...next, terminalLine];
+}
+
 /**
  * One Tauri subscription per window. Panel unmount does not unsubscribe —
  * callbacks read this map, which the mounted runtime refreshes every render,
@@ -894,25 +917,9 @@ export function useAgentSessionRuntime({
 					kind: "system",
 					text: t("messages.cancelled"),
 				};
-				updateSessionLinesOrdered(ev.sessionId, (prev) => {
-					const next = [...prev];
-					const streamingIndex = findLastStreamingAgentIndex(next);
-					if (streamingIndex >= 0) {
-						const last = next[streamingIndex];
-						if (last?.kind === "agent") {
-							if (agentHasContent(last.parts)) {
-								next[streamingIndex] = {
-									...last,
-									parts: failIncompleteTools(last.parts),
-									streaming: false,
-								};
-							} else {
-								next.splice(streamingIndex, 1);
-							}
-						}
-					}
-					return [...next, cancelledLine];
-				});
+				updateSessionLinesOrdered(ev.sessionId, (prev) =>
+					appendTerminalAfterStreaming(prev, cancelledLine),
+				);
 				setSessionHistory((prev) =>
 					prev.map((item) =>
 						item.id === ev.sessionId ? { ...item, status: "cancelled" } : item,
@@ -1078,25 +1085,9 @@ export function useAgentSessionRuntime({
 			clearSteering(sessionId);
 			pendingPaperRefBySessionRef.current.delete(sessionId);
 			const failedLine: ChatLine = errorChatLine(error);
-			updateSessionLinesOrdered(sessionId, (prev) => {
-				const next = [...prev];
-				const streamingIndex = findLastStreamingAgentIndex(next);
-				if (streamingIndex >= 0) {
-					const last = next[streamingIndex];
-					if (last?.kind === "agent") {
-						if (agentHasContent(last.parts)) {
-							next[streamingIndex] = {
-								...last,
-								parts: failIncompleteTools(last.parts),
-								streaming: false,
-							};
-						} else {
-							next.splice(streamingIndex, 1);
-						}
-					}
-				}
-				return [...next, failedLine];
-			});
+			updateSessionLinesOrdered(sessionId, (prev) =>
+				appendTerminalAfterStreaming(prev, failedLine),
+			);
 			setSessionHistory((prev) =>
 				prev.map((item) =>
 					item.id === sessionId ? { ...item, status: "failed" } : item,

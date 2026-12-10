@@ -11,7 +11,7 @@ use crate::features::agent::acp::client::{
     acp_terminals, agent_spawn_cwd, client_initialize_request, timed_acp_initialize,
     timed_acp_new_session, timed_acp_request, to_acp_agent,
 };
-use crate::features::agent::acp::probe::steering_supported_from_meta;
+use crate::features::agent::acp::probe::sync_steering_capability;
 use crate::features::agent::acp::updates::{
     collaboration_from_config_options, emit_session_config_options, models_from_config_options,
     models_from_session_models_value, richer_models_event, store_richer_models,
@@ -35,7 +35,6 @@ use std::path::PathBuf;
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
-use tauri::Manager;
 use tokio::sync::watch;
 use uuid::Uuid;
 
@@ -416,19 +415,8 @@ impl WarmSetupCtx {
         let can_resume = session_caps.resume.is_some();
         let can_load = init.agent_capabilities.load_session;
         let supports_delete = session_caps.delete.is_some();
-        let supports_steering = steering_supported_from_meta(init.meta.as_ref());
-        if let Some(reg) = self
-            .app
-            .app_handle()
-            .try_state::<crate::features::agent::AgentRegistry>()
-        {
-            if reg
-                .set_supports_steering(&self.agent_id, supports_steering)
-                .unwrap_or(false)
-            {
-                crate::features::agent::service::emit_registry_changed(self.app.app_handle());
-            }
-        }
+        let supports_steering =
+            sync_steering_capability(self.app.app_handle(), &self.agent_id, init.meta.as_ref());
 
         let request =
             NewSessionRequest::new(self.cwd.clone()).mcp_servers(self.mcp_servers.clone());

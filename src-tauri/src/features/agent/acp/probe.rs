@@ -10,6 +10,7 @@ use crate::features::agent::registry::templates::{agent_policy, HostCli};
 use agent_client_protocol::v1::schema::{Meta, RequestPermissionRequest};
 use agent_client_protocol::{v1::ConnectionTo, Agent};
 use std::sync::{Arc, Mutex};
+use tauri::Manager;
 
 #[derive(Clone)]
 struct ProbeCapabilities {
@@ -24,6 +25,24 @@ pub(crate) fn steering_supported_from_meta(meta: Option<&Meta>) -> bool {
         .and_then(|steering| steering.get("supported"))
         .and_then(serde_json::Value::as_bool)
         .unwrap_or(false)
+}
+
+/// Parse `_meta.steering.supported` from `initialize` and sync the registry if it changed.
+pub(crate) fn sync_steering_capability(
+    app: &tauri::AppHandle,
+    agent_id: &str,
+    meta: Option<&Meta>,
+) -> bool {
+    let supported = steering_supported_from_meta(meta);
+    if let Some(reg) = app.try_state::<crate::features::agent::AgentRegistry>() {
+        if reg
+            .set_supports_steering(agent_id, supported)
+            .unwrap_or(false)
+        {
+            crate::features::agent::service::emit_registry_changed(app);
+        }
+    }
+    supported
 }
 
 /// Spawn agent, initialize ACP, report agent info. Does not send a user prompt.
