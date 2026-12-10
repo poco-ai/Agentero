@@ -6,6 +6,7 @@ import {
 } from "@embedpdf/models";
 import type { BoxedAnnotationRenderer } from "@embedpdf/plugin-annotation/react";
 import { PASSIVE_LINK_RENDERER } from "@/components/viewer/pdf/layers/link-annotation";
+import { HIGHLIGHT_OPACITY } from "@/lib/pdf/highlight/palette";
 
 export const PASSIVE_HIGHLIGHT_RENDERER: BoxedAnnotationRenderer = {
 	id: "highlight",
@@ -30,7 +31,14 @@ export const PASSIVE_HIGHLIGHT_RENDERER: BoxedAnnotationRenderer = {
 							height: segment.size.height * scale,
 							backgroundColor:
 								highlight.strokeColor ?? highlight.color ?? "#fcd34d",
-							opacity: highlight.opacity ?? 0.4,
+							// Native highlights (Preview, WPS, PDF Studio) write `/CA 1`
+							// and rely on the appearance stream's Multiply blend for
+							// translucency. PDFium rasterises that blend into an opaque
+							// fill, so paint it at the reader's own highlight weight.
+							opacity:
+								(highlight.opacity ?? 1) >= 0.99
+									? HIGHLIGHT_OPACITY
+									: (highlight.opacity ?? HIGHLIGHT_OPACITY),
 							pointerEvents: "none",
 						}}
 					/>

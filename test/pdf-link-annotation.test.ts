@@ -19,6 +19,8 @@ import {
 	PASSIVE_LINK_RENDERER,
 	PDF_LINK_ANNOTATION_CONFIG,
 } from "@/components/viewer/pdf/layers/link-annotation";
+import { PASSIVE_HIGHLIGHT_RENDERER } from "@/components/viewer/pdf/layers/reading-annotation-renderers";
+import { HIGHLIGHT_OPACITY } from "@/lib/pdf/highlight/palette";
 
 const rect = { origin: { x: 10, y: 20 }, size: { width: 100, height: 12 } };
 const link: PdfLinkAnnoObject = {
@@ -106,5 +108,39 @@ describe("PDF reading link annotations", () => {
 		expect(html).toContain('width="200"');
 		expect(html).not.toContain("button");
 		expect(html).not.toContain('fill="transparent"');
+	});
+});
+
+describe("PDF native highlight paint", () => {
+	const props = (overrides: Partial<PdfHighlightAnnoObject>) => ({
+		annotation: {
+			object: { ...highlight, ...overrides },
+			commitState: "synced" as const,
+		},
+		currentObject: { ...highlight, ...overrides },
+		scale: 1,
+		isSelected: false,
+		isEditing: false,
+		pageIndex: 0,
+		documentId: "original",
+		appearanceActive: false,
+	});
+
+	it("paints an opaque native highlight at the reader's own weight", () => {
+		// Preview / WPS write `/CA 1` and put the translucency in the
+		// appearance stream's Multiply blend. PDFium rasterises that blend into
+		// an opaque fill, so the highlight is normalised here or it hides the
+		// glyphs under it.
+		const html = renderToStaticMarkup(
+			PASSIVE_HIGHLIGHT_RENDERER.render(props({ opacity: 1 }) as never),
+		);
+		expect(html).toContain(`opacity:${HIGHLIGHT_OPACITY}`);
+	});
+
+	it("keeps an already translucent highlight at its stored opacity", () => {
+		const html = renderToStaticMarkup(
+			PASSIVE_HIGHLIGHT_RENDERER.render(props({ opacity: 0.25 }) as never),
+		);
+		expect(html).toContain("opacity:0.25");
 	});
 });
