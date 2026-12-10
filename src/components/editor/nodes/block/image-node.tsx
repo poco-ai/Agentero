@@ -11,6 +11,7 @@ import { useEffect, useRef, useState } from "react";
 
 import { useImageGroup } from "@/components/editor/context/image-group-context";
 import { useMarkdownDoc } from "@/components/editor/context/markdown-doc-context";
+import { MarkdownImage } from "@/components/editor/markdown-export-image";
 import { useMarkdownExportMode } from "@/components/editor/markdown-export-mode-context";
 import { useInView } from "@/hooks/use-in-view";
 import { cn } from "@/lib/core/utils";
@@ -46,7 +47,7 @@ export function ImageElement(props: PlateElementProps<TImageElement>) {
 	const inView = useInView(figureRef, { enabled: !exportMode });
 
 	useEffect(() => {
-		if (!inView) return;
+		if (exportMode || !inView) return;
 		let cancelled = false;
 		// Every acquireImageSource call below owns one ref recorded here;
 		// cleanup releases exactly those (misses are released immediately).
@@ -94,8 +95,9 @@ export function ImageElement(props: PlateElementProps<TImageElement>) {
 			cancelled = true;
 			releaseHeld();
 		};
-	}, [inView, url, filePath, wikiNav?.vaultPath]);
+	}, [exportMode, inView, url, filePath, wikiNav?.vaultPath]);
 
+	const imageSource = exportMode ? url : src;
 	const sourceText = imageSourceText(props.element);
 
 	return (
@@ -110,15 +112,10 @@ export function ImageElement(props: PlateElementProps<TImageElement>) {
 			 * conflicted with void-node selection. Show a selection ring + caption
 			 * instead so the image stays visible.
 			 */}
-			<figure
-				ref={figureRef}
-				className="m-0"
-				contentEditable={false}
-				data-export-pending={url && !src && !failed ? "true" : undefined}
-			>
-				{src ? (
-					<img
-						src={src}
+			<figure ref={figureRef} className="m-0" contentEditable={false}>
+				{imageSource ? (
+					<MarkdownImage
+						src={imageSource}
 						alt={alt}
 						className={cn(
 							// 组内由 item 的 aspect-ratio 定形,图片铺满格子等高显示。
@@ -128,7 +125,7 @@ export function ImageElement(props: PlateElementProps<TImageElement>) {
 							active &&
 								"ring-2 ring-default-ring ring-offset-2 ring-offset-background",
 						)}
-						loading={exportMode ? "eager" : "lazy"}
+						loading="lazy"
 						decoding="async"
 						draggable={false}
 						onLoad={(event) => {
