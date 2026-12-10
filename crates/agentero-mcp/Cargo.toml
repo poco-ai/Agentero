@@ -1,6 +1,6 @@
 [package]
 name = "agentero-mcp"
-version = "0.20.2"
+version = "0.20.3"
 edition = "2021"
 description = "Agentero research tools and MCP stdio and Streamable HTTP transports"
 authors = ["you"]
