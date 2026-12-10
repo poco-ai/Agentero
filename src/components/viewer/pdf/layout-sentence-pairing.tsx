@@ -330,6 +330,8 @@ export function PdfSentenceHighlight({
 	const hoverRef = useRef<HTMLDivElement>(null);
 	const frameRef = useRef<SVGSVGElement>(null);
 	const outlineRef = useRef<SVGPathElement>(null);
+	const selectedFrameRef = useRef<SVGSVGElement>(null);
+	const selectedOutlineRef = useRef<SVGPathElement>(null);
 	const chipRef = useRef<HTMLSpanElement>(null);
 	const repaintRef = useRef<(() => void) | null>(null);
 	useLayoutEffect(() => {
@@ -337,6 +339,8 @@ export function PdfSentenceHighlight({
 		const hoverLayer = hoverRef.current;
 		const frames = frameRef.current;
 		const outline = outlineRef.current;
+		const selectedFrames = selectedFrameRef.current;
+		const selectedOutline = selectedOutlineRef.current;
 		const chip = chipRef.current;
 		const shell = hoverLayer?.parentElement;
 		if (!selectedLayer || !hoverLayer || !shell) return;
@@ -351,6 +355,28 @@ export function PdfSentenceHighlight({
 		const bandsFor = (sentence: LayoutSentenceHover, page: DOMRect) =>
 			sentenceBandsOnPage(shell, docId, pageIndex, source, sentence, page);
 
+		// The outline the hover draws stays around a selected sentence, at the
+		// weight of a selected block frame, so the selection is still legible
+		// once the pointer has moved on.
+		const setSelectedOutline = (
+			bands: readonly SentenceFractionRect[],
+			page: DOMRect | null,
+		) => {
+			if (!selectedFrames || !selectedOutline) return;
+			if (bands.length && page) {
+				selectedFrames.setAttribute(
+					"viewBox",
+					`0 0 ${page.width} ${page.height}`,
+				);
+				selectedOutline.setAttribute(
+					"d",
+					sentenceOutlinePath(bands, page.width, page.height),
+				);
+			} else if (selectedOutline.hasAttribute("d")) {
+				selectedOutline.removeAttribute("d");
+			}
+		};
+
 		const paintSelected = () => {
 			const { action } = layoutElementActionStore.getState();
 			if (
@@ -358,6 +384,7 @@ export function PdfSentenceHighlight({
 				layoutSentenceScope(action.docId) !== layoutSentenceScope(docId)
 			) {
 				paintSentenceBands(selectedLayer, []);
+				setSelectedOutline([], null);
 				return;
 			}
 			const page = shell.getBoundingClientRect();
@@ -365,6 +392,7 @@ export function PdfSentenceHighlight({
 				sentence ? bandsFor(sentence, page) : [],
 			);
 			paintSentenceBands(selectedLayer, bands);
+			setSelectedOutline(bands, page);
 		};
 
 		const paintHover = () => {
@@ -469,6 +497,13 @@ export function PdfSentenceHighlight({
 			/>
 			{elementSelection ? (
 				<Fragment>
+					<svg
+						ref={selectedFrameRef}
+						className="pdf-layout-sentence-frames is-selected"
+						aria-hidden="true"
+					>
+						<path ref={selectedOutlineRef} />
+					</svg>
 					<svg
 						ref={frameRef}
 						className="pdf-layout-sentence-frames"

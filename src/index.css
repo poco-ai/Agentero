@@ -926,6 +926,11 @@
 	stroke-linecap: round;
 	vector-effect: non-scaling-stroke;
 }
+/* A selected sentence keeps the outline the hover drew, at the weight of a
+ * selected block frame, so it stays legible once the pointer has moved on. */
+.pdf-layout-sentence-frames.is-selected > path {
+	stroke-width: 2;
+}
 .is-layout-crop-ready,
 .is-layout-crop-ready *,
 .is-layout-crop-dragging,
