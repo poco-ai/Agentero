@@ -20,10 +20,6 @@ type MdNode = {
 	};
 };
 
-type RemarkFile = {
-	value?: unknown;
-};
-
 type CalloutMarker = {
 	type: string;
 	typeRaw: string;
@@ -125,16 +121,8 @@ function transformTree(
  * Translate Obsidian blockquote markers into a portable mdast callout.
  * Serialization emits blockquote mdast directly from the callout rule below.
  */
-export function remarkObsidianCallout() {
-	return (tree: MdNode, file: RemarkFile) => {
-		const source =
-			typeof file?.value === "string"
-				? file.value
-				: file?.value
-					? String(file.value)
-					: "";
-		transformTree(tree, (node) => calloutFromBlockquote(node, source));
-	};
+export function parseObsidianCallouts(tree: MdNode, source: string) {
+	transformTree(tree, (node) => calloutFromBlockquote(node, source));
 }
 
 export const obsidianCalloutRules = {

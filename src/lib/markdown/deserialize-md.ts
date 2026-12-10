@@ -12,20 +12,13 @@ import {
 import { errorText } from "@/lib/core/error";
 import { logger } from "@/lib/core/logger";
 import {
-	prepareMarkdownForDeserialize,
-	protectAngleDestinationFromHtmlJsx,
-} from "@/lib/markdown/deserialize";
-import { remarkRecoverInlineHtmlMarks } from "@/lib/markdown/highlight";
-import {
 	hasTexDelimiterMark,
 	readTexDelimiter,
 	stripTexDelimiterMarks,
 	type TexDelimiter,
 } from "@/lib/markdown/math-normalize";
-import {
-	markdownNeedsMdx,
-	selectMarkdownRemarkPluginsForDeserialize,
-} from "@/lib/markdown/remark-plugins";
+import { selectMarkdownRemarkPluginsForDeserialize } from "@/lib/markdown/remark-plugins";
+import { repairNoteEquation } from "./repair-note-math";
 
 /**
  * TeX that KaTeX can only render in display math: `\tag`, and the display-only
@@ -48,7 +41,7 @@ type InlineEquation = TEquationElement & { type: "inline_equation" };
 type DelimitedEquation = TEquationElement & { texDelimiter?: TexDelimiter };
 
 /**
- * Move the invisible `\[…\]` / `\(…\)` marker `normalizeNoteMarkdownMath` left
+ * Move the invisible `\[…\]` / `\(…\)` marker the note parser left
  * in the TeX onto the Slate node, so the serializer can write the original
  * delimiter back instead of silently converting imported formulas to dollar
  * math (#1171). A marker that did not become math (the normalized shape failed
@@ -70,8 +63,11 @@ function adoptTexDelimiters(nodes: Descendant[]): void {
 		) {
 			const equation = element as DelimitedEquation;
 			const { tex, delimiter } = readTexDelimiter(equation.texExpression);
+			equation.texExpression = repairNoteEquation(
+				tex,
+				element.type === "equation" || INLINE_DISPLAY_ONLY.test(tex),
+			);
 			if (delimiter) {
-				equation.texExpression = tex;
 				equation.texDelimiter = delimiter;
 			}
 		}
@@ -191,63 +187,29 @@ export function promoteDisplayOnlyInlineEquations(value: Value): Value {
 	});
 }
 
-/**
- * Deserialize a Markdown body with only the remark plugins that body needs.
- *
- * Centralizes the `prepareMarkdownForDeserialize` + plugin-selection pair so
- * every editor surface (live editor, embeds, export, paste, external reload)
- * parses through the same trimmed pipeline. When the document has no `<` tag,
- * `withoutMdx` also skips Plate's `htmlToJsx` scan of the whole source.
- */
+/** All note surfaces use the same CommonMark parser, including paste and export. */
 export function deserializeMarkdownBody(
 	editor: SlateEditor,
 	body: string,
 	{ throwOnError = false } = {},
-) {
-	const prepared = prepareMarkdownForDeserialize(body || " ");
-	// MDX 需求只算一次：插件选择与 `withoutMdx` 共用同一个结果。
-	const hasMdxTag = markdownNeedsMdx(prepared);
-	const remarkPlugins = selectMarkdownRemarkPluginsForDeserialize(prepared, {
-		hasMdxTag,
-	});
-	const withoutMdx = !hasMdxTag;
-	// With MDX on, Plate runs `htmlToJsx` over the whole source before parsing
-	// and would rewrite an angle-bracket destination (`<source/x.png>`) as if it
-	// were a void HTML tag. Shield the destinations before handing the source
-	// over; remark decodes the entities back, so the url stays intact.
-	const source = withoutMdx
-		? prepared
-		: protectAngleDestinationFromHtmlJsx(prepared);
-	let mdxError: unknown = null;
-	const value = editor.getApi(MarkdownPlugin).markdown.deserialize(source, {
-		remarkPlugins,
-		withoutMdx,
-		onError: (error) => {
-			if (throwOnError) throw error;
-			mdxError = error;
-		},
-	});
-	if (!mdxError || withoutMdx) {
+): Value {
+	try {
+		const value = editor
+			.getApi(MarkdownPlugin)
+			.markdown.deserialize(body || " ", {
+				withoutMdx: true,
+				remarkPlugins: selectMarkdownRemarkPluginsForDeserialize(body),
+				onError(error) {
+					throw error;
+				},
+			});
 		adoptTexDelimiters(value);
 		return promoteDisplayOnlyInlineEquations(value);
+	} catch (error) {
+		if (throwOnError) throw error;
+		logger.warn("markdown deserialize failed; preserving note source", {
+			error: errorText(error),
+		});
+		return [{ type: "p", children: [{ text: body, rawHtml: true }] }];
 	}
-
-	// An unexpected MDX parse error drops us into Plate's
-	// `markdownToSlateNodesSafely` recovery, which cuts the source at the first
-	// `<name`-looking slice (it cannot tell math/code from JSX) and flattens the
-	// whole tail into one inline block: most of the note silently disappears.
-	// Re-parse without MDX so every block survives. Inline HTML marks
-	// (`<mark>`, `<u>`, …) are raw `html` nodes in that pipeline, so recover
-	// them into real marks instead of letting the next save escape the tags;
-	// malformed tags stay literal text.
-	logger.warn("markdown deserialize mdx failed; retrying without mdx", {
-		chars: prepared.length,
-		error: errorText(mdxError),
-	});
-	const recovered = editor.getApi(MarkdownPlugin).markdown.deserialize(source, {
-		remarkPlugins: [...remarkPlugins, remarkRecoverInlineHtmlMarks],
-		withoutMdx: true,
-	});
-	adoptTexDelimiters(recovered);
-	return promoteDisplayOnlyInlineEquations(recovered);
 }

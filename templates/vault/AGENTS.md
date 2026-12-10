@@ -1,10 +1,12 @@
 ---
-version: 7
+version: 8
 ---
 
 # AGENTS.md
 
 This file is the L0 map for agents working in this Agentero research vault.
+
+For Markdown and KaTeX in notes, see [.agents/skills/agentero-cli/note-syntax.md](.agents/skills/agentero-cli/note-syntax.md).
 
 ## Layout
 
