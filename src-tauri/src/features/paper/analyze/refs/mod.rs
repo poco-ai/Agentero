@@ -46,6 +46,10 @@ fn parse_refs_runner(
             force,
             ..
         } = started;
+        if !agentero_core::features::paper::analyze::refs::is_paper_scope(&vault, &path) {
+            log::debug!(target: "agentero::paper", "skip refs job for non-paper folder: {path}");
+            return RunOutcome::Succeeded;
+        }
         match parse_paper_refs(&vault, &path, true, force).await {
             Ok(_) => RunOutcome::Succeeded,
             Err(e) => RunOutcome::Failed(Some(e.to_string())),
@@ -60,6 +64,10 @@ fn parse_refs_runner(
 /// `agentero_core::app_handle::HostHooks::spawn_parse_after_import`.
 #[cfg(feature = "desktop")]
 pub fn spawn_parse_after_import(app: Option<&tauri::AppHandle>, vault: &Path, path_rel: &str) {
+    if !agentero_core::features::paper::analyze::refs::is_paper_scope(vault, path_rel) {
+        log::debug!(target: "agentero::paper", "skip refs parse for non-paper folder: {path_rel}");
+        return;
+    }
     if let Some(app) = app {
         let vault = vault.to_path_buf();
         let path_rel = path_rel.to_string();

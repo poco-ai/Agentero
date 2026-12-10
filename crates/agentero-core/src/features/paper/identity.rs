@@ -5,12 +5,29 @@
 //! [`super::capabilities::probe_paper_caps`], which skips `attachments/`.
 //! A directory named `attachments` is not an identity marker.
 
+use std::{fs, path::Path};
 use url::Url;
 
 use crate::features::paper::catalog::sidecar::SIDECAR_FILE;
 
 /// Notes file that marks a paper folder.
 const NOTES_FILE: &str = "NOTES.md";
+
+/// Paper-internal directories. They may hold arbitrary assets and never become
+/// nested paper units themselves (`source/` is an arXiv e-print bucket).
+const PAPER_INTERNAL_DIRS: &[&str] = &["source", "assets", "marks", "attachments", "translations"];
+
+/// App-owned, rebuildable sidecars inside a paper's `source/` bucket. A bucket
+/// holding only these has no user content.
+const PAPER_SOURCE_ARTIFACTS: &[&str] = &[
+    "agentero-cite.json",
+    "agentero-figures.json",
+    "agentero-source.json",
+    "layout.json",
+    "layout-index.json",
+    "layout-translate.json",
+    ".paper-md-revision",
+];
 
 /// One directory entry. `name` is the file name only, never a path.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -70,6 +87,74 @@ pub fn classify_dir(entries: &[ListedEntry]) -> PaperUnit {
         has_tex,
         has_paper_md,
     }
+}
+
+/// Whether a `source/` entry is an app-owned sidecar rather than user content.
+pub fn is_paper_source_artifact(name: &str) -> bool {
+    PAPER_SOURCE_ARTIFACTS
+        .iter()
+        .any(|artifact| name.eq_ignore_ascii_case(artifact))
+}
+
+/// Whether `dir` is a paper folder rather than an organization folder holding
+/// nested papers. Catalog rows are authoritative; callers check those first.
+///
+/// A paper needs its own marker (NOTES.md / metadata.json), a top-level PDF or
+/// TeX, PAPER.md, or real content under `source/`. A folder whose direct child
+/// directories are themselves papers is an organization folder even when it has
+/// an index NOTES.md.
+pub fn looks_like_paper_dir(dir: &Path) -> bool {
+    looks_like_paper_dir_at(dir, 3)
+}
+
+fn looks_like_paper_dir_at(dir: &Path, depth: u8) -> bool {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return false;
+    };
+    let mut listed = Vec::new();
+    let mut child_dirs = Vec::new();
+    for entry in entries.flatten() {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        let Ok(file_type) = entry.file_type() else {
+            continue;
+        };
+        let is_dir = file_type.is_dir();
+        if is_dir && !is_paper_internal_dir(&name) {
+            child_dirs.push(entry.path());
+        }
+        listed.push(ListedEntry { name, is_dir });
+    }
+
+    let unit = classify_dir(&listed);
+    if unit.primary_pdf_name.is_some() || unit.has_tex || unit.has_paper_md {
+        return true;
+    }
+    if depth > 0
+        && child_dirs
+            .iter()
+            .any(|child| looks_like_paper_dir_at(child, depth - 1))
+    {
+        return false;
+    }
+    unit.is_paper || source_has_user_content(&dir.join("source"))
+}
+
+fn is_paper_internal_dir(name: &str) -> bool {
+    name.starts_with('.')
+        || PAPER_INTERNAL_DIRS
+            .iter()
+            .any(|internal| name.eq_ignore_ascii_case(internal))
+}
+
+/// A `source/` bucket with only rebuildable sidecars is not evidence of a paper.
+fn source_has_user_content(source: &Path) -> bool {
+    let Ok(entries) = fs::read_dir(source) else {
+        return false;
+    };
+    entries.flatten().any(|entry| {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        !name.starts_with('.') && !is_paper_source_artifact(&name)
+    })
 }
 
 /// Extension of a file name, compared without treating `\` or `/` as separators.

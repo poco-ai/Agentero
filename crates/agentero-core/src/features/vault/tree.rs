@@ -11,6 +11,7 @@
 use crate::error::AppError;
 use crate::features::catalog::CapsCache;
 use crate::features::import::has_local_tex;
+use crate::features::paper::identity::is_paper_source_artifact;
 use serde::Serialize;
 use std::cmp::Ordering;
 use std::fs;
@@ -99,25 +100,6 @@ const PAPER_MARKER_FILES: &[&str] = &["NOTES.md", "PAPER.md"];
 const PAPER_MARKER_DIRS: &[&str] = &["source", "assets", "marks"];
 
 const LAZY_PAPER_DIR: &str = "source";
-
-/// App-owned rebuildable sidecars written inside a paper's `source/` bucket
-/// (reference sidecar and PDF layout sidecars). They
-/// are never user content, so the tree blinds itself to them: a paper's
-/// internals stay clean even for folders the tree does not classify as paper
-/// units — papers kept outside `papers/`, copied in, or left behind by a
-/// re-organization (#747).
-const PAPER_SOURCE_ARTIFACT_NAMES: &[&str] = &[
-    "agentero-cite.json",
-    "agentero-figures.json",
-    "agentero-source.json",
-    "layout.json",
-    "layout-index.json",
-    "layout-translate.json",
-];
-
-fn is_paper_source_artifact(name: &str) -> bool {
-    PAPER_SOURCE_ARTIFACT_NAMES.contains(&name)
-}
 
 /// Last segment of a vault-relative path (`""` for the vault root).
 fn last_rel_segment(rel: &str) -> &str {

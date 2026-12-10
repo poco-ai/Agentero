@@ -160,6 +160,32 @@ fn refs_inflight() -> &'static ParseRefsInflight {
     })
 }
 
+/// Whether `path` is a paper folder that may own `source/` sidecars. The
+/// catalog row is authoritative; a folder without one must still look like a
+/// paper (markers, PDF/TeX, or real `source/` content) rather than an
+/// organization folder holding nested papers.
+pub fn is_paper_scope(vault: &Path, path_raw: &str) -> bool {
+    let Ok(path_rel) = crate::fs::sanitize_vault_rel(path_raw) else {
+        return false;
+    };
+    if path_rel.is_empty() {
+        return false;
+    }
+    // The papers root organizes paper folders; it is never a paper itself.
+    if path_rel == "papers" {
+        return false;
+    }
+    let dir = vault.join(&path_rel);
+    if !dir.is_dir() {
+        return false;
+    }
+    papers::get_by_path(vault, &path_rel)
+        .ok()
+        .flatten()
+        .is_some()
+        || crate::features::paper::identity::looks_like_paper_dir(&dir)
+}
+
 /// Parse references for one paper folder and persist the sidecar.
 /// Never fails on "no references found" — that is an empty, valid sidecar.
 pub async fn parse_paper_refs(
@@ -168,6 +194,12 @@ pub async fn parse_paper_refs(
     online_enabled: bool,
     force: bool,
 ) -> Result<CiteSidecar, AppError> {
+    if !is_paper_scope(vault, path_raw) {
+        return Err(AppError::domain(
+            "not_a_paper",
+            "references can only be parsed for a paper folder",
+        ));
+    }
     // Preparation touches the catalog (rusqlite) and the filesystem (directory
     // walk + per-file metadata + cached-sidecar read). Run it on the blocking
     // pool so a slow catalog lock or disk never stalls a tokio worker.
@@ -380,6 +412,10 @@ pub fn spawn_parse_after_import(
     vault: &Path,
     path_rel: &str,
 ) {
+    if !is_paper_scope(vault, path_rel) {
+        log::debug!("skip refs parse for non-paper folder: {path_rel}");
+        return;
+    }
     let vault = vault.to_path_buf();
     let path_rel = path_rel.to_string();
     if let Some(app) = app {
@@ -884,6 +920,7 @@ mod tests {
             std::env::temp_dir().join(format!("agentero-refs-test-{tag}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(dir.join("papers/demo/source")).unwrap();
+        fs::write(dir.join("papers/demo/NOTES.md"), "# note").unwrap();
         dir
     }
 

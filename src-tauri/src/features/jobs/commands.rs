@@ -190,22 +190,25 @@ pub async fn job_parse_refs_enqueue(
     args: JobEnqueueArgs,
 ) -> Result<ApiResult<JobSnapshot>, String> {
     let (vault, path) = try_job_paper!(args);
-    if let Some(snapshot) = deferred_if_recognizing(
-        &center,
-        &vault,
-        &path,
-        JobKind::ParseRefs,
-        parse_lane(args.lane),
-        args.force,
-    )
-    .await
+    let lane = parse_lane(args.lane);
+    if !agentero_core::features::paper::analyze::refs::is_paper_scope(&vault, &path) {
+        return Ok(ApiResult::ok(JobSnapshot::skipped(
+            JobKind::ParseRefs,
+            vault.to_string_lossy().to_string(),
+            Some(path),
+            lane,
+            "not a paper folder",
+        )));
+    }
+    if let Some(snapshot) =
+        deferred_if_recognizing(&center, &vault, &path, JobKind::ParseRefs, lane, args.force).await
     {
         return Ok(ApiResult::ok(snapshot));
     }
     Ok(start_enqueued(
         &app,
         &center,
-        center.enqueue_parse_refs(&vault, &path, parse_lane(args.lane), args.force),
+        center.enqueue_parse_refs(&vault, &path, lane, args.force),
     )
     .await)
 }
@@ -280,6 +283,9 @@ pub async fn job_reconcile_paper(
     args: JobReconcilePaperArgs,
 ) -> Result<ApiResult<Vec<JobSnapshot>>, String> {
     let (vault, path) = try_job_paper!(args);
+    if !agentero_core::features::paper::analyze::refs::is_paper_scope(&vault, &path) {
+        return Ok(ApiResult::ok(Vec::new()));
+    }
     // Reconcile defers unconditionally: the recognize runner orchestrates the
     // same backfills against the post-rename path when recognition lands.
     if deferred_if_recognizing(
