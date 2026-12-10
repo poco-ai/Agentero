@@ -627,7 +627,9 @@ export const FileTree = memo(
 							</AiFileTree>
 						)}
 					</div>
-					{!picker && selection.selected.size >= 2 ? (
+					{/* Mounted whenever rows are selectable: the pill needs its
+					    lane to sink out after the selection drops below two. */}
+					{!picker ? (
 						<TreeSelectionBar
 							count={selection.selected.size}
 							compact={treeWidth > 0 && treeWidth < 180}

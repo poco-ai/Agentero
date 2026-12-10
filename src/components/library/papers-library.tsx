@@ -1403,7 +1403,11 @@ export function PapersLibrary({
 							<span className="truncate">{dropHint}</span>
 						</div>
 					</div>
-				) : selectedCount > 0 ? (
+				) : null}
+				{/* One bottom slot, after the drop hint. The selection pill stays
+				    mounted while the slot is free so it can sink out; an undo
+				    entry that takes the slot still swaps at once. */}
+				{!dropHint && (selectedCount > 0 || !undoEntry) ? (
 					<LibrarySelectionBar
 						count={selectedCount}
 						onAddToChat={() => {
@@ -1427,7 +1431,8 @@ export function PapersLibrary({
 						onDelete={deleteSelectedItems}
 						onClear={clearSelection}
 					/>
-				) : undoEntry ? (
+				) : null}
+				{!dropHint && selectedCount === 0 && undoEntry ? (
 					<LibraryUndoBar />
 				) : null}
 				<LibraryCopyDialog
