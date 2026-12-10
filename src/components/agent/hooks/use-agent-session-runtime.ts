@@ -152,6 +152,7 @@ export type AgentSessionRuntime = {
 	applyPlanEvent: (ev: AgentPlanEvent) => void;
 	completeSession: (ev: AgentResultPayload) => void;
 	failSession: (sessionId: string, error: string) => void;
+	flushStreamBuffer: (sessionId: string) => void;
 	/** Whether this chat surface owns the session (stream / dialog routing). */
 	isChatOwnedSession: (sessionId: string) => boolean;
 	/** Live turn phase per session (drives the streaming activity label/orb). */
@@ -159,6 +160,16 @@ export type AgentSessionRuntime = {
 	/** Sessions whose active turn currently accepts `_session/steering`. */
 	steeringReady: ReadonlySet<string>;
 };
+
+function closeStaleTools(lines: ChatLine[]): ChatLine[] {
+	return lines.map((line) => {
+		if (line.kind !== "agent") return line;
+		const parts = failIncompleteTools(line.parts);
+		return parts === line.parts && !line.streaming
+			? line
+			: { ...line, parts, streaming: false };
+	});
+}
 
 function appendTerminalAfterStreaming(
 	lines: ChatLine[],
@@ -168,19 +179,11 @@ function appendTerminalAfterStreaming(
 	const streamingIndex = findLastStreamingAgentIndex(next);
 	if (streamingIndex >= 0) {
 		const last = next[streamingIndex];
-		if (last?.kind === "agent") {
-			if (agentHasContent(last.parts)) {
-				next[streamingIndex] = {
-					...last,
-					parts: failIncompleteTools(last.parts),
-					streaming: false,
-				};
-			} else {
-				next.splice(streamingIndex, 1);
-			}
+		if (last?.kind === "agent" && !agentHasContent(last.parts)) {
+			next.splice(streamingIndex, 1);
 		}
 	}
-	return [...next, terminalLine];
+	return [...closeStaleTools(next), terminalLine];
 }
 
 /**
@@ -204,6 +207,7 @@ type AgentRuntimeListener = {
 	applyFastModeEvent: UseAgentSessionRuntimeOptions["applyFastModeEvent"];
 	completeSession: (ev: AgentResultPayload) => void;
 	failSession: (sessionId: string, error: string) => void;
+	flushStreamBuffer: (sessionId: string) => void;
 	isChatOwnedSession: (sessionId: string) => boolean;
 	showCodexInstructionWarning: () => void;
 	setPhaseBySession: Dispatch<SetStateAction<Record<string, AgentPhaseState>>>;
@@ -952,48 +956,73 @@ export function useAgentSessionRuntime({
 					const last = next[streamingIndex];
 					if (last?.kind === "agent") {
 						let parts = failIncompleteTools(last.parts);
-						if (
-							agentReasoningFromParts(parts).trim().length === 0 &&
-							ev.reasoning &&
-							ev.reasoning.trim().length > 0
-						) {
-							parts = [
-								{
-									type: "reasoning",
-									id: nextPartId("reasoning"),
-									text: ev.reasoning,
-								},
-								...parts,
-							];
+						if (last.steeredContinuation && !agentHasContent(parts)) {
+							next.splice(streamingIndex, 1);
+							const finalized = closeStaleTools(next);
+							for (let i = streamingIndex - 1; i >= 0; i -= 1) {
+								const earlier = finalized[i];
+								if (earlier?.kind === "agent") {
+									finalized[i] = {
+										...earlier,
+										sources: ev.sources ?? earlier.sources,
+										promptOnly: ev.promptOnly ?? earlier.promptOnly,
+										artifacts: ev.artifacts ?? earlier.artifacts,
+										telemetry: ev.telemetry ?? earlier.telemetry,
+									};
+									break;
+								}
+							}
+							return finalized;
 						}
-						if (agentTextFromParts(parts).trim().length === 0) {
-							const content = (ev.content ?? "").trim();
-							if (content) {
+						if (!last.steeredContinuation) {
+							if (
+								agentReasoningFromParts(parts).trim().length === 0 &&
+								ev.reasoning &&
+								ev.reasoning.trim().length > 0
+							) {
 								parts = [
-									...parts,
 									{
-										type: "text",
-										id: nextPartId("text"),
-										text: ev.content || content,
+										type: "reasoning",
+										id: nextPartId("reasoning"),
+										text: ev.reasoning,
 									},
+									...parts,
 								];
-							} else {
-								// DeepSeek / ACP mis-tag: answer only arrived as thought chunks.
-								parts = promoteOrphanThoughtToText(parts) as AgentPart[];
-								if (agentTextFromParts(parts).trim().length === 0) {
+							}
+							if (agentTextFromParts(parts).trim().length === 0) {
+								const content = (ev.content ?? "").trim();
+								if (content) {
 									parts = [
 										...parts,
 										{
 											type: "text",
 											id: nextPartId("text"),
-											text: "(empty response)",
+											text: ev.content || content,
 										},
 									];
+								} else {
+									// DeepSeek / ACP mis-tag: answer only arrived as thought chunks.
+									parts = promoteOrphanThoughtToText(parts) as AgentPart[];
+									if (agentTextFromParts(parts).trim().length === 0) {
+										parts = [
+											...parts,
+											{
+												type: "text",
+												id: nextPartId("text"),
+												text: "(empty response)",
+											},
+										];
+									}
 								}
 							}
+						} else if (agentTextFromParts(parts).trim().length === 0) {
+							// Keep continuation free of full-turn `ev.content` / `ev.reasoning`
+							// (which include pre-steer output), only promoting orphan thoughts.
+							parts = promoteOrphanThoughtToText(parts) as AgentPart[];
 						}
+						const { steeredContinuation: _ignored, ...rest } = last;
 						next[streamingIndex] = {
-							...last,
+							...rest,
 							parts,
 							sources: ev.sources,
 							promptOnly: ev.promptOnly,
@@ -1001,7 +1030,7 @@ export function useAgentSessionRuntime({
 							telemetry: ev.telemetry ?? last.telemetry,
 							streaming: false,
 						};
-						return next;
+						return closeStaleTools(next);
 					}
 				}
 				return prev;
@@ -1145,6 +1174,7 @@ export function useAgentSessionRuntime({
 		applyFastModeEvent,
 		completeSession,
 		failSession,
+		flushStreamBuffer,
 		isChatOwnedSession,
 		showCodexInstructionWarning: () =>
 			notifyWarning(t("codexInstructionBudget.title"), {
@@ -1190,6 +1220,7 @@ export function useAgentSessionRuntime({
 		applyPlanEvent,
 		completeSession,
 		failSession,
+		flushStreamBuffer,
 		isChatOwnedSession,
 		phaseBySession,
 		steeringReady,

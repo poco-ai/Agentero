@@ -1,3 +1,4 @@
+import { nextLineId } from "@/lib/pdf-visual/ids";
 import type { AgentDescriptor, AgentSteerOutcome } from "./api";
 import type { ChatLine } from "./chat-state";
 import {
@@ -75,12 +76,48 @@ export function steeringUiAction(outcome: AgentSteerOutcome): SteerUiAction {
 	}
 }
 
-/** Append an accepted mid-turn steer as a user line without opening a new assistant line. */
+/**
+ * Insert an accepted mid-turn steer in chronological order.
+ *
+ * When the active streaming assistant bubble has not received any output yet,
+ * place the user steer immediately before it so no empty split bubble appears.
+ * Otherwise, freeze the pre-steer assistant bubble and open a fresh
+ * continuation bubble beneath the injected user message.
+ */
 export function appendInjectedSteer(
 	lines: ChatLine[],
 	userLine: ChatLine,
+	continuationLineId?: string,
 ): ChatLine[] {
-	return [...lines, userLine];
+	const streamingIndex = findLastStreamingAgentIndex(lines);
+	if (streamingIndex < 0) {
+		return [...lines, userLine];
+	}
+	const streamingLine = lines[streamingIndex];
+	if (streamingLine?.kind !== "agent") {
+		return [...lines, userLine];
+	}
+	if (streamingLine.parts.length === 0) {
+		const next = [...lines];
+		next.splice(streamingIndex, 0, userLine);
+		return next;
+	}
+	const next = [...lines];
+	next[streamingIndex] = {
+		...streamingLine,
+		streaming: false,
+	};
+	return [
+		...next,
+		userLine,
+		{
+			id: continuationLineId ?? nextLineId("agent"),
+			kind: "agent",
+			parts: [],
+			streaming: true,
+			steeredContinuation: true,
+		},
+	];
 }
 
 /**

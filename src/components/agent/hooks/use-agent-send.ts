@@ -303,6 +303,7 @@ export function useAgentSend({
 		applyPlanEvent,
 		completeSession,
 		failSession,
+		flushStreamBuffer,
 		setToolAskUserRequest,
 	},
 }: UseAgentSendOptions): AgentSend {
@@ -1092,6 +1093,7 @@ export function useAgentSend({
 			const action = steeringUiAction(outcome);
 			if (action === "append-injected") {
 				const markup = transcriptMarkup(textRaw);
+				flushStreamBuffer(targetSessionId);
 				sessionStore.getState().updateSessionLines(targetSessionId, (prev) =>
 					appendInjectedSteer(prev, {
 						id: nextLineId("user"),

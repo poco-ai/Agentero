@@ -26,17 +26,33 @@ import {
 
 const steerAgentRunMock = vi.fn();
 const notifyErrorMock = vi.fn();
+const notifyWarningMock = vi.fn();
 
 vi.mock("@/lib/agent", async (importOriginal) => {
 	const actual = await importOriginal<typeof import("@/lib/agent")>();
+	const noopListen = () => Promise.resolve(() => {});
 	return {
 		...actual,
 		steerAgentRun: (...args: unknown[]) => steerAgentRunMock(...args),
+		listenAgentStream: noopListen,
+		listenAgentTool: noopListen,
+		listenAgentPlan: noopListen,
+		listenAgentUsage: noopListen,
+		listenAgentCommands: noopListen,
+		listenAgentSessionInfo: noopListen,
+		listenAgentModels: noopListen,
+		listenAgentCollaboration: noopListen,
+		listenAgentEffort: noopListen,
+		listenAgentFastMode: noopListen,
+		listenAgentCompleted: noopListen,
+		listenAgentFailed: noopListen,
+		listenAgentStatus: noopListen,
 	};
 });
 
 vi.mock("@/lib/core/notify", () => ({
 	notifyError: (...args: unknown[]) => notifyErrorMock(...args),
+	notifyWarning: (...args: unknown[]) => notifyWarningMock(...args),
 }));
 
 vi.mock("@/lib/core/tauri", () => ({
@@ -58,6 +74,10 @@ import {
 	type AgentSend,
 	useAgentSend,
 } from "@/components/agent/hooks/use-agent-send";
+import {
+	type AgentSessionRuntime,
+	useAgentSessionRuntime,
+} from "@/components/agent/hooks/use-agent-session-runtime";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import {
 	AgentSessionScopeContext,
@@ -177,7 +197,7 @@ describe("ACP steering helpers", () => {
 		expect(steeringUiAction("failed")).toBe("keep-draft");
 	});
 
-	it("appends an injected user line while keeping the streaming assistant line targetable", () => {
+	it("inserts an injected user line before an empty streaming assistant line", () => {
 		const initial = [
 			{ id: "u-1", kind: "user" as const, text: "First prompt" },
 			{ id: "a-1", kind: "agent" as const, parts: [], streaming: true },
@@ -189,12 +209,58 @@ describe("ACP steering helpers", () => {
 		});
 		expect(updated).toHaveLength(3);
 		expect(updated.filter((line) => line.kind === "agent")).toHaveLength(1);
-		expect(updated[2]).toEqual({
+		expect(updated[1]).toEqual({
 			id: "u-2",
 			kind: "user",
 			text: "Adjust direction",
 		});
-		expect(findLastStreamingAgentIndex(updated)).toBe(1);
+		expect(updated[2]).toEqual({
+			id: "a-1",
+			kind: "agent",
+			parts: [],
+			streaming: true,
+		});
+		expect(findLastStreamingAgentIndex(updated)).toBe(2);
+	});
+
+	it("freezes a non-empty streaming assistant line and opens a steered continuation beneath the injected user line", () => {
+		const initial = [
+			{ id: "u-1", kind: "user" as const, text: "First prompt" },
+			{
+				id: "a-1",
+				kind: "agent" as const,
+				parts: [{ type: "text" as const, id: "p-1", text: "Pre-steer" }],
+				streaming: true,
+			},
+		];
+		const updated = appendInjectedSteer(
+			initial,
+			{
+				id: "u-2",
+				kind: "user",
+				text: "Pivot now",
+			},
+			"a-2",
+		);
+		expect(updated).toHaveLength(4);
+		expect(updated[1]).toMatchObject({
+			id: "a-1",
+			kind: "agent",
+			streaming: false,
+		});
+		expect(updated[2]).toEqual({
+			id: "u-2",
+			kind: "user",
+			text: "Pivot now",
+		});
+		expect(updated[3]).toEqual({
+			id: "a-2",
+			kind: "agent",
+			parts: [],
+			streaming: true,
+			steeredContinuation: true,
+		});
+		expect(findLastStreamingAgentIndex(updated)).toBe(3);
 	});
 });
 
@@ -375,6 +441,7 @@ describe("ACP steering UI and send flow", () => {
 					applyPlanEvent: vi.fn(),
 					completeSession: vi.fn(),
 					failSession: vi.fn(),
+					flushStreamBuffer: vi.fn(),
 					isChatOwnedSession: () => true,
 					phaseBySession: {},
 					steeringReady: new Set(["run-1"]),
@@ -402,7 +469,7 @@ describe("ACP steering UI and send flow", () => {
 
 		expect(latestApi?.canSteerCurrentRun).toBe(true);
 
-		// 1. injected -> appends user line (no new assistant line) and clears draft.
+		// 1. injected -> inserts user line before empty assistant placeholder and clears draft.
 		steerAgentRunMock.mockResolvedValueOnce("injected");
 		let ok = false;
 		await act(async () => {
@@ -412,8 +479,8 @@ describe("ACP steering UI and send flow", () => {
 		expect(composerText).toBe("");
 		const afterInjected = store.getState().sessions[0]?.lines ?? [];
 		expect(afterInjected).toHaveLength(3);
-		expect(afterInjected[2]).toMatchObject({ kind: "user", text: "Steer now" });
-		expect(findLastStreamingAgentIndex(afterInjected)).toBe(1);
+		expect(afterInjected[1]).toMatchObject({ kind: "user", text: "Steer now" });
+		expect(findLastStreamingAgentIndex(afterInjected)).toBe(2);
 
 		// 2. promptRequired -> falls back to queue without error toast.
 		composerText = "Wait until idle";
@@ -458,5 +525,483 @@ describe("ACP steering UI and send flow", () => {
 		});
 		expect(latestApi?.messageQueue).toHaveLength(0);
 		expect(store.getState().sessions[0]?.lines).toHaveLength(4);
+	});
+});
+
+describe("ACP mid-turn steering runtime integration", () => {
+	let container: HTMLDivElement;
+	let root: Root;
+
+	beforeEach(() => {
+		steerAgentRunMock.mockReset();
+		notifyErrorMock.mockReset();
+		notifyWarningMock.mockReset();
+		container = document.createElement("div");
+		document.body.appendChild(container);
+		root = createRoot(container);
+	});
+
+	afterEach(async () => {
+		await act(async () => {
+			root.unmount();
+		});
+		container.remove();
+	});
+
+	async function mountRuntimeHarness(
+		initialLines: Array<
+			| { id: string; kind: "user"; text: string }
+			| { id: string; kind: "agent"; parts: []; streaming: true }
+		>,
+	) {
+		const store = createAgentSessionStore();
+		store.setState({
+			sessions: [
+				{
+					id: "run-1",
+					agentId: "codex",
+					source: "local",
+					title: "Session",
+					agentName: "Codex",
+					startedAt: "",
+					lines: initialLines,
+					status: "running",
+				},
+			],
+			activeTabId: "run-1",
+		});
+
+		const sessionHistoryRef = { current: store.getState().sessions };
+		store.subscribe((state) => {
+			sessionHistoryRef.current = state.sessions;
+		});
+
+		let composerText = "";
+		const setComposerText = vi.fn(
+			(updater: string | ((prev: string) => string)) => {
+				composerText =
+					typeof updater === "function" ? updater(composerText) : updater;
+			},
+		);
+
+		const refs = {
+			activeConversationRef: { current: null },
+			activeTabRef: { current: "run-1" },
+			knownSessionIdsRef: { current: new Set(["run-1"]) },
+			pendingPaperRefBySessionRef: { current: new Map() },
+			pendingSessionEventsRef: { current: new Map() },
+			pendingSubmissionSessionIdRef: { current: null },
+			pendingTerminalEventsRef: { current: new Map() },
+			promptHistoryAppliedRef: { current: null },
+			promptHistoryDraftRef: { current: "" },
+			promptHistoryIndexRef: { current: null },
+			selectedAgentIdRef: { current: "codex" },
+			sessionContextGenRef: { current: 0 },
+			sessionHistoryRef,
+			submissionGenRef: { current: 0 },
+			submittingRef: { current: false },
+			switchingRef: { current: false },
+			thinkParsersRef: { current: new Map() },
+			vaultPathRef: { current: "/vault" },
+		};
+
+		let runtimeApi: AgentSessionRuntime | null = null;
+		let sendApi: AgentSend | null = null;
+
+		function Harness() {
+			const runtime = useAgentSessionRuntime({
+				refs,
+				t: ((key: string) => key) as never,
+				setSessionHistory: (updater) => store.getState().setSessions(updater),
+				applyModelsEvent: vi.fn(),
+				applyCollaborationEvent: vi.fn(),
+				applyEffortEvent: vi.fn(),
+				applyFastModeEvent: vi.fn(),
+				setUsage: vi.fn(),
+				setUsageBySession: vi.fn(),
+				setAcpCommandsByAgent: vi.fn(),
+				setAgentListenersReady: vi.fn(),
+			});
+			const send = useAgentSend({
+				refs,
+				t: ((key: string) => key) as never,
+				i18nLanguage: "en",
+				vaultPath: "/vault",
+				lines: store.getState().sessions[0]?.lines ?? [],
+				submitting: false,
+				switching: false,
+				steeringReady: new Set(["run-1"]),
+				setSubmittingFlag: vi.fn(),
+				setHistoryOpen: vi.fn(),
+				setSelectedAgentId: vi.fn(),
+				selectedVaultPath: null,
+				selectedPaperMeta: null,
+				contextPaths: [],
+				composer: {
+					composerIdentity: () => ({ scopeKey: "k", sessionId: "run-1" }),
+					snapshot: () => ({
+						text: composerText,
+						mentionedPaths: [],
+						selectedSkillIds: [],
+						includeSelectedFile: false,
+					}),
+					completeSubmission: vi.fn(),
+					setText: setComposerText as never,
+					setMentionedPaths: vi.fn(),
+					setSelectedSkillIds: vi.fn(),
+					activateSession: vi.fn(),
+				},
+				turnConfig: {
+					selected: {
+						key: "codex",
+						id: "codex",
+						name: "Codex",
+						template: "codex-acp",
+						isDefault: true,
+						installed: true,
+						available: true,
+					},
+					registry: {
+						enabled: true,
+						defaultId: "codex",
+						agents: [
+							{
+								id: "codex",
+								name: "Codex",
+								template: "codex-acp",
+								command: "codex-acp",
+								args: [],
+								env: {},
+								available: true,
+								supportsSteering: true,
+							},
+						],
+					},
+					refresh: vi.fn(),
+					modelId: null,
+					collaborationModeId: null,
+					collaborationOptions: [],
+					reasoningEffort: null,
+					fastAvailable: false,
+					fastEnabled: false,
+					acpCommandsByAgent: {},
+				},
+				runtime,
+			});
+			runtimeApi = runtime;
+			sendApi = send;
+			return null;
+		}
+
+		await act(async () => {
+			root.render(
+				createElement(
+					AgentSessionScopeContext.Provider,
+					{ value: { store, scopeId: "zen:runtime-steer" } },
+					createElement(Harness),
+				),
+			);
+		});
+
+		if (!runtimeApi || !sendApi) {
+			throw new Error("Harness failed to mount runtime or send hook");
+		}
+		const mountedRuntime = runtimeApi;
+		const mountedSend = sendApi;
+		return {
+			store,
+			getRuntime: () => mountedRuntime,
+			getSend: () => mountedSend,
+			getLines: () => store.getState().sessions[0]?.lines ?? [],
+		};
+	}
+
+	it("renders post-steer chunks beneath the injected steer without duplicating full-turn result text", async () => {
+		const { getRuntime, getSend, getLines } = await mountRuntimeHarness([
+			{ id: "u-1", kind: "user", text: "Summarize paper" },
+			{ id: "a-1", kind: "agent", parts: [], streaming: true },
+		]);
+
+		await act(async () => {
+			getRuntime().applyStreamEvent({
+				sessionId: "run-1",
+				kind: "thought",
+				chunk: "Pre-steer thought. ",
+			});
+			getRuntime().applyStreamEvent({
+				sessionId: "run-1",
+				kind: "message",
+				chunk: "Pre-steer text. ",
+			});
+		});
+
+		steerAgentRunMock.mockResolvedValueOnce("injected");
+		await act(async () => {
+			const ok = await getSend().steerComposer("Output 1. then continue.");
+			expect(ok).toBe(true);
+		});
+
+		// Pre-steer chunks were flushed into a-1, which is now frozen above the user steer.
+		const midLines = getLines();
+		expect(midLines).toHaveLength(4);
+		expect(midLines[1]).toMatchObject({
+			id: "a-1",
+			kind: "agent",
+			streaming: false,
+		});
+		expect(midLines[2]).toMatchObject({
+			kind: "user",
+			text: "Output 1. then continue.",
+		});
+		expect(midLines[3]).toMatchObject({
+			kind: "agent",
+			parts: [],
+			streaming: true,
+			steeredContinuation: true,
+		});
+
+		await act(async () => {
+			getRuntime().applyStreamEvent({
+				sessionId: "run-1",
+				kind: "message",
+				chunk: "1. Summary section",
+			});
+			getRuntime().flushStreamBuffer("run-1");
+		});
+
+		await act(async () => {
+			getRuntime().completeSession({
+				sessionId: "run-1",
+				content: "Pre-steer text. 1. Summary section",
+				reasoning: "Pre-steer thought.",
+				sources: ["paper.md"],
+			});
+		});
+
+		const finalLines = getLines();
+		expect(finalLines).toHaveLength(4);
+		expect(finalLines[1]).toMatchObject({
+			id: "a-1",
+			kind: "agent",
+			streaming: false,
+			parts: [
+				{ type: "reasoning", text: "Pre-steer thought. " },
+				{ type: "text", text: "Pre-steer text. " },
+			],
+		});
+		expect(finalLines[2]).toMatchObject({
+			kind: "user",
+			text: "Output 1. then continue.",
+		});
+		expect(finalLines[3]).toMatchObject({
+			kind: "agent",
+			streaming: false,
+			sources: ["paper.md"],
+			parts: [{ type: "text", text: "1. Summary section" }],
+		});
+		expect(
+			(finalLines[3] as { steeredContinuation?: boolean }).steeredContinuation,
+		).toBeUndefined();
+	});
+
+	it("updates pre-steer tools in place, puts new tools in continuation, and closes stale tools", async () => {
+		const { getRuntime, getSend, getLines } = await mountRuntimeHarness([
+			{ id: "u-1", kind: "user", text: "Inspect repo" },
+			{ id: "a-1", kind: "agent", parts: [], streaming: true },
+		]);
+
+		await act(async () => {
+			getRuntime().applyToolEvent({
+				sessionId: "run-1",
+				toolCallId: "tool-1",
+				title: "Read notes",
+				kind: "read",
+				status: "running",
+			});
+			getRuntime().applyToolEvent({
+				sessionId: "run-1",
+				toolCallId: "tool-stale",
+				title: "Long search",
+				kind: "search",
+				status: "running",
+			});
+		});
+
+		steerAgentRunMock.mockResolvedValueOnce("injected");
+		await act(async () => {
+			await getSend().steerComposer("Switch to final output");
+		});
+
+		await act(async () => {
+			getRuntime().applyToolEvent({
+				sessionId: "run-1",
+				toolCallId: "tool-1",
+				title: "Read notes",
+				kind: "read",
+				status: "completed",
+				output: "done",
+			});
+			getRuntime().applyToolEvent({
+				sessionId: "run-1",
+				toolCallId: "tool-2",
+				title: "Write answer",
+				kind: "edit",
+				status: "completed",
+				output: "1.",
+			});
+			getRuntime().applyStreamEvent({
+				sessionId: "run-1",
+				kind: "message",
+				chunk: "1.",
+			});
+			getRuntime().completeSession({
+				sessionId: "run-1",
+				content: "1.",
+			});
+		});
+
+		const finalLines = getLines();
+		expect(finalLines).toHaveLength(4);
+		const a1 = finalLines[1] as Extract<
+			(typeof finalLines)[number],
+			{ kind: "agent" }
+		>;
+		const a2 = finalLines[3] as Extract<
+			(typeof finalLines)[number],
+			{ kind: "agent" }
+		>;
+		expect(a1.parts).toEqual([
+			expect.objectContaining({
+				type: "tool",
+				tool: expect.objectContaining({ id: "tool-1", status: "completed" }),
+			}),
+			expect.objectContaining({
+				type: "tool",
+				tool: expect.objectContaining({ id: "tool-stale", status: "failed" }),
+			}),
+		]);
+		expect(a2.parts).toEqual([
+			expect.objectContaining({
+				type: "tool",
+				tool: expect.objectContaining({ id: "tool-2", status: "completed" }),
+			}),
+			expect.objectContaining({ type: "text", text: "1." }),
+		]);
+	});
+
+	it("drops empty steered continuation and attaches sources/telemetry to preceding agent on immediate completion", async () => {
+		const { getRuntime, getSend, getLines } = await mountRuntimeHarness([
+			{ id: "u-1", kind: "user", text: "Hello" },
+			{ id: "a-1", kind: "agent", parts: [], streaming: true },
+		]);
+
+		await act(async () => {
+			getRuntime().applyStreamEvent({
+				sessionId: "run-1",
+				kind: "message",
+				chunk: "Initial reply",
+			});
+			getRuntime().flushStreamBuffer("run-1");
+		});
+
+		steerAgentRunMock.mockResolvedValueOnce("injected");
+		await act(async () => {
+			await getSend().steerComposer("Stop after current thought");
+		});
+
+		const telemetry = { durationMs: 1200, modelId: "gpt-5" };
+		await act(async () => {
+			getRuntime().completeSession({
+				sessionId: "run-1",
+				content: "Initial reply",
+				sources: ["doc.md"],
+				telemetry,
+			});
+		});
+
+		const finalLines = getLines();
+		expect(finalLines).toHaveLength(3);
+		expect(finalLines[1]).toMatchObject({
+			id: "a-1",
+			kind: "agent",
+			streaming: false,
+			sources: ["doc.md"],
+			telemetry,
+			parts: [{ type: "text", text: "Initial reply" }],
+		});
+		expect(finalLines[2]).toMatchObject({
+			kind: "user",
+			text: "Stop after current thought",
+		});
+	});
+
+	it("supports multiple sequential steers within a single running turn", async () => {
+		const { getRuntime, getSend, getLines } = await mountRuntimeHarness([
+			{ id: "u-1", kind: "user", text: "Start" },
+			{ id: "a-1", kind: "agent", parts: [], streaming: true },
+		]);
+
+		await act(async () => {
+			getRuntime().applyStreamEvent({
+				sessionId: "run-1",
+				kind: "message",
+				chunk: "Part A",
+			});
+		});
+
+		steerAgentRunMock.mockResolvedValueOnce("injected");
+		await act(async () => {
+			await getSend().steerComposer("Steer 1");
+		});
+
+		await act(async () => {
+			getRuntime().applyStreamEvent({
+				sessionId: "run-1",
+				kind: "message",
+				chunk: "Part B",
+			});
+		});
+
+		steerAgentRunMock.mockResolvedValueOnce("injected");
+		await act(async () => {
+			await getSend().steerComposer("Steer 2");
+		});
+
+		await act(async () => {
+			getRuntime().applyStreamEvent({
+				sessionId: "run-1",
+				kind: "message",
+				chunk: "Part C",
+			});
+			getRuntime().completeSession({
+				sessionId: "run-1",
+				content: "Part APart BPart C",
+			});
+		});
+
+		const finalLines = getLines();
+		expect(finalLines).toHaveLength(6);
+		expect(finalLines.map((line) => line.kind)).toEqual([
+			"user",
+			"agent",
+			"user",
+			"agent",
+			"user",
+			"agent",
+		]);
+		expect(finalLines[1]).toMatchObject({
+			streaming: false,
+			parts: [{ type: "text", text: "Part A" }],
+		});
+		expect(finalLines[2]).toMatchObject({ kind: "user", text: "Steer 1" });
+		expect(finalLines[3]).toMatchObject({
+			streaming: false,
+			parts: [{ type: "text", text: "Part B" }],
+		});
+		expect(finalLines[4]).toMatchObject({ kind: "user", text: "Steer 2" });
+		expect(finalLines[5]).toMatchObject({
+			streaming: false,
+			parts: [{ type: "text", text: "Part C" }],
+		});
 	});
 });
