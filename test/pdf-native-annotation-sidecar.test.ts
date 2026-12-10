@@ -127,3 +127,87 @@ it("adopts a PDF highlight into the sidecar and keeps the edited note", async ()
 		await registry.destroy();
 	}
 });
+
+it("adopts a PDF highlight that arrives after the viewer is already open", async () => {
+	let release: (() => void) | undefined;
+	const registry = new PluginRegistry({
+		getAllAnnotations: () => ({
+			wait(resolved: (value: { 0: (typeof nativeHighlight)[] }) => void) {
+				release = () => resolved({ 0: [nativeHighlight] });
+			},
+		}),
+		createPageAnnotation: () => PdfTaskHelper.resolve(true),
+		updatePageAnnotation: () => PdfTaskHelper.resolve(true),
+		removePageAnnotation: () => PdfTaskHelper.resolve(true),
+	} as unknown as PdfEngine);
+	registry.registerPlugin(InteractionManagerPluginPackage);
+	registry.registerPlugin(SelectionPluginPackage);
+	registry.registerPlugin(AnnotationPluginPackage);
+	await registry.initialize();
+	const annotationCap = registry
+		.getPlugin<AnnotationPlugin>("annotation")
+		?.provides();
+	if (!annotationCap) throw new Error("Missing annotations");
+	const docId = "native-sidecar-late";
+	const doc = {
+		id: docId,
+		pageCount: 1,
+		pages: [{ index: 0, size: { width: 600, height: 800 } }],
+	} as PdfDocumentObject;
+	registry.getStore().dispatchToCore(startLoadingDocument(docId));
+	registry.getStore().dispatchToCore(setDocumentLoaded(docId, doc));
+	const paperAbsPath = "/test-vault/papers/native-sidecar-late";
+	const docCap = {
+		getDocument: () => doc,
+	} as Parameters<typeof usePdfHighlights>[0]["docCap"];
+	const onHighlightsChangeRef = { current: vi.fn() };
+	let hooks: PdfHighlights | undefined;
+	function Viewer() {
+		hooks = usePdfHighlights({
+			annotationCap,
+			docCap,
+			docId,
+			paperAbsPath,
+			paperKey: "papers/native-sidecar-late",
+			totalPages: 1,
+			onHighlightsChangeRef,
+		});
+		return null;
+	}
+	const container = document.createElement("div");
+	document.body.append(container);
+	const root = createRoot(container);
+	try {
+		await act(async () => root.render(createElement(Viewer)));
+		await act(async () => {
+			await new Promise((resolve) => setTimeout(resolve, 20));
+		});
+		expect(hooks?.isSidecarAnnotation("pdfium-native-id")).toBe(false);
+		if (!release) throw new Error("annotation load was not requested");
+		await act(async () => {
+			release?.();
+		});
+		await act(async () => {
+			await new Promise((resolve) => setTimeout(resolve, 30));
+		});
+		expect(hooks?.highlights.map((item) => item.id)).toEqual([
+			"pdfium-native-id",
+		]);
+		expect(hooks?.isSidecarAnnotation("pdfium-native-id")).toBe(true);
+		expect(hooks?.highlights[0]?.readOnly).toBeUndefined();
+		await act(async () => {
+			hooks?.updateHighlightComment(0, "pdfium-native-id", "late note");
+		});
+		await act(async () => root.unmount());
+		const saved = await loadAnnotationItems(paperAbsPath);
+		expect(saved[0]?.annotation).toMatchObject({
+			id: "pdfium-native-id",
+			contents: "late note",
+			custom: { app: "agentero", origin: "pdf" },
+		});
+	} finally {
+		await act(async () => root.unmount());
+		container.remove();
+		await registry.destroy();
+	}
+});

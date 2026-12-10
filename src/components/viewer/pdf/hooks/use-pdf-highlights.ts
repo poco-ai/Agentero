@@ -481,88 +481,110 @@ export function usePdfHighlights({
 	]);
 
 	useEffect(() => {
-		if (importedRef.current || !annotationCap || !docCap || totalPages <= 0)
-			return;
-		importedRef.current = true;
-		void (async () => {
-			const scope = annotationCap.forDocument(docId);
-			let items: AnnotationTransferItem[] = paperAbsPath
-				? await loadAnnotationItems(paperAbsPath, vaultPath)
-				: [];
-			if (paperAbsPath) {
-				const doc = docCap.getDocument(docId);
-				const migrated = await migrateHighlightMarks(
-					paperAbsPath,
-					(pageIndex) => doc?.pages[pageIndex]?.size ?? null,
-				);
-				if (migrated.length) {
+		if (!annotationCap || !docCap || totalPages <= 0) return;
+		const scope = annotationCap.forDocument(docId);
+		// PDFium reads annotations after the document reports its page count.
+		// Adopting at that earlier moment sees an empty page and never retries,
+		// so the PDF's own marks stay read-only.
+		let cancelListen = () => {};
+		const stopListening = () => {
+			const stop = cancelListen;
+			cancelListen = () => {};
+			stop();
+		};
+		const adoptLoadedAnnotations = () => {
+			if (importedRef.current) return;
+			importedRef.current = true;
+			stopListening();
+			void (async () => {
+				let items: AnnotationTransferItem[] = paperAbsPath
+					? await loadAnnotationItems(paperAbsPath, vaultPath)
+					: [];
+				if (paperAbsPath) {
+					const doc = docCap.getDocument(docId);
+					const migrated = await migrateHighlightMarks(
+						paperAbsPath,
+						(pageIndex) => doc?.pages[pageIndex]?.size ?? null,
+					);
+					if (migrated.length) {
+						await enqueueAnnotationSave(paperAbsPath, async () => {
+							items = await mergeAnnotationItems(
+								paperAbsPath,
+								(disk) => {
+									const items = dedupeAnnotationItems([...disk, ...migrated]);
+									return { items, result: items };
+								},
+								vaultPath,
+							);
+							await Promise.all(
+								migrated.map((item) =>
+									deleteMarkFile(paperAbsPath, item.annotation.id),
+								),
+							);
+						}).catch((error) => notifyError(errorText(error)));
+					}
+				}
+				// Copy PDF annotations into the sidecar once, matched by position so
+				// the next open reuses the entry instead of creating another one.
+				const live = scope
+					.getAnnotations()
+					.filter(isLiveAnnotation)
+					.map((item) => item.object);
+				const adopted = applyNativeAdoption(items, live, sourcePdfKey);
+				if (paperAbsPath && adopted.changed) {
+					importingRef.current = true;
 					await enqueueAnnotationSave(paperAbsPath, async () => {
-						items = await mergeAnnotationItems(
+						await mergeAnnotationItems(
 							paperAbsPath,
 							(disk) => {
-								const items = dedupeAnnotationItems([...disk, ...migrated]);
-								return { items, result: items };
+								const next = applyNativeAdoption(disk, live, sourcePdfKey);
+								return { items: next.items, result: next.items };
 							},
 							vaultPath,
 						);
-						await Promise.all(
-							migrated.map((item) =>
-								deleteMarkFile(paperAbsPath, item.annotation.id),
-							),
-						);
 					}).catch((error) => notifyError(errorText(error)));
 				}
-			}
-			// Copy PDF annotations into the sidecar once, matched by position so
-			// the next open reuses the entry instead of creating another one.
-			const live = scope
-				.getAnnotations()
-				.filter(isLiveAnnotation)
-				.map((item) => item.object);
-			const adopted = applyNativeAdoption(items, live, sourcePdfKey);
-			if (paperAbsPath && adopted.changed) {
+				items = filterAnnotationItemsForPdf(adopted.items, sourcePdfKey);
 				importingRef.current = true;
-				await enqueueAnnotationSave(paperAbsPath, async () => {
-					await mergeAnnotationItems(
-						paperAbsPath,
-						(disk) => {
-							const next = applyNativeAdoption(disk, live, sourcePdfKey);
-							return { items: next.items, result: next.items };
-						},
-						vaultPath,
-					);
-				}).catch((error) => notifyError(errorText(error)));
-			}
-			items = filterAnnotationItemsForPdf(adopted.items, sourcePdfKey);
-			importingRef.current = true;
-			for (const hidden of adopted.hidden)
-				scope.deleteAnnotation(hidden.pageIndex, hidden.id);
-			for (const item of items) {
-				const deleted = (
-					item.annotation.custom as { deleted?: boolean } | undefined
-				)?.deleted;
-				if (!deleted) knownAnnotationIdsRef.current.add(item.annotation.id);
-			}
-			const existing = scope
-				.getAnnotations()
-				.filter(isLiveAnnotation)
-				.map((item) => item.object);
-			const plan = planAnnotationItemImport(items, existing, sourcePdfKey);
-			if (plan.imports.length) scope.importAnnotations(plan.imports);
-			if (plan.annotationOverrides.length) {
-				const apply = () => scope.updateAnnotations(plan.annotationOverrides);
-				if (history) history.withoutRecording(apply);
-				else apply();
-				scope.commit();
-			}
-			setTimeout(() => {
-				importingRef.current = false;
-				initialImportDoneRef.current = true;
-				for (const event of pendingPeerEventsRef.current.splice(0))
-					applyPeerEvent(event);
-				rebuildHighlights();
-			}, 0);
-		})();
+				for (const hidden of adopted.hidden)
+					scope.deleteAnnotation(hidden.pageIndex, hidden.id);
+				for (const item of items) {
+					const deleted = (
+						item.annotation.custom as { deleted?: boolean } | undefined
+					)?.deleted;
+					if (!deleted) knownAnnotationIdsRef.current.add(item.annotation.id);
+				}
+				const existing = scope
+					.getAnnotations()
+					.filter(isLiveAnnotation)
+					.map((item) => item.object);
+				const plan = planAnnotationItemImport(items, existing, sourcePdfKey);
+				if (plan.imports.length) scope.importAnnotations(plan.imports);
+				if (plan.annotationOverrides.length) {
+					const apply = () => scope.updateAnnotations(plan.annotationOverrides);
+					if (history) history.withoutRecording(apply);
+					else apply();
+					scope.commit();
+				}
+				setTimeout(() => {
+					importingRef.current = false;
+					initialImportDoneRef.current = true;
+					for (const event of pendingPeerEventsRef.current.splice(0))
+						applyPeerEvent(event);
+					rebuildHighlights();
+				}, 0);
+			})();
+		};
+		if (scope.getAnnotations().some(isLiveAnnotation)) {
+			adoptLoadedAnnotations();
+			return;
+		}
+		cancelListen = scope.onAnnotationEvent((event) => {
+			if (event.type === "loaded") adoptLoadedAnnotations();
+		});
+		return () => {
+			stopListening();
+		};
 	}, [
 		annotationCap,
 		docCap,
