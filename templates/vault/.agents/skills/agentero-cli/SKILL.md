@@ -1,6 +1,6 @@
 ---
 name: agentero-cli
-version: 23
+version: 24
 description: Search and read cited research evidence, work with papers and notes, and manage an Agentero Vault using the local CLI.
 ---
 
@@ -9,6 +9,8 @@ description: Search and read cited research evidence, work with papers and notes
 Run `agentero help <command> --json` for its arguments and example. Use the executable provided by the desktop host during a managed turn. Standalone commands resolve the Vault from `--vault`, `AGENTERO_VAULT` or the current directory.
 
 On POSIX, the optional desktop PATH installation exposes `~/.local/bin/agentero`.
+
+Before writing a Markdown note, follow [the Vault note syntax reference](note-syntax.md).
 
 ## Find and verify evidence
 
