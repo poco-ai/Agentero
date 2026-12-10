@@ -1,0 +1,31 @@
+src/lib/markdown/deserialize.ts
+  s_64a227e1a7d9e1::t_91d00cf2a26447 13,114-156,170-175,256-258,277-278
+src/lib/wiki/wikilink-model.ts
+  s_64a227e1a7d9e1::t_2201664dc90748 312,322-351
+test/annotation-wikilink.test.ts
+  s_64a227e1a7d9e1::t_9ef8d1bdc99116 7,158-199
+test/markdown-deserialize.test.ts
+  s_64a227e1a7d9e1::t_3ec86ac6f62d17 182,188-197
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "8c4021da432101a3798c0e9432a661e6b9c117ef",
+  "prompts": {},
+  "sessions": {
+    "s_64a227e1a7d9e1": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25dbd-3a4f-7e33-b234-4d0944ab2d3b",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "Qiyuan Chen <chenqiyuan1012@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_2ab9b5ad10b683": 3,
+    "t_966b7d2e91eb0c": 3,
+    "t_c20a3b02e59514": 3,
+    "t_ef795bb8782dab": 3
+  }
+}
