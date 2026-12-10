@@ -1,0 +1,68 @@
+src/components/editor/markdown-export-mode-context.tsx
+  s_4d87cca9b24a2c::t_c940b57dc4eed2 4,13
+src/components/editor/embeds/wiki-embed-node.tsx
+  s_4d87cca9b24a2c::t_c940b57dc4eed2 58
+  s_4d87cca9b24a2c::t_c470c424584568 435-441,527-531
+src/components/editor/embeds/wiki-attachment-embed.tsx
+  s_4d87cca9b24a2c::t_c470c424584568 6,293-294
+  s_4d87cca9b24a2c::t_01a72bac6931c1 289-290,295
+  s_4d87cca9b24a2c::t_c940b57dc4eed2 231,244,311-316
+  s_4d87cca9b24a2c::t_9239832a97f9a1 305
+src/i18n/locales/zh-CN/editor.json
+  s_4d87cca9b24a2c::t_c470c424584568 298-302
+src/lib/markdown/export/capture.ts
+  s_4d87cca9b24a2c::t_c470c424584568 8,13-25
+src/components/editor/nodes/block/image-node.tsx
+  s_4d87cca9b24a2c::t_c470c424584568 14,115,117
+  s_4d87cca9b24a2c::t_c940b57dc4eed2 50,98
+  s_4d87cca9b24a2c::t_01a72bac6931c1 100,116,118
+  s_4d87cca9b24a2c::t_9239832a97f9a1 128
+src/lib/markdown/export/text-layer.ts
+  s_4d87cca9b24a2c::t_6cdda11b288971 87-90,92-96
+src/i18n/locales/en/editor.json
+  s_4d87cca9b24a2c::t_c470c424584568 298-302
+src/lib/markdown/export/types.ts
+  s_4d87cca9b24a2c::t_86f175d437c687 39-40
+src/lib/markdown/export/run-export.ts
+  s_4d87cca9b24a2c::t_c940b57dc4eed2 13,92,113,170
+src/components/editor/markdown-export-image.tsx
+  s_4d87cca9b24a2c::t_c470c424584568 4-11,14,18-28,30-40,69-71,74-76,79-84,86-90
+  s_4d87cca9b24a2c::t_86f175d437c687 51-56
+  s_4d87cca9b24a2c::t_c940b57dc4eed2 1-3,12-13,15,17,41-50,57-68,72-73,91
+  s_4d87cca9b24a2c::t_9239832a97f9a1 85
+  s_4d87cca9b24a2c::t_844055745ddf71 16,29
+  s_4d87cca9b24a2c::t_6cdda11b288971 77-78
+src/lib/markdown/export/ready.ts
+  s_4d87cca9b24a2c::t_c470c424584568 1,5,7-9,17,19,21-27,31-39,57-65,69-76,78
+  s_4d87cca9b24a2c::t_844055745ddf71 3-4,18,41-56,66
+src/components/editor/markdown-export-surface.tsx
+  s_4d87cca9b24a2c::t_c940b57dc4eed2 25,33,35
+src/lib/markdown/export/image-source.ts
+  s_4d87cca9b24a2c::t_c940b57dc4eed2 1-5,9-37
+  s_4d87cca9b24a2c::t_86f175d437c687 6-8
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "d3f3d8d76c530ef5dfbb562358d5e6a4a7790c25",
+  "prompts": {},
+  "sessions": {
+    "s_4d87cca9b24a2c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25dc1-1b91-7680-978d-976fc1c1258e",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "Qiyuan Chen <chenqiyuan1012@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_01a72bac6931c1": 2,
+    "t_6cdda11b288971": 2,
+    "t_844055745ddf71": 2,
+    "t_86f175d437c687": 2,
+    "t_9239832a97f9a1": 2,
+    "t_c470c424584568": 2,
+    "t_c940b57dc4eed2": 2
+  }
+}
