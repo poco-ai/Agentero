@@ -50,6 +50,7 @@ import { useStore } from "zustand";
 import { PageSkeleton } from "@/components/ui/skeleton";
 import { PdfBottomBar } from "@/components/viewer/pdf/chrome/pdf-bottom-bar";
 import { PdfCardStack } from "@/components/viewer/pdf/chrome/pdf-card-stack";
+import { PdfElementSelectionHint } from "@/components/viewer/pdf/chrome/pdf-element-selection-hint";
 import { PdfFiguresPanel } from "@/components/viewer/pdf/chrome/pdf-figures-panel";
 import { PdfFindBar } from "@/components/viewer/pdf/chrome/pdf-find-bar";
 import { PdfJumpBackChip } from "@/components/viewer/pdf/chrome/pdf-jump-back-chip";
@@ -3182,6 +3183,11 @@ function PdfViewerInner({
 					onExitImmersive={immersiveReading ? exitImmersiveReading : undefined}
 				/>
 			)}
+
+			{/* Always mounted: the hint stays for its exit after the mode ends. */}
+			{!translationOnly && !immersiveReading ? (
+				<PdfElementSelectionHint active={elementSelecting} />
+			) : null}
 
 			{/* Left rails paint last: they are full-height overlays, so they cover
 			    the bottom page / zoom bar and the jump-back chip instead of
