@@ -14,12 +14,9 @@ import {
 	PdfAnnotationSubtype,
 	type PdfDocumentObject,
 	type PdfEngine,
+	type PdfHighlightAnnoObject,
 	PdfTaskHelper,
 } from "@embedpdf/models";
-import {
-	type AnnotationPlugin,
-	AnnotationPluginPackage,
-} from "@embedpdf/plugin-annotation";
 import { InteractionManagerPluginPackage } from "@embedpdf/plugin-interaction-manager";
 import { SelectionPluginPackage } from "@embedpdf/plugin-selection";
 import { act, createElement } from "react";
@@ -29,7 +26,14 @@ import {
 	type PdfHighlights,
 	usePdfHighlights,
 } from "@/components/viewer/pdf/hooks/use-pdf-highlights";
-import { loadAnnotationItems } from "@/lib/pdf/highlight/annotation-store";
+import {
+	type PdfAnnotationPlugin,
+	PdfAnnotationPluginPackage,
+} from "@/lib/pdf/highlight/annotation-plugin";
+import {
+	loadAnnotationItems,
+	saveAnnotationItems,
+} from "@/lib/pdf/highlight/annotation-store";
 
 vi.mock("@/lib/core/notify", () => ({ notifyError: vi.fn() }));
 vi.mock("@/lib/vault/file-change-gate", () => ({
@@ -49,6 +53,19 @@ const nativeHighlight = {
 	contents: "",
 };
 
+/** A highlight saved by an earlier session, as `marks/annotations.json` holds it. */
+const savedHighlight: PdfHighlightAnnoObject = {
+	id: "saved-note",
+	pageIndex: 0,
+	type: PdfAnnotationSubtype.HIGHLIGHT,
+	rect: { origin: { x: 10, y: 20 }, size: { width: 50, height: 10 } },
+	segmentRects: [{ origin: { x: 10, y: 20 }, size: { width: 50, height: 10 } }],
+	strokeColor: "#f9cd59",
+	opacity: 1,
+	contents: "written earlier",
+	custom: { app: "agentero", quote: "quote" },
+};
+
 it("adopts a PDF highlight into the sidecar and keeps the edited note", async () => {
 	const registry = new PluginRegistry({
 		getAllAnnotations: () => PdfTaskHelper.resolve({ 0: [nativeHighlight] }),
@@ -58,10 +75,10 @@ it("adopts a PDF highlight into the sidecar and keeps the edited note", async ()
 	} as unknown as PdfEngine);
 	registry.registerPlugin(InteractionManagerPluginPackage);
 	registry.registerPlugin(SelectionPluginPackage);
-	registry.registerPlugin(AnnotationPluginPackage);
+	registry.registerPlugin(PdfAnnotationPluginPackage);
 	await registry.initialize();
 	const annotationCap = registry
-		.getPlugin<AnnotationPlugin>("annotation")
+		.getPlugin<PdfAnnotationPlugin>("annotation")
 		?.provides();
 	if (!annotationCap) throw new Error("Missing annotations");
 	const docId = "native-sidecar";
@@ -142,10 +159,10 @@ it("adopts a PDF highlight that arrives after the viewer is already open", async
 	} as unknown as PdfEngine);
 	registry.registerPlugin(InteractionManagerPluginPackage);
 	registry.registerPlugin(SelectionPluginPackage);
-	registry.registerPlugin(AnnotationPluginPackage);
+	registry.registerPlugin(PdfAnnotationPluginPackage);
 	await registry.initialize();
 	const annotationCap = registry
-		.getPlugin<AnnotationPlugin>("annotation")
+		.getPlugin<PdfAnnotationPlugin>("annotation")
 		?.provides();
 	if (!annotationCap) throw new Error("Missing annotations");
 	const docId = "native-sidecar-late";
@@ -205,6 +222,72 @@ it("adopts a PDF highlight that arrives after the viewer is already open", async
 			contents: "late note",
 			custom: { app: "agentero", origin: "pdf" },
 		});
+	} finally {
+		await act(async () => root.unmount());
+		container.remove();
+		await registry.destroy();
+	}
+});
+
+it("imports saved highlights when the engine finished reading before the viewer opened", async () => {
+	const registry = new PluginRegistry({
+		getAllAnnotations: () => PdfTaskHelper.resolve({}),
+		createPageAnnotation: () => PdfTaskHelper.resolve(true),
+		updatePageAnnotation: () => PdfTaskHelper.resolve(true),
+		removePageAnnotation: () => PdfTaskHelper.resolve(true),
+	} as unknown as PdfEngine);
+	registry.registerPlugin(InteractionManagerPluginPackage);
+	registry.registerPlugin(SelectionPluginPackage);
+	registry.registerPlugin(PdfAnnotationPluginPackage);
+	await registry.initialize();
+	const annotationCap = registry
+		.getPlugin<PdfAnnotationPlugin>("annotation")
+		?.provides();
+	if (!annotationCap) throw new Error("Missing annotations");
+	const docId = "sidecar-read-first";
+	const doc = {
+		id: docId,
+		pageCount: 1,
+		pages: [{ index: 0, size: { width: 600, height: 800 } }],
+	} as PdfDocumentObject;
+	// The PDF has no annotations of its own and the engine has already said
+	// so: nothing is left in the scope, nor any `loaded` event, to tell the
+	// viewer that the read is over.
+	registry.getStore().dispatchToCore(startLoadingDocument(docId));
+	registry.getStore().dispatchToCore(setDocumentLoaded(docId, doc));
+	const paperAbsPath = "/test-vault/papers/sidecar-read-first";
+	await saveAnnotationItems(paperAbsPath, [{ annotation: savedHighlight }]);
+	const docCap = {
+		getDocument: () => doc,
+	} as unknown as Parameters<typeof usePdfHighlights>[0]["docCap"];
+	const onHighlightsChangeRef = { current: vi.fn() };
+	let hooks: PdfHighlights | undefined;
+	const Viewer = () => {
+		hooks = usePdfHighlights({
+			annotationCap,
+			docCap,
+			docId,
+			paperAbsPath,
+			paperKey: "papers/sidecar-read-first",
+			vaultPath: null,
+			totalPages: 1,
+			onHighlightsChangeRef,
+		});
+		return null;
+	};
+	const container = document.createElement("div");
+	document.body.append(container);
+	const root = createRoot(container);
+	try {
+		await act(async () => root.render(createElement(Viewer)));
+		await act(async () => {
+			await new Promise((resolve) => setTimeout(resolve, 20));
+		});
+		expect(hooks?.highlights.map((item) => [item.id, item.comment])).toEqual([
+			["saved-note", "written earlier"],
+		]);
+		expect(hooks?.isSidecarAnnotation("saved-note")).toBe(true);
+		expect(hooks?.highlights[0]?.readOnly).toBeUndefined();
 	} finally {
 		await act(async () => root.unmount());
 		container.remove();

@@ -1,10 +1,6 @@
 import { createPluginRegistration } from "@embedpdf/core";
-import { EmbedPDF } from "@embedpdf/core/react";
+import { EmbedPDF, useCapability } from "@embedpdf/core/react";
 import { AiManagerPluginPackage } from "@embedpdf/plugin-ai-manager/react";
-import {
-	AnnotationPluginPackage,
-	useAnnotationCapability,
-} from "@embedpdf/plugin-annotation/react";
 import {
 	BookmarkPluginPackage,
 	useBookmarkCapability,
@@ -182,6 +178,10 @@ import {
 	usePdfTranslationPaneOpen,
 } from "@/lib/pdf/document-surface";
 import { resolvePdfDragEndpoint } from "@/lib/pdf/drag-endpoint";
+import {
+	PdfAnnotationPlugin,
+	PdfAnnotationPluginPackage,
+} from "@/lib/pdf/highlight/annotation-plugin";
 import { PdfHistoryPluginPackage } from "@/lib/pdf/highlight/history";
 import { HIGHLIGHT_HEX_LIST } from "@/lib/pdf/highlight/palette";
 import { partitionHighlightPaint } from "@/lib/pdf/highlight/translated-geometry";
@@ -373,7 +373,7 @@ export const PdfViewer = memo(function PdfViewer(props: PdfViewerProps) {
 				marquee: { enabled: false },
 			}),
 			createPluginRegistration(PdfHistoryPluginPackage),
-			createPluginRegistration(AnnotationPluginPackage, {
+			createPluginRegistration(PdfAnnotationPluginPackage, {
 				...PDF_LINK_ANNOTATION_CONFIG,
 				annotationAuthor: "Agentero",
 				colorPresets: HIGHLIGHT_HEX_LIST,
@@ -626,7 +626,9 @@ function PdfViewerInner({
 	usePdfReadingMode(docId);
 	const { provides: selectionCap } = useSelectionCapability();
 	const { provides: interactionCap } = useInteractionManagerCapability();
-	const { provides: annotationCap } = useAnnotationCapability();
+	const { provides: annotationCap } = useCapability<PdfAnnotationPlugin>(
+		PdfAnnotationPlugin.id,
+	);
 	const { provides: docCap } = useDocumentManagerCapability();
 	const { provides: bookmarkCap } = useBookmarkCapability();
 	const { provides: layoutCap } = useLayoutAnalysisCapability();

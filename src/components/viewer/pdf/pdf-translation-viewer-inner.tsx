@@ -4,8 +4,8 @@
  * of the source text layer.
  */
 
+import { useCapability } from "@embedpdf/core/react";
 import type { PdfLinkAnnoObject } from "@embedpdf/models";
-import { useAnnotationCapability } from "@embedpdf/plugin-annotation/react";
 import { useDocumentManagerCapability } from "@embedpdf/plugin-document-manager/react";
 import {
 	GlobalPointerProvider,
@@ -72,6 +72,7 @@ import { openExternalUrl } from "@/lib/core/open-external";
 import { sameRelPaperPath } from "@/lib/core/path";
 import { destinationInPageBox } from "@/lib/pdf/citation-dest-keys";
 import { usePdfTranslationSourceId } from "@/lib/pdf/document-surface";
+import { PdfAnnotationPlugin } from "@/lib/pdf/highlight/annotation-plugin";
 import { partitionHighlightPaint } from "@/lib/pdf/highlight/translated-geometry";
 import { mirrorLayoutResultToTranslation } from "@/lib/pdf/layout";
 import {
@@ -260,7 +261,9 @@ export function PdfTranslationViewerInner({
 	usePdfSentenceInteraction(docId, hostRef, undefined, {
 		enabled: hoverRegions !== null,
 	});
-	const { provides: annotationCap } = useAnnotationCapability();
+	const { provides: annotationCap } = useCapability<PdfAnnotationPlugin>(
+		PdfAnnotationPlugin.id,
+	);
 	const onHighlightsChangeRef = useRef(onHighlightsChange);
 	onHighlightsChangeRef.current = onHighlightsChange;
 	const highlights = usePdfHighlights({

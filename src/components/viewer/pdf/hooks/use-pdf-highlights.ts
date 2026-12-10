@@ -30,7 +30,6 @@ import { PdfAnnotationSubtype } from "@embedpdf/models";
 import type {
 	AnnotationEvent,
 	AnnotationTransferItem,
-	useAnnotationCapability,
 } from "@embedpdf/plugin-annotation/react";
 import type { useDocumentManagerCapability } from "@embedpdf/plugin-document-manager/react";
 import type { FormattedSelection } from "@embedpdf/plugin-selection/react";
@@ -57,6 +56,7 @@ import {
 	shouldRecordAnnotationEvent,
 	stampAnnotationSourcePdfKey,
 } from "@/lib/pdf/highlight/annotation-items";
+import type { PdfAnnotationPlugin } from "@/lib/pdf/highlight/annotation-plugin";
 import {
 	ANNOTATIONS_FILE,
 	highlightViewFromObject,
@@ -102,8 +102,9 @@ const HIGHLIGHT_SAVE_DEBOUNCE_MS = 600;
 /** One CLI invocation can append several highlights; coalesce the watcher burst. */
 const ANNOTATIONS_REIMPORT_BURST_MS = 200;
 
+/** The viewer registers {@link PdfAnnotationPlugin}, which extends upstream's. */
 type AnnotationCapabilityProvides = ReturnType<
-	typeof useAnnotationCapability
+	typeof useCapability<PdfAnnotationPlugin>
 >["provides"];
 
 type DocumentManagerCapability = ReturnType<
@@ -575,7 +576,9 @@ export function usePdfHighlights({
 				}, 0);
 			})();
 		};
-		if (scope.getAnnotations().some(isLiveAnnotation)) {
+		// The engine's read does not wait for this effect. A document it found
+		// nothing in looks like one still being read, so ask the plugin.
+		if (annotationCap.hasLoadedAnnotations(docId)) {
 			adoptLoadedAnnotations();
 			return;
 		}
