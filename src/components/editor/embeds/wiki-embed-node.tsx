@@ -55,6 +55,7 @@ import { subscribeWikiEmbedTarget } from "@/lib/wiki/embed-refresh";
 import { useWikiNav } from "@/lib/wiki/nav-context";
 import { subscribeWikiEmbedRetry } from "@/lib/wiki/store";
 import type { WikiSlateNode } from "@/lib/wiki/wikilink-model";
+import { isImagePath } from "@/lib/workspace/viewer";
 
 const WikiAttachmentEmbed = lazy(async () => {
 	const module = await import(
@@ -431,6 +432,13 @@ export function WikiEmbedElement({
 			attributes={{
 				...props.attributes,
 				"data-wiki-embed": presentation.kind,
+				"data-export-image-error":
+					exportMode &&
+					isImagePath(target) &&
+					presentation.kind !== "loading" &&
+					presentation.kind !== "ready"
+						? target
+						: undefined,
 				"data-wiki-source": editing ? "embed" : undefined,
 			}}
 		>
@@ -516,7 +524,11 @@ export function WikiEmbedElement({
 					<EmbedStatus message={t("embed.loading")} />
 				) : presentation.kind === "ready" ? (
 					bodyInView ? (
-						<Suspense fallback={<EmbedStatus message={t("embed.loading")} />}>
+						<Suspense
+							fallback={
+								<EmbedStatus exportPending message={t("embed.loading")} />
+							}
+						>
 							{presentation.response.contentKind === "markdown" &&
 							EmbeddedMarkdownProjection ? (
 								<WikiEmbedAncestryProvider

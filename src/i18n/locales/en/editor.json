@@ -295,6 +295,11 @@
 		"confirm": "Export",
 		"exporting": "Exporting…",
 		"success": "Note exported",
+		"inlineImage": "embedded image",
+		"imageReadFailed": "Could not read “{{image}}”.",
+		"imageDecodeFailed": "Could not decode “{{image}}”.",
+		"readyTimeout": "Timed out waiting for the note to finish rendering.",
+		"captureFailed": "Could not capture the rendered note.",
 		"failed": "Could not export this note",
 		"desktopOnly": "Note export is available only in the desktop app.",
 		"pdfEmbedPlaceholder": "PDF embed: {{path}}"

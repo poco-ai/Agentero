@@ -5,22 +5,24 @@
 
 import { toPng } from "html-to-image";
 import agenteroAppIconUrl from "@/assets/agentero-app-icon.svg";
+import i18n from "@/i18n";
 
 const PNG_PIXEL_RATIO = 2;
 
 export async function captureElementPng(element: HTMLElement): Promise<string> {
-	// Clone-free capture: node is already offscreen / opacity-0 but painted.
-	return toPng(element, {
-		cacheBust: true,
-		pixelRatio: PNG_PIXEL_RATIO,
-		backgroundColor: getComputedBackground(element),
-		// Skip zero-size nodes that confuse the library.
-		filter: (node) => {
-			if (!(node instanceof HTMLElement)) return true;
-			if (node.dataset.exportIgnore === "true") return false;
-			return true;
-		},
-	});
+	try {
+		return await toPng(element, {
+			// Preserve resource identity, including signed URLs and blob handles.
+			includeQueryParams: true,
+			pixelRatio: PNG_PIXEL_RATIO,
+			backgroundColor: getComputedBackground(element),
+			filter: (node) =>
+				!(node instanceof HTMLElement && node.dataset.exportIgnore === "true"),
+		});
+	} catch (cause) {
+		if (cause instanceof Error) throw cause;
+		throw new Error(i18n.t("editor:export.captureFailed"), { cause });
+	}
 }
 
 function getComputedBackground(element: HTMLElement): string {

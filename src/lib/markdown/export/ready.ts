@@ -1,25 +1,12 @@
-function sleep(ms: number): Promise<void> {
-	return new Promise((resolve) => {
-		window.setTimeout(resolve, ms);
-	});
-}
+import i18n from "@/i18n";
 
-function hasPendingExportContent(root: HTMLElement): boolean {
-	if (root.querySelector('[data-wiki-embed="loading"]')) return true;
-	// Attachment / annotation / image placeholders set this while async work runs
-	// (parent wiki-embed may already be `ready` before bytes/object URLs exist).
-	if (root.querySelector("[data-export-pending]")) return true;
-	const images = Array.from(root.querySelectorAll("img"));
-	return images.some((img) => !img.complete);
-}
+type DecodedImage = { src: string; state: "decoding" | "ready" | "failed" };
 
-/**
- * Wait until export surface embeds and images settle.
- * - no `[data-wiki-embed="loading"]`
- * - no `[data-export-pending]`
- * - all `<img>` complete (or errored)
- * - document fonts ready when available
- * - re-check after a short settle so late-mounted embeds are not missed
+const pendingContent = '[data-wiki-embed="loading"], [data-export-pending]';
+
+/** Wait for all required images to decode and the layout to remain settled.
+ * Polling also covers lazy React embeds that replace their loading element.
+ * The deadline is independent of image, font and animation-frame events.
  */
 export async function waitForExportReady(
 	root: HTMLElement,
@@ -27,60 +14,66 @@ export async function waitForExportReady(
 ): Promise<void> {
 	const timeoutMs = opts.timeoutMs ?? 20_000;
 	const settleMs = opts.settleMs ?? 120;
-	const start = Date.now();
+	const deadline = performance.now() + timeoutMs;
+	const images = new WeakMap<HTMLImageElement, DecodedImage>();
+	let quietSince: number | null = null;
 
-	while (Date.now() - start < timeoutMs) {
-		if (root.querySelector('[data-wiki-embed="loading"]')) {
-			await sleep(40);
-			continue;
-		}
-		if (root.querySelector("[data-export-pending]")) {
-			await sleep(40);
-			continue;
-		}
-
-		const images = Array.from(root.querySelectorAll("img"));
-		const pending = images.filter((img) => !img.complete);
-		if (pending.length > 0) {
-			await Promise.all(
-				pending.map(
-					(img) =>
-						new Promise<void>((resolve) => {
-							const done = () => resolve();
-							img.addEventListener("load", done, { once: true });
-							img.addEventListener("error", done, { once: true });
-							// Already finished between filter and listener attach.
-							if (img.complete) resolve();
-						}),
-				),
+	while (performance.now() < deadline) {
+		const failed = root.querySelector<HTMLElement>("[data-export-image-error]");
+		if (failed) {
+			throw new Error(
+				i18n.t("editor:export.imageReadFailed", {
+					image: failed.dataset.exportImageError,
+				}),
 			);
-			continue;
 		}
 
-		if (
-			typeof document !== "undefined" &&
-			document.fonts &&
-			document.fonts.status === "loading"
-		) {
-			try {
-				await document.fonts.ready;
-			} catch {
-				// ignore font readiness failures
+		let pending =
+			!!root.querySelector(pendingContent) ||
+			document.fonts?.status === "loading";
+		for (const img of root.querySelectorAll("img")) {
+			if (img.closest('[data-export-ignore="true"], [data-export-pending]'))
+				continue;
+			if (!img.complete) {
+				pending = true;
+				continue;
 			}
+			const src = img.currentSrc || img.src;
+			let image = images.get(img);
+			if (!image || image.src !== src) {
+				const next: DecodedImage = { src, state: "decoding" };
+				images.set(img, next);
+				void img.decode().then(
+					() => {
+						next.state = "ready";
+					},
+					() => {
+						next.state = "failed";
+					},
+				);
+				image = next;
+			}
+			if (!img.naturalWidth || !img.naturalHeight || image.state === "failed") {
+				throw new Error(
+					i18n.t("editor:export.imageDecodeFailed", {
+						image:
+							img.dataset.exportImage ||
+							img.alt ||
+							i18n.t("editor:export.inlineImage"),
+					}),
+				);
+			}
+			if (image.state !== "ready") pending = true;
 		}
 
-		// Two frames + short settle so KaTeX/layout can paint.
-		await new Promise<void>((resolve) => {
-			requestAnimationFrame(() => {
-				requestAnimationFrame(() => resolve());
-			});
-		});
-		await sleep(settleMs);
-
-		// Embeds/images may mount during settle — only exit when still quiet.
-		if (hasPendingExportContent(root)) continue;
-		return;
+		if (pending) quietSince = null;
+		else {
+			quietSince ??= performance.now();
+			if (performance.now() - quietSince >= settleMs) return;
+		}
+		await new Promise<void>((resolve) =>
+			window.setTimeout(resolve, Math.min(40, deadline - performance.now())),
+		);
 	}
-
-	throw new Error("export-ready-timeout");
+	throw new Error(i18n.t("editor:export.readyTimeout"));
 }

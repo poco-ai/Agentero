@@ -10,6 +10,7 @@ import {
 	dataUrlToUint8Array,
 	resolveMutedForegroundRgb,
 } from "@/lib/markdown/export/capture";
+import { createExportImageLoader } from "@/lib/markdown/export/image-source";
 import { waitForExportReady } from "@/lib/markdown/export/ready";
 import { buildSearchablePdf } from "@/lib/markdown/export/searchable-pdf";
 import { collectExportTextLayer } from "@/lib/markdown/export/text-layer";
@@ -88,6 +89,7 @@ export async function runMarkdownExport(
 	].join(";");
 	document.body.appendChild(host);
 
+	const imageReads = new AbortController();
 	let root: Root | null = null;
 	try {
 		const surfaceRef: { current: HTMLElement | null } = { current: null };
@@ -108,6 +110,7 @@ export async function runMarkdownExport(
 					WikiNavContext.Provider,
 					{ value: wikiNavValue },
 					createElement(Surface, {
+						loadImage: createExportImageLoader(imageReads.signal),
 						markdown: request.markdown,
 						filePath: request.filePath,
 						expandEmbeds: request.options.expandEmbeds,
@@ -164,6 +167,7 @@ export async function runMarkdownExport(
 		await writeVaultBytes(path, bytes);
 		return { status: "saved", path, format };
 	} finally {
+		imageReads.abort();
 		try {
 			root?.unmount();
 		} catch {

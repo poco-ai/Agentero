@@ -295,6 +295,11 @@
 		"confirm": "导出",
 		"exporting": "导出中…",
 		"success": "笔记已导出",
+		"inlineImage": "内嵌图片",
+		"imageReadFailed": "无法读取图片“{{image}}”。",
+		"imageDecodeFailed": "无法解码图片“{{image}}”。",
+		"readyTimeout": "等待笔记渲染完成超时。",
+		"captureFailed": "无法生成笔记截图。",
 		"failed": "无法导出此笔记",
 		"desktopOnly": "笔记导出仅在桌面应用中可用。",
 		"pdfEmbedPlaceholder": "PDF 嵌入：{{path}}"
