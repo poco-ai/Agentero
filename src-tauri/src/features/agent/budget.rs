@@ -1,7 +1,7 @@
 //! The ACP connection time-budget landscape, in one place.
 //!
 //! One RPC request: [`ACP_TIMEOUT`]. Agent bring-up: [`ACP_INITIALIZE_TIMEOUT`],
-//! and [`ACP_NEW_SESSION_TIMEOUT`] for a warm setup's `session/new`.
+//! then [`ACP_NEW_SESSION_TIMEOUT`] for `session/new`, cold or warm.
 //! Transcript replay: [`ACP_LOAD_SESSION_TIMEOUT`]. A whole warm setup, spawn
 //! to publishable slot: [`WARM_SETUP_TIMEOUT`]. Warm pool: [`POOL_TAKE_WAIT`]
 //! to borrow an in-flight setup, [`POOL_IDLE_TTL`] before an idle slot is torn
@@ -25,11 +25,12 @@ pub(crate) const ACP_TIMEOUT: Duration = Duration::from_secs(15);
 /// working agents into hard "agent unavailable" failures.
 pub(crate) const ACP_INITIALIZE_TIMEOUT: Duration = Duration::from_secs(30);
 
-/// `session/new` during warm gets the same allowance as `initialize`: heavy BYOA
-/// agents (Hermes profiles) build the full agent — provider inventory, tools,
-/// MCP — on session create, and a cold spawn racing other warm-ups blows the
-/// shared 15s budget even though the agent is healthy. Only warm uses this;
-/// interactive turns keep the responsive 15s budget.
+/// `session/new` gets the same allowance as `initialize`: heavy BYOA agents
+/// (Hermes profiles) build the full agent — provider inventory, tools, MCP — on
+/// session create, and a cold spawn racing other warm-ups blows the shared 15s
+/// budget even though the agent is healthy. Codex measured ~23s for an empty
+/// session (#1378), so cold turns wait just as long: failing a healthy agent at
+/// 15s costs more than the slower error on a hung one.
 pub(crate) const ACP_NEW_SESSION_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// Loading can bootstrap an agent runtime and replay the entire transcript.
