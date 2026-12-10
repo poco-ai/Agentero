@@ -382,10 +382,6 @@ export function normalizeMarkdownMath(source: string): string {
  */
 const NOTE_WIKI_LINK = /!?\[\[(?:\\.|[^\]\\\n])+\]\]/g;
 
-/** Existing dollar math plus TeX-delimited math in a note body. */
-const NOTE_MATH =
-	/(?<!\\)\$\$([\s\S]*?)\$\$|(?<!\\)\$(?:\\\$|[^$\n])+\$|(?<!\\)\\\[([\s\S]*?)\\\]|(?<!\\)\\\(([\s\S]*?)\\\)/g;
-
 type NoteRange = { start: number; end: number };
 
 type NotePrefix = {
@@ -739,81 +735,4 @@ export function hasTexDelimiterMark(text: string): boolean {
 /** Remove leaked markers from text that did not become math. */
 export function stripTexDelimiterMarks(text: string): string {
 	return hasTexDelimiterMark(text) ? text.replace(/[\uE000\uE001]/g, "") : text;
-}
-
-/**
- * Place the marker at the start of a fence's first body line, after the
- * blockquote/indent prefix that `fenceDisplayMath` repeats on every line, so
- * the parsed `texExpression` starts with it.
- */
-function markFenceFirstLine(fence: string, marker: string): string {
-	const bodyStart = fence.indexOf("\n") + 1;
-	if (bodyStart === 0) return fence;
-	const body = fence.slice(bodyStart);
-	const prefix = /^[ \t]*(?:>[ \t]?)*/.exec(body)?.[0] ?? "";
-	return `${fence.slice(0, bodyStart)}${prefix}${marker}${body.slice(prefix.length)}`;
-}
-
-/**
- * Normalize TeX math delimiters in a note body before Plate deserialization.
- *
- * `remark-math` only understands `$…$` / `$$…$$`. Notes imported from LLMs,
- * pandoc or Cool Papers instead use `\[…\]` (display) and `\(…\)` (inline),
- * which CommonMark silently degrades to plain text, and a single-line
- * `$$…$$` that occupies its own line is parsed as *inline* math, where KaTeX
- * rejects `\tag`. Rewrite those shapes to the canonical dollar forms, keeping
- * an invisible marker of the original delimiter so saving writes it back.
- *
- * Only the three delimiter shapes are touched. Notes round-trip back to disk,
- * so the agent-only rewrites in `normalizeMarkdownMath` (bare-command
- * wrapping, `\newcommand` expansion, `\label` numbering) must not apply here.
- */
-export function normalizeNoteMarkdownMath(source: string): string {
-	if (!source?.includes("\\") && !source.includes("$$")) return source;
-	const literal = noteLiteralRanges(source);
-	let literalIndex = 0;
-	return source.replace(
-		NOTE_MATH,
-		(
-			match,
-			display: string | undefined,
-			bracket: string | undefined,
-			paren: string | undefined,
-			offset: number,
-			whole: string,
-		) => {
-			while (
-				literalIndex < literal.length &&
-				(literal[literalIndex]?.end ?? 0) <= offset
-			) {
-				literalIndex += 1;
-			}
-			const range = literal[literalIndex];
-			if (range && offset + match.length > range.start) return match;
-			if (bracket !== undefined) {
-				if (!bracket.trim()) return match;
-				const marker = texDelimiterMarker("bracket");
-				const fence = fenceDisplayMath(whole, offset, match.length, bracket);
-				return fence
-					? markFenceFirstLine(fence, marker)
-					: `$$${marker}${bracket.trim()}$$`;
-			}
-			if (paren !== undefined) {
-				return `$${texDelimiterMarker("paren")}${paren}$`;
-			}
-			if (display !== undefined) {
-				if (!display.trim()) return match;
-				// Already a fenced block: leave it byte-identical (also keeps CRLF
-				// notes untouched) instead of re-emitting the fence.
-				if (/^\$\$[ \t]*\r?\n[\s\S]*\r?\n\$\$$/.test(match)) {
-					return match;
-				}
-				// Mid-sentence `$$…$$` is already parsed as inline math; only a
-				// block that owns its line needs re-fencing, and leaving the rest
-				// byte-identical keeps stray/unpaired `$$` from being rewritten.
-				return fenceDisplayMath(whole, offset, match.length, display) ?? match;
-			}
-			return match;
-		},
-	);
 }

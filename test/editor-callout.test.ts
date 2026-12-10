@@ -1,18 +1,15 @@
-import wikiLink from "@flowershow/remark-wiki-link";
 import { BlockquoteRules } from "@platejs/basic-nodes";
 import { BlockquotePlugin } from "@platejs/basic-nodes/react";
 import { CodeBlockPlugin, CodeLinePlugin } from "@platejs/code-block/react";
 import { BaseListPlugin } from "@platejs/list";
 import { ListPlugin } from "@platejs/list/react";
-import { MarkdownPlugin, remarkMdx } from "@platejs/markdown";
+import { MarkdownPlugin } from "@platejs/markdown";
 import {
 	createSlateEditor,
 	createSlatePlugin,
 	KEYS,
 	type TElement,
 } from "platejs";
-import remarkGfm from "remark-gfm";
-import remarkMath from "remark-math";
 import { describe, expect, it } from "vitest";
 import {
 	CalloutPlugin,
@@ -21,15 +18,10 @@ import {
 import { MarkdownKit } from "@/components/editor/plugins/markdown-kit";
 import { WikiLinkPlugin } from "@/components/editor/plugins/wikilink-plugin";
 import {
-	obsidianCalloutRules,
 	parseCalloutMarker,
-	remarkObsidianCallout,
 	updateCalloutMetadata,
 } from "@/lib/markdown/callout";
-import {
-	remarkWikiLinkLiteralPaths,
-	wikiLinkRules,
-} from "@/lib/wiki/wikilink-model";
+import { deserializeMarkdownBody } from "@/lib/markdown/deserialize-md";
 
 const TestParagraphPlugin = createSlatePlugin({
 	key: KEYS.p,
@@ -47,20 +39,6 @@ const TestInlineEquationPlugin = createSlatePlugin({
 	key: KEYS.inlineEquation,
 	node: { isElement: true, isInline: true, isVoid: true },
 });
-const TestMarkdownPlugin = MarkdownPlugin.configure({
-	options: {
-		remarkPlugins: [
-			remarkMath,
-			remarkGfm,
-			[wikiLink, { aliasDivider: "|" }],
-			remarkWikiLinkLiteralPaths,
-			remarkMdx,
-			remarkObsidianCallout,
-		],
-		rules: { ...wikiLinkRules, ...obsidianCalloutRules },
-	},
-});
-
 function createCalloutEditor(markdown: string) {
 	return createSlateEditor({
 		plugins: [
@@ -70,10 +48,10 @@ function createCalloutEditor(markdown: string) {
 			TestInlineEquationPlugin,
 			BaseListPlugin,
 			WikiLinkPlugin,
-			TestMarkdownPlugin,
+			...MarkdownKit,
 		],
 		value: (editor) =>
-			editor.getApi(MarkdownPlugin).markdown.deserialize(markdown),
+			deserializeMarkdownBody(editor, markdown, { throwOnError: true }),
 	});
 }
 
@@ -241,7 +219,7 @@ describe("Obsidian callout Markdown model", () => {
 				TestParagraphPlugin,
 				TestBlockquotePlugin,
 				TestCalloutPlugin,
-				TestMarkdownPlugin,
+				...MarkdownKit,
 			],
 			value: [
 				{
@@ -283,7 +261,7 @@ describe("Obsidian callout Markdown model", () => {
 					inputRules: [BlockquoteRules.markdown()],
 				}),
 				TestCalloutPlugin,
-				TestMarkdownPlugin,
+				...MarkdownKit,
 			],
 			value: [{ type: "p", children: [{ text: "" }] }],
 		});
@@ -477,7 +455,7 @@ describe("Obsidian callout Markdown model", () => {
 				TestParagraphPlugin,
 				TestBlockquotePlugin,
 				TestCalloutPlugin,
-				TestMarkdownPlugin,
+				...MarkdownKit,
 			],
 			value: [{ type: "blockquote", children: [{ text: marker }] }],
 		});
