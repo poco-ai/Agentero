@@ -18,6 +18,7 @@ import {
 } from "@/components/agent/composer/composer-annotations";
 import {
 	ComposerImageAttachments,
+	ComposerSteerControl,
 	ComposerSubmitControl,
 } from "@/components/agent/composer/composer-attachments";
 import {
@@ -55,6 +56,7 @@ import { buildComposerAddMenuData } from "@/lib/agent/composer-add-menu";
 import {
 	extractMentionPaths,
 	extractVisualIds,
+	stripInlineTokens,
 } from "@/lib/agent/composer-inline-tokens";
 import { openMentionTarget } from "@/lib/agent/mention-open";
 import type { PlazaMentionEntry } from "@/lib/agent/plaza-mention";
@@ -66,7 +68,10 @@ import {
 	fileUiPartToPromptImage,
 	promptImageToFile,
 } from "@/lib/agent/prompt-image";
-import type { AcpCommand } from "@/lib/agent/slash-commands";
+import {
+	type AcpCommand,
+	matchAcpCommandText,
+} from "@/lib/agent/slash-commands";
 import type { VisualDraft } from "@/lib/agent/visual-context-store";
 import { notifyError } from "@/lib/core/notify";
 import { cn } from "@/lib/core/utils";
@@ -172,6 +177,10 @@ export type AgentComposerProps = {
 	onAttachSlashCommand: (command: AcpCommand) => void;
 	onSlashActiveIndexChange: (index: number) => void;
 	onCancelRun: () => void;
+	canSteerCurrentRun?: boolean;
+	steering?: boolean;
+	onSteer?: () => void;
+	onSteerQueued?: (id: string) => void;
 	composerInputRef: RefObject<ComposerInlineInputHandle | null>;
 };
 
@@ -217,6 +226,44 @@ export function AgentComposer(props: AgentComposerProps) {
 	const composerMenuOpen = showMentionMenu || showSkillMenu || showSlashMenu;
 	const hasQueuedMessages = props.messageQueue.length > 0;
 	const workspaceFooter = Boolean(props.footerStart || props.footerEnd);
+	const isAcpCommand = useMemo(
+		() =>
+			matchAcpCommandText(
+				props.slashCommands,
+				stripInlineTokens(composerText).trim(),
+			) !== null,
+		[composerText, props.slashCommands],
+	);
+	const renderSubmitControls = (isCompact: boolean) => (
+		<div
+			className={cn(
+				"flex shrink-0 items-center gap-1",
+				isCompact ? "self-center" : "ml-auto",
+			)}
+		>
+			{props.onSteer ? (
+				<ComposerSteerControl
+					canSteerRun={Boolean(props.canSteerCurrentRun)}
+					composerText={composerText}
+					hasMentionedPaths={props.mentionChipPaths.length > 0}
+					hasSelectedSkills={props.selectedSkills.length > 0}
+					hasVisualDrafts={hasVisualDrafts}
+					isAcpCommand={isAcpCommand}
+					steering={Boolean(props.steering)}
+					onSteer={props.onSteer}
+				/>
+			) : null}
+			<ComposerSubmitControl
+				canSubmitBase={canSubmitBase}
+				switching={switching}
+				submitting={submitting}
+				activeTabIsRunning={activeTabIsRunning}
+				compact={isCompact}
+				className="ml-0 self-auto"
+				onCancelRun={onCancelRun}
+			/>
+		</div>
+	);
 	const addMenuData = useMemo(
 		() =>
 			buildComposerAddMenuData({
@@ -381,6 +428,11 @@ export function AgentComposer(props: AgentComposerProps) {
 					compact={compact}
 					messageQueue={props.messageQueue}
 					onRemoveQueuedMessage={props.onRemoveQueuedMessage}
+					canSteer={props.canSteerCurrentRun}
+					steering={props.steering}
+					onSteerQueued={props.onSteerQueued}
+					slashCommands={props.slashCommands}
+					passiveFilePath={props.currentFilePath}
 				/>
 			) : null}
 			<div
@@ -602,16 +654,7 @@ export function AgentComposer(props: AgentComposerProps) {
 												activeTabIsRunning ? "" : t("composer.placeholder")
 											}
 										/>
-										{compact ? (
-											<ComposerSubmitControl
-												canSubmitBase={canSubmitBase}
-												switching={switching}
-												submitting={submitting}
-												activeTabIsRunning={activeTabIsRunning}
-												compact
-												onCancelRun={onCancelRun}
-											/>
-										) : null}
+										{compact ? renderSubmitControls(true) : null}
 									</ComposerDropTarget>
 								</PopoverAnchor>
 							</Popover>
@@ -647,13 +690,7 @@ export function AgentComposer(props: AgentComposerProps) {
 									{props.footerStart}
 								</PromptInputTools>
 								{props.footerEnd}
-								<ComposerSubmitControl
-									canSubmitBase={canSubmitBase}
-									switching={switching}
-									submitting={submitting}
-									activeTabIsRunning={activeTabIsRunning}
-									onCancelRun={onCancelRun}
-								/>
+								{renderSubmitControls(false)}
 							</PromptInputFooter>
 						)}
 					</PromptInput>

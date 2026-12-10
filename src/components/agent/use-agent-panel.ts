@@ -383,6 +383,7 @@ export function useAgentPanel({
 		setToolAskUserRequest,
 		isChatOwnedSession,
 		phaseBySession,
+		steeringReady,
 	} = runtime;
 
 	const {
@@ -420,6 +421,10 @@ export function useAgentPanel({
 		clearMessageQueue,
 		replaceMessageQueue,
 		cancelCurrentRun,
+		canSteerCurrentRun,
+		steering,
+		steerComposer,
+		steerQueued,
 		answerToolAskUser,
 		recordAskUserAnswers,
 	} = useAgentSend({
@@ -430,6 +435,7 @@ export function useAgentPanel({
 		lines,
 		submitting,
 		switching,
+		steeringReady,
 		setSubmittingFlag,
 		setHistoryOpen,
 		setSelectedAgentId,
@@ -923,6 +929,10 @@ export function useAgentPanel({
 		fastEnabled,
 		setFastEnabled,
 		cancelCurrentRun,
+		canSteerCurrentRun,
+		steering,
+		steerComposer,
+		steerQueued,
 		// Permission
 		permissionRequest,
 		setPermissionRequest,

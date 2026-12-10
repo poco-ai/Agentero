@@ -74,6 +74,7 @@ export type AgentDescriptor = {
 	args: string[];
 	env: Record<string, string>;
 	available: boolean;
+	supportsSteering?: boolean;
 	lastError?: string | null;
 	lastProbeOk?: boolean | null;
 	lastProbeAgentName?: string | null;
@@ -352,12 +353,14 @@ export type AgentTurnPhase = "starting" | "waiting-model" | "reconnecting";
  * assistant message.
  */
 export const CODEX_INSTRUCTION_BUDGET_PHASE = "codex-instruction-budget";
+export const STEERING_STATUS_PHASE = "steering";
 
 export type AgentStatusEvent = {
 	sessionId: string;
 	phase:
 		| AgentTurnPhase
 		| typeof CODEX_INSTRUCTION_BUDGET_PHASE
+		| typeof STEERING_STATUS_PHASE
 		| "notice-info"
 		| "notice-warning"
 		| "notice-error";
@@ -853,6 +856,19 @@ export function loadSession(request: {
 /** Request cooperative cancellation of the active ACP session. */
 export async function cancelAgentRun(sessionId: string): Promise<void> {
 	await callApi(() => commands.agentCancelRun(sessionId), AGENT_CALL_OPTS);
+}
+
+export type AgentSteerOutcome = "injected" | "promptRequired" | "failed";
+
+/** Deliver a mid-turn steer message to the active ACP session. */
+export async function steerAgentRun(
+	sessionId: string,
+	prompt: string,
+): Promise<AgentSteerOutcome> {
+	return (await callApiResult(
+		() => commands.agentSteerRun(sessionId, prompt),
+		AGENT_CALL_OPTS,
+	)) as AgentSteerOutcome;
 }
 
 /** Answer a pending ACP permission request (ask mode). `optionId = null` cancels. */

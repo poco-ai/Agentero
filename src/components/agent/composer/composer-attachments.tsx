@@ -2,10 +2,11 @@
  * Composer pieces that read the `usePromptInputAttachments` context — they must
  * stay rendered inside the `PromptInput` provider subtree.
  */
-import { ImageIcon, X } from "lucide-react";
+import { ImageIcon, X, ZapIcon } from "lucide-react";
 import { useCallback, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
+	PromptInputButton,
 	PromptInputSubmit,
 	usePromptInputAttachments,
 } from "@/components/agent/composer/prompt-input";
@@ -21,6 +22,7 @@ import {
 	COMPOSER_IMAGE_MAX_FILES,
 	pickComposerImageFiles,
 } from "@/lib/agent/prompt-image";
+import { canSteerComposerText } from "@/lib/agent/steering";
 import { notifyError } from "@/lib/core/notify";
 import { cn } from "@/lib/core/utils";
 
@@ -153,6 +155,7 @@ export function ComposerSubmitControl({
 	submitting,
 	activeTabIsRunning,
 	compact = false,
+	className,
 	onCancelRun,
 }: {
 	canSubmitBase: boolean;
@@ -160,6 +163,7 @@ export function ComposerSubmitControl({
 	submitting: boolean;
 	activeTabIsRunning: boolean;
 	compact?: boolean;
+	className?: string;
 	onCancelRun: () => void;
 }) {
 	const attachments = usePromptInputAttachments();
@@ -178,6 +182,7 @@ export function ComposerSubmitControl({
 				idleEmpty
 					? "bg-muted text-muted-foreground/55 hover:bg-muted"
 					: "bg-foreground text-background hover:bg-foreground/90",
+				className,
 			)}
 			size="icon-xs"
 			variant="ghost"
@@ -191,5 +196,54 @@ export function ComposerSubmitControl({
 			onStop={stop ? onCancelRun : undefined}
 			disabled={switching || (submitting && !activeTabIsRunning) || idleEmpty}
 		/>
+	);
+}
+
+/** Explicit mid-turn steering button; hidden unless the agent & draft qualify. */
+export function ComposerSteerControl({
+	canSteerRun,
+	composerText,
+	hasMentionedPaths,
+	hasSelectedSkills,
+	hasVisualDrafts,
+	isAcpCommand,
+	steering,
+	onSteer,
+}: {
+	canSteerRun: boolean;
+	composerText: string;
+	hasMentionedPaths: boolean;
+	hasSelectedSkills: boolean;
+	hasVisualDrafts: boolean;
+	isAcpCommand: boolean;
+	steering: boolean;
+	onSteer: () => void;
+}) {
+	const { t } = useTranslation("agent");
+	const attachments = usePromptInputAttachments();
+	if (
+		!canSteerRun ||
+		!canSteerComposerText(composerText, {
+			hasMentionedPaths,
+			hasSelectedSkills,
+			hasVisualDrafts,
+			hasAttachments: attachments.files.length > 0,
+			isAcpCommand,
+		})
+	) {
+		return null;
+	}
+	return (
+		<PromptInputButton
+			type="button"
+			className="size-7 shrink-0 text-foreground"
+			disabled={steering}
+			onClick={onSteer}
+			tooltip={t("composer.steerNow")}
+			aria-label={t("composer.steerNow")}
+			aria-busy={steering}
+		>
+			<ZapIcon className="size-3.5" aria-hidden />
+		</PromptInputButton>
 	);
 }

@@ -41,6 +41,7 @@ import {
 	listenAgentStream,
 	listenAgentTool,
 	listenAgentUsage,
+	STEERING_STATUS_PHASE,
 } from "@/lib/agent";
 import {
 	type AgentSessionRecord,
@@ -71,6 +72,7 @@ import {
 	sessionMetaStore,
 } from "@/lib/agent/session-meta-store";
 import { type AcpCommand, mapAcpCommands } from "@/lib/agent/slash-commands";
+import { findLastStreamingAgentIndex } from "@/lib/agent/steering";
 import {
 	classifyStreamChunk,
 	promoteOrphanThoughtToText,
@@ -154,6 +156,8 @@ export type AgentSessionRuntime = {
 	isChatOwnedSession: (sessionId: string) => boolean;
 	/** Live turn phase per session (drives the streaming activity label/orb). */
 	phaseBySession: Record<string, AgentPhaseState>;
+	/** Sessions whose active turn currently accepts `_session/steering`. */
+	steeringReady: ReadonlySet<string>;
 };
 
 /**
@@ -180,6 +184,7 @@ type AgentRuntimeListener = {
 	isChatOwnedSession: (sessionId: string) => boolean;
 	showCodexInstructionWarning: () => void;
 	setPhaseBySession: Dispatch<SetStateAction<Record<string, AgentPhaseState>>>;
+	setSteeringReady: Dispatch<SetStateAction<Set<string>>>;
 	setAgentListenersReady: UseAgentSessionRuntimeOptions["setAgentListenersReady"];
 	pendingTerminalEventsRef: UseAgentSessionRuntimeOptions["refs"]["pendingTerminalEventsRef"];
 	sessionStore: AgentSessionStoreApi;
@@ -400,6 +405,21 @@ async function subscribeAgentRuntimeListeners(): Promise<void> {
 		);
 		await collect(
 			listenAgentStatus((ev) => {
+				if (ev.phase === STEERING_STATUS_PHASE) {
+					for (const listener of agentRuntimeListeners.values()) {
+						listener.setSteeringReady((prev) => {
+							if (ev.detail === "ready") {
+								if (prev.has(ev.sessionId)) return prev;
+								return new Set(prev).add(ev.sessionId);
+							}
+							if (!prev.has(ev.sessionId)) return prev;
+							const next = new Set(prev);
+							next.delete(ev.sessionId);
+							return next;
+						});
+					}
+					return;
+				}
 				for (const listener of agentRuntimeListeners.values()) {
 					if (!listener.isChatOwnedSession(ev.sessionId)) continue;
 					if (
@@ -547,13 +567,15 @@ export function useAgentSessionRuntime({
 			streamBufferRef.current.delete(sessionId);
 			updateSessionLines(sessionId, (prev) => {
 				const next = [...prev];
-				const last = next[next.length - 1];
-				if (last?.kind !== "agent" || !last.streaming) return prev;
+				const streamingIndex = findLastStreamingAgentIndex(next);
+				if (streamingIndex < 0) return prev;
+				const last = next[streamingIndex];
+				if (last?.kind !== "agent") return prev;
 				let parts = last.parts;
 				for (const slice of buffer) {
 					parts = appendStreamPart(parts, slice.kind, slice.text);
 				}
-				next[next.length - 1] = {
+				next[streamingIndex] = {
 					...last,
 					parts,
 				};
@@ -604,6 +626,9 @@ export function useAgentSessionRuntime({
 	const [phaseBySession, setPhaseBySession] = useState<
 		Record<string, AgentPhaseState>
 	>({});
+	const [steeringReady, setSteeringReady] = useState<Set<string>>(
+		() => new Set(),
+	);
 
 	/** Drop the phase once real output arrives / the turn finalizes. */
 	const clearPhase = useCallback((sessionId: string) => {
@@ -611,6 +636,16 @@ export function useAgentSessionRuntime({
 			if (!prev[sessionId]) return prev;
 			const next = { ...prev };
 			delete next[sessionId];
+			return next;
+		});
+	}, []);
+
+	/** Terminal only: the finished turn can no longer receive steering. */
+	const clearSteering = useCallback((sessionId: string) => {
+		setSteeringReady((prev) => {
+			if (!prev.has(sessionId)) return prev;
+			const next = new Set(prev);
+			next.delete(sessionId);
 			return next;
 		});
 	}, []);
@@ -687,9 +722,11 @@ export function useAgentSessionRuntime({
 			clearPhase(ev.sessionId);
 			updateSessionLinesOrdered(ev.sessionId, (prev) => {
 				const next = [...prev];
-				const last = next[next.length - 1];
-				if (last?.kind !== "agent" || !last.streaming) return prev;
-				next[next.length - 1] = {
+				const streamingIndex = findLastStreamingAgentIndex(next);
+				if (streamingIndex < 0) return prev;
+				const last = next[streamingIndex];
+				if (last?.kind !== "agent") return prev;
+				next[streamingIndex] = {
 					...last,
 					parts: upsertPlanPart(last.parts, ev.entries),
 				};
@@ -805,6 +842,7 @@ export function useAgentSessionRuntime({
 		(ev: AgentResultPayload) => {
 			if (!isChatOwnedSession(ev.sessionId)) return;
 			clearPhase(ev.sessionId);
+			clearSteering(ev.sessionId);
 			const turnPaperRef = pendingPaperRefBySessionRef.current.get(
 				ev.sessionId,
 			);
@@ -858,16 +896,19 @@ export function useAgentSessionRuntime({
 				};
 				updateSessionLinesOrdered(ev.sessionId, (prev) => {
 					const next = [...prev];
-					const last = next[next.length - 1];
-					if (last?.kind === "agent" && last.streaming) {
-						if (agentHasContent(last.parts)) {
-							next[next.length - 1] = {
-								...last,
-								parts: failIncompleteTools(last.parts),
-								streaming: false,
-							};
-						} else {
-							next.pop();
+					const streamingIndex = findLastStreamingAgentIndex(next);
+					if (streamingIndex >= 0) {
+						const last = next[streamingIndex];
+						if (last?.kind === "agent") {
+							if (agentHasContent(last.parts)) {
+								next[streamingIndex] = {
+									...last,
+									parts: failIncompleteTools(last.parts),
+									streaming: false,
+								};
+							} else {
+								next.splice(streamingIndex, 1);
+							}
 						}
 					}
 					return [...next, cancelledLine];
@@ -899,59 +940,62 @@ export function useAgentSessionRuntime({
 			thinkParsersRef.current.delete(ev.sessionId);
 			updateSessionLinesOrdered(ev.sessionId, (prev) => {
 				const next = [...prev];
-				const last = next[next.length - 1];
-				if (last?.kind === "agent" && last.streaming) {
-					let parts = failIncompleteTools(last.parts);
-					if (
-						agentReasoningFromParts(parts).trim().length === 0 &&
-						ev.reasoning &&
-						ev.reasoning.trim().length > 0
-					) {
-						parts = [
-							{
-								type: "reasoning",
-								id: nextPartId("reasoning"),
-								text: ev.reasoning,
-							},
-							...parts,
-						];
-					}
-					if (agentTextFromParts(parts).trim().length === 0) {
-						const content = (ev.content ?? "").trim();
-						if (content) {
+				const streamingIndex = findLastStreamingAgentIndex(next);
+				if (streamingIndex >= 0) {
+					const last = next[streamingIndex];
+					if (last?.kind === "agent") {
+						let parts = failIncompleteTools(last.parts);
+						if (
+							agentReasoningFromParts(parts).trim().length === 0 &&
+							ev.reasoning &&
+							ev.reasoning.trim().length > 0
+						) {
 							parts = [
-								...parts,
 								{
-									type: "text",
-									id: nextPartId("text"),
-									text: ev.content || content,
+									type: "reasoning",
+									id: nextPartId("reasoning"),
+									text: ev.reasoning,
 								},
+								...parts,
 							];
-						} else {
-							// DeepSeek / ACP mis-tag: answer only arrived as thought chunks.
-							parts = promoteOrphanThoughtToText(parts) as AgentPart[];
-							if (agentTextFromParts(parts).trim().length === 0) {
+						}
+						if (agentTextFromParts(parts).trim().length === 0) {
+							const content = (ev.content ?? "").trim();
+							if (content) {
 								parts = [
 									...parts,
 									{
 										type: "text",
 										id: nextPartId("text"),
-										text: "(empty response)",
+										text: ev.content || content,
 									},
 								];
+							} else {
+								// DeepSeek / ACP mis-tag: answer only arrived as thought chunks.
+								parts = promoteOrphanThoughtToText(parts) as AgentPart[];
+								if (agentTextFromParts(parts).trim().length === 0) {
+									parts = [
+										...parts,
+										{
+											type: "text",
+											id: nextPartId("text"),
+											text: "(empty response)",
+										},
+									];
+								}
 							}
 						}
+						next[streamingIndex] = {
+							...last,
+							parts,
+							sources: ev.sources,
+							promptOnly: ev.promptOnly,
+							artifacts: ev.artifacts,
+							telemetry: ev.telemetry ?? last.telemetry,
+							streaming: false,
+						};
+						return next;
 					}
-					next[next.length - 1] = {
-						...last,
-						parts,
-						sources: ev.sources,
-						promptOnly: ev.promptOnly,
-						artifacts: ev.artifacts,
-						telemetry: ev.telemetry ?? last.telemetry,
-						streaming: false,
-					};
-					return next;
 				}
 				return prev;
 			});
@@ -1007,6 +1051,7 @@ export function useAgentSessionRuntime({
 			activeConversationRef,
 			activeTabRef,
 			clearPhase,
+			clearSteering,
 			finalizeAskThreads,
 			finalizeVisualTraces,
 			isChatOwnedSession,
@@ -1030,20 +1075,24 @@ export function useAgentSessionRuntime({
 				key: `agent:${sessionId}:failed`,
 			});
 			clearPhase(sessionId);
+			clearSteering(sessionId);
 			pendingPaperRefBySessionRef.current.delete(sessionId);
 			const failedLine: ChatLine = errorChatLine(error);
 			updateSessionLinesOrdered(sessionId, (prev) => {
 				const next = [...prev];
-				const last = next[next.length - 1];
-				if (last?.kind === "agent" && last.streaming) {
-					if (agentHasContent(last.parts)) {
-						next[next.length - 1] = {
-							...last,
-							parts: failIncompleteTools(last.parts),
-							streaming: false,
-						};
-					} else {
-						next.pop();
+				const streamingIndex = findLastStreamingAgentIndex(next);
+				if (streamingIndex >= 0) {
+					const last = next[streamingIndex];
+					if (last?.kind === "agent") {
+						if (agentHasContent(last.parts)) {
+							next[streamingIndex] = {
+								...last,
+								parts: failIncompleteTools(last.parts),
+								streaming: false,
+							};
+						} else {
+							next.splice(streamingIndex, 1);
+						}
 					}
 				}
 				return [...next, failedLine];
@@ -1064,6 +1113,7 @@ export function useAgentSessionRuntime({
 		},
 		[
 			clearPhase,
+			clearSteering,
 			finalizeAskThreads,
 			finalizeVisualTraces,
 			isChatOwnedSession,
@@ -1112,6 +1162,7 @@ export function useAgentSessionRuntime({
 				duration: Number.POSITIVE_INFINITY,
 			}),
 		setPhaseBySession,
+		setSteeringReady,
 		setAgentListenersReady,
 		pendingTerminalEventsRef,
 		sessionStore,
@@ -1150,5 +1201,6 @@ export function useAgentSessionRuntime({
 		failSession,
 		isChatOwnedSession,
 		phaseBySession,
+		steeringReady,
 	};
 }

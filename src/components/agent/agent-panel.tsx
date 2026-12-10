@@ -464,6 +464,10 @@ export const AgentPanel = memo(function AgentPanel({
 		fastEnabled,
 		setFastEnabled,
 		cancelCurrentRun,
+		canSteerCurrentRun,
+		steering,
+		steerComposer,
+		steerQueued,
 		permissionRequest,
 		setPermissionRequest,
 		elicitationRequest,
@@ -1022,6 +1026,10 @@ export const AgentPanel = memo(function AgentPanel({
 									onSlashActiveIndexChange={setSlashActiveIndex}
 									composerInputRef={composerInputRef}
 									onCancelRun={() => void cancelCurrentRun()}
+									canSteerCurrentRun={canSteerCurrentRun}
+									steering={steering}
+									onSteer={() => void steerComposer(composerText)}
+									onSteerQueued={(id) => void steerQueued(id)}
 								/>
 							</>
 						) : null}

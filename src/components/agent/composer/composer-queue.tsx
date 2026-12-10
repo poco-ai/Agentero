@@ -1,4 +1,4 @@
-import { X } from "lucide-react";
+import { X, ZapIcon } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import {
 	Queue,
@@ -20,15 +20,27 @@ import {
 	inlineMarkupToPlain,
 	stripInlineTokens,
 } from "@/lib/agent/composer-inline-tokens";
+import type { AcpCommand } from "@/lib/agent/slash-commands";
+import { isQueuedPromptSteerable } from "@/lib/agent/steering";
 import { cn } from "@/lib/core/utils";
 
 export function ComposerQueue({
 	messageQueue,
 	onRemoveQueuedMessage,
+	canSteer,
+	steering,
+	onSteerQueued,
+	slashCommands,
+	passiveFilePath,
 	compact = false,
 }: {
 	messageQueue: QueuedPrompt[];
 	onRemoveQueuedMessage: (id: string) => void;
+	canSteer?: boolean;
+	steering?: boolean;
+	onSteerQueued?: (id: string) => void;
+	slashCommands?: AcpCommand[];
+	passiveFilePath?: string | null;
 	compact?: boolean;
 }) {
 	const { t } = useTranslation("agent");
@@ -70,6 +82,12 @@ export function ComposerQueue({
 												count: imageCount,
 											})
 										: t("composer.visualAnnotation"));
+							const steerable =
+								Boolean(canSteer) &&
+								isQueuedPromptSteerable(item, {
+									slashCommands,
+									passiveFilePath,
+								});
 							return (
 								<QueueItem
 									key={item.id}
@@ -88,6 +106,16 @@ export function ComposerQueue({
 											)}
 										</QueueItemContent>
 										<QueueItemActions>
+											{steerable ? (
+												<QueueItemAction
+													aria-label={t("composer.steerNow")}
+													title={t("composer.steerNow")}
+													disabled={steering}
+													onClick={() => onSteerQueued?.(item.id)}
+												>
+													<ZapIcon className="size-3.5" />
+												</QueueItemAction>
+											) : null}
 											<QueueItemAction
 												aria-label={t("composer.queueRemove")}
 												title={t("composer.queueRemove")}

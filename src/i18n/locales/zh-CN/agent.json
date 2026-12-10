@@ -98,6 +98,8 @@
 		"placeholder": "今天想做些什么？",
 		"queueLabel": "等待发送",
 		"queueRemove": "从队列移除",
+		"steerNow": "立即发送",
+		"steerFailed": "立即发送失败，已保留草稿。",
 		"paperContext": {
 			"heading": "当前论文（供参考）：",
 			"title": "标题",

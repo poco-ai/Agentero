@@ -98,6 +98,8 @@
 		"placeholder": "How can I help you today?",
 		"queueLabel": "Queued",
 		"queueRemove": "Remove from queue",
+		"steerNow": "Send now",
+		"steerFailed": "Could not send immediately. Your draft was kept.",
 		"paperContext": {
 			"heading": "Current paper (for reference):",
 			"title": "Title",
