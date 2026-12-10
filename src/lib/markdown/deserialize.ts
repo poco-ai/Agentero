@@ -10,6 +10,7 @@ interface Range {
 }
 interface Edit extends Range {
 	value: string;
+	reparseTail?: boolean;
 }
 
 const literalTypes = new Set([
@@ -110,7 +111,49 @@ function addAlternateDelimiters(
 	}
 }
 
-function mathEdits(tree: NoteNode, source: string): Edit[] {
+/** An attached opening delimiter can be read as flow metadata. Ask the same
+ * parser to read it in phrasing context, keeping list/quote continuations. */
+function attachedDisplayMath(
+	source: string,
+	start: number,
+	end: number,
+	parse: (text: string) => NoteNode,
+): Edit | undefined {
+	if (!/^\$\$[^\s$]/.test(source.slice(start, start + 3))) return;
+	const offset = start + 2;
+	let node: NoteNode | undefined = parse(
+		`${source.slice(0, start)}x ${source.slice(start, end)}`,
+	);
+	while (node?.children) {
+		node = node.children.find(
+			(child) =>
+				(child.position?.start.offset ?? Infinity) <= offset &&
+				(child.position?.end.offset ?? 0) > offset,
+		);
+	}
+	const close = node?.position?.end.offset;
+	if (
+		node?.type !== "inlineMath" ||
+		node.position?.start.offset !== offset ||
+		close === undefined
+	)
+		return;
+	const to = close - 2;
+	// A standalone closing fence belongs to ordinary flow math with metadata.
+	const closingLine = source.slice(
+		source.lastIndexOf("\n", to - 3) + 1,
+		to - 2,
+	);
+	if (!closingLine.replace(/^[>\s]*/, "")) return;
+	const value = displayFence(source, start, to, node.value ?? "");
+	if (value) return { start, end: to, value, reparseTail: true };
+}
+
+function mathEdits(
+	tree: NoteNode,
+	source: string,
+	parse: (text: string) => NoteNode,
+): Edit[] {
 	const edits: Edit[] = [];
 	const alternate = /\\[[(]/.test(source);
 	let cursor = 0;
@@ -124,8 +167,12 @@ function mathEdits(tree: NoteNode, source: string): Edit[] {
 		if (start === undefined || end === undefined) return;
 		if (literalTypes.has(node.type)) {
 			protect(start, end);
-			if (node.type === "math" && !node.data?.noteClosed)
-				edits.push({ start, end: start, value: "\\" });
+			if (node.type === "math") {
+				const attached = attachedDisplayMath(source, start, end, parse);
+				if (attached) edits.push(attached);
+				else if (!node.data?.noteClosed)
+					edits.push({ start, end: start, value: "\\" });
+			}
 			if (
 				node.type === "inlineMath" &&
 				node.position?.start.line === node.position?.end.line &&
@@ -206,7 +253,9 @@ export function remarkNoteSource(this: Processor) {
 	this.parser = (document, file) => {
 		function read(source: string, top = false): NoteNode {
 			const tree = parse(source, file) as NoteNode;
-			const edits = /\\[[(]|\$\$/.test(source) ? mathEdits(tree, source) : [];
+			const edits = /\\[[(]|\$\$/.test(source)
+				? mathEdits(tree, source, (text) => parse(text, file) as NoteNode)
+				: [];
 			if (extraBlankLine.test(source)) preserveBlanks(tree, source);
 			// Callout escape checks must use this fragment's own source and offsets.
 			if (source.includes("[!")) parseObsidianCallouts(tree, source);
@@ -225,6 +274,8 @@ export function remarkNoteSource(this: Processor) {
 					continue;
 				out += source.slice(cursor, edit.start) + edit.value;
 				cursor = edit.end;
+				// Recovering a flow opener may free a later fence to open its own block.
+				if (edit.reparseTail) break;
 			}
 			if (!out) return tree;
 			const prepared = out + source.slice(cursor);

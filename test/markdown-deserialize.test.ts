@@ -179,11 +179,22 @@ describe("note parser compatibility", () => {
 			"inline_equation",
 			"\\mathbf{x}\n= y^{<b}",
 		],
+		["$$a & b\\\\\nc & d$$\n\nafter", "equation", "a & b\\\\\nc & d"],
 		["$$x^2 \\tag{1}$$", "equation", "x^2 \\tag{1}"],
 	])("preserves formula in %s", (source, type, tex) => {
 		expect(equations(source)).toEqual([[type, tex]]);
 		expect(save(source)).not.toContain("&#123;");
 	});
+	it("keeps compact display math inside a quote and the next fenced equation", () => {
+		const source = "> $$a\n> b$$\n\n$$\nc\n$$";
+		expect(equations(source)).toEqual([
+			["equation", "a\nb"],
+			["equation", "c"],
+		]);
+		expect(equations(save(source))).toEqual(equations(source));
+		expect(equations("$$a\nb$$\n\n$$\nc\n$$")).toEqual(equations(source));
+	});
+
 	it("repairs only a failing formula with a valid candidate, exactly once", () => {
 		const broken = "$\\mathbf&#123;x&#125;^{&lt;b}$";
 		expect(equations(broken)).toEqual([
