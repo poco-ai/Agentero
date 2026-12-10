@@ -418,6 +418,7 @@ export function useAgentPanel({
 		submitComposer,
 		messageQueue,
 		removeQueuedMessage,
+		updateQueuedMessage,
 		clearMessageQueue,
 		replaceMessageQueue,
 		cancelCurrentRun,
@@ -848,6 +849,7 @@ export function useAgentPanel({
 		submitComposer,
 		messageQueue,
 		removeQueuedMessage,
+		updateQueuedMessage,
 		// History
 		historyOpen,
 		setHistoryOpen,

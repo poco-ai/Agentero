@@ -1,5 +1,5 @@
 import { nextLineId } from "@/lib/pdf-visual/ids";
-import type { AgentDescriptor, AgentSteerOutcome } from "./api";
+import type { AgentDescriptor } from "./api";
 import type { ChatLine } from "./chat-state";
 import {
 	extractMentionPaths,
@@ -63,19 +63,6 @@ export function canSteerComposerText(
 	return true;
 }
 
-export type SteerUiAction = "append-injected" | "queue" | "keep-draft";
-
-export function steeringUiAction(outcome: AgentSteerOutcome): SteerUiAction {
-	switch (outcome) {
-		case "injected":
-			return "append-injected";
-		case "promptRequired":
-			return "queue";
-		case "failed":
-			return "keep-draft";
-	}
-}
-
 /**
  * Insert an accepted mid-turn steer in chronological order.
  *
@@ -87,7 +74,6 @@ export function steeringUiAction(outcome: AgentSteerOutcome): SteerUiAction {
 export function appendInjectedSteer(
 	lines: ChatLine[],
 	userLine: ChatLine,
-	continuationLineId?: string,
 ): ChatLine[] {
 	const streamingIndex = findLastStreamingAgentIndex(lines);
 	if (streamingIndex < 0) {
@@ -111,7 +97,7 @@ export function appendInjectedSteer(
 		...next,
 		userLine,
 		{
-			id: continuationLineId ?? nextLineId("agent"),
+			id: nextLineId("agent"),
 			kind: "agent",
 			parts: [],
 			streaming: true,

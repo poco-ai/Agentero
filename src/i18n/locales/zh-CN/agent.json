@@ -97,6 +97,10 @@
 	"composer": {
 		"placeholder": "今天想做些什么？",
 		"queueLabel": "等待发送",
+		"queueToggle": "展开或收起队列",
+		"queueEdit": "编辑队列消息",
+		"queueSave": "保存",
+		"queueCancel": "取消",
 		"queueRemove": "从队列移除",
 		"steerNow": "立即发送",
 		"steerFailed": "立即发送失败，已保留草稿。",

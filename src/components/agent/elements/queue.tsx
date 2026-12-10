@@ -9,177 +9,129 @@ import {
 	CollapsibleTrigger,
 } from "@/components/ui/collapsible";
 import { ScrollArea } from "@/components/ui/scroll-area";
+import {
+	Tooltip,
+	TooltipContent,
+	TooltipTrigger,
+} from "@/components/ui/tooltip";
 import { cn } from "@/lib/core/utils";
 
-export type QueueItemProps = ComponentProps<"li">;
-
-export const QueueItem = ({ className, ...props }: QueueItemProps) => (
+export const QueueItem = ({ className, ...props }: ComponentProps<"li">) => (
 	<li
-		className={cn(
-			"group flex w-full flex-col gap-1 rounded-md px-3 py-1 text-sm transition-colors hover:bg-muted",
-			className,
-		)}
+		className={cn("group flex w-full flex-col gap-1 py-1 text-sm", className)}
 		{...props}
 	/>
 );
-
-export type QueueItemIndicatorProps = ComponentProps<"span"> & {
-	completed?: boolean;
-};
-
-export const QueueItemIndicator = ({
-	completed = false,
-	className,
-	...props
-}: QueueItemIndicatorProps) => (
-	<span
-		className={cn(
-			"mt-0.5 inline-block size-2.5 rounded-full border",
-			completed
-				? "border-muted-foreground/20 bg-muted-foreground/10"
-				: "border-muted-foreground/50",
-			className,
-		)}
-		{...props}
-	/>
-);
-
-export type QueueItemContentProps = ComponentProps<"span"> & {
-	completed?: boolean;
-};
 
 export const QueueItemContent = ({
-	completed = false,
 	className,
 	...props
-}: QueueItemContentProps) => (
+}: ComponentProps<"span">) => (
 	<span
 		className={cn(
-			"min-w-0 line-clamp-1 grow break-words",
-			completed
-				? "text-muted-foreground/50 line-through"
-				: "text-muted-foreground",
+			"min-w-0 line-clamp-1 grow break-words text-foreground",
 			className,
 		)}
 		{...props}
 	/>
 );
-
-export type QueueItemActionsProps = ComponentProps<"div">;
 
 export const QueueItemActions = ({
 	className,
 	...props
-}: QueueItemActionsProps) => (
-	<div className={cn("flex gap-1", className)} {...props} />
-);
-
-export type QueueItemActionProps = Omit<
-	ComponentProps<typeof Button>,
-	"variant" | "size"
->;
-
-export const QueueItemAction = ({
-	className,
-	...props
-}: QueueItemActionProps) => (
-	<Button
-		className={cn(
-			"size-auto rounded p-1 text-muted-foreground opacity-0 transition-opacity hover:bg-muted-foreground/10 hover:text-foreground group-hover:opacity-100",
-			className,
-		)}
-		size="icon"
-		type="button"
-		variant="ghost"
+}: ComponentProps<"div">) => (
+	<div
+		className={cn("flex shrink-0 items-center gap-0.5", className)}
 		{...props}
 	/>
 );
 
-export type QueueListProps = ComponentProps<typeof ScrollArea>;
+type QueueItemActionProps = Omit<
+	ComponentProps<typeof Button>,
+	"variant" | "size"
+> & {
+	tooltip?: string;
+	tooltipSide?: ComponentProps<typeof TooltipContent>["side"];
+};
+
+export const QueueItemAction = ({
+	tooltip,
+	tooltipSide = "top",
+	className,
+	...props
+}: QueueItemActionProps) => {
+	const button = (
+		<Button
+			className={cn(
+				"size-6 rounded-md p-0 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground",
+				className,
+			)}
+			size="icon"
+			type="button"
+			variant="ghost"
+			{...props}
+		/>
+	);
+	if (!tooltip) return button;
+	return (
+		<Tooltip>
+			<TooltipTrigger asChild>{button}</TooltipTrigger>
+			<TooltipContent side={tooltipSide}>{tooltip}</TooltipContent>
+		</Tooltip>
+	);
+};
 
 export const QueueList = ({
 	children,
 	className,
 	...props
-}: QueueListProps) => (
-	<ScrollArea className={cn("mt-2 -mb-1", className)} {...props}>
+}: ComponentProps<typeof ScrollArea>) => (
+	<ScrollArea className={cn("mt-1 -mb-0.5", className)} {...props}>
 		<div className="max-h-40 w-full">
-			<ul className="w-full">{children}</ul>
+			<ul className="flex w-full flex-col gap-0.5">{children}</ul>
 		</div>
 	</ScrollArea>
 );
-
-export type QueueSectionProps = ComponentProps<typeof Collapsible>;
 
 export const QueueSection = ({
 	className,
 	defaultOpen = true,
 	...props
-}: QueueSectionProps) => (
+}: ComponentProps<typeof Collapsible>) => (
 	<Collapsible className={cn(className)} defaultOpen={defaultOpen} {...props} />
 );
 
-export type QueueSectionTriggerProps = ComponentProps<"button">;
-
-export const QueueSectionTrigger = ({
+export const QueueSectionToggle = ({
 	children,
 	className,
 	...props
-}: QueueSectionTriggerProps) => (
+}: ComponentProps<"button">) => (
 	<CollapsibleTrigger asChild>
 		<button
 			className={cn(
-				"group flex w-full items-center justify-between rounded-md bg-muted/40 px-3 py-2 text-left font-medium text-muted-foreground text-sm transition-colors hover:bg-muted",
+				"group -mx-1.5 flex w-[calc(100%+0.75rem)] cursor-pointer items-center justify-between gap-2 rounded-lg px-1.5 py-1 text-left transition-colors hover:bg-muted/60",
 				className,
 			)}
 			type="button"
 			{...props}
 		>
 			{children}
+			<ChevronDownIcon className="size-3.5 shrink-0 text-muted-foreground transition-transform duration-150 group-data-[state=closed]:-rotate-90" />
 		</button>
 	</CollapsibleTrigger>
 );
 
-export type QueueSectionLabelProps = ComponentProps<"span"> & {
-	count?: number;
-	label: string;
-	icon?: React.ReactNode;
-};
-
-export const QueueSectionLabel = ({
-	count,
-	label,
-	icon,
-	className,
-	...props
-}: QueueSectionLabelProps) => (
-	<span className={cn("flex items-center gap-2", className)} {...props}>
-		<ChevronDownIcon className="size-4 transition-transform group-data-[state=closed]:-rotate-90" />
-		{icon}
-		<span>
-			{count == null ? null : `${count} `}
-			{label}
-		</span>
-	</span>
-);
-
-export type QueueSectionContentProps = ComponentProps<
-	typeof CollapsibleContent
->;
-
 export const QueueSectionContent = ({
 	className,
 	...props
-}: QueueSectionContentProps) => (
+}: ComponentProps<typeof CollapsibleContent>) => (
 	<CollapsibleContent className={cn(className)} {...props} />
 );
 
-export type QueueProps = ComponentProps<"div">;
-
-export const Queue = ({ className, ...props }: QueueProps) => (
+export const Queue = ({ className, ...props }: ComponentProps<"div">) => (
 	<div
 		className={cn(
-			"flex flex-col gap-2 rounded-lg border border-border bg-background px-3 pt-2 pb-2 shadow-xs",
+			"flex flex-col gap-1.5 rounded-2xl border border-border bg-card px-3.5 py-2.5 shadow-none",
 			className,
 		)}
 		{...props}

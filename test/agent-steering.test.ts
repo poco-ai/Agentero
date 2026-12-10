@@ -4,7 +4,7 @@
 	globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
 ).IS_REACT_ACT_ENVIRONMENT = true;
 
-import { act, createElement } from "react";
+import { act, createElement, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { QueuedPrompt } from "@/components/agent/types";
@@ -21,7 +21,6 @@ import {
 	canSteerRun,
 	findLastStreamingAgentIndex,
 	isQueuedPromptSteerable,
-	steeringUiAction,
 } from "@/lib/agent/steering";
 
 const steerAgentRunMock = vi.fn();
@@ -191,12 +190,6 @@ describe("ACP steering helpers", () => {
 		).toBe(false);
 	});
 
-	it("maps steering outcomes to UI actions", () => {
-		expect(steeringUiAction("injected")).toBe("append-injected");
-		expect(steeringUiAction("promptRequired")).toBe("queue");
-		expect(steeringUiAction("failed")).toBe("keep-draft");
-	});
-
 	it("inserts an injected user line before an empty streaming assistant line", () => {
 		const initial = [
 			{ id: "u-1", kind: "user" as const, text: "First prompt" },
@@ -233,15 +226,11 @@ describe("ACP steering helpers", () => {
 				streaming: true,
 			},
 		];
-		const updated = appendInjectedSteer(
-			initial,
-			{
-				id: "u-2",
-				kind: "user",
-				text: "Pivot now",
-			},
-			"a-2",
-		);
+		const updated = appendInjectedSteer(initial, {
+			id: "u-2",
+			kind: "user",
+			text: "Pivot now",
+		});
 		expect(updated).toHaveLength(4);
 		expect(updated[1]).toMatchObject({
 			id: "a-1",
@@ -253,13 +242,13 @@ describe("ACP steering helpers", () => {
 			kind: "user",
 			text: "Pivot now",
 		});
-		expect(updated[3]).toEqual({
-			id: "a-2",
+		expect(updated[3]).toMatchObject({
 			kind: "agent",
 			parts: [],
 			streaming: true,
 			steeredContinuation: true,
 		});
+		expect(updated[3]?.id).toMatch(/^agent-/);
 		expect(findLastStreamingAgentIndex(updated)).toBe(3);
 	});
 });
@@ -451,6 +440,7 @@ describe("ACP steering UI and send flow", () => {
 			return createElement(ComposerQueue, {
 				messageQueue: api.messageQueue,
 				onRemoveQueuedMessage: api.removeQueuedMessage,
+				onUpdateQueuedMessage: api.updateQueuedMessage,
 				canSteer: api.canSteerCurrentRun,
 				steering: api.steering,
 				onSteerQueued: (id) => void api.steerQueued(id),
@@ -460,9 +450,13 @@ describe("ACP steering UI and send flow", () => {
 		await act(async () => {
 			root.render(
 				createElement(
-					AgentSessionScopeContext.Provider,
-					{ value: { store, scopeId: "zen:slot-1" } },
-					createElement(Harness),
+					TooltipProvider,
+					null,
+					createElement(
+						AgentSessionScopeContext.Provider,
+						{ value: { store, scopeId: "zen:slot-1" } },
+						createElement(Harness),
+					),
 				),
 			);
 		});
@@ -525,6 +519,137 @@ describe("ACP steering UI and send flow", () => {
 		});
 		expect(latestApi?.messageQueue).toHaveLength(0);
 		expect(store.getState().sessions[0]?.lines).toHaveLength(4);
+	});
+
+	it("renders clickable full-row queue header toggle, non-interactive rows, 3 row actions without dots, and inline editing", async () => {
+		const initialQueue: QueuedPrompt[] = [
+			queuedPrompt({ id: "q-1", text: "First queued" }),
+			queuedPrompt({ id: "q-2", text: "Second queued" }),
+		];
+		let latestQueue = initialQueue;
+
+		function QueueHarness() {
+			const [queue, setQueue] = useState<QueuedPrompt[]>(initialQueue);
+			latestQueue = queue;
+			return createElement(ComposerQueue, {
+				className: "rounded-2xl",
+				messageQueue: queue,
+				onRemoveQueuedMessage: (id) =>
+					setQueue((prev) => prev.filter((item) => item.id !== id)),
+				onUpdateQueuedMessage: (id, text) =>
+					setQueue((prev) =>
+						prev.map((item) => (item.id === id ? { ...item, text } : item)),
+					),
+				canSteer: true,
+				steering: false,
+				onSteerQueued: vi.fn(),
+			});
+		}
+
+		await act(async () => {
+			root.render(
+				createElement(TooltipProvider, null, createElement(QueueHarness)),
+			);
+		});
+
+		// Full header row toggles collapse/expand with subtle hover styling.
+		const toggleBtn = container.querySelector<HTMLButtonElement>(
+			'button[aria-label="composer.queueToggle"]',
+		);
+		expect(toggleBtn).not.toBeNull();
+		expect(toggleBtn?.textContent).toContain("composer.queueLabel");
+		expect(toggleBtn?.textContent).toContain("2");
+		expect(toggleBtn?.className).toContain("hover:bg-muted/60");
+		expect(container.querySelectorAll("li")).toHaveLength(2);
+
+		await act(async () => {
+			toggleBtn?.click();
+		});
+		expect(container.querySelectorAll("li")).toHaveLength(0);
+
+		await act(async () => {
+			toggleBtn?.click();
+		});
+		expect(container.querySelectorAll("li")).toHaveLength(2);
+
+		// First row is not hover-highlighted, has no dot, and exposes Send now / Edit / Delete with Radix tooltips.
+		const firstRow = container.querySelectorAll("li")[0];
+		expect(firstRow?.className).not.toContain("hover:bg-");
+		const steerBtn = firstRow?.querySelector<HTMLButtonElement>(
+			'button[aria-label="composer.steerNow"]',
+		);
+		expect(steerBtn).not.toBeNull();
+		expect(steerBtn?.dataset.slot).toBe("tooltip-trigger");
+		expect(steerBtn?.getAttribute("title")).toBeNull();
+		const editBtn = firstRow?.querySelector<HTMLButtonElement>(
+			'button[aria-label="composer.queueEdit"]',
+		);
+		expect(editBtn).not.toBeNull();
+		expect(editBtn?.dataset.slot).toBe("tooltip-trigger");
+		expect(editBtn?.getAttribute("title")).toBeNull();
+		const removeBtn = firstRow?.querySelector<HTMLButtonElement>(
+			'button[aria-label="composer.queueRemove"]',
+		);
+		expect(removeBtn).not.toBeNull();
+		expect(removeBtn?.dataset.slot).toBe("tooltip-trigger");
+		expect(removeBtn?.getAttribute("title")).toBeNull();
+		expect(firstRow?.querySelector("span.rounded-full")).toBeNull();
+
+		// Clicking Edit opens an inline input; Enter saves in-place without reordering.
+		await act(async () => {
+			editBtn?.click();
+		});
+		const editInput = container.querySelector<HTMLInputElement>(
+			'input[aria-label="composer.queueEdit"]',
+		);
+		expect(editInput).not.toBeNull();
+		expect(editInput?.value).toBe("First queued");
+
+		const setNativeValue = Object.getOwnPropertyDescriptor(
+			HTMLInputElement.prototype,
+			"value",
+		)?.set;
+		await act(async () => {
+			setNativeValue?.call(editInput, "First edited");
+			editInput?.dispatchEvent(new Event("input", { bubbles: true }));
+		});
+		await act(async () => {
+			editInput?.dispatchEvent(
+				new KeyboardEvent("keydown", { key: "Enter", bubbles: true }),
+			);
+		});
+		expect(container.querySelector("input")).toBeNull();
+		expect(latestQueue.map((item) => [item.id, item.text])).toEqual([
+			["q-1", "First edited"],
+			["q-2", "Second queued"],
+		]);
+
+		// Escape cancels editing without modifying the queued item.
+		const secondRowEdit = container
+			.querySelectorAll("li")[1]
+			?.querySelector<HTMLButtonElement>(
+				'button[aria-label="composer.queueEdit"]',
+			);
+		await act(async () => {
+			secondRowEdit?.click();
+		});
+		const secondInput = container.querySelector<HTMLInputElement>(
+			'input[aria-label="composer.queueEdit"]',
+		);
+		await act(async () => {
+			setNativeValue?.call(secondInput, "Discarded edit");
+			secondInput?.dispatchEvent(new Event("input", { bubbles: true }));
+		});
+		await act(async () => {
+			secondInput?.dispatchEvent(
+				new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+			);
+		});
+		expect(container.querySelector("input")).toBeNull();
+		expect(latestQueue.map((item) => [item.id, item.text])).toEqual([
+			["q-1", "First edited"],
+			["q-2", "Second queued"],
+		]);
 	});
 });
 

@@ -1,4 +1,5 @@
-import { X, ZapIcon } from "lucide-react";
+import { ArrowRight, Check, Pencil, Trash2, X } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
 	Queue,
@@ -6,18 +7,18 @@ import {
 	QueueItemAction,
 	QueueItemActions,
 	QueueItemContent,
-	QueueItemIndicator,
 	QueueList,
 	QueueSection,
 	QueueSectionContent,
-	QueueSectionLabel,
-	QueueSectionTrigger,
+	QueueSectionToggle,
 } from "@/components/agent/elements/queue";
 import { InlineChipText } from "@/components/agent/inline-chip-text";
 import type { QueuedPrompt } from "@/components/agent/types";
+import { useImeGuard } from "@/hooks/use-ime-guard";
 import {
 	hasTranscriptChips,
 	inlineMarkupToPlain,
+	retainTranscriptChips,
 	stripInlineTokens,
 } from "@/lib/agent/composer-inline-tokens";
 import type { AcpCommand } from "@/lib/agent/slash-commands";
@@ -27,43 +28,92 @@ import { cn } from "@/lib/core/utils";
 export function ComposerQueue({
 	messageQueue,
 	onRemoveQueuedMessage,
+	onUpdateQueuedMessage,
 	canSteer,
 	steering,
 	onSteerQueued,
 	slashCommands,
 	passiveFilePath,
 	compact = false,
+	className,
 }: {
 	messageQueue: QueuedPrompt[];
 	onRemoveQueuedMessage: (id: string) => void;
+	onUpdateQueuedMessage?: (id: string, text: string) => void;
 	canSteer?: boolean;
 	steering?: boolean;
 	onSteerQueued?: (id: string) => void;
 	slashCommands?: AcpCommand[];
 	passiveFilePath?: string | null;
 	compact?: boolean;
+	className?: string;
 }) {
 	const { t } = useTranslation("agent");
+	const [editingId, setEditingId] = useState<string | null>(null);
+	const [editingDraft, setEditingDraft] = useState("");
+	const editInputRef = useRef<HTMLInputElement | null>(null);
+	const { isBlockedByIme, compositionProps } = useImeGuard();
+
+	useEffect(() => {
+		if (!editingId) return;
+		if (!messageQueue.some((item) => item.id === editingId)) {
+			setEditingId(null);
+			setEditingDraft("");
+			return;
+		}
+		editInputRef.current?.focus();
+	}, [editingId, messageQueue]);
+
 	if (messageQueue.length === 0) return null;
+
+	const startEdit = (item: QueuedPrompt) => {
+		const initial = hasTranscriptChips(item.text)
+			? stripInlineTokens(item.text).trim()
+			: item.text;
+		setEditingId(item.id);
+		setEditingDraft(initial);
+	};
+
+	const cancelEdit = () => {
+		setEditingId(null);
+		setEditingDraft("");
+	};
+
+	const commitEdit = (item: QueuedPrompt, canSave: boolean) => {
+		if (!canSave) return;
+		onUpdateQueuedMessage?.(
+			item.id,
+			retainTranscriptChips(editingDraft.trim(), item.text),
+		);
+		cancelEdit();
+	};
+
 	return (
 		<Queue
 			className={cn(
 				"shrink-0 shadow-none",
-				compact && "gap-1 px-2 pt-1.5 pb-1.5",
+				compact && "gap-1 px-2.5 py-2",
+				className,
 			)}
 		>
 			<QueueSection defaultOpen>
-				<QueueSectionTrigger
-					className={cn(compact && "rounded-sm px-2 py-1 text-xs")}
-				>
-					<QueueSectionLabel
-						count={messageQueue.length}
-						label={t("composer.queueLabel")}
-						className={cn(compact && "gap-1.5")}
-					/>
-				</QueueSectionTrigger>
+				<QueueSectionToggle aria-label={t("composer.queueToggle")}>
+					<div className="flex min-w-0 items-center gap-2">
+						<span
+							className={cn(
+								"font-medium text-foreground",
+								compact ? "text-xs" : "text-[13px]",
+							)}
+						>
+							{t("composer.queueLabel")}
+						</span>
+						<span className="inline-flex h-4.5 min-w-4.5 items-center justify-center rounded-full bg-muted px-1.5 font-medium text-[11px] text-muted-foreground tabular-nums">
+							{messageQueue.length}
+						</span>
+					</div>
+				</QueueSectionToggle>
 				<QueueSectionContent>
-					<QueueList className={cn(compact && "mt-1")}>
+					<QueueList className={cn(compact && "mt-0.5")}>
 						{messageQueue.map((item) => {
 							const imageCount = item.images?.length ?? 0;
 							const chipMarkup = hasTranscriptChips(item.text)
@@ -88,42 +138,111 @@ export function ComposerQueue({
 									slashCommands,
 									passiveFilePath,
 								});
+							const isEditing = editingId === item.id;
+							const hasNonTextPayload =
+								Boolean(chipMarkup) ||
+								item.visualDrafts.length > 0 ||
+								imageCount > 0;
+							const canSaveEdit =
+								editingDraft.trim().length > 0 || hasNonTextPayload;
+
 							return (
 								<QueueItem
 									key={item.id}
-									className={cn(compact && "px-2 py-0.5 text-xs")}
+									className={cn(compact && "py-0.5 text-xs")}
 								>
 									<div className="flex w-full items-center gap-2">
-										<QueueItemIndicator />
-										<QueueItemContent title={queueLabel}>
-											{chipMarkup ? (
-												<InlineChipText
-													markup={chipMarkup}
-													visuals={item.visualDrafts}
+										{isEditing ? (
+											<>
+												<input
+													ref={editInputRef}
+													type="text"
+													aria-label={t("composer.queueEdit")}
+													className={cn(
+														"min-w-0 flex-1 rounded-md border border-border bg-background/60 px-2 py-0.5 text-foreground outline-none focus:border-ring",
+														compact ? "text-xs" : "text-sm",
+													)}
+													value={editingDraft}
+													onChange={(event) =>
+														setEditingDraft(event.target.value)
+													}
+													{...compositionProps}
+													onKeyDown={(event) => {
+														if (
+															event.key === "Enter" &&
+															!isBlockedByIme(event)
+														) {
+															event.preventDefault();
+															commitEdit(item, canSaveEdit);
+															return;
+														}
+														if (event.key === "Escape") {
+															event.preventDefault();
+															cancelEdit();
+														}
+													}}
 												/>
-											) : (
-												queueLabel
-											)}
-										</QueueItemContent>
-										<QueueItemActions>
-											{steerable ? (
-												<QueueItemAction
-													aria-label={t("composer.steerNow")}
-													title={t("composer.steerNow")}
-													disabled={steering}
-													onClick={() => onSteerQueued?.(item.id)}
-												>
-													<ZapIcon className="size-3.5" />
-												</QueueItemAction>
-											) : null}
-											<QueueItemAction
-												aria-label={t("composer.queueRemove")}
-												title={t("composer.queueRemove")}
-												onClick={() => onRemoveQueuedMessage(item.id)}
-											>
-												<X className="size-3.5" />
-											</QueueItemAction>
-										</QueueItemActions>
+												<QueueItemActions>
+													<QueueItemAction
+														aria-label={t("composer.queueSave")}
+														tooltip={t("composer.queueSave")}
+														disabled={!canSaveEdit}
+														onClick={() => commitEdit(item, canSaveEdit)}
+													>
+														<Check className="size-3.5" />
+													</QueueItemAction>
+													<QueueItemAction
+														aria-label={t("composer.queueCancel")}
+														tooltip={t("composer.queueCancel")}
+														onClick={cancelEdit}
+													>
+														<X className="size-3.5" />
+													</QueueItemAction>
+												</QueueItemActions>
+											</>
+										) : (
+											<>
+												<QueueItemContent title={queueLabel}>
+													{chipMarkup ? (
+														<InlineChipText
+															markup={chipMarkup}
+															visuals={item.visualDrafts}
+														/>
+													) : (
+														queueLabel
+													)}
+												</QueueItemContent>
+												<QueueItemActions>
+													{steerable ? (
+														<QueueItemAction
+															aria-label={t("composer.steerNow")}
+															tooltip={t("composer.steerNow")}
+															disabled={steering}
+															onClick={() => onSteerQueued?.(item.id)}
+														>
+															<ArrowRight className="size-3.5" />
+														</QueueItemAction>
+													) : null}
+													{onUpdateQueuedMessage ? (
+														<QueueItemAction
+															aria-label={t("composer.queueEdit")}
+															tooltip={t("composer.queueEdit")}
+															onClick={() => startEdit(item)}
+														>
+															<Pencil className="size-3.5" />
+														</QueueItemAction>
+													) : null}
+													<QueueItemAction
+														aria-label={t("composer.queueRemove")}
+														tooltip={t("composer.queueRemove")}
+														className="hover:text-destructive"
+														onClick={() => onRemoveQueuedMessage(item.id)}
+													>
+														<Trash2 className="size-3.5" />
+													</QueueItemAction>
+												</QueueItemActions>
+											</>
+										)}
 									</div>
 								</QueueItem>
 							);

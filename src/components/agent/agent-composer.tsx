@@ -141,6 +141,7 @@ export type AgentComposerProps = {
 	onDismissComposerMenu: () => void;
 	messageQueue: QueuedPrompt[];
 	onRemoveQueuedMessage: (id: string) => void;
+	onUpdateQueuedMessage?: (id: string, text: string) => void;
 	currentFilePath: string | null;
 	currentFileLabel: string;
 	mentionChipPaths: string[];
@@ -425,9 +426,11 @@ export function AgentComposer(props: AgentComposerProps) {
 		>
 			{hasQueuedMessages ? (
 				<ComposerQueue
+					className={shellRadiusClass}
 					compact={compact}
 					messageQueue={props.messageQueue}
 					onRemoveQueuedMessage={props.onRemoveQueuedMessage}
+					onUpdateQueuedMessage={props.onUpdateQueuedMessage}
 					canSteer={props.canSteerCurrentRun}
 					steering={props.steering}
 					onSteerQueued={props.onSteerQueued}

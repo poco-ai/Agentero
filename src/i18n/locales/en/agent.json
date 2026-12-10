@@ -97,6 +97,10 @@
 	"composer": {
 		"placeholder": "How can I help you today?",
 		"queueLabel": "Queued",
+		"queueToggle": "Toggle queued messages",
+		"queueEdit": "Edit queued message",
+		"queueSave": "Save",
+		"queueCancel": "Cancel",
 		"queueRemove": "Remove from queue",
 		"steerNow": "Send now",
 		"steerFailed": "Could not send immediately. Your draft was kept.",

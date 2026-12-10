@@ -95,7 +95,6 @@ import {
 	canSteerComposerText,
 	canSteerRun,
 	isQueuedPromptSteerable,
-	steeringUiAction,
 } from "@/lib/agent/steering";
 import { assembleTurnPrompt } from "@/lib/agent/turn-prompt";
 import {
@@ -220,6 +219,7 @@ export type AgentSend = {
 	) => Promise<boolean>;
 	messageQueue: QueuedPrompt[];
 	removeQueuedMessage: (id: string) => void;
+	updateQueuedMessage: (id: string, text: string) => void;
 	clearMessageQueue: () => void;
 	replaceMessageQueue: (next: QueuedPrompt[]) => void;
 	cancelCurrentRun: () => Promise<void>;
@@ -1090,21 +1090,18 @@ export function useAgentSend({
 		setSteering(true);
 		try {
 			const outcome = await steerAgentRun(targetSessionId, text);
-			const action = steeringUiAction(outcome);
-			if (action === "append-injected") {
-				const markup = transcriptMarkup(textRaw);
+			if (outcome === "injected") {
 				flushStreamBuffer(targetSessionId);
 				sessionStore.getState().updateSessionLines(targetSessionId, (prev) =>
 					appendInjectedSteer(prev, {
 						id: nextLineId("user"),
 						kind: "user",
 						text,
-						...(markup ? { markup } : {}),
 					}),
 				);
 				return "injected";
 			}
-			if (action === "queue") {
+			if (outcome === "promptRequired") {
 				return "promptRequired";
 			}
 			notifyError(t("composer.steerFailed"));
@@ -1285,6 +1282,12 @@ export function useAgentSend({
 
 	const removeQueuedMessage = useCallback((id: string) => {
 		setMessageQueue((prev) => prev.filter((item) => item.id !== id));
+	}, []);
+
+	const updateQueuedMessage = useCallback((id: string, text: string) => {
+		setMessageQueue((prev) =>
+			prev.map((item) => (item.id === id ? { ...item, text } : item)),
+		);
 	}, []);
 
 	const sendRef = useRef(send);
@@ -1540,6 +1543,7 @@ export function useAgentSend({
 		submitComposer,
 		messageQueue,
 		removeQueuedMessage,
+		updateQueuedMessage,
 		clearMessageQueue,
 		replaceMessageQueue,
 		cancelCurrentRun,

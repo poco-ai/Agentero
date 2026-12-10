@@ -2,7 +2,7 @@
  * Composer pieces that read the `usePromptInputAttachments` context — they must
  * stay rendered inside the `PromptInput` provider subtree.
  */
-import { ImageIcon, X, ZapIcon } from "lucide-react";
+import { ImageIcon, SendHorizontal, X } from "lucide-react";
 import { useCallback, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
@@ -243,7 +243,7 @@ export function ComposerSteerControl({
 			aria-label={t("composer.steerNow")}
 			aria-busy={steering}
 		>
-			<ZapIcon className="size-3.5" aria-hidden />
+			<SendHorizontal className="size-3.5" aria-hidden />
 		</PromptInputButton>
 	);
 }
