@@ -6,8 +6,10 @@ import { PdfTranslatePartialButton } from "@/components/viewer/pdf/chrome/pdf-tr
 import type { PdfLayoutTranslatePartial } from "@/components/viewer/pdf/hooks/use-pdf-layout-translate";
 import { useTranslateMeter } from "@/components/viewer/pdf/hooks/use-translate-meter";
 import { cn } from "@/lib/core/utils";
+import { PdfReflowRetryButton } from "./pdf-reflow-retry-button";
 
 type PdfTranslateProgressChipProps = {
+	onRetryReflow?: () => void;
 	layoutTranslateRunning: boolean;
 	layoutTranslatePreparing?: boolean;
 	layoutTranslateWaiting?: boolean;
@@ -43,6 +45,7 @@ export function PdfTranslateProgressChip({
 	layoutTranslateProgress = null,
 	layoutTranslatePageCounts = null,
 	layoutTranslatePartial = null,
+	onRetryReflow,
 	onExport,
 	onStop,
 }: PdfTranslateProgressChipProps) {
@@ -66,7 +69,7 @@ export function PdfTranslateProgressChip({
 		layoutTranslatePageCounts,
 	});
 	const showPartial = layoutTranslatePartial?.visible;
-	if (!open && !showPartial && !onExport) return null;
+	if (!open && !showPartial && !onExport && !onRetryReflow) return null;
 	// The stop square belongs to the meter, not to one stage: queued, waiting
 	// and local page generation all have to be cancellable, exactly like the
 	// reader toolbar's meter. The readout still swaps it for the completed check
@@ -88,6 +91,9 @@ export function PdfTranslateProgressChip({
 					<div className="shrink-0">
 						<PdfTranslatePartialButton partial={layoutTranslatePartial} />
 					</div>
+				) : null}
+				{onRetryReflow ? (
+					<PdfReflowRetryButton onClick={onRetryReflow} />
 				) : null}
 				{onExport ? <PdfTranslateExportButton onExport={onExport} /> : null}
 				{open ? (

@@ -1505,6 +1505,7 @@ function PdfViewerInner({
 		layoutTranslateQueued,
 		layoutTranslateActive,
 		layoutTranslatePartial,
+		retryReflow,
 		layoutTranslateProgress,
 		layoutTranslatePageCounts,
 		toggleLayoutTranslate,
@@ -3012,6 +3013,7 @@ function PdfViewerInner({
 					onSelectViewMode={handleSelectViewMode}
 					canCompare={Boolean(documentSurface && paperAbsPath)}
 					layoutTranslatePartial={layoutTranslatePartial}
+					onRetryReflow={retryReflow}
 					layoutTranslateProgress={layoutTranslateProgress}
 					layoutTranslatePageCounts={layoutTranslatePageCounts}
 					onToggleLayoutTranslate={stopLayoutTranslateWithTypeset}

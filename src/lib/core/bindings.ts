@@ -71,6 +71,11 @@ export const commands = {
 	openreviewAccountExpiry: () => __TAURI_INVOKE<number | null>("openreview_account_expiry"),
 	builtinProviderStatus: () => __TAURI_INVOKE<ApiResult<BuiltinProviderStatus>>("builtin_provider_status"),
 	decisionGatewayDecide: (request: DecisionGatewayRequest) => __TAURI_INVOKE<ApiResult<DecisionGatewayResponse>>("decision_gateway_decide", { request }),
+	/**
+	 *  Prepare all six pinned fonts in the application cache. Concurrent windows
+	 *  share both success and failure. A later call verifies the cache again.
+	 */
+	ensureReflowFonts: () => __TAURI_INVOKE<ApiResult<ReflowFontFiles>>("ensure_reflow_fonts"),
 	layoutModelStatus: () => __TAURI_INVOKE<ApiResult<LayoutModelStatus>>("layout_model_status"),
 	layoutRemoteAnalyzePdf: (args: LayoutRemoteAnalyzePdfArgs) => __TAURI_INVOKE<ApiResult<LayoutRemoteAnalyzePdfResult>>("layout_remote_analyze_pdf", { args }),
 	/**
@@ -6194,6 +6199,13 @@ export type RecommendResult = {
 	/**  True when `items` came from the stored same-day run. */
 	reusedCache: boolean,
 };
+
+export type ReflowFontFiles = {
+	paths: Partial<{ [key in ReflowFontRole]: string }>,
+	fontSetId: string,
+};
+
+export type ReflowFontRole = "regular" | "bold" | "italic" | "boldItalic" | "cjk" | "cjkBold";
 
 /**  Relay connection information embedded in a pairing offer. */
 export type RelayOffer = {

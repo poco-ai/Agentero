@@ -81,6 +81,12 @@
 			"retryPage": "Retry this page's translation",
 			"exportDualPdf": "Export bilingual PDF",
 			"exportPdf": "Export translated PDF",
+			"retryReflow": "Retry typesetting",
+			"fontFailure": {
+				"download": "The typesetting fonts could not be downloaded. Your translated text is saved.",
+				"integrity": "The downloaded font failed verification. Retry typesetting to fetch it again.",
+				"cache": "The font cache could not be read or written. Check disk space and permissions."
+			},
 			"reflowFailed": "PDF typesetting failed",
 			"invalidTokens": "The translation changed protected formulas or links. The original text has been kept.",
 			"openSettings": "Open translation settings",

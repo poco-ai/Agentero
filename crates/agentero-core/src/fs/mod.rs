@@ -20,7 +20,9 @@ pub use path::{
     normalize_rel_separators, path_escapes_root, resolve_paper_dir, resolve_vault,
     safe_relative_path, sanitize_vault_rel, vault_relative, FsCaps, FsDirEntry, FsFileMeta,
 };
-pub use store::{atomic_write, atomic_write_with, json_store, json_store_with, AtomicOpts};
+pub use store::{
+    atomic_write, atomic_write_with, json_store, json_store_with, persist_temp_file, AtomicOpts,
+};
 
 use crate::error::AppError;
 use async_trait::async_trait;
