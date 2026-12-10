@@ -48,9 +48,13 @@ import i18n from "@/i18n";
 import { errorText } from "@/lib/core/error";
 import { notifyError } from "@/lib/core/notify";
 import {
+	adoptionTombstone,
+	applyNativeAdoption,
 	dedupeAnnotationItems,
 	filterAnnotationItemsForPdf,
+	mergeAdoptionTombstones,
 	planAnnotationItemImport,
+	shouldRecordAnnotationEvent,
 	stampAnnotationSourcePdfKey,
 } from "@/lib/pdf/highlight/annotation-items";
 import {
@@ -163,6 +167,12 @@ export type PdfHighlights = {
 		color: HighlightColor,
 	) => void;
 	deleteHighlightAnnotation: (pageIndex: number, id: string) => void;
+	/**
+	 * Whether an annotation belongs to the sidecar: created, imported or edited
+	 * in this session. Native PDF markup is read-only here — the PDF file owns
+	 * it, and Agentero does not write annotations back.
+	 */
+	isSidecarAnnotation: (id: string) => boolean;
 };
 
 export function usePdfHighlights({
@@ -211,6 +221,9 @@ export function usePdfHighlights({
 	const knownAnnotationIdsRef = useRef(new Set<string>());
 	const unsavedAnnotationChangesRef = useRef(
 		new Map<string, AnnotationEvent>(),
+	);
+	const adoptionTombstonesRef = useRef(
+		new Map<string, AnnotationTransferItem>(),
 	);
 	const pendingPeerEventsRef = useRef<
 		Exclude<AnnotationEvent, { type: "loaded" }>[]
@@ -271,6 +284,7 @@ export function usePdfHighlights({
 		const objects = all.map((a) => a.object).filter(isTextMarkupObject);
 		const list = objects.map((o) => {
 			const view = highlightViewFromObject(o, paperKey ?? "");
+			if (!knownAnnotationIdsRef.current.has(o.id)) view.readOnly = true;
 			const size = doc?.pages[o.pageIndex]?.size;
 			if (size?.width && size?.height) {
 				const pw = size.width;
@@ -352,25 +366,37 @@ export function usePdfHighlights({
 		const knownIds = new Set(knownAnnotationIdsRef.current);
 		const changes = new Map(unsavedAnnotationChangesRef.current);
 		// Capture while this document still exists, including an unmount flush.
-		const snapshot = annotationCap
+		const exported = annotationCap
 			.forDocument(docId)
 			.exportAnnotations()
 			.toPromise();
 		void enqueueAnnotationSave(paperAbsPath, async () => {
-			const items = stampAnnotationSourcePdfKey(await snapshot, sourcePdfKey);
+			// Sidecar entries are the editable copies. PDF annotations are adopted
+			// separately and matched by position, because their id changes every
+			// open. The PDF file is not written.
+			const snapshot = (await exported).filter(
+				(item) =>
+					knownIds.has(item.annotation.id) || changes.has(item.annotation.id),
+			);
+			const items = stampAnnotationSourcePdfKey(snapshot, sourcePdfKey);
 			const editedIds = new Set(
 				[...changes.keys()].filter((id) =>
 					unsavedAnnotationChangesRef.current.has(id),
 				),
 			);
+			const tombstones = [...adoptionTombstonesRef.current.entries()];
 			await mergeAnnotationItems(
 				paperAbsPath,
 				(disk) => ({
-					items: mergeAnnotationSnapshot(items, disk, knownIds, editedIds),
+					items: mergeAdoptionTombstones(
+						mergeAnnotationSnapshot(items, disk, knownIds, editedIds),
+						tombstones.map(([, item]) => item),
+					),
 					result: undefined,
 				}),
 				vaultPath,
 			);
+			for (const [key] of tombstones) adoptionTombstonesRef.current.delete(key);
 			for (const [id, event] of changes) {
 				if (unsavedAnnotationChangesRef.current.get(id) === event) {
 					unsavedAnnotationChangesRef.current.delete(id);
@@ -414,6 +440,27 @@ export function usePdfHighlights({
 				!event.committed &&
 				!importingRef.current
 			) {
+				// A native annotation's id changes every open. Recording the move,
+				// the note or the deletion writes a sidecar copy that the next open
+				// imports again. Text-markup note and colour changes are the
+				// exception: they match the PDF annotation by geometry.
+				if (
+					!shouldRecordAnnotationEvent(
+						event.annotation,
+						knownAnnotationIdsRef.current.has(event.annotation.id),
+						event.type,
+						"patch" in event ? event.patch : undefined,
+					)
+				)
+					return;
+				if (event.type === "delete") {
+					const tombstone = adoptionTombstone(event.annotation, sourcePdfKey);
+					const key = (
+						tombstone?.annotation.custom as { adoptionKey?: string } | undefined
+					)?.adoptionKey;
+					if (tombstone && key)
+						adoptionTombstonesRef.current.set(key, tombstone);
+				}
 				knownAnnotationIdsRef.current.add(event.annotation.id);
 				unsavedAnnotationChangesRef.current.set(event.annotation.id, event);
 				if (paperAbsPath)
@@ -466,27 +513,47 @@ export function usePdfHighlights({
 					}).catch((error) => notifyError(errorText(error)));
 				}
 			}
-			// `annotations.json` is paper-level: only import the entries made on
-			// the opened PDF (legacy entries belong to the main PDF).
-			items = filterAnnotationItemsForPdf(items, sourcePdfKey);
-			if (items.length) {
-				for (const item of items)
-					knownAnnotationIdsRef.current.add(item.annotation.id);
+			// Copy PDF annotations into the sidecar once, matched by position so
+			// the next open reuses the entry instead of creating another one.
+			const live = scope
+				.getAnnotations()
+				.filter(isLiveAnnotation)
+				.map((item) => item.object);
+			const adopted = applyNativeAdoption(items, live, sourcePdfKey);
+			if (paperAbsPath && adopted.changed) {
 				importingRef.current = true;
-				const plan = planAnnotationItemImport(
-					items,
-					scope
-						.getAnnotations()
-						.filter(isLiveAnnotation)
-						.map((item) => item.object),
-				);
-				if (plan.imports.length) scope.importAnnotations(plan.imports);
-				if (plan.annotationOverrides.length) {
-					const apply = () => scope.updateAnnotations(plan.annotationOverrides);
-					if (history) history.withoutRecording(apply);
-					else apply();
-					scope.commit();
-				}
+				await enqueueAnnotationSave(paperAbsPath, async () => {
+					await mergeAnnotationItems(
+						paperAbsPath,
+						(disk) => {
+							const next = applyNativeAdoption(disk, live, sourcePdfKey);
+							return { items: next.items, result: next.items };
+						},
+						vaultPath,
+					);
+				}).catch((error) => notifyError(errorText(error)));
+			}
+			items = filterAnnotationItemsForPdf(adopted.items, sourcePdfKey);
+			importingRef.current = true;
+			for (const hidden of adopted.hidden)
+				scope.deleteAnnotation(hidden.pageIndex, hidden.id);
+			for (const item of items) {
+				const deleted = (
+					item.annotation.custom as { deleted?: boolean } | undefined
+				)?.deleted;
+				if (!deleted) knownAnnotationIdsRef.current.add(item.annotation.id);
+			}
+			const existing = scope
+				.getAnnotations()
+				.filter(isLiveAnnotation)
+				.map((item) => item.object);
+			const plan = planAnnotationItemImport(items, existing, sourcePdfKey);
+			if (plan.imports.length) scope.importAnnotations(plan.imports);
+			if (plan.annotationOverrides.length) {
+				const apply = () => scope.updateAnnotations(plan.annotationOverrides);
+				if (history) history.withoutRecording(apply);
+				else apply();
+				scope.commit();
 			}
 			setTimeout(() => {
 				importingRef.current = false;
@@ -536,7 +603,7 @@ export function usePdfHighlights({
 			const existing = tracked
 				.filter(isLiveAnnotation)
 				.map((item) => item.object);
-			const plan = planAnnotationItemImport(scoped, existing);
+			const plan = planAnnotationItemImport(scoped, existing, sourcePdfKey);
 			plan.imports = plan.imports.filter(
 				(item) => !knownAnnotationIdsRef.current.has(item.annotation.id),
 			);
@@ -657,6 +724,7 @@ export function usePdfHighlights({
 			if (!scope) return;
 			const tracked = scope.getAnnotationById(id);
 			if (!tracked || !isLiveAnnotation(tracked)) return;
+			if (!knownAnnotationIdsRef.current.has(id)) return;
 			if ((tracked.object.contents?.trim() ?? "") === comment.trim()) return;
 			scope.updateAnnotation(pageIndex, id, {
 				contents: comment.trim() || undefined,
@@ -677,6 +745,7 @@ export function usePdfHighlights({
 			) {
 				return;
 			}
+			if (!knownAnnotationIdsRef.current.has(id)) return;
 			const obj = tracked.object;
 			const custom = (obj.custom ?? {}) as HighlightCustom;
 			if (
@@ -734,6 +803,10 @@ export function usePdfHighlights({
 		},
 		[],
 	);
+	const isSidecarAnnotation = useCallback(
+		(id: string) => knownAnnotationIdsRef.current.has(id),
+		[],
+	);
 
 	return {
 		runAnnotationBatch,
@@ -747,5 +820,6 @@ export function usePdfHighlights({
 		updateHighlightComment,
 		updateHighlightColor,
 		deleteHighlightAnnotation,
+		isSidecarAnnotation,
 	};
 }

@@ -128,6 +128,7 @@ const EMPTY_HANDLERS: PdfPageHandlers = {
 	onDeleteHighlightAnnotation: NOOP,
 	onEditHighlightAnnotation: NOOP,
 	onChangeHighlightColor: NOOP,
+	isSidecarAnnotation: () => true,
 	onOpenComment: NOOP,
 	onLeavePin: NOOP,
 	onSaveComment: NOOP,

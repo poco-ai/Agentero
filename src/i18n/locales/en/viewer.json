@@ -326,6 +326,7 @@
 		"removeHighlight": "Delete annotation",
 		"highlightMenuLabel": "Annotation actions",
 		"editComment": "Edit note",
+		"nativeAnnotation": "Stored in the PDF file — read-only here",
 		"translateTitle": "Translation",
 		"dictionaryTitle": "Dictionary",
 		"translateCopyFailed": "Could not copy the translation.",

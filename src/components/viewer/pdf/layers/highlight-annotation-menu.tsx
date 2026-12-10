@@ -1,6 +1,6 @@
 import type { AnnotationSelectionMenuProps } from "@embedpdf/plugin-annotation/react";
 import { useAnnotationCapability } from "@embedpdf/plugin-annotation/react";
-import { Pencil, Trash2 } from "lucide-react";
+import { FileText, Pencil, Trash2 } from "lucide-react";
 import {
 	useCallback,
 	useEffect,
@@ -55,6 +55,7 @@ type HighlightAnnotationMenuProps = AnnotationSelectionMenuProps & {
 	onEdit: (id: string) => void;
 	onDelete: (pageIndex: number, id: string) => void;
 	onChangeColor: (pageIndex: number, id: string, color: HighlightColor) => void;
+	isSidecarAnnotation: (id: string) => boolean;
 };
 
 /**
@@ -70,18 +71,21 @@ export function HighlightAnnotationMenu({
 	onEdit,
 	onDelete,
 	onChangeColor,
+	isSidecarAnnotation,
 }: HighlightAnnotationMenuProps) {
 	const { t } = useTranslation("viewer");
 	const { provides: annotationCap } = useAnnotationCapability();
 	const menuRef = useRef<HTMLDivElement | null>(null);
 	const toolbarRef = useRef<HTMLDivElement | null>(null);
 	const [placed, setPlaced] = useState<HighlightMenuPlacement | null>(null);
-	const annotationId =
-		selected &&
-		context.type === "annotation" &&
-		isTextMarkupObject(context.annotation.object)
-			? context.annotation.object.id
+	const selectedObject =
+		selected && context.type === "annotation"
+			? context.annotation.object
 			: null;
+	const annotationId = selectedObject?.id ?? null;
+	const placeOnGlyphs = selectedObject
+		? isTextMarkupObject(selectedObject)
+		: false;
 
 	const setRef = useCallback(
 		(el: HTMLDivElement | null) => {
@@ -123,7 +127,9 @@ export function HighlightAnnotationMenu({
 			if (menuBox.width <= 0 || menuBox.height <= 0) return;
 			const root = anchor.closest("[data-pdf-root]") ?? anchor;
 			const anchorBox = anchor.getBoundingClientRect();
-			const selection = visibleHighlightBox(root, annotationId) ?? {
+			const selection = (placeOnGlyphs
+				? visibleHighlightBox(root, annotationId)
+				: null) ?? {
 				left: anchorBox.left,
 				top: anchorBox.top,
 				right: anchorBox.right,
@@ -153,13 +159,12 @@ export function HighlightAnnotationMenu({
 			window.removeEventListener("resize", place);
 			window.removeEventListener("scroll", place, true);
 		};
-	}, [annotationId]);
+	}, [annotationId, placeOnGlyphs]);
 
 	if (!selected || context.type !== "annotation") return null;
 	const obj = context.annotation.object;
-	if (!isTextMarkupObject(obj)) return null;
-	const activeColor = highlightColorOf(obj);
 	const tooltipSide = placed?.side === "above" ? "top" : "bottom";
+	const editable = isSidecarAnnotation(obj.id);
 
 	return (
 		<div {...menuWrapperProps} ref={setRef}>
@@ -178,30 +183,47 @@ export function HighlightAnnotationMenu({
 							visibility: placed ? "visible" : "hidden",
 						}}
 					>
-						<HighlightColorStack
-							activeColor={activeColor}
-							tooltipSide={tooltipSide}
-							onSelect={(color) =>
-								onChangeColor(context.pageIndex, obj.id, color)
-							}
-						/>
-						<SelectionToolbarDivider className="mx-1" />
-						<SelectionToolbarIconButton
-							label={t("selection.editComment")}
-							tooltipSide={tooltipSide}
-							className="text-muted-foreground hover:text-foreground"
-							onClick={() => onEdit(obj.id)}
-						>
-							<Pencil className="size-4" />
-						</SelectionToolbarIconButton>
-						<SelectionToolbarIconButton
-							label={t("selection.removeHighlight")}
-							tooltipSide={tooltipSide}
-							className="text-muted-foreground hover:text-destructive"
-							onClick={() => onDelete(context.pageIndex, obj.id)}
-						>
-							<Trash2 className="size-4" />
-						</SelectionToolbarIconButton>
+						{editable && isTextMarkupObject(obj) ? (
+							<>
+								<HighlightColorStack
+									activeColor={highlightColorOf(obj)}
+									tooltipSide={tooltipSide}
+									onSelect={(color) =>
+										onChangeColor(context.pageIndex, obj.id, color)
+									}
+								/>
+								<SelectionToolbarDivider className="mx-1" />
+							</>
+						) : null}
+						{editable && isTextMarkupObject(obj) ? (
+							<>
+								<SelectionToolbarIconButton
+									label={t("selection.editComment")}
+									tooltipSide={tooltipSide}
+									className="text-muted-foreground hover:text-foreground"
+									onClick={() => onEdit(obj.id)}
+								>
+									<Pencil className="size-4" />
+								</SelectionToolbarIconButton>
+								<SelectionToolbarIconButton
+									label={t("selection.removeHighlight")}
+									tooltipSide={tooltipSide}
+									className="text-muted-foreground hover:text-destructive"
+									onClick={() => onDelete(context.pageIndex, obj.id)}
+								>
+									<Trash2 className="size-4" />
+								</SelectionToolbarIconButton>
+							</>
+						) : (
+							<SelectionToolbarIconButton
+								label={t("selection.nativeAnnotation")}
+								tooltipSide={tooltipSide}
+								className="text-muted-foreground"
+								disabled
+							>
+								<FileText className="size-4" />
+							</SelectionToolbarIconButton>
+						)}
 					</SelectionToolbar>
 				</TooltipProvider>,
 				document.body,

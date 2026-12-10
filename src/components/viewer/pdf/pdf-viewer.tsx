@@ -870,6 +870,7 @@ function PdfViewerInner({
 		updateHighlightComment,
 		updateHighlightColor,
 		deleteHighlightAnnotation,
+		isSidecarAnnotation,
 		runAnnotationBatch,
 		replayAnnotationHistory,
 	} = usePdfHighlights({
@@ -1893,6 +1894,7 @@ function PdfViewerInner({
 		),
 		updateHighlightComment,
 		deleteHighlightAnnotation,
+		isSidecarAnnotation,
 		updateVisualComment,
 		deleteVisualTraceById,
 	});
@@ -2328,6 +2330,7 @@ function PdfViewerInner({
 		openThread,
 		deleteVisualTraceById,
 		deleteHighlightAnnotation,
+		isSidecarAnnotation,
 		toggleElementSelection,
 		// ⌥A toggles 原文 / 译文; 对照 is entered from the toolbar switch.
 		toggleLayoutTranslate: handleToggleTranslationView,
@@ -2601,6 +2604,7 @@ function PdfViewerInner({
 			onDeleteHighlightAnnotation: handleDeleteHighlightAnnotation,
 			onEditHighlightAnnotation: handleEditHighlightAnnotation,
 			onChangeHighlightColor: handleChangeHighlightColor,
+			isSidecarAnnotation,
 			onOpenComment: (comment) => beginRailEdit(railEditFromComment(comment)),
 			onSaveComment: saveRailEdit,
 			onCancelComment: closeRailEdit,
@@ -2632,6 +2636,7 @@ function PdfViewerInner({
 			handleDeleteHighlightAnnotation,
 			handleEditHighlightAnnotation,
 			handleChangeHighlightColor,
+			isSidecarAnnotation,
 			beginRailEdit,
 			saveRailEdit,
 			closeRailEdit,

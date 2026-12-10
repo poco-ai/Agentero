@@ -117,6 +117,7 @@ export function buildMarksIndex({
 			...(highlight.translatedRects?.length
 				? { translatedRects: highlight.translatedRects }
 				: {}),
+			...(highlight.readOnly ? { readOnly: true } : {}),
 			linkAlias:
 				annotationWikilinkAlias(
 					paperTitle,

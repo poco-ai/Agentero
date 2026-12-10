@@ -338,6 +338,8 @@ export type PageAnnotationComment = {
 	 * mark is removed instead of leaving an empty highlight (#491).
 	 */
 	isNew?: boolean;
+	/** The annotation lives in the PDF file; show it but never edit or delete it. */
+	readOnly?: boolean;
 };
 
 /**

@@ -324,6 +324,7 @@
 		"removeHighlight": "删除标注",
 		"highlightMenuLabel": "标注操作",
 		"editComment": "编辑备注",
+		"nativeAnnotation": "批注保存在 PDF 文件中，此处只读",
 		"translateTitle": "译文",
 		"dictionaryTitle": "词典",
 		"translateCopyFailed": "无法复制译文。",

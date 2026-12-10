@@ -505,6 +505,8 @@ export type PdfPageHandlers = {
 		id: string,
 		color: HighlightColor,
 	) => void;
+	/** Whether an annotation is stored in the sidecar; native PDF markup is read-only. */
+	isSidecarAnnotation: (id: string) => boolean;
 	/** Start in-place edit on a comment-rail card. */
 	onOpenComment: (comment: PageAnnotationComment) => void;
 	/** Pointer left a gutter pin; a note pin also hides its preview card. */
@@ -1551,6 +1553,7 @@ export const PdfPageLayers = memo(function PdfPageLayers({
 										onEdit={handlers.onEditHighlightAnnotation}
 										onDelete={handlers.onDeleteHighlightAnnotation}
 										onChangeColor={handlers.onChangeHighlightColor}
+										isSidecarAnnotation={handlers.isSidecarAnnotation}
 									/>
 								)}
 							/>

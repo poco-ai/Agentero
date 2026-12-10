@@ -4,6 +4,7 @@ import {
 	PdfAnnotationBorderStyle,
 	PdfAnnotationSubtype,
 	type PdfEngine,
+	type PdfFreeTextAnnoObject,
 	type PdfHighlightAnnoObject,
 	type PdfLinkAnnoObject,
 } from "@embedpdf/models";
@@ -19,7 +20,10 @@ import {
 	PASSIVE_LINK_RENDERER,
 	PDF_LINK_ANNOTATION_CONFIG,
 } from "@/components/viewer/pdf/layers/link-annotation";
-import { PASSIVE_HIGHLIGHT_RENDERER } from "@/components/viewer/pdf/layers/reading-annotation-renderers";
+import {
+	PASSIVE_FREE_TEXT_RENDERER,
+	PASSIVE_HIGHLIGHT_RENDERER,
+} from "@/components/viewer/pdf/layers/reading-annotation-renderers";
 import { HIGHLIGHT_OPACITY } from "@/lib/pdf/highlight/palette";
 
 const rect = { origin: { x: 10, y: 20 }, size: { width: 100, height: 12 } };
@@ -142,5 +146,75 @@ describe("PDF native highlight paint", () => {
 			PASSIVE_HIGHLIGHT_RENDERER.render(props({ opacity: 0.25 }) as never),
 		);
 		expect(html).toContain("opacity:0.25");
+	});
+});
+
+describe("PDF native free text", () => {
+	const freeText = {
+		id: "free-text",
+		type: PdfAnnotationSubtype.FREETEXT,
+		pageIndex: 0,
+		rect,
+		contents: "中文文本框底部不该被裁掉",
+		fontSize: 0,
+		fontColor: "#111111",
+	} as PdfFreeTextAnnoObject;
+
+	it("paints a zero-size free-text box without clipping it", () => {
+		const html = renderToStaticMarkup(
+			PASSIVE_FREE_TEXT_RENDERER.render({
+				annotation: { object: freeText, commitState: "synced" },
+				currentObject: freeText,
+				scale: 2,
+				isSelected: false,
+				isEditing: false,
+				pageIndex: 0,
+				documentId: "original",
+				appearanceActive: false,
+			}),
+		);
+		expect(html).toContain("overflow:visible");
+		expect(html).toContain("font-size:24px");
+		expect(html).toContain("中文文本框底部不该被裁掉");
+		expect(html).not.toContain("contenteditable");
+	});
+
+	it("hides its own text when the appearance stream is showing", () => {
+		const html = renderToStaticMarkup(
+			PASSIVE_FREE_TEXT_RENDERER.render({
+				annotation: { object: freeText, commitState: "synced" },
+				currentObject: freeText,
+				scale: 1,
+				isSelected: false,
+				isEditing: false,
+				pageIndex: 0,
+				documentId: "original",
+				appearanceActive: true,
+			}),
+		);
+		expect(html).toContain("opacity:0");
+	});
+
+	it("does not let a native free-text box be dragged", async () => {
+		const registry = new PluginRegistry({} as PdfEngine);
+		registry.registerPlugin(InteractionManagerPluginPackage);
+		registry.registerPlugin(SelectionPluginPackage);
+		registry.registerPlugin(AnnotationPluginPackage, {
+			...PDF_LINK_ANNOTATION_CONFIG,
+			autoCommit: false,
+		});
+		try {
+			await registry.initialize();
+			const plugin = registry.getPlugin<AnnotationPlugin>(AnnotationPlugin.id);
+			if (!plugin) throw new Error("Annotation plugin did not initialize");
+			registry.getStore().dispatchToCore(startLoadingDocument("notes"));
+			const scope = plugin.provides().forDocument("notes");
+			const tool = scope.findToolForAnnotation(freeText);
+			expect(tool?.interaction.isDraggable).toBe(false);
+			expect(tool?.interaction.isResizable).toBe(false);
+			expect(scope.isAnnotationInteractive(highlight)).toBe(true);
+		} finally {
+			await registry.destroy();
+		}
 	});
 });

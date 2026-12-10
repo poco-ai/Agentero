@@ -15,10 +15,15 @@ import { InteractionManagerPluginPackage } from "@embedpdf/plugin-interaction-ma
 import { SelectionPluginPackage } from "@embedpdf/plugin-selection";
 import { describe, expect, it } from "vitest";
 import {
+	adoptionTombstone,
+	applyNativeAdoption,
+	compactNativeAnnotationCopies,
 	dedupeAnnotationItems,
 	filterAnnotationItemsForPdf,
+	patchesAnnotationContent,
 	planAnnotationItemImport,
 	reviveAnnotationDates,
+	shouldRecordAnnotationEvent,
 	stampAnnotationSourcePdfKey,
 } from "@/lib/pdf/highlight/annotation-items";
 
@@ -73,6 +78,21 @@ function underline(
 			contents: "",
 			...overrides,
 		} as PdfUnderlineAnnoObject,
+	};
+}
+
+function foreignNote(
+	id: string,
+	type: PdfAnnotationSubtype = PdfAnnotationSubtype.FREETEXT,
+): AnnotationTransferItem {
+	return {
+		annotation: {
+			id,
+			pageIndex: 0,
+			type,
+			rect: { origin: { x: 10, y: 20 }, size: { width: 80, height: 24 } },
+			contents: "预览里的文本框",
+		} as AnnotationTransferItem["annotation"],
 	};
 }
 
@@ -200,6 +220,77 @@ describe("annotation transfer deduplication", () => {
 		});
 	});
 
+	it("matches a sidecar copy whose id went stale by its geometry", () => {
+		// PDFium assigns a fresh id to a native annotation without /NM on every
+		// open, so the copy saved last session no longer shares the id.
+		const native = highlight("pdfium-fresh-id", {
+			author: "Preview",
+			custom: { paletteKey: "yellow", quote: "" },
+		}).annotation;
+		const saved = highlight("stale-session-id", {
+			author: "Preview",
+			contents: "note added in Agentero",
+			strokeColor: "#ef4444",
+			color: "#ef4444",
+			custom: { paletteKey: "red", quote: "" },
+		});
+
+		const plan = planAnnotationItemImport([saved], [native]);
+
+		expect(plan.imports).toEqual([]);
+		expect(plan.annotationOverrides).toHaveLength(1);
+		expect(plan.annotationOverrides[0]).toMatchObject({
+			id: "pdfium-fresh-id",
+			patch: {
+				contents: "note added in Agentero",
+				strokeColor: "#ef4444",
+				color: "#ef4444",
+				custom: { paletteKey: "red", quote: "" },
+			},
+		});
+	});
+
+	it("collapses repeated stale-id copies onto one native annotation", () => {
+		const native = highlight("pdfium-fresh-id", {
+			author: "Preview",
+		}).annotation;
+		const copies = Array.from({ length: 40 }, (_, index) =>
+			highlight(`stale-${index}`, { author: "Preview" }),
+		);
+
+		const plan = planAnnotationItemImport(copies, [native]);
+
+		expect(plan.imports).toEqual([]);
+		// Every copy carries the same values as the PDF, so none produces a patch.
+		expect(plan.annotationOverrides).toEqual([]);
+	});
+
+	it("keeps importing a highlight that only looks like a native one on another page", () => {
+		const native = highlight("native-on-page-0").annotation;
+		const saved = highlight("saved-on-page-1", { pageIndex: 1 });
+
+		const plan = planAnnotationItemImport([saved], [native]);
+
+		expect(plan.imports).toEqual([saved]);
+		expect(plan.annotationOverrides).toEqual([]);
+	});
+
+	it("does not let a native highlight swallow an imported one at the same spot", () => {
+		// Zotero / alphaXiv / CLI imports carry the app marker and have no native
+		// counterpart; an identical native highlight must not absorb them.
+		const native = highlight("native-at-spot", {
+			author: "Preview",
+		}).annotation;
+		const imported = highlight("zotero-HLKEY001", {
+			custom: { app: "agentero", quote: "imported note" },
+		});
+
+		const plan = planAnnotationItemImport([imported], [native]);
+
+		expect(plan.imports).toEqual([imported]);
+		expect(plan.annotationOverrides).toEqual([]);
+	});
+
 	it("does not update an identical native highlight or append a second page id", () => {
 		const native = highlight("stable-highlight", {
 			custom: { paletteKey: "yellow", quote: "selection" },
@@ -275,6 +366,207 @@ describe("annotation transfer deduplication", () => {
 	});
 });
 
+describe("annotation content patches", () => {
+	it("treats move, resize and rotate as geometry-only", () => {
+		const rect = {
+			origin: { x: 30, y: 40 },
+			size: { width: 50, height: 10 },
+		};
+		for (const patch of [
+			{ rect },
+			{ rect, unrotatedRect: rect },
+			{ rect, rotation: 90 },
+			{ rect, inkList: [{ points: [{ x: 1, y: 2 }] }] },
+			{ rect, linePoints: { start: { x: 1, y: 2 }, end: { x: 3, y: 4 } } },
+			// The plugin stamps the author onto every update.
+			{ rect, author: "Agentero" },
+		])
+			expect(patchesAnnotationContent(patch)).toBe(false);
+	});
+
+	it("treats note, colour and metadata changes as content", () => {
+		for (const patch of [
+			{ contents: "note" },
+			{ strokeColor: "#ef4444" },
+			{ color: "#ef4444" },
+			{ opacity: 0.5 },
+			{ custom: { paletteKey: "red" } },
+			{ modified: new Date() },
+			{
+				rect: { origin: { x: 0, y: 0 }, size: { width: 1, height: 1 } },
+				contents: "x",
+			},
+		])
+			expect(patchesAnnotationContent(patch)).toBe(true);
+		expect(patchesAnnotationContent(undefined)).toBe(false);
+	});
+});
+
+describe("native annotation sidecar compaction", () => {
+	it("keeps one copy of each native markup geometry and drops the rest", () => {
+		// Older builds exported the whole engine state on close; a native
+		// highlight without /NM came back with a fresh id every open.
+		const copies = Array.from({ length: 40 }, (_, index) =>
+			highlight(`stale-${index}`, { author: "Preview" }),
+		);
+		const kept = compactNativeAnnotationCopies(copies);
+
+		expect(kept).toHaveLength(1);
+		expect(kept[0]?.annotation.id).toBe("stale-0");
+		expect(copies).toHaveLength(40);
+	});
+
+	it("never drops Agentero's own annotations, even at the same geometry", () => {
+		const own = Array.from({ length: 3 }, (_, index) =>
+			highlight(`own-${index}`, {
+				custom: { app: "agentero", quote: "same line" },
+			}),
+		);
+		// Zotero / alphaXiv / CLI imports carry the app marker too, and the PDF
+		// has no native counterpart for them.
+		const imported = highlight("zotero-HLKEY", {
+			custom: { app: "agentero", quote: "imported" },
+		});
+		expect(compactNativeAnnotationCopies([...own, imported])).toEqual([
+			...own,
+			imported,
+		]);
+	});
+
+	it("keeps native copies apart when their geometry differs", () => {
+		const items = [
+			highlight("native-a", { author: "Preview" }),
+			highlight("native-b", {
+				author: "Preview",
+				rect: { origin: { x: 11, y: 20 }, size: { width: 30, height: 10 } },
+			}),
+			highlight("native-c", {
+				author: "Preview",
+				pageIndex: 1,
+			}),
+		];
+		expect(compactNativeAnnotationCopies(items)).toEqual(items);
+	});
+
+	it("carries a later copy's note onto the kept entry", () => {
+		// The note was written in an earlier session onto what was then the
+		// current id; that copy now sorts after an empty one.
+		const items = [
+			highlight("empty-first", { author: "Preview" }),
+			highlight("noted-later", {
+				author: "Preview",
+				contents: "note from an earlier session",
+			}),
+		];
+
+		const kept = compactNativeAnnotationCopies(items);
+
+		expect(kept).toHaveLength(1);
+		expect(kept[0]?.annotation.id).toBe("empty-first");
+		expect(kept[0]?.annotation.contents).toBe("note from an earlier session");
+	});
+
+	it("carries a later copy's recolour onto the kept entry", () => {
+		const items = [
+			highlight("default-first", { author: "Preview" }),
+			highlight("recoloured-later", {
+				author: "Preview",
+				strokeColor: "#ef4444",
+				color: "#ef4444",
+				custom: { paletteKey: "red", quote: "" },
+			}),
+		];
+
+		const kept = compactNativeAnnotationCopies(items);
+
+		expect(kept).toHaveLength(1);
+		expect(kept[0]?.annotation.id).toBe("default-first");
+		expect(kept[0]?.annotation).toMatchObject({
+			strokeColor: "#ef4444",
+			color: "#ef4444",
+		});
+		expect(kept[0]?.annotation.custom).toMatchObject({ paletteKey: "red" });
+	});
+
+	it("lets the later copy's quote replace an empty earlier one", () => {
+		const items = [
+			highlight("first", {
+				author: "Preview",
+				custom: { paletteKey: "yellow", quote: "" },
+			}),
+			highlight("second", {
+				author: "Preview",
+				custom: { paletteKey: "yellow", quote: "the quoted text" },
+			}),
+		];
+
+		const kept = compactNativeAnnotationCopies(items);
+
+		expect(kept[0]?.annotation.custom).toMatchObject({
+			paletteKey: "yellow",
+			quote: "the quoted text",
+		});
+	});
+
+	it("keeps paint and palette consistent when both copies carry a recolour", () => {
+		const items = [
+			highlight("red-first", {
+				author: "Preview",
+				strokeColor: "#ef4444",
+				color: "#ef4444",
+				custom: { paletteKey: "red", quote: "" },
+			}),
+			highlight("blue-later", {
+				author: "Preview",
+				strokeColor: "#7dd3fc",
+				color: "#7dd3fc",
+				custom: { paletteKey: "blue", quote: "" },
+			}),
+		];
+
+		const kept = compactNativeAnnotationCopies(items);
+
+		// The picker reads `paletteKey` and the renderer reads `strokeColor`;
+		// they must come from the same copy or the two disagree on screen.
+		expect(kept[0]?.annotation).toMatchObject({
+			strokeColor: "#7dd3fc",
+			color: "#7dd3fc",
+			custom: { paletteKey: "blue" },
+		});
+	});
+
+	it("keeps same-geometry entries that belong to different PDFs", () => {
+		const main = highlight("main-copy", {
+			author: "Preview",
+			custom: { sourcePdfKey: "main" },
+		});
+		const supplement = highlight("supp-copy", {
+			author: "Preview",
+			custom: { sourcePdfKey: "attachments/supp.pdf" },
+		});
+
+		expect(compactNativeAnnotationCopies([main, supplement])).toEqual([
+			main,
+			supplement,
+		]);
+	});
+
+	it("leaves links and transfer contexts alone", () => {
+		const items = [
+			link("native-link"),
+			link("native-link-copy"),
+			{
+				...highlight("with-context"),
+				ctx: {
+					data: new Uint8Array([1]).buffer,
+					mimeType: "image/png" as const,
+				},
+			},
+		];
+		expect(compactNativeAnnotationCopies(items)).toEqual(items);
+	});
+});
+
 describe("annotation transfer dates", () => {
 	const savedAt = "2026-10-09T02:49:36.400Z";
 
@@ -347,5 +639,121 @@ describe("annotation source PDF scoping", () => {
 		});
 		expect(stamped[1]).toBe(keyed);
 		expect(legacy.annotation.custom).toBeUndefined();
+	});
+});
+
+describe("native notes and free text", () => {
+	it("folds copied notes and drops widgets, keeping links and owned highlights", () => {
+		const keptLink = link("native-link");
+		const own = highlight("own", { custom: { app: "agentero", quote: "q" } });
+		const items = [
+			foreignNote("free-text"),
+			foreignNote("free-text-copy"),
+			foreignNote("sticky", PdfAnnotationSubtype.TEXT),
+			foreignNote("widget", PdfAnnotationSubtype.WIDGET),
+			keptLink,
+			own,
+		];
+		const compacted = compactNativeAnnotationCopies(items);
+		expect(compacted.map((item) => item.annotation.id)).toEqual([
+			"free-text",
+			"sticky",
+			"native-link",
+			"own",
+		]);
+	});
+
+	it("does not import a free-text copy onto a native box with a new id", () => {
+		const live = foreignNote("pdfium-fresh").annotation;
+		const plan = planAnnotationItemImport(
+			[foreignNote("stale-id"), highlight("own-highlight")],
+			[live],
+		);
+		expect(plan.imports.map((item) => item.annotation.id)).toEqual([
+			"own-highlight",
+		]);
+		expect(plan.annotationOverrides).toEqual([]);
+	});
+
+	it("records an edit only after the annotation is adopted or created here", () => {
+		const highlightObject = highlight("native").annotation;
+		const freeText = foreignNote("free-text").annotation;
+		expect(
+			shouldRecordAnnotationEvent(highlightObject, false, "update", {
+				contents: "note",
+			}),
+		).toBe(false);
+		expect(
+			shouldRecordAnnotationEvent(freeText, true, "update", { contents: "x" }),
+		).toBe(true);
+		expect(
+			shouldRecordAnnotationEvent(
+				highlight("own", { custom: { app: "agentero" } }).annotation,
+				false,
+				"create",
+				undefined,
+			),
+		).toBe(true);
+	});
+
+	it("adopts PDF annotations once and rebinds a fresh id without duplicating", () => {
+		const liveA = highlight("id-a", { author: "Preview" }).annotation;
+		const first = applyNativeAdoption([], [liveA], "main");
+		expect(first.changed).toBe(true);
+		expect(first.items).toHaveLength(1);
+		expect(first.items[0]?.annotation.custom).toMatchObject({
+			app: "agentero",
+			origin: "pdf",
+		});
+
+		const edited = {
+			...first.items[0],
+			annotation: { ...first.items[0]?.annotation, contents: "note" },
+		} as (typeof first.items)[number];
+		const liveB = highlight("id-b", { author: "Preview" }).annotation;
+		const second = applyNativeAdoption([edited], [liveB], "main");
+		expect(second.items).toHaveLength(1);
+		expect(second.items[0]?.annotation.id).toBe("id-b");
+		expect(second.items[0]?.annotation.contents).toBe("note");
+		expect(second.hidden).toEqual([]);
+
+		const plan = planAnnotationItemImport(second.items, [liveB], "main");
+		expect(plan.imports).toEqual([]);
+		expect(plan.annotationOverrides).toHaveLength(1);
+		expect(plan.annotationOverrides[0]?.id).toBe("id-b");
+		expect(plan.annotationOverrides[0]?.patch.contents).toBe("note");
+	});
+
+	it("keeps a deleted PDF annotation hidden on the next open", () => {
+		const adopted = applyNativeAdoption(
+			[],
+			[highlight("id-a", { author: "Preview" }).annotation],
+			"main",
+		).items[0];
+		if (!adopted) throw new Error("missing adoption");
+		const tombstone = adoptionTombstone(adopted.annotation, "main");
+		if (!tombstone) throw new Error("missing tombstone");
+		const next = applyNativeAdoption(
+			[tombstone],
+			[highlight("id-c", { author: "Preview" }).annotation],
+			"main",
+		);
+		expect(next.items).toHaveLength(1);
+		expect(next.items[0]?.annotation.custom).toMatchObject({ deleted: true });
+		expect(next.hidden).toEqual([{ pageIndex: 0, id: "id-c" }]);
+	});
+
+	it("adopts a free-text box and leaves links and widgets alone", () => {
+		const plan = applyNativeAdoption(
+			[],
+			[
+				foreignNote("box").annotation,
+				foreignNote("widget", PdfAnnotationSubtype.WIDGET).annotation,
+				link("native-link").annotation,
+			],
+			"main",
+		);
+		expect(plan.items.map((item) => item.annotation.id)).toEqual(["box"]);
+		expect(plan.items[0]?.annotation.custom).toMatchObject({ origin: "pdf" });
 	});
 });
