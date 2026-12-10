@@ -1,7 +1,8 @@
 //! The ACP connection time-budget landscape, in one place.
 //!
 //! One RPC request: [`ACP_TIMEOUT`]. Agent bring-up: [`ACP_INITIALIZE_TIMEOUT`],
-//! then [`ACP_NEW_SESSION_TIMEOUT`] for `session/new`, cold or warm.
+//! then [`ACP_NEW_SESSION_TIMEOUT`] for `session/new` and
+//! [`ACP_RESUME_SESSION_TIMEOUT`] for `session/resume`, cold or warm.
 //! Transcript replay: [`ACP_LOAD_SESSION_TIMEOUT`]. A whole warm setup, spawn
 //! to publishable slot: [`WARM_SETUP_TIMEOUT`]. Warm pool: [`POOL_TAKE_WAIT`]
 //! to borrow an in-flight setup, [`POOL_IDLE_TTL`] before an idle slot is torn
@@ -32,6 +33,12 @@ pub(crate) const ACP_INITIALIZE_TIMEOUT: Duration = Duration::from_secs(30);
 /// session (#1378), so cold turns wait just as long: failing a healthy agent at
 /// 15s costs more than the slower error on a hung one.
 pub(crate) const ACP_NEW_SESSION_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// `session/resume` can cost as much as `session/new`: it rebuilds the agent
+/// around an existing session, so a heavy agent needs the same allowance to
+/// reopen one as to open one (#1378). Transcript replay (`session/load`)
+/// keeps its own, larger budget.
+pub(crate) const ACP_RESUME_SESSION_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// Loading can bootstrap an agent runtime and replay the entire transcript.
 /// Keep this separate from interactive RPCs and cancellable by the caller.

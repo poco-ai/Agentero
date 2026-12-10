@@ -6,7 +6,8 @@ use crate::features::agent::models::{AgentDescriptor, AgentResultPayload};
 use crate::features::agent::registry::templates::agent_policy;
 
 use crate::features::agent::budget::{
-    ACP_INITIALIZE_TIMEOUT, ACP_LOAD_SESSION_TIMEOUT, ACP_NEW_SESSION_TIMEOUT, ACP_TIMEOUT,
+    ACP_INITIALIZE_TIMEOUT, ACP_LOAD_SESSION_TIMEOUT, ACP_NEW_SESSION_TIMEOUT,
+    ACP_RESUME_SESSION_TIMEOUT, ACP_TIMEOUT,
 };
 use crate::features::agent::env::{effective_local_agent_env, resolve_command_in_agent_env};
 use agent_client_protocol::schema::ProtocolVersion;
@@ -319,6 +320,16 @@ where
     E: std::fmt::Display,
 {
     timed_acp_request_with(ACP_NEW_SESSION_TIMEOUT, "new_session", request).await
+}
+
+/// `session/resume` variant of [`timed_acp_request`]; see [`ACP_RESUME_SESSION_TIMEOUT`].
+pub(crate) async fn timed_acp_resume_session<T, E>(
+    request: impl std::future::Future<Output = Result<T, E>>,
+) -> Result<T, agent_client_protocol::Error>
+where
+    E: std::fmt::Display,
+{
+    timed_acp_request_with(ACP_RESUME_SESSION_TIMEOUT, "session/resume", request).await
 }
 
 pub(crate) async fn timed_acp_request<T, E>(

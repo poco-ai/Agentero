@@ -3,7 +3,7 @@
 use crate::core::error::AppError;
 use crate::features::agent::acp::client::{
     acp_err, acp_terminals, agent_spawn_cwd, cancelled_payload, client_initialize_request,
-    timed_acp_initialize, timed_acp_load_session, timed_acp_new_session, timed_acp_request,
+    timed_acp_initialize, timed_acp_load_session, timed_acp_new_session, timed_acp_resume_session,
     to_acp_agent, wait_for_cancellation,
 };
 use crate::features::agent::acp::interaction::PermissionPolicy;
@@ -1049,8 +1049,7 @@ impl RunOnceContext {
     ) -> Result<TurnPhase<ConnectedSession>, agent_client_protocol::Error> {
         if can_resume {
             let resp = tokio::select! {
-                result = timed_acp_request(
-                    "session/resume",
+                result = timed_acp_resume_session(
                     connection
                         .send_request(
                             ResumeSessionRequest::new(SessionId::new(rid), cwd.to_path_buf())
