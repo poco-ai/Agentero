@@ -134,6 +134,8 @@ export const commands = {
 	agentRebindEventWindow: (sourceLabel: string, targetLabel: string, sessionIds: string[]) => __TAURI_INVOKE<ApiResult<boolean>>("agent_rebind_event_window", { sourceLabel, targetLabel, sessionIds }),
 	/**  Request cooperative cancellation for a currently streaming ACP session. */
 	agentCancelRun: (sessionId: string) => __TAURI_INVOKE<ApiResult<boolean>>("agent_cancel_run", { sessionId }),
+	/**  Send a mid-turn ACP `_session/steering` message to a currently running session. */
+	agentSteerRun: (sessionId: string, prompt: string) => typedError<ApiResult<AgentSteerOutcome>, string>(__TAURI_INVOKE("agent_steer_run", { sessionId, prompt })),
 	jobParseRefsEnqueue: (args: JobEnqueueArgs) => typedError<ApiResult<JobSnapshot>, string>(__TAURI_INVOKE("job_parse_refs_enqueue", { args })),
 	jobParseBodyEnqueue: (args: JobParseBodyEnqueueArgs) => typedError<ApiResult<JobSnapshot>, string>(__TAURI_INVOKE("job_parse_body_enqueue", { args })),
 	jobLayoutAnalyzeEnqueue: (args: JobLayoutAnalyzeEnqueueArgs) => typedError<ApiResult<JobSnapshot>, string>(__TAURI_INVOKE("job_layout_analyze_enqueue", { args })),
@@ -1389,6 +1391,8 @@ export type AgentDescriptor = AgentDescriptor_Serialize | AgentDescriptor_Deseri
 export type AgentDescriptor_Deserialize = {
 	/**  Custom ACP harness can invoke local shell commands. */
 	supportsShell?: boolean,
+	/**  Agent advertised ACP `_meta.steering = { supported: true }` on initialize. */
+	supportsSteering?: boolean,
 	id: string,
 	name: string,
 	template: AgentTemplate,
@@ -1407,6 +1411,8 @@ export type AgentDescriptor_Deserialize = {
 export type AgentDescriptor_Serialize = {
 	/**  Custom ACP harness can invoke local shell commands. */
 	supportsShell: boolean,
+	/**  Agent advertised ACP `_meta.steering = { supported: true }` on initialize. */
+	supportsSteering: boolean,
 	id: string,
 	name: string,
 	template: AgentTemplate,
@@ -1694,6 +1700,7 @@ export type AgentStatusEvent_Deserialize = {
 	/**
 	 *  `starting` (spawn/connect) | `waiting-model` (prompt sent, no output
 	 *  yet) | `reconnecting` (upstream connection lost, agent retries) |
+	 *  `steering` (`ready` / `closed` mid-turn steering gate) |
 	 *  `notice-info`, `notice-warning`, `notice-error` (live ACP notices) or
 	 *  `codex-instruction-budget` (legacy Codex text fallback; the UI shows a
 	 *  dismissible notice and does not treat it as a loading phase).
@@ -1712,6 +1719,7 @@ export type AgentStatusEvent_Serialize = {
 	/**
 	 *  `starting` (spawn/connect) | `waiting-model` (prompt sent, no output
 	 *  yet) | `reconnecting` (upstream connection lost, agent retries) |
+	 *  `steering` (`ready` / `closed` mid-turn steering gate) |
 	 *  `notice-info`, `notice-warning`, `notice-error` (live ACP notices) or
 	 *  `codex-instruction-budget` (legacy Codex text fallback; the UI shows a
 	 *  dismissible notice and does not treat it as a loading phase).
@@ -1726,6 +1734,9 @@ export type AgentStatusEvt = AgentStatusEvt_Serialize | AgentStatusEvt_Deseriali
 export type AgentStatusEvt_Deserialize = AgentStatusEvent_Deserialize;
 
 export type AgentStatusEvt_Serialize = AgentStatusEvent_Serialize;
+
+/**  Outcome of sending ACP `_session/steering` to a running turn. */
+export type AgentSteerOutcome = "injected" | "promptRequired" | "failed";
 
 export type AgentStreamEvent = {
 	sessionId: string,
@@ -6074,6 +6085,7 @@ export type ProbeResult = ProbeResult_Serialize | ProbeResult_Deserialize;
 export type ProbeResult_Deserialize = {
 	agentId: string,
 	available: boolean,
+	steeringSupported?: boolean,
 	agentName?: string | null,
 	protocolVersion?: string | null,
 	error?: string | null,
@@ -6083,6 +6095,7 @@ export type ProbeResult_Deserialize = {
 export type ProbeResult_Serialize = {
 	agentId: string,
 	available: boolean,
+	steeringSupported: boolean,
 	agentName?: string | null,
 	protocolVersion?: string | null,
 	error?: string | null,

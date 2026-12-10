@@ -85,6 +85,8 @@ pub(crate) struct PooledSlot {
     pub used: Arc<AtomicBool>,
     /// `initialize` advertised `sessionCapabilities.delete`.
     pub supports_delete: bool,
+    /// `initialize` advertised `_meta.steering = { supported: true }`.
+    pub supports_steering: bool,
     /// Cached setup results for `snapshot_warm_result`.
     pub models: Arc<Mutex<Option<AgentModelsEvent>>>,
     pub collaboration: Arc<Mutex<Option<AgentCollaborationEvent>>>,
@@ -679,6 +681,7 @@ mod slot_map_tests {
                     activity,
                     used: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
                     supports_delete: false,
+                    supports_steering: false,
                     models: Default::default(),
                     collaboration: Default::default(),
                     usage: Default::default(),

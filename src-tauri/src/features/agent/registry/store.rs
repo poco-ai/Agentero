@@ -174,6 +174,7 @@ impl AgentRegistry {
 
         let descriptor = AgentDescriptor {
             supports_shell: req.supports_shell,
+            supports_steering: preserve_probe && prev.as_ref().is_some_and(|p| p.supports_steering),
             id: id.clone(),
             name: req.name.trim().to_string(),
             template,
@@ -357,8 +358,28 @@ impl AgentRegistry {
             agent.available = true;
             agent.last_error = None;
         }
+        if result.available || result.protocol_version.is_some() {
+            agent.supports_steering = result.steering_supported;
+        }
         persist(&self.path, &guard)?;
         Ok(())
+    }
+
+    /// Update `supports_steering` when an active initialize response reports a change.
+    pub fn set_supports_steering(&self, id: &str, supported: bool) -> Result<bool, AppError> {
+        let mut guard = self
+            .inner
+            .lock()
+            .map_err(|_| AppError::message("agent registry lock poisoned"))?;
+        let Some(agent) = guard.agents.iter_mut().find(|a| a.id == id) else {
+            return Ok(false);
+        };
+        if agent.supports_steering == supported {
+            return Ok(false);
+        }
+        agent.supports_steering = supported;
+        persist(&self.path, &guard)?;
+        Ok(true)
     }
 
     pub fn scan_catalog(&self) -> Result<CatalogScanResponse, AppError> {
@@ -638,6 +659,7 @@ fn migrate_catalog_env_defaults(state: &mut AgentRegistryState) -> bool {
 fn builtin_agent_descriptor() -> AgentDescriptor {
     AgentDescriptor {
         supports_shell: false,
+        supports_steering: false,
         id: ZHIHU_AGENT_ID.to_string(),
         name: "知乎".to_string(),
         template: AgentTemplate::Zhihu,
@@ -1124,6 +1146,7 @@ mod tests {
         env.insert("CODEX_PATH".to_string(), "/usr/local/bin/codex".to_string());
         AgentDescriptor {
             supports_shell: false,
+            supports_steering: false,
             id: "catalog-codex-acp".to_string(),
             name: "Codex".to_string(),
             template: AgentTemplate::CodexAcp,
@@ -1159,6 +1182,7 @@ mod tests {
         let mut state = AgentRegistryState {
             agents: vec![AgentDescriptor {
                 supports_shell: false,
+                supports_steering: false,
                 id: "catalog-grok-build".to_string(),
                 name: "Grok Build".to_string(),
                 template: AgentTemplate::GrokBuild,
@@ -1195,6 +1219,7 @@ mod tests {
         let mut state = AgentRegistryState {
             agents: vec![AgentDescriptor {
                 supports_shell: false,
+                supports_steering: false,
                 id: "catalog-zcode".to_string(),
                 name: "ZCode".to_string(),
                 template: AgentTemplate::Zcode,
@@ -1319,6 +1344,7 @@ mod tests {
     fn apply_user_agent_sets_env_for_codex() {
         let mut agent = AgentDescriptor {
             supports_shell: false,
+            supports_steering: false,
             id: "c".into(),
             name: "Codex".into(),
             template: AgentTemplate::CodexAcp,
@@ -1352,6 +1378,7 @@ mod tests {
     fn proxy_injection_adds_loopback_no_proxy() {
         let mut agent = AgentDescriptor {
             supports_shell: false,
+            supports_steering: false,
             id: "oc".into(),
             name: "OpenCode".into(),
             template: AgentTemplate::Opencode,
@@ -1393,6 +1420,7 @@ mod tests {
     fn proxy_disabled_clears_injected_vars_but_keeps_user_no_proxy() {
         let mut agent = AgentDescriptor {
             supports_shell: false,
+            supports_steering: false,
             id: "oc2".into(),
             name: "OpenCode".into(),
             template: AgentTemplate::Opencode,
@@ -1494,6 +1522,7 @@ mod tests {
         fn desc(name: &str, template: AgentTemplate) -> AgentDescriptor {
             AgentDescriptor {
                 supports_shell: false,
+                supports_steering: false,
                 id: name.to_string(),
                 name: name.to_string(),
                 template,
@@ -1531,6 +1560,7 @@ mod tests {
     fn apply_user_agent_sets_anthropic_headers_for_claude() {
         let mut agent = AgentDescriptor {
             supports_shell: false,
+            supports_steering: false,
             id: "cc".into(),
             name: "Claude".into(),
             template: AgentTemplate::ClaudeAcp,
@@ -1556,5 +1586,102 @@ mod tests {
                 .map(String::as_str),
             Some("User-Agent: claude-code/1.0.0")
         );
+    }
+
+    #[test]
+    fn apply_probe_result_persists_steering_and_upsert_preserves_when_unchanged() {
+        use super::AgentRegistry;
+        use crate::features::agent::models::{ProbeResult, UpsertAgentRequest};
+        use std::sync::Mutex;
+
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("agents.json");
+        let registry = AgentRegistry {
+            inner: Mutex::new(AgentRegistryState::default()),
+            path: path.clone(),
+        };
+
+        let created = registry
+            .upsert(UpsertAgentRequest {
+                supports_shell: false,
+                id: Some("codex".into()),
+                name: "Codex".into(),
+                template: Some(AgentTemplate::CodexAcp),
+                command: "codex-acp".into(),
+                args: vec![],
+                env: HashMap::new(),
+                set_default: false,
+            })
+            .unwrap();
+        assert!(!created.supports_steering);
+
+        registry
+            .apply_probe_result(
+                "codex",
+                &ProbeResult {
+                    agent_id: "codex".into(),
+                    available: true,
+                    steering_supported: true,
+                    agent_name: Some("codex-acp".into()),
+                    protocol_version: Some("V1".into()),
+                    error: None,
+                    session_capabilities: None,
+                },
+            )
+            .unwrap();
+        assert!(registry.get("codex").unwrap().supports_steering);
+
+        // Unchanged command/args/env preserves supports_steering across upsert.
+        let preserved = registry
+            .upsert(UpsertAgentRequest {
+                supports_shell: false,
+                id: Some("codex".into()),
+                name: "Codex Renamed".into(),
+                template: Some(AgentTemplate::CodexAcp),
+                command: "codex-acp".into(),
+                args: vec![],
+                env: HashMap::new(),
+                set_default: false,
+            })
+            .unwrap();
+        assert!(preserved.supports_steering);
+
+        // Changing args drops stale probe capabilities.
+        let reset = registry
+            .upsert(UpsertAgentRequest {
+                supports_shell: false,
+                id: Some("codex".into()),
+                name: "Codex Renamed".into(),
+                template: Some(AgentTemplate::CodexAcp),
+                command: "codex-acp".into(),
+                args: vec!["--flag".into()],
+                env: HashMap::new(),
+                set_default: false,
+            })
+            .unwrap();
+        assert!(!reset.supports_steering);
+
+        // Downgraded initialize response clears supports_steering.
+        registry
+            .apply_probe_result(
+                "codex",
+                &ProbeResult {
+                    agent_id: "codex".into(),
+                    available: true,
+                    steering_supported: false,
+                    agent_name: Some("codex-acp".into()),
+                    protocol_version: Some("V1".into()),
+                    error: None,
+                    session_capabilities: None,
+                },
+            )
+            .unwrap();
+        assert!(!registry.get("codex").unwrap().supports_steering);
+
+        // Reloading from disk keeps the persisted value.
+        registry.set_supports_steering("codex", true).unwrap();
+        let disk: AgentRegistryState =
+            serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        assert!(disk.agents[0].supports_steering);
     }
 }

@@ -21,6 +21,7 @@ mod acp_live {
     ) -> AgentDescriptor {
         AgentDescriptor {
             supports_shell: false,
+            supports_steering: false,
             id: id.into(),
             name: name.into(),
             template,

@@ -7,20 +7,22 @@ use crate::features::agent::acp::client::{
     to_acp_agent, wait_for_cancellation,
 };
 use crate::features::agent::acp::interaction::PermissionPolicy;
+use crate::features::agent::acp::probe::steering_supported_from_meta;
 use crate::features::agent::acp::terminal::AcpTerminalManager;
 use crate::features::agent::acp::updates::{
     agent_cost_from_acp, emit_rich_session_update, emit_session_config_options,
     is_pi_startup_banner, models_from_config_options, should_drop_codex_instruction_warning,
     stream_from_update, ToolOutputAccumulator,
 };
+use crate::features::agent::budget::ACP_TIMEOUT;
 use crate::features::agent::context_turn::{
     insert_context_block, insert_resume_transcript, prepare_context,
 };
 use crate::features::agent::hosted_turn::{HostedTurn, TurnLease};
 use crate::features::agent::models::{
     is_builtin_template, AgentCost, AgentDescriptor, AgentFailedEvent, AgentResultPayload,
-    AgentStatusEvent, AgentStreamEvent, AgentStreamKind, AgentTemplate, AgentTurnTelemetry,
-    PromptImage,
+    AgentStatusEvent, AgentSteerOutcome, AgentStreamEvent, AgentStreamKind, AgentTemplate,
+    AgentTurnTelemetry, PromptImage,
 };
 use crate::features::agent::prompt::envelope::build_prompt;
 use crate::features::agent::prompt::skills::{
@@ -30,6 +32,7 @@ use crate::features::agent::registry::templates::{agent_policy, AgentPolicy};
 use crate::features::agent::runtime::events::AgentEventEmitter;
 use crate::features::agent::runtime::gates::{AskUserGate, ElicitationGate, PermissionGate};
 use crate::features::agent::runtime::stream::{StreamCoalescer, STREAM_COALESCE_WINDOW};
+use crate::features::agent::runtime::{AgentRunController, SteerRequest};
 use crate::features::agent::session::config::RunPreferences;
 use crate::features::agent::session::handlers::{
     agentero_turn_builder, clear_turn, install_turn, new_registry, ActiveTurn,
@@ -41,11 +44,14 @@ use agent_client_protocol::v1::schema::{
     PromptRequest, ResumeSessionRequest, SessionId, SessionNotification, SessionUpdate,
     TextContent,
 };
-use agent_client_protocol::{v1::ConnectionTo, Agent};
+use agent_client_protocol::{v1::ConnectionTo, Agent, UntypedMessage};
+use std::future::Future;
 use std::path::{Path, PathBuf};
+use std::pin::Pin;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use tokio::sync::watch;
+use tauri::Manager;
+use tokio::sync::{mpsc, watch};
 use uuid::Uuid;
 
 /// Input for one `run_once` turn. Collapses the previous 24 positional params.
@@ -78,6 +84,7 @@ pub struct RunOnceParams {
     pub response_language: Option<String>,
     pub personal_prompt: Option<String>,
     pub cancellation: watch::Receiver<bool>,
+    pub run_controller: Option<AgentRunController>,
     pub remote: Option<Arc<dyn crate::features::agent::remote_host::RemoteAgentLaunch>>,
     pub resume_session_id: Option<String>,
     /// Pool of warm connections consulted before the cold spawn chain.
@@ -124,6 +131,7 @@ struct ConnectedSession {
     /// Resolved provider resume id when continuing an earlier session
     /// (drives the history-replay buffer clear before the prompt).
     resume_id: Option<String>,
+    supports_steering: bool,
 }
 
 /// Outcome of a cancellable phase of the run turn.
@@ -351,6 +359,7 @@ pub(crate) struct RunOnceContext {
     vault_path: Option<String>,
     target: Option<String>,
     telemetry: Arc<Mutex<TurnTelemetryTracker>>,
+    run_controller: Option<AgentRunController>,
 }
 
 const MAX_PLAUSIBLE_TPS: f64 = 5000.0;
@@ -534,6 +543,7 @@ impl RunOnceContext {
             vault_path: params.vault_path.clone(),
             target: params.target.clone(),
             telemetry: Arc::new(Mutex::new(TurnTelemetryTracker::default())),
+            run_controller: params.run_controller.clone(),
         }
     }
 
@@ -910,23 +920,69 @@ impl RunOnceContext {
             "agent:status",
             AgentStatusEvent::waiting_model(self.session_id.as_str()),
         );
-        let prompt_response = tokio::select! {
-            response = connection
-                .send_request(PromptRequest::new(session_id.clone(), content_blocks.clone()))
-                .block_task() => response.map_err(|e| {
-                    let wrapped = format!("prompt: {e}");
-                    // Send failed before the agent saw the turn. Hand off so a
-                    // new process can session/load and deliver the same prompt.
-                    if prompt_was_not_delivered(&wrapped) {
-                        PromptPhaseError::pre_prompt(acp_err(wrapped))
-                    } else {
-                        PromptPhaseError::post_prompt(acp_err(wrapped))
+        let (mut steer_guard, mut steer_rx) = if session.supports_steering {
+            match self.run_controller.as_ref() {
+                Some(controller) => SteerPhaseGuard::bind(controller, &self.session_id, &self.app),
+                None => (None, None),
+            }
+        } else {
+            (None, None)
+        };
+        let prompt_fut = connection
+            .send_request(PromptRequest::new(
+                session_id.clone(),
+                content_blocks.clone(),
+            ))
+            .block_task();
+        tokio::pin!(prompt_fut);
+        let mut in_flight_steer: Option<Pin<Box<dyn Future<Output = ()> + Send + '_>>> = None;
+
+        let prompt_response = loop {
+            tokio::select! {
+                response = &mut prompt_fut => {
+                    drop(in_flight_steer.take());
+                    drop(steer_guard.take());
+                    drain_pending_steers(steer_rx.as_mut());
+                    break response.map_err(|e| {
+                        let wrapped = format!("prompt: {e}");
+                        // Send failed before the agent saw the turn. Hand off so a
+                        // new process can session/load and deliver the same prompt.
+                        if prompt_was_not_delivered(&wrapped) {
+                            PromptPhaseError::pre_prompt(acp_err(wrapped))
+                        } else {
+                            PromptPhaseError::post_prompt(acp_err(wrapped))
+                        }
+                    });
+                }
+                () = wait_for_cancellation(cancellation) => {
+                    drop(in_flight_steer.take());
+                    drop(steer_guard.take());
+                    drain_pending_steers(steer_rx.as_mut());
+                    let _ = connection
+                        .send_notification(CancelNotification::new(session_id.clone()));
+                    return Ok(self.cancel_completed(Some(session_id.to_string())));
+                }
+                () = async {
+                    if let Some(fut) = in_flight_steer.as_mut() {
+                        fut.await;
                     }
-                }),
-            () = wait_for_cancellation(cancellation) => {
-                let _ = connection
-                    .send_notification(CancelNotification::new(session_id.clone()));
-                return Ok(self.cancel_completed(Some(session_id.to_string())));
+                }, if in_flight_steer.is_some() => {
+                    in_flight_steer = None;
+                }
+                maybe_req = recv_steer_opt(&mut steer_rx), if in_flight_steer.is_none() && steer_rx.is_some() => {
+                    match maybe_req {
+                        Some(req) => {
+                            let sid = session_id.clone();
+                            in_flight_steer = Some(Box::pin(async move {
+                                let outcome = send_steering_request(connection, &sid, &req.prompt).await;
+                                let _ = req.reply.send(outcome);
+                            }));
+                        }
+                        None => {
+                            steer_rx = None;
+                        }
+                    }
+                }
             }
         }?;
 
@@ -979,6 +1035,19 @@ impl RunOnceContext {
             .resume
             .is_some();
         let can_load = init.agent_capabilities.load_session;
+        let supports_steering = steering_supported_from_meta(init.meta.as_ref());
+        if let Some(reg) = self
+            .app
+            .app_handle()
+            .try_state::<crate::features::agent::AgentRegistry>()
+        {
+            if reg
+                .set_supports_steering(&self.agent_id, supports_steering)
+                .unwrap_or(false)
+            {
+                crate::features::agent::service::emit_registry_changed(self.app.app_handle());
+            }
+        }
 
         let resume_id = if let Some(rid) = &resume_session_id {
             if can_resume || can_load {
@@ -1001,6 +1070,7 @@ impl RunOnceContext {
                     rid,
                     cwd,
                     can_resume,
+                    supports_steering,
                     mcp_servers.clone(),
                 )
                 .await?
@@ -1032,12 +1102,14 @@ impl RunOnceContext {
             acp_session_id,
             config_options,
             resume_id,
+            supports_steering,
         }))
     }
 
     /// Continue `rid` on an established connection: `session/resume` when
     /// advertised, else `session/load` (Grok-style agents). Shared by the
     /// cold connect phase and the pooled run path.
+    #[allow(clippy::too_many_arguments)]
     async fn open_resume_on(
         &self,
         connection: &ConnectionTo<Agent>,
@@ -1045,6 +1117,7 @@ impl RunOnceContext {
         rid: &str,
         cwd: &Path,
         can_resume: bool,
+        supports_steering: bool,
         mcp_servers: Vec<agent_client_protocol::v1::schema::McpServer>,
     ) -> Result<TurnPhase<ConnectedSession>, agent_client_protocol::Error> {
         if can_resume {
@@ -1065,6 +1138,7 @@ impl RunOnceContext {
                 acp_session_id: SessionId::new(rid),
                 config_options: resp.config_options.unwrap_or_default(),
                 resume_id: Some(rid.to_string()),
+                supports_steering,
             }))
         } else {
             // Called only when can_resume || can_load. Grok and similar:
@@ -1089,6 +1163,7 @@ impl RunOnceContext {
                 acp_session_id: SessionId::new(rid),
                 config_options: resp.config_options.unwrap_or_default(),
                 resume_id: Some(rid.to_string()),
+                supports_steering,
             }))
         }
     }
@@ -1142,6 +1217,117 @@ impl RunOnceContext {
             telemetry,
         };
         self.emit_completed(payload)
+    }
+}
+
+struct SteerPhaseGuard {
+    controller: AgentRunController,
+    session_id: String,
+    app: AgentEventEmitter,
+}
+
+impl SteerPhaseGuard {
+    fn bind(
+        controller: &AgentRunController,
+        session_id: &str,
+        app: &AgentEventEmitter,
+    ) -> (Option<Self>, Option<mpsc::Receiver<SteerRequest>>) {
+        match controller.bind_steering(session_id) {
+            Ok(rx) => {
+                let _ = app.emit("agent:status", AgentStatusEvent::steering(session_id, true));
+                (
+                    Some(Self {
+                        controller: controller.clone(),
+                        session_id: session_id.to_string(),
+                        app: app.clone(),
+                    }),
+                    Some(rx),
+                )
+            }
+            Err(error) => {
+                log::debug!(
+                    target: "agentero::agent",
+                    "steering bind skipped for session {session_id}: {error}"
+                );
+                (None, None)
+            }
+        }
+    }
+}
+
+impl Drop for SteerPhaseGuard {
+    fn drop(&mut self) {
+        self.controller.unbind_steering(&self.session_id);
+        let _ = self.app.emit(
+            "agent:status",
+            AgentStatusEvent::steering(&self.session_id, false),
+        );
+    }
+}
+
+async fn recv_steer_opt(rx: &mut Option<mpsc::Receiver<SteerRequest>>) -> Option<SteerRequest> {
+    match rx.as_mut() {
+        Some(receiver) => receiver.recv().await,
+        None => std::future::pending().await,
+    }
+}
+
+fn drain_pending_steers(rx: Option<&mut mpsc::Receiver<SteerRequest>>) {
+    let Some(receiver) = rx else {
+        return;
+    };
+    while let Ok(req) = receiver.try_recv() {
+        let _ = req.reply.send(AgentSteerOutcome::PromptRequired);
+    }
+}
+
+async fn send_steering_request(
+    connection: &ConnectionTo<Agent>,
+    session_id: &SessionId,
+    prompt: &str,
+) -> AgentSteerOutcome {
+    let message = match steering_message(session_id, prompt) {
+        Ok(msg) => msg,
+        Err(error) => {
+            log::warn!(
+                target: "agentero::agent",
+                "acp steering request encode failed: {error}"
+            );
+            return AgentSteerOutcome::Failed;
+        }
+    };
+    match tokio::time::timeout(ACP_TIMEOUT, connection.send_request(message).block_task()).await {
+        Ok(Ok(response)) => steering_outcome(&response),
+        Ok(Err(error)) => {
+            log::warn!(target: "agentero::agent", "acp steering failed: {error}");
+            AgentSteerOutcome::Failed
+        }
+        Err(_) => {
+            log::warn!(target: "agentero::agent", "acp steering timed out");
+            AgentSteerOutcome::Failed
+        }
+    }
+}
+
+fn steering_message(
+    session_id: &SessionId,
+    prompt: &str,
+) -> Result<UntypedMessage, agent_client_protocol::Error> {
+    UntypedMessage::new(
+        "_session/steering",
+        serde_json::json!({
+            "sessionId": session_id.to_string(),
+            "prompt": [{ "type": "text", "text": prompt }],
+            "_meta": { "steering": { "idleBehavior": "promptRequired" } },
+        }),
+    )
+}
+
+fn steering_outcome(response: &serde_json::Value) -> AgentSteerOutcome {
+    match response.get("outcome").and_then(serde_json::Value::as_str) {
+        Some("injected") => AgentSteerOutcome::Injected,
+        Some("promptRequired") => AgentSteerOutcome::PromptRequired,
+        _ => AgentSteerOutcome::Failed,
     }
 }
 
@@ -1227,6 +1413,7 @@ async fn run_on_pooled(
                     rid,
                     &prep.cwd,
                     slot.can_resume,
+                    slot.supports_steering,
                     prep.mcp_servers.clone(),
                 )
                 .await
@@ -1272,6 +1459,7 @@ async fn run_on_pooled(
             acp_session_id: slot.acp_session_id.clone(),
             config_options: slot.config_options.clone(),
             resume_id: None,
+            supports_steering: slot.supports_steering,
         },
     };
     let used_session_id = session.acp_session_id.clone();
@@ -1504,5 +1692,41 @@ mod cancelled_payload_tests {
             Some("provider-session")
         );
         assert_eq!(payload.content, "partial answer");
+    }
+
+    #[test]
+    fn maps_steering_outcomes_without_starting_an_unexpected_turn() {
+        use crate::features::agent::models::AgentSteerOutcome;
+
+        assert_eq!(
+            super::steering_outcome(&serde_json::json!({ "outcome": "injected" })),
+            AgentSteerOutcome::Injected
+        );
+        assert_eq!(
+            super::steering_outcome(&serde_json::json!({ "outcome": "promptRequired" })),
+            AgentSteerOutcome::PromptRequired
+        );
+        for outcome in ["startedNewTurn", "failed", "unknown"] {
+            assert_eq!(
+                super::steering_outcome(&serde_json::json!({ "outcome": outcome })),
+                AgentSteerOutcome::Failed
+            );
+        }
+    }
+
+    #[test]
+    fn steering_request_opts_into_host_owned_idle_fallback() {
+        let message = super::steering_message(
+            &agent_client_protocol::v1::schema::SessionId::new("session-1"),
+            "Adjust the plan",
+        )
+        .expect("steering message");
+        assert_eq!(message.method(), "_session/steering");
+        assert_eq!(message.params()["sessionId"], "session-1");
+        assert_eq!(
+            message.params()["_meta"]["steering"]["idleBehavior"],
+            "promptRequired"
+        );
+        assert_eq!(message.params()["prompt"][0]["text"], "Adjust the plan");
     }
 }

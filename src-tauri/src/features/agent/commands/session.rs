@@ -5,7 +5,9 @@
 //! `State` borrows are valid (same pattern as `agent_probe`).
 
 use crate::core::error::{map_err, ApiResult};
-use crate::features::agent::models::{RunOnceAccepted, RunOnceRequest, WarmRequest, WarmResult};
+use crate::features::agent::models::{
+    AgentSteerOutcome, RunOnceAccepted, RunOnceRequest, WarmRequest, WarmResult,
+};
 use crate::features::agent::remote_host::RemoteAgentHosts;
 use crate::features::agent::runtime::gates::AskUserGate;
 use crate::features::agent::service;
@@ -188,6 +190,20 @@ pub fn agent_cancel_run(
     match service::cancel_run(runs.inner(), &session_id) {
         Ok(cancelled) => ApiResult::ok(cancelled),
         Err(e) => map_err(e),
+    }
+}
+
+/// Send a mid-turn ACP `_session/steering` message to a currently running session.
+#[tauri::command]
+#[specta::specta]
+pub async fn agent_steer_run(
+    runs: State<'_, AgentRunController>,
+    session_id: String,
+    prompt: String,
+) -> Result<ApiResult<AgentSteerOutcome>, String> {
+    match service::steer_run(runs.inner(), &session_id, prompt).await {
+        Ok(outcome) => Ok(ApiResult::ok(outcome)),
+        Err(e) => Ok(map_err(e)),
     }
 }
 
