@@ -1,0 +1,92 @@
+src/lib/pdf/layout/headless-translate.ts
+  s_329d70cb377ff8::t_9fa76660692651 412,429,458
+src/components/viewer/pdf/chrome/pdf-reflow-retry-button.tsx
+  s_329d70cb377ff8::t_72887011168327 1-7,9-18,20
+  s_329d70cb377ff8::t_3f4d453b314857 8,19
+src/components/viewer/pdf/hooks/use-pdf-reflow.ts
+  s_329d70cb377ff8::t_72887011168327 47,57,101-112,122-128,130-133,135-137,153,203-206,210,212,214-217
+  s_329d70cb377ff8::t_f95732849133cb 15,129,134
+src/components/viewer/pdf/hooks/use-pdf-layout-cluster.ts
+  s_329d70cb377ff8::t_72887011168327 198,250
+src-tauri/src/features/paper/analyze/layout/download.rs
+  s_329d70cb377ff8::t_19841d28d0adf9 1-22,25,31,36-46,51-53,57-59,63-64,69-70,72-73
+  s_329d70cb377ff8::t_fac67fcff3af77 23-24,26-30,32-35,47-50,54-56,60-62,65-68
+  s_329d70cb377ff8::t_493f293369632f 71
+src/lib/pdf/reflow/fonts.ts
+  s_329d70cb377ff8::t_9fa76660692651 1-2,7,9-14,16-18,20-31,33,35-40,42,44-46,48-51,54,56-57,59,73-82
+  s_329d70cb377ff8::t_1e3ba6e6bf639c 3,5,15,32,34,41,43,47,55
+src/components/viewer/pdf/pdf-viewer.tsx
+  s_329d70cb377ff8::t_72887011168327 1508,3016
+src/lib/pdf/reflow/build-cache.ts
+  s_329d70cb377ff8::t_84eadeb4703728 146
+  s_329d70cb377ff8::t_9fa76660692651 71,76,81,138,263,268,288-289,302,308,312,324
+src-tauri/src/features/paper/analyze/layout/reflow_fonts.rs
+  s_329d70cb377ff8::t_84eadeb4703728 252-253
+  s_329d70cb377ff8::t_fac67fcff3af77 1-41,43-173,177-206,212-251
+  s_329d70cb377ff8::t_af4be7085597ee 42,174-176,207-211
+crates/agentero-core/src/fs/mod.rs
+  s_329d70cb377ff8::t_fac67fcff3af77 23,25
+  s_329d70cb377ff8::t_afcda089d7dc82 24
+src-tauri/src/app/handlers.rs
+  s_329d70cb377ff8::t_19841d28d0adf9 24
+docs/content/docs/usage/translate/full-text.mdx
+  s_329d70cb377ff8::t_72887011168327 24-25
+src/components/viewer/pdf/chrome/pdf-translate-progress.tsx
+  s_329d70cb377ff8::t_72887011168327 12,48,72
+  s_329d70cb377ff8::t_1cc429f96a56ef 9,95-97
+src/components/viewer/pdf/hooks/use-pdf-layout-translate.ts
+  s_329d70cb377ff8::t_72887011168327 152,546,2122
+src/components/viewer/pdf/pdf-translation-viewer-inner.tsx
+  s_329d70cb377ff8::t_72887011168327 202,661
+src/i18n/locales/en/viewer.json
+  s_329d70cb377ff8::t_72887011168327 84-89
+test/pdf-reflow-preview.test.ts
+  s_329d70cb377ff8::t_9fa76660692651 24,26
+  s_329d70cb377ff8::t_82a19c07ac7874 25
+src/lib/pdf/reflow/types.ts
+  s_329d70cb377ff8::t_84eadeb4703728 1-2,79
+src/i18n/locales/zh-CN/viewer.json
+  s_329d70cb377ff8::t_72887011168327 84-89
+src-tauri/src/features/paper/analyze/layout/mod.rs
+  s_329d70cb377ff8::t_19841d28d0adf9 7,9
+test/pdf-reflow-build-cache.test.ts
+  s_329d70cb377ff8::t_9fa76660692651 80-81,83,210,216,220,229,275,282,304,311,315,335,341,356,360,377,387,390,409,415,433,455,458,461
+  s_329d70cb377ff8::t_84eadeb4703728 222
+  s_329d70cb377ff8::t_1edcc8e83efe38 82,221,223
+src-tauri/src/features/paper/analyze/layout/model_assets/mod.rs
+  s_329d70cb377ff8::t_fac67fcff3af77 5,190-191,205-214,216-218
+  s_329d70cb377ff8::t_19841d28d0adf9 204,219-220,232-233
+src/components/viewer/pdf/chrome/pdf-toolbar.tsx
+  s_329d70cb377ff8::t_72887011168327 26,72
+  s_329d70cb377ff8::t_f7fe5377947a29 21,151-153
+src/lib/pdf/reflow/preview.ts
+  s_329d70cb377ff8::t_84eadeb4703728 172-187
+  s_329d70cb377ff8::t_9fa76660692651 148,207,403,446-447,496,508,587,626,684,693,708,723,730,819,821-829
+  s_329d70cb377ff8::t_72887011168327 147,802,820
+  s_329d70cb377ff8::t_a17014dd67dd24 20-24,188
+crates/agentero-core/src/fs/store.rs
+  s_329d70cb377ff8::t_24ac704bdaca1e 65,68-69,77
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "358452d579fea97430c0767504358b90f391ba6c",
+  "prompts": {},
+  "sessions": {
+    "s_329d70cb377ff8": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25dc4-7433-7ce2-a58d-8cc173420e2c",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "Qiyuan Chen <chenqiyuan1012@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_19841d28d0adf9": 2,
+    "t_72887011168327": 2,
+    "t_84eadeb4703728": 2,
+    "t_9fa76660692651": 2,
+    "t_fac67fcff3af77": 2
+  }
+}
