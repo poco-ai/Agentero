@@ -51,6 +51,7 @@ pub enum JobKind {
     MetadataRefresh,
     LatexCompile,
     JevSmartHighlights,
+    CitationCheck,
 }
 
 impl JobKind {
@@ -77,6 +78,7 @@ impl JobKind {
             JobKind::MetadataRefresh => "metadataRefresh",
             JobKind::LatexCompile => "latexCompile",
             JobKind::JevSmartHighlights => "jevSmartHighlights",
+            JobKind::CitationCheck => "citationCheck",
         };
         // ParseRefs always runs with online lookup enabled; the segment is
         // kept for fingerprint compatibility with pre-refactor jobs.
@@ -543,6 +545,9 @@ fn kind_concurrency(inner: &JobCenterInner, kind: JobKind) -> usize {
         // paper at a time to avoid hammering the API and to keep progress
         // meaningful.
         JobKind::JevSmartHighlights => 1,
+        // One citation audit at a time: it walks the scholarly APIs reference
+        // by reference and its progress is per-reference.
+        JobKind::CitationCheck => 1,
         JobKind::PageCount | JobKind::WikiReindex => usize::MAX,
     }
 }
@@ -810,6 +815,18 @@ impl JobCenter {
         force: bool,
     ) -> JobSnapshot {
         self.enqueue_core(JobKind::ParseRefs, vault, path, lane, force, None, None)
+            .await
+    }
+
+    /// Enqueue a citation existence check (`agentero-citation-check.json`).
+    pub async fn enqueue_citation_check(
+        &self,
+        vault: impl Into<PathBuf>,
+        path: impl Into<String>,
+        lane: JobLane,
+        force: bool,
+    ) -> JobSnapshot {
+        self.enqueue_core(JobKind::CitationCheck, vault, path, lane, force, None, None)
             .await
     }
 

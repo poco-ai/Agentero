@@ -137,6 +137,12 @@ export const commands = {
 	/**  Send a mid-turn ACP `_session/steering` message to a currently running session. */
 	agentSteerRun: (sessionId: string, prompt: string) => typedError<ApiResult<AgentSteerOutcome>, string>(__TAURI_INVOKE("agent_steer_run", { sessionId, prompt })),
 	jobParseRefsEnqueue: (args: JobEnqueueArgs) => typedError<ApiResult<JobSnapshot>, string>(__TAURI_INVOKE("job_parse_refs_enqueue", { args })),
+	/**
+	 *  Enqueue a citation existence check: every parsed reference is resolved
+	 *  against Semantic Scholar / Crossref / OpenAlex and the verdicts persist
+	 *  to `source/agentero-citation-check.json`.
+	 */
+	jobCitationCheckEnqueue: (args: JobEnqueueArgs) => typedError<ApiResult<JobSnapshot>, string>(__TAURI_INVOKE("job_citation_check_enqueue", { args })),
 	jobParseBodyEnqueue: (args: JobParseBodyEnqueueArgs) => typedError<ApiResult<JobSnapshot>, string>(__TAURI_INVOKE("job_parse_body_enqueue", { args })),
 	jobLayoutAnalyzeEnqueue: (args: JobLayoutAnalyzeEnqueueArgs) => typedError<ApiResult<JobSnapshot>, string>(__TAURI_INVOKE("job_layout_analyze_enqueue", { args })),
 	/**  Request a document translation through the same queue used by imports. */
@@ -427,6 +433,17 @@ export const commands = {
 	paperRefsParse: (args: PaperRefsParseArgs) => typedError<ApiResult<CiteSidecar_Serialize>, string>(__TAURI_INVOKE("paper_refs_parse", { args })),
 	/**  Read the existing reference sidecar; `None` when it has not been parsed yet. */
 	paperRefsList: (args: PaperRefsListArgs) => __TAURI_INVOKE<ApiResult<CiteSidecar_Serialize | null>>("paper_refs_list", { args }),
+	/**
+	 *  Read the persisted citation-check sidecar; `null` when the check has not
+	 *  run for this paper yet.
+	 */
+	paperCitationCheckList: (args: PaperCitationCheckListArgs) => __TAURI_INVOKE<ApiResult<CitationCheckSidecar_Serialize | null>>("paper_citation_check_list", { args }),
+	/**
+	 *  Which other papers in the vault also cite one reference. Reads every
+	 *  reference sidecar (same matching rules as the reference panel's
+	 *  "In library" check), so it stays a lazy, per-expand lookup.
+	 */
+	citationCitedBy: (args: CitationCitedByArgs) => __TAURI_INVOKE<ApiResult<CitedByPaper[]>>("citation_cited_by", { args }),
 	/**  Scan the whole library for new papers that cite it but are not imported yet. */
 	libraryCitingScan: (args: LibraryCitingScanArgs) => typedError<ApiResult<CitingScanResult_Serialize>, string>(__TAURI_INVOKE("library_citing_scan", { args })),
 	/**
@@ -494,6 +511,14 @@ export const commands = {
 	 *  configured. The renderer never writes these system tags itself.
 	 */
 	paperSyncPublication: (args: PaperSyncPublicationArgs) => __TAURI_INVOKE<ApiResult<VenueSyncReport>>("paper_sync_publication", { args }),
+	/**
+	 *  Read-only EasyScholar metrics for one publication name — powers the
+	 *  citation hover card for references that are not in the library
+	 *  (in-library papers read their synced `#easyscholar:` tags instead).
+	 *  Nothing is written to the catalog; results are cached per venue for the
+	 *  session (misses included, with a shorter TTL).
+	 */
+	paperVenueRanks: (args: PaperVenueRanksArgs) => __TAURI_INVOKE<ApiResult<PaperVenueRanksResult>>("paper_venue_ranks", { args }),
 	/**
 	 *  Refresh citation counts for papers in the vault using Crossref, Semantic Scholar,
 	 *  and OpenAlex without overwriting other bibliographic fields or `meta_source`.
@@ -3193,6 +3218,82 @@ export type ChromeLayoutPatch = {
 
 export type Citation = Citation_Serialize | Citation_Deserialize;
 
+/**
+ *  Verdict for one reference: `verified` (matched, fields agree),
+ *  `minor` (matched, attributes drift), `major` (no match / conflicting
+ *  identity) or `error` (lookup failed, retryable).
+ */
+export type CitationCheckEntry = CitationCheckEntry_Serialize | CitationCheckEntry_Deserialize;
+
+/**
+ *  Verdict for one reference: `verified` (matched, fields agree),
+ *  `minor` (matched, attributes drift), `major` (no match / conflicting
+ *  identity) or `error` (lookup failed, retryable).
+ */
+export type CitationCheckEntry_Deserialize = {
+	/**  Matches `Citation.id` in the cite sidecar. */
+	citationId: string,
+	status: string,
+	issues?: CitationCheckIssue[],
+	matched?: MatchedRecord_Deserialize | null,
+};
+
+/**
+ *  Verdict for one reference: `verified` (matched, fields agree),
+ *  `minor` (matched, attributes drift), `major` (no match / conflicting
+ *  identity) or `error` (lookup failed, retryable).
+ */
+export type CitationCheckEntry_Serialize = {
+	/**  Matches `Citation.id` in the cite sidecar. */
+	citationId: string,
+	status: string,
+	issues?: CitationCheckIssue[],
+	matched?: MatchedRecord_Serialize | null,
+};
+
+/**
+ *  One finding on a reference: a machine field code (`title`, `year`,
+ *  `venue`, `authors`, `doi`, `not-found`, `error`) plus a human sentence.
+ */
+export type CitationCheckIssue = {
+	field: string,
+	message: string,
+};
+
+export type CitationCheckSidecar = CitationCheckSidecar_Serialize | CitationCheckSidecar_Deserialize;
+
+export type CitationCheckSidecar_Deserialize = {
+	schemaVersion: number,
+	generatedAt: string,
+	summary: CitationCheckSummary,
+	entries?: CitationCheckEntry_Deserialize[],
+};
+
+export type CitationCheckSidecar_Serialize = {
+	schemaVersion: number,
+	generatedAt: string,
+	summary: CitationCheckSummary,
+	entries?: CitationCheckEntry_Serialize[],
+};
+
+export type CitationCheckSummary = {
+	total: number,
+	verified: number,
+	minor: number,
+	major: number,
+	/**  References whose lookups failed (network / rate limit); retryable. */
+	failed: number,
+};
+
+export type CitationCitedByArgs = {
+	vaultPath: string,
+	/**  Paper currently being read: its own bibliography never counts. */
+	excludePath: string,
+	doi?: string | null,
+	arxivId?: string | null,
+	title?: string | null,
+};
+
 export type CitationMeta = CitationMeta_Serialize | CitationMeta_Deserialize;
 
 export type CitationMeta_Deserialize = {
@@ -3300,6 +3401,14 @@ export type CiteSource = {
 	generatedAt: string,
 	/**  Input fingerprint; unchanged inputs skip re-parse (and re-fetch). */
 	fingerprint: string,
+};
+
+/**  One library paper whose reference list cites the queried reference. */
+export type CitedByPaper = {
+	/**  Vault-relative paper folder path. */
+	path: string,
+	/**  Display title from the catalog. */
+	title: string,
 };
 
 export type CitingCandidate = CitingCandidate_Serialize | CitingCandidate_Deserialize;
@@ -4534,7 +4643,7 @@ export type JobImportEnqueueArgs = {
 	params?: Json | null,
 };
 
-export type JobKind = "parseRefs" | "parseBody" | "layoutAnalyze" | "layoutTranslate" | "downloadAssets" | "pageCount" | "wikiReindex" | "recognizeMetadata" | "import" | "connectorSync" | "modelDownload" | "citingScan" | "libraryIo" | "metadataRefresh" | "latexCompile" | "jevSmartHighlights";
+export type JobKind = "parseRefs" | "parseBody" | "layoutAnalyze" | "layoutTranslate" | "downloadAssets" | "pageCount" | "wikiReindex" | "recognizeMetadata" | "import" | "connectorSync" | "modelDownload" | "citingScan" | "libraryIo" | "metadataRefresh" | "latexCompile" | "jevSmartHighlights" | "citationCheck";
 
 export type JobLane = "focus" | "normal" | "idle";
 
@@ -5377,6 +5486,42 @@ export type MachineProbe_Serialize = {
 	error?: string | null,
 };
 
+/**
+ *  The authoritative record a reference matched, for "use the correct
+ *  reference" fixes and deep links.
+ */
+export type MatchedRecord = MatchedRecord_Serialize | MatchedRecord_Deserialize;
+
+/**
+ *  The authoritative record a reference matched, for "use the correct
+ *  reference" fixes and deep links.
+ */
+export type MatchedRecord_Deserialize = {
+	title: string,
+	authors?: string[],
+	year?: number | null,
+	venue?: string | null,
+	doi?: string | null,
+	arxivId?: string | null,
+	/**  `s2` | `crossref` | `openalex`. */
+	source: string,
+};
+
+/**
+ *  The authoritative record a reference matched, for "use the correct
+ *  reference" fixes and deep links.
+ */
+export type MatchedRecord_Serialize = {
+	title: string,
+	authors?: string[],
+	year?: number | null,
+	venue?: string | null,
+	doi?: string | null,
+	arxivId?: string | null,
+	/**  `s2` | `crossref` | `openalex`. */
+	source: string,
+};
+
 export type McpSetEnabledArgs = {
 	enabled: boolean,
 };
@@ -5613,6 +5758,11 @@ export type PaperAssetsStatus = {
 	pdf: boolean,
 	tex: boolean,
 	paperMd: boolean,
+};
+
+export type PaperCitationCheckListArgs = {
+	vaultPath: string,
+	path: string,
 };
 
 /**  Uniform result shape for every entry (camelCase matches the frontend). */
@@ -6176,6 +6326,22 @@ export type PaperUpdateMetaArgs = {
 	/**  Vault-relative paper folder path. */
 	path: string,
 	patch: PaperMetaPatch,
+};
+
+export type PaperVenueRanksArgs = {
+	/**  Publication name to look up (journal or conference). */
+	venue: string,
+};
+
+export type PaperVenueRanksResult = {
+	venue: string,
+	/**
+	 *  EasyScholar metric tag names (`#easyscholar:if=25.6`, …); the renderer
+	 *  formats them with the shared venue-info helpers.
+	 */
+	tags: string[],
+	/**  False when no EasyScholar key is configured (tags then stay empty). */
+	configured: boolean,
 };
 
 /**  Which generated parse artifacts a bulk clear/reparse command touches. */

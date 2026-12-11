@@ -213,6 +213,35 @@ pub async fn job_parse_refs_enqueue(
     .await)
 }
 
+/// Enqueue a citation existence check: every parsed reference is resolved
+/// against Semantic Scholar / Crossref / OpenAlex and the verdicts persist
+/// to `source/agentero-citation-check.json`.
+#[tauri::command]
+#[specta::specta]
+pub async fn job_citation_check_enqueue(
+    app: tauri::AppHandle,
+    center: State<'_, JobCenter>,
+    args: JobEnqueueArgs,
+) -> Result<ApiResult<JobSnapshot>, String> {
+    let (vault, path) = try_job_paper!(args);
+    let lane = parse_lane(args.lane);
+    if !agentero_core::features::paper::analyze::refs::is_paper_scope(&vault, &path) {
+        return Ok(ApiResult::ok(JobSnapshot::skipped(
+            JobKind::CitationCheck,
+            vault.to_string_lossy().to_string(),
+            Some(path),
+            lane,
+            "not a paper folder",
+        )));
+    }
+    Ok(start_enqueued(
+        &app,
+        &center,
+        center.enqueue_citation_check(&vault, &path, lane, args.force),
+    )
+    .await)
+}
+
 #[tauri::command]
 #[specta::specta]
 pub async fn job_parse_body_enqueue(

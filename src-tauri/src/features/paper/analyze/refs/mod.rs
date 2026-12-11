@@ -28,6 +28,7 @@ pub fn register_job_runners(center: &crate::features::jobs::JobCenter) {
     center.register_backfill_probe(JobKind::ParseRefs, |vault, path| {
         !vault.join(path).join("source").join(SIDECAR_FILE).is_file()
     });
+    center.register_runner(JobKind::CitationCheck, Arc::new(citation_check_runner));
 }
 
 /// Runner for [`crate::features::jobs::JobKind::ParseRefs`]: parse the cite
@@ -53,6 +54,82 @@ fn parse_refs_runner(
         match parse_paper_refs(&vault, &path, true, force).await {
             Ok(_) => RunOutcome::Succeeded,
             Err(e) => RunOutcome::Failed(Some(e.to_string())),
+        }
+    })
+}
+
+/// Runner for [`crate::features::jobs::JobKind::CitationCheck`]: audit every
+/// parsed reference against the scholarly databases, reporting per-reference
+/// progress. The result persists to `source/agentero-citation-check.json`;
+/// the renderer reads that sidecar (no payload handoff needed).
+#[cfg(feature = "desktop")]
+fn citation_check_runner(
+    center: crate::features::jobs::JobCenter,
+    app: tauri::AppHandle,
+    started: crate::features::jobs::StartedJob,
+) -> std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send>> {
+    use crate::features::jobs::RunOutcome;
+
+    center.run_job(app, started, |center, _app, started| async move {
+        let job_id = started.snapshot.id.clone();
+        let vault_path = started.vault_path;
+        let paper_path = started.paper_path;
+        let cancel_token = started.cancel_token;
+
+        let cancelled = {
+            let token = cancel_token.clone();
+            std::sync::Arc::new(move || token.is_cancelled())
+        };
+        let on_progress = {
+            let center = center.clone();
+            let job_id = job_id.clone();
+            std::sync::Arc::new(move |current: usize, total: usize| {
+                let progress = if total == 0 {
+                    100.0
+                } else {
+                    (current as f32 / total as f32) * 100.0
+                };
+                let center = center.clone();
+                let job_id = job_id.clone();
+                let phase = "checking".to_string();
+                tauri::async_runtime::spawn(async move {
+                    let _snapshot = center
+                        .job_report(&job_id, Some(progress), Some(phase), None, None)
+                        .await;
+                });
+            })
+        };
+
+        let run = check_citations(
+            &vault_path,
+            &paper_path,
+            CheckHooks {
+                cancelled: Some(cancelled),
+                progress: Some(on_progress),
+            },
+        )
+        .await;
+
+        match run {
+            Ok(sidecar) => {
+                log::info!(
+                    target: "agentero::paper",
+                    "op=citation_check status=ok path={paper_path} verified={} minor={} major={} failed={}",
+                    sidecar.summary.verified,
+                    sidecar.summary.minor,
+                    sidecar.summary.major,
+                    sidecar.summary.failed
+                );
+                RunOutcome::Succeeded
+            }
+            Err(e) => {
+                let message = e.to_string();
+                if message.contains("cancelled") {
+                    RunOutcome::Cancelled
+                } else {
+                    RunOutcome::Failed(Some(message))
+                }
+            }
         }
     })
 }
