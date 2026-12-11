@@ -169,26 +169,48 @@ pub(super) async fn export(host: &dyn OperationHost, vault: &Path, a: &Value) ->
     export_selection(
         vault,
         selected,
+        a["folder"].as_str().map(str::to_owned),
+        flag(a, "flat"),
         &strings(a, "tag"),
         a["format"].as_str().unwrap_or("bibtex"),
+        a["style"].as_str(),
         host.translator_url().as_deref(),
     )
     .await
 }
 
-/// Export already resolved records, or the full catalog when no papers were
-/// specified. The caller must check the Vault scope before resolving records.
+/// Export already resolved records, a folder scope, or the full catalog.
+/// Paper refs, folder and tags intersect; the folder scope applies
+/// recursively unless `flat`. The caller must check the Vault scope before
+/// resolving records. Returns the full export result (content + preflight
+/// report) as JSON for CLI `--json` and MCP.
+#[allow(clippy::too_many_arguments)]
 pub async fn export_selection(
     vault: &Path,
     selected: Option<Vec<PaperRecord>>,
+    folder: Option<String>,
+    flat: bool,
     tags: &[String],
     format: &str,
+    style: Option<&str>,
     translator_url: Option<&str>,
 ) -> Result<Value> {
-    let mut rows = match selected {
-        Some(rows) => rows,
-        None => papers::list_all(vault)?,
+    use crate::features::paper::export::{self, ExportSelection};
+    let selection = match (&selected, &folder) {
+        (Some(rows), _) => ExportSelection::Paths {
+            paths: rows.iter().map(|r| r.path.clone()).collect(),
+        },
+        (None, Some(folder)) => ExportSelection::Folder {
+            path: folder.clone(),
+            recursive: !flat,
+        },
+        (None, None) => ExportSelection::All,
     };
+    let mut rows = export::resolve_selection(vault, &selection)?;
+    if let (Some(_), Some(folder)) = (&selected, &folder) {
+        // Explicit paper refs and the folder scope intersect.
+        rows.retain(|r| export::path_in_folder_scope(&r.path, folder, !flat));
+    }
     let mut seen = HashSet::new();
     rows.retain(|row| {
         seen.insert(row.path.clone())
@@ -196,15 +218,10 @@ pub async fn export_selection(
                 .iter()
                 .all(|tag| row.tags.iter().any(|t| t.name.eq_ignore_ascii_case(tag)))
     });
-    let content = if rows.is_empty() {
-        String::new()
-    } else {
-        zotero::io::export_records(&rows, format, translator_url)
-            .await?
-            .content
-    };
-    Ok(json!({"format":format,"count":rows.len(),"content":content}))
+    let result = zotero::io::export_rows(&rows, &selection, format, style, translator_url).await?;
+    serde_json::to_value(result).map_err(|e| AppError::message(format!("export result: {e}")))
 }
+
 pub(super) async fn network(
     host: &dyn OperationHost,
     vault: &Path,
@@ -296,4 +313,77 @@ pub(super) async fn network(
     Ok(
         json!({"items":result.items.into_iter().map(|i|json!({"identifier":i.arxiv_id,"title":i.title,"authors":i.authors,"abstract":i.abstract_text,"url":i.url,"score":i.score})).collect::<Vec<_>>()}),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::features::paper::catalog::papers::PaperRecord;
+
+    /// End-to-end through the shared op pipeline (input validation,
+    /// execution, output-schema check) with the offline local formats —
+    /// this is the contract GUI / CLI / MCP share.
+    #[tokio::test]
+    async fn paper_export_op_folder_text_and_report_match_contract() {
+        let dir = tempfile::tempdir().unwrap();
+        let vault = dir.path();
+        std::fs::create_dir_all(vault.join("papers/nlp/one")).unwrap();
+        std::fs::create_dir_all(vault.join("papers/other/two")).unwrap();
+        let mut one = PaperRecord::local_pdf("one".into(), "Attention Is All You Need".into())
+            .at_path("papers/nlp/one");
+        one.authors = vec!["Ashish Vaswani".into()];
+        one.year = Some(2017);
+        papers::upsert_paper(vault, &one).unwrap();
+        let mut two =
+            PaperRecord::local_pdf("two".into(), "GPT".into()).at_path("papers/other/two");
+        two.authors = vec!["Alec Radford".into()];
+        two.year = Some(2019);
+        papers::upsert_paper(vault, &two).unwrap();
+
+        let out = run_local(
+            vault,
+            "paper_export",
+            serde_json::json!({ "folder": "papers/nlp", "format": "bibtex" }),
+            None,
+        )
+        .await
+        .unwrap();
+        assert_eq!(out["count"], 1);
+        assert!(out["content"]
+            .as_str()
+            .unwrap()
+            .contains("vaswani2017attention"));
+        assert_eq!(out["report"]["exportable"], 1);
+        assert!(out["filename"]
+            .as_str()
+            .unwrap()
+            .starts_with("papers-nlp-2"));
+
+        let out = run_local(
+            vault,
+            "paper_export",
+            serde_json::json!({
+                "folder": "papers/nlp",
+                "format": "text",
+                "style": "gbt7714"
+            }),
+            None,
+        )
+        .await
+        .unwrap();
+        assert!(out["content"].as_str().unwrap().contains("VASWANI A"));
+        assert_eq!(out["format"], "text");
+
+        // Unknown style is rejected by the input schema (enum) before the
+        // handler runs — the CLI's raw path covers the handler message.
+        let err = run_local(
+            vault,
+            "paper_export",
+            serde_json::json!({ "format": "text", "style": "ieee" }),
+            None,
+        )
+        .await
+        .unwrap_err();
+        assert!(err.to_string().contains("style"));
+    }
 }

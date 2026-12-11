@@ -499,8 +499,8 @@
 		"permission": "vault:read",
 		"stability": "stable",
 		"online": true,
-		"about": "将选中的题录导出为参考文献",
-		"example": "agentero paper export --tag survey --format bibtex > survey.bib",
+		"about": "将选中的题录导出为参考文献或引用文本",
+		"example": "agentero paper export --folder papers/nlp --format bibtex > nlp.bib",
 		"tool": "paper_export",
 		"result": "Export",
 		"args": [
@@ -517,11 +517,29 @@
 				"help_en": "Filter by a paper tag"
 			},
 			{
+				"name": "folder",
+				"help": "论文库文件夹范围，如 papers/nlp（默认含子文件夹）",
+				"help_en": "Vault-relative Library folder (e.g. papers/nlp; subfolders included by default)"
+			},
+			{
+				"name": "flat",
+				"kind": "bool",
+				"help": "仅文件夹直接子项，不含子文件夹",
+				"help_en": "Only direct children of --folder, no subfolders"
+			},
+			{
 				"name": "format",
 				"help": "参考文献格式",
 				"default": "bibtex",
-				"choices": ["bibtex", "biblatex", "ris"],
-				"help_en": "Bibliography format"
+				"choices": ["bibtex", "text", "biblatex", "ris"],
+				"help_en": "Bibliography format (text = pasteable citations, needs --style)"
+			},
+			{
+				"name": "style",
+				"help": "文本引用样式（--format text 时使用）",
+				"default": "apa",
+				"choices": ["apa", "gbt7714", "mla"],
+				"help_en": "Text citation style (with --format text)"
 			},
 			{
 				"name": "output",
@@ -533,9 +551,9 @@
 				"help_en": "Output file, or - for stdout"
 			}
 		],
-		"about_en": "Export selected catalog records to a bibliography",
-		"behavior": "不指定筛选导出全库；论文集合与标签筛选取交集，标签逐字匹配（忽略 ASCII 大小写）。默认写 stdout；已有目标文件报冲突。",
-		"returns": "Export · format, content, path, count"
+		"about_en": "Export selected catalog records to a bibliography or text citations",
+		"behavior": "不指定筛选导出全库；论文集合、文件夹与标签筛选取交集，标签逐字匹配（忽略 ASCII 大小写）。bibtex 与 text 本地生成（离线），其余格式走 translator（在线）；导出结果附核查报告（report）。默认写 stdout；已有目标文件报冲突。",
+		"returns": "Export · format, content, path, count, report"
 	},
 	{
 		"path": "paper update",

@@ -1224,7 +1224,7 @@
 		{
 			"name": "paper_export",
 			"title": "Export a bibliography",
-			"description": "Export catalog records as BibTeX, BibLaTeX or RIS through the configured citation translator. Without filters the whole catalog is exported; paper and tag filters intersect, and every tag must match. Returns the text; saving it with file_write requires a separate write grant.",
+			"description": "Export catalog records as BibTeX, BibLaTeX or RIS (through the citation translator) or as pasteable text citations in APA 7 / GB/T 7714-2015 / MLA 9 (style, generated offline). BibTeX is also generated locally. Without filters the whole catalog is exported; paper refs, folder scope and tags intersect, and every tag must match. The result carries a preflight report (skipped entries plus warnings: missing fields, citekey conflicts, duplicates). Returns the text; saving it with file_write requires a separate write grant.",
 			"inputSchema": {
 				"$comment": "Paper and tag patterns use the Unicode White_Space set recognized by Rust str::trim.",
 				"type": "object",
@@ -1249,10 +1249,26 @@
 						},
 						"minItems": 1
 					},
+					"folder": {
+						"type": "string",
+						"minLength": 1,
+						"description": "Vault-relative Library folder to export (e.g. papers/nlp); subfolders are included unless flat is true."
+					},
+					"flat": {
+						"type": "boolean",
+						"description": "Only direct children of folder, excluding subfolders.",
+						"default": false
+					},
 					"format": {
 						"type": "string",
-						"enum": ["bibtex", "biblatex", "ris"],
+						"enum": ["bibtex", "biblatex", "ris", "text"],
 						"default": "bibtex"
+					},
+					"style": {
+						"type": "string",
+						"enum": ["apa", "gbt7714", "mla"],
+						"default": "apa",
+						"description": "Text citation style, used when format is text."
 					},
 					"vault": {
 						"type": "string",
@@ -1273,9 +1289,76 @@
 					},
 					"count": {
 						"type": "integer"
+					},
+					"filename": {
+						"type": "string",
+						"description": "Suggested output file name."
+					},
+					"report": {
+						"type": "object",
+						"description": "Preflight findings for the exported selection.",
+						"properties": {
+							"exportable": {
+								"type": "integer"
+							},
+							"skipped": {
+								"type": "array",
+								"description": "Entries left out entirely: no title and no author.",
+								"items": {
+									"type": "object",
+									"properties": {
+										"path": {
+											"type": "string"
+										},
+										"title": {
+											"type": "string"
+										}
+									},
+									"required": ["path", "title"],
+									"additionalProperties": false
+								}
+							},
+							"warnings": {
+								"type": "array",
+								"description": "Per-entry findings; code is one of missing_fields, key_conflict, duplicate, unknown_type, cleaned_field.",
+								"items": {
+									"type": "object",
+									"properties": {
+										"path": {
+											"type": "string"
+										},
+										"title": {
+											"type": "string"
+										},
+										"code": {
+											"type": "string"
+										},
+										"message": {
+											"type": "string"
+										},
+										"fields": {
+											"type": "array",
+											"items": {
+												"type": "string"
+											}
+										},
+										"renamedKey": {
+											"type": "string"
+										},
+										"otherPath": {
+											"type": "string"
+										}
+									},
+									"required": ["path", "title", "code", "message"],
+									"additionalProperties": false
+								}
+							}
+						},
+						"required": ["exportable", "skipped", "warnings"],
+						"additionalProperties": false
 					}
 				},
-				"required": ["format", "content", "count"],
+				"required": ["format", "content", "count", "filename", "report"],
 				"additionalProperties": false
 			},
 			"annotations": {
