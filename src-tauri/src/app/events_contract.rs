@@ -121,6 +121,10 @@ pub struct WindowClosedEvent {
 pub struct VaultFileChangedEvent(pub crate::features::vault::watcher::FileChangedPayload);
 
 #[derive(specta::Type, tauri_specta::Event)]
+#[tauri_specta(event_name = "vault:review-changed")]
+pub struct VaultReviewChangedEvent(pub crate::features::vault::review::VaultReviewChangedPayload);
+
+#[derive(specta::Type, tauri_specta::Event)]
 #[tauri_specta(event_name = "settings:changed")]
 pub struct SettingsChangedEvent(pub crate::features::system::settings::AppSettings);
 
@@ -545,6 +549,7 @@ fn registered_event_names() -> BTreeSet<String> {
         VaultOpenErrorEvent::NAME,
         WindowClosedEvent::NAME,
         VaultFileChangedEvent::NAME,
+        VaultReviewChangedEvent::NAME,
         SettingsChangedEvent::NAME,
         LayoutChromeChangedEvent::NAME,
         SettingsSectionRequestedEvent::NAME,

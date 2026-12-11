@@ -39,6 +39,7 @@ pub(crate) fn export_typescript_bindings() {
             crate::app::events_contract::VaultOpenErrorEvent,
             crate::app::events_contract::WindowClosedEvent,
             crate::app::events_contract::VaultFileChangedEvent,
+            crate::app::events_contract::VaultReviewChangedEvent,
             crate::app::events_contract::SettingsChangedEvent,
             crate::app::events_contract::LayoutChromeChangedEvent,
             crate::app::events_contract::SettingsSectionRequestedEvent,
