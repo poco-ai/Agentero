@@ -11,6 +11,7 @@
 import { useVirtualizer } from "@tanstack/react-virtual";
 import {
 	Check,
+	Download,
 	FileUp,
 	FolderInput,
 	FolderPlus,
@@ -71,6 +72,7 @@ import {
 	type LibraryViewMode,
 	LibraryViewToolbar,
 } from "@/components/library/library-view-toolbar";
+import { PaperExportDialog } from "@/components/library/paper-export-dialog";
 import { Button } from "@/components/ui/button";
 import {
 	ContextMenuItem,
@@ -103,6 +105,7 @@ import {
 	filterPapersByScope,
 	libraryDropParentDir,
 	listTrash,
+	normalizeLibraryScope,
 	restoreTrashItem,
 } from "@/lib/paper/api";
 import { loadCustomProperties } from "@/lib/paper/custom-properties-store";
@@ -110,6 +113,8 @@ import type { EasyScholarRankId } from "@/lib/paper/easy-scholar-ranks";
 import { importLocalPdf, openMagicWand } from "@/lib/paper/import-actions";
 import {
 	copyLibraryPapersTo,
+	copyPaperCitation,
+	libraryExportSelection,
 	libraryImport,
 	refreshLibraryCitations,
 	refreshPaperMetadata,
@@ -1111,6 +1116,46 @@ export function PapersLibrary({
 	const [folderDraft, setFolderDraft] = useState<LibraryFolderDraft | null>(
 		null,
 	);
+	/** Export panel scope while open: folder right-click or selected rows. */
+	const [exportDraft, setExportDraft] = useState<"folder" | "selection" | null>(
+		null,
+	);
+	const inExportSubfolder = Boolean(
+		scopePath && normalizeLibraryScope(scopePath) !== "papers",
+	);
+	/** Selected paper paths at the moment the panel opens (scope snapshot). */
+	const [exportSelectedPaths, setExportSelectedPaths] = useState<string[]>([]);
+
+	const openExportPanel = useCallback(
+		(scope: "folder" | "selection") => {
+			if (!vaultPath) return;
+			if (scope === "selection") {
+				const paths = collectSelectedPapers()
+					.map((p) => p.path)
+					.filter((p): p is string => Boolean(p));
+				setExportSelectedPaths(paths);
+			} else {
+				setExportSelectedPaths([]);
+			}
+			setExportDraft(scope);
+		},
+		[collectSelectedPapers, vaultPath],
+	);
+
+	/** Locate a preflight issue: close the panel, select and scroll to the row. */
+	const locateExportIssue = useCallback(
+		(path: string) => {
+			setExportDraft(null);
+			const index = rows.findIndex((row) => row.paper.path === path);
+			const key = index >= 0 ? paperSelectionKey(rows[index].paper) : path;
+			prepareContext(key);
+			if (index >= 0 && !showCards) {
+				rowVirtualizer.scrollToIndex(index, { align: "start" });
+			}
+		},
+		[prepareContext, rowVirtualizer, rows, showCards],
+	);
+
 	const backgroundItems =
 		vaultPath && isTauri() ? (
 			<>
@@ -1126,6 +1171,18 @@ export function PapersLibrary({
 					<FolderPlus className="size-3.5" />
 					{t("fileTree.newFolder")}
 				</ContextMenuItem>
+				{inExportSubfolder ? (
+					<>
+						<ContextMenuSeparator />
+						<ContextMenuItem
+							disabled={Boolean(ioBusy)}
+							onSelect={() => openExportPanel("folder")}
+						>
+							<Download className="size-3.5" />
+							{t("papersLibrary.exportFolder")}
+						</ContextMenuItem>
+					</>
+				) : null}
 				{canEditMeta ? (
 					<>
 						<ContextMenuSeparator />
@@ -1416,6 +1473,11 @@ export function PapersLibrary({
 							broadcastAgentAttachContext(paths);
 							presentAgentComposer();
 						}}
+						onExportCitations={
+							vaultPath && isTauri() && canEditMeta
+								? () => openExportPanel("selection")
+								: undefined
+						}
 						onCopy={canEditMeta ? copySelectedPapers : undefined}
 						onMove={canMovePapers ? moveSelectedPapers : undefined}
 						onReanalyzeLayout={
@@ -1568,6 +1630,13 @@ export function PapersLibrary({
 				selectedKeys={selectedKeys}
 				onOpenPaper={openPaperFromRow}
 				onRefreshMetadata={handleRefreshPaperMetadata}
+				onCopyCitation={
+					vaultPath && isTauri()
+						? (paper, format) => {
+								void copyPaperCitation(paper, format);
+							}
+						: undefined
+				}
 				onReanalyzeLayout={
 					canEditMeta
 						? (papers) => {
@@ -1593,6 +1662,30 @@ export function PapersLibrary({
 				<LibraryFolderNameDialog
 					draft={folderDraft}
 					onClose={() => setFolderDraft(null)}
+				/>
+			) : null}
+			{active && exportDraft && vaultPath ? (
+				<PaperExportDialog
+					open={Boolean(exportDraft)}
+					onOpenChange={(next) => {
+						if (!next) {
+							setExportDraft(null);
+							setExportSelectedPaths([]);
+						}
+					}}
+					vaultPath={vaultPath}
+					folderPath={scopePath}
+					selectedPaths={exportSelectedPaths}
+					papers={papers}
+					onLocate={locateExportIssue}
+					onSave={({ selection, format, style }) => {
+						void libraryExportSelection({
+							vaultPath,
+							selection,
+							format,
+							style: style ?? undefined,
+						});
+					}}
 				/>
 			) : null}
 		</LibraryPdfDropSurface>

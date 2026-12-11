@@ -7,6 +7,7 @@ import {
 	Copy,
 	FolderInput,
 	MessageSquarePlus,
+	Quote,
 	ScanText,
 	Trash2,
 	XIcon,
@@ -18,6 +19,7 @@ import { SelectionPill } from "@/components/ui/selection-pill";
 export function LibrarySelectionBar({
 	count,
 	onAddToChat,
+	onExportCitations,
 	onCopy,
 	onMove,
 	onReanalyzeLayout,
@@ -26,6 +28,8 @@ export function LibrarySelectionBar({
 }: {
 	count: number;
 	onAddToChat: () => void;
+	/** Open the export panel scoped to the selected papers. */
+	onExportCitations?: () => void;
 	onCopy?: () => void;
 	onMove?: () => void;
 	onReanalyzeLayout?: () => void;
@@ -41,6 +45,16 @@ export function LibrarySelectionBar({
 			icon: <MessageSquarePlus className="size-3.5" />,
 			onSelect: onAddToChat,
 		},
+		...(onExportCitations
+			? [
+					{
+						id: "export-citations",
+						label: t("papersLibrary.exportCitations"),
+						icon: <Quote className="size-3.5" />,
+						onSelect: onExportCitations,
+					},
+				]
+			: []),
 		...(onCopy
 			? [
 					{
