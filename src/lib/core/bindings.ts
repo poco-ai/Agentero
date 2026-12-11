@@ -406,8 +406,18 @@ export const commands = {
 	 *  the `custom` paper-note mode. Never overwrites an existing template.
 	 */
 	notesTemplateSeed: (vaultPath: string) => __TAURI_INVOKE<ApiResult<NotesTemplateSeedResult>>("notes_template_seed", { vaultPath }),
-	/**  Export catalog papers via Translator `POST /export` (Zotero JSON array → BibTeX/RIS/…). */
-	paperExport: (args: PaperExportArgs) => __TAURI_INVOKE<ApiResult<PaperExportResult>>("paper_export", { args }),
+	/**
+	 *  Export catalog papers: BibTeX / text citations are generated locally,
+	 *  other formats go via Translator `POST /export`. Accepts a selection
+	 *  (folder / explicit papers / whole catalog).
+	 */
+	paperExport: (args: PaperExportArgs) => __TAURI_INVOKE<ApiResult<PaperExportResult_Serialize>>("paper_export", { args }),
+	/**
+	 *  Read-only export preview for the export panel: generate BibTeX or text
+	 *  citations locally (offline) with the preflight report. No files, no
+	 *  translator round-trip.
+	 */
+	paperExportPreview: (args: PaperExportPreviewArgs) => __TAURI_INVOKE<ApiResult<PaperExportPreviewResult_Serialize>>("paper_export_preview", { args }),
 	/**  Import BibTeX/RIS/… via Translator `POST /import`, write papers into vault + catalog. */
 	paperImport: (args: PaperImportArgs) => typedError<ApiResult<PaperImportResult>, string>(__TAURI_INVOKE("paper_import", { args })),
 	/**
@@ -4056,6 +4066,75 @@ export type ExportFontPayload = {
 	bytesBase64: string,
 };
 
+/**
+ *  One preflight finding. `fields` carries a per-code payload (missing field
+ *  names, cleaned field names, the unknown type, `doi`/`arxiv` for
+ *  duplicates); `message` is a stable English sentence for CLI/MCP output.
+ */
+export type ExportIssueItem = ExportIssueItem_Serialize | ExportIssueItem_Deserialize;
+
+/**
+ *  One preflight finding. `fields` carries a per-code payload (missing field
+ *  names, cleaned field names, the unknown type, `doi`/`arxiv` for
+ *  duplicates); `message` is a stable English sentence for CLI/MCP output.
+ */
+export type ExportIssueItem_Deserialize = {
+	/**  Vault-relative paper folder, for locating the row. */
+	path: string,
+	/**  Display title (may be empty). */
+	title: string,
+	/**  One of the `CODE_*` constants. */
+	code: string,
+	message: string,
+	fields?: string[],
+	/**  `key_conflict`: the renamed citekey actually written. */
+	renamedKey?: string | null,
+	/**  `duplicate`: path of the entry this one duplicates. */
+	otherPath?: string | null,
+};
+
+/**
+ *  One preflight finding. `fields` carries a per-code payload (missing field
+ *  names, cleaned field names, the unknown type, `doi`/`arxiv` for
+ *  duplicates); `message` is a stable English sentence for CLI/MCP output.
+ */
+export type ExportIssueItem_Serialize = {
+	/**  Vault-relative paper folder, for locating the row. */
+	path: string,
+	/**  Display title (may be empty). */
+	title: string,
+	/**  One of the `CODE_*` constants. */
+	code: string,
+	message: string,
+	fields?: string[],
+	/**  `key_conflict`: the renamed citekey actually written. */
+	renamedKey?: string | null,
+	/**  `duplicate`: path of the entry this one duplicates. */
+	otherPath?: string | null,
+};
+
+/**
+ *  Export scope shared by GUI / CLI / MCP.
+ * 
+ *  Wire shape: `{"kind": "all"}`, `{"kind": "folder", "path": "papers/nlp",
+ *  "recursive": true}` or `{"kind": "paths", "paths": [...]}`. Folder and
+ *  paper paths are vault-relative, case-insensitive, `/`-separated — the same
+ *  comparison the Library view uses (`filterPapersByScope`).
+ */
+export type ExportSelection = 
+/**
+ *  The whole catalog (one row per logical paper id, matching the Library
+ *  view).
+ */
+{ kind: "all" } | 
+/**
+ *  Papers under a vault-relative folder. `recursive` includes subfolders
+ *  (default, matches the Library view); `false` keeps direct children.
+ */
+{ kind: "folder"; path: string; recursive?: boolean } | 
+/**  Explicit vault-relative paper folder paths, in the given order. */
+{ kind: "paths"; paths: string[] };
+
 export type FeedItem = {
 	id: string,
 	subscriptionId: string,
@@ -5587,16 +5666,73 @@ export type PaperEnsureRowsResult = {
 
 export type PaperExportArgs = {
 	vaultPath: string,
-	/**  Translator export format (default `bibtex`). */
+	/**
+	 *  Export format: `bibtex` / `text` are local, the rest go to the
+	 *  translator (default `bibtex`).
+	 */
 	format?: string | null,
+	/**  Text citation style when `format` is `text`: `apa` | `gbt7714` | `mla`. */
+	style?: string | null,
+	/**  Export scope — whole catalog when omitted. */
+	selection?: ExportSelection | null,
 	translatorBaseUrl?: string | null,
 };
 
-export type PaperExportResult = {
+export type PaperExportPreviewArgs = {
+	vaultPath: string,
+	/**  Local format only: `bibtex` or `text` (+ `style`). */
+	format: string,
+	/**  Text citation style when `format` is `text`: `apa` | `gbt7714` | `mla`. */
+	style?: string | null,
+	selection: ExportSelection,
+};
+
+export type PaperExportPreviewResult = PaperExportPreviewResult_Serialize | PaperExportPreviewResult_Deserialize;
+
+export type PaperExportPreviewResult_Deserialize = {
+	format: string,
+	style: string | null,
+	/**  Entries that would be written (skipped entries excluded). */
+	count: number,
+	content: string,
+	filename: string,
+	report: PreflightReport_Deserialize,
+};
+
+export type PaperExportPreviewResult_Serialize = {
+	format: string,
+	style: string | null,
+	/**  Entries that would be written (skipped entries excluded). */
+	count: number,
+	content: string,
+	filename: string,
+	report: PreflightReport_Serialize,
+};
+
+export type PaperExportResult = PaperExportResult_Serialize | PaperExportResult_Deserialize;
+
+export type PaperExportResult_Deserialize = {
 	format: string,
 	content: string,
 	count: number,
 	filename: string,
+	/**
+	 *  Preflight findings: skipped entries (no title and no author) and
+	 *  per-entry warnings (missing fields, key conflicts, duplicates…).
+	 */
+	report: PreflightReport_Deserialize,
+};
+
+export type PaperExportResult_Serialize = {
+	format: string,
+	content: string,
+	count: number,
+	filename: string,
+	/**
+	 *  Preflight findings: skipped entries (no title and no author) and
+	 *  per-entry warnings (missing fields, key conflicts, duplicates…).
+	 */
+	report: PreflightReport_Serialize,
 };
 
 /**
@@ -6116,6 +6252,27 @@ export type PlazaScratchEntry = {
 
 export type PlazaScratchPrepareArgs = {
 	arxivIds: string[],
+};
+
+/**  Preflight summary attached to every export result. */
+export type PreflightReport = PreflightReport_Serialize | PreflightReport_Deserialize;
+
+/**  Preflight summary attached to every export result. */
+export type PreflightReport_Deserialize = {
+	/**  Entries written into the export. */
+	exportable: number,
+	/**  Entries left out (see [`SkippedPaper`]). */
+	skipped?: SkippedPaper[],
+	warnings?: ExportIssueItem_Deserialize[],
+};
+
+/**  Preflight summary attached to every export result. */
+export type PreflightReport_Serialize = {
+	/**  Entries written into the export. */
+	exportable: number,
+	/**  Entries left out (see [`SkippedPaper`]). */
+	skipped: SkippedPaper[],
+	warnings: ExportIssueItem_Serialize[],
 };
 
 export type PreparationReason = "downloadSource" | "parseBody" | "repairState";
@@ -6972,6 +7129,15 @@ export type SkippedImport = {
 	kind: string,
 	value: string,
 	reason: string,
+};
+
+/**
+ *  An entry skipped from the export entirely (no title **and** no author —
+ *  no citable handle). Listed so nothing disappears silently.
+ */
+export type SkippedPaper = {
+	path: string,
+	title: string,
 };
 
 /**

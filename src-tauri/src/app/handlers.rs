@@ -154,6 +154,7 @@ macro_rules! command_list {
             crate::features::paper::import::commands::paper_verify_openreview_pdf,
             crate::features::paper::import::commands::notes_template_seed,
             crate::features::paper::zotero::commands::paper_export,
+            crate::features::paper::zotero::commands::paper_export_preview,
             crate::features::paper::zotero::commands::paper_import,
             crate::features::paper::analyze::refs::commands::paper_refs_parse,
             crate::features::paper::analyze::refs::commands::paper_refs_list,
