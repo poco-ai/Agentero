@@ -24,4 +24,6 @@ agentero vault info --vault ./research-vault
 
 `paper import id` 按标识联网检索，`paper import bib` 通过联网服务转换引文。`paper import pdf` 默认联网识别；离线时用 `--no-recognize`，题录从文件名生成。`--analyze` 单独开启远程版面分析。
 
+`paper export` 把题录导成参考文献：`--folder papers/nlp` 按文件夹（默认含子文件夹，`--flat` 只取当前层），`--paper`/`--tag` 做交集筛选；`--format bibtex` 与 `--format text --style apa|gbt7714|mla` 本地离线生成，结果 JSON 里附核查报告（`report`），其余格式走联网转换。
+
 接下来：[用 MCP 连接外部工具](/usage/advanced/mcp/)。
