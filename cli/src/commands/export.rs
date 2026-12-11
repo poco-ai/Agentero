@@ -28,8 +28,13 @@ pub async fn run(
     let result = export_selection(
         vault,
         selected,
+        args.get("folder")
+            .and_then(Value::as_str)
+            .map(str::to_owned),
+        args.get("flat").and_then(Value::as_bool).unwrap_or(false),
         &strings(&args, "tag"),
         required(&args, "format")?,
+        args.get("style").and_then(Value::as_str),
         globals.translator_base_url().as_deref(),
     )
     .await?;
