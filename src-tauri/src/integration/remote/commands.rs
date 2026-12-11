@@ -250,9 +250,9 @@ pub async fn remote_browse(
     #[cfg(not(unix))]
     {
         let _ = args;
-        return Ok(map_err(AppError::message(
+        Ok(map_err(AppError::message(
             "Remote folders are not supported on Windows yet",
-        )));
+        )))
     }
     #[cfg(unix)]
     {
@@ -312,6 +312,9 @@ pub async fn remote_browse(
     }
 }
 
+// Maps a server-reported os/arch pair to the remote runtime's Rust target
+// triple; no caller is wired yet (kept for the remote runtime download path).
+#[allow(dead_code)]
 fn remote_triple(os: &str, arch: &str) -> Option<&'static str> {
     match (
         os.to_ascii_lowercase().as_str(),
@@ -338,9 +341,9 @@ pub async fn remote_install_cli(
     {
         let _ = app;
         let _ = args;
-        return Ok(map_err(AppError::message(
+        Ok(map_err(AppError::message(
             "Remote install is not supported on Windows yet",
-        )));
+        )))
     }
     #[cfg(unix)]
     {

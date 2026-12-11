@@ -4,6 +4,8 @@ use super::machines::{GpuInfo, MachineConfig, MachineKind, MachineProbe};
 use crate::error::AppError;
 use crate::time::now_rfc3339_millis;
 use serde::{Deserialize, Serialize};
+// Hashing is only needed on unix (ControlMaster socket paths).
+#[cfg(unix)]
 use sha2::{Digest, Sha256};
 use std::path::PathBuf;
 use std::process::Stdio;
