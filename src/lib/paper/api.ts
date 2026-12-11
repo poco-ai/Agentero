@@ -7,6 +7,7 @@ import { readTextFile, writeTextFile } from "@tauri-apps/plugin-fs";
 import i18n from "@/i18n";
 import {
 	commands,
+	type ExportSelection,
 	type PaperMetaPatch as PaperMetaPatchWire,
 	type PaperRecord_Serialize as PaperRecordWire,
 	type PaperTag as PaperTagWire,
@@ -551,7 +552,107 @@ export type PaperExportResult = {
 	content: string;
 	count: number;
 	filename: string;
+	report: {
+		exportable: number;
+		skipped: { path: string; title: string }[];
+		warnings: {
+			path: string;
+			title: string;
+			code: string;
+			message: string;
+			fields?: string[];
+			renamedKey?: string | null;
+			otherPath?: string | null;
+		}[];
+	};
 };
+
+export type PaperExportPreview = {
+	format: string;
+	style: string | null;
+	count: number;
+	content: string;
+	filename: string;
+	report: PaperExportResult["report"];
+};
+
+/**
+ * Read-only, offline export preview for the export panel: content plus the
+ * preflight report (missing fields, citekey conflicts, duplicates…).
+ * Never touches the translator or the filesystem.
+ */
+export async function previewPaperExport(opts: {
+	vaultPath: string;
+	/** `bibtex` or `text` (+ style). */
+	format: string;
+	style?: string;
+	selection: ExportSelection;
+}): Promise<PaperExportPreview> {
+	if (!isTauri()) {
+		throw new Error(i18n.t("sidebar:papersLibrary.desktopOnly"));
+	}
+	return callApi(
+		() =>
+			commands.paperExportPreview({
+				vaultPath: opts.vaultPath,
+				format: opts.format,
+				style: opts.style ?? null,
+				selection: opts.selection,
+			}),
+		{ fallback: i18n.t("sidebar:papersLibrary.exportFailed") },
+	);
+}
+
+/**
+ * Export a paper-library selection via Host: BibTeX and text citations are
+ * generated locally (offline), other formats go through the Translator
+ * `POST /export`. Returns the content + preflight report.
+ */
+export async function exportLibrary(opts: {
+	vaultPath: string;
+	/** Default bibtex */
+	format?: string;
+	/** Text citation style when format is `text`. */
+	style?: string;
+	/** Folder / explicit papers / whole catalog. Default: whole catalog. */
+	selection?: ExportSelection;
+}): Promise<PaperExportResult> {
+	if (!isTauri()) {
+		throw new Error(i18n.t("sidebar:papersLibrary.desktopOnly"));
+	}
+	return callApi(
+		() =>
+			commands.paperExport({
+				vaultPath: opts.vaultPath,
+				format: opts.format ?? "bibtex",
+				style: opts.style ?? null,
+				selection: opts.selection ?? null,
+				translatorBaseUrl: DEFAULT_TRANSLATOR_BASE_URL,
+			}),
+		{ fallback: i18n.t("sidebar:papersLibrary.exportFailed") },
+	);
+}
+
+/**
+ * Save-dialog wrapper: export the selection then write the file.
+ * Returns null if user cancels the save dialog.
+ */
+export async function exportLibraryToFile(opts: {
+	vaultPath: string;
+	format?: string;
+	style?: string;
+	selection?: ExportSelection;
+}): Promise<PaperExportResult | null> {
+	const data = await exportLibrary(opts);
+	const ext = data.filename.split(".").pop() || "bib";
+	const path = await save({
+		defaultPath: data.filename,
+		filters: [{ name: data.format, extensions: [ext] }],
+	});
+	if (!path) return null;
+	await writeTextFile(path, data.content);
+	return data;
+}
 
 /**
  * Resolve a DOI / arXiv id to metadata without importing. Backs Edit
@@ -580,52 +681,6 @@ export type PaperImportResult = {
 	titles: string[];
 	errors: string[];
 };
-
-/**
- * Export catalog via Host → Translator `POST /export`.
- * Host converts catalog rows to a **Zotero API JSON array** (required body shape).
- */
-export async function exportLibrary(opts: {
-	vaultPath: string;
-	/** Default bibtex */
-	format?: string;
-}): Promise<PaperExportResult> {
-	if (!isTauri()) {
-		throw new Error(i18n.t("sidebar:papersLibrary.desktopOnly"));
-	}
-	return callApi(
-		() =>
-			commands.paperExport({
-				vaultPath: opts.vaultPath,
-				format: opts.format ?? "bibtex",
-				translatorBaseUrl: DEFAULT_TRANSLATOR_BASE_URL,
-			}),
-		{ fallback: i18n.t("sidebar:papersLibrary.exportFailed") },
-	);
-}
-
-/**
- * Save-dialog wrapper: export library then write file.
- * Returns null if user cancels the save dialog.
- */
-export async function exportLibraryToFile(opts: {
-	vaultPath: string;
-	format?: string;
-}): Promise<PaperExportResult | null> {
-	const data = await exportLibrary(opts);
-	const path = await save({
-		defaultPath: data.filename,
-		filters: [
-			{
-				name: data.format,
-				extensions: [data.filename.split(".").pop() || "bib"],
-			},
-		],
-	});
-	if (!path) return null;
-	await writeTextFile(path, data.content);
-	return data;
-}
 
 /**
  * Import BibTeX/RIS via Translator `POST /import` → catalog + paper folders.
