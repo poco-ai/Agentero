@@ -2800,12 +2800,14 @@ function PdfViewerInner({
 	const cardCitationPreview = useMemo(
 		() => ({
 			state: citationPreview,
+			paperPath: paperRelPath ?? null,
 			importMenu: citationImportMenu,
 			onHoverEnter: markCitationHoverEnter,
 			onHoverLeave: scheduleCitationHide,
 		}),
 		[
 			citationPreview,
+			paperRelPath,
 			citationImportMenu,
 			markCitationHoverEnter,
 			scheduleCitationHide,

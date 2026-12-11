@@ -43,6 +43,62 @@ export type CiteSidecar = {
 	messages: string[];
 };
 
+/** Citation-check verdict for one reference (`#1366`, tier 1). */
+export type CitationCheckEntry = {
+	citationId: string;
+	status: "verified" | "minor" | "major" | "error";
+	issues: { field: string; message: string }[];
+	matched: {
+		title: string;
+		authors: string[];
+		year?: number;
+		venue?: string;
+		doi?: string;
+		arxivId?: string;
+		source: string;
+	} | null;
+};
+
+export type CitationCheckSidecar = {
+	schemaVersion: number;
+	generatedAt: string;
+	summary: {
+		total: number;
+		verified: number;
+		minor: number;
+		major: number;
+		failed: number;
+	};
+	entries: CitationCheckEntry[];
+};
+
+/** Read the persisted citation-check sidecar; `null` when not run yet. */
+export async function citationCheckList(
+	vaultPath: string,
+	path: string,
+): Promise<CitationCheckSidecar | null> {
+	const sidecar = (await callApi(
+		() => commands.paperCitationCheckList({ vaultPath, path }),
+		{ fallback: "paper_citation_check_list failed" },
+	)) as CitationCheckSidecar | null;
+	return sidecar ?? null;
+}
+
+/**
+ * Enqueue the background citation existence check. The sidecar reloads via
+ * `useCitationCheckSidecar` when the job settles.
+ */
+export async function enqueueCitationCheck(
+	vaultPath: string,
+	path: string,
+	force = false,
+): Promise<void> {
+	await callApiResult(
+		() => commands.jobCitationCheckEnqueue({ vaultPath, path, force }),
+		{ fallback: "citation check enqueue failed" },
+	);
+}
+
 /** Read the existing reference sidecar; `null` when not parsed yet. */
 export async function paperRefsList(
 	vaultPath: string,

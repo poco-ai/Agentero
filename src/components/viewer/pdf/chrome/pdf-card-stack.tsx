@@ -44,6 +44,8 @@ type PdfCardStackProps = {
 	};
 	citationPreview: {
 		state: CitationPreviewState | null;
+		/** Paper being read: excluded from the cited-by list in hover cards. */
+		paperPath: string | null;
 		importMenu?: CitationPreviewImportMenu;
 		onHoverEnter: () => void;
 		onHoverLeave: () => void;
@@ -173,6 +175,7 @@ export const PdfCardStack = memo(function PdfCardStack({
 				<PdfCitationPreview
 					screen={citationPreview.state.screen}
 					matched={citationPreview.state.matched}
+					paperPath={citationPreview.paperPath}
 					importMenu={citationPreview.importMenu}
 					onPointerEnter={citationPreview.onHoverEnter}
 					onPointerLeave={citationPreview.onHoverLeave}

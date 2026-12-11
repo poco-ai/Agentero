@@ -14,6 +14,11 @@ import {
 	useState,
 } from "react";
 import { useTranslation } from "react-i18next";
+import {
+	CitationCheckChip,
+	CitationExtras,
+	useCitationExtras,
+} from "@/components/viewer/citation-extras";
 import { CitationImportPopover } from "@/components/viewer/citation-import-menu";
 import { PreviewArrow } from "@/components/viewer/pdf/cards/preview-arrow";
 import { PDF_FLOAT_CARD } from "@/components/viewer/pdf/chrome/pdf-chrome-surface";
@@ -30,6 +35,7 @@ import {
 } from "@/lib/paper/refs";
 import type { PaperMetadata } from "@/lib/paper/types";
 import { joinVaultPath } from "@/lib/vault/path";
+import { openPaper } from "@/lib/workspace/actions";
 
 const CARD_WIDTH = 300;
 const CARD_ESTIMATED_HEIGHT = 110;
@@ -67,12 +73,15 @@ function citationMetaParts(citation: Citation): string[] {
 
 function CitationPreviewRow({
 	citation,
+	paperPath,
 	importMenu,
 	showDivider,
 	expanded,
 	onToggle,
 }: {
 	citation: Citation;
+	/** Paper currently being read: excluded from the cited-by list. */
+	paperPath: string | null;
 	importMenu?: CitationPreviewImportMenu;
 	showDivider: boolean;
 	expanded: boolean;
@@ -145,6 +154,13 @@ function CitationPreviewRow({
 		(citationImportIdentifier(citation) != null || importMenu?.remotePaper);
 	const link = citationExternalUrl(citation);
 	const importing = importMenu?.importingId === citation.id;
+	const extras = useCitationExtras({
+		vaultPath,
+		paperPath,
+		citation,
+		local,
+		active: expanded,
+	});
 	// Numbered refs show `[7]`. Unnumbered bib keys become `cite-…` ids with no
 	// spaces; `shrink-0` lets that string paint past the 300px card.
 	const label = citation.display || t("references.previewLabel");
@@ -164,6 +180,9 @@ function CitationPreviewRow({
 					{label}
 				</span>
 				<span className="flex shrink-0 items-center gap-1">
+					{extras.checkEntry ? (
+						<CitationCheckChip entry={extras.checkEntry} />
+					) : null}
 					{inLibrary ? (
 						<span className="flex items-center gap-1 text-caption text-emerald-600 dark:text-emerald-500">
 							<BookCheck className="size-3.5" aria-hidden />
@@ -231,6 +250,32 @@ function CitationPreviewRow({
 			>
 				{expanded ? (
 					<div className="space-y-2 pt-2 text-caption leading-relaxed text-muted-foreground">
+						{extras.checkEntry?.issues.length ? (
+							<ul className="space-y-0.5">
+								{extras.checkEntry.issues.slice(0, 3).map((issue) => (
+									<li
+										key={`${issue.field}-${issue.message}`}
+										className={cn(
+											"line-clamp-2 text-[11px] leading-4",
+											extras.checkEntry?.status === "major"
+												? "text-destructive/90"
+												: "text-amber-600 dark:text-amber-500",
+										)}
+									>
+										{issue.message}
+									</li>
+								))}
+							</ul>
+						) : null}
+						{extras.metrics.length || extras.citedBy ? (
+							<CitationExtras
+								metrics={extras.metrics}
+								citedBy={extras.citedBy}
+								onOpenPaper={(path) => {
+									if (vaultPath) openPaper(joinVaultPath(vaultPath, path));
+								}}
+							/>
+						) : null}
 						{m.authors?.length ? (
 							<div>
 								<p>{m.authors.slice(0, AUTHOR_PREVIEW_COUNT).join(", ")}</p>
@@ -339,12 +384,15 @@ function CitationPreviewRow({
 export function PdfCitationPreview({
 	screen,
 	matched,
+	paperPath,
 	importMenu,
 	onPointerEnter,
 	onPointerLeave,
 }: {
 	screen: ScreenPoint;
 	matched: Citation[];
+	/** Paper currently being read: excluded from cited-by lookups. */
+	paperPath: string | null;
 	importMenu?: CitationPreviewImportMenu;
 	onPointerEnter: () => void;
 	onPointerLeave: () => void;
@@ -470,6 +518,7 @@ export function PdfCitationPreview({
 						<CitationPreviewRow
 							key={citation.id}
 							citation={citation}
+							paperPath={paperPath}
 							importMenu={importMenu}
 							showDivider={index > 0}
 							expanded={expandedId === citation.id}

@@ -730,6 +730,7 @@ export function PdfTranslationViewerInner({
 								<PdfCitationPreview
 									screen={citationPreview.screen}
 									matched={citationPreview.matched}
+									paperPath={paperRelPath ?? null}
 									importMenu={citationImportMenu}
 									onPointerEnter={markCitationHoverEnter}
 									onPointerLeave={scheduleCitationHide}

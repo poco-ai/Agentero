@@ -212,6 +212,26 @@
 		"filterPlaceholder": "筛选参考文献…",
 		"noFilterMatch": "没有匹配的参考文献。",
 		"inLibrary": "已在论文库",
+		"check": "核查引用",
+		"checkTooltip": "逐条比对 Semantic Scholar / Crossref / OpenAlex，核验参考文献",
+		"checkFailed": "引用核查启动失败",
+		"checkOpenRecord": "查看匹配记录",
+		"checkShowAll": "显示全部",
+		"checkTotal": "共 {{count}} 条",
+		"checkFailedCount": "{{count}} 条失败",
+		"checkUnchecked": "{{count}} 条未查",
+		"checkStatus": {
+			"verified": "已核验 {{count}}",
+			"minor": "轻微不一致 {{count}}",
+			"major": "疑似错误 {{count}}",
+			"error": "查询失败"
+		},
+		"checkFlag": {
+			"minor": "轻微不一致",
+			"major": "疑似无效引用",
+			"error": "查询失败"
+		},
+		"citedByCount": "被库内 {{count}} 篇引用：",
 		"import": "导入论文库",
 		"importing": "导入中…",
 		"importFailed": "导入参考文献失败",
