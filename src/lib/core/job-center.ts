@@ -221,6 +221,7 @@ const PROJECTED_JOB_KINDS: ReadonlySet<JobKind> = new Set([
 	"libraryIo",
 	"metadataRefresh",
 	"jevSmartHighlights",
+	"citationCheck",
 ]);
 
 /**
@@ -325,6 +326,8 @@ function jobPanelTitle(job: JobChangedSnapshot): string {
 				: i18n.t("app:tasks.libraryImport");
 		case "jevSmartHighlights":
 			return i18n.t("app:tasks.jevSmartHighlights");
+		case "citationCheck":
+			return i18n.t("app:tasks.citationCheck");
 		default:
 			return i18n.t("app:tasks.layoutAnalysis");
 	}

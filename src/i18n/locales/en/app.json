@@ -425,6 +425,8 @@
 		"latexCompile": "Compile LaTeX",
 		"agentWarm": "Prepare Agent",
 		"jevSmartHighlights": "jEV smart highlights",
+		"citationCheck": "Check citations",
+		"citationCheckPhase": "Verifying references…",
 		"vaultSync": "Vault sync",
 		"syncComplete": "Sync complete",
 		"downloadBytes": "{{phase}} · {{downloaded}} / {{total}}",

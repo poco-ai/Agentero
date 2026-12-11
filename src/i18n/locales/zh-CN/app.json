@@ -419,6 +419,8 @@
 		"latexCompile": "编译 LaTeX",
 		"agentWarm": "准备 Agent",
 		"jevSmartHighlights": "jEV 智能高亮",
+		"citationCheck": "核查引用",
+		"citationCheckPhase": "正在核验参考文献…",
 		"vaultSync": "知识库同步",
 		"syncComplete": "同步完成",
 		"downloadBytes": "{{phase}} · {{downloaded}} / {{total}}",

@@ -1,0 +1,84 @@
+import { useEffect, useRef, useState } from "react";
+import { subscribeLiveJobs } from "@/lib/core/job-store";
+import { matchesVault } from "@/lib/core/path";
+import { invalidateCitationCheckCache } from "@/lib/paper/citation-extras";
+import { type CitationCheckSidecar, citationCheckList } from "@/lib/paper/refs";
+
+const normPaperPath = (p: string | null | undefined) =>
+	(p ?? "").replace(/\\/g, "/").replace(/^\/+|\/+$/g, "");
+
+/**
+ * Read-only citation-check sidecar for a paper, reloaded when its
+ * CitationCheck job settles. The References panel runs the check; the hover
+ * cards read the same result.
+ */
+export function useCitationCheckSidecar(
+	vaultPath: string | null,
+	paperPath: string | null,
+): {
+	check: CitationCheckSidecar | null;
+	loading: boolean;
+	/** True while the background job is running (progress bar hint). */
+	running: boolean;
+} {
+	const [check, setCheck] = useState<CitationCheckSidecar | null>(null);
+	const [loading, setLoading] = useState(false);
+	const [running, setRunning] = useState(false);
+	const reloadRef = useRef<(() => void) | null>(null);
+
+	// Reload when this paper's citation check settles; track running state
+	// from the live job list.
+	useEffect(() => {
+		if (!vaultPath || !paperPath) return;
+		return subscribeLiveJobs((job) => {
+			if (!matchesVault(vaultPath, job.vaultId, job.vaultPath)) return;
+			if (job.kind !== "citationCheck") return;
+			if (normPaperPath(job.paperPath) !== normPaperPath(paperPath)) return;
+			if (job.state === "queued" || job.state === "running") {
+				setRunning(true);
+				return;
+			}
+			setRunning(false);
+			if (
+				job.state === "succeeded" ||
+				job.state === "failed" ||
+				job.state === "cancelled" ||
+				job.state === "skipped"
+			) {
+				// A fresh sidecar landed: hover-card session caches must re-read.
+				invalidateCitationCheckCache();
+				reloadRef.current?.();
+			}
+		});
+	}, [vaultPath, paperPath]);
+
+	useEffect(() => {
+		setCheck(null);
+		if (!vaultPath || !paperPath) {
+			reloadRef.current = null;
+			return;
+		}
+		let cancelled = false;
+		setLoading(true);
+		const reload = () => {
+			citationCheckList(vaultPath, paperPath)
+				.then((s) => {
+					if (!cancelled) setCheck(s);
+				})
+				.catch(() => {
+					if (!cancelled) setCheck(null);
+				})
+				.finally(() => {
+					if (!cancelled) setLoading(false);
+				});
+		};
+		reload();
+		reloadRef.current = reload;
+		return () => {
+			cancelled = true;
+			reloadRef.current = null;
+		};
+	}, [vaultPath, paperPath]);
+
+	return { check, loading, running };
+}

@@ -1,10 +1,14 @@
 import {
+	AlertTriangle,
 	ArrowUpRight,
 	BookCheck,
 	BookMarked,
+	CheckCircle2,
+	CircleSlash,
 	Import,
 	Loader2,
 	RefreshCw,
+	ShieldCheck,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -25,6 +29,7 @@ import {
 	PanelCardButton,
 	PanelEmptyState,
 } from "@/components/viewer/panels/panel-primitives";
+import { useCitationCheckSidecar } from "@/hooks/use-citation-check-sidecar";
 import { useCitationImport } from "@/hooks/use-citation-import";
 import { usePaperRefsSidecar } from "@/hooks/use-paper-refs-sidecar";
 import { errorText } from "@/lib/core/error";
@@ -35,6 +40,7 @@ import {
 	type Citation,
 	citationExternalUrl,
 	citationImportIdentifier,
+	enqueueCitationCheck,
 	paperRefsParse,
 } from "@/lib/paper/refs";
 import { joinVaultPath } from "@/lib/vault/path";
@@ -87,8 +93,15 @@ export function ReferencesPanel({
 		vaultPath,
 		paperPath,
 	);
+	const { check, running: checkRunning } = useCitationCheckSidecar(
+		vaultPath,
+		paperPath,
+	);
 	const [parsing, setParsing] = useState(false);
 	const [filter, setFilter] = useState("");
+	const [statusFilter, setStatusFilter] = useState<
+		"all" | "verified" | "minor" | "major" | "error"
+	>("all");
 	const paperPathRef = useRef(paperPath);
 	paperPathRef.current = paperPath;
 	const listRef = useRef<HTMLDivElement>(null);
@@ -99,7 +112,19 @@ export function ReferencesPanel({
 	// biome-ignore lint/correctness/useExhaustiveDependencies: paperPath is the effect trigger, not a value read inside the effect.
 	useEffect(() => {
 		setFilter("");
+		setStatusFilter("all");
 	}, [paperPath]);
+
+	const runCheck = useCallback(async () => {
+		if (!vaultPath || !paperPath) return;
+		try {
+			await enqueueCitationCheck(vaultPath, paperPath, Boolean(check));
+		} catch (error) {
+			notifyError(t("references.checkFailed"), {
+				description: errorText(error),
+			});
+		}
+	}, [vaultPath, paperPath, check, t]);
 
 	const runParse = useCallback(
 		async (force: boolean) => {
@@ -129,6 +154,17 @@ export function ReferencesPanel({
 
 	const citations = sidecar?.citations ?? [];
 	const needle = filter.trim().toLowerCase();
+	// Check verdicts keyed by citation id (entries carry `citationId`).
+	const checkById = useMemo(() => {
+		const map = new Map<
+			string,
+			import("@/lib/paper/refs").CitationCheckEntry
+		>();
+		for (const entry of check?.entries ?? []) {
+			map.set(entry.citationId, entry);
+		}
+		return map;
+	}, [check]);
 	// Haystacks / ordinals only change with the sidecar; typing in the filter
 	// reuses them and just runs `includes` over the precomputed strings.
 	const haystacks = useMemo(
@@ -141,9 +177,15 @@ export function ReferencesPanel({
 			citations.map((citation, index) => ({ citation, ordinal: index + 1 })),
 		[citations],
 	);
-	const visible = needle
+	let visible = needle
 		? rows.filter((_, index) => haystacks[index].includes(needle))
 		: rows;
+	if (statusFilter !== "all" && check) {
+		visible = visible.filter(({ citation }) => {
+			const status = checkById.get(citation.id)?.status ?? "unchecked";
+			return status === statusFilter;
+		});
+	}
 
 	const listBody = !paperPath ? (
 		<PanelEmptyState
@@ -188,6 +230,13 @@ export function ReferencesPanel({
 					/>
 				</div>
 			)}
+			{check && check.summary.total > 0 ? (
+				<CitationCheckSummaryRow
+					summary={check.summary}
+					active={statusFilter}
+					onSelect={setStatusFilter}
+				/>
+			) : null}
 			<div
 				ref={listRef}
 				className="agentero-scroll min-h-0 flex-1 overflow-y-auto p-2"
@@ -203,6 +252,7 @@ export function ReferencesPanel({
 								<CitationCard
 									citation={citation}
 									ordinal={ordinal}
+									entry={checkById.get(citation.id) ?? null}
 									importing={importingId === citation.id}
 									folders={folders}
 									lastImportParentDir={lastImportParentDir}
@@ -226,19 +276,35 @@ export function ReferencesPanel({
 				<PaneHeader
 					trailing={
 						paperPath && sidecar ? (
-							<Button
-								type="button"
-								variant="ghost"
-								size="icon-xs"
-								className="size-6 text-muted-foreground hover:text-foreground"
-								aria-label={t("references.reparse")}
-								disabled={parsing}
-								onClick={() => void runParse(true)}
-							>
-								<RefreshCw
-									className={cn("size-3.5", parsing && "animate-spin")}
-								/>
-							</Button>
+							<>
+								<Button
+									type="button"
+									variant="ghost"
+									size="icon-xs"
+									className="size-6 text-muted-foreground hover:text-foreground"
+									aria-label={t("references.check")}
+									disabled={checkRunning}
+									title={t("references.checkTooltip")}
+									onClick={() => void runCheck()}
+								>
+									<ShieldCheck
+										className={cn("size-3.5", checkRunning && "animate-pulse")}
+									/>
+								</Button>
+								<Button
+									type="button"
+									variant="ghost"
+									size="icon-xs"
+									className="size-6 text-muted-foreground hover:text-foreground"
+									aria-label={t("references.reparse")}
+									disabled={parsing}
+									onClick={() => void runParse(true)}
+								>
+									<RefreshCw
+										className={cn("size-3.5", parsing && "animate-spin")}
+									/>
+								</Button>
+							</>
 						) : null
 					}
 				>
@@ -252,16 +318,110 @@ export function ReferencesPanel({
 	);
 }
 
+type CitationCheckSummary =
+	import("@/lib/paper/refs").CitationCheckSidecar["summary"];
+type CheckStatusFilter = "all" | "verified" | "minor" | "major" | "error";
+
+/**
+ * Check summary + status filter chips: one row under the filter input,
+ * clickable chips narrow the list (All counts everything).
+ */
+function CitationCheckSummaryRow({
+	summary,
+	active,
+	onSelect,
+}: {
+	summary: CitationCheckSummary;
+	active: CheckStatusFilter;
+	onSelect: (next: CheckStatusFilter) => void;
+}) {
+	const { t } = useTranslation("viewer");
+	const chips: {
+		id: CheckStatusFilter;
+		count: number;
+		icon: typeof CheckCircle2;
+		className: string;
+	}[] = [
+		{
+			id: "verified",
+			count: summary.verified,
+			icon: CheckCircle2,
+			className: "text-emerald-600 dark:text-emerald-500",
+		},
+		{
+			id: "minor",
+			count: summary.minor,
+			icon: AlertTriangle,
+			className: "text-amber-500",
+		},
+		{
+			id: "major",
+			count: summary.major,
+			icon: CircleSlash,
+			className: "text-destructive",
+		},
+	];
+	const unchecked =
+		summary.total -
+		summary.verified -
+		summary.minor -
+		summary.major -
+		summary.failed;
+	const filterable = chips.filter((chip) => chip.count > 0);
+	return (
+		<div className="flex flex-wrap items-center gap-1 border-b px-2 py-1.5 text-[11px] leading-4">
+			{filterable.map(({ id, count, icon: Icon, className }) => (
+				<button
+					key={id}
+					type="button"
+					aria-pressed={active === id}
+					className={cn(
+						"flex items-center gap-1 rounded-full border px-1.5 py-0.5 transition-colors",
+						active === id
+							? "border-primary/40 bg-primary/10 text-foreground"
+							: "border-border/60 text-muted-foreground hover:text-foreground",
+					)}
+					onClick={() => onSelect(active === id ? "all" : id)}
+				>
+					<Icon className={cn("size-3", className)} aria-hidden />
+					{t(`references.checkStatus.${id}` as never, { count })}
+				</button>
+			))}
+			{active !== "all" ? (
+				<button
+					type="button"
+					className="rounded-full px-1.5 py-0.5 text-muted-foreground hover:text-foreground"
+					onClick={() => onSelect("all")}
+				>
+					{t("references.checkShowAll")}
+				</button>
+			) : null}
+			<span className="ml-auto text-muted-foreground">
+				{t("references.checkTotal", { count: summary.total })}
+				{summary.failed > 0
+					? ` · ${t("references.checkFailedCount", { count: summary.failed })}`
+					: ""}
+				{unchecked > 0
+					? ` · ${t("references.checkUnchecked", { count: unchecked })}`
+					: ""}
+			</span>
+		</div>
+	);
+}
+
 function ReferenceCardBody({
 	citation,
 	ordinal,
+	entry,
 }: {
 	citation: Citation;
 	ordinal: number;
+	entry: import("@/lib/paper/refs").CitationCheckEntry | null;
 }) {
 	const { t } = useTranslation("viewer");
 	const m = citation.metadata;
 	const matched = Boolean(citation.localMatch);
+	const status = entry?.status;
 
 	const metaParts = [
 		m.authors?.length
@@ -285,6 +445,24 @@ function ReferenceCardBody({
 						aria-label={t("references.inLibrary")}
 					/>
 				) : null}
+				{status === "minor" ? (
+					<AlertTriangle
+						className="size-3 shrink-0 text-amber-500"
+						aria-label={t("references.checkFlag.minor")}
+					/>
+				) : null}
+				{status === "major" ? (
+					<CircleSlash
+						className="size-3 shrink-0 text-destructive"
+						aria-label={t("references.checkFlag.major")}
+					/>
+				) : null}
+				{status === "error" ? (
+					<Loader2
+						className="size-3 shrink-0 animate-spin text-muted-foreground"
+						aria-label={t("references.checkFlag.error")}
+					/>
+				) : null}
 			</div>
 			<p
 				className={cn(
@@ -299,6 +477,46 @@ function ReferenceCardBody({
 					{metaParts.join(" · ")}
 				</p>
 			) : null}
+			{entry && entry.issues.length > 0 ? (
+				<ul className="mt-1 space-y-0.5">
+					{entry.issues.slice(0, 2).map((issue) => (
+						<li
+							key={`${issue.field}-${issue.message}`}
+							className={cn(
+								"line-clamp-2 text-[11px] leading-4",
+								entry.status === "major"
+									? "text-destructive/90"
+									: "text-amber-600 dark:text-amber-500",
+							)}
+						>
+							{issue.message}
+						</li>
+					))}
+					{entry.issues.length > 2 ? (
+						<li className="text-[11px] leading-4 text-muted-foreground">
+							+{entry.issues.length - 2}
+						</li>
+					) : null}
+				</ul>
+			) : null}
+			{entry?.matched && entry.status !== "verified" ? (
+				<button
+					type="button"
+					className="mt-1 block truncate text-left text-[11px] leading-4 text-primary hover:underline"
+					title={entry.matched.title}
+					onClick={(event) => {
+						event.stopPropagation();
+						const link = entry.matched?.doi
+							? `https://doi.org/${entry.matched.doi}`
+							: entry.matched?.arxivId
+								? `https://arxiv.org/abs/${entry.matched.arxivId}`
+								: null;
+						if (link) openExternalUrl(link);
+					}}
+				>
+					{t("references.checkOpenRecord")} · {entry.matched.title}
+				</button>
+			) : null}
 		</>
 	);
 }
@@ -306,6 +524,7 @@ function ReferenceCardBody({
 function CitationCard({
 	citation,
 	ordinal,
+	entry,
 	importing,
 	folders,
 	lastImportParentDir,
@@ -315,6 +534,8 @@ function CitationCard({
 	citation: Citation;
 	/** 1-based position in the full (unfiltered) sidecar list. */
 	ordinal: number;
+	/** Citation-check verdict for this reference, `null` when unchecked. */
+	entry: import("@/lib/paper/refs").CitationCheckEntry | null;
 	importing: boolean;
 	folders: string[];
 	lastImportParentDir: string;
@@ -332,15 +553,30 @@ function CitationCard({
 		}
 	};
 
+	const statusTone =
+		entry?.status === "major"
+			? "border-l-2 border-l-destructive/70"
+			: entry?.status === "minor"
+				? "border-l-2 border-l-amber-500/70"
+				: undefined;
+
 	return (
-		<PanelCard>
+		<PanelCard className={statusTone}>
 			{matched ? (
 				<PanelCardButton onActivate={activate}>
-					<ReferenceCardBody citation={citation} ordinal={ordinal} />
+					<ReferenceCardBody
+						citation={citation}
+						ordinal={ordinal}
+						entry={entry}
+					/>
 				</PanelCardButton>
 			) : (
 				<div className="block w-full rounded-md text-left">
-					<ReferenceCardBody citation={citation} ordinal={ordinal} />
+					<ReferenceCardBody
+						citation={citation}
+						ordinal={ordinal}
+						entry={entry}
+					/>
 				</div>
 			)}
 			<PanelCardActions>
