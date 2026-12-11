@@ -973,6 +973,9 @@ export function useAgentSessionRuntime({
 										sources: ev.sources ?? earlier.sources,
 										promptOnly: ev.promptOnly ?? earlier.promptOnly,
 										artifacts: ev.artifacts ?? earlier.artifacts,
+										changedFiles: ev.changedFiles?.length
+											? ev.changedFiles
+											: earlier.changedFiles,
 										telemetry: ev.telemetry ?? earlier.telemetry,
 									};
 									break;
@@ -1033,6 +1036,7 @@ export function useAgentSessionRuntime({
 							sources: ev.sources,
 							promptOnly: ev.promptOnly,
 							artifacts: ev.artifacts,
+							changedFiles: ev.changedFiles,
 							telemetry: ev.telemetry ?? last.telemetry,
 							streaming: false,
 						};

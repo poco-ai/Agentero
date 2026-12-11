@@ -169,6 +169,7 @@ export type ChatLine =
 			sources?: string[];
 			promptOnly?: boolean;
 			artifacts?: AgentResultPayload["artifacts"];
+			changedFiles?: AgentResultPayload["changedFiles"];
 			streaming?: boolean;
 			/** True for the continuation assistant bubble opened after mid-turn steering. */
 			steeredContinuation?: boolean;

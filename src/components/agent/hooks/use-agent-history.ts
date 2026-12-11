@@ -846,6 +846,10 @@ export function useAgentHistory({
 							id: line.id,
 							kind: "agent" as const,
 							artifacts: line.artifacts,
+							changedFiles:
+								line.changedFiles && line.changedFiles.length > 0
+									? line.changedFiles
+									: undefined,
 							parts,
 							sources:
 								line.sources && line.sources.length > 0

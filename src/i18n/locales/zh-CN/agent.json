@@ -8,6 +8,11 @@
 		"notInstalled": "未安装"
 	},
 	"defaultName": "Agent",
+	"turnChanges": {
+		"filesChanged": "已修改 {{count}} 个文件",
+		"reviewed": "已确认",
+		"openDiff": "在右侧栏查看变更对比"
+	},
 	"conversationToc": {
 		"label": "对话导航",
 		"turn": "第 {{number}} 轮对话",

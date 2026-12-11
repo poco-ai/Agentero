@@ -8,6 +8,11 @@
 		"notInstalled": "Not installed"
 	},
 	"defaultName": "Agent",
+	"turnChanges": {
+		"filesChanged": "{{count}} files changed",
+		"reviewed": "Reviewed",
+		"openDiff": "Inspect diff in sidebar"
+	},
 	"conversationToc": {
 		"label": "Conversation navigation",
 		"turn": "Turn {{number}}",

@@ -82,6 +82,7 @@ import {
 	LooseSelectionChips,
 } from "@/components/agent/sent-annotation-chip";
 import { SubagentToolCard } from "@/components/agent/subagent-card";
+import { TurnChangesCard } from "@/components/agent/turn-changes-card";
 import { ConversationToc } from "@/components/agent/zen/conversation-toc";
 import { ZhihuDiscussions } from "@/components/agent/zhihu-discussions";
 import {
@@ -1022,6 +1023,9 @@ const ChatTranscriptRow = memo(function ChatTranscriptRow({
 									onOpen={handlers.onOpenArtifact}
 								/>
 							))}
+						{!line.streaming && line.changedFiles?.length ? (
+							<TurnChangesCard files={line.changedFiles} />
+						) : null}
 						{!line.streaming && line.promptOnly ? (
 							<p className="px-1 text-xs text-muted-foreground">
 								{t("promptOnlySources")}

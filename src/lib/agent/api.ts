@@ -3,6 +3,7 @@ import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import i18n from "@/i18n";
 import type { ChatVisualAnnotation, PromptImage } from "@/lib/agent/api-types";
 import {
+	type AgentTurnFileChange,
 	commands,
 	events,
 	type PiProjectTrustStatus,
@@ -22,6 +23,7 @@ export type {
 	ProbeResult,
 	PromptImage,
 } from "./api-types";
+export type { AgentTurnFileChange };
 
 export type AgentTemplate =
 	| "opencode"
@@ -172,6 +174,7 @@ export type AcpHistoryPart =
 
 export type AcpHistoryLine = {
 	artifacts?: PresentedFile[];
+	changedFiles?: AgentTurnFileChange[];
 	id: string;
 	kind: "user" | "agent";
 	text: string;
@@ -212,6 +215,7 @@ export type AgentResultPayload = {
 	sources: string[];
 	promptOnly?: boolean;
 	artifacts?: PresentedFile[];
+	changedFiles?: AgentTurnFileChange[];
 	stopReason?: string | null;
 	/** Durable ACP provider session id for the next `session/resume`. */
 	providerSessionId?: string | null;
