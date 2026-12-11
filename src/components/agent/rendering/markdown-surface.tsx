@@ -85,13 +85,26 @@ const defaultComponents = {
  * replaces Streamdown's built-in renderer (and therefore its `renderers` hook).
  */
 export const MarkdownSurface = memo(
-	({ className, children, components, ...props }: MarkdownSurfaceProps) => {
+	({
+		className,
+		children,
+		components,
+		allowedTags,
+		...props
+	}: MarkdownSurfaceProps) => {
 		const renderers = useMemo(
 			() =>
 				components
 					? { ...defaultComponents, ...components }
 					: defaultComponents,
 			[components],
+		);
+		const mergedAllowedTags = useMemo<AllowedTags>(
+			() =>
+				allowedTags
+					? { ...streamdownAllowedTags, ...allowedTags }
+					: streamdownAllowedTags,
+			[allowedTags],
 		);
 		return (
 			<Streamdown
@@ -103,7 +116,7 @@ export const MarkdownSurface = memo(
 				components={renderers}
 				linkSafety={linkSafety}
 				plugins={streamdownPlugins}
-				allowedTags={streamdownAllowedTags}
+				allowedTags={mergedAllowedTags}
 				remarkPlugins={streamdownRemarkPlugins}
 				{...props}
 			>

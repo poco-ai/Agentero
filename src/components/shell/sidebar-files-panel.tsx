@@ -1,9 +1,17 @@
 import type { IDockviewPanelProps } from "dockview-react";
-import { FolderOpen, PanelRight, PanelRightClose, Search } from "lucide-react";
+import {
+	Eye,
+	FileDiff,
+	FolderOpen,
+	PanelRight,
+	PanelRightClose,
+	Search,
+} from "lucide-react";
 import {
 	Fragment,
 	type KeyboardEvent as ReactKeyboardEvent,
 	type PointerEvent as ReactPointerEvent,
+	useCallback,
 	useEffect,
 	useLayoutEffect,
 	useMemo,
@@ -11,6 +19,9 @@ import {
 	useState,
 } from "react";
 import { useTranslation } from "react-i18next";
+import { useStore } from "zustand";
+import { SidebarChangesList } from "@/components/shell/sidebar-changes-list";
+import { SidebarDiffView } from "@/components/shell/sidebar-diff-view";
 import { SidebarVaultPicker } from "@/components/shell/sidebar-vault-picker";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -34,6 +45,17 @@ import {
 	setSidebarFilesTreeLayout,
 } from "@/lib/layout";
 import { isPaperDirectory, type PaperMetadata } from "@/lib/paper";
+import type {
+	ConfirmedReviewChange,
+	ReviewChangeStatus,
+	ReviewFileChange,
+} from "@/lib/review/api";
+import {
+	clearPendingDiffRequest,
+	pendingStatusByAbsPath,
+	refreshVaultReview,
+	reviewStore,
+} from "@/lib/review/store";
 import type { SidebarPanelParams } from "@/lib/shell/sidebar-tabs";
 import type { FileNode } from "@/lib/vault";
 import { joinVaultPath } from "@/lib/vault/path";
@@ -50,6 +72,13 @@ import { createViewId } from "@/lib/workspace/tabs/model";
 import { SidebarFilePreview } from "./sidebar-file-view";
 
 type Preview = { id: string; target: SidebarFileTarget };
+type AsideView = "files" | "changes";
+type DiffSelection = {
+	relPath: string;
+	beforeSnapshotId?: string | null;
+	afterSnapshotId?: string | null;
+	confirmedId?: string | null;
+};
 
 const TREE_MIN_PX = SIDEBAR_FILES_TREE_MIN_PX;
 const PREVIEW_MIN_PX = 100;
@@ -178,7 +207,16 @@ export function SidebarFilesPanel({
 	const [containerWidth, setContainerWidth] = useState(0);
 	const [resizingTree, setResizingTree] = useState(false);
 	const [query, setQuery] = useState("");
+	const [asideView, setAsideView] = useState<AsideView>("files");
 	const [preview, setPreview] = useState<Preview | null>(null);
+	const [diffSelection, setDiffSelection] = useState<DiffSelection | null>(
+		null,
+	);
+	const [viewMode, setViewMode] = useState<"preview" | "diff">("preview");
+	const pendingChanges = useStore(reviewStore, (s) => s.pending);
+	const confirmedChanges = useStore(reviewStore, (s) => s.confirmed);
+	const reviewRevision = useStore(reviewStore, (s) => s.revision);
+	const pendingDiffRequest = useStore(reviewStore, (s) => s.pendingDiffRequest);
 	const previewBusyRef = useRef(false);
 	const splitRef = useRef<HTMLDivElement>(null);
 	const dragRef = useRef<{
@@ -193,6 +231,64 @@ export function SidebarFilesPanel({
 		);
 		return () => subscription.dispose();
 	}, [api]);
+
+	useEffect(() => {
+		if (visible && railOpen && vaultPath) {
+			void refreshVaultReview(vaultPath);
+		}
+	}, [visible, railOpen, vaultPath]);
+
+	const openDiffForRelPath = useCallback(
+		(
+			relPath: string,
+			opts?: {
+				status?: ReviewChangeStatus | null;
+				beforeSnapshotId?: string | null;
+				afterSnapshotId?: string | null;
+				confirmedId?: string | null;
+				focusChangesTab?: boolean;
+			},
+		) => {
+			const vault = getVaultPath();
+			if (!vault) return;
+			const effectiveStatus =
+				opts?.status ??
+				reviewStore.getState().pending.find((c) => c.relPath === relPath)
+					?.status ??
+				null;
+			// A deleted file does not exist on disk; keep `preview` null so the
+			// Preview toggle stays disabled instead of trying to load a missing file.
+			const target =
+				effectiveStatus === "deleted"
+					? null
+					: sidebarLauncherFileTarget(vault, joinVaultPath(vault, relPath));
+			setPreview(target ? { id: createViewId(), target } : null);
+			setDiffSelection({
+				relPath,
+				beforeSnapshotId: opts?.beforeSnapshotId ?? null,
+				afterSnapshotId: opts?.afterSnapshotId ?? null,
+				confirmedId: opts?.confirmedId ?? null,
+			});
+			setViewMode("diff");
+			if (opts?.focusChangesTab) {
+				setAsideView("changes");
+				if (!treeOpen) setSidebarFilesTreeLayout({ open: true });
+			}
+		},
+		[treeOpen],
+	);
+
+	// Consume cross-surface navigation requests (e.g. clicking a file in TurnChangesCard).
+	useEffect(() => {
+		if (!pendingDiffRequest || !vaultPath) return;
+		openDiffForRelPath(pendingDiffRequest.relPath, {
+			status: pendingDiffRequest.status,
+			beforeSnapshotId: pendingDiffRequest.beforeSnapshotId,
+			afterSnapshotId: pendingDiffRequest.afterSnapshotId,
+			focusChangesTab: pendingDiffRequest.focusChangesTab,
+		});
+		clearPendingDiffRequest(pendingDiffRequest.nonce);
+	}, [openDiffForRelPath, pendingDiffRequest, vaultPath]);
 
 	useLayoutEffect(() => {
 		const element = splitRef.current;
@@ -220,13 +316,31 @@ export function SidebarFilesPanel({
 		() => indexPickerNodes(pickerNodes),
 		[pickerNodes],
 	);
+	const changeStatusByPath = useMemo(
+		() => pendingStatusByAbsPath(vaultPath, pendingChanges),
+		[vaultPath, pendingChanges],
+	);
 
-	const previewPath = preview?.target.vaultRelPath ?? null;
+	const activeRelPath =
+		viewMode === "diff"
+			? (diffSelection?.relPath ?? preview?.target.vaultRelPath ?? null)
+			: (preview?.target.vaultRelPath ?? diffSelection?.relPath ?? null);
+	const previewPath = activeRelPath;
 	const previewSegments = previewPath ? previewPath.split("/") : [];
 	const previewFolders = previewSegments.slice(0, -1);
 	const previewFileName = previewSegments[previewSegments.length - 1] ?? "";
 	const previewAbsolutePath =
 		previewPath && vaultPath ? joinVaultPath(vaultPath, previewPath) : null;
+	const activeHasPendingDiff = Boolean(
+		previewPath && pendingChanges.some((c) => c.relPath === previewPath),
+	);
+	const canShowDiffToggle = Boolean(
+		previewPath &&
+			(activeHasPendingDiff ||
+				diffSelection?.relPath === previewPath ||
+				(preview &&
+					(preview.target.kind === "notes" || preview.target.kind === "text"))),
+	);
 	const crumbNodes = (depth: number): FileNode[] => {
 		if (!vaultPath || depth === 0) return pickerNodes;
 		const rel = previewFolders.slice(0, depth).join("/");
@@ -283,6 +397,8 @@ export function SidebarFilesPanel({
 			}
 			if (!canOpen()) return;
 			setPreview({ id: createViewId(), target });
+			setDiffSelection(null);
+			setViewMode("preview");
 		} catch (error) {
 			if (canOpen()) notifyError(errorText(error));
 		} finally {
@@ -367,6 +483,50 @@ export function SidebarFilesPanel({
 	};
 
 	const toggleTree = () => setSidebarFilesTreeLayout({ open: !treeOpen });
+	const handleSelectPendingChange = (change: ReviewFileChange) => {
+		openDiffForRelPath(change.relPath, {
+			status: change.status,
+			focusChangesTab: false,
+		});
+	};
+	const handleSelectConfirmedChange = (change: ConfirmedReviewChange) => {
+		openDiffForRelPath(change.relPath, {
+			status: change.status,
+			beforeSnapshotId: change.beforeSnapshotId,
+			afterSnapshotId: change.afterSnapshotId,
+			confirmedId: change.id,
+			focusChangesTab: false,
+		});
+	};
+	const diffToggle = canShowDiffToggle ? (
+		<Button
+			type="button"
+			variant={viewMode === "diff" ? "secondary" : "ghost"}
+			size="icon-xs"
+			aria-pressed={viewMode === "diff"}
+			aria-label={t(
+				viewMode === "diff" ? "reviewDiff.previewMode" : "reviewDiff.diffMode",
+			)}
+			title={t(
+				viewMode === "diff" ? "reviewDiff.previewMode" : "reviewDiff.diffMode",
+			)}
+			disabled={viewMode === "diff" && !preview}
+			onClick={() => {
+				if (viewMode === "diff") {
+					setViewMode("preview");
+				} else if (previewPath) {
+					setDiffSelection({ relPath: previewPath });
+					setViewMode("diff");
+				}
+			}}
+		>
+			{viewMode === "diff" ? (
+				<Eye className="size-3.5" aria-hidden />
+			) : (
+				<FileDiff className="size-3.5" aria-hidden />
+			)}
+		</Button>
+	) : null;
 	const treeToggle = (
 		<Button
 			type="button"
@@ -393,8 +553,8 @@ export function SidebarFilesPanel({
 			data-sidebar-view={api.id}
 			className="flex h-full min-h-0 min-w-0 flex-col overflow-hidden bg-sidebar"
 		>
-			<div className="flex h-9 shrink-0 items-center gap-2 border-border border-b px-2">
-				{preview && vaultPath ? (
+			<div className="flex h-9 shrink-0 items-center gap-1.5 border-border border-b px-2">
+				{previewPath && vaultPath ? (
 					<div className="flex min-w-0 flex-1 items-center">
 						<div className="flex min-w-0 items-center gap-0.5 overflow-x-auto rounded-full bg-muted/60 px-2 py-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
 							{renderCrumb(basenameOf(vaultPath), 0)}
@@ -417,6 +577,7 @@ export function SidebarFilesPanel({
 				) : (
 					<div className="min-w-0 flex-1" />
 				)}
+				{diffToggle}
 				{treeToggle}
 			</div>
 			<div
@@ -427,7 +588,47 @@ export function SidebarFilesPanel({
 				)}
 			>
 				<div className="flex min-h-0 min-w-0 flex-1 flex-col">
-					{preview && vaultPath ? (
+					{viewMode === "diff" && diffSelection && vaultPath ? (
+						<SidebarDiffView
+							key={`${diffSelection.relPath}:${diffSelection.beforeSnapshotId ?? "live"}:${diffSelection.afterSnapshotId ?? "live"}`}
+							vaultPath={vaultPath}
+							relPath={diffSelection.relPath}
+							beforeSnapshotId={diffSelection.beforeSnapshotId}
+							afterSnapshotId={diffSelection.afterSnapshotId}
+							revision={reviewRevision}
+							onAccepted={(status) => {
+								if (status === "deleted") {
+									setPreview(null);
+									setDiffSelection(null);
+									setViewMode("preview");
+								} else if (preview) {
+									setDiffSelection(null);
+									setViewMode("preview");
+								}
+							}}
+							onReverted={(status) => {
+								if (status === "added") {
+									setPreview(null);
+									setDiffSelection(null);
+									setViewMode("preview");
+								} else if (status === "deleted") {
+									const restored = sidebarLauncherFileTarget(
+										vaultPath,
+										joinVaultPath(vaultPath, diffSelection.relPath),
+									);
+									setPreview(
+										restored ? { id: createViewId(), target: restored } : null,
+									);
+									setDiffSelection(null);
+									setViewMode("preview");
+								} else if (preview) {
+									setPreview({ id: createViewId(), target: preview.target });
+									setDiffSelection(null);
+									setViewMode("preview");
+								}
+							}}
+						/>
+					) : preview && vaultPath ? (
 						<SidebarFilePreview
 							key={preview.id}
 							id={preview.id}
@@ -466,7 +667,52 @@ export function SidebarFilesPanel({
 							!treeVisible && "hidden",
 						)}
 					>
-						<div className="flex shrink-0 items-center px-2 py-2">
+						<div className="flex shrink-0 items-center gap-1 px-2 pt-2 pb-1">
+							<div
+								role="tablist"
+								aria-label={t("sidebarTabs.filesTab")}
+								className="flex w-full items-center rounded-lg bg-muted/70 p-0.5"
+							>
+								<button
+									type="button"
+									role="tab"
+									aria-selected={asideView === "files"}
+									onClick={() => setAsideView("files")}
+									className={cn(
+										"flex h-6 min-w-fit flex-1 items-center justify-center whitespace-nowrap rounded-md px-1.5 text-xs transition-colors",
+										asideView === "files"
+											? "bg-background font-medium text-foreground shadow-2xs"
+											: "text-muted-foreground hover:text-foreground",
+									)}
+								>
+									<span className="whitespace-nowrap">
+										{t("sidebarTabs.filesView")}
+									</span>
+								</button>
+								<button
+									type="button"
+									role="tab"
+									aria-selected={asideView === "changes"}
+									onClick={() => setAsideView("changes")}
+									className={cn(
+										"flex h-6 min-w-fit flex-1 items-center justify-center gap-1 whitespace-nowrap rounded-md px-1.5 text-xs transition-colors",
+										asideView === "changes"
+											? "bg-background font-medium text-foreground shadow-2xs"
+											: "text-muted-foreground hover:text-foreground",
+									)}
+								>
+									<span className="whitespace-nowrap">
+										{t("sidebarTabs.changesTab")}
+									</span>
+									{pendingChanges.length > 0 ? (
+										<span className="inline-flex h-4 min-w-4 shrink-0 items-center justify-center rounded-full bg-amber-500/20 px-1 font-medium font-sans text-[10px] text-amber-700 leading-none tabular-nums dark:text-amber-300">
+											{pendingChanges.length}
+										</span>
+									) : null}
+								</button>
+							</div>
+						</div>
+						<div className="flex shrink-0 items-center px-2 py-1.5">
 							<div className="relative min-w-0 flex-1">
 								<Search
 									className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground"
@@ -481,24 +727,50 @@ export function SidebarFilesPanel({
 								/>
 							</div>
 						</div>
-						<div className="flex shrink-0 items-center px-3 pb-1 font-medium text-muted-foreground text-xs">
-							{t("sidebarTabs.allFiles")}
-						</div>
-						<div className="min-h-0 flex-1">
-							<SidebarVaultPicker
-								nodes={filteredTree}
-								vaultPath={vaultPath}
-								loading={treeLoading}
-								selectedPath={previewAbsolutePath}
-								paperMetaByRelPath={papers}
-								emptyLabel={t(
-									query.trim()
-										? "sidebarTabs.noMatchingFiles"
-										: "sidebarTabs.noOpenableFiles",
-								)}
-								onSelectFile={(node) => void previewNode(node)}
-							/>
-						</div>
+						{asideView === "files" ? (
+							<>
+								<div className="flex shrink-0 items-center px-3 pb-1 font-medium text-muted-foreground text-xs">
+									{t("sidebarTabs.allFiles")}
+								</div>
+								<div className="min-h-0 flex-1">
+									<SidebarVaultPicker
+										nodes={filteredTree}
+										vaultPath={vaultPath}
+										loading={treeLoading}
+										selectedPath={previewAbsolutePath}
+										paperMetaByRelPath={papers}
+										changeStatusByPath={changeStatusByPath}
+										emptyLabel={t(
+											query.trim()
+												? "sidebarTabs.noMatchingFiles"
+												: "sidebarTabs.noOpenableFiles",
+										)}
+										onSelectFile={(node) => void previewNode(node)}
+									/>
+								</div>
+							</>
+						) : (
+							<div className="min-h-0 flex-1">
+								<SidebarChangesList
+									vaultPath={vaultPath}
+									pending={pendingChanges}
+									confirmed={confirmedChanges}
+									query={query}
+									selectedRelPath={
+										viewMode === "diff"
+											? (diffSelection?.relPath ?? null)
+											: null
+									}
+									selectedConfirmedId={
+										viewMode === "diff"
+											? (diffSelection?.confirmedId ?? null)
+											: null
+									}
+									onSelectPending={handleSelectPendingChange}
+									onSelectConfirmed={handleSelectConfirmedChange}
+								/>
+							</div>
+						)}
 					</aside>
 				) : null}
 			</div>

@@ -1,5 +1,6 @@
 import { FileTree } from "@/components/sidebar/file-tree";
 import type { PaperMetadata } from "@/lib/paper";
+import type { ReviewChangeStatus } from "@/lib/review/api";
 import type { FileNode } from "@/lib/vault";
 import { loadDirChildren } from "@/lib/vault/store";
 
@@ -15,6 +16,7 @@ export function SidebarVaultPicker({
 	paperMetaByRelPath,
 	emptyLabel,
 	onSelectFile,
+	changeStatusByPath,
 }: {
 	nodes: FileNode[];
 	vaultPath: string;
@@ -28,6 +30,7 @@ export function SidebarVaultPicker({
 	paperMetaByRelPath: ReadonlyMap<string, PaperMetadata>;
 	emptyLabel: string;
 	onSelectFile: (node: FileNode) => void;
+	changeStatusByPath?: ReadonlyMap<string, ReviewChangeStatus>;
 }) {
 	return (
 		<FileTree
@@ -45,6 +48,7 @@ export function SidebarVaultPicker({
 			paperMetaByRelPath={paperMetaByRelPath}
 			emptyLabel={emptyLabel}
 			onLoadDirChildren={loadDirChildren}
+			changeStatusByPath={changeStatusByPath}
 			className="h-full"
 		/>
 	);

@@ -57,6 +57,7 @@ import {
 	type PlazaSource,
 	plazaSourceLabel,
 } from "@/lib/plaza";
+import type { ReviewChangeStatus } from "@/lib/review/api";
 import type { FileNode } from "@/lib/vault";
 import {
 	isVaultAgentRoot,
@@ -231,6 +232,7 @@ type NodeTreeRowProps = {
 	texCompile?: TexCompileHookActions;
 	vaultPath?: string | null;
 	skillLabels?: ReadonlyMap<string, SkillTreeLabel>;
+	changeStatus?: ReviewChangeStatus;
 };
 
 export function NodeTreeRow({
@@ -241,6 +243,7 @@ export function NodeTreeRow({
 	expanded,
 	vaultPath,
 	skillLabels,
+	changeStatus,
 }: NodeTreeRowProps) {
 	const { t } = useTranslation("sidebar");
 	const { readOnly } = useFileTree();
@@ -356,6 +359,25 @@ export function NodeTreeRow({
 			<FileTreeName className="min-w-0 flex-1 truncate" title={node.name}>
 				{display}
 			</FileTreeName>
+			{changeStatus ? (
+				<span
+					aria-hidden
+					className={cn(
+						"ml-1 shrink-0 font-sans font-semibold text-[10px]",
+						changeStatus === "added"
+							? "text-emerald-600 dark:text-emerald-400"
+							: changeStatus === "deleted"
+								? "text-red-600 dark:text-red-400"
+								: "text-amber-600 dark:text-amber-400",
+					)}
+				>
+					{changeStatus === "added"
+						? "A"
+						: changeStatus === "deleted"
+							? "D"
+							: "M"}
+				</span>
+			) : null}
 		</FileTreeFile>
 	);
 }

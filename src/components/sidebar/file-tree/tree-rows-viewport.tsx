@@ -7,6 +7,7 @@ import { Bot, FolderIcon, ScrollText, Sparkles } from "lucide-react";
 import type { ReactNode } from "react";
 import { TREE_ROW_INDENT_STEP_PX } from "@/components/sidebar/tree-row-styles";
 import { contextPathIcon } from "@/lib/agent/context-path-icon";
+import { normalizePath } from "@/lib/core/path";
 import {
 	formatPaperTreeLabel,
 	type PaperMetadata,
@@ -16,6 +17,7 @@ import {
 	paperNeedsRead,
 } from "@/lib/paper";
 import { PLAZA_VIRTUAL_PATH } from "@/lib/plaza";
+import type { ReviewChangeStatus } from "@/lib/review/api";
 import type { FileNode } from "@/lib/vault";
 import {
 	isVaultAgentRoot,
@@ -50,6 +52,7 @@ type RowContext = {
 	texCompile?: TexCompileActions;
 	vaultPath?: string | null;
 	skillLabels?: ReadonlyMap<string, SkillTreeLabel>;
+	changeStatusByPath?: ReadonlyMap<string, ReviewChangeStatus>;
 	renameDraft?: TreeRenameDraft | null;
 	onConfirmRename?: (path: string, newName: string) => void | Promise<void>;
 	onCancelRename?: () => void;
@@ -234,6 +237,11 @@ function renderRow(
 			texCompile={props.texCompile}
 			vaultPath={props.vaultPath}
 			skillLabels={props.skillLabels}
+			changeStatus={
+				row.node.kind === "file"
+					? props.changeStatusByPath?.get(normalizePath(row.node.path))
+					: undefined
+			}
 		/>
 	);
 }
