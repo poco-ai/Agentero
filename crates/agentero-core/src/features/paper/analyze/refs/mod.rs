@@ -6,8 +6,14 @@
 
 pub mod bbl;
 pub mod bib;
+pub mod check;
 pub mod citing;
 pub mod latex;
+
+pub use check::{
+    check_citations, read_check_sidecar, CheckHooks, CitationCheckEntry, CitationCheckIssue,
+    CitationCheckSidecar, CitationCheckSummary, MatchedRecord, CHECK_SIDECAR_FILE,
+};
 
 use crate::error::AppError;
 use crate::features::catalog::papers::{self, PaperRecord};
@@ -911,6 +917,84 @@ fn attach_local_matches(citations: &mut [Citation], catalog: &[PaperRecord], sel
     }
 }
 
+/// One library paper whose reference list cites the queried reference.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct CitedByPaper {
+    /// Vault-relative paper folder path.
+    pub path: String,
+    /// Display title from the catalog.
+    pub title: String,
+}
+
+/// Which **other** papers in the vault cite the reference identified by
+/// `doi` / `arxiv_id` / `title` — the same matching rules as
+/// [`attach_local_matches`], applied to every paper's reference sidecar.
+/// `exclude_path` is the paper currently being read, so its own bibliography
+/// does not count. Returns at most `limit` papers in catalog order
+/// (newest first); titles come from the catalog.
+pub fn citation_cited_by(
+    vault: &Path,
+    exclude_path: &str,
+    doi: Option<&str>,
+    arxiv_id: Option<&str>,
+    title: Option<&str>,
+    limit: usize,
+) -> Result<Vec<CitedByPaper>, AppError> {
+    let doi_key = doi
+        .map(|d| d.trim().to_lowercase())
+        .filter(|d| !d.is_empty());
+    let arxiv_key = arxiv_id
+        .map(|a| latex::strip_arxiv_version(a).to_lowercase())
+        .filter(|a| !a.is_empty());
+    let title_key = title
+        .map(latex::title_compact_key)
+        .filter(|t| t.len() >= 15);
+    if doi_key.is_none() && arxiv_key.is_none() && title_key.is_none() {
+        return Ok(Vec::new());
+    }
+    let catalog = papers::list_all(vault)?;
+    let mut out: Vec<CitedByPaper> = Vec::new();
+    for record in &catalog {
+        if out.len() >= limit {
+            break;
+        }
+        if record.path.is_empty() || record.path == exclude_path {
+            continue;
+        }
+        let sidecar_path = vault.join(&record.path).join("source").join(SIDECAR_FILE);
+        let Some(sidecar) = read_sidecar(&sidecar_path) else {
+            continue;
+        };
+        let cites_it = sidecar.citations.iter().any(|c| {
+            let m = &c.metadata;
+            if let (Some(query), Some(theirs)) = (doi_key.as_deref(), m.doi.as_deref()) {
+                if theirs.trim().to_lowercase() == query {
+                    return true;
+                }
+            }
+            if let (Some(query), Some(theirs)) = (arxiv_key.as_deref(), m.arxiv_id.as_deref()) {
+                if latex::strip_arxiv_version(theirs).to_lowercase() == query {
+                    return true;
+                }
+            }
+            if let (Some(query), Some(theirs)) = (title_key.as_deref(), m.title.as_deref()) {
+                if latex::title_compact_key(theirs) == query {
+                    return true;
+                }
+            }
+            false
+        });
+        if cites_it {
+            out.push(CitedByPaper {
+                path: record.path.clone(),
+                title: record.title.clone(),
+            });
+        }
+    }
+    Ok(out)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -935,6 +1019,77 @@ K.~He.
 \newblock Deep residual learning, 2016. doi:10.1109/CVPR.2016.90
 \end{thebibliography}
 "#;
+
+    #[tokio::test]
+    async fn citation_cited_by_scans_sidecars_and_excludes_self() {
+        let vault = temp_vault("citedby");
+        // The paper being read plus a second paper citing the same reference.
+        fs::write(vault.join("papers/demo/source/main.bbl"), BBL).unwrap();
+        fs::create_dir_all(vault.join("papers/other/source")).unwrap();
+        fs::write(vault.join("papers/other/NOTES.md"), "# note").unwrap();
+        fs::write(vault.join("papers/other/source/main.bbl"), BBL).unwrap();
+        // Titles only come from .bib enrichment (bbl entries stay unresolved),
+        // which is what the title-matching branch needs.
+        fs::write(
+            vault.join("papers/other/source/refs.bib"),
+            r#"@article{vaswani2017, title={Attention Is All You Need},
+                author={Vaswani, Ashish}, year={2017}, journal={NeurIPS}}"#,
+        )
+        .unwrap();
+        let demo = PaperRecord::local_pdf("demo".into(), "Demo".into()).at_path("papers/demo");
+        papers::upsert_paper(&vault, &demo).unwrap();
+        let other =
+            PaperRecord::local_pdf("other".into(), "Other paper".into()).at_path("papers/other");
+        papers::upsert_paper(&vault, &other).unwrap();
+        // Build both reference sidecars offline (bbl mode).
+        parse_paper_refs(&vault, "papers/demo", false, false)
+            .await
+            .unwrap();
+        parse_paper_refs(&vault, "papers/other", false, false)
+            .await
+            .unwrap();
+
+        // arXiv id (version-suffixed on the query side) matches the other paper.
+        let out =
+            citation_cited_by(&vault, "papers/demo", None, Some("1706.03762v7"), None, 5).unwrap();
+        assert_eq!(
+            out,
+            vec![CitedByPaper {
+                path: "papers/other".into(),
+                title: "Other paper".into(),
+            }]
+        );
+        // Title matching (same normalized key).
+        let out = citation_cited_by(
+            &vault,
+            "papers/demo",
+            None,
+            None,
+            Some("Attention is all you need."),
+            5,
+        )
+        .unwrap();
+        assert_eq!(out.len(), 1);
+        // The excluded paper never counts; the other one still does.
+        let out = citation_cited_by(
+            &vault,
+            "papers/other",
+            Some("10.1109/CVPR.2016.90"),
+            None,
+            None,
+            5,
+        )
+        .unwrap();
+        assert_eq!(out.len(), 1);
+        assert_eq!(out[0].path, "papers/demo");
+        // No usable identifiers → empty without touching sidecars.
+        assert!(
+            citation_cited_by(&vault, "papers/demo", None, None, None, 5)
+                .unwrap()
+                .is_empty()
+        );
+        let _ = fs::remove_dir_all(&vault);
+    }
 
     #[tokio::test]
     async fn parses_local_bbl_offline_and_caches() {
