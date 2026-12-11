@@ -321,6 +321,20 @@ export const commands = {
 	vaultTreeBuild: (vaultPath: string) => typedError<ApiResult<VaultTreeNode_Serialize[]>, string>(__TAURI_INVOKE("vault_tree_build", { vaultPath })),
 	/**  List one directory's children (lazy expand / targeted tree refresh). */
 	vaultTreeChildren: (vaultPath: string, dirPath: string) => typedError<ApiResult<VaultTreeNode_Serialize[]>, string>(__TAURI_INVOKE("vault_tree_children", { vaultPath, dirPath })),
+	/**  Initialize or sync the vault-external baseline snapshot cache and return pending changes. */
+	vaultReviewInit: (vaultPath: string) => __TAURI_INVOKE<ApiResult<ReviewSummary_Serialize>>("vault_review_init", { vaultPath }),
+	/**  Scan and return all pending unreviewed changes and recently confirmed items for the vault. */
+	vaultReviewList: (vaultPath: string) => __TAURI_INVOKE<ApiResult<ReviewSummary_Serialize>>("vault_review_list", { vaultPath }),
+	/**  Read the before/after diff payload for a vault-relative file (live vs baseline, or snapshot pair). */
+	vaultReviewGetDiff: (vaultPath: string, relPath: string, beforeSnapshotId: string | null, afterSnapshotId: string | null) => __TAURI_INVOKE<ApiResult<ReviewFileDiff>>("vault_review_get_diff", { vaultPath, relPath, beforeSnapshotId, afterSnapshotId }),
+	/**  Accept (confirm) pending changes for the specified relative paths, or all pending changes. */
+	vaultReviewAccept: (vaultPath: string, relPaths: string[], acceptAll: boolean) => __TAURI_INVOKE<ApiResult<ReviewSummary_Serialize>>("vault_review_accept", { vaultPath, relPaths, acceptAll }),
+	/**  Advance a single file's baseline directly (used for per-hunk Accept). */
+	vaultReviewSetBaseline: (vaultPath: string, relPath: string, baselineText: string) => __TAURI_INVOKE<ApiResult<ReviewSummary_Serialize>>("vault_review_set_baseline", { vaultPath, relPath, baselineText }),
+	/**  Update baseline on a user editor save when the file has no unreviewed external/agent diff. */
+	vaultReviewNoteUserSave: (vaultPath: string, absPath: string, content: string, previousSaved: string | null) => __TAURI_INVOKE<ApiResult<boolean>>("vault_review_note_user_save", { vaultPath, absPath, content, previousSaved }),
+	/**  Read a stored snapshot blob by ID (for safe frontend revert/undo). */
+	vaultReviewReadSnapshot: (vaultPath: string, snapshotId: string) => __TAURI_INVOKE<ApiResult<string>>("vault_review_read_snapshot", { vaultPath, snapshotId }),
 	/**  Move or rename one local Vault path while updating resolved internal links. */
 	wikiMove: (args: WikiMoveArgs) => typedError<ApiResult<WikiRenameResult>, string>(__TAURI_INVOKE("wiki_move", { args })),
 	/**
@@ -1061,6 +1075,7 @@ export const events = {
 	vaultFileChanged: makeEvent<VaultFileChangedEvent_Deserialize>("vault:file-changed"),
 	vaultOpenError: makeEvent<VaultOpenErrorEvent>("vault:open-error"),
 	vaultOpenRequest: makeEvent<VaultOpenRequestEvent>("vault:open-request"),
+	vaultReviewChanged: makeEvent<VaultReviewChangedEvent>("vault:review-changed"),
 	windowClosed: makeEvent<WindowClosedEvent_Deserialize>("window:closed"),
 	wordChanged: makeEvent<WordChangedEvent>("word:changed"),
 };
@@ -1136,6 +1151,7 @@ export type AcpHistoryLine_Deserialize = {
 	parts?: AcpHistoryPart_Deserialize[],
 	sources?: string[],
 	artifacts?: PresentedFile[],
+	changedFiles?: AgentTurnFileChange_Deserialize[],
 };
 
 /**  A single history line reconstructed from ACP `session/load` replay. */
@@ -1149,6 +1165,7 @@ export type AcpHistoryLine_Serialize = {
 	parts?: AcpHistoryPart_Serialize[],
 	sources?: string[],
 	artifacts?: PresentedFile[],
+	changedFiles?: AgentTurnFileChange_Serialize[],
 };
 
 /**  Ordered slice of a replayed agent turn (mirrors the frontend `AgentPart`). */
@@ -1624,6 +1641,7 @@ export type AgentResultPayload_Deserialize = {
 	promptOnly?: boolean,
 	sources: string[],
 	artifacts?: PresentedFile[],
+	changedFiles?: AgentTurnFileChange_Deserialize[],
 	stopReason?: string | null,
 	/**
 	 *  Durable ACP provider session id for the next continue
@@ -1644,6 +1662,7 @@ export type AgentResultPayload_Serialize = {
 	promptOnly: boolean,
 	sources: string[],
 	artifacts: PresentedFile[],
+	changedFiles?: AgentTurnFileChange_Serialize[],
 	stopReason?: string | null,
 	/**
 	 *  Durable ACP provider session id for the next continue
@@ -1879,6 +1898,37 @@ export type AgentToolEvt = AgentToolEvt_Serialize | AgentToolEvt_Deserialize;
 export type AgentToolEvt_Deserialize = AgentToolEvent_Deserialize;
 
 export type AgentToolEvt_Serialize = AgentToolEvent_Serialize;
+
+/**  One vault file added, modified, or deleted during an Agent turn. */
+export type AgentTurnFileChange = AgentTurnFileChange_Serialize | AgentTurnFileChange_Deserialize;
+
+/**  One vault file added, modified, or deleted during an Agent turn. */
+export type AgentTurnFileChange_Deserialize = {
+	/**  Vault-relative forward-slash path (e.g. `notes/draft.md`). */
+	path: string,
+	/**  `"modified"` | `"added"` | `"deleted"` */
+	status: string,
+	addedLines: number,
+	removedLines: number,
+	addedWords?: number | null,
+	removedWords?: number | null,
+	beforeSnapshotId?: string | null,
+	afterSnapshotId?: string | null,
+};
+
+/**  One vault file added, modified, or deleted during an Agent turn. */
+export type AgentTurnFileChange_Serialize = {
+	/**  Vault-relative forward-slash path (e.g. `notes/draft.md`). */
+	path: string,
+	/**  `"modified"` | `"added"` | `"deleted"` */
+	status: string,
+	addedLines: number,
+	removedLines: number,
+	addedWords?: number | null,
+	removedWords?: number | null,
+	beforeSnapshotId?: string | null,
+	afterSnapshotId?: string | null,
+};
 
 /**
  *  Per-turn token usage, cost, and timing telemetry captured from ACP
@@ -3394,6 +3444,37 @@ export type CompileLogEvent = {
 	jobId: string,
 	rootPath: string,
 	line: string,
+};
+
+/**  One recently confirmed (accepted) file change retained for quick inspection. */
+export type ConfirmedReviewChange = ConfirmedReviewChange_Serialize | ConfirmedReviewChange_Deserialize;
+
+/**  One recently confirmed (accepted) file change retained for quick inspection. */
+export type ConfirmedReviewChange_Deserialize = {
+	id: string,
+	relPath: string,
+	status: ReviewChangeStatus,
+	addedLines: number,
+	removedLines: number,
+	addedWords?: number | null,
+	removedWords?: number | null,
+	beforeSnapshotId: string,
+	afterSnapshotId: string,
+	confirmedAtMs: number,
+};
+
+/**  One recently confirmed (accepted) file change retained for quick inspection. */
+export type ConfirmedReviewChange_Serialize = {
+	id: string,
+	relPath: string,
+	status: ReviewChangeStatus,
+	addedLines: number,
+	removedLines: number,
+	addedWords?: number | null,
+	removedWords?: number | null,
+	beforeSnapshotId: string,
+	afterSnapshotId: string,
+	confirmedAtMs: number,
 };
 
 export type ConnectorErrorCode = "portInUse" | "bindFailed" | "serverStopped" | "invalidPort";
@@ -6442,6 +6523,55 @@ export type ResolvedLink_Serialize = {
 	candidates?: string[],
 };
 
+/**  Change status matching Git-like semantics (`M`, `A`, `D`). */
+export type ReviewChangeStatus = "modified" | "added" | "deleted";
+
+/**  One unreviewed pending file change relative to the local baseline. */
+export type ReviewFileChange = {
+	/**  Vault-relative forward-slash path (e.g. `notes/draft.md`). */
+	relPath: string,
+	status: ReviewChangeStatus,
+	addedLines: number,
+	removedLines: number,
+	/**  Actual added word/CJK-character delta computed on fine-grained diff spans. */
+	addedWords: number,
+	/**  Actual removed word/CJK-character delta computed on fine-grained diff spans. */
+	removedWords: number,
+	beforeSnapshotId: string,
+	afterSnapshotId: string,
+	updatedAtMs: number,
+};
+
+/**  Full text payload for rendering a file's before/after diff. */
+export type ReviewFileDiff = {
+	relPath: string,
+	status: ReviewChangeStatus,
+	beforeText: string,
+	afterText: string,
+	beforeSnapshotId: string,
+	afterSnapshotId: string,
+	addedLines: number,
+	removedLines: number,
+	addedWords: number,
+	removedWords: number,
+	isPending: boolean,
+};
+
+/**  Snapshot of a vault's review state (pending + recently confirmed). */
+export type ReviewSummary = ReviewSummary_Serialize | ReviewSummary_Deserialize;
+
+/**  Snapshot of a vault's review state (pending + recently confirmed). */
+export type ReviewSummary_Deserialize = {
+	pending: ReviewFileChange[],
+	confirmed: ConfirmedReviewChange_Deserialize[],
+};
+
+/**  Snapshot of a vault's review state (pending + recently confirmed). */
+export type ReviewSummary_Serialize = {
+	pending: ReviewFileChange[],
+	confirmed: ConfirmedReviewChange_Serialize[],
+};
+
 export type RtexEventEvt = RtexEventPayload;
 
 /**
@@ -7697,6 +7827,15 @@ export type VaultOpenPayload = {
 };
 
 export type VaultOpenRequestEvent = VaultOpenPayload;
+
+export type VaultReviewChangedEvent = VaultReviewChangedPayload;
+
+/**  Event payload emitted on `vault:review-changed`. */
+export type VaultReviewChangedPayload = {
+	vaultPath: string,
+	pendingCount: number,
+	touchedPaths: string[],
+};
 
 export type VaultSearchArgs = {
 	vaultPath: string,

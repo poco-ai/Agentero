@@ -1052,6 +1052,60 @@ pub(crate) fn cap_tool_payload(value: Option<serde_json::Value>) -> Option<serde
     )))
 }
 
+/// Extract file-mutation signals (`ToolCallContent::Diff` old/new text and
+/// `locations` on Edit/Delete/Move tools) from an ACP `SessionUpdate` so the
+/// vault review tracker can record pre-edit fallback baselines.
+pub(crate) fn extract_acp_tool_file_signals(
+    update: &SessionUpdate,
+) -> Vec<crate::features::vault::review::AcpFileSignal> {
+    use crate::features::vault::review::AcpFileSignal;
+
+    let mut signals = Vec::new();
+    let collect_content = |content: &[ToolCallContent], out: &mut Vec<AcpFileSignal>| {
+        for item in content {
+            if let ToolCallContent::Diff(diff) = item {
+                out.push(AcpFileSignal {
+                    path: diff.path.to_string_lossy().into_owned(),
+                    old_text: diff.old_text.clone(),
+                });
+            }
+        }
+    };
+    let is_mutation_kind =
+        |k: ToolKind| matches!(k, ToolKind::Edit | ToolKind::Delete | ToolKind::Move);
+
+    match update {
+        SessionUpdate::ToolCall(tc) => {
+            collect_content(&tc.content, &mut signals);
+            if is_mutation_kind(tc.kind) {
+                for loc in &tc.locations {
+                    signals.push(AcpFileSignal {
+                        path: loc.path.to_string_lossy().into_owned(),
+                        old_text: None,
+                    });
+                }
+            }
+        }
+        SessionUpdate::ToolCallUpdate(upd) => {
+            if let Some(content) = upd.fields.content.as_deref() {
+                collect_content(content, &mut signals);
+            }
+            if upd.fields.kind.is_none_or(is_mutation_kind) {
+                if let Some(locations) = upd.fields.locations.as_deref() {
+                    for loc in locations {
+                        signals.push(AcpFileSignal {
+                            path: loc.path.to_string_lossy().into_owned(),
+                            old_text: None,
+                        });
+                    }
+                }
+            }
+        }
+        _ => {}
+    }
+    signals
+}
+
 pub(crate) fn emit_rich_session_update(
     app: &AgentEventEmitter,
     session_id: &str,
@@ -1915,5 +1969,27 @@ mod session_models_fallback_tests {
         // A stale partial snapshot must not shrink it again.
         store_richer_models(&mut slot, event(&["deepseek/deepseek-flash"]));
         assert_eq!(slot.as_ref().expect("stored").models.len(), 2);
+    }
+
+    #[test]
+    fn extracts_acp_diff_and_location_file_signals() {
+        use super::extract_acp_tool_file_signals;
+        use agent_client_protocol::v1::schema::{
+            Diff, SessionUpdate, ToolCall, ToolCallContent, ToolCallLocation, ToolKind,
+        };
+        use std::path::PathBuf;
+
+        let diff = Diff::new(PathBuf::from("notes/draft.md"), "new body")
+            .old_text(Some("old body".to_string()));
+        let tc = ToolCall::new("tc-1", "Edit note")
+            .kind(ToolKind::Edit)
+            .content(vec![ToolCallContent::Diff(diff)])
+            .locations(vec![ToolCallLocation::new(PathBuf::from("notes/other.md"))]);
+        let signals = extract_acp_tool_file_signals(&SessionUpdate::ToolCall(tc));
+        assert_eq!(signals.len(), 2);
+        assert_eq!(signals[0].path, "notes/draft.md");
+        assert_eq!(signals[0].old_text.as_deref(), Some("old body"));
+        assert_eq!(signals[1].path, "notes/other.md");
+        assert_eq!(signals[1].old_text, None);
     }
 }

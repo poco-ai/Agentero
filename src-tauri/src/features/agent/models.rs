@@ -590,6 +590,26 @@ pub struct AgentSubagentMeta {
     pub background: bool,
 }
 
+/// One vault file added, modified, or deleted during an Agent turn.
+#[derive(specta::Type, Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentTurnFileChange {
+    /// Vault-relative forward-slash path (e.g. `notes/draft.md`).
+    pub path: String,
+    /// `"modified"` | `"added"` | `"deleted"`
+    pub status: String,
+    pub added_lines: u32,
+    pub removed_lines: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub added_words: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub removed_words: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub before_snapshot_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub after_snapshot_id: Option<String>,
+}
+
 #[derive(specta::Type, Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AgentResultPayload {
@@ -604,6 +624,8 @@ pub struct AgentResultPayload {
     pub sources: Vec<String>,
     #[serde(default)]
     pub artifacts: Vec<agentero_core::features::context::PresentedFile>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub changed_files: Vec<AgentTurnFileChange>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stop_reason: Option<String>,
     /// Durable ACP provider session id for the next continue
@@ -974,6 +996,8 @@ pub struct AcpHistoryLine {
     pub sources: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub artifacts: Vec<agentero_core::features::context::PresentedFile>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub changed_files: Vec<AgentTurnFileChange>,
 }
 
 /// Response for `agent_delete_session`.

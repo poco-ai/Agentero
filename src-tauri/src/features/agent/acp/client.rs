@@ -387,6 +387,7 @@ pub(crate) fn cancelled_payload(
         prompt_only: false,
         sources: Vec::new(),
         artifacts: Vec::new(),
+        changed_files: Vec::new(),
         content,
         reasoning: (!reasoning.is_empty()).then_some(reasoning),
         stop_reason: Some("cancelled".to_string()),

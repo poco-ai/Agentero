@@ -11,8 +11,8 @@ use crate::features::agent::acp::probe::sync_steering_capability;
 use crate::features::agent::acp::terminal::AcpTerminalManager;
 use crate::features::agent::acp::updates::{
     agent_cost_from_acp, emit_rich_session_update, emit_session_config_options,
-    is_pi_startup_banner, models_from_config_options, should_drop_codex_instruction_warning,
-    stream_from_update, ToolOutputAccumulator,
+    extract_acp_tool_file_signals, is_pi_startup_banner, models_from_config_options,
+    should_drop_codex_instruction_warning, stream_from_update, ToolOutputAccumulator,
 };
 use crate::features::agent::budget::ACP_TIMEOUT;
 use crate::features::agent::context_turn::{
@@ -22,7 +22,7 @@ use crate::features::agent::hosted_turn::{HostedTurn, TurnLease};
 use crate::features::agent::models::{
     is_builtin_template, AgentCost, AgentDescriptor, AgentFailedEvent, AgentResultPayload,
     AgentStatusEvent, AgentSteerOutcome, AgentStreamEvent, AgentStreamKind, AgentTemplate,
-    AgentTurnTelemetry, PromptImage,
+    AgentTurnFileChange, AgentTurnTelemetry, PromptImage,
 };
 use crate::features::agent::prompt::envelope::build_prompt;
 use crate::features::agent::prompt::skills::{
@@ -358,7 +358,97 @@ pub(crate) struct RunOnceContext {
     vault_path: Option<String>,
     target: Option<String>,
     telemetry: Arc<Mutex<TurnTelemetryTracker>>,
+    turn_changes: Arc<Mutex<TurnChangeTracker>>,
     run_controller: Option<AgentRunController>,
+}
+
+#[derive(Default)]
+struct TurnChangeTracker {
+    local_vault: Option<PathBuf>,
+    before_map:
+        Option<std::collections::HashMap<String, crate::features::vault::review::TurnFileSnapshot>>,
+    acp_signals: Vec<crate::features::vault::review::AcpFileSignal>,
+    finalized: Option<Vec<AgentTurnFileChange>>,
+}
+
+impl TurnChangeTracker {
+    fn new(local_vault: Option<PathBuf>) -> Self {
+        Self {
+            local_vault,
+            ..Self::default()
+        }
+    }
+
+    fn begin(&mut self) {
+        let Some(vault) = self.local_vault.as_deref() else {
+            return;
+        };
+        match crate::features::vault::review::capture_turn_start(vault) {
+            Ok(map) => {
+                self.before_map = Some(map);
+                self.acp_signals.clear();
+                self.finalized = None;
+            }
+            Err(error) => {
+                log::warn!(target: "agentero::agent", "capture turn start snapshot: {error}");
+            }
+        }
+    }
+
+    fn note_acp_signals(&mut self, signals: Vec<crate::features::vault::review::AcpFileSignal>) {
+        if signals.is_empty() {
+            return;
+        }
+        if let Some(vault) = self.local_vault.as_deref() {
+            for sig in &signals {
+                if sig.old_text.is_some() {
+                    let _ = crate::features::vault::review::record_acp_pre_edit_baseline(
+                        vault,
+                        &sig.path,
+                        sig.old_text.as_deref(),
+                    );
+                }
+            }
+        }
+        self.acp_signals.extend(signals);
+    }
+
+    fn finish(&mut self) -> Vec<AgentTurnFileChange> {
+        if let Some(existing) = &self.finalized {
+            return existing.clone();
+        }
+        let Some(vault) = self.local_vault.as_deref() else {
+            return Vec::new();
+        };
+        let Some(before) = self.before_map.as_ref() else {
+            return Vec::new();
+        };
+        let changes = match crate::features::vault::review::finalize_turn_changes(
+            vault,
+            before,
+            &self.acp_signals,
+        ) {
+            Ok(list) => list
+                .into_iter()
+                .map(|item| AgentTurnFileChange {
+                    path: item.rel_path,
+                    status: item.status.as_str().to_string(),
+                    added_lines: item.added_lines,
+                    removed_lines: item.removed_lines,
+                    added_words: Some(item.added_words),
+                    removed_words: Some(item.removed_words),
+                    before_snapshot_id: Some(item.before_snapshot_id),
+                    after_snapshot_id: Some(item.after_snapshot_id),
+                })
+                .collect(),
+            Err(error) => {
+                log::warn!(target: "agentero::agent", "finalize turn file changes: {error}");
+                Vec::new()
+            }
+        };
+        self.finalized = Some(changes.clone());
+        changes
+    }
 }
 
 const MAX_PLAUSIBLE_TPS: f64 = 5000.0;
@@ -542,6 +632,13 @@ impl RunOnceContext {
             vault_path: params.vault_path.clone(),
             target: params.target.clone(),
             telemetry: Arc::new(Mutex::new(TurnTelemetryTracker::default())),
+            turn_changes: Arc::new(Mutex::new(TurnChangeTracker::new(
+                if params.remote.is_none() {
+                    params.vault_path.as_deref().map(PathBuf::from)
+                } else {
+                    None
+                },
+            ))),
             run_controller: params.run_controller.clone(),
         }
     }
@@ -580,6 +677,12 @@ impl RunOnceContext {
                 | SessionUpdate::UsageUpdate(_)
                 | SessionUpdate::Notice(_)
                 | SessionUpdate::SessionInfoUpdate(_) => {
+                    let acp_signals = extract_acp_tool_file_signals(&notification.update);
+                    if !acp_signals.is_empty() {
+                        if let Ok(mut tracker) = self.turn_changes.lock() {
+                            tracker.note_acp_signals(acp_signals);
+                        }
+                    }
                     emit_rich_session_update(
                         &self.app,
                         &self.session_id,
@@ -683,6 +786,12 @@ impl RunOnceContext {
                 _ => {}
             }
         }
+        let acp_signals = extract_acp_tool_file_signals(&notification.update);
+        if !acp_signals.is_empty() {
+            if let Ok(mut tracker) = self.turn_changes.lock() {
+                tracker.note_acp_signals(acp_signals);
+            }
+        }
         emit_rich_session_update(
             &self.app,
             &self.session_id,
@@ -711,8 +820,55 @@ impl RunOnceContext {
     /// Flush buffered stream text, then emit `agent:completed` (ordered after text).
     fn emit_completed(&self, mut payload: AgentResultPayload) -> AgentResultPayload {
         self.coalescer.flush();
+        let changed_files = self
+            .turn_changes
+            .lock()
+            .ok()
+            .map(|mut tracker| tracker.finish())
+            .unwrap_or_default();
+        payload.changed_files = changed_files;
         if let Some(turn) = &self.turn {
-            (payload.sources, payload.artifacts) = turn.receipt(&payload.content);
+            (payload.sources, payload.artifacts) =
+                turn.receipt(&payload.content, &payload.changed_files);
+        } else if !payload.changed_files.is_empty() {
+            if let (Some(vault), Some(provider_session)) = (
+                self.vault_path.as_deref(),
+                payload.provider_session_id.as_deref(),
+            ) {
+                if let Ok(file) = super::receipts::ReceiptFile::new(
+                    Path::new(vault),
+                    &self.agent_id,
+                    provider_session,
+                    &self.message_id,
+                ) {
+                    if let Err(error) = file.write(
+                        &payload.content,
+                        &payload.sources,
+                        &payload.artifacts,
+                        &payload.changed_files,
+                    ) {
+                        log::warn!(target: "agentero::agent", "save turn change receipt: {error}");
+                    }
+                }
+            }
+        }
+        if !payload.changed_files.is_empty() {
+            if let Some(vault) = self.vault_path.as_deref() {
+                let touched: Vec<String> = payload
+                    .changed_files
+                    .iter()
+                    .map(|f| f.path.clone())
+                    .collect();
+                let pending_count = crate::features::vault::review::list_changes(Path::new(vault))
+                    .map(|s| s.pending.len() as u32)
+                    .unwrap_or(touched.len() as u32);
+                crate::features::vault::review::commands::emit_review_changed(
+                    self.app.app_handle(),
+                    vault,
+                    pending_count,
+                    touched,
+                );
+            }
         }
         let _ = self.app.emit("agent:completed", payload.clone());
         payload
@@ -913,6 +1069,9 @@ impl RunOnceContext {
                     .and_then(|ev| (!ev.current_id.is_empty()).then_some(ev.current_id))
                     .or_else(|| preferences.model_id.clone());
             tracker.start(active_model);
+        }
+        if let Ok(mut tracker) = self.turn_changes.lock() {
+            tracker.begin();
         }
         // Status: the prompt is on the wire; the next signal is model output.
         let _ = self.app.emit(
@@ -1200,6 +1359,7 @@ impl RunOnceContext {
                 && self.turn.as_ref().is_none_or(|turn| turn.grant.is_none()),
             sources: self.prefetched_sources.clone(),
             artifacts: Vec::new(),
+            changed_files: Vec::new(),
             stop_reason: self.stop_reason.lock().ok().and_then(|g| g.clone()),
             provider_session_id: Some(acp_session_id.to_string()),
             telemetry,

@@ -1,4 +1,5 @@
 //! Short-lived CLI authority and actual evidence/outputs owned by one desktop turn.
+use super::models::AgentTurnFileChange;
 use super::session::receipts::ReceiptFile;
 use agentero_core::{
     error::AppError,
@@ -138,14 +139,19 @@ impl HostedTurn {
         let history = usage.history.as_ref().ok_or_else(|| {
             AppError::domain("turn_unavailable", "the provider session has not started")
         })?;
-        history.write("", &usage.sources, &artifacts)?;
+        history.write("", &usage.sources, &artifacts, &[])?;
         usage.artifacts = artifacts;
         Ok(json!({"items":items}))
     }
-    pub fn receipt(&self, answer: &str) -> (Vec<String>, Vec<PresentedFile>) {
+    pub fn receipt(
+        &self,
+        answer: &str,
+        changed_files: &[AgentTurnFileChange],
+    ) -> (Vec<String>, Vec<PresentedFile>) {
         let usage = self.usage.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(file) = &usage.history {
-            if let Err(error) = file.write(answer, &usage.sources, &usage.artifacts) {
+            if let Err(error) = file.write(answer, &usage.sources, &usage.artifacts, changed_files)
+            {
                 log::warn!(target:"agentero::agent","save turn receipt: {error}");
             }
         }

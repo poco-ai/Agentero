@@ -193,6 +193,7 @@ fn emit_completed(
             sources: params.sources.clone(),
             prompt_only: params.prompt_only,
             artifacts: Vec::new(),
+            changed_files: Vec::new(),
             stop_reason: stop_reason.map(str::to_string),
             provider_session_id: Some(provider_session_id.to_string()),
             telemetry: None,
