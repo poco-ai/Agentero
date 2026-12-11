@@ -1,13 +1,16 @@
 import { describe, expect, it } from "vitest";
 import { countWords } from "@/lib/markdown/stats";
 import {
+	acceptHunk,
 	applyHunkAccept,
 	applyHunkRevert,
 	buildModifiedBlockMarkdown,
+	computeDiffChanges,
 	computeProseDiff,
 	computeTextChangeStats,
 	computeUnifiedDiff,
 	diffCjkInline,
+	revertHunk,
 	splitCjkClauses,
 	tokenizeWords,
 } from "@/lib/review/cjk-diff";
@@ -271,5 +274,60 @@ describe("cjk-diff", () => {
 			addedWords: 0,
 			removedWords: 6,
 		});
+	});
+
+	it("keeps separate change ranges independent even when fewer than 6 unchanged lines separate them", () => {
+		for (const gap of [1, 2, 4, 6]) {
+			const shared = Array.from(
+				{ length: gap },
+				(_, i) => `unchanged ${i + 1}`,
+			);
+			const before = [
+				"header",
+				"first old line",
+				...shared,
+				"second old line",
+				"footer",
+			].join("\n");
+			const after = [
+				"header",
+				"first new line",
+				...shared,
+				"second new line",
+				"footer",
+			].join("\n");
+
+			const unified = computeUnifiedDiff(before, after, 3);
+			expect(unified.hunks).toHaveLength(2);
+			expect(unified.changes).toHaveLength(2);
+			expect(computeDiffChanges(before, after)).toHaveLength(2);
+
+			// Unchanged lines between the two changes stay visible as context, not inside either hunk.
+			expect(
+				unified.hunks[0].lines.every((line) => line.kind !== "context"),
+			).toBe(true);
+			expect(
+				unified.hunks[1].lines.every((line) => line.kind !== "context"),
+			).toBe(true);
+			expect(
+				unified.items.some(
+					(item) => item.kind === "context" && item.lines.length === gap,
+				),
+			).toBe(true);
+
+			// Accepting change 0 leaves change 1 pending and untouched.
+			const acceptedFirst = acceptHunk(before, after, unified.changes[0]);
+			const afterAcceptFirst = computeDiffChanges(acceptedFirst, after);
+			expect(afterAcceptFirst).toHaveLength(1);
+			expect(afterAcceptFirst[0].beforeLines[0].text).toBe("second old line");
+			expect(afterAcceptFirst[0].afterLines[0].text).toBe("second new line");
+
+			// Reverting change 1 restores only change 1 and preserves change 0.
+			const revertedSecond = revertHunk(before, after, unified.changes[1]);
+			const afterRevertSecond = computeDiffChanges(before, revertedSecond);
+			expect(afterRevertSecond).toHaveLength(1);
+			expect(afterRevertSecond[0].beforeLines[0].text).toBe("first old line");
+			expect(afterRevertSecond[0].afterLines[0].text).toBe("first new line");
+		}
 	});
 });

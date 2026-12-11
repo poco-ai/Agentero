@@ -28,22 +28,39 @@ export type DiffLine = {
 	segments?: InlineSegment[];
 };
 
-export type DiffHunk = {
-	index: number;
-	oldStart: number;
-	oldCount: number;
-	newStart: number;
-	newCount: number;
+export type DiffHunkRange = {
 	/** 0-based line indices of the raw changed span (excluding context) for patching. */
 	rawOldStart: number;
 	rawOldEnd: number;
 	rawNewStart: number;
 	rawNewEnd: number;
+};
+
+/**
+ * One independent contiguous run of changed lines (separated from other changes
+ * by at least one unchanged line). Each group can be accepted or reverted
+ * independently and serves as a single jump target.
+ */
+export type DiffChangeGroup = DiffHunkRange & {
+	index: number;
+	oldStart: number;
+	oldCount: number;
+	newStart: number;
+	newCount: number;
+	beforeLines: DiffLine[];
+	afterLines: DiffLine[];
 	lines: DiffLine[];
 };
 
+export type DiffHunk = DiffChangeGroup;
+
 export type UnifiedDiffItem =
 	| { kind: "hunk"; hunk: DiffHunk }
+	| {
+			kind: "context";
+			id: string;
+			lines: DiffLine[];
+	  }
 	| {
 			kind: "collapsed";
 			id: string;
@@ -54,7 +71,9 @@ export type UnifiedDiffItem =
 
 export type UnifiedDiffResult = {
 	items: UnifiedDiffItem[];
+	/** Independent contiguous change groups (same order as rendered hunks). */
 	hunks: DiffHunk[];
+	changes: DiffChangeGroup[];
 	addedLines: number;
 	removedLines: number;
 	addedWords: number;
@@ -575,6 +594,7 @@ export function computeUnifiedDiff(
 		return {
 			items: [],
 			hunks: [],
+			changes: [],
 			addedLines: 0,
 			removedLines: 0,
 			addedWords: 0,
@@ -583,8 +603,9 @@ export function computeUnifiedDiff(
 		};
 	}
 
-	// Identify contiguous changed ranges in `allLines` and merge ranges whose
-	// context windows overlap.
+	// Identify every contiguous run of changed lines (`changeRanges`). Separate
+	// runs are NEVER merged even when their surrounding context overlaps so each
+	// logical edit remains independently revertable, acceptable, and jumpable.
 	const changeRanges: Array<{ start: number; end: number }> = [];
 	let idx = 0;
 	while (idx < allLines.length) {
@@ -595,29 +616,6 @@ export function computeUnifiedDiff(
 		const start = idx;
 		while (idx < allLines.length && allLines[idx].kind !== "context") idx++;
 		changeRanges.push({ start, end: idx });
-	}
-
-	const mergedGroups: Array<{
-		rawStart: number;
-		rawEnd: number;
-		ctxStart: number;
-		ctxEnd: number;
-	}> = [];
-	for (const range of changeRanges) {
-		const ctxStart = Math.max(0, range.start - contextLines);
-		const ctxEnd = Math.min(allLines.length, range.end + contextLines);
-		const prev = mergedGroups[mergedGroups.length - 1];
-		if (prev && ctxStart <= prev.ctxEnd) {
-			prev.rawEnd = range.end;
-			prev.ctxEnd = ctxEnd;
-		} else {
-			mergedGroups.push({
-				rawStart: range.start,
-				rawEnd: range.end,
-				ctxStart,
-				ctxEnd,
-			});
-		}
 	}
 
 	// Map each op index to 0-based (oldPos, newPos) right before that op.
@@ -636,27 +634,59 @@ export function computeUnifiedDiff(
 
 	const items: UnifiedDiffItem[] = [];
 	const hunks: DiffHunk[] = [];
-	let cursor = 0;
 
-	mergedGroups.forEach((group, hunkIndex) => {
-		if (group.ctxStart > cursor) {
-			const collapsedLines = allLines.slice(cursor, group.ctxStart);
-			items.push({
-				kind: "collapsed",
-				id: `collapsed-${cursor}-${group.ctxStart}`,
-				oldStart: oldPosBefore[cursor] + 1,
-				newStart: newPosBefore[cursor] + 1,
-				lines: collapsedLines,
-			});
+	const pushContext = (start: number, end: number) => {
+		if (end <= start) return;
+		items.push({
+			kind: "context",
+			id: `context-${start}-${end}`,
+			lines: allLines.slice(start, end),
+		});
+	};
+	const pushCollapsed = (start: number, end: number) => {
+		if (end <= start) return;
+		items.push({
+			kind: "collapsed",
+			id: `collapsed-${start}-${end}`,
+			oldStart: oldPosBefore[start] + 1,
+			newStart: newPosBefore[start] + 1,
+			lines: allLines.slice(start, end),
+		});
+	};
+
+	let cursor = 0;
+	changeRanges.forEach((range, hunkIndex) => {
+		const gap = range.start - cursor;
+		if (gap > 0) {
+			if (hunkIndex === 0) {
+				if (gap > contextLines) {
+					pushCollapsed(cursor, range.start - contextLines);
+					pushContext(range.start - contextLines, range.start);
+				} else {
+					pushContext(cursor, range.start);
+				}
+			} else if (gap <= contextLines * 2) {
+				pushContext(cursor, range.start);
+			} else {
+				pushContext(cursor, cursor + contextLines);
+				pushCollapsed(cursor + contextLines, range.start - contextLines);
+				pushContext(range.start - contextLines, range.start);
+			}
 		}
 
-		const slice = attachInlineHighlights(
-			allLines.slice(group.ctxStart, group.ctxEnd),
+		const highlighted = attachInlineHighlights(
+			allLines.slice(range.start, range.end),
 		);
-		const oldStart = oldPosBefore[group.ctxStart] + 1;
-		const newStart = newPosBefore[group.ctxStart] + 1;
-		const oldCount = oldPosBefore[group.ctxEnd] - oldPosBefore[group.ctxStart];
-		const newCount = newPosBefore[group.ctxEnd] - newPosBefore[group.ctxStart];
+		const beforeLines = highlighted.filter((line) => line.kind === "delete");
+		const afterLines = highlighted.filter((line) => line.kind === "insert");
+		const rawOldStart = oldPosBefore[range.start];
+		const rawOldEnd = oldPosBefore[range.end];
+		const rawNewStart = newPosBefore[range.start];
+		const rawNewEnd = newPosBefore[range.end];
+		const oldCount = rawOldEnd - rawOldStart;
+		const newCount = rawNewEnd - rawNewStart;
+		const oldStart = rawOldStart + 1;
+		const newStart = rawNewStart + 1;
 
 		const hunk: DiffHunk = {
 			index: hunkIndex,
@@ -664,25 +694,27 @@ export function computeUnifiedDiff(
 			oldCount,
 			newStart,
 			newCount,
-			rawOldStart: oldPosBefore[group.rawStart],
-			rawOldEnd: oldPosBefore[group.rawEnd],
-			rawNewStart: newPosBefore[group.rawStart],
-			rawNewEnd: newPosBefore[group.rawEnd],
-			lines: slice,
+			rawOldStart,
+			rawOldEnd,
+			rawNewStart,
+			rawNewEnd,
+			beforeLines,
+			afterLines,
+			lines: highlighted,
 		};
 		hunks.push(hunk);
 		items.push({ kind: "hunk", hunk });
-		cursor = group.ctxEnd;
+		cursor = range.end;
 	});
 
-	if (cursor < allLines.length) {
-		items.push({
-			kind: "collapsed",
-			id: `collapsed-${cursor}-${allLines.length}`,
-			oldStart: oldPosBefore[cursor] + 1,
-			newStart: newPosBefore[cursor] + 1,
-			lines: allLines.slice(cursor),
-		});
+	const tail = allLines.length - cursor;
+	if (tail > 0) {
+		if (tail > contextLines) {
+			pushContext(cursor, cursor + contextLines);
+			pushCollapsed(cursor + contextLines, allLines.length);
+		} else {
+			pushContext(cursor, allLines.length);
+		}
 	}
 
 	const { addedWords, removedWords } = computeTextChangeStats(
@@ -692,6 +724,7 @@ export function computeUnifiedDiff(
 	return {
 		items,
 		hunks,
+		changes: hunks,
 		addedLines,
 		removedLines,
 		addedWords,
@@ -701,13 +734,24 @@ export function computeUnifiedDiff(
 }
 
 /**
- * Revert a single hunk in `afterText` back to its `beforeText` lines.
+ * Compute independent contiguous change groups between `beforeText` and `afterText`.
+ * Used by the live editable CodeMirror 6 Source Diff view and review actions.
+ */
+export function computeDiffChanges(
+	beforeText: string,
+	afterText: string,
+): DiffChangeGroup[] {
+	return computeUnifiedDiff(beforeText, afterText, 0).changes;
+}
+
+/**
+ * Revert a single change group / hunk in `afterText` back to its `beforeText` lines.
  * Returns the exact next disk content.
  */
 export function applyHunkRevert(
 	beforeText: string,
 	afterText: string,
-	hunk: DiffHunk,
+	hunk: DiffHunkRange,
 ): string {
 	const before = splitLinesForDiff(beforeText);
 	const after = splitLinesForDiff(afterText);
@@ -725,13 +769,13 @@ export function applyHunkRevert(
 }
 
 /**
- * Accept a single hunk by advancing `beforeText` (the baseline) to include
- * that hunk's `afterText` lines. Returns the exact next baseline content.
+ * Accept a single change group / hunk by advancing `beforeText` (the baseline)
+ * to include that change's `afterText` lines. Returns the exact next baseline content.
  */
 export function applyHunkAccept(
 	beforeText: string,
 	afterText: string,
-	hunk: DiffHunk,
+	hunk: DiffHunkRange,
 ): string {
 	const before = splitLinesForDiff(beforeText);
 	const after = splitLinesForDiff(afterText);
@@ -747,6 +791,9 @@ export function applyHunkAccept(
 			: before.hasTrailingNewline || after.hasTrailingNewline;
 	return joinLinesForDiff(nextLines, trailing);
 }
+
+export const revertHunk = applyHunkRevert;
+export const acceptHunk = applyHunkAccept;
 
 type RawMarkdownBlock = {
 	text: string;
