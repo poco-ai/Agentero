@@ -15,6 +15,7 @@ import { isTauri } from "@/lib/core/tauri";
 import { localFileToArrayBuffer } from "@/lib/paper";
 import { isRecentBookmarkWrite } from "@/lib/pdf/bookmark-echo";
 import { isResearchTablePath } from "@/lib/research-table/model";
+import { noteUserSaveBaseline } from "@/lib/review/api";
 import {
 	isMarkdownPath,
 	isPathMissingError,
@@ -540,6 +541,7 @@ function persistTextLike(
 				}
 				await writeVaultFile(path, content);
 				if (!session.isActive()) return false;
+				noteUserSaveBaseline(getVaultPath(), path, content, lastSaved);
 				lastOwnWriteByPath.set(normalizedPath, { content, writerId });
 				// Advance the seed and remember the body before any await. Wiki
 				// indexing yields long enough for the watcher echo to land; if the
