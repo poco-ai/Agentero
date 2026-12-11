@@ -26,10 +26,10 @@ When the user names a version and asks to ship it:
    Stop if unrelated work is present.
 2. Push the release branch, then create and push the annotated tag `v<version>`
    on that version commit. The tag without `v` must match every version field.
-3. Never move or overwrite a remote tag that GitHub Actions has already observed
-   or that is attached to a Release. If the workflow has not yet observed a
-   newly pushed tag, a user-requested correction may replace that tag; otherwise
-   stop and report the immutability conflict.
+3. Never move or overwrite a tag belonging to an already **published** GitHub
+   Release. While `v<version>` is still unpublished (no Release yet, or only a
+   Draft Release from a failed run), the tag may be deleted and re-created on a
+   fix commit for the same version (see step 7).
 4. Identify the Release workflow run created by the tag. Monitor it through
    completion, including validation, Draft creation, installers, Android, CLI,
    and updater assets.
@@ -37,9 +37,18 @@ When the user names a version and asks to ship it:
    release for them.
 6. For a failure caused by runner capacity or other transient infrastructure,
    rerun the failed GitHub Actions job. Do not create a new commit or tag.
-7. For a real code, configuration, test, or workflow failure, fix it, commit and
-   push the correction, then create and push a new release tag for the corrected
-   commit. Continue from that run. Do not rewrite the previously observed tag.
+7. For a real code, configuration, test, or workflow failure while the Release
+   is still unpublished (Draft or not yet created): fix the failure on the
+   release branch, verify locally, commit, and push the fix commit. **Do not
+   bump to a new version number** (stay on the same `<version>` instead of
+   burning the next patch version). Then cancel any still-running jobs of the
+   failed Release workflow run, delete the existing `v<version>` tag locally
+   and remotely (`git tag -d v<version>` and
+   `git push origin :refs/tags/v<version>`), remove any stale Draft Release for
+   `v<version>` if one was created, and re-create and push the annotated
+   `v<version>` tag on the corrected commit so the Release workflow runs again
+   for `<version>`. Continue monitoring from that run. Never rewrite a tag that
+   belongs to an already published Release.
 8. After the required Release workflow succeeds, verify the expected Draft assets,
    including the stable changelog as described below, and write the full bilingual
    notes. Leave the Release unpublished.
@@ -65,8 +74,9 @@ directly to asset verification and release notes.
    in the same version series, then fall back to the latest stable Release.
 4. Display the selected `<base>..<target>` range. Stop for user direction when
    the target, release channel, ancestry, or previous Release is ambiguous.
-5. Never move or overwrite an existing remote tag. Treat a tag already observed
-   by GitHub Actions or attached to a Release as immutable.
+5. Never move or overwrite a tag attached to a **published** Release. Only an
+   unpublished/Draft release tag may be deleted and re-tagged onto a fix commit
+   for the same version during an in-progress release (see step 7 above).
 
 ## Collect evidence
 
@@ -206,7 +216,7 @@ final body and assets have been reviewed.
 
 The bump commit holds the stable release's planned `releaseDate` and both Markdown summaries in `src/lib/update/changelog.json`; its wording rules live in the `Changelog entry` section of `.agents/skills/bump/SKILL.md`. Review those summaries and the full Release body for agreement on the facts. The body keeps the source links and attribution required above.
 
-Release CI validates the first changelog entry against the tag and uploads the file from that commit unchanged. The desktop build embeds the same source. Before asking for publication approval, download the draft asset and compare it byte for byte with `src/lib/update/changelog.json` at the tag. If it is missing or differs, keep the Release in draft and check the CI run; don't generate a replacement from the Release body or move the tag. Pre-releases neither add a stable history entry nor upload the stable changelog asset.
+Release CI validates the first changelog entry against the tag and uploads the file from that commit unchanged. The desktop build embeds the same source. Before asking for publication approval, download the draft asset and compare it byte for byte with `src/lib/update/changelog.json` at the tag. If it is missing or differs, keep the Release in draft and check the CI run; don't generate a replacement from the Release body (if a workflow/source fix is needed, fix it on the release branch and re-tag the unpublished `v<version>` per step 7). Pre-releases neither add a stable history entry nor upload the stable changelog asset.
 
 After approved publication, confirm the anonymous GitHub latest-asset URL serves the new changelog. `Sync release to AtomGit` copies the attachment with the other assets; check that workflow separately. Leave the Tauri `latest.json` updater manifest unchanged.
 
