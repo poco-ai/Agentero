@@ -263,6 +263,64 @@
 		"syncZoteroExisting": "与 Zotero 同步（更新已有条目）",
 		"export": "导出论文库",
 		"exporting": "导出中…",
+		"exportFolder": "导出此文件夹…",
+		"exportCitations": "导出引用",
+		"style": {
+			"apa": "APA 7",
+			"gbt7714": "GB/T 7714",
+			"mla": "MLA 9"
+		},
+		"copyCitation": {
+			"action": "复制引用",
+			"copied": "引用已复制（{{format}}）",
+			"failed": "复制失败",
+			"unavailable": "这篇论文暂时没有可复制的内容。"
+		},
+		"exportPanel": {
+			"title": "导出 {{count}} 篇",
+			"scopeLabel": "范围",
+			"scope": {
+				"folder": "当前文件夹",
+				"selection": "仅选中",
+				"all": "整个论文库"
+			},
+			"withSubfolders": "含子文件夹",
+			"flatScope": "仅当前层",
+			"toggleSubfolders": "切换是否包含子文件夹",
+			"formatLabel": "格式",
+			"formatText": "纯文本引用",
+			"checkSummary": "{{warnings}} 条待确认 · {{skipped}} 篇跳过",
+			"checkClean": "核查通过",
+			"expand": "展开",
+			"collapse": "收起",
+			"locate": "定位",
+			"issue": {
+				"missingFields": "缺 {{fields}}",
+				"keyConflict": "key 冲突 → 将改为 {{key}}",
+				"duplicate": "与 {{other}} 重复（{{field}}）",
+				"unknownType": "未知类型「{{type}}」→ 降级 @misc",
+				"cleanedField": "已解码 {{fields}}",
+				"skipped": "已跳过：无标题且无作者"
+			},
+			"field": {
+				"author": "作者",
+				"title": "标题",
+				"journal": "期刊",
+				"venue": "出处",
+				"year": "年份",
+				"eprint": "arXiv 编号",
+				"publisher": "出版者",
+				"doi": "DOI",
+				"arxiv": "arXiv"
+			},
+			"preview": "预览",
+			"previewPlaceholder": "正在生成预览…",
+			"emptyScope": "此范围内没有论文。",
+			"copied": "已复制 {{count}} 条",
+			"copy": "复制",
+			"saveBib": "保存 .bib…",
+			"saveText": "保存 .txt…"
+		},
 		"importDone": "已导入 {{count}} 篇",
 		"importPdfDone": "已导入 {{count}} 个 PDF",
 		"importPdfMerged": "已将 PDF 合入已有条目：「{{title}}」",

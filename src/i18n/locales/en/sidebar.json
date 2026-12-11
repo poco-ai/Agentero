@@ -278,6 +278,66 @@
 		"syncZoteroExisting": "Sync with Zotero (updates existing items)",
 		"export": "Export library",
 		"exporting": "Exporting…",
+		"exportFolder": "Export this folder…",
+		"exportCitations": "Export citations",
+		"style": {
+			"apa": "APA 7",
+			"gbt7714": "GB/T 7714",
+			"mla": "MLA 9"
+		},
+		"copyCitation": {
+			"action": "Copy citation",
+			"copied": "Citation copied ({{format}})",
+			"failed": "Copy failed",
+			"unavailable": "Nothing to copy for this paper yet."
+		},
+		"exportPanel": {
+			"title_one": "Export {{count}} paper",
+			"title_other": "Export {{count}} papers",
+			"scopeLabel": "Scope",
+			"scope": {
+				"folder": "Current folder",
+				"selection": "Selected only",
+				"all": "Whole library"
+			},
+			"withSubfolders": "includes subfolders",
+			"flatScope": "this folder only",
+			"toggleSubfolders": "Include or exclude subfolders",
+			"formatLabel": "Format",
+			"formatText": "Text citations",
+			"checkSummary": "{{warnings}} to review · {{skipped}} skipped",
+			"checkClean": "Preflight clean",
+			"expand": "Expand",
+			"collapse": "Collapse",
+			"locate": "Locate",
+			"issue": {
+				"missingFields": "Missing {{fields}}",
+				"keyConflict": "citekey → {{key}}",
+				"duplicate": "Duplicate of {{other}} ({{field}})",
+				"unknownType": "Unknown type “{{type}}” → @misc",
+				"cleanedField": "Decoded {{fields}}",
+				"skipped": "Skipped: no title and no author"
+			},
+			"field": {
+				"author": "author",
+				"title": "title",
+				"journal": "journal",
+				"venue": "venue",
+				"year": "year",
+				"eprint": "arXiv id",
+				"publisher": "publisher",
+				"doi": "DOI",
+				"arxiv": "arXiv"
+			},
+			"preview": "Preview",
+			"previewPlaceholder": "Generating preview…",
+			"emptyScope": "No papers in this scope.",
+			"copied_one": "Copied {{count}} entry",
+			"copied_other": "Copied {{count}} entries",
+			"copy": "Copy",
+			"saveBib": "Save .bib…",
+			"saveText": "Save .txt…"
+		},
 		"importDone_one": "Imported {{count}} paper",
 		"importDone_other": "Imported {{count}} papers",
 		"importPdfDone_one": "Imported {{count}} PDF",
