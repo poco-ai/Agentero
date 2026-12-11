@@ -35,6 +35,10 @@ import { useTranslation } from "react-i18next";
 import type { AllowedTags, ExtraProps } from "streamdown";
 import { MarkdownSurface } from "@/components/agent/rendering/markdown-surface";
 import { DiffStatCounts } from "@/components/shell/diff-stat-counts";
+import {
+	SidebarSourceDiffEditor,
+	type SourceDiffEditorHandle,
+} from "@/components/shell/sidebar-source-diff-editor";
 import { Button } from "@/components/ui/button";
 import {
 	Popover,
@@ -55,8 +59,9 @@ import {
 	applyHunkRevert,
 	buildModifiedBlockMarkdown,
 	computeProseDiff,
+	computeTextChangeStats,
 	computeUnifiedDiff,
-	type DiffHunk,
+	type DiffChangeGroup,
 	type DiffLine,
 	type InlineSegment,
 	type ProseDiffBlock,
@@ -70,10 +75,14 @@ import {
 import {
 	acceptReviewFile,
 	acceptReviewHunk,
+	refreshVaultReview,
 	revertReviewFile,
 	revertReviewHunk,
 } from "@/lib/review/store";
 import { DIFF_STAT_CLASS, DIFF_TONES } from "@/lib/ui/diff-tokens";
+import { writeVaultFile } from "@/lib/vault";
+import { joinVaultPath } from "@/lib/vault/path";
+import { applyDiskChange } from "@/lib/workspace/persistence";
 
 type DiffDisplayMode = "prose" | "unified";
 
@@ -412,11 +421,13 @@ export function SidebarDiffView({
 	const { t } = useTranslation("app");
 	const isMd = isMarkdownRelPath(relPath);
 	const isHistoricalSnapshot = Boolean(beforeSnapshotId && afterSnapshotId);
-	const [mode, setMode] = useState<DiffDisplayMode>(isMd ? "prose" : "unified");
+	const [mode, setMode] = useState<DiffDisplayMode>("unified");
 	const [expandedCollapsed, setExpandedCollapsed] = useState<
 		Record<string, boolean>
 	>({});
 	const [diff, setDiff] = useState<ReviewFileDiff | null>(null);
+	const [draftBeforeText, setDraftBeforeText] = useState<string | null>(null);
+	const [draftAfterText, setDraftAfterText] = useState<string | null>(null);
 	const [loading, setLoading] = useState(true);
 	const [busy, setBusy] = useState(false);
 	const [error, setError] = useState<string | null>(null);
@@ -430,16 +441,96 @@ export function SidebarDiffView({
 	>(null);
 	const scrollRef = useRef<HTMLDivElement | null>(null);
 	const contentRef = useRef<HTMLDivElement | null>(null);
+	const sourceEditorRef = useRef<SourceDiffEditorHandle | null>(null);
 	const highlightTimerRef = useRef<number | null>(null);
 	const pendingJumpRef = useRef<{ index: number; expiresAt: number } | null>(
 		null,
 	);
+	const saveTimerRef = useRef<number | null>(null);
+	const saveQueueRef = useRef<Promise<void>>(Promise.resolve());
+	const dirtyDraftRef = useRef<string | null>(null);
+	const lastDiskTextRef = useRef<string | null>(null);
+	const baselineSaveQueueRef = useRef<Promise<void>>(Promise.resolve());
+	const pendingBaselineRef = useRef<string | null>(null);
+	const lastPersistedBaselineRef = useRef<string | null>(null);
+	const targetPathRef = useRef({ vaultPath, relPath });
+	targetPathRef.current = { vaultPath, relPath };
 
-	// Reset mode preference when switching to a different file extension.
+	const persistTextWithoutAdvancingBaseline = useCallback(
+		(nextText: string): Promise<void> => {
+			const { vaultPath: vp, relPath: rp } = targetPathRef.current;
+			const absPath = joinVaultPath(vp, rp);
+			const job = saveQueueRef.current
+				.catch(() => {})
+				.then(async () => {
+					if (lastDiskTextRef.current === nextText) return;
+					await writeVaultFile(absPath, nextText);
+					lastDiskTextRef.current = nextText;
+					if (dirtyDraftRef.current === nextText) {
+						dirtyDraftRef.current = null;
+					}
+					await applyDiskChange(absPath);
+					await refreshVaultReview(vp);
+				})
+				.catch((err: unknown) => {
+					notifyError(errorText(err));
+				});
+			saveQueueRef.current = job;
+			return job;
+		},
+		[],
+	);
+
+	const flushPendingSave = useCallback(async () => {
+		if (saveTimerRef.current !== null) {
+			window.clearTimeout(saveTimerRef.current);
+			saveTimerRef.current = null;
+		}
+		const pendingText = dirtyDraftRef.current;
+		if (pendingText !== null && pendingText !== lastDiskTextRef.current) {
+			await persistTextWithoutAdvancingBaseline(pendingText);
+		} else {
+			await saveQueueRef.current;
+		}
+	}, [persistTextWithoutAdvancingBaseline]);
+
+	const persistBaselineChange = useCallback(
+		(nextBaseline: string): Promise<void> => {
+			const { vaultPath: vp, relPath: rp } = targetPathRef.current;
+			const job = baselineSaveQueueRef.current
+				.catch(() => {})
+				.then(async () => {
+					await flushPendingSave();
+					if (lastPersistedBaselineRef.current === nextBaseline) return;
+					const ok = await acceptReviewHunk(vp, rp, nextBaseline);
+					if (ok) {
+						lastPersistedBaselineRef.current = nextBaseline;
+						if (pendingBaselineRef.current === nextBaseline) {
+							pendingBaselineRef.current = null;
+						}
+					}
+				})
+				.catch((err: unknown) => {
+					notifyError(errorText(err));
+				});
+			baselineSaveQueueRef.current = job;
+			return job;
+		},
+		[flushPendingSave],
+	);
+
+	// Reset to Source diff mode whenever switching to another file.
 	useEffect(() => {
-		setMode(isMarkdownRelPath(relPath) ? "prose" : "unified");
+		if (!relPath) return;
+		setMode("unified");
 		setExpandedCollapsed({});
 		setHighlightedChangeIndex(null);
+		setDraftBeforeText(null);
+		setDraftAfterText(null);
+		dirtyDraftRef.current = null;
+		lastDiskTextRef.current = null;
+		pendingBaselineRef.current = null;
+		lastPersistedBaselineRef.current = null;
 		pendingJumpRef.current = null;
 	}, [relPath]);
 
@@ -448,8 +539,16 @@ export function SidebarDiffView({
 			if (highlightTimerRef.current !== null) {
 				window.clearTimeout(highlightTimerRef.current);
 			}
+			if (saveTimerRef.current !== null) {
+				window.clearTimeout(saveTimerRef.current);
+				saveTimerRef.current = null;
+			}
+			const pendingText = dirtyDraftRef.current;
+			if (pendingText !== null && pendingText !== lastDiskTextRef.current) {
+				void persistTextWithoutAdvancingBaseline(pendingText);
+			}
 		};
-	}, []);
+	}, [persistTextWithoutAdvancingBaseline]);
 
 	const loadDiff = useCallback(async () => {
 		setLoading(true);
@@ -460,6 +559,21 @@ export function SidebarDiffView({
 				afterSnapshotId,
 			});
 			setDiff(loaded);
+			lastDiskTextRef.current = loaded?.afterText ?? null;
+			lastPersistedBaselineRef.current = loaded?.beforeText ?? null;
+			// Do not clobber active unsaved edits while a debounced save is pending.
+			if (!loaded || dirtyDraftRef.current === null) {
+				setDraftAfterText(null);
+			} else if (dirtyDraftRef.current === loaded.afterText) {
+				dirtyDraftRef.current = null;
+				setDraftAfterText(null);
+			}
+			if (!loaded || pendingBaselineRef.current === null) {
+				setDraftBeforeText(null);
+			} else if (pendingBaselineRef.current === loaded.beforeText) {
+				pendingBaselineRef.current = null;
+				setDraftBeforeText(null);
+			}
 		} catch (err) {
 			setError(errorText(err));
 		} finally {
@@ -473,27 +587,51 @@ export function SidebarDiffView({
 		void loadDiff();
 	}, [loadDiff, revision]);
 
+	const effectiveBeforeText = draftBeforeText ?? diff?.beforeText ?? "";
+	const effectiveAfterText = draftAfterText ?? diff?.afterText ?? "";
+	const isEditableSource = Boolean(
+		diff && !isHistoricalSnapshot && diff.status !== "deleted",
+	);
+	const showEditableSource = mode === "unified" && isEditableSource;
+
 	const unified = useMemo(
 		() =>
-			diff ? computeUnifiedDiff(diff.beforeText, diff.afterText, 3) : null,
-		[diff],
+			diff
+				? computeUnifiedDiff(effectiveBeforeText, effectiveAfterText, 3)
+				: null,
+		[diff, effectiveBeforeText, effectiveAfterText],
 	);
 	const prose = useMemo(
 		() =>
-			diff && isMd ? computeProseDiff(diff.beforeText, diff.afterText) : null,
-		[diff, isMd],
+			diff && isMd
+				? computeProseDiff(effectiveBeforeText, effectiveAfterText)
+				: null,
+		[diff, effectiveBeforeText, effectiveAfterText, isMd],
 	);
+
+	const liveStats = useMemo(() => {
+		if (!diff) return { addedWords: 0, removedWords: 0 };
+		if (
+			effectiveBeforeText !== diff.beforeText ||
+			effectiveAfterText !== diff.afterText
+		) {
+			return computeTextChangeStats(effectiveBeforeText, effectiveAfterText);
+		}
+		return {
+			addedWords: diff.addedWords,
+			removedWords: diff.removedWords,
+		};
+	}, [diff, effectiveBeforeText, effectiveAfterText]);
 
 	const changeTargetCount = unified?.hasChanges
 		? mode === "prose" && prose
 			? prose.changedCount
-			: unified.hunks.length
+			: unified.changes.length
 		: 0;
 	const hasJumpableChanges = changeTargetCount > 0;
 
 	const recomputeJumpTargets = useCallback(() => {
-		const scrollEl = scrollRef.current;
-		if (!scrollEl || !hasJumpableChanges) {
+		if (!hasJumpableChanges) {
 			setJumpTargets((prev) =>
 				prev.prevIndex === null && prev.nextIndex === null
 					? prev
@@ -501,18 +639,32 @@ export function SidebarDiffView({
 			);
 			return;
 		}
-		const containerRect = scrollEl.getBoundingClientRect();
-		const containerBounds = {
-			top: containerRect.top,
-			bottom: containerRect.bottom,
-		};
-		const targetNodes = scrollEl.querySelectorAll<HTMLElement>(
-			"[data-diff-change-index]",
-		);
-		const targetRects = Array.from(targetNodes, (node) => {
-			const rect = node.getBoundingClientRect();
-			return { top: rect.top, bottom: rect.bottom };
-		});
+
+		let containerBounds: { top: number; bottom: number };
+		let targetRects: Array<{ top: number; bottom: number }>;
+
+		if (showEditableSource) {
+			const measured = sourceEditorRef.current?.measureChangeNavigation();
+			if (!measured) return;
+			containerBounds = measured.container;
+			targetRects = measured.targets;
+		} else {
+			const scrollEl = scrollRef.current;
+			if (!scrollEl) return;
+			const containerRect = scrollEl.getBoundingClientRect();
+			containerBounds = {
+				top: containerRect.top,
+				bottom: containerRect.bottom,
+			};
+			const targetNodes = scrollEl.querySelectorAll<HTMLElement>(
+				"[data-diff-change-index]",
+			);
+			targetRects = Array.from(targetNodes, (node) => {
+				const rect = node.getBoundingClientRect();
+				return { top: rect.top, bottom: rect.bottom };
+			});
+		}
+
 		const next = computeOffViewportChangeTargets(containerBounds, targetRects);
 		setJumpTargets((prev) =>
 			prev.prevIndex === next.prevIndex && prev.nextIndex === next.nextIndex
@@ -538,13 +690,14 @@ export function SidebarDiffView({
 				setActiveChangeIndex(computedActive);
 			}
 		}
-	}, [hasJumpableChanges]);
+	}, [hasJumpableChanges, showEditableSource]);
 
 	useEffect(() => {
 		void relPath;
 		void mode;
 		void expandedCollapsed;
 		void diff;
+		void effectiveAfterText;
 
 		pendingJumpRef.current = null;
 
@@ -555,6 +708,13 @@ export function SidebarDiffView({
 					: { prevIndex: null, nextIndex: null },
 			);
 			return;
+		}
+
+		if (showEditableSource) {
+			const raf = window.requestAnimationFrame(() => {
+				recomputeJumpTargets();
+			});
+			return () => window.cancelAnimationFrame(raf);
 		}
 
 		const scrollEl = scrollRef.current;
@@ -602,7 +762,9 @@ export function SidebarDiffView({
 		mode,
 		expandedCollapsed,
 		diff,
+		effectiveAfterText,
 		hasJumpableChanges,
+		showEditableSource,
 		recomputeJumpTargets,
 	]);
 
@@ -610,8 +772,25 @@ export function SidebarDiffView({
 		(direction: "prev" | "next") => {
 			const targetIndex =
 				direction === "prev" ? jumpTargets.prevIndex : jumpTargets.nextIndex;
+			if (targetIndex === null) return;
+
+			const reduceMotion =
+				typeof window !== "undefined" &&
+				window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+			const behavior: ScrollBehavior = reduceMotion ? "auto" : "smooth";
+
+			if (showEditableSource) {
+				pendingJumpRef.current = {
+					index: targetIndex,
+					expiresAt: Date.now() + (reduceMotion ? 120 : 650),
+				};
+				setActiveChangeIndex(targetIndex);
+				sourceEditorRef.current?.scrollToChange(targetIndex, behavior);
+				return;
+			}
+
 			const scrollEl = scrollRef.current;
-			if (targetIndex === null || !scrollEl) return;
+			if (!scrollEl) return;
 
 			const targetEl = scrollEl.querySelector<HTMLElement>(
 				`[data-diff-change-index="${targetIndex}"]`,
@@ -625,18 +804,12 @@ export function SidebarDiffView({
 				{ top: containerRect.top, bottom: containerRect.bottom },
 				{ top: targetRect.top, bottom: targetRect.bottom },
 			);
-			const reduceMotion =
-				typeof window !== "undefined" &&
-				window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
 			pendingJumpRef.current = {
 				index: targetIndex,
 				expiresAt: Date.now() + (reduceMotion ? 120 : 650),
 			};
 			setActiveChangeIndex(targetIndex);
-			scrollEl.scrollTo({
-				top: nextTop,
-				behavior: reduceMotion ? "auto" : "smooth",
-			});
+			scrollEl.scrollTo({ top: nextTop, behavior });
 
 			setHighlightedChangeIndex(targetIndex);
 			if (highlightTimerRef.current !== null) {
@@ -647,15 +820,57 @@ export function SidebarDiffView({
 				setHighlightedChangeIndex(null);
 			}, 900);
 		},
-		[jumpTargets.nextIndex, jumpTargets.prevIndex],
+		[jumpTargets.nextIndex, jumpTargets.prevIndex, showEditableSource],
 	);
 
-	const canMutateLive = Boolean(diff?.isPending && !isHistoricalSnapshot);
+	const handleSourceEditorChange = useCallback(
+		(
+			nextText: string,
+			_changes: DiffChangeGroup[],
+			options?: { immediate?: boolean },
+		) => {
+			setDraftAfterText(nextText);
+			dirtyDraftRef.current = nextText;
+			if (saveTimerRef.current !== null) {
+				window.clearTimeout(saveTimerRef.current);
+				saveTimerRef.current = null;
+			}
+			if (options?.immediate) {
+				if (nextText !== lastDiskTextRef.current) {
+					void persistTextWithoutAdvancingBaseline(nextText);
+				}
+				return;
+			}
+			saveTimerRef.current = window.setTimeout(() => {
+				saveTimerRef.current = null;
+				const latest = dirtyDraftRef.current;
+				if (latest !== null && latest !== lastDiskTextRef.current) {
+					void persistTextWithoutAdvancingBaseline(latest);
+				}
+			}, 450);
+		},
+		[persistTextWithoutAdvancingBaseline],
+	);
+
+	const handleSourceBaselineChange = useCallback(
+		(nextBaseline: string) => {
+			setDraftBeforeText(nextBaseline);
+			pendingBaselineRef.current = nextBaseline;
+			void persistBaselineChange(nextBaseline);
+		},
+		[persistBaselineChange],
+	);
+
+	const canMutateLive = Boolean(
+		!isHistoricalSnapshot && diff && effectiveAfterText !== effectiveBeforeText,
+	);
 
 	const handleAcceptFile = async () => {
 		if (!diff || busy) return;
 		setBusy(true);
 		try {
+			await flushPendingSave();
+			await baselineSaveQueueRef.current;
 			const ok = await acceptReviewFile(vaultPath, diff.relPath);
 			if (ok) onAccepted?.(diff.status);
 		} finally {
@@ -667,6 +882,8 @@ export function SidebarDiffView({
 		if (!diff || busy) return;
 		setBusy(true);
 		try {
+			await flushPendingSave();
+			await baselineSaveQueueRef.current;
 			const ok = await revertReviewFile(vaultPath, diff.relPath);
 			if (ok) onReverted?.(diff.status);
 		} finally {
@@ -674,13 +891,14 @@ export function SidebarDiffView({
 		}
 	};
 
-	const handleAcceptHunk = async (hunk: DiffHunk) => {
+	const handleAcceptHunk = async (hunk: DiffChangeGroup) => {
 		if (!diff || busy) return;
 		setBusy(true);
 		try {
+			await flushPendingSave();
 			const nextBaseline = applyHunkAccept(
-				diff.beforeText,
-				diff.afterText,
+				effectiveBeforeText,
+				effectiveAfterText,
 				hunk,
 			);
 			const ok = await acceptReviewHunk(vaultPath, diff.relPath, nextBaseline);
@@ -692,18 +910,29 @@ export function SidebarDiffView({
 		}
 	};
 
-	const handleRevertHunk = async (hunk: DiffHunk) => {
+	const handleRevertHunk = async (hunk: DiffChangeGroup) => {
 		if (!diff || busy) return;
 		setBusy(true);
 		try {
-			const nextDisk = applyHunkRevert(diff.beforeText, diff.afterText, hunk);
+			if (saveTimerRef.current !== null) {
+				window.clearTimeout(saveTimerRef.current);
+				saveTimerRef.current = null;
+			}
+			const currentText = effectiveAfterText;
+			const nextDisk = applyHunkRevert(effectiveBeforeText, currentText, hunk);
+			dirtyDraftRef.current = null;
+			setDraftAfterText(nextDisk);
+			sourceEditorRef.current?.setDocContent(nextDisk);
 			const ok = await revertReviewHunk(
 				vaultPath,
 				diff.relPath,
-				diff.afterText,
+				currentText,
 				nextDisk,
 			);
-			if (ok) await loadDiff();
+			if (ok) {
+				lastDiskTextRef.current = nextDisk;
+				await loadDiff();
+			}
 		} catch (err) {
 			notifyError(errorText(err));
 		} finally {
@@ -770,8 +999,8 @@ export function SidebarDiffView({
 						{statusLetter(diff.status)}
 					</span>
 					<DiffStatCounts
-						added={diff.addedWords}
-						removed={diff.removedWords}
+						added={liveStats.addedWords}
+						removed={liveStats.removedWords}
 						className="text-xs"
 					/>
 					{isHistoricalSnapshot ? (
@@ -780,7 +1009,7 @@ export function SidebarDiffView({
 								? t("reviewDiff.snapshotBadge")
 								: t("reviewDiff.confirmedBadge")}
 						</span>
-					) : !diff.isPending ? (
+					) : !canMutateLive ? (
 						<span className="rounded-full bg-emerald-500/12 px-1.5 py-0.5 text-[10px] text-emerald-700 dark:text-emerald-400">
 							{t("reviewDiff.confirmedBadge")}
 						</span>
@@ -793,6 +1022,7 @@ export function SidebarDiffView({
 							<button
 								type="button"
 								onClick={() => {
+									void flushPendingSave();
 									setMode("prose");
 									setHighlightedChangeIndex(null);
 								}}
@@ -859,37 +1089,58 @@ export function SidebarDiffView({
 			</div>
 
 			<div className="relative min-h-0 flex-1 overflow-hidden">
-				<div ref={scrollRef} className="agentero-scroll h-full overflow-y-auto">
-					{!unified?.hasChanges ? (
-						<div className="flex h-full items-center justify-center px-4 text-muted-foreground text-xs">
-							{t("reviewDiff.noDifferences")}
-						</div>
-					) : mode === "prose" && prose ? (
-						<div
-							ref={contentRef}
-							className="mx-auto flex max-w-2xl flex-col gap-2.5 px-4 pt-4 pb-24"
-						>
-							{visibleProseEntries.map(({ block, changeIndex }) => (
-								<PreviewDiffBlock
-									key={block.id}
-									block={block}
-									changeIndex={changeIndex}
-									highlighted={
-										changeIndex !== undefined &&
-										highlightedChangeIndex === changeIndex
-									}
-								/>
-							))}
-						</div>
-					) : (
-						<div
-							ref={contentRef}
-							className="flex flex-col divide-y divide-border/50 pb-24"
-						>
-							{visibleUnifiedEntries.map(({ item, changeIndex }) => {
-								if (item.kind === "collapsed") {
-									const isExpanded = Boolean(expandedCollapsed[item.id]);
-									if (isExpanded) {
+				{showEditableSource ? (
+					<SidebarSourceDiffEditor
+						key={relPath}
+						relPath={relPath}
+						beforeText={effectiveBeforeText}
+						value={effectiveAfterText}
+						canMutateLive={canMutateLive}
+						busy={busy}
+						revertLabel={t("reviewDiff.revertHunk")}
+						acceptLabel={t("reviewDiff.acceptHunk")}
+						onChange={handleSourceEditorChange}
+						onBaselineChange={handleSourceBaselineChange}
+						onSaveShortcut={() => void flushPendingSave()}
+						onNavigationMetricsChange={recomputeJumpTargets}
+						onUserScroll={() => {
+							pendingJumpRef.current = null;
+						}}
+						editorRef={sourceEditorRef}
+					/>
+				) : (
+					<div
+						ref={scrollRef}
+						className="agentero-scroll h-full overflow-y-auto"
+					>
+						{!unified?.hasChanges ? (
+							<div className="flex h-full items-center justify-center px-4 text-muted-foreground text-xs">
+								{t("reviewDiff.noDifferences")}
+							</div>
+						) : mode === "prose" && prose ? (
+							<div
+								ref={contentRef}
+								className="mx-auto flex max-w-2xl flex-col gap-2.5 px-4 pt-4 pb-24"
+							>
+								{visibleProseEntries.map(({ block, changeIndex }) => (
+									<PreviewDiffBlock
+										key={block.id}
+										block={block}
+										changeIndex={changeIndex}
+										highlighted={
+											changeIndex !== undefined &&
+											highlightedChangeIndex === changeIndex
+										}
+									/>
+								))}
+							</div>
+						) : (
+							<div
+								ref={contentRef}
+								className="flex flex-col divide-y divide-border/50 pb-24"
+							>
+								{visibleUnifiedEntries.map(({ item, changeIndex }) => {
+									if (item.kind === "context") {
 										return (
 											<div key={item.id} className="py-0.5">
 												{item.lines.map((line) => (
@@ -901,89 +1152,105 @@ export function SidebarDiffView({
 											</div>
 										);
 									}
-									return (
-										<button
-											key={item.id}
-											type="button"
-											onClick={() =>
-												setExpandedCollapsed((prev) => ({
-													...prev,
-													[item.id]: true,
-												}))
-											}
-											className="flex w-full items-center justify-center gap-1.5 bg-muted/35 py-1 text-[11px] text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground"
-										>
-											<ChevronsUpDown className="size-3" aria-hidden />
-											<span>
-												{t("reviewDiff.showUnchangedLines", {
-													count: item.lines.length,
-												})}
-											</span>
-										</button>
-									);
-								}
 
-								const { hunk } = item;
-								const isHighlighted =
-									changeIndex !== undefined &&
-									highlightedChangeIndex === changeIndex;
-								return (
-									<div
-										key={`hunk-${hunk.index}`}
-										data-diff-change-index={changeIndex}
-										className={cn(
-											"flex flex-col transition-shadow",
-											isHighlighted && "ring-1 ring-primary/40 ring-inset",
-										)}
-									>
-										<div className="flex items-center justify-between bg-muted/45 px-2.5 py-1 font-mono text-[11px] text-muted-foreground">
-											<span>
-												@@ -{hunk.oldStart},{hunk.oldCount} +{hunk.newStart},
-												{hunk.newCount} @@
-											</span>
-											{canMutateLive ? (
-												<div className="flex items-center gap-0.5">
-													<Button
-														type="button"
-														variant="ghost"
-														size="icon-xs"
-														disabled={busy}
-														className="size-5 text-muted-foreground hover:text-red-600 dark:hover:text-red-400"
-														onClick={() => void handleRevertHunk(hunk)}
-														aria-label={t("reviewDiff.revertHunk")}
-														title={t("reviewDiff.revertHunk")}
-													>
-														<Undo2 className="size-3" aria-hidden />
-													</Button>
-													<Button
-														type="button"
-														variant="ghost"
-														size="icon-xs"
-														disabled={busy}
-														className="size-5 text-muted-foreground hover:text-emerald-600 dark:hover:text-emerald-400"
-														onClick={() => void handleAcceptHunk(hunk)}
-														aria-label={t("reviewDiff.acceptHunk")}
-														title={t("reviewDiff.acceptHunk")}
-													>
-														<Check className="size-3" aria-hidden />
-													</Button>
+									if (item.kind === "collapsed") {
+										const isExpanded = Boolean(expandedCollapsed[item.id]);
+										if (isExpanded) {
+											return (
+												<div key={item.id} className="py-0.5">
+													{item.lines.map((line) => (
+														<UnifiedLineRow
+															key={diffLineKey(item.id, line)}
+															line={line}
+														/>
+													))}
 												</div>
-											) : null}
+											);
+										}
+										return (
+											<button
+												key={item.id}
+												type="button"
+												onClick={() =>
+													setExpandedCollapsed((prev) => ({
+														...prev,
+														[item.id]: true,
+													}))
+												}
+												className="flex w-full items-center justify-center gap-1.5 bg-muted/35 py-1 text-[11px] text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground"
+											>
+												<ChevronsUpDown className="size-3" aria-hidden />
+												<span>
+													{t("reviewDiff.showUnchangedLines", {
+														count: item.lines.length,
+													})}
+												</span>
+											</button>
+										);
+									}
+
+									const { hunk } = item;
+									const isHighlighted =
+										changeIndex !== undefined &&
+										highlightedChangeIndex === changeIndex;
+									return (
+										<div
+											key={`hunk-${hunk.index}`}
+											data-diff-change-index={changeIndex}
+											className={cn(
+												"group/diff-block flex flex-col transition-shadow",
+												isHighlighted && "ring-1 ring-primary/40 ring-inset",
+											)}
+										>
+											<div className="flex items-center justify-between bg-muted/45 px-2.5 py-1 font-mono text-[11px] text-muted-foreground">
+												<span>
+													@@ -{hunk.oldStart},{hunk.oldCount} +{hunk.newStart},
+													{hunk.newCount} @@
+												</span>
+												{canMutateLive ? (
+													<div className="pointer-events-none flex scale-[0.97] items-center gap-0.5 opacity-0 transition-[opacity,transform] duration-150 ease-out focus-within:pointer-events-auto focus-within:scale-100 focus-within:opacity-100 group-hover/diff-block:pointer-events-auto group-hover/diff-block:scale-100 group-hover/diff-block:opacity-100 motion-reduce:transition-none">
+														<Button
+															type="button"
+															variant="ghost"
+															size="icon-xs"
+															disabled={busy}
+															className="size-6.5 text-muted-foreground hover:text-red-600 dark:hover:text-red-400"
+															onClick={() => void handleRevertHunk(hunk)}
+															aria-label={t("reviewDiff.revertHunk")}
+															title={t("reviewDiff.revertHunk")}
+														>
+															<Undo2 className="size-3.5" aria-hidden />
+														</Button>
+														<Button
+															type="button"
+															variant="ghost"
+															size="icon-xs"
+															disabled={busy}
+															className="size-6.5 text-muted-foreground hover:text-emerald-600 dark:hover:text-emerald-400"
+															onClick={() => void handleAcceptHunk(hunk)}
+															aria-label={t("reviewDiff.acceptHunk")}
+															title={t("reviewDiff.acceptHunk")}
+														>
+															<Check className="size-3.5" aria-hidden />
+														</Button>
+													</div>
+												) : null}
+											</div>
+											<div className="py-0.5">
+												{hunk.lines.map((line) => (
+													<UnifiedLineRow
+														key={diffLineKey(`h-${hunk.index}`, line)}
+														line={line}
+													/>
+												))}
+											</div>
 										</div>
-										<div className="py-0.5">
-											{hunk.lines.map((line) => (
-												<UnifiedLineRow
-													key={diffLineKey(`h-${hunk.index}`, line)}
-													line={line}
-												/>
-											))}
-										</div>
-									</div>
-								);
-							})}
-						</div>
-					)}
-				</div>
+									);
+								})}
+							</div>
+						)}
+					</div>
+				)}
 
 				{hasJumpableChanges ? (
 					<div className="absolute right-3 bottom-3 z-10 flex flex-col items-center rounded-full border border-border/80 bg-background/90 p-0.5 shadow-md backdrop-blur-sm">
