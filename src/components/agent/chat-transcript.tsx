@@ -205,9 +205,9 @@ function AskUserToolAnswers({
 	);
 }
 
-function isNonTextPart(part: AgentPart): boolean {
+function isProcessPart(part: AgentPart): boolean {
 	return (
-		part.type === "reasoning" || part.type === "plan" || part.type === "tool"
+		part.type === "reasoning" || (part.type === "tool" && !part.tool.subagent)
 	);
 }
 
@@ -277,7 +277,7 @@ type AgentProcessCollapsibleProps = {
 	children: ReactNode;
 };
 
-/** Fold reasoning/plan/tool parts into one "Chain of Thought" block once the turn is done. */
+/** Fold reasoning and tool details into one "Chain of Thought" block once the turn is done. */
 function AgentProcessCollapsible({
 	rowKey,
 	partOpenState,
@@ -791,17 +791,12 @@ const ChatTranscriptRow = memo(function ChatTranscriptRow({
 				return (
 					<Plan
 						key={partKey}
-						className={cn(
-							"shadow-none",
-							insideProcess
-								? "mb-0 rounded-none border-0 bg-transparent"
-								: "mb-2",
-						)}
+						className="mb-2 shadow-none"
 						isStreaming={planStreaming}
 						open={partOpenState[partKey] ?? true}
 						onOpenChange={(open) => onPartOpenChange(partKey, open)}
 					>
-						<PlanHeader className={insideProcess ? "px-2 py-2" : undefined}>
+						<PlanHeader>
 							<div className="min-w-0 flex-1 space-y-1">
 								<PlanTitle>{t("plan.title")}</PlanTitle>
 								<PlanDescription>
@@ -816,7 +811,7 @@ const ChatTranscriptRow = memo(function ChatTranscriptRow({
 								<PlanTrigger />
 							</PlanAction>
 						</PlanHeader>
-						<PlanContent className={insideProcess ? "px-2 pb-2 pt-0" : "pt-0"}>
+						<PlanContent className="pt-0">
 							<ol className="space-y-2">
 								{plan.map((entry) => (
 									<PlanStep
@@ -945,15 +940,10 @@ const ChatTranscriptRow = memo(function ChatTranscriptRow({
 			);
 		};
 
-		const isSubagentPart = (p: AgentPart) =>
-			p.type === "tool" && Boolean(p.tool.subagent);
-		const nonTextParts = parts.filter(
-			(p) => isNonTextPart(p) && !isSubagentPart(p),
-		);
-		const visibleInlineParts = parts.filter(
-			(p) => !isNonTextPart(p) || isSubagentPart(p),
-		);
-		const groupNonText = !line.streaming && nonTextParts.length > 0;
+		// Plans are progress for the user, not hidden reasoning/tool details.
+		const processParts = parts.filter(isProcessPart);
+		const visibleInlineParts = parts.filter((part) => !isProcessPart(part));
+		const groupProcess = !isStreaming && processParts.length > 0;
 		const turnTps = formatTps(line.telemetry?.tokensPerSecond);
 		const turnElapsed = formatDurationMs(line.telemetry?.elapsedMs);
 		const turnMetaLabel = [turnTps, turnElapsed].filter(Boolean).join(" · ");
@@ -967,14 +957,14 @@ const ChatTranscriptRow = memo(function ChatTranscriptRow({
 				<div className="flex min-w-0 flex-1 flex-col gap-3">
 					<Message from="assistant">
 						<MessageContent className="w-full gap-3 text-base leading-relaxed">
-							{groupNonText ? (
+							{groupProcess ? (
 								<>
 									<AgentProcessCollapsible
 										rowKey={rowKey}
 										partOpenState={partOpenState}
 										onPartOpenChange={onPartOpenChange}
 									>
-										{nonTextParts.map((part, index) =>
+										{processParts.map((part, index) =>
 											renderAgentPart(part, index, true),
 										)}
 									</AgentProcessCollapsible>
@@ -984,18 +974,15 @@ const ChatTranscriptRow = memo(function ChatTranscriptRow({
 								</>
 							) : isStreaming ? (
 								<>
-									{/* Default view mirrors the old compact stream: one live line
-									    plus answer text. Clicking the line reveals the synchronized
-									    reasoning / plan / tool parts in place; clicking again folds
-									    them back. */}
-									{parts.length === 0 || nonTextParts.length > 0 || phase ? (
+									{/* The live line reveals reasoning / tool details; plans and answers stay inline. */}
+									{parts.length === 0 || processParts.length > 0 || phase ? (
 										<StreamingActivityRow
 											parts={parts}
 											streaming={isStreaming}
 											phase={phase}
 											expanded={showLiveProcess}
 											onToggle={
-												nonTextParts.length > 0
+												processParts.length > 0
 													? () => onPartOpenChange(liveKey, !showLiveProcess)
 													: undefined
 											}
@@ -1006,7 +993,7 @@ const ChatTranscriptRow = memo(function ChatTranscriptRow({
 												renderAgentPart(part, index, false),
 											)
 										: parts.map((part, index) =>
-												isNonTextPart(part) && !isSubagentPart(part)
+												isProcessPart(part)
 													? null
 													: renderAgentPart(part, index, false),
 											)}

@@ -1065,7 +1065,7 @@ export const events = {
 	agentFastMode: makeEvent<AgentFastModeEvt>("agent:fast-mode"),
 	agentModels: makeEvent<AgentModelsEvt_Deserialize>("agent:models"),
 	agentPermissionRequest: makeEvent<PermissionRequestEvt>("agent:permission-request"),
-	agentPlan: makeEvent<AgentPlanEvt>("agent:plan"),
+	agentPlan: makeEvent<AgentPlanEvt_Deserialize>("agent:plan"),
 	agentRegistryChanged: makeEvent<AgentRegistryChangedEvent>("agent:registry-changed"),
 	agentSessionInfo: makeEvent<AgentSessionInfoEvt_Deserialize>("agent:session-info"),
 	agentStatus: makeEvent<AgentStatusEvt_Deserialize>("agent:status"),
@@ -1655,12 +1655,29 @@ export type AgentPlanEntry = {
 	priority: string,
 };
 
-export type AgentPlanEvent = {
+export type AgentPlanEvent = AgentPlanEvent_Serialize | AgentPlanEvent_Deserialize;
+
+export type AgentPlanEvent_Deserialize = {
 	sessionId: string,
+	/**  Empty with a tool call ID withdraws only that call's snapshot. */
 	entries: AgentPlanEntry[],
+	/**  Present for a plan derived from a tool call rather than a native ACP plan. */
+	toolCallId?: string | null,
 };
 
-export type AgentPlanEvt = AgentPlanEvent;
+export type AgentPlanEvent_Serialize = {
+	sessionId: string,
+	/**  Empty with a tool call ID withdraws only that call's snapshot. */
+	entries: AgentPlanEntry[],
+	/**  Present for a plan derived from a tool call rather than a native ACP plan. */
+	toolCallId?: string | null,
+};
+
+export type AgentPlanEvt = AgentPlanEvt_Serialize | AgentPlanEvt_Deserialize;
+
+export type AgentPlanEvt_Deserialize = AgentPlanEvent_Deserialize;
+
+export type AgentPlanEvt_Serialize = AgentPlanEvent_Serialize;
 
 /**  Mirror of the inline `json!({})` payload in `features::agent::service`. */
 export type AgentRegistryChangedEvent = Record<string, never>;

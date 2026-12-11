@@ -34,6 +34,7 @@ import { copyTextToClipboard } from "@/lib/core/clipboard";
 import { nextLineId, nextPartId } from "@/lib/pdf-visual/ids";
 import { selectionsPromptBlock } from "./selection-prompt";
 import type { SelectionContext } from "./selection-store";
+import { findLastStreamingAgentIndex } from "./steering";
 
 export type { ChatVisualAnnotation } from "@/lib/agent/api-types";
 
@@ -124,6 +125,8 @@ export type AskUserQuestion = {
 	multiSelect?: boolean;
 };
 
+type PlanSnapshot = { toolCallId: string | null; entries: AgentPlanEntry[] };
+
 /**
  * Ordered slice of an agent turn. Reasoning, tool calls, plan and message text
  * are stored in the sequence the agent emitted them so the transcript can show
@@ -134,7 +137,13 @@ export type AgentPart =
 	| { type: "reasoning"; id: string; text: string }
 	| { type: "text"; id: string; text: string }
 	| { type: "tool"; id: string; tool: ToolUiState }
-	| { type: "plan"; id: string; entries: AgentPlanEntry[] };
+	| {
+			type: "plan";
+			id: string;
+			entries: AgentPlanEntry[];
+			/** Live snapshots by source, oldest first. Replay ships only the winner. */
+			snapshots?: PlanSnapshot[];
+	  };
 
 export type ChatLine =
 	| {
@@ -1139,42 +1148,40 @@ export function applyToolToParts(
 	];
 }
 
+export function findToolOwnerIndex(
+	lines: readonly ChatLine[],
+	toolCallId: string,
+): number {
+	for (let index = lines.length - 1; index >= 0; index -= 1) {
+		const line = lines[index];
+		if (
+			line?.kind === "agent" &&
+			line.parts.some(
+				(part) => part.type === "tool" && part.tool.id === toolCallId,
+			)
+		) {
+			return index;
+		}
+	}
+	return -1;
+}
+
 /** Apply a tool update to its existing turn, including updates arriving after turn completion. */
 export function applyToolToLines(
 	lines: ChatLine[],
 	patch: ToolPatch,
 ): ChatLine[] {
-	let streamingIndex = -1;
-	for (let index = lines.length - 1; index >= 0; index -= 1) {
-		const line = lines[index];
-		if (line?.kind !== "agent") continue;
-		if (
-			line.parts.some(
-				(part) => part.type === "tool" && part.tool.id === patch.id,
-			)
-		) {
-			// Late payloads still apply, but progress cannot reopen a finished turn.
-			const update =
-				!line.streaming &&
-				patch.status !== "completed" &&
-				patch.status !== "failed"
-					? { ...patch, status: undefined }
-					: patch;
-			const next = lines.slice();
-			next[index] = { ...line, parts: applyToolToParts(line.parts, update) };
-			return next;
-		}
-		if (streamingIndex < 0 && line.streaming) streamingIndex = index;
-	}
-
-	if (streamingIndex < 0) return lines;
-	const line = lines[streamingIndex];
+	const owner = findToolOwnerIndex(lines, patch.id);
+	const index = owner >= 0 ? owner : findLastStreamingAgentIndex(lines);
+	const line = lines[index];
 	if (line?.kind !== "agent") return lines;
+	// Late payloads still apply, but progress cannot reopen a finished turn.
+	const update =
+		!line.streaming && patch.status !== "completed" && patch.status !== "failed"
+			? { ...patch, status: undefined }
+			: patch;
 	const next = lines.slice();
-	next[streamingIndex] = {
-		...line,
-		parts: applyToolToParts(line.parts, patch),
-	};
+	next[index] = { ...line, parts: applyToolToParts(line.parts, update) };
 	return next;
 }
 
@@ -1194,19 +1201,41 @@ export function failIncompleteTools(parts: AgentPart[]): AgentPart[] {
 	return changed ? next : parts;
 }
 
-/** Plan updates arrive as full snapshots; keep a single plan part in place. */
+/** Keep one plan part in place, showing the latest surviving source snapshot. */
 export function upsertPlanPart(
 	parts: AgentPart[],
 	entries: AgentPlanEntry[],
+	toolCallId: string | null = null,
 ): AgentPart[] {
 	const idx = parts.findIndex((p) => p.type === "plan");
-	if (idx >= 0) {
-		const existing = parts[idx] as Extract<AgentPart, { type: "plan" }>;
-		const next = parts.slice();
-		next[idx] = { ...existing, entries };
-		return next;
+	const existing = parts[idx];
+	const previous =
+		existing?.type === "plan"
+			? (existing.snapshots ?? [
+					{ toolCallId: null, entries: existing.entries },
+				])
+			: [];
+	const snapshots = previous.filter(
+		(snapshot) => snapshot.toolCallId !== toolCallId,
+	);
+	if (toolCallId !== null && entries.length === 0) {
+		if (snapshots.length === previous.length) return parts;
+	} else {
+		snapshots.push({ toolCallId, entries });
 	}
-	return [...parts, { type: "plan", id: nextPartId("plan"), entries }];
+	const latest = snapshots.at(-1);
+	const next = parts.slice();
+	if (latest) {
+		next[idx >= 0 ? idx : next.length] = {
+			type: "plan",
+			id: existing?.id ?? nextPartId("plan"),
+			entries: latest.entries,
+			snapshots,
+		};
+	} else {
+		next.splice(idx, 1);
+	}
+	return next;
 }
 
 export function agentTextFromParts(parts: AgentPart[]): string {

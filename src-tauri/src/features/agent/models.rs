@@ -732,7 +732,7 @@ pub struct AgentToolEvent {
     pub subagent: Option<AgentSubagentMeta>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct AgentPlanEntry {
     pub content: String,
@@ -746,7 +746,11 @@ pub struct AgentPlanEntry {
 #[serde(rename_all = "camelCase")]
 pub struct AgentPlanEvent {
     pub session_id: String,
+    /// Empty with a tool call ID withdraws only that call's snapshot.
     pub entries: Vec<AgentPlanEntry>,
+    /// Present for a plan derived from a tool call rather than a native ACP plan.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tool_call_id: Option<String>,
 }
 
 #[derive(specta::Type, Debug, Clone, Serialize, Deserialize)]
