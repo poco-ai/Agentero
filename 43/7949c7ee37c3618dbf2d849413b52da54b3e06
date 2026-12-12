@@ -1,0 +1,33 @@
+src-tauri/src/integration/connector/import.rs
+  s_df8bc89d1eb0d1::t_1298d775fa293a 224-225,227-228,232-233,241,243-248,251
+  s_df8bc89d1eb0d1::t_af520e388d2c43 234-236
+  s_df8bc89d1eb0d1::t_4137fdd05a02a8 237-240
+src-tauri/src/integration/connector/state.rs
+  s_df8bc89d1eb0d1::t_4137fdd05a02a8 1885-1891,1893-1896
+  s_df8bc89d1eb0d1::t_1298d775fa293a 1173-1176,1884,1892
+src-tauri/src/integration/connector/server.rs
+  s_df8bc89d1eb0d1::t_1298d775fa293a 6,582,596-602,646
+  s_df8bc89d1eb0d1::t_96a88ed15ee53f 539,590,653-657
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "437949c7ee37c3618dbf2d849413b52da54b3e06",
+  "prompts": {},
+  "sessions": {
+    "s_df8bc89d1eb0d1": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26a70-7d9a-7aa3-aeb7-b4a1661406d2",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Qiyuan Chen <chenqiyuan1012@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_1298d775fa293a": 2,
+    "t_4137fdd05a02a8": 2,
+    "t_96a88ed15ee53f": 2,
+    "t_af520e388d2c43": 2
+  }
+}
