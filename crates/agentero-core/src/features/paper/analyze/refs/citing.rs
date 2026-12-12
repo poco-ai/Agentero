@@ -877,6 +877,23 @@ fn cancelled_result(since: &str, library_total: usize) -> CitingScanResult {
     }
 }
 
+/// Read the raw per-seed cache once for a whole graph, before recommendation filters.
+pub(super) fn graph_citers(vault: &Path) -> BTreeMap<String, (String, Vec<String>)> {
+    load_cache(vault)
+        .seeds
+        .into_iter()
+        .map(|(path, seed)| {
+            (
+                path,
+                (
+                    seed.s2_id,
+                    seed.citing.into_iter().map(|c| c.s2_id).collect(),
+                ),
+            )
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

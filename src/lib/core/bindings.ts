@@ -462,6 +462,9 @@ export const commands = {
 	citationCitedBy: (args: CitationCitedByArgs) => __TAURI_INVOKE<ApiResult<CitedByPaper[]>>("citation_cited_by", { args }),
 	/**  Scan the whole library for new papers that cite it but are not imported yet. */
 	libraryCitingScan: (args: LibraryCitingScanArgs) => typedError<ApiResult<CitingScanResult_Serialize>, string>(__TAURI_INVOKE("library_citing_scan", { args })),
+	librarySimilarityGraph: (vaultPath: string, paths: string[], extra: string[]) => __TAURI_INVOKE<ApiResult<SimilarityGraph>>("library_similarity_graph", { vaultPath, paths, extra }),
+	libraryGraphEnrich: (vaultPath: string, queries: string[]) => __TAURI_INVOKE<ApiResult<null>>("library_graph_enrich", { vaultPath, queries }),
+	libraryGraphDiscover: (vaultPath: string, query: string) => __TAURI_INVOKE<ApiResult<string[]>>("library_graph_discover", { vaultPath, query }),
 	/**
 	 *  Append the papers.cool Kimi analysis for one paper to its NOTES.md.
 	 * 
@@ -7354,6 +7357,34 @@ export type SidebarFilesTreeLayout = {
 export type SidebarFilesTreePatch = {
 	open?: boolean | null,
 	widthPx?: number | null,
+};
+
+export type SimilarityGraph = {
+	nodes: SimilarityPaper[],
+	edges: SimilarityLink[],
+};
+
+export type SimilarityLink = {
+	source: string,
+	target: string,
+	sharedReferences: number,
+	sharedCiters: number,
+	score: number | null,
+};
+
+export type SimilarityPaper = {
+	id: string,
+	query: string | null,
+	title: string,
+	authors: string[],
+	year: number | null,
+	citationCount: number | null,
+	identifier: string | null,
+	references: number,
+	citers: number,
+	partial: boolean,
+	stale: boolean,
+	external: boolean,
 };
 
 export type SkillCandidate = {

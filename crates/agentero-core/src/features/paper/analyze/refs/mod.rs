@@ -9,6 +9,7 @@ pub mod bib;
 pub mod check;
 pub mod citing;
 pub mod latex;
+pub mod similarity;
 
 pub use check::{
     check_citations, read_check_sidecar, CheckHooks, CitationCheckEntry, CitationCheckIssue,
