@@ -684,65 +684,108 @@ async fn probe_campus_page(
 /// bot walls that reject bare `reqwest`); fall back to the saved per-host
 /// cookie for headless runs. A live institutional session is reported as
 /// `Session` even when the fixed probe paper is unsubscribed or bot-walled —
-/// only a redirect to login / SSO (or a missing session) means expired.
+/// only a corroborating login redirect (or a missing session) means expired.
 async fn probe_carsi(prefix: &str, cookie: &str) -> Result<InstitutionProxyProbe, String> {
     let target = publisher_probe_target(prefix);
     let host_cookie = cookie_for_url(cookie, target);
     let has_session = has_institutional_auth_cookie(&host_cookie);
 
-    let mut browser_error: Option<String> = None;
-    if let Some(result) = browser_pdf_probe(target).await {
-        match result {
-            Ok(bytes) => {
-                return Ok(InstitutionProxyProbe {
-                    scope: InstitutionProxyProbeScope::Pdf,
-                    kind: InstitutionProxyKind::Carsi.as_str(),
-                    bytes,
-                });
-            }
-            Err(e) if e.contains("authentication required") => {
-                return Err(if has_session {
-                    "authentication required: publisher redirected to login".into()
-                } else {
-                    "not logged in: sign in via CARSI so the publisher session is active".into()
-                });
-            }
-            Err(e) => browser_error = Some(e),
+    let browser = browser_pdf_probe(target).await;
+    // HTTP fallback with the saved per-host cookie — only when the WebView
+    // did not already confirm a PDF: a PDF here confirms access, a login
+    // redirect means the saved session expired. Anything else with a live
+    // session marker (bot wall, unsubscribed journal, WebView profile
+    // reset) still proves the session itself is valid.
+    let http = if let Some(Ok(_)) = browser {
+        None
+    } else {
+        fetch_bytes_checked_with_url(target, &host_cookie)
+            .await
+            .ok()
+            .map(|(bytes, final_url)| CarsiHttpSignal {
+                pdf_len: (bytes.len() >= 4 && &bytes[..4] == b"%PDF").then_some(bytes.len()),
+                is_login_redirect: is_login_url(&final_url),
+            })
+    };
+
+    match classify_carsi_probe(has_session, browser, http) {
+        CarsiProbeOutcome::Pdf(bytes) => Ok(InstitutionProxyProbe {
+            scope: InstitutionProxyProbeScope::Pdf,
+            kind: InstitutionProxyKind::Carsi.as_str(),
+            bytes,
+        }),
+        CarsiProbeOutcome::Session => Ok(InstitutionProxyProbe {
+            scope: InstitutionProxyProbeScope::Session,
+            kind: InstitutionProxyKind::Carsi.as_str(),
+            bytes: 0,
+        }),
+        CarsiProbeOutcome::Err(message) => Err(message),
+    }
+}
+
+/// What the saved-cookie HTTP fallback saw (absent when the request failed —
+/// a bot-walled `reqwest` is inconclusive, not an expired session).
+#[derive(Debug, Clone, Copy)]
+struct CarsiHttpSignal {
+    pdf_len: Option<usize>,
+    is_login_redirect: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum CarsiProbeOutcome {
+    Pdf(usize),
+    Session,
+    Err(String),
+}
+
+/// The CARSI probe decision, extracted so the classification rules are
+/// unit-testable without a WebView or network (#1374):
+///
+/// - A WebView PDF (or an HTTP PDF) verifies the session outright.
+/// - A WebView "authentication required" is **not conclusive** when the
+///   saved cookie carries a session marker: a WebView profile reset after a
+///   restart reports it before any cookie exists, and ScienceDirect answers
+///   an unsubscribed probe article with a 403 / login hop even on a live
+///   session. The saved cookie arbitrates: a corroborating login redirect
+///   means expired, anything else keeps the session valid (`Session`).
+/// - Without a session marker, a WebView auth-required is a real
+///   not-logged-in, and a WebView bot-wall timeout is reported as an honest
+///   probe failure rather than "sign in again".
+fn classify_carsi_probe(
+    has_session: bool,
+    browser: Option<Result<usize, String>>,
+    http: Option<CarsiHttpSignal>,
+) -> CarsiProbeOutcome {
+    if let Some(Ok(bytes)) = browser {
+        return CarsiProbeOutcome::Pdf(bytes);
+    }
+    let browser_error = browser.and_then(|result| result.err());
+    if let Some(signal) = http {
+        if let Some(len) = signal.pdf_len {
+            return CarsiProbeOutcome::Pdf(len);
+        }
+        if signal.is_login_redirect {
+            return CarsiProbeOutcome::Err(
+                "authentication required: publisher redirected to login".into(),
+            );
         }
     }
-    if !has_session {
-        // ACM keeps its session server-side, so this is the only signal. A
-        // timed-out bot challenge is not an expired sign-in: say so instead of
-        // telling the reader to sign in again.
-        return Err(match browser_error {
-            Some(e) => {
-                format!("publisher PDF probe failed and no CARSI session cookie was captured: {e}")
-            }
-            None => {
-                "not logged in: sign in via CARSI so the publisher session is active".to_string()
-            }
-        });
+    if has_session {
+        // Marker present, no PDF, no login redirect: the session stands.
+        return CarsiProbeOutcome::Session;
     }
-    // HTTP fallback: a PDF confirms access, a login redirect means expired.
-    // Anything else with a live session marker (bot wall, unsubscribed journal)
-    // still proves the session itself is valid.
-    if let Ok((bytes, final_url)) = fetch_bytes_checked_with_url(target, &host_cookie).await {
-        if bytes.len() >= 4 && &bytes[..4] == b"%PDF" {
-            return Ok(InstitutionProxyProbe {
-                scope: InstitutionProxyProbeScope::Pdf,
-                kind: InstitutionProxyKind::Carsi.as_str(),
-                bytes: bytes.len(),
-            });
-        }
-        if is_login_url(&final_url) {
-            return Err("authentication required: publisher redirected to login".into());
-        }
+    // No session marker at all.
+    match browser_error {
+        Some(e) if e.contains("authentication required") => CarsiProbeOutcome::Err(
+            "not logged in: sign in via CARSI so the publisher session is active".into(),
+        ),
+        Some(e) => CarsiProbeOutcome::Err(format!(
+            "publisher PDF probe failed and no CARSI session cookie was captured: {e}"
+        )),
+        None => CarsiProbeOutcome::Err(
+            "not logged in: sign in via CARSI so the publisher session is active".into(),
+        ),
     }
-    Ok(InstitutionProxyProbe {
-        scope: InstitutionProxyProbeScope::Session,
-        kind: InstitutionProxyKind::Carsi.as_str(),
-        bytes: 0,
-    })
 }
 
 fn matches_campus_page(url: &reqwest::Url, final_url: &str, body: &[u8], marker: &str) -> bool {
@@ -1034,6 +1077,90 @@ mod tests {
         assert!(
             err.contains("not logged in"),
             "expected not logged in error, got: {err}"
+        );
+    }
+
+    fn signal(pdf_len: Option<usize>, login: bool) -> Option<CarsiHttpSignal> {
+        Some(CarsiHttpSignal {
+            pdf_len,
+            is_login_redirect: login,
+        })
+    }
+
+    #[test]
+    fn carsi_probe_webview_auth_required_with_session_keeps_session() {
+        // #1374 symptom 1: ScienceDirect 403s / login-hops an unsubscribed
+        // probe article on a live session; the WebView verdict must not be
+        // terminal while a session marker exists.
+        let out = classify_carsi_probe(
+            true,
+            Some(Err("authentication required: institutional session missing or expired".into())),
+            None, // reqwest bot-walled: no HTTP signal at all
+        );
+        assert_eq!(out, CarsiProbeOutcome::Session);
+        // HTTP fallback says HTML (not login): still a valid session.
+        assert_eq!(
+            classify_carsi_probe(true, Some(Err("authentication required: ...".into())), signal(None, false)),
+            CarsiProbeOutcome::Session
+        );
+    }
+
+    #[test]
+    fn carsi_probe_http_login_redirect_with_session_means_expired() {
+        // Restart + saved session that the publisher now rejects: the
+        // corroborating redirect is the honest "re-login" signal.
+        let out = classify_carsi_probe(true, Some(Err("authentication required: ...".into())), signal(None, true));
+        assert_eq!(
+            out,
+            CarsiProbeOutcome::Err(
+                "authentication required: publisher redirected to login".into()
+            )
+        );
+        // ...and without any WebView signal the redirect still decides.
+        assert_eq!(
+            classify_carsi_probe(true, None, signal(None, true)),
+            CarsiProbeOutcome::Err(
+                "authentication required: publisher redirected to login".into()
+            )
+        );
+    }
+
+    #[test]
+    fn carsi_probe_pdf_from_webview_or_http_verifies() {
+        assert_eq!(classify_carsi_probe(true, Some(Ok(1024)), None), CarsiProbeOutcome::Pdf(1024));
+        assert_eq!(classify_carsi_probe(false, Some(Ok(8)), None), CarsiProbeOutcome::Pdf(8));
+        // WebView failed, HTTP with the saved cookie served the PDF.
+        assert_eq!(
+            classify_carsi_probe(true, Some(Err("timed out".into())), signal(Some(2048), false)),
+            CarsiProbeOutcome::Pdf(2048)
+        );
+    }
+
+    #[test]
+    fn carsi_probe_without_session_reports_not_logged_in_or_honest_failure() {
+        // Fresh profile after restart without a saved cookie: the WebView
+        // landing on SSO means "not logged in".
+        let out = classify_carsi_probe(false, Some(Err("authentication required: ...".into())), None);
+        assert_eq!(
+            out,
+            CarsiProbeOutcome::Err(
+                "not logged in: sign in via CARSI so the publisher session is active".into()
+            )
+        );
+        // A Cloudflare timeout is a probe failure, not a sign-in prompt.
+        let out = classify_carsi_probe(false, Some(Err("timed out waiting for publisher PDF".into())), None);
+        assert_eq!(
+            out,
+            CarsiProbeOutcome::Err(
+                "publisher PDF probe failed and no CARSI session cookie was captured: timed out waiting for publisher PDF".into()
+            )
+        );
+        // No WebView installed (headless) and no HTTP signal: not logged in.
+        assert_eq!(
+            classify_carsi_probe(false, None, None),
+            CarsiProbeOutcome::Err(
+                "not logged in: sign in via CARSI so the publisher session is active".into()
+            )
         );
     }
 
