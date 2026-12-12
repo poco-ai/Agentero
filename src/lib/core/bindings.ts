@@ -634,7 +634,7 @@ export const commands = {
 	bridgeStop: () => __TAURI_INVOKE<ApiResult<null>>("bridge_stop"),
 	bridgeStatus: () => __TAURI_INVOKE<ApiResult<BridgeStatus>>("bridge_status"),
 	bridgeOffer: () => __TAURI_INVOKE<ApiResult<BridgeOfferResult>>("bridge_offer"),
-	bridgePairRespond: (requestId: string, allowed: boolean) => __TAURI_INVOKE<ApiResult<boolean>>("bridge_pair_respond", { requestId, allowed }),
+	bridgePairRespond: (requestId: string, allowed: boolean, write: boolean, agent: boolean) => __TAURI_INVOKE<ApiResult<boolean>>("bridge_pair_respond", { requestId, allowed, write, agent }),
 	bridgeDevices: () => __TAURI_INVOKE<ApiResult<BridgeDevice[]>>("bridge_devices"),
 	bridgeRevokeDevice: (deviceId: string) => __TAURI_INVOKE<ApiResult<boolean>>("bridge_revoke_device", { deviceId }),
 	/**
@@ -2825,8 +2825,15 @@ export type Bbox = {
 	h: number | null,
 };
 
+export type BridgeAccess = {
+	vaultId: string,
+	write: boolean,
+	agent: boolean,
+};
+
 /**  A client device that was manually approved by the desktop user. */
 export type BridgeDevice = {
+	access?: BridgeAccess | null,
 	deviceId: string,
 	name: string,
 	publicKeyB64: string,

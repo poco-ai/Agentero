@@ -88,8 +88,12 @@ export async function bridgeDevices(): Promise<BridgeDevice[]> {
 export function bridgeRespondToPairing(
 	requestId: string,
 	allowed: boolean,
+	write: boolean,
+	agent: boolean,
 ): Promise<boolean> {
-	return callApi(() => commands.bridgePairRespond(requestId, allowed));
+	return callApi(() =>
+		commands.bridgePairRespond(requestId, allowed, write, agent),
+	);
 }
 
 export function bridgeRevokeDevice(deviceId: string): Promise<boolean> {
