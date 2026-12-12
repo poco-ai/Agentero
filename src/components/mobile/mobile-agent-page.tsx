@@ -1,7 +1,8 @@
 import type { TFunction } from "i18next";
-import { LoaderCircle, Trash2 } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { Copy, LoaderCircle, Plus, Square, Trash2 } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { toast } from "sonner";
 import {
 	PromptInput,
 	PromptInputBody,
@@ -24,7 +25,6 @@ import type {
 	AcpDeleteSessionResult,
 	AcpListSessionsResult,
 	AgentLine,
-	AgentPermissionRequest,
 	AgentStatusEvent,
 	AgentTurnPhase,
 } from "@/components/mobile/types";
@@ -32,8 +32,6 @@ import { Button } from "@/components/ui/button";
 import {
 	Dialog,
 	DialogContent,
-	DialogDescription,
-	DialogFooter,
 	DialogHeader,
 	DialogTitle,
 } from "@/components/ui/dialog";
@@ -47,6 +45,8 @@ import { bridgeRpc } from "@/lib/bridge/client";
 import { errorText } from "@/lib/core/error";
 import { notifyError } from "@/lib/core/notify";
 import { cn } from "@/lib/core/utils";
+import { agentStorage } from "./agent-storage";
+import { AgentReview, RunDetails } from "./mobile-agent-activity";
 
 const phaseLabelKey: Record<
 	AgentTurnPhase,
@@ -70,12 +70,27 @@ function phaseStatusLabel(
 
 export function MobileAgentPage({
 	selectedAgentId,
+	scope,
+	active,
+	connected,
+	draftRequest,
+	onDraftConsumed,
+	onPendingChange,
+	onBusyChange,
 	sessionId,
 	onSessionId,
 	historyOpen,
 	onHistoryOpenChange,
 }: {
 	selectedAgentId: string | null;
+	scope: string;
+	active: boolean;
+	connected: boolean;
+	draftRequest: { id: number; prompt: string } | null;
+	onDraftConsumed: () => void;
+	onPendingChange: (count: number) => void;
+	onBusyChange: (busy: boolean) => void;
+
 	sessionId: string | null;
 	onSessionId: (sessionId: string | null) => void;
 	historyOpen: boolean;
@@ -86,14 +101,26 @@ export function MobileAgentPage({
 		lines,
 		sending,
 		restoring,
-		permission,
+		pending,
+		responding,
+		activity,
+		restoreError,
+		uncertain,
+		retry,
+		noSession,
+		stopping,
+		submitting,
+		stop,
+		recover,
+		respond,
 		phase,
 		restore,
 		send,
 		clearSession,
-		respondToPermission,
 	} = useMobileAgentChat({
 		agentId: selectedAgentId,
+		scope,
+		connected,
 		sessionId,
 		onSessionId,
 	});
@@ -101,10 +128,87 @@ export function MobileAgentPage({
 		.reverse()
 		.find((line) => line.role === "assistant" && line.streaming);
 	const pendingLabel = phaseStatusLabel(phase, t);
+	const storage = useMemo(() => agentStorage(scope), [scope]);
+	const [draft, setDraft] = useState(() => storage.read("draft") ?? "");
+	const [draftError, setDraftError] = useState(false);
+	const [reviewing, setReviewing] = useState(false);
+	const consumed = useRef<number | null>(null);
+	const canSend = Boolean(
+		connected &&
+			selectedAgentId &&
+			draft.trim() &&
+			!restoring &&
+			!sending &&
+			!restoreError &&
+			!noSession,
+	);
+	const busy = sending || restoring;
+	useEffect(() => onBusyChange(busy), [busy, onBusyChange]);
+	useEffect(
+		() => onPendingChange(pending.length),
+		[onPendingChange, pending.length],
+	);
+	useEffect(() => {
+		if (!pending.length) setReviewing(false);
+	}, [pending.length]);
+	useEffect(() => {
+		if (!draftRequest || consumed.current === draftRequest.id) return;
+		consumed.current = draftRequest.id;
+		setDraft((prev) =>
+			[prev, draftRequest.prompt].filter(Boolean).join("\n\n"),
+		);
+		onDraftConsumed();
+	}, [draftRequest, onDraftConsumed]);
+	useEffect(() => {
+		setDraftError(!storage.save("draft", draft));
+	}, [storage, draft]);
+	const info = !connected
+		? t("agentExtra.offline")
+		: uncertain
+			? t("agentExtra.unknown")
+			: restoreError
+				? t("agentExtra.restoreFailed")
+				: noSession
+					? t("agentExtra.noSession")
+					: !selectedAgentId
+						? t("agentExtra.missing")
+						: null;
 
 	return (
 		<>
 			<section className="flex h-full min-h-0 flex-col">
+				<div className="flex shrink-0 items-center justify-end gap-2 px-3 py-1">
+					{pending.length > 0 && (
+						<Button
+							size="sm"
+							disabled={!connected || uncertain}
+							onClick={() => setReviewing(true)}
+						>
+							{t("agentExtra.pending", { count: pending.length })}
+						</Button>
+					)}
+					{uncertain ? (
+						<Button
+							size="sm"
+							variant="outline"
+							onClick={() => {
+								if (window.confirm(t("agentExtra.leavePrompt"))) clearSession();
+							}}
+						>
+							{t("agentExtra.leave")}
+						</Button>
+					) : (
+						<Button
+							size="sm"
+							variant="ghost"
+							disabled={busy}
+							onClick={clearSession}
+						>
+							<Plus aria-hidden />
+							{t("agentExtra.newChat")}
+						</Button>
+					)}
+				</div>
 				<Conversation className="min-h-0 flex-1">
 					<ConversationContent className="gap-5 px-4 py-5 md:px-6">
 						<MessageScrollerContent className="gap-5">
@@ -152,34 +256,96 @@ export function MobileAgentPage({
 					</ConversationContent>
 					<ConversationScrollButton className="bottom-3 size-8 shadow-raised" />
 				</Conversation>
+				{activity &&
+				(activity.usage ||
+					activity.tools.length ||
+					activity.plan ||
+					activity.files?.length) ? (
+					<RunDetails activity={activity} />
+				) : null}
+				{retry && (
+					<Button
+						variant="ghost"
+						size="sm"
+						onClick={() =>
+							setDraft((prev) => [prev, retry].filter(Boolean).join("\n\n"))
+						}
+					>
+						{t("agentExtra.retry")}
+					</Button>
+				)}
+				{(info || draftError) && (
+					<div
+						role="status"
+						className="flex shrink-0 items-center gap-2 px-4 py-2 text-muted-foreground text-sm"
+					>
+						<span className="flex-1">
+							{draftError ? t("agentExtra.draftFailed") : info}
+						</span>
+						{connected && (restoreError || uncertain) && (
+							<Button
+								variant="outline"
+								size="sm"
+								onClick={() =>
+									void (restoreError ? restore(restoreError) : recover())
+								}
+							>
+								{t("agentExtra.refresh")}
+							</Button>
+						)}
+					</div>
+				)}
 				<PromptInput
+					attachmentsEnabled={false}
 					className="shrink-0 rounded-none border-0 border-t bg-muted/10 p-3.5 shadow-none md:px-6"
 					inputGroupClassName="overflow-visible"
-					onSubmit={({ text: value }) => void send(value)}
+					onSubmit={async () => {
+						if (canSend && (await send(draft)))
+							setDraft((prev) => (prev === draft ? "" : prev));
+					}}
 				>
 					<PromptInputBody>
 						<div className="flex w-full items-center gap-1 rounded-xl border bg-background px-1.5 py-0.5">
 							<PromptInputTextarea
 								placeholder={t("agent.placeholder")}
-								disabled={sending}
+								value={draft}
+								onChange={(e) => setDraft(e.target.value)}
 								rows={1}
 								className="min-h-10 max-h-32 flex-1 resize-none border-0 bg-transparent px-2 py-2 text-base shadow-none focus-visible:ring-0 md:text-base"
 							/>
-							<PromptInputSubmit
-								status={sending ? "submitted" : "ready"}
-								disabled={sending}
-								className="shrink-0"
-							/>
+							{sending ? (
+								<Button
+									type="button"
+									size="sm"
+									variant="secondary"
+									disabled={stopping || !connected || submitting || uncertain}
+									onClick={() => void stop()}
+								>
+									<Square aria-hidden />
+									{stopping ? t("agentExtra.stopping") : t("agentExtra.stop")}
+								</Button>
+							) : (
+								<PromptInputSubmit
+									status="ready"
+									disabled={!canSend}
+									className="shrink-0"
+								/>
+							)}
 						</div>
 					</PromptInputBody>
 				</PromptInput>
 			</section>
-			<MobilePermissionDialog
-				permission={permission}
-				onRespond={respondToPermission}
-			/>
+			{pending[0] && reviewing && active ? (
+				<AgentReview
+					key={pending[0].requestId}
+					input={pending[0]}
+					disabled={!connected || responding || uncertain || stopping}
+					respond={respond}
+					onClose={() => setReviewing(false)}
+				/>
+			) : null}
 			<MobileAgentHistoryDialog
-				open={historyOpen}
+				open={active && historyOpen && !busy}
 				agentId={selectedAgentId}
 				currentSessionId={sessionId}
 				onClose={() => onHistoryOpenChange(false)}
@@ -226,6 +392,24 @@ function MobileChatLine({
 						{line.text}
 					</MessageResponse>
 				)}
+				{line.role === "assistant" &&
+				!line.streaming &&
+				line.text &&
+				navigator.clipboard ? (
+					<Button
+						size="icon-sm"
+						variant="ghost"
+						aria-label={t("agentExtra.copy")}
+						onClick={() =>
+							void navigator.clipboard
+								.writeText(line.text)
+								.then(() => toast.success(t("agentExtra.copied")))
+								.catch((error) => notifyError(errorText(error)))
+						}
+					>
+						<Copy />
+					</Button>
+				) : null}
 			</MessageContent>
 		</Message>
 	);
@@ -248,6 +432,8 @@ function MobileAgentHistoryDialog({
 }) {
 	const { t } = useTranslation(["mobile", "common"]);
 	const [loading, setLoading] = useState(false);
+	const [failed, setFailed] = useState(false);
+	const [reload, setReload] = useState(false);
 	const [result, setResult] = useState<AcpListSessionsResult | null>(null);
 	const [deleteTarget, setDeleteTarget] = useState<string | null>(null);
 	const [deleting, setDeleting] = useState(false);
@@ -255,8 +441,14 @@ function MobileAgentHistoryDialog({
 
 	useEffect(() => {
 		if (!open) return;
+		if (reload) {
+			setReload(false);
+			return;
+		}
 		let active = true;
 		setLoading(true);
+		setFailed(false);
+		setDeleteTarget(null);
 		setResult(null);
 		void bridgeRpc<AcpListSessionsResult>("agent_list_sessions", {
 			agentId: agentId ?? undefined,
@@ -270,12 +462,12 @@ function MobileAgentHistoryDialog({
 					),
 				});
 			})
-			.catch(() => active && setResult({ sessions: [], supported: false }))
+			.catch(() => active && setFailed(true))
 			.finally(() => active && setLoading(false));
 		return () => {
 			active = false;
 		};
-	}, [agentId, open]);
+	}, [agentId, open, reload]);
 
 	const confirmDelete = async () => {
 		if (!deleteTarget || deleting) return;
@@ -328,6 +520,13 @@ function MobileAgentHistoryDialog({
 				{loading ? (
 					<div className="grid place-items-center py-6">
 						<LoaderCircle className="size-5 animate-spin text-muted-foreground" />
+					</div>
+				) : failed ? (
+					<div className="grid gap-2 text-sm">
+						{t("agentExtra.historyFailed")}
+						<Button variant="outline" onClick={() => setReload(true)}>
+							{t("agentExtra.refresh")}
+						</Button>
 					</div>
 				) : result && !result.supported ? (
 					<p className="py-2 text-muted-foreground text-sm">
@@ -413,69 +612,6 @@ function MobileAgentHistoryDialog({
 						))}
 					</ul>
 				)}
-			</DialogContent>
-		</Dialog>
-	);
-}
-
-function MobilePermissionDialog({
-	permission,
-	onRespond,
-}: {
-	permission: AgentPermissionRequest | null;
-	onRespond: (optionId: string | null) => void;
-}) {
-	const { t } = useTranslation("agent");
-	return (
-		<Dialog
-			open={permission !== null}
-			onOpenChange={(open) => {
-				if (!open) onRespond(null);
-			}}
-		>
-			<DialogContent showCloseButton={false} className="max-w-md rounded-lg">
-				{permission ? (
-					<>
-						<DialogHeader>
-							<DialogTitle>{t("permission.title")}</DialogTitle>
-							<DialogDescription>{permission.title}</DialogDescription>
-						</DialogHeader>
-						{permission.host ? (
-							<p className="text-xs text-muted-foreground">
-								{t("permission.remoteHost", { host: permission.host })}
-							</p>
-						) : null}
-						{permission.paths.length ? (
-							<div className="space-y-1">
-								{permission.paths.map((path) => (
-									<code
-										key={path}
-										className="block truncate bg-muted px-2 py-1 text-xs"
-										title={path}
-									>
-										{path}
-									</code>
-								))}
-							</div>
-						) : null}
-						<DialogFooter className="sm:flex-col">
-							{permission.options.map((option) => (
-								<Button
-									key={option.optionId}
-									variant={
-										option.kind.startsWith("allow") ? "default" : "outline"
-									}
-									onClick={() => onRespond(option.optionId)}
-								>
-									{option.name || option.kind}
-								</Button>
-							))}
-							<Button variant="ghost" onClick={() => onRespond(null)}>
-								{t("permission.deny")}
-							</Button>
-						</DialogFooter>
-					</>
-				) : null}
 			</DialogContent>
 		</Dialog>
 	);
