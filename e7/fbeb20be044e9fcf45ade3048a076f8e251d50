@@ -1,0 +1,86 @@
+src-tauri/src/features/experiments/commands.rs
+  s_df8bc89d1eb0d1::t_f12a5a56fe77a7 581,584
+src/hooks/use-doctor-dirty-paths.ts
+  s_df8bc89d1eb0d1::t_a3f96c889fd807 11-14,19-20
+  s_df8bc89d1eb0d1::t_c849eedcffd5cd 1-10,15-18,21-46
+src-tauri/src/app/vault_session/lifecycle.rs
+  s_df8bc89d1eb0d1::t_ae9a457a25d61e 6,17,20,26-27,29,31-33,47,59-67,77-82
+  s_df8bc89d1eb0d1::t_a3f96c889fd807 83-84
+  s_df8bc89d1eb0d1::t_f12a5a56fe77a7 30
+crates/agentero-core/src/features/vault/doctor/mod.rs
+  s_df8bc89d1eb0d1::t_a3f96c889fd807 228-229,234,238
+  s_df8bc89d1eb0d1::t_c849eedcffd5cd 214-215,217,219,221-225,233,239-240,242-246
+  s_df8bc89d1eb0d1::t_6f3d4c19fd7622 32,205-207,209-210,216,218,220,241
+src-tauri/src/features/vault/doctor/commands.rs
+  s_df8bc89d1eb0d1::t_c849eedcffd5cd 71,75
+  s_df8bc89d1eb0d1::t_a3f96c889fd807 142-146,149-150,161-175,177,179-182,184-185,220-231,243-257,259,261-264,266-267
+  s_df8bc89d1eb0d1::t_6f3d4c19fd7622 130-141,147-148,151-152
+src/hooks/use-window-vault-hold.ts
+  s_df8bc89d1eb0d1::t_739809cb61dc99 4-5,11,50,58,60,78,82,85,87,90
+src/lib/workspace/persistence.ts
+  s_df8bc89d1eb0d1::t_a3f96c889fd807 52-55
+  s_df8bc89d1eb0d1::t_c849eedcffd5cd 57-58
+src-tauri/src/features/vault/watcher/mod.rs
+  s_df8bc89d1eb0d1::t_a3f96c889fd807 74-77,135-137,152-156,198-202,334-338
+  s_df8bc89d1eb0d1::t_b88e5baa756c34 24-25,44-46,72,78,80-81,104-106,190-192,197,203,370-371
+src-tauri/src/app/vault_session/mod.rs
+  s_df8bc89d1eb0d1::t_8f3063539ff4ba 74-75
+  s_df8bc89d1eb0d1::t_ae9a457a25d61e 6,18,28-35,37-40,53,56-57,71-72,83-93,96-103,111-117,119-120,122-124,126,130-131,133,138,143,159,178-179,181-183,187-190,196-197,200,202-205,229-231,238,244-245,247
+  s_df8bc89d1eb0d1::t_f12a5a56fe77a7 36,41-44,58-61,69-70,73,81-82,95,118,180,198-199,201
+  s_df8bc89d1eb0d1::t_a3f96c889fd807 62-66,76-80,104-110
+  s_df8bc89d1eb0d1::t_b6162fa9a7420f 94
+src/lib/lifecycle/register.ts
+  s_df8bc89d1eb0d1::t_739809cb61dc99 13,144-145,174
+  s_df8bc89d1eb0d1::t_a3f96c889fd807 61,146-147
+  s_df8bc89d1eb0d1::t_8f3063539ff4ba 17,173
+test/lifecycle-vault-scope.test.ts
+  s_df8bc89d1eb0d1::t_a3f96c889fd807 14-17,192-195,217-220
+src/lib/experiments/lab-store.ts
+  s_df8bc89d1eb0d1::t_a3f96c889fd807 38,387-422,424-433,435-436,440-443,445-447
+  s_df8bc89d1eb0d1::t_8f3063539ff4ba 30,385,438-439,449
+  s_df8bc89d1eb0d1::t_a3a17de6391660 437
+src-tauri/src/app/mod.rs
+  s_df8bc89d1eb0d1::t_c849eedcffd5cd 635-637
+src/components/shell/doc-window-root.tsx
+  s_df8bc89d1eb0d1::t_c849eedcffd5cd 18,127
+src/App.tsx
+  s_df8bc89d1eb0d1::t_c849eedcffd5cd 304
+  s_df8bc89d1eb0d1::t_a3f96c889fd807 40
+src-tauri/src/features/paper/ingest/mod.rs
+  s_df8bc89d1eb0d1::t_22610b0f0f2d55 5-9,11,17,43-48,56-59,62-73,86-92,95-98,104-108,139,156-159,161-167,171,173,178-184,189-200,203-213,216-226,228-242,244,247-248,250-251,254-258,260-286
+  s_df8bc89d1eb0d1::t_6f362ef7316a7f 13-14,27-29,32-42,49-55,60-61,74-85,93-94,99-103,109
+src/lib/vault/window-hold.ts
+  s_df8bc89d1eb0d1::t_a3f96c889fd807 13-16,29-36
+  s_df8bc89d1eb0d1::t_739809cb61dc99 1-12,17-28,37-43
+src/hooks/use-vault-file-events.ts
+  s_df8bc89d1eb0d1::t_b88e5baa756c34 65-66
+  s_df8bc89d1eb0d1::t_a3f96c889fd807 125-128
+src-tauri/src/features/experiments/service.rs
+  s_df8bc89d1eb0d1::t_8f3063539ff4ba 15,49,72-80,116-129,137-138,141
+  s_df8bc89d1eb0d1::t_a3f96c889fd807 3,52-57,130-135
+  s_df8bc89d1eb0d1::t_f12a5a56fe77a7 48
+  s_df8bc89d1eb0d1::t_add1a66983e345 50-51,58
+src-tauri/src/features/vault/watcher/commands.rs
+  s_df8bc89d1eb0d1::t_b88e5baa756c34 15,27
+src/lib/vault/fs-watch.ts
+  s_df8bc89d1eb0d1::t_b88e5baa756c34 19-20
+  s_df8bc89d1eb0d1::t_a3f96c889fd807 13-16
+src/lib/core/bindings.ts
+  s_df8bc89d1eb0d1::t_b1cb9a34ebafec 331,333,341,891,4425-4426,4437-4438
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "e7fbeb20be044e9fcf45ade3048a076f8e251d50",
+  "prompts": {},
+  "sessions": {
+    "s_df8bc89d1eb0d1": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26a70-7d9a-7aa3-aeb7-b4a1661406d2",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Qiyuan Chen <chenqiyuan1012@gmail.com>"
+    }
+  }
+}
