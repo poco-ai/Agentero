@@ -152,7 +152,6 @@ pub struct LabCampaignDetail {
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn lab_machines_list(
     vault: Option<String>,
 ) -> Result<ApiResult<Vec<MachineConfig>>, String> {
@@ -164,7 +163,6 @@ pub async fn lab_machines_list(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn lab_machine_save(machine: MachineConfig) -> Result<ApiResult<MachineConfig>, String> {
     match save_machine(machine) {
         Ok(saved) => Ok(ApiResult::ok(saved)),
@@ -173,7 +171,6 @@ pub async fn lab_machine_save(machine: MachineConfig) -> Result<ApiResult<Machin
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn lab_machine_remove(id: String) -> Result<ApiResult<bool>, String> {
     match remove_machine(&id) {
         Ok(removed) => Ok(ApiResult::ok(removed)),
@@ -182,7 +179,6 @@ pub async fn lab_machine_remove(id: String) -> Result<ApiResult<bool>, String> {
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn lab_machine_probe(
     vault: Option<String>,
     machine_id: String,
@@ -215,7 +211,6 @@ pub async fn lab_machine_probe(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn lab_machine_exec(args: LabMachineExecArgs) -> Result<ApiResult<ExecOutput>, String> {
     let pb = args.vault.as_deref().map(PathBuf::from);
     let machine = match resolve_machine(pb.as_deref(), Some(&args.machine)) {
@@ -237,7 +232,6 @@ pub async fn lab_machine_exec(args: LabMachineExecArgs) -> Result<ApiResult<Exec
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn lab_campaigns_list(vault: String) -> Result<ApiResult<Vec<CampaignRecord>>, String> {
     let store = LabStore::new(PathBuf::from(vault));
     match store.list_campaigns() {
@@ -247,7 +241,6 @@ pub async fn lab_campaigns_list(vault: String) -> Result<ApiResult<Vec<CampaignR
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn lab_campaign_get(
     vault: String,
     campaign_id: String,
@@ -268,7 +261,6 @@ pub async fn lab_campaign_get(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn lab_campaign_create(
     args: LabCreateCampaignArgs,
 ) -> Result<ApiResult<CampaignRecord>, String> {
@@ -310,7 +302,6 @@ pub async fn lab_campaign_create(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn lab_campaign_update(
     args: LabUpdateCampaignArgs,
 ) -> Result<ApiResult<CampaignRecord>, String> {
@@ -343,7 +334,6 @@ pub async fn lab_campaign_update(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn lab_campaign_delete(
     vault: String,
     campaign_id: String,
@@ -356,7 +346,6 @@ pub async fn lab_campaign_delete(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn lab_run_propose(args: LabProposeRunArgs) -> Result<ApiResult<RunRecord>, String> {
     let store = LabStore::new(PathBuf::from(args.vault));
     match store.create_run(ProposeRunInput {
@@ -376,7 +365,6 @@ pub async fn lab_run_propose(args: LabProposeRunArgs) -> Result<ApiResult<RunRec
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn lab_run_start(
     app: tauri::AppHandle,
     args: LabRunKeyArgs,
@@ -408,7 +396,6 @@ pub async fn lab_run_start(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn lab_run_list(
     vault: String,
     campaign_id: Option<String>,
@@ -429,7 +416,6 @@ pub async fn lab_run_list(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn lab_run_metrics(args: LabRunKeyArgs) -> Result<ApiResult<Vec<MetricPoint>>, String> {
     let store = LabStore::new(PathBuf::from(args.vault));
     match store.read_metrics(&args.campaign_id, &args.run_id) {
@@ -439,7 +425,6 @@ pub async fn lab_run_metrics(args: LabRunKeyArgs) -> Result<ApiResult<Vec<Metric
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn lab_run_logs(args: LabRunLogsArgs) -> Result<ApiResult<String>, String> {
     let vault_pb = PathBuf::from(&args.vault);
     let (_store, _campaign, run) =
@@ -458,7 +443,6 @@ pub async fn lab_run_logs(args: LabRunLogsArgs) -> Result<ApiResult<String>, Str
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn lab_run_cancel(
     app: tauri::AppHandle,
     args: LabRunKeyArgs,
@@ -490,7 +474,6 @@ pub async fn lab_run_cancel(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn lab_run_decide(
     app: tauri::AppHandle,
     args: LabRunDecideArgs,
@@ -528,7 +511,6 @@ pub async fn lab_run_decide(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn lab_metric_log(
     app: tauri::AppHandle,
     args: LabMetricLogArgs,
@@ -575,7 +557,6 @@ pub async fn lab_metric_log(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn lab_start_polling(
     app: tauri::AppHandle,
     window: tauri::WebviewWindow,

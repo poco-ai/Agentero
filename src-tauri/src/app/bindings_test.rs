@@ -21,6 +21,7 @@ use tauri_specta::collect_events;
 #[cfg_attr(test, test)]
 pub(crate) fn export_typescript_bindings() {
     let builder = tauri_specta::Builder::<tauri::Wry>::new()
+        .error_handling(tauri_specta::ErrorHandlingMode::Result)
         .commands(super::handlers::desktop_bindings())
         .events(super::events_contract::desktop_events!(collect_events))
         // Tauri IPC serializes `i64`/`u64`/`usize` through serde_json as JSON
@@ -43,6 +44,13 @@ pub(crate) fn export_typescript_bindings() {
         builder
             .export(specta_typescript::Typescript::default(), out_path)
             .expect("export typescript bindings");
+        let bindings = std::fs::read_to_string(out_path).expect("read generated bindings");
+        let trimmed = bindings
+            .lines()
+            .map(str::trim_end)
+            .collect::<Vec<_>>()
+            .join("\n");
+        std::fs::write(out_path, format!("{trimmed}\n")).expect("write bindings");
         return;
     }
     assert_eq!(

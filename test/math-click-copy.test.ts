@@ -66,24 +66,24 @@ afterEach(() => {
 });
 
 describe("formula click copy", () => {
-	it.each([
-		false,
-		true,
-	])("copies raw multiline TeX and gives local feedback (display=%s)", async (display) => {
-		const tex = "\\begin{aligned}\nx &= 1 \\\\\ny &= 2\n\\end{aligned}";
-		const math = renderMath(tex, display);
-		click(math.querySelector(".mord") ?? math);
-		await vi.waitFor(() => expect(writeText).toHaveBeenCalledWith(tex));
-		await vi.waitFor(() =>
-			expect(document.querySelector("[role=status]")?.textContent).toBe(
-				"Copied",
-			),
-		);
-		expect(document.querySelector("[data-math-copied]")).not.toBeNull();
-		expect(notifySuccess).not.toHaveBeenCalled();
-		await vi.advanceTimersByTimeAsync(1200);
-		expect(document.querySelector("[data-math-copied]")).toBeNull();
-	});
+	it.each([false, true])(
+		"copies raw multiline TeX and gives local feedback (display=%s)",
+		async (display) => {
+			const tex = "\\begin{aligned}\nx &= 1 \\\\\ny &= 2\n\\end{aligned}";
+			const math = renderMath(tex, display);
+			click(math.querySelector(".mord") ?? math);
+			await vi.waitFor(() => expect(writeText).toHaveBeenCalledWith(tex));
+			await vi.waitFor(() =>
+				expect(document.querySelector("[role=status]")?.textContent).toBe(
+					"Copied",
+				),
+			);
+			expect(document.querySelector("[data-math-copied]")).not.toBeNull();
+			expect(notifySuccess).not.toHaveBeenCalled();
+			await vi.advanceTimersByTimeAsync(1200);
+			expect(document.querySelector("[data-math-copied]")).toBeNull();
+		},
+	);
 
 	it("does not copy a selection, a canceled click, a right click, or a drag/scroll ending on a formula", async () => {
 		const math = renderMath();

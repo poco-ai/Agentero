@@ -55,6 +55,7 @@ macro_rules! command_list {
             crate::features::agent::commands::agent_steer_run,
             crate::features::jobs::commands::job_parse_refs_enqueue,
             crate::features::jobs::commands::job_citation_check_enqueue,
+            crate::features::jobs::commands::job_claim_check_enqueue,
             crate::features::jobs::commands::job_parse_body_enqueue,
             crate::features::jobs::commands::job_layout_analyze_enqueue,
             crate::features::jobs::commands::job_layout_translate_enqueue,

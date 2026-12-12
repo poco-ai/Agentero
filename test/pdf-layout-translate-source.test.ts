@@ -249,15 +249,18 @@ describe("inline token masking", () => {
 		String.raw`Use \(x⟪F0⟫=2\) here.`,
 		"⟪S0⟫Use $x⟪F0⟫$ and [1].⟪/S0⟫",
 		"See $x_{[1]}=⟪F0⟫$ and [paper](https://example.org/$x$).",
-	])("round-trips nested protected content without nested placeholders: %s", (source) => {
-		const masked = maskInlineTokens(source);
-		for (const token of masked.tokens)
-			expect(token.original).not.toMatch(/⟦\d+⟧/u);
-		expect(restoreInlineTokens(masked.text, masked.tokens)).toEqual({
-			text: source,
-			missing: 0,
-		});
-	});
+	])(
+		"round-trips nested protected content without nested placeholders: %s",
+		(source) => {
+			const masked = maskInlineTokens(source);
+			for (const token of masked.tokens)
+				expect(token.original).not.toMatch(/⟦\d+⟧/u);
+			expect(restoreInlineTokens(masked.text, masked.tokens)).toEqual({
+				text: source,
+				missing: 0,
+			});
+		},
+	);
 
 	it("protects inline math after display math without absorbing the prose", () => {
 		const source = "$$6y-9x⟪F0⟫a.$$Since we know $6y-9x⟪F1⟫b$, we have";

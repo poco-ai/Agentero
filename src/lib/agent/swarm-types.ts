@@ -17,13 +17,13 @@ export type {
 	SwarmAddMemberRequest_Deserialize as SwarmAddMemberRequest,
 	SwarmMemberSnapshot_Serialize as SwarmMemberSnapshot,
 	SwarmPost_Serialize as SwarmPost,
-	SwarmPostEvent_Deserialize as SwarmPostEvent,
+	SwarmPostEvent_Serialize as SwarmPostEvent,
 	SwarmPostKind,
 	SwarmSendRequest_Deserialize as SwarmSendRequest,
 	SwarmSnapshot_Serialize as SwarmSnapshot,
 	SwarmStartRequest_Deserialize as SwarmStartRequest,
-	SwarmStreamEvent_Deserialize as SwarmStreamEvent,
-	SwarmUpdatedEvent_Deserialize as SwarmUpdatedEvent,
+	SwarmStreamEvent_Serialize as SwarmStreamEvent,
+	SwarmUpdatedEvent_Serialize as SwarmUpdatedEvent,
 } from "@/lib/core/bindings";
 export type { SwarmMemberStatus, SwarmRoleHint, SwarmStatus };
 

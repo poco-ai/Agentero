@@ -2,26 +2,18 @@
 members = ["src-tauri", "cli", "crates/agentero-core", "crates/agentero-mcp"]
 resolver = "2"
 
-# Upstream tesseract-rs 0.4.2 rebuilds the native libraries when security
-# software blocks the build script's cache copy into the install directory,
-# and the rebuild's install step hits the same blocked path. This pin carries
-# a fallback that keeps a byte-identical installed library instead. Drop the
-# patch once that change lands upstream.
-[patch.crates-io]
-tesseract-rs = { git = "https://github.com/poco-ai/tesseract-rs", rev = "68f4c23633ad372742ca67581c98728583c23a40" }
-
 # Shared dependencies declared once for both members (src-tauri / cli).
 # Only version + common features live here; `optional`, target-specific
 # sections, and extra features stay in the member crates
 # (`{ workspace = true, features = [...] }` merges on top).
 [workspace.dependencies]
-serde = { version = "1", features = ["derive"] }
-serde_json = "1"
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
 # tokio features differ per crate (GUI: sync/rt/time/process/io-util/net;
 # CLI: rt-multi-thread/macros; dev: test-util), so declare no features here.
-tokio = "1"
-dirs = "6"
-log = "0.4"
+tokio = "1.54.2"
+dirs = "7.0.0"
+log = "0.4.35"
 tempfile = "3"
 
 # Profiles only take effect from the workspace root. Shipped binaries were

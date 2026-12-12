@@ -188,7 +188,6 @@ async fn deferred_if_recognizing(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn job_parse_refs_enqueue(
     app: tauri::AppHandle,
     center: State<'_, JobCenter>,
@@ -218,11 +217,38 @@ pub async fn job_parse_refs_enqueue(
     .await)
 }
 
+/// Enqueue a tier-2 claim entailment check: every in-text claim is verified
+/// against the cited paper's full text through the configured decision
+/// provider; verdicts merge into the citation-check sidecar.
+#[tauri::command]
+pub async fn job_claim_check_enqueue(
+    app: tauri::AppHandle,
+    center: State<'_, JobCenter>,
+    args: JobEnqueueArgs,
+) -> Result<ApiResult<JobSnapshot>, String> {
+    let (vault, path) = try_job_paper!(args);
+    let lane = parse_lane(args.lane);
+    if !agentero_core::features::paper::analyze::refs::is_paper_scope(&vault, &path) {
+        return Ok(ApiResult::ok(JobSnapshot::skipped(
+            JobKind::ClaimCheck,
+            vault.to_string_lossy().to_string(),
+            Some(path),
+            lane,
+            "not a paper folder",
+        )));
+    }
+    Ok(start_enqueued(
+        &app,
+        &center,
+        center.enqueue_claim_check(&vault, &path, lane, args.force),
+    )
+    .await)
+}
+
 /// Enqueue a citation existence check: every parsed reference is resolved
 /// against Semantic Scholar / Crossref / OpenAlex and the verdicts persist
 /// to `source/agentero-citation-check.json`.
 #[tauri::command]
-#[specta::specta]
 pub async fn job_citation_check_enqueue(
     app: tauri::AppHandle,
     center: State<'_, JobCenter>,
@@ -248,7 +274,6 @@ pub async fn job_citation_check_enqueue(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn job_parse_body_enqueue(
     app: tauri::AppHandle,
     center: State<'_, JobCenter>,
@@ -309,7 +334,6 @@ where
 /// a `ParseRefs` job when the cite sidecar is absent. Returns the enqueued
 /// jobs (empty when nothing needs doing).
 #[tauri::command]
-#[specta::specta]
 pub async fn job_reconcile_paper(
     app: tauri::AppHandle,
     center: State<'_, JobCenter>,
@@ -381,7 +405,6 @@ pub struct JobBackfillPreviewArgs {
 
 /// Preview vault-wide backfill and inline local catalog repairs. Never enqueues work.
 #[tauri::command]
-#[specta::specta]
 pub async fn job_backfill_preview(
     args: JobBackfillPreviewArgs,
 ) -> Result<ApiResult<agentero_core::features::paper::source::backfill::BackfillPreview>, String> {
@@ -406,7 +429,6 @@ pub struct JobBackfillEnqueueArgs {
 
 /// Enqueue only the explicitly confirmed paths, without rescanning the catalog.
 #[tauri::command]
-#[specta::specta]
 pub async fn job_backfill_enqueue(
     app: tauri::AppHandle,
     center: State<'_, JobCenter>,
@@ -449,7 +471,6 @@ pub async fn job_backfill_enqueue(
 
 /// Explicit whole-library repair. Imports use only the paths they committed.
 #[tauri::command]
-#[specta::specta]
 pub async fn job_download_missing_assets(
     app: tauri::AppHandle,
     vault_path: String,
@@ -531,7 +552,6 @@ pub(crate) async fn enqueue_missing_assets(
 
 /// Request a document translation through the same queue used by imports.
 #[tauri::command]
-#[specta::specta]
 pub async fn job_layout_translate_enqueue(
     app: tauri::AppHandle,
     center: State<'_, JobCenter>,
@@ -851,7 +871,6 @@ pub struct JobRendererClaimArgs {
 /// broadcasts every `job:offer` to all windows; only the first claimer runs
 /// the frontend executor, so uploads / cloud calls happen once per job.
 #[tauri::command]
-#[specta::specta]
 pub async fn job_renderer_claim(
     window: tauri::WebviewWindow,
     center: State<'_, JobCenter>,
@@ -871,7 +890,6 @@ pub async fn job_renderer_claim(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn job_renderer_release(
     window: tauri::WebviewWindow,
     center: State<'_, JobCenter>,
@@ -884,7 +902,6 @@ pub async fn job_renderer_release(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn job_layout_analyze_enqueue(
     app: tauri::AppHandle,
     center: State<'_, JobCenter>,
@@ -963,7 +980,6 @@ pub struct JobLatexCompileEnqueueArgs {
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn job_latex_compile_enqueue(
     app: tauri::AppHandle,
     center: State<'_, JobCenter>,
@@ -1002,7 +1018,6 @@ pub async fn job_latex_compile_enqueue(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn job_download_assets_enqueue(
     app: tauri::AppHandle,
     center: State<'_, JobCenter>,
@@ -1018,7 +1033,6 @@ pub async fn job_download_assets_enqueue(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn job_jev_smart_highlights_enqueue(
     app: tauri::AppHandle,
     center: State<'_, JobCenter>,
@@ -1053,7 +1067,6 @@ pub struct JobWindowEnqueueArgs {
 
 /// Dialogs, drafts and completion callbacks belong to the originating WebView.
 #[tauri::command]
-#[specta::specta]
 pub async fn job_window_enqueue(
     window: tauri::WebviewWindow,
     center: State<'_, JobCenter>,
@@ -1117,7 +1130,6 @@ pub struct JobModelDownloadEnqueueArgs {
 /// target). Concurrent triggers dedupe into one active `ModelDownload` job
 /// whose Host runner streams byte progress under the job id.
 #[tauri::command]
-#[specta::specta]
 pub async fn job_model_download_enqueue(
     app: tauri::AppHandle,
     center: State<'_, JobCenter>,
@@ -1149,7 +1161,6 @@ pub struct PaperAssetsStatus {
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn job_paper_assets_status(
     caps: State<'_, crate::features::paper::catalog::CapsCache>,
     args: JobPaperAssetsStatusArgs,
@@ -1177,7 +1188,6 @@ pub async fn job_paper_assets_status(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn job_focus_paper(
     app: tauri::AppHandle,
     center: State<'_, JobCenter>,
@@ -1192,7 +1202,6 @@ pub async fn job_focus_paper(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn job_reorder(
     center: State<'_, JobCenter>,
     args: JobReorderArgs,
@@ -1201,7 +1210,6 @@ pub async fn job_reorder(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn job_cancel(
     app: tauri::AppHandle,
     center: State<'_, JobCenter>,
@@ -1219,7 +1227,6 @@ pub async fn job_cancel(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn job_report(
     window: tauri::WebviewWindow,
     app: tauri::AppHandle,
@@ -1244,7 +1251,6 @@ pub async fn job_report(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn job_list(
     center: State<'_, JobCenter>,
     args: JobListArgs,
@@ -1408,7 +1414,6 @@ async fn clear_parse_results_core(
 
 /// Delete generated layout/paper parse artifacts for every paper in the vault.
 #[tauri::command]
-#[specta::specta]
 pub async fn clear_parse_results(
     app: tauri::AppHandle,
     center: State<'_, JobCenter>,
@@ -1427,7 +1432,6 @@ pub async fn clear_parse_results(
 /// Delete generated parse artifacts and enqueue force reparse jobs for the
 /// affected papers. Uses the idle lane so the bulk work does not starve focus.
 #[tauri::command]
-#[specta::specta]
 pub async fn clear_and_reparse(
     app: tauri::AppHandle,
     center: State<'_, JobCenter>,

@@ -66,7 +66,7 @@ pub fn run() {
     disable_press_and_hold();
     // Both ring and aws-lc-rs backends exist in the dependency tree; rustls
     // panics at connect time unless a process-wide default is installed.
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
     let mut builder = tauri::Builder::default();
     if let Some(script) = agentero_core::perf::init_script() {
         builder = builder.append_invoke_initialization_script(script);

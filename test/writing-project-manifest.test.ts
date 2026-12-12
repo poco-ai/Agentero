@@ -163,5 +163,6 @@ describe("writing project manifests", () => {
 	])("rejects an invalid portable main file path %s", (mainFile) =>
 		expect(() =>
 			parseWritingManifest(JSON.stringify({ ...manifest, mainFile })),
-		).toThrow());
+		).toThrow(),
+	);
 });

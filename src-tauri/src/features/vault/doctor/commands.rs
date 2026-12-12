@@ -66,7 +66,6 @@ pub struct DoctorApplyWikilinksArgs {
 }
 
 #[tauri::command]
-#[specta::specta]
 pub fn doctor_set_dirty_paths(
     window: tauri::WebviewWindow,
     args: DoctorSetDirtyPathsArgs,
@@ -81,7 +80,6 @@ pub fn doctor_set_dirty_paths(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn doctor_check(args: DoctorCheckArgs) -> ApiResult<DoctorReport> {
     run_blocking(move || {
         let vault = try_vault!(&args.vault_path);
@@ -100,7 +98,6 @@ pub struct DoctorFixCatalogDuplicatesArgs {
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn doctor_fix_catalog_duplicates(
     args: DoctorFixCatalogDuplicatesArgs,
 ) -> ApiResult<DuplicateRepairResult> {
@@ -115,7 +112,6 @@ pub async fn doctor_fix_catalog_duplicates(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn doctor_ignore_aliases(args: DoctorIgnoreAliasesArgs) -> ApiResult<DoctorVaultState> {
     run_blocking(move || {
         let vault = PathBuf::from(&args.vault_path);
@@ -151,7 +147,6 @@ async fn run_repair<T: serde::Serialize + Send + 'static>(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn doctor_apply_aliases(
     args: DoctorApplyAliasesArgs,
     index: State<'_, WikiIndexState>,
@@ -187,7 +182,6 @@ pub async fn doctor_apply_aliases(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn doctor_plan_wikilinks(args: DoctorPlanWikilinksArgs) -> ApiResult<WikilinkRepairPlan> {
     run_blocking(move || {
         let vault = try_vault!(&args.vault_path);
@@ -212,7 +206,6 @@ pub struct DoctorApplyVisualMarksArgs {
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn doctor_apply_visual_marks(
     args: DoctorApplyVisualMarksArgs,
     dirty_state: State<'_, DoctorDirtyPathsState>,
@@ -233,7 +226,6 @@ pub async fn doctor_apply_visual_marks(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn doctor_apply_wikilinks(
     args: DoctorApplyWikilinksArgs,
     index: State<'_, WikiIndexState>,

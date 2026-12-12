@@ -29,8 +29,8 @@ import {
 	commands,
 	events,
 	type JobKind,
-	type JobOfferPayload,
-	type JobProgressEvent,
+	type JobOfferPayload_Serialize as JobOfferPayload,
+	type JobProgressEvent_Serialize as JobProgressEvent,
 	type JobReportArgs,
 	type JobSnapshot,
 	type JobState,
@@ -221,6 +221,7 @@ const JOB_SURFACE = {
 	metadataRefresh: "panel",
 	jevSmartHighlights: "panel",
 	citationCheck: "panel",
+	claimCheck: "panel",
 	latexCompile: "editor",
 } satisfies Record<JobKind, "panel" | "editor">;
 
@@ -327,6 +328,8 @@ function jobPanelTitle(job: JobChangedSnapshot): string {
 			return i18n.t("app:tasks.jevSmartHighlights");
 		case "citationCheck":
 			return i18n.t("app:tasks.citationCheck");
+		case "claimCheck":
+			return i18n.t("app:tasks.claimCheck");
 		default:
 			return i18n.t("app:tasks.layoutAnalysis");
 	}

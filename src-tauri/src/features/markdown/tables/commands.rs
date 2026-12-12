@@ -13,7 +13,6 @@ use crate::features::markdown::tables::{
 /// Async + `run_blocking`: the walk reads table files and must not run on the
 /// main thread (Windows UI message pump).
 #[tauri::command]
-#[specta::specta]
 pub async fn research_table_list(
     args: ResearchTableListArgs,
 ) -> ApiResult<ResearchTableListResult> {
@@ -35,7 +34,6 @@ pub async fn research_table_list(
 
 /// Notes that embed a research table by path or id.
 #[tauri::command]
-#[specta::specta]
 pub async fn research_table_backlinks(
     args: ResearchTableBacklinkArgs,
 ) -> ApiResult<ResearchTableBacklinkResult> {
@@ -58,7 +56,6 @@ pub async fn research_table_backlinks(
 /// Run one read-only DuckDB SQL statement over the vault's research tables.
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
 #[tauri::command]
-#[specta::specta]
 pub async fn analytics_query(
     args: agentero_core::features::analytics::AnalyticsQueryArgs,
 ) -> ApiResult<agentero_core::features::analytics::AnalyticsQueryResult> {
@@ -88,7 +85,6 @@ pub async fn analytics_query(
 /// Export one research table to a new vault-relative Parquet file.
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
 #[tauri::command]
-#[specta::specta]
 pub async fn analytics_export(
     args: agentero_core::features::analytics::AnalyticsExportArgs,
 ) -> ApiResult<agentero_core::features::analytics::AnalyticsExportResult> {

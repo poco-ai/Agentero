@@ -86,16 +86,21 @@ describe("intra-editor paste preserving Slate fragment", () => {
 		encodeFragment([
 			{ type: KEYS.p, children: [{ type: "a", children: [{ text: 42 }] }] },
 		]),
-	])("falls back to Markdown without partial insertion for malformed fragment %s", (encodedFragment) => {
-		const editor = createPasteEditor([
-			{ type: KEYS.h2, children: [{ text: "" }] },
-		]);
-		editor.tf.insertData(slateClipboard({ text: "fallback", encodedFragment }));
-		expect(editor.children).toMatchObject([
-			{ type: KEYS.h2, children: [{ text: "fallback" }] },
-		]);
-		expect(editor.children).toHaveLength(1);
-	});
+	])(
+		"falls back to Markdown without partial insertion for malformed fragment %s",
+		(encodedFragment) => {
+			const editor = createPasteEditor([
+				{ type: KEYS.h2, children: [{ text: "" }] },
+			]);
+			editor.tf.insertData(
+				slateClipboard({ text: "fallback", encodedFragment }),
+			);
+			expect(editor.children).toMatchObject([
+				{ type: KEYS.h2, children: [{ text: "fallback" }] },
+			]);
+			expect(editor.children).toHaveLength(1);
+		},
+	);
 
 	it("preserves rich AST (headings and paragraphs) without inserting extra blank lines", () => {
 		const editor = createPasteEditor();

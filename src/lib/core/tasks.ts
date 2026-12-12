@@ -27,7 +27,7 @@ import {
 	type JobKind,
 	type JobLatexCompileEnqueueArgs,
 	type JobModelDownloadEnqueueArgs,
-	type JobOfferPayload,
+	type JobOfferPayload_Serialize as JobOfferPayload,
 	type JobParseBodyEnqueueArgs,
 	type JobSnapshot,
 	type JobState,

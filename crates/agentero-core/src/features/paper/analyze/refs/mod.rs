@@ -8,11 +8,17 @@ pub mod bbl;
 pub mod bib;
 pub mod check;
 pub mod citing;
+pub mod claims;
 pub mod latex;
 
 pub use check::{
     check_citations, read_check_sidecar, CheckHooks, CitationCheckEntry, CitationCheckIssue,
-    CitationCheckSidecar, CitationCheckSummary, MatchedRecord, CHECK_SIDECAR_FILE,
+    CitationCheckSidecar, CitationCheckSummary, ClaimCheckEntry, ClaimCheckSummary, MatchedRecord,
+    CHECK_SIDECAR_FILE,
+};
+pub use claims::{
+    claim_evidence, extract_claims, read_check_sidecar_for_claims, top_passages, ClaimCandidate,
+    EvidenceSource, MAX_CLAIMS,
 };
 
 use crate::error::AppError;

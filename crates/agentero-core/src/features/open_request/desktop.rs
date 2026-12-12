@@ -51,8 +51,7 @@ pub fn active_endpoint() -> Option<PathBuf> {
         }
         Err(_) => return None,
     };
-    let error = fs2::FileExt::try_lock_exclusive(&probe).err()?;
-    (error.raw_os_error() == fs2::lock_contended_error().raw_os_error()).then_some(path)
+    matches!(probe.try_lock(), Err(std::fs::TryLockError::WouldBlock)).then_some(path)
 }
 
 /// Keep this file open throughout the host lifetime. The OS releases the lock
@@ -63,7 +62,7 @@ pub fn acquire_endpoint_lease(dir: &Path) -> Result<std::fs::File, AppError> {
         .write(true)
         .create_new(true)
         .open(dir.join("lease"))?;
-    fs2::FileExt::lock_exclusive(&file)?;
+    file.lock()?;
     Ok(file)
 }
 

@@ -14,7 +14,6 @@ use tauri::State;
 
 /// Answer a pending ACP permission request (ask mode). `option_id = None` cancels.
 #[tauri::command]
-#[specta::specta]
 pub fn agent_respond_permission(
     gate: State<'_, PermissionGate>,
     request: PermissionResponseRequest,
@@ -24,7 +23,6 @@ pub fn agent_respond_permission(
 
 /// Answer a pending ACP form elicitation (`elicitation/create`).
 #[tauri::command]
-#[specta::specta]
 pub fn agent_respond_elicitation(
     gate: State<'_, ElicitationGate>,
     request: ElicitationResponseRequest,
@@ -34,7 +32,6 @@ pub fn agent_respond_elicitation(
 
 /// Answer a pending Grok `_x.ai/ask_user_question` extension request.
 #[tauri::command]
-#[specta::specta]
 pub fn agent_respond_ask_user(
     gate: State<'_, AskUserGate>,
     request: AskUserResponseRequest,

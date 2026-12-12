@@ -14,7 +14,6 @@ pub struct LayoutWriteTarget {
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn layout_paper_identity(
     app: tauri::AppHandle,
     paper_abs_path: String,
@@ -61,7 +60,6 @@ pub(crate) async fn write_sidecar(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn layout_sidecar_write(
     app: tauri::AppHandle,
     paper_abs_path: String,

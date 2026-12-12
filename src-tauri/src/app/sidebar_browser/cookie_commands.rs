@@ -78,7 +78,6 @@ pub enum BrowserCookieResult {
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn sidebar_browser_cookie_command(
     window: WebviewWindow,
     view_id: String,

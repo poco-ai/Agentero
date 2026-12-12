@@ -77,7 +77,6 @@ fn write_cache(path: &Path, mut sidecar: Value, preserve: bool) -> Result<(), Ap
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn layout_translate_cache_write(
     app: tauri::AppHandle,
     args: LayoutTranslateCacheWriteArgs,

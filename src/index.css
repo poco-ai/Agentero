@@ -1462,15 +1462,15 @@
  * Keep the selector list to real scrollers: it is restyled on every open / close.
  */
 html[data-linux-scrollbars]:has(
-	body > :is([data-radix-popper-content-wrapper], [data-viewport-floating])
-)
-:is(
-	.agentero-scroll,
-	.agentero-scroll-both,
-	.overflow-auto,
-	.overflow-x-auto,
-	.overflow-y-auto
-):not(:is([data-radix-popper-content-wrapper], [data-viewport-floating]) *) {
+		body > :is([data-radix-popper-content-wrapper], [data-viewport-floating])
+	)
+	:is(
+		.agentero-scroll,
+		.agentero-scroll-both,
+		.overflow-auto,
+		.overflow-x-auto,
+		.overflow-y-auto
+	):not(:is([data-radix-popper-content-wrapper], [data-viewport-floating]) *) {
 	scrollbar-width: none;
 }
 
@@ -1541,7 +1541,7 @@ html[data-linux-scrollbars]:has(
 
 /* Tab context-menu rows that show a shortcut hint (see dock-workspace). */
 .agentero-dockview
-.dv-context-menu-item.agentero-dv-context-menu-item--with-shortcut {
+	.dv-context-menu-item.agentero-dv-context-menu-item--with-shortcut {
 	justify-content: space-between;
 	gap: 1rem;
 	min-width: 11rem;
@@ -1614,7 +1614,8 @@ html[data-linux-scrollbars]:has(
  * the divider and recolor that line in place (hover 25%, drag 35%) instead of
  * painting a band over it.
  */
-.agentero-dockview .dv-split-view-container.dv-separator-border
+.agentero-dockview
+	.dv-split-view-container.dv-separator-border
 	> .dv-view-container
 	> .dv-view:not(:first-child)::before {
 	transition: background-color 150ms;
@@ -1635,7 +1636,8 @@ html[data-linux-scrollbars]:has(
  * suppresses `:active`, and dockview sets no pointer capture, so `:hover`
  * cannot be relied on once the pointer leaves the 4px strip mid-drag.
  */
-.agentero-dockview .dv-split-view-container.dv-separator-border:has(
+.agentero-dockview
+	.dv-split-view-container.dv-separator-border:has(
 		> .dv-sash-container > .dv-sash.agentero-dock-sash-dragging
 	)
 	> .dv-view-container

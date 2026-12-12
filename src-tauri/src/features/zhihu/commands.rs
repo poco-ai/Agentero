@@ -12,7 +12,6 @@ use crate::features::system::settings::AppSettingsStore;
 /// 探测已配置的知乎 Access Secret：发起一次最小检索，成功即视为可用。
 /// 未配置或请求失败返回 false。
 #[tauri::command]
-#[specta::specta]
 pub async fn zhihu_probe(app: AppHandle) -> ApiResult<bool> {
     let store = app.state::<AppSettingsStore>();
     let Some(secret) = store.zhihu_access_secret() else {
@@ -26,7 +25,6 @@ pub async fn zhihu_probe(app: AppHandle) -> ApiResult<bool> {
 /// 只返回相关度达标的条目（`RankingScore ≥ SEARCH_SCORE_FLOOR`）；未配置凭证返回
 /// `zhihuNoSecret` 域错误，其余失败原样透传。
 #[tauri::command]
-#[specta::specta]
 pub async fn zhihu_search(
     app: AppHandle,
     query: String,
@@ -52,7 +50,6 @@ pub async fn zhihu_search(
 /// 正文为论文信息 + 摘要。桌面端无法像扩展那样直接填知乎提问弹窗，前端拿到草稿后
 /// 复制到剪贴板并打开知乎。
 #[tauri::command]
-#[specta::specta]
 pub async fn zhihu_question_draft(
     app: AppHandle,
     input: QuestionDraftInput,

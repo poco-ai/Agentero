@@ -7,7 +7,6 @@ use std::sync::Arc;
 use tauri::State;
 
 #[tauri::command]
-#[specta::specta]
 pub fn connector_get_status(
     ctrl: State<'_, Arc<ConnectorController>>,
 ) -> ApiResult<ConnectorStatus> {
@@ -21,7 +20,6 @@ pub struct ConnectorSetEnabledArgs {
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn connector_set_enabled(
     ctrl: State<'_, Arc<ConnectorController>>,
     args: ConnectorSetEnabledArgs,
@@ -57,7 +55,6 @@ pub struct ConnectorSetVaultArgs {
 }
 
 #[tauri::command]
-#[specta::specta]
 pub fn connector_set_vault(
     window: tauri::WebviewWindow,
     ctrl: State<'_, Arc<ConnectorController>>,
@@ -76,7 +73,6 @@ pub struct ConnectorSetParentDirArgs {
 
 /// Remember the default save location (also exposed as selected collection).
 #[tauri::command]
-#[specta::specta]
 pub fn connector_set_parent_dir(
     ctrl: State<'_, Arc<ConnectorController>>,
     args: ConnectorSetParentDirArgs,
@@ -92,7 +88,6 @@ pub struct ConnectorSetPortArgs {
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn connector_set_port(
     ctrl: State<'_, Arc<ConnectorController>>,
     args: ConnectorSetPortArgs,

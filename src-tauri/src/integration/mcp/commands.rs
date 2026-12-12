@@ -10,7 +10,6 @@ use std::sync::Arc;
 use tauri::State;
 
 #[tauri::command]
-#[specta::specta]
 pub fn mcp_get_status(ctrl: State<'_, Arc<McpController>>) -> ApiResult<McpStatus> {
     ApiResult::ok(ctrl.status())
 }
@@ -22,7 +21,6 @@ pub struct McpSetEnabledArgs {
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn mcp_set_enabled(
     ctrl: State<'_, Arc<McpController>>,
     tunnel: State<'_, Arc<McpTunnelController>>,
@@ -61,7 +59,6 @@ pub struct McpSetPortArgs {
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn mcp_set_port(
     ctrl: State<'_, Arc<McpController>>,
     args: McpSetPortArgs,
@@ -77,7 +74,6 @@ pub struct McpSetVaultArgs {
 }
 
 #[tauri::command]
-#[specta::specta]
 pub fn mcp_set_vault(ctrl: State<'_, Arc<McpController>>, args: McpSetVaultArgs) -> ApiResult<()> {
     ctrl.set_vault(args.vault_path);
     ApiResult::ok(())
@@ -92,7 +88,6 @@ pub struct McpSetKnownVaultsArgs {
 /// Sync the renderer's recent local vaults so MCP `vault_list` can advertise
 /// every vault the user has opened, not only the currently open one.
 #[tauri::command]
-#[specta::specta]
 pub fn mcp_set_known_vaults(
     ctrl: State<'_, Arc<McpController>>,
     args: McpSetKnownVaultsArgs,
@@ -108,7 +103,6 @@ pub struct McpSetParentDirArgs {
 }
 
 #[tauri::command]
-#[specta::specta]
 pub fn mcp_set_parent_dir(
     ctrl: State<'_, Arc<McpController>>,
     args: McpSetParentDirArgs,
@@ -121,7 +115,6 @@ pub fn mcp_set_parent_dir(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub fn mcp_tunnel_status(
     tunnel: State<'_, Arc<McpTunnelController>>,
 ) -> ApiResult<McpTunnelStatus> {
@@ -135,7 +128,6 @@ pub struct McpTunnelStartArgs {
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn mcp_tunnel_start(
     tunnel: State<'_, Arc<McpTunnelController>>,
     mcp: State<'_, Arc<McpController>>,
@@ -176,7 +168,6 @@ pub async fn mcp_tunnel_start(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub fn mcp_tunnel_stop(tunnel: State<'_, Arc<McpTunnelController>>) -> ApiResult<McpTunnelStatus> {
     tunnel.stop();
     ApiResult::ok(tunnel.status())

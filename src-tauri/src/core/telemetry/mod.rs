@@ -64,7 +64,7 @@ fn now_ms() -> u64 {
 }
 
 struct Inner {
-    client: Option<posthog_rs::Client>,
+    client: Option<posthog::Client>,
     distinct_id: String,
     session_id: String,
     started_at_ms: u64,
@@ -111,12 +111,12 @@ impl Telemetry {
         record_usage("app.started", None, extra.clone());
 
         let client = if posthog_enabled {
-            posthog_key().map(posthog_rs::client)
+            posthog_key().map(posthog::client)
         } else {
             None
         };
         if let Some(ref client) = client {
-            let mut event = posthog_rs::Event::new("app started", distinct_id.as_str());
+            let mut event = posthog::Event::new("app started", distinct_id.as_str());
             let mut props = extra;
             if let Some(obj) = props.as_object_mut() {
                 if let Some(sid) = obj.remove("session_id") {
@@ -172,7 +172,7 @@ impl Telemetry {
             return;
         };
         for proj in projections {
-            let mut event = posthog_rs::Event::new(proj.name, inner.distinct_id.as_str());
+            let mut event = posthog::Event::new(proj.name, inner.distinct_id.as_str());
             let _ = event.insert_prop("$session_id", inner.session_id.clone());
             let _ = event.insert_prop("app_version", APP_VERSION);
             if let Some(facet) = &proj.facet {
@@ -212,7 +212,7 @@ impl Telemetry {
         let Some(client) = inner.client else {
             return;
         };
-        let mut event = posthog_rs::Event::new("app exited", inner.distinct_id.as_str());
+        let mut event = posthog::Event::new("app exited", inner.distinct_id.as_str());
         let _ = event.insert_prop("$session_id", inner.session_id.clone());
         let _ = event.insert_prop("session_duration_ms", duration_ms);
         let _ = event.insert_prop("app_version", APP_VERSION);

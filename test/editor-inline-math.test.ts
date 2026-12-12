@@ -386,46 +386,46 @@ describe("convertInlineMathAtCaret", () => {
 			value: [{ type: KEYS.p, children: [{ text: "$HOME", code: true }] }],
 			path: [0, 0],
 		},
-	])("keeps dollar-delimited source literal in $name during typing, paste and Enter/blur", ({
-		value,
-		path,
-	}) => {
-		const editor = createPlateEditor({
-			plugins: [
-				TestParagraphPlugin,
-				BaseCodePlugin,
-				BaseCodeBlockPlugin,
-				TestInlineEquationPlugin.configure({
-					inputRules: [inlineMathInputRule],
-				}),
-				...MarkdownKit,
-			],
-			value: value as Value,
-		});
-		editor.tf.select({ path, offset: 5 });
-		editor.tf.insertText("$");
-		expect(editor.api.string([0])).toBe("$HOME$");
-		editor.tf.select({ path, offset: 3 });
-		expect(convertInlineMathAtCaret(editor)).toBe(false);
-		expect(
-			editor.api.some({ at: [], match: { type: KEYS.inlineEquation } }),
-		).toBe(false);
-		expect(editor.api.string([0])).toBe("$HOME$");
-		editor.tf.select({ path, offset: 6 });
-		editor.tf.insertData(markdownClipboard("$PATH$"));
-		expect(editor.api.string([0])).toBe("$HOME$$PATH$");
-		editor.tf.insertData(markdownClipboard("\nnext"));
-		expect(editor.api.string([])).toBe("$HOME$$PATH$next");
-		if (path.length === 3) {
-			expect(editor.children[0]).toMatchObject({
-				type: KEYS.codeBlock,
-				children: [
-					{ type: KEYS.codeLine, children: [{ text: "$HOME$$PATH$" }] },
-					{ type: KEYS.codeLine, children: [{ text: "next" }] },
+	])(
+		"keeps dollar-delimited source literal in $name during typing, paste and Enter/blur",
+		({ value, path }) => {
+			const editor = createPlateEditor({
+				plugins: [
+					TestParagraphPlugin,
+					BaseCodePlugin,
+					BaseCodeBlockPlugin,
+					TestInlineEquationPlugin.configure({
+						inputRules: [inlineMathInputRule],
+					}),
+					...MarkdownKit,
 				],
+				value: value as Value,
 			});
-		}
-	});
+			editor.tf.select({ path, offset: 5 });
+			editor.tf.insertText("$");
+			expect(editor.api.string([0])).toBe("$HOME$");
+			editor.tf.select({ path, offset: 3 });
+			expect(convertInlineMathAtCaret(editor)).toBe(false);
+			expect(
+				editor.api.some({ at: [], match: { type: KEYS.inlineEquation } }),
+			).toBe(false);
+			expect(editor.api.string([0])).toBe("$HOME$");
+			editor.tf.select({ path, offset: 6 });
+			editor.tf.insertData(markdownClipboard("$PATH$"));
+			expect(editor.api.string([0])).toBe("$HOME$$PATH$");
+			editor.tf.insertData(markdownClipboard("\nnext"));
+			expect(editor.api.string([])).toBe("$HOME$$PATH$next");
+			if (path.length === 3) {
+				expect(editor.children[0]).toMatchObject({
+					type: KEYS.codeBlock,
+					children: [
+						{ type: KEYS.codeLine, children: [{ text: "$HOME$$PATH$" }] },
+						{ type: KEYS.codeLine, children: [{ text: "next" }] },
+					],
+				});
+			}
+		},
+	);
 
 	it("ignores a transient container selection during Enter/blur", () => {
 		const editor = createInlineMathEditor("$HOME$");

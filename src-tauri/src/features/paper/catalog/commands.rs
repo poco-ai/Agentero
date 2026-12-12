@@ -32,7 +32,6 @@ pub struct PaperGetArgs {
 
 /// Get one paper's metadata from catalog.sqlite.
 #[tauri::command]
-#[specta::specta]
 pub async fn paper_get(args: PaperGetArgs) -> ApiResult<PaperRecord> {
     run_blocking(move || {
         let vault = try_vault!(&args.vault_path);
@@ -62,7 +61,6 @@ pub struct PaperOpenBundle {
 
 /// Bundle local paper-open data for the renderer's focus path.
 #[tauri::command]
-#[specta::specta]
 pub async fn paper_open_bundle(
     args: PaperOpenBundleArgs,
     cache: State<'_, CapsCache>,
@@ -122,7 +120,6 @@ pub struct PaperListRow {
 /// Returns one row per logical paper `id` so the Library never shows duplicate
 /// entries when the same paper was imported under multiple paths (#248).
 #[tauri::command]
-#[specta::specta]
 pub async fn paper_list(
     args: PaperListArgs,
     cache: State<'_, CapsCache>,
@@ -168,7 +165,6 @@ pub struct PaperSetIsReadArgs {
 
 /// Update catalog `is_read` after paper-reader workflow completes (or reset).
 #[tauri::command]
-#[specta::specta]
 pub async fn paper_set_is_read(app: AppHandle, args: PaperSetIsReadArgs) -> ApiResult<PaperRecord> {
     run_blocking(move || {
         let vault = try_vault!(&args.vault_path);
@@ -191,7 +187,6 @@ pub struct PaperUpdateMetaArgs {
 /// Manually edit paper metadata (patch semantics: only provided fields change,
 /// empty strings clear). Marks the row `meta_source = "manual"`.
 #[tauri::command]
-#[specta::specta]
 pub async fn paper_update_meta(
     window: tauri::WebviewWindow,
     args: PaperUpdateMetaArgs,
@@ -333,7 +328,6 @@ pub struct PaperSetTagsArgs {
 
 /// Replace catalog tags for a paper (syncs metadata.json projection).
 #[tauri::command]
-#[specta::specta]
 pub async fn paper_set_tags(
     window: tauri::WebviewWindow,
     args: PaperSetTagsArgs,
@@ -364,7 +358,6 @@ pub struct PaperSyncPublicationArgs {
 /// remove retired `#venue:` tags, and refresh EasyScholar metrics when a key is
 /// configured. The renderer never writes these system tags itself.
 #[tauri::command]
-#[specta::specta]
 pub async fn paper_sync_publication(
     app: tauri::AppHandle,
     args: PaperSyncPublicationArgs,
@@ -420,7 +413,6 @@ const VENUE_RANKS_MISS_TTL: std::time::Duration = std::time::Duration::from_secs
 /// Nothing is written to the catalog; results are cached per venue for the
 /// session (misses included, with a shorter TTL).
 #[tauri::command]
-#[specta::specta]
 pub async fn paper_venue_ranks(
     app: tauri::AppHandle,
     args: PaperVenueRanksArgs,
@@ -509,7 +501,6 @@ pub struct PaperRefreshCitationsArgs {
 /// Refresh citation counts for papers in the vault using Crossref, Semantic Scholar,
 /// and OpenAlex without overwriting other bibliographic fields or `meta_source`.
 #[tauri::command]
-#[specta::specta]
 pub async fn paper_refresh_citations(
     args: PaperRefreshCitationsArgs,
 ) -> ApiResult<crate::features::paper::citations::CitationRefreshReport> {
@@ -544,7 +535,6 @@ pub struct PaperRescanResult {
 /// Rebuild catalog rows from `papers/` metadata.json — recovers papers that are
 /// on disk but missing from the catalog (added externally, or a lost row).
 #[tauri::command]
-#[specta::specta]
 pub async fn paper_rescan(args: PaperRescanArgs) -> ApiResult<PaperRescanResult> {
     run_blocking(move || {
         use crate::core::log_util::OpTimer;
@@ -586,7 +576,6 @@ pub struct PaperEnsureRowsResult {
 /// Ensure catalog rows for watcher paths. Falls back to a full rescan only
 /// when a path under `papers/` is not one paper folder.
 #[tauri::command]
-#[specta::specta]
 pub async fn paper_ensure_rows(args: PaperEnsureRowsArgs) -> ApiResult<PaperEnsureRowsResult> {
     use crate::features::paper::catalog::papers::PaperRowsTouch;
 
@@ -633,7 +622,6 @@ pub struct PaperPageCountsArgs {
 
 /// Cached PDF page counts keyed by vault-relative paper path.
 #[tauri::command]
-#[specta::specta]
 pub async fn paper_page_counts(
     args: PaperPageCountsArgs,
 ) -> ApiResult<std::collections::HashMap<String, i64>> {
@@ -659,7 +647,6 @@ pub struct PaperReadingActivityBatchArgs {
 /// one IPC round-trip — replaces the Library heatmap's per-paper
 /// highlights/asks/translates fan-out (an IPC storm at 500+ papers).
 #[tauri::command]
-#[specta::specta]
 pub async fn paper_reading_activity_batch(
     args: PaperReadingActivityBatchArgs,
 ) -> ApiResult<std::collections::HashMap<String, Vec<reading_activity::ReadingActivityPoint>>> {
@@ -689,7 +676,6 @@ pub struct PaperSetPageCountsArgs {
 
 /// Persist newly discovered PDF page counts (heatmap page-count cache).
 #[tauri::command]
-#[specta::specta]
 pub async fn paper_set_page_counts(args: PaperSetPageCountsArgs) -> ApiResult<()> {
     run_blocking(move || {
         let vault = try_vault!(&args.vault_path);
@@ -723,7 +709,6 @@ pub struct PaperCopyArgs {
 /// Duplicate a folder into another `papers/` folder (the library's batch
 /// "copy to folder"). Never overwrites; the source keeps its links and row.
 #[tauri::command]
-#[specta::specta]
 pub async fn paper_copy(args: PaperCopyArgs) -> ApiResult<PaperCopyResult> {
     run_blocking(move || {
         let vault = try_vault!(&args.vault_path);
@@ -742,7 +727,6 @@ pub async fn paper_copy(args: PaperCopyArgs) -> ApiResult<PaperCopyResult> {
 /// Move an item into another `papers/` folder on disk and rewrite matching
 /// catalog path prefixes. Never overwrites an existing target.
 #[tauri::command]
-#[specta::specta]
 pub async fn paper_move(
     args: PaperMoveArgs,
     index: State<'_, crate::features::vault::rename::WikiIndexState>,
@@ -778,7 +762,6 @@ pub struct PaperRepathResult {
 /// `pdf_page_counts` in sync with the new disk layout so titles/metadata are
 /// not lost after a Finder/CLI move.
 #[tauri::command]
-#[specta::specta]
 pub async fn paper_repath(args: PaperRepathArgs) -> ApiResult<PaperRepathResult> {
     run_blocking(move || {
         let vault = try_vault!(&args.vault_path);
@@ -863,7 +846,6 @@ pub struct CatalogListPropertiesArgs {
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn catalog_list_properties(
     args: CatalogListPropertiesArgs,
 ) -> ApiResult<Vec<properties::CustomProperty>> {
@@ -890,7 +872,6 @@ pub struct CatalogCreatePropertyArgs {
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn catalog_create_property(
     window: tauri::WebviewWindow,
     args: CatalogCreatePropertyArgs,
@@ -919,7 +900,6 @@ pub struct CatalogUpdatePropertyArgs {
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn catalog_update_property(
     window: tauri::WebviewWindow,
     args: CatalogUpdatePropertyArgs,
@@ -941,7 +921,6 @@ pub struct CatalogDeletePropertyArgs {
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn catalog_delete_property(
     window: tauri::WebviewWindow,
     args: CatalogDeletePropertyArgs,
@@ -966,7 +945,6 @@ pub struct CatalogSetPaperPropertyArgs {
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn catalog_set_paper_property(
     window: tauri::WebviewWindow,
     args: CatalogSetPaperPropertyArgs,
@@ -1005,7 +983,6 @@ pub struct CatalogCreateOptionAndSetResult {
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn catalog_create_option_and_set(
     window: tauri::WebviewWindow,
     args: CatalogCreateOptionAndSetArgs,
@@ -1037,7 +1014,6 @@ pub struct CatalogDeletePropertyOptionArgs {
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn catalog_delete_property_option(
     window: tauri::WebviewWindow,
     args: CatalogDeletePropertyOptionArgs,

@@ -44,7 +44,6 @@ pub struct LibraryCitingScanArgs {
 /// Parse (or refresh with `force`) the reference sidecar for one paper. Online
 /// reference lookup is always on; local bib/bbl parsing still runs.
 #[tauri::command]
-#[specta::specta]
 pub async fn paper_refs_parse(
     args: PaperRefsParseArgs,
 ) -> Result<ApiResult<super::CiteSidecar>, String> {
@@ -58,7 +57,6 @@ pub async fn paper_refs_parse(
 
 /// Read the existing reference sidecar; `None` when it has not been parsed yet.
 #[tauri::command]
-#[specta::specta]
 pub async fn paper_refs_list(args: PaperRefsListArgs) -> ApiResult<Option<super::CiteSidecar>> {
     crate::core::blocking::run_blocking(move || {
         let op = OpTimer::start_with(
@@ -98,7 +96,6 @@ pub struct CitationCitedByArgs {
 /// reference sidecar (same matching rules as the reference panel's
 /// "In library" check), so it stays a lazy, per-expand lookup.
 #[tauri::command]
-#[specta::specta]
 pub async fn citation_cited_by(args: CitationCitedByArgs) -> ApiResult<Vec<super::CitedByPaper>> {
     crate::core::blocking::run_blocking(move || {
         let op = OpTimer::start_with(
@@ -128,7 +125,6 @@ pub struct PaperCitationCheckListArgs {
 /// Read the persisted citation-check sidecar; `null` when the check has not
 /// run for this paper yet.
 #[tauri::command]
-#[specta::specta]
 pub async fn paper_citation_check_list(
     args: PaperCitationCheckListArgs,
 ) -> ApiResult<Option<super::CitationCheckSidecar>> {
@@ -157,7 +153,6 @@ pub async fn paper_citation_check_list(
 
 /// Scan the whole library for new papers that cite it but are not imported yet.
 #[tauri::command]
-#[specta::specta]
 pub async fn library_citing_scan(
     app: tauri::AppHandle,
     args: LibraryCitingScanArgs,

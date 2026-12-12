@@ -20,7 +20,7 @@ use crate::features::paper::scholar_api::sources::crossref::CrossrefApi;
 use crate::features::paper::scholar_api::sources::openalex::OpenAlexApi;
 use crate::features::paper::scholar_api::sources::semantic_scholar::SemanticScholarApi;
 use crate::features::paper::scholar_api::traits::AcademicApi;
-use crate::features::paper::scholar_api::{ApiPaper, ApiQuery};
+use crate::features::paper::scholar_api::{ApiError, ApiPaper, ApiQuery};
 
 pub const CHECK_SIDECAR_FILE: &str = "agentero-citation-check.json";
 pub const CHECK_SCHEMA_VERSION: u32 = 1;
@@ -31,7 +31,7 @@ pub const CHECK_SCHEMA_VERSION: u32 = 1;
 const RESOLVE_CONCURRENCY: usize = 3;
 
 /// The authoritative record a reference matched, for "use the correct
-/// reference" fixes and deep links.
+/// reference" fixes, deep links and (tier 2) evidence full texts.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct MatchedRecord {
@@ -46,6 +46,10 @@ pub struct MatchedRecord {
     pub doi: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub arxiv_id: Option<String>,
+    /// Open-access PDF, when the source knows one; tier-2 claim checks
+    /// download it as evidence.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pdf_url: Option<String>,
     /// `s2` | `crossref` | `openalex`.
     pub source: String,
 }
@@ -85,6 +89,39 @@ pub struct CitationCheckSummary {
     pub failed: usize,
 }
 
+/// Verdict for one in-text claim's attribution to a reference (tier 2):
+/// `supported` | `contradicted` | `inconclusive` | `no-text` | `error`.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct ClaimCheckEntry {
+    pub claim_id: String,
+    /// The in-text claim sentence, cite markers rendered as `[key]`.
+    pub sentence: String,
+    /// Sidecar citation id the claim is attributed to.
+    pub citation_id: String,
+    pub verdict: String,
+    /// Verbatim passage from the cited paper that settles the verdict.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub evidence: Option<String>,
+    /// `library` (the matched paper's PAPER.md) or `open-access-pdf`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub evidence_source: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct ClaimCheckSummary {
+    pub total: usize,
+    pub supported: usize,
+    pub contradicted: usize,
+    /// The model could not tell from the available text.
+    pub inconclusive: usize,
+    /// No full text was available for the cited reference.
+    pub no_text: usize,
+    /// Verification requests that failed (network / provider).
+    pub failed: usize,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct CitationCheckSidecar {
@@ -93,6 +130,11 @@ pub struct CitationCheckSidecar {
     pub summary: CitationCheckSummary,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub entries: Vec<CitationCheckEntry>,
+    /// Tier-2 claim verdicts, filled by the claim-check job.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub claims: Vec<ClaimCheckEntry>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub claim_summary: Option<ClaimCheckSummary>,
 }
 
 /// Cancellation + progress hooks for the job runner. Owned (`Arc`) so the
@@ -126,6 +168,38 @@ enum MatchBasis {
     Title,
 }
 
+/// Best-effort title extracted from a raw bibliography entry — the middle
+/// sentence of `"Authors. Title. In Venue, year."`. Good enough to search
+/// with **and to verify a match against**, which a full raw citation is not.
+fn raw_title_guess(raw: &str) -> Option<String> {
+    let raw = raw.trim();
+    if raw.is_empty() {
+        return None;
+    }
+    let mut sentences = raw.split(". ").filter(|part| !part.trim().is_empty());
+    // Leading author sentence ("N. Author and F. Author").
+    sentences.next()?;
+    for candidate in sentences {
+        let candidate = candidate.trim().trim_end_matches('.');
+        if candidate.chars().count() < 8 {
+            continue; // initials / stray fragments
+        }
+        let lower = candidate.to_lowercase();
+        if lower == "et al" || lower.ends_with(" et al") {
+            continue; // Author list continuation, not a title.
+        }
+        if lower.starts_with("in ")
+            || lower.starts_with("proceedings ")
+            || lower.starts_with("proc ")
+        {
+            // The venue sentence started: no title follows.
+            return None;
+        }
+        return Some(candidate.to_string());
+    }
+    None
+}
+
 /// Resolve one reference against Semantic Scholar → Crossref → OpenAlex.
 /// Returns the matched record (plus which identifier matched) or `None`
 /// when no source knows the reference; `Err` only when every source that
@@ -141,6 +215,10 @@ async fn resolve_reference(
         .map(str::trim)
         .filter(|s| !s.is_empty());
     let s2 = SemanticScholarApi;
+    // Track whether any source actually answered: "all calls errored" must
+    // surface as a retryable lookup failure, not as "reference not found".
+    let mut answered = false;
+    let mut last_error: Option<ApiError> = None;
 
     if let Some(doi) = doi {
         for (api, source) in [
@@ -148,92 +226,222 @@ async fn resolve_reference(
             (&CrossrefApi as &dyn AcademicApi, "crossref"),
             (&OpenAlexApi as &dyn AcademicApi, "openalex"),
         ] {
-            if let Ok(rows) = api.fetch(&ApiQuery::Doi(doi.to_string())).await {
-                if let Some(first) = rows.into_iter().next() {
-                    return Ok(Some((first, source, MatchBasis::Doi)));
+            match api.fetch(&ApiQuery::Doi(doi.to_string())).await {
+                Ok(rows) => {
+                    answered = true;
+                    if let Some(first) = rows.into_iter().next() {
+                        return Ok(Some((first, source, MatchBasis::Doi)));
+                    }
                 }
+                Err(e) => last_error = Some(e),
             }
         }
     } else if let Some(arxiv) = arxiv {
         // Semantic Scholar is the only source that fetches by arXiv id.
-        if let Ok(rows) = s2.fetch(&ApiQuery::ArxivId(arxiv.to_string())).await {
-            if let Some(first) = rows.into_iter().next() {
-                return Ok(Some((first, "s2", MatchBasis::Arxiv)));
+        match s2.fetch(&ApiQuery::ArxivId(arxiv.to_string())).await {
+            Ok(rows) => {
+                answered = true;
+                if let Some(first) = rows.into_iter().next() {
+                    return Ok(Some((first, "s2", MatchBasis::Arxiv)));
+                }
             }
+            Err(e) => last_error = Some(e),
         }
     }
 
-    // Title match: Semantic Scholar's `search/match` handles unstructured
-    // citation strings too, so unresolved (raw-only) entries still verify.
-    let query = m
+    // Title match. The verification title is the metadata title, or the
+    // middle sentence of a raw bibliography entry; without one, search
+    // results cannot be verified and only an identifier-backed
+    // Semantic Scholar match is trustworthy.
+    let comparison_title: Option<String> = m
         .title
         .as_deref()
         .map(str::trim)
         .filter(|s| !s.is_empty())
         .map(str::to_string)
-        .or_else(|| {
-            citation
-                .raw
-                .as_deref()
-                .map(|raw| raw.trim().chars().take(300).collect::<String>())
-                .filter(|s| !s.is_empty())
-        });
+        .or_else(|| citation.raw.as_deref().and_then(raw_title_guess));
+    let query = comparison_title.clone().or_else(|| {
+        citation
+            .raw
+            .as_deref()
+            .map(|raw| raw.trim().chars().take(300).collect::<String>())
+            .filter(|s| !s.is_empty())
+    });
     let Some(query) = query else {
         return Ok(None);
     };
 
     if let Ok(Some(paper)) = SemanticScholarApi.search_match(&query).await {
-        // Trust a DOI/arXiv-backed match outright; gate loose title matches
-        // so a wrong "best match" cannot silently verify a reference.
+        answered = true;
+        // Acceptance: with a verification title, S2's best match must clear
+        // the similarity gate — identifiers alone cannot excuse a wrong
+        // match. Without one, require identifiers so an unrelated match
+        // cannot silently verify a raw-only reference.
         let solid = paper.identifiers.doi.is_some() || paper.identifiers.arxiv_id.is_some();
-        let similar = m.title.as_deref().is_none_or(|local| {
-            title_similarity(
-                &title_similarity_key(local),
-                &title_similarity_key(&paper.title),
-            ) >= 70
-        });
-        if solid || similar {
+        let accept = match comparison_title.as_deref() {
+            Some(title) => {
+                title_similarity(
+                    &title_similarity_key(title),
+                    &title_similarity_key(&paper.title),
+                ) >= 70
+            }
+            None => solid,
+        };
+        if accept {
             return Ok(Some((paper, "s2", MatchBasis::Title)));
         }
     }
-    for (api, source) in [
-        (&CrossrefApi as &dyn AcademicApi, "crossref"),
-        (&OpenAlexApi as &dyn AcademicApi, "openalex"),
-    ] {
-        let Ok(rows) = api.fetch(&ApiQuery::Title(query.clone())).await else {
-            continue;
-        };
-        let local_title = m.title.as_deref().map(title_similarity_key);
-        let best = rows
-            .into_iter()
-            .filter(|paper| {
-                local_title.as_deref().is_none_or(|local| {
-                    title_similarity(local, &title_similarity_key(&paper.title)) >= 80
-                })
-            })
-            .max_by_key(|paper| {
-                local_title
-                    .as_deref()
-                    .map(|local| title_similarity(local, &title_similarity_key(&paper.title)))
-            });
-        if let Some(paper) = best {
-            return Ok(Some((paper, source, MatchBasis::Title)));
+    // Search-result fallbacks are only meaningful with a verification title
+    // to score against; a bare raw-citation query returns loosely related
+    // records that must never be accepted unverified.
+    if let Some(title) = comparison_title.as_deref() {
+        let local_key = title_similarity_key(title);
+        for (api, source) in [
+            (&s2 as &dyn AcademicApi, "s2"),
+            (&CrossrefApi as &dyn AcademicApi, "crossref"),
+            (&OpenAlexApi as &dyn AcademicApi, "openalex"),
+        ] {
+            match api.fetch(&ApiQuery::Title(query.clone())).await {
+                Ok(rows) => {
+                    answered = true;
+                    let best = rows
+                        .into_iter()
+                        .filter(|paper| {
+                            title_similarity(&local_key, &title_similarity_key(&paper.title)) >= 80
+                        })
+                        .max_by_key(|paper| {
+                            title_similarity(&local_key, &title_similarity_key(&paper.title))
+                        });
+                    if let Some(paper) = best {
+                        return Ok(Some((paper, source, MatchBasis::Title)));
+                    }
+                }
+                Err(e) => last_error = Some(e),
+            }
+        }
+    }
+    // A rate-limited source means "unknown", not "not found": surface a
+    // retryable failure instead of a red verdict.
+    if last_error
+        .as_ref()
+        .is_some_and(|e| matches!(e, ApiError::RateLimited))
+    {
+        return Err(last_error.expect("checked").into());
+    }
+    if !answered {
+        if let Some(error) = last_error {
+            return Err(error.into());
         }
     }
     Ok(None)
 }
 
-fn first_author_family(authors: &[String]) -> Option<String> {
-    authors.first().map(|a| {
-        a.split(',')
-            .next()
-            .unwrap_or(a)
-            .split_whitespace()
-            .next()
-            .unwrap_or(a)
-            .trim()
-            .to_lowercase()
-    })
+/// First author's family name, normalized for comparison. Handles both
+/// "Last, First" (BibTeX) and "First [Middle] Last" (API display names):
+/// the family is the **last** whitespace token of the pre-comma part (or of
+/// the whole string when there is no comma), so "Ashish Vaswani" and
+/// "Vaswani, Ashish" both yield `vaswani`, and "Wil van der Aalst" and
+/// "van der Aalst, Wil" both yield `aalst`.
+fn first_author_family(author: &str) -> Option<String> {
+    let author = author.trim();
+    if author.is_empty() {
+        return None;
+    }
+    let head = author.split_once(',').map_or(author, |(family, _)| family);
+    let family = head.split_whitespace().last()?;
+    let lowered = family.to_lowercase();
+    (!lowered.is_empty()).then_some(lowered)
+}
+
+/// Common venue abbreviations ↔ full names, keyed by normalized comparison
+/// keys. Venue drift between a `.bib` entry and the database record is
+/// usually one of these spellings, not a wrong reference.
+const VENUE_ALIASES: &[(&str, &str)] = &[
+    (
+        "neurips",
+        "advances in neural information processing systems",
+    ),
+    ("nips", "advances in neural information processing systems"),
+    ("icml", "international conference on machine learning"),
+    (
+        "iclr",
+        "international conference on learning representations",
+    ),
+    ("acl", "association for computational linguistics"),
+    ("emnlp", "empirical methods in natural language processing"),
+    (
+        "naacl",
+        "north american chapter of the association for computational linguistics",
+    ),
+    (
+        "cvpr",
+        "ieee conference on computer vision and pattern recognition",
+    ),
+    ("iccv", "international conference on computer vision"),
+    ("european conference on computer vision", "eccv"),
+    ("eccv", "european conference on computer vision"),
+    ("aaai", "aaai conference on artificial intelligence"),
+    (
+        "ijcai",
+        "international joint conference on artificial intelligence",
+    ),
+    ("kdd", "knowledge discovery and data mining"),
+    ("sigir", "special interest group information retrieval"),
+    ("wsdm", "web search and data mining"),
+    ("jmlr", "journal of machine learning research"),
+    ("tmlr", "transactions on machine learning research"),
+    (
+        "tpami",
+        "ieee transactions pattern analysis machine intelligence",
+    ),
+    (
+        "pami",
+        "ieee transactions pattern analysis machine intelligence",
+    ),
+    (
+        "coling",
+        "international conference computational linguistics",
+    ),
+];
+
+/// Normalized venue key: similarity key minus filler words and trailing
+/// volume/issue numbers, so "Proceedings of NeurIPS 30" ≈ "NeurIPS".
+fn venue_key(venue: &str) -> String {
+    const FILLER: &[&str] = &["the", "of", "proceedings", "and", "a", "an"];
+    let key = title_similarity_key(venue);
+    let tokens: Vec<&str> = key
+        .split_whitespace()
+        .filter(|token| !FILLER.contains(token))
+        .collect();
+    // Drop trailing bare digits (volume / year fragments in venue strings).
+    let end = tokens
+        .iter()
+        .rposition(|token| !token.chars().all(|c| c.is_ascii_digit()))
+        .map_or(0, |index| index + 1);
+    tokens[..end].join(" ")
+}
+
+/// True when two venue strings are the same venue up to common abbreviation
+/// (alias table, direct key equality, or token containment).
+fn same_venue(a: &str, b: &str) -> bool {
+    let (ka, kb) = (venue_key(a), venue_key(b));
+    if ka.is_empty() || kb.is_empty() {
+        return true; // Nothing to compare on one side: never a mismatch.
+    }
+    if ka == kb || ka.contains(&kb) || kb.contains(&ka) {
+        return true;
+    }
+    for (short, full) in VENUE_ALIASES {
+        let (short_key, full_key) = (venue_key(short), venue_key(full));
+        let a_matches = |key: &str| ka == key || ka.contains(key) || key.contains(&ka);
+        let b_matches = |key: &str| kb == key || kb.contains(key) || key.contains(&kb);
+        if (a_matches(&short_key) && b_matches(&full_key))
+            || (a_matches(&full_key) && b_matches(&short_key))
+        {
+            return true;
+        }
+    }
+    false
 }
 
 fn normalize_doi(doi: &str) -> String {
@@ -286,9 +494,12 @@ fn compare_citation(
         }
     }
 
-    // Year.
-    if let (Some(local), Some(remote)) = (m.year, paper.year) {
-        if local != remote {
+    // Year: an arXiv preprint and its published version routinely differ by
+    // one, so only a gap of 2+ signals a real mistake rather than versioning
+    // noise. Implausible record years (0/1-digit parses) count as missing.
+    let remote_year = paper.year.filter(|y| (1900..=2100).contains(y));
+    if let (Some(local), Some(remote)) = (m.year, remote_year) {
+        if (local - remote).abs() >= 2 {
             issues.push(CitationCheckIssue {
                 field: "year".into(),
                 message: format!("cited year {local}, record year {remote}"),
@@ -296,7 +507,7 @@ fn compare_citation(
         }
     }
 
-    // Venue (abbreviation-tolerant similarity).
+    // Venue (abbreviation- and alias-tolerant).
     if let (Some(local), Some(remote)) = (
         m.venue.as_deref().map(str::trim).filter(|s| !s.is_empty()),
         paper
@@ -305,10 +516,7 @@ fn compare_citation(
             .map(str::trim)
             .filter(|s| !s.is_empty()),
     ) {
-        let sim = title_similarity(&title_similarity_key(local), &title_similarity_key(remote));
-        let contained = title_similarity_key(local).contains(&title_similarity_key(remote))
-            || title_similarity_key(remote).contains(&title_similarity_key(local));
-        if sim < 70 && !contained {
+        if !same_venue(local, remote) {
             issues.push(CitationCheckIssue {
                 field: "venue".into(),
                 message: format!("cited venue “{local}”, record venue “{remote}”"),
@@ -316,17 +524,13 @@ fn compare_citation(
         }
     }
 
-    // First author family.
+    // First author family ("First Last" and "Last, First" both normalized).
     if let (Some(local), Some(remote)) = (
-        m.authors.first().map(|a| a.to_string()),
-        paper.authors.first().map(|a| a.to_string()),
+        m.authors.first().map(String::as_str),
+        paper.authors.first().map(String::as_str),
     ) {
-        let (l, r) = (
-            first_author_family(std::slice::from_ref(&local)),
-            first_author_family(std::slice::from_ref(&remote)),
-        );
-        if let (Some(l), Some(r)) = (l, r) {
-            if !l.is_empty() && !r.is_empty() && l != r {
+        if let (Some(l), Some(r)) = (first_author_family(local), first_author_family(remote)) {
+            if l != r {
                 issues.push(CitationCheckIssue {
                     field: "authors".into(),
                     message: format!("cited first author “{local}”, record “{remote}”"),
@@ -387,6 +591,7 @@ fn compare_citation(
             venue: paper.venue.clone(),
             doi: paper.identifiers.doi.clone(),
             arxiv_id: paper.identifiers.arxiv_id.clone(),
+            pdf_url: paper.urls.pdf.clone(),
             source: source.to_string(),
         }),
     }
@@ -499,6 +704,8 @@ pub async fn check_citations(
         generated_at: crate::time::now_rfc3339_millis(),
         summary,
         entries,
+        claims: Vec::new(),
+        claim_summary: None,
     };
     let out_path = vault
         .join(paper_path)
@@ -511,8 +718,89 @@ pub async fn check_citations(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::features::paper::analyze::refs::{Citation, CitationMeta};
+    use crate::features::paper::analyze::refs::{Citation, CitationMeta, SIDECAR_FILE};
     use crate::features::paper::scholar_api::{PaperIdentifiers, PaperUrls};
+
+    #[test]
+    fn raw_title_guess_extracts_the_middle_sentence() {
+        let raw = "Gyungin Shin, Weidi Xie, and Samuel Albanie. ReCo: Retrieve and co-segment for open-vocabulary segmentation. In CVPR, 2022.";
+        assert_eq!(
+            raw_title_guess(raw).as_deref(),
+            Some("ReCo: Retrieve and co-segment for open-vocabulary segmentation")
+        );
+        // Author initials and "et al." fragments are skipped, not titles.
+        let raw2 = "A. Author et al. arXiv FAQs. In arXiv, 2017.";
+        assert_eq!(raw_title_guess(raw2).as_deref(), Some("arXiv FAQs"));
+        // Venue-only tails produce no guess.
+        let raw3 = "Someone. In Proceedings of CVPR, 2020.";
+        assert_eq!(raw_title_guess(raw3), None);
+        // Author-only entries produce no guess.
+        assert_eq!(raw_title_guess("J. Smith."), None);
+    }
+
+    #[test]
+    fn implausible_record_years_are_ignored() {
+        // Crossref occasionally maps a year to 0; it must not flag a mismatch.
+        let c = citation("c1", "A Study of Things", Some(2020), None, None);
+        let p = api_paper("A Study of Things", Some(0), None, None);
+        let entry = compare_citation(&c, &p, "s2", MatchBasis::Title);
+        assert_eq!(entry.status, "verified");
+    }
+
+    /// Scratch live calibration against the real vault; run manually with
+    /// `cargo test scratch_check_real_vault -- --ignored --nocapture`.
+    #[tokio::test]
+    #[ignore = "scratch: live network calibration (82 real references)"]
+    async fn scratch_check_real_vault() {
+        let vault = std::path::Path::new(r"C:\Users\chenjiahe\OneDrive\文档\Agentero-cjh");
+        let cite =
+            super::super::read_sidecar(&vault.join("papers/2603.21528/source").join(SIDECAR_FILE))
+                .unwrap();
+        let titles: std::collections::HashMap<String, String> = cite
+            .citations
+            .iter()
+            .map(|c| {
+                (
+                    c.id.clone(),
+                    c.metadata
+                        .title
+                        .clone()
+                        .or_else(|| c.raw.clone())
+                        .unwrap_or_default()
+                        .chars()
+                        .take(70)
+                        .collect(),
+                )
+            })
+            .collect();
+        let sidecar = check_citations(
+            vault,
+            "papers/2603.21528",
+            CheckHooks {
+                cancelled: None,
+                progress: None,
+            },
+        )
+        .await
+        .unwrap();
+        println!("SUMMARY {:?}", sidecar.summary);
+        for e in &sidecar.entries {
+            let title = titles.get(&e.citation_id).cloned().unwrap_or_default();
+            println!("[{}] {} {}", e.status, e.citation_id, title);
+            for i in &e.issues {
+                println!("    ! {}", i.message);
+            }
+            if let Some(m) = &e.matched {
+                println!(
+                    "    = {} ({}) {} {:?}",
+                    m.title.chars().take(60).collect::<String>(),
+                    m.source,
+                    m.year.unwrap_or(0),
+                    m.venue
+                );
+            }
+        }
+    }
 
     fn api_paper(
         title: &str,
@@ -598,7 +886,7 @@ mod tests {
         let c = citation(
             "c1",
             "BERT: Pre-training of Deep Bidirectional Transformers",
-            Some(2018),
+            Some(2015),
             Some("NAACL"),
             Some("10.18653/v1/n19-1423"),
         );
@@ -613,8 +901,68 @@ mod tests {
         assert_eq!(entry.status, "minor");
         let fields: Vec<&str> = entry.issues.iter().map(|i| i.field.as_str()).collect();
         assert!(fields.contains(&"year"));
-        // "NAACL" is contained in the record venue: no venue issue.
+        // "NAACL" vs "Proceedings of NAACL-HLT": same venue, no issue.
         assert!(!fields.contains(&"venue"));
+    }
+
+    #[test]
+    fn one_year_version_drift_is_not_an_issue() {
+        // arXiv preprint year vs published year differ by one all the time.
+        let c = citation("c1", "A Study of Things", Some(2022), None, None);
+        let p = api_paper("A Study of Things", Some(2023), None, None);
+        let entry = compare_citation(&c, &p, "s2", MatchBasis::Title);
+        assert_eq!(entry.status, "verified");
+    }
+
+    #[test]
+    fn venue_aliases_tolerate_common_abbreviations() {
+        for (short, full) in [
+            (
+                "NeurIPS",
+                "Advances in Neural Information Processing Systems",
+            ),
+            (
+                "Proc. of ICML 2020",
+                "International Conference on Machine Learning",
+            ),
+            (
+                "ACL",
+                "Annual Meeting of the Association for Computational Linguistics",
+            ),
+        ] {
+            let c = citation("c1", "A Study of Things", Some(2020), Some(short), None);
+            let p = api_paper("A Study of Things", Some(2020), Some(full), None);
+            let entry = compare_citation(&c, &p, "s2", MatchBasis::Title);
+            assert_eq!(
+                entry.status, "verified",
+                "{short} vs {full} should be the same venue"
+            );
+        }
+    }
+
+    #[test]
+    fn author_forms_first_last_and_last_first_agree() {
+        // The API writes "First Last", BibTeX "Last, First": the family-name
+        // comparison must normalize both instead of comparing given vs family.
+        let mut c = citation("c1", "A Study of Things", Some(2020), None, None);
+        c.metadata.authors = vec!["Ashish Vaswani".to_string()];
+        let mut p = api_paper("A Study of Things", Some(2020), None, None);
+        p.authors = vec!["Vaswani, Ashish".to_string()];
+        let entry = compare_citation(&c, &p, "s2", MatchBasis::Title);
+        assert_eq!(
+            entry.status, "verified",
+            "“Ashish Vaswani” vs “Vaswani, Ashish” is the same first author"
+        );
+    }
+
+    #[test]
+    fn author_particle_names_agree() {
+        let mut c = citation("c1", "A Study of Things", Some(2020), None, None);
+        c.metadata.authors = vec!["Wil M. P. van der Aalst".to_string()];
+        let mut p = api_paper("A Study of Things", Some(2020), None, None);
+        p.authors = vec!["van der Aalst, Wil".to_string()];
+        let entry = compare_citation(&c, &p, "s2", MatchBasis::Title);
+        assert_eq!(entry.status, "verified");
     }
 
     #[test]

@@ -2,8 +2,6 @@ import { create } from "zustand";
 import i18n from "@/i18n";
 import { agentSessionStore } from "@/lib/agent/agent-session-store";
 import {
-	type CampaignRecord,
-	type CampaignRecord_Deserialize,
 	type CampaignRecord_Serialize,
 	commands,
 	events,
@@ -15,14 +13,9 @@ import {
 	type LabUpdateCampaignArgs,
 	type LabWakeupPayload,
 	type MachineConfig,
-	type MachineConfig_Deserialize,
 	type MachineConfig_Serialize,
-	type MachineProbe,
-	type MachineProbe_Deserialize,
 	type MachineProbe_Serialize,
 	type MetricPoint,
-	type RunRecord,
-	type RunRecord_Deserialize,
 	type RunRecord_Serialize,
 } from "@/lib/core/bindings";
 import { callApiResult } from "@/lib/core/ipc";
@@ -43,50 +36,6 @@ export type LabMachine = MachineConfig_Serialize;
 export type LabProbe = MachineProbe_Serialize;
 export type LabCampaign = CampaignRecord_Serialize;
 export type LabRun = RunRecord_Serialize;
-
-function normMachine(
-	m: MachineConfig | MachineConfig_Deserialize | MachineConfig_Serialize,
-): LabMachine {
-	return {
-		...m,
-		tags: m.tags ?? [],
-		datasets: m.datasets ?? [],
-	};
-}
-
-function normProbe(
-	p: MachineProbe | MachineProbe_Deserialize | MachineProbe_Serialize,
-): LabProbe {
-	return {
-		...p,
-		gpus: p.gpus ?? [],
-	};
-}
-
-function normCampaign(
-	c: CampaignRecord | CampaignRecord_Deserialize | CampaignRecord_Serialize,
-): LabCampaign {
-	return {
-		...c,
-		allowedMachines: c.allowedMachines ?? [],
-		linkedPapers: c.linkedPapers ?? [],
-		linkedNotes: c.linkedNotes ?? [],
-		budget: c.budget ?? {},
-	};
-}
-
-function normRun(
-	r: RunRecord | RunRecord_Deserialize | RunRecord_Serialize,
-): LabRun {
-	return {
-		...r,
-		gpus: r.gpus ?? 0,
-		useWorktree: r.useWorktree ?? true,
-		params: r.params ?? {},
-		latestMetrics: r.latestMetrics ?? {},
-		metricsOffset: r.metricsOffset ?? 0,
-	};
-}
 
 export type LabState = {
 	machines: LabMachine[];
@@ -162,18 +111,16 @@ export const useLabStore = create<LabState>((set, get) => ({
 	loading: false,
 
 	async loadMachines(vault = null) {
-		const list = await callApiResult(() =>
+		const machines = await callApiResult(() =>
 			commands.labMachinesList(vault ?? null),
 		);
-		const machines = list.map(normMachine);
+
 		set({ machines });
 		return machines;
 	},
 
 	async saveMachine(machine) {
-		const saved = normMachine(
-			await callApiResult(() => commands.labMachineSave(machine)),
-		);
+		const saved = await callApiResult(() => commands.labMachineSave(machine));
 		set((s) => {
 			const idx = s.machines.findIndex((m) => m.id === saved.id);
 			const machines =
@@ -198,10 +145,8 @@ export const useLabStore = create<LabState>((set, get) => ({
 	async probeMachine(machineId, vault = null) {
 		set((s) => ({ probingIds: { ...s.probingIds, [machineId]: true } }));
 		try {
-			const probe = normProbe(
-				await callApiResult(() =>
-					commands.labMachineProbe(vault ?? null, machineId),
-				),
+			const probe = await callApiResult(() =>
+				commands.labMachineProbe(vault ?? null, machineId),
 			);
 			set((s) => ({
 				probesById: { ...s.probesById, [machineId]: probe },
@@ -229,12 +174,10 @@ export const useLabStore = create<LabState>((set, get) => ({
 	async loadCampaigns(vault) {
 		set({ loading: true });
 		try {
-			const list = (
-				await callApiResult(() => commands.labCampaignsList(vault))
-			).map(normCampaign);
-			const allRuns = (
-				await callApiResult(() => commands.labRunList(vault, null))
-			).map(normRun);
+			const list = await callApiResult(() => commands.labCampaignsList(vault));
+			const allRuns = await callApiResult(() =>
+				commands.labRunList(vault, null),
+			);
 			const runsByCampaign: Record<string, LabRun[]> = {};
 			for (const c of list) runsByCampaign[c.id] = [];
 			for (const r of allRuns) {
@@ -253,8 +196,8 @@ export const useLabStore = create<LabState>((set, get) => ({
 		const raw = await callApiResult(() =>
 			commands.labCampaignGet(vault, campaignId),
 		);
-		const campaign = normCampaign(raw.campaign);
-		const runs = raw.runs.map(normRun);
+		const campaign = raw.campaign;
+		const runs = raw.runs;
 		set((s) => {
 			const idx = s.campaigns.findIndex((c) => c.id === campaign.id);
 			const campaigns =
@@ -276,13 +219,11 @@ export const useLabStore = create<LabState>((set, get) => ({
 	},
 
 	async createCampaign(args) {
-		const created = normCampaign(
-			await callApiResult(() =>
-				commands.labCampaignCreate({
-					...args,
-					locale: args.locale ?? i18n.language,
-				}),
-			),
+		const created = await callApiResult(() =>
+			commands.labCampaignCreate({
+				...args,
+				locale: args.locale ?? i18n.language,
+			}),
 		);
 		set((s) => ({
 			campaigns: [created, ...s.campaigns],
@@ -293,9 +234,7 @@ export const useLabStore = create<LabState>((set, get) => ({
 	},
 
 	async updateCampaign(args) {
-		const updated = normCampaign(
-			await callApiResult(() => commands.labCampaignUpdate(args)),
-		);
+		const updated = await callApiResult(() => commands.labCampaignUpdate(args));
 		set((s) => ({
 			campaigns: s.campaigns.map((c) => (c.id === updated.id ? updated : c)),
 		}));
@@ -322,9 +261,7 @@ export const useLabStore = create<LabState>((set, get) => ({
 	},
 
 	async proposeRun(args) {
-		const run = normRun(
-			await callApiResult(() => commands.labRunPropose(args)),
-		);
+		const run = await callApiResult(() => commands.labRunPropose(args));
 		set((s) => ({
 			runsByCampaign: mergeRunIntoMap(s.runsByCampaign, run),
 		}));
@@ -332,7 +269,7 @@ export const useLabStore = create<LabState>((set, get) => ({
 	},
 
 	async startRun(args) {
-		const run = normRun(await callApiResult(() => commands.labRunStart(args)));
+		const run = await callApiResult(() => commands.labRunStart(args));
 		set((s) => ({
 			runsByCampaign: mergeRunIntoMap(s.runsByCampaign, run),
 		}));
@@ -351,7 +288,7 @@ export const useLabStore = create<LabState>((set, get) => ({
 	},
 
 	async cancelRun(args) {
-		const run = normRun(await callApiResult(() => commands.labRunCancel(args)));
+		const run = await callApiResult(() => commands.labRunCancel(args));
 		set((s) => ({
 			runsByCampaign: mergeRunIntoMap(s.runsByCampaign, run),
 		}));
@@ -359,7 +296,7 @@ export const useLabStore = create<LabState>((set, get) => ({
 	},
 
 	async decideRun(args) {
-		const run = normRun(await callApiResult(() => commands.labRunDecide(args)));
+		const run = await callApiResult(() => commands.labRunDecide(args));
 		set((s) => ({
 			runsByCampaign: mergeRunIntoMap(s.runsByCampaign, run),
 		}));
@@ -367,7 +304,7 @@ export const useLabStore = create<LabState>((set, get) => ({
 	},
 
 	async logMetric(args) {
-		const run = normRun(await callApiResult(() => commands.labMetricLog(args)));
+		const run = await callApiResult(() => commands.labMetricLog(args));
 		set((s) => ({
 			runsByCampaign: mergeRunIntoMap(s.runsByCampaign, run),
 		}));
@@ -386,7 +323,7 @@ export function startLabListeners(vaultPath: string): () => void {
 
 	const updates = events.labRunUpdated.listen((ev) => {
 		if (!scope.isActive() || ev.payload.vault !== vaultPath) return;
-		const run = normRun(ev.payload.run);
+		const run = ev.payload.run;
 		useLabStore.setState((s) => ({
 			runsByCampaign: mergeRunIntoMap(s.runsByCampaign, run),
 		}));
