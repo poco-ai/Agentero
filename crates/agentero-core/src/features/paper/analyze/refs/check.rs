@@ -31,7 +31,7 @@ pub const CHECK_SCHEMA_VERSION: u32 = 1;
 const RESOLVE_CONCURRENCY: usize = 3;
 
 /// The authoritative record a reference matched, for "use the correct
-/// reference" fixes and deep links.
+/// reference" fixes, deep links and (tier 2) evidence full texts.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct MatchedRecord {
@@ -46,6 +46,10 @@ pub struct MatchedRecord {
     pub doi: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub arxiv_id: Option<String>,
+    /// Open-access PDF, when the source knows one; tier-2 claim checks
+    /// download it as evidence.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pdf_url: Option<String>,
     /// `s2` | `crossref` | `openalex`.
     pub source: String,
 }
@@ -85,6 +89,39 @@ pub struct CitationCheckSummary {
     pub failed: usize,
 }
 
+/// Verdict for one in-text claim's attribution to a reference (tier 2):
+/// `supported` | `contradicted` | `inconclusive` | `no-text` | `error`.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct ClaimCheckEntry {
+    pub claim_id: String,
+    /// The in-text claim sentence, cite markers rendered as `[key]`.
+    pub sentence: String,
+    /// Sidecar citation id the claim is attributed to.
+    pub citation_id: String,
+    pub verdict: String,
+    /// Verbatim passage from the cited paper that settles the verdict.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub evidence: Option<String>,
+    /// `library` (the matched paper's PAPER.md) or `open-access-pdf`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub evidence_source: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct ClaimCheckSummary {
+    pub total: usize,
+    pub supported: usize,
+    pub contradicted: usize,
+    /// The model could not tell from the available text.
+    pub inconclusive: usize,
+    /// No full text was available for the cited reference.
+    pub no_text: usize,
+    /// Verification requests that failed (network / provider).
+    pub failed: usize,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct CitationCheckSidecar {
@@ -93,6 +130,11 @@ pub struct CitationCheckSidecar {
     pub summary: CitationCheckSummary,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub entries: Vec<CitationCheckEntry>,
+    /// Tier-2 claim verdicts, filled by the claim-check job.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub claims: Vec<ClaimCheckEntry>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub claim_summary: Option<ClaimCheckSummary>,
 }
 
 /// Cancellation + progress hooks for the job runner. Owned (`Arc`) so the
@@ -541,6 +583,7 @@ fn compare_citation(
             venue: paper.venue.clone(),
             doi: paper.identifiers.doi.clone(),
             arxiv_id: paper.identifiers.arxiv_id.clone(),
+            pdf_url: paper.urls.pdf.clone(),
             source: source.to_string(),
         }),
     }
@@ -650,6 +693,8 @@ pub async fn check_citations(
         generated_at: crate::time::now_rfc3339_millis(),
         summary,
         entries,
+        claims: Vec::new(),
+        claim_summary: None,
     };
     let out_path = vault
         .join(paper_path)
