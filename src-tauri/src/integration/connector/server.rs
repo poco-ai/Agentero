@@ -3,7 +3,7 @@
 use super::import::{
     import_connector_item_remote_with_cookies, import_connector_item_with_cookies,
     import_standalone_attachment, save_attachment_from_resolver, session_has_attachment_resolvers,
-    write_snapshot_html, write_snapshot_html_remote,
+    write_snapshot_html,
 };
 use super::state::{
     ConnectorAttachmentStatus, ConnectorController, ProgressAttachment, ProgressItem,
@@ -536,6 +536,7 @@ async fn save_snapshot(
     let parent = &target.parent_dir;
     let result = if let Some(sid) = parse_remote_handle(handle) {
         let Some(reg) = state.ctrl.remote_registry() else {
+            state.ctrl.mark_session_done(&session_id);
             return json_response(
                 StatusCode::SERVICE_UNAVAILABLE,
                 json!({ "error": "remote registry unavailable" }),
@@ -578,23 +579,7 @@ async fn save_snapshot(
             );
         }
     };
-    if let Some(html) = body.html.as_deref().filter(|s| !s.is_empty()) {
-        let write_result = if let Some(sid) = parse_remote_handle(handle) {
-            match state.ctrl.remote_registry() {
-                Some(reg) => match reg.get(sid).await {
-                    Ok(session) => write_snapshot_html_remote(session, &result.path, html).await,
-                    Err(e) => Err(AppError::message(e.to_string())),
-                },
-                None => Err(AppError::message("remote registry unavailable")),
-            }
-        } else {
-            write_snapshot_html(std::path::Path::new(handle), &result.path, html).await
-        };
-        if let Err(e) = write_result {
-            state.ctrl.emit_error(&e.to_string(), Some(&session_id));
-        }
-    }
-    state.ctrl.mark_session_done(&session_id);
+    let guard = target.io_gate.lock().await;
     let saved = result.saved_event(&target, &session_id);
     if let Err(error) = state.ctrl.record_session_import(
         &session_id,
@@ -602,11 +587,19 @@ async fn save_snapshot(
         saved.clone(),
         false,
     ) {
+        state.ctrl.mark_session_done(&session_id);
         return json_response(
             StatusCode::INTERNAL_SERVER_ERROR,
             json!({ "error": error.to_string() }),
         );
     }
+    if let Some(html) = body.html.as_deref().filter(|s| !s.is_empty()) {
+        if let Err(e) = write_snapshot_html(&state.ctrl, &session_id, &result.path, html).await {
+            state.ctrl.emit_error(&e.to_string(), Some(&session_id));
+        }
+    }
+    state.ctrl.mark_session_done(&session_id);
+    drop(guard);
     if result.deduped {
         state.ctrl.emit_item_saved(saved);
     } else if let Err(error) = state.ctrl.finalize_session_if_ready(&session_id).await {
@@ -641,7 +634,6 @@ async fn save_single_file(
         Err(e) => return json_response(StatusCode::BAD_REQUEST, json!({ "error": e.to_string() })),
     };
     let _guard = target.io_gate.lock().await;
-    let handle = &target.handle;
     let Some(path) = state
         .ctrl
         .session_item_paper(&session_id, body.url.as_deref())
@@ -651,27 +643,18 @@ async fn save_single_file(
             json!({ "error": "SESSION_NOT_FOUND" }),
         );
     };
-    let result = if let Some(sid) = parse_remote_handle(handle) {
-        let Some(reg) = state.ctrl.remote_registry() else {
-            return json_response(
-                StatusCode::SERVICE_UNAVAILABLE,
-                json!({ "error": "remote registry unavailable" }),
-            );
-        };
-        match reg.get(sid).await {
-            Ok(session) => write_snapshot_html_remote(session, &path, html).await,
-            Err(e) => Err(AppError::message(e.to_string())),
-        }
-    } else {
-        write_snapshot_html(std::path::Path::new(handle), &path, html).await
-    };
+    let result = write_snapshot_html(&state.ctrl, &session_id, &path, html).await;
     match result {
         Ok(snapshot_path) => {
             state.ctrl.mark_session_done(&session_id);
             json_response(StatusCode::CREATED, json!({ "path": snapshot_path }))
         }
         Err(e) => json_response(
-            StatusCode::INTERNAL_SERVER_ERROR,
+            if e.code() == "remote_registry_unavailable" {
+                StatusCode::SERVICE_UNAVAILABLE
+            } else {
+                StatusCode::INTERNAL_SERVER_ERROR
+            },
             json!({ "error": e.to_string() }),
         ),
     }

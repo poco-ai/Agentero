@@ -221,25 +221,34 @@ pub async fn import_connector_item_remote_with_cookies(
     })
 }
 
-/// Store a SingleFile HTML snapshot inside a paper unit.
+/// The caller holds the session I/O gate so the path cannot be rebased
+/// between lookup and publication.
 pub async fn write_snapshot_html(
-    vault: &Path,
+    ctrl: &ConnectorController,
+    session_id: &str,
     paper_rel: &str,
     html: &str,
 ) -> Result<String, AppError> {
-    let rel = paper_rel.trim().trim_matches('/').replace('\\', "/");
-    if rel.is_empty() {
-        return Err(AppError::message("paper folder missing"));
+    let target = ctrl.session_target(session_id)?;
+    if let Some(sid) = parse_remote_handle(&target.handle) {
+        let registry = ctrl.remote_registry().ok_or_else(|| {
+            AppError::domain("remote_registry_unavailable", "remote registry unavailable")
+        })?;
+        let session = registry
+            .get(sid)
+            .await
+            .map_err(|e| AppError::message(e.to_string()))?;
+        return write_snapshot_html_remote(session, paper_rel, html).await;
     }
-    let dir = vault.join(&rel);
-    if !dir.is_dir() {
-        return Err(AppError::message("paper folder missing"));
-    }
-    fs::write(dir.join("snapshot.html"), html.as_bytes())?;
-    Ok(format!("{rel}/snapshot.html"))
+    let identity = ctrl.local_identity(session_id, paper_rel)?;
+    let dir = Path::new(&target.handle).join(paper_rel);
+    agentero_core::features::paper::with_paper_target(&dir, Some(&identity), |_| {
+        crate::core::fs::atomic_write(&dir.join("snapshot.html"), html.as_bytes())?;
+        Ok(format!("{paper_rel}/snapshot.html"))
+    })
 }
 
-pub async fn write_snapshot_html_remote(
+async fn write_snapshot_html_remote(
     session: Arc<RemoteSession>,
     paper_rel: &str,
     html: &str,

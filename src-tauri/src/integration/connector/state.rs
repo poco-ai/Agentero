@@ -1170,8 +1170,10 @@ impl ConnectorController {
         } else {
             let vault = PathBuf::from(handle);
             for path in paths {
-                let _ =
-                    crate::features::paper::catalog::papers::add_tags(&vault, &path, &paper_tags)?;
+                let identity = self.local_identity(session_id, &path)?;
+                with_paper_target(&vault.join(&path), Some(&identity), |_| {
+                    crate::features::paper::catalog::papers::add_tags(&vault, &path, &paper_tags)
+                })?;
             }
         }
         Ok(())
@@ -1879,6 +1881,19 @@ mod tests {
             .await
             .is_err());
         assert!(!moved.join("paper-1.pdf").exists());
+        assert!(crate::integration::connector::import::write_snapshot_html(
+            &ctrl,
+            "s4",
+            "papers/final/paper-1",
+            "stale"
+        )
+        .await
+        .is_err());
+        assert!(!moved.join("snapshot.html").exists());
+        assert!(ctrl
+            .update_session_tags("s4", &["stale".into()])
+            .await
+            .is_err());
 
         let g = ctrl.inner.lock().expect("state");
         let session = g.sessions.get("s4").expect("saved session");
