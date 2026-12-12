@@ -1,0 +1,23 @@
+docs/content/docs/usage/library/graph.mdx
+  s_192003a70b3806::t_c2db272b42f3f0 1-20
+docs/content/docs/usage/library/index.mdx
+  s_192003a70b3806::t_bc1ce7a65ac619 3,10,12-14
+docs/content/docs/usage/library/meta.json
+  s_192003a70b3806::t_93ed2a9080a3d5 5
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "6333b4a3b58363cc85831a271d62a22d64fa542d",
+  "prompts": {},
+  "sessions": {
+    "s_192003a70b3806": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26abc-fadc-7b50-b674-5f466941e5ed",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Qiyuan Chen <chenqiyuan1012@gmail.com>"
+    }
+  }
+}
