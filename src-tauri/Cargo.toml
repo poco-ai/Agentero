@@ -155,6 +155,9 @@ tauri-plugin-window-state = { version = "2", optional = true }
 posthog-rs = { version = "0.23", default-features = false, optional = true }
 
 [target.'cfg(target_os = "ios")'.dependencies]
+# keyring v4 enables only the legacy Apple keychain. Its iOS dependency
+# requires the protected store even when only the Bridge uses Keychain.
+apple-native-keyring-store = { version = "1", features = ["protected"] }
 security-framework = "3.7"
 security-framework-sys = "2.17"
 
