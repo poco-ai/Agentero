@@ -267,6 +267,27 @@ function CitationPreviewRow({
 								))}
 							</ul>
 						) : null}
+						{extras.checkEntry?.matched &&
+						extras.checkEntry.status !== "verified" ? (
+							<button
+								type="button"
+								className="block truncate text-left text-[11px] leading-4 text-primary hover:underline"
+								title={extras.checkEntry.matched.title}
+								onClick={(event) => {
+									event.stopPropagation();
+									const matched = extras.checkEntry?.matched;
+									const link = matched?.doi
+										? `https://doi.org/${matched.doi}`
+										: matched?.arxivId
+											? `https://arxiv.org/abs/${matched.arxivId}`
+											: null;
+									if (link) openExternalUrl(link);
+								}}
+							>
+								{t("references.checkOpenRecord")} ·{" "}
+								{extras.checkEntry.matched.title}
+							</button>
+						) : null}
 						{extras.metrics.length || extras.citedBy ? (
 							<CitationExtras
 								metrics={extras.metrics}
