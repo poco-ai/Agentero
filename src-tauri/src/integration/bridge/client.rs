@@ -27,6 +27,9 @@ pub struct BridgeClientStatus {
     pub host_name: Option<String>,
     pub relay_endpoint: Option<String>,
     pub vault_name: Option<String>,
+    pub vault_id: Option<String>,
+    pub can_write: Option<bool>,
+    pub can_agent: Option<bool>,
     pub last_error: Option<String>,
 }
 
@@ -39,6 +42,9 @@ impl BridgeClientStatus {
             host_name: None,
             relay_endpoint: None,
             vault_name: None,
+            can_write: None,
+            can_agent: None,
+            vault_id: None,
             last_error: None,
         }
     }
@@ -84,8 +90,8 @@ impl BridgeClientController {
             offer_url,
             device_name,
             paired: false,
+            vault_id: None,
         };
-        BridgeClientProfileStore::at_app_path(&app)?.save(&profile)?;
         self.start_profile(app, profile)
     }
 
@@ -115,6 +121,9 @@ impl BridgeClientController {
             host_name: Some(offer.host_name.clone()),
             relay_endpoint: Some(offer.relay.endpoint.clone()),
             vault_name: None,
+            can_write: None,
+            can_agent: None,
+            vault_id: profile.vault_id,
             last_error: None,
         }));
         let (command_tx, command_rx) = mpsc::channel(64);
@@ -169,20 +178,22 @@ impl BridgeClientController {
             .lock()
             .map_err(|_| AppError::message("Bridge client lock poisoned"))?
             .as_ref()
+            .filter(|runtime| runtime.status.lock().is_ok_and(|s| s.connected && s.paired))
             .map(|runtime| runtime.commands.clone())
             .ok_or_else(|| AppError::message("No desktop connection"))?;
         let (sender, receiver) = oneshot::channel();
+        let timeout = if method == "mobile_import" { 180 } else { 60 };
         commands
-            .send(ClientCommand::Rpc {
+            .try_send(ClientCommand::Rpc {
                 id: format!("req_{}", uuid::Uuid::new_v4().simple()),
                 method,
                 params,
                 response: sender,
             })
+            .map_err(|_| AppError::message("Bridge connection is busy or offline"))?;
+        tokio::time::timeout(Duration::from_secs(timeout), receiver)
             .await
-            .map_err(|_| AppError::message("Bridge connection is offline"))?;
-        receiver
-            .await
+            .map_err(|_| AppError::message("Bridge request timed out"))?
             .map_err(|_| AppError::message("Bridge request was cancelled"))?
     }
 }
@@ -221,10 +232,13 @@ async fn run_client_loop(
             }
         };
         emit_progress(&app, "relayConnecting");
-        match connect_relay(url).await {
+        let connecting = tokio::select! {
+        _ = stop.changed()=>return, result=tokio::time::timeout(Duration::from_secs(20),connect_relay(url))=>result.unwrap_or_else(|_|Err(AppError::message("Relay connection timed out"))), };
+        match connecting {
             Ok(mut socket) => {
                 emit_progress(&app, "e2eeHandshake");
-                if let Err(error) = run_client_session(
+                let mut cancelled = stop.clone();
+                let session = run_client_session(
                     &app,
                     &mut socket,
                     &offer,
@@ -233,15 +247,23 @@ async fn run_client_loop(
                     &status,
                     &mut commands,
                     &mut stop,
-                )
-                .await
-                {
+                );
+                let result =
+                    tokio::select! {biased; _=cancelled.changed()=>return, result=session=>result};
+                if let Err(error) = result {
                     set_error(&app, &status, error.to_string());
                 }
             }
             Err(error) => set_error(&app, &status, error.to_string()),
         }
+        if *stop.borrow() {
+            return;
+        }
         set_connected(&app, &status, false);
+        while commands.try_recv().is_ok() {}
+        if !status.lock().is_ok_and(|s| s.paired) {
+            return;
+        }
         tokio::select! {
             _ = tokio::time::sleep(RECONNECT_DELAY) => {}
             changed = stop.changed() => if changed.is_err() || *stop.borrow() { return; },
@@ -267,7 +289,11 @@ async fn run_client_session(
         serde_json::to_string(&E2eeHandshake::hello(ephemeral.public_key().as_bytes()))?,
     )
     .await?;
-    let RelayFrame::Text(payload) = next_frame(socket).await? else {
+    let RelayFrame::Text(payload) =
+        tokio::time::timeout(Duration::from_secs(20), next_frame(socket))
+            .await
+            .map_err(|_| AppError::message("Handshake timed out"))??
+    else {
         return Err(AppError::message("Relay closed during E2EE handshake"));
     };
     if serde_json::from_str::<E2eeHandshake>(&payload)? != E2eeHandshake::E2eeReady {
@@ -291,8 +317,14 @@ async fn run_client_session(
         }
     };
     send_encrypted(socket, &cipher, &initial).await?;
-    set_connected(app, status, true);
-    emit_progress(app, "connected");
+    let deadline = tokio::time::Instant::now()
+        + Duration::from_secs(if status_snapshot(status)?.paired {
+            25
+        } else {
+            305
+        });
+    let mut heartbeat = tokio::time::Instant::now();
+    let mut last_seen = heartbeat;
     let mut pending = HashMap::new();
 
     loop {
@@ -300,6 +332,25 @@ async fn run_client_session(
             fail_pending(&mut pending, "Bridge connection was closed");
             return Ok(());
         }
+        let ready = status_snapshot(status)?.connected;
+        if !ready && tokio::time::Instant::now() >= deadline {
+            return Err(AppError::message("Desktop confirmation timed out"));
+        }
+        if ready && pending.is_empty() && last_seen.elapsed().as_secs() > 90 {
+            return Err(AppError::message("Desktop offline"));
+        }
+        if ready && heartbeat.elapsed().as_secs() >= 25 {
+            send_encrypted(
+                socket,
+                &cipher,
+                &BridgeMessage::Ping {
+                    ts: chrono::Utc::now().timestamp(),
+                },
+            )
+            .await?;
+            heartbeat = tokio::time::Instant::now();
+        }
+        pending.retain(|_, tx: &mut oneshot::Sender<Result<Value, AppError>>| !tx.is_closed());
         while let Ok(command) = commands.try_recv() {
             let ClientCommand::Rpc {
                 id,
@@ -307,7 +358,10 @@ async fn run_client_session(
                 params,
                 response,
             } = command;
-            if !status_snapshot(status)?.paired {
+            if response.is_closed() {
+                continue;
+            }
+            if !ready {
                 let _ = response.send(Err(AppError::message(
                     "Pair this device before using remote access",
                 )));
@@ -341,6 +395,7 @@ async fn run_client_session(
             }
             Ok(Ok(RelayFrame::Text(_))) => continue,
             Ok(Ok(RelayFrame::Binary(frame))) => {
+                last_seen = tokio::time::Instant::now();
                 let message = serde_json::from_slice(&cipher.decrypt(&frame)?)?;
                 if let BridgeMessage::DeviceChallenge { nonce_b64 } = message {
                     let nonce = URL_SAFE_NO_PAD.decode(nonce_b64).map_err(|_| {
@@ -355,6 +410,26 @@ async fn run_client_session(
                     )
                     .await?;
                 } else {
+                    if let BridgeMessage::ServerInfo {
+                        server_id,
+                        vault_id,
+                        ..
+                    } = &message
+                    {
+                        if server_id != &offer.server_id || *stop.borrow() {
+                            return Err(AppError::message("Unexpected desktop"));
+                        }
+                        let store = BridgeClientProfileStore::at_app_path(app)?;
+                        let profile = BridgeClientProfile {
+                            offer_url: offer.to_pair_url()?.to_string(),
+                            device_name: device_name.into(),
+                            paired: true,
+                            vault_id: vault_id.clone(),
+                        };
+                        if store.load()?.as_ref() != Some(&profile) {
+                            store.save(&profile)?;
+                        }
+                    }
                     handle_message(app, status, &mut pending, message)?;
                 }
             }
@@ -378,22 +453,40 @@ fn handle_message(
                 serde_json::json!({"requestId": request_id, "verificationCode": verification_code}),
             );
         }
-        BridgeMessage::PairOk { .. } => {
-            BridgeClientProfileStore::at_app_path(app)?.mark_paired()?;
+        BridgeMessage::PairDenied { reason, .. } => {
+            if reason == "device_revoked" {
+                let store = BridgeClientProfileStore::at_app_path(app)?;
+                if let Some(mut profile) = store.load()? {
+                    if status_snapshot(status)?.paired {
+                        profile.paired = false;
+                        store.save(&profile)?;
+                    }
+                }
+                if let Ok(mut current) = status.lock() {
+                    current.paired = false;
+                }
+            }
+            return Err(AppError::message(reason));
+        }
+        BridgeMessage::ServerInfo {
+            vault_name,
+            vault_id,
+            can_write,
+            can_agent,
+            ..
+        } => {
             let mut current = status
                 .lock()
                 .map_err(|_| AppError::message("Bridge client status lock poisoned"))?;
             current.paired = true;
+            current.connected = true;
             current.last_error = None;
-            let _ = app.emit("bridge:status", current.clone());
-        }
-        BridgeMessage::PairDenied { reason, .. } => set_error(app, status, reason),
-        BridgeMessage::ServerInfo { vault_name, .. } => {
-            let mut current = status
-                .lock()
-                .map_err(|_| AppError::message("Bridge client status lock poisoned"))?;
+            current.vault_id = vault_id;
+            current.can_agent = can_agent;
+            current.can_write = can_write;
             current.vault_name = vault_name;
             let _ = app.emit("bridge:status", current.clone());
+            emit_progress(app, "connected");
         }
         BridgeMessage::RpcResult {
             id,
