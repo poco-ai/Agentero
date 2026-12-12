@@ -764,7 +764,13 @@
 				"placeholder": ""
 			},
 			"baseUrl": {
-				"label": "Base URL (optional)"
+				"label": "Base URL (optional)",
+				"presetsAria": "Base URL presets",
+				"presets": {
+					"openai": "OpenAI",
+					"minicpm52b": "ModelBest · MiniCPM5-2B",
+					"tencentHyMt3Lite": "Tencent TokenHub · Hy-MT3-1.8B"
+				}
 			},
 			"model": {
 				"label": "Model",

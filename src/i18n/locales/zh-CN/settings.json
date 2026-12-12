@@ -763,7 +763,13 @@
 				"placeholder": ""
 			},
 			"baseUrl": {
-				"label": "Base URL（可选）"
+				"label": "Base URL（可选）",
+				"presetsAria": "Base URL 预设",
+				"presets": {
+					"openai": "OpenAI",
+					"minicpm52b": "面壁智能 · MiniCPM5-2B",
+					"tencentHyMt3Lite": "腾讯云 TokenHub · Hy-MT3-1.8B"
+				}
 			},
 			"model": {
 				"label": "模型",
