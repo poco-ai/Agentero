@@ -14,16 +14,14 @@
 import i18n from "@/i18n";
 import {
 	type BackgroundTaskIcon,
-	cancelBackgroundTask,
 	completeBackgroundTask,
+	confirmBackgroundTaskCancelled,
 	failBackgroundTask,
 	formatBytes,
 	getBackgroundTasksSnapshot,
 	isFinishedBackgroundTask,
 	mapDownloadProgress,
 	phaseLabel,
-	registerBackgroundTaskCancelHandler,
-	releaseBackgroundTaskCancelHandler,
 	startBackgroundTask,
 	updateBackgroundTask,
 } from "@/lib/core/background-tasks";
@@ -43,9 +41,11 @@ import { callApiResult } from "@/lib/core/ipc";
 import {
 	initialActiveJobs,
 	isTerminalJobState,
+	refreshJob,
 	subscribeJobs,
 } from "@/lib/core/job-store";
 import { logger } from "@/lib/core/logger";
+import { notifyError } from "@/lib/core/notify";
 import { joinTaskDetail, paperTaskLabel } from "@/lib/core/task-label";
 import { isTauri } from "@/lib/core/tauri";
 import { toSafeDisposer } from "@/lib/core/tauri-events";
@@ -53,6 +53,10 @@ import { toSafeDisposer } from "@/lib/core/tauri-events";
 export type { JobKind, JobOfferPayload, JobState };
 
 export type JobExecutor = (offer: JobOfferPayload) => Promise<void>;
+
+// The Host also validates the Tauri window label. A reload receives a new id.
+export const rendererInstance =
+	globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random()}`;
 
 const executors = new Map<JobKind, JobExecutor>();
 const inFlightOffers = new Set<string>();
@@ -103,23 +107,22 @@ async function dispatchJobOffer(offer: JobOfferPayload): Promise<void> {
 	}
 }
 
-/**
- * Ask Rust whether this window owns the offered job. The claim IPC failing
- * fails open (runs the executor here): an RPC error must never strand a
- * running job until the renderer report timeout.
- */
+// A lost reply can be retried by this exact owner. An unanswered claim
+// never grants permission to execute. A failure is accepted only by the Host
+// for a claim it actually granted to this exact instance.
 async function claimJobOffer(jobId: string): Promise<boolean> {
-	try {
-		return (
-			(await callApiResult(() => commands.jobRendererClaim({ jobId }))) === true
-		);
-	} catch (error) {
-		logger.warn("renderer job claim failed; running unclaimed", {
-			jobId,
-			error: errorText(error),
-		});
-		return true;
+	for (let attempt = 0; attempt < 2; attempt++) {
+		try {
+			return (
+				(await callApiResult(() =>
+					commands.jobRendererClaim({ jobId, instance: rendererInstance }),
+				)) === true
+			);
+		} catch (error) {
+			if (attempt) throw error;
+		}
 	}
+	return false;
 }
 
 /**
@@ -137,7 +140,7 @@ async function claimRunningJobOffers(current: () => boolean): Promise<void> {
 			void dispatchJobOffer({
 				jobId: job.id,
 				kind: job.kind,
-				vaultPath: job.vaultPath,
+				vaultPath: job.vaultId || job.vaultPath,
 				paperPath: job.paperPath ?? null,
 				force: job.force ?? false,
 				params: job.params ?? null,
@@ -186,6 +189,7 @@ export async function jobReport(args: {
 }): Promise<void> {
 	await callApiResult(() =>
 		commands.jobReport({
+			instance: rendererInstance,
 			jobId: args.jobId,
 			progress: args.progress ?? null,
 			phase: args.phase ?? null,
@@ -202,27 +206,23 @@ export async function jobReport(args: {
  */
 export type JobChangedSnapshot = JobSnapshot;
 
-/**
- * Job kinds projected into the background-tasks panel (§7.6). Kinds absent
- * here (pageCount / wikiReindex / latexCompile) stay silent to avoid idle-lane
- * noise: a compile reports through the writing PDF bar, never a task row.
- */
-const PROJECTED_JOB_KINDS: ReadonlySet<JobKind> = new Set([
-	"layoutAnalyze",
-	"layoutTranslate",
-	"parseRefs",
-	"parseBody",
-	"downloadAssets",
-	"recognizeMetadata",
-	"import",
-	"connectorSync",
-	"modelDownload",
-	"citingScan",
-	"libraryIo",
-	"metadataRefresh",
-	"jevSmartHighlights",
-	"citationCheck",
-]);
+// Every new kind must choose a presentation. TeX owns its writing toolbar.
+const JOB_SURFACE = {
+	layoutAnalyze: "panel",
+	layoutTranslate: "panel",
+	parseRefs: "panel",
+	parseBody: "panel",
+	downloadAssets: "panel",
+	recognizeMetadata: "panel",
+	import: "panel",
+	modelDownload: "panel",
+	citingScan: "panel",
+	libraryIo: "panel",
+	metadataRefresh: "panel",
+	jevSmartHighlights: "panel",
+	citationCheck: "panel",
+	latexCompile: "editor",
+} satisfies Record<JobKind, "panel" | "editor">;
 
 /**
  * Import rows keep the icon their legacy row had (`search` for the magic wand
@@ -258,6 +258,7 @@ const LIFECYCLE_PHASES: ReadonlySet<string> = new Set([
 	"completed",
 	"failed",
 	"cancelled",
+	"cancelling",
 	"dependency failed",
 ]);
 
@@ -298,8 +299,6 @@ function jobPanelTitle(job: JobChangedSnapshot): string {
 	switch (job.kind) {
 		case "import":
 			return importPanelTitle(job.params);
-		case "connectorSync":
-			return connectorPanelTitle(job.params);
 		case "parseRefs":
 			return i18n.t("app:tasks.parseRefs");
 		case "parseBody":
@@ -335,8 +334,7 @@ function jobPanelTitle(job: JobChangedSnapshot): string {
 
 /**
  * Renderer-executed jobs carry their panel identity in `params`: imports their
- * flow (`mode`) plus source identifiers, Connector saves the progress key and
- * the paper title.
+ * flow (`mode`) plus source identifiers, library jobs their operation.
  */
 type JobParams = {
 	mode?: string;
@@ -407,10 +405,6 @@ function importPanelDetail(job: JobChangedSnapshot): string | undefined {
 }
 
 /** Connector rows are titled after the paper the attachment belongs to. */
-function connectorPanelTitle(params: unknown): string {
-	return jobParams(params).title?.trim() || i18n.t("app:tasks.connector");
-}
-
 /**
  * Stable paper subject for the row (title preferred). Kept across status /
  * byte-progress updates so the panel does not fall back to `papers/<id>`.
@@ -449,9 +443,6 @@ function clearTaskSubject(jobId: string): void {
 
 function jobPanelDetail(job: JobChangedSnapshot): string | undefined {
 	if (job.kind === "import") return importPanelDetail(job);
-	if (job.kind === "connectorSync") {
-		return jobParams(job.params).detail?.slice(0, 80) || undefined;
-	}
 	if (job.kind === "modelDownload") {
 		return i18n.t("app:tasks.layoutModelDetail");
 	}
@@ -482,12 +473,10 @@ function jobPanelDetail(job: JobChangedSnapshot): string | undefined {
 
 /**
  * Subject used when composing status / progress onto the row.
- * Connector already puts the paper name in `title`, so it has no subject.
  */
 function jobPanelSubject(job: JobChangedSnapshot): string | undefined {
 	if (job.kind === "import") return importPanelDetail(job);
 	if (
-		job.kind === "connectorSync" ||
 		job.kind === "citingScan" ||
 		job.kind === "libraryIo" ||
 		job.kind === "modelDownload" ||
@@ -499,7 +488,6 @@ function jobPanelSubject(job: JobChangedSnapshot): string | undefined {
 }
 
 let projectionSubscription: (() => void) | null = null;
-const wiredJobCancels = new Set<string>();
 
 /**
  * Single global `job:changed` → background-tasks-panel projection (§7.6).
@@ -513,7 +501,7 @@ export function startJobTaskProjection(): void {
 		if (
 			source === "snapshot" &&
 			isTerminalJobState(job.state) &&
-			!wiredJobCancels.has(job.id)
+			!getBackgroundTasksSnapshot().tasks.some((task) => task.id === job.id)
 		)
 			return;
 		projectJobToBackgroundTask(job);
@@ -526,7 +514,7 @@ export function stopJobTaskProjection(): void {
 }
 
 export function projectJobToBackgroundTask(job: JobChangedSnapshot): void {
-	if (!PROJECTED_JOB_KINDS.has(job.kind)) return;
+	if (JOB_SURFACE[job.kind] !== "panel") return;
 	const title = jobPanelTitle(job);
 	const subject = jobPanelSubject(job);
 	const detail = jobPanelDetail(job);
@@ -542,21 +530,16 @@ export function projectJobToBackgroundTask(job: JobChangedSnapshot): void {
 			if (existing && isFinishedBackgroundTask(existing)) {
 				return;
 			}
-			// Import / Connector carry their subject in params / title; do not
+			// Imports carry their subject in params; do not
 			// bind their parent-dir paperPath into the re-resolve map.
 			rememberTaskSubject(
 				job.id,
 				subject,
-				job.kind === "import" || job.kind === "connectorSync"
-					? null
-					: job.paperPath,
+				job.kind === "import" ? null : job.paperPath,
 			);
 			const remembered = resolveTaskSubject(job.id);
 			const rowDetail = joinTaskDetail(remembered, status ?? detail);
-			const paperPath =
-				job.kind === "import" || job.kind === "connectorSync"
-					? null
-					: (job.paperPath ?? null);
+			const paperPath = job.kind === "import" ? null : (job.paperPath ?? null);
 			startBackgroundTask({
 				id: job.id,
 				kind: job.kind,
@@ -567,13 +550,18 @@ export function projectJobToBackgroundTask(job: JobChangedSnapshot): void {
 				running: job.state === "running",
 				progress,
 			});
-			wireJobCancellation(job.id);
 			updateBackgroundTask(
 				job.id,
 				{
 					title,
 					status: job.state === "running" ? "running" : "queued",
 					paperPath,
+					// A running native file picker cannot be stopped by the scheduler.
+					onCancel:
+						job.kind === "libraryIo" && job.state === "running"
+							? undefined
+							: () => requestJobCancel(job.id),
+					...(job.phase === "cancelling" ? { cancelPending: true } : {}),
 					// Byte progress (`job:progress`) owns the bar for
 					// download/import rows, so an absent job progress must not
 					// reset it to indeterminate.
@@ -591,17 +579,14 @@ export function projectJobToBackgroundTask(job: JobChangedSnapshot): void {
 				joinTaskDetail(resolveTaskSubject(job.id), status ?? detail),
 			);
 			clearTaskSubject(job.id);
-			releaseJobCancellation(job.id);
 			return;
 		case "failed":
 			failBackgroundTask(job.id, jobFailureMessage(job) || title);
 			clearTaskSubject(job.id);
-			releaseJobCancellation(job.id);
 			return;
 		case "cancelled":
-			cancelBackgroundTask(job.id);
+			confirmBackgroundTaskCancelled(job.id);
 			clearTaskSubject(job.id);
-			releaseJobCancellation(job.id);
 			return;
 	}
 }
@@ -609,24 +594,26 @@ export function projectJobToBackgroundTask(job: JobChangedSnapshot): void {
 export function requestJobCancel(jobId: string): void {
 	void callApiResult(() => commands.jobCancel(jobId), {
 		fallback: "job cancellation failed",
-	}).catch((error) =>
-		logger.warn("job cancellation failed", {
-			jobId,
-			error: errorText(error),
-		}),
-	);
-}
-
-function wireJobCancellation(jobId: string): void {
-	if (wiredJobCancels.has(jobId)) return;
-	wiredJobCancels.add(jobId);
-	registerBackgroundTaskCancelHandler(jobId, () => requestJobCancel(jobId));
-}
-
-function releaseJobCancellation(jobId: string): void {
-	if (!wiredJobCancels.has(jobId)) return;
-	wiredJobCancels.delete(jobId);
-	releaseBackgroundTaskCancelHandler(jobId);
+	})
+		.then(async (accepted) => {
+			// Recover a dropped acknowledgement or a terminal racing the click.
+			if (
+				!accepted ||
+				getBackgroundTasksSnapshot().tasks.some(
+					(t) => t.id === jobId && t.cancelPending,
+				)
+			) {
+				const job = await refreshJob(jobId);
+				if (job?.phase !== "cancelling")
+					updateBackgroundTask(jobId, { cancelPending: false });
+			}
+		})
+		.catch(async (error) => {
+			const job = await refreshJob(jobId).catch(() => undefined);
+			if (job?.phase !== "cancelling")
+				updateBackgroundTask(jobId, { cancelPending: false });
+			notifyError(errorText(error));
+		});
 }
 
 let progressSubscription: (() => void) | null = null;
@@ -656,7 +643,7 @@ export function stopJobProgressListener(): void {
 function handleJobProgress(payload: JobProgressEvent): void {
 	const id = payload.taskId;
 	const task = getBackgroundTasksSnapshot().tasks.find((t) => t.id === id);
-	if (!task) return;
+	if (!task || isFinishedBackgroundTask(task)) return;
 	const subject = resolveTaskSubject(id);
 	const { downloadedBytes, totalBytes, currentCount, totalCount } = payload;
 	if (payload.phase === "parse") {

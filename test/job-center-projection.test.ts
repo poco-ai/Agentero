@@ -166,26 +166,6 @@ function importJob(
 	};
 }
 
-function connectorJob(
-	overrides: Partial<JobChangedSnapshot> = {},
-): JobChangedSnapshot {
-	return {
-		id: "job-connector-1",
-		kind: "connectorSync",
-		state: "running",
-		vaultPath: "/vault",
-		paperPath: "papers/a",
-		progress: null,
-		phase: null,
-		params: {
-			key: "session-1:papers/a",
-			title: "Attention Is All You Need",
-			detail: "Saving browser PDF",
-		},
-		...overrides,
-	};
-}
-
 function modelJob(
 	overrides: Partial<JobChangedSnapshot> = {},
 ): JobChangedSnapshot {
@@ -262,8 +242,8 @@ describe("job task projection", () => {
 			.getState()
 			.tasks.find((item) => item.id === "job-layout-1");
 		expect(task?.status).toBe("cancelled");
-		// The panel cancellation still reaches the Host JobCenter.
-		expect(mocks.commandSpy("jobCancel")).toHaveBeenCalledWith("job-layout-1");
+		// The incoming cancellation must not echo a cancel command.
+		expect(mocks.commandSpy("jobCancel")).not.toHaveBeenCalled();
 
 		// Stopping disposes the typed binding's pending-safe unlisten.
 		stopJobTaskProjection();
@@ -326,6 +306,7 @@ describe("job task projection", () => {
 		expect(contexts[0]?.signal.aborted).toBe(true);
 		expect(mocks.commandSpy("jobReport")).toHaveBeenCalledWith({
 			jobId: "job-exec-1",
+			instance: expect.any(String),
 			progress: null,
 			phase: null,
 			error: null,
@@ -373,6 +354,20 @@ describe("job task projection", () => {
 		await flush();
 		expect(executor).toHaveBeenCalledTimes(1);
 		expect(mocks.commandSpy("jobReport")).not.toHaveBeenCalled();
+		mocks
+			.commandSpy("jobRendererClaim")
+			.mockRejectedValueOnce(new Error("lost reply"))
+			.mockRejectedValueOnce(new Error("connection lost"));
+		mocks.emit("jobOffer", offer("job-claim-unknown", "papers/c"));
+		await flush();
+		expect(executor).toHaveBeenCalledTimes(1);
+		expect(mocks.commandSpy("jobReport")).toHaveBeenCalledWith(
+			expect.objectContaining({
+				jobId: "job-claim-unknown",
+				instance: expect.any(String),
+				state: "failed",
+			}),
+		);
 	});
 
 	it("projects an import job from its params and keeps the reported status text", () => {
@@ -484,45 +479,6 @@ describe("job task projection", () => {
 			}),
 		);
 		expect(task("job-import-many")?.detail).toBe("a.pdf +1");
-	});
-
-	it("projects a connector save as its own row and relays the terminal detail", () => {
-		projectJobToBackgroundTask(
-			connectorJob({ state: "queued", phase: "queued" }),
-		);
-		expect(task("job-connector-1")?.kind).toBe("connectorSync");
-		expect(task("job-connector-1")?.title).toBe("Attention Is All You Need");
-		expect(task("job-connector-1")?.detail).toBe("Saving browser PDF");
-		expect(task("job-connector-1")?.progress).toBeNull();
-
-		projectJobToBackgroundTask(connectorJob({ phase: "Browser PDF saved" }));
-		expect(task("job-connector-1")?.detail).toBe("Browser PDF saved");
-
-		projectJobToBackgroundTask(
-			connectorJob({ state: "succeeded", phase: "Browser PDF saved" }),
-		);
-		expect(task("job-connector-1")?.status).toBe("completed");
-		expect(task("job-connector-1")?.detail).toBe("Browser PDF saved");
-	});
-
-	it("falls back to the generic connector title and surfaces save failures", () => {
-		projectJobToBackgroundTask(
-			connectorJob({ id: "job-connector-2", params: { key: "s:papers/b" } }),
-		);
-		expect(task("job-connector-2")?.title).toBe("Saving Connector attachment");
-
-		projectJobToBackgroundTask(
-			connectorJob({ id: "job-connector-3", phase: "Saving browser PDF" }),
-		);
-		projectJobToBackgroundTask(
-			connectorJob({
-				id: "job-connector-3",
-				state: "failed",
-				error: "Browser PDF save failed",
-			}),
-		);
-		expect(task("job-connector-3")?.status).toBe("failed");
-		expect(task("job-connector-3")?.error).toBe("Browser PDF save failed");
 	});
 
 	it("projects the model download as the legacy layout-model row", () => {

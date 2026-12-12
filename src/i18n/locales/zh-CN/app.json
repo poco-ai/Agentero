@@ -471,6 +471,7 @@
 		"title": "后台任务",
 		"clearFinished": "清除已完成",
 		"cancel": "取消",
+		"cancelling": "正在取消…",
 		"cancelled": "已取消",
 		"failed": "任务失败",
 		"empty": "暂无任务",

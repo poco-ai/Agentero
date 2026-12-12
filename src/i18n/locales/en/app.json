@@ -477,6 +477,7 @@
 		"title": "Background Tasks",
 		"clearFinished": "Clear finished",
 		"cancel": "Cancel",
+		"cancelling": "Cancelling…",
 		"cancelled": "Cancelled",
 		"failed": "Task failed",
 		"empty": "No tasks",

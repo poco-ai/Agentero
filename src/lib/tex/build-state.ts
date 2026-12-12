@@ -1,5 +1,5 @@
-import { listen } from "@tauri-apps/api/event";
 import { createStore } from "zustand/vanilla";
+import { events } from "@/lib/core/bindings";
 import { normalizePath } from "@/lib/core/path";
 import { isTauri } from "@/lib/core/tauri";
 import type {
@@ -161,10 +161,8 @@ export function ensureTexBuildEvents(): Promise<void> {
 	if (!listeners) {
 		listeners = (async () => {
 			const subscriptions = await Promise.allSettled([
-				listen<LatexCompileLog>("compile:log", ({ payload }) =>
-					receiveTexLog(payload),
-				),
-				listen<LatexCompileResult>("compile:finished", ({ payload }) =>
+				events.compileLog.listen(({ payload }) => receiveTexLog(payload)),
+				events.compileFinished.listen(({ payload }) =>
 					receiveTexResult(payload),
 				),
 			]);

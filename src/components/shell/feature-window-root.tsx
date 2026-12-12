@@ -21,6 +21,7 @@ import {
 	useVaultStore,
 } from "@/hooks/use-app-stores";
 import { useExternalFileDrop } from "@/hooks/use-external-file-drop";
+import { useInteractiveTasks } from "@/hooks/use-interactive-tasks";
 import { useNativeSelectAllGuard } from "@/hooks/use-native-select-all-guard";
 import {
 	useWindowVaultHold,
@@ -265,6 +266,7 @@ function FeatureAnnotations({
 }
 
 export function FeatureWindowRoot() {
+	useInteractiveTasks();
 	useSaveOnWindowClose();
 	useExternalFileDrop();
 

@@ -164,34 +164,10 @@ export const commands = {
 	 *  the frontend executor, so uploads / cloud calls happen once per job.
 	 */
 	jobRendererClaim: (args: JobRendererClaimArgs) => typedError<ApiResult<boolean>, string>(__TAURI_INVOKE("job_renderer_claim", { args })),
+	jobRendererRelease: (instance: string) => typedError<null, string>(__TAURI_INVOKE("job_renderer_release", { instance })),
 	jobDownloadAssetsEnqueue: (args: JobEnqueueArgs) => typedError<ApiResult<JobSnapshot>, string>(__TAURI_INVOKE("job_download_assets_enqueue", { args })),
-	/**
-	 *  Enqueue a renderer-orchestrated import (magic wand / local PDF / plaza /
-	 *  papers.cool). Only the vault is resolved — the paper folder does not exist
-	 *  yet — and the frontend executor drives the multi-command orchestration.
-	 */
-	jobImportEnqueue: (args: JobImportEnqueueArgs) => typedError<ApiResult<JobSnapshot>, string>(__TAURI_INVOKE("job_import_enqueue", { args })),
-	/**
-	 *  Enqueue a Zotero Connector attachment save. The Host writes the attachment
-	 *  and streams `connector:progress`; the renderer relays that stream into this
-	 *  job so the task panel row comes from the JobCenter projection.
-	 */
-	jobConnectorSyncEnqueue: (args: JobConnectorSyncEnqueueArgs) => typedError<ApiResult<JobSnapshot>, string>(__TAURI_INVOKE("job_connector_sync_enqueue", { args })),
-	/**
-	 *  Enqueue the reverse-citation scan ("papers citing my library"). The
-	 *  renderer executor drives `library_citing_scan` under the job id.
-	 */
-	jobCitingScanEnqueue: (args: JobVaultScopeEnqueueArgs) => typedError<ApiResult<JobSnapshot>, string>(__TAURI_INVOKE("job_citing_scan_enqueue", { args })),
-	/**
-	 *  Enqueue a bibliography import / export (`params.op`); dialog-driven, so the
-	 *  renderer executor owns the flow.
-	 */
-	jobLibraryIoEnqueue: (args: JobVaultScopeEnqueueArgs) => typedError<ApiResult<JobSnapshot>, string>(__TAURI_INVOKE("job_library_io_enqueue", { args })),
-	/**
-	 *  Enqueue a bulk metadata refresh; `params.papers` (`[{ path, query }]`)
-	 *  joins the dedupe fingerprint and drives the renderer executor's batch.
-	 */
-	jobMetadataRefreshEnqueue: (args: JobVaultScopeEnqueueArgs) => typedError<ApiResult<JobSnapshot>, string>(__TAURI_INVOKE("job_metadata_refresh_enqueue", { args })),
+	/**  Dialogs, drafts and completion callbacks belong to the originating WebView. */
+	jobWindowEnqueue: (args: JobWindowEnqueueArgs) => typedError<ApiResult<JobSnapshot>, string>(__TAURI_INVOKE("job_window_enqueue", { args })),
 	/**
 	 *  Enqueue the global layout-model download (XDG cache; no vault/paper
 	 *  target). Concurrent triggers dedupe into one active `ModelDownload` job
@@ -216,13 +192,8 @@ export const commands = {
 	 *  `vault:opened` handler; returns the adopted count.
 	 */
 	paperIngestReconcile: (args: PaperIngestReconcileArgs) => typedError<ApiResult<number>, string>(__TAURI_INVOKE("paper_ingest_reconcile", { args })),
-	/**
-	 *  Vault-relative paths of papers still missing local assets, per §8.4 CapsCache
-	 *  (replaces the frontend `collectPapersNeedingAssetDownload` tree walk). A
-	 *  paper needs a download when it has no PDF, or its body is unknown (no
-	 *  catalog `body_source`) and it has neither TeX nor `PAPER.md`.
-	 */
-	jobPapersNeedingAssets: (args: JobPapersNeedingAssetsArgs) => typedError<ApiResult<string[]>, string>(__TAURI_INVOKE("job_papers_needing_assets", { args })),
+	/**  Explicit whole-library repair. Imports use only the paths they committed. */
+	jobDownloadMissingAssets: (vaultPath: string) => typedError<ApiResult<number>, string>(__TAURI_INVOKE("job_download_missing_assets", { vaultPath })),
 	jobFocusPaper: (args: JobFocusPaperArgs) => typedError<ApiResult<JobSnapshot[]>, string>(__TAURI_INVOKE("job_focus_paper", { args })),
 	jobReorder: (args: JobReorderArgs) => typedError<ApiResult<boolean>, string>(__TAURI_INVOKE("job_reorder", { args })),
 	jobCancel: (jobId: string) => typedError<ApiResult<boolean>, string>(__TAURI_INVOKE("job_cancel", { jobId })),
@@ -2905,7 +2876,7 @@ export type BrowserAnnotationViewport = {
 	height: number | null,
 };
 
-export type BrowserCookieCommand = { kind: "pick"; title: string } | { kind: "import"; token: string; domains: string[] } | { kind: "discard"; token: string } | { kind: "list" } | { kind: "importStatus" } | { kind: "cancelImport" } | { kind: "clearDomain"; domain: string } | { kind: "clearSite" } | { kind: "clearAll" } | { kind: "reset" };
+export type BrowserCookieCommand = { kind: "pick"; title: string } | { kind: "import"; id: string; token: string; domains: string[] } | { kind: "discard"; token: string } | { kind: "list" } | { kind: "importStatus" } | { kind: "cancelImport"; id: string } | { kind: "clearDomain"; domain: string } | { kind: "clearSite" } | { kind: "clearAll" } | { kind: "reset" };
 
 export type BrowserCookieDomain = {
 	domain: string,
@@ -2925,12 +2896,14 @@ export type BrowserCookiePreview = {
 };
 
 export type BrowserCookieResult = { kind: "preview"; data: BrowserCookiePreview | null } | { kind: "sites"; data: BrowserCookieDomain[] } | { kind: "imported"; data: {
+	cancelled: boolean,
 	imported: number,
 	skipped: number,
 	failed: number,
 } } | { kind: "cleared"; data: {
 	removed: number,
 } } | { kind: "reset" } | { kind: "discarded" } | { kind: "importStatus"; data: {
+	id: string | null,
 	importing: boolean,
 	done: number,
 	total: number,
@@ -3827,10 +3800,12 @@ export type ContextRequest_Serialize = {
 export type ContextSurface = "quick_chat" | "sidebar";
 
 /**
- *  Mirror of the inline `json!({ "cancelled", "imported", "skipped", "failed" })`
+ *  Mirror of the inline `json!({ "id", "cancelled", "imported", "skipped", "failed", "error" })`
  *  terminal payload in `app::sidebar_browser::cookie_commands`.
  */
 export type CookieImportFinishedEvent = {
+	id: string,
+	error: string | null,
 	cancelled: boolean,
 	imported: number,
 	skipped: number,
@@ -3838,10 +3813,11 @@ export type CookieImportFinishedEvent = {
 };
 
 /**
- *  Mirror of the inline `json!({ "done", "total" })` import progress in
+ *  Mirror of the inline `json!({ "id", "done", "total" })` import progress in
  *  `app::sidebar_browser::cookie_commands`.
  */
 export type CookieImportProgressEvent = {
+	id: string,
 	done: number,
 	total: number,
 };
@@ -4695,20 +4671,6 @@ export type JobCompletedEvent_Deserialize = JobTerminalPayload_Deserialize;
 
 export type JobCompletedEvent_Serialize = JobTerminalPayload_Serialize;
 
-export type JobConnectorSyncEnqueueArgs = {
-	vaultPath: string,
-	/**
-	 *  Vault-relative paper folder the attachment lands in. Not validated
-	 *  against the catalog: the Connector commits the paper and starts the
-	 *  attachment save in the same request, so the row may not be visible yet.
-	 */
-	path?: string | null,
-	lane?: JobLane | null,
-	force?: boolean,
-	/**  `connector:progress` key + title; participates in the dedupe fingerprint. */
-	params?: Json | null,
-};
-
 /**
  *  Shared enqueue args for kinds that take no extra parameters
  *  (ParseRefs / LayoutAnalyze / DownloadAssets).
@@ -4731,20 +4693,7 @@ export type JobFocusPaperArgs = {
 	path: string,
 };
 
-export type JobImportEnqueueArgs = {
-	vaultPath: string,
-	/**
-	 *  Vault-relative destination folder (`parentDir`); imports have no paper
-	 *  dir yet, so this is not validated against the catalog.
-	 */
-	path?: string | null,
-	lane?: JobLane | null,
-	force?: boolean,
-	/**  Mode + source identifiers; participates in the dedupe fingerprint. */
-	params?: Json | null,
-};
-
-export type JobKind = "parseRefs" | "parseBody" | "layoutAnalyze" | "layoutTranslate" | "downloadAssets" | "pageCount" | "wikiReindex" | "recognizeMetadata" | "import" | "connectorSync" | "modelDownload" | "citingScan" | "libraryIo" | "metadataRefresh" | "latexCompile" | "jevSmartHighlights" | "citationCheck";
+export type JobKind = "parseRefs" | "parseBody" | "downloadAssets" | "recognizeMetadata" | "modelDownload" | "latexCompile" | "jevSmartHighlights" | "citationCheck" | "layoutAnalyze" | "layoutTranslate" | "import" | "citingScan" | "libraryIo" | "metadataRefresh";
 
 export type JobLane = "focus" | "normal" | "idle";
 
@@ -4792,6 +4741,8 @@ export type JobLayoutTranslateEnqueueArgs = {
 };
 
 export type JobListArgs = {
+	jobId?: string | null,
+	activeOnly?: boolean,
 	vaultPath?: string | null,
 	path?: string | null,
 };
@@ -4817,10 +4768,6 @@ export type JobPaperAssetsStatusArgs = {
 	path: string,
 };
 
-export type JobPapersNeedingAssetsArgs = {
-	vaultPath: string,
-};
-
 export type JobParseBodyEnqueueArgs = {
 	vaultPath: string,
 	path: string,
@@ -4841,6 +4788,7 @@ export type JobReconcilePaperArgs = {
 };
 
 export type JobRendererClaimArgs = {
+	instance: string,
 	jobId: string,
 };
 
@@ -4849,6 +4797,7 @@ export type JobReorderArgs = {
 };
 
 export type JobReportArgs = {
+	instance: string,
 	jobId: string,
 	progress?: number | null,
 	phase?: string | null,
@@ -4931,14 +4880,12 @@ export type JobTerminalPayload_Serialize = {
 	error?: string | null,
 };
 
-/**
- *  Shared args for the vault-scope renderer kinds (`CitingScan` / `LibraryIo`
- *  / `MetadataRefresh`): the target is the vault (or an operation on it), not
- *  a single paper, so `path` stays empty and `params` carries the payload that
- *  feeds the dedupe fingerprint.
- */
-export type JobVaultScopeEnqueueArgs = {
+export type JobWindowEnqueueArgs = {
+	kind: JobKind,
+	instance: string,
 	vaultPath: string,
+	/**  Only imports have a destination folder before the paper exists. */
+	path?: string | null,
 	lane?: JobLane | null,
 	force?: boolean,
 	params?: Json | null,

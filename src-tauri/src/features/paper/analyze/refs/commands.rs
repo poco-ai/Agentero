@@ -4,7 +4,8 @@
 use crate::app::command_util::{try_vault, try_vault_ok};
 use crate::core::error::{map_err, ApiResult, AppError};
 use crate::core::log_util::{trunc, OpTimer};
-use serde::{Deserialize, Serialize};
+use agentero_core::features::paper::import::download::AssetDownloadProgress;
+use serde::Deserialize;
 
 #[derive(Debug, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
@@ -154,23 +155,6 @@ pub async fn paper_citation_check_list(
     .await
 }
 
-/// Progress payload for the projected job row (`job:progress`). Field names
-/// must stay in sync with `JobProgressEvent` in `app/events_contract.rs`.
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-struct CitingScanProgress {
-    task_id: String,
-    phase: String,
-    downloaded_bytes: u64,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    total_bytes: Option<u64>,
-    progress: Option<u8>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    current_count: Option<usize>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    total_count: Option<usize>,
-}
-
 /// Scan the whole library for new papers that cite it but are not imported yet.
 #[tauri::command]
 #[specta::specta]
@@ -197,13 +181,13 @@ pub async fn library_citing_scan(
     opts.force = args.force;
 
     let task_id = args.task_id.unwrap_or_default();
+    let progress_id = task_id.clone();
 
-    let cancel_id = task_id.clone();
-    let cancelled =
-        move || !cancel_id.is_empty() && crate::features::jobs::is_task_cancelled(&cancel_id);
+    // Keep the token alive even if the renderer proxy settles during HTTP.
+    let token = crate::features::jobs::task_cancel_token(&task_id);
+    let cancelled = move || !task_id.is_empty() && token.as_ref().is_none_or(|t| t.is_cancelled());
 
     let progress_app = app.clone();
-    let progress_id = task_id.clone();
     let progress =
         move |phase: &str, done: Option<usize>, total: Option<usize>, pct: Option<u8>| {
             // Phases without counts would fall into the panel's byte-formatting
@@ -216,7 +200,7 @@ pub async fn library_citing_scan(
             }
             crate::features::jobs::emit_job_progress(
                 &progress_app,
-                &CitingScanProgress {
+                &AssetDownloadProgress {
                     task_id: progress_id.clone(),
                     phase: phase.to_string(),
                     downloaded_bytes: 0,

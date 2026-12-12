@@ -241,6 +241,7 @@ describe("library task executors", () => {
 		const reports = reportCalls("job-citing-2");
 		expect(reports.at(-1)).toEqual({
 			jobId: "job-citing-2",
+			instance: expect.any(String),
 			progress: null,
 			phase: null,
 			error: null,
@@ -282,6 +283,7 @@ describe("library task executors", () => {
 		);
 		expect(reportCalls("job-lib-import").at(-1)).toEqual({
 			jobId: "job-lib-import",
+			instance: expect.any(String),
 			progress: 100,
 			phase: null,
 			error: null,
@@ -370,6 +372,7 @@ describe("library task executors", () => {
 		expect(reports[0]?.progress).toBe(0);
 		expect(reports.at(-1)).toEqual({
 			jobId: "job-citations-1",
+			instance: expect.any(String),
 			progress: 100,
 			phase: null,
 			error: null,

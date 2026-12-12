@@ -11,7 +11,7 @@ use super::{
     },
     CompileProgress, LatexCompileParams, ERROR_TAIL_LINES,
 };
-use crate::features::jobs::{emit_job_changed, JobCenter, RunOutcome, StartedJob};
+use crate::features::jobs::{JobCenter, RunOutcome, StartedJob};
 use std::{
     collections::BTreeMap,
     io::Write,
@@ -363,12 +363,7 @@ async fn note_compile_line(
     if let Some((value, phase)) = line_milestone(line)
         .and_then(|(value, phase)| progress.advance((index as f32 + value) / total as f32, phase))
     {
-        if let Some(snapshot) = center
-            .job_report(job_id, Some(value), Some(phase), None, None)
-            .await
-        {
-            emit_job_changed(app, snapshot);
-        }
+        center.report_progress(app, job_id, value, phase).await;
     }
 }
 

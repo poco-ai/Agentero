@@ -95,6 +95,10 @@ pub struct JobFocusPaperArgs {
 #[serde(rename_all = "camelCase")]
 pub struct JobListArgs {
     #[serde(default)]
+    pub job_id: Option<String>,
+    #[serde(default)]
+    pub active_only: bool,
+    #[serde(default)]
     pub vault_path: Option<String>,
     #[serde(default)]
     pub path: Option<String>,
@@ -109,6 +113,7 @@ pub struct JobReorderArgs {
 #[derive(Debug, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct JobReportArgs {
+    pub instance: String,
     pub job_id: String,
     #[serde(default)]
     pub progress: Option<f32>,
@@ -442,45 +447,86 @@ pub async fn job_backfill_enqueue(
     Ok(ApiResult::ok(enqueued))
 }
 
-#[derive(Debug, Deserialize, specta::Type)]
-#[serde(rename_all = "camelCase")]
-pub struct JobPapersNeedingAssetsArgs {
-    pub vault_path: String,
-}
-
-/// Vault-relative paths of papers still missing local assets, per §8.4 CapsCache
-/// (replaces the frontend `collectPapersNeedingAssetDownload` tree walk). A
-/// paper needs a download when it has no PDF, or its body is unknown (no
-/// catalog `body_source`) and it has neither TeX nor `PAPER.md`.
+/// Explicit whole-library repair. Imports use only the paths they committed.
 #[tauri::command]
 #[specta::specta]
-pub async fn job_papers_needing_assets(
-    caps: State<'_, crate::features::paper::catalog::CapsCache>,
-    args: JobPapersNeedingAssetsArgs,
-) -> Result<ApiResult<Vec<String>>, String> {
-    let vault = try_vault_ok!(&args.vault_path);
-    let caps_handle = (*caps).clone();
-    let scan_vault = vault.clone();
-    let needing = tauri::async_runtime::spawn_blocking(move || {
-        let Ok(papers) = crate::features::paper::catalog::papers::list_all(&scan_vault) else {
-            return Vec::new();
+pub async fn job_download_missing_assets(
+    app: tauri::AppHandle,
+    vault_path: String,
+) -> Result<ApiResult<usize>, String> {
+    let vault = try_vault_ok!(&vault_path);
+    Ok(
+        match enqueue_missing_assets(&app, &vault, None, JobLane::Idle).await {
+            Ok(count) => ApiResult::ok(count),
+            Err(error) => map_err(error),
+        },
+    )
+}
+
+pub(crate) async fn enqueue_missing_assets(
+    app: &tauri::AppHandle,
+    vault: &Path,
+    paths: Option<Vec<String>>,
+    lane: JobLane,
+) -> Result<usize, AppError> {
+    use crate::features::paper::catalog::{papers, CapsCache};
+    let center = app.state::<JobCenter>();
+    let holders = app.state::<crate::app::vault_session::VaultHolders>();
+    let key = crate::core::fs::canonicalize_best_effort(vault)
+        .to_string_lossy()
+        .into_owned();
+    let caps = app.state::<CapsCache>().inner().clone();
+    let root = vault.to_owned();
+    let pending = tauri::async_runtime::spawn_blocking(move || -> Result<_, AppError> {
+        let records = match paths {
+            None => papers::list_all(&root)?,
+            Some(paths) => {
+                let mut seen = std::collections::HashSet::new();
+                let mut records = Vec::new();
+                for path in paths {
+                    let rel =
+                        crate::core::fs::sanitize_vault_rel(&path).map_err(AppError::message)?;
+                    if seen.insert(rel.clone()) {
+                        if let Some(record) = papers::get_by_path(&root, &rel)? {
+                            records.push(record);
+                        }
+                    }
+                }
+                records
+            }
         };
-        papers
-            .into_iter()
-            .filter(|paper| {
-                let caps = caps_handle.caps_for(&scan_vault, &paper.path);
-                caps.needs_asset_download(paper.body_source.as_deref())
-                    || agentero_core::features::paper::source::needs_source(
-                        &scan_vault.join(&paper.path),
-                        agentero_core::features::paper::source::arxiv_request(paper).as_deref(),
-                    )
-            })
-            .map(|paper| paper.path)
-            .collect::<Vec<_>>()
+        let mut pending = Vec::new();
+        for paper in records {
+            let Ok((dir, rel)) = crate::core::fs::resolve_paper_dir(&root, &paper.path) else {
+                continue;
+            };
+            if caps
+                .caps_for(&root, &rel)
+                .needs_asset_download(paper.body_source.as_deref())
+                || agentero_core::features::paper::source::needs_source(
+                    &dir,
+                    agentero_core::features::paper::source::arxiv_request(&paper).as_deref(),
+                )
+            {
+                pending.push(rel);
+            }
+        }
+        Ok(pending)
     })
     .await
-    .unwrap_or_default();
-    Ok(ApiResult::ok(needing))
+    .map_err(|error| AppError::message(error.to_string()))??;
+    let mut count = 0;
+    for path in pending {
+        if !holders.is_held(&key) {
+            break;
+        }
+        let snapshot = center
+            .enqueue_download_assets(vault, path, lane, false)
+            .await;
+        start_or_hold(app, &center, snapshot).await;
+        count += 1;
+    }
+    Ok(count)
 }
 
 /// Request a document translation through the same queue used by imports.
@@ -797,6 +843,7 @@ mod layout_translate_tests {
 #[derive(Debug, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct JobRendererClaimArgs {
+    pub instance: String,
     pub job_id: String,
 }
 
@@ -811,8 +858,29 @@ pub async fn job_renderer_claim(
     args: JobRendererClaimArgs,
 ) -> Result<ApiResult<bool>, String> {
     Ok(ApiResult::ok(
-        center.claim_renderer(&args.job_id, window.label()).await,
+        center
+            .claim_renderer(
+                &args.job_id,
+                super::RendererId {
+                    label: window.label().to_owned(),
+                    instance: args.instance,
+                },
+            )
+            .await,
     ))
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn job_renderer_release(
+    window: tauri::WebviewWindow,
+    center: State<'_, JobCenter>,
+    instance: String,
+) -> Result<(), String> {
+    center
+        .release_renderer(window.app_handle(), window.label(), Some(&instance))
+        .await;
+    Ok(())
 }
 
 #[tauri::command]
@@ -967,160 +1035,73 @@ pub async fn job_jev_smart_highlights_enqueue(
 
 #[derive(Debug, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
-pub struct JobImportEnqueueArgs {
+pub struct JobWindowEnqueueArgs {
+    pub kind: JobKind,
+    pub instance: String,
     pub vault_path: String,
-    /// Vault-relative destination folder (`parentDir`); imports have no paper
-    /// dir yet, so this is not validated against the catalog.
+    /// Only imports have a destination folder before the paper exists.
     #[serde(default)]
     pub path: Option<String>,
     #[serde(default)]
     pub lane: Option<JobLane>,
     #[serde(default)]
     pub force: bool,
-    /// Mode + source identifiers; participates in the dedupe fingerprint.
     #[specta(type = Option<crate::core::json::Json>)]
     #[serde(default)]
     pub params: Option<serde_json::Value>,
 }
 
-/// Enqueue a renderer-orchestrated import (magic wand / local PDF / plaza /
-/// papers.cool). Only the vault is resolved — the paper folder does not exist
-/// yet — and the frontend executor drives the multi-command orchestration.
+/// Dialogs, drafts and completion callbacks belong to the originating WebView.
 #[tauri::command]
 #[specta::specta]
-pub async fn job_import_enqueue(
-    app: tauri::AppHandle,
+pub async fn job_window_enqueue(
+    window: tauri::WebviewWindow,
     center: State<'_, JobCenter>,
-    args: JobImportEnqueueArgs,
+    args: JobWindowEnqueueArgs,
 ) -> Result<ApiResult<JobSnapshot>, String> {
-    let vault = try_vault_ok!(&args.vault_path);
-    Ok(start_enqueued(
-        &app,
-        &center,
-        center.enqueue_import(
-            &vault,
-            args.path.unwrap_or_default(),
+    let path = match args.kind {
+        JobKind::Import => args.path.unwrap_or_default(),
+        JobKind::CitingScan | JobKind::LibraryIo | JobKind::MetadataRefresh
+            if args.path.is_none() =>
+        {
+            String::new()
+        }
+        _ => return Ok(map_err(AppError::message("invalid window job or scope"))),
+    };
+    let vault = if args.kind == JobKind::Import
+        && crate::core::remote::parse_remote_handle(&args.vault_path).is_some()
+    {
+        // The import command resolves the remote session, never a local directory.
+        PathBuf::from(args.vault_path.trim())
+    } else {
+        try_vault_ok!(&args.vault_path)
+    };
+    let owner = super::RendererId {
+        label: window.label().into(),
+        instance: args.instance,
+    };
+    let snapshot = center
+        .enqueue_window_job(
+            owner.clone(),
+            args.kind,
+            vault,
+            path,
             parse_lane(args.lane),
             args.force,
             args.params,
-        ),
-    )
-    .await)
-}
-
-#[derive(Debug, Deserialize, specta::Type)]
-#[serde(rename_all = "camelCase")]
-pub struct JobConnectorSyncEnqueueArgs {
-    pub vault_path: String,
-    /// Vault-relative paper folder the attachment lands in. Not validated
-    /// against the catalog: the Connector commits the paper and starts the
-    /// attachment save in the same request, so the row may not be visible yet.
-    #[serde(default)]
-    pub path: Option<String>,
-    #[serde(default)]
-    pub lane: Option<JobLane>,
-    #[serde(default)]
-    pub force: bool,
-    /// `connector:progress` key + title; participates in the dedupe fingerprint.
-    #[specta(type = Option<crate::core::json::Json>)]
-    #[serde(default)]
-    pub params: Option<serde_json::Value>,
-}
-
-/// Enqueue a Zotero Connector attachment save. The Host writes the attachment
-/// and streams `connector:progress`; the renderer relays that stream into this
-/// job so the task panel row comes from the JobCenter projection.
-#[tauri::command]
-#[specta::specta]
-pub async fn job_connector_sync_enqueue(
-    app: tauri::AppHandle,
-    center: State<'_, JobCenter>,
-    args: JobConnectorSyncEnqueueArgs,
-) -> Result<ApiResult<JobSnapshot>, String> {
-    let vault = try_vault_ok!(&args.vault_path);
-    Ok(start_enqueued(
-        &app,
-        &center,
-        center.enqueue_connector_sync(
-            &vault,
-            args.path.unwrap_or_default(),
-            parse_lane(args.lane),
-            args.force,
-            args.params,
-        ),
-    )
-    .await)
-}
-
-/// Shared args for the vault-scope renderer kinds (`CitingScan` / `LibraryIo`
-/// / `MetadataRefresh`): the target is the vault (or an operation on it), not
-/// a single paper, so `path` stays empty and `params` carries the payload that
-/// feeds the dedupe fingerprint.
-#[derive(Debug, Deserialize, specta::Type)]
-#[serde(rename_all = "camelCase")]
-pub struct JobVaultScopeEnqueueArgs {
-    pub vault_path: String,
-    #[serde(default)]
-    pub lane: Option<JobLane>,
-    #[serde(default)]
-    pub force: bool,
-    #[specta(type = Option<crate::core::json::Json>)]
-    #[serde(default)]
-    pub params: Option<serde_json::Value>,
-}
-
-/// Enqueue the reverse-citation scan ("papers citing my library"). The
-/// renderer executor drives `library_citing_scan` under the job id.
-#[tauri::command]
-#[specta::specta]
-pub async fn job_citing_scan_enqueue(
-    app: tauri::AppHandle,
-    center: State<'_, JobCenter>,
-    args: JobVaultScopeEnqueueArgs,
-) -> Result<ApiResult<JobSnapshot>, String> {
-    let vault = try_vault_ok!(&args.vault_path);
-    Ok(start_enqueued(
-        &app,
-        &center,
-        center.enqueue_citing_scan(&vault, parse_lane(args.lane), args.force, args.params),
-    )
-    .await)
-}
-
-/// Enqueue a bibliography import / export (`params.op`); dialog-driven, so the
-/// renderer executor owns the flow.
-#[tauri::command]
-#[specta::specta]
-pub async fn job_library_io_enqueue(
-    app: tauri::AppHandle,
-    center: State<'_, JobCenter>,
-    args: JobVaultScopeEnqueueArgs,
-) -> Result<ApiResult<JobSnapshot>, String> {
-    let vault = try_vault_ok!(&args.vault_path);
-    Ok(start_enqueued(
-        &app,
-        &center,
-        center.enqueue_library_io(&vault, parse_lane(args.lane), args.force, args.params),
-    )
-    .await)
-}
-
-/// Enqueue a bulk metadata refresh; `params.papers` (`[{ path, query }]`)
-/// joins the dedupe fingerprint and drives the renderer executor's batch.
-#[tauri::command]
-#[specta::specta]
-pub async fn job_metadata_refresh_enqueue(
-    app: tauri::AppHandle,
-    center: State<'_, JobCenter>,
-    args: JobVaultScopeEnqueueArgs,
-) -> Result<ApiResult<JobSnapshot>, String> {
-    let vault = try_vault_ok!(&args.vault_path);
-    Ok(start_enqueued(
-        &app,
-        &center,
-        center.enqueue_metadata_refresh(&vault, parse_lane(args.lane), args.force, args.params),
-    )
-    .await)
+        )
+        .await;
+    // Dedupe can find another window's job. Never wait on a result held in its WebView.
+    let id = super::JobId(snapshot.id.clone());
+    if center.inner.lock().await.renderer_owners.get(&id) != Some(&owner) {
+        return Ok(map_err(AppError::domain(
+            "job_owner",
+            "This operation is already running in another window",
+        )));
+    }
+    Ok(ApiResult::ok(
+        start_or_hold(window.app_handle(), &center, snapshot).await,
+    ))
 }
 
 #[derive(Debug, Deserialize, specta::Type)]
@@ -1226,38 +1207,26 @@ pub async fn job_cancel(
     center: State<'_, JobCenter>,
     job_id: String,
 ) -> Result<ApiResult<bool>, String> {
-    let cancelled = center.cancel(&job_id).await;
-    if cancelled {
-        if let Some(snapshot) = center.snapshot(&job_id).await {
-            emit_job_changed(&app, snapshot);
-        }
-        // Don't wait for the cancelled runner's wait_for_terminal loop: a
-        // freed slot should start the next queued job of that kind now.
+    let Some(snapshot) = center.request_cancel(&job_id).await else {
+        return Ok(ApiResult::ok(false));
+    };
+    let settled = snapshot.state == JobState::Cancelled;
+    emit_job_changed(&app, snapshot);
+    if settled {
         center.drain_and_spawn(&app).await;
     }
-    Ok(ApiResult::ok(cancelled))
+    Ok(ApiResult::ok(true))
 }
 
 #[tauri::command]
 #[specta::specta]
 pub async fn job_report(
+    window: tauri::WebviewWindow,
     app: tauri::AppHandle,
     center: State<'_, JobCenter>,
     args: JobReportArgs,
 ) -> Result<ApiResult<JobSnapshot>, String> {
-    if let Some(params) = args.params {
-        center.merge_running_job_params(&args.job_id, params).await;
-    }
-    match center
-        .job_report(
-            &args.job_id,
-            args.progress,
-            args.phase,
-            args.error,
-            args.state,
-        )
-        .await
-    {
+    match center.report_renderer(window.label(), args).await {
         Some(snapshot) => {
             emit_job_changed(&app, snapshot.clone());
             if matches!(
@@ -1269,7 +1238,7 @@ pub async fn job_report(
             Ok(ApiResult::ok(snapshot))
         }
         None => Ok(map_err(crate::core::error::AppError::message(
-            "job not found or not running",
+            "job not running or owned by another renderer",
         ))),
     }
 }
@@ -1280,6 +1249,11 @@ pub async fn job_list(
     center: State<'_, JobCenter>,
     args: JobListArgs,
 ) -> Result<ApiResult<Vec<JobSnapshot>>, String> {
+    if let Some(id) = args.job_id {
+        return Ok(ApiResult::ok(
+            center.snapshot(&id).await.into_iter().collect(),
+        ));
+    }
     let vault = args
         .vault_path
         .as_deref()
@@ -1287,7 +1261,9 @@ pub async fn job_list(
         .filter(|path| !path.is_empty())
         .map(PathBuf::from);
     Ok(ApiResult::ok(
-        center.list(vault.as_deref(), args.path.as_deref()).await,
+        center
+            .list_filtered(vault.as_deref(), args.path.as_deref(), args.active_only)
+            .await,
     ))
 }
 

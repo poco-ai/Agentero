@@ -267,6 +267,7 @@ pub fn run() {
             crate::features::compile::register_job_runners(&center);
             #[cfg(not(any(target_os = "ios", target_os = "android")))]
             crate::features::jev::register_job_runners(&center);
+            center.validate_runners();
             let handle = app.handle().clone();
             center.set_layout_backend_source(move || {
                 handle.state::<AppSettingsStore>().layout_backend()
@@ -627,6 +628,13 @@ pub fn run() {
         builder = builder.on_window_event(|window, event| {
             if matches!(event, tauri::WindowEvent::Destroyed) {
                 sidebar_browser::close_window(window.label());
+                let app = window.app_handle().clone();
+                let label = window.label().to_owned();
+                tauri::async_runtime::spawn(async move {
+                    app.state::<crate::features::jobs::JobCenter>()
+                        .release_renderer(&app, &label, None)
+                        .await;
+                });
                 #[cfg(not(any(target_os = "android", target_os = "ios")))]
                 crate::features::terminal_session::close_window_sessions(window.label());
                 #[cfg(target_os = "macos")]
