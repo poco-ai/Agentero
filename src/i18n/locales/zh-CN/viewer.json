@@ -81,6 +81,12 @@
 			"retryPage": "重试本页翻译",
 			"exportDualPdf": "导出双语 PDF",
 			"exportPdf": "导出译文 PDF",
+			"retryReflow": "重试排版",
+			"fontFailure": {
+				"download": "排版字体下载失败，已翻译的文本已保留。",
+				"integrity": "排版字体校验失败，可重试排版以重新下载。",
+				"cache": "无法读写排版字体缓存，请检查磁盘空间和权限。"
+			},
 			"reflowFailed": "译文页面生成失败",
 			"invalidTokens": "译文改动了受保护的公式或链接，已保留原文。",
 			"openSettings": "打开翻译设置",
