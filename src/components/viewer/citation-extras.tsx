@@ -93,7 +93,7 @@ export function useCitationExtras({
 		void fetchCitationCheckSidecar(vaultPath, paperPath).then((sidecar) => {
 			if (cancelled) return;
 			setCheckEntry(
-				sidecar?.entries.find((e) => e.citationId === citation.id) ?? null,
+				sidecar?.entries?.find((e) => e.citationId === citation.id) ?? null,
 			);
 		});
 		return () => {
@@ -153,7 +153,7 @@ export function CitationCheckChip({ entry }: { entry: CitationCheckEntry }) {
 		return (
 			<span
 				className="flex items-center gap-1 text-caption text-amber-500"
-				title={entry.issues.map((issue) => issue.message).join("\n")}
+				title={(entry.issues ?? []).map((issue) => issue.message).join("\n")}
 			>
 				<TriangleAlert className="size-3.5" aria-hidden />
 				{t("references.checkFlag.minor")}
@@ -164,7 +164,7 @@ export function CitationCheckChip({ entry }: { entry: CitationCheckEntry }) {
 		return (
 			<span
 				className="flex items-center gap-1 text-caption text-destructive"
-				title={entry.issues.map((issue) => issue.message).join("\n")}
+				title={(entry.issues ?? []).map((issue) => issue.message).join("\n")}
 			>
 				<OctagonAlert className="size-3.5" aria-hidden />
 				{entry.status === "major"

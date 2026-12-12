@@ -250,9 +250,9 @@ function CitationPreviewRow({
 			>
 				{expanded ? (
 					<div className="space-y-2 pt-2 text-caption leading-relaxed text-muted-foreground">
-						{extras.checkEntry?.issues.length ? (
+						{(extras.checkEntry?.issues?.length ?? 0) > 0 ? (
 							<ul className="space-y-0.5">
-								{extras.checkEntry.issues.slice(0, 3).map((issue) => (
+								{(extras.checkEntry?.issues ?? []).slice(0, 3).map((issue) => (
 									<li
 										key={`${issue.field}-${issue.message}`}
 										className={cn(

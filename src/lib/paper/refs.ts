@@ -47,10 +47,12 @@ export type CiteSidecar = {
 export type CitationCheckEntry = {
 	citationId: string;
 	status: "verified" | "minor" | "major" | "error";
-	issues: { field: string; message: string }[];
-	matched: {
+	/** Omitted on the wire when empty. */
+	issues?: { field: string; message: string }[];
+	/** Omitted on the wire when `None`. */
+	matched?: {
 		title: string;
-		authors: string[];
+		authors?: string[];
 		year?: number;
 		venue?: string;
 		doi?: string;
@@ -69,7 +71,8 @@ export type CitationCheckSidecar = {
 		major: number;
 		failed: number;
 	};
-	entries: CitationCheckEntry[];
+	/** Omitted on the wire when empty. */
+	entries?: CitationCheckEntry[];
 };
 
 /** Read the persisted citation-check sidecar; `null` when not run yet. */
