@@ -1,4 +1,11 @@
-import { BookOpen, Check, ChevronDown, FileText, History } from "lucide-react";
+import {
+	BookOpen,
+	Check,
+	ChevronDown,
+	FileText,
+	History,
+	SquarePen,
+} from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type { MobileReaderMode } from "@/components/mobile/types";
 import { Button } from "@/components/ui/button";
@@ -48,50 +55,49 @@ export function MobileReaderModeToggle({
 export function MobileAgentToolbar({
 	agents,
 	loading,
+	disabled,
 	selectedAgentId,
 	onSelectAgent,
 	onOpenHistory,
+	onNewChat,
 }: {
 	agents: AgentDescriptor[];
 	loading: boolean;
+	disabled: boolean;
 	selectedAgentId: string | null;
 	onSelectAgent: (agentId: string) => void;
 	onOpenHistory: () => void;
+	onNewChat: () => void;
 }) {
 	const { t } = useTranslation("mobile");
 	const selectedAgent = agents.find((agent) => agent.id === selectedAgentId);
 	return (
-		<div className="flex min-w-0 items-center gap-1">
+		<div className="flex items-center">
 			<DropdownMenu>
 				<DropdownMenuTrigger asChild disabled={loading || agents.length === 0}>
 					<Button
 						type="button"
-						variant="outline"
-						size="sm"
-						className="h-9 min-w-0 max-w-[min(48vw,12rem)] justify-between gap-1.5 rounded-lg px-2.5"
+						variant="ghost"
+						className="h-11 min-w-11 max-w-[min(24vw,12rem)] gap-1 px-1.5"
 						aria-label={t("agent.switchBackend")}
-						title={t("agent.switchBackend")}
+						title={selectedAgent?.name}
 					>
 						<span className="truncate">
 							{selectedAgent?.name ?? t("agent.defaultBackend")}
 						</span>
-						<ChevronDown className="size-4 shrink-0 text-muted-foreground" />
+						<ChevronDown className="size-4 text-muted-foreground" />
 					</Button>
 				</DropdownMenuTrigger>
 				<DropdownMenuContent align="end" className="w-56">
 					{agents.map((agent) => (
 						<DropdownMenuItem
 							key={agent.id}
+							className="min-h-11 gap-2"
 							disabled={!agent.available}
-							onSelect={() => {
-								if (agent.id !== selectedAgentId) onSelectAgent(agent.id);
-							}}
-							className="gap-2"
+							onSelect={() => onSelectAgent(agent.id)}
 						>
 							<span className="min-w-0 flex-1 truncate">{agent.name}</span>
-							{agent.id === selectedAgentId ? (
-								<Check className="size-4 shrink-0" />
-							) : null}
+							{agent.id === selectedAgentId && <Check className="size-4" />}
 						</DropdownMenuItem>
 					))}
 				</DropdownMenuContent>
@@ -99,11 +105,24 @@ export function MobileAgentToolbar({
 			<Button
 				type="button"
 				variant="ghost"
-				size="icon-sm"
+				size="icon"
+				className="size-11"
+				disabled={disabled}
 				aria-label={t("agent.history")}
 				onClick={onOpenHistory}
 			>
-				<History className="size-4" />
+				<History className="size-5" />
+			</Button>
+			<Button
+				type="button"
+				variant="ghost"
+				size="icon"
+				className="size-11"
+				disabled={disabled}
+				aria-label={t("agentExtra.newChat")}
+				onClick={onNewChat}
+			>
+				<SquarePen className="size-5" />
 			</Button>
 		</div>
 	);

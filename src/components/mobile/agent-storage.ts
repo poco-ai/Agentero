@@ -23,10 +23,16 @@ export function agentStorage(scope: string) {
 	};
 }
 
-export function clearMobileAgentStorage(scope: string) {
+export function clearMobileAgentStorage(scope: string, preserveDrafts = false) {
+	const namespace = prefix(scope);
 	try {
-		for (const key of Object.keys(localStorage))
-			if (key.startsWith(prefix(scope))) localStorage.removeItem(key);
+		for (const key of Object.keys(localStorage)) {
+			if (!key.startsWith(namespace)) continue;
+			const name = key.slice(namespace.length);
+			if (preserveDrafts && (name === "draft" || name.startsWith("draft:")))
+				continue;
+			localStorage.removeItem(key);
+		}
 	} catch {
 		/* Storage unavailable. */
 	}

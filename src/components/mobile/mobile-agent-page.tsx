@@ -1,14 +1,12 @@
-import type { TFunction } from "i18next";
-import { Copy, LoaderCircle, Plus, Square, Trash2 } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
-import { useTranslation } from "react-i18next";
-import { toast } from "sonner";
+import { Check, Copy, LoaderCircle } from "lucide-react";
 import {
-	PromptInput,
-	PromptInputBody,
-	PromptInputSubmit,
-	PromptInputTextarea,
-} from "@/components/agent/composer/prompt-input";
+	type Ref,
+	useCallback,
+	useEffect,
+	useImperativeHandle,
+	useState,
+} from "react";
+import { useTranslation } from "react-i18next";
 import {
 	Conversation,
 	ConversationContent,
@@ -20,77 +18,73 @@ import {
 	MessageContent,
 	MessageResponse,
 } from "@/components/agent/message";
-import { useMobileAgentChat } from "@/components/mobile/hooks/use-mobile-agent-chat";
-import type {
-	AcpDeleteSessionResult,
-	AcpListSessionsResult,
-	AgentLine,
-	AgentStatusEvent,
-	AgentTurnPhase,
-} from "@/components/mobile/types";
 import { Button } from "@/components/ui/button";
-import {
-	Dialog,
-	DialogContent,
-	DialogHeader,
-	DialogTitle,
-} from "@/components/ui/dialog";
 import {
 	MessageScrollerContent,
 	MessageScrollerItem,
 } from "@/components/ui/message-scroller";
-import { Shimmer } from "@/components/ui/shimmer";
-import { displayHistoryTitle } from "@/lib/agent/prompt-display";
-import { bridgeRpc } from "@/lib/bridge/client";
 import { errorText } from "@/lib/core/error";
 import { notifyError } from "@/lib/core/notify";
 import { cn } from "@/lib/core/utils";
-import { agentStorage } from "./agent-storage";
+import {
+	type AgentDraft,
+	emptyDraft,
+	isEmptyDraft,
+	mergeDraft,
+} from "./agent-draft";
+import {
+	type ChatLine,
+	useMobileAgentChat,
+} from "./hooks/use-mobile-agent-chat";
 import { AgentReview, RunDetails } from "./mobile-agent-activity";
+import {
+	AgentComposer,
+	AgentSources,
+	DraftChoice,
+} from "./mobile-agent-composer";
+import { MobileAgentHistory } from "./mobile-agent-history";
+import { MobileSheet } from "./mobile-sheet";
 
-const phaseLabelKey: Record<
-	AgentTurnPhase,
-	"agent.starting" | "agent.waitingModel" | "agent.reconnecting"
-> = {
+const phaseKeys = {
 	starting: "agent.starting",
 	"waiting-model": "agent.waitingModel",
 	reconnecting: "agent.reconnecting",
-};
+} as const;
 
-/** Backend loading phase → status text; null falls back to the thinking label. */
-function phaseStatusLabel(
-	phase: AgentStatusEvent | null,
-	t: TFunction<"mobile", undefined>,
-): string | null {
-	if (!phase) return null;
-	const base = t(phaseLabelKey[phase.phase]);
-	const detail = phase.detail?.trim();
-	return detail ? `${base} ${detail}` : base;
-}
+export type MobileAgentHandle = { newChat: () => void };
 
 export function MobileAgentPage({
+	ref,
 	selectedAgentId,
 	scope,
 	active,
 	connected,
+	agentsFailed,
+	agentsLoading,
+	reloadAgents,
 	draftRequest,
 	onDraftConsumed,
 	onPendingChange,
 	onBusyChange,
+	onTitleChange,
 	sessionId,
 	onSessionId,
 	historyOpen,
 	onHistoryOpenChange,
 }: {
+	ref?: Ref<MobileAgentHandle>;
 	selectedAgentId: string | null;
 	scope: string;
 	active: boolean;
 	connected: boolean;
-	draftRequest: { id: number; prompt: string } | null;
+	agentsFailed: boolean;
+	agentsLoading: boolean;
+	reloadAgents: () => void;
+	draftRequest: AgentDraft | null;
 	onDraftConsumed: () => void;
 	onPendingChange: (count: number) => void;
 	onBusyChange: (busy: boolean) => void;
-
+	onTitleChange: (title: string) => void;
 	sessionId: string | null;
 	onSessionId: (sessionId: string | null) => void;
 	historyOpen: boolean;
@@ -107,6 +101,7 @@ export function MobileAgentPage({
 		restoreError,
 		uncertain,
 		retry,
+		clearRetry,
 		noSession,
 		stopping,
 		submitting,
@@ -117,6 +112,12 @@ export function MobileAgentPage({
 		restore,
 		send,
 		clearSession,
+		deleteSessionDraft,
+		draft,
+		draftError,
+		updateDraft,
+		title,
+		providerId,
 	} = useMobileAgentChat({
 		agentId: selectedAgentId,
 		scope,
@@ -124,495 +125,321 @@ export function MobileAgentPage({
 		sessionId,
 		onSessionId,
 	});
-	const streamingAssistant = [...lines]
-		.reverse()
-		.find((line) => line.role === "assistant" && line.streaming);
-	const pendingLabel = phaseStatusLabel(phase, t);
-	const storage = useMemo(() => agentStorage(scope), [scope]);
-	const [draft, setDraft] = useState(() => storage.read("draft") ?? "");
-	const [draftError, setDraftError] = useState(false);
-	const [reviewing, setReviewing] = useState(false);
-	const consumed = useRef<number | null>(null);
-	const canSend = Boolean(
-		connected &&
-			selectedAgentId &&
-			draft.trim() &&
-			!restoring &&
-			!sending &&
-			!restoreError &&
-			!noSession,
+	const [incoming, setIncoming] = useState<AgentDraft | null>(null);
+	const [confirmation, setConfirmation] = useState<"leave" | "discard" | null>(
+		null,
 	);
+	useEffect(() => {
+		if (!uncertain && confirmation === "leave") setConfirmation(null);
+	}, [confirmation, uncertain]);
 	const busy = sending || restoring;
+	const available =
+		connected && selectedAgentId && !agentsLoading && !agentsFailed;
+	const canSend = Boolean(
+		available && draft.text.trim() && !busy && !restoreError && !noSession,
+	);
 	useEffect(() => onBusyChange(busy), [busy, onBusyChange]);
+	useEffect(() => onTitleChange(title), [title, onTitleChange]);
 	useEffect(
 		() => onPendingChange(pending.length),
 		[onPendingChange, pending.length],
 	);
+	useImperativeHandle(ref, () => ({
+		newChat() {
+			if (busy) return;
+			if (!providerId && !isEmptyDraft(draft)) {
+				setConfirmation("discard");
+				return;
+			}
+			clearSession();
+		},
+	}));
+
+	const offerDraft = useCallback(
+		(next: AgentDraft) => {
+			if (isEmptyDraft(draft)) {
+				updateDraft(next);
+				return true;
+			}
+			const merged = mergeDraft(draft, next);
+			if (
+				merged.text !== draft.text ||
+				merged.sources.length !== draft.sources.length
+			) {
+				setIncoming(next);
+				return false;
+			}
+			return true;
+		},
+		[draft, updateDraft],
+	);
 	useEffect(() => {
-		if (!pending.length) setReviewing(false);
-	}, [pending.length]);
-	useEffect(() => {
-		if (!draftRequest || consumed.current === draftRequest.id) return;
-		consumed.current = draftRequest.id;
-		setDraft((prev) =>
-			[prev, draftRequest.prompt].filter(Boolean).join("\n\n"),
-		);
-		onDraftConsumed();
-	}, [draftRequest, onDraftConsumed]);
-	useEffect(() => {
-		setDraftError(!storage.save("draft", draft));
-	}, [storage, draft]);
-	const info = !connected
-		? t("agentExtra.offline")
-		: uncertain
-			? t("agentExtra.unknown")
-			: restoreError
-				? t("agentExtra.restoreFailed")
-				: noSession
-					? t("agentExtra.noSession")
+		if (!active || !draftRequest || agentsLoading || restoring) return;
+		if (offerDraft(draftRequest)) onDraftConsumed();
+	}, [
+		active,
+		agentsLoading,
+		draftRequest,
+		onDraftConsumed,
+		offerDraft,
+		restoring,
+	]);
+
+	const info = uncertain
+		? null
+		: !connected
+			? t("agentExtra.offline")
+			: agentsFailed
+				? t("agentDesign.loadFailed")
+				: agentsLoading && !selectedAgentId
+					? t("agentDesign.loading")
 					: !selectedAgentId
 						? t("agentExtra.missing")
-						: null;
+						: restoreError
+							? t("agentExtra.restoreFailed")
+							: noSession
+								? t("agentExtra.noSession")
+								: null;
+	const streaming = lines.at(-1)?.streaming && lines.at(-1)?.text;
+	const showProgress =
+		sending && !uncertain && (stopping || (!pending.length && !streaming));
+	const progress = stopping
+		? t("agentExtra.stopping")
+		: phase
+			? [t(phaseKeys[phase.phase]), phase.detail].filter(Boolean).join(" ")
+			: t("agent.thinking");
 
 	return (
-		<>
-			<section className="flex h-full min-h-0 flex-col">
-				<div className="flex shrink-0 items-center justify-end gap-2 px-3 py-1">
-					{pending.length > 0 && (
+		<section className="flex h-full min-h-0 flex-col [container-type:size]">
+			<Conversation className="min-h-0 flex-1">
+				<ConversationContent className="gap-4 px-4 py-4 md:px-6">
+					<MessageScrollerContent className="gap-4">
+						{restoring && (
+							<MessageScrollerItem messageId="restoring">
+								<p
+									role="status"
+									className="flex items-center gap-2 text-muted-foreground text-sm"
+								>
+									<LoaderCircle
+										className="size-4 animate-spin motion-reduce:animate-none"
+										aria-hidden
+									/>
+									{t("agent.restoring")}
+								</p>
+							</MessageScrollerItem>
+						)}
+						{!lines.length && !restoring && !info && !draft.sources.length && (
+							<MessageScrollerItem messageId="empty">
+								<ConversationEmptyState className="p-4">
+									<p className="max-w-sm text-balance text-muted-foreground text-base">
+										{t("agentDesign.empty")}
+									</p>
+								</ConversationEmptyState>
+							</MessageScrollerItem>
+						)}
+						{lines.map((line) => (
+							<MessageScrollerItem key={line.id} messageId={line.id}>
+								<MobileChatLine line={line} />
+								{line.details && <RunDetails activity={line.details} />}
+							</MessageScrollerItem>
+						))}
+						{activity && (
+							<MessageScrollerItem messageId="activity">
+								{uncertain ? (
+									<div className="grid gap-1 text-sm">
+										<p role="status">{t("agentExtra.unknown")}</p>
+										<div className="flex flex-wrap gap-2">
+											<Button
+												className="min-h-11"
+												variant="outline"
+												disabled={!connected}
+												onClick={() => void recover()}
+											>
+												{t("agentDesign.check")}
+											</Button>
+											<Button
+												className="min-h-11"
+												variant="ghost"
+												onClick={() => setConfirmation("leave")}
+											>
+												{t("agentExtra.leave")}
+											</Button>
+										</div>
+									</div>
+								) : (
+									showProgress && (
+										<p
+											role="status"
+											className="flex items-center gap-2 text-muted-foreground text-sm"
+										>
+											<LoaderCircle
+												className="size-4 animate-spin motion-reduce:animate-none"
+												aria-hidden
+											/>
+											{progress}
+										</p>
+									)
+								)}
+								<RunDetails activity={activity} />
+								{retry && (
+									<Button
+										variant="outline"
+										className="mt-2 min-h-11"
+										onClick={() => {
+											offerDraft(retry);
+											clearRetry();
+										}}
+									>
+										{t("agentExtra.retry")}
+									</Button>
+								)}
+							</MessageScrollerItem>
+						)}
+					</MessageScrollerContent>
+				</ConversationContent>
+				<ConversationScrollButton className="bottom-3 size-11" />
+			</Conversation>
+			{pending.length > 0 && (
+				<AgentReview
+					pending={pending}
+					active={active}
+					disabled={!connected || responding || uncertain || stopping}
+					respond={respond}
+				/>
+			)}
+			{(info || draftError) && (
+				<div
+					role="status"
+					className="flex shrink-0 items-center gap-2 px-4 pt-2 text-muted-foreground text-sm"
+				>
+					<span className="flex-1">
+						{draftError ? t("agentExtra.draftFailed") : info}
+					</span>
+					{connected && (agentsFailed || restoreError) && (
 						<Button
-							size="sm"
-							disabled={!connected || uncertain}
-							onClick={() => setReviewing(true)}
-						>
-							{t("agentExtra.pending", { count: pending.length })}
-						</Button>
-					)}
-					{uncertain ? (
-						<Button
-							size="sm"
+							className="min-h-11"
 							variant="outline"
-							onClick={() => {
-								if (window.confirm(t("agentExtra.leavePrompt"))) clearSession();
-							}}
+							disabled={agentsLoading || restoring}
+							onClick={() =>
+								agentsFailed
+									? reloadAgents()
+									: restoreError && void restore(restoreError)
+							}
 						>
-							{t("agentExtra.leave")}
-						</Button>
-					) : (
-						<Button
-							size="sm"
-							variant="ghost"
-							disabled={busy}
-							onClick={clearSession}
-						>
-							<Plus aria-hidden />
-							{t("agentExtra.newChat")}
+							{t("agentExtra.refresh")}
 						</Button>
 					)}
 				</div>
-				<Conversation className="min-h-0 flex-1">
-					<ConversationContent className="gap-5 px-4 py-5 md:px-6">
-						<MessageScrollerContent className="gap-5">
-							{restoring ? (
-								<MessageScrollerItem messageId="restoring">
-									<p className="mb-3 flex items-center gap-2 text-muted-foreground text-sm">
-										<LoaderCircle className="size-4 animate-spin" />
-										{t("agent.restoring")}
-									</p>
-								</MessageScrollerItem>
-							) : null}
-							{lines.length === 0 && !restoring ? (
-								<MessageScrollerItem messageId="empty">
-									<ConversationEmptyState
-										className="min-h-0 flex-1 p-4 text-base"
-										title={t("agent.empty")}
-									/>
-								</MessageScrollerItem>
-							) : (
-								<>
-									{lines.map((line) => (
-										<MessageScrollerItem key={line.id} messageId={line.id}>
-											<MobileChatLine
-												line={line}
-												label={
-													line === streamingAssistant ? pendingLabel : null
-												}
-											/>
-										</MessageScrollerItem>
-									))}
-									{sending && !streamingAssistant ? (
-										<MessageScrollerItem messageId="pending">
-											<Message from="assistant" className="max-w-full">
-												<MessageContent className="text-base leading-6">
-													<Shimmer className="text-sm">
-														{pendingLabel ?? t("agent.thinking")}
-													</Shimmer>
-												</MessageContent>
-											</Message>
-										</MessageScrollerItem>
-									) : null}
-								</>
-							)}
-						</MessageScrollerContent>
-					</ConversationContent>
-					<ConversationScrollButton className="bottom-3 size-8 shadow-raised" />
-				</Conversation>
-				{activity &&
-				(activity.usage ||
-					activity.tools.length ||
-					activity.plan ||
-					activity.files?.length) ? (
-					<RunDetails activity={activity} />
-				) : null}
-				{retry && (
-					<Button
-						variant="ghost"
-						size="sm"
-						onClick={() =>
-							setDraft((prev) => [prev, retry].filter(Boolean).join("\n\n"))
-						}
-					>
-						{t("agentExtra.retry")}
-					</Button>
-				)}
-				{(info || draftError) && (
-					<div
-						role="status"
-						className="flex shrink-0 items-center gap-2 px-4 py-2 text-muted-foreground text-sm"
-					>
-						<span className="flex-1">
-							{draftError ? t("agentExtra.draftFailed") : info}
-						</span>
-						{connected && (restoreError || uncertain) && (
-							<Button
-								variant="outline"
-								size="sm"
-								onClick={() =>
-									void (restoreError ? restore(restoreError) : recover())
-								}
-							>
-								{t("agentExtra.refresh")}
-							</Button>
-						)}
-					</div>
-				)}
-				<PromptInput
-					attachmentsEnabled={false}
-					className="shrink-0 rounded-none border-0 border-t bg-muted/10 p-3.5 shadow-none md:px-6"
-					inputGroupClassName="overflow-visible"
-					onSubmit={async () => {
-						if (canSend && (await send(draft)))
-							setDraft((prev) => (prev === draft ? "" : prev));
-					}}
-				>
-					<PromptInputBody>
-						<div className="flex w-full items-center gap-1 rounded-xl border bg-background px-1.5 py-0.5">
-							<PromptInputTextarea
-								placeholder={t("agent.placeholder")}
-								value={draft}
-								onChange={(e) => setDraft(e.target.value)}
-								rows={1}
-								className="min-h-10 max-h-32 flex-1 resize-none border-0 bg-transparent px-2 py-2 text-base shadow-none focus-visible:ring-0 md:text-base"
-							/>
-							{sending ? (
-								<Button
-									type="button"
-									size="sm"
-									variant="secondary"
-									disabled={stopping || !connected || submitting || uncertain}
-									onClick={() => void stop()}
-								>
-									<Square aria-hidden />
-									{stopping ? t("agentExtra.stopping") : t("agentExtra.stop")}
-								</Button>
-							) : (
-								<PromptInputSubmit
-									status="ready"
-									disabled={!canSend}
-									className="shrink-0"
-								/>
-							)}
-						</div>
-					</PromptInputBody>
-				</PromptInput>
-			</section>
-			{pending[0] && reviewing && active ? (
-				<AgentReview
-					key={pending[0].requestId}
-					input={pending[0]}
-					disabled={!connected || responding || uncertain || stopping}
-					respond={respond}
-					onClose={() => setReviewing(false)}
-				/>
-			) : null}
-			<MobileAgentHistoryDialog
-				open={active && historyOpen && !busy}
-				agentId={selectedAgentId}
-				currentSessionId={sessionId}
-				onClose={() => onHistoryOpenChange(false)}
-				onPick={(target) => {
-					onHistoryOpenChange(false);
-					void restore(target);
-				}}
-				onCurrentDeleted={clearSession}
+			)}
+			<AgentComposer
+				draft={draft}
+				onChange={updateDraft}
+				onSend={() => void send()}
+				onStop={() => void stop()}
+				sending={sending}
+				canSend={canSend}
+				canStop={connected && !stopping && !submitting && !uncertain}
+				stopping={stopping}
 			/>
-		</>
+			{active && incoming && (
+				<DraftChoice
+					draft={draft}
+					incoming={incoming}
+					onChoose={(value) => {
+						updateDraft(value);
+						setIncoming(null);
+						if (draftRequest) onDraftConsumed();
+					}}
+				/>
+			)}
+			{confirmation && (
+				<MobileSheet
+					open={active}
+					onOpenChange={(open) => !open && setConfirmation(null)}
+					title={
+						confirmation === "leave"
+							? t("agentExtra.leavePrompt")
+							: t("agentDesign.discardDraft")
+					}
+				>
+					<Button
+						variant="destructive"
+						onClick={() => {
+							if (confirmation === "discard") updateDraft(emptyDraft);
+							clearSession();
+							setConfirmation(null);
+						}}
+					>
+						{confirmation === "leave"
+							? t("agentExtra.leave")
+							: t("agentExtra.newChat")}
+					</Button>
+					<Button variant="outline" onClick={() => setConfirmation(null)}>
+						{t("connect.cancel")}
+					</Button>
+				</MobileSheet>
+			)}
+			<MobileAgentHistory
+				open={Boolean(active && historyOpen && available && !busy)}
+				agentId={selectedAgentId}
+				currentSessionId={providerId}
+				onOpenChange={onHistoryOpenChange}
+				onPick={(target, targetTitle) => {
+					onHistoryOpenChange(false);
+					if (target !== providerId || restoreError)
+						void restore(target, targetTitle);
+				}}
+				onDeleted={(target) => {
+					deleteSessionDraft(target);
+					if (target === providerId) clearSession();
+				}}
+			/>
+		</section>
 	);
 }
 
-function MobileChatLine({
-	line,
-	label = null,
-}: {
-	line: AgentLine;
-	/** Phase-aware status text for the streaming placeholder. */
-	label?: string | null;
-}) {
+function MobileChatLine({ line }: { line: ChatLine }) {
 	const { t } = useTranslation("mobile");
-	const showThinking =
-		line.role === "assistant" && !line.text.trim() && line.streaming;
+	const [copied, setCopied] = useState(false);
+	useEffect(() => {
+		if (!copied) return;
+		const timer = window.setTimeout(() => setCopied(false), 1800);
+		return () => window.clearTimeout(timer);
+	}, [copied]);
+	if (!line.text) return null;
+	const assistant = line.role === "assistant";
 	return (
-		<Message
-			from={line.role}
-			className={line.role === "assistant" ? "max-w-full" : undefined}
-		>
+		<Message from={line.role} className={assistant ? "max-w-full" : undefined}>
 			<MessageContent
 				className={cn(
-					"text-base leading-6",
-					line.role === "user" && "ml-auto max-w-full [overflow-wrap:anywhere]",
-					line.role === "assistant" && "w-full max-w-full",
+					"max-w-full text-base leading-6 [overflow-wrap:anywhere]",
+					assistant ? "w-full" : "ml-auto",
 				)}
 			>
-				{showThinking ? (
-					<Shimmer className="text-sm">{label ?? t("agent.thinking")}</Shimmer>
-				) : (
-					<MessageResponse
-						isAnimating={line.streaming}
-						enableOpenUiBlocks={line.role === "assistant"}
-					>
-						{line.text}
-					</MessageResponse>
-				)}
-				{line.role === "assistant" &&
-				!line.streaming &&
-				line.text &&
-				navigator.clipboard ? (
+				{line.sources && <AgentSources sources={line.sources} />}
+				<MessageResponse
+					isAnimating={line.streaming}
+					enableOpenUiBlocks={assistant}
+				>
+					{line.text}
+				</MessageResponse>
+				{assistant && !line.streaming && navigator.clipboard && (
 					<Button
-						size="icon-sm"
+						size="icon"
 						variant="ghost"
-						aria-label={t("agentExtra.copy")}
+						className="size-11 rounded-full text-muted-foreground"
+						aria-label={copied ? t("agentExtra.copied") : t("agentExtra.copy")}
 						onClick={() =>
 							void navigator.clipboard
 								.writeText(line.text)
-								.then(() => toast.success(t("agentExtra.copied")))
+								.then(() => setCopied(true))
 								.catch((error) => notifyError(errorText(error)))
 						}
 					>
-						<Copy />
+						{copied ? <Check aria-hidden /> : <Copy aria-hidden />}
 					</Button>
-				) : null}
+				)}
 			</MessageContent>
 		</Message>
-	);
-}
-
-function MobileAgentHistoryDialog({
-	open,
-	agentId,
-	currentSessionId,
-	onClose,
-	onPick,
-	onCurrentDeleted,
-}: {
-	open: boolean;
-	agentId: string | null;
-	currentSessionId: string | null;
-	onClose: () => void;
-	onPick: (sessionId: string) => void;
-	onCurrentDeleted: () => void;
-}) {
-	const { t } = useTranslation(["mobile", "common"]);
-	const [loading, setLoading] = useState(false);
-	const [failed, setFailed] = useState(false);
-	const [reload, setReload] = useState(false);
-	const [result, setResult] = useState<AcpListSessionsResult | null>(null);
-	const [deleteTarget, setDeleteTarget] = useState<string | null>(null);
-	const [deleting, setDeleting] = useState(false);
-	const hiddenIds = useRef(new Set<string>());
-
-	useEffect(() => {
-		if (!open) return;
-		if (reload) {
-			setReload(false);
-			return;
-		}
-		let active = true;
-		setLoading(true);
-		setFailed(false);
-		setDeleteTarget(null);
-		setResult(null);
-		void bridgeRpc<AcpListSessionsResult>("agent_list_sessions", {
-			agentId: agentId ?? undefined,
-		})
-			.then((next) => {
-				if (!active) return;
-				setResult({
-					...next,
-					sessions: next.sessions.filter(
-						(session) => !hiddenIds.current.has(session.sessionId),
-					),
-				});
-			})
-			.catch(() => active && setFailed(true))
-			.finally(() => active && setLoading(false));
-		return () => {
-			active = false;
-		};
-	}, [agentId, open, reload]);
-
-	const confirmDelete = async () => {
-		if (!deleteTarget || deleting) return;
-		setDeleting(true);
-		try {
-			const deleted = await bridgeRpc<AcpDeleteSessionResult>(
-				"agent_delete_session",
-				{
-					agentId: agentId ?? undefined,
-					sessionId: deleteTarget,
-				},
-			);
-			const removedId = deleteTarget;
-			hiddenIds.current.add(removedId);
-			setResult((current) =>
-				current
-					? {
-							...current,
-							sessions: current.sessions.filter(
-								(session) => session.sessionId !== removedId,
-							),
-						}
-					: current,
-			);
-			setDeleteTarget(null);
-			if (removedId === currentSessionId) onCurrentDeleted();
-			if (deleted.agentError) {
-				notifyError(t("agent.historyDeleteAgentFailed"), {
-					description: deleted.agentError,
-				});
-			}
-		} catch (error) {
-			notifyError(errorText(error) || t("agent.historyDeleteFailed"));
-		} finally {
-			setDeleting(false);
-		}
-	};
-
-	return (
-		<Dialog
-			open={open}
-			onOpenChange={(next) => {
-				if (!next) onClose();
-			}}
-		>
-			<DialogContent className="max-w-md rounded-lg">
-				<DialogHeader>
-					<DialogTitle>{t("agent.history")}</DialogTitle>
-				</DialogHeader>
-				{loading ? (
-					<div className="grid place-items-center py-6">
-						<LoaderCircle className="size-5 animate-spin text-muted-foreground" />
-					</div>
-				) : failed ? (
-					<div className="grid gap-2 text-sm">
-						{t("agentExtra.historyFailed")}
-						<Button variant="outline" onClick={() => setReload(true)}>
-							{t("agentExtra.refresh")}
-						</Button>
-					</div>
-				) : result && !result.supported ? (
-					<p className="py-2 text-muted-foreground text-sm">
-						{t("agent.historyUnsupported")}
-					</p>
-				) : result && result.sessions.length === 0 ? (
-					<p className="py-2 text-muted-foreground text-sm">
-						{t("agent.historyEmpty")}
-					</p>
-				) : (
-					<ul className="agentero-scroll max-h-80 divide-y">
-						{result?.sessions.map((session) => (
-							<li key={session.sessionId}>
-								<div className="flex items-stretch">
-									<button
-										type="button"
-										className="flex min-w-0 flex-1 flex-col gap-0.5 px-1 py-3 text-left"
-										onClick={() => onPick(session.sessionId)}
-									>
-										<span className="line-clamp-2 text-sm">
-											{displayHistoryTitle(
-												session.title ?? "",
-												session.sessionId.slice(0, 8),
-											)}
-										</span>
-										{session.updatedAt ? (
-											<span className="text-muted-foreground text-xs">
-												{session.updatedAt}
-											</span>
-										) : null}
-									</button>
-									<button
-										type="button"
-										className={cn(
-											"my-auto mr-1 flex size-8 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-destructive/10 hover:text-destructive",
-											deleteTarget === session.sessionId &&
-												"bg-destructive/10 text-destructive",
-										)}
-										aria-label={t("agent.historyDelete")}
-										aria-expanded={deleteTarget === session.sessionId}
-										disabled={deleting}
-										onClick={() =>
-											setDeleteTarget((current) =>
-												current === session.sessionId
-													? null
-													: session.sessionId,
-											)
-										}
-									>
-										<Trash2 className="size-4" aria-hidden />
-									</button>
-								</div>
-								{deleteTarget === session.sessionId ? (
-									<div className="flex justify-end px-1 pb-2">
-										<div className="flex w-44 flex-col gap-2 rounded-lg bg-muted/40 p-2.5">
-											<p className="font-medium text-sm leading-snug">
-												{t("agent.historyDeleteTitle")}
-											</p>
-											<div className="flex justify-end gap-1">
-												<Button
-													type="button"
-													size="xs"
-													variant="ghost"
-													disabled={deleting}
-													onClick={() => setDeleteTarget(null)}
-												>
-													{t("common:cancel")}
-												</Button>
-												<Button
-													type="button"
-													size="xs"
-													variant="destructive"
-													disabled={deleting}
-													onClick={() => void confirmDelete()}
-												>
-													{t("agent.historyDelete")}
-												</Button>
-											</div>
-										</div>
-									</div>
-								) : null}
-							</li>
-						))}
-					</ul>
-				)}
-			</DialogContent>
-		</Dialog>
 	);
 }

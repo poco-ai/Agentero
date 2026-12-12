@@ -1,12 +1,15 @@
 import { ChevronLeft, RotateCw } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useBridgeStatus } from "@/components/mobile/hooks/use-bridge-status";
 import { useMobileAgents } from "@/components/mobile/hooks/use-mobile-agents";
 import { useMobilePapers } from "@/components/mobile/hooks/use-mobile-papers";
 import { usePairOfferLinks } from "@/components/mobile/hooks/use-pair-offer-links";
 import { emptyLibraryFilters } from "@/components/mobile/library-filters";
-import { MobileAgentPage } from "@/components/mobile/mobile-agent-page";
+import {
+	type MobileAgentHandle,
+	MobileAgentPage,
+} from "@/components/mobile/mobile-agent-page";
 import { EdgeSwipeBack, MobileTabs } from "@/components/mobile/mobile-gestures";
 import { MobileHeader, MobileSearch } from "@/components/mobile/mobile-header";
 import {
@@ -27,7 +30,7 @@ import { Button } from "@/components/ui/button";
 import { notifyError } from "@/lib/core/notify";
 import { isTauri } from "@/lib/core/tauri";
 import type { PaperMetadata } from "@/lib/paper/types";
-
+import type { AgentDraft } from "./agent-draft";
 import { clearMobileAgentStorage } from "./agent-storage";
 import { MobileInbox } from "./mobile-inbox";
 import { clearOfflineLibrary } from "./offline-library";
@@ -55,12 +58,15 @@ function MobileConnection() {
 		status.serverId,
 		status.vaultId ?? status.vaultName,
 	]);
-	const clearDevice = useCallback(() => {
-		clearMobileAgentStorage(scope);
-		void clearOfflineLibrary(scope).catch(() =>
-			notifyError(t("settings.cleanupFailed")),
-		);
-	}, [scope, t]);
+	const clearDevice = useCallback(
+		(preserveDrafts = false) => {
+			clearMobileAgentStorage(scope, preserveDrafts);
+			void clearOfflineLibrary(scope).catch(() =>
+				notifyError(t("settings.cleanupFailed")),
+			);
+		},
+		[scope, t],
+	);
 	useEffect(() => {
 		if (status.lastError === "device_revoked") clearDevice();
 	}, [clearDevice, status.lastError]);
@@ -78,7 +84,7 @@ function MobileConnection() {
 			scope={scope}
 			bridge={bridge}
 			share={share}
-			onForget={clearDevice}
+			onForget={() => clearDevice(true)}
 			clearShare={clearShare}
 		/>
 	);
@@ -99,10 +105,7 @@ function MobileAppContent({
 }) {
 	const [busy, setBusy] = useState(false);
 	const [pending, setPending] = useState(0);
-	const [draftRequest, setDraftRequest] = useState<{
-		id: number;
-		prompt: string;
-	} | null>(null);
+	const [draftRequest, setDraftRequest] = useState<AgentDraft | null>(null);
 	const consume = useCallback(() => setDraftRequest(null), []);
 	const { t } = useTranslation("mobile");
 	const [tab, setTab] = useState<MobileTab>("library");
@@ -134,6 +137,8 @@ function MobileAppContent({
 	const {
 		agents,
 		loading: agentsLoading,
+		failed: agentsFailed,
+		reload: reloadAgents,
 		selectedAgentId,
 		selectAgent,
 	} = useMobileAgents({
@@ -162,6 +167,8 @@ function MobileAppContent({
 		[busy, selectedAgentId, selectAgent],
 	);
 
+	const agentRef = useRef<MobileAgentHandle>(null);
+	const [agentTitle, setAgentTitle] = useState("");
 	const [inboxOpen, setInboxOpen] = useState(false);
 	const inReader = tab === "library" && selectedPaper !== null;
 	const canWrite = status.canWrite !== false;
@@ -217,10 +224,15 @@ function MobileAppContent({
 	);
 	const agent = canAgent ? (
 		<MobileAgentPage
+			ref={agentRef}
 			key={selectedAgentId}
 			selectedAgentId={selectedAgentId}
+			agentsLoading={agentsLoading}
+			agentsFailed={agentsFailed}
+			reloadAgents={reloadAgents}
 			sessionId={agentSessionId}
 			onSessionId={setAgentSessionId}
+			onTitleChange={setAgentTitle}
 			historyOpen={historyOpen}
 			onHistoryOpenChange={setHistoryOpen}
 			connected={connected}
@@ -242,7 +254,11 @@ function MobileAppContent({
 			<main className="relative flex min-h-0 min-w-0 flex-1 flex-col">
 				<MobileHeader
 					inert={inReader}
-					title={t(`tabs.${tab}`)}
+					title={
+						tab === "agent" && agentTitle && canAgent
+							? agentTitle
+							: t(`tabs.${tab}`)
+					}
 					onMenu={showMenu}
 					trailing={
 						tab === "library" ? (
@@ -252,9 +268,17 @@ function MobileAppContent({
 								<MobileAgentToolbar
 									agents={agents}
 									loading={agentsLoading || busy || !connected}
+									disabled={
+										busy ||
+										!connected ||
+										agentsLoading ||
+										agentsFailed ||
+										!selectedAgentId
+									}
 									selectedAgentId={selectedAgentId}
 									onSelectAgent={handleSelectAgent}
 									onOpenHistory={() => setHistoryOpen(true)}
+									onNewChat={() => agentRef.current?.newChat()}
 								/>
 							)
 						)
@@ -319,7 +343,7 @@ function MobileAppContent({
 								connected={connected}
 								onModeChange={setReaderMode}
 								onAsk={(prompt) => {
-									setDraftRequest({ prompt, id: Date.now() });
+									setDraftRequest({ text: prompt, sources: [] });
 									setTab("agent");
 								}}
 							/>

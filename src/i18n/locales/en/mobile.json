@@ -306,6 +306,25 @@
 		"finished": "Finished",
 		"checkDesktop": "Open tasks on your computer for details and retry options."
 	},
+	"agentDesign": {
+		"removeSource": "Remove {{title}}, {{page}}",
+		"source": "Paper excerpt",
+		"truncated": "Only the first part of the selection will be sent.",
+		"draftTitle": "You have an unsent draft",
+		"incoming": "New question",
+		"replace": "Use new question",
+		"keep": "Keep current draft",
+		"send": "Send",
+		"undated": "No date",
+		"confirmDelete": "Delete “{{title}}”?",
+		"cancelRequest": "Cancel this request",
+		"question": "Question",
+		"discardDraft": "Discard the unsent draft and start a new chat?",
+		"loadFailed": "Couldn’t load Agents.",
+		"loading": "Loading Agents…",
+		"empty": "Ask a question here or select a passage in a paper to discuss it.",
+		"check": "Check task status"
+	},
 	"libraryDesign": {
 		"year": "{{year}}",
 		"removeFilter": "Remove {{label}} filter, {{value}}",

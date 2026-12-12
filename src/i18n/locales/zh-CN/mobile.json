@@ -306,6 +306,25 @@
 		"finished": "已结束",
 		"checkDesktop": "请在电脑的任务列表中查看失败原因和重试选项。"
 	},
+	"agentDesign": {
+		"removeSource": "移除引用「{{title}}」{{page}}",
+		"source": "论文引用",
+		"truncated": "所选内容较长，仅发送上方节选。",
+		"draftTitle": "还有未发送的草稿",
+		"incoming": "新问题",
+		"replace": "改用新问题",
+		"keep": "保留原草稿",
+		"send": "发送",
+		"undated": "日期未知",
+		"confirmDelete": "删除对话「{{title}}」？",
+		"cancelRequest": "取消本次请求",
+		"question": "问卷",
+		"discardDraft": "放弃未发送的草稿并新建对话？",
+		"loadFailed": "无法载入 Agent 列表。",
+		"loading": "正在载入 Agent…",
+		"empty": "直接输入问题，或在论文里选一段文字提问。",
+		"check": "核对任务状态"
+	},
 	"libraryDesign": {
 		"year": "{{year}} 年",
 		"removeFilter": "移除{{label}}筛选 {{value}}",
