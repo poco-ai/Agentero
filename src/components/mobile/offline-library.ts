@@ -162,6 +162,7 @@ export async function clearOfflineLibrary(scope: string) {
 	if (!scope) return;
 	removeStorageKey(recentKey(scope));
 	removeStorageKey(`mobile-shelf:${scope}`);
+	removeStorageKey(`mobile-inbox-drafts:${scope}`);
 	if (typeof indexedDB === "undefined") return;
 	await Promise.all([
 		deleteScopedFiles(scope),

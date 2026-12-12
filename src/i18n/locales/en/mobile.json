@@ -43,7 +43,8 @@
 		"resultCount_one": "{{count}} paper",
 		"resultCount_other": "{{count}} papers",
 		"noMatches": "No papers match your search and filters.",
-		"clearFilters": "Clear filters"
+		"clearFilters": "Clear filters",
+		"clearSearch": "Clear search"
 	},
 	"reader": {
 		"back": "Back to library",
@@ -60,7 +61,8 @@
 		"retryPdf": "Retry",
 		"empty": "Choose a paper",
 		"save": "Save notes",
-		"saving": "Saving…"
+		"saving": "Saving…",
+		"return": "Back to paper"
 	},
 	"agent": {
 		"title": "Agent",
@@ -303,5 +305,31 @@
 		"active": "In progress",
 		"finished": "Finished",
 		"checkDesktop": "Open tasks on your computer for details and retry options."
+	},
+	"libraryDesign": {
+		"year": "{{year}}",
+		"removeFilter": "Remove {{label}} filter, {{value}}",
+		"etAl": "{{author}} et al.",
+		"resume": "Continue reading",
+		"downloading": "Downloading…",
+		"readable_one": "{{count}} PDF available offline",
+		"readable_other": "{{count}} PDFs available offline",
+		"prepare": "Reconnect to your computer and download PDFs from paper details to read them offline.",
+		"removeDownload": "You’ll need to download this PDF again to read it offline. Your computer’s copy will stay in the library.",
+		"sourceDetails": "Source and PDF version",
+		"notes": "Notes",
+		"tables": "Tables",
+		"pending": "On this device",
+		"review": "Check on computer",
+		"completed": "Completed",
+		"unavailable": "Paper unavailable. Reconnect and refresh the library.",
+		"searchAll": "Search all papers",
+		"link": "Link note in Mobile Inbox",
+		"readOnly": "This connection is read-only. Save here and send manually when write access is available.",
+		"offline": "You’re offline. Save here and send manually after reconnecting.",
+		"viewRecord": "{{state}} · View entry",
+		"checkFirst": "Check the library and Mobile Inbox on your computer. Send again only if the entry is missing.",
+		"removeLocal": "This entry hasn’t been sent. Removing it will discard the source and your note.",
+		"resend": "Checked, send again"
 	}
 }

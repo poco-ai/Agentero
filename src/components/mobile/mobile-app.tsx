@@ -1,39 +1,33 @@
-import {
-	ArrowLeft,
-	Library,
-	MessagesSquare,
-	RotateCw,
-	Search,
-} from "lucide-react";
+import { ChevronLeft, RotateCw } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import agenteroLogo from "@/assets/agentero-logo.svg";
 import { useBridgeStatus } from "@/components/mobile/hooks/use-bridge-status";
 import { useMobileAgents } from "@/components/mobile/hooks/use-mobile-agents";
 import { useMobilePapers } from "@/components/mobile/hooks/use-mobile-papers";
 import { usePairOfferLinks } from "@/components/mobile/hooks/use-pair-offer-links";
 import { emptyLibraryFilters } from "@/components/mobile/library-filters";
 import { MobileAgentPage } from "@/components/mobile/mobile-agent-page";
-import {
-	EdgeSwipeBack,
-	useHorizontalSwipe,
-} from "@/components/mobile/mobile-gestures";
-import { MobileHeader } from "@/components/mobile/mobile-header";
+import { EdgeSwipeBack, MobileTabs } from "@/components/mobile/mobile-gestures";
+import { MobileHeader, MobileSearch } from "@/components/mobile/mobile-header";
 import {
 	MobileAgentToolbar,
 	MobileReaderModeToggle,
 } from "@/components/mobile/mobile-header-actions";
 import { MobileLibraryPage } from "@/components/mobile/mobile-library-page";
-import { MobileNav, type MobileTab } from "@/components/mobile/mobile-nav";
+import {
+	MobileBrand,
+	MobileNav,
+	type MobileTab,
+} from "@/components/mobile/mobile-nav";
 import { MobilePairing } from "@/components/mobile/mobile-pairing";
 import { MobileReaderPage } from "@/components/mobile/mobile-reader-page";
 import { MobileSidebar } from "@/components/mobile/mobile-sidebar";
 import type { MobileReaderMode } from "@/components/mobile/types";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { notifyError } from "@/lib/core/notify";
 import { isTauri } from "@/lib/core/tauri";
 import type { PaperMetadata } from "@/lib/paper/types";
+
 import { clearMobileAgentStorage } from "./agent-storage";
 import { MobileInbox } from "./mobile-inbox";
 import { clearOfflineLibrary } from "./offline-library";
@@ -106,8 +100,8 @@ function MobileAppContent({
 	const [busy, setBusy] = useState(false);
 	const [pending, setPending] = useState(0);
 	const [draftRequest, setDraftRequest] = useState<{
-		prompt: string;
 		id: number;
+		prompt: string;
 	} | null>(null);
 	const consume = useCallback(() => setDraftRequest(null), []);
 	const { t } = useTranslation("mobile");
@@ -140,7 +134,6 @@ function MobileAppContent({
 	const {
 		agents,
 		loading: agentsLoading,
-		selectedAgent,
 		selectedAgentId,
 		selectAgent,
 	} = useMobileAgents({
@@ -169,153 +162,157 @@ function MobileAppContent({
 		[busy, selectedAgentId, selectAgent],
 	);
 
-	const swipeHandlers = useHorizontalSwipe(
-		({ dx, dy, fromEdge, durationMs }) => {
-			if (sidebarOpen || (selectedPaper && tab === "library")) return;
-			if (durationMs > 500 || Math.abs(dy) > 60) return;
-			const horizontal = Math.abs(dx) > Math.abs(dy) * 1.25;
-			if (!horizontal) return;
-			if (dx > 60 && fromEdge) {
-				setSidebarOpen(true);
-				return;
-			}
-			if (dx < -60 && tab === "library") {
-				setTab("agent");
-				return;
-			}
-			if (dx > 60 && tab === "agent") {
+	const [inboxOpen, setInboxOpen] = useState(false);
+	const inReader = tab === "library" && selectedPaper !== null;
+	const canWrite = status.canWrite !== false;
+	const canAgent = status.canAgent !== false;
+	const showMenu = () => setSidebarOpen(true);
+	const changeTab = (next: MobileTab) => {
+		if (next === "library") closeReader();
+		setTab(next);
+	};
+	const connectionNotice = !connected ? (
+		<button
+			type="button"
+			className="flex min-h-11 shrink-0 items-center justify-center gap-2 bg-muted px-3 text-sm"
+			disabled={resuming}
+			onClick={resume}
+		>
+			<RotateCw
+				className={resuming ? "size-4 motion-safe:animate-spin" : "size-4"}
+			/>
+			{t(
+				resuming
+					? "settings.reconnecting"
+					: paused
+						? "settings.pausing"
+						: "mobileShell.reconnect",
+			)}
+		</button>
+	) : !canWrite && tab === "library" ? (
+		<p role="status" className="bg-muted px-2 py-1 text-center text-sm">
+			{t("mobileShell.readOnly")}
+		</p>
+	) : null;
+	const library = (
+		<MobileLibraryPage
+			canWrite={canWrite}
+			scope={scope}
+			connected={connected}
+			libraryState={libraryState}
+			papers={papers}
+			loading={papersLoading}
+			selected={selectedPaper}
+			onSelect={(paper) => {
+				setReaderMode("pdf");
+				setSelectedPaper(paper);
 				setTab("library");
-			}
-		},
+			}}
+			onCollect={() => setInboxOpen(true)}
+			query={libraryQuery}
+			filters={libraryFilters}
+			onFiltersChange={setLibraryFilters}
+			onClear={clearLibraryFilters}
+		/>
+	);
+	const agent = canAgent ? (
+		<MobileAgentPage
+			key={selectedAgentId}
+			selectedAgentId={selectedAgentId}
+			sessionId={agentSessionId}
+			onSessionId={setAgentSessionId}
+			historyOpen={historyOpen}
+			onHistoryOpenChange={setHistoryOpen}
+			connected={connected}
+			active={tab === "agent"}
+			scope={scope}
+			draftRequest={draftRequest}
+			onDraftConsumed={consume}
+			onPendingChange={setPending}
+			onBusyChange={setBusy}
+		/>
+	) : (
+		<p className="p-6 text-muted-foreground text-sm">
+			{t("mobileShell.agentDenied")}
+		</p>
 	);
 
-	const inReader = tab === "library" && selectedPaper !== null;
-
 	return (
-		<div
-			className="flex h-full min-h-0 overflow-hidden pb-(--mobile-safe-bottom) text-foreground md:pt-(--mobile-safe-top)"
-			{...swipeHandlers}
-		>
-			<aside className="hidden w-20 shrink-0 flex-col items-center border-r bg-muted/25 py-6 md:flex">
-				<button
-					type="button"
-					aria-label={t("settings.menu")}
-					onClick={() => setSidebarOpen(true)}
-				>
-					<MobileBrand />
-				</button>
-				<MobileNav
-					tab={tab}
-					onTab={setTab}
-					agentTemplate={selectedAgent?.template}
-				/>
-			</aside>
+		<div className="flex h-full min-h-0 flex-col overflow-hidden pb-(--mobile-safe-bottom) text-foreground md:flex-row md:pt-(--mobile-safe-top)">
 			<main className="relative flex min-h-0 min-w-0 flex-1 flex-col">
 				<MobileHeader
-					title={inReader ? selectedPaper.title : t(`tabs.${tab}`)}
-					status={status}
-					statusLabel={
-						connected ? t("settings.connected") : t("settings.offline")
-					}
-					brand={<MobileBrand />}
-					brandButtonLabel={t("settings.menu")}
-					onBrandClick={() => setSidebarOpen(true)}
-					showBrand={!inReader}
-					leading={
-						inReader ? (
-							<Button
-								type="button"
-								variant="ghost"
-								size="icon-sm"
-								aria-label={t("reader.back")}
-								onClick={closeReader}
-							>
-								<ArrowLeft className="size-4" />
-							</Button>
-						) : undefined
-					}
+					inert={inReader}
+					title={t(`tabs.${tab}`)}
+					onMenu={showMenu}
 					trailing={
-						inReader ? (
-							<MobileReaderModeToggle
-								mode={readerMode}
-								onChange={setReaderMode}
-							/>
-						) : tab === "library" ? (
-							<div className="relative w-[min(10rem,38vw)] shrink-0">
-								<Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
-								<Input
-									value={libraryQuery}
-									onChange={(event) => setLibraryQuery(event.target.value)}
-									placeholder={t("library.search")}
-									aria-label={t("library.search")}
-									className="h-10 w-full pl-8 text-base md:text-sm"
-								/>
-							</div>
+						tab === "library" ? (
+							<MobileSearch value={libraryQuery} onChange={setLibraryQuery} />
 						) : (
-							<MobileAgentToolbar
-								agents={agents}
-								loading={agentsLoading || busy}
-								selectedAgentId={selectedAgentId}
-								onSelectAgent={handleSelectAgent}
-								onOpenHistory={() => !busy && setHistoryOpen(true)}
-							/>
+							canAgent && (
+								<MobileAgentToolbar
+									agents={agents}
+									loading={agentsLoading || busy || !connected}
+									selectedAgentId={selectedAgentId}
+									onSelectAgent={handleSelectAgent}
+									onOpenHistory={() => setHistoryOpen(true)}
+								/>
+							)
 						)
 					}
 				/>
-				<div
-					className="h-(--mobile-header-height) shrink-0 md:hidden"
-					aria-hidden="true"
-				/>
-				{connected && status.canWrite === false && (
-					<p className="bg-muted px-2 py-1 text-center text-xs">
-						{t("mobileShell.readOnly")}
-					</p>
-				)}
-				{!connected && (
+				{!inReader && connectionNotice}
+				{tab === "agent" && selectedPaper && (
 					<button
 						type="button"
-						className="flex min-h-11 items-center justify-center gap-2 bg-muted px-3 text-sm"
-						disabled={resuming}
-						onClick={resume}
+						className="flex min-h-11 shrink-0 items-center gap-2 px-4 text-sm"
+						onClick={() => setTab("library")}
 					>
-						<RotateCw
-							className={
-								resuming ? "size-4 motion-safe:animate-spin" : "size-4"
-							}
-						/>
-						{t(
-							resuming
-								? "settings.reconnecting"
-								: paused
-									? "settings.pausing"
-									: "mobileShell.reconnect",
-						)}
+						<ChevronLeft className="size-4 shrink-0" />
+						<span className="shrink-0 font-medium">{t("reader.return")}</span>
+						<span className="truncate text-muted-foreground">
+							{selectedPaper.title}
+						</span>
 					</button>
 				)}
-				<div className="min-h-0 flex-1 overflow-hidden">
-					<div hidden={tab !== "library" || !!selectedPaper} className="h-full">
-						<MobileLibraryPage
-							canWrite={status.canWrite !== false}
-							key={scope}
-							scope={scope}
-							connected={connected}
-							libraryState={libraryState}
-							papers={papers}
-							loading={papersLoading}
-							selected={selectedPaper}
-							onSelect={setSelectedPaper}
-							query={libraryQuery}
-							filters={libraryFilters}
-							onFiltersChange={setLibraryFilters}
-							onClear={clearLibraryFilters}
+				<MobileTabs
+					tab={tab}
+					onTab={changeTab}
+					covered={inReader}
+					library={library}
+					agent={agent}
+				/>
+				{selectedPaper && (
+					<EdgeSwipeBack
+						key={selectedPaper.id}
+						active={inReader}
+						onBack={closeReader}
+					>
+						<MobileHeader
+							title={selectedPaper.title}
+							leading={
+								<Button
+									type="button"
+									variant="ghost"
+									size="icon"
+									className="size-11"
+									aria-label={t("reader.back")}
+									onClick={closeReader}
+								>
+									<ChevronLeft className="size-6" />
+								</Button>
+							}
+							trailing={
+								<MobileReaderModeToggle
+									mode={readerMode}
+									onChange={setReaderMode}
+								/>
+							}
 						/>
-					</div>
-					{inReader && (
-						<EdgeSwipeBack onBack={closeReader}>
+						{inReader && connectionNotice}
+						<div className="min-h-0 flex-1">
 							<MobileReaderPage
-								canWrite={status.canWrite !== false}
-								canAgent={status.canAgent !== false}
-								key={selectedPaper.path || selectedPaper.id}
+								canWrite={canWrite}
+								canAgent={canAgent}
 								paper={selectedPaper}
 								mode={readerMode}
 								scope={scope}
@@ -326,99 +323,40 @@ function MobileAppContent({
 									setTab("agent");
 								}}
 							/>
-						</EdgeSwipeBack>
-					)}
-					<div hidden={tab !== "agent"} className="h-full">
-						{status.canAgent === false ? (
-							<p className="p-6 text-muted-foreground text-sm">
-								{t("mobileShell.agentDenied")}
-							</p>
-						) : (
-							<MobileAgentPage
-								key={JSON.stringify([scope, selectedAgentId])}
-								selectedAgentId={selectedAgentId}
-								sessionId={agentSessionId}
-								onSessionId={setAgentSessionId}
-								historyOpen={historyOpen}
-								onHistoryOpenChange={setHistoryOpen}
-								connected={connected}
-								active={tab === "agent"}
-								scope={scope}
-								draftRequest={draftRequest}
-								onDraftConsumed={consume}
-								onPendingChange={setPending}
-								onBusyChange={setBusy}
-							/>
+						</div>
+						{canAgent && pending > 0 && (
+							<button
+								className="min-h-11 shrink-0 bg-muted text-sm md:hidden"
+								type="button"
+								onClick={() => setTab("agent")}
+							>
+								{t("mobileShell.pending", { count: pending })}
+							</button>
 						)}
-					</div>
-				</div>
-				{inReader && pending > 0 && (
-					<button
-						className="min-h-11 bg-muted text-sm"
-						type="button"
-						onClick={() => setTab("agent")}
-					>
-						{t("mobileShell.pending", { count: pending })}
-					</button>
+					</EdgeSwipeBack>
 				)}
-				<div
-					className={
-						inReader
-							? "hidden"
-							: "flex items-center justify-around gap-1 border-t px-2 py-1 md:justify-end"
-					}
-				>
-					<nav
-						className="flex flex-1 md:hidden"
-						aria-label={t("tabs.navigation")}
-					>
-						{(["library", "agent"] as const).map((id) => {
-							const Icon = id === "library" ? Library : MessagesSquare;
-							return (
-								<button
-									key={id}
-									type="button"
-									aria-current={tab === id ? "page" : undefined}
-									onClick={() => setTab(id)}
-									className="flex min-h-12 flex-1 items-center justify-center gap-2 rounded-xl text-muted-foreground text-sm aria-[current=page]:bg-muted aria-[current=page]:font-semibold aria-[current=page]:text-foreground"
-								>
-									<Icon className="size-5" />
-									{id === "library" && selectedPaper
-										? t("reader.pdf")
-										: t(`tabs.${id}`)}
-									{id === "agent" && pending > 0 && (
-										<span className="rounded-full bg-primary px-2 text-primary-foreground">
-											{pending}
-										</span>
-									)}
-								</button>
-							);
-						})}
-					</nav>
-					{pending > 0 && (
-						<button
-							type="button"
-							className="mr-auto hidden px-2 text-sm md:block"
-							onClick={() => setTab("agent")}
-						>
-							{t("mobileShell.pending", { count: pending })}
-						</button>
-					)}
-					<MobileInbox
-						share={share}
-						onConsumed={clearShare}
-						scope={scope}
-						connected={connected && status.canWrite !== false}
-						refresh={() => libraryState.refresh()}
-						onFind={(q) => {
-							clearLibraryFilters();
-							setLibraryQuery(q);
-							setSelectedPaper(null);
-							setTab("library");
-						}}
-					/>
-				</div>
 			</main>
+			<MobileNav
+				tab={tab}
+				onTab={changeTab}
+				onMenu={showMenu}
+				pending={canAgent ? pending : 0}
+				reading={inReader}
+			>
+				<MobileInbox
+					share={share}
+					onConsumed={clearShare}
+					scope={scope}
+					connected={connected}
+					canWrite={canWrite}
+					target={[status.hostName, status.vaultName]
+						.filter(Boolean)
+						.join(" · ")}
+					open={inboxOpen}
+					onOpenChange={setInboxOpen}
+					libraryState={libraryState}
+				/>
+			</MobileNav>
 			<MobileSidebar
 				open={sidebarOpen}
 				onOpenChange={setSidebarOpen}
@@ -429,8 +367,4 @@ function MobileAppContent({
 			/>
 		</div>
 	);
-}
-
-function MobileBrand() {
-	return <img src={agenteroLogo} alt="Agentero" className="size-8" />;
 }
