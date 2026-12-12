@@ -22,13 +22,7 @@ import { PagePointerProvider } from "@embedpdf/plugin-interaction-manager/react"
 import { LayoutAnalysisLayer } from "@embedpdf/plugin-layout-analysis/react";
 import { SearchLayer } from "@embedpdf/plugin-search/react";
 import { TilingLayer } from "@embedpdf/plugin-tiling/react";
-import {
-	Bookmark,
-	CircleAlert,
-	EyeOff,
-	Languages,
-	Loader2,
-} from "lucide-react";
+import { CircleAlert, EyeOff, Languages, Loader2 } from "lucide-react";
 import {
 	memo,
 	type MouseEvent as ReactMouseEvent,
@@ -155,6 +149,7 @@ import type { PdfNavigationRegion } from "@/lib/pdf/pending-pdf-page";
 import type { SelectionPin } from "@/lib/pdf/selection";
 import { citationLinksForTranslation } from "@/lib/pdf/text-reference-link";
 import type { PdfCommentDisplay } from "@/lib/settings";
+import { PageBookmarkButton } from "../chrome/page-bookmark-button";
 
 /**
  * Paint unrotated PDF-point layers (highlights, selection tint) in the same
@@ -1420,51 +1415,16 @@ export const PdfPageLayers = memo(function PdfPageLayers({
 			 * use engine.renderPageRect and are unaffected.
 			 */}
 			{onBookmarkPage && !immersiveReading && (
-				<button
-					type="button"
-					data-pdf-chrome
-					className={cn(
-						"absolute top-2 right-2 z-10 flex size-7 items-center justify-center rounded-sm transition-[color,opacity,transform] duration-150 hover:opacity-100 active:scale-90 focus-visible:opacity-100 focus-visible:outline-1 focus-visible:outline-offset-2 focus-visible:outline-current motion-reduce:transform-none motion-reduce:transition-none",
-						pageBookmarked
-							? pdfDark
-								? "text-[#ef8791]"
-								: "text-[#bd4554]"
-							: pdfDark
-								? "text-white/50 hover:text-[#ef8791]"
-								: "text-black/35 hover:text-[#bd4554]",
-						pageBookmarked
-							? "opacity-100"
-							: pageHovered
-								? "opacity-70"
-								: "opacity-0 [@media(hover:none)]:opacity-60",
-					)}
-					disabled={bookmarkSaving}
-					aria-busy={bookmarkSaving}
-					aria-pressed={pageBookmarked}
-					aria-label={t(
-						pageBookmarked
-							? "pdf.bookmarks.removePage"
-							: "pdf.bookmarks.addPage",
-						{ page: pageIndex + 1 },
-					)}
-					title={t(
-						pageBookmarked
-							? "pdf.bookmarks.removePage"
-							: "pdf.bookmarks.addPage",
-						{ page: pageIndex + 1 },
-					)}
-					onPointerDown={(event) => event.stopPropagation()}
-					onClick={(event) => {
-						event.stopPropagation();
-						onBookmarkPage(pageIndex);
+				<PageBookmarkButton
+					{...{
+						pageIndex,
+						pageBookmarked,
+						pageHovered,
+						bookmarkSaving,
+						onBookmarkPage,
+						pdfDark,
 					}}
-				>
-					<Bookmark
-						className="size-4"
-						strokeWidth={1.75}
-						fill={pageBookmarked ? "currentColor" : "none"}
-					/>
-				</button>
+				/>
 			)}
 			{paperRaster}
 			{mode.sentencePairing || elementSelecting ? (
