@@ -1,0 +1,21 @@
+crates/agentero-core/src/features/paper/analyze/refs/claims.rs
+  s_c67a95606e2ef0::t_8902a5f24df192 131,460-464,486,524
+src-tauri/src/features/agent/install/windows_path.rs
+  s_c67a95606e2ef0::t_43eec985314765 99-102
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "42b158586eff64cfe27a2ab8e407f30b3ca75dc5",
+  "prompts": {},
+  "sessions": {
+    "s_c67a95606e2ef0": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26ad9-6042-7a90-bb47-abe1af6d3685",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Qiyuan Chen <chenqiyuan1012@gmail.com>"
+    }
+  }
+}
