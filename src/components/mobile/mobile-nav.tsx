@@ -1,10 +1,10 @@
-import { Library, MessagesSquare } from "lucide-react";
+import { Library, MessagesSquare, Rss } from "lucide-react";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import agenteroLogo from "@/assets/agentero-logo.svg";
 import { cn } from "@/lib/core/utils";
 
-export type MobileTab = "library" | "agent";
+export type MobileTab = "library" | "feed" | "agent";
 
 export function MobileBrand({ onClick }: { onClick?: () => void }) {
 	const { t } = useTranslation("mobile");
@@ -50,8 +50,9 @@ export function MobileNav({
 			<div className="mb-4 hidden md:block">
 				<MobileBrand onClick={onMenu} />
 			</div>
-			{(["library", "agent"] as const).map((id) => {
-				const Icon = id === "library" ? Library : MessagesSquare;
+			{(["library", "feed", "agent"] as const).map((id) => {
+				const Icon =
+					id === "library" ? Library : id === "feed" ? Rss : MessagesSquare;
 				return (
 					<button
 						key={id}

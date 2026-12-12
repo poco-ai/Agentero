@@ -2,6 +2,7 @@
 	"tabs": {
 		"navigation": "Main navigation",
 		"library": "Library",
+		"feed": "Feed",
 		"agent": "Agent",
 		"settings": "Settings"
 	},
@@ -86,6 +87,14 @@
 		"historyDeleteFailed": "Could not delete this session.",
 		"historyDeleteAgentFailed": "Hidden here. The Agent kept its own copy.",
 		"restoring": "Restoring session…"
+	},
+	"feed": {
+		"title": "arXiv new papers",
+		"loading": "Loading papers…",
+		"empty": "No papers",
+		"loadFailed": "Failed to load feed",
+		"retry": "Retry",
+		"refresh": "Refresh"
 	},
 	"settings": {
 		"menu": "Open menu",
