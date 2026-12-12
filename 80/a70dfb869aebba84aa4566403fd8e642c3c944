@@ -1,0 +1,150 @@
+crates/agentero-core/src/features/paper/publication.rs
+  s_df8bc89d1eb0d1::t_a234d3cfbebd07 18
+  s_df8bc89d1eb0d1::t_39edeac67b790e 1-17,19-28,30-57,63-64,74-83,100-109,113-121,127-137
+  s_df8bc89d1eb0d1::t_2562f236fd262c 29,58-62,110-112,122-126
+  s_df8bc89d1eb0d1::t_740f374e21e6a2 69-73
+  s_df8bc89d1eb0d1::t_638c64cf13fb06 65-68
+  s_df8bc89d1eb0d1::t_af4376dae78da3 84-99
+crates/agentero-core/src/features/paper/analyze/parse/mod.rs
+  s_df8bc89d1eb0d1::t_2562f236fd262c 332-333
+  s_df8bc89d1eb0d1::t_2cfc4bbe5c568a 217-220,232,243,282
+  s_df8bc89d1eb0d1::t_a1ad68ed7b15f7 226-230
+  s_df8bc89d1eb0d1::t_ffda5d51364420 210-216
+crates/agentero-core/src/features/paper/import/code_repo.rs
+  s_df8bc89d1eb0d1::t_2562f236fd262c 87,101,117-130
+crates/agentero-core/src/features/vault/rename/mod.rs
+  s_df8bc89d1eb0d1::t_39edeac67b790e 137-140
+crates/agentero-core/src/features/paper/mod.rs
+  s_df8bc89d1eb0d1::t_39edeac67b790e 14
+  s_df8bc89d1eb0d1::t_af4376dae78da3 15
+crates/agentero-core/src/features/paper/import/auto_ingest.rs
+  s_df8bc89d1eb0d1::t_c9b9c397baca77 29,297
+  s_df8bc89d1eb0d1::t_a234d3cfbebd07 218,268-276,278-288,290-291,299-302,304,396-404,409-411
+crates/agentero-core/src/features/paper/import/paper_import/mod.rs
+  s_df8bc89d1eb0d1::t_e8037ff7afdc06 627,633-634,643-678,681-686,694
+  s_df8bc89d1eb0d1::t_c9b9c397baca77 13-14,203-204,208-209,226,369,374-375,386
+  s_df8bc89d1eb0d1::t_10530a917fc4b2 635-640
+  s_df8bc89d1eb0d1::t_2cfc4bbe5c568a 190,217,224-225,245,262,696,703
+  s_df8bc89d1eb0d1::t_a234d3cfbebd07 246,264,305
+  s_df8bc89d1eb0d1::t_a1ad68ed7b15f7 255-258,697-702
+crates/agentero-core/src/features/paper/analyze/refs/mod.rs
+  s_df8bc89d1eb0d1::t_740f374e21e6a2 27-28,117,132-133,138-140,209-210,223-224,238,255-263,281-282,327-329,365,368-370,372-375,419-423
+  s_df8bc89d1eb0d1::t_2562f236fd262c 20,118,239,265-267,269-273,371
+crates/agentero-core/src/features/paper/analyze/refs/check.rs
+  s_df8bc89d1eb0d1::t_740f374e21e6a2 492-493
+  s_df8bc89d1eb0d1::t_2562f236fd262c 446-447
+crates/agentero-core/src/features/paper/catalog/mod.rs
+  s_df8bc89d1eb0d1::t_2562f236fd262c 232-233
+crates/agentero-core/src/features/paper/analyze/refs/citing.rs
+  s_df8bc89d1eb0d1::t_2562f236fd262c 526,539,552-556,559-563,566-572,574-575,781,900
+  s_df8bc89d1eb0d1::t_ffda5d51364420 525,527,538,540,551,557-558,564-565,573,576-579,780,782,899,901
+crates/agentero-core/src/features/paper/import/mod.rs
+  s_df8bc89d1eb0d1::t_a234d3cfbebd07 1540
+  s_df8bc89d1eb0d1::t_c9b9c397baca77 66,1478-1489,1492,1504,1541
+crates/agentero-core/src/features/paper/import/download.rs
+  s_df8bc89d1eb0d1::t_5915bad4e57849 756
+  s_df8bc89d1eb0d1::t_dce9a352576152 2463-2466,2485-2488
+  s_df8bc89d1eb0d1::t_2cfc4bbe5c568a 373-374,387-391,510,526-527,646,648,653-654,911-916,1858,1862-1863,1894,1897,1913-1914,2015
+  s_df8bc89d1eb0d1::t_d0a82f55e018c0 621,658,757-759
+  s_df8bc89d1eb0d1::t_5a66b7fd770ee5 479,484-500,503,596-598,860-862,932,937,943,998,1002,1009,1113,1127-1128,1234-1250,1259,1272,1284,1297,1343,1362-1366,1369,1393,1409-1415
+  s_df8bc89d1eb0d1::t_a1ad68ed7b15f7 375-386,405-406,647,649-652,856-858,921-923,1129-1133
+  s_df8bc89d1eb0d1::t_7c8da1fb0a2241 395-398,428-446,450,1223-1225,1230
+  s_df8bc89d1eb0d1::t_638c64cf13fb06 15,562,588,618,620,644,678,688,703,729,752,782,806,831,859,927,933,935,979,995-997,1115,1126,1253,1268-1269,1293,1334-1335,1965,2056
+  s_df8bc89d1eb0d1::t_afb99f4673e445 394,1226-1229,1231-1233
+  s_df8bc89d1eb0d1::t_3a388a30d04a7f 607
+  s_df8bc89d1eb0d1::t_bba5357a1267ff 392-393,399-400,917-918,1251
+crates/agentero-core/src/features/vault/trash/mod.rs
+  s_df8bc89d1eb0d1::t_39edeac67b790e 536-538,610
+crates/agentero-core/src/features/paper/import/webpage.rs
+  s_df8bc89d1eb0d1::t_2562f236fd262c 332-333,360,362-366
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "80a70dfb869aebba84aa4566403fd8e642c3c944",
+  "prompts": {},
+  "sessions": {
+    "s_df8bc89d1eb0d1": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26a70-7d9a-7aa3-aeb7-b4a1661406d2",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Qiyuan Chen <chenqiyuan1012@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_0a34dbfc5ce9a1": 2,
+    "t_10530a917fc4b2": 1,
+    "t_22610b0f0f2d55": 1,
+    "t_236010432ed9dc": 1,
+    "t_2562f236fd262c": 1,
+    "t_2a571b566114af": 1,
+    "t_2cfc4bbe5c568a": 1,
+    "t_2d10adf331b9cf": 2,
+    "t_2d5e84c3c5bec3": 2,
+    "t_2f7fd5616cc688": 2,
+    "t_39edeac67b790e": 1,
+    "t_3ae09ca3d8c710": 2,
+    "t_4381c0aa7e4399": 1,
+    "t_4395f0f6c9fe7f": 1,
+    "t_45c331ae7ec254": 2,
+    "t_47610e18b138c8": 2,
+    "t_4fd19c78697bba": 1,
+    "t_5205a3b39cff99": 1,
+    "t_52d7cafbc52e92": 1,
+    "t_567987f7e99586": 2,
+    "t_5aef0136abe7d6": 2,
+    "t_637c9960a32f50": 2,
+    "t_638c64cf13fb06": 1,
+    "t_689aead2beb435": 2,
+    "t_6f362ef7316a7f": 1,
+    "t_6f3d4c19fd7622": 1,
+    "t_739809cb61dc99": 1,
+    "t_740f374e21e6a2": 1,
+    "t_7b0d2f0daa7096": 1,
+    "t_7c8da1fb0a2241": 2,
+    "t_8264f3a8244b03": 2,
+    "t_83c9d1ff5c46e6": 1,
+    "t_87ba55c9e09a84": 2,
+    "t_87fdd1c47da395": 2,
+    "t_8b14b25a0505ce": 1,
+    "t_8f3063539ff4ba": 1,
+    "t_901438a5d92dff": 1,
+    "t_905210b70b17e3": 1,
+    "t_90fe3193ae5589": 2,
+    "t_93ff72229bcc20": 2,
+    "t_986e3feed4f706": 2,
+    "t_9b800d3c44b5a0": 2,
+    "t_9db363e60cfe63": 1,
+    "t_a1ad68ed7b15f7": 2,
+    "t_a234d3cfbebd07": 1,
+    "t_a2685f33a87697": 2,
+    "t_a3f96c889fd807": 1,
+    "t_a557a8782172b4": 1,
+    "t_a663184ef844ea": 1,
+    "t_a763a9a1f3a0e8": 1,
+    "t_ae9a457a25d61e": 1,
+    "t_aed9331a5e2037": 2,
+    "t_b4178e84a1173b": 2,
+    "t_b88e5baa756c34": 1,
+    "t_bad1d0020d246e": 2,
+    "t_c05c085bef0e57": 1,
+    "t_c849eedcffd5cd": 1,
+    "t_c9b9c397baca77": 1,
+    "t_d04b4f592f98b9": 2,
+    "t_dff918339c9bbf": 2,
+    "t_e52057f0c66db9": 2,
+    "t_e57057a5299077": 2,
+    "t_e69633bca13b0f": 1,
+    "t_e8037ff7afdc06": 1,
+    "t_e832050d9afc33": 1,
+    "t_e9e6ef14a5cf4e": 2,
+    "t_ee1e2f1727dd37": 2,
+    "t_ef074ee6db6ddc": 2,
+    "t_f12a5a56fe77a7": 1,
+    "t_fba6d5feb4a023": 1,
+    "t_fcd4cf9309f6b8": 2,
+    "t_ffda5d51364420": 1
+  }
+}
