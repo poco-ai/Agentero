@@ -2,6 +2,7 @@
 	"tabs": {
 		"navigation": "主导航",
 		"library": "论文库",
+		"feed": "信息流",
 		"agent": "Agent",
 		"settings": "设置"
 	},
@@ -78,6 +79,14 @@
 		"historyDeleteFailed": "无法删除这个会话。",
 		"historyDeleteAgentFailed": "已在此隐藏，Agent 仍保留自己的会话记录。",
 		"restoring": "正在恢复会话…"
+	},
+	"feed": {
+		"title": "arXiv 新论文",
+		"loading": "正在加载论文…",
+		"empty": "暂没有论文",
+		"loadFailed": "加载信息流失败",
+		"retry": "重试",
+		"refresh": "刷新"
 	},
 	"settings": {
 		"menu": "打开菜单",

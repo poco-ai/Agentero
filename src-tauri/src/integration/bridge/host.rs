@@ -18,6 +18,8 @@ use crate::features::agent::{
 };
 use crate::features::markdown::search::{self, VaultSearchArgs};
 use crate::features::paper::catalog::papers;
+use crate::features::paper::discovery::recommend::{recommend, RecommendResult};
+use crate::features::system::settings::AppSettingsStore;
 use crate::features::vault::tree;
 use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
 use base64::Engine;
@@ -873,6 +875,24 @@ async fn dispatch_rpc(
             }
             let args: Params = serde_json::from_value(params)?;
             to_value(papers::set_tags(vault_root, &args.path, &args.tags)?)
+        }
+        "recommend_arxiv" => {
+            #[derive(Deserialize)]
+            #[serde(rename_all = "camelCase")]
+            struct Params {
+                #[serde(default)]
+                categories: Option<Vec<String>>,
+                #[serde(default)]
+                top_n: Option<usize>,
+                #[serde(default)]
+                force: bool,
+            }
+            let args: Params = serde_json::from_value(params)?;
+            // Read managed state before awaiting: the guard must not cross an await.
+            let embedding = app.state::<AppSettingsStore>().embedding_config();
+            let result =
+                recommend(vault_root, args.categories, args.top_n, args.force, embedding).await?;
+            to_value(result)
         }
         _ => Err(AppError::message("Bridge RPC method is not allowed")),
     }

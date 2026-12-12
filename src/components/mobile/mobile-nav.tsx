@@ -1,10 +1,10 @@
-import { Library } from "lucide-react";
+import { Library, Rss } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { AgentLogo } from "@/components/agent/agent-logo";
 import type { AgentTemplate } from "@/lib/agent";
 import { cn } from "@/lib/core/utils";
 
-export type MobileTab = "library" | "agent";
+export type MobileTab = "library" | "feed" | "agent";
 
 const TAB_GAP = "0.25rem";
 
@@ -21,7 +21,7 @@ export function MobileNav({
 }) {
 	const { t } = useTranslation("mobile");
 	const sidebar = variant === "sidebar";
-	const tabs: MobileTab[] = ["library", "agent"];
+	const tabs: MobileTab[] = ["library", "feed", "agent"];
 	const activeIndex = Math.max(0, tabs.indexOf(tab));
 
 	return (
@@ -50,6 +50,13 @@ export function MobileNav({
 				sidebar={sidebar}
 			/>
 			<TabButton
+				id="feed"
+				icon={Rss}
+				tab={tab}
+				onTab={onTab}
+				sidebar={sidebar}
+			/>
+			<TabButton
 				id="agent"
 				tab={tab}
 				onTab={onTab}
@@ -69,7 +76,7 @@ function TabButton({
 	agentTemplate,
 }: {
 	id: MobileTab;
-	icon?: typeof Library;
+	icon?: typeof Library | typeof Rss;
 	tab: MobileTab;
 	onTab: (tab: MobileTab) => void;
 	sidebar: boolean;
