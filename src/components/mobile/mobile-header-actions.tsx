@@ -18,36 +18,51 @@ import {
 import type { AgentDescriptor } from "@/lib/agent/api";
 import { cn } from "@/lib/core/utils";
 
-const MODES: Array<{ id: MobileReaderMode; icon: typeof BookOpen }> = [
-	{ id: "pdf", icon: BookOpen },
-	{ id: "notes", icon: FileText },
-];
-
 export function MobileReaderModeToggle({
 	mode,
+	wide,
 	onChange,
 }: {
 	mode: MobileReaderMode;
+	wide: boolean;
 	onChange: (mode: MobileReaderMode) => void;
 }) {
 	const { t } = useTranslation("mobile");
+	if (wide)
+		return (
+			<Button
+				size="lg"
+				className="min-h-11"
+				variant="secondary"
+				aria-pressed={mode === "notes"}
+				onClick={() => onChange(mode === "notes" ? "pdf" : "notes")}
+			>
+				<FileText />
+				{t(mode === "notes" ? "reader.hideNotes" : "reader.showNotes")}
+			</Button>
+		);
 	return (
-		<div className="flex shrink-0 rounded-lg border bg-muted p-0.5">
-			{MODES.map(({ id, icon: Icon }) => (
-				<button
-					key={id}
-					type="button"
-					aria-label={t(`reader.${id}`)}
-					aria-pressed={mode === id}
-					onClick={() => onChange(id)}
-					className={cn(
-						"grid size-9 place-items-center rounded-md",
-						mode === id && "bg-background shadow-raised",
-					)}
-				>
-					<Icon className="size-4" />
-				</button>
-			))}
+		<div className="flex shrink-0 rounded-2xl bg-muted p-0.5">
+			{(["pdf", "notes"] as const).map((id) => {
+				const Icon = id === "pdf" ? BookOpen : FileText;
+				return (
+					<button
+						key={id}
+						type="button"
+						aria-label={t(`reader.${id}`)}
+						aria-pressed={mode === id}
+						onClick={() => onChange(id)}
+						className={cn(
+							"grid size-11 place-items-center rounded-[0.875rem]",
+							mode === id
+								? "bg-background shadow-raised"
+								: "text-muted-foreground",
+						)}
+					>
+						<Icon className="size-5" />
+					</button>
+				);
+			})}
 		</div>
 	);
 }

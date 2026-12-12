@@ -9,6 +9,7 @@ import {
 	type PdfTransferProgress,
 	prepareBridgePaperPdf,
 } from "@/lib/bridge/pdf";
+import { pdfSha256 } from "@/lib/pdf/reflow/cache-utils";
 import { readPin } from "./offline-library";
 
 export type MobilePdfLoading =
@@ -50,7 +51,10 @@ export async function loadMobilePaperPdf({
 	): Promise<MobilePdfCandidate> => {
 		const bytes = await blob.arrayBuffer();
 		signal.throwIfAborted();
-		return { ...candidate, bytes };
+		const sha256 =
+			candidate.sha256 ?? (await pdfSha256(bytes).catch(() => undefined));
+		signal.throwIfAborted();
+		return { ...candidate, bytes, sha256 };
 	};
 	type BridgePdf = Awaited<ReturnType<typeof prepareBridgePaperPdf>>;
 	let bridge: BridgePdf | undefined;

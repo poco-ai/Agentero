@@ -167,9 +167,28 @@ function MobileAppContent({
 		[busy, selectedAgentId, selectAgent],
 	);
 
+	const mainRef = useRef<HTMLElement>(null);
 	const agentRef = useRef<MobileAgentHandle>(null);
 	const [agentTitle, setAgentTitle] = useState("");
 	const [inboxOpen, setInboxOpen] = useState(false);
+	const [wide, setWide] = useState(false);
+	useEffect(() => {
+		const main = mainRef.current;
+		if (!main) return;
+		let frame = 0;
+		const observer = new ResizeObserver(([entry]) => {
+			cancelAnimationFrame(frame);
+			frame = requestAnimationFrame(() =>
+				setWide(entry.contentRect.width >= 860),
+			);
+		});
+		observer.observe(main);
+		return () => {
+			cancelAnimationFrame(frame);
+			observer.disconnect();
+		};
+	}, []);
+
 	const inReader = tab === "library" && selectedPaper !== null;
 	const canWrite = status.canWrite !== false;
 	const canAgent = status.canAgent !== false;
@@ -251,7 +270,10 @@ function MobileAppContent({
 
 	return (
 		<div className="flex h-full min-h-0 flex-col overflow-hidden pb-(--mobile-safe-bottom) text-foreground md:flex-row md:pt-(--mobile-safe-top)">
-			<main className="relative flex min-h-0 min-w-0 flex-1 flex-col">
+			<main
+				ref={mainRef}
+				className="relative flex min-h-0 min-w-0 flex-1 flex-col"
+			>
 				<MobileHeader
 					inert={inReader}
 					title={
@@ -327,6 +349,7 @@ function MobileAppContent({
 							}
 							trailing={
 								<MobileReaderModeToggle
+									wide={wide}
 									mode={readerMode}
 									onChange={setReaderMode}
 								/>
@@ -341,9 +364,19 @@ function MobileAppContent({
 								mode={readerMode}
 								scope={scope}
 								connected={connected}
+								wide={wide}
+								pin={libraryState.pins.find(
+									(pin) => pin.paper.id === selectedPaper.id,
+								)}
+								downloadProgress={libraryState.downloads.progress.get(
+									selectedPaper.id,
+								)}
+								onDetails={(source) =>
+									libraryState.showDetails(selectedPaper, source ?? {})
+								}
 								onModeChange={setReaderMode}
-								onAsk={(prompt) => {
-									setDraftRequest({ text: prompt, sources: [] });
+								onAsk={(prompt, source) => {
+									setDraftRequest({ text: prompt, sources: [source] });
 									setTab("agent");
 								}}
 							/>

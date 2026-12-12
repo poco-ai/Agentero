@@ -62,6 +62,8 @@
 		"empty": "选择一篇论文",
 		"save": "保存笔记",
 		"saving": "保存中…",
+		"showNotes": "显示笔记",
+		"hideNotes": "收起笔记",
 		"return": "返回原文"
 	},
 	"agent": {
@@ -305,6 +307,21 @@
 		"active": "进行中",
 		"finished": "已结束",
 		"checkDesktop": "请在电脑的任务列表中查看失败原因和重试选项。"
+	},
+	"readerDesign": {
+		"more": "更多阅读工具",
+		"searching": "正在搜索…",
+		"noResults": "无结果",
+		"downloaded": "已下载",
+		"review": "核对差异",
+		"previewHint": "核对两份笔记后，可直接修改合并草稿。点保存后才会更新电脑上的笔记。",
+		"preview": "合并草稿",
+		"apply": "使用这份草稿",
+		"undo": "撤销",
+		"noteActions": "笔记操作",
+		"localOnly": "本机草稿 · 仅可读取电脑笔记",
+		"showQuotes": "显示摘录",
+		"editMarkdown": "编辑 Markdown"
 	},
 	"agentDesign": {
 		"removeSource": "移除引用「{{title}}」{{page}}",

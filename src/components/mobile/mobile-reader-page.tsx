@@ -1,12 +1,5 @@
-import { Info } from "lucide-react";
-import {
-	lazy,
-	Suspense,
-	useEffect,
-	useRef,
-	useState,
-	useSyncExternalStore,
-} from "react";
+import { ChevronRight, Info, LoaderCircle } from "lucide-react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
 	loadMobilePaperPdf,
@@ -14,34 +7,28 @@ import {
 	type MobilePdfLoading,
 } from "@/components/mobile/mobile-paper-pdf";
 import type { MobileReaderMode } from "@/components/mobile/types";
-import { PaperTitle } from "@/components/paper/paper-title";
 import { Button } from "@/components/ui/button";
+import {
+	ResizableGroup,
+	ResizableHandle,
+	ResizablePanel,
+} from "@/components/ui/resizable";
 import { PageSkeleton } from "@/components/ui/skeleton";
 import type { PdfDocumentLoadResult } from "@/components/viewer/pdf/types";
 import { cn } from "@/lib/core/utils";
 import { paperRemoteAssetsFromMetadata } from "@/lib/paper";
-import { tagName } from "@/lib/paper/tags";
 import type { PaperMetadata } from "@/lib/paper/types";
+import { embedPdfDocumentId } from "@/lib/pdf/document-id";
 import { MobileReaderControls } from "./mobile-reader-controls";
 import { MobileReaderNotes, useMobileNotes } from "./mobile-reader-notes";
+import type { PinnedPaper } from "./offline-library";
+import type { MobileReaderSource, ReaderPdf } from "./reader-source";
 
 const MobilePdfViewer = lazy(() =>
 	import("@/components/viewer/pdf/pdf-viewer").then((module) => ({
 		default: module.PdfViewer,
 	})),
 );
-
-// Match Tailwind's md breakpoint: wide screens show both panes, while narrow
-// screens switch to notes without discarding the open document.
-const WIDE_READER_QUERY = "(min-width: 48rem)";
-function subscribeToReaderWidth(onChange: () => void) {
-	const media = window.matchMedia(WIDE_READER_QUERY);
-	media.addEventListener("change", onChange);
-	return () => media.removeEventListener("change", onChange);
-}
-function isWideReader() {
-	return window.matchMedia(WIDE_READER_QUERY).matches;
-}
 
 type ReaderProps = {
 	canWrite?: boolean;
@@ -51,7 +38,11 @@ type ReaderProps = {
 	scope: string;
 	connected: boolean;
 	onModeChange: (mode: MobileReaderMode) => void;
-	onAsk: (prompt: string) => void;
+	wide: boolean;
+	pin?: PinnedPaper;
+	downloadProgress?: number;
+	onAsk: (prompt: string, source: MobileReaderSource) => void;
+	onDetails: (source?: ReaderPdf) => void;
 };
 
 export function MobileReaderPage(props: ReaderProps) {
@@ -69,8 +60,15 @@ function Reader({
 	onAsk,
 	scope,
 	paperKey,
+	wide,
+	pin,
+	downloadProgress,
+	onDetails,
 }: ReaderProps & { paperKey: string }) {
-	const wide = useSyncExternalStore(subscribeToReaderWidth, isWideReader);
+	const split = wide && mode === "notes";
+	const covered = !wide && mode === "notes";
+	const [target, setTarget] = useState<{ page: number } | null>(null);
+	const [version, setVersion] = useState<string>();
 	const note = useMobileNotes({
 		canWrite,
 		paperKey,
@@ -84,37 +82,67 @@ function Reader({
 		requestAnimationFrame(() => {
 			const el = note.editor.current;
 			if (!el) return;
-			el.focus();
+			el.focus({ preventScroll: true });
+			el.scrollIntoView({ block: "nearest" });
 			el.setSelectionRange(el.value.length, el.value.length);
 			el.scrollTop = el.scrollHeight;
 		});
 	};
+	const notes = (
+		<MobileReaderNotes
+			note={note}
+			title={paper.title}
+			version={version}
+			onJump={(page) => {
+				setTarget({ page });
+				if (!wide) onModeChange("pdf");
+			}}
+		/>
+	);
 	return (
-		<section
-			className={cn(
-				"flex h-full min-h-0 flex-col",
-				wide && mode === "notes" && "grid grid-cols-2 divide-x",
-			)}
-		>
-			<div
-				className={cn(
-					"min-h-0 min-w-0 flex-1 flex-col",
-					!wide && mode === "notes" ? "hidden" : "flex",
+		<section className="relative h-full min-h-0">
+			<ResizableGroup orientation="horizontal" className="h-full">
+				<ResizablePanel id="reader" minSize={split ? 520 : undefined}>
+					<div
+						inert={covered}
+						className={cn(
+							"flex h-full min-w-0 flex-col",
+							covered && "invisible",
+						)}
+					>
+						<MobilePdfPreview
+							key={pin?.pinnedAt}
+							paper={paper}
+							paperKey={paperKey}
+							connected={connected}
+							scope={scope}
+							remoteUrl={paperRemoteAssetsFromMetadata(paper).pdfUrl}
+							canAgent={canAgent}
+							onAsk={onAsk}
+							onNote={onNote}
+							saving={note.saving}
+							onDetails={onDetails}
+							onVersion={setVersion}
+							downloadProgress={downloadProgress}
+							target={target}
+						/>
+					</div>
+				</ResizablePanel>
+				{split && (
+					<>
+						<ResizableHandle
+							data-no-swipe
+							className="flex w-3 items-center justify-center bg-muted/50"
+						>
+							<span className="h-10 w-1 rounded-full bg-foreground/25" />
+						</ResizableHandle>
+						<ResizablePanel id="notes" minSize={320} defaultSize={360}>
+							{notes}
+						</ResizablePanel>
+					</>
 				)}
-			>
-				<MobilePdfPreview
-					paper={paper}
-					paperKey={paperKey}
-					connected={connected}
-					scope={scope}
-					remoteUrl={paperRemoteAssetsFromMetadata(paper).pdfUrl}
-					canAgent={canAgent}
-					onAsk={onAsk}
-					onNote={onNote}
-					saving={note.saving}
-				/>
-			</div>
-			{mode === "notes" && <MobileReaderNotes note={note} />}
+			</ResizableGroup>
+			{covered && <div className="absolute inset-0 bg-background">{notes}</div>}
 		</section>
 	);
 }
@@ -127,7 +155,7 @@ type PdfPreviewState =
 			versionChanged: boolean;
 			onDocumentLoad: (result: PdfDocumentLoadResult) => void;
 	  }
-	| { kind: "error"; detail?: string };
+	| { kind: "error"; detail?: string; offline?: boolean };
 
 const checkingCache: PdfPreviewState = {
 	kind: "loading",
@@ -144,7 +172,22 @@ function MobilePdfPreview({
 	onNote,
 	saving,
 	remoteUrl,
-}: Pick<ReaderProps, "paper" | "connected" | "scope" | "onAsk" | "canAgent"> & {
+	onDetails,
+	onVersion,
+	downloadProgress,
+	target,
+}: Pick<
+	ReaderProps,
+	| "paper"
+	| "connected"
+	| "scope"
+	| "onAsk"
+	| "canAgent"
+	| "onDetails"
+	| "downloadProgress"
+> & {
+	target: { page: number } | null;
+	onVersion: (sha256?: string) => void;
 	paperKey: string;
 	onNote: (text: string) => void;
 	saving: boolean;
@@ -157,17 +200,19 @@ function MobilePdfPreview({
 	const { id } = paper;
 	const connectedRef = useRef(connected);
 	connectedRef.current = connected;
-	const [details, setDetails] = useState(false);
+	const [blockSwipe, setBlockSwipe] = useState(false);
+	const docId = `bridge:${encodeURIComponent(paperKey)}`;
 	useEffect(() => {
 		const controller = new AbortController();
 		const { signal } = controller;
 		const load = async (url: string | null, refreshRemote: boolean) => {
 			try {
 				setState(checkingCache);
+				const offline = !connectedRef.current;
 				const candidate = await loadMobilePaperPdf({
 					remoteUrl: url,
 					scope,
-					connected: connectedRef.current,
+					connected: !offline,
 					paperId: id,
 					paperPath: path,
 					signal,
@@ -178,9 +223,10 @@ function MobilePdfPreview({
 				});
 				if (signal.aborted) return;
 				if (!candidate) {
-					setState({ kind: "error" });
+					setState({ kind: "error", offline });
 					return;
 				}
+				onVersion(candidate.sha256);
 				let settled = false;
 				const onDocumentLoad = async (result: PdfDocumentLoadResult) => {
 					if (signal.aborted || settled) return;
@@ -236,7 +282,12 @@ function MobilePdfPreview({
 		};
 		void load(remoteUrl, attempt > 0);
 		return () => controller.abort();
-	}, [attempt, path, remoteUrl, scope, id, paperKey]);
+	}, [attempt, path, remoteUrl, scope, id, paperKey, onVersion]);
+
+	useEffect(() => {
+		if (connected && state.kind === "error" && state.offline)
+			setAttempt((current) => current + 1);
+	}, [connected, state]);
 
 	const retryLoad = () => {
 		setState(checkingCache);
@@ -252,67 +303,65 @@ function MobilePdfPreview({
 							? t("readerExtra.loadFailed")
 							: t("reader.pdfUnavailable")}
 				</p>
-				{detail && (
-					<p className="mt-1 break-words text-muted-foreground">{detail}</p>
-				)}
 			</div>
-			<Button type="button" variant="outline" className="h-11" onClick={retry}>
-				{t("reader.retryPdf")}
-			</Button>
+			{connected && (
+				<Button
+					type="button"
+					variant="outline"
+					className="min-h-11"
+					onClick={retry}
+				>
+					{t("reader.retryPdf")}
+				</Button>
+			)}
 		</div>
 	);
 	const rendering = <MobilePdfSkeleton loading={{ phase: "render" }} />;
+	const candidate = state.kind === "ready" ? state.candidate : null;
+	const source: ReaderPdf | undefined = candidate
+		? {
+				source: candidate.source,
+				pdfPath: candidate.pdfPath,
+				sha256: candidate.sha256,
+				remoteUrl: candidate.source === "remote" ? remoteUrl : null,
+			}
+		: undefined;
 	return (
-		<div className="flex min-h-0 min-w-0 flex-1 flex-col">
+		<div
+			className="flex min-h-0 min-w-0 flex-1 flex-col"
+			data-no-swipe={blockSwipe || undefined}
+		>
 			<button
 				type="button"
-				aria-expanded={details}
-				onClick={() => setDetails(!details)}
-				className="flex min-h-10 shrink-0 items-center gap-2 border-b px-3 text-left text-muted-foreground text-xs"
+				data-no-swipe
+				onClick={() => onDetails(source)}
+				className="flex min-h-11 shrink-0 items-center gap-2 border-b px-4 text-left text-muted-foreground text-sm active:bg-muted"
 			>
 				<Info className="size-4 shrink-0" />
-				{state.kind === "ready" && state.candidate.pinnedAt
-					? t("readerExtra.pinned", {
-							date: new Date(state.candidate.pinnedAt).toLocaleDateString(),
-						})
-					: t("readerExtra.paperDetails")}
-				{state.kind === "ready" && (
-					<span className="ml-auto shrink-0">
-						{t(
-							state.candidate.source === "remote"
-								? "readerExtra.publisher"
-								: "readerExtra.desktopPdf",
-						)}
-					</span>
-				)}
+				<span className="truncate">{t("readerExtra.paperDetails")}</span>
+				<span className="ml-auto flex min-w-0 items-center gap-1 truncate text-xs tabular-nums">
+					{downloadProgress !== undefined ? (
+						<>
+							<LoaderCircle className="size-4 motion-safe:animate-spin" />
+							{downloadProgress > 0 && `${downloadProgress}%`}
+						</>
+					) : (
+						candidate &&
+						(candidate.pinnedAt
+							? t("readerDesign.downloaded")
+							: t(
+									candidate.source === "remote"
+										? "readerExtra.publisher"
+										: "readerExtra.desktopPdf",
+								))
+					)}
+				</span>
+				<ChevronRight className="size-4 shrink-0" />
 			</button>
 			{state.kind === "ready" && state.versionChanged && (
-				<p className="border-b bg-muted p-2 text-xs" role="status">
+				<p className="border-b bg-muted px-4 py-2 text-sm" role="status">
 					{t("readerExtra.olderVersion")}
 				</p>
-			)}
-			{details && (
-				<header className="max-h-[40%] shrink-0 select-text space-y-1 overflow-auto border-b px-4 py-3 text-sm">
-					<h2 className="font-medium text-base">
-						<PaperTitle text={paper.title} />
-					</h2>
-					<p className="text-muted-foreground">
-						{[paper.authors.join(", "), paper.year].filter(Boolean).join(" · ")}
-					</p>
-					{paper.tags.length > 0 && (
-						<p className="truncate text-muted-foreground">
-							{paper.tags.map(tagName).join(" · ")}
-						</p>
-					)}
-					{paper.abstract && (
-						<p className="text-muted-foreground">{paper.abstract}</p>
-					)}
-					{state.kind === "ready" && state.candidate.sha256 && (
-						<p className="break-all text-muted-foreground text-xs">
-							{t("readerExtra.version")} · {state.candidate.sha256}
-						</p>
-					)}
-				</header>
 			)}
 			<div className="flex min-h-0 flex-1 flex-col">
 				{state.kind === "loading" ? (
@@ -320,40 +369,41 @@ function MobilePdfPreview({
 				) : state.kind === "error" ? (
 					renderError(state.detail, retryLoad)
 				) : (
-					<Suspense fallback={rendering}>
-						<MobilePdfViewer
-							source={null}
-							plainViewer
-							readingPositionKey={paperKey}
-							renderReadingControls={(controls) => (
-								<MobileReaderControls
-									controls={controls}
-									paper={paper}
-									saving={saving}
-									canAgent={canAgent}
-									onAsk={onAsk}
-									onNote={onNote}
-									source={{
-										pdfPath: state.candidate.pdfPath,
-										sha256: state.candidate.sha256,
-										remoteUrl:
-											state.candidate.source === "remote" ? remoteUrl : null,
-									}}
-								/>
-							)}
-							sourceBytes={state.candidate.bytes}
-							docId={`bridge:${encodeURIComponent(paperKey)}`}
-							paperRelPath={path || null}
-							className="h-full"
-							loadingFallback={rendering}
-							onDocumentLoad={state.onDocumentLoad}
-							renderLoadError={(error) =>
-								error.stage === "engine"
-									? renderError(error.message, error.retry)
-									: rendering
-							}
-						/>
-					</Suspense>
+					source && (
+						<Suspense fallback={rendering}>
+							<MobilePdfViewer
+								source={null}
+								plainViewer
+								readingPositionKey={paperKey}
+								embeddedTarget={target}
+								renderReadingControls={(controls) => (
+									<MobileReaderControls
+										controls={controls}
+										paper={paper}
+										saving={saving}
+										canAgent={canAgent}
+										onAsk={onAsk}
+										onNote={onNote}
+										source={source}
+										docId={embedPdfDocumentId(docId, state.candidate.bytes)}
+										paperKey={paperKey}
+										onBlockSwipe={setBlockSwipe}
+									/>
+								)}
+								sourceBytes={state.candidate.bytes}
+								docId={docId}
+								paperRelPath={path || null}
+								className="h-full [&_[data-pdf-viewport]]:[scrollbar-width:none] [&_[data-pdf-viewport]::-webkit-scrollbar]:hidden"
+								loadingFallback={rendering}
+								onDocumentLoad={state.onDocumentLoad}
+								renderLoadError={(error) =>
+									error.stage === "engine"
+										? renderError(error.message, error.retry)
+										: rendering
+								}
+							/>
+						</Suspense>
+					)
 				)}
 			</div>
 		</div>

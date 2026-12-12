@@ -62,6 +62,8 @@
 		"empty": "Choose a paper",
 		"save": "Save notes",
 		"saving": "Saving…",
+		"showNotes": "Show notes",
+		"hideNotes": "Hide notes",
 		"return": "Back to paper"
 	},
 	"agent": {
@@ -305,6 +307,21 @@
 		"active": "In progress",
 		"finished": "Finished",
 		"checkDesktop": "Open tasks on your computer for details and retry options."
+	},
+	"readerDesign": {
+		"more": "More reading tools",
+		"searching": "Searching…",
+		"noResults": "No matches",
+		"downloaded": "Downloaded",
+		"review": "Review changes",
+		"previewHint": "Check both versions, then edit the combined draft. Only Save changes the note on your computer.",
+		"preview": "Combined draft",
+		"apply": "Use this draft",
+		"undo": "Undo",
+		"noteActions": "Note actions",
+		"localOnly": "Local draft · Read-only connection",
+		"showQuotes": "Show excerpts",
+		"editMarkdown": "Edit Markdown"
 	},
 	"agentDesign": {
 		"removeSource": "Remove {{title}}, {{page}}",
