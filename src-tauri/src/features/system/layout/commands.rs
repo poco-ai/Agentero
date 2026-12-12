@@ -9,7 +9,6 @@ use tauri::{AppHandle, Emitter, Manager};
 
 /// Read the device-local chrome layout preferences (`chrome.json`).
 #[tauri::command]
-#[specta::specta]
 pub async fn layout_chrome_get(app: AppHandle) -> ApiResult<ChromeLayoutGetResult> {
     let store = app.state::<LayoutStore>();
     match store.get_chrome() {
@@ -21,7 +20,6 @@ pub async fn layout_chrome_get(app: AppHandle) -> ApiResult<ChromeLayoutGetResul
 /// Apply a field-level patch to `chrome.json` and broadcast `layout:chrome-changed`
 /// to all open windows when persisted state changed.
 #[tauri::command]
-#[specta::specta]
 pub async fn layout_chrome_patch(
     app: AppHandle,
     patch: ChromeLayoutPatch,
@@ -40,7 +38,6 @@ pub async fn layout_chrome_patch(
 
 /// Read the device-local workspace layout snapshot for a vault.
 #[tauri::command]
-#[specta::specta]
 pub async fn layout_workspace_get(
     app: AppHandle,
     vault_path: String,
@@ -54,7 +51,6 @@ pub async fn layout_workspace_get(
 
 /// Apply a field-level patch to a vault's workspace layout snapshot.
 #[tauri::command]
-#[specta::specta]
 pub async fn layout_workspace_patch(
     app: AppHandle,
     vault_path: String,

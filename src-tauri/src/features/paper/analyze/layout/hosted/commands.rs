@@ -93,7 +93,6 @@ fn unknown_provider(provider: &str) -> AppError {
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn layout_remote_analyze_pdf(
     app: AppHandle,
     mut args: LayoutRemoteAnalyzePdfArgs,
@@ -152,7 +151,6 @@ pub async fn layout_remote_analyze_pdf(
 /// Cancel one in-flight remote layout analyze command. Unknown or already
 /// settled request ids are a no-op so unmount cleanup can fire unconditionally.
 #[tauri::command]
-#[specta::specta]
 pub fn layout_remote_cancel(request_id: String) -> ApiResult<bool> {
     let cancellation = ACTIVE_REMOTE_LAYOUT_RUNS
         .lock()
@@ -167,7 +165,6 @@ pub fn layout_remote_cancel(request_id: String) -> ApiResult<bool> {
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn layout_remote_probe(
     app: AppHandle,
     mut args: LayoutRemoteProbeArgs,

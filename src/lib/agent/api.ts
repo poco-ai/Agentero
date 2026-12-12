@@ -792,6 +792,8 @@ export async function forkSession(request: {
 	agentId?: string;
 	sessionId: string;
 	vaultPath?: string;
+	/** User messages through the first excluded turn, for cursor validation. */
+	beforeUser?: string[];
 }): Promise<AcpForkSessionResult> {
 	return (await callApiResult(
 		() =>
@@ -799,6 +801,7 @@ export async function forkSession(request: {
 				request.agentId ?? null,
 				request.sessionId,
 				request.vaultPath ?? null,
+				request.beforeUser ?? null,
 			),
 		AGENT_CALL_OPTS,
 	)) as AcpForkSessionResult;

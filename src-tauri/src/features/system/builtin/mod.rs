@@ -83,7 +83,6 @@ pub fn status() -> BuiltinProviderStatus {
 }
 
 #[tauri::command]
-#[specta::specta]
 pub fn builtin_provider_status() -> ApiResult<BuiltinProviderStatus> {
     ApiResult::ok(status())
 }

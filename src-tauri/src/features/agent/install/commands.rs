@@ -11,7 +11,6 @@ use tauri::{AppHandle, Runtime};
 static INSTALL_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 #[tauri::command]
-#[specta::specta]
 pub async fn cli_install_status<R: Runtime>(app: AppHandle<R>) -> ApiResult<CliInstallStatus> {
     // `collect_status` spawns the CLI binary to read its version; on the main
     // thread (sync command) that freezes the whole UI on every About open.
@@ -22,7 +21,6 @@ pub async fn cli_install_status<R: Runtime>(app: AppHandle<R>) -> ApiResult<CliI
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn cli_install_command<R: Runtime>(
     app: AppHandle<R>,
     automatic: Option<bool>,
@@ -81,7 +79,6 @@ pub async fn cli_install_command<R: Runtime>(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn cli_uninstall_command<R: Runtime>(app: AppHandle<R>) -> ApiResult<CliInstallResult> {
     let _guard = INSTALL_LOCK.lock().await;
     match tauri::async_runtime::spawn_blocking(move || run_uninstall(&app)).await {

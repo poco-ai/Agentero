@@ -32,7 +32,6 @@ pub struct WikiRenameHeadingArgs {
 // `run_blocking` — never on the main thread (Windows UI message pump).
 
 #[tauri::command]
-#[specta::specta]
 pub async fn graph_get_backlinks(
     index: State<'_, WikiIndexState>,
     vault_path: String,
@@ -47,7 +46,6 @@ pub async fn graph_get_backlinks(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn wiki_resolve(
     index: State<'_, WikiIndexState>,
     vault_path: String,
@@ -70,7 +68,6 @@ pub async fn wiki_resolve(
 
 /// Resolve and read the exact source projection for one `![[...]]` embed.
 #[tauri::command]
-#[specta::specta]
 pub async fn wiki_embed_read(
     index: State<'_, WikiIndexState>,
     vault_path: String,
@@ -89,7 +86,6 @@ pub async fn wiki_embed_read(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn wiki_search(
     index: State<'_, WikiIndexState>,
     vault_path: String,
@@ -108,7 +104,6 @@ pub async fn wiki_search(
 /// Explicitly rename one saved heading and rewrite every resolved inbound
 /// heading fragment as one rollback-capable local transaction.
 #[tauri::command]
-#[specta::specta]
 pub async fn wiki_rename_heading(
     args: WikiRenameHeadingArgs,
     index: State<'_, WikiIndexState>,
@@ -142,7 +137,6 @@ pub async fn wiki_rename_heading(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn graph_rebuild(
     index: State<'_, WikiIndexState>,
     vault_path: String,
@@ -179,7 +173,6 @@ pub struct GraphApplyPathsArgs {
 /// Update the wiki index from known paths. A cold index, or a path that is not
 /// a file or a single paper folder, falls back to [`graph_rebuild`].
 #[tauri::command]
-#[specta::specta]
 pub async fn graph_apply_paths(
     index: State<'_, WikiIndexState>,
     args: GraphApplyPathsArgs,
@@ -237,7 +230,6 @@ pub struct VaultGraphSnapshotArgs {
 /// Build the unified Vault knowledge graph snapshot (Markdown wikilinks,
 /// library papers, paper-attached notes, and co-cited unimported ghost papers).
 #[tauri::command]
-#[specta::specta]
 pub async fn vault_graph_snapshot(
     index: State<'_, WikiIndexState>,
     args: VaultGraphSnapshotArgs,

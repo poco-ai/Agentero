@@ -1161,34 +1161,23 @@ fn key_paths(value: &serde_json::Value) -> BTreeSet<String> {
 /// Named-field keys of a mirror's specta type — used for the mirrors of
 /// inline `json!` payloads, which intentionally do not derive `Serialize`.
 fn specta_field_keys<T: specta::Type>() -> BTreeSet<String> {
-    use specta::datatype::{DataType, Fields};
+    use specta::datatype::{DataType, Fields, Reference};
     let mut types = specta::Types::default();
-    let dt = <T as specta::Type>::definition(&mut types);
-    // Named structs are registered into `types` and returned as a reference;
-    // anonymous ones come back inline. Unwrap either form to the struct.
-    let struct_ty = match dt {
-        DataType::Struct(s) => s,
-        DataType::Reference(_) => {
-            let mut found = None;
-            for entry in types.into_unsorted_iter() {
-                if let Some(DataType::Struct(s)) = &entry.ty {
-                    assert!(
-                        found.is_none(),
-                        "multiple structs registered for one mirror"
-                    );
-                    found = Some(s.clone());
-                }
-            }
-            found.unwrap_or_else(|| {
-                panic!("mirror {} registered no struct", std::any::type_name::<T>())
-            })
+    let dt = T::definition(&mut types);
+    // Resolve the mirror itself, even if its fields register other structs.
+    let resolved = match &dt {
+        DataType::Reference(Reference::Named(reference)) => {
+            types.get(reference).and_then(|entry| entry.ty.as_ref())
         }
-        other => panic!(
-            "mirror {} must be a struct, got {other:?}",
-            std::any::type_name::<T>()
-        ),
+        inline => Some(inline),
     };
-    match struct_ty.fields {
+    let Some(DataType::Struct(struct_ty)) = resolved else {
+        panic!(
+            "mirror {} must be a struct, got {resolved:?}",
+            std::any::type_name::<T>()
+        );
+    };
+    match &struct_ty.fields {
         Fields::Named(named) => named
             .fields
             .iter()

@@ -27,7 +27,6 @@ pub struct OpenReviewPdfVerification {
 
 /// Verify access to a PDF on the catalog entry the user chose to retry.
 #[tauri::command]
-#[specta::specta]
 pub async fn paper_verify_openreview_pdf(
     app: tauri::AppHandle,
     vault_path: String,
@@ -68,7 +67,6 @@ pub async fn paper_verify_openreview_pdf(
 /// Batch resolve identifiers and write papers into vault.
 /// Deduplicates within the batch and against existing catalog entries.
 #[tauri::command]
-#[specta::specta]
 pub async fn lookup_import_batch(
     app: tauri::AppHandle,
     remote: State<'_, Arc<dyn RemoteImportOps>>,
@@ -157,7 +155,6 @@ pub struct ChatImportExtractResult {
 /// machine, share pages are fetched once and the page text is dropped after
 /// extraction.
 #[tauri::command]
-#[specta::specta]
 pub async fn chat_import_extract(
     args: ChatImportExtractArgs,
 ) -> Result<ApiResult<ChatImportExtractResult>, String> {
@@ -197,7 +194,6 @@ pub struct SkillInstallArgs {
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn skill_install(args: SkillInstallArgs) -> ApiResult<Vec<SkillImportResult>> {
     let op = OpTimer::start_with(
         "skill_install",
@@ -213,7 +209,6 @@ pub async fn skill_install(args: SkillInstallArgs) -> ApiResult<Vec<SkillImportR
 }
 
 #[tauri::command]
-#[specta::specta]
 pub fn skill_discard(discovery_id: String) -> ApiResult<()> {
     let op = OpTimer::start_with(
         "skill_discard",
@@ -224,7 +219,6 @@ pub fn skill_discard(discovery_id: String) -> ApiResult<()> {
 
 /// Import local PDF file(s) into the vault as paper folders (copy + catalog + liteparse).
 #[tauri::command]
-#[specta::specta]
 pub async fn paper_import_local_pdf(
     app: tauri::AppHandle,
     remote: State<'_, Arc<dyn RemoteImportOps>>,
@@ -275,7 +269,6 @@ pub async fn paper_import_local_pdf(
 
 /// Stage a path-less OS drop (File bytes as base64) into `~/.agentero/import-tmp/`.
 #[tauri::command]
-#[specta::specta]
 pub async fn paper_stage_import_file(
     args: StageImportFileArgs,
 ) -> ApiResult<StageImportFileResult> {
@@ -307,7 +300,6 @@ pub struct WebpageSnapshotResult {
 /// entry. Backs the library "recapture" action for pages imported while the
 /// origin was unreachable or behind a WAF.
 #[tauri::command]
-#[specta::specta]
 pub async fn paper_recapture_webpage(
     cache: State<'_, CapsCache>,
     vault_path: String,
@@ -342,7 +334,6 @@ pub async fn paper_recapture_webpage(
 /// arXiv id is not sent to title search); S2 `publicationVenue` enriches
 /// truncated Crossref / empty Translator venues. Title search is fallback.
 #[tauri::command]
-#[specta::specta]
 pub async fn paper_resolve_identifier(args: PaperResolveIdentifierArgs) -> ApiResult<PaperRecord> {
     let text = trunc(args.text.trim(), 60);
     let op = OpTimer::start_with("paper_resolve_identifier", format!("text={text}"));
@@ -416,7 +407,6 @@ pub struct NotesTemplateSeedResult {
 /// Seed `{vault}/.agentero/templates/NOTES.md` with a starting template for
 /// the `custom` paper-note mode. Never overwrites an existing template.
 #[tauri::command]
-#[specta::specta]
 pub fn notes_template_seed(vault_path: String) -> ApiResult<NotesTemplateSeedResult> {
     let op = OpTimer::start_with(
         "notes_template_seed",

@@ -8,7 +8,7 @@
 //! without a restart; toggling auto sync off stops scheduling new passes.
 
 use crate::integration::sync::config;
-use notify_debouncer_full::notify::{RecursiveMode, Watcher};
+use notify_debouncer_full::notify::RecursiveMode;
 use notify_debouncer_full::{new_debouncer, DebouncedEvent};
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -159,7 +159,7 @@ async fn run_loop(
         }
     };
     if let Some(d) = &mut debouncer {
-        if let Err(e) = d.watcher().watch(&dir, RecursiveMode::Recursive) {
+        if let Err(e) = d.watch(&dir, RecursiveMode::Recursive) {
             log::warn!(target: "agentero::sync", "auto-sync watch failed: {e}");
         }
     }

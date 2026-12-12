@@ -98,7 +98,6 @@ fn report(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn writing_sync_project(
     project_dir: String,
     remote: String,
@@ -111,7 +110,6 @@ pub async fn writing_sync_project(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn writing_git_log(project_dir: String) -> ApiResult<WritingGitLog> {
     match read_git_log(Path::new(&project_dir)).await {
         Ok(value) => ApiResult::ok(value),
@@ -120,7 +118,6 @@ pub async fn writing_git_log(project_dir: String) -> ApiResult<WritingGitLog> {
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn writing_git_diff(project_dir: String, commit: String) -> ApiResult<WritingGitDiff> {
     match read_git_diff(Path::new(&project_dir), &commit).await {
         Ok(value) => ApiResult::ok(value),
@@ -129,7 +126,6 @@ pub async fn writing_git_diff(project_dir: String, commit: String) -> ApiResult<
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn writing_git_restore(
     project_dir: String,
     commit: String,

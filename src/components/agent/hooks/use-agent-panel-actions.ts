@@ -274,60 +274,73 @@ export function useAgentPanelActions({
 		],
 	);
 
-	const handleForkSession = useCallback(async () => {
-		const session = getActiveSession();
-		const lines = getActiveLines();
-		if (lines.length === 0) return;
-
-		let nativeSessionId: string | null = null;
-		const providerId = session?.providerSessionId?.trim();
-		if (providerId && session?.agentId) {
-			try {
-				const res = await forkSession({
-					agentId: session.agentId,
-					sessionId: providerId,
-					vaultPath: vaultPath ?? undefined,
-				});
-				if (res.native && res.sessionId) {
-					nativeSessionId = res.sessionId;
+	const forkConversation = useCallback(
+		async (
+			session: AgentSessionRecord | null,
+			lines: ChatLine[],
+			boundary?: number,
+			restorePrompt?: string,
+		) => {
+			let nativeSessionId: string | null = null;
+			const providerId = session?.providerSessionId?.trim();
+			// A message fork must stop before the next user turn. When no
+			// exact boundary exists, keep the local context-seeded behavior.
+			const canFork =
+				boundary === undefined ||
+				(boundary > 0 && lines[boundary]?.kind === "user");
+			if (canFork && providerId && session?.agentId) {
+				try {
+					const res = await forkSession({
+						agentId: session.agentId,
+						sessionId: providerId,
+						vaultPath: vaultPath ?? undefined,
+						beforeUser:
+							boundary === undefined
+								? undefined
+								: lines
+										.slice(0, boundary + 1)
+										.flatMap((line) =>
+											line.kind === "user" ? [line.text] : [],
+										),
+					});
+					if (res.native && res.sessionId) nativeSessionId = res.sessionId;
+				} catch {
+					// Graceful fallback to context-seeded fork.
 				}
-			} catch {
-				// Graceful fallback to context-seeded fork.
+				if (getActiveSession()?.id !== session.id) return;
 			}
-		}
+			openForkedConversation({
+				sourceSession: session,
+				slicedLines: boundary === undefined ? lines : lines.slice(0, boundary),
+				nativeSessionId,
+				restorePrompt,
+			});
+			toast.success(
+				nativeSessionId ? t("fork.createdNative") : t("fork.created"),
+			);
+		},
+		[getActiveSession, openForkedConversation, t, vaultPath],
+	);
 
-		openForkedConversation({
-			sourceSession: session,
-			slicedLines: lines,
-			nativeSessionId,
-		});
-		toast.success(
-			nativeSessionId ? t("fork.createdNative") : t("fork.created"),
-		);
-	}, [getActiveLines, getActiveSession, openForkedConversation, t, vaultPath]);
+	const handleForkSession = useCallback(async () => {
+		const lines = getActiveLines();
+		if (lines.length) await forkConversation(getActiveSession(), lines);
+	}, [forkConversation, getActiveLines, getActiveSession]);
 
 	const handleForkFromMessage = useCallback(
 		(lineId: string, kind: "user" | "agent") => {
-			const session = getActiveSession();
 			const lines = getActiveLines();
 			const idx = lines.findIndex((line) => line.id === lineId);
-			if (idx < 0) return;
-			const targetLine = lines[idx];
-			const slicedLines =
-				kind === "user" ? lines.slice(0, idx) : lines.slice(0, idx + 1);
-			const restorePrompt =
-				kind === "user" && targetLine?.kind === "user"
-					? targetLine.text
-					: undefined;
-			openForkedConversation({
-				sourceSession: session,
-				slicedLines,
-				nativeSessionId: null,
-				restorePrompt,
-			});
-			toast.success(t("fork.created"));
+			const target = lines[idx];
+			if (!target || target.kind !== kind) return;
+			void forkConversation(
+				getActiveSession(),
+				lines,
+				kind === "user" ? idx : idx + 1,
+				target.kind === "user" ? target.text : undefined,
+			);
 		},
-		[getActiveLines, getActiveSession, openForkedConversation, t],
+		[forkConversation, getActiveLines, getActiveSession],
 	);
 
 	const handleCopySessionMarkdown = useCallback(() => {

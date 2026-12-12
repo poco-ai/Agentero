@@ -7,7 +7,6 @@ use super::{status, LayoutModelStatus};
 use crate::core::error::ApiResult;
 
 #[tauri::command]
-#[specta::specta]
 pub fn layout_model_status() -> ApiResult<LayoutModelStatus> {
     ApiResult::ok(status())
 }

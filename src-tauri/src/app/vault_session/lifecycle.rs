@@ -16,7 +16,6 @@ use tauri::Manager;
 /// so the vault-global release below only runs when the last window lets go.
 /// Idempotent per (vault, window).
 #[tauri::command]
-#[specta::specta]
 pub async fn vault_hold(window: tauri::WebviewWindow, path: String) -> ApiResult<()> {
     let op = OpTimer::start_with("vault_hold", format!("path={}", trunc(&path, 200)));
     if let Err(err) = vault_path_arg(&path) {
@@ -40,7 +39,6 @@ pub async fn vault_hold(window: tauri::WebviewWindow, path: String) -> ApiResult
 /// orchestrates the cross-feature release sequence, and only once the calling
 /// window was the last holder of the vault (see [`VaultHolders`]).
 #[tauri::command]
-#[specta::specta]
 pub async fn vault_release(
     app: tauri::AppHandle,
     window: tauri::WebviewWindow,

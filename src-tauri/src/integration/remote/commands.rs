@@ -38,7 +38,6 @@ pub struct RemoteConnectArgs {
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn remote_connect(
     registry: State<'_, Arc<RemoteRegistry>>,
     connector: State<'_, Arc<crate::integration::connector::ConnectorController>>,
@@ -185,7 +184,6 @@ async fn run_ssh_script(
 
 /// Detect the remote OS, CLI/agent runtimes and the login home.
 #[tauri::command]
-#[specta::specta]
 pub async fn remote_probe(args: RemoteProbeArgs) -> Result<ApiResult<RemoteProbeResult>, String> {
     let destination = crate::integration::remote::session::format_ssh_destination(
         &args.host,
@@ -243,7 +241,6 @@ printf 'gitVersion=%s
 
 /// List the sub-directories of one remote folder for the work-directory picker.
 #[tauri::command]
-#[specta::specta]
 pub async fn remote_browse(
     args: RemoteBrowseArgs,
 ) -> Result<ApiResult<RemoteBrowseResult>, String> {
@@ -332,7 +329,6 @@ fn remote_triple(os: &str, arch: &str) -> Option<&'static str> {
 /// the same platform, otherwise download the matching Release asset, then put
 /// it on `~/.local/bin/agentero` over SFTP.
 #[tauri::command]
-#[specta::specta]
 pub async fn remote_install_cli(
     app: tauri::AppHandle,
     args: RemoteProbeArgs,
@@ -452,7 +448,6 @@ printf 'arch=%s
 
 /// Host entries from `~/.ssh/config` for the connect dialog's suggestions (#339).
 #[tauri::command]
-#[specta::specta]
 pub async fn remote_ssh_config_hosts(
 ) -> Result<ApiResult<Vec<crate::integration::remote::ssh_config::SshConfigHost>>, String> {
     Ok(ApiResult::ok(
@@ -469,7 +464,6 @@ pub struct RemoteSessionArgs {
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn remote_disconnect(
     registry: State<'_, Arc<RemoteRegistry>>,
     connector: State<'_, Arc<crate::integration::connector::ConnectorController>>,
@@ -503,7 +497,6 @@ pub async fn remote_disconnect(
 /// Seed bundled content and safely update untouched first-party skills in a
 /// remote vault without overwriting user files.
 #[tauri::command]
-#[specta::specta]
 pub async fn remote_vault_ensure(
     registry: State<'_, Arc<RemoteRegistry>>,
     args: RemoteSessionArgs,
@@ -524,7 +517,6 @@ pub struct RemotePathArgs {
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn remote_list(
     registry: State<'_, Arc<RemoteRegistry>>,
     args: RemotePathArgs,
@@ -537,7 +529,6 @@ pub async fn remote_list(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn remote_read_text(
     registry: State<'_, Arc<RemoteRegistry>>,
     args: RemotePathArgs,
@@ -561,7 +552,6 @@ pub struct RemoteWriteTextArgs {
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn remote_write_text(
     registry: State<'_, Arc<RemoteRegistry>>,
     args: RemoteWriteTextArgs,
@@ -584,7 +574,6 @@ pub async fn remote_write_text(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn remote_mkdir(
     registry: State<'_, Arc<RemoteRegistry>>,
     args: RemotePathArgs,
@@ -606,7 +595,6 @@ pub struct RemoteRemoveArgs {
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn remote_remove(
     registry: State<'_, Arc<RemoteRegistry>>,
     args: RemoteRemoveArgs,
@@ -627,7 +615,6 @@ pub struct RemoteWriteBytesArgs {
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn remote_write_bytes(
     registry: State<'_, Arc<RemoteRegistry>>,
     args: RemoteWriteBytesArgs,
@@ -660,7 +647,6 @@ pub struct RemotePaperGetArgs {
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn remote_paper_get(
     registry: State<'_, Arc<RemoteRegistry>>,
     args: RemotePaperGetArgs,
@@ -676,7 +662,6 @@ pub async fn remote_paper_get(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn remote_paper_list(
     registry: State<'_, Arc<RemoteRegistry>>,
     args: RemoteSessionArgs,
@@ -734,7 +719,6 @@ pub struct RemotePaperSetTagsArgs {
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn remote_paper_set_tags(
     window: tauri::WebviewWindow,
     registry: State<'_, Arc<RemoteRegistry>>,
@@ -759,7 +743,6 @@ pub struct RemotePaperSetIsReadArgs {
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn remote_paper_set_is_read(
     window: tauri::WebviewWindow,
     registry: State<'_, Arc<RemoteRegistry>>,
@@ -791,7 +774,6 @@ pub struct RemoteCacheFileResult {
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn remote_cache_file(
     registry: State<'_, Arc<RemoteRegistry>>,
     args: RemoteCacheFileArgs,
@@ -836,7 +818,6 @@ pub struct RemoteCacheClearResult {
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn remote_cache_clear(
     registry: State<'_, Arc<RemoteRegistry>>,
     args: RemoteCacheClearArgs,
@@ -873,7 +854,6 @@ pub struct RemotePaperRescanResult {
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn remote_paper_rescan(
     window: tauri::WebviewWindow,
     registry: State<'_, Arc<RemoteRegistry>>,

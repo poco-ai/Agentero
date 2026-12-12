@@ -44,6 +44,7 @@ const QUERY_KEEPALIVE_TICK: Duration = Duration::from_secs(15);
 #[derive(Clone, Copy, Debug, Default)]
 pub(crate) struct QueryCaps {
     pub list: bool,
+    pub read: bool,
     pub load: bool,
     pub delete: bool,
     pub fork: bool,
@@ -58,6 +59,9 @@ pub(crate) struct QueryConnection {
     key: PoolKey,
     pub connection: ConnectionTo<Agent>,
     pub caps: QueryCaps,
+    // One checkpoint per transport. A session's replay notifications have no
+    // request ID, so concurrent reads must not register competing collectors.
+    pub history: tokio::sync::Mutex<Option<(String, String, ReplayBuilder)>>,
     /// In-flight `session/load` collectors, keyed by session id.
     sinks: SinkMap,
     end: CancellationToken,
@@ -217,6 +221,13 @@ impl AgentQueryPool {
                     };
                     let caps = QueryCaps {
                         list: init.agent_capabilities.session_capabilities.list.is_some(),
+                        read: init
+                            .meta
+                            .as_ref()
+                            .and_then(|meta| meta.get("sessionRead"))
+                            .and_then(|read| read.get("supported"))
+                            .and_then(serde_json::Value::as_bool)
+                            .unwrap_or(false),
                         load: init.agent_capabilities.load_session,
                         delete: init
                             .agent_capabilities
@@ -283,6 +294,7 @@ impl AgentQueryPool {
             key: key.clone(),
             connection,
             caps,
+            history: Default::default(),
             sinks,
             end,
             last_used,
@@ -387,15 +399,39 @@ impl Default for AgentQueryPool {
     }
 }
 
+/// Cancellation must also detach the collector before a retry starts.
+pub(crate) struct ReplayRegistration<'a> {
+    connection: &'a QueryConnection,
+    session_id: &'a str,
+    sink: ReplaySink,
+}
+
+impl Drop for ReplayRegistration<'_> {
+    fn drop(&mut self) {
+        self.connection.unregister_load(self.session_id, &self.sink);
+    }
+}
+
 impl QueryConnection {
     /// Register a collector for one in-flight `session/load`.
-    pub(crate) fn register_load(&self, session_id: &str, sink: ReplaySink) {
+    pub(crate) fn register_load<'a>(
+        &'a self,
+        session_id: &'a str,
+        sink: ReplaySink,
+    ) -> ReplayRegistration<'a> {
         let mut map = self.sinks.lock().unwrap_or_else(|e| e.into_inner());
-        map.entry(session_id.to_string()).or_default().push(sink);
+        map.entry(session_id.to_string())
+            .or_default()
+            .push(sink.clone());
+        ReplayRegistration {
+            connection: self,
+            session_id,
+            sink,
+        }
     }
 
     /// Drop the collector once the load response arrived (or failed).
-    pub(crate) fn unregister_load(&self, session_id: &str, sink: &ReplaySink) {
+    fn unregister_load(&self, session_id: &str, sink: &ReplaySink) {
         let mut map = self.sinks.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(handles) = map.get_mut(session_id) {
             handles.retain(|handle| !Arc::ptr_eq(handle, sink));

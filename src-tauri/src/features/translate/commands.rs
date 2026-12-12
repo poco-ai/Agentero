@@ -12,7 +12,6 @@ use tauri::{AppHandle, Manager};
 /// translation (no deltas, final text only). Streaming calls are timed by
 /// silence, not by a total deadline.
 #[tauri::command]
-#[specta::specta]
 pub async fn translate_text_stream(
     app: AppHandle,
     mut args: TranslateTextArgs,
@@ -144,7 +143,6 @@ fn prepare_translate_args(app: &AppHandle, args: &mut TranslateTextArgs) -> Resu
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn translate_text(
     app: AppHandle,
     mut args: TranslateTextArgs,

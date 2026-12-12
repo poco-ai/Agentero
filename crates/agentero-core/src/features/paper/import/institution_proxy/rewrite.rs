@@ -4,7 +4,7 @@
 /// with the IV prefixed in plaintext, matching the gateway's URL form
 /// (`/https/{hex(wrdvpnisthebest!)}{hex(ct)}/`).
 pub(crate) fn wengine_host(host: &str) -> String {
-    use aes::cipher::{BlockEncrypt, KeyInit};
+    use aes::cipher::{BlockCipherEncrypt, KeyInit};
     const KEY_IV: &[u8; 16] = b"wrdvpnisthebest!";
     let cipher = aes::Aes128::new_from_slice(KEY_IV).expect("fixed 16-byte key");
     let mut block = aes::Block::from(*KEY_IV);

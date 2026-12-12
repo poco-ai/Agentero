@@ -76,7 +76,6 @@ fn write_cache(path: &Path, mut sidecar: Value, preserve: bool) -> Result<(), Ap
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn layout_translate_cache_write(args: LayoutTranslateCacheWriteArgs) -> ApiResult<()> {
     let paper = match crate::core::fs::resolve_vault(&args.paper_abs_path) {
         Ok(paper) => paper,

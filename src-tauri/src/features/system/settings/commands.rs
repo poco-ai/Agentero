@@ -231,7 +231,6 @@ fn proxy_gateway_url(prefix: &str) -> Result<Url, String> {
 /// may reuse a verified session. A manual request opens the gateway portal.
 /// Returns true when the gateway session was verified.
 #[tauri::command]
-#[specta::specta]
 pub async fn institution_proxy_login_open(
     caller: tauri::WebviewWindow,
     prefix: String,
@@ -846,7 +845,6 @@ async fn verify_cookie(url: &Url, cookie: &str, require_pdf: bool) -> bool {
 
 /// Use the official sign-in page, including any MFA required by the account.
 #[tauri::command]
-#[specta::specta]
 pub async fn openreview_auth_login_open(app: AppHandle) -> Result<bool, String> {
     let url = Url::parse(OPENREVIEW_LOGIN_URL).expect("constant login URL");
     if !open_verification_window(&app, OPENREVIEW_ACCOUNT_WINDOW, &url) {
@@ -874,7 +872,6 @@ pub async fn openreview_auth_login_open(app: AppHandle) -> Result<bool, String> 
 
 /// Return the expiry of the account session for the Settings indicator.
 #[tauri::command]
-#[specta::specta]
 pub async fn openreview_account_expiry() -> Option<i64> {
     openreview_account::session_expiry().await
 }
@@ -1039,7 +1036,6 @@ pub fn install_web_verification_hook(app: AppHandle) {
 }
 
 #[tauri::command]
-#[specta::specta]
 pub fn settings_get(store: State<'_, AppSettingsStore>) -> ApiResult<SettingsGetResult> {
     match store.get() {
         Ok(r) => ApiResult::ok(r),
@@ -1051,7 +1047,6 @@ pub fn settings_get(store: State<'_, AppSettingsStore>) -> ApiResult<SettingsGet
 /// already fall back to it when the app proxy is off; the updater plugin and
 /// the settings UI query it here.
 #[tauri::command]
-#[specta::specta]
 pub fn network_system_proxy() -> ApiResult<Option<String>> {
     ApiResult::ok(crate::core::http::system_proxy_url())
 }
@@ -1062,7 +1057,6 @@ pub fn network_system_proxy() -> ApiResult<Option<String>> {
 /// `run_blocking` and the result is cached for the process lifetime — the
 /// installed-font set does not change while the app is running.
 #[tauri::command]
-#[specta::specta]
 pub async fn list_system_fonts() -> ApiResult<Vec<String>> {
     #[cfg(any(target_os = "ios", target_os = "android"))]
     {
@@ -1111,7 +1105,6 @@ pub async fn list_system_fonts() -> ApiResult<Vec<String>> {
 /// `AppHandle` argument rather than `State<'_, _>`: an async command cannot
 /// borrow the invoke context.
 #[tauri::command]
-#[specta::specta]
 pub async fn settings_set(app: AppHandle, settings: AppSettings) -> ApiResult<AppSettings> {
     let store = app.state::<AppSettingsStore>();
     if let Err(e) = crate::core::http::configure_proxy(
@@ -1134,14 +1127,12 @@ pub async fn settings_set(app: AppHandle, settings: AppSettings) -> ApiResult<Ap
 /// The registry lives in `agentero-core/.../institution_proxy/presets.json`;
 /// exposing it here keeps the UI free of a duplicated address list.
 #[tauri::command]
-#[specta::specta]
 pub fn institution_proxy_presets() -> ApiResult<Vec<InstitutionProxyPreset>> {
     ApiResult::ok(agentero_core::features::paper::import::institution_proxy::presets())
 }
 
 /// Verify access to the preset's campus page or the default publisher PDF.
 #[tauri::command]
-#[specta::specta]
 pub async fn institution_proxy_probe(
     app: AppHandle,
     prefix_override: Option<String>,
@@ -1190,7 +1181,6 @@ pub async fn institution_proxy_probe(
 /// the gateway, and delete matching gateway (and CARSI publisher) cookies from
 /// the WebView cookie store so the next sign-in starts fresh.
 #[tauri::command]
-#[specta::specta]
 pub async fn institution_proxy_login_clear(
     caller: tauri::WebviewWindow,
     prefix: Option<String>,
@@ -1226,7 +1216,6 @@ pub async fn institution_proxy_login_clear(
 /// Returns false when no key is configured, the request fails, or the API
 /// rejects the key (non-200 / non-200 code).
 #[tauri::command]
-#[specta::specta]
 pub async fn easy_scholar_probe(app: AppHandle) -> ApiResult<bool> {
     use crate::features::paper::scholar_api::sources::easy_scholar::EasyScholarApi;
 
