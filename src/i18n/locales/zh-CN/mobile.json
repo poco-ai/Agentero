@@ -23,7 +23,10 @@
 			"pairing": "正在请求配对…",
 			"authenticating": "正在登录电脑…",
 			"connected": "已连接"
-		}
+		},
+		"instructions": "在电脑的「设置 → 移动端访问」中开启访问，显示配对二维码。",
+		"invalid": "请粘贴电脑「移动端访问」中复制的完整配对链接。",
+		"failed": "配对未成功。请检查网络，并从电脑获取新的配对链接。"
 	},
 	"library": {
 		"search": "搜索论文",
@@ -40,7 +43,9 @@
 		"resultCount_one": "{{count}} 篇论文",
 		"resultCount_other": "{{count}} 篇论文",
 		"noMatches": "没有符合搜索和筛选条件的论文。",
-		"clearFilters": "清除筛选"
+		"clearFilters": "清除筛选",
+		"clearSearch": "清除搜索",
+		"searchHint": "搜索论文"
 	},
 	"reader": {
 		"back": "返回论文库",
@@ -57,7 +62,10 @@
 		"retryPdf": "重试",
 		"empty": "选择一篇论文",
 		"save": "保存笔记",
-		"saving": "保存中…"
+		"saving": "保存中…",
+		"showNotes": "显示笔记",
+		"hideNotes": "收起笔记",
+		"return": "返回原文"
 	},
 	"agent": {
 		"title": "Agent",
@@ -85,7 +93,17 @@
 		"connected": "已连接",
 		"offline": "离线",
 		"addDevice": "添加设备",
-		"disconnect": "断开连接"
+		"disconnect": "断开连接",
+		"device": "电脑与权限",
+		"resume": "恢复连接",
+		"paused": "已断开",
+		"read": "只读",
+		"write": "可读写",
+		"agent": "可使用 Agent",
+		"noAgent": "未授权 Agent",
+		"pausing": "已断开 · 恢复连接",
+		"reconnecting": "正在重连…",
+		"cleanupFailed": "未能清除本机的全部下载。"
 	},
 	"errors": {
 		"connect": "无法连接",
@@ -285,6 +303,70 @@
 			"latexCompile": "LaTeX编译",
 			"jevSmartHighlights": "智能高亮",
 			"citationCheck": "引用检查"
-		}
+		},
+		"attention": "需要处理",
+		"active": "进行中",
+		"finished": "已结束",
+		"checkDesktop": "请在电脑的任务列表中查看失败原因和重试选项。"
+	},
+	"readerDesign": {
+		"more": "更多阅读工具",
+		"searching": "正在搜索…",
+		"noResults": "无结果",
+		"downloaded": "已下载",
+		"review": "核对差异",
+		"previewHint": "核对两份笔记后，可直接修改合并草稿。点保存后才会更新电脑上的笔记。",
+		"preview": "合并草稿",
+		"apply": "使用这份草稿",
+		"undo": "撤销",
+		"noteActions": "笔记操作",
+		"localOnly": "本机草稿 · 仅可读取电脑笔记",
+		"showQuotes": "显示摘录",
+		"editMarkdown": "编辑 Markdown"
+	},
+	"agentDesign": {
+		"removeSource": "移除引用「{{title}}」{{page}}",
+		"source": "论文引用",
+		"truncated": "所选内容较长，仅发送上方节选。",
+		"draftTitle": "还有未发送的草稿",
+		"incoming": "新问题",
+		"replace": "改用新问题",
+		"keep": "保留原草稿",
+		"send": "发送",
+		"undated": "日期未知",
+		"confirmDelete": "删除对话「{{title}}」？",
+		"cancelRequest": "取消本次请求",
+		"question": "问卷",
+		"discardDraft": "放弃未发送的草稿并新建对话？",
+		"loadFailed": "无法载入 Agent 列表。",
+		"loading": "正在载入 Agent…",
+		"empty": "直接输入问题，或在论文里选一段文字提问。",
+		"check": "核对任务状态"
+	},
+	"libraryDesign": {
+		"year": "{{year}} 年",
+		"removeFilter": "移除{{label}}筛选 {{value}}",
+		"etAl": "{{author}} 等",
+		"resume": "继续阅读",
+		"downloading": "正在下载…",
+		"readable_one": "本机可离线阅读 {{count}} 篇",
+		"readable_other": "本机可离线阅读 {{count}} 篇",
+		"prepare": "重新连接电脑后，打开论文详情下载 PDF，即可离线阅读。",
+		"removeDownload": "移除后需要重新下载才能离线阅读。电脑上的 PDF 会保留。",
+		"sourceDetails": "来源与 PDF 版本",
+		"notes": "笔记",
+		"tables": "表格",
+		"pending": "本机待发",
+		"review": "去电脑核对",
+		"completed": "已完成",
+		"unavailable": "暂时找不到这篇论文，请重新连接并刷新论文库。",
+		"searchAll": "搜索全部论文",
+		"link": "链接笔记 · Mobile Inbox",
+		"readOnly": "当前连接仅可阅读。先存到本机，获得写入权限后再手动发送。",
+		"offline": "当前离线。先存到本机，重新连接后再手动发送。",
+		"viewRecord": "{{state}} · 查看记录",
+		"checkFirst": "请先核对电脑上的论文库和 Mobile Inbox，确认没有收到后再重发。",
+		"removeLocal": "这条记录尚未发送。移除后将丢失来源和收集理由。",
+		"resend": "已核对，重新发送"
 	}
 }

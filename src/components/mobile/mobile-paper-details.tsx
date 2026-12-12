@@ -1,16 +1,10 @@
 import { BookOpen, Copy, Download, Minus, Plus, Undo2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { PaperTitle } from "@/components/paper/paper-title";
 import { Button } from "@/components/ui/button";
-import {
-	Dialog,
-	DialogContent,
-	DialogDescription,
-	DialogTitle,
-} from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { bridgeRpc } from "@/lib/bridge/client";
-import { prepareBridgePaperPdf } from "@/lib/bridge/pdf";
 import { notifyError, notifySuccess } from "@/lib/core/notify";
 import {
 	paperRemoteAssetsFromMetadata,
@@ -24,7 +18,13 @@ import {
 import type { PaperMetadata, PaperTagInput } from "@/lib/paper/types";
 import { tagChipStyle } from "@/lib/ui/tag-colors";
 import type { LibraryState } from "./hooks/use-mobile-papers";
-import { type PinnedPaper, removePin, savePin } from "./offline-library";
+import { MobileSheet } from "./mobile-sheet";
+import {
+	type PinnedPaper,
+	readPin,
+	removePin,
+	savePin,
+} from "./offline-library";
 
 type Change = { isRead: boolean } | { tags: PaperTagInput[] };
 
@@ -74,7 +74,7 @@ export function MobilePaperDetails({
 	canWrite?: boolean;
 	libraryState: LibraryState;
 	pin?: PinnedPaper;
-	onOpen: (paper: PaperMetadata) => void;
+	onOpen?: (paper: PaperMetadata) => void;
 	onClose: () => void;
 }) {
 	const { t } = useTranslation("mobile");
@@ -82,13 +82,31 @@ export function MobilePaperDetails({
 	const [undo, setUndo] = useState<Change | null>(null);
 	const [tag, setTag] = useState("");
 	const [busy, setBusy] = useState(false);
-	const [progress, setProgress] = useState<number | null>(null);
-	const [error, setError] = useState("");
+	const { downloads, details } = libraryState;
+	const progress = downloads.progress.get(paper.id);
+	const [confirmRemove, setConfirmRemove] = useState(false);
+	const [removed, setRemoved] =
+		useState<Awaited<ReturnType<typeof readPin>>>(null);
+	const [invalidTag, setInvalidTag] = useState(false);
 	const task = useRef<AbortController | null>(null);
 	useEffect(() => () => task.current?.abort(), []);
 	const assets = paperRemoteAssetsFromMetadata(paper);
 	const source =
 		assets.htmlUrl ?? resolveRemoteUrl(paper.source_url) ?? assets.pdfUrl;
+	const version = details?.source?.source ? details.source : pin;
+	const links = [
+		{ label: "DOI", value: paper.doi },
+		{ label: "", value: source },
+		{
+			label:
+				version?.source === "remote"
+					? t("readerExtra.publisher")
+					: t("readerExtra.desktopPdf"),
+			value: details?.source?.remoteUrl ?? version?.pdfPath,
+		},
+		{ label: "SHA-256", value: version?.sha256 },
+	];
+	const tags = visiblePaperTags(paper.tags);
 	const copy = async (text: string) => {
 		try {
 			await navigator.clipboard.writeText(text);
@@ -105,7 +123,7 @@ export function MobilePaperDetails({
 		const controller = new AbortController();
 		task.current = controller;
 		setBusy(true);
-		setError("");
+		setInvalidTag(false);
 		try {
 			await action(controller.signal);
 		} catch (e) {
@@ -113,12 +131,11 @@ export function MobilePaperDetails({
 				const conflict =
 					e instanceof Error && e.message.includes("paper_conflict");
 				if (conflict) void libraryState.refresh();
-				setError(conflict ? t("shelf.conflict") : fallback);
+				notifyError(conflict ? t("shelf.conflict") : fallback);
 			}
 		} finally {
 			setBusy(false);
 			task.current = null;
-			setProgress(null);
 		}
 	};
 	const edit = (change: Change, reverse = false) =>
@@ -136,83 +153,49 @@ export function MobilePaperDetails({
 			setTag("");
 			libraryState.onChange(updated);
 		}, t("shelf.editFailed"));
-	const download = (remote: boolean) =>
-		run(async (signal) => {
-			setProgress(0);
-			let blob: Blob;
-			let sha256: string | undefined;
-			let pdfPath: string | undefined;
-			if (remote && assets.pdfUrl) {
-				const res = await fetch(assets.pdfUrl, { signal, cache: "reload" });
-				if (!res.ok) throw new Error();
-				blob = await res.blob();
-			} else {
-				const verified = await bridgeRpc<PaperMetadata>("paper_get", {
-					path: paper.path,
-				});
-				signal.throwIfAborted();
-				if (verified.id !== paper.id) throw new Error("paper_conflict");
-				const prepared = await prepareBridgePaperPdf(paper.path, signal, scope);
-				blob =
-					prepared.cached ??
-					(await prepared.download(({ loaded, total }) =>
-						setProgress(Math.round((100 * loaded) / total)),
-					));
-				pdfPath = prepared.file.path;
-				sha256 = prepared.file.sha256;
-			}
-			signal.throwIfAborted();
-			if (!(await blob.slice(0, 1024).text()).includes("%PDF-"))
-				throw new Error();
-			// WebKit can stall an IndexedDB transaction storing a Blob. Persist the verified bytes.
-			const buffer = await blob.arrayBuffer();
-			if (globalThis.crypto?.subtle) {
-				const bytes = await crypto.subtle.digest("SHA-256", buffer);
-				const digest = Array.from(new Uint8Array(bytes), (n) =>
-					n.toString(16).padStart(2, "0"),
-				).join("");
-				if (sha256 && digest !== sha256) throw new Error();
-				sha256 = digest;
-			}
-			const next: PinnedPaper = {
-				paper,
-				source: remote ? "remote" : "bridge",
-				pinnedAt: Date.now(),
-				size: blob.size,
-				sha256,
-				pdfPath,
-			};
-			await savePin(scope, next, buffer, signal);
-			libraryState.onPin(paper.id, next);
-		}, t("shelf.downloadFailed"));
 	const remove = () =>
-		run(async () => {
+		run(async (signal) => {
+			const original = await readPin(scope, paper.id);
+			signal.throwIfAborted();
 			await removePin(scope, paper.id);
 			libraryState.onPin(paper.id);
+			setRemoved(original);
+			setConfirmRemove(false);
 		}, t("shelf.removeFailed"));
+	const restore = () =>
+		run(async (signal) => {
+			if (!removed) return;
+			await savePin(
+				scope,
+				removed.pin,
+				await removed.blob.arrayBuffer(),
+				signal,
+			);
+			libraryState.onPin(paper.id, removed.pin);
+			setRemoved(null);
+		}, t("shelf.downloadFailed"));
 	const editable = canWrite && connected && !!paper.path && !busy;
+	const downloadDisabled = !connected || busy || libraryState.restoring;
 	return (
-		<Dialog
+		<MobileSheet
 			open
+			title={t("readerExtra.paperDetails")}
 			onOpenChange={(value) => {
 				if (!value) onClose();
 			}}
+			className="break-words [overflow-wrap:anywhere]"
 		>
-			<DialogContent
-				onOpenAutoFocus={(e) => e.preventDefault()}
-				className="max-h-[80dvh] overflow-y-auto break-words sm:max-w-lg"
-				onTouchStart={(e) => e.stopPropagation()}
-			>
-				<div className="min-w-0 space-y-2 pr-6">
-					<DialogTitle className="select-text leading-snug">
-						{paper.title}
-					</DialogTitle>
-					<DialogDescription className="select-text">
-						{[paper.authors.join(", "), paper.publication, paper.year]
-							.filter(Boolean)
-							.join(" · ")}
-					</DialogDescription>
-				</div>
+			<div className="min-w-0 space-y-2 select-text">
+				<h2 className="font-semibold text-xl leading-tight tracking-tight">
+					<PaperTitle text={paper.title} />
+				</h2>
+				<p className="text-muted-foreground text-sm leading-relaxed">
+					{[paper.authors.join(", "), paper.publication, paper.year]
+						.filter(Boolean)
+						.join(" · ")}
+				</p>
+			</div>
+			{onOpen && (
 				<Button
 					disabled={busy}
 					onClick={() => onOpen(paper)}
@@ -221,90 +204,149 @@ export function MobilePaperDetails({
 					<BookOpen />
 					{t("shelf.open")}
 				</Button>
-				{error && (
-					<p role="alert" className="text-destructive">
-						{error}
-					</p>
-				)}
+			)}
+			<div className="space-y-2">
 				{pin && (
-					<p className="text-muted-foreground">
+					<p role="status" className="text-muted-foreground text-sm">
 						{t(
 							pin.source === "bridge"
 								? "shelf.desktopCopy"
 								: "shelf.externalCopy",
-						)}{" "}
-						· {(pin.size / 1048576).toFixed(1)} MiB ·{" "}
+						)}
+						{" · "}
+						{formatSize(pin.size)} ·{" "}
 						{new Date(pin.pinnedAt).toLocaleDateString()}
 					</p>
 				)}
-				{progress !== null ? (
+				{progress !== undefined ? (
 					<div className="flex items-center gap-2">
 						<progress
+							aria-label={t("reader.pdfLoading.remote")}
 							className="min-w-0 flex-1"
 							max="100"
 							value={progress || undefined}
 						/>
-						<Button variant="outline" onClick={() => task.current?.abort()}>
+						<Button
+							variant="ghost"
+							className="min-h-11"
+							onClick={() => downloads.cancel(paper.id)}
+						>
 							{t("connect.cancel")}
 						</Button>
+					</div>
+				) : confirmRemove ? (
+					<div className="space-y-2 rounded-xl bg-muted p-3">
+						<p>{t("libraryDesign.removeDownload")}</p>
+						<div className="flex flex-wrap justify-end gap-2">
+							<Button
+								variant="ghost"
+								className="min-h-11"
+								disabled={busy}
+								onClick={() => setConfirmRemove(false)}
+							>
+								{t("connect.cancel")}
+							</Button>
+							<Button
+								variant="destructive"
+								className="min-h-11"
+								disabled={busy}
+								onClick={remove}
+							>
+								{t("shelf.remove")}
+							</Button>
+						</div>
 					</div>
 				) : (
 					<div className="flex flex-wrap gap-2">
 						<Button
-							variant="outline"
-							disabled={
-								!connected || !paper.path || busy || libraryState.restoring
-							}
-							onClick={() => download(false)}
+							variant="secondary"
+							className="h-auto min-h-11 max-w-full whitespace-normal"
+							disabled={downloadDisabled || !paper.path}
+							onClick={() => {
+								setRemoved(null);
+								void downloads.start(paper);
+							}}
 						>
 							<Download />
 							{t(pin ? "shelf.redownload" : "shelf.download")}
 						</Button>
 						{assets.pdfUrl && (
 							<Button
-								variant="outline"
-								disabled={busy || libraryState.restoring || !connected}
-								onClick={() => download(true)}
+								variant="secondary"
+								className="h-auto min-h-11 max-w-full whitespace-normal"
+								disabled={downloadDisabled}
+								onClick={() => {
+									setRemoved(null);
+									void downloads.start(paper, assets.pdfUrl ?? undefined);
+								}}
 							>
 								{t("shelf.fromSite")}
 							</Button>
 						)}
 						{pin && (
-							<Button variant="ghost" disabled={busy} onClick={remove}>
+							<Button
+								variant="ghost"
+								className="min-h-11"
+								disabled={busy}
+								onClick={() => setConfirmRemove(true)}
+							>
 								{t("shelf.remove")}
+							</Button>
+						)}
+						{removed && !pin && (
+							<Button
+								variant="ghost"
+								className="min-h-11"
+								disabled={busy}
+								onClick={restore}
+							>
+								<Undo2 />
+								{t("shelf.undo")}
 							</Button>
 						)}
 					</div>
 				)}
-				<div className="flex flex-wrap gap-2">
+			</div>
+			{paper.abstract && (
+				<p className="select-text whitespace-pre-wrap text-base leading-relaxed">
+					{paper.abstract}
+				</p>
+			)}
+			<div className="flex flex-wrap gap-2">
+				<Button
+					variant="secondary"
+					className="min-h-11"
+					disabled={!editable}
+					onClick={() => edit({ isRead: !paper.is_read })}
+				>
+					{t(paper.is_read ? "shelf.markUnread" : "shelf.markRead")}
+				</Button>
+				{undo && (
 					<Button
-						variant="secondary"
+						variant="ghost"
 						disabled={!editable}
-						onClick={() => edit({ isRead: !paper.is_read })}
+						onClick={() => edit(undo, true)}
 					>
-						{t(paper.is_read ? "shelf.markUnread" : "shelf.markRead")}
+						<Undo2 />
+						{t("shelf.undo")}
 					</Button>
-					{undo && (
-						<Button
-							variant="ghost"
-							disabled={!editable}
-							onClick={() => edit(undo, true)}
-						>
-							<Undo2 />
-							{t("shelf.undo")}
-						</Button>
-					)}
-				</div>
+				)}
+			</div>
+			<details className="space-y-2">
+				<summary className="min-h-11 cursor-pointer py-3 font-medium">
+					{t("library.tag")} ·{" "}
+					{tags.map((tag) => tag.name).join(" · ") || t("shelf.newTag")}
+				</summary>
 				<div className="flex flex-wrap gap-2">
-					{visiblePaperTags(paper.tags).map((item) => (
+					{tags.map((item) => (
 						<button
-							className="inline-flex max-w-full items-center gap-1 break-all rounded-md bg-muted px-2 py-2"
+							className="inline-flex min-h-11 max-w-full items-center gap-1 break-all rounded-md bg-muted px-2 py-2"
 							style={tagChipStyle(item.color)}
 							type="button"
 							key={item.name}
 							disabled={!editable || !isEditablePaperTag(item)}
 							aria-label={
-								isEditablePaperTag(item)
+								editable && isEditablePaperTag(item)
 									? t("shelf.removeTag", { tag: item.name })
 									: item.name
 							}
@@ -318,74 +360,90 @@ export function MobilePaperDetails({
 							}
 						>
 							{item.name}
-							{isEditablePaperTag(item) && (
+							{editable && isEditablePaperTag(item) && (
 								<Minus className="size-3 shrink-0" />
 							)}
 						</button>
 					))}
 				</div>
-				<form
-					className="flex min-w-0 gap-2"
-					onSubmit={(e) => {
-						e.preventDefault();
-						const value = tag.trim();
-						if (!editable || !value) return;
-						if (
-							!isEditablePaperTag(value) ||
-							paper.tags.some(
-								(item) => tagName(item).toLowerCase() === value.toLowerCase(),
-							)
-						) {
-							setError(t("shelf.invalidTag"));
-							return;
-						}
-						void edit({ tags: [...paper.tags, value] });
-					}}
-				>
-					<Input
-						disabled={!editable}
-						className="min-w-0 text-base"
-						value={tag}
-						onChange={(e) => setTag(e.target.value)}
-						maxLength={100}
-						aria-label={t("shelf.newTag")}
-						placeholder={t("shelf.newTag")}
-					/>
-					<Button
-						type="submit"
-						variant="outline"
-						disabled={!editable || !tag.trim()}
-						aria-label={t("shelf.newTag")}
+				{canWrite && connected && (
+					<form
+						className="flex min-w-0 gap-2"
+						onSubmit={(e) => {
+							e.preventDefault();
+							const value = tag.trim();
+							if (!editable || !value) return;
+							if (
+								!isEditablePaperTag(value) ||
+								paper.tags.some(
+									(item) => tagName(item).toLowerCase() === value.toLowerCase(),
+								)
+							) {
+								setInvalidTag(true);
+								return;
+							}
+							void edit({ tags: [...paper.tags, value] });
+						}}
 					>
-						<Plus />
-					</Button>
-				</form>
-				{paper.doi && (
-					<button
-						type="button"
-						className="flex items-center gap-2 break-all text-left"
-						onClick={() => copy(paper.doi ?? "")}
-					>
-						<Copy className="size-4 shrink-0" />
-						DOI · {paper.doi}
-					</button>
+						<Input
+							disabled={!editable}
+							className="h-11 min-w-0 text-base"
+							value={tag}
+							aria-invalid={invalidTag}
+							onChange={(e) => {
+								setInvalidTag(false);
+								setTag(e.target.value);
+							}}
+							maxLength={100}
+							aria-label={t("shelf.newTag")}
+							placeholder={t("shelf.newTag")}
+						/>
+						<Button
+							className="size-11"
+							type="submit"
+							variant="outline"
+							disabled={!editable || !tag.trim()}
+							aria-label={t("shelf.newTag")}
+						>
+							<Plus />
+						</Button>
+					</form>
 				)}
-				{source && (
-					<button
-						type="button"
-						className="flex items-center gap-2 break-all text-left text-muted-foreground"
-						onClick={() => copy(source)}
-					>
-						<Copy className="size-4 shrink-0" />
-						{source}
-					</button>
-				)}
-				{paper.abstract && (
-					<p className="select-text whitespace-pre-wrap text-base leading-relaxed">
-						{paper.abstract}
+
+				{invalidTag && (
+					<p role="alert" className="text-destructive">
+						{t("shelf.invalidTag")}
 					</p>
 				)}
-			</DialogContent>
-		</Dialog>
+			</details>
+			{links.some((link) => link.value) && (
+				<details className="space-y-1">
+					<summary className="min-h-11 cursor-pointer py-3 font-medium">
+						{t("libraryDesign.sourceDetails")}
+					</summary>
+					{links.map(
+						({ label, value }) =>
+							value && (
+								<button
+									key={label}
+									type="button"
+									className="flex min-h-11 items-center gap-2 break-all text-left text-muted-foreground"
+									onClick={() => void copy(value)}
+								>
+									<Copy className="size-4 shrink-0" />
+									{label && `${label} · `}
+									{value}
+								</button>
+							),
+					)}
+				</details>
+			)}
+		</MobileSheet>
 	);
+}
+
+export function formatSize(bytes: number) {
+	return bytes < 1048576
+		? `${Math.ceil(bytes / 1024)} KiB`
+		: `${(bytes / 1048576).toFixed(1)} MiB`;
 }

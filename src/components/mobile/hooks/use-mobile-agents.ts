@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
 	mergeAgentSources,
 	pickAgentId,
@@ -34,43 +34,59 @@ export function useMobileAgents({
 		if (selectedAgentId) agentStorage(scope).save("selected", selectedAgentId);
 	}, [scope, selectedAgentId]);
 	const [loading, setLoading] = useState(false);
-
-	useEffect(() => {
+	const [failed, setFailed] = useState(false);
+	const request = useRef(0);
+	const reload = useCallback(() => {
+		const id = ++request.current;
 		if (!paired) {
 			setAgents([]);
 			setSelectedAgentId(null);
+			setFailed(false);
+			setLoading(false);
 			return;
 		}
-		if (!connected || !agentVisible) return;
-		let active = true;
+		if (!connected || !agentVisible) {
+			setLoading(false);
+			return;
+		}
 		setLoading(true);
+		setFailed(false);
 		void Promise.all([
 			bridgeRpc<AgentListResponse>("agent_list_agents"),
 			bridgeRpc<CatalogScanResponse>("agent_scan_catalog").catch(() => null),
 		])
 			.then(([result, catalog]) => {
-				if (!active) return;
+				if (request.current !== id) return;
 				const nextAgents = catalog
 					? mergeAgentSources(result, catalog)
 					: result.agents;
 				setAgents(nextAgents);
-				setSelectedAgentId((current) =>
-					pickAgentId(nextAgents, current, [
-						result.defaultId,
-						catalog?.defaultId,
-					]),
-				);
+				const available = nextAgents.filter((agent) => agent.available);
+				setFailed(!catalog && !available.length);
+				setSelectedAgentId((current) => {
+					if (current && agentStorage(scope).read(`run:${current}`))
+						return current;
+					const preferred = [result.defaultId, catalog?.defaultId].filter(
+						(id) => available.some((agent) => agent.id === id),
+					);
+					return pickAgentId(available, current, preferred);
+				});
 			})
 			.catch(() => {
 				// Keep a known backend across a temporary disconnection.
+				if (request.current === id) setFailed(true);
 			})
 			.finally(() => {
-				if (active) setLoading(false);
+				if (request.current === id) setLoading(false);
 			});
+	}, [agentVisible, connected, paired, scope]);
+
+	useEffect(() => {
+		reload();
 		return () => {
-			active = false;
+			request.current++;
 		};
-	}, [agentVisible, connected, paired]);
+	}, [reload]);
 
 	/** Switches the backend; the caller is responsible for resetting the session. */
 	const selectAgent = useCallback((agentId: string) => {
@@ -82,6 +98,8 @@ export function useMobileAgents({
 	return {
 		agents,
 		loading,
+		failed,
+		reload,
 		selectedAgent,
 		selectedAgentId,
 		selectAgent,

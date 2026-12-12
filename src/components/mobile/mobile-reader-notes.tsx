@@ -1,11 +1,31 @@
-import { useEffect, useRef, useState } from "react";
+import {
+	ArrowUpRight,
+	Check,
+	ChevronDown,
+	Copy,
+	Ellipsis,
+	FileCode,
+	RefreshCw,
+	Undo2,
+} from "lucide-react";
+import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
+import {
+	DropdownMenu,
+	DropdownMenuContent,
+	DropdownMenuItem,
+	DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { Textarea } from "@/components/ui/textarea";
 import { bridgeRpc } from "@/lib/bridge/client";
 import { copyTextToClipboard } from "@/lib/core/clipboard";
-import { notifyError, notifySuccess } from "@/lib/core/notify";
+import { notifyError } from "@/lib/core/notify";
+import { cn } from "@/lib/core/utils";
+import { computeDiffChanges } from "@/lib/review/cjk-diff";
 import { joinVaultPath } from "@/lib/vault/path";
+import { MobileSheet } from "./mobile-sheet";
+import { noteExcerpts } from "./reader-source";
 
 type Snapshot = { content: string; version: string };
 type Draft = { content: string; base: Snapshot | null };
@@ -50,12 +70,44 @@ export function notesConflict(draft: Draft | null, remote: Snapshot | null) {
 }
 
 export function combineNotes(draft: Draft, remote: Snapshot) {
-	// If the phone only appended, carry over just the addition.
-	const extra =
-		draft.base && draft.content.startsWith(draft.base.content)
-			? draft.content.slice(draft.base.content.length)
-			: draft.content;
-	return [remote.content, extra].filter(Boolean).join("\n\n");
+	const { base, content } = draft;
+	if (!base) return [remote.content, content].filter(Boolean).join("\n\n");
+	if (base.content === remote.content) return content;
+
+	// Apply edits to distinct lines once. If both sides changed the same
+	// passage, keep both alternatives in the editable preview.
+	const changes = [
+		...computeDiffChanges(base.content, remote.content),
+		...computeDiffChanges(base.content, content),
+	].sort((a, b) => a.rawOldStart - b.rawOldStart || a.rawOldEnd - b.rawOldEnd);
+	const lines = base.content.split(/\r?\n/);
+	const result: string[] = [];
+	let cursor = 0;
+	for (const [index, change] of changes.entries()) {
+		if (
+			change.rawOldStart < cursor ||
+			change.rawOldStart === changes[index - 1]?.rawOldStart
+		) {
+			const both = remote.content.split(/\r?\n/);
+			for (const part of computeDiffChanges(
+				remote.content,
+				content,
+			).reverse()) {
+				both.splice(
+					part.rawOldEnd,
+					0,
+					...part.afterLines.map((line) => line.text),
+				);
+			}
+			return both.join("\n");
+		}
+		result.push(
+			...lines.slice(cursor, change.rawOldStart),
+			...change.afterLines.map((line) => line.text),
+		);
+		cursor = change.rawOldEnd;
+	}
+	return [...result, ...lines.slice(cursor)].join("\n");
 }
 
 export function useMobileNotes({
@@ -78,6 +130,7 @@ export function useMobileNotes({
 	const [remote, setRemote] = useState<Snapshot | null>(null);
 	const [phase, setPhase] = useState<Phase>(connected ? "loading" : "offline");
 	const [revision, setRevision] = useState(0);
+	const [undo, setUndo] = useState<Draft | null>(null);
 	const [saving, setSaving] = useState(false);
 	const [storageFailure, setStorageFailure] = useState(volatileDrafts.has(key));
 	const generation = useRef(0);
@@ -107,23 +160,34 @@ export function useMobileNotes({
 		};
 	}, [path, connected, revision]);
 
-	const persist = (next: Draft | null) => {
-		setDraft(next);
-		try {
-			if (next) localStorage.setItem(key, JSON.stringify(next));
-			else localStorage.removeItem(key);
-			volatileDrafts.delete(key);
-			setStorageFailure(false);
-		} catch {
-			volatileDrafts.set(key, next);
-			setStorageFailure(true);
-			notifyError(t("readerExtra.noSpace"), { id: "mobile-note-storage" });
-		}
-	};
+	const persist = useCallback(
+		(next: Draft | null) => {
+			setDraft(next);
+			try {
+				if (next) localStorage.setItem(key, JSON.stringify(next));
+				else localStorage.removeItem(key);
+				volatileDrafts.delete(key);
+				setStorageFailure(false);
+			} catch {
+				volatileDrafts.set(key, next);
+				setStorageFailure(true);
+				notifyError(t("readerExtra.noSpace"), { id: "mobile-note-storage" });
+			}
+		},
+		[key, t],
+	);
+
+	// A write can finish after navigating away. A fresh read confirming
+	// identical content should retire the local draft, too.
+	useEffect(() => {
+		if (phase === "ready" && draft && draft.content === remote?.content)
+			persist(null);
+	}, [phase, draft, remote, persist]);
 
 	const content = draft?.content ?? remote?.content ?? "";
 	const edit = (next: string) => {
 		if (inFlight.current) return;
+		setUndo(null);
 		persist(
 			remote && remote.content === next
 				? null
@@ -157,7 +221,7 @@ export function useMobileNotes({
 			if (generation.current !== id) return;
 			setRemote(result);
 			persist(null);
-			notifySuccess(t("readerExtra.saved"));
+			setUndo(null);
 		} catch (error) {
 			if (generation.current !== id) return;
 			if (
@@ -188,107 +252,355 @@ export function useMobileNotes({
 		phase,
 		storageFailure,
 		reload: () => setRevision((n) => n + 1),
-		merge: () => {
-			if (!draft || !remote || saving) return;
-			persist({ content: combineNotes(draft, remote), base: remote });
-			notifySuccess(t("readerExtra.mergeHint"));
+		canWrite,
+		merge: (content: string) => {
+			if (!draft || !remote || saving || phase !== "ready") return;
+			setUndo(draft);
+			persist({ content, base: remote });
 		},
+		undoMerge: undo
+			? () => {
+					if (inFlight.current) return;
+					persist(undo);
+					setUndo(null);
+				}
+			: null,
 	};
 }
 
-export function MobileReaderNotes({
-	note,
+type Notes = ReturnType<typeof useMobileNotes>;
+
+function NoteConflict({
+	draft,
+	remote,
+	onMerge,
 }: {
-	note: ReturnType<typeof useMobileNotes>;
+	draft: Draft;
+	remote: Snapshot;
+	onMerge: (content: string) => void;
 }) {
 	const { t } = useTranslation("mobile");
-	const { phase, remote, draft, saving } = note;
-	const dirty = !!draft && draft.content !== remote?.content;
+	const [preview, setPreview] = useState<string | null>(null);
+	const [changes, setChanges] = useState<ReturnType<typeof computeDiffChanges>>(
+		[],
+	);
 	return (
-		<div className="flex min-h-0 min-w-0 flex-1 flex-col">
-			<div className="flex shrink-0 items-center gap-2 border-b px-3 text-muted-foreground text-xs">
-				<span className="min-w-0 flex-1" role="status">
-					{note.storageFailure
-						? t("readerExtra.noSpace")
-						: phase !== "ready"
-							? t(`readerExtra.${phase}`)
-							: t(dirty ? "readerExtra.draft" : "readerExtra.saved")}
-				</span>
-				<Button
-					variant="ghost"
-					className="min-h-11"
-					disabled={saving || phase === "loading" || phase === "offline"}
-					onClick={note.reload}
-				>
-					{t("readerExtra.retry")}
-				</Button>
-			</div>
-			{note.conflict && remote && draft && phase === "ready" && (
-				<div className="max-h-[40%] shrink-0 overflow-auto border-b bg-muted/40 p-3 text-sm">
-					<p role="alert">{t("readerExtra.conflict")}</p>
+		<div className="flex shrink-0 items-center gap-2 bg-muted/60 px-4 py-2 text-sm">
+			<p role="alert" className="min-w-0 flex-1">
+				{t("readerExtra.conflict")}
+			</p>
+			<Button
+				variant="outline"
+				className="h-11"
+				onClick={() => {
+					setChanges(computeDiffChanges(remote.content, draft.content));
+					setPreview(combineNotes(draft, remote));
+				}}
+			>
+				{t("readerDesign.review")}
+			</Button>
+			<MobileSheet
+				fullScreen
+				open={preview !== null}
+				onOpenChange={(open) => {
+					if (!open) setPreview(null);
+				}}
+				title={t("readerDesign.review")}
+				description={t("readerDesign.previewHint")}
+				className="grid-cols-1"
+			>
+				<section className="space-y-2">
+					<div className="flex flex-wrap gap-x-4 font-medium">
+						<span>− {t("readerExtra.desktop")}</span>
+						<span>+ {t("readerExtra.draft")}</span>
+					</div>
+					<div className="max-h-[26dvh] select-text overflow-y-auto rounded-xl bg-muted/40">
+						{changes.map((change) => (
+							<div key={change.index} className="border-b last:border-b-0">
+								{change.lines.map((line) => (
+									<div
+										key={`${line.oldLineNo}-${line.newLineNo}`}
+										className={cn(
+											"flex gap-2 px-3 py-1 whitespace-pre-wrap [overflow-wrap:anywhere]",
+											line.kind === "insert"
+												? "bg-emerald-500/10"
+												: "bg-destructive/10",
+										)}
+									>
+										<span>{line.kind === "insert" ? "+" : "−"}</span>
+										{line.text}
+									</div>
+								))}
+							</div>
+						))}
+					</div>
 					{(
 						[
-							["desktop", remote],
-							["base", draft.base],
+							[t("readerExtra.desktop"), remote],
+							[t("readerExtra.draft"), draft],
+							[t("readerExtra.base"), draft.base],
 						] as const
 					).map(
 						([label, value]) =>
 							value && (
-								<details key={label} className="my-1">
-									<summary className="py-2 font-medium">
-										{t(
-											label === "base"
-												? "readerExtra.base"
-												: "readerExtra.desktop",
-										)}
-									</summary>
-									<pre className="select-text whitespace-pre-wrap break-words">
+								<details key={label}>
+									<summary className="py-3 font-medium">{label}</summary>
+									<p className="select-text whitespace-pre-wrap [overflow-wrap:anywhere]">
 										{value.content}
-									</pre>
+									</p>
 								</details>
 							),
 					)}
+				</section>
+				<label htmlFor="reader-merged" className="grid gap-2 font-medium">
+					{t("readerDesign.preview")}
+					<Textarea
+						id="reader-merged"
+						value={preview ?? ""}
+						onChange={(e) => setPreview(e.currentTarget.value)}
+						className="min-h-[24dvh] font-normal text-base leading-relaxed"
+					/>
+				</label>
+				<Button
+					disabled={preview === null}
+					onClick={() => {
+						if (preview === null) return;
+						onMerge(preview);
+						setPreview(null);
+					}}
+				>
+					{t("readerDesign.apply")}
+				</Button>
+			</MobileSheet>
+		</div>
+	);
+}
+
+type NoteProps = {
+	note: Notes;
+	title: string;
+	version?: string;
+	onJump: (page: number) => void;
+};
+
+function Excerpt({
+	item,
+	title,
+	version,
+	onJump,
+}: Omit<NoteProps, "note"> & {
+	item: ReturnType<typeof noteExcerpts>[number];
+}) {
+	const { t } = useTranslation("mobile");
+	return (
+		<article className="rounded-xl bg-muted/60 px-3">
+			<button
+				type="button"
+				className="flex min-h-11 w-full items-center gap-1 text-left font-medium text-sm"
+				onClick={() => onJump(item.page)}
+			>
+				<span className="truncate">{title}</span>
+				<span className="shrink-0">
+					· {t("readerExtra.pageLabel", { page: item.page })}
+				</span>
+				<ArrowUpRight className="ml-auto size-4 shrink-0" />
+			</button>
+			{item.sha256 && version && item.sha256 !== version && (
+				<p role="status" className="pb-2 text-sm">
+					{t("readerExtra.olderVersion")}
+				</p>
+			)}
+			<details className="group text-muted-foreground text-sm">
+				<summary className="flex min-h-11 list-none items-center justify-between gap-2 pb-2 [&::-webkit-details-marker]:hidden">
+					<span className="line-clamp-2 min-w-0 [overflow-wrap:anywhere] group-open:hidden">
+						{item.text || t("readerExtra.version")}
+					</span>
+					<span className="hidden group-open:inline">
+						{t("readerExtra.version")}
+					</span>
+					<ChevronDown className="size-4 shrink-0 group-open:rotate-180" />
+				</summary>
+				<div className="select-text space-y-2 pb-3 [overflow-wrap:anywhere]">
+					<blockquote className="whitespace-pre-wrap text-foreground">
+						{item.text}
+					</blockquote>
+					<p>{item.target}</p>
+					{item.sha256 && <p>SHA-256 · {item.sha256}</p>}
+				</div>
+			</details>
+		</article>
+	);
+}
+
+function NoteEditor({ note, raw, ...source }: NoteProps & { raw: boolean }) {
+	const { t } = useTranslation("mobile");
+	const { content, editor, edit, saving } = note;
+	const quotes = raw ? [] : noteExcerpts(content);
+	return (
+		<div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto overscroll-contain p-4">
+			{[...quotes, null].map((quote, index) => {
+				const start = quotes[index - 1]?.end ?? 0;
+				const end = quote?.start ?? content.length;
+				// Keep separators around the read-only quote outside the editor.
+				const region = content.slice(start, end);
+				const leading = start ? (region.match(/^\r?\n\r?\n/)?.[0] ?? "") : "";
+				const text = region.slice(leading.length);
+				const body = quote ? text.replace(/\r?\n\r?\n$/, "") : text;
+				return (
+					<Fragment key={start}>
+						{(text || !quote) && (
+							<Textarea
+								ref={quote ? undefined : editor}
+								value={body}
+								readOnly={saving}
+								placeholder={t("readerExtra.placeholder")}
+								aria-label={t("reader.notes")}
+								onChange={(e) => {
+									const separator = start ? leading || "\n\n" : "";
+									const tail = quote ? text.slice(body.length) || "\n\n" : "";
+									edit(
+										content.slice(0, start) +
+											separator +
+											e.currentTarget.value +
+											tail +
+											content.slice(end),
+									);
+								}}
+								className={cn(
+									"min-h-0 w-full shrink-0 resize-none rounded-none border-0 p-0 text-base leading-relaxed shadow-none dark:bg-transparent",
+									raw && "font-mono",
+									!quote && "min-h-24 grow",
+									!quotes.length &&
+										"basis-0 overflow-y-auto field-sizing-fixed",
+								)}
+							/>
+						)}
+						{quote && <Excerpt {...source} item={quote} />}
+					</Fragment>
+				);
+			})}
+		</div>
+	);
+}
+
+export function MobileReaderNotes(props: NoteProps) {
+	const { note } = props;
+	const { t } = useTranslation("mobile");
+	const { phase, remote, draft, saving, undoMerge } = note;
+	const [raw, setRaw] = useState(false);
+	const [copied, setCopied] = useState(false);
+	useEffect(() => {
+		if (!copied) return;
+		const timer = setTimeout(() => setCopied(false), 1500);
+		return () => clearTimeout(timer);
+	}, [copied]);
+	const dirty = !!draft && draft.content !== remote?.content;
+	const retry = phase === "failed" || phase === "saveFailed";
+	const status = note.storageFailure
+		? t("readerExtra.noSpace")
+		: phase !== "ready"
+			? t(`readerExtra.${phase}`)
+			: copied
+				? t("readerExtra.copied")
+				: dirty && !note.canWrite
+					? t("readerDesign.localOnly")
+					: t(dirty ? "readerExtra.draft" : "readerExtra.saved");
+	return (
+		<div className="flex h-full min-w-0 flex-col">
+			<div
+				className={cn(
+					"flex shrink-0 items-center gap-1 border-b pr-2 pl-4",
+					dirty && note.canWrite && "py-1",
+				)}
+			>
+				<span
+					className={cn(
+						"flex min-w-0 flex-1 items-center gap-1 text-muted-foreground text-sm",
+						(retry || note.storageFailure) && "text-destructive",
+					)}
+					role="status"
+				>
+					{phase === "ready" && !dirty && !note.storageFailure && (
+						<Check className="size-4 shrink-0" />
+					)}
+					{status}
+				</span>
+				{retry && (
+					<Button
+						variant="ghost"
+						className="size-11 p-0"
+						aria-label={t("readerExtra.retry")}
+						onClick={note.reload}
+					>
+						<RefreshCw />
+					</Button>
+				)}
+				<DropdownMenu>
+					<DropdownMenuTrigger asChild>
+						<Button
+							variant="ghost"
+							className="size-11 p-0"
+							aria-label={t("readerDesign.noteActions")}
+						>
+							<Ellipsis className="size-5" />
+						</Button>
+					</DropdownMenuTrigger>
+					<DropdownMenuContent
+						align="end"
+						className="w-auto min-w-44 rounded-2xl [&_[role=menuitem]]:min-h-11"
+					>
+						<DropdownMenuItem onSelect={() => setRaw(!raw)}>
+							<FileCode />
+							{t(raw ? "readerDesign.showQuotes" : "readerDesign.editMarkdown")}
+						</DropdownMenuItem>
+						<DropdownMenuItem
+							disabled={!note.content}
+							onSelect={() =>
+								void copyTextToClipboard(note.content, {
+									errorMessage: t("readerExtra.copyFail"),
+								}).then(setCopied)
+							}
+						>
+							<Copy />
+							{t("readerExtra.copy")}
+						</DropdownMenuItem>
+						<DropdownMenuItem
+							disabled={saving || phase === "loading" || phase === "offline"}
+							onSelect={note.reload}
+						>
+							<RefreshCw />
+							{t("readerExtra.retry")}
+						</DropdownMenuItem>
+					</DropdownMenuContent>
+				</DropdownMenu>
+				{dirty && note.canWrite && phase === "ready" && (
+					<Button
+						className="min-h-11 rounded-xl px-4"
+						disabled={!note.canSave}
+						onClick={() => void note.save()}
+					>
+						{t(saving ? "reader.saving" : "reader.save")}
+					</Button>
+				)}
+			</div>
+			{note.conflict && remote && draft && phase === "ready" && (
+				<NoteConflict draft={draft} remote={remote} onMerge={note.merge} />
+			)}
+			{undoMerge && (
+				<div className="flex shrink-0 items-center gap-2 bg-muted/50 px-4 py-2 text-sm">
+					<span className="flex-1">{t("readerExtra.mergeHint")}</span>
 					<Button
 						disabled={saving}
-						variant="outline"
+						variant="ghost"
 						className="min-h-11"
-						onClick={note.merge}
+						onClick={undoMerge}
 					>
-						{t("readerExtra.merge")}
+						<Undo2 />
+						{t("readerDesign.undo")}
 					</Button>
 				</div>
 			)}
-			<Textarea
-				ref={note.editor}
-				value={note.content}
-				readOnly={saving}
-				placeholder={t("readerExtra.placeholder")}
-				aria-label={t("reader.notes")}
-				onChange={(e) => note.edit(e.target.value)}
-				className="min-h-0 w-full flex-1 resize-none overflow-y-auto rounded-none border-0 p-4 font-mono text-base leading-6 shadow-none field-sizing-fixed focus-visible:ring-0 md:px-6 md:text-base"
-			/>
-			<footer className="flex shrink-0 flex-wrap justify-between gap-2 border-t bg-background p-2">
-				<Button
-					variant="ghost"
-					disabled={!note.content}
-					className="min-h-11"
-					onClick={() =>
-						void copyTextToClipboard(note.content, {
-							successMessage: t("readerExtra.copied"),
-							errorMessage: t("readerExtra.copyFail"),
-						})
-					}
-				>
-					{t("readerExtra.copy")}
-				</Button>
-				<Button
-					className="min-h-11"
-					disabled={!note.canSave}
-					onClick={() => void note.save()}
-				>
-					{t(saving ? "reader.saving" : "reader.save")}
-				</Button>
-			</footer>
+			<NoteEditor {...props} raw={raw} />
 		</div>
 	);
 }

@@ -1,11 +1,17 @@
 import { nanoid } from "nanoid";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import {
+	type AgentDraft,
+	draftKey,
+	emptyDraft,
+	isEmptyDraft,
+	loadDraft,
+	promptWithSources,
+} from "@/components/mobile/agent-draft";
 import { agentStorage } from "@/components/mobile/agent-storage";
 import {
-	appendAssistantLine,
 	appendStreamChunk,
-	appendUserLine,
 	completeStream,
 } from "@/components/mobile/chat-lines";
 import type {
@@ -25,6 +31,7 @@ import type {
 	AskUserRequest,
 	ElicitationRequest,
 } from "@/lib/agent/api";
+import { displayHistoryTitle } from "@/lib/agent/prompt-display";
 import { bridgeRpc, listenBridgeEvent } from "@/lib/bridge/client";
 import { errorText } from "@/lib/core/error";
 import { notifyError } from "@/lib/core/notify";
@@ -48,14 +55,33 @@ export type PendingInput =
 	| AgentPermissionRequest
 	| AskUserRequest
 	| ElicitationRequest;
+export type ChatLine = AgentLine & {
+	sources?: AgentDraft["sources"];
+	details?: Activity;
+};
 export interface Activity {
+	error?: string;
 	usage?: AgentUsageEvent;
 	tools: AgentToolEvent[];
 	plan?: AgentPlanEvent;
 	files?: string[];
 	status: "running" | "completed" | "failed" | "cancelled";
 }
-type Run = { operationId: string; sessionId?: string; prompt: string };
+type Run = {
+	operationId: string;
+	sessionId?: string;
+	prompt: string;
+	sources?: AgentDraft["sources"];
+};
+
+function userLine(run: Run): ChatLine {
+	return {
+		id: run.operationId,
+		role: "user",
+		text: run.prompt,
+		sources: run.sources,
+	};
+}
 
 function readRun(raw: string | null): Run | null {
 	if (!raw) return null;
@@ -91,11 +117,17 @@ export function useMobileAgentChat({
 	const runKey = `run:${agentId}`;
 	const sessionKey = `session:${agentId}`;
 	// Never use a local event id for ACP session/resume.
-	const provider = useRef(storage.read(sessionKey) ?? sessionId);
+	const [initialSession] = useState(
+		() =>
+			storage.read(sessionKey) ??
+			(storage.read("selected") === agentId ? sessionId : null),
+	);
+	const provider = useRef(initialSession);
 	const [initial] = useState(() => readRun(storage.read(runKey)));
 	const current = useRef<Run | null>(initial);
-	const [lines, setLines] = useState<AgentLine[]>(() =>
-		initial ? appendUserLine([], initial.prompt) : [],
+	const [title, setTitle] = useState("");
+	const [lines, setLines] = useState<ChatLine[]>(() =>
+		initial ? [userLine(initial)] : [],
 	);
 	const [sending, setSending] = useState(Boolean(initial));
 	const [restoring, setRestoring] = useState(false);
@@ -109,25 +141,61 @@ export function useMobileAgentChat({
 	const [activity, setActivity] = useState<Activity | null>(
 		initial ? { tools: [], status: "running" } : null,
 	);
-	const [retry, setRetry] = useState("");
+	const [retry, setRetry] = useState<AgentDraft | null>(null);
 	const [noSession, setNoSession] = useState(false);
 	const mounted = useRef(false);
 	const restoreSeq = useRef(0);
 	const answered = useRef(new Set<string>());
 	const early = useRef<WireEvent[]>([]);
 	const restoringTarget = useRef<string | null>(null);
-	const refreshing = useRef<Run | null>(null);
+	const refreshing = useRef<{ run: Run; pendingIds: Set<string> } | null>(null);
+	const key = useRef(draftKey(agentId, provider.current));
+	const [initialDraft] = useState(() => loadDraft(storage, key.current, true));
+	const [draft, setDraft] = useState(initialDraft.draft);
+	const [draftError, setDraftError] = useState(false);
+	const draftRef = useRef(draft);
+	const updateDraft = useCallback(
+		(next: AgentDraft) => {
+			draftRef.current = next;
+			setDraft(next);
+			const saved = storage.save(
+				key.current,
+				isEmptyDraft(next) ? null : JSON.stringify(next),
+			);
+			setDraftError(!saved);
+			return saved;
+		},
+		[storage],
+	);
+
+	useEffect(() => {
+		if (initialDraft.from && updateDraft(initialDraft.draft))
+			storage.save(initialDraft.from, null);
+	}, [initialDraft, storage, updateDraft]);
+
 	const remember = useCallback(
-		(id: string | null) => {
+		(id: string | null, sameConversation = false) => {
+			if (provider.current !== id) {
+				const previous = key.current;
+				key.current = draftKey(agentId, id);
+				if (sameConversation && !isEmptyDraft(draftRef.current)) {
+					// Follow-up text entered before the provider assigned its session id.
+					if (updateDraft(draftRef.current)) storage.save(previous, null);
+				} else {
+					draftRef.current = loadDraft(storage, key.current).draft;
+					setDraft(draftRef.current);
+					setDraftError(false);
+				}
+			}
 			provider.current = id;
 			onSessionId(id);
 			storage.save(sessionKey, id);
 		},
-		[sessionKey, storage, onSessionId],
+		[agentId, sessionKey, storage, onSessionId, updateDraft],
 	);
 
 	const restore = useCallback(
-		async (target: string) => {
+		async (target: string, fallbackTitle = "") => {
 			if (current.current || !connected || !target || !agentId) return;
 			const token = ++restoreSeq.current;
 			restoringTarget.current = target;
@@ -142,6 +210,7 @@ export function useMobileAgentChat({
 				if (!history.sessionId || !Array.isArray(history.lines))
 					throw Error(t("agentExtra.restoreFailed"));
 				remember(history.sessionId);
+				setTitle(displayHistoryTitle(history.title ?? "", fallbackTitle));
 				setLines(
 					history.lines.map((line) => ({
 						id: line.id,
@@ -150,7 +219,7 @@ export function useMobileAgentChat({
 					})),
 				);
 				setActivity(null);
-				setRetry("");
+				setRetry(null);
 				setNoSession(false);
 			} catch {
 				if (mounted.current && token === restoreSeq.current)
@@ -182,7 +251,8 @@ export function useMobileAgentChat({
 					setLines((prev) => appendStreamChunk(prev, data.chunk));
 					break;
 				case "agent:session-info":
-					if (data.providerSessionId) remember(data.providerSessionId);
+					if (data.providerSessionId) remember(data.providerSessionId, true);
+					if (data.title) setTitle(displayHistoryTitle(data.title));
 					break;
 				case "agent:status":
 					if (
@@ -223,6 +293,8 @@ export function useMobileAgentChat({
 				case "agent:permission-request":
 				case "agent:ask-user-request":
 				case "agent:elicitation-request":
+					if (refreshing.current?.run === run)
+						refreshing.current.pendingIds.add(data.requestId);
 					if (!answered.current.has(data.requestId))
 						setPending((items) =>
 							items.some((item) => item.requestId === data.requestId)
@@ -242,7 +314,7 @@ export function useMobileAgentChat({
 					setResponding(false);
 					if (name === "agent:completed") {
 						const session = data.providerSessionId?.trim() || provider.current;
-						remember(session);
+						remember(session, true);
 						setNoSession(!session);
 						setLines((prev) => completeStream(prev, data.content));
 						const files = Array.from(
@@ -261,14 +333,16 @@ export function useMobileAgentChat({
 								},
 						);
 					} else {
-						setLines((prev) =>
-							appendAssistantLine(
-								completeStream(prev, ""),
-								data.error || t("agent.failed"),
-							),
+						setLines((prev) => completeStream(prev, ""));
+						setRetry({ text: run.prompt, sources: run.sources ?? [] });
+						setActivity(
+							(a) =>
+								a && {
+									...a,
+									status: "failed",
+									error: data.error || t("agent.failed"),
+								},
 						);
-						setRetry(run.prompt);
-						setActivity((a) => a && { ...a, status: "failed" });
 					}
 					storage.save(runKey, null);
 					break;
@@ -280,8 +354,9 @@ export function useMobileAgentChat({
 
 	const recover = useCallback(async () => {
 		const run = current.current;
-		if (!run || !connected || refreshing.current === run) return;
-		refreshing.current = run;
+		if (!run || !connected || refreshing.current?.run === run) return;
+		const pendingIds = new Set<string>();
+		refreshing.current = { run, pendingIds };
 		try {
 			const snapshot = await bridgeRpc<{
 				sessionId: string;
@@ -296,13 +371,19 @@ export function useMobileAgentChat({
 			storage.save(runKey, JSON.stringify(run));
 			setUncertain(false);
 			setSubmitting(false);
-			setPending([]);
+			// Reconcile unordered snapshots with requests received during the RPC.
+			for (const [, data] of snapshot.events) {
+				if ("requestId" in data) pendingIds.add(data.requestId);
+			}
+			setPending((items) =>
+				items.filter((item) => pendingIds.has(item.requestId)),
+			);
 			for (const event of snapshot.events) receive(event);
 			for (const event of early.current.splice(0)) receive(event);
 		} catch {
 			if (mounted.current && current.current === run) setUncertain(true);
 		} finally {
-			if (refreshing.current === run) refreshing.current = null;
+			if (refreshing.current?.run === run) refreshing.current = null;
 		}
 	}, [connected, receive, runKey, storage]);
 
@@ -373,11 +454,12 @@ export function useMobileAgentChat({
 		current.current = null;
 		storage.save(runKey, null);
 		remember(null);
+		setTitle("");
 		setLines([]);
 		setActivity(null);
 		setPhase(null);
 		setPending([]);
-		setRetry("");
+		setRetry(null);
 		setRestoreError(null);
 		setSending(false);
 		setSubmitting(false);
@@ -396,6 +478,8 @@ export function useMobileAgentChat({
 		if (
 			!run ||
 			responding ||
+			stopping ||
+			!pending.includes(input) ||
 			!connected ||
 			uncertain ||
 			answered.current.has(input.requestId) ||
@@ -450,8 +534,8 @@ export function useMobileAgentChat({
 		}
 	};
 
-	const send = async (value: string) => {
-		const prompt = value.trim();
+	const send = async () => {
+		const prompt = draft.text.trim();
 		if (
 			!agentId ||
 			!prompt ||
@@ -462,20 +546,28 @@ export function useMobileAgentChat({
 			!connected
 		)
 			return false;
-		const run: Run = { operationId: nanoid(), prompt };
+		const run: Run = { operationId: nanoid(), prompt, sources: draft.sources };
 		current.current = run;
 		storage.save(runKey, JSON.stringify(run));
+		updateDraft(emptyDraft);
 		early.current = [];
 		answered.current.clear();
-		setRetry("");
+		setRetry(null);
 		setSending(true);
 		setSubmitting(true);
 		setActivity({ tools: [], status: "running" });
-		setLines((prev) => appendUserLine(prev, prompt));
+		setLines((prev) => {
+			const last = prev.at(-1);
+			const history =
+				activity && last
+					? [...prev.slice(0, -1), { ...last, details: activity }]
+					: prev;
+			return [...history, userLine(run)];
+		});
 		try {
 			const result = await bridgeRpc<{ sessionId: string }>("agent_run_once", {
 				agentId,
-				prompt,
+				prompt: promptWithSources(draft),
 				operationId: run.operationId,
 				sessionId: provider.current ?? undefined,
 				permissionMode: "ask",
@@ -487,11 +579,10 @@ export function useMobileAgentChat({
 			setSubmitting(false);
 			for (const event of early.current.splice(0)) receive(event);
 			return true;
-		} catch (error) {
+		} catch {
 			if (mounted.current && current.current === run) {
 				setSubmitting(false);
 				setUncertain(true);
-				notifyError(t("agentExtra.noRun"), { description: errorText(error) });
 				void recover();
 			}
 			return false;
@@ -499,6 +590,18 @@ export function useMobileAgentChat({
 	};
 
 	return {
+		providerId: provider.current,
+		title:
+			title ||
+			displayHistoryTitle(
+				lines.find((line) => line.role === "user")?.text ?? "",
+			),
+		draft,
+		updateDraft,
+		draftError,
+		clearRetry: () => setRetry(null),
+		deleteSessionDraft: (id: string) =>
+			storage.save(draftKey(agentId, id), null),
 		lines,
 		sending,
 		stopping,

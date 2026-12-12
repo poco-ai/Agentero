@@ -1,374 +1,266 @@
 import { BrowserQRCodeReader, type IScannerControls } from "@zxing/browser";
-import { Camera, Keyboard, Laptop, LoaderCircle, X } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { Camera, Link2, LoaderCircle } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { toast } from "sonner";
 import agenteroLogo from "@/assets/agentero-logo.svg";
 import { Button } from "@/components/ui/button";
-import {
-	Dialog,
-	DialogContent,
-	DialogFooter,
-	DialogHeader,
-	DialogTitle,
-} from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/textarea";
-import {
-	type BridgeClientStatus,
-	bridgeConnect,
-	bridgeDisconnect,
-	bridgeResume,
-	listenBridgeProgress,
-	type PairPendingEvent,
-} from "@/lib/bridge/client";
-import { isTauri } from "@/lib/core/tauri";
-
-function isAndroid(): boolean {
-	return /Android/i.test(navigator.userAgent);
-}
-
-function mobileDeviceName(): string {
-	if (isAndroid()) return "Android";
-	if (navigator.userAgent.includes("iPad")) return "iPad";
-	return "iPhone";
-}
-
-function describeBridgeError(
-	message: string | undefined,
-	networkPermissionMessage: string,
-): string | null {
-	if (!message) return null;
-	if (!isAndroid() && /operation not permitted/i.test(message)) {
-		return networkPermissionMessage;
-	}
-	return message;
-}
-
-function useBridgeProgressToast() {
-	const { t } = useTranslation("mobile");
-	useEffect(() => {
-		if (!isTauri()) return;
-		let dispose: (() => void) | undefined;
-		let active = true;
-		void listenBridgeProgress((phase) => {
-			if (!active) return;
-			const message = t(`connect.progress.${phase}`);
-			if (phase === "connected") {
-				toast.success(message, { id: "bridge-progress", duration: 2500 });
-			} else {
-				toast.loading(message, { id: "bridge-progress", duration: 15000 });
-			}
-		}).then((fn) => {
-			if (active) dispose = fn;
-			else fn();
-		});
-		return () => {
-			active = false;
-			dispose?.();
-			toast.dismiss("bridge-progress");
-		};
-	}, [t]);
-}
+import { notifyError } from "@/lib/core/notify";
+import type { useBridgeStatus } from "./hooks/use-bridge-status";
+import { isPairOfferUrl } from "./hooks/use-pair-offer-links";
+import { MobileSheet } from "./mobile-sheet";
 
 export function MobilePairing({
-	status,
-	pending,
-	initialOffer,
-	onStatus,
-	onDone,
+	bridge,
 }: {
-	status: BridgeClientStatus;
-	pending: PairPendingEvent | null;
-	initialOffer: string | null;
-	onStatus: (status: BridgeClientStatus) => void;
-	onDone: () => void;
+	bridge: ReturnType<typeof useBridgeStatus>;
 }) {
 	const { t } = useTranslation("mobile");
-	const [offerUrl, setOfferUrl] = useState("");
+	const { status, pairPending, pairing, phase } = bridge;
+	const [offer, setOffer] = useState("");
+	const [sheet, setSheet] = useState<"scan" | "paste" | null>(null);
 	const [waiting, setWaiting] = useState(false);
-	const [connecting, setConnecting] = useState(false);
-	const [error, setError] = useState<string | null>(null);
-	const [scannerOpen, setScannerOpen] = useState(false);
-	const [linkOpen, setLinkOpen] = useState(false);
-	useBridgeProgressToast();
-
-	const connect = useCallback(
-		async (value: string) => {
-			const offer = value.trim();
-			if (!offer) return;
-			setConnecting(true);
-			setError(null);
-			try {
-				const next = await bridgeConnect({
-					offerUrl: offer,
-					deviceName: mobileDeviceName(),
-				});
-				setWaiting(true);
-				setLinkOpen(false);
-				onStatus(next);
-				onDone();
-			} catch (cause) {
-				toast.dismiss("bridge-progress");
-				setError(
-					describeBridgeError(
-						cause instanceof Error
-							? cause.message
-							: typeof cause === "string"
-								? cause
-								: undefined,
-						t("errors.networkPermission"),
-					) ?? t("errors.connect"),
-				);
-			} finally {
-				setConnecting(false);
-			}
-		},
-		[onStatus, onDone, t],
-	);
-
-	const handleScannedOffer = useCallback(
-		(value: string) => {
-			setScannerOpen(false);
-			setOfferUrl(value);
-			void connect(value);
-		},
-		[connect],
-	);
+	const [busy, setBusy] = useState(false);
+	const [error, setError] = useState("");
+	const verifying = !!pairPending || (waiting && !status.lastError);
 
 	useEffect(() => {
-		if (!initialOffer) return;
-		setOfferUrl(initialOffer);
-		setError(null);
-		setLinkOpen(true);
-	}, [initialOffer]);
+		if (pairing?.offer) {
+			setOffer(pairing.offer);
+			setSheet("paste");
+			setError("");
+		}
+	}, [pairing]);
+
+	function explain(message: string) {
+		if (message === "device_revoked") return t("mobileShell.revoked");
+		if (
+			/operation not permitted/i.test(message) &&
+			!/Android/.test(navigator.userAgent)
+		)
+			return t("errors.networkPermission");
+		return t("connect.failed");
+	}
+
+	async function submit(value: string) {
+		const url = value.trim();
+		setOffer(value);
+		if (!isPairOfferUrl(url)) {
+			setSheet("paste");
+			setError(t("connect.invalid"));
+			return;
+		}
+		setError("");
+		setBusy(true);
+		try {
+			const device = navigator.userAgent.match(/Android|iPad/)?.[0] ?? "iPhone";
+			await bridge.connect(url, device);
+			setWaiting(true);
+			setSheet(null);
+		} catch (cause) {
+			setSheet("paste");
+			setError(explain(String(cause)));
+		} finally {
+			setBusy(false);
+		}
+	}
+
+	async function cancel() {
+		setBusy(true);
+		try {
+			await bridge.cancelPairing();
+			setWaiting(false);
+			setError("");
+		} catch {
+			notifyError(t("errors.connect"));
+		} finally {
+			setBusy(false);
+		}
+	}
 
 	return (
-		<div className="flex h-full min-h-0 w-full select-none flex-col overflow-hidden bg-background px-5 pt-[max(2rem,var(--mobile-safe-top))] pb-[max(2rem,var(--mobile-safe-bottom))] sm:px-8 md:mx-auto md:max-w-md">
-			<div className="flex flex-1 flex-col items-center justify-center">
-				<img src={agenteroLogo} alt="Agentero" className="size-28" />
-				<h1 className="mt-6 font-semibold text-2xl">{t("connect.title")}</h1>
-				<div className="mt-10 w-full space-y-3">
-					<Button
-						className="w-full"
-						size="lg"
-						disabled={connecting || (waiting && !status.lastError)}
-						onClick={() => {
-							setError(null);
-							setScannerOpen(true);
-						}}
-					>
-						{connecting ? (
-							<LoaderCircle className="size-4 animate-spin" />
+		<main className="flex h-full flex-col overflow-y-auto px-6 pt-[max(1.25rem,var(--mobile-safe-top))] pb-[max(1.25rem,var(--mobile-safe-bottom))]">
+			<div className="m-auto flex w-full max-w-sm flex-col items-center gap-5 text-center">
+				{verifying ? (
+					<div role="status" className="grid w-full justify-items-center gap-3">
+						<h1 className="max-w-full font-semibold text-2xl [overflow-wrap:anywhere]">
+							{status.hostName || t("connect.title")}
+						</h1>
+						{pairPending ? (
+							<>
+								<p className="text-muted-foreground">{t("connect.pending")}</p>
+								<p className="select-all font-semibold text-4xl tabular-nums tracking-[0.15em]">
+									{pairPending.verificationCode}
+								</p>
+							</>
 						) : (
-							<Camera className="size-4" />
+							<>
+								<LoaderCircle className="size-6 motion-safe:animate-spin" />
+								<p>
+									{phase
+										? t(`connect.progress.${phase}`)
+										: t("connect.connecting")}
+								</p>
+							</>
 						)}
-						{connecting ? t("connect.connecting") : t("connect.camera")}
-					</Button>
+					</div>
+				) : (
+					<>
+						<img
+							src={agenteroLogo}
+							alt="Agentero"
+							className="size-24 [@media(max-height:500px)]:size-12"
+						/>
+						<div className="space-y-2">
+							<h1 className="font-semibold text-2xl tracking-tight">
+								{t("connect.title")}
+							</h1>
+							<p className="text-pretty text-muted-foreground leading-relaxed">
+								{t("connect.instructions")}
+							</p>
+						</div>
+						{status.lastError && (
+							<p role="alert" className="text-destructive text-sm">
+								{explain(status.lastError)}
+							</p>
+						)}
+						<div className="grid w-full gap-2">
+							<Button
+								size="lg"
+								className="min-h-12 rounded-2xl text-base"
+								onClick={() => {
+									setError("");
+									setSheet("scan");
+								}}
+							>
+								<Camera />
+								{t("connect.camera")}
+							</Button>
+							<Button
+								size="lg"
+								variant="secondary"
+								className="min-h-12 rounded-2xl text-base"
+								onClick={() => setSheet("paste")}
+							>
+								<Link2 />
+								{t("connect.manual")}
+							</Button>
+						</div>
+					</>
+				)}
+				{(verifying || pairing || waiting) && (
 					<Button
-						type="button"
-						variant="outline"
-						className="w-full"
-						size="lg"
-						disabled={connecting || (waiting && !status.lastError)}
-						onClick={() => {
-							setError(null);
-							setLinkOpen(true);
-						}}
-					>
-						<Keyboard className="size-4" />
-						{t("connect.manual")}
-					</Button>
-				</div>
-				{(status.paired ||
-					waiting ||
-					connecting ||
-					pending ||
-					sessionStorage.getItem("mobile-paused")) && (
-					<Button
-						className="mt-3"
 						variant="ghost"
-						onClick={async () => {
-							try {
-								await bridgeDisconnect();
-								sessionStorage.removeItem("mobile-paused");
-								onStatus(await bridgeResume());
-								onDone();
-								setWaiting(false);
-								toast.dismiss("bridge-progress");
-							} catch {
-								setError(t("errors.connect"));
-							}
-						}}
+						className="min-h-11"
+						disabled={busy}
+						onClick={cancel}
 					>
-						{status.paired
+						{pairing && status.lastError !== "device_revoked"
 							? t("mobileShell.restore")
-							: waiting || connecting || pending
-								? t("connect.cancel")
-								: t("mobileShell.reconnect")}
+							: t("connect.cancel")}
 					</Button>
 				)}
-				{pending && !status.lastError ? (
-					<div className="mt-8 w-full border-l-2 border-foreground px-4 py-2">
-						<p className="text-sm">{t("connect.pending")}</p>
-						<p className="mt-1 select-all font-mono text-2xl tabular-nums">
-							{pending.verificationCode}
-						</p>
-					</div>
-				) : null}
-				{error || status.lastError ? (
-					<p className="mt-4 w-full select-text text-destructive text-sm">
-						{error ??
-							describeBridgeError(
-								status.lastError === "device_revoked"
-									? t("mobileShell.revoked")
-									: status.lastError,
-								t("errors.networkPermission"),
-							)}
-					</p>
-				) : null}
 			</div>
-			{scannerOpen ? (
-				<MobileQrScanner
-					onClose={() => setScannerOpen(false)}
-					onScan={handleScannedOffer}
-				/>
-			) : null}
-			<MobilePairLinkDialog
-				open={linkOpen}
-				offerUrl={offerUrl}
-				error={error}
-				connecting={connecting}
-				onOfferUrlChange={setOfferUrl}
-				onOpenChange={setLinkOpen}
-				onConnect={() => void connect(offerUrl)}
-			/>
-		</div>
-	);
-}
-
-function MobilePairLinkDialog({
-	open,
-	offerUrl,
-	error,
-	connecting,
-	onOfferUrlChange,
-	onOpenChange,
-	onConnect,
-}: {
-	open: boolean;
-	offerUrl: string;
-	error: string | null;
-	connecting: boolean;
-	onOfferUrlChange: (value: string) => void;
-	onOpenChange: (open: boolean) => void;
-	onConnect: () => void;
-}) {
-	const { t } = useTranslation("mobile");
-	return (
-		<Dialog
-			open={open}
-			onOpenChange={(next) => {
-				if (!next) onOpenChange(false);
-			}}
-		>
-			<DialogContent className="max-w-md rounded-lg">
-				<DialogHeader>
-					<DialogTitle>{t("connect.paste")}</DialogTitle>
-				</DialogHeader>
-				<Textarea
-					value={offerUrl}
-					onChange={(event) => onOfferUrlChange(event.target.value)}
-					placeholder={t("connect.placeholder")}
-					className="min-h-28 resize-none font-mono text-base md:text-xs"
-					autoCapitalize="off"
-					autoCorrect="off"
-					spellCheck={false}
-				/>
-				{error ? <p className="text-destructive text-sm">{error}</p> : null}
-				<DialogFooter>
-					<Button disabled={connecting || !offerUrl.trim()} onClick={onConnect}>
-						{connecting ? (
-							<LoaderCircle className="size-4 animate-spin" />
-						) : (
-							<Laptop className="size-4" />
+			<MobileSheet
+				open={!!sheet}
+				onOpenChange={(open) => {
+					if (!open && !busy) setSheet(null);
+				}}
+				title={t(sheet === "scan" ? "connect.camera" : "connect.paste")}
+			>
+				{sheet === "scan" ? (
+					<MobileQrScanner onScan={submit} onPaste={() => setSheet("paste")} />
+				) : (
+					<>
+						<Textarea
+							value={offer}
+							placeholder={t("connect.placeholder")}
+							aria-label={t("connect.paste")}
+							aria-invalid={!!error}
+							onChange={(event) => {
+								setOffer(event.target.value);
+								setError("");
+							}}
+							className="min-h-24 resize-none"
+							autoCapitalize="off"
+							autoCorrect="off"
+							spellCheck={false}
+							disabled={busy}
+						/>
+						{error && (
+							<p className="text-destructive" role="alert">
+								{error}
+							</p>
 						)}
-						{connecting ? t("connect.connecting") : t("connect.action")}
-					</Button>
-				</DialogFooter>
-			</DialogContent>
-		</Dialog>
+						<Button
+							disabled={busy || !offer.trim()}
+							onClick={() => submit(offer)}
+						>
+							{busy ? t("connect.connecting") : t("connect.action")}
+						</Button>
+					</>
+				)}
+			</MobileSheet>
+		</main>
 	);
 }
 
 function MobileQrScanner({
-	onClose,
 	onScan,
+	onPaste,
 }: {
-	onClose: () => void;
 	onScan: (value: string) => void;
+	onPaste: () => void;
 }) {
 	const { t } = useTranslation("mobile");
 	const videoRef = useRef<HTMLVideoElement>(null);
-	const controlsRef = useRef<IScannerControls | null>(null);
+	const scan = useRef(onScan);
+	scan.current = onScan;
 	const [failed, setFailed] = useState(false);
 
 	useEffect(() => {
 		const video = videoRef.current;
 		if (!video) return;
 		let active = true;
-		const reader = new BrowserQRCodeReader();
-		void reader
+		let controls: IScannerControls | undefined;
+		void new BrowserQRCodeReader()
 			.decodeFromConstraints(
 				{ audio: false, video: { facingMode: { ideal: "environment" } } },
 				video,
-				(result, _error, controls) => {
-					controlsRef.current = controls;
+				(result, _error, scanner) => {
 					if (!result || !active) return;
-					controls.stop();
-					onScan(result.getText());
+					active = false;
+					scanner.stop();
+					scan.current(result.getText());
 				},
 			)
-			.then((controls) => {
-				controlsRef.current = controls;
+			.then((scanner) => {
+				if (active) controls = scanner;
+				else scanner.stop();
 			})
 			.catch(() => active && setFailed(true));
 		return () => {
 			active = false;
-			controlsRef.current?.stop();
+			controls?.stop();
 		};
-	}, [onScan]);
+	}, []);
 
 	return (
-		<div
-			className="fixed inset-0 z-50 flex flex-col bg-background pt-[max(1.5rem,var(--mobile-safe-top))] pr-[max(1.25rem,var(--mobile-safe-right))] pb-[max(1.5rem,var(--mobile-safe-bottom))] pl-[max(1.25rem,var(--mobile-safe-left))]"
-			role="dialog"
-			aria-modal="true"
-			aria-label={t("connect.camera")}
-		>
-			<div className="flex items-center justify-between">
-				<p className="font-medium text-sm">{t("connect.camera")}</p>
-				<Button
-					type="button"
-					variant="ghost"
-					size="icon-sm"
-					aria-label={t("connect.cancel")}
-					onClick={onClose}
-				>
-					<X className="size-4" />
-				</Button>
-			</div>
-			<div className="relative my-auto aspect-square overflow-hidden border bg-black">
+		<>
+			{!failed && (
 				<video
 					ref={videoRef}
-					className="size-full object-cover"
+					className="aspect-square max-h-[48dvh] w-full rounded-2xl bg-black object-cover"
 					muted
 					playsInline
 				/>
-				<div className="pointer-events-none absolute inset-[15%] border-2 border-white/90" />
-			</div>
-			<p className="mt-5 text-center text-muted-foreground text-sm">
-				{failed ? t("connect.cameraUnavailable") : t("connect.cameraHint")}
+			)}
+			<p role="status" className="text-center text-muted-foreground">
+				{t(failed ? "connect.cameraUnavailable" : "connect.cameraHint")}
 			</p>
-		</div>
+			<Button variant={failed ? "default" : "secondary"} onClick={onPaste}>
+				{t("connect.paste")}
+			</Button>
+		</>
 	);
 }

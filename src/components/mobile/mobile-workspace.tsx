@@ -1,8 +1,7 @@
-import { ArrowLeft, FileText, Folder, RefreshCw } from "lucide-react";
+import { ChevronRight, FileText, Folder, RefreshCw } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { bridgeRpc } from "@/lib/bridge/client";
 
 type Entry = { file: boolean; name: string };
@@ -16,22 +15,38 @@ type Job = {
 	paper?: string;
 	progress?: number;
 };
-type View = "jobs" | "files";
+export type WorkspaceLocation = {
+	path: string;
+	offset: number;
+	scroll: number;
+};
 
-export function MobileWorkspace({ connected }: { connected: boolean }) {
+export function MobileWorkspace({
+	connected,
+	view,
+	location,
+	onNavigate,
+}: {
+	connected: boolean;
+	view: "jobs" | "files";
+	location: WorkspaceLocation;
+	onNavigate: (next: WorkspaceLocation, scroll?: number) => void;
+}) {
 	const { t } = useTranslation("mobile");
-	const [view, setView] = useState<View | null>(null);
-	const [segments, setSegments] = useState<string[]>([]);
-	const [offset, setOffset] = useState(0);
-	const refresh = useRef<() => void>(() => {});
+	const list = useRef<HTMLDivElement>(null);
 	const [result, setResult] = useState<Listing | Job[] | null>(null);
 	const [failed, setFailed] = useState(false);
-	const path = segments.join("/");
+	const [loading, setLoading] = useState(false);
+	const refresh = useRef<() => void>(null);
+	const { path, offset, scroll } = location;
+
 	useEffect(() => {
-		if (!view || !connected) return;
+		if (!connected) return;
 		let active = true;
 		let timer: number | undefined;
 		const load = async () => {
+			window.clearTimeout(timer);
+			setLoading(true);
 			try {
 				const data =
 					view === "jobs"
@@ -40,161 +55,208 @@ export function MobileWorkspace({ connected }: { connected: boolean }) {
 				if (!active) return;
 				setResult(data);
 				setFailed(false);
-				if (view === "jobs")
-					timer = window.setTimeout(() => void load(), 15000);
 			} catch {
 				if (active) setFailed(true);
+			} finally {
+				if (active) {
+					setLoading(false);
+					if (view === "jobs") timer = window.setTimeout(load, 15000);
+				}
 			}
 		};
-		refresh.current = () => {
-			window.clearTimeout(timer);
-			setResult(null);
-			setFailed(false);
-			void load();
-		};
-		setResult(null);
-		setFailed(false);
+		refresh.current = load;
 		void load();
 		return () => {
+			refresh.current = null;
 			active = false;
 			window.clearTimeout(timer);
 		};
 	}, [view, connected, path, offset]);
-	function go(next: string[]) {
-		setSegments(next);
-		setOffset(0);
-	}
+
+	const ready = !!result;
+	useEffect(() => {
+		if (ready && list.current) list.current.scrollTop = scroll;
+	}, [ready, scroll]);
+
 	return (
-		<div className="mt-4 grid gap-2">
-			{(["files", "jobs"] as const).map((item) => (
+		<>
+			<div className="flex items-center gap-2 px-5 pb-2">
+				<span className="min-w-0 flex-1 text-muted-foreground text-sm [overflow-wrap:anywhere]">
+					{path ||
+						t(view === "jobs" ? "workspace.jobHint" : "workspace.fileHint")}
+				</span>
 				<Button
-					variant="outline"
-					key={item}
-					disabled={!connected}
-					onClick={() => {
-						go([]);
-						setView(item);
-					}}
+					variant="ghost"
+					size="icon"
+					aria-label={t("workspace.refresh")}
+					disabled={!connected || loading}
+					onClick={() => refresh.current?.()}
 				>
-					{t(`workspace.${item}`)}
+					<RefreshCw className={loading ? "motion-safe:animate-spin" : ""} />
 				</Button>
-			))}
-			<Dialog
-				open={!!view}
-				onOpenChange={(open) => {
-					if (!open) setView(null);
-				}}
+			</div>
+			<div
+				ref={list}
+				className="min-h-0 overflow-y-auto overscroll-contain px-5 pb-5"
 			>
-				<DialogContent className="max-h-[85dvh] overflow-y-auto">
-					<DialogTitle>
-						{t(view === "jobs" ? "workspace.jobs" : "workspace.files")}
-					</DialogTitle>
-					<div className="flex min-w-0 items-center gap-2">
-						{segments.length > 0 && (
-							<Button
-								variant="ghost"
-								size="icon"
-								aria-label={t("workspace.back")}
-								onClick={() => go(segments.slice(0, -1))}
-							>
-								<ArrowLeft />
-							</Button>
+				{(!connected || failed || !result) && (
+					<p role="status" className="py-4 text-muted-foreground text-sm">
+						{t(
+							!connected
+								? "settings.offline"
+								: failed
+									? "workspace.failed"
+									: "workspace.loading",
 						)}
-						<span className="flex-1 break-all text-xs">
-							{path ||
-								t(view === "jobs" ? "workspace.jobHint" : "workspace.fileHint")}
-						</span>
-						<Button
-							variant="ghost"
-							size="icon"
-							aria-label={t("workspace.refresh")}
-							disabled={!connected || (!failed && !result)}
-							onClick={() => refresh.current()}
-						>
-							<RefreshCw />
-						</Button>
-					</div>
-					{!connected ? (
-						t("settings.offline")
-					) : failed ? (
-						t("workspace.failed")
-					) : !result ? (
-						t("workspace.loading")
-					) : Array.isArray(result) ? (
-						<div>
-							{!result.length && t("workspace.empty")}
-							{result.map((job) => (
-								<div key={job.id} className="space-y-1 border-t py-3 text-sm">
-									<div className="flex justify-between gap-2">
-										<b>
-											{t(`workspace.kinds.${job.kind}`, {
-												defaultValue: job.kind,
-											})}
-										</b>
-										<span
-											className={
-												job.state === "failed" ? "text-destructive" : ""
-											}
-										>
-											{t(`workspace.states.${job.state}`, {
-												defaultValue: job.state,
-											})}
-										</span>
-									</div>
-									{job.paper && (
-										<p className="break-all text-muted-foreground text-xs">
-											{job.paper}
-										</p>
-									)}
-									{job.state === "running" && (
-										<progress
-											className="w-full"
-											max={1}
-											value={job.progress ?? undefined}
-										/>
-									)}
-								</div>
-							))}
-						</div>
+					</p>
+				)}
+				{result &&
+					(Array.isArray(result) ? (
+						<JobList jobs={result} />
 					) : "text" in result ? (
 						<>
-							<pre className="min-w-0 select-text whitespace-pre-wrap break-words font-sans text-sm leading-6">
+							<pre className="select-text whitespace-pre-wrap font-sans text-base leading-relaxed [overflow-wrap:anywhere]">
 								{result.text}
 							</pre>
-							{result.truncated && t("workspace.truncated")}
+							{result.truncated && (
+								<p className="mt-5 text-muted-foreground text-sm">
+									{t("workspace.truncated")}
+								</p>
+							)}
 						</>
 					) : (
-						<div>
+						<>
 							{!result.items.length && t("workspace.empty")}
-							{result.items.map((item) => (
-								<button
-									type="button"
-									key={item.name}
-									className="flex min-h-11 w-full items-center gap-3 border-t text-left text-sm"
-									onClick={() => go([...segments, item.name])}
-								>
-									{item.file ? (
-										<FileText className="size-4 shrink-0" />
-									) : (
-										<Folder className="size-4 shrink-0" />
-									)}
-									<span className="break-all">{item.name}</span>
-								</button>
-							))}
-							{offset > 0 && (
-								<Button variant="ghost" onClick={() => setOffset(offset - 100)}>
-									{t("workspace.prev")}
-								</Button>
-							)}
-							{result.more && (
-								<Button variant="ghost" onClick={() => setOffset(offset + 100)}>
-									{t("workspace.next")}
-								</Button>
-							)}
-						</div>
+							{result.items.map((item) => {
+								const Icon = item.file ? FileText : Folder;
+								return (
+									<button
+										key={item.name}
+										type="button"
+										className="flex min-h-12 w-full items-center gap-3 border-border/60 border-b py-2 text-left"
+										disabled={!connected}
+										onClick={() =>
+											onNavigate(
+												{
+													path: [path, item.name].filter(Boolean).join("/"),
+													offset: 0,
+													scroll: 0,
+												},
+												list.current?.scrollTop ?? 0,
+											)
+										}
+									>
+										<Icon className="size-5 shrink-0 text-muted-foreground" />
+										<span className="min-w-0 flex-1 [overflow-wrap:anywhere]">
+											{item.name}
+										</span>
+										<ChevronRight className="size-4 text-muted-foreground" />
+									</button>
+								);
+							})}
+							<div className="mt-3 flex justify-between">
+								{offset > 0 && (
+									<Button
+										disabled={!connected}
+										variant="ghost"
+										onClick={() =>
+											onNavigate({ path, offset: offset - 100, scroll: 0 })
+										}
+									>
+										{t("workspace.prev")}
+									</Button>
+								)}
+								{result.more && (
+									<Button
+										disabled={!connected}
+										className="ml-auto"
+										variant="ghost"
+										onClick={() =>
+											onNavigate({ path, offset: offset + 100, scroll: 0 })
+										}
+									>
+										{t("workspace.next")}
+									</Button>
+								)}
+							</div>
+						</>
+					))}
+			</div>
+		</>
+	);
+}
+
+function JobList({ jobs }: { jobs: Job[] }) {
+	const { t } = useTranslation("mobile");
+	if (!jobs.length) return <p>{t("workspace.empty")}</p>;
+	const order = ["attention", "active", "finished"] as const;
+	const groups: Record<(typeof order)[number], Job[]> = {
+		attention: [],
+		active: [],
+		finished: [],
+	};
+	for (const job of jobs) {
+		const key =
+			job.state === "failed"
+				? "attention"
+				: ["running", "queued"].includes(job.state)
+					? "active"
+					: "finished";
+		groups[key].push(job);
+	}
+
+	return order.map(
+		(group) =>
+			groups[group].length > 0 && (
+				<section className="mb-5" key={group}>
+					<h3 className="font-semibold">
+						{t(`workspace.${group}`)} · {groups[group].length}
+					</h3>
+					{group === "attention" && (
+						<p className="mt-1 text-muted-foreground text-sm">
+							{t("workspace.checkDesktop")}
+						</p>
 					)}
-				</DialogContent>
-			</Dialog>
-		</div>
+					{groups[group].map((job) => {
+						const label = t(`workspace.kinds.${job.kind}`, {
+							defaultValue: job.kind,
+						});
+						return (
+							<div
+								key={job.id}
+								className="space-y-1 border-border/60 border-b py-3 text-sm"
+							>
+								<div className="flex flex-wrap justify-between gap-1">
+									<span className="font-medium">{label}</span>
+									<span
+										className={
+											job.state === "failed"
+												? "text-destructive"
+												: "text-muted-foreground"
+										}
+									>
+										{t(`workspace.states.${job.state}`, {
+											defaultValue: job.state,
+										})}
+									</span>
+								</div>
+								{job.paper && (
+									<p className="text-muted-foreground [overflow-wrap:anywhere]">
+										{job.paper}
+									</p>
+								)}
+								{job.state === "running" && (
+									<progress
+										aria-label={label}
+										className="block h-1 w-full overflow-hidden rounded-full accent-primary"
+										max={1}
+										value={job.progress ?? undefined}
+									/>
+								)}
+							</div>
+						);
+					})}
+				</section>
+			),
 	);
 }

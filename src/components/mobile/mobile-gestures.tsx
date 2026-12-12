@@ -1,105 +1,192 @@
-import { motion, useDragControls } from "motion/react";
-import { type ReactNode, type TouchEvent, useRef } from "react";
+import {
+	animate,
+	motion,
+	useMotionValue,
+	useReducedMotion,
+	useTransform,
+} from "motion/react";
+import {
+	type PointerEvent,
+	type ReactNode,
+	useCallback,
+	useLayoutEffect,
+	useRef,
+} from "react";
+import type { MobileTab } from "./mobile-nav";
 
-export type SwipeSummary = {
-	dx: number;
-	dy: number;
-	fromEdge: boolean;
-	durationMs: number;
+type Drag = {
+	id: number;
+	x: number;
+	y: number;
+	start: number;
+	width: number;
+	claimed: boolean;
 };
 
-const EDGE_WIDTH_PX = 28;
+// Both a page and a tab move one viewport per unit. Preserve this fraction
+// through rotation and when a drag interrupts a settling animation.
+function useSwipe(
+	position: number,
+	direction: 1 | -1,
+	onChange: (value: number) => void,
+) {
+	const reduced = useReducedMotion();
+	const progress = useMotionValue(position);
+	const x = useTransform(progress, (value) => `${direction * value * 100}%`);
+	const drag = useRef<Drag | null>(null);
 
-/**
- * Discrete horizontal swipe recognizer. Guards against multi-touch (pinch),
- * touchcancel leftovers, and slow drags so PDF text selection never
- * misfires navigation.
- */
-export function useHorizontalSwipe(onSwipe: (swipe: SwipeSummary) => void) {
-	const stateRef = useRef<{
-		x: number;
-		y: number;
-		t: number;
-		valid: boolean;
-	} | null>(null);
+	const settle = useCallback(
+		(value: number, complete?: () => void) => {
+			if (reduced) {
+				progress.jump(value);
+				complete?.();
+				return;
+			}
+			animate(progress, value, {
+				type: "spring",
+				stiffness: 470,
+				damping: 44,
+				velocity: progress.getVelocity(),
+				onComplete: complete,
+			});
+		},
+		[progress, reduced],
+	);
 
-	const onTouchStart = (event: TouchEvent<HTMLElement>) => {
-		if (event.touches.length !== 1) {
-			if (stateRef.current) stateRef.current.valid = false;
+	useLayoutEffect(() => {
+		if (!drag.current && progress.get() !== position) settle(position);
+	}, [position, progress, settle]);
+
+	function cancel() {
+		if (drag.current?.claimed) settle(position);
+		drag.current = null;
+	}
+
+	function down(e: PointerEvent<HTMLElement>) {
+		if (!e.isPrimary) return cancel();
+		if (
+			e.button !== 0 ||
+			!(e.target instanceof Element) ||
+			!e.currentTarget.contains(e.target)
+		)
 			return;
-		}
-		const touch = event.touches[0];
-		stateRef.current = {
-			x: touch.clientX,
-			y: touch.clientY,
-			t: event.timeStamp,
-			valid: true,
+		if (
+			e.target.closest(
+				"textarea, input, select, a, pre, [contenteditable=true], [data-no-swipe], [data-pdf-chrome], [data-pdf-selecting]",
+			)
+		)
+			return;
+		const rect = e.currentTarget.getBoundingClientRect();
+		if (
+			direction === 1 &&
+			(e.clientX - rect.left > 28 || e.target.closest("button"))
+		)
+			return;
+		if (window.getSelection()?.toString()) return;
+		drag.current = {
+			id: e.pointerId,
+			x: e.clientX,
+			y: e.clientY,
+			start: progress.get(),
+			width: rect.width,
+			claimed: false,
 		};
-	};
+	}
 
-	const onTouchMove = (event: TouchEvent<HTMLElement>) => {
-		if (event.touches.length > 1 && stateRef.current) {
-			stateRef.current.valid = false;
+	function move(e: PointerEvent<HTMLElement>) {
+		const state = drag.current;
+		if (!state || e.pointerId !== state.id) return;
+		const dx = (e.clientX - state.x) * direction;
+		if (!state.claimed) {
+			const dy = Math.abs(e.clientY - state.y);
+			if (Math.max(Math.abs(dx), dy) < 9) return;
+			if (
+				Math.abs(dx) < dy * 1.3 ||
+				(dx < 0 && state.start <= 0) ||
+				(dx > 0 && state.start >= 1) ||
+				window.getSelection()?.toString()
+			)
+				return cancel();
+			e.currentTarget.setPointerCapture(e.pointerId);
+			progress.stop();
+			state.claimed = true;
 		}
-	};
+		if (!reduced)
+			progress.set(Math.max(0, Math.min(1, state.start + dx / state.width)));
+	}
 
-	const onTouchEnd = (event: TouchEvent<HTMLElement>) => {
-		const state = stateRef.current;
-		if (event.touches.length > 0) return;
-		stateRef.current = null;
-		if (!state?.valid) return;
-		const touch = event.changedTouches[0];
-		if (!touch) return;
-		onSwipe({
-			dx: touch.clientX - state.x,
-			dy: touch.clientY - state.y,
-			fromEdge: state.x <= EDGE_WIDTH_PX,
-			durationMs: event.timeStamp - state.t,
-		});
-	};
+	function up(e: PointerEvent<HTMLElement>) {
+		const state = drag.current;
+		drag.current = null;
+		if (!state?.claimed) return;
+		const end = reduced
+			? state.start + ((e.clientX - state.x) * direction) / state.width
+			: progress.get() + progress.getVelocity() * 0.18;
+		const next = Number(end > (position ? 0.58 : 0.42));
+		if (next === position) settle(position);
+		else if (direction === 1) settle(1, () => onChange(1));
+		else onChange(next);
+	}
 
-	const onTouchCancel = () => {
-		stateRef.current = null;
+	return {
+		x,
+		events: {
+			onPointerDownCapture: down,
+			onPointerMoveCapture: move,
+			onPointerUpCapture: up,
+			onPointerCancelCapture: cancel,
+		},
 	};
-
-	return { onTouchStart, onTouchMove, onTouchEnd, onTouchCancel };
 }
 
-/**
- * iOS-style interactive back gesture: dragging starts only from a narrow
- * left-edge strip, so touches inside the content (PDF selection, pinch
- * zoom) are never hijacked.
- */
+export function MobileTabs({
+	tab,
+	onTab,
+	library,
+	agent,
+	covered,
+}: {
+	tab: MobileTab;
+	onTab: (tab: MobileTab) => void;
+	library: ReactNode;
+	agent: ReactNode;
+	covered: boolean;
+}) {
+	const { x, events } = useSwipe(Number(tab === "agent"), -1, (value) =>
+		onTab(value ? "agent" : "library"),
+	);
+	return (
+		<div className="min-h-0 flex-1 overflow-hidden" {...events} inert={covered}>
+			<motion.div className="mobile-pages flex h-full" style={{ x }}>
+				<div className="h-full w-full shrink-0" inert={tab !== "library"}>
+					{library}
+				</div>
+				<div className="h-full w-full shrink-0" inert={tab !== "agent"}>
+					{agent}
+				</div>
+			</motion.div>
+		</div>
+	);
+}
+
 export function EdgeSwipeBack({
+	active,
 	onBack,
 	children,
 }: {
+	active: boolean;
 	onBack: () => void;
 	children: ReactNode;
 }) {
-	const controls = useDragControls();
+	const { x, events } = useSwipe(0, 1, onBack);
 	return (
-		<div className="relative h-full min-h-0">
-			<motion.div
-				className="h-full min-h-0"
-				drag="x"
-				dragControls={controls}
-				dragListener={false}
-				dragConstraints={{ left: 0, right: 0 }}
-				dragElastic={{ left: 0, right: 0.6 }}
-				dragSnapToOrigin
-				onDragEnd={(_, info) => {
-					if (info.offset.x > 90 || info.velocity.x > 500) onBack();
-				}}
-			>
-				{children}
-			</motion.div>
-			<div
-				aria-hidden="true"
-				className="absolute inset-y-0 left-0 z-10"
-				style={{ width: EDGE_WIDTH_PX, touchAction: "none" }}
-				onPointerDown={(event) => controls.start(event)}
-			/>
-		</div>
+		<motion.div
+			{...events}
+			style={{ x }}
+			inert={!active}
+			className={`mobile-reader-layer absolute inset-0 z-40 flex min-h-0 flex-col bg-background ${active ? "" : "invisible pointer-events-none"}`}
+		>
+			{children}
+		</motion.div>
 	);
 }

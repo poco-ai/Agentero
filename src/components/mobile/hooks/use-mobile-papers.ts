@@ -7,9 +7,13 @@ import {
 	type PinnedPaper,
 	saveSnapshot,
 } from "../offline-library";
+import type { ReaderPdf } from "../reader-source";
+import { useMobileDownloads } from "./use-mobile-downloads";
 
 const PAPERS_POLL_INTERVAL_MS = 120_000;
 const EMPTY: PaperMetadata[] = [];
+type Shelf = "all" | "recent" | "saved" | "later";
+type ReaderSource = Partial<ReaderPdf>;
 
 export function useMobilePapers({
 	paired,
@@ -26,6 +30,11 @@ export function useMobilePapers({
 		(LibrarySnapshot & { scope: string }) | null
 	>(null);
 	const [pins, setPins] = useState<PinnedPaper[]>([]);
+	const [shelf, setShelf] = useState<Shelf>("all");
+	const [details, setDetails] = useState<{
+		paper: PaperMetadata;
+		source?: ReaderSource;
+	} | null>(null);
 	const [loading, setLoading] = useState(true);
 	const [failed, setFailed] = useState(false);
 	const [storageFailed, setStorageFailed] = useState(false);
@@ -61,7 +70,7 @@ export function useMobilePapers({
 	}, [scope, paired]);
 
 	const refresh = useCallback(() => {
-		if (!paired || !connected || !libraryVisible) return Promise.resolve();
+		if (!paired || !connected) return Promise.resolve();
 		if (pending.current) return pending.current;
 		const token = generation.current;
 		setLoading(true);
@@ -88,11 +97,15 @@ export function useMobilePapers({
 			});
 		pending.current = request;
 		return request;
-	}, [paired, connected, libraryVisible, scope]);
+	}, [paired, connected, scope]);
 
 	useEffect(() => {
 		setLoading(false);
-		if (!paired || !connected || !libraryVisible) return;
+		const invalidate = () => {
+			generation.current++;
+			pending.current = null;
+		};
+		if (!paired || !connected || !libraryVisible) return invalidate;
 		void refresh();
 		const visible = () => {
 			if (document.visibilityState === "visible") void refresh();
@@ -101,8 +114,7 @@ export function useMobilePapers({
 		document.addEventListener("visibilitychange", visible);
 		window.addEventListener("focus", visible);
 		return () => {
-			generation.current++;
-			pending.current = null;
+			invalidate();
 			window.clearInterval(timer);
 			document.removeEventListener("visibilitychange", visible);
 			window.removeEventListener("focus", visible);
@@ -130,10 +142,20 @@ export function useMobilePapers({
 		void saveSnapshot(scope, next).catch(() => setStorageFailed(true));
 	};
 	const papers = current?.papers ?? EMPTY;
+	const downloads = useMobileDownloads(scope, onPin);
 	return {
 		papers,
 		loading: loading || restoring,
 		libraryState: {
+			papers,
+			loading: loading || restoring,
+			shelf,
+			setShelf,
+			details,
+			showDetails: (paper: PaperMetadata, source?: ReaderSource) =>
+				setDetails({ paper, source }),
+			closeDetails: () => setDetails(null),
+			downloads,
 			failed,
 			storageFailed,
 			updated: current?.updated,

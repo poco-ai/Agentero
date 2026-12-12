@@ -8,7 +8,7 @@ export function isPairOfferUrl(value: string): boolean {
 		return (
 			url.protocol === "agentero:" &&
 			url.hostname === "pair" &&
-			url.hash.startsWith("#offer=")
+			/^#offer=[A-Za-z0-9_-]+$/.test(url.hash)
 		);
 	} catch {
 		return false;

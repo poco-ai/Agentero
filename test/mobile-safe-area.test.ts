@@ -10,6 +10,7 @@ const { status } = vi.hoisted(() => ({
 	status: { paired: true, connected: true },
 }));
 
+vi.mock("@/lib/core/notify", () => ({ notifyError: vi.fn() }));
 vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: String }) }));
 vi.mock("@/components/mobile/hooks/use-bridge-status", () => ({
 	useBridgeStatus: () => ({ status, setStatus: vi.fn(), pairPending: null }),

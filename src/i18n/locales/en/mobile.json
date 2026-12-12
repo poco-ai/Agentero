@@ -23,7 +23,10 @@
 			"pairing": "Requesting pairing…",
 			"authenticating": "Signing in to your computer…",
 			"connected": "Connected"
-		}
+		},
+		"instructions": "On your computer, open Settings → Mobile Access and turn on access to show the pairing code.",
+		"invalid": "Paste the entire pairing link from Mobile Access on your computer.",
+		"failed": "Couldn’t pair. Check your connection and obtain a new link from the computer."
 	},
 	"library": {
 		"search": "Search papers",
@@ -40,7 +43,9 @@
 		"resultCount_one": "{{count}} paper",
 		"resultCount_other": "{{count}} papers",
 		"noMatches": "No papers match your search and filters.",
-		"clearFilters": "Clear filters"
+		"clearFilters": "Clear filters",
+		"clearSearch": "Clear search",
+		"searchHint": "Search"
 	},
 	"reader": {
 		"back": "Back to library",
@@ -57,7 +62,10 @@
 		"retryPdf": "Retry",
 		"empty": "Choose a paper",
 		"save": "Save notes",
-		"saving": "Saving…"
+		"saving": "Saving…",
+		"showNotes": "Show notes",
+		"hideNotes": "Hide notes",
+		"return": "Back to paper"
 	},
 	"agent": {
 		"title": "Agent",
@@ -85,7 +93,17 @@
 		"connected": "Connected",
 		"offline": "Offline",
 		"addDevice": "Add device",
-		"disconnect": "Disconnect"
+		"disconnect": "Disconnect",
+		"device": "Computer and access",
+		"resume": "Resume connection",
+		"paused": "Disconnected",
+		"read": "Read only",
+		"write": "Read and write",
+		"agent": "Agent enabled",
+		"noAgent": "Agent unavailable",
+		"pausing": "Disconnected · Resume connection",
+		"reconnecting": "Reconnecting…",
+		"cleanupFailed": "Couldn’t clear all downloads on this device."
 	},
 	"errors": {
 		"connect": "Could not connect",
@@ -285,6 +303,70 @@
 			"latexCompile": "Compile LaTeX",
 			"jevSmartHighlights": "Smart highlights",
 			"citationCheck": "Check citations"
-		}
+		},
+		"attention": "Needs attention",
+		"active": "In progress",
+		"finished": "Finished",
+		"checkDesktop": "Open tasks on your computer for details and retry options."
+	},
+	"readerDesign": {
+		"more": "More reading tools",
+		"searching": "Searching…",
+		"noResults": "No matches",
+		"downloaded": "Downloaded",
+		"review": "Review changes",
+		"previewHint": "Check both versions, then edit the combined draft. Only Save changes the note on your computer.",
+		"preview": "Combined draft",
+		"apply": "Use this draft",
+		"undo": "Undo",
+		"noteActions": "Note actions",
+		"localOnly": "Local draft · Read-only connection",
+		"showQuotes": "Show excerpts",
+		"editMarkdown": "Edit Markdown"
+	},
+	"agentDesign": {
+		"removeSource": "Remove {{title}}, {{page}}",
+		"source": "Paper excerpt",
+		"truncated": "Only the first part of the selection will be sent.",
+		"draftTitle": "You have an unsent draft",
+		"incoming": "New question",
+		"replace": "Use new question",
+		"keep": "Keep current draft",
+		"send": "Send",
+		"undated": "No date",
+		"confirmDelete": "Delete “{{title}}”?",
+		"cancelRequest": "Cancel this request",
+		"question": "Question",
+		"discardDraft": "Discard the unsent draft and start a new chat?",
+		"loadFailed": "Couldn’t load Agents.",
+		"loading": "Loading Agents…",
+		"empty": "Ask a question here or select a passage in a paper to discuss it.",
+		"check": "Check task status"
+	},
+	"libraryDesign": {
+		"year": "{{year}}",
+		"removeFilter": "Remove {{label}} filter, {{value}}",
+		"etAl": "{{author}} et al.",
+		"resume": "Continue reading",
+		"downloading": "Downloading…",
+		"readable_one": "{{count}} PDF available offline",
+		"readable_other": "{{count}} PDFs available offline",
+		"prepare": "Reconnect to your computer and download PDFs from paper details to read them offline.",
+		"removeDownload": "You’ll need to download this PDF again to read it offline. Your computer’s copy will stay in the library.",
+		"sourceDetails": "Source and PDF version",
+		"notes": "Notes",
+		"tables": "Tables",
+		"pending": "On this device",
+		"review": "Check on computer",
+		"completed": "Completed",
+		"unavailable": "Paper unavailable. Reconnect and refresh the library.",
+		"searchAll": "Search all papers",
+		"link": "Link note in Mobile Inbox",
+		"readOnly": "This connection is read-only. Save here and send manually when write access is available.",
+		"offline": "You’re offline. Save here and send manually after reconnecting.",
+		"viewRecord": "{{state}} · View entry",
+		"checkFirst": "Check the library and Mobile Inbox on your computer. Send again only if the entry is missing.",
+		"removeLocal": "This entry hasn’t been sent. Removing it will discard the source and your note.",
+		"resend": "Checked, send again"
 	}
 }
