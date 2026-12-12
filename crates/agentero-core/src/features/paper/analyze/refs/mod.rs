@@ -23,14 +23,15 @@ pub use claims::{
 
 use crate::error::AppError;
 use crate::features::catalog::papers::{self, PaperRecord};
+use crate::features::paper::publication::PaperTarget;
 use crate::features::scholar_api::references;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, OnceLock};
-use tokio::sync::{Mutex, Notify};
+use std::sync::{Arc, LazyLock, Mutex, Weak};
+use tokio::sync::OnceCell;
 
 pub const SIDECAR_FILE: &str = "agentero-cite.json";
 pub const SCHEMA_VERSION: u32 = 1;
@@ -119,6 +120,8 @@ pub struct RefDraft {
 }
 
 struct PreparedParseRefs {
+    target: PaperTarget,
+    paper_id: Option<(String, String)>,
     vault: PathBuf,
     path_rel: String,
     doi: Option<String>,
@@ -132,45 +135,15 @@ struct PreparedParseRefs {
 struct ParseRefsKey {
     vault: PathBuf,
     path_rel: String,
-    online_enabled: bool,
+    fingerprint: String,
+    generation: usize,
 }
 
 type SharedParseRefsResult = Result<CiteSidecar, String>;
 
-struct ParseRefsWaiter {
-    result: Mutex<Option<SharedParseRefsResult>>,
-    notify: Notify,
-}
-
-impl ParseRefsWaiter {
-    fn new() -> Self {
-        Self {
-            result: Mutex::new(None),
-            notify: Notify::new(),
-        }
-    }
-
-    async fn wait(&self) -> SharedParseRefsResult {
-        loop {
-            let notified = self.notify.notified();
-            if let Some(result) = self.result.lock().await.clone() {
-                return result;
-            }
-            notified.await;
-        }
-    }
-}
-
-struct ParseRefsInflight {
-    entries: Mutex<HashMap<ParseRefsKey, Arc<ParseRefsWaiter>>>,
-}
-
-fn refs_inflight() -> &'static ParseRefsInflight {
-    static INFLIGHT: OnceLock<ParseRefsInflight> = OnceLock::new();
-    INFLIGHT.get_or_init(|| ParseRefsInflight {
-        entries: Mutex::new(HashMap::new()),
-    })
-}
+type ParseFlight = OnceCell<SharedParseRefsResult>;
+static INFLIGHT: LazyLock<Mutex<HashMap<ParseRefsKey, Weak<ParseFlight>>>> =
+    LazyLock::new(Mutex::default);
 
 /// Whether `path` is a paper folder that may own `source/` sidecars. The
 /// catalog row is authoritative; a folder without one must still look like a
@@ -239,7 +212,8 @@ pub async fn parse_paper_refs(
     let key = ParseRefsKey {
         vault: prepared.vault.clone(),
         path_rel: prepared.path_rel.clone(),
-        online_enabled,
+        fingerprint: prepared.fingerprint.clone(),
+        generation: prepared.target.generation(),
     };
     run_parse_refs_singleflight(key, prepared, online_enabled).await
 }
@@ -252,10 +226,8 @@ fn prepare_parse_refs(
     let path_rel = crate::fs::sanitize_vault_rel(path_raw)
         .map_err(|_| AppError::message("invalid paper path"))?;
     let paper_dir = vault.join(&path_rel);
-    if !paper_dir.is_dir() {
-        return Err(AppError::message("paper folder not found"));
-    }
-    let record = papers::get_by_path(vault, &path_rel).ok().flatten();
+    let target = PaperTarget::capture(&paper_dir)?;
+    let record = papers::get_by_path(vault, &path_rel)?;
     let doi = record
         .as_ref()
         .and_then(|r| r.doi.clone())
@@ -269,6 +241,8 @@ fn prepare_parse_refs(
     let fingerprint = fingerprint(doi.as_deref(), arxiv.as_deref(), online_enabled, &files);
     let sidecar_path = paper_dir.join("source").join(SIDECAR_FILE);
     Ok(PreparedParseRefs {
+        target,
+        paper_id: record.map(|r| (r.id, r.added_at)),
         vault: vault.to_path_buf(),
         path_rel,
         doi,
@@ -284,39 +258,25 @@ async fn run_parse_refs_singleflight(
     prepared: PreparedParseRefs,
     online_enabled: bool,
 ) -> Result<CiteSidecar, AppError> {
-    let (waiter, should_run) = {
-        let inflight = refs_inflight();
-        let mut entries = inflight.entries.lock().await;
-        if let Some(existing) = entries.get(&key) {
-            (existing.clone(), false)
-        } else {
-            let waiter = Arc::new(ParseRefsWaiter::new());
-            entries.insert(key.clone(), waiter.clone());
-            (waiter, true)
-        }
+    // The waiting callers own the work. Dropping the last caller cancels
+    // network I/O; if one leaves, another waiter can finish initialization.
+    let flight = {
+        let mut entries = INFLIGHT.lock().unwrap_or_else(|e| e.into_inner());
+        entries.retain(|_, value| value.strong_count() > 0);
+        let entry = entries.entry(key).or_default();
+        let flight = entry.upgrade().unwrap_or_default();
+        *entry = Arc::downgrade(&flight);
+        flight
     };
-
-    if should_run {
-        let worker_waiter = waiter.clone();
-        tokio::spawn(async move {
-            let shared_result = parse_paper_refs_prepared(prepared, online_enabled)
+    flight
+        .get_or_init(|| async move {
+            parse_paper_refs_prepared(prepared, online_enabled)
                 .await
-                .map_err(|e| e.to_string());
-            *worker_waiter.result.lock().await = Some(shared_result);
-            worker_waiter.notify.notify_waiters();
-
-            let inflight = refs_inflight();
-            let mut entries = inflight.entries.lock().await;
-            if entries
-                .get(&key)
-                .is_some_and(|current| Arc::ptr_eq(current, &worker_waiter))
-            {
-                entries.remove(&key);
-            }
-        });
-    }
-
-    waiter.wait().await.map_err(AppError::message)
+                .map_err(|e| e.to_string())
+        })
+        .await
+        .clone()
+        .map_err(AppError::message)
 }
 
 async fn parse_paper_refs_prepared(
@@ -324,6 +284,8 @@ async fn parse_paper_refs_prepared(
     online_enabled: bool,
 ) -> Result<CiteSidecar, AppError> {
     let PreparedParseRefs {
+        target,
+        paper_id,
         vault,
         path_rel,
         doi,
@@ -368,9 +330,9 @@ async fn parse_paper_refs_prepared(
         }
     }
 
-    // Tail: catalog read (rusqlite `list_all`) + local-match CPU + synchronous
-    // sidecar write (fs::write). All blocking — run them off the worker.
-    tokio::task::spawn_blocking(move || {
+    // Keep CPU and catalog work on the blocking pool. No detached blocking
+    // task may publish after its last waiting caller was cancelled.
+    let (sidecar, vault, path_rel) = tokio::task::spawn_blocking(move || {
         let mode = match (local_mode, provider) {
             (_, Some(p)) if online_only => p.to_string(),
             (Some(l), Some(p)) if !enriched.is_empty() => format!("{l}+{p}"),
@@ -406,11 +368,17 @@ async fn parse_paper_refs_prepared(
             citations,
             messages,
         };
-        write_sidecar(&sidecar_path, &sidecar)?;
-        Ok(sidecar)
+        (sidecar, vault, path_rel)
     })
     .await
-    .map_err(|e| AppError::message(format!("blocking task failed: {e}")))?
+    .map_err(|e| AppError::message(format!("blocking task failed: {e}")))?;
+
+    let _commit = target.begin(None)?;
+    if papers::get_by_path(&vault, &path_rel)?.map(|r| (r.id, r.added_at)) != paper_id {
+        return Err(AppError::message("paper replaced during reference parsing"));
+    }
+    write_sidecar(&sidecar_path, &sidecar)?;
+    Ok(sidecar)
 }
 
 /// Fire-and-forget refs parse after an import/download finished.
@@ -454,7 +422,11 @@ pub fn read_sidecar(path: &Path) -> Option<CiteSidecar> {
 
 fn write_sidecar(path: &Path, sidecar: &CiteSidecar) -> Result<(), AppError> {
     if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent)?;
+        if let Err(e) = fs::create_dir(parent) {
+            if e.kind() != std::io::ErrorKind::AlreadyExists {
+                return Err(e.into());
+            }
+        }
     }
     // Plain write, no tmp+rename: FSEvents reports that rename without a
     // verified from/to pair, which the vault watcher surfaces as an

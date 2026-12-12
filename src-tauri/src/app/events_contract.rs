@@ -19,12 +19,7 @@
 //! `integration::bridge::client`) are intentionally excluded — they exist only
 //! in the iOS branch, mirroring the command exclusion in `bindings_test.rs`.
 //!
-//! `job:progress` is emitted from several sites with structurally compatible
-//! payloads (`AssetDownloadProgress`, model-assets `ProgressEvent`,
-//! citing-scan `CitingScanProgress`); `AssetDownloadProgress` is the canonical
-//! wire shape (superset; the citing-scan variant additionally omits null
-//! `totalBytes`/counters, which TS already treats as optional). The wire name
-//! lives in `assets::JOB_PROGRESS_EVENT`; Host emitters route through
+//! All byte/count progress uses AssetDownloadProgress. Host emitters route through
 //! `features::jobs::emit_job_progress`, core emitters use the constant.
 
 // Contract-only types: their fields are consumed by the specta exporter, never
@@ -282,32 +277,36 @@ pub struct ConnectorItemSavedEvent(pub crate::integration::connector::ConnectorI
 #[tauri_specta(event_name = "connector:progress")]
 pub struct ConnectorProgressEvent(pub crate::integration::connector::ConnectorProgress);
 
-/// Mirror of the inline `json!({ "message", "sessionId" })` in
+/// Mirror of the inline `json!({ "message", "sessionId", "vaultPath" })` in
 /// `integration::connector::state::emit_error`.
 #[derive(serde::Serialize, specta::Type, tauri_specta::Event)]
 #[serde(rename_all = "camelCase")]
 #[tauri_specta(event_name = "connector:error")]
 pub struct ConnectorErrorEvent {
+    pub vault_path: Option<String>,
     pub message: String,
     pub session_id: Option<String>,
 }
 
-/// Mirror of the inline `json!({ "done", "total" })` import progress in
+/// Mirror of the inline `json!({ "id", "done", "total" })` import progress in
 /// `app::sidebar_browser::cookie_commands`.
 #[derive(serde::Serialize, specta::Type, tauri_specta::Event)]
 #[serde(rename_all = "camelCase")]
 #[tauri_specta(event_name = "cookie-import:progress")]
 pub struct CookieImportProgressEvent {
+    pub id: String,
     pub done: usize,
     pub total: usize,
 }
 
-/// Mirror of the inline `json!({ "cancelled", "imported", "skipped", "failed" })`
+/// Mirror of the inline `json!({ "id", "cancelled", "imported", "skipped", "failed", "error" })`
 /// terminal payload in `app::sidebar_browser::cookie_commands`.
 #[derive(serde::Serialize, specta::Type, tauri_specta::Event)]
 #[serde(rename_all = "camelCase")]
 #[tauri_specta(event_name = "cookie-import:finished")]
 pub struct CookieImportFinishedEvent {
+    pub id: String,
+    pub error: Option<String>,
     pub cancelled: bool,
     pub imported: usize,
     pub skipped: usize,
@@ -556,73 +555,84 @@ fn event_names_match_emit_literals() {
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
-/// Every event name registered in this file (the desktop contract surface).
+// The same event types drive both specta export and the emit-site audit.
+macro_rules! desktop_events {
+    ($collect:ident) => {
+        $collect![
+            crate::app::events_contract::JobOfferEvent,
+            crate::app::events_contract::JobChangedEvent,
+            crate::app::events_contract::LabRunUpdatedEvent,
+            crate::app::events_contract::LabWakeupEvent,
+            crate::app::events_contract::JobCompletedEvent,
+            crate::app::events_contract::JobFailedEvent,
+            crate::app::events_contract::MenuInvokedEvent,
+            crate::app::events_contract::VaultOpenRequestEvent,
+            crate::app::events_contract::UiRequestEvent,
+            crate::app::events_contract::WorkspaceCliRequestEvent,
+            crate::app::events_contract::VaultOpenErrorEvent,
+            crate::app::events_contract::WindowClosedEvent,
+            crate::app::events_contract::VaultFileChangedEvent,
+            crate::app::events_contract::VaultReviewChangedEvent,
+            crate::app::events_contract::SettingsChangedEvent,
+            crate::app::events_contract::LayoutChromeChangedEvent,
+            crate::app::events_contract::SettingsSectionRequestedEvent,
+            crate::app::events_contract::SettingsVaultRequestedEvent,
+            crate::app::events_contract::JobProgressEvent,
+            crate::app::events_contract::LayoutRemoteProgressEvent,
+            crate::app::events_contract::AgentLifecycleProgressEvent,
+            crate::app::events_contract::AgentRegistryChangedEvent,
+            crate::app::events_contract::AskUserRequestEvt,
+            crate::app::events_contract::ElicitationRequestEvt,
+            crate::app::events_contract::PermissionRequestEvt,
+            crate::app::events_contract::AgentModelsEvt,
+            crate::app::events_contract::AgentCollaborationEvt,
+            crate::app::events_contract::AgentEffortEvt,
+            crate::app::events_contract::AgentFastModeEvt,
+            crate::app::events_contract::AgentCommandsEvt,
+            crate::app::events_contract::AgentToolEvt,
+            crate::app::events_contract::AgentPlanEvt,
+            crate::app::events_contract::AgentUsageEvt,
+            crate::app::events_contract::AgentSessionInfoEvt,
+            crate::app::events_contract::AgentFailedEvt,
+            crate::app::events_contract::AgentStatusEvt,
+            crate::app::events_contract::AgentStreamEvt,
+            crate::app::events_contract::AgentCompletedEvent,
+            crate::app::events_contract::AgentSwarmUpdatedEvt,
+            crate::app::events_contract::AgentSwarmPostEvt,
+            crate::app::events_contract::AgentSwarmStreamEvt,
+            crate::app::events_contract::BridgeHostStatusEvent,
+            crate::app::events_contract::BridgePairRequestEvent,
+            crate::app::events_contract::ConnectorStatusEvent,
+            crate::app::events_contract::WordChangedEvent,
+            crate::app::events_contract::ConnectorItemSavedEvent,
+            crate::app::events_contract::ConnectorProgressEvent,
+            crate::app::events_contract::ConnectorErrorEvent,
+            crate::app::events_contract::CookieImportProgressEvent,
+            crate::app::events_contract::CookieImportFinishedEvent,
+            crate::app::events_contract::McpStatusEvent,
+            crate::app::events_contract::McpTunnelStatusEvent,
+            crate::app::events_contract::SyncStateEvent,
+            crate::app::events_contract::SyncProgressEvent,
+            crate::app::events_contract::SyncMirrorEvent,
+            crate::app::events_contract::CatalogChangedEvent,
+            crate::app::events_contract::PaperImportedEvent,
+            crate::app::events_contract::PaperAssetsReadyEvent,
+            crate::app::events_contract::PaperRenamedEventPayload,
+            crate::app::events_contract::CompileLogEvent,
+            crate::features::compile::types::LatexCompileResult,
+            crate::app::events_contract::RtexEventEvt,
+        ]
+    };
+}
+pub(crate) use desktop_events;
+
 fn registered_event_names() -> BTreeSet<String> {
-    use tauri_specta::Event as _;
-    let mut names: Vec<&str> = vec![
-        JobOfferEvent::NAME,
-        JobChangedEvent::NAME,
-        LabRunUpdatedEvent::NAME,
-        LabWakeupEvent::NAME,
-        JobCompletedEvent::NAME,
-        JobFailedEvent::NAME,
-        MenuInvokedEvent::NAME,
-        VaultOpenRequestEvent::NAME,
-        UiRequestEvent::NAME,
-        WorkspaceCliRequestEvent::NAME,
-        VaultOpenErrorEvent::NAME,
-        WindowClosedEvent::NAME,
-        VaultFileChangedEvent::NAME,
-        VaultReviewChangedEvent::NAME,
-        SettingsChangedEvent::NAME,
-        LayoutChromeChangedEvent::NAME,
-        SettingsSectionRequestedEvent::NAME,
-        SettingsVaultRequestedEvent::NAME,
-        WordChangedEvent::NAME,
-        JobProgressEvent::NAME,
-        LayoutRemoteProgressEvent::NAME,
-        AgentLifecycleProgressEvent::NAME,
-        AgentRegistryChangedEvent::NAME,
-        AskUserRequestEvt::NAME,
-        ElicitationRequestEvt::NAME,
-        PermissionRequestEvt::NAME,
-        AgentModelsEvt::NAME,
-        AgentCollaborationEvt::NAME,
-        AgentEffortEvt::NAME,
-        AgentFastModeEvt::NAME,
-        AgentCommandsEvt::NAME,
-        AgentToolEvt::NAME,
-        AgentPlanEvt::NAME,
-        AgentUsageEvt::NAME,
-        AgentSessionInfoEvt::NAME,
-        AgentFailedEvt::NAME,
-        AgentStatusEvt::NAME,
-        AgentStreamEvt::NAME,
-        AgentCompletedEvent::NAME,
-        AgentSwarmUpdatedEvt::NAME,
-        AgentSwarmPostEvt::NAME,
-        AgentSwarmStreamEvt::NAME,
-        BridgeHostStatusEvent::NAME,
-        BridgePairRequestEvent::NAME,
-        ConnectorStatusEvent::NAME,
-        ConnectorItemSavedEvent::NAME,
-        ConnectorProgressEvent::NAME,
-        ConnectorErrorEvent::NAME,
-        CookieImportProgressEvent::NAME,
-        CookieImportFinishedEvent::NAME,
-        McpStatusEvent::NAME,
-        McpTunnelStatusEvent::NAME,
-        SyncStateEvent::NAME,
-        SyncProgressEvent::NAME,
-        SyncMirrorEvent::NAME,
-        CatalogChangedEvent::NAME,
-        PaperImportedEvent::NAME,
-        PaperAssetsReadyEvent::NAME,
-        PaperRenamedEventPayload::NAME,
-        CompileLogEvent::NAME,
-        crate::features::compile::types::LatexCompileResult::NAME,
-    ];
-    names.push(RtexEventEvt::NAME);
+    macro_rules! names {
+        ($($event:path),+ $(,)?) => {
+            [$(<$event as tauri_specta::Event>::NAME),+]
+        }
+    }
+    let names = desktop_events!(names);
     let set: BTreeSet<String> = names.iter().map(|n| n.to_string()).collect();
     assert_eq!(set.len(), names.len(), "duplicate NAME in registered list");
     set
@@ -1304,6 +1314,7 @@ fn connector_error_mirror_matches_inline_json_shape() {
     assert_eq!(sites.len(), 1, "expected one connector:error emit site");
     let mirror = key_paths(
         &serde_json::to_value(&ConnectorErrorEvent {
+            vault_path: Some("/vault".into()),
             message: "boom".to_string(),
             session_id: Some("session-1".to_string()),
         })
@@ -1326,8 +1337,14 @@ fn cookie_import_progress_mirror_matches_inline_json_shape() {
         2,
         "expected the import start and per-cookie progress emits"
     );
-    let mirror =
-        key_paths(&serde_json::to_value(CookieImportProgressEvent { done: 0, total: 0 }).unwrap());
+    let mirror = key_paths(
+        &serde_json::to_value(CookieImportProgressEvent {
+            id: "a".into(),
+            done: 0,
+            total: 0,
+        })
+        .unwrap(),
+    );
     for site in &sites {
         assert_eq!(
             site, &mirror,
@@ -1349,6 +1366,8 @@ fn cookie_import_finished_mirror_matches_inline_json_shape() {
     );
     let mirror = key_paths(
         &serde_json::to_value(CookieImportFinishedEvent {
+            id: "a".into(),
+            error: None,
             cancelled: false,
             imported: 0,
             skipped: 0,

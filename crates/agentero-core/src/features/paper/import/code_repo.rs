@@ -84,7 +84,7 @@ enum Scan {
 
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
 fn fill_once(vault: &Path, path_rel: &str) -> Result<Scan, AppError> {
-    let Some(mut record) = papers::get_by_path(vault, path_rel)? else {
+    let Some(record) = papers::get_by_path(vault, path_rel)? else {
         return Ok(Scan::AlreadySet);
     };
     if papers::code_repo_is_manual(vault, path_rel)?
@@ -98,6 +98,7 @@ fn fill_once(vault: &Path, path_rel: &str) -> Result<Scan, AppError> {
     let Some(pdf_path) = find_local_pdf(&vault.join(path_rel)) else {
         return Ok(Scan::NoPdf);
     };
+    let target = crate::features::paper::publication::PaperTarget::capture(&vault.join(path_rel))?;
     let bytes = match std::fs::read(&pdf_path) {
         Ok(bytes) => bytes,
         Err(error) => {
@@ -113,9 +114,20 @@ fn fill_once(vault: &Path, path_rel: &str) -> Result<Scan, AppError> {
         return Ok(Scan::NoRepo);
     };
     let repo = found.url;
-    record.code_repo = Some(repo.clone());
-    record.updated_at = crate::time::now_rfc3339_millis();
-    papers::upsert_paper(vault, &record)?;
+    let _commit = target.begin(None)?;
+    if papers::code_repo_is_manual(vault, path_rel)? {
+        return Ok(Scan::AlreadySet);
+    }
+    papers::mutate_paper(vault, path_rel, |current| {
+        if current.id != record.id
+            || current.added_at != record.added_at
+            || current.code_repo != record.code_repo
+        {
+            return Err(AppError::message("paper changed during repository lookup"));
+        }
+        current.code_repo = Some(repo.clone());
+        Ok(())
+    })?;
     log::info!(
         target: "agentero::import",
         "code repo from PDF ({}, {}): {path_rel} -> {repo}",

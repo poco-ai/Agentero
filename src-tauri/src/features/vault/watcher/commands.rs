@@ -11,6 +11,7 @@ pub fn fs_watch_start(
     window: tauri::WebviewWindow,
     controller: State<'_, FsWatchController>,
     vault_path: String,
+    generation: u64,
 ) -> Result<(), String> {
     use crate::core::log_util::{trunc, OpTimer};
 
@@ -22,7 +23,7 @@ pub fn fs_watch_start(
     }
     let app = window.app_handle().clone();
     let label = window.label().to_string();
-    match controller.start(app, label, vault) {
+    match controller.start(app, label, vault, generation) {
         Ok(()) => {
             op.finish_ok();
             Ok(())

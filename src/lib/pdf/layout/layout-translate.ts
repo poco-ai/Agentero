@@ -5,7 +5,11 @@
 
 import i18n from "@/i18n";
 import { listenAgentCompleted, listenAgentFailed, runOnce } from "@/lib/agent";
-import { commands, type Json } from "@/lib/core/bindings";
+import {
+	commands,
+	type Json,
+	type LayoutWriteTarget,
+} from "@/lib/core/bindings";
 import { errorText } from "@/lib/core/error";
 import { callApi } from "@/lib/core/ipc";
 import { logger } from "@/lib/core/logger";
@@ -186,6 +190,8 @@ export type LayoutTranslateSidecar = {
 };
 
 export type LayoutTranslateWriteOptions = {
+	target?: LayoutWriteTarget;
+	signal?: AbortSignal;
 	/**
 	 * Page and background runs can write a subset of the document. Preserve
 	 * all completed cached blocks when merging that subset.
@@ -670,7 +676,7 @@ export async function writeLayoutTranslateSidecar(
 	items: readonly LayoutTranslateItem[],
 	options: LayoutTranslateWriteOptions = {},
 ): Promise<void> {
-	if (!paperAbsPath) return;
+	if (!paperAbsPath || options.signal?.aborted) return;
 	const done = items
 		.filter(
 			(item) =>
@@ -727,10 +733,12 @@ export async function writeLayoutTranslateSidecar(
 				a.bbox.x - b.bbox.x,
 		),
 	};
+	if (options.signal?.aborted) return;
 	if (isTauri() && !paperAbsPath.startsWith("remote:")) {
 		await callApi(() =>
 			commands.layoutTranslateCacheWrite({
 				paperAbsPath,
+				target: options.target ?? null,
 				sidecar: sidecar as unknown as Json,
 				preserveExisting: options.preserveExisting ?? false,
 			}),
@@ -774,6 +782,8 @@ function mergePendingSidecarWrite(
 	const pending = pendingSidecarWrites.get(paper);
 	if (
 		!pending ||
+		pending.options.signal?.aborted ||
+		pending.options.target?.identity !== options.target?.identity ||
 		!options.preserveExisting ||
 		!pending.options.preserveExisting ||
 		!sameLayoutTranslateCacheKey(pending.key, key)
@@ -795,16 +805,17 @@ export function persistLayoutTranslateSidecarBestEffort(
 	items: readonly LayoutTranslateItem[],
 	options: LayoutTranslateWriteOptions = {},
 ): void {
-	if (!paperAbsPath) return;
-	const pending = translateSidecarWriteTimers.get(paperAbsPath);
+	if (!paperAbsPath || options.signal?.aborted) return;
+	const owner = options.target?.jobId ?? paperAbsPath;
+	const pending = translateSidecarWriteTimers.get(owner);
 	if (pending) clearTimeout(pending);
-	const merged = mergePendingSidecarWrite(paperAbsPath, key, items, options);
-	pendingSidecarWrites.set(paperAbsPath, { key, items: merged, options });
+	const merged = mergePendingSidecarWrite(owner, key, items, options);
+	pendingSidecarWrites.set(owner, { key, items: merged, options });
 	const timer = setTimeout(() => {
-		translateSidecarWriteTimers.delete(paperAbsPath);
-		const pending = pendingSidecarWrites.get(paperAbsPath);
-		pendingSidecarWrites.delete(paperAbsPath);
-		if (!pending) return;
+		translateSidecarWriteTimers.delete(owner);
+		const pending = pendingSidecarWrites.get(owner);
+		pendingSidecarWrites.delete(owner);
+		if (!pending || pending.options.signal?.aborted) return;
 		void writeLayoutTranslateSidecar(
 			paperAbsPath,
 			pending.key,
@@ -816,7 +827,7 @@ export function persistLayoutTranslateSidecarBestEffort(
 			});
 		});
 	}, LAYOUT_TRANSLATE_WRITE_DEBOUNCE_MS);
-	translateSidecarWriteTimers.set(paperAbsPath, timer);
+	translateSidecarWriteTimers.set(owner, timer);
 }
 
 /**
@@ -830,14 +841,16 @@ export async function flushLayoutTranslateSidecar(
 	items: readonly LayoutTranslateItem[],
 	options: LayoutTranslateWriteOptions = {},
 ): Promise<void> {
-	if (!paperAbsPath) return;
-	const pending = translateSidecarWriteTimers.get(paperAbsPath);
+	if (!paperAbsPath || options.signal?.aborted) return;
+	const owner = options.target?.jobId ?? paperAbsPath;
+	const pending = translateSidecarWriteTimers.get(owner);
 	if (pending) clearTimeout(pending);
-	translateSidecarWriteTimers.delete(paperAbsPath);
-	const merged = mergePendingSidecarWrite(paperAbsPath, key, items, options);
-	pendingSidecarWrites.delete(paperAbsPath);
+	translateSidecarWriteTimers.delete(owner);
+	const merged = mergePendingSidecarWrite(owner, key, items, options);
+	pendingSidecarWrites.delete(owner);
 	await writeLayoutTranslateSidecar(paperAbsPath, key, merged, options).catch(
 		(error) => {
+			if (options.target?.jobId) throw error;
 			logger.warn("layout translate cache write failed", {
 				error: errorText(error),
 			});

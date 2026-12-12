@@ -30,10 +30,12 @@ import {
 } from "@/lib/agent/session-handoff";
 import type { VisualDraft } from "@/lib/agent/visual-context-store";
 import { currentVisualDrafts } from "@/lib/agent/visual-context-store";
-import { commands } from "@/lib/core/bindings";
+import { commands, events } from "@/lib/core/bindings";
+import { callApi } from "@/lib/core/ipc";
 import { isTauri } from "@/lib/core/tauri";
-import { broadcastSafe } from "@/lib/core/tauri-events";
-import { getVaultPath } from "@/lib/vault/store";
+import { broadcastSafe, listenEventSafe } from "@/lib/core/tauri-events";
+import { createDisposableScope } from "@/lib/lifecycle/scope";
+import { currentVaultSession, getVaultPath } from "@/lib/vault/store";
 import { currentWindowLabel } from "@/lib/workspace/store";
 
 export const WORKSPACE_ACTIVE_CHANGED_EVENT = "workspace:active-changed";
@@ -49,6 +51,8 @@ export type WorkspaceActiveChangedPayload = {
 
 export type AgentSessionHandoffSnapshot = {
 	kind: "snapshot";
+	targetInstance: string;
+	vaultPath: string | null;
 	deliveryId: string;
 	sourceLabel: string;
 	targetLabel: string;
@@ -79,6 +83,7 @@ export type AgentSessionHandoffSnapshot = {
 
 export type AgentSessionHandoffAck = {
 	kind: "ack";
+	targetInstance: string;
 	deliveryId: string;
 	sourceLabel: string;
 	targetLabel: string;
@@ -86,6 +91,8 @@ export type AgentSessionHandoffAck = {
 
 export type AgentSessionHandoffReady = {
 	kind: "ready";
+	targetInstance: string;
+	vaultPath: string | null;
 	targetLabel: string;
 };
 
@@ -144,7 +151,7 @@ export function broadcastAgentSessionHandoff(
 	broadcastSafe(AGENT_SESSION_HANDOFF_EVENT, payload);
 }
 
-function newDeliveryId(): string {
+export function newDeliveryId(): string {
 	if (
 		typeof crypto !== "undefined" &&
 		typeof crypto.randomUUID === "function"
@@ -198,9 +205,18 @@ function readComposerFallback(
 }
 
 /** Freeze the main window's agent surface. Unsent composer state is copied in. */
-export async function captureAgentSessionHandoffSnapshot(
+async function captureAgentSessionHandoffSnapshot(
 	targetLabel: string,
+	targetInstance: string,
+	deliveryId: string,
 ): Promise<AgentSessionHandoffSnapshot> {
+	let images: PromptImage[] = [];
+	try {
+		images = (await handoffReaders.images?.()) ?? [];
+	} catch {
+		images = [];
+	}
+	// A turn may complete while the image attachments are being read.
 	const state = getAgentSessionState();
 	const activeTabId = state.activeTabId || "draft";
 	const session =
@@ -216,12 +232,6 @@ export async function captureAgentSessionHandoffSnapshot(
 	const composerSkillIds = handoffReaders.skillIds?.() ?? fallback.skillIds;
 	const includeSelectedFile =
 		handoffReaders.includeSelectedFile?.() ?? fallback.includeSelectedFile;
-	let images: PromptImage[] = [];
-	try {
-		images = (await handoffReaders.images?.()) ?? [];
-	} catch {
-		images = [];
-	}
 	const queue = handoffReaders.queue?.() ?? [];
 	const elicitationRequest = handoffReaders.elicitationRequest?.() ?? null;
 	const askUserRequest = handoffReaders.askUserRequest?.() ?? null;
@@ -229,7 +239,9 @@ export async function captureAgentSessionHandoffSnapshot(
 	const running = session?.status === "running";
 	return freeze({
 		kind: "snapshot",
-		deliveryId: newDeliveryId(),
+		deliveryId,
+		targetInstance,
+		vaultPath: getVaultPath(),
 		sourceLabel: currentWindowLabel(),
 		targetLabel,
 		providerSessionId: session?.providerSessionId ?? null,
@@ -256,69 +268,85 @@ export async function captureAgentSessionHandoffSnapshot(
 	});
 }
 
-async function rebindAgentEventWindow(
-	sourceLabel: string,
-	targetLabel: string,
-	sessionIds: string[],
-): Promise<void> {
-	await commands.agentRebindEventWindow(sourceLabel, targetLabel, sessionIds);
-}
-
-/**
- * Capture one snapshot and wait for the feature window.
- *
- * The snapshot is not emitted until the target reports that it is listening.
- * It is emitted once. Host event rebind runs only after the matching ack.
- * Callers stop the returned function when the popout fails before delivery;
- * stopping does not retarget events.
- */
-export async function beginAgentSessionHandoff(
-	targetLabel: string,
-): Promise<() => void> {
-	if (!isTauri()) return () => {};
-	const snapshot = await captureAgentSessionHandoffSnapshot(targetLabel);
+/** The source stays mounted until the matching target has attached its
+ * runtime listeners, accepted the snapshot and rebound any live sessions. */
+export async function beginAgentSessionHandoff(targetLabel: string) {
+	const vault = currentVaultSession();
+	const scope = createDisposableScope();
+	const deliveryId = newDeliveryId();
 	let phase: HandoffPhase = "waiting-ready";
-	let stopped = false;
-	let rebindStarted = false;
-	let unlisten: (() => void) | null = null;
-	const stop = () => {
-		if (stopped) return;
-		stopped = true;
-		unlisten?.();
-	};
-	unlisten = await listenAgentSessionHandoff((message) => {
-		if (stopped) return;
+	let snapshot: AgentSessionHandoffSnapshot | undefined;
+	let finish!: (accepted: boolean) => void;
+	const delivered = new Promise<boolean>((resolve) => {
+		finish = resolve;
+	});
+	const stop = () => scope.dispose();
+	scope.onDispose(() => finish(false));
+	scope.onDispose(vault.onDispose(stop));
+	const timer = setTimeout(stop, 15000);
+	scope.onDispose(() => clearTimeout(timer));
+	scope.onDispose(
+		listenEventSafe(events.windowClosed, (event) => {
+			if (event.kind === "feature" && event.view === "agent") stop();
+		}),
+	);
+	const receive = async (message: AgentSessionHandoffMessage) => {
+		if (!scope.isActive()) return;
+		if (message.kind === "ready" && message.vaultPath !== vault.vaultPath)
+			return;
+		if (
+			message.kind === "ack" &&
+			(!snapshot ||
+				message.sourceLabel !== snapshot.sourceLabel ||
+				message.targetInstance !== snapshot.targetInstance)
+		)
+			return;
 		const step = stepHandoffDelivery(phase, message, {
-			targetLabel: snapshot.targetLabel,
-			deliveryId: snapshot.deliveryId,
+			targetLabel,
+			deliveryId,
 		});
 		phase = step.phase;
-		if (step.effect === "send-snapshot") {
-			broadcastAgentSessionHandoff(snapshot);
+		if (step.effect === "send-snapshot" && message.kind === "ready") {
+			snapshot = await captureAgentSessionHandoffSnapshot(
+				targetLabel,
+				message.targetInstance,
+				deliveryId,
+			);
+			if (scope.isActive()) broadcastAgentSessionHandoff(snapshot);
 			return;
 		}
-		if (step.effect !== "rebind" || rebindStarted) return;
-		rebindStarted = true;
-		void rebindAgentEventWindow(
-			snapshot.sourceLabel,
-			snapshot.targetLabel,
-			snapshot.sessions.map((session) => session.id),
-		)
-			.then(() => {
-				stop();
-			})
-			.catch(() => {
-				// Ack arrived but the host did not retarget. Keep emitting to the
-				// source; do not treat the handoff as delivered.
-				rebindStarted = false;
-				phase = "snapshot-sent";
-			});
-	});
-	if (stopped) {
-		unlisten();
-		return () => {};
+		if (step.effect !== "rebind" || !snapshot) return;
+		const { sourceLabel, sessions } = snapshot;
+		const runningIds = (rows: AgentSessionRecord[]) =>
+			rows.filter((row) => row.status === "running").map((row) => row.id);
+		const running = runningIds(sessions);
+		const live = new Set(runningIds(getAgentSessionState().sessions));
+		if (live.size !== running.length || running.some((id) => !live.has(id))) {
+			stop();
+			return;
+		}
+		// The timer bounds the handshake. Once the host is committing a
+		// transfer, timing out locally could leave two inconsistent owners.
+		clearTimeout(timer);
+		const rebound =
+			!running.length ||
+			(await callApi(() =>
+				commands.agentRebindEventWindow(sourceLabel, targetLabel, running),
+			));
+		if (scope.isActive()) finish(rebound);
+		stop();
+	};
+	try {
+		scope.onDispose(
+			await listenAgentSessionHandoff((message) => {
+				void receive(message).catch(stop);
+			}),
+		);
+	} catch (error) {
+		stop();
+		throw error;
 	}
-	return stop;
+	return { delivered, stop };
 }
 
 export async function listenAgentSessionHandoff(

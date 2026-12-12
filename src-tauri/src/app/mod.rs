@@ -267,6 +267,7 @@ pub fn run() {
             crate::features::compile::register_job_runners(&center);
             #[cfg(not(any(target_os = "ios", target_os = "android")))]
             crate::features::jev::register_job_runners(&center);
+            center.validate_runners();
             let handle = app.handle().clone();
             center.set_layout_backend_source(move || {
                 handle.state::<AppSettingsStore>().layout_backend()
@@ -627,11 +628,21 @@ pub fn run() {
         builder = builder.on_window_event(|window, event| {
             if matches!(event, tauri::WindowEvent::Destroyed) {
                 sidebar_browser::close_window(window.label());
+                let app = window.app_handle().clone();
+                let label = window.label().to_owned();
+                tauri::async_runtime::spawn(async move {
+                    app.state::<crate::features::jobs::JobCenter>()
+                        .release_renderer(&app, &label, None)
+                        .await;
+                });
                 #[cfg(not(any(target_os = "android", target_os = "ios")))]
                 crate::features::terminal_session::close_window_sessions(window.label());
                 #[cfg(target_os = "macos")]
                 menu::release_window(window.app_handle(), window.label());
                 window.state::<FsWatchController>().stop(window.label());
+                window
+                    .state::<crate::features::vault::doctor::DoctorDirtyPathsState>()
+                    .clear_window(window.label());
                 // The window is gone, so it must not keep pinning any vault's
                 // Host resources (see `VaultHolders`). The global release
                 // sequence is async; spawn it so this synchronous event

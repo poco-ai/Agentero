@@ -75,6 +75,13 @@ pub async fn lookup_import_batch(
 ) -> Result<ApiResult<LookupImportBatchResult>, String> {
     let n = args.texts.len();
     let op = OpTimer::start_with("lookup_import_batch", format!("count={n}"));
+    let cancel = args
+        .task_id
+        .as_deref()
+        .and_then(crate::features::jobs::task_cancel_token);
+    if args.task_id.is_some() && cancel.as_ref().is_none_or(|token| token.is_cancelled()) {
+        return Ok(op.finish_result(Err(AppError::message("background task cancelled"))));
+    }
     let note_mode = crate::features::paper::import::note_mode_from_app(&app);
     let host_app = crate::features::host_hooks::wrap(&app);
     if let Some(session_id) = parse_remote_handle(&args.vault_path).map(str::to_owned) {
@@ -97,14 +104,40 @@ pub async fn lookup_import_batch(
     let vault_path = args.vault_path.clone();
     let result =
         super::import_by_identifier_batch(args, Some(&host_app), Some(&cache), note_mode).await;
+    if cancel.is_some_and(|token| token.is_cancelled()) {
+        return Ok(op.finish_result(result));
+    }
     if let Ok(batch) = &result {
         if let Ok(vault) = resolve_vault(&vault_path) {
+            let mut candidates = Vec::new();
             for paper in &batch.imported {
                 crate::features::host_hooks::enqueue_preparation_plan(
                     &app,
                     &vault,
                     &paper.preparation,
                 );
+                // Recognition can rename the entry and owns its follow-ups.
+                if paper.recognize_pending {
+                    continue;
+                }
+                if paper.pdf {
+                    crate::features::jobs::spawn_layout_after_import(
+                        Some(&app),
+                        &vault,
+                        &paper.path,
+                    );
+                }
+                if paper.openreview_pdf_issue.is_none() && !paper.preparation.has_parse_body() {
+                    candidates.push(paper.path.clone());
+                }
+            }
+            if !candidates.is_empty() {
+                use crate::features::jobs::{commands::enqueue_missing_assets, JobLane};
+                if let Err(error) =
+                    enqueue_missing_assets(&app, &vault, Some(candidates), JobLane::Normal).await
+                {
+                    log::warn!(target: "agentero::import", "asset scheduling failed: {error}");
+                }
             }
             // Dedupe preserves the catalog entry, but should not hide a missing
             // source behind an older OCR body when the user imports its ID again.
@@ -227,6 +260,13 @@ pub async fn paper_import_local_pdf(
 ) -> Result<ApiResult<ImportLocalPdfResult>, String> {
     let n = args.file_paths.len();
     let op = OpTimer::start_with("paper_import_local_pdf", format!("count={n}"));
+    let cancel = args
+        .task_id
+        .as_deref()
+        .and_then(crate::features::jobs::task_cancel_token);
+    if args.task_id.is_some() && cancel.as_ref().is_none_or(|token| token.is_cancelled()) {
+        return Ok(op.finish_result(Err(AppError::message("background task cancelled"))));
+    }
     let note_mode = crate::features::paper::import::note_mode_from_app(&app);
     let host_app = crate::features::host_hooks::wrap(&app);
     let result = if let Some(session_id) = parse_remote_handle(&args.vault_path).map(str::to_owned)
@@ -249,6 +289,9 @@ pub async fn paper_import_local_pdf(
     } else {
         let vault_path = args.vault_path.clone();
         let result = super::import_local_pdfs(args, Some(&host_app), Some(&cache), note_mode).await;
+        if cancel.is_some_and(|token| token.is_cancelled()) {
+            return Ok(op.finish_result(result));
+        }
         if let Ok(imported) = &result {
             if let Ok(vault) = resolve_vault(&vault_path) {
                 for paper in &imported.papers {

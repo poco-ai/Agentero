@@ -559,8 +559,9 @@ pub async fn lab_metric_log(
 #[tauri::command]
 pub async fn lab_start_polling(
     app: tauri::AppHandle,
+    window: tauri::WebviewWindow,
     vault: String,
 ) -> Result<ApiResult<()>, String> {
-    start_poller(app, vault);
+    start_poller(app, vault, window.label());
     Ok(ApiResult::ok(()))
 }

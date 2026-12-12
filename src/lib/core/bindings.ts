@@ -83,6 +83,8 @@ export const commands = {
 	 * share both success and failure. A later call verifies the cache again.
 	 */
 	ensureReflowFonts: (options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<ReflowFontFiles>>("ensure_reflow_fonts", undefined, options),
+	layoutPaperIdentity: (paperAbsPath: string, options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<string>>("layout_paper_identity", { paperAbsPath }, options),
+	layoutSidecarWrite: (paperAbsPath: string, target: LayoutWriteTarget_Deserialize | null, index: boolean, content: string, options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<null>>("layout_sidecar_write", { paperAbsPath, target, index, content }, options),
 	layoutModelStatus: (options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<LayoutModelStatus_Serialize>>("layout_model_status", undefined, options),
 	layoutRemoteAnalyzePdf: (args: LayoutRemoteAnalyzePdfArgs_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<LayoutRemoteAnalyzePdfResult_Serialize>>("layout_remote_analyze_pdf", { args }, options),
 	/**
@@ -171,34 +173,10 @@ export const commands = {
 	 * the frontend executor, so uploads / cloud calls happen once per job.
 	 */
 	jobRendererClaim: (args: JobRendererClaimArgs, options?: InvokeOptions) => typedError<ApiResult_Serialize<boolean>, string>(__TAURI_INVOKE("job_renderer_claim", { args }, options)),
+	jobRendererRelease: (instance: string, options?: InvokeOptions) => typedError<null, string>(__TAURI_INVOKE("job_renderer_release", { instance }, options)),
 	jobDownloadAssetsEnqueue: (args: JobEnqueueArgs_Deserialize, options?: InvokeOptions) => typedError<ApiResult_Serialize<JobSnapshot_Serialize>, string>(__TAURI_INVOKE("job_download_assets_enqueue", { args }, options)),
-	/**
-	 * Enqueue a renderer-orchestrated import (magic wand / local PDF / plaza /
-	 * papers.cool). Only the vault is resolved — the paper folder does not exist
-	 * yet — and the frontend executor drives the multi-command orchestration.
-	 */
-	jobImportEnqueue: (args: JobImportEnqueueArgs_Deserialize, options?: InvokeOptions) => typedError<ApiResult_Serialize<JobSnapshot_Serialize>, string>(__TAURI_INVOKE("job_import_enqueue", { args }, options)),
-	/**
-	 * Enqueue a Zotero Connector attachment save. The Host writes the attachment
-	 * and streams `connector:progress`; the renderer relays that stream into this
-	 * job so the task panel row comes from the JobCenter projection.
-	 */
-	jobConnectorSyncEnqueue: (args: JobConnectorSyncEnqueueArgs_Deserialize, options?: InvokeOptions) => typedError<ApiResult_Serialize<JobSnapshot_Serialize>, string>(__TAURI_INVOKE("job_connector_sync_enqueue", { args }, options)),
-	/**
-	 * Enqueue the reverse-citation scan ("papers citing my library"). The
-	 * renderer executor drives `library_citing_scan` under the job id.
-	 */
-	jobCitingScanEnqueue: (args: JobVaultScopeEnqueueArgs_Deserialize, options?: InvokeOptions) => typedError<ApiResult_Serialize<JobSnapshot_Serialize>, string>(__TAURI_INVOKE("job_citing_scan_enqueue", { args }, options)),
-	/**
-	 * Enqueue a bibliography import / export (`params.op`); dialog-driven, so the
-	 * renderer executor owns the flow.
-	 */
-	jobLibraryIoEnqueue: (args: JobVaultScopeEnqueueArgs_Deserialize, options?: InvokeOptions) => typedError<ApiResult_Serialize<JobSnapshot_Serialize>, string>(__TAURI_INVOKE("job_library_io_enqueue", { args }, options)),
-	/**
-	 * Enqueue a bulk metadata refresh; `params.papers` (`[{ path, query }]`)
-	 * joins the dedupe fingerprint and drives the renderer executor's batch.
-	 */
-	jobMetadataRefreshEnqueue: (args: JobVaultScopeEnqueueArgs_Deserialize, options?: InvokeOptions) => typedError<ApiResult_Serialize<JobSnapshot_Serialize>, string>(__TAURI_INVOKE("job_metadata_refresh_enqueue", { args }, options)),
+	/** Dialogs, drafts and completion callbacks belong to the originating WebView. */
+	jobWindowEnqueue: (args: JobWindowEnqueueArgs_Deserialize, options?: InvokeOptions) => typedError<ApiResult_Serialize<JobSnapshot_Serialize>, string>(__TAURI_INVOKE("job_window_enqueue", { args }, options)),
 	/**
 	 * Enqueue the global layout-model download (XDG cache; no vault/paper
 	 * target). Concurrent triggers dedupe into one active `ModelDownload` job
@@ -223,13 +201,8 @@ export const commands = {
 	 * `vault:opened` handler; returns the adopted count.
 	 */
 	paperIngestReconcile: (args: PaperIngestReconcileArgs, options?: InvokeOptions) => typedError<ApiResult_Serialize<number>, string>(__TAURI_INVOKE("paper_ingest_reconcile", { args }, options)),
-	/**
-	 * Vault-relative paths of papers still missing local assets, per §8.4 CapsCache
-	 * (replaces the frontend `collectPapersNeedingAssetDownload` tree walk). A
-	 * paper needs a download when it has no PDF, or its body is unknown (no
-	 * catalog `body_source`) and it has neither TeX nor `PAPER.md`.
-	 */
-	jobPapersNeedingAssets: (args: JobPapersNeedingAssetsArgs, options?: InvokeOptions) => typedError<ApiResult_Serialize<string[]>, string>(__TAURI_INVOKE("job_papers_needing_assets", { args }, options)),
+	/** Explicit whole-library repair. Imports use only the paths they committed. */
+	jobDownloadMissingAssets: (vaultPath: string, options?: InvokeOptions) => typedError<ApiResult_Serialize<number>, string>(__TAURI_INVOKE("job_download_missing_assets", { vaultPath }, options)),
 	jobFocusPaper: (args: JobFocusPaperArgs, options?: InvokeOptions) => typedError<ApiResult_Serialize<JobSnapshot_Serialize[]>, string>(__TAURI_INVOKE("job_focus_paper", { args }, options)),
 	jobReorder: (args: JobReorderArgs, options?: InvokeOptions) => typedError<ApiResult_Serialize<boolean>, string>(__TAURI_INVOKE("job_reorder", { args }, options)),
 	jobCancel: (jobId: string, options?: InvokeOptions) => typedError<ApiResult_Serialize<boolean>, string>(__TAURI_INVOKE("job_cancel", { jobId }, options)),
@@ -335,9 +308,9 @@ export const commands = {
 	 * Paired with [`vault_release`]: a window holds a vault for as long as its
 	 * frontend `vault:opened` scope is live (hold in setup, release in teardown),
 	 * so the vault-global release below only runs when the last window lets go.
-	 * Idempotent per (vault, window).
+	 * Returns the lease required to release this activation.
 	 */
-	vaultHold: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<null>>("vault_hold", { path }, options),
+	vaultHold: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<number>>("vault_hold", { path }, options),
 	/**
 	 * Release Host-side resources held for a vault the app switched away from.
 	 *
@@ -345,7 +318,7 @@ export const commands = {
 	 * orchestrates the cross-feature release sequence, and only once the calling
 	 * window was the last holder of the vault (see [`VaultHolders`]).
 	 */
-	vaultRelease: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<null>>("vault_release", { path }, options),
+	vaultRelease: (path: string, lease: number, options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<null>>("vault_release", { path, lease }, options),
 	/** Build the whole vault file tree in one pass (single IPC). */
 	vaultTreeBuild: (vaultPath: string, options?: InvokeOptions) => typedError<ApiResult_Serialize<VaultTreeNode_Serialize[]>, string>(__TAURI_INVOKE("vault_tree_build", { vaultPath }, options)),
 	/** List one directory's children (lazy expand / targeted tree refresh). */
@@ -396,7 +369,7 @@ export const commands = {
 	 */
 	translateTextStream: (args: TranslateTextArgs_Deserialize, onDelta: Channel<string>, options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<TranslateTextResult>>("translate_text_stream", { args, onDelta }, options),
 	dictionaryLookup: (text: string, targetLang: string, options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<DictionaryEntry[]>>("dictionary_lookup", { text, targetLang }, options),
-	layoutTranslateCacheWrite: (args: LayoutTranslateCacheWriteArgs, options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<null>>("layout_translate_cache_write", { args }, options),
+	layoutTranslateCacheWrite: (args: LayoutTranslateCacheWriteArgs_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<null>>("layout_translate_cache_write", { args }, options),
 	/**
 	 * Batch resolve identifiers and write papers into vault.
 	 * Deduplicates within the batch and against existing catalog entries.
@@ -895,7 +868,7 @@ export const commands = {
 	 * Start (or restart) watching `vault_path` for this window. Emits
 	 * `vault:file-changed` to this window when files change on disk.
 	 */
-	fsWatchStart: (vaultPath: string, options?: InvokeOptions) => typedError<null, string>(__TAURI_INVOKE("fs_watch_start", { vaultPath }, options)),
+	fsWatchStart: (vaultPath: string, generation: number, options?: InvokeOptions) => typedError<null, string>(__TAURI_INVOKE("fs_watch_start", { vaultPath, generation }, options)),
 	/** Stop watching for this window (no-op if not watching). */
 	fsWatchStop: (options?: InvokeOptions) => typedError<null, string>(__TAURI_INVOKE("fs_watch_stop", undefined, options)),
 	wordGetStatus: (options?: InvokeOptions) => __TAURI_INVOKE<WordStatus_Serialize>("word_get_status", undefined, options),
@@ -1076,7 +1049,7 @@ export const events = {
 	connectorItemSaved: makeEvent<ConnectorItemSavedEvent, ConnectorItemSavedEvent>("connector:item-saved"),
 	connectorProgress: makeEvent<ConnectorProgressEvent_Serialize, ConnectorProgressEvent_Deserialize>("connector:progress"),
 	connectorStatus: makeEvent<ConnectorStatusEvent_Serialize, ConnectorStatusEvent_Deserialize>("connector:status"),
-	cookieImportFinished: makeEvent<CookieImportFinishedEvent, CookieImportFinishedEvent>("cookie-import:finished"),
+	cookieImportFinished: makeEvent<CookieImportFinishedEvent_Serialize, CookieImportFinishedEvent_Deserialize>("cookie-import:finished"),
 	cookieImportProgress: makeEvent<CookieImportProgressEvent, CookieImportProgressEvent>("cookie-import:progress"),
 	jobChanged: makeEvent<JobChangedEvent_Serialize, JobChangedEvent_Deserialize>("job:changed"),
 	jobCompleted: makeEvent<JobCompletedEvent_Serialize, JobCompletedEvent_Deserialize>("job:completed"),
@@ -3072,7 +3045,7 @@ export type BrowserAnnotationViewport = {
 	height: number | null,
 };
 
-export type BrowserCookieCommand = { kind: "pick"; title: string } | { kind: "import"; token: string; domains: string[] } | { kind: "discard"; token: string } | { kind: "list" } | { kind: "importStatus" } | { kind: "cancelImport" } | { kind: "clearDomain"; domain: string } | { kind: "clearSite" } | { kind: "clearAll" } | { kind: "reset" };
+export type BrowserCookieCommand = { kind: "pick"; title: string } | { kind: "import"; id: string; token: string; domains: string[] } | { kind: "discard"; token: string } | { kind: "list" } | { kind: "importStatus" } | { kind: "cancelImport"; id: string } | { kind: "clearDomain"; domain: string } | { kind: "clearSite" } | { kind: "clearAll" } | { kind: "reset" };
 
 export type BrowserCookieDomain = {
 	domain: string,
@@ -3094,24 +3067,28 @@ export type BrowserCookiePreview = {
 export type BrowserCookieResult = BrowserCookieResult_Serialize | BrowserCookieResult_Deserialize;
 
 export type BrowserCookieResult_Deserialize = { kind: "preview"; data?: BrowserCookiePreview | null } | { kind: "sites"; data: BrowserCookieDomain[] } | { kind: "imported"; data: {
+	cancelled: boolean,
 	imported: number,
 	skipped: number,
 	failed: number,
 } } | { kind: "cleared"; data: {
 	removed: number,
 } } | { kind: "reset" } | { kind: "discarded" } | { kind: "importStatus"; data: {
+	id?: string | null,
 	importing: boolean,
 	done: number,
 	total: number,
 } } | { kind: "cancelled" };
 
 export type BrowserCookieResult_Serialize = { kind: "preview"; data: BrowserCookiePreview | null } | { kind: "sites"; data: BrowserCookieDomain[] } | { kind: "imported"; data: {
+	cancelled: boolean,
 	imported: number,
 	skipped: number,
 	failed: number,
 } } | { kind: "cleared"; data: {
 	removed: number,
 } } | { kind: "reset" } | { kind: "discarded" } | { kind: "importStatus"; data: {
+	id: string | null,
 	importing: boolean,
 	done: number,
 	total: number,
@@ -4084,33 +4061,39 @@ export type ConfirmedReviewChange_Serialize = {
 	confirmedAtMs: number,
 };
 
+export type ConnectorAttachmentStatus = "running" | "completed" | "failed";
+
 export type ConnectorErrorCode = "portInUse" | "bindFailed" | "serverStopped" | "invalidPort";
 
 /**
- *  Mirror of the inline `json!({ "message", "sessionId" })` in
+ *  Mirror of the inline `json!({ "message", "sessionId", "vaultPath" })` in
  *  `integration::connector::state::emit_error`.
  */
 export type ConnectorErrorEvent = ConnectorErrorEvent_Serialize | ConnectorErrorEvent_Deserialize;
 
 /**
- *  Mirror of the inline `json!({ "message", "sessionId" })` in
+ *  Mirror of the inline `json!({ "message", "sessionId", "vaultPath" })` in
  *  `integration::connector::state::emit_error`.
  */
 export type ConnectorErrorEvent_Deserialize = {
+	vaultPath?: string | null,
 	message: string,
 	sessionId?: string | null,
 };
 
 /**
- *  Mirror of the inline `json!({ "message", "sessionId" })` in
+ *  Mirror of the inline `json!({ "message", "sessionId", "vaultPath" })` in
  *  `integration::connector::state::emit_error`.
  */
 export type ConnectorErrorEvent_Serialize = {
+	vaultPath: string | null,
 	message: string,
 	sessionId: string | null,
 };
 
 export type ConnectorItemSaved = {
+	vaultPath: string,
+	windowLabel: string,
 	path: string,
 	id: string,
 	title: string,
@@ -4129,22 +4112,26 @@ export type ConnectorProgressEvent_Deserialize = ConnectorProgress_Deserialize;
 export type ConnectorProgressEvent_Serialize = ConnectorProgress_Serialize;
 
 export type ConnectorProgress_Deserialize = {
+	vaultPath: string,
+	windowLabel: string,
 	key: string,
 	sessionId: string,
 	path: string,
 	title: string,
-	status: string,
+	status: ConnectorAttachmentStatus,
 	progress?: number | null,
 	detail?: string | null,
 	error?: string | null,
 };
 
 export type ConnectorProgress_Serialize = {
+	vaultPath: string,
+	windowLabel: string,
 	key: string,
 	sessionId: string,
 	path: string,
 	title: string,
-	status: string,
+	status: ConnectorAttachmentStatus,
 	progress: number | null,
 	detail: string | null,
 	error: string | null,
@@ -4167,10 +4154,12 @@ export type ConnectorSetVaultArgs = ConnectorSetVaultArgs_Serialize | ConnectorS
 
 export type ConnectorSetVaultArgs_Deserialize = {
 	vaultPath?: string | null,
+	parentDir?: string | null,
 };
 
 export type ConnectorSetVaultArgs_Serialize = {
 	vaultPath: string | null,
+	parentDir: string | null,
 };
 
 export type ConnectorStatus = ConnectorStatus_Serialize | ConnectorStatus_Deserialize;
@@ -4190,6 +4179,7 @@ export type ConnectorStatus_Deserialize = {
 	lastErrorCode?: ConnectorErrorCode | null,
 	vaultPath?: string | null,
 	parentDir: string,
+	activeAttachments: ConnectorProgress_Deserialize[],
 };
 
 export type ConnectorStatus_Serialize = {
@@ -4201,6 +4191,7 @@ export type ConnectorStatus_Serialize = {
 	lastErrorCode: ConnectorErrorCode | null,
 	vaultPath: string | null,
 	parentDir: string,
+	activeAttachments: ConnectorProgress_Serialize[],
 };
 
 /**  One piece of user-supplied location: a selection, the open paper, or an @ mention. */
@@ -4273,10 +4264,18 @@ export type ContextRequest_Serialize = {
 export type ContextSurface = "quick_chat" | "sidebar";
 
 /**
- *  Mirror of the inline `json!({ "cancelled", "imported", "skipped", "failed" })`
+ *  Mirror of the inline `json!({ "id", "cancelled", "imported", "skipped", "failed", "error" })`
  *  terminal payload in `app::sidebar_browser::cookie_commands`.
  */
-export type CookieImportFinishedEvent = {
+export type CookieImportFinishedEvent = CookieImportFinishedEvent_Serialize | CookieImportFinishedEvent_Deserialize;
+
+/**
+ *  Mirror of the inline `json!({ "id", "cancelled", "imported", "skipped", "failed", "error" })`
+ *  terminal payload in `app::sidebar_browser::cookie_commands`.
+ */
+export type CookieImportFinishedEvent_Deserialize = {
+	id: string,
+	error?: string | null,
 	cancelled: boolean,
 	imported: number,
 	skipped: number,
@@ -4284,10 +4283,24 @@ export type CookieImportFinishedEvent = {
 };
 
 /**
- *  Mirror of the inline `json!({ "done", "total" })` import progress in
+ *  Mirror of the inline `json!({ "id", "cancelled", "imported", "skipped", "failed", "error" })`
+ *  terminal payload in `app::sidebar_browser::cookie_commands`.
+ */
+export type CookieImportFinishedEvent_Serialize = {
+	id: string,
+	error: string | null,
+	cancelled: boolean,
+	imported: number,
+	skipped: number,
+	failed: number,
+};
+
+/**
+ *  Mirror of the inline `json!({ "id", "done", "total" })` import progress in
  *  `app::sidebar_browser::cookie_commands`.
  */
 export type CookieImportProgressEvent = {
+	id: string,
 	done: number,
 	total: number,
 };
@@ -5174,6 +5187,8 @@ export type FileChangedPayload = FileChangedPayload_Serialize | FileChangedPaylo
 
 /**  Payload for the `vault:file-changed` event (consumed by the renderer). */
 export type FileChangedPayload_Deserialize = {
+	vaultPath: string,
+	generation: number,
 	/**  Absolute paths touched by this (debounced) batch. */
 	paths: string[],
 	/**  Coarse change kind: "create" | "modify" | "remove" | "other". */
@@ -5184,6 +5199,8 @@ export type FileChangedPayload_Deserialize = {
 
 /**  Payload for the `vault:file-changed` event (consumed by the renderer). */
 export type FileChangedPayload_Serialize = {
+	vaultPath: string,
+	generation: number,
 	/**  Absolute paths touched by this (debounced) batch. */
 	paths: string[],
 	/**  Coarse change kind: "create" | "modify" | "remove" | "other". */
@@ -5506,36 +5523,6 @@ export type JobCompletedEvent_Deserialize = JobTerminalPayload_Deserialize;
 
 export type JobCompletedEvent_Serialize = JobTerminalPayload_Serialize;
 
-export type JobConnectorSyncEnqueueArgs = JobConnectorSyncEnqueueArgs_Serialize | JobConnectorSyncEnqueueArgs_Deserialize;
-
-export type JobConnectorSyncEnqueueArgs_Deserialize = {
-	vaultPath: string,
-	/**
-	 *  Vault-relative paper folder the attachment lands in. Not validated
-	 *  against the catalog: the Connector commits the paper and starts the
-	 *  attachment save in the same request, so the row may not be visible yet.
-	 */
-	path?: string | null,
-	lane?: JobLane | null,
-	force?: boolean,
-	/**  `connector:progress` key + title; participates in the dedupe fingerprint. */
-	params?: Json | null,
-};
-
-export type JobConnectorSyncEnqueueArgs_Serialize = {
-	vaultPath: string,
-	/**
-	 *  Vault-relative paper folder the attachment lands in. Not validated
-	 *  against the catalog: the Connector commits the paper and starts the
-	 *  attachment save in the same request, so the row may not be visible yet.
-	 */
-	path: string | null,
-	lane: JobLane | null,
-	force: boolean,
-	/**  `connector:progress` key + title; participates in the dedupe fingerprint. */
-	params: Json | null,
-};
-
 /**
  *  Shared enqueue args for kinds that take no extra parameters
  *  (ParseRefs / LayoutAnalyze / DownloadAssets).
@@ -5575,35 +5562,7 @@ export type JobFocusPaperArgs = {
 	path: string,
 };
 
-export type JobImportEnqueueArgs = JobImportEnqueueArgs_Serialize | JobImportEnqueueArgs_Deserialize;
-
-export type JobImportEnqueueArgs_Deserialize = {
-	vaultPath: string,
-	/**
-	 *  Vault-relative destination folder (`parentDir`); imports have no paper
-	 *  dir yet, so this is not validated against the catalog.
-	 */
-	path?: string | null,
-	lane?: JobLane | null,
-	force?: boolean,
-	/**  Mode + source identifiers; participates in the dedupe fingerprint. */
-	params?: Json | null,
-};
-
-export type JobImportEnqueueArgs_Serialize = {
-	vaultPath: string,
-	/**
-	 *  Vault-relative destination folder (`parentDir`); imports have no paper
-	 *  dir yet, so this is not validated against the catalog.
-	 */
-	path: string | null,
-	lane: JobLane | null,
-	force: boolean,
-	/**  Mode + source identifiers; participates in the dedupe fingerprint. */
-	params: Json | null,
-};
-
-export type JobKind = "parseRefs" | "parseBody" | "layoutAnalyze" | "layoutTranslate" | "downloadAssets" | "pageCount" | "wikiReindex" | "recognizeMetadata" | "import" | "connectorSync" | "modelDownload" | "citingScan" | "libraryIo" | "metadataRefresh" | "latexCompile" | "jevSmartHighlights" | "citationCheck" | "claimCheck";
+export type JobKind = "parseRefs" | "parseBody" | "downloadAssets" | "recognizeMetadata" | "modelDownload" | "latexCompile" | "jevSmartHighlights" | "citationCheck" | "claimCheck" | "layoutAnalyze" | "layoutTranslate" | "import" | "citingScan" | "libraryIo" | "metadataRefresh";
 
 export type JobLane = "focus" | "normal" | "idle";
 
@@ -5708,11 +5667,15 @@ export type JobLayoutTranslateEnqueueArgs_Serialize = {
 export type JobListArgs = JobListArgs_Serialize | JobListArgs_Deserialize;
 
 export type JobListArgs_Deserialize = {
+	jobId?: string | null,
+	activeOnly?: boolean,
 	vaultPath?: string | null,
 	path?: string | null,
 };
 
 export type JobListArgs_Serialize = {
+	jobId: string | null,
+	activeOnly: boolean,
 	vaultPath: string | null,
 	path: string | null,
 };
@@ -5760,10 +5723,6 @@ export type JobPaperAssetsStatusArgs = {
 	path: string,
 };
 
-export type JobPapersNeedingAssetsArgs = {
-	vaultPath: string,
-};
-
 export type JobParseBodyEnqueueArgs = JobParseBodyEnqueueArgs_Serialize | JobParseBodyEnqueueArgs_Deserialize;
 
 export type JobParseBodyEnqueueArgs_Deserialize = {
@@ -5794,6 +5753,7 @@ export type JobReconcilePaperArgs = {
 };
 
 export type JobRendererClaimArgs = {
+	instance: string,
 	jobId: string,
 };
 
@@ -5804,6 +5764,7 @@ export type JobReorderArgs = {
 export type JobReportArgs = JobReportArgs_Serialize | JobReportArgs_Deserialize;
 
 export type JobReportArgs_Deserialize = {
+	instance: string,
 	jobId: string,
 	progress?: number | null,
 	phase?: string | null,
@@ -5813,6 +5774,7 @@ export type JobReportArgs_Deserialize = {
 };
 
 export type JobReportArgs_Serialize = {
+	instance: string,
 	jobId: string,
 	progress: number | null,
 	phase: string | null,
@@ -5925,35 +5887,25 @@ export type JobTerminalPayload_Serialize = {
 	error?: string,
 };
 
-/**
- *  Shared args for the vault-scope renderer kinds (`CitingScan` / `LibraryIo`
- *  / `MetadataRefresh`): the target is the vault (or an operation on it), not
- *  a single paper, so `path` stays empty and `params` carries the payload that
- *  feeds the dedupe fingerprint.
- */
-export type JobVaultScopeEnqueueArgs = JobVaultScopeEnqueueArgs_Serialize | JobVaultScopeEnqueueArgs_Deserialize;
+export type JobWindowEnqueueArgs = JobWindowEnqueueArgs_Serialize | JobWindowEnqueueArgs_Deserialize;
 
-/**
- *  Shared args for the vault-scope renderer kinds (`CitingScan` / `LibraryIo`
- *  / `MetadataRefresh`): the target is the vault (or an operation on it), not
- *  a single paper, so `path` stays empty and `params` carries the payload that
- *  feeds the dedupe fingerprint.
- */
-export type JobVaultScopeEnqueueArgs_Deserialize = {
+export type JobWindowEnqueueArgs_Deserialize = {
+	kind: JobKind,
+	instance: string,
 	vaultPath: string,
+	/**  Only imports have a destination folder before the paper exists. */
+	path?: string | null,
 	lane?: JobLane | null,
 	force?: boolean,
 	params?: Json | null,
 };
 
-/**
- *  Shared args for the vault-scope renderer kinds (`CitingScan` / `LibraryIo`
- *  / `MetadataRefresh`): the target is the vault (or an operation on it), not
- *  a single paper, so `path` stays empty and `params` carries the payload that
- *  feeds the dedupe fingerprint.
- */
-export type JobVaultScopeEnqueueArgs_Serialize = {
+export type JobWindowEnqueueArgs_Serialize = {
+	kind: JobKind,
+	instance: string,
 	vaultPath: string,
+	/**  Only imports have a destination folder before the paper exists. */
+	path: string | null,
 	lane: JobLane | null,
 	force: boolean,
 	params: Json | null,
@@ -6631,10 +6583,32 @@ export type LayoutSettings_Serialize = {
 	providerConfigs: { [key in string]: LayoutProviderConfig_Serialize },
 };
 
-export type LayoutTranslateCacheWriteArgs = {
+export type LayoutTranslateCacheWriteArgs = LayoutTranslateCacheWriteArgs_Serialize | LayoutTranslateCacheWriteArgs_Deserialize;
+
+export type LayoutTranslateCacheWriteArgs_Deserialize = {
 	paperAbsPath: string,
+	target?: LayoutWriteTarget_Deserialize | null,
 	sidecar: Json,
 	preserveExisting: boolean,
+};
+
+export type LayoutTranslateCacheWriteArgs_Serialize = {
+	paperAbsPath: string,
+	target: LayoutWriteTarget_Serialize | null,
+	sidecar: Json,
+	preserveExisting: boolean,
+};
+
+export type LayoutWriteTarget = LayoutWriteTarget_Serialize | LayoutWriteTarget_Deserialize;
+
+export type LayoutWriteTarget_Deserialize = {
+	identity: string,
+	jobId?: string | null,
+};
+
+export type LayoutWriteTarget_Serialize = {
+	identity: string,
+	jobId: string | null,
 };
 
 export type LibraryCitingScanArgs = LibraryCitingScanArgs_Serialize | LibraryCitingScanArgs_Deserialize;

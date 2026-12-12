@@ -39,6 +39,7 @@ pub struct RemoteConnectArgs {
 
 #[tauri::command]
 pub async fn remote_connect(
+    window: tauri::WebviewWindow,
     registry: State<'_, Arc<RemoteRegistry>>,
     connector: State<'_, Arc<crate::integration::connector::ConnectorController>>,
     args: RemoteConnectArgs,
@@ -66,7 +67,7 @@ pub async fn remote_connect(
     {
         Ok(info) => {
             // Bind Zotero Connector save target on Host (do not rely only on frontend).
-            connector.set_vault(Some(info.vault_handle.clone()));
+            connector.set_target(Some(info.vault_handle.clone()), None, window.label());
             log::info!(
                 target: "agentero::op",
                 "connector vault bound to {}",
@@ -474,16 +475,9 @@ pub async fn remote_disconnect(
         format!("session={}", trunc(&args.session_id, 40)),
     );
     let handle = format!("remote:{}", args.session_id.trim());
-    let bound_here = connector
-        .status()
-        .vault_path
-        .as_deref()
-        .is_some_and(|p| p == handle);
     match registry.disconnect(&args.session_id).await {
         Ok(()) => {
-            if bound_here {
-                connector.set_vault(None);
-            }
+            connector.clear_target_if_bound(&handle);
             op.finish_ok();
             Ok(ApiResult::ok(()))
         }
