@@ -1,0 +1,20 @@
+docs/content/docs/usage/vault/mobile.mdx
+  s_c67a95606e2ef0::t_4a094101631d0b 29,37
+  s_c67a95606e2ef0::t_3f6c64885c813a 19-28,30-36
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "1737453fcb60b08a4702257bacb39b3902c36793",
+  "prompts": {},
+  "sessions": {
+    "s_c67a95606e2ef0": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26ad9-6042-7a90-bb47-abe1af6d3685",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Qiyuan Chen <chenqiyuan1012@gmail.com>"
+    }
+  }
+}
