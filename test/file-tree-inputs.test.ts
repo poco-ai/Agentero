@@ -127,113 +127,110 @@ async function finishGrace() {
 	await act(() => vi.advanceTimersByTime(IME_COMPOSITION_END_GRACE_MS + 1));
 }
 
-describe.each<Mode>([
-	"rename",
-	"file",
-	"directory",
-	"move",
-])("%s name input", (mode) => {
-	it("lets the IME handle Enter and Escape, then submits the completed name", async () => {
-		const { input, onConfirm, onCancel, onOpenChange } = await mount(mode);
-		await compose(input, "start");
-		await type(input, "文件");
-		for (const name of ["Enter", "Escape"]) {
-			const event = await key(input, name, { isComposing: true });
-			// The move popover prevents Escape dismissal in its capture handler.
-			if (mode !== "move" || name !== "Escape")
-				expect(event.defaultPrevented).toBe(false);
-		}
-		expect(onConfirm).not.toHaveBeenCalled();
-		expect(onCancel).not.toHaveBeenCalled();
-		expect(onOpenChange).not.toHaveBeenCalled();
-		await compose(input, "end");
-		// WebKit can deliver the confirming key after compositionend.
-		await key(input, "Enter");
-		await key(input, "Escape");
-		expect(onConfirm).not.toHaveBeenCalled();
-		expect(onCancel).not.toHaveBeenCalled();
-		expect(onOpenChange).not.toHaveBeenCalled();
-		await finishGrace();
-		await type(input, "文件名称");
-		await key(input, "Enter");
-		expect(onConfirm).toHaveBeenCalledExactlyOnceWith(
-			mode === "move"
-				? "papers/文件名称"
-				: mode === "file"
-					? "文件名称.md"
-					: "文件名称",
-		);
-	});
-
-	it("ignores IME keyCode 229 even when isComposing is false", async () => {
-		const { input, onConfirm, onCancel } = await mount(mode);
-		await type(input, "文件");
-		await key(input, "Enter", { keyCode: 229 });
-		await key(input, "Escape", { keyCode: 229 });
-		expect(onConfirm).not.toHaveBeenCalled();
-		expect(onCancel).not.toHaveBeenCalled();
-	});
-
-	it("keeps ordinary Escape working", async () => {
-		const { input, onCancel, onOpenChange } = await mount(mode);
-		await key(input, "Escape");
-		if (mode === "move") expect(onOpenChange).toHaveBeenCalledWith(false);
-		else expect(onCancel).toHaveBeenCalledOnce();
-	});
-});
-
-describe.each<Mode>([
-	"rename",
-	"file",
-	"directory",
-])("%s inline name input", (mode) => {
-	it("submits the final composition value on blur exactly once", async () => {
-		const { input, onConfirm } = await mount(mode);
-		await compose(input, "start");
-		await type(input, "文件");
-		await act(() => {
-			input.blur();
-			Object.getOwnPropertyDescriptor(
-				HTMLInputElement.prototype,
-				"value",
-			)?.set?.call(input, "文件名称");
-			input.dispatchEvent(
-				new CompositionEvent("compositionend", { bubbles: true }),
+describe.each<Mode>(["rename", "file", "directory", "move"])(
+	"%s name input",
+	(mode) => {
+		it("lets the IME handle Enter and Escape, then submits the completed name", async () => {
+			const { input, onConfirm, onCancel, onOpenChange } = await mount(mode);
+			await compose(input, "start");
+			await type(input, "文件");
+			for (const name of ["Enter", "Escape"]) {
+				const event = await key(input, name, { isComposing: true });
+				// The move popover prevents Escape dismissal in its capture handler.
+				if (mode !== "move" || name !== "Escape")
+					expect(event.defaultPrevented).toBe(false);
+			}
+			expect(onConfirm).not.toHaveBeenCalled();
+			expect(onCancel).not.toHaveBeenCalled();
+			expect(onOpenChange).not.toHaveBeenCalled();
+			await compose(input, "end");
+			// WebKit can deliver the confirming key after compositionend.
+			await key(input, "Enter");
+			await key(input, "Escape");
+			expect(onConfirm).not.toHaveBeenCalled();
+			expect(onCancel).not.toHaveBeenCalled();
+			expect(onOpenChange).not.toHaveBeenCalled();
+			await finishGrace();
+			await type(input, "文件名称");
+			await key(input, "Enter");
+			expect(onConfirm).toHaveBeenCalledExactlyOnceWith(
+				mode === "move"
+					? "papers/文件名称"
+					: mode === "file"
+						? "文件名称.md"
+						: "文件名称",
 			);
-			input.dispatchEvent(new Event("input", { bubbles: true }));
 		});
-		await finishGrace();
-		expect(onConfirm).toHaveBeenCalledExactlyOnceWith(
-			mode === "file" ? "文件名称.md" : "文件名称",
-		);
-		await key(input, "Enter");
-		expect(onConfirm).toHaveBeenCalledExactlyOnceWith(
-			mode === "file" ? "文件名称.md" : "文件名称",
-		);
-	});
 
-	it("does not submit twice when Enter is followed by blur", async () => {
-		const { input, onConfirm } = await mount(mode);
-		await type(input, "new-name");
-		await key(input, "Enter");
-		await act(() => input.blur());
-		await finishGrace();
-		expect(onConfirm).toHaveBeenCalledExactlyOnceWith(
-			mode === "file" ? "new-name.md" : "new-name",
-		);
-	});
+		it("ignores IME keyCode 229 even when isComposing is false", async () => {
+			const { input, onConfirm, onCancel } = await mount(mode);
+			await type(input, "文件");
+			await key(input, "Enter", { keyCode: 229 });
+			await key(input, "Escape", { keyCode: 229 });
+			expect(onConfirm).not.toHaveBeenCalled();
+			expect(onCancel).not.toHaveBeenCalled();
+		});
 
-	it("keeps invalid names editable and cancels empty names", async () => {
-		const { input, onConfirm, onCancel } = await mount(mode);
-		await type(input, "invalid/name");
-		await key(input, "Enter");
-		expect(input.getAttribute("aria-invalid")).toBe("true");
-		expect(onConfirm).not.toHaveBeenCalled();
-		await type(input, " ");
-		await key(input, "Enter");
-		expect(onCancel).toHaveBeenCalledOnce();
-	});
-});
+		it("keeps ordinary Escape working", async () => {
+			const { input, onCancel, onOpenChange } = await mount(mode);
+			await key(input, "Escape");
+			if (mode === "move") expect(onOpenChange).toHaveBeenCalledWith(false);
+			else expect(onCancel).toHaveBeenCalledOnce();
+		});
+	},
+);
+
+describe.each<Mode>(["rename", "file", "directory"])(
+	"%s inline name input",
+	(mode) => {
+		it("submits the final composition value on blur exactly once", async () => {
+			const { input, onConfirm } = await mount(mode);
+			await compose(input, "start");
+			await type(input, "文件");
+			await act(() => {
+				input.blur();
+				Object.getOwnPropertyDescriptor(
+					HTMLInputElement.prototype,
+					"value",
+				)?.set?.call(input, "文件名称");
+				input.dispatchEvent(
+					new CompositionEvent("compositionend", { bubbles: true }),
+				);
+				input.dispatchEvent(new Event("input", { bubbles: true }));
+			});
+			await finishGrace();
+			expect(onConfirm).toHaveBeenCalledExactlyOnceWith(
+				mode === "file" ? "文件名称.md" : "文件名称",
+			);
+			await key(input, "Enter");
+			expect(onConfirm).toHaveBeenCalledExactlyOnceWith(
+				mode === "file" ? "文件名称.md" : "文件名称",
+			);
+		});
+
+		it("does not submit twice when Enter is followed by blur", async () => {
+			const { input, onConfirm } = await mount(mode);
+			await type(input, "new-name");
+			await key(input, "Enter");
+			await act(() => input.blur());
+			await finishGrace();
+			expect(onConfirm).toHaveBeenCalledExactlyOnceWith(
+				mode === "file" ? "new-name.md" : "new-name",
+			);
+		});
+
+		it("keeps invalid names editable and cancels empty names", async () => {
+			const { input, onConfirm, onCancel } = await mount(mode);
+			await type(input, "invalid/name");
+			await key(input, "Enter");
+			expect(input.getAttribute("aria-invalid")).toBe("true");
+			expect(onConfirm).not.toHaveBeenCalled();
+			await type(input, " ");
+			await key(input, "Enter");
+			expect(onCancel).toHaveBeenCalledOnce();
+		});
+	},
+);
 
 it("accepts Escape after a rename confirmation fails", async () => {
 	const { input, onConfirm, onCancel } = await mount("rename");

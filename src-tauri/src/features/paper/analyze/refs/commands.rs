@@ -4,7 +4,8 @@
 use crate::app::command_util::{try_vault, try_vault_ok};
 use crate::core::error::{map_err, ApiResult, AppError};
 use crate::core::log_util::{trunc, OpTimer};
-use serde::{Deserialize, Serialize};
+use agentero_core::features::paper::import::download::AssetDownloadProgress;
+use serde::Deserialize;
 
 #[derive(Debug, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
@@ -43,7 +44,6 @@ pub struct LibraryCitingScanArgs {
 /// Parse (or refresh with `force`) the reference sidecar for one paper. Online
 /// reference lookup is always on; local bib/bbl parsing still runs.
 #[tauri::command]
-#[specta::specta]
 pub async fn paper_refs_parse(
     args: PaperRefsParseArgs,
 ) -> Result<ApiResult<super::CiteSidecar>, String> {
@@ -57,7 +57,6 @@ pub async fn paper_refs_parse(
 
 /// Read the existing reference sidecar; `None` when it has not been parsed yet.
 #[tauri::command]
-#[specta::specta]
 pub async fn paper_refs_list(args: PaperRefsListArgs) -> ApiResult<Option<super::CiteSidecar>> {
     crate::core::blocking::run_blocking(move || {
         let op = OpTimer::start_with(
@@ -97,7 +96,6 @@ pub struct CitationCitedByArgs {
 /// reference sidecar (same matching rules as the reference panel's
 /// "In library" check), so it stays a lazy, per-expand lookup.
 #[tauri::command]
-#[specta::specta]
 pub async fn citation_cited_by(args: CitationCitedByArgs) -> ApiResult<Vec<super::CitedByPaper>> {
     crate::core::blocking::run_blocking(move || {
         let op = OpTimer::start_with(
@@ -127,7 +125,6 @@ pub struct PaperCitationCheckListArgs {
 /// Read the persisted citation-check sidecar; `null` when the check has not
 /// run for this paper yet.
 #[tauri::command]
-#[specta::specta]
 pub async fn paper_citation_check_list(
     args: PaperCitationCheckListArgs,
 ) -> ApiResult<Option<super::CitationCheckSidecar>> {
@@ -154,26 +151,8 @@ pub async fn paper_citation_check_list(
     .await
 }
 
-/// Progress payload for the projected job row (`job:progress`). Field names
-/// must stay in sync with `JobProgressEvent` in `app/events_contract.rs`.
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-struct CitingScanProgress {
-    task_id: String,
-    phase: String,
-    downloaded_bytes: u64,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    total_bytes: Option<u64>,
-    progress: Option<u8>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    current_count: Option<usize>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    total_count: Option<usize>,
-}
-
 /// Scan the whole library for new papers that cite it but are not imported yet.
 #[tauri::command]
-#[specta::specta]
 pub async fn library_citing_scan(
     app: tauri::AppHandle,
     args: LibraryCitingScanArgs,
@@ -197,13 +176,13 @@ pub async fn library_citing_scan(
     opts.force = args.force;
 
     let task_id = args.task_id.unwrap_or_default();
+    let progress_id = task_id.clone();
 
-    let cancel_id = task_id.clone();
-    let cancelled =
-        move || !cancel_id.is_empty() && crate::features::jobs::is_task_cancelled(&cancel_id);
+    // Keep the token alive even if the renderer proxy settles during HTTP.
+    let token = crate::features::jobs::task_cancel_token(&task_id);
+    let cancelled = move || !task_id.is_empty() && token.as_ref().is_none_or(|t| t.is_cancelled());
 
     let progress_app = app.clone();
-    let progress_id = task_id.clone();
     let progress =
         move |phase: &str, done: Option<usize>, total: Option<usize>, pct: Option<u8>| {
             // Phases without counts would fall into the panel's byte-formatting
@@ -216,7 +195,7 @@ pub async fn library_citing_scan(
             }
             crate::features::jobs::emit_job_progress(
                 &progress_app,
-                &CitingScanProgress {
+                &AssetDownloadProgress {
                     task_id: progress_id.clone(),
                     phase: phase.to_string(),
                     downloaded_bytes: 0,
@@ -242,7 +221,6 @@ pub async fn library_citing_scan(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn library_similarity_graph(
     vault_path: String,
     paths: Vec<String>,
@@ -257,7 +235,6 @@ pub async fn library_similarity_graph(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn library_graph_enrich(vault_path: String, queries: Vec<String>) -> ApiResult<()> {
     let vault = try_vault!(&vault_path);
     OpTimer::start("library_graph_enrich")
@@ -265,7 +242,6 @@ pub async fn library_graph_enrich(vault_path: String, queries: Vec<String>) -> A
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn library_graph_discover(vault_path: String, query: String) -> ApiResult<Vec<String>> {
     let vault = try_vault!(&vault_path);
     OpTimer::start("library_graph_discover")

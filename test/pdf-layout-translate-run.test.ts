@@ -400,32 +400,31 @@ describe("runLayoutRegionTranslate paragraph chains", () => {
 		expect(out[0]?.status).toBe("done");
 	});
 
-	it.each([
-		"openaiCompatible",
-		"indextranslate",
-		"indextranslate2b",
-	])("streams %s batches under the smaller cap", async (provider) => {
-		settingsState.provider = provider;
-		const source = `${"longword ".repeat(800)}END.`;
-		runTranslate.mockImplementation(async (task) =>
-			(task as { text: string }).text.trim(),
-		);
-		const out = await runLayoutRegionTranslate({
-			items: [item("long", source, 0)],
-			onUpdate: () => {},
-		});
-		expect(runTranslate.mock.calls.length).toBeGreaterThan(1);
-		for (const call of runTranslate.mock.calls) {
-			expect((call[0] as { text: string }).text.length).toBeLessThanOrEqual(
-				LAYOUT_TRANSLATE_STREAM_BATCH_CHARS,
+	it.each(["openaiCompatible", "indextranslate", "indextranslate2b"])(
+		"streams %s batches under the smaller cap",
+		async (provider) => {
+			settingsState.provider = provider;
+			const source = `${"longword ".repeat(800)}END.`;
+			runTranslate.mockImplementation(async (task) =>
+				(task as { text: string }).text.trim(),
 			);
-			expect(call[1]).toEqual(
-				expect.objectContaining({ onDelta: expect.any(Function) }),
-			);
-		}
-		expect(out[0]?.status).toBe("done");
-		expect(out[0]?.translated).toContain("END.");
-	});
+			const out = await runLayoutRegionTranslate({
+				items: [item("long", source, 0)],
+				onUpdate: () => {},
+			});
+			expect(runTranslate.mock.calls.length).toBeGreaterThan(1);
+			for (const call of runTranslate.mock.calls) {
+				expect((call[0] as { text: string }).text.length).toBeLessThanOrEqual(
+					LAYOUT_TRANSLATE_STREAM_BATCH_CHARS,
+				);
+				expect(call[1]).toEqual(
+					expect.objectContaining({ onDelta: expect.any(Function) }),
+				);
+			}
+			expect(out[0]?.status).toBe("done");
+			expect(out[0]?.translated).toContain("END.");
+		},
+	);
 
 	it("numbers each sentence and stores the pair on the block", async () => {
 		runTranslate.mockResolvedValue("[[1]] 第一句。\n\n[[2]] 第二句。");
@@ -532,41 +531,41 @@ it("retries structural formulas with nonnumeric placeholders when MT interprets 
 		text: "Factor ZXQAQXZ",
 	});
 });
-it.each([
-	false,
-	true,
-])("retains style order when prose batch markers are damaged: %s", async (damaged) => {
-	runTranslate.mockReset();
-	const reflow = paragraphFromCharacters(
-		"p",
-		0,
-		{ x: 0, y: 0, w: 100, h: 30 },
-		[],
-		[],
-		false,
-	);
-	reflow.source = ". A word";
-	reflow.protectedText = ". A ⟪S0⟫word⟪/S0⟫";
-	reflow.styles = { "0": { ...reflow.style, bold: true } };
-	runTranslate
-		.mockResolvedValueOnce("坏结果")
-		.mockResolvedValueOnce("坏结果")
-		.mockResolvedValueOnce(damaged ? "一个词" : "[[1]] 一个\n\n[[2]] 词")
-		.mockResolvedValueOnce("一个")
-		.mockResolvedValueOnce("词");
-	const out = await runLayoutRegionTranslate({
-		items: [{ ...item("p", reflow.protectedText, 0), reflow }],
-		onUpdate: () => {},
-	});
-	expect(out[0].status).toBe("done");
-	expect(out[0].reflowFallback).toBe("protected-spans");
-	expect(runTranslate).toHaveBeenCalledTimes(damaged ? 5 : 3);
-	expect(runTranslate.mock.calls[2]?.[0]).toMatchObject({
-		text: "[[1]] A \n\n[[2]] word",
-	});
-	expect(out[0].translated).toContain(". 一个");
-	expect(out[0].translated).toContain("⟪S0⟫ 词 ⟪/S0⟫");
-});
+it.each([false, true])(
+	"retains style order when prose batch markers are damaged: %s",
+	async (damaged) => {
+		runTranslate.mockReset();
+		const reflow = paragraphFromCharacters(
+			"p",
+			0,
+			{ x: 0, y: 0, w: 100, h: 30 },
+			[],
+			[],
+			false,
+		);
+		reflow.source = ". A word";
+		reflow.protectedText = ". A ⟪S0⟫word⟪/S0⟫";
+		reflow.styles = { "0": { ...reflow.style, bold: true } };
+		runTranslate
+			.mockResolvedValueOnce("坏结果")
+			.mockResolvedValueOnce("坏结果")
+			.mockResolvedValueOnce(damaged ? "一个词" : "[[1]] 一个\n\n[[2]] 词")
+			.mockResolvedValueOnce("一个")
+			.mockResolvedValueOnce("词");
+		const out = await runLayoutRegionTranslate({
+			items: [{ ...item("p", reflow.protectedText, 0), reflow }],
+			onUpdate: () => {},
+		});
+		expect(out[0].status).toBe("done");
+		expect(out[0].reflowFallback).toBe("protected-spans");
+		expect(runTranslate).toHaveBeenCalledTimes(damaged ? 5 : 3);
+		expect(runTranslate.mock.calls[2]?.[0]).toMatchObject({
+			text: "[[1]] A \n\n[[2]] word",
+		});
+		expect(out[0].translated).toContain(". 一个");
+		expect(out[0].translated).toContain("⟪S0⟫ 词 ⟪/S0⟫");
+	},
+);
 
 describe("protected caption response recovery", () => {
 	const missingResponse = "Unexpected Tencent Transmart translation response";
@@ -605,31 +604,30 @@ describe("protected caption response recovery", () => {
 		runTranslate.mockReset();
 	});
 
-	it.each([
-		"provider error",
-		"empty",
-		"styles",
-	])("recovers a short caption after %s without losing structure or anchors", async (mode) => {
-		const input = caption(mode === "styles");
-		if (mode === "empty") runTranslate.mockResolvedValueOnce(" ");
-		else runTranslate.mockRejectedValueOnce(new Error(missingResponse));
-		runTranslate.mockResolvedValueOnce("掩码");
-		const [out] = await run([input]);
-		expect(requests()).toEqual(["⟦0⟧mask⟦1⟧", "mask"]);
-		expect(out).toMatchObject({
-			id: input.id,
-			pageIndex: input.pageIndex,
-			bbox: input.bbox,
-			status: "done",
-			reflowFallback: "protected-spans",
-			error: undefined,
-			sentences: [{ quote: input.raw, source: input.source }],
-		});
-		expect(out.translated).toContain("掩码");
-		expect(validReflowTranslation(input.reflow, out.translated ?? "")).toBe(
-			true,
-		);
-	});
+	it.each(["provider error", "empty", "styles"])(
+		"recovers a short caption after %s without losing structure or anchors",
+		async (mode) => {
+			const input = caption(mode === "styles");
+			if (mode === "empty") runTranslate.mockResolvedValueOnce(" ");
+			else runTranslate.mockRejectedValueOnce(new Error(missingResponse));
+			runTranslate.mockResolvedValueOnce("掩码");
+			const [out] = await run([input]);
+			expect(requests()).toEqual(["⟦0⟧mask⟦1⟧", "mask"]);
+			expect(out).toMatchObject({
+				id: input.id,
+				pageIndex: input.pageIndex,
+				bbox: input.bbox,
+				status: "done",
+				reflowFallback: "protected-spans",
+				error: undefined,
+				sentences: [{ quote: input.raw, source: input.source }],
+			});
+			expect(out.translated).toContain("掩码");
+			expect(validReflowTranslation(input.reflow, out.translated ?? "")).toBe(
+				true,
+			);
+		},
+	);
 
 	it("recovers when the nonnumeric placeholder retry also returns no translation", async () => {
 		runTranslate

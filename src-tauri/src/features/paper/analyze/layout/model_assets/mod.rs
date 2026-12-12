@@ -5,6 +5,7 @@ pub mod commands;
 use super::download::{download_verified, Verification};
 use crate::core::error::AppError;
 use crate::core::paths::agentero_models_dir;
+use agentero_core::features::paper::import::download::AssetDownloadProgress;
 use serde::Serialize;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -50,20 +51,6 @@ pub struct LayoutModelStatus {
     pub file_name: String,
 }
 
-/// Byte progress for the projected JobCenter row (`job:progress`, task id =
-/// job id).
-#[derive(Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-struct ProgressEvent {
-    task_id: String,
-    phase: String,
-    downloaded_bytes: u64,
-    total_bytes: Option<u64>,
-    progress: Option<u8>,
-    current_count: Option<usize>,
-    total_count: Option<usize>,
-}
-
 #[derive(Clone, Copy)]
 struct ProgressCtx<'a> {
     app: Option<&'a AppHandle>,
@@ -93,7 +80,7 @@ impl ProgressCtx<'_> {
         });
         crate::features::jobs::emit_job_progress(
             app,
-            &ProgressEvent {
+            &AssetDownloadProgress {
                 task_id: task_id.to_string(),
                 phase: PROGRESS_PHASE.to_string(),
                 downloaded_bytes: downloaded,

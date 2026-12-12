@@ -61,7 +61,6 @@ fn schema() -> DecisionSchema {
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn decision_gateway_decide(
     app: AppHandle,
     request: DecisionGatewayRequest,

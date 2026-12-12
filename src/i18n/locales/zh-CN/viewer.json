@@ -25,6 +25,13 @@
 		"jumpBack": "返回跳转前位置",
 		"importToLibrary": "导入论文库",
 		"smartHighlight": "智能高亮",
+		"reader": {
+			"title": "逐段双语阅读",
+			"page": "原文第 {{page}} 页",
+			"locate": "定位到原文",
+			"fallback": "此页保留原版面",
+			"reset": "恢复默认字号"
+		},
 		"viewMode": {
 			"label": "阅读视图",
 			"original": "原文",
@@ -226,6 +233,18 @@
 		"checkTotal": "共 {{count}} 条",
 		"checkVisible": "{{count}} / {{total}} 条",
 		"checkFailedCount": "{{count}} 条失败",
+		"checkRetryHint": "部分查询被接口限流，稍等片刻再点一次核查即可补齐。",
+		"claims": "核验论断",
+		"claimsTooltip": "逐条比对被引论文全文，核验正文论断是否被支持（需在设置中配置决策模型）",
+		"claimsFailed": "论断核验启动失败",
+		"claimsTotal": "共 {{count}} 条论断",
+		"claimVerdict": {
+			"supported": "被支持",
+			"contradicted": "被反驳",
+			"inconclusive": "无法判定",
+			"no-text": "无全文",
+			"error": "核验失败"
+		},
 		"checkUnchecked": "{{count}} 条未查",
 		"checkStatus": {
 			"verified": "已核验 {{count}}",

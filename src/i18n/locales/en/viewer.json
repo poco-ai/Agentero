@@ -25,6 +25,13 @@
 		"jumpBack": "Jump back",
 		"importToLibrary": "Import to library",
 		"smartHighlight": "Smart highlight",
+		"reader": {
+			"title": "Bilingual reading",
+			"page": "Source page {{page}}",
+			"locate": "Show in original",
+			"fallback": "Original layout preserved on this page",
+			"reset": "Reset text size"
+		},
 		"viewMode": {
 			"label": "Reading view",
 			"original": "Original",
@@ -226,6 +233,18 @@
 		"checkTotal": "{{count}} references",
 		"checkVisible": "{{count}} of {{total}} references",
 		"checkFailedCount": "{{count}} failed",
+		"checkRetryHint": "Some lookups were rate-limited — run the check again in a minute to fill them in.",
+		"claims": "Check claims",
+		"claimsTooltip": "Verify every in-text claim against the cited paper's full text (needs the decision provider in settings)",
+		"claimsFailed": "Failed to start the claim check",
+		"claimsTotal": "{{count}} claims",
+		"claimVerdict": {
+			"supported": "Supported",
+			"contradicted": "Contradicted",
+			"inconclusive": "Inconclusive",
+			"no-text": "No full text",
+			"error": "Verification failed"
+		},
 		"checkUnchecked": "{{count}} unchecked",
 		"checkStatus": {
 			"verified_one": "{{count}} verified",

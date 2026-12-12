@@ -37,7 +37,9 @@ export async function readVaultFile(path: string): Promise<string> {
  * peak memory on large PDFs; callers that need a bare `ArrayBuffer` normalize
  * ownership themselves (see `localFileToArrayBuffer`).
  */
-export async function readVaultBytes(path: string): Promise<Uint8Array> {
+export async function readVaultBytes(
+	path: string,
+): Promise<Uint8Array<ArrayBuffer>> {
 	if (!isTauri()) {
 		throw new Error(i18n.t("app:vault.readDesktopOnly"));
 	}

@@ -68,7 +68,6 @@ pub struct BrowserAnnotationCapture {
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn sidebar_browser_annotation_command(
     window: WebviewWindow,
     view_id: String,

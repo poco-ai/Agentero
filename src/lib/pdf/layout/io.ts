@@ -1,3 +1,6 @@
+import { commands, type LayoutWriteTarget } from "@/lib/core/bindings";
+import { callApi } from "@/lib/core/ipc";
+import { isTauri } from "@/lib/core/tauri";
 import {
 	assessLayoutReadiness,
 	type LayoutCompleteness,
@@ -284,12 +287,32 @@ export async function readLayoutSidecar(
 	}
 }
 
+async function writeSidecar(
+	paper: string,
+	target: LayoutWriteTarget | undefined,
+	sidecar: PdfLayoutSidecar | LayoutIndexSidecar,
+	index = false,
+): Promise<void> {
+	const content = `${JSON.stringify(sidecar, null, 2)}\n`;
+	if (isTauri() && !paper.startsWith("remote:")) {
+		await callApi(() =>
+			commands.layoutSidecarWrite(paper, target ?? null, index, content),
+		);
+	} else {
+		await writeVaultFile(
+			index ? layoutIndexPath(paper) : layoutSidecarPath(paper),
+			content,
+		);
+	}
+}
+
 export async function writeLayoutSidecar(
 	paperAbsPath: string | null | undefined,
 	regions: PdfLayoutRegion[],
 	mode: LayoutSidecarMode = "embedpdf-layout",
 	options: {
 		textLayerExtracted?: boolean;
+		target?: LayoutWriteTarget;
 		completeness?: LayoutCompleteness;
 	} = {},
 ): Promise<void> {
@@ -331,10 +354,7 @@ export async function writeLayoutSidecar(
 		source,
 		regions,
 	};
-	await writeVaultFile(
-		layoutSidecarPath(paperAbsPath),
-		`${JSON.stringify(sidecar, null, 2)}\n`,
-	);
+	await writeSidecar(paperAbsPath, options.target, sidecar);
 	notifyLayoutSidecarWrite(paperAbsPath);
 }
 
@@ -409,15 +429,13 @@ export async function writeLayoutTextBackfill(
 	expected: PdfLayoutSidecar,
 	regions: PdfLayoutRegion[],
 	completeness?: LayoutCompleteness,
+	target?: LayoutWriteTarget,
 ): Promise<boolean> {
 	if (!paperAbsPath) return false;
 	const current = await readLayoutSidecar(paperAbsPath);
 	if (!current || !sameLayoutParse(current, expected)) return false;
 	const sidecar = layoutTextBackfillSidecar(expected, regions, completeness);
-	await writeVaultFile(
-		layoutSidecarPath(paperAbsPath),
-		`${JSON.stringify(sidecar, null, 2)}\n`,
-	);
+	await writeSidecar(paperAbsPath, target, sidecar);
 	notifyLayoutSidecarWrite(paperAbsPath);
 	return true;
 }
@@ -471,6 +489,7 @@ function layoutIndexContentEqual(
 export async function writeLayoutIndex(
 	paperAbsPath: string | null | undefined,
 	mergedRegions: readonly PdfLayoutRegion[],
+	target?: LayoutWriteTarget,
 ): Promise<LayoutIndexSidecar | null> {
 	if (!paperAbsPath) return null;
 	const index = buildLayoutIndexSidecar(mergedRegions);
@@ -478,10 +497,7 @@ export async function writeLayoutIndex(
 	if (existing && layoutIndexContentEqual(existing, index)) {
 		return existing;
 	}
-	await writeVaultFile(
-		layoutIndexPath(paperAbsPath),
-		`${JSON.stringify(index, null, 2)}\n`,
-	);
+	await writeSidecar(paperAbsPath, target, index, true);
 	return index;
 }
 
@@ -492,8 +508,9 @@ export async function writeLayoutIndex(
 export async function writeLayoutIndexFromRaw(
 	paperAbsPath: string | null | undefined,
 	rawRegions: readonly PdfLayoutRegion[],
+	target?: LayoutWriteTarget,
 ): Promise<LayoutIndexSidecar | null> {
 	if (!paperAbsPath) return null;
 	const merged = mergeCaptionsIntoHosts([...rawRegions]);
-	return writeLayoutIndex(paperAbsPath, merged);
+	return writeLayoutIndex(paperAbsPath, merged, target);
 }

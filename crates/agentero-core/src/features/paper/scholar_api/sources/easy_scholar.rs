@@ -100,6 +100,9 @@ fn parse_response(
         });
     }
 
+    // Keep generated tags stable regardless of JSON field order.
+    ranks.sort_unstable_by(|a, b| a.system.cmp(&b.system));
+
     Ok(VenueMetrics {
         venue_name: venue.to_string(),
         identifiers: VenueIdentifiers::default(),

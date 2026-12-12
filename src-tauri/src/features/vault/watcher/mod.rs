@@ -21,6 +21,8 @@ const DEBOUNCE: Duration = Duration::from_millis(300);
 #[derive(specta::Type, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FileChangedPayload {
+    pub vault_path: String,
+    pub generation: u64,
     /// Absolute paths touched by this (debounced) batch.
     pub paths: Vec<String>,
     /// Coarse change kind: "create" | "modify" | "remove" | "other".
@@ -39,13 +41,10 @@ pub struct FileRename {
     pub to: String,
 }
 
-struct WatchHandle {
-    /// Dropping the watcher disconnects its event channel and wakes a blocked `recv`.
-    watcher: Arc<Mutex<Option<RecommendedWatcher>>>,
-}
+// Only the controller owns the strong reference. A late worker can never
+// reattach a watcher after stop or after a newer start replaced its slot.
+type WatchHandle = Arc<Mutex<Option<RecommendedWatcher>>>;
 
-/// Per-window filesystem watchers. Mirrors the `Mutex<HashMap<..>>` pattern used
-/// by `AgentRunController`.
 pub struct FsWatchController {
     inner: Mutex<HashMap<String, WatchHandle>>,
 }
@@ -70,14 +69,16 @@ impl FsWatchController {
         app: AppHandle,
         window_label: String,
         vault_path: String,
+        generation: u64,
     ) -> Result<(), String> {
-        self.stop(&window_label);
-
-        let watch_root = vault_path.clone();
+        let mut guard = self
+            .inner
+            .lock()
+            .map_err(|_| "fs watch controller lock poisoned".to_string())?;
+        let watch_root = vault_path;
         let label = window_label.clone();
-        let watcher_slot: Arc<Mutex<Option<RecommendedWatcher>>> = Arc::new(Mutex::new(None));
-        let watcher_slot_thread = watcher_slot.clone();
-
+        let slot: WatchHandle = Arc::new(Mutex::new(None));
+        let owner = Arc::downgrade(&slot);
         std::thread::Builder::new()
             .name(format!("vault-watch:{window_label}"))
             .spawn(move || {
@@ -100,10 +101,9 @@ impl FsWatchController {
                     log::error!(target: "agentero::watcher", "vault watcher watch failed: {e}");
                     return;
                 }
-                if let Ok(mut slot) = watcher_slot_thread.lock() {
-                    *slot = Some(watcher);
-                } else {
-                    return;
+                {
+                    let Some(slot) = owner.upgrade() else { return };
+                    *slot.lock().unwrap_or_else(|e| e.into_inner()) = Some(watcher);
                 }
 
                 // Idle: block on `recv` (no periodic wakeups).
@@ -132,6 +132,9 @@ impl FsWatchController {
                         }
                     };
 
+                    if owner.strong_count() == 0 {
+                        break;
+                    }
                     match recv {
                         Err(()) => break,
                         Ok(None) => {
@@ -146,7 +149,11 @@ impl FsWatchController {
                                     );
                                 }
                                 let batch = std::mem::take(&mut pending);
-                                for payload in payloads_from_events(batch) {
+                                for payload in payloads_from_events(batch, &watch_root, generation)
+                                {
+                                    if owner.strong_count() == 0 {
+                                        return;
+                                    }
                                     invalidate_caps_for_paths(&app, &watch_root, &payload.paths);
                                     // Watch-folder auto-ingest (papers/
                                     // adoption); schedules work, never blocks
@@ -177,36 +184,23 @@ impl FsWatchController {
                         Ok(Some(Err(_err))) => {}
                     }
                 }
-
-                if let Ok(mut slot) = watcher_slot_thread.lock() {
-                    *slot = None;
-                }
             })
             .map_err(|e| e.to_string())?;
 
-        let mut guard = self
-            .inner
-            .lock()
-            .map_err(|_| "fs watch controller lock poisoned".to_string())?;
-        guard.insert(
-            window_label,
-            WatchHandle {
-                watcher: watcher_slot,
-            },
-        );
+        let previous = guard.insert(window_label, slot);
+        drop(guard);
+        drop(previous);
         Ok(())
     }
 
-    /// Stop and drop the watcher for `window_label` (no-op if none).
     pub fn stop(&self, window_label: &str) {
-        if let Ok(mut guard) = self.inner.lock() {
-            if let Some(handle) = guard.remove(window_label) {
-                if let Ok(mut slot) = handle.watcher.lock() {
-                    // Dropping RecommendedWatcher closes its channel and wakes `recv`.
-                    *slot = None;
-                }
-            }
-        }
+        // Dropping the last strong reference disconnects the event channel.
+        let watcher = self
+            .inner
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(window_label);
+        drop(watcher);
     }
 }
 
@@ -337,7 +331,11 @@ fn verified_rename_pair(kind: &EventKind, paths: &[String]) -> Option<FileRename
 }
 
 /// Convert a raw notify batch into one payload per event kind, dropping ignored paths.
-fn payloads_from_events(events: Vec<Event>) -> Vec<FileChangedPayload> {
+fn payloads_from_events(
+    events: Vec<Event>,
+    vault_path: &str,
+    generation: u64,
+) -> Vec<FileChangedPayload> {
     let mut out: Vec<FileChangedPayload> = Vec::new();
     for event in events {
         let raw_paths: Vec<String> = event
@@ -369,6 +367,8 @@ fn payloads_from_events(events: Vec<Event>) -> Vec<FileChangedPayload> {
             verified_rename_pair(&event.kind, &paths)
         };
         out.push(FileChangedPayload {
+            vault_path: vault_path.to_owned(),
+            generation,
             paths,
             kind: kind.to_string(),
             rename,

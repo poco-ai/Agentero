@@ -3,6 +3,7 @@ import {
 	ChevronRight,
 	MoveHorizontal,
 	Palette,
+	RotateCcw,
 	X,
 } from "lucide-react";
 import type { RefObject } from "react";
@@ -38,6 +39,7 @@ import {
 } from "@/lib/pdf/zoom";
 
 type PdfBottomBarProps = {
+	reader?: boolean;
 	/** Hidden until the document reports its page count. */
 	totalPages: number;
 	currentPage: number;
@@ -74,6 +76,7 @@ type PdfBottomBarProps = {
 
 /** Bottom bar: page nav, zoom slider, paper tone and element selection. */
 export const PdfBottomBar = memo(function PdfBottomBar({
+	reader = false,
 	totalPages,
 	currentPage,
 	onGoToPage,
@@ -102,8 +105,8 @@ export const PdfBottomBar = memo(function PdfBottomBar({
 
 	const pageDigits = Math.max(2, String(totalPages).length, pageField.length);
 	const zoomPercent = Math.round(zoomLevel * 100);
-	const zoomMinPercent = Math.round(PDF_ZOOM_MIN * 100);
-	const zoomMaxPercent = Math.round(PDF_ZOOM_MAX * 100);
+	const zoomMinPercent = reader ? 75 : Math.round(PDF_ZOOM_MIN * 100);
+	const zoomMaxPercent = reader ? 200 : Math.round(PDF_ZOOM_MAX * 100);
 
 	const pageFieldNode = (
 		<div className="flex min-w-0 shrink items-center">
@@ -222,6 +225,11 @@ export const PdfBottomBar = memo(function PdfBottomBar({
 						aria-valuenow={zoomPercent}
 						aria-valuetext={`${formatPdfZoomPercentage(zoomLevel)}%`}
 						className="pdf-zoom-slider"
+						onClick={
+							reader
+								? (event) => event.currentTarget.focus({ preventScroll: true })
+								: undefined
+						}
 						onChange={(e) => onZoomChange(Number(e.target.value) / 100)}
 					/>
 					<span
@@ -236,13 +244,19 @@ export const PdfBottomBar = memo(function PdfBottomBar({
 								type="button"
 								size="icon-xs"
 								variant="ghost"
-								aria-label={t("pdf.zoomFit")}
+								aria-label={t(reader ? "pdf.reader.reset" : "pdf.zoomFit")}
 								onClick={onFitWidth}
 							>
-								<MoveHorizontal className="size-3.5" />
+								{reader ? (
+									<RotateCcw className="size-3.5" />
+								) : (
+									<MoveHorizontal className="size-3.5" />
+								)}
 							</Button>
 						</TooltipTrigger>
-						<TooltipContent side="top">{t("pdf.zoomFit")}</TooltipContent>
+						<TooltipContent side="top">
+							{t(reader ? "pdf.reader.reset" : "pdf.zoomFit")}
+						</TooltipContent>
 					</Tooltip>
 				</div>
 				{/* Fit width, paper tone and element selection are one flat action

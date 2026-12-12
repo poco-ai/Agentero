@@ -820,28 +820,29 @@ describe("figure aggregation regressions", () => {
 				expect(bboxFullyContains(r.bbox, r.titleBbox)).toBe(true);
 		}
 	});
-	it.each([
-		0.01, 0.9,
-	])("does not swallow a distant unrelated image with score %s", (score) => {
-		const title = box(
-			"title",
-			"figure_title",
-			0.05,
-			0.7,
-			0.9,
-			0.05,
-			"Figure 3: Chart",
-		);
-		const panel = box("panel", "chart", 0.05, 0.5, 0.9, 0.15);
-		const noise = box("noise", "image", 0.1, 0.1, 0.2, 0.1, undefined, score);
-		const out = figures([panel, title, noise]);
-		expect(out.find((r) => r.id === "title")).toEqual(
-			figures([panel, title])[0],
-		);
-		expect(out.filter((r) => r.id === "noise")).toHaveLength(
-			score >= 0.3 ? 1 : 0,
-		);
-	});
+	it.each([0.01, 0.9])(
+		"does not swallow a distant unrelated image with score %s",
+		(score) => {
+			const title = box(
+				"title",
+				"figure_title",
+				0.05,
+				0.7,
+				0.9,
+				0.05,
+				"Figure 3: Chart",
+			);
+			const panel = box("panel", "chart", 0.05, 0.5, 0.9, 0.15);
+			const noise = box("noise", "image", 0.1, 0.1, 0.2, 0.1, undefined, score);
+			const out = figures([panel, title, noise]);
+			expect(out.find((r) => r.id === "title")).toEqual(
+				figures([panel, title])[0],
+			);
+			expect(out.filter((r) => r.id === "noise")).toHaveLength(
+				score >= 0.3 ? 1 : 0,
+			);
+		},
+	);
 	it("does not let a low-score nearby panel or caption enlarge a real figure", () => {
 		const title = box(
 			"title",
@@ -1032,23 +1033,23 @@ describe("missing figure captions (#704)", () => {
 		expect(hoverFigures([image, pageRegion("body", "text")])).toEqual([]);
 		expect(hoverFigures([image, pageRegion("table", "table")])).toEqual([]);
 	});
-	it.each([
-		"Fig. 2 | Experiments.",
-		"Extended Data Fig. 2 | Experiments.",
-	])("recovers %s from body text", (text) => {
-		const image = pageRegion("image", "image");
-		const caption = pageRegion(
-			"caption",
-			"text",
-			0,
-			{ x: 0.1, y: 0.72, w: 0.8, h: 0.08 },
-			text,
-		);
-		const out = hoverFigures([image, caption]);
-		expect(out).toHaveLength(1);
-		expect(out[0].title).toBe(text);
-		expect(out[0].titleBbox).toEqual(caption.bbox);
-	});
+	it.each(["Fig. 2 | Experiments.", "Extended Data Fig. 2 | Experiments."])(
+		"recovers %s from body text",
+		(text) => {
+			const image = pageRegion("image", "image");
+			const caption = pageRegion(
+				"caption",
+				"text",
+				0,
+				{ x: 0.1, y: 0.72, w: 0.8, h: 0.08 },
+				text,
+			);
+			const out = hoverFigures([image, caption]);
+			expect(out).toHaveLength(1);
+			expect(out[0].title).toBe(text);
+			expect(out[0].titleBbox).toEqual(caption.bbox);
+		},
+	);
 	it("does not absorb aligned right-column prose without reading-order evidence", () => {
 		const left = pageRegion("left", "image", 0, {
 			x: 0.05,
@@ -1082,27 +1083,28 @@ describe("missing figure captions (#704)", () => {
 		expect(out.find((r) => r.title)?.title).toBe(caption.text);
 		expect(out.find((r) => r.id === "right")).toEqual(right);
 	});
-	it.each([
-		-1, 1,
-	])("associates an unambiguous adjacent-page caption (%s), never unions its geometry", (direction) => {
-		const image = pageRegion("image", "image", 1);
-		const caption = pageRegion(
-			"caption",
-			"text",
-			1 + direction,
-			{ x: 0.05, y: direction < 0 ? 0.72 : 0.08, w: 0.9, h: 0.2 },
-			"Fig. 1 | Complete figure caption.",
-		);
-		const out = hoverFigures([image, caption]);
-		expect(out).toHaveLength(1);
-		expect(out[0].title).toBe(caption.text);
-		expect(out[0].pageIndex).toBe(1);
-		expect(out[0].bbox).toEqual(image.bbox);
-		expect(out[0].rect).toEqual(image.rect);
-		expect(out[0].titleBbox).toBeUndefined();
-		expect(out[0].captionPageIndex).toBe(1 + direction);
-		expect(out[0].captionBbox).toEqual(caption.bbox);
-	});
+	it.each([-1, 1])(
+		"associates an unambiguous adjacent-page caption (%s), never unions its geometry",
+		(direction) => {
+			const image = pageRegion("image", "image", 1);
+			const caption = pageRegion(
+				"caption",
+				"text",
+				1 + direction,
+				{ x: 0.05, y: direction < 0 ? 0.72 : 0.08, w: 0.9, h: 0.2 },
+				"Fig. 1 | Complete figure caption.",
+			);
+			const out = hoverFigures([image, caption]);
+			expect(out).toHaveLength(1);
+			expect(out[0].title).toBe(caption.text);
+			expect(out[0].pageIndex).toBe(1);
+			expect(out[0].bbox).toEqual(image.bbox);
+			expect(out[0].rect).toEqual(image.rect);
+			expect(out[0].titleBbox).toBeUndefined();
+			expect(out[0].captionPageIndex).toBe(1 + direction);
+			expect(out[0].captionBbox).toEqual(caption.bbox);
+		},
+	);
 	it("does not guess between adjacent pages or competing captions", () => {
 		const caption = pageRegion(
 			"caption",

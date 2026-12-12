@@ -72,6 +72,7 @@ export type UsePdfPageTextOptions = {
 };
 
 export type PdfPageText = {
+	loadPageText: (pageIndex: number) => Promise<void>;
 	pageTextRects: ReadonlyMap<number, readonly PageTextRect[]>;
 	ensureSelectionTextExclusions: (
 		pages: readonly number[],
@@ -279,6 +280,7 @@ export function usePdfPageText({
 	]);
 
 	return {
+		loadPageText,
 		pageTextRects,
 		pageTextMap,
 		pageTextLinkMap,

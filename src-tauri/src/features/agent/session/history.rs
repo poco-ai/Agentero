@@ -3,8 +3,7 @@
 use crate::core::error::AppError;
 use crate::features::agent::acp::client::{timed_acp_load_session, timed_acp_request};
 use crate::features::agent::acp::updates::{
-    detect_subagent_meta, native_plan_entries, text_from_content_block, tool_kind_str,
-    tool_status_str, ToolUpdateState,
+    detect_subagent_meta, text_from_content_block, ToolUpdateState,
 };
 use crate::features::agent::models::{
     AcpHistoryLine, AcpHistoryPart, AcpHistoryTool, AcpListSessionsResult, AcpLoadSessionResult,
@@ -12,14 +11,14 @@ use crate::features::agent::models::{
 };
 use crate::features::agent::registry::templates::agent_policy;
 use crate::features::agent::remote_host::RemoteAgentLaunch;
-use crate::features::agent::session::query::AgentQueryPool;
+use crate::features::agent::session::query::{AgentQueryPool, QueryConnection};
 
 #[path = "dsh_history.rs"]
 mod dsh_history;
 
 use agent_client_protocol::v1::schema::{
-    DeleteSessionRequest, ForkSessionRequest, ListSessionsRequest, LoadSessionRequest, SessionId,
-    SessionUpdate,
+    CursorAnchor, CursorAnchorPosition, CursorId, DeleteSessionRequest, ForkSessionRequest,
+    ListSessionsRequest, LoadSessionRequest, SessionId, SessionUpdate,
 };
 use std::collections::HashSet;
 use std::path::PathBuf;
@@ -166,6 +165,7 @@ pub async fn fork_acp_session(
     session_id: &str,
     cwd: PathBuf,
     remote: Option<&Arc<dyn RemoteAgentLaunch>>,
+    before_user: Option<Vec<String>>,
 ) -> Result<Option<String>, AppError> {
     if session_id.trim().is_empty() {
         return Ok(None);
@@ -175,11 +175,22 @@ pub async fn fork_acp_session(
         return Ok(None);
     }
     conn.touch();
+    let mut request = ForkSessionRequest::new(SessionId::new(session_id), cwd.clone());
+    if let Some(prefix) = before_user {
+        // Only send a forkable cursor announced for this exact prefix on the
+        // same connection. An absent boundary must never become a full fork.
+        if !conn.caps.read || prefix.is_empty() {
+            return Ok(None);
+        }
+        let replay = read_history(&conn, &desc.id, session_id, cwd).await?;
+        let Some(cursor) = replay.before_user(&prefix) else {
+            return Ok(None);
+        };
+        request = request.cursor_id(cursor);
+    }
     let resp = timed_acp_request(
         "session/fork",
-        conn.connection
-            .send_request(ForkSessionRequest::new(SessionId::new(session_id), cwd))
-            .block_task(),
+        conn.connection.send_request(request).block_task(),
     )
     .await
     .map_err(|e| AppError::domain("acp", format!("acp: fork session: {e}")))?;
@@ -217,16 +228,18 @@ pub async fn delete_acp_session(
     .map_err(|e| AppError::domain("acp", format!("acp: delete session: {e}")))
 }
 
-/// Load a session's history from an ACP agent via `session/load`.
+/// Fold history from `_session/read` or the standard `session/load` fallback.
 /// The agent replays history as SessionNotification events which we accumulate.
 /// `messageId` boundaries split consecutive same-kind chunks into separate parts.
-#[derive(Default)]
+#[derive(Default, Clone)]
 pub(crate) struct ReplayBuilder {
     lines: Vec<ReplayLine>,
     title: Option<String>,
     tools: ToolUpdateState,
+    fork_cursors: std::collections::HashMap<String, CursorId>,
 }
 
+#[derive(Clone)]
 struct ReplayLine {
     is_user: bool,
     parts: Vec<AcpHistoryPart>,
@@ -271,6 +284,22 @@ pub(crate) fn chunk_msg_id(
 }
 
 impl ReplayBuilder {
+    fn before_user(&self, prefix: &[String]) -> Option<CursorId> {
+        let mut users = self.lines.iter().filter(|line| line.is_user);
+        let mut target = None;
+        for expected in prefix {
+            let line = users.next()?;
+            let [AcpHistoryPart::Text { text }] = line.parts.as_slice() else {
+                return None;
+            };
+            if text != expected {
+                return None;
+            }
+            target = line.trailing_msg_id.as_ref();
+        }
+        self.fork_cursors.get(target?).cloned()
+    }
+
     fn push_user_chunk(&mut self, text: String, msg_id: Option<String>) {
         let start_new = match self.lines.last() {
             Some(l) if l.is_user => msg_id_changed(&l.trailing_msg_id, &msg_id),
@@ -348,7 +377,7 @@ impl ReplayBuilder {
         status: Option<String>,
         input: Option<serde_json::Value>,
         output: Option<serde_json::Value>,
-        meta: Option<&serde_json::Map<String, serde_json::Value>>,
+        subagent: Option<crate::features::agent::models::AgentSubagentMeta>,
     ) -> usize {
         for (index, line) in self.lines.iter_mut().enumerate().rev() {
             for part in line.parts.iter_mut().rev() {
@@ -369,13 +398,15 @@ impl ReplayBuilder {
                         if output.is_some() {
                             tool.output = output;
                         }
-                        if let Some(detected) = detect_subagent_meta(
-                            Some(tool.title.as_str()),
-                            Some(tool.kind.as_str()),
-                            tool.input.as_ref(),
-                            tool.output.as_ref(),
-                            meta,
-                        ) {
+                        if let Some(detected) = subagent.or_else(|| {
+                            detect_subagent_meta(
+                                Some(tool.title.as_str()),
+                                Some(tool.kind.as_str()),
+                                tool.input.as_ref(),
+                                tool.output.as_ref(),
+                                None,
+                            )
+                        }) {
                             tool.subagent = Some(detected);
                         }
                         return index;
@@ -385,13 +416,15 @@ impl ReplayBuilder {
         }
         let title_resolved = title.unwrap_or_default();
         let kind_resolved = kind.unwrap_or_else(|| "other".to_string());
-        let subagent = detect_subagent_meta(
-            Some(title_resolved.as_str()),
-            Some(kind_resolved.as_str()),
-            input.as_ref(),
-            output.as_ref(),
-            meta,
-        );
+        let subagent = subagent.or_else(|| {
+            detect_subagent_meta(
+                Some(title_resolved.as_str()),
+                Some(kind_resolved.as_str()),
+                input.as_ref(),
+                output.as_ref(),
+                None,
+            )
+        });
         self.current_agent_line().parts.push(AcpHistoryPart::Tool {
             tool: Box::new(AcpHistoryTool {
                 id: id.to_owned(),
@@ -413,7 +446,7 @@ impl ReplayBuilder {
         };
         line.plan_snapshots
             .retain(|(id, _)| id.as_deref() != source);
-        if source.is_none() || !entries.is_empty() {
+        if !entries.is_empty() {
             line.plan_snapshots
                 .push((source.map(str::to_owned), entries));
         }
@@ -522,7 +555,7 @@ pub async fn load_acp_session(
     };
 
     let conn = queries.acquire(desc, cwd.clone(), remote).await?;
-    if !conn.caps.load {
+    if !conn.caps.load && !conn.caps.read {
         // resume restores model context, but does not replay a transcript.
         // Dsh currently only implements resume; recover its local durable log.
         if let Some(home) = dsh_home {
@@ -540,31 +573,9 @@ pub async fn load_acp_session(
         ));
     }
 
-    let replay: Arc<Mutex<ReplayBuilder>> = Arc::new(Mutex::new(ReplayBuilder::default()));
-    conn.register_load(&session_id, replay.clone());
-    conn.touch();
-    let result = timed_acp_load_session(
-        &desc.id,
-        &session_id,
-        conn.connection
-            .send_request(
-                LoadSessionRequest::new(SessionId::new(session_id.as_str()), cwd)
-                    .mcp_servers(vec![]),
-            )
-            .block_task(),
-    )
-    .await;
-    conn.unregister_load(&session_id, &replay);
-    result.map_err(|e| AppError::domain("acp", format!("acp: load session: {e}")))?;
-
-    // ACP replies only after replaying the history. The SDK dispatches
-    // notifications in order and completes each handler before the next
-    // message, so the collected transcript is complete here.
-    let taken = replay
-        .lock()
-        .map(|mut g| std::mem::take(&mut *g))
-        .unwrap_or_default();
-    let (lines, title) = taken.finish();
+    let (lines, title) = read_history(&conn, &desc.id, &session_id, cwd)
+        .await?
+        .finish();
     Ok(AcpLoadSessionResult {
         session_id,
         title,
@@ -572,9 +583,99 @@ pub async fn load_acp_session(
     })
 }
 
+async fn read_history(
+    conn: &QueryConnection,
+    agent_id: &str,
+    session_id: &str,
+    cwd: PathBuf,
+) -> Result<ReplayBuilder, AppError> {
+    let mut cache = conn.history.lock().await;
+    if conn.caps.read {
+        let mut previous = cache.take().filter(|(id, _, _)| id == session_id);
+        loop {
+            let (from, seed) = match previous.take() {
+                Some((_, cursor, state)) => (
+                    serde_json::json!({"type":"cursor","cursorId":cursor}),
+                    state,
+                ),
+                None => (
+                    serde_json::json!({"type":"start"}),
+                    ReplayBuilder::default(),
+                ),
+            };
+            let request = agent_client_protocol::UntypedMessage::new(
+                "_session/read",
+                serde_json::json!({"sessionId":session_id,"cwd":cwd,"replayFrom":from}),
+            )
+            .map_err(|e| AppError::domain("acp", e.to_string()))?;
+            let replay = Arc::new(Mutex::new(seed));
+            let registration = conn.register_load(session_id, replay.clone());
+            conn.touch();
+            let result = timed_acp_request(
+                "_session/read",
+                conn.connection.send_request(request).block_task(),
+            )
+            .await;
+            drop(registration);
+            match result {
+                Ok(response) => {
+                    let snapshot =
+                        std::mem::take(&mut *replay.lock().unwrap_or_else(|e| e.into_inner()));
+                    if let Some(cursor) = response
+                        .get("cursorId")
+                        .and_then(|v| v.as_str())
+                        .filter(|s| !s.is_empty())
+                    {
+                        *cache = Some((session_id.to_owned(), cursor.to_owned(), snapshot.clone()));
+                    }
+                    return Ok(snapshot);
+                }
+                // Never append a retry to a partially delivered transcript.
+                Err(_) if from["type"] == "cursor" => continue,
+                Err(_) if conn.caps.load => break,
+                Err(e) => return Err(AppError::domain("acp", format!("acp: read session: {e}"))),
+            }
+        }
+    }
+
+    let replay = Arc::new(Mutex::new(ReplayBuilder::default()));
+    let registration = conn.register_load(session_id, replay.clone());
+    conn.touch();
+    let result = timed_acp_load_session(
+        agent_id,
+        session_id,
+        conn.connection
+            .send_request(
+                LoadSessionRequest::new(SessionId::new(session_id), cwd).mcp_servers(vec![]),
+            )
+            .block_task(),
+    )
+    .await;
+    drop(registration);
+    result.map_err(|e| AppError::domain("acp", format!("acp: load session: {e}")))?;
+    let snapshot = std::mem::take(&mut *replay.lock().unwrap_or_else(|e| e.into_inner()));
+    Ok(snapshot)
+}
+
 /// Fold one replayed ACP update into the transcript builder.
 pub(crate) fn apply_replay_update(builder: &mut ReplayBuilder, update: &SessionUpdate) {
     match update {
+        SessionUpdate::CursorUpdate(cursor) => {
+            use agent_client_protocol::schema::MaybeUndefined;
+            if matches!(&cursor.capabilities, MaybeUndefined::Null)
+                || matches!(&cursor.capabilities, MaybeUndefined::Value(c) if c.fork.is_none())
+            {
+                builder.fork_cursors.retain(|_, id| id != &cursor.cursor_id);
+            } else if let Some(CursorAnchor::UserMessage(anchor)) = &cursor.anchor {
+                if matches!(anchor.position, CursorAnchorPosition::Before)
+                    && matches!(&cursor.capabilities, MaybeUndefined::Value(c) if c.fork.is_some())
+                {
+                    builder
+                        .fork_cursors
+                        .insert(anchor.message_id.0.to_string(), cursor.cursor_id.clone());
+                }
+            }
+        }
         SessionUpdate::UserMessageChunk(chunk) => {
             if let Some(text) = text_from_content_block(&chunk.content) {
                 builder.push_user_chunk(text, chunk_msg_id(chunk));
@@ -590,62 +691,31 @@ pub(crate) fn apply_replay_update(builder: &mut ReplayBuilder, update: &SessionU
                 builder.push_agent_chunk(true, text, chunk_msg_id(chunk));
             }
         }
-        SessionUpdate::ToolCall(tc) => {
-            let id = tc.tool_call_id.to_string();
-            let output = builder.tools.output_for_update(
-                &id,
-                tc.raw_output.clone(),
-                &tc.content,
-                tc.meta.as_ref(),
-            );
-            let plan = builder.tools.plan_for_update(
-                &id,
-                tc.name.as_deref(),
-                Some(&tc.title),
-                tc.raw_input.as_ref(),
-            );
-            let line = builder.apply_tool_with_meta(
-                &id,
-                Some(tc.title.clone()),
-                Some(tool_kind_str(tc.kind).to_string()),
-                Some(tool_status_str(tc.status).to_string()),
-                tc.raw_input.clone(),
-                output,
-                tc.meta.as_ref(),
-            );
-            if let Some(entries) = plan {
-                builder.apply_plan(entries, Some((&id, line)));
+        SessionUpdate::ToolCall(_) | SessionUpdate::ToolCallUpdate(_) => {
+            if let Some((tool, plan)) = builder.tools.tool_event("", update) {
+                let id = tool.tool_call_id;
+                let line = builder.apply_tool_with_meta(
+                    &id,
+                    tool.title,
+                    tool.kind,
+                    tool.status,
+                    tool.input,
+                    tool.output,
+                    tool.subagent,
+                );
+                if let Some(entries) = plan {
+                    builder.apply_plan(entries, Some((&id, line)));
+                }
             }
         }
-        SessionUpdate::ToolCallUpdate(upd) => {
-            let f = &upd.fields;
-            let id = upd.tool_call_id.to_string();
-            let output = builder.tools.output_for_update(
-                &id,
-                f.raw_output.clone(),
-                f.content.as_deref().unwrap_or_default(),
-                upd.meta.as_ref(),
-            );
-            let plan = builder.tools.plan_for_update(
-                &id,
-                f.name.as_deref(),
-                f.title.as_deref(),
-                f.raw_input.as_ref(),
-            );
-            let line = builder.apply_tool_with_meta(
-                &id,
-                f.title.clone(),
-                f.kind.map(tool_kind_str).map(str::to_string),
-                f.status.map(tool_status_str).map(str::to_string),
-                f.raw_input.clone(),
-                output,
-                upd.meta.as_ref(),
-            );
-            if let Some(entries) = plan {
-                builder.apply_plan(entries, Some((&id, line)));
+        SessionUpdate::Plan(_)
+        | SessionUpdate::PlanUpdate(_)
+        | SessionUpdate::PlanRemoved(_)
+        | SessionUpdate::SubagentUpdate(_) => {
+            if let Some(entries) = builder.tools.observe(update) {
+                builder.apply_plan(entries, None);
             }
         }
-        SessionUpdate::Plan(plan) => builder.apply_plan(native_plan_entries(plan), None),
         SessionUpdate::SessionInfoUpdate(info) => {
             if let agent_client_protocol::schema::MaybeUndefined::Value(t) = &info.title {
                 builder.title = Some(t.clone());

@@ -34,7 +34,6 @@ const GRAPH_REFRESH_DEBOUNCE_MS = 280;
 
 const GRAPH_RELEVANT_JOB_KINDS: ReadonlySet<JobKind> = new Set<JobKind>([
 	"parseRefs",
-	"wikiReindex",
 	"recognizeMetadata",
 	"import",
 	"downloadAssets",

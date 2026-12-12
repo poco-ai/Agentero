@@ -471,6 +471,7 @@ pub async fn fork_session(
     agent_id: Option<String>,
     session_id: String,
     vault_path: Option<String>,
+    before_user: Option<Vec<String>>,
 ) -> Result<AcpForkSessionResult, AppError> {
     let session_id = session_id.trim().to_string();
     if session_id.is_empty() {
@@ -488,7 +489,16 @@ pub async fn fork_session(
     }
     let remote_target = remote_hosts.resolve_target(vault_path.as_deref()).await?;
     let cwd = agent_spawn_cwd(remote_target.as_deref(), vault_path.as_deref())?;
-    match fork_acp_session(queries, &desc, &session_id, cwd, remote_target.as_ref()).await {
+    match fork_acp_session(
+        queries,
+        &desc,
+        &session_id,
+        cwd,
+        remote_target.as_ref(),
+        before_user,
+    )
+    .await
+    {
         Ok(Some(new_id)) => Ok(AcpForkSessionResult {
             session_id: Some(new_id),
             native: true,

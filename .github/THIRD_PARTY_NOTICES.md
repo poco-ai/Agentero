@@ -1,6 +1,6 @@
 # 第三方开源组件与许可证披露
 
-> 适用版本：Agentero 0.11.9 及之后版本。基线生成日期：2026-10-18。
+> 适用版本：Agentero 0.11.9 及之后版本。基线更新日期为 2026-12-12。
 > 本文件面向使用者与分发者，说明 Agentero 随发行物提供的第三方开源组件、版本与许可证。完整传递依赖以 `pnpm-lock.yaml`、`Cargo.lock` 和 `src-tauri/adapters/manifest.json` 为准。
 
 ## 1. 披露范围
@@ -18,18 +18,19 @@
 
 | 组件 | 版本 | 许可证 | 用途 | 上游 |
 | --- | --- | --- | --- | --- |
-| PDFium（桌面动态库与 WASM） | chromium/8172 | BSD-3-Clause | PDF 渲染与文本提取 | https://pdfium.googlesource.com/pdfium/ |
-| Tesseract OCR | 5.5.2（经 `tesseract-rs` 0.4.2 静态构建） | Apache-2.0 | 扫描版 PDF 的 OCR 回退 | https://github.com/tesseract-ocr/tesseract |
+| PDFium（桌面动态库） | chromium/8193 | BSD-3-Clause | PDF 渲染与文本提取 | https://pdfium.googlesource.com/pdfium/ |
+| Tesseract OCR | 5.5.5（经 `tesseract-rs` 0.5.2 静态构建） | Apache-2.0 | 扫描版 PDF 的 OCR 回退 | https://github.com/tesseract-ocr/tesseract |
 | Leptonica | 1.87.0 | BSD-2-Clause | Tesseract 图像处理依赖 | http://www.leptonica.org/ |
 | tessdata_best（eng / tur） | 构建时快照 | Apache-2.0 | Tesseract 语言数据 | https://github.com/tesseract-ocr/tessdata_best |
-| ONNX Runtime Web | 1.27.0 | MIT | 浏览器内版面模型推理 | https://github.com/microsoft/onnxruntime |
+| ONNX Runtime Web | 1.31.1 | MIT | 浏览器内版面模型推理 | https://github.com/microsoft/onnxruntime |
 | PP-DocLayoutV3 ONNX | fp16 转换版 | Apache-2.0 | PDF 版面检测模型 | https://github.com/PaddlePaddle/PaddleOCR |
-| EmbedPDF 运行时与 PDFium WASM | 2.14.4 | MIT（PDFium 部分为 BSD-3-Clause） | PDF 查看器运行时 | https://www.embedpdf.com/ |
+| EmbedPDF 运行时与 PDFium WASM | 2.15.1 | MIT（PDFium 部分为 BSD-3-Clause） | PDF 查看器运行时 | https://www.embedpdf.com/ |
+| EmbedPDF v3 | 3.6.0 | Apache-2.0 | 普通 PDF 阅读 | https://github.com/embedpdf/embed-pdf-viewer |
 | EmbedPDF 多语言字体 | 1.0.0 | OFL-1.1 | PDF 中日韩等字体回退 | https://www.embedpdf.com/ |
-| Geist Variable | 5.2.9 | OFL-1.1 | 界面字体 | https://fontsource.org/fonts/geist |
-| Claude Agent ACP Adapter | 0.108.0 | Apache-2.0 | 内置 ACP Adapter 离线回退 | https://github.com/agentclientprotocol/claude-agent-acp |
-| Codex ACP Adapter | 2.7.0 | Apache-2.0 | 内置 ACP Adapter 离线回退 | https://github.com/agentclientprotocol/codex-acp |
-| realtime-tex（rtex-core / rtex-dl / TeX 支持文件） | 0.0.5 | MIT | LuaLaTeX 实时段落预览 | https://github.com/HenryXiaoYang/realtime-tex |
+| Geist Variable | 5.3.1 | OFL-1.1 | 界面字体 | https://fontsource.org/fonts/geist |
+| Claude Agent ACP Adapter | 0.117.1 | Apache-2.0 | 内置 ACP Adapter 离线回退 | https://github.com/agentclientprotocol/claude-agent-acp |
+| Codex ACP Adapter | 2.14.1 | Apache-2.0 | 内置 ACP Adapter 离线回退 | https://github.com/agentclientprotocol/codex-acp |
+| realtime-tex（rtex-core / rtex-dl / TeX 支持文件） | 0.0.11 | MIT | LuaLaTeX 实时段落预览 | https://github.com/HenryXiaoYang/realtime-tex |
 | realtime-tex VS Code 预览渲染器（移植） | 0.0.5 | MIT | display list → Canvas 渲染 | https://github.com/HenryXiaoYang/realtime-tex-vsc-plugin |
 
 > 内置的两个 ACP Adapter 是独立的 npm 依赖树，其传递依赖以 MIT / ISC / BSD / Apache-2.0 为主。完整清单见 `scripts/acp-adapters/package-lock.json` 固定的版本与 `src-tauri/adapters/manifest.json`。
@@ -40,202 +41,264 @@
 
 | 包 | 版本 | 许可证 | 上游 |
 | --- | --- | --- | --- |
-| `@codemirror/autocomplete` | 6.20.3 | MIT | https://code.haverbeke.berlin/codemirror/autocomplete |
+| `@base-ui/react` | 1.9.0 | MIT | https://www.npmjs.com/package/@base-ui/react |
+| `@better-auth-ui/core` | 1.7.35 | MIT | https://www.npmjs.com/package/@better-auth-ui/core |
+| `@codemirror/autocomplete` | 6.20.4 | MIT | https://code.haverbeke.berlin/codemirror/autocomplete |
+| `@codemirror/commands` | 6.11.2 | MIT | https://www.npmjs.com/package/@codemirror/commands |
+| `@codemirror/lang-css` | 6.3.1 | MIT | https://www.npmjs.com/package/@codemirror/lang-css |
+| `@codemirror/lang-html` | 6.4.12 | MIT | https://www.npmjs.com/package/@codemirror/lang-html |
+| `@codemirror/lang-javascript` | 6.2.5 | MIT | https://www.npmjs.com/package/@codemirror/lang-javascript |
 | `@codemirror/lang-json` | 6.0.2 | MIT | https://github.com/codemirror/lang-json |
+| `@codemirror/lang-markdown` | 6.5.3 | MIT | https://www.npmjs.com/package/@codemirror/lang-markdown |
 | `@codemirror/lang-python` | 6.2.1 | MIT | https://github.com/codemirror/lang-python |
-| `@codemirror/language` | 6.12.4 | MIT | https://code.haverbeke.berlin/codemirror/language |
-| `@codemirror/legacy-modes` | 6.5.4 | MIT | https://code.haverbeke.berlin/codemirror/legacy-modes |
-| `@codemirror/lint` | 6.9.7 | MIT | https://code.haverbeke.berlin/codemirror/lint |
-| `@codemirror/state` | 6.7.4 | MIT | https://code.haverbeke.berlin/codemirror/state |
-| `@codemirror/view` | 6.43.11 | MIT | https://code.haverbeke.berlin/codemirror/view |
+| `@codemirror/lang-yaml` | 6.1.3 | MIT | https://www.npmjs.com/package/@codemirror/lang-yaml |
+| `@codemirror/language` | 6.13.1 | MIT | https://code.haverbeke.berlin/codemirror/language |
+| `@codemirror/legacy-modes` | 6.5.5 | MIT | https://code.haverbeke.berlin/codemirror/legacy-modes |
+| `@codemirror/lint` | 6.9.8 | MIT | https://code.haverbeke.berlin/codemirror/lint |
+| `@codemirror/search` | 6.7.3 | MIT | https://www.npmjs.com/package/@codemirror/search |
+| `@codemirror/state` | 6.7.6 | MIT | https://code.haverbeke.berlin/codemirror/state |
+| `@codemirror/view` | 6.44.3 | MIT | https://code.haverbeke.berlin/codemirror/view |
 | `@embedpdf/ai` | 0.0.1 | MIT | https://www.embedpdf.com/docs |
-| `@embedpdf/core` | 2.14.4 | MIT | https://www.npmjs.com/package/@embedpdf/core |
-| `@embedpdf/engines` | 2.14.4 | MIT | https://www.embedpdf.com/docs/engines/introduction |
-| `@embedpdf/models` | 2.14.4 | MIT | https://www.embedpdf.com/docs |
-| `@embedpdf/pdfium` | 2.14.4 | MIT | https://www.embedpdf.com/docs/pdfium/introduction |
+| `@embedpdf/core` | 2.15.1 | MIT | https://www.npmjs.com/package/@embedpdf/core |
+| `@embedpdf/engine` | 3.6.0 | Apache-2.0 | https://www.npmjs.com/package/@embedpdf/engine |
+| `@embedpdf/engines` | 2.15.1 | MIT | https://www.embedpdf.com/docs/engines/introduction |
+| `@embedpdf/models` | 2.15.1 | MIT | https://www.embedpdf.com/docs |
+| `@embedpdf/pdfium` | 2.15.1 | MIT | https://www.embedpdf.com/docs/pdfium/introduction |
 | `@embedpdf/plugin-ai-manager` | 0.0.1 | MIT | https://www.embedpdf.com/docs |
-| `@embedpdf/plugin-annotation` | 2.14.4 | MIT | https://www.embedpdf.com/docs |
-| `@embedpdf/plugin-bookmark` | 2.14.4 | MIT | https://www.embedpdf.com/docs |
-| `@embedpdf/plugin-document-manager` | 2.14.4 | MIT | https://www.embedpdf.com/docs |
-| `@embedpdf/plugin-interaction-manager` | 2.14.4 | MIT | https://www.embedpdf.com/docs |
+| `@embedpdf/plugin-annotation` | 2.15.1 | MIT | https://www.embedpdf.com/docs |
+| `@embedpdf/plugin-bookmark` | 2.15.1 | MIT | https://www.embedpdf.com/docs |
+| `@embedpdf/plugin-document-manager` | 2.15.1 | MIT | https://www.embedpdf.com/docs |
+| `@embedpdf/plugin-history` | 2.15.1 | MIT | https://www.npmjs.com/package/@embedpdf/plugin-history |
+| `@embedpdf/plugin-interaction-manager` | 2.15.1 | MIT | https://www.embedpdf.com/docs |
 | `@embedpdf/plugin-layout-analysis` | 0.0.1 | MIT | https://www.embedpdf.com/docs |
-| `@embedpdf/plugin-render` | 2.14.4 | MIT | https://www.embedpdf.com/docs |
-| `@embedpdf/plugin-scroll` | 2.14.4 | MIT | https://www.embedpdf.com/docs |
-| `@embedpdf/plugin-search` | 2.14.4 | MIT | https://www.embedpdf.com/docs |
-| `@embedpdf/plugin-selection` | 2.14.4 | MIT | https://www.embedpdf.com/docs |
-| `@embedpdf/plugin-spread` | 2.14.4 | MIT | https://www.embedpdf.com/docs |
-| `@embedpdf/plugin-tiling` | 2.14.4 | MIT | https://www.embedpdf.com/docs |
-| `@embedpdf/plugin-viewport` | 2.14.4 | MIT | https://www.embedpdf.com/docs |
-| `@embedpdf/plugin-zoom` | 2.14.4 | MIT | https://www.embedpdf.com/docs |
+| `@embedpdf/plugin-render` | 2.15.1 | MIT | https://www.embedpdf.com/docs |
+| `@embedpdf/plugin-scroll` | 2.15.1 | MIT | https://www.embedpdf.com/docs |
+| `@embedpdf/plugin-search` | 2.15.1 | MIT | https://www.embedpdf.com/docs |
+| `@embedpdf/plugin-selection` | 2.15.1 | MIT | https://www.embedpdf.com/docs |
+| `@embedpdf/plugin-spread` | 2.15.1 | MIT | https://www.embedpdf.com/docs |
+| `@embedpdf/plugin-tiling` | 2.15.1 | MIT | https://www.embedpdf.com/docs |
+| `@embedpdf/plugin-viewport` | 2.15.1 | MIT | https://www.embedpdf.com/docs |
+| `@embedpdf/plugin-zoom` | 2.15.1 | MIT | https://www.embedpdf.com/docs |
+| `@embedpdf/react` | 3.6.0 | Apache-2.0 | https://www.npmjs.com/package/@embedpdf/react |
 | `@flowershow/remark-wiki-link` | 3.4.0 | MIT | https://github.com/flowershow/remark-wiki-link#readme |
-| `@fontsource-variable/geist` | 5.2.9 | OFL-1.1 | https://fontsource.org/fonts/geist |
-| `@lezer/highlight` | 1.2.3 | MIT | https://github.com/lezer-parser/highlight |
+| `@fontsource-variable/geist` | 5.3.1 | OFL-1.1 | https://fontsource.org/fonts/geist |
+| `@glideapps/glide-data-grid` | 6.0.4-alpha24 | MIT | https://www.npmjs.com/package/@glideapps/glide-data-grid |
+| `@hocuspocus/provider` | 4.10.0 | MIT | https://www.npmjs.com/package/@hocuspocus/provider |
+| `@lezer/highlight` | 1.2.5 | MIT | https://github.com/lezer-parser/highlight |
+| `@lezer/markdown` | 1.8.3 | MIT | https://www.npmjs.com/package/@lezer/markdown |
+| `@openuidev/lang-core` | 1.3.0 | MIT | https://www.npmjs.com/package/@openuidev/lang-core |
 | `@pdf-lib/fontkit` | 1.1.1 | MIT | https://github.com/Hopding/fontkit |
 | `@platejs/basic-nodes` | 53.0.0 | MIT | https://platejs.org |
 | `@platejs/code-block` | 53.0.0 | MIT | https://platejs.org |
-| `@platejs/dnd` | 53.1.0 | MIT | https://platejs.org |
+| `@platejs/dnd` | 53.3.8 | MIT | https://platejs.org |
 | `@platejs/find-replace` | 53.0.0 | MIT | https://platejs.org |
 | `@platejs/footnote` | 53.0.0 | MIT | https://platejs.org |
 | `@platejs/indent` | 53.0.0 | MIT | https://platejs.org |
-| `@platejs/list` | 53.1.3 | MIT | https://platejs.org |
-| `@platejs/markdown` | 53.2.2 | MIT | https://platejs.org |
-| `@platejs/math` | 53.0.0 | MIT | https://platejs.org |
+| `@platejs/link` | 53.3.5 | MIT | https://www.npmjs.com/package/@platejs/link |
+| `@platejs/list` | 53.3.13 | MIT | https://platejs.org |
+| `@platejs/markdown` | 53.5.3 | MIT | https://platejs.org |
+| `@platejs/math` | 53.3.12 | MIT | https://platejs.org |
 | `@platejs/media` | 53.1.4 | MIT | https://platejs.org |
 | `@platejs/mention` | 53.0.0 | MIT | https://platejs.org |
-| `@platejs/selection` | 53.1.6 | MIT | https://platejs.org |
+| `@platejs/selection` | 53.5.8 | MIT | https://platejs.org |
 | `@platejs/table` | 53.0.9 | MIT | https://platejs.org |
 | `@platejs/toc` | 53.0.0 | MIT | https://platejs.org |
-| `@radix-ui/react-toolbar` | 1.1.15 | MIT | https://radix-ui.com/primitives |
-| `@radix-ui/react-tooltip` | 1.2.12 | MIT | https://radix-ui.com/primitives |
-| `@radix-ui/react-use-controllable-state` | 1.2.3 | MIT | https://radix-ui.com/primitives |
-| `@stepperize/react` | 7.0.0 | MIT | https://stepperize.vercel.app |
-| `@streamdown/cjk` | 1.0.3 | Apache-2.0 | https://github.com/vercel/streamdown |
-| `@streamdown/code` | 1.1.1 | Apache-2.0 | https://github.com/vercel/streamdown |
-| `@streamdown/math` | 1.0.2 | Apache-2.0 | https://github.com/vercel/streamdown |
-| `@streamdown/mermaid` | 1.0.2 | Apache-2.0 | https://github.com/vercel/streamdown |
-| `@tailwindcss/vite` | 4.3.2 | MIT | https://tailwindcss.com |
-| `@tanstack/react-virtual` | 3.14.6 | MIT | https://tanstack.com/virtual |
-| `@tauri-apps/api` | 2.11.1 | Apache-2.0 OR MIT | https://github.com/tauri-apps/tauri#readme |
-| `@tauri-apps/plugin-deep-link` | 2.4.9 | MIT OR Apache-2.0 | https://github.com/tauri-apps/plugins-workspace |
-| `@tauri-apps/plugin-dialog` | 2.7.1 | MIT OR Apache-2.0 | https://github.com/tauri-apps/plugins-workspace |
-| `@tauri-apps/plugin-fs` | 2.5.1 | MIT OR Apache-2.0 | https://github.com/tauri-apps/plugins-workspace |
-| `@tauri-apps/plugin-log` | 2.9.0 | MIT OR Apache-2.0 | https://github.com/tauri-apps/plugins-workspace |
-| `@tauri-apps/plugin-opener` | 2.5.4 | MIT OR Apache-2.0 | https://github.com/tauri-apps/plugins-workspace |
-| `@tauri-apps/plugin-process` | 2.3.1 | MIT OR Apache-2.0 | https://github.com/tauri-apps/plugins-workspace |
-| `@tauri-apps/plugin-updater` | 2.10.1 | MIT OR Apache-2.0 | https://github.com/tauri-apps/plugins-workspace |
+| `@radix-ui/react-toolbar` | 1.2.4 | MIT | https://radix-ui.com/primitives |
+| `@radix-ui/react-use-controllable-state` | 1.3.3 | MIT | https://radix-ui.com/primitives |
+| `@shadcn/react` | 0.3.1 | MIT | https://www.npmjs.com/package/@shadcn/react |
+| `@stepperize/react` | 9.2.0 | MIT | https://stepperize.vercel.app |
+| `@streamdown/cjk` | 1.0.6 | Apache-2.0 | https://github.com/vercel/streamdown |
+| `@streamdown/math` | 1.1.0 | Apache-2.0 | https://github.com/vercel/streamdown |
+| `@streamdown/mermaid` | 1.0.5 | Apache-2.0 | https://github.com/vercel/streamdown |
+| `@tailwindcss/vite` | 4.3.5 | MIT | https://tailwindcss.com |
+| `@tanstack/query-core` | 5.108.7 | MIT | https://www.npmjs.com/package/@tanstack/query-core |
+| `@tanstack/react-pacer` | 0.24.1 | MIT | https://www.npmjs.com/package/@tanstack/react-pacer |
+| `@tanstack/react-query` | 5.108.7 | MIT | https://www.npmjs.com/package/@tanstack/react-query |
+| `@tanstack/react-virtual` | 3.14.34 | MIT | https://tanstack.com/virtual |
+| `@tauri-apps/api` | 2.13.0 | Apache-2.0 OR MIT | https://github.com/tauri-apps/tauri#readme |
+| `@tauri-apps/plugin-deep-link` | 2.6.3 | MIT OR Apache-2.0 | https://github.com/tauri-apps/plugins-workspace |
+| `@tauri-apps/plugin-dialog` | 2.9.0 | MIT OR Apache-2.0 | https://github.com/tauri-apps/plugins-workspace |
+| `@tauri-apps/plugin-fs` | 2.8.0 | MIT OR Apache-2.0 | https://github.com/tauri-apps/plugins-workspace |
+| `@tauri-apps/plugin-log` | 2.10.2 | MIT OR Apache-2.0 | https://github.com/tauri-apps/plugins-workspace |
+| `@tauri-apps/plugin-notification` | 2.8.1 | MIT OR Apache-2.0 | https://www.npmjs.com/package/@tauri-apps/plugin-notification |
+| `@tauri-apps/plugin-opener` | 2.7.3 | MIT OR Apache-2.0 | https://github.com/tauri-apps/plugins-workspace |
+| `@tauri-apps/plugin-process` | 2.4.0 | MIT OR Apache-2.0 | https://github.com/tauri-apps/plugins-workspace |
+| `@tauri-apps/plugin-updater` | 2.14.1 | MIT OR Apache-2.0 | https://github.com/tauri-apps/plugins-workspace |
+| `@xterm/addon-fit` | 0.11.0 | MIT | https://www.npmjs.com/package/@xterm/addon-fit |
+| `@xterm/addon-web-links` | 0.12.0 | MIT | https://www.npmjs.com/package/@xterm/addon-web-links |
+| `@xterm/addon-webgl` | 0.19.0 | MIT | https://www.npmjs.com/package/@xterm/addon-webgl |
+| `@xterm/xterm` | 6.0.0 | MIT | https://www.npmjs.com/package/@xterm/xterm |
 | `@zxing/browser` | 0.2.1 | MIT | https://github.com/zxing-js/browser |
-| `ai` | 7.0.26 | Apache-2.0 | https://ai-sdk.dev/docs |
+| `better-auth` | 1.7.30 | MIT | https://www.npmjs.com/package/better-auth |
 | `class-variance-authority` | 0.7.1 | Apache-2.0 | https://github.com/joe-bell/cva#readme |
 | `clsx` | 2.1.1 | MIT | https://www.npmjs.com/package/clsx |
 | `cmdk` | 1.1.1 | MIT | https://github.com/pacocoursey/cmdk#readme |
+| `cn` | 0.5.2 | MIT | https://www.npmjs.com/package/cn |
 | `codemirror` | 6.0.2 | MIT | https://github.com/codemirror/basic-setup |
-| `codemirror-lang-latex` | 0.6.1 | AGPL-3.0-or-later | https://texlyre.github.io/codemirror-lang-latex/ |
+| `codemirror-lang-latex` | 0.6.2 | AGPL-3.0-or-later | https://texlyre.github.io/codemirror-lang-latex/ |
 | `dockview` | 7.0.4 | MIT | https://github.com/mathuo/dockview |
 | `dockview-react` | 7.0.4 | MIT | https://github.com/mathuo/dockview |
-| `dompurify` | 3.4.17 | MPL-2.0 OR Apache-2.0 | https://github.com/cure53/DOMPurify |
-| `driver.js` | 1.8.0 | MIT | https://driverjs.com |
+| `dompurify` | 3.5.1 | (MPL-2.0 OR Apache-2.0) | https://github.com/cure53/DOMPurify |
+| `driver.js` | 1.14.0 | MIT | https://driverjs.com |
+| `harfbuzzjs` | 1.6.4 | MIT | https://www.npmjs.com/package/harfbuzzjs |
+| `html-react-parser` | 6.1.12 | MIT | https://www.npmjs.com/package/html-react-parser |
 | `html-to-image` | 1.11.13 | MIT | https://github.com/bubkoo/html-to-image#readme |
-| `i18next` | 26.3.6 | MIT | https://www.i18next.com |
-| `katex` | 0.18.11 | MIT | https://katex.org |
+| `i18next` | 27.2.12 | MIT | https://www.i18next.com |
+| `katex` | 0.19.1 | MIT | https://katex.org |
+| `lodash` | 4.18.1 | MIT | https://www.npmjs.com/package/lodash |
 | `lowlight` | 3.3.0 | MIT | https://www.npmjs.com/package/lowlight |
-| `lucide-react` | 1.23.0 | ISC | https://lucide.dev |
-| `motion` | 12.42.2 | MIT | https://github.com/motiondivision/motion |
-| `nanoid` | 6.0.0 | MIT | https://www.npmjs.com/package/nanoid |
+| `lucide-react` | 1.91.0 | ISC | https://lucide.dev |
+| `marked` | 16.4.2 | MIT | https://www.npmjs.com/package/marked |
+| `mdast-util-math` | 3.0.0 | MIT | https://www.npmjs.com/package/mdast-util-math |
+| `mdast-util-mdx-jsx` | 3.2.2 | MIT | https://www.npmjs.com/package/mdast-util-mdx-jsx |
+| `motion` | 15.0.2 | MIT | https://github.com/motiondivision/motion |
+| `nanoid` | 6.0.2 | MIT | https://www.npmjs.com/package/nanoid |
 | `next-themes` | 0.4.6 | MIT | https://github.com/pacocoursey/next-themes |
-| `onnxruntime-web` | 1.27.0 | MIT | https://github.com/Microsoft/onnxruntime |
+| `onnxruntime-web` | 1.31.1 | MIT | https://github.com/Microsoft/onnxruntime |
+| `parse5` | 8.1.1 | MIT | https://www.npmjs.com/package/parse5 |
 | `pdf-lib` | 1.17.1 | MIT | https://pdf-lib.js.org |
-| `platejs` | 53.3.14 | MIT | https://platejs.org |
+| `platejs` | 53.5.8 | MIT | https://platejs.org |
 | `qrcode` | 1.5.4 | MIT | http://github.com/soldair/node-qrcode |
-| `radix-ui` | 1.6.2 | MIT | https://radix-ui.com/primitives |
-| `react` | 19.2.7 | MIT | https://react.dev/ |
+| `radix-ui` | 1.8.4 | MIT | https://radix-ui.com/primitives |
+| `react` | 19.3.1 | MIT | https://react.dev/ |
 | `react-dnd` | 16.0.1 | MIT | https://github.com/react-dnd/react-dnd |
 | `react-dnd-touch-backend` | 16.0.1 | MIT | https://github.com/react-dnd/react-dnd |
-| `react-dom` | 19.2.7 | MIT | https://react.dev/ |
-| `react-i18next` | 17.0.9 | MIT | https://github.com/i18next/react-i18next |
+| `react-dom` | 19.3.1 | MIT | https://react.dev/ |
+| `react-i18next` | 18.0.3 | MIT | https://github.com/i18next/react-i18next |
 | `react-icons` | 5.7.0 | MIT | https://github.com/react-icons/react-icons#readme |
-| `react-resizable-panels` | 4.12.2 | MIT | https://react-resizable-panels.vercel.app/ |
-| `remark-directive` | 3.0.1 | MIT | https://www.npmjs.com/package/remark-directive |
+| `react-resizable-panels` | 4.27.3 | MIT | https://react-resizable-panels.vercel.app/ |
+| `react-responsive-carousel` | 3.2.23 | MIT | https://www.npmjs.com/package/react-responsive-carousel |
+| `remark-cjk-friendly` | 2.3.4 | MIT | https://www.npmjs.com/package/remark-cjk-friendly |
+| `remark-directive` | 4.0.0 | MIT | https://www.npmjs.com/package/remark-directive |
 | `remark-emoji` | 5.0.2 | MIT | https://github.com/rhysd/remark-emoji#readme |
 | `remark-gfm` | 4.0.1 | MIT | https://www.npmjs.com/package/remark-gfm |
 | `remark-math` | 6.0.0 | MIT | https://github.com/remarkjs/remark-math/tree/main/packages/remark-math |
-| `shiki` | 4.3.1 | MIT | https://github.com/shikijs/shiki#readme |
+| `shiki` | 4.6.1 | MIT | https://github.com/shikijs/shiki#readme |
 | `sonner` | 2.0.8 | MIT | https://sonner.emilkowal.ski/ |
-| `streamdown` | 2.5.0 | Apache-2.0 | https://streamdown.ai |
-| `tailwind-merge` | 3.6.0 | MIT | https://github.com/dcastil/tailwind-merge |
-| `tailwindcss` | 4.3.2 | MIT | https://tailwindcss.com |
-| `thinking-orbs` | 0.3.1 | MIT | https://orbs.jakubantalik.com |
+| `streamdown` | 2.8.2 | Apache-2.0 | https://streamdown.ai |
+| `tailwind-merge` | 3.7.3 | MIT | https://github.com/dcastil/tailwind-merge |
+| `tailwindcss` | 4.3.5 | MIT | https://tailwindcss.com |
+| `tauri-plugin-better-auth` | 0.1.8 | MIT | https://www.npmjs.com/package/tauri-plugin-better-auth |
+| `thinking-orbs` | 0.3.2 | MIT | https://orbs.jakubantalik.com |
 | `tw-animate-css` | 1.4.0 | MIT | https://github.com/Wombosvideo/tw-animate-css#readme |
-| `use-stick-to-bottom` | 1.1.6 | MIT | https://use-stick-to-bottom.samdenty.io |
-| `vue` | 3.5.43 | MIT | https://vuejs.org/ |
+| `unified` | 11.0.5 | MIT | https://www.npmjs.com/package/unified |
+| `vue` | 3.5.47 | MIT | https://vuejs.org/ |
+| `y-codemirror.next` | 0.3.6 | MIT | https://www.npmjs.com/package/y-codemirror.next |
+| `y-protocols` | 1.0.7 | MIT | https://www.npmjs.com/package/y-protocols |
+| `yjs` | 13.6.33 | MIT | https://www.npmjs.com/package/yjs |
 | `zod` | 4.6.7 | MIT | https://zod.dev |
-| `zustand` | 5.0.14 | MIT | https://github.com/pmndrs/zustand |
+| `zustand` | 5.1.0 | MIT | https://github.com/pmndrs/zustand |
 
 ## 4. Rust 直接依赖
 
-以下为 `src-tauri`、`crates/agentero-core` 与 `cli` 中参与运行时构建的直接依赖（不含 dev-dependencies 与构建脚本依赖）。版本以 `Cargo.lock` 为准。
+以下为 `src-tauri`、`crates/agentero-core`、`crates/agentero-mcp` 与 `cli` 中参与运行时构建的直接依赖（不含 dev-dependencies 与构建脚本依赖）。版本以 `Cargo.lock` 为准。
 
 | Crate | 版本 | 许可证 | 上游 |
 | --- | --- | --- | --- |
-| `aes` | 0.8.4 | MIT OR Apache-2.0 | https://github.com/RustCrypto/block-ciphers |
-| `agent-client-protocol` | 5.4.0 | Apache-2.0 | https://github.com/agentclientprotocol/rust-sdk |
+| `aes` | 0.9.4 | MIT OR Apache-2.0 | https://github.com/RustCrypto/block-ciphers |
+| `agent-client-protocol` | 5.9.0 | Apache-2.0 | https://github.com/agentclientprotocol/rust-sdk |
+| `apple-native-keyring-store` | 1.0.2 | MIT OR Apache-2.0 | https://crates.io/crates/apple-native-keyring-store |
 | `async-trait` | 0.1.92 | MIT OR Apache-2.0 | https://github.com/dtolnay/async-trait |
 | `axum` | 0.8.9 | MIT | https://github.com/tokio-rs/axum |
-| `base64` | 0.22.1 | MIT OR Apache-2.0 | https://github.com/marshallpierce/rust-base64 |
-| `bitflags` | 2.13.1 | MIT OR Apache-2.0 | https://github.com/bitflags/bitflags |
-| `chrono` | 0.4.45 | MIT OR Apache-2.0 | https://github.com/chronotope/chrono |
-| `clap` | 4.6.6 | MIT OR Apache-2.0 | https://github.com/clap-rs/clap |
+| `base64` | 0.23.1 | MIT OR Apache-2.0 | https://github.com/marshallpierce/rust-base64 |
+| `bitflags` | 2.13.2 | MIT OR Apache-2.0 | https://github.com/bitflags/bitflags |
+| `block2` | 0.6.2 | MIT | https://crates.io/crates/block2 |
+| `cairo-rs` | 0.22.11 | MIT | https://crates.io/crates/cairo-rs |
+| `chrono` | 0.4.46 | MIT OR Apache-2.0 | https://github.com/chronotope/chrono |
+| `clap` | 4.6.10 | MIT OR Apache-2.0 | https://github.com/clap-rs/clap |
 | `crypto_box` | 0.9.1 | Apache-2.0 OR MIT | https://github.com/RustCrypto/nacl-compat/tree/master/crypto_box |
-| `dirs` | 6.0.0 | MIT OR Apache-2.0 | https://github.com/soc/dirs-rs |
-| `dom_smoothie` | 0.18.0 | MIT | https://github.com/niklak/dom_smoothie |
-| `ed25519-dalek` | 2.2.0 | BSD-3-Clause | https://github.com/dalek-cryptography/curve25519-dalek/tree/main/ed25519-dalek |
-| `encoding_rs` | 0.8.35 | (Apache-2.0 OR MIT) AND BSD-3-Clause | https://github.com/hsivonen/encoding_rs |
-| `env_logger` | 0.11.11 | MIT OR Apache-2.0 | https://github.com/rust-cli/env_logger |
-| `feed-rs` | 2.4.0 | MIT | https://github.com/feed-rs/feed-rs |
-| `flate2` | 1.1.9 | MIT OR Apache-2.0 | https://github.com/rust-lang/flate2-rs |
-| `fontdb` | 0.23.0 | MIT | https://github.com/RazrFalcon/fontdb |
-| `fs2` | 0.4.3 | MIT/Apache-2.0 | https://github.com/danburkert/fs2-rs |
-| `futures-util` | 0.3.33 | MIT OR Apache-2.0 | https://github.com/rust-lang/futures-rs |
+| `dirs` | 7.0.0 | MIT OR Apache-2.0 | https://github.com/soc/dirs-rs |
+| `dom_query` | 0.30.0 | MIT | https://crates.io/crates/dom_query |
+| `dom_smoothie` | 0.20.0 | MIT | https://github.com/niklak/dom_smoothie |
+| `duckdb` | 1.20001.0 | MIT | https://crates.io/crates/duckdb |
+| `dunce` | 1.0.5 | CC0-1.0 OR MIT-0 OR Apache-2.0 | https://crates.io/crates/dunce |
+| `ed25519-dalek` | 3.0.0 | BSD-3-Clause | https://github.com/dalek-cryptography/curve25519-dalek/tree/main/ed25519-dalek |
+| `encoding_rs` | 0.8.44 | (Apache-2.0 OR MIT) AND BSD-3-Clause | https://github.com/hsivonen/encoding_rs |
+| `env_logger` | 0.11.13 | MIT OR Apache-2.0 | https://github.com/rust-cli/env_logger |
+| `feed-rs` | 3.1.0 | MIT | https://github.com/feed-rs/feed-rs |
+| `fern` | 0.7.1 | MIT | https://crates.io/crates/fern |
+| `flate2` | 1.1.11 | MIT OR Apache-2.0 | https://github.com/rust-lang/flate2-rs |
+| `fontdb` | 0.24.0 | MIT | https://github.com/RazrFalcon/fontdb |
+| `futures-util` | 0.3.34 | MIT OR Apache-2.0 | https://github.com/rust-lang/futures-rs |
+| `gtk` | 0.19.0 | MIT | https://crates.io/crates/gtk |
+| `hayagriva` | 0.10.1 | MIT OR Apache-2.0 | https://crates.io/crates/hayagriva |
 | `hex` | 0.4.3 | MIT OR Apache-2.0 | https://github.com/KokaKiwi/rust-hex |
-| `htmd` | 0.5.5 | Apache-2.0 | https://github.com/letmutex/htmd |
-| `inquire` | 0.7.5 | MIT | https://github.com/mikaelmello/inquire |
-| `liteparse` | 2.17.0 | Apache-2.0 | https://github.com/run-llama/liteparse |
-| `liteparse-pdfium` | 1.13.0 | Apache-2.0 | https://github.com/run-llama/liteparse |
-| `log` | 0.4.33 | MIT OR Apache-2.0 | https://github.com/rust-lang/log |
-| `notify-debouncer-full` | 0.3.2 | MIT OR Apache-2.0 | https://github.com/notify-rs/notify |
+| `htmd` | 0.7.0 | Apache-2.0 | https://github.com/letmutex/htmd |
+| `inquire` | 0.9.5 | MIT | https://github.com/mikaelmello/inquire |
+| `jsonschema` | 0.65.0 | MIT | https://crates.io/crates/jsonschema |
+| `keyring` | 4.2.0 | MIT OR Apache-2.0 | https://crates.io/crates/keyring |
+| `liteparse` | 2.23.3 | Apache-2.0 | https://github.com/run-llama/liteparse |
+| `liteparse-pdfium` | 1.17.0 | Apache-2.0 | https://github.com/run-llama/liteparse |
+| `log` | 0.4.35 | MIT OR Apache-2.0 | https://github.com/rust-lang/log |
+| `notify-debouncer-full` | 0.8.0 | MIT OR Apache-2.0 | https://github.com/notify-rs/notify |
+| `objc2` | 0.6.5 | MIT | https://crates.io/crates/objc2 |
+| `objc2-app-kit` | 0.3.2 | Zlib OR Apache-2.0 OR MIT | https://crates.io/crates/objc2-app-kit |
+| `objc2-foundation` | 0.3.2 | MIT | https://crates.io/crates/objc2-foundation |
+| `objc2-web-kit` | 0.3.2 | Zlib OR Apache-2.0 OR MIT | https://crates.io/crates/objc2-web-kit |
 | `openssh` | 0.11.6 | MIT OR Apache-2.0 | https://github.com/openssh-rust/openssh |
-| `openssh-sftp-client` | 0.15.7 | MIT | https://github.com/openssh-rust/openssh-sftp-client |
+| `openssh-sftp-client` | 0.15.12 | MIT | https://github.com/openssh-rust/openssh-sftp-client |
 | `os_info` | 3.15.0 | MIT | https://github.com/stanislav-tkach/os_info |
-| `posthog-rs` | 0.23.2 | MIT | https://github.com/posthog/posthog-rs |
-| `pulldown-cmark` | 0.13.4 | MIT | https://github.com/raphlinus/pulldown-cmark |
-| `reqwest` | 0.12.28 | MIT OR Apache-2.0 | https://github.com/seanmonstar/reqwest |
-| `rmcp` | 3.1.4 | Apache-2.0 | https://github.com/modelcontextprotocol/rust-sdk/ |
-| `roxmltree` | 0.20.0 | MIT OR Apache-2.0 | https://github.com/RazrFalcon/roxmltree |
-| `rusqlite` | 0.32.1 | MIT | https://github.com/rusqlite/rusqlite |
-| `rustls` | 0.23.45 | Apache-2.0 OR ISC OR MIT | https://github.com/rustls/rustls |
-| `schemars` | 1.2.2 | MIT | https://github.com/GREsau/schemars |
+| `portable-pty` | 0.9.0 | MIT | https://crates.io/crates/portable-pty |
+| `posthog` | 1.20.2 | MIT | https://github.com/posthog/posthog-rs |
+| `pulldown-cmark` | 0.13.6 | MIT | https://github.com/raphlinus/pulldown-cmark |
+| `regex` | 1.13.2 | MIT OR Apache-2.0 | https://crates.io/crates/regex |
+| `reqwest` | 0.13.5 | MIT OR Apache-2.0 | https://github.com/seanmonstar/reqwest |
+| `ring` | 0.17.14 | Apache-2.0 AND ISC | https://crates.io/crates/ring |
+| `rmcp` | 3.13.0 | Apache-2.0 | https://github.com/modelcontextprotocol/rust-sdk/ |
+| `roxmltree` | 0.21.3 | MIT OR Apache-2.0 | https://github.com/RazrFalcon/roxmltree |
+| `rtex-core` | 0.0.11 | MIT | https://github.com/HenryXiaoYang/realtime-tex |
+| `rusqlite` | 0.44.0 | MIT | https://github.com/rusqlite/rusqlite |
+| `rustls` | 0.23.49 | Apache-2.0 OR ISC OR MIT | https://github.com/rustls/rustls |
+| `schemars` | 1.2.3 | MIT | https://github.com/GREsau/schemars |
 | `security-framework` | 3.7.0 | MIT OR Apache-2.0 | https://github.com/kornelski/rust-security-framework |
 | `security-framework-sys` | 2.17.0 | MIT OR Apache-2.0 | https://github.com/kornelski/rust-security-framework |
-| `serde` | 1.0.229 | MIT OR Apache-2.0 | https://github.com/serde-rs/serde |
-| `serde_json` | 1.0.151 | MIT OR Apache-2.0 | https://github.com/serde-rs/json |
-| `sha2` | 0.11.0 | MIT OR Apache-2.0 | https://github.com/RustCrypto/hashes |
-| `specta` | 2.0.0-rc.25 | MIT | https://github.com/specta-rs/specta |
-| `specta-typescript` | 0.0.12 | MIT | https://github.com/specta-rs/specta |
+| `semver` | 1.0.28 | MIT OR Apache-2.0 | https://crates.io/crates/semver |
+| `serde` | 1.0.230 | MIT OR Apache-2.0 | https://github.com/serde-rs/serde |
+| `serde_json` | 1.0.157 | MIT OR Apache-2.0 | https://github.com/serde-rs/json |
+| `sha2` | 0.11.3 | MIT OR Apache-2.0 | https://github.com/RustCrypto/hashes |
+| `soup3` | 0.9.0 | MIT | https://crates.io/crates/soup3 |
+| `specta` | 2.0.0-rc.29 | MIT | https://github.com/specta-rs/specta |
+| `specta-typescript` | 0.0.16 | MIT | https://github.com/specta-rs/specta |
+| `subtle` | 2.6.1 | BSD-3-Clause | https://crates.io/crates/subtle |
 | `tar` | 0.4.46 | MIT OR Apache-2.0 | https://github.com/composefs/tar-rs |
-| `tauri` | 2.11.5 | Apache-2.0 OR MIT | https://github.com/tauri-apps/tauri |
-| `tauri-plugin-deep-link` | 2.4.9 | Apache-2.0 OR MIT | https://github.com/tauri-apps/plugins-workspace |
-| `tauri-plugin-dialog` | 2.7.2 | Apache-2.0 OR MIT | https://github.com/tauri-apps/plugins-workspace |
-| `tauri-plugin-fs` | 2.5.1 | Apache-2.0 OR MIT | https://github.com/tauri-apps/plugins-workspace |
-| `tauri-plugin-log` | 2.9.0 | Apache-2.0 OR MIT | https://github.com/tauri-apps/plugins-workspace |
-| `tauri-plugin-opener` | 2.5.4 | Apache-2.0 OR MIT | https://github.com/tauri-apps/plugins-workspace |
-| `tauri-plugin-process` | 2.3.1 | Apache-2.0 OR MIT | https://github.com/tauri-apps/plugins-workspace |
-| `tauri-plugin-shell` | 2.3.5 | Apache-2.0 OR MIT | https://github.com/tauri-apps/plugins-workspace |
-| `tauri-plugin-single-instance` | 2.4.3 | Apache-2.0 OR MIT | https://github.com/tauri-apps/plugins-workspace |
-| `tauri-plugin-store` | 2.4.4 | Apache-2.0 OR MIT | https://github.com/tauri-apps/plugins-workspace |
-| `tauri-plugin-updater` | 2.10.1 | Apache-2.0 OR MIT | https://github.com/tauri-apps/plugins-workspace |
-| `tauri-plugin-window-state` | 2.4.1 | Apache-2.0 OR MIT | https://github.com/tauri-apps/plugins-workspace |
-| `tauri-specta` | 2.0.0-rc.25 | MIT | https://github.com/specta-rs/tauri-specta |
+| `tauri` | 2.13.0 | Apache-2.0 OR MIT | https://github.com/tauri-apps/tauri |
+| `tauri-plugin-better-auth` | 0.1.8 | MIT | https://crates.io/crates/tauri-plugin-better-auth |
+| `tauri-plugin-deep-link` | 2.6.3 | Apache-2.0 OR MIT | https://github.com/tauri-apps/plugins-workspace |
+| `tauri-plugin-dialog` | 2.9.0 | Apache-2.0 OR MIT | https://github.com/tauri-apps/plugins-workspace |
+| `tauri-plugin-fs` | 2.8.0 | Apache-2.0 OR MIT | https://github.com/tauri-apps/plugins-workspace |
+| `tauri-plugin-log` | 2.10.2 | Apache-2.0 OR MIT | https://github.com/tauri-apps/plugins-workspace |
+| `tauri-plugin-notification` | 2.8.1 | Apache-2.0 OR MIT | https://crates.io/crates/tauri-plugin-notification |
+| `tauri-plugin-opener` | 2.7.3 | Apache-2.0 OR MIT | https://github.com/tauri-apps/plugins-workspace |
+| `tauri-plugin-process` | 2.4.0 | Apache-2.0 OR MIT | https://github.com/tauri-apps/plugins-workspace |
+| `tauri-plugin-single-instance` | 2.5.5 | Apache-2.0 OR MIT | https://github.com/tauri-apps/plugins-workspace |
+| `tauri-plugin-updater` | 2.14.1 | Apache-2.0 OR MIT | https://github.com/tauri-apps/plugins-workspace |
+| `tauri-plugin-window-state` | 2.5.1 | Apache-2.0 OR MIT | https://github.com/tauri-apps/plugins-workspace |
+| `tauri-specta` | 2.0.0-rc.30 | MIT | https://github.com/specta-rs/tauri-specta |
 | `tempfile` | 3.27.0 | MIT OR Apache-2.0 | https://github.com/Stebalien/tempfile |
-| `thiserror` | 2.0.20 | MIT OR Apache-2.0 | https://github.com/dtolnay/thiserror |
-| `tokio` | 1.53.1 | MIT | https://github.com/tokio-rs/tokio |
-| `tokio-tungstenite` | 0.26.2 | MIT | https://github.com/snapview/tokio-tungstenite |
-| `tokio-util` | 0.7.19 | MIT | https://github.com/tokio-rs/tokio |
-| `toml` | 0.8.2 | MIT OR Apache-2.0 | https://github.com/toml-rs/toml |
-| `url` | 2.5.8 | MIT OR Apache-2.0 | https://github.com/servo/rust-url |
+| `thiserror` | 2.0.21 | MIT OR Apache-2.0 | https://github.com/dtolnay/thiserror |
+| `tokio` | 1.54.2 | MIT | https://github.com/tokio-rs/tokio |
+| `tokio-tungstenite` | 0.30.0 | MIT | https://github.com/snapview/tokio-tungstenite |
+| `tokio-util` | 0.7.20 | MIT | https://github.com/tokio-rs/tokio |
+| `toml` | 1.2.3+spec-1.1.0 | MIT OR Apache-2.0 | https://github.com/toml-rs/toml |
+| `url` | 2.5.9 | MIT OR Apache-2.0 | https://github.com/servo/rust-url |
 | `urlencoding` | 2.1.3 | MIT | https://github.com/kornelski/rust_urlencoding |
-| `uuid` | 1.24.0 | Apache-2.0 OR MIT | https://github.com/uuid-rs/uuid |
-| `walkdir` | 2.5.0 | Unlicense/MIT | https://github.com/BurntSushi/walkdir |
-| `webview2-com` | 0.38.2 | MIT | https://github.com/wravery/webview2-rs |
-| `which` | 7.0.3 | MIT | https://github.com/harryfei/which-rs |
-| `windows` | 0.61.3 | MIT OR Apache-2.0 | https://github.com/microsoft/windows-rs |
-| `winreg` | 0.55.0 | MIT | https://github.com/gentoo90/winreg-rs |
-| `zip` | 2.4.2 | MIT | https://github.com/zip-rs/zip2 |
-| `zstd` | 0.13.3 | MIT | https://github.com/gyscos/zstd-rs |
+| `uuid` | 1.29.3 | Apache-2.0 OR MIT | https://github.com/uuid-rs/uuid |
+| `walkdir` | 3.1.1 | Unlicense OR MIT | https://github.com/BurntSushi/walkdir |
+| `webkit2gtk` | 3.1.0 | MIT | https://crates.io/crates/webkit2gtk |
+| `webview2-com` | 0.39.1 | MIT | https://github.com/wravery/webview2-rs |
+| `which` | 8.0.7 | MIT | https://github.com/harryfei/which-rs |
+| `windows` | 0.62.2 | MIT OR Apache-2.0 | https://github.com/microsoft/windows-rs |
+| `windows-sys` | 0.101.0 | MIT OR Apache-2.0 | https://crates.io/crates/windows-sys |
+| `winreg` | 0.56.0 | MIT | https://github.com/gentoo90/winreg-rs |
+| `wry` | 0.58.2 | Apache-2.0 OR MIT | https://crates.io/crates/wry |
+| `zip` | 9.9.0 | MIT | https://github.com/zip-rs/zip2 |
+| `zstd` | 0.14.5 | BSD-3-Clause | https://github.com/gyscos/zstd-rs |
 
 ## 5. 需要特别说明的许可证
 
 ### 5.1 AGPL-3.0-or-later
 
-`codemirror-lang-latex` 0.6.1 以 **AGPL-3.0-or-later** 发布，用于 Markdown 编辑器的 LaTeX 语法高亮。其完整源码与许可证见上游仓库：<https://github.com/texlyre/codemirror-lang-latex>。
+`codemirror-lang-latex` 0.6.2 以 **AGPL-3.0-or-later** 发布，用于 Markdown 编辑器的 LaTeX 语法高亮。其完整源码与许可证见上游仓库：<https://github.com/texlyre/codemirror-lang-latex>。
 
 Agentero 以 MIT 许可证分发。分发该组件（无论是否修改）时均需遵守 AGPL 的源码提供义务；若修改后作为网络服务提供，还需向网络用户提供对应源码。维护者应在每次发行前复核该依赖的合规性；如后续替换为兼容许可证的实现，请同步更新本节。
 

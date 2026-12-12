@@ -497,6 +497,10 @@ pub struct TranslateSettings {
     #[serde(default)]
     pub provider_configs: HashMap<String, TranslateProviderConfig>,
     #[serde(default)]
+    pub keep_original_in_pdf_translation: bool,
+    #[serde(default)]
+    pub pdf_translation_background: Option<String>,
+    #[serde(default)]
     pub auto_translate_selection: bool,
     #[serde(default)]
     pub agent_id: String,
@@ -544,6 +548,8 @@ impl Default for TranslateSettings {
             target_lang: default_translate_target(),
             source_lang: default_translate_source(),
             provider_configs: HashMap::new(),
+            keep_original_in_pdf_translation: false,
+            pdf_translation_background: None,
             auto_translate_selection: false,
             agent_id: String::new(),
             model_id: String::new(),
@@ -1974,6 +1980,16 @@ fn normalize(s: &mut AppSettings) {
     ) {
         s.translate.dictionary.mode = default_dictionary_mode();
     }
+    s.translate.pdf_translation_background = s
+        .translate
+        .pdf_translation_background
+        .take()
+        .filter(|color| {
+            color.len() == 7
+                && color.starts_with('#')
+                && color.bytes().skip(1).all(|byte| byte.is_ascii_hexdigit())
+        })
+        .map(|color| color.to_ascii_uppercase());
     if s.translate.auto_translate_import_concurrency < 1
         || s.translate.auto_translate_import_concurrency > MAX_AUTO_TRANSLATE_IMPORT_CONCURRENCY
     {

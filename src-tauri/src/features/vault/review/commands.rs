@@ -28,7 +28,6 @@ pub(crate) fn emit_review_changed(
 
 /// Initialize or sync the vault-external baseline snapshot cache and return pending changes.
 #[tauri::command]
-#[specta::specta]
 pub async fn vault_review_init(vault_path: String) -> ApiResult<ReviewSummary> {
     run_blocking(move || {
         let op = OpTimer::start_with(
@@ -43,7 +42,6 @@ pub async fn vault_review_init(vault_path: String) -> ApiResult<ReviewSummary> {
 
 /// Scan and return all pending unreviewed changes and recently confirmed items for the vault.
 #[tauri::command]
-#[specta::specta]
 pub async fn vault_review_list(vault_path: String) -> ApiResult<ReviewSummary> {
     run_blocking(move || {
         let op = OpTimer::start_with(
@@ -58,7 +56,6 @@ pub async fn vault_review_list(vault_path: String) -> ApiResult<ReviewSummary> {
 
 /// Read the before/after diff payload for a vault-relative file (live vs baseline, or snapshot pair).
 #[tauri::command]
-#[specta::specta]
 pub async fn vault_review_get_diff(
     vault_path: String,
     rel_path: String,
@@ -83,7 +80,6 @@ pub async fn vault_review_get_diff(
 
 /// Accept (confirm) pending changes for the specified relative paths, or all pending changes.
 #[tauri::command]
-#[specta::specta]
 pub async fn vault_review_accept(
     app: AppHandle,
     vault_path: String,
@@ -112,7 +108,6 @@ pub async fn vault_review_accept(
 
 /// Advance a single file's baseline directly (used for per-hunk Accept).
 #[tauri::command]
-#[specta::specta]
 pub async fn vault_review_set_baseline(
     app: AppHandle,
     vault_path: String,
@@ -144,7 +139,6 @@ pub async fn vault_review_set_baseline(
 
 /// Update baseline on a user editor save when the file has no unreviewed external/agent diff.
 #[tauri::command]
-#[specta::specta]
 pub async fn vault_review_note_user_save(
     vault_path: String,
     abs_path: String,
@@ -170,7 +164,6 @@ pub async fn vault_review_note_user_save(
 
 /// Read a stored snapshot blob by ID (for safe frontend revert/undo).
 #[tauri::command]
-#[specta::specta]
 pub async fn vault_review_read_snapshot(
     vault_path: String,
     snapshot_id: String,

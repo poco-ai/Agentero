@@ -207,17 +207,29 @@ async fn parse_paper_body_inner(
     cache: Option<&CapsCache>,
 ) -> PaperParseResult {
     let mut out = PaperParseResult::default();
+    let target = match crate::features::paper::publication::PaperTarget::capture(paper_dir) {
+        Ok(target) => target,
+        Err(e) => {
+            out.fail(e.to_string());
+            return out;
+        }
+    };
+    let reconcile = || {
+        let _commit = target.begin(task_id)?;
+        crate::features::paper::source::reconcile_body(vault, path_rel)
+    };
     // Every entry point (including old OCR papers) resolves source before the
     // PAPER.md short circuit. Acquisition shares its lock with asset downloads.
     if crate::features::paper::source::automatic_download_allowed(vault) {
         if let Ok(Some(record)) = papers::get_by_path(vault, path_rel) {
             if let Some(id) = crate::features::paper::source::arxiv_request(&record) {
-                if let Err(error) = crate::features::paper::import::download::prepare_arxiv_source(
-                    paper_dir, &id, task_id,
-                )
-                .await
+                if let Err(error) =
+                    crate::features::paper::import::download::prepare_source_at_target(
+                        &target, &id, task_id,
+                    )
+                    .await
                 {
-                    let _ = crate::features::paper::source::reconcile_body(vault, path_rel);
+                    let _ = reconcile();
                     out.fail(format!("arXiv source preparation failed: {error}"));
                     return out;
                 }
@@ -228,7 +240,7 @@ async fn parse_paper_body_inner(
         cache.invalidate(vault, path_rel);
     }
     let caps = probe_paper_caps(paper_dir);
-    if let Err(error) = crate::features::paper::source::reconcile_body(vault, path_rel) {
+    if let Err(error) = reconcile() {
         out.fail(error.to_string());
         return out;
     }
@@ -267,7 +279,7 @@ async fn parse_paper_body_inner(
 
     // Source may have arrived while this job waited for a PDF worker slot.
     if crate::features::paper::source::read_tex(paper_dir).is_some() {
-        let _ = crate::features::paper::source::reconcile_body(vault, path_rel);
+        let _ = reconcile();
         out.body_source = Some("latex".into());
         out.messages.push("skip: local TeX became available".into());
         return out;
@@ -317,7 +329,8 @@ async fn parse_paper_body_inner(
                 Result<Option<Option<String>>, String>,
                 tokio::task::JoinError,
             > = tokio::task::spawn_blocking(move || {
-                crate::features::paper::import::check_task_not_cancelled(task_owned.as_deref())
+                let _commit = target
+                    .begin(task_owned.as_deref())
                     .map_err(|e| e.to_string())?;
                 let current_stamp = fs::metadata(&pdf_owned)
                     .ok()

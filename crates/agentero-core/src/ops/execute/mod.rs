@@ -461,12 +461,12 @@ impl WriteGuard {
             .truncate(false)
             .open(path)?;
         loop {
-            match fs2::FileExt::try_lock_exclusive(&lock) {
+            match lock.try_lock() {
                 Ok(()) => break,
-                Err(e) if e.raw_os_error() == fs2::lock_contended_error().raw_os_error() => {
+                Err(std::fs::TryLockError::WouldBlock) => {
                     tokio::time::sleep(std::time::Duration::from_millis(20)).await;
                 }
-                Err(e) => return Err(e.into()),
+                Err(std::fs::TryLockError::Error(e)) => return Err(e.into()),
             }
         }
         Ok(Self {

@@ -67,20 +67,23 @@ describe("Dockview native overlay lifecycle", () => {
 	it.each([
 		{ name: "edge", clientX: 3, clientY: 50 },
 		{ name: "group center", clientX: 400, clientY: 300 },
-	])("clears a mismatched leave target and recreates the $name overlay on re-entry", (position) => {
-		pointerPosition = position;
-		enter();
-		const first = root.querySelector(".dv-drop-target-container");
-		expect(first?.isConnected).toBe(true);
+	])(
+		"clears a mismatched leave target and recreates the $name overlay on re-entry",
+		(position) => {
+			pointerPosition = position;
+			enter();
+			const first = root.querySelector(".dv-drop-target-container");
+			expect(first?.isConnected).toBe(true);
 
-		// WebKit can report the container rather than the child that dragenter saw.
-		drag(element(".dv-dockview"), "dragleave");
-		expect(root.querySelector(".dv-drop-target-container")).toBeNull();
-		enter();
-		const second = root.querySelector(".dv-drop-target-container");
-		expect(second?.isConnected).toBe(true);
-		expect(second).not.toBe(first);
-	});
+			// WebKit can report the container rather than the child that dragenter saw.
+			drag(element(".dv-dockview"), "dragleave");
+			expect(root.querySelector(".dv-drop-target-container")).toBeNull();
+			enter();
+			const second = root.querySelector(".dv-drop-target-container");
+			expect(second?.isConnected).toBe(true);
+			expect(second).not.toBe(first);
+		},
+	);
 
 	it("preserves the overlay when moving between descendants", () => {
 		enter();

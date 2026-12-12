@@ -494,7 +494,6 @@ fn ensure_main_window(window: &tauri::WebviewWindow) -> Result<(), AppError> {
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn terminal_spawn(
     window: tauri::WebviewWindow,
     args: TerminalSpawnArgs,
@@ -509,7 +508,6 @@ pub async fn terminal_spawn(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn terminal_read(window: tauri::WebviewWindow, id: String) -> ApiResult<TerminalChunk> {
     if let Err(error) = ensure_main_window(&window) {
         return map_err(error);
@@ -521,7 +519,6 @@ pub async fn terminal_read(window: tauri::WebviewWindow, id: String) -> ApiResul
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn terminal_write(
     window: tauri::WebviewWindow,
     id: String,
@@ -537,7 +534,6 @@ pub async fn terminal_write(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn terminal_resize(
     window: tauri::WebviewWindow,
     id: String,
@@ -554,7 +550,6 @@ pub async fn terminal_resize(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn terminal_kill(window: tauri::WebviewWindow, id: String) -> ApiResult<()> {
     if let Err(error) = ensure_main_window(&window) {
         return map_err(error);

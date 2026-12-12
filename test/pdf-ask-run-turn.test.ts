@@ -15,7 +15,10 @@ const cancelAgentRun = vi.fn<(...args: unknown[]) => Promise<void>>();
 
 vi.mock("@/lib/agent", () => ({
 	runOnce: (...args: unknown[]) => runOnce(...args),
-	attachAgentRun: (...args: unknown[]) => attachAgentRun(...args),
+	attachAgentRun: async (options: { start: () => Promise<unknown> }) => {
+		await options.start();
+		return attachAgentRun(options);
+	},
 	cancelAgentRun: (...args: unknown[]) => cancelAgentRun(...args),
 }));
 

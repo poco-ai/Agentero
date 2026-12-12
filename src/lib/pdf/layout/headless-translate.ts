@@ -48,6 +48,7 @@ import type {
 	LayoutTranslateItem,
 	PdfLayoutRegion,
 } from "@/lib/pdf/layout/types";
+import { captureLayoutTarget } from "@/lib/pdf/layout/write-target";
 import { createReflowBuildCache } from "@/lib/pdf/reflow/build-cache";
 import { createReflowIrCache } from "@/lib/pdf/reflow/cache";
 import { buildReflowPdf } from "@/lib/pdf/reflow/export";
@@ -110,7 +111,7 @@ async function runLayoutTranslateExecutor(
 			force: ctx.force,
 			onItems: (key, items, layout) => publisher.publish(key, items, layout),
 		});
-		await publisher.flush();
+		if (!signal.aborted) await publisher.flush();
 		if (signal.aborted) {
 			await report({ state: "cancelled" });
 			return;
@@ -138,7 +139,7 @@ async function runLayoutTranslateExecutor(
 					: displayTranslateError(errorText(error)),
 		});
 	} finally {
-		await publisher.flush();
+		if (!signal.aborted) await publisher.flush();
 		publisher.dispose();
 	}
 }
@@ -191,6 +192,8 @@ export async function translatePaperLayoutHeadless(opts: {
 		};
 	};
 
+	const target = await captureLayoutTarget(opts.paperAbsPath, opts.jobId);
+	const writeOptions = { preserveExisting: true, target, signal };
 	let layout = await readLayoutSidecar(opts.paperAbsPath);
 	signal?.throwIfAborted();
 	if (!layout) throw new Error("Layout analysis is missing");
@@ -200,6 +203,7 @@ export async function translatePaperLayoutHeadless(opts: {
 	}
 	if (readiness.needsContentRepair) {
 		await analyzePaperLayoutHeadless({
+			target,
 			paperAbsPath: opts.paperAbsPath,
 			paperLabel: opts.paperKey ?? undefined,
 			documentId: `headless-layout-repair-${opts.jobId}`,
@@ -305,6 +309,7 @@ export async function translatePaperLayoutHeadless(opts: {
 		paperKey: opts.paperKey,
 		vaultPath: opts.vaultPath,
 		onUpdate: (next) => {
+			if (signal?.aborted) return;
 			opts.onItems?.(cacheKey, next, layoutReady);
 			// Persist completed blocks for crash recovery while viewers
 			// consume the shared in-memory progress.
@@ -312,7 +317,7 @@ export async function translatePaperLayoutHeadless(opts: {
 				opts.paperAbsPath,
 				cacheKey,
 				next,
-				{ preserveExisting: true },
+				writeOptions,
 			);
 			const done = countTranslated(next);
 			const percent = 5 + Math.floor((85 * done) / Math.max(1, total));
@@ -322,6 +327,7 @@ export async function translatePaperLayoutHeadless(opts: {
 		},
 	});
 
+	signal?.throwIfAborted();
 	const firstError = items.find(
 		(item) => item.status === "error" && item.error,
 	);
@@ -333,9 +339,13 @@ export async function translatePaperLayoutHeadless(opts: {
 	const translated = countTranslated(items);
 	const pending = total - translated;
 	opts.onItems?.(cacheKey, items, layoutReady);
-	await flushLayoutTranslateSidecar(opts.paperAbsPath, cacheKey, items, {
-		preserveExisting: true,
-	});
+	await flushLayoutTranslateSidecar(
+		opts.paperAbsPath,
+		cacheKey,
+		items,
+		writeOptions,
+	);
+	signal?.throwIfAborted();
 
 	logger.info("pdf.translate.headless", {
 		result: "written",

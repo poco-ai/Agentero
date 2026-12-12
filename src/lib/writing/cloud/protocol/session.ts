@@ -8,10 +8,16 @@ import {
 	writingCheckpoint,
 } from "./contracts.js";
 
+export class WritingSessionChanged extends Error {
+	constructor() {
+		super("Writing session changed");
+	}
+}
+
 export type WritingSessionOptions = {
 	projectId: string;
 	ticket: WritingSessionTicket;
-	refreshTicket: () => Promise<WritingSessionTicket>;
+	accessTicket: () => Promise<WritingSessionTicket>;
 	document?: Y.Doc;
 	awareness?: Awareness;
 	onClose?: (code: number) => void;
@@ -21,16 +27,18 @@ export type WritingSessionOptions = {
 };
 
 export function connectWritingSession(options: WritingSessionOptions) {
-	let ticket = options.ticket;
-	let refresh: Promise<WritingSessionTicket> | null = null;
-	async function getToken() {
-		if (ticket.expiresAt * 1000 - Date.now() < 30_000) {
-			refresh ??= options.refreshTicket().finally(() => {
-				refresh = null;
-			});
-			ticket = await refresh;
-		}
-		return ticket.token;
+	const { ticket } = options;
+	let retried = false;
+	let closed = false;
+	let expiresAt = ticket.expiresAt;
+	async function currentTicket() {
+		const next = await options.accessTicket();
+		if (
+			next.websocketUrl !== ticket.websocketUrl ||
+			next.serverUrl !== ticket.serverUrl
+		)
+			throw new Error("Writing service address changed");
+		return next;
 	}
 
 	const ownsDoc = !options.document;
@@ -40,11 +48,45 @@ export function connectWritingSession(options: WritingSessionOptions) {
 		url: ticket.websocketUrl,
 		document,
 		awareness: options.awareness,
-		onClose: ({ event }) => options.onClose?.(event.code),
-		token: getToken,
+		onClose: ({ event }) => {
+			closed = true;
+			options.onClose?.(event.code);
+		},
+		onOpen: () => {
+			closed = false;
+		},
+		onAuthenticated: () => {
+			retried = false;
+		},
+		token: async () => {
+			const next = await currentTicket();
+			expiresAt = next.expiresAt;
+			return next.token;
+		},
 		onStatus: ({ status }) => options.onStatus?.(status),
-		onAuthenticationFailed: ({ reason }) =>
-			options.onAuthenticationFailed?.(reason),
+		onAuthenticationFailed: ({ reason }) => {
+			// Hocuspocus wraps rejected token callbacks in permissionDeniedHandler.
+			// A superseded request must not log out the newly authenticated session.
+			if (
+				reason ===
+				`Failed to get token during sendToken(): ${new WritingSessionChanged()}`
+			)
+				return;
+			// Only retry a token that expired in flight. Never retry an ACL denial.
+			if (
+				!closed &&
+				!retried &&
+				expiresAt * 1000 <= Date.now() &&
+				reason === "Invalid writing session"
+			) {
+				retried = true;
+				void provider
+					.authenticate()
+					.catch(() => options.onAuthenticationFailed?.(reason));
+				return;
+			}
+			options.onAuthenticationFailed?.(reason);
+		},
 		onStateless: ({ payload }) => {
 			try {
 				const result = durableAck.safeParse(JSON.parse(payload));
@@ -59,19 +101,10 @@ export function connectWritingSession(options: WritingSessionOptions) {
 	return {
 		document,
 		provider,
-		getToken,
-		replaceTicket(next: WritingSessionTicket) {
-			if (
-				next.websocketUrl !== ticket.websocketUrl ||
-				next.serverUrl !== ticket.serverUrl
-			)
-				throw new Error("Writing service address changed");
-			ticket = next;
-		},
 		/** Compare complete state, including pure deletions, against committed history. */
 		async checkpoint(signal?: AbortSignal) {
 			const state = Y.encodeStateAsUpdate(document);
-			const token = await getToken();
+			const { token } = await currentTicket();
 			const response = await fetch(
 				`${ticket.serverUrl}/v1/projects/${options.projectId}/checkpoint`,
 				{
@@ -89,6 +122,7 @@ export function connectWritingSession(options: WritingSessionOptions) {
 			return writingCheckpoint.parse(await response.json());
 		},
 		destroy() {
+			closed = true;
 			provider.destroy();
 			if (ownsDoc) document.destroy();
 		},

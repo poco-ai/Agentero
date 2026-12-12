@@ -13,7 +13,8 @@ use crate::features::agent::env::{effective_local_agent_env, resolve_command_in_
 use agent_client_protocol::schema::ProtocolVersion;
 use agent_client_protocol::v1::schema::{
     ClientCapabilities, ClientSessionCapabilities, ElicitationCapabilities,
-    ElicitationFormCapabilities, InitializeRequest, NoticeCapabilities,
+    ElicitationFormCapabilities, InitializeRequest, NoticeCapabilities, PlanCapabilities,
+    SessionCursorsCapabilities, SubagentCapabilities,
 };
 use agent_client_protocol::{AcpAgent, AcpAgentConfig};
 use std::collections::HashMap;
@@ -51,7 +52,13 @@ pub(crate) fn client_initialize_request() -> InitializeRequest {
     InitializeRequest::new(ProtocolVersion::V1).client_capabilities(
         ClientCapabilities::new()
             .elicitation(ElicitationCapabilities::new().form(ElicitationFormCapabilities::new()))
-            .session(ClientSessionCapabilities::new().notices(NoticeCapabilities::new()))
+            .plan(PlanCapabilities::new())
+            .subagents(SubagentCapabilities::new())
+            .session(
+                ClientSessionCapabilities::new()
+                    .notices(NoticeCapabilities::new())
+                    .cursors(SessionCursorsCapabilities::new()),
+            )
             .terminal(true),
     )
 }

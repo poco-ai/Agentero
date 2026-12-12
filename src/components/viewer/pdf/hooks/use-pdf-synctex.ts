@@ -1,5 +1,3 @@
-import type { useDocumentManagerCapability } from "@embedpdf/plugin-document-manager/react";
-import { useScrollCapability } from "@embedpdf/plugin-scroll/react";
 import { type RefObject, useCallback, useEffect, useRef } from "react";
 import { EMBED_PAGE_ATTR, pageElByIndex } from "@/components/viewer/pdf/coords";
 import i18n from "@/i18n";
@@ -28,13 +26,15 @@ export function usePdfSyncTex(options: {
 	isActive: boolean;
 	hostRef: RefObject<HTMLDivElement | null>;
 	navigate(region: PdfNavigationRegion): void;
-	docCapRef: RefObject<
-		ReturnType<typeof useDocumentManagerCapability>["provides"]
-	>;
+	getPage(
+		index: number,
+	): { size: { width: number; height: number }; rotation: number } | null;
+	currentPageIndex(): number | null;
+	onLayoutReady(ready: () => void): () => void;
 }): void {
 	const latest = useRef(options);
 	latest.current = options;
-	const { provides: scrollCapability } = useScrollCapability();
+	const { onLayoutReady } = options;
 	const { docId, pdfPath, rootPath, hostRef, scope } = options;
 	const navigation = useRef(0);
 	const lastPoint = useRef<{
@@ -71,17 +71,16 @@ export function usePdfSyncTex(options: {
 
 	const pagePoint = useCallback(
 		(index: number, element: HTMLElement, client: { x: number; y: number }) => {
-			const state = latest.current.docCapRef.current?.getDocumentState(docId);
-			const page = state?.document?.pages[index];
+			const page = latest.current.getPage(index);
 			if (!page) return null;
 			return syncTexClickPoint(
 				client,
 				element.getBoundingClientRect(),
 				page.size,
-				(page.rotation + (state?.rotation ?? 0)) % 4,
+				page.rotation,
 			);
 		},
-		[docId],
+		[],
 	);
 
 	/** Reuse the clicked PDF point; before the first click, use the viewport. */
@@ -90,10 +89,8 @@ export function usePdfSyncTex(options: {
 		if (selected?.docId === docId)
 			return syncBackward(selected.index, selected);
 		const host = hostRef.current;
-		if (!host || !scrollCapability) return false;
-		const metrics = scrollCapability.forDocument(docId)?.getMetrics();
-		if (!metrics) return false;
-		const index = Math.max(0, (metrics.currentPage || 1) - 1);
+		const index = latest.current.currentPageIndex();
+		if (!host || index === null || index < 0) return false;
 		const element = pageElByIndex(host, index);
 		if (!element) return false;
 		const box = element.getBoundingClientRect();
@@ -108,23 +105,21 @@ export function usePdfSyncTex(options: {
 			y: (top + bottom) / 2,
 		});
 		return point ? syncBackward(index, point) : false;
-	}, [docId, hostRef, scrollCapability, syncBackward, pagePoint]);
+	}, [docId, hostRef, syncBackward, pagePoint]);
 
 	useEffect(() => {
-		if (!pdfPath || !rootPath || !scrollCapability) return;
+		if (!pdfPath || !rootPath) return;
 		let unregister: (() => void) | undefined;
-		const off = scrollCapability.onLayoutReady((event) => {
-			if (event.documentId !== docId || unregister) return;
+		const off = onLayoutReady(() => {
+			if (unregister) return;
 			unregister = registerTexPdfViewer(pdfPath, {
 				tabId: latest.current.tabId,
 				documentId: docId,
 				scope: latest.current.scope,
 				isActive: () => latest.current.isActive,
 				navigate: (location) => {
-					const { navigate, docCapRef } = latest.current;
-					const size =
-						docCapRef.current?.getDocument(docId)?.pages[location.page - 1]
-							?.size;
+					const { navigate, getPage } = latest.current;
+					const size = getPage(location.page - 1)?.size;
 					if (!size) return;
 					navigate({
 						id: `synctex:${location.page}:${location.x}:${location.y}`,
@@ -140,7 +135,7 @@ export function usePdfSyncTex(options: {
 			off();
 			unregister?.();
 		};
-	}, [docId, pdfPath, rootPath, scrollCapability, scope, syncFromView]);
+	}, [docId, pdfPath, rootPath, onLayoutReady, scope, syncFromView]);
 
 	useEffect(() => {
 		const host = hostRef.current;

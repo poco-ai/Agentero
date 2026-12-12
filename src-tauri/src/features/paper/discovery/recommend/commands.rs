@@ -30,7 +30,6 @@ pub struct RecommendArxivArgs {
 /// Reuses the stored same-day run unless `force` is set, so the vault-open
 /// prewarm and repeated page opens stay free.
 #[tauri::command]
-#[specta::specta]
 pub async fn recommend_arxiv(
     app: AppHandle,
     args: RecommendArxivArgs,
@@ -52,7 +51,6 @@ pub struct RecommendArxivLastArgs {
 
 /// Stored recommendation run, if any — lets the page render before refreshing.
 #[tauri::command]
-#[specta::specta]
 pub async fn recommend_arxiv_last(
     args: RecommendArxivLastArgs,
 ) -> ApiResult<Option<RecommendResult>> {
@@ -88,7 +86,6 @@ pub struct ProbeEmbeddingArgs {
 /// committed yet. Returns `ERR_NO_EMBEDDING` when nothing is configured so
 /// the UI can route the user to the settings page.
 #[tauri::command]
-#[specta::specta]
 pub async fn probe_embedding(
     app: AppHandle,
     args: ProbeEmbeddingArgs,

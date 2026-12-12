@@ -40,81 +40,93 @@ describe("selection content", () => {
 		{ kind: "text" as const, label: "reference_content" },
 		{ kind: "header" as const, text: "References" },
 		{ kind: "header" as const, text: "Table 1: Results" },
-	])("skips an intervening $kind block but preserves deliberate selections of it", (insertion) => {
-		const page: PdfPageGeometry = {
-			runs: [100, 400, 600].map((y, row) => ({
-				charStart: row * 3,
-				rect: { x: 10, y, width: 30, height: 10 },
-				glyphs: Array.from({ length: 3 }, (_, i) => ({
-					x: 10 + i * 10,
-					y,
-					width: 10,
-					height: 10,
-					flags: 0,
+	])(
+		"skips an intervening $kind block but preserves deliberate selections of it",
+		(insertion) => {
+			const page: PdfPageGeometry = {
+				runs: [100, 400, 600].map((y, row) => ({
+					charStart: row * 3,
+					rect: { x: 10, y, width: 30, height: 10 },
+					glyphs: Array.from({ length: 3 }, (_, i) => ({
+						x: 10 + i * 10,
+						y,
+						width: 10,
+						height: 10,
+						flags: 0,
+					})),
 				})),
-			})),
-		};
-		const regions = [0, 1].map((pageIndex) => ({
-			pageIndex,
-			...insertion,
-			rect: { x: 10, y: 400, w: 30, h: 10 },
-		}));
-		const cross = { start: { page: 0, index: 1 }, end: { page: 1, index: 7 } };
-		const excluded = selectionInsertionExclusions(
-			{ 0: page, 1: page },
-			cross,
-			regions,
-		);
-		expect(selectionTextSlices(page, 1, 8, excluded.get(0) ?? [])).toEqual([
-			{ start: 1, count: 2 },
-			{ start: 6, count: 3 },
-		]);
-		expect(buildTightSelectionRects(page, cross, 1, excluded.get(1))).toEqual([
-			{ origin: { x: 10, y: 100 }, size: { width: 30, height: 10 } },
-			{ origin: { x: 10, y: 600 }, size: { width: 20, height: 10 } },
-		]);
-		const startedInside = selectionInsertionExclusions(
-			{ 0: page, 1: page },
-			{ ...cross, start: { page: 0, index: 4 } },
-			regions,
-		);
-		// A press inside a formula keeps that formula only. Other insertions
-		// still come back in full when the drag starts on them.
-		if (insertion.kind === "formula" || insertion.kind === "formula_number")
-			expect(startedInside.size).toBe(1);
-		else expect(startedInside.size).toBe(0);
-		const captionEnd = { start: cross.start, end: { page: 1, index: 4 } };
-		expect(
-			selectionInsertionExclusions({ 0: page, 1: page }, captionEnd, regions, 0)
-				.size,
-		).toBe(2);
-		// Upward drags use the actual origin, not the sorted range's start.
-		const upward = selectionInsertionExclusions(
-			{ 0: page, 1: page },
-			captionEnd,
-			regions,
-			1,
-		);
-		if (insertion.kind === "formula" || insertion.kind === "formula_number")
-			expect(upward.size).toBe(1);
-		else expect(upward.size).toBe(0);
-		expect(
-			selectionInsertionExclusions(
+			};
+			const regions = [0, 1].map((pageIndex) => ({
+				pageIndex,
+				...insertion,
+				rect: { x: 10, y: 400, w: 30, h: 10 },
+			}));
+			const cross = {
+				start: { page: 0, index: 1 },
+				end: { page: 1, index: 7 },
+			};
+			const excluded = selectionInsertionExclusions(
 				{ 0: page, 1: page },
-				{ start: { page: 0, index: 4 }, end: cross.end },
+				cross,
+				regions,
+			);
+			expect(selectionTextSlices(page, 1, 8, excluded.get(0) ?? [])).toEqual([
+				{ start: 1, count: 2 },
+				{ start: 6, count: 3 },
+			]);
+			expect(buildTightSelectionRects(page, cross, 1, excluded.get(1))).toEqual(
+				[
+					{ origin: { x: 10, y: 100 }, size: { width: 30, height: 10 } },
+					{ origin: { x: 10, y: 600 }, size: { width: 20, height: 10 } },
+				],
+			);
+			const startedInside = selectionInsertionExclusions(
+				{ 0: page, 1: page },
+				{ ...cross, start: { page: 0, index: 4 } },
+				regions,
+			);
+			// A press inside a formula keeps that formula only. Other insertions
+			// still come back in full when the drag starts on them.
+			if (insertion.kind === "formula" || insertion.kind === "formula_number")
+				expect(startedInside.size).toBe(1);
+			else expect(startedInside.size).toBe(0);
+			const captionEnd = { start: cross.start, end: { page: 1, index: 4 } };
+			expect(
+				selectionInsertionExclusions(
+					{ 0: page, 1: page },
+					captionEnd,
+					regions,
+					0,
+				).size,
+			).toBe(2);
+			// Upward drags use the actual origin, not the sorted range's start.
+			const upward = selectionInsertionExclusions(
+				{ 0: page, 1: page },
+				captionEnd,
 				regions,
 				1,
-			).size,
-		).toBe(2);
-		const samePage = selectionInsertionExclusions(
-			{ 0: page },
-			{ start: { page: 0, index: 1 }, end: { page: 0, index: 7 } },
-			regions,
-		);
-		if (insertion.kind === "formula" || insertion.kind === "formula_number")
-			expect(samePage.get(0)).toHaveLength(1);
-		else expect(samePage.size).toBe(0);
-	});
+			);
+			if (insertion.kind === "formula" || insertion.kind === "formula_number")
+				expect(upward.size).toBe(1);
+			else expect(upward.size).toBe(0);
+			expect(
+				selectionInsertionExclusions(
+					{ 0: page, 1: page },
+					{ start: { page: 0, index: 4 }, end: cross.end },
+					regions,
+					1,
+				).size,
+			).toBe(2);
+			const samePage = selectionInsertionExclusions(
+				{ 0: page },
+				{ start: { page: 0, index: 1 }, end: { page: 0, index: 7 } },
+				regions,
+			);
+			if (insertion.kind === "formula" || insertion.kind === "formula_number")
+				expect(samePage.get(0)).toHaveLength(1);
+			else expect(samePage.size).toBe(0);
+		},
+	);
 	it("keeps prose references, section headings and inline formulas in the body flow", () => {
 		for (const region of [
 			{ kind: "text" as const, text: "Figure 1 shows the results." },
@@ -705,23 +717,19 @@ describe("selection content", () => {
 			footer.rect,
 		]);
 	});
-	it.each([
-		"S3",
-		"iv",
-		"Page 3 of 10",
-		"3/10",
-		"第3页 共10页",
-		"— 3 —",
-	])("excludes the margin page number %s while preserving the same text in the body", (content) => {
-		const footer = line(content, 760);
-		footer.rect.origin.x = 500;
-		footer.rect.size.width = 90;
-		const body = line(content, 420);
-		const candidates = selectionMarginCandidates([footer, body], size);
-		expect(selectionPageMargins(new Map([[0, candidates]])).get(0)).toEqual([
-			footer.rect,
-		]);
-	});
+	it.each(["S3", "iv", "Page 3 of 10", "3/10", "第3页 共10页", "— 3 —"])(
+		"excludes the margin page number %s while preserving the same text in the body",
+		(content) => {
+			const footer = line(content, 760);
+			footer.rect.origin.x = 500;
+			footer.rect.size.width = 90;
+			const body = line(content, 420);
+			const candidates = selectionMarginCandidates([footer, body], size);
+			expect(selectionPageMargins(new Map([[0, candidates]])).get(0)).toEqual([
+				footer.rect,
+			]);
+		},
+	);
 	it("filters repeated nonnumeric footers without removing unique body-like lines in the bottom margin", () => {
 		const repeated = line("Journal of Research © 2026", 760);
 		const unique = line("This sentence continues the body", 720);
@@ -933,25 +941,25 @@ describe("drag endpoints in a line of horizontal PDF text", () => {
 		{ fontSize: 8, tightHeight: 8 },
 		{ fontSize: undefined, tightHeight: 8 },
 		{ fontSize: undefined, tightHeight: undefined },
-	])("keeps both drag directions on the original baseline with padded boxes (font $fontSize, ink $tightHeight)", ({
-		fontSize,
-		tightHeight,
-	}) => {
-		const runs = [0, 10].map((y, charStart) => {
-			const x = charStart * 4;
-			const rect = { x, y, width: 8, height: 30 };
-			return {
-				charStart,
-				rect,
-				fontSize,
-				glyphs: [{ ...rect, flags: 0, tightY: y + 12, tightHeight }],
-			};
-		});
-		const page = { runs };
-		// Same x lies inside both loose boxes, but the visible ink is on different lines.
-		expect(resolvePdfDragEndpoint(page, 0, 7, false)).toBe(0);
-		expect(resolvePdfDragEndpoint(page, 1, 5, true)).toBe(1);
-	});
+	])(
+		"keeps both drag directions on the original baseline with padded boxes (font $fontSize, ink $tightHeight)",
+		({ fontSize, tightHeight }) => {
+			const runs = [0, 10].map((y, charStart) => {
+				const x = charStart * 4;
+				const rect = { x, y, width: 8, height: 30 };
+				return {
+					charStart,
+					rect,
+					fontSize,
+					glyphs: [{ ...rect, flags: 0, tightY: y + 12, tightHeight }],
+				};
+			});
+			const page = { runs };
+			// Same x lies inside both loose boxes, but the visible ink is on different lines.
+			expect(resolvePdfDragEndpoint(page, 0, 7, false)).toBe(0);
+			expect(resolvePdfDragEndpoint(page, 1, 5, true)).toBe(1);
+		},
+	);
 	it("keeps the endpoint on the hit line and respects descending reading order", () => {
 		const geometry = (glyphs: (typeof geo.runs)[number]["glyphs"]) => ({
 			runs: [
