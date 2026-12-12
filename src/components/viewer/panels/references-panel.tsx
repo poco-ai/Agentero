@@ -219,6 +219,56 @@ export function ReferencesPanel({
 		</PanelEmptyState>
 	) : (
 		<>
+			{compact ? (
+				// Compact rail (the PDF left panel — the only mount today):
+				// a slim action row carries the controls the full header owns.
+				<div className="flex items-center justify-between gap-1 border-b px-2 py-1">
+					<span className="truncate text-caption text-muted-foreground">
+						{t("references.title")}
+					</span>
+					<span className="flex shrink-0 items-center gap-0.5">
+						<TooltipProvider delayDuration={250}>
+							<Tooltip>
+								<TooltipTrigger asChild>
+									<QuietIconButton
+										aria-label={t("references.check")}
+										disabled={checkRunning}
+										onClick={() => void runCheck()}
+									>
+										<ShieldCheck
+											className={cn(
+												"size-3.5",
+												checkRunning && "animate-pulse",
+											)}
+										/>
+									</QuietIconButton>
+								</TooltipTrigger>
+								<TooltipContent side="bottom">
+									{t("references.checkTooltip")}
+								</TooltipContent>
+							</Tooltip>
+						</TooltipProvider>
+						<TooltipProvider delayDuration={250}>
+							<Tooltip>
+								<TooltipTrigger asChild>
+									<QuietIconButton
+										aria-label={t("references.reparse")}
+										disabled={parsing}
+										onClick={() => void runParse(true)}
+									>
+										<RefreshCw
+											className={cn("size-3.5", parsing && "animate-spin")}
+										/>
+									</QuietIconButton>
+								</TooltipTrigger>
+								<TooltipContent side="bottom">
+									{t("references.reparse")}
+								</TooltipContent>
+							</Tooltip>
+						</TooltipProvider>
+					</span>
+				</div>
+			) : null}
 			{compact ? null : (
 				<div className="border-b px-2 py-1.5">
 					<Input
@@ -477,9 +527,9 @@ function ReferenceCardBody({
 					{metaParts.join(" · ")}
 				</p>
 			) : null}
-			{entry && entry.issues.length > 0 ? (
+			{entry && (entry.issues?.length ?? 0) > 0 ? (
 				<ul className="mt-1 space-y-0.5">
-					{entry.issues.slice(0, 2).map((issue) => (
+					{(entry.issues ?? []).slice(0, 2).map((issue) => (
 						<li
 							key={`${issue.field}-${issue.message}`}
 							className={cn(
@@ -492,9 +542,9 @@ function ReferenceCardBody({
 							{issue.message}
 						</li>
 					))}
-					{entry.issues.length > 2 ? (
+					{(entry.issues?.length ?? 0) > 2 ? (
 						<li className="text-[11px] leading-4 text-muted-foreground">
-							+{entry.issues.length - 2}
+							+{(entry.issues?.length ?? 0) - 2}
 						</li>
 					) : null}
 				</ul>
