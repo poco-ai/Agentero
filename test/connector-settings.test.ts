@@ -43,6 +43,7 @@ const failed: ConnectorStatus = {
 	lastErrorCode: "portInUse",
 	vaultPath: null,
 	parentDir: "papers",
+	activeAttachments: [],
 };
 const listening: ConnectorStatus = {
 	...failed,

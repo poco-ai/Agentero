@@ -3,9 +3,11 @@
 use super::import::{
     import_connector_item_remote_with_cookies, import_connector_item_with_cookies,
     import_standalone_attachment, save_attachment_from_resolver, session_has_attachment_resolvers,
-    spawn_layout_after_connector_pdf, write_snapshot_html, write_snapshot_html_remote,
+    write_snapshot_html, write_snapshot_html_remote,
 };
-use super::state::{ConnectorController, ConnectorItemSaved, ProgressAttachment, ProgressItem};
+use super::state::{
+    ConnectorAttachmentStatus, ConnectorController, ProgressAttachment, ProgressItem,
+};
 use crate::core::error::AppError;
 use crate::integration::remote::parse_remote_handle;
 use axum::body::{Body, Bytes};
@@ -267,17 +269,6 @@ async fn save_items(
         return json_response(StatusCode::BAD_REQUEST, json!({ "error": "NO_ITEMS" }));
     }
 
-    let (vault_handle, _) = match state.ctrl.vault_handle_and_parent() {
-        Ok(v) => v,
-        Err(e) => {
-            state.ctrl.emit_error(&e.to_string(), Some(&session_id));
-            return json_response(
-                StatusCode::SERVICE_UNAVAILABLE,
-                json!({ "error": e.to_string() }),
-            );
-        }
-    };
-
     // Pre-register session skeleton so SESSION_EXISTS works for concurrent saves.
     let mut progress_items: Vec<ProgressItem> = Vec::new();
     for (idx, item) in body.items.iter().enumerate() {
@@ -323,25 +314,25 @@ async fn save_items(
         });
     }
 
-    if let Err(e) = state
-        .ctrl
-        .create_session(&session_id, progress_items.clone())
-    {
-        if e.to_string().contains("SESSION_EXISTS") {
-            return json_response(StatusCode::CONFLICT, json!({ "error": "SESSION_EXISTS" }));
+    let target = match state.ctrl.create_session(&session_id, progress_items) {
+        Ok(target) => target,
+        Err(e) => {
+            if e.to_string().contains("SESSION_EXISTS") {
+                return json_response(StatusCode::CONFLICT, json!({ "error": "SESSION_EXISTS" }));
+            }
+            state.ctrl.emit_error(&e.to_string(), Some(&session_id));
+            return json_response(
+                StatusCode::SERVICE_UNAVAILABLE,
+                json!({ "error": e.to_string() }),
+            );
         }
-        return json_response(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            json!({ "error": e.to_string() }),
-        );
-    }
-
-    // Session inherits controller parent_dir (last picker choice / default papers).
-    let parent_dir = state.ctrl.session_parent_dir(&session_id);
+    };
+    let vault_handle = &target.handle;
+    let parent_dir = &target.parent_dir;
 
     let mut out_items: Vec<Value> = Vec::new();
     for item in &body.items {
-        let import_result = if let Some(sid) = parse_remote_handle(&vault_handle) {
+        let import_result = if let Some(sid) = parse_remote_handle(vault_handle) {
             let reg = match state.ctrl.remote_registry() {
                 Some(r) => r,
                 None => {
@@ -357,7 +348,7 @@ async fn save_items(
                         state.ctrl.clone(),
                         &session_id,
                         session,
-                        &parent_dir,
+                        parent_dir,
                         item,
                         page_uri,
                         body.detailed_cookies.as_deref(),
@@ -375,8 +366,8 @@ async fn save_items(
             import_connector_item_with_cookies(
                 state.ctrl.clone(),
                 &session_id,
-                std::path::Path::new(&vault_handle),
-                &parent_dir,
+                std::path::Path::new(vault_handle),
+                parent_dir,
                 item,
                 page_uri,
                 body.detailed_cookies.as_deref(),
@@ -387,13 +378,7 @@ async fn save_items(
         match import_result {
             Ok(r) => {
                 let item_key = connector_item_key(&r.connector_item_id);
-                let saved = ConnectorItemSaved {
-                    path: r.path.clone(),
-                    id: r.id.clone(),
-                    title: r.title.clone(),
-                    deduped: r.deduped,
-                    session_id: session_id.clone(),
-                };
+                let saved = r.saved_event(&target, &session_id);
                 if let Err(error) =
                     state
                         .ctrl
@@ -528,16 +513,7 @@ async fn save_snapshot(
         "accessDate": crate::core::time::now_rfc3339_millis(),
         "attachments": []
     });
-    let (handle, _) = match state.ctrl.vault_handle_and_parent() {
-        Ok(v) => v,
-        Err(e) => {
-            return json_response(
-                StatusCode::SERVICE_UNAVAILABLE,
-                json!({ "error": e.to_string() }),
-            )
-        }
-    };
-    if let Err(e) = state.ctrl.create_session(
+    let target = match state.ctrl.create_session(
         &session_id,
         vec![ProgressItem {
             id: item["id"].clone(),
@@ -546,10 +522,19 @@ async fn save_snapshot(
             attachments: Vec::new(),
         }],
     ) {
-        return json_response(StatusCode::CONFLICT, json!({ "error": e.to_string() }));
-    }
-    let parent = state.ctrl.session_parent_dir(&session_id);
-    let result = if let Some(sid) = parse_remote_handle(&handle) {
+        Ok(target) => target,
+        Err(e) => {
+            let status = if e.to_string().contains("SESSION_EXISTS") {
+                StatusCode::CONFLICT
+            } else {
+                StatusCode::SERVICE_UNAVAILABLE
+            };
+            return json_response(status, json!({ "error": e.to_string() }));
+        }
+    };
+    let handle = &target.handle;
+    let parent = &target.parent_dir;
+    let result = if let Some(sid) = parse_remote_handle(handle) {
         let Some(reg) = state.ctrl.remote_registry() else {
             return json_response(
                 StatusCode::SERVICE_UNAVAILABLE,
@@ -562,7 +547,7 @@ async fn save_snapshot(
                     state.ctrl.clone(),
                     &session_id,
                     session,
-                    &parent,
+                    parent,
                     &item,
                     Some(url),
                     body.detailed_cookies.as_deref(),
@@ -575,8 +560,8 @@ async fn save_snapshot(
         import_connector_item_with_cookies(
             state.ctrl.clone(),
             &session_id,
-            std::path::Path::new(&handle),
-            &parent,
+            std::path::Path::new(handle),
+            parent,
             &item,
             Some(url),
             body.detailed_cookies.as_deref(),
@@ -594,7 +579,7 @@ async fn save_snapshot(
         }
     };
     if let Some(html) = body.html.as_deref().filter(|s| !s.is_empty()) {
-        let write_result = if let Some(sid) = parse_remote_handle(&handle) {
+        let write_result = if let Some(sid) = parse_remote_handle(handle) {
             match state.ctrl.remote_registry() {
                 Some(reg) => match reg.get(sid).await {
                     Ok(session) => write_snapshot_html_remote(session, &result.path, html).await,
@@ -603,20 +588,14 @@ async fn save_snapshot(
                 None => Err(AppError::message("remote registry unavailable")),
             }
         } else {
-            write_snapshot_html(std::path::Path::new(&handle), &result.path, html).await
+            write_snapshot_html(std::path::Path::new(handle), &result.path, html).await
         };
         if let Err(e) = write_result {
             state.ctrl.emit_error(&e.to_string(), Some(&session_id));
         }
     }
     state.ctrl.mark_session_done(&session_id);
-    let saved = ConnectorItemSaved {
-        path: result.path.clone(),
-        id: result.id.clone(),
-        title: result.title.clone(),
-        deduped: result.deduped,
-        session_id: session_id.clone(),
-    };
+    let saved = result.saved_event(&target, &session_id);
     if let Err(error) = state.ctrl.record_session_import(
         &session_id,
         &connector_item_key(&item["id"]),
@@ -657,15 +636,12 @@ async fn save_single_file(
             json!({ "error": "SNAPSHOT_NOT_PROVIDED" }),
         );
     };
-    let (handle, _) = match state.ctrl.vault_handle_and_parent() {
-        Ok(v) => v,
-        Err(e) => {
-            return json_response(
-                StatusCode::SERVICE_UNAVAILABLE,
-                json!({ "error": e.to_string() }),
-            )
-        }
+    let target = match state.ctrl.session_target(&session_id) {
+        Ok(target) => target,
+        Err(e) => return json_response(StatusCode::BAD_REQUEST, json!({ "error": e.to_string() })),
     };
+    let _guard = target.io_gate.lock().await;
+    let handle = &target.handle;
     let Some(path) = state
         .ctrl
         .session_item_paper(&session_id, body.url.as_deref())
@@ -675,7 +651,7 @@ async fn save_single_file(
             json!({ "error": "SESSION_NOT_FOUND" }),
         );
     };
-    let result = if let Some(sid) = parse_remote_handle(&handle) {
+    let result = if let Some(sid) = parse_remote_handle(handle) {
         let Some(reg) = state.ctrl.remote_registry() else {
             return json_response(
                 StatusCode::SERVICE_UNAVAILABLE,
@@ -687,7 +663,7 @@ async fn save_single_file(
             Err(e) => Err(AppError::message(e.to_string())),
         }
     } else {
-        write_snapshot_html(std::path::Path::new(&handle), &path, html).await
+        write_snapshot_html(std::path::Path::new(handle), &path, html).await
     };
     match result {
         Ok(snapshot_path) => {
@@ -811,6 +787,81 @@ async fn update_session(
     }
 }
 
+/// Both browser uploads and resolver downloads own their IO in the Host.
+/// Dropping the HTTP connection must not leave a writer or HUD row stranded.
+async fn save_pdf(
+    ctrl: &Arc<ConnectorController>,
+    session_id: &str,
+    item_id: Option<&str>,
+    upload: Option<Bytes>,
+) -> Result<String, AppError> {
+    let ctrl = Arc::clone(ctrl);
+    let session_id = session_id.to_owned();
+    let item_id = item_id.map(str::to_owned);
+    tokio::spawn(async move {
+        let session_id = session_id.as_str();
+        let item_id = item_id.as_deref();
+        let _target = ctrl.session_target(session_id)?;
+        let (start, finish) = if upload.is_some() {
+            ctrl.begin_browser_attachment(session_id, item_id).await?;
+            ("Saving browser PDF", "Browser PDF saved")
+        } else {
+            ctrl.begin_fallback_attachment(session_id, item_id.unwrap_or_default())
+                .await?;
+            (
+                "Downloading PDF from DOI/arXiv fallback",
+                "Fallback PDF saved",
+            )
+        };
+        let progress = ctrl.attachment_progress(session_id, item_id, start);
+        if let Some(event) = &progress {
+            ctrl.emit_progress(event.clone());
+        }
+        let browser = upload.is_some();
+        let write = match upload {
+            Some(body) => ctrl.write_attachment_pdf(session_id, item_id, &body).await,
+            None => {
+                save_attachment_from_resolver(ctrl.clone(), session_id, item_id.unwrap_or_default())
+                    .await
+            }
+        };
+        let finalized = ctrl
+            .complete_attachment(session_id, item_id, write.is_ok(), true)
+            .await;
+        let path = ctrl.session_item_paper(session_id, item_id);
+        let result = match (write, finalized) {
+            (Ok(value), Ok(())) => Ok(if browser {
+                path.clone().unwrap_or(value)
+            } else {
+                value
+            }),
+            (Err(e), Ok(())) | (Ok(_), Err(e)) => Err(e),
+            (Err(write), Err(finalize)) => {
+                Err(AppError::message(format!("{write}; finalizer: {finalize}")))
+            }
+        };
+        if let Some(mut event) = progress {
+            if let Some(path) = path {
+                event.path = path;
+            }
+            match &result {
+                Ok(_) => {
+                    event.status = ConnectorAttachmentStatus::Completed;
+                    event.detail = Some(finish.to_owned());
+                }
+                Err(e) => {
+                    event.status = ConnectorAttachmentStatus::Failed;
+                    event.error = Some(e.to_string());
+                }
+            }
+            ctrl.emit_progress(event);
+        }
+        result
+    })
+    .await
+    .map_err(|e| AppError::message(e.to_string()))?
+}
+
 /// Browser-uploaded attachment (login-wall PDFs the Connector fetched with the
 /// page's cookies). Body = raw bytes; `X-Metadata` header carries
 /// `{ sessionID, parentItemID, title, url }`.
@@ -856,66 +907,13 @@ async fn save_attachment(
         })
         .filter(|s| !s.is_empty());
 
-    if let Err(error) = state
-        .ctrl
-        .begin_browser_attachment(&session_id, parent_item_id.as_deref())
-        .await
-    {
-        return json_response(
-            StatusCode::BAD_REQUEST,
-            json!({ "error": error.to_string() }),
-        );
-    }
-    state.ctrl.emit_attachment_progress(
+    let result = save_pdf(
+        &state.ctrl,
         &session_id,
         parent_item_id.as_deref(),
-        "running",
-        "Saving browser PDF",
-        None,
-    );
-    let write_result = state
-        .ctrl
-        .write_attachment_pdf(&session_id, parent_item_id.as_deref(), &body)
-        .await;
-    match &write_result {
-        Ok(_) => state.ctrl.emit_attachment_progress(
-            &session_id,
-            parent_item_id.as_deref(),
-            "completed",
-            "Browser PDF saved",
-            None,
-        ),
-        Err(error) => state.ctrl.emit_attachment_progress(
-            &session_id,
-            parent_item_id.as_deref(),
-            "failed",
-            "Browser PDF save failed",
-            Some(error.to_string()),
-        ),
-    }
-    let finalize_result = state
-        .ctrl
-        .complete_attachment(
-            &session_id,
-            parent_item_id.as_deref(),
-            write_result.is_ok(),
-            true,
-        )
-        .await;
-    let result = match (write_result, finalize_result) {
-        (Ok(path), Ok(())) => Ok(state
-            .ctrl
-            .session_item_paper(&session_id, parent_item_id.as_deref())
-            .unwrap_or(path)),
-        (Err(error), Ok(())) | (Ok(_), Err(error)) => Err(error),
-        (Err(write_error), Err(finalize_error)) => Err(AppError::message(format!(
-            "{write_error}; finalizer: {finalize_error}"
-        ))),
-    };
-    if result.is_ok() {
-        spawn_layout_after_connector_pdf(&state.ctrl, &session_id, parent_item_id.as_deref());
-    }
-
+        Some(body),
+    )
+    .await;
     match result {
         Ok(path) => json_response(StatusCode::CREATED, json!({ "path": path })),
         Err(e) => {
@@ -1053,53 +1051,36 @@ async fn has_attachment_resolvers(
             json!({ "error": "ITEM_ID_NOT_PROVIDED" }),
         );
     };
-    match session_has_attachment_resolvers(state.ctrl.as_ref(), &session_id, &item_id).await {
-        Ok(has) => {
-            if !has {
-                state.ctrl.emit_attachment_progress(
-                    &session_id,
-                    Some(&item_id),
-                    "failed",
-                    "Browser PDF failed and no fallback resolver is available",
-                    Some("Failed to save an attachment".into()),
-                );
-                if let Err(error) = state
-                    .ctrl
-                    .complete_attachment(&session_id, Some(&item_id), false, false)
-                    .await
-                {
-                    state.ctrl.emit_error(&error.to_string(), Some(&session_id));
-                }
-            }
-            json_response(StatusCode::OK, json!(has))
-        }
-        Err(e) => {
-            let msg = e.to_string();
-            if msg.contains("SESSION_NOT_FOUND") {
-                json_response(
+    let error =
+        match session_has_attachment_resolvers(state.ctrl.as_ref(), &session_id, &item_id).await {
+            Ok(true) => return json_response(StatusCode::OK, json!(true)),
+            Ok(false) => "Browser PDF failed and no fallback resolver is available".to_owned(),
+            Err(e) if e.to_string().contains("SESSION_NOT_FOUND") => {
+                return json_response(
                     StatusCode::BAD_REQUEST,
                     json!({ "error": "SESSION_NOT_FOUND" }),
-                )
-            } else {
-                // Soft-fail: tell the extension there are no resolvers.
-                state.ctrl.emit_attachment_progress(
-                    &session_id,
-                    Some(&item_id),
-                    "failed",
-                    "Fallback resolver check failed",
-                    Some(msg),
                 );
-                if let Err(error) = state
-                    .ctrl
-                    .complete_attachment(&session_id, Some(&item_id), false, false)
-                    .await
-                {
-                    state.ctrl.emit_error(&error.to_string(), Some(&session_id));
-                }
-                json_response(StatusCode::OK, json!(false))
             }
-        }
+            Err(e) => e.to_string(),
+        };
+
+    // The extension treats a resolver lookup failure as "no resolvers".
+    let progress = state
+        .ctrl
+        .attachment_progress(&session_id, Some(&item_id), &error);
+    let result = state
+        .ctrl
+        .complete_attachment(&session_id, Some(&item_id), false, false)
+        .await;
+    if let Err(e) = &result {
+        state.ctrl.emit_error(&e.to_string(), Some(&session_id));
     }
+    if let Some(mut progress) = progress {
+        progress.status = ConnectorAttachmentStatus::Failed;
+        progress.error = Some(result.err().map(|e| e.to_string()).unwrap_or(error));
+        state.ctrl.emit_progress(progress);
+    }
+    json_response(StatusCode::OK, json!(false))
 }
 
 async fn save_attachment_from_resolver_handler(
@@ -1128,56 +1109,7 @@ async fn save_attachment_from_resolver_handler(
             json!({ "error": "ITEM_ID_NOT_PROVIDED" }),
         );
     };
-    if let Err(error) = state
-        .ctrl
-        .begin_fallback_attachment(&session_id, &item_id)
-        .await
-    {
-        return json_response(
-            StatusCode::BAD_REQUEST,
-            json!({ "error": error.to_string() }),
-        );
-    }
-    state.ctrl.emit_attachment_progress(
-        &session_id,
-        Some(&item_id),
-        "running",
-        "Downloading PDF from DOI/arXiv fallback",
-        None,
-    );
-    let save_result =
-        save_attachment_from_resolver(state.ctrl.clone(), &session_id, &item_id).await;
-    match &save_result {
-        Ok(_) => state.ctrl.emit_attachment_progress(
-            &session_id,
-            Some(&item_id),
-            "completed",
-            "Fallback PDF saved",
-            None,
-        ),
-        Err(error) => state.ctrl.emit_attachment_progress(
-            &session_id,
-            Some(&item_id),
-            "failed",
-            "Fallback PDF save failed",
-            Some(error.to_string()),
-        ),
-    }
-    let finalize_result = state
-        .ctrl
-        .complete_attachment(&session_id, Some(&item_id), save_result.is_ok(), true)
-        .await;
-    let result = match (save_result, finalize_result) {
-        (Ok(title), Ok(())) => Ok(title),
-        (Err(error), Ok(())) | (Ok(_), Err(error)) => Err(error),
-        (Err(save_error), Err(finalize_error)) => Err(AppError::message(format!(
-            "{save_error}; finalizer: {finalize_error}"
-        ))),
-    };
-    if result.is_ok() {
-        spawn_layout_after_connector_pdf(&state.ctrl, &session_id, Some(item_id.as_str()));
-    }
-
+    let result = save_pdf(&state.ctrl, &session_id, Some(&item_id), None).await;
     match result {
         Ok(title) => text_response(StatusCode::CREATED, "text/plain", &title),
         Err(e) => {

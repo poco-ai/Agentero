@@ -3684,18 +3684,23 @@ export type ConfirmedReviewChange_Serialize = {
 	confirmedAtMs: number,
 };
 
+export type ConnectorAttachmentStatus = "running" | "completed" | "failed";
+
 export type ConnectorErrorCode = "portInUse" | "bindFailed" | "serverStopped" | "invalidPort";
 
 /**
- *  Mirror of the inline `json!({ "message", "sessionId" })` in
+ *  Mirror of the inline `json!({ "message", "sessionId", "vaultPath" })` in
  *  `integration::connector::state::emit_error`.
  */
 export type ConnectorErrorEvent = {
+	vaultPath: string | null,
 	message: string,
 	sessionId: string | null,
 };
 
 export type ConnectorItemSaved = {
+	vaultPath: string,
+	windowLabel: string,
 	path: string,
 	id: string,
 	title: string,
@@ -3706,11 +3711,13 @@ export type ConnectorItemSaved = {
 export type ConnectorItemSavedEvent = ConnectorItemSaved;
 
 export type ConnectorProgress = {
+	vaultPath: string,
+	windowLabel: string,
 	key: string,
 	sessionId: string,
 	path: string,
 	title: string,
-	status: string,
+	status: ConnectorAttachmentStatus,
 	progress: number | null,
 	detail: string | null,
 	error: string | null,
@@ -3733,6 +3740,7 @@ export type ConnectorSetPortArgs = {
 
 export type ConnectorSetVaultArgs = {
 	vaultPath: string | null,
+	parentDir: string | null,
 };
 
 export type ConnectorStatus = {
@@ -3744,6 +3752,7 @@ export type ConnectorStatus = {
 	lastErrorCode: ConnectorErrorCode | null,
 	vaultPath: string | null,
 	parentDir: string,
+	activeAttachments: ConnectorProgress[],
 };
 
 export type ConnectorStatusEvent = ConnectorStatus;

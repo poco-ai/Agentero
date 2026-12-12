@@ -53,15 +53,17 @@ pub async fn connector_set_enabled(
 #[serde(rename_all = "camelCase")]
 pub struct ConnectorSetVaultArgs {
     pub vault_path: Option<String>,
+    pub parent_dir: Option<String>,
 }
 
 #[tauri::command]
 #[specta::specta]
 pub fn connector_set_vault(
+    window: tauri::WebviewWindow,
     ctrl: State<'_, Arc<ConnectorController>>,
     args: ConnectorSetVaultArgs,
 ) -> ApiResult<()> {
-    ctrl.set_vault(args.vault_path);
+    ctrl.set_target(args.vault_path, args.parent_dir, window.label());
     ApiResult::ok(())
 }
 

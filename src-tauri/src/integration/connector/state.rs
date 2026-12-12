@@ -2,6 +2,7 @@
 
 use super::server;
 use crate::core::error::AppError;
+use agentero_core::features::paper::with_paper_target;
 use serde::Serialize;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -39,11 +40,14 @@ pub struct ConnectorStatus {
     pub last_error_code: Option<ConnectorErrorCode>,
     pub vault_path: Option<String>,
     pub parent_dir: String,
+    pub active_attachments: Vec<ConnectorProgress>,
 }
 
 #[derive(specta::Type, Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ConnectorItemSaved {
+    pub vault_path: String,
+    pub window_label: String,
     pub path: String,
     pub id: String,
     pub title: String,
@@ -54,14 +58,24 @@ pub struct ConnectorItemSaved {
 #[derive(specta::Type, Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ConnectorProgress {
+    pub vault_path: String,
+    pub window_label: String,
     pub key: String,
     pub session_id: String,
     pub path: String,
     pub title: String,
-    pub status: String,
+    pub status: ConnectorAttachmentStatus,
     pub progress: Option<i32>,
     pub detail: Option<String>,
     pub error: Option<String>,
+}
+
+#[derive(specta::Type, Debug, Clone, Copy, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum ConnectorAttachmentStatus {
+    Running,
+    Completed,
+    Failed,
 }
 
 #[derive(Debug, Clone)]
@@ -95,19 +109,32 @@ impl AttachmentPhase {
     }
 }
 
+/// Fixed at the same time as the initial metadata import. Keep the original
+/// spelling for window routing, but use the resolved root for all local IO.
+#[derive(Clone, Debug)]
+pub struct SessionTarget {
+    pub handle: String,
+    pub vault_path: String,
+    pub window_label: String,
+    pub parent_dir: String,
+    /// Held by all operations using this session, including during finalization.
+    pub io_gate: Arc<AsyncMutex<()>>,
+}
+
 #[derive(Debug)]
 pub struct SaveSession {
+    pub target: SessionTarget,
     pub created: std::time::Instant,
     pub items: Vec<ProgressItem>,
     pub done: bool,
-    /// Immutable initial Vault-relative parent copied from the current Library scope.
-    pub parent_dir: String,
     /// Latest collection-picker target waiting to be applied after attachment IO.
     pub desired_parent: Option<String>,
     /// Paper folders created in this session (vault-relative), for updateSession moves.
     pub paper_paths: Vec<String>,
     /// Connector item id (stringified) → paper folder path; resolves `saveAttachment` `parentItemID`.
     pub item_map: HashMap<String, String>,
+    /// Stable across a collection move; a new folder at the old path has a different identity.
+    local_identities: HashMap<String, String>,
     /// Per-item primary attachment acquisition state. Deduped items are excluded.
     pub attachment_phase: HashMap<String, AttachmentPhase>,
     /// Attachment handlers currently writing into session-owned paper folders.
@@ -118,8 +145,19 @@ pub struct SaveSession {
     /// the connector finalizer must not queue one for the placeholder path.
     pub pending_recognition: std::collections::HashSet<String>,
     pub initial_finalized: bool,
-    /// Serializes finalization and collection moves without blocking browser downloads.
-    pub io_gate: Arc<AsyncMutex<()>>,
+}
+
+impl SaveSession {
+    fn paper_for(&self, item_id: Option<&str>) -> Option<&str> {
+        if let Some(path) = item_id.and_then(|id| self.item_map.get(id)) {
+            return Some(path);
+        }
+        // Legacy callers may omit a parent or supply a snapshot URL. Only an
+        // unambiguous session permits fallback.
+        let mut paths = self.item_map.values();
+        let path = paths.next()?;
+        paths.all(|other| other == path).then_some(path.as_str())
+    }
 }
 
 struct Inner {
@@ -136,6 +174,8 @@ struct Inner {
     /// Cancels both the listener and pending retries when the server should stop.
     shutdown_tx: Option<oneshot::Sender<()>>,
     sessions: HashMap<String, SaveSession>,
+    window_label: String,
+    active_attachments: HashMap<String, ConnectorProgress>,
     app: Option<AppHandle>,
 }
 
@@ -170,6 +210,8 @@ impl ConnectorController {
                 parent_dir: "papers".into(),
                 shutdown_tx: None,
                 sessions: HashMap::new(),
+                window_label: "main".into(),
+                active_attachments: HashMap::new(),
                 app: None,
             }),
             lifecycle: AsyncMutex::new(()),
@@ -205,13 +247,29 @@ impl ConnectorController {
 
     /// Update the Vault handle used by `saveItems` (None when no vault open).
     /// Accepts local absolute paths and `remote:<sessionId>` handles.
+    #[cfg(test)]
     pub fn set_vault(&self, vault_path: Option<String>) {
+        self.set_target(vault_path, None, "main");
+    }
+
+    pub fn set_target(
+        &self,
+        vault_path: Option<String>,
+        parent_dir: Option<String>,
+        window_label: &str,
+    ) {
         if let Ok(mut g) = self.inner.lock() {
             let raw = vault_path
                 .as_deref()
                 .map(str::trim)
                 .filter(|s| !s.is_empty())
                 .map(|s| s.to_string());
+            if let Some(parent) = parent_dir {
+                g.parent_dir = parent;
+            } else if g.vault_handle != raw {
+                g.parent_dir = "papers".into();
+            }
+            g.window_label = window_label.to_owned();
             g.vault_handle = raw.clone();
             // Clear stale remote-only error / previous bind errors when rebinding.
             if g.last_error.as_deref().is_some_and(|e| {
@@ -227,6 +285,19 @@ impl ConnectorController {
                 "set_vault handle={}",
                 raw.as_deref().unwrap_or("(none)")
             );
+        }
+        self.emit_status();
+    }
+
+    /// A slow remote disconnect must not unbind a newer workspace.
+    pub fn clear_target_if_bound(&self, handle: &str) {
+        {
+            let mut g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+            if g.vault_handle.as_deref() != Some(handle) {
+                return;
+            }
+            g.vault_handle = None;
+            g.parent_dir = "papers".into();
         }
         self.emit_status();
     }
@@ -263,7 +334,7 @@ impl ConnectorController {
         self.status()
     }
 
-    /// Vault handle string (local path or `remote:…`) + parent dir.
+    #[cfg(test)]
     pub fn vault_handle_and_parent(&self) -> Result<(String, String), AppError> {
         let g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         let handle = g.vault_handle.clone().ok_or_else(|| {
@@ -274,6 +345,7 @@ impl ConnectorController {
         Ok((handle, g.parent_dir.clone()))
     }
 
+    #[cfg(test)]
     pub fn is_remote_vault(&self) -> bool {
         self.inner
             .lock()
@@ -320,6 +392,7 @@ impl ConnectorController {
             last_error_code: g.last_error_code,
             vault_path: g.vault_handle.clone(),
             parent_dir: g.parent_dir.clone(),
+            active_attachments: g.active_attachments.values().cloned().collect(),
         }
     }
 
@@ -455,41 +528,56 @@ impl ConnectorController {
         &self,
         session_id: &str,
         items: Vec<ProgressItem>,
-    ) -> Result<(), AppError> {
+    ) -> Result<SessionTarget, AppError> {
         let mut g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         self.gc_sessions_locked(&mut g);
         if g.sessions.contains_key(session_id) {
             return Err(AppError::message("SESSION_EXISTS"));
         }
-        let parent_dir = g.parent_dir.clone();
+        let vault_path = g.vault_handle.clone().ok_or_else(|| {
+            AppError::message("No vault open — open a local or remote vault in Agentero first")
+        })?;
+        let handle = if crate::integration::remote::parse_remote_handle(&vault_path).is_some() {
+            vault_path.clone()
+        } else {
+            crate::core::fs::canonicalize_best_effort(Path::new(&vault_path))
+                .to_string_lossy()
+                .into_owned()
+        };
+        let target = SessionTarget {
+            handle,
+            vault_path,
+            window_label: g.window_label.clone(),
+            parent_dir: g.parent_dir.clone(),
+            io_gate: Arc::new(AsyncMutex::new(())),
+        };
         g.sessions.insert(
             session_id.to_string(),
             SaveSession {
                 created: std::time::Instant::now(),
                 items,
                 done: false,
-                parent_dir: parent_dir.clone(),
-                desired_parent: Some(parent_dir),
+                target: target.clone(),
+                desired_parent: Some(target.parent_dir.clone()),
                 paper_paths: Vec::new(),
                 item_map: HashMap::new(),
+                local_identities: HashMap::new(),
                 attachment_phase: HashMap::new(),
                 active_writers: 0,
                 pending_saved: Vec::new(),
                 pending_recognition: std::collections::HashSet::new(),
                 initial_finalized: false,
-                io_gate: Arc::new(AsyncMutex::new(())),
             },
         );
-        Ok(())
+        Ok(target)
     }
 
-    /// Parent dir for a live session (falls back to global default).
-    pub fn session_parent_dir(&self, session_id: &str) -> String {
+    pub fn session_target(&self, session_id: &str) -> Result<SessionTarget, AppError> {
         let g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         g.sessions
             .get(session_id)
-            .map(|s| s.parent_dir.clone())
-            .unwrap_or_else(|| g.parent_dir.clone())
+            .map(|s| s.target.clone())
+            .ok_or_else(|| AppError::message("SESSION_NOT_FOUND"))
     }
 
     /// Record one imported item. New papers remain pending until their primary
@@ -501,12 +589,30 @@ impl ConnectorController {
         mut payload: ConnectorItemSaved,
         waits_for_attachment: bool,
     ) -> Result<(), AppError> {
+        payload.path = payload.path.replace('\\', "/");
+        // Capture outside the controller lock: a concurrent publisher may hold the guard.
+        let target = self.session_target(session_id)?;
+        let local_identity =
+            if crate::integration::remote::parse_remote_handle(&target.handle).is_none() {
+                Some(with_paper_target(
+                    &Path::new(&target.handle).join(&payload.path),
+                    None,
+                    Ok,
+                )?)
+            } else {
+                None
+            };
         let mut g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         let session = g
             .sessions
             .get_mut(session_id)
             .ok_or_else(|| AppError::message("SESSION_NOT_FOUND"))?;
-        payload.path = payload.path.replace('\\', "/");
+        if let Some(identity) = local_identity {
+            session
+                .local_identities
+                .entry(payload.path.clone())
+                .or_insert(identity);
+        }
         let item_key = if connector_item_id.is_empty() {
             payload.id.clone()
         } else {
@@ -585,9 +691,7 @@ impl ConnectorController {
     pub fn session_item_paper(&self, session_id: &str, item_id: Option<&str>) -> Option<String> {
         let g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         let session = g.sessions.get(session_id)?;
-        item_id
-            .and_then(|id| session.item_map.get(id).cloned())
-            .or_else(|| session.paper_paths.last().cloned())
+        session.paper_for(item_id).map(str::to_owned)
     }
 
     /// Exact Connector item id → paper path (no last-paper fallback).
@@ -609,30 +713,25 @@ impl ConnectorController {
         let g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         g.sessions
             .get(session_id)
-            .map(|session| Arc::clone(&session.io_gate))
+            .map(|session| Arc::clone(&session.target.io_gate))
             .ok_or_else(|| AppError::message("SESSION_NOT_FOUND"))
     }
 
     fn attachment_key(session: &SaveSession, item_id: Option<&str>) -> Option<String> {
-        if let Some(item_id) = item_id.filter(|id| !id.is_empty()) {
-            if session.attachment_phase.contains_key(item_id) {
-                return Some(item_id.to_string());
-            }
-            if let Some(path) = session.item_map.get(item_id) {
-                if let Some(key) = session.attachment_phase.keys().find(|key| {
-                    session
-                        .item_map
-                        .get(*key)
-                        .is_some_and(|candidate| candidate == path)
-                }) {
-                    return Some(key.clone());
-                }
-            }
+        if let Some(id) = item_id.filter(|id| session.attachment_phase.contains_key(*id)) {
+            return Some(id.to_owned());
         }
-        if session.attachment_phase.len() == 1 {
-            return session.attachment_phase.keys().next().cloned();
-        }
-        None
+        // A deduped item has a path but no attachment phase. An alias may
+        // settle only a phase belonging to the very same paper.
+        let path = session.paper_for(item_id)?;
+        let mut matches = session.attachment_phase.keys().filter(|key| {
+            session
+                .item_map
+                .get(*key)
+                .is_some_and(|candidate| candidate == path)
+        });
+        let key = matches.next()?;
+        matches.next().is_none().then(|| key.clone())
     }
 
     fn set_attachment_writing(
@@ -646,6 +745,9 @@ impl ConnectorController {
             .sessions
             .get_mut(session_id)
             .ok_or_else(|| AppError::message("SESSION_NOT_FOUND"))?;
+        if session.paper_for(item_id).is_none() {
+            return Err(AppError::message("no unambiguous paper for attachment"));
+        }
         session.active_writers += 1;
         if let Some(key) = Self::attachment_key(session, item_id) {
             session.attachment_phase.insert(key, phase);
@@ -673,59 +775,62 @@ impl ConnectorController {
         self.set_attachment_writing(session_id, Some(item_id), AttachmentPhase::WritingFallback)
     }
 
-    pub fn emit_attachment_progress(
+    /// One id per actual writer, independent of a collection rename, other
+    /// overlapping writers or retries for the same Connector item.
+    pub fn attachment_progress(
         &self,
         session_id: &str,
         item_id: Option<&str>,
-        status: &str,
         detail: &str,
-        error: Option<String>,
-    ) {
-        let context = {
-            let g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
-            g.sessions.get(session_id).and_then(|session| {
-                let key = Self::attachment_key(session, item_id)?;
-                let path = session.item_map.get(&key)?.clone();
-                let title = session
-                    .pending_saved
-                    .iter()
-                    .find(|saved| saved.path == path)
-                    .map(|saved| saved.title.clone())
-                    .unwrap_or_else(|| key.clone());
-                Some((path, title))
-            })
-        };
-        let Some((path, title)) = context else {
-            return;
-        };
-        self.emit_progress(ConnectorProgress {
-            key: format!("{session_id}:{path}"),
+    ) -> Option<ConnectorProgress> {
+        let g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        let session = g.sessions.get(session_id)?;
+        let path = session.paper_for(item_id)?.to_owned();
+        let title = session
+            .pending_saved
+            .iter()
+            .find(|saved| saved.path == path)
+            .map(|saved| saved.title.clone())
+            .unwrap_or_else(|| path.rsplit('/').next().unwrap_or("paper").to_owned());
+        Some(ConnectorProgress {
+            key: uuid::Uuid::new_v4().to_string(),
+            vault_path: session.target.vault_path.clone(),
+            window_label: session.target.window_label.clone(),
             session_id: session_id.to_string(),
             path,
             title,
-            status: status.to_string(),
+            status: ConnectorAttachmentStatus::Running,
             progress: None,
             detail: Some(detail.to_string()),
-            error,
-        });
+            error: None,
+        })
     }
 
-    /// Resolve paper rel for a `saveAttachment` upload (session map / last paper).
-    fn resolve_attachment_rel(
+    pub(super) fn local_identity(&self, session_id: &str, path: &str) -> Result<String, AppError> {
+        let g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        g.sessions
+            .get(session_id)
+            .and_then(|s| s.local_identities.get(path))
+            .cloned()
+            .ok_or_else(|| AppError::message("missing original paper identity"))
+    }
+
+    /// Resolve the Vault and relative path together for a browser upload.
+    fn resolve_attachment(
         &self,
         session_id: &str,
         parent_item_id: Option<&str>,
-    ) -> Result<String, AppError> {
+    ) -> Result<(String, String), AppError> {
         let g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         let session = g
             .sessions
             .get(session_id)
             .ok_or_else(|| AppError::message("SESSION_NOT_FOUND"))?;
-        parent_item_id
-            .and_then(|pid| session.item_map.get(pid))
-            .cloned()
-            .or_else(|| session.paper_paths.last().cloned())
-            .ok_or_else(|| AppError::message("no paper folder for attachment"))
+        let path = session
+            .paper_for(parent_item_id)
+            .ok_or_else(|| AppError::message("no paper folder for attachment"))?
+            .to_owned();
+        Ok((session.target.handle.clone(), path))
     }
 
     /// Write a browser-uploaded attachment as the paper's `{id}.pdf` (login-wall PDFs).
@@ -739,13 +844,9 @@ impl ConnectorController {
         if bytes.len() < 4 || &bytes[..4] != b"%PDF" {
             return Err(AppError::message("uploaded attachment is not a PDF"));
         }
-        let rel = self.resolve_attachment_rel(session_id, parent_item_id)?;
-        let handle = {
-            let g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
-            g.vault_handle
-                .clone()
-                .ok_or_else(|| AppError::message("No vault open"))?
-        };
+        let gate = self.session_io_gate(session_id)?;
+        let _guard = gate.lock().await;
+        let (handle, rel) = self.resolve_attachment(session_id, parent_item_id)?;
 
         if let Some(sid) = crate::integration::remote::parse_remote_handle(&handle) {
             let reg = self
@@ -755,13 +856,14 @@ impl ConnectorController {
             return super::import::write_attachment_pdf_remote(session, &rel, bytes).await;
         }
 
-        let vault = PathBuf::from(&handle);
-        let paper_dir = vault.join(&rel);
-        if !paper_dir.is_dir() {
-            return Err(AppError::message("paper folder missing"));
-        }
-        let id = rel.rsplit('/').next().unwrap_or("paper").to_string();
-        std::fs::write(paper_dir.join(format!("{id}.pdf")), bytes)?;
+        let identity = self.local_identity(session_id, &rel)?;
+        let id = rel.rsplit('/').next().unwrap_or("paper");
+        crate::features::paper::import::download::publish_attachment_pdf(
+            &Path::new(&handle).join(&rel),
+            id,
+            bytes,
+            Some(&identity),
+        )?;
         Ok(rel)
     }
 
@@ -795,6 +897,9 @@ impl ConnectorController {
         }
         if let Ok(mut g) = self.inner.lock() {
             if let Some(session) = g.sessions.get_mut(session_id) {
+                if let Some(identity) = session.local_identities.remove(from) {
+                    session.local_identities.insert(to.to_owned(), identity);
+                }
                 for path in &mut session.paper_paths {
                     *path = Self::rebase_path(path, from, to);
                 }
@@ -869,15 +974,23 @@ impl ConnectorController {
             let Some(parent) = session.desired_parent.clone() else {
                 return Ok(());
             };
-            let handle = g
-                .vault_handle
-                .clone()
-                .ok_or_else(|| AppError::message("No vault open"))?;
-            (handle, parent, session.paper_paths.clone())
+            (
+                session.target.handle.clone(),
+                parent,
+                session.paper_paths.clone(),
+            )
         };
 
         let moved = !paths.is_empty();
         for from in paths {
+            if crate::integration::remote::parse_remote_handle(&vault_handle).is_none() {
+                let identity = self.local_identity(session_id, &from)?;
+                with_paper_target(
+                    &Path::new(&vault_handle).join(&from),
+                    Some(&identity),
+                    |_| Ok(()),
+                )?;
+            }
             let new_rel = match self
                 .move_paper_to_parent(&vault_handle, &from, &desired_parent)
                 .await
@@ -930,7 +1043,7 @@ impl ConnectorController {
     ) -> Result<(), AppError> {
         let gate = self.session_io_gate(session_id)?;
         let _guard = gate.lock().await;
-        {
+        let enqueue_single = {
             let mut g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
             let session = g
                 .sessions
@@ -952,8 +1065,19 @@ impl ConnectorController {
                     },
                 );
             }
+            // The session finalizer owns layout for its new papers. A
+            // deduped paper or a later upload has no such pending handoff.
+            success
+                && (session.initial_finalized
+                    || session
+                        .paper_for(item_id)
+                        .is_some_and(|path| !session.paper_paths.iter().any(|paper| paper == path)))
+        };
+        self.apply_ready_session_target(session_id).await?;
+        if enqueue_single {
+            super::import::spawn_layout_after_connector_pdf(self, session_id, item_id);
         }
-        self.apply_ready_session_target(session_id).await
+        Ok(())
     }
 
     pub async fn finalize_session_if_ready(&self, session_id: &str) -> Result<(), AppError> {
@@ -973,20 +1097,8 @@ impl ConnectorController {
             AppError::message(format!("unknown or invalid save target: {target}"))
         })?;
 
-        let gate = {
-            let mut g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
-            g.parent_dir = parent.clone();
-            if g.vault_handle.is_none() {
-                return Err(AppError::message("No vault open"));
-            }
-            let session = g
-                .sessions
-                .get(session_id)
-                .ok_or_else(|| AppError::message("SESSION_NOT_FOUND"))?;
-            Arc::clone(&session.io_gate)
-        };
-
-        let _guard = gate.lock().await;
+        let target = self.session_target(session_id)?;
+        let _guard = target.io_gate.lock().await;
         {
             let mut g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
             let session = g
@@ -994,6 +1106,13 @@ impl ConnectorController {
                 .get_mut(session_id)
                 .ok_or_else(|| AppError::message("SESSION_NOT_FOUND"))?;
             session.desired_parent = Some(parent.clone());
+            // A late collection change for another vault must not reconfigure
+            // the next save in the currently active workspace.
+            if g.vault_handle.as_ref() == Some(&target.vault_path)
+                && g.window_label == target.window_label
+            {
+                g.parent_dir = parent.clone();
+            }
         }
         self.apply_ready_session_target(session_id).await?;
         Ok(parent)
@@ -1005,18 +1124,16 @@ impl ConnectorController {
         session_id: &str,
         tags: &[String],
     ) -> Result<(), AppError> {
-        let (handle, paths) = {
+        let target = self.session_target(session_id)?;
+        let _guard = target.io_gate.lock().await;
+        let handle = target.handle;
+        let paths = {
             let g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
-            let session = g
-                .sessions
+            g.sessions
                 .get(session_id)
-                .ok_or_else(|| AppError::message("SESSION_NOT_FOUND"))?;
-            (
-                g.vault_handle
-                    .clone()
-                    .ok_or_else(|| AppError::message("No vault open"))?,
-                session.paper_paths.clone(),
-            )
+                .ok_or_else(|| AppError::message("SESSION_NOT_FOUND"))?
+                .paper_paths
+                .clone()
         };
         let paper_tags: Vec<crate::features::paper::catalog::papers::PaperTag> =
             tags.iter().cloned().map(Into::into).collect();
@@ -1193,18 +1310,24 @@ impl ConnectorController {
         } else {
             std::time::Duration::from_secs(600)
         };
-        g.sessions.retain(|_, s| s.created.elapsed() < ttl);
+        g.sessions.retain(|_, s| {
+            s.active_writers != 0
+                || Arc::strong_count(&s.target.io_gate) > 1
+                || s.created.elapsed() < ttl
+        });
     }
 
     pub fn emit_item_saved(&self, payload: ConnectorItemSaved) {
         // Only after the attachment writers and collection move have settled.
         // The common body preparation resolves arXiv TeX before considering OCR.
-        if let Ok((vault, _)) = self.vault_handle_and_parent() {
+        if let Ok(target) = self.session_target(&payload.session_id) {
+            let vault = target.handle;
             if let Some(session_id) = crate::integration::remote::parse_remote_handle(&vault) {
                 if let Some(registry) = self.remote_registry() {
                     let session_id = session_id.to_string();
                     let path = payload.path.clone();
                     let app = self.app_handle();
+                    let vault_path = payload.vault_path.clone();
                     tauri::async_runtime::spawn(async move {
                         let result = async {
                             let session = registry.get(&session_id).await?;
@@ -1217,7 +1340,12 @@ impl ConnectorController {
                         if let Err(error) = result {
                             log::warn!(target: "agentero::connector", "remote source preparation failed for {path}: {error}");
                             if let Some(app) = app {
-                                emit_connector_error(&app, &error.to_string(), None);
+                                emit_connector_error(
+                                    &app,
+                                    &error.to_string(),
+                                    None,
+                                    Some(&vault_path),
+                                );
                             }
                         }
                     });
@@ -1241,17 +1369,28 @@ impl ConnectorController {
     }
 
     pub fn emit_progress(&self, payload: ConnectorProgress) {
-        if let Ok(g) = self.inner.lock() {
-            if let Some(app) = &g.app {
-                let _ = app.emit("connector:progress", &payload);
+        let app = {
+            let mut g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+            if payload.status == ConnectorAttachmentStatus::Running {
+                g.active_attachments
+                    .insert(payload.key.clone(), payload.clone());
+            } else {
+                g.active_attachments.remove(&payload.key);
             }
+            g.app.clone()
+        };
+        if let Some(app) = app {
+            let _ = app.emit("connector:progress", &payload);
         }
     }
 
     pub fn emit_error(&self, message: &str, session_id: Option<&str>) {
         if let Ok(g) = self.inner.lock() {
             if let Some(app) = &g.app {
-                emit_connector_error(app, message, session_id);
+                let vault = session_id
+                    .and_then(|id| g.sessions.get(id))
+                    .map(|s| s.target.vault_path.as_str());
+                emit_connector_error(app, message, session_id, vault);
             }
         }
     }
@@ -1273,12 +1412,18 @@ impl ConnectorController {
     }
 }
 
-fn emit_connector_error(app: &AppHandle, message: &str, session_id: Option<&str>) {
+fn emit_connector_error(
+    app: &AppHandle,
+    message: &str,
+    session_id: Option<&str>,
+    vault_path: Option<&str>,
+) {
     let _ = app.emit(
         "connector:error",
         serde_json::json!({
             "message": message,
             "sessionId": session_id,
+            "vaultPath": vault_path,
         }),
     );
 }
@@ -1471,8 +1616,20 @@ mod tests {
         std::net::TcpListener::bind(("127.0.0.1", status.port)).expect("stop wins the bind race");
     }
 
+    fn local_session(paths: &[&str]) -> (tempfile::TempDir, ConnectorController) {
+        let root = tempfile::tempdir().unwrap();
+        for path in paths {
+            std::fs::create_dir_all(root.path().join(path)).unwrap();
+        }
+        let ctrl = ConnectorController::new();
+        ctrl.set_vault(Some(root.path().to_string_lossy().into_owned()));
+        (root, ctrl)
+    }
+
     fn saved(session_id: &str, path: &str) -> ConnectorItemSaved {
         ConnectorItemSaved {
+            vault_path: "/vault".into(),
+            window_label: "main".into(),
             path: path.to_string(),
             id: path.rsplit('/').next().unwrap_or("paper").to_string(),
             title: "Paper".into(),
@@ -1522,25 +1679,21 @@ mod tests {
     #[test]
     fn session_keeps_initial_parent_and_tracks_desired_parent_separately() {
         let ctrl = ConnectorController::new();
+        ctrl.set_vault(Some("/vault".into()));
         ctrl.set_parent_dir("papers/inbox".into());
         ctrl.create_session("s1", Vec::new()).expect("session");
         ctrl.set_parent_dir("papers/later".into());
 
         let g = ctrl.inner.lock().expect("state");
         let session = g.sessions.get("s1").expect("saved session");
-        assert_eq!(session.parent_dir, "papers/inbox");
+        assert_eq!(session.target.parent_dir, "papers/inbox");
         assert_eq!(session.desired_parent.as_deref(), Some("papers/inbox"));
         assert_eq!(g.parent_dir, "papers/later");
     }
 
     #[tokio::test]
     async fn target_change_while_browser_download_is_pending_only_updates_desired_parent() {
-        let vault = std::env::temp_dir().join(format!(
-            "agentero-connector-pending-{}",
-            uuid::Uuid::new_v4()
-        ));
-        let ctrl = ConnectorController::new();
-        ctrl.set_vault(Some(vault.to_string_lossy().to_string()));
+        let (_root, ctrl) = local_session(&["papers/inbox/paper-1"]);
         ctrl.set_parent_dir("papers/inbox".into());
         ctrl.create_session("s2", Vec::new()).expect("session");
         ctrl.record_session_import("s2", "item-1", saved("s2", "papers/inbox/paper-1"), true)
@@ -1555,7 +1708,7 @@ mod tests {
 
         let g = ctrl.inner.lock().expect("state");
         let session = g.sessions.get("s2").expect("saved session");
-        assert_eq!(session.parent_dir, "papers/inbox");
+        assert_eq!(session.target.parent_dir, "papers/inbox");
         assert_eq!(session.desired_parent.as_deref(), Some("papers/latest"));
         assert_eq!(session.paper_paths, ["papers/inbox/paper-1"]);
         assert_eq!(
@@ -1567,7 +1720,7 @@ mod tests {
 
     #[test]
     fn deduped_import_is_mapped_but_never_owned_by_the_session() {
-        let ctrl = ConnectorController::new();
+        let (_root, ctrl) = local_session(&["papers/existing", "papers/new"]);
         ctrl.create_session("s-dedupe", Vec::new())
             .expect("session");
         let mut payload = saved("s-dedupe", "papers/existing");
@@ -1585,16 +1738,21 @@ mod tests {
         assert!(session.paper_paths.is_empty());
         assert!(session.attachment_phase.is_empty());
         assert!(session.pending_saved.is_empty());
+        drop(g);
+        ctrl.record_session_import("s-dedupe", "item-2", saved("s-dedupe", "papers/new"), true)
+            .expect("record new item");
+        let g = ctrl.inner.lock().expect("state");
+        let session = g.sessions.get("s-dedupe").unwrap();
+        assert_eq!(session.paper_for(None), None);
+        assert_eq!(
+            ConnectorController::attachment_key(session, Some("item-1")),
+            None
+        );
     }
 
     #[tokio::test]
     async fn failed_attachment_still_finalizes_shell_when_target_is_unchanged() {
-        let vault = std::env::temp_dir().join(format!(
-            "agentero-connector-failed-{}",
-            uuid::Uuid::new_v4()
-        ));
-        let ctrl = ConnectorController::new();
-        ctrl.set_vault(Some(vault.to_string_lossy().to_string()));
+        let (_root, ctrl) = local_session(&["papers/paper-1"]);
         ctrl.create_session("s3", Vec::new()).expect("session");
         ctrl.record_session_import("s3", "item-1", saved("s3", "papers/paper-1"), true)
             .expect("record import");
@@ -1622,12 +1780,7 @@ mod tests {
 
     #[tokio::test]
     async fn overlapping_attachment_writers_finalize_only_after_the_last_writer() {
-        let ctrl = ConnectorController::new();
-        let vault = std::env::temp_dir().join(format!(
-            "agentero-connector-writers-{}",
-            uuid::Uuid::new_v4()
-        ));
-        ctrl.set_vault(Some(vault.to_string_lossy().to_string()));
+        let (_root, ctrl) = local_session(&["papers/paper-1"]);
         ctrl.create_session("s-writers", Vec::new())
             .expect("session");
         ctrl.record_session_import(
@@ -1667,7 +1820,8 @@ mod tests {
 
     #[tokio::test]
     async fn late_attachment_begin_waits_for_the_session_move_gate() {
-        let ctrl = Arc::new(ConnectorController::new());
+        let (_root, ctrl) = local_session(&["papers/paper-1"]);
+        let ctrl = Arc::new(ctrl);
         ctrl.create_session("s-late", Vec::new()).expect("session");
         ctrl.record_session_import("s-late", "item-1", saved("s-late", "papers/paper-1"), true)
             .expect("record import");
@@ -1696,15 +1850,35 @@ mod tests {
         );
     }
 
-    #[test]
-    fn rebasing_updates_every_session_path_owner() {
-        let ctrl = ConnectorController::new();
+    #[tokio::test]
+    async fn rebasing_updates_every_session_path_owner() {
+        let (root, ctrl) = local_session(&["papers/inbox/paper-1"]);
         ctrl.create_session("s4", Vec::new()).expect("session");
         ctrl.record_session_import("s4", "item-1", saved("s4", "papers/inbox/paper-1"), true)
             .expect("record import");
         ctrl.record_session_item_paper("s4", "alias", "papers/inbox/paper-1");
 
+        let moved = root.path().join("papers/final/paper-1");
+        std::fs::create_dir_all(moved.parent().unwrap()).unwrap();
+        std::fs::rename(root.path().join("papers/inbox/paper-1"), &moved).unwrap();
         ctrl.rebase_session_path("s4", "papers/inbox/paper-1", "papers/final/paper-1");
+
+        for bytes in [b"%PDF first", b"%PDF retry"] {
+            ctrl.write_attachment_pdf("s4", Some("alias"), bytes)
+                .await
+                .unwrap();
+        }
+        assert_eq!(
+            std::fs::read(moved.join("paper-1.pdf")).unwrap(),
+            b"%PDF first"
+        );
+        std::fs::rename(&moved, moved.with_file_name("original")).unwrap();
+        std::fs::create_dir(&moved).unwrap();
+        assert!(ctrl
+            .write_attachment_pdf("s4", Some("item-1"), b"%PDF stale")
+            .await
+            .is_err());
+        assert!(!moved.join("paper-1.pdf").exists());
 
         let g = ctrl.inner.lock().expect("state");
         let session = g.sessions.get("s4").expect("saved session");

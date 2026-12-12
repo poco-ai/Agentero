@@ -282,12 +282,13 @@ pub struct ConnectorItemSavedEvent(pub crate::integration::connector::ConnectorI
 #[tauri_specta(event_name = "connector:progress")]
 pub struct ConnectorProgressEvent(pub crate::integration::connector::ConnectorProgress);
 
-/// Mirror of the inline `json!({ "message", "sessionId" })` in
+/// Mirror of the inline `json!({ "message", "sessionId", "vaultPath" })` in
 /// `integration::connector::state::emit_error`.
 #[derive(serde::Serialize, specta::Type, tauri_specta::Event)]
 #[serde(rename_all = "camelCase")]
 #[tauri_specta(event_name = "connector:error")]
 pub struct ConnectorErrorEvent {
+    pub vault_path: Option<String>,
     pub message: String,
     pub session_id: Option<String>,
 }
@@ -1315,6 +1316,7 @@ fn connector_error_mirror_matches_inline_json_shape() {
     assert_eq!(sites.len(), 1, "expected one connector:error emit site");
     let mirror = key_paths(
         &serde_json::to_value(&ConnectorErrorEvent {
+            vault_path: Some("/vault".into()),
             message: "boom".to_string(),
             session_id: Some("session-1".to_string()),
         })
