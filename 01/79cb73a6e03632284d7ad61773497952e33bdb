@@ -1,0 +1,55 @@
+src/lib/pdf/layout/run-analysis.ts
+  s_df8bc89d1eb0d1::t_208aa684ead853 9,57,69,372,473,500-504,689,692,697-701,896,900,905-909
+test/pdf-layout-remote-lifecycle.test.ts
+  s_df8bc89d1eb0d1::t_208aa684ead853 26-28
+src/lib/pdf/layout/io.ts
+  s_df8bc89d1eb0d1::t_208aa684ead853 1-2,290-296,298,300-308,315,357,432,438,492,500,511,515
+  s_df8bc89d1eb0d1::t_2965970afbbdc9 3,297,299
+src/lib/pdf/layout/write-target.ts
+  s_df8bc89d1eb0d1::t_208aa684ead853 1-13
+src-tauri/src/app/handlers.rs
+  s_df8bc89d1eb0d1::t_af4376dae78da3 26-27
+src-tauri/src/features/paper/analyze/layout/mod.rs
+  s_df8bc89d1eb0d1::t_af4376dae78da3 10
+src/lib/core/bindings.ts
+  s_df8bc89d1eb0d1::t_c371f302a8f81d 85-89,5301,5306-5308
+  s_df8bc89d1eb0d1::t_577ca908ff3d65 5309-5310
+src-tauri/src/features/paper/analyze/layout/sidecar.rs
+  s_df8bc89d1eb0d1::t_af4376dae78da3 1-81
+src/lib/pdf/layout/enqueue-paper-layout.ts
+  s_df8bc89d1eb0d1::t_208aa684ead853 80
+src-tauri/src/features/translate/layout_cache.rs
+  s_df8bc89d1eb0d1::t_af4376dae78da3 3-4,16-17,81-91,108
+src/lib/pdf/layout/headless-analyze.ts
+  s_df8bc89d1eb0d1::t_208aa684ead853 16,39-40,54-55,71-72,79,199,206-210,240,248-249
+src/components/viewer/pdf/hooks/use-pdf-layout-run.ts
+  s_df8bc89d1eb0d1::t_45c331ae7ec254 171-172,187,192-196,218-219,223,241-246
+  s_df8bc89d1eb0d1::t_a2685f33a87697 129,199,232
+  s_df8bc89d1eb0d1::t_986e3feed4f706 249
+  s_df8bc89d1eb0d1::t_637c9960a32f50 220,222,230,255
+src/components/viewer/pdf/hooks/use-pdf-layout-translate.ts
+  s_df8bc89d1eb0d1::t_4de8e9021ef9f3 56,72,1134-1137,1162-1163
+src/lib/pdf/layout/headless-translate.ts
+  s_df8bc89d1eb0d1::t_207ccefaccd09b 51,114,142,195-196,206,312,320,330,342-348
+src/lib/pdf/layout/layout-translate.ts
+  s_df8bc89d1eb0d1::t_e95d97485263ee 8-12,193-194,679,736,741,785-786,808-810,812-813,815-818,830,844-846,848-850,853
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "0179cb73a6e03632284d7ad61773497952e33bdb",
+  "prompts": {},
+  "sessions": {
+    "s_df8bc89d1eb0d1": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26a70-7d9a-7aa3-aeb7-b4a1661406d2",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Qiyuan Chen <chenqiyuan1012@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_c371f302a8f81d": 2
+  }
+}
