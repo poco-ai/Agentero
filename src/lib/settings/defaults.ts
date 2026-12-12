@@ -169,6 +169,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
 	zhihuAccessSecret: "",
 	institutionProxyPrefix: "",
 	institutionProxyCookie: "",
+	institutionProxyCookies: {},
 	institutionProxyType: "auto",
 	openreviewCookie: "",
 	openreviewCookieExpiresAt: 0,

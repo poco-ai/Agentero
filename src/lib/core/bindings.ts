@@ -65,6 +65,12 @@ export const commands = {
 	 *  Returns true when the gateway session was verified.
 	 */
 	institutionProxyLoginOpen: (prefix: string, autoLogin: boolean | null) => typedError<boolean, string>(__TAURI_INVOKE("institution_proxy_login_open", { prefix, autoLogin })),
+	/**
+	 *  Clear the saved institution proxy cookie, close any open login window for
+	 *  the gateway, and delete matching gateway (and CARSI publisher) cookies from
+	 *  the WebView cookie store so the next sign-in starts fresh.
+	 */
+	institutionProxyLoginClear: (prefix: string | null) => __TAURI_INVOKE<ApiResult<AppSettings_Serialize>>("institution_proxy_login_clear", { prefix }),
 	/**  Use the official sign-in page, including any MFA required by the account. */
 	openreviewAuthLoginOpen: () => typedError<boolean, string>(__TAURI_INVOKE("openreview_auth_login_open")),
 	/**  Return the expiry of the account session for the Settings indicator. */
@@ -2273,9 +2279,17 @@ export type AppSettings_Deserialize = {
 	institutionProxyPrefix?: string,
 	/**
 	 *  Session cookie sent along with institution proxy requests (pasted from
-	 *  the browser). Empty = no cookie.
+	 *  the browser). Empty = no cookie. Kept synced to the currently active
+	 *  gateway/mode bucket so CLI and core readers remain compatible.
 	 */
 	institutionProxyCookie?: string,
+	/**
+	 *  Per-gateway / per-mode saved institution proxy cookies. Keys are
+	 *  `"carsi"` for CARSI mode or the canonical normalized gateway prefix
+	 *  (trimmed, trailing `/` stripped) for non-CARSI gateways. Redacted on
+	 *  read so switching institutions preserves each saved session.
+	 */
+	institutionProxyCookies?: { [key in string]: string },
 	/**
 	 *  Gateway flavour: `auto` (fingerprint the prefix), `ezproxy` (query
 	 *  passthrough), `wengine` (path-rewriting WebVPN, e.g. ZJU) or
@@ -2463,9 +2477,17 @@ export type AppSettings_Serialize = {
 	institutionProxyPrefix: string,
 	/**
 	 *  Session cookie sent along with institution proxy requests (pasted from
-	 *  the browser). Empty = no cookie.
+	 *  the browser). Empty = no cookie. Kept synced to the currently active
+	 *  gateway/mode bucket so CLI and core readers remain compatible.
 	 */
 	institutionProxyCookie: string,
+	/**
+	 *  Per-gateway / per-mode saved institution proxy cookies. Keys are
+	 *  `"carsi"` for CARSI mode or the canonical normalized gateway prefix
+	 *  (trimmed, trailing `/` stripped) for non-CARSI gateways. Redacted on
+	 *  read so switching institutions preserves each saved session.
+	 */
+	institutionProxyCookies: { [key in string]: string },
 	/**
 	 *  Gateway flavour: `auto` (fingerprint the prefix), `ezproxy` (query
 	 *  passthrough), `wengine` (path-rewriting WebVPN, e.g. ZJU) or

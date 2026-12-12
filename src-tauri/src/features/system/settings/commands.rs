@@ -33,6 +33,16 @@ const VERIFICATION_POLL: std::time::Duration = std::time::Duration::from_secs(2)
 /// whole asset-download budget.
 const VERIFICATION_AUTO_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(120);
 static PROXY_SIGN_IN: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+/// Monotonic counter bumped whenever the user clears institution proxy login
+/// state so an in-flight login probe cannot write back a stale cookie.
+static PROXY_CLEAR_EPOCH: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+const INSTITUTION_PROXY_LOGIN_WINDOW_PREFIX: &str = "institution-proxy-login-";
+const CARSI_IDENTITY_HOSTS: &[&str] = &[
+    "ds.carsi.edu.cn",
+    "wayf.springernature.com",
+    "authn.sd.elsevier.com",
+    "id.elsevier.com",
+];
 /// Elsevier ID remembers the last institution in `HttpOnly` cookies that page
 /// scripts cannot clear (`id.inst`, `quickstart`, `remember.me`, ...). A stale
 /// entry sends its PingFederate WAYF into a refresh loop instead of showing the
@@ -68,7 +78,141 @@ fn proxy_login_window_label(kind: InstitutionProxyKind, prefix: &str) -> String 
     use std::hash::{Hash, Hasher};
     let mut hash = std::collections::hash_map::DefaultHasher::new();
     format!("{kind:?}:{prefix}").hash(&mut hash);
-    format!("institution-proxy-login-{:x}", hash.finish())
+    format!("{INSTITUTION_PROXY_LOGIN_WINDOW_PREFIX}{:x}", hash.finish())
+}
+
+fn institution_clear_target_hosts(
+    saved_kind: Option<InstitutionProxyKind>,
+    saved_prefix: Option<&str>,
+    extra_prefix: Option<&str>,
+) -> Vec<String> {
+    let mut hosts = Vec::new();
+    let push_host = |hosts: &mut Vec<String>, host: &str| {
+        let host = host.to_ascii_lowercase();
+        if !hosts.contains(&host) {
+            hosts.push(host);
+        }
+    };
+    let explicit = extra_prefix
+        .map(str::trim)
+        .filter(|value| !value.is_empty());
+    let is_carsi = if let Some(target) = explicit {
+        target.eq_ignore_ascii_case("carsi") || is_carsi_sso_prefix(target)
+    } else {
+        saved_kind == Some(InstitutionProxyKind::Carsi)
+            || saved_prefix.map(str::trim).is_some_and(is_carsi_sso_prefix)
+    };
+    let target_url = if let Some(target) = explicit {
+        Some(target)
+    } else if is_carsi {
+        saved_prefix
+            .map(str::trim)
+            .filter(|value| is_carsi_sso_prefix(value))
+    } else {
+        saved_prefix
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+    };
+    if let Some(raw) = target_url {
+        if let Ok(url) = Url::parse(raw) {
+            if let Some(host) = url.host_str() {
+                push_host(&mut hosts, host);
+            }
+        }
+    }
+    if is_carsi {
+        for raw in CARSI_PUBLISHER_ORIGINS {
+            if let Ok(url) = Url::parse(raw) {
+                if let Some(host) = url.host_str() {
+                    push_host(&mut hosts, host);
+                }
+            }
+        }
+        for host in CARSI_IDENTITY_HOSTS {
+            push_host(&mut hosts, host);
+        }
+    }
+    hosts
+}
+
+fn is_public_suffix_domain(domain: &str) -> bool {
+    if !domain.contains('.') {
+        return true;
+    }
+    matches!(
+        domain,
+        "edu.cn"
+            | "ac.cn"
+            | "com.cn"
+            | "org.cn"
+            | "net.cn"
+            | "gov.cn"
+            | "ac.uk"
+            | "co.uk"
+            | "org.uk"
+            | "edu.au"
+            | "com.au"
+            | "edu.hk"
+            | "edu.tw"
+            | "edu.sg"
+            | "ac.jp"
+            | "co.jp"
+    )
+}
+
+fn cookie_domain_matches_clear_targets(cookie_domain: &str, target_hosts: &[String]) -> bool {
+    let domain = cookie_domain
+        .trim()
+        .trim_start_matches('.')
+        .trim_end_matches('.')
+        .to_ascii_lowercase();
+    if domain.is_empty() {
+        return false;
+    }
+    target_hosts.iter().any(|host| {
+        domain == *host
+            || domain.ends_with(&format!(".{host}"))
+            || (!is_public_suffix_domain(&domain) && host.ends_with(&format!(".{domain}")))
+    })
+}
+
+fn clear_matching_webview_cookies(window: &tauri::WebviewWindow, target_hosts: &[String]) -> bool {
+    let Ok(cookies) = window.cookies() else {
+        return false;
+    };
+    let mut found_any = false;
+    for cookie in cookies {
+        if cookie
+            .domain()
+            .is_some_and(|domain| cookie_domain_matches_clear_targets(domain, target_hosts))
+        {
+            found_any = true;
+            let _ = window.delete_cookie(cookie);
+        }
+    }
+    !found_any
+}
+
+async fn settle_cleared_institution_cookies(
+    window: &tauri::WebviewWindow,
+    target_hosts: Vec<String>,
+) {
+    use std::time::{Duration, Instant};
+
+    let deadline = Instant::now() + Duration::from_millis(1200);
+    loop {
+        let win = window.clone();
+        let hosts = target_hosts.clone();
+        let clean = tauri::async_runtime::spawn_blocking(move || {
+            clear_matching_webview_cookies(&win, &hosts)
+        })
+        .await
+        .unwrap_or(false);
+        if clean || Instant::now() >= deadline {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(120)).await;
+    }
 }
 
 fn proxy_gateway_url(prefix: &str) -> Result<Url, String> {
@@ -327,12 +471,17 @@ async fn monitor_institution_login(
         .await;
     }
 
+    let clear_epoch = PROXY_CLEAR_EPOCH.load(std::sync::atomic::Ordering::Acquire);
     let mut verified = false;
     let mut last_cookie = String::new();
+    let mut last_url = String::new();
     let mut last_attempt = None;
     let mut interval = tokio::time::interval(Duration::from_secs(2));
     loop {
         interval.tick().await;
+        if PROXY_CLEAR_EPOCH.load(std::sync::atomic::Ordering::Acquire) != clear_epoch {
+            return false;
+        }
         let store = app.state::<AppSettingsStore>();
         if !store
             .institution_proxy()
@@ -344,34 +493,40 @@ async fn monitor_institution_login(
             return false;
         }
         if app.get_webview_window(window.label()).is_none() {
-            return verified;
+            return verified
+                && PROXY_CLEAR_EPOCH.load(std::sync::atomic::Ordering::Acquire) == clear_epoch;
         }
         let url = cookie_url.clone();
         let login_window = window.clone();
         let captured = tauri::async_runtime::spawn_blocking(move || {
-            login_window.url().ok()?;
-            Some(
-                login_window
-                    .cookies_for_url(url)
-                    .ok()?
-                    .into_iter()
-                    .map(|cookie| format!("{}={}", cookie.name(), cookie.value()))
-                    .collect::<Vec<_>>()
-                    .join("; "),
-            )
+            let current_url = login_window.url().ok()?.to_string();
+            let cookie = login_window
+                .cookies_for_url(url)
+                .ok()?
+                .into_iter()
+                .map(|cookie| format!("{}={}", cookie.name(), cookie.value()))
+                .collect::<Vec<_>>()
+                .join("; ");
+            Some((current_url, cookie))
         })
         .await;
-        let Ok(Some(cookie)) = captured else {
+        if PROXY_CLEAR_EPOCH.load(std::sync::atomic::Ordering::Acquire) != clear_epoch {
+            return false;
+        }
+        let Ok(Some((current_url, cookie))) = captured else {
             return verified;
         };
         if cookie == last_cookie
             && (verified
-                || last_attempt.is_some_and(|at: Instant| at.elapsed() < Duration::from_secs(10)))
+                || (current_url == last_url
+                    && last_attempt
+                        .is_some_and(|at: Instant| at.elapsed() < Duration::from_secs(10))))
         {
             continue;
         }
         verified = false;
         last_cookie = cookie.clone();
+        last_url = current_url;
         if cookie.is_empty() {
             continue;
         }
@@ -381,6 +536,12 @@ async fn monitor_institution_login(
             .is_err()
         {
             continue;
+        }
+        if PROXY_CLEAR_EPOCH.load(std::sync::atomic::Ordering::Acquire) != clear_epoch {
+            return false;
+        }
+        if app.get_webview_window(window.label()).is_none() {
+            return verified;
         }
         let Ok(Some(settings)) = store.update_institution_proxy_cookie(kind, &prefix, cookie)
         else {
@@ -412,6 +573,7 @@ async fn monitor_carsi_login(
     use std::time::Duration;
 
     let started = std::time::Instant::now();
+    let clear_epoch = PROXY_CLEAR_EPOCH.load(std::sync::atomic::Ordering::Acquire);
     let mut persisted_any = false;
     let mut confirmed = false;
     let mut saw_sso = false;
@@ -433,11 +595,15 @@ async fn monitor_carsi_login(
             let _ = window.close();
             return persisted_any;
         }
+        if PROXY_CLEAR_EPOCH.load(std::sync::atomic::Ordering::Acquire) != clear_epoch {
+            return false;
+        }
         if app.get_webview_window(window.label()).is_none() {
             if !confirmed {
                 log::info!("carsi: login window closed before a publisher session was confirmed");
             }
-            return persisted_any;
+            return persisted_any
+                && PROXY_CLEAR_EPOCH.load(std::sync::atomic::Ordering::Acquire) == clear_epoch;
         }
         if !identity_cleared {
             identity_cleared = clear_stale_identity_cookies(&window);
@@ -483,6 +649,11 @@ async fn monitor_carsi_login(
         })
         .await
         .unwrap_or_default();
+        if PROXY_CLEAR_EPOCH.load(std::sync::atomic::Ordering::Acquire) != clear_epoch
+            || app.get_webview_window(window.label()).is_none()
+        {
+            return false;
+        }
         if collected.is_empty() {
             continue;
         }
@@ -984,14 +1155,11 @@ pub async fn institution_proxy_probe(
                 InstitutionProxyKind::Carsi
             } else {
                 store
-                    .institution_proxy()
-                    .map(|(kind, _, _)| kind)
+                    .institution_proxy_target()
+                    .map(|(kind, _)| kind)
                     .unwrap_or(InstitutionProxyKind::Auto)
             };
-            let cookie = store
-                .institution_proxy()
-                .map(|(_, _, cookie)| cookie)
-                .unwrap_or_default();
+            let cookie = store.institution_proxy_cookie_for(kind, &prefix);
             (kind, prefix, cookie)
         }
         None => {
@@ -1006,7 +1174,9 @@ pub async fn institution_proxy_probe(
     match probe_institution_proxy(kind, &prefix, &cookie).await {
         Ok(probe) => ApiResult::ok(probe),
         Err(e) => ApiResult::err(agentero_core::error::AppError::domain(
-            if e.contains("authentication required") || e.contains("HTTP 401") {
+            if e.contains("not logged in") {
+                "institution_proxy_not_logged_in"
+            } else if e.contains("authentication required") || e.contains("HTTP 401") {
                 "institution_proxy_auth_required"
             } else {
                 "institution_proxy_probe_failed"
@@ -1014,6 +1184,42 @@ pub async fn institution_proxy_probe(
             e,
         )),
     }
+}
+
+/// Clear the saved institution proxy cookie, close any open login window for
+/// the gateway, and delete matching gateway (and CARSI publisher) cookies from
+/// the WebView cookie store so the next sign-in starts fresh.
+#[tauri::command]
+#[specta::specta]
+pub async fn institution_proxy_login_clear(
+    caller: tauri::WebviewWindow,
+    prefix: Option<String>,
+) -> ApiResult<AppSettings> {
+    PROXY_CLEAR_EPOCH.fetch_add(1, std::sync::atomic::Ordering::AcqRel);
+    let app = caller.app_handle().clone();
+    let store = app.state::<AppSettingsStore>();
+    let configured = store.institution_proxy_target();
+    let target_hosts = institution_clear_target_hosts(
+        configured.as_ref().map(|(kind, _)| *kind),
+        configured
+            .as_ref()
+            .map(|(_, saved_prefix)| saved_prefix.as_str()),
+        prefix.as_deref(),
+    );
+    let settings = match store.clear_institution_proxy_cookie(prefix.as_deref()) {
+        Ok(s) => s,
+        Err(e) => return map_err(e),
+    };
+    let _ = app.emit("settings:changed", &settings);
+    for (label, window) in app.webview_windows() {
+        if label.starts_with(INSTITUTION_PROXY_LOGIN_WINDOW_PREFIX) {
+            let _ = window.close();
+        }
+    }
+    if !target_hosts.is_empty() {
+        settle_cleared_institution_cookies(&caller, target_hosts).await;
+    }
+    ApiResult::ok(settings)
 }
 
 /// Probe the configured EasyScholar key by querying a stable journal.
@@ -1037,4 +1243,74 @@ pub async fn easy_scholar_probe(app: AppHandle) -> ApiResult<bool> {
         Err(_) => false,
     };
     ApiResult::ok(ok)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn clear_target_hosts_matches_gateway_subdomains_and_never_unrelated_or_public_suffix() {
+        let hosts = institution_clear_target_hosts(
+            Some(InstitutionProxyKind::Wengine),
+            Some("https://webvpn.zju.edu.cn"),
+            None,
+        );
+        assert_eq!(hosts, vec!["webvpn.zju.edu.cn".to_string()]);
+        assert!(cookie_domain_matches_clear_targets(
+            "webvpn.zju.edu.cn",
+            &hosts
+        ));
+        assert!(cookie_domain_matches_clear_targets(
+            ".webvpn.zju.edu.cn",
+            &hosts
+        ));
+        assert!(cookie_domain_matches_clear_targets(
+            "www-nature-com-443.webvpn.zju.edu.cn",
+            &hosts
+        ));
+        assert!(cookie_domain_matches_clear_targets(".zju.edu.cn", &hosts));
+        assert!(!cookie_domain_matches_clear_targets("edu.cn", &hosts));
+        assert!(!cookie_domain_matches_clear_targets(".edu.cn", &hosts));
+        assert!(!cookie_domain_matches_clear_targets(
+            "openreview.net",
+            &hosts
+        ));
+    }
+
+    #[test]
+    fn clear_target_hosts_includes_carsi_publishers_when_carsi() {
+        let hosts = institution_clear_target_hosts(
+            Some(InstitutionProxyKind::Carsi),
+            Some("https://dl.acm.org/action/ssostart"),
+            None,
+        );
+        assert!(hosts.contains(&"dl.acm.org".to_string()));
+        assert!(hosts.contains(&"ieeexplore.ieee.org".to_string()));
+        assert!(hosts.contains(&"www.sciencedirect.com".to_string()));
+        assert!(hosts.contains(&"ds.carsi.edu.cn".to_string()));
+        assert!(cookie_domain_matches_clear_targets(
+            ".sciencedirect.com",
+            &hosts
+        ));
+        assert!(!cookie_domain_matches_clear_targets("github.com", &hosts));
+    }
+
+    #[test]
+    fn clear_target_hosts_isolates_explicit_gateway_and_stale_carsi_prefix() {
+        let ustc_only = institution_clear_target_hosts(
+            Some(InstitutionProxyKind::Wengine),
+            Some("https://webvpn.zju.edu.cn"),
+            Some("https://wvpn.ustc.edu.cn"),
+        );
+        assert_eq!(ustc_only, vec!["wvpn.ustc.edu.cn".to_string()]);
+
+        let carsi_with_stale_gateway = institution_clear_target_hosts(
+            Some(InstitutionProxyKind::Carsi),
+            Some("https://webvpn.zju.edu.cn"),
+            None,
+        );
+        assert!(!carsi_with_stale_gateway.contains(&"webvpn.zju.edu.cn".to_string()));
+        assert!(carsi_with_stale_gateway.contains(&"dl.acm.org".to_string()));
+    }
 }

@@ -215,6 +215,11 @@ export type AppSettings = {
 	institutionProxyPrefix: string;
 	/** Session cookie for institution proxy requests. */
 	institutionProxyCookie: string;
+	/**
+	 * Per-gateway / per-mode saved institution proxy cookies (masked across IPC).
+	 * Keys are `"carsi"` or the normalized gateway prefix.
+	 */
+	institutionProxyCookies: Record<string, string>;
 	/** Connection kind: "auto" | "ezproxy" | "wengine" | "subdomain" | "carsi". */
 	institutionProxyType: string;
 	/**

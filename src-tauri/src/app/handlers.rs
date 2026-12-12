@@ -17,6 +17,7 @@ macro_rules! command_list {
             crate::features::system::settings::commands::institution_proxy_probe,
             crate::features::system::settings::commands::institution_proxy_presets,
             crate::features::system::settings::commands::institution_proxy_login_open,
+            crate::features::system::settings::commands::institution_proxy_login_clear,
             crate::features::system::settings::commands::openreview_auth_login_open,
             crate::features::system::settings::commands::openreview_account_expiry,
             crate::features::system::builtin::builtin_provider_status,
