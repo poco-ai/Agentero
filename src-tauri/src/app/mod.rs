@@ -179,6 +179,7 @@ pub fn run() {
         .manage(crate::features::agent::PermissionGate::new())
         .manage(crate::features::agent::ElicitationGate::new())
         .manage(crate::features::agent::AskUserGate::new())
+        .manage(Arc::new(crate::features::agent::swarm::SwarmManager::load()))
         .manage(crate::integration::bridge::BridgeController::new())
         .manage(crate::integration::bridge::BridgeClientController::new())
         .manage(
@@ -471,6 +472,8 @@ pub fn run() {
         }
         // Ensure registry is loaded early.
         let _ = app.state::<AgentRegistry>();
+        app.state::<Arc<crate::features::agent::swarm::SwarmManager>>()
+            .set_app_handle(app.handle().clone());
         let _ = app.state::<WikiIndexState>();
         let _ = app.state::<crate::features::vault::doctor::DoctorDirtyPathsState>();
         let _ = app.state::<ExternalRenameRepairStore>();
@@ -691,6 +694,8 @@ pub fn run() {
                 app.state::<Arc<crate::features::agent::session::pool::AgentWarmPool>>()
                     .shutdown();
                 app.state::<Arc<crate::features::agent::session::query::AgentQueryPool>>()
+                    .shutdown();
+                app.state::<Arc<crate::features::agent::swarm::SwarmManager>>()
                     .shutdown();
                 #[cfg(not(target_os = "ios"))]
                 app.state::<Arc<ConnectorController>>().stop();

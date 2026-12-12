@@ -692,6 +692,24 @@ export const commands = {
 	agentDeleteSession: (agentId: string | null, sessionId: string, vaultPath: string | null) => typedError<ApiResult<AcpDeleteSessionResult_Serialize>, string>(__TAURI_INVOKE("agent_delete_session", { agentId, sessionId, vaultPath })),
 	/**  Background ACP start when Chat opens — loads models/context without a user prompt. */
 	agentWarm: (request: WarmRequest_Deserialize) => typedError<ApiResult<WarmResult_Serialize>, string>(__TAURI_INVOKE("agent_warm", { request })),
+	/**  Start a new Agent Swarm with a coordinator harness and optional worker/role hints. */
+	agentSwarmStart: (request: SwarmStartRequest_Deserialize) => typedError<ApiResult<SwarmSnapshot_Serialize>, string>(__TAURI_INVOKE("agent_swarm_start", { request })),
+	/**  Send a user follow-up message to the coordinator or a named member in a Swarm. */
+	agentSwarmSend: (request: SwarmSendRequest_Deserialize) => typedError<ApiResult<SwarmSnapshot_Serialize>, string>(__TAURI_INVOKE("agent_swarm_send", { request })),
+	/**  List all persisted and active Swarms sorted newest-first. */
+	agentSwarmList: () => typedError<ApiResult<SwarmSnapshot_Serialize[]>, string>(__TAURI_INVOKE("agent_swarm_list")),
+	/**  Fetch the full snapshot for a single Swarm. */
+	agentSwarmGet: (swarmId: string) => typedError<ApiResult<SwarmSnapshot_Serialize>, string>(__TAURI_INVOKE("agent_swarm_get", { swarmId })),
+	/**  Manually add a worker member to an active or waiting Swarm. */
+	agentSwarmAddMember: (request: SwarmAddMemberRequest_Deserialize) => typedError<ApiResult<SwarmSnapshot_Serialize>, string>(__TAURI_INVOKE("agent_swarm_add_member", { request })),
+	/**  Stop and kill a single worker member in a Swarm. */
+	agentSwarmKillMember: (swarmId: string, memberName: string) => typedError<ApiResult<SwarmSnapshot_Serialize>, string>(__TAURI_INVOKE("agent_swarm_kill_member", { swarmId, memberName })),
+	/**  Interrupt all running turns in a Swarm and pause automatic wakeups. */
+	agentSwarmInterrupt: (swarmId: string) => typedError<ApiResult<SwarmSnapshot_Serialize>, string>(__TAURI_INVOKE("agent_swarm_interrupt", { swarmId })),
+	/**  Permanently stop a Swarm and cancel all active member turns. */
+	agentSwarmStop: (swarmId: string) => typedError<ApiResult<SwarmSnapshot_Serialize>, string>(__TAURI_INVOKE("agent_swarm_stop", { swarmId })),
+	/**  Delete a Swarm from memory and disk, cancelling active turns if any. */
+	agentSwarmDelete: (swarmId: string) => typedError<ApiResult<boolean>, string>(__TAURI_INVOKE("agent_swarm_delete", { swarmId })),
 	/**  Read Pi's effective project-trust decision for a local Vault. */
 	agentPiProjectTrustStatus: (agentId: string, vaultPath: string) => __TAURI_INVOKE<ApiResult<PiProjectTrustStatus>>("agent_pi_project_trust_status", { agentId, vaultPath }),
 	/**
@@ -1086,6 +1104,9 @@ export const events = {
 	agentSessionInfo: makeEvent<AgentSessionInfoEvt_Deserialize>("agent:session-info"),
 	agentStatus: makeEvent<AgentStatusEvt_Deserialize>("agent:status"),
 	agentStream: makeEvent<AgentStreamEvt>("agent:stream"),
+	agentSwarmPost: makeEvent<AgentSwarmPostEvt_Deserialize>("agent:swarm-post"),
+	agentSwarmStream: makeEvent<AgentSwarmStreamEvt_Deserialize>("agent:swarm-stream"),
+	agentSwarmUpdated: makeEvent<AgentSwarmUpdatedEvt_Deserialize>("agent:swarm-updated"),
 	agentTool: makeEvent<AgentToolEvt_Deserialize>("agent:tool"),
 	agentUsage: makeEvent<AgentUsageEvt_Deserialize>("agent:usage"),
 	bridgeHostStatus: makeEvent<BridgeHostStatusEvent>("bridge:host-status"),
@@ -1854,6 +1875,24 @@ export type AgentSubagentMeta_Serialize = {
 	description?: string | null,
 	background: boolean,
 };
+
+export type AgentSwarmPostEvt = AgentSwarmPostEvt_Serialize | AgentSwarmPostEvt_Deserialize;
+
+export type AgentSwarmPostEvt_Deserialize = SwarmPostEvent_Deserialize;
+
+export type AgentSwarmPostEvt_Serialize = SwarmPostEvent_Serialize;
+
+export type AgentSwarmStreamEvt = AgentSwarmStreamEvt_Serialize | AgentSwarmStreamEvt_Deserialize;
+
+export type AgentSwarmStreamEvt_Deserialize = SwarmStreamEvent_Deserialize;
+
+export type AgentSwarmStreamEvt_Serialize = SwarmStreamEvent_Serialize;
+
+export type AgentSwarmUpdatedEvt = AgentSwarmUpdatedEvt_Serialize | AgentSwarmUpdatedEvt_Deserialize;
+
+export type AgentSwarmUpdatedEvt_Deserialize = SwarmUpdatedEvent_Deserialize;
+
+export type AgentSwarmUpdatedEvt_Serialize = SwarmUpdatedEvent_Serialize;
 
 export type AgentTemplate = "opencode" | 
 /**
@@ -7415,6 +7454,296 @@ export type SubPanelLayoutsPatch = {
 	texSplitRatio?: number | null,
 	texReviewWidthPx?: number | null,
 	sidebarFilesTree?: SidebarFilesTreePatch | null,
+};
+
+/**  Workspace access mode governing write-lock serialization for a member. */
+export type SwarmAccessMode = "read-only" | "read-write";
+
+/**  Request to manually add a worker member to a Swarm. */
+export type SwarmAddMemberRequest = SwarmAddMemberRequest_Serialize | SwarmAddMemberRequest_Deserialize;
+
+/**  Request to manually add a worker member to a Swarm. */
+export type SwarmAddMemberRequest_Deserialize = {
+	swarmId: string,
+	name: string,
+	agentId?: string | null,
+	modelId?: string | null,
+	roleId?: string | null,
+	roleName?: string | null,
+	roleInstructions?: string | null,
+	accessMode?: SwarmAccessMode | null,
+	brief: string,
+};
+
+/**  Request to manually add a worker member to a Swarm. */
+export type SwarmAddMemberRequest_Serialize = {
+	swarmId: string,
+	name: string,
+	agentId?: string | null,
+	modelId?: string | null,
+	roleId?: string | null,
+	roleName?: string | null,
+	roleInstructions?: string | null,
+	accessMode?: SwarmAccessMode | null,
+	brief: string,
+};
+
+/**  Public snapshot of one Swarm member. */
+export type SwarmMemberSnapshot = SwarmMemberSnapshot_Serialize | SwarmMemberSnapshot_Deserialize;
+
+/**  Public snapshot of one Swarm member. */
+export type SwarmMemberSnapshot_Deserialize = {
+	name: string,
+	isCoordinator: boolean,
+	agentId: string,
+	agentName: string,
+	agentTemplate: AgentTemplate,
+	modelId?: string | null,
+	roleId?: string | null,
+	roleName?: string | null,
+	accessMode: SwarmAccessMode,
+	status: SwarmMemberStatus,
+	brief: string,
+	sessionId: string,
+	providerSessionId?: string | null,
+	turns: number,
+	consecutiveFailures: number,
+	lastError?: string | null,
+	inputTokens: number,
+	outputTokens: number,
+	costUsd: number | null,
+	updatedAt: string,
+};
+
+/**  Public snapshot of one Swarm member. */
+export type SwarmMemberSnapshot_Serialize = {
+	name: string,
+	isCoordinator: boolean,
+	agentId: string,
+	agentName: string,
+	agentTemplate: AgentTemplate,
+	modelId?: string | null,
+	roleId?: string | null,
+	roleName?: string | null,
+	accessMode: SwarmAccessMode,
+	status: SwarmMemberStatus,
+	brief: string,
+	sessionId: string,
+	providerSessionId?: string | null,
+	turns: number,
+	consecutiveFailures: number,
+	lastError?: string | null,
+	inputTokens: number,
+	outputTokens: number,
+	costUsd: number | null,
+	updatedAt: string,
+};
+
+/**  Lifecycle state of an individual Swarm member (coordinator or worker). */
+export type SwarmMemberStatus = "starting" | "idle" | "running" | "awaiting-permission" | "failing" | "stopped";
+
+/**  One post on the shared Swarm message board. */
+export type SwarmPost = SwarmPost_Serialize | SwarmPost_Deserialize;
+
+/**  Payload for `agent:swarm-post`. */
+export type SwarmPostEvent = SwarmPostEvent_Serialize | SwarmPostEvent_Deserialize;
+
+/**  Payload for `agent:swarm-post`. */
+export type SwarmPostEvent_Deserialize = {
+	swarmId: string,
+	post: SwarmPost_Deserialize,
+};
+
+/**  Payload for `agent:swarm-post`. */
+export type SwarmPostEvent_Serialize = {
+	swarmId: string,
+	post: SwarmPost_Serialize,
+};
+
+/**  Message kind on the shared Swarm board. */
+export type SwarmPostKind = "user" | "brief" | "message" | "system" | "summary";
+
+/**  One post on the shared Swarm message board. */
+export type SwarmPost_Deserialize = {
+	id: number,
+	from: string,
+	to: string[],
+	kind: SwarmPostKind,
+	content: string,
+	replyPath?: string | null,
+	createdAt: string,
+};
+
+/**  One post on the shared Swarm message board. */
+export type SwarmPost_Serialize = {
+	id: number,
+	from: string,
+	to: string[],
+	kind: SwarmPostKind,
+	content: string,
+	replyPath?: string | null,
+	createdAt: string,
+};
+
+/**  Optional role preset advertised to the coordinator when recruiting workers. */
+export type SwarmRoleHint = SwarmRoleHint_Serialize | SwarmRoleHint_Deserialize;
+
+/**  Optional role preset advertised to the coordinator when recruiting workers. */
+export type SwarmRoleHint_Deserialize = {
+	id: string,
+	name: string,
+	description?: string | null,
+	agentId?: string | null,
+	preferredTemplates?: string[],
+	instructions?: string | null,
+	readOnly?: boolean,
+};
+
+/**  Optional role preset advertised to the coordinator when recruiting workers. */
+export type SwarmRoleHint_Serialize = {
+	id: string,
+	name: string,
+	description?: string | null,
+	agentId?: string | null,
+	preferredTemplates: string[],
+	instructions?: string | null,
+	readOnly: boolean,
+};
+
+/**  Request to send a user message into an active or waiting Swarm. */
+export type SwarmSendRequest = SwarmSendRequest_Serialize | SwarmSendRequest_Deserialize;
+
+/**  Request to send a user message into an active or waiting Swarm. */
+export type SwarmSendRequest_Deserialize = {
+	swarmId: string,
+	target?: string | null,
+	content: string,
+};
+
+/**  Request to send a user message into an active or waiting Swarm. */
+export type SwarmSendRequest_Serialize = {
+	swarmId: string,
+	target?: string | null,
+	content: string,
+};
+
+/**  Full public snapshot of a Swarm, emitted on every state transition. */
+export type SwarmSnapshot = SwarmSnapshot_Serialize | SwarmSnapshot_Deserialize;
+
+/**  Full public snapshot of a Swarm, emitted on every state transition. */
+export type SwarmSnapshot_Deserialize = {
+	swarmId: string,
+	title: string,
+	goal: string,
+	vaultPath?: string | null,
+	status: SwarmStatus,
+	permissionMode: string,
+	totalTurns: number,
+	maxTurns: number,
+	maxWorkers: number,
+	totalCostUsd: number | null,
+	members: SwarmMemberSnapshot_Deserialize[],
+	posts: SwarmPost_Deserialize[],
+	summary?: string | null,
+	createdAt: string,
+	updatedAt: string,
+};
+
+/**  Full public snapshot of a Swarm, emitted on every state transition. */
+export type SwarmSnapshot_Serialize = {
+	swarmId: string,
+	title: string,
+	goal: string,
+	vaultPath?: string | null,
+	status: SwarmStatus,
+	permissionMode: string,
+	totalTurns: number,
+	maxTurns: number,
+	maxWorkers: number,
+	totalCostUsd: number | null,
+	members: SwarmMemberSnapshot_Serialize[],
+	posts: SwarmPost_Serialize[],
+	summary?: string | null,
+	createdAt: string,
+	updatedAt: string,
+};
+
+/**  Request to launch a new Swarm with a coordinator and optional role/harness hints. */
+export type SwarmStartRequest = SwarmStartRequest_Serialize | SwarmStartRequest_Deserialize;
+
+/**  Request to launch a new Swarm with a coordinator and optional role/harness hints. */
+export type SwarmStartRequest_Deserialize = {
+	title?: string | null,
+	goal: string,
+	coordinatorAgentId?: string | null,
+	coordinatorModelId?: string | null,
+	vaultPath?: string | null,
+	allowedAgentIds?: string[],
+	defaultModels?: { [key in string]: string },
+	rolePresets?: SwarmRoleHint_Deserialize[],
+	maxWorkers?: number | null,
+	maxTurns?: number | null,
+	turnTimeoutSecs?: number | null,
+	permissionMode?: string | null,
+	unattended?: boolean,
+};
+
+/**  Request to launch a new Swarm with a coordinator and optional role/harness hints. */
+export type SwarmStartRequest_Serialize = {
+	title?: string | null,
+	goal: string,
+	coordinatorAgentId?: string | null,
+	coordinatorModelId?: string | null,
+	vaultPath?: string | null,
+	allowedAgentIds: string[],
+	defaultModels: { [key in string]: string },
+	rolePresets: SwarmRoleHint_Serialize[],
+	maxWorkers?: number | null,
+	maxTurns?: number | null,
+	turnTimeoutSecs?: number | null,
+	permissionMode?: string | null,
+	unattended: boolean,
+};
+
+/**  Overall lifecycle state of a Swarm. */
+export type SwarmStatus = "running" | "waiting" | "done" | "budget-exceeded" | "failed" | "stopped" | "stalled";
+
+/**  Payload for `agent:swarm-stream`. */
+export type SwarmStreamEvent = SwarmStreamEvent_Serialize | SwarmStreamEvent_Deserialize;
+
+/**  Payload for `agent:swarm-stream`. */
+export type SwarmStreamEvent_Deserialize = {
+	swarmId: string,
+	memberName: string,
+	sessionId: string,
+	kind: string,
+	delta: string,
+	toolTitle?: string | null,
+	toolStatus?: string | null,
+};
+
+/**  Payload for `agent:swarm-stream`. */
+export type SwarmStreamEvent_Serialize = {
+	swarmId: string,
+	memberName: string,
+	sessionId: string,
+	kind: string,
+	delta: string,
+	toolTitle?: string | null,
+	toolStatus?: string | null,
+};
+
+/**  Payload for `agent:swarm-updated`. */
+export type SwarmUpdatedEvent = SwarmUpdatedEvent_Serialize | SwarmUpdatedEvent_Deserialize;
+
+/**  Payload for `agent:swarm-updated`. */
+export type SwarmUpdatedEvent_Deserialize = {
+	swarm: SwarmSnapshot_Deserialize,
+};
+
+/**  Payload for `agent:swarm-updated`. */
+export type SwarmUpdatedEvent_Serialize = {
+	swarm: SwarmSnapshot_Serialize,
 };
 
 export type SyncBackendConfig = SyncBackendConfig_Serialize | SyncBackendConfig_Deserialize;
