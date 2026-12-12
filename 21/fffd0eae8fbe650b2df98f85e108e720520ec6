@@ -1,0 +1,188 @@
+.dependency-cruiser.cjs
+  s_df8bc89d1eb0d1::t_e57057a5299077 32
+src/lib/core/job-center.ts
+  s_df8bc89d1eb0d1::t_8264f3a8244b03 533
+  s_df8bc89d1eb0d1::t_bad1d0020d246e 57,60,110,114-115,121,123,125,192,209-225,337,517
+  s_df8bc89d1eb0d1::t_90fe3193ae5589 588,646
+  s_df8bc89d1eb0d1::t_47610e18b138c8 111-112,122
+  s_df8bc89d1eb0d1::t_ee1e2f1727dd37 504,559-564,598-616
+  s_df8bc89d1eb0d1::t_e9e6ef14a5cf4e 261
+  s_df8bc89d1eb0d1::t_9b800d3c44b5a0 18,44,48,58,116-120,538,542,597
+  s_df8bc89d1eb0d1::t_2f7fd5616cc688 59
+  s_df8bc89d1eb0d1::t_689aead2beb435 143
+src-tauri/src/features/paper/import/commands.rs
+  s_df8bc89d1eb0d1::t_47610e18b138c8 80-86,269-275
+  s_df8bc89d1eb0d1::t_a1ad68ed7b15f7 138-140
+  s_df8bc89d1eb0d1::t_22610b0f0f2d55 109-111,114,121-136,142
+  s_df8bc89d1eb0d1::t_2f7fd5616cc688 137,141
+  s_df8bc89d1eb0d1::t_ee1e2f1727dd37 298-300
+src/hooks/use-interactive-tasks.ts
+  s_df8bc89d1eb0d1::t_3ae09ca3d8c710 1-23
+src/lib/paper/library-actions.ts
+  s_df8bc89d1eb0d1::t_ee1e2f1727dd37 482-484
+  s_df8bc89d1eb0d1::t_22610b0f0f2d55 98
+src-tauri/src/features/compile/runner.rs
+  s_df8bc89d1eb0d1::t_5aef0136abe7d6 14,366
+src/lib/paper/library-tasks.ts
+  s_df8bc89d1eb0d1::t_47610e18b138c8 266
+  s_df8bc89d1eb0d1::t_9b800d3c44b5a0 8
+  s_df8bc89d1eb0d1::t_bad1d0020d246e 14,43-45
+src/hooks/use-app-bootstrap.ts
+  s_df8bc89d1eb0d1::t_9b800d3c44b5a0 25,30
+  s_df8bc89d1eb0d1::t_3ae09ca3d8c710 14,134
+  s_df8bc89d1eb0d1::t_bad1d0020d246e 137,142
+test/import-jobs.test.ts
+  s_df8bc89d1eb0d1::t_bad1d0020d246e 222,250,272,294
+  s_df8bc89d1eb0d1::t_07d5da56579c42 2-5,41-42,120-137,139-140,170,318-319,321,323-324,327-339,341-342,344-346,348-351,353-360,363-364,366-367,369,371,374-376,378-381,384-387,389
+test/job-center-projection.test.ts
+  s_df8bc89d1eb0d1::t_ee1e2f1727dd37 357-370
+  s_df8bc89d1eb0d1::t_bad1d0020d246e 309
+  s_df8bc89d1eb0d1::t_90fe3193ae5589 245-246
+src/lib/core/tasks.ts
+  s_df8bc89d1eb0d1::t_bad1d0020d246e 26,28,43,143-144,158,253,392,397-402,409-410,412,465-466,472-475,484
+  s_df8bc89d1eb0d1::t_90fe3193ae5589 192-195,237
+  s_df8bc89d1eb0d1::t_ee1e2f1727dd37 260-263,274-276,278-295,297-298,430-432,449-452
+  s_df8bc89d1eb0d1::t_2f7fd5616cc688 34,259
+  s_df8bc89d1eb0d1::t_9b800d3c44b5a0 14,29,31,138-142,254-258,264,393-396,403-408,411
+  s_df8bc89d1eb0d1::t_72803f8cce5ef9 413-414
+src/lib/workspace/tex-compile.ts
+  s_df8bc89d1eb0d1::t_9b800d3c44b5a0 34-38,324-325
+  s_df8bc89d1eb0d1::t_bad1d0020d246e 321
+src/components/shell/feature-window-root.tsx
+  s_df8bc89d1eb0d1::t_3ae09ca3d8c710 24,269
+src-tauri/src/app/handlers.rs
+  s_df8bc89d1eb0d1::t_5aef0136abe7d6 69
+  s_df8bc89d1eb0d1::t_2f7fd5616cc688 62
+  s_df8bc89d1eb0d1::t_0a34dbfc5ce9a1 60
+src/lib/core/background-tasks.ts
+  s_df8bc89d1eb0d1::t_9b800d3c44b5a0 264-271,315-320,348-349
+  s_df8bc89d1eb0d1::t_8264f3a8244b03 30
+  s_df8bc89d1eb0d1::t_90fe3193ae5589 78-80,197,254,284,307-308,312-314,321-323,350-355,377,381
+src-tauri/src/app/sidebar_browser/cookie_commands.rs
+  s_df8bc89d1eb0d1::t_fcd4cf9309f6b8 474-476
+  s_df8bc89d1eb0d1::t_905210b70b17e3 9-19,22-27,61,72,119-144,232-240,281-298,416-417,448-455,458,480-482,488-496,500,503-507,510-514,516-526,533
+  s_df8bc89d1eb0d1::t_5fcd8e248c9b63 477
+src/components/shell/doc-window-root.tsx
+  s_df8bc89d1eb0d1::t_3ae09ca3d8c710 20,100
+test/library-tasks.test.ts
+  s_df8bc89d1eb0d1::t_bad1d0020d246e 244,286,375
+src/components/shell/background-tasks-panel.tsx
+  s_df8bc89d1eb0d1::t_9b800d3c44b5a0 225-228
+  s_df8bc89d1eb0d1::t_90fe3193ae5589 224
+src-tauri/src/features/jev/runner.rs
+  s_df8bc89d1eb0d1::t_a1ad68ed7b15f7 66
+  s_df8bc89d1eb0d1::t_5aef0136abe7d6 47,61
+src/lib/tex/build-state.ts
+  s_df8bc89d1eb0d1::t_ee1e2f1727dd37 2,164
+  s_df8bc89d1eb0d1::t_2f7fd5616cc688 165
+src/lib/paper/import/import-tasks.ts
+  s_df8bc89d1eb0d1::t_bad1d0020d246e 11,47,65
+src/lib/tex/synctex-geometry.ts
+  s_df8bc89d1eb0d1::t_ee1e2f1727dd37 43-45
+  s_df8bc89d1eb0d1::t_2f7fd5616cc688 1
+src-tauri/src/app/bindings_test.rs
+  s_df8bc89d1eb0d1::t_d04b4f592f98b9 19,25
+src-tauri/src/features/jobs/mod.rs
+  s_df8bc89d1eb0d1::t_47610e18b138c8 225,227,1631,2221-2222,2224,2227-2228,2232,2235-2236,2238,2242,2248,2250-2254,3490,3510-3512,3560-3561,3572
+  s_df8bc89d1eb0d1::t_ee1e2f1727dd37 698-701,2243-2246,2261-2264
+  s_df8bc89d1eb0d1::t_dff918339c9bbf 409-415,429-431,591-597,601,604-614,724-726,916,997-998,1100,1119,1192-1194,1233,1248,1255-1256,1263-1264,1281-1282,1286,1435-1437,1604,1611,1625-1627,1758-1761,1809,1811-1812,1831-1832,1838-1840,1865-1866,1876-1877,1902-1903,1913-1916,1925-1926,1928-1930,2062-2065,2275,2280-2281,3833,3838-3840,3877,3899
+  s_df8bc89d1eb0d1::t_689aead2beb435 35-45,48-52,791-796,804,2028-2029,2032-2037
+  s_df8bc89d1eb0d1::t_0a34dbfc5ce9a1 1231
+  s_df8bc89d1eb0d1::t_5aef0136abe7d6 1795,1807-1808,2229-2230
+  s_df8bc89d1eb0d1::t_567987f7e99586 296,573,578,1181,1247,1254,1285,1347-1352,1356-1364,1555-1564,1638,1841,1845-1848,1853-1855,1888,1971,2265-2266,3494-3497,3841,3851,3864
+  s_df8bc89d1eb0d1::t_ef074ee6db6ddc 797-803
+  s_df8bc89d1eb0d1::t_a1ad68ed7b15f7 99-102,574-577,598-600,602-603,783-784,786-790,999,1001-1002,1009-1010,1017-1019,1241-1246,1249-1253,1257-1262,1267-1268,1270-1280,1283-1284,1353-1355,1438-1443,1450-1451,1612-1624,1796-1806,1822-1830,1833-1837,1842,1849-1852,1856-1864,1867-1875,1879-1887,1889-1892,1917-1918,1920-1924,2039-2045,2047-2051,2082-2085,2196-2199,2276-2279,3172-3174,3183-3191,3194-3196,3223-3225,3234-3236,3293-3295,3297,3304-3312,3315-3317,3319,3352-3354,3356,3363-3365,3367,3374-3376,3378,3394-3402,3408-3416,3498-3505,3842-3850,3852-3863,3866,3869-3872
+  s_df8bc89d1eb0d1::t_3ae09ca3d8c710 1265-1266,2046,2052-2056,2195,2200-2201
+  s_df8bc89d1eb0d1::t_101ea7382124ea 1810,1878
+src/lib/doctor/install-node.ts
+  s_df8bc89d1eb0d1::t_9b800d3c44b5a0 25,73-77
+  s_df8bc89d1eb0d1::t_90fe3193ae5589 14,102-105
+src/lib/web-view/cookie-import-task.ts
+  s_df8bc89d1eb0d1::t_5205a3b39cff99 67
+  s_df8bc89d1eb0d1::t_a557a8782172b4 5,7-8,12-22,24,26-28,30-45,51-66,68-79,91-93,98-101,106-108,110-118,120-126,129-130,132,134-138,145,155-164,168-171,175-177,179-180
+  s_df8bc89d1eb0d1::t_8b14b25a0505ce 46-50,102-104,127-128,131,133,165-167,172-174
+  s_df8bc89d1eb0d1::t_fcd4cf9309f6b8 80-90,95-97,109
+src/lib/core/job-store.ts
+  s_df8bc89d1eb0d1::t_9b800d3c44b5a0 69-74,79
+  s_df8bc89d1eb0d1::t_ee1e2f1727dd37 55-57
+  s_df8bc89d1eb0d1::t_e9e6ef14a5cf4e 54
+  s_df8bc89d1eb0d1::t_90fe3193ae5589 68,77-78,80-81,211
+  s_df8bc89d1eb0d1::t_fcd4cf9309f6b8 100,104,107-110
+  s_df8bc89d1eb0d1::t_4dc28ac203bed6 75-76,111
+src-tauri/src/app/events_contract.rs
+  s_df8bc89d1eb0d1::t_a1ad68ed7b15f7 1351-1358,1380-1381
+  s_df8bc89d1eb0d1::t_d04b4f592f98b9 558-628,630-635
+  s_df8bc89d1eb0d1::t_0a34dbfc5ce9a1 22,291,297,302,308-309
+src/lib/writing/sync.ts
+  s_df8bc89d1eb0d1::t_e57057a5299077 6-8,16,22-23
+  s_df8bc89d1eb0d1::t_9b800d3c44b5a0 9-15,17,21,24-27
+src/lib/tex/host.ts
+  s_df8bc89d1eb0d1::t_9b800d3c44b5a0 2-6,9-17,34-36,38,41-53,60-63,69-77,80-82,88,95-96,99-100
+  s_df8bc89d1eb0d1::t_ee1e2f1727dd37 89
+  s_df8bc89d1eb0d1::t_fcd4cf9309f6b8 78-79
+  s_df8bc89d1eb0d1::t_e57057a5299077 1,7,37,39-40,54
+  s_df8bc89d1eb0d1::t_27cdd0ac966b10 8,101
+src-tauri/src/features/paper/analyze/refs/mod.rs
+  s_df8bc89d1eb0d1::t_740f374e21e6a2 48,55-60,79,100,102
+src/i18n/locales/en/app.json
+  s_df8bc89d1eb0d1::t_90fe3193ae5589 480
+src-tauri/src/features/jobs/commands.rs
+  s_df8bc89d1eb0d1::t_a1ad68ed7b15f7 454-455,458-463,467-470,475-477,487-488,503-505,507-508,517,520-525,861-869,880-882,1064-1068,1079-1088,1092-1093,1097-1100,1102-1104,1215,1253-1255,1264-1266
+  s_df8bc89d1eb0d1::t_ef074ee6db6ddc 1071-1073
+  s_df8bc89d1eb0d1::t_567987f7e99586 1210-1214,1218
+  s_df8bc89d1eb0d1::t_2f7fd5616cc688 450,457,464-466,471-473,478-481,526,529,884,1038-1039,1042,1054,1057,1060,1062-1063,1069-1070,1094-1096,1101
+  s_df8bc89d1eb0d1::t_689aead2beb435 1074-1078
+  s_df8bc89d1eb0d1::t_0a34dbfc5ce9a1 97-100,116,474,518,527,846,873-879,883,1040,1058,1224,1229,1241,1252,1256
+  s_df8bc89d1eb0d1::t_5aef0136abe7d6 453,456,482-486,489-496,498-502,506,509-514,519,528
+  s_df8bc89d1eb0d1::t_9fb54eaa206abc 885
+src/i18n/locales/zh-CN/app.json
+  s_df8bc89d1eb0d1::t_90fe3193ae5589 474
+src/lib/pdf/layout/model.ts
+  s_df8bc89d1eb0d1::t_bad1d0020d246e 23
+src/components/shell/sidebar-browser-cookies.tsx
+  s_df8bc89d1eb0d1::t_a557a8782172b4 69,141-142,177,256
+  s_df8bc89d1eb0d1::t_8b14b25a0505ce 178-181
+src-tauri/src/app/mod.rs
+  s_df8bc89d1eb0d1::t_689aead2beb435 270
+  s_df8bc89d1eb0d1::t_0a34dbfc5ce9a1 631-633,637
+  s_df8bc89d1eb0d1::t_a1ad68ed7b15f7 634-636
+src-tauri/src/features/paper/analyze/layout/model_assets/mod.rs
+  s_df8bc89d1eb0d1::t_740f374e21e6a2 8,83
+src/lib/paper/import-actions.ts
+  s_df8bc89d1eb0d1::t_22610b0f0f2d55 348,351-352,356,437
+  s_df8bc89d1eb0d1::t_47610e18b138c8 302,315,433,554
+  s_df8bc89d1eb0d1::t_3ae09ca3d8c710 221,224
+  s_df8bc89d1eb0d1::t_ee1e2f1727dd37 222-223,236-237
+src-tauri/src/features/paper/import/job_runners.rs
+  s_df8bc89d1eb0d1::t_b4178e84a1173b 40,93
+  s_df8bc89d1eb0d1::t_87fdd1c47da395 55-57,112-114
+src/lib/core/bindings.ts
+  s_df8bc89d1eb0d1::t_2d10adf331b9cf 4696
+  s_df8bc89d1eb0d1::t_e52057f0c66db9 167,169-170,195-196,2879,2899,2906,3803,3807-3808,3816,3820,4744-4745,4791,4800,4883-4885
+  s_df8bc89d1eb0d1::t_576acc48c992ad 4887-4888
+src-tauri/src/features/paper/analyze/refs/commands.rs
+  s_df8bc89d1eb0d1::t_2562f236fd262c 8
+  s_df8bc89d1eb0d1::t_740f374e21e6a2 7,184,186-188,203
+src/lib/paper/import/connector-tasks.ts
+  s_df8bc89d1eb0d1::t_4381c0aa7e4399 73-74
+  s_df8bc89d1eb0d1::t_4c4cec226b930b 1-2,4-10,13-18,20-32,34-39,41-49,54-56,58-72,77-90,93-96,98-104
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "21fffd0eae8fbe650b2df98f85e108e720520ec6",
+  "prompts": {},
+  "sessions": {
+    "s_df8bc89d1eb0d1": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26a70-7d9a-7aa3-aeb7-b4a1661406d2",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Qiyuan Chen <chenqiyuan1012@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_ef86c6c6b577a7": 2
+  }
+}
