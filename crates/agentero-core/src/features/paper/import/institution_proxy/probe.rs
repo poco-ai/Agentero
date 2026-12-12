@@ -12,7 +12,8 @@ use super::registry::{campus_probe, CampusProbe};
 use super::rewrite::{ezproxy_rewrite, is_subdomain_mapped, subdomain_rewrite, wengine_rewrite};
 use super::session::{
     browser_pdf_fetch, browser_pdf_probe, fetch_bytes_checked_with_url,
-    fetch_bytes_checked_with_url_seeded, fetch_bytes_same_origin,
+    fetch_bytes_checked_with_url_seeded, fetch_bytes_same_origin, fetch_probe_response_seeded,
+    ProbeHttpResponse,
 };
 
 /// Result of the paywalled-PDF fallback. The caller owns file persistence.
@@ -350,13 +351,66 @@ pub struct InstitutionProxyProbe {
     pub bytes: usize,
 }
 
-/// Verify the configured campus page or, by default, a publisher PDF.
+#[derive(Debug, Clone, Copy)]
+struct ProbeTarget {
+    url: &'static str,
+    /// Open-access target: only counts as a verified PDF when the response was
+    /// served through the gateway itself (never via an unproxied redirect).
+    open_access: bool,
+}
+
+const GATEWAY_PROBE_TARGETS: &[ProbeTarget] = &[
+    ProbeTarget {
+        url: "https://arxiv.org/pdf/0704.0001.pdf",
+        open_access: true,
+    },
+    ProbeTarget {
+        url: "https://www.nature.com/articles/nature12373.pdf",
+        open_access: false,
+    },
+    ProbeTarget {
+        url: "https://dl.acm.org/doi/pdf/10.1145/2786805.2786814",
+        open_access: false,
+    },
+];
+
+const EZPROXY_PROBE_TARGETS: &[ProbeTarget] = &[
+    ProbeTarget {
+        url: "https://doi.org/10.1038/nature12373",
+        open_access: false,
+    },
+    ProbeTarget {
+        url: "https://dl.acm.org/doi/pdf/10.1145/2786805.2786814",
+        open_access: false,
+    },
+    ProbeTarget {
+        url: "https://arxiv.org/pdf/0704.0001.pdf",
+        open_access: true,
+    },
+];
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum GatewayRootState {
+    Authenticated,
+    AuthRequired,
+    Inconclusive(String),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum GatewayProbeOutcome {
+    Pdf(usize),
+    AuthRequired,
+    SessionConfirmed,
+    Inconclusive(String),
+}
+
+/// Verify the configured campus page or, by default, the gateway session and
+/// a resilient set of PDF probe targets.
 pub async fn probe_institution_proxy(
     kind: InstitutionProxyKind,
     prefix: &str,
     cookie: &str,
 ) -> Result<InstitutionProxyProbe, String> {
-    const PROBE_DOI: &str = "10.1038/nature12373";
     let prefix = prefix.trim().trim_end_matches('/');
     if prefix.is_empty() {
         return Err("proxy prefix is empty".into());
@@ -372,11 +426,92 @@ pub async fn probe_institution_proxy(
     if kind == InstitutionProxyKind::Carsi {
         return probe_carsi(prefix, cookie).await;
     }
-    let target = "https://www.nature.com/articles/nature12373.pdf";
-    let (rewritten, seeds) = match kind {
-        InstitutionProxyKind::Direct => {
-            return Err("direct mode has no gateway to probe".into());
+    if kind == InstitutionProxyKind::Direct {
+        return Err("direct mode has no gateway to probe".into());
+    }
+    let cookie = cookie.trim();
+    if cookie.is_empty() {
+        return Err("not logged in: no saved institution proxy cookie".into());
+    }
+
+    // Wengine and Astraeus-style subdomain gateways issue session/ticket cookies
+    // even before sign-in. Checking the gateway root first fails fast on
+    // unauthenticated cookies without hammering upstream publishers.
+    if matches!(
+        kind,
+        InstitutionProxyKind::Wengine | InstitutionProxyKind::Subdomain
+    ) {
+        if let Ok(root_res) = fetch_probe_response_seeded(prefix, cookie, &[prefix]).await {
+            if classify_gateway_root_response(prefix, &root_res) == GatewayRootState::AuthRequired {
+                return Err("authentication required: gateway redirected to login".into());
+            }
         }
+    }
+
+    let targets = match kind {
+        InstitutionProxyKind::EzProxy => EZPROXY_PROBE_TARGETS,
+        _ => GATEWAY_PROBE_TARGETS,
+    };
+    probe_gateway_targets(kind, prefix, cookie, targets).await
+}
+
+async fn probe_gateway_targets(
+    kind: InstitutionProxyKind,
+    prefix: &str,
+    cookie: &str,
+    targets: &[ProbeTarget],
+) -> Result<InstitutionProxyProbe, String> {
+    let mut session_confirmed = false;
+    let mut last_error: Option<String> = None;
+
+    for target in targets {
+        let (rewritten, seeds) = rewrite_probe_target(kind, prefix, target.url)?;
+        let seed_refs: Vec<&str> = seeds.iter().map(String::as_str).collect();
+        match fetch_probe_response_seeded(&rewritten, cookie, &seed_refs).await {
+            Ok(res) => match classify_gateway_probe_response(kind, prefix, *target, &res) {
+                GatewayProbeOutcome::Pdf(bytes) => {
+                    return Ok(InstitutionProxyProbe {
+                        scope: InstitutionProxyProbeScope::Pdf,
+                        kind: kind.as_str(),
+                        bytes,
+                    });
+                }
+                GatewayProbeOutcome::AuthRequired => {
+                    return Err("authentication required: gateway redirected to login".into());
+                }
+                GatewayProbeOutcome::SessionConfirmed => {
+                    session_confirmed = true;
+                }
+                GatewayProbeOutcome::Inconclusive(reason) => {
+                    last_error = Some(reason);
+                }
+            },
+            Err(err) => {
+                last_error = Some(err);
+            }
+        }
+    }
+
+    if session_confirmed {
+        return Ok(InstitutionProxyProbe {
+            scope: InstitutionProxyProbeScope::Session,
+            kind: kind.as_str(),
+            bytes: 0,
+        });
+    }
+
+    Err(last_error.unwrap_or_else(|| {
+        "response was HTML, not a PDF (institution may not subscribe to this journal)".into()
+    }))
+}
+
+fn rewrite_probe_target(
+    kind: InstitutionProxyKind,
+    prefix: &str,
+    target_url: &str,
+) -> Result<(String, Vec<String>), String> {
+    match kind {
+        InstitutionProxyKind::Direct => Err("direct mode has no gateway to probe".into()),
         InstitutionProxyKind::Carsi => unreachable!("CARSI is probed above"),
         InstitutionProxyKind::Auto => unreachable!("Auto is resolved above"),
         InstitutionProxyKind::EzProxy => {
@@ -388,37 +523,135 @@ pub async fn probe_institution_proxy(
             if !ez.contains('?') {
                 ez.push_str("/login?url=");
             }
-            (
-                ezproxy_rewrite(&ez, &format!("https://doi.org/{PROBE_DOI}")),
-                Vec::new(),
-            )
+            let rewritten = ezproxy_rewrite(&ez, target_url);
+            let gateway_origin = prefix.split("/login").next().unwrap_or(prefix).to_string();
+            Ok((rewritten, vec![gateway_origin]))
         }
-        InstitutionProxyKind::Wengine => (
-            wengine_rewrite(prefix, target).ok_or_else(|| "wengine rewrite failed".to_string())?,
-            Vec::new(),
-        ),
+        InstitutionProxyKind::Wengine => {
+            let rewritten = wengine_rewrite(prefix, target_url)
+                .ok_or_else(|| "wengine rewrite failed".to_string())?;
+            Ok((rewritten, vec![prefix.to_string()]))
+        }
         InstitutionProxyKind::Subdomain => {
-            let mapped = subdomain_rewrite(prefix, target)
+            let mapped = subdomain_rewrite(prefix, target_url)
                 .ok_or_else(|| "subdomain rewrite failed".to_string())?;
             // The gateway session cookie must also be present when the mapped
             // host redirects through `/vpn_key/update`.
-            (mapped.clone(), vec![prefix.to_string(), mapped])
+            Ok((mapped.clone(), vec![prefix.to_string(), mapped]))
+        }
+    }
+}
+
+fn classify_gateway_root_response(prefix: &str, res: &ProbeHttpResponse) -> GatewayRootState {
+    if res.status == 401 || is_login_url(&res.final_url) {
+        return GatewayRootState::AuthRequired;
+    }
+    let (Ok(gateway), Ok(final_url)) = (
+        reqwest::Url::parse(prefix),
+        reqwest::Url::parse(&res.final_url),
+    ) else {
+        return GatewayRootState::Inconclusive("invalid gateway URL".into());
+    };
+    if final_url.origin() != gateway.origin() {
+        return GatewayRootState::AuthRequired;
+    }
+    if looks_like_gateway_login_html(&res.bytes) {
+        return GatewayRootState::AuthRequired;
+    }
+    if (200..300).contains(&res.status) {
+        GatewayRootState::Authenticated
+    } else {
+        GatewayRootState::Inconclusive(format!("HTTP {}", res.status))
+    }
+}
+
+fn classify_gateway_probe_response(
+    kind: InstitutionProxyKind,
+    prefix: &str,
+    target: ProbeTarget,
+    res: &ProbeHttpResponse,
+) -> GatewayProbeOutcome {
+    if res.status == 401 {
+        return GatewayProbeOutcome::AuthRequired;
+    }
+    let gateway_origin_str = prefix.split("/login").next().unwrap_or(prefix);
+    let Ok(gateway_url) = reqwest::Url::parse(gateway_origin_str) else {
+        return GatewayProbeOutcome::Inconclusive("invalid gateway prefix".into());
+    };
+    let Ok(final_url) = reqwest::Url::parse(&res.final_url) else {
+        return GatewayProbeOutcome::Inconclusive("invalid probe response URL".into());
+    };
+
+    let is_pdf =
+        (200..300).contains(&res.status) && res.bytes.len() >= 4 && &res.bytes[..4] == b"%PDF";
+
+    let on_gateway_proxy = match kind {
+        InstitutionProxyKind::Wengine => {
+            final_url.origin() == gateway_url.origin()
+                && (final_url.path().starts_with("/https/")
+                    || final_url.path().starts_with("/http/"))
+        }
+        InstitutionProxyKind::Subdomain => {
+            is_subdomain_mapped(&res.final_url, gateway_origin_str)
+                && final_url.host_str() != gateway_url.host_str()
+        }
+        InstitutionProxyKind::EzProxy => {
+            let proxied_subdomain = is_subdomain_mapped(&res.final_url, gateway_origin_str)
+                && final_url.host_str() != gateway_url.host_str();
+            let proxied_port = final_url.host_str() == gateway_url.host_str()
+                && final_url.port_or_known_default() != gateway_url.port_or_known_default()
+                && !is_login_url(&res.final_url);
+            proxied_subdomain || proxied_port
+        }
+        InstitutionProxyKind::Direct | InstitutionProxyKind::Carsi | InstitutionProxyKind::Auto => {
+            false
         }
     };
-    let seeds: Vec<&str> = seeds.iter().map(String::as_str).collect();
-    let (bytes, final_url) =
-        fetch_bytes_checked_with_url_seeded(&rewritten, cookie.trim(), &seeds).await?;
-    if bytes.len() >= 4 && &bytes[..4] == b"%PDF" {
-        return Ok(InstitutionProxyProbe {
-            scope: InstitutionProxyProbeScope::Pdf,
-            kind: kind.as_str(),
-            bytes: bytes.len(),
-        });
+
+    if is_pdf {
+        if !target.open_access || on_gateway_proxy {
+            return GatewayProbeOutcome::Pdf(res.bytes.len());
+        }
+        return GatewayProbeOutcome::Inconclusive(
+            "gateway redirected open-access probe off-proxy".into(),
+        );
     }
-    if is_login_url(&final_url) {
-        return Err("authentication required: gateway redirected to login".into());
+
+    if on_gateway_proxy {
+        if looks_like_gateway_login_html(&res.bytes) {
+            return GatewayProbeOutcome::AuthRequired;
+        }
+        // Gateway accepted the session cookie and forwarded the request to the
+        // proxied publisher; bot walls (403/503) or unsubscribed HTML pages do
+        // not invalidate the gateway session itself.
+        if (200..500).contains(&res.status) || res.status == 503 {
+            return GatewayProbeOutcome::SessionConfirmed;
+        }
+        return GatewayProbeOutcome::Inconclusive(format!("HTTP {}", res.status));
     }
-    Err("response was HTML, not a PDF (institution may not subscribe to this journal)".into())
+
+    if is_login_url(&res.final_url) || looks_like_gateway_login_html(&res.bytes) {
+        return GatewayProbeOutcome::AuthRequired;
+    }
+
+    if matches!(
+        kind,
+        InstitutionProxyKind::Wengine | InstitutionProxyKind::Subdomain
+    ) && final_url.origin() != gateway_url.origin()
+    {
+        let target_host = reqwest::Url::parse(target.url)
+            .ok()
+            .and_then(|u| u.host_str().map(str::to_ascii_lowercase));
+        let landed_host = final_url.host_str().map(str::to_ascii_lowercase);
+        if target_host != landed_host {
+            return GatewayProbeOutcome::AuthRequired;
+        }
+    }
+
+    GatewayProbeOutcome::Inconclusive(format!(
+        "response was HTML (HTTP {}), not a PDF",
+        res.status
+    ))
 }
 
 async fn probe_campus_page(
@@ -427,7 +660,7 @@ async fn probe_campus_page(
     probe: &CampusProbe,
 ) -> Result<InstitutionProxyProbe, String> {
     if cookie.trim().is_empty() {
-        return Err("authentication required: institution proxy cookie is missing".into());
+        return Err("not logged in: no saved institution proxy cookie".into());
     }
     let url: reqwest::Url = wengine_rewrite(prefix, &probe.url)
         .and_then(|rewritten| rewritten.parse().ok())
@@ -468,7 +701,11 @@ async fn probe_carsi(prefix: &str, cookie: &str) -> Result<InstitutionProxyProbe
                 });
             }
             Err(e) if e.contains("authentication required") => {
-                return Err("authentication required: publisher redirected to login".into());
+                return Err(if has_session {
+                    "authentication required: publisher redirected to login".into()
+                } else {
+                    "not logged in: sign in via CARSI so the publisher session is active".into()
+                });
             }
             Err(e) => browser_error = Some(e),
         }
@@ -481,8 +718,9 @@ async fn probe_carsi(prefix: &str, cookie: &str) -> Result<InstitutionProxyProbe
             Some(e) => {
                 format!("publisher PDF probe failed and no CARSI session cookie was captured: {e}")
             }
-            None => "authentication required: sign in via CARSI so the publisher session is active"
-                .to_string(),
+            None => {
+                "not logged in: sign in via CARSI so the publisher session is active".to_string()
+            }
         });
     }
     // HTTP fallback: a PDF confirms access, a login redirect means expired.
@@ -522,18 +760,50 @@ fn is_login_url(final_url: &str) -> bool {
         let host = url.host_str().unwrap_or_default().to_ascii_lowercase();
         [
             "/login",
+            "/do-login",
             "/sign_in",
             "/authserver",
             "/vpn_key",
             "/cas",
             "/sso",
+            "/idp/",
+            "/oauth/",
+            "/saml",
         ]
         .iter()
         .any(|part| path.contains(part))
-            || ["login.", "sso.", "cas.", "passport."]
-                .iter()
-                .any(|part| host.starts_with(part))
+            || [
+                "login.",
+                "sso.",
+                "cas.",
+                "passport.",
+                "ids.",
+                "idp.",
+                "iaaa.",
+                "jaccount.",
+                "zjuam.",
+                "auth.",
+                "uia.",
+            ]
+            .iter()
+            .any(|part| host.starts_with(part))
     })
+}
+
+fn looks_like_gateway_login_html(bytes: &[u8]) -> bool {
+    let prefix = &bytes[..bytes.len().min(32 * 1024)];
+    let Ok(html) = std::str::from_utf8(prefix) else {
+        return false;
+    };
+    let lower = html.to_ascii_lowercase();
+    lower.contains("action=\"/do-login\"")
+        || lower.contains("action='/do-login'")
+        || lower.contains("action=\"/users/sign_in\"")
+        || lower.contains("action='/users/sign_in'")
+        || lower.contains("action=\"/login\"")
+        || lower.contains("action='/login'")
+        || (lower.contains("name=\"auth_type\"") && lower.contains("password"))
+        || (lower.contains("ezproxy") && lower.contains("type=\"password\""))
 }
 
 #[cfg(test)]
@@ -555,5 +825,343 @@ mod tests {
         assert!(links.contains(&"https://webvpn.example.edu/doi/pdf/10.1/x".to_string()));
         assert!(links.contains(&"https://webvpn.example.edu/delivery/getFullTxt.cpx".to_string()));
         assert!(!links.iter().any(|l| l.ends_with("/article")));
+    }
+
+    #[test]
+    fn classify_wengine_bot_wall_and_html_confirm_session() {
+        let prefix = "https://webvpn.example.edu";
+        let target = ProbeTarget {
+            url: "https://www.nature.com/articles/nature12373.pdf",
+            open_access: false,
+        };
+        let proxied = wengine_rewrite(prefix, target.url).unwrap();
+
+        // Publisher returns 200 HTML (bot wall or unsubscribed journal) via gateway.
+        let html_res = ProbeHttpResponse {
+            status: 200,
+            final_url: proxied.clone(),
+            bytes: b"<html><body>Access through your institution</body></html>".to_vec(),
+        };
+        assert_eq!(
+            classify_gateway_probe_response(
+                InstitutionProxyKind::Wengine,
+                prefix,
+                target,
+                &html_res
+            ),
+            GatewayProbeOutcome::SessionConfirmed
+        );
+
+        // Publisher returns 403 WAF challenge via gateway.
+        let waf_res = ProbeHttpResponse {
+            status: 403,
+            final_url: proxied.clone(),
+            bytes: b"<html><body>Just a moment...</body></html>".to_vec(),
+        };
+        assert_eq!(
+            classify_gateway_probe_response(
+                InstitutionProxyKind::Wengine,
+                prefix,
+                target,
+                &waf_res
+            ),
+            GatewayProbeOutcome::SessionConfirmed
+        );
+
+        // Publisher returns actual PDF via gateway.
+        let pdf_res = ProbeHttpResponse {
+            status: 200,
+            final_url: proxied,
+            bytes: b"%PDF-1.7\n...".to_vec(),
+        };
+        assert_eq!(
+            classify_gateway_probe_response(
+                InstitutionProxyKind::Wengine,
+                prefix,
+                target,
+                &pdf_res
+            ),
+            GatewayProbeOutcome::Pdf(12)
+        );
+    }
+
+    #[test]
+    fn classify_wengine_login_and_sso_redirects_require_auth() {
+        let prefix = "https://webvpn.example.edu";
+        let target = ProbeTarget {
+            url: "https://www.nature.com/articles/nature12373.pdf",
+            open_access: false,
+        };
+
+        let login_res = ProbeHttpResponse {
+            status: 200,
+            final_url: "https://webvpn.example.edu/login".to_string(),
+            bytes: b"<html><form action=\"/do-login\"></form></html>".to_vec(),
+        };
+        assert_eq!(
+            classify_gateway_probe_response(
+                InstitutionProxyKind::Wengine,
+                prefix,
+                target,
+                &login_res
+            ),
+            GatewayProbeOutcome::AuthRequired
+        );
+
+        let sso_res = ProbeHttpResponse {
+            status: 200,
+            final_url: "https://zjuam.example.edu/authorize".to_string(),
+            bytes: b"<html>SSO</html>".to_vec(),
+        };
+        assert_eq!(
+            classify_gateway_probe_response(
+                InstitutionProxyKind::Wengine,
+                prefix,
+                target,
+                &sso_res
+            ),
+            GatewayProbeOutcome::AuthRequired
+        );
+
+        let root_login = ProbeHttpResponse {
+            status: 200,
+            final_url: "https://webvpn.example.edu/".to_string(),
+            bytes: b"<html><form action=\"/do-login\"><input type=\"password\"></form></html>"
+                .to_vec(),
+        };
+        assert_eq!(
+            classify_gateway_root_response(prefix, &root_login),
+            GatewayRootState::AuthRequired
+        );
+
+        let root_portal = ProbeHttpResponse {
+            status: 200,
+            final_url: "https://webvpn.example.edu/".to_string(),
+            bytes: b"<html><body>WebVPN Resource Portal</body></html>".to_vec(),
+        };
+        assert_eq!(
+            classify_gateway_root_response(prefix, &root_portal),
+            GatewayRootState::Authenticated
+        );
+    }
+
+    #[test]
+    fn classify_subdomain_and_ezproxy_session_vs_unproxied_oa() {
+        let sub_prefix = "https://webvpn.bjmu.edu.cn";
+        let oa_target = ProbeTarget {
+            url: "https://arxiv.org/pdf/0704.0001.pdf",
+            open_access: true,
+        };
+        let mapped = subdomain_rewrite(sub_prefix, oa_target.url).unwrap();
+        let sub_html = ProbeHttpResponse {
+            status: 200,
+            final_url: mapped.clone(),
+            bytes: b"<html>publisher page</html>".to_vec(),
+        };
+        assert_eq!(
+            classify_gateway_probe_response(
+                InstitutionProxyKind::Subdomain,
+                sub_prefix,
+                oa_target,
+                &sub_html
+            ),
+            GatewayProbeOutcome::SessionConfirmed
+        );
+        let sub_pdf = ProbeHttpResponse {
+            status: 200,
+            final_url: mapped,
+            bytes: b"%PDF-1.4\n".to_vec(),
+        };
+        assert_eq!(
+            classify_gateway_probe_response(
+                InstitutionProxyKind::Subdomain,
+                sub_prefix,
+                oa_target,
+                &sub_pdf
+            ),
+            GatewayProbeOutcome::Pdf(9)
+        );
+
+        // EZProxy redirecting an OA target off-proxy must NOT count as a valid
+        // authenticated gateway session.
+        let ez_prefix = "https://ezproxy.example.edu/login?url=";
+        let unproxied_oa = ProbeHttpResponse {
+            status: 200,
+            final_url: "https://arxiv.org/pdf/0704.0001.pdf".to_string(),
+            bytes: b"%PDF-1.4\n".to_vec(),
+        };
+        assert!(matches!(
+            classify_gateway_probe_response(
+                InstitutionProxyKind::EzProxy,
+                ez_prefix,
+                oa_target,
+                &unproxied_oa
+            ),
+            GatewayProbeOutcome::Inconclusive(_)
+        ));
+
+        // EZProxy proxied publisher host returning HTML confirms the session.
+        let ez_proxied_html = ProbeHttpResponse {
+            status: 200,
+            final_url: "https://www-nature-com.ezproxy.example.edu/articles/nature12373"
+                .to_string(),
+            bytes: b"<html>Nature</html>".to_vec(),
+        };
+        assert_eq!(
+            classify_gateway_probe_response(
+                InstitutionProxyKind::EzProxy,
+                ez_prefix,
+                ProbeTarget {
+                    url: "https://doi.org/10.1038/nature12373",
+                    open_access: false,
+                },
+                &ez_proxied_html
+            ),
+            GatewayProbeOutcome::SessionConfirmed
+        );
+    }
+
+    #[tokio::test]
+    async fn probe_institution_proxy_reports_not_logged_in_on_empty_cookie() {
+        let err = probe_institution_proxy(
+            InstitutionProxyKind::Wengine,
+            "https://webvpn.example.edu",
+            "",
+        )
+        .await
+        .err()
+        .expect("empty cookie must fail");
+        assert!(
+            err.contains("not logged in"),
+            "expected not logged in error, got: {err}"
+        );
+    }
+
+    /// Minimal loopback HTTP server for end-to-end gateway probe tests.
+    fn spawn_mock_gateway<F>(handler: F) -> String
+    where
+        F: Fn(&str, &str) -> String + Send + Sync + 'static,
+    {
+        use std::io::{Read, Write};
+        use std::net::TcpListener;
+        use std::sync::Arc;
+
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let handler = Arc::new(handler);
+        std::thread::spawn(move || {
+            for stream in listener.incoming().flatten() {
+                let handler = Arc::clone(&handler);
+                std::thread::spawn(move || {
+                    let mut stream = stream;
+                    let mut buf = [0u8; 4096];
+                    let n = stream.read(&mut buf).unwrap_or(0);
+                    if n == 0 {
+                        return;
+                    }
+                    let req = String::from_utf8_lossy(&buf[..n]);
+                    let path = req
+                        .lines()
+                        .next()
+                        .and_then(|line| line.split_whitespace().nth(1))
+                        .unwrap_or("/");
+                    let cookie = req
+                        .lines()
+                        .find_map(|line| {
+                            let (k, v) = line.split_once(':')?;
+                            k.eq_ignore_ascii_case("cookie")
+                                .then(|| v.trim().to_string())
+                        })
+                        .unwrap_or_default();
+                    let resp = handler(path, &cookie);
+                    let _ = stream.write_all(resp.as_bytes());
+                });
+            }
+        });
+        format!("http://127.0.0.1:{}", addr.port())
+    }
+
+    fn http_response(status: &str, headers: &str, body: &str) -> String {
+        format!(
+            "HTTP/1.1 {status}\r\n{headers}Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
+            body.len()
+        )
+    }
+
+    #[tokio::test]
+    async fn wengine_probe_distinguishes_unauth_ticket_session_and_fallback_pdf() {
+        let arxiv_host = super::super::rewrite::wengine_host("arxiv.org");
+        let nature_host = super::super::rewrite::wengine_host("www.nature.com");
+
+        // 1. Unauthenticated wengine_vpn_ticket redirects to /login -> authentication required.
+        let unauth_prefix = spawn_mock_gateway(|path, _cookie| {
+            if path == "/login" {
+                http_response("200 OK", "", "<form action=\"/do-login\">Sign in</form>")
+            } else {
+                http_response("302 Found", "Location: /login\r\n", "")
+            }
+        });
+        let err = probe_institution_proxy(
+            InstitutionProxyKind::Wengine,
+            &unauth_prefix,
+            "wengine_vpn_ticket=unauthenticated",
+        )
+        .await
+        .err()
+        .expect("unauthenticated ticket must fail");
+        assert!(
+            err.contains("authentication required"),
+            "expected auth required, got: {err}"
+        );
+
+        // 2. Authenticated ticket where every publisher returns HTML/403 bot wall -> Session.
+        let session_prefix = spawn_mock_gateway(|path, cookie| {
+            if !cookie.contains("wengine_vpn_ticket=valid") {
+                return http_response("302 Found", "Location: /login\r\n", "");
+            }
+            if path == "/" {
+                http_response("200 OK", "", "<html>Portal</html>")
+            } else {
+                http_response("403 Forbidden", "", "<html>Bot challenge</html>")
+            }
+        });
+        let probe = probe_institution_proxy(
+            InstitutionProxyKind::Wengine,
+            &session_prefix,
+            "wengine_vpn_ticket=valid",
+        )
+        .await
+        .expect("authenticated gateway with publisher bot wall must return Session");
+        assert!(matches!(probe.scope, InstitutionProxyProbeScope::Session));
+        assert_eq!(probe.kind, "wengine");
+
+        // 3. Authenticated ticket where first target (arxiv) returns 403 but fallback (nature) serves PDF -> Pdf.
+        let fallback_prefix = spawn_mock_gateway(move |path, cookie| {
+            if !cookie.contains("wengine_vpn_ticket=valid") {
+                return http_response("302 Found", "Location: /login\r\n", "");
+            }
+            if path == "/" {
+                http_response("200 OK", "", "<html>Portal</html>")
+            } else if path.contains(&arxiv_host) {
+                http_response("403 Forbidden", "", "Domain blocked")
+            } else if path.contains(&nature_host) {
+                http_response(
+                    "200 OK",
+                    "Content-Type: application/pdf\r\n",
+                    "%PDF-1.7\n123",
+                )
+            } else {
+                http_response("403 Forbidden", "", "Blocked")
+            }
+        });
+        let probe = probe_institution_proxy(
+            InstitutionProxyKind::Wengine,
+            &fallback_prefix,
+            "wengine_vpn_ticket=valid",
+        )
+        .await
+        .expect("fallback publisher PDF must succeed");
+        assert!(matches!(probe.scope, InstitutionProxyProbeScope::Pdf));
+        assert_eq!(probe.bytes, 12);
     }
 }
