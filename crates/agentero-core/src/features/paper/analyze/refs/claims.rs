@@ -15,7 +15,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::error::AppError;
 use crate::features::paper::analyze::refs::latex;
-use crate::features::paper::analyze::refs::{CiteSidecar, Citation};
+use crate::features::paper::analyze::refs::{Citation, CiteSidecar};
 use crate::features::paper::analyze::refs::{CitationCheckSidecar, MatchedRecord};
 
 /// One in-text claim attributed to one reference.
@@ -54,12 +54,71 @@ const CITE_COMMANDS: &[&str] = &["citep", "citet", "citealt", "citealp", "cite"]
 
 /// Words too generic to drive passage selection.
 const STOPWORDS: &[&str] = &[
-    "the", "and", "for", "with", "that", "this", "from", "have", "has", "are", "was", "were",
-    "which", "such", "into", "their", "these", "those", "been", "also", "than", "then", "when",
-    "where", "while", "using", "used", "use", "based", "can", "may", "more", "most", "other",
-    "however", "therefore", "thus", "hence", "between", "both", "each", "some", "any", "all",
-    "not", "but", "our", "its", "his", "her", "they", "them", "we", "as", "at", "by", "in",
-    "on", "of", "to", "is", "it", "an", "or", "be",
+    "the",
+    "and",
+    "for",
+    "with",
+    "that",
+    "this",
+    "from",
+    "have",
+    "has",
+    "are",
+    "was",
+    "were",
+    "which",
+    "such",
+    "into",
+    "their",
+    "these",
+    "those",
+    "been",
+    "also",
+    "than",
+    "then",
+    "when",
+    "where",
+    "while",
+    "using",
+    "used",
+    "use",
+    "based",
+    "can",
+    "may",
+    "more",
+    "most",
+    "other",
+    "however",
+    "therefore",
+    "thus",
+    "hence",
+    "between",
+    "both",
+    "each",
+    "some",
+    "any",
+    "all",
+    "not",
+    "but",
+    "our",
+    "its",
+    "his",
+    "her",
+    "they",
+    "them",
+    "we",
+    "as",
+    "at",
+    "by",
+    "in",
+    "on",
+    "of",
+    "to",
+    "is",
+    "it",
+    "an",
+    "or",
+    "be",
 ];
 
 /// Maximum claims verified per run: the LLM tier is expensive, and long
@@ -106,7 +165,11 @@ pub fn extract_claims(
 fn collect_tex_sources(paper_dir: &Path) -> Vec<String> {
     let mut files = Vec::new();
     let source = paper_dir.join("source");
-    let root = if source.is_dir() { source } else { paper_dir.to_path_buf() };
+    let root = if source.is_dir() {
+        source
+    } else {
+        paper_dir.to_path_buf()
+    };
     let Ok(entries) = std::fs::read_dir(&root) else {
         return Vec::new();
     };
@@ -163,7 +226,9 @@ fn find_cite_commands(text: &str) -> Vec<CiteOccurrence> {
         }
         for _ in 0..2 {
             if j < bytes.len() && bytes[j] == b'[' {
-                let Some(close) = text[j..].find(']') else { break };
+                let Some(close) = text[j..].find(']') else {
+                    break;
+                };
                 j += close + 1;
             }
         }
@@ -217,7 +282,9 @@ fn strip_cite_commands(text: &str) -> String {
                 }
                 for _ in 0..2 {
                     if j < bytes.len() && bytes[j] == b'[' {
-                        let Some(close) = text[j..].find(']') else { break };
+                        let Some(close) = text[j..].find(']') else {
+                            break;
+                        };
                         j += close + 1;
                     }
                 }
@@ -356,8 +423,7 @@ fn parse_marker_numbers(marker: &str) -> Vec<usize> {
     for part in inner.split(',') {
         let part = part.trim();
         if let Some((from, to)) = part.split_once('-') {
-            if let (Ok(from), Ok(to)) = (from.trim().parse::<usize>(), to.trim().parse::<usize>())
-            {
+            if let (Ok(from), Ok(to)) = (from.trim().parse::<usize>(), to.trim().parse::<usize>()) {
                 // Expanding a huge range would be nonsense: cap at 10.
                 for n in from..=to.min(from + 9) {
                     numbers.push(n);
@@ -384,7 +450,10 @@ pub async fn claim_evidence(
         if let Ok(text) = std::fs::read_to_string(&paper_md) {
             let trimmed = text.trim();
             if trimmed.chars().count() > 500 {
-                return Ok((Some(cap_chars(trimmed, MAX_EVIDENCE_CHARS)), EvidenceSource::Library));
+                return Ok((
+                    Some(cap_chars(trimmed, MAX_EVIDENCE_CHARS)),
+                    EvidenceSource::Library,
+                ));
             }
         }
     }
@@ -393,12 +462,19 @@ pub async fn claim_evidence(
     #[cfg(any(target_os = "ios", target_os = "android"))]
     let _ = matched;
     #[cfg(not(any(target_os = "ios", target_os = "android")))]
-    if let Some(url) = matched.and_then(|m| m.pdf_url.as_deref()).map(str::trim).filter(|u| !u.is_empty()) {
+    if let Some(url) = matched
+        .and_then(|m| m.pdf_url.as_deref())
+        .map(str::trim)
+        .filter(|u| !u.is_empty())
+    {
         let bytes = download_pdf(url).await?;
         if let Some(text) = extract_pdf_text(&bytes) {
             let trimmed = text.trim();
             if trimmed.chars().count() > 500 {
-                return Ok((Some(cap_chars(trimmed, MAX_EVIDENCE_CHARS)), EvidenceSource::OpenAccessPdf));
+                return Ok((
+                    Some(cap_chars(trimmed, MAX_EVIDENCE_CHARS)),
+                    EvidenceSource::OpenAccessPdf,
+                ));
             }
         }
     }
@@ -449,7 +525,14 @@ async fn download_pdf(url: &str) -> Result<Vec<u8>, AppError> {
 fn extract_pdf_text(bytes: &[u8]) -> Option<String> {
     crate::features::pdf::text::extract_text(bytes, None, 120_000)
         .ok()
-        .map(|pages| pages.pages.into_iter().map(|p| p.text).collect::<Vec<_>>().join("\n"))
+        .map(|pages| {
+            pages
+                .pages
+                .into_iter()
+                .map(|p| p.text)
+                .collect::<Vec<_>>()
+                .join("\n")
+        })
 }
 
 fn cap_chars(text: &str, max: usize) -> String {
@@ -575,9 +658,7 @@ We build on \citet[AlexNet]{early} and on the transformer of \cite{vit}.
             *id == "cite-openseg" && s.contains("open-vocabulary segmentation")
         }));
         // Cite commands render as readable markers, not raw TeX.
-        assert!(pairs
-            .iter()
-            .any(|(_, s)| s.contains("[openseg; zsseg]")));
+        assert!(pairs.iter().any(|(_, s)| s.contains("[openseg; zsseg]")));
         assert!(pairs.iter().all(|(_, s)| !s.contains("\\cite")));
     }
 
