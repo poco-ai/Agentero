@@ -1,0 +1,19 @@
+docs/content/docs/usage/translate/full-text.mdx
+  s_c67a95606e2ef0::t_882e797ea10742 17,26-33
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "9ea0c1cdeac2bd37fda4fed3f840a2a22c8c2c50",
+  "prompts": {},
+  "sessions": {
+    "s_c67a95606e2ef0": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26ad9-6042-7a90-bb47-abe1af6d3685",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Qiyuan Chen <chenqiyuan1012@gmail.com>"
+    }
+  }
+}
