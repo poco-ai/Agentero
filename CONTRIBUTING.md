@@ -26,7 +26,9 @@ pnpm ios:dev
 
 `ios:doctor` 会检查 SDK、Xcode 工程并列出可用模拟器。缺少运行时时可用 [Apple 的组件下载命令](https://developer.apple.com/documentation/xcode/downloading-and-installing-additional-xcode-components) `xcodebuild -downloadPlatform iOS`。若已安装运行时但列表为空，在 Xcode 创建一台 iPhone 模拟器。可将列表中的设备名作为参数传给 `pnpm ios:dev`。调试真机时另需配置开发签名。
 
-联调时用桌面应用打开测试用本地知识库，开启 **设置 → 移动端访问**，复制配对链接到模拟器，在桌面核对并批准。浏览器访问 `pnpm dev` 打印的地址并追加 `?mobilePreview=1` 可预览未配对界面。原生配对、Keychain 和重连需要在模拟器或真机验证。
+调试时保留运行 `pnpm ios:dev` 的终端。开发版从 Vite 加载前端，关闭开发服务器后会无法访问页面。联调时用桌面应用打开测试用本地知识库，开启 **设置 → 移动端访问**。先在模拟器里启动 Agentero，再点 **输入配对链接** 并粘贴桌面生成的链接，在电脑上核对并批准。iOS 从完全退出状态打开链接时可能没有预填内容。
+
+浏览器访问 `pnpm dev` 打印的地址并追加 `?mobilePreview=1` 可预览未配对界面。原生配对、Keychain 和重连需要在模拟器或真机验证。
 
 ## 提交
 
