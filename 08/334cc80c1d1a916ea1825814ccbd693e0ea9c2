@@ -1,0 +1,51 @@
+src/lib/settings/store.ts
+  s_db17655f42d971::t_fef98d8cb66e62 874-880
+src/lib/pdf/reader-colors.ts
+  s_db17655f42d971::t_fef98d8cb66e62 14-16,18-26
+  s_db17655f42d971::t_8ce9f4bb324e2a 27
+  s_db17655f42d971::t_923650da530c45 1-13,17,28
+src/components/settings/panes/translate-pane.tsx
+  s_db17655f42d971::t_fef98d8cb66e62 57,585-587,591-594,610-618,625-634,637-645
+  s_db17655f42d971::t_923650da530c45 573-584,588-590,595-609,619-624,635-636,646-650
+  s_db17655f42d971::t_84c99c44377701 651-652
+src/i18n/locales/zh-CN/settings.json
+  s_db17655f42d971::t_923650da530c45 730-737
+src/i18n/locales/en/settings.json
+  s_db17655f42d971::t_923650da530c45 731-738
+src-tauri/src/features/system/settings/mod.rs
+  s_db17655f42d971::t_74a4325ab255a5 500-503,551-552,1983-1992
+src/lib/core/bindings.ts
+  s_db17655f42d971::t_9cdb63bf5cb698 8239-8240
+src/lib/settings/host-defaults.ts
+  s_db17655f42d971::t_206c3241d1c520 46-47
+src/lib/translate/types.ts
+  s_db17655f42d971::t_8d426a1c156d83 47-49
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "08334cc80c1d1a916ea1825814ccbd693e0ea9c2",
+  "prompts": {},
+  "sessions": {
+    "s_db17655f42d971": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26ad2-6ae0-7b62-b7dc-ed5e946f6255",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Qiyuan Chen <chenqiyuan1012@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_218c1c02121d30": 1,
+    "t_492b692955deda": 1,
+    "t_745a8b5e632f98": 1,
+    "t_8ce9f4bb324e2a": 1,
+    "t_923650da530c45": 1,
+    "t_94c2de1d095e39": 1,
+    "t_d1eb8a2f00664b": 1,
+    "t_f10a5aaf098bff": 1,
+    "t_f6d0d4e357f6f2": 1,
+    "t_fef98d8cb66e62": 1
+  }
+}
