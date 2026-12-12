@@ -154,6 +154,12 @@ export const commands = {
 	 *  to `source/agentero-citation-check.json`.
 	 */
 	jobCitationCheckEnqueue: (args: JobEnqueueArgs) => typedError<ApiResult<JobSnapshot>, string>(__TAURI_INVOKE("job_citation_check_enqueue", { args })),
+	/**
+	 *  Enqueue a tier-2 claim entailment check: every in-text claim is verified
+	 *  against the cited paper's full text through the configured decision
+	 *  provider; verdicts merge into the citation-check sidecar.
+	 */
+	jobClaimCheckEnqueue: (args: JobEnqueueArgs) => typedError<ApiResult<JobSnapshot>, string>(__TAURI_INVOKE("job_claim_check_enqueue", { args })),
 	jobParseBodyEnqueue: (args: JobParseBodyEnqueueArgs) => typedError<ApiResult<JobSnapshot>, string>(__TAURI_INVOKE("job_parse_body_enqueue", { args })),
 	jobLayoutAnalyzeEnqueue: (args: JobLayoutAnalyzeEnqueueArgs) => typedError<ApiResult<JobSnapshot>, string>(__TAURI_INVOKE("job_layout_analyze_enqueue", { args })),
 	/**  Request a document translation through the same queue used by imports. */
@@ -3355,6 +3361,9 @@ export type CitationCheckSidecar_Deserialize = {
 	generatedAt: string,
 	summary: CitationCheckSummary,
 	entries?: CitationCheckEntry_Deserialize[],
+	/**  Tier-2 claim verdicts, filled by the claim-check job. */
+	claims?: ClaimCheckEntry_Deserialize[],
+	claimSummary?: ClaimCheckSummary | null,
 };
 
 export type CitationCheckSidecar_Serialize = {
@@ -3362,6 +3371,9 @@ export type CitationCheckSidecar_Serialize = {
 	generatedAt: string,
 	summary: CitationCheckSummary,
 	entries?: CitationCheckEntry_Serialize[],
+	/**  Tier-2 claim verdicts, filled by the claim-check job. */
+	claims?: ClaimCheckEntry_Serialize[],
+	claimSummary?: ClaimCheckSummary | null,
 };
 
 export type CitationCheckSummary = {
@@ -3577,6 +3589,58 @@ export type CitingScanResult_Serialize = {
 	candidates: CitingCandidate_Serialize[],
 	cancelled: boolean,
 	messages: string[],
+};
+
+/**
+ *  Verdict for one in-text claim's attribution to a reference (tier 2):
+ *  `supported` | `contradicted` | `inconclusive` | `no-text` | `error`.
+ */
+export type ClaimCheckEntry = ClaimCheckEntry_Serialize | ClaimCheckEntry_Deserialize;
+
+/**
+ *  Verdict for one in-text claim's attribution to a reference (tier 2):
+ *  `supported` | `contradicted` | `inconclusive` | `no-text` | `error`.
+ */
+export type ClaimCheckEntry_Deserialize = {
+	claimId: string,
+	/**  The in-text claim sentence, cite markers rendered as `[key]`. */
+	sentence: string,
+	/**  Sidecar citation id the claim is attributed to. */
+	citationId: string,
+	verdict: string,
+	/**  Verbatim passage from the cited paper that settles the verdict. */
+	evidence?: string | null,
+	/**  `library` (the matched paper's PAPER.md) or `open-access-pdf`. */
+	evidenceSource?: string | null,
+};
+
+/**
+ *  Verdict for one in-text claim's attribution to a reference (tier 2):
+ *  `supported` | `contradicted` | `inconclusive` | `no-text` | `error`.
+ */
+export type ClaimCheckEntry_Serialize = {
+	claimId: string,
+	/**  The in-text claim sentence, cite markers rendered as `[key]`. */
+	sentence: string,
+	/**  Sidecar citation id the claim is attributed to. */
+	citationId: string,
+	verdict: string,
+	/**  Verbatim passage from the cited paper that settles the verdict. */
+	evidence?: string | null,
+	/**  `library` (the matched paper's PAPER.md) or `open-access-pdf`. */
+	evidenceSource?: string | null,
+};
+
+export type ClaimCheckSummary = {
+	total: number,
+	supported: number,
+	contradicted: number,
+	/**  The model could not tell from the available text. */
+	inconclusive: number,
+	/**  No full text was available for the cited reference. */
+	noText: number,
+	/**  Verification requests that failed (network / provider). */
+	failed: number,
 };
 
 export type ClearAndReparseResult = {
@@ -4731,7 +4795,7 @@ export type JobImportEnqueueArgs = {
 	params?: Json | null,
 };
 
-export type JobKind = "parseRefs" | "parseBody" | "layoutAnalyze" | "layoutTranslate" | "downloadAssets" | "pageCount" | "wikiReindex" | "recognizeMetadata" | "import" | "connectorSync" | "modelDownload" | "citingScan" | "libraryIo" | "metadataRefresh" | "latexCompile" | "jevSmartHighlights" | "citationCheck";
+export type JobKind = "parseRefs" | "parseBody" | "layoutAnalyze" | "layoutTranslate" | "downloadAssets" | "pageCount" | "wikiReindex" | "recognizeMetadata" | "import" | "connectorSync" | "modelDownload" | "citingScan" | "libraryIo" | "metadataRefresh" | "latexCompile" | "jevSmartHighlights" | "citationCheck" | "claimCheck";
 
 export type JobLane = "focus" | "normal" | "idle";
 
@@ -5576,13 +5640,13 @@ export type MachineProbe_Serialize = {
 
 /**
  *  The authoritative record a reference matched, for "use the correct
- *  reference" fixes and deep links.
+ *  reference" fixes, deep links and (tier 2) evidence full texts.
  */
 export type MatchedRecord = MatchedRecord_Serialize | MatchedRecord_Deserialize;
 
 /**
  *  The authoritative record a reference matched, for "use the correct
- *  reference" fixes and deep links.
+ *  reference" fixes, deep links and (tier 2) evidence full texts.
  */
 export type MatchedRecord_Deserialize = {
 	title: string,
@@ -5591,13 +5655,18 @@ export type MatchedRecord_Deserialize = {
 	venue?: string | null,
 	doi?: string | null,
 	arxivId?: string | null,
+	/**
+	 *  Open-access PDF, when the source knows one; tier-2 claim checks
+	 *  download it as evidence.
+	 */
+	pdfUrl?: string | null,
 	/**  `s2` | `crossref` | `openalex`. */
 	source: string,
 };
 
 /**
  *  The authoritative record a reference matched, for "use the correct
- *  reference" fixes and deep links.
+ *  reference" fixes, deep links and (tier 2) evidence full texts.
  */
 export type MatchedRecord_Serialize = {
 	title: string,
@@ -5606,6 +5675,11 @@ export type MatchedRecord_Serialize = {
 	venue?: string | null,
 	doi?: string | null,
 	arxivId?: string | null,
+	/**
+	 *  Open-access PDF, when the source knows one; tier-2 claim checks
+	 *  download it as evidence.
+	 */
+	pdfUrl?: string | null,
 	/**  `s2` | `crossref` | `openalex`. */
 	source: string,
 };
