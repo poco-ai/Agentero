@@ -164,11 +164,10 @@ export function MobilePaperDetails({
 			signal.throwIfAborted();
 			if (!(await blob.slice(0, 1024).text()).includes("%PDF-"))
 				throw new Error();
+			// WebKit can stall an IndexedDB transaction storing a Blob. Persist the verified bytes.
+			const buffer = await blob.arrayBuffer();
 			if (globalThis.crypto?.subtle) {
-				const bytes = await crypto.subtle.digest(
-					"SHA-256",
-					await blob.arrayBuffer(),
-				);
+				const bytes = await crypto.subtle.digest("SHA-256", buffer);
 				const digest = Array.from(new Uint8Array(bytes), (n) =>
 					n.toString(16).padStart(2, "0"),
 				).join("");
@@ -183,7 +182,7 @@ export function MobilePaperDetails({
 				sha256,
 				pdfPath,
 			};
-			await savePin(scope, next, blob, signal);
+			await savePin(scope, next, buffer, signal);
 			libraryState.onPin(paper.id, next);
 		}, t("shelf.downloadFailed"));
 	const remove = () =>

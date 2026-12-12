@@ -129,20 +129,26 @@ export function readPin(scope: string, id: string) {
 		const blob = tx.objectStore("pdf").get(id);
 		return () =>
 			pin.result && blob.result
-				? { pin: pin.result as PinnedPaper, blob: blob.result as Blob }
+				? {
+						pin: pin.result as PinnedPaper,
+						blob:
+							blob.result instanceof Blob
+								? blob.result
+								: new Blob([blob.result], { type: "application/pdf" }),
+					}
 				: null;
 	});
 }
 export function savePin(
 	scope: string,
 	pin: PinnedPaper,
-	blob: Blob,
+	bytes: ArrayBuffer,
 	signal: AbortSignal,
 ) {
 	return transact(scope, ["pins", "pdf"], "readwrite", (tx) => {
 		signal.throwIfAborted();
 		tx.objectStore("pins").put(pin, pin.paper.id);
-		tx.objectStore("pdf").put(blob, pin.paper.id);
+		tx.objectStore("pdf").put(bytes, pin.paper.id);
 		return () => undefined;
 	});
 }
