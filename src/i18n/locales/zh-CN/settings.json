@@ -727,6 +727,14 @@
 		"autoSelection": {
 			"label": "PDF 划词后自动翻译"
 		},
+		"reader": {
+			"section": "PDF 阅读",
+			"label": "逐段双语阅读",
+			"description": "在「译文」中连续阅读，每段原文下方显示译文。",
+			"color": "译文背景色",
+			"auto": "跟随纸色",
+			"reset": "恢复默认"
+		},
 		"alwaysShowCard": {
 			"label": "始终显示翻译卡片"
 		},

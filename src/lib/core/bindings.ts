@@ -8236,6 +8236,8 @@ export type TranslateSettings = {
 	targetLang?: string,
 	sourceLang?: string,
 	providerConfigs?: { [key in string]: TranslateProviderConfig },
+	keepOriginalInPdfTranslation?: boolean,
+	pdfTranslationBackground?: string | null,
 	autoTranslateSelection?: boolean,
 	agentId?: string,
 	modelId?: string,
