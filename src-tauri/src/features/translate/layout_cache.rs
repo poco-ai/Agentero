@@ -1,6 +1,7 @@
 //! Serialized read/merge/atomic-write for the translation sidecar across windows.
 
-use crate::core::error::{map_err, ApiResult, AppError};
+use crate::core::error::{ApiResult, AppError};
+use crate::features::paper::analyze::layout::sidecar::{write_sidecar, LayoutWriteTarget};
 use serde::Deserialize;
 use serde_json::Value;
 use std::path::Path;
@@ -12,6 +13,8 @@ static CACHE_WRITE: Mutex<()> = Mutex::new(());
 #[serde(rename_all = "camelCase")]
 pub struct LayoutTranslateCacheWriteArgs {
     pub paper_abs_path: String,
+    #[serde(default)]
+    pub target: Option<LayoutWriteTarget>,
     #[specta(type = crate::core::json::Json)]
     pub sidecar: Value,
     pub preserve_existing: bool,
@@ -70,31 +73,23 @@ fn write_cache(path: &Path, mut sidecar: Value, preserve: bool) -> Result<(), Ap
         std::cmp::Ordering::Equal
     });
     sidecar["items"] = Value::Array(items);
-    let parent = path.parent().expect("sidecar parent");
-    std::fs::create_dir_all(parent).map_err(|e| AppError::message(e.to_string()))?;
     crate::core::fs::json_store(path, &sidecar).map_err(|e| AppError::message(e.to_string()))
 }
 
 #[tauri::command]
 #[specta::specta]
-pub async fn layout_translate_cache_write(args: LayoutTranslateCacheWriteArgs) -> ApiResult<()> {
-    let paper = match crate::core::fs::resolve_vault(&args.paper_abs_path) {
-        Ok(paper) => paper,
-        Err(error) => return map_err(error),
-    };
-    match tokio::task::spawn_blocking(move || {
-        write_cache(
-            &paper.join("source/layout-translate.json"),
-            args.sidecar,
-            args.preserve_existing,
-        )
-    })
+pub async fn layout_translate_cache_write(
+    app: tauri::AppHandle,
+    args: LayoutTranslateCacheWriteArgs,
+) -> ApiResult<()> {
+    write_sidecar(
+        app,
+        args.paper_abs_path,
+        args.target,
+        "layout-translate.json",
+        move |path| write_cache(path, args.sidecar, args.preserve_existing),
+    )
     .await
-    {
-        Ok(Ok(())) => ApiResult::ok(()),
-        Ok(Err(error)) => map_err(error),
-        Err(error) => map_err(AppError::message(error.to_string())),
-    }
 }
 
 #[cfg(test)]
@@ -110,6 +105,7 @@ mod tests {
     #[test]
     fn concurrent_page_and_document_writes_keep_both_results() {
         let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir(dir.path().join("source")).unwrap();
         let path = dir.path().join("source/layout-translate.json");
         std::thread::scope(|scope| {
             for id in ["page", "document"] {

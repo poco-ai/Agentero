@@ -82,6 +82,11 @@ export const commands = {
 	 *  share both success and failure. A later call verifies the cache again.
 	 */
 	ensureReflowFonts: () => __TAURI_INVOKE<ApiResult<ReflowFontFiles>>("ensure_reflow_fonts"),
+	layoutPaperIdentity: (paperAbsPath: string) => __TAURI_INVOKE<ApiResult<string>>("layout_paper_identity", { paperAbsPath }),
+	layoutSidecarWrite: (paperAbsPath: string, target: {
+	identity: string,
+	jobId: string | null,
+} | null, index: boolean, content: string) => __TAURI_INVOKE<ApiResult<null>>("layout_sidecar_write", { paperAbsPath, target, index, content }),
 	layoutModelStatus: () => __TAURI_INVOKE<ApiResult<LayoutModelStatus>>("layout_model_status"),
 	layoutRemoteAnalyzePdf: (args: LayoutRemoteAnalyzePdfArgs) => __TAURI_INVOKE<ApiResult<LayoutRemoteAnalyzePdfResult>>("layout_remote_analyze_pdf", { args }),
 	/**
@@ -5293,8 +5298,14 @@ export type LayoutSettings = {
 
 export type LayoutTranslateCacheWriteArgs = {
 	paperAbsPath: string,
+	target?: LayoutWriteTarget | null,
 	sidecar: Json,
 	preserveExisting: boolean,
+};
+
+export type LayoutWriteTarget = {
+	identity: string,
+	jobId: string | null,
 };
 
 export type LibraryCitingScanArgs = {

@@ -23,6 +23,8 @@ macro_rules! command_list {
             crate::features::system::builtin::builtin_provider_status,
             crate::features::decision::commands::decision_gateway_decide,
             crate::features::paper::analyze::layout::reflow_fonts::ensure_reflow_fonts,
+            crate::features::paper::analyze::layout::sidecar::layout_paper_identity,
+            crate::features::paper::analyze::layout::sidecar::layout_sidecar_write,
             crate::features::paper::analyze::layout::model_assets::commands::layout_model_status,
             crate::features::paper::analyze::layout::hosted::commands::layout_remote_analyze_pdf,
             crate::features::paper::analyze::layout::hosted::commands::layout_remote_cancel,
