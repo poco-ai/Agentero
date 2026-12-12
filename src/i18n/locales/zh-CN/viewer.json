@@ -224,6 +224,7 @@
 		"checkOpenRecord": "查看匹配记录",
 		"checkShowAll": "显示全部",
 		"checkTotal": "共 {{count}} 条",
+		"checkVisible": "{{count}} / {{total}} 条",
 		"checkFailedCount": "{{count}} 条失败",
 		"checkUnchecked": "{{count}} 条未查",
 		"checkStatus": {

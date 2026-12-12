@@ -283,6 +283,7 @@ export function ReferencesPanel({
 			{check && check.summary.total > 0 ? (
 				<CitationCheckSummaryRow
 					summary={check.summary}
+					visibleCount={visible.length}
 					active={statusFilter}
 					onSelect={setStatusFilter}
 				/>
@@ -378,10 +379,13 @@ type CheckStatusFilter = "all" | "verified" | "minor" | "major" | "error";
  */
 function CitationCheckSummaryRow({
 	summary,
+	visibleCount,
 	active,
 	onSelect,
 }: {
 	summary: CitationCheckSummary;
+	/** Rows currently visible (text filter + status filter applied). */
+	visibleCount: number;
 	active: CheckStatusFilter;
 	onSelect: (next: CheckStatusFilter) => void;
 }) {
@@ -447,7 +451,12 @@ function CitationCheckSummaryRow({
 				</button>
 			) : null}
 			<span className="ml-auto text-muted-foreground">
-				{t("references.checkTotal", { count: summary.total })}
+				{active !== "all"
+					? t("references.checkVisible", {
+							count: visibleCount,
+							total: summary.total,
+						})
+					: t("references.checkTotal", { count: summary.total })}
 				{summary.failed > 0
 					? ` · ${t("references.checkFailedCount", { count: summary.failed })}`
 					: ""}

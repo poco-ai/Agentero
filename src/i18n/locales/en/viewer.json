@@ -224,6 +224,7 @@
 		"checkOpenRecord": "Open the matched record",
 		"checkShowAll": "Show all",
 		"checkTotal": "{{count}} references",
+		"checkVisible": "{{count}} of {{total}} references",
 		"checkFailedCount": "{{count}} failed",
 		"checkUnchecked": "{{count}} unchecked",
 		"checkStatus": {
