@@ -1,0 +1,31 @@
+src/components/mobile/mobile-paper-details.tsx
+  s_a64e7934f1c432::t_347a66be29e1d1 167-168,170,185
+src/components/mobile/offline-library.ts
+  s_a64e7934f1c432::t_e57a61d25a9c1d 132-138,145,151
+src/lib/bridge/file-cache.ts
+  s_a493dde6cb1b6b::t_7fa6593a161a11 37,80-84,97,102-103,108-110,112-118,129
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "0d4c5ea075936ea89134fbeb47087d9db8053670",
+  "prompts": {},
+  "sessions": {
+    "s_a493dde6cb1b6b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26a74-ece6-7e71-875d-28d86802391d",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Qiyuan Chen <chenqiyuan1012@gmail.com>"
+    },
+    "s_a64e7934f1c432": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26a7c-148d-71d1-9ec3-c49d05ad2c78",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Qiyuan Chen <chenqiyuan1012@gmail.com>"
+    }
+  }
+}
