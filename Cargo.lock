@@ -100,6 +100,7 @@ dependencies = [
  "agent-client-protocol",
  "agentero-core",
  "agentero-mcp",
+ "apple-native-keyring-store",
  "async-trait",
  "axum",
  "base64 0.22.1",
