@@ -1,0 +1,19 @@
+src/components/mobile/mobile-pairing.tsx
+  s_a493dde6cb1b6b::t_a468e1bd65b749 22,48
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "2e2316860742004dc621661279f233448ae8b3b9",
+  "prompts": {},
+  "sessions": {
+    "s_a493dde6cb1b6b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26a74-ece6-7e71-875d-28d86802391d",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Qiyuan Chen <chenqiyuan1012@gmail.com>"
+    }
+  }
+}

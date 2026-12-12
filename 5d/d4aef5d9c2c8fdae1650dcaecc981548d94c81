@@ -1,0 +1,25 @@
+src-tauri/capabilities/ios.json
+  s_a493dde6cb1b6b::t_84b89f637fdc33 1-8
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "5dd4aef5d9c2c8fdae1650dcaecc981548d94c81",
+  "prompts": {},
+  "sessions": {
+    "s_a493dde6cb1b6b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26a74-ece6-7e71-875d-28d86802391d",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Qiyuan Chen <chenqiyuan1012@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_14d38c7b520754": 1,
+    "t_84b89f637fdc33": 1,
+    "t_993d4fb135cbbc": 1,
+    "t_ac6b581ad2fe97": 1
+  }
+}
