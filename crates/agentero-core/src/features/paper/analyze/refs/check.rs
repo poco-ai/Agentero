@@ -310,8 +310,7 @@ async fn resolve_reference(
                     let best = rows
                         .into_iter()
                         .filter(|paper| {
-                            title_similarity(&local_key, &title_similarity_key(&paper.title))
-                                >= 80
+                            title_similarity(&local_key, &title_similarity_key(&paper.title)) >= 80
                         })
                         .max_by_key(|paper| {
                             title_similarity(&local_key, &title_similarity_key(&paper.title))
