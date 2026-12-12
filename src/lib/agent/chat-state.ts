@@ -34,7 +34,6 @@ import { copyTextToClipboard } from "@/lib/core/clipboard";
 import { nextLineId, nextPartId } from "@/lib/pdf-visual/ids";
 import { selectionsPromptBlock } from "./selection-prompt";
 import type { SelectionContext } from "./selection-store";
-import { findLastStreamingAgentIndex } from "./steering";
 
 export type { ChatVisualAnnotation } from "@/lib/agent/api-types";
 
@@ -1146,6 +1145,20 @@ export function applyToolToParts(
 			tool: mergeToolState(undefined, patch),
 		},
 	];
+}
+
+/**
+ * Locate the active streaming assistant line even when injected user steer
+ * lines were appended after it during the same turn.
+ */
+export function findLastStreamingAgentIndex(
+	lines: readonly ChatLine[],
+): number {
+	for (let index = lines.length - 1; index >= 0; index -= 1) {
+		const line = lines[index];
+		if (line?.kind === "agent" && line.streaming) return index;
+	}
+	return -1;
 }
 
 export function findToolOwnerIndex(
