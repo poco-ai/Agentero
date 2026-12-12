@@ -2766,6 +2766,7 @@ mod tests {
             prompt_only: false,
             sources: vec![],
             artifacts: vec![],
+            changed_files: vec![],
             stop_reason: Some("end_turn".to_string()),
             provider_session_id: Some("prov-1".to_string()),
             telemetry: None,

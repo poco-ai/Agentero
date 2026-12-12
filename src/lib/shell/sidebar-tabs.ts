@@ -74,13 +74,16 @@ export type SidebarGraphTarget = { kind: "graph" };
 /** Embedded shell. `cwd` is only the starting directory, never a session id:
  *  restoring the rail respawns the shell instead of replaying its buffer. */
 export type SidebarTerminalTarget = { kind: "terminal"; cwd?: string | null };
+/** Antigravity-style 4-tab Swarm monitor hosted in the collapsible right rail. */
+export type SidebarSwarmTarget = { kind: "swarm"; swarmId: string };
 export type SidebarTarget =
 	| SidebarAgentTarget
 	| SidebarFileTarget
 	| SidebarBrowserTarget
 	| SidebarFilesTarget
 	| SidebarGraphTarget
-	| SidebarTerminalTarget;
+	| SidebarTerminalTarget
+	| SidebarSwarmTarget;
 export type SidebarPanelTarget =
 	| SidebarTarget
 	| { kind: "launcher"; notesPath?: string | null; focusSearch?: boolean };
@@ -122,6 +125,10 @@ export const sidebarChatState = createStore<{
 	scopeId: string | null;
 	sessionId: string;
 }>(() => ({ scopeId: null, sessionId: "draft" }));
+
+export const sidebarSwarmState = createStore<{
+	swarmId: string | null;
+}>(() => ({ swarmId: null }));
 
 type DockOptions = {
 	title: (target: SidebarPanelTarget) => string;
@@ -167,6 +174,13 @@ function sameTarget(left: SidebarPanelTarget, right: SidebarPanelTarget) {
 	}
 	if (left.kind === "graph" || right.kind === "graph") {
 		return left.kind === "graph" && right.kind === "graph";
+	}
+	if (left.kind === "swarm" || right.kind === "swarm") {
+		return (
+			left.kind === "swarm" &&
+			right.kind === "swarm" &&
+			left.swarmId === right.swarmId
+		);
 	}
 	return (
 		left.kind === right.kind &&
@@ -334,6 +348,10 @@ function isSidebarTarget(target: SidebarTarget | undefined): boolean {
 		case "files":
 		case "graph":
 			return true;
+		case "swarm":
+			return (
+				typeof target.swarmId === "string" && target.swarmId.trim().length > 0
+			);
 		case "terminal":
 			return (
 				target.cwd === undefined ||
@@ -595,6 +613,10 @@ function createSidebarDock(
 		if (!ready || !current()) return;
 		const activePanel = api.activePanel;
 		const active = activePanel && targetOf(activePanel);
+		const nextSwarmId = active?.kind === "swarm" ? active.swarmId : null;
+		if (sidebarSwarmState.getState().swarmId !== nextSwarmId) {
+			sidebarSwarmState.setState({ swarmId: nextSwarmId });
+		}
 		if (active?.kind === "agent") {
 			const sessionId = active.sessionRef?.id ?? "draft";
 			const state = sidebarChatState.getState();
@@ -1006,6 +1028,9 @@ function createSidebarDock(
 		},
 		dispose() {
 			disposed = true;
+			if (sidebarSwarmState.getState().swarmId !== null) {
+				sidebarSwarmState.setState({ swarmId: null });
+			}
 			for (const panel of panels()) cancelPdfNavigationForTab(panel.id);
 			for (const subscription of subscriptions) {
 				if (typeof subscription === "function") subscription();

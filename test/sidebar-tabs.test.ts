@@ -33,6 +33,7 @@ import {
 	type SidebarTarget,
 	settleSidebarComparisons,
 	sidebarChatState,
+	sidebarSwarmState,
 	sidebarTranslationOpen,
 	switchSidebarPaperNote,
 	updateSidebarBrowser,
@@ -1216,4 +1217,37 @@ it("restores the last conversation separately from the active document tab", asy
 	});
 	await vi.waitFor(() => expect(api.activePanel?.id).toBe(pdf.viewId));
 	expect(sidebarChatState.getState().scopeId).toBe("sidebar:a");
+});
+
+it("opens, deduplicates, and tracks active Swarm tabs in the right sidebar", async () => {
+	disconnect = connectSidebarDock(api, vault.path, {
+		title: (target) =>
+			target.kind === "swarm" ? `Swarm ${target.swarmId}` : target.kind,
+	});
+	const first = await openOrActivateSidebarTarget({
+		kind: "swarm",
+		swarmId: "sw-1",
+	});
+	expect(first).toBeTruthy();
+	expect(sidebarSwarmState.getState().swarmId).toBe("sw-1");
+	// Re-opening the same swarm activates the existing panel without duplicating it.
+	expect(
+		await openOrActivateSidebarTarget({ kind: "swarm", swarmId: "sw-1" }),
+	).toBe(first);
+	expect(
+		api.panels.filter(
+			(panel) =>
+				(panel.params?.target as SidebarTarget | undefined)?.kind === "swarm",
+		),
+	).toHaveLength(1);
+	// Opening a second swarm creates a separate tab and updates sidebarSwarmState.
+	const second = await openOrActivateSidebarTarget({
+		kind: "swarm",
+		swarmId: "sw-2",
+	});
+	expect(second).not.toBe(first);
+	expect(sidebarSwarmState.getState().swarmId).toBe("sw-2");
+	// Switching back to a non-swarm tab clears active swarm state.
+	await openOrActivateSidebarTarget({ kind: "files" });
+	expect(sidebarSwarmState.getState().swarmId).toBeNull();
 });

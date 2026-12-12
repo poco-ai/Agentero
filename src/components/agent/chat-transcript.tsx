@@ -1130,6 +1130,7 @@ function TranscriptBody({
 	forceVirtualize,
 	wide,
 	phase,
+	transcriptFooter,
 }: {
 	lines: ChatLine[];
 	activeTabId: string;
@@ -1146,6 +1147,8 @@ function TranscriptBody({
 	wide?: boolean;
 	/** Loading phase, forwarded only to the last streaming agent row. */
 	phase?: AgentPhaseState | null;
+	/** Optional inline row appended right below the latest reply (e.g. Swarm UI trigger). */
+	transcriptFooter?: ReactNode;
 }) {
 	const { rowVirtualizer, virtualized } = useTranscriptVirtualizer({
 		lines,
@@ -1246,6 +1249,14 @@ function TranscriptBody({
 							{renderRow(line)}
 						</MessageScrollerItem>
 					))}
+					{transcriptFooter ? (
+						<MessageScrollerItem
+							messageId={`footer:${activeTabId}`}
+							className="[contain:layout_style]"
+						>
+							{transcriptFooter}
+						</MessageScrollerItem>
+					) : null}
 				</MessageScrollerContent>
 			</>
 		);
@@ -1280,6 +1291,14 @@ function TranscriptBody({
 						</div>
 					))}
 				</MessageScrollerItem>
+				{transcriptFooter ? (
+					<MessageScrollerItem
+						messageId={`footer:${activeTabId}`}
+						className="pt-1 [contain:layout_style]"
+					>
+						{transcriptFooter}
+					</MessageScrollerItem>
+				) : null}
 			</MessageScrollerContent>
 		</>
 	);
@@ -1322,6 +1341,7 @@ export const ChatTranscript = memo(function ChatTranscript({
 	paper = null,
 	phase = null,
 	welcome,
+	transcriptFooter,
 }: {
 	activeTabId: string;
 	hydratingSessionId: string | null;
@@ -1365,6 +1385,8 @@ export const ChatTranscript = memo(function ChatTranscript({
 	 * workspace). Replaces the generic empty state on a fresh draft only.
 	 */
 	welcome?: ReactNode;
+	/** Optional inline row appended right below the latest reply (e.g. Swarm UI trigger). */
+	transcriptFooter?: ReactNode;
 }) {
 	const { t } = useTranslation("agent");
 	// PERF: owned here instead of the panel — streaming flushes swap the
@@ -1594,6 +1616,7 @@ export const ChatTranscript = memo(function ChatTranscript({
 						forceVirtualize={forceVirtualize}
 						wide={wide}
 						phase={phase}
+						transcriptFooter={transcriptFooter}
 					/>
 				)}
 			</ConversationContent>
