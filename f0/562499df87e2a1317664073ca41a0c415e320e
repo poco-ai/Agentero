@@ -1,0 +1,53 @@
+src/components/viewer/pdf/chrome/page-bookmark-button.tsx
+  s_a64e7934f1c432::t_7c5ed83f503923 1-63
+src/components/viewer/pdf/hooks/use-pdf-bookmark-editor.ts
+  s_a64e7934f1c432::t_6706011cde11de 13,18,90,220-271
+src/components/viewer/pdf/hooks/use-pdf-synctex.ts
+  s_a493dde6cb1b6b::t_7d563657a262da 29-33,37,74,80,83,92-93,108,111,113-114,121-122,138
+src/components/viewer/pdf/hooks/use-pdf-vim-keys.ts
+  s_db17655f42d971::t_6462fc617789fa 1-134
+src/components/viewer/pdf/layers/page-layers.tsx
+  s_a64e7934f1c432::t_2bb4dad03e0e0e 25,152,1418-1425,1427
+src/components/viewer/pdf/pdf-viewer.tsx
+  s_a64e7934f1c432::t_cdfd39065e642b 28,44-53,70-73,267-309,321,1094-1104,1115-1129,1352-1353
+src/components/viewer/pdf/plain-pdf-viewer.tsx
+  s_a64e7934f1c432::t_d9c7b8bd291e3d 1-579
+src/components/viewer/pdf/viewport/pdf-vim-key-handler.tsx
+  s_a64e7934f1c432::t_6b6fbffd9a026f 4-7,9-10,12-30,32-37
+src/lib/pdf/annotation-ref.ts
+  s_a493dde6cb1b6b::t_fde89b72a12380 219
+src/lib/pdf/system-font-fallback.ts
+  s_a64e7934f1c432::t_9194b65dbfd024 9-12,14,23-86,95,104,106-112,122
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "f0562499df87e2a1317664073ca41a0c415e320e",
+  "prompts": {},
+  "sessions": {
+    "s_a493dde6cb1b6b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26a74-ece6-7e71-875d-28d86802391d",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Qiyuan Chen <chenqiyuan1012@gmail.com>"
+    },
+    "s_a64e7934f1c432": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26a7c-148d-71d1-9ec3-c49d05ad2c78",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Qiyuan Chen <chenqiyuan1012@gmail.com>"
+    },
+    "s_db17655f42d971": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26ad2-6ae0-7b62-b7dc-ed5e946f6255",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Qiyuan Chen <chenqiyuan1012@gmail.com>"
+    }
+  }
+}
