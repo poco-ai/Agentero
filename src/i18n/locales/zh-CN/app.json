@@ -30,7 +30,9 @@
 		"terminal": "终端",
 		"changesTab": "变更",
 		"filesView": "文件",
-		"graph": "关系图谱"
+		"graph": "关系图谱",
+		"customizeLauncher": "自定义启动项",
+		"launcherEmpty": "暂无固定项，点击右上角按钮添加常用入口。"
 	},
 	"reviewDiff": {
 		"title": "变更对比",

@@ -24,6 +24,7 @@ import {
 	Plus,
 	Search,
 	Share2,
+	SlidersHorizontal,
 	SquareTerminal,
 } from "lucide-react";
 import {
@@ -31,6 +32,7 @@ import {
 	Suspense,
 	useCallback,
 	useEffect,
+	useId,
 	useMemo,
 	useRef,
 	useState,
@@ -42,7 +44,19 @@ import { sidebarTabContextMenuItems } from "@/components/shell/sidebar-tab-menu"
 import { Button } from "@/components/ui/button";
 import { Command, CommandItem, CommandList } from "@/components/ui/command";
 import { InputGroup, InputGroupAddon } from "@/components/ui/input-group";
+import {
+	Popover,
+	PopoverContent,
+	PopoverTrigger,
+} from "@/components/ui/popover";
+import { QuietIconButton } from "@/components/ui/quiet-icon-button";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Switch } from "@/components/ui/switch";
+import {
+	Tooltip,
+	TooltipContent,
+	TooltipTrigger,
+} from "@/components/ui/tooltip";
 import { DocumentTab } from "@/components/workspace/document-tab";
 import { NoteNameInput } from "@/components/workspace/note-name-input";
 import { PaperNoteMenu } from "@/components/workspace/paper-note-switcher";
@@ -72,6 +86,11 @@ import { openExternalUrl } from "@/lib/core/open-external";
 import { basenameOf, toVaultRelative } from "@/lib/core/path";
 import { cn } from "@/lib/core/utils";
 import { openSettingsWindow } from "@/lib/shell/settings-window";
+import {
+	type SidebarLauncherItemId,
+	setLauncherItemPinned,
+	sidebarLauncherPinsStore,
+} from "@/lib/shell/sidebar-launcher-pins";
 import {
 	newSidebarTab,
 	sidebarLauncherNotesPath,
@@ -578,6 +597,37 @@ function SidebarNewTabButton() {
 	);
 }
 
+function LauncherPinRow({
+	icon: Icon,
+	label,
+	checked,
+	onCheckedChange,
+}: {
+	icon: typeof MessageSquarePlus;
+	label: string;
+	checked: boolean;
+	onCheckedChange: (checked: boolean) => void;
+}) {
+	const id = useId();
+	return (
+		<div className="flex items-center justify-between gap-2 rounded-lg px-2 py-1.5 transition-colors hover:bg-foreground/[0.05]">
+			<label
+				htmlFor={id}
+				className="flex min-w-0 flex-1 cursor-pointer items-center gap-2.5"
+			>
+				<Icon className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
+				<span className="truncate text-foreground text-xs">{label}</span>
+			</label>
+			<Switch
+				id={id}
+				size="sm"
+				checked={checked}
+				onCheckedChange={onCheckedChange}
+			/>
+		</div>
+	);
+}
+
 function SidebarLauncher({
 	api,
 	params,
@@ -585,6 +635,8 @@ function SidebarLauncher({
 	const { t } = useTranslation("app");
 	const [busy, setBusy] = useState(false);
 	const [query, setQuery] = useState("");
+	const pinnedIds = useStore(sidebarLauncherPinsStore, (s) => s.pinnedIds);
+	const pinnedSet = useMemo(() => new Set(pinnedIds), [pinnedIds]);
 	const vaultPath = useVaultStore((store) => store.vaultPath);
 	const tree = useVaultStore((store) => store.tree);
 	const papers = useLibraryStore((store) => store.paperMetaByRelPath);
@@ -687,9 +739,80 @@ function SidebarLauncher({
 		}
 	};
 	const cardClass =
-		"h-14 w-full min-w-0 items-center justify-start gap-3 rounded-xl px-3 text-start ring-1 ring-foreground/[0.06] ring-inset focus-visible:border-ring active:scale-[0.99] motion-reduce:transition-none";
+		"apple-press apple-press-soft h-14 w-full min-w-0 animate-in fade-in-0 zoom-in-95 duration-150 items-center justify-start gap-3 rounded-xl px-3 text-start ring-1 ring-foreground/[0.06] ring-inset focus-visible:border-ring motion-reduce:animate-none motion-reduce:transition-none";
 	const cardIconClass =
 		"flex size-8 shrink-0 items-center justify-center rounded-[0.625rem] bg-foreground/[0.06] text-foreground/85";
+	const launcherItems: Array<{
+		id: SidebarLauncherItemId;
+		icon: typeof MessageSquarePlus;
+		label: string;
+		disabled: boolean;
+		onClick: () => void;
+	}> = [
+		{
+			id: "agent",
+			icon: MessageSquarePlus,
+			label: t("sidebarTabs.newAgent"),
+			disabled: busy,
+			onClick: () =>
+				void openOrActivateSidebarTarget(
+					{ kind: "agent", scopeId: `sidebar:${createViewId()}` },
+					{ replace: api.id },
+				),
+		},
+		{
+			id: "notes",
+			icon: NotebookPen,
+			label: t("sidebarTabs.currentNotes"),
+			disabled: busy || !sourceNotesPath,
+			onClick: () => {
+				if (sourceNotesPath) void openFile(sourceNotesPath, true);
+			},
+		},
+		{
+			id: "files",
+			icon: FolderOpen,
+			label: t("sidebarTabs.openFile"),
+			disabled: busy,
+			onClick: () =>
+				void openOrActivateSidebarTarget(
+					{ kind: "files" },
+					{ replace: api.id },
+				),
+		},
+		{
+			id: "graph",
+			icon: Share2,
+			label: t("sidebarTabs.graph"),
+			disabled: busy,
+			onClick: () =>
+				void openOrActivateSidebarTarget(
+					{ kind: "graph" },
+					{ replace: api.id },
+				),
+		},
+		{
+			id: "browser",
+			icon: Globe,
+			label: t("sidebarBrowser.title"),
+			disabled: busy,
+			onClick: () => openBrowser(null),
+		},
+		{
+			id: "terminal",
+			icon: SquareTerminal,
+			label: t("sidebarTabs.terminal"),
+			disabled: busy,
+			onClick: () =>
+				void openOrActivateSidebarTarget(
+					{ kind: "terminal", cwd: getVaultPath() ?? null },
+					{ replace: api.id },
+				),
+		},
+	];
+	const visibleLauncherItems = launcherItems.filter((item) =>
+		pinnedSet.has(item.id),
+	);
 	return (
 		<div
 			data-sidebar-view={api.id}
@@ -776,121 +899,80 @@ function SidebarLauncher({
 					</CommandList>
 				</Command>
 				<div className="space-y-2.5">
-					<h2 className="font-semibold text-muted-foreground text-xs">
-						{t("sidebarTabs.open")}
-					</h2>
+					<div className="flex items-center justify-between gap-2">
+						<h2 className="font-semibold text-muted-foreground text-xs">
+							{t("sidebarTabs.open")}
+						</h2>
+						<Popover>
+							<Tooltip>
+								<TooltipTrigger asChild>
+									<PopoverTrigger asChild>
+										<QuietIconButton
+											className="apple-press"
+											aria-label={t("sidebarTabs.customizeLauncher")}
+										>
+											<SlidersHorizontal className="size-3.5" aria-hidden />
+										</QuietIconButton>
+									</PopoverTrigger>
+								</TooltipTrigger>
+								<TooltipContent side="left" sideOffset={6}>
+									{t("sidebarTabs.customizeLauncher")}
+								</TooltipContent>
+							</Tooltip>
+							<PopoverContent
+								align="end"
+								sideOffset={6}
+								className="apple-glass-popover w-60 gap-1 rounded-xl border-foreground/[0.08] p-1.5 text-xs"
+							>
+								<p className="px-2 py-1 font-medium text-[11px] text-muted-foreground">
+									{t("sidebarTabs.customizeLauncher")}
+								</p>
+								<div className="flex flex-col gap-0.5">
+									{launcherItems.map((item) => (
+										<LauncherPinRow
+											key={item.id}
+											icon={item.icon}
+											label={item.label}
+											checked={pinnedSet.has(item.id)}
+											onCheckedChange={(checked) =>
+												setLauncherItemPinned(item.id, checked)
+											}
+										/>
+									))}
+								</div>
+							</PopoverContent>
+						</Popover>
+					</div>
 					{/* Two fixed tracks only once the longest label fits; four equal
 					columns crammed every label against its padding edge, and auto-fit
 					orphaned the last card on narrower rails. Below the breakpoint the
 					actions stack so each label gets the full pane width. */}
-					<div className="grid grid-cols-1 gap-2 @min-[31rem]:grid-cols-2">
-						<Button
-							type="button"
-							variant="secondary"
-							className={cardClass}
-							disabled={busy}
-							onClick={() =>
-								openOrActivateSidebarTarget(
-									{ kind: "agent", scopeId: `sidebar:${createViewId()}` },
-									{
-										replace: api.id,
-									},
-								)
-							}
-						>
-							<span className={cardIconClass}>
-								<MessageSquarePlus className="size-4" aria-hidden />
-							</span>
-							<span className="min-w-0 truncate">
-								{t("sidebarTabs.newAgent")}
-							</span>
-						</Button>
-						<Button
-							type="button"
-							variant="secondary"
-							className={cardClass}
-							disabled={busy || !sourceNotesPath}
-							onClick={() =>
-								sourceNotesPath && void openFile(sourceNotesPath, true)
-							}
-						>
-							<span className={cardIconClass}>
-								<NotebookPen className="size-4" aria-hidden />
-							</span>
-							<span className="min-w-0 truncate">
-								{t("sidebarTabs.currentNotes")}
-							</span>
-						</Button>
-						<Button
-							type="button"
-							variant="secondary"
-							className={cardClass}
-							disabled={busy}
-							onClick={() =>
-								void openOrActivateSidebarTarget(
-									{ kind: "files" },
-									{ replace: api.id },
-								)
-							}
-						>
-							<span className={cardIconClass}>
-								<FolderOpen className="size-4" aria-hidden />
-							</span>
-							<span className="min-w-0 truncate">
-								{t("sidebarTabs.openFile")}
-							</span>
-						</Button>
-						<Button
-							type="button"
-							variant="secondary"
-							className={cardClass}
-							disabled={busy}
-							onClick={() =>
-								void openOrActivateSidebarTarget(
-									{ kind: "graph" },
-									{ replace: api.id },
-								)
-							}
-						>
-							<span className={cardIconClass}>
-								<Share2 className="size-4" aria-hidden />
-							</span>
-							<span className="min-w-0 truncate">{t("sidebarTabs.graph")}</span>
-						</Button>
-						<Button
-							type="button"
-							variant="secondary"
-							className={cardClass}
-							disabled={busy}
-							onClick={() => openBrowser(null)}
-						>
-							<span className={cardIconClass}>
-								<Globe className="size-4" aria-hidden />
-							</span>
-							<span className="min-w-0 truncate">
-								{t("sidebarBrowser.title")}
-							</span>
-						</Button>
-						<Button
-							type="button"
-							variant="secondary"
-							className={cardClass}
-							disabled={busy}
-							onClick={() =>
-								void openOrActivateSidebarTarget(
-									{ kind: "terminal", cwd: getVaultPath() ?? null },
-									{ replace: api.id },
-								)
-							}
-						>
-							<span className={cardIconClass}>
-								<SquareTerminal className="size-4" aria-hidden />
-							</span>
-							<span className="min-w-0 truncate">
-								{t("sidebarTabs.terminal")}
-							</span>
-						</Button>
-					</div>
+					{visibleLauncherItems.length > 0 ? (
+						<div className="grid grid-cols-1 gap-2 @min-[31rem]:grid-cols-2">
+							{visibleLauncherItems.map((item) => {
+								const Icon = item.icon;
+								return (
+									<Button
+										key={item.id}
+										type="button"
+										variant="secondary"
+										className={cardClass}
+										disabled={item.disabled}
+										onClick={item.onClick}
+									>
+										<span className={cardIconClass}>
+											<Icon className="size-4" aria-hidden />
+										</span>
+										<span className="min-w-0 truncate">{item.label}</span>
+									</Button>
+								);
+							})}
+						</div>
+					) : (
+						<p className="rounded-xl border border-border/70 border-dashed px-4 py-5 text-center text-muted-foreground text-xs">
+							{t("sidebarTabs.launcherEmpty")}
+						</p>
+					)}
 				</div>
 			</div>
 		</div>

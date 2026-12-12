@@ -31,7 +31,9 @@
 		"terminal": "Terminal",
 		"changesTab": "Changes",
 		"filesView": "Files",
-		"graph": "Graph"
+		"graph": "Graph",
+		"customizeLauncher": "Customize launcher",
+		"launcherEmpty": "No pinned items. Use the button above to pin shortcuts."
 	},
 	"reviewDiff": {
 		"title": "Diff",
