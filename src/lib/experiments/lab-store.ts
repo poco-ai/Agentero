@@ -27,6 +27,7 @@ import {
 } from "@/lib/core/bindings";
 import { callApiResult } from "@/lib/core/ipc";
 import { notifyError, notifySuccess } from "@/lib/core/notify";
+import { toSafeDisposer } from "@/lib/core/tauri-events";
 import { campaignIdFromVirtualPath } from "@/lib/experiments/path";
 import {
 	campaignTitleFor,
@@ -34,6 +35,7 @@ import {
 	setCampaignTitle,
 	setCampaignTitles,
 } from "@/lib/experiments/titles";
+import { createDisposableScope } from "@/lib/lifecycle/scope";
 import { openRightTab } from "@/lib/shell/ui-window-actions";
 import { getTabs, updateTab } from "@/lib/workspace/store";
 
@@ -380,71 +382,69 @@ export const useLabStore = create<LabState>((set, get) => ({
 
 /** Subscribe to live run updates and wakeup briefings for one local vault. */
 export function startLabListeners(vaultPath: string): () => void {
-	let disposed = false;
-	const unlisteners: Array<() => void> = [];
+	const scope = createDisposableScope();
 
-	void events.labRunUpdated
-		.listen((ev) => {
-			if (disposed || ev.payload.vault !== vaultPath) return;
-			const run = normRun(ev.payload.run);
-			useLabStore.setState((s) => ({
-				runsByCampaign: mergeRunIntoMap(s.runsByCampaign, run),
-			}));
-			if (ev.payload.newMetricsCount > 0) {
-				void useLabStore.getState().loadRunMetrics({
-					vault: vaultPath,
-					campaignId: run.campaignId,
-					runId: run.id,
-				});
-			}
-		})
-		.then((unlisten) => {
-			if (disposed) unlisten();
-			else unlisteners.push(unlisten);
-		});
-
-	void events.labWakeup
-		.listen((ev) => {
-			if (disposed || ev.payload.vault !== vaultPath) return;
-			const payload = ev.payload;
-			useLabStore.setState((s) => ({
-				wakeupHistory: [payload, ...s.wakeupHistory].slice(0, 50),
-			}));
-			if (payload.autonomy === "eln") {
-				if (payload.status === "failed") {
-					notifyError(
-						i18n.t("experiments:notify.failed", {
-							campaign: payload.campaignTitle,
-							run: payload.runId,
-						}),
-					);
-				} else {
-					notifySuccess(
-						i18n.t("experiments:notify.finished", {
-							campaign: payload.campaignTitle,
-							run: payload.runId,
-						}),
-					);
-				}
-				return;
-			}
-			// Copilot / AutoResearch: bring up the Agent rail and enqueue the Delta Briefing.
-			void openRightTab("agent").then(() => {
-				agentSessionStore.getState().requestTurn({
-					text: payload.briefing,
-					providerSessionId: payload.agentSessionId ?? undefined,
-					title: payload.campaignTitle,
-					queueIfBusy: true,
-				});
+	const updates = events.labRunUpdated.listen((ev) => {
+		if (!scope.isActive() || ev.payload.vault !== vaultPath) return;
+		const run = normRun(ev.payload.run);
+		useLabStore.setState((s) => ({
+			runsByCampaign: mergeRunIntoMap(s.runsByCampaign, run),
+		}));
+		if (ev.payload.newMetricsCount > 0) {
+			void useLabStore.getState().loadRunMetrics({
+				vault: vaultPath,
+				campaignId: run.campaignId,
+				runId: run.id,
 			});
-		})
-		.then((unlisten) => {
-			if (disposed) unlisten();
-			else unlisteners.push(unlisten);
-		});
+		}
+	});
 
-	return () => {
-		disposed = true;
-		for (const fn of unlisteners) fn();
-	};
+	const wakeups = events.labWakeup.listen((ev) => {
+		if (!scope.isActive() || ev.payload.vault !== vaultPath) return;
+		const payload = ev.payload;
+		useLabStore.setState((s) => ({
+			wakeupHistory: [payload, ...s.wakeupHistory].slice(0, 50),
+		}));
+		if (payload.autonomy === "eln") {
+			if (payload.status === "failed") {
+				notifyError(
+					i18n.t("experiments:notify.failed", {
+						campaign: payload.campaignTitle,
+						run: payload.runId,
+					}),
+				);
+			} else {
+				notifySuccess(
+					i18n.t("experiments:notify.finished", {
+						campaign: payload.campaignTitle,
+						run: payload.runId,
+					}),
+				);
+			}
+			return;
+		}
+		// Copilot / AutoResearch: bring up the Agent rail and enqueue the Delta Briefing.
+		void openRightTab("agent").then(() => {
+			if (!scope.isActive()) return;
+			agentSessionStore.getState().requestTurn({
+				text: payload.briefing,
+				providerSessionId: payload.agentSessionId ?? undefined,
+				title: payload.campaignTitle,
+				queueIfBusy: true,
+			});
+		});
+	});
+
+	scope.onDispose(toSafeDisposer(updates));
+	scope.onDispose(toSafeDisposer(wakeups));
+	void Promise.all([updates, wakeups])
+		.then(async () => {
+			if (scope.isActive())
+				await callApiResult(() => commands.labStartPolling(vaultPath));
+		})
+		.catch((error) => {
+			scope.dispose();
+			console.warn("[lab] couldn't start polling", error);
+		});
+	return scope.dispose;
 }

@@ -2,21 +2,19 @@
 //! around the tauri-free adoption kernel
 //! (`agentero_core::features::paper::import::auto_ingest`).
 //!
-//! Flow per candidate (a `papers/` direct child touched by a create /
-//! rename batch): settle-probe the PDFs (two equal size snapshots), give loose
-//! PDFs their own folder, classify,
-//! and — when the folder is a bare PDF folder — adopt it in place. The
-//! classifier is the durable loop guard: once adoption writes NOTES.md and
-//! the sidecar, the folder stops being adoptable; [`IngestQueue`] only
-//! dedupes the settle window of one watcher burst.
+//! Managed folders are excluded before waiting for a stable PDF. The
+//! watcher and startup reconciliation share reservations and a vault budget.
 
-use std::collections::HashSet;
+use futures_util::StreamExt;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
+use tauri::Manager;
+use tokio_util::sync::CancellationToken;
 
 use crate::features::paper::import::auto_ingest::{
-    adopt_paper_folder, classify_papers_subfolder, prepare_loose_pdf, wait_until_pdf_settled,
+    adopt_paper_folder, classify_papers_subfolder, prepare_loose_pdf, wait_until_pdf_settled_while,
     AdoptOptions, FolderClass,
 };
 
@@ -26,16 +24,93 @@ const SETTLE_GAP: Duration = Duration::from_millis(700);
 /// next watcher batch instead of being adopted half-copied.
 const SETTLE_MAX_WAIT: Duration = Duration::from_secs(8);
 
-/// Folders with a scheduled or in-flight adoption. Managed per app (one queue
-/// covers every window's watcher; folders are keyed by absolute path).
+const MAX_PROBES: usize = 4;
+
+/// One scope per canonical vault, shared by every window and both triggers.
 #[derive(Default)]
 pub struct IngestQueue {
-    inner: Mutex<HashSet<PathBuf>>,
+    vaults: Mutex<HashMap<PathBuf, Arc<IngestScope>>>,
+}
+
+struct IngestScope {
+    active: Mutex<HashSet<PathBuf>>,
+    probes: tokio::sync::Semaphore,
+    cancel: CancellationToken,
+}
+
+impl IngestQueue {
+    pub fn cancel_vault(&self, vault: &Path) {
+        if let Some(scope) = self
+            .vaults
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(vault)
+        {
+            scope.cancel.cancel();
+            scope.probes.close();
+        }
+    }
+
+    fn scope(&self, app: &tauri::AppHandle, vault: &Path) -> Option<Arc<IngestScope>> {
+        let mut vaults = self.vaults.lock().unwrap_or_else(|e| e.into_inner());
+        if !app
+            .state::<crate::app::vault_session::VaultHolders>()
+            .is_held(&vault.to_string_lossy())
+        {
+            return None;
+        }
+        Some(
+            vaults
+                .entry(vault.to_owned())
+                .or_insert_with(|| {
+                    Arc::new(IngestScope {
+                        active: Mutex::default(),
+                        probes: tokio::sync::Semaphore::new(MAX_PROBES),
+                        cancel: CancellationToken::new(),
+                    })
+                })
+                .clone(),
+        )
+    }
+}
+
+/// The vault root reserves a whole scan, child paths reserve individual probes.
+/// Only the owner can release a reservation, including on cancellation or panic.
+struct Reservation {
+    scope: Arc<IngestScope>,
+    path: PathBuf,
+}
+
+impl IngestScope {
+    fn reserve(self: &Arc<Self>, path: PathBuf) -> Option<Reservation> {
+        if self.cancel.is_cancelled()
+            || !self
+                .active
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .insert(path.clone())
+        {
+            return None;
+        }
+        Some(Reservation {
+            scope: self.clone(),
+            path,
+        })
+    }
+}
+
+impl Drop for Reservation {
+    fn drop(&mut self) {
+        self.scope
+            .active
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(&self.path);
+    }
 }
 
 /// `autoIngest` setting (default on; unreadable store degrades to on).
 fn auto_ingest_enabled(app: &tauri::AppHandle) -> bool {
-    use tauri::Manager;
     app.state::<crate::features::system::settings::AppSettingsStore>()
         .get()
         .map(|r| r.settings.auto_ingest)
@@ -61,7 +136,7 @@ fn papers_child_candidate(vault: &Path, path: &Path) -> Option<PathBuf> {
         {
             Some(path.to_path_buf())
         }
-        ["papers", _, _, ..] => path.parent().map(Path::to_path_buf),
+        ["papers", folder, _, ..] => Some(vault.join("papers").join(folder)),
         _ => None,
     }
 }
@@ -78,129 +153,137 @@ pub fn on_fs_batch(app: &tauri::AppHandle, vault_root: &str, kind: &str, paths: 
     if !auto_ingest_enabled(app) {
         return;
     }
-    let vault = PathBuf::from(vault_root);
+    let vault = agentero_core::fs::canonicalize_best_effort(Path::new(vault_root));
+    let Some(scope) = app.state::<IngestQueue>().scope(app, &vault) else {
+        return;
+    };
     for path in paths {
-        let Some(folder) = papers_child_candidate(&vault, Path::new(path)) else {
+        let Some(folder) = papers_child_candidate(Path::new(vault_root), Path::new(path)) else {
             continue;
         };
-        {
-            use tauri::Manager;
-            let queue = app.state::<IngestQueue>();
-            let mut guard = queue.inner.lock().unwrap_or_else(|p| p.into_inner());
-            if !guard.insert(folder.clone()) {
-                continue; // already scheduled / in flight
-            }
-        }
+        let Some(name) = folder.file_name() else {
+            continue;
+        };
+        let Some(reservation) = scope.reserve(vault.join("papers").join(name)) else {
+            continue;
+        };
         let app = app.clone();
-        let task_vault = vault.clone();
+        let vault = vault.clone();
         tauri::async_runtime::spawn(async move {
-            run_adoption(&app, &task_vault, folder, true).await;
+            run_adoption(&app, &vault, reservation).await;
         });
     }
 }
 
-/// Settle (optional) → classify → adopt → release the queue slot. Shared by
-/// the watcher trigger and the startup reconcile.
-pub(crate) async fn run_adoption(
-    app: &tauri::AppHandle,
-    vault: &Path,
-    folder: PathBuf,
-    wait_settled: bool,
-) -> bool {
-    if !auto_ingest_enabled(app) {
+async fn run_adoption(app: &tauri::AppHandle, vault: &Path, reservation: Reservation) -> bool {
+    let scope = &reservation.scope;
+    let folder = &reservation.path;
+    let Ok(_permit) = scope.probes.acquire().await else {
+        return false;
+    };
+    if !auto_ingest_enabled(app) || scope.cancel.is_cancelled() {
         return false;
     }
-    // Settle probe + classification are blocking (disk + sqlite); keep them
-    // off the async runtime, mirroring the job lanes.
     let probe_vault = vault.to_path_buf();
     let probe_folder = folder.clone();
-    let class = tauri::async_runtime::spawn_blocking(move || {
-        if wait_settled && !wait_until_pdf_settled(&probe_folder, SETTLE_GAP, SETTLE_MAX_WAIT) {
-            // Still copying (or nothing adoptable): the next watcher batch
-            // re-triggers once the copy finishes.
-            return Ok((probe_folder, FolderClass::NoPdf));
-        }
-        let candidate = if probe_folder.is_file() {
-            prepare_loose_pdf(&probe_vault, &probe_folder)?
-        } else {
-            probe_folder
-        };
-        let class = classify_papers_subfolder(&probe_vault, &candidate);
-        Ok::<_, crate::core::error::AppError>((candidate, class))
+    let cancel = scope.cancel.clone();
+    let settled = tauri::async_runtime::spawn_blocking(move || {
+        !cancel.is_cancelled()
+            && !probe_folder.is_symlink()
+            && (probe_folder.is_file()
+                || matches!(
+                    classify_papers_subfolder(&probe_vault, &probe_folder),
+                    FolderClass::Adopt { .. }
+                ))
+            && wait_until_pdf_settled_while(&probe_folder, SETTLE_GAP, SETTLE_MAX_WAIT, || {
+                !cancel.is_cancelled()
+            })
     })
     .await;
-    let adopted = match class {
-        Ok(Ok((candidate, FolderClass::Adopt { .. }))) => {
-            use tauri::Manager;
-            let cache = app.state::<crate::features::paper::catalog::CapsCache>();
-            let host_app = crate::features::host_hooks::wrap(app);
-            let note_mode = crate::features::paper::import::note_mode_from_app(app);
-            let result = adopt_paper_folder(
-                vault,
-                &candidate,
-                AdoptOptions {
-                    note_mode,
-                    cache: Some(&cache),
-                    app: Some(&host_app),
-                },
-            )
-            .await;
-            if let Err(e) = &result {
-                log::warn!(
-                    target: "agentero::ingest",
-                    "auto-ingest failed for {}: {e}",
-                    folder.display()
-                );
-            }
-            result.is_ok()
-        }
-        Ok(Ok(_)) => false,
-        Ok(Err(e)) => {
-            log::warn!(target: "agentero::ingest", "auto-ingest preparation failed for {}: {e}", folder.display());
-            false
-        }
-        Err(e) => {
-            log::warn!(
-                target: "agentero::ingest",
-                "auto-ingest probe task failed for {}: {e}",
-                folder.display()
-            );
-            false
-        }
-    };
-    {
-        use tauri::Manager;
-        let queue = app.state::<IngestQueue>();
-        let mut guard = queue.inner.lock().unwrap_or_else(|p| p.into_inner());
-        guard.remove(&folder);
+    if !matches!(settled, Ok(true)) || scope.cancel.is_cancelled() || !auto_ingest_enabled(app) {
+        return false;
     }
-    adopted
+    // Once the first file moves, finish the adoption. Dropping a half-written
+    // shell would make it look managed to the next reconciliation.
+    let candidate = if folder.is_file() {
+        match prepare_loose_pdf(vault, folder) {
+            Ok(path) => path,
+            Err(error) => {
+                log::warn!(target: "agentero::ingest", "loose PDF preparation failed: {error}");
+                return false;
+            }
+        }
+    } else {
+        folder.clone()
+    };
+    let _loose_reservation = if candidate != *folder {
+        // A watcher might already have claimed the new directory.
+        let Some(guard) = scope.reserve(candidate.clone()) else {
+            return false;
+        };
+        Some(guard)
+    } else {
+        None
+    };
+    let cache = app.state::<crate::features::paper::catalog::CapsCache>();
+    let host_app = crate::features::host_hooks::wrap(app);
+    let note_mode = crate::features::paper::import::note_mode_from_app(app);
+    let result = adopt_paper_folder(
+        vault,
+        &candidate,
+        AdoptOptions {
+            note_mode,
+            cache: Some(&cache),
+            app: Some(&host_app),
+        },
+    )
+    .await;
+    if let Err(e) = &result {
+        log::warn!(target: "agentero::ingest", "auto-ingest failed for {}: {e}", folder.display());
+    }
+    result.is_ok()
 }
 
-/// Scan `papers/` direct children once and adopt every candidate. Startup
-/// reconcile: catches folders and loose PDFs created while the app (and its watcher) was
-/// closed. Disk state at launch is assumed settled except for an in-flight
-/// copy, which the settle probe still guards.
+/// At most one scan per open vault. Re-check the durable membership markers
+/// in `adopt_paper_folder` after each copy has settled.
 pub async fn reconcile_folders(app: &tauri::AppHandle, vault: &Path) -> usize {
-    let papers = vault.join("papers");
-    let Ok(entries) = std::fs::read_dir(&papers) else {
+    let vault = agentero_core::fs::canonicalize_best_effort(vault);
+    let Some(scope) = app.state::<IngestQueue>().scope(app, &vault) else {
         return 0;
     };
-    let mut adopted = 0;
-    for entry in entries.flatten() {
-        let path = entry.path();
-        if !path.is_dir()
-            && !path
-                .extension()
-                .is_some_and(|ext| ext.eq_ignore_ascii_case("pdf"))
-        {
-            continue;
-        }
-        if run_adoption(app, vault, path, true).await {
-            adopted += 1;
-        }
+    let Some(_scan) = scope.reserve(vault.clone()) else {
+        return 0;
+    };
+    if !auto_ingest_enabled(app) {
+        return 0;
     }
-    adopted
+    let papers = vault.join("papers");
+    let Ok(Ok(paths)) = tauri::async_runtime::spawn_blocking(move || {
+        let paths = std::fs::read_dir(papers)?
+            .flatten()
+            .map(|entry| entry.path())
+            .filter(|p| {
+                p.is_dir()
+                    || p.extension()
+                        .is_some_and(|ext| ext.eq_ignore_ascii_case("pdf"))
+            })
+            .collect::<Vec<_>>();
+        Ok::<_, std::io::Error>(paths)
+    })
+    .await
+    else {
+        return 0;
+    };
+    let work = futures_util::stream::iter(
+        paths
+            .into_iter()
+            .take_while(|_| !scope.cancel.is_cancelled())
+            .filter_map(|path| scope.reserve(path)),
+    )
+    .map(|reservation| run_adoption(app, &vault, reservation))
+    .buffer_unordered(MAX_PROBES);
+    work.fold(0usize, |n, adopted| async move { n + usize::from(adopted) })
+        .await
 }
 
 pub mod commands;

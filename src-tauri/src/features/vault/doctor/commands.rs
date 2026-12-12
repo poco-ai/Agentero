@@ -68,10 +68,11 @@ pub struct DoctorApplyWikilinksArgs {
 #[tauri::command]
 #[specta::specta]
 pub fn doctor_set_dirty_paths(
+    window: tauri::WebviewWindow,
     args: DoctorSetDirtyPathsArgs,
     state: State<'_, DoctorDirtyPathsState>,
 ) -> ApiResult<()> {
-    match state.set(&args.vault_path, &args.dirty_paths) {
+    match state.set(window.label(), &args.vault_path, &args.dirty_paths) {
         Ok(()) => ApiResult::ok(()),
         Err(error) => map_err(AppError::message(format!(
             "doctor dirty paths lock: {error}"
@@ -126,6 +127,29 @@ pub async fn doctor_ignore_aliases(args: DoctorIgnoreAliasesArgs) -> ApiResult<D
     .await
 }
 
+/// Resolve path aliases and take the latest editor snapshots on the same
+/// blocking worker as the repair, immediately before checking conflicts.
+async fn run_repair<T: serde::Serialize + Send + 'static>(
+    dirty_state: State<'_, DoctorDirtyPathsState>,
+    root: String,
+    mut dirty_paths: Vec<String>,
+    repair: impl FnOnce(&str, &[String]) -> ApiResult<T> + Send + 'static,
+) -> ApiResult<T> {
+    let state = dirty_state.inner().clone();
+    run_blocking(move || {
+        match state.get(&root) {
+            Ok(paths) => dirty_paths.extend(paths),
+            Err(error) => {
+                return map_err(AppError::message(format!(
+                    "doctor dirty paths lock: {error}"
+                )))
+            }
+        }
+        repair(&root, &dirty_paths)
+    })
+    .await
+}
+
 #[tauri::command]
 #[specta::specta]
 pub async fn doctor_apply_aliases(
@@ -133,37 +157,32 @@ pub async fn doctor_apply_aliases(
     index: State<'_, WikiIndexState>,
     dirty_state: State<'_, DoctorDirtyPathsState>,
 ) -> Result<ApiResult<AliasRepairResult>, String> {
-    // The dirty-path snapshot is an in-memory read; take it before spawning.
-    let mut dirty_paths = match dirty_state.get(&args.vault_path) {
-        Ok(paths) => paths,
-        Err(error) => {
-            return Ok(map_err(AppError::message(format!(
-                "doctor dirty paths lock: {error}"
-            ))))
-        }
-    };
     let index = index.handle();
-    Ok(run_blocking(move || {
-        let vault = PathBuf::from(&args.vault_path);
-        dirty_paths.extend(args.dirty_paths);
-        match apply_alias_repairs(&vault, &args.changes, &dirty_paths) {
-            Ok(result) => {
-                if !result.updated_paths.is_empty() {
-                    let mut guard = lock_wiki_index!(index);
-                    if let Err(error) = guard.rebuild(&args.vault_path) {
-                        return map_err(AppError::message(format!(
-                            "aliases updated but Wiki index rebuild failed: {error}"
-                        )));
+    Ok(run_repair(
+        dirty_state,
+        args.vault_path,
+        args.dirty_paths,
+        move |root, dirty_paths| {
+            let vault = PathBuf::from(root);
+            match apply_alias_repairs(&vault, &args.changes, dirty_paths) {
+                Ok(result) => {
+                    if !result.updated_paths.is_empty() {
+                        let mut guard = lock_wiki_index!(index);
+                        if let Err(error) = guard.rebuild(root) {
+                            return map_err(AppError::message(format!(
+                                "aliases updated but Wiki index rebuild failed: {error}"
+                            )));
+                        }
                     }
+                    ApiResult::ok(result)
                 }
-                ApiResult::ok(result)
+                Err(error) => ApiResult::err_with_details(
+                    AppError::message(error.to_string()),
+                    serde_json::to_value(&error).unwrap_or_default(),
+                ),
             }
-            Err(error) => ApiResult::err_with_details(
-                AppError::message(error.to_string()),
-                serde_json::to_value(&error).unwrap_or_default(),
-            ),
-        }
-    })
+        },
+    )
     .await)
 }
 
@@ -198,22 +217,18 @@ pub async fn doctor_apply_visual_marks(
     args: DoctorApplyVisualMarksArgs,
     dirty_state: State<'_, DoctorDirtyPathsState>,
 ) -> Result<ApiResult<VisualMarkRepairResult>, String> {
-    let mut dirty_paths = match dirty_state.get(&args.vault_path) {
-        Ok(paths) => paths,
-        Err(error) => {
-            return Ok(map_err(AppError::message(format!(
-                "doctor dirty paths lock: {error}"
-            ))))
-        }
-    };
-    Ok(run_blocking(move || {
-        let vault = PathBuf::from(&args.vault_path);
-        dirty_paths.extend(args.dirty_paths);
-        match apply_visual_mark_repairs(&vault, &args.changes, &dirty_paths) {
-            Ok(result) => ApiResult::ok(result),
-            Err(error) => map_err(error),
-        }
-    })
+    Ok(run_repair(
+        dirty_state,
+        args.vault_path,
+        args.dirty_paths,
+        move |root, dirty_paths| {
+            let vault = PathBuf::from(root);
+            match apply_visual_mark_repairs(&vault, &args.changes, dirty_paths) {
+                Ok(result) => ApiResult::ok(result),
+                Err(error) => map_err(error),
+            }
+        },
+    )
     .await)
 }
 
@@ -224,35 +239,31 @@ pub async fn doctor_apply_wikilinks(
     index: State<'_, WikiIndexState>,
     dirty_state: State<'_, DoctorDirtyPathsState>,
 ) -> Result<ApiResult<WikilinkRepairResult>, String> {
-    let mut dirty_paths = match dirty_state.get(&args.vault_path) {
-        Ok(paths) => paths,
-        Err(error) => {
-            return Ok(map_err(AppError::message(format!(
-                "doctor dirty paths lock: {error}"
-            ))))
-        }
-    };
     let index = index.handle();
-    Ok(run_blocking(move || {
-        let vault = PathBuf::from(&args.vault_path);
-        dirty_paths.extend(args.dirty_paths);
-        match apply_wikilink_repairs(&vault, &args.changes, &dirty_paths) {
-            Ok(result) => {
-                if !result.updated_paths.is_empty() {
-                    let mut guard = lock_wiki_index!(index);
-                    if let Err(error) = guard.rebuild(&args.vault_path) {
-                        return map_err(AppError::message(format!(
-                            "wikilinks updated but Wiki index rebuild failed: {error}"
-                        )));
+    Ok(run_repair(
+        dirty_state,
+        args.vault_path,
+        args.dirty_paths,
+        move |root, dirty_paths| {
+            let vault = PathBuf::from(root);
+            match apply_wikilink_repairs(&vault, &args.changes, dirty_paths) {
+                Ok(result) => {
+                    if !result.updated_paths.is_empty() {
+                        let mut guard = lock_wiki_index!(index);
+                        if let Err(error) = guard.rebuild(root) {
+                            return map_err(AppError::message(format!(
+                                "wikilinks updated but Wiki index rebuild failed: {error}"
+                            )));
+                        }
                     }
+                    ApiResult::ok(result)
                 }
-                ApiResult::ok(result)
+                Err(error) => ApiResult::err_with_details(
+                    AppError::message(error.to_string()),
+                    serde_json::to_value(&error).unwrap_or_default(),
+                ),
             }
-            Err(error) => ApiResult::err_with_details(
-                AppError::message(error.to_string()),
-                serde_json::to_value(&error).unwrap_or_default(),
-            ),
-        }
-    })
+        },
+    )
     .await)
 }

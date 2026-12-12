@@ -29,7 +29,7 @@ use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, specta::Type)]
 #[serde(rename_all = "camelCase")]
@@ -202,32 +202,48 @@ pub struct AliasRepairResult {
     pub updated_paths: Vec<String>,
 }
 
-#[derive(Default)]
+type DirtyByWindow = HashMap<(String, String), Vec<String>>;
+
+#[derive(Default, Clone)]
 pub struct DoctorDirtyPathsState {
-    inner: Mutex<HashMap<String, HashSet<String>>>,
+    // A late clear from one vault must not erase newer edits in the same window.
+    inner: Arc<Mutex<DirtyByWindow>>,
 }
 
 impl DoctorDirtyPathsState {
-    pub fn set(&self, vault_path: &str, paths: &[String]) -> Result<(), String> {
-        let normalized = paths
-            .iter()
-            .map(|path| normalize_rel_separators(path))
-            .collect();
-        self.inner
-            .lock()
-            .map_err(|error| error.to_string())?
-            .insert(vault_path.to_string(), normalized);
+    pub fn set(&self, window: &str, vault_path: &str, paths: &[String]) -> Result<(), String> {
+        let mut state = self.inner.lock().map_err(|error| error.to_string())?;
+        let key = (window.to_owned(), vault_path.to_owned());
+        if paths.is_empty() {
+            state.remove(&key);
+        } else {
+            state.insert(key, paths.to_vec());
+        }
         Ok(())
     }
 
+    pub fn clear_window(&self, window: &str) {
+        self.inner
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .retain(|(label, _), _| label != window);
+    }
+
     pub fn get(&self, vault_path: &str) -> Result<Vec<String>, String> {
-        Ok(self
+        // Resolve aliases only on repair, away from the synchronous IPC writer.
+        let snapshots = self
             .inner
             .lock()
             .map_err(|error| error.to_string())?
-            .get(vault_path)
-            .map(|paths| paths.iter().cloned().collect())
-            .unwrap_or_default())
+            .clone();
+        let vault = crate::fs::canonicalize_best_effort(Path::new(vault_path));
+        let mut dirty = HashSet::new();
+        for ((_, root), paths) in snapshots {
+            if crate::fs::canonicalize_best_effort(Path::new(&root)) == vault {
+                dirty.extend(paths.iter().map(|path| normalize_rel_separators(path)));
+            }
+        }
+        Ok(dirty.into_iter().collect())
     }
 }
 

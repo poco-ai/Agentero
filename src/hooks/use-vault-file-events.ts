@@ -62,8 +62,8 @@ export function useVaultFileEvents({
 			return;
 		}
 		// watcher is best-effort; editor still works without live reload
-		void startVaultWatch(vaultPath).catch(() => {});
-	}, [vaultPath]);
+		void startVaultWatch(vaultPath, generation).catch(() => {});
+	}, [vaultPath, generation]);
 
 	// PERF: hold the callbacks in a ref so inline arrows from the shell do not
 	// re-subscribe on every render. Re-listening is not just wasteful: the
@@ -122,7 +122,10 @@ export function useVaultFileEvents({
 				if (payload.kind !== "modify") h.onStructuralChange(payload.paths);
 			},
 			(payload) =>
-				session.isActive() && !handlersRef.current.shouldIgnoreEvent?.(payload),
+				session.isActive() &&
+				payload.vaultPath === vaultPath &&
+				payload.generation === generation &&
+				!handlersRef.current.shouldIgnoreEvent?.(payload),
 		);
 	}, [vaultPath, generation]);
 }

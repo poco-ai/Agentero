@@ -632,6 +632,9 @@ pub fn run() {
                 #[cfg(target_os = "macos")]
                 menu::release_window(window.app_handle(), window.label());
                 window.state::<FsWatchController>().stop(window.label());
+                window
+                    .state::<crate::features::vault::doctor::DoctorDirtyPathsState>()
+                    .clear_window(window.label());
                 // The window is gone, so it must not keep pinning any vault's
                 // Host resources (see `VaultHolders`). The global release
                 // sequence is async; spawn it so this synchronous event

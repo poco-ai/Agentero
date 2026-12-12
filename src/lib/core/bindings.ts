@@ -328,9 +328,9 @@ export const commands = {
 	 *  Paired with [`vault_release`]: a window holds a vault for as long as its
 	 *  frontend `vault:opened` scope is live (hold in setup, release in teardown),
 	 *  so the vault-global release below only runs when the last window lets go.
-	 *  Idempotent per (vault, window).
+	 *  Returns the lease required to release this activation.
 	 */
-	vaultHold: (path: string) => __TAURI_INVOKE<ApiResult<null>>("vault_hold", { path }),
+	vaultHold: (path: string) => __TAURI_INVOKE<ApiResult<number>>("vault_hold", { path }),
 	/**
 	 *  Release Host-side resources held for a vault the app switched away from.
 	 * 
@@ -338,7 +338,7 @@ export const commands = {
 	 *  orchestrates the cross-feature release sequence, and only once the calling
 	 *  window was the last holder of the vault (see [`VaultHolders`]).
 	 */
-	vaultRelease: (path: string) => __TAURI_INVOKE<ApiResult<null>>("vault_release", { path }),
+	vaultRelease: (path: string, lease: number) => __TAURI_INVOKE<ApiResult<null>>("vault_release", { path, lease }),
 	/**  Build the whole vault file tree in one pass (single IPC). */
 	vaultTreeBuild: (vaultPath: string) => typedError<ApiResult<VaultTreeNode_Serialize[]>, string>(__TAURI_INVOKE("vault_tree_build", { vaultPath })),
 	/**  List one directory's children (lazy expand / targeted tree refresh). */
@@ -888,7 +888,7 @@ export const commands = {
 	 *  Start (or restart) watching `vault_path` for this window. Emits
 	 *  `vault:file-changed` to this window when files change on disk.
 	 */
-	fsWatchStart: (vaultPath: string) => typedError<null, string>(__TAURI_INVOKE("fs_watch_start", { vaultPath })),
+	fsWatchStart: (vaultPath: string, generation: number) => typedError<null, string>(__TAURI_INVOKE("fs_watch_start", { vaultPath, generation })),
 	/**  Stop watching for this window (no-op if not watching). */
 	fsWatchStop: () => typedError<null, string>(__TAURI_INVOKE("fs_watch_stop")),
 	wordGetStatus: () => __TAURI_INVOKE<WordStatus>("word_get_status"),
@@ -4422,6 +4422,8 @@ export type FileChangedPayload = FileChangedPayload_Serialize | FileChangedPaylo
 
 /**  Payload for the `vault:file-changed` event (consumed by the renderer). */
 export type FileChangedPayload_Deserialize = {
+	vaultPath: string,
+	generation: number,
 	/**  Absolute paths touched by this (debounced) batch. */
 	paths: string[],
 	/**  Coarse change kind: "create" | "modify" | "remove" | "other". */
@@ -4432,6 +4434,8 @@ export type FileChangedPayload_Deserialize = {
 
 /**  Payload for the `vault:file-changed` event (consumed by the renderer). */
 export type FileChangedPayload_Serialize = {
+	vaultPath: string,
+	generation: number,
 	/**  Absolute paths touched by this (debounced) batch. */
 	paths: string[],
 	/**  Coarse change kind: "create" | "modify" | "remove" | "other". */
