@@ -168,6 +168,7 @@
 		"react-icons": "^5.7.0",
 		"react-resizable-panels": "^4.12.2",
 		"react-responsive-carousel": "3.2.23",
+		"remark-cjk-friendly": "^2.3.4",
 		"remark-directive": "^3.0.1",
 		"remark-emoji": "^5.0.2",
 		"remark-gfm": "^4.0.1",
