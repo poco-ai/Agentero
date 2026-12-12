@@ -11,6 +11,8 @@
 		"preview": "vite preview",
 		"test": "vitest run",
 		"typecheck": "tsc --noEmit",
+		"ios:doctor": "bash scripts/ios-dev.sh --check",
+		"ios:dev": "bash scripts/ios-dev.sh",
 		"ios:release:check": "node scripts/ios-release-check.mjs",
 		"demo:vault": "node test/scripts/create-demo-vault.mjs",
 		"demo:vault:downloads": "node test/scripts/create-demo-vault.mjs --downloads",
