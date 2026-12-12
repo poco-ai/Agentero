@@ -1,0 +1,20 @@
+docs/mobile-review/README.md
+  s_a493dde6cb1b6b::t_4fc03ce178fc7c 1-76
+  s_a493dde6cb1b6b::t_e818d82dea6e5c 77-142
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "8729125df33d057dea77fa76254bfab4c2c15661",
+  "prompts": {},
+  "sessions": {
+    "s_a493dde6cb1b6b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26a74-ece6-7e71-875d-28d86802391d",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Qiyuan Chen <chenqiyuan1012@gmail.com>"
+    }
+  }
+}
