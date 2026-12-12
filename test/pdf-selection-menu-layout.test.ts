@@ -297,34 +297,40 @@ it("only handles visible actions and stops handling keys after dismissal", async
 	expect(await pressKey("t")).toBe(false);
 });
 
-it.each([
-	true,
-	false,
-])("copies the new selection while a translation stays open (menu first: %s)", async (menuFirst) => {
-	const writeText = vi
-		.spyOn(navigator.clipboard, "writeText")
-		.mockResolvedValue();
-	const onCopy = vi.fn(async () => true);
-	const menu = createElement(SelectionMenu, { ...props, key: "menu", onCopy });
-	const card = createElement(TranslateCard, {
-		key: "translation",
-		screen: props.screen,
-		result: "previous translation",
-		streaming: false,
-		error: null,
-		onHide: vi.fn(),
-		onOpenSettings: vi.fn(),
-	});
-	const scene = (children: ReturnType<typeof createElement>[]) =>
-		createElement(MotionConfig, { isStatic: true }, children);
-	await act(() => root.render(scene(menuFirst ? [menu, card] : [card, menu])));
-	expect(await pressKey("c")).toBe(true);
-	expect(onCopy).toHaveBeenCalledOnce();
-	expect(writeText).not.toHaveBeenCalled();
-	await act(() => root.render(scene([card])));
-	expect(await pressKey("c")).toBe(true);
-	expect(writeText).toHaveBeenCalledExactlyOnceWith("previous translation");
-});
+it.each([true, false])(
+	"copies the new selection while a translation stays open (menu first: %s)",
+	async (menuFirst) => {
+		const writeText = vi
+			.spyOn(navigator.clipboard, "writeText")
+			.mockResolvedValue();
+		const onCopy = vi.fn(async () => true);
+		const menu = createElement(SelectionMenu, {
+			...props,
+			key: "menu",
+			onCopy,
+		});
+		const card = createElement(TranslateCard, {
+			key: "translation",
+			screen: props.screen,
+			result: "previous translation",
+			streaming: false,
+			error: null,
+			onHide: vi.fn(),
+			onOpenSettings: vi.fn(),
+		});
+		const scene = (children: ReturnType<typeof createElement>[]) =>
+			createElement(MotionConfig, { isStatic: true }, children);
+		await act(() =>
+			root.render(scene(menuFirst ? [menu, card] : [card, menu])),
+		);
+		expect(await pressKey("c")).toBe(true);
+		expect(onCopy).toHaveBeenCalledOnce();
+		expect(writeText).not.toHaveBeenCalled();
+		await act(() => root.render(scene([card])));
+		expect(await pressKey("c")).toBe(true);
+		expect(writeText).toHaveBeenCalledExactlyOnceWith("previous translation");
+	},
+);
 
 it("updates the word action to translation immediately when dictionary mode is off", async () => {
 	const original = settingsStore.getState().translate;

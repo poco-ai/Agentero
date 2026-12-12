@@ -119,24 +119,24 @@ function visualTurn(
 }
 
 describe("assembleTurnPrompt visual sources", () => {
-	it.each([
-		"",
-		"Analyze this capture",
-	])("sends browser context without markers: %s", (text) => {
-		const result = visualTurn(text, [browser]);
-		expect(result.prompt).toContain("Browser annotation — Live chart");
-		expect(result.prompt).toContain("Source URL: https://example.org/chart");
-		expect(result.prompt).toContain("Target: region · region");
-		expect(result.prompt).not.toMatch(/(?:— page |Page: )\d+/);
-		expect(result.prompt).not.toContain("research paper PDF");
-		expect(result.images?.map((image) => image.data)).toEqual([
-			"web-crop",
-			"paste",
-		]);
-		expect(result.visualAnnotations?.[0]).toEqual(browser);
-		expect(result.visualAnnotations?.[0]).not.toHaveProperty("page");
-		expect(result.visualAnnotations?.[0]).not.toHaveProperty("paperPath");
-	});
+	it.each(["", "Analyze this capture"])(
+		"sends browser context without markers: %s",
+		(text) => {
+			const result = visualTurn(text, [browser]);
+			expect(result.prompt).toContain("Browser annotation — Live chart");
+			expect(result.prompt).toContain("Source URL: https://example.org/chart");
+			expect(result.prompt).toContain("Target: region · region");
+			expect(result.prompt).not.toMatch(/(?:— page |Page: )\d+/);
+			expect(result.prompt).not.toContain("research paper PDF");
+			expect(result.images?.map((image) => image.data)).toEqual([
+				"web-crop",
+				"paste",
+			]);
+			expect(result.visualAnnotations?.[0]).toEqual(browser);
+			expect(result.visualAnnotations?.[0]).not.toHaveProperty("page");
+			expect(result.visualAnnotations?.[0]).not.toHaveProperty("paperPath");
+		},
+	);
 
 	it("keeps mixed plain fallback and snapshot images in input order", () => {
 		const result = visualTurn("Compare", [browser, pdf]);
