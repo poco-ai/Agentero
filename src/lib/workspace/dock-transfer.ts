@@ -173,6 +173,7 @@ export function canMoveSidebarPanelToMain(viewId: string): boolean {
 		target.kind === "launcher" ||
 		target.kind === "browser" ||
 		target.kind === "files" ||
+		target.kind === "graph" ||
 		// The main workspace has no terminal host; keep shells in the rail.
 		target.kind === "terminal"
 	)
@@ -283,6 +284,7 @@ export async function moveSidebarPanelToMain(args: {
 			target.kind === "launcher" ||
 			target.kind === "browser" ||
 			target.kind === "files" ||
+			target.kind === "graph" ||
 			target.kind === "terminal" ||
 			target.pane
 		)

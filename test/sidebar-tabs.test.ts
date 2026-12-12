@@ -232,6 +232,43 @@ it("opens a single files tab and reuses it", async () => {
 	expect(await openOrActivateSidebarTarget({ kind: "files" })).toBe(first);
 });
 
+it("opens a single graph tab, reuses it, and restores it from snapshot", async () => {
+	disconnect = connectSidebarDock(api, vault.path, {
+		title: (target) => target.kind,
+	});
+	const first = await openOrActivateSidebarTarget({ kind: "graph" });
+	if (!first) throw new Error("graph panel missing");
+	const panel = api.getPanel(first);
+	expect(panel?.params.target).toEqual({ kind: "graph" });
+	expect(panel?.title).toBe("graph");
+	expect(await openOrActivateSidebarTarget({ kind: "graph" })).toBe(first);
+	if (panel) {
+		const menuLabels = tabMenuLabelsOf(
+			sidebarTabContextMenuItems(
+				{ panel, group: panel.api.group, api },
+				{ vaultPath: vault.path, labels: tabMenuLabels },
+			),
+		);
+		expect(menuLabels).not.toContain(tabMenuLabels.moveToMain);
+	}
+	const saved = getCachedWorkspaceLayout(vault.path)?.sidebarDock as
+		| { tabs?: Array<{ viewId: string; target: SidebarTarget }> }
+		| undefined;
+	expect(saved?.tabs).toContainEqual({
+		viewId: first,
+		target: { kind: "graph" },
+	});
+
+	disconnect();
+	api.clear();
+	disconnect = connectSidebarDock(api, vault.path, {
+		title: (target) => target.kind,
+	});
+	await vi.waitFor(() => expect(api.getPanel(first)).toBeDefined());
+	expect(api.getPanel(first)?.params.target).toEqual({ kind: "graph" });
+	expect(await openOrActivateSidebarTarget({ kind: "graph" })).toBe(first);
+});
+
 it("switches a rail notes tab to another note of the paper in place", async () => {
 	vault.paperFolders = ["/vault/papers/paper"];
 	disconnect = connectSidebarDock(api, vault.path, {

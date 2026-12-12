@@ -69,6 +69,8 @@ export type SidebarAgentTarget = {
 };
 /** Vault file browser: left preview, right tree. */
 export type SidebarFilesTarget = { kind: "files" };
+/** Vault knowledge graph (Markdown wikilinks + paper citations). */
+export type SidebarGraphTarget = { kind: "graph" };
 /** Embedded shell. `cwd` is only the starting directory, never a session id:
  *  restoring the rail respawns the shell instead of replaying its buffer. */
 export type SidebarTerminalTarget = { kind: "terminal"; cwd?: string | null };
@@ -77,6 +79,7 @@ export type SidebarTarget =
 	| SidebarFileTarget
 	| SidebarBrowserTarget
 	| SidebarFilesTarget
+	| SidebarGraphTarget
 	| SidebarTerminalTarget;
 export type SidebarPanelTarget =
 	| SidebarTarget
@@ -161,6 +164,9 @@ function sameTarget(left: SidebarPanelTarget, right: SidebarPanelTarget) {
 	}
 	if (left.kind === "files" || right.kind === "files") {
 		return left.kind === "files" && right.kind === "files";
+	}
+	if (left.kind === "graph" || right.kind === "graph") {
+		return left.kind === "graph" && right.kind === "graph";
 	}
 	return (
 		left.kind === right.kind &&
@@ -326,6 +332,7 @@ function isSidebarTarget(target: SidebarTarget | undefined): boolean {
 		case "research-table":
 			return typeof target.vaultRelPath === "string";
 		case "files":
+		case "graph":
 			return true;
 		case "terminal":
 			return (

@@ -149,6 +149,16 @@ export const paletteCommands: AppCommand[] = [
 		},
 	},
 	{
+		id: "graph.open",
+		titleKey: "commands.graphOpen",
+		categoryKey: "commands.catView",
+		keywords: ["graph", "knowledge", "citations", "wikilinks", "图谱", "引用"],
+		when: hasVault,
+		run: () => {
+			void openOrActivateSidebarTarget({ kind: "graph" });
+		},
+	},
+	{
 		id: "view.focusSidebar",
 		titleKey: "commands.viewFocusSidebar",
 		categoryKey: "commands.catView",

@@ -23,6 +23,7 @@ import {
 	NotebookPen,
 	Plus,
 	Search,
+	Share2,
 	SquareTerminal,
 } from "lucide-react";
 import {
@@ -153,6 +154,12 @@ const SidebarFilesPanel = lazy(() =>
 	})),
 );
 
+const SidebarGraphPanel = lazy(() =>
+	import("./sidebar-graph-panel").then((module) => ({
+		default: module.SidebarGraphPanel,
+	})),
+);
+
 const SidebarTerminalPanel = lazy(() =>
 	import("./sidebar-terminal-panel").then((module) => ({
 		default: module.SidebarTerminal,
@@ -187,6 +194,14 @@ function SidebarFiles(props: IDockviewPanelProps<SidebarPanelParams>) {
 	return (
 		<Suspense fallback={<Skeleton className="m-4 h-16" />}>
 			<SidebarFilesPanel {...props} />
+		</Suspense>
+	);
+}
+
+function SidebarGraph(props: IDockviewPanelProps<SidebarPanelParams>) {
+	return (
+		<Suspense fallback={<Skeleton className="m-4 h-16" />}>
+			<SidebarGraphPanel {...props} />
 		</Suspense>
 	);
 }
@@ -830,6 +845,23 @@ function SidebarLauncher({
 							variant="secondary"
 							className={cardClass}
 							disabled={busy}
+							onClick={() =>
+								void openOrActivateSidebarTarget(
+									{ kind: "graph" },
+									{ replace: api.id },
+								)
+							}
+						>
+							<span className={cardIconClass}>
+								<Share2 className="size-4" aria-hidden />
+							</span>
+							<span className="min-w-0 truncate">{t("sidebarTabs.graph")}</span>
+						</Button>
+						<Button
+							type="button"
+							variant="secondary"
+							className={cardClass}
+							disabled={busy}
 							onClick={() => openBrowser(null)}
 						>
 							<span className={cardIconClass}>
@@ -869,6 +901,7 @@ const components = {
 	agent: SidebarAgent,
 	launcher: SidebarLauncher,
 	files: SidebarFiles,
+	graph: SidebarGraph,
 	pdf: SidebarFile,
 	notes: SidebarFile,
 	html: SidebarFile,
@@ -966,17 +999,20 @@ function SidebarDock({ vaultPath }: { vaultPath: string }) {
 									: t("sidebarBrowser.title")
 								: target.kind === "files"
 									? t("sidebarTabs.filesTab")
-									: target.kind === "terminal"
-										? t("sidebarTabs.terminal")
-										: target.kind === "pdf" && target.pane === "translation"
-											? t("viewer:pdf.translation.tabTitle", {
-													title: basenameOf(target.vaultRelPath),
-												})
-											: basenameOf(target.vaultRelPath),
+									: target.kind === "graph"
+										? t("sidebarTabs.graph")
+										: target.kind === "terminal"
+											? t("sidebarTabs.terminal")
+											: target.kind === "pdf" && target.pane === "translation"
+												? t("viewer:pdf.translation.tabTitle", {
+														title: basenameOf(target.vaultRelPath),
+													})
+												: basenameOf(target.vaultRelPath),
 				restoreTarget: async (target) => {
 					if (
 						target.kind === "browser" ||
 						target.kind === "files" ||
+						target.kind === "graph" ||
 						target.kind === "terminal"
 					)
 						return target;

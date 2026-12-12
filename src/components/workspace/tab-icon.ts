@@ -15,6 +15,7 @@ import {
 	Library,
 	type LucideIcon,
 	Plus,
+	Share2,
 	Sparkles,
 	SquareTerminal,
 	Trash2,
@@ -60,6 +61,8 @@ export function sidebarTabIcon(target: SidebarPanelTarget): TabIcon {
 			return Globe;
 		case "files":
 			return FolderOpen;
+		case "graph":
+			return Share2;
 		case "launcher":
 			return Plus;
 		case "terminal":
