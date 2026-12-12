@@ -1,207 +1,251 @@
+import { Drawer } from "@base-ui/react/drawer";
 import {
-	Check,
-	ChevronDown,
-	Circle,
+	ChevronLeft,
+	ChevronRight,
 	Folder,
 	Laptop,
-	LogOut,
+	ListChecks,
 	QrCode,
+	Unplug,
 	X,
 } from "lucide-react";
-import { type TouchEvent, useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import agenteroLogo from "@/assets/agentero-logo.svg";
 import { Button } from "@/components/ui/button";
-import type { BridgeClientStatus } from "@/lib/bridge/client";
-import { bridgeDisconnect } from "@/lib/bridge/client";
-import { cn } from "@/lib/core/utils";
+import { notifyError } from "@/lib/core/notify";
+import type { useBridgeStatus } from "./hooks/use-bridge-status";
+import { MobileWorkspace, type WorkspaceLocation } from "./mobile-workspace";
+
+const root: WorkspaceLocation = { path: "", offset: 0, scroll: 0 };
 
 export function MobileSidebar({
 	open,
-	status,
-	onClose,
-	onStatus,
-	onPairAnother,
+	onOpenChange,
+	bridge,
+	onForget,
+	onResume,
+	swipe,
 }: {
 	open: boolean;
-	status: BridgeClientStatus;
-	onClose: () => void;
-	onStatus: (status: BridgeClientStatus) => void;
-	onPairAnother: () => void;
+	onOpenChange: (open: boolean) => void;
+	bridge: ReturnType<typeof useBridgeStatus>;
+	onForget: () => void;
+	onResume: () => void;
+	swipe: boolean;
 }) {
 	const { t } = useTranslation("mobile");
-	const touchStartRef = useRef<{ x: number; y: number } | null>(null);
-	const [expandedDevice, setExpandedDevice] = useState(true);
+	const [view, setView] = useState<"files" | "jobs" | "forget" | null>(null);
+	const [stack, setStack] = useState([root]);
+	const [busy, setBusy] = useState(false);
+	const { status, paused, resuming } = bridge;
+	const location = stack.at(-1) ?? root;
 
-	useEffect(() => {
-		if (!open) return;
-		const onKeyDown = (event: KeyboardEvent) => {
-			if (event.key === "Escape") onClose();
-		};
-		window.addEventListener("keydown", onKeyDown);
-		return () => window.removeEventListener("keydown", onKeyDown);
-	}, [onClose, open]);
+	function back() {
+		if (stack.length > 1) setStack(stack.slice(0, -1));
+		else setView(null);
+	}
 
-	const disconnect = async () => {
-		await bridgeDisconnect();
-		onStatus({ connected: false, paired: false });
-		onClose();
-	};
-
-	const handleTouchStart = (event: TouchEvent<HTMLElement>) => {
-		const touch = event.touches[0];
-		if (touch) {
-			touchStartRef.current = { x: touch.clientX, y: touch.clientY };
+	async function disconnect(forget: boolean) {
+		setBusy(true);
+		try {
+			await bridge.disconnect(forget);
+			if (forget) onForget();
+			onOpenChange(false);
+		} catch {
+			notifyError(t("errors.connect"));
+		} finally {
+			setBusy(false);
 		}
-	};
-
-	const handleTouchEnd = (event: TouchEvent<HTMLElement>) => {
-		const start = touchStartRef.current;
-		touchStartRef.current = null;
-		if (!start) return;
-		const touch = event.changedTouches[0];
-		if (!touch) return;
-		const deltaX = touch.clientX - start.x;
-		const deltaY = Math.abs(touch.clientY - start.y);
-		if (deltaX < -60 && Math.abs(deltaX) > deltaY * 1.25) {
-			onClose();
-		}
-	};
+	}
 
 	return (
-		<div
-			className={cn(
-				"fixed inset-0 z-40 transition-[visibility] duration-200",
-				open ? "visible" : "invisible",
-			)}
-			aria-hidden={!open}
+		<Drawer.Root
+			open={open}
+			swipeDirection="left"
+			onOpenChange={(next, details) => {
+				if (busy) return details.cancel();
+				if (
+					!next &&
+					view &&
+					(details.reason === "escape-key" ||
+						details.reason === "close-watcher")
+				) {
+					details.cancel();
+					back();
+				} else onOpenChange(next);
+			}}
+			onOpenChangeComplete={(next) => {
+				if (!next) {
+					setView(null);
+					setStack([root]);
+				}
+			}}
 		>
-			<button
-				type="button"
-				className={cn(
-					"absolute inset-0 bg-black/30 transition-opacity duration-200 ease-out",
-					open ? "opacity-100" : "opacity-0",
-				)}
-				aria-label={t("settings.closeMenu")}
-				tabIndex={open ? 0 : -1}
-				onClick={onClose}
-			/>
-			<aside
-				className={cn(
-					"absolute inset-y-0 left-0 flex w-[min(20rem,85vw)] select-none flex-col border-r bg-background pt-(--mobile-safe-top) pl-(--mobile-safe-left) shadow-dialog transition-transform duration-200 ease-out",
-					open ? "translate-x-0" : "-translate-x-full",
-				)}
-				aria-label={t("settings.menu")}
-				onTouchStart={handleTouchStart}
-				onTouchEnd={handleTouchEnd}
-			>
-				<header className="flex h-16 shrink-0 items-center justify-between border-b px-4">
-					<div className="flex items-center gap-2">
-						<img src={agenteroLogo} alt="" className="size-8" />
-						<span className="font-semibold text-base">Agentero</span>
-					</div>
-					<Button
-						type="button"
-						variant="ghost"
-						size="icon-sm"
-						aria-label={t("settings.closeMenu")}
-						onClick={onClose}
+			{swipe && (
+				<Drawer.SwipeArea className="fixed inset-y-20 left-0 z-10 w-2 md:hidden" />
+			)}
+			<Drawer.Portal>
+				<Drawer.Backdrop className="mobile-scrim" />
+				<Drawer.Viewport className="mobile-viewport">
+					<Drawer.Popup
+						className="mobile-panel mobile-side"
+						initialFocus={false}
 					>
-						<X className="size-4" />
-					</Button>
-				</header>
-
-				<div className="flex-1 overflow-y-auto px-4 py-5">
-					<section className="rounded-xl border bg-background shadow-raised">
-						<button
-							type="button"
-							aria-expanded={expandedDevice}
-							className={cn(
-								"flex min-h-20 w-full items-center gap-3 rounded-xl px-3 text-left outline-none transition-colors hover:bg-muted/40 focus-visible:ring-1 focus-visible:ring-ring",
-								expandedDevice && "rounded-b-none",
-							)}
-							onClick={() => setExpandedDevice((expanded) => !expanded)}
-						>
-							<div className="grid size-11 shrink-0 place-items-center rounded-lg bg-muted text-muted-foreground">
-								<Laptop className="size-5" />
-							</div>
-							<div className="min-w-0 flex-1">
-								<p className="truncate font-semibold text-base">
-									{status.hostName ?? "-"}
-								</p>
-								<span
-									className={cn(
-										"mt-1 inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 font-medium text-xs",
-										status.connected
-											? "bg-emerald-500/10 text-emerald-700 dark:text-emerald-400"
-											: "bg-muted text-muted-foreground",
-									)}
+						<header className="flex min-h-16 shrink-0 items-center gap-1 px-3">
+							{view && (
+								<Button
+									variant="ghost"
+									size="icon"
+									aria-label={t("workspace.back")}
+									disabled={busy}
+									onClick={back}
 								>
-									<Circle
-										className={cn(
-											"size-2 fill-current",
-											status.connected
-												? "text-emerald-500"
-												: "text-muted-foreground",
-										)}
-									/>
-									{status.connected
-										? t("settings.connected")
-										: t("settings.offline")}
-								</span>
-							</div>
-							<ChevronDown
-								className={cn(
-									"size-5 shrink-0 text-muted-foreground transition-transform",
-									expandedDevice && "rotate-180",
-								)}
+									<ChevronLeft className="size-5" />
+								</Button>
+							)}
+							<Drawer.Title className="min-w-0 flex-1 truncate pl-2 font-semibold text-lg">
+								{!view
+									? t("settings.device")
+									: view === "forget"
+										? t("mobileShell.forget")
+										: t(`workspace.${view}`)}
+							</Drawer.Title>
+							<Drawer.Close
+								aria-label={t("settings.closeMenu")}
+								className="grid size-11 place-items-center rounded-full text-muted-foreground"
+							>
+								<X className="size-5" />
+							</Drawer.Close>
+						</header>
+						{view === "jobs" || view === "files" ? (
+							<MobileWorkspace
+								key={`${location.path}:${location.offset}`}
+								connected={status.connected}
+								view={view}
+								location={location}
+								onNavigate={(next, scroll) => {
+									const parents = stack.slice(0, -1);
+									if (scroll !== undefined)
+										parents.push({ ...location, scroll });
+									setStack([...parents, next]);
+								}}
 							/>
-						</button>
-						{expandedDevice ? (
-							<div className="border-t px-3 pt-1.5 pb-2">
-								<div className="ml-[21px] border-border/70 border-l pt-1 pl-3">
+						) : view === "forget" ? (
+							<div className="grid gap-3 overflow-y-auto px-5 pb-5">
+								<p className="font-medium [overflow-wrap:anywhere]">
+									{status.hostName}
+								</p>
+								<Drawer.Description className="mb-3 text-muted-foreground">
+									{t("mobileShell.confirm")}
+								</Drawer.Description>
+								<Button
+									disabled={busy}
+									variant="destructive"
+									onClick={() => disconnect(true)}
+								>
+									{t("mobileShell.forget")}
+								</Button>
+								<Button disabled={busy} variant="secondary" onClick={back}>
+									{t("connect.cancel")}
+								</Button>
+							</div>
+						) : (
+							<div className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto px-5 pb-4">
+								<div className="flex items-start gap-3 py-2">
+									<Laptop className="mt-1 size-6 shrink-0" />
+									<div className="min-w-0 space-y-1 [overflow-wrap:anywhere]">
+										<p className="font-semibold">{status.hostName}</p>
+										<p className="text-sm">
+											{[
+												status.vaultName,
+												t(
+													status.connected
+														? "settings.connected"
+														: paused
+															? "settings.paused"
+															: "settings.offline",
+												),
+											]
+												.filter(Boolean)
+												.join(" · ")}
+										</p>
+										{status.connected && (
+											<p className="text-muted-foreground text-sm">
+												{[
+													t(
+														status.canWrite === false
+															? "settings.read"
+															: "settings.write",
+													),
+													t(
+														status.canAgent === false
+															? "settings.noAgent"
+															: "settings.agent",
+													),
+												].join(" · ")}
+											</p>
+										)}
+									</div>
+								</div>
+								<div className="divide-y divide-border/60">
+									{(["files", "jobs"] as const).map((item) => {
+										const Icon = item === "files" ? Folder : ListChecks;
+										return (
+											<button
+												key={item}
+												type="button"
+												className="flex min-h-13 w-full items-center gap-3 text-left disabled:opacity-50"
+												disabled={!status.connected}
+												onClick={() => setView(item)}
+											>
+												<Icon className="size-5" />
+												{t(`workspace.${item}`)}
+												<ChevronRight className="ml-auto size-4 text-muted-foreground" />
+											</button>
+										);
+									})}
+								</div>
+								<div>
 									<button
+										className="flex min-h-12 w-full items-center gap-3 disabled:opacity-50"
 										type="button"
-										className="flex min-h-11 w-full items-center gap-2.5 rounded-lg px-2 text-left outline-none transition-colors hover:bg-muted/40 focus-visible:ring-1 focus-visible:ring-ring"
-										aria-pressed="true"
+										disabled={busy || resuming}
+										onClick={() => {
+											if (status.connected) void disconnect(false);
+											else {
+												onResume();
+												onOpenChange(false);
+											}
+										}}
 									>
-										<Folder className="size-4 shrink-0 text-muted-foreground" />
-										<span className="min-w-0 flex-1 truncate font-medium text-sm">
-											{status.vaultName ?? "-"}
-										</span>
-										<Check className="size-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+										<Unplug className="size-5" />
+										{t(
+											status.connected
+												? "settings.disconnect"
+												: "settings.resume",
+										)}
 									</button>
 									<button
 										type="button"
-										className="mt-0.5 flex min-h-11 w-full items-center gap-2.5 rounded-lg px-2 text-left text-destructive outline-none transition-colors hover:bg-destructive/10 focus-visible:ring-1 focus-visible:ring-ring"
-										onClick={() => void disconnect()}
+										className="flex min-h-12 w-full items-center gap-3"
+										onClick={() => bridge.requestPairing(null)}
 									>
-										<LogOut className="size-4 shrink-0" />
-										<span className="min-w-0 flex-1 truncate font-medium text-sm">
-											{t("settings.disconnect")}
-										</span>
+										<QrCode className="size-5" />
+										{t("settings.addDevice")}
 									</button>
 								</div>
+								<button
+									type="button"
+									className="mt-auto min-h-12 text-left text-destructive"
+									onClick={() => setView("forget")}
+								>
+									{t("mobileShell.forget")}
+								</button>
 							</div>
-						) : null}
-					</section>
-				</div>
-
-				<footer className="border-t p-4 pb-[max(1rem,var(--mobile-safe-bottom))]">
-					<Button
-						type="button"
-						size="lg"
-						className="h-12 w-full justify-start gap-3 rounded-xl px-3 text-base"
-						onClick={() => {
-							onPairAnother();
-							onClose();
-						}}
-					>
-						<QrCode className="size-5 text-primary-foreground" />
-						<span>{t("settings.addDevice")}</span>
-					</Button>
-				</footer>
-			</aside>
-		</div>
+						)}
+					</Drawer.Popup>
+				</Drawer.Viewport>
+			</Drawer.Portal>
+		</Drawer.Root>
 	);
 }

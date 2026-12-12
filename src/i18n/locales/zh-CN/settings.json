@@ -84,6 +84,9 @@
 		"saved": "已保存"
 	},
 	"remoteAccess": {
+		"readAccess": "默认允许读取当前知识库",
+		"writeAccess": "允许修改笔记、整理论文及导入",
+		"runAgent": "允许使用 Agent（可执行操作、修改文件）",
 		"title": "移动端访问",
 		"localVaultRequired": "请先打开本地知识库，再开启移动端访问。",
 		"hostName": {

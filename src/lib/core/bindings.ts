@@ -611,7 +611,7 @@ export const commands = {
 	bridgeStop: (options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<null>>("bridge_stop", undefined, options),
 	bridgeStatus: (options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<BridgeStatus_Serialize>>("bridge_status", undefined, options),
 	bridgeOffer: (options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<BridgeOfferResult_Serialize>>("bridge_offer", undefined, options),
-	bridgePairRespond: (requestId: string, allowed: boolean, options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<boolean>>("bridge_pair_respond", { requestId, allowed }, options),
+	bridgePairRespond: (requestId: string, allowed: boolean, write: boolean, agent: boolean, options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<boolean>>("bridge_pair_respond", { requestId, allowed, write, agent }, options),
 	bridgeDevices: (options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<BridgeDevice_Serialize[]>>("bridge_devices", undefined, options),
 	bridgeRevokeDevice: (deviceId: string, options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<boolean>>("bridge_revoke_device", { deviceId }, options),
 	/**
@@ -2886,11 +2886,18 @@ export type Bbox = {
 	h: number | null,
 };
 
+export type BridgeAccess = {
+	vaultId: string,
+	write: boolean,
+	agent: boolean,
+};
+
 /**  A client device that was manually approved by the desktop user. */
 export type BridgeDevice = BridgeDevice_Serialize | BridgeDevice_Deserialize;
 
 /**  A client device that was manually approved by the desktop user. */
 export type BridgeDevice_Deserialize = {
+	access?: BridgeAccess | null,
 	deviceId: string,
 	name: string,
 	publicKeyB64: string,
@@ -2901,6 +2908,7 @@ export type BridgeDevice_Deserialize = {
 
 /**  A client device that was manually approved by the desktop user. */
 export type BridgeDevice_Serialize = {
+	access: BridgeAccess | null,
 	deviceId: string,
 	name: string,
 	publicKeyB64: string,

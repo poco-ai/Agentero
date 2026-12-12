@@ -68,8 +68,10 @@ pub fn bridge_pair_respond(
     controller: State<'_, BridgeController>,
     request_id: String,
     allowed: bool,
+    write: bool,
+    agent: bool,
 ) -> ApiResult<bool> {
-    match controller.respond_to_pairing(&request_id, allowed) {
+    match controller.respond_to_pairing(&request_id, allowed, write, agent) {
         Ok(found) => ApiResult::ok(found),
         Err(error) => map_err(error),
     }

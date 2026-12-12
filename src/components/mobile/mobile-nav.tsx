@@ -1,110 +1,79 @@
-import { Library } from "lucide-react";
+import { Library, MessagesSquare } from "lucide-react";
+import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { AgentLogo } from "@/components/agent/agent-logo";
-import type { AgentTemplate } from "@/lib/agent";
+import agenteroLogo from "@/assets/agentero-logo.svg";
 import { cn } from "@/lib/core/utils";
 
 export type MobileTab = "library" | "agent";
 
-const TAB_GAP = "0.25rem";
+export function MobileBrand({ onClick }: { onClick?: () => void }) {
+	const { t } = useTranslation("mobile");
+	const logo = <img src={agenteroLogo} alt="Agentero" className="size-8" />;
+	return onClick ? (
+		<button
+			type="button"
+			className="grid size-11 shrink-0 place-items-center rounded-full"
+			aria-label={t("settings.menu")}
+			onClick={onClick}
+		>
+			{logo}
+		</button>
+	) : (
+		logo
+	);
+}
 
 export function MobileNav({
 	tab,
 	onTab,
-	variant = "rail",
-	agentTemplate,
+	onMenu,
+	pending,
+	reading,
+	children,
 }: {
 	tab: MobileTab;
 	onTab: (tab: MobileTab) => void;
-	variant?: "rail" | "sidebar";
-	agentTemplate?: AgentTemplate | string | null;
+	onMenu: () => void;
+	pending: number;
+	reading: boolean;
+	children: ReactNode;
 }) {
 	const { t } = useTranslation("mobile");
-	const sidebar = variant === "sidebar";
-	const tabs: MobileTab[] = ["library", "agent"];
-	const activeIndex = Math.max(0, tabs.indexOf(tab));
-
 	return (
 		<nav
 			aria-label={t("tabs.navigation")}
 			className={cn(
-				"relative flex select-none gap-1",
-				sidebar ? "flex-col" : "mt-10 flex-col",
+				"order-last shrink-0 select-none items-center border-t px-2 py-1 md:order-first md:flex md:w-20 md:flex-col md:gap-2 md:border-t-0 md:border-r md:py-3",
+				reading ? "hidden" : "flex",
 			)}
 		>
-			{/* One highlight for the whole nav: it slides between tabs instead of
-			    each row snapping its own background on and off. */}
-			<span
-				aria-hidden
-				className="absolute inset-x-0 top-0 rounded-lg bg-muted/80 transition-transform duration-200 ease-out"
-				style={{
-					height: `calc((100% - ${tabs.length - 1} * ${TAB_GAP}) / ${tabs.length})`,
-					transform: `translateY(calc(${activeIndex} * (100% + ${TAB_GAP})))`,
-				}}
-			/>
-			<TabButton
-				id="library"
-				icon={Library}
-				tab={tab}
-				onTab={onTab}
-				sidebar={sidebar}
-			/>
-			<TabButton
-				id="agent"
-				tab={tab}
-				onTab={onTab}
-				sidebar={sidebar}
-				agentTemplate={agentTemplate}
-			/>
+			<div className="mb-4 hidden md:block">
+				<MobileBrand onClick={onMenu} />
+			</div>
+			{(["library", "agent"] as const).map((id) => {
+				const Icon = id === "library" ? Library : MessagesSquare;
+				return (
+					<button
+						key={id}
+						type="button"
+						className="mobile-tab"
+						onClick={() => onTab(id)}
+						aria-current={tab === id ? "page" : undefined}
+					>
+						<Icon className="size-5" strokeWidth={id === tab ? 2.3 : 1.8} />
+						<span>{t(`tabs.${id}`)}</span>
+						{id === "agent" && pending > 0 && (
+							<span className="absolute top-0 left-[55%] min-w-5 rounded-full bg-primary px-1 text-primary-foreground text-xs leading-5">
+								<span aria-hidden>{pending}</span>
+								<span className="sr-only">
+									{t("mobileShell.pending", { count: pending })}
+								</span>
+							</span>
+						)}
+					</button>
+				);
+			})}
+			{children}
 		</nav>
-	);
-}
-
-function TabButton({
-	id,
-	icon: Icon,
-	tab,
-	onTab,
-	sidebar,
-	agentTemplate,
-}: {
-	id: MobileTab;
-	icon?: typeof Library;
-	tab: MobileTab;
-	onTab: (tab: MobileTab) => void;
-	sidebar: boolean;
-	agentTemplate?: AgentTemplate | string | null;
-}) {
-	const { t } = useTranslation("mobile");
-	const active = tab === id;
-
-	return (
-		<button
-			key={id}
-			type="button"
-			onClick={() => onTab(id)}
-			className={cn(
-				"relative flex items-center rounded-lg outline-none transition-colors focus-visible:ring-1 focus-visible:ring-ring",
-				sidebar
-					? "h-12 w-full gap-3 px-3 text-base"
-					: "size-10 justify-center px-0",
-				active
-					? "font-medium text-foreground"
-					: "text-muted-foreground hover:bg-muted/60 hover:text-foreground",
-			)}
-			aria-current={active ? "page" : undefined}
-		>
-			{id === "agent" ? (
-				<AgentLogo
-					template={agentTemplate}
-					className="size-5"
-					iconClassName="size-5"
-					plain
-				/>
-			) : Icon ? (
-				<Icon className="size-5 shrink-0" strokeWidth={active ? 2.25 : 2} />
-			) : null}
-			{sidebar ? <span>{t(`tabs.${id}`)}</span> : null}
-		</button>
 	);
 }

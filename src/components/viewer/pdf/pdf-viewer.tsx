@@ -634,6 +634,8 @@ function PdfViewerInner({
 	embeddedTargetRequest,
 	insetCommentCards = false,
 	rememberReadingPosition = true,
+	readingPositionKey,
+	renderReadingControls,
 	sourceBytes = null,
 	paperAbsPath = null,
 	sourcePdfKey,
@@ -913,7 +915,7 @@ function PdfViewerInner({
 		embeddedTarget,
 		embeddedTargetRequest,
 		docCapRef,
-		paperKey: rememberReadingPosition ? paperKey : null,
+		paperKey: rememberReadingPosition ? (readingPositionKey ?? paperKey) : null,
 		currentPage,
 		totalPages,
 		scroll,
@@ -3069,7 +3071,7 @@ function PdfViewerInner({
 			data-sentence-hover={pdfSentenceHover ? undefined : "off"}
 			className="content-arrive relative flex h-full min-h-0 w-full select-none flex-col"
 		>
-			{!translationOnly && !immersiveReading && (
+			{!translationOnly && !immersiveReading && !renderReadingControls && (
 				<PdfLeftToolbar
 					canEditBookmarks={bookmarkEditor.canEdit}
 					outline={outline}
@@ -3278,7 +3280,11 @@ function PdfViewerInner({
 
 			{!readerEnabled && !translationOnly && !immersiveReading && (
 				<PdfCardStack
-					selectionMenu={cardSelectionMenu}
+					selectionMenu={
+						renderReadingControls
+							? { ...cardSelectionMenu, state: null }
+							: cardSelectionMenu
+					}
 					citationPreview={cardCitationPreview}
 					crossrefPreview={cardCrossrefPreview}
 					linkUrlTip={cardLinkUrlTip}
@@ -3291,6 +3297,33 @@ function PdfViewerInner({
 				/>
 			)}
 
+			{renderReadingControls?.({
+				page: currentPage,
+				total: totalPages,
+				goToPage: handleGoToPage,
+				zoom: zoomLevel,
+				setZoom: handleZoomSliderChange,
+				fitWidth: handleFitWidth,
+				selection: selectionMenu,
+				closeSelection: closeSelectionMenu,
+				pageText: () =>
+					pageTextRects
+						.get(currentPage - 1)
+						?.map((run) => run.content)
+						.join("\n") ?? "",
+				search: {
+					query: findQuery,
+					update: (query) => {
+						if (!findQuery && query) search?.startSearch();
+						setFindQuery(query);
+					},
+					total: findTotal,
+					active: findActiveIndex,
+					next: handleFindNext,
+					previous: handleFindPrev,
+					close: handleCloseFind,
+				},
+			})}
 			{!translationOnly && (!plainViewer || showBottomBar) && (
 				<PdfBottomBar
 					currentPage={currentPage}

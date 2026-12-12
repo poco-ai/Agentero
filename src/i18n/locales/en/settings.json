@@ -84,6 +84,9 @@
 		"saved": "Saved"
 	},
 	"remoteAccess": {
+		"readAccess": "Read this vault by default",
+		"writeAccess": "Edit notes, organize and import papers",
+		"runAgent": "Use Agent (can run actions and change files)",
 		"title": "Mobile access",
 		"localVaultRequired": "Open a local Vault to enable mobile access.",
 		"hostName": {

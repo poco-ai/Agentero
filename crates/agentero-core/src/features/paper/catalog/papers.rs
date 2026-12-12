@@ -1524,7 +1524,17 @@ pub fn update_meta_checked(
 
 /// Set `is_read` for a paper path; returns the updated row.
 pub fn set_is_read(vault_root: &Path, path: &str, is_read: bool) -> Result<PaperRecord, AppError> {
+    set_is_read_checked(vault_root, path, is_read, |_| Ok(()))
+}
+
+pub fn set_is_read_checked(
+    vault_root: &Path,
+    path: &str,
+    is_read: bool,
+    check: impl FnOnce(&PaperRecord) -> Result<(), AppError>,
+) -> Result<PaperRecord, AppError> {
     mutate_paper(vault_root, path, |row| {
+        check(row)?;
         row.is_read = is_read;
         Ok(())
     })

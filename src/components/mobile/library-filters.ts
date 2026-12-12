@@ -1,5 +1,5 @@
 import { dirnameOf, normalizeRelPath } from "@/lib/core/path";
-import { tagName } from "@/lib/paper/tags";
+import { isVisiblePaperTag, tagName } from "@/lib/paper/tags";
 import type { PaperMetadata } from "@/lib/paper/types";
 
 export type LibraryFilters = {
@@ -33,7 +33,7 @@ export function libraryFilterOptions(papers: readonly PaperMetadata[]) {
 		folders.set(folder.toLowerCase(), folder);
 		for (const tag of paper.tags) {
 			const name = tagName(tag);
-			if (name) tags.add(name);
+			if (name && isVisiblePaperTag(tag)) tags.add(name);
 		}
 		if (paper.year != null) years.add(paper.year);
 		for (const author of paper.authors) {
@@ -54,11 +54,14 @@ export function filterLibraryPapers(
 	query: string,
 	filters: LibraryFilters,
 ) {
-	const search = query.trim().toLowerCase();
+	const search = query
+		.trim()
+		.toLowerCase()
+		.replace(/^(?:https?:\/\/(?:dx\.)?doi\.org\/|doi:\s*|arxiv:\s*)/, "");
 	return papers.filter(
 		(paper) =>
 			(!search ||
-				`${paper.title} ${paper.authors.join(" ")}`
+				`${paper.title} ${paper.authors.join(" ")} ${paper.doi ?? ""} ${paper.arxiv_id ?? ""} ${paper.tags.filter(isVisiblePaperTag).map(tagName).join(" ")}`
 					.toLowerCase()
 					.includes(search)) &&
 			(!filters.folder ||

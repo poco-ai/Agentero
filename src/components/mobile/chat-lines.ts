@@ -26,7 +26,10 @@ export function completeStream(
 ): AgentLine[] {
 	const last = lines.at(-1);
 	if (last?.role === "assistant" && last.streaming) {
-		return [...lines.slice(0, -1), { ...last, streaming: false }];
+		return [
+			...lines.slice(0, -1),
+			{ ...last, text: content || last.text, streaming: false },
+		];
 	}
 	return content
 		? [...lines, { id: nanoid(), role: "assistant", text: content }]

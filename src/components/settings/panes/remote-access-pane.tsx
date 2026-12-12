@@ -46,6 +46,9 @@ export function RemoteAccessPane({ vaultPath }: { vaultPath: string | null }) {
 	const { t } = useTranslation("settings");
 	const [status, setStatus] = useState<BridgeStatus | null>(null);
 	const [devices, setDevices] = useState<BridgeDevice[]>([]);
+	const [grants, setGrants] = useState<
+		Record<string, { write: boolean; agent: boolean }>
+	>({});
 	const [pending, setPending] = useState<PairingRequest[]>([]);
 	const [offerUrl, setOfferUrl] = useState("");
 	const [qrUrl, setQrUrl] = useState("");
@@ -128,7 +131,13 @@ export function RemoteAccessPane({ vaultPath }: { vaultPath: string | null }) {
 
 	const respond = async (request: PairingRequest, allowed: boolean) => {
 		try {
-			await bridgeRespondToPairing(request.requestId, allowed);
+			const grant = grants[request.requestId];
+			await bridgeRespondToPairing(
+				request.requestId,
+				allowed,
+				grant?.write ?? false,
+				grant?.agent ?? false,
+			);
 			setPending((current) =>
 				current.filter((item) => item.requestId !== request.requestId),
 			);
@@ -259,6 +268,38 @@ export function RemoteAccessPane({ vaultPath }: { vaultPath: string | null }) {
 												code: request.verificationCode,
 											})}
 										</p>
+										<p className="mt-2 text-xs">
+											{t("remoteAccess.readAccess")}
+										</p>
+										{(["write", "agent"] as const).map((key) => (
+											<label
+												key={key}
+												className="mt-1 flex items-center gap-2 text-xs"
+											>
+												<input
+													type="checkbox"
+													checked={grants[request.requestId]?.[key] ?? false}
+													onChange={(e) => {
+														const checked = e.currentTarget.checked;
+														setGrants((old) => ({
+															...old,
+															[request.requestId]: {
+																...(old[request.requestId] ?? {
+																	write: false,
+																	agent: false,
+																}),
+																[key]: checked,
+															},
+														}));
+													}}
+												/>
+												{t(
+													key === "agent"
+														? "remoteAccess.runAgent"
+														: "remoteAccess.writeAccess",
+												)}
+											</label>
+										))}
 									</div>
 									<div className="flex shrink-0 gap-2">
 										<Button
