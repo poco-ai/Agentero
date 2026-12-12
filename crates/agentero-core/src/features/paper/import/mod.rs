@@ -692,7 +692,7 @@ pub async fn import_local_pdfs(
 
     let task_id = args.task_id.clone();
     let recognize_sync = args.recognize_sync;
-    let translator_base_url = args.translator_base_url.clone();
+    let translator_base_url = translator_base(args.translator_base_url.as_deref());
     let entries = dedupe_local_pdf_entries(args.into_entries());
 
     let mut papers_out = Vec::new();
@@ -711,7 +711,7 @@ pub async fn import_local_pdfs(
                 cache,
                 note_mode,
                 recognize_sync,
-                translator_base_url: translator_base_url.as_deref(),
+                translator_base_url: &translator_base_url,
             },
         )
         .await
@@ -824,7 +824,7 @@ struct ImportLocalPdfContext<'a> {
     cache: Option<&'a CapsCache>,
     note_mode: NoteShellMode,
     recognize_sync: bool,
-    translator_base_url: Option<&'a str>,
+    translator_base_url: &'a str,
 }
 
 async fn import_one_local_pdf(
@@ -850,10 +850,13 @@ async fn import_one_local_pdf(
         || entry.extra.is_some();
 
     let sync_probe = if ctx.recognize_sync && !dialog_meta {
-        let translator_base = ctx.translator_base_url.unwrap_or("");
-        let probe =
-            recognize::recognize_and_resolve(&src, translator_base, ctx.task_id, Some(&title))
-                .await;
+        let probe = recognize::recognize_and_resolve(
+            &src,
+            ctx.translator_base_url,
+            ctx.task_id,
+            Some(&title),
+        )
+        .await;
         check_task_not_cancelled(ctx.task_id)?;
         if let Some(canon) = recognize::canonical_base_id(&probe) {
             base_id = canon;
@@ -988,7 +991,6 @@ async fn import_one_local_pdf(
         .as_ref()
         .map(|p| p.source == "translator")
         .unwrap_or(false);
-    let translator_base_url = ctx.translator_base_url.unwrap_or("").to_string();
 
     Ok(LookupImportResult {
         paper_dir: commit.paper_dir,
@@ -996,7 +998,7 @@ async fn import_one_local_pdf(
         id: commit.id,
         title: commit.title,
         used_translator,
-        translator_base_url,
+        translator_base_url: ctx.translator_base_url.to_owned(),
         pdf: commit.pdf,
         tex: commit.tex,
         paper_md: commit.paper_md,
