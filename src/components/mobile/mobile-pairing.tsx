@@ -19,6 +19,7 @@ import {
 	listenBridgeProgress,
 	type PairPendingEvent,
 } from "@/lib/bridge/client";
+import { isTauri } from "@/lib/core/tauri";
 
 function isAndroid(): boolean {
 	return /Android/i.test(navigator.userAgent);
@@ -44,6 +45,7 @@ function describeBridgeError(
 function useBridgeProgressToast() {
 	const { t } = useTranslation("mobile");
 	useEffect(() => {
+		if (!isTauri()) return;
 		let dispose: (() => void) | undefined;
 		let active = true;
 		void listenBridgeProgress((phase) => {
