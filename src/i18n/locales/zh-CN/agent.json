@@ -493,5 +493,108 @@
 		"unavailable": "不可用",
 		"agentMissing": "该会话所属的 Agent 已不可用。",
 		"openFailed": "无法打开该会话。"
+	},
+	"swarm": {
+		"title": "Swarm 协作",
+		"slashDescription": "调度多个 Agent 协同完成任务",
+		"slashHint": "任务目标",
+		"openUi": "打开 Swarm 视图",
+		"hideUi": "隐藏 Swarm 视图",
+		"close": "关闭 Swarm",
+		"live": "实时",
+		"tabs": {
+			"overview": "概览",
+			"board": "讨论板",
+			"members": "成员",
+			"graph": "图谱"
+		},
+		"overview": {
+			"goal": "目标",
+			"running": "运行中",
+			"tasksDone": "已完成 {{done}} / {{total}} 项任务",
+			"threadsOpen": "{{count}} 个进行中",
+			"waitingCount": "{{count}} 个等待中",
+			"planning": "正在规划任务…",
+			"threads": "任务线程",
+			"now": "当前",
+			"stateMoving": "推进中",
+			"stateNotStarted": "未开始",
+			"stateWaiting": "等待中",
+			"stateFailed": "失败",
+			"team": "协作团队",
+			"allMembers": "全部",
+			"noThreads": "总控拆分任务后，执行线程将显示在这里。"
+		},
+		"board": {
+			"searchPlaceholder": "搜索讨论板…",
+			"filterAll": "全部成员",
+			"empty": "暂无讨论板消息。",
+			"showMore": "展开全部",
+			"showLess": "收起",
+			"replyPlaceholder": "发给 @{{target}}…"
+		},
+		"members": {
+			"searchPlaceholder": "搜索成员…",
+			"coordinator": "总控",
+			"worker": "成员",
+			"retired": "已退出",
+			"empty": "暂无成员。",
+			"kill": "停止成员",
+			"readOnly": "只读",
+			"readWrite": "可写",
+			"brief": "分工",
+			"liveOutput": "实时输出"
+		},
+		"graph": {
+			"postsOver": "{{count}} 条消息 · 耗时 {{duration}}",
+			"stepSummary": "/ {{total}} · #{{postId}} · {{clock}} (+{{elapsed}})",
+			"stepSummaryShort": "/ {{total}} · #{{postId}}",
+			"evenPacing": "均匀节奏",
+			"realTimePacing": "真实间隔",
+			"zoomIn": "放大",
+			"zoomOut": "缩小",
+			"resetZoom": "重置缩放",
+			"hive": "蜂巢",
+			"mentions": "提及",
+			"legendDone": "已完成",
+			"legendSent": "刚发消息",
+			"legendWaiting": "等待中",
+			"play": "播放",
+			"pause": "暂停",
+			"stepBack": "上一条",
+			"stepForward": "下一条",
+			"reset": "重置",
+			"doneRatio": "{{done}}/{{total}} 完成"
+		},
+		"header": {
+			"interrupt": "中断当前轮次",
+			"stop": "停止 Swarm"
+		},
+		"status": {
+			"running": "运行中",
+			"waiting": "等待中",
+			"done": "已完成",
+			"budget-exceeded": "已达轮次上限",
+			"failed": "已失败",
+			"stopped": "已停止",
+			"stalled": "已停滞"
+		},
+		"memberStatus": {
+			"starting": "启动中",
+			"idle": "空闲",
+			"running": "执行中",
+			"awaiting-permission": "待审批",
+			"failing": "异常",
+			"stopped": "已停止"
+		},
+		"errors": {
+			"startFailed": "启动 Swarm 失败。",
+			"sendFailed": "发送消息失败。",
+			"interruptFailed": "中断 Swarm 失败。",
+			"stopFailed": "停止 Swarm 失败。",
+			"killFailed": "停止成员失败。",
+			"loadFailed": "加载 Swarm 列表失败。",
+			"noAgent": "没有可用的 ACP Agent，请在 设置 → Agent 中配置。"
+		}
 	}
 }
