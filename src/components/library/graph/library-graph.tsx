@@ -29,6 +29,7 @@ import type { PaperRow } from "../library-row-utils";
 import { colorScale, neighborhood, paperLabel, shortestPath } from "./model";
 import { PaperMap } from "./paper-map";
 import { useSimilarity } from "./use-similarity";
+import "./library-graph.css";
 
 const PAGE = 120;
 type Props = {
@@ -131,7 +132,7 @@ export function LibraryGraph({
 		}
 	}
 	return (
-		<div className="@container relative flex min-h-0 min-w-0 flex-1 flex-col bg-background [--map-edge:#5e5e5e] [--map-new:#004445] [--map-origin:#7a306c] [--map-path:#005082] dark:[--map-edge:#c6ced3] dark:[--map-new:#287776] dark:[--map-origin:#e6a3d8] dark:[--map-path:#8fcfff]">
+		<div className="library-graph @container relative flex min-h-0 min-w-0 flex-1 flex-col bg-background">
 			<div className="flex flex-wrap items-center gap-1 px-3 pt-2 text-muted-foreground text-xs">
 				<Button
 					size="xs"

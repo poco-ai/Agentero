@@ -129,6 +129,10 @@ export function radius(p: SimilarityPaper) {
 	);
 }
 
+export function yearColor(t: number) {
+	return `color-mix(in oklab, var(--map-new) ${100 * t}%, var(--map-old))`;
+}
+
 export function colorScale(nodes: SimilarityPaper[]) {
 	const years = [
 		...new Set(nodes.flatMap((p) => (p.year ? [p.year] : []))),
@@ -137,7 +141,7 @@ export function colorScale(nodes: SimilarityPaper[]) {
 		if (!p.year) return "var(--muted-foreground)";
 		const t =
 			years.length < 2 ? 0.5 : years.indexOf(p.year) / (years.length - 1);
-		return `color-mix(in srgb, var(--map-new) ${100 * t}%, #c9d8d8)`;
+		return yearColor(t);
 	};
 	return { color, years };
 }

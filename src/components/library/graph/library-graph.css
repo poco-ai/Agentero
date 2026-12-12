@@ -1,0 +1,19 @@
+.library-graph {
+	--map-new: color-mix(in oklab, var(--primary) 65%, var(--foreground));
+	--map-old: color-mix(in oklab, var(--map-new) 38%, var(--background));
+	--map-path: var(--foreground);
+	--map-origin: var(--map-new);
+}
+
+/* Keep the year scale readable even with pastel or very dark theme colors. */
+@supports (color: oklch(from red l c h)) {
+	.library-graph {
+		--map-tone: 0.44;
+		--map-new: oklch(from var(--primary) var(--map-tone) min(0.15, c * 8) h);
+		--map-origin: oklch(from var(--primary) var(--map-tone) 0.15 calc(h + 90));
+	}
+
+	.dark .library-graph {
+		--map-tone: 0.84;
+	}
+}

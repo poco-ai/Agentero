@@ -11,6 +11,7 @@ import {
 	type PaperNetwork,
 	paperLabel,
 	radius,
+	yearColor,
 } from "./model";
 
 type Camera = { x: number; y: number; zoom: number };
@@ -278,7 +279,9 @@ export function PaperMap({
 									y1={a.y}
 									x2={b.x}
 									y2={b.y}
-									stroke={active ? "var(--map-path)" : "var(--map-edge)"}
+									stroke={
+										active ? "var(--map-path)" : "var(--muted-foreground)"
+									}
 									strokeWidth={active ? 3 : 1}
 									opacity={
 										active
@@ -340,7 +343,10 @@ export function PaperMap({
 										? `${p.id === origin ? "3px" : "2px"} solid ${ring}`
 										: undefined,
 									outlineOffset: 1,
-									boxShadow: p.id === selected ? "0 2px 12px #0003" : undefined,
+									boxShadow:
+										p.id === selected
+											? "0 2px 12px color-mix(in oklab, var(--foreground) 18%, transparent)"
+											: undefined,
 									borderStyle: p.external ? "dashed" : "solid",
 									borderWidth: p.external ? 2 : 1,
 								}}
@@ -409,8 +415,8 @@ export function PaperMap({
 						{[5, 9, 14].map((s) => (
 							<span
 								key={s}
-								className="rounded-full bg-[#729899]"
-								style={{ width: s, height: s }}
+								className="rounded-full"
+								style={{ width: s, height: s, background: yearColor(0.5) }}
 							/>
 						))}
 					</span>
@@ -421,7 +427,8 @@ export function PaperMap({
 							<span
 								className="h-2 w-20 rounded-sm"
 								style={{
-									background: "linear-gradient(90deg,#c9d8d8,var(--map-new))",
+									background:
+										"linear-gradient(90deg in oklab, var(--map-old), var(--map-new))",
 								}}
 							/>
 							{years.at(-1)}
