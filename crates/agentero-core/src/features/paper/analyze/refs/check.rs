@@ -31,7 +31,7 @@ pub const CHECK_SCHEMA_VERSION: u32 = 1;
 const RESOLVE_CONCURRENCY: usize = 3;
 
 /// The authoritative record a reference matched, for "use the correct
-/// reference" fixes and deep links.
+/// reference" fixes, deep links and (tier 2) evidence full texts.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct MatchedRecord {
@@ -46,6 +46,10 @@ pub struct MatchedRecord {
     pub doi: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub arxiv_id: Option<String>,
+    /// Open-access PDF, when the source knows one; tier-2 claim checks
+    /// download it as evidence.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pdf_url: Option<String>,
     /// `s2` | `crossref` | `openalex`.
     pub source: String,
 }
@@ -85,6 +89,39 @@ pub struct CitationCheckSummary {
     pub failed: usize,
 }
 
+/// Verdict for one in-text claim's attribution to a reference (tier 2):
+/// `supported` | `contradicted` | `inconclusive` | `no-text` | `error`.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct ClaimCheckEntry {
+    pub claim_id: String,
+    /// The in-text claim sentence, cite markers rendered as `[key]`.
+    pub sentence: String,
+    /// Sidecar citation id the claim is attributed to.
+    pub citation_id: String,
+    pub verdict: String,
+    /// Verbatim passage from the cited paper that settles the verdict.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub evidence: Option<String>,
+    /// `library` (the matched paper's PAPER.md) or `open-access-pdf`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub evidence_source: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct ClaimCheckSummary {
+    pub total: usize,
+    pub supported: usize,
+    pub contradicted: usize,
+    /// The model could not tell from the available text.
+    pub inconclusive: usize,
+    /// No full text was available for the cited reference.
+    pub no_text: usize,
+    /// Verification requests that failed (network / provider).
+    pub failed: usize,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct CitationCheckSidecar {
@@ -93,6 +130,11 @@ pub struct CitationCheckSidecar {
     pub summary: CitationCheckSummary,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub entries: Vec<CitationCheckEntry>,
+    /// Tier-2 claim verdicts, filled by the claim-check job.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub claims: Vec<ClaimCheckEntry>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub claim_summary: Option<ClaimCheckSummary>,
 }
 
 /// Cancellation + progress hooks for the job runner. Owned (`Arc`) so the
@@ -110,9 +152,6 @@ pub fn read_check_sidecar(path: &Path) -> Option<CitationCheckSidecar> {
 }
 
 fn write_check_sidecar(path: &Path, sidecar: &CitationCheckSidecar) -> Result<(), AppError> {
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent)?;
-    }
     // Plain write, matching the cite sidecar: rebuildable state, and a
     // tmp+rename would surface as an unverified-rename watcher toast.
     std::fs::write(path, serde_json::to_string_pretty(sidecar)?)?;
@@ -268,8 +307,7 @@ async fn resolve_reference(
                     let best = rows
                         .into_iter()
                         .filter(|paper| {
-                            title_similarity(&local_key, &title_similarity_key(&paper.title))
-                                >= 80
+                            title_similarity(&local_key, &title_similarity_key(&paper.title)) >= 80
                         })
                         .max_by_key(|paper| {
                             title_similarity(&local_key, &title_similarity_key(&paper.title))
@@ -319,10 +357,16 @@ fn first_author_family(author: &str) -> Option<String> {
 /// keys. Venue drift between a `.bib` entry and the database record is
 /// usually one of these spellings, not a wrong reference.
 const VENUE_ALIASES: &[(&str, &str)] = &[
-    ("neurips", "advances in neural information processing systems"),
+    (
+        "neurips",
+        "advances in neural information processing systems",
+    ),
     ("nips", "advances in neural information processing systems"),
     ("icml", "international conference on machine learning"),
-    ("iclr", "international conference on learning representations"),
+    (
+        "iclr",
+        "international conference on learning representations",
+    ),
     ("acl", "association for computational linguistics"),
     ("emnlp", "empirical methods in natural language processing"),
     (
@@ -337,7 +381,10 @@ const VENUE_ALIASES: &[(&str, &str)] = &[
     ("european conference on computer vision", "eccv"),
     ("eccv", "european conference on computer vision"),
     ("aaai", "aaai conference on artificial intelligence"),
-    ("ijcai", "international joint conference on artificial intelligence"),
+    (
+        "ijcai",
+        "international joint conference on artificial intelligence",
+    ),
     ("kdd", "knowledge discovery and data mining"),
     ("sigir", "special interest group information retrieval"),
     ("wsdm", "web search and data mining"),
@@ -351,7 +398,10 @@ const VENUE_ALIASES: &[(&str, &str)] = &[
         "pami",
         "ieee transactions pattern analysis machine intelligence",
     ),
-    ("coling", "international conference computational linguistics"),
+    (
+        "coling",
+        "international conference computational linguistics",
+    ),
 ];
 
 /// Normalized venue key: similarity key minus filler words and trailing
@@ -541,6 +591,7 @@ fn compare_citation(
             venue: paper.venue.clone(),
             doi: paper.identifiers.doi.clone(),
             arxiv_id: paper.identifiers.arxiv_id.clone(),
+            pdf_url: paper.urls.pdf.clone(),
             source: source.to_string(),
         }),
     }
@@ -597,6 +648,8 @@ pub async fn check_citations(
     paper_path: &str,
     hooks: CheckHooks,
 ) -> Result<CitationCheckSidecar, AppError> {
+    let target =
+        crate::features::paper::publication::PaperTarget::capture(&vault.join(paper_path))?;
     let sidecar_path = vault
         .join(paper_path)
         .join("source")
@@ -641,7 +694,8 @@ pub async fn check_citations(
         .collect()
         .await;
 
-    if cancelled_seen.load(Ordering::Relaxed) {
+    let _commit = target.begin(None)?;
+    if cancelled_seen.load(Ordering::Relaxed) || cancelled_hook.as_ref().is_some_and(|f| f()) {
         return Err(AppError::domain("cancelled", "citation check cancelled"));
     }
     let summary = summarize(&entries);
@@ -650,6 +704,8 @@ pub async fn check_citations(
         generated_at: crate::time::now_rfc3339_millis(),
         summary,
         entries,
+        claims: Vec::new(),
+        claim_summary: None,
     };
     let out_path = vault
         .join(paper_path)
@@ -861,16 +917,24 @@ mod tests {
     #[test]
     fn venue_aliases_tolerate_common_abbreviations() {
         for (short, full) in [
-            ("NeurIPS", "Advances in Neural Information Processing Systems"),
-            ("Proc. of ICML 2020", "International Conference on Machine Learning"),
-            ("ACL", "Annual Meeting of the Association for Computational Linguistics"),
+            (
+                "NeurIPS",
+                "Advances in Neural Information Processing Systems",
+            ),
+            (
+                "Proc. of ICML 2020",
+                "International Conference on Machine Learning",
+            ),
+            (
+                "ACL",
+                "Annual Meeting of the Association for Computational Linguistics",
+            ),
         ] {
             let c = citation("c1", "A Study of Things", Some(2020), Some(short), None);
             let p = api_paper("A Study of Things", Some(2020), Some(full), None);
             let entry = compare_citation(&c, &p, "s2", MatchBasis::Title);
             assert_eq!(
-                entry.status,
-                "verified",
+                entry.status, "verified",
                 "{short} vs {full} should be the same venue"
             );
         }
@@ -886,8 +950,7 @@ mod tests {
         p.authors = vec!["Vaswani, Ashish".to_string()];
         let entry = compare_citation(&c, &p, "s2", MatchBasis::Title);
         assert_eq!(
-            entry.status,
-            "verified",
+            entry.status, "verified",
             "“Ashish Vaswani” vs “Vaswani, Ashish” is the same first author"
         );
     }

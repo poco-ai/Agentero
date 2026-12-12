@@ -208,10 +208,13 @@ it.each([
 	["text", "seal"],
 	["header", "doc_title"],
 	["text", "reference"],
-] as const)("ignores a low-confidence %s / %s over body text", async (kind, label) => {
-	const noise = {
-		...region("noise", 0, kind, label, "Main body prose.", 0.45, 0.1),
-		score: 0.02,
-	};
-	await expectMetadataExcluded([...regions, noise]);
-});
+] as const)(
+	"ignores a low-confidence %s / %s over body text",
+	async (kind, label) => {
+		const noise = {
+			...region("noise", 0, kind, label, "Main body prose.", 0.45, 0.1),
+			score: 0.02,
+		};
+		await expectMetadataExcluded([...regions, noise]);
+	},
+);

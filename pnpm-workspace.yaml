@@ -7,66 +7,54 @@ allowBuilds:
   esbuild: false
   protobufjs: false
 minimumReleaseAgeExclude:
-  - '@ai-sdk/gateway@4.0.19'
-  - '@ai-sdk/provider-utils@5.0.9'
-  - ai@7.0.26
   - '@embedpdf/plugin-ai-manager@0.0.1'
+  - '@ai-sdk/gateway@4.0.167'
+  - '@ai-sdk/provider-utils@5.0.92'
+  - ai@7.1.5
+  - lucide-react@1.91.0
+  - react-resizable-panels@4.27.3
+# TS 7.0 has no compiler API. Keep the classic parser private to dependency-cruiser.
+packageExtensions:
+  dependency-cruiser:
+    dependencies:
+      typescript: ^6.0.0
 overrides:
   '@better-fetch/fetch': 1.3.3
-  # The 2.15.1 WASM backports the multi-region text redaction fix (#801/#822)
-  # used by reflow translation export; engines and plugins stay on 2.14.4.
-  '@embedpdf/pdfium': 2.15.1
-  brace-expansion@<5.0.12: '>=5.0.12 <6'
-  # Vite dev-server and launch-editor advisories (Dependabot #83 #85 #86 #88 #89).
-  vite@>=7.0.0 <7.3.7: '>=7.3.7 <8'
-  # Vitest manual-mock injection and Windows redirect bypass (Dependabot #90 #91).
-  '@vitest/mocker@<4.1.12': '>=4.1.12 <5'
-  # MCP SDK bearer-token, task-session, OAuth, and redirect advisories
-  # (Dependabot #79 #81 #82 #84). shadcn 4.13 allows ^1.26.0.
-  '@modelcontextprotocol/sdk@<1.32.0': '>=1.32.0 <2'
   browserslist@<4.28.7: '>=4.28.7 <5'
   # DOMPurify SAFE_FOR_TEMPLATES bypasses (Dependabot #145–#148).
   dompurify@<3.5.0: '>=3.5.0 <4'
   fast-uri@<3.1.8: '>=3.1.8 <4'
-  hono@<4.13.7: '>=4.13.7 <5'
   # Address6 zone-identifier quadratic scan (GHSA-rxp7-6hxx-x8q5).
   ip-address@<10.7.4: '>=10.7.4 <11'
   # shadcn's dotenvx chain pulls systeminformation <=5.31 (Dependabot #121-#123).
   systeminformation@<5.33.16: '>=5.33.16 <6'
-  js-yaml@<4.3.1: '>=4.3.1 <5'
   # KaTeX 0.11–0.18.1 is vulnerable to a prototype-pollution trust bypass.
-  katex@<0.18.2: '>=0.18.2 <0.19'
+  katex@<0.18.2: '^0.19.1'
   lodash-es@<4.18.0: '>=4.18.0 <5'
   # minimatch <11.0.1 globparts amplification DoS (GHSA-g3hv-75wg-m249).
   minimatch@<11.0.1: '>=11.0.1 <12'
-  mermaid@<11.16.1: '>=11.16.1 <12'
-  # Scoped to 3.x: nanoid 5/6 are also installed and unaffected by the advisory.
-  nanoid@<3.3.18: '>=3.3.18 <4'
   # Scoped to the vulnerable 4.x–5.1.15 range (Dependabot #42/#46/#47/#48).
   nanoid@>=4.0.0 <5.1.16: '>=5.1.16 <6'
   postcss@<8.5.23: '>=8.5.23'
-  postcss-selector-parser@<7.1.6: '>=7.1.6 <8'
-  proxy-addr@<2.0.8: '>=2.0.8 <3'
-  qs@<6.16.1: '>=6.16.1 <7'
   source-map-js@<1.2.2: '>=1.2.2 <2'
   # shadcn 4.13 pins zod 3.25.76, which is below the patched 4.6.6.
   zod@<4.6.6: '>=4.6.6 <5'
   undici@<7.30.1: '>=7.30.1 <8'
   # Keep re-installs (e.g. pnpm patch-commit) from drifting the pinned types.
-  '@types/react-dom': 19.2.3
+  '@types/react-dom': 19.3.0
   # deepmerge has no patched release yet (GHSA-gcqx-w48m-w2h4); it only reaches
   # the dev-only shadcn CLI, so there is nothing to override until 4.3.2 ships.
 patchedDependencies:
   '@embedpdf/ai@0.0.1': patches/@embedpdf__ai@0.0.1.patch
-  '@embedpdf/engines@2.14.4': patches/@embedpdf__engines@2.14.4.patch
+  '@embedpdf/engines@2.15.1': patches/@embedpdf__engines@2.15.1.patch
   # Bind the failure callback so rejected deletes settle their Task instead
   # of leaving the annotation commit permanently pending (ESM and CJS).
-  '@embedpdf/plugin-annotation@2.14.4': patches/@embedpdf__plugin-annotation@2.14.4.patch
+  '@embedpdf/plugin-annotation@2.15.1': patches/@embedpdf__plugin-annotation@2.15.1.patch
   # Release late worker opens when their registry is destroyed while loading.
-  '@embedpdf/plugin-document-manager@2.14.4': patches/@embedpdf__plugin-document-manager@2.14.4.patch
-  '@embedpdf/plugin-scroll@2.14.4': patches/@embedpdf__plugin-scroll@2.14.4.patch
-  '@embedpdf/plugin-selection@2.14.4': patches/@embedpdf__plugin-selection@2.14.4.patch
-  '@embedpdf/plugin-tiling@2.14.4': patches/@embedpdf__plugin-tiling@2.14.4.patch
+  '@embedpdf/plugin-document-manager@2.15.1': patches/@embedpdf__plugin-document-manager@2.15.1.patch
+  '@embedpdf/plugin-scroll@2.15.1': patches/@embedpdf__plugin-scroll@2.15.1.patch
+  '@embedpdf/plugin-selection@2.15.1': patches/@embedpdf__plugin-selection@2.15.1.patch
+  '@embedpdf/plugin-tiling@2.15.1': patches/@embedpdf__plugin-tiling@2.15.1.patch
   '@platejs/markdown@53.5.3': patches/@platejs__markdown@53.5.3.patch
   # The heading IntersectionObserver was rebuilt on every scroll event, which
   # showed up as a scrollbar thumb that would not follow a drag on macOS.

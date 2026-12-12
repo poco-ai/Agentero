@@ -20,58 +20,57 @@ serde_json = { workspace = true }
 tokio = { workspace = true, features = ["fs", "rt", "sync", "process", "io-util", "time", "macros"] }
 # `ReaderStream` turns a staged upload file into a reqwest body without
 # buffering it; the sync clients count bytes as hyper pulls the stream.
-tokio-util = { version = "0.7", default-features = false, features = ["io"] }
+tokio-util = { version = "0.7.20", default-features = false, features = ["io"] }
 dirs = { workspace = true }
 dunce = "1.0.5"
 log = { workspace = true }
 tempfile = { workspace = true }
-thiserror = "2"
-rusqlite = { version = "0.32", features = ["bundled"] }
-reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "socks", "multipart", "cookies", "stream"] }
-regex = "1"
-roxmltree = "0.20"
-chrono = { version = "0.4", default-features = false, features = ["clock", "std", "serde"] }
+thiserror = "2.0.21"
+rusqlite = { version = "0.44.0", features = ["bundled"] }
+reqwest = { version = "0.13.5", default-features = false, features = ["json", "rustls", "query", "form", "socks", "multipart", "cookies", "stream"] }
+regex = "1.13.2"
+roxmltree = "0.21.3"
+chrono = { version = "0.4.46", default-features = false, features = ["clock", "std", "serde"] }
 async-trait = "0.1.91"
 # `error::ApiResult` and `features::translate` models derive `specta::Type`
 # for the IPC contract; specta is lightweight and pulls in no wry/tao/tauri.
-specta = { version = "2.0.0-rc.22", features = ["derive", "chrono"] }
+specta = { version = "=2.0.0-rc.29", features = ["derive", "chrono04"] }
 # Search hit DTOs are returned both over Tauri IPC (specta) and MCP (schemars).
-schemars = "1"
-jsonschema = { version = "0.33", default-features = false }
-which = "7"
+schemars = "1.2.3"
+jsonschema = { version = "0.65.0", default-features = false }
+which = "8.0.7"
 # Migrated domain features (import asset unpack, feeds body extraction,
 # wiki/vault walks, citation fingerprints, scholar API queries, …).
-feed-rs = "2.3"
-flate2 = "1.1.9"
+feed-rs = "3.1.0"
+flate2 = "1.1.11"
 tar = "0.4.46"
 # MinerU result archives (moved hosted layout engine) are zip files.
-zip = { version = "9.1", default-features = false, features = ["deflate"] }
-htmd = "0.5.4"
-dom_smoothie = "0.18"
-dom_query = "0.28"
+zip = { version = "9.9.0", default-features = false, features = ["deflate"] }
+htmd = "0.7.0"
+dom_smoothie = "0.20.0"
+dom_query = "0.30.0"
 pulldown-cmark = { version = "0.13", default-features = false, features = ["html"] }
-bitflags = "2"
-sha2 = "0.11.0"
+bitflags = "2.13.2"
+sha2 = "0.11.3"
 hex = "0.4.3"
-walkdir = "2.5.0"
-base64 = "0.22"
+walkdir = "3.1.1"
+base64 = "0.23.1"
 # CNKI translate: AES-128-ECB `words` encryption (block-by-block, no ecb crate).
-aes = "0.8"
+aes = "0.9.4"
 urlencoding = "2"
-url = "2"
-uuid = { version = "1", features = ["v4", "serde"] }
+url = "2.5.9"
+uuid = { version = "1.29.3", features = ["v4", "serde"] }
 # Used by lookup batch import (all platforms).
-futures-util = "0.3.33"
+futures-util = "0.3.34"
 # Cross-process sync-pass lock in `features::sync::lock` (desktop Host + CLI
 # on the same vault). flock / LockFileEx; no stale-lock recovery needed.
-fs2 = "0.4"
 
 [dev-dependencies]
 # `test-util` drives the paused clock in the MinerU shared-extract flight test
 # (moved here with the hosted layout engine).
 tokio = { workspace = true, features = ["macros", "rt", "fs", "test-util"] }
 # Unique temp-dir names in `fs::path` tests.
-uuid = { version = "1", features = ["v4"] }
+uuid = { version = "1.29.3", features = ["v4"] }
 
 # LiteParse relies on a desktop PDFium binary. Mobile (iOS/Android) uses the
 # paired desktop Host for PDF parsing instead of packaging PDFium in the app.
@@ -79,11 +78,11 @@ uuid = { version = "1", features = ["v4"] }
 [target.'cfg(not(any(target_os = "ios", target_os = "android")))'.dependencies]
 # Tesseract is the only OCR backend we build; leaving `ocria-nano` off keeps
 # liteparse's default feature set from pulling the ONNX Runtime client in.
-liteparse = { version = "2.21.3", default-features = false, features = ["tesseract"] }
+liteparse = { version = "2.23.3", default-features = false, features = ["tesseract"] }
 # The PDFium binding liteparse itself sits on (shared dylib, one global loader).
 # `features::pdf_locate` uses the text engine directly for quote → page rects,
 # bypassing liteparse's layout pass.
-liteparse-pdfium = "1.15"
+liteparse-pdfium = "1.17.0"
 # DuckDB analytics engine (bundled, Parquet). Mobile uses the paired desktop
 # Host for analytics, matching the PDFium gate above.
 duckdb = { version = "1.20001.0", features = ["parquet"] }
@@ -92,5 +91,5 @@ duckdb = { version = "1.20001.0", features = ["parquet"] }
 # target deps do not transfer from the `agentero` crate, so declare it here too.
 # `process::windows_job` owns Git invocation trees, including transport helpers.
 [target.'cfg(windows)'.dependencies]
-winreg = "0.55"
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Diagnostics_ToolHelp", "Win32_System_JobObjects", "Win32_System_Threading"] }
+winreg = "0.56.0"
+windows-sys = { version = "0.101.0", features = ["Win32_Foundation", "Win32_Security", "Win32_System_Diagnostics_ToolHelp", "Win32_System_JobObjects", "Win32_System_Threading"] }

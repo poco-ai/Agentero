@@ -11,6 +11,8 @@ pub mod export;
 pub mod identity;
 pub mod import;
 pub mod notes;
+pub(crate) mod publication;
+pub use publication::with_paper_target;
 pub mod scholar_api;
 pub mod source;
 pub(crate) mod util;

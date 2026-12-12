@@ -41,7 +41,10 @@ vi.mock("@/lib/translate/dictionary-cache", () => ({
 
 vi.mock("@/lib/agent", () => ({
 	runOnce: (...args: unknown[]) => runOnce(...args),
-	attachAgentRun: (...args: unknown[]) => attachAgentRun(...args),
+	attachAgentRun: async (options: { start: () => Promise<unknown> }) => {
+		await options.start();
+		return attachAgentRun(options);
+	},
 }));
 
 vi.mock("@/lib/core/notify", () => ({

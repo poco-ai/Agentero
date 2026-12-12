@@ -10,10 +10,12 @@ import { logger } from "@/lib/core/logger";
 import { notifyError } from "@/lib/core/notify";
 import { isMobileApp } from "@/lib/core/tauri";
 import { findLocalPdfPath } from "@/lib/paper/media";
+import { bookmarkPageIndex } from "@/lib/pdf/bookmark";
 import { noteBookmarkWrite } from "@/lib/pdf/bookmark-echo";
 import {
 	type EditableBookmark,
 	editableBookmarks,
+	removePageBookmark,
 } from "@/lib/pdf/bookmark-edit";
 
 type Draft = {
@@ -85,7 +87,7 @@ export function usePdfBookmarkEditor({
 			path &&
 			bytes &&
 			ready &&
-			!/^(remote:|https?:|agentero:)/i.test(path),
+			!/^(remote:|https?:|agentero:|agentero-cloud-build[\\/])/i.test(path),
 	);
 	const [markers, setMarkers] = useState<{
 		bytes: ArrayBuffer;
@@ -215,3 +217,55 @@ export function usePdfBookmarkEditor({
 	return { draft, nodes, canEdit, begin, change, save };
 }
 export type PdfBookmarkEditor = ReturnType<typeof usePdfBookmarkEditor>;
+
+export function usePageBookmarks(bookmarkEditor: PdfBookmarkEditor) {
+	const { t } = useTranslation("viewer");
+	const bookmarkedPages = useMemo(() => {
+		const pages = new Set<number>();
+		const visit = (nodes: EditableBookmark[]) => {
+			for (const node of nodes) {
+				const page =
+					"pageIndex" in node && typeof node.pageIndex === "number"
+						? node.pageIndex
+						: bookmarkPageIndex(node);
+				if (node.pageBookmark && page !== null) pages.add(page);
+				visit(node.children ?? []);
+			}
+		};
+		visit(bookmarkEditor.nodes);
+		return pages;
+	}, [bookmarkEditor.nodes]);
+	const handleBookmarkPage = useCallback(
+		(pageIndex: number) => {
+			if (bookmarkEditor.draft?.saving) return;
+			bookmarkEditor.begin();
+			if (bookmarkedPages.has(pageIndex)) {
+				bookmarkEditor.change(
+					removePageBookmark(bookmarkEditor.nodes, pageIndex),
+				);
+			} else {
+				bookmarkEditor.change([
+					...bookmarkEditor.nodes,
+					{
+						id: crypto.randomUUID(),
+						origin: null,
+						title: t("pdf.bookmarks.defaultTitle", { page: pageIndex + 1 }),
+						pageBookmark: true,
+						pageIndex,
+						children: [],
+					},
+				]);
+			}
+		},
+		[
+			bookmarkEditor.begin,
+			bookmarkEditor.change,
+			bookmarkEditor.draft,
+			bookmarkedPages,
+			bookmarkEditor.nodes,
+			t,
+		],
+	);
+
+	return { bookmarkedPages, handleBookmarkPage };
+}

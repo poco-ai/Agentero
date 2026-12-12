@@ -127,7 +127,6 @@ pub fn enable_window_tiling(window: &tauri::WebviewWindow) {
 /// off the main thread, so window creation is queued onto the event loop
 /// instead of nested inside another handler.
 #[tauri::command]
-#[specta::specta]
 pub async fn window_new(app: AppHandle) -> Result<(), String> {
     let op = OpTimer::start("window_new");
     let label = format!("agentero-{}", uuid::Uuid::new_v4().simple());
@@ -198,7 +197,6 @@ pub async fn window_new(app: AppHandle) -> Result<(), String> {
 ///
 /// See [`window_new`] for why this must stay `async`.
 #[tauri::command]
-#[specta::specta]
 pub async fn settings_window_open(
     app: AppHandle,
     section: Option<String>,
@@ -327,7 +325,6 @@ pub fn doc_window_label(path: &str) -> String {
 
 /// Toggle always-on-top pinning for the current window (used by floating Agent popout).
 #[tauri::command]
-#[specta::specta]
 pub async fn window_set_always_on_top(
     window: tauri::WebviewWindow,
     always_on_top: bool,
@@ -352,7 +349,6 @@ pub async fn window_set_always_on_top(
 ///
 /// See [`window_new`] for why this must stay `async`.
 #[tauri::command]
-#[specta::specta]
 pub async fn feature_window_open(
     app: AppHandle,
     view: String,
@@ -447,7 +443,6 @@ pub async fn feature_window_open(
 ///
 /// See [`window_new`] for why this must stay `async`.
 #[tauri::command]
-#[specta::specta]
 pub async fn doc_window_open(
     app: AppHandle,
     path: String,

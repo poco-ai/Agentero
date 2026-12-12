@@ -27,7 +27,6 @@ pub struct OpenReviewPdfVerification {
 
 /// Verify access to a PDF on the catalog entry the user chose to retry.
 #[tauri::command]
-#[specta::specta]
 pub async fn paper_verify_openreview_pdf(
     app: tauri::AppHandle,
     vault_path: String,
@@ -68,7 +67,6 @@ pub async fn paper_verify_openreview_pdf(
 /// Batch resolve identifiers and write papers into vault.
 /// Deduplicates within the batch and against existing catalog entries.
 #[tauri::command]
-#[specta::specta]
 pub async fn lookup_import_batch(
     app: tauri::AppHandle,
     remote: State<'_, Arc<dyn RemoteImportOps>>,
@@ -77,6 +75,13 @@ pub async fn lookup_import_batch(
 ) -> Result<ApiResult<LookupImportBatchResult>, String> {
     let n = args.texts.len();
     let op = OpTimer::start_with("lookup_import_batch", format!("count={n}"));
+    let cancel = args
+        .task_id
+        .as_deref()
+        .and_then(crate::features::jobs::task_cancel_token);
+    if args.task_id.is_some() && cancel.as_ref().is_none_or(|token| token.is_cancelled()) {
+        return Ok(op.finish_result(Err(AppError::message("background task cancelled"))));
+    }
     let note_mode = crate::features::paper::import::note_mode_from_app(&app);
     let host_app = crate::features::host_hooks::wrap(&app);
     if let Some(session_id) = parse_remote_handle(&args.vault_path).map(str::to_owned) {
@@ -99,14 +104,40 @@ pub async fn lookup_import_batch(
     let vault_path = args.vault_path.clone();
     let result =
         super::import_by_identifier_batch(args, Some(&host_app), Some(&cache), note_mode).await;
+    if cancel.is_some_and(|token| token.is_cancelled()) {
+        return Ok(op.finish_result(result));
+    }
     if let Ok(batch) = &result {
         if let Ok(vault) = resolve_vault(&vault_path) {
+            let mut candidates = Vec::new();
             for paper in &batch.imported {
                 crate::features::host_hooks::enqueue_preparation_plan(
                     &app,
                     &vault,
                     &paper.preparation,
                 );
+                // Recognition can rename the entry and owns its follow-ups.
+                if paper.recognize_pending {
+                    continue;
+                }
+                if paper.pdf {
+                    crate::features::jobs::spawn_layout_after_import(
+                        Some(&app),
+                        &vault,
+                        &paper.path,
+                    );
+                }
+                if paper.openreview_pdf_issue.is_none() && !paper.preparation.has_parse_body() {
+                    candidates.push(paper.path.clone());
+                }
+            }
+            if !candidates.is_empty() {
+                use crate::features::jobs::{commands::enqueue_missing_assets, JobLane};
+                if let Err(error) =
+                    enqueue_missing_assets(&app, &vault, Some(candidates), JobLane::Normal).await
+                {
+                    log::warn!(target: "agentero::import", "asset scheduling failed: {error}");
+                }
             }
             // Dedupe preserves the catalog entry, but should not hide a missing
             // source behind an older OCR body when the user imports its ID again.
@@ -157,7 +188,6 @@ pub struct ChatImportExtractResult {
 /// machine, share pages are fetched once and the page text is dropped after
 /// extraction.
 #[tauri::command]
-#[specta::specta]
 pub async fn chat_import_extract(
     args: ChatImportExtractArgs,
 ) -> Result<ApiResult<ChatImportExtractResult>, String> {
@@ -197,7 +227,6 @@ pub struct SkillInstallArgs {
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn skill_install(args: SkillInstallArgs) -> ApiResult<Vec<SkillImportResult>> {
     let op = OpTimer::start_with(
         "skill_install",
@@ -213,7 +242,6 @@ pub async fn skill_install(args: SkillInstallArgs) -> ApiResult<Vec<SkillImportR
 }
 
 #[tauri::command]
-#[specta::specta]
 pub fn skill_discard(discovery_id: String) -> ApiResult<()> {
     let op = OpTimer::start_with(
         "skill_discard",
@@ -224,7 +252,6 @@ pub fn skill_discard(discovery_id: String) -> ApiResult<()> {
 
 /// Import local PDF file(s) into the vault as paper folders (copy + catalog + liteparse).
 #[tauri::command]
-#[specta::specta]
 pub async fn paper_import_local_pdf(
     app: tauri::AppHandle,
     remote: State<'_, Arc<dyn RemoteImportOps>>,
@@ -233,6 +260,13 @@ pub async fn paper_import_local_pdf(
 ) -> Result<ApiResult<ImportLocalPdfResult>, String> {
     let n = args.file_paths.len();
     let op = OpTimer::start_with("paper_import_local_pdf", format!("count={n}"));
+    let cancel = args
+        .task_id
+        .as_deref()
+        .and_then(crate::features::jobs::task_cancel_token);
+    if args.task_id.is_some() && cancel.as_ref().is_none_or(|token| token.is_cancelled()) {
+        return Ok(op.finish_result(Err(AppError::message("background task cancelled"))));
+    }
     let note_mode = crate::features::paper::import::note_mode_from_app(&app);
     let host_app = crate::features::host_hooks::wrap(&app);
     let result = if let Some(session_id) = parse_remote_handle(&args.vault_path).map(str::to_owned)
@@ -255,6 +289,9 @@ pub async fn paper_import_local_pdf(
     } else {
         let vault_path = args.vault_path.clone();
         let result = super::import_local_pdfs(args, Some(&host_app), Some(&cache), note_mode).await;
+        if cancel.is_some_and(|token| token.is_cancelled()) {
+            return Ok(op.finish_result(result));
+        }
         if let Ok(imported) = &result {
             if let Ok(vault) = resolve_vault(&vault_path) {
                 for paper in &imported.papers {
@@ -275,7 +312,6 @@ pub async fn paper_import_local_pdf(
 
 /// Stage a path-less OS drop (File bytes as base64) into `~/.agentero/import-tmp/`.
 #[tauri::command]
-#[specta::specta]
 pub async fn paper_stage_import_file(
     args: StageImportFileArgs,
 ) -> ApiResult<StageImportFileResult> {
@@ -307,7 +343,6 @@ pub struct WebpageSnapshotResult {
 /// entry. Backs the library "recapture" action for pages imported while the
 /// origin was unreachable or behind a WAF.
 #[tauri::command]
-#[specta::specta]
 pub async fn paper_recapture_webpage(
     cache: State<'_, CapsCache>,
     vault_path: String,
@@ -342,7 +377,6 @@ pub async fn paper_recapture_webpage(
 /// arXiv id is not sent to title search); S2 `publicationVenue` enriches
 /// truncated Crossref / empty Translator venues. Title search is fallback.
 #[tauri::command]
-#[specta::specta]
 pub async fn paper_resolve_identifier(args: PaperResolveIdentifierArgs) -> ApiResult<PaperRecord> {
     let text = trunc(args.text.trim(), 60);
     let op = OpTimer::start_with("paper_resolve_identifier", format!("text={text}"));
@@ -416,7 +450,6 @@ pub struct NotesTemplateSeedResult {
 /// Seed `{vault}/.agentero/templates/NOTES.md` with a starting template for
 /// the `custom` paper-note mode. Never overwrites an existing template.
 #[tauri::command]
-#[specta::specta]
 pub fn notes_template_seed(vault_path: String) -> ApiResult<NotesTemplateSeedResult> {
     let op = OpTimer::start_with(
         "notes_template_seed",

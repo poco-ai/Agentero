@@ -19,7 +19,6 @@ pub struct ActivityRecordArgs {
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn activity_record_events(
     app: AppHandle,
     args: ActivityRecordArgs,
@@ -69,7 +68,6 @@ pub struct UsageBoardArgs {
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn usage_board_query(args: UsageBoardArgs) -> ApiResult<UsageBoard> {
     run_blocking(move || {
         let query = UsageBoardQuery {
@@ -109,7 +107,6 @@ fn attach_paper_titles(vault: &str, board: &mut UsageBoard) {
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn usage_clear(args: UsageClearArgs) -> ApiResult<u64> {
     run_blocking(move || match clear_default(args.vault.as_deref()) {
         Ok(n) => ApiResult::ok(n),

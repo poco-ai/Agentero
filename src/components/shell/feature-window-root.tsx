@@ -21,16 +21,14 @@ import {
 	useVaultStore,
 } from "@/hooks/use-app-stores";
 import { useExternalFileDrop } from "@/hooks/use-external-file-drop";
+import { useInteractiveTasks } from "@/hooks/use-interactive-tasks";
 import { useNativeSelectAllGuard } from "@/hooks/use-native-select-all-guard";
 import {
 	useWindowVaultHold,
 	vaultPathsMatch,
 	type WindowVaultHold,
 } from "@/hooks/use-window-vault-hold";
-import {
-	applyAgentSessionHandoffOnce,
-	getAgentSessionState,
-} from "@/lib/agent/agent-session-store";
+import { getAgentSessionState } from "@/lib/agent/agent-session-store";
 import {
 	FEATURE_COMPOSER_INPUT_EVENT,
 	type FeatureComposerInput,
@@ -68,8 +66,6 @@ import { openSettingsWindow } from "@/lib/shell/settings-window";
 import { resolveShortcutId } from "@/lib/shell/shortcuts";
 import { setAgentPanelMounted } from "@/lib/shell/ui-store";
 import {
-	broadcastAgentSessionHandoff,
-	listenAgentSessionHandoff,
 	listenWorkspaceActive,
 	type WorkspaceActiveChangedPayload,
 } from "@/lib/shell/workspace-broadcast";
@@ -78,7 +74,6 @@ import { openRecentVault } from "@/lib/vault/actions";
 import { getVaultPath, refreshTree } from "@/lib/vault/store";
 import { rebuildWikiAndNotify } from "@/lib/wiki/store";
 import { openCitation } from "@/lib/workspace/actions";
-import { currentWindowLabel } from "@/lib/workspace/store";
 
 const AgentPanel = lazy(() =>
 	import("@/components/agent/agent-panel").then((m) => ({
@@ -130,6 +125,7 @@ async function openFeatureVault(
 	ticket: number,
 	refreshIfUnopened: boolean,
 ): Promise<void> {
+	const alreadyOpen = vaultPathsMatch(getVaultPath(), vault);
 	await openRecentVault(vault);
 	if (ticket !== hold.current()) return;
 	const opened = vaultPathsMatch(getVaultPath(), vault);
@@ -137,7 +133,8 @@ async function openFeatureVault(
 	if (ticket !== hold.current()) return;
 	if (!opened && !refreshIfUnopened) return;
 	await refreshTree(vault);
-	await rebuildWikiAndNotify(vault);
+	// A real switch already rebuilt the Wiki in switchVault.
+	if (alreadyOpen || !opened) await rebuildWikiAndNotify(vault);
 	await refreshLibrary();
 }
 
@@ -269,6 +266,7 @@ function FeatureAnnotations({
 }
 
 export function FeatureWindowRoot() {
+	useInteractiveTasks();
 	useSaveOnWindowClose();
 	useExternalFileDrop();
 
@@ -346,40 +344,6 @@ export function FeatureWindowRoot() {
 				),
 			),
 		);
-	}, [view]);
-
-	useEffect(() => {
-		if (view !== "agent") return;
-		let dispose = () => {};
-		let cancelled = false;
-		const pending = listenAgentSessionHandoff((payload) => {
-			if (payload.kind !== "snapshot") return;
-			if (payload.targetLabel !== currentWindowLabel()) return;
-			// Once: a second snapshot must not replace a session this window already took.
-			if (!applyAgentSessionHandoffOnce(payload)) return;
-			broadcastAgentSessionHandoff({
-				kind: "ack",
-				deliveryId: payload.deliveryId,
-				sourceLabel: payload.sourceLabel,
-				targetLabel: payload.targetLabel,
-			});
-		}).then((unlisten) => {
-			if (cancelled) {
-				unlisten();
-				return;
-			}
-			dispose = unlisten;
-			// Source sends the single snapshot only after this listen is active.
-			broadcastAgentSessionHandoff({
-				kind: "ready",
-				targetLabel: currentWindowLabel(),
-			});
-		});
-		pending.catch(() => undefined);
-		return () => {
-			cancelled = true;
-			dispose();
-		};
 	}, [view]);
 
 	useEffect(() => {

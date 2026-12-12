@@ -19,6 +19,7 @@ import { cancelAgentRun } from "@/lib/agent/api";
 
 type RegistryEntry = {
 	scope: AgentSessionScope;
+	removeRuntimeListener?: () => void;
 	/** Mounted panels holding this scope. */
 	refs: number;
 	/** Deferred teardown; a move re-mounts before it fires. */
@@ -50,6 +51,16 @@ export function agentScopeFor(scopeId: string | null): AgentSessionScope {
 	return entry.scope;
 }
 
+/** Keep the latest callbacks through a move; release them with the store. */
+export function onAgentScopeReleased(
+	scopeId: string | null,
+	cleanup: () => void,
+): void {
+	if (scopeId === null) return;
+	const entry = entries.get(scopeId);
+	if (entry) entry.removeRuntimeListener = cleanup;
+}
+
 export function retainAgentScope(scopeId: string | null): void {
 	if (scopeId === null) return;
 	const entry = entries.get(scopeId);
@@ -76,6 +87,7 @@ export function releaseAgentScope(scopeId: string | null): void {
 		entry.releaseTimer = null;
 		if (entry.refs > 0) return;
 		entries.delete(scopeId);
+		entry.removeRuntimeListener?.();
 		for (const session of entry.scope.store.getState().sessions) {
 			if (session.status === "running") {
 				void cancelAgentRun(session.id).catch(() => undefined);
@@ -88,6 +100,7 @@ export function releaseAgentScope(scopeId: string | null): void {
 export function resetAgentScopes(): void {
 	for (const entry of entries.values()) {
 		if (entry.releaseTimer != null) clearTimeout(entry.releaseTimer);
+		entry.removeRuntimeListener?.();
 	}
 	entries.clear();
 }

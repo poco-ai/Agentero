@@ -7,12 +7,9 @@
  * reported once, so handlers just do the work and throw on failure.
  */
 
-import { isBackgroundTaskCancelledError } from "@/lib/core/background-tasks";
-import { errorText } from "@/lib/core/error";
 import {
-	registerTaskExecutor,
+	registerTaskHandler,
 	type TaskExecutorContext,
-	throwIfTaskCancelled,
 } from "@/lib/core/tasks";
 import { runCoolNotesImportJob } from "@/lib/paper/coolpapers";
 import {
@@ -47,7 +44,7 @@ const HANDLERS: Record<
 
 /** Register the renderer-side `import` executor (before `startTaskRuntime`). */
 export function registerImportTaskExecutor(): void {
-	registerTaskExecutor("import", runImportJob);
+	registerTaskHandler("import", runImportJob);
 }
 
 function importJobMode(params: unknown): ImportMode | null {
@@ -65,16 +62,5 @@ async function runImportJob(ctx: TaskExecutorContext): Promise<void> {
 	if (!mode) {
 		throw new Error(`unknown import mode: ${JSON.stringify(ctx.params)}`);
 	}
-	try {
-		await HANDLERS[mode](ctx);
-		throwIfTaskCancelled(ctx);
-		await ctx.report({ progress: 100, state: "succeeded" });
-	} catch (error) {
-		const cancelled =
-			ctx.signal.aborted || isBackgroundTaskCancelledError(error);
-		await ctx.report({
-			state: cancelled ? "cancelled" : "failed",
-			error: cancelled ? undefined : errorText(error),
-		});
-	}
+	await HANDLERS[mode](ctx);
 }

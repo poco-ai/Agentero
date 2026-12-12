@@ -2,7 +2,7 @@
 	"name": "agentero-bundled-acp-adapters",
 	"private": true,
 	"dependencies": {
-		"@agentclientprotocol/claude-agent-acp": "0.108.0",
-		"@agentclientprotocol/codex-acp": "2.7.0"
+		"@agentclientprotocol/claude-agent-acp": "0.117.1",
+		"@agentclientprotocol/codex-acp": "2.14.1"
 	}
 }

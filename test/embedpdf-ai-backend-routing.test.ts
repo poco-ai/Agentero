@@ -57,29 +57,32 @@ describe("EmbedPDF AI backend routing", () => {
 		["wasm", runtimeSpies.wasmCreate, runtimeSpies.webgpuCreate],
 		["cpu", runtimeSpies.wasmCreate, runtimeSpies.webgpuCreate],
 		["webgpu", runtimeSpies.webgpuCreate, runtimeSpies.wasmCreate],
-	] as const)("loads the matching runtime for the %s backend", async (backend, expectedCreate, unexpectedCreate) => {
-		vi.stubGlobal(
-			"fetch",
-			vi.fn(async () => new Response(new Uint8Array([0]))),
-		);
-		runtimeSpies.wasmCreate.mockResolvedValue(createSession());
-		runtimeSpies.webgpuCreate.mockResolvedValue(createSession());
+	] as const)(
+		"loads the matching runtime for the %s backend",
+		async (backend, expectedCreate, unexpectedCreate) => {
+			vi.stubGlobal(
+				"fetch",
+				vi.fn(async () => new Response(new Uint8Array([0]))),
+			);
+			runtimeSpies.wasmCreate.mockResolvedValue(createSession());
+			runtimeSpies.webgpuCreate.mockResolvedValue(createSession());
 
-		const runtime = createAiRuntime({
-			backend,
-			cache: false,
-			models: {
-				"backend-routing-test": { url: "https://example.test/model.onnx" },
-			},
-		});
+			const runtime = createAiRuntime({
+				backend,
+				cache: false,
+				models: {
+					"backend-routing-test": { url: "https://example.test/model.onnx" },
+				},
+			});
 
-		await expect(
-			runtime.run(createPipeline(), undefined).toPromise(),
-		).resolves.toBe(7);
-		expect(expectedCreate).toHaveBeenCalledOnce();
-		expect(unexpectedCreate).not.toHaveBeenCalled();
-		await runtime.destroy();
-	});
+			await expect(
+				runtime.run(createPipeline(), undefined).toPromise(),
+			).resolves.toBe(7);
+			expect(expectedCreate).toHaveBeenCalledOnce();
+			expect(unexpectedCreate).not.toHaveBeenCalled();
+			await runtime.destroy();
+		},
+	);
 });
 
 function createSession() {

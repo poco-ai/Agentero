@@ -116,130 +116,132 @@ async function fixture(sample: (typeof cases)[number]) {
 }
 
 describe.skipIf(!fontPath)("reflow with offset page boxes", () => {
-	it.each(
-		cases,
-	)("preserves text, formulas and links: $name", async (sample) => {
-		const engine = await createNativePdfium();
-		const font = readFileSync(fontPath ?? "");
-		const fonts = {
-			regular: font,
-			bold: font,
-			italic: font,
-			boldItalic: font,
-			cjk: font,
-			cjkBold: font,
-		};
-		const translations = new Map([["p", "Read ⟪F0⟫."]]);
-		expect(paragraph.formulas.map((f) => f.text)).toEqual(["[12]"]);
-		const open = (bytes: Uint8Array) =>
-			engine
-				.openDocumentBuffer({
-					id: crypto.randomUUID(),
-					content: bytes.slice().buffer,
-				})
-				.toPromise();
-		const baseline = await open(
-			await fixture({
-				name: "zero",
-				media: [0, 0, 200, 200],
-				crop: [0, 0, 200, 200],
-				x: 0,
-				y: 0,
-			}),
-		);
-		const input = await fixture(sample);
-		const source = await open(input);
-		try {
-			const reference = await buildReflowPdf(
-				engine,
-				baseline,
-				ir,
-				translations,
-				fonts,
-			);
-			const result = await buildReflowPdf(
-				engine,
-				source,
-				ir,
-				translations,
-				fonts,
-			);
-			const preview = await buildReflowPage(
-				engine,
-				source,
-				ir,
-				translations,
-				fonts,
-			);
-			const expected = await open(reference.bytes);
-			try {
-				const pixels = await engine
-					.renderPageRaw(expected, expected.pages[0], { scaleFactor: 1 })
+	it.each(cases)(
+		"preserves text, formulas and links: $name",
+		async (sample) => {
+			const engine = await createNativePdfium();
+			const font = readFileSync(fontPath ?? "");
+			const fonts = {
+				regular: font,
+				bold: font,
+				italic: font,
+				boldItalic: font,
+				cjk: font,
+				cjkBold: font,
+			};
+			const translations = new Map([["p", "Read ⟪F0⟫."]]);
+			expect(paragraph.formulas.map((f) => f.text)).toEqual(["[12]"]);
+			const open = (bytes: Uint8Array) =>
+				engine
+					.openDocumentBuffer({
+						id: crypto.randomUUID(),
+						content: bytes.slice().buffer,
+					})
 					.toPromise();
-				for (const bytes of [result.bytes, preview.bytes]) {
-					const actual = await open(bytes);
-					try {
-						expect(actual.pages[0].size).toEqual({ width: 200, height: 200 });
-						expect(
-							await engine
-								.renderPageRaw(actual, actual.pages[0], { scaleFactor: 1 })
-								.toPromise(),
-						).toEqual(pixels);
-						const runs = await engine
-							.getPageTextRuns(actual, actual.pages[0])
-							.toPromise();
-						const text = runs.runs
-							.map((r) => r.text)
-							.join("")
-							.replace(/\s/g, "");
-						expect(text).toContain("Read");
-						expect(text).toContain("[12]");
-						expect(text).not.toContain("See");
-					} finally {
-						await engine.closeDocument(actual).toPromise();
+			const baseline = await open(
+				await fixture({
+					name: "zero",
+					media: [0, 0, 200, 200],
+					crop: [0, 0, 200, 200],
+					x: 0,
+					y: 0,
+				}),
+			);
+			const input = await fixture(sample);
+			const source = await open(input);
+			try {
+				const reference = await buildReflowPdf(
+					engine,
+					baseline,
+					ir,
+					translations,
+					fonts,
+				);
+				const result = await buildReflowPdf(
+					engine,
+					source,
+					ir,
+					translations,
+					fonts,
+				);
+				const preview = await buildReflowPage(
+					engine,
+					source,
+					ir,
+					translations,
+					fonts,
+				);
+				const expected = await open(reference.bytes);
+				try {
+					const pixels = await engine
+						.renderPageRaw(expected, expected.pages[0], { scaleFactor: 1 })
+						.toPromise();
+					for (const bytes of [result.bytes, preview.bytes]) {
+						const actual = await open(bytes);
+						try {
+							expect(actual.pages[0].size).toEqual({ width: 200, height: 200 });
+							expect(
+								await engine
+									.renderPageRaw(actual, actual.pages[0], { scaleFactor: 1 })
+									.toPromise(),
+							).toEqual(pixels);
+							const runs = await engine
+								.getPageTextRuns(actual, actual.pages[0])
+								.toPromise();
+							const text = runs.runs
+								.map((r) => r.text)
+								.join("")
+								.replace(/\s/g, "");
+							expect(text).toContain("Read");
+							expect(text).toContain("[12]");
+							expect(text).not.toContain("See");
+						} finally {
+							await engine.closeDocument(actual).toPromise();
+						}
 					}
+				} finally {
+					await engine.closeDocument(expected).toPromise();
+				}
+				const pdf = await PDFDocument.load(result.bytes);
+				const page = pdf.getPage(0);
+				expect(page.getMediaBox()).toEqual({
+					x: sample.media[0],
+					y: sample.media[1],
+					width: sample.media[2],
+					height: sample.media[3],
+				});
+				const link = page.node.Annots()?.lookup(0, PDFDict);
+				if (!link) throw new Error("Missing relocated link");
+				expect(
+					link
+						.lookup(PDFName.of("A"), PDFDict)
+						.get(PDFName.of("URI"))
+						?.toString(),
+				).toContain("example.org/paper");
+				const rect = link.lookup(PDFName.of("Rect"), PDFArray);
+				const formula = result.pages[0].paragraphs[0].units.find(
+					(u) => u.formula,
+				);
+				if (!formula) throw new Error("Missing formula unit");
+				expect(rect.lookup(0, PDFNumber).asNumber()).toBeCloseTo(
+					sample.x + formula.x,
+				);
+				expect(rect.lookup(1, PDFNumber).asNumber()).toBeCloseTo(
+					sample.y + 200 - formula.y,
+				);
+				if (outputDir) {
+					mkdirSync(outputDir, { recursive: true });
+					writeFileSync(join(outputDir, `${sample.name}-input.pdf`), input);
+					writeFileSync(
+						join(outputDir, `${sample.name}-output.pdf`),
+						result.bytes,
+					);
 				}
 			} finally {
-				await engine.closeDocument(expected).toPromise();
+				await engine.closeDocument(source).toPromise();
+				await engine.closeDocument(baseline).toPromise();
 			}
-			const pdf = await PDFDocument.load(result.bytes);
-			const page = pdf.getPage(0);
-			expect(page.getMediaBox()).toEqual({
-				x: sample.media[0],
-				y: sample.media[1],
-				width: sample.media[2],
-				height: sample.media[3],
-			});
-			const link = page.node.Annots()?.lookup(0, PDFDict);
-			if (!link) throw new Error("Missing relocated link");
-			expect(
-				link
-					.lookup(PDFName.of("A"), PDFDict)
-					.get(PDFName.of("URI"))
-					?.toString(),
-			).toContain("example.org/paper");
-			const rect = link.lookup(PDFName.of("Rect"), PDFArray);
-			const formula = result.pages[0].paragraphs[0].units.find(
-				(u) => u.formula,
-			);
-			if (!formula) throw new Error("Missing formula unit");
-			expect(rect.lookup(0, PDFNumber).asNumber()).toBeCloseTo(
-				sample.x + formula.x,
-			);
-			expect(rect.lookup(1, PDFNumber).asNumber()).toBeCloseTo(
-				sample.y + 200 - formula.y,
-			);
-			if (outputDir) {
-				mkdirSync(outputDir, { recursive: true });
-				writeFileSync(join(outputDir, `${sample.name}-input.pdf`), input);
-				writeFileSync(
-					join(outputDir, `${sample.name}-output.pdf`),
-					result.bytes,
-				);
-			}
-		} finally {
-			await engine.closeDocument(source).toPromise();
-			await engine.closeDocument(baseline).toPromise();
-		}
-	}, 30000);
+		},
+		30000,
+	);
 });

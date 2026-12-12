@@ -5,15 +5,10 @@
  */
 
 import i18n from "@/i18n";
-import {
-	backgroundTasksStore,
-	cancelBackgroundTask,
-} from "@/lib/core/background-tasks";
 import { commands } from "@/lib/core/bindings";
 import { errorText } from "@/lib/core/error";
 import { callApiResult } from "@/lib/core/ipc";
 import { logger } from "@/lib/core/logger";
-import { sameRelPaperPath } from "@/lib/core/path";
 import {
 	registerTaskExecutor,
 	type TaskExecutorContext,
@@ -82,6 +77,7 @@ async function runLayoutAnalyzeExecutor(
 	try {
 		if (signal.aborted) throw new Error("cancelled");
 		await analyzePaperLayoutHeadless({
+			jobId,
 			paperAbsPath,
 			paperLabel,
 			documentId,
@@ -236,33 +232,6 @@ export async function forcePaperLayoutAnalysis(opts: {
 
 	const pdfPath = await findCanonicalPaperPdfPath(paperAbsPath);
 	if (!pdfPath) throw new LayoutReanalyzeError("missing-pdf");
-
-	const inflight = backgroundTasksStore
-		.getState()
-		.tasks.filter(
-			(task) =>
-				(task.kind === "layoutAnalyze" || task.kind === "layoutTranslate") &&
-				(task.status === "queued" || task.status === "running") &&
-				sameRelPaperPath(task.paperPath, paperRelPath),
-		);
-	await Promise.all(
-		inflight.map(async (task) => {
-			try {
-				await callApiResult(() => commands.jobCancel(task.id), {
-					fallback: "layout job cancel failed",
-				});
-			} catch (error) {
-				logger.warn(
-					"cancel layout or translation job before force reanalyze failed",
-					{
-						jobId: task.id,
-						error: errorText(error),
-					},
-				);
-			}
-			cancelBackgroundTask(task.id);
-		}),
-	);
 
 	await callApiResult(
 		() =>

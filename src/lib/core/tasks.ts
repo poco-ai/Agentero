@@ -10,8 +10,8 @@
 import i18n from "@/i18n";
 import {
 	BackgroundTaskCancelledError,
-	cancelBackgroundTask,
 	completeBackgroundTask,
+	confirmBackgroundTaskCancelled,
 	failBackgroundTask,
 	getBackgroundTasksSnapshot,
 	isBackgroundTaskCancelledError,
@@ -23,11 +23,15 @@ import {
 } from "@/lib/core/background-tasks";
 import {
 	commands,
+	type JobEnqueueArgs,
 	type JobKind,
-	type JobLane,
-	type JobOfferPayload,
+	type JobLatexCompileEnqueueArgs,
+	type JobModelDownloadEnqueueArgs,
+	type JobOfferPayload_Serialize as JobOfferPayload,
+	type JobParseBodyEnqueueArgs,
 	type JobSnapshot,
 	type JobState,
+	type JobWindowEnqueueArgs,
 	type Json,
 } from "@/lib/core/bindings";
 import { errorText } from "@/lib/core/error";
@@ -36,6 +40,7 @@ import {
 	jobFailureMessage,
 	jobReport,
 	registerJobExecutor,
+	rendererInstance,
 	requestJobCancel,
 	startJobCenterExecutorListener,
 	startJobProgressListener,
@@ -50,8 +55,6 @@ import {
 	waitForTerminal,
 } from "@/lib/core/job-store";
 import { logger } from "@/lib/core/logger";
-import { notifySystem } from "@/lib/system/notifications";
-import { enqueueLatexBuild, type LatexBuildOptions } from "@/lib/tex/host";
 
 export { isTerminalJobState } from "@/lib/core/job-store";
 export type { JobKind, JobSnapshot, JobState };
@@ -132,6 +135,13 @@ const NOTIFIABLE_LOCAL_KINDS: ReadonlySet<LocalActivityKind> = new Set([
 	"nodeInstall",
 ]);
 
+type NotifyActivity = (input: {
+	title: string;
+	body: string;
+	key: string;
+}) => void;
+let notifyActivity: NotifyActivity | undefined;
+
 function notifyLocalActivity(
 	id: string,
 	input: LocalActivityInput,
@@ -145,7 +155,7 @@ function notifyLocalActivity(
 			: error?.trim()
 				? i18n.t("app:notifications.failedWith", { error: error.trim() })
 				: i18n.t("app:notifications.failed");
-	void notifySystem({
+	notifyActivity?.({
 		title: input.title,
 		body: [input.detail, status].filter(Boolean).join(" · "),
 		key: `local:${id}:${outcome}`,
@@ -179,7 +189,10 @@ export async function runLocalActivity<T>(
 		running: concurrency == null,
 	});
 	const controller = new AbortController();
-	registerBackgroundTaskCancelHandler(id, () => controller.abort());
+	registerBackgroundTaskCancelHandler(id, () => {
+		controller.abort();
+		confirmBackgroundTaskCancelled(id);
+	});
 	options?.onTaskId?.(id);
 	logger.info(
 		`op enqueue local_activity kind=${input.kind} task_id=${id} title=${input.title} concurrency=${concurrency ?? "unlimited"}`,
@@ -221,7 +234,7 @@ export async function runLocalActivity<T>(
 				getBackgroundTasksSnapshot().tasks.find((t) => t.id === id)?.status !==
 				"cancelled"
 			) {
-				cancelBackgroundTask(id);
+				confirmBackgroundTaskCancelled(id);
 			}
 			throw new BackgroundTaskCancelledError();
 		}
@@ -237,102 +250,52 @@ export async function runLocalActivity<T>(
 	}
 }
 
-export type TaskSpec = {
-	kind:
-		| "parseRefs"
-		| "parseBody"
-		| "layoutAnalyze"
-		| "downloadAssets"
-		| "import"
-		| "connectorSync"
-		| "modelDownload"
-		| "citingScan"
-		| "libraryIo"
-		| "metadataRefresh"
-		| "latexCompile";
-	vaultPath: string;
-	path: string;
-	lane?: JobLane;
-	force?: boolean;
-	/** parseBody only: Host-side cooperative-cancel polling id. */
-	taskId?: string | null;
-	/**
-	 * import / connectorSync / libraryIo / metadataRefresh / latexCompile:
-	 * JSON-serializable mode / op / batch / `{ engine }` payload; feeds the
-	 * dedupe fingerprint.
-	 */
-	params?: unknown;
-};
+export type TaskSpec =
+	| ({
+			kind: "parseRefs" | "downloadAssets" | "layoutAnalyze";
+	  } & JobEnqueueArgs)
+	| ({ kind: "parseBody" } & JobParseBodyEnqueueArgs)
+	| ({ kind: "modelDownload" } & JobModelDownloadEnqueueArgs)
+	| (Omit<JobWindowEnqueueArgs, "kind" | "instance" | "path"> &
+			(
+				| { kind: "import"; path?: string | null }
+				| { kind: "citingScan" | "libraryIo" | "metadataRefresh" }
+			))
+	| ({ kind: "latexCompile" } & JobLatexCompileEnqueueArgs);
 
 export async function enqueueTask(spec: TaskSpec): Promise<JobSnapshot> {
-	const args = {
-		vaultPath: spec.vaultPath,
-		path: spec.path,
-		lane: spec.lane ?? null,
-		force: spec.force ?? false,
-	};
 	return callApiResult(
 		() => {
 			switch (spec.kind) {
-				case "parseRefs":
-					return commands.jobParseRefsEnqueue(args);
-				case "parseBody":
-					return commands.jobParseBodyEnqueue({
-						...args,
-						taskId: spec.taskId ?? null,
-					});
-				case "layoutAnalyze":
-					return commands.jobLayoutAnalyzeEnqueue(args);
-				case "downloadAssets":
-					return commands.jobDownloadAssetsEnqueue(args);
 				case "import":
-					return commands.jobImportEnqueue({
-						...args,
-						params: (spec.params ?? null) as Json | null,
-					});
-				case "connectorSync":
-					return commands.jobConnectorSyncEnqueue({
-						...args,
-						params: (spec.params ?? null) as Json | null,
-					});
-				case "modelDownload":
-					return commands.jobModelDownloadEnqueue({
-						lane: spec.lane ?? null,
-						force: spec.force ?? false,
-					});
 				case "citingScan":
-					return commands.jobCitingScanEnqueue({
-						vaultPath: spec.vaultPath,
-						lane: spec.lane ?? null,
-						force: spec.force ?? false,
-						params: (spec.params ?? null) as Json | null,
-					});
 				case "libraryIo":
-					return commands.jobLibraryIoEnqueue({
-						vaultPath: spec.vaultPath,
-						lane: spec.lane ?? null,
-						force: spec.force ?? false,
-						params: (spec.params ?? null) as Json | null,
-					});
 				case "metadataRefresh":
-					return commands.jobMetadataRefreshEnqueue({
-						vaultPath: spec.vaultPath,
-						lane: spec.lane ?? null,
-						force: spec.force ?? false,
-						params: (spec.params ?? null) as Json | null,
+					return commands.jobWindowEnqueue({
+						...spec,
+						instance: rendererInstance,
 					});
+				case "parseRefs":
+				case "layoutAnalyze":
+				case "downloadAssets": {
+					const { kind, ...args } = spec;
+					return {
+						parseRefs: commands.jobParseRefsEnqueue,
+						layoutAnalyze: commands.jobLayoutAnalyzeEnqueue,
+						downloadAssets: commands.jobDownloadAssetsEnqueue,
+					}[kind](args);
+				}
+				case "parseBody": {
+					const { kind: _, ...args } = spec;
+					return commands.jobParseBodyEnqueue(args);
+				}
+				case "modelDownload": {
+					const { kind: _, ...args } = spec;
+					return commands.jobModelDownloadEnqueue(args);
+				}
 				case "latexCompile": {
-					const params = spec.params as
-						| { engine?: string; build?: LatexBuildOptions }
-						| undefined;
-					return enqueueLatexBuild({
-						vaultPath: spec.vaultPath,
-						texPath: spec.path,
-						engine: params?.engine ?? "pdflatex",
-						build: params?.build,
-						lane: spec.lane ?? null,
-						force: spec.force ?? false,
-					}).then((data) => ({ status: "ok" as const, data }));
+					const { kind: _, ...args } = spec;
+					return commands.jobLatexCompileEnqueue(args);
 				}
 			}
 		},
@@ -426,6 +389,29 @@ export function registerTaskExecutor(
 	registerJobExecutor(kind, (offer) => runTaskExecutor(offer, executor));
 }
 
+/** Domain handlers return on success and throw on error. Only this adapter settles the job. */
+export function registerTaskHandler(
+	kind: JobKind,
+	handler: TaskExecutor,
+): void {
+	registerTaskExecutor(kind, async (ctx) => {
+		try {
+			throwIfTaskCancelled(ctx);
+			await handler(ctx);
+			throwIfTaskCancelled(ctx);
+		} catch (error) {
+			const cancelled =
+				ctx.signal.aborted || isBackgroundTaskCancelledError(error);
+			await ctx.report({
+				state: cancelled ? "cancelled" : "failed",
+				error: cancelled ? undefined : errorText(error),
+			});
+			return;
+		}
+		await ctx.report({ progress: 100, state: "succeeded" });
+	});
+}
+
 const activeExecutors = new Set<AbortController>();
 
 function abortTaskExecutors(): void {
@@ -441,7 +427,9 @@ function runTaskExecutor(
 	const checkAbort = (job: JobSnapshot) => {
 		if (
 			job.id === offer.jobId &&
-			(job.state === "cancelled" || job.state === "failed")
+			(job.phase === "cancelling" ||
+				job.state === "cancelled" ||
+				job.state === "failed")
 		) {
 			controller.abort();
 		}
@@ -458,14 +446,10 @@ function runTaskExecutor(
 		params: offer.params,
 		signal: controller.signal,
 		report: (args) => {
-			// Host failure and window unload already ended this job. A late
-			// success must not be written onto it. `job_report` on a settled
-			// job is already a no-op; this keeps that result from being sent.
-			if (
-				controller.signal.aborted &&
-				(args.state === "succeeded" || args.state === "skipped")
-			) {
-				return Promise.resolve();
+			// Acknowledge cancellation only after the executor exits its work.
+			if (controller.signal.aborted && args.state !== "cancelled") {
+				if (!args.state || args.state === "running") return Promise.resolve();
+				return jobReport({ jobId: offer.jobId, state: "cancelled" });
 			}
 			return jobReport({ jobId: offer.jobId, ...args });
 		},
@@ -478,16 +462,17 @@ function runTaskExecutor(
 /**
  * Start the offer listener + task-panel projection. Caller owns the disposer.
  */
-export function startTaskRuntime(): () => void {
+export function startTaskRuntime(notify?: NotifyActivity): () => void {
+	notifyActivity = notify;
 	startJobCenterExecutorListener();
 	startJobTaskProjection();
 	startJobProgressListener();
-	void import("@/lib/web-view/cookie-import-task").then((m) =>
-		m.ensureCookieImportListener(),
-	);
 	// Webview close does not always run the React unmount that owns this
 	// disposer. `pagehide` is the existing window-lifetime signal.
-	const onPageHide = () => abortTaskExecutors();
+	const onPageHide = () => {
+		abortTaskExecutors();
+		void commands.jobRendererRelease(rendererInstance).catch(() => undefined);
+	};
 	if (typeof window !== "undefined") {
 		window.addEventListener("pagehide", onPageHide);
 	}
@@ -496,6 +481,7 @@ export function startTaskRuntime(): () => void {
 			window.removeEventListener("pagehide", onPageHide);
 		}
 		abortTaskExecutors();
+		notifyActivity = undefined;
 		stopJobCenterExecutorListener();
 		stopJobTaskProjection();
 		stopJobProgressListener();

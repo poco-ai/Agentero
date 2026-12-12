@@ -32,7 +32,7 @@ export type SidebarFileData = {
 	pdfBytes?: ArrayBuffer;
 	markdown?: string;
 	text?: string;
-	imageBytes?: Uint8Array;
+	imageBytes?: Uint8Array<ArrayBuffer>;
 	htmlGrant?: HtmlPreviewGrant;
 };
 

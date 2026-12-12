@@ -12,6 +12,7 @@
 use super::{institution_proxy, openreview, web_verify, AppHandle, PaperDownloadAssetsArgs};
 use crate::error::AppError;
 use crate::features::catalog::{papers, probe_paper_caps, CapsCache};
+use crate::features::paper::publication::PaperTarget;
 use crate::features::paper::source::{self, SourceStatus};
 use crate::features::scholar_api::identifiers::{extract_arxiv_id, strip_arxiv_version};
 use crate::http;
@@ -370,11 +371,39 @@ pub async fn ensure_paper_assets_with_progress(
     cache: Option<&CapsCache>,
     progress: AssetProgressContext<'_>,
 ) -> Result<AssetDownloadResult, AppError> {
+    download_to_target(
+        PaperTarget::capture(paper_dir)?,
+        vault,
+        paper_path,
+        id,
+        arxiv_id,
+        pdf_url,
+        doi,
+        cookies,
+        cache,
+        progress,
+    )
+    .await
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(super) async fn download_to_target(
+    target: PaperTarget,
+    vault: &Path,
+    paper_path: &str,
+    id: &str,
+    arxiv_id: Option<&str>,
+    pdf_url: Option<&str>,
+    doi: Option<&str>,
+    cookies: Option<&str>,
+    cache: Option<&CapsCache>,
+    progress: AssetProgressContext<'_>,
+) -> Result<AssetDownloadResult, AppError> {
     tokio::time::timeout(
         PAPER_ASSET_TIMEOUT,
         ensure_paper_assets_impl(
-            paper_dir, vault, paper_path, id, arxiv_id, pdf_url, doi, cookies, cache, progress,
-            true, true, true,
+            target, vault, paper_path, id, arxiv_id, pdf_url, doi, cookies, cache, progress, true,
+            true, true,
         ),
     )
     .await
@@ -396,10 +425,29 @@ pub async fn ensure_paper_assets_with_cookies(
     doi: Option<&str>,
     cookies: Option<&str>,
 ) -> Result<AssetDownloadResult, AppError> {
+    ensure_browser_assets(paper_dir, id, arxiv_id, pdf_url, doi, cookies, None).await
+}
+
+/// A delayed browser resolver must still refer to the original paper. Capture
+/// the live target before checking its identity so a move between these steps
+/// also invalidates the target used throughout the asynchronous download.
+pub async fn ensure_browser_assets(
+    paper_dir: &Path,
+    id: &str,
+    arxiv_id: Option<&str>,
+    pdf_url: Option<&str>,
+    doi: Option<&str>,
+    cookies: Option<&str>,
+    expected: Option<&str>,
+) -> Result<AssetDownloadResult, AppError> {
+    let target = PaperTarget::capture(paper_dir)?;
+    if expected.is_some() {
+        crate::features::paper::with_paper_target(paper_dir, expected, |_| Ok(()))?;
+    }
     tokio::time::timeout(
         PAPER_ASSET_TIMEOUT,
         ensure_paper_assets_impl(
-            paper_dir,
+            target,
             paper_dir,
             "",
             id,
@@ -428,19 +476,38 @@ pub async fn ensure_paper_assets_with_cookies(
 
 #[derive(Debug, Default)]
 struct PdfAssetResult {
+    published: bool,
     messages: Vec<String>,
     openreview_issue: Option<OpenReviewPdfIssue>,
 }
 
+// An e-print may contain a PDF instead of TeX. Distinguish what this
+// download published from what a concurrent import has already put there.
+#[derive(Debug, Default, Clone, Copy)]
+enum SourceAsset {
+    #[default]
+    Unavailable,
+    ExistingTex,
+    NewTex,
+    NewPdf,
+}
+
+impl SourceAsset {
+    fn has_tex(self) -> bool {
+        matches!(self, Self::NewTex | Self::ExistingTex)
+    }
+}
+
 #[derive(Debug, Default)]
 struct TexAssetResult {
+    asset: SourceAsset,
     messages: Vec<String>,
     error: Option<AppError>,
 }
 
 #[allow(clippy::too_many_arguments)]
 async fn ensure_paper_assets_impl(
-    paper_dir: &Path,
+    target: PaperTarget,
     vault: &Path,
     paper_path: &str,
     id: &str,
@@ -456,8 +523,8 @@ async fn ensure_paper_assets_impl(
 ) -> Result<AssetDownloadResult, AppError> {
     super::check_task_not_cancelled(progress.task_id)?;
     let mut out = AssetDownloadResult::default();
-    fs::create_dir_all(paper_dir)?;
-
+    let paper_dir = target.dir();
+    drop(target.begin(progress.task_id)?);
     let before = probe_paper_caps(paper_dir);
     let need_pdf = include_pdf && !before.has_pdf();
     let need_tex = include_tex && !before.has_tex;
@@ -492,7 +559,7 @@ async fn ensure_paper_assets_impl(
             };
         }
         let res = fetch_pdf_assets(
-            paper_dir,
+            &target,
             id,
             tex_arxiv_id,
             pdf_url,
@@ -518,7 +585,7 @@ async fn ensure_paper_assets_impl(
             return TexAssetResult::default();
         };
         let res = match prepare_arxiv_source_with_progress(
-            paper_dir,
+            &target,
             aid,
             tex_stream,
             retry_source,
@@ -526,8 +593,9 @@ async fn ensure_paper_assets_impl(
         )
         .await
         {
-            Ok(tex) => TexAssetResult {
-                messages: vec![if tex {
+            Ok(asset) => TexAssetResult {
+                asset,
+                messages: vec![if asset.has_tex() {
                     "tex ready"
                 } else {
                     "e-print has no TeX"
@@ -536,6 +604,7 @@ async fn ensure_paper_assets_impl(
                 ..Default::default()
             },
             Err(error) => TexAssetResult {
+                asset: SourceAsset::Unavailable,
                 messages: vec![format!("tex failed: {error}")],
                 error: Some(error),
             },
@@ -546,7 +615,10 @@ async fn ensure_paper_assets_impl(
 
     // Land the PDF first so its native arXiv version stamp can pin the source.
     let pdf_res = pdf_task.await;
+    drop(target.begin(progress.task_id)?);
     let tex_res = tex_task.await;
+    drop(target.begin(progress.task_id)?);
+    let published_pdf = pdf_res.published || matches!(tex_res.asset, SourceAsset::NewPdf);
     let tex_error = tex_res.error;
     out.messages.extend(pdf_res.messages);
     out.messages.extend(tex_res.messages);
@@ -569,11 +641,21 @@ async fn ensure_paper_assets_impl(
     }
     out.paper_md = after.has_paper_md;
     if !paper_path.is_empty() {
+        let _commit = target.begin(progress.task_id)?;
         source::reconcile_body(vault, paper_path)?;
+        // The PDF can be ready even when an independent TeX request failed.
+        if (out.pdf && published_pdf) || (out.tex && matches!(tex_res.asset, SourceAsset::NewTex)) {
+            crate::features::lifecycle::emit_paper_assets_ready(
+                progress.app,
+                vault,
+                id,
+                paper_path,
+            );
+        }
     }
     if after.has_pdf() && !paper_path.is_empty() {
         if pdf_url.is_some_and(openreview::is_openreview_url) {
-            if need_pdf {
+            if published_pdf {
                 super::webpage::fill_openreview_metadata(
                     vault,
                     paper_path,
@@ -593,7 +675,7 @@ async fn ensure_paper_assets_impl(
         }
         super::code_repo::fill_code_repo_from_pdf(vault, paper_path).await;
     }
-    super::check_task_not_cancelled(progress.task_id)?;
+    drop(target.begin(progress.task_id)?);
 
     if let Some(error) = tex_error.filter(|_| out.openreview_pdf_issue.is_none()) {
         return Err(error);
@@ -603,7 +685,7 @@ async fn ensure_paper_assets_impl(
 
 #[allow(clippy::too_many_arguments)]
 async fn fetch_pdf_assets(
-    paper_dir: &Path,
+    target: &PaperTarget,
     id: &str,
     arxiv_id: Option<&str>,
     pdf_url: Option<&str>,
@@ -618,7 +700,7 @@ async fn fetch_pdf_assets(
     let mut candidates =
         pdf_url_candidates(id, if from_openreview { None } else { arxiv_id }, pdf_url);
     let mut ok = try_download_candidates_with_cookies(
-        paper_dir,
+        target,
         id,
         &candidates,
         &mut out,
@@ -644,7 +726,7 @@ async fn fetch_pdf_assets(
         if let Some(paper) = &paper {
             if let Some(url) = super::sources::iclr::proceedings_pdf_url(paper).await {
                 ok = try_download_candidates_with_cookies(
-                    paper_dir,
+                    target,
                     id,
                     std::slice::from_ref(&url),
                     &mut out,
@@ -667,12 +749,14 @@ async fn fetch_pdf_assets(
                     .filter(|url| !candidates.contains(url))
                     .collect();
                 ok = try_download_candidates_with_cookies(
-                    paper_dir, id, &extra, &mut out, None, progress, false,
+                    target, id, &extra, &mut out, None, progress, false,
                 )
                 .await;
                 candidates.extend(extra);
-                if let (true, Some(paper), Some(id)) = (ok, &paper, matched) {
-                    super::sources::openreview::save_matched_arxiv_id(vault, paper, id);
+                if let (true, Some(paper), Some(id)) = (out.published, &paper, matched) {
+                    if let Ok(_commit) = target.begin(progress.task_id()) {
+                        super::sources::openreview::save_matched_arxiv_id(vault, paper, id);
+                    }
                 }
             }
         }
@@ -695,7 +779,7 @@ async fn fetch_pdf_assets(
                     .push("pdf: no Crossref PDF link for DOI".into());
             } else {
                 ok = try_download_candidates_with_cookies(
-                    paper_dir,
+                    target,
                     id,
                     &extra,
                     &mut out,
@@ -719,7 +803,7 @@ async fn fetch_pdf_assets(
             if let Some(url) = unpaywall_pdf_url(doi).await {
                 if !candidates.iter().any(|c| c == &url) {
                     ok = try_download_candidates_with_cookies(
-                        paper_dir,
+                        target,
                         id,
                         std::slice::from_ref(&url),
                         &mut out,
@@ -744,7 +828,7 @@ async fn fetch_pdf_assets(
         if let Some(url) = pmc_oa_pdf_url(doi, &candidates).await {
             if !candidates.iter().any(|c| c == &url) {
                 ok = try_download_candidates_with_cookies(
-                    paper_dir,
+                    target,
                     id,
                     std::slice::from_ref(&url),
                     &mut out,
@@ -769,10 +853,13 @@ async fn fetch_pdf_assets(
             institution_proxy::fetch_pdf(doi, candidates.first().map(String::as_str)).await;
         out.messages.extend(outcome.messages);
         if let Some(bytes) = outcome.bytes {
-            let name = safe_filename(id, "pdf");
-            match fs::write(paper_dir.join(name), &bytes) {
-                Ok(()) => {
-                    if let Some(source) = outcome.source {
+            let saved = target
+                .begin(progress.task_id())
+                .and_then(|_commit| publish_pdf(target.dir(), id, &bytes));
+            match saved {
+                Ok(published) => {
+                    out.published = published;
+                    if let Some(source) = outcome.source.filter(|_| published) {
                         out.messages
                             .push(format!("pdf ok via institution proxy ({source})"));
                     }
@@ -822,26 +909,38 @@ pub async fn prepare_arxiv_source(
     arxiv_id: &str,
     task_id: Option<&str>,
 ) -> Result<bool, AppError> {
+    prepare_source_at_target(&PaperTarget::capture(paper_dir)?, arxiv_id, task_id).await
+}
+
+pub(crate) async fn prepare_source_at_target(
+    target: &PaperTarget,
+    arxiv_id: &str,
+    task_id: Option<&str>,
+) -> Result<bool, AppError> {
     let aggregator = AssetProgressAggregator::new(None, task_id, "tex", 1);
-    prepare_arxiv_source_with_progress(paper_dir, arxiv_id, aggregator.stream(0), false, true).await
+    prepare_arxiv_source_with_progress(target, arxiv_id, aggregator.stream(0), false, true)
+        .await
+        .map(SourceAsset::has_tex)
 }
 
 async fn prepare_arxiv_source_with_progress(
-    paper_dir: &Path,
+    target: &PaperTarget,
     arxiv_id: &str,
     progress: StreamProgress<'_, '_>,
     retry: bool,
     interactive: bool,
-) -> Result<bool, AppError> {
+) -> Result<SourceAsset, AppError> {
+    let paper_dir = target.dir();
     let _guard = source::lock(paper_dir, progress.task_id()).await?;
+    drop(target.begin(progress.task_id())?);
     if source::read_tex(paper_dir).is_some() {
-        return Ok(true);
+        return Ok(SourceAsset::ExistingTex);
     }
     if let Some(state) =
         source::state(paper_dir).filter(|s| source::matches_request(arxiv_id, &s.arxiv_id))
     {
         if state.status == SourceStatus::Unavailable {
-            return Ok(false);
+            return Ok(SourceAsset::Unavailable);
         }
         if !retry
             && state.status == SourceStatus::RetryableError
@@ -877,6 +976,7 @@ async fn prepare_arxiv_source_with_progress(
                 request = match resolve_eprint_request(&request, Some(&versioned)) {
                     Ok(request) => request,
                     Err(message) => {
+                        let _commit = target.begin(progress.task_id())?;
                         source::record_state(
                             paper_dir,
                             arxiv_id,
@@ -892,21 +992,21 @@ async fn prepare_arxiv_source_with_progress(
         // No readable stamp: an unversioned id stays bare and downloads latest.
     }
     let source = paper_dir.join("source");
-    fs::create_dir_all(&source)?;
-    match download_arxiv_source(&source, paper_dir, &request, progress, interactive).await {
-        Ok(()) => {
-            let ready = source::read_tex(paper_dir).is_some();
+    let result = download_arxiv_source(&source, target, &request, progress, interactive).await;
+    let _commit = target.begin(progress.task_id())?;
+    match result {
+        Ok(asset) => {
             source::record_state(
                 paper_dir,
                 &request,
-                if ready {
+                if asset.has_tex() {
                     SourceStatus::Ready
                 } else {
                     SourceStatus::Unavailable
                 },
                 None,
             )?;
-            Ok(ready)
+            Ok(asset)
         }
         Err(error) => {
             super::check_task_not_cancelled(progress.task_id())?;
@@ -1010,9 +1110,9 @@ async fn pmc_oa_pdf_url(doi: Option<&str>, candidates: &[String]) -> Option<Stri
     None
 }
 
-/// Try each PDF URL in order; write on first success. Returns true when a PDF was saved.
+/// Stop on the first available PDF, including one published concurrently.
 async fn try_download_candidates_with_cookies(
-    paper_dir: &Path,
+    target: &PaperTarget,
     id: &str,
     urls: &[String],
     out: &mut PdfAssetResult,
@@ -1023,9 +1123,14 @@ async fn try_download_candidates_with_cookies(
     for url in urls {
         let cookies = cookies.filter(|_| interactive || openreview::is_openreview_url(url));
         // PDF lives next to NOTES.md, not under source/
-        match download_pdf_with_cookies(paper_dir, id, url, cookies, progress, interactive).await {
-            Ok(()) => {
-                out.messages.push(format!("pdf ok ({url})"));
+        match download_pdf_with_cookies(target, id, url, cookies, progress, interactive).await {
+            Ok(published) => {
+                out.published = published;
+                out.messages.push(if published {
+                    format!("pdf ok ({url})")
+                } else {
+                    "pdf already present".into()
+                });
                 return true;
             }
             Err(e) => {
@@ -1115,14 +1220,43 @@ fn looks_like_arxiv_id(s: &str) -> bool {
         && (parts[1].len() >= 4 && parts[1].len() <= 5)
 }
 
+/// Share the guarded, no-overwrite publication rule with browser uploads.
+/// A retried upload of an already available PDF is a successful no-op.
+pub fn publish_attachment_pdf(
+    paper_dir: &Path,
+    id: &str,
+    bytes: &[u8],
+    expected: Option<&str>,
+) -> Result<bool, AppError> {
+    crate::features::paper::with_paper_target(paper_dir, expected, |_| {
+        publish_pdf(paper_dir, id, bytes)
+    })
+}
+
+/// Called under the paper commit guard. A local import can complete while
+/// the request is in flight; a writer outside this process can still race
+/// the final rename. In both cases leave the first file intact.
+fn publish_pdf(paper_dir: &Path, id: &str, bytes: &[u8]) -> Result<bool, AppError> {
+    if probe_paper_caps(paper_dir).has_pdf() {
+        return Ok(false);
+    }
+    let mut staged = tempfile::NamedTempFile::new_in(paper_dir)?;
+    staged.write_all(bytes)?;
+    match staged.persist_noclobber(paper_dir.join(safe_filename(id, "pdf"))) {
+        Ok(_) => Ok(true),
+        Err(e) if e.error.kind() == std::io::ErrorKind::AlreadyExists => Ok(false),
+        Err(e) => Err(e.error.into()),
+    }
+}
+
 async fn download_pdf_with_cookies(
-    source_dir: &Path,
+    target: &PaperTarget,
     id: &str,
     url: &str,
     cookies: Option<&str>,
     progress: StreamProgress<'_, '_>,
     interactive: bool,
-) -> Result<(), AppError> {
+) -> Result<bool, AppError> {
     let bytes = http_get_bytes_with_progress(
         url,
         Duration::from_secs(180),
@@ -1131,11 +1265,11 @@ async fn download_pdf_with_cookies(
         interactive,
     )
     .await?;
+    let _commit = target.begin(progress.task_id())?;
+    let source_dir = target.dir();
     // Reject HTML error pages disguised as PDF
     if bytes.len() >= 4 && &bytes[..4] == b"%PDF" {
-        let name = safe_filename(id, "pdf");
-        fs::write(source_dir.join(name), &bytes)?;
-        return Ok(());
+        return publish_pdf(source_dir, id, &bytes);
     }
     if url.starts_with("https://proceedings.iclr.cc/") {
         return Err(AppError::message("ICLR proceedings did not return a PDF"));
@@ -1147,9 +1281,7 @@ async fn download_pdf_with_cookies(
         if head.contains("<!doctype") || head.contains("<html") {
             return Err(AppError::message("download returned HTML, not PDF"));
         }
-        let name = safe_filename(id, "pdf");
-        fs::write(source_dir.join(name), &bytes)?;
-        return Ok(());
+        return publish_pdf(source_dir, id, &bytes);
     }
     Err(AppError::message("download did not look like a PDF"))
 }
@@ -1158,11 +1290,11 @@ async fn download_pdf_with_cookies(
 /// PDF-only e-prints are written to the **paper folder root** (same as normal PDF download).
 async fn download_arxiv_source(
     source_dir: &Path,
-    paper_dir: &Path,
+    target: &PaperTarget,
     arxiv_id: &str,
     progress: StreamProgress<'_, '_>,
     interactive: bool,
-) -> Result<(), AppError> {
+) -> Result<SourceAsset, AppError> {
     let bare = strip_arxiv_version(arxiv_id);
     // Prefer e-print; /src/ is an alias
     let url = format!("https://arxiv.org/e-print/{arxiv_id}");
@@ -1199,7 +1331,8 @@ async fn download_arxiv_source(
             }
         }
     };
-    unpack_arxiv_eprint(source_dir, paper_dir, &bare, &bytes)
+    let _commit = target.begin(progress.task_id())?;
+    unpack_arxiv_eprint(source_dir, target.dir(), &bare, &bytes)
 }
 
 fn unpack_arxiv_eprint(
@@ -1207,7 +1340,7 @@ fn unpack_arxiv_eprint(
     paper_dir: &Path,
     bare_id: &str,
     bytes: &[u8],
-) -> Result<(), AppError> {
+) -> Result<SourceAsset, AppError> {
     if bytes.is_empty() {
         return Err(AppError::message("empty e-print response"));
     }
@@ -1226,20 +1359,14 @@ fn unpack_arxiv_eprint(
         return Err(AppError::message("arXiv source exceeds unpack limit"));
     }
     if payload.starts_with(b"%PDF") {
-        let dest = paper_dir.join(safe_filename(bare_id, "pdf"));
-        match fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(dest)
-        {
-            Ok(mut file) => file.write_all(&payload)?,
-            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
-            Err(error) => return Err(error.into()),
-        }
-        return Ok(());
+        return Ok(if publish_pdf(paper_dir, bare_id, &payload)? {
+            SourceAsset::NewPdf
+        } else {
+            SourceAsset::Unavailable
+        });
     }
     if payload.starts_with(b"%!PS") {
-        return Ok(());
+        return Ok(SourceAsset::Unavailable);
     }
 
     // Validate the whole archive before publishing any source file. The staging
@@ -1263,7 +1390,7 @@ fn unpack_arxiv_eprint(
         // A successfully decoded archive with no TeX is a known unsupported
         // submission, unlike a broken/incomplete TeX project.
         if !source::contains_tex_files(staging.path()) {
-            return Ok(());
+            return Ok(SourceAsset::Unavailable);
         }
         return Err(AppError::message(
             "arXiv source has no readable main TeX document or has missing inputs",
@@ -1279,7 +1406,13 @@ fn unpack_arxiv_eprint(
         }
         return Err(error);
     }
-    Ok(())
+    Ok(if source::read_tex(paper_dir).is_none() {
+        SourceAsset::Unavailable
+    } else if created.is_empty() {
+        SourceAsset::ExistingTex
+    } else {
+        SourceAsset::NewTex
+    })
 }
 
 fn publish_source(from: &Path, to: &Path, created: &mut Vec<PathBuf>) -> Result<(), AppError> {
@@ -1722,10 +1855,12 @@ pub async fn download_paper_assets_with_progress(
     // a tokio worker.
     let vault_arg = args.vault_path.clone();
     let path_arg = args.path.clone();
-    let (vault, paper_dir, path_rel, id, arxiv_id, pdf_url, doi, rebuilt_row) =
+    let (vault, target, path_rel, id, arxiv_id, pdf_url, doi, rebuilt_row) =
         tokio::task::spawn_blocking(move || {
             let vault = crate::fs::resolve_vault(&vault_arg)?;
             let (paper_dir, path_rel) = crate::fs::resolve_paper_dir(&vault, &path_arg)?;
+            let target = PaperTarget::capture(&paper_dir)?;
+            let _commit = target.begin(None)?;
 
             let resolved = if let Ok(Some(row)) = papers::get_by_path(&vault, &path_rel) {
                 let request = source::arxiv_request(&row);
@@ -1756,9 +1891,10 @@ pub async fn download_paper_assets_with_progress(
                 (name, arxiv, pdf, None, None)
             };
             let (id, arxiv_id, pdf_url, doi, rebuilt_row) = resolved;
+            drop(_commit);
             Ok::<_, AppError>((
                 vault,
-                paper_dir,
+                target,
                 path_rel,
                 id,
                 arxiv_id,
@@ -1774,8 +1910,8 @@ pub async fn download_paper_assets_with_progress(
         crate::features::lifecycle::emit_paper_imported(app, &vault, &row_id, &path_rel);
     }
 
-    let mut result = ensure_paper_assets_with_progress(
-        &paper_dir,
+    let mut result = download_to_target(
+        target,
         &vault,
         &path_rel,
         &id,
@@ -1791,8 +1927,6 @@ pub async fn download_paper_assets_with_progress(
     )
     .await?;
     super::check_task_not_cancelled(args.task_id.as_deref())?;
-
-    source::reconcile_body(&vault, &path_rel)?;
 
     result.preparation = super::preparation::plan_after_assets(
         &path_rel,
@@ -1828,6 +1962,7 @@ pub async fn fetch_selected_assets(
     retry: bool,
 ) -> Result<AssetDownloadResult, AppError> {
     let (dir, rel) = crate::fs::resolve_paper_dir(vault, &paper.path)?;
+    let target = PaperTarget::capture(&dir)?;
     if !dir.canonicalize()?.starts_with(vault.canonicalize()?) || dir.join("source").is_symlink() {
         return Err(AppError::domain(
             "scope_denied",
@@ -1877,7 +2012,7 @@ pub async fn fetch_selected_assets(
     let mut result = tokio::time::timeout(
         PAPER_ASSET_TIMEOUT,
         ensure_paper_assets_impl(
-            stage.path(),
+            PaperTarget::capture(stage.path())?,
             stage.path(),
             "",
             &paper.id,
@@ -1911,13 +2046,13 @@ pub async fn fetch_selected_assets(
         .create(true)
         .truncate(false)
         .open(lock_path)?;
-    fs2::FileExt::try_lock_exclusive(&lock).map_err(|e| {
-        if e.kind() == std::io::ErrorKind::WouldBlock {
+    lock.try_lock().map_err(|e| match e {
+        std::fs::TryLockError::WouldBlock => {
             AppError::domain("busy", "another process is updating downloaded assets")
-        } else {
-            e.into()
         }
+        std::fs::TryLockError::Error(e) => e.into(),
     })?;
+    let _commit = target.begin(None)?;
     managed::publish(stage.path(), &dir, need_pdf, need_tex)?;
     if need_tex {
         if let Some(state) = source::state(stage.path()) {
@@ -2324,7 +2459,10 @@ mod tests {
         fs::write(&existing_pdf, b"%PDF existing").unwrap();
 
         let eprint_pdf = b"%PDF e-print";
-        unpack_arxiv_eprint(&source, &paper, "1412.6980", eprint_pdf).unwrap();
+        assert!(matches!(
+            unpack_arxiv_eprint(&source, &paper, "1412.6980", eprint_pdf).unwrap(),
+            SourceAsset::Unavailable
+        ));
 
         // Existing PDF must remain; e-print PDF should have been discarded.
         assert_eq!(fs::read(&existing_pdf).unwrap(), b"%PDF existing");
@@ -2343,7 +2481,10 @@ mod tests {
         fs::create_dir_all(&source).unwrap();
 
         let eprint_pdf = b"%PDF e-print";
-        unpack_arxiv_eprint(&source, &paper, "1412.6980", eprint_pdf).unwrap();
+        assert!(matches!(
+            unpack_arxiv_eprint(&source, &paper, "1412.6980", eprint_pdf).unwrap(),
+            SourceAsset::NewPdf
+        ));
 
         let written = paper.join("1412.6980.pdf");
         assert!(written.exists());

@@ -11,7 +11,10 @@ const mocks = vi.hoisted(() => {
 		commandSpy: (name: string): CommandSpy => {
 			let spy = commandSpies.get(name);
 			if (!spy) {
-				spy = vi.fn(async () => ({ ok: true, data: null }));
+				spy = vi.fn(async () => ({
+					ok: true,
+					data: name === "vaultHold" ? 7 : null,
+				}));
 				commandSpies.set(name, spy);
 			}
 			return spy;
@@ -186,7 +189,10 @@ describe("vault:opened scope", () => {
 		});
 		expect(mocks.closeZenWorkspace).toHaveBeenCalledTimes(1);
 		expect(mocks.dismissPaperBackfill).toHaveBeenCalledWith("/vault-a");
-		expect(mocks.commandSpy("vaultRelease")).toHaveBeenCalledWith("/vault-a");
+		expect(mocks.commandSpy("vaultRelease")).toHaveBeenCalledWith(
+			"/vault-a",
+			7,
+		);
 		expect(mocks.callApi).toHaveBeenCalledWith(expect.any(Function), {
 			fallback: "vault release failed",
 		});
@@ -208,7 +214,10 @@ describe("vault:opened scope", () => {
 		});
 		// The rebase already replaced the old conversations.
 		expect(mocks.closeZenWorkspace).not.toHaveBeenCalled();
-		expect(mocks.commandSpy("vaultRelease")).toHaveBeenCalledWith("/vault-a");
+		expect(mocks.commandSpy("vaultRelease")).toHaveBeenCalledWith(
+			"/vault-a",
+			7,
+		);
 	});
 
 	it("skips the Host hold and release for remote vaults, which have no local catalog", async () => {
