@@ -1,3 +1,25 @@
+export function cachePrefix(scope: string) {
+	return scope ? `${JSON.stringify(scope)}:` : "";
+}
+
+export async function deleteScopedFiles(scope: string) {
+	if (!scope) return;
+	const db = await openDatabase();
+	if (!db) return;
+	try {
+		const tx = db.transaction(STORE_NAME, "readwrite");
+		for (const type of ["bridge-file:", "remote-pdf:"]) {
+			const prefix = type + cachePrefix(scope);
+			tx.objectStore(STORE_NAME).delete(
+				IDBKeyRange.bound(prefix, `${prefix}\uffff`),
+			);
+		}
+		await transactionDone(tx);
+	} finally {
+		db.close();
+	}
+}
+
 const DB_NAME = "agentero-bridge-files";
 const STORE_NAME = "files";
 const MAX_CACHE_BYTES = 512 * 1024 * 1024;
