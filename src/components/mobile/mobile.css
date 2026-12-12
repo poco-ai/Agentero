@@ -1,0 +1,149 @@
+/* Drawers are portaled outside the mobile shell. Keep safe areas and
+   interaction styles local to these two surfaces. */
+.mobile-viewport {
+	--mobile-safe-top: env(safe-area-inset-top, 0px);
+	--mobile-safe-bottom: env(safe-area-inset-bottom, 0px);
+	--mobile-safe-left: env(safe-area-inset-left, 0px);
+	--mobile-safe-right: env(safe-area-inset-right, 0px);
+	position: fixed;
+	inset: 0;
+	z-index: 51;
+	display: flex;
+	justify-content: center;
+}
+
+body:has(.mobile-shell[data-native-safe-area]) .mobile-viewport {
+	--mobile-safe-top: 0px;
+	--mobile-safe-bottom: 0px;
+	--mobile-safe-left: 0px;
+	--mobile-safe-right: 0px;
+}
+
+:is(.mobile-shell, .mobile-panel) {
+	font-optical-sizing: auto;
+	-webkit-tap-highlight-color: transparent;
+}
+
+:is(.mobile-shell, .mobile-panel) :is(input, textarea, select) {
+	font-size: max(1rem, 16px);
+}
+
+:is(.mobile-shell, .mobile-panel) button:enabled:active {
+	opacity: 0.68;
+}
+
+.mobile-panel [data-slot="button"] {
+	min-height: 2.75rem;
+}
+
+.mobile-panel [data-size^="icon"] {
+	min-width: 2.75rem;
+}
+
+.mobile-scrim {
+	position: fixed;
+	inset: 0;
+	z-index: 50;
+	background: rgb(4 10 22 / 34%);
+	opacity: calc(1 - var(--drawer-swipe-progress, 0));
+	transition: opacity 180ms ease-out;
+}
+
+.mobile-panel {
+	display: flex;
+	flex-direction: column;
+	min-width: 0;
+	overflow: hidden;
+	padding-bottom: var(--mobile-safe-bottom);
+	color: var(--popover-foreground);
+	background: color-mix(in srgb, var(--popover) 94%, transparent);
+	backdrop-filter: blur(32px) saturate(145%);
+	box-shadow: var(--shadow-dialog);
+	outline: none;
+	transform: translate3d(
+		var(--drawer-swipe-movement-x, 0px),
+		var(--drawer-swipe-movement-y, 0px),
+		0
+	);
+	transition: transform calc(310ms * var(--drawer-swipe-strength, 1))
+		cubic-bezier(0.2, 0.83, 0.26, 1);
+}
+
+.mobile-sheet {
+	--exit: translateY(100%);
+	width: min(100%, 32rem);
+	max-height: calc(94dvh - var(--mobile-safe-top));
+	border-radius: 1.5rem 1.5rem 0 0;
+}
+
+.mobile-sheet-full {
+	height: calc(100dvh - var(--mobile-safe-top));
+	max-height: 100%;
+}
+
+@media (min-width: 40rem) {
+	.mobile-sheet {
+		max-height: calc(100dvh - var(--mobile-safe-top) - 2.5rem);
+		border-radius: 1.5rem;
+	}
+	.mobile-sheet-full {
+		width: min(100%, 42rem);
+	}
+}
+
+.mobile-side {
+	--exit: translateX(-100%);
+	align-self: stretch;
+	margin-right: auto;
+	width: min(24rem, 92vw);
+	padding-top: var(--mobile-safe-top);
+	padding-left: var(--mobile-safe-left);
+	border-radius: 0 1.5rem 1.5rem 0;
+}
+
+.mobile-scrim:is([data-starting-style], [data-ending-style]) {
+	opacity: 0;
+}
+.mobile-panel:is([data-starting-style], [data-ending-style]) {
+	transform: var(--exit);
+}
+:is(.mobile-panel, .mobile-scrim)[data-swiping] {
+	transition: none;
+}
+
+/* Keep transient messages below navigation, including the iOS status area. */
+body:has(.mobile-shell) [data-sonner-toaster][data-y-position="top"] {
+	top: calc(env(safe-area-inset-top, 0px) + 4.5rem);
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.mobile-panel,
+	.mobile-panel:is([data-starting-style], [data-ending-style]) {
+		transform: none;
+		transition: opacity 130ms;
+	}
+	.mobile-panel:is([data-starting-style], [data-ending-style]) {
+		opacity: 0;
+	}
+	:is(.mobile-shell, .mobile-panel) button:active {
+		scale: none;
+		translate: none;
+	}
+}
+
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+	.mobile-panel {
+		background: var(--popover);
+		backdrop-filter: none;
+	}
+}
+
+@media (prefers-contrast: more) {
+	.mobile-panel {
+		outline: 1px solid var(--foreground);
+	}
+	:is(.mobile-shell, .mobile-panel) {
+		--muted-foreground: var(--foreground);
+		--border: var(--foreground);
+	}
+}

@@ -23,7 +23,10 @@
 			"pairing": "Requesting pairing…",
 			"authenticating": "Signing in to your computer…",
 			"connected": "Connected"
-		}
+		},
+		"instructions": "On your computer, open Settings → Mobile Access and turn on access to show the pairing code.",
+		"invalid": "Paste the entire pairing link from Mobile Access on your computer.",
+		"failed": "Couldn’t pair. Check your connection and obtain a new link from the computer."
 	},
 	"library": {
 		"search": "Search papers",
@@ -85,7 +88,17 @@
 		"connected": "Connected",
 		"offline": "Offline",
 		"addDevice": "Add device",
-		"disconnect": "Disconnect"
+		"disconnect": "Disconnect",
+		"device": "Computer and access",
+		"resume": "Resume connection",
+		"paused": "Disconnected",
+		"read": "Read only",
+		"write": "Read and write",
+		"agent": "Agent enabled",
+		"noAgent": "Agent unavailable",
+		"pausing": "Disconnected · Resume connection",
+		"reconnecting": "Reconnecting…",
+		"cleanupFailed": "Couldn’t clear all downloads on this device."
 	},
 	"errors": {
 		"connect": "Could not connect",
@@ -285,6 +298,10 @@
 			"latexCompile": "Compile LaTeX",
 			"jevSmartHighlights": "Smart highlights",
 			"citationCheck": "Check citations"
-		}
+		},
+		"attention": "Needs attention",
+		"active": "In progress",
+		"finished": "Finished",
+		"checkDesktop": "Open tasks on your computer for details and retry options."
 	}
 }

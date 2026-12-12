@@ -23,7 +23,10 @@
 			"pairing": "正在请求配对…",
 			"authenticating": "正在登录电脑…",
 			"connected": "已连接"
-		}
+		},
+		"instructions": "在电脑的「设置 → 移动端访问」中开启访问，显示配对二维码。",
+		"invalid": "请粘贴电脑「移动端访问」中复制的完整配对链接。",
+		"failed": "配对未成功。请检查网络，并从电脑获取新的配对链接。"
 	},
 	"library": {
 		"search": "搜索论文",
@@ -85,7 +88,17 @@
 		"connected": "已连接",
 		"offline": "离线",
 		"addDevice": "添加设备",
-		"disconnect": "断开连接"
+		"disconnect": "断开连接",
+		"device": "电脑与权限",
+		"resume": "恢复连接",
+		"paused": "已断开",
+		"read": "只读",
+		"write": "可读写",
+		"agent": "可使用 Agent",
+		"noAgent": "未授权 Agent",
+		"pausing": "已断开 · 恢复连接",
+		"reconnecting": "正在重连…",
+		"cleanupFailed": "未能清除本机的全部下载。"
 	},
 	"errors": {
 		"connect": "无法连接",
@@ -285,6 +298,10 @@
 			"latexCompile": "LaTeX编译",
 			"jevSmartHighlights": "智能高亮",
 			"citationCheck": "引用检查"
-		}
+		},
+		"attention": "需要处理",
+		"active": "进行中",
+		"finished": "已结束",
+		"checkDesktop": "请在电脑的任务列表中查看失败原因和重试选项。"
 	}
 }

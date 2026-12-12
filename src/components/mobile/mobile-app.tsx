@@ -31,7 +31,7 @@ import { MobileSidebar } from "@/components/mobile/mobile-sidebar";
 import type { MobileReaderMode } from "@/components/mobile/types";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { bridgeResume } from "@/lib/bridge/client";
+import { notifyError } from "@/lib/core/notify";
 import { isTauri } from "@/lib/core/tauri";
 import type { PaperMetadata } from "@/lib/paper/types";
 import { clearMobileAgentStorage } from "./agent-storage";
@@ -53,29 +53,38 @@ export default function MobileApp() {
 function MobileConnection() {
 	const bridge = useBridgeStatus();
 	const [share, setShare] = useState<string | null>(null);
-	const [offer, setOffer] = useState<string | null>(null);
-	usePairOfferLinks(setOffer, setShare);
-	const clearOffer = useCallback(() => setOffer(null), []);
+	const { t } = useTranslation("mobile");
+	usePairOfferLinks(bridge.requestPairing, setShare);
 	const clearShare = useCallback(() => setShare(null), []);
 	const { status } = bridge;
 	const scope = JSON.stringify([
 		status.serverId,
 		status.vaultId ?? status.vaultName,
 	]);
+	const clearDevice = useCallback(() => {
+		clearMobileAgentStorage(scope);
+		void clearOfflineLibrary(scope).catch(() =>
+			notifyError(t("settings.cleanupFailed")),
+		);
+	}, [scope, t]);
 	useEffect(() => {
-		if (status.lastError === "device_revoked") {
-			clearMobileAgentStorage(scope);
-			void clearOfflineLibrary(scope).catch(() => undefined);
-		}
-	}, [scope, status.lastError]);
+		if (status.lastError === "device_revoked") clearDevice();
+	}, [clearDevice, status.lastError]);
+	if (bridge.initializing)
+		return (
+			<div className="grid h-full place-items-center" role="status">
+				<MobileBrand />
+			</div>
+		);
+	if (!status.paired || bridge.pairing)
+		return <MobilePairing bridge={bridge} />;
 	return (
 		<MobileAppContent
 			key={scope}
 			scope={scope}
 			bridge={bridge}
 			share={share}
-			offer={offer}
-			clearOffer={clearOffer}
+			onForget={clearDevice}
 			clearShare={clearShare}
 		/>
 	);
@@ -85,13 +94,11 @@ function MobileAppContent({
 	bridge,
 	scope,
 	share,
-	offer,
-	clearOffer,
+	onForget,
 	clearShare,
 }: {
 	share: string | null;
-	offer: string | null;
-	clearOffer: () => void;
+	onForget: () => void;
 	clearShare: () => void;
 	bridge: ReturnType<typeof useBridgeStatus>;
 	scope: string;
@@ -108,8 +115,6 @@ function MobileAppContent({
 	const [libraryQuery, setLibraryQuery] = useState("");
 	const [libraryFilters, setLibraryFilters] = useState(emptyLibraryFilters);
 	const [sidebarOpen, setSidebarOpen] = useState(false);
-	const [pairingRequested, setPairingRequested] = useState(false);
-	const [pendingOffer, setPendingOffer] = useState<string | null>(null);
 	const [selectedPaper, setSelectedPaper] = useState<PaperMetadata | null>(
 		null,
 	);
@@ -117,7 +122,9 @@ function MobileAppContent({
 	const [agentSessionId, setAgentSessionId] = useState<string | null>(null);
 	const [historyOpen, setHistoryOpen] = useState(false);
 
-	const { status, setStatus, pairPending } = bridge;
+	const { status, paused, resuming } = bridge;
+	const resume = () =>
+		void bridge.resume().catch(() => notifyError(t("errors.connect")));
 	const paired = status.paired;
 	const connected = status.connected;
 	const {
@@ -143,28 +150,10 @@ function MobileAppContent({
 		agentVisible: tab === "agent" && status.canAgent !== false,
 	});
 
-	const acceptPairOffer = useCallback((offerUrl: string) => {
-		setPendingOffer(offerUrl);
-		setPairingRequested(true);
-	}, []);
-	useEffect(() => {
-		if (offer) {
-			acceptPairOffer(offer);
-			clearOffer();
-		}
-	}, [offer, acceptPairOffer, clearOffer]);
-
 	const clearLibraryFilters = useCallback(() => {
 		setLibraryQuery("");
 		setLibraryFilters(emptyLibraryFilters);
 	}, []);
-
-	useEffect(() => {
-		if (paired) return;
-		clearLibraryFilters();
-		setSelectedPaper(null);
-		setAgentSessionId(null);
-	}, [paired, clearLibraryFilters]);
 
 	const closeReader = useCallback(() => {
 		setSelectedPaper(null);
@@ -199,21 +188,6 @@ function MobileAppContent({
 			}
 		},
 	);
-
-	if (!paired || pairingRequested) {
-		return (
-			<MobilePairing
-				status={status}
-				pending={pairPending}
-				initialOffer={pendingOffer}
-				onStatus={setStatus}
-				onDone={() => {
-					setPendingOffer(null);
-					setPairingRequested(false);
-				}}
-			/>
-		);
-	}
 
 	const inReader = tab === "library" && selectedPaper !== null;
 
@@ -300,15 +274,22 @@ function MobileAppContent({
 				{!connected && (
 					<button
 						type="button"
-						className="flex min-h-10 items-center justify-center gap-2 bg-muted px-3 text-xs"
-						onClick={() =>
-							void bridgeResume()
-								.then(setStatus)
-								.catch(() => undefined)
-						}
+						className="flex min-h-11 items-center justify-center gap-2 bg-muted px-3 text-sm"
+						disabled={resuming}
+						onClick={resume}
 					>
-						<RotateCw className="size-4" />
-						{t("mobileShell.reconnect")}
+						<RotateCw
+							className={
+								resuming ? "size-4 motion-safe:animate-spin" : "size-4"
+							}
+						/>
+						{t(
+							resuming
+								? "settings.reconnecting"
+								: paused
+									? "settings.pausing"
+									: "mobileShell.reconnect",
+						)}
 					</button>
 				)}
 				<div className="min-h-0 flex-1 overflow-hidden">
@@ -440,13 +421,11 @@ function MobileAppContent({
 			</main>
 			<MobileSidebar
 				open={sidebarOpen}
-				status={status}
-				onClose={() => setSidebarOpen(false)}
-				onStatus={setStatus}
-				onPairAnother={() => {
-					setPendingOffer(null);
-					setPairingRequested(true);
-				}}
+				onOpenChange={setSidebarOpen}
+				bridge={bridge}
+				onForget={onForget}
+				onResume={resume}
+				swipe={!inReader}
 			/>
 		</div>
 	);
