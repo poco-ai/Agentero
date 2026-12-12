@@ -1,0 +1,35 @@
+src/components/mobile/mobile-reader-controls.tsx
+  s_a493dde6cb1b6b::t_42d2ded07d7dc8 1-321
+src/components/mobile/mobile-reader-notes.tsx
+  s_a493dde6cb1b6b::t_c386287efd8e76 1-294
+src/components/mobile/mobile-reader-page.tsx
+  s_a493dde6cb1b6b::t_6588f089a6f8d1 1,6,13,21,25-26,35,46-48,51-55,57-60,62-90,93-104,107-114,116-117,126-127,138,140-145,147-150,157-160,169-171,189-198,204,212-217,220-225,239,248-254,267-291,293-300,302-316,326-345
+src/components/viewer/pdf/pdf-viewer.tsx
+  s_a64e7934f1c432::t_c090f440274ea7 581-582,844,2988,3154-3158,3171-3197
+src/components/viewer/pdf/types.ts
+  s_a493dde6cb1b6b::t_6ae2cea9b6fbc9 63-83,85-88
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "53940a9633617c3248bab3e738809c3b2c424798",
+  "prompts": {},
+  "sessions": {
+    "s_a493dde6cb1b6b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26a74-ece6-7e71-875d-28d86802391d",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Qiyuan Chen <chenqiyuan1012@gmail.com>"
+    },
+    "s_a64e7934f1c432": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26a7c-148d-71d1-9ec3-c49d05ad2c78",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Qiyuan Chen <chenqiyuan1012@gmail.com>"
+    }
+  }
+}

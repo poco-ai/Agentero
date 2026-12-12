@@ -1,0 +1,19 @@
+src/components/mobile/mobile-agent-page.tsx
+  s_a493dde6cb1b6b::t_214968439926c6 381
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "b6a462be34a6677e3a363bf2a8029e85863016f4",
+  "prompts": {},
+  "sessions": {
+    "s_a493dde6cb1b6b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26a74-ece6-7e71-875d-28d86802391d",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Qiyuan Chen <chenqiyuan1012@gmail.com>"
+    }
+  }
+}

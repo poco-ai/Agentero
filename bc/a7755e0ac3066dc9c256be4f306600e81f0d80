@@ -1,0 +1,41 @@
+crates/agentero-core/src/features/paper/catalog/papers.rs
+  s_a493dde6cb1b6b::t_5875401fe5858f 1529-1537,1539
+src-tauri/src/integration/bridge/client.rs
+  s_a493dde6cb1b6b::t_759d12e653b1cd 30-32,45-47,93,124-126,181,185,187,193-194,196,235-237,240-241,250-253,259-261,263-266,292-296,320-327,335-353,361-364,398,413-432,456-477,482,484-486,489
+src-tauri/src/integration/bridge/client_commands.rs
+  s_a493dde6cb1b6b::t_ed6396e4ce4396 39-50
+src-tauri/src/integration/bridge/commands.rs
+  s_a493dde6cb1b6b::t_aad9f7a07ecc71 76-77,79
+src-tauri/src/integration/bridge/identity.rs
+  s_a493dde6cb1b6b::t_11245e67daa6e5 81-88,93-94,126-127,224,246-248,262-264,278-280,417-424,429,459,502,576
+src-tauri/src/integration/bridge/messages.rs
+  s_a493dde6cb1b6b::t_8bdaa294127134 68-73
+src-tauri/src/integration/bridge/mobile.rs
+  s_a493dde6cb1b6b::t_c5b40160ec77c8 1-157
+src-tauri/src/integration/bridge/mobile_runs.rs
+  s_a493dde6cb1b6b::t_23445d45f05bf0 1-304
+src-tauri/src/integration/bridge/mod.rs
+  s_a493dde6cb1b6b::t_4c1ceb43b64c2f 14-15
+src/i18n/locales/en/settings.json
+  s_a493dde6cb1b6b::t_97d5089833bc3c 87-89
+src/i18n/locales/zh-CN/settings.json
+  s_a493dde6cb1b6b::t_65840c848a717c 87-89
+src/lib/core/bindings.ts
+  s_a493dde6cb1b6b::t_d9456a80436bc9 637,2828-2833,2836
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "bca7755e0ac3066dc9c256be4f306600e81f0d80",
+  "prompts": {},
+  "sessions": {
+    "s_a493dde6cb1b6b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26a74-ece6-7e71-875d-28d86802391d",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Qiyuan Chen <chenqiyuan1012@gmail.com>"
+    }
+  }
+}

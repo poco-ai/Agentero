@@ -1,0 +1,19 @@
+src-tauri/gen/apple/Sources/agentero/main.mm
+  s_a493dde6cb1b6b::t_a58514603b63e2 2-32,35-39
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "f81f25c267caea6171151d924713f4a0d646c2d2",
+  "prompts": {},
+  "sessions": {
+    "s_a493dde6cb1b6b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26a74-ece6-7e71-875d-28d86802391d",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Qiyuan Chen <chenqiyuan1012@gmail.com>"
+    }
+  }
+}

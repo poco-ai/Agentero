@@ -1,0 +1,43 @@
+src/components/mobile/hooks/use-mobile-papers.ts
+  s_a493dde6cb1b6b::t_e7c6478fe9c2bd 1,4-9,11-12,18,23,25-35,37-66,68-91,94-95,97,100-102,104-108,110,112-146,148
+src/components/mobile/library-filters.ts
+  s_a493dde6cb1b6b::t_8b11c164d2b208 2,36,57-60,64
+src/components/mobile/mobile-library-page.tsx
+  s_a64e7934f1c432::t_0ed546bd8317df 1-10,20-21,24-28,31-34,44-47,59-64,66-99,101-109,111,117-158,210-212,215-216,218-219,221-251,274-313,315-337,339-352,354-362,368-380
+src/components/mobile/mobile-paper-details.tsx
+  s_a64e7934f1c432::t_a37c0d5c521d4e 1-392
+src/components/mobile/mobile-paper-pdf.ts
+  s_a493dde6cb1b6b::t_5147989ec9d875 2,12,20-22,30-32,39-41,58-63,66-73,75,78,83,89-93,95,105,122,130,133,140-141
+src/components/mobile/mobile-vault-results.tsx
+  s_a493dde6cb1b6b::t_8760e07646169c 1-139
+src/components/mobile/offline-library.ts
+  s_a493dde6cb1b6b::t_37bf7ef48daac9 1-168
+src/lib/bridge/file-cache.ts
+  s_a64e7934f1c432::t_95ecc35bafbfdd 1-22
+src/lib/bridge/pdf.ts
+  s_a493dde6cb1b6b::t_5b43103041fd46 4,36,43-44,47,51-52
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "f42bf6c2e251505b9a660a3ab574245aa6d5417f",
+  "prompts": {},
+  "sessions": {
+    "s_a493dde6cb1b6b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26a74-ece6-7e71-875d-28d86802391d",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Qiyuan Chen <chenqiyuan1012@gmail.com>"
+    },
+    "s_a64e7934f1c432": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26a7c-148d-71d1-9ec3-c49d05ad2c78",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Qiyuan Chen <chenqiyuan1012@gmail.com>"
+    }
+  }
+}

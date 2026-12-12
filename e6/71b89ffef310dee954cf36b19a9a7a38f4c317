@@ -1,0 +1,39 @@
+src/components/mobile/mobile-app.tsx
+  s_a493dde6cb1b6b::t_24627fc3256e42 1-7,34,37-39,48,53-105,120,123-127,130-131,142-143,150-155,176,180,185,226-232,249,283,286,295-313,315-354,356-369,371-438
+src/components/mobile/mobile-inbox.tsx
+  s_a493dde6cb1b6b::t_3bb39fb8c52826 1-294
+src/components/mobile/mobile-pairing.tsx
+  s_a493dde6cb1b6b::t_6635918ddd71b3 19-20,59,88,106,154,172,182-210,222-224
+src/components/mobile/mobile-sidebar.tsx
+  s_a493dde6cb1b6b::t_c35e97eecf23cc 13,19-21,38,42-45,53-72,189,195,206-223,228
+src/components/mobile/mobile-workspace.tsx
+  s_a64e7934f1c432::t_04ed8d114bb0b5 1-200
+src/i18n/locales/en/mobile.json
+  s_a493dde6cb1b6b::t_d04d45213f63c9 93-288
+src/i18n/locales/zh-CN/mobile.json
+  s_a493dde6cb1b6b::t_cfedfd3d28b1bd 93-288
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "e671b89ffef310dee954cf36b19a9a7a38f4c317",
+  "prompts": {},
+  "sessions": {
+    "s_a493dde6cb1b6b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26a74-ece6-7e71-875d-28d86802391d",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Qiyuan Chen <chenqiyuan1012@gmail.com>"
+    },
+    "s_a64e7934f1c432": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26a7c-148d-71d1-9ec3-c49d05ad2c78",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Qiyuan Chen <chenqiyuan1012@gmail.com>"
+    }
+  }
+}
