@@ -125,6 +125,10 @@ import {
 } from "@/components/viewer/pdf/layout-source-peek";
 import { buildMarksIndex } from "@/components/viewer/pdf/marks-index";
 import { PdfTranslationViewerInner } from "@/components/viewer/pdf/pdf-translation-viewer-inner";
+import {
+	BilingualReader,
+	type ReaderHandle,
+} from "@/components/viewer/pdf/reader/bilingual-reader";
 import { renderPdfRegionPromptImage } from "@/components/viewer/pdf/region-crop";
 import type {
 	PageAnnotationComment,
@@ -208,6 +212,7 @@ import {
 	publishTranslatedLinkSource,
 } from "@/lib/pdf/layout/translated-link-source";
 import { selectionAnchorFromVisible } from "@/lib/pdf/layout/visible-selection-rects";
+import type { PdfNavigationTarget } from "@/lib/pdf/pending-pdf-page";
 import type { PdfReloadPosition } from "@/lib/pdf/reload-position";
 import { pickPdfSearchDocumentId } from "@/lib/pdf/search-target";
 import {
@@ -674,7 +679,7 @@ function PdfViewerInner({
 		[docId, t],
 	);
 
-	const currentPage = scrollState.currentPage || 1;
+	const pdfPage = scrollState.currentPage || 1;
 	const totalPages = scrollState.totalPages || 0;
 
 	/** Sidebar / citation focus → PDF outline (stable refs only — no fresh objects). */
@@ -734,7 +739,25 @@ function PdfViewerInner({
 		paperAbsPath ?? paperKey,
 	);
 	const viewMode: PdfViewMode = translationPaneOpen ? "dual" : singleViewMode;
-	const showTranslatedPages = translationPane || viewMode === "translated";
+	const keepOriginal = useSettings(
+		(s) => s.translate.keepOriginalInPdfTranslation,
+	);
+	const readerAvailable =
+		keepOriginal &&
+		!translationPane &&
+		!translationOnly &&
+		!plainViewer &&
+		!isRemotePaper;
+	const readerEnabled = readerAvailable && viewMode === "translated";
+	const readerDocument = readerEnabled ? docCap?.getDocument(docId) : undefined;
+	const showTranslatedPages =
+		translationPane || (!readerEnabled && viewMode === "translated");
+	const readerRef = useRef<ReaderHandle | null>(null);
+	const readerPosition = useRef<PdfNavigationTarget | null>(null);
+	const [readerPage, setReaderPage] = useState<number | null>(null);
+	const [readerScale, setReaderScale] = useState(1);
+	const currentPage = readerEnabled ? (readerPage ?? pdfPage) : pdfPage;
+	const [matches, setMatches] = useState({ total: 0, index: -1 });
 	// 对照 is a comparison view: the left pane is the original, not 译文. Keep the
 	// stored single-pane view at 原文 while the pane is open so closing the pane
 	// (tab ×, ⇧⌘T cleanup, etc.) lands back on 原文 rather than a stale 译文.
@@ -846,7 +869,19 @@ function PdfViewerInner({
 		scrollRef,
 		zoomRef: zoomCapRef,
 		reloadPositionRef,
+		readerRef,
 	});
+
+	// Return to the source block after the PDF layers are visible again.
+	useEffect(() => {
+		if (readerEnabled) return;
+		const target = readerPosition.current;
+		if (!target) return;
+		readerPosition.current = null;
+		setReaderPage(null);
+		if (target.region) goToRegion(target.region);
+		else goToPage(target.page);
+	}, [readerEnabled, goToRegion, goToPage]);
 
 	// Latest-ref wrappers: the hook's helpers close over the fresh-per-render
 	// scroll scope, but the chrome consumers (outline panel, bottom bar) only
@@ -951,6 +986,7 @@ function PdfViewerInner({
 	 */
 	const {
 		pageTextMap,
+		loadPageText,
 		pageTextRects,
 		pageTextLinkMap,
 		pageTextMapRef,
@@ -1520,6 +1556,7 @@ function PdfViewerInner({
 		retryPageLayoutTranslate,
 	} = usePdfLayoutCluster({
 		docId,
+		deferPdf: readerAvailable && viewMode !== "dual",
 		translationPane,
 		totalPages,
 		isActive,
@@ -1601,19 +1638,26 @@ function PdfViewerInner({
 		findNext,
 		findPrev,
 		closeFind,
-	} = usePdfFind({ hostRef, search, searchState, scroll });
+	} = usePdfFind({
+		hostRef,
+		search: readerEnabled ? null : search,
+		searchState,
+		scroll: readerEnabled ? null : scroll,
+	});
 
 	// Same latest-ref pattern as navigation: findNext / findPrev / closeFind
 	// are re-created per render but the find bar only needs stable identities.
 	const findNextRef = useRef(findNext);
 	findNextRef.current = findNext;
 	const handleFindNext = useCallback(() => {
-		findNextRef.current();
+		if (readerRef.current) readerRef.current.find(1);
+		else findNextRef.current();
 	}, []);
 	const findPrevRef = useRef(findPrev);
 	findPrevRef.current = findPrev;
 	const handleFindPrev = useCallback(() => {
-		findPrevRef.current();
+		if (readerRef.current) readerRef.current.find(-1);
+		else findPrevRef.current();
 	}, []);
 	const closeFindRef = useRef(closeFind);
 	closeFindRef.current = closeFind;
@@ -1754,6 +1798,14 @@ function PdfViewerInner({
 			ensureTranslationForReading,
 			t,
 		],
+	);
+
+	const showReaderOriginal = useCallback(
+		(target: PdfNavigationTarget) => {
+			readerPosition.current = target;
+			handleSelectViewMode("original");
+		},
+		[handleSelectViewMode],
 	);
 
 	// Closing the 对照 pane by hand (tab ×, re-open cleanup) means the reader is
@@ -2970,7 +3022,9 @@ function PdfViewerInner({
 	// reading surface, so leaving it open would cover the figure just jumped to.
 	const handleFiguresJump = useCallback(
 		(region: PdfLayoutRegion) => {
-			handleJumpToLayoutRegion(region);
+			if (readerRef.current)
+				readerRef.current.navigate({ page: region.pageIndex + 1, region });
+			else handleJumpToLayoutRegion(region);
 			closePanel();
 		},
 		[handleJumpToLayoutRegion, closePanel],
@@ -3004,8 +3058,16 @@ function PdfViewerInner({
 					inputRef={findInputRef}
 					query={findQuery}
 					onQueryChange={setFindQuery}
-					total={findTotal}
-					activeResultIndex={findActiveIndex}
+					total={
+						readerEnabled ? (findQuery.trim() ? matches.total : 0) : findTotal
+					}
+					activeResultIndex={
+						readerEnabled
+							? findQuery.trim()
+								? matches.index
+								: -1
+							: findActiveIndex
+					}
 					onFindNext={handleFindNext}
 					onFindPrev={handleFindPrev}
 					onClose={handleCloseFind}
@@ -3037,10 +3099,13 @@ function PdfViewerInner({
 				/>
 			)}
 
+			{/* Keep EmbedPDF's layout and navigation owner alive without painting
+			    fixed-size pages underneath the continuous reading surface. */}
 			<DockviewViewport
 				documentId={docId}
 				hostRef={hostRef}
-				className="min-h-0 min-w-0 flex-1"
+				className={cn("min-h-0 min-w-0 flex-1", readerEnabled && "invisible")}
+				inert={readerEnabled}
 				onClickCapture={(event) => {
 					const target = event.target;
 					// Observe the reading surface without swallowing its click. A
@@ -3056,67 +3121,71 @@ function PdfViewerInner({
 						closePanel();
 				}}
 			>
-				<WheelZoomHandler docId={docId} />
-				<KeyboardScrollHandler
-					documentId={docId}
-					active={isActive}
-					hostRef={hostRef}
-				/>
-				<PdfHistoryKeyHandler
-					active={isActive}
-					hostRef={hostRef}
-					onReplay={replayAnnotationHistory}
-				/>
-				<PdfVimKeyHandler
-					documentId={docId}
-					active={isActive}
-					hostRef={hostRef}
-					totalPages={totalPages}
-					onFindNext={handleFindNext}
-					onFindPrev={handleFindPrev}
-				/>
-				<PanDragHandler
-					active={isActive}
-					hostRef={hostRef}
-					allowLeftDrag={!translationOnly}
-					onClickWithoutDrag={(target, point) =>
-						reportLayoutSourcePeekPress(docId, target, point)
-					}
-					onMiddlePress={
-						viewMode === "translated"
-							? (target, point) =>
-									reportLayoutSourcePeekHoldStart(docId, target, point)
-							: undefined
-					}
-					onMiddleRelease={
-						viewMode === "translated"
-							? () => reportLayoutSourcePeekHoldEnd()
-							: undefined
-					}
-				/>
-				{!translationOnly &&
-				!plainViewer &&
-				!immersiveReading &&
-				commentDisplay === "rail" ? (
-					<RailPeek
-						hostRef={hostRef}
-						railWidth={COMMENT_RAIL_WIDTH_PX}
-						hasCommentsOnPage={hasCommentsOnPage}
-						hoveredCommentId={hoveredCommentId}
-						// A confirmed note reveals the rail once its card exists: the
-						// highlight lands in the same batch, a visual crop a moment later.
-						revealPage={
-							(railLanding && hasCommentsOnPage(railLanding.page)
-								? railLanding.page
-								: null) ?? (railEdit ? railEdit.pageIndex + 1 : null)
-						}
-						holdOpen={Boolean(railEdit || railLanding)}
-					/>
-				) : null}
-				<ActiveCardScrollSync
-					active={Boolean(activeCard) || Boolean(selectionMenu)}
-					onScroll={rePlaceFloatingOnScroll}
-				/>
+				{!readerEnabled && (
+					<>
+						<WheelZoomHandler docId={docId} />
+						<KeyboardScrollHandler
+							documentId={docId}
+							active={isActive}
+							hostRef={hostRef}
+						/>
+						<PdfHistoryKeyHandler
+							active={isActive}
+							hostRef={hostRef}
+							onReplay={replayAnnotationHistory}
+						/>
+						<PdfVimKeyHandler
+							documentId={docId}
+							active={isActive}
+							hostRef={hostRef}
+							totalPages={totalPages}
+							onFindNext={handleFindNext}
+							onFindPrev={handleFindPrev}
+						/>
+						<PanDragHandler
+							active={isActive}
+							hostRef={hostRef}
+							allowLeftDrag={!translationOnly}
+							onClickWithoutDrag={(target, point) =>
+								reportLayoutSourcePeekPress(docId, target, point)
+							}
+							onMiddlePress={
+								viewMode === "translated"
+									? (target, point) =>
+											reportLayoutSourcePeekHoldStart(docId, target, point)
+									: undefined
+							}
+							onMiddleRelease={
+								viewMode === "translated"
+									? () => reportLayoutSourcePeekHoldEnd()
+									: undefined
+							}
+						/>
+						{!translationOnly &&
+						!plainViewer &&
+						!immersiveReading &&
+						commentDisplay === "rail" ? (
+							<RailPeek
+								hostRef={hostRef}
+								railWidth={COMMENT_RAIL_WIDTH_PX}
+								hasCommentsOnPage={hasCommentsOnPage}
+								hoveredCommentId={hoveredCommentId}
+								// A confirmed note reveals the rail once its card exists: the
+								// highlight lands in the same batch, a visual crop a moment later.
+								revealPage={
+									(railLanding && hasCommentsOnPage(railLanding.page)
+										? railLanding.page
+										: null) ?? (railEdit ? railEdit.pageIndex + 1 : null)
+								}
+								holdOpen={Boolean(railEdit || railLanding)}
+							/>
+						) : null}
+						<ActiveCardScrollSync
+							active={Boolean(activeCard) || Boolean(selectionMenu)}
+							onScroll={rePlaceFloatingOnScroll}
+						/>
+					</>
+				)}
 				{/* Ctrl+wheel and trackpad pinch are handled by WheelZoomHandler (WebKit
 				    pinch arrives as GestureEvents, not ctrl+wheel); EmbedPDF's built-in
 				    wheel zoom is disabled because its per-tick scale factor collapses
@@ -3124,12 +3193,40 @@ function PdfViewerInner({
 				    touch devices. */}
 				<ZoomGestureWrapper documentId={docId} enableWheel={false}>
 					<GlobalPointerProvider documentId={docId}>
-						<PdfScroller documentId={docId} renderPage={renderPage} />
+						<PdfScroller
+							documentId={docId}
+							renderPage={readerEnabled ? () => null : renderPage}
+						/>
 					</GlobalPointerProvider>
 				</ZoomGestureWrapper>
 			</DockviewViewport>
+			{readerDocument && engine && (
+				<BilingualReader
+					key={docId}
+					ref={readerRef}
+					document={readerDocument}
+					engine={engine}
+					initialPage={pdfPage}
+					onPage={setReaderPage}
+					position={readerPosition}
+					onOriginal={showReaderOriginal}
+					tone={pdfTone}
+					scale={readerScale}
+					raw={layoutRawRegions}
+					merged={layoutDocRegions}
+					items={layoutTranslateItemsByPage}
+					runs={pageTextRects}
+					loadPageText={loadPageText}
+					query={findQuery}
+					onMatches={setMatches}
+					onDismissPanel={closePanel}
+				/>
+			)}
 
-			{!translationOnly && !immersiveReading && elementSelecting ? (
+			{!readerEnabled &&
+			!translationOnly &&
+			!immersiveReading &&
+			elementSelecting ? (
 				<LayoutElementActions
 					docId={docId}
 					docCap={docCap}
@@ -3147,7 +3244,7 @@ function PdfViewerInner({
 				/>
 			) : null}
 
-			{!translationOnly && !immersiveReading && (
+			{!readerEnabled && !translationOnly && !immersiveReading && (
 				<PdfCardStack
 					selectionMenu={cardSelectionMenu}
 					citationPreview={cardCitationPreview}
@@ -3173,14 +3270,15 @@ function PdfViewerInner({
 					onCommitPageField={handleCommitPageField}
 					pdfTone={pdfTone}
 					onSetPdfTone={setPdfTone}
-					zoomLevel={zoomLevel}
-					onZoomChange={handleZoomSliderChange}
-					onFitWidth={handleFitWidth}
+					reader={readerEnabled}
+					zoomLevel={readerEnabled ? readerScale : zoomLevel}
+					onZoomChange={readerEnabled ? setReaderScale : handleZoomSliderChange}
+					onFitWidth={readerEnabled ? () => setReaderScale(1) : handleFitWidth}
 					elementSelecting={elementSelecting}
 					elementSelectionAvailable={Boolean(engine)}
 					elementSelectionDisabled={!engine}
 					onToggleElementSelection={
-						plainViewer || immersiveReading || isRemotePaper
+						readerEnabled || plainViewer || immersiveReading || isRemotePaper
 							? undefined
 							: toggleElementSelection
 					}
@@ -3192,7 +3290,7 @@ function PdfViewerInner({
 
 			{/* Always mounted: the hint stays for its exit after the mode ends. */}
 			{!translationOnly && !immersiveReading ? (
-				<PdfElementSelectionHint active={elementSelecting} />
+				<PdfElementSelectionHint active={!readerEnabled && elementSelecting} />
 			) : null}
 
 			{/* Left rails paint last: they are full-height overlays, so they cover

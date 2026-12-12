@@ -25,6 +25,13 @@
 		"jumpBack": "Jump back",
 		"importToLibrary": "Import to library",
 		"smartHighlight": "Smart highlight",
+		"reader": {
+			"title": "Bilingual reading",
+			"page": "Source page {{page}}",
+			"locate": "Show in original",
+			"fallback": "Original layout preserved on this page",
+			"reset": "Reset text size"
+		},
 		"viewMode": {
 			"label": "Reading view",
 			"original": "Original",

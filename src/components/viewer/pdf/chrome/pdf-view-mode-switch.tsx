@@ -1,5 +1,6 @@
 import { memo } from "react";
 import { useTranslation } from "react-i18next";
+import { useSettings } from "@/hooks/use-app-stores";
 import { cn } from "@/lib/core/utils";
 import type { PdfViewMode } from "@/lib/pdf/view-mode";
 
@@ -31,6 +32,7 @@ export const PdfViewModeSwitch = memo(function PdfViewModeSwitch({
 	dualDisabled = false,
 }: PdfViewModeSwitchProps) {
 	const { t } = useTranslation("viewer");
+	const reader = useSettings((s) => s.translate.keepOriginalInPdfTranslation);
 
 	const handleKeyDown = (event: React.KeyboardEvent<HTMLFieldSetElement>) => {
 		if (disabled) return;
@@ -73,7 +75,11 @@ export const PdfViewModeSwitch = memo(function PdfViewModeSwitch({
 						key={value}
 						type="button"
 						aria-pressed={selected}
-						title={t(HINT_KEYS[value])}
+						title={t(
+							reader && value === "translated"
+								? "pdf.reader.title"
+								: HINT_KEYS[value],
+						)}
 						data-view-mode={value}
 						disabled={disabled || (value === "dual" && dualDisabled)}
 						onClick={() => onSelect(value)}
