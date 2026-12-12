@@ -249,6 +249,18 @@ pub struct AgentStreamEvt(pub crate::features::agent::models::AgentStreamEvent);
 #[tauri_specta(event_name = "agent:completed")]
 pub struct AgentCompletedEvent(pub crate::features::agent::models::AgentResultPayload);
 
+#[derive(specta::Type, tauri_specta::Event)]
+#[tauri_specta(event_name = "agent:swarm-updated")]
+pub struct AgentSwarmUpdatedEvt(pub crate::features::agent::swarm::SwarmUpdatedEvent);
+
+#[derive(specta::Type, tauri_specta::Event)]
+#[tauri_specta(event_name = "agent:swarm-post")]
+pub struct AgentSwarmPostEvt(pub crate::features::agent::swarm::SwarmPostEvent);
+
+#[derive(specta::Type, tauri_specta::Event)]
+#[tauri_specta(event_name = "agent:swarm-stream")]
+pub struct AgentSwarmStreamEvt(pub crate::features::agent::swarm::SwarmStreamEvent);
+
 /// Desktop bridge host online flag (`bridge:host-status`, payload `bool`).
 #[derive(specta::Type, tauri_specta::Event)]
 #[tauri_specta(event_name = "bridge:host-status")]
@@ -489,6 +501,18 @@ fn event_names_match_emit_literals() {
         McpTunnelStatusEvent::NAME,
         crate::integration::mcp::tunnel::MCP_TUNNEL_STATUS_EVENT
     );
+    assert_eq!(
+        AgentSwarmUpdatedEvt::NAME,
+        crate::features::agent::swarm::SWARM_UPDATED_EVENT
+    );
+    assert_eq!(
+        AgentSwarmPostEvt::NAME,
+        crate::features::agent::swarm::SWARM_POST_EVENT
+    );
+    assert_eq!(
+        AgentSwarmStreamEvt::NAME,
+        crate::features::agent::swarm::SWARM_STREAM_EVENT
+    );
     #[cfg(all(
         feature = "desktop",
         not(any(target_os = "ios", target_os = "android"))
@@ -575,6 +599,9 @@ fn registered_event_names() -> BTreeSet<String> {
         AgentStatusEvt::NAME,
         AgentStreamEvt::NAME,
         AgentCompletedEvent::NAME,
+        AgentSwarmUpdatedEvt::NAME,
+        AgentSwarmPostEvt::NAME,
+        AgentSwarmStreamEvt::NAME,
         BridgeHostStatusEvent::NAME,
         BridgePairRequestEvent::NAME,
         ConnectorStatusEvent::NAME,

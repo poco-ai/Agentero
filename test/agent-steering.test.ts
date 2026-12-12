@@ -117,6 +117,11 @@ describe("ACP steering helpers", () => {
 		expect(canSteerComposerText("   ", base)).toBe(false);
 		expect(canSteerComposerText("/fork", base)).toBe(false);
 		expect(canSteerComposerText("/fork follow up", base)).toBe(false);
+		expect(canSteerComposerText("/swarm", base)).toBe(false);
+		expect(canSteerComposerText("/swarm split this task", base)).toBe(false);
+		expect(canSteerComposerText(encodeCommandToken("/swarm"), base)).toBe(
+			false,
+		);
 		expect(
 			canSteerComposerText("/summarize", { ...base, isAcpCommand: true }),
 		).toBe(false);

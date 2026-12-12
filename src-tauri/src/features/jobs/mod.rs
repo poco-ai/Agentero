@@ -52,6 +52,7 @@ pub enum JobKind {
     LatexCompile,
     JevSmartHighlights,
     CitationCheck,
+    ClaimCheck,
 }
 
 impl JobKind {
@@ -79,6 +80,7 @@ impl JobKind {
             JobKind::LatexCompile => "latexCompile",
             JobKind::JevSmartHighlights => "jevSmartHighlights",
             JobKind::CitationCheck => "citationCheck",
+            JobKind::ClaimCheck => "claimCheck",
         };
         // ParseRefs always runs with online lookup enabled; the segment is
         // kept for fingerprint compatibility with pre-refactor jobs.
@@ -548,6 +550,9 @@ fn kind_concurrency(inner: &JobCenterInner, kind: JobKind) -> usize {
         // One citation audit at a time: it walks the scholarly APIs reference
         // by reference and its progress is per-reference.
         JobKind::CitationCheck => 1,
+        // Tier-2 claim verification: one provider request per claim plus
+        // evidence downloads; keep it serialized.
+        JobKind::ClaimCheck => 1,
         JobKind::PageCount | JobKind::WikiReindex => usize::MAX,
     }
 }
@@ -827,6 +832,18 @@ impl JobCenter {
         force: bool,
     ) -> JobSnapshot {
         self.enqueue_core(JobKind::CitationCheck, vault, path, lane, force, None, None)
+            .await
+    }
+
+    /// Enqueue a tier-2 claim entailment check (same sidecar, `claims`).
+    pub async fn enqueue_claim_check(
+        &self,
+        vault: impl Into<PathBuf>,
+        path: impl Into<String>,
+        lane: JobLane,
+        force: bool,
+    ) -> JobSnapshot {
+        self.enqueue_core(JobKind::ClaimCheck, vault, path, lane, force, None, None)
             .await
     }
 

@@ -2,11 +2,11 @@
 
 pub mod commands;
 
+use super::download::{download_verified, Verification};
 use crate::core::error::AppError;
 use crate::core::paths::agentero_models_dir;
 use serde::Serialize;
 use std::fs;
-use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 use std::time::Duration;
@@ -187,7 +187,8 @@ pub async fn ensure(
     let dir = agentero_models_dir();
     fs::create_dir_all(&dir)?;
 
-    let partial = dir.join(format!("{LAYOUT_MODEL_FILE}.partial"));
+    let client =
+        crate::core::http::client_with(DOWNLOAD_TIMEOUT, 10, crate::core::http::USER_AGENT)?;
     let mut last_err = String::new();
 
     for source in MODEL_SOURCES {
@@ -200,27 +201,23 @@ pub async fn ensure(
         );
         progress.emit_bytes(0, None);
 
-        match download_to_file(source.url, &partial, progress).await {
+        let mut last_emit = 0;
+        let download = download_verified(
+            &client,
+            source.url,
+            &path,
+            Verification::MinimumSize(MIN_MODEL_BYTES),
+            |bytes, total| {
+                progress.check_cancelled()?;
+                if bytes.saturating_sub(last_emit) >= 256 * 1024 || total == Some(bytes) {
+                    progress.emit_bytes(bytes, total);
+                    last_emit = bytes;
+                }
+                Ok(())
+            },
+        );
+        match download.await {
             Ok(bytes) => {
-                if bytes < MIN_MODEL_BYTES {
-                    let _ = fs::remove_file(&partial);
-                    last_err = format!(
-                        "{}: response too small ({bytes} bytes, need ≥ {MIN_MODEL_BYTES})",
-                        source.id
-                    );
-                    log::warn!(target: TARGET, "{last_err}");
-                    continue;
-                }
-                // Atomic replace.
-                if path.exists() {
-                    let _ = fs::remove_file(&path);
-                }
-                fs::rename(&partial, &path).or_else(|_| {
-                    // Cross-device rename fallback.
-                    fs::copy(&partial, &path)?;
-                    fs::remove_file(&partial)?;
-                    Ok::<(), std::io::Error>(())
-                })?;
                 let _ = fs::write(source_marker_path(&path), source.id);
                 log::info!(
                     target: TARGET,
@@ -232,8 +229,8 @@ pub async fn ensure(
                 return Ok(status());
             }
             Err(e) => {
-                let _ = fs::remove_file(&partial);
-                if e.to_string().contains("background task cancelled") {
+                progress.check_cancelled()?;
+                if matches!(e, AppError::Io(_)) {
                     return Err(e);
                 }
                 last_err = format!("{}: {e}", source.id);
@@ -245,51 +242,6 @@ pub async fn ensure(
     let msg =
         format!("failed to download layout model (tried ModelScope, HuggingFace): {last_err}");
     Err(AppError::message(msg))
-}
-
-async fn download_to_file(
-    url: &str,
-    dest: &Path,
-    progress: ProgressCtx<'_>,
-) -> Result<u64, AppError> {
-    progress.check_cancelled()?;
-    let client =
-        crate::core::http::client_with(DOWNLOAD_TIMEOUT, 10, crate::core::http::USER_AGENT)?;
-
-    let mut res = client
-        .get(url)
-        .header("Accept", "application/octet-stream,*/*")
-        .send()
-        .await
-        .map_err(|e| AppError::message(format!("download: {e}")))?;
-
-    progress.check_cancelled()?;
-    if !res.status().is_success() {
-        return Err(AppError::message(format!("HTTP {}", res.status())));
-    }
-
-    let total = res.content_length();
-    // Stream to disk to avoid holding ~130 MB twice.
-    let mut file = fs::File::create(dest)?;
-    let mut written = 0_u64;
-    let mut last_emit = 0_u64;
-    while let Some(chunk) = res
-        .chunk()
-        .await
-        .map_err(|e| AppError::message(format!("download body: {e}")))?
-    {
-        progress.check_cancelled()?;
-        file.write_all(&chunk)?;
-        written += chunk.len() as u64;
-        // Throttle UI events (~256 KiB).
-        if written.saturating_sub(last_emit) >= 256 * 1024 || total == Some(written) {
-            progress.emit_bytes(written, total);
-            last_emit = written;
-        }
-    }
-    file.flush()?;
-    progress.emit_bytes(written, total.or(Some(written)));
-    Ok(written)
 }
 
 /// Register the `ModelDownload` runner with the JobCenter (app assembly).

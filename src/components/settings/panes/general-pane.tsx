@@ -1,3 +1,4 @@
+import { Loader2, LogOut } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
@@ -48,6 +49,7 @@ import {
 	saveSettingsAsync,
 } from "@/lib/settings";
 import { DEFAULT_NETWORK_PROXY_URL } from "@/lib/settings/defaults";
+import { applyExternalSettings } from "@/lib/settings/store";
 import { requestSystemNotificationPermission } from "@/lib/system/notifications";
 import type { ProbeStatus } from "@/lib/ui/probe-status";
 import { notesTemplateSeed } from "@/lib/vault/note-template";
@@ -63,6 +65,15 @@ import { PrivacySettingsBlock } from "./general/privacy-settings-block";
 import { TerminalAppRow } from "./general/terminal-app-row";
 
 type ProxyPresetOption = InstitutionProxyPresetOption & { autoLogin?: boolean };
+
+function institutionProxyCookieBucket(
+	type: string,
+	prefix: string,
+): string | null {
+	if (type === "carsi") return "carsi";
+	const normalized = prefix.trim().replace(/\/+$/, "");
+	return normalized || null;
+}
 
 export function GeneralPane({
 	settings,
@@ -100,9 +111,11 @@ export function GeneralPane({
 		ProxyPresetOption[]
 	>([]);
 	const [institutionProxyTesting, setInstitutionProxyTesting] = useState(false);
+	const [institutionProxyClearing, setInstitutionProxyClearing] =
+		useState(false);
 	const [institutionProxyResult, setInstitutionProxyResult] = useState<
 		| { status: "ok"; probe: InstitutionProxyProbe }
-		| { status: "fail"; message: string }
+		| { status: "fail"; code?: string; message: string }
 		| undefined
 	>(undefined);
 	const commitInstitutionProxy = () => {
@@ -139,9 +152,15 @@ export function GeneralPane({
 			setInstitutionProxyResult(
 				result.ok && result.data
 					? { status: "ok", probe: result.data }
-					: { status: "fail", message: result.error?.message ?? "failed" },
+					: {
+							status: "fail",
+							code: result.error?.code,
+							message: result.error?.message ?? "failed",
+						},
 			);
-			if (result.error?.code === "institution_proxy_auth_required") {
+			if (result.error?.code === "institution_proxy_not_logged_in") {
+				notifyError(t("general.institutionProxy.notLoggedIn"));
+			} else if (result.error?.code === "institution_proxy_auth_required") {
 				notifyError(t("general.institutionProxy.cookieExpired"));
 			}
 		} catch (error) {
@@ -185,8 +204,10 @@ export function GeneralPane({
 		},
 		[t, testInstitutionProxy],
 	);
-	const openInstitutionLogin = () =>
-		connectInstitutionProxy(
+	const openInstitutionLogin = () => {
+		setPrefixDraft(undefined);
+		setCookieDraft(undefined);
+		return connectInstitutionProxy(
 			{
 				...settings,
 				institutionProxyPrefix: prefix,
@@ -194,6 +215,28 @@ export function GeneralPane({
 			},
 			false,
 		);
+	};
+	const clearInstitutionLogin = useCallback(async () => {
+		if (institutionProxyClearing) return;
+		setInstitutionProxyClearing(true);
+		try {
+			const clearPrefix =
+				settings.institutionProxyType === "carsi" ? null : prefix || null;
+			const next = await callApi(
+				() => commands.institutionProxyLoginClear(clearPrefix),
+				{ fallback: t("general.institutionProxy.clearLoginFailed") },
+			);
+			applyExternalSettings(next as AppSettings);
+			setCookieDraft(undefined);
+			setInstitutionProxyResult(undefined);
+		} catch (error) {
+			notifyError(t("general.institutionProxy.clearLoginFailed"), {
+				description: errorText(error),
+			});
+		} finally {
+			setInstitutionProxyClearing(false);
+		}
+	}, [institutionProxyClearing, prefix, settings.institutionProxyType, t]);
 	useEffect(() => {
 		if (!isTauri()) return;
 		let cancelled = false;
@@ -220,13 +263,21 @@ export function GeneralPane({
 			const changed =
 				preset.prefix !== settings.institutionProxyPrefix ||
 				preset.kind !== settings.institutionProxyType;
+			const sameBucket =
+				institutionProxyCookieBucket(preset.kind, preset.prefix) ===
+				institutionProxyCookieBucket(
+					settings.institutionProxyType,
+					settings.institutionProxyPrefix,
+				);
 			setPrefixDraft(undefined);
 			setCookieDraft(undefined);
 			if (changed) setInstitutionProxyResult(undefined);
 			const next = {
 				institutionProxyPrefix: preset.prefix,
 				institutionProxyType: preset.kind,
-				institutionProxyCookie: changed ? "" : settings.institutionProxyCookie,
+				institutionProxyCookie: sameBucket
+					? settings.institutionProxyCookie
+					: "",
 			};
 			if (preset.autoLogin) {
 				void connectInstitutionProxy({ ...settings, ...next }, true);
@@ -238,14 +289,26 @@ export function GeneralPane({
 	);
 	const institutionProxyProbeStatus: ProbeStatus = institutionProxyTesting
 		? "probing"
-		: (institutionProxyResult?.status ?? "idle");
+		: institutionProxyResult?.status === "ok"
+			? "ok"
+			: institutionProxyResult?.status === "fail"
+				? institutionProxyResult.code === "institution_proxy_not_logged_in"
+					? "idle"
+					: "fail"
+				: "idle";
 	const institutionProxyProbeLabel = t(
 		institutionProxyProbeStatus === "probing"
 			? "general.institutionProxy.probeProbing"
-			: institutionProxyProbeStatus === "ok"
-				? "general.institutionProxy.probeOk"
-				: institutionProxyProbeStatus === "fail"
-					? "general.institutionProxy.probeFail"
+			: institutionProxyResult?.status === "ok"
+				? institutionProxyResult.probe.scope === "session"
+					? "general.institutionProxy.probeSession"
+					: "general.institutionProxy.probeOk"
+				: institutionProxyResult?.status === "fail"
+					? institutionProxyResult.code === "institution_proxy_not_logged_in"
+						? "general.institutionProxy.probeNotLoggedIn"
+						: institutionProxyResult.code === "institution_proxy_auth_required"
+							? "general.institutionProxy.probeExpired"
+							: "general.institutionProxy.probeFail"
 					: "general.institutionProxy.probeIdle",
 	);
 	const institutionProxyProbeDetail =
@@ -254,52 +317,92 @@ export function GeneralPane({
 					`general.institutionProxy.probeScope.${institutionProxyResult.probe.scope}`,
 					institutionProxyResult.probe,
 				)
-			: institutionProxyResult?.message;
+			: institutionProxyResult?.status === "fail"
+				? institutionProxyResult.code === "institution_proxy_not_logged_in"
+					? t("general.institutionProxy.notLoggedIn")
+					: institutionProxyResult.code === "institution_proxy_auth_required"
+						? t("general.institutionProxy.cookieExpired")
+						: institutionProxyResult.message
+				: undefined;
 	const institutionProxyTypeRow = (
 		<SettingsRow
 			label={t("general.institutionProxy.typeLabel")}
 			htmlFor="institution-proxy-type"
 		>
-			<Select
-				value={settings.institutionProxyType}
-				onValueChange={(institutionProxyType) => {
-					// Keep the CARSI session map when toggling modes; gateway
-					// cookies are cleared so they never leak into CARSI.
-					const keepCookie =
-						institutionProxyType === "carsi" ||
-						settings.institutionProxyType === "carsi";
-					patch({
-						institutionProxyType,
-						...(keepCookie ? {} : { institutionProxyCookie: "" }),
-					});
-				}}
-			>
-				<SelectTrigger
-					id="institution-proxy-type"
-					size="sm"
-					className="h-8 w-44 text-xs"
-					disabled={!isTauri()}
+			<div className="flex items-center gap-2">
+				<Select
+					value={settings.institutionProxyType}
+					onValueChange={(institutionProxyType) => {
+						// Preserve the active bucket's cookie across non-CARSI mode toggles
+						// (e.g. auto <-> wengine); send "" across bucket boundaries
+						// (gateway <-> CARSI) so Host hydrates the target bucket without
+						// leaking cookies across modes.
+						const sameBucket =
+							institutionProxyCookieBucket(
+								institutionProxyType,
+								settings.institutionProxyPrefix,
+							) ===
+							institutionProxyCookieBucket(
+								settings.institutionProxyType,
+								settings.institutionProxyPrefix,
+							);
+						if (!sameBucket) setCookieDraft(undefined);
+						patch({
+							institutionProxyType,
+							...(sameBucket ? {} : { institutionProxyCookie: "" }),
+						});
+					}}
 				>
-					<SelectValue />
-				</SelectTrigger>
-				<SelectContent>
-					<SelectItem value="auto" className="text-xs">
-						{t("general.institutionProxy.typeAuto")}
-					</SelectItem>
-					<SelectItem value="ezproxy" className="text-xs">
-						{t("general.institutionProxy.typeEzproxy")}
-					</SelectItem>
-					<SelectItem value="wengine" className="text-xs">
-						{t("general.institutionProxy.typeWengine")}
-					</SelectItem>
-					<SelectItem value="subdomain" className="text-xs">
-						{t("general.institutionProxy.typeSubdomain")}
-					</SelectItem>
-					<SelectItem value="carsi" className="text-xs">
-						{t("general.institutionProxy.typeCarsi")}
-					</SelectItem>
-				</SelectContent>
-			</Select>
+					<SelectTrigger
+						id="institution-proxy-type"
+						size="sm"
+						className="h-8 w-44 text-xs"
+						disabled={!isTauri()}
+					>
+						<SelectValue />
+					</SelectTrigger>
+					<SelectContent>
+						<SelectItem value="auto" className="text-xs">
+							{t("general.institutionProxy.typeAuto")}
+						</SelectItem>
+						<SelectItem value="ezproxy" className="text-xs">
+							{t("general.institutionProxy.typeEzproxy")}
+						</SelectItem>
+						<SelectItem value="wengine" className="text-xs">
+							{t("general.institutionProxy.typeWengine")}
+						</SelectItem>
+						<SelectItem value="subdomain" className="text-xs">
+							{t("general.institutionProxy.typeSubdomain")}
+						</SelectItem>
+						<SelectItem value="carsi" className="text-xs">
+							{t("general.institutionProxy.typeCarsi")}
+						</SelectItem>
+					</SelectContent>
+				</Select>
+				{settings.institutionProxyType === "carsi" ? (
+					<Tooltip>
+						<TooltipTrigger asChild>
+							<Button
+								type="button"
+								variant="ghost"
+								size="icon-xs"
+								disabled={!isTauri() || institutionProxyClearing}
+								aria-label={t("general.institutionProxy.clearLogin")}
+								onClick={() => void clearInstitutionLogin()}
+							>
+								{institutionProxyClearing ? (
+									<Loader2 className="animate-spin" />
+								) : (
+									<LogOut />
+								)}
+							</Button>
+						</TooltipTrigger>
+						<TooltipContent>
+							{t("general.institutionProxy.clearLogin")}
+						</TooltipContent>
+					</Tooltip>
+				) : null}
+			</div>
 		</SettingsRow>
 	);
 	const [seedingTemplate, setSeedingTemplate] = useState(false);
@@ -560,6 +663,7 @@ export function GeneralPane({
 				<InstitutionProxyRow
 					htmlFor="institution-proxy-prefix"
 					label={t("general.institutionProxy.label")}
+					description={institutionProxyProbeDetail}
 					prefix={proxyPrefix}
 					cookie={proxyCookie}
 					typeRow={institutionProxyTypeRow}
@@ -573,6 +677,8 @@ export function GeneralPane({
 					cookiePlaceholder={t("general.institutionProxy.cookiePlaceholder")}
 					cookieLabel={t("general.institutionProxy.cookieLabel")}
 					loginLabel={t("general.institutionProxy.login")}
+					clearLoginLabel={t("general.institutionProxy.clearLogin")}
+					clearingLogin={institutionProxyClearing}
 					testLabel={t("general.institutionProxy.test")}
 					testingLabel={t("general.institutionProxy.testing")}
 					presetsLabel={t("general.institutionProxy.presetsLabel")}
@@ -583,6 +689,7 @@ export function GeneralPane({
 					onCommit={commitInstitutionProxy}
 					onTest={() => void testInstitutionProxy()}
 					onLogin={() => void openInstitutionLogin()}
+					onClearLogin={() => void clearInstitutionLogin()}
 					testing={institutionProxyTesting}
 					probeStatus={institutionProxyProbeStatus}
 					probeLabel={institutionProxyProbeLabel}

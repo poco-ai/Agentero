@@ -1,0 +1,8 @@
+{
+	"$schema": "../gen/schemas/ios-schema.json",
+	"identifier": "ios",
+	"description": "Read the pairing URL that launched the iOS app",
+	"windows": ["main"],
+	"platforms": ["iOS"],
+	"permissions": ["deep-link:allow-get-current"]
+}

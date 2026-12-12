@@ -15,7 +15,7 @@ use crate::core::paths::{self, settings_path};
 use crate::features::system::builtin;
 use agentero_core::decision::{SystemOneCredentials, DEFAULT_SYSTEM_ONE_MODEL};
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -165,9 +165,16 @@ pub struct AppSettings {
     #[serde(default)]
     pub institution_proxy_prefix: String,
     /// Session cookie sent along with institution proxy requests (pasted from
-    /// the browser). Empty = no cookie.
+    /// the browser). Empty = no cookie. Kept synced to the currently active
+    /// gateway/mode bucket so CLI and core readers remain compatible.
     #[serde(default)]
     pub institution_proxy_cookie: String,
+    /// Per-gateway / per-mode saved institution proxy cookies. Keys are
+    /// `"carsi"` for CARSI mode or the canonical normalized gateway prefix
+    /// (trimmed, trailing `/` stripped) for non-CARSI gateways. Redacted on
+    /// read so switching institutions preserves each saved session.
+    #[serde(default)]
+    pub institution_proxy_cookies: BTreeMap<String, String>,
     /// Gateway flavour: `auto` (fingerprint the prefix), `ezproxy` (query
     /// passthrough), `wengine` (path-rewriting WebVPN, e.g. ZJU) or
     /// `subdomain` (Astraeus-style host mapping). Empty/unknown means `auto`.
@@ -662,6 +669,7 @@ impl Default for AppSettings {
             network_proxy_url: default_network_proxy_url(),
             institution_proxy_prefix: String::new(),
             institution_proxy_cookie: String::new(),
+            institution_proxy_cookies: BTreeMap::new(),
             institution_proxy_type: "auto".to_string(),
             openreview_cookie: String::new(),
             openreview_cookie_expires_at: 0,
@@ -1287,8 +1295,8 @@ impl AppSettingsStore {
         Some((id, key.to_string()))
     }
 
-    /// Resolve the configured institution proxy (prefix, cookie). None when
-    /// the prefix is unset.
+    /// Resolve the configured institution proxy (kind, prefix, cookie). None
+    /// when the prefix is unset.
     pub fn institution_proxy(
         &self,
     ) -> Option<(
@@ -1297,19 +1305,64 @@ impl AppSettingsStore {
         String,
     )> {
         let guard = self.inner.lock().ok()?;
-        let prefix = guard.institution_proxy_prefix.trim();
+        let prefix = normalize_institution_proxy_prefix(&guard.institution_proxy_prefix);
         if prefix.is_empty() {
             return None;
         }
-        let kind =
-            agentero_core::features::paper::import::institution_proxy::InstitutionProxyKind::from_setting(
-                &guard.institution_proxy_type,
-            );
+        let kind = resolved_institution_proxy_kind(&guard.institution_proxy_type, &prefix);
         Some((
             kind,
-            prefix.to_string(),
+            prefix,
             guard.institution_proxy_cookie.trim().to_string(),
         ))
+    }
+
+    /// Resolve the active institution proxy kind and normalized prefix, even
+    /// when prefix is empty (for example, CARSI mode before a publisher login).
+    pub fn institution_proxy_target(
+        &self,
+    ) -> Option<(
+        agentero_core::features::paper::import::institution_proxy::InstitutionProxyKind,
+        String,
+    )> {
+        let guard = self.inner.lock().ok()?;
+        let prefix = normalize_institution_proxy_prefix(&guard.institution_proxy_prefix);
+        let kind = resolved_institution_proxy_kind(&guard.institution_proxy_type, &prefix);
+        Some((kind, prefix))
+    }
+
+    /// Resolve the saved institution proxy cookie for a specific `(kind, prefix)`
+    /// bucket without mutating active settings.
+    pub fn institution_proxy_cookie_for(
+        &self,
+        kind: agentero_core::features::paper::import::institution_proxy::InstitutionProxyKind,
+        prefix: &str,
+    ) -> String {
+        let Ok(guard) = self.inner.lock() else {
+            return String::new();
+        };
+        let bucket = institution_proxy_cookie_bucket(kind, prefix);
+        if let Some(ref b) = bucket {
+            if let Some(cookie) = guard.institution_proxy_cookies.get(b) {
+                let trimmed = cookie.trim();
+                if !trimmed.is_empty() && !is_translate_api_key_mask(trimmed) {
+                    return trimmed.to_string();
+                }
+            }
+        }
+        let active_kind = resolved_institution_proxy_kind(
+            &guard.institution_proxy_type,
+            &guard.institution_proxy_prefix,
+        );
+        let active_bucket =
+            institution_proxy_cookie_bucket(active_kind, &guard.institution_proxy_prefix);
+        if bucket.is_some() && bucket == active_bucket {
+            let trimmed = guard.institution_proxy_cookie.trim();
+            if !trimmed.is_empty() && !is_translate_api_key_mask(trimmed) {
+                return trimmed.to_string();
+            }
+        }
+        String::new()
     }
 
     /// Persist cookies captured after an interactive gateway login without
@@ -1320,19 +1373,28 @@ impl AppSettingsStore {
         prefix: &str,
         cookie: String,
     ) -> Result<Option<AppSettings>, AppError> {
-        use agentero_core::features::paper::import::institution_proxy::InstitutionProxyKind;
         let redacted = {
             let mut guard = self
                 .inner
                 .lock()
                 .map_err(|_| AppError::message("settings lock poisoned"))?;
-            if guard.institution_proxy_prefix.trim() != prefix.trim()
-                || InstitutionProxyKind::from_setting(&guard.institution_proxy_type) != kind
-            {
+            let normalized_prefix = normalize_institution_proxy_prefix(prefix);
+            let saved_prefix = normalize_institution_proxy_prefix(&guard.institution_proxy_prefix);
+            let saved_kind =
+                resolved_institution_proxy_kind(&guard.institution_proxy_type, &saved_prefix);
+            if saved_prefix != normalized_prefix || saved_kind != kind {
                 return Ok(None);
             }
+            let cookie = cookie.trim().to_string();
             let mut next = guard.clone();
-            next.institution_proxy_cookie = cookie;
+            next.institution_proxy_cookie = cookie.clone();
+            if let Some(bucket) = institution_proxy_cookie_bucket(kind, &normalized_prefix) {
+                if cookie.is_empty() {
+                    next.institution_proxy_cookies.remove(&bucket);
+                } else {
+                    next.institution_proxy_cookies.insert(bucket, cookie);
+                }
+            }
             persist(&self.path, &next)?;
             *guard = next.clone();
             redact_secrets(next)
@@ -1344,6 +1406,60 @@ impl AppSettingsStore {
         }
         self.notify(&redacted);
         Ok(Some(redacted))
+    }
+
+    /// Clear the saved institution proxy cookie for the targeted bucket (or the
+    /// active bucket when `prefix` is `None`/empty) while preserving all other
+    /// saved institutions' cookies and unrelated settings.
+    pub fn clear_institution_proxy_cookie(
+        &self,
+        prefix: Option<&str>,
+    ) -> Result<AppSettings, AppError> {
+        let (redacted, cleared_active, active_kind, active_prefix) = {
+            let mut guard = self
+                .inner
+                .lock()
+                .map_err(|_| AppError::message("settings lock poisoned"))?;
+            let mut next = guard.clone();
+            let active_prefix = normalize_institution_proxy_prefix(&next.institution_proxy_prefix);
+            let active_kind =
+                resolved_institution_proxy_kind(&next.institution_proxy_type, &active_prefix);
+            let active_bucket = institution_proxy_cookie_bucket(active_kind, &active_prefix);
+            // Backfill legacy single-cookie state before removing the target bucket.
+            if let Some(ref bucket) = active_bucket {
+                let current_cookie = next.institution_proxy_cookie.trim().to_string();
+                if !current_cookie.is_empty() && !is_translate_api_key_mask(&current_cookie) {
+                    next.institution_proxy_cookies
+                        .entry(bucket.clone())
+                        .or_insert(current_cookie);
+                }
+            }
+            let target_bucket = target_clear_bucket(active_kind, &active_prefix, prefix);
+            if let Some(ref target) = target_bucket {
+                next.institution_proxy_cookies.remove(target);
+            }
+            let cleared_active = target_bucket.is_none() || target_bucket == active_bucket;
+            if cleared_active {
+                next.institution_proxy_cookie.clear();
+            }
+            persist(&self.path, &next)?;
+            *guard = next.clone();
+            (
+                redact_secrets(next),
+                cleared_active,
+                active_kind,
+                active_prefix,
+            )
+        };
+        if cleared_active {
+            agentero_core::features::paper::import::institution_proxy::set_institution_proxy(
+                active_kind,
+                &active_prefix,
+                "",
+            );
+        }
+        self.notify(&redacted);
+        Ok(redacted)
     }
 
     /// Stored OpenReview verification cookie. `None` when the user has not
@@ -1533,11 +1649,97 @@ pub fn layout_provider_settings_key(provider: &str) -> Option<&'static str> {
     }
 }
 
+const CARSI_COOKIE_BUCKET: &str = "carsi";
+
+fn normalize_institution_proxy_prefix(prefix: &str) -> String {
+    prefix.trim().trim_end_matches('/').to_string()
+}
+
+fn normalize_institution_proxy_type(raw_type: &str, normalized_prefix: &str) -> &'static str {
+    if raw_type.eq_ignore_ascii_case("wengine") {
+        "wengine"
+    } else if raw_type.eq_ignore_ascii_case("carsi")
+        || agentero_core::features::paper::import::institution_proxy::is_carsi_sso_prefix(
+            normalized_prefix,
+        )
+    {
+        "carsi"
+    } else if raw_type.eq_ignore_ascii_case("subdomain") {
+        "subdomain"
+    } else if raw_type.eq_ignore_ascii_case("ezproxy") {
+        "ezproxy"
+    } else {
+        "auto"
+    }
+}
+
+fn resolved_institution_proxy_kind(
+    raw_type: &str,
+    prefix: &str,
+) -> agentero_core::features::paper::import::institution_proxy::InstitutionProxyKind {
+    let normalized_prefix = normalize_institution_proxy_prefix(prefix);
+    let normalized_type = normalize_institution_proxy_type(raw_type, &normalized_prefix);
+    agentero_core::features::paper::import::institution_proxy::InstitutionProxyKind::from_setting(
+        normalized_type,
+    )
+}
+
+fn institution_proxy_cookie_bucket(
+    kind: agentero_core::features::paper::import::institution_proxy::InstitutionProxyKind,
+    prefix: &str,
+) -> Option<String> {
+    use agentero_core::features::paper::import::institution_proxy::InstitutionProxyKind;
+    if kind == InstitutionProxyKind::Carsi {
+        return Some(CARSI_COOKIE_BUCKET.to_string());
+    }
+    let normalized = normalize_institution_proxy_prefix(prefix);
+    if normalized.is_empty() {
+        None
+    } else {
+        Some(normalized)
+    }
+}
+
+fn normalize_institution_proxy_cookie_bucket_key(raw: &str) -> String {
+    let normalized = normalize_institution_proxy_prefix(raw);
+    if normalized.is_empty() {
+        return String::new();
+    }
+    if normalized.eq_ignore_ascii_case(CARSI_COOKIE_BUCKET)
+        || agentero_core::features::paper::import::institution_proxy::is_carsi_sso_prefix(
+            &normalized,
+        )
+    {
+        CARSI_COOKIE_BUCKET.to_string()
+    } else {
+        normalized
+    }
+}
+
+fn target_clear_bucket(
+    active_kind: agentero_core::features::paper::import::institution_proxy::InstitutionProxyKind,
+    active_prefix: &str,
+    target_prefix: Option<&str>,
+) -> Option<String> {
+    if let Some(raw) = target_prefix {
+        let key = normalize_institution_proxy_cookie_bucket_key(raw);
+        if !key.is_empty() {
+            return Some(key);
+        }
+    }
+    institution_proxy_cookie_bucket(active_kind, active_prefix)
+}
+
 /// Replace non-empty secrets with same-length `*` masks.
 fn redact_secrets(mut settings: AppSettings) -> AppSettings {
     if !settings.institution_proxy_cookie.trim().is_empty() {
         settings.institution_proxy_cookie =
             mask_translate_api_key(&settings.institution_proxy_cookie);
+    }
+    for cookie in settings.institution_proxy_cookies.values_mut() {
+        if !cookie.trim().is_empty() {
+            *cookie = mask_translate_api_key(cookie);
+        }
     }
     for cfg in settings.translate.provider_configs.values_mut() {
         if !cfg.api_key.trim().is_empty() {
@@ -1575,25 +1777,78 @@ fn redact_secrets(mut settings: AppSettings) -> AppSettings {
 
 /// Apply incoming configs while preserving secrets when the UI sends the mask.
 fn merge_secrets(incoming: &mut AppSettings, previous: &AppSettings) {
-    use agentero_core::features::paper::import::institution_proxy::InstitutionProxyKind;
-
-    let same_proxy = InstitutionProxyKind::from_setting(&incoming.institution_proxy_type)
-        == InstitutionProxyKind::from_setting(&previous.institution_proxy_type)
-        && incoming
-            .institution_proxy_prefix
-            .trim()
-            .trim_end_matches('/')
-            == previous
-                .institution_proxy_prefix
-                .trim()
-                .trim_end_matches('/');
-    if is_translate_api_key_mask(&incoming.institution_proxy_cookie) {
-        incoming.institution_proxy_cookie = if same_proxy {
-            previous.institution_proxy_cookie.clone()
-        } else {
-            String::new()
-        };
+    let mut merged_cookies = BTreeMap::new();
+    for (raw_key, raw_value) in &previous.institution_proxy_cookies {
+        let key = normalize_institution_proxy_cookie_bucket_key(raw_key);
+        let value = raw_value.trim();
+        if !key.is_empty() && !value.is_empty() && !is_translate_api_key_mask(value) {
+            merged_cookies.insert(key, value.to_string());
+        }
     }
+    let prev_kind = resolved_institution_proxy_kind(
+        &previous.institution_proxy_type,
+        &previous.institution_proxy_prefix,
+    );
+    let prev_bucket =
+        institution_proxy_cookie_bucket(prev_kind, &previous.institution_proxy_prefix);
+    let prev_cookie = previous.institution_proxy_cookie.trim();
+    if let Some(ref bucket) = prev_bucket {
+        if !prev_cookie.is_empty() && !is_translate_api_key_mask(prev_cookie) {
+            merged_cookies.insert(bucket.clone(), prev_cookie.to_string());
+        }
+    }
+    for (raw_key, raw_value) in &incoming.institution_proxy_cookies {
+        let key = normalize_institution_proxy_cookie_bucket_key(raw_key);
+        let value = raw_value.trim();
+        if !key.is_empty() && !value.is_empty() && !is_translate_api_key_mask(value) {
+            merged_cookies.insert(key, value.to_string());
+        }
+    }
+
+    let next_kind = resolved_institution_proxy_kind(
+        &incoming.institution_proxy_type,
+        &incoming.institution_proxy_prefix,
+    );
+    let next_bucket =
+        institution_proxy_cookie_bucket(next_kind, &incoming.institution_proxy_prefix);
+    let raw_cookie = incoming.institution_proxy_cookie.trim().to_string();
+    let is_mask = is_translate_api_key_mask(&raw_cookie);
+
+    if prev_bucket == next_bucket {
+        if is_mask {
+            incoming.institution_proxy_cookie = prev_cookie.to_string();
+            if let Some(ref bucket) = next_bucket {
+                if !prev_cookie.is_empty() && !is_translate_api_key_mask(prev_cookie) {
+                    merged_cookies.insert(bucket.clone(), prev_cookie.to_string());
+                }
+            }
+        } else if raw_cookie.is_empty() {
+            incoming.institution_proxy_cookie.clear();
+            if let Some(ref bucket) = next_bucket {
+                merged_cookies.remove(bucket);
+            }
+        } else {
+            incoming.institution_proxy_cookie = raw_cookie.clone();
+            if let Some(ref bucket) = next_bucket {
+                merged_cookies.insert(bucket.clone(), raw_cookie);
+            }
+        }
+    } else {
+        let matches_prev_cookie = !prev_cookie.is_empty() && raw_cookie == prev_cookie;
+        if raw_cookie.is_empty() || is_mask || matches_prev_cookie {
+            incoming.institution_proxy_cookie = next_bucket
+                .as_ref()
+                .and_then(|bucket| merged_cookies.get(bucket))
+                .cloned()
+                .unwrap_or_default();
+        } else {
+            incoming.institution_proxy_cookie = raw_cookie.clone();
+            if let Some(ref bucket) = next_bucket {
+                merged_cookies.insert(bucket.clone(), raw_cookie);
+            }
+        }
+    }
+    incoming.institution_proxy_cookies = merged_cookies;
     for (id, cfg) in incoming.translate.provider_configs.iter_mut() {
         if is_translate_api_key_mask(&cfg.api_key) {
             if let Some(prev) = previous.translate.provider_configs.get(id) {
@@ -1728,31 +1983,35 @@ fn normalize(s: &mut AppSettings) {
     if s.network_proxy_url.is_empty() {
         s.network_proxy_url = default_network_proxy_url();
     }
-    s.institution_proxy_prefix = s
-        .institution_proxy_prefix
-        .trim()
-        .trim_end_matches('/')
-        .to_string();
+    s.institution_proxy_prefix = normalize_institution_proxy_prefix(&s.institution_proxy_prefix);
     s.institution_proxy_cookie = s.institution_proxy_cookie.trim().to_string();
-    s.institution_proxy_type = if s.institution_proxy_type.eq_ignore_ascii_case("wengine") {
-        "wengine".to_string()
-    } else if s.institution_proxy_type.eq_ignore_ascii_case("carsi")
-        || agentero_core::features::paper::import::institution_proxy::is_carsi_sso_prefix(
-            &s.institution_proxy_prefix,
-        )
-    {
-        "carsi".to_string()
-    } else if s.institution_proxy_type.eq_ignore_ascii_case("subdomain") {
-        "subdomain".to_string()
-    } else if s.institution_proxy_type.eq_ignore_ascii_case("ezproxy") {
-        "ezproxy".to_string()
-    } else {
-        "auto".to_string()
-    };
-    // Keep the core download fallback in sync on both load and set paths.
+    s.institution_proxy_type =
+        normalize_institution_proxy_type(&s.institution_proxy_type, &s.institution_proxy_prefix)
+            .to_string();
+    let mut normalized_cookies = BTreeMap::new();
+    for (raw_key, raw_value) in std::mem::take(&mut s.institution_proxy_cookies) {
+        let key = normalize_institution_proxy_cookie_bucket_key(&raw_key);
+        let value = raw_value.trim();
+        if !key.is_empty() && !value.is_empty() && !is_translate_api_key_mask(value) {
+            normalized_cookies.insert(key, value.to_string());
+        }
+    }
     let kind = agentero_core::features::paper::import::institution_proxy::InstitutionProxyKind::from_setting(
         &s.institution_proxy_type,
     );
+    if let Some(bucket) = institution_proxy_cookie_bucket(kind, &s.institution_proxy_prefix) {
+        if !s.institution_proxy_cookie.is_empty()
+            && !is_translate_api_key_mask(&s.institution_proxy_cookie)
+        {
+            normalized_cookies.insert(bucket, s.institution_proxy_cookie.clone());
+        } else if s.institution_proxy_cookie.is_empty() {
+            if let Some(saved) = normalized_cookies.get(&bucket) {
+                s.institution_proxy_cookie = saved.clone();
+            }
+        }
+    }
+    s.institution_proxy_cookies = normalized_cookies;
+    // Keep the core download fallback in sync on both load and set paths.
     agentero_core::features::paper::import::institution_proxy::set_institution_proxy(
         kind,
         &s.institution_proxy_prefix,
@@ -2069,6 +2328,299 @@ mod tests {
         let (saved, _) = read_file(&store.path);
         assert_eq!(saved.institution_proxy_cookie, "fresh=1");
         assert_eq!(saved.theme, "dark");
+
+        let cleared = store.clear_institution_proxy_cookie(None).unwrap();
+        assert_eq!(cleared.institution_proxy_cookie, "");
+        assert!(cleared.institution_proxy_cookies.is_empty());
+        assert_eq!(cleared.institution_proxy_prefix, "https://vpn.example.edu");
+        assert_eq!(cleared.institution_proxy_type, "ezproxy");
+        let (saved_after_clear, _) = read_file(&store.path);
+        assert_eq!(saved_after_clear.institution_proxy_cookie, "");
+        assert!(saved_after_clear.institution_proxy_cookies.is_empty());
+        assert_eq!(
+            saved_after_clear.institution_proxy_prefix,
+            "https://vpn.example.edu"
+        );
+        assert_eq!(saved_after_clear.theme, "dark");
+    }
+
+    #[test]
+    fn institution_proxy_cookies_persist_across_gateway_switches_and_clear_isolates_buckets() {
+        use agentero_core::features::paper::import::institution_proxy::InstitutionProxyKind::{
+            Carsi, Wengine,
+        };
+
+        let dir = tempfile::tempdir().unwrap();
+        let store = AppSettingsStore {
+            inner: Mutex::new(AppSettings {
+                institution_proxy_type: "wengine".into(),
+                institution_proxy_prefix: "https://webvpn.zju.edu.cn".into(),
+                ..AppSettings::default()
+            }),
+            path: dir.path().join("settings.json"),
+            listeners: Mutex::new(Vec::new()),
+        };
+
+        // 1. Log into institution A (ZJU).
+        let after_a = store
+            .update_institution_proxy_cookie(
+                Wengine,
+                "https://webvpn.zju.edu.cn",
+                "wengine_vpn_ticket=zju-1".into(),
+            )
+            .unwrap()
+            .unwrap();
+        assert!(is_translate_api_key_mask(&after_a.institution_proxy_cookie));
+        assert!(after_a
+            .institution_proxy_cookies
+            .get("https://webvpn.zju.edu.cn")
+            .is_some_and(|v| is_translate_api_key_mask(v)));
+
+        // 2. Switch to institution B (PKU) with empty incoming cookie -> B starts empty, A is kept.
+        let mut to_b = after_a.clone();
+        to_b.institution_proxy_prefix = "https://webvpn.pku.edu.cn/".into();
+        to_b.institution_proxy_cookie.clear();
+        let after_to_b = store.set(to_b).unwrap();
+        assert_eq!(
+            after_to_b.institution_proxy_prefix,
+            "https://webvpn.pku.edu.cn"
+        );
+        assert_eq!(after_to_b.institution_proxy_cookie, "");
+        assert!(after_to_b
+            .institution_proxy_cookies
+            .contains_key("https://webvpn.zju.edu.cn"));
+
+        // Log into institution B (PKU).
+        let after_b = store
+            .update_institution_proxy_cookie(
+                Wengine,
+                "https://webvpn.pku.edu.cn",
+                "wengine_vpn_ticket=pku-2".into(),
+            )
+            .unwrap()
+            .unwrap();
+        assert!(is_translate_api_key_mask(&after_b.institution_proxy_cookie));
+
+        // 3. Switch back to institution A -> A's cookie is hydrated automatically.
+        let mut back_to_a = after_b.clone();
+        back_to_a.institution_proxy_prefix = "https://webvpn.zju.edu.cn".into();
+        back_to_a.institution_proxy_cookie.clear();
+        let hydrated_a = store.set(back_to_a).unwrap();
+        assert_eq!(
+            hydrated_a.institution_proxy_cookie,
+            mask_translate_api_key("wengine_vpn_ticket=zju-1")
+        );
+        assert_eq!(
+            store.institution_proxy(),
+            Some((
+                Wengine,
+                "https://webvpn.zju.edu.cn".into(),
+                "wengine_vpn_ticket=zju-1".into()
+            ))
+        );
+
+        // 4. Switching auto <-> wengine on the same gateway preserves the cookie.
+        let mut to_auto = hydrated_a.clone();
+        to_auto.institution_proxy_type = "auto".into();
+        let after_auto = store.set(to_auto).unwrap();
+        assert_eq!(after_auto.institution_proxy_type, "auto");
+        assert_eq!(
+            after_auto.institution_proxy_cookie,
+            mask_translate_api_key("wengine_vpn_ticket=zju-1")
+        );
+        assert_eq!(
+            store.institution_proxy().map(|(_, _, cookie)| cookie),
+            Some("wengine_vpn_ticket=zju-1".into())
+        );
+
+        // 5. Gateway <-> CARSI isolation: switching to CARSI does not leak ZJU's cookie.
+        let mut to_carsi = after_auto.clone();
+        to_carsi.institution_proxy_type = "carsi".into();
+        // Even if the caller forgets to clear the masked gateway cookie, CARSI starts empty.
+        let after_carsi = store.set(to_carsi).unwrap();
+        assert_eq!(after_carsi.institution_proxy_type, "carsi");
+        assert_eq!(after_carsi.institution_proxy_cookie, "");
+
+        let mut carsi_acm = after_carsi.clone();
+        carsi_acm.institution_proxy_prefix = "https://dl.acm.org/action/ssostart".into();
+        store.set(carsi_acm).unwrap();
+        let carsi_cookie = r#"{"dl.acm.org":"_shibsession_1=abc"}"#;
+        store
+            .update_institution_proxy_cookie(
+                Carsi,
+                "https://dl.acm.org/action/ssostart",
+                carsi_cookie.into(),
+            )
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            store.institution_proxy_cookie_for(
+                Carsi,
+                "https://ieeexplore.ieee.org/servlet/wayf.jsp"
+            ),
+            carsi_cookie
+        );
+
+        // Switch back to ZJU -> ZJU cookie restored, CARSI preserved in map.
+        let mut back_to_zju = store.get().unwrap().settings;
+        back_to_zju.institution_proxy_type = "wengine".into();
+        back_to_zju.institution_proxy_prefix = "https://webvpn.zju.edu.cn".into();
+        back_to_zju.institution_proxy_cookie.clear();
+        let restored_zju = store.set(back_to_zju).unwrap();
+        assert_eq!(
+            restored_zju.institution_proxy_cookie,
+            mask_translate_api_key("wengine_vpn_ticket=zju-1")
+        );
+        assert_eq!(
+            store.institution_proxy_cookie_for(Carsi, "https://dl.acm.org/action/ssostart"),
+            carsi_cookie
+        );
+
+        // 6. Clear B while A is active: only B is removed, A and CARSI survive.
+        let after_clear_b = store
+            .clear_institution_proxy_cookie(Some("https://webvpn.pku.edu.cn"))
+            .unwrap();
+        assert!(!after_clear_b
+            .institution_proxy_cookies
+            .contains_key("https://webvpn.pku.edu.cn"));
+        assert!(after_clear_b
+            .institution_proxy_cookies
+            .contains_key("https://webvpn.zju.edu.cn"));
+        assert!(after_clear_b
+            .institution_proxy_cookies
+            .contains_key("carsi"));
+        assert_eq!(
+            store.institution_proxy().map(|(_, _, c)| c),
+            Some("wengine_vpn_ticket=zju-1".into())
+        );
+
+        // Switch to USTC (unlogged) and clear active USTC: ZJU and CARSI still survive.
+        let mut to_ustc = after_clear_b.clone();
+        to_ustc.institution_proxy_prefix = "https://wvpn.ustc.edu.cn".into();
+        to_ustc.institution_proxy_cookie.clear();
+        store.set(to_ustc).unwrap();
+        let after_clear_ustc = store
+            .clear_institution_proxy_cookie(Some("https://wvpn.ustc.edu.cn"))
+            .unwrap();
+        assert_eq!(after_clear_ustc.institution_proxy_cookie, "");
+        assert!(after_clear_ustc
+            .institution_proxy_cookies
+            .contains_key("https://webvpn.zju.edu.cn"));
+        assert!(after_clear_ustc
+            .institution_proxy_cookies
+            .contains_key("carsi"));
+
+        // Clear CARSI by switching to CARSI and passing None -> ZJU still survives.
+        let mut to_carsi_again = after_clear_ustc.clone();
+        to_carsi_again.institution_proxy_type = "carsi".into();
+        to_carsi_again.institution_proxy_cookie.clear();
+        let hydrated_carsi = store.set(to_carsi_again).unwrap();
+        assert_eq!(
+            hydrated_carsi.institution_proxy_cookie,
+            mask_translate_api_key(carsi_cookie)
+        );
+        let after_clear_carsi = store.clear_institution_proxy_cookie(None).unwrap();
+        assert_eq!(after_clear_carsi.institution_proxy_cookie, "");
+        assert!(!after_clear_carsi
+            .institution_proxy_cookies
+            .contains_key("carsi"));
+        assert!(after_clear_carsi
+            .institution_proxy_cookies
+            .contains_key("https://webvpn.zju.edu.cn"));
+    }
+
+    #[test]
+    fn institution_proxy_cookies_redaction_roundtrip_and_legacy_backfill() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+
+        // Legacy settings.json with only single `institutionProxyCookie` backfills the map on load.
+        fs::write(
+            &path,
+            serde_json::json!({
+                "institutionProxyType": "wengine",
+                "institutionProxyPrefix": "https://webvpn.zju.edu.cn/",
+                "institutionProxyCookie": "wengine_vpn_ticket=legacy-zju"
+            })
+            .to_string(),
+        )
+        .unwrap();
+        let (loaded, existed) = read_file(&path);
+        assert!(existed);
+        assert_eq!(loaded.institution_proxy_prefix, "https://webvpn.zju.edu.cn");
+        assert_eq!(
+            loaded
+                .institution_proxy_cookies
+                .get("https://webvpn.zju.edu.cn")
+                .map(String::as_str),
+            Some("wengine_vpn_ticket=legacy-zju")
+        );
+
+        let store = AppSettingsStore {
+            inner: Mutex::new(loaded),
+            path: path.clone(),
+            listeners: Mutex::new(Vec::new()),
+        };
+
+        // Sending redacted snapshot or an empty map from a partial client must never clobber saved cookies.
+        let mut echoed = store.get().unwrap().settings;
+        assert!(is_translate_api_key_mask(&echoed.institution_proxy_cookie));
+        echoed.theme = "dark".into();
+        store.set(echoed).unwrap();
+        let (saved, _) = read_file(&path);
+        assert_eq!(
+            saved.institution_proxy_cookie,
+            "wengine_vpn_ticket=legacy-zju"
+        );
+        assert_eq!(
+            saved
+                .institution_proxy_cookies
+                .get("https://webvpn.zju.edu.cn")
+                .map(String::as_str),
+            Some("wengine_vpn_ticket=legacy-zju")
+        );
+
+        let mut empty_map_caller = store.get().unwrap().settings;
+        empty_map_caller.institution_proxy_cookies.clear();
+        empty_map_caller.institution_proxy_prefix = "https://webvpn.pku.edu.cn".into();
+        empty_map_caller.institution_proxy_cookie = "wengine_vpn_ticket=fresh-pku".into();
+        store.set(empty_map_caller).unwrap();
+        let (saved_both, _) = read_file(&path);
+        assert_eq!(
+            saved_both.institution_proxy_cookie,
+            "wengine_vpn_ticket=fresh-pku"
+        );
+        assert_eq!(
+            saved_both
+                .institution_proxy_cookies
+                .get("https://webvpn.zju.edu.cn")
+                .map(String::as_str),
+            Some("wengine_vpn_ticket=legacy-zju")
+        );
+        assert_eq!(
+            saved_both
+                .institution_proxy_cookies
+                .get("https://webvpn.pku.edu.cn")
+                .map(String::as_str),
+            Some("wengine_vpn_ticket=fresh-pku")
+        );
+
+        // Explicit empty cookie in the same bucket clears only the active bucket.
+        let mut clear_pku = store.get().unwrap().settings;
+        clear_pku.institution_proxy_cookie.clear();
+        store.set(clear_pku).unwrap();
+        let (after_clear_pku, _) = read_file(&path);
+        assert_eq!(after_clear_pku.institution_proxy_cookie, "");
+        assert!(!after_clear_pku
+            .institution_proxy_cookies
+            .contains_key("https://webvpn.pku.edu.cn"));
+        assert_eq!(
+            after_clear_pku
+                .institution_proxy_cookies
+                .get("https://webvpn.zju.edu.cn")
+                .map(String::as_str),
+            Some("wengine_vpn_ticket=legacy-zju")
+        );
     }
 
     #[test]

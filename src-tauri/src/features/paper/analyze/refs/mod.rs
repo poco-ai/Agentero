@@ -8,6 +8,8 @@
 pub use agentero_core::features::paper::analyze::refs::*;
 
 #[cfg(feature = "desktop")]
+pub mod claims_service;
+#[cfg(feature = "desktop")]
 pub mod commands;
 
 #[cfg(feature = "desktop")]
@@ -29,6 +31,7 @@ pub fn register_job_runners(center: &crate::features::jobs::JobCenter) {
         !vault.join(path).join("source").join(SIDECAR_FILE).is_file()
     });
     center.register_runner(JobKind::CitationCheck, Arc::new(citation_check_runner));
+    center.register_runner(JobKind::ClaimCheck, Arc::new(claim_check_runner));
 }
 
 /// Runner for [`crate::features::jobs::JobKind::ParseRefs`]: parse the cite
@@ -125,6 +128,86 @@ fn citation_check_runner(
             Err(e) => {
                 let message = e.to_string();
                 if message.contains("cancelled") {
+                    RunOutcome::Cancelled
+                } else {
+                    RunOutcome::Failed(Some(message))
+                }
+            }
+        }
+    })
+}
+
+/// Runner for [`crate::features::jobs::JobKind::ClaimCheck`]: tier-2 claim
+/// entailment. Each in-text claim is verified against the cited paper's
+/// full text via the shared System One provider; verdicts merge into the
+/// citation-check sidecar and the renderer reads that file.
+#[cfg(feature = "desktop")]
+fn claim_check_runner(
+    center: crate::features::jobs::JobCenter,
+    app: tauri::AppHandle,
+    started: crate::features::jobs::StartedJob,
+) -> std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send>> {
+    use crate::core::decision::SystemOneProvider;
+    use crate::features::jobs::RunOutcome;
+
+    center.run_job(app.clone(), started, |center, app, started| async move {
+        let job_id = started.snapshot.id.clone();
+        let vault_path = started.vault_path;
+        let paper_path = started.paper_path;
+        let cancel_token = started.cancel_token;
+
+        let provider: Arc<SystemOneProvider> = {
+            use tauri::Manager;
+            app.state::<Arc<SystemOneProvider>>().inner().clone()
+        };
+
+        let progress_center = center.clone();
+        let progress_job_id = job_id.clone();
+        let on_progress = {
+            let center = progress_center;
+            let job_id = progress_job_id;
+            std::sync::Arc::new(move |current: usize, total: usize| {
+                let progress = if total == 0 {
+                    100.0
+                } else {
+                    (current as f32 / total as f32) * 100.0
+                };
+                let center = center.clone();
+                let job_id = job_id.clone();
+                let phase = "verifying".to_string();
+                tauri::async_runtime::spawn(async move {
+                    let _snapshot = center
+                        .job_report(&job_id, Some(progress), Some(phase), None, None)
+                        .await;
+                });
+            })
+        };
+
+        let run = claims_service::check_claims(
+            provider,
+            &vault_path,
+            &paper_path,
+            &cancel_token,
+            move |current, total| on_progress(current, total),
+        )
+        .await;
+
+        match run {
+            Ok(summary) => {
+                log::info!(
+                    target: "agentero::paper",
+                    "op=claim_check status=ok path={paper_path} supported={} contradicted={} inconclusive={} noText={} failed={}",
+                    summary.supported,
+                    summary.contradicted,
+                    summary.inconclusive,
+                    summary.no_text,
+                    summary.failed
+                );
+                RunOutcome::Succeeded
+            }
+            Err(e) => {
+                let message = e.to_string();
+                if cancel_token.is_cancelled() || message.contains("cancelled") {
                     RunOutcome::Cancelled
                 } else {
                     RunOutcome::Failed(Some(message))

@@ -201,6 +201,7 @@ export function PdfTranslationViewerInner({
 		layoutTranslateProgress,
 		layoutTranslatePageCounts,
 		layoutTranslatePartial,
+		retryReflow,
 		reflowReady,
 		reflowOutput,
 		exportTranslatedPdf,
@@ -661,6 +662,7 @@ export function PdfTranslationViewerInner({
 				layoutTranslateProgress={layoutTranslateProgress}
 				layoutTranslatePageCounts={layoutTranslatePageCounts}
 				layoutTranslatePartial={layoutTranslatePartial}
+				onRetryReflow={retryReflow}
 				// 对照 mode hands the export control to this pane: it owns the
 				// generated pages the reader toolbar would otherwise export.
 				onExport={reflowReady ? exportTranslatedPdf : undefined}

@@ -18,10 +18,12 @@ import type { PdfLayoutTranslatePartial } from "@/components/viewer/pdf/hooks/us
 import { useTranslateMeter } from "@/components/viewer/pdf/hooks/use-translate-meter";
 import { cn } from "@/lib/core/utils";
 import type { PdfViewMode } from "@/lib/pdf/view-mode";
+import { PdfReflowRetryButton } from "./pdf-reflow-retry-button";
 
 type PdfToolbarProps = {
 	onExportTranslatedPdf?: (dual?: boolean) => void;
 	engine: PdfEngine | null;
+	onRetryReflow?: () => void;
 	layoutTranslateRunning: boolean;
 	/** Final corrected preview is still building after items settled. */
 	layoutTranslatePreparing?: boolean;
@@ -67,6 +69,7 @@ export const PdfToolbar = memo(function PdfToolbar({
 	onSelectViewMode,
 	canCompare = true,
 	layoutTranslatePartial = null,
+	onRetryReflow,
 	layoutTranslateProgress = null,
 	layoutTranslatePageCounts = null,
 	onToggleLayoutTranslate,
@@ -144,6 +147,9 @@ export const PdfToolbar = memo(function PdfToolbar({
 						<div className="shrink-0">
 							<PdfTranslatePartialButton partial={layoutTranslatePartial} />
 						</div>
+					) : null}
+					{jobChrome && onRetryReflow ? (
+						<PdfReflowRetryButton onClick={onRetryReflow} />
 					) : null}
 					{jobChrome && onExportTranslatedPdf ? (
 						<div className={asideClass} inert={meterActive}>

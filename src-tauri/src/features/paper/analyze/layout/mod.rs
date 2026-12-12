@@ -4,6 +4,8 @@
 //! run them; this module keeps the Tauri command shell ([`hosted::commands`])
 //! and re-exports the engine API under the old paths for Host callers.
 
+mod download;
 pub mod model_assets;
+pub mod reflow_fonts;
 
 pub mod hosted;

@@ -81,6 +81,12 @@
 			"retryPage": "重试本页翻译",
 			"exportDualPdf": "导出双语 PDF",
 			"exportPdf": "导出译文 PDF",
+			"retryReflow": "重试排版",
+			"fontFailure": {
+				"download": "排版字体下载失败，已翻译的文本已保留。",
+				"integrity": "排版字体校验失败，可重试排版以重新下载。",
+				"cache": "无法读写排版字体缓存，请检查磁盘空间和权限。"
+			},
 			"reflowFailed": "译文页面生成失败",
 			"invalidTokens": "译文改动了受保护的公式或链接，已保留原文。",
 			"openSettings": "打开翻译设置",
@@ -218,7 +224,20 @@
 		"checkOpenRecord": "查看匹配记录",
 		"checkShowAll": "显示全部",
 		"checkTotal": "共 {{count}} 条",
+		"checkVisible": "{{count}} / {{total}} 条",
 		"checkFailedCount": "{{count}} 条失败",
+		"checkRetryHint": "部分查询被接口限流，稍等片刻再点一次核查即可补齐。",
+		"claims": "核验论断",
+		"claimsTooltip": "逐条比对被引论文全文，核验正文论断是否被支持（需在设置中配置决策模型）",
+		"claimsFailed": "论断核验启动失败",
+		"claimsTotal": "共 {{count}} 条论断",
+		"claimVerdict": {
+			"supported": "被支持",
+			"contradicted": "被反驳",
+			"inconclusive": "无法判定",
+			"no-text": "无全文",
+			"error": "核验失败"
+		},
 		"checkUnchecked": "{{count}} 条未查",
 		"checkStatus": {
 			"verified": "已核验 {{count}}",

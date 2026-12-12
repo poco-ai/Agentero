@@ -409,7 +409,7 @@ async function buildFinalCache(opts: {
 }): Promise<void> {
 	opts.signal?.throwIfAborted();
 	const run = async (): Promise<void> => {
-		const fonts = await loadReflowFonts();
+		const { bytes: fonts, fontSetId } = await loadReflowFonts(opts.signal);
 		opts.signal?.throwIfAborted();
 		const ir = reflowDocumentFromItems(opts.doc, opts.items, opts.regions);
 		const translations = new Map(
@@ -426,7 +426,7 @@ async function buildFinalCache(opts: {
 			},
 			{ writesEnabled: () => loadSettings().translate.cacheReflowFinal },
 		);
-		const cached = await cache.readFinal(ir, translations, fonts);
+		const cached = await cache.readFinal(ir, translations, fontSetId);
 		opts.signal?.throwIfAborted();
 		if (cached) {
 			logger.info("pdf.translate.headless", { result: "pdf-cache-hit" });
@@ -455,7 +455,7 @@ async function buildFinalCache(opts: {
 			},
 		);
 		opts.signal?.throwIfAborted();
-		await cache.writeFinal(ir, translations, fonts, built.bytes);
+		await cache.writeFinal(ir, translations, fontSetId, built.bytes);
 		logger.info("pdf.translate.headless", {
 			result: "pdf-cached",
 			bytes: built.bytes.byteLength,

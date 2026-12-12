@@ -508,6 +508,8 @@
 		"jevSmartHighlights": "jEV smart highlights",
 		"citationCheck": "Check citations",
 		"citationCheckPhase": "Verifying references…",
+		"claimCheck": "Verify claims",
+		"claimCheckPhase": "Reading cited papers…",
 		"vaultSync": "Vault sync",
 		"syncComplete": "Sync complete",
 		"downloadBytes": "{{phase}} · {{downloaded}} / {{total}}",

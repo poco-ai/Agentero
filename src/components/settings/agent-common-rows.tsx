@@ -1,4 +1,4 @@
-import { ChevronDown } from "lucide-react";
+import { ChevronDown, Loader2, LogOut } from "lucide-react";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { ProbeDot } from "@/components/settings/provider-card";
@@ -125,6 +125,9 @@ export function InstitutionProxyRow({
 	onCommit,
 	onTest,
 	onLogin,
+	onClearLogin,
+	clearLoginLabel,
+	clearingLogin = false,
 	testing,
 	probeStatus,
 	probeLabel,
@@ -151,6 +154,9 @@ export function InstitutionProxyRow({
 	onCommit: () => void;
 	onTest: () => void;
 	onLogin: () => void;
+	onClearLogin?: () => void;
+	clearLoginLabel?: string;
+	clearingLogin?: boolean;
 	testing: boolean;
 	probeStatus: ProbeStatus;
 	probeLabel: string;
@@ -280,6 +286,33 @@ export function InstitutionProxyRow({
 						>
 							{loginLabel}
 						</Button>
+						{onClearLogin ? (
+							<Tooltip>
+								<TooltipTrigger asChild>
+									<Button
+										type="button"
+										variant="ghost"
+										size="icon-xs"
+										disabled={
+											!isTauri() ||
+											clearingLogin ||
+											(!prefix.trim() && !cookie.trim())
+										}
+										aria-label={clearLoginLabel}
+										onClick={onClearLogin}
+									>
+										{clearingLogin ? (
+											<Loader2 className="animate-spin" />
+										) : (
+											<LogOut />
+										)}
+									</Button>
+								</TooltipTrigger>
+								{clearLoginLabel ? (
+									<TooltipContent>{clearLoginLabel}</TooltipContent>
+								) : null}
+							</Tooltip>
+						) : null}
 					</div>
 				</SettingsRow>
 			)}

@@ -250,9 +250,9 @@ function CitationPreviewRow({
 			>
 				{expanded ? (
 					<div className="space-y-2 pt-2 text-caption leading-relaxed text-muted-foreground">
-						{extras.checkEntry?.issues.length ? (
+						{(extras.checkEntry?.issues?.length ?? 0) > 0 ? (
 							<ul className="space-y-0.5">
-								{extras.checkEntry.issues.slice(0, 3).map((issue) => (
+								{(extras.checkEntry?.issues ?? []).slice(0, 3).map((issue) => (
 									<li
 										key={`${issue.field}-${issue.message}`}
 										className={cn(
@@ -266,6 +266,27 @@ function CitationPreviewRow({
 									</li>
 								))}
 							</ul>
+						) : null}
+						{extras.checkEntry?.matched &&
+						extras.checkEntry.status !== "verified" ? (
+							<button
+								type="button"
+								className="block truncate text-left text-[11px] leading-4 text-primary hover:underline"
+								title={extras.checkEntry.matched.title}
+								onClick={(event) => {
+									event.stopPropagation();
+									const matched = extras.checkEntry?.matched;
+									const link = matched?.doi
+										? `https://doi.org/${matched.doi}`
+										: matched?.arxivId
+											? `https://arxiv.org/abs/${matched.arxivId}`
+											: null;
+									if (link) openExternalUrl(link);
+								}}
+							>
+								{t("references.checkOpenRecord")} ·{" "}
+								{extras.checkEntry.matched.title}
+							</button>
 						) : null}
 						{extras.metrics.length || extras.citedBy ? (
 							<CitationExtras

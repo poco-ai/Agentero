@@ -36,7 +36,18 @@ pub fn bridge_resume(
 }
 
 #[tauri::command]
-pub fn bridge_disconnect(controller: State<'_, BridgeClientController>) -> ApiResult<()> {
+pub fn bridge_disconnect(
+    app: AppHandle,
+    controller: State<'_, BridgeClientController>,
+    forget: Option<bool>,
+) -> ApiResult<()> {
+    if forget == Some(true) {
+        if let Err(err) =
+            super::BridgeClientProfileStore::at_app_path(&app).and_then(|store| store.clear())
+        {
+            return map_err(err);
+        }
+    }
     match controller.disconnect() {
         Ok(()) => ApiResult::ok(()),
         Err(error) => map_err(error),

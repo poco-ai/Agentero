@@ -84,6 +84,9 @@
 		"saved": "已保存"
 	},
 	"remoteAccess": {
+		"readAccess": "默认允许读取当前知识库",
+		"writeAccess": "允许修改笔记、整理论文及导入",
+		"runAgent": "允许使用 Agent（可执行操作、修改文件）",
 		"title": "移动端访问",
 		"localVaultRequired": "请先打开本地知识库，再开启移动端访问。",
 		"hostName": {
@@ -226,6 +229,9 @@
 			"cookiePlaceholder": "粘贴 WebVPN Cookie",
 			"login": "打开登录",
 			"loginFailed": "无法打开机构登录页面",
+			"clearLogin": "清除机构登录状态",
+			"clearLoginFailed": "无法清除机构登录状态",
+			"notLoggedIn": "尚未保存机构登录会话，请先打开网关登录。",
 			"cookieExpired": "机构登录已失效，请重新打开网关登录，成功后会自动保存 Cookie。",
 			"typeLabel": "访问方式",
 			"typeAuto": "自动检测",
@@ -235,6 +241,9 @@
 			"test": "测试",
 			"testing": "检测中…",
 			"probeIdle": "未测试",
+			"probeNotLoggedIn": "未登录",
+			"probeSession": "会话已保存",
+			"probeExpired": "登录已失效",
 			"probeOk": "可用",
 			"probeFail": "不可用",
 			"probeProbing": "检测中…",
@@ -757,7 +766,13 @@
 				"placeholder": ""
 			},
 			"baseUrl": {
-				"label": "Base URL（可选）"
+				"label": "Base URL（可选）",
+				"presetsAria": "Base URL 预设",
+				"presets": {
+					"openai": "OpenAI",
+					"minicpm52b": "面壁智能 · MiniCPM5-2B",
+					"tencentHyMt3Lite": "腾讯云 TokenHub · Hy-MT3-1.8B"
+				}
 			},
 			"model": {
 				"label": "模型",

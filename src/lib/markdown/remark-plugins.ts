@@ -1,5 +1,6 @@
 import wikiLink from "@flowershow/remark-wiki-link";
 import { remarkMention } from "@platejs/markdown";
+import remarkCjkFriendly from "remark-cjk-friendly";
 import remarkDirective from "remark-directive";
 import remarkEmoji from "remark-emoji";
 import remarkGfm from "remark-gfm";
@@ -17,6 +18,7 @@ import { remarkWikiLinkLiteralPaths } from "@/lib/wiki/wikilink-model";
  * serialization always sees every compiler) and as the deserialize fallback.
  */
 export const MARKDOWN_REMARK_PLUGINS = [
+	remarkCjkFriendly,
 	remarkMath,
 	remarkGfm,
 	remarkHighlightMark,
@@ -43,7 +45,8 @@ export function selectMarkdownRemarkPluginsForDeserialize(
 	const hasMath = source.includes("$") || /\\[[(]/.test(source);
 	const hasWiki = source.includes("[[");
 	const hasColon = source.includes(":");
-	const plugins: unknown[] = [];
+	// `**标题：**正文` only closes with CJK-aware emphasis delimiters.
+	const plugins: unknown[] = [remarkCjkFriendly];
 	if (hasMath) plugins.push(remarkMath);
 	plugins.push(remarkGfm);
 	// `==文字==` highlight (#1168/#1170). Skipped for documents without `==`:

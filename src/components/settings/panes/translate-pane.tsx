@@ -25,6 +25,7 @@ import {
 	SettingsRow,
 	SettingsSectionLabel,
 } from "@/components/settings/settings-layout";
+import { TranslateBaseUrlInput } from "@/components/settings/translate-base-url-input";
 import { Button } from "@/components/ui/button";
 import {
 	Collapsible,
@@ -63,8 +64,8 @@ import type {
 import { saveSettingsAsync } from "@/lib/settings";
 import { HOST_SETTINGS } from "@/lib/settings/host-defaults";
 import {
+	applyOpenAiCompatibleTranslatePreset,
 	COMMERCIAL_MT_DEFAULT_BASE_URLS,
-	COMMERCIAL_MT_DOCS_URLS,
 	COMMERCIAL_MT_PROVIDER_IDS,
 	type CommercialMtProbeMap,
 	DEFAULT_TRANSLATE_PROMPT_TEMPLATE,
@@ -77,6 +78,7 @@ import {
 	listSelectableProviders,
 	probeCommercialMtProvider,
 	probeFreeMtProviders,
+	resolveCommercialMtDocsUrl,
 	translateSystemTemplateIssue,
 	translateUserTemplateIssue,
 } from "@/lib/translate";
@@ -236,6 +238,31 @@ export function TranslatePane({
 	);
 	/** OpenAI-compatible advanced fields (concurrency / extra JSON) start collapsed. */
 	const [advancedOpen, setAdvancedOpen] = useState(false);
+
+	/**
+	 * The generic OpenAI-compatible engine names no model, so once one is
+	 * configured (or being typed) the option reads as that model instead.
+	 */
+	const providerOptionLabel = useCallback(
+		(id: TranslateProviderId, nameKey: string) => {
+			if (id === "openaiCompatible") {
+				const model = (
+					configDrafts.openaiCompatible?.model ??
+					tr.providerConfigs.openaiCompatible?.model ??
+					""
+				).trim();
+				if (model) return model;
+			}
+			return t(
+				`translate.provider.${nameKey}` as "translate.provider.tencenttransmart",
+			);
+		},
+		[
+			configDrafts.openaiCompatible?.model,
+			tr.providerConfigs.openaiCompatible?.model,
+			t,
+		],
+	);
 
 	const agentModelValue = useMemo(
 		() => ({ agentId: tr.agentId, modelId: tr.modelId }),
@@ -467,9 +494,7 @@ export function TranslatePane({
 												<ProviderStatusDot kind={status} label={statusLabel} />
 											) : null}
 											<span className="truncate">
-												{t(
-													`translate.provider.${s.nameKey}` as "translate.provider.tencenttransmart",
-												)}
+												{providerOptionLabel(s.id, s.nameKey)}
 											</span>
 										</span>
 									</SelectItem>
@@ -715,6 +740,10 @@ export function TranslatePane({
 							? t(PROBE_LABEL_KEYS[status])
 							: t("translate.providerConfig.notConfigured");
 						const inputPrefix = `translate-provider-${id}`;
+						const docsUrl = resolveCommercialMtDocsUrl(
+							id,
+							effectiveCfg.baseUrl,
+						);
 						return (
 							<ProviderCard key={id}>
 								<ProviderCardHeader
@@ -729,21 +758,24 @@ export function TranslatePane({
 													`translate.provider.${id}` as "translate.provider.tencenttransmart",
 												)}
 											</p>
-											<Button
-												type="button"
-												variant="link"
-												size="xs"
-												className="-ml-1.5 h-auto shrink-0 px-1.5 text-primary"
-												onClick={() =>
-													openExternalUrl(COMMERCIAL_MT_DOCS_URLS[id])
-												}
-											>
-												<ExternalLink
-													data-icon="inline-start"
-													className="size-3"
-												/>
-												{t("translate.providerConfig.openDocsLabel")}
-											</Button>
+											<Tooltip>
+												<TooltipTrigger asChild>
+													<Button
+														type="button"
+														variant="link"
+														size="xs"
+														className="-ml-1.5 h-auto shrink-0 px-1.5 text-primary"
+														onClick={() => openExternalUrl(docsUrl)}
+													>
+														<ExternalLink
+															data-icon="inline-start"
+															className="size-3"
+														/>
+														{t("translate.providerConfig.openDocsLabel")}
+													</Button>
+												</TooltipTrigger>
+												<TooltipContent>{docsUrl}</TooltipContent>
+											</Tooltip>
 										</>
 									}
 									right={
@@ -807,25 +839,59 @@ export function TranslatePane({
 										label={t("translate.providerConfig.baseUrl.label")}
 										htmlFor={`${inputPrefix}-base-url`}
 									>
-										<Input
-											id={`${inputPrefix}-base-url`}
-											value={effectiveCfg.baseUrl}
-											onChange={(e) =>
-												setDraftField(id, { baseUrl: e.target.value })
-											}
-											onBlur={() => {
-												const trimmed = effectiveCfg.baseUrl
-													.trim()
-													.replace(/\/+$/, "");
-												if (trimmed !== effectiveCfg.baseUrl) {
-													setDraftField(id, { baseUrl: trimmed });
+										{id === "openaiCompatible" ? (
+											<TranslateBaseUrlInput
+												id={`${inputPrefix}-base-url`}
+												value={effectiveCfg.baseUrl}
+												onChange={(value) =>
+													setDraftField(id, { baseUrl: value })
 												}
-											}}
-											placeholder={COMMERCIAL_MT_DEFAULT_BASE_URLS[id]}
-											className={PROVIDER_INPUT_CLASS}
-											spellCheck={false}
-											autoComplete="off"
-										/>
+												onBlur={() => {
+													const trimmed = effectiveCfg.baseUrl
+														.trim()
+														.replace(/\/+$/, "");
+													if (trimmed !== effectiveCfg.baseUrl) {
+														setDraftField(id, { baseUrl: trimmed });
+													}
+												}}
+												onSelectPreset={(preset) => {
+													setDraftField(
+														id,
+														applyOpenAiCompatibleTranslatePreset(
+															preset,
+															effectiveCfg.model,
+														),
+													);
+													setCommercialProbeMap((prev) => ({
+														...prev,
+														[id]: "idle",
+													}));
+												}}
+												placeholder={COMMERCIAL_MT_DEFAULT_BASE_URLS[id]}
+												className="min-w-0 flex-1"
+												inputClassName={PROVIDER_INPUT_CLASS}
+											/>
+										) : (
+											<Input
+												id={`${inputPrefix}-base-url`}
+												value={effectiveCfg.baseUrl}
+												onChange={(e) =>
+													setDraftField(id, { baseUrl: e.target.value })
+												}
+												onBlur={() => {
+													const trimmed = effectiveCfg.baseUrl
+														.trim()
+														.replace(/\/+$/, "");
+													if (trimmed !== effectiveCfg.baseUrl) {
+														setDraftField(id, { baseUrl: trimmed });
+													}
+												}}
+												placeholder={COMMERCIAL_MT_DEFAULT_BASE_URLS[id]}
+												className={PROVIDER_INPUT_CLASS}
+												spellCheck={false}
+												autoComplete="off"
+											/>
+										)}
 									</ProviderFieldRow>
 									{id === "openaiCompatible" ? (
 										<>

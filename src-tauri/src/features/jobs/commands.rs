@@ -213,6 +213,35 @@ pub async fn job_parse_refs_enqueue(
     .await)
 }
 
+/// Enqueue a tier-2 claim entailment check: every in-text claim is verified
+/// against the cited paper's full text through the configured decision
+/// provider; verdicts merge into the citation-check sidecar.
+#[tauri::command]
+#[specta::specta]
+pub async fn job_claim_check_enqueue(
+    app: tauri::AppHandle,
+    center: State<'_, JobCenter>,
+    args: JobEnqueueArgs,
+) -> Result<ApiResult<JobSnapshot>, String> {
+    let (vault, path) = try_job_paper!(args);
+    let lane = parse_lane(args.lane);
+    if !agentero_core::features::paper::analyze::refs::is_paper_scope(&vault, &path) {
+        return Ok(ApiResult::ok(JobSnapshot::skipped(
+            JobKind::ClaimCheck,
+            vault.to_string_lossy().to_string(),
+            Some(path),
+            lane,
+            "not a paper folder",
+        )));
+    }
+    Ok(start_enqueued(
+        &app,
+        &center,
+        center.enqueue_claim_check(&vault, &path, lane, args.force),
+    )
+    .await)
+}
+
 /// Enqueue a citation existence check: every parsed reference is resolved
 /// against Semantic Scholar / Crossref / OpenAlex and the verdicts persist
 /// to `source/agentero-citation-check.json`.

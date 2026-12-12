@@ -84,6 +84,9 @@
 		"saved": "Saved"
 	},
 	"remoteAccess": {
+		"readAccess": "Read this vault by default",
+		"writeAccess": "Edit notes, organize and import papers",
+		"runAgent": "Use Agent (can run actions and change files)",
 		"title": "Mobile access",
 		"localVaultRequired": "Open a local Vault to enable mobile access.",
 		"hostName": {
@@ -227,6 +230,9 @@
 			"cookiePlaceholder": "Paste WebVPN cookie",
 			"login": "Open login",
 			"loginFailed": "Could not open the institution login",
+			"clearLogin": "Clear institution login state",
+			"clearLoginFailed": "Could not clear institution login state",
+			"notLoggedIn": "No saved institution session. Open login to sign in first.",
 			"cookieExpired": "Institution login expired. Open the gateway and sign in again; cookies are saved automatically.",
 			"typeLabel": "Access type",
 			"typeAuto": "Auto-detect",
@@ -236,6 +242,9 @@
 			"test": "Test",
 			"testing": "Testing…",
 			"probeIdle": "Not tested",
+			"probeNotLoggedIn": "Not signed in",
+			"probeSession": "Session saved",
+			"probeExpired": "Login expired",
 			"probeOk": "Available",
 			"probeFail": "Unavailable",
 			"probeProbing": "Testing…",
@@ -758,7 +767,13 @@
 				"placeholder": ""
 			},
 			"baseUrl": {
-				"label": "Base URL (optional)"
+				"label": "Base URL (optional)",
+				"presetsAria": "Base URL presets",
+				"presets": {
+					"openai": "OpenAI",
+					"minicpm52b": "ModelBest · MiniCPM5-2B",
+					"tencentHyMt3Lite": "Tencent TokenHub · Hy-MT3-1.8B"
+				}
 			},
 			"model": {
 				"label": "Model",

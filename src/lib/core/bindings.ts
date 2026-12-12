@@ -65,12 +65,23 @@ export const commands = {
 	 *  Returns true when the gateway session was verified.
 	 */
 	institutionProxyLoginOpen: (prefix: string, autoLogin: boolean | null) => typedError<boolean, string>(__TAURI_INVOKE("institution_proxy_login_open", { prefix, autoLogin })),
+	/**
+	 *  Clear the saved institution proxy cookie, close any open login window for
+	 *  the gateway, and delete matching gateway (and CARSI publisher) cookies from
+	 *  the WebView cookie store so the next sign-in starts fresh.
+	 */
+	institutionProxyLoginClear: (prefix: string | null) => __TAURI_INVOKE<ApiResult<AppSettings_Serialize>>("institution_proxy_login_clear", { prefix }),
 	/**  Use the official sign-in page, including any MFA required by the account. */
 	openreviewAuthLoginOpen: () => typedError<boolean, string>(__TAURI_INVOKE("openreview_auth_login_open")),
 	/**  Return the expiry of the account session for the Settings indicator. */
 	openreviewAccountExpiry: () => __TAURI_INVOKE<number | null>("openreview_account_expiry"),
 	builtinProviderStatus: () => __TAURI_INVOKE<ApiResult<BuiltinProviderStatus>>("builtin_provider_status"),
 	decisionGatewayDecide: (request: DecisionGatewayRequest) => __TAURI_INVOKE<ApiResult<DecisionGatewayResponse>>("decision_gateway_decide", { request }),
+	/**
+	 *  Prepare all six pinned fonts in the application cache. Concurrent windows
+	 *  share both success and failure. A later call verifies the cache again.
+	 */
+	ensureReflowFonts: () => __TAURI_INVOKE<ApiResult<ReflowFontFiles>>("ensure_reflow_fonts"),
 	layoutModelStatus: () => __TAURI_INVOKE<ApiResult<LayoutModelStatus>>("layout_model_status"),
 	layoutRemoteAnalyzePdf: (args: LayoutRemoteAnalyzePdfArgs) => __TAURI_INVOKE<ApiResult<LayoutRemoteAnalyzePdfResult>>("layout_remote_analyze_pdf", { args }),
 	/**
@@ -143,6 +154,12 @@ export const commands = {
 	 *  to `source/agentero-citation-check.json`.
 	 */
 	jobCitationCheckEnqueue: (args: JobEnqueueArgs) => typedError<ApiResult<JobSnapshot>, string>(__TAURI_INVOKE("job_citation_check_enqueue", { args })),
+	/**
+	 *  Enqueue a tier-2 claim entailment check: every in-text claim is verified
+	 *  against the cited paper's full text through the configured decision
+	 *  provider; verdicts merge into the citation-check sidecar.
+	 */
+	jobClaimCheckEnqueue: (args: JobEnqueueArgs) => typedError<ApiResult<JobSnapshot>, string>(__TAURI_INVOKE("job_claim_check_enqueue", { args })),
 	jobParseBodyEnqueue: (args: JobParseBodyEnqueueArgs) => typedError<ApiResult<JobSnapshot>, string>(__TAURI_INVOKE("job_parse_body_enqueue", { args })),
 	jobLayoutAnalyzeEnqueue: (args: JobLayoutAnalyzeEnqueueArgs) => typedError<ApiResult<JobSnapshot>, string>(__TAURI_INVOKE("job_layout_analyze_enqueue", { args })),
 	/**  Request a document translation through the same queue used by imports. */
@@ -617,7 +634,7 @@ export const commands = {
 	bridgeStop: () => __TAURI_INVOKE<ApiResult<null>>("bridge_stop"),
 	bridgeStatus: () => __TAURI_INVOKE<ApiResult<BridgeStatus>>("bridge_status"),
 	bridgeOffer: () => __TAURI_INVOKE<ApiResult<BridgeOfferResult>>("bridge_offer"),
-	bridgePairRespond: (requestId: string, allowed: boolean) => __TAURI_INVOKE<ApiResult<boolean>>("bridge_pair_respond", { requestId, allowed }),
+	bridgePairRespond: (requestId: string, allowed: boolean, write: boolean, agent: boolean) => __TAURI_INVOKE<ApiResult<boolean>>("bridge_pair_respond", { requestId, allowed, write, agent }),
 	bridgeDevices: () => __TAURI_INVOKE<ApiResult<BridgeDevice[]>>("bridge_devices"),
 	bridgeRevokeDevice: (deviceId: string) => __TAURI_INVOKE<ApiResult<boolean>>("bridge_revoke_device", { deviceId }),
 	/**
@@ -681,6 +698,24 @@ export const commands = {
 	agentDeleteSession: (agentId: string | null, sessionId: string, vaultPath: string | null) => typedError<ApiResult<AcpDeleteSessionResult_Serialize>, string>(__TAURI_INVOKE("agent_delete_session", { agentId, sessionId, vaultPath })),
 	/**  Background ACP start when Chat opens — loads models/context without a user prompt. */
 	agentWarm: (request: WarmRequest_Deserialize) => typedError<ApiResult<WarmResult_Serialize>, string>(__TAURI_INVOKE("agent_warm", { request })),
+	/**  Start a new Agent Swarm with a coordinator harness and optional worker/role hints. */
+	agentSwarmStart: (request: SwarmStartRequest_Deserialize) => typedError<ApiResult<SwarmSnapshot_Serialize>, string>(__TAURI_INVOKE("agent_swarm_start", { request })),
+	/**  Send a user follow-up message to the coordinator or a named member in a Swarm. */
+	agentSwarmSend: (request: SwarmSendRequest_Deserialize) => typedError<ApiResult<SwarmSnapshot_Serialize>, string>(__TAURI_INVOKE("agent_swarm_send", { request })),
+	/**  List all persisted and active Swarms sorted newest-first. */
+	agentSwarmList: () => typedError<ApiResult<SwarmSnapshot_Serialize[]>, string>(__TAURI_INVOKE("agent_swarm_list")),
+	/**  Fetch the full snapshot for a single Swarm. */
+	agentSwarmGet: (swarmId: string) => typedError<ApiResult<SwarmSnapshot_Serialize>, string>(__TAURI_INVOKE("agent_swarm_get", { swarmId })),
+	/**  Manually add a worker member to an active or waiting Swarm. */
+	agentSwarmAddMember: (request: SwarmAddMemberRequest_Deserialize) => typedError<ApiResult<SwarmSnapshot_Serialize>, string>(__TAURI_INVOKE("agent_swarm_add_member", { request })),
+	/**  Stop and kill a single worker member in a Swarm. */
+	agentSwarmKillMember: (swarmId: string, memberName: string) => typedError<ApiResult<SwarmSnapshot_Serialize>, string>(__TAURI_INVOKE("agent_swarm_kill_member", { swarmId, memberName })),
+	/**  Interrupt all running turns in a Swarm and pause automatic wakeups. */
+	agentSwarmInterrupt: (swarmId: string) => typedError<ApiResult<SwarmSnapshot_Serialize>, string>(__TAURI_INVOKE("agent_swarm_interrupt", { swarmId })),
+	/**  Permanently stop a Swarm and cancel all active member turns. */
+	agentSwarmStop: (swarmId: string) => typedError<ApiResult<SwarmSnapshot_Serialize>, string>(__TAURI_INVOKE("agent_swarm_stop", { swarmId })),
+	/**  Delete a Swarm from memory and disk, cancelling active turns if any. */
+	agentSwarmDelete: (swarmId: string) => typedError<ApiResult<boolean>, string>(__TAURI_INVOKE("agent_swarm_delete", { swarmId })),
 	/**  Read Pi's effective project-trust decision for a local Vault. */
 	agentPiProjectTrustStatus: (agentId: string, vaultPath: string) => __TAURI_INVOKE<ApiResult<PiProjectTrustStatus>>("agent_pi_project_trust_status", { agentId, vaultPath }),
 	/**
@@ -1075,6 +1110,9 @@ export const events = {
 	agentSessionInfo: makeEvent<AgentSessionInfoEvt_Deserialize>("agent:session-info"),
 	agentStatus: makeEvent<AgentStatusEvt_Deserialize>("agent:status"),
 	agentStream: makeEvent<AgentStreamEvt>("agent:stream"),
+	agentSwarmPost: makeEvent<AgentSwarmPostEvt_Deserialize>("agent:swarm-post"),
+	agentSwarmStream: makeEvent<AgentSwarmStreamEvt_Deserialize>("agent:swarm-stream"),
+	agentSwarmUpdated: makeEvent<AgentSwarmUpdatedEvt_Deserialize>("agent:swarm-updated"),
 	agentTool: makeEvent<AgentToolEvt_Deserialize>("agent:tool"),
 	agentUsage: makeEvent<AgentUsageEvt_Deserialize>("agent:usage"),
 	bridgeHostStatus: makeEvent<BridgeHostStatusEvent>("bridge:host-status"),
@@ -1844,6 +1882,24 @@ export type AgentSubagentMeta_Serialize = {
 	background: boolean,
 };
 
+export type AgentSwarmPostEvt = AgentSwarmPostEvt_Serialize | AgentSwarmPostEvt_Deserialize;
+
+export type AgentSwarmPostEvt_Deserialize = SwarmPostEvent_Deserialize;
+
+export type AgentSwarmPostEvt_Serialize = SwarmPostEvent_Serialize;
+
+export type AgentSwarmStreamEvt = AgentSwarmStreamEvt_Serialize | AgentSwarmStreamEvt_Deserialize;
+
+export type AgentSwarmStreamEvt_Deserialize = SwarmStreamEvent_Deserialize;
+
+export type AgentSwarmStreamEvt_Serialize = SwarmStreamEvent_Serialize;
+
+export type AgentSwarmUpdatedEvt = AgentSwarmUpdatedEvt_Serialize | AgentSwarmUpdatedEvt_Deserialize;
+
+export type AgentSwarmUpdatedEvt_Deserialize = SwarmUpdatedEvent_Deserialize;
+
+export type AgentSwarmUpdatedEvt_Serialize = SwarmUpdatedEvent_Serialize;
+
 export type AgentTemplate = "opencode" | 
 /**
  *  Hermes Agent native ACP (`hermes acp`).
@@ -2268,9 +2324,17 @@ export type AppSettings_Deserialize = {
 	institutionProxyPrefix?: string,
 	/**
 	 *  Session cookie sent along with institution proxy requests (pasted from
-	 *  the browser). Empty = no cookie.
+	 *  the browser). Empty = no cookie. Kept synced to the currently active
+	 *  gateway/mode bucket so CLI and core readers remain compatible.
 	 */
 	institutionProxyCookie?: string,
+	/**
+	 *  Per-gateway / per-mode saved institution proxy cookies. Keys are
+	 *  `"carsi"` for CARSI mode or the canonical normalized gateway prefix
+	 *  (trimmed, trailing `/` stripped) for non-CARSI gateways. Redacted on
+	 *  read so switching institutions preserves each saved session.
+	 */
+	institutionProxyCookies?: { [key in string]: string },
 	/**
 	 *  Gateway flavour: `auto` (fingerprint the prefix), `ezproxy` (query
 	 *  passthrough), `wengine` (path-rewriting WebVPN, e.g. ZJU) or
@@ -2458,9 +2522,17 @@ export type AppSettings_Serialize = {
 	institutionProxyPrefix: string,
 	/**
 	 *  Session cookie sent along with institution proxy requests (pasted from
-	 *  the browser). Empty = no cookie.
+	 *  the browser). Empty = no cookie. Kept synced to the currently active
+	 *  gateway/mode bucket so CLI and core readers remain compatible.
 	 */
 	institutionProxyCookie: string,
+	/**
+	 *  Per-gateway / per-mode saved institution proxy cookies. Keys are
+	 *  `"carsi"` for CARSI mode or the canonical normalized gateway prefix
+	 *  (trimmed, trailing `/` stripped) for non-CARSI gateways. Redacted on
+	 *  read so switching institutions preserves each saved session.
+	 */
+	institutionProxyCookies: { [key in string]: string },
 	/**
 	 *  Gateway flavour: `auto` (fingerprint the prefix), `ezproxy` (query
 	 *  passthrough), `wengine` (path-rewriting WebVPN, e.g. ZJU) or
@@ -2753,8 +2825,15 @@ export type Bbox = {
 	h: number | null,
 };
 
+export type BridgeAccess = {
+	vaultId: string,
+	write: boolean,
+	agent: boolean,
+};
+
 /**  A client device that was manually approved by the desktop user. */
 export type BridgeDevice = {
+	access?: BridgeAccess | null,
 	deviceId: string,
 	name: string,
 	publicKeyB64: string,
@@ -3289,6 +3368,9 @@ export type CitationCheckSidecar_Deserialize = {
 	generatedAt: string,
 	summary: CitationCheckSummary,
 	entries?: CitationCheckEntry_Deserialize[],
+	/**  Tier-2 claim verdicts, filled by the claim-check job. */
+	claims?: ClaimCheckEntry_Deserialize[],
+	claimSummary?: ClaimCheckSummary | null,
 };
 
 export type CitationCheckSidecar_Serialize = {
@@ -3296,6 +3378,9 @@ export type CitationCheckSidecar_Serialize = {
 	generatedAt: string,
 	summary: CitationCheckSummary,
 	entries?: CitationCheckEntry_Serialize[],
+	/**  Tier-2 claim verdicts, filled by the claim-check job. */
+	claims?: ClaimCheckEntry_Serialize[],
+	claimSummary?: ClaimCheckSummary | null,
 };
 
 export type CitationCheckSummary = {
@@ -3511,6 +3596,58 @@ export type CitingScanResult_Serialize = {
 	candidates: CitingCandidate_Serialize[],
 	cancelled: boolean,
 	messages: string[],
+};
+
+/**
+ *  Verdict for one in-text claim's attribution to a reference (tier 2):
+ *  `supported` | `contradicted` | `inconclusive` | `no-text` | `error`.
+ */
+export type ClaimCheckEntry = ClaimCheckEntry_Serialize | ClaimCheckEntry_Deserialize;
+
+/**
+ *  Verdict for one in-text claim's attribution to a reference (tier 2):
+ *  `supported` | `contradicted` | `inconclusive` | `no-text` | `error`.
+ */
+export type ClaimCheckEntry_Deserialize = {
+	claimId: string,
+	/**  The in-text claim sentence, cite markers rendered as `[key]`. */
+	sentence: string,
+	/**  Sidecar citation id the claim is attributed to. */
+	citationId: string,
+	verdict: string,
+	/**  Verbatim passage from the cited paper that settles the verdict. */
+	evidence?: string | null,
+	/**  `library` (the matched paper's PAPER.md) or `open-access-pdf`. */
+	evidenceSource?: string | null,
+};
+
+/**
+ *  Verdict for one in-text claim's attribution to a reference (tier 2):
+ *  `supported` | `contradicted` | `inconclusive` | `no-text` | `error`.
+ */
+export type ClaimCheckEntry_Serialize = {
+	claimId: string,
+	/**  The in-text claim sentence, cite markers rendered as `[key]`. */
+	sentence: string,
+	/**  Sidecar citation id the claim is attributed to. */
+	citationId: string,
+	verdict: string,
+	/**  Verbatim passage from the cited paper that settles the verdict. */
+	evidence?: string | null,
+	/**  `library` (the matched paper's PAPER.md) or `open-access-pdf`. */
+	evidenceSource?: string | null,
+};
+
+export type ClaimCheckSummary = {
+	total: number,
+	supported: number,
+	contradicted: number,
+	/**  The model could not tell from the available text. */
+	inconclusive: number,
+	/**  No full text was available for the cited reference. */
+	noText: number,
+	/**  Verification requests that failed (network / provider). */
+	failed: number,
 };
 
 export type ClearAndReparseResult = {
@@ -4665,7 +4802,7 @@ export type JobImportEnqueueArgs = {
 	params?: Json | null,
 };
 
-export type JobKind = "parseRefs" | "parseBody" | "layoutAnalyze" | "layoutTranslate" | "downloadAssets" | "pageCount" | "wikiReindex" | "recognizeMetadata" | "import" | "connectorSync" | "modelDownload" | "citingScan" | "libraryIo" | "metadataRefresh" | "latexCompile" | "jevSmartHighlights" | "citationCheck";
+export type JobKind = "parseRefs" | "parseBody" | "layoutAnalyze" | "layoutTranslate" | "downloadAssets" | "pageCount" | "wikiReindex" | "recognizeMetadata" | "import" | "connectorSync" | "modelDownload" | "citingScan" | "libraryIo" | "metadataRefresh" | "latexCompile" | "jevSmartHighlights" | "citationCheck" | "claimCheck";
 
 export type JobLane = "focus" | "normal" | "idle";
 
@@ -5510,13 +5647,13 @@ export type MachineProbe_Serialize = {
 
 /**
  *  The authoritative record a reference matched, for "use the correct
- *  reference" fixes and deep links.
+ *  reference" fixes, deep links and (tier 2) evidence full texts.
  */
 export type MatchedRecord = MatchedRecord_Serialize | MatchedRecord_Deserialize;
 
 /**
  *  The authoritative record a reference matched, for "use the correct
- *  reference" fixes and deep links.
+ *  reference" fixes, deep links and (tier 2) evidence full texts.
  */
 export type MatchedRecord_Deserialize = {
 	title: string,
@@ -5525,13 +5662,18 @@ export type MatchedRecord_Deserialize = {
 	venue?: string | null,
 	doi?: string | null,
 	arxivId?: string | null,
+	/**
+	 *  Open-access PDF, when the source knows one; tier-2 claim checks
+	 *  download it as evidence.
+	 */
+	pdfUrl?: string | null,
 	/**  `s2` | `crossref` | `openalex`. */
 	source: string,
 };
 
 /**
  *  The authoritative record a reference matched, for "use the correct
- *  reference" fixes and deep links.
+ *  reference" fixes, deep links and (tier 2) evidence full texts.
  */
 export type MatchedRecord_Serialize = {
 	title: string,
@@ -5540,6 +5682,11 @@ export type MatchedRecord_Serialize = {
 	venue?: string | null,
 	doi?: string | null,
 	arxivId?: string | null,
+	/**
+	 *  Open-access PDF, when the source knows one; tier-2 claim checks
+	 *  download it as evidence.
+	 */
+	pdfUrl?: string | null,
 	/**  `s2` | `crossref` | `openalex`. */
 	source: string,
 };
@@ -6634,6 +6781,13 @@ export type RecommendResult = {
 	reusedCache: boolean,
 };
 
+export type ReflowFontFiles = {
+	paths: Partial<{ [key in ReflowFontRole]: string }>,
+	fontSetId: string,
+};
+
+export type ReflowFontRole = "regular" | "bold" | "italic" | "boldItalic" | "cjk" | "cjkBold";
+
 /**  Relay connection information embedded in a pairing offer. */
 export type RelayOffer = {
 	endpoint: string,
@@ -7381,6 +7535,296 @@ export type SubPanelLayoutsPatch = {
 	texSplitRatio?: number | null,
 	texReviewWidthPx?: number | null,
 	sidebarFilesTree?: SidebarFilesTreePatch | null,
+};
+
+/**  Workspace access mode governing write-lock serialization for a member. */
+export type SwarmAccessMode = "read-only" | "read-write";
+
+/**  Request to manually add a worker member to a Swarm. */
+export type SwarmAddMemberRequest = SwarmAddMemberRequest_Serialize | SwarmAddMemberRequest_Deserialize;
+
+/**  Request to manually add a worker member to a Swarm. */
+export type SwarmAddMemberRequest_Deserialize = {
+	swarmId: string,
+	name: string,
+	agentId?: string | null,
+	modelId?: string | null,
+	roleId?: string | null,
+	roleName?: string | null,
+	roleInstructions?: string | null,
+	accessMode?: SwarmAccessMode | null,
+	brief: string,
+};
+
+/**  Request to manually add a worker member to a Swarm. */
+export type SwarmAddMemberRequest_Serialize = {
+	swarmId: string,
+	name: string,
+	agentId?: string | null,
+	modelId?: string | null,
+	roleId?: string | null,
+	roleName?: string | null,
+	roleInstructions?: string | null,
+	accessMode?: SwarmAccessMode | null,
+	brief: string,
+};
+
+/**  Public snapshot of one Swarm member. */
+export type SwarmMemberSnapshot = SwarmMemberSnapshot_Serialize | SwarmMemberSnapshot_Deserialize;
+
+/**  Public snapshot of one Swarm member. */
+export type SwarmMemberSnapshot_Deserialize = {
+	name: string,
+	isCoordinator: boolean,
+	agentId: string,
+	agentName: string,
+	agentTemplate: AgentTemplate,
+	modelId?: string | null,
+	roleId?: string | null,
+	roleName?: string | null,
+	accessMode: SwarmAccessMode,
+	status: SwarmMemberStatus,
+	brief: string,
+	sessionId: string,
+	providerSessionId?: string | null,
+	turns: number,
+	consecutiveFailures: number,
+	lastError?: string | null,
+	inputTokens: number,
+	outputTokens: number,
+	costUsd: number | null,
+	updatedAt: string,
+};
+
+/**  Public snapshot of one Swarm member. */
+export type SwarmMemberSnapshot_Serialize = {
+	name: string,
+	isCoordinator: boolean,
+	agentId: string,
+	agentName: string,
+	agentTemplate: AgentTemplate,
+	modelId?: string | null,
+	roleId?: string | null,
+	roleName?: string | null,
+	accessMode: SwarmAccessMode,
+	status: SwarmMemberStatus,
+	brief: string,
+	sessionId: string,
+	providerSessionId?: string | null,
+	turns: number,
+	consecutiveFailures: number,
+	lastError?: string | null,
+	inputTokens: number,
+	outputTokens: number,
+	costUsd: number | null,
+	updatedAt: string,
+};
+
+/**  Lifecycle state of an individual Swarm member (coordinator or worker). */
+export type SwarmMemberStatus = "starting" | "idle" | "running" | "awaiting-permission" | "failing" | "stopped";
+
+/**  One post on the shared Swarm message board. */
+export type SwarmPost = SwarmPost_Serialize | SwarmPost_Deserialize;
+
+/**  Payload for `agent:swarm-post`. */
+export type SwarmPostEvent = SwarmPostEvent_Serialize | SwarmPostEvent_Deserialize;
+
+/**  Payload for `agent:swarm-post`. */
+export type SwarmPostEvent_Deserialize = {
+	swarmId: string,
+	post: SwarmPost_Deserialize,
+};
+
+/**  Payload for `agent:swarm-post`. */
+export type SwarmPostEvent_Serialize = {
+	swarmId: string,
+	post: SwarmPost_Serialize,
+};
+
+/**  Message kind on the shared Swarm board. */
+export type SwarmPostKind = "user" | "brief" | "message" | "system" | "summary";
+
+/**  One post on the shared Swarm message board. */
+export type SwarmPost_Deserialize = {
+	id: number,
+	from: string,
+	to: string[],
+	kind: SwarmPostKind,
+	content: string,
+	replyPath?: string | null,
+	createdAt: string,
+};
+
+/**  One post on the shared Swarm message board. */
+export type SwarmPost_Serialize = {
+	id: number,
+	from: string,
+	to: string[],
+	kind: SwarmPostKind,
+	content: string,
+	replyPath?: string | null,
+	createdAt: string,
+};
+
+/**  Optional role preset advertised to the coordinator when recruiting workers. */
+export type SwarmRoleHint = SwarmRoleHint_Serialize | SwarmRoleHint_Deserialize;
+
+/**  Optional role preset advertised to the coordinator when recruiting workers. */
+export type SwarmRoleHint_Deserialize = {
+	id: string,
+	name: string,
+	description?: string | null,
+	agentId?: string | null,
+	preferredTemplates?: string[],
+	instructions?: string | null,
+	readOnly?: boolean,
+};
+
+/**  Optional role preset advertised to the coordinator when recruiting workers. */
+export type SwarmRoleHint_Serialize = {
+	id: string,
+	name: string,
+	description?: string | null,
+	agentId?: string | null,
+	preferredTemplates: string[],
+	instructions?: string | null,
+	readOnly: boolean,
+};
+
+/**  Request to send a user message into an active or waiting Swarm. */
+export type SwarmSendRequest = SwarmSendRequest_Serialize | SwarmSendRequest_Deserialize;
+
+/**  Request to send a user message into an active or waiting Swarm. */
+export type SwarmSendRequest_Deserialize = {
+	swarmId: string,
+	target?: string | null,
+	content: string,
+};
+
+/**  Request to send a user message into an active or waiting Swarm. */
+export type SwarmSendRequest_Serialize = {
+	swarmId: string,
+	target?: string | null,
+	content: string,
+};
+
+/**  Full public snapshot of a Swarm, emitted on every state transition. */
+export type SwarmSnapshot = SwarmSnapshot_Serialize | SwarmSnapshot_Deserialize;
+
+/**  Full public snapshot of a Swarm, emitted on every state transition. */
+export type SwarmSnapshot_Deserialize = {
+	swarmId: string,
+	title: string,
+	goal: string,
+	vaultPath?: string | null,
+	status: SwarmStatus,
+	permissionMode: string,
+	totalTurns: number,
+	maxTurns: number,
+	maxWorkers: number,
+	totalCostUsd: number | null,
+	members: SwarmMemberSnapshot_Deserialize[],
+	posts: SwarmPost_Deserialize[],
+	summary?: string | null,
+	createdAt: string,
+	updatedAt: string,
+};
+
+/**  Full public snapshot of a Swarm, emitted on every state transition. */
+export type SwarmSnapshot_Serialize = {
+	swarmId: string,
+	title: string,
+	goal: string,
+	vaultPath?: string | null,
+	status: SwarmStatus,
+	permissionMode: string,
+	totalTurns: number,
+	maxTurns: number,
+	maxWorkers: number,
+	totalCostUsd: number | null,
+	members: SwarmMemberSnapshot_Serialize[],
+	posts: SwarmPost_Serialize[],
+	summary?: string | null,
+	createdAt: string,
+	updatedAt: string,
+};
+
+/**  Request to launch a new Swarm with a coordinator and optional role/harness hints. */
+export type SwarmStartRequest = SwarmStartRequest_Serialize | SwarmStartRequest_Deserialize;
+
+/**  Request to launch a new Swarm with a coordinator and optional role/harness hints. */
+export type SwarmStartRequest_Deserialize = {
+	title?: string | null,
+	goal: string,
+	coordinatorAgentId?: string | null,
+	coordinatorModelId?: string | null,
+	vaultPath?: string | null,
+	allowedAgentIds?: string[],
+	defaultModels?: { [key in string]: string },
+	rolePresets?: SwarmRoleHint_Deserialize[],
+	maxWorkers?: number | null,
+	maxTurns?: number | null,
+	turnTimeoutSecs?: number | null,
+	permissionMode?: string | null,
+	unattended?: boolean,
+};
+
+/**  Request to launch a new Swarm with a coordinator and optional role/harness hints. */
+export type SwarmStartRequest_Serialize = {
+	title?: string | null,
+	goal: string,
+	coordinatorAgentId?: string | null,
+	coordinatorModelId?: string | null,
+	vaultPath?: string | null,
+	allowedAgentIds: string[],
+	defaultModels: { [key in string]: string },
+	rolePresets: SwarmRoleHint_Serialize[],
+	maxWorkers?: number | null,
+	maxTurns?: number | null,
+	turnTimeoutSecs?: number | null,
+	permissionMode?: string | null,
+	unattended: boolean,
+};
+
+/**  Overall lifecycle state of a Swarm. */
+export type SwarmStatus = "running" | "waiting" | "done" | "budget-exceeded" | "failed" | "stopped" | "stalled";
+
+/**  Payload for `agent:swarm-stream`. */
+export type SwarmStreamEvent = SwarmStreamEvent_Serialize | SwarmStreamEvent_Deserialize;
+
+/**  Payload for `agent:swarm-stream`. */
+export type SwarmStreamEvent_Deserialize = {
+	swarmId: string,
+	memberName: string,
+	sessionId: string,
+	kind: string,
+	delta: string,
+	toolTitle?: string | null,
+	toolStatus?: string | null,
+};
+
+/**  Payload for `agent:swarm-stream`. */
+export type SwarmStreamEvent_Serialize = {
+	swarmId: string,
+	memberName: string,
+	sessionId: string,
+	kind: string,
+	delta: string,
+	toolTitle?: string | null,
+	toolStatus?: string | null,
+};
+
+/**  Payload for `agent:swarm-updated`. */
+export type SwarmUpdatedEvent = SwarmUpdatedEvent_Serialize | SwarmUpdatedEvent_Deserialize;
+
+/**  Payload for `agent:swarm-updated`. */
+export type SwarmUpdatedEvent_Deserialize = {
+	swarm: SwarmSnapshot_Deserialize,
+};
+
+/**  Payload for `agent:swarm-updated`. */
+export type SwarmUpdatedEvent_Serialize = {
+	swarm: SwarmSnapshot_Serialize,
 };
 
 export type SyncBackendConfig = SyncBackendConfig_Serialize | SyncBackendConfig_Deserialize;

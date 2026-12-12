@@ -11,6 +11,7 @@ import { useTranslation } from "react-i18next";
 import { ChoiceCard } from "@/components/onboarding/choice-card";
 import type { OnboardingStepId } from "@/components/onboarding/flow";
 import { ProbeDot } from "@/components/settings/provider-card";
+import { TranslateBaseUrlInput } from "@/components/settings/translate-base-url-input";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -35,12 +36,13 @@ import type {
 } from "@/lib/settings";
 import { saveSettingsAsync } from "@/lib/settings";
 import {
+	applyOpenAiCompatibleTranslatePreset,
 	COMMERCIAL_MT_DEFAULT_BASE_URLS,
-	COMMERCIAL_MT_DOCS_URLS,
 	COMMERCIAL_MT_PROVIDER_IDS,
 	isCommercialTranslateProvider,
 	isTranslateProviderId,
 	probeCommercialMtProvider,
+	resolveCommercialMtDocsUrl,
 } from "@/lib/translate";
 import {
 	DEFAULT_TRANSLATE_SETTINGS,
@@ -77,7 +79,11 @@ export function TranslateStep({
 		? tr.providerConfigs[tr.provider as CommercialTranslateProviderId]
 		: undefined;
 	const [mode, setMode] = useState<"choose" | "configure">("choose");
-	const [draft, setDraft] = useState<{ apiKey?: string; baseUrl?: string }>({});
+	const [draft, setDraft] = useState<{
+		apiKey?: string;
+		baseUrl?: string;
+		model?: string;
+	}>({});
 	const [probe, setProbe] = useState<ProbeStatus>("idle");
 
 	// Free translation is preselected, so the step never blocks Next. The
@@ -109,6 +115,15 @@ export function TranslateStep({
 		draft.apiKey !== undefined ? draft.apiKey : (stored?.apiKey ?? "");
 	const displayBaseUrl =
 		draft.baseUrl !== undefined ? draft.baseUrl : (stored?.baseUrl ?? "");
+	const displayModel =
+		draft.model !== undefined ? draft.model : (stored?.model ?? "");
+	const activeCommercialId = isCommercial
+		? (tr.provider as CommercialTranslateProviderId)
+		: FIRST_COMMERCIAL_PROVIDER;
+	const docsUrl = resolveCommercialMtDocsUrl(
+		activeCommercialId,
+		displayBaseUrl,
+	);
 
 	const onProviderChange = (value: string) => {
 		if (!isTranslateProviderId(value)) return;
@@ -126,8 +141,15 @@ export function TranslateStep({
 		const baseUrl = (draft.baseUrl ?? storedCfg.baseUrl)
 			.trim()
 			.replace(/\/+$/, "");
+		const model = (draft.model ?? storedCfg.model).trim();
 		if (!apiKey) return;
-		const toSave: TranslateProviderConfig = { ...storedCfg, apiKey, baseUrl };
+		if (pid === "openaiCompatible" && !model) return;
+		const toSave: TranslateProviderConfig = {
+			...storedCfg,
+			apiKey,
+			baseUrl,
+			model,
+		};
 		const masked = isSecretMask(apiKey) ? apiKey : maskSecret(apiKey);
 		const nextTranslate = {
 			...tr,
@@ -212,22 +234,23 @@ export function TranslateStep({
 							size="icon-xs"
 							className="shrink-0"
 							aria-label={t("translate.openDocs")}
-							title={t("translate.openDocs")}
-							onClick={() =>
-								openExternalUrl(
-									COMMERCIAL_MT_DOCS_URLS[
-										tr.provider as CommercialTranslateProviderId
-									],
-								)
-							}
+							title={docsUrl}
+							onClick={() => openExternalUrl(docsUrl)}
 						>
 							<ExternalLink className="size-4" />
 						</Button>
 					</TooltipTrigger>
 					<TooltipContent className="max-w-xs">
-						{t(
-							`settings:translate.providerDesc.${tr.provider}` as "settings:translate.providerDesc.deepl",
-						)}
+						<p>
+							{t(
+								`settings:translate.providerDesc.${tr.provider}` as "settings:translate.providerDesc.deepl",
+							)}
+						</p>
+						{tr.provider === "openaiCompatible" ? (
+							<p className="mt-1 break-all font-mono text-[11px] opacity-80">
+								{docsUrl}
+							</p>
+						) : null}
 					</TooltipContent>
 				</Tooltip>
 				<div className="ml-auto flex items-center gap-2">
@@ -243,7 +266,11 @@ export function TranslateStep({
 						// probing so the disabled fade cannot flash a grey block behind
 						// the spinner.
 						className={probe === "probing" ? "disabled:opacity-100" : undefined}
-						disabled={probe === "probing" || !displayKey.trim()}
+						disabled={
+							probe === "probing" ||
+							!displayKey.trim() ||
+							(tr.provider === "openaiCompatible" && !displayModel.trim())
+						}
 						onClick={() => void confirmCommercial()}
 					>
 						{probe === "probing" ? (
@@ -263,16 +290,46 @@ export function TranslateStep({
 				className="h-8"
 			/>
 
-			<Input
-				value={displayBaseUrl}
-				placeholder={
-					COMMERCIAL_MT_DEFAULT_BASE_URLS[
-						tr.provider as CommercialTranslateProviderId
-					] ?? t("translate.endpointPlaceholder")
-				}
-				onChange={(e) => setDraft((d) => ({ ...d, baseUrl: e.target.value }))}
-				className="h-8 font-mono text-xs"
-			/>
+			{tr.provider === "openaiCompatible" ? (
+				<>
+					<TranslateBaseUrlInput
+						value={displayBaseUrl}
+						placeholder={
+							COMMERCIAL_MT_DEFAULT_BASE_URLS[activeCommercialId] ??
+							t("translate.endpointPlaceholder")
+						}
+						onChange={(value) => setDraft((d) => ({ ...d, baseUrl: value }))}
+						onSelectPreset={(preset) => {
+							setDraft((d) => ({
+								...d,
+								...applyOpenAiCompatibleTranslatePreset(preset, displayModel),
+							}));
+							setProbe("idle");
+						}}
+						inputClassName="h-8 font-mono text-xs"
+					/>
+					<Input
+						value={displayModel}
+						placeholder={t(
+							"settings:translate.providerConfig.model.placeholder",
+						)}
+						onChange={(e) => setDraft((d) => ({ ...d, model: e.target.value }))}
+						className="h-8 font-mono text-xs"
+						spellCheck={false}
+						autoComplete="off"
+					/>
+				</>
+			) : (
+				<Input
+					value={displayBaseUrl}
+					placeholder={
+						COMMERCIAL_MT_DEFAULT_BASE_URLS[activeCommercialId] ??
+						t("translate.endpointPlaceholder")
+					}
+					onChange={(e) => setDraft((d) => ({ ...d, baseUrl: e.target.value }))}
+					className="h-8 font-mono text-xs"
+				/>
+			)}
 		</div>
 	);
 }

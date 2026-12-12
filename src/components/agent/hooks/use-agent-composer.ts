@@ -15,6 +15,7 @@ import {
 	useRef,
 	useState,
 } from "react";
+import { useTranslation } from "react-i18next";
 import type { ComposerInlineInputHandle } from "@/components/agent/composer/composer-inline-input";
 import type { AgentPanelRefs } from "@/components/agent/hooks/use-agent-panel-context";
 import { useChatInputTarget } from "@/components/agent/hooks/use-chat-input-target";
@@ -80,6 +81,7 @@ import {
 	type AcpCommand,
 	acpCommandInvocation,
 	buildSlashOptions,
+	createSwarmSlashCommand,
 } from "@/lib/agent/slash-commands";
 import {
 	claimVisualDraftsForRecipient,
@@ -136,6 +138,8 @@ export type UseAgentComposerOptions = {
 	skills: AgentSkill[];
 	acpCommandsByAgent: Record<string, AcpCommand[]>;
 	selectedAgentId: string | null;
+	/** Chat-only built-in agents (e.g. Zhihu) exclude local orchestration commands like `/swarm`. */
+	chatOnlyAgent?: boolean;
 	/** Active composer session. Visual markers are diffed inside this identity. */
 	sessionId: string;
 	lines: ChatLine[];
@@ -218,11 +222,13 @@ export function useAgentComposer({
 	skills,
 	acpCommandsByAgent,
 	selectedAgentId,
+	chatOnlyAgent = false,
 	sessionId,
 	lines,
 	activeTabIsRunning,
 	cancelCurrentRun,
 }: UseAgentComposerOptions): AgentComposer {
+	const { t } = useTranslation("agent");
 	const { scopeId } = useAgentSessionScope();
 	/** Pinned selections / Add to chat / seeds go to the visible chat surface. */
 	const inputTarget = useChatInputTarget();
@@ -605,12 +611,29 @@ export function useAgentComposer({
 	const slashMatch = triggerText.match(/(^|\s|\uFFFC)\/([^\s]*)$/);
 	const slashQuery = slashMatch?.[2]?.toLocaleLowerCase() ?? "";
 	const slashCommands = acpCommandsByAgent[selectedAgentId ?? ""] ?? [];
+	const builtInSlashCommands = useMemo<AcpCommand[]>(() => {
+		if (chatOnlyAgent) return [];
+		return [
+			createSwarmSlashCommand({
+				description: t("swarm.slashDescription"),
+				inputHint: t("swarm.slashHint"),
+			}),
+		];
+	}, [chatOnlyAgent, t]);
 	const slashOptions = useMemo(() => {
 		if (!slashMatch) return [];
 		return buildSlashOptions(slashCommands, skills, slashQuery, {
 			selectedSkillIds: new Set(selectedSkillIds),
+			builtInCommands: builtInSlashCommands,
 		});
-	}, [slashCommands, slashMatch, slashQuery, selectedSkillIds, skills]);
+	}, [
+		builtInSlashCommands,
+		slashCommands,
+		slashMatch,
+		slashQuery,
+		selectedSkillIds,
+		skills,
+	]);
 
 	const showMentionMenu =
 		!composerMenuDismissed &&

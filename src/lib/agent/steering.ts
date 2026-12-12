@@ -46,6 +46,7 @@ export function canSteerComposerText(
 	const text = stripInlineTokens(textRaw).trim();
 	if (!text) return false;
 	if (text === "/fork" || text.startsWith("/fork ")) return false;
+	if (text === "/swarm" || text.startsWith("/swarm ")) return false;
 	if (context.isAcpCommand) return false;
 	if (
 		context.hasMentionedPaths ||

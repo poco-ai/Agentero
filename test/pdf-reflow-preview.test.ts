@@ -21,8 +21,9 @@ vi.mock("@/lib/core/logger", () => ({
 		run(),
 	logger: { warn: vi.fn(), info: vi.fn(), debug: vi.fn(), error: vi.fn() },
 }));
-vi.mock("@/lib/pdf/reflow/fonts", () => ({
-	loadReflowFonts: vi.fn(async () => ({})),
+vi.mock("@/lib/pdf/reflow/fonts", async (importOriginal) => ({
+	...(await importOriginal<typeof import("@/lib/pdf/reflow/fonts")>()),
+	loadReflowFonts: vi.fn(async () => ({ bytes: {}, fontSetId: "test" })),
 }));
 vi.mock("@/lib/pdf/reflow/export", () => ({
 	buildReflowPage: vi.fn(),

@@ -7,8 +7,11 @@ import {
 	CircleSlash,
 	Import,
 	Loader2,
+	MessageSquareCheck,
+	MessageSquareWarning,
 	RefreshCw,
 	ShieldCheck,
+	XCircle,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -41,6 +44,7 @@ import {
 	citationExternalUrl,
 	citationImportIdentifier,
 	enqueueCitationCheck,
+	enqueueClaimCheck,
 	paperRefsParse,
 } from "@/lib/paper/refs";
 import { joinVaultPath } from "@/lib/vault/path";
@@ -93,10 +97,11 @@ export function ReferencesPanel({
 		vaultPath,
 		paperPath,
 	);
-	const { check, running: checkRunning } = useCitationCheckSidecar(
-		vaultPath,
-		paperPath,
-	);
+	const {
+		check,
+		running: checkRunning,
+		claimRunning,
+	} = useCitationCheckSidecar(vaultPath, paperPath);
 	const [parsing, setParsing] = useState(false);
 	const [filter, setFilter] = useState("");
 	const [statusFilter, setStatusFilter] = useState<
@@ -144,6 +149,17 @@ export function ReferencesPanel({
 		[vaultPath, paperPath, t, setSidecar],
 	);
 
+	const runClaimCheck = useCallback(async () => {
+		if (!vaultPath || !paperPath) return;
+		try {
+			await enqueueClaimCheck(vaultPath, paperPath, false);
+		} catch (error) {
+			notifyError(t("references.claimsFailed"), {
+				description: errorText(error),
+			});
+		}
+	}, [vaultPath, paperPath, t]);
+
 	const openMatched = useCallback(
 		(citation: Citation) => {
 			if (!vaultPath || !citation.localMatch) return;
@@ -153,6 +169,10 @@ export function ReferencesPanel({
 	);
 
 	const citations = sidecar?.citations ?? [];
+	const byId = useMemo(
+		() => new Map(citations.map((c) => [c.id, c])),
+		[citations],
+	);
 	const needle = filter.trim().toLowerCase();
 	// Check verdicts keyed by citation id (entries carry `citationId`).
 	const checkById = useMemo(() => {
@@ -219,6 +239,77 @@ export function ReferencesPanel({
 		</PanelEmptyState>
 	) : (
 		<>
+			{compact ? (
+				// Compact rail (the PDF left panel — the only mount today):
+				// a slim action row carries the controls the full header owns.
+				<div className="flex items-center justify-between gap-1 border-b px-2 py-1">
+					<span className="truncate text-caption text-muted-foreground">
+						{t("references.title")}
+					</span>
+					<span className="flex shrink-0 items-center gap-0.5">
+						<TooltipProvider delayDuration={250}>
+							<Tooltip>
+								<TooltipTrigger asChild>
+									<QuietIconButton
+										aria-label={t("references.check")}
+										disabled={checkRunning}
+										onClick={() => void runCheck()}
+									>
+										<ShieldCheck
+											className={cn(
+												"size-3.5",
+												checkRunning && "animate-pulse",
+											)}
+										/>
+									</QuietIconButton>
+								</TooltipTrigger>
+								<TooltipContent side="bottom">
+									{t("references.checkTooltip")}
+								</TooltipContent>
+							</Tooltip>
+						</TooltipProvider>
+						<TooltipProvider delayDuration={250}>
+							<Tooltip>
+								<TooltipTrigger asChild>
+									<QuietIconButton
+										aria-label={t("references.claims")}
+										disabled={claimRunning}
+										onClick={() => void runClaimCheck()}
+									>
+										<MessageSquareCheck
+											className={cn(
+												"size-3.5",
+												claimRunning && "animate-pulse",
+											)}
+										/>
+									</QuietIconButton>
+								</TooltipTrigger>
+								<TooltipContent side="bottom">
+									{t("references.claimsTooltip")}
+								</TooltipContent>
+							</Tooltip>
+						</TooltipProvider>
+						<TooltipProvider delayDuration={250}>
+							<Tooltip>
+								<TooltipTrigger asChild>
+									<QuietIconButton
+										aria-label={t("references.reparse")}
+										disabled={parsing}
+										onClick={() => void runParse(true)}
+									>
+										<RefreshCw
+											className={cn("size-3.5", parsing && "animate-spin")}
+										/>
+									</QuietIconButton>
+								</TooltipTrigger>
+								<TooltipContent side="bottom">
+									{t("references.reparse")}
+								</TooltipContent>
+							</Tooltip>
+						</TooltipProvider>
+					</span>
+				</div>
+			) : null}
 			{compact ? null : (
 				<div className="border-b px-2 py-1.5">
 					<Input
@@ -233,6 +324,7 @@ export function ReferencesPanel({
 			{check && check.summary.total > 0 ? (
 				<CitationCheckSummaryRow
 					summary={check.summary}
+					visibleCount={visible.length}
 					active={statusFilter}
 					onSelect={setStatusFilter}
 				/>
@@ -263,6 +355,13 @@ export function ReferencesPanel({
 						))}
 					</ul>
 				)}
+				{check?.claims?.length ? (
+					<ClaimCheckSection
+						claims={check.claims}
+						summary={check.claimSummary}
+						citationById={byId}
+					/>
+				) : null}
 			</div>
 		</>
 	);
@@ -322,16 +421,128 @@ type CitationCheckSummary =
 	import("@/lib/paper/refs").CitationCheckSidecar["summary"];
 type CheckStatusFilter = "all" | "verified" | "minor" | "major" | "error";
 
+type ClaimEntry = import("@/lib/paper/refs").CitationClaimEntry;
+type ClaimSummary = import("@/lib/paper/refs").CitationClaimSummary;
+
+/**
+ * Tier-2 section below the reference list: every in-text claim with its
+ * verdict and the verbatim evidence passage. Visible only after the claim
+ * check ran.
+ */
+function ClaimCheckSection({
+	claims,
+	summary,
+	citationById,
+}: {
+	claims: ClaimEntry[];
+	summary?: ClaimSummary;
+	citationById: Map<string, Citation>;
+}) {
+	const { t } = useTranslation("viewer");
+	return (
+		<section className="mt-3 border-t border-border/60 pt-2">
+			<div className="flex items-center gap-1.5 px-1 pb-1">
+				<MessageSquareWarning
+					className="size-3.5 text-muted-foreground"
+					aria-hidden
+				/>
+				<span className="font-medium text-caption text-foreground">
+					{t("references.claims")}
+				</span>
+				<span className="ml-auto text-muted-foreground text-[11px] leading-4">
+					{summary ? t("references.claimsTotal", { count: summary.total }) : ""}
+				</span>
+			</div>
+			<ul className="space-y-1">
+				{claims.map((claim) => (
+					<li key={claim.claimId}>
+						<ClaimCard
+							claim={claim}
+							citation={citationById.get(claim.citationId)}
+						/>
+					</li>
+				))}
+			</ul>
+		</section>
+	);
+}
+
+/** One claim card: sentence, verdict chip, evidence quote, cited reference. */
+function ClaimCard({
+	claim,
+	citation,
+}: {
+	claim: ClaimEntry;
+	citation?: Citation;
+}) {
+	const { t } = useTranslation("viewer");
+	const verdict = claim.verdict;
+	const tone =
+		verdict === "supported"
+			? "text-emerald-600 dark:text-emerald-500"
+			: verdict === "contradicted"
+				? "text-destructive"
+				: "text-muted-foreground";
+	const icon =
+		verdict === "supported" ? (
+			<CheckCircle2
+				className="size-3.5 shrink-0 text-emerald-600 dark:text-emerald-500"
+				aria-hidden
+			/>
+		) : verdict === "contradicted" ? (
+			<XCircle className="size-3.5 shrink-0 text-destructive" aria-hidden />
+		) : (
+			<Loader2
+				className="size-3.5 shrink-0 text-muted-foreground"
+				aria-hidden
+			/>
+		);
+	return (
+		<PanelCard
+			className={
+				verdict === "contradicted"
+					? "border-l-2 border-l-destructive/70"
+					: verdict === "supported"
+						? "border-l-2 border-l-emerald-500/60"
+						: undefined
+			}
+		>
+			<p className="line-clamp-3 text-xs leading-relaxed text-foreground">
+				{claim.sentence}
+			</p>
+			<div className="mt-1 flex items-center gap-1.5">
+				{icon}
+				<span className={cn("text-caption", tone)}>
+					{t(`references.claimVerdict.${verdict}`)}
+				</span>
+				{citation?.metadata.title ? (
+					<span className="truncate text-muted-foreground text-[11px]">
+						→ {citation.metadata.title}
+					</span>
+				) : null}
+			</div>
+			{claim.evidence ? (
+				<blockquote className="mt-1.5 line-clamp-3 border-l-2 border-border/60 pl-2 text-[11px] leading-4 text-muted-foreground italic">
+					{claim.evidence}
+				</blockquote>
+			) : null}
+		</PanelCard>
+	);
+}
+
 /**
  * Check summary + status filter chips: one row under the filter input,
  * clickable chips narrow the list (All counts everything).
  */
 function CitationCheckSummaryRow({
 	summary,
+	visibleCount,
 	active,
 	onSelect,
 }: {
 	summary: CitationCheckSummary;
+	/** Rows currently visible (text filter + status filter applied). */
+	visibleCount: number;
 	active: CheckStatusFilter;
 	onSelect: (next: CheckStatusFilter) => void;
 }) {
@@ -397,7 +608,12 @@ function CitationCheckSummaryRow({
 				</button>
 			) : null}
 			<span className="ml-auto text-muted-foreground">
-				{t("references.checkTotal", { count: summary.total })}
+				{active !== "all"
+					? t("references.checkVisible", {
+							count: visibleCount,
+							total: summary.total,
+						})
+					: t("references.checkTotal", { count: summary.total })}
 				{summary.failed > 0
 					? ` · ${t("references.checkFailedCount", { count: summary.failed })}`
 					: ""}
@@ -405,6 +621,11 @@ function CitationCheckSummaryRow({
 					? ` · ${t("references.checkUnchecked", { count: unchecked })}`
 					: ""}
 			</span>
+			{summary.failed > 0 ? (
+				<p className="w-full pl-1 text-amber-600 dark:text-amber-500">
+					{t("references.checkRetryHint")}
+				</p>
+			) : null}
 		</div>
 	);
 }
@@ -477,9 +698,9 @@ function ReferenceCardBody({
 					{metaParts.join(" · ")}
 				</p>
 			) : null}
-			{entry && entry.issues.length > 0 ? (
+			{entry && (entry.issues?.length ?? 0) > 0 ? (
 				<ul className="mt-1 space-y-0.5">
-					{entry.issues.slice(0, 2).map((issue) => (
+					{(entry.issues ?? []).slice(0, 2).map((issue) => (
 						<li
 							key={`${issue.field}-${issue.message}`}
 							className={cn(
@@ -492,9 +713,9 @@ function ReferenceCardBody({
 							{issue.message}
 						</li>
 					))}
-					{entry.issues.length > 2 ? (
+					{(entry.issues?.length ?? 0) > 2 ? (
 						<li className="text-[11px] leading-4 text-muted-foreground">
-							+{entry.issues.length - 2}
+							+{(entry.issues?.length ?? 0) - 2}
 						</li>
 					) : null}
 				</ul>

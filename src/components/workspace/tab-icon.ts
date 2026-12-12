@@ -21,6 +21,7 @@ import {
 	Trash2,
 } from "lucide-react";
 import type { ComponentType, SVGProps } from "react";
+import { SwarmHiveIcon } from "@/components/agent/swarm/swarm-primitives";
 import { PLAZA_SOURCE_ICONS } from "@/components/plaza/source-icons";
 import { contextPathIcon } from "@/lib/agent/context-path-icon";
 import { plazaSourceForPath } from "@/lib/plaza";
@@ -67,6 +68,8 @@ export function sidebarTabIcon(target: SidebarPanelTarget): TabIcon {
 			return Plus;
 		case "terminal":
 			return SquareTerminal;
+		case "swarm":
+			return SwarmHiveIcon;
 		case "pdf":
 			return target.pane === "translation" ? Languages : FileType2;
 		default:

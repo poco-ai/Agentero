@@ -59,6 +59,150 @@ const EquationInput = createPrimitiveComponent(Textarea)({
 	propsHook: useEquationInput,
 });
 
+const EQUATION_BOX_CACHE_LIMIT = 512;
+const EQUATION_EVICT_DELAY_MS = 180;
+
+export type EquationBox = {
+	width: number;
+	height: number;
+	baselineDepth: number;
+};
+
+const EMPTY_EQUATION_BOX: EquationBox = {
+	width: 0,
+	height: 0,
+	baselineDepth: 0,
+};
+
+const equationBoxCache = new Map<string, EquationBox>();
+
+function equationBoxCacheKey(tex: string, displayMode: boolean): string {
+	return `${displayMode ? "1" : "0"}\u0000${tex}`;
+}
+
+function getCachedEquationBox(
+	tex: string,
+	displayMode: boolean,
+): EquationBox | undefined {
+	if (!tex) return undefined;
+	const key = equationBoxCacheKey(tex, displayMode);
+	const cached = equationBoxCache.get(key);
+	if (!cached) return undefined;
+	equationBoxCache.delete(key);
+	equationBoxCache.set(key, cached);
+	return cached;
+}
+
+function setCachedEquationBox(
+	tex: string,
+	displayMode: boolean,
+	box: EquationBox,
+): void {
+	if (!tex || box.height <= 0) return;
+	const key = equationBoxCacheKey(tex, displayMode);
+	equationBoxCache.delete(key);
+	equationBoxCache.set(key, box);
+	while (equationBoxCache.size > EQUATION_BOX_CACHE_LIMIT) {
+		const oldest = equationBoxCache.keys().next().value;
+		if (typeof oldest !== "string") break;
+		equationBoxCache.delete(oldest);
+	}
+}
+
+/** Test helper: drop cached equation footprints between tests. */
+export function resetEquationBoxCache(): void {
+	equationBoxCache.clear();
+}
+
+/**
+ * Measure a rendered KaTeX container's box and (for inline equations) how far
+ * the box extends below the first-line baseline.
+ */
+export function measureEquationBox(
+	container: HTMLElement,
+	measureBaseline: boolean,
+): EquationBox {
+	if (!measureBaseline) {
+		const rect = container.getBoundingClientRect();
+		return { width: rect.width, height: rect.height, baselineDepth: 0 };
+	}
+	const probe = container.ownerDocument.createElement("span");
+	probe.setAttribute("aria-hidden", "true");
+	probe.dataset.equationBaselineProbe = "";
+	probe.style.display = "inline-block";
+	probe.style.width = "0";
+	probe.style.height = "0";
+	probe.style.verticalAlign = "baseline";
+	container.prepend(probe);
+	const rect = container.getBoundingClientRect();
+	const probeRect = probe.getBoundingClientRect();
+	probe.remove();
+
+	let baselineDepth = 0;
+	if (
+		rect.height > 0 &&
+		probeRect.bottom > rect.top &&
+		probeRect.bottom <= rect.bottom
+	) {
+		baselineDepth = Math.min(
+			rect.height,
+			Math.max(0, rect.bottom - probeRect.bottom),
+		);
+	}
+	return { width: rect.width, height: rect.height, baselineDepth };
+}
+
+/**
+ * Replace a KaTeX subtree with a lightweight footprint placeholder while
+ * evicted. For inline equations inside `inline-flex items-baseline`, CSS
+ * ignores `vertical-align` on flex items; a single zero-width inline-block
+ * strut establishes the exact first-line baseline inside both flex and plain
+ * inline containers.
+ */
+export function applyEvictedEquationPlaceholder(
+	container: HTMLElement,
+	box: EquationBox,
+	{
+		preserveBox,
+		preserveHeight,
+	}: { preserveBox: boolean; preserveHeight: boolean },
+): void {
+	if (preserveBox) {
+		container.style.display = "inline-block";
+		container.style.width = `${box.width}px`;
+		container.style.height = `${box.height}px`;
+		if (box.height > 0 && box.baselineDepth > 0) {
+			container.style.lineHeight = "0";
+			container.style.fontSize = "0";
+			const strut = container.ownerDocument.createElement("span");
+			strut.setAttribute("aria-hidden", "true");
+			strut.dataset.equationBaselineStrut = "";
+			strut.style.display = "inline-block";
+			strut.style.width = "0";
+			strut.style.height = `${box.height}px`;
+			strut.style.verticalAlign = `-${box.baselineDepth}px`;
+			container.replaceChildren(strut);
+			return;
+		}
+		container.style.lineHeight = "";
+		container.style.fontSize = "";
+	} else if (preserveHeight) {
+		container.style.minHeight = `${box.height > 0 ? box.height : 64}px`;
+	}
+	container.replaceChildren();
+}
+
+export function clearEvictedEquationPlaceholderStyles(
+	container: HTMLElement,
+): void {
+	container.style.display = "";
+	container.style.width = "";
+	container.style.height = "";
+	container.style.lineHeight = "";
+	container.style.fontSize = "";
+	container.style.minHeight = "";
+}
+
 function useCachedEquationElement({
 	texExpression,
 	katexRef,
@@ -76,41 +220,53 @@ function useCachedEquationElement({
 	preserveBox?: boolean;
 	renderMode: "read" | "edit" | "export";
 }) {
+	const displayMode = Boolean(options.displayMode);
 	// Footprint of the last render. Eviction must not change the box: a display
 	// formula collapsing would change the document height, and an inline one
-	// changing width would re-wrap its line — either way every element after it
-	// moves, which drags other formulas across their in-view thresholds and makes
-	// the document shake.
-	const boxRef = React.useRef({ width: 0, height: 0 });
+	// changing width or baseline would re-wrap or shift its line — either way
+	// every element after it moves, which drags other formulas across their
+	// in-view thresholds and makes the document shake.
+	const boxRef = React.useRef<EquationBox>(
+		getCachedEquationBox(texExpression, displayMode) ?? EMPTY_EQUATION_BOX,
+	);
+	const boxTexRef = React.useRef(texExpression);
 
 	// biome-ignore lint/correctness/useExhaustiveDependencies: katexRef is a stable DOM container; only TeX changes and mode switches that move it should trigger re-render.
 	useEffect(() => {
 		const container = katexRef.current;
 		if (!container) return;
+		if (boxTexRef.current !== texExpression) {
+			boxTexRef.current = texExpression;
+			boxRef.current =
+				getCachedEquationBox(texExpression, displayMode) ?? EMPTY_EQUATION_BOX;
+		}
 		if (!enabled) {
+			if (texExpression.length === 0) {
+				clearEvictedEquationPlaceholderStyles(container);
+				container.replaceChildren();
+				return;
+			}
 			// Eviction is the whole point of `keepAlive: false`: a rendered KaTeX
 			// formula is hundreds of nodes, and a math-heavy note that has been
 			// scrolled through would otherwise keep every one of them in the DOM
 			// forever, making each later style/layout pass cost hundreds of ms.
-			if (preserveBox) {
-				// `min-width` does nothing on a non-replaced inline box, so the
-				// placeholder is made a sized inline-block instead.
-				container.style.display = "inline-block";
-				container.style.width = `${boxRef.current.width}px`;
-				container.style.height = `${boxRef.current.height}px`;
-			} else if (preserveHeight) {
-				container.style.minHeight = `${boxRef.current.height > 0 ? boxRef.current.height : 64}px`;
-			}
-			container.replaceChildren();
+			const box =
+				boxRef.current.height > 0
+					? boxRef.current
+					: (getCachedEquationBox(texExpression, displayMode) ??
+						boxRef.current);
+			boxRef.current = box;
+			applyEvictedEquationPlaceholder(container, box, {
+				preserveBox,
+				preserveHeight,
+			});
 			return;
 		}
-		container.style.display = "";
-		container.style.width = "";
-		container.style.height = "";
-		container.style.minHeight = "";
+		clearEvictedEquationPlaceholderStyles(container);
 		renderKatexToElement(texExpression, options, container);
-		const rect = container.getBoundingClientRect();
-		boxRef.current = { width: rect.width, height: rect.height };
+		const measured = measureEquationBox(container, preserveBox);
+		boxRef.current = measured;
+		setCachedEquationBox(texExpression, displayMode, measured);
 	}, [enabled, texExpression, options, renderMode]);
 }
 
@@ -201,6 +357,7 @@ export const EquationElement = memo(function EquationElement(
 		enabled: !exportMode,
 		keepAlive: false,
 		rootMargin: "1200px 0px",
+		evictDelayMs: EQUATION_EVICT_DELAY_MS,
 	});
 
 	useCachedEquationElement({
@@ -297,6 +454,7 @@ export const InlineEquationElement = memo(function InlineEquationElement(
 		enabled: !exportMode,
 		keepAlive: false,
 		rootMargin: "1200px 0px",
+		evictDelayMs: EQUATION_EVICT_DELAY_MS,
 	});
 	useCachedEquationElement({
 		texExpression: props.element.texExpression,

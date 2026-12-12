@@ -222,6 +222,7 @@ const PROJECTED_JOB_KINDS: ReadonlySet<JobKind> = new Set([
 	"metadataRefresh",
 	"jevSmartHighlights",
 	"citationCheck",
+	"claimCheck",
 ]);
 
 /**
@@ -328,6 +329,8 @@ function jobPanelTitle(job: JobChangedSnapshot): string {
 			return i18n.t("app:tasks.jevSmartHighlights");
 		case "citationCheck":
 			return i18n.t("app:tasks.citationCheck");
+		case "claimCheck":
+			return i18n.t("app:tasks.claimCheck");
 		default:
 			return i18n.t("app:tasks.layoutAnalysis");
 	}

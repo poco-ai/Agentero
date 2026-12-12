@@ -4,7 +4,7 @@
  * card and the References panel. Everything is lazy (only while a card is
  * expanded), best-effort and cached per identifier for the session.
  */
-import { Library, OctagonAlert, TriangleAlert } from "lucide-react";
+import { Library, Loader2, OctagonAlert, TriangleAlert } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useSettings } from "@/hooks/use-app-stores";
@@ -93,7 +93,7 @@ export function useCitationExtras({
 		void fetchCitationCheckSidecar(vaultPath, paperPath).then((sidecar) => {
 			if (cancelled) return;
 			setCheckEntry(
-				sidecar?.entries.find((e) => e.citationId === citation.id) ?? null,
+				sidecar?.entries?.find((e) => e.citationId === citation.id) ?? null,
 			);
 		});
 		return () => {
@@ -144,8 +144,9 @@ export function useCitationExtras({
 
 /**
  * Citation-check verdict chip for the hover card's header row: amber for a
- * minor inconsistency, red for a likely-hallucinated reference. Verified
- * references stay silent (the summary row in the panel carries the count).
+ * minor inconsistency, red for a likely-hallucinated reference, muted gray
+ * for a retryable lookup failure. Verified references stay silent (the
+ * summary row in the panel carries the count).
  */
 export function CitationCheckChip({ entry }: { entry: CitationCheckEntry }) {
 	const { t } = useTranslation("viewer");
@@ -153,23 +154,32 @@ export function CitationCheckChip({ entry }: { entry: CitationCheckEntry }) {
 		return (
 			<span
 				className="flex items-center gap-1 text-caption text-amber-500"
-				title={entry.issues.map((issue) => issue.message).join("\n")}
+				title={(entry.issues ?? []).map((issue) => issue.message).join("\n")}
 			>
 				<TriangleAlert className="size-3.5" aria-hidden />
 				{t("references.checkFlag.minor")}
 			</span>
 		);
 	}
-	if (entry.status === "major" || entry.status === "error") {
+	if (entry.status === "major") {
 		return (
 			<span
 				className="flex items-center gap-1 text-caption text-destructive"
-				title={entry.issues.map((issue) => issue.message).join("\n")}
+				title={(entry.issues ?? []).map((issue) => issue.message).join("\n")}
 			>
 				<OctagonAlert className="size-3.5" aria-hidden />
-				{entry.status === "major"
-					? t("references.checkFlag.major")
-					: t("references.checkFlag.error")}
+				{t("references.checkFlag.major")}
+			</span>
+		);
+	}
+	if (entry.status === "error") {
+		return (
+			<span
+				className="flex items-center gap-1 text-caption text-muted-foreground"
+				title={(entry.issues ?? []).map((issue) => issue.message).join("\n")}
+			>
+				<Loader2 className="size-3.5 animate-spin" aria-hidden />
+				{t("references.checkFlag.error")}
 			</span>
 		);
 	}

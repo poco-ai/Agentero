@@ -1,3 +1,4 @@
+use super::mobile_runs::MobileRuns;
 use super::{
     connect_relay, next_frame, send_binary, send_text, validate_device_public_key,
     verify_device_challenge, BridgeDevice, BridgeDeviceStore, BridgeIdentity, BridgeIdentityStore,
@@ -41,7 +42,7 @@ use tokio::sync::{mpsc, oneshot, watch};
 const PAIRING_TIMEOUT: Duration = Duration::from_secs(300);
 const RECONNECT_DELAY: Duration = Duration::from_secs(2);
 const MAX_BRIDGE_READ_BYTES: usize = 256 * 1024;
-const FORWARDED_AGENT_EVENTS: [&str; 8] = [
+const FORWARDED_AGENT_EVENTS: [&str; 11] = [
     "agent:stream",
     "agent:completed",
     "agent:failed",
@@ -50,6 +51,9 @@ const FORWARDED_AGENT_EVENTS: [&str; 8] = [
     "agent:usage",
     "agent:status",
     "agent:permission-request",
+    "agent:ask-user-request",
+    "agent:elicitation-request",
+    "agent:session-info",
 ];
 
 struct ForwardedAgentEvent {
@@ -164,12 +168,14 @@ struct HostRuntime {
 }
 
 struct HostShared {
+    runs: MobileRuns,
     identity: BridgeIdentity,
     endpoint: RelayEndpoint,
     host_name: String,
     vault_root: PathBuf,
     devices: BridgeDeviceStore,
     state: Mutex<HostState>,
+    revocations: watch::Sender<u64>,
     active_data: Mutex<HashSet<String>>,
     pending: Mutex<HashMap<String, PendingPairing>>,
 }
@@ -179,9 +185,11 @@ struct HostState {
     last_error: Option<String>,
 }
 
+type PairingDecision = Option<(bool, bool)>;
+
 struct PendingPairing {
     summary: PairingRequest,
-    response: oneshot::Sender<bool>,
+    response: oneshot::Sender<PairingDecision>,
 }
 
 impl BridgeController {
@@ -211,6 +219,7 @@ impl BridgeController {
         )?;
         let identity = BridgeIdentityStore::at_default_path().load_or_create()?;
         let shared = Arc::new(HostShared {
+            runs: MobileRuns::new(&app, &FORWARDED_AGENT_EVENTS),
             identity,
             endpoint,
             host_name,
@@ -220,6 +229,7 @@ impl BridgeController {
                 online: false,
                 last_error: None,
             }),
+            revocations: watch::channel(0).0,
             active_data: Mutex::new(HashSet::new()),
             pending: Mutex::new(HashMap::new()),
         });
@@ -313,7 +323,13 @@ impl BridgeController {
         })
     }
 
-    pub fn respond_to_pairing(&self, request_id: &str, allowed: bool) -> Result<bool, AppError> {
+    pub fn respond_to_pairing(
+        &self,
+        request_id: &str,
+        allowed: bool,
+        write: bool,
+        agent: bool,
+    ) -> Result<bool, AppError> {
         let guard = self
             .runtime
             .lock()
@@ -330,7 +346,7 @@ impl BridgeController {
         let Some(pending) = pending else {
             return Ok(false);
         };
-        let _ = pending.response.send(allowed);
+        let _ = pending.response.send(allowed.then_some((write, agent)));
         Ok(true)
     }
 
@@ -339,7 +355,19 @@ impl BridgeController {
     }
 
     pub fn revoke_device(&self, device_id: &str) -> Result<bool, AppError> {
-        BridgeDeviceStore::at_default_path().revoke(device_id)
+        let revoked = BridgeDeviceStore::at_default_path().revoke(device_id)?;
+        if let Some(runtime) = self
+            .runtime
+            .lock()
+            .map_err(|_| AppError::message("Bridge runtime unavailable"))?
+            .as_ref()
+        {
+            runtime
+                .shared
+                .revocations
+                .send_modify(|v| *v = v.wrapping_add(1));
+        }
+        Ok(revoked)
     }
 }
 
@@ -487,7 +515,18 @@ async fn run_data_channel(
         return;
     }
 
-    let mut authenticated = false;
+    let mut authenticated: Option<BridgeDevice> = None;
+    let mut revocations = shared.revocations.subscribe();
+    let authorized = |device: &BridgeDevice| {
+        shared.devices.list().is_ok_and(|items| {
+            items.iter().any(|d| {
+                d.device_id == device.device_id
+                    && !d.revoked
+                    && d.public_key_b64 == device.public_key_b64
+                    && d.paired_at == device.paired_at
+            })
+        })
+    };
     let mut challenge: Option<(BridgeDevice, Vec<u8>)> = None;
     let mut agent_sessions = HashSet::new();
     let mut agent_events = AgentEventForwarder::new(&app);
@@ -495,6 +534,12 @@ async fn run_data_channel(
         tokio::select! {
             changed = stop.changed() => {
                 if changed.is_err() || *stop.borrow() {
+                    return;
+                }
+            }
+            changed = revocations.changed() => {
+                if changed.is_err() || authenticated.as_ref().is_some_and(|d|!authorized(d)) {
+                    deny_revoked(&mut socket,&cipher).await;
                     return;
                 }
             }
@@ -512,7 +557,7 @@ async fn run_data_channel(
                         return;
                     }
                     BridgeMessage::PairRequest { request_id, device_id, device_name, device_public_key_b64 } => {
-                        if authenticated {
+                        if authenticated.is_some() {
                             continue;
                         }
                         if validate_device_public_key(&device_public_key_b64).is_err() {
@@ -538,8 +583,11 @@ async fn run_data_channel(
                         }
                         let approved = wait_for_pairing(&shared, &summary.request_id, receiver).await;
                         match approved {
-                            Ok(true) => {
+                            Ok(Some((write, agent))) => {
                                 let device = BridgeDevice {
+                                    access: Some(super::identity::BridgeAccess {
+                                        write, agent, vault_id: vault_key(&shared.vault_root),
+                                    }),
                                     device_id,
                                     name: device_name,
                                     public_key_b64: device_public_key_b64,
@@ -547,19 +595,19 @@ async fn run_data_channel(
                                     last_seen_at: Some(Utc::now()),
                                     revoked: false,
                                 };
-                                if shared.devices.upsert(device).is_err() {
+                                if shared.devices.upsert(device.clone()).is_err() {
                                     let _ = send_encrypted(&mut socket, &cipher, &BridgeMessage::PairDenied { request_id, reason: "Failed to store device".to_string() }).await;
                                     return;
                                 }
-                                authenticated = true;
+                                authenticated = Some(device.clone());
                                 if send_encrypted(&mut socket, &cipher, &BridgeMessage::PairOk { request_id }).await.is_err() {
                                     return;
                                 }
-                                if send_server_info(&mut socket, &cipher, &shared).await.is_err() {
+                                if send_server_info(&mut socket, &cipher, &shared, &device).await.is_err() {
                                     return;
                                 }
                             }
-                            Ok(false) => {
+                            Ok(None) => {
                                 let _ = send_encrypted(&mut socket, &cipher, &BridgeMessage::PairDenied { request_id, reason: "Pairing was not approved".to_string() }).await;
                             }
                             Err(error) => {
@@ -568,10 +616,16 @@ async fn run_data_channel(
                         }
                     }
                     BridgeMessage::Hello { device_id, .. } => {
-                        let device = shared.devices.list().ok().and_then(|devices| {
+                        if authenticated.is_some() { return; }
+                        let Ok(devices) = shared.devices.list() else { return; };
+                        let device = {
                             devices.into_iter().find(|device| device.device_id == device_id && !device.revoked)
-                        });
+                        };
+                        if device.is_none() {deny_revoked(&mut socket, &cipher).await; return;}
                         if let Some(device) = device {
+                            if device.access.as_ref().is_some_and(|a| a.vault_id != vault_key(&shared.vault_root)) {
+                                deny_revoked(&mut socket, &cipher).await; return;
+                            }
                             let mut nonce = vec![0_u8; 32];
                             crypto_box::aead::OsRng.fill_bytes(&mut nonce);
                             let nonce_b64 = URL_SAFE_NO_PAD.encode(&nonce);
@@ -588,20 +642,34 @@ async fn run_data_channel(
                         if verify_device_challenge(&device.public_key_b64, &nonce, &signature_b64).is_err() {
                             continue;
                         }
-                        authenticated = true;
-                        if shared.devices.mark_seen(&device.device_id).is_err()
-                            || send_server_info(&mut socket, &cipher, &shared).await.is_err()
+                        authenticated = Some(device.clone());
+                        if !authorized(&device) || !matches!(shared.devices.mark_seen(&device.device_id),Ok(true))
+                            || send_server_info(&mut socket, &cipher, &shared, &device).await.is_err()
                         {
                             return;
                         }
                     }
                     BridgeMessage::Rpc { id, method, params } => {
-                        if !authenticated {
+                        let Some(device) = authenticated.as_ref() else {
                             let _ = send_rpc_error(&mut socket, &cipher, id, "unauthorized", "Pair this device before using remote access").await;
                             continue;
+                        };
+                        if !authorized(device) {
+                            deny_revoked(&mut socket, &cipher).await;
+                            return;
                         }
-                        let result = dispatch_rpc(&app, &shared.vault_root, &method, params).await;
-                        if matches!(method.as_str(), "agent_run_once" | "agent_load_session") {
+                        if device.access.as_ref().is_some_and(|access| !access.allows(&method)) {
+                            let _ = send_rpc_error(&mut socket, &cipher, id, "forbidden", "Desktop permission required").await;
+                            continue;
+                        }
+                        let result = shared.runs.dispatch(device, &method, params, |params| {
+                            dispatch_rpc(&app, &shared.vault_root, &method, params)
+                        }).await;
+                        if revocations.has_changed().unwrap_or(true) && !authorized(device) {
+                            deny_revoked(&mut socket, &cipher).await;
+                            return;
+                        }
+                        if matches!(method.as_str(), "agent_run_once" | "agent_run_state") {
                             if let Ok(data) = &result {
                                 if let Some(session_id) =
                                     data.get("sessionId").and_then(Value::as_str)
@@ -628,7 +696,8 @@ async fn run_data_channel(
             }
             event = agent_events.receiver.recv() => {
                 let Some(event) = event else { return; };
-                if !agent_event_belongs_to_session(&event.payload, &agent_sessions) {
+                if revocations.has_changed().unwrap_or(true) {continue;}
+                if !authenticated.as_ref().is_some_and(|device| shared.runs.owns(device,&event.payload)) || !agent_event_belongs_to_session(&event.payload, &agent_sessions) {
                     continue;
                 }
                 if send_encrypted(
@@ -662,7 +731,7 @@ fn begin_pairing(
     request_id: String,
     device_id: String,
     device_name: String,
-) -> Result<(PairingRequest, oneshot::Receiver<bool>), AppError> {
+) -> Result<(PairingRequest, oneshot::Receiver<PairingDecision>), AppError> {
     if request_id.trim().is_empty() || device_id.trim().is_empty() || device_name.trim().is_empty()
     {
         return Err(AppError::message("Pairing request is incomplete"));
@@ -697,8 +766,8 @@ fn begin_pairing(
 async fn wait_for_pairing(
     shared: &Arc<HostShared>,
     request_id: &str,
-    receiver: oneshot::Receiver<bool>,
-) -> Result<bool, AppError> {
+    receiver: oneshot::Receiver<PairingDecision>,
+) -> Result<PairingDecision, AppError> {
     match tokio::time::timeout(PAIRING_TIMEOUT, receiver).await {
         Ok(Ok(allowed)) => Ok(allowed),
         Ok(Err(_)) => Err(AppError::message("Pairing request was cancelled")),
@@ -707,15 +776,55 @@ async fn wait_for_pairing(
                 .pending
                 .lock()
                 .map(|mut pending| pending.remove(request_id));
-            Ok(false)
+            Ok(None)
         }
     }
+}
+
+async fn deny_revoked(socket: &mut super::RelaySocket, cipher: &SessionCipher) {
+    let _ = send_encrypted(
+        socket,
+        cipher,
+        &BridgeMessage::PairDenied {
+            request_id: String::new(),
+            reason: "device_revoked".into(),
+        },
+    )
+    .await;
+}
+
+impl super::identity::BridgeAccess {
+    // New methods must opt into an access level before scoped devices can call them.
+    fn allows(&self, method: &str) -> bool {
+        match method {
+            "paper_list"
+            | "paper_get"
+            | "vault_tree_build"
+            | "vault_search"
+            | "vault_read_text"
+            | "mobile_note_read"
+            | "mobile_browse"
+            | "mobile_jobs"
+            | "bridge_file_info"
+            | "bridge_paper_pdf_info"
+            | "bridge_read_bytes" => true,
+            "mobile_note_write" | "paper_set_is_read" | "paper_set_tags" | "mobile_import" => {
+                self.write
+            }
+            _ => method.starts_with("agent_") && self.agent,
+        }
+    }
+}
+
+fn vault_key(root: &Path) -> String {
+    hex::encode(sha2::Sha256::digest(root.to_string_lossy().as_bytes()))
 }
 
 async fn send_server_info(
     socket: &mut super::RelaySocket,
     cipher: &SessionCipher,
     shared: &HostShared,
+    device: &BridgeDevice,
 ) -> Result<(), AppError> {
     let vault_name = shared
         .vault_root
@@ -730,6 +839,9 @@ async fn send_server_info(
             host_name: shared.host_name.clone(),
             app_version: env!("CARGO_PKG_VERSION").to_string(),
             vault_name,
+            can_agent: device.access.as_ref().map(|a| a.agent),
+            can_write: device.access.as_ref().map(|a| a.write),
+            vault_id: Some(vault_key(&shared.vault_root)),
         },
     )
     .await
@@ -781,6 +893,36 @@ async fn dispatch_rpc(
             vault_root,
             &app.state::<crate::features::paper::catalog::CapsCache>(),
         )),
+        "mobile_note_read" | "mobile_note_write" => {
+            super::mobile::note(vault_root, &params, method == "mobile_note_write")
+        }
+        #[cfg(not(target_os = "ios"))]
+        "mobile_import" => super::mobile::import(vault_root, &params).await,
+        "mobile_browse" => super::mobile::browse(vault_root, &params),
+        #[cfg(feature = "desktop")]
+        "mobile_jobs" => {
+            let jobs = app
+                .state::<crate::features::jobs::JobCenter>()
+                .list(Some(vault_root), None)
+                .await;
+            let mut items = jobs
+                .into_iter()
+                .map(|job| {
+                    serde_json::json!({
+                        "id": job.id, "kind": job.kind, "state": job.state,
+                        "paper": job.paper_path, "progress": job.progress,
+                    })
+                })
+                .collect::<Vec<_>>();
+            items.sort_by_key(|job| match job["state"].as_str() {
+                Some("running") => 0,
+                Some("failed") => 1,
+                Some("queued") => 2,
+                _ => 3,
+            });
+            items.truncate(100);
+            Ok(Value::Array(items))
+        }
         "paper_list" => to_value(papers::list_all(vault_root)?),
         "vault_search" => {
             #[derive(Deserialize)]
@@ -805,19 +947,6 @@ async fn dispatch_rpc(
                 .ok_or_else(|| AppError::message("path is required"))?;
             let file = vault_relative_path(vault_root, path, false)?;
             to_value(fs::read_to_string(file)?)
-        }
-        "vault_write_text" => {
-            let path = params
-                .get("path")
-                .and_then(Value::as_str)
-                .ok_or_else(|| AppError::message("path is required"))?;
-            let content = params
-                .get("content")
-                .and_then(Value::as_str)
-                .ok_or_else(|| AppError::message("content is required"))?;
-            let file = vault_relative_path(vault_root, path, true)?;
-            fs::write(file, content)?;
-            Ok(Value::Null)
         }
         "bridge_file_info" => {
             let path = required_bridge_path(&params)?;
@@ -862,9 +991,23 @@ async fn dispatch_rpc(
             struct Params {
                 path: String,
                 is_read: bool,
+                expected_id: Option<String>,
+                expected_is_read: Option<bool>,
             }
             let args: Params = serde_json::from_value(params)?;
-            to_value(papers::set_is_read(vault_root, &args.path, args.is_read)?)
+            to_value(papers::set_is_read_checked(
+                vault_root,
+                &args.path,
+                args.is_read,
+                |row| {
+                    if args.expected_id.as_ref().is_some_and(|id| id != &row.id)
+                        || args.expected_is_read.is_some_and(|r| r != row.is_read)
+                    {
+                        return Err(AppError::message("paper_conflict"));
+                    }
+                    Ok(())
+                },
+            )?)
         }
         "paper_set_tags" => {
             #[derive(Deserialize)]
@@ -872,9 +1015,29 @@ async fn dispatch_rpc(
             struct Params {
                 path: String,
                 tags: Vec<papers::PaperTag>,
+                expected_id: Option<String>,
+                expected_tags: Option<Vec<papers::PaperTag>>,
             }
             let args: Params = serde_json::from_value(params)?;
-            to_value(papers::set_tags(vault_root, &args.path, &args.tags)?)
+            if args.expected_id.is_none() && args.expected_tags.is_none() {
+                return to_value(papers::set_tags(vault_root, &args.path, &args.tags)?);
+            }
+            to_value(papers::set_user_tags_checked(
+                vault_root,
+                &args.path,
+                &args.tags,
+                |row| {
+                    if args.expected_id.as_ref().is_some_and(|id| id != &row.id)
+                        || args
+                            .expected_tags
+                            .as_ref()
+                            .is_some_and(|tags| tags != &row.tags)
+                    {
+                        return Err(AppError::message("paper_conflict"));
+                    }
+                    Ok(())
+                },
+            )?)
         }
         "recommend_arxiv" => {
             #[derive(Deserialize)]
@@ -1115,7 +1278,7 @@ fn to_value<T: Serialize>(value: T) -> Result<Value, AppError> {
     serde_json::to_value(value).map_err(AppError::from)
 }
 
-fn required_bridge_path(params: &Value) -> Result<&str, AppError> {
+pub(super) fn required_bridge_path(params: &Value) -> Result<&str, AppError> {
     params
         .get("path")
         .and_then(Value::as_str)
@@ -1166,7 +1329,7 @@ fn bridge_read_bytes(
         )));
     }
     let file = vault_relative_path(vault_root, path, false)?;
-    let info = file_info(vault_root, &file)?;
+    let info = chunk_info(vault_root, &file, offset)?;
     if offset > info.size {
         return Err(AppError::message("offset exceeds file size"));
     }
@@ -1181,6 +1344,41 @@ fn bridge_read_bytes(
         offset,
         bytes_b64: URL_SAFE_NO_PAD.encode(bytes),
     })
+}
+
+// Cache only a transfer's identity. Always hash the first and final chunks.
+fn chunk_info(root: &Path, file: &Path, offset: u64) -> Result<BridgeFileInfo, AppError> {
+    use std::sync::LazyLock;
+    type Snapshot = (std::time::SystemTime, BridgeFileInfo);
+    static CHUNKS: LazyLock<Mutex<HashMap<PathBuf, Snapshot>>> = LazyLock::new(Default::default);
+    let meta = fs::metadata(file)?;
+    let Ok(time) = meta.modified() else {
+        return file_info(root, file);
+    };
+    if offset > 0 && offset.saturating_add(MAX_BRIDGE_READ_BYTES as u64) < meta.len() {
+        if let Some((_, info)) = CHUNKS
+            .lock()
+            .ok()
+            .and_then(|cache| cache.get(file).cloned())
+            .filter(|(mtime, info)| {
+                *mtime == time
+                    && info.size == meta.len()
+                    && root
+                        .canonicalize()
+                        .is_ok_and(|p| p.join(&info.path) == file)
+            })
+        {
+            return Ok(info);
+        }
+    }
+    let info = file_info(root, file)?;
+    if let Ok(mut cache) = CHUNKS.lock() {
+        if cache.len() >= 32 {
+            cache.clear();
+        }
+        cache.insert(file.to_owned(), (time, info.clone()));
+    }
+    Ok(info)
 }
 
 fn file_info(vault_root: &Path, file: &Path) -> Result<BridgeFileInfo, AppError> {
@@ -1218,7 +1416,11 @@ fn file_info(vault_root: &Path, file: &Path) -> Result<BridgeFileInfo, AppError>
     })
 }
 
-fn vault_relative_path(vault_root: &Path, value: &str, writing: bool) -> Result<PathBuf, AppError> {
+pub(super) fn vault_relative_path(
+    vault_root: &Path,
+    value: &str,
+    writing: bool,
+) -> Result<PathBuf, AppError> {
     let relative = Path::new(value.trim());
     if relative.as_os_str().is_empty()
         || relative.is_absolute()

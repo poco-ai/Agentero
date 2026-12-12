@@ -1,4 +1,5 @@
 import {
+	cachePrefix,
 	deleteCachedRemotePdf,
 	getCachedRemotePdf,
 	hasCachedBridgePdf,
@@ -8,6 +9,8 @@ import {
 	type PdfTransferProgress,
 	prepareBridgePaperPdf,
 } from "@/lib/bridge/pdf";
+import { pdfSha256 } from "@/lib/pdf/reflow/cache-utils";
+import { readPin } from "./offline-library";
 
 export type MobilePdfLoading =
 	| { phase: "cache" | "remote" | "render" }
@@ -15,6 +18,9 @@ export type MobilePdfLoading =
 
 export type MobilePdfCandidate = {
 	bytes: ArrayBuffer;
+	pinnedAt?: number;
+	sha256?: string;
+	pdfPath?: string;
 	source: "remote" | "bridge";
 	cacheAfterOpen?: () => Promise<void>;
 	discardCached?: () => Promise<void>;
@@ -22,12 +28,18 @@ export type MobilePdfCandidate = {
 
 export async function loadMobilePaperPdf({
 	remoteUrl,
+	scope,
+	paperId,
+	connected = true,
 	paperPath,
 	signal,
 	onLoading,
 	refreshRemote,
 }: {
 	remoteUrl: string | null;
+	scope: string;
+	paperId: string;
+	connected?: boolean;
 	paperPath: string;
 	signal: AbortSignal;
 	onLoading: (loading: MobilePdfLoading) => void;
@@ -39,31 +51,52 @@ export async function loadMobilePaperPdf({
 	): Promise<MobilePdfCandidate> => {
 		const bytes = await blob.arrayBuffer();
 		signal.throwIfAborted();
-		return { ...candidate, bytes };
+		const sha256 =
+			candidate.sha256 ?? (await pdfSha256(bytes).catch(() => undefined));
+		signal.throwIfAborted();
+		return { ...candidate, bytes, sha256 };
 	};
 	type BridgePdf = Awaited<ReturnType<typeof prepareBridgePaperPdf>>;
 	let bridge: BridgePdf | undefined;
 	const fromBridgeCache = (blob: Blob, pdf: BridgePdf) =>
-		toCandidate(blob, { source: "bridge", discardCached: pdf.discard });
+		toCandidate(blob, {
+			source: "bridge",
+			sha256: pdf.file.sha256,
+			pdfPath: pdf.file.path,
+			discardCached: pdf.discard,
+		});
 
 	signal.throwIfAborted();
+	if (scope && !refreshRemote) {
+		const pinned = await readPin(scope, paperId).catch(() => null);
+		signal.throwIfAborted();
+		if (pinned) {
+			const { source, sha256, pdfPath, pinnedAt } = pinned.pin;
+			return toCandidate(pinned.blob, { source, sha256, pdfPath, pinnedAt });
+		}
+	}
 	if (remoteUrl) {
+		const key = cachePrefix(scope) + remoteUrl;
 		try {
 			if (!refreshRemote) {
-				const cached = await getCachedRemotePdf(remoteUrl);
+				const cached = await getCachedRemotePdf(key);
 				signal.throwIfAborted();
 				if (cached) {
 					return await toCandidate(cached, {
 						source: "remote",
-						discardCached: () => deleteCachedRemotePdf(remoteUrl),
+						discardCached: () => deleteCachedRemotePdf(key),
 					});
 				}
 
 				// Cold remote reads need no desktop RPC. When a local Bridge entry
 				// exists, check its version before starting the publisher request.
-				if (paperPath && (await hasCachedBridgePdf(paperPath))) {
+				if (
+					connected &&
+					paperPath &&
+					(await hasCachedBridgePdf(cachePrefix(scope) + paperPath))
+				) {
 					try {
-						bridge = await prepareBridgePaperPdf(paperPath, signal);
+						bridge = await prepareBridgePaperPdf(paperPath, signal, scope);
 						if (bridge.cached)
 							return await fromBridgeCache(bridge.cached, bridge);
 					} catch {
@@ -73,6 +106,7 @@ export async function loadMobilePaperPdf({
 			}
 
 			signal.throwIfAborted();
+			if (!connected) return null;
 			onLoading({ phase: "remote" });
 			const response = await fetch(remoteUrl, {
 				signal,
@@ -89,7 +123,7 @@ export async function loadMobilePaperPdf({
 			if (!header.includes("%PDF-")) throw new Error("Invalid PDF response");
 			return await toCandidate(blob, {
 				source: "remote",
-				cacheAfterOpen: () => putCachedRemotePdf(remoteUrl, blob),
+				cacheAfterOpen: () => putCachedRemotePdf(key, blob),
 			});
 		} catch (error) {
 			signal.throwIfAborted();
@@ -97,16 +131,18 @@ export async function loadMobilePaperPdf({
 			// Some publishers deny cross-origin GETs. Read the desktop copy instead.
 		}
 	}
-	if (!paperPath) return null;
+	if (!paperPath || !connected) return null;
 
 	onLoading({ phase: "cache" });
-	const pdf = bridge ?? (await prepareBridgePaperPdf(paperPath, signal));
+	const pdf = bridge ?? (await prepareBridgePaperPdf(paperPath, signal, scope));
 	if (pdf.cached) return fromBridgeCache(pdf.cached, pdf);
 	const blob = await pdf.download((progress) =>
 		onLoading({ phase: "bridge", ...progress }),
 	);
 	return toCandidate(blob, {
 		source: "bridge",
+		sha256: pdf.file.sha256,
+		pdfPath: pdf.file.path,
 		cacheAfterOpen: () => pdf.cache(blob),
 	});
 }

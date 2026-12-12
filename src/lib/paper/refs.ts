@@ -47,10 +47,12 @@ export type CiteSidecar = {
 export type CitationCheckEntry = {
 	citationId: string;
 	status: "verified" | "minor" | "major" | "error";
-	issues: { field: string; message: string }[];
-	matched: {
+	/** Omitted on the wire when empty. */
+	issues?: { field: string; message: string }[];
+	/** Omitted on the wire when `None`. */
+	matched?: {
 		title: string;
-		authors: string[];
+		authors?: string[];
 		year?: number;
 		venue?: string;
 		doi?: string;
@@ -69,7 +71,33 @@ export type CitationCheckSidecar = {
 		major: number;
 		failed: number;
 	};
-	entries: CitationCheckEntry[];
+	/** Omitted on the wire when empty. */
+	entries?: CitationCheckEntry[];
+	/** Tier-2 claim verdicts (omitted until the claim check runs). */
+	claims?: CitationClaimEntry[];
+	claimSummary?: CitationClaimSummary;
+};
+
+/** Tier-2 verdict for one in-text claim's attribution to a reference. */
+export type CitationClaimEntry = {
+	claimId: string;
+	sentence: string;
+	citationId: string;
+	/** supported | contradicted | inconclusive | no-text | error. */
+	verdict: "supported" | "contradicted" | "inconclusive" | "no-text" | "error";
+	/** Verbatim passage from the cited paper that settles the verdict. */
+	evidence?: string;
+	/** library | open-access-pdf. */
+	evidenceSource?: string;
+};
+
+export type CitationClaimSummary = {
+	total: number;
+	supported: number;
+	contradicted: number;
+	inconclusive: number;
+	noText: number;
+	failed: number;
 };
 
 /** Read the persisted citation-check sidecar; `null` when not run yet. */
@@ -96,6 +124,22 @@ export async function enqueueCitationCheck(
 	await callApiResult(
 		() => commands.jobCitationCheckEnqueue({ vaultPath, path, force }),
 		{ fallback: "citation check enqueue failed" },
+	);
+}
+
+/**
+ * Enqueue the tier-2 claim entailment check: every in-text claim is
+ * verified against the cited paper's full text through the decision
+ * provider. Verdicts merge into the same sidecar's `claims` section.
+ */
+export async function enqueueClaimCheck(
+	vaultPath: string,
+	path: string,
+	force = false,
+): Promise<void> {
+	await callApiResult(
+		() => commands.jobClaimCheckEnqueue({ vaultPath, path, force }),
+		{ fallback: "claim check enqueue failed" },
 	);
 }
 

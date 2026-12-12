@@ -1,5 +1,8 @@
 export type AcpCommandPrefix = "/" | "$";
 
+/** Stable id for Agentero's built-in `/swarm` orchestration command. */
+export const BUILTIN_SWARM_COMMAND_ID = "agentero:swarm";
+
 export type AcpCommand = {
 	id: string;
 	/** Name without the advertised prefix. */
@@ -147,17 +150,60 @@ export function mapSkillSlashCommands(
 		}));
 }
 
-/** `/` candidates: ACP commands first, then matching local skills. */
+/** Build Agentero's synthetic built-in `/swarm` slash command option. */
+export function createSwarmSlashCommand(options: {
+	description: string;
+	inputHint?: string;
+}): AcpCommand {
+	return {
+		id: BUILTIN_SWARM_COMMAND_ID,
+		name: "swarm",
+		prefix: "/",
+		kind: "command",
+		title: "swarm",
+		description: options.description.trim(),
+		inputHint: options.inputHint?.trim() || undefined,
+	};
+}
+
+/**
+ * Merge built-in Agentero slash commands with agent-advertised ACP commands.
+ * If the active ACP agent already advertises a command with the same name,
+ * the agent's entry wins so the slash menu never shows duplicates.
+ */
+export function mergeBuiltInSlashCommands(
+	acpCommands: AcpCommand[],
+	builtInCommands: AcpCommand[],
+): AcpCommand[] {
+	if (builtInCommands.length === 0) return acpCommands;
+	const existingNames = new Set(
+		acpCommands.map((command) =>
+			normalizeAcpCommandName(command.name).toLowerCase(),
+		),
+	);
+	const uniqueBuiltIns = builtInCommands.filter(
+		(command) =>
+			!existingNames.has(normalizeAcpCommandName(command.name).toLowerCase()),
+	);
+	if (uniqueBuiltIns.length === 0) return acpCommands;
+	return [...uniqueBuiltIns, ...acpCommands];
+}
+
+/** `/` candidates: built-in + ACP commands first, then matching local skills. */
 export function buildSlashOptions(
 	commands: AcpCommand[],
 	skills: LocalSkillCandidate[],
 	query: string,
 	options: {
 		selectedSkillIds?: ReadonlySet<string>;
+		builtInCommands?: AcpCommand[];
 		limit?: number;
 	} = {},
 ): AcpCommand[] {
-	const acpCommands = filterSlashCommands(commands, query);
+	const mergedCommands = options.builtInCommands?.length
+		? mergeBuiltInSlashCommands(commands, options.builtInCommands)
+		: commands;
+	const acpCommands = filterSlashCommands(mergedCommands, query);
 	const commandNames = new Set(
 		acpCommands.map((command) => command.name.toLowerCase()),
 	);
