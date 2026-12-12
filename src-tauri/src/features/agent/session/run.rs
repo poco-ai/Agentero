@@ -12,7 +12,7 @@ use crate::features::agent::acp::terminal::AcpTerminalManager;
 use crate::features::agent::acp::updates::{
     agent_cost_from_acp, emit_rich_session_update, emit_session_config_options,
     extract_acp_tool_file_signals, is_pi_startup_banner, models_from_config_options,
-    should_drop_codex_instruction_warning, stream_from_update, ToolOutputAccumulator,
+    should_drop_codex_instruction_warning, stream_from_update, ToolUpdateState,
 };
 use crate::features::agent::budget::ACP_TIMEOUT;
 use crate::features::agent::context_turn::{
@@ -347,7 +347,7 @@ pub(crate) struct RunOnceContext {
     /// leaves this false so an unused warm session stays hidden.
     prompt_sent: Arc<AtomicBool>,
     stop_reason: Arc<Mutex<Option<String>>>,
-    tool_outputs: Arc<Mutex<ToolOutputAccumulator>>,
+    tools: Arc<Mutex<ToolUpdateState>>,
     /// Terminal capability: headless command execution on behalf of the agent.
     terminals: Arc<tokio::sync::Mutex<AcpTerminalManager>>,
     context_fingerprint: Option<String>,
@@ -618,7 +618,7 @@ impl RunOnceContext {
             live_stream: Arc::new(AtomicBool::new(params.resume_session_id.is_none())),
             prompt_sent: Arc::new(AtomicBool::new(false)),
             stop_reason: Arc::new(Mutex::new(None)),
-            tool_outputs: Arc::new(Mutex::new(ToolOutputAccumulator::default())),
+            tools: Arc::new(Mutex::new(ToolUpdateState::default())),
             terminals: acp_terminals(Some(cwd)),
             context_fingerprint: None,
             prefetched_sources: Vec::new(),
@@ -688,7 +688,7 @@ impl RunOnceContext {
                         &self.session_id,
                         &self.agent_id,
                         notification,
-                        Some(&self.tool_outputs),
+                        Some(&self.tools),
                     );
                 }
                 _ => {}
@@ -797,7 +797,7 @@ impl RunOnceContext {
             &self.session_id,
             &self.agent_id,
             notification,
-            Some(&self.tool_outputs),
+            Some(&self.tools),
         );
     }
 

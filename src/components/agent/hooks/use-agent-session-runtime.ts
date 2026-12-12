@@ -58,6 +58,7 @@ import {
 	type ChatLine,
 	errorChatLine,
 	failIncompleteTools,
+	findToolOwnerIndex,
 	isPendingAskUserToolStatus,
 	type PendingSessionEvent,
 	parseAskUserQuestions,
@@ -747,21 +748,56 @@ export function useAgentSessionRuntime({
 	const applyPlanEvent = useCallback(
 		(ev: AgentPlanEvent) => {
 			if (!isChatOwnedSession(ev.sessionId)) return;
-			clearPhase(ev.sessionId);
+			const toolCallId = ev.toolCallId ?? null;
+			const retracts = toolCallId !== null && ev.entries.length === 0;
+			const session = sessionStore
+				.getState()
+				.sessions.find((item) => item.id === ev.sessionId);
+			if (!retracts && session?.status !== "running") return;
+			if (!retracts) clearPhase(ev.sessionId);
 			updateSessionLinesOrdered(ev.sessionId, (prev) => {
+				// Withdrawal may reach the UI after settle; it only touches the row
+				// that actually received this source's snapshot, never the active row.
+				const owner = retracts
+					? prev.findIndex(
+							(line) =>
+								line.kind === "agent" &&
+								line.parts.some(
+									(part) =>
+										part.type === "plan" &&
+										part.snapshots?.some((s) => s.toolCallId === toolCallId),
+								),
+						)
+					: toolCallId === null
+						? -1
+						: findToolOwnerIndex(prev, toolCallId);
+				if (retracts && owner < 0) return prev;
+				// A planner's patch can arrive after steering has opened a new row.
+				const index = owner >= 0 ? owner : findLastStreamingAgentIndex(prev);
+				const line = prev[index];
+				if (line?.kind !== "agent") {
+					// A plan can be the first output. Seed the current user turn's
+					// assistant row so later text/tools and completion use it too.
+					if (!ev.entries.length || prev.at(-1)?.kind !== "user") return prev;
+					return [
+						...prev,
+						{
+							id: nextLineId("agent"),
+							kind: "agent",
+							parts: upsertPlanPart([], ev.entries, toolCallId),
+							streaming: true,
+						},
+					];
+				}
 				const next = [...prev];
-				const streamingIndex = findLastStreamingAgentIndex(next);
-				if (streamingIndex < 0) return prev;
-				const last = next[streamingIndex];
-				if (last?.kind !== "agent") return prev;
-				next[streamingIndex] = {
-					...last,
-					parts: upsertPlanPart(last.parts, ev.entries),
+				next[index] = {
+					...line,
+					parts: upsertPlanPart(line.parts, ev.entries, toolCallId),
 				};
 				return next;
 			});
 		},
-		[clearPhase, isChatOwnedSession, updateSessionLinesOrdered],
+		[clearPhase, isChatOwnedSession, sessionStore, updateSessionLinesOrdered],
 	);
 
 	const deferSessionEvent = useCallback(
@@ -1012,7 +1048,12 @@ export function useAgentSessionRuntime({
 								} else {
 									// DeepSeek / ACP mis-tag: answer only arrived as thought chunks.
 									parts = promoteOrphanThoughtToText(parts) as AgentPart[];
-									if (agentTextFromParts(parts).trim().length === 0) {
+									if (
+										agentTextFromParts(parts).trim().length === 0 &&
+										!parts.some(
+											(p) => p.type === "plan" && p.entries.length > 0,
+										)
+									) {
 										parts = [
 											...parts,
 											{

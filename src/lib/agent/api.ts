@@ -3,6 +3,8 @@ import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import i18n from "@/i18n";
 import type { ChatVisualAnnotation, PromptImage } from "@/lib/agent/api-types";
 import {
+	type AgentPlanEntry,
+	type AgentPlanEvent,
 	type AgentTurnFileChange,
 	commands,
 	events,
@@ -255,16 +257,7 @@ export type AgentToolEvent = {
 	subagent?: AgentSubagentMeta | null;
 };
 
-export type AgentPlanEntry = {
-	content: string;
-	status: string;
-	priority: string;
-};
-
-export type AgentPlanEvent = {
-	sessionId: string;
-	entries: AgentPlanEntry[];
-};
+export type { AgentPlanEntry, AgentPlanEvent } from "@/lib/core/bindings";
 
 export type AgentUsageEvent = {
 	sessionId: string;

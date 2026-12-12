@@ -1,6 +1,6 @@
 import { nextLineId } from "@/lib/pdf-visual/ids";
 import type { AgentDescriptor } from "./api";
-import type { ChatLine } from "./chat-state";
+import { type ChatLine, findLastStreamingAgentIndex } from "./chat-state";
 import {
 	extractMentionPaths,
 	extractSelectionTokens,
@@ -8,6 +8,8 @@ import {
 	stripInlineTokens,
 } from "./composer-inline-tokens";
 import { type AcpCommand, matchAcpCommandText } from "./slash-commands";
+
+export { findLastStreamingAgentIndex };
 
 export type SteerableQueuedPrompt = {
 	text: string;
@@ -104,20 +106,6 @@ export function appendInjectedSteer(
 			steeredContinuation: true,
 		},
 	];
-}
-
-/**
- * Locate the active streaming assistant line even when injected user steer
- * lines were appended after it during the same turn.
- */
-export function findLastStreamingAgentIndex(
-	lines: readonly ChatLine[],
-): number {
-	for (let index = lines.length - 1; index >= 0; index -= 1) {
-		const line = lines[index];
-		if (line?.kind === "agent" && line.streaming) return index;
-	}
-	return -1;
 }
 
 /** Shared gate for queued items in both the queue UI and `steerQueued`. */
