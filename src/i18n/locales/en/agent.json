@@ -488,5 +488,108 @@
 		"unavailable": "Unavailable",
 		"agentMissing": "This session's agent is no longer available.",
 		"openFailed": "Could not open this session."
+	},
+	"swarm": {
+		"title": "Swarm",
+		"slashDescription": "Coordinate multiple agents on a shared task",
+		"slashHint": "goal",
+		"openUi": "Open the Swarm UI",
+		"hideUi": "Hide the Swarm UI",
+		"close": "Close Swarm",
+		"live": "Live",
+		"tabs": {
+			"overview": "Overview",
+			"board": "Board",
+			"members": "Members",
+			"graph": "Graph"
+		},
+		"overview": {
+			"goal": "Goal",
+			"running": "Running",
+			"tasksDone": "{{done}} of {{total}} tasks done",
+			"threadsOpen": "{{count}} open",
+			"waitingCount": "{{count}} waiting",
+			"planning": "Planning tasks…",
+			"threads": "Threads",
+			"now": "Now",
+			"stateMoving": "Moving",
+			"stateNotStarted": "Not started",
+			"stateWaiting": "Waiting",
+			"stateFailed": "Failed",
+			"team": "The team",
+			"allMembers": "All",
+			"noThreads": "Workers will appear here once the coordinator splits the task."
+		},
+		"board": {
+			"searchPlaceholder": "Search board…",
+			"filterAll": "All members",
+			"empty": "No board posts yet.",
+			"showMore": "Show more",
+			"showLess": "Show less",
+			"replyPlaceholder": "Message @{{target}}…"
+		},
+		"members": {
+			"searchPlaceholder": "Search members…",
+			"coordinator": "Coordinator",
+			"worker": "Worker",
+			"retired": "Retired",
+			"empty": "No members yet.",
+			"kill": "Stop member",
+			"readOnly": "Read-only",
+			"readWrite": "Read-write",
+			"brief": "Brief",
+			"liveOutput": "Live output"
+		},
+		"graph": {
+			"postsOver": "{{count}} posts over {{duration}}",
+			"stepSummary": "of {{total}} · #{{postId}} at {{clock}} (+{{elapsed}})",
+			"stepSummaryShort": "of {{total}} · #{{postId}}",
+			"evenPacing": "Even pacing",
+			"realTimePacing": "Real time",
+			"zoomIn": "Zoom in",
+			"zoomOut": "Zoom out",
+			"resetZoom": "Reset zoom",
+			"hive": "Hive",
+			"mentions": "Mentions",
+			"legendDone": "Tasks done",
+			"legendSent": "Message just sent",
+			"legendWaiting": "Waiting on",
+			"play": "Play",
+			"pause": "Pause",
+			"stepBack": "Previous post",
+			"stepForward": "Next post",
+			"reset": "Reset",
+			"doneRatio": "{{done}}/{{total}} done"
+		},
+		"header": {
+			"interrupt": "Interrupt active turns",
+			"stop": "Stop swarm"
+		},
+		"status": {
+			"running": "Running",
+			"waiting": "Waiting",
+			"done": "Done",
+			"budget-exceeded": "Turn limit",
+			"failed": "Failed",
+			"stopped": "Stopped",
+			"stalled": "Stalled"
+		},
+		"memberStatus": {
+			"starting": "Starting",
+			"idle": "Idle",
+			"running": "Working",
+			"awaiting-permission": "Approval",
+			"failing": "Failing",
+			"stopped": "Stopped"
+		},
+		"errors": {
+			"startFailed": "Could not start swarm.",
+			"sendFailed": "Could not send message.",
+			"interruptFailed": "Could not interrupt swarm.",
+			"stopFailed": "Could not stop swarm.",
+			"killFailed": "Could not stop member.",
+			"loadFailed": "Could not load swarms.",
+			"noAgent": "No available ACP agent configured. Add one in Settings → Agent."
+		}
 	}
 }
