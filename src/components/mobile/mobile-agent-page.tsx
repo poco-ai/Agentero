@@ -378,7 +378,7 @@ function MobileChatLine({
 			<MessageContent
 				className={cn(
 					"text-base leading-6",
-					line.role === "user" && "rounded-lg bg-muted px-3 py-2.5",
+					line.role === "user" && "ml-auto max-w-full [overflow-wrap:anywhere]",
 					line.role === "assistant" && "w-full max-w-full",
 				)}
 			>
