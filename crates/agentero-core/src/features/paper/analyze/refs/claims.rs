@@ -69,6 +69,7 @@ pub const MAX_CLAIMS: usize = 60;
 const MAX_EVIDENCE_CHARS: usize = 24_000;
 /// PDFs above this size are skipped (open-access links occasionally point
 /// at scanned monographs).
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
 const MAX_PDF_BYTES: u64 = 20 * 1024 * 1024;
 
 /// Extract claim/reference pairs from the paper's TeX sources (preferred)
@@ -387,7 +388,11 @@ pub async fn claim_evidence(
             }
         }
     }
-    // Open-access PDF from the tier-1 match.
+    // Mobile builds have no PDFium text extractor. Keep local PAPER.md
+    // evidence above and avoid downloading a PDF we cannot use.
+    #[cfg(any(target_os = "ios", target_os = "android"))]
+    let _ = matched;
+    #[cfg(not(any(target_os = "ios", target_os = "android")))]
     if let Some(url) = matched.and_then(|m| m.pdf_url.as_deref()).map(str::trim).filter(|u| !u.is_empty()) {
         let bytes = download_pdf(url).await?;
         if let Some(text) = extract_pdf_text(&bytes) {
@@ -402,6 +407,7 @@ pub async fn claim_evidence(
 
 /// Plain GET with a size cap; failure is a normal "no evidence" outcome,
 /// surfaced as `None` rather than an error.
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
 async fn download_pdf(url: &str) -> Result<Vec<u8>, AppError> {
     let client = crate::http::client_with(
         std::time::Duration::from_secs(60),
@@ -439,6 +445,7 @@ async fn download_pdf(url: &str) -> Result<Vec<u8>, AppError> {
     Ok(bytes)
 }
 
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
 fn extract_pdf_text(bytes: &[u8]) -> Option<String> {
     crate::features::pdf::text::extract_text(bytes, None, 120_000)
         .ok()
