@@ -1,0 +1,28 @@
+src-tauri/Cargo.toml
+  s_a493dde6cb1b6b::t_851311f2f7125c 158-160
+Cargo.lock
+  s_a493dde6cb1b6b::t_67e9d82d6349e5 103
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "459c4c9683c3f024738bbc614f516684dc9e7ffb",
+  "prompts": {},
+  "sessions": {
+    "s_a493dde6cb1b6b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26a74-ece6-7e71-875d-28d86802391d",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Qiyuan Chen <chenqiyuan1012@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_2fc9fb17b657e0": 1,
+    "t_4fc03ce178fc7c": 1,
+    "t_851311f2f7125c": 1,
+    "t_a468e1bd65b749": 1,
+    "t_e818d82dea6e5c": 1
+  }
+}
