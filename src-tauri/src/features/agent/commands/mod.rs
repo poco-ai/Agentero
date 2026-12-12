@@ -22,6 +22,7 @@ pub struct AgentUserAgentResponse {
     pub user_agent_provider_ids: String,
 }
 
+pub use crate::features::agent::swarm::commands::*;
 pub use citation::*;
 pub use doctor::*;
 pub use interaction::*;
