@@ -890,8 +890,14 @@ async fn dispatch_rpc(
             let args: Params = serde_json::from_value(params)?;
             // Read managed state before awaiting: the guard must not cross an await.
             let embedding = app.state::<AppSettingsStore>().embedding_config();
-            let result =
-                recommend(vault_root, args.categories, args.top_n, args.force, embedding).await?;
+            let result = recommend(
+                vault_root,
+                args.categories,
+                args.top_n,
+                args.force,
+                embedding,
+            )
+            .await?;
             to_value(result)
         }
         _ => Err(AppError::message("Bridge RPC method is not allowed")),

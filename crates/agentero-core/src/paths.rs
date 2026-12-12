@@ -133,15 +133,13 @@ pub fn workspace_layouts_dir() -> PathBuf {
 pub fn normalize_vault_layout_key(vault_path: &str) -> String {
     let trimmed = vault_path.trim().replace('\\', "/");
     let stripped = trimmed.trim_end_matches('/');
-    let mut key = if stripped.is_empty() && trimmed.starts_with('/') {
+    let key = if stripped.is_empty() && trimmed.starts_with('/') {
         "/".to_string()
     } else {
         stripped.to_string()
     };
     #[cfg(windows)]
-    {
-        key.make_ascii_lowercase();
-    }
+    let key = key.to_ascii_lowercase();
     key
 }
 

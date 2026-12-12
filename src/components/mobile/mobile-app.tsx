@@ -9,6 +9,10 @@ import { usePairOfferLinks } from "@/components/mobile/hooks/use-pair-offer-link
 import { emptyLibraryFilters } from "@/components/mobile/library-filters";
 import { MobileAgentPage } from "@/components/mobile/mobile-agent-page";
 import {
+	MobileFeedPage,
+	useMobileFeed,
+} from "@/components/mobile/mobile-feed-page";
+import {
 	EdgeSwipeBack,
 	useHorizontalSwipe,
 } from "@/components/mobile/mobile-gestures";
@@ -17,7 +21,6 @@ import {
 	MobileAgentToolbar,
 	MobileReaderModeToggle,
 } from "@/components/mobile/mobile-header-actions";
-import { MobileFeedPage, useMobileFeed } from "@/components/mobile/mobile-feed-page";
 import { MobileLibraryPage } from "@/components/mobile/mobile-library-page";
 import { MobileNav, type MobileTab } from "@/components/mobile/mobile-nav";
 import { MobilePairing } from "@/components/mobile/mobile-pairing";
@@ -64,8 +67,12 @@ function MobileAppContent() {
 		connected,
 		libraryVisible: tab === "library",
 	});
-	const { items: feedItems, loading: feedLoading, error: feedError, refresh: refreshFeed } =
-		useMobileFeed({ paired, connected });
+	const {
+		items: feedItems,
+		loading: feedLoading,
+		error: feedError,
+		refresh: refreshFeed,
+	} = useMobileFeed({ paired, connected });
 	const {
 		agents,
 		loading: agentsLoading,

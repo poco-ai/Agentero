@@ -1,12 +1,12 @@
 import { ArrowRight, RefreshCw } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Button } from "@/components/ui/button";
 import { PaperTitle } from "@/components/paper/paper-title";
+import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { cn } from "@/lib/core/utils";
 import { bridgeRpc } from "@/lib/bridge/client";
 import type { RecommendItem } from "@/lib/core/bindings";
+import { cn } from "@/lib/core/utils";
 
 export function MobileFeedPage({
 	items,
@@ -49,7 +49,10 @@ export function MobileFeedPage({
 							{t("feed.loading")}
 						</li>
 						{["one", "two", "three"].map((key) => (
-							<li key={key} className="flex items-center gap-3 px-4 py-4.5 md:px-6">
+							<li
+								key={key}
+								className="flex items-center gap-3 px-4 py-4.5 md:px-6"
+							>
 								<Skeleton className="size-11 shrink-0 rounded-lg" />
 								<span className="min-w-0 flex-1 space-y-2">
 									<Skeleton className="h-4 w-3/4" />
