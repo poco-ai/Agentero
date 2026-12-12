@@ -72,6 +72,7 @@ import { displayTranslateError } from "@/lib/translate";
 
 export type UsePdfLayoutTranslateOptions = {
 	reflowContext?: ReflowContext;
+	deferPdf?: boolean;
 	docId: string;
 	/** Translation-only panes hydrate completed overlays from the shared cache. */
 	translationPane?: boolean;
@@ -492,6 +493,7 @@ function createTranslatePublishCoalescer(
 
 export function usePdfLayoutTranslate({
 	reflowContext,
+	deferPdf = false,
 	docId,
 	layoutRawRegions,
 	translationPane = false,
@@ -558,6 +560,7 @@ export function usePdfLayoutTranslate({
 		paperKey,
 		pdfBytes,
 		layoutTranslateJob.reflowPageOnly ?? layoutTranslateJob.scope === "page",
+		deferPdf,
 	);
 	const adoptedOutput =
 		adoptedTranslation.current?.job === layoutTranslateJob
@@ -1927,6 +1930,7 @@ export function usePdfLayoutTranslate({
 	// before the final build flips `reflowBusy`. Hold the meter across that
 	// paint so the rim does not unmount, freeze, and start over.
 	const previewPending =
+		!deferPdf &&
 		reflowPossible &&
 		hasTranslatedText &&
 		!reflowReady &&

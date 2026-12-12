@@ -31,6 +31,7 @@ export function usePdfReflow(
 	paperKey?: string | null,
 	pdfBytes?: ArrayBuffer | null,
 	pageOnly = false,
+	deferPdf = false,
 ) {
 	const { t } = useTranslation("viewer");
 	// Cache persistence is user-controlled (Settings → Translate). The ref keeps
@@ -154,14 +155,33 @@ export function usePdfReflow(
 	// Re-run when the owning session is recreated, even if inputs are unchanged.
 	// biome-ignore lint/correctness/useExhaustiveDependencies: session lifetime dependencies
 	useEffect(() => {
-		session.current?.update(items, regions ?? NO_REGIONS, running, pageOnly);
-	}, [items, regions, running, pageOnly, engine, document, documentKey, t]);
+		// A reader only needs the character IR. Drop stale preview jobs,
+		// and build the normal PDF on demand if the user chooses Export.
+		session.current?.update(
+			deferPdf ? [] : items,
+			regions ?? NO_REGIONS,
+			running,
+			pageOnly,
+		);
+	}, [
+		items,
+		regions,
+		running,
+		pageOnly,
+		engine,
+		document,
+		documentKey,
+		t,
+		deferPdf,
+	]);
 	const reflowItems = useMemo(() => {
 		// Revision changes when an individual preview is published.
 		void revision;
 		const value = session.current;
-		return value && value.document === document ? value.decorate(items) : items;
-	}, [items, document, revision]);
+		return !deferPdf && value && value.document === document
+			? value.decorate(items)
+			: items;
+	}, [items, document, revision, deferPdf]);
 	/** Abort the in-flight page / final builds; published output is kept. */
 	const cancelBuild = useCallback(() => {
 		const value = session.current;
@@ -172,7 +192,8 @@ export function usePdfReflow(
 	const exportPdf = useCallback(
 		async (dual = false) => {
 			const value = session.current;
-			if (!value?.ready || current.current.running) return;
+			if (!value || (!deferPdf && !value.ready) || current.current.running)
+				return;
 			try {
 				const { save } = await import("@tauri-apps/plugin-dialog");
 				const fileName = dual ? "bilingual.pdf" : "translated.pdf";
@@ -187,12 +208,13 @@ export function usePdfReflow(
 				if (
 					path &&
 					session.current === value &&
-					value.ready &&
+					(deferPdf || value.ready) &&
 					!current.current.running
 				) {
 					const bytes = await value.exportPdf(
 						current.current.regions ?? NO_REGIONS,
 						dual,
+						deferPdf ? current.current.items : undefined,
 					);
 					if (bytes && session.current === value && !current.current.running)
 						await writeVaultBytes(path, bytes);
@@ -207,7 +229,7 @@ export function usePdfReflow(
 				});
 			}
 		},
-		[t, fontDescription],
+		[t, fontDescription, deferPdf],
 	);
 	const active = session.current;
 	return {
@@ -218,11 +240,17 @@ export function usePdfReflow(
 		prepare,
 		reflowItems,
 		reflowBusy: session.current?.busy ?? false,
-		reflowReady: !running && Boolean(session.current?.ready),
+		reflowReady:
+			!running &&
+			(deferPdf
+				? items.some(
+						(i) => i.reflow && i.status === "done" && i.translated?.trim(),
+					)
+				: Boolean(session.current?.ready)),
 		/** The last final build failed, so page previews will not arrive. */
 		reflowFinalFailed: session.current?.finalFailed ?? false,
 		/** Finished translated PDF bytes; opened as a display document. */
-		reflowOutput: session.current?.output ?? null,
+		reflowOutput: deferPdf ? null : (session.current?.output ?? null),
 		reflowProgress: session.current?.progress ?? 0,
 		/** Pages built in the current final pass, when the build reached that phase. */
 		reflowPages: session.current?.pages ?? null,

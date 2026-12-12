@@ -36,7 +36,7 @@ function cropScaleFactor(
 	return Math.max(0.25, Math.min(2, maxEdgePx / longestEdge));
 }
 
-export async function renderPdfRegionPromptImage({
+export async function renderPdfRegionBlob({
 	engine,
 	document,
 	pageIndex,
@@ -55,7 +55,7 @@ export async function renderPdfRegionPromptImage({
 	 * Still capped so the longest edge stays within `maxEdgePx`.
 	 */
 	scaleFactor?: number;
-}): Promise<PromptImage> {
+}): Promise<Blob> {
 	const page = document.pages[pageIndex];
 	if (!page) throw new Error("PDF page is unavailable");
 	const rect = normalizedRegionToPdfRect(region, page.size);
@@ -74,7 +74,7 @@ export async function renderPdfRegionPromptImage({
 						),
 				)
 			: cropScaleFactor(page, region, edge);
-	const blob = await engine
+	return engine
 		.renderPageRect(document, page, rect, {
 			scaleFactor: computedScale,
 			imageType: "image/png",
@@ -82,5 +82,10 @@ export async function renderPdfRegionPromptImage({
 			withForms: false,
 		})
 		.toPromise();
-	return blobToPromptImage(blob);
+}
+
+export async function renderPdfRegionPromptImage(
+	options: Parameters<typeof renderPdfRegionBlob>[0],
+): Promise<PromptImage> {
+	return blobToPromptImage(await renderPdfRegionBlob(options));
 }
