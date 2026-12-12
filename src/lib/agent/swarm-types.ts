@@ -6,148 +6,32 @@
  */
 
 import type { AgentRolePreset } from "@/lib/agent/agent-roles";
-import type { AgentTemplate } from "@/lib/agent/api";
+import type {
+	SwarmMemberStatus,
+	SwarmRoleHint_Deserialize as SwarmRoleHint,
+	SwarmStatus,
+} from "@/lib/core/bindings";
 
-export type SwarmStatus =
-	| "running"
-	| "waiting"
-	| "done"
-	| "budget-exceeded"
-	| "failed"
-	| "stopped"
-	| "stalled";
-
-export type SwarmMemberStatus =
-	| "starting"
-	| "idle"
-	| "running"
-	| "awaiting-permission"
-	| "failing"
-	| "stopped";
-
-export type SwarmAccessMode = "read-only" | "read-write";
-
-export type SwarmPostKind = "user" | "brief" | "message" | "system" | "summary";
+export type {
+	SwarmAccessMode,
+	SwarmAddMemberRequest_Deserialize as SwarmAddMemberRequest,
+	SwarmMemberSnapshot_Serialize as SwarmMemberSnapshot,
+	SwarmPost_Serialize as SwarmPost,
+	SwarmPostEvent_Deserialize as SwarmPostEvent,
+	SwarmPostKind,
+	SwarmSendRequest_Deserialize as SwarmSendRequest,
+	SwarmSnapshot_Serialize as SwarmSnapshot,
+	SwarmStartRequest_Deserialize as SwarmStartRequest,
+	SwarmStreamEvent_Deserialize as SwarmStreamEvent,
+	SwarmUpdatedEvent_Deserialize as SwarmUpdatedEvent,
+} from "@/lib/core/bindings";
+export type { SwarmMemberStatus, SwarmRoleHint, SwarmStatus };
 
 export type SwarmSemanticTag = "DONE" | "FAIL" | "ASK" | "FIX" | "INFO" | "WIN";
 
 export type ParsedPostSemanticTag = {
 	tag: SwarmSemanticTag | null;
 	body: string;
-};
-
-export type SwarmRoleHint = {
-	id: string;
-	name: string;
-	description?: string | null;
-	agentId?: string | null;
-	preferredTemplates: string[];
-	instructions?: string | null;
-	readOnly?: boolean;
-};
-
-export type SwarmStartRequest = {
-	title?: string | null;
-	goal: string;
-	coordinatorAgentId?: string | null;
-	coordinatorModelId?: string | null;
-	vaultPath?: string | null;
-	allowedAgentIds: string[];
-	defaultModels?: Record<string, string>;
-	rolePresets: SwarmRoleHint[];
-	maxWorkers?: number | null;
-	maxTurns?: number | null;
-	turnTimeoutSecs?: number | null;
-	permissionMode?: string | null;
-	unattended?: boolean;
-};
-
-export type SwarmSendRequest = {
-	swarmId: string;
-	target?: string | null;
-	content: string;
-};
-
-export type SwarmAddMemberRequest = {
-	swarmId: string;
-	name: string;
-	agentId?: string | null;
-	modelId?: string | null;
-	roleId?: string | null;
-	roleName?: string | null;
-	roleInstructions?: string | null;
-	accessMode?: SwarmAccessMode | null;
-	brief: string;
-};
-
-export type SwarmMemberSnapshot = {
-	name: string;
-	isCoordinator: boolean;
-	agentId: string;
-	agentName: string;
-	agentTemplate: AgentTemplate;
-	modelId?: string | null;
-	roleId?: string | null;
-	roleName?: string | null;
-	accessMode: SwarmAccessMode;
-	status: SwarmMemberStatus;
-	brief: string;
-	sessionId: string;
-	providerSessionId?: string | null;
-	turns: number;
-	consecutiveFailures: number;
-	lastError?: string | null;
-	inputTokens: number;
-	outputTokens: number;
-	costUsd: number;
-	updatedAt: string;
-};
-
-export type SwarmPost = {
-	id: number;
-	from: string;
-	to: string[];
-	kind: SwarmPostKind;
-	content: string;
-	replyPath?: string | null;
-	createdAt: string;
-};
-
-export type SwarmSnapshot = {
-	swarmId: string;
-	title: string;
-	goal: string;
-	vaultPath?: string | null;
-	status: SwarmStatus;
-	permissionMode: string;
-	totalTurns: number;
-	maxTurns: number;
-	maxWorkers: number;
-	totalCostUsd: number;
-	members: SwarmMemberSnapshot[];
-	posts: SwarmPost[];
-	summary?: string | null;
-	createdAt: string;
-	updatedAt: string;
-};
-
-export type SwarmUpdatedEvent = {
-	swarm: SwarmSnapshot;
-};
-
-export type SwarmPostEvent = {
-	swarmId: string;
-	post: SwarmPost;
-};
-
-export type SwarmStreamEvent = {
-	swarmId: string;
-	memberName: string;
-	sessionId: string;
-	kind: string;
-	delta: string;
-	toolTitle?: string | null;
-	toolStatus?: string | null;
 };
 
 /** Live tool call tracked per Swarm member from stream/tool events. */

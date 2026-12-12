@@ -352,6 +352,7 @@
 		"loading": "加载中…",
 		"docMissingPath": "未提供文档路径。",
 		"docUnsupported": "论文库与回收站不能在新窗口中打开。",
+		"agentMoveFailed": "对话仍保留在当前窗口。如果 Agent 弹窗仍然开着，请关闭后重试。",
 		"featureDesktopOnly": "功能窗口需要桌面应用。",
 		"docDesktopOnly": "文档窗口需要桌面应用。",
 		"moveUnsaved": "文档窗口有未保存的修改，此标签页仍留在当前窗口。",

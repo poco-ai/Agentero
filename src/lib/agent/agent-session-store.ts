@@ -77,6 +77,8 @@ export type AgentHandoffQueuedPrompt = {
  * is derived from the active session's `status`, not a separate id set.
  */
 export type AgentSessionHandoffSlice = {
+	targetInstance: string;
+	vaultPath: string | null;
 	deliveryId: string;
 	sourceLabel: string;
 	targetLabel: string;
@@ -455,6 +457,8 @@ function handoffSliceFrom(
 		payload.permissionRequest?.requestId ?? payload.permissionRequestId ?? null;
 	return {
 		deliveryId: payload.deliveryId ?? "",
+		targetInstance: payload.targetInstance ?? "",
+		vaultPath: payload.vaultPath ?? null,
 		sourceLabel: payload.sourceLabel ?? "",
 		targetLabel: payload.targetLabel ?? "",
 		providerSessionId:
