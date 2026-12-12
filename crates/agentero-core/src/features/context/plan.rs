@@ -126,8 +126,14 @@ pub fn plan_from_facts(
     if allowed.is_empty() {
         expansion = ContextExpansion::PromptOnly;
     }
-    let budget = ContextBudget::default();
-    let fingerprint = fingerprint_of(&allowed, &budget, expansion);
+    let budget = ContextBudget {
+        full_chars: resolve_turn_full_chars(request.full_chars),
+        ..ContextBudget::default()
+    };
+    // The selected cap stays on the grant. The resume hash uses the default
+    // budget so it stays byte-compatible with upstream and a raised cap reuses
+    // the provider session.
+    let fingerprint = fingerprint_of(&allowed, expansion);
     ContextPlan {
         mode: request.mode,
         expansion,
@@ -188,15 +194,12 @@ fn nonempty(value: Option<&str>) -> Option<String> {
         .map(str::to_string)
 }
 
-fn fingerprint_of(
-    allowed: &[AllowedSource],
-    budget: &ContextBudget,
-    expansion: ContextExpansion,
-) -> String {
+fn fingerprint_of(allowed: &[AllowedSource], expansion: ContextExpansion) -> String {
     let mut allowed = allowed.to_vec();
     allowed.sort_by(|left, right| {
         (left.kind_key(), left.path.as_str()).cmp(&(right.kind_key(), right.path.as_str()))
     });
+    let budget = ContextBudget::default();
     let payload = serde_json::json!({
         "profile": TOOL_PROFILE,
         "commands": ["search", "read", "paper relations"],
@@ -238,6 +241,11 @@ pub fn render_prompt_block(plan: &ContextPlan) -> String {
                 "When this is not enough, use the turn-bound Agentero CLI executable: read PAPER for metadata, search QUERY to find evidence, then read the returned cite. Read a section, page or region when you need a particular passage. Use paper relations PAPER for references. The host tracks returned evidence for this turn."
                     .to_string(),
             );
+            lines.push(format!(
+                "Evidence budget for this turn: {} characters. Each CLI result reports spent_chars, remaining_chars, and total_chars. Read the passages this question needs first. When remaining_chars is 0 or a call fails with budget_exhausted, stop and name the missing sections. {}",
+                plan.budget.full_chars,
+                EVIDENCE_BUDGET_CONTINUE,
+            ));
         }
         ContextExpansion::PromptOnly => {
             lines.push(
@@ -534,6 +542,7 @@ mod tests {
             question: "what does this mean?".into(),
             anchors: vec![],
             mode: ContextMode::ReadOnly,
+            full_chars: None,
         }
     }
 
@@ -580,6 +589,12 @@ mod tests {
             ContextExpansion::PromptOnly,
         );
         assert_ne!(first.fingerprint, remote.fingerprint);
+        let mut raised = request();
+        raised.full_chars = Some(48_000);
+        let raised_plan = plan_from_facts(&raised, &[paper_fact("one")], ContextExpansion::Cli);
+        assert_eq!(raised_plan.budget.full_chars, 48_000);
+        assert_eq!(raised_plan.budget.read_chars, first.budget.read_chars);
+        assert_eq!(first.fingerprint, raised_plan.fingerprint);
         let fallback = render_prompt_block(&remote);
         assert!(fallback.contains("Context expansion is unavailable"));
         assert!(!fallback.contains("context_search"));
@@ -614,6 +629,7 @@ mod tests {
             surface: ContextSurface::Sidebar,
             question: String::new(),
             mode: ContextMode::ReadOnly,
+            full_chars: None,
             anchors: vec![
                 ContextAnchor {
                     kind: ContextAnchorKind::Mention,

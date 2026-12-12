@@ -1,5 +1,5 @@
 use super::*;
-use crate::features::context::{AllowedSourceKind, ContextGrant};
+use crate::features::context::{AllowedSourceKind, ContextGrant, EVIDENCE_BUDGET_CONTINUE};
 use std::cell::Cell;
 
 thread_local! {static REJECT_ALIASES: Cell<bool> = const { Cell::new(false) };}
@@ -70,12 +70,10 @@ fn run(
         }
         Ok(rel)
     };
-    let left = (grant.budget.full_chars as usize).saturating_sub(spent);
+    let total = grant.budget.full_chars;
+    let left = (total as usize).saturating_sub(spent);
     if left == 0 {
-        return Err(AppError::domain(
-            "budget_exhausted",
-            "turn evidence budget exhausted",
-        ));
+        return Err(budget_exhausted(spent, total, true));
     }
     let mut out = match name {
         "evidence_search" => {
@@ -175,6 +173,7 @@ fn run(
     if let Some(object) = out.as_object_mut() {
         object.remove("metadata");
     }
+    let mut blocked = false;
     for field in ["entries", "regions", "items"] {
         if field == "items" && name == "evidence_search" {
             continue;
@@ -193,11 +192,9 @@ fn run(
             rows.truncate(keep);
             if keep < original {
                 if keep == 0 && consumed == 0 {
-                    return Err(AppError::domain(
-                        "budget_exhausted",
-                        "turn budget too small for the next item",
-                    ));
+                    return Err(budget_exhausted(spent, total, false));
                 }
+                blocked = true;
                 out["next_cursor"] = Value::Null;
                 out["truncated"] = json!(true);
             }
@@ -235,7 +232,41 @@ fn run(
         }
     }
     if consumed >= left {
+        blocked = true;
         out["next_cursor"] = Value::Null
     }
+    let spent_after = spent + consumed;
+    let remaining = left.saturating_sub(consumed);
+    out["budget"] = budget_report(total, spent_after, blocked || remaining == 0);
     Ok((out, consumed, uris))
+}
+
+fn budget_exhausted(spent: usize, total: u32, spent_out: bool) -> AppError {
+    let total_chars = total as usize;
+    let spent_chars = spent.min(total_chars);
+    let remaining = total_chars.saturating_sub(spent_chars);
+    let message = if spent_out {
+        format!(
+            "turn evidence budget exhausted ({spent_chars} of {total} characters used). {EVIDENCE_BUDGET_CONTINUE}"
+        )
+    } else {
+        format!(
+            "turn budget too small for the next item ({remaining} of {total} characters left). {EVIDENCE_BUDGET_CONTINUE}"
+        )
+    };
+    AppError::domain("budget_exhausted", message).with_details(budget_report(total, spent, true))
+}
+
+fn budget_report(total: u32, spent_after: usize, continue_from: bool) -> Value {
+    let total_chars = total as usize;
+    let spent_chars = spent_after.min(total_chars);
+    let mut budget = json!({
+        "spent_chars": spent_chars,
+        "remaining_chars": total_chars - spent_chars,
+        "total_chars": total,
+    });
+    if continue_from {
+        budget["continue_from"] = json!(EVIDENCE_BUDGET_CONTINUE);
+    }
+    budget
 }

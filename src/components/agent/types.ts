@@ -21,6 +21,8 @@ export type QueuedPrompt = {
 	visualDrafts: VisualDraft[];
 	/** Composer image attachments frozen when the user queued the message. */
 	images?: PromptImage[];
+	/** Raised evidence cap frozen with this follow-up. Omit for the default. */
+	fullChars?: number;
 };
 
 export type AgentPanelProps = {

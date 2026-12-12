@@ -75,6 +75,10 @@ pub struct ContextRequest {
     pub anchors: Vec<ContextAnchor>,
     #[serde(default)]
     pub mode: ContextMode,
+    /// Cumulative evidence characters for this turn.
+    /// Only [`EVIDENCE_FULL_CHARS_PRESETS`] are honored; anything else keeps the default.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub full_chars: Option<u32>,
 }
 
 /// A paper folder, a vault directory, or a single vault file this turn may read.
@@ -99,6 +103,20 @@ pub enum AllowedSourceKind {
     Directory,
 }
 
+/// Cumulative character caps a desktop turn may select. The first value is the
+/// daily default. A request outside this list keeps that default.
+pub const EVIDENCE_FULL_CHARS_PRESETS: [u32; 4] = [12_000, 24_000, 48_000, 96_000];
+
+/// Told to the agent when this turn cannot return more evidence.
+pub const EVIDENCE_BUDGET_CONTINUE: &str = "On the next turn, continue from the abstracts and citations already returned; do not read them again. Raise this turn's evidence budget before sending if the missing sections still need to be read.";
+
+/// Honor a preset cumulative cap. Missing and unknown values stay on the default.
+pub fn resolve_turn_full_chars(requested: Option<u32>) -> u32 {
+    requested
+        .filter(|value| EVIDENCE_FULL_CHARS_PRESETS.contains(value))
+        .unwrap_or(EVIDENCE_FULL_CHARS_PRESETS[0])
+}
+
 /// Character and count caps for tool results. Full text is never the default.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
@@ -115,7 +133,7 @@ impl Default for ContextBudget {
             search_limit: 5,
             card_chars: 280,
             read_chars: 4_000,
-            full_chars: 12_000,
+            full_chars: EVIDENCE_FULL_CHARS_PRESETS[0],
         }
     }
 }
@@ -181,8 +199,9 @@ pub struct ContextPlan {
     pub immediate: Vec<ImmediateEvidence>,
     pub allowed: Vec<AllowedSource>,
     pub budget: ContextBudget,
-    /// Stable hash of the tool profile, allowed sources, budget, and expansion.
-    /// A quote edit does not change it. A new source does.
+    /// Stable hash of the tool profile, allowed sources, the default budget,
+    /// and expansion. A quote edit or a per-turn evidence cap does not change
+    /// it. A new source does.
     pub fingerprint: String,
 }
 

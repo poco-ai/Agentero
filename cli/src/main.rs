@@ -240,6 +240,18 @@ fn print_result(
     if path == "mcp serve" {
         return Ok(());
     }
+    // Stdout stays the evidence. The accounting line goes to stderr.
+    // `--json` keeps the structured budget object. `--plain` stays ids only.
+    let budget_footer = if json_mode || plain {
+        None
+    } else {
+        output::evidence_budget_footer(&data)
+    };
+    if !json_mode {
+        if let Some(obj) = data.as_object_mut() {
+            obj.remove("budget");
+        }
+    }
     let lines = data.as_object_mut().and_then(|obj| obj.remove("lines"));
     let mut stdout = io::stdout().lock();
     if json_mode {
@@ -253,12 +265,13 @@ fn print_result(
         }
         Ok(())
     } else if let Some(raw) = data["text"].as_str().or_else(|| data["content"].as_str()) {
-        write!(stdout, "{raw}")
+        write!(stdout, "{raw}")?;
+        write_budget_footer(budget_footer.as_deref())
     } else if let Some(lines) = lines.as_ref().and_then(Value::as_array) {
         for line in lines.iter().filter_map(Value::as_str) {
             writeln!(stdout, "{line}")?;
         }
-        Ok(())
+        write_budget_footer(budget_footer.as_deref())
     } else if let Some(items) = data["items"]
         .as_array()
         .or_else(|| data["tools"].as_array())
@@ -291,7 +304,7 @@ fn print_result(
                 writeln!(stdout, "{item}")?;
             }
         }
-        Ok(())
+        write_budget_footer(budget_footer.as_deref())
     } else if let Some(obj) = data.as_object() {
         for (key, value) in obj {
             if value.is_null() {
@@ -304,10 +317,18 @@ fn print_result(
                 writeln!(stdout, "{value}")?;
             }
         }
-        Ok(())
+        write_budget_footer(budget_footer.as_deref())
     } else {
-        writeln!(stdout, "{data}")
+        writeln!(stdout, "{data}")?;
+        write_budget_footer(budget_footer.as_deref())
     }
+}
+
+fn write_budget_footer(footer: Option<&str>) -> io::Result<()> {
+    let Some(footer) = footer else {
+        return Ok(());
+    };
+    writeln!(io::stderr(), "{footer}")
 }
 
 fn fail(e: CliError, json_mode: bool) -> ExitCode {

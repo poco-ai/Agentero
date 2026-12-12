@@ -182,6 +182,12 @@
 		},
 		"effort": {
 			"label": "推理强度"
+		},
+		"evidenceBudget": {
+			"label": "取证额度，{{value}}",
+			"tooltip": "这条消息可以从附件论文读取的字符数。下一条消息恢复默认额度。",
+			"default": "默认",
+			"raised": "仅此一条"
 		}
 	},
 	"empty": {
