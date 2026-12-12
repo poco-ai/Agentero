@@ -16,6 +16,8 @@ import { Textarea } from "@/components/ui/textarea";
 import {
 	type BridgeClientStatus,
 	bridgeConnect,
+	bridgeDisconnect,
+	bridgeResume,
 	listenBridgeProgress,
 	type PairPendingEvent,
 } from "@/lib/bridge/client";
@@ -54,7 +56,7 @@ function useBridgeProgressToast() {
 			if (phase === "connected") {
 				toast.success(message, { id: "bridge-progress", duration: 2500 });
 			} else {
-				toast.loading(message, { id: "bridge-progress" });
+				toast.loading(message, { id: "bridge-progress", duration: 15000 });
 			}
 		}).then((fn) => {
 			if (active) dispose = fn;
@@ -83,6 +85,7 @@ export function MobilePairing({
 }) {
 	const { t } = useTranslation("mobile");
 	const [offerUrl, setOfferUrl] = useState("");
+	const [waiting, setWaiting] = useState(false);
 	const [connecting, setConnecting] = useState(false);
 	const [error, setError] = useState<string | null>(null);
 	const [scannerOpen, setScannerOpen] = useState(false);
@@ -100,6 +103,7 @@ export function MobilePairing({
 					offerUrl: offer,
 					deviceName: mobileDeviceName(),
 				});
+				setWaiting(true);
 				setLinkOpen(false);
 				onStatus(next);
 				onDone();
@@ -147,7 +151,7 @@ export function MobilePairing({
 					<Button
 						className="w-full"
 						size="lg"
-						disabled={connecting}
+						disabled={connecting || (waiting && !status.lastError)}
 						onClick={() => {
 							setError(null);
 							setScannerOpen(true);
@@ -165,7 +169,7 @@ export function MobilePairing({
 						variant="outline"
 						className="w-full"
 						size="lg"
-						disabled={connecting}
+						disabled={connecting || (waiting && !status.lastError)}
 						onClick={() => {
 							setError(null);
 							setLinkOpen(true);
@@ -175,7 +179,35 @@ export function MobilePairing({
 						{t("connect.manual")}
 					</Button>
 				</div>
-				{pending ? (
+				{(status.paired ||
+					waiting ||
+					connecting ||
+					pending ||
+					sessionStorage.getItem("mobile-paused")) && (
+					<Button
+						className="mt-3"
+						variant="ghost"
+						onClick={async () => {
+							try {
+								await bridgeDisconnect();
+								sessionStorage.removeItem("mobile-paused");
+								onStatus(await bridgeResume());
+								onDone();
+								setWaiting(false);
+								toast.dismiss("bridge-progress");
+							} catch {
+								setError(t("errors.connect"));
+							}
+						}}
+					>
+						{status.paired
+							? t("mobileShell.restore")
+							: waiting || connecting || pending
+								? t("connect.cancel")
+								: t("mobileShell.reconnect")}
+					</Button>
+				)}
+				{pending && !status.lastError ? (
 					<div className="mt-8 w-full border-l-2 border-foreground px-4 py-2">
 						<p className="text-sm">{t("connect.pending")}</p>
 						<p className="mt-1 select-all font-mono text-2xl tabular-nums">
@@ -187,7 +219,9 @@ export function MobilePairing({
 					<p className="mt-4 w-full select-text text-destructive text-sm">
 						{error ??
 							describeBridgeError(
-								status.lastError,
+								status.lastError === "device_revoked"
+									? t("mobileShell.revoked")
+									: status.lastError,
 								t("errors.networkPermission"),
 							)}
 					</p>

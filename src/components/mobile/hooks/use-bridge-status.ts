@@ -27,7 +27,11 @@ export function useBridgeStatus() {
 		const resume = async () => {
 			try {
 				const [offStatus, offPairPending] = await Promise.all([
-					listenBridgeStatus((next) => active && setStatus(next)),
+					listenBridgeStatus((next) => {
+						if (!active) return;
+						if (next.connected || next.lastError) setPairPending(null);
+						setStatus(next);
+					}),
 					listenPairPending((next) => active && setPairPending(next)),
 				]);
 				if (!active) {
@@ -66,5 +70,12 @@ export function useBridgeStatus() {
 		};
 	}, []);
 
-	return { status, setStatus, pairPending };
+	return {
+		status,
+		setStatus: (next: BridgeClientStatus) => {
+			setStatus(next);
+			setPairPending(null);
+		},
+		pairPending,
+	};
 }
