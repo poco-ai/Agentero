@@ -871,6 +871,13 @@ function normalizeTranslateSettings(
 	base.providerConfigs = normalizeTranslateProviderConfigs(
 		(raw as { providerConfigs?: unknown }).providerConfigs,
 	);
+	base.keepOriginalInPdfTranslation = raw.keepOriginalInPdfTranslation === true;
+	if (
+		typeof raw.pdfTranslationBackground === "string" &&
+		/^#[0-9a-f]{6}$/i.test(raw.pdfTranslationBackground)
+	) {
+		base.pdfTranslationBackground = raw.pdfTranslationBackground.toUpperCase();
+	}
 	if (typeof raw.autoTranslateSelection === "boolean") {
 		base.autoTranslateSelection = raw.autoTranslateSelection;
 	}

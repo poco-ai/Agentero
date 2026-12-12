@@ -522,6 +522,9 @@ pub async fn scan(
         .filter_map(|(i, p)| p.s2_query_id.as_ref().map(|_| i))
         .collect();
     for chunk in query_indices.chunks(BATCH_IDS_MAX) {
+        if hooks.is_cancelled() {
+            return Ok(cancelled_result(&since, library.len()));
+        }
         let ids: Vec<String> = chunk
             .iter()
             .map(|i| library[*i].s2_query_id.clone().unwrap_or_default())
@@ -532,6 +535,9 @@ pub async fn scan(
         {
             Ok(rows) => {
                 for (i, row) in chunk.iter().zip(rows) {
+                    if hooks.is_cancelled() {
+                        return Ok(cancelled_result(&since, library.len()));
+                    }
                     let Some(row) = row else { continue };
                     let paper = &mut library[*i];
                     paper.s2_id = str_field(&row, "paperId");
@@ -542,8 +548,35 @@ pub async fn scan(
                     // S2 may lag another provider. Never replace a higher stored
                     // count, including the value used for the scan filters.
                     paper.citation_count = merge_s2_citation_count(paper.citation_count, s2_count);
-                    if let Some(count) = paper.citation_count {
-                        let _ = papers::set_citation_count(vault, &paper.path, count as i64);
+                    let original = &records[*i];
+                    if let Some(count) = paper
+                        .citation_count
+                        .map(i64::from)
+                        .filter(|n| Some(*n) != original.citation_count)
+                    {
+                        // A slow response must not update a replacement at this
+                        // path or roll back a newer provider's citation count.
+                        if let Ok(target) =
+                            crate::features::paper::publication::PaperTarget::capture(
+                                &vault.join(&paper.path),
+                            )
+                        {
+                            if let Ok(_commit) = target.begin(None) {
+                                let _ = papers::mutate_paper(vault, &paper.path, |row| {
+                                    if hooks.is_cancelled()
+                                        || row.id != original.id
+                                        || row.added_at != original.added_at
+                                    {
+                                        return Err(AppError::message(
+                                            "citing scan cancelled or paper changed",
+                                        ));
+                                    }
+                                    row.citation_count =
+                                        Some(row.citation_count.unwrap_or(0).max(count));
+                                    Ok(())
+                                });
+                            }
+                        }
                     }
                     paper.vector = row
                         .get("embedding")
@@ -744,6 +777,9 @@ pub async fn scan(
     // ---- L2: SPECTER2 similarity gate -------------------------------------
     let mut cand_vectors: HashMap<String, Vec<f32>> = HashMap::new();
     for chunk in filtered.chunks(BATCH_IDS_MAX) {
+        if hooks.is_cancelled() {
+            return Ok(cancelled_result(&since, library.len()));
+        }
         let ids: Vec<String> = chunk.iter().map(|c| c.s2_id.clone()).collect();
         match SemanticScholarApi
             .batch_papers(&ids, "paperId,embedding.specter_v2")
@@ -860,6 +896,9 @@ pub async fn scan(
     cache.schema_version = CACHE_SCHEMA_VERSION;
     cache.generated_at = result.generated_at.clone();
     cache.last_result = Some(result.clone());
+    if hooks.is_cancelled() {
+        return Ok(cancelled_result(&result.since_date, library.len()));
+    }
     if let Err(e) = save_cache(vault, &cache) {
         log::warn!(target: "agentero::refs", "citing scan cache write failed: {e}");
     }
@@ -875,6 +914,23 @@ fn cancelled_result(since: &str, library_total: usize) -> CitingScanResult {
         cancelled: true,
         ..Default::default()
     }
+}
+
+/// Read the raw per-seed cache once for a whole graph, before recommendation filters.
+pub(super) fn graph_citers(vault: &Path) -> BTreeMap<String, (String, Vec<String>)> {
+    load_cache(vault)
+        .seeds
+        .into_iter()
+        .map(|(path, seed)| {
+            (
+                path,
+                (
+                    seed.s2_id,
+                    seed.citing.into_iter().map(|c| c.s2_id).collect(),
+                ),
+            )
+        })
+        .collect()
 }
 
 #[cfg(test)]

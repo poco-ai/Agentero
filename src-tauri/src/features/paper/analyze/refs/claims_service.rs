@@ -15,6 +15,7 @@ use agentero_core::features::paper::analyze::refs::{
     claim_evidence, extract_claims, top_passages, ClaimCandidate, ClaimCheckEntry,
     ClaimCheckSummary, EvidenceSource,
 };
+use agentero_core::features::paper::with_paper_target;
 use futures_util::stream::{self, StreamExt};
 use tokio_util::sync::CancellationToken;
 
@@ -35,6 +36,8 @@ pub async fn check_claims(
     cancel_token: &CancellationToken,
     on_progress: impl Fn(usize, usize) + Send + Sync + 'static,
 ) -> Result<ClaimCheckSummary, AppError> {
+    let paper = vault.join(paper_path);
+    let identity = with_paper_target(&paper, None, Ok)?;
     let cite_sidecar_path = vault
         .join(paper_path)
         .join("source")
@@ -105,7 +108,12 @@ pub async fn check_claims(
         .await;
 
     let summary = summarize_claims(&entries);
-    merge_into_sidecar(vault.as_path(), paper_path, entries, &summary)?;
+    with_paper_target(&paper, Some(&identity), |_| {
+        if cancel_token.is_cancelled() {
+            return Err(AppError::domain("cancelled", "claim check cancelled"));
+        }
+        merge_into_sidecar(vault.as_path(), paper_path, entries, &summary)
+    })?;
     Ok(summary)
 }
 

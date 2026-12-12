@@ -4,7 +4,6 @@ use agentero_core::features::translate::lexicon::{self, DictionaryEntry};
 use tauri::{AppHandle, Manager};
 
 #[tauri::command]
-#[specta::specta]
 pub async fn dictionary_lookup(
     app: AppHandle,
     text: String,

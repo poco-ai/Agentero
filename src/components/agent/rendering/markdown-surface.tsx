@@ -1,7 +1,6 @@
 "use client";
 
 import { cjk } from "@streamdown/cjk";
-import { code } from "@streamdown/code";
 import { createMathPlugin } from "@streamdown/math";
 import type { ComponentProps } from "react";
 import { memo, useMemo } from "react";
@@ -26,7 +25,6 @@ const linkSafety = { enabled: false };
 const streamdownMath = createMathPlugin({ singleDollarTextMath: true });
 const streamdownPlugins: PluginConfig = {
 	cjk,
-	code,
 	math: streamdownMath,
 };
 

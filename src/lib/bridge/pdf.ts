@@ -22,7 +22,7 @@ type BridgeReadBytesResult = {
 	bytesB64: string;
 };
 
-function decodeBase64Url(value: string): Uint8Array {
+function decodeBase64Url(value: string): Uint8Array<ArrayBuffer> {
 	const normalized = value.replace(/-/g, "+").replace(/_/g, "/");
 	const padded = normalized.padEnd(Math.ceil(normalized.length / 4) * 4, "=");
 	const binary = atob(padded);
@@ -60,7 +60,7 @@ async function downloadBridgePaperPdf(
 	signal?.throwIfAborted();
 	if (file.size <= 0) throw new Error("The desktop PDF is empty");
 
-	const chunks: Uint8Array[] = [];
+	const chunks: Uint8Array<ArrayBuffer>[] = [];
 	let offset = 0;
 	onProgress?.({ loaded: 0, total: file.size });
 	while (offset < file.size) {

@@ -731,6 +731,14 @@
 		"autoSelection": {
 			"label": "Auto-translate PDF selection"
 		},
+		"reader": {
+			"section": "PDF reading",
+			"label": "Read in both languages",
+			"description": "In Translated view, show each translation below its original paragraph in a continuous column.",
+			"color": "Translation background",
+			"auto": "Match paper",
+			"reset": "Reset"
+		},
 		"alwaysShowCard": {
 			"label": "Keep the translation card visible"
 		},

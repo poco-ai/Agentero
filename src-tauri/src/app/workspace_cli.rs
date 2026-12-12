@@ -24,7 +24,6 @@ enum Origin {
 }
 
 #[tauri::command]
-#[specta::specta]
 pub fn workspace_cli_reply(window: tauri::WebviewWindow, reply: WorkspaceReply) {
     let mut waiting = PENDING.lock().unwrap_or_else(|e| e.into_inner());
     if waiting
@@ -38,7 +37,6 @@ pub fn workspace_cli_reply(window: tauri::WebviewWindow, reply: WorkspaceReply) 
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn workspace_open_source(
     app: AppHandle,
     vault: String,

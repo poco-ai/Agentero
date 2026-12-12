@@ -44,6 +44,7 @@ pub fn jev_smart_highlights_runner(
                     let provider = app.state::<Arc<SystemOneProvider>>().inner().clone();
                     let limits = app.state::<AppSettingsStore>().smart_highlight_limits();
 
+                    let progress_app = app.clone();
                     let progress_center = center.clone();
                     let progress_job_id = job_id.clone();
                     let on_progress = move |current, total| {
@@ -57,13 +58,12 @@ pub fn jev_smart_highlights_runner(
                         } else {
                             "locating"
                         };
+                        let app = progress_app.clone();
                         let center = progress_center.clone();
                         let job_id = progress_job_id.clone();
                         let phase = phase.to_string();
                         tauri::async_runtime::spawn(async move {
-                            let _snapshot = center
-                                .job_report(&job_id, Some(progress), Some(phase), None, None)
-                                .await;
+                            center.report_progress(&app, &job_id, progress, phase).await;
                         });
                     };
 

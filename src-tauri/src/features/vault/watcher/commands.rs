@@ -7,11 +7,11 @@ use crate::features::vault::watcher::FsWatchController;
 /// Start (or restart) watching `vault_path` for this window. Emits
 /// `vault:file-changed` to this window when files change on disk.
 #[tauri::command]
-#[specta::specta]
 pub fn fs_watch_start(
     window: tauri::WebviewWindow,
     controller: State<'_, FsWatchController>,
     vault_path: String,
+    generation: u64,
 ) -> Result<(), String> {
     use crate::core::log_util::{trunc, OpTimer};
 
@@ -23,7 +23,7 @@ pub fn fs_watch_start(
     }
     let app = window.app_handle().clone();
     let label = window.label().to_string();
-    match controller.start(app, label, vault) {
+    match controller.start(app, label, vault, generation) {
         Ok(()) => {
             op.finish_ok();
             Ok(())
@@ -37,7 +37,6 @@ pub fn fs_watch_start(
 
 /// Stop watching for this window (no-op if not watching).
 #[tauri::command]
-#[specta::specta]
 pub fn fs_watch_stop(
     window: tauri::WebviewWindow,
     controller: State<'_, FsWatchController>,

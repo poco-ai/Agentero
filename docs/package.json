@@ -1,7 +1,7 @@
 {
 	"name": "agentero-docs",
 	"private": true,
-	"packageManager": "pnpm@11.5.3",
+	"packageManager": "pnpm@12.29.0",
 	"type": "module",
 	"scripts": {
 		"dev": "next dev",
@@ -10,11 +10,11 @@
 		"typecheck": "next typegen && tsc --noEmit"
 	},
 	"dependencies": {
-		"fumadocs-core": "16.19.8",
-		"fumadocs-mdx": "15.6.4",
-		"fumadocs-ui": "16.19.8",
-		"lucide-react": "1.84.0",
-		"next": "16.4.6",
+		"fumadocs-core": "16.20.4",
+		"fumadocs-mdx": "16.1.2",
+		"fumadocs-ui": "16.20.4",
+		"lucide-react": "1.91.0",
+		"next": "16.5.1",
 		"react": "19.3.1",
 		"react-dom": "19.3.1",
 		"zod": "4.6.7"
@@ -22,11 +22,11 @@
 	"devDependencies": {
 		"@tailwindcss/postcss": "4.3.5",
 		"@types/mdx": "2.0.14",
-		"@types/node": "26.6.11",
+		"@types/node": "26.6.12",
 		"@types/react": "19.3.3",
 		"@types/react-dom": "19.3.0",
-		"postcss": "8.5.34",
+		"postcss": "8.5.35",
 		"tailwindcss": "4.3.5",
-		"typescript": "5.9.3"
+		"typescript": "7.0.2"
 	}
 }

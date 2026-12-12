@@ -19,7 +19,6 @@ use std::sync::Arc;
 use tauri::{Manager, State};
 
 #[tauri::command]
-#[specta::specta]
 #[allow(clippy::too_many_arguments)]
 pub async fn agent_run_once(
     window: tauri::WebviewWindow,
@@ -50,7 +49,6 @@ pub async fn agent_run_once(
 
 /// List ACP sessions for an agent via `session/list`.
 #[tauri::command]
-#[specta::specta]
 #[allow(clippy::too_many_arguments)]
 pub async fn agent_list_sessions(
     registry: State<'_, AgentRegistry>,
@@ -81,7 +79,6 @@ pub async fn agent_list_sessions(
 
 /// Fork an ACP session via `session/fork` when supported by the agent.
 #[tauri::command]
-#[specta::specta]
 pub async fn agent_fork_session(
     registry: State<'_, AgentRegistry>,
     remote_registry: State<'_, Arc<dyn RemoteAgentHosts>>,
@@ -89,6 +86,7 @@ pub async fn agent_fork_session(
     agent_id: Option<String>,
     session_id: String,
     vault_path: Option<String>,
+    before_user: Option<Vec<String>>,
 ) -> Result<ApiResult<crate::features::agent::models::AcpForkSessionResult>, String> {
     match service::fork_session(
         registry.inner(),
@@ -97,6 +95,7 @@ pub async fn agent_fork_session(
         agent_id,
         session_id,
         vault_path,
+        before_user,
     )
     .await
     {
@@ -110,7 +109,6 @@ pub async fn agent_fork_session(
 /// Always hides the id from later `session/list` results. Sends ACP
 /// `session/delete` only when the agent advertises that capability.
 #[tauri::command]
-#[specta::specta]
 pub async fn agent_delete_session(
     registry: State<'_, AgentRegistry>,
     remote_registry: State<'_, Arc<dyn RemoteAgentHosts>>,
@@ -138,7 +136,6 @@ pub async fn agent_delete_session(
 
 /// Load an ACP session's history via `session/load`.
 #[tauri::command]
-#[specta::specta]
 pub async fn agent_load_session(
     registry: State<'_, AgentRegistry>,
     remote_registry: State<'_, Arc<dyn RemoteAgentHosts>>,
@@ -166,7 +163,6 @@ pub async fn agent_load_session(
 /// go to `target_label`. The frontend calls this only after the target window
 /// acknowledges the session snapshot; until then emitters keep the source label.
 #[tauri::command]
-#[specta::specta]
 pub fn agent_rebind_event_window(
     source_label: String,
     target_label: String,
@@ -182,7 +178,6 @@ pub fn agent_rebind_event_window(
 
 /// Request cooperative cancellation for a currently streaming ACP session.
 #[tauri::command]
-#[specta::specta]
 pub fn agent_cancel_run(
     runs: State<'_, AgentRunController>,
     session_id: String,
@@ -195,7 +190,6 @@ pub fn agent_cancel_run(
 
 /// Send a mid-turn ACP `_session/steering` message to a currently running session.
 #[tauri::command]
-#[specta::specta]
 pub async fn agent_steer_run(
     runs: State<'_, AgentRunController>,
     session_id: String,
@@ -209,7 +203,6 @@ pub async fn agent_steer_run(
 
 /// Background ACP start when Chat opens — loads models/context without a user prompt.
 #[tauri::command]
-#[specta::specta]
 pub async fn agent_warm(
     window: tauri::WebviewWindow,
     registry: State<'_, AgentRegistry>,

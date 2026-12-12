@@ -43,6 +43,8 @@ export const HOST_SETTINGS = {
     "targetLang": "ui",
     "sourceLang": "auto",
     "providerConfigs": {},
+    "keepOriginalInPdfTranslation": false,
+    "pdfTranslationBackground": null,
     "autoTranslateSelection": false,
     "agentId": "",
     "modelId": "",

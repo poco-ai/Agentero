@@ -516,7 +516,7 @@ export function ServersPane({ vaultPath }: { vaultPath: string }) {
 													.slice(0, 32),
 												kind: "ssh",
 												sshHost: h.alias,
-												port: h.port ?? null,
+												port: h.port ?? undefined,
 												color: MACHINE_COLORS[2],
 											})
 										}

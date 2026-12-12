@@ -61,9 +61,11 @@ import {
 import { notifyError } from "@/lib/core/notify";
 import { isTauri } from "@/lib/core/tauri";
 import { toSafeDisposer } from "@/lib/core/tauri-events";
+import { featureWindowLabel } from "@/lib/shell/feature-window";
 import {
 	broadcastAgentSessionHandoff,
 	listenAgentSessionHandoff,
+	newDeliveryId,
 	registerAgentHandoffReaders,
 } from "@/lib/shell/workspace-broadcast";
 import { currentWindowLabel } from "@/lib/workspace/store";
@@ -601,31 +603,53 @@ export function useAgentPanel({
 		});
 	}, [isRailScope, snapshotComposer]);
 
-	// Cross-window handoff. The store write happens once (root or this listener).
-	// This listener does not apply again when the root already accepted the snapshot.
+	// Only an Agent popout with live ACP listeners may accept a handoff.
 	useEffect(() => {
-		if (!isRailScope) return;
-		return toSafeDisposer(
-			listenAgentSessionHandoff((payload) => {
-				if (payload.kind !== "snapshot") return;
-				// The main window hears its own broadcast. Applying it here would
-				// roll the live rail back to the frozen frame.
-				if (payload.targetLabel !== currentWindowLabel()) return;
-				if (!applyAgentSessionHandoffOnce(payload)) return;
-				broadcastAgentSessionHandoff({
-					kind: "ack",
-					deliveryId: payload.deliveryId,
-					sourceLabel: payload.sourceLabel,
-					targetLabel: payload.targetLabel,
-				});
-			}),
+		if (!isRailScope || !agentListenersReady || !isTauri()) return;
+		const targetLabel = currentWindowLabel();
+		if (targetLabel !== featureWindowLabel("agent")) return;
+		const targetInstance = newDeliveryId();
+		let active = true;
+		const pending = listenAgentSessionHandoff((payload) => {
+			if (
+				!active ||
+				payload.kind !== "snapshot" ||
+				payload.targetLabel !== targetLabel ||
+				payload.targetInstance !== targetInstance ||
+				payload.vaultPath !== vaultPath
+			)
+				return;
+			applyAgentSessionHandoffOnce(payload);
+		});
+		const dispose = toSafeDisposer(pending);
+		void pending.then(
+			() => {
+				if (active)
+					broadcastAgentSessionHandoff({
+						kind: "ready",
+						targetLabel,
+						targetInstance,
+						vaultPath,
+					});
+			},
+			() => undefined,
 		);
-	}, [isRailScope]);
+		return () => {
+			active = false;
+			dispose();
+		};
+	}, [isRailScope, agentListenersReady, vaultPath]);
 
 	const handoff = useAgentSessionStore((s) => s.handoff);
 	const handoffConsumedRef = useRef<string | null>(null);
 	useLayoutEffect(() => {
-		if (!isRailScope || !handoff) return;
+		if (
+			!isRailScope ||
+			!handoff ||
+			!agentListenersReady ||
+			handoff.vaultPath !== vaultPath
+		)
+			return;
 		if (handoff.targetLabel !== currentWindowLabel()) return;
 		if (handoffConsumedRef.current === handoff.deliveryId) return;
 		handoffConsumedRef.current = handoff.deliveryId;
@@ -680,7 +704,16 @@ export function useAgentPanel({
 			claimInteractiveRequest(handoff.askUserRequest.requestId);
 			setAskUserRequest(handoff.askUserRequest);
 		}
+		// Rebinding before these refs are populated drops fast terminal events.
+		broadcastAgentSessionHandoff({
+			kind: "ack",
+			deliveryId: handoff.deliveryId,
+			sourceLabel: handoff.sourceLabel,
+			targetLabel: handoff.targetLabel,
+			targetInstance: handoff.targetInstance,
+		});
 	}, [
+		agentListenersReady,
 		activateComposerSession,
 		activeConversationRef,
 		activeTabRef,

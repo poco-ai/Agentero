@@ -225,10 +225,8 @@ impl<'de> Deserialize<'de> for PaperKind {
 }
 
 impl rusqlite::types::ToSql for PaperKind {
-    fn to_sql(&self) -> rusqlite::Result<rusqlite::types::ToSqlOutput<'_>> {
-        Ok(rusqlite::types::ToSqlOutput::Borrowed(
-            rusqlite::types::ValueRef::Text(self.as_str().as_bytes()),
-        ))
+    fn to_sql(&self, target: rusqlite::types::Assign<'_>) -> rusqlite::Result<()> {
+        self.as_str().to_sql(target)
     }
 }
 

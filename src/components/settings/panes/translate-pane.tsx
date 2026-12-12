@@ -54,6 +54,7 @@ import { openExternalUrl } from "@/lib/core/open-external";
 import { hasSecret, isSecretMask, maskSecret } from "@/lib/core/secret-mask";
 import { isTauri } from "@/lib/core/tauri";
 import { cn } from "@/lib/core/utils";
+import { readerColors } from "@/lib/pdf/reader-colors";
 import type {
 	AppSettings,
 	CommercialTranslateProviderId,
@@ -567,6 +568,86 @@ export function TranslatePane({
 						}
 					/>
 				</SettingsRow>
+			</SettingsGroup>
+
+			<SettingsSectionLabel className="mt-4">
+				{t("translate.reader.section")}
+			</SettingsSectionLabel>
+			<SettingsGroup>
+				<SettingsRow
+					label={t("translate.reader.label")}
+					description={t("translate.reader.description")}
+					htmlFor="translate-bilingual"
+				>
+					<Switch
+						id="translate-bilingual"
+						checked={tr.keepOriginalInPdfTranslation}
+						onCheckedChange={(value) =>
+							patchTranslate({ keepOriginalInPdfTranslation: value })
+						}
+					/>
+				</SettingsRow>
+				{tr.keepOriginalInPdfTranslation && (
+					<SettingsRow
+						label={t("translate.reader.color")}
+						htmlFor="translate-background"
+					>
+						<div className="flex flex-wrap items-center justify-end gap-2">
+							{["#D9EBE2", "#F6E5CC", "#37354E"].map((color) => (
+								<button
+									key={color}
+									type="button"
+									className="size-5 cursor-pointer rounded-full border border-black/10 ring-offset-2 ring-offset-background aria-pressed:ring-2 aria-pressed:ring-primary dark:border-white/20"
+									aria-label={color}
+									aria-pressed={tr.pdfTranslationBackground === color}
+									style={{ background: color }}
+									onClick={() =>
+										patchTranslate({ pdfTranslationBackground: color })
+									}
+								/>
+							))}
+							<label className="relative inline-flex h-8 cursor-pointer items-center gap-2 rounded-lg border px-2 text-xs tabular-nums focus-within:ring-2 focus-within:ring-ring">
+								<span
+									aria-hidden
+									className="size-4 rounded-full border"
+									style={{
+										background:
+											tr.pdfTranslationBackground ??
+											"linear-gradient(135deg,#F1F5FB 25%,#F1EBCF 25% 50%,#D6E5C4 50% 75%,#303642 75%)",
+									}}
+								/>
+								{tr.pdfTranslationBackground ?? t("translate.reader.auto")}
+								<input
+									type="color"
+									aria-label={t("translate.reader.color")}
+									id="translate-background"
+									className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+									value={
+										readerColors("white", tr.pdfTranslationBackground)
+											.background
+									}
+									onChange={(event) =>
+										patchTranslate({
+											pdfTranslationBackground:
+												event.currentTarget.value.toUpperCase(),
+										})
+									}
+								/>
+							</label>
+							<Button
+								variant="ghost"
+								size="xs"
+								disabled={!tr.pdfTranslationBackground}
+								onClick={() =>
+									patchTranslate({ pdfTranslationBackground: null })
+								}
+							>
+								<RotateCcw aria-hidden data-icon="inline-start" />
+								{t("translate.reader.reset")}
+							</Button>
+						</div>
+					</SettingsRow>
+				)}
 			</SettingsGroup>
 
 			<SettingsSectionLabel className="mt-4">

@@ -1,0 +1,202 @@
+.bilingual-reader {
+	position: absolute;
+	inset: 0;
+	overflow: auto;
+	overflow-anchor: none;
+	overscroll-behavior: contain;
+	container-type: size;
+	user-select: text;
+	-webkit-user-select: text;
+	color: #222326;
+	--reader-muted: #656970;
+	--reader-line: rgb(30 35 45 / 13%);
+	--reader-accent: #2967ad;
+	font-family:
+		"Iowan Old Style", "Palatino Linotype", Georgia, "Songti SC", serif;
+	padding-block: 60px 110px;
+}
+.bilingual-reader[data-tone="dark"] {
+	color: #edecef;
+	--reader-muted: #b0b1b7;
+	--reader-line: rgb(255 255 255 / 16%);
+	--reader-accent: #9ec6ff;
+	color-scheme: dark;
+}
+.bilingual-reader section {
+	width: min(700px, 100% - 2 * clamp(32px, 7cqw, 78px));
+	margin-inline: auto;
+	font-size: calc(clamp(17px, 2.25cqw, 19px) * var(--reader-scale));
+	line-height: 1.66;
+	overflow-wrap: anywhere;
+	display: flow-root;
+}
+.bilingual-reader section:last-child {
+	min-height: calc(100cqh - 60px);
+}
+.reader-divider {
+	display: flex;
+	align-items: center;
+	gap: 14px;
+	margin-block: 0 1.5em;
+	font:
+		500 12px / 1.5 -apple-system,
+		BlinkMacSystemFont,
+		"Segoe UI",
+		sans-serif;
+	color: var(--reader-muted);
+	user-select: none;
+}
+.reader-divider::before {
+	content: "";
+	height: 1px;
+	flex: 1;
+	background: var(--reader-line);
+}
+.reader-divider span,
+.reader-divider button {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+}
+.reader-divider span {
+	order: -1;
+	color: var(--reader-accent);
+	font-weight: 600;
+}
+.reader-divider button,
+.reader-fallback button {
+	cursor: pointer;
+}
+.reader-divider button:hover,
+.reader-fallback button:hover {
+	color: var(--reader-accent);
+}
+.reader-block {
+	position: relative;
+	margin-bottom: 1.65em;
+}
+.reader-block h1,
+.reader-block h2 {
+	font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+	color: inherit;
+	letter-spacing: -0.027em;
+	text-wrap: balance;
+	font-weight: 680;
+	line-height: 1.2;
+}
+.reader-block h1 {
+	font-size: 1.95em;
+}
+.reader-block h2 {
+	font-size: 1.28em;
+}
+.reader-block[data-label="header"],
+.reader-block[data-label="footer"],
+.reader-block[data-label="number"],
+.reader-block[data-label="footnote"],
+.reader-block[data-kind="figure_title"] {
+	font-size: 0.86em;
+	line-height: 1.55;
+	color: var(--reader-muted);
+}
+.reader-block[data-kind="image"],
+.reader-block[data-kind="table"],
+.reader-block[data-kind="chart"] {
+	margin-bottom: 0.7em;
+}
+.reader-translation {
+	background: var(--translation-paper);
+	color: var(--translation-ink);
+	margin: 0.55em max(-0.85em, -16px) 0;
+	padding: 0.6em 0.85em;
+	border-radius: 13px;
+	font:
+		400 0.91em / 1.8 -apple-system,
+		BlinkMacSystemFont,
+		"Segoe UI",
+		"PingFang SC",
+		sans-serif;
+	letter-spacing: 0.006em;
+}
+.reader-block h1 + .reader-translation,
+.reader-block h2 + .reader-translation {
+	width: fit-content;
+	max-width: 100%;
+	margin-top: 0.45em;
+	padding-block: 0.35em;
+	border-radius: 9px;
+	font-weight: 590;
+	font-size: 1em;
+	line-height: 1.4;
+}
+.reader-locate {
+	position: absolute;
+	top: 0;
+	right: calc(100% + 4px);
+	width: 26px;
+	height: 30px;
+	display: grid;
+	place-content: center;
+	cursor: pointer;
+	color: var(--reader-muted);
+	opacity: 0;
+	transition: opacity 0.16s;
+}
+.reader-block:hover .reader-locate,
+.reader-locate:focus-visible {
+	opacity: 1;
+}
+.reader-locate:hover {
+	color: var(--reader-accent);
+}
+.reader-figure {
+	display: block;
+	margin-inline: auto;
+	width: 100%;
+	max-width: 100%;
+	height: auto;
+	object-fit: contain;
+}
+.reader-block[data-kind="formula"] .reader-figure {
+	max-height: 8em;
+}
+.reader-inline {
+	display: inline-block;
+	max-width: 100%;
+	height: auto;
+	mix-blend-mode: multiply;
+}
+.bilingual-reader[data-tone="dark"] .reader-figure {
+	filter: invert(0.86) hue-rotate(180deg);
+}
+.bilingual-reader[data-tone="dark"]
+	:is(p, h1, h2):not(.reader-translation)
+	.reader-inline,
+.bilingual-reader[data-dark-translation] .reader-translation .reader-inline {
+	filter: invert(1);
+	mix-blend-mode: screen;
+}
+.reader-fallback {
+	margin-bottom: 2em;
+	text-align: center;
+}
+.reader-fallback button {
+	color: var(--reader-muted);
+	font:
+		500 13px / 1.5 -apple-system,
+		sans-serif;
+	margin-bottom: 1em;
+}
+.bilingual-reader mark {
+	background: #ffed9a;
+	color: #332700;
+	border-radius: 3px;
+}
+.bilingual-reader mark[data-active] {
+	background: #ffb44f;
+}
+@media (prefers-reduced-motion: reduce) {
+	.reader-locate {
+		transition: none;
+	}
+}

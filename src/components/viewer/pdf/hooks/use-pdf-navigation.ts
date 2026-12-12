@@ -58,6 +58,9 @@ export type UsePdfNavigationOptions = {
 	scrollRef: RefObject<ScrollCapability>;
 	zoomRef?: RefObject<ReturnType<typeof useZoom>["provides"]>;
 	reloadPositionRef?: RefObject<PdfReloadPosition | null>;
+	readerRef?: RefObject<{
+		navigate: (target: PdfNavigationTarget) => void;
+	} | null>;
 };
 
 export type PdfNavigation = {
@@ -86,6 +89,7 @@ export function usePdfNavigation({
 	scrollRef,
 	zoomRef,
 	reloadPositionRef,
+	readerRef,
 }: UsePdfNavigationOptions): PdfNavigation {
 	const [pageField, setPageField] = useState("1");
 	const pageFocusedRef = useRef(false);
@@ -116,6 +120,10 @@ export function usePdfNavigation({
 					restoreFrame = null;
 				}
 				restoredRef.current = true;
+				if (readerRef?.current) {
+					readerRef.current.navigate(target);
+					return true;
+				}
 				if (target.region) {
 					scrollToPdfRegion(
 						docId,
@@ -134,6 +142,12 @@ export function usePdfNavigation({
 				if (!scope) return false;
 				restoredRef.current = true;
 				const snapshot = reloadPositionRef?.current;
+				if (readerRef?.current) {
+					const page =
+						snapshot?.page ?? (paperKey ? readReadingPage(paperKey) : 1);
+					if (page > 1 && page <= pages) readerRef.current.navigate({ page });
+					return true;
+				}
 				if (snapshot && snapshot.documentId !== docId && zoomRef?.current) {
 					restoredRef.current = false;
 					zoomRef.current.requestZoom(snapshot.zoom);
@@ -181,6 +195,7 @@ export function usePdfNavigation({
 		docId,
 		baseDocId,
 		paperKey,
+		readerRef,
 		scrollCapability,
 		scrollRef,
 		docCapRef,

@@ -32,28 +32,23 @@ pub struct JobOfferPayload {
 #[serde(transparent)]
 pub struct JobId(pub String);
 
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Hash, specta::Type)]
-#[serde(rename_all = "camelCase")]
-pub enum JobKind {
-    ParseRefs,
-    ParseBody,
-    LayoutAnalyze,
-    LayoutTranslate,
-    DownloadAssets,
-    PageCount,
-    WikiReindex,
-    RecognizeMetadata,
-    Import,
-    ConnectorSync,
-    ModelDownload,
-    CitingScan,
-    LibraryIo,
-    MetadataRefresh,
-    LatexCompile,
-    JevSmartHighlights,
-    CitationCheck,
-    ClaimCheck,
+// Derive the registration check and execution site from the same list.
+macro_rules! job_kinds {
+    (host: [$($host:ident),*], renderer: [$($web:ident),*]) => {
+        #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Hash, specta::Type)]
+        #[serde(rename_all = "camelCase")]
+        pub enum JobKind { $($host,)* $($web,)* }
+        impl JobKind {
+            const HOST: &[Self] = &[$(Self::$host,)*];
+            const RENDERER: &[Self] = &[$(Self::$web,)*];
+        }
+    }
 }
+
+job_kinds!(
+    host: [ParseRefs, ParseBody, DownloadAssets, RecognizeMetadata, ModelDownload, LatexCompile, JevSmartHighlights, CitationCheck, ClaimCheck],
+    renderer: [LayoutAnalyze, LayoutTranslate, Import, CitingScan, LibraryIo, MetadataRefresh]
+);
 
 impl JobKind {
     /// Dedupe fingerprint for enqueued jobs. The strings are part of the
@@ -68,11 +63,8 @@ impl JobKind {
             JobKind::LayoutAnalyze => "layoutAnalyze",
             JobKind::LayoutTranslate => "layoutTranslate",
             JobKind::DownloadAssets => "downloadAssets",
-            JobKind::PageCount => "pageCount",
-            JobKind::WikiReindex => "wikiReindex",
             JobKind::RecognizeMetadata => "recognizeMetadata",
             JobKind::Import => "import",
-            JobKind::ConnectorSync => "connectorSync",
             JobKind::ModelDownload => "modelDownload",
             JobKind::CitingScan => "citingScan",
             JobKind::LibraryIo => "libraryIo",
@@ -104,20 +96,11 @@ impl JobKind {
         }
     }
 
-    /// Execution host of the kind's business logic: `LayoutAnalyze`,
-    /// `LayoutTranslate`, `Import`, `ConnectorSync`, `CitingScan`, `LibraryIo`
-    /// and `MetadataRefresh` are offered to the renderer (`job:offer`); every
-    /// other kind runs a Rust runner.
     pub fn exec_host(self) -> ExecHost {
-        match self {
-            JobKind::LayoutAnalyze
-            | JobKind::LayoutTranslate
-            | JobKind::Import
-            | JobKind::ConnectorSync
-            | JobKind::CitingScan
-            | JobKind::LibraryIo
-            | JobKind::MetadataRefresh => ExecHost::Renderer,
-            _ => ExecHost::Host,
+        if Self::RENDERER.contains(&self) {
+            ExecHost::Renderer
+        } else {
+            ExecHost::Host
         }
     }
 }
@@ -240,8 +223,9 @@ pub struct StartedJob {
     /// every started job and dropped when the job settles, so cancel state can
     /// neither leak from a crashed job nor poison a later job reusing the same
     /// task id. Deep cooperative pollers see it through the task-id registry
-    /// ([`is_task_cancelled`]) populated by `run_started`.
+    /// ([`is_task_cancelled`]) populated before the first claim.
     pub cancel_token: CancellationToken,
+    registration: Arc<TaskCancelRegistration>,
 }
 
 /// Outcome of `JobCenter::try_start`: whether a `Queued` job could actually
@@ -310,6 +294,7 @@ struct Job {
     depends_on: Vec<JobId>,
     dep_policy: DepPolicy,
     attempts: u8,
+    renderer_claimed: bool,
     state: JobState,
     progress: Option<f32>,
     phase: Option<String>,
@@ -422,6 +407,13 @@ impl LaneQueues {
     }
 }
 
+/// Tauri supplies the label, the WebView supplies a fresh instance per load.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RendererId {
+    pub label: String,
+    pub instance: String,
+}
+
 #[derive(Default)]
 struct JobCenterInner {
     jobs: HashMap<JobId, Job>,
@@ -435,7 +427,9 @@ struct JobCenterInner {
     /// removed on every other terminal transition — cancel state therefore
     /// cannot leak from a crashed job or poison a later job.
     cancel_tokens: HashMap<JobId, CancellationToken>,
-    renderer_owners: HashMap<JobId, String>,
+    renderer_owners: HashMap<JobId, RendererId>,
+    terminal_waiters: HashMap<JobId, Arc<tokio::sync::Notify>>,
+    finished: VecDeque<JobId>,
     /// `LayoutAnalyze` cap: 1 for local ONNX, unlimited for the remote API.
     layout_analyze_cap: LayoutAnalyzeCap,
     /// `Import` cap: seeded from the `batch_import_concurrency` setting.
@@ -531,9 +525,6 @@ fn kind_concurrency(inner: &JobCenterInner, kind: JobKind) -> usize {
         // Renderer-orchestrated imports (magic wand / local PDF / plaza /
         // papers.cool); seeded from the `batch_import_concurrency` setting.
         JobKind::Import => inner.import_cap.0,
-        // One Connector attachment save at a time: the rows are per-attachment
-        // and the browser drives them sequentially anyway.
-        JobKind::ConnectorSync => 1,
         // Global one-shot download (XDG cache); dedupe collapses re-triggers,
         // the cap guards distinct force-enqueues.
         JobKind::ModelDownload => 1,
@@ -553,7 +544,6 @@ fn kind_concurrency(inner: &JobCenterInner, kind: JobKind) -> usize {
         // Tier-2 claim verification: one provider request per claim plus
         // evidence downloads; keep it serialized.
         JobKind::ClaimCheck => 1,
-        JobKind::PageCount | JobKind::WikiReindex => usize::MAX,
     }
 }
 
@@ -584,6 +574,12 @@ fn settle_locked(inner: &mut JobCenterInner, id: &JobId, state: JobState) -> Opt
     if is_terminal_state(job.state) {
         return None;
     }
+    inner.active_keys.remove(&JobKey {
+        kind: job.kind,
+        vault_path: job.vault_path.clone(),
+        paper_path: job.paper_path.clone(),
+        fingerprint: job.fingerprint.clone(),
+    });
     let previous = job.state;
     job.state = state;
     let snapshot = job.snapshot();
@@ -596,7 +592,30 @@ fn settle_locked(inner: &mut JobCenterInner, id: &JobId, state: JobState) -> Opt
     }
     inner.cancel_tokens.remove(id);
     inner.renderer_owners.remove(id);
-    inner.active_keys.retain(|_, active| active != id);
+    if let Some(waiter) = inner.terminal_waiters.get(id) {
+        waiter.notify_one();
+    }
+    // Keep recent results for late clients. Active dependents and waiting
+    // runners pin their input even when a large batch settles all at once.
+    inner.finished.push_back(id.clone());
+    if inner.finished.len() > 512 {
+        let protected: std::collections::HashSet<_> = inner
+            .jobs
+            .values()
+            .filter(|j| j.state == JobState::Queued)
+            .flat_map(|j| j.depends_on.iter().cloned())
+            .collect();
+        let mut index = 0;
+        while index < inner.finished.len().saturating_sub(512) {
+            let old = &inner.finished[index];
+            if protected.contains(old) || inner.terminal_waiters.contains_key(old) {
+                index += 1;
+            } else {
+                inner.jobs.remove(old);
+                inner.finished.remove(index);
+            }
+        }
+    }
     Some(snapshot)
 }
 
@@ -680,6 +699,10 @@ fn mark_running_locked(inner: &mut JobCenterInner, id: &JobId) -> Option<Started
     let cancel_token = CancellationToken::new();
     inner.cancel_tokens.insert(id.clone(), cancel_token.clone());
     Some(StartedJob {
+        registration: TaskCancelRegistration::new(
+            task_id.as_deref().unwrap_or(&snapshot.id),
+            &cancel_token,
+        ),
         snapshot,
         vault_path,
         paper_path,
@@ -702,13 +725,9 @@ impl JobCenter {
         // Renderer-executed kinds are part of the scheduler's offer/report
         // protocol (no business feature involved), so this runner is built in
         // instead of registered by a domain.
-        center.register_runner(JobKind::LayoutAnalyze, Arc::new(renderer_offer_runner));
-        center.register_runner(JobKind::LayoutTranslate, Arc::new(renderer_offer_runner));
-        center.register_runner(JobKind::Import, Arc::new(renderer_offer_runner));
-        center.register_runner(JobKind::ConnectorSync, Arc::new(renderer_offer_runner));
-        center.register_runner(JobKind::CitingScan, Arc::new(renderer_offer_runner));
-        center.register_runner(JobKind::LibraryIo, Arc::new(renderer_offer_runner));
-        center.register_runner(JobKind::MetadataRefresh, Arc::new(renderer_offer_runner));
+        for &kind in JobKind::RENDERER {
+            center.register_runner(kind, Arc::new(renderer_offer_runner));
+        }
         center
     }
 
@@ -765,11 +784,28 @@ impl JobCenter {
     /// domains at app startup; registration happens before any job can run,
     /// so the center is guaranteed to be idle.
     pub fn register_runner(&self, kind: JobKind, runner: JobRunner) {
-        self.inner
+        let mut inner = self
+            .inner
             .try_lock()
-            .expect("job center is idle while runners are registered")
-            .runners
-            .insert(kind, runner);
+            .expect("job center is idle while runners are registered");
+        assert!(
+            inner.runners.insert(kind, runner).is_none(),
+            "duplicate runner for {kind:?}"
+        );
+    }
+
+    pub(crate) fn validate_runners(&self) {
+        let inner = self.inner.try_lock().expect("job center idle at setup");
+        for kind in JobKind::HOST {
+            #[cfg(any(target_os = "ios", target_os = "android"))]
+            if *kind == JobKind::JevSmartHighlights {
+                continue;
+            }
+            assert!(
+                inner.runners.contains_key(kind),
+                "missing runner for {kind:?}"
+            );
+        }
     }
 
     /// Register the settings reader `refresh_layout_backend` re-reads
@@ -893,6 +929,7 @@ impl JobCenter {
             params,
             vec![dependency],
             DepPolicy::AllSucceeded,
+            None,
         )
         .await
     }
@@ -973,42 +1010,29 @@ impl JobCenter {
         .await
     }
 
-    /// Enqueue a renderer-orchestrated import. `params` (mode + source
-    /// identifiers) participates in the dedupe fingerprint so the same import
-    /// is not enqueued twice while distinct ones are not collapsed. `path` is
-    /// the vault-relative destination folder (imports have no paper dir yet).
-    pub async fn enqueue_import(
+    /// Interactive jobs retain the originating window's dialogs and local callbacks.
+    #[allow(clippy::too_many_arguments)]
+    async fn enqueue_window_job(
         &self,
+        owner: RendererId,
+        kind: JobKind,
         vault: impl Into<PathBuf>,
         path: impl Into<String>,
         lane: JobLane,
         force: bool,
         params: Option<serde_json::Value>,
     ) -> JobSnapshot {
-        self.enqueue_core(JobKind::Import, vault, path, lane, force, None, params)
-            .await
-    }
-
-    /// Enqueue a Zotero Connector attachment save. The Host writes the file and
-    /// streams `connector:progress`; the renderer relays that stream into this
-    /// job, so `params` carries the progress key (and title) and joins the
-    /// dedupe fingerprint. `path` is the paper folder the attachment lands in.
-    pub async fn enqueue_connector_sync(
-        &self,
-        vault: impl Into<PathBuf>,
-        path: impl Into<String>,
-        lane: JobLane,
-        force: bool,
-        params: Option<serde_json::Value>,
-    ) -> JobSnapshot {
-        self.enqueue_core(
-            JobKind::ConnectorSync,
+        self.enqueue_core_with_deps(
+            kind,
             vault,
             path,
             lane,
             force,
             None,
             params,
+            Vec::new(),
+            DepPolicy::AllSucceeded,
+            Some(owner),
         )
         .await
     }
@@ -1019,54 +1043,6 @@ impl JobCenter {
     pub async fn enqueue_model_download(&self, lane: JobLane, force: bool) -> JobSnapshot {
         self.enqueue_core(JobKind::ModelDownload, "", "", lane, force, None, None)
             .await
-    }
-
-    /// Enqueue the reverse-citation scan of a vault (renderer executor drives
-    /// the Host `library_citing_scan` command under the job id).
-    pub async fn enqueue_citing_scan(
-        &self,
-        vault: impl Into<PathBuf>,
-        lane: JobLane,
-        force: bool,
-        params: Option<serde_json::Value>,
-    ) -> JobSnapshot {
-        self.enqueue_core(JobKind::CitingScan, vault, "", lane, force, None, params)
-            .await
-    }
-
-    /// Enqueue a bibliography import / export (`params.op`). Dialog-driven,
-    /// so the renderer executor owns the flow.
-    pub async fn enqueue_library_io(
-        &self,
-        vault: impl Into<PathBuf>,
-        lane: JobLane,
-        force: bool,
-        params: Option<serde_json::Value>,
-    ) -> JobSnapshot {
-        self.enqueue_core(JobKind::LibraryIo, vault, "", lane, force, None, params)
-            .await
-    }
-
-    /// Enqueue a bulk metadata refresh; `params` carries the paper list
-    /// (`[{ path, query }]`) and joins the dedupe fingerprint so re-triggering
-    /// the same selection collapses while distinct selections do not.
-    pub async fn enqueue_metadata_refresh(
-        &self,
-        vault: impl Into<PathBuf>,
-        lane: JobLane,
-        force: bool,
-        params: Option<serde_json::Value>,
-    ) -> JobSnapshot {
-        self.enqueue_core(
-            JobKind::MetadataRefresh,
-            vault,
-            "",
-            lane,
-            force,
-            None,
-            params,
-        )
-        .await
     }
 
     /// Enqueue a latexmk build. `path` is the .tex source (the job's identity
@@ -1137,6 +1113,7 @@ impl JobCenter {
             params,
             Vec::new(),
             DepPolicy::AllSucceeded,
+            None,
         )
         .await
     }
@@ -1155,6 +1132,7 @@ impl JobCenter {
         params: Option<serde_json::Value>,
         depends_on: Vec<JobId>,
         dep_policy: DepPolicy,
+        owner: Option<RendererId>,
     ) -> JobSnapshot {
         // `canonicalize_best_effort` does a synchronous `fs::canonicalize`; run
         // it on the blocking pool so a slow filesystem never stalls a tokio
@@ -1216,6 +1194,7 @@ impl JobCenter {
             depends_on,
             dep_policy,
             attempts: 0,
+            renderer_claimed: false,
             state: JobState::Queued,
             progress: Some(0.0),
             phase: Some("queued".into()),
@@ -1226,6 +1205,9 @@ impl JobCenter {
             task_id,
         };
         let snapshot = job.snapshot();
+        if let Some(owner) = owner {
+            inner.renderer_owners.insert(id.clone(), owner);
+        }
         inner.active_keys.insert(key, id.clone());
         inner.lanes.push(lane, id.clone());
         inner.jobs.insert(id, job);
@@ -1262,9 +1244,9 @@ impl JobCenter {
 
     /// Broadcast renderer offers execute in one window: every window gets the
     /// `job:offer`, the first claim wins and the losers follow `job:changed`.
-    /// A WebView reload may reclaim its own work; other windows get `false`.
+    /// A reload gets a new instance and cannot replay the previous instance's writes.
     /// Ownership is released when the job reaches a terminal state.
-    pub async fn claim_renderer(&self, job_id: &str, window: &str) -> bool {
+    pub async fn claim_renderer(&self, job_id: &str, window: RendererId) -> bool {
         let mut inner = self.inner.lock().await;
         let id = JobId(job_id.to_string());
         if !inner.jobs.get(&id).is_some_and(|job| {
@@ -1272,12 +1254,52 @@ impl JobCenter {
         }) {
             return false;
         }
-        match inner.renderer_owners.get(&id) {
-            Some(owner) => owner == window,
-            None => {
-                inner.renderer_owners.insert(id, window.to_string());
-                true
+        if inner
+            .renderer_owners
+            .entry(id.clone())
+            .or_insert_with(|| window.clone())
+            != &window
+        {
+            return false;
+        }
+        inner
+            .jobs
+            .get_mut(&id)
+            .expect("running job")
+            .renderer_claimed = true;
+        true
+    }
+
+    pub async fn release_renderer(
+        &self,
+        app: &tauri::AppHandle,
+        label: &str,
+        instance: Option<&str>,
+    ) {
+        let snapshots: Vec<_> = {
+            let mut inner = self.inner.lock().await;
+            // A delayed Destroyed callback must not cancel work from a new
+            // window which already reused the old label.
+            if instance.is_none() && app.get_webview_window(label).is_some() {
+                return;
             }
+            let ids: Vec<_> = inner
+                .renderer_owners
+                .iter()
+                .filter(|(_, owner)| {
+                    owner.label == label && instance.is_none_or(|id| id == owner.instance)
+                })
+                .map(|(id, _)| id.clone())
+                .collect();
+            ids.iter()
+                .filter_map(|id| cancel_locked(&mut inner, id))
+                .collect()
+        };
+        if !snapshots.is_empty() {
+            for snapshot in snapshots {
+                emit_job_changed(app, snapshot);
+            }
+            self.drain_and_spawn(app).await;
         }
     }
 
@@ -1338,6 +1360,24 @@ impl JobCenter {
         changed
     }
 
+    /// A user request keeps the slot and dedupe key while the executor stops.
+    /// Queued jobs and unclaimed offers have no worker to acknowledge a stop.
+    async fn request_cancel(&self, job_id: &str) -> Option<JobSnapshot> {
+        let mut inner = self.inner.lock().await;
+        let id = JobId(job_id.to_owned());
+        let job = inner.jobs.get(&id)?;
+        if job.state != JobState::Running
+            || (job.host == ExecHost::Renderer && !job.renderer_claimed)
+        {
+            return cancel_locked(&mut inner, &id);
+        }
+        inner.cancel_tokens.get(&id)?.cancel();
+        let job = inner.jobs.get_mut(&id)?;
+        job.phase = Some("cancelling".into());
+        Some(job.snapshot())
+    }
+
+    /// Invalidate work immediately when its target or owning window goes away.
     pub async fn cancel(&self, job_id: &str) -> bool {
         let mut inner = self.inner.lock().await;
         cancel_locked(&mut inner, &JobId(job_id.to_owned())).is_some()
@@ -1408,13 +1448,23 @@ impl JobCenter {
     }
 
     pub async fn list(&self, vault: Option<&Path>, path: Option<&str>) -> Vec<JobSnapshot> {
+        self.list_filtered(vault, path, false).await
+    }
+
+    async fn list_filtered(
+        &self,
+        vault: Option<&Path>,
+        path: Option<&str>,
+        active_only: bool,
+    ) -> Vec<JobSnapshot> {
         let vault = vault.map(canonicalize_best_effort);
         let inner = self.inner.lock().await;
         inner
             .jobs
             .values()
             .filter(|job| {
-                vault.as_ref().is_none_or(|vault| &job.vault_path == vault)
+                (!active_only || !is_terminal_state(job.state))
+                    && vault.as_ref().is_none_or(|vault| &job.vault_path == vault)
                     && path.is_none_or(|path| job.paper_path.as_deref() == Some(path))
             })
             .map(Job::snapshot)
@@ -1518,9 +1568,16 @@ impl JobCenter {
     {
         Box::pin(async move {
             let job_id = started.snapshot.id.clone();
-            emit_job_changed(&app, started.snapshot.clone());
-
-            let outcome = work(self.handle(), app.clone(), started).await;
+            let token = started.cancel_token.clone();
+            let outcome = if token.is_cancelled() {
+                RunOutcome::Cancelled
+            } else {
+                emit_job_changed(&app, started.snapshot.clone());
+                match work(self.handle(), app.clone(), started).await {
+                    RunOutcome::Failed(_) if token.is_cancelled() => RunOutcome::Cancelled,
+                    result => result,
+                }
+            };
             let snapshot = match outcome {
                 RunOutcome::Succeeded => {
                     self.finish(
@@ -1560,27 +1617,41 @@ impl JobCenter {
     /// of that kind in `Queued`. On crash the job is marked `Failed`,
     /// `job:changed` is emitted and freed slots drain the queue. The job's
     /// cancel token is indexed by task id ([`is_task_cancelled`]) for the
-    /// runner's lifetime and cleaned up on every exit path. Kinds without a
-    /// registered runner are no-ops (they never start backend-side).
+    /// runner's lifetime and cleaned up on every exit path. A missing runner fails the job and releases its slot.
     pub async fn run_started(&self, app: &tauri::AppHandle, started: StartedJob) {
         let runner = {
             let inner = self.inner.lock().await;
             inner.runners.get(&started.snapshot.kind).cloned()
         };
         let Some(runner) = runner else {
+            let id = &started.snapshot.id;
+            if let Some(snapshot) = self
+                .finish(
+                    id,
+                    JobState::Failed,
+                    None,
+                    Some("failed"),
+                    Some(format!(
+                        "No runner registered for {:?}",
+                        started.snapshot.kind
+                    )),
+                )
+                .await
+            {
+                emit_job_changed(app, snapshot);
+            }
+            self.wake_and_spawn_dependents(app, id).await;
             return;
         };
         let job_id = started.snapshot.id.clone();
-        let registration = TaskCancelRegistration::new(&started);
+        let registration = started.registration.clone();
         let center = self.handle();
         let runner_app = app.clone();
         let join = tauri::async_runtime::spawn(async move {
             runner(center, runner_app, started).await;
         })
         .await;
-        // Drop the registration before settling: a successor reusing the task
-        // id may register its own token as soon as the freed slot drains the
-        // queue.
+        // A successor may already own this task id. Drop only our registration.
         drop(registration);
         if let Err(err) = join {
             if let Some(snapshot) = self.settle_crashed_runner(&job_id, &err).await {
@@ -1700,6 +1771,10 @@ impl JobCenter {
         if job.state != JobState::Running {
             return;
         }
+        Self::merge_params(job, patch);
+    }
+
+    fn merge_params(job: &mut Job, patch: serde_json::Value) {
         let mut params = job.params.take().unwrap_or_else(|| serde_json::json!({}));
         match (params.as_object_mut(), patch.as_object()) {
             (Some(dst), Some(src)) => {
@@ -1733,13 +1808,24 @@ impl JobCenter {
         settle_locked(&mut inner, &id, state)
     }
 
-    /// Apply a progress or terminal-state report from the renderer executor.
-    /// Returns the updated snapshot when the job exists and is still running.
-    ///
-    /// A terminal `state` (succeeded / failed / cancelled) must free the kind's
-    /// concurrency slot here. The runner then sees the terminal state via
-    /// `wait_for_terminal` and `finish()` is a no-op; if we left the slot held,
-    /// every later job of that kind would stay queued forever.
+    /// Publish the exact snapshot updated under the lock, never a later re-read.
+    pub async fn report_progress(
+        &self,
+        app: &tauri::AppHandle,
+        job_id: &str,
+        progress: f32,
+        phase: String,
+    ) {
+        if let Some(snapshot) = self
+            .job_report(job_id, Some(progress), Some(phase), None, None)
+            .await
+        {
+            emit_job_changed(app, snapshot);
+        }
+    }
+
+    // Host runners are already bound to the job. Renderer reports enter only
+    // through report_renderer, which checks the caller before mutating anything.
     pub async fn job_report(
         &self,
         job_id: &str,
@@ -1749,10 +1835,76 @@ impl JobCenter {
         state: Option<JobState>,
     ) -> Option<JobSnapshot> {
         let mut inner = self.inner.lock().await;
-        let id = JobId(job_id.to_string());
-        let job = inner.jobs.get_mut(&id)?;
-        if job.state != JobState::Running {
+        Self::apply_report(
+            &mut inner,
+            &JobId(job_id.to_owned()),
+            progress,
+            phase,
+            error,
+            state,
+            None,
+        )
+    }
+
+    async fn report_renderer(
+        &self,
+        label: &str,
+        args: commands::JobReportArgs,
+    ) -> Option<JobSnapshot> {
+        let mut inner = self.inner.lock().await;
+        let id = JobId(args.job_id);
+        let owner = inner.renderer_owners.get(&id)?;
+        let job = inner.jobs.get(&id)?;
+        if !job.renderer_claimed || owner.label != label || owner.instance != args.instance {
             return None;
+        }
+        // Translation progress is the only renderer output in the snapshot.
+        // A patch must never be allowed to rewrite the job's input.
+        if let Some(patch) = &args.params {
+            let fields = patch.as_object()?;
+            if job.kind != JobKind::LayoutTranslate
+                || fields.len() != 1
+                || !fields.contains_key("layoutTranslate")
+            {
+                return None;
+            }
+        }
+        Self::apply_report(
+            &mut inner,
+            &id,
+            args.progress,
+            args.phase,
+            args.error,
+            args.state,
+            args.params,
+        )
+    }
+
+    fn apply_report(
+        inner: &mut JobCenterInner,
+        id: &JobId,
+        progress: Option<f32>,
+        phase: Option<String>,
+        error: Option<String>,
+        state: Option<JobState>,
+        patch: Option<serde_json::Value>,
+    ) -> Option<JobSnapshot> {
+        let job = inner.jobs.get_mut(id)?;
+        if job.state != JobState::Running || state == Some(JobState::Queued) {
+            return None;
+        }
+        if inner
+            .cancel_tokens
+            .get(id)
+            .is_some_and(CancellationToken::is_cancelled)
+        {
+            if !state.is_some_and(is_terminal_state) {
+                return None;
+            }
+            job.phase = None;
+        }
+        if let Some(patch) = patch {
+            Self::merge_params(job, patch);
         }
         if progress.is_some() {
             job.progress = progress;
@@ -1763,11 +1915,8 @@ impl JobCenter {
         if error.is_some() {
             job.error = error;
         }
-        if let Some(next) = state {
-            if is_terminal_state(next) {
-                return settle_locked(&mut inner, &id, next);
-            }
-            job.state = next;
+        if let Some(next) = state.filter(|s| is_terminal_state(*s)) {
+            return settle_locked(inner, id, next);
         }
         Some(job.snapshot())
     }
@@ -1777,30 +1926,24 @@ impl JobCenter {
         job_id: &str,
         timeout: std::time::Duration,
     ) -> Option<JobState> {
-        let start = std::time::Instant::now();
-        loop {
-            {
-                let inner = self.inner.lock().await;
-                let id = JobId(job_id.to_string());
-                let job = inner.jobs.get(&id)?;
-                if matches!(
-                    job.state,
-                    JobState::Succeeded | JobState::Failed | JobState::Cancelled
-                ) {
-                    return Some(job.state);
-                }
+        let id = JobId(job_id.to_owned());
+        let waiter = {
+            let mut inner = self.inner.lock().await;
+            let state = inner.jobs.get(&id)?.state;
+            if is_terminal_state(state) {
+                return Some(state);
             }
-            if start.elapsed() >= timeout {
-                return None;
-            }
-            tokio::time::sleep(std::time::Duration::from_millis(500)).await;
-        }
-    }
-
-    async fn take_error(&self, job_id: &str) -> Option<String> {
+            inner
+                .terminal_waiters
+                .entry(id.clone())
+                .or_default()
+                .clone()
+        };
+        let _ = tokio::time::timeout(timeout, waiter.notified()).await;
         let mut inner = self.inner.lock().await;
-        let id = JobId(job_id.to_string());
-        inner.jobs.get_mut(&id)?.error.take()
+        inner.terminal_waiters.remove(&id);
+        let state = inner.jobs.get(&id)?.state;
+        is_terminal_state(state).then_some(state)
     }
 
     #[cfg(test)]
@@ -1841,6 +1984,7 @@ impl JobCenter {
             depends_on,
             dep_policy,
             attempts: 0,
+            renderer_claimed: false,
             state: JobState::Queued,
             progress: Some(0.0),
             phase: Some("queued".into()),
@@ -1897,31 +2041,44 @@ fn renderer_offer_runner(
     started: StartedJob,
 ) -> std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send>> {
     center.run_job(app, started, |center, app, started| async move {
-        let job_id = started.snapshot.id.clone();
-        let kind = started.snapshot.kind;
-        let params = started.snapshot.params.clone();
-        let StartedJob {
-            vault_path,
-            paper_path,
-            force,
-            ..
-        } = started;
+        let snapshot = started.snapshot;
+        let job_id = snapshot.id;
         let offer = JobOfferPayload {
             job_id: job_id.clone(),
-            kind,
-            vault_path: vault_path.to_string_lossy().to_string(),
-            paper_path: Some(paper_path),
-            force,
-            params,
+            kind: snapshot.kind,
+            // UI drafts use the caller's spelling. Dedupe still uses the canonical root.
+            vault_path: snapshot.vault_id,
+            paper_path: snapshot.paper_path,
+            force: snapshot.force,
+            params: snapshot.params,
         };
-        let _ = app.emit(JOB_OFFER_EVENT, offer);
+        let target = center
+            .inner
+            .lock()
+            .await
+            .renderer_owners
+            .get(&JobId(job_id.clone()))
+            .cloned();
+        let offered = match target {
+            Some(owner) => app.emit_to(
+                tauri::EventTarget::webview_window(owner.label),
+                JOB_OFFER_EVENT,
+                offer,
+            ),
+            None => app.emit(JOB_OFFER_EVENT, offer),
+        };
+        if let Err(error) = offered {
+            return RunOutcome::Failed(Some(error.to_string()));
+        }
 
         match center
             .wait_for_terminal(&job_id, RENDERER_JOB_TIMEOUT)
             .await
         {
-            Some(JobState::Succeeded) => RunOutcome::Succeeded,
-            Some(JobState::Failed) => RunOutcome::Failed(center.take_error(&job_id).await),
+            // The renderer has already committed the immutable result, including
+            // its diagnostics. The supervisor's finish is a no-op for terminals.
+            Some(JobState::Succeeded | JobState::Skipped) => RunOutcome::Succeeded,
+            Some(JobState::Failed) => RunOutcome::Failed(None),
             Some(JobState::Cancelled) => RunOutcome::Cancelled,
             _ => RunOutcome::Failed(Some("renderer job report timeout".into())),
         }
@@ -1938,7 +2095,10 @@ pub fn emit_job_changed(app: &tauri::AppHandle, job: JobSnapshot) {
 /// download runner, citing-scan command) go through this; `agentero-core`
 /// emitters (asset downloads, import batches) share the event-name constant
 /// because core cannot reach the JobCenter.
-pub fn emit_job_progress(app: &tauri::AppHandle, payload: &impl Serialize) {
+pub fn emit_job_progress(
+    app: &tauri::AppHandle,
+    payload: &agentero_core::features::paper::import::download::AssetDownloadProgress,
+) {
     let _ = app.emit(
         agentero_core::features::paper::import::download::JOB_PROGRESS_EVENT,
         payload,
@@ -2048,6 +2208,13 @@ pub fn spawn_recognize_metadata(app: Option<&tauri::AppHandle>, vault: &Path, pa
     let path_rel = path_rel.to_string();
     tauri::async_runtime::spawn(async move {
         let center = app.state::<JobCenter>().handle();
+        let key = canonicalize_best_effort(&vault);
+        if !app
+            .state::<crate::app::vault_session::VaultHolders>()
+            .is_held(&key.to_string_lossy())
+        {
+            return;
+        }
         let snapshot = center
             .enqueue_recognize_metadata(&vault, &path_rel, JobLane::Normal, false)
             .await;
@@ -2067,48 +2234,52 @@ pub fn spawn_recognize_metadata(app: Option<&tauri::AppHandle>, vault: &Path, pa
 /// poll [`is_task_cancelled`] directly, and the app assembly installs the same
 /// lookup as the `agentero_core::cancel` probe so deep core code (pdf parse
 /// engines, asset downloaders, citing scans) sees job cancellation too.
-/// Registration replaces any stale entry for the id; the drop cleanup runs on
-/// every runner exit path (success / failure / panic / dropped future), so
-/// cancel state can neither leak nor poison a later task reusing the same id.
+/// A renderer proxy can exit before its native command. Both hold the
+/// registration, so the signal remains discoverable until the last exit.
 static TASK_CANCEL_TOKENS: std::sync::LazyLock<
-    std::sync::Mutex<HashMap<String, CancellationToken>>,
+    std::sync::Mutex<HashMap<String, std::sync::Weak<TaskCancelRegistration>>>,
 > = std::sync::LazyLock::new(|| std::sync::Mutex::new(HashMap::new()));
 
-/// Whether the running job polled as `task_id` has been cancelled. Sync
-/// lookup over a short-lived lock for cooperative polling loops (chunk
-/// downloads, worker supervision); unknown or settled ids are never
-/// cancelled.
-pub fn is_task_cancelled(task_id: &str) -> bool {
-    TASK_CANCEL_TOKENS.lock().is_ok_and(|tokens| {
-        tokens
-            .get(task_id)
-            .is_some_and(|token| token.is_cancelled())
-    })
+pub(crate) fn task_cancel_token(task_id: &str) -> Option<Arc<TaskCancelRegistration>> {
+    TASK_CANCEL_TOKENS.lock().ok()?.get(task_id)?.upgrade()
 }
 
-/// RAII task-id registration of a running job's cancel token; see
-/// [`TASK_CANCEL_TOKENS`].
-struct TaskCancelRegistration {
+pub fn is_task_cancelled(task_id: &str) -> bool {
+    task_cancel_token(task_id).is_some_and(|registration| registration.is_cancelled())
+}
+
+#[derive(Debug)]
+pub(crate) struct TaskCancelRegistration {
     task_id: String,
+    token: CancellationToken,
 }
 
 impl TaskCancelRegistration {
-    fn new(started: &StartedJob) -> Self {
-        let task_id = started
-            .task_id
-            .clone()
-            .unwrap_or_else(|| started.snapshot.id.clone());
+    fn new(task_id: &str, token: &CancellationToken) -> Arc<Self> {
+        let registration = Arc::new(Self {
+            task_id: task_id.into(),
+            token: token.clone(),
+        });
         if let Ok(mut tokens) = TASK_CANCEL_TOKENS.lock() {
-            tokens.insert(task_id.clone(), started.cancel_token.clone());
+            tokens.insert(task_id.into(), Arc::downgrade(&registration));
         }
-        Self { task_id }
+        registration
+    }
+
+    pub(crate) fn is_cancelled(&self) -> bool {
+        self.token.is_cancelled()
     }
 }
 
 impl Drop for TaskCancelRegistration {
     fn drop(&mut self) {
         if let Ok(mut tokens) = TASK_CANCEL_TOKENS.lock() {
-            tokens.remove(&self.task_id);
+            if tokens
+                .get(&self.task_id)
+                .is_some_and(|entry| std::ptr::eq(entry.as_ptr(), self))
+            {
+                tokens.remove(&self.task_id);
+            }
         }
     }
 }
@@ -2116,6 +2287,13 @@ impl Drop for TaskCancelRegistration {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn renderer(label: &str) -> RendererId {
+        RendererId {
+            label: label.into(),
+            instance: "webview".into(),
+        }
+    }
 
     fn vault(name: &str) -> PathBuf {
         PathBuf::from(format!("/tmp/agentero-job-center-{name}"))
@@ -3007,7 +3185,9 @@ mod tests {
         let params_a =
             serde_json::json!({ "mode": "lookup", "text": "https://arxiv.org/abs/1706.03762" });
         let first = center
-            .enqueue_import(
+            .enqueue_window_job(
+                renderer("a"),
+                JobKind::Import,
                 vault.clone(),
                 "",
                 JobLane::Normal,
@@ -3016,10 +3196,20 @@ mod tests {
             )
             .await;
         let duplicate = center
-            .enqueue_import(vault.clone(), "", JobLane::Normal, false, Some(params_a))
+            .enqueue_window_job(
+                renderer("a"),
+                JobKind::Import,
+                vault.clone(),
+                "",
+                JobLane::Normal,
+                false,
+                Some(params_a),
+            )
             .await;
         let other = center
-            .enqueue_import(
+            .enqueue_window_job(
+                renderer("a"),
+                JobKind::Import,
                 vault.clone(),
                 "",
                 JobLane::Normal,
@@ -3046,7 +3236,9 @@ mod tests {
         center.apply_import_concurrency(1).await;
         let vault = vault("conc-import");
         let a = center
-            .enqueue_import(
+            .enqueue_window_job(
+                renderer("a"),
+                JobKind::Import,
                 vault.clone(),
                 "",
                 JobLane::Normal,
@@ -3055,7 +3247,9 @@ mod tests {
             )
             .await;
         let b = center
-            .enqueue_import(
+            .enqueue_window_job(
+                renderer("a"),
+                JobKind::Import,
                 vault.clone(),
                 "",
                 JobLane::Normal,
@@ -3079,54 +3273,6 @@ mod tests {
         match center.try_start(&b.id).await {
             StartOutcome::Started(..) => {}
             other => panic!("expected b Started after slot freed, got {other:?}"),
-        }
-    }
-
-    /// Connector saves are renderer-relayed, dedupe on the `connector:progress`
-    /// key in `params`, and run one at a time.
-    #[tokio::test]
-    async fn enqueue_dedupes_connector_sync_job_by_params() {
-        let center = JobCenter::new();
-        let vault = vault("connector-sync");
-        let key = serde_json::json!({ "key": "session-1:papers/a" });
-        let first = center
-            .enqueue_connector_sync(
-                vault.clone(),
-                "papers/a",
-                JobLane::Normal,
-                false,
-                Some(key.clone()),
-            )
-            .await;
-        let duplicate = center
-            .enqueue_connector_sync(vault.clone(), "papers/a", JobLane::Normal, false, Some(key))
-            .await;
-        let other = center
-            .enqueue_connector_sync(
-                vault.clone(),
-                "papers/b",
-                JobLane::Normal,
-                false,
-                Some(serde_json::json!({ "key": "session-1:papers/b" })),
-            )
-            .await;
-
-        assert_eq!(first.id, duplicate.id);
-        assert_eq!(first.kind, JobKind::ConnectorSync);
-        assert_eq!(first.host, ExecHost::Renderer);
-        assert!(first
-            .fingerprint
-            .starts_with("connectorSync:v1:force:false:params:"));
-        assert_ne!(first.id, other.id);
-        assert_eq!(center.list(None, None).await.len(), 2);
-
-        match center.try_start(&first.id).await {
-            StartOutcome::Started(..) => {}
-            other => panic!("expected Started, got {other:?}"),
-        }
-        match center.try_start(&other.id).await {
-            StartOutcome::Waiting => {}
-            other => panic!("expected the second save Waiting at cap 1, got {other:?}"),
         }
     }
 
@@ -3160,19 +3306,33 @@ mod tests {
         let vault = vault("metadata-refresh");
         let params_a = serde_json::json!({ "papers": [{ "path": "papers/a", "query": "10.1/x" }] });
         let first = center
-            .enqueue_metadata_refresh(
+            .enqueue_window_job(
+                renderer("a"),
+                JobKind::MetadataRefresh,
                 vault.clone(),
+                "",
                 JobLane::Normal,
                 false,
                 Some(params_a.clone()),
             )
             .await;
         let duplicate = center
-            .enqueue_metadata_refresh(vault.clone(), JobLane::Normal, false, Some(params_a))
+            .enqueue_window_job(
+                renderer("a"),
+                JobKind::MetadataRefresh,
+                vault.clone(),
+                "",
+                JobLane::Normal,
+                false,
+                Some(params_a),
+            )
             .await;
         let other = center
-            .enqueue_metadata_refresh(
+            .enqueue_window_job(
+                renderer("a"),
+                JobKind::MetadataRefresh,
                 vault.clone(),
+                "",
                 JobLane::Normal,
                 false,
                 Some(serde_json::json!({ "papers": [{ "path": "papers/b", "query": "10.1/y" }] })),
@@ -3205,24 +3365,33 @@ mod tests {
         let center = JobCenter::new();
         let vault = vault("library-io");
         let export = center
-            .enqueue_library_io(
+            .enqueue_window_job(
+                renderer("a"),
+                JobKind::LibraryIo,
                 vault.clone(),
+                "",
                 JobLane::Normal,
                 false,
                 Some(serde_json::json!({ "op": "export" })),
             )
             .await;
         let export_again = center
-            .enqueue_library_io(
+            .enqueue_window_job(
+                renderer("a"),
+                JobKind::LibraryIo,
                 vault.clone(),
+                "",
                 JobLane::Normal,
                 false,
                 Some(serde_json::json!({ "op": "export" })),
             )
             .await;
         let import = center
-            .enqueue_library_io(
+            .enqueue_window_job(
+                renderer("a"),
+                JobKind::LibraryIo,
                 vault.clone(),
+                "",
                 JobLane::Normal,
                 false,
                 Some(serde_json::json!({ "op": "import" })),
@@ -3238,13 +3407,29 @@ mod tests {
             .starts_with("libraryIo:v1:force:false:params:"));
 
         let citing = center
-            .enqueue_citing_scan(vault.clone(), JobLane::Normal, false, None)
+            .enqueue_window_job(
+                renderer("a"),
+                JobKind::CitingScan,
+                vault.clone(),
+                "",
+                JobLane::Normal,
+                false,
+                None,
+            )
             .await;
         assert_eq!(citing.kind, JobKind::CitingScan);
         assert_eq!(citing.host, ExecHost::Renderer);
         assert_eq!(citing.fingerprint, "citingScan:v1:force:false");
         let citing_again = center
-            .enqueue_citing_scan(vault, JobLane::Normal, false, None)
+            .enqueue_window_job(
+                renderer("a"),
+                JobKind::CitingScan,
+                vault,
+                "",
+                JobLane::Normal,
+                false,
+                None,
+            )
             .await;
         assert_eq!(citing.id, citing_again.id);
     }
@@ -3318,21 +3503,29 @@ mod tests {
             other => panic!("expected Started, got {other:?}"),
         };
         let token = started.cancel_token.clone();
-        // Mirror `run_started`: index the job token by task id.
-        let registration = TaskCancelRegistration::new(&started);
+        let registration = task_cancel_token(task_id).unwrap();
         assert!(!token.is_cancelled());
         assert!(!is_task_cancelled(task_id));
 
-        assert!(center.cancel(&job.id).await);
-
-        // The runner sees the cancellation on both surfaces; the JobCenter
-        // keeps no cancel entry once the job settled.
+        let pending = center.request_cancel(&job.id).await.unwrap();
+        assert_eq!(pending.phase.as_deref(), Some("cancelling"));
+        assert_eq!(pending.state, JobState::Running);
+        assert_eq!(center.cancel_token_count_for_test().await, 1);
+        assert!(center
+            .job_report(&job.id, Some(10.), None, None, None)
+            .await
+            .is_none());
+        assert!(center
+            .finish(&job.id, JobState::Cancelled, None, Some("cancelled"), None)
+            .await
+            .is_some());
         assert!(token.is_cancelled());
         assert!(is_task_cancelled(task_id));
         assert_eq!(center.cancel_token_count_for_test().await, 0);
 
-        // Runner exit drops the registration: all cancel state for the id is
-        // gone.
+        // The command can outlive the renderer that started it.
+        drop(started);
+        assert!(is_task_cancelled(task_id));
         drop(registration);
         assert!(!is_task_cancelled(task_id));
     }
@@ -3360,10 +3553,8 @@ mod tests {
             StartOutcome::Started(started) => started,
             other => panic!("expected Started, got {other:?}"),
         };
-        let registration_first = TaskCancelRegistration::new(&started_first);
         assert!(center.cancel(&first.id).await);
         assert!(is_task_cancelled(task_id));
-        drop(registration_first);
 
         // Second run reuses the task id and the dedupe key of the cancelled
         // job: it must get a new id and a fresh, uncancelled token.
@@ -3382,7 +3573,8 @@ mod tests {
             other => panic!("expected Started, got {other:?}"),
         };
         assert!(!started_second.cancel_token.is_cancelled());
-        let registration_second = TaskCancelRegistration::new(&started_second);
+        drop(started_first);
+        assert!(task_cancel_token(task_id).is_some());
         assert!(!is_task_cancelled(task_id));
 
         // A crash of the second runner also leaves no cancel state behind.
@@ -3393,7 +3585,7 @@ mod tests {
             .await
             .expect("crash settle returned the terminal snapshot");
         assert_eq!(snapshot.state, JobState::Failed);
-        drop(registration_second);
+        drop(started_second);
         assert!(!is_task_cancelled(task_id));
         assert_eq!(center.cancel_token_count_for_test().await, 0);
     }
@@ -3654,24 +3846,51 @@ mod tests {
                 None,
             )
             .await;
-        assert!(!center.claim_renderer(&job.id, "a").await);
+        assert!(!center.claim_renderer(&job.id, renderer("a")).await);
         assert!(matches!(
             center.try_start(&job.id).await,
             StartOutcome::Started(..)
         ));
-        assert!(center.claim_renderer(&job.id, "a").await);
-        assert!(!center.claim_renderer(&job.id, "b").await);
-        assert!(center.claim_renderer(&job.id, "a").await);
-        center.merge_running_job_params(&job.id, serde_json::json!({"layoutTranslate": {"items": [{"id": "block", "translated": "result"}]}})).await;
+        assert!(center.claim_renderer(&job.id, renderer("a")).await);
+        assert!(!center.claim_renderer(&job.id, renderer("b")).await);
+        assert!(center.claim_renderer(&job.id, renderer("a")).await);
+        let report = |instance: &str, state| commands::JobReportArgs {
+            instance: instance.into(),
+            job_id: job.id.clone(),
+            progress: Some(100.),
+            phase: None,
+            error: None,
+            state: Some(state),
+            params: Some(
+                serde_json::json!({"layoutTranslate": {"items": [{"id": "block", "translated": "result"}]}}),
+            ),
+        };
+        assert!(center
+            .report_renderer("a", report("stale", JobState::Succeeded))
+            .await
+            .is_none());
+        assert!(center
+            .report_renderer("b", report("webview", JobState::Failed))
+            .await
+            .is_none());
+        assert!(center
+            .report_renderer("a", report("webview", JobState::Queued))
+            .await
+            .is_none());
+        assert!(center.snapshot(&job.id).await.unwrap().params.is_none());
         let result = center
-            .job_report(&job.id, Some(100.0), None, None, Some(JobState::Succeeded))
+            .report_renderer("a", report("webview", JobState::Succeeded))
             .await
             .unwrap();
+        assert!(center
+            .report_renderer("a", report("webview", JobState::Failed))
+            .await
+            .is_none());
         assert_eq!(
             result.params.unwrap()["layoutTranslate"]["items"][0]["translated"],
             "result"
         );
-        assert!(!center.claim_renderer(&job.id, "a").await);
+        assert!(!center.claim_renderer(&job.id, renderer("a")).await);
     }
 
     #[tokio::test]
@@ -3693,7 +3912,7 @@ mod tests {
             StartOutcome::Started(..)
         ));
         // Rust runs this kind itself; a renderer must never claim it.
-        assert!(!center.claim_renderer(&job.id, "a").await);
+        assert!(!center.claim_renderer(&job.id, renderer("a")).await);
     }
 
     #[tokio::test]

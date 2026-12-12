@@ -21,7 +21,6 @@ pub struct FeedbackSubmitArgs {
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn feedback_submit(args: FeedbackSubmitArgs) -> ApiResult<()> {
     let input = FeedbackInput {
         category: args.category,

@@ -245,19 +245,19 @@ describe("shell shortcuts", () => {
 		expect(isFindShortcut(keyEvent(init))).toBe(false);
 	});
 
-	it.each([
-		"windows",
-		"linux",
-	] as const)("preserves Ctrl+F on %s without Shift or Alt", (platform) => {
-		vi.mocked(getPlatformOS).mockReturnValue(platform);
-		expect(isFindShortcut(keyEvent({ key: "f", ctrlKey: true }))).toBe(true);
-		expect(
-			isFindShortcut(keyEvent({ key: "f", ctrlKey: true, shiftKey: true })),
-		).toBe(false);
-		expect(
-			isFindShortcut(keyEvent({ key: "f", ctrlKey: true, altKey: true })),
-		).toBe(false);
-	});
+	it.each(["windows", "linux"] as const)(
+		"preserves Ctrl+F on %s without Shift or Alt",
+		(platform) => {
+			vi.mocked(getPlatformOS).mockReturnValue(platform);
+			expect(isFindShortcut(keyEvent({ key: "f", ctrlKey: true }))).toBe(true);
+			expect(
+				isFindShortcut(keyEvent({ key: "f", ctrlKey: true, shiftKey: true })),
+			).toBe(false);
+			expect(
+				isFindShortcut(keyEvent({ key: "f", ctrlKey: true, altKey: true })),
+			).toBe(false);
+		},
+	);
 
 	it("uses custom bindings immediately and removes primary and alias keys", () => {
 		saveSettings({

@@ -61,7 +61,6 @@ const MAX_SCAN_FILES: usize = 5000;
 const MAX_FILE_BYTES: u64 = 4 * 1024 * 1024;
 
 #[tauri::command]
-#[specta::specta]
 pub async fn resolve_latex_root(tex_path: String, vault_path: String) -> ApiResult<LatexRoot> {
     run_blocking(move || {
         let tex = PathBuf::from(&tex_path);

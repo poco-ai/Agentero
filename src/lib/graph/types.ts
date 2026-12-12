@@ -2,11 +2,11 @@ import type {
 	VaultGraphEdge,
 	VaultGraphEdgeKind,
 	VaultGraphGhostNode,
-	VaultGraphNode,
+	VaultGraphNode_Serialize as VaultGraphNode,
 	VaultGraphNoteNode,
 	VaultGraphPaperNode,
 	VaultGraphPaperNoteNode,
-	VaultGraphSnapshot,
+	VaultGraphSnapshot_Serialize as VaultGraphSnapshot,
 } from "@/lib/core/bindings";
 
 export type {

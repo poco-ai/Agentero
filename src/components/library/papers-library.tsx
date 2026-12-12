@@ -26,6 +26,7 @@ import { useTranslation } from "react-i18next";
 import { SiZotero } from "react-icons/si";
 import { useStore } from "zustand";
 import { AlphaXivIcon } from "@/components/icons/paper-service-icons";
+import { LibraryGraph } from "@/components/library/graph/library-graph";
 import { useCellCopy } from "@/components/library/hooks/use-cell-copy";
 import { useLibraryCardDrag } from "@/components/library/hooks/use-library-card-drag";
 import { useLibraryHeatmap } from "@/components/library/hooks/use-library-heatmap";
@@ -278,14 +279,16 @@ export function PapersLibrary({
 	const t = tRaw as unknown as CellT;
 	const [mode, setMode] = useState<LibraryViewMode>(() => {
 		try {
-			return localStorage.getItem(VIEW_MODE_KEY) === "table"
-				? "table"
-				: "cards";
+			const saved = localStorage.getItem(VIEW_MODE_KEY);
+			return saved === "table" || saved === "graph" ? saved : "cards";
 		} catch {
 			return "cards";
 		}
 	});
 	const showCards = mode === "cards";
+	const [graphSeed, setGraphSeed] = useState<string | null>(null);
+	const graphMode = mode === "graph";
+	const showTable = mode === "table";
 	const tree = useVaultStore((state) => (showCards ? state.tree : null));
 	const [sortKey, setSortKey] = useState<SortKey>("title");
 	const [sortDir, setSortDir] = useState<SortDir>("asc");
@@ -580,7 +583,7 @@ export function PapersLibrary({
 		[rows],
 	);
 	const previewPaper = useLibraryPreview({
-		active: active && reading && !showCards,
+		active: active && reading && showTable,
 		vaultPath,
 		scopePath,
 		paths: previewPaths,
@@ -610,7 +613,7 @@ export function PapersLibrary({
 		onSelect: applyDrag,
 		onDragStart: beginDrag,
 		onCancel: cancelDrag,
-		enabled: active && !showCards,
+		enabled: active && showTable,
 	});
 	/**
 	 * Selection mode: the checkbox column only exists while a marquee is being
@@ -675,7 +678,7 @@ export function PapersLibrary({
 			setViewportRem(scrollRef.current.clientWidth / (16 * uiScale));
 	}, [uiScale]);
 	const rowVirtualizer = useVirtualizer({
-		enabled: !showCards,
+		enabled: showTable,
 		count: rows.length,
 		getScrollElement: () => scrollRef.current,
 		estimateSize: () => Math.round(52 * uiScale),
@@ -693,7 +696,7 @@ export function PapersLibrary({
 	const heatmaps = useLibraryHeatmap({
 		vaultPath,
 		scopedPapers,
-		active: active && !showCards,
+		active: active && showTable,
 		rows,
 		virtualRows,
 	});
@@ -965,6 +968,8 @@ export function PapersLibrary({
 
 	const handleViewChange = (next: LibraryViewMode) => {
 		if (next === mode) return;
+		if (next === "graph" && selectedCount === 1)
+			setGraphSeed(collectSelectedPapers()[0]?.path ?? null);
 		clearSelection();
 		setMode(next);
 		try {
@@ -1059,7 +1064,7 @@ export function PapersLibrary({
 	// ⌘A / Delete / Esc on the library surface: kept out of text fields and
 	// open menus/dialogs so typing and other shortcuts keep working.
 	useEffect(() => {
-		if (!active) return;
+		if (!active || graphMode) return;
 		const onKeyDown = (event: KeyboardEvent) => {
 			if (blockingOverlayOpen() || marqueeIsDragging()) return;
 			const typing = allowsNativeSelectAll(event.target);
@@ -1093,6 +1098,7 @@ export function PapersLibrary({
 		return () => window.removeEventListener("keydown", onKeyDown);
 	}, [
 		active,
+		graphMode,
 		clearSelection,
 		deleteSelectedItems,
 		marqueeIsDragging,
@@ -1149,11 +1155,11 @@ export function PapersLibrary({
 			const index = rows.findIndex((row) => row.paper.path === path);
 			const key = index >= 0 ? paperSelectionKey(rows[index].paper) : path;
 			prepareContext(key);
-			if (index >= 0 && !showCards) {
+			if (index >= 0 && showTable) {
 				rowVirtualizer.scrollToIndex(index, { align: "start" });
 			}
 		},
-		[prepareContext, rowVirtualizer, rows, showCards],
+		[prepareContext, rowVirtualizer, rows, showTable],
 	);
 
 	const backgroundItems =
@@ -1572,7 +1578,7 @@ export function PapersLibrary({
 				query={inputValue}
 				onSearch={onQueryChange ? onSearchInputChange : undefined}
 			>
-				{showCards && (availableTags.length > 0 || tagFilterActive) ? (
+				{!showTable && (availableTags.length > 0 || tagFilterActive) ? (
 					<DropdownMenu>
 						<DropdownMenuTrigger asChild>
 							<Button
@@ -1623,41 +1629,54 @@ export function PapersLibrary({
 					</DropdownMenu>
 				) : null}
 			</LibraryViewToolbar>
-			<LibraryRowMenu
-				rows={rows}
-				vaultPath={vaultPath}
-				canEditMeta={canEditMeta}
-				selectedKeys={selectedKeys}
-				onOpenPaper={openPaperFromRow}
-				onRefreshMetadata={handleRefreshPaperMetadata}
-				onCopyCitation={
-					vaultPath && isTauri()
-						? (paper, format) => {
-								void copyPaperCitation(paper, format);
-							}
-						: undefined
-				}
-				onReanalyzeLayout={
-					canEditMeta
-						? (papers) => {
-								void reanalyzePapersLayout(papers);
-							}
-						: undefined
-				}
-				onAddToChat={addPapersToChat}
-				onCopyPapers={openCopyDialog}
-				onMovePapers={canMovePapers ? openMoveDialog : undefined}
-				onDeletePapers={deletePapers}
-				onClearSelection={clearSelection}
-				onPrepareContext={prepareContext}
-				backgroundItems={backgroundItems}
-				onBlankMenu={captureBlankImportDir}
-				t={t}
-			>
-				<div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
-					{body}
-				</div>
-			</LibraryRowMenu>
+			{graphMode ? (
+				<LibraryGraph
+					key={vaultPath}
+					vault={vaultPath}
+					visible={visible}
+					rows={rows}
+					seed={graphSeed}
+					onSeed={setGraphSeed}
+					onOpen={openPaperFromRow}
+					parentDir={parentDir}
+				/>
+			) : (
+				<LibraryRowMenu
+					rows={rows}
+					vaultPath={vaultPath}
+					canEditMeta={canEditMeta}
+					selectedKeys={selectedKeys}
+					onOpenPaper={openPaperFromRow}
+					onRefreshMetadata={handleRefreshPaperMetadata}
+					onCopyCitation={
+						vaultPath && isTauri()
+							? (paper, format) => {
+									void copyPaperCitation(paper, format);
+								}
+							: undefined
+					}
+					onReanalyzeLayout={
+						canEditMeta
+							? (papers) => {
+									void reanalyzePapersLayout(papers);
+								}
+							: undefined
+					}
+					onAddToChat={addPapersToChat}
+					onCopyPapers={openCopyDialog}
+					onMovePapers={canMovePapers ? openMoveDialog : undefined}
+					onDeletePapers={deletePapers}
+					onClearSelection={clearSelection}
+					onPrepareContext={prepareContext}
+					backgroundItems={backgroundItems}
+					onBlankMenu={captureBlankImportDir}
+					t={t}
+				>
+					<div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
+						{body}
+					</div>
+				</LibraryRowMenu>
+			)}
 			{active && folderDraft && folderDraft.vaultPath === vaultPath ? (
 				<LibraryFolderNameDialog
 					draft={folderDraft}

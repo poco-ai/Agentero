@@ -53,7 +53,6 @@ fn replace_pdf(path: &Path, expected_hash: &str, bytes: &[u8]) -> Result<(), App
 
 /// Replace only the exact PDF revision the outline editor read.
 #[tauri::command]
-#[specta::specta]
 pub async fn pdf_save_bookmarks(
     path: String,
     expected_hash: String,

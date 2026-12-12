@@ -1,24 +1,30 @@
 use serde::{Deserialize, Serialize};
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
 use tauri::Emitter;
 use tauri::WebviewWindow;
 
-pub static IMPORTING: AtomicBool = AtomicBool::new(false);
-pub static IMPORT_CANCEL: AtomicBool = AtomicBool::new(false);
-pub static IMPORT_DONE: AtomicUsize = AtomicUsize::new(0);
-pub static IMPORT_TOTAL: AtomicUsize = AtomicUsize::new(0);
-
 #[derive(Deserialize, specta::Type)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum BrowserCookieCommand {
-    Pick { title: String },
-    Import { token: String, domains: Vec<String> },
-    Discard { token: String },
+    Pick {
+        title: String,
+    },
+    Import {
+        id: String,
+        token: String,
+        domains: Vec<String>,
+    },
+    Discard {
+        token: String,
+    },
     List,
     ImportStatus,
-    CancelImport,
-    ClearDomain { domain: String },
+    CancelImport {
+        id: String,
+    },
+    ClearDomain {
+        domain: String,
+    },
     ClearSite,
     ClearAll,
     Reset,
@@ -52,6 +58,7 @@ pub enum BrowserCookieResult {
     Preview(Option<BrowserCookiePreview>),
     Sites(Vec<BrowserCookieDomain>),
     Imported {
+        cancelled: bool,
         imported: usize,
         skipped: usize,
         failed: usize,
@@ -62,6 +69,7 @@ pub enum BrowserCookieResult {
     Reset,
     Discarded,
     ImportStatus {
+        id: Option<String>,
         importing: bool,
         done: usize,
         total: usize,
@@ -70,7 +78,6 @@ pub enum BrowserCookieResult {
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn sidebar_browser_cookie_command(
     window: WebviewWindow,
     view_id: String,
@@ -107,6 +114,32 @@ pub(super) mod desktop {
     };
     use tauri::Manager;
     use tauri_plugin_dialog::DialogExt;
+
+    // The store lock serializes native writes. Status and cancellation must
+    // remain available while the importer holds it across native callbacks.
+    struct ImportProgress {
+        id: String,
+        done: usize,
+        total: usize,
+        cancel: bool,
+        finishing: bool,
+    }
+
+    static IMPORT: Mutex<Option<ImportProgress>> = Mutex::new(None);
+
+    fn progress() -> std::sync::MutexGuard<'static, Option<ImportProgress>> {
+        IMPORT.lock().unwrap_or_else(|p| p.into_inner())
+    }
+
+    // Only one writer can hold cookie_store::STATE. Clear its progress even
+    // if its future is dropped during a native call.
+    struct ActiveImport;
+
+    impl Drop for ActiveImport {
+        fn drop(&mut self) {
+            *progress() = None;
+        }
+    }
 
     struct PendingImport {
         token: String,
@@ -195,7 +228,15 @@ pub(super) mod desktop {
         // Remember successful import identities even if native enumeration or
         // persistence fails, so a later retry does not lose the imported-site list.
         store.record_imports(imported);
-        let cookies = cookie_operation(window, cookie_native::read_cookies).await?;
+        let label = window.label().to_owned();
+        let expected = store.hydrated.clone();
+        let cookies = cookie_operation(window, move |view, tx| {
+            if Some(native::session_id(&label)?) != expected {
+                return Err("Browser session changed during persistence".into());
+            }
+            cookie_native::read_cookies(view, tx)
+        })
+        .await?;
         store.save(cookies, BTreeSet::new(), clear).await
     }
 
@@ -236,6 +277,24 @@ pub(super) mod desktop {
         view_id: String,
         command: BrowserCookieCommand,
     ) -> Result<BrowserCookieResult, String> {
+        if matches!(command, BrowserCookieCommand::ImportStatus) {
+            let current = progress();
+            return Ok(BrowserCookieResult::ImportStatus {
+                id: current.as_ref().map(|p| p.id.clone()),
+                importing: current.is_some(),
+                done: current.as_ref().map_or(0, |p| p.done),
+                total: current.as_ref().map_or(0, |p| p.total),
+            });
+        }
+        if let BrowserCookieCommand::CancelImport { id } = &command {
+            let mut current = progress();
+            let active = current
+                .as_mut()
+                .filter(|p| p.id == *id && !p.finishing)
+                .ok_or("Cookie import is no longer cancellable")?;
+            active.cancel = true;
+            return Ok(BrowserCookieResult::Cancelled);
+        }
         let label = window.label().to_owned();
         let mut state = cookie_store::STATE.lock().await;
         if matches!(command, BrowserCookieCommand::List) {
@@ -252,19 +311,6 @@ pub(super) mod desktop {
                     .map(|(domain, count)| BrowserCookieDomain { domain, count })
                     .collect(),
             ));
-        }
-        if matches!(command, BrowserCookieCommand::ImportStatus) {
-            let importing =
-                IMPORTING.load(Ordering::Relaxed) && !IMPORT_CANCEL.load(Ordering::Relaxed);
-            return Ok(BrowserCookieResult::ImportStatus {
-                importing,
-                done: IMPORT_DONE.load(Ordering::Relaxed),
-                total: IMPORT_TOTAL.load(Ordering::Relaxed),
-            });
-        }
-        if matches!(command, BrowserCookieCommand::CancelImport) {
-            IMPORT_CANCEL.store(true, Ordering::Relaxed);
-            return Ok(BrowserCookieResult::Cancelled);
         }
         if let BrowserCookieCommand::Pick { title } = command {
             if state.is_none() {
@@ -366,8 +412,8 @@ pub(super) mod desktop {
         match command {
             BrowserCookieCommand::List
             | BrowserCookieCommand::ImportStatus
-            | BrowserCookieCommand::CancelImport => unreachable!(),
-            BrowserCookieCommand::Import { token, domains } => {
+            | BrowserCookieCommand::CancelImport { .. } => unreachable!(),
+            BrowserCookieCommand::Import { id, token, domains } => {
                 let pending = {
                     let mut entries = PENDING.lock().unwrap_or_else(|p| p.into_inner());
                     if !entries.get(&label).is_some_and(|entry| {
@@ -398,13 +444,17 @@ pub(super) mod desktop {
                     .iter()
                     .filter(|c| domains.contains(&c.domain))
                     .count();
-                IMPORTING.store(true, Ordering::Relaxed);
-                IMPORT_CANCEL.store(false, Ordering::Relaxed);
-                IMPORT_DONE.store(0, Ordering::Relaxed);
-                IMPORT_TOTAL.store(total, Ordering::Relaxed);
+                *progress() = Some(ImportProgress {
+                    id: id.clone(),
+                    done: 0,
+                    total,
+                    cancel: false,
+                    finishing: false,
+                });
+                let active = ActiveImport;
                 let _ = window.emit(
                     "cookie-import:progress",
-                    serde_json::json!({"done": 0, "total": total}),
+                    serde_json::json!({"id": id, "done": 0, "total": total}),
                 );
                 let mut imported = 0;
                 let mut imported_domains = BTreeSet::new();
@@ -412,10 +462,6 @@ pub(super) mod desktop {
                 let mut cancelled = false;
                 let mut skipped = pending.parsed.issues.len();
                 for cookie in pending.parsed.cookies {
-                    if IMPORT_CANCEL.load(Ordering::Relaxed) {
-                        cancelled = true;
-                        break;
-                    }
                     if !domains.contains(&cookie.domain)
                         || cookie
                             .expires
@@ -424,54 +470,66 @@ pub(super) mod desktop {
                         skipped += 1;
                         continue;
                     }
+                    if progress().as_ref().is_some_and(|p| p.cancel) {
+                        cancelled = true;
+                        break;
+                    }
                     let current_label = label.clone();
                     let expected_id = session_id.clone();
-                    on_main(&window, move || {
+                    let domain = cookie.domain.clone();
+                    // Verify the session in the same main-thread callback as the write.
+                    let write = cookie_operation(&window, move |view, tx| {
                         if native::session_id(&current_label)? != expected_id {
                             return Err("Browser session changed during import".into());
                         }
-                        Ok(())
-                    })
-                    .await?;
-                    let domain = cookie.domain.clone();
-                    match cookie_operation(&window, move |view, tx| {
                         cookie_native::set_cookie(view, cookie, tx)
                     })
-                    .await
-                    {
-                        Ok(()) => {
-                            imported += 1;
-                            imported_domains.insert(domain);
-                        }
-                        Err(error) => {
-                            failure = Some(error);
-                            break;
-                        }
+                    .await;
+                    if let Err(error) = write {
+                        failure = Some(error);
+                        break;
                     }
-                    let done = IMPORT_DONE.fetch_add(1, Ordering::Relaxed) + 1;
+                    imported += 1;
+                    imported_domains.insert(domain);
+                    if let Some(p) = progress().as_mut() {
+                        p.done = imported;
+                    }
                     let _ = window.emit(
                         "cookie-import:progress",
-                        serde_json::json!({"done": done, "total": total}),
+                        serde_json::json!({"id": id, "done": imported, "total": total}),
                     );
                 }
-                IMPORTING.store(false, Ordering::Relaxed);
-                let _ = window.emit("cookie-import:finished", serde_json::json!({"cancelled": cancelled, "imported": imported, "skipped": skipped, "failed": if failure.is_some() {1} else {0}}));
-                // Persist successful writes even when a later row fails. Never
-                // turn an actual native failure into a successful import result.
+                if let Some(p) = progress().as_mut() {
+                    p.finishing = true;
+                }
+                // Persist successful writes even on cancellation or partial failure.
+                // Preserve the original error if the recovery write also fails.
                 let saved = persist(&window, store, imported_domains, false).await;
                 let reloaded = on_main(&window, native::reload_pages).await;
-                if let Some(error) = failure {
-                    if let Err(save_error) = saved {
-                        store.background_error = Some(save_error);
+                if let Err(error) = saved {
+                    if failure.is_some() {
+                        store.background_error = Some(error);
+                    } else {
+                        failure = Some(error);
                     }
+                }
+                let failure = failure.or_else(|| reloaded.err());
+                drop(active);
+                let _ = window.emit(
+                    "cookie-import:finished",
+                    serde_json::json!({
+                        "id": id, "cancelled": cancelled, "imported": imported, "skipped": skipped,
+                        "failed": usize::from(failure.is_some()), "error": failure,
+                    }),
+                );
+                if let Some(error) = failure {
                     return Err(error);
                 }
-                saved?;
-                reloaded?;
                 Ok(BrowserCookieResult::Imported {
                     imported,
                     skipped,
                     failed: 0,
+                    cancelled,
                 })
             }
             BrowserCookieCommand::ClearSite

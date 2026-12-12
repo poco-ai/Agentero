@@ -139,7 +139,7 @@ fn parse_entry(entry: Entry) -> Option<ParsedItem> {
     let published_at = entry
         .published
         .or(entry.updated)
-        .map(|dt| dt.to_rfc3339_opts(chrono::SecondsFormat::Millis, true));
+        .map(|dt| format!("{:.3}", dt.timestamp()));
     let content_html = entry
         .content
         .as_ref()

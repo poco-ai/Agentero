@@ -106,22 +106,23 @@ describe("Hugging Face papers API", () => {
 			{ month: "2026-11", p: "0" },
 		],
 	];
-	it.each(
-		requests,
-	)("sends exactly the query parameters for %j", async (request, expected) => {
-		fetchMock.mockResolvedValueOnce(response([]));
-		await loadHuggingFacePapers(request, signal);
-		expect(fetchMock).toHaveBeenCalledTimes(1);
-		const [url, options] = fetchMock.mock.calls[0];
-		expect(new URL(String(url)).origin + new URL(String(url)).pathname).toBe(
-			"https://huggingface.co/api/daily_papers",
-		);
-		expect(Object.fromEntries(queryParams())).toEqual({
-			limit: "50",
-			...expected,
-		});
-		expect(options?.signal).toBe(signal);
-	});
+	it.each(requests)(
+		"sends exactly the query parameters for %j",
+		async (request, expected) => {
+			fetchMock.mockResolvedValueOnce(response([]));
+			await loadHuggingFacePapers(request, signal);
+			expect(fetchMock).toHaveBeenCalledTimes(1);
+			const [url, options] = fetchMock.mock.calls[0];
+			expect(new URL(String(url)).origin + new URL(String(url)).pathname).toBe(
+				"https://huggingface.co/api/daily_papers",
+			);
+			expect(Object.fromEntries(queryParams())).toEqual({
+				limit: "50",
+				...expected,
+			});
+			expect(options?.signal).toBe(signal);
+		},
+	);
 
 	it("walks back to the first populated daily edition and uses the raw page size", async () => {
 		fetchMock
@@ -219,21 +220,24 @@ describe("Hugging Face papers API", () => {
 		["https://github.com/org/repo/issues", null],
 		["https://user:password@github.com/org/repo", null],
 		["ftp://github.com/org/repo", null],
-	])("validates GitHub repository URL %s before filtering", async (url, expected) => {
-		fetchMock.mockResolvedValueOnce(response([row(1, { githubRepo: url })]));
-		const { papers } = await loadHuggingFacePapers(
-			{ mode: "trending" },
-			signal,
-		);
-		expect(papers[0].githubRepo).toBe(expected);
-		expect(
-			filterAndSortHuggingFacePapers(papers, {
-				sort: "default",
-				query: "",
-				codeOnly: true,
-			}),
-		).toEqual(expected ? papers : []);
-	});
+	])(
+		"validates GitHub repository URL %s before filtering",
+		async (url, expected) => {
+			fetchMock.mockResolvedValueOnce(response([row(1, { githubRepo: url })]));
+			const { papers } = await loadHuggingFacePapers(
+				{ mode: "trending" },
+				signal,
+			);
+			expect(papers[0].githubRepo).toBe(expected);
+			expect(
+				filterAndSortHuggingFacePapers(papers, {
+					sort: "default",
+					query: "",
+					codeOnly: true,
+				}),
+			).toEqual(expected ? papers : []);
+		},
+	);
 
 	it("normalizes metadata and rejects unsafe links while accepting sparse rows", async () => {
 		const complete = {
