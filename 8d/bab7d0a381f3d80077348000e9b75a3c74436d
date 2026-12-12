@@ -1,0 +1,46 @@
+src-tauri/src/features/paper/analyze/refs/commands.rs
+  s_192003a70b3806::t_5071e8234199a6 243-273
+crates/agentero-core/src/features/paper/analyze/refs/mod.rs
+  s_192003a70b3806::t_f221b1943ebd89 12
+crates/agentero-core/src/features/paper/analyze/refs/similarity.rs
+  s_192003a70b3806::t_0497631667c91c 18
+  s_192003a70b3806::t_f221b1943ebd89 1-17,19-154,156-157,159-164,173,175,177-208,212-213,217,222-224,226-234,236-246,249-253,255-258,261-262,264-316,318-409,411-433,437-486,489-491,494-500,502-505
+  s_192003a70b3806::t_21c24b72bd3045 155,158,165-172,174,176,209-211,214-216,218-221,225,235,247-248,254,259-260,263,317,410,434-436,487-488,492-493,501
+crates/agentero-core/src/features/paper/analyze/refs/citing.rs
+  s_192003a70b3806::t_f221b1943ebd89 880-894
+  s_192003a70b3806::t_2db6f1c46a4543 895-896
+src-tauri/src/app/handlers.rs
+  s_192003a70b3806::t_5071e8234199a6 168-170
+src/lib/core/bindings.ts
+  s_192003a70b3806::t_c481a59d327168 465-467,7362-7389
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "8dbab7d0a381f3d80077348000e9b75a3c74436d",
+  "prompts": {},
+  "sessions": {
+    "s_192003a70b3806": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26abc-fadc-7b50-b674-5f466941e5ed",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Qiyuan Chen <chenqiyuan1012@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_0497631667c91c": 3,
+    "t_1ae52ab52bb701": 3,
+    "t_1dc9be7549fe73": 3,
+    "t_3caf48857982ca": 3,
+    "t_5071e8234199a6": 3,
+    "t_566ceb4c3e24a8": 3,
+    "t_89cf9b269dd025": 3,
+    "t_8a910b4aaa784c": 3,
+    "t_99caccd6ea3e37": 3,
+    "t_c954c3c97eaf99": 3,
+    "t_deef8d36d1cce9": 3,
+    "t_f221b1943ebd89": 3
+  }
+}
