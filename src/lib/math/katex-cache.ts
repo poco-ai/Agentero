@@ -1,4 +1,5 @@
 import katex from "katex";
+import "./katex-setup";
 
 const CACHE_LIMIT = 1000;
 
