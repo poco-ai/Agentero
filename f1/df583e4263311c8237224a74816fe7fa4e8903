@@ -1,0 +1,77 @@
+src/lib/agent/swarm-types.ts
+  s_df8bc89d1eb0d1::t_e57057a5299077 9-11,13-15,17-20,25-27
+  s_df8bc89d1eb0d1::t_9b800d3c44b5a0 12,16,21-24,28
+src/lib/agent/swarm-store.ts
+  s_df8bc89d1eb0d1::t_a3f96c889fd807 683-716
+  s_df8bc89d1eb0d1::t_c05c085bef0e57 39-40,657,666-667,674,676-677,730
+  s_df8bc89d1eb0d1::t_6f3d4c19fd7622 678-682,725
+src/lib/shell/feature-window.ts
+  s_df8bc89d1eb0d1::t_4395f0f6c9fe7f 47,49,68,94,106,124,152,173
+  s_df8bc89d1eb0d1::t_fba6d5feb4a023 95-97,120,122-123
+  s_df8bc89d1eb0d1::t_9db363e60cfe63 43-45
+  s_df8bc89d1eb0d1::t_901438a5d92dff 65-67,69,71-79,84,98,105,116,121,136,150-151,153
+src/components/shell/feature-window-root.tsx
+  s_df8bc89d1eb0d1::t_c05c085bef0e57 127,135-136
+  s_df8bc89d1eb0d1::t_a3f96c889fd807 30
+src/i18n/locales/en/app.json
+  s_df8bc89d1eb0d1::t_fba6d5feb4a023 356
+src/components/agent/use-agent-panel.ts
+  s_df8bc89d1eb0d1::t_a3f96c889fd807 64,614-621,625-635,646-652
+  s_df8bc89d1eb0d1::t_6f3d4c19fd7622 68,606,608-613,622-624,637-641,707-714,716
+src/i18n/locales/zh-CN/app.json
+  s_df8bc89d1eb0d1::t_4395f0f6c9fe7f 355
+src/lib/shell/leaf.ts
+  s_df8bc89d1eb0d1::t_c05c085bef0e57 25,27,139
+src/lib/agent/swarm-api.ts
+  s_df8bc89d1eb0d1::t_e57057a5299077 46,53,72,79,86,93
+  s_df8bc89d1eb0d1::t_9b800d3c44b5a0 21,30,39,62,119,125,131
+src-tauri/src/features/agent/runtime/events.rs
+  s_df8bc89d1eb0d1::t_fba6d5feb4a023 109-110,114
+  s_df8bc89d1eb0d1::t_7b0d2f0daa7096 29-30,90-92,101,111-113,115-116
+  s_df8bc89d1eb0d1::t_52d7cafbc52e92 31-32,34,37-38,40,43,45-46,48,50-53
+src/lib/workspace/dock-transfer.ts
+  s_df8bc89d1eb0d1::t_c05c085bef0e57 159
+src/components/agent/hooks/use-agent-session-runtime.ts
+  s_df8bc89d1eb0d1::t_a3f96c889fd807 1258-1260
+  s_df8bc89d1eb0d1::t_c05c085bef0e57 46,1279
+src/lib/agent/agent-scope-registry.ts
+  s_df8bc89d1eb0d1::t_c05c085bef0e57 22,54,59-63,90,103
+  s_df8bc89d1eb0d1::t_a3f96c889fd807 55-58
+src/lib/agent/agent-session-store.ts
+  s_df8bc89d1eb0d1::t_6f3d4c19fd7622 80-81,460-461
+src/lib/pdf/ask/run-turn.ts
+  s_df8bc89d1eb0d1::t_a3f96c889fd807 219-230,235-249
+src/lib/agent/run-attach.ts
+  s_df8bc89d1eb0d1::t_a3f96c889fd807 102-141
+  s_df8bc89d1eb0d1::t_a738aa0f894eac 26-27,41-42,54-55,57,68-70,72-75,77-98,100-101,142-144
+src/lib/shell/workspace-broadcast.ts
+  s_df8bc89d1eb0d1::t_6f3d4c19fd7622 33-34,36-38,54-55,86,94-95,154,208,210-211,213-219,242-244,271-276,278-279,283-287,293-294,309,315,318-319,337-339,345-347,349
+  s_df8bc89d1eb0d1::t_4395f0f6c9fe7f 320-327
+  s_df8bc89d1eb0d1::t_a3f96c889fd807 280-282,288-292,295-303,305-306,310-314,340-344
+  s_df8bc89d1eb0d1::t_901438a5d92dff 328-336
+src/lib/pdf/translate/run-selection.ts
+  s_df8bc89d1eb0d1::t_a3f96c889fd807 228-240
+test/pdf-ask-run-turn.test.ts
+  s_df8bc89d1eb0d1::t_70a5b1189bf718 18-21
+test/pdf-translate-run-selection.test.ts
+  s_df8bc89d1eb0d1::t_a0951794c5689b 44-47
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "f1df583e4263311c8237224a74816fe7fa4e8903",
+  "prompts": {},
+  "sessions": {
+    "s_df8bc89d1eb0d1": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26a70-7d9a-7aa3-aeb7-b4a1661406d2",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Qiyuan Chen <chenqiyuan1012@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_5acc1b69b3d203": 2
+  }
+}
