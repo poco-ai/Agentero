@@ -219,3 +219,31 @@ pub async fn library_citing_scan(
 
     Ok(op.finish_result(result))
 }
+
+#[tauri::command]
+pub async fn library_similarity_graph(
+    vault_path: String,
+    paths: Vec<String>,
+    extra: Vec<String>,
+) -> ApiResult<super::similarity::SimilarityGraph> {
+    crate::core::blocking::run_blocking(move || {
+        let vault = try_vault!(&vault_path);
+        OpTimer::start("library_similarity_graph")
+            .finish_result(super::similarity::snapshot(&vault, &paths, &extra))
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn library_graph_enrich(vault_path: String, queries: Vec<String>) -> ApiResult<()> {
+    let vault = try_vault!(&vault_path);
+    OpTimer::start("library_graph_enrich")
+        .finish_result(super::similarity::enrich(&vault, queries).await)
+}
+
+#[tauri::command]
+pub async fn library_graph_discover(vault_path: String, query: String) -> ApiResult<Vec<String>> {
+    let vault = try_vault!(&vault_path);
+    OpTimer::start("library_graph_discover")
+        .finish_result(super::similarity::discover(&vault, &query).await)
+}

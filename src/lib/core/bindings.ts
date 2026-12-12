@@ -442,6 +442,9 @@ export const commands = {
 	citationCitedBy: (args: CitationCitedByArgs_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<CitedByPaper[]>>("citation_cited_by", { args }, options),
 	/** Scan the whole library for new papers that cite it but are not imported yet. */
 	libraryCitingScan: (args: LibraryCitingScanArgs_Deserialize, options?: InvokeOptions) => typedError<ApiResult_Serialize<CitingScanResult_Serialize>, string>(__TAURI_INVOKE("library_citing_scan", { args }, options)),
+	librarySimilarityGraph: (vaultPath: string, paths: string[], extra: string[], options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<SimilarityGraph_Serialize>>("library_similarity_graph", { vaultPath, paths, extra }, options),
+	libraryGraphEnrich: (vaultPath: string, queries: string[], options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<null>>("library_graph_enrich", { vaultPath, queries }, options),
+	libraryGraphDiscover: (vaultPath: string, query: string, options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<string[]>>("library_graph_discover", { vaultPath, query }, options),
 	/**
 	 * Append the papers.cool Kimi analysis for one paper to its NOTES.md.
 	 *
@@ -9287,6 +9290,58 @@ export type SidebarFilesTreePatch_Deserialize = {
 export type SidebarFilesTreePatch_Serialize = {
 	open: boolean | null,
 	widthPx: number | null,
+};
+
+export type SimilarityGraph = SimilarityGraph_Serialize | SimilarityGraph_Deserialize;
+
+export type SimilarityGraph_Deserialize = {
+	nodes: SimilarityPaper_Deserialize[],
+	edges: SimilarityLink[],
+};
+
+export type SimilarityGraph_Serialize = {
+	nodes: SimilarityPaper_Serialize[],
+	edges: SimilarityLink[],
+};
+
+export type SimilarityLink = {
+	source: string,
+	target: string,
+	sharedReferences: number,
+	sharedCiters: number,
+	score: number | null,
+};
+
+export type SimilarityPaper = SimilarityPaper_Serialize | SimilarityPaper_Deserialize;
+
+export type SimilarityPaper_Deserialize = {
+	id: string,
+	query?: string | null,
+	title: string,
+	authors: string[],
+	year?: number | null,
+	citationCount?: number | null,
+	identifier?: string | null,
+	references: number,
+	citers: number,
+	partial: boolean,
+	stale: boolean,
+	external: boolean,
+};
+
+export type SimilarityPaper_Serialize = {
+	id: string,
+	query: string | null,
+	title: string,
+	authors: string[],
+	year: number | null,
+	citationCount: number | null,
+	identifier: string | null,
+	references: number,
+	citers: number,
+	partial: boolean,
+	stale: boolean,
+	external: boolean,
 };
 
 export type SkillCandidate = {

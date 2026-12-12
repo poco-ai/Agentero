@@ -27,7 +27,7 @@ function hashString(str: string): number {
  */
 export function syncSimNodes(
 	existing: Map<string, SimNodeState>,
-	nodes: readonly GraphNode[],
+	nodes: readonly { id: string }[],
 	focusNodeId: string | null,
 ): Map<string, SimNodeState> {
 	const count = Math.max(1, nodes.length);
@@ -295,7 +295,18 @@ export function computeLineageLayout(
 	};
 }
 
+interface ForceGraph {
+	nodes: readonly { id: string }[];
+	edges: readonly {
+		source: string;
+		target: string;
+		kind?: string;
+		score?: number;
+	}[];
+}
+
 export interface ForceStepOptions {
+	radii?: ReadonlyMap<string, number>;
 	scope: GraphScope;
 	focusNodeId: string | null;
 	draggingNodeId: string | null;
@@ -308,7 +319,7 @@ export interface ForceStepOptions {
  */
 export function stepForceLayout(
 	simNodes: Map<string, SimNodeState>,
-	graph: ActiveGraph,
+	graph: ForceGraph,
 	options: ForceStepOptions,
 ): number {
 	const { nodes, edges } = graph;
@@ -351,7 +362,13 @@ export function stepForceLayout(
 				distSq = dx * dx + dy * dy;
 			}
 			const dist = Math.sqrt(distSq);
-			const force = repulsion / (distSq + 160);
+			const overlap = options.radii
+				? (options.radii.get(nodeA.id) ?? 0) +
+					(options.radii.get(nodeB.id) ?? 0) +
+					24 -
+					dist
+				: 0;
+			const force = repulsion / (distSq + 160) + Math.max(0, overlap) * 0.28;
 			const fx = (dx / dist) * force;
 			const fy = (dy / dist) * force;
 			a.vx -= fx;
@@ -368,13 +385,25 @@ export function stepForceLayout(
 		const dx = b.x - a.x;
 		const dy = b.y - a.y;
 		const dist = Math.max(1, Math.hypot(dx, dy));
+		const affinity =
+			edge.score === undefined ? undefined : Math.sqrt(edge.score);
 		const targetLen =
-			edge.kind === "paper_note_link"
-				? 48
-				: edge.kind === "bridge"
-					? idealLen * 1.05
-					: idealLen;
-		const stiffness = edge.kind === "paper_note_link" ? 0.09 : 0.028;
+			affinity !== undefined
+				? (options.radii?.get(edge.source) ?? 0) +
+					(options.radii?.get(edge.target) ?? 0) +
+					42 +
+					(1 - affinity) * 115
+				: edge.kind === "paper_note_link"
+					? 48
+					: edge.kind === "bridge"
+						? idealLen * 1.05
+						: idealLen;
+		const stiffness =
+			affinity !== undefined
+				? 0.008 + 0.048 * affinity
+				: edge.kind === "paper_note_link"
+					? 0.09
+					: 0.028;
 		const diff = (dist - targetLen) * stiffness;
 		const fx = (dx / dist) * diff;
 		const fy = (dy / dist) * diff;
