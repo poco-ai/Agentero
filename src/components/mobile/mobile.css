@@ -204,3 +204,29 @@ body:has(.mobile-shell) [data-sonner-toaster][data-y-position="top"] {
 .mobile-reader-layer [data-pdf-viewport]:not([data-no-swipe] *) {
 	touch-action: pan-y pinch-zoom;
 }
+
+.mobile-header {
+	container-type: inline-size;
+}
+
+@container (width < 21rem) {
+	.mobile-agent-tools button {
+		width: 44px;
+		min-width: 44px;
+	}
+	.mobile-agent-tools button[aria-haspopup] :is(span, .lucide-chevron-down) {
+		display: none;
+	}
+	.mobile-agent-tools .lucide-bot {
+		display: block;
+	}
+}
+
+/* Keep the last visible line whole when the keyboard shortens the viewport. */
+.mobile-question {
+	--limit: min(9rem, 32dvh - 1.25rem, 40cqh - 1.25rem);
+	max-height: var(--limit);
+	@supports (height: round(down, 1rem, 1px)) {
+		max-height: round(down, var(--limit), 1.5rem);
+	}
+}

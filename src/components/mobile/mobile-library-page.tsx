@@ -45,7 +45,6 @@ export function MobileLibraryPage({
 	query,
 	filters,
 	onFiltersChange,
-	onClear,
 }: {
 	scope: string;
 	libraryState: LibraryState;
@@ -59,7 +58,6 @@ export function MobileLibraryPage({
 	query: string;
 	filters: LibraryFilters;
 	onFiltersChange: (filters: LibraryFilters) => void;
-	onClear: () => void;
 }) {
 	const { t } = useTranslation("mobile");
 	const {
@@ -317,11 +315,11 @@ export function MobileLibraryPage({
 										!active.length &&
 										` · ${formatSize(pins.reduce((total, pin) => total + pin.size, 0))}`}
 								</output>
-								{(searching || !!active.length) && (
+								{active.length > 0 && (
 									<Button
 										variant="ghost"
 										className="min-h-11"
-										onClick={onClear}
+										onClick={() => onFiltersChange(emptyLibraryFilters)}
 									>
 										{t("library.clearFilters")}
 									</Button>

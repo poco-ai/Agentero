@@ -1,5 +1,6 @@
 import {
 	BookOpen,
+	Bot,
 	Check,
 	ChevronDown,
 	FileText,
@@ -87,7 +88,7 @@ export function MobileAgentToolbar({
 	const { t } = useTranslation("mobile");
 	const selectedAgent = agents.find((agent) => agent.id === selectedAgentId);
 	return (
-		<div className="flex items-center">
+		<div className="mobile-agent-tools flex items-center">
 			<DropdownMenu>
 				<DropdownMenuTrigger asChild disabled={loading || agents.length === 0}>
 					<Button
@@ -96,7 +97,9 @@ export function MobileAgentToolbar({
 						className="h-11 min-w-11 max-w-[min(24vw,12rem)] gap-1 px-1.5"
 						aria-label={t("agent.switchBackend")}
 						title={selectedAgent?.name}
+						aria-description={selectedAgent?.name}
 					>
+						<Bot className="hidden size-5" aria-hidden />
 						<span className="truncate">
 							{selectedAgent?.name ?? t("agent.defaultBackend")}
 						</span>

@@ -148,11 +148,6 @@ function MobileAppContent({
 		agentVisible: tab === "agent" && status.canAgent !== false,
 	});
 
-	const clearLibraryFilters = useCallback(() => {
-		setLibraryQuery("");
-		setLibraryFilters(emptyLibraryFilters);
-	}, []);
-
 	const closeReader = useCallback(() => {
 		setSelectedPaper(null);
 		setReaderMode("pdf");
@@ -238,7 +233,6 @@ function MobileAppContent({
 			query={libraryQuery}
 			filters={libraryFilters}
 			onFiltersChange={setLibraryFilters}
-			onClear={clearLibraryFilters}
 		/>
 	);
 	const agent = canAgent ? (

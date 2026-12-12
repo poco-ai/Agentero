@@ -69,7 +69,7 @@ export function MobileSearch({
 						event.currentTarget.blur();
 				}}
 				onChange={(event) => onChange(event.target.value)}
-				placeholder={t("library.search")}
+				placeholder={t("library.searchHint")}
 				aria-label={t("library.search")}
 			/>
 			{value && (

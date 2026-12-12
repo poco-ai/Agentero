@@ -219,7 +219,7 @@ export function AgentComposer({
 						}
 					}}
 					rows={1}
-					className="max-h-[min(10.25rem,26dvh,40cqh)] min-h-11 min-w-0 flex-1 resize-none overflow-y-auto rounded-none border-0 bg-transparent px-3 py-2.5 text-base leading-6 dark:bg-transparent"
+					className="mobile-question my-2.5 min-h-6 min-w-0 flex-1 resize-none overflow-y-auto rounded-none border-0 bg-transparent px-3 py-0 text-base leading-6 dark:bg-transparent"
 				/>
 				{sending ? (
 					<Button

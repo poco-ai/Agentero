@@ -44,7 +44,8 @@
 		"resultCount_other": "{{count}} papers",
 		"noMatches": "No papers match your search and filters.",
 		"clearFilters": "Clear filters",
-		"clearSearch": "Clear search"
+		"clearSearch": "Clear search",
+		"searchHint": "Search"
 	},
 	"reader": {
 		"back": "Back to library",
