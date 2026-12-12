@@ -110,9 +110,6 @@ pub fn read_check_sidecar(path: &Path) -> Option<CitationCheckSidecar> {
 }
 
 fn write_check_sidecar(path: &Path, sidecar: &CitationCheckSidecar) -> Result<(), AppError> {
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent)?;
-    }
     // Plain write, matching the cite sidecar: rebuildable state, and a
     // tmp+rename would surface as an unverified-rename watcher toast.
     std::fs::write(path, serde_json::to_string_pretty(sidecar)?)?;
@@ -446,6 +443,8 @@ pub async fn check_citations(
     paper_path: &str,
     hooks: CheckHooks,
 ) -> Result<CitationCheckSidecar, AppError> {
+    let target =
+        crate::features::paper::publication::PaperTarget::capture(&vault.join(paper_path))?;
     let sidecar_path = vault
         .join(paper_path)
         .join("source")
@@ -490,7 +489,8 @@ pub async fn check_citations(
         .collect()
         .await;
 
-    if cancelled_seen.load(Ordering::Relaxed) {
+    let _commit = target.begin(None)?;
+    if cancelled_seen.load(Ordering::Relaxed) || cancelled_hook.as_ref().is_some_and(|f| f()) {
         return Err(AppError::domain("cancelled", "citation check cancelled"));
     }
     let summary = summarize(&entries);
