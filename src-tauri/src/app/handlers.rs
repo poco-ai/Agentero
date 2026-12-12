@@ -110,6 +110,7 @@ macro_rules! command_list {
             crate::features::markdown::wiki::commands::wiki_rename_heading,
             crate::features::markdown::wiki::commands::graph_rebuild,
             crate::features::markdown::wiki::commands::graph_apply_paths,
+            crate::features::markdown::wiki::commands::vault_graph_snapshot,
             crate::features::vault::doctor::commands::doctor_check,
             crate::features::vault::doctor::commands::doctor_apply_aliases,
             crate::features::vault::doctor::commands::doctor_ignore_aliases,

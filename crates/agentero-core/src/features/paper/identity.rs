@@ -139,7 +139,7 @@ fn looks_like_paper_dir_at(dir: &Path, depth: u8) -> bool {
     unit.is_paper || source_has_user_content(&dir.join("source"))
 }
 
-fn is_paper_internal_dir(name: &str) -> bool {
+pub(crate) fn is_paper_internal_dir(name: &str) -> bool {
     name.starts_with('.')
         || PAPER_INTERNAL_DIRS
             .iter()

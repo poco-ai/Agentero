@@ -277,6 +277,11 @@ export const commands = {
 	 *  a file or a single paper folder, falls back to [`graph_rebuild`].
 	 */
 	graphApplyPaths: (args: GraphApplyPathsArgs) => typedError<ApiResult<RebuildResult>, string>(__TAURI_INVOKE("graph_apply_paths", { args })),
+	/**
+	 *  Build the unified Vault knowledge graph snapshot (Markdown wikilinks,
+	 *  library papers, paper-attached notes, and co-cited unimported ghost papers).
+	 */
+	vaultGraphSnapshot: (args: VaultGraphSnapshotArgs) => typedError<ApiResult<VaultGraphSnapshot>, string>(__TAURI_INVOKE("vault_graph_snapshot", { args })),
 	doctorCheck: (args: DoctorCheckArgs) => __TAURI_INVOKE<ApiResult<DoctorReport_Serialize>>("doctor_check", { args }),
 	doctorApplyAliases: (args: DoctorApplyAliasesArgs) => typedError<ApiResult<AliasRepairResult>, string>(__TAURI_INVOKE("doctor_apply_aliases", { args })),
 	doctorIgnoreAliases: (args: DoctorIgnoreAliasesArgs) => __TAURI_INVOKE<ApiResult<DoctorVaultState>>("doctor_ignore_aliases", { args }),
@@ -8148,6 +8153,111 @@ export type VaultFileChangedEvent = VaultFileChangedEvent_Serialize | VaultFileC
 export type VaultFileChangedEvent_Deserialize = FileChangedPayload_Deserialize;
 
 export type VaultFileChangedEvent_Serialize = FileChangedPayload_Serialize;
+
+/**  Directed edge between two graph nodes. */
+export type VaultGraphEdge = {
+	source: string,
+	target: string,
+	kind: VaultGraphEdgeKind,
+	label: string | null,
+	/**
+	 *  When a note-paper bridge targets (or originates from) a paper's sub-note,
+	 *  `target` points to the parent paper node and `via_paper_note` carries the
+	 *  sub-note's vault-relative path so the UI can fold/unfold paper notes cleanly.
+	 */
+	viaPaperNote: string | null,
+	weight: number,
+};
+
+/**  Relationship category between two graph nodes. */
+export type VaultGraphEdgeKind = "wikilink" | "citation" | "bridge" | "paper_note_link";
+
+/**  Unimported paper co-cited by multiple library papers. */
+export type VaultGraphGhostNode = {
+	id: string,
+	title: string,
+	authors: string[],
+	year: number | null,
+	venue: string | null,
+	doi: string | null,
+	arxivId: string | null,
+	url: string | null,
+	/**  Ready-to-import identifier (DOI → arXiv → URL → title). */
+	identifier: string,
+	/**  Sorted vault-relative paths of library papers citing this ghost paper. */
+	coCitedBy: string[],
+};
+
+/**  Unified discriminated node union for the Vault graph. */
+export type VaultGraphNode = {
+	kind: "note",
+} & VaultGraphNoteNode | {
+	kind: "paper",
+} & VaultGraphPaperNode | {
+	kind: "paper_note",
+} & VaultGraphPaperNoteNode | {
+	kind: "ghost",
+} & VaultGraphGhostNode;
+
+/**  Standalone Vault Markdown note node. */
+export type VaultGraphNoteNode = {
+	id: string,
+	path: string,
+	title: string,
+	tags: string[],
+	excerpt: string | null,
+};
+
+/**  Library paper node backed by `catalog.sqlite`. */
+export type VaultGraphPaperNode = {
+	id: string,
+	path: string,
+	title: string,
+	authors: string[],
+	year: number | null,
+	venue: string | null,
+	citationCount: number | null,
+	paperNotesCount: number,
+	mainNotePath: string | null,
+	pdfPath: string | null,
+	tags: string[],
+	doi: string | null,
+	arxivId: string | null,
+	excerpt: string | null,
+};
+
+/**  Paper-attached Markdown note node (e.g. `{paper}/NOTES.md` or sub-note). */
+export type VaultGraphPaperNoteNode = {
+	id: string,
+	path: string,
+	parentPaperId: string,
+	title: string,
+	isMainNote: boolean,
+	tags: string[],
+	excerpt: string | null,
+};
+
+/**  Complete graph snapshot returned to the desktop frontend. */
+export type VaultGraphSnapshot = {
+	nodes: VaultGraphNode[],
+	edges: VaultGraphEdge[],
+	/**  Total qualifying co-cited ghost candidates before `max_ghost_nodes` capping. */
+	totalGhostCandidates: number,
+};
+
+export type VaultGraphSnapshotArgs = {
+	vaultPath: string,
+	/**
+	 *  Minimum distinct library papers citing an unimported paper before it
+	 *  appears as a ghost node. Defaults to `2`.
+	 */
+	minGhostCoCitations?: number | null,
+	/**
+	 *  Maximum number of ghost nodes to return, ranked by co-citation count.
+	 *  Defaults to `80` (capped at `500`).
+	 */
+	maxGhostNodes?: number | null,
+};
 
 /**  Mirror of the inline `json!({ "message": ... })` in `app::open_request`. */
 export type VaultOpenErrorEvent = {
