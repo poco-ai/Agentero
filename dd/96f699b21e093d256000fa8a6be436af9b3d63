@@ -1,0 +1,23 @@
+crates/agentero-core/src/features/paper/analyze/refs/check.rs
+  s_a64e7934f1c432::t_3fd4de20fc02bc 313
+crates/agentero-core/src/features/paper/analyze/refs/claims.rs
+  s_a64e7934f1c432::t_6ba4b7fe02f295 18,57-121,167-171,228-230,284-286,425,452-455,460-464,469-472,521-528,654
+crates/agentero-core/src/features/paper/analyze/refs/mod.rs
+  s_a64e7934f1c432::t_8278219bea6094 11,15-17
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "dd96f699b21e093d256000fa8a6be436af9b3d63",
+  "prompts": {},
+  "sessions": {
+    "s_a64e7934f1c432": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26a7c-148d-71d1-9ec3-c49d05ad2c78",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Qiyuan Chen <chenqiyuan1012@gmail.com>"
+    }
+  }
+}
