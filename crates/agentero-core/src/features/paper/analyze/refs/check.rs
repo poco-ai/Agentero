@@ -268,8 +268,7 @@ async fn resolve_reference(
                     let best = rows
                         .into_iter()
                         .filter(|paper| {
-                            title_similarity(&local_key, &title_similarity_key(&paper.title))
-                                >= 80
+                            title_similarity(&local_key, &title_similarity_key(&paper.title)) >= 80
                         })
                         .max_by_key(|paper| {
                             title_similarity(&local_key, &title_similarity_key(&paper.title))
@@ -319,10 +318,16 @@ fn first_author_family(author: &str) -> Option<String> {
 /// keys. Venue drift between a `.bib` entry and the database record is
 /// usually one of these spellings, not a wrong reference.
 const VENUE_ALIASES: &[(&str, &str)] = &[
-    ("neurips", "advances in neural information processing systems"),
+    (
+        "neurips",
+        "advances in neural information processing systems",
+    ),
     ("nips", "advances in neural information processing systems"),
     ("icml", "international conference on machine learning"),
-    ("iclr", "international conference on learning representations"),
+    (
+        "iclr",
+        "international conference on learning representations",
+    ),
     ("acl", "association for computational linguistics"),
     ("emnlp", "empirical methods in natural language processing"),
     (
@@ -337,7 +342,10 @@ const VENUE_ALIASES: &[(&str, &str)] = &[
     ("european conference on computer vision", "eccv"),
     ("eccv", "european conference on computer vision"),
     ("aaai", "aaai conference on artificial intelligence"),
-    ("ijcai", "international joint conference on artificial intelligence"),
+    (
+        "ijcai",
+        "international joint conference on artificial intelligence",
+    ),
     ("kdd", "knowledge discovery and data mining"),
     ("sigir", "special interest group information retrieval"),
     ("wsdm", "web search and data mining"),
@@ -351,7 +359,10 @@ const VENUE_ALIASES: &[(&str, &str)] = &[
         "pami",
         "ieee transactions pattern analysis machine intelligence",
     ),
-    ("coling", "international conference computational linguistics"),
+    (
+        "coling",
+        "international conference computational linguistics",
+    ),
 ];
 
 /// Normalized venue key: similarity key minus filler words and trailing
@@ -861,16 +872,24 @@ mod tests {
     #[test]
     fn venue_aliases_tolerate_common_abbreviations() {
         for (short, full) in [
-            ("NeurIPS", "Advances in Neural Information Processing Systems"),
-            ("Proc. of ICML 2020", "International Conference on Machine Learning"),
-            ("ACL", "Annual Meeting of the Association for Computational Linguistics"),
+            (
+                "NeurIPS",
+                "Advances in Neural Information Processing Systems",
+            ),
+            (
+                "Proc. of ICML 2020",
+                "International Conference on Machine Learning",
+            ),
+            (
+                "ACL",
+                "Annual Meeting of the Association for Computational Linguistics",
+            ),
         ] {
             let c = citation("c1", "A Study of Things", Some(2020), Some(short), None);
             let p = api_paper("A Study of Things", Some(2020), Some(full), None);
             let entry = compare_citation(&c, &p, "s2", MatchBasis::Title);
             assert_eq!(
-                entry.status,
-                "verified",
+                entry.status, "verified",
                 "{short} vs {full} should be the same venue"
             );
         }
@@ -886,8 +905,7 @@ mod tests {
         p.authors = vec!["Vaswani, Ashish".to_string()];
         let entry = compare_citation(&c, &p, "s2", MatchBasis::Title);
         assert_eq!(
-            entry.status,
-            "verified",
+            entry.status, "verified",
             "“Ashish Vaswani” vs “Vaswani, Ashish” is the same first author"
         );
     }
