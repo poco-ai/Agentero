@@ -63,6 +63,7 @@ import type { ChatSessionHistoryItem } from "@/lib/agent/chat-state";
 import { contextPathIcon } from "@/lib/agent/context-path-icon";
 import { isDismissedAcpSession } from "@/lib/agent/history-title-cache";
 import { sessionHistoryItem, sessionReference } from "@/lib/agent/session-ref";
+import { swarmStore, useSwarmStore } from "@/lib/agent/swarm-store";
 import { errorText } from "@/lib/core/error";
 import { scheduleIdle } from "@/lib/core/idle";
 import type { ApiError } from "@/lib/core/ipc";
@@ -158,6 +159,40 @@ const SidebarTerminalPanel = lazy(() =>
 		default: module.SidebarTerminal,
 	})),
 );
+
+const SwarmSidePanePanel = lazy(() =>
+	import("@/components/agent/swarm/swarm-side-pane").then((module) => ({
+		default: module.SwarmSidePane,
+	})),
+);
+
+function SidebarSwarm({
+	api,
+	params,
+}: IDockviewPanelProps<SidebarPanelParams>) {
+	const { t } = useTranslation("agent");
+	const agentWindowOpen = useUiStore((s) => s.agentWindowOpen);
+	const swarmId = params.target.kind === "swarm" ? params.target.swarmId : null;
+	const swarmTitle = useSwarmStore((s) =>
+		swarmId ? (s.swarms[swarmId]?.title ?? "") : "",
+	);
+	useEffect(() => {
+		const nextTitle = swarmTitle.trim() || t("swarm.title");
+		if (api.title !== nextTitle) api.setTitle(nextTitle);
+	}, [api, swarmTitle, t]);
+	return (
+		<div data-sidebar-view={api.id} className="h-full min-h-0">
+			<Suspense fallback={<Skeleton className="m-4 h-24" />}>
+				<SwarmSidePanePanel
+					swarmId={swarmId}
+					embedded
+					onClose={() => void closeSidebarTab(api.id)}
+					onOpenSource={agentWindowOpen ? openSidebarCitation : openCitation}
+				/>
+			</Suspense>
+		</div>
+	);
+}
 
 function SidebarTerminal(props: IDockviewPanelProps<SidebarPanelParams>) {
 	return (
@@ -435,7 +470,7 @@ function SidebarTab({
 	api,
 	params,
 }: IDockviewPanelHeaderProps<SidebarPanelParams>) {
-	const { t } = useTranslation(["app", "viewer"]);
+	const { t } = useTranslation(["app", "viewer", "agent"]);
 	const [title, setTitle] = useState(api.title);
 	const vaultPath = useVaultStore((store) => store.vaultPath);
 	const target = params.target;
@@ -877,10 +912,11 @@ const components = {
 	"research-table": SidebarFile,
 	browser: SidebarBrowser,
 	terminal: SidebarTerminal,
+	swarm: SidebarSwarm,
 };
 
 function SidebarDock({ vaultPath }: { vaultPath: string }) {
-	const { t } = useTranslation(["app", "viewer"]);
+	const { t } = useTranslation(["app", "viewer", "agent"]);
 	const root = useRef<HTMLElement>(null);
 	const disconnect = useRef<(() => void) | null>(null);
 	const paperFolders = useVaultStore((store) => store.paperFolders);
@@ -968,16 +1004,20 @@ function SidebarDock({ vaultPath }: { vaultPath: string }) {
 									? t("sidebarTabs.filesTab")
 									: target.kind === "terminal"
 										? t("sidebarTabs.terminal")
-										: target.kind === "pdf" && target.pane === "translation"
-											? t("viewer:pdf.translation.tabTitle", {
-													title: basenameOf(target.vaultRelPath),
-												})
-											: basenameOf(target.vaultRelPath),
+										: target.kind === "swarm"
+											? swarmStore.getState().swarms[target.swarmId]?.title ||
+												t("agent:swarm.title")
+											: target.kind === "pdf" && target.pane === "translation"
+												? t("viewer:pdf.translation.tabTitle", {
+														title: basenameOf(target.vaultRelPath),
+													})
+												: basenameOf(target.vaultRelPath),
 				restoreTarget: async (target) => {
 					if (
 						target.kind === "browser" ||
 						target.kind === "files" ||
-						target.kind === "terminal"
+						target.kind === "terminal" ||
+						target.kind === "swarm"
 					)
 						return target;
 					if (target.kind !== "agent")

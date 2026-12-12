@@ -173,8 +173,9 @@ export function canMoveSidebarPanelToMain(viewId: string): boolean {
 		target.kind === "launcher" ||
 		target.kind === "browser" ||
 		target.kind === "files" ||
-		// The main workspace has no terminal host; keep shells in the rail.
-		target.kind === "terminal"
+		// The main workspace has no terminal/swarm host; keep them in the rail.
+		target.kind === "terminal" ||
+		target.kind === "swarm"
 	)
 		return false;
 	if (target.kind === "agent") return canMoveAgentToMain(target);
@@ -284,6 +285,7 @@ export async function moveSidebarPanelToMain(args: {
 			target.kind === "browser" ||
 			target.kind === "files" ||
 			target.kind === "terminal" ||
+			target.kind === "swarm" ||
 			target.pane
 		)
 			return;

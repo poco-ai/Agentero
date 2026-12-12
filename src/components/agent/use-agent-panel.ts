@@ -26,8 +26,10 @@ import type { AgentPanelProps } from "@/components/agent/types";
 import { useSessionComposerState } from "@/hooks/use-session-composer-state";
 import {
 	cancelAgentRun,
+	createSwarmSlashCommand,
 	ensureCatalogAgent,
 	isChatOnlyAgentTemplate,
+	mergeBuiltInSlashCommands,
 	openAgentLoginTerminal,
 	setDefaultAgent,
 } from "@/lib/agent";
@@ -519,6 +521,7 @@ export function useAgentPanel({
 		skills,
 		acpCommandsByAgent,
 		selectedAgentId,
+		chatOnlyAgent,
 		sessionId: activeTabId,
 		lines,
 		activeTabIsRunning,
@@ -817,10 +820,16 @@ export function useAgentPanel({
 		onOpenHistoryHandledRef.current?.();
 	}, [openHistoryItem, selectedAgentId, submitting]);
 
-	const selectedSlashCommands = useMemo(
-		() => acpCommandsByAgent[selectedAgentId ?? ""] ?? [],
-		[acpCommandsByAgent, selectedAgentId],
-	);
+	const selectedSlashCommands = useMemo(() => {
+		const acp = acpCommandsByAgent[selectedAgentId ?? ""] ?? [];
+		if (chatOnlyAgent) return acp;
+		return mergeBuiltInSlashCommands(acp, [
+			createSwarmSlashCommand({
+				description: t("swarm.slashDescription"),
+				inputHint: t("swarm.slashHint"),
+			}),
+		]);
+	}, [acpCommandsByAgent, chatOnlyAgent, selectedAgentId, t]);
 
 	return {
 		t,

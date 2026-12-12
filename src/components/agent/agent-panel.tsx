@@ -23,9 +23,11 @@ import { AgentSwitcher } from "@/components/agent/agent-switcher";
 import { ChatTranscript } from "@/components/agent/chat-transcript";
 import { ComposerModelSelector } from "@/components/agent/composer/composer-model-selector";
 import { useAgentPanelActions } from "@/components/agent/hooks/use-agent-panel-actions";
+import { useSwarmChatBridge } from "@/components/agent/hooks/use-swarm-chat-bridge";
 import { MessageSelectionBar } from "@/components/agent/message-selection-bar";
 import { PiProjectTrustNotice } from "@/components/agent/pi-project-trust-notice";
 import { SaveToNoteDialog } from "@/components/agent/save-to-note-dialog";
+import { SwarmChatTrigger } from "@/components/agent/swarm";
 import type { AgentPanelProps } from "@/components/agent/types";
 import { useAgentPanel } from "@/components/agent/use-agent-panel";
 import { AgentWorkStatusPanel } from "@/components/agent/work-status/agent-work-status-panel";
@@ -47,6 +49,7 @@ import {
 } from "@/lib/agent/agent-session-store";
 import type { AgentTemplate } from "@/lib/agent/api";
 import type { AgentOption } from "@/lib/agent/chat-state";
+import { stripInlineTokens } from "@/lib/agent/composer-inline-tokens";
 import { useMessageSelectionStore } from "@/lib/agent/message-selection-store";
 import { cn } from "@/lib/core/utils";
 
@@ -618,16 +621,14 @@ export const AgentPanel = memo(function AgentPanel({
 	);
 
 	const workspaceFooterStart = workspace ? (
-		<div className="flex min-w-0 items-center gap-1">
-			<ComposerCollaborationSelector
-				options={collaborationOptions}
-				value={collaborationModeId}
-				selectedName={selectedCollaborationName}
-				onPick={pickCollaborationMode}
-				labelPrefix={false}
-				icon={<PencilLine className="size-3.5 shrink-0" aria-hidden />}
-			/>
-		</div>
+		<ComposerCollaborationSelector
+			options={collaborationOptions}
+			value={collaborationModeId}
+			selectedName={selectedCollaborationName}
+			onPick={pickCollaborationMode}
+			labelPrefix={false}
+			icon={<PencilLine className="size-3.5 shrink-0" aria-hidden />}
+		/>
 	) : null;
 	// Durable provider id keys the telemetry index the work-status rail reads.
 	const providerSessionId = useAgentSessionStore(
@@ -637,6 +638,29 @@ export const AgentPanel = memo(function AgentPanel({
 					?.providerSessionId ?? null,
 			[activeTabId],
 		),
+	);
+	const swarmBridge = useSwarmChatBridge({
+		vaultPath,
+		activeTabId,
+		providerSessionId,
+		selectedAgentId,
+		selectedAgentName: selected?.name ?? t("defaultName"),
+		modelId,
+	});
+	const swarmTranscriptFooter = useMemo(
+		() =>
+			swarmBridge.boundSwarm ? (
+				<SwarmChatTrigger
+					swarm={swarmBridge.boundSwarm}
+					isOpen={swarmBridge.isSwarmPaneOpen}
+					onToggle={swarmBridge.toggleSwarmPane}
+				/>
+			) : undefined,
+		[
+			swarmBridge.boundSwarm,
+			swarmBridge.isSwarmPaneOpen,
+			swarmBridge.toggleSwarmPane,
+		],
 	);
 	const workStatusEnabled = Boolean(wide || workspace);
 	const { sectionRef: workStatusSectionRef, visible: workStatusVisible } =
@@ -688,7 +712,7 @@ export const AgentPanel = memo(function AgentPanel({
 			ref={workStatusSectionRef}
 			data-agent-panel
 			className={cn(
-				"relative flex h-full min-h-0 select-none flex-col bg-sidebar",
+				"flex h-full min-h-0 select-none flex-col bg-sidebar",
 				workspace && "agent-workspace-panel",
 				className,
 			)}
@@ -871,6 +895,7 @@ export const AgentPanel = memo(function AgentPanel({
 							selectionScopeKey={actions.selectionScopeKey}
 							agentTemplate={selected?.template ?? null}
 							paper={selectedPaperMeta}
+							transcriptFooter={swarmTranscriptFooter}
 						/>
 
 						<AgentRelatedSessions
@@ -947,13 +972,50 @@ export const AgentPanel = memo(function AgentPanel({
 										setSlashActiveIndex(0);
 									}}
 									onSubmit={async (text, images) => {
-										const trimmed = text.trim();
-										if (trimmed === "/fork" || trimmed.startsWith("/fork ")) {
-											const followUp = trimmed.slice(5).trim();
+										const normalized = stripInlineTokens(text).trim();
+										if (
+											normalized === "/fork" ||
+											normalized.startsWith("/fork ")
+										) {
+											const followUp = normalized.slice(5).trim();
 											await actions.handleForkSession();
 											if (followUp) {
 												onComposerTextChangeFromUser(followUp);
 											} else {
+												onComposerTextChangeFromUser("");
+											}
+											return;
+										}
+										if (
+											normalized === "/swarm" ||
+											normalized.startsWith("/swarm ")
+										) {
+											const goal = normalized.slice(6).trim();
+											const handled = await swarmBridge.handleSwarmSlashCommand(
+												goal,
+												{
+													rawMarkup: text,
+												},
+											);
+											if (handled) {
+												onComposerTextChangeFromUser("");
+											} else if (!goal) {
+												onComposerTextChangeFromUser("/swarm ");
+												setComposerMenuDismissed(true);
+												composerInputRef.current?.focusAtEnd();
+											}
+											return;
+										}
+										if (
+											swarmBridge.canHandleFollowUp &&
+											normalized.length > 0 &&
+											(!images || images.length === 0)
+										) {
+											const ok = await swarmBridge.handleSwarmFollowUp(
+												normalized,
+												{ rawMarkup: text },
+											);
+											if (ok) {
 												onComposerTextChangeFromUser("");
 											}
 											return;
@@ -1047,8 +1109,14 @@ export const AgentPanel = memo(function AgentPanel({
 			</div>
 
 			<AgentPermissionDialog
-				permissionRequest={permissionRequest}
-				onDismiss={() => setPermissionRequest(null)}
+				permissionRequest={permissionRequest ?? swarmBridge.permissionRequest}
+				onDismiss={() => {
+					if (permissionRequest) {
+						setPermissionRequest(null);
+					} else {
+						swarmBridge.dismissPermissionRequest();
+					}
+				}}
 			/>
 
 			{actions.saveNoteDraft ? (
