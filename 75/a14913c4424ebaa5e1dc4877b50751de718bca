@@ -1,0 +1,44 @@
+src/components/viewer/pdf/hooks/use-pdf-navigation.ts
+  s_db17655f42d971::t_fef98d8cb66e62 61-63,92,123-126,145-148
+  s_db17655f42d971::t_3ca7be9fd41a0d 149-150,198
+src/components/viewer/pdf/pdf-viewer.tsx
+  s_db17655f42d971::t_fef98d8cb66e62 128-131,215,682,742-760,872,875-885,989,1559,1641-1646,1653-1654,1659-1660,1803-1810,3025-3027,3061-3070,3102-3103,3107-3108,3124-3188,3196-3199,3203-3224,3226-3229,3247,3273-3276
+  s_db17655f42d971::t_25c769a3e86763 3281,3293
+src/i18n/locales/zh-CN/viewer.json
+  s_db17655f42d971::t_492b692955deda 28-34
+src/components/viewer/pdf/chrome/pdf-bottom-bar.tsx
+  s_db17655f42d971::t_6e33069ea42660 228
+  s_db17655f42d971::t_eecf47fa283d87 229-232
+  s_db17655f42d971::t_492b692955deda 42,79,108-109,247,250-254,257-259
+  s_db17655f42d971::t_4bf51520d8adf5 6
+src/components/viewer/pdf/reader/reader.css
+  s_db17655f42d971::t_f10a5aaf098bff 1,17-18,24-25,32-36,107,132
+  s_db17655f42d971::t_8ce9f4bb324e2a 110,172-175
+  s_db17655f42d971::t_fef98d8cb66e62 2-15,19-23,26-31,37-106,108-109,111-131,133-171,176-202
+  s_db17655f42d971::t_cea94823886436 16
+src/components/viewer/pdf/chrome/pdf-view-mode-switch.tsx
+  s_db17655f42d971::t_492b692955deda 3,35,78-82
+src/components/viewer/pdf/reader/bilingual-reader.tsx
+  s_db17655f42d971::t_8ce9f4bb324e2a 360
+  s_db17655f42d971::t_94c2de1d095e39 1-359,361-392
+src/i18n/locales/en/viewer.json
+  s_db17655f42d971::t_492b692955deda 28-34
+src/components/viewer/pdf/reader/reader-content.tsx
+  s_db17655f42d971::t_d1eb8a2f00664b 1-161
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "75a14913c4424ebaa5e1dc4877b50751de718bca",
+  "prompts": {},
+  "sessions": {
+    "s_db17655f42d971": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26ad2-6ae0-7b62-b7dc-ed5e946f6255",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Qiyuan Chen <chenqiyuan1012@gmail.com>"
+    }
+  }
+}
