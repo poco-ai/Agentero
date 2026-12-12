@@ -64,7 +64,7 @@ fn cloud_state(
                     "DELETE FROM writing_checkout WHERE project_id=?1",
                     [project_id],
                 )?;
-                let remaining: usize =
+                let remaining: i64 =
                     db.query_row("SELECT count(*) FROM writing_checkout", [], |row| {
                         row.get(0)
                     })?;
@@ -100,7 +100,6 @@ fn cloud_state(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn writing_cloud_state(
     vault_path: String,
     project_id: String,

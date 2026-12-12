@@ -156,32 +156,32 @@ describe("buildDefaultAgentChoices", () => {
 		]);
 	});
 
-	it.each([
-		false,
-		true,
-	])("omits a bundled historical default without its host even if Ready (canInstall=%s)", (canInstall) => {
-		const state = scan({
-			defaultId: "catalog-claude-acp",
-			entries: [
-				entry({
-					templateId: "claude-acp",
-					registeredId: "catalog-claude-acp",
-					isDefault: true,
-					binaryAvailable: false,
-					acpCommandAvailable: false,
-					acpBundled: true,
-					acpStatus: "ready",
-					canInstall,
-				}),
-			],
-		});
-		const choices = buildDefaultAgentChoices(state);
+	it.each([false, true])(
+		"omits a bundled historical default without its host even if Ready (canInstall=%s)",
+		(canInstall) => {
+			const state = scan({
+				defaultId: "catalog-claude-acp",
+				entries: [
+					entry({
+						templateId: "claude-acp",
+						registeredId: "catalog-claude-acp",
+						isDefault: true,
+						binaryAvailable: false,
+						acpCommandAvailable: false,
+						acpBundled: true,
+						acpStatus: "ready",
+						canInstall,
+					}),
+				],
+			});
+			const choices = buildDefaultAgentChoices(state);
 
-		expect(choices).toEqual([]);
-		expect(defaultAgentChoiceValue(state, choices)).toBe(
-			NO_DEFAULT_AGENT_CHOICE,
-		);
-	});
+			expect(choices).toEqual([]);
+			expect(defaultAgentChoiceValue(state, choices)).toBe(
+				NO_DEFAULT_AGENT_CHOICE,
+			);
+		},
+	);
 
 	it("still excludes rows needing host installation with an available ACP command", () => {
 		const choices = buildDefaultAgentChoices(
@@ -226,24 +226,24 @@ describe("patchCatalogProbe", () => {
 		expect(next.entries[0]).toBe(missing);
 	});
 
-	it.each([
-		false,
-		true,
-	])("applies probe results while current dependencies are available (available=%s)", (available) => {
-		const state = scan({
-			entries: [entry({ acpStatus: "not-probed", registeredId: null })],
-		});
-		const next = patchCatalogProbe(state, "opencode", {
-			agentId: "probed-opencode",
-			available,
-		});
+	it.each([false, true])(
+		"applies probe results while current dependencies are available (available=%s)",
+		(available) => {
+			const state = scan({
+				entries: [entry({ acpStatus: "not-probed", registeredId: null })],
+			});
+			const next = patchCatalogProbe(state, "opencode", {
+				agentId: "probed-opencode",
+				available,
+			});
 
-		expect(next.entries[0]).toMatchObject({
-			acpCommandAvailable: true,
-			acpStatus: available ? "ready" : "failed",
-			registeredId: "probed-opencode",
-		});
-	});
+			expect(next.entries[0]).toMatchObject({
+				acpCommandAvailable: true,
+				acpStatus: available ? "ready" : "failed",
+				registeredId: "probed-opencode",
+			});
+		},
+	);
 });
 
 describe("showUpdateAgent", () => {

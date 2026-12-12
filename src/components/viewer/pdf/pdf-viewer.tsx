@@ -25,6 +25,7 @@ import {
 	ScrollPluginPackage,
 	ScrollStrategy,
 	useScroll,
+	useScrollCapability,
 } from "@embedpdf/plugin-scroll/react";
 import { SearchPluginPackage, useSearch } from "@embedpdf/plugin-search/react";
 import {
@@ -40,7 +41,16 @@ import {
 	ZoomMode,
 	ZoomPluginPackage,
 } from "@embedpdf/plugin-zoom/react";
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+	lazy,
+	memo,
+	Suspense,
+	useCallback,
+	useEffect,
+	useMemo,
+	useRef,
+	useState,
+} from "react";
 import { useTranslation } from "react-i18next";
 import { useStore } from "zustand";
 import { PageSkeleton } from "@/components/ui/skeleton";
@@ -57,7 +67,10 @@ import { PdfToolbar } from "@/components/viewer/pdf/chrome/pdf-toolbar";
 import { usePdfEngineContext } from "@/components/viewer/pdf/engine-provider";
 import { usePdfActiveAnchors } from "@/components/viewer/pdf/hooks/use-pdf-active-anchors";
 import { usePdfAskThreads } from "@/components/viewer/pdf/hooks/use-pdf-ask-threads";
-import { usePdfBookmarkEditor } from "@/components/viewer/pdf/hooks/use-pdf-bookmark-editor";
+import {
+	usePageBookmarks,
+	usePdfBookmarkEditor,
+} from "@/components/viewer/pdf/hooks/use-pdf-bookmark-editor";
 import { usePdfCards } from "@/components/viewer/pdf/hooks/use-pdf-cards";
 import { usePdfChromeVisibility } from "@/components/viewer/pdf/hooks/use-pdf-chrome-visibility";
 import { usePdfFind } from "@/components/viewer/pdf/hooks/use-pdf-find";
@@ -167,11 +180,6 @@ import {
 	wikiTargetForPaper,
 } from "@/lib/pdf/annotation-ref";
 import type { PdfAskNormalizedRect } from "@/lib/pdf/ask/types";
-import { bookmarkPageIndex } from "@/lib/pdf/bookmark";
-import {
-	type EditableBookmark,
-	removePageBookmark,
-} from "@/lib/pdf/bookmark-edit";
 import { embedPdfDocumentId } from "@/lib/pdf/document-id";
 import {
 	usePdfDocumentSurface,
@@ -256,6 +264,49 @@ function PdfReadyMark({
 	return null;
 }
 
+const PlainPdfViewer = lazy(async () => {
+	try {
+		return await import("./plain-pdf-viewer");
+	} catch (error) {
+		console.warn(
+			"EmbedPDF v3 failed to load, using compatibility viewer",
+			error,
+		);
+		return {
+			default: ({ legacy }: PdfViewerProps & { legacy: React.ReactElement }) =>
+				legacy,
+		};
+	}
+});
+
+export const PdfViewer = memo(function PdfViewer(props: PdfViewerProps) {
+	const { t } = useTranslation("viewer");
+	const legacy = <PaperPdfViewer {...props} />;
+	// Paper sidecars and citation overlays still require the v2 plugin registry.
+	if (
+		!props.plainViewer ||
+		props.translationOnly ||
+		props.translationPane ||
+		props.isRemotePaper ||
+		props.embeddedTarget ||
+		props.paperAbsPath ||
+		(!props.sourceBytes && !isPdfViewerSource(props.source))
+	)
+		return legacy;
+	const loadingFallback = props.loadingFallback ?? (
+		<PageSkeleton label={t("pdf.loading")} />
+	);
+	return (
+		<Suspense fallback={loadingFallback}>
+			<PlainPdfViewer
+				{...props}
+				loadingFallback={loadingFallback}
+				legacy={legacy}
+			/>
+		</Suspense>
+	);
+});
+
 /**
  * PDF viewer built on EmbedPDF (headless, PDFium/WASM). The engine is shared
  * app-wide via {@link usePdfEngineContext}; each tab mounts its own
@@ -267,7 +318,7 @@ function PdfReadyMark({
  * overlays, re-sourced from the selection plugin and persisted as
  * `marks/<id>.json`.
  */
-export const PdfViewer = memo(function PdfViewer(props: PdfViewerProps) {
+const PaperPdfViewer = memo(function PaperPdfViewer(props: PdfViewerProps) {
 	const { t } = useTranslation("viewer");
 	const reloadPositionRef = useRef<PdfReloadPosition | null>(null);
 	const {
@@ -1040,6 +1091,17 @@ function PdfViewerInner({
 			root.removeEventListener("focusout", show);
 		};
 	}, [immersiveReading]);
+	const { provides: syncScroll } = useScrollCapability();
+	const onSyncLayoutReady = useCallback(
+		(ready: () => void) => {
+			return (
+				syncScroll?.onLayoutReady((event) => {
+					if (event.documentId === docId) ready();
+				}) ?? (() => {})
+			);
+		},
+		[syncScroll, docId],
+	);
 	usePdfSyncTex({
 		docId,
 		tabId: baseDocId,
@@ -1050,7 +1112,21 @@ function PdfViewerInner({
 		isActive,
 		hostRef,
 		navigate: goToRegion,
-		docCapRef,
+		onLayoutReady: onSyncLayoutReady,
+		currentPageIndex: () => {
+			const metrics = syncScroll?.forDocument(docId)?.getMetrics();
+			return metrics ? Math.max(0, (metrics.currentPage || 1) - 1) : null;
+		},
+		getPage(index) {
+			const state = docCapRef.current?.getDocumentState(docId);
+			const page = state?.document?.pages[index];
+			return page
+				? {
+						size: page.size,
+						rotation: (page.rotation + (state?.rotation ?? 0)) % 4,
+					}
+				: null;
+		},
 	});
 	const selectionCommentEngagedRef = useRef(false);
 
@@ -1273,52 +1349,8 @@ function PdfViewerInner({
 	const showOutline = activePanel === "outline";
 	const [hoveredCommentId, setHoveredCommentId] = useState<string | null>(null);
 
-	const bookmarkedPages = useMemo(() => {
-		const pages = new Set<number>();
-		const visit = (nodes: EditableBookmark[]) => {
-			for (const node of nodes) {
-				const page =
-					"pageIndex" in node && typeof node.pageIndex === "number"
-						? node.pageIndex
-						: bookmarkPageIndex(node);
-				if (node.pageBookmark && page !== null) pages.add(page);
-				visit(node.children ?? []);
-			}
-		};
-		visit(bookmarkEditor.nodes);
-		return pages;
-	}, [bookmarkEditor.nodes]);
-	const handleBookmarkPage = useCallback(
-		(pageIndex: number) => {
-			if (bookmarkEditor.draft?.saving) return;
-			bookmarkEditor.begin();
-			if (bookmarkedPages.has(pageIndex)) {
-				bookmarkEditor.change(
-					removePageBookmark(bookmarkEditor.nodes, pageIndex),
-				);
-			} else {
-				bookmarkEditor.change([
-					...bookmarkEditor.nodes,
-					{
-						id: crypto.randomUUID(),
-						origin: null,
-						title: t("pdf.bookmarks.defaultTitle", { page: pageIndex + 1 }),
-						pageBookmark: true,
-						pageIndex,
-						children: [],
-					},
-				]);
-			}
-		},
-		[
-			bookmarkEditor.begin,
-			bookmarkEditor.change,
-			bookmarkEditor.draft,
-			bookmarkedPages,
-			bookmarkEditor.nodes,
-			t,
-		],
-	);
+	const { bookmarkedPages, handleBookmarkPage } =
+		usePageBookmarks(bookmarkEditor);
 
 	// ---- In-text citation / internal PDF links ----
 

@@ -8,7 +8,7 @@
 //!   (tauri-free [`AppHandle`](app_handle::AppHandle) / `HostHooks`); the
 //!   desktop `TauriHostHooks` implementation lives in `features::host_hooks`
 //!   to keep `core/` free of `features/` deps.
-//! - [`telemetry`]: PostHog sender — `posthog-rs` (desktop-only optional dep)
+//! - [`telemetry`]: PostHog sender — `posthog` (desktop-only optional dep)
 //!   plus `tauri::VERSION` in the payload.
 //! - [`usage::commands`]: `#[tauri::command]` surface over the tauri-free
 //!   storage layer in `agentero_core::usage`.

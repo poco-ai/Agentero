@@ -140,13 +140,11 @@ pub(super) fn note_rejection(app: &AppHandle, error: String) {
 }
 
 #[tauri::command]
-#[specta::specta]
 pub fn word_get_status(ctrl: State<'_, WordController>) -> WordStatus {
     ctrl.status()
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn word_set_enabled(
     app: AppHandle,
     ctrl: State<'_, WordController>,
@@ -175,7 +173,6 @@ pub async fn word_set_enabled(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub fn word_cancel(
     app: AppHandle,
     ctrl: State<'_, WordController>,
@@ -344,7 +341,6 @@ pub struct WordSubmit {
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn word_submit(
     app: AppHandle,
     ctrl: State<'_, WordController>,

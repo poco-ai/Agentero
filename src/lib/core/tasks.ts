@@ -25,7 +25,7 @@ import {
 	commands,
 	type JobKind,
 	type JobLane,
-	type JobOfferPayload,
+	type JobOfferPayload_Serialize as JobOfferPayload,
 	type JobSnapshot,
 	type JobState,
 	type Json,

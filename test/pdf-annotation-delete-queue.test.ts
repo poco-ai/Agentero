@@ -132,77 +132,77 @@ it("reports a failed deletion settlement once, stops replaying, and allows expli
 	h.queue.dispose();
 });
 
-it.each([
-	"import",
-	"require",
-])("%s: recovers after a rejected update and settles a rejected delete without looping", async (mode) => {
-	const load =
-		mode === "import"
-			? (name: string) => import(name)
-			: async (name: string) => createRequire(import.meta.url)(name);
-	const { PluginRegistry, startLoadingDocument, setDocumentLoaded } =
-		await load("@embedpdf/core");
-	const { PdfAnnotationSubtype, PdfTaskHelper, Task } =
-		await load("@embedpdf/models");
-	const { AnnotationPlugin, AnnotationPluginPackage } = await load(
-		"@embedpdf/plugin-annotation",
-	);
-	const { InteractionManagerPluginPackage } = await load(
-		"@embedpdf/plugin-interaction-manager",
-	);
-	const { SelectionPluginPackage } = await load("@embedpdf/plugin-selection");
-	const update = new Task();
-	const deletion = new Task();
-	const annotation = {
-		id: "live",
-		type: PdfAnnotationSubtype.HIGHLIGHT,
-		pageIndex: 0,
-		rect: { origin: { x: 10, y: 10 }, size: { width: 20, height: 10 } },
-	};
-	const engine = {
-		getAllAnnotations: () => PdfTaskHelper.resolve({ 0: [annotation] }),
-		updatePageAnnotation: vi.fn(() => update),
-		removePageAnnotation: vi.fn(() => deletion),
-	};
-	const registry = new PluginRegistry(
-		engine as unknown as import("@embedpdf/models").PdfEngine,
-	);
-	registry.registerPlugin(InteractionManagerPluginPackage);
-	registry.registerPlugin(SelectionPluginPackage);
-	registry.registerPlugin(AnnotationPluginPackage);
-	let queue: ReturnType<typeof createAnnotationDeleteQueue> | undefined;
-	try {
-		await registry.initialize();
-		const store = registry.getStore();
-		store.dispatchToCore(startLoadingDocument("doc"));
-		store.dispatchToCore(
-			setDocumentLoaded("doc", {
-				id: "doc",
-				pageCount: 1,
-				pages: [{ index: 0, size: { width: 600, height: 800 } }],
-			} as import("@embedpdf/models").PdfDocumentObject),
+it.each(["import", "require"])(
+	"%s: recovers after a rejected update and settles a rejected delete without looping",
+	async (mode) => {
+		const load =
+			mode === "import"
+				? (name: string) => import(name)
+				: async (name: string) => createRequire(import.meta.url)(name);
+		const { PluginRegistry, startLoadingDocument, setDocumentLoaded } =
+			await load("@embedpdf/core");
+		const { PdfAnnotationSubtype, PdfTaskHelper, Task } =
+			await load("@embedpdf/models");
+		const { AnnotationPlugin, AnnotationPluginPackage } = await load(
+			"@embedpdf/plugin-annotation",
 		);
-		const plugin = registry.getPlugin<
-			import("@embedpdf/plugin-annotation").AnnotationPlugin
-		>(AnnotationPlugin.id);
-		if (!plugin) throw new Error("Annotation plugin missing");
-		const scope = plugin.provides().forDocument("doc");
-		const onError = vi.fn();
-		queue = createAnnotationDeleteQueue(scope, onError);
-		scope.updateAnnotation(0, "live", { strokeColor: "#ff0000" });
-		expect(engine.updatePageAnnotation).toHaveBeenCalledOnce();
-		queue.delete(0, "live");
-		expect(engine.removePageAnnotation).not.toHaveBeenCalled();
-		update.reject(new Error("update failed"));
-		await Promise.resolve();
-		expect(engine.removePageAnnotation).toHaveBeenCalledOnce();
-		deletion.reject(new Error("delete failed"));
-		await Promise.resolve();
-		expect(onError).toHaveBeenCalledOnce();
-		await Promise.resolve();
-		expect(engine.removePageAnnotation).toHaveBeenCalledOnce();
-	} finally {
-		queue?.dispose();
-		await registry.destroy();
-	}
-});
+		const { InteractionManagerPluginPackage } = await load(
+			"@embedpdf/plugin-interaction-manager",
+		);
+		const { SelectionPluginPackage } = await load("@embedpdf/plugin-selection");
+		const update = new Task();
+		const deletion = new Task();
+		const annotation = {
+			id: "live",
+			type: PdfAnnotationSubtype.HIGHLIGHT,
+			pageIndex: 0,
+			rect: { origin: { x: 10, y: 10 }, size: { width: 20, height: 10 } },
+		};
+		const engine = {
+			getAllAnnotations: () => PdfTaskHelper.resolve({ 0: [annotation] }),
+			updatePageAnnotation: vi.fn(() => update),
+			removePageAnnotation: vi.fn(() => deletion),
+		};
+		const registry = new PluginRegistry(
+			engine as unknown as import("@embedpdf/models").PdfEngine,
+		);
+		registry.registerPlugin(InteractionManagerPluginPackage);
+		registry.registerPlugin(SelectionPluginPackage);
+		registry.registerPlugin(AnnotationPluginPackage);
+		let queue: ReturnType<typeof createAnnotationDeleteQueue> | undefined;
+		try {
+			await registry.initialize();
+			const store = registry.getStore();
+			store.dispatchToCore(startLoadingDocument("doc"));
+			store.dispatchToCore(
+				setDocumentLoaded("doc", {
+					id: "doc",
+					pageCount: 1,
+					pages: [{ index: 0, size: { width: 600, height: 800 } }],
+				} as import("@embedpdf/models").PdfDocumentObject),
+			);
+			const plugin = registry.getPlugin<
+				import("@embedpdf/plugin-annotation").AnnotationPlugin
+			>(AnnotationPlugin.id);
+			if (!plugin) throw new Error("Annotation plugin missing");
+			const scope = plugin.provides().forDocument("doc");
+			const onError = vi.fn();
+			queue = createAnnotationDeleteQueue(scope, onError);
+			scope.updateAnnotation(0, "live", { strokeColor: "#ff0000" });
+			expect(engine.updatePageAnnotation).toHaveBeenCalledOnce();
+			queue.delete(0, "live");
+			expect(engine.removePageAnnotation).not.toHaveBeenCalled();
+			update.reject(new Error("update failed"));
+			await Promise.resolve();
+			expect(engine.removePageAnnotation).toHaveBeenCalledOnce();
+			deletion.reject(new Error("delete failed"));
+			await Promise.resolve();
+			expect(onError).toHaveBeenCalledOnce();
+			await Promise.resolve();
+			expect(engine.removePageAnnotation).toHaveBeenCalledOnce();
+		} finally {
+			queue?.dispose();
+			await registry.destroy();
+		}
+	},
+);

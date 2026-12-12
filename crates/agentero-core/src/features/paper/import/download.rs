@@ -1911,12 +1911,11 @@ pub async fn fetch_selected_assets(
         .create(true)
         .truncate(false)
         .open(lock_path)?;
-    fs2::FileExt::try_lock_exclusive(&lock).map_err(|e| {
-        if e.kind() == std::io::ErrorKind::WouldBlock {
+    lock.try_lock().map_err(|e| match e {
+        std::fs::TryLockError::WouldBlock => {
             AppError::domain("busy", "another process is updating downloaded assets")
-        } else {
-            e.into()
         }
+        std::fs::TryLockError::Error(e) => e.into(),
     })?;
     managed::publish(stage.path(), &dir, need_pdf, need_tex)?;
     if need_tex {

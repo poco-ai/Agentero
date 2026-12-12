@@ -64,11 +64,14 @@ describe("Markdown toolbar selection boundary", () => {
 		{ anchor: { path: [0], offset: 0 }, focus: { path: [0], offset: 0 } },
 		{ anchor: { path: [3, 0], offset: 0 }, focus: { path: [3, 0], offset: 0 } },
 		{ anchor: { path: [0, 0], offset: 8 }, focus: { path: [0, 0], offset: 8 } },
-	])("renders disabled mark actions for transient selection %j", async (selection) => {
-		const bold = await renderToolbar(selection);
-		expect(bold).not.toBeNull();
-		expect(bold?.disabled).toBe(true);
-	});
+	])(
+		"renders disabled mark actions for transient selection %j",
+		async (selection) => {
+			const bold = await renderToolbar(selection);
+			expect(bold).not.toBeNull();
+			expect(bold?.disabled).toBe(true);
+		},
+	);
 
 	it("reads real text marks once a text selection is available", async () => {
 		const bold = await renderToolbar({

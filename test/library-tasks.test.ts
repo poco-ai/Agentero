@@ -253,42 +253,45 @@ describe("library task executors", () => {
 	it.each([
 		[undefined, "papers"],
 		["papers/reading", "papers/reading"],
-	])("imports a bibliography with destination %s, refreshes, and warns on partial errors", async (parentDir, expectedParentDir) => {
-		deps.importLibraryFromFile.mockResolvedValue({
-			imported: 2,
-			errors: ["bad entry"],
-		});
-		registerLibraryTaskExecutors();
-		startJobCenterExecutorListener();
-		await flush();
+	])(
+		"imports a bibliography with destination %s, refreshes, and warns on partial errors",
+		async (parentDir, expectedParentDir) => {
+			deps.importLibraryFromFile.mockResolvedValue({
+				imported: 2,
+				errors: ["bad entry"],
+			});
+			registerLibraryTaskExecutors();
+			startJobCenterExecutorListener();
+			await flush();
 
-		offer("job-lib-import", "libraryIo", { op: "import", parentDir });
-		await flush();
-		await flush();
+			offer("job-lib-import", "libraryIo", { op: "import", parentDir });
+			await flush();
+			await flush();
 
-		expect(deps.importLibraryFromFile).toHaveBeenCalledWith(
-			expect.objectContaining({
-				vaultPath: "/vault",
-				parentDir: expectedParentDir,
-			}),
-		);
-		expect(refreshTree).toHaveBeenCalledWith("/vault");
-		expect(deps.refreshLibrary).toHaveBeenCalledTimes(1);
-		expect(deps.scheduleSilentCitationBackfillAllMissing).toHaveBeenCalledWith(
-			"/vault",
-		);
-		expect(deps.notifyWarning).toHaveBeenCalledWith(
-			expect.stringContaining("bad entry"),
-		);
-		expect(reportCalls("job-lib-import").at(-1)).toEqual({
-			jobId: "job-lib-import",
-			progress: 100,
-			phase: null,
-			error: null,
-			state: "succeeded",
-			params: null,
-		});
-	});
+			expect(deps.importLibraryFromFile).toHaveBeenCalledWith(
+				expect.objectContaining({
+					vaultPath: "/vault",
+					parentDir: expectedParentDir,
+				}),
+			);
+			expect(refreshTree).toHaveBeenCalledWith("/vault");
+			expect(deps.refreshLibrary).toHaveBeenCalledTimes(1);
+			expect(
+				deps.scheduleSilentCitationBackfillAllMissing,
+			).toHaveBeenCalledWith("/vault");
+			expect(deps.notifyWarning).toHaveBeenCalledWith(
+				expect.stringContaining("bad entry"),
+			);
+			expect(reportCalls("job-lib-import").at(-1)).toEqual({
+				jobId: "job-lib-import",
+				progress: 100,
+				phase: null,
+				error: null,
+				state: "succeeded",
+				params: null,
+			});
+		},
+	);
 
 	it("fails a library job with an unknown op", async () => {
 		registerLibraryTaskExecutors();

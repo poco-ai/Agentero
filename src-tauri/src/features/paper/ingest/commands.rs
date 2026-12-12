@@ -14,7 +14,6 @@ pub struct PaperIngestReconcileArgs {
 /// app was closed) into the library. Fire-and-forget from the frontend's
 /// `vault:opened` handler; returns the adopted count.
 #[tauri::command]
-#[specta::specta]
 pub async fn paper_ingest_reconcile(
     app: tauri::AppHandle,
     args: PaperIngestReconcileArgs,
