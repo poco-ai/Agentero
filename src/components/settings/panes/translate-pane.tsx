@@ -239,6 +239,31 @@ export function TranslatePane({
 	/** OpenAI-compatible advanced fields (concurrency / extra JSON) start collapsed. */
 	const [advancedOpen, setAdvancedOpen] = useState(false);
 
+	/**
+	 * The generic OpenAI-compatible engine names no model, so once one is
+	 * configured (or being typed) the option reads as that model instead.
+	 */
+	const providerOptionLabel = useCallback(
+		(id: TranslateProviderId, nameKey: string) => {
+			if (id === "openaiCompatible") {
+				const model = (
+					configDrafts.openaiCompatible?.model ??
+					tr.providerConfigs.openaiCompatible?.model ??
+					""
+				).trim();
+				if (model) return model;
+			}
+			return t(
+				`translate.provider.${nameKey}` as "translate.provider.tencenttransmart",
+			);
+		},
+		[
+			configDrafts.openaiCompatible?.model,
+			tr.providerConfigs.openaiCompatible?.model,
+			t,
+		],
+	);
+
 	const agentModelValue = useMemo(
 		() => ({ agentId: tr.agentId, modelId: tr.modelId }),
 		[tr.agentId, tr.modelId],
@@ -469,9 +494,7 @@ export function TranslatePane({
 												<ProviderStatusDot kind={status} label={statusLabel} />
 											) : null}
 											<span className="truncate">
-												{t(
-													`translate.provider.${s.nameKey}` as "translate.provider.tencenttransmart",
-												)}
+												{providerOptionLabel(s.id, s.nameKey)}
 											</span>
 										</span>
 									</SelectItem>
