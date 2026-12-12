@@ -3,6 +3,7 @@ import {
 	mergeAgentSources,
 	pickAgentId,
 } from "@/components/mobile/agent-sources";
+import { agentStorage } from "@/components/mobile/agent-storage";
 import type {
 	AgentDescriptor,
 	AgentListResponse,
@@ -18,13 +19,20 @@ export function useMobileAgents({
 	paired,
 	connected,
 	agentVisible,
+	scope,
 }: {
 	paired: boolean;
 	connected: boolean;
 	agentVisible: boolean;
+	scope: string;
 }) {
 	const [agents, setAgents] = useState<AgentDescriptor[]>([]);
-	const [selectedAgentId, setSelectedAgentId] = useState<string | null>(null);
+	const [selectedAgentId, setSelectedAgentId] = useState<string | null>(() =>
+		agentStorage(scope).read("selected"),
+	);
+	useEffect(() => {
+		if (selectedAgentId) agentStorage(scope).save("selected", selectedAgentId);
+	}, [scope, selectedAgentId]);
 	const [loading, setLoading] = useState(false);
 
 	useEffect(() => {
@@ -38,21 +46,23 @@ export function useMobileAgents({
 		setLoading(true);
 		void Promise.all([
 			bridgeRpc<AgentListResponse>("agent_list_agents"),
-			bridgeRpc<CatalogScanResponse>("agent_scan_catalog"),
+			bridgeRpc<CatalogScanResponse>("agent_scan_catalog").catch(() => null),
 		])
 			.then(([result, catalog]) => {
 				if (!active) return;
-				const nextAgents = mergeAgentSources(result, catalog);
+				const nextAgents = catalog
+					? mergeAgentSources(result, catalog)
+					: result.agents;
 				setAgents(nextAgents);
 				setSelectedAgentId((current) =>
 					pickAgentId(nextAgents, current, [
 						result.defaultId,
-						catalog.defaultId,
+						catalog?.defaultId,
 					]),
 				);
 			})
 			.catch(() => {
-				if (active) setAgents([]);
+				// Keep a known backend across a temporary disconnection.
 			})
 			.finally(() => {
 				if (active) setLoading(false);
