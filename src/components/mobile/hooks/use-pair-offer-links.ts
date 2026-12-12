@@ -19,7 +19,12 @@ export function isPairOfferUrl(value: string): boolean {
  * Accepts `agentero://pair#offer=…` deep links, both for the URL that launched
  * the app and for links opened while it is running.
  */
-export function usePairOfferLinks(onOffer: (offerUrl: string) => void) {
+export function usePairOfferLinks(
+	onOffer: (offerUrl: string) => void,
+	onShare?: (value: string) => void,
+) {
+	const share = useRef(onShare);
+	share.current = onShare;
 	const onOfferRef = useRef(onOffer);
 	onOfferRef.current = onOffer;
 
@@ -27,7 +32,20 @@ export function usePairOfferLinks(onOffer: (offerUrl: string) => void) {
 		if (!isTauri()) return;
 		let active = true;
 		const acceptOffer = (value: string) => {
-			if (isPairOfferUrl(value)) onOfferRef.current(value);
+			if (!active) return;
+			if (isPairOfferUrl(value)) {
+				onOfferRef.current(value);
+				return;
+			}
+			try {
+				const url = new URL(value);
+				if (url.protocol === "agentero:" && url.hostname === "collect") {
+					const text = url.searchParams.get("text");
+					if (text && text.length <= 2048) share.current?.(text);
+				}
+			} catch {
+				return;
+			}
 		};
 		void getCurrent()
 			.then((urls) => urls?.forEach(acceptOffer))

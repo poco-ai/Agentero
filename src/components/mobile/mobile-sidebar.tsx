@@ -10,11 +10,15 @@ import {
 } from "lucide-react";
 import { type TouchEvent, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { toast } from "sonner";
 import agenteroLogo from "@/assets/agentero-logo.svg";
 import { Button } from "@/components/ui/button";
 import type { BridgeClientStatus } from "@/lib/bridge/client";
 import { bridgeDisconnect } from "@/lib/bridge/client";
 import { cn } from "@/lib/core/utils";
+import { clearMobileAgentStorage } from "./agent-storage";
+import { MobileWorkspace } from "./mobile-workspace";
+import { clearOfflineLibrary } from "./offline-library";
 
 export function MobileSidebar({
 	open,
@@ -31,10 +35,14 @@ export function MobileSidebar({
 }) {
 	const { t } = useTranslation("mobile");
 	const touchStartRef = useRef<{ x: number; y: number } | null>(null);
+	const [confirmForget, setConfirmForget] = useState(false);
 	const [expandedDevice, setExpandedDevice] = useState(true);
 
 	useEffect(() => {
-		if (!open) return;
+		if (!open) {
+			setConfirmForget(false);
+			return;
+		}
 		const onKeyDown = (event: KeyboardEvent) => {
 			if (event.key === "Escape") onClose();
 		};
@@ -42,8 +50,26 @@ export function MobileSidebar({
 		return () => window.removeEventListener("keydown", onKeyDown);
 	}, [onClose, open]);
 
-	const disconnect = async () => {
-		await bridgeDisconnect();
+	const disconnect = async (forget = false) => {
+		if (forget && !confirmForget) {
+			setConfirmForget(true);
+			return;
+		}
+		try {
+			if (forget) {
+				const scope = JSON.stringify([
+					status.serverId,
+					status.vaultId ?? status.vaultName,
+				]);
+				await clearOfflineLibrary(scope);
+				clearMobileAgentStorage(scope);
+			}
+			await bridgeDisconnect(forget);
+			if (!forget) sessionStorage.setItem("mobile-paused", "1");
+		} catch {
+			toast.error(t("errors.connect"));
+			return;
+		}
 		onStatus({ connected: false, paired: false });
 		onClose();
 	};
@@ -160,17 +186,13 @@ export function MobileSidebar({
 						{expandedDevice ? (
 							<div className="border-t px-3 pt-1.5 pb-2">
 								<div className="ml-[21px] border-border/70 border-l pt-1 pl-3">
-									<button
-										type="button"
-										className="flex min-h-11 w-full items-center gap-2.5 rounded-lg px-2 text-left outline-none transition-colors hover:bg-muted/40 focus-visible:ring-1 focus-visible:ring-ring"
-										aria-pressed="true"
-									>
+									<div className="flex min-h-11 w-full items-center gap-2.5 rounded-lg px-2 text-left outline-none transition-colors hover:bg-muted/40 focus-visible:ring-1 focus-visible:ring-ring">
 										<Folder className="size-4 shrink-0 text-muted-foreground" />
 										<span className="min-w-0 flex-1 truncate font-medium text-sm">
 											{status.vaultName ?? "-"}
 										</span>
 										<Check className="size-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
-									</button>
+									</div>
 									<button
 										type="button"
 										className="mt-0.5 flex min-h-11 w-full items-center gap-2.5 rounded-lg px-2 text-left text-destructive outline-none transition-colors hover:bg-destructive/10 focus-visible:ring-1 focus-visible:ring-ring"
@@ -181,10 +203,29 @@ export function MobileSidebar({
 											{t("settings.disconnect")}
 										</span>
 									</button>
+									{confirmForget && (
+										<div className="text-sm">
+											<p>{t("mobileShell.confirm")}</p>
+											<Button
+												variant="ghost"
+												onClick={() => setConfirmForget(false)}
+											>
+												{t("connect.cancel")}
+											</Button>
+										</div>
+									)}
+									<Button
+										variant="ghost"
+										className="min-h-11 text-destructive"
+										onClick={() => void disconnect(true)}
+									>
+										{t("mobileShell.forget")}
+									</Button>
 								</div>
 							</div>
 						) : null}
 					</section>
+					<MobileWorkspace connected={status.connected} />
 				</div>
 
 				<footer className="border-t p-4 pb-[max(1rem,var(--mobile-safe-bottom))]">

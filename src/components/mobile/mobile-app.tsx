@@ -1,4 +1,10 @@
-import { ArrowLeft, Search } from "lucide-react";
+import {
+	ArrowLeft,
+	Library,
+	MessagesSquare,
+	RotateCw,
+	Search,
+} from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import agenteroLogo from "@/assets/agentero-logo.svg";
@@ -25,8 +31,12 @@ import { MobileSidebar } from "@/components/mobile/mobile-sidebar";
 import type { MobileReaderMode } from "@/components/mobile/types";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { bridgeResume } from "@/lib/bridge/client";
 import { isTauri } from "@/lib/core/tauri";
 import type { PaperMetadata } from "@/lib/paper/types";
+import { clearMobileAgentStorage } from "./agent-storage";
+import { MobileInbox } from "./mobile-inbox";
+import { clearOfflineLibrary } from "./offline-library";
 
 export default function MobileApp() {
 	const nativeSafeArea = isTauri() && /Android/.test(navigator.userAgent);
@@ -35,12 +45,64 @@ export default function MobileApp() {
 			className="mobile-shell h-dvh bg-background pr-(--mobile-safe-right) pl-(--mobile-safe-left)"
 			data-native-safe-area={nativeSafeArea ? "" : undefined}
 		>
-			<MobileAppContent />
+			<MobileConnection />
 		</div>
 	);
 }
 
-function MobileAppContent() {
+function MobileConnection() {
+	const bridge = useBridgeStatus();
+	const [share, setShare] = useState<string | null>(null);
+	const [offer, setOffer] = useState<string | null>(null);
+	usePairOfferLinks(setOffer, setShare);
+	const clearOffer = useCallback(() => setOffer(null), []);
+	const clearShare = useCallback(() => setShare(null), []);
+	const { status } = bridge;
+	const scope = JSON.stringify([
+		status.serverId,
+		status.vaultId ?? status.vaultName,
+	]);
+	useEffect(() => {
+		if (status.lastError === "device_revoked") {
+			clearMobileAgentStorage(scope);
+			void clearOfflineLibrary(scope).catch(() => undefined);
+		}
+	}, [scope, status.lastError]);
+	return (
+		<MobileAppContent
+			key={scope}
+			scope={scope}
+			bridge={bridge}
+			share={share}
+			offer={offer}
+			clearOffer={clearOffer}
+			clearShare={clearShare}
+		/>
+	);
+}
+
+function MobileAppContent({
+	bridge,
+	scope,
+	share,
+	offer,
+	clearOffer,
+	clearShare,
+}: {
+	share: string | null;
+	offer: string | null;
+	clearOffer: () => void;
+	clearShare: () => void;
+	bridge: ReturnType<typeof useBridgeStatus>;
+	scope: string;
+}) {
+	const [busy, setBusy] = useState(false);
+	const [pending, setPending] = useState(0);
+	const [draftRequest, setDraftRequest] = useState<{
+		prompt: string;
+		id: number;
+	} | null>(null);
+	const consume = useCallback(() => setDraftRequest(null), []);
 	const { t } = useTranslation("mobile");
 	const [tab, setTab] = useState<MobileTab>("library");
 	const [libraryQuery, setLibraryQuery] = useState("");
@@ -55,13 +117,18 @@ function MobileAppContent() {
 	const [agentSessionId, setAgentSessionId] = useState<string | null>(null);
 	const [historyOpen, setHistoryOpen] = useState(false);
 
-	const { status, setStatus, pairPending } = useBridgeStatus();
+	const { status, setStatus, pairPending } = bridge;
 	const paired = status.paired;
 	const connected = status.connected;
-	const { papers, loading: papersLoading } = useMobilePapers({
+	const {
+		papers,
+		loading: papersLoading,
+		libraryState,
+	} = useMobilePapers({
 		paired,
 		connected,
-		libraryVisible: tab === "library",
+		scope,
+		libraryVisible: tab === "library" && !selectedPaper,
 	});
 	const {
 		agents,
@@ -72,14 +139,20 @@ function MobileAppContent() {
 	} = useMobileAgents({
 		paired,
 		connected,
-		agentVisible: tab === "agent",
+		scope,
+		agentVisible: tab === "agent" && status.canAgent !== false,
 	});
 
 	const acceptPairOffer = useCallback((offerUrl: string) => {
 		setPendingOffer(offerUrl);
 		setPairingRequested(true);
 	}, []);
-	usePairOfferLinks(acceptPairOffer);
+	useEffect(() => {
+		if (offer) {
+			acceptPairOffer(offer);
+			clearOffer();
+		}
+	}, [offer, acceptPairOffer, clearOffer]);
 
 	const clearLibraryFilters = useCallback(() => {
 		setLibraryQuery("");
@@ -100,16 +173,16 @@ function MobileAppContent() {
 
 	const handleSelectAgent = useCallback(
 		(agentId: string) => {
-			if (agentId === selectedAgentId) return;
+			if (busy || agentId === selectedAgentId) return;
 			selectAgent(agentId);
 			setAgentSessionId(null);
 		},
-		[selectedAgentId, selectAgent],
+		[busy, selectedAgentId, selectAgent],
 	);
 
 	const swipeHandlers = useHorizontalSwipe(
 		({ dx, dy, fromEdge, durationMs }) => {
-			if (sidebarOpen || selectedPaper) return;
+			if (sidebarOpen || (selectedPaper && tab === "library")) return;
 			if (durationMs > 500 || Math.abs(dy) > 60) return;
 			const horizontal = Math.abs(dx) > Math.abs(dy) * 1.25;
 			if (!horizontal) return;
@@ -150,7 +223,13 @@ function MobileAppContent() {
 			{...swipeHandlers}
 		>
 			<aside className="hidden w-20 shrink-0 flex-col items-center border-r bg-muted/25 py-6 md:flex">
-				<MobileBrand />
+				<button
+					type="button"
+					aria-label={t("settings.menu")}
+					onClick={() => setSidebarOpen(true)}
+				>
+					<MobileBrand />
+				</button>
 				<MobileNav
 					tab={tab}
 					onTab={setTab}
@@ -167,7 +246,7 @@ function MobileAppContent() {
 					brand={<MobileBrand />}
 					brandButtonLabel={t("settings.menu")}
 					onBrandClick={() => setSidebarOpen(true)}
-					showBrand={!selectedPaper}
+					showBrand={!inReader}
 					leading={
 						inReader ? (
 							<Button
@@ -201,10 +280,10 @@ function MobileAppContent() {
 						) : (
 							<MobileAgentToolbar
 								agents={agents}
-								loading={agentsLoading}
+								loading={agentsLoading || busy}
 								selectedAgentId={selectedAgentId}
 								onSelectAgent={handleSelectAgent}
-								onOpenHistory={() => setHistoryOpen(true)}
+								onOpenHistory={() => !busy && setHistoryOpen(true)}
 							/>
 						)
 					}
@@ -213,39 +292,150 @@ function MobileAppContent() {
 					className="h-(--mobile-header-height) shrink-0 md:hidden"
 					aria-hidden="true"
 				/>
+				{connected && status.canWrite === false && (
+					<p className="bg-muted px-2 py-1 text-center text-xs">
+						{t("mobileShell.readOnly")}
+					</p>
+				)}
+				{!connected && (
+					<button
+						type="button"
+						className="flex min-h-10 items-center justify-center gap-2 bg-muted px-3 text-xs"
+						onClick={() =>
+							void bridgeResume()
+								.then(setStatus)
+								.catch(() => undefined)
+						}
+					>
+						<RotateCw className="size-4" />
+						{t("mobileShell.reconnect")}
+					</button>
+				)}
 				<div className="min-h-0 flex-1 overflow-hidden">
-					{tab === "library" ? (
-						selectedPaper ? (
-							<EdgeSwipeBack onBack={closeReader}>
-								<MobileReaderPage
-									key={selectedPaper.path || selectedPaper.id}
-									paper={selectedPaper}
-									mode={readerMode}
-								/>
-							</EdgeSwipeBack>
-						) : (
-							<MobileLibraryPage
-								papers={papers}
-								loading={papersLoading}
-								selected={selectedPaper}
-								onSelect={setSelectedPaper}
-								query={libraryQuery}
-								filters={libraryFilters}
-								onFiltersChange={setLibraryFilters}
-								onClear={clearLibraryFilters}
-							/>
-						)
-					) : null}
-					{tab === "agent" ? (
-						<MobileAgentPage
-							key={selectedAgentId ?? "default"}
-							selectedAgentId={selectedAgentId}
-							sessionId={agentSessionId}
-							onSessionId={setAgentSessionId}
-							historyOpen={historyOpen}
-							onHistoryOpenChange={setHistoryOpen}
+					<div hidden={tab !== "library" || !!selectedPaper} className="h-full">
+						<MobileLibraryPage
+							canWrite={status.canWrite !== false}
+							key={scope}
+							scope={scope}
+							connected={connected}
+							libraryState={libraryState}
+							papers={papers}
+							loading={papersLoading}
+							selected={selectedPaper}
+							onSelect={setSelectedPaper}
+							query={libraryQuery}
+							filters={libraryFilters}
+							onFiltersChange={setLibraryFilters}
+							onClear={clearLibraryFilters}
 						/>
-					) : null}
+					</div>
+					{inReader && (
+						<EdgeSwipeBack onBack={closeReader}>
+							<MobileReaderPage
+								canWrite={status.canWrite !== false}
+								canAgent={status.canAgent !== false}
+								key={selectedPaper.path || selectedPaper.id}
+								paper={selectedPaper}
+								mode={readerMode}
+								scope={scope}
+								connected={connected}
+								onModeChange={setReaderMode}
+								onAsk={(prompt) => {
+									setDraftRequest({ prompt, id: Date.now() });
+									setTab("agent");
+								}}
+							/>
+						</EdgeSwipeBack>
+					)}
+					<div hidden={tab !== "agent"} className="h-full">
+						{status.canAgent === false ? (
+							<p className="p-6 text-muted-foreground text-sm">
+								{t("mobileShell.agentDenied")}
+							</p>
+						) : (
+							<MobileAgentPage
+								key={JSON.stringify([scope, selectedAgentId])}
+								selectedAgentId={selectedAgentId}
+								sessionId={agentSessionId}
+								onSessionId={setAgentSessionId}
+								historyOpen={historyOpen}
+								onHistoryOpenChange={setHistoryOpen}
+								connected={connected}
+								active={tab === "agent"}
+								scope={scope}
+								draftRequest={draftRequest}
+								onDraftConsumed={consume}
+								onPendingChange={setPending}
+								onBusyChange={setBusy}
+							/>
+						)}
+					</div>
+				</div>
+				{inReader && pending > 0 && (
+					<button
+						className="min-h-11 bg-muted text-sm"
+						type="button"
+						onClick={() => setTab("agent")}
+					>
+						{t("mobileShell.pending", { count: pending })}
+					</button>
+				)}
+				<div
+					className={
+						inReader
+							? "hidden"
+							: "flex items-center justify-around gap-1 border-t px-2 py-1 md:justify-end"
+					}
+				>
+					<nav
+						className="flex flex-1 md:hidden"
+						aria-label={t("tabs.navigation")}
+					>
+						{(["library", "agent"] as const).map((id) => {
+							const Icon = id === "library" ? Library : MessagesSquare;
+							return (
+								<button
+									key={id}
+									type="button"
+									aria-current={tab === id ? "page" : undefined}
+									onClick={() => setTab(id)}
+									className="flex min-h-12 flex-1 items-center justify-center gap-2 rounded-xl text-muted-foreground text-sm aria-[current=page]:bg-muted aria-[current=page]:font-semibold aria-[current=page]:text-foreground"
+								>
+									<Icon className="size-5" />
+									{id === "library" && selectedPaper
+										? t("reader.pdf")
+										: t(`tabs.${id}`)}
+									{id === "agent" && pending > 0 && (
+										<span className="rounded-full bg-primary px-2 text-primary-foreground">
+											{pending}
+										</span>
+									)}
+								</button>
+							);
+						})}
+					</nav>
+					{pending > 0 && (
+						<button
+							type="button"
+							className="mr-auto hidden px-2 text-sm md:block"
+							onClick={() => setTab("agent")}
+						>
+							{t("mobileShell.pending", { count: pending })}
+						</button>
+					)}
+					<MobileInbox
+						share={share}
+						onConsumed={clearShare}
+						scope={scope}
+						connected={connected && status.canWrite !== false}
+						refresh={() => libraryState.refresh()}
+						onFind={(q) => {
+							clearLibraryFilters();
+							setLibraryQuery(q);
+							setSelectedPaper(null);
+							setTab("library");
+						}}
+					/>
 				</div>
 			</main>
 			<MobileSidebar
