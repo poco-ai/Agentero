@@ -653,4 +653,44 @@ describe("Institution proxy settings (#1383)", () => {
 		});
 		expect(mocks.institutionProxyLoginClear).toHaveBeenCalledWith(null);
 	});
+
+	it("resets the CARSI SSO prefix when switching back to a gateway type (#1374)", async () => {
+		// A leftover publisher SSO prefix (e.g. the ACM ssostart entry) is not
+		// a gateway URL: the Host would keep inferring the carsi type from it,
+		// so leaving CARSI must drop it alongside the bucket-boundary cookie.
+		const acmSso = "https://dl.acm.org/action/ssostart";
+		await renderPane({
+			institutionProxyType: "carsi",
+			institutionProxyPrefix: acmSso,
+			institutionProxyCookie: '{"dl.acm.org":"JSESSIONID=x"}',
+		});
+
+		const selectType = (value: string) =>
+			container.querySelector<HTMLButtonElement>(
+				`button[data-mock-select-item="${value}"]`,
+			);
+
+		await act(async () => {
+			selectType("subdomain")?.click();
+		});
+		expect(mocks.patch).toHaveBeenLastCalledWith({
+			institutionProxyType: "subdomain",
+			institutionProxyPrefix: "",
+			institutionProxyCookie: "",
+		});
+
+		// Gateway-side toggles never touch the prefix, so the CARSI reset is
+		// scoped to actually leaving the mode.
+		await renderPane({
+			institutionProxyType: "auto",
+			institutionProxyPrefix: "https://webvpn.example.edu",
+			institutionProxyCookie: "********",
+		});
+		await act(async () => {
+			selectType("wengine")?.click();
+		});
+		expect(mocks.patch).toHaveBeenLastCalledWith({
+			institutionProxyType: "wengine",
+		});
+	});
 });

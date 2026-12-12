@@ -217,12 +217,15 @@ async fn settle_cleared_institution_cookies(
 
 fn proxy_gateway_url(prefix: &str) -> Result<Url, String> {
     let url = Url::parse(prefix.trim()).map_err(|e| e.to_string())?;
-    if url.scheme() != "https"
+    // HTTP gateways are common on campus intranets (#1374: plain-HTTP WebVPN
+    // origins were rejected outright); anything else (ftp, file, ...) is not
+    // a login destination.
+    if !matches!(url.scheme(), "http" | "https")
         || url.host_str().is_none()
         || !url.username().is_empty()
         || url.password().is_some()
     {
-        return Err("institution proxy must be an HTTPS gateway URL".into());
+        return Err("institution proxy must be an HTTP(S) gateway URL".into());
     }
     Ok(url)
 }

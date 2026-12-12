@@ -1656,18 +1656,22 @@ fn normalize_institution_proxy_prefix(prefix: &str) -> String {
 }
 
 fn normalize_institution_proxy_type(raw_type: &str, normalized_prefix: &str) -> &'static str {
+    // An explicit type always wins: a leftover CARSI SSO prefix must not pop
+    // the user's chosen gateway kind back to `carsi` (#1374) — a CARSI entry
+    // point is not a gateway URL and would break every rewrite. Prefix
+    // inference only disambiguates `auto` (and legacy unknown types).
     if raw_type.eq_ignore_ascii_case("wengine") {
         "wengine"
-    } else if raw_type.eq_ignore_ascii_case("carsi")
-        || agentero_core::features::paper::import::institution_proxy::is_carsi_sso_prefix(
-            normalized_prefix,
-        )
-    {
+    } else if raw_type.eq_ignore_ascii_case("carsi") {
         "carsi"
     } else if raw_type.eq_ignore_ascii_case("subdomain") {
         "subdomain"
     } else if raw_type.eq_ignore_ascii_case("ezproxy") {
         "ezproxy"
+    } else if agentero_core::features::paper::import::institution_proxy::is_carsi_sso_prefix(
+        normalized_prefix,
+    ) {
+        "carsi"
     } else {
         "auto"
     }
@@ -2527,6 +2531,31 @@ mod tests {
         assert!(after_clear_carsi
             .institution_proxy_cookies
             .contains_key("https://webvpn.zju.edu.cn"));
+    }
+
+    #[test]
+    fn explicit_gateway_type_survives_leftover_carsi_prefix() {
+        // #1374 symptom 3: switching CARSI -> WebVPN stored a gateway type
+        // next to the leftover publisher SSO prefix, and the prefix check
+        // popped the type back to `carsi`, silently disabling the gateway.
+        let acm_sso = "https://dl.acm.org/action/ssostart";
+        assert_eq!(
+            normalize_institution_proxy_type("subdomain", acm_sso),
+            "subdomain"
+        );
+        assert_eq!(
+            normalize_institution_proxy_type("ezproxy", acm_sso),
+            "ezproxy"
+        );
+        assert_eq!(normalize_institution_proxy_type("auto", acm_sso), "carsi");
+        assert_eq!(normalize_institution_proxy_type("carsi", acm_sso), "carsi");
+        // The inference still picks carsi up for `auto`, and keeps resolving
+        // plain gateway prefixes to auto.
+        assert_eq!(
+            normalize_institution_proxy_type("auto", "https://webvpn.example.edu"),
+            "auto"
+        );
+        assert_eq!(normalize_institution_proxy_type("", ""), "auto");
     }
 
     #[test]
