@@ -289,6 +289,7 @@ export function PapersLibrary({
 	const [graphSeed, setGraphSeed] = useState<string | null>(null);
 	const graphMode = mode === "graph";
 	const graphRequest = useLibraryStore((s) => s.graphRequest);
+	const [graphRevision, setGraphRevision] = useState(0);
 	const [expanded, setExpanded] = useState<GraphRequest>();
 
 	const showTable = mode === "table";
@@ -313,6 +314,7 @@ export function PapersLibrary({
 		setMode("graph");
 		setGraphSeed(graphRequest.seed);
 		setExpanded(graphRequest);
+		setGraphRevision((n) => n + 1);
 	}, [graphRequest, vaultPath, active]);
 
 	const commitSearch = useDebouncedCallback(
@@ -1650,7 +1652,7 @@ export function PapersLibrary({
 			</LibraryViewToolbar>
 			{graphMode ? (
 				<PaperGraph
-					key={vaultPath}
+					key={JSON.stringify([vaultPath, graphRevision])}
 					request={expanded}
 					vault={vaultPath}
 					visible={visible}

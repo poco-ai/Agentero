@@ -173,6 +173,7 @@ export function similarityCanvas(
 			source: e.source,
 			target: e.target,
 			weight: e.score,
+			score: e.score,
 		})),
 		degreeMap,
 		nodeMap: new Map(nodes.map((n) => [n.id, n])),

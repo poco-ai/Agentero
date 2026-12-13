@@ -31,6 +31,17 @@ export function isKnownUiTheme(name: unknown): name is string {
 	);
 }
 
+const themeObservers = new Set<() => void>();
+/** A new preset replaces the style sheet without changing the root class. */
+export function observeUiTheme(observer: () => void) {
+	themeObservers.add(observer);
+	return () => {
+		themeObservers.delete(observer);
+	};
+}
+function notifyThemeChange() {
+	for (const observer of themeObservers) observer();
+}
 const STYLE_ID = "agentero-ui-theme";
 
 let themeDataPromise: Promise<UiThemeDef[]> | null = null;
@@ -70,14 +81,20 @@ export async function applyUiTheme(name: string): Promise<void> {
 	const existing = document.getElementById(STYLE_ID) as HTMLStyleElement | null;
 
 	if (name === DEFAULT_UI_THEME || !isKnownUiTheme(name)) {
-		existing?.remove();
+		if (existing) {
+			existing.remove();
+			notifyThemeChange();
+		}
 		return;
 	}
 
 	const themes = await loadUiThemes();
 	const theme = themes.find((t) => t.name === name);
 	if (!theme) {
-		existing?.remove();
+		if (existing) {
+			existing.remove();
+			notifyThemeChange();
+		}
 		return;
 	}
 
@@ -92,4 +109,5 @@ export async function applyUiTheme(name: string): Promise<void> {
 	if (el.parentNode !== document.head || el.nextSibling !== null) {
 		document.head.appendChild(el);
 	}
+	notifyThemeChange();
 }

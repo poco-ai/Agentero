@@ -37,6 +37,7 @@ import {
 	stepLineageSpring,
 	syncSimNodes,
 } from "@/lib/graph";
+import { observeUiTheme } from "@/lib/ui/theme";
 import {
 	type GraphCanvasPalette,
 	resolveGraphCanvasPalette,
@@ -665,7 +666,10 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(
 				const baseLineWidth = edge.kind === "paper_note_link" ? 1.15 : 1.25;
 
 				ctx.save();
-				ctx.globalAlpha = edgeAlpha;
+				ctx.globalAlpha =
+					edge.kind === "similarity" && !traced
+						? Math.min(0.56, Math.max(0.18, edgeAlpha))
+						: edgeAlpha;
 				ctx.strokeStyle =
 					edge.kind === "similarity"
 						? traced
@@ -751,7 +755,9 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(
 
 				const nv = visualState.nodes.get(node.id);
 				const onPath = path?.includes(node.id) ?? false;
-				const displayAlpha = onPath ? 1 : (nv?.displayAlpha ?? 1);
+				const displayAlpha = onPath
+					? 1
+					: Math.max(path ? 0.55 : 0, nv?.displayAlpha ?? 1);
 				const hoverAmount = nv?.hoverAmount ?? 0;
 				const haloAmount = nv?.haloAmount ?? 0;
 				const labelAlpha = onPath ? 1 : (nv?.labelAlpha ?? 1);
@@ -1477,6 +1483,7 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(
 			const canvas = canvasRef.current;
 			if (!container || !canvas) return;
 
+			let measured = false;
 			const resize = () => {
 				const rect = container.getBoundingClientRect();
 				const width = Math.max(200, Math.round(rect.width));
@@ -1496,6 +1503,10 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(
 						height,
 					);
 				}
+				if (!measured && rect.width > 0 && rect.height > 0) {
+					measured = true;
+					if (hasInitialFitRef.current) fitView(true);
+				}
 				onViewportResize?.({ width, height });
 				paletteRef.current = resolveGraphCanvasPalette(container);
 				wake(12);
@@ -1505,7 +1516,7 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(
 			const observer = new ResizeObserver(resize);
 			observer.observe(container);
 			return () => observer.disconnect();
-		}, [onViewportResize, wake]);
+		}, [onViewportResize, wake, fitView]);
 
 		// Observe theme / dark class / high-contrast changes
 		useEffect(() => {
@@ -1513,6 +1524,7 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(
 				paletteRef.current = resolveGraphCanvasPalette(containerRef.current);
 				wake(4);
 			};
+			const unsubscribe = observeUiTheme(refreshTheme);
 			const observer = new MutationObserver(refreshTheme);
 			observer.observe(document.documentElement, {
 				attributes: true,
@@ -1522,6 +1534,7 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(
 			contrastMq.addEventListener("change", refreshTheme);
 			return () => {
 				observer.disconnect();
+				unsubscribe();
 				contrastMq.removeEventListener("change", refreshTheme);
 			};
 		}, [wake]);

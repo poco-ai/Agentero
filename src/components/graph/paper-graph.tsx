@@ -1,5 +1,5 @@
 import { Expand } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { SimilarityGraphView } from "@/components/library/graph/library-graph";
 import { Button } from "@/components/ui/button";
@@ -38,6 +38,7 @@ export function PaperGraph({
 	const [mode, setMode] = useState<GraphRequest["relation"]>(
 		request?.relation ?? (sidebar ? "knowledge" : "similarity"),
 	);
+	const knowledgeFocus = useRef(seed);
 	const [origin, setOrigin] = useState(seed);
 	const [selection, setSelection] = useState<string | null>(
 		request?.selection ?? null,
@@ -71,7 +72,12 @@ export function PaperGraph({
 		if (!vault) return;
 		libraryStore.setState({
 			query: "",
-			graphRequest: { vault, relation, seed: origin, selection },
+			graphRequest: {
+				vault,
+				relation,
+				seed: relation === "knowledge" ? knowledgeFocus.current : origin,
+				selection,
+			},
 		});
 		selectLibrary();
 		setRightSidebarOpenState(false);
@@ -111,6 +117,10 @@ export function PaperGraph({
 			{relation === "knowledge" ? (
 				<div className="min-h-0 flex-1">
 					<KnowledgeGraph
+						compact={sidebar}
+						onFocusChange={(id) => {
+							knowledgeFocus.current = id;
+						}}
 						visible={visible}
 						activeNodeId={origin}
 						selection={selection}

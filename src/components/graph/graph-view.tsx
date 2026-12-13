@@ -54,6 +54,8 @@ import { GraphSegmentedControl } from "./graph-segmented-control";
 import { GraphZoom } from "./graph-zoom";
 
 export interface GraphViewProps {
+	compact?: boolean;
+	onFocusChange?: (id: string | null) => void;
 	/** Snapshot returned by `vault_graph_snapshot` (null while loading or no vault). */
 	snapshot: VaultGraphSnapshot | null;
 	/** True while fetching the snapshot. */
@@ -92,6 +94,8 @@ const DOT_GRID_STYLE: React.CSSProperties = {
 };
 
 export function GraphView({
+	compact = false,
+	onFocusChange,
 	snapshot,
 	loading = false,
 	hasVault = true,
@@ -138,6 +142,10 @@ export function GraphView({
 		? (activeNodeId ?? pinnedFocusId)
 		: (pinnedFocusId ?? activeNodeId);
 
+	useEffect(
+		() => onFocusChange?.(effectiveFocusInput),
+		[effectiveFocusInput, onFocusChange],
+	);
 	const allNodeMap = useMemo(() => {
 		const map = new Map<string, GraphNode>();
 		if (!snapshot) return map;
@@ -427,7 +435,7 @@ export function GraphView({
 	return (
 		<div
 			className={cn(
-				"relative flex h-full min-h-0 w-full select-none flex-col overflow-hidden bg-sidebar",
+				"paper-graph relative flex h-full min-h-0 w-full select-none flex-col overflow-hidden bg-sidebar",
 				className,
 			)}
 			style={DOT_GRID_STYLE}
@@ -500,31 +508,33 @@ export function GraphView({
 						]}
 					/>
 
-					<GraphSegmentedControl<GraphLayoutMode>
-						value={layout}
-						onChange={handleLayoutChange}
-						itemClassName="px-2"
-						options={[
-							{
-								value: "force",
-								title: t("sidebarGraph.layoutForce"),
-								ariaLabel: t("sidebarGraph.layoutForce"),
-								icon: <Network className="size-3.5" aria-hidden />,
-								label: !isNarrowRail ? (
-									<span>{t("sidebarGraph.layoutForce")}</span>
-								) : null,
-							},
-							{
-								value: "lineage",
-								title: t("sidebarGraph.layoutLineage"),
-								ariaLabel: t("sidebarGraph.layoutLineage"),
-								icon: <GitBranch className="size-3.5" aria-hidden />,
-								label: !isNarrowRail ? (
-									<span>{t("sidebarGraph.layoutLineage")}</span>
-								) : null,
-							},
-						]}
-					/>
+					{!compact && (
+						<GraphSegmentedControl<GraphLayoutMode>
+							value={layout}
+							onChange={handleLayoutChange}
+							itemClassName="px-2"
+							options={[
+								{
+									value: "force",
+									title: t("sidebarGraph.layoutForce"),
+									ariaLabel: t("sidebarGraph.layoutForce"),
+									icon: <Network className="size-3.5" aria-hidden />,
+									label: !isNarrowRail ? (
+										<span>{t("sidebarGraph.layoutForce")}</span>
+									) : null,
+								},
+								{
+									value: "lineage",
+									title: t("sidebarGraph.layoutLineage"),
+									ariaLabel: t("sidebarGraph.layoutLineage"),
+									icon: <GitBranch className="size-3.5" aria-hidden />,
+									label: !isNarrowRail ? (
+										<span>{t("sidebarGraph.layoutLineage")}</span>
+									) : null,
+								},
+							]}
+						/>
+					)}
 				</div>
 
 				{/* Right: Follow Active Pin + Filter Popover Trigger */}

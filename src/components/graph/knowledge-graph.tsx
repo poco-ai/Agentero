@@ -46,6 +46,8 @@ function ghostImportIdentifier(node: GraphGhostNode): string {
 
 export function KnowledgeGraph({
 	visible: panelVisible,
+	compact,
+	onFocusChange,
 	activeNodeId,
 	selection,
 	onSelection,
@@ -53,6 +55,8 @@ export function KnowledgeGraph({
 	parentDir,
 }: {
 	visible: boolean;
+	compact?: boolean;
+	onFocusChange?: (id: string | null) => void;
 	activeNodeId: string | null;
 	selection?: string | null;
 	onSelection: (id: string | null) => void;
@@ -323,6 +327,8 @@ export function KnowledgeGraph({
 
 	return (
 		<GraphView
+			compact={compact}
+			onFocusChange={onFocusChange}
 			snapshot={scoped}
 			initialSelection={selection}
 			onSelection={onSelection}
