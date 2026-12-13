@@ -3,8 +3,8 @@
 use crate::core::error::AppError;
 use crate::features::agent::acp::client::{
     acp_err, acp_terminals, agent_spawn_cwd, cancelled_payload, client_initialize_request,
-    timed_acp_initialize, timed_acp_load_session, timed_acp_new_session, timed_acp_resume_session,
-    to_acp_agent, wait_for_cancellation,
+    close_acp_session_best_effort, timed_acp_initialize, timed_acp_load_session,
+    timed_acp_new_session, timed_acp_resume_session, to_acp_agent, wait_for_cancellation,
 };
 use crate::features::agent::acp::interaction::PermissionPolicy;
 use crate::features::agent::acp::probe::sync_steering_capability;
@@ -1576,6 +1576,17 @@ async fn run_on_pooled(
                             &warm_id,
                             slot.supports_delete,
                             pool,
+                        )
+                        .await;
+                    } else {
+                        // Release the previous session before adopting the new
+                        // id so this warm process stops holding its exclusive
+                        // writer lock (e.g. Codex's `thread_active_writer`).
+                        close_acp_session_best_effort(
+                            &slot.connection,
+                            &params.desc.id,
+                            &warm_id,
+                            slot.supports_close,
                         )
                         .await;
                     }

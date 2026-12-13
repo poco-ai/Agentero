@@ -1171,6 +1171,7 @@ async fn dispatch_agent_rpc(
             let result = agent_service::load_session(
                 app.state::<AgentRegistry>().inner(),
                 remote_hosts.inner().as_ref(),
+                app.state::<Arc<AgentWarmPool>>().inner(),
                 app.state::<Arc<crate::features::agent::AgentQueryPool>>()
                     .inner(),
                 optional_string(&params, "agentId"),
