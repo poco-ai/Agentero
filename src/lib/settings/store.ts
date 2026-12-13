@@ -872,8 +872,8 @@ function normalizeTranslateSettings(
 	base.providerConfigs = normalizeTranslateProviderConfigs(
 		(raw as { providerConfigs?: unknown }).providerConfigs,
 	);
-	if (raw.keepOriginalInPdfTranslation === true) migrateBilingualViews();
-	base.keepOriginalInPdfTranslation = false;
+	base.keepOriginalInPdfTranslation =
+		raw.keepOriginalInPdfTranslation === true && !migrateBilingualViews();
 	if (
 		typeof raw.pdfTranslationBackground === "string" &&
 		/^#[0-9a-f]{6}$/i.test(raw.pdfTranslationBackground)

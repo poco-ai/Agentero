@@ -16,10 +16,9 @@ export function readMap(): Record<string, StoredMode> {
 // Upgrade only papers previously opened in the old combined translation view.
 export function migrateBilingualViews() {
 	const marker = `${KEY}-bilingual-v1`;
-	if (readJsonStorage(marker, false)) return;
+	if (readJsonStorage(marker, false)) return true;
 	const modes = readMap();
 	for (const key of Object.keys(modes))
 		if (modes[key] === "translated") modes[key] = "bilingual";
-	writeJsonStorage(KEY, modes);
-	writeJsonStorage(marker, true);
+	return writeJsonStorage(KEY, modes) && writeJsonStorage(marker, true);
 }
