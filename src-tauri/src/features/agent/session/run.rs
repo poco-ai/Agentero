@@ -1726,6 +1726,16 @@ pub async fn run_once(mut params: RunOnceParams) -> Result<AgentResultPayload, A
         }
     }
 
+    // Cold path: if this turn will resume an existing session on a freshly
+    // spawned process (e.g. `skip_warm_pool` for a CLI-scoped context turn, or
+    // a warm pool miss), close and retire any idle warm slot still holding the
+    // same session so exclusive writer locks (such as Codex's
+    // `thread_active_writer`) do not block the cold `session/resume`.
+    if let (Some(pool), Some(rid)) = (params.warm_pool.as_ref(), prep.resume_session_id.as_deref())
+    {
+        pool.release_idle_session(&params.desc.id, rid).await;
+    }
+
     if let Some(turn) = &prep.turn {
         params.desc.env.insert(
             agentero_core::features::context::TURN_ENV.into(),

@@ -261,10 +261,10 @@ impl AgentWarmPool {
     /// that advertises `sessionCapabilities.close`.
     ///
     /// Called before `AgentQueryPool` replays `session_id` via `session/load`
-    /// so reloading a recently active session from history does not collide
-    /// with the warm process's exclusive writer lock (e.g. Codex's
-    /// `thread_active_writer`). Idle slots bound to other sessions or agents
-    /// without `session/close` stay pooled untouched.
+    /// or before a cold-path run resumes `session_id` on a separate process,
+    /// so the new process does not collide with the warm process's exclusive
+    /// writer lock (e.g. Codex's `thread_active_writer`). Idle slots bound to
+    /// other sessions or agents without `session/close` stay pooled untouched.
     pub(crate) async fn release_idle_session(&self, agent_id: &str, session_id: &str) {
         let session_id = session_id.trim();
         if session_id.is_empty() {
