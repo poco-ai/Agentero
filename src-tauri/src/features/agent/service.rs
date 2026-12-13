@@ -430,6 +430,7 @@ pub async fn list_sessions(
 pub async fn load_session(
     registry: &AgentRegistry,
     remote_hosts: &dyn RemoteAgentHosts,
+    pool: &AgentWarmPool,
     queries: &Arc<AgentQueryPool>,
     agent_id: Option<String>,
     session_id: String,
@@ -444,6 +445,7 @@ pub async fn load_session(
             lines: Vec::new(),
         });
     }
+    pool.release_idle_session(&desc.id, &session_id).await;
     let remote_target = remote_hosts.resolve_target(vault_path.as_deref()).await?;
     let cwd = agent_spawn_cwd(remote_target.as_deref(), vault_path.as_deref())?;
     let mut result =

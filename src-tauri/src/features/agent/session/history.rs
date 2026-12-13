@@ -1,7 +1,9 @@
 //! ACP session list / load and history ReplayBuilder.
 
 use crate::core::error::AppError;
-use crate::features::agent::acp::client::{timed_acp_load_session, timed_acp_request};
+use crate::features::agent::acp::client::{
+    close_acp_session_best_effort, timed_acp_load_session, timed_acp_request,
+};
 use crate::features::agent::acp::updates::{
     detect_subagent_meta, native_plan_entries, text_from_content_block, tool_kind_str,
     tool_status_str, ToolUpdateState,
@@ -183,7 +185,16 @@ pub async fn fork_acp_session(
     )
     .await
     .map_err(|e| AppError::domain("acp", format!("acp: fork session: {e}")))?;
-    Ok(Some(resp.session_id.to_string()))
+    let forked_id = resp.session_id;
+    let forked_id_str = forked_id.to_string();
+    // Release the newly forked session on the read-only query connection so
+    // the turn connection that subsequently resumes it does not collide with
+    // exclusive session locks (e.g. Codex's `thread_active_writer`).
+    if !conn.is_stopped() && !conn.has_active_load_for(&forked_id_str) {
+        close_acp_session_best_effort(&conn.connection, &desc.id, &forked_id, conn.caps.close)
+            .await;
+    }
+    Ok(Some(forked_id_str))
 }
 
 /// Delete one session via ACP `session/delete`.
@@ -554,8 +565,21 @@ pub async fn load_acp_session(
             .block_task(),
     )
     .await;
-    conn.unregister_load(&session_id, &replay);
+    let session_idle = conn.unregister_load(&session_id, &replay);
     result.map_err(|e| AppError::domain("acp", format!("acp: load session: {e}")))?;
+    // The query connection only replays transcripts and never sends prompts.
+    // Close the loaded session when no concurrent load shares it so exclusive
+    // session locks (e.g. Codex's `thread_active_writer`) are released before
+    // a turn connection resumes the same session.
+    if session_idle && !conn.is_stopped() {
+        close_acp_session_best_effort(
+            &conn.connection,
+            &desc.id,
+            &SessionId::new(session_id.as_str()),
+            conn.caps.close,
+        )
+        .await;
+    }
 
     // ACP replies only after replaying the history. The SDK dispatches
     // notifications in order and completes each handler before the next

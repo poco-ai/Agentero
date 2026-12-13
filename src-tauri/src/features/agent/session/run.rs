@@ -3,8 +3,8 @@
 use crate::core::error::AppError;
 use crate::features::agent::acp::client::{
     acp_err, acp_terminals, agent_spawn_cwd, cancelled_payload, client_initialize_request,
-    timed_acp_initialize, timed_acp_load_session, timed_acp_new_session, timed_acp_resume_session,
-    to_acp_agent, wait_for_cancellation,
+    close_acp_session_best_effort, timed_acp_initialize, timed_acp_load_session,
+    timed_acp_new_session, timed_acp_resume_session, to_acp_agent, wait_for_cancellation,
 };
 use crate::features::agent::acp::interaction::PermissionPolicy;
 use crate::features::agent::acp::probe::sync_steering_capability;
@@ -1578,6 +1578,17 @@ async fn run_on_pooled(
                             pool,
                         )
                         .await;
+                    } else {
+                        // Release the previous session before adopting the new
+                        // id so this warm process stops holding its exclusive
+                        // writer lock (e.g. Codex's `thread_active_writer`).
+                        close_acp_session_best_effort(
+                            &slot.connection,
+                            &params.desc.id,
+                            &warm_id,
+                            slot.supports_close,
+                        )
+                        .await;
                     }
                     slot.mark_used();
                     slot.acp_session_id = session.acp_session_id.clone();
@@ -1713,6 +1724,16 @@ pub async fn run_once(mut params: RunOnceParams) -> Result<AgentResultPayload, A
                 }
             }
         }
+    }
+
+    // Cold path: if this turn will resume an existing session on a freshly
+    // spawned process (e.g. `skip_warm_pool` for a CLI-scoped context turn, or
+    // a warm pool miss), close and retire any idle warm slot still holding the
+    // same session so exclusive writer locks (such as Codex's
+    // `thread_active_writer`) do not block the cold `session/resume`.
+    if let (Some(pool), Some(rid)) = (params.warm_pool.as_ref(), prep.resume_session_id.as_deref())
+    {
+        pool.release_idle_session(&params.desc.id, rid).await;
     }
 
     if let Some(turn) = &prep.turn {

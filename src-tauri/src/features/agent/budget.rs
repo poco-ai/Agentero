@@ -44,6 +44,11 @@ pub(crate) const ACP_RESUME_SESSION_TIMEOUT: Duration = Duration::from_secs(30);
 /// Keep this separate from interactive RPCs and cancellable by the caller.
 pub(crate) const ACP_LOAD_SESSION_TIMEOUT: Duration = Duration::from_secs(60);
 
+/// Best-effort budget for `session/close` when releasing an idle session
+/// after history replay, fork, or a warm-slot switch. Short enough never to
+/// stall navigation, long enough for a healthy adapter to unsubscribe cleanly.
+pub(crate) const ACP_CLOSE_SESSION_TIMEOUT: Duration = Duration::from_secs(2);
+
 /// Upper bound for the setup half of warm-up (initialize + session/new can be
 /// slow on cold disks / first login). Timeout cancels the connection task.
 pub(crate) const WARM_SETUP_TIMEOUT: Duration = Duration::from_secs(60);
