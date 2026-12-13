@@ -17,6 +17,7 @@
 			"!docs",
 			"!target",
 			"!agentero",
+			"!vendor",
 			"!src/lib/writing/templates/vendor",
 			"!src/lib/core/bindings.ts",
 			"!src/lib/settings/host-defaults.ts",
