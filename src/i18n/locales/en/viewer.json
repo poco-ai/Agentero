@@ -39,6 +39,7 @@
 			"dual": "Compare",
 			"originalHint": "Original (hide translation and stop the task)",
 			"translatedHint": "Translation (replaces the original text on the page)",
+			"bilingual": "Bilingual",
 			"dualHint": "Compare (source and translation in separate panes)",
 			"paneUnavailable": "This paper has no local file, so the comparison view cannot open."
 		},

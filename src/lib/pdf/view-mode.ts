@@ -2,14 +2,14 @@
  * Per-paper PDF reading view, kept in localStorage so reopening a paper returns
  * to the mode the reader last used. The dual-pane mode is not stored: it is
  * derived from whether the paper's translation pane is open in the workspace,
- * so closing that tab always falls back to the last single-pane view.
+ * so closing that tab always falls back to the original.
  */
 
 import { readJsonStorage, writeJsonStorage } from "@/lib/core/storage";
 import { normalizePathKey } from "@/lib/vault/path";
 
-/** `dual` is derived from the translation tab; only the other two persist. */
-export type PdfViewMode = "original" | "translated" | "dual";
+/** `dual` is derived from the translation tab; only single-pane modes persist. */
+export type PdfViewMode = "original" | "translated" | "bilingual" | "dual";
 
 type StoredMode = Exclude<PdfViewMode, "dual">;
 
@@ -28,9 +28,19 @@ function readMap(): Record<string, StoredMode> {
  */
 export function readPdfViewMode(paperKey: string | null): StoredMode {
 	if (!paperKey) return "original";
-	return readMap()[normalizePathKey(paperKey)] === "translated"
-		? "translated"
-		: "original";
+	const mode = readMap()[normalizePathKey(paperKey)];
+	return mode === "translated" || mode === "bilingual" ? mode : "original";
+}
+
+// Upgrade only papers previously opened in the old combined translation view.
+export function migrateBilingualViews() {
+	const marker = `${KEY}-bilingual-v1`;
+	if (readJsonStorage(marker, false)) return;
+	const modes = readMap();
+	for (const key of Object.keys(modes))
+		if (modes[key] === "translated") modes[key] = "bilingual";
+	writeJsonStorage(KEY, modes);
+	writeJsonStorage(marker, true);
 }
 
 export function writePdfViewMode(

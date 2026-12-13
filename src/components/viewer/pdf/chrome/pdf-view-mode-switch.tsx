@@ -1,15 +1,21 @@
 import { memo } from "react";
 import { useTranslation } from "react-i18next";
-import { useSettings } from "@/hooks/use-app-stores";
+
 import { cn } from "@/lib/core/utils";
 import type { PdfViewMode } from "@/lib/pdf/view-mode";
 
-const MODES: readonly PdfViewMode[] = ["original", "translated", "dual"];
+const MODES: readonly PdfViewMode[] = [
+	"original",
+	"translated",
+	"dual",
+	"bilingual",
+];
 
 const HINT_KEYS = {
 	original: "pdf.viewMode.originalHint",
 	translated: "pdf.viewMode.translatedHint",
 	dual: "pdf.viewMode.dualHint",
+	bilingual: "pdf.reader.title",
 } as const;
 
 type PdfViewModeSwitchProps = {
@@ -21,7 +27,7 @@ type PdfViewModeSwitchProps = {
 };
 
 /**
- * Three-up reading-view control in the PDF toolbar. 原文 / 译文 / 对照 map to
+ * Reading views in the PDF toolbar. 原文 / 译文 / 对照 / 双语 map to
  * one merged label group so the current view is always visible; it replaces
  * the old translate button in the right-hand chip.
  */
@@ -32,7 +38,6 @@ export const PdfViewModeSwitch = memo(function PdfViewModeSwitch({
 	dualDisabled = false,
 }: PdfViewModeSwitchProps) {
 	const { t } = useTranslation("viewer");
-	const reader = useSettings((s) => s.translate.keepOriginalInPdfTranslation);
 
 	const handleKeyDown = (event: React.KeyboardEvent<HTMLFieldSetElement>) => {
 		if (disabled) return;
@@ -75,11 +80,7 @@ export const PdfViewModeSwitch = memo(function PdfViewModeSwitch({
 						key={value}
 						type="button"
 						aria-pressed={selected}
-						title={t(
-							reader && value === "translated"
-								? "pdf.reader.title"
-								: HINT_KEYS[value],
-						)}
+						title={t(HINT_KEYS[value])}
 						data-view-mode={value}
 						disabled={disabled || (value === "dual" && dualDisabled)}
 						onClick={() => onSelect(value)}

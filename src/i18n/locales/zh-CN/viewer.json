@@ -39,6 +39,7 @@
 			"dual": "对照",
 			"originalHint": "原文（收起译文并停止翻译）",
 			"translatedHint": "译文（在页面上直接替换原文显示）",
+			"bilingual": "双语",
 			"dualHint": "对照（原文与译文分栏显示）",
 			"paneUnavailable": "这篇论文没有本地文件，无法打开对照视图。"
 		},

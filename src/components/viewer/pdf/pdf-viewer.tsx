@@ -774,12 +774,12 @@ function PdfViewerInner({
 	const autoTranslateSelection = useSettings(
 		(s) => s.translate.autoTranslateSelection,
 	);
-	// Reading view: 原文 / 译文 / 对照. Only the two single-pane choices persist;
+	// Reading view: 原文 / 译文 / 对照 / 双语. Only the single-pane choices persist;
 	// 对照 is derived from the translation tab being open. While it is open the
 	// single-pane underlay is pinned to 原文, so closing the tab falls back to
 	// 原文 — never to a stale 译文.
 	const [singleViewMode, setSingleViewMode] = useState<
-		"original" | "translated"
+		Exclude<PdfViewMode, "dual">
 	>(() => readPdfViewMode(paperKey));
 	const translationEnsureAtRef = useRef(0);
 	const restoredEnsureDoneRef = useRef(false);
@@ -792,16 +792,12 @@ function PdfViewerInner({
 		paperAbsPath ?? paperKey,
 	);
 	const viewMode: PdfViewMode = translationPaneOpen ? "dual" : singleViewMode;
-	const keepOriginal = useSettings(
-		(s) => s.translate.keepOriginalInPdfTranslation,
-	);
-	const readerAvailable =
-		keepOriginal &&
+	const readerEnabled =
+		viewMode === "bilingual" &&
 		!translationPane &&
 		!translationOnly &&
 		!plainViewer &&
 		!isRemotePaper;
-	const readerEnabled = readerAvailable && viewMode === "translated";
 	const readerDocument = readerEnabled ? docCap?.getDocument(docId) : undefined;
 	const showTranslatedPages =
 		translationPane || (!readerEnabled && viewMode === "translated");
@@ -1590,7 +1586,7 @@ function PdfViewerInner({
 		retryPageLayoutTranslate,
 	} = usePdfLayoutCluster({
 		docId,
-		deferPdf: readerAvailable && viewMode !== "dual",
+		deferPdf: readerEnabled,
 		translationPane,
 		totalPages,
 		isActive,
@@ -1807,14 +1803,14 @@ function PdfViewerInner({
 				cancelLayoutTranslate();
 				return;
 			}
-			// 译文: close the comparison pane but let the translation keep running
+			// 译文 / 双语: close the comparison pane but let the translation keep running
 			// (cached pages show immediately; a running job keeps streaming).
 			if (translationPaneOpen) {
 				paneCloseKeepsJobRef.current = true;
 				documentSurface?.closeTranslation(baseDocId);
 			}
-			setSingleViewMode("translated");
-			writePdfViewMode(paperKey, "translated");
+			setSingleViewMode(next);
+			writePdfViewMode(paperKey, next);
 			showLayoutTranslate();
 			ensureTranslationForReading({ completePending: true });
 		},
@@ -1872,7 +1868,7 @@ function PdfViewerInner({
 		// Only an active document surface auto-attaches: inline wiki embeds and
 		// inactive keep-alive tabs must not start full-document jobs by themselves.
 		if (!documentSurface || !isActive) return;
-		if (viewMode !== "translated") return;
+		if (viewMode !== "translated" && viewMode !== "bilingual") return;
 		restoredEnsureDoneRef.current = true;
 		ensureTranslationForReading();
 	}, [
@@ -2652,7 +2648,7 @@ function PdfViewerInner({
 	// no overlay at all, so its tags defer to the translation pane.
 	const handleTogglePageTranslate = useCallback(
 		(pageIndex: number) => {
-			if (viewMode === "dual") return;
+			if (viewMode === "dual" || viewMode === "bilingual") return;
 			if (viewMode === "original") {
 				setSingleViewMode("translated");
 				writePdfViewMode(paperKey, "translated");

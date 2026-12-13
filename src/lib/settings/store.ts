@@ -24,6 +24,7 @@ import {
 	isParserBackend,
 	type LayoutSettings,
 } from "@/lib/pdf/layout/settings";
+import { migrateBilingualViews } from "@/lib/pdf/view-mode";
 import {
 	clampEditorLineHeight,
 	clampMarkdownMaxWidth,
@@ -871,7 +872,8 @@ function normalizeTranslateSettings(
 	base.providerConfigs = normalizeTranslateProviderConfigs(
 		(raw as { providerConfigs?: unknown }).providerConfigs,
 	);
-	base.keepOriginalInPdfTranslation = raw.keepOriginalInPdfTranslation === true;
+	if (raw.keepOriginalInPdfTranslation === true) migrateBilingualViews();
+	base.keepOriginalInPdfTranslation = false;
 	if (
 		typeof raw.pdfTranslationBackground === "string" &&
 		/^#[0-9a-f]{6}$/i.test(raw.pdfTranslationBackground)
