@@ -1094,13 +1094,19 @@ mod tests {
         // terminal while a session marker exists.
         let out = classify_carsi_probe(
             true,
-            Some(Err("authentication required: institutional session missing or expired".into())),
+            Some(Err(
+                "authentication required: institutional session missing or expired".into(),
+            )),
             None, // reqwest bot-walled: no HTTP signal at all
         );
         assert_eq!(out, CarsiProbeOutcome::Session);
         // HTTP fallback says HTML (not login): still a valid session.
         assert_eq!(
-            classify_carsi_probe(true, Some(Err("authentication required: ...".into())), signal(None, false)),
+            classify_carsi_probe(
+                true,
+                Some(Err("authentication required: ...".into())),
+                signal(None, false)
+            ),
             CarsiProbeOutcome::Session
         );
     }
@@ -1109,29 +1115,39 @@ mod tests {
     fn carsi_probe_http_login_redirect_with_session_means_expired() {
         // Restart + saved session that the publisher now rejects: the
         // corroborating redirect is the honest "re-login" signal.
-        let out = classify_carsi_probe(true, Some(Err("authentication required: ...".into())), signal(None, true));
+        let out = classify_carsi_probe(
+            true,
+            Some(Err("authentication required: ...".into())),
+            signal(None, true),
+        );
         assert_eq!(
             out,
-            CarsiProbeOutcome::Err(
-                "authentication required: publisher redirected to login".into()
-            )
+            CarsiProbeOutcome::Err("authentication required: publisher redirected to login".into())
         );
         // ...and without any WebView signal the redirect still decides.
         assert_eq!(
             classify_carsi_probe(true, None, signal(None, true)),
-            CarsiProbeOutcome::Err(
-                "authentication required: publisher redirected to login".into()
-            )
+            CarsiProbeOutcome::Err("authentication required: publisher redirected to login".into())
         );
     }
 
     #[test]
     fn carsi_probe_pdf_from_webview_or_http_verifies() {
-        assert_eq!(classify_carsi_probe(true, Some(Ok(1024)), None), CarsiProbeOutcome::Pdf(1024));
-        assert_eq!(classify_carsi_probe(false, Some(Ok(8)), None), CarsiProbeOutcome::Pdf(8));
+        assert_eq!(
+            classify_carsi_probe(true, Some(Ok(1024)), None),
+            CarsiProbeOutcome::Pdf(1024)
+        );
+        assert_eq!(
+            classify_carsi_probe(false, Some(Ok(8)), None),
+            CarsiProbeOutcome::Pdf(8)
+        );
         // WebView failed, HTTP with the saved cookie served the PDF.
         assert_eq!(
-            classify_carsi_probe(true, Some(Err("timed out".into())), signal(Some(2048), false)),
+            classify_carsi_probe(
+                true,
+                Some(Err("timed out".into())),
+                signal(Some(2048), false)
+            ),
             CarsiProbeOutcome::Pdf(2048)
         );
     }
@@ -1140,7 +1156,11 @@ mod tests {
     fn carsi_probe_without_session_reports_not_logged_in_or_honest_failure() {
         // Fresh profile after restart without a saved cookie: the WebView
         // landing on SSO means "not logged in".
-        let out = classify_carsi_probe(false, Some(Err("authentication required: ...".into())), None);
+        let out = classify_carsi_probe(
+            false,
+            Some(Err("authentication required: ...".into())),
+            None,
+        );
         assert_eq!(
             out,
             CarsiProbeOutcome::Err(
@@ -1148,7 +1168,11 @@ mod tests {
             )
         );
         // A Cloudflare timeout is a probe failure, not a sign-in prompt.
-        let out = classify_carsi_probe(false, Some(Err("timed out waiting for publisher PDF".into())), None);
+        let out = classify_carsi_probe(
+            false,
+            Some(Err("timed out waiting for publisher PDF".into())),
+            None,
+        );
         assert_eq!(
             out,
             CarsiProbeOutcome::Err(
