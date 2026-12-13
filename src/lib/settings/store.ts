@@ -24,7 +24,7 @@ import {
 	isParserBackend,
 	type LayoutSettings,
 } from "@/lib/pdf/layout/settings";
-import { migrateBilingualViews } from "@/lib/pdf/view-mode";
+import { migrateBilingualViews } from "@/lib/pdf/view-mode-storage";
 import {
 	clampEditorLineHeight,
 	clampMarkdownMaxWidth,
