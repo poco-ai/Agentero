@@ -223,6 +223,17 @@ jobs:
           # fail the whole job over one CDN blip. Retry only that class of
           # failure; a real test failure exits on the first attempt.
           log="$(mktemp)"
+          # Surface the first compiler or test diagnostics as check-run
+          # annotations: downloading the raw job log needs push access, but
+          # annotations are public, so a red check names the lint, the file or
+          # the failing test right in the UI instead of a bare exit code.
+          annotate_failures() {
+            grep -E '^(error(\[[^]]+\])?:|Diff in |test .* \.\.\. FAILED$|failures:)' "$1" |
+              head -10 |
+              while IFS= read -r line; do
+                echo "::error::${line}"
+              done
+          }
           for attempt in 1 2 3; do
             if run_checks 2>&1 | tee "$log"; then
               exit 0
@@ -232,11 +243,13 @@ jobs:
               exit 1
             fi
             if ! grep -Eq 'Failed to download|Failed to read archive|HTTP 5[0-9][0-9]|tls handshake|error sending request' "$log"; then
+              annotate_failures "$log"
               exit "$status"
             fi
             echo "::warning::Rust checks hit a dependency download failure; retrying ($attempt/3)"
             sleep 15
           done
+          annotate_failures "$log"
           exit 1
 
   # Same test tasks as `rust` above. macos-15 never compiles `#[cfg(windows)]`.
@@ -317,6 +330,17 @@ jobs:
           # fail the whole job over one CDN blip. Retry only that class of
           # failure; a real test failure exits on the first attempt.
           log="$(mktemp)"
+          # Surface the first compiler or test diagnostics as check-run
+          # annotations: downloading the raw job log needs push access, but
+          # annotations are public, so a red check names the lint, the file or
+          # the failing test right in the UI instead of a bare exit code.
+          annotate_failures() {
+            grep -E '^(error(\[[^]]+\])?:|Diff in |test .* \.\.\. FAILED$|failures:)' "$1" |
+              head -10 |
+              while IFS= read -r line; do
+                echo "::error::${line}"
+              done
+          }
           for attempt in 1 2 3; do
             if run_checks 2>&1 | tee "$log"; then
               exit 0
@@ -326,9 +350,11 @@ jobs:
               exit 1
             fi
             if ! grep -Eq 'Failed to download|Failed to read archive|HTTP 5[0-9][0-9]|tls handshake|error sending request' "$log"; then
+              annotate_failures "$log"
               exit "$status"
             fi
             echo "::warning::Rust checks hit a dependency download failure; retrying ($attempt/3)"
             sleep 15
           done
+          annotate_failures "$log"
           exit 1
