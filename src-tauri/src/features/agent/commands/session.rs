@@ -139,6 +139,7 @@ pub async fn agent_delete_session(
 pub async fn agent_load_session(
     registry: State<'_, AgentRegistry>,
     remote_registry: State<'_, Arc<dyn RemoteAgentHosts>>,
+    pool: State<'_, Arc<AgentWarmPool>>,
     queries: State<'_, Arc<AgentQueryPool>>,
     agent_id: Option<String>,
     session_id: String,
@@ -147,6 +148,7 @@ pub async fn agent_load_session(
     match service::load_session(
         registry.inner(),
         remote_registry.inner().as_ref(),
+        pool.inner(),
         queries.inner(),
         agent_id,
         session_id,

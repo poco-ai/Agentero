@@ -204,6 +204,50 @@ pub fn cookie_for_url(cookie_raw: &str, target_url: &str) -> String {
         .join("; ")
 }
 
+/// `(domain, name, value)` triples from the saved CARSI cookie map that apply
+/// to `target_url` — the entries [`cookie_for_url`] would merge, kept with
+/// their original domains so a WebView cookie store can be re-seeded from
+/// them after a restart (#1374: SAML session cookies live in the WebView
+/// profile, which may drop them even though the saved map is still live).
+pub fn carsi_seed_entries(cookie_raw: &str, target_url: &str) -> Vec<(String, String, String)> {
+    let trimmed = cookie_raw.trim();
+    if trimmed.is_empty() || !trimmed.starts_with('{') {
+        return Vec::new();
+    }
+    let Ok(map) = serde_json::from_str::<BTreeMap<String, String>>(trimmed) else {
+        return Vec::new();
+    };
+    let host = Url::parse(target_url)
+        .ok()
+        .and_then(|u| u.host_str().map(|h| h.to_ascii_lowercase()))
+        .unwrap_or_default();
+    if host.is_empty() {
+        return Vec::new();
+    }
+    let mut out = Vec::new();
+    for (domain, cookie) in &map {
+        let d = domain.trim().trim_start_matches('.').to_ascii_lowercase();
+        if d.is_empty() || host != d && !host.ends_with(&format!(".{d}")) {
+            continue;
+        }
+        for pair in cookie.split(';') {
+            let pair = pair.trim();
+            if pair.is_empty() {
+                continue;
+            }
+            let Some((name, value)) = pair.split_once('=') else {
+                continue;
+            };
+            let name = name.trim();
+            let value = value.trim();
+            if !name.is_empty() && !value.is_empty() {
+                out.push((d.clone(), name.to_string(), value.to_string()));
+            }
+        }
+    }
+    out
+}
+
 /// True when a captured cookie header carries an institutional session marker
 /// with a non-empty value. Anonymous load-balancer / machine-id cookies (IEEE's
 /// `WLSESSION`, Springer's probe-minted `idp_session`, ACM's `MAID`) and empty
@@ -378,6 +422,34 @@ mod tests {
             vec!["https://dl.acm.org"]
         );
         assert!(publisher_origins_for_doi("10.48550/arXiv.2401.00001").is_empty());
+    }
+
+    #[test]
+    fn seed_entries_pick_matching_domains_and_skip_garbage() {
+        let map = r#"{"sciencedirect.com":"SD_REMOTEACCESS=ra; sd_access=tok","www.sciencedirect.com":"amzn_consent=1;","dl.acm.org":"JSESSIONID=abc; empty=; MAID=x","*":"legacy=1"}"#;
+        let entries = carsi_seed_entries(
+            map,
+            "https://www.sciencedirect.com/science/article/pii/S1/pdfft",
+        );
+        // Parent-domain session and host-only cookie both seed; empty values
+        // are dropped; other hosts and the legacy wildcard do not apply.
+        assert!(entries.contains(&(
+            "sciencedirect.com".into(),
+            "SD_REMOTEACCESS".into(),
+            "ra".into()
+        )));
+        assert!(entries.contains(&("sciencedirect.com".into(), "sd_access".into(), "tok".into())));
+        assert!(entries.contains(&(
+            "www.sciencedirect.com".into(),
+            "amzn_consent".into(),
+            "1".into()
+        )));
+        assert!(!entries.iter().any(|(_, name, _)| name == "empty"));
+        assert!(!entries.iter().any(|(_, name, _)| name == "JSESSIONID"));
+        assert!(!entries.iter().any(|(_, name, _)| name == "legacy"));
+        // Plain (non-map) cookies never seed — their domain is unknown.
+        assert!(carsi_seed_entries("a=1", "https://dl.acm.org/x").is_empty());
+        assert!(carsi_seed_entries("", "https://dl.acm.org/x").is_empty());
     }
 
     #[test]

@@ -6,17 +6,17 @@ use crate::features::agent::models::{AgentDescriptor, AgentResultPayload};
 use crate::features::agent::registry::templates::agent_policy;
 
 use crate::features::agent::budget::{
-    ACP_INITIALIZE_TIMEOUT, ACP_LOAD_SESSION_TIMEOUT, ACP_NEW_SESSION_TIMEOUT,
-    ACP_RESUME_SESSION_TIMEOUT, ACP_TIMEOUT,
+    ACP_CLOSE_SESSION_TIMEOUT, ACP_INITIALIZE_TIMEOUT, ACP_LOAD_SESSION_TIMEOUT,
+    ACP_NEW_SESSION_TIMEOUT, ACP_RESUME_SESSION_TIMEOUT, ACP_TIMEOUT,
 };
 use crate::features::agent::env::{effective_local_agent_env, resolve_command_in_agent_env};
 use agent_client_protocol::schema::ProtocolVersion;
 use agent_client_protocol::v1::schema::{
-    ClientCapabilities, ClientSessionCapabilities, ElicitationCapabilities,
+    ClientCapabilities, ClientSessionCapabilities, CloseSessionRequest, ElicitationCapabilities,
     ElicitationFormCapabilities, InitializeRequest, NoticeCapabilities, PlanCapabilities,
-    SessionCursorsCapabilities, SubagentCapabilities,
+    SessionCursorsCapabilities, SessionId, SubagentCapabilities,
 };
-use agent_client_protocol::{AcpAgent, AcpAgentConfig};
+use agent_client_protocol::{v1::ConnectionTo, AcpAgent, AcpAgentConfig, Agent};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -339,6 +339,38 @@ where
     timed_acp_request_with(ACP_RESUME_SESSION_TIMEOUT, "session/resume", request).await
 }
 
+/// Best-effort `session/close` so a pooled connection releases active session
+/// resources (and exclusive writer locks such as Codex's `thread_active_writer`)
+/// once it no longer owns that session.
+pub(crate) async fn close_acp_session_best_effort(
+    connection: &ConnectionTo<Agent>,
+    agent_id: &str,
+    session_id: &SessionId,
+    supports_close: bool,
+) -> bool {
+    if !supports_close || connection.is_incoming_closed() {
+        return false;
+    }
+    match timed_acp_request_with(
+        ACP_CLOSE_SESSION_TIMEOUT,
+        "session/close",
+        connection
+            .send_request(CloseSessionRequest::new(session_id.clone()))
+            .block_task(),
+    )
+    .await
+    {
+        Ok(_) => true,
+        Err(error) => {
+            log::debug!(
+                target: "agentero::agent",
+                "agent={agent_id} session/close failed for {session_id}: {error}"
+            );
+            false
+        }
+    }
+}
+
 pub(crate) async fn timed_acp_request<T, E>(
     label: &str,
     request: impl std::future::Future<Output = Result<T, E>>,
@@ -473,6 +505,68 @@ mod timeout_tests {
             .await
             .unwrap_err();
         assert!(error.to_string().contains("initialize timed out after 30s"));
+    }
+
+    #[tokio::test]
+    async fn close_session_best_effort_respects_capability_and_ignores_errors() {
+        use agent_client_protocol::v1::schema::CloseSessionResponse;
+        use agent_client_protocol::{Agent, Client};
+
+        let closed = Arc::new(Mutex::new(Vec::<String>::new()));
+        let recorded = closed.clone();
+        let agent = Agent.v1().on_receive_request(
+            async move |request: CloseSessionRequest, responder, _connection| {
+                let id = request.session_id.to_string();
+                recorded.lock().unwrap().push(id.clone());
+                if id == "fail-close" {
+                    responder.respond_with_error(acp_err("close failed"))?;
+                } else {
+                    responder.respond(CloseSessionResponse::new())?;
+                }
+                Ok(())
+            },
+            agent_client_protocol::on_receive_request!(),
+        );
+
+        Client
+            .v1()
+            .connect_with(agent, async |connection| {
+                assert!(
+                    !close_acp_session_best_effort(
+                        &connection,
+                        "codex",
+                        &SessionId::new("skip-unsupported"),
+                        false,
+                    )
+                    .await
+                );
+                assert!(
+                    close_acp_session_best_effort(
+                        &connection,
+                        "codex",
+                        &SessionId::new("ok-session"),
+                        true,
+                    )
+                    .await
+                );
+                assert!(
+                    !close_acp_session_best_effort(
+                        &connection,
+                        "codex",
+                        &SessionId::new("fail-close"),
+                        true,
+                    )
+                    .await
+                );
+                Ok(())
+            })
+            .await
+            .unwrap();
+
+        assert_eq!(
+            *closed.lock().unwrap(),
+            vec!["ok-session".to_string(), "fail-close".to_string()]
+        );
     }
 }
 

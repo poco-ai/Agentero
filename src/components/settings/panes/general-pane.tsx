@@ -346,9 +346,17 @@ export function GeneralPane({
 								settings.institutionProxyType,
 								settings.institutionProxyPrefix,
 							);
+						// Leaving CARSI drops the publisher SSO prefix too: it is a
+						// publisher entry point, not a gateway URL, and the Host keeps
+						// inferring the carsi type from it (#1374).
+						const leavingCarsi =
+							settings.institutionProxyType === "carsi" &&
+							institutionProxyType !== "carsi";
 						if (!sameBucket) setCookieDraft(undefined);
+						if (leavingCarsi) setPrefixDraft(undefined);
 						patch({
 							institutionProxyType,
+							...(leavingCarsi ? { institutionProxyPrefix: "" } : {}),
 							...(sameBucket ? {} : { institutionProxyCookie: "" }),
 						});
 					}}

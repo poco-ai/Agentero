@@ -46,6 +46,7 @@ pub(crate) struct QueryCaps {
     pub list: bool,
     pub read: bool,
     pub load: bool,
+    pub close: bool,
     pub delete: bool,
     pub fork: bool,
 }
@@ -105,6 +106,17 @@ impl QueryConnection {
             .lock()
             .map(|sinks| !sinks.is_empty())
             .unwrap_or(false)
+    }
+
+    pub(crate) fn has_active_load_for(&self, session_id: &str) -> bool {
+        self.sinks
+            .lock()
+            .map(|sinks| sinks.contains_key(session_id))
+            .unwrap_or(false)
+    }
+
+    pub(crate) fn is_stopped(&self) -> bool {
+        self.end.is_cancelled() || self.connection.is_incoming_closed()
     }
 }
 
@@ -229,6 +241,7 @@ impl AgentQueryPool {
                             .and_then(serde_json::Value::as_bool)
                             .unwrap_or(false),
                         load: init.agent_capabilities.load_session,
+                        close: init.agent_capabilities.session_capabilities.close.is_some(),
                         delete: init
                             .agent_capabilities
                             .session_capabilities
@@ -366,11 +379,12 @@ impl AgentQueryPool {
         }
         log::debug!(
             target: "agentero::agent",
-            "agent={} query connection ready cwd={} list={} load={} delete={}",
+            "agent={} query connection ready cwd={} list={} load={} close={} delete={}",
             conn.key.agent_id,
             conn.key.cwd.display(),
             conn.caps.list,
             conn.caps.load,
+            conn.caps.close,
             conn.caps.delete
         );
     }
@@ -403,12 +417,22 @@ impl Default for AgentQueryPool {
 pub(crate) struct ReplayRegistration<'a> {
     connection: &'a QueryConnection,
     session_id: &'a str,
-    sink: ReplaySink,
+    sink: Option<ReplaySink>,
 }
 
 impl Drop for ReplayRegistration<'_> {
     fn drop(&mut self) {
-        self.connection.unregister_load(self.session_id, &self.sink);
+        if let Some(sink) = self.sink.take() {
+            self.connection.unregister_load(self.session_id, &sink);
+        }
+    }
+}
+
+impl ReplayRegistration<'_> {
+    pub(crate) fn finish(mut self) -> bool {
+        self.sink
+            .take()
+            .is_some_and(|sink| self.connection.unregister_load(self.session_id, &sink))
     }
 }
 
@@ -426,17 +450,22 @@ impl QueryConnection {
         ReplayRegistration {
             connection: self,
             session_id,
-            sink,
+            sink: Some(sink),
         }
     }
 
     /// Drop the collector once the load response arrived (or failed).
-    fn unregister_load(&self, session_id: &str, sink: &ReplaySink) {
+    /// Returns `true` when no other in-flight `session/load` remains for
+    /// `session_id` on this connection.
+    pub(crate) fn unregister_load(&self, session_id: &str, sink: &ReplaySink) -> bool {
         let mut map = self.sinks.lock().unwrap_or_else(|e| e.into_inner());
+        let mut session_idle = true;
         if let Some(handles) = map.get_mut(session_id) {
             handles.retain(|handle| !Arc::ptr_eq(handle, sink));
             if handles.is_empty() {
                 map.remove(session_id);
+            } else {
+                session_idle = false;
             }
         }
         let no_loads = map.is_empty();
@@ -444,5 +473,51 @@ impl QueryConnection {
         if no_loads && self.retired.load(Ordering::SeqCst) {
             self.stop();
         }
+        session_idle
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn unregister_load_reports_idle_only_after_last_concurrent_load() {
+        agent_client_protocol::Client
+            .v1()
+            .connect_with(agent_client_protocol::Agent.v1(), async |connection| {
+                let conn = QueryConnection {
+                    history: Default::default(),
+                    id: Uuid::new_v4(),
+                    key: pool_key("codex", PathBuf::from("/vault"), None, None),
+                    connection,
+                    caps: QueryCaps {
+                        close: true,
+                        load: true,
+                        ..Default::default()
+                    },
+                    sinks: Arc::new(Mutex::new(HashMap::new())),
+                    end: CancellationToken::new(),
+                    last_used: Arc::new(Mutex::new(Instant::now())),
+                    retired: AtomicBool::new(false),
+                };
+
+                let first: ReplaySink = Arc::new(Mutex::new(ReplayBuilder::default()));
+                let second: ReplaySink = Arc::new(Mutex::new(ReplayBuilder::default()));
+                let first = conn.register_load("sess-1", first);
+                let second = conn.register_load("sess-1", second);
+                assert!(conn.has_active_load_for("sess-1"));
+
+                // First caller finishing must not close while the second still replays.
+                assert!(!first.finish());
+                assert!(conn.has_active_load_for("sess-1"));
+
+                // Last caller finishing marks the session idle so it can be closed.
+                assert!(second.finish());
+                assert!(!conn.has_active_load_for("sess-1"));
+                Ok(())
+            })
+            .await
+            .unwrap();
     }
 }

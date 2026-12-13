@@ -414,6 +414,7 @@ impl WarmSetupCtx {
         let session_caps = &init.agent_capabilities.session_capabilities;
         let can_resume = session_caps.resume.is_some();
         let can_load = init.agent_capabilities.load_session;
+        let supports_close = session_caps.close.is_some();
         let supports_delete = session_caps.delete.is_some();
         let supports_steering =
             sync_steering_capability(self.app.app_handle(), &self.agent_id, init.meta.as_ref());
@@ -478,6 +479,7 @@ impl WarmSetupCtx {
             end: end_tx,
             activity: activity_tx,
             used: used.clone(),
+            supports_close,
             supports_delete,
             supports_steering,
             models: self.models_out.clone(),
