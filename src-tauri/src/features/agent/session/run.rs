@@ -1,5 +1,6 @@
 //! Single-turn ACP run orchestration (prompt → session → stream → complete).
 
+use super::prompt_delivery::{reusable, system_prompt, PromptScope};
 use crate::core::error::AppError;
 use crate::features::agent::acp::client::{
     acp_err, acp_terminals, agent_spawn_cwd, cancelled_payload, client_initialize_request,
@@ -24,7 +25,7 @@ use crate::features::agent::models::{
     AgentStatusEvent, AgentSteerOutcome, AgentStreamEvent, AgentStreamKind, AgentTemplate,
     AgentTurnFileChange, AgentTurnTelemetry, PromptImage,
 };
-use crate::features::agent::prompt::envelope::build_prompt;
+use crate::features::agent::prompt::envelope::{turn_prompt, TurnPrompt};
 use crate::features::agent::prompt::skills::{
     load_skill_instructions, skill_activation_prefix, skill_mention_style,
 };
@@ -98,7 +99,7 @@ pub struct RunOnceParams {
 /// Prompt/cwd prepared before any ACP I/O.
 #[derive(Clone)]
 struct RunTurnPrep {
-    full_prompt: String,
+    full_prompt: TurnPrompt,
     prompt_images: Vec<PromptImage>,
     cwd: PathBuf,
     mcp_servers: Vec<agent_client_protocol::v1::schema::McpServer>,
@@ -113,7 +114,7 @@ struct RunTurnPrep {
 
 /// Everything the connection turn needs beyond the shared state.
 struct RunTurnInput {
-    full_prompt: String,
+    full_prompt: TurnPrompt,
     prompt_images: Vec<PromptImage>,
     cwd: PathBuf,
     /// Provider session id to continue (resume/load) instead of `session/new`.
@@ -131,6 +132,7 @@ struct ConnectedSession {
     /// (drives the history-replay buffer clear before the prompt).
     resume_id: Option<String>,
     supports_steering: bool,
+    uses_system_prompt: bool,
 }
 
 /// Outcome of a cancellable phase of the run turn.
@@ -211,8 +213,8 @@ async fn prepare_run_turn(params: &RunOnceParams) -> Result<RunTurnPrep, AppErro
             }
         }
     };
-    let full_prompt = if params.is_acp_command {
-        params.prompt.clone()
+    let mut full_prompt = if params.is_acp_command {
+        TurnPrompt::raw(params.prompt.clone())
     } else {
         let user_prompt = if params.prompt.trim().is_empty() && !params.images.is_empty() {
             // Shared fallback for visual crops and general composer attachments.
@@ -223,19 +225,17 @@ async fn prepare_run_turn(params: &RunOnceParams) -> Result<RunTurnPrep, AppErro
         // Prefix native skill triggers (e.g. Codex `$id`) so the CLI can activate them.
         let activation = skill_activation_prefix(&params.skill_ids, skill_style);
         let user_prompt = format!("{activation}{user_prompt}");
-        format!(
-            "{}{}",
-            build_prompt(
-                params.workflow.as_deref(),
-                &user_prompt,
-                params.target.as_deref(),
-                skill_style,
-                &params.skill_ids,
-                params.response_language.as_deref(),
-                params.personal_prompt.as_deref(),
-            ),
-            skill_instructions
-        )
+        let mut prompt = turn_prompt(
+            params.workflow.as_deref(),
+            &user_prompt,
+            params.target.as_deref(),
+            skill_style,
+            &params.skill_ids,
+            params.response_language.as_deref(),
+            params.personal_prompt.as_deref(),
+        );
+        prompt.body.push_str(&skill_instructions);
+        prompt
     };
     let cli = if params.remote.is_none()
         && !params.is_acp_command
@@ -264,7 +264,7 @@ async fn prepare_run_turn(params: &RunOnceParams) -> Result<RunTurnPrep, AppErro
             params.resume_session_id.clone(),
         )
     };
-    let mut full_prompt = insert_context_block(&full_prompt, &prepared.block);
+    full_prompt.body = insert_context_block(&full_prompt.body, &prepared.block);
     let turn = if let (Some(exe), Some(vault)) = (cli.as_ref(), params.vault_path.as_deref()) {
         let lease = HostedTurn::begin(
             Path::new(vault),
@@ -288,7 +288,7 @@ async fn prepare_run_turn(params: &RunOnceParams) -> Result<RunTurnPrep, AppErro
              After writing a requested deliverable under this vault, call `app present FILE`. Keep the handle private.\n{}{}",
             exe.display(), lease.0.token, super::receipts::MARKER, params.message_id
         );
-        full_prompt = insert_context_block(&full_prompt, &instruction);
+        full_prompt.body = insert_context_block(&full_prompt.body, &instruction);
         Some(lease)
     } else {
         None
@@ -299,7 +299,7 @@ async fn prepare_run_turn(params: &RunOnceParams) -> Result<RunTurnPrep, AppErro
             .as_deref()
             .filter(|text| !text.trim().is_empty())
         {
-            full_prompt = insert_resume_transcript(&full_prompt, transcript);
+            full_prompt.body = insert_resume_transcript(&full_prompt.body, transcript);
         }
     }
     let prompt_images = params.images.clone();
@@ -355,6 +355,8 @@ pub(crate) struct RunOnceContext {
     context_vault: Option<PathBuf>,
     turn: Option<Arc<HostedTurn>>,
     workflow: String,
+    is_acp_command: bool,
+    prompt_scope: PromptScope,
     vault_path: Option<String>,
     target: Option<String>,
     telemetry: Arc<Mutex<TurnTelemetryTracker>>,
@@ -619,6 +621,14 @@ impl RunOnceContext {
             prompt_sent: Arc::new(AtomicBool::new(false)),
             stop_reason: Arc::new(Mutex::new(None)),
             tools: Arc::new(Mutex::new(ToolUpdateState::default())),
+            prompt_scope: PromptScope::new(
+                &params.desc.id,
+                &cwd,
+                pool_key(&params.desc.id, cwd.clone(), params.remote.as_ref(), None)
+                    .remote_tag
+                    .as_deref(),
+            ),
+            is_acp_command: params.is_acp_command,
             terminals: acp_terminals(Some(cwd)),
             context_fingerprint: None,
             prefetched_sources: Vec::new(),
@@ -1004,7 +1014,7 @@ impl RunOnceContext {
         cancellation: &mut watch::Receiver<bool>,
         session: ConnectedSession,
         preferences: &RunPreferences,
-        full_prompt: String,
+        full_prompt: TurnPrompt,
         prompt_images: Vec<PromptImage>,
     ) -> Result<AgentResultPayload, PromptPhaseError> {
         let Some(config_options) = preferences
@@ -1047,11 +1057,14 @@ impl RunOnceContext {
             )
             .map_err(|e| PromptPhaseError::pre_prompt(acp_err(e.to_string())))?;
         }
+        self.prompt_scope
+            .record(&session.acp_session_id.0, session.uses_system_prompt);
         self.live_stream.store(true, Ordering::SeqCst);
         self.prompt_sent.store(true, Ordering::SeqCst);
 
-        let mut content_blocks: Vec<ContentBlock> =
-            vec![ContentBlock::Text(TextContent::new(full_prompt))];
+        let mut content_blocks: Vec<ContentBlock> = vec![ContentBlock::Text(TextContent::new(
+            full_prompt.render(session.uses_system_prompt),
+        ))];
         for img in &prompt_images {
             if img.data.trim().is_empty() || img.mime_type.trim().is_empty() {
                 continue;
@@ -1193,6 +1206,15 @@ impl RunOnceContext {
             .resume
             .is_some();
         let can_load = init.agent_capabilities.load_session;
+        let uses_system_prompt = self.prompt_scope.enabled(
+            init.agent_capabilities
+                .session_capabilities
+                .system_prompt
+                .is_some(),
+            &self.workflow,
+            self.is_acp_command,
+            resume_session_id.as_deref(),
+        );
         let supports_steering =
             sync_steering_capability(self.app.app_handle(), &self.agent_id, init.meta.as_ref());
 
@@ -1218,6 +1240,7 @@ impl RunOnceContext {
                     cwd,
                     can_resume,
                     supports_steering,
+                    uses_system_prompt,
                     mcp_servers.clone(),
                 )
                 .await?
@@ -1231,7 +1254,8 @@ impl RunOnceContext {
                 result = timed_acp_new_session(
                     connection
                         .send_request(
-                            NewSessionRequest::new(cwd.to_path_buf()).mcp_servers(mcp_servers),
+                            NewSessionRequest::new(cwd.to_path_buf()).mcp_servers(mcp_servers)
+                                .system_prompt(system_prompt(uses_system_prompt)),
                         )
                         .block_task(),
                 ) => result?,
@@ -1250,6 +1274,7 @@ impl RunOnceContext {
             config_options,
             resume_id,
             supports_steering,
+            uses_system_prompt,
         }))
     }
 
@@ -1265,6 +1290,7 @@ impl RunOnceContext {
         cwd: &Path,
         can_resume: bool,
         supports_steering: bool,
+        uses_system_prompt: bool,
         mcp_servers: Vec<agent_client_protocol::v1::schema::McpServer>,
     ) -> Result<TurnPhase<ConnectedSession>, agent_client_protocol::Error> {
         if can_resume {
@@ -1273,7 +1299,8 @@ impl RunOnceContext {
                     connection
                         .send_request(
                             ResumeSessionRequest::new(SessionId::new(rid), cwd.to_path_buf())
-                                .mcp_servers(mcp_servers.clone()),
+                                .mcp_servers(mcp_servers.clone())
+                                .system_prompt(system_prompt(uses_system_prompt)),
                         )
                         .block_task(),
                 ) => result?,
@@ -1286,6 +1313,7 @@ impl RunOnceContext {
                 config_options: resp.config_options.unwrap_or_default(),
                 resume_id: Some(rid.to_string()),
                 supports_steering,
+                uses_system_prompt,
             }))
         } else {
             // Called only when can_resume || can_load. Grok and similar:
@@ -1298,7 +1326,8 @@ impl RunOnceContext {
                     connection
                         .send_request(
                             LoadSessionRequest::new(SessionId::new(rid), cwd.to_path_buf())
-                                .mcp_servers(mcp_servers),
+                                .mcp_servers(mcp_servers)
+                                .system_prompt(system_prompt(uses_system_prompt)),
                         )
                         .block_task(),
                 ) => result?,
@@ -1311,6 +1340,7 @@ impl RunOnceContext {
                 config_options: resp.config_options.unwrap_or_default(),
                 resume_id: Some(rid.to_string()),
                 supports_steering,
+                uses_system_prompt,
             }))
         }
     }
@@ -1486,6 +1516,8 @@ fn steering_outcome(response: &serde_json::Value) -> AgentSteerOutcome {
 enum PooledOutcome {
     Done(Result<AgentResultPayload, agent_client_protocol::Error>),
     Handoff,
+    // Healthy slot, but a new or differently configured session is needed.
+    Bypass,
 }
 
 /// Run one turn on a pooled warm connection: install the turn into the slot's
@@ -1504,6 +1536,25 @@ async fn run_on_pooled(
     let mut cancellation = params.cancellation.clone();
     let mut state =
         RunOnceContext::with_terminals(params, prep.cwd.clone(), slot.terminals.clone());
+    let resume = prep.resume_session_id.as_deref();
+    let uses_system_prompt = state.prompt_scope.enabled(
+        slot.supports_system_prompt,
+        &state.workflow,
+        state.is_acp_command,
+        resume,
+    );
+    if slot.supports_system_prompt
+        && !reusable(
+            resume,
+            &slot.acp_session_id.0,
+            slot.used.load(Ordering::SeqCst),
+            slot.uses_system_prompt,
+            uses_system_prompt,
+        )
+    {
+        pool.release(slot);
+        return PooledOutcome::Bypass;
+    }
     state
         .terminals
         .lock()
@@ -1562,6 +1613,7 @@ async fn run_on_pooled(
                     &prep.cwd,
                     slot.can_resume,
                     slot.supports_steering,
+                    uses_system_prompt,
                     prep.mcp_servers.clone(),
                 )
                 .await
@@ -1592,6 +1644,7 @@ async fn run_on_pooled(
                     }
                     slot.mark_used();
                     slot.acp_session_id = session.acp_session_id.clone();
+                    slot.uses_system_prompt = session.uses_system_prompt;
                     session
                 }
                 Ok(TurnPhase::Cancelled(payload)) => {
@@ -1619,6 +1672,7 @@ async fn run_on_pooled(
             config_options: slot.config_options.clone(),
             resume_id: None,
             supports_steering: slot.supports_steering,
+            uses_system_prompt: slot.uses_system_prompt,
         },
     };
     let used_session_id = session.acp_session_id.clone();
@@ -1714,6 +1768,7 @@ pub async fn run_once(mut params: RunOnceParams) -> Result<AgentResultPayload, A
                             }
                         };
                     }
+                    PooledOutcome::Bypass => {}
                     PooledOutcome::Handoff => {
                         log::warn!(
                             target: "agentero::agent",

@@ -2,6 +2,7 @@ pub mod config;
 pub mod handlers;
 pub mod history;
 pub mod pool;
+mod prompt_delivery;
 pub mod query;
 pub(crate) mod receipts;
 pub mod run;

@@ -48,6 +48,7 @@ pub(crate) struct QueryCaps {
     pub close: bool,
     pub delete: bool,
     pub fork: bool,
+    pub system_prompt: bool,
 }
 
 pub(crate) type ReplaySink = Arc<Mutex<ReplayBuilder>>;
@@ -67,6 +68,14 @@ pub(crate) struct QueryConnection {
 }
 
 impl QueryConnection {
+    pub(super) fn prompt_scope(&self) -> super::prompt_delivery::PromptScope {
+        super::prompt_delivery::PromptScope::new(
+            &self.key.agent_id,
+            &self.key.cwd,
+            self.key.remote_tag.as_deref(),
+        )
+    }
+
     fn is_usable(&self) -> bool {
         !self.retired.load(Ordering::SeqCst)
             && !self.end.is_cancelled()
@@ -237,6 +246,11 @@ impl AgentQueryPool {
                             .delete
                             .is_some(),
                         fork: init.agent_capabilities.session_capabilities.fork.is_some(),
+                        system_prompt: init
+                            .agent_capabilities
+                            .session_capabilities
+                            .system_prompt
+                            .is_some(),
                     };
                     let _ = ready_tx.send(Ok((connection.clone(), caps)));
                     loop {

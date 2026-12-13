@@ -13,6 +13,62 @@ pub fn build_prompt(
     response_language: Option<&str>,
     personal_prompt: Option<&str>,
 ) -> String {
+    turn_prompt(
+        workflow,
+        user_prompt,
+        target,
+        skill_style,
+        skill_ids,
+        response_language,
+        personal_prompt,
+    )
+    .render(false)
+}
+
+const VAULT_ROLE: &str =
+    "You are an assistant working inside a Agentero research Vault (cwd is the vault root). \
+             Follow vault AGENTS.md.";
+
+// Only host-owned, invariant text belongs here. The same session can change
+// workflow, active role, language, selected skills and CLI availability.
+pub(crate) fn session_instructions() -> String {
+    format!("{VAULT_ROLE} {VAULT_BOUNDARY}{}", ui_blocks_guidance())
+}
+
+#[derive(Clone, Default)]
+pub(crate) struct TurnPrompt {
+    legacy: String,
+    compact: String,
+    pub(crate) body: String,
+}
+
+impl TurnPrompt {
+    pub(crate) fn raw(body: String) -> Self {
+        Self {
+            body,
+            ..Self::default()
+        }
+    }
+
+    pub(crate) fn render(&self, system_prompt: bool) -> String {
+        let header = if system_prompt {
+            &self.compact
+        } else {
+            &self.legacy
+        };
+        format!("{header}{}", self.body)
+    }
+}
+
+pub(crate) fn turn_prompt(
+    workflow: Option<&str>,
+    user_prompt: &str,
+    target: Option<&str>,
+    skill_style: SkillMentionStyle,
+    skill_ids: &[String],
+    response_language: Option<&str>,
+    personal_prompt: Option<&str>,
+) -> TurnPrompt {
     let workflow = workflow.unwrap_or("free");
     let target_line = target
         .map(|t| format!("Target path (Vault-relative): `{t}`\n"))
@@ -24,7 +80,7 @@ pub fn build_prompt(
     // `language_directive` and the personal prompt would also override the
     // requested target language.
     if workflow == "translate" {
-        return format!("{target_line}{user_prompt}");
+        return TurnPrompt::raw(format!("{target_line}{user_prompt}"));
     }
 
     // Vault layout, reading order, citations, and CLI policy live in `AGENTS.md`
@@ -32,11 +88,9 @@ pub fn build_prompt(
     // Skill activation wording is not duplicated here for free/qa/etc. — that lives in
     // `skill_activation_prefix` + injected SKILL.md; paper_reader keeps its activation line.
     let system = match workflow {
-        "summary" => {
-            "You are helping with a research vault. Summarize the target paper \
+        "summary" => "You are helping with a research vault. Summarize the target paper \
              (follow vault AGENTS.md for reading order and citations)."
-                .to_string()
-        }
+            .to_string(),
         "paper_reader" => {
             let skill_line = paper_reader_skill_line(skill_style, skill_ids);
             format!(
@@ -44,31 +98,32 @@ pub fn build_prompt(
                  Target is a paper folder under papers/; write lecture notes to that paper's NOTES.md."
             )
         }
-        "qa" => {
-            "You are answering questions about a local research vault \
+        "qa" => "You are answering questions about a local research vault \
              (follow vault AGENTS.md; read only what you need)."
-                .to_string()
-        }
-        "related_work" => {
-            "Draft a Related Work section from local papers in this Vault \
+            .to_string(),
+        "related_work" => "Draft a Related Work section from local papers in this Vault \
              (prefer each paper's NOTES.md; follow vault AGENTS.md)."
-                .to_string()
-        }
-        _ => {
-            "You are an assistant working inside a Agentero research Vault (cwd is the vault root). \
-             Follow vault AGENTS.md."
-                .to_string()
-        }
+            .to_string(),
+        _ => VAULT_ROLE.to_string(),
     };
-
-    let system = format!(
-        "{system} {VAULT_BOUNDARY}{}{}{}",
+    let preferences = format!(
+        "{}{}",
         language_directive(response_language),
         personal_preference_directive(personal_prompt),
-        ui_blocks_guidance()
     );
-
-    format!("{system}\n\n{target_line}User request:\n{user_prompt}")
+    let role = if system == VAULT_ROLE { "" } else { &system };
+    let mut compact = format!("{role}{preferences}").trim_start().to_owned();
+    if !compact.is_empty() {
+        compact.push_str("\n\n");
+    }
+    TurnPrompt {
+        legacy: format!(
+            "{system} {VAULT_BOUNDARY}{preferences}{}\n\n",
+            ui_blocks_guidance()
+        ),
+        compact,
+        body: format!("{target_line}{USER_REQUEST_MARKER}{user_prompt}"),
+    }
 }
 
 /// Short pointer to the bundled `openui-blocks` skill. The full catalog lives

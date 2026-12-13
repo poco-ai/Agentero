@@ -23,7 +23,7 @@ const UNPROMPTED_SESSION_CAP: usize = 2000;
 /// History listing skips them. The file survives restart so an agent that
 /// cannot `session/delete` does not show the empty thread again.
 /// Session ids persisted across restarts so `session/list` can skip them.
-struct PersistedSessionIds {
+pub(super) struct PersistedSessionIds {
     ids: Mutex<Vec<String>>,
     path: PathBuf,
 }
@@ -59,7 +59,7 @@ fn read_unprompted_ids(path: &Path) -> Vec<String> {
 }
 
 impl PersistedSessionIds {
-    fn open(path: PathBuf) -> Self {
+    pub(super) fn open(path: PathBuf) -> Self {
         let ids = read_unprompted_ids(&path);
         Self {
             ids: Mutex::new(ids),
@@ -76,7 +76,7 @@ impl PersistedSessionIds {
         }
     }
 
-    fn track(&self, session_id: &str) {
+    pub(super) fn track(&self, session_id: &str) {
         let session_id = session_id.trim();
         if session_id.is_empty() {
             return;
@@ -95,7 +95,7 @@ impl PersistedSessionIds {
         self.persist(&ids);
     }
 
-    fn forget(&self, session_id: &str) {
+    pub(super) fn forget(&self, session_id: &str) {
         let Ok(mut ids) = self.ids.lock() else {
             return;
         };
@@ -106,7 +106,7 @@ impl PersistedSessionIds {
         }
     }
 
-    fn contains(&self, session_id: &str) -> bool {
+    pub(super) fn contains(&self, session_id: &str) -> bool {
         self.ids
             .lock()
             .map(|ids| ids.iter().any(|id| id == session_id))

@@ -73,6 +73,9 @@ pub(crate) struct PooledSlot {
     pub config_options: Vec<SessionConfigOption>,
     pub can_resume: bool,
     pub can_load: bool,
+    pub supports_system_prompt: bool,
+    /// Whether the currently bound session actually received the static prompt.
+    pub uses_system_prompt: bool,
     /// Shared with the connection's terminal handler and the run context.
     pub terminals: Arc<tokio::sync::Mutex<AcpTerminalManager>>,
     pub registry: TurnRegistry,
@@ -716,6 +719,8 @@ mod slot_map_tests {
                     config_options: Vec::new(),
                     can_resume: false,
                     can_load: false,
+                    supports_system_prompt: false,
+                    uses_system_prompt: false,
                     terminals: std::sync::Arc::new(tokio::sync::Mutex::new(
                         super::AcpTerminalManager::new(),
                     )),
@@ -780,6 +785,8 @@ mod slot_map_tests {
                         config_options: Vec::new(),
                         can_resume: true,
                         can_load: true,
+                        supports_system_prompt: false,
+                        uses_system_prompt: false,
                         terminals: Arc::new(tokio::sync::Mutex::new(
                             super::AcpTerminalManager::new(),
                         )),

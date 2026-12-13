@@ -7,6 +7,7 @@
 //! hidden from history until a user prompt is delivered on that id. Teardown
 //! and abandoned setup call `session/delete` when the agent supports it.
 
+use super::prompt_delivery::system_prompt;
 use crate::features::agent::acp::client::{
     acp_terminals, agent_spawn_cwd, client_initialize_request, timed_acp_initialize,
     timed_acp_new_session, timed_acp_request, to_acp_agent,
@@ -419,8 +420,12 @@ impl WarmSetupCtx {
         let supports_steering =
             sync_steering_capability(self.app.app_handle(), &self.agent_id, init.meta.as_ref());
 
-        let request =
-            NewSessionRequest::new(self.cwd.clone()).mcp_servers(self.mcp_servers.clone());
+        // The preheated session is for interactive chat only. No user
+        // preferences, paths or lease tokens belong in this prompt.
+        let supports_system_prompt = session_caps.system_prompt.is_some();
+        let request = NewSessionRequest::new(self.cwd.clone())
+            .mcp_servers(self.mcp_servers.clone())
+            .system_prompt(system_prompt(supports_system_prompt));
         let (new_session, legacy_models) = self.new_session(connection, request).await?;
         let acp_session_id = new_session.session_id;
         self.pool.track_unprompted(&acp_session_id.to_string());
@@ -474,6 +479,8 @@ impl WarmSetupCtx {
             config_options,
             can_resume,
             can_load,
+            supports_system_prompt,
+            uses_system_prompt: supports_system_prompt,
             terminals: self.terminals.clone(),
             registry: self.registry.clone(),
             end: end_tx,

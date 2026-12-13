@@ -1,5 +1,6 @@
 //! ACP session list / load and history ReplayBuilder.
 
+use super::prompt_delivery::system_prompt;
 use crate::core::error::AppError;
 use crate::features::agent::acp::client::{
     close_acp_session_best_effort, timed_acp_load_session, timed_acp_request,
@@ -177,16 +178,22 @@ pub async fn fork_acp_session(
         return Ok(None);
     }
     conn.touch();
+    let scope = conn.prompt_scope();
+    let append = conn.caps.system_prompt && scope.known(session_id);
     let resp = timed_acp_request(
         "session/fork",
         conn.connection
-            .send_request(ForkSessionRequest::new(SessionId::new(session_id), cwd))
+            .send_request(
+                ForkSessionRequest::new(SessionId::new(session_id), cwd)
+                    .system_prompt(system_prompt(append)),
+            )
             .block_task(),
     )
     .await
     .map_err(|e| AppError::domain("acp", format!("acp: fork session: {e}")))?;
     let forked_id = resp.session_id;
     let forked_id_str = forked_id.to_string();
+    scope.record(&forked_id_str, append);
     // Release the newly forked session on the read-only query connection so
     // the turn connection that subsequently resumes it does not collide with
     // exclusive session locks (e.g. Codex's `thread_active_writer`).
@@ -224,8 +231,9 @@ pub async fn delete_acp_session(
             .block_task(),
     )
     .await
-    .map(|_| true)
-    .map_err(|e| AppError::domain("acp", format!("acp: delete session: {e}")))
+    .map_err(|e| AppError::domain("acp", format!("acp: delete session: {e}")))?;
+    conn.prompt_scope().record(session_id, false);
+    Ok(true)
 }
 
 /// Load a session's history from an ACP agent via `session/load`.
