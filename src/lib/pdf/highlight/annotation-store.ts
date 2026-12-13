@@ -34,6 +34,7 @@ import {
 	writeVaultFile,
 } from "@/lib/vault";
 import { isRemoteVaultHandle } from "@/lib/vault/remote/remote-vault";
+import { isReaderAnchor } from "./reader-anchors";
 
 /**
  * Highlights/批注 are stored as EmbedPDF annotations (source of truth) in
@@ -307,5 +308,8 @@ export function highlightViewFromObject(
 		(obj.custom as HighlightCustom | undefined)?.translatedRects,
 	);
 	if (translated.length > 0) view.translatedRects = translated;
+	const anchors = (obj.custom as HighlightCustom | undefined)?.readerAnchors;
+	if (Array.isArray(anchors) && anchors.every(isReaderAnchor))
+		view.readerAnchors = anchors;
 	return view;
 }

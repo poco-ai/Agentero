@@ -26,6 +26,8 @@
 		"importToLibrary": "Import to library",
 		"smartHighlight": "Smart highlight",
 		"reader": {
+			"save": "Save",
+			"close": "Close",
 			"title": "Bilingual reading",
 			"page": "Source page {{page}}",
 			"locate": "Show in original",

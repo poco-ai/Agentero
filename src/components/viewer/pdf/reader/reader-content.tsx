@@ -2,6 +2,12 @@ import type { PdfDocumentObject, PdfEngine } from "@embedpdf/models";
 import { type CSSProperties, type ReactNode, useEffect, useState } from "react";
 import { renderPdfRegionBlob } from "@/components/viewer/pdf/region-crop";
 import type { PdfAskNormalizedRect } from "@/lib/pdf/ask/types";
+import {
+	HIGHLIGHT_HEX,
+	highlightFill,
+	normalizeHighlightColor,
+} from "@/lib/pdf/highlight/palette";
+import type { ReaderPaint } from "@/lib/pdf/highlight/reader-anchors";
 import type { Paragraph } from "@/lib/pdf/reflow/types";
 
 export type ReaderSource = {
@@ -74,8 +80,59 @@ export function ReaderCrop({
 	);
 }
 
-function marked(text: string, query: string) {
-	if (!query) return text;
+// Split paint spans inside search results so find-next counts each match once.
+function marked(
+	text: string,
+	query: string,
+	offset: number,
+	paints: ReaderPaint[],
+) {
+	function paint(from: number, to: number) {
+		const ranges = paints.filter(
+			(p) => p.start < offset + to && p.end > offset + from,
+		);
+		if (!ranges.length) return text.slice(from, to);
+		const boundaries = [
+			...new Set([
+				from,
+				to,
+				...ranges.flatMap((p) => [
+					Math.max(from, p.start - offset),
+					Math.min(to, p.end - offset),
+				]),
+			]),
+		].sort((a, b) => a - b);
+		return boundaries.slice(1).map((end, i) => {
+			const start = boundaries[i];
+			let result: ReactNode = text.slice(start, end);
+			for (const { mark, start: a, end: b } of ranges) {
+				if (a > offset + start || b <= offset + start) continue;
+				const color = normalizeHighlightColor(mark.color);
+				result = (
+					<span
+						key={mark.id}
+						data-reader-mark={mark.id}
+						title={mark.comment}
+						className="cursor-pointer rounded-sm"
+						style={
+							mark.kind === "underline"
+								? {
+										textDecoration: "underline",
+										textDecorationColor: HIGHLIGHT_HEX[color],
+										textDecorationThickness: "2px",
+										textUnderlineOffset: "3px",
+									}
+								: { backgroundColor: highlightFill(color) }
+						}
+					>
+						{result}
+					</span>
+				);
+			}
+			return <span key={start}>{result}</span>;
+		});
+	}
+	if (!query) return paint(0, text.length);
 	const matches: ReactNode[] = [];
 	const lower = text.toLowerCase();
 	let index = 0;
@@ -85,15 +142,15 @@ function marked(text: string, query: string) {
 		start = lower.indexOf(query, index)
 	) {
 		matches.push(
-			text.slice(index, start),
-			<mark key={start}>{text.slice(start, start + query.length)}</mark>,
+			paint(index, start),
+			<mark key={start}>{paint(start, start + query.length)}</mark>,
 		);
 		index = start + query.length;
 	}
-	return [...matches, text.slice(index)];
+	return [...matches, paint(index, text.length)];
 }
-
 export function ReaderText({
+	paints,
 	source,
 	paragraph,
 	text,
@@ -105,20 +162,23 @@ export function ReaderText({
 	text: string;
 	onError: () => void;
 	query: string;
+	paints: ReaderPaint[];
 }) {
 	const parts: ReactNode[] = [];
 	let start = 0;
+	let offset = 0;
 	let style: CSSProperties | undefined;
 	const append = (end: number) => {
 		if (end > start)
 			parts.push(
 				<span key={start} style={style}>
-					{marked(text.slice(start, end), query)}
+					{marked(text.slice(start, end), query, offset, paints)}
 				</span>,
 			);
 	};
 	for (const token of text.matchAll(/⟪(F|S|\/S)(\d+)⟫/gu)) {
 		append(token.index);
+		offset += token.index - start;
 		const [, kind, id] = token;
 		start = token.index + token[0].length;
 		if (kind !== "F") {

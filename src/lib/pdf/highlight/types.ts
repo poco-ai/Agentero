@@ -26,7 +26,19 @@ export type PdfTextMarkupAnnoObject =
 	| PdfHighlightAnnoObject
 	| PdfUnderlineAnnoObject;
 
+export type ReaderSide = "source" | "translation";
+export type ReaderAnchor = {
+	block: string;
+	side: ReaderSide;
+	start: number;
+	quote: string;
+	before: string;
+	after: string;
+	source: string;
+};
+
 export type PdfHighlight = {
+	readerAnchors?: ReaderAnchor[];
 	version: 1;
 	/** marks/ discriminator */
 	kind: PdfTextMarkupKind;
@@ -60,6 +72,7 @@ export type PdfHighlight = {
 
 /** App-specific metadata round-tripped through the annotation `custom` field. */
 export type HighlightCustom = {
+	readerAnchors?: PdfHighlight["readerAnchors"];
 	app?: string;
 	paletteKey?: HighlightColor;
 	quote?: string;

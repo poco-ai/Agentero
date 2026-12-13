@@ -127,7 +127,7 @@ function hostRange(host: HTMLElement): Range | null {
 	return range;
 }
 
-async function locatePages(
+export async function locatePages(
 	engine: PdfEngine | null,
 	docCap: DocumentManagerCapability,
 	docId: string,

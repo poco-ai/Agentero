@@ -2372,7 +2372,7 @@ function PdfViewerInner({
 	// Native wheel scroll is handled by ActiveCardScrollSync (viewport element).
 	// biome-ignore lint/correctness/useExhaustiveDependencies: scrollReady/zoomLevel are intentional re-place triggers
 	useEffect(() => {
-		if (!activeCard && !selectionMenuOpen) return;
+		if (readerEnabled || (!activeCard && !selectionMenuOpen)) return;
 		rePlaceFloatingOnScroll();
 		let raf: number | null = null;
 		const rePlace = () => {
@@ -2390,6 +2390,7 @@ function PdfViewerInner({
 		};
 	}, [
 		activeCard,
+		readerEnabled,
 		selectionMenuOpen,
 		scrollReady,
 		zoomLevel,
@@ -2397,6 +2398,7 @@ function PdfViewerInner({
 	]);
 
 	usePdfViewerHandle({
+		readerRef,
 		docId,
 		goToRegion,
 		paperAbsPath,
@@ -3159,11 +3161,7 @@ function PdfViewerInner({
 							active={isActive}
 							hostRef={hostRef}
 						/>
-						<PdfHistoryKeyHandler
-							active={isActive}
-							hostRef={hostRef}
-							onReplay={replayAnnotationHistory}
-						/>
+
 						<PdfVimKeyHandler
 							documentId={docId}
 							active={isActive}
@@ -3230,8 +3228,32 @@ function PdfViewerInner({
 					</GlobalPointerProvider>
 				</ZoomGestureWrapper>
 			</DockviewViewport>
+			<PdfHistoryKeyHandler
+				active={isActive}
+				hostRef={hostRef}
+				onReplay={replayAnnotationHistory}
+			/>
 			{readerDocument && engine && (
 				<BilingualReader
+					selection={{
+						enabled: isActive,
+						docId,
+						docCapRef,
+						engineRef,
+						itemsByPage: layoutTranslateItemsByPage,
+						setSelectionMenu,
+						closeSelectionMenu,
+					}}
+					actions={{
+						marks: highlights,
+						draft: selectionCommentDraft,
+						closeDraft: handleDismissSelectionComment,
+						saveDraft: handleCommitSelectionComment,
+						update: updateHighlightComment,
+						remove: handleDeleteHighlightAnnotation,
+						recolor: handleChangeHighlightColor,
+						editable: isSidecarAnnotation,
+					}}
 					key={docId}
 					ref={readerRef}
 					document={readerDocument}
@@ -3274,7 +3296,7 @@ function PdfViewerInner({
 				/>
 			) : null}
 
-			{!readerEnabled && !translationOnly && !immersiveReading && (
+			{!translationOnly && !immersiveReading && (
 				<PdfCardStack
 					selectionMenu={
 						renderReadingControls

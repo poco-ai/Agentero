@@ -75,6 +75,9 @@ export type UsePdfViewerHandleOptions = {
 	docCapRef: RefObject<DocumentManagerCapability>;
 	/** Mark mirrors, so a new mark never re-registers the handle. */
 	highlightsRef: RefObject<PdfHighlight[]>;
+	readerRef: RefObject<{
+		showHighlight: (id: string, edit: boolean) => void;
+	} | null>;
 	visibleAskThreadsRef: RefObject<PdfAskThread[]>;
 	visualTracesRef: RefObject<PdfVisualSessionTrace[]>;
 	setThreads: Dispatch<SetStateAction<PdfAskThread[]>>;
@@ -96,6 +99,7 @@ export type UsePdfViewerHandleOptions = {
 };
 
 export function usePdfViewerHandle({
+	readerRef,
 	goToRegion,
 	docId,
 	paperAbsPath,
@@ -140,6 +144,8 @@ export function usePdfViewerHandle({
 		const handle: PdfViewerHandle = {
 			getHighlights: () => highlightsRef.current,
 			scrollToHighlight: (id) => {
+				if (readerRef.current)
+					return readerRef.current.showHighlight(id, false);
 				const tracked = annotationCap?.forDocument(docId).getAnnotationById(id);
 				if (!tracked || !isLiveAnnotation(tracked)) return;
 				const obj = tracked.object;
@@ -148,7 +154,10 @@ export function usePdfViewerHandle({
 				scrollToPdfPoint(scrollRef.current, obj.pageIndex, rect?.origin);
 				annotationCap?.forDocument(docId).selectAnnotation(obj.pageIndex, id);
 			},
-			editComment: (id) => openEditorForAnnotation(id),
+			editComment: (id) =>
+				readerRef.current
+					? readerRef.current.showHighlight(id, true)
+					: openEditorForAnnotation(id),
 			deleteHighlight: (id) => {
 				const tracked = annotationCap?.forDocument(docId).getAnnotationById(id);
 				if (

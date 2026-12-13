@@ -14,6 +14,8 @@ import {
 } from "react";
 import { useTranslation } from "react-i18next";
 import { useSettings } from "@/hooks/use-app-stores";
+import { readerPaints } from "@/lib/pdf/highlight/reader-anchors";
+import type { PdfHighlight } from "@/lib/pdf/highlight/types";
 import { readerPageBlocks } from "@/lib/pdf/layout/bilingual-reader";
 import { rawLayoutRegionsByPage } from "@/lib/pdf/layout/hit-test";
 import { layoutKindI18nKey } from "@/lib/pdf/layout/labels";
@@ -26,14 +28,21 @@ import { PDF_PAPER_TINT, type PdfPaperTone } from "@/lib/pdf/page-theme";
 import type { PdfNavigationTarget } from "@/lib/pdf/pending-pdf-page";
 import { readerColors } from "@/lib/pdf/reader-colors";
 import { ReaderCrop, ReaderText } from "./reader-content";
+import { type ReaderActions, ReaderEditor } from "./reader-editor";
+import {
+	type ReaderSelectionOptions,
+	useReaderSelection,
+} from "./reader-selection";
 import "./reader.css";
 
 export type ReaderHandle = {
+	showHighlight: (id: string, edit: boolean) => void;
 	navigate: (target: PdfNavigationTarget) => void;
 	find: (step: number) => void;
 };
 
 type PageProps = {
+	marks?: PdfHighlight[];
 	engine: PdfEngine;
 	document: PdfDocumentObject;
 	pageIndex: number;
@@ -48,6 +57,7 @@ type PageProps = {
 
 const entirePage = { x: 0, y: 0, w: 1, h: 1 };
 const ReaderPage = memo(function ReaderPage({
+	marks,
 	engine,
 	document,
 	pageIndex,
@@ -137,6 +147,9 @@ const ReaderPage = memo(function ReaderPage({
 					const Tag = title ? "h1" : block.kind === "header" ? "h2" : "p";
 					const { text, paragraph, translation, bbox } = block;
 					const shared = { source, paragraph, query, onError: failCrop };
+					const item = marks?.length
+						? items?.find((i) => i.id === block.id)
+						: undefined;
 					return (
 						<div
 							key={block.id}
@@ -165,12 +178,29 @@ const ReaderPage = memo(function ReaderPage({
 							</button>
 							{text ? (
 								<>
-									<Tag dir="auto">
-										<ReaderText {...shared} text={text} />
+									<Tag dir="auto" data-reader-side="source">
+										<ReaderText
+											{...shared}
+											text={text}
+											paints={readerPaints(block, item, marks ?? [], "source")}
+										/>
 									</Tag>
 									{translation && (
-										<p dir="auto" className="reader-translation">
-											<ReaderText {...shared} text={translation} />
+										<p
+											dir="auto"
+											data-reader-side="translation"
+											className="reader-translation"
+										>
+											<ReaderText
+												{...shared}
+												text={translation}
+												paints={readerPaints(
+													block,
+													item,
+													marks ?? [],
+													"translation",
+												)}
+											/>
 										</p>
 									)}
 								</>
@@ -196,6 +226,8 @@ type ReaderProps = Pick<
 	"engine" | "document" | "query" | "onOriginal" | "loadPageText"
 > & {
 	ref: RefObject<ReaderHandle | null>;
+	actions: ReaderActions;
+	selection: ReaderSelectionOptions;
 	position: RefObject<PdfNavigationTarget | null>;
 	initialPage: number;
 	onPage: (page: number) => void;
@@ -227,6 +259,8 @@ function blockTarget(
 
 const topInset = 60;
 export function BilingualReader({
+	actions,
+	selection,
 	ref,
 	position,
 	initialPage,
@@ -254,6 +288,20 @@ export function BilingualReader({
 		[merged],
 	);
 	const root = useRef<HTMLElement>(null);
+	useReaderSelection(root, selection);
+	const [editing, setEditing] = useState<string | null>(null);
+	const selected = editing
+		? actions.marks.find((m) => m.id === editing)
+		: undefined;
+	const marksByPage = useMemo(() => {
+		const groups = new Map<number, PdfHighlight[]>();
+		for (const mark of actions.marks) {
+			const list = groups.get(mark.page) ?? [];
+			list.push(mark);
+			groups.set(mark.page, list);
+		}
+		return groups;
+	}, [actions.marks]);
 	const start = useRef(initialPage);
 	const anchor = useRef<{ node: HTMLElement; top: number } | null>(null);
 	const track = useCallback(() => {
@@ -347,46 +395,111 @@ export function BilingualReader({
 		},
 		[onMatches],
 	);
-	useImperativeHandle(ref, () => ({ navigate, find }), [navigate, find]);
+	useImperativeHandle(
+		ref,
+		() => ({
+			navigate,
+			find,
+			showHighlight(id, edit) {
+				const mark = actions.marks.find((m) => m.id === id);
+				if (!mark) return;
+				const node = root.current?.querySelector<HTMLElement>(
+					`[data-reader-mark="${CSS.escape(id)}"]`,
+				);
+				if (node) {
+					node.scrollIntoView({ block: "center" });
+					if (!window.matchMedia("(prefers-reduced-motion: reduce)").matches)
+						node.animate(
+							[
+								{ outline: "2px solid currentColor" },
+								{ outline: "2px solid transparent" },
+							],
+							{ duration: 1100 },
+						);
+				} else {
+					const bbox = mark.rects[0];
+					navigate({
+						page: mark.page,
+						region: bbox
+							? {
+									id: mark.readerAnchors?.[0]?.block ?? "",
+									pageIndex: mark.page - 1,
+									bbox,
+								}
+							: undefined,
+					});
+				}
+				if (edit) setEditing(id);
+			},
+		}),
+		[navigate, find, actions.marks],
+	);
 	// biome-ignore lint/correctness/useExhaustiveDependencies: re-index rendered matches after the text changes.
 	useEffect(() => {
 		if (query) find(0);
 	}, [query, items, runs, raw, find]);
 	return (
-		<article
-			ref={root}
-			data-reader=""
-			data-tone={tone}
-			data-dark-translation={colors.dark || undefined}
-			aria-label={t("pdf.reader.title")}
-			className="bilingual-reader"
-			onScroll={track}
-			onPointerDown={onDismissPanel}
-			style={
-				{
-					background:
-						PDF_PAPER_TINT[tone] ?? (tone === "dark" ? "#242426" : "white"),
-					"--translation-paper": colors.background,
-					"--translation-ink": colors.color,
-					"--reader-scale": scale,
-				} as CSSProperties
-			}
-		>
-			{document.pages.map((page) => (
-				<ReaderPage
-					key={page.index}
-					pageIndex={page.index}
-					engine={engine}
-					document={document}
-					raw={rawPages.get(page.index)}
-					merged={mergedPages.get(page.index)}
-					runs={runs.get(page.index)}
-					loadPageText={loadPageText}
-					items={items.get(page.index)}
-					query={query.trim().toLowerCase()}
-					onOriginal={onOriginal}
+		<>
+			{" "}
+			<article
+				ref={root}
+				data-reader=""
+				data-tone={tone}
+				data-dark-translation={colors.dark || undefined}
+				aria-label={t("pdf.reader.title")}
+				className="bilingual-reader"
+				onScroll={track}
+				onPointerDown={() => {
+					onDismissPanel();
+					setEditing(null);
+				}}
+				onPointerUp={(event) => {
+					if (!window.getSelection()?.isCollapsed) return;
+					const id =
+						event.target instanceof Element
+							? event.target.closest<HTMLElement>("[data-reader-mark]")?.dataset
+									.readerMark
+							: undefined;
+					if (id) setEditing(id);
+				}}
+				style={
+					{
+						background:
+							PDF_PAPER_TINT[tone] ?? (tone === "dark" ? "#242426" : "white"),
+						"--translation-paper": colors.background,
+						"--translation-ink": colors.color,
+						"--reader-scale": scale,
+					} as CSSProperties
+				}
+			>
+				{document.pages.map((page) => (
+					<ReaderPage
+						key={page.index}
+						marks={marksByPage.get(page.index + 1)}
+						pageIndex={page.index}
+						engine={engine}
+						document={document}
+						raw={rawPages.get(page.index)}
+						merged={mergedPages.get(page.index)}
+						runs={runs.get(page.index)}
+						loadPageText={loadPageText}
+						items={items.get(page.index)}
+						query={query.trim().toLowerCase()}
+						onOriginal={onOriginal}
+					/>
+				))}
+			</article>
+			{(actions.draft || selected) && (
+				<ReaderEditor
+					key={actions.draft ? "draft" : editing}
+					actions={actions}
+					mark={actions.draft ? undefined : selected}
+					onClose={() => {
+						setEditing(null);
+						if (actions.draft) actions.closeDraft();
+					}}
 				/>
-			))}
-		</article>
+			)}
+		</>
 	);
 }
