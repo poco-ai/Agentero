@@ -13,6 +13,16 @@ export {
 	targetLangDisplayName,
 } from "@/lib/translate/lang";
 export type {
+	OpenAiCompatibleTranslatePreset,
+	OpenAiCompatibleTranslatePresetId,
+} from "@/lib/translate/presets";
+export {
+	applyOpenAiCompatibleTranslatePreset,
+	matchOpenAiCompatibleTranslatePreset,
+	OPENAI_COMPATIBLE_TRANSLATE_PRESETS,
+	resolveCommercialMtDocsUrl,
+} from "@/lib/translate/presets";
+export type {
 	CommercialMtProbeMap,
 	FreeMtProbeMap,
 	FreeMtProbeStatus,

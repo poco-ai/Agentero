@@ -45,7 +45,7 @@ pub(crate) fn is_markdown(path: &Path) -> bool {
 /// `PAPER.md` is derived full text. Keep it in the document index so links can
 /// target its headings, but do not treat links extracted from it as authored
 /// Vault knowledge.
-fn is_derived_paper_body(path: &Path) -> bool {
+pub(crate) fn is_derived_paper_body(path: &Path) -> bool {
     path.file_name()
         .and_then(|name| name.to_str())
         .is_some_and(|name| name.eq_ignore_ascii_case("PAPER.md"))

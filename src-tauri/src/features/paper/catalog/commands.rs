@@ -383,6 +383,119 @@ pub async fn paper_sync_publication(
 
 #[derive(Debug, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
+pub struct PaperVenueRanksArgs {
+    /// Publication name to look up (journal or conference).
+    pub venue: String,
+}
+
+#[derive(Debug, Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct PaperVenueRanksResult {
+    pub venue: String,
+    /// EasyScholar metric tag names (`#easyscholar:if=25.6`, …); the renderer
+    /// formats them with the shared venue-info helpers.
+    pub tags: Vec<String>,
+    /// False when no EasyScholar key is configured (tags then stay empty).
+    pub configured: bool,
+}
+
+/// One cached venue lookup.
+struct CachedVenueRanks {
+    tags: Vec<String>,
+    /// Distinguish "no data for this venue" from a transient API failure:
+    /// misses retry sooner.
+    ok: bool,
+    fetched_at: std::time::Instant,
+}
+
+static VENUE_RANKS_CACHE: std::sync::OnceLock<
+    std::sync::Mutex<std::collections::HashMap<String, CachedVenueRanks>>,
+> = std::sync::OnceLock::new();
+const VENUE_RANKS_TTL: std::time::Duration = std::time::Duration::from_secs(6 * 60 * 60);
+const VENUE_RANKS_MISS_TTL: std::time::Duration = std::time::Duration::from_secs(30 * 60);
+
+/// Read-only EasyScholar metrics for one publication name — powers the
+/// citation hover card for references that are not in the library
+/// (in-library papers read their synced `#easyscholar:` tags instead).
+/// Nothing is written to the catalog; results are cached per venue for the
+/// session (misses included, with a shorter TTL).
+#[tauri::command]
+#[specta::specta]
+pub async fn paper_venue_ranks(
+    app: tauri::AppHandle,
+    args: PaperVenueRanksArgs,
+) -> ApiResult<PaperVenueRanksResult> {
+    use crate::features::paper::scholar_api::sources::easy_scholar::{
+        tags_from_metrics, EasyScholarApi,
+    };
+    use crate::features::paper::scholar_api::traits::VenueMetricsSource;
+    use crate::features::paper::scholar_api::VenueIdentifiers;
+    use tauri::Manager;
+
+    let venue = args.venue.trim().to_string();
+    if venue.is_empty() {
+        return ApiResult::ok(PaperVenueRanksResult {
+            venue,
+            tags: Vec::new(),
+            configured: true,
+        });
+    }
+    let cache = VENUE_RANKS_CACHE.get_or_init(Default::default);
+    if let Some(hit) = cache.lock().expect("venue ranks cache").get(&venue) {
+        let ttl = if hit.ok {
+            VENUE_RANKS_TTL
+        } else {
+            VENUE_RANKS_MISS_TTL
+        };
+        if hit.fetched_at.elapsed() < ttl {
+            return ApiResult::ok(PaperVenueRanksResult {
+                venue,
+                tags: hit.tags.clone(),
+                configured: true,
+            });
+        }
+    }
+    let key = app
+        .state::<crate::features::system::settings::AppSettingsStore>()
+        .easy_scholar_key();
+    let Some(key) = key.filter(|k| !k.trim().is_empty()) else {
+        return ApiResult::ok(PaperVenueRanksResult {
+            venue,
+            tags: Vec::new(),
+            configured: false,
+        });
+    };
+    let api = EasyScholarApi::new(key);
+    let fetched = api
+        .fetch_metrics(&venue, &VenueIdentifiers::default())
+        .await;
+    let (tags, ok) = match fetched {
+        Ok(metrics) => (
+            tags_from_metrics(&metrics)
+                .into_iter()
+                .map(|tag| tag.name)
+                .collect::<Vec<_>>(),
+            true,
+        ),
+        Err(_) => (Vec::new(), false),
+    };
+    cache.lock().expect("venue ranks cache").insert(
+        venue.clone(),
+        CachedVenueRanks {
+            tags: tags.clone(),
+            ok,
+            fetched_at: std::time::Instant::now(),
+        },
+    );
+    ApiResult::ok(PaperVenueRanksResult {
+        venue,
+        tags,
+        configured: true,
+    })
+}
+
+#[derive(Debug, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
 pub struct PaperRefreshCitationsArgs {
     pub vault_path: String,
     /// Vault-relative paper folder paths; empty refreshes all papers in the vault.

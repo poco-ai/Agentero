@@ -9,9 +9,39 @@ import {
 } from "@embedpdf/plugin-annotation/react";
 import { isLinkObject } from "@/components/viewer/pdf/layers/citation-links";
 
-/** Lock only links; markup/highlight annotations must remain editable. */
+const NATIVE_SHAPE_TOOL_IDS = [
+	"textComment",
+	"freeText",
+	"freeTextCallout",
+	"stamp",
+	"ink",
+	"inkHighlighter",
+	"square",
+	"circle",
+	"line",
+	"polyline",
+	"polygon",
+] as const;
+
+/**
+ * Lock only links. Highlights stay editable. Sticky notes, free text and the
+ * other shapes that only ever come from the PDF file cannot be dragged: the
+ * move is committed against PDFium's transient name and fails, and it is not
+ * written back to the file.
+ */
 export const PDF_LINK_ANNOTATION_CONFIG = {
-	tools: [{ id: "link", categories: ["annotation", "markup", "link"] }],
+	tools: [
+		{ id: "link", categories: ["annotation", "markup", "link"] },
+		...NATIVE_SHAPE_TOOL_IDS.map((id) => ({
+			id,
+			interaction: {
+				exclusive: false,
+				isDraggable: false,
+				isResizable: false,
+				isRotatable: false,
+			},
+		})),
+	],
 	locked: { type: LockModeType.Include, categories: ["link"] },
 	// CitationLinkLayer opens URI results through the host's URL opener.
 	autoOpenLinks: false,

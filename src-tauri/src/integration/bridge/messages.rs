@@ -65,6 +65,12 @@ pub enum BridgeMessage {
         host_name: String,
         app_version: String,
         vault_name: Option<String>,
+        #[serde(default)]
+        vault_id: Option<String>,
+        #[serde(default)]
+        can_write: Option<bool>,
+        #[serde(default)]
+        can_agent: Option<bool>,
     },
     PairRequest {
         request_id: String,

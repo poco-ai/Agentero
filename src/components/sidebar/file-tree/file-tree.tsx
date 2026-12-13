@@ -28,6 +28,7 @@ import {
 	type PlazaSource,
 	visiblePlazaSources,
 } from "@/lib/plaza";
+import type { ReviewChangeStatus } from "@/lib/review/api";
 import type { FileNode } from "@/lib/vault";
 import { useMovePicker } from "./hooks/use-move-picker";
 import { usePaperRowActions } from "./hooks/use-paper-row-actions";
@@ -174,6 +175,8 @@ type FileTreeProps = {
 	defaultExpandedPaths?: readonly string[];
 	/** Reports the current number of displayed rows (expansion included). */
 	onVisibleRowCountChange?: (count: number) => void;
+	/** Optional lightweight git-like status markers (`M`/`A`) keyed by normalized absolute path. */
+	changeStatusByPath?: ReadonlyMap<string, ReviewChangeStatus>;
 	className?: string;
 };
 
@@ -251,6 +254,7 @@ export const FileTree = memo(
 			emptyLabel,
 			defaultExpandedPaths,
 			onVisibleRowCountChange,
+			changeStatusByPath,
 			className,
 		},
 		ref,
@@ -539,6 +543,8 @@ export const FileTree = memo(
 							picker={movePicker}
 							vaultPath={vaultPath}
 							nodes={nodes}
+							paperMetaByRelPath={paperMetaByRelPath}
+							paperTreeLabelMode={paperTreeLabelMode}
 						/>
 					) : null}
 					<div
@@ -621,11 +627,14 @@ export const FileTree = memo(
 									texCompile={texCompile}
 									vaultPath={vaultPath}
 									skillLabels={skillLabels}
+									changeStatusByPath={changeStatusByPath}
 								/>
 							</AiFileTree>
 						)}
 					</div>
-					{!picker && selection.selected.size >= 2 ? (
+					{/* Mounted whenever rows are selectable: the pill needs its
+					    lane to sink out after the selection drops below two. */}
+					{!picker ? (
 						<TreeSelectionBar
 							count={selection.selected.size}
 							compact={treeWidth > 0 && treeWidth < 180}

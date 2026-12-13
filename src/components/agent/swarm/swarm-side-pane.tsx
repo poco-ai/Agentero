@@ -1,0 +1,409 @@
+/**
+ * Right-side Swarm Panel (`SwarmSidePane`) modeled after Antigravity's
+ * 4-tab Swarm UI:
+ * - Calm 1-row header (Title, subtle Live/status indicator, icon-only
+ *   Interrupt/Stop when active, Close ×)
+ * - Crisp underline 4-tab bar (`Overview | Board N | Members M | Graph`)
+ * - Zero horizontal overflow at any pane width
+ * - Preserves window-targeted `AgentPermissionDialog` queue tagged `[memberName]`
+ */
+
+import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
+import { OctagonX, PauseCircle, X } from "lucide-react";
+import { memo, useCallback, useEffect, useMemo, useState } from "react";
+import { useTranslation } from "react-i18next";
+import { AgentPermissionDialog } from "@/components/agent/agent-permission-dialog";
+import { SwarmBoardTab } from "@/components/agent/swarm/swarm-board-tab";
+import { SwarmGraphTab } from "@/components/agent/swarm/swarm-graph-tab";
+import { SwarmMembersTab } from "@/components/agent/swarm/swarm-members-tab";
+import { SwarmOverviewTab } from "@/components/agent/swarm/swarm-overview-tab";
+import {
+	SwarmHiveIcon,
+	SwarmStatusDot,
+} from "@/components/agent/swarm/swarm-primitives";
+import {
+	Tooltip,
+	TooltipContent,
+	TooltipProvider,
+	TooltipTrigger,
+} from "@/components/ui/tooltip";
+import type { PermissionRequest } from "@/lib/agent/api";
+import { claimInteractiveRequest } from "@/lib/agent/interactive-claims";
+import {
+	type SwarmSidePaneTab,
+	subscribeSwarmEvents,
+	swarmStore,
+	useSwarmStore,
+} from "@/lib/agent/swarm-store";
+import {
+	isActiveSwarmStatus,
+	parseSwarmSessionId,
+} from "@/lib/agent/swarm-types";
+import { events } from "@/lib/core/bindings";
+import { errorMessage, notifyError } from "@/lib/core/notify";
+import { isTauri } from "@/lib/core/tauri";
+import { listenEventSafe } from "@/lib/core/tauri-events";
+import { cn } from "@/lib/core/utils";
+
+const TAB_ORDER: readonly SwarmSidePaneTab[] = [
+	"overview",
+	"board",
+	"members",
+	"graph",
+];
+
+export type SwarmSidePaneProps = {
+	swarmId: string | null;
+	onClose: () => void;
+	onOpenSource?: (ref: string) => void;
+	/** Set true when hosted inside a Dockview tab that already renders a close button. */
+	embedded?: boolean;
+	/** Set false when the host panel already renders Swarm permission dialogs. */
+	handlePermissions?: boolean;
+	className?: string;
+};
+
+export const SwarmSidePane = memo(function SwarmSidePane({
+	swarmId,
+	onClose,
+	onOpenSource,
+	embedded = false,
+	handlePermissions = true,
+	className,
+}: SwarmSidePaneProps) {
+	const { t } = useTranslation("agent");
+
+	const swarm = useSwarmStore((s) =>
+		swarmId ? (s.swarms[swarmId] ?? null) : null,
+	);
+	const sidePaneTab = useSwarmStore((s) => s.sidePaneTab);
+	const selectedMemberName = useSwarmStore((s) => s.selectedMemberName);
+	const streams = useSwarmStore((s) => s.streams);
+	const sending = useSwarmStore((s) => s.sending);
+	const mutating = useSwarmStore((s) => s.mutating);
+
+	const [permissionQueue, setPermissionQueue] = useState<PermissionRequest[]>(
+		[],
+	);
+
+	// Subscribe to shared Swarm events while pane is mounted (reference-counted).
+	useEffect(() => subscribeSwarmEvents(), []);
+
+	// Fetch snapshot if this swarmId is not yet in store.
+	useEffect(() => {
+		if (!swarmId || swarm || !isTauri()) return;
+		void swarmStore
+			.getState()
+			.refreshSwarm(swarmId)
+			.then((loaded) => {
+				if (!loaded) {
+					notifyError(t("swarm.errors.loadFailed"));
+				}
+			});
+	}, [swarm, swarmId, t]);
+
+	// Window-targeted permission request queue for standalone SwarmSidePane usage.
+	useEffect(() => {
+		if (!isTauri() || !handlePermissions) return;
+		return listenEventSafe(
+			events.agentPermissionRequest(getCurrentWebviewWindow()),
+			(payload) => {
+				const parsed = parseSwarmSessionId(payload.sessionId);
+				if (!parsed || (swarmId && parsed.swarmId !== swarmId)) return;
+				if (!claimInteractiveRequest(payload.requestId)) return;
+				const tagged: PermissionRequest = {
+					...payload,
+					title: `[${parsed.memberName}] ${payload.title}`,
+				};
+				setPermissionQueue((prev) => [...prev, tagged]);
+			},
+		);
+	}, [handlePermissions, swarmId]);
+
+	const activeMembersCount = useMemo(() => {
+		if (!swarm) return 0;
+		const active = swarm.members.filter(
+			(m) => m.isCoordinator || m.status !== "stopped",
+		).length;
+		return active > 0 ? active : swarm.members.length;
+	}, [swarm]);
+
+	const handleSelectTab = useCallback(
+		(tab: SwarmSidePaneTab) => {
+			if (tab === sidePaneTab && tab === "members") {
+				swarmStore.getState().selectMember(null);
+				return;
+			}
+			swarmStore.getState().setSidePaneTab(tab);
+		},
+		[sidePaneTab],
+	);
+
+	const handleNavigateToMember = useCallback((memberName: string) => {
+		swarmStore.getState().selectMember(memberName);
+		swarmStore.getState().setSidePaneTab("members");
+	}, []);
+
+	const handleViewAllMembers = useCallback(() => {
+		swarmStore.getState().selectMember(null);
+		swarmStore.getState().setSidePaneTab("members");
+	}, []);
+
+	const handleToggleMember = useCallback((memberName: string | null) => {
+		swarmStore.getState().selectMember(memberName);
+	}, []);
+
+	const handleSend = useCallback(
+		async (content: string, target: string) => {
+			if (!swarm) return;
+			try {
+				await swarmStore.getState().sendMessage(swarm.swarmId, content, target);
+			} catch (err) {
+				notifyError(t("swarm.errors.sendFailed"), {
+					description: errorMessage(err),
+				});
+				throw err;
+			}
+		},
+		[swarm, t],
+	);
+
+	const handleKillMember = useCallback(
+		async (memberName: string) => {
+			if (!swarm) return;
+			try {
+				await swarmStore.getState().killMember(swarm.swarmId, memberName);
+			} catch (err) {
+				notifyError(t("swarm.errors.killFailed"), {
+					description: errorMessage(err),
+				});
+			}
+		},
+		[swarm, t],
+	);
+
+	const handleInterrupt = useCallback(async () => {
+		if (!swarm) return;
+		try {
+			await swarmStore.getState().interruptSwarm(swarm.swarmId);
+		} catch (err) {
+			notifyError(t("swarm.errors.interruptFailed"), {
+				description: errorMessage(err),
+			});
+		}
+	}, [swarm, t]);
+
+	const handleStop = useCallback(async () => {
+		if (!swarm) return;
+		try {
+			await swarmStore.getState().stopSwarm(swarm.swarmId);
+		} catch (err) {
+			notifyError(t("swarm.errors.stopFailed"), {
+				description: errorMessage(err),
+			});
+		}
+	}, [swarm, t]);
+
+	const handleTabKeyDown = useCallback(
+		(e: React.KeyboardEvent<HTMLButtonElement>, currentIndex: number) => {
+			let nextIndex: number | null = null;
+			if (e.key === "ArrowRight") {
+				nextIndex = (currentIndex + 1) % TAB_ORDER.length;
+			} else if (e.key === "ArrowLeft") {
+				nextIndex = (currentIndex - 1 + TAB_ORDER.length) % TAB_ORDER.length;
+			} else if (e.key === "Home") {
+				nextIndex = 0;
+			} else if (e.key === "End") {
+				nextIndex = TAB_ORDER.length - 1;
+			}
+			if (nextIndex !== null) {
+				e.preventDefault();
+				swarmStore.getState().setSidePaneTab(TAB_ORDER[nextIndex]);
+			}
+		},
+		[],
+	);
+
+	const isLiveSwarm = swarm ? isActiveSwarmStatus(swarm.status) : false;
+
+	return (
+		<TooltipProvider delayDuration={300}>
+			<aside
+				aria-label={swarm?.title || t("swarm.title")}
+				data-swarm-side-pane
+				className={cn(
+					"flex h-full min-h-0 w-full min-w-0 flex-col overflow-hidden bg-sidebar text-foreground",
+					className,
+				)}
+			>
+				{/* Calm 1-Row Header */}
+				<header className="apple-glass-bar flex h-11 shrink-0 min-w-0 items-center justify-between gap-2 px-3.5">
+					<h2
+						title={swarm?.title || swarm?.goal || t("swarm.title")}
+						className="min-w-0 flex-1 truncate text-sm font-semibold tracking-[-0.012em] text-foreground"
+					>
+						{swarm?.title || t("swarm.title")}
+					</h2>
+
+					<div className="flex shrink-0 items-center gap-1">
+						{swarm ? (
+							<span className="inline-flex shrink-0 items-center gap-1.5 px-1.5 text-caption font-medium text-muted-foreground">
+								<SwarmStatusDot status={swarm.status} />
+								<span className="whitespace-nowrap">
+									{isLiveSwarm
+										? t("swarm.live")
+										: t(`swarm.status.${swarm.status}`)}
+								</span>
+							</span>
+						) : null}
+
+						{swarm?.status === "running" ? (
+							<Tooltip>
+								<TooltipTrigger asChild>
+									<button
+										type="button"
+										disabled={mutating}
+										aria-label={t("swarm.header.interrupt")}
+										onClick={() => void handleInterrupt()}
+										className="apple-press flex size-7 shrink-0 items-center justify-center rounded-lg text-warning outline-none transition-colors hover:bg-warning/12 focus-visible:ring-1 focus-visible:ring-ring disabled:opacity-40"
+									>
+										<PauseCircle className="size-3.5" aria-hidden />
+									</button>
+								</TooltipTrigger>
+								<TooltipContent side="bottom" className="text-xs">
+									{t("swarm.header.interrupt")}
+								</TooltipContent>
+							</Tooltip>
+						) : null}
+
+						{swarm && isLiveSwarm ? (
+							<Tooltip>
+								<TooltipTrigger asChild>
+									<button
+										type="button"
+										disabled={mutating}
+										aria-label={t("swarm.header.stop")}
+										onClick={() => void handleStop()}
+										className="apple-press flex size-7 shrink-0 items-center justify-center rounded-lg text-muted-foreground outline-none transition-colors hover:bg-destructive/12 hover:text-destructive focus-visible:ring-1 focus-visible:ring-ring disabled:opacity-40"
+									>
+										<OctagonX className="size-3.5" aria-hidden />
+									</button>
+								</TooltipTrigger>
+								<TooltipContent side="bottom" className="text-xs">
+									{t("swarm.header.stop")}
+								</TooltipContent>
+							</Tooltip>
+						) : null}
+
+						{!embedded ? (
+							<Tooltip>
+								<TooltipTrigger asChild>
+									<button
+										type="button"
+										aria-label={t("swarm.close")}
+										onClick={onClose}
+										className="apple-press flex size-7 shrink-0 items-center justify-center rounded-lg text-muted-foreground outline-none transition-colors hover:bg-foreground/[0.07] hover:text-foreground focus-visible:ring-1 focus-visible:ring-ring"
+									>
+										<X className="size-3.5" aria-hidden />
+									</button>
+								</TooltipTrigger>
+								<TooltipContent side="bottom" className="text-xs">
+									{t("swarm.close")}
+								</TooltipContent>
+							</Tooltip>
+						) : null}
+					</div>
+				</header>
+
+				{/* Crisp Underline 4-Tab Bar */}
+				<div
+					role="tablist"
+					aria-label={t("swarm.title")}
+					className="flex shrink-0 min-w-0 items-center gap-4 overflow-x-auto border-b border-foreground/[0.08] px-3.5"
+				>
+					{TAB_ORDER.map((tab, index) => {
+						const active = sidePaneTab === tab;
+						const count =
+							tab === "board"
+								? (swarm?.posts.length ?? 0)
+								: tab === "members"
+									? activeMembersCount
+									: null;
+						return (
+							<button
+								key={tab}
+								type="button"
+								role="tab"
+								aria-selected={active}
+								tabIndex={active ? 0 : -1}
+								onClick={() => handleSelectTab(tab)}
+								onKeyDown={(e) => handleTabKeyDown(e, index)}
+								className={cn(
+									"relative inline-flex shrink-0 items-center gap-1.5 py-2.5 text-xs whitespace-nowrap transition-colors outline-none focus-visible:text-foreground",
+									active
+										? "font-medium text-foreground after:absolute after:inset-x-0 after:bottom-0 after:h-[1.5px] after:rounded-full after:bg-foreground"
+										: "text-muted-foreground hover:text-foreground/85",
+								)}
+							>
+								<span>{t(`swarm.tabs.${tab}`)}</span>
+								{count !== null ? (
+									<span className="text-caption tabular-nums text-muted-foreground/80">
+										{count}
+									</span>
+								) : null}
+							</button>
+						);
+					})}
+				</div>
+
+				{/* Tab Body */}
+				<div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+					{!swarm ? (
+						<div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-2.5 px-6 text-center text-xs text-muted-foreground">
+							<SwarmHiveIcon className="size-6 opacity-45" />
+							<span>{t("swarm.overview.planning")}</span>
+						</div>
+					) : sidePaneTab === "overview" ? (
+						<SwarmOverviewTab
+							swarm={swarm}
+							streams={streams}
+							onSelectMember={handleNavigateToMember}
+							onViewAllMembers={handleViewAllMembers}
+						/>
+					) : sidePaneTab === "board" ? (
+						<SwarmBoardTab
+							swarm={swarm}
+							sending={sending}
+							onSelectMember={handleNavigateToMember}
+							onSend={handleSend}
+							onOpenSource={onOpenSource}
+						/>
+					) : sidePaneTab === "members" ? (
+						<SwarmMembersTab
+							swarm={swarm}
+							streams={streams}
+							selectedMemberName={selectedMemberName}
+							mutating={mutating}
+							onSelectMember={handleToggleMember}
+							onKillMember={handleKillMember}
+							onOpenSource={onOpenSource}
+						/>
+					) : (
+						<SwarmGraphTab
+							swarm={swarm}
+							onSelectMember={handleNavigateToMember}
+							onOpenSource={onOpenSource}
+						/>
+					)}
+				</div>
+
+				{handlePermissions ? (
+					<AgentPermissionDialog
+						permissionRequest={permissionQueue[0] ?? null}
+						onDismiss={() => setPermissionQueue((prev) => prev.slice(1))}
+					/>
+				) : null}
+			</aside>
+		</TooltipProvider>
+	);
+});

@@ -143,6 +143,7 @@ fn probe_shortcut(desc: &AgentDescriptor) -> Option<ProbeResult> {
         return Some(ProbeResult {
             agent_id: desc.id.clone(),
             available: false,
+            steering_supported: false,
             agent_name: None,
             protocol_version: None,
             error: desc
@@ -483,6 +484,7 @@ mod tests {
     fn builtin_zhihu() -> AgentDescriptor {
         AgentDescriptor {
             supports_shell: false,
+            supports_steering: false,
             id: crate::features::agent::models::ZHIHU_AGENT_ID.to_string(),
             name: "知乎".to_string(),
             template: AgentTemplate::Zhihu,

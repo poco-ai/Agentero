@@ -1,4 +1,12 @@
-import { type CSSProperties, memo, type RefObject, useRef } from "react";
+import {
+	type CSSProperties,
+	memo,
+	type RefObject,
+	useEffect,
+	useMemo,
+	useRef,
+	useState,
+} from "react";
 import { AgenteroRenderLayer } from "@/components/viewer/pdf/layers/agentero-render-layer";
 import { ReflowTileLayer } from "@/components/viewer/pdf/layers/reflow-tile-layer";
 import { cn } from "@/lib/core/utils";
@@ -68,6 +76,16 @@ function sameLinkLine(a: GlyphPlacement, b: GlyphPlacement): boolean {
 	return dy <= size * 0.35;
 }
 
+function samePlainTextLine(a: GlyphPlacement, b: GlyphPlacement): boolean {
+	if (a.assignment || b.assignment) return false;
+	if (a.unit.formula || b.unit.formula) return false;
+	const size = Math.max(a.unit.fontSize, b.unit.fontSize, 1);
+	if (Math.abs(a.unit.fontSize - b.unit.fontSize) > 0.25) return false;
+	if (Math.abs(a.unit.y - b.unit.y) > size * 0.25) return false;
+	const gap = b.unit.x - (a.unit.x + a.unit.width);
+	return gap >= -1 && gap <= size * 0.5;
+}
+
 // Full-width Han ideographs share a one-em advance in the transparent
 // selection font. Keep all other glyphs individually positioned, including
 // punctuation, formulas, changes of baseline and nonuniform spacing.
@@ -98,13 +116,12 @@ function chunkPlacements(
 		if (
 			prev &&
 			last &&
-			(sameLinkLine(prev, item) ||
-				(!prev.assignment &&
-					!item.assignment &&
-					sameTextRun(prev.unit, item.unit)))
-		)
+			(sameLinkLine(prev, item) || samePlainTextLine(prev, item))
+		) {
 			last.push(item);
-		else groups.push([item]);
+		} else {
+			groups.push([item]);
+		}
 	}
 	return groups;
 }
@@ -165,49 +182,110 @@ export const ReflowPageOverlay = memo(function ReflowPageOverlay({
 		point: { x: number; y: number; top: number; bottom: number } | null,
 	) => void;
 }) {
-	const reference = items.find((i) => i.reflow && i.bbox.w > 0 && i.bbox.h > 0);
-	const sx = reference?.reflow
-		? width / (reference.reflow.box.w / reference.bbox.w)
-		: 1;
-	const sy = reference?.reflow
-		? height / (reference.reflow.box.h / reference.bbox.h)
-		: 1;
+	const rootRef = useRef<HTMLDivElement>(null);
 	const renderRef: RefObject<HTMLDivElement | null> = useRef(null);
 	const linkHover = useCoalescedTranslatedLinkHover(onHoverLink);
-	const linksByItem = claimTranslateLinks(
-		items.filter((item) => item.reflowLayout),
-		links ?? [],
+	const [selectionReady, setSelectionReady] = useState(true);
+
+	useEffect(() => {
+		const node = rootRef.current;
+		if (!node || typeof IntersectionObserver === "undefined") return;
+		const observer = new IntersectionObserver(
+			(entries) => {
+				setSelectionReady(entries.some((entry) => entry.isIntersecting));
+			},
+			{ rootMargin: "200px 0px" },
+		);
+		observer.observe(node);
+		return () => observer.disconnect();
+	}, []);
+
+	const { sx, sy } = useMemo(() => {
+		const reference = items.find(
+			(i) => i.reflow && i.bbox.w > 0 && i.bbox.h > 0,
+		);
+		return {
+			sx: reference?.reflow
+				? width / (reference.reflow.box.w / reference.bbox.w)
+				: 1,
+			sy: reference?.reflow
+				? height / (reference.reflow.box.h / reference.bbox.h)
+				: 1,
+		};
+	}, [items, width, height]);
+
+	const hasTints = Boolean(tints && tints.size > 0);
+	const needsPreparedItems = selectionReady || hasTints;
+
+	const preparedItems = useMemo(() => {
+		if (!needsPreparedItems) return [];
+		const linksByItem = claimTranslateLinks(
+			items.filter((item) => item.reflowLayout),
+			links ?? [],
+		);
+		return items.flatMap((item) => {
+			const layout = item.reflowLayout;
+			if (!layout) return [];
+			const groups = reflowSentenceGroups(item, layout.units);
+			const text = layout.units.map((u) => u.text).join("");
+			const assignments = assignPreservedLinks(
+				text,
+				linksByItem.get(item.id) ?? [],
+				{
+					source: item.reflow?.source || item.source || item.raw,
+					...(glyphRuns?.length ? { block: item.bbox, runs: glyphRuns } : {}),
+				},
+			);
+			let offset = 0;
+			const placedGroups = groups.map((group) => {
+				const placed: GlyphPlacement[] = group.units.map((unit) => {
+					const start = offset;
+					offset += unit.text.length;
+					return {
+						unit,
+						start,
+						assignment:
+							assignments.find(
+								(assignment) =>
+									assignment.start < offset && assignment.end > start,
+							) ?? null,
+					};
+				});
+				return { index: group.index, runs: chunkPlacements(placed) };
+			});
+			return [{ item, layout, groups, placedGroups }];
+		});
+	}, [needsPreparedItems, items, links, glyphRuns]);
+
+	const fillBands = useMemo(
+		() =>
+			preparedItems.flatMap(({ item, groups }) =>
+				groups.flatMap((group) => {
+					const tint =
+						group.index === undefined
+							? undefined
+							: tints?.get(item.id)?.get(group.index);
+					if (!tint || tint.shape === "underline") return [];
+					return reflowHighlightLineBands(
+						group.units.map((unit) => glyphFrame(unit, 0, 0, sx, sy)),
+					).map((line) => (
+						<div
+							key={`${item.id}:${group.index}:${line.left}:${line.top}:${line.width}`}
+							style={{
+								position: "absolute",
+								...line,
+								backgroundColor: highlightFill(tint.color),
+								borderRadius: 1,
+							}}
+						/>
+					));
+				}),
+			),
+		[preparedItems, tints, sx, sy],
 	);
-	const placedItems = items.flatMap((item) => {
-		const layout = item.reflowLayout;
-		return layout
-			? [{ item, layout, groups: reflowSentenceGroups(item, layout.units) }]
-			: [];
-	});
-	const fillBands = placedItems.flatMap(({ item, groups }) =>
-		groups.flatMap((group) => {
-			const tint =
-				group.index === undefined
-					? undefined
-					: tints?.get(item.id)?.get(group.index);
-			if (!tint || tint.shape === "underline") return [];
-			return reflowHighlightLineBands(
-				group.units.map((unit) => glyphFrame(unit, 0, 0, sx, sy)),
-			).map((line) => (
-				<div
-					key={`${item.id}:${group.index}:${line.left}:${line.top}:${line.width}`}
-					style={{
-						position: "absolute",
-						...line,
-						backgroundColor: highlightFill(tint.color),
-						borderRadius: 1,
-					}}
-				/>
-			));
-		}),
-	);
+
 	return (
-		<div className="pointer-events-none absolute inset-0">
+		<div ref={rootRef} className="pointer-events-none absolute inset-0">
 			<div className="absolute inset-0 isolate">
 				{preview ? (
 					<img
@@ -262,208 +340,257 @@ export const ReflowPageOverlay = memo(function ReflowPageOverlay({
 					</div>
 				) : null}
 			</div>
-			{placedItems.map(({ item, layout, groups }) => {
-				const text = layout.units.map((u) => u.text).join("");
-				const assignments = assignPreservedLinks(
-					text,
-					linksByItem.get(item.id) ?? [],
-					{
-						source: item.reflow?.source || item.source || item.raw,
-						...(glyphRuns?.length ? { block: item.bbox, runs: glyphRuns } : {}),
-					},
-				);
-				let offset = 0;
-				const placedGroups = groups.map((group) => {
-					const placed: GlyphPlacement[] = group.units.map((unit) => {
-						const start = offset;
-						offset += unit.text.length;
-						return {
-							unit,
-							start,
-							assignment:
-								assignments.find(
-									(assignment) =>
-										assignment.start < offset && assignment.end > start,
-								) ?? null,
-						};
-					});
-					return { index: group.index, runs: chunkPlacements(placed) };
-				});
-				return (
-					<div
-						key={item.id}
-						data-layout-item={item.id}
-						// The preview raster already paints the translated glyphs. This
-						// layer provides the text geometry for hover and selection.
-						// Above the source citation hits (z-2) and the selection tint
-						// (z-5), same slot as the block-overlay glyphs.
-						data-reflow-selection="true"
-						className="pdf-translate-selection pointer-events-auto absolute z-[6] select-text"
-						onPointerDownCapture={(event) => {
-							if (event.button !== 0) return;
-							beginLinkPreviewDrag();
-						}}
-						style={{
-							left: layout.box.x * sx,
-							top: layout.box.y * sy,
-							width: layout.box.w * sx,
-							height: layout.box.h * sy,
-							color: "transparent",
-						}}
-					>
-						{placedGroups.map((group) => {
-							const tint =
-								group.index === undefined
-									? undefined
-									: tints?.get(item.id)?.get(group.index);
-							return (
-								<span key={group.index ?? "block"} data-sentence={group.index}>
-									{group.runs.map((run) => {
-										const first = run[0];
-										if (!first) return null;
-										const glyphStyle = (
-											frame: GlyphFrame,
-											fontSize: number,
-											left: number,
-											top: number,
-										): CSSProperties => ({
-											position: "absolute",
-											left: frame.left - left,
-											top: frame.top - top,
-											width: frame.width,
-											height: frame.height,
-											fontSize,
-											lineHeight: 1,
-											fontFamily: "serif",
-											whiteSpace: "pre",
-											color: "transparent",
-											textDecoration: "none",
-											...(tint?.shape === "underline"
-												? {
-														borderBottom: `2px solid ${HIGHLIGHT_HEX[tint.color]}`,
-														boxSizing: "border-box" as const,
-													}
-												: null),
-										});
-										const key = `${first.unit.x}-${first.unit.y}-${first.start}`;
-										const assignment = first.assignment;
-										if (!assignment) {
-											const frame = glyphFrame(
-												first.unit,
-												layout.box.x,
-												layout.box.y,
-												sx,
-												sy,
-											);
-											const size = first.unit.fontSize * sy;
-											const style = glyphStyle(frame, size, 0, 0);
-											if (run.length > 1) {
-												style.width = frame.width * run.length;
-												style.letterSpacing = frame.width - size;
-											}
-											return (
-												<span
-													key={key}
-													data-highlight-id={tint?.highlightId}
-													style={style}
-												>
-													{run.length === 1
-														? first.unit.text
-														: run.map(({ unit }) => unit.text).join("")}
-												</span>
-											);
-										}
-										const frames = run.map((placed) =>
-											glyphFrame(
-												placed.unit,
-												layout.box.x,
-												layout.box.y,
-												sx,
-												sy,
-											),
-										);
-										const left = Math.min(...frames.map((frame) => frame.left));
-										const top = Math.min(...frames.map((frame) => frame.top));
-										const right = Math.max(
-											...frames.map((frame) => frame.left + frame.width),
-										);
-										const bottom = Math.max(
-											...frames.map((frame) => frame.top + frame.height),
-										);
-										return (
-											<a
-												key={key}
-												data-highlight-id={tint?.highlightId}
-												href={assignment.url ?? "#"}
-												draggable={false}
-												aria-label={assignment.text}
-												data-translated-link={
-													assignment.key ?? assignment.url ?? ""
-												}
-												tabIndex={first.start === assignment.start ? 0 : -1}
-												className="select-text"
-												style={{
+			{selectionReady
+				? preparedItems.map(({ item, layout, placedGroups }) => {
+						return (
+							<div
+								key={item.id}
+								data-layout-item={item.id}
+								// The preview raster already paints the translated glyphs. This
+								// layer provides the text geometry for hover and selection.
+								// Above the source citation hits (z-2) and the selection tint
+								// (z-5), same slot as the block-overlay glyphs.
+								data-reflow-selection="true"
+								className="pdf-translate-selection pointer-events-auto absolute z-[6] select-text"
+								onPointerDownCapture={(event) => {
+									if (event.button !== 0) return;
+									beginLinkPreviewDrag();
+								}}
+								style={{
+									left: layout.box.x * sx,
+									top: layout.box.y * sy,
+									width: layout.box.w * sx,
+									height: layout.box.h * sy,
+									color: "transparent",
+								}}
+							>
+								{placedGroups.map((group) => {
+									const tint =
+										group.index === undefined
+											? undefined
+											: tints?.get(item.id)?.get(group.index);
+									return (
+										<span
+											key={group.index ?? "block"}
+											data-sentence={group.index}
+										>
+											{group.runs.map((run) => {
+												const first = run[0];
+												if (!first) return null;
+												const glyphStyle = (
+													frame: GlyphFrame,
+													fontSize: number,
+													left: number,
+													top: number,
+												): CSSProperties => ({
 													position: "absolute",
-													left,
-													top,
-													width: Math.max(0, right - left),
-													height: Math.max(0, bottom - top),
+													left: frame.left - left,
+													top: frame.top - top,
+													width: frame.width,
+													height: frame.height,
+													fontSize,
+													lineHeight: 1,
+													fontFamily: "serif",
+													whiteSpace: "pre",
 													color: "transparent",
 													textDecoration: "none",
-												}}
-												onDragStart={(event) => event.preventDefault()}
-												onPointerDown={(event) => {
-													if (event.button !== 0) return;
-													rememberTranslatedLinkOrigin(event.currentTarget, {
-														x: event.clientX,
-														y: event.clientY,
-													});
-												}}
-												onClick={(event) => {
-													activateTranslatedLinkClick(event, () => {
-														onOpenLink?.(assignment);
-													});
-												}}
-												onPointerEnter={(event) => {
-													if (linkHoverSuppressed(event.buttons)) return;
-													const b = event.currentTarget.getBoundingClientRect();
-													linkHover.enter(assignment, {
-														x: b.left + b.width / 2,
-														y: b.bottom,
-														top: b.top,
-														bottom: b.bottom,
-													});
-												}}
-												onPointerLeave={() => {
-													linkHover.leave();
-												}}
-											>
-												{run.map((placed, index) => {
-													const frame = frames[index];
-													if (!frame) return null;
+													...(tint?.shape === "underline"
+														? {
+																borderBottom: `2px solid ${HIGHLIGHT_HEX[tint.color]}`,
+																boxSizing: "border-box" as const,
+															}
+														: null),
+												});
+												const key = `${first.unit.x}-${first.unit.y}-${first.start}`;
+												const assignment = first.assignment;
+												if (!assignment) {
+													const firstFrame = glyphFrame(
+														first.unit,
+														layout.box.x,
+														layout.box.y,
+														sx,
+														sy,
+													);
+													const size = first.unit.fontSize * sy;
+													if (run.length === 1) {
+														return (
+															<span
+																key={key}
+																data-highlight-id={tint?.highlightId}
+																style={glyphStyle(firstFrame, size, 0, 0)}
+															>
+																{first.unit.text}
+															</span>
+														);
+													}
+													let uniform = true;
+													for (let index = 1; index < run.length; index += 1) {
+														const previous = run[index - 1];
+														const current = run[index];
+														if (
+															!previous ||
+															!current ||
+															!sameTextRun(previous.unit, current.unit)
+														) {
+															uniform = false;
+															break;
+														}
+													}
+													if (uniform) {
+														const style = glyphStyle(firstFrame, size, 0, 0);
+														style.width = firstFrame.width * run.length;
+														style.letterSpacing = firstFrame.width - size;
+														return (
+															<span
+																key={key}
+																data-highlight-id={tint?.highlightId}
+																style={style}
+															>
+																{run.map((placed) => placed.unit.text).join("")}
+															</span>
+														);
+													}
+													const frames = run.map((placed) =>
+														glyphFrame(
+															placed.unit,
+															layout.box.x,
+															layout.box.y,
+															sx,
+															sy,
+														),
+													);
+													const left = Math.min(
+														...frames.map((frame) => frame.left),
+													);
+													const top = Math.min(
+														...frames.map((frame) => frame.top),
+													);
+													const right = Math.max(
+														...frames.map((frame) => frame.left + frame.width),
+													);
+													const bottom = Math.max(
+														...frames.map((frame) => frame.top + frame.height),
+													);
 													return (
 														<span
-															key={`${placed.unit.x}-${placed.unit.y}-${placed.unit.text}`}
+															key={key}
+															data-highlight-id={tint?.highlightId}
 															style={glyphStyle(
-																frame,
-																placed.unit.fontSize * sy,
-																left,
-																top,
+																{
+																	left,
+																	top,
+																	width: Math.max(0, right - left),
+																	height: Math.max(0, bottom - top),
+																},
+																size,
+																0,
+																0,
 															)}
 														>
-															{placed.unit.text}
+															{run.map((placed) => placed.unit.text).join("")}
 														</span>
 													);
-												})}
-											</a>
-										);
-									})}
-								</span>
-							);
-						})}
-					</div>
-				);
-			})}
+												}
+												const frames = run.map((placed) =>
+													glyphFrame(
+														placed.unit,
+														layout.box.x,
+														layout.box.y,
+														sx,
+														sy,
+													),
+												);
+												const left = Math.min(
+													...frames.map((frame) => frame.left),
+												);
+												const top = Math.min(
+													...frames.map((frame) => frame.top),
+												);
+												const right = Math.max(
+													...frames.map((frame) => frame.left + frame.width),
+												);
+												const bottom = Math.max(
+													...frames.map((frame) => frame.top + frame.height),
+												);
+												return (
+													<a
+														key={key}
+														data-highlight-id={tint?.highlightId}
+														href={assignment.url ?? "#"}
+														draggable={false}
+														aria-label={assignment.text}
+														data-translated-link={
+															assignment.key ?? assignment.url ?? ""
+														}
+														tabIndex={first.start === assignment.start ? 0 : -1}
+														className="select-text"
+														style={{
+															position: "absolute",
+															left,
+															top,
+															width: Math.max(0, right - left),
+															height: Math.max(0, bottom - top),
+															color: "transparent",
+															textDecoration: "none",
+														}}
+														onDragStart={(event) => event.preventDefault()}
+														onPointerDown={(event) => {
+															if (event.button !== 0) return;
+															rememberTranslatedLinkOrigin(
+																event.currentTarget,
+																{
+																	x: event.clientX,
+																	y: event.clientY,
+																},
+															);
+														}}
+														onClick={(event) => {
+															activateTranslatedLinkClick(event, () => {
+																onOpenLink?.(assignment);
+															});
+														}}
+														onPointerEnter={(event) => {
+															if (linkHoverSuppressed(event.buttons)) return;
+															const b =
+																event.currentTarget.getBoundingClientRect();
+															linkHover.enter(assignment, {
+																x: b.left + b.width / 2,
+																y: b.bottom,
+																top: b.top,
+																bottom: b.bottom,
+															});
+														}}
+														onPointerLeave={() => {
+															linkHover.leave();
+														}}
+													>
+														{run.map((placed, index) => {
+															const frame = frames[index];
+															if (!frame) return null;
+															return (
+																<span
+																	key={`${placed.unit.x}-${placed.unit.y}-${placed.unit.text}`}
+																	style={glyphStyle(
+																		frame,
+																		placed.unit.fontSize * sy,
+																		left,
+																		top,
+																	)}
+																>
+																	{placed.unit.text}
+																</span>
+															);
+														})}
+													</a>
+												);
+											})}
+										</span>
+									);
+								})}
+							</div>
+						);
+					})
+				: null}
 		</div>
 	);
 });

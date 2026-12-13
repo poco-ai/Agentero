@@ -185,6 +185,7 @@ pub async fn agent_probe(
         let result = ProbeResult {
             agent_id: id.clone(),
             available: false,
+            steering_supported: false,
             agent_name: None,
             protocol_version: None,
             error: desc

@@ -1,12 +1,18 @@
 use super::{
-    blob_key, gunzip_limited, local, snapshot, AppError, FileEntry, MergePlan, Progress,
-    RemoteStore, SyncOutcome,
+    blob_key, local,
+    progress::{emit_throttled, map_file_bytes, ProgressThrottle, PROGRESS_EMIT_INTERVAL},
+    snapshot, AppError, FileEntry, MergePlan, Progress, ProgressSample, RemoteStore, SyncOutcome,
 };
+use flate2::read::GzDecoder;
 use futures_util::stream::{self, StreamExt, TryStreamExt};
+use sha2::{Digest, Sha256};
 use std::future::Future;
+use std::io::{Read, Write};
+use std::path::Path;
 use std::pin::Pin;
-use std::sync::atomic::{AtomicUsize, Ordering};
-use std::{collections::BTreeMap, fs, io::Write, path::Path};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::Mutex;
+use std::{collections::BTreeMap, fs};
 
 /// Concurrent blob GETs per pass. Object stores (R2/S3) and the official
 /// cloud scale fine, and the request count is unchanged — only the network
@@ -54,9 +60,25 @@ pub(super) async fn prepare_local<S: RemoteStore>(
         // force a higher-ranked obligation that rustc's release check
         // rejects (`FnOnce is not general enough`).
         let total = plan.downloads.len();
+        let bytes_total: u64 = plan.downloads.iter().map(|(_, entry)| entry.size).sum();
         let done = AtomicUsize::new(0);
+        let bytes_done = AtomicU64::new(0);
+        let throttle = Mutex::new(ProgressThrottle::new(PROGRESS_EMIT_INTERVAL));
         let fetched = stream::iter(plan.downloads.iter().cloned())
-            .map(|(rel, entry)| fetch_boxed(client, vault, progress, &done, total, rel, entry))
+            .map(|(rel, entry)| {
+                fetch_boxed(
+                    client,
+                    vault,
+                    progress,
+                    &done,
+                    total,
+                    &bytes_done,
+                    bytes_total,
+                    &throttle,
+                    rel,
+                    entry,
+                )
+            })
             .buffer_unordered(DOWNLOAD_CONCURRENCY)
             .try_collect::<Vec<_>>()
             .await?;
@@ -67,92 +89,189 @@ pub(super) async fn prepare_local<S: RemoteStore>(
 
 /// Box the generic fetch future into a trait object so the stream pipeline
 /// sees one concrete item type.
-#[allow(clippy::type_complexity)]
+#[allow(clippy::type_complexity, clippy::too_many_arguments)]
 fn fetch_boxed<'a, S: RemoteStore>(
     client: &'a S,
     vault: &'a Path,
     progress: Progress<'a>,
     done: &'a AtomicUsize,
     total: usize,
+    bytes_done: &'a AtomicU64,
+    bytes_total: u64,
+    throttle: &'a Mutex<ProgressThrottle>,
     rel: String,
     entry: FileEntry,
 ) -> Pin<Box<dyn Future<Output = Result<(String, tempfile::TempPath), AppError>> + Send + 'a>> {
     Box::pin(fetch_and_stage(
-        client, vault, progress, done, total, rel, entry,
+        client,
+        vault,
+        progress,
+        done,
+        total,
+        bytes_done,
+        bytes_total,
+        throttle,
+        rel,
+        entry,
     ))
 }
 
 /// One entry of the download pipeline: reuse the resume cache when it already
-/// holds this blob (a previously interrupted pass), otherwise GET the blob —
-/// the concurrency slot is freed as soon as bytes land — then gunzip +
-/// hash-verify on the blocking pool, record the verified bytes for resumption,
-/// and stage to a temp file locally.
+/// holds this blob (a previously interrupted pass), otherwise stream the
+/// compressed object to a temp file — reporting network bytes — then gunzip +
+/// hash-verify into the staged file on the blocking pool, record the verified
+/// bytes for resumption, and keep the staged raw file for the apply step.
+#[allow(clippy::too_many_arguments)]
 async fn fetch_and_stage<S: RemoteStore>(
     client: &S,
     vault: &Path,
     progress: Progress<'_>,
     done: &AtomicUsize,
     total: usize,
+    bytes_done: &AtomicU64,
+    bytes_total: u64,
+    throttle: &Mutex<ProgressThrottle>,
     rel: String,
     entry: FileEntry,
 ) -> Result<(String, tempfile::TempPath), AppError> {
-    let advance = || progress("download", done.fetch_add(1, Ordering::Relaxed) + 1, total);
+    let report = |current: usize, done_bytes: u64, force: bool| {
+        emit_throttled(
+            progress,
+            throttle,
+            ProgressSample::bytes("download", current, total, done_bytes, bytes_total),
+            force,
+        );
+    };
     let cached = local::download_cache_file(vault, &entry.hash);
-    if let Some(raw) = read_cached(&cached, &entry).await? {
-        let mut staged = local::stage_file(vault)?;
-        staged.write_all(&raw)?;
-        advance();
-        return Ok((rel, staged.into_temp_path()));
+    // Close the creation handle before reopening the path: Windows may not
+    // permit a second create/truncate while the tempfile handle is open.
+    let staged = local::stage_file(vault)?.into_temp_path();
+    let cached_ok = {
+        let cached = cached.clone();
+        let staged_path = staged.to_path_buf();
+        let entry = entry.clone();
+        tokio::task::spawn_blocking(move || verify_and_copy_cache(&cached, &staged_path, &entry))
+            .await
+            .map_err(|e| AppError::message(format!("cache worker: {e}")))??
+    };
+    if cached_ok {
+        let aggregated = bytes_done.fetch_add(entry.size, Ordering::Relaxed) + entry.size;
+        let current = done.fetch_add(1, Ordering::Relaxed) + 1;
+        report(current, aggregated, true);
+        return Ok((rel, staged));
     }
-    let (bytes, _) = client
-        .get(&blob_key(&entry.hash))
-        .await?
-        .ok_or_else(|| AppError::message(format!("blob missing for {rel}")))?;
-    let size = entry.size;
-    let hash = entry.hash.clone();
-    let rel_corrupt = rel.clone();
-    let decoded = tokio::task::spawn_blocking(move || -> Result<Vec<u8>, AppError> {
-        let raw = gunzip_limited(&bytes, size)?;
-        if raw.len() as u64 != size || snapshot::hash_bytes(&raw) != hash {
-            return Err(AppError::message(format!("blob corrupt for {rel_corrupt}")));
-        }
-        Ok(raw)
+
+    let compressed = local::stage_file(vault)?.into_temp_path();
+    let file_reported = AtomicU64::new(0);
+    let file_size = entry.size;
+    let on_bytes = |net_done: u64, net_total: Option<u64>| {
+        let mapped = map_file_bytes(file_size, net_done, net_total);
+        let previous = file_reported.swap(mapped, Ordering::Relaxed);
+        let aggregated = if mapped > previous {
+            bytes_done.fetch_add(mapped - previous, Ordering::Relaxed) + (mapped - previous)
+        } else {
+            bytes_done.load(Ordering::Relaxed)
+        };
+        report(done.load(Ordering::Relaxed), aggregated, false);
+    };
+    let found = client
+        .get_to_file_with_progress(&blob_key(&entry.hash), &compressed, &on_bytes)
+        .await?;
+    if found.is_none() {
+        return Err(AppError::message(format!("blob missing for {rel}")));
+    }
+
+    let compressed_path = compressed.to_path_buf();
+    let staged_path = staged.to_path_buf();
+    let decode_path = staged_path.clone();
+    let entry_for_decode = entry.clone();
+    let rel_for_decode = rel.clone();
+    tokio::task::spawn_blocking(move || {
+        decode_into_file(
+            &compressed_path,
+            &decode_path,
+            &entry_for_decode,
+            &rel_for_decode,
+        )
     })
     .await
     .map_err(|e| AppError::message(format!("download worker: {e}")))??;
-    local::store_download(vault, &entry.hash, &decoded)?;
-    let mut staged = local::stage_file(vault)?;
-    staged.write_all(&decoded)?;
-    advance();
-    Ok((rel, staged.into_temp_path()))
+    local::store_download_file(vault, &entry.hash, &staged_path)?;
+
+    let previous = file_reported.swap(entry.size, Ordering::Relaxed);
+    let aggregated = if entry.size > previous {
+        bytes_done.fetch_add(entry.size - previous, Ordering::Relaxed) + (entry.size - previous)
+    } else {
+        bytes_done.load(Ordering::Relaxed)
+    };
+    let current = done.fetch_add(1, Ordering::Relaxed) + 1;
+    report(current, aggregated, true);
+    Ok((rel, staged))
 }
 
-/// Read and verify one cached download. `Ok(None)` means stale or corrupt
-/// (the entry is dropped); the caller refetches.
-async fn read_cached(path: &Path, entry: &FileEntry) -> Result<Option<Vec<u8>>, AppError> {
-    if !path.exists() {
-        return Ok(None);
+/// Verify one cache entry while copying it into the staged file. A stale or
+/// corrupt entry is dropped and the caller refetches.
+fn verify_and_copy_cache(cache: &Path, dest: &Path, entry: &FileEntry) -> Result<bool, AppError> {
+    if !cache.exists() {
+        return Ok(false);
     }
-    let size = entry.size;
-    let hash = entry.hash.clone();
-    let path = path.to_path_buf();
-    let verified = tokio::task::spawn_blocking(move || {
-        let Ok(bytes) = fs::read(&path) else {
-            return Ok(None);
-        };
-        if bytes.len() as u64 == size && snapshot::hash_bytes(&bytes) == hash {
-            return Ok(Some(bytes));
+    let Ok(mut source) = fs::File::open(cache) else {
+        return Ok(false);
+    };
+    if source.metadata()?.len() != entry.size {
+        let _ = fs::remove_file(cache);
+        return Ok(false);
+    }
+    let mut target = fs::File::create(dest)?;
+    let mut hasher = Sha256::new();
+    let mut buf = [0u8; 65536];
+    let mut total = 0_u64;
+    loop {
+        let n = source.read(&mut buf)?;
+        if n == 0 {
+            break;
         }
-        // A stale entry can only come from external tampering with the cache;
-        // drop it and let the fetch replace the file.
-        let _ = fs::remove_file(&path);
-        Ok::<_, AppError>(None)
-    })
-    .await
-    .map_err(|e| AppError::message(format!("cache worker: {e}")))?;
-    verified
+        total = total.saturating_add(n as u64);
+        hasher.update(&buf[..n]);
+        target.write_all(&buf[..n])?;
+    }
+    if total != entry.size || hex::encode(hasher.finalize()) != entry.hash {
+        let _ = fs::remove_file(cache);
+        return Ok(false);
+    }
+    Ok(true)
 }
 
+/// Decompress a downloaded blob into the staged file while verifying the
+/// declared size and content hash. `take(size + 1)` detects a stream that
+/// would exceed the manifest's cap without allocating it.
+fn decode_into_file(
+    source: &Path,
+    dest: &Path,
+    entry: &FileEntry,
+    rel: &str,
+) -> Result<(), AppError> {
+    let file = fs::File::open(source)?;
+    let mut decoder = GzDecoder::new(file).take(entry.size.saturating_add(1));
+    let mut target = fs::File::create(dest)?;
+    let mut hasher = Sha256::new();
+    let mut buf = [0u8; 65536];
+    let mut total = 0_u64;
+    loop {
+        let n = decoder.read(&mut buf)?;
+        if n == 0 {
+            break;
+        }
+        total = total.saturating_add(n as u64);
+        hasher.update(&buf[..n]);
+        target.write_all(&buf[..n])?;
+    }
+    target.flush()?;
+    if total != entry.size || hex::encode(hasher.finalize()) != entry.hash {
+        return Err(AppError::message(format!("blob corrupt for {rel}")));
+    }
+    Ok(())
+}
 impl PreparedLocal {
     pub(super) fn apply(
         self,
@@ -282,6 +401,7 @@ fn verify_local_unchanged(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::features::sync::engine::ByteTotals;
     use crate::features::sync::store::RemoteStore;
     use std::collections::BTreeMap;
     use std::sync::atomic::AtomicUsize;
@@ -363,7 +483,7 @@ mod tests {
         // A previous pass already landed and verified this blob.
         local::store_download(&vault, &entry.hash, &raw).unwrap();
 
-        let progress: &(dyn Fn(&str, usize, usize) + Send + Sync) = &|_, _, _| {};
+        let progress: Progress<'_> = &|_| {};
         let prepared = prepare_local(&vault, &store, &plan, &BTreeMap::new(), progress)
             .await
             .unwrap();
@@ -387,7 +507,7 @@ mod tests {
             ..Default::default()
         };
 
-        let progress: &(dyn Fn(&str, usize, usize) + Send + Sync) = &|_, _, _| {};
+        let progress: Progress<'_> = &|_| {};
         let prepared = prepare_local(&vault, &store, &plan, &BTreeMap::new(), progress)
             .await
             .unwrap();
@@ -422,11 +542,57 @@ mod tests {
             downloads: vec![("notes/b.md".to_string(), entry.clone())],
             ..Default::default()
         };
-        let progress: &(dyn Fn(&str, usize, usize) + Send + Sync) = &|_, _, _| {};
+        let progress: Progress<'_> = &|_| {};
         prepare_local(&vault, &store, &plan, &BTreeMap::new(), progress)
             .await
             .unwrap();
         assert_eq!(store.gets.load(Ordering::Relaxed), 1);
+        let _ = std::fs::remove_dir_all(&vault);
+    }
+
+    /// The download phase reports original-file bytes, not the compressed
+    /// object size, and the final sample lands exactly on the manifest size.
+    #[tokio::test]
+    async fn download_reports_byte_progress() {
+        let vault = tmp_vault("bytes");
+        let raw = vec![7_u8; 120_000];
+        let entry = entry_for(&raw);
+        let blob_key = super::super::blob_key(&entry.hash);
+        let store = CountingStore::new(BTreeMap::from([(blob_key, gzip(&raw))]));
+        let plan = MergePlan {
+            downloads: vec![("papers/big.pdf".to_string(), entry.clone())],
+            ..Default::default()
+        };
+        let samples = Mutex::new(Vec::<(String, usize, usize, Option<ByteTotals>)>::new());
+        let progress = |sample: ProgressSample<'_>| {
+            samples.lock().unwrap().push((
+                sample.phase.to_string(),
+                sample.current,
+                sample.total,
+                sample.bytes,
+            ));
+        };
+        let prepared = prepare_local(&vault, &store, &plan, &BTreeMap::new(), &progress)
+            .await
+            .unwrap();
+        let samples = samples.lock().unwrap();
+        let downloads: Vec<_> = samples
+            .iter()
+            .filter(|(phase, ..)| phase == "download")
+            .collect();
+        assert!(!downloads.is_empty());
+        let last = downloads.last().unwrap();
+        assert_eq!(last.1, 1);
+        assert_eq!(last.2, 1);
+        assert_eq!(
+            last.3,
+            Some(ByteTotals {
+                done: entry.size,
+                total: entry.size,
+            })
+        );
+        drop(samples);
+        drop(prepared);
         let _ = std::fs::remove_dir_all(&vault);
     }
 }

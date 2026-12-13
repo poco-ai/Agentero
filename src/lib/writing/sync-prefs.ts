@@ -8,22 +8,34 @@ import {
 	type StorageLike,
 	writeJsonStorage,
 } from "@/lib/core/storage";
+import {
+	DEFAULT_WRITING_SYNC_PREFS,
+	WRITING_SYNC_INTERVALS,
+	type WritingGitHubSyncConfig,
+} from "@/lib/writing/sync-config";
+
+export {
+	WRITING_SYNC_INTERVALS,
+	type WritingSyncMode,
+} from "@/lib/writing/sync-config";
 
 export const WRITING_SYNC_MODE_KEY = "agentero.writing.syncMode.v1";
 
-export const WRITING_SYNC_INTERVALS = [5, 15, 30, 60] as const;
+export type WritingSyncPrefs = Pick<
+	WritingGitHubSyncConfig,
+	"mode" | "intervalMinutes"
+>;
 
-export type WritingSyncMode = "manual" | "onCompile" | "interval";
+const DEFAULT_PREFS: WritingSyncPrefs = DEFAULT_WRITING_SYNC_PREFS;
 
-export type WritingSyncPrefs = {
-	mode: WritingSyncMode;
-	intervalMinutes: number;
-};
-
-const DEFAULT_PREFS: WritingSyncPrefs = {
-	mode: "onCompile",
-	intervalMinutes: 15,
-};
+export function writingSyncPrefsFromConfig(
+	config: WritingGitHubSyncConfig | null | undefined,
+): WritingSyncPrefs {
+	return {
+		mode: config?.mode ?? DEFAULT_PREFS.mode,
+		intervalMinutes: config?.intervalMinutes ?? DEFAULT_PREFS.intervalMinutes,
+	};
+}
 
 type Stored = Record<string, WritingSyncPrefs>;
 

@@ -1,10 +1,12 @@
 //! ACP session list / load and history ReplayBuilder.
 
 use crate::core::error::AppError;
-use crate::features::agent::acp::client::{timed_acp_load_session, timed_acp_request};
+use crate::features::agent::acp::client::{
+    close_acp_session_best_effort, timed_acp_load_session, timed_acp_request,
+};
 use crate::features::agent::acp::updates::{
-    detect_subagent_meta, plan_priority_str, plan_status_str, text_from_content_block,
-    tool_kind_str, tool_status_str, ToolOutputAccumulator,
+    detect_subagent_meta, native_plan_entries, text_from_content_block, tool_kind_str,
+    tool_status_str, ToolUpdateState,
 };
 use crate::features::agent::models::{
     AcpHistoryLine, AcpHistoryPart, AcpHistoryTool, AcpListSessionsResult, AcpLoadSessionResult,
@@ -183,7 +185,16 @@ pub async fn fork_acp_session(
     )
     .await
     .map_err(|e| AppError::domain("acp", format!("acp: fork session: {e}")))?;
-    Ok(Some(resp.session_id.to_string()))
+    let forked_id = resp.session_id;
+    let forked_id_str = forked_id.to_string();
+    // Release the newly forked session on the read-only query connection so
+    // the turn connection that subsequently resumes it does not collide with
+    // exclusive session locks (e.g. Codex's `thread_active_writer`).
+    if !conn.is_stopped() && !conn.has_active_load_for(&forked_id_str) {
+        close_acp_session_best_effort(&conn.connection, &desc.id, &forked_id, conn.caps.close)
+            .await;
+    }
+    Ok(Some(forked_id_str))
 }
 
 /// Delete one session via ACP `session/delete`.
@@ -224,12 +235,14 @@ pub async fn delete_acp_session(
 pub(crate) struct ReplayBuilder {
     lines: Vec<ReplayLine>,
     title: Option<String>,
-    tool_outputs: ToolOutputAccumulator,
+    tools: ToolUpdateState,
 }
 
 struct ReplayLine {
     is_user: bool,
     parts: Vec<AcpHistoryPart>,
+    // Latest snapshot per source, ordered by arrival. Only the winner is exported.
+    plan_snapshots: Vec<(Option<String>, Vec<AgentPlanEntry>)>,
     trailing_msg_id: Option<String>,
 }
 
@@ -238,6 +251,7 @@ impl ReplayLine {
         Self {
             is_user: false,
             parts: Vec::new(),
+            plan_snapshots: Vec::new(),
             trailing_msg_id: None,
         }
     }
@@ -277,6 +291,7 @@ impl ReplayBuilder {
             self.lines.push(ReplayLine {
                 is_user: true,
                 parts: vec![AcpHistoryPart::Text { text }],
+                plan_snapshots: Vec::new(),
                 trailing_msg_id: msg_id,
             });
             return;
@@ -332,21 +347,21 @@ impl ReplayBuilder {
         input: Option<serde_json::Value>,
         output: Option<serde_json::Value>,
     ) {
-        self.apply_tool_with_meta(id, title, kind, status, input, output, None);
+        self.apply_tool_with_meta(&id, title, kind, status, input, output, None);
     }
 
     #[allow(clippy::too_many_arguments)]
     fn apply_tool_with_meta(
         &mut self,
-        id: String,
+        id: &str,
         title: Option<String>,
         kind: Option<String>,
         status: Option<String>,
         input: Option<serde_json::Value>,
         output: Option<serde_json::Value>,
         meta: Option<&serde_json::Map<String, serde_json::Value>>,
-    ) {
-        for line in self.lines.iter_mut().rev() {
+    ) -> usize {
+        for (index, line) in self.lines.iter_mut().enumerate().rev() {
             for part in line.parts.iter_mut().rev() {
                 if let AcpHistoryPart::Tool { tool } = part {
                     if tool.id == id {
@@ -374,7 +389,7 @@ impl ReplayBuilder {
                         ) {
                             tool.subagent = Some(detected);
                         }
-                        return;
+                        return index;
                     }
                 }
             }
@@ -390,7 +405,7 @@ impl ReplayBuilder {
         );
         self.current_agent_line().parts.push(AcpHistoryPart::Tool {
             tool: Box::new(AcpHistoryTool {
-                id,
+                id: id.to_owned(),
                 title: title_resolved,
                 kind: kind_resolved,
                 status: status.unwrap_or_else(|| "pending".to_string()),
@@ -399,18 +414,39 @@ impl ReplayBuilder {
                 subagent,
             }),
         });
+        self.lines.len() - 1
     }
 
-    fn apply_plan(&mut self, entries: Vec<AgentPlanEntry>) {
-        let line = self.current_agent_line();
-        if let Some(AcpHistoryPart::Plan { entries: e }) = line
+    fn apply_plan(&mut self, entries: Vec<AgentPlanEntry>, tool: Option<(&str, usize)>) {
+        let (source, line) = match tool {
+            Some((id, index)) => (Some(id), &mut self.lines[index]),
+            None => (None, self.current_agent_line()),
+        };
+        line.plan_snapshots
+            .retain(|(id, _)| id.as_deref() != source);
+        if source.is_none() || !entries.is_empty() {
+            line.plan_snapshots
+                .push((source.map(str::to_owned), entries));
+        }
+        let slot = line
             .parts
-            .iter_mut()
-            .find(|p| matches!(p, AcpHistoryPart::Plan { .. }))
-        {
-            *e = entries;
-        } else {
-            line.parts.push(AcpHistoryPart::Plan { entries });
+            .iter()
+            .position(|part| matches!(part, AcpHistoryPart::Plan { .. }));
+        match (slot, line.plan_snapshots.last()) {
+            (Some(index), Some((_, entries))) => {
+                line.parts[index] = AcpHistoryPart::Plan {
+                    entries: entries.clone(),
+                };
+            }
+            (None, Some((_, entries))) => {
+                line.parts.push(AcpHistoryPart::Plan {
+                    entries: entries.clone(),
+                });
+            }
+            (Some(index), None) => {
+                line.parts.remove(index);
+            }
+            (None, None) => {}
         }
     }
 
@@ -450,6 +486,7 @@ impl ReplayBuilder {
             if line.is_user {
                 out.push(AcpHistoryLine {
                     artifacts: Vec::new(),
+                    changed_files: Vec::new(),
                     id,
                     kind: "user".to_string(),
                     text,
@@ -460,6 +497,7 @@ impl ReplayBuilder {
             } else {
                 out.push(AcpHistoryLine {
                     artifacts: Vec::new(),
+                    changed_files: Vec::new(),
                     id,
                     kind: "agent".to_string(),
                     sources: Vec::new(),
@@ -527,8 +565,21 @@ pub async fn load_acp_session(
             .block_task(),
     )
     .await;
-    conn.unregister_load(&session_id, &replay);
+    let session_idle = conn.unregister_load(&session_id, &replay);
     result.map_err(|e| AppError::domain("acp", format!("acp: load session: {e}")))?;
+    // The query connection only replays transcripts and never sends prompts.
+    // Close the loaded session when no concurrent load shares it so exclusive
+    // session locks (e.g. Codex's `thread_active_writer`) are released before
+    // a turn connection resumes the same session.
+    if session_idle && !conn.is_stopped() {
+        close_acp_session_best_effort(
+            &conn.connection,
+            &desc.id,
+            &SessionId::new(session_id.as_str()),
+            conn.caps.close,
+        )
+        .await;
+    }
 
     // ACP replies only after replaying the history. The SDK dispatches
     // notifications in order and completes each handler before the next
@@ -565,14 +616,20 @@ pub(crate) fn apply_replay_update(builder: &mut ReplayBuilder, update: &SessionU
         }
         SessionUpdate::ToolCall(tc) => {
             let id = tc.tool_call_id.to_string();
-            let output = builder.tool_outputs.output_for_update(
+            let output = builder.tools.output_for_update(
                 &id,
                 tc.raw_output.clone(),
                 &tc.content,
                 tc.meta.as_ref(),
             );
-            builder.apply_tool_with_meta(
-                id,
+            let plan = builder.tools.plan_for_update(
+                &id,
+                tc.name.as_deref(),
+                Some(&tc.title),
+                tc.raw_input.as_ref(),
+            );
+            let line = builder.apply_tool_with_meta(
+                &id,
                 Some(tc.title.clone()),
                 Some(tool_kind_str(tc.kind).to_string()),
                 Some(tool_status_str(tc.status).to_string()),
@@ -580,18 +637,27 @@ pub(crate) fn apply_replay_update(builder: &mut ReplayBuilder, update: &SessionU
                 output,
                 tc.meta.as_ref(),
             );
+            if let Some(entries) = plan {
+                builder.apply_plan(entries, Some((&id, line)));
+            }
         }
         SessionUpdate::ToolCallUpdate(upd) => {
             let f = &upd.fields;
             let id = upd.tool_call_id.to_string();
-            let output = builder.tool_outputs.output_for_update(
+            let output = builder.tools.output_for_update(
                 &id,
                 f.raw_output.clone(),
                 f.content.as_deref().unwrap_or_default(),
                 upd.meta.as_ref(),
             );
-            builder.apply_tool_with_meta(
-                id,
+            let plan = builder.tools.plan_for_update(
+                &id,
+                f.name.as_deref(),
+                f.title.as_deref(),
+                f.raw_input.as_ref(),
+            );
+            let line = builder.apply_tool_with_meta(
+                &id,
                 f.title.clone(),
                 f.kind.map(tool_kind_str).map(str::to_string),
                 f.status.map(tool_status_str).map(str::to_string),
@@ -599,19 +665,11 @@ pub(crate) fn apply_replay_update(builder: &mut ReplayBuilder, update: &SessionU
                 output,
                 upd.meta.as_ref(),
             );
+            if let Some(entries) = plan {
+                builder.apply_plan(entries, Some((&id, line)));
+            }
         }
-        SessionUpdate::Plan(plan) => {
-            builder.apply_plan(
-                plan.entries
-                    .iter()
-                    .map(|e| AgentPlanEntry {
-                        content: e.content.clone(),
-                        status: plan_status_str(&e.status).to_string(),
-                        priority: plan_priority_str(&e.priority).to_string(),
-                    })
-                    .collect(),
-            );
-        }
+        SessionUpdate::Plan(plan) => builder.apply_plan(native_plan_entries(plan), None),
         SessionUpdate::SessionInfoUpdate(info) => {
             if let agent_client_protocol::schema::MaybeUndefined::Value(t) = &info.title {
                 builder.title = Some(t.clone());
@@ -811,11 +869,11 @@ mod replay_builder_tests {
     #[test]
     fn plan_snapshots_replace_the_single_plan_part() {
         let mut b = ReplayBuilder::default();
-        b.apply_plan(vec![plan("step one", "pending")]);
-        b.apply_plan(vec![
-            plan("step one", "completed"),
-            plan("step two", "pending"),
-        ]);
+        b.apply_plan(vec![plan("step one", "pending")], None);
+        b.apply_plan(
+            vec![plan("step one", "completed"), plan("step two", "pending")],
+            None,
+        );
 
         let (lines, _) = b.finish();
         assert_eq!(lines[0].parts.len(), 1);

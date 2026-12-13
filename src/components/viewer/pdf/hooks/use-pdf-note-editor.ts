@@ -40,6 +40,8 @@ export type UsePdfNoteEditorOptions = {
 		comment: string,
 	) => void;
 	deleteHighlightAnnotation: (pageIndex: number, id: string) => void;
+	/** Native PDF markup is read-only; the editor must not open on it. */
+	isSidecarAnnotation: (id: string) => boolean;
 	/** Visual-mark comment writer / deleter (rail cards). */
 	updateVisualComment: (id: string, comment: string) => void;
 	deleteVisualTraceById: (id: string) => void;
@@ -65,6 +67,7 @@ export function usePdfNoteEditor({
 	rectsForHighlight,
 	updateHighlightComment,
 	deleteHighlightAnnotation,
+	isSidecarAnnotation,
 	updateVisualComment,
 	deleteVisualTraceById,
 }: UsePdfNoteEditorOptions): PdfNoteEditor {
@@ -89,23 +92,25 @@ export function usePdfNoteEditor({
 
 	const openEditorForAnnotation = useCallback(
 		(id: string) => {
+			if (!isSidecarAnnotation(id)) return;
 			const tracked = annotationCap?.forDocument(docId).getAnnotationById(id);
 			if (!tracked || !isLiveAnnotation(tracked)) return;
 			const obj = tracked.object;
-			if (!isTextMarkupObject(obj)) return;
+			const markup = isTextMarkupObject(obj);
 			beginRailEdit({
 				id,
 				pageIndex: obj.pageIndex,
 				kind: "highlight",
 				comment: obj.contents?.trim() ?? "",
-				quote: highlightQuoteOf(obj),
-				color: highlightColorOf(obj),
-				shape: textMarkupKindOf(obj),
+				quote: markup ? highlightQuoteOf(obj) : "",
+				color: markup ? highlightColorOf(obj) : "yellow",
+				shape: markup ? textMarkupKindOf(obj) : "highlight",
 				anchorY: anchorYForHighlight(id),
 				rects: rectsForHighlight(id),
 			});
 		},
 		[
+			isSidecarAnnotation,
 			annotationCap,
 			docId,
 			beginRailEdit,
@@ -116,6 +121,7 @@ export function usePdfNoteEditor({
 
 	const saveRailEdit = useCallback(
 		(comment: PageAnnotationComment, text: string) => {
+			if (comment.kind !== "visual" && !isSidecarAnnotation(comment.id)) return;
 			const trimmed = text.trim();
 			if (comment.isNew && !trimmed) {
 				if (comment.kind === "visual") {
@@ -133,6 +139,7 @@ export function usePdfNoteEditor({
 			setRailEdit((current) => (current?.id === comment.id ? null : current));
 		},
 		[
+			isSidecarAnnotation,
 			updateHighlightComment,
 			updateVisualComment,
 			deleteHighlightAnnotation,
@@ -142,6 +149,7 @@ export function usePdfNoteEditor({
 
 	const deleteRailComment = useCallback(
 		(comment: PageAnnotationComment) => {
+			if (comment.kind !== "visual" && !isSidecarAnnotation(comment.id)) return;
 			if (comment.kind === "visual") {
 				deleteVisualTraceById(comment.id);
 			} else {
@@ -149,7 +157,7 @@ export function usePdfNoteEditor({
 			}
 			setRailEdit((current) => (current?.id === comment.id ? null : current));
 		},
-		[deleteHighlightAnnotation, deleteVisualTraceById],
+		[isSidecarAnnotation, deleteHighlightAnnotation, deleteVisualTraceById],
 	);
 
 	return {

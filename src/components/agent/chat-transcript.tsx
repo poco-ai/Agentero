@@ -82,6 +82,7 @@ import {
 	LooseSelectionChips,
 } from "@/components/agent/sent-annotation-chip";
 import { SubagentToolCard } from "@/components/agent/subagent-card";
+import { TurnChangesCard } from "@/components/agent/turn-changes-card";
 import { ConversationToc } from "@/components/agent/zen/conversation-toc";
 import { ZhihuDiscussions } from "@/components/agent/zhihu-discussions";
 import {
@@ -204,9 +205,9 @@ function AskUserToolAnswers({
 	);
 }
 
-function isNonTextPart(part: AgentPart): boolean {
+function isProcessPart(part: AgentPart): boolean {
 	return (
-		part.type === "reasoning" || part.type === "plan" || part.type === "tool"
+		part.type === "reasoning" || (part.type === "tool" && !part.tool.subagent)
 	);
 }
 
@@ -276,7 +277,7 @@ type AgentProcessCollapsibleProps = {
 	children: ReactNode;
 };
 
-/** Fold reasoning/plan/tool parts into one "Chain of Thought" block once the turn is done. */
+/** Fold reasoning and tool details into one "Chain of Thought" block once the turn is done. */
 function AgentProcessCollapsible({
 	rowKey,
 	partOpenState,
@@ -549,6 +550,7 @@ const ChatTranscriptRow = memo(function ChatTranscriptRow({
 								onOpenPath={onOpenSource}
 								chipsOnly
 								visuals={visuals}
+								annotationSnapshots={line.annotationSnapshots}
 							/>
 						</div>
 					) : null}
@@ -682,6 +684,7 @@ const ChatTranscriptRow = memo(function ChatTranscriptRow({
 									<InlineChipText
 										markup={chipMarkup}
 										visuals={visuals}
+										annotationSnapshots={line.annotationSnapshots}
 										onOpenPath={onOpenSource}
 									/>
 								) : annotationCards.length > 0 ? (
@@ -788,17 +791,12 @@ const ChatTranscriptRow = memo(function ChatTranscriptRow({
 				return (
 					<Plan
 						key={partKey}
-						className={cn(
-							"shadow-none",
-							insideProcess
-								? "mb-0 rounded-none border-0 bg-transparent"
-								: "mb-2",
-						)}
+						className="mb-2 shadow-none"
 						isStreaming={planStreaming}
 						open={partOpenState[partKey] ?? true}
 						onOpenChange={(open) => onPartOpenChange(partKey, open)}
 					>
-						<PlanHeader className={insideProcess ? "px-2 py-2" : undefined}>
+						<PlanHeader>
 							<div className="min-w-0 flex-1 space-y-1">
 								<PlanTitle>{t("plan.title")}</PlanTitle>
 								<PlanDescription>
@@ -813,7 +811,7 @@ const ChatTranscriptRow = memo(function ChatTranscriptRow({
 								<PlanTrigger />
 							</PlanAction>
 						</PlanHeader>
-						<PlanContent className={insideProcess ? "px-2 pb-2 pt-0" : "pt-0"}>
+						<PlanContent className="pt-0">
 							<ol className="space-y-2">
 								{plan.map((entry) => (
 									<PlanStep
@@ -942,15 +940,10 @@ const ChatTranscriptRow = memo(function ChatTranscriptRow({
 			);
 		};
 
-		const isSubagentPart = (p: AgentPart) =>
-			p.type === "tool" && Boolean(p.tool.subagent);
-		const nonTextParts = parts.filter(
-			(p) => isNonTextPart(p) && !isSubagentPart(p),
-		);
-		const visibleInlineParts = parts.filter(
-			(p) => !isNonTextPart(p) || isSubagentPart(p),
-		);
-		const groupNonText = !line.streaming && nonTextParts.length > 0;
+		// Plans are progress for the user, not hidden reasoning/tool details.
+		const processParts = parts.filter(isProcessPart);
+		const visibleInlineParts = parts.filter((part) => !isProcessPart(part));
+		const groupProcess = !isStreaming && processParts.length > 0;
 		const turnTps = formatTps(line.telemetry?.tokensPerSecond);
 		const turnElapsed = formatDurationMs(line.telemetry?.elapsedMs);
 		const turnMetaLabel = [turnTps, turnElapsed].filter(Boolean).join(" · ");
@@ -964,14 +957,14 @@ const ChatTranscriptRow = memo(function ChatTranscriptRow({
 				<div className="flex min-w-0 flex-1 flex-col gap-3">
 					<Message from="assistant">
 						<MessageContent className="w-full gap-3 text-base leading-relaxed">
-							{groupNonText ? (
+							{groupProcess ? (
 								<>
 									<AgentProcessCollapsible
 										rowKey={rowKey}
 										partOpenState={partOpenState}
 										onPartOpenChange={onPartOpenChange}
 									>
-										{nonTextParts.map((part, index) =>
+										{processParts.map((part, index) =>
 											renderAgentPart(part, index, true),
 										)}
 									</AgentProcessCollapsible>
@@ -981,18 +974,15 @@ const ChatTranscriptRow = memo(function ChatTranscriptRow({
 								</>
 							) : isStreaming ? (
 								<>
-									{/* Default view mirrors the old compact stream: one live line
-									    plus answer text. Clicking the line reveals the synchronized
-									    reasoning / plan / tool parts in place; clicking again folds
-									    them back. */}
-									{parts.length === 0 || nonTextParts.length > 0 || phase ? (
+									{/* The live line reveals reasoning / tool details; plans and answers stay inline. */}
+									{parts.length === 0 || processParts.length > 0 || phase ? (
 										<StreamingActivityRow
 											parts={parts}
 											streaming={isStreaming}
 											phase={phase}
 											expanded={showLiveProcess}
 											onToggle={
-												nonTextParts.length > 0
+												processParts.length > 0
 													? () => onPartOpenChange(liveKey, !showLiveProcess)
 													: undefined
 											}
@@ -1003,7 +993,7 @@ const ChatTranscriptRow = memo(function ChatTranscriptRow({
 												renderAgentPart(part, index, false),
 											)
 										: parts.map((part, index) =>
-												isNonTextPart(part) && !isSubagentPart(part)
+												isProcessPart(part)
 													? null
 													: renderAgentPart(part, index, false),
 											)}
@@ -1020,6 +1010,9 @@ const ChatTranscriptRow = memo(function ChatTranscriptRow({
 									onOpen={handlers.onOpenArtifact}
 								/>
 							))}
+						{!line.streaming && line.changedFiles?.length ? (
+							<TurnChangesCard files={line.changedFiles} />
+						) : null}
 						{!line.streaming && line.promptOnly ? (
 							<p className="px-1 text-xs text-muted-foreground">
 								{t("promptOnlySources")}
@@ -1137,6 +1130,7 @@ function TranscriptBody({
 	forceVirtualize,
 	wide,
 	phase,
+	transcriptFooter,
 }: {
 	lines: ChatLine[];
 	activeTabId: string;
@@ -1153,6 +1147,8 @@ function TranscriptBody({
 	wide?: boolean;
 	/** Loading phase, forwarded only to the last streaming agent row. */
 	phase?: AgentPhaseState | null;
+	/** Optional inline row appended right below the latest reply (e.g. Swarm UI trigger). */
+	transcriptFooter?: ReactNode;
 }) {
 	const { rowVirtualizer, virtualized } = useTranscriptVirtualizer({
 		lines,
@@ -1243,11 +1239,24 @@ function TranscriptBody({
 							data-toc-row={index}
 							key={transcriptLineKey(line, activeTabId)}
 							messageId={transcriptLineKey(line, activeTabId)}
-							className="[content-visibility:visible]"
+							className={
+								editingLineId === line.id ||
+								(line.kind === "agent" && line.streaming)
+									? "[content-visibility:visible] [contain:layout_style]"
+									: "[contain:layout_style]"
+							}
 						>
 							{renderRow(line)}
 						</MessageScrollerItem>
 					))}
+					{transcriptFooter ? (
+						<MessageScrollerItem
+							messageId={`footer:${activeTabId}`}
+							className="[contain:layout_style]"
+						>
+							{transcriptFooter}
+						</MessageScrollerItem>
+					) : null}
 				</MessageScrollerContent>
 			</>
 		);
@@ -1272,7 +1281,7 @@ function TranscriptBody({
 						// pb-8 replaces the flex gap-8 spacing (absolute rows have no gap).
 						<div
 							key={virtualRow.key}
-							className="absolute top-0 left-0 w-full pb-6"
+							className="absolute top-0 left-0 w-full pb-6 [contain:layout_style]"
 							style={{ transform: `translateY(${virtualRow.start}px)` }}
 							ref={rowVirtualizer.measureElement}
 							data-index={virtualRow.index}
@@ -1282,6 +1291,14 @@ function TranscriptBody({
 						</div>
 					))}
 				</MessageScrollerItem>
+				{transcriptFooter ? (
+					<MessageScrollerItem
+						messageId={`footer:${activeTabId}`}
+						className="pt-1 [contain:layout_style]"
+					>
+						{transcriptFooter}
+					</MessageScrollerItem>
+				) : null}
 			</MessageScrollerContent>
 		</>
 	);
@@ -1324,6 +1341,7 @@ export const ChatTranscript = memo(function ChatTranscript({
 	paper = null,
 	phase = null,
 	welcome,
+	transcriptFooter,
 }: {
 	activeTabId: string;
 	hydratingSessionId: string | null;
@@ -1367,6 +1385,8 @@ export const ChatTranscript = memo(function ChatTranscript({
 	 * workspace). Replaces the generic empty state on a fresh draft only.
 	 */
 	welcome?: ReactNode;
+	/** Optional inline row appended right below the latest reply (e.g. Swarm UI trigger). */
+	transcriptFooter?: ReactNode;
 }) {
 	const { t } = useTranslation("agent");
 	// PERF: owned here instead of the panel — streaming flushes swap the
@@ -1596,6 +1616,7 @@ export const ChatTranscript = memo(function ChatTranscript({
 						forceVirtualize={forceVirtualize}
 						wide={wide}
 						phase={phase}
+						transcriptFooter={transcriptFooter}
 					/>
 				)}
 			</ConversationContent>

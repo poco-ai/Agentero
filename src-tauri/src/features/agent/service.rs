@@ -10,8 +10,8 @@ use crate::core::log_util::{trunc, OpTimer};
 use crate::features::agent::acp::client::agent_spawn_cwd;
 use crate::features::agent::models::{
     AcpDeleteSessionResult, AcpForkSessionResult, AcpListSessionsResult, AcpLoadSessionResult,
-    AgentListResponse, AgentOnly, AgentRegistryState, AgentStatusEvent, AskUserResponseRequest,
-    CatalogScanResponse, ElicitationResponseRequest, PermissionResponded,
+    AgentListResponse, AgentOnly, AgentRegistryState, AgentStatusEvent, AgentSteerOutcome,
+    AskUserResponseRequest, CatalogScanResponse, ElicitationResponseRequest, PermissionResponded,
     PermissionResponseRequest, ProbeResult, RunOnceAccepted, RunOnceRequest,
 };
 use crate::features::agent::remote_host::RemoteAgentHosts;
@@ -75,6 +75,7 @@ pub async fn probe_catalog(
         let result = ProbeResult {
             agent_id: desc.id.clone(),
             available: false,
+            steering_supported: false,
             agent_name: None,
             protocol_version: None,
             error: desc
@@ -96,6 +97,15 @@ pub async fn probe_catalog(
 pub fn cancel_run(runs: &AgentRunController, session_id: &str) -> Result<bool, AppError> {
     runs.cancel(session_id)?;
     Ok(true)
+}
+
+/// Service for `agent_steer_run`.
+pub async fn steer_run(
+    runs: &AgentRunController,
+    session_id: &str,
+    prompt: String,
+) -> Result<AgentSteerOutcome, AppError> {
+    runs.steer(session_id, prompt).await
 }
 
 /// Service for `agent_respond_permission`.
@@ -281,6 +291,7 @@ pub async fn accept_run_once(
     let log_agent_id = desc.id.clone();
     let session_agent_id = log_agent_id.clone();
     let remote_for_spawn = remote_target_early;
+    let run_controller = runs.clone();
     tauri::async_runtime::spawn(async move {
         let run_result = run_once(RunOnceParams {
             app: events.clone(),
@@ -307,6 +318,7 @@ pub async fn accept_run_once(
             response_language: request.response_language,
             personal_prompt: request.personal_prompt,
             cancellation,
+            run_controller: Some(run_controller),
             remote: remote_for_spawn,
             resume_session_id: request.session_id.clone(),
             warm_pool: Some(warm_pool),
@@ -418,6 +430,7 @@ pub async fn list_sessions(
 pub async fn load_session(
     registry: &AgentRegistry,
     remote_hosts: &dyn RemoteAgentHosts,
+    pool: &AgentWarmPool,
     queries: &Arc<AgentQueryPool>,
     agent_id: Option<String>,
     session_id: String,
@@ -432,6 +445,7 @@ pub async fn load_session(
             lines: Vec::new(),
         });
     }
+    pool.release_idle_session(&desc.id, &session_id).await;
     let remote_target = remote_hosts.resolve_target(vault_path.as_deref()).await?;
     let cwd = agent_spawn_cwd(remote_target.as_deref(), vault_path.as_deref())?;
     let mut result =

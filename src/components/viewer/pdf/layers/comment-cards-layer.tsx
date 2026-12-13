@@ -723,14 +723,20 @@ const CommentCard = memo(function CommentCard({
 						<div
 							role="button"
 							tabIndex={0}
-							className="block w-full cursor-text text-left outline-none focus-visible:ring-1 focus-visible:ring-ring"
+							className={
+								item.readOnly
+									? "block w-full cursor-default text-left"
+									: "block w-full cursor-text text-left outline-none focus-visible:ring-1 focus-visible:ring-ring"
+							}
 							onClick={(e) => {
 								e.stopPropagation();
+								if (item.readOnly) return;
 								if ((e.target as Element).closest("a, button")) return;
 								onOpen(item);
 							}}
 							onKeyDown={(e) => {
 								if (e.target !== e.currentTarget) return;
+								if (item.readOnly) return;
 								if (e.key === "Enter" || e.key === " ") {
 									e.preventDefault();
 									onOpen(item);
@@ -850,22 +856,24 @@ const CommentCard = memo(function CommentCard({
 					</TooltipTrigger>
 					<TooltipContent>{t("pdfExplain.addToSidebarChat")}</TooltipContent>
 				</Tooltip>
-				<Tooltip>
-					<TooltipTrigger asChild>
-						<QuietIconButton
-							tone="destructive"
-							aria-label={t("annotations.delete")}
-							onClick={(e) => {
-								e.stopPropagation();
-								cancelledRef.current = true;
-								onDelete(item);
-							}}
-						>
-							<Trash2 className="size-3.5" />
-						</QuietIconButton>
-					</TooltipTrigger>
-					<TooltipContent>{t("annotations.delete")}</TooltipContent>
-				</Tooltip>
+				{item.readOnly ? null : (
+					<Tooltip>
+						<TooltipTrigger asChild>
+							<QuietIconButton
+								tone="destructive"
+								aria-label={t("annotations.delete")}
+								onClick={(e) => {
+									e.stopPropagation();
+									cancelledRef.current = true;
+									onDelete(item);
+								}}
+							>
+								<Trash2 className="size-3.5" />
+							</QuietIconButton>
+						</TooltipTrigger>
+						<TooltipContent>{t("annotations.delete")}</TooltipContent>
+					</Tooltip>
+				)}
 			</div>
 		</div>
 	);

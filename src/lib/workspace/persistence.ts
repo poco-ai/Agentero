@@ -10,10 +10,12 @@ import {
 	notifyUndo,
 	notifyWarning,
 } from "@/lib/core/notify";
+import { normalizePath } from "@/lib/core/path";
 import { isTauri } from "@/lib/core/tauri";
 import { localFileToArrayBuffer } from "@/lib/paper";
 import { isRecentBookmarkWrite } from "@/lib/pdf/bookmark-echo";
 import { isResearchTablePath } from "@/lib/research-table/model";
+import { noteUserSaveBaseline } from "@/lib/review/api";
 import {
 	isMarkdownPath,
 	isPathMissingError,
@@ -116,9 +118,27 @@ const persistOutcomes: Record<
 > = {
 	markdown: (path, content, writerId) => {
 		primeSeedCache(path, content);
+		// A distinct case variant in either pane must not receive this file's
+		// bytes. Otherwise retain the folded-path behavior for Vault aliases.
+		const exact = normalizePath(path);
+		const folded = normalizeTabPath(path);
+		const hasCaseSibling = openDocuments().some((tab) =>
+			[tab.path, tab.notesPath].some(
+				(candidate) =>
+					candidate &&
+					normalizeTabPath(candidate) === folded &&
+					normalizePath(candidate) !== exact,
+			),
+		);
 		const conflicts: string[] = [];
 		updateDocuments((prev) => {
-			const next = syncTabSeedsForPath(prev, path, content, writerId);
+			const next = syncTabSeedsForPath(
+				prev,
+				path,
+				content,
+				writerId,
+				hasCaseSibling ? normalizePath : normalizeTabPath,
+			);
 			for (let i = 0; i < next.length; i++) {
 				if (next[i].markdownConflict && !prev[i].markdownConflict) {
 					conflicts.push(next[i].id);
@@ -521,6 +541,7 @@ function persistTextLike(
 				}
 				await writeVaultFile(path, content);
 				if (!session.isActive()) return false;
+				noteUserSaveBaseline(getVaultPath(), path, content, lastSaved);
 				lastOwnWriteByPath.set(normalizedPath, { content, writerId });
 				// Advance the seed and remember the body before any await. Wiki
 				// indexing yields long enough for the watcher echo to land; if the

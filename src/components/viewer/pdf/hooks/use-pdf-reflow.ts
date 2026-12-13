@@ -12,6 +12,7 @@ import type {
 import { createReflowBuildCache } from "@/lib/pdf/reflow/build-cache";
 import { ReflowBuildEngine } from "@/lib/pdf/reflow/builder";
 import { createReflowIrCache } from "@/lib/pdf/reflow/cache";
+import { ReflowFontError } from "@/lib/pdf/reflow/fonts";
 import { NO_REGIONS, ReflowPreviewSession } from "@/lib/pdf/reflow/preview";
 import { prepareReflowItems } from "@/lib/pdf/reflow/service";
 import { writeVaultBytes } from "@/lib/vault/fs";
@@ -43,6 +44,7 @@ export function usePdfReflow(
 		regions,
 		items,
 		running,
+		pageOnly,
 		paperAbsPath,
 		paperKey,
 		pdfBytes,
@@ -52,6 +54,7 @@ export function usePdfReflow(
 		regions,
 		items,
 		running,
+		pageOnly,
 		paperAbsPath,
 		paperKey,
 		pdfBytes,
@@ -95,6 +98,18 @@ export function usePdfReflow(
 		},
 		[],
 	);
+	const retryFonts = useCallback((value: ReflowPreviewSession) => {
+		if (session.current !== value) return;
+		const { items, regions, running, pageOnly } = current.current;
+		value.retryFonts(items, regions ?? NO_REGIONS, running, pageOnly);
+	}, []);
+	const fontDescription = useCallback(
+		(error: ReflowFontError) => {
+			const message = t(`pdf.layoutTranslate.fontFailure.${error.kind}`);
+			return error.file ? `${message} (${error.file})` : message;
+		},
+		[t],
+	);
 	useEffect(() => {
 		if (!engine || !document || !documentKey) return;
 		// Reflow builds get their own PDFium engine (a private copy of the
@@ -104,10 +119,22 @@ export function usePdfReflow(
 			engine,
 			document,
 			() => setRevision((n) => n + 1),
-			(error) =>
-				notifyError(t("pdf.layoutTranslate.reflowFailed"), {
-					description: errorText(error),
-				}),
+			(error) => {
+				if (error instanceof ReflowFontError) {
+					notifyError(t("pdf.layoutTranslate.reflowFailed"), {
+						id: `reflow-fonts-${documentKey}`,
+						description: fontDescription(error),
+						action: {
+							label: t("pdf.layoutTranslate.retryReflow"),
+							onClick: () => retryFonts(value),
+						},
+					});
+				} else {
+					notifyError(t("pdf.layoutTranslate.reflowFailed"), {
+						description: errorText(error),
+					});
+				}
+			},
 			build,
 			createReflowBuildCache(
 				{
@@ -123,7 +150,7 @@ export function usePdfReflow(
 			value.dispose();
 			if (session.current === value) session.current = null;
 		};
-	}, [engine, document, documentKey, t]);
+	}, [engine, document, documentKey, t, fontDescription, retryFonts]);
 	// Re-run when the owning session is recreated, even if inputs are unchanged.
 	// biome-ignore lint/correctness/useExhaustiveDependencies: session lifetime dependencies
 	useEffect(() => {
@@ -173,13 +200,21 @@ export function usePdfReflow(
 			} catch (error) {
 				if (session.current !== value) return;
 				notifyError(t("pdf.layoutTranslate.reflowFailed"), {
-					description: errorText(error),
+					description:
+						error instanceof ReflowFontError
+							? fontDescription(error)
+							: errorText(error),
 				});
 			}
 		},
-		[t],
+		[t, fontDescription],
 	);
+	const active = session.current;
 	return {
+		retryReflow:
+			items.length && active?.needsFontRetry
+				? () => retryFonts(active)
+				: undefined,
 		prepare,
 		reflowItems,
 		reflowBusy: session.current?.busy ?? false,

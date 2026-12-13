@@ -3,6 +3,7 @@
 import { useEffect, useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { EmbedStatus } from "@/components/editor/embeds/embed-status";
+import { MarkdownImage } from "@/components/editor/markdown-export-image";
 import { useMarkdownExportMode } from "@/components/editor/markdown-export-mode-context";
 import { PdfViewer } from "@/components/viewer";
 import { useVaultStore } from "@/hooks/use-app-stores";
@@ -227,7 +228,7 @@ export function WikiAttachmentEmbed({
 				: { kind: "loading" as const };
 	const attachmentBytes = state.kind === "ready" ? state.bytes : null;
 	const imageResourceKey =
-		kind === "image" && attachmentBytes
+		kind === "image" && !exportMode && attachmentBytes
 			? JSON.stringify([requestKey, imageMimeFromPath(targetPath)])
 			: null;
 	const [imageResource, setImageResource] = useState<{
@@ -240,6 +241,7 @@ export function WikiAttachmentEmbed({
 			: null;
 
 	useEffect(() => {
+		if (kind === "image" && exportMode) return;
 		// Export mode only needs a path placeholder for PDF attachments.
 		if (kind === "pdf" && exportMode) {
 			setLoad({
@@ -284,17 +286,13 @@ export function WikiAttachmentEmbed({
 		return lease.release;
 	}, [attachmentBytes, imageResourceKey, targetPath]);
 
-	if (state.kind === "loading") {
-		return <EmbedStatus exportPending message={t("embed.loading")} />;
-	}
-	if (state.kind === "error") {
-		return <EmbedStatus message={t("embed.error")} />;
-	}
-	if (kind === "image" && state.kind === "ready" && imageSource) {
+	const displaySource = exportMode ? targetPath : imageSource;
+	if (kind === "image" && displaySource) {
 		return (
 			<span className="flex justify-center p-3">
-				<img
-					src={imageSource}
+				<MarkdownImage
+					absolutePath={absoluteTarget}
+					src={displaySource}
 					alt={targetPath}
 					className={cn(
 						"max-w-full rounded-sm object-contain",
@@ -304,11 +302,17 @@ export function WikiAttachmentEmbed({
 						width: dimensions?.width,
 						height: dimensions?.height,
 					}}
-					loading={expandEmbeds ? "eager" : "lazy"}
+					loading="lazy"
 					draggable={false}
 				/>
 			</span>
 		);
+	}
+	if (state.kind === "loading") {
+		return <EmbedStatus exportPending message={t("embed.loading")} />;
+	}
+	if (state.kind === "error") {
+		return <EmbedStatus message={t("embed.error")} />;
 	}
 	if (kind === "image" && state.kind === "ready") {
 		return <EmbedStatus exportPending message={t("embed.loading")} />;

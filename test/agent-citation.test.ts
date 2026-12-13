@@ -617,4 +617,13 @@ describe("#584 math `<` truncated by streaming repair", () => {
 		const html = render("use ``a<n`` here");
 		expect(html).toContain("a&lt;n");
 	});
+
+	it("renders mhchem formulas in Agent messages without a KaTeX error (#1389)", () => {
+		const html = render(
+			String.raw`Water is $\ce{H2O}$ and $\ce{2H2 + O2 -> 2H2O}$.`,
+		);
+
+		expect(html).not.toContain("katex-error");
+		expect(html.match(/class="katex"/g)).toHaveLength(2);
+	});
 });

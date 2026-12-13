@@ -27,7 +27,7 @@ import {
 	vaultFileDragGeneration,
 	vaultFileDragPaths,
 } from "@/lib/core/vault-file-drag";
-import { isPaperAssetPath, isPaperDirectory } from "@/lib/paper";
+import { arePaperNotes, isPaperAssetPath, isPaperDirectory } from "@/lib/paper";
 import {
 	dataTransferHasFiles,
 	pdfsFromPaths,
@@ -125,16 +125,17 @@ export function useTreeDragDrop({
 	);
 
 	/**
-	 * Folder an item lands in when dropped on this row. A paper unit is a leaf,
-	 * so dropping on it (like a plain file) lands in its parent folder; only a
-	 * plain/org directory accepts items into itself.
+	 * Folder an item lands in when dropped on this row. Notes enter a paper
+	 * unit; anything else treats the paper row like a plain file and lands in
+	 * its parent folder. Only a plain/org directory takes every item into itself.
 	 */
 	const dropDirFor = useCallback(
-		(path: string): string => {
+		(path: string, paths: string[]): string => {
 			const node = byPath.get(path);
 			if (
 				node?.kind === "directory" &&
-				!isPaperDirectory(node.path, node.children)
+				(!isPaperDirectory(node.path, node.children) ||
+					arePaperNotes(paths, (dragged) => byPath.get(dragged)))
 			) {
 				return path;
 			}
@@ -152,7 +153,7 @@ export function useTreeDragDrop({
 			if (activeDrag?.length && canDrop(path, activeDrag)) {
 				e.preventDefault();
 				e.dataTransfer.dropEffect = "move";
-				const highlightPath = dropDirFor(path);
+				const highlightPath = dropDirFor(path, activeDrag);
 				if (dropTarget !== highlightPath) {
 					setDropTarget(highlightPath);
 				}
@@ -193,7 +194,7 @@ export function useTreeDragDrop({
 			setDropTarget(null);
 			endVaultFileDrag();
 			if (!onDropMove || !canDrop(targetPath, paths)) return;
-			const destDir = dropDirFor(targetPath);
+			const destDir = dropDirFor(targetPath, paths);
 			// Skip items already in the destination folder; moving them would be a no-op.
 			const movingPaths = paths.filter((p) => dirnameOf(p) !== destDir);
 			if (movingPaths.length === 0) return;
@@ -307,7 +308,7 @@ export function useTreeDragDrop({
 				if (payload.type === "enter" || payload.type === "over") {
 					setDropTarget(
 						targetPath && canDrop(targetPath, vaultPaths)
-							? dropDirFor(targetPath)
+							? dropDirFor(targetPath, vaultPaths)
 							: null,
 					);
 					return false;

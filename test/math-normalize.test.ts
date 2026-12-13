@@ -1,9 +1,6 @@
 import katex from "katex";
 import { describe, expect, it } from "vitest";
-import {
-	normalizeMarkdownMath,
-	normalizeNoteMarkdownMath,
-} from "@/lib/markdown/math-normalize";
+import { normalizeMarkdownMath } from "@/lib/markdown/math-normalize";
 
 function mathRegions(md: string): string[] {
 	return [...md.matchAll(/\$\$[\s\S]*?\$\$|\$[^$\n]+\$/g)].map((m) => m[0]);
@@ -181,20 +178,5 @@ describe("normalizeMarkdownMath", () => {
 
 	it("does not wrap plain commands without scripts or braces", () => {
 		expect(normalizeMarkdownMath("just \\pi alone")).toBe("just \\pi alone");
-	});
-});
-
-describe("note math normalization keeps wiki links literal", () => {
-	it("does not read an escaped alias bracket as a TeX display delimiter", () => {
-		const source = String.raw`![[papers/foo/NOTES@ab_c|图 \[1\] 与 \\ 引用]]`;
-		expect(normalizeNoteMarkdownMath(source)).toBe(source);
-	});
-
-	it("still normalizes TeX delimiters around a wiki link", () => {
-		const source = String.raw`见 [[papers/foo/NOTES@ab_c|批注]] 与 \[x^2\]`;
-		const normalized = normalizeNoteMarkdownMath(source);
-		expect(normalized).toContain("[[papers/foo/NOTES@ab_c|批注]]");
-		expect(normalized).toContain("$$");
-		expect(normalized).not.toContain(String.raw`\[x^2\]`);
 	});
 });

@@ -215,6 +215,11 @@ export type AppSettings = {
 	institutionProxyPrefix: string;
 	/** Session cookie for institution proxy requests. */
 	institutionProxyCookie: string;
+	/**
+	 * Per-gateway / per-mode saved institution proxy cookies (masked across IPC).
+	 * Keys are `"carsi"` or the normalized gateway prefix.
+	 */
+	institutionProxyCookies: Record<string, string>;
 	/** Connection kind: "auto" | "ezproxy" | "wengine" | "subdomain" | "carsi". */
 	institutionProxyType: string;
 	/**
@@ -286,7 +291,7 @@ export type AppSettings = {
 	/**
 	 * Sentence wash while the pointer is over body text, and whole-sentence
 	 * selection on double-click. Off clears the wash and selects one word.
-	 * Default on. The writing preview keeps its SyncTeX line hint either way.
+	 * Default on. The writing preview does not paint a sentence wash.
 	 */
 	pdfSentenceHover: boolean;
 	/**

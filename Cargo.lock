@@ -95,11 +95,12 @@ dependencies = [
 
 [[package]]
 name = "agentero"
-version = "0.20.0"
+version = "0.20.4"
 dependencies = [
  "agent-client-protocol",
  "agentero-core",
  "agentero-mcp",
+ "apple-native-keyring-store",
  "async-trait",
  "axum",
  "base64 0.22.1",
@@ -183,7 +184,7 @@ dependencies = [
 
 [[package]]
 name = "agentero-cli"
-version = "0.20.0"
+version = "0.20.4"
 dependencies = [
  "agentero-core",
  "agentero-mcp",
@@ -206,7 +207,7 @@ dependencies = [
 
 [[package]]
 name = "agentero-core"
-version = "0.20.0"
+version = "0.20.4"
 dependencies = [
  "aes 0.8.4",
  "async-trait",
@@ -242,6 +243,7 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.20",
  "tokio",
+ "tokio-util",
  "url",
  "urlencoding",
  "uuid",
@@ -254,7 +256,7 @@ dependencies = [
 
 [[package]]
 name = "agentero-mcp"
-version = "0.20.0"
+version = "0.20.4"
 dependencies = [
  "agentero-core",
  "async-trait",
@@ -8486,8 +8488,6 @@ dependencies = [
 [[package]]
 name = "tauri-plugin-window-state"
 version = "2.4.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "73736611e14142408d15353e21e3cca2f12a3cfb523ad0ce85999b6d2ef1a704"
 dependencies = [
  "bitflags 2.13.1",
  "log",

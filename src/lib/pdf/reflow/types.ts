@@ -1,3 +1,5 @@
+import type { ReflowFontRole } from "@/lib/core/bindings";
+
 /** Coordinates throughout the IR are page points, top-left origin. */
 export type Box = { x: number; y: number; w: number; h: number };
 export type CharacterStyle = {
@@ -74,13 +76,7 @@ export type ReflowDocument = {
 	version: typeof REFLOW_IR_SCHEMA_VERSION;
 	pages: ReflowPage[];
 };
-export type FontKey =
-	| "regular"
-	| "bold"
-	| "italic"
-	| "boldItalic"
-	| "cjk"
-	| "cjkBold";
+export type FontKey = ReflowFontRole;
 export type PlacedUnit = {
 	text: string;
 	/** Offset in the protected translation before line wrapping drops spaces. */

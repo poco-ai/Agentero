@@ -13,6 +13,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import i18n from "@/i18n";
 import type {
 	AutonomyMode,
 	CampaignKind,
@@ -78,6 +79,7 @@ export function NewCampaignDialog({
 				linkedNotes: [],
 				maxRuns: maxRuns.trim() ? Number(maxRuns) : null,
 				maxDurationMins: null,
+				locale: i18n.language,
 			});
 			onOpenChange(false);
 			setTitle("");

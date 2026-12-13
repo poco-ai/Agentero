@@ -98,4 +98,53 @@ describe("zen slots", () => {
 
 		expect(zenStore.getState().slots).toHaveLength(0);
 	});
+
+	it("adds a new slot inheriting agent and vault from the active or specified slot", () => {
+		const first = zenStore.getState().addSlot({
+			agentId: "claude-1",
+			agentName: "Claude",
+			agentTemplate: "claude-acp",
+			vaultPath: "/vault-one",
+		});
+		const second = zenStore.getState().addSlot({
+			agentId: "codex-1",
+			agentName: "Codex",
+			agentTemplate: "codex-acp",
+			vaultPath: "/vault-two",
+		});
+
+		const fromActive = zenStore.getState().addSlotFromActive();
+		const activeInherited = zenStore
+			.getState()
+			.slots.find((item) => item.id === fromActive);
+		expect(zenStore.getState().activeSlotId).toBe(fromActive);
+		expect(activeInherited?.agent).toEqual({
+			id: "codex-1",
+			name: "Codex",
+			template: "codex-acp",
+		});
+		expect(activeInherited?.vaultPath).toBe("/vault-two");
+
+		const fromExplicit = zenStore.getState().addSlotFromActive(first);
+		const explicitInherited = zenStore
+			.getState()
+			.slots.find((item) => item.id === fromExplicit);
+		expect(zenStore.getState().activeSlotId).toBe(fromExplicit);
+		expect(explicitInherited?.agent).toEqual({
+			id: "claude-1",
+			name: "Claude",
+			template: "claude-acp",
+		});
+		expect(explicitInherited?.vaultPath).toBe("/vault-one");
+		expect(second).not.toBe(fromActive);
+
+		closeZenWorkspace();
+		const blank = zenStore.getState().addSlotFromActive();
+		expect(zenStore.getState().activeSlotId).toBe(blank);
+		expect(zenStore.getState().slots[0]?.agent).toEqual({
+			id: null,
+			name: null,
+			template: null,
+		});
+	});
 });

@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 
 import { MarkdownKit } from "@/components/editor/plugins/markdown-kit";
 import { WikiLinkPlugin } from "@/components/editor/plugins/wikilink-plugin";
+import { deserializeMarkdownBody } from "@/lib/markdown/deserialize-md";
 import {
 	annotationWikilinkAlias,
 	annotationWikilinkMarkdown,
@@ -152,6 +153,48 @@ describe("annotation wikilink parse", () => {
 			String.raw`\N \n \ `,
 		);
 		expect(unescapeWikiLinkText(String.raw`\\ \_ \|`)).toBe(String.raw`\ _ |`);
+	});
+
+	it("keeps aliased links and embeds in their original table cells on reopen", () => {
+		const source =
+			"| Link | Embed |\n| --- | --- |\n| [[paper\\|label]] | ![[pic.png\\|250]] |";
+		const editor = createSlateEditor({
+			plugins: [WikiLinkPlugin, ...MarkdownKit],
+		});
+		const read = (md: string) =>
+			deserializeMarkdownBody(editor, md, { throwOnError: true });
+		const save = (md: string) =>
+			editor.getApi(MarkdownPlugin).markdown.serialize({ value: read(md) });
+		const once = save(source);
+		expect(once).toContain("[[paper\\|label]]");
+		expect(once).toContain("![[pic.png\\|250]]");
+		expect(save(once)).toBe(once);
+		expect(read(once)[0].children[1]).toMatchObject({
+			children: [
+				{
+					children: [
+						{
+							children: expect.arrayContaining([
+								expect.objectContaining({ value: "paper", alias: "label" }),
+							]),
+						},
+					],
+				},
+				{
+					children: [
+						{
+							children: expect.arrayContaining([
+								expect.objectContaining({
+									value: "pic.png",
+									alias: "250",
+									embed: true,
+								}),
+							]),
+						},
+					],
+				},
+			],
+		});
 	});
 
 	it("serializes annotation embeds without escaping vault path underscores", () => {

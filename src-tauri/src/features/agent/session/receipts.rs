@@ -1,6 +1,6 @@
 //! Keep host-generated evidence and file receipts alongside provider-owned history.
 //! The turn ID is carried in the user envelope; provider replay IDs may be synthetic.
-use super::super::models::AcpHistoryLine;
+use super::super::models::{AcpHistoryLine, AgentTurnFileChange};
 use agentero_core::error::AppError;
 use agentero_core::features::context::PresentedFile;
 use serde::{Deserialize, Serialize};
@@ -17,6 +17,8 @@ struct Receipt {
     answer_hash: String,
     sources: Vec<String>,
     files: Vec<(String, Option<String>)>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    changed_files: Vec<AgentTurnFileChange>,
 }
 
 fn hash(text: &str) -> String {
@@ -54,8 +56,9 @@ impl ReceiptFile {
         answer: &str,
         sources: &[String],
         artifacts: &[PresentedFile],
+        changed_files: &[AgentTurnFileChange],
     ) -> Result<(), AppError> {
-        if artifacts.is_empty() && sources.is_empty() {
+        if artifacts.is_empty() && sources.is_empty() && changed_files.is_empty() {
             return Ok(());
         }
         std::fs::create_dir_all(&self.dir)?;
@@ -67,6 +70,7 @@ impl ReceiptFile {
                 .iter()
                 .map(|f| (f.path.clone(), f.title.clone()))
                 .collect(),
+            changed_files: changed_files.to_vec(),
         };
         agentero_core::fs::json_store_with(
             &self.dir.join(format!("{}.json", self.turn)),
@@ -139,6 +143,7 @@ pub(crate) fn restore(
                         parts: vec![],
                         sources: vec![],
                         artifacts: vec![],
+                        changed_files: vec![],
                     },
                 );
             }
@@ -175,6 +180,7 @@ pub(crate) fn restore(
                         title,
                     })
                     .collect();
+                line.changed_files = receipt.changed_files;
             }
         }
     }
@@ -185,5 +191,56 @@ pub(crate) fn forget(vault: &Path, agent: &str, session: &str) -> Result<(), App
     match std::fs::remove_dir_all(directory(vault, agent, session)?) {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
         result => Ok(result?),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn receipt_persists_and_restores_changed_files() {
+        let vault = tempfile::tempdir().unwrap();
+        let turn_id = Uuid::new_v4().to_string();
+        let file = ReceiptFile::new(vault.path(), "codex", "sess-1", &turn_id).unwrap();
+        let changes = vec![AgentTurnFileChange {
+            path: "notes/paper.md".to_string(),
+            status: "modified".to_string(),
+            added_lines: 4,
+            removed_lines: 2,
+            added_words: Some(18),
+            removed_words: Some(7),
+            before_snapshot_id: Some("a".repeat(64)),
+            after_snapshot_id: Some("b".repeat(64)),
+        }];
+        file.write("Updated paper.", &[], &[], &changes).unwrap();
+
+        let mut lines = vec![
+            AcpHistoryLine {
+                id: "u1".into(),
+                kind: "user".into(),
+                text: format!(
+                    "{MARKER}{turn_id}\n{}Revise intro",
+                    super::super::super::prompt::envelope::USER_REQUEST_MARKER
+                ),
+                reasoning: None,
+                parts: vec![],
+                sources: vec![],
+                artifacts: vec![],
+                changed_files: vec![],
+            },
+            AcpHistoryLine {
+                id: "a1".into(),
+                kind: "agent".into(),
+                text: "Updated paper.".into(),
+                reasoning: None,
+                parts: vec![],
+                sources: vec![],
+                artifacts: vec![],
+                changed_files: vec![],
+            },
+        ];
+        restore(vault.path(), "codex", "sess-1", &mut lines).unwrap();
+        assert_eq!(lines[1].changed_files, changes);
     }
 }

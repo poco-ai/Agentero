@@ -65,12 +65,23 @@ export const commands = {
 	 *  Returns true when the gateway session was verified.
 	 */
 	institutionProxyLoginOpen: (prefix: string, autoLogin: boolean | null) => typedError<boolean, string>(__TAURI_INVOKE("institution_proxy_login_open", { prefix, autoLogin })),
+	/**
+	 *  Clear the saved institution proxy cookie, close any open login window for
+	 *  the gateway, and delete matching gateway (and CARSI publisher) cookies from
+	 *  the WebView cookie store so the next sign-in starts fresh.
+	 */
+	institutionProxyLoginClear: (prefix: string | null) => __TAURI_INVOKE<ApiResult<AppSettings_Serialize>>("institution_proxy_login_clear", { prefix }),
 	/**  Use the official sign-in page, including any MFA required by the account. */
 	openreviewAuthLoginOpen: () => typedError<boolean, string>(__TAURI_INVOKE("openreview_auth_login_open")),
 	/**  Return the expiry of the account session for the Settings indicator. */
 	openreviewAccountExpiry: () => __TAURI_INVOKE<number | null>("openreview_account_expiry"),
 	builtinProviderStatus: () => __TAURI_INVOKE<ApiResult<BuiltinProviderStatus>>("builtin_provider_status"),
 	decisionGatewayDecide: (request: DecisionGatewayRequest) => __TAURI_INVOKE<ApiResult<DecisionGatewayResponse>>("decision_gateway_decide", { request }),
+	/**
+	 *  Prepare all six pinned fonts in the application cache. Concurrent windows
+	 *  share both success and failure. A later call verifies the cache again.
+	 */
+	ensureReflowFonts: () => __TAURI_INVOKE<ApiResult<ReflowFontFiles>>("ensure_reflow_fonts"),
 	layoutModelStatus: () => __TAURI_INVOKE<ApiResult<LayoutModelStatus>>("layout_model_status"),
 	layoutRemoteAnalyzePdf: (args: LayoutRemoteAnalyzePdfArgs) => __TAURI_INVOKE<ApiResult<LayoutRemoteAnalyzePdfResult>>("layout_remote_analyze_pdf", { args }),
 	/**
@@ -134,7 +145,21 @@ export const commands = {
 	agentRebindEventWindow: (sourceLabel: string, targetLabel: string, sessionIds: string[]) => __TAURI_INVOKE<ApiResult<boolean>>("agent_rebind_event_window", { sourceLabel, targetLabel, sessionIds }),
 	/**  Request cooperative cancellation for a currently streaming ACP session. */
 	agentCancelRun: (sessionId: string) => __TAURI_INVOKE<ApiResult<boolean>>("agent_cancel_run", { sessionId }),
+	/**  Send a mid-turn ACP `_session/steering` message to a currently running session. */
+	agentSteerRun: (sessionId: string, prompt: string) => typedError<ApiResult<AgentSteerOutcome>, string>(__TAURI_INVOKE("agent_steer_run", { sessionId, prompt })),
 	jobParseRefsEnqueue: (args: JobEnqueueArgs) => typedError<ApiResult<JobSnapshot>, string>(__TAURI_INVOKE("job_parse_refs_enqueue", { args })),
+	/**
+	 *  Enqueue a citation existence check: every parsed reference is resolved
+	 *  against Semantic Scholar / Crossref / OpenAlex and the verdicts persist
+	 *  to `source/agentero-citation-check.json`.
+	 */
+	jobCitationCheckEnqueue: (args: JobEnqueueArgs) => typedError<ApiResult<JobSnapshot>, string>(__TAURI_INVOKE("job_citation_check_enqueue", { args })),
+	/**
+	 *  Enqueue a tier-2 claim entailment check: every in-text claim is verified
+	 *  against the cited paper's full text through the configured decision
+	 *  provider; verdicts merge into the citation-check sidecar.
+	 */
+	jobClaimCheckEnqueue: (args: JobEnqueueArgs) => typedError<ApiResult<JobSnapshot>, string>(__TAURI_INVOKE("job_claim_check_enqueue", { args })),
 	jobParseBodyEnqueue: (args: JobParseBodyEnqueueArgs) => typedError<ApiResult<JobSnapshot>, string>(__TAURI_INVOKE("job_parse_body_enqueue", { args })),
 	jobLayoutAnalyzeEnqueue: (args: JobLayoutAnalyzeEnqueueArgs) => typedError<ApiResult<JobSnapshot>, string>(__TAURI_INVOKE("job_layout_analyze_enqueue", { args })),
 	/**  Request a document translation through the same queue used by imports. */
@@ -269,6 +294,11 @@ export const commands = {
 	 *  a file or a single paper folder, falls back to [`graph_rebuild`].
 	 */
 	graphApplyPaths: (args: GraphApplyPathsArgs) => typedError<ApiResult<RebuildResult>, string>(__TAURI_INVOKE("graph_apply_paths", { args })),
+	/**
+	 *  Build the unified Vault knowledge graph snapshot (Markdown wikilinks,
+	 *  library papers, paper-attached notes, and co-cited unimported ghost papers).
+	 */
+	vaultGraphSnapshot: (args: VaultGraphSnapshotArgs) => typedError<ApiResult<VaultGraphSnapshot>, string>(__TAURI_INVOKE("vault_graph_snapshot", { args })),
 	doctorCheck: (args: DoctorCheckArgs) => __TAURI_INVOKE<ApiResult<DoctorReport_Serialize>>("doctor_check", { args }),
 	doctorApplyAliases: (args: DoctorApplyAliasesArgs) => typedError<ApiResult<AliasRepairResult>, string>(__TAURI_INVOKE("doctor_apply_aliases", { args })),
 	doctorIgnoreAliases: (args: DoctorIgnoreAliasesArgs) => __TAURI_INVOKE<ApiResult<DoctorVaultState>>("doctor_ignore_aliases", { args }),
@@ -319,6 +349,20 @@ export const commands = {
 	vaultTreeBuild: (vaultPath: string) => typedError<ApiResult<VaultTreeNode_Serialize[]>, string>(__TAURI_INVOKE("vault_tree_build", { vaultPath })),
 	/**  List one directory's children (lazy expand / targeted tree refresh). */
 	vaultTreeChildren: (vaultPath: string, dirPath: string) => typedError<ApiResult<VaultTreeNode_Serialize[]>, string>(__TAURI_INVOKE("vault_tree_children", { vaultPath, dirPath })),
+	/**  Initialize or sync the vault-external baseline snapshot cache and return pending changes. */
+	vaultReviewInit: (vaultPath: string) => __TAURI_INVOKE<ApiResult<ReviewSummary_Serialize>>("vault_review_init", { vaultPath }),
+	/**  Scan and return all pending unreviewed changes and recently confirmed items for the vault. */
+	vaultReviewList: (vaultPath: string) => __TAURI_INVOKE<ApiResult<ReviewSummary_Serialize>>("vault_review_list", { vaultPath }),
+	/**  Read the before/after diff payload for a vault-relative file (live vs baseline, or snapshot pair). */
+	vaultReviewGetDiff: (vaultPath: string, relPath: string, beforeSnapshotId: string | null, afterSnapshotId: string | null) => __TAURI_INVOKE<ApiResult<ReviewFileDiff>>("vault_review_get_diff", { vaultPath, relPath, beforeSnapshotId, afterSnapshotId }),
+	/**  Accept (confirm) pending changes for the specified relative paths, or all pending changes. */
+	vaultReviewAccept: (vaultPath: string, relPaths: string[], acceptAll: boolean) => __TAURI_INVOKE<ApiResult<ReviewSummary_Serialize>>("vault_review_accept", { vaultPath, relPaths, acceptAll }),
+	/**  Advance a single file's baseline directly (used for per-hunk Accept). */
+	vaultReviewSetBaseline: (vaultPath: string, relPath: string, baselineText: string) => __TAURI_INVOKE<ApiResult<ReviewSummary_Serialize>>("vault_review_set_baseline", { vaultPath, relPath, baselineText }),
+	/**  Update baseline on a user editor save when the file has no unreviewed external/agent diff. */
+	vaultReviewNoteUserSave: (vaultPath: string, absPath: string, content: string, previousSaved: string | null) => __TAURI_INVOKE<ApiResult<boolean>>("vault_review_note_user_save", { vaultPath, absPath, content, previousSaved }),
+	/**  Read a stored snapshot blob by ID (for safe frontend revert/undo). */
+	vaultReviewReadSnapshot: (vaultPath: string, snapshotId: string) => __TAURI_INVOKE<ApiResult<string>>("vault_review_read_snapshot", { vaultPath, snapshotId }),
 	/**  Move or rename one local Vault path while updating resolved internal links. */
 	wikiMove: (args: WikiMoveArgs) => typedError<ApiResult<WikiRenameResult>, string>(__TAURI_INVOKE("wiki_move", { args })),
 	/**
@@ -390,8 +434,18 @@ export const commands = {
 	 *  the `custom` paper-note mode. Never overwrites an existing template.
 	 */
 	notesTemplateSeed: (vaultPath: string) => __TAURI_INVOKE<ApiResult<NotesTemplateSeedResult>>("notes_template_seed", { vaultPath }),
-	/**  Export catalog papers via Translator `POST /export` (Zotero JSON array → BibTeX/RIS/…). */
-	paperExport: (args: PaperExportArgs) => __TAURI_INVOKE<ApiResult<PaperExportResult>>("paper_export", { args }),
+	/**
+	 *  Export catalog papers: BibTeX / text citations are generated locally,
+	 *  other formats go via Translator `POST /export`. Accepts a selection
+	 *  (folder / explicit papers / whole catalog).
+	 */
+	paperExport: (args: PaperExportArgs) => __TAURI_INVOKE<ApiResult<PaperExportResult_Serialize>>("paper_export", { args }),
+	/**
+	 *  Read-only export preview for the export panel: generate BibTeX or text
+	 *  citations locally (offline) with the preflight report. No files, no
+	 *  translator round-trip.
+	 */
+	paperExportPreview: (args: PaperExportPreviewArgs) => __TAURI_INVOKE<ApiResult<PaperExportPreviewResult_Serialize>>("paper_export_preview", { args }),
 	/**  Import BibTeX/RIS/… via Translator `POST /import`, write papers into vault + catalog. */
 	paperImport: (args: PaperImportArgs) => typedError<ApiResult<PaperImportResult>, string>(__TAURI_INVOKE("paper_import", { args })),
 	/**
@@ -401,6 +455,17 @@ export const commands = {
 	paperRefsParse: (args: PaperRefsParseArgs) => typedError<ApiResult<CiteSidecar_Serialize>, string>(__TAURI_INVOKE("paper_refs_parse", { args })),
 	/**  Read the existing reference sidecar; `None` when it has not been parsed yet. */
 	paperRefsList: (args: PaperRefsListArgs) => __TAURI_INVOKE<ApiResult<CiteSidecar_Serialize | null>>("paper_refs_list", { args }),
+	/**
+	 *  Read the persisted citation-check sidecar; `null` when the check has not
+	 *  run for this paper yet.
+	 */
+	paperCitationCheckList: (args: PaperCitationCheckListArgs) => __TAURI_INVOKE<ApiResult<CitationCheckSidecar_Serialize | null>>("paper_citation_check_list", { args }),
+	/**
+	 *  Which other papers in the vault also cite one reference. Reads every
+	 *  reference sidecar (same matching rules as the reference panel's
+	 *  "In library" check), so it stays a lazy, per-expand lookup.
+	 */
+	citationCitedBy: (args: CitationCitedByArgs) => __TAURI_INVOKE<ApiResult<CitedByPaper[]>>("citation_cited_by", { args }),
 	/**  Scan the whole library for new papers that cite it but are not imported yet. */
 	libraryCitingScan: (args: LibraryCitingScanArgs) => typedError<ApiResult<CitingScanResult_Serialize>, string>(__TAURI_INVOKE("library_citing_scan", { args })),
 	/**
@@ -468,6 +533,14 @@ export const commands = {
 	 *  configured. The renderer never writes these system tags itself.
 	 */
 	paperSyncPublication: (args: PaperSyncPublicationArgs) => __TAURI_INVOKE<ApiResult<VenueSyncReport>>("paper_sync_publication", { args }),
+	/**
+	 *  Read-only EasyScholar metrics for one publication name — powers the
+	 *  citation hover card for references that are not in the library
+	 *  (in-library papers read their synced `#easyscholar:` tags instead).
+	 *  Nothing is written to the catalog; results are cached per venue for the
+	 *  session (misses included, with a shorter TTL).
+	 */
+	paperVenueRanks: (args: PaperVenueRanksArgs) => __TAURI_INVOKE<ApiResult<PaperVenueRanksResult>>("paper_venue_ranks", { args }),
 	/**
 	 *  Refresh citation counts for papers in the vault using Crossref, Semantic Scholar,
 	 *  and OpenAlex without overwriting other bibliographic fields or `meta_source`.
@@ -561,7 +634,7 @@ export const commands = {
 	bridgeStop: () => __TAURI_INVOKE<ApiResult<null>>("bridge_stop"),
 	bridgeStatus: () => __TAURI_INVOKE<ApiResult<BridgeStatus>>("bridge_status"),
 	bridgeOffer: () => __TAURI_INVOKE<ApiResult<BridgeOfferResult>>("bridge_offer"),
-	bridgePairRespond: (requestId: string, allowed: boolean) => __TAURI_INVOKE<ApiResult<boolean>>("bridge_pair_respond", { requestId, allowed }),
+	bridgePairRespond: (requestId: string, allowed: boolean, write: boolean, agent: boolean) => __TAURI_INVOKE<ApiResult<boolean>>("bridge_pair_respond", { requestId, allowed, write, agent }),
 	bridgeDevices: () => __TAURI_INVOKE<ApiResult<BridgeDevice[]>>("bridge_devices"),
 	bridgeRevokeDevice: (deviceId: string) => __TAURI_INVOKE<ApiResult<boolean>>("bridge_revoke_device", { deviceId }),
 	/**
@@ -625,6 +698,24 @@ export const commands = {
 	agentDeleteSession: (agentId: string | null, sessionId: string, vaultPath: string | null) => typedError<ApiResult<AcpDeleteSessionResult_Serialize>, string>(__TAURI_INVOKE("agent_delete_session", { agentId, sessionId, vaultPath })),
 	/**  Background ACP start when Chat opens — loads models/context without a user prompt. */
 	agentWarm: (request: WarmRequest_Deserialize) => typedError<ApiResult<WarmResult_Serialize>, string>(__TAURI_INVOKE("agent_warm", { request })),
+	/**  Start a new Agent Swarm with a coordinator harness and optional worker/role hints. */
+	agentSwarmStart: (request: SwarmStartRequest_Deserialize) => typedError<ApiResult<SwarmSnapshot_Serialize>, string>(__TAURI_INVOKE("agent_swarm_start", { request })),
+	/**  Send a user follow-up message to the coordinator or a named member in a Swarm. */
+	agentSwarmSend: (request: SwarmSendRequest_Deserialize) => typedError<ApiResult<SwarmSnapshot_Serialize>, string>(__TAURI_INVOKE("agent_swarm_send", { request })),
+	/**  List all persisted and active Swarms sorted newest-first. */
+	agentSwarmList: () => typedError<ApiResult<SwarmSnapshot_Serialize[]>, string>(__TAURI_INVOKE("agent_swarm_list")),
+	/**  Fetch the full snapshot for a single Swarm. */
+	agentSwarmGet: (swarmId: string) => typedError<ApiResult<SwarmSnapshot_Serialize>, string>(__TAURI_INVOKE("agent_swarm_get", { swarmId })),
+	/**  Manually add a worker member to an active or waiting Swarm. */
+	agentSwarmAddMember: (request: SwarmAddMemberRequest_Deserialize) => typedError<ApiResult<SwarmSnapshot_Serialize>, string>(__TAURI_INVOKE("agent_swarm_add_member", { request })),
+	/**  Stop and kill a single worker member in a Swarm. */
+	agentSwarmKillMember: (swarmId: string, memberName: string) => typedError<ApiResult<SwarmSnapshot_Serialize>, string>(__TAURI_INVOKE("agent_swarm_kill_member", { swarmId, memberName })),
+	/**  Interrupt all running turns in a Swarm and pause automatic wakeups. */
+	agentSwarmInterrupt: (swarmId: string) => typedError<ApiResult<SwarmSnapshot_Serialize>, string>(__TAURI_INVOKE("agent_swarm_interrupt", { swarmId })),
+	/**  Permanently stop a Swarm and cancel all active member turns. */
+	agentSwarmStop: (swarmId: string) => typedError<ApiResult<SwarmSnapshot_Serialize>, string>(__TAURI_INVOKE("agent_swarm_stop", { swarmId })),
+	/**  Delete a Swarm from memory and disk, cancelling active turns if any. */
+	agentSwarmDelete: (swarmId: string) => typedError<ApiResult<boolean>, string>(__TAURI_INVOKE("agent_swarm_delete", { swarmId })),
 	/**  Read Pi's effective project-trust decision for a local Vault. */
 	agentPiProjectTrustStatus: (agentId: string, vaultPath: string) => __TAURI_INVOKE<ApiResult<PiProjectTrustStatus>>("agent_pi_project_trust_status", { agentId, vaultPath }),
 	/**
@@ -1014,11 +1105,14 @@ export const events = {
 	agentFastMode: makeEvent<AgentFastModeEvt>("agent:fast-mode"),
 	agentModels: makeEvent<AgentModelsEvt_Deserialize>("agent:models"),
 	agentPermissionRequest: makeEvent<PermissionRequestEvt>("agent:permission-request"),
-	agentPlan: makeEvent<AgentPlanEvt>("agent:plan"),
+	agentPlan: makeEvent<AgentPlanEvt_Deserialize>("agent:plan"),
 	agentRegistryChanged: makeEvent<AgentRegistryChangedEvent>("agent:registry-changed"),
 	agentSessionInfo: makeEvent<AgentSessionInfoEvt_Deserialize>("agent:session-info"),
 	agentStatus: makeEvent<AgentStatusEvt_Deserialize>("agent:status"),
 	agentStream: makeEvent<AgentStreamEvt>("agent:stream"),
+	agentSwarmPost: makeEvent<AgentSwarmPostEvt_Deserialize>("agent:swarm-post"),
+	agentSwarmStream: makeEvent<AgentSwarmStreamEvt_Deserialize>("agent:swarm-stream"),
+	agentSwarmUpdated: makeEvent<AgentSwarmUpdatedEvt_Deserialize>("agent:swarm-updated"),
 	agentTool: makeEvent<AgentToolEvt_Deserialize>("agent:tool"),
 	agentUsage: makeEvent<AgentUsageEvt_Deserialize>("agent:usage"),
 	bridgeHostStatus: makeEvent<BridgeHostStatusEvent>("bridge:host-status"),
@@ -1053,12 +1147,13 @@ export const events = {
 	settingsSectionRequested: makeEvent<SettingsSectionRequestedEvent>("settings:section-requested"),
 	settingsVaultRequested: makeEvent<SettingsVaultRequestedEvent>("settings:vault-requested"),
 	syncMirror: makeEvent<SyncMirrorEvent_Deserialize>("sync:mirror"),
-	syncProgress: makeEvent<SyncProgressEvent>("sync:progress"),
+	syncProgress: makeEvent<SyncProgressEvent_Deserialize>("sync:progress"),
 	syncState: makeEvent<SyncStateEvent_Deserialize>("sync:state"),
 	uiRequest: makeEvent<UiRequestEvent_Deserialize>("ui:request"),
 	vaultFileChanged: makeEvent<VaultFileChangedEvent_Deserialize>("vault:file-changed"),
 	vaultOpenError: makeEvent<VaultOpenErrorEvent>("vault:open-error"),
 	vaultOpenRequest: makeEvent<VaultOpenRequestEvent>("vault:open-request"),
+	vaultReviewChanged: makeEvent<VaultReviewChangedEvent>("vault:review-changed"),
 	windowClosed: makeEvent<WindowClosedEvent_Deserialize>("window:closed"),
 	wordChanged: makeEvent<WordChangedEvent>("word:changed"),
 };
@@ -1134,6 +1229,7 @@ export type AcpHistoryLine_Deserialize = {
 	parts?: AcpHistoryPart_Deserialize[],
 	sources?: string[],
 	artifacts?: PresentedFile[],
+	changedFiles?: AgentTurnFileChange_Deserialize[],
 };
 
 /**  A single history line reconstructed from ACP `session/load` replay. */
@@ -1147,6 +1243,7 @@ export type AcpHistoryLine_Serialize = {
 	parts?: AcpHistoryPart_Serialize[],
 	sources?: string[],
 	artifacts?: PresentedFile[],
+	changedFiles?: AgentTurnFileChange_Serialize[],
 };
 
 /**  Ordered slice of a replayed agent turn (mirrors the frontend `AgentPart`). */
@@ -1389,6 +1486,8 @@ export type AgentDescriptor = AgentDescriptor_Serialize | AgentDescriptor_Deseri
 export type AgentDescriptor_Deserialize = {
 	/**  Custom ACP harness can invoke local shell commands. */
 	supportsShell?: boolean,
+	/**  Agent advertised ACP `_meta.steering = { supported: true }` on initialize. */
+	supportsSteering?: boolean,
 	id: string,
 	name: string,
 	template: AgentTemplate,
@@ -1407,6 +1506,8 @@ export type AgentDescriptor_Deserialize = {
 export type AgentDescriptor_Serialize = {
 	/**  Custom ACP harness can invoke local shell commands. */
 	supportsShell: boolean,
+	/**  Agent advertised ACP `_meta.steering = { supported: true }` on initialize. */
+	supportsSteering: boolean,
 	id: string,
 	name: string,
 	template: AgentTemplate,
@@ -1597,12 +1698,29 @@ export type AgentPlanEntry = {
 	priority: string,
 };
 
-export type AgentPlanEvent = {
+export type AgentPlanEvent = AgentPlanEvent_Serialize | AgentPlanEvent_Deserialize;
+
+export type AgentPlanEvent_Deserialize = {
 	sessionId: string,
+	/**  Empty with a tool call ID withdraws only that call's snapshot. */
 	entries: AgentPlanEntry[],
+	/**  Present for a plan derived from a tool call rather than a native ACP plan. */
+	toolCallId?: string | null,
 };
 
-export type AgentPlanEvt = AgentPlanEvent;
+export type AgentPlanEvent_Serialize = {
+	sessionId: string,
+	/**  Empty with a tool call ID withdraws only that call's snapshot. */
+	entries: AgentPlanEntry[],
+	/**  Present for a plan derived from a tool call rather than a native ACP plan. */
+	toolCallId?: string | null,
+};
+
+export type AgentPlanEvt = AgentPlanEvt_Serialize | AgentPlanEvt_Deserialize;
+
+export type AgentPlanEvt_Deserialize = AgentPlanEvent_Deserialize;
+
+export type AgentPlanEvt_Serialize = AgentPlanEvent_Serialize;
 
 /**  Mirror of the inline `json!({})` payload in `features::agent::service`. */
 export type AgentRegistryChangedEvent = Record<string, never>;
@@ -1618,6 +1736,7 @@ export type AgentResultPayload_Deserialize = {
 	promptOnly?: boolean,
 	sources: string[],
 	artifacts?: PresentedFile[],
+	changedFiles?: AgentTurnFileChange_Deserialize[],
 	stopReason?: string | null,
 	/**
 	 *  Durable ACP provider session id for the next continue
@@ -1638,6 +1757,7 @@ export type AgentResultPayload_Serialize = {
 	promptOnly: boolean,
 	sources: string[],
 	artifacts: PresentedFile[],
+	changedFiles?: AgentTurnFileChange_Serialize[],
 	stopReason?: string | null,
 	/**
 	 *  Durable ACP provider session id for the next continue
@@ -1694,6 +1814,7 @@ export type AgentStatusEvent_Deserialize = {
 	/**
 	 *  `starting` (spawn/connect) | `waiting-model` (prompt sent, no output
 	 *  yet) | `reconnecting` (upstream connection lost, agent retries) |
+	 *  `steering` (`ready` / `closed` mid-turn steering gate) |
 	 *  `notice-info`, `notice-warning`, `notice-error` (live ACP notices) or
 	 *  `codex-instruction-budget` (legacy Codex text fallback; the UI shows a
 	 *  dismissible notice and does not treat it as a loading phase).
@@ -1712,6 +1833,7 @@ export type AgentStatusEvent_Serialize = {
 	/**
 	 *  `starting` (spawn/connect) | `waiting-model` (prompt sent, no output
 	 *  yet) | `reconnecting` (upstream connection lost, agent retries) |
+	 *  `steering` (`ready` / `closed` mid-turn steering gate) |
 	 *  `notice-info`, `notice-warning`, `notice-error` (live ACP notices) or
 	 *  `codex-instruction-budget` (legacy Codex text fallback; the UI shows a
 	 *  dismissible notice and does not treat it as a loading phase).
@@ -1726,6 +1848,9 @@ export type AgentStatusEvt = AgentStatusEvt_Serialize | AgentStatusEvt_Deseriali
 export type AgentStatusEvt_Deserialize = AgentStatusEvent_Deserialize;
 
 export type AgentStatusEvt_Serialize = AgentStatusEvent_Serialize;
+
+/**  Outcome of sending ACP `_session/steering` to a running turn. */
+export type AgentSteerOutcome = "injected" | "promptRequired" | "failed";
 
 export type AgentStreamEvent = {
 	sessionId: string,
@@ -1756,6 +1881,24 @@ export type AgentSubagentMeta_Serialize = {
 	description?: string | null,
 	background: boolean,
 };
+
+export type AgentSwarmPostEvt = AgentSwarmPostEvt_Serialize | AgentSwarmPostEvt_Deserialize;
+
+export type AgentSwarmPostEvt_Deserialize = SwarmPostEvent_Deserialize;
+
+export type AgentSwarmPostEvt_Serialize = SwarmPostEvent_Serialize;
+
+export type AgentSwarmStreamEvt = AgentSwarmStreamEvt_Serialize | AgentSwarmStreamEvt_Deserialize;
+
+export type AgentSwarmStreamEvt_Deserialize = SwarmStreamEvent_Deserialize;
+
+export type AgentSwarmStreamEvt_Serialize = SwarmStreamEvent_Serialize;
+
+export type AgentSwarmUpdatedEvt = AgentSwarmUpdatedEvt_Serialize | AgentSwarmUpdatedEvt_Deserialize;
+
+export type AgentSwarmUpdatedEvt_Deserialize = SwarmUpdatedEvent_Deserialize;
+
+export type AgentSwarmUpdatedEvt_Serialize = SwarmUpdatedEvent_Serialize;
 
 export type AgentTemplate = "opencode" | 
 /**
@@ -1868,6 +2011,37 @@ export type AgentToolEvt = AgentToolEvt_Serialize | AgentToolEvt_Deserialize;
 export type AgentToolEvt_Deserialize = AgentToolEvent_Deserialize;
 
 export type AgentToolEvt_Serialize = AgentToolEvent_Serialize;
+
+/**  One vault file added, modified, or deleted during an Agent turn. */
+export type AgentTurnFileChange = AgentTurnFileChange_Serialize | AgentTurnFileChange_Deserialize;
+
+/**  One vault file added, modified, or deleted during an Agent turn. */
+export type AgentTurnFileChange_Deserialize = {
+	/**  Vault-relative forward-slash path (e.g. `notes/draft.md`). */
+	path: string,
+	/**  `"modified"` | `"added"` | `"deleted"` */
+	status: string,
+	addedLines: number,
+	removedLines: number,
+	addedWords?: number | null,
+	removedWords?: number | null,
+	beforeSnapshotId?: string | null,
+	afterSnapshotId?: string | null,
+};
+
+/**  One vault file added, modified, or deleted during an Agent turn. */
+export type AgentTurnFileChange_Serialize = {
+	/**  Vault-relative forward-slash path (e.g. `notes/draft.md`). */
+	path: string,
+	/**  `"modified"` | `"added"` | `"deleted"` */
+	status: string,
+	addedLines: number,
+	removedLines: number,
+	addedWords?: number | null,
+	removedWords?: number | null,
+	beforeSnapshotId?: string | null,
+	afterSnapshotId?: string | null,
+};
 
 /**
  *  Per-turn token usage, cost, and timing telemetry captured from ACP
@@ -2150,9 +2324,17 @@ export type AppSettings_Deserialize = {
 	institutionProxyPrefix?: string,
 	/**
 	 *  Session cookie sent along with institution proxy requests (pasted from
-	 *  the browser). Empty = no cookie.
+	 *  the browser). Empty = no cookie. Kept synced to the currently active
+	 *  gateway/mode bucket so CLI and core readers remain compatible.
 	 */
 	institutionProxyCookie?: string,
+	/**
+	 *  Per-gateway / per-mode saved institution proxy cookies. Keys are
+	 *  `"carsi"` for CARSI mode or the canonical normalized gateway prefix
+	 *  (trimmed, trailing `/` stripped) for non-CARSI gateways. Redacted on
+	 *  read so switching institutions preserves each saved session.
+	 */
+	institutionProxyCookies?: { [key in string]: string },
 	/**
 	 *  Gateway flavour: `auto` (fingerprint the prefix), `ezproxy` (query
 	 *  passthrough), `wengine` (path-rewriting WebVPN, e.g. ZJU) or
@@ -2340,9 +2522,17 @@ export type AppSettings_Serialize = {
 	institutionProxyPrefix: string,
 	/**
 	 *  Session cookie sent along with institution proxy requests (pasted from
-	 *  the browser). Empty = no cookie.
+	 *  the browser). Empty = no cookie. Kept synced to the currently active
+	 *  gateway/mode bucket so CLI and core readers remain compatible.
 	 */
 	institutionProxyCookie: string,
+	/**
+	 *  Per-gateway / per-mode saved institution proxy cookies. Keys are
+	 *  `"carsi"` for CARSI mode or the canonical normalized gateway prefix
+	 *  (trimmed, trailing `/` stripped) for non-CARSI gateways. Redacted on
+	 *  read so switching institutions preserves each saved session.
+	 */
+	institutionProxyCookies: { [key in string]: string },
 	/**
 	 *  Gateway flavour: `auto` (fingerprint the prefix), `ezproxy` (query
 	 *  passthrough), `wengine` (path-rewriting WebVPN, e.g. ZJU) or
@@ -2635,8 +2825,15 @@ export type Bbox = {
 	h: number | null,
 };
 
+export type BridgeAccess = {
+	vaultId: string,
+	write: boolean,
+	agent: boolean,
+};
+
 /**  A client device that was manually approved by the desktop user. */
 export type BridgeDevice = {
+	access?: BridgeAccess | null,
 	deviceId: string,
 	name: string,
 	publicKeyB64: string,
@@ -3122,6 +3319,88 @@ export type ChromeLayoutPatch = {
 
 export type Citation = Citation_Serialize | Citation_Deserialize;
 
+/**
+ *  Verdict for one reference: `verified` (matched, fields agree),
+ *  `minor` (matched, attributes drift), `major` (no match / conflicting
+ *  identity) or `error` (lookup failed, retryable).
+ */
+export type CitationCheckEntry = CitationCheckEntry_Serialize | CitationCheckEntry_Deserialize;
+
+/**
+ *  Verdict for one reference: `verified` (matched, fields agree),
+ *  `minor` (matched, attributes drift), `major` (no match / conflicting
+ *  identity) or `error` (lookup failed, retryable).
+ */
+export type CitationCheckEntry_Deserialize = {
+	/**  Matches `Citation.id` in the cite sidecar. */
+	citationId: string,
+	status: string,
+	issues?: CitationCheckIssue[],
+	matched?: MatchedRecord_Deserialize | null,
+};
+
+/**
+ *  Verdict for one reference: `verified` (matched, fields agree),
+ *  `minor` (matched, attributes drift), `major` (no match / conflicting
+ *  identity) or `error` (lookup failed, retryable).
+ */
+export type CitationCheckEntry_Serialize = {
+	/**  Matches `Citation.id` in the cite sidecar. */
+	citationId: string,
+	status: string,
+	issues?: CitationCheckIssue[],
+	matched?: MatchedRecord_Serialize | null,
+};
+
+/**
+ *  One finding on a reference: a machine field code (`title`, `year`,
+ *  `venue`, `authors`, `doi`, `not-found`, `error`) plus a human sentence.
+ */
+export type CitationCheckIssue = {
+	field: string,
+	message: string,
+};
+
+export type CitationCheckSidecar = CitationCheckSidecar_Serialize | CitationCheckSidecar_Deserialize;
+
+export type CitationCheckSidecar_Deserialize = {
+	schemaVersion: number,
+	generatedAt: string,
+	summary: CitationCheckSummary,
+	entries?: CitationCheckEntry_Deserialize[],
+	/**  Tier-2 claim verdicts, filled by the claim-check job. */
+	claims?: ClaimCheckEntry_Deserialize[],
+	claimSummary?: ClaimCheckSummary | null,
+};
+
+export type CitationCheckSidecar_Serialize = {
+	schemaVersion: number,
+	generatedAt: string,
+	summary: CitationCheckSummary,
+	entries?: CitationCheckEntry_Serialize[],
+	/**  Tier-2 claim verdicts, filled by the claim-check job. */
+	claims?: ClaimCheckEntry_Serialize[],
+	claimSummary?: ClaimCheckSummary | null,
+};
+
+export type CitationCheckSummary = {
+	total: number,
+	verified: number,
+	minor: number,
+	major: number,
+	/**  References whose lookups failed (network / rate limit); retryable. */
+	failed: number,
+};
+
+export type CitationCitedByArgs = {
+	vaultPath: string,
+	/**  Paper currently being read: its own bibliography never counts. */
+	excludePath: string,
+	doi?: string | null,
+	arxivId?: string | null,
+	title?: string | null,
+};
+
 export type CitationMeta = CitationMeta_Serialize | CitationMeta_Deserialize;
 
 export type CitationMeta_Deserialize = {
@@ -3231,6 +3510,14 @@ export type CiteSource = {
 	fingerprint: string,
 };
 
+/**  One library paper whose reference list cites the queried reference. */
+export type CitedByPaper = {
+	/**  Vault-relative paper folder path. */
+	path: string,
+	/**  Display title from the catalog. */
+	title: string,
+};
+
 export type CitingCandidate = CitingCandidate_Serialize | CitingCandidate_Deserialize;
 
 export type CitingCandidate_Deserialize = {
@@ -3311,6 +3598,58 @@ export type CitingScanResult_Serialize = {
 	messages: string[],
 };
 
+/**
+ *  Verdict for one in-text claim's attribution to a reference (tier 2):
+ *  `supported` | `contradicted` | `inconclusive` | `no-text` | `error`.
+ */
+export type ClaimCheckEntry = ClaimCheckEntry_Serialize | ClaimCheckEntry_Deserialize;
+
+/**
+ *  Verdict for one in-text claim's attribution to a reference (tier 2):
+ *  `supported` | `contradicted` | `inconclusive` | `no-text` | `error`.
+ */
+export type ClaimCheckEntry_Deserialize = {
+	claimId: string,
+	/**  The in-text claim sentence, cite markers rendered as `[key]`. */
+	sentence: string,
+	/**  Sidecar citation id the claim is attributed to. */
+	citationId: string,
+	verdict: string,
+	/**  Verbatim passage from the cited paper that settles the verdict. */
+	evidence?: string | null,
+	/**  `library` (the matched paper's PAPER.md) or `open-access-pdf`. */
+	evidenceSource?: string | null,
+};
+
+/**
+ *  Verdict for one in-text claim's attribution to a reference (tier 2):
+ *  `supported` | `contradicted` | `inconclusive` | `no-text` | `error`.
+ */
+export type ClaimCheckEntry_Serialize = {
+	claimId: string,
+	/**  The in-text claim sentence, cite markers rendered as `[key]`. */
+	sentence: string,
+	/**  Sidecar citation id the claim is attributed to. */
+	citationId: string,
+	verdict: string,
+	/**  Verbatim passage from the cited paper that settles the verdict. */
+	evidence?: string | null,
+	/**  `library` (the matched paper's PAPER.md) or `open-access-pdf`. */
+	evidenceSource?: string | null,
+};
+
+export type ClaimCheckSummary = {
+	total: number,
+	supported: number,
+	contradicted: number,
+	/**  The model could not tell from the available text. */
+	inconclusive: number,
+	/**  No full text was available for the cited reference. */
+	noText: number,
+	/**  Verification requests that failed (network / provider). */
+	failed: number,
+};
+
 export type ClearAndReparseResult = {
 	papersScanned: number,
 	filesRemoved: number,
@@ -3383,6 +3722,37 @@ export type CompileLogEvent = {
 	jobId: string,
 	rootPath: string,
 	line: string,
+};
+
+/**  One recently confirmed (accepted) file change retained for quick inspection. */
+export type ConfirmedReviewChange = ConfirmedReviewChange_Serialize | ConfirmedReviewChange_Deserialize;
+
+/**  One recently confirmed (accepted) file change retained for quick inspection. */
+export type ConfirmedReviewChange_Deserialize = {
+	id: string,
+	relPath: string,
+	status: ReviewChangeStatus,
+	addedLines: number,
+	removedLines: number,
+	addedWords?: number | null,
+	removedWords?: number | null,
+	beforeSnapshotId: string,
+	afterSnapshotId: string,
+	confirmedAtMs: number,
+};
+
+/**  One recently confirmed (accepted) file change retained for quick inspection. */
+export type ConfirmedReviewChange_Serialize = {
+	id: string,
+	relPath: string,
+	status: ReviewChangeStatus,
+	addedLines: number,
+	removedLines: number,
+	addedWords?: number | null,
+	removedWords?: number | null,
+	beforeSnapshotId: string,
+	afterSnapshotId: string,
+	confirmedAtMs: number,
 };
 
 export type ConnectorErrorCode = "portInUse" | "bindFailed" | "serverStopped" | "invalidPort";
@@ -3974,6 +4344,75 @@ export type ExportFontPayload = {
 	bytesBase64: string,
 };
 
+/**
+ *  One preflight finding. `fields` carries a per-code payload (missing field
+ *  names, cleaned field names, the unknown type, `doi`/`arxiv` for
+ *  duplicates); `message` is a stable English sentence for CLI/MCP output.
+ */
+export type ExportIssueItem = ExportIssueItem_Serialize | ExportIssueItem_Deserialize;
+
+/**
+ *  One preflight finding. `fields` carries a per-code payload (missing field
+ *  names, cleaned field names, the unknown type, `doi`/`arxiv` for
+ *  duplicates); `message` is a stable English sentence for CLI/MCP output.
+ */
+export type ExportIssueItem_Deserialize = {
+	/**  Vault-relative paper folder, for locating the row. */
+	path: string,
+	/**  Display title (may be empty). */
+	title: string,
+	/**  One of the `CODE_*` constants. */
+	code: string,
+	message: string,
+	fields?: string[],
+	/**  `key_conflict`: the renamed citekey actually written. */
+	renamedKey?: string | null,
+	/**  `duplicate`: path of the entry this one duplicates. */
+	otherPath?: string | null,
+};
+
+/**
+ *  One preflight finding. `fields` carries a per-code payload (missing field
+ *  names, cleaned field names, the unknown type, `doi`/`arxiv` for
+ *  duplicates); `message` is a stable English sentence for CLI/MCP output.
+ */
+export type ExportIssueItem_Serialize = {
+	/**  Vault-relative paper folder, for locating the row. */
+	path: string,
+	/**  Display title (may be empty). */
+	title: string,
+	/**  One of the `CODE_*` constants. */
+	code: string,
+	message: string,
+	fields?: string[],
+	/**  `key_conflict`: the renamed citekey actually written. */
+	renamedKey?: string | null,
+	/**  `duplicate`: path of the entry this one duplicates. */
+	otherPath?: string | null,
+};
+
+/**
+ *  Export scope shared by GUI / CLI / MCP.
+ * 
+ *  Wire shape: `{"kind": "all"}`, `{"kind": "folder", "path": "papers/nlp",
+ *  "recursive": true}` or `{"kind": "paths", "paths": [...]}`. Folder and
+ *  paper paths are vault-relative, case-insensitive, `/`-separated — the same
+ *  comparison the Library view uses (`filterPapersByScope`).
+ */
+export type ExportSelection = 
+/**
+ *  The whole catalog (one row per logical paper id, matching the Library
+ *  view).
+ */
+{ kind: "all" } | 
+/**
+ *  Papers under a vault-relative folder. `recursive` includes subfolders
+ *  (default, matches the Library view); `false` keeps direct children.
+ */
+{ kind: "folder"; path: string; recursive?: boolean } | 
+/**  Explicit vault-relative paper folder paths, in the given order. */
+{ kind: "paths"; paths: string[] };
+
 export type FeedItem = {
 	id: string,
 	subscriptionId: string,
@@ -4373,7 +4812,7 @@ export type JobImportEnqueueArgs = {
 	params?: Json | null,
 };
 
-export type JobKind = "parseRefs" | "parseBody" | "layoutAnalyze" | "layoutTranslate" | "downloadAssets" | "pageCount" | "wikiReindex" | "recognizeMetadata" | "import" | "connectorSync" | "modelDownload" | "citingScan" | "libraryIo" | "metadataRefresh" | "latexCompile" | "jevSmartHighlights";
+export type JobKind = "parseRefs" | "parseBody" | "layoutAnalyze" | "layoutTranslate" | "downloadAssets" | "pageCount" | "wikiReindex" | "recognizeMetadata" | "import" | "connectorSync" | "modelDownload" | "citingScan" | "libraryIo" | "metadataRefresh" | "latexCompile" | "jevSmartHighlights" | "citationCheck" | "claimCheck";
 
 export type JobLane = "focus" | "normal" | "idle";
 
@@ -4624,6 +5063,8 @@ export type LabCreateCampaignArgs = {
 	linkedNotes?: string[],
 	maxRuns: number | null,
 	maxDurationMins: number | null,
+	/**  App locale, used for generated note headings and table titles. */
+	locale: string | null,
 };
 
 export type LabMachineExecArgs = {
@@ -5214,6 +5655,52 @@ export type MachineProbe_Serialize = {
 	error?: string | null,
 };
 
+/**
+ *  The authoritative record a reference matched, for "use the correct
+ *  reference" fixes, deep links and (tier 2) evidence full texts.
+ */
+export type MatchedRecord = MatchedRecord_Serialize | MatchedRecord_Deserialize;
+
+/**
+ *  The authoritative record a reference matched, for "use the correct
+ *  reference" fixes, deep links and (tier 2) evidence full texts.
+ */
+export type MatchedRecord_Deserialize = {
+	title: string,
+	authors?: string[],
+	year?: number | null,
+	venue?: string | null,
+	doi?: string | null,
+	arxivId?: string | null,
+	/**
+	 *  Open-access PDF, when the source knows one; tier-2 claim checks
+	 *  download it as evidence.
+	 */
+	pdfUrl?: string | null,
+	/**  `s2` | `crossref` | `openalex`. */
+	source: string,
+};
+
+/**
+ *  The authoritative record a reference matched, for "use the correct
+ *  reference" fixes, deep links and (tier 2) evidence full texts.
+ */
+export type MatchedRecord_Serialize = {
+	title: string,
+	authors?: string[],
+	year?: number | null,
+	venue?: string | null,
+	doi?: string | null,
+	arxivId?: string | null,
+	/**
+	 *  Open-access PDF, when the source knows one; tier-2 claim checks
+	 *  download it as evidence.
+	 */
+	pdfUrl?: string | null,
+	/**  `s2` | `crossref` | `openalex`. */
+	source: string,
+};
+
 export type McpSetEnabledArgs = {
 	enabled: boolean,
 };
@@ -5452,6 +5939,11 @@ export type PaperAssetsStatus = {
 	paperMd: boolean,
 };
 
+export type PaperCitationCheckListArgs = {
+	vaultPath: string,
+	path: string,
+};
+
 /**  Uniform result shape for every entry (camelCase matches the frontend). */
 export type PaperCommitResult = {
 	status: CommitStatus,
@@ -5503,16 +5995,73 @@ export type PaperEnsureRowsResult = {
 
 export type PaperExportArgs = {
 	vaultPath: string,
-	/**  Translator export format (default `bibtex`). */
+	/**
+	 *  Export format: `bibtex` / `text` are local, the rest go to the
+	 *  translator (default `bibtex`).
+	 */
 	format?: string | null,
+	/**  Text citation style when `format` is `text`: `apa` | `gbt7714` | `mla`. */
+	style?: string | null,
+	/**  Export scope — whole catalog when omitted. */
+	selection?: ExportSelection | null,
 	translatorBaseUrl?: string | null,
 };
 
-export type PaperExportResult = {
+export type PaperExportPreviewArgs = {
+	vaultPath: string,
+	/**  Local format only: `bibtex` or `text` (+ `style`). */
+	format: string,
+	/**  Text citation style when `format` is `text`: `apa` | `gbt7714` | `mla`. */
+	style?: string | null,
+	selection: ExportSelection,
+};
+
+export type PaperExportPreviewResult = PaperExportPreviewResult_Serialize | PaperExportPreviewResult_Deserialize;
+
+export type PaperExportPreviewResult_Deserialize = {
+	format: string,
+	style: string | null,
+	/**  Entries that would be written (skipped entries excluded). */
+	count: number,
+	content: string,
+	filename: string,
+	report: PreflightReport_Deserialize,
+};
+
+export type PaperExportPreviewResult_Serialize = {
+	format: string,
+	style: string | null,
+	/**  Entries that would be written (skipped entries excluded). */
+	count: number,
+	content: string,
+	filename: string,
+	report: PreflightReport_Serialize,
+};
+
+export type PaperExportResult = PaperExportResult_Serialize | PaperExportResult_Deserialize;
+
+export type PaperExportResult_Deserialize = {
 	format: string,
 	content: string,
 	count: number,
 	filename: string,
+	/**
+	 *  Preflight findings: skipped entries (no title and no author) and
+	 *  per-entry warnings (missing fields, key conflicts, duplicates…).
+	 */
+	report: PreflightReport_Deserialize,
+};
+
+export type PaperExportResult_Serialize = {
+	format: string,
+	content: string,
+	count: number,
+	filename: string,
+	/**
+	 *  Preflight findings: skipped entries (no title and no author) and
+	 *  per-entry warnings (missing fields, key conflicts, duplicates…).
+	 */
+	report: PreflightReport_Serialize,
 };
 
 /**
@@ -5958,6 +6507,22 @@ export type PaperUpdateMetaArgs = {
 	patch: PaperMetaPatch,
 };
 
+export type PaperVenueRanksArgs = {
+	/**  Publication name to look up (journal or conference). */
+	venue: string,
+};
+
+export type PaperVenueRanksResult = {
+	venue: string,
+	/**
+	 *  EasyScholar metric tag names (`#easyscholar:if=25.6`, …); the renderer
+	 *  formats them with the shared venue-info helpers.
+	 */
+	tags: string[],
+	/**  False when no EasyScholar key is configured (tags then stay empty). */
+	configured: boolean,
+};
+
 /**  Which generated parse artifacts a bulk clear/reparse command touches. */
 export type ParseResultScope = "layout" | "paper" | "all";
 
@@ -6034,6 +6599,27 @@ export type PlazaScratchPrepareArgs = {
 	arxivIds: string[],
 };
 
+/**  Preflight summary attached to every export result. */
+export type PreflightReport = PreflightReport_Serialize | PreflightReport_Deserialize;
+
+/**  Preflight summary attached to every export result. */
+export type PreflightReport_Deserialize = {
+	/**  Entries written into the export. */
+	exportable: number,
+	/**  Entries left out (see [`SkippedPaper`]). */
+	skipped?: SkippedPaper[],
+	warnings?: ExportIssueItem_Deserialize[],
+};
+
+/**  Preflight summary attached to every export result. */
+export type PreflightReport_Serialize = {
+	/**  Entries written into the export. */
+	exportable: number,
+	/**  Entries left out (see [`SkippedPaper`]). */
+	skipped: SkippedPaper[],
+	warnings: ExportIssueItem_Serialize[],
+};
+
 export type PreparationReason = "downloadSource" | "parseBody" | "repairState";
 
 export type PresentedFile = {
@@ -6082,6 +6668,7 @@ export type ProbeResult = ProbeResult_Serialize | ProbeResult_Deserialize;
 export type ProbeResult_Deserialize = {
 	agentId: string,
 	available: boolean,
+	steeringSupported?: boolean,
 	agentName?: string | null,
 	protocolVersion?: string | null,
 	error?: string | null,
@@ -6091,6 +6678,7 @@ export type ProbeResult_Deserialize = {
 export type ProbeResult_Serialize = {
 	agentId: string,
 	available: boolean,
+	steeringSupported: boolean,
 	agentName?: string | null,
 	protocolVersion?: string | null,
 	error?: string | null,
@@ -6202,6 +6790,13 @@ export type RecommendResult = {
 	/**  True when `items` came from the stored same-day run. */
 	reusedCache: boolean,
 };
+
+export type ReflowFontFiles = {
+	paths: Partial<{ [key in ReflowFontRole]: string }>,
+	fontSetId: string,
+};
+
+export type ReflowFontRole = "regular" | "bold" | "italic" | "boldItalic" | "cjk" | "cjkBold";
 
 /**  Relay connection information embedded in a pairing offer. */
 export type RelayOffer = {
@@ -6435,6 +7030,55 @@ export type ResolvedLink_Serialize = {
 	status: LinkResolutionStatus,
 	targetPath?: string | null,
 	candidates?: string[],
+};
+
+/**  Change status matching Git-like semantics (`M`, `A`, `D`). */
+export type ReviewChangeStatus = "modified" | "added" | "deleted";
+
+/**  One unreviewed pending file change relative to the local baseline. */
+export type ReviewFileChange = {
+	/**  Vault-relative forward-slash path (e.g. `notes/draft.md`). */
+	relPath: string,
+	status: ReviewChangeStatus,
+	addedLines: number,
+	removedLines: number,
+	/**  Actual added word/CJK-character delta computed on fine-grained diff spans. */
+	addedWords: number,
+	/**  Actual removed word/CJK-character delta computed on fine-grained diff spans. */
+	removedWords: number,
+	beforeSnapshotId: string,
+	afterSnapshotId: string,
+	updatedAtMs: number,
+};
+
+/**  Full text payload for rendering a file's before/after diff. */
+export type ReviewFileDiff = {
+	relPath: string,
+	status: ReviewChangeStatus,
+	beforeText: string,
+	afterText: string,
+	beforeSnapshotId: string,
+	afterSnapshotId: string,
+	addedLines: number,
+	removedLines: number,
+	addedWords: number,
+	removedWords: number,
+	isPending: boolean,
+};
+
+/**  Snapshot of a vault's review state (pending + recently confirmed). */
+export type ReviewSummary = ReviewSummary_Serialize | ReviewSummary_Deserialize;
+
+/**  Snapshot of a vault's review state (pending + recently confirmed). */
+export type ReviewSummary_Deserialize = {
+	pending: ReviewFileChange[],
+	confirmed: ConfirmedReviewChange_Deserialize[],
+};
+
+/**  Snapshot of a vault's review state (pending + recently confirmed). */
+export type ReviewSummary_Serialize = {
+	pending: ReviewFileChange[],
+	confirmed: ConfirmedReviewChange_Serialize[],
 };
 
 export type RtexEventEvt = RtexEventPayload;
@@ -6840,6 +7484,15 @@ export type SkippedImport = {
 };
 
 /**
+ *  An entry skipped from the export entirely (no title **and** no author —
+ *  no citable handle). Listed so nothing disappears silently.
+ */
+export type SkippedPaper = {
+	path: string,
+	title: string,
+};
+
+/**
  *  Byte range of the target portion of an internal-link token in its source file.
  *  It deliberately excludes aliases, fragments and Markdown labels so a rename can
  *  replace only the target while preserving the user's surrounding text.
@@ -6892,6 +7545,296 @@ export type SubPanelLayoutsPatch = {
 	texSplitRatio?: number | null,
 	texReviewWidthPx?: number | null,
 	sidebarFilesTree?: SidebarFilesTreePatch | null,
+};
+
+/**  Workspace access mode governing write-lock serialization for a member. */
+export type SwarmAccessMode = "read-only" | "read-write";
+
+/**  Request to manually add a worker member to a Swarm. */
+export type SwarmAddMemberRequest = SwarmAddMemberRequest_Serialize | SwarmAddMemberRequest_Deserialize;
+
+/**  Request to manually add a worker member to a Swarm. */
+export type SwarmAddMemberRequest_Deserialize = {
+	swarmId: string,
+	name: string,
+	agentId?: string | null,
+	modelId?: string | null,
+	roleId?: string | null,
+	roleName?: string | null,
+	roleInstructions?: string | null,
+	accessMode?: SwarmAccessMode | null,
+	brief: string,
+};
+
+/**  Request to manually add a worker member to a Swarm. */
+export type SwarmAddMemberRequest_Serialize = {
+	swarmId: string,
+	name: string,
+	agentId?: string | null,
+	modelId?: string | null,
+	roleId?: string | null,
+	roleName?: string | null,
+	roleInstructions?: string | null,
+	accessMode?: SwarmAccessMode | null,
+	brief: string,
+};
+
+/**  Public snapshot of one Swarm member. */
+export type SwarmMemberSnapshot = SwarmMemberSnapshot_Serialize | SwarmMemberSnapshot_Deserialize;
+
+/**  Public snapshot of one Swarm member. */
+export type SwarmMemberSnapshot_Deserialize = {
+	name: string,
+	isCoordinator: boolean,
+	agentId: string,
+	agentName: string,
+	agentTemplate: AgentTemplate,
+	modelId?: string | null,
+	roleId?: string | null,
+	roleName?: string | null,
+	accessMode: SwarmAccessMode,
+	status: SwarmMemberStatus,
+	brief: string,
+	sessionId: string,
+	providerSessionId?: string | null,
+	turns: number,
+	consecutiveFailures: number,
+	lastError?: string | null,
+	inputTokens: number,
+	outputTokens: number,
+	costUsd: number | null,
+	updatedAt: string,
+};
+
+/**  Public snapshot of one Swarm member. */
+export type SwarmMemberSnapshot_Serialize = {
+	name: string,
+	isCoordinator: boolean,
+	agentId: string,
+	agentName: string,
+	agentTemplate: AgentTemplate,
+	modelId?: string | null,
+	roleId?: string | null,
+	roleName?: string | null,
+	accessMode: SwarmAccessMode,
+	status: SwarmMemberStatus,
+	brief: string,
+	sessionId: string,
+	providerSessionId?: string | null,
+	turns: number,
+	consecutiveFailures: number,
+	lastError?: string | null,
+	inputTokens: number,
+	outputTokens: number,
+	costUsd: number | null,
+	updatedAt: string,
+};
+
+/**  Lifecycle state of an individual Swarm member (coordinator or worker). */
+export type SwarmMemberStatus = "starting" | "idle" | "running" | "awaiting-permission" | "failing" | "stopped";
+
+/**  One post on the shared Swarm message board. */
+export type SwarmPost = SwarmPost_Serialize | SwarmPost_Deserialize;
+
+/**  Payload for `agent:swarm-post`. */
+export type SwarmPostEvent = SwarmPostEvent_Serialize | SwarmPostEvent_Deserialize;
+
+/**  Payload for `agent:swarm-post`. */
+export type SwarmPostEvent_Deserialize = {
+	swarmId: string,
+	post: SwarmPost_Deserialize,
+};
+
+/**  Payload for `agent:swarm-post`. */
+export type SwarmPostEvent_Serialize = {
+	swarmId: string,
+	post: SwarmPost_Serialize,
+};
+
+/**  Message kind on the shared Swarm board. */
+export type SwarmPostKind = "user" | "brief" | "message" | "system" | "summary";
+
+/**  One post on the shared Swarm message board. */
+export type SwarmPost_Deserialize = {
+	id: number,
+	from: string,
+	to: string[],
+	kind: SwarmPostKind,
+	content: string,
+	replyPath?: string | null,
+	createdAt: string,
+};
+
+/**  One post on the shared Swarm message board. */
+export type SwarmPost_Serialize = {
+	id: number,
+	from: string,
+	to: string[],
+	kind: SwarmPostKind,
+	content: string,
+	replyPath?: string | null,
+	createdAt: string,
+};
+
+/**  Optional role preset advertised to the coordinator when recruiting workers. */
+export type SwarmRoleHint = SwarmRoleHint_Serialize | SwarmRoleHint_Deserialize;
+
+/**  Optional role preset advertised to the coordinator when recruiting workers. */
+export type SwarmRoleHint_Deserialize = {
+	id: string,
+	name: string,
+	description?: string | null,
+	agentId?: string | null,
+	preferredTemplates?: string[],
+	instructions?: string | null,
+	readOnly?: boolean,
+};
+
+/**  Optional role preset advertised to the coordinator when recruiting workers. */
+export type SwarmRoleHint_Serialize = {
+	id: string,
+	name: string,
+	description?: string | null,
+	agentId?: string | null,
+	preferredTemplates: string[],
+	instructions?: string | null,
+	readOnly: boolean,
+};
+
+/**  Request to send a user message into an active or waiting Swarm. */
+export type SwarmSendRequest = SwarmSendRequest_Serialize | SwarmSendRequest_Deserialize;
+
+/**  Request to send a user message into an active or waiting Swarm. */
+export type SwarmSendRequest_Deserialize = {
+	swarmId: string,
+	target?: string | null,
+	content: string,
+};
+
+/**  Request to send a user message into an active or waiting Swarm. */
+export type SwarmSendRequest_Serialize = {
+	swarmId: string,
+	target?: string | null,
+	content: string,
+};
+
+/**  Full public snapshot of a Swarm, emitted on every state transition. */
+export type SwarmSnapshot = SwarmSnapshot_Serialize | SwarmSnapshot_Deserialize;
+
+/**  Full public snapshot of a Swarm, emitted on every state transition. */
+export type SwarmSnapshot_Deserialize = {
+	swarmId: string,
+	title: string,
+	goal: string,
+	vaultPath?: string | null,
+	status: SwarmStatus,
+	permissionMode: string,
+	totalTurns: number,
+	maxTurns: number,
+	maxWorkers: number,
+	totalCostUsd: number | null,
+	members: SwarmMemberSnapshot_Deserialize[],
+	posts: SwarmPost_Deserialize[],
+	summary?: string | null,
+	createdAt: string,
+	updatedAt: string,
+};
+
+/**  Full public snapshot of a Swarm, emitted on every state transition. */
+export type SwarmSnapshot_Serialize = {
+	swarmId: string,
+	title: string,
+	goal: string,
+	vaultPath?: string | null,
+	status: SwarmStatus,
+	permissionMode: string,
+	totalTurns: number,
+	maxTurns: number,
+	maxWorkers: number,
+	totalCostUsd: number | null,
+	members: SwarmMemberSnapshot_Serialize[],
+	posts: SwarmPost_Serialize[],
+	summary?: string | null,
+	createdAt: string,
+	updatedAt: string,
+};
+
+/**  Request to launch a new Swarm with a coordinator and optional role/harness hints. */
+export type SwarmStartRequest = SwarmStartRequest_Serialize | SwarmStartRequest_Deserialize;
+
+/**  Request to launch a new Swarm with a coordinator and optional role/harness hints. */
+export type SwarmStartRequest_Deserialize = {
+	title?: string | null,
+	goal: string,
+	coordinatorAgentId?: string | null,
+	coordinatorModelId?: string | null,
+	vaultPath?: string | null,
+	allowedAgentIds?: string[],
+	defaultModels?: { [key in string]: string },
+	rolePresets?: SwarmRoleHint_Deserialize[],
+	maxWorkers?: number | null,
+	maxTurns?: number | null,
+	turnTimeoutSecs?: number | null,
+	permissionMode?: string | null,
+	unattended?: boolean,
+};
+
+/**  Request to launch a new Swarm with a coordinator and optional role/harness hints. */
+export type SwarmStartRequest_Serialize = {
+	title?: string | null,
+	goal: string,
+	coordinatorAgentId?: string | null,
+	coordinatorModelId?: string | null,
+	vaultPath?: string | null,
+	allowedAgentIds: string[],
+	defaultModels: { [key in string]: string },
+	rolePresets: SwarmRoleHint_Serialize[],
+	maxWorkers?: number | null,
+	maxTurns?: number | null,
+	turnTimeoutSecs?: number | null,
+	permissionMode?: string | null,
+	unattended: boolean,
+};
+
+/**  Overall lifecycle state of a Swarm. */
+export type SwarmStatus = "running" | "waiting" | "done" | "budget-exceeded" | "failed" | "stopped" | "stalled";
+
+/**  Payload for `agent:swarm-stream`. */
+export type SwarmStreamEvent = SwarmStreamEvent_Serialize | SwarmStreamEvent_Deserialize;
+
+/**  Payload for `agent:swarm-stream`. */
+export type SwarmStreamEvent_Deserialize = {
+	swarmId: string,
+	memberName: string,
+	sessionId: string,
+	kind: string,
+	delta: string,
+	toolTitle?: string | null,
+	toolStatus?: string | null,
+};
+
+/**  Payload for `agent:swarm-stream`. */
+export type SwarmStreamEvent_Serialize = {
+	swarmId: string,
+	memberName: string,
+	sessionId: string,
+	kind: string,
+	delta: string,
+	toolTitle?: string | null,
+	toolStatus?: string | null,
+};
+
+/**  Payload for `agent:swarm-updated`. */
+export type SwarmUpdatedEvent = SwarmUpdatedEvent_Serialize | SwarmUpdatedEvent_Deserialize;
+
+/**  Payload for `agent:swarm-updated`. */
+export type SwarmUpdatedEvent_Deserialize = {
+	swarm: SwarmSnapshot_Deserialize,
+};
+
+/**  Payload for `agent:swarm-updated`. */
+export type SwarmUpdatedEvent_Serialize = {
+	swarm: SwarmSnapshot_Serialize,
 };
 
 export type SyncBackendConfig = SyncBackendConfig_Serialize | SyncBackendConfig_Deserialize;
@@ -7209,11 +8152,34 @@ export type SyncProgress = {
  *  Owned mirror of the private borrowed `SyncProgressEvent` in
  *  `integration::sync::commands`.
  */
-export type SyncProgressEvent = {
+export type SyncProgressEvent = SyncProgressEvent_Serialize | SyncProgressEvent_Deserialize;
+
+/**
+ *  Owned mirror of the private borrowed `SyncProgressEvent` in
+ *  `integration::sync::commands`.
+ */
+export type SyncProgressEvent_Deserialize = {
 	vaultPath: string,
 	phase: string,
 	current: number,
 	total: number,
+	bytesDone?: number | null,
+	bytesTotal?: number | null,
+	bytesPerSec?: number | null,
+};
+
+/**
+ *  Owned mirror of the private borrowed `SyncProgressEvent` in
+ *  `integration::sync::commands`.
+ */
+export type SyncProgressEvent_Serialize = {
+	vaultPath: string,
+	phase: string,
+	current: number,
+	total: number,
+	bytesDone?: number | null,
+	bytesTotal?: number | null,
+	bytesPerSec?: number | null,
 };
 
 /**
@@ -7659,6 +8625,111 @@ export type VaultFileChangedEvent_Deserialize = FileChangedPayload_Deserialize;
 
 export type VaultFileChangedEvent_Serialize = FileChangedPayload_Serialize;
 
+/**  Directed edge between two graph nodes. */
+export type VaultGraphEdge = {
+	source: string,
+	target: string,
+	kind: VaultGraphEdgeKind,
+	label: string | null,
+	/**
+	 *  When a note-paper bridge targets (or originates from) a paper's sub-note,
+	 *  `target` points to the parent paper node and `via_paper_note` carries the
+	 *  sub-note's vault-relative path so the UI can fold/unfold paper notes cleanly.
+	 */
+	viaPaperNote: string | null,
+	weight: number,
+};
+
+/**  Relationship category between two graph nodes. */
+export type VaultGraphEdgeKind = "wikilink" | "citation" | "bridge" | "paper_note_link";
+
+/**  Unimported paper co-cited by multiple library papers. */
+export type VaultGraphGhostNode = {
+	id: string,
+	title: string,
+	authors: string[],
+	year: number | null,
+	venue: string | null,
+	doi: string | null,
+	arxivId: string | null,
+	url: string | null,
+	/**  Ready-to-import identifier (DOI → arXiv → URL → title). */
+	identifier: string,
+	/**  Sorted vault-relative paths of library papers citing this ghost paper. */
+	coCitedBy: string[],
+};
+
+/**  Unified discriminated node union for the Vault graph. */
+export type VaultGraphNode = {
+	kind: "note",
+} & VaultGraphNoteNode | {
+	kind: "paper",
+} & VaultGraphPaperNode | {
+	kind: "paper_note",
+} & VaultGraphPaperNoteNode | {
+	kind: "ghost",
+} & VaultGraphGhostNode;
+
+/**  Standalone Vault Markdown note node. */
+export type VaultGraphNoteNode = {
+	id: string,
+	path: string,
+	title: string,
+	tags: string[],
+	excerpt: string | null,
+};
+
+/**  Library paper node backed by `catalog.sqlite`. */
+export type VaultGraphPaperNode = {
+	id: string,
+	path: string,
+	title: string,
+	authors: string[],
+	year: number | null,
+	venue: string | null,
+	citationCount: number | null,
+	paperNotesCount: number,
+	mainNotePath: string | null,
+	pdfPath: string | null,
+	tags: string[],
+	doi: string | null,
+	arxivId: string | null,
+	excerpt: string | null,
+};
+
+/**  Paper-attached Markdown note node (e.g. `{paper}/NOTES.md` or sub-note). */
+export type VaultGraphPaperNoteNode = {
+	id: string,
+	path: string,
+	parentPaperId: string,
+	title: string,
+	isMainNote: boolean,
+	tags: string[],
+	excerpt: string | null,
+};
+
+/**  Complete graph snapshot returned to the desktop frontend. */
+export type VaultGraphSnapshot = {
+	nodes: VaultGraphNode[],
+	edges: VaultGraphEdge[],
+	/**  Total qualifying co-cited ghost candidates before `max_ghost_nodes` capping. */
+	totalGhostCandidates: number,
+};
+
+export type VaultGraphSnapshotArgs = {
+	vaultPath: string,
+	/**
+	 *  Minimum distinct library papers citing an unimported paper before it
+	 *  appears as a ghost node. Defaults to `2`.
+	 */
+	minGhostCoCitations?: number | null,
+	/**
+	 *  Maximum number of ghost nodes to return, ranked by co-citation count.
+	 *  Defaults to `80` (capped at `500`).
+	 */
+	maxGhostNodes?: number | null,
+};
+
 /**  Mirror of the inline `json!({ "message": ... })` in `app::open_request`. */
 export type VaultOpenErrorEvent = {
 	message: string,
@@ -7669,6 +8740,15 @@ export type VaultOpenPayload = {
 };
 
 export type VaultOpenRequestEvent = VaultOpenPayload;
+
+export type VaultReviewChangedEvent = VaultReviewChangedPayload;
+
+/**  Event payload emitted on `vault:review-changed`. */
+export type VaultReviewChangedPayload = {
+	vaultPath: string,
+	pendingCount: number,
+	touchedPaths: string[],
+};
 
 export type VaultSearchArgs = {
 	vaultPath: string,

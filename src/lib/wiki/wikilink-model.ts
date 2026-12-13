@@ -309,7 +309,7 @@ type RemarkPluginThis = {
  * toMarkdown handlers so path underscores are not re-escaped on save, and adds
  * an escape-aware tokenizer so escaped aliases survive a reopen.
  */
-export function remarkWikiLinkLiteralPaths(this: RemarkPluginThis): void {
+export function remarkWikiLinkLiteralPaths(this: RemarkPluginThis) {
 	// unified binds `this` to the processor when the plugin is attached.
 	const data = this.data();
 	const add = (field: string, value: unknown) => {
@@ -319,18 +319,36 @@ export function remarkWikiLinkLiteralPaths(this: RemarkPluginThis): void {
 	};
 	// Later extensions win the construct slot, so this runs before upstream's.
 	add("micromarkExtensions", wikiLinkEscapeSyntax);
-	add("toMarkdownExtensions", {
-		handlers: {
-			wikiLink: (node: {
-				value?: string;
-				data?: { alias?: string; hProperties?: Record<string, unknown> };
-			}) => formatWikiLinkMdastLiteral(node, false),
-			embed: (node: {
-				value?: string;
-				data?: { alias?: string; hProperties?: Record<string, unknown> };
-			}) => formatWikiLinkMdastLiteral(node, true),
-		},
-	});
+	const write = (
+		node: MdWikiLink,
+		_parent: unknown,
+		state: { stack: string[] },
+	) =>
+		formatWikiLinkMdastLiteral(
+			node,
+			node.type === "embed",
+			state.stack.includes("tableCell") ? "\\|" : "|",
+		);
+	add("toMarkdownExtensions", { handlers: { wikiLink: write, embed: write } });
+	// GFM consumes a bare pipe as a cell boundary before parsing inline syntax.
+	// An escaped pipe inside a table wikilink is therefore its alias separator.
+	type WikiTree = MdWikiLink & { children?: WikiTree[] };
+	function restoreTableAliases(node: WikiTree, inCell: boolean) {
+		if (
+			inCell &&
+			(node.type === "wikiLink" || node.type === "embed") &&
+			node.value
+		) {
+			const split = node.value.indexOf("\\|");
+			if (split >= 0 && !node.data?.alias) {
+				node.data = { ...node.data, alias: node.value.slice(split + 2) };
+				node.value = node.value.slice(0, split);
+			}
+		}
+		for (const child of node.children ?? [])
+			restoreTableAliases(child, inCell || node.type === "tableCell");
+	}
+	return (tree: WikiTree) => restoreTableAliases(tree, false);
 }
 
 /**

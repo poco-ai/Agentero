@@ -1,6 +1,10 @@
 use crate::app::command_util::{lock_wiki_index, try_vault};
 use crate::core::blocking::run_blocking;
 use crate::core::error::{map_err, ApiResult, AppError};
+use crate::features::markdown::wiki::graph::{
+    build_vault_graph_snapshot_from_inputs, VaultGraphSnapshot, VaultGraphSnapshotOptions,
+    WikiGraphInputs,
+};
 use crate::features::markdown::wiki::heading_rename::run_heading_rename_transaction;
 use crate::features::markdown::wiki::index::WikiPathApply;
 use crate::features::markdown::wiki::models::{
@@ -208,6 +212,66 @@ pub async fn graph_apply_paths(
             }
             Err(error) => {
                 let err = AppError::message(error);
+                op.finish_err(&err);
+                map_err(err)
+            }
+        }
+    })
+    .await)
+}
+
+#[derive(Debug, serde::Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct VaultGraphSnapshotArgs {
+    pub vault_path: String,
+    /// Minimum distinct library papers citing an unimported paper before it
+    /// appears as a ghost node. Defaults to `2`.
+    #[serde(default)]
+    pub min_ghost_co_citations: Option<u32>,
+    /// Maximum number of ghost nodes to return, ranked by co-citation count.
+    /// Defaults to `80` (capped at `500`).
+    #[serde(default)]
+    pub max_ghost_nodes: Option<u32>,
+}
+
+/// Build the unified Vault knowledge graph snapshot (Markdown wikilinks,
+/// library papers, paper-attached notes, and co-cited unimported ghost papers).
+#[tauri::command]
+#[specta::specta]
+pub async fn vault_graph_snapshot(
+    index: State<'_, WikiIndexState>,
+    args: VaultGraphSnapshotArgs,
+) -> Result<ApiResult<VaultGraphSnapshot>, String> {
+    use crate::core::log_util::OpTimer;
+
+    let index = index.handle();
+    Ok(run_blocking(move || {
+        let op = OpTimer::start("vault_graph_snapshot");
+        let vault = try_vault!(&args.vault_path, op);
+        let inputs = {
+            let mut guard = lock_wiki_index!(index; op);
+            if let Err(error) = guard.rebuild(&args.vault_path) {
+                let err = AppError::message(error);
+                op.finish_err(&err);
+                return map_err(err);
+            }
+            WikiGraphInputs::from_index(&guard)
+        };
+        let options = VaultGraphSnapshotOptions {
+            min_ghost_co_citations: args.min_ghost_co_citations,
+            max_ghost_nodes: args.max_ghost_nodes,
+        };
+        match build_vault_graph_snapshot_from_inputs(&vault, inputs, &options) {
+            Ok(snapshot) => {
+                op.finish_ok_extra(format!(
+                    "nodes={} edges={} ghosts={}",
+                    snapshot.nodes.len(),
+                    snapshot.edges.len(),
+                    snapshot.total_ghost_candidates,
+                ));
+                ApiResult::ok(snapshot)
+            }
+            Err(err) => {
                 op.finish_err(&err);
                 map_err(err)
             }

@@ -3,7 +3,7 @@ pub mod events;
 pub mod gates;
 pub mod stream;
 
-pub use control::{AgentRunController, AgentWarmGate};
+pub use control::{AgentRunController, AgentWarmGate, SteerRequest};
 pub use events::AgentEventEmitter;
 pub use gates::{
     AskUserAnswer, AskUserGate, ElicitationAnswer, ElicitationGate, PermissionAnswer,

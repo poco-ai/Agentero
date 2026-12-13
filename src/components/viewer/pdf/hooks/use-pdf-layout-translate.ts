@@ -149,6 +149,7 @@ export type PdfLayoutTranslate = {
 	layoutTranslateStatus: LayoutTranslateJobStatus;
 	/** Partial-translation entry; render the button only when `visible`. */
 	layoutTranslatePartial: PdfLayoutTranslatePartial;
+	retryReflow?: () => void;
 	/**
 	 * Staged progress 0–1: translating owns 0–0.7 (page-normalized), typesetting
 	 * 0.7–1 (generated pages). Null before the job has any blocks.
@@ -542,6 +543,7 @@ export function usePdfLayoutTranslate({
 		reflowBusy,
 		reflowReady,
 		reflowFinalFailed,
+		retryReflow,
 		reflowOutput,
 		reflowPages,
 		cancelReflowBuild,
@@ -2117,6 +2119,7 @@ export function usePdfLayoutTranslate({
 		layoutTranslateFromCache: layoutTranslateJob.fromCache,
 		layoutTranslateStatus: layoutTranslateJob.status,
 		layoutTranslatePartial,
+		retryReflow,
 		layoutTranslateProgress,
 		layoutTranslatePageCounts,
 		toggleLayoutTranslate,

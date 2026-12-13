@@ -85,9 +85,11 @@ const LAZY_PAPER_DIR_NAME = "source";
 const PAPER_SOURCE_ARTIFACT_NAMES = new Set([
 	"agentero-cite.json",
 	"agentero-figures.json",
+	"agentero-source.json",
 	"layout.json",
 	"layout-index.json",
 	"layout-translate.json",
+	".paper-md-revision",
 ]);
 
 /** Last segment of a vault-relative path (`""` at the vault root). */

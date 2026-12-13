@@ -37,6 +37,7 @@ import {
 	markModelPicked,
 	type PromptImage,
 	runOnce,
+	steerAgentRun,
 	takeModelPickForce,
 } from "@/lib/agent";
 import { agentRolesStore } from "@/lib/agent/agent-roles";
@@ -93,6 +94,13 @@ import {
 	type AcpCommand,
 	matchAcpCommandText,
 } from "@/lib/agent/slash-commands";
+import {
+	appendInjectedSteer,
+	canSteerComposerText,
+	canSteerRun,
+	isQueuedPromptSteerable,
+} from "@/lib/agent/steering";
+import { persistSessionTurnMarkups } from "@/lib/agent/turn-markup-persistence";
 import { assembleTurnPrompt } from "@/lib/agent/turn-prompt";
 import {
 	takeVisualDrafts,
@@ -100,6 +108,7 @@ import {
 	visualDraftSessionKey,
 	visualDraftsForSession,
 } from "@/lib/agent/visual-context-store";
+import { notifyError } from "@/lib/core/notify";
 import { isTauri } from "@/lib/core/tauri";
 import type { PaperMetadata } from "@/lib/paper";
 import {
@@ -196,6 +205,8 @@ export type UseAgentSendOptions = {
 	lines: ChatLine[];
 	submitting: boolean;
 	switching: boolean;
+	/** Sessions whose active turn accepts mid-turn steering. */
+	steeringReady: ReadonlySet<string>;
 	/** Sole writer for the submitting flag (ref + render state in lockstep). */
 	setSubmittingFlag: (value: boolean) => void;
 	setHistoryOpen: Dispatch<SetStateAction<boolean>>;
@@ -220,9 +231,15 @@ export type AgentSend = {
 	) => Promise<boolean>;
 	messageQueue: QueuedPrompt[];
 	removeQueuedMessage: (id: string) => void;
+	updateQueuedMessage: (id: string, text: string) => void;
 	clearMessageQueue: () => void;
 	replaceMessageQueue: (next: QueuedPrompt[]) => void;
 	cancelCurrentRun: () => Promise<void>;
+	canSteerCurrentRun: boolean;
+	steering: boolean;
+	steerComposer: (text: string, images?: PromptImage[]) => Promise<boolean>;
+	/** Send one plain-text queued message into the live turn; keeps it queued if not injected. */
+	steerQueued: (id: string) => Promise<void>;
 	answerToolAskUser: (input: {
 		answer: string;
 		toolCallId: string;
@@ -267,6 +284,7 @@ export function useAgentSend({
 	lines,
 	submitting,
 	switching,
+	steeringReady,
 	setSubmittingFlag,
 	setHistoryOpen,
 	setSelectedAgentId,
@@ -300,6 +318,7 @@ export function useAgentSend({
 		applyPlanEvent,
 		completeSession,
 		failSession,
+		flushStreamBuffer,
 		setToolAskUserRequest,
 	},
 }: UseAgentSendOptions): AgentSend {
@@ -310,6 +329,21 @@ export function useAgentSend({
 	const setActiveTabId = useAgentSessionStore((s) => s.setActiveTabId);
 	const activeTabId = useAgentSessionStore((s) => s.activeTabId);
 	const activeTabIsRunning = useAgentSessionStore(isActiveTabRunning);
+	const activeAgentId = useAgentSessionStore(
+		(s) =>
+			s.sessions.find((session) => session.id === s.activeTabId)?.agentId ??
+			null,
+	);
+	const steeringAgent = registry?.agents.find(
+		(agent) => agent.id === (activeAgentId ?? selected?.id),
+	);
+	const canSteerCurrentRun = canSteerRun(
+		activeTabIsRunning,
+		steeringAgent,
+		activeTabId !== null && steeringReady.has(activeTabId),
+	);
+	const [steering, setSteering] = useState(false);
+	const steeringRef = useRef(false);
 
 	/** Follow-ups typed while the active session is still running. */
 	const [messageQueue, setMessageQueue] = useState<QueuedPrompt[]>([]);
@@ -971,6 +1005,11 @@ export function useAgentSend({
 				sessionStartLines,
 				submittedComposerState,
 			});
+			persistSessionTurnMarkups(
+				agent.agentId,
+				target.providerContinueId,
+				sessionStartLines,
+			);
 			return replayDeferredEvents(
 				accepted.sessionId,
 				pendingSessionEvents,
@@ -1084,6 +1123,125 @@ export function useAgentSend({
 		promptHistoryAppliedRef.current = null;
 	}, [promptHistoryAppliedRef, promptHistoryDraftRef, promptHistoryIndexRef]);
 
+	const steerText = async (
+		textRaw: string,
+		targetSessionId: string,
+	): Promise<"injected" | "promptRequired" | "failed" | "skipped"> => {
+		if (
+			!canSteerCurrentRun ||
+			!targetSessionId ||
+			targetSessionId === "draft" ||
+			switchingRef.current ||
+			submittingRef.current ||
+			steeringRef.current ||
+			!isTauri()
+		) {
+			return "skipped";
+		}
+		const text = stripInlineTokens(textRaw).trim();
+		if (!text) return "skipped";
+		steeringRef.current = true;
+		setSteering(true);
+		try {
+			const outcome = await steerAgentRun(targetSessionId, text);
+			if (outcome === "injected") {
+				flushStreamBuffer(targetSessionId);
+				sessionStore.getState().updateSessionLines(targetSessionId, (prev) =>
+					appendInjectedSteer(prev, {
+						id: nextLineId("user"),
+						kind: "user",
+						text,
+					}),
+				);
+				return "injected";
+			}
+			if (outcome === "promptRequired") {
+				return "promptRequired";
+			}
+			notifyError(t("composer.steerFailed"));
+			return "failed";
+		} catch (error) {
+			notifyError(errorText(error) || t("composer.steerFailed"));
+			return "failed";
+		} finally {
+			steeringRef.current = false;
+			setSteering(false);
+		}
+	};
+
+	const steerComposer = async (
+		textRaw: string,
+		images?: PromptImage[],
+	): Promise<boolean> => {
+		const targetSessionId = activeTabId;
+		if (!targetSessionId || targetSessionId === "draft") return false;
+		const agentId = steeringAgent?.id ?? selectedAgentIdRef.current;
+		const isAcpCommand =
+			matchAcpCommandText(
+				acpCommandsByAgent[agentId ?? ""] ?? [],
+				stripInlineTokens(textRaw).trim(),
+			) !== null;
+		const snap = snapshotComposerState();
+		const identity = composerIdentity();
+		const draftSessionKey = visualDraftSessionKey(
+			identity.scopeKey,
+			identity.sessionId,
+		);
+		const visualDrafts = visualDraftsForTurn(
+			planAnnotationRefs(textRaw),
+			visualDraftsForSession(draftSessionKey),
+		);
+		if (
+			!canSteerComposerText(textRaw, {
+				hasMentionedPaths: snap.mentionedPaths.length > 0,
+				hasSelectedSkills: snap.selectedSkillIds.length > 0,
+				hasVisualDrafts: visualDrafts.length > 0,
+				hasAttachments: Boolean(images?.length),
+				isAcpCommand,
+			})
+		) {
+			return false;
+		}
+		resetPromptHistoryBrowse();
+		const result = await steerText(textRaw, targetSessionId);
+		if (result === "injected") {
+			if (activeTabRef.current === targetSessionId) {
+				setComposerText((current) => (current === textRaw ? "" : current));
+			}
+			return true;
+		}
+		if (result === "promptRequired") {
+			if (activeTabRef.current !== targetSessionId) return false;
+			return enqueueMessage(textRaw, undefined, images);
+		}
+		return false;
+	};
+
+	const steerQueued = async (id: string): Promise<void> => {
+		const head = messageQueue.find((item) => item.id === id);
+		const targetSessionId = activeTabId;
+		if (
+			!head ||
+			!targetSessionId ||
+			!canSteerCurrentRun ||
+			switchingRef.current
+		)
+			return;
+		const agentId = steeringAgent?.id ?? selectedAgentIdRef.current;
+		if (
+			!isQueuedPromptSteerable(head, {
+				slashCommands: acpCommandsByAgent[agentId ?? ""] ?? [],
+				passiveFilePath: selectedVaultPath,
+			})
+		) {
+			return;
+		}
+		const result = await steerText(head.text, targetSessionId);
+		if (result === "injected") {
+			setMessageQueue((prev) => prev.filter((item) => item.id !== id));
+		}
+	};
+
 	/** Submit now, or append to the waitlist when the active run is still open. */
 	const submitComposer = async (
 		textRaw: string,
@@ -1182,6 +1340,12 @@ export function useAgentSend({
 
 	const removeQueuedMessage = useCallback((id: string) => {
 		setMessageQueue((prev) => prev.filter((item) => item.id !== id));
+	}, []);
+
+	const updateQueuedMessage = useCallback((id: string, text: string) => {
+		setMessageQueue((prev) =>
+			prev.map((item) => (item.id === id ? { ...item, text } : item)),
+		);
 	}, []);
 
 	const sendRef = useRef(send);
@@ -1438,9 +1602,14 @@ export function useAgentSend({
 		submitComposer,
 		messageQueue,
 		removeQueuedMessage,
+		updateQueuedMessage,
 		clearMessageQueue,
 		replaceMessageQueue,
 		cancelCurrentRun,
+		canSteerCurrentRun,
+		steering,
+		steerComposer,
+		steerQueued,
 		answerToolAskUser,
 		recordAskUserAnswers,
 		evidenceFullChars,

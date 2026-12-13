@@ -13,8 +13,14 @@ use crate::features::sync::agentero::AgenteroClient;
 use crate::features::sync::config::{SyncBackendConfig, SyncBackendKind};
 use crate::features::sync::s3::S3Client;
 use crate::features::sync::webdav::WebdavClient;
+use futures_util::TryStreamExt;
 use std::future::Future;
 use std::path::Path;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Arc;
+use std::time::Duration;
+use tokio::io::AsyncWriteExt;
+use tokio_util::io::ReaderStream;
 
 pub enum PutCondition {
     /// Create-only (`If-None-Match: *`).
@@ -148,6 +154,11 @@ pub enum PutOutcome {
     PreconditionFailed,
 }
 
+/// Network byte callback: `(transferred, total)`. `total` is the encoded
+/// HTTP payload size when the server reports it, not the uncompressed file
+/// size; callers map it back to `FileEntry::size` for the visible counters.
+pub type ByteProgress<'a> = &'a (dyn Fn(u64, Option<u64>) + Send + Sync);
+
 /// The storage operations the sync engine relies on. Futures are `Send` so
 /// generic engine functions stay usable from Tauri commands.
 pub trait RemoteStore: Send + Sync {
@@ -165,6 +176,56 @@ pub trait RemoteStore: Send + Sync {
         body: Vec<u8>,
         condition: PutCondition,
     ) -> impl Future<Output = Result<PutOutcome, AppError>> + Send;
+    /// GET an object straight to `dest` (a staged temp file), reporting
+    /// network bytes as they arrive. `None` on 404; otherwise the ETag.
+    ///
+    /// The default reads through [`RemoteStore::get`] and reports one final
+    /// sample, so test stores and small objects keep working unchanged.
+    fn get_to_file_with_progress(
+        &self,
+        key: &str,
+        dest: &Path,
+        on_bytes: ByteProgress<'_>,
+    ) -> impl Future<Output = Result<Option<String>, AppError>> + Send {
+        async move {
+            match self.get(key).await? {
+                Some((body, etag)) => {
+                    tokio::fs::write(dest, &body).await?;
+                    on_bytes(body.len() as u64, Some(body.len() as u64));
+                    Ok(Some(etag))
+                }
+                None => Ok(None),
+            }
+        }
+    }
+    /// PUT a file's contents without loading the whole object into memory,
+    /// reporting network bytes as the body is consumed.
+    ///
+    /// `len` is the encoded (compressed) length. `sha256` is the encoded
+    /// payload hash, which S3 needs before signing; other backends ignore it.
+    /// The default reads the file and forwards to [`RemoteStore::put`], so
+    /// isolated test stores stay simple.
+    fn put_file_with_progress(
+        &self,
+        key: &str,
+        file: &Path,
+        len: u64,
+        _sha256: Option<&str>,
+        condition: PutCondition,
+        on_bytes: ByteProgress<'_>,
+    ) -> impl Future<Output = Result<PutOutcome, AppError>> + Send {
+        async move {
+            let body = tokio::fs::read(file).await?;
+            if body.len() as u64 != len {
+                return Err(AppError::message(format!(
+                    "blob {key} changed while uploading"
+                )));
+            }
+            let outcome = self.put(key, body, condition).await?;
+            on_bytes(len, Some(len));
+            Ok(outcome)
+        }
+    }
     /// Connection-test probe: whether conditional PUTs actually enforce. A
     /// store whose GET carries no strong ETag cannot express `If-Match`, so
     /// it reports `false` rather than failing.
@@ -242,6 +303,44 @@ impl RemoteStore for SyncStore {
         }
     }
 
+    async fn get_to_file_with_progress(
+        &self,
+        key: &str,
+        dest: &Path,
+        on_bytes: ByteProgress<'_>,
+    ) -> Result<Option<String>, AppError> {
+        match self {
+            Self::S3(c) => c.get_to_file_with_progress(key, dest, on_bytes).await,
+            Self::Webdav(c) => c.get_to_file_with_progress(key, dest, on_bytes).await,
+            Self::Agentero(c) => c.get_to_file_with_progress(key, dest, on_bytes).await,
+        }
+    }
+
+    async fn put_file_with_progress(
+        &self,
+        key: &str,
+        file: &Path,
+        len: u64,
+        sha256: Option<&str>,
+        condition: PutCondition,
+        on_bytes: ByteProgress<'_>,
+    ) -> Result<PutOutcome, AppError> {
+        match self {
+            Self::S3(c) => {
+                c.put_file_with_progress(key, file, len, sha256, condition, on_bytes)
+                    .await
+            }
+            Self::Webdav(c) => {
+                c.put_file_with_progress(key, file, len, sha256, condition, on_bytes)
+                    .await
+            }
+            Self::Agentero(c) => {
+                c.put_file_with_progress(key, file, len, sha256, condition, on_bytes)
+                    .await
+            }
+        }
+    }
+
     async fn probe_conditional_writes(&self) -> Result<bool, AppError> {
         match self {
             Self::S3(c) => c.probe_conditional_writes().await,
@@ -309,6 +408,90 @@ pub(crate) async fn send_with_retries(
     )))
 }
 
+/// Build a request body backed by a file. The returned stream counts bytes
+/// as hyper pulls them, which tracks network progress closely enough for the
+/// UI without buffering the object in memory.
+pub(crate) async fn file_body(
+    path: &Path,
+    counter: Arc<AtomicU64>,
+) -> Result<reqwest::Body, AppError> {
+    let file = tokio::fs::File::open(path).await?;
+    let stream = ReaderStream::with_capacity(file, 64 * 1024).map_ok(move |chunk| {
+        counter.fetch_add(chunk.len() as u64, Ordering::Relaxed);
+        chunk
+    });
+    Ok(reqwest::Body::wrap_stream(stream))
+}
+
+/// Send a one-shot request (a streamed PUT body cannot be replayed) while
+/// sampling the byte counter on a timer. PUT is deliberately not retried: a
+/// lost success response followed by a retry is not evidence that another
+/// writer won.
+pub(crate) async fn send_once_with_progress(
+    method: reqwest::Method,
+    url: &str,
+    request: reqwest::RequestBuilder,
+    counter: Arc<AtomicU64>,
+    total: u64,
+    on_bytes: ByteProgress<'_>,
+) -> Result<reqwest::Response, AppError> {
+    let send = request.send();
+    tokio::pin!(send);
+    let mut tick = tokio::time::interval(Duration::from_millis(250));
+    tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    loop {
+        tokio::select! {
+            result = &mut send => {
+                let resp = result.map_err(|e| {
+                    AppError::message(format!("{method} {url}: {}", error_chain(&e)))
+                })?;
+                on_bytes(counter.load(Ordering::Relaxed).min(total), Some(total));
+                return Ok(resp);
+            }
+            _ = tick.tick() => {
+                on_bytes(counter.load(Ordering::Relaxed).min(total), Some(total));
+            }
+        }
+    }
+}
+
+/// Stream a response body to `dest`, reporting network bytes as chunks land.
+/// The final sample always carries a concrete total so a missing
+/// `Content-Length` cannot leave the bar short of 100%.
+pub(crate) async fn response_to_file_with_progress(
+    mut resp: reqwest::Response,
+    op: &str,
+    dest: &Path,
+    on_bytes: ByteProgress<'_>,
+) -> Result<(), AppError> {
+    let total = resp.content_length();
+    let mut file = tokio::fs::File::create(dest).await?;
+    let mut done = 0_u64;
+    let mut tick = tokio::time::interval(Duration::from_millis(250));
+    tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    loop {
+        tokio::select! {
+            chunk = resp.chunk() => match chunk {
+                Ok(Some(chunk)) => {
+                    done = done.saturating_add(chunk.len() as u64);
+                    file.write_all(&chunk).await?;
+                    on_bytes(done, total);
+                }
+                Ok(None) => break,
+                Err(e) => {
+                    return Err(AppError::message(format!("{op}: {e}")));
+                }
+            },
+            // A byte-free read window is exactly when the UI needs to see
+            // the rate fall instead of a frozen last value.
+            _ = tick.tick() => on_bytes(done, total),
+        }
+    }
+    file.flush().await?;
+    on_bytes(done, total.or(Some(done)));
+    Ok(())
+}
+
 /// Turn a non-success response into an error with a short body excerpt.
 pub(crate) async fn check(
     resp: reqwest::Response,
@@ -343,4 +526,127 @@ pub(crate) fn error_chain(err: &reqwest::Error) -> String {
         source = s.source();
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::{Read, Write};
+
+    /// Serve one HTTP/1.1 request from a loopback socket and return the raw
+    /// request bytes (headers + body) so the test can assert what was sent.
+    fn serve_once(response: Vec<u8>) -> (String, std::thread::JoinHandle<Vec<u8>>) {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let handle = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            stream
+                .set_read_timeout(Some(Duration::from_secs(10)))
+                .unwrap();
+            let mut request = Vec::new();
+            let mut buf = [0u8; 64 * 1024];
+            let header_end = loop {
+                let n = stream.read(&mut buf).unwrap();
+                assert!(n > 0, "client closed before request headers");
+                request.extend_from_slice(&buf[..n]);
+                if let Some(position) = request.windows(4).position(|w| w == b"\r\n\r\n") {
+                    break position + 4;
+                }
+            };
+            let headers = String::from_utf8_lossy(&request[..header_end]).to_ascii_lowercase();
+            let content_length = headers
+                .lines()
+                .find_map(|line| line.strip_prefix("content-length:"))
+                .and_then(|value| value.trim().parse::<usize>().ok());
+            if let Some(length) = content_length {
+                while request.len() < header_end + length {
+                    let n = stream.read(&mut buf).unwrap();
+                    assert!(n > 0, "client closed before the declared body");
+                    request.extend_from_slice(&buf[..n]);
+                }
+            }
+            stream.write_all(&response).unwrap();
+            stream.flush().unwrap();
+            request
+        });
+        (format!("http://{addr}/"), handle)
+    }
+
+    fn temp_path(tag: &str) -> std::path::PathBuf {
+        std::env::temp_dir().join(format!("agentero-http-{tag}-{}.bin", uuid::Uuid::new_v4()))
+    }
+
+    #[tokio::test]
+    async fn streamed_upload_sends_content_length_and_reports_progress() {
+        let response =
+            b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".to_vec();
+        let (url, server) = serve_once(response);
+        let path = temp_path("upload");
+        let data = vec![0xAB_u8; 256 * 1024];
+        std::fs::write(&path, &data).unwrap();
+
+        let counter = Arc::new(AtomicU64::new(0));
+        let body = file_body(&path, counter.clone()).await.unwrap();
+        let request = reqwest::Client::new()
+            .put(&url)
+            .header(reqwest::header::CONTENT_LENGTH, data.len() as u64)
+            .body(body);
+        let samples = std::sync::Mutex::new(Vec::<(u64, Option<u64>)>::new());
+        let resp = send_once_with_progress(
+            reqwest::Method::PUT,
+            &url,
+            request,
+            counter.clone(),
+            data.len() as u64,
+            &|done, total| samples.lock().unwrap().push((done, total)),
+        )
+        .await
+        .unwrap();
+        assert!(resp.status().is_success());
+
+        let request = server.join().unwrap();
+        let headers = String::from_utf8_lossy(&request).to_ascii_lowercase();
+        assert!(
+            headers.contains(&format!("content-length: {}", data.len())),
+            "streamed PUT must declare its length: {headers}"
+        );
+        assert_eq!(counter.load(Ordering::Relaxed), data.len() as u64);
+        let samples = samples.lock().unwrap();
+        assert_eq!(
+            samples.last().copied(),
+            Some((data.len() as u64, Some(data.len() as u64)))
+        );
+        drop(samples);
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[tokio::test]
+    async fn streamed_download_writes_file_and_reports_progress() {
+        let data = vec![0xCD_u8; 300 * 1024];
+        let mut response = format!(
+            "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+            data.len()
+        )
+        .into_bytes();
+        response.extend_from_slice(&data);
+        let (url, server) = serve_once(response);
+        let resp = reqwest::Client::new().get(&url).send().await.unwrap();
+        let dest = temp_path("download");
+        let samples = std::sync::Mutex::new(Vec::<(u64, Option<u64>)>::new());
+        response_to_file_with_progress(resp, "GET test", &dest, &|done, total| {
+            samples.lock().unwrap().push((done, total))
+        })
+        .await
+        .unwrap();
+        server.join().unwrap();
+
+        assert_eq!(std::fs::read(&dest).unwrap(), data);
+        let samples = samples.lock().unwrap();
+        assert_eq!(
+            samples.last().copied(),
+            Some((data.len() as u64, Some(data.len() as u64)))
+        );
+        drop(samples);
+        let _ = std::fs::remove_file(&dest);
+    }
 }

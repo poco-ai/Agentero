@@ -11,10 +11,6 @@ import {
 	type PdfEngine,
 	PdfTaskHelper,
 } from "@embedpdf/models";
-import {
-	type AnnotationPlugin,
-	AnnotationPluginPackage,
-} from "@embedpdf/plugin-annotation";
 import { InteractionManagerPluginPackage } from "@embedpdf/plugin-interaction-manager";
 import { SelectionPluginPackage } from "@embedpdf/plugin-selection";
 import { act, createElement } from "react";
@@ -24,6 +20,10 @@ import {
 	type PdfHighlights,
 	usePdfHighlights,
 } from "@/components/viewer/pdf/hooks/use-pdf-highlights";
+import {
+	type PdfAnnotationPlugin,
+	PdfAnnotationPluginPackage,
+} from "@/lib/pdf/highlight/annotation-plugin";
 import { loadAnnotationItems } from "@/lib/pdf/highlight/annotation-store";
 import {
 	type PdfHistoryCapability,
@@ -51,13 +51,13 @@ it("persists undone notes on unmount, mirrors undo/redo to peers and reloads wit
 	registry.registerPlugin(InteractionManagerPluginPackage);
 	registry.registerPlugin(SelectionPluginPackage);
 	registry.registerPlugin(PdfHistoryPluginPackage);
-	registry.registerPlugin(AnnotationPluginPackage);
+	registry.registerPlugin(PdfAnnotationPluginPackage);
 	await registry.initialize();
 	caps.history = registry
 		.getPlugin("history")
 		?.provides() as PdfHistoryCapability;
 	const annotationCap = registry
-		.getPlugin<AnnotationPlugin>("annotation")
+		.getPlugin<PdfAnnotationPlugin>("annotation")
 		?.provides();
 	if (!annotationCap) throw new Error("Missing annotations");
 	const documents = new Map<string, PdfDocumentObject>();
@@ -124,7 +124,9 @@ it("persists undone notes on unmount, mirrors undo/redo to peers and reloads wit
 					pageIndex: 0,
 					type: PdfAnnotationSubtype.HIGHLIGHT,
 					rect: { origin: { x: 10, y: 20 }, size: { width: 50, height: 10 } },
-					custom: { quote: "quote" },
+					// Stamped by createHighlights; an unmarked annotation belongs
+					// to the PDF and stays read-only.
+					custom: { app: "agentero", quote: "quote" },
 				});
 				hooks.get("main")?.updateHighlightComment(0, "note", "my note");
 			});

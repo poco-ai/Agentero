@@ -50,7 +50,10 @@ export function EditorContainer({
 
 const editorClassName = cn(
 	"group/editor",
-	"relative w-full cursor-text select-text overflow-x-hidden whitespace-break-spaces break-words",
+	// Use `overflow-x-clip` rather than `overflow-x-hidden`: per CSS Overflow 3,
+	// `overflow-x: hidden` coerces `overflow-y: visible` to `auto`, making the
+	// content wrapper look like a vertical scroll container to `findScrollRoot`.
+	"relative w-full cursor-text select-text overflow-x-clip whitespace-break-spaces break-words",
 	"rounded-md ring-offset-background focus-visible:outline-none",
 	"**:data-slate-placeholder:!top-1/2 **:data-slate-placeholder:-translate-y-1/2 placeholder:text-muted-foreground/80 **:data-slate-placeholder:text-muted-foreground/80 **:data-slate-placeholder:opacity-100!",
 	"[&_strong]:font-bold",

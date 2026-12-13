@@ -4,6 +4,7 @@ mod edit_txn;
 pub mod embed;
 pub mod extract;
 pub mod frontmatter;
+pub mod graph;
 pub mod heading_rename;
 pub mod index;
 pub mod models;

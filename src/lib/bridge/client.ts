@@ -42,6 +42,9 @@ export type BridgeClientStatus = {
 	hostName?: string;
 	relayEndpoint?: string;
 	vaultName?: string;
+	vaultId?: string;
+	canWrite?: boolean;
+	canAgent?: boolean;
 	lastError?: string;
 };
 
@@ -61,10 +64,10 @@ export async function bridgeConnect(args: {
 	);
 }
 
-export async function bridgeDisconnect(): Promise<void> {
+export async function bridgeDisconnect(forget = false): Promise<void> {
 	await invokeBridgeApi<void>(
 		"bridge_disconnect",
-		undefined,
+		{ forget },
 		"Could not disconnect from this desktop",
 	);
 }

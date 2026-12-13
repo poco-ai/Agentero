@@ -16,8 +16,10 @@ import {
 	type DockviewDefaultTab,
 	DockviewReact,
 	type DockviewReadyEvent,
+	type IDockviewHeaderActionsProps,
 	type IDockviewPanelProps,
 } from "dockview-react";
+import { Plus } from "lucide-react";
 import {
 	type ComponentProps,
 	Suspense,
@@ -31,6 +33,7 @@ import { AgentSessionView } from "@/components/agent/zen/agent-session-panel";
 import { useZenOpenRows } from "@/components/agent/zen/use-zen-open-rows";
 import { PlazaTabView } from "@/components/plaza/plaza-tab-view";
 import { PLAZA_SOURCE_ICONS } from "@/components/plaza/source-icons";
+import { Button } from "@/components/ui/button";
 import { DocumentTab } from "@/components/workspace/document-tab";
 import { registerAgentDock } from "@/lib/agent/agent-dock-registry";
 import {
@@ -39,8 +42,9 @@ import {
 	openAgentSurfacePanel,
 } from "@/lib/agent/agent-surface";
 import { closeAgentWindow } from "@/lib/agent/agent-window";
+import { focusAgentComposer } from "@/lib/agent/composer-focus";
 import { displayHistoryTitle } from "@/lib/agent/prompt-display";
-import { useZenStore, zenStore } from "@/lib/agent/zen-store";
+import { useZenStore, zenScopeId, zenStore } from "@/lib/agent/zen-store";
 import { plazaSourceForPath } from "@/lib/plaza";
 import { uiStore } from "@/lib/shell/ui-store";
 import { agenteroDockTheme } from "@/lib/workspace/dockview-theme";
@@ -123,6 +127,37 @@ function AgentSessionTab({
 				onPointerLeave?.(event);
 			}}
 		/>
+	);
+}
+
+/** Trailing "+" button on each Zen tab strip; inherits the active slot's agent. */
+function ZenNewSessionButton({
+	activePanel,
+	group,
+}: IDockviewHeaderActionsProps) {
+	const { t } = useTranslation("agent");
+	return (
+		<div className="flex h-full items-center px-0.5">
+			<Button
+				type="button"
+				variant="ghost"
+				size="icon-xs"
+				className="rounded-md hover:bg-foreground/10 active:bg-foreground/15 dark:hover:bg-foreground/15 dark:active:bg-foreground/20"
+				aria-label={t("zen.newConversation")}
+				title={t("zen.newConversation")}
+				onClick={() => {
+					group.api.setActive();
+					const sourceId =
+						activePanel?.id && !isAgentSurfacePath(activePanel.id)
+							? activePanel.id
+							: null;
+					const slotId = zenStore.getState().addSlotFromActive(sourceId);
+					focusAgentComposer({ scopeId: zenScopeId(slotId) });
+				}}
+			>
+				<Plus className="size-4" aria-hidden />
+			</Button>
+		</div>
 	);
 }
 
@@ -375,6 +410,7 @@ export function AgentWorkspace() {
 					theme={agenteroDockTheme}
 					components={components}
 					defaultTabComponent={AgentSessionTab}
+					leftHeaderActionsComponent={ZenNewSessionButton}
 					disableAutoResizing
 					disableFloatingGroups
 					dndStrategy="pointer"

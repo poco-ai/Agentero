@@ -7,6 +7,7 @@
  */
 
 import { createStore, useStore } from "zustand";
+import { encodeMentionToken } from "@/lib/agent/composer-inline-tokens";
 import { readJsonStorage, writeJsonStorage } from "@/lib/core/storage";
 
 const STORAGE_KEY = "agentero.agent-session-meta.v1";
@@ -59,6 +60,15 @@ export type SessionPaperRef = {
 	addedAt: number;
 };
 
+export type SessionTurnMarkup = {
+	/** 0-based index among visible user turns in the session. */
+	userIndex: number;
+	/** Normalized visible plain text for resilient matching on reload. */
+	plain: string;
+	/** Composer draft with inline chip tokens (`{{m:...}}`, `{{s:...}}`, `{{c:...}}`, etc.). */
+	markup: string;
+};
+
 export type SessionMetaEntry = {
 	archivedAt?: number | null;
 	pinned?: boolean;
@@ -75,6 +85,11 @@ export type SessionMetaEntry = {
 	papers?: SessionPaperRef[];
 	/** Last title seen for the session, so a row outlives agent-side cleanup. */
 	titleSnapshot?: string;
+	/**
+	 * Composer drafts with inline chip tokens (`{{m:...}}`, `{{s:...}}`, etc.)
+	 * persisted locally so reloaded ACP transcripts restore the exact chips.
+	 */
+	turnMarkups?: SessionTurnMarkup[];
 	telemetry?: SessionTelemetrySummary;
 	/**
 	 * Last time a turn finished without the session on screen, and the last time
@@ -137,6 +152,11 @@ export type SessionMetaState = PersistedState & {
 	) => void;
 	/** Remember the session title so a row survives agent-side cleanup. */
 	noteSessionTitle: (key: string, title: string) => void;
+	/** Persist inline chip drafts keyed by durable session so reload redraws chips. */
+	setSessionTurnMarkups: (
+		key: string,
+		turnMarkups: SessionTurnMarkup[],
+	) => void;
 	/** Follow a paper rename or merge so edges keep pointing at the survivor. */
 	remapSessionPapers: (remap: {
 		vaultPath: string;
@@ -502,6 +522,39 @@ export const sessionMetaStore = createStore<SessionMetaState>((set, get) => {
 			}));
 		},
 
+		setSessionTurnMarkups: (key, turnMarkups) => {
+			if (!key) return;
+			const prev = get().entries[key]?.turnMarkups;
+			if (turnMarkups.length === 0) {
+				if (!prev?.length) return;
+				updateAndPersist((s) => ({
+					entries: patchEntry(s.entries, key, (entry) => {
+						const { turnMarkups: _dropped, ...rest } = entry;
+						return rest;
+					}),
+				}));
+				return;
+			}
+			if (
+				prev &&
+				prev.length === turnMarkups.length &&
+				prev.every(
+					(item, index) =>
+						item.userIndex === turnMarkups[index]?.userIndex &&
+						item.plain === turnMarkups[index]?.plain &&
+						item.markup === turnMarkups[index]?.markup,
+				)
+			) {
+				return;
+			}
+			updateAndPersist((s) => ({
+				entries: patchEntry(s.entries, key, (entry) => ({
+					...entry,
+					turnMarkups: turnMarkups.map((item) => ({ ...item })),
+				})),
+			}));
+		},
+
 		remapSessionPapers: ({
 			vaultPath,
 			oldPaperId,
@@ -516,24 +569,50 @@ export const sessionMetaStore = createStore<SessionMetaState>((set, get) => {
 			const from = normalizeVaultKey(oldPath);
 			const to = normalizeVaultKey(newPath);
 			if (!oldId && !from) return;
+			const oldMention =
+				from && to && from !== to ? encodeMentionToken(from) : "";
+			const newMention =
+				from && to && from !== to ? encodeMentionToken(to) : "";
 			const patched: Record<string, SessionMetaEntry> = {};
 			for (const [key, entry] of Object.entries(get().entries)) {
-				if (!entry.papers?.length) continue;
-				let touched = false;
-				const remapped = entry.papers.map((paper) => {
-					if (normalizeVaultKey(paper.vaultPath) !== vault) return paper;
-					const hitsOld =
-						(oldId !== "" && paper.id === oldId) ||
-						(from !== "" && paper.path === from);
-					// A merge keeps the target paper's own edges; both sides collapse
-					// onto the survivor below.
-					const hitsNew = merged && newId !== "" && paper.id === newId;
-					if (!hitsOld && !hitsNew) return paper;
-					touched = true;
-					return { ...paper, id: newId || paper.id, path: to || paper.path };
-				});
-				if (!touched) continue;
-				patched[key] = { ...entry, papers: dedupePapers(remapped) };
+				let paperTouched = false;
+				let remappedPapers = entry.papers;
+				if (entry.papers?.length) {
+					const mapped = entry.papers.map((paper) => {
+						if (normalizeVaultKey(paper.vaultPath) !== vault) return paper;
+						const hitsOld =
+							(oldId !== "" && paper.id === oldId) ||
+							(from !== "" && paper.path === from);
+						// A merge keeps the target paper's own edges; both sides collapse
+						// onto the survivor below.
+						const hitsNew = merged && newId !== "" && paper.id === newId;
+						if (!hitsOld && !hitsNew) return paper;
+						paperTouched = true;
+						return { ...paper, id: newId || paper.id, path: to || paper.path };
+					});
+					if (paperTouched) remappedPapers = dedupePapers(mapped);
+				}
+				let markupTouched = false;
+				let remappedMarkups = entry.turnMarkups;
+				if (oldMention && newMention && entry.turnMarkups?.length) {
+					const mappedMarkups = entry.turnMarkups.map((item) => {
+						if (!item.markup.includes(oldMention)) return item;
+						markupTouched = true;
+						return {
+							...item,
+							markup: item.markup.replaceAll(oldMention, newMention),
+						};
+					});
+					if (markupTouched) remappedMarkups = mappedMarkups;
+				}
+				if (!paperTouched && !markupTouched) continue;
+				patched[key] = {
+					...entry,
+					...(paperTouched && remappedPapers ? { papers: remappedPapers } : {}),
+					...(markupTouched && remappedMarkups
+						? { turnMarkups: remappedMarkups }
+						: {}),
+				};
 			}
 			if (!Object.keys(patched).length) return;
 			updateAndPersist((s) => ({

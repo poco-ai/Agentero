@@ -48,8 +48,22 @@ use std::sync::Arc;
 use tauri::Emitter;
 use tauri::Manager;
 
+/// WKWebView shows the macOS press-and-hold accent popover when a key is
+/// held, which suppresses key repeat and swallows keys typed while it is
+/// open. Terminals need repeat, not diacritics. Release bundles set this in
+/// Info.plist; `tauri dev` runs a bare executable without one, so register the
+/// default before any webview is created.
+#[cfg(target_os = "macos")]
+fn disable_press_and_hold() {
+    use objc2_foundation::{NSString, NSUserDefaults};
+    let defaults = NSUserDefaults::standardUserDefaults();
+    defaults.setBool_forKey(false, &NSString::from_str("ApplePressAndHoldEnabled"));
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    #[cfg(target_os = "macos")]
+    disable_press_and_hold();
     // Both ring and aws-lc-rs backends exist in the dependency tree; rustls
     // panics at connect time unless a process-wide default is installed.
     let _ = rustls::crypto::ring::default_provider().install_default();
@@ -165,6 +179,7 @@ pub fn run() {
         .manage(crate::features::agent::PermissionGate::new())
         .manage(crate::features::agent::ElicitationGate::new())
         .manage(crate::features::agent::AskUserGate::new())
+        .manage(Arc::new(crate::features::agent::swarm::SwarmManager::load()))
         .manage(crate::integration::bridge::BridgeController::new())
         .manage(crate::integration::bridge::BridgeClientController::new())
         .manage(
@@ -457,6 +472,8 @@ pub fn run() {
         }
         // Ensure registry is loaded early.
         let _ = app.state::<AgentRegistry>();
+        app.state::<Arc<crate::features::agent::swarm::SwarmManager>>()
+            .set_app_handle(app.handle().clone());
         let _ = app.state::<WikiIndexState>();
         let _ = app.state::<crate::features::vault::doctor::DoctorDirtyPathsState>();
         let _ = app.state::<ExternalRenameRepairStore>();
@@ -677,6 +694,8 @@ pub fn run() {
                 app.state::<Arc<crate::features::agent::session::pool::AgentWarmPool>>()
                     .shutdown();
                 app.state::<Arc<crate::features::agent::session::query::AgentQueryPool>>()
+                    .shutdown();
+                app.state::<Arc<crate::features::agent::swarm::SwarmManager>>()
                     .shutdown();
                 #[cfg(not(target_os = "ios"))]
                 app.state::<Arc<ConnectorController>>().stop();

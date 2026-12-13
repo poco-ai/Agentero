@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import i18n from "@/i18n";
 import { agentSessionStore } from "@/lib/agent/agent-session-store";
 import {
 	type CampaignRecord,
@@ -26,7 +27,15 @@ import {
 } from "@/lib/core/bindings";
 import { callApiResult } from "@/lib/core/ipc";
 import { notifyError, notifySuccess } from "@/lib/core/notify";
+import { campaignIdFromVirtualPath } from "@/lib/experiments/path";
+import {
+	campaignTitleFor,
+	removeCampaignTitle,
+	setCampaignTitle,
+	setCampaignTitles,
+} from "@/lib/experiments/titles";
 import { openRightTab } from "@/lib/shell/ui-window-actions";
+import { getTabs, updateTab } from "@/lib/workspace/store";
 
 export type LabMachine = MachineConfig_Serialize;
 export type LabProbe = MachineProbe_Serialize;
@@ -128,6 +137,18 @@ function mergeRunIntoMap(
 	return { ...prev, [run.campaignId]: nextList };
 }
 
+/** Keep campaign tabs named after the experiment instead of its slug id. */
+function syncCampaignTabs(
+	campaigns: ReadonlyArray<{ id: string; title: string }>,
+) {
+	setCampaignTitles(campaigns);
+	for (const tab of getTabs()) {
+		const campaignId = campaignIdFromVirtualPath(tab.path);
+		const title = campaignTitleFor(campaignId);
+		if (title && tab.title !== title) updateTab(tab.id, { title });
+	}
+}
+
 export const useLabStore = create<LabState>((set, get) => ({
 	machines: [],
 	probesById: {},
@@ -219,6 +240,7 @@ export const useLabStore = create<LabState>((set, get) => ({
 				runsByCampaign[r.campaignId].push(r);
 			}
 			set({ campaigns: list, runsByCampaign });
+			syncCampaignTabs(list);
 			return list;
 		} finally {
 			set({ loading: false });
@@ -242,6 +264,7 @@ export const useLabStore = create<LabState>((set, get) => ({
 				runsByCampaign: { ...s.runsByCampaign, [campaign.id]: runs },
 			};
 		});
+		syncCampaignTabs([campaign, ...get().campaigns]);
 		return {
 			campaign,
 			runs,
@@ -252,12 +275,18 @@ export const useLabStore = create<LabState>((set, get) => ({
 
 	async createCampaign(args) {
 		const created = normCampaign(
-			await callApiResult(() => commands.labCampaignCreate(args)),
+			await callApiResult(() =>
+				commands.labCampaignCreate({
+					...args,
+					locale: args.locale ?? i18n.language,
+				}),
+			),
 		);
 		set((s) => ({
 			campaigns: [created, ...s.campaigns],
 			runsByCampaign: { ...s.runsByCampaign, [created.id]: [] },
 		}));
+		setCampaignTitle(created.id, created.title);
 		return created;
 	},
 
@@ -268,6 +297,7 @@ export const useLabStore = create<LabState>((set, get) => ({
 		set((s) => ({
 			campaigns: s.campaigns.map((c) => (c.id === updated.id ? updated : c)),
 		}));
+		syncCampaignTabs(get().campaigns);
 		return updated;
 	},
 
@@ -284,6 +314,7 @@ export const useLabStore = create<LabState>((set, get) => ({
 					runsByCampaign,
 				};
 			});
+			removeCampaignTitle(campaignId);
 		}
 		return ok;
 	},
@@ -381,10 +412,18 @@ export function startLabListeners(vaultPath: string): () => void {
 			}));
 			if (payload.autonomy === "eln") {
 				if (payload.status === "failed") {
-					notifyError(`${payload.campaignTitle} · ${payload.runId} failed`);
+					notifyError(
+						i18n.t("experiments:notify.failed", {
+							campaign: payload.campaignTitle,
+							run: payload.runId,
+						}),
+					);
 				} else {
 					notifySuccess(
-						`${payload.campaignTitle} · ${payload.runId} ${payload.status}`,
+						i18n.t("experiments:notify.finished", {
+							campaign: payload.campaignTitle,
+							run: payload.runId,
+						}),
 					);
 				}
 				return;

@@ -1,4 +1,5 @@
 import i18n from "@/i18n";
+import { normalizePath } from "@/lib/core/path";
 import type { PaperMetadata } from "@/lib/paper";
 import { isRemoteArxivPath, notesPathForPaper } from "@/lib/paper";
 import { paperNotesDir } from "@/lib/workspace/paper-notes";
@@ -41,10 +42,13 @@ export function tabIsPaperNotes(tab: DocTab | null): boolean {
 	if (tab?.mode !== "markdown" || !tab.notesPath) {
 		return false;
 	}
-	const tabPath = normalizeTabPath(tab.path);
-	const notesPath = normalizeTabPath(tab.notesPath);
-	const paperDir = notesPath.replace(/\/notes\.md$/, "");
-	return tabPath === notesPath || tabPath === paperDir;
+	// A case variant can be a different file; only the exact canonical path
+	// (or the legacy paper-directory view) may use the canonical note editor.
+	return (
+		normalizePath(tab.path) === normalizePath(tab.notesPath) ||
+		normalizeTabPath(tab.path) ===
+			normalizeTabPath(paperNotesDir(tab.notesPath))
+	);
 }
 
 /**
@@ -193,7 +197,7 @@ export function paperNotePaneTitle(
 	notesPath: string | null,
 	paperMeta: PaperMetadata | null,
 ): string {
-	if (!notesPath || normalizeTabPath(path) === normalizeTabPath(notesPath)) {
+	if (!notesPath || normalizePath(path) === normalizePath(notesPath)) {
 		const title = paperMeta?.title?.trim();
 		if (title) return title;
 		return (
@@ -463,13 +467,12 @@ export function syncTabSeedsForPath(
 	path: string,
 	content: string,
 	writerId: string,
+	pathKey = normalizeTabPath,
 ): DocTab[] {
-	const norm = normalizeTabPath(path);
+	const norm = pathKey(path);
 	return prev.map((tab) => {
-		const notes = Boolean(
-			tab.notesPath && normalizeTabPath(tab.notesPath) === norm,
-		);
-		if (!notes && normalizeTabPath(tab.path) !== norm) return tab;
+		const notes = Boolean(tab.notesPath && pathKey(tab.notesPath) === norm);
+		if (!notes && pathKey(tab.path) !== norm) return tab;
 		const seed = notes ? "notesSeed" : "markdownSeed";
 		const dirty = notes ? tab.notesDirty : tab.markdownDirty;
 		const key = notes ? "notesKey" : "seedKey";

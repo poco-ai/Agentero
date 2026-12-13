@@ -62,9 +62,11 @@ pub fn atomic_write_with(path: &Path, bytes: &[u8], opts: &AtomicOpts) -> io::Re
     if opts.sync_file {
         temp.as_file().sync_all()?;
     }
-    replace_with(temp, path)
+    persist_temp_file(temp, path)
 }
 
+/// Publish a fully written sibling temporary file by atomic replacement.
+///
 /// `NamedTempFile::persist` replaces through `MoveFileExW` on Windows, which
 /// fails with access denied while another writer is replacing the same target.
 /// `fs::rename` uses POSIX rename semantics there (Windows 10 1809+), so
@@ -72,7 +74,7 @@ pub fn atomic_write_with(path: &Path, bytes: &[u8], opts: &AtomicOpts) -> io::Re
 /// `rename(2)`. `keep` first clears the temporary-file attribute tempfile sets
 /// on Windows (as `persist` does) and disarms delete-on-drop, so a failed
 /// rename removes the staged file here.
-fn replace_with(temp: tempfile::NamedTempFile, path: &Path) -> io::Result<()> {
+pub fn persist_temp_file(temp: tempfile::NamedTempFile, path: &Path) -> io::Result<()> {
     let staged = temp.into_temp_path().keep().map_err(|error| error.error)?;
     fs::rename(&staged, path).inspect_err(|_| {
         let _ = fs::remove_file(&staged);

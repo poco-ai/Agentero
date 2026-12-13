@@ -1,6 +1,6 @@
 import { getVersion } from "@tauri-apps/api/app";
 import { appLogDir } from "@tauri-apps/api/path";
-import { openPath, openUrl } from "@tauri-apps/plugin-opener";
+import { openPath } from "@tauri-apps/plugin-opener";
 import {
 	ArrowRight,
 	Download,
@@ -12,13 +12,10 @@ import {
 	RefreshCw,
 	Star,
 	Telescope,
-	Terminal,
 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import agenteroAppIcon from "@/assets/agentero-app-icon.svg";
-import { CompactCodeBlock } from "@/components/agent/rendering/code-block";
-import { AboutFeedback } from "@/components/settings/panes/about-feedback";
 import {
 	PageTitle,
 	SettingsGroup,
@@ -31,28 +28,20 @@ import {
 	TooltipContent,
 	TooltipTrigger,
 } from "@/components/ui/tooltip";
-import { lifecycleErrorMessage } from "@/lib/agent/lifecycle-error";
 import {
 	plazaScratchClear,
 	plazaScratchStats,
 } from "@/lib/agent/plaza-scratch";
-import {
-	type CliInstallStatus,
-	fetchCliInstallStatus,
-	installCliCommand,
-	uninstallCliCommand,
-} from "@/lib/cli/api";
 import { errorText } from "@/lib/core/error";
 import { clearLogs } from "@/lib/core/logger";
 import { notifyError, notifySuccess } from "@/lib/core/notify";
 import { openExternalUrl } from "@/lib/core/open-external";
-import { isMacOS, isMobileApp, isTauri, isWindows } from "@/lib/core/tauri";
+import { isMobileApp, isTauri } from "@/lib/core/tauri";
 import {
 	clearReflowCaches,
 	openReflowCacheFolder,
 	reflowCacheUsage,
 } from "@/lib/pdf/reflow/cache-manage";
-import { notifyReleaseDownloadError } from "@/lib/settings/download-error";
 import {
 	checkForUpdate,
 	getUpdateSnapshot,
@@ -61,19 +50,12 @@ import {
 	type UpdateSnapshot,
 } from "@/lib/update";
 
-/** Same as README / homebrew-agentero Formula (headless CLI, not the desktop cask). */
-const CLI_BREW_INSTALL_COMMAND =
-	"brew tap poco-ai/agentero\nbrew install agentero";
-
 const GITHUB_REPO_URL = "https://github.com/poco-ai/Agentero";
 
 export function AboutPane() {
 	const { t } = useTranslation("settings");
 	const [version, setVersion] = useState<string>();
 	const [update, setUpdate] = useState<UpdateSnapshot>(getUpdateSnapshot);
-	const [cli, setCli] = useState<CliInstallStatus | null>(null);
-	const [cliBusy, setCliBusy] = useState(false);
-	const [cliLoading, setCliLoading] = useState(false);
 	const [logsBusy, setLogsBusy] = useState(false);
 	const [scratchStats, setScratchStats] = useState<{
 		papers: number;
@@ -85,22 +67,6 @@ export function AboutPane() {
 		bytes: number;
 	} | null>(null);
 	const [reflowBusy, setReflowBusy] = useState(false);
-	const isMac = useMemo(() => isMacOS(), []);
-	const isWin = useMemo(() => isWindows(), []);
-	const showFeedback = isTauri() && !isMobileApp();
-
-	const refreshCli = useCallback(async () => {
-		if (!isTauri()) return;
-		setCliLoading(true);
-		try {
-			const status = await fetchCliInstallStatus();
-			setCli(status);
-		} catch {
-			notifyError(t("about.cli.statusFailed"));
-		} finally {
-			setCliLoading(false);
-		}
-	}, [t]);
 
 	useEffect(() => {
 		void getVersion()
@@ -108,9 +74,6 @@ export function AboutPane() {
 			.catch(() => undefined);
 	}, []);
 	useEffect(() => subscribeUpdate(setUpdate), []);
-	useEffect(() => {
-		void refreshCli();
-	}, [refreshCli]);
 
 	const checking = update.phase === "checking";
 	const installing =
@@ -120,55 +83,6 @@ export function AboutPane() {
 	};
 	const onInstall = () => {
 		void installAvailableUpdate();
-	};
-	const installErrorText = (err: unknown) =>
-		lifecycleErrorMessage(errorText(err), (key, options) =>
-			t(key, { ...options, defaultValue: "" }),
-		);
-	const onInstallCli = () => {
-		setCliBusy(true);
-		void installCliCommand()
-			.then(async (res) => {
-				setCli(res.status);
-				await refreshCli();
-				notifySuccess(
-					res.action === "download-install"
-						? t("about.cli.downloadInstallSuccess")
-						: t("about.cli.installSuccess"),
-				);
-			})
-			// Surface the Host error text: silent failures here are exactly what
-			// makes users guess at causes (e.g. "64-bit not supported").
-			.catch((err) =>
-				notifyReleaseDownloadError(
-					t("about.cli.installFailed"),
-					err,
-					installErrorText(err),
-				),
-			)
-			.finally(() => setCliBusy(false));
-	};
-	const onUninstallCli = () => {
-		setCliBusy(true);
-		void uninstallCliCommand()
-			.then(async (res) => {
-				setCli(res.status);
-				await refreshCli();
-				notifySuccess(t("about.cli.uninstallSuccess"));
-			})
-			.catch((err) =>
-				notifyError(t("about.cli.uninstallFailed"), {
-					description: errorText(err),
-				}),
-			)
-			.finally(() => setCliBusy(false));
-	};
-	const onOpenCliRelease = () => {
-		const url = cli?.releasePageUrl;
-		if (!url) return;
-		void openUrl(url).catch(() =>
-			notifyError(t("about.cli.openReleaseFailed")),
-		);
 	};
 	const onOpenLogFolder = () => {
 		void appLogDir()
@@ -252,38 +166,6 @@ export function AboutPane() {
 			)
 			.finally(() => setScratchBusy(false));
 	};
-
-	// Derive the status line from structured fields; the Host `message` is
-	// English-only debug text and must never reach the UI verbatim (i18n).
-	const cliDescription = (() => {
-		if (!cli) {
-			return cliLoading ? "…" : t("about.cli.statusFailed");
-		}
-		if (cli.installed && !cli.shimCurrent) {
-			return t("about.cli.versionMismatch", {
-				cli: cli.cliVersion ?? "?",
-				app: cli.appVersion,
-			});
-		}
-		if (cli.installed && !cli.preferredBinOnPath) {
-			return t("about.cli.pathMissing");
-		}
-		if (!cli.canInstall) {
-			return t("about.cli.notBundled");
-		}
-		return t("about.cli.description");
-	})();
-
-	const needsCliUpdate = Boolean(
-		cli?.installed && !cli.shimCurrent && cli.canInstall,
-	);
-	const canInstallCli = Boolean(cli?.canInstall) && !cliBusy;
-	const showInstall = !cli?.installed || needsCliUpdate;
-	const showBrewCliHint = isMac && showInstall && Boolean(cli?.brewAvailable);
-	const cliVerifyCommand =
-		isWin && cli?.installPath
-			? `call "${cli.installPath.replaceAll('"', '""')}" --version`
-			: `${cli?.commandName ?? "agentero-cli"} --version`;
 
 	return (
 		<>
@@ -382,109 +264,6 @@ export function AboutPane() {
 					</div>
 				</div>
 			</SettingsGroup>
-			{showFeedback ? <AboutFeedback /> : null}
-			{isTauri() ? (
-				<SettingsGroup>
-					<SettingsRow
-						label={
-							<span className="inline-flex items-center gap-1.5">
-								<Terminal
-									className="size-3.5 shrink-0 text-muted-foreground"
-									aria-hidden
-								/>
-								{t("about.cli.label")}
-							</span>
-						}
-						description={cliDescription}
-					>
-						<div className="flex flex-wrap items-center justify-end gap-2">
-							{cli?.installed ? (
-								<Button
-									variant="outline"
-									size="sm"
-									disabled={cliBusy || cliLoading}
-									onClick={onUninstallCli}
-								>
-									{cliBusy ? (
-										<LoaderCircle
-											data-icon="inline-start"
-											className="animate-spin"
-										/>
-									) : null}
-									{t("about.cli.uninstall")}
-								</Button>
-							) : null}
-							{showInstall ? (
-								<Button
-									size="sm"
-									disabled={!canInstallCli || cliLoading}
-									onClick={onInstallCli}
-								>
-									{cliBusy ? (
-										<LoaderCircle
-											data-icon="inline-start"
-											className="animate-spin"
-										/>
-									) : (
-										<Download data-icon="inline-start" />
-									)}
-									{needsCliUpdate
-										? t("about.cli.update")
-										: t("about.cli.install")}
-								</Button>
-							) : null}
-							{!cli?.canInstall && cli?.releasePageUrl ? (
-								<Button
-									variant="outline"
-									size="sm"
-									disabled={cliLoading}
-									onClick={onOpenCliRelease}
-								>
-									{t("about.cli.openRelease")}
-								</Button>
-							) : null}
-						</div>
-					</SettingsRow>
-					{showBrewCliHint ? (
-						<div className="border-t px-3.5 py-3">
-							<p className="mb-2 text-muted-foreground text-xs leading-relaxed">
-								{t("about.cli.brewHint")}
-							</p>
-							<CompactCodeBlock
-								code={CLI_BREW_INSTALL_COMMAND}
-								language="shell"
-								wrap
-								className="[&_pre]:opacity-75"
-								copyButtonProps={{
-									"aria-label": t("about.cli.brewCopy"),
-									onCopy: () => notifySuccess(t("about.cli.brewCopied")),
-									onError: () => notifyError(t("about.cli.brewCopyFailed")),
-								}}
-							/>
-						</div>
-					) : null}
-					{cli?.installed && cli.shimCurrent && cli.commandName ? (
-						<div className="border-t px-3.5 py-3">
-							<p className="mb-2 text-muted-foreground text-xs leading-relaxed">
-								{isWin
-									? t("about.cli.windowsVerifyHint")
-									: t("about.cli.verifyHint")}
-							</p>
-							<CompactCodeBlock
-								code={cliVerifyCommand}
-								language="shell"
-								wrap
-								className="[&_pre]:opacity-75"
-								copyButtonProps={{
-									"aria-label": t("about.cli.verifyCopy"),
-									onCopy: () => notifySuccess(t("about.cli.verifyCopied")),
-									onError: () => notifyError(t("about.cli.verifyCopyFailed")),
-								}}
-							/>
-						</div>
-					) : null}
-				</SettingsGroup>
-			) : null}
 			{isTauri() ? (
 				<SettingsGroup>
 					<SettingsRow

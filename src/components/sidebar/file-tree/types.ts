@@ -1,8 +1,9 @@
 import type { PaperLibraryRow } from "@/lib/paper";
 import type { PlazaSource } from "@/lib/plaza";
 import type { FileNode } from "@/lib/vault";
+import type { TreeCreateKind } from "@/lib/vault/store";
 
-export type TreeCreateKind = "file" | "folder" | "table" | "experiment";
+export type { TreeCreateKind };
 
 export type TreeCreateDraft = {
 	kind: TreeCreateKind;

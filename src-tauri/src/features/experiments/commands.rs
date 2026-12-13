@@ -59,6 +59,8 @@ pub struct LabCreateCampaignArgs {
     pub linked_notes: Vec<String>,
     pub max_runs: Option<u32>,
     pub max_duration_mins: Option<u32>,
+    /// App locale, used for generated note headings and table titles.
+    pub locale: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize, specta::Type)]
@@ -299,6 +301,7 @@ pub async fn lab_campaign_create(
             max_runs: args.max_runs,
             max_duration_mins: args.max_duration_mins,
         },
+        locale: args.locale,
     };
     match store.create_campaign(input) {
         Ok(created) => Ok(ApiResult::ok(created)),

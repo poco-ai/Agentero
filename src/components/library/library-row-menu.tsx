@@ -13,7 +13,9 @@ import {
 	Loader2,
 	MessageSquarePlus,
 	Pencil,
+	Quote,
 	RefreshCw,
+	ScanText,
 	Tag,
 	Trash2,
 	X,
@@ -48,6 +50,12 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { notifyError } from "@/lib/core/notify";
 import type { PaperLibraryRow, PaperMetadata } from "@/lib/paper";
+import {
+	loadPaperExportPrefs,
+	type PaperQuickCopyFormat,
+	quickCopyOrder,
+	savePaperExportPrefs,
+} from "@/lib/paper/export-prefs";
 import {
 	downloadLibraryPaper,
 	recaptureWebpageSnapshot,
@@ -107,6 +115,15 @@ function paperAbsPath(paper: PaperMetadata, vaultPath: string | null) {
 	return joinVaultPath(vaultPath, paper.path);
 }
 
+/** Label for a quick-copy format: `BibTeX` or the style's display name. */
+function quickCopyLabel(
+	format: PaperQuickCopyFormat,
+	t: (key: string) => string,
+): string {
+	if (format === "bibtex") return "BibTeX";
+	return t(`papersLibrary.style.${format}`);
+}
+
 export type LibraryRowMenuProps = {
 	/** Visible papers in display order (the menu resolves `data-index` against it). */
 	rows: PaperRow[];
@@ -115,12 +132,15 @@ export type LibraryRowMenuProps = {
 	selectedKeys: ReadonlySet<string>;
 	onOpenPaper: (paper: PaperMetadata) => void;
 	onRefreshMetadata?: (paper: PaperMetadata) => void;
+	onReanalyzeLayout?: (papers: PaperLibraryRow[]) => void;
 	/** Batch actions shared with the floating selection bar. */
 	onAddToChat: (papers: PaperLibraryRow[]) => void;
 	/** Open the "copy to folder" dialog for these papers. */
 	onCopyPapers: (papers: PaperLibraryRow[]) => void;
 	/** Open the "move to folder" dialog; absent on remote vaults. */
 	onMovePapers?: (papers: PaperLibraryRow[]) => void;
+	/** Single-paper quick copy: one citation (or BibTeX) to the clipboard. */
+	onCopyCitation?: (paper: PaperMetadata, format: PaperQuickCopyFormat) => void;
 	onDeletePapers: (papers: PaperLibraryRow[]) => void;
 	onClearSelection: () => void;
 	/** Right-click preparation: select the row unless it is already selected. */
@@ -247,9 +267,11 @@ export function LibraryPaperMenuItems({
 		selectedKeys,
 		onOpenPaper,
 		onRefreshMetadata,
+		onReanalyzeLayout,
 		onAddToChat,
 		onCopyPapers,
 		onMovePapers,
+		onCopyCitation,
 		onDeletePapers,
 		onClearSelection,
 		t,
@@ -268,9 +290,17 @@ export function LibraryPaperMenuItems({
 		selectedKeys.size > 1 && selectedKeys.has(key)
 			? rows.filter(({ paper }) => selectedKeys.has(paperSelectionKey(paper)))
 			: [];
+	// Last-used quick-copy format first (the submenu's default).
+	const quickCopyFormats = quickCopyOrder(loadPaperExportPrefs());
 	if (selectedRows.length > 1 && selectedRows.length === selectedKeys.size) {
 		const selectedPapers = selectedRows.map(({ paper }) => paper);
 		const missing = selectedPapers.filter(isMissingLocalPdf);
+		const reanalyzable = selectedPapers.filter(
+			(paper) =>
+				Boolean(paperAbsPath(paper, vaultPath)) &&
+				!isMissingLocalPdf(paper) &&
+				paper.type !== "html",
+		);
 		return (
 			<>
 				<Label>
@@ -290,6 +320,12 @@ export function LibraryPaperMenuItems({
 					<Item onSelect={() => onMovePapers(selectedPapers)}>
 						<FolderInput className="size-3.5" />
 						{t("papersLibrary.move.action")}
+					</Item>
+				) : null}
+				{canEditMeta && onReanalyzeLayout && reanalyzable.length > 0 ? (
+					<Item onSelect={() => onReanalyzeLayout(reanalyzable)}>
+						<ScanText className="size-3.5" />
+						{t("papersLibrary.rowReanalyzeLayout")}
 					</Item>
 				) : null}
 				{canEditMeta && missing.length > 0 ? (
@@ -348,6 +384,16 @@ export function LibraryPaperMenuItems({
 					{t("papersLibrary.rowRefreshMeta")}
 				</Item>
 			) : null}
+			{canEditMeta &&
+			onReanalyzeLayout &&
+			absPath &&
+			!isMissingLocalPdf(p) &&
+			p.type !== "html" ? (
+				<Item onSelect={() => onReanalyzeLayout([p])}>
+					<ScanText className="size-3.5" />
+					{t("papersLibrary.rowReanalyzeLayout")}
+				</Item>
+			) : null}
 			{canEditMeta && p.type === "html" ? (
 				<Item disabled={recapturing} onSelect={() => onRecaptureWebpage(p)}>
 					{recapturing ? (
@@ -384,6 +430,27 @@ export function LibraryPaperMenuItems({
 						<MessageSquarePlus className="size-3.5" />
 						{t("fileTree.addToChat")}
 					</Item>
+					{onCopyCitation && p.path ? (
+						<Sub>
+							<SubTrigger>
+								<Quote className="size-3.5" />
+								{t("papersLibrary.copyCitation.action")}
+							</SubTrigger>
+							<SubContent className="w-max min-w-44">
+								{quickCopyFormats.map((format) => (
+									<Item
+										key={format}
+										onSelect={() => {
+											savePaperExportPrefs({ quickCopy: format });
+											onCopyCitation(p, format);
+										}}
+									>
+										{quickCopyLabel(format, t)}
+									</Item>
+								))}
+							</SubContent>
+						</Sub>
+					) : null}
 					<Item onSelect={() => onCopyPapers([p])}>
 						<Copy className="size-3.5" />
 						{t("papersLibrary.copy.action")}

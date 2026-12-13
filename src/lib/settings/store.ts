@@ -100,6 +100,7 @@ function fromSettingsWire(raw: SettingsWire): AppSettings {
 let cache: AppSettings = {
 	...DEFAULT_SETTINGS,
 	shortcutOverrides: {},
+	institutionProxyCookies: {},
 	libraryColumns: DEFAULT_LIBRARY_COLUMNS.map((c) => ({ ...c })),
 	translate: { ...DEFAULT_TRANSLATE_SETTINGS },
 	layout: { ...DEFAULT_SETTINGS.layout, providerConfigs: {} },
@@ -117,6 +118,7 @@ function cloneSettings(s: AppSettings): AppSettings {
 	return {
 		...s,
 		shortcutOverrides: normalizeShortcutOverrides(s.shortcutOverrides),
+		institutionProxyCookies: { ...s.institutionProxyCookies },
 		libraryColumns: s.libraryColumns.map((c) => ({ ...c })),
 		easyScholarRanks: [...s.easyScholarRanks],
 		pdfAsk: { ...s.pdfAsk },
@@ -312,7 +314,7 @@ async function persistToHost(
 	const next = normalizeSettings(fromSettingsWire(res));
 	// A newer save is already queued: its optimistic snapshot is the current
 	// truth, so this response must not roll the cache back to an older value.
-	if (token === enqueuedSaves) setCache(next);
+	if (token === enqueuedSaves) applyExternalSettings(next);
 	return token === enqueuedSaves ? loadSettings() : next;
 }
 
@@ -342,6 +344,22 @@ function clearLegacyLocalStorage(): void {
 	} catch {
 		// ignore
 	}
+}
+
+function normalizeInstitutionProxyCookies(
+	raw: unknown,
+): Record<string, string> {
+	const out: Record<string, string> = {};
+	if (!raw || typeof raw !== "object" || Array.isArray(raw)) return out;
+	for (const [key, value] of Object.entries(raw)) {
+		if (typeof value !== "string") continue;
+		const normalizedKey = key.trim().replace(/\/+$/, "");
+		const normalizedValue = value.trim();
+		if (normalizedKey && normalizedValue) {
+			out[normalizedKey] = normalizedValue;
+		}
+	}
+	return out;
 }
 
 function normalizeAlphaXiv(raw: unknown): AlphaXivSettings {
@@ -426,6 +444,9 @@ function normalizePartial(
 		merged.networkProxyUrl = parsed.networkProxyUrl.trim();
 	}
 	merged.alphaxiv = normalizeAlphaXiv(parsed.alphaxiv);
+	merged.institutionProxyCookies = normalizeInstitutionProxyCookies(
+		parsed.institutionProxyCookies,
+	);
 	if (typeof parsed.openreviewCookie !== "string") {
 		merged.openreviewCookie = DEFAULT_SETTINGS.openreviewCookie;
 	} else {

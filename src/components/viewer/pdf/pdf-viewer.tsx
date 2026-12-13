@@ -1,10 +1,6 @@
 import { createPluginRegistration } from "@embedpdf/core";
-import { EmbedPDF } from "@embedpdf/core/react";
+import { EmbedPDF, useCapability } from "@embedpdf/core/react";
 import { AiManagerPluginPackage } from "@embedpdf/plugin-ai-manager/react";
-import {
-	AnnotationPluginPackage,
-	useAnnotationCapability,
-} from "@embedpdf/plugin-annotation/react";
 import {
 	BookmarkPluginPackage,
 	useBookmarkCapability,
@@ -50,6 +46,7 @@ import { useStore } from "zustand";
 import { PageSkeleton } from "@/components/ui/skeleton";
 import { PdfBottomBar } from "@/components/viewer/pdf/chrome/pdf-bottom-bar";
 import { PdfCardStack } from "@/components/viewer/pdf/chrome/pdf-card-stack";
+import { PdfElementSelectionHint } from "@/components/viewer/pdf/chrome/pdf-element-selection-hint";
 import { PdfFiguresPanel } from "@/components/viewer/pdf/chrome/pdf-figures-panel";
 import { PdfFindBar } from "@/components/viewer/pdf/chrome/pdf-find-bar";
 import { PdfJumpBackChip } from "@/components/viewer/pdf/chrome/pdf-jump-back-chip";
@@ -181,6 +178,10 @@ import {
 	usePdfTranslationPaneOpen,
 } from "@/lib/pdf/document-surface";
 import { resolvePdfDragEndpoint } from "@/lib/pdf/drag-endpoint";
+import {
+	PdfAnnotationPlugin,
+	PdfAnnotationPluginPackage,
+} from "@/lib/pdf/highlight/annotation-plugin";
 import { PdfHistoryPluginPackage } from "@/lib/pdf/highlight/history";
 import { HIGHLIGHT_HEX_LIST } from "@/lib/pdf/highlight/palette";
 import { partitionHighlightPaint } from "@/lib/pdf/highlight/translated-geometry";
@@ -372,7 +373,7 @@ export const PdfViewer = memo(function PdfViewer(props: PdfViewerProps) {
 				marquee: { enabled: false },
 			}),
 			createPluginRegistration(PdfHistoryPluginPackage),
-			createPluginRegistration(AnnotationPluginPackage, {
+			createPluginRegistration(PdfAnnotationPluginPackage, {
 				...PDF_LINK_ANNOTATION_CONFIG,
 				annotationAuthor: "Agentero",
 				colorPresets: HIGHLIGHT_HEX_LIST,
@@ -577,6 +578,8 @@ function PdfViewerInner({
 	embeddedTargetRequest,
 	insetCommentCards = false,
 	rememberReadingPosition = true,
+	readingPositionKey,
+	renderReadingControls,
 	sourceBytes = null,
 	paperAbsPath = null,
 	sourcePdfKey,
@@ -603,8 +606,8 @@ function PdfViewerInner({
 	onVisualTracesChange,
 }: PdfViewerInnerProps) {
 	const { t } = useTranslation("viewer");
-	// Writing previews own the hover affordance via SyncTeX. The reading
-	// setting turns the sentence wash off without replacing that line hint.
+	// The writing preview does not paint sentence hover; only the reading
+	// viewer follows this setting.
 	const pdfSentenceHover = useSettings((s) => s.pdfSentenceHover);
 	const commentDisplay = useSettings((s) => s.pdfCommentDisplay);
 	const readingSentenceLayer = syncTexScope !== "writing";
@@ -625,7 +628,9 @@ function PdfViewerInner({
 	usePdfReadingMode(docId);
 	const { provides: selectionCap } = useSelectionCapability();
 	const { provides: interactionCap } = useInteractionManagerCapability();
-	const { provides: annotationCap } = useAnnotationCapability();
+	const { provides: annotationCap } = useCapability<PdfAnnotationPlugin>(
+		PdfAnnotationPlugin.id,
+	);
 	const { provides: docCap } = useDocumentManagerCapability();
 	const { provides: bookmarkCap } = useBookmarkCapability();
 	const { provides: layoutCap } = useLayoutAnalysisCapability();
@@ -836,7 +841,7 @@ function PdfViewerInner({
 		embeddedTarget,
 		embeddedTargetRequest,
 		docCapRef,
-		paperKey: rememberReadingPosition ? paperKey : null,
+		paperKey: rememberReadingPosition ? (readingPositionKey ?? paperKey) : null,
 		currentPage,
 		totalPages,
 		scroll,
@@ -870,6 +875,7 @@ function PdfViewerInner({
 		updateHighlightComment,
 		updateHighlightColor,
 		deleteHighlightAnnotation,
+		isSidecarAnnotation,
 		runAnnotationBatch,
 		replayAnnotationHistory,
 	} = usePdfHighlights({
@@ -1505,6 +1511,7 @@ function PdfViewerInner({
 		layoutTranslateQueued,
 		layoutTranslateActive,
 		layoutTranslatePartial,
+		retryReflow,
 		layoutTranslateProgress,
 		layoutTranslatePageCounts,
 		toggleLayoutTranslate,
@@ -1893,6 +1900,7 @@ function PdfViewerInner({
 		),
 		updateHighlightComment,
 		deleteHighlightAnnotation,
+		isSidecarAnnotation,
 		updateVisualComment,
 		deleteVisualTraceById,
 	});
@@ -2328,6 +2336,7 @@ function PdfViewerInner({
 		openThread,
 		deleteVisualTraceById,
 		deleteHighlightAnnotation,
+		isSidecarAnnotation,
 		toggleElementSelection,
 		// ⌥A toggles 原文 / 译文; 对照 is entered from the toolbar switch.
 		toggleLayoutTranslate: handleToggleTranslationView,
@@ -2601,6 +2610,7 @@ function PdfViewerInner({
 			onDeleteHighlightAnnotation: handleDeleteHighlightAnnotation,
 			onEditHighlightAnnotation: handleEditHighlightAnnotation,
 			onChangeHighlightColor: handleChangeHighlightColor,
+			isSidecarAnnotation,
 			onOpenComment: (comment) => beginRailEdit(railEditFromComment(comment)),
 			onSaveComment: saveRailEdit,
 			onCancelComment: closeRailEdit,
@@ -2632,6 +2642,7 @@ function PdfViewerInner({
 			handleDeleteHighlightAnnotation,
 			handleEditHighlightAnnotation,
 			handleChangeHighlightColor,
+			isSidecarAnnotation,
 			beginRailEdit,
 			saveRailEdit,
 			closeRailEdit,
@@ -2792,12 +2803,14 @@ function PdfViewerInner({
 	const cardCitationPreview = useMemo(
 		() => ({
 			state: citationPreview,
+			paperPath: paperRelPath ?? null,
 			importMenu: citationImportMenu,
 			onHoverEnter: markCitationHoverEnter,
 			onHoverLeave: scheduleCitationHide,
 		}),
 		[
 			citationPreview,
+			paperRelPath,
 			citationImportMenu,
 			markCitationHoverEnter,
 			scheduleCitationHide,
@@ -2972,7 +2985,7 @@ function PdfViewerInner({
 			data-sentence-hover={pdfSentenceHover ? undefined : "off"}
 			className="content-arrive relative flex h-full min-h-0 w-full select-none flex-col"
 		>
-			{!translationOnly && !immersiveReading && (
+			{!translationOnly && !immersiveReading && !renderReadingControls && (
 				<PdfLeftToolbar
 					canEditBookmarks={bookmarkEditor.canEdit}
 					outline={outline}
@@ -3012,6 +3025,7 @@ function PdfViewerInner({
 					onSelectViewMode={handleSelectViewMode}
 					canCompare={Boolean(documentSurface && paperAbsPath)}
 					layoutTranslatePartial={layoutTranslatePartial}
+					onRetryReflow={retryReflow}
 					layoutTranslateProgress={layoutTranslateProgress}
 					layoutTranslatePageCounts={layoutTranslatePageCounts}
 					onToggleLayoutTranslate={stopLayoutTranslateWithTypeset}
@@ -3137,7 +3151,11 @@ function PdfViewerInner({
 
 			{!translationOnly && !immersiveReading && (
 				<PdfCardStack
-					selectionMenu={cardSelectionMenu}
+					selectionMenu={
+						renderReadingControls
+							? { ...cardSelectionMenu, state: null }
+							: cardSelectionMenu
+					}
 					citationPreview={cardCitationPreview}
 					crossrefPreview={cardCrossrefPreview}
 					linkUrlTip={cardLinkUrlTip}
@@ -3150,6 +3168,33 @@ function PdfViewerInner({
 				/>
 			)}
 
+			{renderReadingControls?.({
+				page: currentPage,
+				total: totalPages,
+				goToPage: handleGoToPage,
+				zoom: zoomLevel,
+				setZoom: handleZoomSliderChange,
+				fitWidth: handleFitWidth,
+				selection: selectionMenu,
+				closeSelection: closeSelectionMenu,
+				pageText: () =>
+					pageTextRects
+						.get(currentPage - 1)
+						?.map((run) => run.content)
+						.join("\n") ?? "",
+				search: {
+					query: findQuery,
+					update: (query) => {
+						if (!findQuery && query) search?.startSearch();
+						setFindQuery(query);
+					},
+					total: findTotal,
+					active: findActiveIndex,
+					next: handleFindNext,
+					previous: handleFindPrev,
+					close: handleCloseFind,
+				},
+			})}
 			{!translationOnly && (!plainViewer || showBottomBar) && (
 				<PdfBottomBar
 					currentPage={currentPage}
@@ -3177,6 +3222,11 @@ function PdfViewerInner({
 					onExitImmersive={immersiveReading ? exitImmersiveReading : undefined}
 				/>
 			)}
+
+			{/* Always mounted: the hint stays for its exit after the mode ends. */}
+			{!translationOnly && !immersiveReading ? (
+				<PdfElementSelectionHint active={elementSelecting} />
+			) : null}
 
 			{/* Left rails paint last: they are full-height overlays, so they cover
 			    the bottom page / zoom bar and the jump-back chip instead of

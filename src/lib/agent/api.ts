@@ -3,6 +3,9 @@ import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import i18n from "@/i18n";
 import type { ChatVisualAnnotation, PromptImage } from "@/lib/agent/api-types";
 import {
+	type AgentPlanEntry,
+	type AgentPlanEvent,
+	type AgentTurnFileChange,
 	commands,
 	events,
 	type PiProjectTrustStatus,
@@ -22,6 +25,7 @@ export type {
 	ProbeResult,
 	PromptImage,
 } from "./api-types";
+export type { AgentTurnFileChange };
 
 export type AgentTemplate =
 	| "opencode"
@@ -74,6 +78,7 @@ export type AgentDescriptor = {
 	args: string[];
 	env: Record<string, string>;
 	available: boolean;
+	supportsSteering?: boolean;
 	lastError?: string | null;
 	lastProbeOk?: boolean | null;
 	lastProbeAgentName?: string | null;
@@ -171,6 +176,7 @@ export type AcpHistoryPart =
 
 export type AcpHistoryLine = {
 	artifacts?: PresentedFile[];
+	changedFiles?: AgentTurnFileChange[];
 	id: string;
 	kind: "user" | "agent";
 	text: string;
@@ -211,6 +217,7 @@ export type AgentResultPayload = {
 	sources: string[];
 	promptOnly?: boolean;
 	artifacts?: PresentedFile[];
+	changedFiles?: AgentTurnFileChange[];
 	stopReason?: string | null;
 	/** Durable ACP provider session id for the next `session/resume`. */
 	providerSessionId?: string | null;
@@ -250,16 +257,7 @@ export type AgentToolEvent = {
 	subagent?: AgentSubagentMeta | null;
 };
 
-export type AgentPlanEntry = {
-	content: string;
-	status: string;
-	priority: string;
-};
-
-export type AgentPlanEvent = {
-	sessionId: string;
-	entries: AgentPlanEntry[];
-};
+export type { AgentPlanEntry, AgentPlanEvent } from "@/lib/core/bindings";
 
 export type AgentUsageEvent = {
 	sessionId: string;
@@ -352,12 +350,14 @@ export type AgentTurnPhase = "starting" | "waiting-model" | "reconnecting";
  * assistant message.
  */
 export const CODEX_INSTRUCTION_BUDGET_PHASE = "codex-instruction-budget";
+export const STEERING_STATUS_PHASE = "steering";
 
 export type AgentStatusEvent = {
 	sessionId: string;
 	phase:
 		| AgentTurnPhase
 		| typeof CODEX_INSTRUCTION_BUDGET_PHASE
+		| typeof STEERING_STATUS_PHASE
 		| "notice-info"
 		| "notice-warning"
 		| "notice-error";
@@ -853,6 +853,19 @@ export function loadSession(request: {
 /** Request cooperative cancellation of the active ACP session. */
 export async function cancelAgentRun(sessionId: string): Promise<void> {
 	await callApi(() => commands.agentCancelRun(sessionId), AGENT_CALL_OPTS);
+}
+
+export type AgentSteerOutcome = "injected" | "promptRequired" | "failed";
+
+/** Deliver a mid-turn steer message to the active ACP session. */
+export async function steerAgentRun(
+	sessionId: string,
+	prompt: string,
+): Promise<AgentSteerOutcome> {
+	return (await callApiResult(
+		() => commands.agentSteerRun(sessionId, prompt),
+		AGENT_CALL_OPTS,
+	)) as AgentSteerOutcome;
 }
 
 /** Answer a pending ACP permission request (ask mode). `optionId = null` cancels. */

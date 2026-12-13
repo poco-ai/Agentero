@@ -105,6 +105,7 @@ import {
 	deleteSelectedPath,
 	migrateZoteroFromWelcome,
 	newWindow,
+	openLocalVaultPath,
 	openRecentVault,
 	openRemoteVault,
 	openSelectedInTerminal,
@@ -254,6 +255,7 @@ function WelcomeCenter() {
 			onMigrateZotero={() => void migrateZoteroFromWelcome()}
 			onOpenRecent={(path) => void openRecentVault(path)}
 			onRemoveRecent={removeRecent}
+			onOpenRestoredVault={(path) => void openLocalVaultPath(path)}
 		/>
 	);
 }

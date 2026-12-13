@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { isSecretMask, maskSecret } from "@/lib/core/secret-mask";
 import {
+	applyOpenAiCompatibleTranslatePreset,
 	buildTranslateMessages,
 	buildTranslatePrompt,
+	COMMERCIAL_MT_DOCS_URLS,
 	COMMERCIAL_MT_PROVIDER_IDS,
 	displayTranslateError,
 	FREE_MT_PROVIDER_IDS,
@@ -18,6 +20,9 @@ import {
 	isTranslateUpstreamError,
 	langsFromSettings,
 	listSelectableProviders,
+	matchOpenAiCompatibleTranslatePreset,
+	OPENAI_COMPATIBLE_TRANSLATE_PRESETS,
+	resolveCommercialMtDocsUrl,
 	resolveTargetLangCode,
 	resolveTargetLangName,
 	resolveTranslateAgent,
@@ -418,5 +423,92 @@ describe("translate prompts", () => {
 		expect(DEFAULT_TRANSLATE_SETTINGS.customPrompt).toBe("");
 		expect(DEFAULT_TRANSLATE_SETTINGS.customSystem).toBe("");
 		expect(DEFAULT_TRANSLATE_SETTINGS.customUser).toBe("");
+	});
+});
+
+describe("OpenAI-compatible translate presets", () => {
+	it("includes OpenAI, MiniCPM5-2B, and Tencent Hy-MT3-1.8B presets", () => {
+		const ids = OPENAI_COMPATIBLE_TRANSLATE_PRESETS.map((p) => p.id);
+		expect(ids).toEqual(["openai", "minicpm5-2b", "tencent-hy-mt3-1.8b"]);
+	});
+
+	it("matches base URLs including trailing slashes and regional aliases", () => {
+		expect(matchOpenAiCompatibleTranslatePreset("")?.id).toBe("openai");
+		expect(
+			matchOpenAiCompatibleTranslatePreset("https://api.modelbest.cn/v1/")?.id,
+		).toBe("minicpm5-2b");
+		expect(
+			matchOpenAiCompatibleTranslatePreset("https://api.modelbest.ai/v1")?.id,
+		).toBe("minicpm5-2b");
+		expect(
+			matchOpenAiCompatibleTranslatePreset(
+				"https://tokenhub.tencentcloudmaas.com/v1",
+			)?.id,
+		).toBe("tencent-hy-mt3-1.8b");
+		expect(
+			matchOpenAiCompatibleTranslatePreset(
+				"https://tokenhub-intl.tencentcloudmaas.com/v1",
+			)?.id,
+		).toBe("tencent-hy-mt3-1.8b");
+		expect(
+			matchOpenAiCompatibleTranslatePreset(
+				"https://tokenhub.tencentmaas.com/v1",
+			)?.id,
+		).toBe("tencent-hy-mt3-1.8b");
+		expect(
+			matchOpenAiCompatibleTranslatePreset("https://api.deepseek.com/v1"),
+		).toBeNull();
+	});
+
+	it("updates the API key docs URL when switching presets", () => {
+		expect(
+			resolveCommercialMtDocsUrl("deepl", "https://api.modelbest.cn/v1"),
+		).toBe(COMMERCIAL_MT_DOCS_URLS.deepl);
+		expect(resolveCommercialMtDocsUrl("openaiCompatible", "")).toBe(
+			"https://platform.openai.com/api-keys",
+		);
+		expect(
+			resolveCommercialMtDocsUrl(
+				"openaiCompatible",
+				"https://api.modelbest.cn/v1",
+			),
+		).toBe("https://platform.modelbest.cn");
+		expect(
+			resolveCommercialMtDocsUrl(
+				"openaiCompatible",
+				"https://tokenhub.tencentcloudmaas.com/v1",
+			),
+		).toBe("https://console.cloud.tencent.com/tokenhub");
+		expect(
+			resolveCommercialMtDocsUrl(
+				"openaiCompatible",
+				"https://api.custom.example/v1",
+			),
+		).toBe(COMMERCIAL_MT_DOCS_URLS.openaiCompatible);
+	});
+
+	it("fills preset model and clears prefilled model when switching back to OpenAI", () => {
+		const [openai, minicpm, tencent] = OPENAI_COMPATIBLE_TRANSLATE_PRESETS;
+		expect(applyOpenAiCompatibleTranslatePreset(minicpm, "")).toEqual({
+			baseUrl: "https://api.modelbest.cn/v1",
+			model: "MiniCPM5-2B",
+		});
+		expect(
+			applyOpenAiCompatibleTranslatePreset(tencent, "MiniCPM5-2B"),
+		).toEqual({
+			baseUrl: "https://tokenhub.tencentcloudmaas.com/v1",
+			model: "hy-mt3-lite",
+		});
+		expect(applyOpenAiCompatibleTranslatePreset(openai, "hy-mt3-lite")).toEqual(
+			{
+				baseUrl: "https://api.openai.com/v1",
+				model: "",
+			},
+		);
+		expect(applyOpenAiCompatibleTranslatePreset(openai, "gpt-4o-mini")).toEqual(
+			{
+				baseUrl: "https://api.openai.com/v1",
+			},
+		);
 	});
 });

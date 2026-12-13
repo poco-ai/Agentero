@@ -9,6 +9,7 @@
  * The virtualizer is mocked so every row renders (happy-dom has no layout),
  * and row rects are stubbed to a fixed 52px band per index.
  */
+import { MotionConfig } from "motion/react";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -147,22 +148,29 @@ beforeEach(async () => {
 	root = createRoot(container);
 	await act(async () =>
 		root.render(
+			// The selection pill fades through Motion. happy-dom rejects the
+			// `finished` promise of a cancelled animation that nothing awaits,
+			// so render statically, as the other animated-component tests do.
 			createElement(
-				TooltipProvider,
-				null,
-				createElement(PapersLibrary, {
-					papers: [
-						paper("a", "Alpha"),
-						paper("b", "Beta"),
-						paper("c", "Gamma"),
-					],
-					vaultPath: null,
-					active: true,
-					loading: false,
-					query: "",
-					columns: DEFAULT_LIBRARY_COLUMNS,
-					onOpenPaper: (p) => opened.push(p.id),
-				}),
+				MotionConfig,
+				{ isStatic: true },
+				createElement(
+					TooltipProvider,
+					null,
+					createElement(PapersLibrary, {
+						papers: [
+							paper("a", "Alpha"),
+							paper("b", "Beta"),
+							paper("c", "Gamma"),
+						],
+						vaultPath: null,
+						active: true,
+						loading: false,
+						query: "",
+						columns: DEFAULT_LIBRARY_COLUMNS,
+						onOpenPaper: (p) => opened.push(p.id),
+					}),
+				),
 			),
 		),
 	);

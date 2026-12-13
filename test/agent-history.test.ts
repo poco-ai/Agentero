@@ -14,7 +14,10 @@ import {
 } from "@/lib/agent/agent-session-store";
 import { ANNOTATION_APPENDIX_LEAD } from "@/lib/agent/annotation-prompt";
 import type { AcpSessionInfo } from "@/lib/agent/api";
-import { encodeMentionToken } from "@/lib/agent/composer-inline-tokens";
+import {
+	encodeMentionToken,
+	encodeSkillToken,
+} from "@/lib/agent/composer-inline-tokens";
 import * as titleCache from "@/lib/agent/history-title-cache";
 import {
 	isDismissedAcpSession,
@@ -23,6 +26,11 @@ import {
 	rememberEmptyAcpSession,
 	titleFromLoadedHistory,
 } from "@/lib/agent/history-title-cache";
+import {
+	sessionMetaKey,
+	sessionMetaStore,
+} from "@/lib/agent/session-meta-store";
+import { extractSessionTurnMarkups } from "@/lib/agent/turn-markup-persistence";
 
 vi.mock("@/lib/agent", async (importOriginal) => {
 	const actual = await importOriginal<typeof import("@/lib/agent")>();
@@ -689,5 +697,154 @@ describe("deleteHistorySession", () => {
 		expect(agentSessionStore.getState().activeTabId).toBe("draft");
 		expect(isDismissedAcpSession("agent-1", "prov")).toBe(true);
 		expect(isDismissedAcpSession("agent-1", "runtime")).toBe(true);
+	});
+});
+
+describe("saved turn markups on session reload", () => {
+	afterEach(() => {
+		const key = sessionMetaKey("agent-1", "prov-reload");
+		sessionMetaStore.getState().removeSessionMeta(key);
+	});
+
+	it("restores @mention chips after envelope stripping and skipped environment turns", () => {
+		const markup = `简单介绍  ${encodeMentionToken("papers/xx")} 这个 paper.`;
+		const saved = extractSessionTurnMarkups([
+			{
+				id: "u1",
+				kind: "user",
+				text: "简单介绍 这个 paper.",
+				markup,
+			},
+		]);
+		expect(saved).toHaveLength(1);
+		expect(saved[0]).toEqual({
+			userIndex: 0,
+			plain: "简单介绍 这个 paper.",
+			markup,
+		});
+
+		const reloaded = sanitizeChatLines(
+			[
+				{
+					id: "env",
+					kind: "user",
+					text: "<environment_context>\n  <cwd>/vault</cwd>\n</environment_context>",
+				},
+				{
+					id: "r1",
+					kind: "user",
+					text: [
+						"You are an assistant working inside a Agentero research Vault.",
+						"",
+						"User request:",
+						"简单介绍 这个 paper.",
+					].join("\n"),
+				},
+			],
+			saved,
+		);
+
+		expect(reloaded).toHaveLength(1);
+		expect(reloaded[0]).toMatchObject({
+			id: "r1",
+			kind: "user",
+			text: "简单介绍 这个 paper.",
+			markup,
+		});
+	});
+
+	it("restores chip-only turns when User request body is empty, but ignores machine turns", () => {
+		const markup = encodeMentionToken("papers/xx");
+		const saved = extractSessionTurnMarkups([
+			{
+				id: "u-chip-only",
+				kind: "user",
+				text: "",
+				markup,
+			},
+		]);
+		expect(saved).toEqual([{ userIndex: 0, plain: "", markup }]);
+
+		const reloaded = sanitizeChatLines(
+			[
+				{
+					id: "env",
+					kind: "user",
+					text: "<environment_context>ok</environment_context>",
+				},
+				{
+					id: "r1",
+					kind: "user",
+					text: "You are helping with a research vault.\n\nUser request:\n",
+				},
+			],
+			saved,
+		);
+
+		expect(reloaded).toHaveLength(1);
+		expect(reloaded[0]).toMatchObject({
+			id: "r1",
+			kind: "user",
+			text: "",
+			markup,
+		});
+	});
+
+	it("restores @mention + $skill turns even when reloaded text carries skill activation prefix", () => {
+		const markup = `请总结 ${encodeMentionToken("papers/xx")} ${encodeSkillToken("paper-reader")}`;
+		const saved = extractSessionTurnMarkups([
+			{
+				id: "u1",
+				kind: "user",
+				text: "请总结",
+				markup,
+			},
+		]);
+
+		const reloaded = sanitizeChatLines(
+			[
+				{
+					id: "r1",
+					kind: "user",
+					text: [
+						"You are an assistant working inside a Agentero research Vault.",
+						"",
+						"User request:",
+						"$paper-reader 请总结",
+					].join("\n"),
+				},
+			],
+			saved,
+		);
+
+		expect(reloaded).toHaveLength(1);
+		expect(reloaded[0]?.kind === "user" && reloaded[0].markup).toBe(markup);
+	});
+
+	it("persists turnMarkups and remaps @mention tokens when a paper is renamed", () => {
+		const key = sessionMetaKey("agent-1", "prov-reload");
+		const markup = `Compare ${encodeMentionToken("papers/old-paper")}`;
+		sessionMetaStore.getState().addSessionPaper(key, {
+			id: "p1",
+			path: "papers/old-paper",
+			vaultPath: "/vault",
+		});
+		sessionMetaStore
+			.getState()
+			.setSessionTurnMarkups(key, [{ userIndex: 0, plain: "Compare", markup }]);
+
+		sessionMetaStore.getState().remapSessionPapers({
+			vaultPath: "/vault",
+			oldPaperId: "p1",
+			newPaperId: "p1",
+			oldPath: "papers/old-paper",
+			newPath: "papers/new-paper",
+			merged: false,
+		});
+
+		const updated = sessionMetaStore.getState().entries[key]?.turnMarkups;
+		expect(updated?.[0]?.markup).toBe(
+			`Compare ${encodeMentionToken("papers/new-paper")}`,
+		);
 	});
 });

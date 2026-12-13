@@ -188,6 +188,7 @@ mod tests {
         let info = crate::features::agent::registry::templates::template_info(template.as_str());
         AgentDescriptor {
             supports_shell: false,
+            supports_steering: false,
             id: template.as_str().into(),
             name: template.as_str().into(),
             command: info

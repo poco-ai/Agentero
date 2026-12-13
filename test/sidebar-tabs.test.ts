@@ -33,19 +33,29 @@ import {
 	type SidebarTarget,
 	settleSidebarComparisons,
 	sidebarChatState,
+	sidebarSwarmState,
 	sidebarTranslationOpen,
+	switchSidebarPaperNote,
 	updateSidebarBrowser,
 } from "@/lib/shell/sidebar-tabs";
 import { registerLayoutController, uiStore } from "@/lib/shell/ui-store";
+import { lastPaperNote } from "@/lib/workspace/paper-notes";
 import {
 	type PdfViewerHandle,
 	registerPdfHandle,
 } from "@/lib/workspace/viewer/pdf-viewer-registry";
 
-const vault = vi.hoisted(() => ({ path: "/vault" }));
+const vault = vi.hoisted(() => ({
+	path: "/vault",
+	paperFolders: [] as string[],
+}));
 vi.mock("@/lib/vault/store", () => ({
 	getVaultPath: () => vault.path,
 	vaultLoadGeneration: () => 0,
+	vaultStore: {
+		getState: () => ({ paperFolders: vault.paperFolders }),
+		subscribe: () => () => {},
+	},
 }));
 vi.mock("@/lib/workspace/store", () => ({
 	currentWindowLabel: () => "main",
@@ -54,6 +64,7 @@ vi.mock("@/lib/workspace/store", () => ({
 vi.mock("@/lib/workspace/sidebar-files", () => ({
 	currentSidebarPaperNotes: (viewId?: string) =>
 		`papers/${viewId ?? "current"}/NOTES.md`,
+	preferredPaperNotePath: (path: string) => path,
 	sidebarVaultRelative: (root: string, path: string) =>
 		path.startsWith(`${root}/`) ? path.slice(root.length + 1) : null,
 }));
@@ -99,6 +110,7 @@ function runTabMenuItem(items: TabContextMenuItem[], label: string): void {
 
 beforeEach(() => {
 	vault.path = "/vault";
+	vault.paperFolders = [];
 	const storage = new Map<string, string>();
 	vi.stubGlobal("localStorage", {
 		getItem: (key: string) => storage.get(key) ?? null,
@@ -219,6 +231,67 @@ it("opens a single files tab and reuses it", async () => {
 	expect(panel?.params.target).toEqual({ kind: "files" });
 	expect(panel?.title).toBe("files");
 	expect(await openOrActivateSidebarTarget({ kind: "files" })).toBe(first);
+});
+
+it("opens a single graph tab, reuses it, and restores it from snapshot", async () => {
+	disconnect = connectSidebarDock(api, vault.path, {
+		title: (target) => target.kind,
+	});
+	const first = await openOrActivateSidebarTarget({ kind: "graph" });
+	if (!first) throw new Error("graph panel missing");
+	const panel = api.getPanel(first);
+	expect(panel?.params.target).toEqual({ kind: "graph" });
+	expect(panel?.title).toBe("graph");
+	expect(await openOrActivateSidebarTarget({ kind: "graph" })).toBe(first);
+	if (panel) {
+		const menuLabels = tabMenuLabelsOf(
+			sidebarTabContextMenuItems(
+				{ panel, group: panel.api.group, api },
+				{ vaultPath: vault.path, labels: tabMenuLabels },
+			),
+		);
+		expect(menuLabels).not.toContain(tabMenuLabels.moveToMain);
+	}
+	const saved = getCachedWorkspaceLayout(vault.path)?.sidebarDock as
+		| { tabs?: Array<{ viewId: string; target: SidebarTarget }> }
+		| undefined;
+	expect(saved?.tabs).toContainEqual({
+		viewId: first,
+		target: { kind: "graph" },
+	});
+
+	disconnect();
+	api.clear();
+	disconnect = connectSidebarDock(api, vault.path, {
+		title: (target) => target.kind,
+	});
+	await vi.waitFor(() => expect(api.getPanel(first)).toBeDefined());
+	expect(api.getPanel(first)?.params.target).toEqual({ kind: "graph" });
+	expect(await openOrActivateSidebarTarget({ kind: "graph" })).toBe(first);
+});
+
+it("switches a rail notes tab to another note of the paper in place", async () => {
+	vault.paperFolders = ["/vault/papers/paper"];
+	disconnect = connectSidebarDock(api, vault.path, {
+		title: (target) => target.kind,
+	});
+	const id = await openOrActivateSidebarTarget({
+		kind: "notes",
+		vaultRelPath: "papers/paper/NOTES.md",
+	});
+	if (!id) throw new Error("notes panel missing");
+	expect(api.getPanel(id)?.title).toBe("paper");
+
+	await switchSidebarPaperNote(id, "/vault/papers/paper/ideas.md");
+
+	expect(api.getPanel(id)?.params).toMatchObject({
+		target: { kind: "notes", vaultRelPath: "papers/paper/ideas.md" },
+		paperNotes: "/vault/papers/paper/NOTES.md",
+	});
+	expect(api.getPanel(id)?.title).toBe("ideas");
+	expect(lastPaperNote("/vault/papers/paper")).toBe(
+		"/vault/papers/paper/ideas.md",
+	);
 });
 
 it.each([
@@ -1144,4 +1217,37 @@ it("restores the last conversation separately from the active document tab", asy
 	});
 	await vi.waitFor(() => expect(api.activePanel?.id).toBe(pdf.viewId));
 	expect(sidebarChatState.getState().scopeId).toBe("sidebar:a");
+});
+
+it("opens, deduplicates, and tracks active Swarm tabs in the right sidebar", async () => {
+	disconnect = connectSidebarDock(api, vault.path, {
+		title: (target) =>
+			target.kind === "swarm" ? `Swarm ${target.swarmId}` : target.kind,
+	});
+	const first = await openOrActivateSidebarTarget({
+		kind: "swarm",
+		swarmId: "sw-1",
+	});
+	expect(first).toBeTruthy();
+	expect(sidebarSwarmState.getState().swarmId).toBe("sw-1");
+	// Re-opening the same swarm activates the existing panel without duplicating it.
+	expect(
+		await openOrActivateSidebarTarget({ kind: "swarm", swarmId: "sw-1" }),
+	).toBe(first);
+	expect(
+		api.panels.filter(
+			(panel) =>
+				(panel.params?.target as SidebarTarget | undefined)?.kind === "swarm",
+		),
+	).toHaveLength(1);
+	// Opening a second swarm creates a separate tab and updates sidebarSwarmState.
+	const second = await openOrActivateSidebarTarget({
+		kind: "swarm",
+		swarmId: "sw-2",
+	});
+	expect(second).not.toBe(first);
+	expect(sidebarSwarmState.getState().swarmId).toBe("sw-2");
+	// Switching back to a non-swarm tab clears active swarm state.
+	await openOrActivateSidebarTarget({ kind: "files" });
+	expect(sidebarSwarmState.getState().swarmId).toBeNull();
 });

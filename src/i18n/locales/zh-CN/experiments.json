@@ -1,38 +1,50 @@
 {
 	"title": "实验",
-	"empty": "还没有实验课题",
-	"emptyHint": "创建一个 ML 或 ELN 实验课题，统一管理假设、指标曲线与实验数据表",
+	"empty": "还没有实验",
+	"emptyHint": "创建实验，统一管理假设、结果表格与指标变化",
 	"refresh": "刷新",
 	"cancel": "取消",
 	"close": "关闭",
+	"notify": {
+		"failed": "{{campaign}} · {{run}} 运行失败",
+		"finished": "{{campaign}} · {{run}} 运行已结束"
+	},
 	"overview": {
-		"campaigns": "实验课题",
-		"tables": "数据表与数据集",
+		"campaigns": "实验",
+		"tables": "数据表",
 		"noTables": "暂无数据表",
-		"noTablesHint": "课题结果表与独立的 *.table.json 数据表会显示在这里"
+		"noTablesHint": "实验结果表和独立数据表会显示在这里",
+		"newTable": "新建数据表",
+		"tableTitleLabel": "数据表名称",
+		"tableTitlePlaceholder": "例如：对比实验",
+		"createTable": "创建数据表",
+		"runStats": "{{runs}} 个运行 · {{kept}} 采纳",
+		"runStatsRunning": "{{runs}} 个运行 · {{kept}} 采纳 · {{running}} 运行中",
+		"localMachine": "本机"
 	},
 	"cluster": {
-		"manage": "算力机器",
-		"probeAll": "探测全部"
+		"manage": "服务器",
+		"probeAll": "刷新状态"
 	},
 	"autonomy": {
-		"eln": "ELN",
-		"copilot": "Copilot",
-		"autoResearch": "AutoResearch"
+		"eln": "手动",
+		"copilot": "协作",
+		"autoResearch": "自动"
 	},
 	"tabs": {
-		"queue": "推进队列",
+		"queue": "运行记录",
 		"table": "结果数据表",
-		"notebook": "实验记录本"
+		"notebook": "实验笔记"
 	},
 	"charts": {
-		"stripTitle": "迷你图表",
-		"frontierTitle": "课题演进前沿",
-		"noPrimaryMetric": "设置主优化指标后可追踪课题演进前沿",
-		"noMetricPoints": "尚无 Run 上报 {{metric}}",
-		"noLiveMetrics": "暂无实时步数曲线",
-		"selectRunsHint": "勾选下方 Run 以叠加对比训练曲线",
-		"smooth": "平滑"
+		"stripTitle": "指标趋势",
+		"frontierTitle": "最佳指标趋势",
+		"noPrimaryMetric": "设置主指标后可追踪最佳指标趋势",
+		"noMetricPoints": "尚无运行上报 {{metric}}",
+		"noLiveMetrics": "暂无实时指标曲线",
+		"selectRunsHint": "勾选下方运行以叠加对比曲线",
+		"smooth": "平滑",
+		"logScale": "对数坐标"
 	},
 	"queue": {
 		"proposed": "待审批",
@@ -50,7 +62,7 @@
 		"discard": "舍弃"
 	},
 	"drawer": {
-		"summary": "ELN 摘要",
+		"summary": "摘要",
 		"curves": "指标曲线",
 		"logs": "实时日志",
 		"hypothesis": "实验假设",
@@ -58,53 +70,60 @@
 		"metrics": "最新指标",
 		"params": "参数",
 		"summaryNote": "结论备注",
-		"noRemoteDir": "无运行目录",
+		"noRemoteDir": "无远程运行目录",
 		"noLogs": "暂无输出日志"
 	},
 	"campaign": {
-		"new": "新建课题",
-		"newTitle": "新建实验课题",
-		"create": "创建课题",
+		"new": "新建实验",
+		"newTitle": "新建实验",
+		"create": "创建实验",
+		"edit": "编辑实验",
+		"editTitle": "编辑实验",
+		"delete": "删除实验",
+		"deleteConfirm": "删除实验「{{title}}」？其中的运行记录和结果表会一并删除，且无法恢复。",
+		"save": "保存",
 		"kind": {
-			"ml": "ML / 算力实验",
-			"eln": "ELN / 通用实验"
+			"ml": "计算实验",
+			"eln": "记录实验"
 		},
 		"kindHint": {
-			"ml": "纯 SSH 执行、Git Worktree 隔离、实时曲线、AutoResearch",
-			"eln": "结构化 ELN 数据表、研究笔记、人工/CSV 记录"
+			"ml": "在服务器上远程执行，用 Git 工作树隔离改动，自动记录指标曲线",
+			"eln": "手工或从 CSV 记录指标，适合通用实验记录"
 		},
-		"titleLabel": "课题名称",
+		"titleLabel": "实验名称",
 		"titlePlaceholder": "例如：ViT 缩放实验",
 		"goalLabel": "研究目标",
 		"goalPlaceholder": "要验证的核心假设或目标指标是什么？",
-		"metricLabel": "主优化指标",
+		"metricLabel": "主指标",
 		"directionLabel": "优化方向",
 		"higher": "越大越好",
 		"lower": "越小越好",
 		"baselineLabel": "基线值",
 		"targetLabel": "目标值",
-		"maxRunsLabel": "预算轮次",
-		"machineLabel": "默认机器",
+		"maxRunsLabel": "最大轮次",
+		"machineLabel": "默认服务器",
 		"branchLabel": "基线分支",
 		"repoLabel": "远端仓库路径",
 		"envLabel": "环境激活命令"
 	},
 	"run": {
-		"new": "新建 Run",
-		"newTitle": "新建实验 Run",
-		"empty": "当前课题还没有 Run",
-		"titleLabel": "实验标题",
+		"new": "新建运行",
+		"newTitle": "新建运行",
+		"empty": "当前实验还没有运行",
+		"titleLabel": "运行标题",
 		"titlePlaceholder": "例如：Cosine LR + Warmup",
 		"hypothesisLabel": "实验假设",
 		"hypothesisPlaceholder": "为什么这个改动预期会提升指标？",
-		"machineLabel": "目标机器",
+		"manualHint": "记录实验不需要连接服务器；保存后可在结果表中补充指标。",
+		"machineLabel": "服务器",
 		"gpusLabel": "GPU 卡数",
 		"workdirLabel": "工作目录",
 		"commandLabel": "执行命令",
-		"worktreeLabel": "使用 Git Worktree 隔离改动",
+		"worktreeLabel": "使用 Git 工作树隔离改动",
 		"startNowLabel": "立即启动",
-		"launch": "启动实验",
-		"propose": "加入待审批队列"
+		"launch": "启动运行",
+		"propose": "加入待审批队列",
+		"saveRecord": "保存记录"
 	},
 	"table": {
 		"copyLatex": "复制 LaTeX",
@@ -113,7 +132,7 @@
 		"loading": "正在加载结果表…"
 	},
 	"notebook": {
-		"openEditor": "在编辑器打开 STUDY.md",
-		"empty": "实验记录本暂无内容"
+		"openEditor": "在编辑器中打开",
+		"empty": "实验笔记暂无内容"
 	}
 }

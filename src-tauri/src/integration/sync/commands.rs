@@ -3,7 +3,7 @@
 //! indicator) can follow along from any window.
 
 use super::config::{self, SyncBackendConfig};
-use super::engine::{self, SyncOutcome};
+use super::engine::{self, ProgressSample, SyncOutcome};
 use super::local;
 use super::snapshot;
 use super::SyncService;
@@ -78,6 +78,104 @@ struct SyncProgressEvent<'a> {
     phase: &'a str,
     current: usize,
     total: usize,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    bytes_done: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    bytes_total: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    bytes_per_sec: Option<u64>,
+}
+
+#[derive(Default)]
+struct RateState {
+    phase: String,
+    last_at: Option<std::time::Instant>,
+    last_bytes: u64,
+    ema: f64,
+}
+
+/// Turns engine samples into `sync:progress` events, smoothing byte rates so
+/// the settings pane and the task HUD show the same number.
+struct ProgressEmitter {
+    app: AppHandle,
+    vault_path: String,
+    rate: std::sync::Mutex<RateState>,
+}
+
+impl ProgressEmitter {
+    fn new(app: AppHandle, vault_path: String) -> Self {
+        Self {
+            app,
+            vault_path,
+            rate: std::sync::Mutex::new(RateState::default()),
+        }
+    }
+
+    fn send(&self, sample: ProgressSample<'_>) {
+        let (bytes_done, bytes_total, bytes_per_sec) = match sample.bytes {
+            Some(bytes) => {
+                let mut state = self.rate.lock().unwrap_or_else(|error| error.into_inner());
+                if state.phase != sample.phase {
+                    *state = RateState {
+                        phase: sample.phase.to_string(),
+                        ..Default::default()
+                    };
+                }
+                let now = std::time::Instant::now();
+                if bytes.done < state.last_bytes {
+                    // A CAS retry restarts the phase at zero; do not report a
+                    // negative rate or a stale high bar sample.
+                    state.last_bytes = bytes.done;
+                    state.ema = 0.0;
+                    state.last_at = Some(now);
+                }
+                if let Some(last) = state.last_at {
+                    let elapsed = now.duration_since(last).as_secs_f64();
+                    // Ignore sub-100ms samples: they are noise, not rate.
+                    if elapsed >= 0.1 {
+                        let instant = bytes.done.saturating_sub(state.last_bytes) as f64 / elapsed;
+                        state.ema = if state.ema <= 0.0 {
+                            instant
+                        } else {
+                            state.ema * 0.65 + instant * 0.35
+                        };
+                        state.last_at = Some(now);
+                        state.last_bytes = bytes.done;
+                    }
+                } else {
+                    state.last_at = Some(now);
+                    state.last_bytes = bytes.done;
+                }
+                (
+                    Some(bytes.done),
+                    Some(bytes.total),
+                    Some(state.ema.max(0.0).round() as u64),
+                )
+            }
+            None => {
+                let mut state = self.rate.lock().unwrap_or_else(|error| error.into_inner());
+                if state.phase != sample.phase {
+                    *state = RateState {
+                        phase: sample.phase.to_string(),
+                        ..Default::default()
+                    };
+                }
+                (None, None, None)
+            }
+        };
+        let _ = self.app.emit(
+            "sync:progress",
+            SyncProgressEvent {
+                vault_path: &self.vault_path,
+                phase: sample.phase,
+                current: sample.current,
+                total: sample.total,
+                bytes_done,
+                bytes_total,
+                bytes_per_sec,
+            },
+        );
+    }
 }
 
 /// Per-mirror pass state. Progress phases stay vault-level, so a mirror run is
@@ -335,18 +433,9 @@ pub async fn perform_sync(
         .try_begin(vault_key)
         .ok_or_else(|| AppError::message("sync already running"))?;
     emit_state(app, vault_key, "syncing", None, None);
-    let progress_app = app.clone();
-    let progress_key = vault_key.to_string();
-    let progress = move |phase: &str, current: usize, total: usize| {
-        let _ = progress_app.emit(
-            "sync:progress",
-            SyncProgressEvent {
-                vault_path: &progress_key,
-                phase,
-                current,
-                total,
-            },
-        );
+    let progress = {
+        let emitter = ProgressEmitter::new(app.clone(), vault_key.to_string());
+        move |sample: ProgressSample<'_>| emitter.send(sample)
     };
     let mirror_app = app.clone();
     let mirror_key = vault_key.to_string();
@@ -480,18 +569,9 @@ pub async fn sync_overwrite(
             .try_begin(&vault_key)
             .ok_or_else(|| AppError::message("sync already running"))?;
         emit_state(&app, &vault_key, "syncing", None, None);
-        let progress_app = app.clone();
-        let progress_key = vault_key.clone();
-        let progress = move |phase: &str, current: usize, total: usize| {
-            let _ = progress_app.emit(
-                "sync:progress",
-                SyncProgressEvent {
-                    vault_path: &progress_key,
-                    phase,
-                    current,
-                    total,
-                },
-            );
+        let progress = {
+            let emitter = ProgressEmitter::new(app.clone(), vault_key.clone());
+            move |sample: ProgressSample<'_>| emitter.send(sample)
         };
         let recovering = local::catalog_refresh_pending(&dir);
         let result =
@@ -794,10 +874,12 @@ pub async fn sync_join_cloud_vault(
             Err(e) => {
                 // Restore the pre-join identity so a failed join leaves the
                 // old pairing intact (the old binding was never touched).
-                if previous.is_some() && previous.as_deref() != Some(vault_id.as_str()) {
-                    if let Some(previous_id) = previous {
-                        let _ = local::set_vault_id(&dir, &previous_id);
+                match previous.as_deref() {
+                    Some(previous_id) if previous_id != vault_id => {
+                        let _ = local::set_vault_id(&dir, previous_id);
                     }
+                    None => local::clear_vault_id(&dir),
+                    _ => {}
                 }
                 Err(e)
             }
@@ -897,12 +979,18 @@ mod events_contract_shape_tests {
             phase: "upload",
             current: 3,
             total: 10,
+            bytes_done: Some(1024),
+            bytes_total: Some(4096),
+            bytes_per_sec: Some(512),
         };
         let mirror = MirrorSyncProgress {
             vault_path: "/vault".to_string(),
             phase: "upload".to_string(),
             current: 3,
             total: 10,
+            bytes_done: Some(1024),
+            bytes_total: Some(4096),
+            bytes_per_sec: Some(512),
         };
         assert_eq!(
             serde_json::to_value(&real).unwrap(),

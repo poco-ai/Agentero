@@ -1,11 +1,12 @@
 /**
  * Floating batch-action pill for the vault tree's explicit selection mode.
  * Mirrors the library table's selection bar (same visual language) without
- * replacing the fixed sidebar header.
+ * replacing the fixed sidebar header. Rises in and sinks out like it does.
  */
 import { FolderInput, Trash2 } from "lucide-react";
 import { useRef } from "react";
 import { useTranslation } from "react-i18next";
+import { FloatingPill } from "@/components/ui/pill";
 import { SelectionPill } from "@/components/ui/selection-pill";
 
 export function TreeSelectionBar({
@@ -16,6 +17,7 @@ export function TreeSelectionBar({
 	onDelete,
 	onDone,
 }: {
+	/** Selected rows; the pill shows from two on. */
 	count: number;
 	/** Narrow sidebar: count as a bare number so the pill fits 160px. */
 	compact?: boolean;
@@ -30,7 +32,8 @@ export function TreeSelectionBar({
 		? String(count)
 		: t("fileTree.selectedCount", { count });
 	return (
-		<div className="pointer-events-none absolute inset-x-0 bottom-2 z-30 flex justify-center px-2">
+		// Mounted below two rows too: the pill needs its lane to sink out.
+		<FloatingPill show={count >= 2} className="bottom-2 z-30 px-2">
 			<div ref={anchorRef} className="pointer-events-auto">
 				<SelectionPill
 					countLabel={countLabel}
@@ -64,6 +67,6 @@ export function TreeSelectionBar({
 					dismissLabel={t("fileTree.clearSelection")}
 				/>
 			</div>
-		</div>
+		</FloatingPill>
 	);
 }

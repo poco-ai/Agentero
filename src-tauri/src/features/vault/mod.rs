@@ -10,6 +10,7 @@ pub use agentero_core::features::vault::*;
 pub mod commands;
 pub mod doctor;
 pub mod rename;
+pub mod review;
 pub mod trash;
 #[cfg(feature = "desktop")]
 pub mod watcher;

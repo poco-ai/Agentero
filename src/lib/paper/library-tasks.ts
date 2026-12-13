@@ -9,6 +9,7 @@ import {
 	BackgroundTaskCancelledError,
 	isBackgroundTaskCancelledError,
 } from "@/lib/core/background-tasks";
+import type { ExportSelection } from "@/lib/core/bindings";
 import { errorText } from "@/lib/core/error";
 import { logger } from "@/lib/core/logger";
 import { notifyWarning } from "@/lib/core/notify";
@@ -86,6 +87,30 @@ async function runCitingScanJob(ctx: TaskExecutorContext): Promise<void> {
 	if (getVaultPath() === ctx.vaultPath) setCitingScanDraft(result);
 }
 
+/** Wire guard for the export job's `selection` param (JSON job params). */
+function parseExportSelection(raw: unknown): ExportSelection | undefined {
+	if (!raw || typeof raw !== "object") return undefined;
+	const kind = (raw as { kind?: unknown }).kind;
+	if (kind === "all") return { kind: "all" };
+	if (kind === "folder") {
+		const { path, recursive } = raw as {
+			path?: unknown;
+			recursive?: unknown;
+		};
+		if (typeof path === "string" && path.trim()) {
+			return { kind: "folder", path, recursive: recursive !== false };
+		}
+		return undefined;
+	}
+	if (kind === "paths") {
+		const paths = (raw as { paths?: unknown }).paths;
+		if (Array.isArray(paths) && paths.every((p) => typeof p === "string")) {
+			return { kind: "paths", paths };
+		}
+	}
+	return undefined;
+}
+
 async function runLibraryIoJob(ctx: TaskExecutorContext): Promise<void> {
 	const params =
 		ctx.params && typeof ctx.params === "object"
@@ -93,10 +118,17 @@ async function runLibraryIoJob(ctx: TaskExecutorContext): Promise<void> {
 			: null;
 	const op = params?.op;
 	if (op === "export") {
+		const { format, style, selection } = ctx.params as {
+			format?: unknown;
+			style?: unknown;
+			selection?: unknown;
+		};
 		// A dismissed save dialog resolves to null: soft cancel, job succeeds.
 		await exportLibraryToFile({
 			vaultPath: ctx.vaultPath,
-			format: "bibtex",
+			format: typeof format === "string" ? format : "bibtex",
+			style: typeof style === "string" ? style : undefined,
+			selection: parseExportSelection(selection),
 		});
 		return;
 	}

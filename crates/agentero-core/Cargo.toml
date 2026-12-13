@@ -2,7 +2,7 @@
 name = "agentero-core"
 # Keep in lockstep with the `agentero` / `agentero-cli` versions: `core::http`
 # bakes `CARGO_PKG_VERSION` into the product User-Agent string.
-version = "0.20.0"
+version = "0.20.4"
 edition = "2021"
 description = "Tauri-independent foundations of Agentero (errors, fs, http, paths, sqlite, usage log)"
 authors = ["you"]
@@ -18,6 +18,9 @@ serde_json = { workspace = true }
 # (import mutexes, PDF worker subprocess, download/parse timeouts);
 # `macros` for join!/select! in import assets, parse and title_search.
 tokio = { workspace = true, features = ["fs", "rt", "sync", "process", "io-util", "time", "macros"] }
+# `ReaderStream` turns a staged upload file into a reqwest body without
+# buffering it; the sync clients count bytes as hyper pulls the stream.
+tokio-util = { version = "0.7", default-features = false, features = ["io"] }
 dirs = { workspace = true }
 dunce = "1.0.5"
 log = { workspace = true }

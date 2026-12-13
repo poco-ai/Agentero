@@ -1,6 +1,7 @@
 "use client";
 
 import { createContext, type ReactNode, useContext } from "react";
+import type { MarkdownExportSurfaceProps } from "@/lib/markdown/export/types";
 
 /**
  * When set, wiki embeds and export chrome switch to a print-friendly layout:
@@ -9,6 +10,7 @@ import { createContext, type ReactNode, useContext } from "react";
 export type MarkdownExportMode = {
 	/** Expand embed shells past the editor `max-h-96` cap. Default true. */
 	expandEmbeds: boolean;
+	loadImage: MarkdownExportSurfaceProps["loadImage"];
 	/** Hide “open source” and other interactive chrome. Default true. */
 	hideChromeActions: boolean;
 };

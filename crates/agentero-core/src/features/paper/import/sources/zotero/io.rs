@@ -2,19 +2,26 @@
 //!
 //! Export body must be a **JSON array of Zotero items** (`Content-Type: application/json`).
 //! Import body is plain text (BibTeX / RIS / …) → returns the same item array shape.
+//!
+//! `bibtex` and `text` citations are generated **locally** (offline, see
+//! `features::paper::export`) so preflight keys and content match the panel
+//! preview; the remaining formats are translated server-side.
 
 use crate::app_handle::AppHandle;
 use crate::error::AppError;
-use crate::features::catalog::papers::{self, PaperKind, PaperRecord};
+use crate::features::catalog::papers::{PaperKind, PaperRecord};
 use crate::features::import::{
     api_mapper, normalize_parent_dir, translator_base, translator_import_items, PaperImportArgs,
     PaperImportResult,
 };
+use crate::features::paper::export::{self, ExportSelection, LocalFormat, PreflightReport};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::time::Duration;
 
-/// Formats accepted by translation-server `?format=` (see zotero/translation-server formats.js).
+/// Formats accepted by the export pipeline: `bibtex` and `text` (with
+/// `style`) are generated **locally/offline**; the rest go to the
+/// translation-server `?format=` (see zotero/translation-server formats.js).
 pub const EXPORT_FORMATS: &[&str] = &[
     "bibtex",
     "biblatex",
@@ -24,15 +31,26 @@ pub const EXPORT_FORMATS: &[&str] = &[
     "mods",
     "refer",
     "wikipedia",
+    "text",
 ];
+
+/// Text citation styles generated locally.
+pub const EXPORT_TEXT_STYLES: &[&str] = export::TEXT_STYLES;
 
 #[derive(Debug, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct PaperExportArgs {
     pub vault_path: String,
-    /// Translator export format (default `bibtex`).
+    /// Export format: `bibtex` / `text` are local, the rest go to the
+    /// translator (default `bibtex`).
     #[serde(default)]
     pub format: Option<String>,
+    /// Text citation style when `format` is `text`: `apa` | `gbt7714` | `mla`.
+    #[serde(default)]
+    pub style: Option<String>,
+    /// Export scope — whole catalog when omitted.
+    #[serde(default)]
+    pub selection: Option<ExportSelection>,
     #[serde(default)]
     pub translator_base_url: Option<String>,
 }
@@ -44,32 +62,118 @@ pub struct PaperExportResult {
     pub content: String,
     pub count: usize,
     pub filename: String,
+    /// Preflight findings: skipped entries (no title and no author) and
+    /// per-entry warnings (missing fields, key conflicts, duplicates…).
+    pub report: PreflightReport,
+}
+
+#[derive(Debug, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct PaperExportPreviewArgs {
+    pub vault_path: String,
+    /// Local format only: `bibtex` or `text` (+ `style`).
+    pub format: String,
+    /// Text citation style when `format` is `text`: `apa` | `gbt7714` | `mla`.
+    #[serde(default)]
+    pub style: Option<String>,
+    pub selection: ExportSelection,
+}
+
+#[derive(Debug, Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct PaperExportPreviewResult {
+    pub format: String,
+    pub style: Option<String>,
+    /// Entries that would be written (skipped entries excluded).
+    pub count: usize,
+    pub content: String,
+    pub filename: String,
+    pub report: PreflightReport,
+}
+
+/// Read-only, offline preview for the export panel: resolve the selection,
+/// generate BibTeX or text citations locally and return the content plus the
+/// preflight report. Never touches the translator or the filesystem. Empty
+/// selections are not an error here — the panel disables the actions itself.
+pub fn preview_catalog(args: PaperExportPreviewArgs) -> Result<PaperExportPreviewResult, AppError> {
+    let vault = crate::fs::resolve_vault(&args.vault_path)?;
+    let rows = export::resolve_selection(&vault, &args.selection)?;
+    let local = LocalFormat::parse(&args.format, args.style.as_deref())?.ok_or_else(|| {
+        AppError::message(format!(
+            "preview supports bibtex/text, not '{}'",
+            args.format
+        ))
+    })?;
+    let generated = export::generate_local(&rows, local);
+    Ok(PaperExportPreviewResult {
+        format: local.wire_name().to_string(),
+        style: generated.style.map(|s| s.as_str().to_string()),
+        count: generated.count,
+        content: generated.content,
+        filename: export::default_filename(&args.selection, local),
+        report: generated.report,
+    })
 }
 
 pub async fn export_catalog(args: PaperExportArgs) -> Result<PaperExportResult, AppError> {
     let vault = crate::fs::resolve_vault(&args.vault_path)?;
-    let rows = papers::list_all(&vault)?;
-    export_records(
+    let selection = args.selection.clone().unwrap_or(ExportSelection::All);
+    let rows = export::resolve_selection(&vault, &selection)?;
+    if rows.is_empty() {
+        return Err(AppError::message(export::empty_selection_message(
+            &selection,
+        )));
+    }
+    export_rows(
         &rows,
+        &selection,
         args.format.as_deref().unwrap_or("bibtex"),
+        args.style.as_deref(),
         args.translator_base_url.as_deref(),
     )
     .await
 }
 
-pub async fn export_records(
+/// Export already-resolved rows. `bibtex` / `text` are generated locally;
+/// every other format is translated server-side from the cleaned records.
+/// Empty rows are not an error here (machine callers decide); the desktop
+/// entry ([`export_catalog`]) fails fast with a scoped message.
+pub async fn export_rows(
     rows: &[PaperRecord],
+    selection: &ExportSelection,
     format: &str,
+    style: Option<&str>,
     translator_url: Option<&str>,
 ) -> Result<PaperExportResult, AppError> {
-    let format = normalize_format(format)?;
-    let base = translator_base(translator_url);
-    if rows.is_empty() {
-        return Err(AppError::message("library is empty — nothing to export"));
+    if let Some(local) = LocalFormat::parse(format, style)? {
+        let generated = export::generate_local(rows, local);
+        return Ok(PaperExportResult {
+            format: local.wire_name().to_string(),
+            content: generated.content,
+            count: generated.count,
+            filename: export::default_filename(selection, local),
+            report: generated.report,
+        });
     }
+    let format = normalize_format(format)?;
+    let filename = export::translator_filename(selection, &format);
+    if rows.is_empty() {
+        return Ok(PaperExportResult {
+            format,
+            content: String::new(),
+            count: 0,
+            filename,
+            report: PreflightReport::default(),
+        });
+    }
+    let base = translator_base(translator_url);
 
-    let items: Vec<Value> = rows.iter().map(paper_record_to_zotero_item).collect();
-    // Official contract: JSON array of Zotero API items
+    let (entries, report) = export::prepare_rows(rows);
+    // Official contract: JSON array of Zotero API items (cleaned metadata).
+    let items: Vec<Value> = entries
+        .iter()
+        .map(|e| paper_record_to_zotero_item(&e.record))
+        .collect();
     let body = serde_json::to_vec(&items)
         .map_err(|e| AppError::message(format!("serialize zotero items: {e}")))?;
 
@@ -95,21 +199,12 @@ pub async fn export_records(
         )));
     }
 
-    let ext = match format.as_str() {
-        "bibtex" | "biblatex" => "bib",
-        "ris" | "refer" => "ris",
-        "csljson" => "json",
-        "csv" => "csv",
-        "mods" => "xml",
-        "wikipedia" => "txt",
-        _ => "txt",
-    };
-
     Ok(PaperExportResult {
-        format: format.clone(),
+        format,
         content: text,
         count: items.len(),
-        filename: format!("agentero-library.{ext}"),
+        filename,
+        report,
     })
 }
 

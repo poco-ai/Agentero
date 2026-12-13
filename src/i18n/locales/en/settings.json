@@ -84,6 +84,9 @@
 		"saved": "Saved"
 	},
 	"remoteAccess": {
+		"readAccess": "Read this vault by default",
+		"writeAccess": "Edit notes, organize and import papers",
+		"runAgent": "Use Agent (can run actions and change files)",
 		"title": "Mobile access",
 		"localVaultRequired": "Open a local Vault to enable mobile access.",
 		"hostName": {
@@ -227,6 +230,9 @@
 			"cookiePlaceholder": "Paste WebVPN cookie",
 			"login": "Open login",
 			"loginFailed": "Could not open the institution login",
+			"clearLogin": "Clear institution login state",
+			"clearLoginFailed": "Could not clear institution login state",
+			"notLoggedIn": "No saved institution session. Open login to sign in first.",
 			"cookieExpired": "Institution login expired. Open the gateway and sign in again; cookies are saved automatically.",
 			"typeLabel": "Access type",
 			"typeAuto": "Auto-detect",
@@ -236,6 +242,9 @@
 			"test": "Test",
 			"testing": "Testing…",
 			"probeIdle": "Not tested",
+			"probeNotLoggedIn": "Not signed in",
+			"probeSession": "Session saved",
+			"probeExpired": "Login expired",
 			"probeOk": "Available",
 			"probeFail": "Unavailable",
 			"probeProbing": "Testing…",
@@ -758,7 +767,13 @@
 				"placeholder": ""
 			},
 			"baseUrl": {
-				"label": "Base URL (optional)"
+				"label": "Base URL (optional)",
+				"presetsAria": "Base URL presets",
+				"presets": {
+					"openai": "OpenAI",
+					"minicpm52b": "ModelBest · MiniCPM5-2B",
+					"tencentHyMt3Lite": "Tencent TokenHub · Hy-MT3-1.8B"
+				}
 			},
 			"model": {
 				"label": "Model",
@@ -1201,51 +1216,7 @@
 			"toastDescription": "Download the verified update and restart Agentero"
 		},
 		"cli": {
-			"label": "Command-line tools",
-			"description": "Headless Vault / Catalog for scripts and external agents",
-			"notBundled": "CLI is not bundled in this build",
-			"versionMismatch": "CLI {{cli}} doesn't match app {{app}}; reinstall to align",
-			"pathMissing": "CLI is installed; this terminal has not refreshed PATH",
-			"verifyHint": "Verify in a new terminal:",
-			"windowsVerifyHint": "Copy the CMD command below to verify:",
-			"verifyCopy": "Copy verification command",
-			"verifyCopied": "Verification command copied",
-			"verifyCopyFailed": "Could not copy the command",
-			"install": "Install",
-			"update": "Update",
-			"uninstall": "Remove",
-			"openRelease": "Open release",
-			"brewHint": "Or install with Homebrew (Apple Silicon Mac):",
-			"brewCopy": "Copy command",
-			"brewCopied": "Homebrew command copied",
-			"brewCopyFailed": "Could not copy the command",
-			"installSuccess": "CLI command installed",
-			"downloadInstallSuccess": "CLI downloaded and installed",
-			"uninstallSuccess": "CLI command removed",
-			"installFailed": "Could not install CLI command",
-			"uninstallFailed": "Could not remove CLI command",
-			"statusFailed": "Could not read CLI status",
-			"openReleaseFailed": "Could not open the release page",
-			"syncFailed": "Could not automatically install or update the CLI. Try again from Settings → About"
-		},
-		"feedback": {
-			"label": "Feedback",
-			"description": "Send a problem or an idea to the team",
-			"open": "Write",
-			"title": "Feedback",
-			"hint": "Includes the app version and system. Your Vault, file names, and papers stay on this device.",
-			"kindBug": "Problem",
-			"kindIdea": "Idea",
-			"message": "Description",
-			"messagePlaceholder": "What happened, or what you'd like",
-			"contact": "Email",
-			"contactPlaceholder": "Optional, if we should reply",
-			"send": "Send",
-			"sending": "Sending…",
-			"sent": "Sent",
-			"unavailable": "This build can't send feedback",
-			"invalid": "Write a short description first",
-			"failed": "Couldn't send feedback. Try again"
+			"syncFailed": "Could not install or update the CLI automatically. Restart Agentero to retry."
 		}
 	},
 	"sync": {
@@ -1320,9 +1291,12 @@
 		"conflicts_other": "{{count}} conflict copies saved next to the originals",
 		"phase": {
 			"scan": "Scanning Vault…",
+			"scanning": "Scanning",
 			"pull": "Fetching remote state…",
 			"download": "Downloading {{current}}/{{total}}…",
+			"downloading": "Downloading",
 			"upload": "Uploading {{current}}/{{total}}…",
+			"uploading": "Uploading",
 			"finalize": "Finalizing…"
 		},
 		"connect": "Connect",
@@ -1413,15 +1387,13 @@
 		"failed": "Word integration failed: {{detail}}"
 	},
 	"servers": {
-		"title": "Compute Machines",
-		"refresh": "Probe all",
+		"title": "Servers",
+		"refresh": "Refresh status",
 		"connected": "Online",
-		"hint": "Configure local and pure-SSH compute machines (aliases, datasets, workdirs, and environments). No daemon installation is required on remote servers.",
+		"hint": "Configure local and SSH servers (aliases, dataset paths, workdirs, and environment commands). No extra software is required on remote servers.",
 		"nodes": {
-			"title": "Machine Registry",
-			"empty": "No machines configured",
-			"connect": "Connect",
-			"disconnect": "Disconnect",
+			"title": "Servers",
+			"empty": "No servers configured",
 			"remove": "Remove"
 		},
 		"machines": {
@@ -1431,49 +1403,37 @@
 			"defaultWorkdir": "Default workdir",
 			"envCmd": "Environment command",
 			"tags": "Tags (comma-separated)",
-			"datasets": "Datasets on this machine",
+			"datasets": "Datasets on this server",
 			"note": "Usage rule for Agent",
 			"notePlaceholder": "e.g. Primary 4x A100 node with ImageNet; no internet access.",
 			"color": "Badge color",
-			"edit": "Edit machine",
+			"local": "Local",
+			"edit": "Edit server",
 			"save": "Save",
 			"cancel": "Cancel",
-			"saved": "Machine saved",
-			"import": "Import",
+			"saved": "Server saved",
+			"import": "Add",
 			"added": "Added"
 		},
 		"status": {
-			"online": "Online",
-			"no-daemon": "Unreachable",
 			"offline": "Offline"
 		},
 		"hosts": {
 			"title": "SSH hosts (~/.ssh/config)",
-			"empty": "No usable hosts in ~/.ssh/config.",
-			"open": "Open server"
+			"empty": "No usable hosts in ~/.ssh/config."
 		},
 		"add": {
-			"title": "Add machine"
+			"title": "Add server"
 		},
 		"probe": {
-			"run": "Probe",
-			"ssh": "SSH",
-			"missing": "Not installed",
-			"install": "Install",
-			"installed": "Installed {{version}}"
-		},
-		"workdir": {
-			"up": "Parent folder",
-			"empty": "No subfolders",
-			"current": "Current folder",
-			"git": "Git repo",
-			"vault": "Agentero vault"
+			"run": "Refresh status"
 		},
 		"ssh": {
 			"user": "User",
 			"port": "Port (default 22)",
 			"identity": "Private key (optional)",
-			"jump": "Jump host (optional)"
+			"jump": "Jump host (optional)",
+			"hostPlaceholder": "user@host or ~/.ssh/config alias"
 		},
 		"snapshot": {
 			"title": "Resource usage",

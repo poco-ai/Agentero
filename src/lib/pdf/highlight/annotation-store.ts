@@ -6,6 +6,7 @@ import { commands } from "@/lib/core/bindings";
 import { callApi } from "@/lib/core/ipc";
 import { isTauri } from "@/lib/core/tauri";
 import {
+	compactNativeAnnotationCopies,
 	dedupeAnnotationItems,
 	reviveAnnotationDates,
 } from "@/lib/pdf/highlight/annotation-items";
@@ -68,10 +69,17 @@ async function removeFileIfExists(path: string): Promise<void> {
 	}
 }
 
+/** Parse, revive dates and drop copies native PDF annotations already carry. */
+function normalizeAnnotationItems(
+	items: readonly AnnotationTransferItem[],
+): AnnotationTransferItem[] {
+	return compactNativeAnnotationCopies(dedupeAnnotationItems(items));
+}
+
 function parseAnnotationItems(raw: string): AnnotationTransferItem[] {
 	const parsed = JSON.parse(raw) as unknown;
 	if (!Array.isArray(parsed)) return [];
-	return dedupeAnnotationItems(
+	return normalizeAnnotationItems(
 		(parsed as AnnotationTransferItem[]).map(reviveAnnotationDates),
 	);
 }
@@ -105,7 +113,7 @@ export async function readAnnotationSnapshot(paperAbsPath: string): Promise<{
 		}
 		return {
 			raw,
-			items: dedupeAnnotationItems(
+			items: normalizeAnnotationItems(
 				(items as AnnotationTransferItem[]).map(reviveAnnotationDates),
 			),
 			legacy: path === legacyAnnotationsPath(paperAbsPath),
@@ -138,7 +146,11 @@ export async function mergeAnnotationItems<Result>(
 			await saveAnnotationItems(paperAbsPath, items);
 			return result;
 		}
-		const data = `${JSON.stringify(dedupeAnnotationItems(items), null, 2)}\n`;
+		const data = `${JSON.stringify(
+			normalizeAnnotationItems(items),
+			null,
+			2,
+		)}\n`;
 		if (data === raw && !legacy) return result;
 		markSelfWrite(annotationsPath(paperAbsPath));
 		if (
@@ -157,7 +169,7 @@ export async function loadAnnotationItems(
 ): Promise<AnnotationTransferItem[]> {
 	if (!paperAbsPath) return [];
 	if (!isTauri()) {
-		return dedupeAnnotationItems(memoryStore.get(paperAbsPath) ?? []);
+		return normalizeAnnotationItems(memoryStore.get(paperAbsPath) ?? []);
 	}
 
 	// Prefer marks/; fall back to paper-root and migrate once.
@@ -176,7 +188,7 @@ export async function loadAnnotationItems(
 		return await mergeAnnotationItems(
 			paperAbsPath,
 			(current) => {
-				const next = dedupeAnnotationItems([...current, ...items]);
+				const next = normalizeAnnotationItems([...current, ...items]);
 				return { items: next, result: next };
 			},
 			vaultPath,
@@ -196,7 +208,7 @@ export async function readAnnotationItems(
 ): Promise<AnnotationTransferItem[]> {
 	if (!paperAbsPath) return [];
 	if (!isTauri()) {
-		return dedupeAnnotationItems(memoryStore.get(paperAbsPath) ?? []);
+		return normalizeAnnotationItems(memoryStore.get(paperAbsPath) ?? []);
 	}
 	for (const path of [
 		annotationsPath(paperAbsPath),
@@ -216,7 +228,7 @@ export async function saveAnnotationItems(
 	items: AnnotationTransferItem[],
 ): Promise<void> {
 	if (!paperAbsPath) return;
-	const next = dedupeAnnotationItems(items);
+	const next = normalizeAnnotationItems(items);
 	if (!isTauri()) {
 		memoryStore.set(paperAbsPath, next);
 		return;

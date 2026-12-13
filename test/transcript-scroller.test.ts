@@ -2,13 +2,19 @@
 
 import { act, createElement, useEffect } from "react";
 import { createRoot } from "react-dom/client";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import {
 	Conversation,
 	ConversationContent,
 	useConversationViewport,
 } from "@/components/agent/conversation";
-import { useTranscriptVirtualizer } from "@/components/agent/hooks/use-transcript-virtualizer";
+import {
+	estimateTranscriptWeight,
+	useTranscriptVirtualizer,
+	VIRTUALIZE_HEAVY_WEIGHT_BUDGET,
+	VIRTUALIZE_MIN_HEAVY_LINES,
+	VIRTUALIZE_MIN_LINES,
+} from "@/components/agent/hooks/use-transcript-virtualizer";
 import {
 	MessageScrollerContent,
 	MessageScrollerItem,
@@ -23,8 +29,8 @@ vi.mock("react-i18next", () => ({
 const container = document.createElement("div");
 document.body.append(container);
 const root = createRoot(container);
-vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
 
+beforeEach(() => vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true));
 afterEach(() => vi.unstubAllGlobals());
 
 it("shares the upstream viewport across the 80-row virtualizing boundary", async () => {
@@ -84,15 +90,16 @@ it("shares the upstream viewport across the 80-row virtualizing boundary", async
 		);
 		return observations.at(-1);
 	}
-	const short = await render(79);
+	const short = await render(VIRTUALIZE_MIN_LINES - 1);
 	expect(short?.virtualized).toBe(false);
 	expect(short?.viewport).toBe(
 		container.querySelector('[data-slot="message-scroller-viewport"]'),
 	);
-	const long = await render(81);
+	const longCount = VIRTUALIZE_MIN_LINES + 1;
+	const long = await render(longCount);
 	expect(long?.virtualized).toBe(true);
 	expect(long?.viewport).toBe(short?.viewport);
-	expect(long?.total).toBe(81 * 80);
+	expect(long?.total).toBe(longCount * 80);
 	expect(
 		container.querySelectorAll('[data-slot="message-scroller-content"]'),
 	).toHaveLength(1);
@@ -104,4 +111,48 @@ it("shares the upstream viewport across the 80-row virtualizing boundary", async
 	expect(shortened?.viewport).toBe(short?.viewport);
 	await act(() => root.unmount());
 	container.remove();
+});
+
+it("virtualizes shorter transcripts once math/markdown content exceeds the weight budget", async () => {
+	const heavyLines: ChatLine[] = Array.from(
+		{ length: VIRTUALIZE_MIN_HEAVY_LINES },
+		(_, index) => ({
+			id: `heavy-${index}`,
+			kind: "agent",
+			parts: [
+				{
+					type: "text",
+					id: `p-${index}`,
+					text: `${"x".repeat(Math.ceil(VIRTUALIZE_HEAVY_WEIGHT_BUDGET / VIRTUALIZE_MIN_HEAVY_LINES))} $a_i$`,
+				},
+			],
+		}),
+	);
+	expect(estimateTranscriptWeight(heavyLines)).toBeGreaterThanOrEqual(
+		VIRTUALIZE_HEAVY_WEIGHT_BUDGET,
+	);
+	let observed = false;
+	function Probe() {
+		const { virtualized } = useTranscriptVirtualizer({
+			lines: heavyLines,
+			activeTabId: "heavy-session",
+		});
+		observed = virtualized;
+		return createElement(MessageScrollerContent, null);
+	}
+	const host = document.createElement("div");
+	document.body.append(host);
+	const probeRoot = createRoot(host);
+	await act(() =>
+		probeRoot.render(
+			createElement(
+				Conversation,
+				null,
+				createElement(ConversationContent, null, createElement(Probe)),
+			),
+		),
+	);
+	expect(observed).toBe(true);
+	await act(() => probeRoot.unmount());
+	host.remove();
 });

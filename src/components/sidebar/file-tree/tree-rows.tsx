@@ -57,6 +57,7 @@ import {
 	type PlazaSource,
 	plazaSourceLabel,
 } from "@/lib/plaza";
+import type { ReviewChangeStatus } from "@/lib/review/api";
 import type { FileNode } from "@/lib/vault";
 import {
 	isVaultAgentRoot,
@@ -132,6 +133,7 @@ export function PaperTreeRow({
 			path={node.path}
 			name={label}
 			data-hint
+			toggleOnReselect={expandable}
 			className={cn(isCut && "opacity-50")}
 			style={treeRowIndentStyle(depth)}
 		>
@@ -140,10 +142,7 @@ export function PaperTreeRow({
 					type="button"
 					aria-expanded={expanded}
 					aria-label={expandLabel}
-					className={cn(
-						"group/attachment relative flex size-4 shrink-0 items-center justify-center",
-						"text-muted-foreground focus-visible:outline-none",
-					)}
+					className="relative flex size-4 shrink-0 items-center justify-center text-muted-foreground focus-visible:outline-none"
 					onClick={(e) => {
 						e.stopPropagation();
 						e.preventDefault();
@@ -154,7 +153,6 @@ export function PaperTreeRow({
 				>
 					<FileTreeDisclosureIcon
 						isExpanded={expanded}
-						revealOn="attachment"
 						icon={<ScrollText className="size-4" aria-hidden />}
 					/>
 				</button>
@@ -234,6 +232,7 @@ type NodeTreeRowProps = {
 	texCompile?: TexCompileHookActions;
 	vaultPath?: string | null;
 	skillLabels?: ReadonlyMap<string, SkillTreeLabel>;
+	changeStatus?: ReviewChangeStatus;
 };
 
 export function NodeTreeRow({
@@ -244,6 +243,7 @@ export function NodeTreeRow({
 	expanded,
 	vaultPath,
 	skillLabels,
+	changeStatus,
 }: NodeTreeRowProps) {
 	const { t } = useTranslation("sidebar");
 	const { readOnly } = useFileTree();
@@ -359,6 +359,25 @@ export function NodeTreeRow({
 			<FileTreeName className="min-w-0 flex-1 truncate" title={node.name}>
 				{display}
 			</FileTreeName>
+			{changeStatus ? (
+				<span
+					aria-hidden
+					className={cn(
+						"ml-1 shrink-0 font-sans font-semibold text-[10px]",
+						changeStatus === "added"
+							? "text-emerald-600 dark:text-emerald-400"
+							: changeStatus === "deleted"
+								? "text-red-600 dark:text-red-400"
+								: "text-amber-600 dark:text-amber-400",
+					)}
+				>
+					{changeStatus === "added"
+						? "A"
+						: changeStatus === "deleted"
+							? "D"
+							: "M"}
+				</span>
+			) : null}
 		</FileTreeFile>
 	);
 }
@@ -464,13 +483,20 @@ export function EmptyCreateRow({
 	onStart: () => void;
 }) {
 	const { t } = useTranslation("sidebar");
-	const Icon = kind === "table" ? Table2 : FileText;
+	const Icon =
+		kind === "table" ? Table2 : kind === "experiment" ? FlaskConical : FileText;
 	return (
 		<EmptyRowButton
 			depth={depth}
 			onClick={onStart}
 			icon={<Icon className="size-4 shrink-0 opacity-80" aria-hidden />}
-			label={kind === "table" ? t("newTableLabel") : t("newNoteLabel")}
+			label={
+				kind === "table"
+					? t("newTableLabel")
+					: kind === "experiment"
+						? t("newExperimentLabel")
+						: t("newNoteLabel")
+			}
 		/>
 	);
 }

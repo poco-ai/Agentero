@@ -199,7 +199,7 @@ fn seed_onboarding_notes(
 
 /// Idempotent vault scaffold under `path` without overwriting existing user files.
 ///
-/// Creates: `papers/`, `notes/`, `data/`, `.agentero/`, `.agents/` (+ `skills/`),
+/// Creates: `papers/`, `notes/`, `experiments/`, `.agentero/`, `.agents/` (+ `skills/`),
 /// `AGENTS.md` (if missing), seeds `.agents/README.md` and bundled skills from
 /// the app template, safely upgrades managed first-party skills (frontmatter
 /// `version`), seeds localized onboarding tutorial notes under `notes/`, and
@@ -231,7 +231,7 @@ pub fn ensure_vault(path: &Path, locale: &str) -> Result<CreateVaultResult, AppE
     for dir in [
         "papers",
         "notes",
-        "data",
+        "experiments",
         ".agentero",
         ".agents",
         ".agents/skills",
@@ -350,7 +350,8 @@ mod tests {
         assert!(!r.path.starts_with(r"\\?\"));
         assert!(dir.join("papers").is_dir());
         assert!(dir.join("notes").is_dir());
-        assert!(dir.join("data").is_dir());
+        assert!(dir.join("experiments").is_dir());
+        assert!(!dir.join("data").exists());
         assert!(!dir.join("thesis").exists());
         assert!(!dir.join("plans").exists());
         assert!(dir.join(".agentero").is_dir());
@@ -720,7 +721,8 @@ mod tests {
         assert!(dir.join(".agentero/catalog.sqlite").is_file());
         assert!(dir.join("AGENTS.md").is_file());
         assert!(dir.join("papers").is_dir());
-        assert!(dir.join("data").is_dir());
+        assert!(dir.join("experiments").is_dir());
+        assert!(!dir.join("data").exists());
         assert!(!dir.join("thesis").exists());
         assert!(!dir.join("PAPERS.md").exists());
         eprintln!(

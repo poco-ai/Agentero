@@ -1456,8 +1456,8 @@ export function AgentHistorySidebar({ active }: { active: boolean }) {
 					<>
 						{/* Top Controls: new session, search toggle and view options,
 						    with the pinned surfaces underneath */}
-						<div className="shrink-0 px-2 pt-2.5 pb-2">
-							<div className="flex items-center gap-1.5">
+						<div className="shrink-0 px-1.5 pt-2.5 pb-2 [&:has(nav)]:pb-1.5">
+							<div className="flex items-center gap-1.5 px-0.5">
 								{searchOpen ? (
 									<div className="relative min-w-0 flex-1">
 										<Search className="pointer-events-none absolute left-2.5 top-2.5 size-3.5 text-muted-foreground/75" />

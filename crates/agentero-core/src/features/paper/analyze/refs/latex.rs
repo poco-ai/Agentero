@@ -8,8 +8,7 @@ pub fn strip_tex(input: &str) -> String {
     let mut out = String::with_capacity(input.len());
     let bytes = input.as_bytes();
     let mut i = 0;
-    while i < bytes.len() {
-        let c = bytes[i] as char;
+    while let Some(c) = input[i..].chars().next() {
         match c {
             '%' => {
                 // Comment to end of line (escaped \% is handled in the '\\' arm).
@@ -19,10 +18,9 @@ pub fn strip_tex(input: &str) -> String {
             }
             '\\' => {
                 i += 1;
-                if i >= bytes.len() {
+                let Some(n) = input[i..].chars().next() else {
                     break;
-                }
-                let n = bytes[i] as char;
+                };
                 if n.is_ascii_alphabetic() {
                     let start = i;
                     while i < bytes.len() && (bytes[i] as char).is_ascii_alphabetic() {
@@ -41,13 +39,13 @@ pub fn strip_tex(input: &str) -> String {
                         }
                     }
                 } else {
-                    // Escaped char (\%, \&, \_, \$, \#) or accent (\'e → e).
-                    if matches!(n, '%' | '&' | '_' | '$' | '#' | '{' | '}') {
+                    // Keep escaped literals, including Unicode; drop TeX accents (\'e → e).
+                    if !n.is_ascii() || matches!(n, '%' | '&' | '_' | '$' | '#' | '{' | '}') {
                         out.push(n);
                     } else if n == '~' || n == ' ' {
                         out.push(' ');
                     }
-                    i += 1;
+                    i += n.len_utf8();
                 }
             }
             '{' | '}' => i += 1,

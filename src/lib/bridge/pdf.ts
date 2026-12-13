@@ -1,6 +1,7 @@
 import { bridgeRpc } from "@/lib/bridge/client";
 import {
 	type BridgeFileVersion,
+	cachePrefix,
 	deleteCachedBridgeFile,
 	getCachedBridgeFile,
 	putCachedBridgeFile,
@@ -32,20 +33,23 @@ function decodeBase64Url(value: string): Uint8Array {
 export async function prepareBridgePaperPdf(
 	paperPath: string,
 	signal?: AbortSignal,
+	scope?: string,
 ) {
 	signal?.throwIfAborted();
 	const file = await bridgeRpc<BridgeFileVersion>("bridge_paper_pdf_info", {
 		paperPath,
 	});
 	signal?.throwIfAborted();
-	const cached = await getCachedBridgeFile(file);
+	const key = scope ? { ...file, path: cachePrefix(scope) + file.path } : file;
+	const cached = await getCachedBridgeFile(key);
 	signal?.throwIfAborted();
 	return {
+		file,
 		cached,
 		download: (onProgress?: BridgePdfLoadOptions["onProgress"]) =>
 			downloadBridgePaperPdf(file, { signal, onProgress }),
-		cache: (blob: Blob) => putCachedBridgeFile(file, blob),
-		discard: () => deleteCachedBridgeFile(file),
+		cache: (blob: Blob) => putCachedBridgeFile(key, blob),
+		discard: () => deleteCachedBridgeFile(key),
 	};
 }
 

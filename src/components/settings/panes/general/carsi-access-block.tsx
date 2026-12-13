@@ -1,5 +1,5 @@
 import { Loader2, LogIn, RefreshCw } from "lucide-react";
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ProbeDot } from "@/components/settings/provider-card";
 import { SettingsRow } from "@/components/settings/settings-layout";
@@ -100,6 +100,14 @@ export function CarsiAccessBlock({ settings }: { settings: AppSettings }) {
 	const { t } = useTranslation("settings");
 	const [busyId, setBusyId] = useState<string | null>(null);
 	const [probes, setProbes] = useState<Record<string, PublisherProbe>>({});
+	const probeGeneration = useRef(0);
+
+	useEffect(() => {
+		if (!settings.institutionProxyCookie.trim()) {
+			probeGeneration.current += 1;
+			setProbes({});
+		}
+	}, [settings.institutionProxyCookie]);
 
 	const savedHosts = useMemo(
 		() => savedCarsiDomains(settings.institutionProxyCookie),
@@ -108,12 +116,14 @@ export function CarsiAccessBlock({ settings }: { settings: AppSettings }) {
 
 	const probePublisher = useCallback(
 		async (preset: CarsiPublisherPreset, notifyAuth = true) => {
+			const generation = probeGeneration.current;
 			setProbes((prev) => ({
 				...prev,
 				[preset.id]: { status: "probing" },
 			}));
 			try {
 				const result = await commands.institutionProxyProbe(preset.prefix);
+				if (generation !== probeGeneration.current) return false;
 				setProbes((prev) => ({
 					...prev,
 					[preset.id]:
@@ -125,19 +135,26 @@ export function CarsiAccessBlock({ settings }: { settings: AppSettings }) {
 										result.data,
 									),
 								}
-							: {
-									status: "fail",
-									message: result.error?.message ?? "failed",
-								},
+							: result.error?.code === "institution_proxy_not_logged_in"
+								? {
+										status: "idle",
+										message: t("general.institutionProxy.notLoggedIn"),
+									}
+								: {
+										status: "fail",
+										message: result.error?.message ?? "failed",
+									},
 				}));
-				if (
-					notifyAuth &&
-					result.error?.code === "institution_proxy_auth_required"
-				) {
-					notifyError(t("general.institutionProxy.cookieExpired"));
+				if (notifyAuth) {
+					if (result.error?.code === "institution_proxy_not_logged_in") {
+						notifyError(t("general.institutionProxy.notLoggedIn"));
+					} else if (result.error?.code === "institution_proxy_auth_required") {
+						notifyError(t("general.institutionProxy.cookieExpired"));
+					}
 				}
 				return result.ok && Boolean(result.data);
 			} catch (error) {
+				if (generation !== probeGeneration.current) return false;
 				setProbes((prev) => ({
 					...prev,
 					[preset.id]: {

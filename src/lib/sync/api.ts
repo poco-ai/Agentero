@@ -7,6 +7,7 @@ import {
 	commands,
 	type SyncBackendConfig as SyncBackendConfigWire,
 	type SyncMirrorEvent_Deserialize,
+	type SyncProgressEvent as SyncProgressEventWire,
 	type SyncStateEvent_Deserialize,
 	type SyncStatus_Serialize,
 } from "@/lib/core/bindings";
@@ -110,12 +111,7 @@ export function isSyncMirrorPhase(value: string): value is SyncMirrorPhase {
 /** `sync:progress` phases; the wire payload types `phase` as a plain string. */
 export type SyncPhase = "scan" | "pull" | "download" | "upload" | "finalize";
 
-export type SyncProgressEvent = {
-	vaultPath: string;
-	phase: SyncPhase;
-	current: number;
-	total: number;
-};
+export type SyncProgressEvent = SyncProgressEventWire;
 
 const SYNC_PHASES: readonly string[] = [
 	"scan",
@@ -310,12 +306,16 @@ export type SyncCloudVault = {
 
 /** Cloud vaults of the signed-in subject; empty when not signed in. */
 export function syncListCloudVaults(
-	vaultPath: string,
+	vaultPath: string | null,
 	subject: "user" | "organization",
 	orgId?: string,
 ): Promise<SyncCloudVault[]> {
 	return callApiResult(() =>
-		commands.syncListCloudVaults({ vaultPath, subject, orgId: orgId ?? null }),
+		commands.syncListCloudVaults({
+			vaultPath: vaultPath ?? null,
+			subject,
+			orgId: orgId ?? null,
+		}),
 	);
 }
 

@@ -8,15 +8,21 @@
 //! fetch the PDF with `credentials: "include"`, and routes the resulting
 //! download back to the caller.
 
+use agentero_core::features::paper::import::institution_proxy::{
+    carsi_seed_entries, InstitutionProxyKind,
+};
 use tauri::webview::{DownloadEvent, PageLoadEvent};
 use tauri::{AppHandle, Manager, Url, WebviewUrl, WebviewWindowBuilder};
 
 /// How long a publisher PDF may take inside the WebView. A first visit can
 /// answer with a Cloudflare / AWS WAF JavaScript challenge, and WKWebView
 /// needs 10–20s to clear it before the real document loads (measured against
-/// `dl.acm.org` on macOS), so the budget covers the wall plus the fetch.
+/// `dl.acm.org` on macOS); on slow campus links the wall plus the fetch can
+/// outgrow a tighter budget (#1374: probes timed out while the challenge was
+/// still clearing), so this covers the wall, the challenge retry and the
+/// document fetch.
 const PUBLISHER_FETCH_TIMEOUT: u64 = 50;
-const PUBLISHER_PROBE_TIMEOUT: u64 = 40;
+const PUBLISHER_PROBE_TIMEOUT: u64 = 90;
 
 /// Challenge-page sniffing shared by both injected scripts. A bot wall is a
 /// document that will be replaced once its JavaScript challenge passes, not
@@ -134,6 +140,10 @@ async fn fetch_publisher_pdf(
   }
   const href = String(location.href || "");
   const lower = href.toLowerCase();
+  // Seeding flow: the window starts on about:blank while saved cookies are
+  // restored into the profile. Nothing to probe there — the target page load
+  // runs this script again after the navigation.
+  if (location.protocol === "about:") return;
   // A bot wall replaces itself once its challenge passes; let the next
   // PageLoadEvent run this script on the real page instead of failing here.
   if (carsiChallengePage()) return;
@@ -232,6 +242,9 @@ async fn fetch_publisher_pdf(
   }
   const href = String(location.href || "");
   const lower = href.toLowerCase();
+  // Seeding flow: the window starts on about:blank while saved cookies are
+  // restored into the profile. Nothing to probe there.
+  if (location.protocol === "about:") return;
   // A bot wall replaces itself once its challenge passes; let the next
   // PageLoadEvent run this script on the real page instead of failing here.
   if (carsiChallengePage()) return;
@@ -316,13 +329,34 @@ async fn fetch_publisher_pdf(
 })();
 "#;
     let eval_script = carsi_script(if probe { probe_script } else { download_script });
+    // Saved CARSI cookies to restore into the WebView profile before the
+    // first request (#1374): SAML session cookies live in the profile, which
+    // can drop them after a restart even though the saved host→cookie map
+    // is still live. Without re-seeding, every probe and download would
+    // report "authentication required" until the user signs in again.
+    let seeds = saved_carsi_seeds(&app, normalized_url.as_str());
+    let initial_url = if seeds.is_empty() {
+        nav_url.clone()
+    } else {
+        log::info!(
+            "carsi: restoring {} saved cookie(s) into the WebView profile for {}",
+            seeds.len(),
+            nav_url
+        );
+        Url::parse("about:blank").expect("static about:blank URL")
+    };
     log::info!(
         "carsi: {} {} in a shared WebView",
         if probe { "probing" } else { "fetching" },
         nav_url
     );
 
-    let builder = WebviewWindowBuilder::new(&app, &label, WebviewUrl::External(nav_url))
+    // Blank-page readiness channel: a navigate() issued while WKWebView is
+    // still installing its first document can be dropped (macOS), so the
+    // seeding flow waits for the blank load before navigating.
+    let (blank_tx, mut blank_rx) = tokio::sync::mpsc::unbounded_channel::<()>();
+    let blank_ready = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let builder = WebviewWindowBuilder::new(&app, &label, WebviewUrl::External(initial_url))
         .title("CARSI PDF Fetch")
         .inner_size(900.0, 700.0)
         .visible(false);
@@ -383,6 +417,11 @@ async fn fetch_publisher_pdf(
         })
         .on_page_load(move |webview, payload| {
             if matches!(payload.event(), PageLoadEvent::Finished) {
+                // First load (about:blank in the seeding flow) unblocks the
+                // cookie restore; later loads belong to the publisher page.
+                if !blank_ready.swap(true, std::sync::atomic::Ordering::Relaxed) {
+                    let _ = blank_tx.send(());
+                }
                 if payload.url().as_str().contains("__cf_chl") {
                     log::info!(
                         "carsi: bot wall at {}; waiting for the challenge to clear",
@@ -399,6 +438,43 @@ async fn fetch_publisher_pdf(
     if let Err(e) = build_res {
         let _ = std::fs::remove_file(&staging_path);
         return Err(e.to_string());
+    }
+
+    // Seeding flow: blank page settled → restore the saved cookies →
+    // navigate to the publisher target. The first request then carries the
+    // restored session instead of a cookieless hit.
+    if !seeds.is_empty() {
+        let _ = tokio::time::timeout(Duration::from_secs(3), blank_rx.recv()).await;
+        let seed_window = match app.get_webview_window(&label) {
+            Some(window) => window,
+            None => {
+                let _ = std::fs::remove_file(&staging_path);
+                return Err("CARSI seeding window closed unexpectedly".into());
+            }
+        };
+        let seed_result = tauri::async_runtime::spawn_blocking(move || {
+            for (domain, name, value) in seeds {
+                let cookie = tauri::webview::cookie::CookieBuilder::new(name.clone(), value)
+                    .domain(domain)
+                    .path("/")
+                    .build();
+                if let Err(e) = seed_window.set_cookie(cookie) {
+                    log::warn!("carsi: cookie seed failed for {name}: {e}");
+                }
+            }
+        })
+        .await;
+        if seed_result.is_err() {
+            log::warn!("carsi: cookie seeding task failed; continuing without restore");
+        }
+        let nav_window = app
+            .get_webview_window(&label)
+            .ok_or_else(|| "CARSI seeding window closed unexpectedly".to_string())?;
+        // WKWebView can drop a navigate() issued while a document is still
+        // installing; the blank-page wait above covers exactly that window.
+        nav_window
+            .navigate(nav_url.clone())
+            .map_err(|e| e.to_string())?;
     }
 
     let result = match tokio::time::timeout(Duration::from_secs(timeout_secs), rx).await {
@@ -425,4 +501,15 @@ async fn fetch_publisher_pdf(
     }
     let _ = std::fs::remove_file(&staging_path);
     result
+}
+
+/// Saved CARSI cookie entries that apply to `target_url`, ready to re-seed
+/// into a WebView cookie store (#1374). Reads the raw bucket cookie (the
+/// store redacts only its echo surfaces, not the internal map; masked values
+/// are filtered by `institution_proxy_cookie_for`) so a stale UI echo never
+/// seeds `*` placeholders into the profile.
+fn saved_carsi_seeds(app: &AppHandle, target_url: &str) -> Vec<(String, String, String)> {
+    let store = app.state::<super::AppSettingsStore>();
+    let cookie = store.institution_proxy_cookie_for(InstitutionProxyKind::Carsi, "");
+    carsi_seed_entries(&cookie, target_url)
 }

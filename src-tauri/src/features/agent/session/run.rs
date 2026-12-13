@@ -3,24 +3,26 @@
 use crate::core::error::AppError;
 use crate::features::agent::acp::client::{
     acp_err, acp_terminals, agent_spawn_cwd, cancelled_payload, client_initialize_request,
-    timed_acp_initialize, timed_acp_load_session, timed_acp_request, to_acp_agent,
-    wait_for_cancellation,
+    close_acp_session_best_effort, timed_acp_initialize, timed_acp_load_session,
+    timed_acp_new_session, timed_acp_resume_session, to_acp_agent, wait_for_cancellation,
 };
 use crate::features::agent::acp::interaction::PermissionPolicy;
+use crate::features::agent::acp::probe::sync_steering_capability;
 use crate::features::agent::acp::terminal::AcpTerminalManager;
 use crate::features::agent::acp::updates::{
     agent_cost_from_acp, emit_rich_session_update, emit_session_config_options,
-    is_pi_startup_banner, models_from_config_options, should_drop_codex_instruction_warning,
-    stream_from_update, ToolOutputAccumulator,
+    extract_acp_tool_file_signals, is_pi_startup_banner, models_from_config_options,
+    should_drop_codex_instruction_warning, stream_from_update, ToolUpdateState,
 };
+use crate::features::agent::budget::ACP_TIMEOUT;
 use crate::features::agent::context_turn::{
     insert_context_block, insert_resume_transcript, prepare_context,
 };
 use crate::features::agent::hosted_turn::{HostedTurn, TurnLease};
 use crate::features::agent::models::{
     is_builtin_template, AgentCost, AgentDescriptor, AgentFailedEvent, AgentResultPayload,
-    AgentStatusEvent, AgentStreamEvent, AgentStreamKind, AgentTemplate, AgentTurnTelemetry,
-    PromptImage,
+    AgentStatusEvent, AgentSteerOutcome, AgentStreamEvent, AgentStreamKind, AgentTemplate,
+    AgentTurnFileChange, AgentTurnTelemetry, PromptImage,
 };
 use crate::features::agent::prompt::envelope::build_prompt;
 use crate::features::agent::prompt::skills::{
@@ -30,6 +32,7 @@ use crate::features::agent::registry::templates::{agent_policy, AgentPolicy};
 use crate::features::agent::runtime::events::AgentEventEmitter;
 use crate::features::agent::runtime::gates::{AskUserGate, ElicitationGate, PermissionGate};
 use crate::features::agent::runtime::stream::{StreamCoalescer, STREAM_COALESCE_WINDOW};
+use crate::features::agent::runtime::{AgentRunController, SteerRequest};
 use crate::features::agent::session::config::RunPreferences;
 use crate::features::agent::session::handlers::{
     agentero_turn_builder, clear_turn, install_turn, new_registry, ActiveTurn,
@@ -41,11 +44,13 @@ use agent_client_protocol::v1::schema::{
     PromptRequest, ResumeSessionRequest, SessionId, SessionNotification, SessionUpdate,
     TextContent,
 };
-use agent_client_protocol::{v1::ConnectionTo, Agent};
+use agent_client_protocol::{v1::ConnectionTo, Agent, UntypedMessage};
+use std::future::Future;
 use std::path::{Path, PathBuf};
+use std::pin::Pin;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use tokio::sync::watch;
+use tokio::sync::{mpsc, watch};
 use uuid::Uuid;
 
 /// Input for one `run_once` turn. Collapses the previous 24 positional params.
@@ -78,6 +83,7 @@ pub struct RunOnceParams {
     pub response_language: Option<String>,
     pub personal_prompt: Option<String>,
     pub cancellation: watch::Receiver<bool>,
+    pub run_controller: Option<AgentRunController>,
     pub remote: Option<Arc<dyn crate::features::agent::remote_host::RemoteAgentLaunch>>,
     pub resume_session_id: Option<String>,
     /// Pool of warm connections consulted before the cold spawn chain.
@@ -124,6 +130,7 @@ struct ConnectedSession {
     /// Resolved provider resume id when continuing an earlier session
     /// (drives the history-replay buffer clear before the prompt).
     resume_id: Option<String>,
+    supports_steering: bool,
 }
 
 /// Outcome of a cancellable phase of the run turn.
@@ -340,7 +347,7 @@ pub(crate) struct RunOnceContext {
     /// leaves this false so an unused warm session stays hidden.
     prompt_sent: Arc<AtomicBool>,
     stop_reason: Arc<Mutex<Option<String>>>,
-    tool_outputs: Arc<Mutex<ToolOutputAccumulator>>,
+    tools: Arc<Mutex<ToolUpdateState>>,
     /// Terminal capability: headless command execution on behalf of the agent.
     terminals: Arc<tokio::sync::Mutex<AcpTerminalManager>>,
     context_fingerprint: Option<String>,
@@ -351,6 +358,97 @@ pub(crate) struct RunOnceContext {
     vault_path: Option<String>,
     target: Option<String>,
     telemetry: Arc<Mutex<TurnTelemetryTracker>>,
+    turn_changes: Arc<Mutex<TurnChangeTracker>>,
+    run_controller: Option<AgentRunController>,
+}
+
+#[derive(Default)]
+struct TurnChangeTracker {
+    local_vault: Option<PathBuf>,
+    before_map:
+        Option<std::collections::HashMap<String, crate::features::vault::review::TurnFileSnapshot>>,
+    acp_signals: Vec<crate::features::vault::review::AcpFileSignal>,
+    finalized: Option<Vec<AgentTurnFileChange>>,
+}
+
+impl TurnChangeTracker {
+    fn new(local_vault: Option<PathBuf>) -> Self {
+        Self {
+            local_vault,
+            ..Self::default()
+        }
+    }
+
+    fn begin(&mut self) {
+        let Some(vault) = self.local_vault.as_deref() else {
+            return;
+        };
+        match crate::features::vault::review::capture_turn_start(vault) {
+            Ok(map) => {
+                self.before_map = Some(map);
+                self.acp_signals.clear();
+                self.finalized = None;
+            }
+            Err(error) => {
+                log::warn!(target: "agentero::agent", "capture turn start snapshot: {error}");
+            }
+        }
+    }
+
+    fn note_acp_signals(&mut self, signals: Vec<crate::features::vault::review::AcpFileSignal>) {
+        if signals.is_empty() {
+            return;
+        }
+        if let Some(vault) = self.local_vault.as_deref() {
+            for sig in &signals {
+                if sig.old_text.is_some() {
+                    let _ = crate::features::vault::review::record_acp_pre_edit_baseline(
+                        vault,
+                        &sig.path,
+                        sig.old_text.as_deref(),
+                    );
+                }
+            }
+        }
+        self.acp_signals.extend(signals);
+    }
+
+    fn finish(&mut self) -> Vec<AgentTurnFileChange> {
+        if let Some(existing) = &self.finalized {
+            return existing.clone();
+        }
+        let Some(vault) = self.local_vault.as_deref() else {
+            return Vec::new();
+        };
+        let Some(before) = self.before_map.as_ref() else {
+            return Vec::new();
+        };
+        let changes = match crate::features::vault::review::finalize_turn_changes(
+            vault,
+            before,
+            &self.acp_signals,
+        ) {
+            Ok(list) => list
+                .into_iter()
+                .map(|item| AgentTurnFileChange {
+                    path: item.rel_path,
+                    status: item.status.as_str().to_string(),
+                    added_lines: item.added_lines,
+                    removed_lines: item.removed_lines,
+                    added_words: Some(item.added_words),
+                    removed_words: Some(item.removed_words),
+                    before_snapshot_id: Some(item.before_snapshot_id),
+                    after_snapshot_id: Some(item.after_snapshot_id),
+                })
+                .collect(),
+            Err(error) => {
+                log::warn!(target: "agentero::agent", "finalize turn file changes: {error}");
+                Vec::new()
+            }
+        };
+        self.finalized = Some(changes.clone());
+        changes
+    }
 }
 
 const MAX_PLAUSIBLE_TPS: f64 = 5000.0;
@@ -520,7 +618,7 @@ impl RunOnceContext {
             live_stream: Arc::new(AtomicBool::new(params.resume_session_id.is_none())),
             prompt_sent: Arc::new(AtomicBool::new(false)),
             stop_reason: Arc::new(Mutex::new(None)),
-            tool_outputs: Arc::new(Mutex::new(ToolOutputAccumulator::default())),
+            tools: Arc::new(Mutex::new(ToolUpdateState::default())),
             terminals: acp_terminals(Some(cwd)),
             context_fingerprint: None,
             prefetched_sources: Vec::new(),
@@ -534,6 +632,14 @@ impl RunOnceContext {
             vault_path: params.vault_path.clone(),
             target: params.target.clone(),
             telemetry: Arc::new(Mutex::new(TurnTelemetryTracker::default())),
+            turn_changes: Arc::new(Mutex::new(TurnChangeTracker::new(
+                if params.remote.is_none() {
+                    params.vault_path.as_deref().map(PathBuf::from)
+                } else {
+                    None
+                },
+            ))),
+            run_controller: params.run_controller.clone(),
         }
     }
 
@@ -571,12 +677,18 @@ impl RunOnceContext {
                 | SessionUpdate::UsageUpdate(_)
                 | SessionUpdate::Notice(_)
                 | SessionUpdate::SessionInfoUpdate(_) => {
+                    let acp_signals = extract_acp_tool_file_signals(&notification.update);
+                    if !acp_signals.is_empty() {
+                        if let Ok(mut tracker) = self.turn_changes.lock() {
+                            tracker.note_acp_signals(acp_signals);
+                        }
+                    }
                     emit_rich_session_update(
                         &self.app,
                         &self.session_id,
                         &self.agent_id,
                         notification,
-                        Some(&self.tool_outputs),
+                        Some(&self.tools),
                     );
                 }
                 _ => {}
@@ -674,12 +786,18 @@ impl RunOnceContext {
                 _ => {}
             }
         }
+        let acp_signals = extract_acp_tool_file_signals(&notification.update);
+        if !acp_signals.is_empty() {
+            if let Ok(mut tracker) = self.turn_changes.lock() {
+                tracker.note_acp_signals(acp_signals);
+            }
+        }
         emit_rich_session_update(
             &self.app,
             &self.session_id,
             &self.agent_id,
             notification,
-            Some(&self.tool_outputs),
+            Some(&self.tools),
         );
     }
 
@@ -702,8 +820,55 @@ impl RunOnceContext {
     /// Flush buffered stream text, then emit `agent:completed` (ordered after text).
     fn emit_completed(&self, mut payload: AgentResultPayload) -> AgentResultPayload {
         self.coalescer.flush();
+        let changed_files = self
+            .turn_changes
+            .lock()
+            .ok()
+            .map(|mut tracker| tracker.finish())
+            .unwrap_or_default();
+        payload.changed_files = changed_files;
         if let Some(turn) = &self.turn {
-            (payload.sources, payload.artifacts) = turn.receipt(&payload.content);
+            (payload.sources, payload.artifacts) =
+                turn.receipt(&payload.content, &payload.changed_files);
+        } else if !payload.changed_files.is_empty() {
+            if let (Some(vault), Some(provider_session)) = (
+                self.vault_path.as_deref(),
+                payload.provider_session_id.as_deref(),
+            ) {
+                if let Ok(file) = super::receipts::ReceiptFile::new(
+                    Path::new(vault),
+                    &self.agent_id,
+                    provider_session,
+                    &self.message_id,
+                ) {
+                    if let Err(error) = file.write(
+                        &payload.content,
+                        &payload.sources,
+                        &payload.artifacts,
+                        &payload.changed_files,
+                    ) {
+                        log::warn!(target: "agentero::agent", "save turn change receipt: {error}");
+                    }
+                }
+            }
+        }
+        if !payload.changed_files.is_empty() {
+            if let Some(vault) = self.vault_path.as_deref() {
+                let touched: Vec<String> = payload
+                    .changed_files
+                    .iter()
+                    .map(|f| f.path.clone())
+                    .collect();
+                let pending_count = crate::features::vault::review::list_changes(Path::new(vault))
+                    .map(|s| s.pending.len() as u32)
+                    .unwrap_or(touched.len() as u32);
+                crate::features::vault::review::commands::emit_review_changed(
+                    self.app.app_handle(),
+                    vault,
+                    pending_count,
+                    touched,
+                );
+            }
         }
         let _ = self.app.emit("agent:completed", payload.clone());
         payload
@@ -905,28 +1070,77 @@ impl RunOnceContext {
                     .or_else(|| preferences.model_id.clone());
             tracker.start(active_model);
         }
+        if let Ok(mut tracker) = self.turn_changes.lock() {
+            tracker.begin();
+        }
         // Status: the prompt is on the wire; the next signal is model output.
         let _ = self.app.emit(
             "agent:status",
             AgentStatusEvent::waiting_model(self.session_id.as_str()),
         );
-        let prompt_response = tokio::select! {
-            response = connection
-                .send_request(PromptRequest::new(session_id.clone(), content_blocks.clone()))
-                .block_task() => response.map_err(|e| {
-                    let wrapped = format!("prompt: {e}");
-                    // Send failed before the agent saw the turn. Hand off so a
-                    // new process can session/load and deliver the same prompt.
-                    if prompt_was_not_delivered(&wrapped) {
-                        PromptPhaseError::pre_prompt(acp_err(wrapped))
-                    } else {
-                        PromptPhaseError::post_prompt(acp_err(wrapped))
+        let (mut steer_guard, mut steer_rx) = if session.supports_steering {
+            match self.run_controller.as_ref() {
+                Some(controller) => SteerPhaseGuard::bind(controller, &self.session_id, &self.app),
+                None => (None, None),
+            }
+        } else {
+            (None, None)
+        };
+        let prompt_fut = connection
+            .send_request(PromptRequest::new(
+                session_id.clone(),
+                content_blocks.clone(),
+            ))
+            .block_task();
+        tokio::pin!(prompt_fut);
+        let mut in_flight_steer: Option<Pin<Box<dyn Future<Output = ()> + Send + '_>>> = None;
+
+        let prompt_response = loop {
+            tokio::select! {
+                response = &mut prompt_fut => {
+                    drop(in_flight_steer.take());
+                    drop(steer_guard.take());
+                    drain_pending_steers(steer_rx.as_mut());
+                    break response.map_err(|e| {
+                        let wrapped = format!("prompt: {e}");
+                        // Send failed before the agent saw the turn. Hand off so a
+                        // new process can session/load and deliver the same prompt.
+                        if prompt_was_not_delivered(&wrapped) {
+                            PromptPhaseError::pre_prompt(acp_err(wrapped))
+                        } else {
+                            PromptPhaseError::post_prompt(acp_err(wrapped))
+                        }
+                    });
+                }
+                () = wait_for_cancellation(cancellation) => {
+                    drop(in_flight_steer.take());
+                    drop(steer_guard.take());
+                    drain_pending_steers(steer_rx.as_mut());
+                    let _ = connection
+                        .send_notification(CancelNotification::new(session_id.clone()));
+                    return Ok(self.cancel_completed(Some(session_id.to_string())));
+                }
+                () = async {
+                    if let Some(fut) = in_flight_steer.as_mut() {
+                        fut.await;
                     }
-                }),
-            () = wait_for_cancellation(cancellation) => {
-                let _ = connection
-                    .send_notification(CancelNotification::new(session_id.clone()));
-                return Ok(self.cancel_completed(Some(session_id.to_string())));
+                }, if in_flight_steer.is_some() => {
+                    in_flight_steer = None;
+                }
+                maybe_req = recv_steer_opt(&mut steer_rx), if in_flight_steer.is_none() && steer_rx.is_some() => {
+                    match maybe_req {
+                        Some(req) => {
+                            let sid = session_id.clone();
+                            in_flight_steer = Some(Box::pin(async move {
+                                let outcome = send_steering_request(connection, &sid, &req.prompt).await;
+                                let _ = req.reply.send(outcome);
+                            }));
+                        }
+                        None => {
+                            steer_rx = None;
+                        }
+                    }
+                }
             }
         }?;
 
@@ -979,6 +1193,8 @@ impl RunOnceContext {
             .resume
             .is_some();
         let can_load = init.agent_capabilities.load_session;
+        let supports_steering =
+            sync_steering_capability(self.app.app_handle(), &self.agent_id, init.meta.as_ref());
 
         let resume_id = if let Some(rid) = &resume_session_id {
             if can_resume || can_load {
@@ -1001,6 +1217,7 @@ impl RunOnceContext {
                     rid,
                     cwd,
                     can_resume,
+                    supports_steering,
                     mcp_servers.clone(),
                 )
                 .await?
@@ -1011,8 +1228,7 @@ impl RunOnceContext {
             (session.acp_session_id, session.config_options)
         } else {
             let new_session = tokio::select! {
-                result = timed_acp_request(
-                    "new_session",
+                result = timed_acp_new_session(
                     connection
                         .send_request(
                             NewSessionRequest::new(cwd.to_path_buf()).mcp_servers(mcp_servers),
@@ -1033,12 +1249,14 @@ impl RunOnceContext {
             acp_session_id,
             config_options,
             resume_id,
+            supports_steering,
         }))
     }
 
     /// Continue `rid` on an established connection: `session/resume` when
     /// advertised, else `session/load` (Grok-style agents). Shared by the
     /// cold connect phase and the pooled run path.
+    #[allow(clippy::too_many_arguments)]
     async fn open_resume_on(
         &self,
         connection: &ConnectionTo<Agent>,
@@ -1046,12 +1264,12 @@ impl RunOnceContext {
         rid: &str,
         cwd: &Path,
         can_resume: bool,
+        supports_steering: bool,
         mcp_servers: Vec<agent_client_protocol::v1::schema::McpServer>,
     ) -> Result<TurnPhase<ConnectedSession>, agent_client_protocol::Error> {
         if can_resume {
             let resp = tokio::select! {
-                result = timed_acp_request(
-                    "session/resume",
+                result = timed_acp_resume_session(
                     connection
                         .send_request(
                             ResumeSessionRequest::new(SessionId::new(rid), cwd.to_path_buf())
@@ -1067,6 +1285,7 @@ impl RunOnceContext {
                 acp_session_id: SessionId::new(rid),
                 config_options: resp.config_options.unwrap_or_default(),
                 resume_id: Some(rid.to_string()),
+                supports_steering,
             }))
         } else {
             // Called only when can_resume || can_load. Grok and similar:
@@ -1091,6 +1310,7 @@ impl RunOnceContext {
                 acp_session_id: SessionId::new(rid),
                 config_options: resp.config_options.unwrap_or_default(),
                 resume_id: Some(rid.to_string()),
+                supports_steering,
             }))
         }
     }
@@ -1139,11 +1359,123 @@ impl RunOnceContext {
                 && self.turn.as_ref().is_none_or(|turn| turn.grant.is_none()),
             sources: self.prefetched_sources.clone(),
             artifacts: Vec::new(),
+            changed_files: Vec::new(),
             stop_reason: self.stop_reason.lock().ok().and_then(|g| g.clone()),
             provider_session_id: Some(acp_session_id.to_string()),
             telemetry,
         };
         self.emit_completed(payload)
+    }
+}
+
+struct SteerPhaseGuard {
+    controller: AgentRunController,
+    session_id: String,
+    app: AgentEventEmitter,
+}
+
+impl SteerPhaseGuard {
+    fn bind(
+        controller: &AgentRunController,
+        session_id: &str,
+        app: &AgentEventEmitter,
+    ) -> (Option<Self>, Option<mpsc::Receiver<SteerRequest>>) {
+        match controller.bind_steering(session_id) {
+            Ok(rx) => {
+                let _ = app.emit("agent:status", AgentStatusEvent::steering(session_id, true));
+                (
+                    Some(Self {
+                        controller: controller.clone(),
+                        session_id: session_id.to_string(),
+                        app: app.clone(),
+                    }),
+                    Some(rx),
+                )
+            }
+            Err(error) => {
+                log::debug!(
+                    target: "agentero::agent",
+                    "steering bind skipped for session {session_id}: {error}"
+                );
+                (None, None)
+            }
+        }
+    }
+}
+
+impl Drop for SteerPhaseGuard {
+    fn drop(&mut self) {
+        self.controller.unbind_steering(&self.session_id);
+        let _ = self.app.emit(
+            "agent:status",
+            AgentStatusEvent::steering(&self.session_id, false),
+        );
+    }
+}
+
+async fn recv_steer_opt(rx: &mut Option<mpsc::Receiver<SteerRequest>>) -> Option<SteerRequest> {
+    match rx.as_mut() {
+        Some(receiver) => receiver.recv().await,
+        None => std::future::pending().await,
+    }
+}
+
+fn drain_pending_steers(rx: Option<&mut mpsc::Receiver<SteerRequest>>) {
+    let Some(receiver) = rx else {
+        return;
+    };
+    while let Ok(req) = receiver.try_recv() {
+        let _ = req.reply.send(AgentSteerOutcome::PromptRequired);
+    }
+}
+
+async fn send_steering_request(
+    connection: &ConnectionTo<Agent>,
+    session_id: &SessionId,
+    prompt: &str,
+) -> AgentSteerOutcome {
+    let message = match steering_message(session_id, prompt) {
+        Ok(msg) => msg,
+        Err(error) => {
+            log::warn!(
+                target: "agentero::agent",
+                "acp steering request encode failed: {error}"
+            );
+            return AgentSteerOutcome::Failed;
+        }
+    };
+    match tokio::time::timeout(ACP_TIMEOUT, connection.send_request(message).block_task()).await {
+        Ok(Ok(response)) => steering_outcome(&response),
+        Ok(Err(error)) => {
+            log::warn!(target: "agentero::agent", "acp steering failed: {error}");
+            AgentSteerOutcome::Failed
+        }
+        Err(_) => {
+            log::warn!(target: "agentero::agent", "acp steering timed out");
+            AgentSteerOutcome::Failed
+        }
+    }
+}
+
+fn steering_message(
+    session_id: &SessionId,
+    prompt: &str,
+) -> Result<UntypedMessage, agent_client_protocol::Error> {
+    UntypedMessage::new(
+        "_session/steering",
+        serde_json::json!({
+            "sessionId": session_id.to_string(),
+            "prompt": [{ "type": "text", "text": prompt }],
+            "_meta": { "steering": { "idleBehavior": "promptRequired" } },
+        }),
+    )
+}
+
+fn steering_outcome(response: &serde_json::Value) -> AgentSteerOutcome {
+    match response.get("outcome").and_then(serde_json::Value::as_str) {
+        Some("injected") => AgentSteerOutcome::Injected,
+        Some("promptRequired") => AgentSteerOutcome::PromptRequired,
+        _ => AgentSteerOutcome::Failed,
     }
 }
 
@@ -1229,6 +1561,7 @@ async fn run_on_pooled(
                     rid,
                     &prep.cwd,
                     slot.can_resume,
+                    slot.supports_steering,
                     prep.mcp_servers.clone(),
                 )
                 .await
@@ -1243,6 +1576,17 @@ async fn run_on_pooled(
                             &warm_id,
                             slot.supports_delete,
                             pool,
+                        )
+                        .await;
+                    } else {
+                        // Release the previous session before adopting the new
+                        // id so this warm process stops holding its exclusive
+                        // writer lock (e.g. Codex's `thread_active_writer`).
+                        close_acp_session_best_effort(
+                            &slot.connection,
+                            &params.desc.id,
+                            &warm_id,
+                            slot.supports_close,
                         )
                         .await;
                     }
@@ -1274,6 +1618,7 @@ async fn run_on_pooled(
             acp_session_id: slot.acp_session_id.clone(),
             config_options: slot.config_options.clone(),
             resume_id: None,
+            supports_steering: slot.supports_steering,
         },
     };
     let used_session_id = session.acp_session_id.clone();
@@ -1379,6 +1724,16 @@ pub async fn run_once(mut params: RunOnceParams) -> Result<AgentResultPayload, A
                 }
             }
         }
+    }
+
+    // Cold path: if this turn will resume an existing session on a freshly
+    // spawned process (e.g. `skip_warm_pool` for a CLI-scoped context turn, or
+    // a warm pool miss), close and retire any idle warm slot still holding the
+    // same session so exclusive writer locks (such as Codex's
+    // `thread_active_writer`) do not block the cold `session/resume`.
+    if let (Some(pool), Some(rid)) = (params.warm_pool.as_ref(), prep.resume_session_id.as_deref())
+    {
+        pool.release_idle_session(&params.desc.id, rid).await;
     }
 
     if let Some(turn) = &prep.turn {
@@ -1506,5 +1861,41 @@ mod cancelled_payload_tests {
             Some("provider-session")
         );
         assert_eq!(payload.content, "partial answer");
+    }
+
+    #[test]
+    fn maps_steering_outcomes_without_starting_an_unexpected_turn() {
+        use crate::features::agent::models::AgentSteerOutcome;
+
+        assert_eq!(
+            super::steering_outcome(&serde_json::json!({ "outcome": "injected" })),
+            AgentSteerOutcome::Injected
+        );
+        assert_eq!(
+            super::steering_outcome(&serde_json::json!({ "outcome": "promptRequired" })),
+            AgentSteerOutcome::PromptRequired
+        );
+        for outcome in ["startedNewTurn", "failed", "unknown"] {
+            assert_eq!(
+                super::steering_outcome(&serde_json::json!({ "outcome": outcome })),
+                AgentSteerOutcome::Failed
+            );
+        }
+    }
+
+    #[test]
+    fn steering_request_opts_into_host_owned_idle_fallback() {
+        let message = super::steering_message(
+            &agent_client_protocol::v1::schema::SessionId::new("session-1"),
+            "Adjust the plan",
+        )
+        .expect("steering message");
+        assert_eq!(message.method(), "_session/steering");
+        assert_eq!(message.params()["sessionId"], "session-1");
+        assert_eq!(
+            message.params()["_meta"]["steering"]["idleBehavior"],
+            "promptRequired"
+        );
+        assert_eq!(message.params()["prompt"][0]["text"], "Adjust the plan");
     }
 }

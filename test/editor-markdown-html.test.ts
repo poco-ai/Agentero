@@ -1,22 +1,9 @@
-import wikiLink from "@flowershow/remark-wiki-link";
-import { MarkdownPlugin, remarkMdx } from "@platejs/markdown";
+import { MarkdownPlugin } from "@platejs/markdown";
 import { createSlateEditor, createSlatePlugin, KEYS } from "platejs";
-import remarkGfm from "remark-gfm";
-import remarkMath from "remark-math";
 import { describe, expect, it } from "vitest";
-import {
-	obsidianCalloutRules,
-	remarkObsidianCallout,
-} from "@/lib/markdown/callout";
-import {
-	HTML_BLOCK_KEY,
-	htmlRules,
-	remarkPreserveHtml,
-} from "@/lib/markdown/html";
-import {
-	remarkWikiLinkLiteralPaths,
-	wikiLinkRules,
-} from "@/lib/wiki/wikilink-model";
+import { MarkdownKit } from "@/components/editor/plugins/markdown-kit";
+import { deserializeMarkdownBody } from "@/lib/markdown/deserialize-md";
+import { HTML_BLOCK_KEY } from "@/lib/markdown/html";
 
 const TestParagraphPlugin = createSlatePlugin({
 	key: KEYS.p,
@@ -30,31 +17,16 @@ const TestHtmlBlockPlugin = createSlatePlugin({
 	key: HTML_BLOCK_KEY,
 	node: { isElement: true, isVoid: true },
 });
-const TestMarkdownPlugin = MarkdownPlugin.configure({
-	options: {
-		remarkPlugins: [
-			remarkMath,
-			remarkGfm,
-			[wikiLink, { aliasDivider: "|" }],
-			remarkWikiLinkLiteralPaths,
-			remarkMdx,
-			remarkObsidianCallout,
-			remarkPreserveHtml,
-		],
-		rules: { ...wikiLinkRules, ...obsidianCalloutRules, ...htmlRules },
-	},
-});
-
 function createEditor(markdown: string) {
 	return createSlateEditor({
 		plugins: [
 			TestParagraphPlugin,
 			TestImagePlugin,
 			TestHtmlBlockPlugin,
-			TestMarkdownPlugin,
+			...MarkdownKit,
 		],
 		value: (editor) =>
-			editor.getApi(MarkdownPlugin).markdown.deserialize(markdown),
+			deserializeMarkdownBody(editor, markdown, { throwOnError: true }),
 	});
 }
 
@@ -117,6 +89,7 @@ describe("HTML in Markdown", () => {
 			"line1\nline2",
 		);
 		expect(roundTrip("line1<br>line2")).toBe("line1\\\nline2");
+		expect(roundTrip("line1<br>\nline2")).toBe("line1\\\nline2");
 	});
 
 	it("leaves fenced html samples untouched", () => {
@@ -124,4 +97,64 @@ describe("HTML in Markdown", () => {
 			'```html\n<label class="field" for="email">Email</label>\n```';
 		expect(roundTrip(source)).toBe(source);
 	});
+});
+
+describe("mixed HTML in a note", () => {
+	it.each([
+		"<mark>a</mark><u>b</u><kbd>c</kbd><sub>d</sub><sup>e</sup>",
+		"before <x> after",
+		"<!-- a\n\nb -->",
+		'<div align="center">\n\n<img src="a.png">\n\n</div>',
+	])("retains %s after editing another paragraph", (source) => {
+		const editor = createEditor(`${source}\n\nlast`);
+		editor.tf.insertText("!", {
+			at: editor.api.end([editor.children.length - 1]),
+		});
+		const md = editor.getApi(MarkdownPlugin).markdown.serialize().trimEnd();
+		expect(md).toBe(`${source}\n\nlast!`);
+		expect(roundTrip(md)).toBe(md);
+	});
+	it("retains nested Markdown and HTML marks after saving", () => {
+		const source = "<u>**bold**</u>";
+		const value = createEditor(roundTrip(source)).children;
+		expect(value[0].children).toEqual([
+			{ text: "bold", bold: true, underline: true },
+		]);
+	});
+	it("leaves content after a closed or malformed layout tag editable", () => {
+		expect(
+			createEditor("<div>x</div>\n# next").children.map((n) => n.type),
+		).toEqual(["html_block", "h1"]);
+		expect(
+			createEditor("<div>unclosed\n\n# next").children.map((n) => n.type),
+		).toEqual(["p", "h1"]);
+	});
+});
+
+it("keeps crossing tags, code and comments literal alongside supported marks", () => {
+	const source =
+		"a <u>one<kbd>two</u>three</kbd> then <mark>ok</mark>\n\n    <u>sample</u>\n\n<!-- note -->";
+	const editor = createEditor(source);
+	expect(editor.children[1].type).toBe("code_block");
+	expect(editor.children[0].children).toContainEqual({
+		text: "ok",
+		highlight: true,
+	});
+	expect(
+		editor.children[0].children.filter((n) => n.underline || n.kbd),
+	).toHaveLength(0);
+	expect(roundTrip(source)).toContain("<u>one<kbd>two</u>three</kbd>");
+});
+
+it("recognizes a complete one-line callout and self-closing layout HTML", () => {
+	expect(
+		createEditor('<callout variant="warning">**body**</callout>').children[0],
+	).toMatchObject({
+		type: "callout",
+		variant: "warning",
+		children: [{ type: "p", children: [{ bold: true, text: "body" }] }],
+	});
+	expect(createEditor('<iframe src="about:blank" />').children[0].type).toBe(
+		HTML_BLOCK_KEY,
+	);
 });

@@ -42,6 +42,7 @@ import { reconcileExternalLibraryChange } from "@/lib/paper/library-sync";
 import { clearAnnotationsVaultState } from "@/lib/pdf/annotations-store";
 import { clearLayoutVaultState } from "@/lib/pdf/layout/store";
 import { recommendArxiv } from "@/lib/recommend";
+import { clearReviewVaultState, initVaultReview } from "@/lib/review/store";
 import { isFeatureViewType } from "@/lib/shell/feature-window";
 import {
 	clearUiVaultState,
@@ -127,6 +128,7 @@ export function registerLifecycleHandlers(): () => void {
 				const keepAgentWindow = rebaseAgentWindowForVaultSwitch();
 				if (!keepAgentWindow) closeZenWorkspace();
 				clearAnnotationsVaultState();
+				clearReviewVaultState();
 				clearLayoutVaultState();
 				clearUiVaultState({ keepAgentWindow });
 			};
@@ -164,6 +166,8 @@ export function registerLifecycleHandlers(): () => void {
 				// Host returns its stored same-day run untouched and exits early when
 				// no embedding endpoint is configured, so this is usually free.
 				void recommendArxiv({ vaultPath: vaultId }).catch(() => undefined);
+				// Seed or sync vault-external review baselines for diff tracking.
+				void initVaultReview(vaultId);
 			}
 			// The bus serializes Host release after hold, including a switch
 			// that occurred while the hold IPC was pending.

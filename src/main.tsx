@@ -37,6 +37,7 @@ import { getVaultPath, initVaultStore } from "@/lib/vault/store";
 import { currentWindowLabel, initWorkspaceStore } from "@/lib/workspace/store";
 import i18n, { applyLocale } from "./i18n";
 import "./index.css";
+import "@/lib/math/katex-setup";
 
 /**
  * WebKit and Chromium report a ResizeObserver settling pass as a window

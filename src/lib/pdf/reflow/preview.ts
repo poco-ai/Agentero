@@ -17,7 +17,11 @@ import {
 	type ReflowOutput,
 	replaceReflowPages,
 } from "./export";
-import { loadReflowFonts, type ReflowFontBytes } from "./fonts";
+import {
+	loadReflowFonts,
+	ReflowFontError,
+	type ReflowFontsAsset,
+} from "./fonts";
 import {
 	type ReflowOutputVersion,
 	reflowOutputVersion,
@@ -140,6 +144,8 @@ export class ReflowPreviewSession {
 	 * the inputs change, so callers must not wait for them.
 	 */
 	private finalBuildFailed = false;
+	private fontsFailed = false;
+
 	private outputKey = "";
 	private outputInputs = new Map<number, PageInput>();
 	private outputLayouts: PageLayout[] = [];
@@ -163,6 +169,23 @@ export class ReflowPreviewSession {
 		private buildCache?: ReflowBuildCacheStore | null,
 	) {}
 
+	get needsFontRetry(): boolean {
+		return this.fontsFailed;
+	}
+
+	retryFonts(
+		items: LayoutTranslateItem[],
+		regions: PdfLayoutRegion[],
+		running: boolean,
+		pageOnly: boolean,
+	): void {
+		if (!this.fontsFailed || this.disposed) return;
+		this.fontsFailed = false;
+		this.finalBuildFailed = false;
+		this.dirty = true;
+		this.update(items, regions, running, pageOnly);
+	}
+
 	/** The retained display may be older while a replacement is building. */
 	get ready(): boolean {
 		if (this.pageOnly) {
@@ -181,7 +204,7 @@ export class ReflowPreviewSession {
 
 	/** A failed final build retracts page/paragraph loading until inputs change. */
 	get finalFailed(): boolean {
-		return this.finalBuildFailed;
+		return this.finalBuildFailed || this.needsFontRetry;
 	}
 
 	/**
@@ -377,7 +400,7 @@ export class ReflowPreviewSession {
 				if (!input.ready || this.previews.get(index)?.key === input.key)
 					continue;
 				this.enqueue(index, input.key, async (signal) => {
-					const fonts = await loadReflowFonts();
+					const { bytes: fonts } = await loadReflowFonts(signal);
 					signal.throwIfAborted();
 					const ir = reflowDocumentFromItems(
 						this.document,
@@ -420,7 +443,8 @@ export class ReflowPreviewSession {
 					this.dirty = true;
 					this.notify();
 				};
-				const fonts = await loadReflowFonts();
+				const asset = await loadReflowFonts(signal);
+				const fonts = asset.bytes;
 				signal.throwIfAborted();
 				// Retain untranslated IR paragraphs as obstacles (including fallback text).
 				const ir = reflowDocumentFromItems(
@@ -469,7 +493,7 @@ export class ReflowPreviewSession {
 				const cacheKey = incremental
 					? null
 					: await this.buildCache
-							?.keyForFinal?.(ir, translations, fonts)
+							?.keyForFinal?.(ir, translations, asset.fontSetId)
 							.catch(() => null);
 				signal.throwIfAborted();
 				const warm =
@@ -481,7 +505,7 @@ export class ReflowPreviewSession {
 					warm?.output ??
 					(incremental
 						? null
-						: await this.cachedFinal(ir, translations, fonts, signal));
+						: await this.cachedFinal(ir, translations, asset, signal));
 				if (cached) {
 					if (warm) {
 						for (const page of cached.pages) {
@@ -560,7 +584,7 @@ export class ReflowPreviewSession {
 					);
 					finish(built.bytes, built.pages);
 					if (cacheKey) this.rememberFinal(cacheKey, built);
-					await this.saveFinal(ir, translations, fonts, built.bytes);
+					await this.saveFinal(ir, translations, asset.fontSetId, built.bytes);
 				}
 			});
 		}
@@ -599,7 +623,7 @@ export class ReflowPreviewSession {
 		this.preparing += 1;
 		this.cancelBuildIdle();
 		try {
-			const fonts = await loadReflowFonts();
+			const { bytes: fonts } = await loadReflowFonts(signal);
 			signal.throwIfAborted();
 			const target = await this.obtainBuild(signal);
 			const ir = reflowDocumentFromItems(this.document, items, regions);
@@ -657,7 +681,7 @@ export class ReflowPreviewSession {
 	private async cachedFinal(
 		ir: ReflowDocument,
 		translations: Map<string, string>,
-		fonts: ReflowFontBytes,
+		asset: ReflowFontsAsset,
 		signal: AbortSignal,
 	): Promise<ReflowOutput | null> {
 		const cache = this.buildCache;
@@ -666,7 +690,7 @@ export class ReflowPreviewSession {
 			const bytes = await logOp(
 				"pdf.reflow.buildCache",
 				{ phase: "read" },
-				() => cache.readFinal(ir, translations, fonts),
+				() => cache.readFinal(ir, translations, asset.fontSetId),
 			);
 			signal.throwIfAborted();
 			if (!bytes) {
@@ -681,7 +705,7 @@ export class ReflowPreviewSession {
 			// fonts, so overlays match the cached render without rebuilding it.
 			return {
 				bytes,
-				pages: await layoutReflowPdf(ir, translations, fonts, signal),
+				pages: await layoutReflowPdf(ir, translations, asset.bytes, signal),
 			};
 		} catch (error) {
 			if (signal.aborted) throw error;
@@ -696,14 +720,14 @@ export class ReflowPreviewSession {
 	private saveFinal(
 		ir: ReflowDocument,
 		translations: Map<string, string>,
-		fonts: ReflowFontBytes,
+		fontSetId: string,
 		bytes: Uint8Array,
 	): Promise<void> {
 		const cache = this.buildCache;
 		if (!cache || cache.writesEnabled?.() === false) return Promise.resolve();
 		return logOp("pdf.reflow.buildCache", { phase: "write" }, async () => {
 			try {
-				await cache.writeFinal(ir, translations, fonts, bytes);
+				await cache.writeFinal(ir, translations, fontSetId, bytes);
 			} catch (error) {
 				logger.warn("pdf.reflow.buildCache write failed", {
 					error: errorText(error),
@@ -775,7 +799,7 @@ export class ReflowPreviewSession {
 		key: string,
 		run: (signal: AbortSignal) => Promise<void>,
 	): void {
-		if (this.attempted.get(index) === key) return;
+		if (this.fontsFailed || this.attempted.get(index) === key) return;
 		this.attempted.set(index, key);
 		if (this.pageOnly) this.finalBuildFailed = false;
 		const job = { key, abort: new AbortController() };
@@ -792,7 +816,17 @@ export class ReflowPreviewSession {
 				await run(signal);
 			} catch (error) {
 				if (!signal.aborted) {
-					if (index === "final" || this.pageOnly) this.finalBuildFailed = true;
+					if (error instanceof ReflowFontError) {
+						this.fontsFailed = true;
+						// One shared prerequisite failed. Unmark only active builds so
+						// an explicit retry can schedule the latest outstanding pages.
+						for (const [waiting, current] of this.jobs) {
+							current.abort.abort();
+							this.attempted.delete(waiting);
+						}
+						this.jobs.clear();
+					} else if (index === "final" || this.pageOnly)
+						this.finalBuildFailed = true;
 					this.failed(error);
 				}
 			} finally {

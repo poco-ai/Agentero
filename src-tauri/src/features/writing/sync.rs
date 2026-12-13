@@ -22,6 +22,12 @@ const RULES: &[&str] = &[
     "*.nav",
     "*.out",
     "*.pdf",
+    // Figure/source PDFs are project assets, not compiled manuscripts.
+    "!**/figures/**/*.pdf",
+    "!**/images/**/*.pdf",
+    "!**/img/**/*.pdf",
+    "!**/assets/**/*.pdf",
+    "!**/pictures/**/*.pdf",
     "*.run.xml",
     "*.snm",
     "*.synctex",
@@ -833,6 +839,35 @@ fn ensure(output: &std::process::Output, action: &str) -> Result<(), AppError> {
     }
 }
 
+fn apply_proxy_env(command: &mut Command, proxy: Option<&str>) {
+    let Some(proxy) = proxy else {
+        return;
+    };
+    // Windows treats variable names case-insensitively (and case-preserving),
+    // so the lowercase aliases collapse into the uppercase variables there;
+    // Unix keeps both spellings. Either way the child resolves every casing.
+    for key in [
+        "HTTP_PROXY",
+        "HTTPS_PROXY",
+        "ALL_PROXY",
+        "http_proxy",
+        "https_proxy",
+        "all_proxy",
+    ] {
+        command.env(key, proxy);
+    }
+    let existing = std::env::var("NO_PROXY")
+        .or_else(|_| std::env::var("no_proxy"))
+        .ok()
+        .filter(|value| !value.trim().is_empty());
+    let no_proxy = match existing {
+        Some(existing) => format!("{existing},127.0.0.1,localhost,::1"),
+        None => "127.0.0.1,localhost,::1".to_string(),
+    };
+    command.env("NO_PROXY", no_proxy.clone());
+    command.env("no_proxy", no_proxy);
+}
+
 async fn git_run(
     dir: &Path,
     program: &Path,
@@ -847,6 +882,8 @@ async fn git_run(
         .args(args)
         .current_dir(dir)
         .env("GIT_TERMINAL_PROMPT", if interactive { "1" } else { "0" });
+    let proxy = crate::core::http::effective_proxy_url();
+    apply_proxy_env(&mut command, proxy.as_deref());
     if interactive {
         command.env("GCM_INTERACTIVE", "auto");
     }
@@ -865,9 +902,27 @@ async fn git_run(
 #[cfg(test)]
 mod tests {
     use super::{
-        commit_message, is_auth, is_conflict, merge_gitignore, normalize_branch,
-        normalize_github_remote, parse_git_log, writing_project_dir_ok,
+        apply_proxy_env, commit_message, is_auth, is_conflict, merge_gitignore, normalize_branch,
+        normalize_github_remote, parse_git_log, writing_project_dir_ok, Command,
     };
+
+    /// Env entry applied to the command. Windows matches names
+    /// case-insensitively, so a probe may resolve to any spelling.
+    fn env_value(
+        env: &std::collections::HashMap<String, Option<String>>,
+        name: &str,
+    ) -> Option<String> {
+        #[cfg(windows)]
+        {
+            env.iter()
+                .find(|(key, _)| key.eq_ignore_ascii_case(name))
+                .and_then(|(_, value)| value.clone())
+        }
+        #[cfg(not(windows))]
+        {
+            env.get(name).and_then(|value| value.clone())
+        }
+    }
 
     #[test]
     fn keeps_the_repository_inside_one_project_folder() {
@@ -913,7 +968,59 @@ mod tests {
     #[test]
     fn keeps_an_existing_rule() {
         let merged = merge_gitignore("*.pdf\n");
-        assert_eq!(merged.matches("*.pdf").count(), 1);
+        assert_eq!(
+            merged.lines().filter(|line| line.trim() == "*.pdf").count(),
+            1
+        );
+    }
+
+    #[test]
+    fn keeps_pdf_assets_under_image_folders() {
+        let merged = merge_gitignore("");
+        let rules = merged.lines().map(str::trim).collect::<Vec<_>>();
+        let pdf_rule = rules.iter().position(|line| *line == "*.pdf").unwrap();
+        for rule in [
+            "!**/figures/**/*.pdf",
+            "!**/images/**/*.pdf",
+            "!**/img/**/*.pdf",
+            "!**/assets/**/*.pdf",
+            "!**/pictures/**/*.pdf",
+        ] {
+            let position = rules.iter().position(|line| *line == rule).unwrap();
+            assert!(position > pdf_rule, "{rule} must follow *.pdf");
+        }
+    }
+
+    #[test]
+    fn passes_the_effective_proxy_to_git_children() {
+        let mut command = Command::new("git");
+        apply_proxy_env(&mut command, Some("http://127.0.0.1:7890"));
+        let env = command
+            .as_std()
+            .get_envs()
+            .map(|(key, value)| {
+                (
+                    key.to_string_lossy().into_owned(),
+                    value.map(|v| v.to_string_lossy().into_owned()),
+                )
+            })
+            .collect::<std::collections::HashMap<_, _>>();
+        for key in [
+            "HTTP_PROXY",
+            "HTTPS_PROXY",
+            "ALL_PROXY",
+            "http_proxy",
+            "https_proxy",
+            "all_proxy",
+        ] {
+            assert_eq!(
+                env_value(&env, key).as_deref(),
+                Some("http://127.0.0.1:7890"),
+                "{key} must reach git"
+            );
+        }
+        assert!(env_value(&env, "NO_PROXY").is_some_and(|value| value.contains("127.0.0.1")));
+        assert!(env_value(&env, "no_proxy").is_some_and(|value| value.contains("127.0.0.1")));
     }
 
     #[test]

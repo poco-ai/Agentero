@@ -9,6 +9,7 @@
 //! history: teardown calls `session/delete` when the agent allows it, and the
 //! id stays hidden when it does not.
 
+use crate::features::agent::acp::client::close_acp_session_best_effort;
 use crate::features::agent::acp::terminal::AcpTerminalManager;
 use crate::features::agent::budget::POOL_TAKE_WAIT;
 use crate::features::agent::models::{AgentCollaborationEvent, AgentModelsEvent};
@@ -83,8 +84,12 @@ pub(crate) struct PooledSlot {
     /// When false, teardown may delete this session. Set once a turn bound
     /// the slot to a session the user is continuing.
     pub used: Arc<AtomicBool>,
+    /// `initialize` advertised `sessionCapabilities.close`.
+    pub supports_close: bool,
     /// `initialize` advertised `sessionCapabilities.delete`.
     pub supports_delete: bool,
+    /// `initialize` advertised `_meta.steering = { supported: true }`.
+    pub supports_steering: bool,
     /// Cached setup results for `snapshot_warm_result`.
     pub models: Arc<Mutex<Option<AgentModelsEvent>>>,
     pub collaboration: Arc<Mutex<Option<AgentCollaborationEvent>>>,
@@ -250,6 +255,46 @@ impl AgentWarmPool {
             slot.stop();
         }
         self.changed.notify_waiters();
+    }
+
+    /// Release an idle warm slot when it holds `session_id` open on an agent
+    /// that advertises `sessionCapabilities.close`.
+    ///
+    /// Called before `AgentQueryPool` replays `session_id` via `session/load`
+    /// or before a cold-path run resumes `session_id` on a separate process,
+    /// so the new process does not collide with the warm process's exclusive
+    /// writer lock (e.g. Codex's `thread_active_writer`). Idle slots bound to
+    /// other sessions or agents without `session/close` stay pooled untouched.
+    pub(crate) async fn release_idle_session(&self, agent_id: &str, session_id: &str) {
+        let session_id = session_id.trim();
+        if session_id.is_empty() {
+            return;
+        }
+        let slot = {
+            let mut slots = self.slots.lock().unwrap_or_else(|e| e.into_inner());
+            let matches = slots.entries.get(agent_id).is_some_and(|(_, slot)| {
+                slot.supports_close && slot.acp_session_id.to_string() == session_id
+            });
+            if matches {
+                slots
+                    .entries
+                    .remove_entry(agent_id)
+                    .map(|(_, (_, slot))| slot)
+            } else {
+                None
+            }
+        };
+        if let Some(slot) = slot {
+            self.changed.notify_waiters();
+            close_acp_session_best_effort(
+                &slot.connection,
+                agent_id,
+                &slot.acp_session_id,
+                slot.supports_close,
+            )
+            .await;
+            slot.stop();
+        }
     }
 
     pub(crate) fn start_warm(self: &Arc<Self>, key: &PoolKey) -> WarmTask {
@@ -678,7 +723,9 @@ mod slot_map_tests {
                     end,
                     activity,
                     used: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
+                    supports_close: false,
                     supports_delete: false,
+                    supports_steering: false,
                     models: Default::default(),
                     collaboration: Default::default(),
                     usage: Default::default(),
@@ -693,5 +740,84 @@ mod slot_map_tests {
             })
             .await
             .unwrap();
+    }
+
+    #[tokio::test]
+    async fn release_idle_session_closes_and_retires_matching_slot_only() {
+        use agent_client_protocol::v1::schema::{CloseSessionRequest, CloseSessionResponse};
+        use agent_client_protocol::{Agent, Client};
+        use std::sync::{Arc, Mutex};
+
+        let closed = Arc::new(Mutex::new(Vec::<String>::new()));
+        let recorded = closed.clone();
+        let agent = Agent.v1().on_receive_request(
+            async move |request: CloseSessionRequest, responder, _connection| {
+                recorded
+                    .lock()
+                    .unwrap()
+                    .push(request.session_id.to_string());
+                responder.respond(CloseSessionResponse::new())?;
+                Ok(())
+            },
+            agent_client_protocol::on_receive_request!(),
+        );
+
+        Client
+            .v1()
+            .connect_with(agent, async |connection| {
+                let pool = Arc::new(super::AgentWarmPool::new());
+                let make_slot = |agent_id: &str, session_id: &str, supports_close: bool| {
+                    let wanted = key(agent_id, "/vault");
+                    let warm = pool.start_warm(&wanted);
+                    let (end, _end_rx) = tokio::sync::watch::channel(false);
+                    let (activity, _activity_rx) = tokio::sync::watch::channel(0);
+                    let slot = super::PooledSlot {
+                        task_id: warm.id,
+                        cancellation: warm.cancellation.clone(),
+                        key: wanted.clone(),
+                        connection: connection.clone(),
+                        acp_session_id: super::SessionId::new(session_id),
+                        config_options: Vec::new(),
+                        can_resume: true,
+                        can_load: true,
+                        terminals: Arc::new(tokio::sync::Mutex::new(
+                            super::AcpTerminalManager::new(),
+                        )),
+                        registry: crate::features::agent::session::handlers::new_registry(),
+                        end,
+                        activity,
+                        used: Arc::new(std::sync::atomic::AtomicBool::new(true)),
+                        supports_close,
+                        supports_delete: false,
+                        supports_steering: false,
+                        models: Default::default(),
+                        collaboration: Default::default(),
+                        usage: Default::default(),
+                    };
+                    (warm, wanted, slot)
+                };
+
+                // Without `supports_close`, the idle slot stays pooled untouched.
+                let (_warm_no_close, key_no_close, slot_no_close) =
+                    make_slot("claude", "sess-a", false);
+                pool.publish(slot_no_close);
+                pool.release_idle_session("claude", "sess-a").await;
+                assert!(pool.take(&key_no_close).await.is_some());
+
+                // Mismatched session id leaves the slot pooled; matching id closes and retires it.
+                let (warm_close, key_close, slot_close) = make_slot("codex", "sess-b", true);
+                pool.publish(slot_close);
+                pool.release_idle_session("codex", "sess-other").await;
+                assert!(!warm_close.cancellation.is_cancelled());
+
+                pool.release_idle_session("codex", "sess-b").await;
+                assert!(warm_close.cancellation.is_cancelled());
+                assert!(pool.take(&key_close).await.is_none());
+                Ok(())
+            })
+            .await
+            .unwrap();
+
+        assert_eq!(*closed.lock().unwrap(), vec!["sess-b".to_string()]);
     }
 }

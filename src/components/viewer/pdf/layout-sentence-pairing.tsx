@@ -45,7 +45,6 @@ import {
 	translatedSentenceAtPoint,
 } from "@/lib/pdf/layout/visible-selection-rects";
 import { linkPreviewDragActive } from "@/lib/pdf/link-preview-drag";
-import { synctexHoverSupersedes } from "@/lib/tex/synctex-boxes";
 
 function spanFromTarget(
 	event: PointerEvent,
@@ -89,7 +88,7 @@ function selectionOwns(
 /**
  * Sentence hover stays active during reading and element selection.
  * `enabled: false` turns off both the hover wash and the double-click sentence
- * selection; the writing preview keeps only its SyncTeX line hover.
+ * selection; the writing preview has neither.
  */
 export function usePdfSentenceInteraction(
 	docId: string,
@@ -116,10 +115,6 @@ export function usePdfSentenceInteraction(
 			const event = pending;
 			pending = null;
 			if (!event) return;
-			if (synctexHoverSupersedes(docId)) {
-				clearLayoutSentenceHover();
-				return;
-			}
 			const page =
 				event.target instanceof Element
 					? event.target.closest<HTMLElement>(`[${EMBED_PAGE_ATTR}]`)
@@ -175,7 +170,6 @@ export function usePdfSentenceInteraction(
 		};
 
 		const onDoubleClick = (event: MouseEvent) => {
-			if (synctexHoverSupersedes(docId)) return;
 			if (!doubleClickRef.current || !(event.target instanceof Element)) return;
 			// The layout-element action card is the active toolbar for the
 			// element under the pointer. This same double-click must not also
@@ -336,6 +330,8 @@ export function PdfSentenceHighlight({
 	const hoverRef = useRef<HTMLDivElement>(null);
 	const frameRef = useRef<SVGSVGElement>(null);
 	const outlineRef = useRef<SVGPathElement>(null);
+	const selectedFrameRef = useRef<SVGSVGElement>(null);
+	const selectedOutlineRef = useRef<SVGPathElement>(null);
 	const chipRef = useRef<HTMLSpanElement>(null);
 	const repaintRef = useRef<(() => void) | null>(null);
 	useLayoutEffect(() => {
@@ -343,6 +339,8 @@ export function PdfSentenceHighlight({
 		const hoverLayer = hoverRef.current;
 		const frames = frameRef.current;
 		const outline = outlineRef.current;
+		const selectedFrames = selectedFrameRef.current;
+		const selectedOutline = selectedOutlineRef.current;
 		const chip = chipRef.current;
 		const shell = hoverLayer?.parentElement;
 		if (!selectedLayer || !hoverLayer || !shell) return;
@@ -357,6 +355,28 @@ export function PdfSentenceHighlight({
 		const bandsFor = (sentence: LayoutSentenceHover, page: DOMRect) =>
 			sentenceBandsOnPage(shell, docId, pageIndex, source, sentence, page);
 
+		// The outline the hover draws stays around a selected sentence, at the
+		// weight of a selected block frame, so the selection is still legible
+		// once the pointer has moved on.
+		const setSelectedOutline = (
+			bands: readonly SentenceFractionRect[],
+			page: DOMRect | null,
+		) => {
+			if (!selectedFrames || !selectedOutline) return;
+			if (bands.length && page) {
+				selectedFrames.setAttribute(
+					"viewBox",
+					`0 0 ${page.width} ${page.height}`,
+				);
+				selectedOutline.setAttribute(
+					"d",
+					sentenceOutlinePath(bands, page.width, page.height),
+				);
+			} else if (selectedOutline.hasAttribute("d")) {
+				selectedOutline.removeAttribute("d");
+			}
+		};
+
 		const paintSelected = () => {
 			const { action } = layoutElementActionStore.getState();
 			if (
@@ -364,6 +384,7 @@ export function PdfSentenceHighlight({
 				layoutSentenceScope(action.docId) !== layoutSentenceScope(docId)
 			) {
 				paintSentenceBands(selectedLayer, []);
+				setSelectedOutline([], null);
 				return;
 			}
 			const page = shell.getBoundingClientRect();
@@ -371,6 +392,7 @@ export function PdfSentenceHighlight({
 				sentence ? bandsFor(sentence, page) : [],
 			);
 			paintSentenceBands(selectedLayer, bands);
+			setSelectedOutline(bands, page);
 		};
 
 		const paintHover = () => {
@@ -475,6 +497,13 @@ export function PdfSentenceHighlight({
 			/>
 			{elementSelection ? (
 				<Fragment>
+					<svg
+						ref={selectedFrameRef}
+						className="pdf-layout-sentence-frames is-selected"
+						aria-hidden="true"
+					>
+						<path ref={selectedOutlineRef} />
+					</svg>
 					<svg
 						ref={frameRef}
 						className="pdf-layout-sentence-frames"

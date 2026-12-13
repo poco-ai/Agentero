@@ -218,6 +218,7 @@ pub(super) fn execute_blocking(vault: &Path, name: &str, args: &Value) -> Result
                     max_runs: args["max_runs"].as_u64().map(|v| v as u32),
                     max_duration_mins: None,
                 },
+                locale: None,
             })?;
             Ok(json!({
                 "resultsTable": LabStore::results_table_rel(&campaign.id),

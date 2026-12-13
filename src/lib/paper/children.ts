@@ -44,6 +44,24 @@ export function isPaperChildDocName(name: string): boolean {
 }
 
 /**
+ * Whether every path is a note a paper row can take in: a file whose name is a
+ * root-level paper document. Mixed or non-note selections keep treating a
+ * paper row as a leaf. Paths missing from the tree do not count.
+ */
+export function arePaperNotes(
+	paths: readonly string[],
+	nodeOf: (path: string) => NamedChild | undefined,
+): boolean {
+	return (
+		paths.length > 0 &&
+		paths.every((path) => {
+			const node = nodeOf(path);
+			return node?.kind === "file" && isPaperChildDocName(node.name);
+		})
+	);
+}
+
+/**
  * Root-level Markdown/HTML children of a paper folder.
  *
  * `PAPER.md` is the derived body and never listed. A single `NOTES.md` is the

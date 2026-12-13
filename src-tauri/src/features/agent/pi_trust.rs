@@ -707,6 +707,7 @@ mod tests {
         );
         let mut desc = AgentDescriptor {
             supports_shell: false,
+            supports_steering: false,
             id: "catalog-pi".into(),
             name: "Pi".into(),
             template: AgentTemplate::Pi,

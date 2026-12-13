@@ -11,6 +11,7 @@ import { createStore } from "zustand/vanilla";
 import { isAgentDockPath } from "@/lib/agent/agent-dock-path";
 import type { AgentSessionRef } from "@/lib/agent/session-ref";
 import type { Json } from "@/lib/core/bindings";
+import { basenameOf, normalizePath, toVaultRelative } from "@/lib/core/path";
 import {
 	chromeLayoutStore,
 	deriveEffectiveShell,
@@ -19,15 +20,29 @@ import {
 	patchWorkspaceLayout,
 	registerLayoutFlush,
 } from "@/lib/layout";
+import { isPaperNoteDocPath } from "@/lib/paper/children";
+import { paperDirFromPath } from "@/lib/paper/detect";
+import { libraryStore } from "@/lib/paper/library-store";
+import { notesPathForPaper } from "@/lib/paper/paths";
 import { cancelPdfNavigationForTab } from "@/lib/pdf/pending-pdf-page";
 import { layout, setLayoutMode, uiStore } from "@/lib/shell/ui-store";
+import { joinVaultPath } from "@/lib/vault/path";
 import { isFreshWindow } from "@/lib/vault/session";
-import { getVaultPath, vaultLoadGeneration } from "@/lib/vault/store";
+import {
+	getVaultPath,
+	vaultLoadGeneration,
+	vaultStore,
+} from "@/lib/vault/store";
 import {
 	type SidebarBrowserTarget,
 	sidebarBrowserUrl,
 } from "@/lib/web-view/sidebar-browser-url";
 import { isCrossDockTransfer } from "@/lib/workspace/dock-transfer-registry";
+import {
+	isMainPaperNote,
+	paperNotesDir,
+	rememberPaperNote,
+} from "@/lib/workspace/paper-notes";
 import {
 	comparisonDirectionBetween,
 	type PdfComparisonDirection,
@@ -35,13 +50,16 @@ import {
 	settlePdfComparisons,
 } from "@/lib/workspace/pdf-comparison-layout";
 import { needsSave, prepareLeave } from "@/lib/workspace/prepare-leave";
-import type {
-	SidebarFileData,
-	SidebarFileTarget,
+import { patchSidebarDocument } from "@/lib/workspace/sidebar-documents";
+import {
+	type SidebarFileData,
+	type SidebarFileTarget,
+	sidebarVaultRelative,
 } from "@/lib/workspace/sidebar-files";
 import { currentWindowLabel } from "@/lib/workspace/store";
 import { extractTabsFromLayout } from "@/lib/workspace/tabs";
 import { createViewId } from "@/lib/workspace/tabs/model";
+import { paperNotePaneTitle } from "@/lib/workspace/tabs/notes-split";
 
 export type SidebarAgentTarget = {
 	kind: "agent";
@@ -51,15 +69,21 @@ export type SidebarAgentTarget = {
 };
 /** Vault file browser: left preview, right tree. */
 export type SidebarFilesTarget = { kind: "files" };
+/** Vault knowledge graph (Markdown wikilinks + paper citations). */
+export type SidebarGraphTarget = { kind: "graph" };
 /** Embedded shell. `cwd` is only the starting directory, never a session id:
  *  restoring the rail respawns the shell instead of replaying its buffer. */
 export type SidebarTerminalTarget = { kind: "terminal"; cwd?: string | null };
+/** Antigravity-style 4-tab Swarm monitor hosted in the collapsible right rail. */
+export type SidebarSwarmTarget = { kind: "swarm"; swarmId: string };
 export type SidebarTarget =
 	| SidebarAgentTarget
 	| SidebarFileTarget
 	| SidebarBrowserTarget
 	| SidebarFilesTarget
-	| SidebarTerminalTarget;
+	| SidebarGraphTarget
+	| SidebarTerminalTarget
+	| SidebarSwarmTarget;
 export type SidebarPanelTarget =
 	| SidebarTarget
 	| { kind: "launcher"; notesPath?: string | null; focusSearch?: boolean };
@@ -74,7 +98,20 @@ type SidebarSnapshot = {
 export type SidebarPanelParams = {
 	target: SidebarPanelTarget;
 	file?: SidebarFileData;
+	/** Canonical notes path for a paper-note target, not for other paper files. */
+	paperNotes?: string | null;
 };
+
+export function sidebarExtraNotePath(
+	vaultPath: string,
+	{ target, paperNotes }: SidebarPanelParams,
+): string | null {
+	if (!vaultPath || target.kind !== "notes" || !paperNotes) return null;
+	return isMainPaperNote(basenameOf(target.vaultRelPath))
+		? null
+		: joinVaultPath(vaultPath, target.vaultRelPath);
+}
+
 type OpenOptions = {
 	replace?: string;
 	canOpen?: () => boolean;
@@ -88,6 +125,10 @@ export const sidebarChatState = createStore<{
 	scopeId: string | null;
 	sessionId: string;
 }>(() => ({ scopeId: null, sessionId: "draft" }));
+
+export const sidebarSwarmState = createStore<{
+	swarmId: string | null;
+}>(() => ({ swarmId: null }));
 
 type DockOptions = {
 	title: (target: SidebarPanelTarget) => string;
@@ -131,6 +172,16 @@ function sameTarget(left: SidebarPanelTarget, right: SidebarPanelTarget) {
 	if (left.kind === "files" || right.kind === "files") {
 		return left.kind === "files" && right.kind === "files";
 	}
+	if (left.kind === "graph" || right.kind === "graph") {
+		return left.kind === "graph" && right.kind === "graph";
+	}
+	if (left.kind === "swarm" || right.kind === "swarm") {
+		return (
+			left.kind === "swarm" &&
+			right.kind === "swarm" &&
+			left.swarmId === right.swarmId
+		);
+	}
 	return (
 		left.kind === right.kind &&
 		left.vaultRelPath === right.vaultRelPath &&
@@ -139,6 +190,17 @@ function sameTarget(left: SidebarPanelTarget, right: SidebarPanelTarget) {
 			(right.pane === "translation" &&
 				left.sourceViewId === right.sourceViewId))
 	);
+}
+
+// Match the case-sensitive identity used by sidebar targets and the paper catalog.
+function remapSidebarPathUnder(path: string, from: string, to: string): string {
+	const current = normalizePath(path);
+	const source = normalizePath(from);
+	const destination = normalizePath(to);
+	if (current === source) return destination;
+	return current.startsWith(`${source}/`)
+		? `${destination}${current.slice(source.length)}`
+		: path;
 }
 
 type SerializedGridNode = {
@@ -218,7 +280,10 @@ function collectSidebarGridGroups(
 function sidebarLayoutSnapshot(
 	layout: unknown,
 	targets: ReadonlyMap<string, SidebarTarget>,
-	title: (target: SidebarPanelTarget) => string,
+	presentation: (
+		target: SidebarTarget,
+		savedTitle: unknown,
+	) => Pick<GroupviewPanelState, "title" | "params">,
 ): SerializedDockview | null {
 	if (!layout || typeof layout !== "object" || !targets.size) return null;
 	const raw = layout as Partial<SerializedDockview>;
@@ -241,8 +306,7 @@ function sidebarLayoutSnapshot(
 			...saved,
 			id: panelId,
 			contentComponent: target.kind,
-			title: title(target),
-			params: { target },
+			...presentation(target, saved.title),
 		};
 	}
 	const groups = new Set<string>();
@@ -282,7 +346,12 @@ function isSidebarTarget(target: SidebarTarget | undefined): boolean {
 		case "research-table":
 			return typeof target.vaultRelPath === "string";
 		case "files":
+		case "graph":
 			return true;
+		case "swarm":
+			return (
+				typeof target.swarmId === "string" && target.swarmId.trim().length > 0
+			);
 		case "terminal":
 			return (
 				target.cwd === undefined ||
@@ -366,6 +435,30 @@ function createSidebarDock(
 	let savedJson: string | null = null;
 	const current = () => !disposed && getVaultPath() === vaultPath;
 	const panels = () => api.panels;
+	let folders = vaultStore.getState().paperFolders;
+	let papers = libraryStore.getState().paperMetaByRelPath;
+	const presentation = (target: SidebarPanelTarget) => {
+		if (target.kind !== "notes") return { title: options.title(target) };
+		const path = joinVaultPath(vaultPath, target.vaultRelPath);
+		// Require a tree-confirmed paper before exposing note-only actions.
+		const paper = folders.length ? paperDirFromPath(path, folders) : null;
+		const name = basenameOf(target.vaultRelPath);
+		if (paper && isPaperNoteDocPath(path, paper)) {
+			const paperNotes = notesPathForPaper(paper);
+			// Keep explicit case variants of NOTES.md as ordinary sidebar files.
+			if (
+				!isMainPaperNote(name) ||
+				normalizePath(path) === normalizePath(paperNotes)
+			) {
+				const meta = papers.get(toVaultRelative(vaultPath, paper));
+				return {
+					paperNotes,
+					title: paperNotePaneTitle(path, paperNotes, meta ?? null),
+				};
+			}
+		}
+		return { paperNotes: null, title: name };
+	};
 	const relayout = (width: number) => {
 		if (!ready || !current() || width <= 0 || api.height <= 0) return false;
 		api.layout(width, api.height, true);
@@ -463,11 +556,12 @@ function createSidebarDock(
 					direction: "within" as const,
 					index: placement?.index,
 				};
+		const { title, paperNotes } = presentation(target);
 		return api.addPanel({
 			id: viewId,
 			component: target.kind,
-			params: { target, file } satisfies SidebarPanelParams,
-			title: options.title(target),
+			params: { target, file, paperNotes } satisfies SidebarPanelParams,
+			title,
 			renderer: "always",
 			position,
 		});
@@ -484,7 +578,13 @@ function createSidebarDock(
 		const serializedLayout = sidebarLayoutSnapshot(
 			api.toJSON(),
 			targetById,
-			options.title,
+			(target, savedTitle) => ({
+				title:
+					target.kind === "notes" && typeof savedTitle === "string"
+						? savedTitle
+						: options.title(target),
+				params: { target },
+			}),
 		);
 		const activeViewId = api.activePanel?.id ?? null;
 		const lastAgentViewId = tabs.find(
@@ -513,6 +613,10 @@ function createSidebarDock(
 		if (!ready || !current()) return;
 		const activePanel = api.activePanel;
 		const active = activePanel && targetOf(activePanel);
+		const nextSwarmId = active?.kind === "swarm" ? active.swarmId : null;
+		if (sidebarSwarmState.getState().swarmId !== nextSwarmId) {
+			sidebarSwarmState.setState({ swarmId: nextSwarmId });
+		}
 		if (active?.kind === "agent") {
 			const sessionId = active.sessionRef?.id ?? "draft";
 			const state = sidebarChatState.getState();
@@ -544,7 +648,30 @@ function createSidebarDock(
 		}
 		save();
 	};
+	const refreshPaperNotes = () => {
+		if (!ready || !current()) return;
+		for (const panel of panels()) {
+			const params = panel.params as SidebarPanelParams;
+			if (params.target.kind !== "notes") continue;
+			const { title, paperNotes } = presentation(params.target);
+			if (params.paperNotes !== paperNotes)
+				panel.api.updateParameters({ paperNotes });
+			if (panel.api.title !== title) panel.api.setTitle(title);
+			patchSidebarDocument(panel.id, { title, notesPath: paperNotes });
+		}
+		save();
+	};
 	const subscriptions = [
+		vaultStore.subscribe((state, previous) => {
+			if (state.paperFolders === previous.paperFolders) return;
+			folders = state.paperFolders;
+			refreshPaperNotes();
+		}),
+		libraryStore.subscribe((state, previous) => {
+			if (state.paperMetaByRelPath === previous.paperMetaByRelPath) return;
+			papers = state.paperMetaByRelPath;
+			refreshPaperNotes();
+		}),
 		api.onDidLayoutChange(syncActive),
 		api.onDidMovePanel(save),
 		api.onDidActivePanelChange(syncActive),
@@ -593,7 +720,10 @@ function createSidebarDock(
 			}
 		}
 		const restoredLayoutSnapshot = saved?.layout
-			? sidebarLayoutSnapshot(saved.layout, targetById, options.title)
+			? sidebarLayoutSnapshot(saved.layout, targetById, (target) => {
+					const { title, paperNotes } = presentation(target);
+					return { title, params: { target, paperNotes } };
+				})
 			: null;
 		let restoredLayout = false;
 		if (restoredLayoutSnapshot) {
@@ -657,6 +787,92 @@ function createSidebarDock(
 				.filter(
 					(target): target is SidebarAgentTarget => target.kind === "agent",
 				);
+		},
+		remapPaths(fromAbs: string, toAbs: string, fromRel: string, toRel: string) {
+			if (!ready || !current()) return;
+			// The move is already committed, but the tree and catalog are refreshed
+			// afterwards. Resolve titles and ownership against the moved paths now.
+			folders = folders.map((path) =>
+				remapSidebarPathUnder(path, fromAbs, toAbs),
+			);
+			papers = new Map(
+				[...papers].map(([path, meta]) => [
+					remapSidebarPathUnder(path, fromRel, toRel),
+					meta,
+				]),
+			);
+			for (const panel of panels()) {
+				const target = targetOf(panel);
+				if (!("vaultRelPath" in target)) continue;
+				const vaultRelPath = remapSidebarPathUnder(
+					target.vaultRelPath,
+					fromRel,
+					toRel,
+				);
+				if (vaultRelPath === target.vaultRelPath) continue;
+				const next = { ...target, vaultRelPath };
+				const { title, paperNotes } = presentation(next);
+				panel.api.updateParameters({
+					target: next,
+					file: undefined,
+					paperNotes,
+				});
+				if (panel.api.title !== title) panel.api.setTitle(title);
+				patchSidebarDocument(panel.id, {
+					path: joinVaultPath(vaultPath, vaultRelPath),
+					title,
+					...(paperNotes !== undefined ? { notesPath: paperNotes } : {}),
+					// A local HTML grant is scoped to its old path.
+					...(target.kind === "html" ? { loaded: false } : {}),
+				});
+			}
+			save();
+		},
+		/** Swap a rail notes tab to another note of the same paper, in place. */
+		async switchNote(viewId: string, notePath: string) {
+			if (!ready || !current()) return;
+			const panel = api.getPanel(viewId);
+			if (!panel) return;
+			const target = targetOf(panel);
+			if (target.kind !== "notes") return;
+			const vaultRelPath = sidebarVaultRelative(vaultPath, notePath);
+			if (!vaultRelPath || vaultRelPath === target.vaultRelPath) return;
+			const next = { kind: "notes", vaultRelPath } satisfies SidebarFileTarget;
+			const { title, paperNotes } = presentation(next);
+			if (!paperNotes) return;
+			const opened = find(next);
+			if (opened && opened.id !== panel.id) {
+				opened.api.setActive();
+				return;
+			}
+			// The panel keeps its id, so flush the note it shows before swapping
+			// the document underneath it.
+			if (needsSave([viewId])) {
+				if (
+					!(await prepareLeave({ reason: "replace-view", viewIds: [viewId] }))
+				)
+					return;
+				if (!current()) return;
+			}
+			const after = api.getPanel(viewId);
+			if (!after) return;
+			after.api.updateParameters({ target: next, file: undefined, paperNotes });
+			if (after.api.title !== title) after.api.setTitle(title);
+			patchSidebarDocument(after.id, {
+				path: joinVaultPath(vaultPath, vaultRelPath),
+				title,
+				notesPath: paperNotes,
+				// The panel loader re-reads by path and bumps the editor keys.
+				loaded: false,
+				markdownDirty: false,
+				notesDirty: false,
+			});
+			// The rail and the main notes column share one "last opened" record.
+			rememberPaperNote(
+				paperNotesDir(paperNotes),
+				joinVaultPath(vaultPath, vaultRelPath),
+			);
+			save();
 		},
 		updateAgent(viewId: string, target: SidebarAgentTarget) {
 			const panel = api.getPanel(viewId);
@@ -812,6 +1028,9 @@ function createSidebarDock(
 		},
 		dispose() {
 			disposed = true;
+			if (sidebarSwarmState.getState().swarmId !== null) {
+				sidebarSwarmState.setState({ swarmId: null });
+			}
 			for (const panel of panels()) cancelPdfNavigationForTab(panel.id);
 			for (const subscription of subscriptions) {
 				if (typeof subscription === "function") subscription();
@@ -851,6 +1070,15 @@ export function settleSidebarComparisons(width: number) {
 
 export function sidebarAgentTargets(): SidebarAgentTarget[] {
 	return dock?.agents() ?? [];
+}
+
+export function remapSidebarPaths(
+	fromAbs: string,
+	toAbs: string,
+	fromRel: string,
+	toRel: string,
+): void {
+	dock?.remapPaths(fromAbs, toAbs, fromRel, toRel);
 }
 
 export function updateSidebarAgentTarget(
@@ -929,6 +1157,14 @@ export function openOrActivateSidebarTarget(
 			),
 		);
 	});
+}
+
+/** Show another note of the same paper in one rail notes tab, in place. */
+export async function switchSidebarPaperNote(
+	viewId: string,
+	notePath: string,
+): Promise<void> {
+	await dock?.switchNote(viewId, notePath);
 }
 
 export async function closeSidebarTab(viewId: string) {

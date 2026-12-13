@@ -6,7 +6,9 @@
 
 import i18n from "@/i18n";
 import { track } from "@/lib/activity";
+import type { ExportSelection } from "@/lib/core/bindings";
 import { commands } from "@/lib/core/bindings";
+import { copyTextToClipboard } from "@/lib/core/clipboard";
 import { errorText } from "@/lib/core/error";
 import { callApiResult } from "@/lib/core/ipc";
 import { logger } from "@/lib/core/logger";
@@ -26,12 +28,17 @@ import {
 import {
 	copyPaperFolder,
 	type PaperMetaPatch,
+	previewPaperExport,
 	rescanPapers,
 	resolveIdentifierMetadata,
 	setPaperTags,
 	syncPublication,
 	updatePaperMeta,
 } from "@/lib/paper/api";
+import type {
+	PaperCitationStyle,
+	PaperQuickCopyFormat,
+} from "@/lib/paper/export-prefs";
 import {
 	libraryStore,
 	refreshLibrary,
@@ -137,6 +144,87 @@ export async function libraryExport(): Promise<void> {
 	} finally {
 		setLibraryIoBusy(null);
 	}
+}
+
+/**
+ * Export a paper-library selection (folder / explicit papers / whole
+ * catalog) as a background `libraryIo` job: save dialog + file write,
+ * cancellable and non-blocking. `format`/`style` flow through the job params
+ * to the renderer executor.
+ */
+export async function libraryExportSelection(params: {
+	vaultPath: string;
+	selection: ExportSelection;
+	format: string;
+	style?: string;
+}): Promise<void> {
+	if (libraryStore.getState().ioBusy) return;
+	setLibraryIoBusy("export");
+	try {
+		await enqueueTaskSettled({
+			kind: "libraryIo",
+			vaultPath: params.vaultPath,
+			path: "",
+			params: {
+				op: "export",
+				format: params.format,
+				style: params.style ?? null,
+				selection: params.selection,
+			},
+		});
+	} catch (e) {
+		notifyError(errorText(e));
+	} finally {
+		setLibraryIoBusy(null);
+	}
+}
+
+/**
+ * Single-paper quick copy: one citation (or the BibTeX entry) straight to
+ * the clipboard with a toast — no panel. Shares the panel's generator, so
+ * the output matches the panel preview exactly.
+ */
+export async function copyPaperCitation(
+	paper: PaperMetadata,
+	format: PaperQuickCopyFormat,
+): Promise<void> {
+	const vaultPath = getVaultPath();
+	if (!vaultPath || !paper.path) {
+		notifyError(i18n.t("sidebar:papersLibrary.copyCitation.unavailable"));
+		return;
+	}
+	const style =
+		format === "bibtex" ? undefined : (format as PaperCitationStyle);
+	try {
+		const result = await previewPaperExport({
+			vaultPath,
+			format: format === "bibtex" ? "bibtex" : "text",
+			style,
+			selection: { kind: "paths", paths: [paper.path] },
+		});
+		const content = result.content.trim();
+		if (!content) {
+			notifyError(i18n.t("sidebar:papersLibrary.copyCitation.unavailable"));
+			return;
+		}
+		await copyTextToClipboard(content, {
+			successMessage: i18n.t("sidebar:papersLibrary.copyCitation.copied", {
+				format: citationFormatLabel(format),
+			}),
+			errorMessage: i18n.t("sidebar:papersLibrary.copyCitation.failed"),
+		});
+	} catch (e) {
+		notifyError(errorText(e));
+	}
+}
+
+/** Display label for a quick-copy format, used in toasts. */
+export function citationFormatLabel(format: PaperQuickCopyFormat): string {
+	if (format === "bibtex") return "BibTeX";
+	if (format === "apa") return i18n.t("sidebar:papersLibrary.style.apa");
+	if (format === "gbt7714")
+		return i18n.t("sidebar:papersLibrary.style.gbt7714");
+	return i18n.t("sidebar:papersLibrary.style.mla");
 }
 
 export async function libraryImport(parentDir?: string): Promise<void> {

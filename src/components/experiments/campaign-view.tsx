@@ -13,16 +13,28 @@ import {
 	ClipboardCopy,
 	ExternalLink,
 	GitBranch,
+	Pencil,
 	Play,
 	Plus,
 	RefreshCw,
 	Table2,
+	Trash2,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { TableViewer } from "@/components/research-table/table-viewer";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
+import {
+	Dialog,
+	DialogContent,
+	DialogFooter,
+	DialogHeader,
+	DialogTitle,
+} from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
 import type { AutonomyMode } from "@/lib/core/bindings";
 import { errorText } from "@/lib/core/error";
 import { notifyError, notifySuccess } from "@/lib/core/notify";
@@ -32,11 +44,17 @@ import {
 	type LabRun,
 	useLabStore,
 } from "@/lib/experiments/lab-store";
+import { campaignVirtualPath } from "@/lib/experiments/path";
 import { parseResearchTable } from "@/lib/research-table/model";
 import { readVaultFile } from "@/lib/vault/fs";
 import { joinVaultPath } from "@/lib/vault/path";
-import { openPath, selectExperiments } from "@/lib/workspace/navigation";
+import {
+	closeTab,
+	openPath,
+	selectExperiments,
+} from "@/lib/workspace/navigation";
 import { persistTextFile } from "@/lib/workspace/persistence";
+import { getTabs } from "@/lib/workspace/store";
 import { textEditorFor } from "@/lib/workspace/text-editor-flush";
 import { FrontierMiniChart, LiveMetricsChart } from "./mini-charts";
 import { NewRunDialog } from "./new-run-dialog";
@@ -95,6 +113,7 @@ export function CampaignView({
 	const loadMachines = useLabStore((s) => s.loadMachines);
 	const loadCampaignDetail = useLabStore((s) => s.loadCampaignDetail);
 	const updateCampaign = useLabStore((s) => s.updateCampaign);
+	const deleteCampaign = useLabStore((s) => s.deleteCampaign);
 	const startRun = useLabStore((s) => s.startRun);
 	const loadRunMetrics = useLabStore((s) => s.loadRunMetrics);
 
@@ -108,6 +127,10 @@ export function CampaignView({
 	const [selectedRunId, setSelectedRunId] = useState<string | null>(null);
 	const [checkedRunIds, setCheckedRunIds] = useState<Set<string>>(new Set());
 	const [runDialogOpen, setRunDialogOpen] = useState(false);
+	const [editOpen, setEditOpen] = useState(false);
+	const [editTitle, setEditTitle] = useState("");
+	const [editGoal, setEditGoal] = useState("");
+	const [savingEdit, setSavingEdit] = useState(false);
 
 	// File-backed TableViewer state for results.table.json
 	const [diskReload, setDiskReload] = useState(0);
@@ -236,6 +259,59 @@ export function CampaignView({
 		}
 	};
 
+	const openEdit = () => {
+		if (!campaign) return;
+		setEditTitle(campaign.title);
+		setEditGoal(campaign.goal ?? "");
+		setEditOpen(true);
+	};
+
+	const saveEdit = async () => {
+		if (!vaultPath || !campaign || !editTitle.trim()) return;
+		setSavingEdit(true);
+		try {
+			await updateCampaign({
+				vault: vaultPath,
+				campaignId: campaign.id,
+				title: editTitle.trim(),
+				goal: editGoal.trim() || null,
+				autonomy: null,
+				defaultMachine: null,
+				allowedMachines: null,
+				repoPath: null,
+				baseBranch: null,
+				envCmd: null,
+				linkedPapers: null,
+				linkedNotes: null,
+				maxRuns: null,
+				agentSessionId: null,
+			});
+			setEditOpen(false);
+		} catch (err) {
+			notifyError(errorText(err));
+		} finally {
+			setSavingEdit(false);
+		}
+	};
+
+	const removeCampaign = async () => {
+		if (!vaultPath || !campaign) return;
+		const confirmed = window.confirm(
+			t("campaign.deleteConfirm", { title: campaign.title }),
+		);
+		if (!confirmed) return;
+		try {
+			const removed = await deleteCampaign(vaultPath, campaign.id);
+			if (!removed) return;
+			const virtualPath = campaignVirtualPath(campaign.id);
+			const tab = getTabs().find((item) => item.path === virtualPath);
+			if (tab) closeTab(tab.id);
+			selectExperiments();
+		} catch (err) {
+			notifyError(errorText(err));
+		}
+	};
+
 	const copyLatex = async () => {
 		if (!tableSeed) return;
 		try {
@@ -311,6 +387,28 @@ export function CampaignView({
 					>
 						<RefreshCw className="size-3.5" />
 					</Button>
+					{campaign ? (
+						<>
+							<Button
+								variant="ghost"
+								size="icon"
+								className="size-7"
+								onClick={openEdit}
+								aria-label={t("campaign.edit")}
+							>
+								<Pencil className="size-3.5" />
+							</Button>
+							<Button
+								variant="ghost"
+								size="icon"
+								className="size-7 text-muted-foreground hover:text-destructive"
+								onClick={() => void removeCampaign()}
+								aria-label={t("campaign.delete")}
+							>
+								<Trash2 className="size-3.5" />
+							</Button>
+						</>
+					) : null}
 					{campaign ? (
 						<Button size="sm" onClick={() => setRunDialogOpen(true)}>
 							<Plus className="mr-1 size-3.5" />
@@ -620,6 +718,48 @@ export function CampaignView({
 					onCreated={(r) => setSelectedRunId(r.id)}
 				/>
 			) : null}
+
+			<Dialog open={editOpen} onOpenChange={setEditOpen}>
+				<DialogContent className="max-w-md">
+					<DialogHeader>
+						<DialogTitle>{t("campaign.editTitle")}</DialogTitle>
+					</DialogHeader>
+					<div className="flex flex-col gap-3 text-xs">
+						<div className="flex flex-col gap-1">
+							<Label>{t("campaign.titleLabel")}</Label>
+							<Input
+								value={editTitle}
+								onChange={(e) => setEditTitle(e.target.value)}
+								placeholder={t("campaign.titlePlaceholder")}
+							/>
+						</div>
+						<div className="flex flex-col gap-1">
+							<Label>{t("campaign.goalLabel")}</Label>
+							<Textarea
+								rows={3}
+								value={editGoal}
+								onChange={(e) => setEditGoal(e.target.value)}
+								placeholder={t("campaign.goalPlaceholder")}
+							/>
+						</div>
+					</div>
+					<DialogFooter>
+						<Button
+							variant="outline"
+							onClick={() => setEditOpen(false)}
+							disabled={savingEdit}
+						>
+							{t("cancel")}
+						</Button>
+						<Button
+							onClick={() => void saveEdit()}
+							disabled={savingEdit || !editTitle.trim()}
+						>
+							{t("campaign.save")}
+						</Button>
+					</DialogFooter>
+				</DialogContent>
+			</Dialog>
 		</div>
 	);
 }

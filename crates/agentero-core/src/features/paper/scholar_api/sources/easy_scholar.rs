@@ -99,6 +99,11 @@ fn parse_response(
             category: None,
         });
     }
+    // `serde_json::Map` iteration order flips between BTreeMap and IndexMap
+    // depending on the `preserve_order` feature (workspace feature
+    // unification via tauri enables it), so sort by system for a stable tag
+    // projection independent of how the workspace was built.
+    ranks.sort_by(|a, b| a.system.cmp(&b.system));
 
     Ok(VenueMetrics {
         venue_name: venue.to_string(),

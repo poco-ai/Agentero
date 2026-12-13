@@ -4,8 +4,8 @@
  * of the source text layer.
  */
 
+import { useCapability } from "@embedpdf/core/react";
 import type { PdfLinkAnnoObject } from "@embedpdf/models";
-import { useAnnotationCapability } from "@embedpdf/plugin-annotation/react";
 import { useDocumentManagerCapability } from "@embedpdf/plugin-document-manager/react";
 import {
 	GlobalPointerProvider,
@@ -72,6 +72,7 @@ import { openExternalUrl } from "@/lib/core/open-external";
 import { sameRelPaperPath } from "@/lib/core/path";
 import { destinationInPageBox } from "@/lib/pdf/citation-dest-keys";
 import { usePdfTranslationSourceId } from "@/lib/pdf/document-surface";
+import { PdfAnnotationPlugin } from "@/lib/pdf/highlight/annotation-plugin";
 import { partitionHighlightPaint } from "@/lib/pdf/highlight/translated-geometry";
 import { mirrorLayoutResultToTranslation } from "@/lib/pdf/layout";
 import {
@@ -128,6 +129,7 @@ const EMPTY_HANDLERS: PdfPageHandlers = {
 	onDeleteHighlightAnnotation: NOOP,
 	onEditHighlightAnnotation: NOOP,
 	onChangeHighlightColor: NOOP,
+	isSidecarAnnotation: () => true,
 	onOpenComment: NOOP,
 	onLeavePin: NOOP,
 	onSaveComment: NOOP,
@@ -199,6 +201,7 @@ export function PdfTranslationViewerInner({
 		layoutTranslateProgress,
 		layoutTranslatePageCounts,
 		layoutTranslatePartial,
+		retryReflow,
 		reflowReady,
 		reflowOutput,
 		exportTranslatedPdf,
@@ -259,7 +262,9 @@ export function PdfTranslationViewerInner({
 	usePdfSentenceInteraction(docId, hostRef, undefined, {
 		enabled: hoverRegions !== null,
 	});
-	const { provides: annotationCap } = useAnnotationCapability();
+	const { provides: annotationCap } = useCapability<PdfAnnotationPlugin>(
+		PdfAnnotationPlugin.id,
+	);
 	const onHighlightsChangeRef = useRef(onHighlightsChange);
 	onHighlightsChangeRef.current = onHighlightsChange;
 	const highlights = usePdfHighlights({
@@ -657,6 +662,7 @@ export function PdfTranslationViewerInner({
 				layoutTranslateProgress={layoutTranslateProgress}
 				layoutTranslatePageCounts={layoutTranslatePageCounts}
 				layoutTranslatePartial={layoutTranslatePartial}
+				onRetryReflow={retryReflow}
 				// 对照 mode hands the export control to this pane: it owns the
 				// generated pages the reader toolbar would otherwise export.
 				onExport={reflowReady ? exportTranslatedPdf : undefined}
@@ -726,6 +732,7 @@ export function PdfTranslationViewerInner({
 								<PdfCitationPreview
 									screen={citationPreview.screen}
 									matched={citationPreview.matched}
+									paperPath={paperRelPath ?? null}
 									importMenu={citationImportMenu}
 									onPointerEnter={markCitationHoverEnter}
 									onPointerLeave={scheduleCitationHide}

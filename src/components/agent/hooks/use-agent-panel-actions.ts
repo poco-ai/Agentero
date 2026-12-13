@@ -31,6 +31,7 @@ import {
 } from "@/lib/agent/session-meta-store";
 import { sessionHistoryItem } from "@/lib/agent/session-ref";
 import { formatTranscriptAsMarkdown } from "@/lib/agent/transcript-markdown";
+import { persistSessionTurnMarkups } from "@/lib/agent/turn-markup-persistence";
 import { zenStore } from "@/lib/agent/zen-store";
 import { copyTextToClipboard } from "@/lib/core/clipboard";
 import { notifyError } from "@/lib/core/notify";
@@ -230,6 +231,7 @@ export function useAgentPanelActions({
 					sourceSession?.agentId ?? agentId,
 					sourceDurableId,
 				);
+				persistSessionTurnMarkups(agentId, newId, forkedRecord.lines);
 			}
 
 			if (workspace) {

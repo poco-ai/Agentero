@@ -60,7 +60,32 @@ type PdfViewerLoadError =
 	| { stage: "engine"; message: string; retry: () => void }
 	| { stage: "document"; message: string };
 
+export type PdfReadingControls = {
+	page: number;
+	total: number;
+	goToPage: (page: number) => void;
+	zoom: number;
+	setZoom: (zoom: number) => void;
+	fitWidth: () => void;
+	selection: SelectionMenuState | null;
+	closeSelection: () => void;
+	pageText: () => string;
+	search: {
+		query: string;
+		update: (query: string) => void;
+		total: number;
+		active: number;
+		next: () => void;
+		previous: () => void;
+		close: () => void;
+	};
+};
+
 export type PdfViewerProps = {
+	/** Hosts with limited space can place controls outside the page viewport. */
+	renderReadingControls?: (controls: PdfReadingControls) => ReactNode;
+	/** Override the resume key for clients that can open several vaults. */
+	readingPositionKey?: string;
 	/**
 	 * PDF source: local `blob:` (bytes via fs) or remote https. Prefer local
 	 * vault PDF; remote URL is fallback when download fails.
@@ -338,6 +363,8 @@ export type PageAnnotationComment = {
 	 * mark is removed instead of leaving an empty highlight (#491).
 	 */
 	isNew?: boolean;
+	/** The annotation lives in the PDF file; show it but never edit or delete it. */
+	readOnly?: boolean;
 };
 
 /**

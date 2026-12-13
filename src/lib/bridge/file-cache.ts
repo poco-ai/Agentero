@@ -1,3 +1,25 @@
+export function cachePrefix(scope: string) {
+	return scope ? `${JSON.stringify(scope)}:` : "";
+}
+
+export async function deleteScopedFiles(scope: string) {
+	if (!scope) return;
+	const db = await openDatabase();
+	if (!db) return;
+	try {
+		const tx = db.transaction(STORE_NAME, "readwrite");
+		for (const type of ["bridge-file:", "remote-pdf:"]) {
+			const prefix = type + cachePrefix(scope);
+			tx.objectStore(STORE_NAME).delete(
+				IDBKeyRange.bound(prefix, `${prefix}\uffff`),
+			);
+		}
+		await transactionDone(tx);
+	} finally {
+		db.close();
+	}
+}
+
 const DB_NAME = "agentero-bridge-files";
 const STORE_NAME = "files";
 const MAX_CACHE_BYTES = 512 * 1024 * 1024;
@@ -12,7 +34,7 @@ export type BridgeFileVersion = {
 type CachedFile = {
 	key: string;
 	size: number;
-	blob: Blob;
+	blob: Blob | ArrayBuffer;
 	accessedAt: number;
 	modifiedAt?: number;
 	sha256?: string;
@@ -55,7 +77,11 @@ async function getCachedFile(
 		request.onsuccess = () => {
 			const cached = request.result as CachedFile | undefined;
 			if (!cached || !matches(cached)) return;
-			blob = cached.blob;
+			blob =
+				cached.blob instanceof Blob
+					? cached.blob
+					: new Blob([cached.blob], { type: "application/pdf" });
+			if (cached.blob instanceof Blob) return;
 			store.put({ ...cached, accessedAt: Date.now() });
 		};
 		await transactionDone(transaction);
@@ -68,20 +94,28 @@ async function getCachedFile(
 }
 
 async function putCachedFile(
-	file: Omit<CachedFile, "accessedAt">,
+	file: Omit<CachedFile, "accessedAt" | "blob"> & { blob: Blob },
 ): Promise<void> {
 	if (file.size > MAX_CACHE_BYTES) return;
 	let database: IDBDatabase | null = null;
 	try {
+		if (typeof indexedDB === "undefined") return;
+		const bytes = await file.blob.arrayBuffer();
 		database = await openDatabase();
 		if (!database) return;
 		const transaction = database.transaction(STORE_NAME, "readwrite");
 		const store = transaction.objectStore(STORE_NAME);
-		const request = store.getAll();
+		// Avoid retaining the entire PDF cache while calculating eviction order.
+		const entries: Pick<CachedFile, "key" | "size" | "accessedAt">[] = [];
+		const request = store.openCursor();
 		request.onsuccess = () => {
-			const entries = (request.result as CachedFile[]).filter(
-				(entry) => entry.key !== file.key,
-			);
+			const cursor = request.result;
+			if (cursor) {
+				const { key, size, accessedAt } = cursor.value as CachedFile;
+				if (key !== file.key) entries.push({ key, size, accessedAt });
+				cursor.continue();
+				return;
+			}
 			let total = entries.reduce((sum, entry) => sum + entry.size, file.size);
 			if (total > MAX_CACHE_BYTES) {
 				for (const entry of entries.sort(
@@ -92,7 +126,7 @@ async function putCachedFile(
 					total -= entry.size;
 				}
 			}
-			store.put({ ...file, accessedAt: Date.now() });
+			store.put({ ...file, blob: bytes, accessedAt: Date.now() });
 		};
 		await transactionDone(transaction);
 	} catch {

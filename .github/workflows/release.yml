@@ -565,7 +565,8 @@ jobs:
           UNPACKED="$RUNNER_TEMP/agentero-standalone"
           mkdir -p "$UNPACKED"
           if [[ "${{ runner.os }}" == Windows ]]; then
-            unzip -q "$OUT_DIR/$STAGE.zip" -d "$UNPACKED"
+            powershell.exe -NoProfile -Command \
+              "Expand-Archive -Path '${OUT_DIR}/${STAGE}.zip' -DestinationPath '${UNPACKED}' -Force"
             BIN="$UNPACKED/agentero.exe"
           else
             tar -xzf "$OUT_DIR/$STAGE.tar.gz" -C "$UNPACKED"

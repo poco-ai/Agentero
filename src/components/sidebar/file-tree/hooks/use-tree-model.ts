@@ -339,15 +339,17 @@ export function useTreeRows({
 						// Empty product folder: offer the create action in place.
 						const context = createContextFor(vaultPath, n.path);
 						const createKind =
-							context === "data"
-								? "table"
-								: context === "notes"
-									? "file"
-									: context === "thesis"
-										? "project"
-										: context === "papers"
-											? "paper"
-											: null;
+							context === "experiments"
+								? "experiment"
+								: context === "data"
+									? "table"
+									: context === "notes"
+										? "file"
+										: context === "thesis"
+											? "project"
+											: context === "papers"
+												? "paper"
+												: null;
 						if (createKind) {
 							out.push({
 								key: `create-hint-${n.path}`,

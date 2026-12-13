@@ -51,6 +51,11 @@ export type PdfHighlight = {
 	 * stay in `rects`.
 	 */
 	translatedRects?: PdfHighlightRect[];
+	/**
+	 * The annotation lives in the PDF file (Preview, WPS, …), so the reader can
+	 * show it but never edit or delete it. Agentero does not write PDFs back.
+	 */
+	readOnly?: boolean;
 };
 
 /** App-specific metadata round-tripped through the annotation `custom` field. */
@@ -69,4 +74,16 @@ export type HighlightCustom = {
 	 * page. Absent for a highlight made on the English text layer.
 	 */
 	translatedRects?: PdfHighlight["translatedRects"];
+	/**
+	 * The annotation was copied out of the PDF on import so it can be edited
+	 * here. The PDF file itself is left untouched.
+	 */
+	origin?: "pdf";
+	/**
+	 * Stable identity of that PDF annotation. PDFium's id changes every open
+	 * when the file has no `/NM`, so the sidecar is matched by this key.
+	 */
+	adoptionKey?: string;
+	/** The user deleted the adopted annotation. The PDF copy stays hidden. */
+	deleted?: boolean;
 };

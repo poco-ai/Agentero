@@ -8,7 +8,10 @@ on:
 
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  # Release automation can push several main-branch commits while Rust jobs are
+  # still running. Let those runs finish instead of canceling them mid-check;
+  # pull requests still cancel superseded runs to save runner capacity.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
@@ -124,7 +127,10 @@ jobs:
 
   rust:
     name: Rust (${{ matrix.task }})
-    runs-on: macos-15
+    # The arm64 macOS pool is frequently unavailable in GitHub-hosted CI and
+    # cancels queued jobs before they execute. Intel runners cover the same
+    # macOS build/test matrix without that capacity bottleneck.
+    runs-on: macos-15-intel
     strategy:
       fail-fast: false
       matrix:
@@ -217,6 +223,17 @@ jobs:
           # fail the whole job over one CDN blip. Retry only that class of
           # failure; a real test failure exits on the first attempt.
           log="$(mktemp)"
+          # Surface the first compiler or test diagnostics as check-run
+          # annotations: downloading the raw job log needs push access, but
+          # annotations are public, so a red check names the lint, the file or
+          # the failing test right in the UI instead of a bare exit code.
+          annotate_failures() {
+            grep -E '^(error(\[[^]]+\])?:|Diff in |test .* \.\.\. FAILED$|failures:)' "$1" |
+              head -10 |
+              while IFS= read -r line; do
+                echo "::error::${line}"
+              done
+          }
           for attempt in 1 2 3; do
             if run_checks 2>&1 | tee "$log"; then
               exit 0
@@ -226,11 +243,13 @@ jobs:
               exit 1
             fi
             if ! grep -Eq 'Failed to download|Failed to read archive|HTTP 5[0-9][0-9]|tls handshake|error sending request' "$log"; then
+              annotate_failures "$log"
               exit "$status"
             fi
             echo "::warning::Rust checks hit a dependency download failure; retrying ($attempt/3)"
             sleep 15
           done
+          annotate_failures "$log"
           exit 1
 
   # Same test tasks as `rust` above. macos-15 never compiles `#[cfg(windows)]`.
@@ -311,6 +330,17 @@ jobs:
           # fail the whole job over one CDN blip. Retry only that class of
           # failure; a real test failure exits on the first attempt.
           log="$(mktemp)"
+          # Surface the first compiler or test diagnostics as check-run
+          # annotations: downloading the raw job log needs push access, but
+          # annotations are public, so a red check names the lint, the file or
+          # the failing test right in the UI instead of a bare exit code.
+          annotate_failures() {
+            grep -E '^(error(\[[^]]+\])?:|Diff in |test .* \.\.\. FAILED$|failures:)' "$1" |
+              head -10 |
+              while IFS= read -r line; do
+                echo "::error::${line}"
+              done
+          }
           for attempt in 1 2 3; do
             if run_checks 2>&1 | tee "$log"; then
               exit 0
@@ -320,9 +350,11 @@ jobs:
               exit 1
             fi
             if ! grep -Eq 'Failed to download|Failed to read archive|HTTP 5[0-9][0-9]|tls handshake|error sending request' "$log"; then
+              annotate_failures "$log"
               exit "$status"
             fi
             echo "::warning::Rust checks hit a dependency download failure; retrying ($attempt/3)"
             sleep 15
           done
+          annotate_failures "$log"
           exit 1

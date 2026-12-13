@@ -5,8 +5,7 @@
  * ccf-deadlines dataset (see `lib/plaza/ccf-deadlines.ts`). Each row keeps only
  * the CCF rank, the submission deadline and the official site link.
  */
-
-import { ExternalLink, Loader2 } from "lucide-react";
+import { ExternalLink, Loader2, Search, Settings2, Star } from "lucide-react";
 import {
 	type ReactNode,
 	useCallback,
@@ -17,6 +16,13 @@ import {
 } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
+import {
+	DropdownMenu,
+	DropdownMenuCheckboxItem,
+	DropdownMenuContent,
+	DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { Input } from "@/components/ui/input";
 import {
 	Select,
 	SelectContent,
@@ -40,6 +46,7 @@ import {
 	ccfCategoriesOf,
 	loadCcfDeadlines,
 } from "@/lib/plaza/ccf-deadlines";
+import { useCcfStarredStore } from "@/lib/plaza/ccf-starred";
 
 const RANKS: readonly CcfRank[] = ["A", "B", "C", "N"];
 
@@ -80,9 +87,26 @@ export function PlazaCcfDeadlinesView({ className }: { className?: string }) {
 	const [busy, setBusy] = useState(true);
 	const [error, setError] = useState(false);
 	const [rankFilter, setRankFilter] = useState<CcfRank[]>([]);
+	const [searchQuery, setSearchQuery] = useState("");
+	const [starredOnly, setStarredOnly] = useState(false);
+	const starredKeys = useCcfStarredStore((state) => state.starredKeys);
+	const cardVisible = useCcfStarredStore((state) => state.cardVisible);
+	const setCardVisible = useCcfStarredStore((state) => state.setCardVisible);
+	const starredViewRequest = useCcfStarredStore(
+		(state) => state.starredViewRequest,
+	);
+	const toggleStoredStar = useCcfStarredStore((state) => state.toggleStar);
 	/** Selected CCF sub-area code; null shows every category. */
 	const [category, setCategory] = useState<string | null>(null);
 	const loadedRef = useRef(false);
+	useEffect(() => {
+		if (starredViewRequest === 0) return;
+
+		setStarredOnly(true);
+		setRankFilter([]);
+		setCategory(null);
+		setSearchQuery("");
+	}, [starredViewRequest]);
 
 	const load = useCallback(async () => {
 		setBusy(true);
@@ -105,11 +129,19 @@ export function PlazaCcfDeadlinesView({ className }: { className?: string }) {
 	}, [load]);
 
 	const categories = useMemo(() => ccfCategoriesOf(items), [items]);
+	const toggleStar = (key: string) => {
+		if (!toggleStoredStar(key)) {
+			notifyError(t("plaza.ccfDeadlines.saveStarredFailed"));
+		}
+	};
+	const normalizedQuery = searchQuery.trim().toLowerCase();
 
 	const visible = items.filter(
 		(item) =>
 			(rankFilter.length === 0 || rankFilter.includes(item.rank)) &&
-			(category === null || item.sub === category),
+			(category === null || item.sub === category) &&
+			(!starredOnly || starredKeys.includes(item.key)) &&
+			item.title.toLowerCase().includes(normalizedQuery),
 	);
 
 	const toggleRank = (rank: CcfRank) =>
@@ -135,6 +167,72 @@ export function PlazaCcfDeadlinesView({ className }: { className?: string }) {
 						onToggle={toggleRank}
 						onClear={() => setRankFilter([])}
 					/>
+					<Button
+						type="button"
+						variant="ghost"
+						size="icon-sm"
+						aria-label={t("plaza.ccfDeadlines.starredFilterLabel")}
+						aria-pressed={starredOnly}
+						title={t(
+							starredOnly
+								? "plaza.ccfDeadlines.clearStarredFilter"
+								: "plaza.ccfDeadlines.starredFilterLabel",
+						)}
+						onClick={() => setStarredOnly((previous) => !previous)}
+						className={cn(
+							"h-6 w-6 rounded-md",
+							starredOnly
+								? "bg-foreground/15 text-foreground"
+								: "bg-foreground/5 text-muted-foreground",
+						)}
+					>
+						<Star
+							aria-hidden
+							className="size-3.5"
+							fill={starredOnly ? "currentColor" : "none"}
+						/>
+					</Button>
+					<DropdownMenu>
+						<DropdownMenuTrigger asChild>
+							<Button
+								type="button"
+								variant="ghost"
+								size="icon-sm"
+								className="h-6 w-6 text-muted-foreground"
+								aria-label={t("plaza.ccfDeadlines.displayOptions")}
+								title={t("plaza.ccfDeadlines.displayOptions")}
+							>
+								<Settings2 aria-hidden className="size-3.5" />
+							</Button>
+						</DropdownMenuTrigger>
+
+						<DropdownMenuContent align="start" className="w-64">
+							<DropdownMenuCheckboxItem
+								checked={cardVisible}
+								onCheckedChange={(checked) => {
+									if (!setCardVisible(checked === true)) {
+										notifyError(t("plaza.ccfDeadlines.saveDisplayFailed"));
+									}
+								}}
+							>
+								{t("plaza.ccfDeadlines.showStarredCard")}
+							</DropdownMenuCheckboxItem>
+						</DropdownMenuContent>
+					</DropdownMenu>
+					<div className="relative w-22 max-w-full shrink-0">
+						<Search
+							aria-hidden="true"
+							className="pointer-events-none absolute top-1/2 left-2 size-3.5 -translate-y-1/2 text-muted-foreground"
+						/>
+						<Input
+							type="search"
+							value={searchQuery}
+							onChange={(event) => setSearchQuery(event.target.value)}
+							placeholder={t("plaza.ccfDeadlines.searchPlaceholder")}
+							aria-label={t("plaza.ccfDeadlines.searchLabel")}
+							className="h-7 w-full border-border/40 bg-foreground/5 pl-7 pr-2 shadow-none focus:border-ring focus:ring-2 focus:ring-ring/10 dark:bg-foreground/2 [&::-webkit-search-cancel-button]:grayscale [&::-webkit-search-cancel-button]:opacity-50"
+						/>
+					</div>
 					{categories.length > 0 ? (
 						<Select
 							value={category ?? CATEGORY_ALL}
@@ -182,7 +280,14 @@ export function PlazaCcfDeadlinesView({ className }: { className?: string }) {
 								: t("plaza.ccfDeadlines.emptyFiltered")}
 						</p>
 					) : (
-						visible.map((item) => <DeadlineRow key={item.key} item={item} />)
+						visible.map((item) => (
+							<DeadlineRow
+								key={item.key}
+								item={item}
+								starred={starredKeys.includes(item.key)}
+								onToggleStar={() => toggleStar(item.key)}
+							/>
+						))
 					)}
 				</div>
 			</div>
@@ -190,8 +295,22 @@ export function PlazaCcfDeadlinesView({ className }: { className?: string }) {
 	);
 }
 
-function DeadlineRow({ item }: { item: CcfDeadlineItem }) {
+function DeadlineRow({
+	item,
+	starred,
+	onToggleStar,
+}: {
+	item: CcfDeadlineItem;
+	starred: boolean;
+	onToggleStar: () => void;
+}) {
 	const { t } = useTranslation("sidebar");
+	const starLabel = t(
+		starred
+			? "plaza.ccfDeadlines.unstarConference"
+			: "plaza.ccfDeadlines.starConference",
+		{ title: item.title },
+	);
 	const days =
 		item.at === null ? null : Math.ceil((item.at - Date.now()) / 86_400_000);
 	const urgent = days !== null && days <= 3;
@@ -253,6 +372,27 @@ function DeadlineRow({ item }: { item: CcfDeadlineItem }) {
 						{countdown}
 					</span>
 				) : null}
+				<Button
+					type="button"
+					variant="ghost"
+					size="icon-sm"
+					aria-label={starLabel}
+					aria-pressed={starred}
+					title={starLabel}
+					onClick={onToggleStar}
+					className={cn(
+						"transition-opacity",
+						starred
+							? "text-foreground"
+							: "text-muted-foreground opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 [@media(hover:none)]:opacity-100",
+					)}
+				>
+					<Star
+						aria-hidden
+						className="size-3.5"
+						fill={starred ? "currentColor" : "none"}
+					/>
+				</Button>
 				{item.link ? (
 					<Tooltip>
 						<TooltipTrigger asChild>

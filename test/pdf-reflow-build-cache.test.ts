@@ -77,8 +77,10 @@ const fontBytes = {
 	cjkBold: new Uint8Array([6]),
 };
 
-vi.mock("@/lib/pdf/reflow/fonts", () => ({
-	loadReflowFonts: vi.fn(async () => fontBytes),
+const fontSetId = "pinned-test-fonts";
+vi.mock("@/lib/pdf/reflow/fonts", async (importOriginal) => ({
+	...(await importOriginal<typeof import("@/lib/pdf/reflow/fonts")>()),
+	loadReflowFonts: vi.fn(async () => ({ bytes: fontBytes, fontSetId })),
 }));
 
 const pageBuild = vi.hoisted(() => ({ fn: vi.fn() }));
@@ -205,23 +207,26 @@ describe("reflow build cache", () => {
 		await cache.writeFinal(
 			ir,
 			translations,
-			fontBytes,
+			fontSetId,
 			new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d, 0x31, 0x2e]),
 		);
 		// The stored file is a plain PDF (openable), not a gzip container.
 		const stored = [...disk.files.values()][0];
 		expect(new TextDecoder().decode(stored?.slice(0, 5))).toBe("%PDF-");
-		expect(await cache.readFinal(ir, translations, fontBytes)).toEqual(
+		expect(await cache.readFinal(ir, translations, fontSetId)).toEqual(
 			new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d, 0x31, 0x2e]),
 		);
 		expect(
-			await cache.readFinal(ir, new Map([["p0", "别的译文"]]), fontBytes),
+			await cache.readFinal(ir, new Map([["p0", "别的译文"]]), fontSetId),
+		).toBeNull();
+		expect(
+			await cache.readFinal(ir, translations, "changed-font-content"),
 		).toBeNull();
 		const otherPdf = createReflowBuildCache({
 			paperKey: "papers/demo",
 			pdfBytes: new TextEncoder().encode("pdf-two"),
 		});
-		expect(await otherPdf.readFinal(ir, translations, fontBytes)).toBeNull();
+		expect(await otherPdf.readFinal(ir, translations, fontSetId)).toBeNull();
 	});
 
 	it("hits when only paragraph draw order jitters between runs", async () => {
@@ -267,14 +272,14 @@ describe("reflow build cache", () => {
 		await cache.writeFinal(
 			documentWithOrder(["a", "b"]),
 			translations,
-			fontBytes,
+			fontSetId,
 			new Uint8Array([1]),
 		);
 		expect(
 			await cache.readFinal(
 				documentWithOrder(["b", "a"]),
 				translations,
-				fontBytes,
+				fontSetId,
 			),
 		).not.toBeNull();
 	});
@@ -296,18 +301,18 @@ describe("reflow build cache", () => {
 		};
 		const translations = new Map([["p0", "译文"]]);
 		const bytes = new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d, 0x31]);
-		await cache.writeFinal(ir, translations, fontBytes, bytes);
+		await cache.writeFinal(ir, translations, fontSetId, bytes);
 		expect(disk.files.size).toBe(1);
 
 		enabled = false;
 		await cache.writeFinal(
 			ir,
 			translations,
-			fontBytes,
+			fontSetId,
 			new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d, 0x32]),
 		);
 		expect(disk.files.size).toBe(1);
-		expect(await cache.readFinal(ir, translations, fontBytes)).toEqual(bytes);
+		expect(await cache.readFinal(ir, translations, fontSetId)).toEqual(bytes);
 	});
 
 	it("writes the finished PDF under the paper translations directory", async () => {
@@ -327,13 +332,13 @@ describe("reflow build cache", () => {
 		};
 		const translations = new Map([["p0", "译文"]]);
 		const bytes = new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d, 0x31]);
-		await cache.writeFinal(ir, translations, fontBytes, bytes);
+		await cache.writeFinal(ir, translations, fontSetId, bytes);
 		expect(disk.files.get(product)).toEqual(bytes);
 		expect(disk.files.has(keyPath)).toBe(true);
 		expect(
 			[...disk.files.keys()].some((path) => path.includes("reflow-build")),
 		).toBe(false);
-		expect(await cache.readFinal(ir, translations, fontBytes)).toEqual(bytes);
+		expect(await cache.readFinal(ir, translations, fontSetId)).toEqual(bytes);
 
 		let enabled = true;
 		const gated = createReflowBuildCache(
@@ -348,11 +353,11 @@ describe("reflow build cache", () => {
 		await gated.writeFinal(
 			ir,
 			translations,
-			fontBytes,
+			fontSetId,
 			new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d, 0x39]),
 		);
 		expect(disk.files.get(product)).toEqual(bytes);
-		expect(await gated.readFinal(ir, translations, fontBytes)).toEqual(bytes);
+		expect(await gated.readFinal(ir, translations, fontSetId)).toEqual(bytes);
 	});
 
 	it("does not serve a stale paper translation or fall through to the hash cache", async () => {
@@ -369,7 +374,7 @@ describe("reflow build cache", () => {
 		await createReflowBuildCache({
 			paperKey: "papers/demo",
 			pdfBytes,
-		}).writeFinal(ir, fresh, fontBytes, hashBytes);
+		}).writeFinal(ir, fresh, fontSetId, hashBytes);
 		const paperBytes = new Uint8Array([4]);
 		const cache = createReflowBuildCache({
 			paperKey: "papers/demo",
@@ -379,10 +384,10 @@ describe("reflow build cache", () => {
 		await cache.writeFinal(
 			ir,
 			new Map([["p0", "旧译文"]]),
-			fontBytes,
+			fontSetId,
 			paperBytes,
 		);
-		expect(await cache.readFinal(ir, fresh, fontBytes)).toBeNull();
+		expect(await cache.readFinal(ir, fresh, fontSetId)).toBeNull();
 		expect(disk.files.get(`${paper}/translations/translated.pdf`)).toEqual(
 			paperBytes,
 		);
@@ -401,13 +406,13 @@ describe("reflow build cache", () => {
 		await createReflowBuildCache({
 			paperKey: "papers/demo",
 			pdfBytes,
-		}).writeFinal(ir, translations, fontBytes, bytes);
+		}).writeFinal(ir, translations, fontSetId, bytes);
 		const cache = createReflowBuildCache({
 			paperKey: "papers/demo",
 			paperAbsPath: "/vault/papers/demo",
 			pdfBytes,
 		});
-		expect(await cache.readFinal(ir, translations, fontBytes)).toEqual(bytes);
+		expect(await cache.readFinal(ir, translations, fontSetId)).toEqual(bytes);
 	});
 
 	it("keeps only the newest finals per paper and sweeps legacy page files", async () => {
@@ -425,7 +430,7 @@ describe("reflow build cache", () => {
 			cache.writeFinal(
 				ir,
 				new Map([["p0", t]]),
-				fontBytes,
+				fontSetId,
 				new Uint8Array([1]),
 			);
 		await write("one");
@@ -447,13 +452,13 @@ describe("reflow build cache", () => {
 		expect(names.join("\n")).toContain("otherpaper-p0003-keep.pdf");
 		// The two newest finals stay readable; the oldest one is gone.
 		expect(
-			await cache.readFinal(ir, new Map([["p0", "two"]]), fontBytes),
+			await cache.readFinal(ir, new Map([["p0", "two"]]), fontSetId),
 		).not.toBeNull();
 		expect(
-			await cache.readFinal(ir, new Map([["p0", "one"]]), fontBytes),
+			await cache.readFinal(ir, new Map([["p0", "one"]]), fontSetId),
 		).toBeNull();
 		expect(
-			await cache.readFinal(ir, new Map([["p0", "three"]]), fontBytes),
+			await cache.readFinal(ir, new Map([["p0", "three"]]), fontSetId),
 		).not.toBeNull();
 	});
 

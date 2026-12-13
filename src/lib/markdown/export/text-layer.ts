@@ -84,10 +84,16 @@ export function collectExportTextLayer(surface: HTMLElement): ExportTextLayer {
 		});
 	}
 
-	for (const anchor of surface.querySelectorAll("a[href]")) {
-		if (!(anchor instanceof HTMLAnchorElement)) continue;
+	// ExternalLinkElement uses a span to preserve selection in WebKit.
+	for (const anchor of surface.querySelectorAll<HTMLElement>(
+		'a[href], [role="link"][data-url]',
+	)) {
 		if (isSkippableTextParent(anchor)) continue;
-		const href = (anchor.getAttribute("href") || "").trim();
+		const href = (
+			anchor.getAttribute("href") ??
+			anchor.dataset.url ??
+			""
+		).trim();
 		if (!href || href.startsWith("javascript:") || href === "#") continue;
 		const style = getComputedStyle(anchor);
 		if (

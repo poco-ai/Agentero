@@ -10,12 +10,15 @@
 use crate::error::AppError;
 use crate::features::sync::config::{normalize_webdav_url, SyncBackendConfig};
 use crate::features::sync::store::{
-    arbitrate_locks, check, etag_of, lock_key, send_with_retries, LockCandidate, LockInfo,
-    LockOutcome, PutCondition, PutOutcome, RemoteStore, PUBLISH_LOCK_TTL_SECS,
+    arbitrate_locks, check, etag_of, file_body, lock_key, response_to_file_with_progress,
+    send_once_with_progress, send_with_retries, ByteProgress, LockCandidate, LockInfo, LockOutcome,
+    PutCondition, PutOutcome, RemoteStore, PUBLISH_LOCK_TTL_SECS,
 };
 use crate::http;
 use std::collections::{BTreeSet, HashSet};
-use std::sync::Mutex;
+use std::path::Path;
+use std::sync::atomic::AtomicU64;
+use std::sync::{Arc, Mutex};
 
 const PROPFIND_BODY: &[u8] = br#"<?xml version="1.0" encoding="utf-8"?>
 <d:propfind xmlns:d="DAV:"><d:prop><d:resourcetype/></d:prop></d:propfind>"#;
@@ -49,6 +52,31 @@ impl WebdavClient {
         let response = self
             .send(reqwest::Method::PUT, &self.url_for(key), &[], body)
             .await?;
+        check(response, "PUT", key).await.map(|_| ())
+    }
+
+    /// Journal blob upload without buffering the object; `on_bytes` reports
+    /// encoded bytes as hyper pulls the file stream.
+    pub(super) async fn journal_put_file(
+        &self,
+        key: &str,
+        file: &Path,
+        len: u64,
+        on_bytes: ByteProgress<'_>,
+    ) -> Result<(), AppError> {
+        self.ensure_parent_dirs(key).await?;
+        let url = self.url_for(key);
+        let counter = Arc::new(AtomicU64::new(0));
+        let body = file_body(file, counter.clone()).await?;
+        let request = self
+            .http
+            .put(&url)
+            .basic_auth(&self.username, Some(&self.password))
+            .header(reqwest::header::CONTENT_LENGTH, len)
+            .body(body);
+        let response =
+            send_once_with_progress(reqwest::Method::PUT, &url, request, counter, len, on_bytes)
+                .await?;
         check(response, "PUT", key).await.map(|_| ())
     }
 
@@ -343,6 +371,24 @@ impl RemoteStore for WebdavClient {
         Ok(Some((body.to_vec(), etag)))
     }
 
+    async fn get_to_file_with_progress(
+        &self,
+        key: &str,
+        dest: &Path,
+        on_bytes: ByteProgress<'_>,
+    ) -> Result<Option<String>, AppError> {
+        let resp = self
+            .send(method("GET")?, &self.url_for(key), &[], Vec::new())
+            .await?;
+        if resp.status() == reqwest::StatusCode::NOT_FOUND {
+            return Ok(None);
+        }
+        let resp = check(resp, "GET", key).await?;
+        let etag = etag_of(&resp);
+        response_to_file_with_progress(resp, &format!("GET {key}"), dest, on_bytes).await?;
+        Ok(Some(etag))
+    }
+
     async fn put(
         &self,
         key: &str,
@@ -354,6 +400,39 @@ impl RemoteStore for WebdavClient {
         let resp = self
             .send(method("PUT")?, &self.url_for(key), &headers, body)
             .await?;
+        if resp.status() == reqwest::StatusCode::PRECONDITION_FAILED {
+            return Ok(PutOutcome::PreconditionFailed);
+        }
+        check(resp, "PUT", key).await?;
+        Ok(PutOutcome::Ok)
+    }
+
+    async fn put_file_with_progress(
+        &self,
+        key: &str,
+        file: &Path,
+        len: u64,
+        _sha256: Option<&str>,
+        condition: PutCondition,
+        on_bytes: ByteProgress<'_>,
+    ) -> Result<PutOutcome, AppError> {
+        self.ensure_parent_dirs(key).await?;
+        let headers: Vec<(&str, String)> = condition.header()?.into_iter().collect();
+        let url = self.url_for(key);
+        let counter = Arc::new(AtomicU64::new(0));
+        let body = file_body(file, counter.clone()).await?;
+        let mut request = self
+            .http
+            .put(&url)
+            .basic_auth(&self.username, Some(&self.password))
+            .header(reqwest::header::CONTENT_LENGTH, len)
+            .body(body);
+        for (name, value) in headers {
+            request = request.header(name, value);
+        }
+        let resp =
+            send_once_with_progress(reqwest::Method::PUT, &url, request, counter, len, on_bytes)
+                .await?;
         if resp.status() == reqwest::StatusCode::PRECONDITION_FAILED {
             return Ok(PutOutcome::PreconditionFailed);
         }

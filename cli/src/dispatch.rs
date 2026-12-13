@@ -168,6 +168,10 @@ pub async fn run(op: &Operation, a: Value, g: &GlobalOpts) -> Result<Value, CliE
         } else {
             resolve_vault(g)?
         };
+        if tool == "paper_export" {
+            let output = string(&a, "output").unwrap_or("-").to_owned();
+            return export::run(&vault, normalize(op, a)?, &output, g).await;
+        }
         let mut normalized = normalize(op, a)?;
         if let Some(target) = string(&normalized, "to_vault") {
             normalized["to_vault"] = json!(crate::resolve::named_vault(Path::new(target))?);
@@ -243,7 +247,6 @@ pub async fn run(op: &Operation, a: Value, g: &GlobalOpts) -> Result<Value, CliE
             )
             .await
         }
-        NativeCommand::PaperExport => export::selected(&a, g).await,
         NativeCommand::PaperNoteFetch => paper::fetch_notes(g, &p()?).await,
         NativeCommand::PaperDownload => paper::download_selected(&a, g).await,
         NativeCommand::PaperExtract => paper::parse(g, &p()?, a["refresh"] == true).await,

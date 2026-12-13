@@ -36,6 +36,8 @@ export type MarkdownExportSurfaceProps = {
 	filePath: string | null;
 	expandEmbeds: boolean;
 	paperHeader: MarkdownExportPaperHeader | null;
+	/** Resolve one absolute vault path or image URL for this render. */
+	loadImage: (source: string) => Promise<string>;
 	onMounted: (el: HTMLElement) => void;
 };
 

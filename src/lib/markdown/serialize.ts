@@ -1,5 +1,7 @@
 import { parser } from "@lezer/markdown";
 import { defaultRules, type MdRules } from "@platejs/markdown";
+import { mathToMarkdown } from "mdast-util-math";
+import type { Options } from "mdast-util-to-markdown";
 import { type Descendant, type TEquationElement, TextApi } from "platejs";
 import type { TexDelimiter } from "@/lib/markdown/math-normalize";
 
@@ -7,6 +9,25 @@ const PLACEHOLDER = "\u200B";
 const FENCE_MARKER = /`{3,}|~{3,}/;
 const QUOTE_PREFIX = /^(?: {0,3}>[ \t]?)+/;
 const MATH_DELIMITER_GAP = /\$\u200B+(?=\$)/g;
+
+const writeInlineMath = mathToMarkdown().handlers?.inlineMath;
+
+export const noteStringifyOptions: Options = {
+	rule: "*",
+	setext: false,
+	fences: true,
+	handlers: {
+		// Adjacent formulas would otherwise be written as one dollar run.
+		inlineMath:
+			writeInlineMath &&
+			((node, parent, state, info) => {
+				const index = state.indexStack.at(-1) ?? -1;
+				const next = parent?.children[index + 1];
+				const formula = writeInlineMath(node, parent, state, info);
+				return next?.type === "inlineMath" ? `${formula} ` : formula;
+			}),
+	},
+};
 
 function isEmptyText(child: Descendant): boolean {
 	return TextApi.isText(child) && child.text === "";

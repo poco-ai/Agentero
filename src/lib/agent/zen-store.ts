@@ -64,6 +64,8 @@ export type ZenState = {
 	activeSlotId: string | null;
 	/** Append a slot and activate it. Returns the new slot id. */
 	addSlot: (seed?: ZenSlotSeed) => string;
+	/** Append a fresh slot inheriting agent and vault from `sourceSlotId` (or active slot). */
+	addSlotFromActive: (sourceSlotId?: string | null) => string;
 	/** Cancel that slot's in-flight turns, then drop it. */
 	removeSlot: (id: string) => void;
 	/** Drop one session inside a slot; the slot goes with its last session. */
@@ -125,6 +127,24 @@ export const zenStore = createStore<ZenState>((set, get) => ({
 		};
 		set((state) => ({ slots: [...state.slots, slot], activeSlotId: id }));
 		return id;
+	},
+
+	addSlotFromActive: (sourceSlotId) => {
+		const { slots, activeSlotId, addSlot } = get();
+		const source =
+			(sourceSlotId ? slots.find((s) => s.id === sourceSlotId) : undefined) ??
+			(activeSlotId ? slots.find((s) => s.id === activeSlotId) : undefined) ??
+			slots[0];
+		return addSlot(
+			source
+				? {
+						agentId: source.agent.id,
+						agentName: source.agent.name,
+						agentTemplate: source.agent.template,
+						vaultPath: source.vaultPath ?? null,
+					}
+				: undefined,
+		);
 	},
 
 	removeSlot: (id) => {

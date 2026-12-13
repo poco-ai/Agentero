@@ -2,11 +2,14 @@ import { describe, expect, it } from "vitest";
 import {
 	type AcpCommand,
 	acpCommandInvocation,
+	BUILTIN_SWARM_COMMAND_ID,
 	buildSlashOptions,
+	createSwarmSlashCommand,
 	filterSlashCommands,
 	mapAcpCommands,
 	mapSkillSlashCommands,
 	matchAcpCommandText,
+	mergeBuiltInSlashCommands,
 	normalizeAcpCommandName,
 } from "@/lib/agent/slash-commands";
 
@@ -225,5 +228,36 @@ describe("agent-slash-commands", () => {
 		);
 		const result = filterSlashCommands(commands, "");
 		expect(result).toHaveLength(8);
+	});
+
+	it("injects built-in /swarm and deduplicates if the ACP agent advertises swarm", () => {
+		const swarmCmd = createSwarmSlashCommand({
+			description: "Coordinate multiple agents",
+			inputHint: "goal",
+		});
+		expect(swarmCmd).toEqual<AcpCommand>({
+			id: BUILTIN_SWARM_COMMAND_ID,
+			name: "swarm",
+			prefix: "/",
+			kind: "command",
+			title: "swarm",
+			description: "Coordinate multiple agents",
+			inputHint: "goal",
+		});
+
+		const acpSummary = mapAcpCommands([
+			{ name: "/summary", description: "Summarize", input: null },
+		]);
+		const merged = buildSlashOptions(acpSummary, [], "sw", {
+			builtInCommands: [swarmCmd],
+		});
+		expect(merged.map((c) => c.id)).toEqual([BUILTIN_SWARM_COMMAND_ID]);
+
+		const acpWithSwarm = mapAcpCommands([
+			{ name: "/swarm", description: "Native swarm", input: null },
+			{ name: "/summary", description: "Summarize", input: null },
+		]);
+		const deduped = mergeBuiltInSlashCommands(acpWithSwarm, [swarmCmd]);
+		expect(deduped.map((c) => c.id)).toEqual(["acp:swarm", "acp:summary"]);
 	});
 });

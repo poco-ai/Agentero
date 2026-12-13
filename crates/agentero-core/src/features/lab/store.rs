@@ -40,6 +40,8 @@ pub struct CreateCampaignInput {
     pub linked_papers: Vec<String>,
     pub linked_notes: Vec<String>,
     pub budget: CampaignBudget,
+    /// UI locale for generated notes and table titles (`zh-CN`, `en`, …).
+    pub locale: Option<String>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -216,10 +218,16 @@ impl LabStore {
 
         let fields = default_table_fields(record.kind, record.primary_metric.as_ref());
         let table_rel = Self::results_table_rel(&id);
+        let zh = input
+            .locale
+            .as_deref()
+            .map(|l| l.to_ascii_lowercase().starts_with("zh"))
+            .unwrap_or(false);
+        let results_label = if zh { "结果" } else { "Results" };
         let table = research_table::create_table(
             &self.vault_root,
             &table_rel,
-            &format!("{title} Results"),
+            &format!("{title} {results_label}"),
             "result",
             "RUN",
             &fields,
@@ -231,13 +239,24 @@ impl LabStore {
             )
         })?;
 
+        let goal_heading = if zh { "目标" } else { "Goal" };
+        let results_heading = if zh {
+            "结果数据表"
+        } else {
+            "Results Table"
+        };
+        let synthesis_heading = if zh {
+            "结论与观察"
+        } else {
+            "Synthesis & Observations"
+        };
         let goal_line = record
             .goal
             .as_deref()
-            .map(|g| format!("\n## Goal\n\n{g}\n"))
+            .map(|g| format!("## {goal_heading}\n\n{g}\n"))
             .unwrap_or_default();
         let study = format!(
-            "# {title}\n{goal_line}\n## Results Table\n\n::research-table{{id=\"{}\" path=\"{table_rel}\"}}\n\n## Synthesis & Observations\n\n",
+            "# {title}\n{goal_line}\n## {results_heading}\n\n::research-table{{id=\"{}\" path=\"{table_rel}\"}}\n\n## {synthesis_heading}\n\n",
             table.id
         );
         atomic_write(&dir.join(STUDY_NOTE_FILE), study.as_bytes())?;
@@ -829,6 +848,7 @@ mod tests {
                 linked_papers: Vec::new(),
                 linked_notes: Vec::new(),
                 budget: CampaignBudget::default(),
+                locale: None,
             })
             .unwrap();
 

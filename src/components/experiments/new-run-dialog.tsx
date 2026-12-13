@@ -52,6 +52,7 @@ export function NewRunDialog({
 	const [useWorktree, setUseWorktree] = useState(campaign.kind === "ml");
 	const [startNow, setStartNow] = useState(true);
 	const [submitting, setSubmitting] = useState(false);
+	const manual = campaign.kind === "eln";
 
 	const submit = async () => {
 		const trimmedTitle = title.trim();
@@ -63,15 +64,15 @@ export function NewRunDialog({
 				campaignId: campaign.id,
 				title: trimmedTitle,
 				hypothesis: hypothesis.trim() || null,
-				machineId: machineId || null,
-				workdir: workdir.trim() || null,
-				command: command.trim() || null,
-				gpus: Number(gpus) || 0,
-				useWorktree,
+				machineId: manual ? null : machineId || null,
+				workdir: manual ? null : workdir.trim() || null,
+				command: manual ? null : command.trim() || null,
+				gpus: manual ? 0 : Number(gpus) || 0,
+				useWorktree: manual ? false : useWorktree,
 				params: {},
 			});
 			let finalRun = proposed;
-			if (startNow && command.trim()) {
+			if (!manual && startNow && command.trim()) {
 				finalRun = await startRun({
 					vault: vaultPath,
 					campaignId: campaign.id,
@@ -117,81 +118,91 @@ export function NewRunDialog({
 						/>
 					</div>
 
-					<div className="grid grid-cols-3 gap-2">
-						<div className="col-span-2 flex flex-col gap-1">
-							<Label>{t("run.machineLabel")}</Label>
-							<select
-								value={machineId}
-								onChange={(e) => setMachineId(e.target.value)}
-								className="h-9 rounded-md border bg-background px-2 text-xs"
-							>
-								{machines.map((m) => {
-									const probe = probesById[m.id];
-									const gpuTag = probe?.gpus.length
-										? ` · ${probe.gpus.length} GPU`
-										: "";
-									return (
-										<option key={m.id} value={m.id}>
-											{m.id}
-											{m.label ? ` (${m.label})` : ""}
-											{gpuTag}
-										</option>
-									);
-								})}
-							</select>
-						</div>
-						<div className="flex flex-col gap-1">
-							<Label>{t("run.gpusLabel")}</Label>
-							<Input
-								type="number"
-								min={0}
-								value={gpus}
-								onChange={(e) => setGpus(e.target.value)}
-							/>
-						</div>
-					</div>
+					{manual ? (
+						<p className="rounded-md border bg-muted/30 px-3 py-2 text-muted-foreground">
+							{t("run.manualHint")}
+						</p>
+					) : (
+						<>
+							<div className="grid grid-cols-3 gap-2">
+								<div className="col-span-2 flex flex-col gap-1">
+									<Label>{t("run.machineLabel")}</Label>
+									<select
+										value={machineId}
+										onChange={(e) => setMachineId(e.target.value)}
+										className="h-9 rounded-md border bg-background px-2 text-xs"
+									>
+										{machines.map((m) => {
+											const probe = probesById[m.id];
+											const gpuTag = probe?.gpus.length
+												? ` · ${probe.gpus.length} GPU`
+												: "";
+											return (
+												<option key={m.id} value={m.id}>
+													{m.id}
+													{m.label ? ` (${m.label})` : ""}
+													{gpuTag}
+												</option>
+											);
+										})}
+									</select>
+								</div>
+								<div className="flex flex-col gap-1">
+									<Label>{t("run.gpusLabel")}</Label>
+									<Input
+										type="number"
+										min={0}
+										value={gpus}
+										onChange={(e) => setGpus(e.target.value)}
+									/>
+								</div>
+							</div>
 
-					<div className="flex flex-col gap-1">
-						<Label>{t("run.workdirLabel")}</Label>
-						<Input
-							value={workdir}
-							onChange={(e) => setWorkdir(e.target.value)}
-							placeholder="~/projects/my-model"
-						/>
-					</div>
+							<div className="flex flex-col gap-1">
+								<Label>{t("run.workdirLabel")}</Label>
+								<Input
+									value={workdir}
+									onChange={(e) => setWorkdir(e.target.value)}
+									placeholder="~/projects/my-model"
+								/>
+							</div>
 
-					<div className="flex flex-col gap-1">
-						<Label>{t("run.commandLabel")}</Label>
-						<Textarea
-							rows={2}
-							className="font-mono text-[11px]"
-							value={command}
-							onChange={(e) => setCommand(e.target.value)}
-							placeholder="python train.py --lr 3e-4"
-						/>
-					</div>
+							<div className="flex flex-col gap-1">
+								<Label>{t("run.commandLabel")}</Label>
+								<Textarea
+									rows={2}
+									className="font-mono text-[11px]"
+									value={command}
+									onChange={(e) => setCommand(e.target.value)}
+									placeholder="python train.py --lr 3e-4"
+								/>
+							</div>
 
-					<div className="flex flex-wrap items-center gap-4 pt-1">
-						<div className="flex items-center gap-2">
-							<Checkbox
-								id="new-run-worktree"
-								checked={useWorktree}
-								onCheckedChange={(v) => setUseWorktree(v === true)}
-							/>
-							<label htmlFor="new-run-worktree">{t("run.worktreeLabel")}</label>
-						</div>
-						<div className="flex items-center gap-2">
-							<Checkbox
-								id="new-run-start-now"
-								checked={startNow}
-								onCheckedChange={(v) => setStartNow(v === true)}
-								disabled={!command.trim()}
-							/>
-							<label htmlFor="new-run-start-now">
-								{t("run.startNowLabel")}
-							</label>
-						</div>
-					</div>
+							<div className="flex flex-wrap items-center gap-4 pt-1">
+								<div className="flex items-center gap-2">
+									<Checkbox
+										id="new-run-worktree"
+										checked={useWorktree}
+										onCheckedChange={(v) => setUseWorktree(v === true)}
+									/>
+									<label htmlFor="new-run-worktree">
+										{t("run.worktreeLabel")}
+									</label>
+								</div>
+								<div className="flex items-center gap-2">
+									<Checkbox
+										id="new-run-start-now"
+										checked={startNow}
+										onCheckedChange={(v) => setStartNow(v === true)}
+										disabled={!command.trim()}
+									/>
+									<label htmlFor="new-run-start-now">
+										{t("run.startNowLabel")}
+									</label>
+								</div>
+							</div>
+						</>
+					)}
 				</div>
 
 				<DialogFooter>
@@ -206,7 +217,11 @@ export function NewRunDialog({
 						onClick={() => void submit()}
 						disabled={submitting || !title.trim()}
 					>
-						{startNow && command.trim() ? t("run.launch") : t("run.propose")}
+						{manual
+							? t("run.saveRecord")
+							: startNow && command.trim()
+								? t("run.launch")
+								: t("run.propose")}
 					</Button>
 				</DialogFooter>
 			</DialogContent>

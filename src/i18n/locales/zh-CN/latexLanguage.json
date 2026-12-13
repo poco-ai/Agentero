@@ -7,7 +7,7 @@
 	"syncPdf": "在 PDF 中定位",
 	"syncSource": "在源码中定位",
 	"syncPdfHint": "在 PDF 中定位当前源码位置（⌘/Ctrl+Alt+J）",
-	"syncSourceHint": "在源码中定位 PDF 位置（⌘/Ctrl+点击 PDF 中的位置，定位更准确）",
+	"syncSourceHint": "在源码中定位 PDF 位置（双击 PDF 中的位置可直接跳转）",
 	"saveFailed": "保存项目修改失败。请手动保存后再插入引用。",
 	"noDocumentEnd": "主文档缺少 \\begin{document}/\\end{document}，无法自动添加参考文献声明。请补全文档结构，或手动添加 \\bibliography{…}。",
 	"addComment": "添加评论",

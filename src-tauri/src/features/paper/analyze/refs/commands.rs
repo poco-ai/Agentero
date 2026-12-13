@@ -79,6 +79,81 @@ pub async fn paper_refs_list(args: PaperRefsListArgs) -> ApiResult<Option<super:
     .await
 }
 
+#[derive(Debug, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct CitationCitedByArgs {
+    pub vault_path: String,
+    /// Paper currently being read: its own bibliography never counts.
+    pub exclude_path: String,
+    #[serde(default)]
+    pub doi: Option<String>,
+    #[serde(default)]
+    pub arxiv_id: Option<String>,
+    #[serde(default)]
+    pub title: Option<String>,
+}
+
+/// Which other papers in the vault also cite one reference. Reads every
+/// reference sidecar (same matching rules as the reference panel's
+/// "In library" check), so it stays a lazy, per-expand lookup.
+#[tauri::command]
+#[specta::specta]
+pub async fn citation_cited_by(args: CitationCitedByArgs) -> ApiResult<Vec<super::CitedByPaper>> {
+    crate::core::blocking::run_blocking(move || {
+        let op = OpTimer::start_with(
+            "citation_cited_by",
+            format!("exclude={}", trunc(&args.exclude_path, 120)),
+        );
+        let vault = try_vault!(&args.vault_path, op);
+        op.finish_result(super::citation_cited_by(
+            &vault,
+            &args.exclude_path,
+            args.doi.as_deref(),
+            args.arxiv_id.as_deref(),
+            args.title.as_deref(),
+            20,
+        ))
+    })
+    .await
+}
+
+#[derive(Debug, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct PaperCitationCheckListArgs {
+    pub vault_path: String,
+    pub path: String,
+}
+
+/// Read the persisted citation-check sidecar; `null` when the check has not
+/// run for this paper yet.
+#[tauri::command]
+#[specta::specta]
+pub async fn paper_citation_check_list(
+    args: PaperCitationCheckListArgs,
+) -> ApiResult<Option<super::CitationCheckSidecar>> {
+    crate::core::blocking::run_blocking(move || {
+        let op = OpTimer::start_with(
+            "paper_citation_check_list",
+            format!("path={}", trunc(&args.path, 120)),
+        );
+        let vault = try_vault!(&args.vault_path, op);
+        let rel = match crate::core::fs::sanitize_vault_rel(&args.path) {
+            Ok(rel) => rel,
+            Err(_) => {
+                let err = AppError::message("invalid paper path");
+                op.finish_err(&err);
+                return map_err(err);
+            }
+        };
+        let sidecar_path = vault
+            .join(rel)
+            .join("source")
+            .join(super::CHECK_SIDECAR_FILE);
+        op.finish_result(Ok(super::read_check_sidecar(&sidecar_path)))
+    })
+    .await
+}
+
 /// Progress payload for the projected job row (`job:progress`). Field names
 /// must stay in sync with `JobProgressEvent` in `app/events_contract.rs`.
 #[derive(Debug, Clone, Serialize)]

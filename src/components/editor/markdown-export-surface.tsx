@@ -22,6 +22,7 @@ export function MarkdownExportSurface({
 	filePath,
 	expandEmbeds,
 	paperHeader,
+	loadImage,
 	onMounted,
 }: MarkdownExportSurfaceProps) {
 	const surfaceRef = useRef<HTMLDivElement | null>(null);
@@ -29,8 +30,9 @@ export function MarkdownExportSurface({
 		() => ({
 			expandEmbeds,
 			hideChromeActions: true,
+			loadImage,
 		}),
-		[expandEmbeds],
+		[expandEmbeds, loadImage],
 	);
 
 	const plugins = useMemo(

@@ -139,13 +139,12 @@ pub fn normalize_vault_layout_key(vault_path: &str) -> String {
         stripped.to_string()
     };
     #[cfg(windows)]
-    {
-        return key.to_ascii_lowercase();
-    }
-    #[cfg(not(windows))]
-    {
+    let key = {
+        let mut key = key;
+        key.make_ascii_lowercase();
         key
-    }
+    };
+    key
 }
 
 /// Deterministic filename stem (24-char SHA-256 hex prefix) for a vault's

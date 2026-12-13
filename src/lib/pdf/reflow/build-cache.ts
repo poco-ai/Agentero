@@ -30,12 +30,9 @@ import { errorText } from "@/lib/core/error";
 import { logger } from "@/lib/core/logger";
 import { isTauri } from "@/lib/core/tauri";
 import { gunzipBytes, pdfSha256, sha256Bytes } from "./cache-utils";
-import type { ReflowFontBytes } from "./fonts";
 import type { ReflowDocument } from "./types";
 
 const CACHE_DIR = "reflow-build";
-/** Font content pins the parser version too: new font bytes invalidate entries. */
-const FONT_ASSET_REVISION = "1eeeec2a63b05fe6fe7a1f45f0955a8fa98793c4";
 const REFLOW_BUILD_CACHE_VERSION = 1;
 /**
  * Bump when layout/export produce different PDFs for the same IR + translations
@@ -71,31 +68,22 @@ export type ReflowBuildCacheStore = {
 	keyForFinal?(
 		document: ReflowDocument,
 		translations: ReadonlyMap<string, string>,
-		fonts: ReflowFontBytes,
+		fontSetId: string,
 	): Promise<string | null>;
 	readFinal(
 		document: ReflowDocument,
 		translations: ReadonlyMap<string, string>,
-		fonts: ReflowFontBytes,
+		fontSetId: string,
 	): Promise<Uint8Array | null>;
 	writeFinal(
 		document: ReflowDocument,
 		translations: ReadonlyMap<string, string>,
-		fonts: ReflowFontBytes,
+		fontSetId: string,
 		bytes: Uint8Array,
 	): Promise<void>;
 };
 
 type BuildBase = { dir: string; pdfSha256: string };
-
-function fontFingerprint(fonts: ReflowFontBytes): Promise<string> {
-	const keys = Object.keys(fonts).sort() as (keyof ReflowFontBytes)[];
-	return sha256Bytes(
-		new TextEncoder().encode(
-			`${FONT_ASSET_REVISION}:${keys.map((key) => fonts[key].byteLength).join(",")}`,
-		),
-	);
-}
 
 function stableJson(value: unknown): string {
 	return JSON.stringify(value, (_key, val) =>
@@ -147,7 +135,7 @@ function translationsFingerprint(
 async function documentFingerprint(
 	document: ReflowDocument,
 	translations: ReadonlyMap<string, string>,
-	fonts?: ReflowFontBytes,
+	fontSetId: string,
 ): Promise<string> {
 	const parts = [
 		REFLOW_BUILD_CACHE_VERSION,
@@ -155,8 +143,8 @@ async function documentFingerprint(
 		document.version,
 		stableJson(canonicalDocument(document)),
 		await translationsFingerprint([...translations]),
+		fontSetId,
 	];
-	if (fonts) parts.push(await fontFingerprint(fonts));
 	return sha256Bytes(new TextEncoder().encode(parts.join("\n")));
 }
 
@@ -272,12 +260,12 @@ export function createReflowBuildCache(
 	const finalIdentity = async (
 		document: ReflowDocument,
 		translations: ReadonlyMap<string, string>,
-		fonts: ReflowFontBytes,
+		fontSetId: string,
 	): Promise<string | null> => {
 		if (!source.pdfBytes) return null;
 		const [pdf, build] = await Promise.all([
 			pdfSha256(source.pdfBytes),
-			documentFingerprint(document, translations, fonts),
+			documentFingerprint(document, translations, fontSetId),
 		]);
 		return `${pdf}-${build}`;
 	};
@@ -297,8 +285,8 @@ export function createReflowBuildCache(
 	return {
 		writesEnabled: canWrite,
 		keyForFinal: finalIdentity,
-		async readFinal(document, translations, fonts) {
-			const identity = await finalIdentity(document, translations, fonts);
+		async readFinal(document, translations, fontSetId) {
+			const identity = await finalIdentity(document, translations, fontSetId);
 			const product = await paperProduct();
 			if (product) {
 				const stored = await readCacheEntry(product.pdf);
@@ -311,17 +299,17 @@ export function createReflowBuildCache(
 			const fingerprint = await documentFingerprint(
 				document,
 				translations,
-				fonts,
+				fontSetId,
 			);
 			const path = await entryPath(`final-${fingerprint}`);
 			if (!path) return null;
 			return readCacheEntry(path);
 		},
-		async writeFinal(document, translations, fonts, bytes) {
+		async writeFinal(document, translations, fontSetId, bytes) {
 			if (!canWrite()) return;
 			const product = await paperProduct();
 			if (product) {
-				const identity = await finalIdentity(document, translations, fonts);
+				const identity = await finalIdentity(document, translations, fontSetId);
 				if (!identity) return;
 				await writeCacheEntry(product.pdf, bytes);
 				await writeCacheEntry(
@@ -333,7 +321,7 @@ export function createReflowBuildCache(
 			const fingerprint = await documentFingerprint(
 				document,
 				translations,
-				fonts,
+				fontSetId,
 			);
 			const path = await entryPath(`final-${fingerprint}`);
 			if (!path) return;

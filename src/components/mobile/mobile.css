@@ -1,0 +1,232 @@
+/* Drawers are portaled outside the mobile shell. Keep safe areas and
+   interaction styles local to these two surfaces. */
+.mobile-viewport {
+	--mobile-safe-top: env(safe-area-inset-top, 0px);
+	--mobile-safe-bottom: env(safe-area-inset-bottom, 0px);
+	--mobile-safe-left: env(safe-area-inset-left, 0px);
+	--mobile-safe-right: env(safe-area-inset-right, 0px);
+	position: fixed;
+	inset: 0;
+	z-index: 51;
+	display: flex;
+	justify-content: center;
+}
+
+body:has(.mobile-shell[data-native-safe-area]) .mobile-viewport {
+	--mobile-safe-top: 0px;
+	--mobile-safe-bottom: 0px;
+	--mobile-safe-left: 0px;
+	--mobile-safe-right: 0px;
+}
+
+:is(.mobile-shell, .mobile-panel) {
+	--text-sm: 0.875rem;
+	--text-base: 1rem;
+	--text-base--line-height: 1.4;
+	font-optical-sizing: auto;
+	-webkit-tap-highlight-color: transparent;
+}
+
+:is(.mobile-shell, .mobile-panel) :is(input, textarea, select) {
+	font-size: max(1rem, 16px);
+}
+
+:is(.mobile-shell, .mobile-panel) button:enabled:active {
+	opacity: 0.68;
+}
+
+.mobile-panel [data-slot="button"] {
+	min-height: 2.75rem;
+}
+
+.mobile-panel [data-size^="icon"] {
+	min-width: 2.75rem;
+}
+
+.mobile-scrim {
+	position: fixed;
+	inset: 0;
+	z-index: 50;
+	background: rgb(4 10 22 / 34%);
+	opacity: calc(1 - var(--drawer-swipe-progress, 0));
+	transition: opacity 180ms ease-out;
+}
+
+.mobile-panel {
+	display: flex;
+	flex-direction: column;
+	min-width: 0;
+	overflow: hidden;
+	padding-bottom: var(--mobile-safe-bottom);
+	color: var(--popover-foreground);
+	background: var(--popover);
+	box-shadow: var(--shadow-dialog);
+	outline: none;
+	transform: translate3d(
+		var(--drawer-swipe-movement-x, 0px),
+		var(--drawer-swipe-movement-y, 0px),
+		0
+	);
+	transition: transform calc(310ms * var(--drawer-swipe-strength, 1))
+		cubic-bezier(0.2, 0.83, 0.26, 1);
+}
+
+.mobile-sheet {
+	--exit: translateY(100%);
+	width: min(100%, 32rem);
+	padding-inline: var(--mobile-safe-left) var(--mobile-safe-right);
+	max-height: calc(94dvh - var(--mobile-safe-top));
+	border-radius: 1.5rem 1.5rem 0 0;
+}
+
+.mobile-sheet-full {
+	height: calc(100dvh - var(--mobile-safe-top));
+	max-height: 100%;
+}
+
+@media (min-width: 40rem) {
+	.mobile-sheet {
+		max-height: calc(100dvh - var(--mobile-safe-top) - 2.5rem);
+		border-radius: 1.5rem;
+	}
+	.mobile-sheet-full {
+		width: min(100%, 42rem);
+	}
+}
+
+.mobile-panel progress {
+	appearance: none;
+	background: var(--muted);
+}
+.mobile-panel progress::-webkit-progress-bar {
+	background: var(--muted);
+}
+.mobile-panel progress::-webkit-progress-value {
+	background: var(--primary);
+}
+.mobile-side {
+	--exit: translateX(-100%);
+	align-self: stretch;
+	margin-right: auto;
+	width: min(24rem, 92vw);
+	padding-top: var(--mobile-safe-top);
+	padding-left: var(--mobile-safe-left);
+	border-radius: 0 1.5rem 1.5rem 0;
+}
+
+.mobile-scrim:is([data-starting-style], [data-ending-style]) {
+	opacity: 0;
+}
+.mobile-panel:is([data-starting-style], [data-ending-style]) {
+	transform: var(--exit);
+}
+:is(.mobile-panel, .mobile-scrim)[data-swiping] {
+	transition: none;
+}
+
+/* Keep transient messages below navigation, including the iOS status area. */
+body:has(.mobile-shell) [data-sonner-toaster][data-y-position="top"] {
+	top: calc(env(safe-area-inset-top, 0px) + 4.5rem);
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.mobile-panel,
+	.mobile-panel:is([data-starting-style], [data-ending-style]) {
+		transform: none;
+		transition: opacity 130ms;
+	}
+	.mobile-panel:is([data-starting-style], [data-ending-style]) {
+		opacity: 0;
+	}
+	:is(.mobile-shell, .mobile-panel) button:active {
+		scale: none;
+		translate: none;
+	}
+}
+
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+	.mobile-scrim {
+		background: rgb(4 10 22 / 55%);
+	}
+}
+
+@media (prefers-contrast: more) {
+	.mobile-panel {
+		outline: 1px solid var(--foreground);
+	}
+	:is(.mobile-shell, .mobile-panel) {
+		--muted-foreground: var(--foreground);
+		--border: var(--foreground);
+	}
+}
+
+.mobile-tab {
+	position: relative;
+	display: flex;
+	flex: 1;
+	flex-direction: column;
+	align-items: center;
+	justify-content: center;
+	min-height: 3rem;
+	gap: 0.125rem;
+	border-radius: 0.875rem;
+	font-size: 0.8125rem;
+	color: var(--muted-foreground);
+}
+
+.mobile-tab[aria-current="page"] {
+	color: var(--foreground);
+	font-weight: 600;
+}
+
+@media (min-width: 48rem) {
+	.mobile-tab {
+		flex: none;
+		width: 100%;
+		min-height: 3.5rem;
+	}
+	.mobile-tab[aria-current="page"] {
+		background: var(--muted);
+	}
+}
+
+@media (max-width: 47.999rem) {
+	.mobile-header:has(.mobile-search:focus-within) h1 {
+		flex: 0;
+		padding: 0;
+	}
+	.mobile-search:focus-within {
+		flex: 1;
+	}
+}
+
+.mobile-pages .agentero-scroll,
+.mobile-reader-layer [data-pdf-viewport]:not([data-no-swipe] *) {
+	touch-action: pan-y pinch-zoom;
+}
+
+.mobile-header {
+	container-type: inline-size;
+}
+
+@container (width < 21rem) {
+	.mobile-agent-tools button {
+		width: 44px;
+		min-width: 44px;
+	}
+	.mobile-agent-tools button[aria-haspopup] :is(span, .lucide-chevron-down) {
+		display: none;
+	}
+	.mobile-agent-tools .lucide-bot {
+		display: block;
+	}
+}
+
+/* Keep the last visible line whole when the keyboard shortens the viewport. */
+.mobile-question {
+	--limit: min(9rem, 32dvh - 1.25rem, 40cqh - 1.25rem);
+	max-height: var(--limit);
+	@supports (height: round(down, 1rem, 1px)) {
+		max-height: round(down, var(--limit), 1.5rem);
+	}
+}

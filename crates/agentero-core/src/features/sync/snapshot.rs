@@ -182,6 +182,18 @@ pub fn scan_vault(
     base: &Manifest,
     scope: &SyncScope,
 ) -> Result<BTreeMap<String, FileEntry>, AppError> {
+    scan_vault_with_progress(vault, base, scope, &|_, _, _, _| {})
+}
+
+/// [`scan_vault`] with `(files_done, files_total, bytes_done, bytes_total)`
+/// updates. Large PDFs make hashing the visible part of a first sync, so the
+/// engine forwards this as the `scan` phase.
+pub fn scan_vault_with_progress(
+    vault: &Path,
+    base: &Manifest,
+    scope: &SyncScope,
+    on_progress: &(dyn Fn(usize, usize, u64, u64) + Send + Sync),
+) -> Result<BTreeMap<String, FileEntry>, AppError> {
     let mut out = BTreeMap::new();
     let files = vault_files(vault, "")
         .collect::<Result<Vec<_>, _>>()
@@ -191,6 +203,10 @@ pub fn scan_vault(
     } else {
         Default::default()
     };
+    // Snapshot the candidate set first: totals are known up front and the
+    // metadata call is not repeated while hashing.
+    let mut candidates = Vec::with_capacity(files.len());
+    let mut total_bytes = 0_u64;
     for (rel, entry) in files {
         if scope::excluded(scope, &rel, &roots) {
             continue;
@@ -199,10 +215,26 @@ pub fn scan_vault(
             .metadata()
             .map_err(|e| AppError::message(e.to_string()))?;
         let size = meta.len();
-        let mtime_ms = mtime_millis(&meta);
+        total_bytes = total_bytes.saturating_add(size);
+        candidates.push((rel, entry, size, mtime_millis(&meta)));
+    }
+    let total_files = candidates.len();
+    on_progress(0, total_files, 0, total_bytes);
+
+    let mut bytes_done = 0_u64;
+    let mut last_report = std::time::Instant::now();
+    let mut report = |done: usize, bytes: u64, force: bool| {
+        if force || last_report.elapsed() >= std::time::Duration::from_millis(100) {
+            on_progress(done, total_files, bytes, total_bytes);
+            last_report = std::time::Instant::now();
+        }
+    };
+    for (index, (rel, entry, size, mtime_ms)) in candidates.into_iter().enumerate() {
         if let Some(prev) = base.files.get(&rel) {
             if prev.size == size && prev.mtime_ms == mtime_ms {
                 out.insert(rel, prev.clone());
+                bytes_done = bytes_done.saturating_add(size);
+                report(index + 1, bytes_done, false);
                 continue;
             }
         }
@@ -215,6 +247,14 @@ pub fn scan_vault(
                 mtime_ms,
             },
         );
+        bytes_done = bytes_done.saturating_add(size);
+        report(index + 1, bytes_done, index + 1 == total_files);
+    }
+    if total_files == 0 {
+        on_progress(0, 0, 0, 0);
+    } else {
+        // The last unchanged files may not have crossed the throttle window.
+        on_progress(total_files, total_files, total_bytes, total_bytes);
     }
     Ok(out)
 }
@@ -413,5 +453,36 @@ mod tests {
         assert!(opted_in.is_all());
         assert!(opted_in.translation);
         assert!(!opted_in.has_exclusions());
+    }
+
+    /// First-sync hashing is a real phase for a vault with large PDFs; it
+    /// reports the total size up front and ends exactly at 100%.
+    #[test]
+    fn scan_reports_byte_progress() {
+        let vault = std::env::temp_dir().join(format!("agentero-scan-{}", Uuid::new_v4()));
+        fs::create_dir_all(vault.join("papers/x")).unwrap();
+        fs::write(vault.join("papers/x/a.md"), vec![1_u8; 4096]).unwrap();
+        fs::write(vault.join("papers/x/b.pdf"), vec![2_u8; 8192]).unwrap();
+        let total = 4096 + 8192;
+
+        let samples = std::sync::Mutex::new(Vec::<(usize, usize, u64, u64)>::new());
+        scan_vault_with_progress(
+            &vault,
+            &Manifest::default(),
+            &SyncScope::all(),
+            &|done, files, bytes, bytes_total| {
+                samples
+                    .lock()
+                    .unwrap()
+                    .push((done, files, bytes, bytes_total));
+            },
+        )
+        .unwrap();
+
+        let samples = samples.lock().unwrap();
+        assert_eq!(samples.first(), Some(&(0, 2, 0, total)));
+        assert_eq!(samples.last(), Some(&(2, 2, total, total)));
+        drop(samples);
+        let _ = fs::remove_dir_all(&vault);
     }
 }

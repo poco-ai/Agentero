@@ -88,8 +88,9 @@ struct Snapshot {
 
 struct Disk {
     path: PathBuf,
-    key: String,
-    cipher: SalsaBox,
+    // The credential store is only touched once there is a snapshot to protect
+    // or new cookies to persist; listing an empty store must not ask for access.
+    cipher: Option<SalsaBox>,
 }
 
 pub(super) struct Store {
@@ -147,39 +148,33 @@ impl Store {
                 Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
                 Err(_) => return Err("Cannot read encrypted browser cookies".into()),
             };
-            let entry = keyring::Entry::new(SERVICE, ACCOUNT).map_err(|_| KEY_ERROR)?;
-            let key =
-                match entry.get_password() {
-                    Ok(key) => {
-                        let bytes: [u8; 32] = hex::decode(key)
-                            .map_err(|_| KEY_ERROR)?
-                            .try_into()
-                            .map_err(|_| KEY_ERROR)?;
-                        SecretKey::from(bytes)
-                    }
-                    Err(keyring::Error::NoEntry) if bytes.is_none() => {
-                        let key = SecretKey::generate(&mut OsRng);
-                        entry
-                            .set_password(&hex::encode(key.to_bytes()))
-                            .map_err(|_| KEY_ERROR)?;
-                        key
-                    }
-                    Err(keyring::Error::NoEntry) => return Err(
-                        "Browser cookie key is missing; the encrypted snapshot was not overwritten"
-                            .into(),
-                    ),
-                    Err(_) => return Err(KEY_ERROR.into()),
-                };
-            let cipher = SalsaBox::new(&key.public_key(), &key);
-            let snapshot = match bytes {
-                Some(bytes) => decrypt(&cipher, &bytes)?,
-                None => Snapshot::default(),
+            let (cipher, snapshot) = match bytes {
+                Some(bytes) => {
+                    let entry = keyring::Entry::new(SERVICE, ACCOUNT).map_err(|_| KEY_ERROR)?;
+                    let key = match entry.get_password() {
+                        Ok(key) => {
+                            let bytes: [u8; 32] = hex::decode(key)
+                                .map_err(|_| KEY_ERROR)?
+                                .try_into()
+                                .map_err(|_| KEY_ERROR)?;
+                            SecretKey::from(bytes)
+                        }
+                        Err(keyring::Error::NoEntry) => return Err(
+                            "Browser cookie key is missing; the encrypted snapshot was not overwritten"
+                                .into(),
+                        ),
+                        Err(_) => return Err(KEY_ERROR.into()),
+                    };
+                    let cipher = SalsaBox::new(&key.public_key(), &key);
+                    let snapshot = decrypt(&cipher, &bytes)?;
+                    (Some(cipher), snapshot)
+                }
+                None => (None, Snapshot::default()),
             };
             Ok(Self {
                 disk: Arc::new(Disk {
                     path,
                     cipher,
-                    key: hex::encode(key.to_bytes()),
                 }),
                 snapshot,
                 dirty: false,
@@ -257,21 +252,35 @@ impl Store {
         if next.cookies.len() > MAX_COOKIE_ROWS {
             return Err("Browser cookie snapshot exceeds 20000 entries".into());
         }
-        if !self.dirty && next == self.snapshot && self.disk.path.exists() {
+        let empty = next.cookies.is_empty() && next.imported_domains.is_empty();
+        if !self.dirty && next == self.snapshot && (self.disk.path.exists() || empty) {
             return Ok(());
         }
         let plaintext = serde_json::to_vec(&next).map_err(|_| WRITE_ERROR)?;
         if plaintext.len() + HEADER.len() + 24 + 16 > MAX_FILE_BYTES {
             return Err("Browser cookie snapshot exceeds 16 MiB".into());
         }
+        if self.disk.cipher.is_none() {
+            // First real save: create the snapshot key only now, so browsing,
+            // importing or opening settings without cookies never touches it.
+            let key = tauri::async_runtime::spawn_blocking(|| {
+                let entry = keyring::Entry::new(SERVICE, ACCOUNT).map_err(|_| KEY_ERROR)?;
+                let key = SecretKey::generate(&mut OsRng);
+                entry
+                    .set_password(&hex::encode(key.to_bytes()))
+                    .map_err(|_| KEY_ERROR)?;
+                Ok::<_, String>(key)
+            })
+            .await
+            .map_err(|_| KEY_ERROR.to_owned())??;
+            self.disk = Arc::new(Disk {
+                path: self.disk.path.clone(),
+                cipher: Some(SalsaBox::new(&key.public_key(), &key)),
+            });
+        }
         let disk = self.disk.clone();
         tauri::async_runtime::spawn_blocking(move || {
-            let key = keyring::Entry::new(SERVICE, ACCOUNT)
-                .and_then(|entry| entry.get_password())
-                .map_err(|_| KEY_ERROR)?;
-            if key != disk.key {
-                return Err(CORRUPT.into());
-            }
+            let cipher = disk.cipher.as_ref().ok_or_else(|| KEY_ERROR.to_owned())?;
             // Detect an externally damaged/replaced snapshot before overwriting it.
             match std::fs::File::open(&disk.path) {
                 Ok(file) => {
@@ -282,14 +291,13 @@ impl Store {
                     if bytes.len() > MAX_FILE_BYTES {
                         return Err(CORRUPT.into());
                     }
-                    decrypt(&disk.cipher, &bytes)?;
+                    decrypt(cipher, &bytes)?;
                 }
                 Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
                 Err(_) => return Err(CORRUPT.into()),
             }
             let nonce = SalsaBox::generate_nonce(&mut OsRng);
-            let ciphertext = disk
-                .cipher
+            let ciphertext = cipher
                 .encrypt(&nonce, plaintext.as_slice())
                 .map_err(|_| WRITE_ERROR)?;
             let parent = disk.path.parent().ok_or(WRITE_ERROR)?;
@@ -354,8 +362,7 @@ pub(super) fn test_encrypted_roundtrip() {
     let mut store = Store {
         disk: Arc::new(Disk {
             path: PathBuf::new(),
-            key: String::new(),
-            cipher,
+            cipher: Some(cipher),
         }),
         snapshot: restored,
         dirty: false,

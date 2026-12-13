@@ -619,7 +619,7 @@ export function TableToolbar({
 							<Input
 								id={schemaId}
 								value={schemaDraft}
-								placeholder="data/schema.table.json"
+								placeholder="experiments/schema.table.json"
 								disabled={schemaBusy}
 								{...compositionProps}
 								onChange={(event) => setSchemaDraft(event.target.value)}

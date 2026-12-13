@@ -88,6 +88,8 @@ export type UsePdfViewerHandleOptions = {
 	deleteVisualTraceById: (id: string) => void;
 	/** Highlight deletion coordinated with any in-flight commit for the same uid. */
 	deleteHighlightAnnotation: (pageIndex: number, id: string) => void;
+	/** Native PDF markup is read-only; only sidecar annotations can be deleted. */
+	isSidecarAnnotation: (id: string) => boolean;
 	toggleElementSelection: () => void;
 	/** Dual-pane-aware full-text translate toggle; parent callback — kept in a ref. */
 	toggleLayoutTranslate: () => void;
@@ -113,6 +115,7 @@ export function usePdfViewerHandle({
 	openThread,
 	deleteVisualTraceById,
 	deleteHighlightAnnotation,
+	isSidecarAnnotation,
 	toggleElementSelection,
 	toggleLayoutTranslate,
 }: UsePdfViewerHandleOptions): void {
@@ -148,7 +151,11 @@ export function usePdfViewerHandle({
 			editComment: (id) => openEditorForAnnotation(id),
 			deleteHighlight: (id) => {
 				const tracked = annotationCap?.forDocument(docId).getAnnotationById(id);
-				if (tracked && isTextMarkupObject(tracked.object)) {
+				if (
+					tracked &&
+					isTextMarkupObject(tracked.object) &&
+					isSidecarAnnotation(id)
+				) {
 					deleteHighlightAnnotation(tracked.object.pageIndex, id);
 				}
 			},
@@ -294,5 +301,6 @@ export function usePdfViewerHandle({
 		openThread,
 		deleteVisualTraceById,
 		deleteHighlightAnnotation,
+		isSidecarAnnotation,
 	]);
 }

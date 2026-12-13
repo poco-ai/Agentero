@@ -7,7 +7,7 @@ use crate::features::agent::models::{
 use crate::features::agent::runtime::events::AgentEventEmitter;
 use agent_client_protocol::schema::MaybeUndefined;
 use agent_client_protocol::v1::schema::{
-    AvailableCommandInput, PlanEntryPriority, PlanEntryStatus, SessionConfigKind,
+    AvailableCommandInput, Plan, PlanEntryPriority, PlanEntryStatus, SessionConfigKind,
     SessionConfigOption, SessionConfigOptionCategory, SessionConfigOptionValue,
     SessionConfigSelectOptions, SessionNotification, SessionUpdate, ToolCallContent,
     ToolCallStatus, ToolKind,
@@ -251,7 +251,7 @@ pub(crate) fn tool_kind_str(k: ToolKind) -> &'static str {
     }
 }
 
-pub(crate) fn plan_status_str(s: &PlanEntryStatus) -> &'static str {
+fn plan_status_str(s: &PlanEntryStatus) -> &'static str {
     match s {
         PlanEntryStatus::Pending => "pending",
         PlanEntryStatus::InProgress => "in_progress",
@@ -260,13 +260,58 @@ pub(crate) fn plan_status_str(s: &PlanEntryStatus) -> &'static str {
     }
 }
 
-pub(crate) fn plan_priority_str(p: &PlanEntryPriority) -> &'static str {
+fn plan_priority_str(p: &PlanEntryPriority) -> &'static str {
     match p {
         PlanEntryPriority::High => "high",
         PlanEntryPriority::Medium => "medium",
         PlanEntryPriority::Low => "low",
         _ => "medium",
     }
+}
+
+pub(crate) fn native_plan_entries(plan: &Plan) -> Vec<AgentPlanEntry> {
+    plan.entries
+        .iter()
+        .map(|entry| AgentPlanEntry {
+            content: entry.content.clone(),
+            status: plan_status_str(&entry.status).to_string(),
+            priority: plan_priority_str(&entry.priority).to_string(),
+        })
+        .collect()
+}
+
+fn tool_plan_entries(input: &serde_json::Value, key: &str) -> Option<Vec<AgentPlanEntry>> {
+    let entries: Vec<_> = input
+        .get(key)?
+        .as_array()?
+        .iter()
+        .filter_map(|entry| {
+            let content = json_str_at(Some(entry), &["content", "step", "title", "text"])?;
+            let status = match entry
+                .get("status")?
+                .as_str()?
+                .trim()
+                .to_ascii_lowercase()
+                .as_str()
+            {
+                "pending" | "todo" | "not_started" => "pending",
+                "in_progress" | "in-progress" | "inprogress" => "in_progress",
+                "completed" | "complete" | "done" => "completed",
+                _ => return None,
+            };
+            let priority = match entry.get("priority").and_then(|value| value.as_str()) {
+                Some("high") => "high",
+                Some("low") => "low",
+                _ => "medium",
+            };
+            Some(AgentPlanEntry {
+                content,
+                status: status.to_owned(),
+                priority: priority.to_owned(),
+            })
+        })
+        .collect();
+    (!entries.is_empty()).then_some(entries)
 }
 
 fn is_explicit_model_category(opt: &SessionConfigOption) -> bool {
@@ -854,14 +899,84 @@ pub(crate) fn emit_session_config_options(
 pub(crate) const TOOL_PAYLOAD_MAX_BYTES: usize = 32 * 1024;
 const TOOL_TERMINAL_OUTPUT_MAX_BYTES: usize = TOOL_PAYLOAD_MAX_BYTES / 2;
 
-/// Accumulates Codex terminal output deltas because the webview replaces a
-/// tool's output on every ACP update rather than appending it.
+/// State shared by tool calls and their partial ACP updates in one run/replay.
 #[derive(Default)]
-pub(crate) struct ToolOutputAccumulator {
+pub(crate) struct ToolUpdateState {
     outputs: HashMap<String, serde_json::Value>,
+    plans: HashMap<String, ToolPlanState>,
 }
 
-impl ToolOutputAccumulator {
+#[derive(Default)]
+struct ToolPlanState {
+    name: Option<String>,
+    title: Option<String>,
+    plan: Option<Vec<AgentPlanEntry>>,
+    todos: Option<Vec<AgentPlanEntry>>,
+    emitted: Option<(&'static str, Vec<AgentPlanEntry>)>,
+}
+
+impl ToolUpdateState {
+    /// `Some(empty)` withdraws this tool's previously emitted plan.
+    pub(crate) fn plan_for_update(
+        &mut self,
+        id: &str,
+        name: Option<&str>,
+        title: Option<&str>,
+        input: Option<&serde_json::Value>,
+    ) -> Option<Vec<AgentPlanEntry>> {
+        if name.is_none() && title.is_none() && input.is_none() {
+            return None;
+        }
+        let state = self.plans.entry(id.to_owned()).or_default();
+        if let Some(name) = name {
+            state.name = Some(name.to_owned());
+        }
+        if let Some(title) = title {
+            state.title = Some(title.to_owned());
+        }
+        if let Some(input) = input {
+            // Keep just the plan-shaped fields: identity can arrive after rawInput,
+            // and unrelated tool inputs can be large.
+            state.plan = tool_plan_entries(input, "plan");
+            state.todos = tool_plan_entries(input, "todos");
+        }
+        let label = state.name.as_deref().or(state.title.as_deref())?.trim();
+        let (key, entries) = if label.eq_ignore_ascii_case("update_plan") {
+            ("plan", state.plan.as_ref())
+        } else if label.eq_ignore_ascii_case("TodoWrite")
+            || label.eq_ignore_ascii_case("todo_write")
+        {
+            ("todos", state.todos.as_ref())
+        } else {
+            ("", None)
+        };
+        if let Some(entries) = entries {
+            // Some adapters echo the input at completion after a newer plan has arrived.
+            if state
+                .emitted
+                .as_ref()
+                .is_some_and(|(previous, snapshot)| *previous == key && snapshot == entries)
+            {
+                return None;
+            }
+            state.emitted = Some((key, entries.clone()));
+            return Some(entries.clone());
+        }
+        // An authoritative name can disprove an earlier title match. Missing
+        // or malformed input alone does not invalidate an existing snapshot.
+        if state.name.is_some()
+            && state
+                .emitted
+                .as_ref()
+                .is_some_and(|(previous, _)| *previous != key)
+        {
+            state.emitted = None;
+            return Some(Vec::new());
+        }
+        None
+    }
+
+    /// Accumulates terminal deltas because the webview replaces tool output on every update.
     pub(crate) fn output_for_update(
         &mut self,
         tool_call_id: &str,
@@ -1052,12 +1167,82 @@ pub(crate) fn cap_tool_payload(value: Option<serde_json::Value>) -> Option<serde
     )))
 }
 
+/// Extract file-mutation signals (`ToolCallContent::Diff` old/new text and
+/// `locations` on Edit/Delete/Move tools) from an ACP `SessionUpdate` so the
+/// vault review tracker can record pre-edit fallback baselines.
+pub(crate) fn extract_acp_tool_file_signals(
+    update: &SessionUpdate,
+) -> Vec<crate::features::vault::review::AcpFileSignal> {
+    use crate::features::vault::review::AcpFileSignal;
+
+    let mut signals = Vec::new();
+    let collect_content = |content: &[ToolCallContent], out: &mut Vec<AcpFileSignal>| {
+        for item in content {
+            if let ToolCallContent::Diff(diff) = item {
+                out.push(AcpFileSignal {
+                    path: diff.path.to_string_lossy().into_owned(),
+                    old_text: diff.old_text.clone(),
+                });
+            }
+        }
+    };
+    let is_mutation_kind =
+        |k: ToolKind| matches!(k, ToolKind::Edit | ToolKind::Delete | ToolKind::Move);
+
+    match update {
+        SessionUpdate::ToolCall(tc) => {
+            collect_content(&tc.content, &mut signals);
+            if is_mutation_kind(tc.kind) {
+                for loc in &tc.locations {
+                    signals.push(AcpFileSignal {
+                        path: loc.path.to_string_lossy().into_owned(),
+                        old_text: None,
+                    });
+                }
+            }
+        }
+        SessionUpdate::ToolCallUpdate(upd) => {
+            if let Some(content) = upd.fields.content.as_deref() {
+                collect_content(content, &mut signals);
+            }
+            if upd.fields.kind.is_none_or(is_mutation_kind) {
+                if let Some(locations) = upd.fields.locations.as_deref() {
+                    for loc in locations {
+                        signals.push(AcpFileSignal {
+                            path: loc.path.to_string_lossy().into_owned(),
+                            old_text: None,
+                        });
+                    }
+                }
+            }
+        }
+        _ => {}
+    }
+    signals
+}
+
+fn emit_plan(
+    app: &AgentEventEmitter,
+    session_id: &str,
+    entries: Vec<AgentPlanEntry>,
+    tool_call_id: Option<&str>,
+) {
+    let _ = app.emit(
+        "agent:plan",
+        AgentPlanEvent {
+            session_id: session_id.to_owned(),
+            entries,
+            tool_call_id: tool_call_id.map(str::to_owned),
+        },
+    );
+}
+
 pub(crate) fn emit_rich_session_update(
     app: &AgentEventEmitter,
     session_id: &str,
     agent_id: &str,
     notification: &SessionNotification,
-    tool_outputs: Option<&std::sync::Mutex<ToolOutputAccumulator>>,
+    tools: Option<&std::sync::Mutex<ToolUpdateState>>,
 ) {
     match &notification.update {
         SessionUpdate::Notice(notice) => {
@@ -1111,17 +1296,34 @@ pub(crate) fn emit_rich_session_update(
             emit_session_config_options(app, session_id, agent_id, &upd.config_options);
         }
         SessionUpdate::ToolCall(tc) => {
-            let output = tool_outputs
+            let id = tc.tool_call_id.to_string();
+            let (output, plan) = tools
                 .and_then(|state| state.lock().ok())
-                .and_then(|mut state| {
-                    state.output_for_update(
-                        tc.tool_call_id.to_string().as_str(),
-                        tc.raw_output.clone(),
-                        &tc.content,
-                        tc.meta.as_ref(),
+                .map(|mut state| {
+                    (
+                        state.output_for_update(
+                            &id,
+                            tc.raw_output.clone(),
+                            &tc.content,
+                            tc.meta.as_ref(),
+                        ),
+                        state.plan_for_update(
+                            &id,
+                            tc.name.as_deref(),
+                            Some(&tc.title),
+                            tc.raw_input.as_ref(),
+                        ),
                     )
                 })
-                .or_else(|| tool_output_payload(tc.raw_output.clone(), &tc.content));
+                .unwrap_or_else(|| {
+                    (
+                        tool_output_payload(tc.raw_output.clone(), &tc.content),
+                        None,
+                    )
+                });
+            if let Some(entries) = plan {
+                emit_plan(app, session_id, entries, Some(&id));
+            }
             let kind_str = tool_kind_str(tc.kind).to_string();
             let subagent = detect_subagent_meta(
                 Some(tc.title.as_str()),
@@ -1134,7 +1336,7 @@ pub(crate) fn emit_rich_session_update(
                 "agent:tool",
                 AgentToolEvent {
                     session_id: session_id.to_string(),
-                    tool_call_id: tc.tool_call_id.to_string(),
+                    tool_call_id: id,
                     title: Some(tc.title.clone()),
                     kind: Some(kind_str),
                     status: Some(tool_status_str(tc.status).to_string()),
@@ -1147,22 +1349,30 @@ pub(crate) fn emit_rich_session_update(
         }
         SessionUpdate::ToolCallUpdate(upd) => {
             let f = &upd.fields;
-            let output = tool_outputs
+            let id = upd.tool_call_id.to_string();
+            let content = f.content.as_deref().unwrap_or_default();
+            let (output, plan) = tools
                 .and_then(|state| state.lock().ok())
-                .and_then(|mut state| {
-                    state.output_for_update(
-                        upd.tool_call_id.to_string().as_str(),
-                        f.raw_output.clone(),
-                        f.content.as_deref().unwrap_or_default(),
-                        upd.meta.as_ref(),
+                .map(|mut state| {
+                    (
+                        state.output_for_update(
+                            &id,
+                            f.raw_output.clone(),
+                            content,
+                            upd.meta.as_ref(),
+                        ),
+                        state.plan_for_update(
+                            &id,
+                            f.name.as_deref(),
+                            f.title.as_deref(),
+                            f.raw_input.as_ref(),
+                        ),
                     )
                 })
-                .or_else(|| {
-                    tool_output_payload(
-                        f.raw_output.clone(),
-                        f.content.as_deref().unwrap_or_default(),
-                    )
-                });
+                .unwrap_or_else(|| (tool_output_payload(f.raw_output.clone(), content), None));
+            if let Some(entries) = plan {
+                emit_plan(app, session_id, entries, Some(&id));
+            }
             let kind_opt = f.kind.map(tool_kind_str).map(str::to_string);
             let subagent = detect_subagent_meta(
                 f.title.as_deref(),
@@ -1175,7 +1385,7 @@ pub(crate) fn emit_rich_session_update(
                 "agent:tool",
                 AgentToolEvent {
                     session_id: session_id.to_string(),
-                    tool_call_id: upd.tool_call_id.to_string(),
+                    tool_call_id: id,
                     title: f.title.clone(),
                     kind: kind_opt,
                     status: f.status.map(tool_status_str).map(str::to_string),
@@ -1186,24 +1396,7 @@ pub(crate) fn emit_rich_session_update(
                 },
             );
         }
-        SessionUpdate::Plan(plan) => {
-            let entries = plan
-                .entries
-                .iter()
-                .map(|e| AgentPlanEntry {
-                    content: e.content.clone(),
-                    status: plan_status_str(&e.status).to_string(),
-                    priority: plan_priority_str(&e.priority).to_string(),
-                })
-                .collect();
-            let _ = app.emit(
-                "agent:plan",
-                AgentPlanEvent {
-                    session_id: session_id.to_string(),
-                    entries,
-                },
-            );
-        }
+        SessionUpdate::Plan(plan) => emit_plan(app, session_id, native_plan_entries(plan), None),
         SessionUpdate::UsageUpdate(u) => {
             let _ = app.emit(
                 "agent:usage",
@@ -1915,5 +2108,27 @@ mod session_models_fallback_tests {
         // A stale partial snapshot must not shrink it again.
         store_richer_models(&mut slot, event(&["deepseek/deepseek-flash"]));
         assert_eq!(slot.as_ref().expect("stored").models.len(), 2);
+    }
+
+    #[test]
+    fn extracts_acp_diff_and_location_file_signals() {
+        use super::extract_acp_tool_file_signals;
+        use agent_client_protocol::v1::schema::{
+            Diff, SessionUpdate, ToolCall, ToolCallContent, ToolCallLocation, ToolKind,
+        };
+        use std::path::PathBuf;
+
+        let diff = Diff::new(PathBuf::from("notes/draft.md"), "new body")
+            .old_text(Some("old body".to_string()));
+        let tc = ToolCall::new("tc-1", "Edit note")
+            .kind(ToolKind::Edit)
+            .content(vec![ToolCallContent::Diff(diff)])
+            .locations(vec![ToolCallLocation::new(PathBuf::from("notes/other.md"))]);
+        let signals = extract_acp_tool_file_signals(&SessionUpdate::ToolCall(tc));
+        assert_eq!(signals.len(), 2);
+        assert_eq!(signals[0].path, "notes/draft.md");
+        assert_eq!(signals[0].old_text.as_deref(), Some("old body"));
+        assert_eq!(signals[1].path, "notes/other.md");
+        assert_eq!(signals[1].old_text, None);
     }
 }

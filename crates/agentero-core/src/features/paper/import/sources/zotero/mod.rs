@@ -17,7 +17,8 @@ pub mod codec;
 pub mod io;
 
 pub use io::{
-    export_catalog, import_catalog, import_catalog_with_mode, PaperExportArgs, PaperExportResult,
+    export_catalog, export_rows, import_catalog, import_catalog_with_mode, preview_catalog,
+    PaperExportArgs, PaperExportPreviewArgs, PaperExportPreviewResult, PaperExportResult,
 };
 
 pub use crate::features::catalog::papers::ZOTERO_INTERNAL_TAG_PREFIX;

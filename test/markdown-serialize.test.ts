@@ -73,9 +73,9 @@ it("round trips formulas, table cells, wiki links and consecutive empty paragrap
 		shouldNormalizeEditor: true,
 	});
 	const raw = editor.getApi(MarkdownPlugin).markdown.serialize();
-	expect(raw).toContain(`${ZWSP}$x$`);
-	expect(raw).toContain(`${ZWSP}$y$${ZWSP}`);
-	expect(raw).toContain(`[[note]]${ZWSP}`);
+	expect(raw).toContain("$x$");
+	expect(raw).toContain("$y$");
+	expect(raw).toContain("[[note]]");
 	const cleaned = stripInlinePlaceholders(raw);
 	expect(cleaned.split("\n").filter((line) => line.includes(ZWSP))).toEqual([
 		ZWSP,
@@ -139,7 +139,7 @@ it("copies a link as clean Markdown from both a block and a text selection", () 
 		shouldNormalizeEditor: true,
 	});
 	const raw = editor.getApi(MarkdownPlugin).markdown.serialize();
-	expect(raw).toBe(`${ZWSP}[link](https://example.com)${ZWSP}\n`);
+	expect(raw).toBe(source);
 	expect(serializeBlocksAsMarkdown(editor, editor.children)).toBe(source);
 	expect(serializeSelectionAsMarkdown(editor, editor.api.range([0]))).toBe(
 		source,

@@ -1,5 +1,6 @@
 /** Popover shell that anchors the move-destination picker inside the tree. */
 import { Popover, PopoverAnchor } from "@/components/ui/popover";
+import type { PaperMetadata, PaperTreeLabelMode } from "@/lib/paper";
 import type { FileNode } from "@/lib/vault";
 import type { MovePicker } from "./hooks/use-move-picker";
 import { MoveDestinationPicker } from "./move-destination-picker";
@@ -8,10 +9,14 @@ export function MovePickerPopover({
 	picker,
 	vaultPath,
 	nodes,
+	paperMetaByRelPath,
+	paperTreeLabelMode,
 }: {
 	picker: MovePicker;
 	vaultPath: string | null;
 	nodes: FileNode[];
+	paperMetaByRelPath?: ReadonlyMap<string, PaperMetadata>;
+	paperTreeLabelMode?: PaperTreeLabelMode;
 }) {
 	return (
 		<Popover
@@ -39,6 +44,8 @@ export function MovePickerPopover({
 				busy={picker.busy}
 				onNewFolderChange={picker.setNewFolder}
 				onConfirm={picker.confirm}
+				paperMetaByRelPath={paperMetaByRelPath}
+				paperTreeLabelMode={paperTreeLabelMode}
 			/>
 		</Popover>
 	);

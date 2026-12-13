@@ -100,6 +100,53 @@ describe("writing project manifests", () => {
 		);
 	});
 
+	it("keeps portable GitHub sync settings in the project manifest", () => {
+		const parsed = parseWritingManifest(
+			JSON.stringify({
+				...manifest,
+				githubSync: {
+					remote: "git@github.com:ada/paper.git",
+					branch: "main",
+					mode: "interval",
+					intervalMinutes: 30,
+				},
+			}),
+		);
+		expect(parsed.githubSync).toEqual({
+			remote: "https://github.com/ada/paper.git",
+			branch: "main",
+			mode: "interval",
+			intervalMinutes: 30,
+		});
+	});
+
+	it.each([
+		{ remote: "https://gitlab.com/ada/paper", branch: "main" },
+		{ remote: "https://github.com/ada/paper", branch: "../main" },
+	])("rejects invalid portable GitHub settings %j", (githubSync) => {
+		expect(() =>
+			parseWritingManifest(JSON.stringify({ ...manifest, githubSync })),
+		).toThrow();
+	});
+
+	it("preserves GitHub settings when changing the compile engine", async () => {
+		const githubSync = {
+			remote: "https://github.com/ada/paper.git",
+			branch: "main",
+			mode: "manual" as const,
+			intervalMinutes: 15,
+		};
+		mocks.readTextFile.mockResolvedValue(
+			JSON.stringify({ ...manifest, githubSync }),
+		);
+		const updated = await setWritingProjectCompiler(
+			vault,
+			`${root}/src/paper.tex`,
+			"lualatex",
+		);
+		expect(updated.githubSync).toEqual(githubSync);
+	});
+
 	it("rejects an explicitly nested project instead of changing ownership", async () => {
 		entries.get(`${root}/src`)?.push(file("agentero.project.json"));
 		await expect(

@@ -1,6 +1,7 @@
 import { XIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import { Button } from "@/components/ui/button";
+import { PILL_SURFACE, PillDivider, PillLabel } from "@/components/ui/pill";
 import {
 	Tooltip,
 	TooltipContent,
@@ -51,17 +52,15 @@ export function SelectionPill({
 			aria-label={ariaLabel ?? countLabel}
 			data-slot="selection-pill"
 			className={cn(
-				"pointer-events-auto flex items-center gap-0.5 rounded-full border border-border/60 bg-popover/95 py-1 pr-1 pl-3 shadow-raised backdrop-blur",
+				"pointer-events-auto py-1 pr-1 pl-3",
+				PILL_SURFACE,
 				className,
 			)}
 		>
-			<span
-				aria-live="polite"
-				className="mr-1 text-muted-foreground text-xs tabular-nums"
-			>
+			<PillLabel aria-live="polite" className="mr-1 tabular-nums">
 				{countLabel}
-			</span>
-			<span aria-hidden className="mr-0.5 h-4 w-px bg-border/60" />
+			</PillLabel>
+			<PillDivider className="mr-0.5" />
 			{actions.map((action) => (
 				<PillAction
 					key={action.id}

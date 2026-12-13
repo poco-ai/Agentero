@@ -100,18 +100,60 @@ pub(super) async fn fetch_bytes_same_origin(
     fetch_with_redirects(url.as_str(), cookie, &[], redirects).await
 }
 
+/// Raw HTTP response for gateway probes, keeping non-2xx statuses and the
+/// landed URL so callers can distinguish a gateway login redirect / 401 from
+/// an upstream publisher 403 bot wall or HTML challenge.
+#[derive(Debug, Clone)]
+pub(super) struct ProbeHttpResponse {
+    pub(super) status: u16,
+    pub(super) final_url: String,
+    pub(super) bytes: Vec<u8>,
+}
+
+/// Fetch `url` for a gateway probe, returning non-2xx responses instead of
+/// collapsing them into opaque status strings.
+pub(super) async fn fetch_probe_response_seeded(
+    url: &str,
+    cookie: &str,
+    seed_urls: &[&str],
+) -> Result<ProbeHttpResponse, String> {
+    fetch_raw_with_redirects(
+        url,
+        cookie,
+        seed_urls,
+        reqwest::redirect::Policy::limited(10),
+        Duration::from_secs(20),
+    )
+    .await
+}
+
 async fn fetch_with_redirects(
     url: &str,
     cookie: &str,
     seed_urls: &[&str],
     redirects: reqwest::redirect::Policy,
 ) -> Result<(Vec<u8>, String), String> {
+    let res = fetch_raw_with_redirects(url, cookie, seed_urls, redirects, Duration::from_secs(60))
+        .await?;
+    if !(200..300).contains(&res.status) {
+        return Err(format!("HTTP {}", res.status));
+    }
+    Ok((res.bytes, res.final_url))
+}
+
+async fn fetch_raw_with_redirects(
+    url: &str,
+    cookie: &str,
+    seed_urls: &[&str],
+    redirects: reqwest::redirect::Policy,
+    timeout: Duration,
+) -> Result<ProbeHttpResponse, String> {
     let cookie = cookie.trim();
     // Cookie store on: publisher bot checks (e.g. nature.com) accept the
     // request once the landing page's cookies ride along, which also makes
     // direct on-campus downloads work with zero configuration.
     let mut builder = reqwest::Client::builder()
-        .timeout(Duration::from_secs(60))
+        .timeout(timeout)
         .user_agent(http::BROWSER_USER_AGENT)
         .redirect(redirects);
     let jar = if seed_urls.is_empty() {
@@ -159,10 +201,12 @@ async fn fetch_with_redirects(
         }
         msg
     })?;
-    if !res.status().is_success() {
-        return Err(format!("HTTP {}", res.status()));
-    }
+    let status = res.status().as_u16();
     let final_url = res.url().to_string();
     let bytes = res.bytes().await.map_err(|e| e.to_string())?.to_vec();
-    Ok((bytes, final_url))
+    Ok(ProbeHttpResponse {
+        status,
+        final_url,
+        bytes,
+    })
 }

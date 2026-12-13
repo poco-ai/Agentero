@@ -25,6 +25,7 @@ import {
 	probeLayoutProvider,
 } from "@/lib/pdf/layout/provider-config";
 import {
+	isProviderReady,
 	isRemoteLayoutProvider,
 	LAYOUT_PROVIDERS,
 } from "@/lib/pdf/layout/providers";
@@ -71,12 +72,21 @@ export function LayoutStep({
 	const provider =
 		REMOTE_PROVIDERS.find((p) => p.id === providerId) ?? REMOTE_PROVIDERS[0];
 	const stored = layout.providerConfigs[provider.id];
+	const storedReady = Boolean(
+		stored &&
+			isProviderReady(provider, {
+				apiKey: stored.apiKey,
+				baseUrl: stored.baseUrl,
+				selfHosted: stored.selfHosted,
+			}),
+	);
 
-	// Next is allowed once the user committed to the own-API flow ("use system
-	// default" advances immediately from the chooser instead).
+	// Next is allowed only after the chosen provider has actually been saved.
+	// Entering the form alone is not enough: the key lives in local draft state
+	// until the Test button persists it (issue: silently dropped keys).
 	useEffect(() => {
-		onNextChange("layout", mode === "configure");
-	}, [mode, onNextChange]);
+		onNextChange("layout", mode === "configure" && storedReady);
+	}, [mode, onNextChange, storedReady]);
 
 	const useSystemDefault = () => {
 		patch({ layout: { ...layout, backend: "local" } });

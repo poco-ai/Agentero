@@ -939,3 +939,165 @@ fn import_pdf_single_and_batch() {
         assert!(vault.join(item["path"].as_str().unwrap()).is_dir());
     }
 }
+
+/// `paper export` folder scopes, local bibtex + text styles, and the
+/// preflight report — all offline (issue: folder/selection export).
+#[test]
+fn paper_export_folder_scopes_text_styles_and_preflight() {
+    let tmp = tempdir().unwrap();
+    let vault = tmp.path().join("v");
+    create_vault(&vault);
+
+    for path in [
+        "papers/nlp/attention",
+        "papers/nlp/sub/bert",
+        "papers/nlp/bert-copy",
+        "papers/other/gpt",
+    ] {
+        fs::create_dir_all(vault.join(path)).unwrap();
+    }
+    seed_paper(
+        &vault,
+        "papers/nlp/attention",
+        "attention",
+        "Attention Is All You Need",
+    );
+    seed_paper(&vault, "papers/nlp/sub/bert", "bert", "BERT: Pre-training");
+    seed_paper(
+        &vault,
+        "papers/nlp/bert-copy",
+        "bert-copy",
+        "BERT: Fine-tuning",
+    );
+    seed_paper(&vault, "papers/other/gpt", "gpt", "GPT");
+    set_paper_authors_and_year(
+        &vault,
+        "papers/nlp/attention",
+        r#"["Ashish Vaswani"]"#,
+        2017,
+    );
+    set_paper_authors_and_year(&vault, "papers/nlp/sub/bert", r#"["Jacob Devlin"]"#, 2019);
+    set_paper_authors_and_year(&vault, "papers/nlp/bert-copy", r#"["Jacob Devlin"]"#, 2019);
+    set_paper_authors_and_year(&vault, "papers/other/gpt", r#"["Alec Radford"]"#, 2019);
+
+    // Recursive folder scope: local BibTeX, keys resolved, report attached.
+    let out = ok(
+        &vault,
+        &[
+            "paper",
+            "export",
+            "--folder",
+            "papers/nlp",
+            "--format",
+            "bibtex",
+        ],
+    );
+    assert_eq!(out["count"].as_u64().unwrap(), 3);
+    let content = out["content"].as_str().unwrap();
+    assert!(content.contains("vaswani2017attention"));
+    // Same author/year/title-word: the second entry gets a -a suffix.
+    assert!(content.contains("devlin2019bert,"));
+    assert!(content.contains("devlin2019bert-a,"));
+    assert!(!content.contains("GPT"));
+    assert_eq!(out["format"], "bibtex");
+    let report = &out["report"];
+    assert_eq!(report["exportable"].as_u64().unwrap(), 3);
+    let warnings = report["warnings"].as_array().unwrap();
+    let key_conflict = warnings
+        .iter()
+        .find(|w| w["code"] == "key_conflict")
+        .expect("key conflict warning");
+    assert_eq!(key_conflict["renamedKey"], "devlin2019bert-a");
+    // journalArticle without a journal → missing_fields warning.
+    assert!(warnings.iter().any(|w| w["code"] == "missing_fields"));
+    assert!(out["filename"]
+        .as_str()
+        .unwrap()
+        .starts_with("papers-nlp-2"));
+
+    // Flat scope: only direct children of papers/nlp (attention + bert-copy,
+    // not the nested sub/bert).
+    let flat = ok(
+        &vault,
+        &[
+            "paper",
+            "export",
+            "--folder",
+            "papers/nlp",
+            "--flat",
+            "--format",
+            "bibtex",
+        ],
+    );
+    assert_eq!(flat["count"].as_u64().unwrap(), 2);
+    let flat_content = flat["content"].as_str().unwrap();
+    assert!(flat_content.contains("Attention Is All You Need"));
+    assert!(!flat_content.contains("BERT: Pre-training"));
+
+    // Text citations, APA 7.
+    let apa = ok(
+        &vault,
+        &[
+            "paper",
+            "export",
+            "--folder",
+            "papers/nlp",
+            "--format",
+            "text",
+            "--style",
+            "apa",
+        ],
+    );
+    let apa_content = apa["content"].as_str().unwrap();
+    assert!(apa_content.contains("Vaswani, A. (2017). Attention Is All You Need"));
+    assert!(apa_content.contains("Devlin, J. (2019). BERT: Pre-training"));
+    assert_eq!(apa["format"], "text");
+
+    // Text citations, GB/T 7714.
+    let gbt = ok(
+        &vault,
+        &[
+            "paper",
+            "export",
+            "--folder",
+            "papers/nlp",
+            "--format",
+            "text",
+            "--style",
+            "gbt7714",
+        ],
+    );
+    assert!(gbt["content"]
+        .as_str()
+        .unwrap()
+        .contains("VASWANI A. Attention Is All You Need[J]."));
+
+    // Unknown style is rejected: the CLI's `choices` surface reports it
+    // before the core handler runs.
+    let bad_style = fail(
+        &vault,
+        &["paper", "export", "--format", "text", "--style", "ieee"],
+    );
+    let bad_style_message = bad_style["error"]["message"].as_str().unwrap();
+    assert!(
+        bad_style_message.contains("ieee") && bad_style_message.contains("style"),
+        "{bad_style_message}"
+    );
+
+    // Empty folder: zero rows, not an error (machine surface).
+    let empty = ok(
+        &vault,
+        &[
+            "paper",
+            "export",
+            "--folder",
+            "papers/other",
+            "--tag",
+            "no-such-tag",
+            "--format",
+            "text",
+        ],
+    );
+    assert_eq!(empty["count"].as_u64().unwrap(), 0);
+    assert_eq!(empty["content"], "");
+}

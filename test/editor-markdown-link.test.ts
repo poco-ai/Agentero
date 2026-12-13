@@ -1,11 +1,10 @@
-import { MarkdownPlugin } from "@platejs/markdown";
 import { createSlateEditor, createSlatePlugin, KEYS } from "platejs";
 import { ParagraphPlugin } from "platejs/react";
 import { describe, expect, it } from "vitest";
 
 import { LinkPlugin } from "@/components/editor/plugins/link-plugin";
 import { MarkdownKit } from "@/components/editor/plugins/markdown-kit";
-import { prepareMarkdownForDeserialize } from "@/lib/markdown/deserialize";
+import { deserializeMarkdownBody } from "@/lib/markdown/deserialize-md";
 import { isUnfinishedMarkdownLinkContext } from "@/lib/markdown/link-input-rule";
 
 const TestParagraphPlugin = createSlatePlugin({
@@ -279,9 +278,7 @@ describe("paste URL into unfinished markdown link", () => {
 	}
 
 	function pasteAutolink(editor: ReturnType<typeof makeEditor>) {
-		const fragment = editor
-			.getApi(MarkdownPlugin)
-			.markdown.deserialize(prepareMarkdownForDeserialize(ISSUE_URL));
+		const fragment = deserializeMarkdownBody(editor, ISSUE_URL);
 		editor.tf.insertFragment(fragment);
 	}
 

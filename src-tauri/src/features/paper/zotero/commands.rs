@@ -2,9 +2,9 @@
 //! export/import through the Translator Runtime.
 
 use super::{
-    export_catalog, import_catalog_with_mode, migrate_zotero, scan_zotero, MigrateProgress,
-    PaperExportArgs, PaperExportResult, ZoteroMigrateArgs, ZoteroMigrateResult, ZoteroScan,
-    ZoteroScanArgs,
+    export_catalog, import_catalog_with_mode, migrate_zotero, preview_catalog, scan_zotero,
+    MigrateProgress, PaperExportArgs, PaperExportPreviewArgs, PaperExportPreviewResult,
+    PaperExportResult, ZoteroMigrateArgs, ZoteroMigrateResult, ZoteroScan, ZoteroScanArgs,
 };
 use crate::core::blocking::run_blocking;
 use crate::core::error::ApiResult;
@@ -71,7 +71,9 @@ pub async fn zotero_migrate(
     )
 }
 
-/// Export catalog papers via Translator `POST /export` (Zotero JSON array → BibTeX/RIS/…).
+/// Export catalog papers: BibTeX / text citations are generated locally,
+/// other formats go via Translator `POST /export`. Accepts a selection
+/// (folder / explicit papers / whole catalog).
 #[tauri::command]
 #[specta::specta]
 pub async fn paper_export(args: PaperExportArgs) -> ApiResult<PaperExportResult> {
@@ -80,6 +82,26 @@ pub async fn paper_export(args: PaperExportArgs) -> ApiResult<PaperExportResult>
     let format = args.format.as_deref().unwrap_or("bibtex");
     let op = OpTimer::start_with("paper_export", format!("format={format}"));
     op.finish_result(export_catalog(args).await)
+}
+
+/// Read-only export preview for the export panel: generate BibTeX or text
+/// citations locally (offline) with the preflight report. No files, no
+/// translator round-trip.
+#[tauri::command]
+#[specta::specta]
+pub async fn paper_export_preview(
+    args: PaperExportPreviewArgs,
+) -> ApiResult<PaperExportPreviewResult> {
+    use crate::core::log_util::{trunc, OpTimer};
+
+    run_blocking(move || {
+        let op = OpTimer::start_with(
+            "paper_export_preview",
+            format!("format={}", trunc(&args.format, 160)),
+        );
+        op.finish_result(preview_catalog(args))
+    })
+    .await
 }
 
 /// Import BibTeX/RIS/… via Translator `POST /import`, write papers into vault + catalog.

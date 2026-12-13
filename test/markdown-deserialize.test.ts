@@ -1,208 +1,16 @@
 import { MarkdownPlugin } from "@platejs/markdown";
-import { createSlateEditor, createSlatePlugin, KEYS, NodeApi } from "platejs";
-import { afterEach, describe, expect, it, vi } from "vitest";
-
+import { createSlateEditor, NodeApi } from "platejs";
+import { describe, expect, it } from "vitest";
 import { MarkdownKit } from "@/components/editor/plugins/markdown-kit";
-import {
-	escapeStrayLessThan,
-	escapeStrayMdxBraces,
-	prepareMarkdownForDeserialize,
-	preserveExtraBlankLines,
-} from "@/lib/markdown/deserialize";
 import { deserializeMarkdownBody } from "@/lib/markdown/deserialize-md";
 
-const ParagraphPlugin = createSlatePlugin({
-	key: KEYS.p,
-	node: { isElement: true },
-});
-
-const ZWSP = "\u200B";
-
-describe("preserveExtraBlankLines", () => {
-	it("rewrites extra blanks into Plate empty-paragraph placeholders", () => {
-		expect(preserveExtraBlankLines("A\n\n\n\nB\n")).toBe(
-			`A\n\n${ZWSP}\n\n${ZWSP}\n\nB\n`,
-		);
-		expect(preserveExtraBlankLines("A\n\nB\n")).toBe("A\n\nB\n");
-	});
-
-	it("does not touch blanks inside fenced code or math", () => {
-		const code = "```\nA\n\n\n\nB\n```\n";
-		expect(preserveExtraBlankLines(code)).toBe(code);
-		const math = "$$\nA\n\n\n\nB\n$$\n";
-		expect(preserveExtraBlankLines(math)).toBe(math);
-	});
-
-	it("leaves existing ZWSP placeholders alone", () => {
-		const already = `A\n\n${ZWSP}\n\n${ZWSP}\n\nB\n`;
-		expect(preserveExtraBlankLines(already)).toBe(already);
-	});
-});
-
-describe("prepareMarkdownForDeserialize", () => {
-	it("preserves extra blank paragraphs through Plate deserialize", () => {
-		const editor = createSlateEditor({ plugins: MarkdownKit });
-		const value = editor
-			.getApi(MarkdownPlugin)
-			.markdown.deserialize(prepareMarkdownForDeserialize("A\n\n\n\nB\n"));
-		// remark drops the ZWSP glyph but keeps the empty paragraph nodes.
-		const texts = value.map((node) => {
-			const child = node.children?.[0] as { text?: string } | undefined;
-			return child?.text ?? "";
-		});
-		expect(texts).toEqual(["A", "", "", "B"]);
-		const roundTrip = createSlateEditor({
-			plugins: MarkdownKit,
-			value,
-		})
-			.getApi(MarkdownPlugin)
-			.markdown.serialize();
-		expect(roundTrip).toBe(`A\n\n${ZWSP}\n\n${ZWSP}\n\nB\n`);
-	});
-
-	it("escapes an unclosed block-math fence", () => {
-		const source = "before\n$$\nbad _ {\n\nafter\n# heading";
-
-		// The repaired `$$` is no longer a math fence, so the stray `{` is prose
-		// and gets entity-escaped for MDX (remark decodes it back to `{`).
-		expect(prepareMarkdownForDeserialize(source)).toBe(
-			"before\n\\$$\nbad _ &#123;\n\nafter\n# heading",
-		);
-	});
-
-	it("only repairs the unmatched fence", () => {
-		const source = "$$\nvalid\n$$\n\n$$\nunclosed";
-
-		expect(prepareMarkdownForDeserialize(source)).toBe(
-			"$$\nvalid\n$$\n\n\\$$\nunclosed",
-		);
-	});
-
-	it("leaves paired fences and inline math unchanged", () => {
-		const source = "inline $x$ and\n$$\nE=mc^2\n$$";
-
-		expect(prepareMarkdownForDeserialize(source)).toBe(source);
-	});
-
-	it("ignores math-looking lines inside fenced code", () => {
-		const source = "```\n$$\nnot math\n```\n\n$$\nunclosed";
-
-		expect(prepareMarkdownForDeserialize(source)).toBe(
-			"```\n$$\nnot math\n```\n\n\\$$\nunclosed",
-		);
-	});
-
-	it("ignores indented code that looks like a math fence", () => {
-		const source = "    $$\n    not math";
-
-		expect(prepareMarkdownForDeserialize(source)).toBe(source);
-	});
-
-	it("skips the blank/math passes when their syntax is absent", () => {
-		// No double newline and no `$$`: both full scans are skipped, output is
-		// byte-identical to the input.
-		expect(prepareMarkdownForDeserialize("A\nB")).toBe("A\nB");
-		expect(prepareMarkdownForDeserialize("A\n \nB")).toBe("A\n \nB");
-		expect(prepareMarkdownForDeserialize("plain title")).toBe("plain title");
-	});
-
-	it("keeps Markdown after an invalid unclosed equation parseable", () => {
-		const editor = createSlateEditor({
-			plugins: [ParagraphPlugin, MarkdownPlugin],
-			value: [{ type: "p", children: [{ text: "" }] }],
-		});
-		const source = "before\n$$\nbad _ {\n\nafter\n# heading";
-		const value = editor
-			.getApi(MarkdownPlugin)
-			.markdown.deserialize(prepareMarkdownForDeserialize(source));
-
-		expect(value).toMatchObject([
-			{ type: "p", children: [{ text: "before\n$$\nbad _ {" }] },
-			{ type: "p", children: [{ text: "after" }] },
-			{ type: "h1", children: [{ text: "heading" }] },
-		]);
-	});
-});
-
-describe("escapeStrayLessThan", () => {
-	it("escapes a `<` that would crash the MDX JSX tokenizer", () => {
-		expect(escapeStrayLessThan("网络（<0.5B，NPU）上")).toBe(
-			"网络（&lt;0.5B，NPU）上",
-		);
-		expect(escapeStrayLessThan("p<0.05 <3 a<-1 x<=2")).toBe(
-			"p&lt;0.05 &lt;3 a&lt;-1 x&lt;=2",
-		);
-		expect(escapeStrayLessThan("尾随 <")).toBe("尾随 &lt;");
-		expect(escapeStrayLessThan("broken closing </3 tag")).toBe(
-			"broken closing &lt;/3 tag",
-		);
-	});
-
-	it("keeps supported tags, comments and spaced comparisons intact", () => {
-		const tags = '<div class="x">a</div> <u>b</u> <br> <!-- note --> a < b';
-		expect(escapeStrayLessThan(tags)).toBe(tags);
-	});
-
-	it("escapes tags the editor does not support", () => {
-		expect(escapeStrayLessThan("<> <!-- note --> </span>")).toBe(
-			"&lt;> <!-- note --> &lt;/span>",
-		);
-		expect(escapeStrayLessThan("follow <Constraints> and <Workflow>.")).toBe(
-			"follow &lt;Constraints> and &lt;Workflow>.",
-		);
-		expect(escapeStrayLessThan("As an <AI Paper Analyst>, go")).toBe(
-			"As an &lt;AI Paper Analyst>, go",
-		);
-		expect(escapeStrayLessThan("\\<Constraints>")).toBe("\\<Constraints>");
-	});
-
-	it("leaves placeholder tags inside code and preserves raw html", () => {
-		const fenced = "```yaml\n- <Short title>\n```\nuse `<input>.pdf <output>`";
-		expect(escapeStrayLessThan(fenced)).toBe(fenced);
-		const raw = [
-			'<div align="center">',
-			'  <img src="assets/logo.png" width="200" />',
-			"  <b>Title</b>",
-			"</div>",
-		].join("\n");
-		expect(escapeStrayLessThan(raw)).toBe(raw);
-		expect(escapeStrayLessThan('<p align="center"><b>x</b></p>')).toBe(
-			'<p align="center"><b>x</b></p>',
-		);
-		expect(
-			escapeStrayLessThan('<callout variant="warning">\n\nBody\n\n</callout>'),
-		).toBe('<callout variant="warning">\n\nBody\n\n</callout>');
-	});
-
-	it("escapes an unclosed supported tag so the rest of the note survives", () => {
-		expect(escapeStrayLessThan("<div>hello\n\nafter")).toBe(
-			"&lt;div>hello\n\nafter",
-		);
-		expect(escapeStrayLessThan("<div>\n<Constraints>\n</div>")).toBe(
-			"<div>\n&lt;Constraints>\n</div>",
-		);
-	});
-
-	it("leaves code fences, block math and inline code/math untouched", () => {
-		const source = [
-			"```",
-			"a<0.5",
-			"```",
-			"$$",
-			"x<0.5",
-			"$$",
-			"code `<0.5` and math $a<0.5$ stay",
-		].join("\n");
-		expect(escapeStrayLessThan(source)).toBe(source);
-	});
-
-	it("ignores an indented code-looking line only via fences, math still tracked", () => {
-		// Fenced code lines are skipped even when they contain `$$`.
-		const source = "```\n$$\n```\noutside <0.5";
-		expect(escapeStrayLessThan(source)).toBe("```\n$$\n```\noutside &lt;0.5");
-	});
-});
-
+function read(source: string) {
+	return deserializeMarkdownBody(
+		createSlateEditor({ plugins: MarkdownKit }),
+		source,
+		{ throwOnError: true },
+	);
+}
 describe("#533 note truncated at prose `<` comparison", () => {
 	const ISSUE_BODY = `## Problem Definition
 
@@ -217,9 +25,7 @@ describe("#533 note truncated at prose `<` comparison", () => {
 `;
 
 	function deserialize(source: string) {
-		return createSlateEditor({ plugins: MarkdownKit })
-			.getApi(MarkdownPlugin)
-			.markdown.deserialize(prepareMarkdownForDeserialize(source));
+		return read(source);
 	}
 
 	function allText(nodes: unknown[]): string {
@@ -265,11 +71,7 @@ describe("#533 note truncated at prose `<` comparison", () => {
 	});
 });
 
-describe("escapeStrayMdxBraces", () => {
-	afterEach(() => {
-		vi.restoreAllMocks();
-	});
-
+describe("note prose and TeX", () => {
 	function deserializeBody(source: string) {
 		const editor = createSlateEditor({ plugins: MarkdownKit });
 		const value = deserializeMarkdownBody(editor, source);
@@ -278,35 +80,6 @@ describe("escapeStrayMdxBraces", () => {
 			text: value.map((node) => NodeApi.string(node as never)).join("\n"),
 		};
 	}
-
-	it("turns prose braces into entities that MDX cannot see", () => {
-		expect(escapeStrayMdxBraces("集合 {a,b} 与 } 收尾")).toBe(
-			"集合 &#123;a,b&#125; 与 &#125; 收尾",
-		);
-	});
-
-	it("drops the LaTeX backslash so the entity decodes to a literal brace", () => {
-		expect(escapeStrayMdxBraces("\\max\\{\\rho_z\\}")).toBe(
-			"\\max&#123;\\rho_z&#125;",
-		);
-	});
-
-	it("leaves code fences, `$$` math, inline code and inline math untouched", () => {
-		const source = [
-			"```",
-			"const x = { a: 1 };",
-			"```",
-			"$$",
-			"\\max\\{\\rho_z\\}",
-			"$$",
-			"code `{x}` and math $\\{x\\}$ stay",
-		].join("\n");
-		expect(escapeStrayMdxBraces(source)).toBe(source);
-	});
-
-	it("is a no-op without braces", () => {
-		expect(escapeStrayMdxBraces("plain $x$ text")).toBe("plain $x$ text");
-	});
 
 	it("keeps the literal braces visible after deserialize", () => {
 		const { text } = deserializeBody("前文 $x$ 后文 \\max\\{\\rho_z\\} 收尾");
@@ -349,17 +122,6 @@ describe("escapeStrayMdxBraces", () => {
 			"\\mathcal E^{t+1}\\le\\max\\{\\rho_z,\\rho_G\\}\\,\\mathcal E^t",
 		);
 	});
-
-	it("falls back to a no-MDX parse so content survives any MDX error", () => {
-		// Escaped braces make this JSX attribute invalid on purpose: the first
-		// parse throws and only a full no-MDX re-parse keeps every block.
-		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-		const source =
-			'<div style={{color:"red"}}>x</div>\n\nafter paragraph stays';
-		const { text } = deserializeBody(source);
-		expect(text).toContain("after paragraph stays");
-		expect(warn).toHaveBeenCalled();
-	});
 });
 
 describe("#1171 note TeX delimiters survive an edit", () => {
@@ -388,5 +150,88 @@ describe("#1171 note TeX delimiters survive an edit", () => {
 		);
 		expect(JSON.stringify(value)).not.toMatch(/[\uE000\uE001]/);
 		expect(roundTrip(source)).toBe(source);
+	});
+});
+
+describe("note parser compatibility", () => {
+	const editor = createSlateEditor({ plugins: MarkdownKit });
+	function save(source: string) {
+		return editor
+			.getApi(MarkdownPlugin)
+			.markdown.serialize({ value: read(source) });
+	}
+	function equations(source: string) {
+		const result: { type: string; texExpression: string }[] = [];
+		function visit(n: unknown) {
+			if (!n || typeof n !== "object") return;
+			if ("texExpression" in n) result.push(n as (typeof result)[number]);
+			if ("children" in n && Array.isArray(n.children))
+				n.children.forEach(visit);
+		}
+		read(source).forEach(visit);
+		return result.map(({ type, texExpression }) => [type, texExpression]);
+	}
+	it.each([
+		["1. item\n\n    $$\\mathbf{x}^{<b}$$", "equation", "\\mathbf{x}^{<b}"],
+		["$\\mathbf{x}\n= y^{<b}$", "inline_equation", "\\mathbf{x}\n= y^{<b}"],
+		[
+			"where $$\\mathbf{x}\n= y^{<b}$$",
+			"inline_equation",
+			"\\mathbf{x}\n= y^{<b}",
+		],
+		["$$a & b\\\\\nc & d$$\n\nafter", "equation", "a & b\\\\\nc & d"],
+		["$$x^2 \\tag{1}$$", "equation", "x^2 \\tag{1}"],
+	])("preserves formula in %s", (source, type, tex) => {
+		expect(equations(source)).toEqual([[type, tex]]);
+		expect(save(source)).not.toContain("&#123;");
+	});
+	it("keeps compact display math inside a quote and the next fenced equation", () => {
+		const source = "> $$a\n> b$$\n\n$$\nc\n$$";
+		expect(equations(source)).toEqual([
+			["equation", "a\nb"],
+			["equation", "c"],
+		]);
+		expect(equations(save(source))).toEqual(equations(source));
+		expect(equations("$$a\nb$$\n\n$$\nc\n$$")).toEqual(equations(source));
+	});
+
+	it("repairs only a failing formula with a valid candidate, exactly once", () => {
+		const broken = "$\\mathbf&#123;x&#125;^{&lt;b}$";
+		expect(equations(broken)).toEqual([
+			["inline_equation", "\\mathbf{x}^{<b}"],
+		]);
+		expect(save(save(broken))).toBe(save(broken));
+		expect(equations("$\\text{\\&amp;lt;}$")[0][1]).toBe("\\text{\\&amp;lt;}");
+		expect(equations("$\\noSuchCommand&#123;x&#125;$")[0][1]).toContain(
+			"&#123;",
+		);
+		expect(save(`\`${broken}\``)).toContain(broken);
+	});
+	it("recovers only unmatched fences in their containing block", () => {
+		const source = "> $$\n> broken\n\n# after\n\n$$\nx\n$$";
+		expect(equations(source)).toEqual([["equation", "x"]]);
+		expect(read(source).some((n) => n.type === "h1")).toBe(true);
+		expect(equations("    $$\n    literal")).toEqual([]);
+	});
+	it("keeps extra paragraphs outside literals and preserves blank lines inside", () => {
+		expect(read("A\n\n\n\nB\n").map((n) => NodeApi.string(n))).toEqual([
+			"A",
+			"",
+			"",
+			"B",
+		]);
+		const tex = "a\n\n\nb";
+		expect(equations(`$$\n${tex}\n$$`)).toEqual([["equation", tex]]);
+		expect(save("~~~\nA\n\n\nB\n~~~")).toContain("A\n\n\nB");
+	});
+	it("protects escaped wiki alias brackets and code in the active dialect", () => {
+		const source = String.raw`![[papers/foo/NOTES@ab_c|图 \[1\] 与 \\ 引用]] and \(y\)`;
+		expect(equations(source)).toEqual([["inline_equation", "y"]]);
+		expect(save(source)).toContain(String.raw`\[1\]`);
+	});
+	it("reopens a serialized mention even when there is no @ sign", () => {
+		expect(read(save("@alice"))[0].children).toContainEqual(
+			expect.objectContaining({ type: "mention", value: "alice" }),
+		);
 	});
 });

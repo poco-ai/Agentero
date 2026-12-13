@@ -78,10 +78,20 @@ impl BridgeIdentity {
     }
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct BridgeAccess {
+    pub vault_id: String,
+    pub write: bool,
+    pub agent: bool,
+}
+
 /// A client device that was manually approved by the desktop user.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct BridgeDevice {
+    #[serde(default)]
+    pub access: Option<BridgeAccess>,
     pub device_id: String,
     pub name: String,
     pub public_key_b64: String,
@@ -113,6 +123,8 @@ pub struct BridgeClientProfile {
     pub offer_url: String,
     pub device_name: String,
     pub paired: bool,
+    #[serde(default)]
+    pub vault_id: Option<String>,
 }
 
 impl BridgeClientIdentity {
@@ -209,6 +221,7 @@ pub struct BridgeDeviceStore {
     dir: PathBuf,
 }
 
+static DEVICE_WRITE: std::sync::Mutex<()> = std::sync::Mutex::new(());
 impl BridgeDeviceStore {
     pub fn at_default_path() -> Self {
         Self {
@@ -230,6 +243,9 @@ impl BridgeDeviceStore {
     }
 
     pub fn upsert(&self, device: BridgeDevice) -> Result<(), AppError> {
+        let _guard = DEVICE_WRITE
+            .lock()
+            .map_err(|_| AppError::message("Device registry unavailable"))?;
         let mut devices = self.list()?;
         if let Some(existing) = devices
             .iter_mut()
@@ -243,6 +259,9 @@ impl BridgeDeviceStore {
     }
 
     pub fn revoke(&self, device_id: &str) -> Result<bool, AppError> {
+        let _guard = DEVICE_WRITE
+            .lock()
+            .map_err(|_| AppError::message("Device registry unavailable"))?;
         let mut devices = self.list()?;
         let Some(device) = devices
             .iter_mut()
@@ -256,6 +275,9 @@ impl BridgeDeviceStore {
     }
 
     pub fn mark_seen(&self, device_id: &str) -> Result<bool, AppError> {
+        let _guard = DEVICE_WRITE
+            .lock()
+            .map_err(|_| AppError::message("Device registry unavailable"))?;
         let mut devices = self.list()?;
         let Some(device) = devices
             .iter_mut()
@@ -392,10 +414,19 @@ impl BridgeClientProfileStore {
         read_json(&path).map(Some)
     }
 
+    pub fn clear(&self) -> Result<(), AppError> {
+        match fs::remove_file(self.dir.join(CLIENT_PROFILE_FILE)) {
+            Ok(()) => Ok(()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            Err(e) => Err(e.into()),
+        }
+    }
+
     pub fn save(&self, profile: &BridgeClientProfile) -> Result<(), AppError> {
         write_private_json(&self.dir.join(CLIENT_PROFILE_FILE), profile)
     }
 
+    #[cfg(test)]
     pub fn mark_paired(&self) -> Result<(), AppError> {
         let Some(mut profile) = self.load()? else {
             return Err(AppError::message("Bridge connection profile is missing"));
@@ -425,7 +456,7 @@ fn write_private_json<T: Serialize>(path: &Path, value: &T) -> Result<(), AppErr
         .ok_or_else(|| AppError::message("Bridge config path has no parent"))?;
     fs::create_dir_all(parent)?;
     let raw = serde_json::to_vec_pretty(value)?;
-    fs::write(path, raw)?;
+    agentero_core::fs::atomic_write_with(path, &raw, &agentero_core::fs::AtomicOpts::OWNER_ONLY)?;
 
     // iOS owns the app container and may reject chmod even for files created
     // by the app. The container already provides the required isolation;
@@ -468,6 +499,7 @@ mod tests {
         let dir = test_dir();
         let store = BridgeDeviceStore::at_path(dir.clone());
         let device = BridgeDevice {
+            access: None,
             device_id: "ios_1".to_string(),
             name: "Phil's iPhone".to_string(),
             public_key_b64: URL_SAFE_NO_PAD.encode([7_u8; 32]),
@@ -541,6 +573,7 @@ mod tests {
                 offer_url: "agentero://pair#offer=example".to_string(),
                 device_name: "iPhone".to_string(),
                 paired: false,
+                vault_id: None,
             })
             .expect("save profile");
         store.mark_paired().expect("mark profile paired");

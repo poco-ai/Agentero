@@ -143,9 +143,11 @@ export async function copyWritingProject(
 			);
 		}
 		const project: WritingManifest = {
-			...current.manifest,
-			name: trimmed,
+			schemaVersion: current.manifest.schemaVersion,
 			projectId: crypto.randomUUID(),
+			name: trimmed,
+			mainFile: current.manifest.mainFile,
+			compiler: current.manifest.compiler,
 		};
 		await writeWritingManifest(directory, project);
 		await refreshTree(vault);
