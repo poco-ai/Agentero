@@ -1,11 +1,8 @@
 import {
 	Crosshair,
 	GitBranch,
-	Maximize2,
-	Minus,
 	Network,
 	Pin,
-	Plus,
 	RefreshCw,
 	Share2,
 } from "lucide-react";
@@ -54,6 +51,7 @@ import {
 	MINIMAP_HEIGHT,
 } from "./graph-minimap";
 import { GraphSegmentedControl } from "./graph-segmented-control";
+import { GraphZoom } from "./graph-zoom";
 
 export interface GraphViewProps {
 	/** Snapshot returned by `vault_graph_snapshot` (null while loading or no vault). */
@@ -82,6 +80,8 @@ export interface GraphViewProps {
 	onRecenterNode?: (nodeId: string) => void;
 	/** Manual retry/refresh callback. */
 	onRefresh?: () => void;
+	initialSelection?: string | null;
+	onSelection?: (id: string | null) => void;
 	className?: string;
 }
 
@@ -104,6 +104,8 @@ export function GraphView({
 	onOpenNote,
 	onImportGhostPaper,
 	onRecenterNode,
+	initialSelection = null,
+	onSelection,
 	onRefresh,
 	className,
 }: GraphViewProps) {
@@ -119,7 +121,10 @@ export function GraphView({
 	const [filters, setFilters] = useState<GraphFilters>(DEFAULT_GRAPH_FILTERS);
 	const [searchQuery, setSearchQuery] = useState("");
 	const [filterOpen, setFilterOpen] = useState(false);
-	const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
+	const [selectedNodeId, setSelectedNodeId] = useState<string | null>(
+		initialSelection,
+	);
+	useEffect(() => onSelection?.(selectedNodeId), [selectedNodeId, onSelection]);
 	const [hoverState, setHoverState] = useState<GraphHoverState>(null);
 	const [inspectorHeight, setInspectorHeight] = useState(0);
 	const [viewportWidth, setViewportWidth] = useState(440);
@@ -179,10 +184,10 @@ export function GraphView({
 
 	// Clear selected node if it disappears from the snapshot (e.g. deleted or converted)
 	useEffect(() => {
-		if (selectedNodeId && !allNodeMap.has(selectedNodeId)) {
+		if (snapshot && selectedNodeId && !allNodeMap.has(selectedNodeId)) {
 			setSelectedNodeId(null);
 		}
-	}, [selectedNodeId, allNodeMap]);
+	}, [selectedNodeId, allNodeMap, snapshot]);
 
 	const selectedNode = selectedNodeId
 		? (allNodeMap.get(selectedNodeId) ?? null)
@@ -660,41 +665,7 @@ export function GraphView({
 						/>
 					) : null}
 
-					<div className="apple-glass-dock pointer-events-auto flex items-center gap-0.5 rounded-lg p-0.5">
-						<Button
-							type="button"
-							variant="ghost"
-							size="icon-xs"
-							aria-label={t("sidebarGraph.zoomOut")}
-							title={t("sidebarGraph.zoomOut")}
-							onClick={() => canvasRef.current?.zoomOut()}
-							className="apple-press cursor-pointer text-foreground/80 hover:text-foreground"
-						>
-							<Minus className="size-3.5" aria-hidden />
-						</Button>
-						<Button
-							type="button"
-							variant="ghost"
-							size="icon-xs"
-							aria-label={t("sidebarGraph.fitView")}
-							title={t("sidebarGraph.fitView")}
-							onClick={() => canvasRef.current?.fitView(false)}
-							className="apple-press cursor-pointer text-foreground/80 hover:text-foreground"
-						>
-							<Maximize2 className="size-3.5" aria-hidden />
-						</Button>
-						<Button
-							type="button"
-							variant="ghost"
-							size="icon-xs"
-							aria-label={t("sidebarGraph.zoomIn")}
-							title={t("sidebarGraph.zoomIn")}
-							onClick={() => canvasRef.current?.zoomIn()}
-							className="apple-press cursor-pointer text-foreground/80 hover:text-foreground"
-						>
-							<Plus className="size-3.5" aria-hidden />
-						</Button>
-					</div>
+					<GraphZoom canvasRef={canvasRef} />
 				</div>
 			) : null}
 
@@ -767,7 +738,7 @@ function GraphLegendSwatch({
 			return (
 				<span
 					aria-hidden
-					className="inline-block size-2.5 rounded-full bg-linear-to-br from-[#5db4d9] to-[#2054c8] ring-1 ring-card dark:from-[#7ac7e0] dark:to-[#3b7ef6]"
+					className="inline-block size-2.5 rounded-full bg-linear-to-br from-[var(--map-old)] to-[var(--map-new)] ring-1 ring-card"
 				/>
 			);
 		}

@@ -25,8 +25,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { SiZotero } from "react-icons/si";
 import { useStore } from "zustand";
+import { PaperGraph } from "@/components/graph/paper-graph";
 import { AlphaXivIcon } from "@/components/icons/paper-service-icons";
-import { LibraryGraph } from "@/components/library/graph/library-graph";
 import { useCellCopy } from "@/components/library/hooks/use-cell-copy";
 import { useLibraryCardDrag } from "@/components/library/hooks/use-library-card-drag";
 import { useLibraryHeatmap } from "@/components/library/hooks/use-library-heatmap";
@@ -121,7 +121,7 @@ import {
 	refreshPaperMetadata,
 	syncLibraryPublication,
 } from "@/lib/paper/library-actions";
-import { libraryStore } from "@/lib/paper/library-store";
+import { type GraphRequest, libraryStore } from "@/lib/paper/library-store";
 import { heatmapCacheKey } from "@/lib/paper/reading-heatmap";
 import { editablePaperTags, type PaperTag } from "@/lib/paper/tags";
 import {
@@ -288,6 +288,9 @@ export function PapersLibrary({
 	const showCards = mode === "cards";
 	const [graphSeed, setGraphSeed] = useState<string | null>(null);
 	const graphMode = mode === "graph";
+	const graphRequest = useLibraryStore((s) => s.graphRequest);
+	const [expanded, setExpanded] = useState<GraphRequest>();
+
 	const showTable = mode === "table";
 	const tree = useVaultStore((state) => (showCards ? state.tree : null));
 	const [sortKey, setSortKey] = useState<SortKey>("title");
@@ -301,6 +304,17 @@ export function PapersLibrary({
 	 * workspace subscribers are not re-rendered on every key.
 	 */
 	const [inputValue, setInputValue] = useState(query);
+	useEffect(() => {
+		if (!active || !graphRequest) return;
+		libraryStore.setState({ graphRequest: undefined });
+		if (graphRequest.vault !== vaultPath) return;
+		setTagFilter([]);
+		setInputValue("");
+		setMode("graph");
+		setGraphSeed(graphRequest.seed);
+		setExpanded(graphRequest);
+	}, [graphRequest, vaultPath, active]);
+
 	const commitSearch = useDebouncedCallback(
 		(value: string) => onQueryChange?.(value),
 		SEARCH_DEBOUNCE_MS,
@@ -968,6 +982,7 @@ export function PapersLibrary({
 
 	const handleViewChange = (next: LibraryViewMode) => {
 		if (next === mode) return;
+		setExpanded(undefined);
 		if (next === "graph" && selectedCount === 1)
 			setGraphSeed(collectSelectedPapers()[0]?.path ?? null);
 		clearSelection();
@@ -1108,6 +1123,10 @@ export function PapersLibrary({
 	const initialLoad = Boolean(loading) && papers.length === 0;
 	const empty = rows.length === 0 && folders.length === 0;
 	const parentDir = libraryDropParentDir(scopePath);
+	const graphPapers = useMemo(
+		() => (graphMode ? rows.map((r) => r.paper) : []),
+		[graphMode, rows],
+	);
 	// The wand aims at the tree selection; sync it to the folder on screen so
 	// the popover opens targeting this folder instead of wherever the tree is.
 	const handleAddPaper = useCallback(() => {
@@ -1630,13 +1649,14 @@ export function PapersLibrary({
 				) : null}
 			</LibraryViewToolbar>
 			{graphMode ? (
-				<LibraryGraph
+				<PaperGraph
 					key={vaultPath}
+					request={expanded}
 					vault={vaultPath}
 					visible={visible}
-					rows={rows}
+					papers={graphPapers}
 					seed={graphSeed}
-					onSeed={setGraphSeed}
+					filtered={!!scopePath || filtering}
 					onOpen={openPaperFromRow}
 					parentDir={parentDir}
 				/>

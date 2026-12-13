@@ -68,6 +68,7 @@ export interface GraphCanvasHandle {
 
 export interface GraphCanvasProps {
 	graph: ActiveGraph;
+	path?: readonly string[];
 	scope: GraphScope;
 	layout: GraphLayoutMode;
 	sizeBy: GraphSizeBy;
@@ -499,6 +500,7 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(
 				lineageNoteTrackLabel: trackLabel,
 			} = latestRef.current;
 
+			const path = latestRef.current.path;
 			const { width: canvasW, height: canvasH, dpr } = viewportRef.current;
 			const cam = cameraRef.current;
 			const simNodes = simNodesRef.current;
@@ -627,10 +629,18 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(
 				if (!sa || !sb) continue;
 
 				const ev = visualState.edges.get(edgeVisualKey(edge));
-				const edgeAlpha =
-					ev?.edgeAlpha ??
-					(edge.kind === "citation" ? EDGE_CITATION_ALPHA : EDGE_DEFAULT_ALPHA);
-				const edgeHighlight = ev?.edgeHighlight ?? 0;
+				const step = path?.indexOf(edge.source) ?? -1;
+				const traced =
+					step >= 0 &&
+					(path?.[step - 1] === edge.target ||
+						path?.[step + 1] === edge.target);
+				const edgeAlpha = traced
+					? 1
+					: (ev?.edgeAlpha ??
+						(edge.kind === "citation"
+							? EDGE_CITATION_ALPHA
+							: EDGE_DEFAULT_ALPHA));
+				const edgeHighlight = traced ? 1 : (ev?.edgeHighlight ?? 0);
 				if (edgeAlpha <= 0.004) continue;
 
 				const a = worldToScreen(sa.x, sa.y);
@@ -656,7 +666,12 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(
 
 				ctx.save();
 				ctx.globalAlpha = edgeAlpha;
-				ctx.strokeStyle = strokeColor;
+				ctx.strokeStyle =
+					edge.kind === "similarity"
+						? traced
+							? palette.fg
+							: palette.mutedFg
+						: strokeColor;
 				ctx.lineWidth = baseLineWidth + (1.95 - baseLineWidth) * edgeHighlight;
 
 				if (edge.kind === "paper_note_link" || targetNode?.kind === "ghost") {
@@ -735,13 +750,14 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(
 				if (!shape) continue;
 
 				const nv = visualState.nodes.get(node.id);
-				const displayAlpha = nv?.displayAlpha ?? 1;
+				const onPath = path?.includes(node.id) ?? false;
+				const displayAlpha = onPath ? 1 : (nv?.displayAlpha ?? 1);
 				const hoverAmount = nv?.hoverAmount ?? 0;
 				const haloAmount = nv?.haloAmount ?? 0;
-				const labelAlpha = nv?.labelAlpha ?? 1;
+				const labelAlpha = onPath ? 1 : (nv?.labelAlpha ?? 1);
 				const isFocus = node.id === focusId;
 				const isSelected = node.id === selectedId;
-				const active = isFocus || isSelected;
+				const active = isFocus || isSelected || onPath;
 				if (displayAlpha <= 0.004) continue;
 
 				const p = worldToScreen(sim.x, sim.y);
@@ -789,19 +805,20 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(
 							node.year,
 							yearSpan,
 							palette.isDark,
+							palette.yearScale,
 						);
 
 						if (active || haloAmount > 0.02 || hoverAmount > 0.02) {
 							ctx.beginPath();
 							ctx.arc(p.x, p.y, r + 4.2, 0, Math.PI * 2);
-							ctx.strokeStyle = fillCol;
+							ctx.strokeStyle = isFocus
+								? palette.origin
+								: onPath
+									? palette.fg
+									: fillCol;
 							ctx.globalAlpha =
 								displayAlpha *
-								Math.max(
-									active ? 0.55 : 0,
-									haloAmount * 0.46,
-									hoverAmount * 0.5,
-								);
+								Math.max(active ? 1 : 0, haloAmount * 0.46, hoverAmount * 0.5);
 							ctx.lineWidth = 1.9;
 							ctx.stroke();
 							ctx.globalAlpha = displayAlpha;
@@ -1443,7 +1460,7 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(
 		}, [fitTrigger, fitView]);
 
 		// Redraw when visual-only props change (selection, sizing, style, labels, visibility)
-		const visualSignature = `${selectedNodeId ?? ""}|${sizeBy}|${nodeStyle}|${expandPaperNotes}|${inspectorHeight}|${lineageDirectionLabel}|${lineageNoteTrackLabel}`;
+		const visualSignature = `${props.path?.join("|") ?? ""}|${selectedNodeId ?? ""}|${sizeBy}|${nodeStyle}|${expandPaperNotes}|${inspectorHeight}|${lineageDirectionLabel}|${lineageNoteTrackLabel}`;
 		useEffect(() => {
 			if (visible && visualSignature.length >= 0) {
 				wake(6);
@@ -1793,7 +1810,7 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(
 		return (
 			<div
 				ref={containerRef}
-				className="relative h-full w-full overflow-hidden"
+				className="paper-graph relative h-full w-full overflow-hidden"
 			>
 				<canvas
 					ref={canvasRef}

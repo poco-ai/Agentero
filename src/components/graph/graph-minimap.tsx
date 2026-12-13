@@ -190,6 +190,7 @@ export const GraphMinimap = forwardRef<GraphMinimapHandle, GraphMinimapProps>(
 												node.year,
 												yearSpan,
 												palette.isDark,
+												palette.yearScale,
 											)
 										: node.kind === "ghost"
 											? palette.brand
@@ -251,6 +252,7 @@ export const GraphMinimap = forwardRef<GraphMinimapHandle, GraphMinimapProps>(
 								node.year,
 								yearSpan,
 								palette.isDark,
+								palette.yearScale,
 							);
 							ctx.globalAlpha = 0.96;
 							ctx.fill();

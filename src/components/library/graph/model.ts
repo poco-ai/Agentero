@@ -3,7 +3,12 @@ import type {
 	SimilarityLink,
 	SimilarityPaper,
 } from "@/lib/core/bindings";
-import { type SimNodeState, stepForceLayout, syncSimNodes } from "@/lib/graph";
+import {
+	type ActiveGraph,
+	computeYearBubbleColor,
+	computeYearSpan,
+	type GraphNode,
+} from "@/lib/graph";
 import { firstAuthorSurname } from "@/lib/graph/model";
 
 type Link = SimilarityLink & { score: number };
@@ -122,55 +127,69 @@ export function shortestPath(
 	return [];
 }
 
-export function radius(p: SimilarityPaper) {
-	return (
-		6 +
-		Math.min(26, 1.28 * Math.log10(1 + Math.max(0, p.citationCount ?? 0)) ** 2)
-	);
+export function paperNode(p: SimilarityPaper): GraphNode {
+	const shared = {
+		id: p.id,
+		title: p.title,
+		authors: p.authors,
+		year: p.year ?? null,
+		venue: null,
+		doi: null,
+		arxivId: null,
+	};
+	if (p.external)
+		return {
+			...shared,
+			kind: "ghost",
+			url: null,
+			identifier: p.identifier ?? "",
+			coCitedBy: [],
+		};
+	return {
+		...shared,
+		kind: "paper",
+		path: p.id,
+		citationCount: p.citationCount ?? null,
+		paperNotesCount: 0,
+		mainNotePath: null,
+		pdfPath: null,
+		tags: [],
+		excerpt: null,
+	};
 }
-
-export function yearColor(t: number) {
-	return `color-mix(in oklab, var(--map-new) ${100 * t}%, var(--map-old))`;
+export function similarityCanvas(
+	graph: PaperNetwork,
+	origin: string,
+): ActiveGraph {
+	const nodes = graph.nodes.map(paperNode);
+	const degreeMap = new Map<string, number>();
+	for (const e of graph.edges)
+		for (const id of [e.source, e.target])
+			degreeMap.set(id, (degreeMap.get(id) ?? 0) + 1);
+	return {
+		nodes,
+		edges: graph.edges.map((e) => ({
+			kind: "similarity",
+			source: e.source,
+			target: e.target,
+			weight: e.score,
+		})),
+		degreeMap,
+		nodeMap: new Map(nodes.map((n) => [n.id, n])),
+		searchMatches: new Set(),
+		resolvedFocusId: origin,
+	};
 }
-
 export function colorScale(nodes: SimilarityPaper[]) {
 	const years = [
 		...new Set(nodes.flatMap((p) => (p.year ? [p.year] : []))),
 	].sort((a, b) => a - b);
-	const color = (p: SimilarityPaper) => {
-		if (!p.year) return "var(--muted-foreground)";
-		const t =
-			years.length < 2 ? 0.5 : years.indexOf(p.year) / (years.length - 1);
-		return yearColor(t);
-	};
+	const span = computeYearSpan(nodes.map(paperNode));
+	const color = (p: SimilarityPaper) =>
+		computeYearBubbleColor(p.year ?? null, span, false, {
+			old: "var(--map-old)",
+			recent: "var(--map-new)",
+			unknown: "var(--muted-foreground)",
+		});
 	return { color, years };
-}
-
-export function layout(
-	graph: PaperNetwork,
-	origin: string,
-	previous: Map<string, SimNodeState>,
-) {
-	const radii = new Map(graph.nodes.map((p) => [p.id, radius(p)]));
-	const positions = syncSimNodes(
-		new Map(
-			[...previous]
-				.filter(([id]) => radii.has(id))
-				.map(([id, p]) => [id, { ...p }]),
-		),
-		graph.nodes,
-		origin,
-	);
-	for (let i = 0; i < 165; i++) {
-		if (
-			stepForceLayout(positions, graph, {
-				scope: "local",
-				focusNodeId: origin,
-				draggingNodeId: null,
-				radii,
-			}) < 0.08
-		)
-			break;
-	}
-	return positions;
 }

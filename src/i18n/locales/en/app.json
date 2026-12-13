@@ -65,6 +65,9 @@
 		"nextChange": "Next change"
 	},
 	"sidebarGraph": {
+		"knowledge": "Knowledge links",
+		"similarity": "Similar papers",
+		"expand": "Expand in library",
 		"scopeLocal": "Local",
 		"scopeGlobal": "Global",
 		"layoutForce": "Network",

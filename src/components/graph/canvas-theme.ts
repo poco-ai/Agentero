@@ -1,3 +1,4 @@
+import "./graph.css";
 export interface GraphCanvasPalette {
 	isDark: boolean;
 	fg: string;
@@ -22,6 +23,8 @@ export interface GraphCanvasPalette {
 	monoInkSoft: string;
 	monoNote: string;
 	yearBubbleNote: string;
+	yearScale: { old: string; recent: string; unknown: string };
+	origin: string;
 	yearBubbleGhostFill: string;
 	paperNoteFill: string;
 	labelBg: string;
@@ -108,6 +111,12 @@ export function resolveGraphCanvasPalette(
 		monoInk: isDark ? "#d4d7df" : "#2e333e",
 		monoInkSoft: isDark ? "#353944" : "#ffffff",
 		monoNote: isDark ? "#9ca3af" : "#525a6b",
+		yearScale: {
+			old: readToken(cs, "--map-old", mutedFg),
+			recent: readToken(cs, "--map-new", brand),
+			unknown: mutedFg,
+		},
+		origin: readToken(cs, "--map-origin", brand),
 		yearBubbleNote: isDark ? "#f59e0b" : "#ea580c",
 		yearBubbleGhostFill: isDark
 			? "rgba(148, 163, 184, 0.12)"

@@ -19,29 +19,32 @@ import { Button } from "@/components/ui/button";
 import type { SimilarityPaper } from "@/lib/core/bindings";
 import { errorText } from "@/lib/core/error";
 import { notifyError } from "@/lib/core/notify";
+import { importGraphPaper } from "@/lib/graph/import-paper";
 import type { PaperMetadata } from "@/lib/paper";
-import { lookupSubmit } from "@/lib/paper/import-actions";
-import { refreshLibrary } from "@/lib/paper/library-store";
 import { joinVaultPath } from "@/lib/vault/path";
 import { isRemoteVaultHandle } from "@/lib/vault/remote/remote-vault";
 import { openPaperNotes } from "@/lib/workspace/actions";
-import type { PaperRow } from "../library-row-utils";
 import { colorScale, neighborhood, paperLabel, shortestPath } from "./model";
 import { PaperMap } from "./paper-map";
 import { useSimilarity } from "./use-similarity";
-import "./library-graph.css";
 
 const PAGE = 120;
 type Props = {
 	vault?: string | null;
-	rows: PaperRow[];
+	rows: PaperMetadata[];
+	compact: boolean;
+	initialSelection: string | null;
+	onSelection: (id: string | null) => void;
 	visible: boolean;
 	seed: string | null;
 	onSeed: (id: string) => void;
 	onOpen: (paper: PaperMetadata) => void;
 	parentDir: string;
 };
-export function LibraryGraph({
+export function SimilarityGraphView({
+	compact,
+	initialSelection,
+	onSelection,
 	vault,
 	rows,
 	visible,
@@ -53,10 +56,7 @@ export function LibraryGraph({
 	const { t } = useTranslation("sidebar", { keyPrefix: "papersLibrary.map" });
 	const reduceMotion = useReducedMotion();
 	const [page, setPage] = useState(() =>
-		Math.max(
-			0,
-			Math.floor(rows.findIndex((r) => r.paper.path === seed) / PAGE),
-		),
+		Math.max(0, Math.floor(rows.findIndex((r) => r.path === seed) / PAGE)),
 	);
 	const pages = Math.ceil(rows.length / PAGE);
 	const index = Math.min(page, Math.max(0, pages - 1));
@@ -65,7 +65,7 @@ export function LibraryGraph({
 			new Map(
 				rows
 					.slice(index * PAGE, (index + 1) * PAGE)
-					.map(({ paper }) => [paper.path, paper]),
+					.map((paper) => [paper.path, paper]),
 			),
 		[rows, index],
 	);
@@ -78,10 +78,12 @@ export function LibraryGraph({
 		stop,
 		run,
 		exploring,
-	} = useSimilarity(remote ? "" : vault, [...local.keys()], visible);
+	} = useSimilarity(remote ? "" : vault, [...local.keys()], visible, compact);
 	const graph = useMemo(() => neighborhood(raw), [raw]);
-	const [selected, setSelected] = useState<string>();
-	const [details, setDetails] = useState(true);
+	const [selected, setSelected] = useState<string | undefined>(
+		initialSelection ?? undefined,
+	);
+	const [details, setDetails] = useState(!compact);
 	const [importing, setImporting] = useState(false);
 	const byId = new Map(graph.nodes.map((n) => [n.id, n]));
 	const origin = (seed && byId.get(seed)) || graph.hub;
@@ -109,6 +111,7 @@ export function LibraryGraph({
 	const choose = (id: string) => {
 		if (!seed || !byId.has(seed)) onSeed(origin.id);
 		setSelected(id);
+		onSelection(id);
 		setDetails(true);
 	};
 	function open(p: SimilarityPaper) {
@@ -117,14 +120,10 @@ export function LibraryGraph({
 		else choose(p.id);
 	}
 	async function add(identifier: string) {
+		if (!vault) return;
 		setImporting(true);
 		try {
-			await lookupSubmit([identifier], {
-				parentDir,
-				onComplete: async () => {
-					await refreshLibrary();
-				},
-			});
+			await importGraphPaper(vault, identifier, parentDir);
 		} catch (err) {
 			notifyError(errorText(err));
 		} finally {
@@ -132,103 +131,106 @@ export function LibraryGraph({
 		}
 	}
 	return (
-		<div className="library-graph @container relative flex min-h-0 min-w-0 flex-1 flex-col bg-background">
-			<div className="flex flex-wrap items-center gap-1 px-3 pt-2 text-muted-foreground text-xs">
-				<Button
-					size="xs"
-					variant="ghost"
-					title={origin.title}
-					onClick={() => choose(origin.id)}
-				>
-					<span className="size-3 rounded-full border-2 border-[var(--map-origin)]" />
-					<span className="text-[var(--map-origin)]">{t("origin")}</span>
-					<span className="max-w-36 truncate text-foreground">
-						{paperLabel(origin)}
-					</span>
-				</Button>
-				{pages > 1 ? (
-					<>
-						<Button
-							size="icon-xs"
-							variant="ghost"
-							aria-label={t("prev")}
-							disabled={!index}
-							onClick={() => setPage(index - 1)}
-						>
-							<ChevronLeft />
-						</Button>
-						{index + 1}/{pages}
-						<Button
-							size="icon-xs"
-							variant="ghost"
-							aria-label={t("next")}
-							disabled={index + 1 === pages}
-							onClick={() => setPage(index + 1)}
-						>
-							<ChevronRight />
-						</Button>
-					</>
-				) : null}
-				<span className="mr-auto tabular-nums">
-					{t("total", { count: graph.nodes.length })}
-				</span>
-				{busy ? (
+		<div className="paper-graph @container relative flex min-h-0 min-w-0 flex-1 flex-col bg-background">
+			{!compact && (
+				<div className="flex flex-wrap items-center gap-1 px-3 pt-2 text-muted-foreground text-xs">
 					<Button
 						size="xs"
 						variant="ghost"
-						title={t("cancel")}
-						aria-label={t("cancel")}
-						onClick={stop}
+						title={origin.title}
+						onClick={() => choose(origin.id)}
 					>
-						<Loader2 className="motion-safe:animate-spin" />
-						{progress || ""}
-						{progress ? "%" : t("updating")}
-						<Square />
+						<span className="size-3 rounded-full border-2 border-[var(--map-origin)]" />
+						<span className="text-[var(--map-origin)]">{t("origin")}</span>
+						<span className="max-w-36 truncate text-foreground">
+							{paperLabel(origin)}
+						</span>
 					</Button>
-				) : (
-					<>
-						{failed && <span role="status">{t("offline")}</span>}
+					{pages > 1 ? (
+						<>
+							<Button
+								size="icon-xs"
+								variant="ghost"
+								aria-label={t("prev")}
+								disabled={!index}
+								onClick={() => setPage(index - 1)}
+							>
+								<ChevronLeft />
+							</Button>
+							{index + 1}/{pages}
+							<Button
+								size="icon-xs"
+								variant="ghost"
+								aria-label={t("next")}
+								disabled={index + 1 === pages}
+								onClick={() => setPage(index + 1)}
+							>
+								<ChevronRight />
+							</Button>
+						</>
+					) : null}
+					<span className="mr-auto tabular-nums">
+						{t("total", { count: graph.nodes.length })}
+					</span>
+					{busy ? (
 						<Button
 							size="xs"
 							variant="ghost"
-							disabled={!exploring && !origin.query}
-							title={t("discoverHint")}
-							onClick={() => {
-								if (exploring) {
-									if (origin.external) onSeed([...local.keys()][0]);
-									setSelected(undefined);
-									void run("load");
-								} else {
-									onSeed(origin.id);
-									void run("explore", origin.query ?? undefined);
-								}
-							}}
+							title={t("cancel")}
+							aria-label={t("cancel")}
+							onClick={stop}
 						>
-							{exploring ? <Undo2 /> : <Compass />}
-							{exploring ? t("return") : t("explore")}
+							<Loader2 className="motion-safe:animate-spin" />
+							{progress || ""}
+							{progress ? "%" : t("updating")}
+							<Square />
 						</Button>
-						<Button
-							variant="ghost"
-							size="icon-xs"
-							aria-label={t("refresh")}
-							title={t("refresh")}
-							onClick={() => void run("refresh")}
-						>
-							<RefreshCw />
-						</Button>
-					</>
-				)}
-				<Button
-					aria-pressed={details}
-					variant="ghost"
-					size="icon-xs"
-					title={t("details")}
-					aria-label={t("details")}
-					onClick={() => setDetails((v) => !v)}
-				>
-					<PanelRight />
-				</Button>
-			</div>
+					) : (
+						<>
+							{failed && <span role="status">{t("offline")}</span>}
+							<Button
+								size="xs"
+								variant="ghost"
+								disabled={!exploring && !origin.query}
+								title={t("discoverHint")}
+								onClick={() => {
+									if (exploring) {
+										if (origin.external) onSeed([...local.keys()][0]);
+										setSelected(undefined);
+										onSelection(null);
+										void run("load");
+									} else {
+										onSeed(origin.id);
+										void run("explore", origin.query ?? undefined);
+									}
+								}}
+							>
+								{exploring ? <Undo2 /> : <Compass />}
+								{exploring ? t("return") : t("explore")}
+							</Button>
+							<Button
+								variant="ghost"
+								size="icon-xs"
+								aria-label={t("refresh")}
+								title={t("refresh")}
+								onClick={() => void run("refresh")}
+							>
+								<RefreshCw />
+							</Button>
+						</>
+					)}
+					<Button
+						aria-pressed={details}
+						variant="ghost"
+						size="icon-xs"
+						title={t("details")}
+						aria-label={t("details")}
+						onClick={() => setDetails((v) => !v)}
+					>
+						<PanelRight />
+					</Button>
+				</div>
+			)}
 			<div className="relative flex min-h-0 min-w-0 flex-1 flex-col @min-[640px]:flex-row">
 				<div className="flex min-h-0 min-w-0 flex-1 flex-col">
 					{!graph.edges.length && !busy && (
@@ -242,6 +244,7 @@ export function LibraryGraph({
 						</p>
 					)}
 					<PaperMap
+						visible={visible}
 						key={index}
 						graph={graph}
 						origin={origin.id}
@@ -251,7 +254,17 @@ export function LibraryGraph({
 						onOpen={open}
 					/>
 				</div>
-				{details && (
+				{compact && details && (
+					<button
+						type="button"
+						className="truncate px-3 py-2 text-left text-xs hover:underline"
+						title={paper.title}
+						onClick={() => open(paper)}
+					>
+						{paper.title}
+					</button>
+				)}
+				{!compact && details && (
 					<motion.aside
 						initial={reduceMotion ? false : { opacity: 0, x: 6 }}
 						animate={{ opacity: 1, x: 0 }}

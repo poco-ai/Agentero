@@ -25,6 +25,7 @@ export function useSimilarity(
 	vault: string,
 	paths: string[],
 	visible: boolean,
+	localOnly = false,
 ) {
 	const scope = JSON.stringify(paths);
 	const generation = useRef(0);
@@ -60,6 +61,7 @@ export function useSimilarity(
 			try {
 				const first = await read();
 				if (!alive()) return;
+				if (localOnly) return;
 				const queries = first.nodes.flatMap((n) =>
 					n.query && (n.stale || action === "refresh") ? [n.query] : [],
 				);
@@ -93,7 +95,7 @@ export function useSimilarity(
 				}
 			}
 		},
-		[scope, vault],
+		[scope, vault, localOnly],
 	);
 	const stop = useCallback(() => {
 		generation.current++;
