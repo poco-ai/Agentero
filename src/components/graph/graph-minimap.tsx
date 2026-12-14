@@ -150,7 +150,7 @@ export const GraphMinimap = forwardRef<GraphMinimapHandle, GraphMinimapProps>(
 					if (!sa || !sb) continue;
 					const p1 = worldToMinimap(projection, sa.x, sa.y);
 					const p2 = worldToMinimap(projection, sb.x, sb.y);
-					if (isMono) {
+					if (isMono || edge.kind === "similarity") {
 						ctx.strokeStyle = palette.mutedFg;
 					} else if (
 						edge.kind === "citation" ||

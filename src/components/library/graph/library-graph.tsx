@@ -274,6 +274,7 @@ export function SimilarityGraphView({
 						graph={graph}
 						origin={origin.id}
 						selected={paper.id}
+						detailsOpen={!compact && details}
 						path={path}
 						onSelect={selectFromMap}
 						onOpen={open}
@@ -316,7 +317,7 @@ export function SimilarityGraphView({
 											ease: MOTION_EASE_OUT,
 										}
 							}
-							className="apple-glass-popover agentero-scroll absolute top-2 right-2.5 z-30 max-h-[min(78vh,calc(100%-1.25rem),540px)] w-[min(320px,calc(100%-1.25rem))] overflow-y-auto rounded-xl p-3.5 text-xs will-change-[transform,opacity]"
+							className="apple-glass-popover agentero-scroll absolute top-2 right-2.5 z-30 max-h-[min(calc(100%-58px),max(140px,calc(100%-152px)))] w-[min(320px,calc(100%-1.25rem))] overflow-y-auto rounded-xl p-3.5 text-xs will-change-[transform,opacity]"
 						>
 							<AnimatePresence mode="wait" initial={false}>
 								<motion.div
