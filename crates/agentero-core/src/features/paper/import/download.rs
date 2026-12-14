@@ -757,6 +757,32 @@ async fn fetch_pdf_assets(
             }
         }
     }
+    // OpenAlex open-access fallback: the work record's best_oa_location often
+    // names a repository copy (Zenodo, institutional archives) that Unpaywall
+    // does not list (#1401).
+    if !ok {
+        if let Err(e) = super::check_task_not_cancelled(progress.task_id()) {
+            out.messages.push(format!("pdf cancelled: {e}"));
+            return out;
+        }
+        if let Some(doi) = doi.map(str::trim).filter(|s| !s.is_empty()) {
+            if let Some(url) = openalex_oa_pdf_url(doi).await {
+                if !candidates.iter().any(|c| c == &url) {
+                    ok = try_download_candidates_with_cookies(
+                        paper_dir,
+                        id,
+                        std::slice::from_ref(&url),
+                        &mut out,
+                        None,
+                        progress,
+                        interactive,
+                    )
+                    .await;
+                    candidates.push(url);
+                }
+            }
+        }
+    }
     // Institution proxy fallback (EZProxy/WebVPN): try the known PDF URL and
     // the DOI through the user's proxy prefix and session cookie.
     if !ok {
@@ -786,6 +812,17 @@ async fn fetch_pdf_assets(
     }
     if !ok && candidates.is_empty() {
         out.messages.push("pdf: no url".into());
+    }
+    // Tell a campus-access user why the paywall won: the headless CLI can only
+    // reuse a proxy the desktop app set up, so an unconfigured proxy is the
+    // most likely fix (#1401).
+    if !ok && !institution_proxy::is_configured() {
+        out.messages.push(
+            "pdf: no open-access copy found and no institution proxy is configured; set one up in \
+             the desktop app (Settings -> General -> Institution Proxy) and retry for paywalled \
+             downloads"
+                .into(),
+        );
     }
     if ok {
         out.openreview_issue = None;
@@ -1008,6 +1045,21 @@ async fn pmc_oa_pdf_url(doi: Option<&str>, candidates: &[String]) -> Option<Stri
         }
     }
     None
+}
+
+/// Resolve a DOI's best open-access PDF location from OpenAlex
+/// (`best_oa_location.pdf_url`, with `open_access.oa_url` as the fallback).
+async fn openalex_oa_pdf_url(doi: &str) -> Option<String> {
+    use crate::features::scholar_api::sources::openalex::OpenAlexApi;
+    use crate::features::scholar_api::traits::AcademicApi;
+    use crate::features::scholar_api::ApiQuery;
+
+    OpenAlexApi
+        .fetch(&ApiQuery::Doi(doi.to_string()))
+        .await
+        .ok()?
+        .into_iter()
+        .find_map(|paper| paper.urls.pdf)
 }
 
 /// Try each PDF URL in order; write on first success. Returns true when a PDF was saved.

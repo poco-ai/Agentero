@@ -577,6 +577,50 @@ fn set_paper_authors_and_year(vault: &Path, path: &str, authors_json: &str, year
 }
 
 #[test]
+fn paper_download_reports_why_the_pdf_is_unavailable() {
+    let tmp = tempdir().unwrap();
+    let vault = tmp.path().join("v");
+    let home = create_vault(&vault);
+    paper(&vault);
+
+    // No identifiers and no stored pdf_url: the offline cascade ends at
+    // "no url" plus the campus-access hint, and both must survive the CLI
+    // boundary instead of collapsing to a bare "unavailable" (#1401).
+    let out = ok(
+        &vault,
+        &["paper", "download", "papers/demo", "--asset", "pdf"],
+    );
+    let pdf = out["assets"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|item| item["id"] == "pdf")
+        .expect("pdf asset entry");
+    assert_eq!(pdf["outcome"], "unavailable");
+    let message = pdf["message"].as_str().unwrap();
+    assert!(message.contains("no url"), "{message}");
+    assert!(
+        message.contains("no institution proxy is configured"),
+        "{message}"
+    );
+
+    // Text mode renders the same reason on the per-asset line.
+    let text = agentero()
+        .env("HOME", &home)
+        .env("XDG_CONFIG_HOME", home.join(".config"))
+        .args(["--vault", vault.to_str().unwrap()])
+        .args(["paper", "download", "papers/demo", "--asset", "pdf"])
+        .output()
+        .unwrap();
+    let stdout = String::from_utf8_lossy(&text.stdout);
+    assert!(stdout.contains("pdf  unavailable"), "{stdout}");
+    assert!(
+        stdout.contains("no institution proxy is configured"),
+        "{stdout}"
+    );
+}
+
+#[test]
 fn layout_list_and_mark_add_region() {
     let tmp = tempdir().unwrap();
     let vault = tmp.path().join("v");
