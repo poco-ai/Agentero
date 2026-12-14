@@ -6,7 +6,7 @@ Always start every paper explainer from this base shell and token sheet. Every o
 
 - **Open paper over boxes**: Content rests directly on `--paper` separated by `1px` hairlines (`--hair` inside sections, `1px solid var(--ink)` between major sections). Avoid bordered cards, pill clutter, and drop shadows.
 - **Host-synced primary color**: `--primary` defaults to Agentero's `--brand` blue and is overridden live via the `agentero:theme` postMessage bridge (`references/07-assembly-blueprint.md`) whenever the user changes Agentero's light/dark mode or UI color theme. `--emphasis` auto-clamps OKLCH lightness (`min(l, .53)` in light, `max(l, .76)` in dark) so accent text always stays readable.
-- **Container-query split-pane layout**: `<main>` declares `container-type: inline-size` so multi-column components adapt cleanly to Agentero's Dockview split panes (`@container (max-width: 680px)` and `525px`), while viewports `<= 1020px` move the left sticky rail into a native `<dialog id="directory">` drawer.
+- **Container-query split-pane layout**: `<main>` declares `container-type: inline-size` so multi-column components adapt cleanly to Agentero's Dockview split panes (`@container (max-width: 680px)` and `525px`), while viewports `<= 1020px` move the left sticky rail into a downward-expanding topbar dropdown list (`#directory`).
 
 ## Base HTML5 Shell
 
@@ -41,13 +41,16 @@ Always start every paper explainer from this base shell and token sheet. Every o
       </a>
       <span class="product">{{PAPER_SHORT_TITLE}}</span>
       <div class="tools">
-        <button class="index-btn" aria-haspopup="dialog" id="index-open">
+        <button class="index-btn" aria-expanded="false" aria-controls="directory" id="index-open">
           <svg class="ico" viewBox="0 0 24 24"><path d="M8 6h13M8 12h13M8 18h13M3 6h.5M3 12h.5M3 18h.5"/></svg>目录
         </button>
         <button class="icon" id="theme" title="切换深浅主题" aria-label="切换深浅主题">
           <svg class="ico moon" viewBox="0 0 24 24"><path d="M21 13A9 9 0 1 1 11 3a7 7 0 0 0 10 10Z"/></svg>
           <svg class="ico sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 1v3m0 16v3M1 12h3m16 0h3M4 4l2 2m12 12 2 2M4 20l2-2M18 6l2-2"/></svg>
         </button>
+      </div>
+      <div id="directory" class="dir-panel" role="region" aria-label="目录" hidden>
+        <div id="links"></div>
       </div>
     </div>
     <div id="progress" class="pe-progress-bar"></div>
@@ -80,15 +83,6 @@ Always start every paper explainer from this base shell and token sheet. Every o
     <span>Agentero &nbsp; / &nbsp; {{PAPER_CITATION_SHORT}}</span>
     <a href="#sec-overview">回到开头 ↑</a>
   </footer>
-
-  <dialog id="directory" aria-label="目录">
-    <div class="head">
-      <strong>目录</strong>
-      <button class="icon dismiss" aria-label="关闭"><svg class="ico"><use href="#close"/></svg></button>
-    </div>
-    <p class="small">{{PAPER_SHORT_TITLE}}</p>
-    <div id="links"></div>
-  </dialog>
 
   <!-- Optional: include <dialog id="lightbox" class="pe-lightbox"> and <div id="tooltip" role="tooltip" hidden> when using Group 6 -->
 
@@ -214,7 +208,7 @@ header {
 }
 .mast, .head, .line { justify-content: space-between; gap: 16px; }
 .mast, .layout { width: min(1180px, 92%); margin: auto; padding: 0; }
-.mast { height: var(--bar); justify-content: flex-start; }
+.mast { position: relative; height: var(--bar); justify-content: flex-start; }
 .brand { gap: 9px; font: 700 22px/1 var(--serif); letter-spacing: -.8px; }
 .brand svg { width: 29px; color: var(--brand-color); }
 .product {
@@ -231,7 +225,26 @@ header {
 .tools::before { order: 1; content: ""; width: 1px; height: 15px; background: var(--hair); }
 #theme { order: 2; margin: 0 -7px; }
 #index-open { display: none; }
+#index-open[aria-expanded=true] { color: var(--emphasis); }
 [data-theme=dark] .moon, [data-theme=light] .sun { display: none; }
+.dir-panel {
+  position: absolute;
+  top: calc(100% + 1px);
+  right: 0;
+  width: min(320px, 100%);
+  max-height: min(60dvh, calc(100dvh - var(--bar) - 24px));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  background: var(--paper);
+  border: 1px solid var(--hair);
+  border-top: 0;
+  padding: 12px 20px 16px;
+  box-shadow: 0 14px 32px -12px rgba(21, 21, 17, .16);
+  z-index: 20;
+  animation: drop .22s var(--ease);
+}
+:root[data-theme=dark] .dir-panel { box-shadow: 0 18px 36px -10px rgba(0, 0, 0, .48); }
 
 /* Two-column editorial layout + container queries */
 .layout {
@@ -266,8 +279,8 @@ main { margin: 0; width: 100%; min-width: 0; container-type: inline-size; }
 .railhead span { font: 12px var(--mono); }
 nav, #links { display: block; font-size: 15px; color: var(--body); height: auto; }
 nav a, #links a { position: relative; height: auto; display: flex; align-items: center; gap: 14px; padding: 7px 0; white-space: nowrap; }
-nav a[aria-current] { color: var(--ink); font-weight: 600; }
-nav a[aria-current] em, nav a[aria-current]:hover, .sub a[aria-current] { color: var(--emphasis); }
+nav a[aria-current], #links a[aria-current] { color: var(--ink); font-weight: 600; }
+nav a[aria-current] em, nav a[aria-current]:hover, .sub a[aria-current], #links a[aria-current] em, #links a[aria-current]:hover { color: var(--emphasis); }
 em { font: 13px var(--mono); color: var(--muted); }
 .sub { margin: 3px 0 12px 7px; border-left: 1px solid var(--hair); padding-left: 23px; }
 nav > div:not(.current) .sub { display: none; }
@@ -344,8 +357,9 @@ figcaption { margin-top: 13px; }
 .switch button[aria-pressed=true]:after { transform: scaleX(1); }
 
 @keyframes appear { from { opacity: 0; transform: translateY(5px); } to { opacity: 1; transform: none; } }
+@keyframes drop { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: none; } }
 
-/* Footer & native modal dialogs (Directory + Lightbox) */
+/* Footer & native modal dialogs (Lightbox) */
 footer {
   border-top: 1px solid var(--hair);
   width: min(1180px, 92%);
@@ -368,9 +382,9 @@ dialog::backdrop { background: #15151199; }
 body:has(dialog[open]) { overflow: hidden; }
 dialog .head { font-size: 19px; margin-bottom: 16px; }
 dialog p { margin-top: 12px; font-size: 15px; }
-#links { margin: 20px 0; }
+#links { margin: 0; }
 
-/* Collapse left rail into dialog below 1020px */
+/* Collapse left rail into downward dropdown below 1020px */
 @media (max-width: 1020px) {
   .layout { display: block; width: min(92%, 860px); }
   .rail { display: none; }
@@ -426,4 +440,4 @@ dialog p { margin-top: 12px; font-size: 15px; }
 
 ## Base Shell Runtime Contract
 
-Theme syncing (both Agentero host `agentero:theme` messages and the local `#theme` toggle button), reading progress (`#progress`), scroll-spy TOC (`nav a` + `.current` sub-sections), and `<dialog id="directory">` are wired by the unified sandbox-safe runtime script in `references/07-assembly-blueprint.md`.
+Theme syncing (both Agentero host `agentero:theme` messages and the local `#theme` toggle button), reading progress (`#progress`), scroll-spy TOC (`nav a` + `.current` sub-sections), and the downward-expanding `#directory` dropdown list are wired by the unified sandbox-safe runtime script in `references/07-assembly-blueprint.md`.

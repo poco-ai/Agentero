@@ -4,7 +4,7 @@ Use this blueprint to assemble a single, valid, offline-ready `{paper}/explainer
 
 ## Assembly Order
 
-1. Start from the **Group 1 HTML5 shell** (including the inline SVG `<symbol>` sprite and `<dialog id="directory">`) and paste **Group 1 Base CSS** verbatim inside `<style>`.
+1. Start from the **Group 1 HTML5 shell** (including the inline SVG `<symbol>` sprite and topbar dropdown `#directory`) and paste **Group 1 Base CSS** verbatim inside `<style>`.
 2. Append **only** the CSS sections from Groups `02`–`06` whose components you actually use in `<main>` (deduplicating the shared base `table` / `td, th` rule if both Group 4 and Group 5 are included).
 3. Compose `<main class="pe-main">` with 4–7 concise `<section id="sec-..." class="pe-section">` blocks and sync `<nav>` links to match every section (and optional `<article>` sub-anchor) `id`.
 4. Include the **Unified Runtime Script** below once before `</body>` (it safely no-ops for any unused widget types and automatically syncs theme mode &amp; primary color from Agentero's `LocalHtmlViewer`).
@@ -67,19 +67,60 @@ Use this blueprint to assemble a single, valid, offline-ready `{paper}/explainer
     window.parent.postMessage({ type: "agentero:theme-request" }, "*");
   }
 
-  // 2. Native <dialog> wiring (Directory + Lightbox)
+  // 2. Downward directory dropdown & native <dialog> wiring (Lightbox)
   const nav = $("nav");
   const linksHost = $("#links");
-  const dirDialog = $("#directory");
+  const dirPanel = $("#directory");
   const indexOpen = $("#index-open");
+  function scrollActiveDirLink() {
+    if (!dirPanel || dirPanel.hidden || !linksHost) return;
+    const activeInDir = $(".sub a[aria-current]", linksHost) || $("a[aria-current]", linksHost);
+    if (!activeInDir) return;
+    const pr = dirPanel.getBoundingClientRect();
+    const ar = activeInDir.getBoundingClientRect();
+    if (ar.top < pr.top + 8) {
+      dirPanel.scrollTop -= pr.top + 12 - ar.top;
+    } else if (ar.bottom > pr.bottom - 8) {
+      dirPanel.scrollTop += ar.bottom - pr.bottom + 12;
+    }
+  }
+  function closeDir(restoreFocus) {
+    if (!dirPanel || dirPanel.hidden) return;
+    dirPanel.hidden = true;
+    if (indexOpen) {
+      indexOpen.setAttribute("aria-expanded", "false");
+      if (restoreFocus) indexOpen.focus();
+    }
+  }
   if (nav && linksHost) {
     linksHost.innerHTML = nav.innerHTML;
     $$("a", linksHost).forEach((a) => {
-      a.addEventListener("click", () => dirDialog && dirDialog.close());
+      a.addEventListener("click", () => closeDir(false));
     });
   }
-  if (indexOpen && dirDialog) {
-    indexOpen.addEventListener("click", () => dirDialog.showModal());
+  function openDir() {
+    if (!dirPanel) return;
+    dirPanel.hidden = false;
+    if (indexOpen) indexOpen.setAttribute("aria-expanded", "true");
+    scrollActiveDirLink();
+  }
+  if (indexOpen && dirPanel) {
+    indexOpen.addEventListener("click", (e) => {
+      e.stopPropagation();
+      if (dirPanel.hidden) openDir();
+      else closeDir(false);
+    });
+    document.addEventListener("click", (e) => {
+      if (!dirPanel.hidden && !dirPanel.contains(e.target) && !indexOpen.contains(e.target)) {
+        closeDir(false);
+      }
+    });
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && !dirPanel.hidden) closeDir(true);
+    });
+    addEventListener("resize", () => {
+      if (innerWidth > 1020) closeDir(false);
+    });
   }
   $$("dialog").forEach((d) => {
     const closeBtn = $(".dismiss", d);
@@ -117,7 +158,7 @@ Use this blueprint to assemble a single, valid, offline-ready `{paper}/explainer
     if (activeSec === s && activeArt === a) return;
     activeSec = s;
     activeArt = a;
-    $$("nav a").forEach((link) => {
+    $$("nav a, #links a").forEach((link) => {
       const hash = link.hash.slice(1);
       const on = hash === s.id || (a && hash === a.id);
       if (on) link.setAttribute("aria-current", "location");
@@ -126,6 +167,7 @@ Use this blueprint to assemble a single, valid, offline-ready `{paper}/explainer
         link.parentElement.classList.toggle("current", on);
       }
     });
+    scrollActiveDirLink();
   }
   addEventListener("scroll", track, { passive: true });
   addEventListener("resize", track);
