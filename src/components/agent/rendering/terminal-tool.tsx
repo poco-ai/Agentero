@@ -1,7 +1,11 @@
-import { TerminalIcon } from "lucide-react";
+import { CircleXIcon, TerminalIcon } from "lucide-react";
 import { useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
-import { CodeBlock, CodeBlockContent } from "@/components/ui/code-block";
+import {
+	CodeBlock,
+	CodeBlockContent,
+	CodeBlockFooter,
+} from "@/components/ui/code-block";
 import {
 	Trace,
 	TraceCollapsible,
@@ -50,9 +54,7 @@ export function TerminalTool({
 					className={compact ? "px-2 py-1.5" : undefined}
 				>
 					<TraceLine status={status}>
-						<TraceIcon>
-							<TerminalIcon />
-						</TraceIcon>
+						<TraceIcon>{failed ? <CircleXIcon /> : <TerminalIcon />}</TraceIcon>
 						<TraceTitle className="font-mono text-xs">
 							{data.command}
 						</TraceTitle>
@@ -65,23 +67,32 @@ export function TerminalTool({
 										: "tool.status.completed",
 							)}
 						</span>
-						{data.exitCode !== undefined ? (
-							<span className="font-mono text-xs">
-								{t("tool.exitCode", { code: data.exitCode })}
-							</span>
-						) : null}
 					</TraceLine>
 				</TraceCollapsibleTrigger>
-				<TraceCollapsibleContent className={compact ? "px-2 py-2" : undefined}>
+				<TraceCollapsibleContent
+					className={cn("space-y-1.5", compact && "px-2 py-2")}
+				>
 					{data.cwd ? (
 						<p className="break-all font-mono text-muted-foreground text-xs">
 							{data.cwd}
 						</p>
 					) : null}
 					<CodeBlock size="sm" variant={failed ? "destructive" : "default"}>
-						<CodeBlockContent wrap className="max-h-64">
-							{data.output}
+						<CodeBlockContent wrap className="max-h-64 data-wrap:wrap-anywhere">
+							<span className="text-foreground">{data.command}</span>
+							{data.output ? (
+								<span className={failed ? undefined : "text-muted-foreground"}>
+									{data.output}
+								</span>
+							) : null}
 						</CodeBlockContent>
+						{data.exitCode !== undefined ? (
+							<CodeBlockFooter
+								className={cn("tabular-nums", failed && "text-destructive")}
+							>
+								{t("tool.exitCode", { code: data.exitCode })}
+							</CodeBlockFooter>
+						) : null}
 					</CodeBlock>
 					{data.metadata ? (
 						<CodeBlock size="sm">
