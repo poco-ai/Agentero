@@ -84,6 +84,9 @@ fn replay_turn(line: &AcpHistoryLine) -> Option<Uuid> {
     if line.kind != "user" {
         return None;
     }
+    if let Some(id) = super::super::prompt::envelope::extract_turn_receipt_id(&line.text) {
+        return Some(id);
+    }
     let envelope = line
         .text
         .split_once(super::super::prompt::envelope::USER_REQUEST_MARKER)
@@ -242,5 +245,75 @@ mod tests {
         ];
         restore(vault.path(), "codex", "sess-1", &mut lines).unwrap();
         assert_eq!(lines[1].changed_files, changes);
+    }
+
+    #[test]
+    fn receipt_restores_from_slim_turn_footer_and_empty_assistant_reply() {
+        let vault = tempfile::tempdir().unwrap();
+        let turn_id = Uuid::new_v4().to_string();
+        let file = ReceiptFile::new(vault.path(), "codex", "sess-slim", &turn_id).unwrap();
+        let artifacts = vec![PresentedFile {
+            vault: vault.path().to_string_lossy().into_owned(),
+            path: "notes/summary.md".to_string(),
+            title: Some("Summary".to_string()),
+        }];
+        file.write("", &["paper:1".into()], &artifacts, &[])
+            .unwrap();
+
+        let footer = super::super::super::prompt::envelope::format_turn_footer(
+            "AGENTERO_TURN",
+            "tok-1",
+            &turn_id,
+        );
+        let mut lines = vec![AcpHistoryLine {
+            id: "u1".into(),
+            kind: "user".into(),
+            text: format!("Write summary\n\n{footer}"),
+            reasoning: None,
+            parts: vec![],
+            sources: vec![],
+            artifacts: vec![],
+            changed_files: vec![],
+        }];
+        restore(vault.path(), "codex", "sess-slim", &mut lines).unwrap();
+        assert_eq!(lines.len(), 2);
+        assert_eq!(lines[1].kind, "agent");
+        assert_eq!(lines[1].sources, vec!["paper:1"]);
+        assert_eq!(lines[1].artifacts.len(), 1);
+        assert_eq!(lines[1].artifacts[0].path, "notes/summary.md");
+    }
+
+    #[test]
+    fn receipt_restores_via_answer_hash_when_user_turn_has_no_marker() {
+        let vault = tempfile::tempdir().unwrap();
+        let turn_id = Uuid::new_v4().to_string();
+        let file = ReceiptFile::new(vault.path(), "codex", "sess-plain", &turn_id).unwrap();
+        file.write("Unique assistant answer.", &["src:1".into()], &[], &[])
+            .unwrap();
+
+        let mut lines = vec![
+            AcpHistoryLine {
+                id: "u1".into(),
+                kind: "user".into(),
+                text: "Plain user turn without any marker".into(),
+                reasoning: None,
+                parts: vec![],
+                sources: vec![],
+                artifacts: vec![],
+                changed_files: vec![],
+            },
+            AcpHistoryLine {
+                id: "a1".into(),
+                kind: "agent".into(),
+                text: "Unique assistant answer.".into(),
+                reasoning: None,
+                parts: vec![],
+                sources: vec![],
+                artifacts: vec![],
+                changed_files: vec![],
+            },
+        ];
+        restore(vault.path(), "codex", "sess-plain", &mut lines).unwrap();
+        assert_eq!(lines[1].sources, vec!["src:1"]);
     }
 }

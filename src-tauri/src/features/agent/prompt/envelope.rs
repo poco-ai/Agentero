@@ -1,37 +1,35 @@
 use crate::features::agent::prompt::skills::{format_skill_mention, SkillMentionStyle};
+use agent_client_protocol::v1::schema::{ContentBlock, SystemPrompt, SystemPromptMode};
+use sha2::{Digest, Sha256};
+use std::path::Path;
+use uuid::Uuid;
 
-/// Build a workflow-oriented prompt. Vault-relative guidance is progressive-disclosure oriented.
-///
-/// `skill_style` / `skill_ids` shape wording for skill activation — different CLIs use
-/// different triggers (Codex `$id`, Claude `/id`, others Agentero-injected body only).
-pub fn build_prompt(
-    workflow: Option<&str>,
-    user_prompt: &str,
-    target: Option<&str>,
+/// Static CLI guidance included in session-level `system_prompt` when a local
+/// turn CLI is available for this vault.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct StaticCliContext<'a> {
+    pub cli_exe: &'a Path,
+    pub vault_path: &'a Path,
+}
+
+/// Delimiters for the compact per-turn dynamic footer sent on the ACP
+/// `systemPrompt` path (`AGENTERO_TURN` / `AGENTERO_GRANT` + receipt ID).
+pub const TURN_TAG_OPEN: &str = "<agentero_turn>";
+pub const TURN_TAG_CLOSE: &str = "</agentero_turn>";
+pub const TURN_RECEIPT_KEY: &str = "receipt=";
+
+fn build_workflow_system_text(
+    workflow: &str,
     skill_style: SkillMentionStyle,
     skill_ids: &[String],
     response_language: Option<&str>,
     personal_prompt: Option<&str>,
 ) -> String {
-    let workflow = workflow.unwrap_or("free");
-    let target_line = target
-        .map(|t| format!("Target path (Vault-relative): `{t}`\n"))
-        .unwrap_or_default();
-
-    // Translation is a closed transform. The caller already puts engine rules
-    // first and the source text last. Prefixing "User request:" makes the
-    // model treat that as a chat turn and ask what the user wants.
-    // `language_directive` and the personal prompt would also override the
-    // requested target language.
-    if workflow == "translate" {
-        return format!("{target_line}{user_prompt}");
-    }
-
     // Vault layout, reading order, citations, and CLI policy live in `AGENTS.md`
     // (cwd = vault root) and selected skills. Envelope only sets the turn role.
     // Skill activation wording is not duplicated here for free/qa/etc. — that lives in
     // `skill_activation_prefix` + injected SKILL.md; paper_reader keeps its activation line.
-    let system = match workflow {
+    let role = match workflow {
         "summary" => {
             "You are helping with a research vault. Summarize the target paper \
              (follow vault AGENTS.md for reading order and citations)."
@@ -61,11 +59,162 @@ pub fn build_prompt(
         }
     };
 
-    let system = format!(
-        "{system} {VAULT_BOUNDARY}{}{}{}",
+    format!(
+        "{role} {VAULT_BOUNDARY}{}{}{}",
         language_directive(response_language),
         personal_preference_directive(personal_prompt),
         ui_blocks_guidance()
+    )
+}
+
+/// Build session-level static instructions for ACP `sessionCapabilities.systemPrompt`.
+///
+/// Returns `None` for closed transforms (`translate`) so they never receive
+/// conflicting chat, language, personal, or UI instructions.
+pub fn build_static_system_prompt(
+    workflow: Option<&str>,
+    skill_style: SkillMentionStyle,
+    skill_ids: &[String],
+    response_language: Option<&str>,
+    personal_prompt: Option<&str>,
+    cli: Option<StaticCliContext<'_>>,
+) -> Option<String> {
+    let workflow = workflow.unwrap_or("free");
+    if workflow == "translate" {
+        return None;
+    }
+
+    let mut system = build_workflow_system_text(
+        workflow,
+        skill_style,
+        skill_ids,
+        response_language,
+        personal_prompt,
+    );
+
+    if let Some(cli) = cli {
+        let vault_env = agentero_core::features::context::VAULT_ENV;
+        let turn_env = agentero_core::features::context::TURN_ENV;
+        let grant_env = agentero_core::features::context::CLI_GRANT_ENV;
+        system.push_str(&format!(
+            "\n\nAgentero CLI: `{}`. When invoking it from an isolated shell, keep `{vault_env}` set to `{}` \
+             and keep the per-turn `{turn_env}` or `{grant_env}` value from `{TURN_TAG_OPEN}...{TURN_TAG_CLOSE}` set. \
+             After writing a requested deliverable under this vault, call `app present FILE`. Keep turn handles private.",
+            cli.cli_exe.display(),
+            cli.vault_path.display(),
+        ));
+    }
+
+    Some(system)
+}
+
+/// Stable SHA-256 fingerprint of session-level static instructions for warm pool
+/// key matching and invalidation.
+pub fn system_prompt_fingerprint(static_prompt: Option<&str>) -> Option<String> {
+    let text = static_prompt?.trim();
+    if text.is_empty() {
+        return None;
+    }
+    Some(hex::encode(Sha256::digest(text.as_bytes())))
+}
+
+/// Construct the ACP `SystemPrompt` payload using `SystemPromptMode::Append` only.
+pub fn acp_system_prompt(static_prompt: Option<&str>) -> Option<SystemPrompt> {
+    let text = static_prompt?.trim();
+    if text.is_empty() {
+        return None;
+    }
+    Some(SystemPrompt::new(vec![ContentBlock::from(text)]).mode(SystemPromptMode::Append))
+}
+
+/// Format the ultra-concise per-turn dynamic footer for the ACP `systemPrompt` path.
+pub fn format_turn_footer(env_name: &str, token: &str, receipt_id: &str) -> String {
+    format!("{TURN_TAG_OPEN}{env_name}={token} {TURN_RECEIPT_KEY}{receipt_id}{TURN_TAG_CLOSE}")
+}
+
+/// Build the per-turn `user` prompt when static session instructions are
+/// delivered via ACP `sessionCapabilities.systemPrompt`.
+///
+/// Plain chat turns stay prefix-free so external clients see the real user
+/// message first. When leading host context (`target` or `context_block`) is
+/// present, `User request:\n` remains as the delimiter so host annotation cards
+/// and history display stripping continue to work cleanly.
+pub fn build_slim_user_prompt(
+    user_prompt: &str,
+    target: Option<&str>,
+    context_block: &str,
+    resume_transcript: Option<&str>,
+    skill_instructions: &str,
+    turn_footer: Option<&str>,
+) -> String {
+    let target_line = target
+        .map(|t| format!("Target path (Vault-relative): `{t}`\n"))
+        .unwrap_or_default();
+    let context_block = context_block.trim();
+    let resume_transcript = resume_transcript
+        .map(str::trim)
+        .filter(|text| !text.is_empty());
+    let user_body = format!("{user_prompt}{skill_instructions}");
+    let body_with_resume = match resume_transcript {
+        Some(transcript) if user_body.is_empty() => transcript.to_string(),
+        Some(transcript) => format!("{transcript}\n\n{user_body}"),
+        None => user_body,
+    };
+
+    let mut out = if !context_block.is_empty() && !target_line.is_empty() {
+        format!("{context_block}\n\n{target_line}{USER_REQUEST_MARKER}{body_with_resume}")
+    } else if !context_block.is_empty() {
+        format!("{context_block}\n\n{USER_REQUEST_MARKER}{body_with_resume}")
+    } else if !target_line.is_empty() {
+        format!("{target_line}{USER_REQUEST_MARKER}{body_with_resume}")
+    } else {
+        body_with_resume
+    };
+
+    if let Some(footer) = turn_footer.map(str::trim).filter(|f| !f.is_empty()) {
+        if out.trim().is_empty() {
+            out = footer.to_string();
+        } else {
+            out.push_str("\n\n");
+            out.push_str(footer);
+        }
+    }
+    out
+}
+
+/// Build a workflow-oriented prompt. Vault-relative guidance is progressive-disclosure oriented.
+///
+/// `skill_style` / `skill_ids` shape wording for skill activation — different CLIs use
+/// different triggers (Codex `$id`, Claude `/id`, others Agentero-injected body only).
+pub fn build_prompt(
+    workflow: Option<&str>,
+    user_prompt: &str,
+    target: Option<&str>,
+    skill_style: SkillMentionStyle,
+    skill_ids: &[String],
+    response_language: Option<&str>,
+    personal_prompt: Option<&str>,
+) -> String {
+    let workflow = workflow.unwrap_or("free");
+    let target_line = target
+        .map(|t| format!("Target path (Vault-relative): `{t}`\n"))
+        .unwrap_or_default();
+
+    // Translation is a closed transform. The caller already puts engine rules
+    // first and the source text last. Prefixing "User request:" makes the
+    // model treat that as a chat turn and ask what the user wants.
+    // `language_directive` and the personal prompt would also override the
+    // requested target language.
+    if workflow == "translate" {
+        return format!("{target_line}{user_prompt}");
+    }
+
+    let system = build_workflow_system_text(
+        workflow,
+        skill_style,
+        skill_ids,
+        response_language,
+        personal_prompt,
     );
 
     format!("{system}\n\n{target_line}User request:\n{user_prompt}")
@@ -138,33 +287,74 @@ fn looks_like_machine_only_user_turn(text: &str) -> bool {
         || lower.starts_with("<multi_agent_mode>")
 }
 
+/// Strip `<agentero_turn>...</agentero_turn>` footer tags injected on the ACP
+/// `systemPrompt` path so chat UI never displays host turn leases or receipt IDs.
+pub fn strip_agentero_turn_blocks(text: &str) -> String {
+    let mut out = text.to_string();
+    loop {
+        let lower = out.to_ascii_lowercase();
+        let Some(start) = lower.find(TURN_TAG_OPEN) else {
+            break;
+        };
+        let after_open = &out[start..];
+        let close = after_open
+            .to_ascii_lowercase()
+            .find(TURN_TAG_CLOSE)
+            .map(|i| start + i + TURN_TAG_CLOSE.len());
+        let end = close.unwrap_or(out.len());
+        out = format!("{}{}", &out[..start], &out[end..]);
+    }
+    out
+}
+
+/// Extract the receipt UUID from the trailing `<agentero_turn>...</agentero_turn>`
+/// footer block, if present.
+pub fn extract_turn_receipt_id(text: &str) -> Option<Uuid> {
+    let lower = text.to_ascii_lowercase();
+    let start = lower.rfind(TURN_TAG_OPEN)?;
+    let content_start = start + TURN_TAG_OPEN.len();
+    let after = &text[content_start..];
+    let end_rel = after.to_ascii_lowercase().find(TURN_TAG_CLOSE)?;
+    let inner = &after[..end_rel];
+    inner.split_whitespace().find_map(|part| {
+        let value = part.strip_prefix(TURN_RECEIPT_KEY)?;
+        Uuid::parse_str(value.trim()).ok()
+    })
+}
+
+fn cut_skill_tail(mut text: String) -> String {
+    for marker in [
+        "\n\n## Active local skills",
+        "\n\n## Skill:",
+        "\n\n# Skill:",
+        "\n\n### Skill:",
+        "\n\n<skill",
+        "\n\nActive skills use the $ trigger",
+        "\n\nActive skills use the / trigger",
+        "\n\nAgentero injects skill instructions",
+    ] {
+        if let Some(cut) = text.find(marker) {
+            text = text[..cut].trim().to_string();
+        }
+    }
+    text
+}
+
 /// Recover the human-visible user text from a stored Agentero / Codex turn body.
 /// Codex transcripts store environment_context turns and Host `build_prompt` envelopes;
 /// the chat UI must show only the human request (or empty → skip the line).
 pub fn strip_prompt_envelope_for_display(text: &str) -> String {
-    let mut text = strip_environment_context_blocks(text.trim())
-        .trim()
-        .to_string();
+    let stripped_env = strip_environment_context_blocks(text.trim());
+    let mut text = strip_agentero_turn_blocks(&stripped_env).trim().to_string();
     if text.is_empty() || looks_like_machine_only_user_turn(&text) {
         return String::new();
     }
     if let Some(idx) = text.rfind(USER_REQUEST_MARKER) {
         text = text[idx + USER_REQUEST_MARKER.len()..].trim().to_string();
-        // Skill bodies are appended *after* the envelope; cut common injection headers.
-        for marker in [
-            "\n\n## Skill:",
-            "\n\n# Skill:",
-            "\n\n### Skill:",
-            "\n\n<skill",
-            "\n\nActive skills use the $ trigger",
-            "\n\nActive skills use the / trigger",
-            "\n\nAgentero injects skill instructions",
-        ] {
-            if let Some(cut) = text.find(marker) {
-                text = text[..cut].trim().to_string();
-            }
-        }
-        return text;
+        return cut_skill_tail(text);
+    }
+    if text == "User request:" || text.ends_with("\nUser request:") {
+        return String::new();
     }
     // Older / partial envelopes without the exact marker.
     for prefix in [
@@ -179,7 +369,7 @@ pub fn strip_prompt_envelope_for_display(text: &str) -> String {
             if let Some(rest) = text.rsplit("\n\n").next() {
                 let rest = rest.trim();
                 if !rest.is_empty() && rest != text && !looks_like_machine_only_user_turn(rest) {
-                    return rest.to_string();
+                    return cut_skill_tail(rest.to_string());
                 }
             }
             // Preamble only — nothing human to show.
@@ -189,7 +379,7 @@ pub fn strip_prompt_envelope_for_display(text: &str) -> String {
     if looks_like_machine_only_user_turn(&text) {
         return String::new();
     }
-    text
+    cut_skill_tail(text)
 }
 
 /// A trailing system instruction forcing the response/notes language.
@@ -214,7 +404,7 @@ fn personal_preference_directive(personal: Option<&str>) -> String {
     };
     // Cap length so a hand-edited client cannot bloat every turn unboundedly.
     let text = if text.len() > 8000 {
-        &text[..8000]
+        &text[..text.floor_char_boundary(8000)]
     } else {
         text
     };
@@ -568,5 +758,171 @@ You are an assistant working inside a Agentero research Vault.
 User request:
 hello world"#;
         assert_eq!(strip_prompt_envelope_for_display(mixed), "hello world");
+    }
+
+    #[test]
+    fn static_system_prompt_contains_all_static_sections_and_append_mode() {
+        let cli_exe = Path::new("/opt/agentero-cli");
+        let vault_path = Path::new("/vault");
+        let static_text = build_static_system_prompt(
+            Some("free"),
+            SkillMentionStyle::Dollar,
+            &[],
+            Some("zh-CN"),
+            Some("Prefer concise bullet points."),
+            Some(StaticCliContext {
+                cli_exe,
+                vault_path,
+            }),
+        )
+        .expect("interactive workflow should produce static system prompt");
+
+        assert!(
+            static_text.contains("You are an assistant working inside a Agentero research Vault")
+        );
+        assert!(static_text.contains(VAULT_BOUNDARY));
+        assert!(static_text.contains("Simplified Chinese"));
+        assert!(static_text.contains("Prefer concise bullet points."));
+        assert!(static_text.contains(UI_BLOCKS_GUIDANCE.trim()));
+        assert!(static_text.contains("/opt/agentero-cli"));
+        assert!(static_text.contains("AGENTERO_VAULT"));
+        assert!(static_text.contains("/vault"));
+
+        let sp = acp_system_prompt(Some(&static_text)).expect("SystemPrompt");
+        assert_eq!(sp.mode, SystemPromptMode::Append);
+        assert_eq!(sp.content, vec![ContentBlock::from(static_text.as_str())]);
+        assert!(sp.meta.is_none());
+    }
+
+    #[test]
+    fn static_system_prompt_returns_none_for_translate_workflow() {
+        let cli_exe = Path::new("/opt/agentero-cli");
+        let vault_path = Path::new("/vault");
+        let static_text = build_static_system_prompt(
+            Some("translate"),
+            SkillMentionStyle::InjectedOnly,
+            &[],
+            Some("zh-CN"),
+            Some("Prefer bullets."),
+            Some(StaticCliContext {
+                cli_exe,
+                vault_path,
+            }),
+        );
+        assert!(static_text.is_none());
+        assert!(acp_system_prompt(static_text.as_deref()).is_none());
+        assert!(system_prompt_fingerprint(static_text.as_deref()).is_none());
+    }
+
+    #[test]
+    fn static_system_prompt_fingerprint_changes_with_workflow_language_and_personal_prompt() {
+        let base = build_static_system_prompt(
+            Some("free"),
+            SkillMentionStyle::Dollar,
+            &[],
+            None,
+            None,
+            None,
+        );
+        let zh = build_static_system_prompt(
+            Some("free"),
+            SkillMentionStyle::Dollar,
+            &[],
+            Some("zh-CN"),
+            None,
+            None,
+        );
+        let personal = build_static_system_prompt(
+            Some("free"),
+            SkillMentionStyle::Dollar,
+            &[],
+            None,
+            Some("Use formal tone."),
+            None,
+        );
+        let qa = build_static_system_prompt(
+            Some("qa"),
+            SkillMentionStyle::Dollar,
+            &[],
+            None,
+            None,
+            None,
+        );
+
+        let h_base = system_prompt_fingerprint(base.as_deref());
+        let h_zh = system_prompt_fingerprint(zh.as_deref());
+        let h_personal = system_prompt_fingerprint(personal.as_deref());
+        let h_qa = system_prompt_fingerprint(qa.as_deref());
+
+        assert!(h_base.is_some());
+        assert_ne!(h_base, h_zh);
+        assert_ne!(h_base, h_personal);
+        assert_ne!(h_base, h_qa);
+        assert_ne!(h_zh, h_personal);
+    }
+
+    #[test]
+    fn slim_user_prompt_is_prefix_free_for_plain_turns_and_strips_cleanly() {
+        let receipt = Uuid::new_v4();
+        let footer = format_turn_footer("AGENTERO_TURN", "tok-123", &receipt.to_string());
+        let slim =
+            build_slim_user_prompt("Summarize this paper", None, "", None, "", Some(&footer));
+
+        assert!(slim.starts_with("Summarize this paper"));
+        assert!(!slim.contains("You are an assistant"));
+        assert!(!slim.contains(VAULT_BOUNDARY));
+        assert!(!slim.contains("User request:"));
+        assert!(slim.ends_with(&footer));
+        assert_eq!(extract_turn_receipt_id(&slim), Some(receipt));
+        assert_eq!(
+            strip_prompt_envelope_for_display(&slim),
+            "Summarize this paper"
+        );
+    }
+
+    #[test]
+    fn slim_user_prompt_keeps_context_block_above_user_request_marker() {
+        let receipt = Uuid::new_v4();
+        let footer = format_turn_footer("AGENTERO_GRANT", "tok-456", &receipt.to_string());
+        let slim = build_slim_user_prompt(
+            "Explain [Annotation 1]",
+            Some("papers/1706.03762"),
+            "Annotation 1\nQuoted text:\n> attention",
+            None,
+            "\n\n## Active local skills\n### $paper-reader\nbody",
+            Some(&footer),
+        );
+
+        assert!(!slim.contains("You are an assistant"));
+        assert!(slim.contains("Annotation 1\nQuoted text:\n> attention"));
+        assert!(slim.contains("Target path (Vault-relative): `papers/1706.03762`\nUser request:\n"));
+        assert_eq!(extract_turn_receipt_id(&slim), Some(receipt));
+        assert_eq!(
+            strip_prompt_envelope_for_display(&slim),
+            "Explain [Annotation 1]"
+        );
+    }
+
+    #[test]
+    fn slim_user_prompt_handles_footer_only_and_skill_tail_without_marker() {
+        let receipt = Uuid::new_v4();
+        let footer = format_turn_footer("AGENTERO_TURN", "tok-789", &receipt.to_string());
+        let footer_only = build_slim_user_prompt("", None, "", None, "", Some(&footer));
+        assert_eq!(footer_only, footer);
+        assert_eq!(strip_prompt_envelope_for_display(&footer_only), "");
+        assert_eq!(extract_turn_receipt_id(&footer_only), Some(receipt));
+
+        let with_skill = build_slim_user_prompt(
+            "$paper-reader\n\nRead this",
+            None,
+            "",
+            None,
+            "\n\n## Active local skills\n### $paper-reader\nfull body",
+            Some(&footer),
+        );
+        assert_eq!(
+            strip_prompt_envelope_for_display(&with_skill),
+            "$paper-reader\n\nRead this"
+        );
     }
 }
