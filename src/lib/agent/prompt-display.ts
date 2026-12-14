@@ -70,6 +70,7 @@ export function isVisualAnnotationPromptText(text: string): boolean {
 }
 
 const SKILL_TAIL_MARKERS = [
+	"\n\n## Active local skills",
 	"\n\n## Skill:",
 	"\n\n# Skill:",
 	"\n\n### Skill:",
@@ -78,6 +79,29 @@ const SKILL_TAIL_MARKERS = [
 	"\n\nActive skills use the / trigger",
 	"\n\nAgentero injects skill instructions",
 ] as const;
+
+const AGENTERO_TURN_OPEN = "<agentero_turn>";
+const AGENTERO_TURN_CLOSE = "</agentero_turn>";
+
+/** True when `text` carries the compact per-turn Agentero lease/receipt footer tag. */
+export function hasAgenteroTurnTag(text: string): boolean {
+	return text.toLowerCase().includes(AGENTERO_TURN_OPEN);
+}
+
+/** Strip `<agentero_turn>...</agentero_turn>` footer blocks injected on the ACP systemPrompt path. */
+export function stripAgenteroTurnBlocks(text: string): string {
+	let out = text;
+	while (true) {
+		const lower = out.toLowerCase();
+		const start = lower.indexOf(AGENTERO_TURN_OPEN);
+		if (start < 0) break;
+		const closeRel = lower.indexOf(AGENTERO_TURN_CLOSE, start);
+		const end =
+			closeRel >= 0 ? closeRel + AGENTERO_TURN_CLOSE.length : out.length;
+		out = out.slice(0, start) + out.slice(end);
+	}
+	return out;
+}
 
 function stripEnvironmentContextBlocks(text: string): string {
 	let out = text;
@@ -167,7 +191,9 @@ function stripVisualAnnotationEnvelope(raw: string): string | null {
 
 /** Recover the human-visible user text from a stored Agentero / Codex turn. */
 export function stripPromptEnvelopeForDisplay(text: string): string {
-	const raw = stripEnvironmentContextBlocks(text.trim()).trim();
+	const raw = stripAgenteroTurnBlocks(
+		stripEnvironmentContextBlocks(text.trim()),
+	).trim();
 	if (!raw || looksLikeMachineOnlyUserTurn(raw)) return "";
 
 	const withoutReminder = stripSystemReminder(raw).trim();
@@ -203,7 +229,7 @@ export function stripPromptEnvelopeForDisplay(text: string): string {
 	}
 
 	if (looksLikeMachineOnlyUserTurn(withoutContext)) return "";
-	return withoutContext;
+	return cutSkillTail(withoutContext);
 }
 
 /** One-line history label from a (possibly enveloped) title or first user turn. */

@@ -195,6 +195,34 @@ describe("sanitizeChatLines", () => {
 		];
 		expect(sanitizeChatLines(lines)).toHaveLength(1);
 	});
+
+	it("strips slim <agentero_turn> footers and restores chip-only turns on replay", () => {
+		const footer =
+			"<agentero_turn>AGENTERO_TURN=550e8400-e29b-41d4-a716-446655440000 receipt=660e8400-e29b-41d4-a716-446655440001</agentero_turn>";
+		const chipMarkup = encodeMentionToken("notes/paper.md");
+		const saved = extractSessionTurnMarkups([
+			{ id: "orig-1", kind: "user", text: "", markup: chipMarkup },
+		]);
+
+		const replayed = sanitizeChatLines(
+			[
+				{ id: "r1", kind: "user", text: footer },
+				{
+					id: "r2",
+					kind: "user",
+					text: `Follow-up question\n\n${footer}`,
+				},
+			],
+			saved,
+		);
+
+		expect(replayed).toHaveLength(2);
+		expect(replayed[0]?.kind === "user" && replayed[0].text).toBe("");
+		expect(replayed[0]?.kind === "user" && replayed[0].markup).toBe(chipMarkup);
+		expect(replayed[1]?.kind === "user" && replayed[1].text).toBe(
+			"Follow-up question",
+		);
+	});
 });
 
 describe("isSessionIdPrefixTitle", () => {
