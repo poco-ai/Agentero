@@ -31,7 +31,7 @@ export function isKnownUiTheme(name: unknown): name is string {
 	);
 }
 
-const STYLE_ID = "agentero-ui-theme";
+export const UI_THEME_STYLE_ID = "agentero-ui-theme";
 
 let themeDataPromise: Promise<UiThemeDef[]> | null = null;
 
@@ -67,7 +67,9 @@ function toCssBlock(selector: string, vars: Record<string, string>): string {
  */
 export async function applyUiTheme(name: string): Promise<void> {
 	if (typeof document === "undefined") return;
-	const existing = document.getElementById(STYLE_ID) as HTMLStyleElement | null;
+	const existing = document.getElementById(
+		UI_THEME_STYLE_ID,
+	) as HTMLStyleElement | null;
 
 	if (name === DEFAULT_UI_THEME || !isKnownUiTheme(name)) {
 		existing?.remove();
@@ -83,7 +85,7 @@ export async function applyUiTheme(name: string): Promise<void> {
 
 	const el =
 		(existing as HTMLStyleElement | null) ?? document.createElement("style");
-	el.id = STYLE_ID;
+	el.id = UI_THEME_STYLE_ID;
 	el.textContent = `${toCssBlock(":root", theme.light)}\n${toCssBlock(".dark", theme.dark)}`;
 
 	// Re-append only when the node is missing or no longer the last child
