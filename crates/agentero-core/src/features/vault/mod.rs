@@ -360,6 +360,15 @@ mod tests {
         assert!(dir.join(".agents/README.md").is_file());
         assert!(dir.join(".agents/skills/README.md").is_file());
         assert!(dir.join(".agents/skills/paper-reader/SKILL.md").is_file());
+        assert!(dir
+            .join(".agents/skills/paper-html-explainer/SKILL.md")
+            .is_file());
+        assert!(dir
+            .join(".agents/skills/paper-html-explainer/references/01-shell-and-tokens.md")
+            .is_file());
+        assert!(dir
+            .join(".agents/skills/paper-html-explainer/references/07-assembly-blueprint.md")
+            .is_file());
         assert!(dir.join(".agents/skills/agentero-cli/SKILL.md").is_file());
         assert!(dir.join(".agents/skills/openui-blocks/SKILL.md").is_file());
         assert!(dir.join(".agents/skills/idea-evaluator/SKILL.md").is_file());
@@ -704,6 +713,35 @@ mod tests {
         );
 
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn paper_html_explainer_skill_is_bundled_versioned_and_complete() {
+        let (_, skill_md) = bundled_skill_files()
+            .iter()
+            .find(|(rel, _)| *rel == ".agents/skills/paper-html-explainer/SKILL.md")
+            .expect("paper-html-explainer skill bundled");
+        let version = parse_skill_frontmatter_version(skill_md)
+            .expect("paper-html-explainer carries managed integer version");
+        assert!(version >= 1);
+
+        for reference in [
+            "01-shell-and-tokens.md",
+            "02-hero-and-overview.md",
+            "03-method-and-diagrams.md",
+            "04-equations-and-code.md",
+            "05-results-and-charts.md",
+            "06-figures-and-deep-dive.md",
+            "07-assembly-blueprint.md",
+        ] {
+            let expected = format!(".agents/skills/paper-html-explainer/references/{reference}");
+            assert!(
+                bundled_skill_files()
+                    .iter()
+                    .any(|(rel, _)| *rel == expected),
+                "missing bundled reference: {expected}"
+            );
+        }
     }
 
     /// Optional smoke write:

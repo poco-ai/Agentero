@@ -121,6 +121,9 @@ fn vault_create_and_list() {
     assert!(vault.join(".agents/skills/agentero-cli/SKILL.md").is_file());
     assert!(vault.join(".agents/skills/paper-reader/SKILL.md").is_file());
     assert!(vault
+        .join(".agents/skills/paper-html-explainer/SKILL.md")
+        .is_file());
+    assert!(vault
         .join(".agents/skills/idea-evaluator/SKILL.md")
         .is_file());
     assert!(vault

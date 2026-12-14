@@ -254,6 +254,20 @@ mod tests {
     }
 
     #[test]
+    fn parses_bundled_paper_html_explainer_skill() {
+        let bundled = include_str!(
+            "../../../../../templates/vault/.agents/skills/paper-html-explainer/SKILL.md"
+        );
+        assert!(
+            (bundled.len() as u64) <= MAX_SKILL_BYTES,
+            "paper-html-explainer SKILL.md exceeds MAX_SKILL_BYTES"
+        );
+        let (name, description) = parse_skill_metadata(bundled, "paper-html-explainer");
+        assert_eq!(name, "paper-html-explainer");
+        assert!(description.contains("HTML"));
+    }
+
+    #[test]
     fn codex_uses_dollar_mentions() {
         assert_eq!(
             skill_mention_style(&AgentTemplate::CodexAcp),
