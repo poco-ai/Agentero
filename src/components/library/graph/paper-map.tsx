@@ -15,7 +15,7 @@ type Props = {
 	origin: string;
 	selected: string;
 	path: string[];
-	onSelect: (id: string) => void;
+	onSelect: (id: string | null) => void;
 	onOpen: (p: SimilarityPaper) => void;
 };
 export function PaperMap({
@@ -50,7 +50,7 @@ export function PaperMap({
 				lineageDirectionLabel=""
 				lineageNoteTrackLabel=""
 				fitTrigger={0}
-				onSelectNode={(id) => onSelect(id ?? origin)}
+				onSelectNode={onSelect}
 				onDoubleClickNode={(node) => {
 					const paper = graph.nodes.find((p) => p.id === node.id);
 					if (paper) onOpen(paper);
