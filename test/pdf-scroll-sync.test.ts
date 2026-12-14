@@ -1,3 +1,4 @@
+import type { ZoomLevel } from "@embedpdf/plugin-zoom";
 import { describe, expect, it, vi } from "vitest";
 import {
 	alignScrollSyncFrom,
@@ -41,6 +42,7 @@ function createPeer(initial: {
 	scrollHeight?: number;
 	clientHeight?: number;
 	zoom?: number;
+	level?: ZoomLevel;
 }): ScrollSyncPeer & {
 	scrollTop: number;
 	zoom: number;
@@ -49,6 +51,7 @@ function createPeer(initial: {
 	const scrollHeight = initial.scrollHeight ?? 1000;
 	const clientHeight = initial.clientHeight ?? 200;
 	let zoom = initial.zoom ?? 1;
+	let level: ZoomLevel = initial.level ?? zoom;
 	return {
 		get scrollTop() {
 			return scrollTop;
@@ -62,8 +65,10 @@ function createPeer(initial: {
 		},
 		onScrollChange: () => () => {},
 		getZoom: () => zoom,
+		getZoomLevel: () => level,
 		setZoom: (next) => {
-			zoom = next;
+			level = next;
+			if (typeof next === "number") zoom = next;
 		},
 		onZoomChange: () => () => {},
 	};
@@ -126,6 +131,89 @@ describe("mapScrollByContent", () => {
 				metrics({ scrollTop: 0, scrollHeight: 1000, clientHeight: 200 }),
 			),
 		).toBeNull();
+	});
+
+	it("maps screen-space offsets unchanged when both panes share a zoom factor", () => {
+		// Equal factors (manual zoom, or equal-width fit) reduce to the
+		// historical screen-space form: passing the factors must be a no-op.
+		const base = mapScrollByContent(
+			metrics({ scrollTop: 600, scrollHeight: 4000, clientHeight: 200 }),
+			metrics({ scrollTop: 0, scrollHeight: 4000, clientHeight: 300 }),
+		);
+		const withZooms = mapScrollByContent(
+			metrics({ scrollTop: 600, scrollHeight: 4000, clientHeight: 200 }),
+			metrics({ scrollTop: 0, scrollHeight: 4000, clientHeight: 300 }),
+			1.4,
+			1.4,
+		);
+		expect(withZooms).toEqual(base);
+	});
+
+	it("converts the scroll offset through the zoom ratio for per-pane fit-width", () => {
+		// The source fits at 1.4, the narrower translation pane at 1.05: the
+		// translation must track content, not the source's screen offsets
+		// (#1401). Source content center: 600 + 100 = 700 at 1.4 → 500 doc
+		// units; the translation centers it at 500 * 1.05 - 150 = 375.
+		const mapped = mapScrollByContent(
+			metrics({ scrollTop: 600, scrollHeight: 4000, clientHeight: 200 }),
+			metrics({ scrollTop: 0, scrollHeight: 3000, clientHeight: 300 }),
+			1.4,
+			1.05,
+		);
+		expect(mapped?.x).toBe(0);
+		expect(mapped?.y).toBeCloseTo(375, 6);
+	});
+
+	it("scales the chrome alignment with the ratio in the top-alignment branch", () => {
+		// Side-by-side panes with known screen tops: the same content row must
+		// land at the same screen height. Source is at 600/1.4 doc offset from
+		// its viewport top; the target renders it at 1.05 and shifts by its
+		// chrome difference.
+		const mapped = mapScrollByContent(
+			metrics({
+				scrollTop: 600,
+				scrollHeight: 4000,
+				clientHeight: 200,
+				viewportTop: 136,
+			}),
+			metrics({
+				scrollTop: 0,
+				scrollHeight: 3000,
+				clientHeight: 300,
+				viewportTop: 100,
+			}),
+			1.4,
+			1.05,
+		);
+		// 600 * (1.05 / 1.4) + (100 - 136) = 450 - 36 = 414.
+		expect(mapped?.x).toBe(0);
+		expect(mapped?.y).toBeCloseTo(414, 6);
+	});
+
+	it("maps the horizontal content center through the ratio", () => {
+		const mapped = mapScrollByContent(
+			metrics({
+				scrollLeft: 180,
+				scrollTop: 0,
+				scrollWidth: 1600,
+				clientWidth: 420,
+				scrollHeight: 2400,
+				clientHeight: 300,
+			}),
+			metrics({
+				scrollLeft: 0,
+				scrollTop: 0,
+				scrollWidth: 1200,
+				clientWidth: 620,
+				scrollHeight: 2400,
+				clientHeight: 300,
+			}),
+			1.4,
+			1.05,
+		);
+		// Content center: (180 + 210) / 1.4 = 278.57 doc units; target screen
+		// center at 278.57 * 1.05 = 292.5 → scrollLeft 292.5 - 310 < 0 → 0.
+		expect(mapped).toEqual({ x: 0, y: 0 });
 	});
 });
 

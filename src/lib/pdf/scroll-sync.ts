@@ -16,6 +16,7 @@
  * (alignScrollSyncFrom) once the gesture settles.
  */
 
+import type { ZoomLevel } from "@embedpdf/plugin-zoom";
 import { stripEmbedPdfRevision } from "@/lib/pdf/document-id";
 
 type ScrollSyncPair = { source: string; target: string };
@@ -36,8 +37,17 @@ export type ScrollSyncPeer = {
 	scrollTo: (position: { x: number; y: number }) => void;
 	onScrollChange: (listener: () => void) => () => void;
 	getZoom: () => number;
-	setZoom: (zoom: number) => void;
-	onZoomChange: (listener: (zoom: number) => void) => () => void;
+	/** The level the pane is zoomed at: a manual factor or a fit mode. */
+	getZoomLevel: () => ZoomLevel;
+	/**
+	 * Apply a zoom. A numeric factor lands verbatim; a fit mode (`fit-width`,
+	 * `fit-page`) is resolved against this pane's own viewport, so panes with
+	 * different widths fit their own reading surface.
+	 */
+	setZoom: (level: ZoomLevel) => void;
+	onZoomChange: (
+		listener: (zoom: number, level: ZoomLevel) => void,
+	) => () => void;
 };
 
 const pairs = new Map<string, ScrollSyncPair>();
@@ -335,7 +345,15 @@ function positionMetrics(
 	return { ...geometry, scrollLeft: scroll.x, scrollTop: scroll.y };
 }
 
+/** This pane's current zoom factor, or 1 when its peer has not registered. */
+function peerZoomFactor(key: string): number {
+	const zoom = peers.get(key)?.getZoom();
+	return zoom && zoom > 0 ? zoom : 1;
+}
+
 function followerTarget(
+	fromKey: string,
+	toKey: string,
 	from: ScrollSyncElementEntry,
 	to: ScrollSyncElementEntry,
 	actual: { x: number; y: number },
@@ -347,7 +365,12 @@ function followerTarget(
 		y: to.element.scrollTop,
 	});
 	if (!fromMetrics || !toMetrics) return null;
-	const mapped = mapScrollByContent(fromMetrics, toMetrics);
+	const mapped = mapScrollByContent(
+		fromMetrics,
+		toMetrics,
+		peerZoomFactor(fromKey),
+		peerZoomFactor(toKey),
+	);
 	if (!mapped) return null;
 	return mergeSyncedScrollPosition(
 		mapped,
@@ -399,7 +422,7 @@ function jumpPartner(key: string, force: boolean): void {
 		? { x: true, y: true }
 		: (gestureAxes ?? { x: false, y: false });
 	if (!axes.x && !axes.y) return;
-	const next = followerTarget(from, to, actual, axes);
+	const next = followerTarget(key, partnerKey, from, to, actual, axes);
 	if (!next) return;
 	const gap = Math.max(
 		Math.abs(to.element.scrollLeft - next.x),
@@ -431,7 +454,7 @@ export function followScrollSyncFrom(docId: string): void {
 	if (!axes.x && !axes.y) return;
 	const actual = { x: from.element.scrollLeft, y: from.element.scrollTop };
 	observedPosition.set(key, actual);
-	const next = followerTarget(from, to, actual, axes);
+	const next = followerTarget(key, partnerKey, from, to, actual, axes);
 	if (!next) return;
 	if (
 		Math.abs(to.element.scrollLeft - next.x) < LIVE_FOLLOW_DEADBAND_PX &&
@@ -689,27 +712,41 @@ export function viewportsOverlapVertically(
 }
 
 /**
- * Map scroll position between panes at the same zoom. Side-by-side panes
- * align content at the same screen height, accounting for pane chrome.
- * Stacked panes align content at the top of each viewport. Unknown viewport
- * tops fall back to center alignment, as does the horizontal axis.
+ * Map scroll position between panes. Side-by-side panes align content at the
+ * same screen height, accounting for pane chrome. Stacked panes align content
+ * at the top of each viewport. Unknown viewport tops fall back to center
+ * alignment, as does the horizontal axis.
+ *
+ * Panes zoomed at the same factor (the historical case, and any pair in a
+ * manual zoom) map screen-space offsets 1:1. A pair in per-pane fit-width
+ * (#1401: each pane fits its own reading surface) sits at two different
+ * factors, so the scroll offset — which scales with the zoom — is converted
+ * through `fromZoom`/`toZoom` first; with equal factors the math reduces to
+ * the screen-space form exactly.
  */
 export function mapScrollByContent(
 	from: SyncScrollMetrics,
 	to: SyncScrollMetrics,
+	fromZoom = 1,
+	toZoom = 1,
 ): { x: number; y: number } | null {
 	if (from.scrollHeight <= 0 || from.scrollWidth <= 0) return null;
 	if (from.clientHeight <= 0 || from.clientWidth <= 0) return null;
 	if (to.scrollHeight <= 0 || to.scrollWidth <= 0) return null;
 	if (to.clientHeight <= 0 || to.clientWidth <= 0) return null;
-	const fromCenterX = from.scrollLeft + from.clientWidth / 2;
+	if (fromZoom <= 0 || toZoom <= 0) return null;
+	// Screen-space scroll offsets scale with the zoom factor; the chrome
+	// alignment terms stay in screen space.
+	const ratio = toZoom / fromZoom;
+	const fromCenterX = from.scrollLeft * ratio + (from.clientWidth * ratio) / 2;
 	const toMaxY = Math.max(0, to.scrollHeight - to.clientHeight);
 	const toMaxX = Math.max(0, to.scrollWidth - to.clientWidth);
 	const fromTop = from.viewportTop;
 	const toTop = to.viewportTop;
-	let mappedY = from.scrollTop + (from.clientHeight - to.clientHeight) / 2;
+	let mappedY =
+		from.scrollTop * ratio + (from.clientHeight * ratio - to.clientHeight) / 2;
 	if (fromTop !== undefined && toTop !== undefined) {
-		mappedY = from.scrollTop;
+		mappedY = from.scrollTop * ratio;
 		if (
 			viewportsOverlapVertically(
 				fromTop,
