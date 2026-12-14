@@ -3,6 +3,7 @@
  * The folder name is the project; thesis/ itself is not a project.
  */
 
+import i18n from "@/i18n";
 import { errorText } from "@/lib/core/error";
 import { basenameOf, normalizePath } from "@/lib/core/path";
 import { inferRequiredEngine, parseTexProgram } from "@/lib/tex/engine";
@@ -31,6 +32,7 @@ import {
 	writeWritingManifest,
 	writingLibraryRelative,
 } from "@/lib/writing/project-manifest";
+import { writingProjectOwner } from "@/lib/writing/project-target";
 import {
 	type WritingTemplateId,
 	writingTemplateAssets,
@@ -68,8 +70,12 @@ export async function createWritingProject(
 	};
 	let created = false;
 	try {
-		if (await explicitWritingProjectForPath(vaultPath, parent, true))
-			return { ok: false, reason: "invalid" };
+		if (await writingProjectOwner(vaultPath, parent, true))
+			return {
+				ok: false,
+				reason: "failed",
+				message: i18n.t("sidebar:writing.nestedProject"),
+			};
 		if (collection === "thesis" && !(await vaultPathExists(parent)))
 			await createVaultDirectory(parent);
 		if (await vaultPathExists(dir)) return { ok: false, reason: "exists" };

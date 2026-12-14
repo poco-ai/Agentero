@@ -90,6 +90,7 @@ import {
 } from "@/lib/workspace/store";
 import {
 	isWritingPath,
+	legacyWritingDirectory,
 	resolveWritingTarget,
 } from "@/lib/writing/project-target";
 import {
@@ -1640,6 +1641,17 @@ export function selectFileNode(node: FileNode): void {
 			.then((project) => {
 				if (request !== writingSelectionRequest || vault !== getVaultPath())
 					return;
+				if (project && node.kind === "directory") {
+					// Keep source folders selected so the sidebar + creates inside them.
+					const directory =
+						project.project?.directory ??
+						legacyWritingDirectory(vault, node.path);
+					if (
+						!directory ||
+						normalizeTabPath(directory) !== normalizeTabPath(node.path)
+					)
+						return;
+				}
 				if (project)
 					openWritingFile(
 						node.path,
