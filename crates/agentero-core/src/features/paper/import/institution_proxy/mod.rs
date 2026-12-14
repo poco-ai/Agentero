@@ -14,7 +14,7 @@ mod rewrite;
 mod session;
 
 pub use carsi::{
-    carsi_seed_entries, completes_on_publisher_landing, cookie_for_url,
+    carsi_seed_domain, carsi_seed_entries, completes_on_publisher_landing, cookie_for_url,
     has_institutional_auth_cookie, is_carsi_publisher_host, is_carsi_sso_prefix,
     is_sso_or_wayf_url, merge_carsi_cookie_map, publisher_direct_pdf_targets,
     publisher_probe_target, CARSI_PUBLISHER_ORIGINS,
