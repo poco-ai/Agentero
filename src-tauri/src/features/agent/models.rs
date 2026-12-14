@@ -840,6 +840,15 @@ pub struct WarmRequest {
     /// Preferred collaboration mode (`collaboration_mode`: default / plan).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub collaboration_mode_id: Option<String>,
+    /// Workflow name for session-level `system_prompt` (defaults to `"free"`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub workflow: Option<String>,
+    /// Response language directive mirrored into session-level `system_prompt`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub response_language: Option<String>,
+    /// Personal preference prompt mirrored into session-level `system_prompt`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub personal_prompt: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]

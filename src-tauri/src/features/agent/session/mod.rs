@@ -13,7 +13,7 @@ pub use history::{delete_acp_session, fork_acp_session, list_acp_sessions, load_
 pub use pool::AgentWarmPool;
 pub use query::AgentQueryPool;
 pub use run::{new_ids, run_once, RunOnceParams};
-pub use warm::warm_agent;
+pub use warm::{warm_agent, WarmPromptConfig};
 
 /// Paging helpers — used by unit tests (`acp_tests`).
 pub use history::{

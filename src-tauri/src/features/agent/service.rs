@@ -466,13 +466,17 @@ pub async fn load_session(
 /// Service for `agent_fork_session`: fork an ACP session natively when the
 /// agent advertises `session/fork`, or return `{ sessionId: None, native: false }`
 /// so the frontend can smoothly perform a context-seeded fork.
+#[allow(clippy::too_many_arguments)]
 pub async fn fork_session(
+    app: &tauri::AppHandle,
     registry: &AgentRegistry,
     remote_hosts: &dyn RemoteAgentHosts,
     queries: &Arc<AgentQueryPool>,
     agent_id: Option<String>,
     session_id: String,
     vault_path: Option<String>,
+    response_language: Option<String>,
+    personal_prompt: Option<String>,
 ) -> Result<AcpForkSessionResult, AppError> {
     let session_id = session_id.trim().to_string();
     if session_id.is_empty() {
@@ -490,7 +494,33 @@ pub async fn fork_session(
     }
     let remote_target = remote_hosts.resolve_target(vault_path.as_deref()).await?;
     let cwd = agent_spawn_cwd(remote_target.as_deref(), vault_path.as_deref())?;
-    match fork_acp_session(queries, &desc, &session_id, cwd, remote_target.as_ref()).await {
+    let cli = super::session::run::resolve_turn_cli(
+        app,
+        &desc,
+        vault_path.as_deref(),
+        remote_target.as_deref(),
+        false,
+    );
+    let static_system_prompt = super::session::run::resolve_session_static_prompt(
+        &desc,
+        Some("free"),
+        &[],
+        response_language.as_deref(),
+        personal_prompt.as_deref(),
+        vault_path.as_deref(),
+        cli.as_deref(),
+        false,
+    );
+    match fork_acp_session(
+        queries,
+        &desc,
+        &session_id,
+        cwd,
+        remote_target.as_ref(),
+        static_system_prompt.as_deref(),
+    )
+    .await
+    {
         Ok(Some(new_id)) => Ok(AcpForkSessionResult {
             session_id: Some(new_id),
             native: true,

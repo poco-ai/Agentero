@@ -33,7 +33,8 @@ pub(crate) type WarmSnapshot = (
 );
 
 /// Identity of a pooled connection: same agent, working directory, remote
-/// host and startup variant are interchangeable for reuse purposes.
+/// host, startup variant, and session-level static system prompt fingerprint
+/// are interchangeable for reuse purposes.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub(crate) struct PoolKey {
     pub agent_id: String,
@@ -43,6 +44,11 @@ pub(crate) struct PoolKey {
     /// project-trust decision. A connection created under another variant
     /// must never be reused: its process would keep the old startup state.
     pub variant: Option<String>,
+    /// SHA-256 fingerprint of session-level static instructions (`system_prompt`).
+    /// Prevents reusing a warm slot created under another `response_language`,
+    /// `personal_prompt`, `workflow`, or CLI context because adapters like
+    /// `codex-acp` do not allow changing `systemPrompt` on an active session.
+    pub system_prompt_hash: Option<String>,
 }
 
 /// Build the pool key for a run / warm request.
@@ -51,6 +57,7 @@ pub(crate) fn pool_key(
     cwd: PathBuf,
     remote: Option<&Arc<dyn RemoteAgentLaunch>>,
     variant: Option<String>,
+    system_prompt_hash: Option<String>,
 ) -> PoolKey {
     PoolKey {
         agent_id: agent_id.to_string(),
@@ -58,6 +65,7 @@ pub(crate) fn pool_key(
         remote_tag: remote
             .map(|r| format!("{}{}", if r.is_local_sim() { "sim:" } else { "" }, r.host())),
         variant,
+        system_prompt_hash,
     }
 }
 
@@ -88,6 +96,8 @@ pub(crate) struct PooledSlot {
     pub supports_close: bool,
     /// `initialize` advertised `sessionCapabilities.delete`.
     pub supports_delete: bool,
+    /// `initialize` advertised `sessionCapabilities.systemPrompt`.
+    pub supports_system_prompt: bool,
     /// `initialize` advertised `_meta.steering = { supported: true }`.
     pub supports_steering: bool,
     /// Cached setup results for `snapshot_warm_result`.
@@ -533,6 +543,7 @@ mod slot_map_tests {
             cwd: PathBuf::from(cwd),
             remote_tag: None,
             variant: None,
+            system_prompt_hash: None,
         }
     }
 
@@ -589,11 +600,32 @@ mod slot_map_tests {
     }
 
     #[test]
+    fn system_prompt_hash_invalidates_mismatched_warm_slot() {
+        let mut map: SlotMap<u8> = SlotMap::default();
+        let mut free_en = key("codex", "/vault");
+        free_en.system_prompt_hash = Some("hash-free-en".to_string());
+        map.insert(free_en.clone(), 1);
+
+        // Changing response_language, personal_prompt, or workflow produces a
+        // different fingerprint and must never reuse the warm slot.
+        let mut free_zh = key("codex", "/vault");
+        free_zh.system_prompt_hash = Some("hash-free-zh".to_string());
+        assert!(map.remove_matching(&free_zh).is_none());
+
+        // Closed workflows (`translate`) carry `None` and also miss warm chat slots.
+        let translate = key("codex", "/vault");
+        assert!(map.remove_matching(&translate).is_none());
+
+        // Matching fingerprint still hits.
+        assert_eq!(map.remove_matching(&free_en), Some((free_en, 1)));
+    }
+
+    #[test]
     fn remote_tag_distinguishes_keys() {
-        let mut local = pool_key("codex", PathBuf::from("/vault"), None, None);
+        let mut local = pool_key("codex", PathBuf::from("/vault"), None, None, None);
         assert!(local.remote_tag.is_none());
         local.remote_tag = Some("sim:host".to_string());
-        let mut other = pool_key("codex", PathBuf::from("/vault"), None, None);
+        let mut other = pool_key("codex", PathBuf::from("/vault"), None, None, None);
         other.remote_tag = Some("host".to_string());
         assert_ne!(local, other);
     }
@@ -725,6 +757,7 @@ mod slot_map_tests {
                     used: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
                     supports_close: false,
                     supports_delete: false,
+                    supports_system_prompt: false,
                     supports_steering: false,
                     models: Default::default(),
                     collaboration: Default::default(),
@@ -789,6 +822,7 @@ mod slot_map_tests {
                         used: Arc::new(std::sync::atomic::AtomicBool::new(true)),
                         supports_close,
                         supports_delete: false,
+                        supports_system_prompt: false,
                         supports_steering: false,
                         models: Default::default(),
                         collaboration: Default::default(),

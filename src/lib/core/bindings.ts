@@ -688,7 +688,7 @@ export const commands = {
 	/**  Load an ACP session's history via `session/load`. */
 	agentLoadSession: (agentId: string | null, sessionId: string, vaultPath: string | null) => typedError<ApiResult<AcpLoadSessionResult_Serialize>, string>(__TAURI_INVOKE("agent_load_session", { agentId, sessionId, vaultPath })),
 	/**  Fork an ACP session via `session/fork` when supported by the agent. */
-	agentForkSession: (agentId: string | null, sessionId: string, vaultPath: string | null) => typedError<ApiResult<AcpForkSessionResult_Serialize>, string>(__TAURI_INVOKE("agent_fork_session", { agentId, sessionId, vaultPath })),
+	agentForkSession: (agentId: string | null, sessionId: string, vaultPath: string | null, responseLanguage: string | null, personalPrompt: string | null) => typedError<ApiResult<AcpForkSessionResult_Serialize>, string>(__TAURI_INVOKE("agent_fork_session", { agentId, sessionId, vaultPath, responseLanguage, personalPrompt })),
 	/**
 	 *  Remove one session from history.
 	 * 
@@ -8863,6 +8863,12 @@ export type WarmRequest_Deserialize = {
 	forceModel?: boolean,
 	/**  Preferred collaboration mode (`collaboration_mode`: default / plan). */
 	collaborationModeId?: string | null,
+	/**  Workflow name for session-level `system_prompt` (defaults to `"free"`). */
+	workflow?: string | null,
+	/**  Response language directive mirrored into session-level `system_prompt`. */
+	responseLanguage?: string | null,
+	/**  Personal preference prompt mirrored into session-level `system_prompt`. */
+	personalPrompt?: string | null,
 };
 
 /**  Background ACP warm-up (no user prompt) so Chat can show models/context early. */
@@ -8877,6 +8883,12 @@ export type WarmRequest_Serialize = {
 	forceModel: boolean,
 	/**  Preferred collaboration mode (`collaboration_mode`: default / plan). */
 	collaborationModeId?: string | null,
+	/**  Workflow name for session-level `system_prompt` (defaults to `"free"`). */
+	workflow?: string | null,
+	/**  Response language directive mirrored into session-level `system_prompt`. */
+	responseLanguage?: string | null,
+	/**  Personal preference prompt mirrored into session-level `system_prompt`. */
+	personalPrompt?: string | null,
 };
 
 export type WarmResult = WarmResult_Serialize | WarmResult_Deserialize;

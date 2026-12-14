@@ -12,6 +12,7 @@ use crate::features::agent::models::{
     AcpHistoryLine, AcpHistoryPart, AcpHistoryTool, AcpListSessionsResult, AcpLoadSessionResult,
     AcpSessionInfo, AgentDescriptor, AgentPlanEntry,
 };
+use crate::features::agent::prompt::envelope::acp_system_prompt;
 use crate::features::agent::registry::templates::agent_policy;
 use crate::features::agent::remote_host::RemoteAgentLaunch;
 use crate::features::agent::session::query::AgentQueryPool;
@@ -157,6 +158,21 @@ pub async fn list_acp_sessions(
     })
 }
 
+fn build_fork_session_request(
+    session_id: &str,
+    cwd: PathBuf,
+    supports_system_prompt: bool,
+    static_system_prompt: Option<&str>,
+) -> ForkSessionRequest {
+    let mut request = ForkSessionRequest::new(SessionId::new(session_id), cwd);
+    if supports_system_prompt {
+        if let Some(sp) = acp_system_prompt(static_system_prompt) {
+            request = request.system_prompt(sp);
+        }
+    }
+    request
+}
+
 /// Fork an ACP session via `session/fork` when advertised by the agent.
 ///
 /// Returns `Ok(Some(new_session_id))` when the agent supports and completes
@@ -168,6 +184,7 @@ pub async fn fork_acp_session(
     session_id: &str,
     cwd: PathBuf,
     remote: Option<&Arc<dyn RemoteAgentLaunch>>,
+    static_system_prompt: Option<&str>,
 ) -> Result<Option<String>, AppError> {
     if session_id.trim().is_empty() {
         return Ok(None);
@@ -177,11 +194,15 @@ pub async fn fork_acp_session(
         return Ok(None);
     }
     conn.touch();
+    let request = build_fork_session_request(
+        session_id,
+        cwd,
+        conn.caps.system_prompt,
+        static_system_prompt,
+    );
     let resp = timed_acp_request(
         "session/fork",
-        conn.connection
-            .send_request(ForkSessionRequest::new(SessionId::new(session_id), cwd))
-            .block_task(),
+        conn.connection.send_request(request).block_task(),
     )
     .await
     .map_err(|e| AppError::domain("acp", format!("acp: fork session: {e}")))?;
@@ -942,5 +963,35 @@ mod replay_builder_tests {
         ));
         assert!(matches!(lines[0].parts[1], AcpHistoryPart::Tool { .. }));
         assert!(lines[0].text.is_empty());
+    }
+
+    #[test]
+    fn fork_session_request_attaches_append_system_prompt_only_when_supported() {
+        use agent_client_protocol::v1::schema::{ContentBlock, SystemPromptMode};
+        use std::path::PathBuf;
+
+        let supported = super::build_fork_session_request(
+            "sess-1",
+            PathBuf::from("/vault"),
+            true,
+            Some("Static vault instructions"),
+        );
+        let sp = supported
+            .system_prompt
+            .expect("system_prompt should be set when advertised");
+        assert_eq!(sp.mode, SystemPromptMode::Append);
+        assert_eq!(
+            sp.content,
+            vec![ContentBlock::from("Static vault instructions")]
+        );
+        assert!(sp.meta.is_none());
+
+        let unsupported = super::build_fork_session_request(
+            "sess-1",
+            PathBuf::from("/vault"),
+            false,
+            Some("Static vault instructions"),
+        );
+        assert!(unsupported.system_prompt.is_none());
     }
 }
