@@ -3243,6 +3243,7 @@ function PdfViewerInner({
 						itemsByPage: layoutTranslateItemsByPage,
 						setSelectionMenu,
 						closeSelectionMenu,
+						sentenceHover: pdfSentenceHover,
 					}}
 					actions={{
 						marks: highlights,

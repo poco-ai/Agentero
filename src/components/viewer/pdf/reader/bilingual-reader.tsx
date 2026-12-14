@@ -14,7 +14,10 @@ import {
 } from "react";
 import { useTranslation } from "react-i18next";
 import { useSettings } from "@/hooks/use-app-stores";
-import { readerPaints } from "@/lib/pdf/highlight/reader-anchors";
+import {
+	readerBlockSentences,
+	readerPaints,
+} from "@/lib/pdf/highlight/reader-anchors";
 import type { PdfHighlight } from "@/lib/pdf/highlight/types";
 import { readerPageBlocks } from "@/lib/pdf/layout/bilingual-reader";
 import { rawLayoutRegionsByPage } from "@/lib/pdf/layout/hit-test";
@@ -106,6 +109,10 @@ const ReaderPage = memo(function ReaderPage({
 			readerPageBlocks(raw ?? [], merged ?? [], items ?? [], runs ?? [], size),
 		[raw, merged, items, runs, size],
 	);
+	const itemById = useMemo(
+		() => new Map((items ?? []).map((item) => [item.id, item])),
+		[items],
+	);
 	const page = pageIndex + 1;
 	const fallback = failed || !blocks || (checked && !runs);
 	const label = t("pdf.reader.page", { page });
@@ -147,8 +154,9 @@ const ReaderPage = memo(function ReaderPage({
 					const Tag = title ? "h1" : block.kind === "header" ? "h2" : "p";
 					const { text, paragraph, translation, bbox } = block;
 					const shared = { source, paragraph, query, onError: failCrop };
-					const item = marks?.length
-						? items?.find((i) => i.id === block.id)
+					const item = itemById.get(block.id);
+					const sentences = text
+						? readerBlockSentences(block, item)
 						: undefined;
 					return (
 						<div
@@ -182,6 +190,7 @@ const ReaderPage = memo(function ReaderPage({
 										<ReaderText
 											{...shared}
 											text={text}
+											sentences={sentences?.source}
 											paints={readerPaints(block, item, marks ?? [], "source")}
 										/>
 									</Tag>
@@ -194,6 +203,7 @@ const ReaderPage = memo(function ReaderPage({
 											<ReaderText
 												{...shared}
 												text={translation}
+												sentences={sentences?.translation}
 												paints={readerPaints(
 													block,
 													item,

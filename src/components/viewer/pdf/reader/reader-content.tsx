@@ -7,7 +7,10 @@ import {
 	highlightFill,
 	normalizeHighlightColor,
 } from "@/lib/pdf/highlight/palette";
-import type { ReaderPaint } from "@/lib/pdf/highlight/reader-anchors";
+import type {
+	ReaderPaint,
+	ReaderSentenceSpan,
+} from "@/lib/pdf/highlight/reader-anchors";
 import type { Paragraph } from "@/lib/pdf/reflow/types";
 
 export type ReaderSource = {
@@ -156,6 +159,7 @@ export function ReaderText({
 	text,
 	onError,
 	query,
+	sentences = [],
 }: {
 	source: ReaderSource;
 	paragraph?: Paragraph;
@@ -163,59 +167,93 @@ export function ReaderText({
 	onError: () => void;
 	query: string;
 	paints: ReaderPaint[];
+	sentences?: readonly ReaderSentenceSpan[];
 }) {
-	const parts: ReactNode[] = [];
-	let start = 0;
 	let offset = 0;
 	let style: CSSProperties | undefined;
-	const append = (end: number) => {
-		if (end > start)
-			parts.push(
-				<span key={start} style={style}>
-					{marked(text.slice(start, end), query, offset, paints)}
+	const tokenPattern = /⟪(F|S|\/S)(\d+)⟫/gu;
+	const renderSlice = (segStart: number, segEnd: number): ReactNode[] => {
+		const nodes: ReactNode[] = [];
+		let pos = segStart;
+		const pushText = (end: number) => {
+			if (end <= pos) return;
+			nodes.push(
+				<span key={pos} style={style}>
+					{marked(text.slice(pos, end), query, offset, paints)}
 				</span>,
 			);
-	};
-	for (const token of text.matchAll(/⟪(F|S|\/S)(\d+)⟫/gu)) {
-		append(token.index);
-		offset += token.index - start;
-		const [, kind, id] = token;
-		start = token.index + token[0].length;
-		if (kind !== "F") {
-			const s = kind === "S" ? paragraph?.styles[id] : undefined;
-			style = s
-				? {
-						fontWeight: s.bold ? 650 : undefined,
-						fontStyle: s.italic ? "italic" : undefined,
-					}
-				: undefined;
-			continue;
+			offset += end - pos;
+			pos = end;
+		};
+		tokenPattern.lastIndex = segStart;
+		for (
+			let token = tokenPattern.exec(text);
+			token && token.index < segEnd;
+			token = tokenPattern.exec(text)
+		) {
+			const tokenEnd = token.index + token[0].length;
+			if (tokenEnd > segEnd) break;
+			pushText(token.index);
+			pos = tokenEnd;
+			const [, kind, id] = token;
+			if (kind !== "F") {
+				const s = kind === "S" ? paragraph?.styles[id] : undefined;
+				style = s
+					? {
+							fontWeight: s.bold ? 650 : undefined,
+							fontStyle: s.italic ? "italic" : undefined,
+						}
+					: undefined;
+				continue;
+			}
+			const formula = paragraph?.formulas.find((f) => f.id === id);
+			if (!formula || !paragraph) continue;
+			const { box, baselineOffset } = formula;
+			const { width, height } = source.document.pages[source.pageIndex].size;
+			const em = Math.max(1, paragraph.style.size);
+			nodes.push(
+				<ReaderCrop
+					key={token.index}
+					source={source}
+					inline
+					alt={formula.text}
+					box={{
+						x: box.x / width,
+						y: box.y / height,
+						w: box.w / width,
+						h: box.h / height,
+					}}
+					style={{
+						width: `${box.w / em}em`,
+						verticalAlign: `${-baselineOffset / em}em`,
+					}}
+					onError={onError}
+				/>,
+			);
 		}
-		const formula = paragraph?.formulas.find((f) => f.id === id);
-		if (!formula || !paragraph) continue;
-		const { box, baselineOffset } = formula;
-		const { width, height } = source.document.pages[source.pageIndex].size;
-		const em = Math.max(1, paragraph.style.size);
+		pushText(segEnd);
+		return nodes;
+	};
+	const parts: ReactNode[] = [];
+	let cursor = 0;
+	for (const sentence of sentences) {
+		if (sentence.start < cursor || sentence.end <= sentence.start) continue;
+		if (sentence.start > cursor) {
+			parts.push(...renderSlice(cursor, sentence.start));
+		}
 		parts.push(
-			<ReaderCrop
-				key={token.index}
-				source={source}
-				inline
-				alt={formula.text}
-				box={{
-					x: box.x / width,
-					y: box.y / height,
-					w: box.w / width,
-					h: box.h / height,
-				}}
-				style={{
-					width: `${box.w / em}em`,
-					verticalAlign: `${-baselineOffset / em}em`,
-				}}
-				onError={onError}
-			/>,
+			<span
+				key={`s-${sentence.index}-${sentence.start}`}
+				data-reader-sentence={sentence.index}
+				data-reader-pair={sentence.paired ? sentence.index : undefined}
+			>
+				{renderSlice(sentence.start, sentence.end)}
+			</span>,
 		);
+		cursor = sentence.end;
 	}
-	append(text.length);
+	if (cursor < text.length) {
+		parts.push(...renderSlice(cursor, text.length));
+	}
 	return parts;
 }

@@ -24,7 +24,9 @@ export type ReaderSelectionOptions = Pick<
 	| "setSelectionMenu"
 	| "closeSelectionMenu"
 	| "itemsByPage"
->;
+> & {
+	sentenceHover?: boolean;
+};
 
 export function readerSelection(
 	root: HTMLElement,
@@ -145,6 +147,7 @@ export function useReaderSelection(
 		itemsByPage,
 		setSelectionMenu,
 		closeSelectionMenu,
+		sentenceHover = true,
 	} = options;
 	useEffect(() => {
 		const host = root.current;
@@ -152,6 +155,30 @@ export function useReaderSelection(
 		let generation = 0;
 		let timer: ReturnType<typeof setTimeout> | undefined;
 		let dragging = false;
+		let hoverNodes: HTMLElement[] = [];
+		let hoverRaf = 0;
+		let pendingMove: PointerEvent | null = null;
+		const setHover = (next: HTMLElement[]) => {
+			if (
+				next.length === hoverNodes.length &&
+				next.every((node, i) => node === hoverNodes[i])
+			) {
+				return;
+			}
+			for (const node of hoverNodes) node.removeAttribute("data-reader-hover");
+			for (const node of next) node.setAttribute("data-reader-hover", "");
+			hoverNodes = next;
+		};
+		const hasActiveSelection = () => {
+			const sel = window.getSelection();
+			return Boolean(
+				sel &&
+					!sel.isCollapsed &&
+					sel.toString().trim() &&
+					sel.anchorNode &&
+					host.contains(sel.anchorNode),
+			);
+		};
 		function changed() {
 			const ticket = ++generation;
 			clearTimeout(timer);
@@ -207,10 +234,93 @@ export function useReaderSelection(
 				});
 			}, 75);
 		}
-		const begin = () => {
+		const applyHover = () => {
+			hoverRaf = 0;
+			const event = pendingMove;
+			pendingMove = null;
+			if (
+				!event ||
+				!sentenceHover ||
+				dragging ||
+				event.buttons === 1 ||
+				hasActiveSelection()
+			) {
+				setHover([]);
+				return;
+			}
+			const target = event.target;
+			if (
+				!(target instanceof Element) ||
+				target.closest("button, a, [data-selection-ui], [data-selection-menu]")
+			) {
+				setHover([]);
+				return;
+			}
+			const sentence = target.closest<HTMLElement>("[data-reader-sentence]");
+			if (!sentence || !host.contains(sentence)) {
+				setHover([]);
+				return;
+			}
+			const pair = sentence.dataset.readerPair;
+			const block =
+				pair != null ? sentence.closest<HTMLElement>("[data-block]") : null;
+			const next =
+				block && pair != null
+					? Array.from(
+							block.querySelectorAll<HTMLElement>(
+								`[data-reader-pair="${CSS.escape(pair)}"]`,
+							),
+						)
+					: [sentence];
+			setHover(next);
+		};
+		const onMove = (event: PointerEvent) => {
+			if (!sentenceHover) return;
+			pendingMove = event;
+			if (hoverRaf) return;
+			hoverRaf = requestAnimationFrame(applyHover);
+		};
+		const onLeave = () => {
+			if (hoverRaf) cancelAnimationFrame(hoverRaf);
+			hoverRaf = 0;
+			pendingMove = null;
+			setHover([]);
+		};
+		const onDoubleClick = (event: MouseEvent) => {
+			if (!sentenceHover) return;
+			const target = event.target;
+			if (
+				!(target instanceof Element) ||
+				target.closest("button, a, [data-selection-ui], [data-selection-menu]")
+			) {
+				return;
+			}
+			const sentence = target.closest<HTMLElement>("[data-reader-sentence]");
+			if (
+				!sentence ||
+				!host.contains(sentence) ||
+				!sentence.textContent?.trim()
+			) {
+				return;
+			}
+			const selection = window.getSelection();
+			if (!selection) return;
+			event.preventDefault();
+			event.stopPropagation();
+			const range = document.createRange();
+			range.selectNodeContents(sentence);
+			selection.removeAllRanges();
+			selection.addRange(range);
+			setHover([]);
+			dragging = false;
+			changed();
+		};
+		const begin = (event: PointerEvent) => {
+			if (event.button !== 0) return;
 			dragging = true;
 			generation++;
 			clearTimeout(timer);
+			setHover([]);
 		};
 		const end = () => {
 			if (dragging) {
@@ -221,21 +331,34 @@ export function useReaderSelection(
 		const dismiss = () => {
 			generation++;
 			clearTimeout(timer);
+			setHover([]);
 			setSelectionMenu(null);
 		};
+		const onSelectionChange = () => {
+			if (hasActiveSelection()) setHover([]);
+			changed();
+		};
 		host.addEventListener("pointerdown", begin);
+		host.addEventListener("pointermove", onMove, true);
+		host.addEventListener("pointerleave", onLeave);
+		host.addEventListener("dblclick", onDoubleClick, true);
 		window.addEventListener("pointerup", end);
 		window.addEventListener("pointercancel", end);
 		host.addEventListener("scroll", dismiss);
-		document.addEventListener("selectionchange", changed);
+		document.addEventListener("selectionchange", onSelectionChange);
 		return () => {
 			generation++;
 			clearTimeout(timer);
+			if (hoverRaf) cancelAnimationFrame(hoverRaf);
+			setHover([]);
 			host.removeEventListener("pointerdown", begin);
+			host.removeEventListener("pointermove", onMove, true);
+			host.removeEventListener("pointerleave", onLeave);
+			host.removeEventListener("dblclick", onDoubleClick, true);
 			window.removeEventListener("pointerup", end);
 			window.removeEventListener("pointercancel", end);
 			host.removeEventListener("scroll", dismiss);
-			document.removeEventListener("selectionchange", changed);
+			document.removeEventListener("selectionchange", onSelectionChange);
 		};
 	}, [
 		enabled,
@@ -245,6 +368,7 @@ export function useReaderSelection(
 		engineRef,
 		itemsByPage,
 		setSelectionMenu,
+		sentenceHover,
 	]);
 	useEffect(() => {
 		if (enabled) return () => closeSelectionMenu();
