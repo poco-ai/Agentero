@@ -83,6 +83,23 @@ const SKILL_TAIL_MARKERS = [
 const AGENTERO_TURN_OPEN = "<agentero_turn>";
 const AGENTERO_TURN_CLOSE = "</agentero_turn>";
 
+function stripTaggedBlocks(
+	text: string,
+	openTag: string,
+	closeTag: string,
+): string {
+	let out = text;
+	while (true) {
+		const lower = out.toLowerCase();
+		const start = lower.indexOf(openTag);
+		if (start < 0) break;
+		const closeRel = lower.indexOf(closeTag, start);
+		const end = closeRel >= 0 ? closeRel + closeTag.length : out.length;
+		out = out.slice(0, start) + out.slice(end);
+	}
+	return out;
+}
+
 /** True when `text` carries the compact per-turn Agentero lease/receipt footer tag. */
 export function hasAgenteroTurnTag(text: string): boolean {
 	return text.toLowerCase().includes(AGENTERO_TURN_OPEN);
@@ -90,31 +107,15 @@ export function hasAgenteroTurnTag(text: string): boolean {
 
 /** Strip `<agentero_turn>...</agentero_turn>` footer blocks injected on the ACP systemPrompt path. */
 export function stripAgenteroTurnBlocks(text: string): string {
-	let out = text;
-	while (true) {
-		const lower = out.toLowerCase();
-		const start = lower.indexOf(AGENTERO_TURN_OPEN);
-		if (start < 0) break;
-		const closeRel = lower.indexOf(AGENTERO_TURN_CLOSE, start);
-		const end =
-			closeRel >= 0 ? closeRel + AGENTERO_TURN_CLOSE.length : out.length;
-		out = out.slice(0, start) + out.slice(end);
-	}
-	return out;
+	return stripTaggedBlocks(text, AGENTERO_TURN_OPEN, AGENTERO_TURN_CLOSE);
 }
 
 function stripEnvironmentContextBlocks(text: string): string {
-	let out = text;
-	while (true) {
-		const lower = out.toLowerCase();
-		const start = lower.indexOf("<environment_context");
-		if (start < 0) break;
-		const closeRel = lower.indexOf("</environment_context>", start);
-		const end =
-			closeRel >= 0 ? closeRel + "</environment_context>".length : out.length;
-		out = out.slice(0, start) + out.slice(end);
-	}
-	return out;
+	return stripTaggedBlocks(
+		text,
+		"<environment_context",
+		"</environment_context>",
+	);
 }
 
 function looksLikeMachineOnlyUserTurn(text: string): boolean {

@@ -161,10 +161,8 @@ pub fn build_slim_user_prompt(
         None => user_body,
     };
 
-    let mut out = if !context_block.is_empty() && !target_line.is_empty() {
+    let mut out = if !context_block.is_empty() {
         format!("{context_block}\n\n{target_line}{USER_REQUEST_MARKER}{body_with_resume}")
-    } else if !context_block.is_empty() {
-        format!("{context_block}\n\n{USER_REQUEST_MARKER}{body_with_resume}")
     } else if !target_line.is_empty() {
         format!("{target_line}{USER_REQUEST_MARKER}{body_with_resume}")
     } else {
@@ -249,24 +247,34 @@ pub const VAULT_BOUNDARY: &str = "Stay inside the Vault: use Vault-relative path
                                    attributes those reads to Agentero and prompts the user for \
                                    unrelated permissions.";
 
-/// Codex injects a separate user turn with only this block; never show it in Chat.
-fn strip_environment_context_blocks(text: &str) -> String {
+/// Repeatedly remove `<open>…</close>` blocks (case-insensitive tag match).
+fn strip_tagged_blocks(text: &str, open: &str, close: &str) -> String {
     let mut out = text.to_string();
-    // Repeatedly remove <environment_context>…</environment_context> (and self-closing variants).
     loop {
         let lower = out.to_ascii_lowercase();
-        let Some(start) = lower.find("<environment_context") else {
+        let Some(start) = lower.find(open) else {
             break;
         };
         let after_open = &out[start..];
-        let close = after_open
+        let close_end = after_open
             .to_ascii_lowercase()
-            .find("</environment_context>")
-            .map(|i| start + i + "</environment_context>".len());
-        let end = close.unwrap_or(out.len());
+            .find(close)
+            .map(|i| start + i + close.len());
+        let end = close_end.unwrap_or(out.len());
         out = format!("{}{}", &out[..start], &out[end..]);
     }
     out
+}
+
+/// Codex injects a separate user turn with only this block; never show it in Chat.
+fn strip_environment_context_blocks(text: &str) -> String {
+    strip_tagged_blocks(text, "<environment_context", "</environment_context>")
+}
+
+/// Strip `<agentero_turn>...</agentero_turn>` footer tags injected on the ACP
+/// `systemPrompt` path so chat UI never displays host turn leases or receipt IDs.
+fn strip_agentero_turn_blocks(text: &str) -> String {
+    strip_tagged_blocks(text, TURN_TAG_OPEN, TURN_TAG_CLOSE)
 }
 
 fn looks_like_machine_only_user_turn(text: &str) -> bool {
@@ -285,26 +293,6 @@ fn looks_like_machine_only_user_turn(text: &str) -> bool {
     lower.starts_with("<permissions instructions>")
         || lower.starts_with("<skills_instructions>")
         || lower.starts_with("<multi_agent_mode>")
-}
-
-/// Strip `<agentero_turn>...</agentero_turn>` footer tags injected on the ACP
-/// `systemPrompt` path so chat UI never displays host turn leases or receipt IDs.
-pub fn strip_agentero_turn_blocks(text: &str) -> String {
-    let mut out = text.to_string();
-    loop {
-        let lower = out.to_ascii_lowercase();
-        let Some(start) = lower.find(TURN_TAG_OPEN) else {
-            break;
-        };
-        let after_open = &out[start..];
-        let close = after_open
-            .to_ascii_lowercase()
-            .find(TURN_TAG_CLOSE)
-            .map(|i| start + i + TURN_TAG_CLOSE.len());
-        let end = close.unwrap_or(out.len());
-        out = format!("{}{}", &out[..start], &out[end..]);
-    }
-    out
 }
 
 /// Extract the receipt UUID from the trailing `<agentero_turn>...</agentero_turn>`
