@@ -90,24 +90,21 @@ export function GraphFilterPopover({
 				<Button
 					type="button"
 					variant="ghost"
-					size="icon-sm"
+					size="icon-xs"
 					aria-label={t("sidebarGraph.filters")}
 					title={t("sidebarGraph.filters")}
 					className={cn(
-						"apple-glass-dock apple-press relative h-[30px] w-auto cursor-pointer gap-1 rounded-lg px-2 font-medium text-foreground/85 text-xs hover:bg-popover/90 hover:text-foreground",
+						"relative text-muted-foreground",
 						open && "text-foreground",
 					)}
 				>
-					<SlidersHorizontal className="size-3.5" aria-hidden />
-					<span
-						aria-hidden
-						className={cn(
-							"rounded-full bg-brand transition-[opacity,transform,width,margin] duration-(--motion-duration-fast) ease-(--motion-ease-out)",
-							hasActiveFilters
-								? "size-1.5 scale-100 opacity-100"
-								: "-ml-1 size-0 scale-0 opacity-0",
-						)}
-					/>
+					<SlidersHorizontal aria-hidden />
+					{hasActiveFilters ? (
+						<span
+							aria-hidden
+							className="absolute top-0.5 right-0.5 size-1.5 rounded-full bg-brand"
+						/>
+					) : null}
 				</Button>
 			</PopoverTrigger>
 			<PopoverContent

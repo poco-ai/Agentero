@@ -130,7 +130,6 @@ export function GraphView({
 	);
 	useEffect(() => onSelection?.(selectedNodeId), [selectedNodeId, onSelection]);
 	const [hoverState, setHoverState] = useState<GraphHoverState>(null);
-	const [inspectorHeight, setInspectorHeight] = useState(0);
 	const [viewportWidth, setViewportWidth] = useState(440);
 	const [viewportHeight, setViewportHeight] = useState(520);
 	const [fitTrigger, setFitTrigger] = useState(0);
@@ -415,22 +414,17 @@ export function GraphView({
 	const isSnapshotEmpty = !snapshot || snapshot.nodes.length === 0;
 	const isFilteredEmpty = !isSnapshotEmpty && activeGraph.nodes.length === 0;
 	const hasVisibleNodes = !isSnapshotEmpty && !isFilteredEmpty;
-	const rawBottomLift =
-		selectedNode && inspectorHeight > 0 ? inspectorHeight + 8 : 0;
 	// Top floating control bar occupies y=10..40; reserve 48px at top so bottom-right controls never overlap it
 	const zoomClusterHeight = 28;
 	const minimapStackGap = 6;
-	const maxSafeLift = Math.max(0, viewportHeight - 48 - 10 - zoomClusterHeight);
-	const bottomRightLift = Math.min(rawBottomLift, maxSafeLift);
-	const availableRightHeight = viewportHeight - (10 + bottomRightLift) - 48;
+	const availableRightHeight = viewportHeight - 10 - 48;
 	const showMinimap =
 		hasVisibleNodes &&
 		viewportWidth >= 220 &&
 		availableRightHeight >=
 			zoomClusterHeight + minimapStackGap + MINIMAP_HEIGHT + 4;
-	const hideLegendForNarrowBottom =
+	const hideLegend =
 		hasVisibleNodes && viewportWidth < (filters.showGhosts ? 276 : 224);
-	const hideLegend = selectedNode !== null || hideLegendForNarrowBottom;
 
 	return (
 		<div
@@ -452,7 +446,7 @@ export function GraphView({
 					expandPaperNotes={filters.expandPaperNotes}
 					focusNodeId={activeGraph.resolvedFocusId}
 					selectedNodeId={selectedNodeId}
-					inspectorHeight={selectedNode ? inspectorHeight : 0}
+					inspectorHeight={0}
 					visible={visible}
 					lineageDirectionLabel={t("sidebarGraph.lineageDirection")}
 					lineageNoteTrackLabel={t("sidebarGraph.lineageNoteTrack")}
@@ -538,11 +532,11 @@ export function GraphView({
 				</div>
 
 				{/* Right: Follow Active Pin + Filter Popover Trigger */}
-				<div className="pointer-events-auto flex shrink-0 items-center gap-1.5">
+				<div className="pointer-events-auto flex shrink-0 items-center gap-1">
 					<Button
 						type="button"
 						variant="ghost"
-						size="icon-sm"
+						size="icon-xs"
 						aria-pressed={followActive}
 						aria-label={
 							followActive
@@ -556,17 +550,12 @@ export function GraphView({
 						}
 						onClick={handleToggleFollow}
 						className={cn(
-							"apple-glass-dock apple-press size-[30px] cursor-pointer rounded-lg hover:bg-popover/90",
 							followActive
 								? "text-brand hover:text-brand"
 								: "text-muted-foreground hover:text-foreground",
 						)}
 					>
-						{followActive ? (
-							<Crosshair className="size-3.5" aria-hidden />
-						) : (
-							<Pin className="size-3.5" aria-hidden />
-						)}
+						{followActive ? <Crosshair aria-hidden /> : <Pin aria-hidden />}
 					</Button>
 
 					<GraphFilterPopover
@@ -657,14 +646,9 @@ export function GraphView({
 				</div>
 			) : null}
 
-			{/* Bottom-Right Minimap & Zoom Stack (glides smoothly above Inspector Card) */}
+			{/* Bottom-Right Minimap & Zoom Stack */}
 			{hasVisibleNodes ? (
-				<div
-					style={{
-						transform: `translateY(${-bottomRightLift}px)`,
-					}}
-					className="pointer-events-none absolute right-2.5 bottom-2.5 z-10 flex flex-col items-end gap-1.5 transition-[transform,opacity] duration-(--motion-duration-normal) ease-(--motion-ease-out) will-change-transform motion-reduce:transition-none"
-				>
+				<div className="pointer-events-none absolute right-2.5 bottom-2.5 z-10 flex flex-col items-end gap-1.5">
 					{showMinimap ? (
 						<GraphMinimap
 							ref={minimapRef}
@@ -679,7 +663,7 @@ export function GraphView({
 				</div>
 			) : null}
 
-			{/* Bottom Slide-Up Inspector Glass Card (smooth enter & exit) */}
+			{/* Top-Right Floating Inspector Modal */}
 			<AnimatePresence>
 				{selectedNode ? (
 					<GraphInspectorCard
@@ -695,7 +679,6 @@ export function GraphView({
 						onOpenPaperNote={onOpenPaperNote}
 						onOpenNote={onOpenNote}
 						onImportGhostPaper={onImportGhostPaper}
-						onHeightChange={setInspectorHeight}
 					/>
 				) : null}
 			</AnimatePresence>

@@ -1,14 +1,18 @@
-import { Crosshair, Download, FileText, NotebookPen, X } from "lucide-react";
-import { motion, useReducedMotion } from "motion/react";
-import { useEffect, useRef } from "react";
+import {
+	BookOpen,
+	Download,
+	FileText,
+	Loader2,
+	LocateFixed,
+	X,
+} from "lucide-react";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { QuietIconButton } from "@/components/ui/quiet-icon-button";
-import { Spinner } from "@/components/ui/spinner";
 import { MOTION_MS } from "@/lib/core/motion";
 import {
 	formatAuthors,
-	formatCompactCount,
 	type GraphGhostNode,
 	type GraphNode,
 	type GraphNoteNode,
@@ -33,7 +37,6 @@ export interface GraphInspectorCardProps {
 	onOpenPaperNote?: (node: GraphPaperNode | GraphPaperNoteNode) => void;
 	onOpenNote?: (node: GraphNoteNode) => void;
 	onImportGhostPaper?: (node: GraphGhostNode) => void;
-	onHeightChange?: (height: number) => void;
 }
 
 export function GraphInspectorCard({
@@ -48,34 +51,22 @@ export function GraphInspectorCard({
 	onOpenPaperNote,
 	onOpenNote,
 	onImportGhostPaper,
-	onHeightChange,
 }: GraphInspectorCardProps) {
 	const { t } = useTranslation("app");
-	const cardRef = useRef<HTMLDivElement>(null);
+	const { t: tMap } = useTranslation("sidebar", {
+		keyPrefix: "papersLibrary.map",
+	});
 	const reduceMotion = useReducedMotion();
-
-	useEffect(() => {
-		const el = cardRef.current;
-		if (!el || !onHeightChange) return;
-		const report = () =>
-			onHeightChange(Math.round(el.getBoundingClientRect().height));
-		report();
-		const observer = new ResizeObserver(report);
-		observer.observe(el);
-		return () => {
-			observer.disconnect();
-			onHeightChange(0);
-		};
-	}, [onHeightChange]);
 
 	return (
 		<motion.div
-			ref={cardRef}
+			role="dialog"
+			aria-label={node.title}
 			initial={
-				reduceMotion ? { opacity: 0 } : { opacity: 0, y: 12, scale: 0.985 }
+				reduceMotion ? { opacity: 0 } : { opacity: 0, y: -6, scale: 0.985 }
 			}
 			animate={reduceMotion ? { opacity: 1 } : { opacity: 1, y: 0, scale: 1 }}
-			exit={reduceMotion ? { opacity: 0 } : { opacity: 0, y: 10, scale: 0.985 }}
+			exit={reduceMotion ? { opacity: 0 } : { opacity: 0, y: -6, scale: 0.985 }}
 			transition={
 				reduceMotion
 					? { duration: 0 }
@@ -84,56 +75,61 @@ export function GraphInspectorCard({
 							ease: MOTION_EASE_OUT,
 						}
 			}
-			className="apple-glass-popover absolute inset-x-2.5 bottom-2.5 z-20 rounded-xl p-3 text-xs will-change-[transform,opacity]"
+			className="apple-glass-popover agentero-scroll absolute top-11 right-2.5 z-30 max-h-[min(78vh,calc(100%-3.5rem),540px)] w-[min(320px,calc(100%-1.25rem))] overflow-y-auto rounded-xl p-3.5 text-xs will-change-[transform,opacity]"
 		>
-			<motion.div
-				key={node.id}
-				initial={reduceMotion ? false : { opacity: 0, y: 3 }}
-				animate={{ opacity: 1, y: 0 }}
-				transition={
-					reduceMotion
-						? { duration: 0 }
-						: {
-								duration: MOTION_MS.fast / 1000,
-								ease: MOTION_EASE_OUT,
-							}
-				}
-			>
-				{node.kind === "paper" ? (
-					<PaperInspectorContent
-						node={node}
-						relationships={relationships}
-						isFocused={isFocused}
-						onClose={onClose}
-						onRecenter={onRecenter}
-						onOpenPaperPdf={onOpenPaperPdf}
-						onOpenPaperNote={onOpenPaperNote}
-						t={t}
-					/>
-				) : node.kind === "ghost" ? (
-					<GhostInspectorContent
-						node={node}
-						allNodeMap={allNodeMap}
-						isFocused={isFocused}
-						isImporting={isImportingGhost}
-						onClose={onClose}
-						onRecenter={onRecenter}
-						onImportGhostPaper={onImportGhostPaper}
-						t={t}
-					/>
-				) : (
-					<NoteInspectorContent
-						node={node}
-						relationships={relationships}
-						isFocused={isFocused}
-						onClose={onClose}
-						onRecenter={onRecenter}
-						onOpenNote={onOpenNote}
-						onOpenPaperNote={onOpenPaperNote}
-						t={t}
-					/>
-				)}
-			</motion.div>
+			<AnimatePresence mode="wait" initial={false}>
+				<motion.div
+					key={node.id}
+					aria-live="polite"
+					initial={reduceMotion ? false : { opacity: 0, y: 3 }}
+					animate={{ opacity: 1, y: 0 }}
+					exit={reduceMotion ? { opacity: 0 } : { opacity: 0, y: -3 }}
+					transition={
+						reduceMotion
+							? { duration: 0 }
+							: {
+									duration: 0.13,
+									ease: MOTION_EASE_OUT,
+								}
+					}
+				>
+					{node.kind === "paper" ? (
+						<PaperInspectorContent
+							node={node}
+							relationships={relationships}
+							isFocused={isFocused}
+							onClose={onClose}
+							onRecenter={onRecenter}
+							onOpenPaperPdf={onOpenPaperPdf}
+							onOpenPaperNote={onOpenPaperNote}
+							citedLabel={tMap("cited")}
+							t={t}
+						/>
+					) : node.kind === "ghost" ? (
+						<GhostInspectorContent
+							node={node}
+							allNodeMap={allNodeMap}
+							isFocused={isFocused}
+							isImporting={isImportingGhost}
+							onClose={onClose}
+							onRecenter={onRecenter}
+							onImportGhostPaper={onImportGhostPaper}
+							t={t}
+						/>
+					) : (
+						<NoteInspectorContent
+							node={node}
+							relationships={relationships}
+							isFocused={isFocused}
+							onClose={onClose}
+							onRecenter={onRecenter}
+							onOpenNote={onOpenNote}
+							onOpenPaperNote={onOpenPaperNote}
+							t={t}
+						/>
+					)}
+				</motion.div>
+			</AnimatePresence>
 		</motion.div>
 	);
 }
@@ -167,6 +163,7 @@ function PaperInspectorContent({
 	onRecenter,
 	onOpenPaperPdf,
 	onOpenPaperNote,
+	citedLabel,
 	t,
 }: {
 	node: GraphPaperNode;
@@ -176,36 +173,26 @@ function PaperInspectorContent({
 	onRecenter: (nodeId: string) => void;
 	onOpenPaperPdf?: (node: GraphPaperNode) => void;
 	onOpenPaperNote?: (node: GraphPaperNode | GraphPaperNoteNode) => void;
+	citedLabel: string;
 	t: AppT;
 }) {
 	const authorsText = formatAuthors(node.authors);
-	const metaParts = [
-		node.venue,
-		node.year !== null ? String(node.year) : null,
-	].filter(Boolean);
+	const metaText = [authorsText, node.year, node.venue]
+		.filter(Boolean)
+		.join(" · ");
 
 	return (
 		<>
-			<div className="flex items-start justify-between gap-2">
-				<div className="flex min-w-0 flex-wrap items-center gap-1.5">
-					<span className="rounded bg-[#2563eb]/12 px-1.5 py-0.5 font-semibold text-[10px] text-[#2563eb] dark:bg-[#60a5fa]/18 dark:text-[#60a5fa]">
-						{t("sidebarGraph.kindPaper")}
-					</span>
-					{metaParts.length > 0 ? (
-						<span className="truncate font-medium text-[11px] text-muted-foreground">
-							{metaParts.join(" · ")}
-						</span>
-					) : null}
-					{node.citationCount !== null ? (
-						<span className="font-mono text-[11px] text-muted-foreground tabular-nums">
-							·{" "}
-							{t("sidebarGraph.citationsCount", {
-								count: formatCompactCount(
-									node.citationCount,
-								) as unknown as number,
-							})}
-						</span>
-					) : null}
+			<div className="flex items-center justify-between gap-2 text-muted-foreground">
+				<div className="flex min-w-0 items-center gap-2">
+					<span
+						aria-hidden
+						className="ml-0.5 size-2.5 shrink-0 rounded-full bg-[#2563eb] outline-1 outline-offset-2 dark:bg-[#60a5fa]"
+						style={{
+							outlineColor: isFocused ? "var(--map-origin)" : "var(--map-path)",
+						}}
+					/>
+					<span className="truncate">{t("sidebarGraph.kindPaper")}</span>
 				</div>
 				<CloseButton
 					onClose={onClose}
@@ -213,63 +200,77 @@ function PaperInspectorContent({
 				/>
 			</div>
 
-			<div className="mt-1.5 line-clamp-2 font-semibold text-[13px] text-foreground leading-snug">
+			<h3 className="mt-3 font-semibold text-base text-foreground leading-snug tracking-tight [overflow-wrap:anywhere]">
 				{node.title}
-			</div>
-			{authorsText ? (
-				<div className="mt-0.5 truncate text-[11px] text-muted-foreground">
-					{authorsText}
-				</div>
+			</h3>
+			{metaText ? (
+				<p
+					className="mt-2 line-clamp-3 text-muted-foreground leading-relaxed"
+					title={authorsText || undefined}
+				>
+					{metaText}
+				</p>
 			) : null}
 
-			<div className="mt-2 flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground">
-				<span className="apple-surface-card rounded-md px-1.5 py-0.5 tabular-nums">
-					↑ {t("sidebarGraph.statRefs", { count: relationships.citesOut })}
+			<div className="my-3 flex flex-wrap gap-x-3 gap-y-1 text-muted-foreground tabular-nums">
+				{node.citationCount !== null ? (
+					<span>
+						{citedLabel}{" "}
+						<b className="font-medium text-foreground">
+							{node.citationCount.toLocaleString()}
+						</b>
+					</span>
+				) : null}
+				<span>
+					{t("sidebarGraph.statRefs", { count: relationships.citesOut })}
 				</span>
-				<span className="apple-surface-card rounded-md px-1.5 py-0.5 tabular-nums">
-					↓ {t("sidebarGraph.statCitedBy", { count: relationships.citedIn })}
+				<span>
+					{t("sidebarGraph.statCitedBy", { count: relationships.citedIn })}
 				</span>
-				<span className="apple-surface-card rounded-md px-1.5 py-0.5 tabular-nums">
-					{t("sidebarGraph.statLinkedNotes", { count: relationships.bridges })}
-				</span>
+				{relationships.bridges > 0 ? (
+					<span>
+						{t("sidebarGraph.statLinkedNotes", {
+							count: relationships.bridges,
+						})}
+					</span>
+				) : null}
 				{node.paperNotesCount > 0 ? (
-					<span className="apple-surface-card rounded-md px-1.5 py-0.5 tabular-nums">
+					<span>
 						{t("sidebarGraph.statPaperNotes", { count: node.paperNotesCount })}
 					</span>
 				) : null}
 			</div>
 
-			<div className="mt-2.5 flex flex-wrap items-center justify-end gap-1.5">
+			<div className="flex flex-wrap gap-1.5">
 				<Button
 					type="button"
+					variant="outline"
 					size="sm"
+					className="flex-1"
 					onClick={() => onOpenPaperPdf?.(node)}
-					className="apple-press h-7 cursor-pointer gap-1 bg-brand text-white hover:bg-brand/90 active:bg-brand/85"
 				>
-					<FileText className="size-3.5" aria-hidden />
-					<span>{t("sidebarGraph.openPdf")}</span>
+					<BookOpen aria-hidden />
+					{t("sidebarGraph.openPdf")}
 				</Button>
 				<Button
 					type="button"
 					variant="outline"
 					size="sm"
 					onClick={() => onOpenPaperNote?.(node)}
-					className="apple-press h-7 cursor-pointer gap-1 bg-card"
 				>
-					<NotebookPen className="size-3.5" aria-hidden />
-					<span>{t("sidebarGraph.openPaperNote")}</span>
+					<FileText aria-hidden />
+					{t("sidebarGraph.openPaperNote")}
 				</Button>
 				{!isFocused ? (
 					<Button
 						type="button"
 						variant="outline"
-						size="icon-sm"
+						size="sm"
+						className="w-full"
 						onClick={() => onRecenter(node.id)}
-						title={t("sidebarGraph.recenter")}
-						aria-label={t("sidebarGraph.recenter")}
-						className="apple-press h-7 w-7 cursor-pointer bg-card"
 					>
-						<Crosshair className="size-3.5" aria-hidden />
+						<LocateFixed aria-hidden />
+						{t("sidebarGraph.recenter")}
 					</Button>
 				) : null}
 			</div>
@@ -297,11 +298,7 @@ function GhostInspectorContent({
 	t: AppT;
 }) {
 	const authorsText = formatAuthors(node.authors);
-	const subMeta = [
-		authorsText,
-		node.venue,
-		node.year !== null ? `(${node.year})` : null,
-	]
+	const metaText = [authorsText, node.year, node.venue]
 		.filter(Boolean)
 		.join(" · ");
 
@@ -317,14 +314,13 @@ function GhostInspectorContent({
 
 	return (
 		<>
-			<div className="flex items-start justify-between gap-2">
-				<div className="flex min-w-0 flex-wrap items-center gap-1.5">
-					<span className="rounded border border-muted-foreground/60 border-dashed px-1.5 py-0.5 font-semibold text-[10px] text-muted-foreground">
-						{t("sidebarGraph.kindGhost")}
-					</span>
-					<span className="rounded bg-brand/12 px-1.5 py-0.5 font-semibold text-[10px] text-brand">
-						{t("sidebarGraph.coCitedByCount", { count: node.coCitedBy.length })}
-					</span>
+			<div className="flex items-center justify-between gap-2 text-muted-foreground">
+				<div className="flex min-w-0 items-center gap-2">
+					<span
+						aria-hidden
+						className="ml-0.5 size-2.5 shrink-0 rounded-full border border-muted-foreground/75 border-dashed bg-muted-foreground/15"
+					/>
+					<span className="truncate">{t("sidebarGraph.kindGhost")}</span>
 				</div>
 				<CloseButton
 					onClose={onClose}
@@ -332,57 +328,67 @@ function GhostInspectorContent({
 				/>
 			</div>
 
-			<div className="mt-1.5 line-clamp-2 font-semibold text-[13px] text-foreground leading-snug">
+			<h3 className="mt-3 font-semibold text-base text-foreground leading-snug tracking-tight [overflow-wrap:anywhere]">
 				{node.title}
+			</h3>
+			{metaText ? (
+				<p
+					className="mt-2 line-clamp-3 text-muted-foreground leading-relaxed"
+					title={authorsText || undefined}
+				>
+					{metaText}
+				</p>
+			) : null}
+
+			<div className="my-3 flex flex-wrap gap-x-3 gap-y-1 text-muted-foreground tabular-nums">
+				<span>
+					{t("sidebarGraph.coCitedByCount", { count: node.coCitedBy.length })}
+				</span>
 			</div>
-			{subMeta ? (
-				<div className="mt-0.5 truncate text-[11px] text-muted-foreground">
-					{subMeta}
-				</div>
-			) : null}
 
-			{citers ? (
-				<div className="mt-1.5 text-[11px] text-muted-foreground leading-relaxed">
-					{t("sidebarGraph.coCitedByLabel")}{" "}
-					<span className="font-medium text-foreground">
-						{citers}
-						{extraCiters}
-					</span>
-				</div>
-			) : null}
-
-			<div className="mt-2.5 flex flex-wrap items-center justify-end gap-1.5">
+			<div className="flex flex-wrap gap-1.5">
 				<Button
 					type="button"
+					variant="outline"
 					size="sm"
+					className="flex-1"
 					disabled={isImporting}
 					onClick={() => onImportGhostPaper?.(node)}
-					className="apple-press h-7 cursor-pointer gap-1 bg-brand text-white hover:bg-brand/90 active:bg-brand/85"
 				>
 					{isImporting ? (
-						<Spinner className="size-3.5 text-white" />
+						<Loader2 className="animate-spin" aria-hidden />
 					) : (
-						<Download className="size-3.5" aria-hidden />
+						<Download aria-hidden />
 					)}
-					<span>
-						{isImporting
-							? t("sidebarGraph.importingPaper")
-							: t("sidebarGraph.importPaper")}
-					</span>
+					{isImporting
+						? t("sidebarGraph.importingPaper")
+						: t("sidebarGraph.importPaper")}
 				</Button>
 				{!isFocused ? (
 					<Button
 						type="button"
 						variant="outline"
 						size="sm"
+						className="w-full"
 						onClick={() => onRecenter(node.id)}
-						className="apple-press h-7 cursor-pointer gap-1 bg-card"
 					>
-						<Crosshair className="size-3.5" aria-hidden />
-						<span>{t("sidebarGraph.recenter")}</span>
+						<LocateFixed aria-hidden />
+						{t("sidebarGraph.recenter")}
 					</Button>
 				) : null}
 			</div>
+
+			{citers ? (
+				<div className="mt-4 border-t pt-3 text-muted-foreground leading-relaxed">
+					<div className="font-medium text-foreground">
+						{t("sidebarGraph.coCitedByLabel")}
+					</div>
+					<p className="mt-1">
+						{citers}
+						{extraCiters}
+					</p>
+				</div>
+			) : null}
 		</>
 	);
 }
@@ -411,27 +417,21 @@ function NoteInspectorContent({
 
 	return (
 		<>
-			<div className="flex items-start justify-between gap-2">
-				<div className="flex min-w-0 flex-wrap items-center gap-1.5">
+			<div className="flex items-center justify-between gap-2 text-muted-foreground">
+				<div className="flex min-w-0 items-center gap-2">
 					<span
+						aria-hidden
 						className={
 							node.kind === "paper_note"
-								? "rounded bg-[#2563eb]/12 px-1.5 py-0.5 font-semibold text-[10px] text-[#2563eb] dark:bg-[#60a5fa]/18 dark:text-[#60a5fa]"
-								: "rounded bg-[#6d5ce7]/12 px-1.5 py-0.5 font-semibold text-[10px] text-[#6d5ce7] dark:bg-[#a78bfa]/18 dark:text-[#a78bfa]"
+								? "ml-0.5 size-2.5 shrink-0 rounded-full border border-[#2563eb] bg-[#2563eb]/20 dark:border-[#60a5fa] dark:bg-[#60a5fa]/25"
+								: "ml-0.5 size-2.5 shrink-0 rounded-full bg-[#6d5ce7] dark:bg-[#a78bfa]"
 						}
-					>
+					/>
+					<span className="truncate">
 						{node.kind === "paper_note"
 							? t("sidebarGraph.kindPaperNote")
 							: t("sidebarGraph.kindNote")}
 					</span>
-					{visibleTags.map((tag) => (
-						<span
-							key={tag}
-							className="apple-surface-card rounded px-1.5 py-0.5 text-[10px] text-muted-foreground"
-						>
-							{tag.startsWith("#") ? tag : `#${tag}`}
-						</span>
-					))}
 				</div>
 				<CloseButton
 					onClose={onClose}
@@ -439,28 +439,35 @@ function NoteInspectorContent({
 				/>
 			</div>
 
-			<div className="mt-1.5 line-clamp-2 font-semibold text-[13px] text-foreground leading-snug">
+			<h3 className="mt-3 font-semibold text-base text-foreground leading-snug tracking-tight [overflow-wrap:anywhere]">
 				{node.title}
-			</div>
+			</h3>
 
 			{node.excerpt ? (
-				<p className="mt-1 line-clamp-2 text-[11px] text-muted-foreground leading-relaxed">
+				<p className="mt-2 line-clamp-3 text-muted-foreground leading-relaxed">
 					{node.excerpt}
 				</p>
 			) : null}
 
-			{totalLinks > 0 ? (
-				<div className="mt-2 flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground">
-					<span className="apple-surface-card rounded-md px-1.5 py-0.5 tabular-nums">
-						{t("sidebarGraph.statLinks", { count: totalLinks })}
-					</span>
+			{totalLinks > 0 || visibleTags.length > 0 ? (
+				<div className="my-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-muted-foreground tabular-nums">
+					{totalLinks > 0 ? (
+						<span>{t("sidebarGraph.statLinks", { count: totalLinks })}</span>
+					) : null}
+					{visibleTags.map((tag) => (
+						<span key={tag}>{tag.startsWith("#") ? tag : `#${tag}`}</span>
+					))}
 				</div>
-			) : null}
+			) : (
+				<div className="mt-3" />
+			)}
 
-			<div className="mt-2.5 flex flex-wrap items-center justify-end gap-1.5">
+			<div className="flex flex-wrap gap-1.5">
 				<Button
 					type="button"
+					variant="outline"
 					size="sm"
+					className="flex-1"
 					onClick={() => {
 						if (node.kind === "paper_note") {
 							onOpenPaperNote?.(node);
@@ -468,21 +475,20 @@ function NoteInspectorContent({
 							onOpenNote?.(node);
 						}
 					}}
-					className="apple-press h-7 cursor-pointer gap-1 bg-brand text-white hover:bg-brand/90 active:bg-brand/85"
 				>
-					<FileText className="size-3.5" aria-hidden />
-					<span>{t("sidebarGraph.openNote")}</span>
+					<FileText aria-hidden />
+					{t("sidebarGraph.openNote")}
 				</Button>
 				{!isFocused ? (
 					<Button
 						type="button"
 						variant="outline"
 						size="sm"
+						className="w-full"
 						onClick={() => onRecenter(node.id)}
-						className="apple-press h-7 cursor-pointer gap-1 bg-card"
 					>
-						<Crosshair className="size-3.5" aria-hidden />
-						<span>{t("sidebarGraph.recenter")}</span>
+						<LocateFixed aria-hidden />
+						{t("sidebarGraph.recenter")}
 					</Button>
 				) : null}
 			</div>
