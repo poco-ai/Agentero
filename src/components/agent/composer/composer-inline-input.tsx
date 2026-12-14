@@ -71,6 +71,7 @@ export type ComposerInlineInputHandle = {
 export type ComposerInlineInputProps = {
 	value: string;
 	onValueChange: (text: string) => void;
+	onCaretChange?: (offset: number | null) => void;
 	onKeyDown?: (event: KeyboardEvent<HTMLDivElement>) => void;
 	disabled?: boolean;
 	compact?: boolean;
@@ -114,6 +115,7 @@ export const ComposerInlineInput = forwardRef<
 		{
 			value,
 			onValueChange,
+			onCaretChange,
 			onKeyDown,
 			disabled,
 			compact = false,
@@ -147,14 +149,40 @@ export const ComposerInlineInput = forwardRef<
 			null,
 		);
 
+		// Report selection synchronously on input too. WebKit can deliver
+		// selectionchange after the next keydown (e.g. a quick @ then Tab).
+		const syncCaret = useCallback(() => {
+			const root = editorRef.current;
+			const selection = window.getSelection();
+			if (!root || !selection?.rangeCount || document.activeElement !== root)
+				return;
+			const range = selection.getRangeAt(0);
+			if (!root.contains(range.startContainer)) {
+				onCaretChange?.(null);
+				return;
+			}
+			const offset = serializedOffset(
+				root,
+				range.startContainer,
+				range.startOffset,
+			);
+			caretOffsetRef.current = offset;
+			onCaretChange?.(
+				selection.isCollapsed && lastValueRef.current?.includes("@")
+					? offset
+					: null,
+			);
+		}, [onCaretChange]);
+
 		const emitFromDom = useCallback(() => {
 			const root = editorRef.current;
 			if (!root) return;
 			const next = serializeEditor(root);
 			lastValueRef.current = next;
 			awaitingParentEchoRef.current = true;
+			syncCaret();
 			onValueChange(next);
-		}, [onValueChange]);
+		}, [onValueChange, syncCaret]);
 
 		const scrollEditorToBottom = useCallback(() => {
 			const root = editorRef.current;
@@ -329,15 +357,15 @@ export const ComposerInlineInput = forwardRef<
 		};
 
 		const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-			if (event.key === "Enter" && isBlockedByIme(event)) {
+			if (
+				composingRef.current ||
+				isImeKeyboardEvent(event) ||
+				(event.key === "Enter" && isBlockedByIme(event))
+			) {
 				return;
 			}
 
-			if (
-				(event.key === "Backspace" || event.key === "Delete") &&
-				!isComposing &&
-				!isImeKeyboardEvent(event)
-			) {
+			if (event.key === "Backspace" || event.key === "Delete") {
 				const selection = window.getSelection();
 				if (!selection || selection.rangeCount === 0) {
 					onKeyDown?.(event);
@@ -466,22 +494,9 @@ export const ComposerInlineInput = forwardRef<
 		};
 
 		useEffect(() => {
-			const onSelectionChange = () => {
-				const root = editorRef.current;
-				const selection = window.getSelection();
-				if (!root || !selection || selection.rangeCount === 0) return;
-				const range = selection.getRangeAt(0);
-				if (!root.contains(range.startContainer)) return;
-				caretOffsetRef.current = serializedOffset(
-					root,
-					range.startContainer,
-					range.startOffset,
-				);
-			};
-			document.addEventListener("selectionchange", onSelectionChange);
-			return () =>
-				document.removeEventListener("selectionchange", onSelectionChange);
-		}, []);
+			document.addEventListener("selectionchange", syncCaret);
+			return () => document.removeEventListener("selectionchange", syncCaret);
+		}, [syncCaret]);
 
 		useEffect(() => {
 			const root = editorRef.current;
@@ -627,6 +642,8 @@ export const ComposerInlineInput = forwardRef<
 							className,
 						)}
 						onInput={handleInput}
+						onFocus={syncCaret}
+						onBlur={() => onCaretChange?.(null)}
 						onKeyDown={handleKeyDown}
 						onKeyUp={compositionProps.onKeyUp}
 						onPaste={handlePaste}

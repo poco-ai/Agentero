@@ -30,7 +30,7 @@ export type AgentPanelProps = {
 	 * Catalog title for the focused paper (chip label prefers this over folder name).
 	 */
 	selectedPaperTitle?: string | null;
-	vaultMarkdownPaths?: string[];
+	vaultFilePaths?: string[];
 	/**
 	 * Vault-relative directory paths from the file tree.
 	 * Used so context chips show a folder icon for org / notes dirs.
@@ -99,7 +99,7 @@ export type UseAgentPanelArgs = Pick<
 	| "vaultPath"
 	| "selectedPath"
 	| "selectedPaperTitle"
-	| "vaultMarkdownPaths"
+	| "vaultFilePaths"
 	| "vaultDirectoryPaths"
 	| "vaultPaperPaths"
 	| "paperMetaByRelPath"

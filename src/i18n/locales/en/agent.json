@@ -175,7 +175,9 @@
 		"currentFileRemove": "Remove current file from context",
 		"mentionEnterFolder": "Open {{name}}",
 		"mentionBack": "Back to parent folder",
-		"mentionEmptyFolder": "No items in this folder",
+		"mentionFolderHint": "Tab to open · Enter to attach folder",
+		"mentionFileHint": "Tab or Enter to attach",
+		"mentionBackHint": "Shift+Tab to go up",
 		"fastToggle": "Toggle Fast mode",
 		"collaboration": {
 			"label": "Mode"

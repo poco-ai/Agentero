@@ -15,6 +15,7 @@ import { createDisposableScope } from "@/lib/lifecycle/scope";
 import { collectPaperFoldersFromTree } from "@/lib/paper/detect";
 import {
 	collectDirectoryRelPaths,
+	collectFileRelPaths,
 	collectMarkdownRelPaths,
 	collectPdfRelPaths,
 	collectTreeRefreshTargets,
@@ -61,6 +62,7 @@ export type TreeRenameDraft = {
 
 type VaultTreeDerived = {
 	vaultMdFiles: string[];
+	vaultFilePaths: string[];
 	vaultWikiTargetFiles: string[];
 	/** Directory paths for Agent context chip folder icons. */
 	vaultDirPaths: string[];
@@ -95,6 +97,7 @@ function deriveFromTree(
 	const paperFolders = collectPaperFoldersFromTree(tree);
 	return {
 		vaultMdFiles: collectMarkdownRelPaths(tree, vaultPath),
+		vaultFilePaths: collectFileRelPaths(tree, vaultPath),
 		vaultWikiTargetFiles: collectWikiTargetRelPaths(tree, vaultPath),
 		vaultDirPaths: collectDirectoryRelPaths(tree, vaultPath),
 		paperFolders,
@@ -133,6 +136,7 @@ function deriveGuarded(
 		sameStringArrays(next[key], prev[key]) ? prev[key] : next[key];
 	return {
 		vaultMdFiles: keep("vaultMdFiles"),
+		vaultFilePaths: keep("vaultFilePaths"),
 		vaultWikiTargetFiles: keep("vaultWikiTargetFiles"),
 		vaultDirPaths: keep("vaultDirPaths"),
 		paperFolders: keep("paperFolders"),

@@ -337,7 +337,7 @@ function SidebarAgent({
 		initialTarget.agentId ?? initialTarget.sessionRef?.agentId,
 	);
 	const vaultPath = useVaultStore((s) => s.vaultPath);
-	const vaultMdFiles = useVaultStore((s) => s.vaultMdFiles);
+	const vaultFilePaths = useVaultStore((s) => s.vaultFilePaths);
 	const vaultDirPaths = useVaultStore((s) => s.vaultDirPaths);
 	const vaultPaperPaths = useVaultStore((s) => s.vaultPaperPaths);
 	const paperMetaByRelPath = useLibraryStore((s) => s.paperMetaByRelPath);
@@ -456,7 +456,7 @@ function SidebarAgent({
 								vaultPath={vaultPath}
 								selectedPath={selectedPath}
 								selectedPaperTitle={selectedPaperTitle}
-								vaultMarkdownPaths={vaultMdFiles}
+								vaultFilePaths={vaultFilePaths}
 								vaultDirectoryPaths={vaultDirPaths}
 								vaultPaperPaths={vaultPaperPaths}
 								paperMetaByRelPath={paperMetaByRelPath}
