@@ -49,6 +49,7 @@ import type { FileNode } from "@/lib/vault";
 import {
 	createVault,
 	createVaultDirectory,
+	createVaultFile,
 	ensureLocalFsScope,
 	ensureVault,
 	isValidVaultEntryName,
@@ -110,7 +111,10 @@ import {
 	openPath,
 } from "@/lib/workspace/actions";
 import { dockHandle } from "@/lib/workspace/dock-registry";
-import { selectCampaign } from "@/lib/workspace/navigation";
+import {
+	openWritingSourceAt,
+	selectCampaign,
+} from "@/lib/workspace/navigation";
 import { prepareLeave } from "@/lib/workspace/prepare-leave";
 import {
 	clearClosedTabs,
@@ -121,6 +125,7 @@ import {
 	setActiveTabId,
 } from "@/lib/workspace/store";
 import { basenameOf, saveWorkspaceLayout } from "@/lib/workspace/tabs";
+import { isWritingProjectMetadataPath } from "@/lib/writing/project-manifest";
 
 /** Drop the open workspace when a restored vault is gone. */
 function resetOpenTabs(): void {
@@ -1200,7 +1205,12 @@ export async function createVaultFolder(
 export async function confirmCreate(name: string): Promise<void> {
 	const { createDraft } = vaultStore.getState();
 	const vaultPath = getVaultPath();
-	if (!createDraft || !vaultPath || !isTauri()) {
+	if (
+		!createDraft ||
+		createDraft.kind === "project" ||
+		!vaultPath ||
+		!isTauri()
+	) {
 		setCreateDraft(null);
 		return;
 	}
@@ -1217,6 +1227,10 @@ export async function confirmCreate(name: string): Promise<void> {
 	setCreateDraft(null);
 	try {
 		setVaultBusy(true);
+		if (isWritingProjectMetadataPath(vaultPath, full)) {
+			notifyError(i18n.t("sidebar:writing.invalidProjectConfig"));
+			return;
+		}
 		if (kind === "experiment") {
 			await createExperimentCampaign(vaultPath, trimmed);
 			return;
@@ -1234,11 +1248,6 @@ export async function confirmCreate(name: string): Promise<void> {
 			setTreeSelectedPath(path);
 			return;
 		}
-		// Use vault-aware exists: local FS plugin cannot see `remote:<id>/…`.
-		if (await vaultPathExists(full)) {
-			notifyError(i18n.t("sidebar:fileTree.alreadyExists", { name: trimmed }));
-			return;
-		}
 		const { createResearchTable, isResearchTablePath, researchTableStem } =
 			await import("@/lib/research-table/model");
 		const table = isResearchTablePath(trimmed)
@@ -1246,9 +1255,12 @@ export async function confirmCreate(name: string): Promise<void> {
 			: null;
 		if (table) table.fields[0].name = i18n.t("editor:researchTable.name");
 		const initialContent = table ? `${JSON.stringify(table, null, 2)}\n` : "";
-		await writeVaultFile(full, initialContent);
+		if (!(await createVaultFile(full, initialContent))) {
+			notifyError(i18n.t("sidebar:fileTree.alreadyExists", { name: trimmed }));
+			return;
+		}
 		await refreshTree(vaultPath);
-		openPath(full);
+		if (getVaultPath() === vaultPath) await openWritingSourceAt(full);
 	} catch (e) {
 		notifyError(errorText(e));
 	} finally {

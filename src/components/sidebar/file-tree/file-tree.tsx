@@ -30,6 +30,7 @@ import {
 } from "@/lib/plaza";
 import type { ReviewChangeStatus } from "@/lib/review/api";
 import type { FileNode } from "@/lib/vault";
+import { createContextFor } from "@/lib/vault/create-menu";
 import { useMovePicker } from "./hooks/use-move-picker";
 import { usePaperRowActions } from "./hooks/use-paper-row-actions";
 import { useSkillLabels } from "./hooks/use-skill-labels";
@@ -48,6 +49,7 @@ import {
 	LoadingRows,
 	PlazaRow,
 	PlazaSourceRow,
+	ProjectCreateRow,
 	TrashRow,
 	treeRowIndentStyle,
 } from "./tree-rows";
@@ -518,12 +520,26 @@ export const FileTree = memo(
 		) : null;
 		const createRow =
 			effectiveCreateDraft && vaultPath ? (
-				<TreeCreateInput
-					key={`create-${effectiveCreateDraft.kind}-${effectiveCreateDraft.parentPath}`}
-					kind={effectiveCreateDraft.kind}
-					onConfirm={onConfirmCreate}
-					onCancel={onCancelCreate}
-				/>
+				effectiveCreateDraft.kind === "project" ? (
+					<ProjectCreateRow
+						vaultPath={vaultPath}
+						parentPath={effectiveCreateDraft.parentPath}
+						onClose={onCancelCreate}
+					/>
+				) : (
+					<TreeCreateInput
+						key={`create-${effectiveCreateDraft.kind}-${effectiveCreateDraft.parentPath}`}
+						kind={effectiveCreateDraft.kind}
+						fileExtension={
+							createContextFor(vaultPath, effectiveCreateDraft.parentPath) ===
+							"thesis"
+								? ".tex"
+								: ""
+						}
+						onConfirm={onConfirmCreate}
+						onCancel={onCancelCreate}
+					/>
+				)
 			) : null;
 
 		return (

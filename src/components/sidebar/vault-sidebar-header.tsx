@@ -5,13 +5,10 @@
 
 import {
 	ChevronsUpDown,
-	FileText,
 	FileUp,
-	FlaskConical,
 	FolderPlus,
 	Loader2,
 	Plus,
-	Table2,
 	Upload,
 	WandSparkles,
 } from "lucide-react";
@@ -19,6 +16,7 @@ import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { OpenRemoteVaultArgs } from "@/components/dialogs/remote-vault-dialog";
 import { PaneHeader } from "@/components/shell/pane-header";
+import { TREE_CREATE_ACTIONS } from "@/components/sidebar/tree-create-actions";
 import { VaultSwitcherMenu } from "@/components/sidebar/vault-switcher-menu";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -133,25 +131,16 @@ export const VaultSidebarHeader = memo(function VaultSidebarHeader({
 		busy || isDemo || Boolean(importBusy) || Boolean(importPdfBusy);
 	const lookupDisabled = busy || isDemo;
 	const createDisabled = !vaultPath || busy || isDemo;
+	// Restoring focus to the + button blurs the new input and commits its
+	// suggested name. Hand focus to the draft once the menu has closed.
+	const pendingCreate = useRef<(() => void) | null>(null);
+	const queueCreate = (kind: TreeCreateKind) => {
+		pendingCreate.current = () => onCreate?.(kind);
+	};
 	// The folder action sits after a divider; data areas lead with data tables.
-	const createItems = createKinds.map((kind) => ({
-		id: kind,
-		label:
-			kind === "table"
-				? t("newTableLabel")
-				: kind === "experiment"
-					? t("newExperimentLabel")
-					: kind === "folder"
-						? t("fileTree.newFolder")
-						: t("newNoteLabel"),
-		Icon:
-			kind === "table"
-				? Table2
-				: kind === "experiment"
-					? FlaskConical
-					: kind === "folder"
-						? FolderPlus
-						: FileText,
+	const createItems = createKinds.map((id) => ({
+		id,
+		...TREE_CREATE_ACTIONS[id],
 	}));
 	const folderCreate = createItems.find((item) => item.id === "folder");
 	const leadingCreateItems = createItems.filter((item) => item.id !== "folder");
@@ -309,15 +298,25 @@ export const VaultSidebarHeader = memo(function VaultSidebarHeader({
 											{t("fileTree.new")}
 										</TooltipContent>
 									</Tooltip>
-									<DropdownMenuContent align="end" className="w-48">
+									<DropdownMenuContent
+										align="end"
+										className="w-48"
+										onCloseAutoFocus={(event) => {
+											const create = pendingCreate.current;
+											if (!create) return;
+											event.preventDefault();
+											pendingCreate.current = null;
+											create();
+										}}
+									>
 										{leadingCreateItems.map(({ id, label, Icon }) => (
 											<DropdownMenuItem
 												key={id}
 												disabled={createDisabled}
-												onSelect={() => onCreate?.(id)}
+												onSelect={() => queueCreate(id)}
 											>
 												<Icon />
-												{label}
+												{t(label)}
 											</DropdownMenuItem>
 										))}
 										{folderCreate && leadingCreateItems.length > 0 ? (
@@ -326,10 +325,10 @@ export const VaultSidebarHeader = memo(function VaultSidebarHeader({
 										{folderCreate ? (
 											<DropdownMenuItem
 												disabled={createDisabled}
-												onSelect={() => onCreate?.("folder")}
+												onSelect={() => queueCreate("folder")}
 											>
 												<FolderPlus />
-												{folderCreate.label}
+												{t(folderCreate.label)}
 											</DropdownMenuItem>
 										) : null}
 									</DropdownMenuContent>

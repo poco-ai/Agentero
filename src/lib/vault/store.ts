@@ -33,7 +33,13 @@ import {
 } from "@/lib/vault";
 import { watchRefreshDelayMs } from "@/lib/vault/shell-activity";
 
-export type TreeCreateKind = "file" | "folder" | "table" | "experiment";
+export type TreeCreateKind =
+	| "note"
+	| "file"
+	| "folder"
+	| "project"
+	| "table"
+	| "experiment";
 
 export type TreeCreateDraft = {
 	kind: TreeCreateKind;

@@ -29,9 +29,7 @@ import type { TexCompileActions } from "./hooks/use-tex-compile";
 import { pathKey } from "./tree-helpers";
 import { TreeRenameInput } from "./tree-inputs";
 import {
-	EmptyAddPaperRow,
 	EmptyCreateRow,
-	EmptyProjectRow,
 	NodeTreeRow,
 	PaperTreeRow,
 	PlazaRow,
@@ -181,26 +179,14 @@ function renderRow(
 		);
 	}
 	if (row.kind === "createHint") {
-		const hintKind = row.createKind;
-		if (hintKind === "paper") {
-			return <EmptyAddPaperRow parentPath={row.parentPath} depth={depth} />;
-		}
-		if (hintKind === "project") {
-			return props.vaultPath ? (
-				<EmptyProjectRow
-					vaultPath={props.vaultPath}
-					parentPath={row.parentPath}
-					depth={depth}
-				/>
-			) : null;
-		}
-		return (
+		return props.vaultPath ? (
 			<EmptyCreateRow
-				kind={hintKind}
+				vaultPath={props.vaultPath}
+				parentPath={row.parentPath}
 				depth={depth}
-				onStart={() => props.onStartCreate?.(hintKind, row.parentPath)}
+				onStart={props.onStartCreate}
 			/>
-		);
+		) : null;
 	}
 	if (row.kind === "create")
 		return (

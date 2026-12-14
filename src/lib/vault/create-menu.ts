@@ -20,17 +20,17 @@ export type CreateContext =
 const CONTEXT_KINDS = {
 	// Legacy `data/` folders stay browsable, but new work goes to `experiments/`.
 	data: [],
-	notes: ["file", "folder"],
-	thesis: ["file", "folder"],
-	papers: ["file", "folder"],
+	notes: ["note", "file", "folder"],
+	thesis: ["project", "folder"],
+	papers: ["note", "folder"],
 	agent: [],
-	experiments: ["experiment", "table", "file", "folder"],
+	experiments: ["experiment", "table", "note", "file", "folder"],
 } as const satisfies Record<
 	Exclude<CreateContext, null>,
 	readonly TreeCreateKind[]
 >;
 
-/** Generic surfaces only create notes and folders. */
+/** Plain directories and source folders inside a writing project. */
 export const DEFAULT_CREATE_KINDS: readonly TreeCreateKind[] = [
 	"file",
 	"folder",
@@ -56,6 +56,12 @@ export function createContextFor(
 
 export function createKindsFor(
 	context: CreateContext,
+	inWritingProject?: boolean,
 ): readonly TreeCreateKind[] {
+	if (context === "thesis") {
+		// Never offer a nested project while ownership is still unknown.
+		if (inWritingProject === undefined) return [];
+		if (inWritingProject) return DEFAULT_CREATE_KINDS;
+	}
 	return context ? CONTEXT_KINDS[context] : DEFAULT_CREATE_KINDS;
 }

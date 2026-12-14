@@ -28,6 +28,7 @@ import {
 	useVaultStore,
 	useWorkspaceStore,
 } from "@/hooks/use-app-stores";
+import { useTreeCreateActions } from "@/hooks/use-tree-create-actions";
 import { errorText } from "@/lib/core/error";
 import { notifyError } from "@/lib/core/notify";
 import type { PaperTag } from "@/lib/paper";
@@ -86,7 +87,7 @@ import {
 	startRenamePath,
 	trashPathsAndNotify,
 } from "@/lib/vault/actions";
-import { createContextFor, createKindsFor } from "@/lib/vault/create-menu";
+import { createContextFor } from "@/lib/vault/create-menu";
 import { isRemoteVaultHandle } from "@/lib/vault/remote/remote-vault";
 import { loadDirChildren, type TreeCreateKind } from "@/lib/vault/store";
 import {
@@ -206,7 +207,7 @@ export function VaultSidebar() {
 	// Header "+" mirrors the folder or active document: same product-area
 	// actions as the tree menu, and hidden when the area has nothing to create.
 	const createTarget = useMemo(() => {
-		if (!vaultPath) return { parent: null, kinds: [], paperBase: false };
+		if (!vaultPath) return { parent: null, paperBase: false };
 		const selected =
 			treeSelectedPath && treeFindNode(treeWithWriting, treeSelectedPath)
 				? treeSelectedPath
@@ -216,11 +217,12 @@ export function VaultSidebar() {
 				? activeTab.path
 				: null;
 		const focusPath = selected ?? activePath;
-		if (!focusPath) return { parent: null, kinds: [], paperBase: false };
+		if (!focusPath || createContextFor(vaultPath, focusPath) === "agent")
+			return { parent: null, paperBase: false };
 		const parent = resolveCreateParent(vaultPath, focusPath, treeWithWriting);
 		// The library root manages its own folders; don't offer tree create there.
 		if (isPapersRoot(parent)) {
-			return { parent, kinds: [], paperBase: false };
+			return { parent: null, paperBase: false };
 		}
 		const baseNode = treeFindNode(treeWithWriting, parent);
 		const paperBase =
@@ -228,10 +230,10 @@ export function VaultSidebar() {
 			isPaperDirectory(baseNode.path, baseNode.children);
 		return {
 			parent,
-			kinds: createKindsFor(createContextFor(vaultPath, focusPath)),
 			paperBase: Boolean(paperBase),
 		};
 	}, [activeTab, vaultPath, treeSelectedPath, treeWithWriting]);
+	const { kinds } = useTreeCreateActions(vaultPath, createTarget.parent);
 	const onCreate = useCallback(
 		(kind: TreeCreateKind) => {
 			if (!vaultPath || !createTarget.parent) return;
@@ -332,7 +334,7 @@ export function VaultSidebar() {
 					lookupParentDir={lookupParentDir}
 					onLookupSubmit={onLookupSubmit}
 					onCreate={onCreate}
-					createKinds={createTarget.kinds}
+					createKinds={kinds}
 					onLookupBatchSubmit={onLookupBatchSubmit}
 					onImportBibliography={onImportBibliography}
 					onImportLocalPdf={onImportLocalPdf}
