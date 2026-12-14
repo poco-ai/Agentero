@@ -416,8 +416,8 @@ it("restores split comparison targets without persisting PDF bytes", async () =>
 	expect(api.groups).toHaveLength(1);
 });
 
-it("reorients an existing comparison only after the sidebar width settles", async () => {
-	api.layout(420, 800, true);
+it("re-stacks a narrow comparison only after the sidebar width settles", async () => {
+	api.layout(900, 800, true);
 	disconnect = connectSidebarDock(api, vault.path, {
 		title: (target) => target.kind,
 	});
@@ -432,17 +432,10 @@ it("reorients an existing comparison only after the sidebar width settles", asyn
 	if (!companion) throw new Error("Translation panel missing");
 	const sourceGroup = source.api.group;
 	const companionGroup = companion.api.group;
-	expect(companionGroup.api.height).toBe(400);
-
-	api.layout(790, 800, true);
-	expect(companionGroup.api.height).toBe(400);
-	settleSidebarComparisons(900);
+	// Opened wide: the pair starts side-by-side.
 	expect(companionGroup.api.height).toBe(800);
-	expect(companionGroup.api.width + sourceGroup.api.width).toBe(900);
-	expect(companionGroup.api.width).toBeGreaterThanOrEqual(384);
-	expect(sourceGroup.api.width).toBeGreaterThanOrEqual(384);
-	expect(api.activePanel).toBe(companion);
 
+	// Narrowing the rail does not touch the pair until the width settles.
 	api.layout(420, 800, true);
 	expect(companionGroup.api.height).toBe(800);
 	settleSidebarComparisons(420);
@@ -452,6 +445,34 @@ it("reorients an existing comparison only after the sidebar width settles", asyn
 	expect(api.getPanel(companion.id)).toBe(companion);
 	expect(source.api.group).toBe(sourceGroup);
 	expect(companion.api.group).toBe(companionGroup);
+});
+
+it("keeps a stacked comparison stacked when the sidebar grows", async () => {
+	api.layout(420, 800, true);
+	disconnect = connectSidebarDock(api, vault.path, {
+		title: (target) => target.kind,
+	});
+	const sourceId = await openOrActivateSidebarTarget({
+		kind: "pdf",
+		vaultRelPath: "papers/paper/paper.pdf",
+	});
+	const source = sourceId && api.getPanel(sourceId);
+	if (!source) throw new Error("PDF panel missing");
+	openSidebarTranslation(source.id, new ArrayBuffer(8));
+	const companion = api.activePanel;
+	if (!companion) throw new Error("Translation panel missing");
+	const companionGroup = companion.api.group;
+	// Opened narrow: the pair stacks below the source.
+	expect(companionGroup.api.height).toBe(400);
+
+	// Widening the rail must not flip the stacked pair to side-by-side:
+	// the comparison direction only changes on a user gesture.
+	api.layout(790, 800, true);
+	settleSidebarComparisons(900);
+	expect(companionGroup.api.height).toBe(400);
+	expect(companionGroup.api.width).toBe(900);
+	expect(api.getPanel(source.id)).toBe(source);
+	expect(api.getPanel(companion.id)).toBe(companion);
 });
 
 it("keeps a comparison group in place when it also holds another tab", async () => {

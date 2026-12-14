@@ -17,7 +17,7 @@ function sourceForPanel(panelId: string): string | null {
 	return panelId === "translation" ? "source" : null;
 }
 
-function addPair(width: number) {
+function addPair(width: number, direction: "below" | "right" = "below") {
 	api.layout(width, 800, true);
 	const source = api.addPanel({
 		id: "source",
@@ -28,7 +28,7 @@ function addPair(width: number) {
 		id: "translation",
 		component: "doc",
 		title: "Translation",
-		position: { referencePanel: source, direction: "below" },
+		position: { referencePanel: source, direction },
 	});
 	return { source, translation };
 }
@@ -115,16 +115,27 @@ describe("translationCompanionAnchor", () => {
 });
 
 describe("settlePdfComparisons", () => {
-	it("reorients both ways from the settled width", () => {
+	it("keeps a stacked pair stacked when the reading column grows", () => {
+		// 上下对照 chosen while the column was narrow: widening the reading
+		// area (e.g. shrinking a notes pane beside it) must not flip the
+		// comparison to left-right without a user gesture.
 		const { source, translation } = addPair(420);
 		expect(source.api.group.api.width).toBe(420);
 		expect(translation.api.group.api.height).toBe(400);
 
 		api.layout(900, 800, true);
-		expect(settlePdfComparisons(api, sourceForPanel)).toBe(1);
-		expect(translation.api.group.api.width).toBe(450);
+		expect(settlePdfComparisons(api, sourceForPanel)).toBe(0);
+		expect(translation.api.group.api.width).toBe(900);
+		expect(translation.api.group.api.height).toBe(400);
+		expect(translation.api.group.api.height + source.api.group.api.height).toBe(
+			800,
+		);
+	});
+
+	it("re-stacks a side-by-side pair that has grown too narrow", () => {
+		const { source, translation } = addPair(900, "right");
+		// The pair opens side-by-side at a readable width...
 		expect(translation.api.group.api.height).toBe(800);
-		expect(translation.api.group.api.height).toBe(source.api.group.api.height);
 
 		api.layout(420, 800, true);
 		expect(settlePdfComparisons(api, sourceForPanel)).toBe(1);
