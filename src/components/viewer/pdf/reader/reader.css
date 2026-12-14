@@ -7,20 +7,64 @@
 	container-type: size;
 	user-select: text;
 	-webkit-user-select: text;
-	color: #222326;
+	--reader-ink: #222326;
 	--reader-muted: #656970;
 	--reader-line: rgb(30 35 45 / 13%);
 	--reader-accent: #2967ad;
+	--reader-selection-alpha: 28%;
+	color: var(--reader-ink);
 	font-family:
 		"Iowan Old Style", "Palatino Linotype", Georgia, "Songti SC", serif;
 	padding-block: 60px 110px;
 }
 .bilingual-reader[data-tone="dark"] {
-	color: #edecef;
+	--reader-ink: #edecef;
 	--reader-muted: #b0b1b7;
 	--reader-line: rgb(255 255 255 / 16%);
 	--reader-accent: #9ec6ff;
 	color-scheme: dark;
+}
+@media (prefers-contrast: more) {
+	.bilingual-reader {
+		--reader-selection-alpha: 38%;
+	}
+}
+/*
+ * Bilingual reader renders onto paper-toned surfaces rather than app chrome.
+ * The global ::selection forces color: var(--foreground), which flips dark ink
+ * near-white when the app UI is in dark mode on light paper (and vice versa).
+ * Name descendant spans explicitly and keep background-color in the same rule
+ * so WebKit preserves the ink color.
+ */
+.bilingual-reader::selection,
+.bilingual-reader *::selection {
+	background-color: color-mix(
+		in oklch,
+		color-mix(in oklch, var(--primary) 70%, var(--reader-ink))
+			var(--reader-selection-alpha),
+		transparent
+	);
+	color: var(--reader-ink);
+}
+.bilingual-reader .reader-translation::selection,
+.bilingual-reader .reader-translation *::selection {
+	background-color: color-mix(
+		in oklch,
+		color-mix(in oklch, var(--primary) 70%, var(--translation-ink))
+			var(--reader-selection-alpha),
+		transparent
+	);
+	color: var(--translation-ink);
+}
+.bilingual-reader .reader-block mark::selection,
+.bilingual-reader .reader-block mark *::selection {
+	background-color: color-mix(
+		in oklch,
+		color-mix(in oklch, var(--primary) 70%, #332700)
+			var(--reader-selection-alpha),
+		#ffed9a
+	);
+	color: #332700;
 }
 .bilingual-reader section {
 	width: min(700px, 100% - 2 * clamp(32px, 7cqw, 78px));
