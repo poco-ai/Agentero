@@ -245,7 +245,14 @@ fn print_result(
     if json_mode {
         writeln!(stdout, "{data}")
     } else if plain {
-        let key = if path == "search" { "cite" } else { "id" };
+        // `search` (vault evidence) prints citekeys; `paper search` and
+        // `paper discover` print the importable identifier so the output can
+        // pipe straight into `paper import id`.
+        let key = match path {
+            "search" => "cite",
+            "paper search" | "paper discover" => "identifier",
+            _ => "id",
+        };
         for item in data["items"].as_array().into_iter().flatten() {
             if let Some(id) = item[key].as_str() {
                 writeln!(stdout, "{id}")?;
@@ -264,7 +271,10 @@ fn print_result(
         .or_else(|| data["tools"].as_array())
     {
         for item in items {
-            let label = ["id", "path", "source", "region", "name", "identifier"]
+            // `identifier` beats `source` as a label: for search/discover
+            // candidates the identifier is what the user pastes into
+            // `paper import id`, while the source is supporting metadata.
+            let label = ["id", "path", "identifier", "region", "name", "source"]
                 .iter()
                 .find_map(|k| item[k].as_str());
             let detail = [

@@ -284,10 +284,10 @@ async fn dispatch(
     let name = op.id.as_str();
     if matches!(
         op.id,
-        PaperDiscover | MachineList | MachineProbe | MachineExec
+        PaperDiscover | PaperSearch | MachineList | MachineProbe | MachineExec
     ) && vault.as_os_str().is_empty()
     {
-        return if op.id == PaperDiscover {
+        return if matches!(op.id, PaperDiscover | PaperSearch) {
             catalog::network(host.as_ref(), &vault, name, &args).await
         } else {
             lab::execute_async(&vault, name, &args).await
@@ -345,7 +345,9 @@ async fn dispatch(
         None
     };
     let result = match op.id {
-        PaperDiscover | PaperImport => catalog::network(host.as_ref(), &vault, name, &args).await?,
+        PaperDiscover | PaperImport | PaperSearch => {
+            catalog::network(host.as_ref(), &vault, name, &args).await?
+        }
         PaperExport => catalog::export(host.as_ref(), &vault, &args).await?,
         MachineList | MachineProbe | MachineExec | RunStart | RunStatus | RunLogs | RunCancel
         | RunDecide => lab::execute_async(&vault, name, &args).await?,
@@ -406,10 +408,10 @@ async fn dispatch(
                 | PaperTagRemove | PaperTagSet => catalog::execute(&vault, name, &args),
                 CampaignList | CampaignGet | CampaignCreate | CampaignUpdate | RunPropose
                 | RunList | MetricLog => lab::execute_blocking(&vault, name, &args),
-                PaperDiscover | PaperImport | PaperExport | AnnotationList | AnnotationGet
-                | AnnotationAdd | AnnotationUpdate | AnnotationRemove | MachineList
-                | MachineProbe | MachineExec | RunStart | RunStatus | RunLogs | RunCancel
-                | RunDecide => {
+                PaperDiscover | PaperImport | PaperSearch | PaperExport | AnnotationList
+                | AnnotationGet | AnnotationAdd | AnnotationUpdate | AnnotationRemove
+                | MachineList | MachineProbe | MachineExec | RunStart | RunStatus | RunLogs
+                | RunCancel | RunDecide => {
                     unreachable!("asynchronous operation handled above")
                 }
             })

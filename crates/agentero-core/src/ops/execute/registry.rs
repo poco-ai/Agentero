@@ -23,6 +23,7 @@ research_tools! {
     PaperUpdate => "paper_update",
     PaperDiscover => "paper_discover",
     PaperImport => "paper_import",
+    PaperSearch => "paper_search",
     PaperExport => "paper_export",
     PaperRegions => "paper_regions",
     PaperRelations => "paper_relations",
