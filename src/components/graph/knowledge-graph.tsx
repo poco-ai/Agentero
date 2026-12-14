@@ -19,6 +19,7 @@ import type {
 } from "@/lib/graph";
 import { importGraphPaper } from "@/lib/graph/import-paper";
 import { lifecycle } from "@/lib/lifecycle";
+import type { PaperMetadata } from "@/lib/paper/types";
 import { joinVaultPath } from "@/lib/vault/path";
 import { getVaultPath, vaultLoadGeneration } from "@/lib/vault/store";
 import { openPaper, openPaperNotes, openPath } from "@/lib/workspace/actions";
@@ -47,6 +48,7 @@ function ghostImportIdentifier(node: GraphGhostNode): string {
 export function KnowledgeGraph({
 	visible: panelVisible,
 	compact,
+	onExpand,
 	onFocusChange,
 	activeNodeId,
 	selection,
@@ -56,6 +58,7 @@ export function KnowledgeGraph({
 }: {
 	visible: boolean;
 	compact?: boolean;
+	onExpand?: () => void;
 	onFocusChange?: (id: string | null) => void;
 	activeNodeId: string | null;
 	selection?: string | null;
@@ -320,6 +323,14 @@ export function KnowledgeGraph({
 		[parentDir, scheduleRefresh, t],
 	);
 
+	const papersByPath = useMemo(() => {
+		const map = new Map<string, PaperMetadata>();
+		for (const paper of libraryPapers) {
+			map.set(paper.path, paper);
+		}
+		return map;
+	}, [libraryPapers]);
+
 	const handleRefresh = useCallback(() => {
 		if (!vaultPath) return;
 		void fetchSnapshot(vaultPath, { notifyOnError: true });
@@ -328,8 +339,10 @@ export function KnowledgeGraph({
 	return (
 		<GraphView
 			compact={compact}
+			onExpand={onExpand}
 			onFocusChange={onFocusChange}
 			snapshot={scoped}
+			papersByPath={papersByPath}
 			initialSelection={selection}
 			onSelection={onSelection}
 			loading={loading}

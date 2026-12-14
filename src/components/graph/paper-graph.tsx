@@ -84,24 +84,22 @@ export function PaperGraph({
 	}
 	return (
 		<div className="flex min-h-0 min-w-0 flex-1 flex-col">
-			{(canCompare || sidebar) && (
+			{canCompare && (
 				<div className="flex items-center justify-between gap-1 px-2 py-1">
-					{canCompare && (
-						<GraphSegmentedControl
-							surface="muted"
-							value={relation}
-							options={[
-								{ value: "knowledge", label: t("sidebarGraph.knowledge") },
-								{ value: "similarity", label: t("sidebarGraph.similarity") },
-							]}
-							onChange={(next) => {
-								setMode(next);
-								setSelection(null);
-								setOrigin(seed);
-							}}
-						/>
-					)}
-					{sidebar && vault && (
+					<GraphSegmentedControl
+						surface="muted"
+						value={relation}
+						options={[
+							{ value: "knowledge", label: t("sidebarGraph.knowledge") },
+							{ value: "similarity", label: t("sidebarGraph.similarity") },
+						]}
+						onChange={(next) => {
+							setMode(next);
+							setSelection(null);
+							setOrigin(seed);
+						}}
+					/>
+					{sidebar && vault && relation === "similarity" && (
 						<Button
 							size="icon-xs"
 							variant="ghost"
@@ -118,6 +116,7 @@ export function PaperGraph({
 				<div className="min-h-0 flex-1">
 					<KnowledgeGraph
 						compact={sidebar}
+						onExpand={sidebar && vault ? expand : undefined}
 						onFocusChange={(id) => {
 							knowledgeFocus.current = id;
 						}}

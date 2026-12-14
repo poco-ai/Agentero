@@ -1,5 +1,6 @@
 import {
 	Crosshair,
+	Expand,
 	GitBranch,
 	Network,
 	Pin,
@@ -13,7 +14,6 @@ import { useStore } from "zustand";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Spinner } from "@/components/ui/spinner";
-import { MOTION_MS } from "@/lib/core/motion";
 import { cn } from "@/lib/core/utils";
 import {
 	computeActiveGraph,
@@ -33,10 +33,10 @@ import {
 	graphNodeStyleStore,
 	hasNonDefaultFilters,
 	nodeCanvasLabel,
-	nodeShortLabel,
 	setGraphNodeStyle,
 	type VaultGraphSnapshot,
 } from "@/lib/graph";
+import type { PaperMetadata } from "@/lib/paper/types";
 import {
 	GraphCanvas,
 	type GraphCanvasHandle,
@@ -44,6 +44,7 @@ import {
 	type GraphMinimapFrame,
 } from "./graph-canvas";
 import { GraphFilterPopover } from "./graph-filter-popover";
+import { GraphHoverTooltip } from "./graph-hover-tooltip";
 import { GraphInspectorCard } from "./graph-inspector-card";
 import {
 	GraphMinimap,
@@ -55,9 +56,12 @@ import { GraphZoom } from "./graph-zoom";
 
 export interface GraphViewProps {
 	compact?: boolean;
+	onExpand?: () => void;
 	onFocusChange?: (id: string | null) => void;
 	/** Snapshot returned by `vault_graph_snapshot` (null while loading or no vault). */
 	snapshot: VaultGraphSnapshot | null;
+	/** Optional library paper records keyed by vault-relative path for abstract/venue details. */
+	papersByPath?: ReadonlyMap<string, PaperMetadata>;
 	/** True while fetching the snapshot. */
 	loading?: boolean;
 	/** True when a vault is currently open. */
@@ -95,8 +99,10 @@ const DOT_GRID_STYLE: React.CSSProperties = {
 
 export function GraphView({
 	compact = false,
+	onExpand,
 	onFocusChange,
 	snapshot,
+	papersByPath,
 	loading = false,
 	hasVault = true,
 	error = null,
@@ -199,6 +205,10 @@ export function GraphView({
 	const selectedNode = selectedNodeId
 		? (allNodeMap.get(selectedNodeId) ?? null)
 		: null;
+	const selectedPaperRecord =
+		selectedNode?.kind === "paper"
+			? papersByPath?.get(selectedNode.path)
+			: undefined;
 
 	const selectedRelationships = useMemo(() => {
 		if (!snapshot || !selectedNode) {
@@ -531,8 +541,21 @@ export function GraphView({
 					)}
 				</div>
 
-				{/* Right: Follow Active Pin + Filter Popover Trigger */}
+				{/* Right: Expand + Follow Active Pin + Filter Popover Trigger */}
 				<div className="pointer-events-auto flex shrink-0 items-center gap-1">
+					{onExpand ? (
+						<Button
+							type="button"
+							variant="ghost"
+							size="icon-xs"
+							title={t("sidebarGraph.expand")}
+							aria-label={t("sidebarGraph.expand")}
+							onClick={onExpand}
+							className="text-muted-foreground hover:text-foreground"
+						>
+							<Expand aria-hidden />
+						</Button>
+					) : null}
 					<Button
 						type="button"
 						variant="ghost"
@@ -669,16 +692,20 @@ export function GraphView({
 					<GraphInspectorCard
 						key="graph-inspector"
 						node={selectedNode}
+						paperRecord={selectedPaperRecord}
 						relationships={selectedRelationships}
+						edges={activeGraph.edges}
 						allNodeMap={allNodeMap}
 						isFocused={activeGraph.resolvedFocusId === selectedNode.id}
 						isImportingGhost={importingGhostId === selectedNode.id}
 						onClose={() => setSelectedNodeId(null)}
+						onSelectNode={setSelectedNodeId}
 						onRecenter={handleRecenter}
 						onOpenPaperPdf={onOpenPaperPdf}
 						onOpenPaperNote={onOpenPaperNote}
 						onOpenNote={onOpenNote}
 						onImportGhostPaper={onImportGhostPaper}
+						hasMinimap={showMinimap}
 					/>
 				) : null}
 			</AnimatePresence>
@@ -792,144 +819,5 @@ function GraphLegendSwatch({
 			aria-hidden
 			className="inline-block size-2.5 rounded-full border border-muted-foreground/80 border-dashed"
 		/>
-	);
-}
-
-/**
- * Floating micro-tooltip for hovered canvas nodes and edges.
- * Retains the last tooltip snapshot briefly while fading out so leaving a
- * node or edge dissolves smoothly instead of popping away abruptly.
- */
-function GraphHoverTooltip({
-	hover,
-	nodeMap,
-	viewportWidth,
-}: {
-	hover: GraphHoverState;
-	nodeMap: ReadonlyMap<string, GraphNode>;
-	viewportWidth: number;
-}) {
-	const { t } = useTranslation("app");
-	const [snapshot, setSnapshot] = useState<NonNullable<GraphHoverState> | null>(
-		hover,
-	);
-	const [shown, setShown] = useState(false);
-
-	useEffect(() => {
-		if (hover) {
-			setSnapshot(hover);
-			// Ensure first mount transitions cleanly from opacity-0 -> opacity-100
-			const rafId = requestAnimationFrame(() => setShown(true));
-			return () => cancelAnimationFrame(rafId);
-		}
-		setShown(false);
-		const timer = window.setTimeout(() => {
-			setSnapshot(null);
-		}, MOTION_MS.fast + 20);
-		return () => window.clearTimeout(timer);
-	}, [hover]);
-
-	if (!snapshot) return null;
-
-	const left = Math.max(122, Math.min(viewportWidth - 122, snapshot.x));
-	const top = Math.max(76, snapshot.y - 10);
-
-	return (
-		<div
-			style={{ left, top, transform: "translate(-50%, -100%)" }}
-			className="pointer-events-none absolute z-20"
-		>
-			<div
-				className={cn(
-					"apple-glass-popover max-w-[236px] origin-bottom rounded-lg px-2.5 py-1.5 text-xs transition-[opacity,transform] duration-(--motion-duration-fast) ease-(--motion-ease-out) will-change-[transform,opacity]",
-					shown
-						? "translate-y-0 scale-100 opacity-100"
-						: "translate-y-1 scale-[0.96] opacity-0",
-				)}
-			>
-				{snapshot.kind === "node" ? (
-					<NodeTooltipBody node={snapshot.node} t={t} />
-				) : (
-					<EdgeTooltipBody edge={snapshot.edge} nodeMap={nodeMap} t={t} />
-				)}
-			</div>
-		</div>
-	);
-}
-
-type AppT = ReturnType<typeof useTranslation<"app">>["t"];
-
-function NodeTooltipBody({ node, t }: { node: GraphNode; t: AppT }) {
-	let badge: string;
-	if (node.kind === "paper") {
-		const venue = node.venue ? ` · ${node.venue}` : "";
-		badge = `${t("sidebarGraph.kindPaper")}${venue}`;
-	} else if (node.kind === "ghost") {
-		badge = `${t("sidebarGraph.kindGhost")} · ${t("sidebarGraph.coCitedByCount", { count: node.coCitedBy.length })}`;
-	} else if (node.kind === "paper_note") {
-		badge = t("sidebarGraph.kindPaperNote");
-	} else {
-		badge = t("sidebarGraph.kindNote");
-	}
-
-	return (
-		<>
-			<div className="mb-0.5 truncate font-medium text-[10px] text-muted-foreground">
-				{badge}
-			</div>
-			<div className="line-clamp-2 font-semibold text-foreground leading-snug">
-				{node.title}
-			</div>
-			<div className="mt-1 text-[10px] text-muted-foreground/80">
-				{node.kind === "ghost"
-					? t("sidebarGraph.tooltipGhostHint")
-					: t("sidebarGraph.tooltipHint")}
-			</div>
-		</>
-	);
-}
-
-function EdgeTooltipBody({
-	edge,
-	nodeMap,
-	t,
-}: {
-	edge: Extract<NonNullable<GraphHoverState>, { kind: "edge" }>["edge"];
-	nodeMap: ReadonlyMap<string, GraphNode>;
-	t: AppT;
-}) {
-	const src = nodeMap.get(edge.source);
-	const dst = nodeMap.get(edge.target);
-	const srcLabel = src ? nodeShortLabel(src) : edge.source;
-	const dstLabel = dst ? nodeShortLabel(dst) : edge.target;
-
-	let relationLabel: string;
-	if (edge.kind === "citation") {
-		relationLabel = t("sidebarGraph.edgeCites", {
-			source: srcLabel,
-			target: dstLabel,
-		});
-	} else if (edge.kind === "bridge") {
-		relationLabel = t("sidebarGraph.edgeBridgeTooltip", {
-			source: srcLabel,
-			target: dstLabel,
-		});
-	} else if (edge.kind === "paper_note_link") {
-		relationLabel = t("sidebarGraph.edgePaperNote");
-	} else {
-		relationLabel = t("sidebarGraph.edgeWikilink");
-	}
-
-	return (
-		<>
-			<div className="font-semibold text-[10px] text-foreground">
-				{relationLabel}
-			</div>
-			{edge.label ? (
-				<div className="mt-0.5 line-clamp-2 text-[11px] text-muted-foreground">
-					{edge.label}
-				</div>
-			) : null}
-		</>
 	);
 }
