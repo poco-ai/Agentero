@@ -1,7 +1,5 @@
 import {
 	AtSign,
-	ChevronDown,
-	ChevronUp,
 	GripVertical,
 	type LucideIcon,
 	MessageSquareText,
@@ -223,7 +221,6 @@ export function ComposerCustomizeDialog({
 		quickBarVisible,
 		setAddMenuItemVisible,
 		reorderAddMenuItems,
-		moveAddMenuItem,
 		addQuickAction,
 		updateQuickAction,
 		removeQuickAction,
@@ -1516,7 +1513,7 @@ export function ComposerCustomizeDialog({
 											{t("composer.customize.addMenuBuiltinsTitle")}
 										</p>
 										<ul className="space-y-0.5 rounded-xl border border-border/70 bg-background/60 p-1">
-											{addMenuOrder.map((builtinId, index) => {
+											{addMenuOrder.map((builtinId) => {
 												const meta = COMPOSER_ADD_BUILTIN_META[builtinId];
 												const Icon = meta.icon;
 												const label = t(meta.labelKey);
@@ -1587,28 +1584,6 @@ export function ComposerCustomizeDialog({
 															{label}
 														</span>
 														<div className="flex shrink-0 items-center gap-0.5">
-															<Button
-																type="button"
-																variant="ghost"
-																size="icon-xs"
-																disabled={index === 0}
-																aria-label={t("composer.customize.moveUp")}
-																title={t("composer.customize.moveUp")}
-																onClick={() => moveAddMenuItem(builtinId, -1)}
-															>
-																<ChevronUp className="size-3.5" />
-															</Button>
-															<Button
-																type="button"
-																variant="ghost"
-																size="icon-xs"
-																disabled={index === addMenuOrder.length - 1}
-																aria-label={t("composer.customize.moveDown")}
-																title={t("composer.customize.moveDown")}
-																onClick={() => moveAddMenuItem(builtinId, 1)}
-															>
-																<ChevronDown className="size-3.5" />
-															</Button>
 															<Button
 																type="button"
 																variant="ghost"

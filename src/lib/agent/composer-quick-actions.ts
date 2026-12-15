@@ -86,7 +86,6 @@ export type ComposerQuickActionsState = ComposerQuickActionsPrefs & {
 		fromId: ComposerAddBuiltinId,
 		toId: ComposerAddBuiltinId,
 	) => void;
-	moveAddMenuItem: (id: ComposerAddBuiltinId, direction: -1 | 1) => void;
 	addQuickAction: (
 		input: ComposerQuickActionInput,
 	) => ComposerQuickAction | null;
@@ -451,23 +450,6 @@ export const composerQuickActionsStore = createStore<ComposerQuickActionsState>(
 				commit({
 					...current,
 					addMenuOrder: moveIndex(current.addMenuOrder, fromIndex, toIndex),
-				});
-			},
-
-			moveAddMenuItem: (id, direction) => {
-				const current = extractPrefs(get());
-				const index = current.addMenuOrder.indexOf(id);
-				const targetIndex = index + direction;
-				if (
-					index === -1 ||
-					targetIndex < 0 ||
-					targetIndex >= current.addMenuOrder.length
-				) {
-					return;
-				}
-				commit({
-					...current,
-					addMenuOrder: moveIndex(current.addMenuOrder, index, targetIndex),
 				});
 			},
 

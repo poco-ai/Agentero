@@ -792,8 +792,6 @@ export function AgentComposer(props: AgentComposerProps) {
 				data={addMenuData}
 				directoryPaths={props.directoryPathSet}
 				paperPaths={props.paperPathSet}
-				labelForPath={props.labelForPath}
-				skills={props.skills}
 				imagePicking={imagePicking}
 				onAttachImage={handleQuickBarAttachImage}
 				onAttachPath={props.onAttachMention}
