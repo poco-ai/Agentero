@@ -374,9 +374,67 @@ static HEADINGS: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(||
 });
 
 pub(super) fn section_key(s: &str) -> String {
-    static NUMBER: std::sync::LazyLock<regex::Regex> =
-        std::sync::LazyLock::new(|| regex::Regex::new(r"^\d+(?:\.\d+)*[.)]?\s+").unwrap());
-    NUMBER.replace(s.trim(), "").to_lowercase()
+    static PREFIX: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+        regex::Regex::new(
+            r"^(?:(?i:(?:appendix|section)\s+)(?:[A-Za-z0-9]+(?:\.\d+)*)[.):]?\s+|(?:\d+(?:\.\d+)*)[.)]?\s+|[A-Z](?:\.\d+)+[.):]?\s+|[A-Z][.):]\s+|(?:I|II|III|IV|V|VI|VII|VIII|IX|X)[.):]\s+)",
+        )
+        .unwrap()
+    });
+    let trimmed = s.trim();
+    let stripped = PREFIX.replace(trimmed, "");
+    let candidate = if stripped.trim().is_empty() {
+        trimmed
+    } else {
+        stripped.trim()
+    };
+    candidate.to_lowercase()
+}
+
+fn heading_depth(title: &str) -> Option<usize> {
+    static NUM_PREFIX: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+        regex::Regex::new(r"^(?:(?i:appendix\s+)?([A-Z]|\d+)((?:\.\d+)*))[.):]?\s+\S").unwrap()
+    });
+    static ROMAN_PREFIX: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+        regex::Regex::new(r"^(?:I|II|III|IV|V|VI|VII|VIII|IX|X)[.):]\s+\S").unwrap()
+    });
+    let trimmed = title.trim();
+    if let Some(cap) = NUM_PREFIX.captures(trimmed) {
+        let sub = cap.get(2).map_or("", |m| m.as_str());
+        let dots = sub.bytes().filter(|b| *b == b'.').count();
+        return Some(1 + dots);
+    }
+    if ROMAN_PREFIX.is_match(trimmed) {
+        return Some(1);
+    }
+    let lower = trimmed.to_lowercase();
+    if matches!(
+        lower.as_str(),
+        "abstract"
+            | "introduction"
+            | "background"
+            | "related work"
+            | "related works"
+            | "preliminaries"
+            | "method"
+            | "methods"
+            | "methodology"
+            | "approach"
+            | "experiments"
+            | "evaluation"
+            | "results"
+            | "discussion"
+            | "limitations"
+            | "conclusion"
+            | "conclusions"
+            | "acknowledgements"
+            | "acknowledgments"
+            | "references"
+            | "appendix"
+            | "appendices"
+    ) {
+        return Some(1);
+    }
+    None
 }
 
 pub(super) fn heading_title(line: &str) -> Option<&str> {
@@ -398,7 +456,8 @@ fn outline(dir: &Path) -> Vec<String> {
                 .captures_iter(&tex.text)
                 .filter(|h| matches!(&h[1], "chapter" | "section"))
                 .map(|h| h[2].trim().to_string())
-                .take(16),
+                .filter(|t| !t.is_empty() && t.chars().count() <= 96)
+                .take(24),
         );
     } else if dir
         .join("PAPER.md")
@@ -406,15 +465,32 @@ fn outline(dir: &Path) -> Vec<String> {
         .is_ok_and(|m| m.is_file())
     {
         if let Ok(text) = read_text(&dir.join("PAPER.md")) {
-            titles.extend(
-                text.lines()
-                    .filter_map(heading_title)
-                    .take(16)
-                    .map(str::to_owned),
-            );
+            let all: Vec<(usize, String)> = text
+                .lines()
+                .filter_map(|line| {
+                    let trimmed = line.trim();
+                    let md_level = trimmed.chars().take_while(|c| *c == '#').count();
+                    let title = heading_title(trimmed)?;
+                    if title.is_empty() || title.chars().count() > 96 {
+                        return None;
+                    }
+                    let depth =
+                        heading_depth(title).unwrap_or(if md_level > 0 { md_level } else { 2 });
+                    Some((depth, title.to_owned()))
+                })
+                .collect();
+            let top: Vec<String> = all
+                .iter()
+                .filter(|(depth, _)| *depth <= 1)
+                .map(|(_, title)| title.clone())
+                .collect();
+            if top.len() >= 4 {
+                titles.extend(top.into_iter().take(24));
+            } else {
+                titles.extend(all.into_iter().map(|(_, title)| title).take(24));
+            }
         }
     }
-    titles.retain(|t| !t.is_empty() && t.chars().count() <= 96);
     titles
 }
 
@@ -428,11 +504,23 @@ fn tex_section(text: &str, section: &str) -> Result<Fragment> {
         .collect();
     let (index, first) = match matches.as_slice() {
         [] => {
-            let titles: Vec<_> = headings
+            let mut titles: Vec<_> = headings
                 .iter()
-                .take(16)
-                .map(|h| h[2].chars().take(96).collect::<String>())
+                .filter(|h| matches!(&h[1], "chapter" | "section"))
+                .map(|h| h[2].trim().chars().take(96).collect::<String>())
                 .collect();
+            for h in &headings {
+                if titles.len() >= 32 {
+                    break;
+                }
+                if !matches!(&h[1], "chapter" | "section") {
+                    let t: String = h[2].trim().chars().take(96).collect();
+                    if !t.is_empty() && !titles.contains(&t) {
+                        titles.push(t);
+                    }
+                }
+            }
+            titles.truncate(32);
             return Err(missing("section not found").with_details(json!({"candidates":titles})));
         }
         [one] => *one,
@@ -525,7 +613,11 @@ fn section_start(vault: &Path, paper: &str, section: &str) -> Option<Value> {
     )
 }
 
-fn layout_section(vault: &Path, paper: &str, section: &str) -> Result<Option<Fragment>> {
+fn layout_section(
+    vault: &Path,
+    paper: &str,
+    section: &str,
+) -> Result<Option<(Fragment, Option<Value>)>> {
     layout_file(vault, paper)?;
     let layout = layout_index::load_raw_layout(vault, paper)?;
     let running = layout_index::running_headers(&layout);
@@ -561,14 +653,65 @@ fn layout_section(vault: &Path, paper: &str, section: &str) -> Result<Option<Fra
                 .with_details(json!({"candidates":candidates})),
         );
     }
+    let start_title = first
+        .title
+        .as_deref()
+        .or(first.text.as_deref())
+        .unwrap_or("");
+    let start_depth = heading_depth(start_title);
+    let stops_section = |r: &layout_index::RawLayoutRegion| {
+        if !heading(r) {
+            return false;
+        }
+        match start_depth {
+            Some(depth) => {
+                let next_title = r.title.as_deref().or(r.text.as_deref()).unwrap_or("");
+                match heading_depth(next_title) {
+                    Some(next_depth) => next_depth <= depth,
+                    // Unnumbered minor heading inside a numbered section (e.g. paragraph title)
+                    // does not end the section unless we started from a leaf subsection.
+                    None => depth >= 3,
+                }
+            }
+            None => true,
+        }
+    };
     let text = std::iter::once(first)
-        .chain(regions[i + 1..].iter().copied().take_while(|r| !heading(r)))
+        .chain(
+            regions[i + 1..]
+                .iter()
+                .copied()
+                .take_while(|r| !stops_section(r)),
+        )
         .filter_map(|r| r.text.as_deref().or(r.title.as_deref()))
         .collect::<Vec<_>>()
         .join("\n");
-    Ok(Some(Fragment::new(
-        text,
-        json!({"page":first.page_index+1,"section":section}),
+    let start_info = pdf_file(vault, paper)
+        .ok()
+        .and_then(|pdf| relative(vault, &pdf).ok())
+        .and_then(|pdf_rel| {
+            let rev = page_revision(vault, paper).ok()?;
+            let page = first.page_index + 1;
+            let loc = json!({"page":page,"region":first.id});
+            let cite = make_citation(vault, paper, &rev, "body", &loc).ok()?;
+            Some(json!({
+                "page": page,
+                "region": first.id,
+                "pdf": format!(
+                    "{}#page={}",
+                    pdf_rel
+                        .replace('%', "%25")
+                        .replace('#', "%23")
+                        .replace('?', "%3F")
+                        .replace(' ', "%20"),
+                    page
+                ),
+                "cite": cite
+            }))
+        });
+    Ok(Some((
+        Fragment::new(text, json!({"page":first.page_index+1,"section":section})),
+        start_info,
     )))
 }
 
@@ -683,19 +826,42 @@ pub(super) fn read_bounded(
             )?;
             out["metadata"] = paper_detail(vault, &record, false)?;
             let assets = &out["metadata"]["assets"];
-            out["coverage"] = json!({"tex":assets["tex"].is_string(),"markdown":assets["body"].is_string(),"pdf":assets["pdf"].is_string(),"layout":layout_file(vault,&source).is_ok(),"abstract":record.abstract_text.as_deref().is_some_and(|s|!s.trim().is_empty())});
+            let layout_ok = layout_file(vault, &source).is_ok();
+            let loaded_layout = if layout_ok {
+                layout_index::load_raw_layout(vault, &source).ok()
+            } else {
+                None
+            };
+            let page_count = loaded_layout.as_ref().map(layout_index::page_count);
+            out["coverage"] = json!({
+                "tex": assets["tex"].is_string(),
+                "markdown": assets["body"].is_string(),
+                "pdf": assets["pdf"].is_string(),
+                "layout": layout_ok,
+                "notes": assets["notes"].is_string(),
+                "abstract": record.abstract_text.as_deref().is_some_and(|s| !s.trim().is_empty()),
+                "page_count": page_count,
+            });
             if !full_text {
                 return Ok(out);
             }
             let mut titles = outline(&absolute);
-            if titles.is_empty() && layout_file(vault, &source).is_ok() {
-                if let Ok(layout) = layout_index::load_raw_layout(vault, &source) {
-                    titles = layout_index::document_anchors(&layout)
+            if titles.is_empty() {
+                if let Some(layout) = loaded_layout.as_ref() {
+                    let all: Vec<String> = layout_index::document_anchors(layout)
                         .into_iter()
                         .filter(|r| r.kind == "section")
                         .filter_map(|r| r.title.or(r.text))
-                        .filter(|s| s.chars().count() <= 96)
-                        .take(16)
+                        .filter(|s| !s.trim().is_empty() && s.chars().count() <= 96)
+                        .collect();
+                    let top: Vec<String> = all
+                        .iter()
+                        .filter(|t| heading_depth(t).is_some_and(|d| d <= 1))
+                        .cloned()
+                        .collect();
+                    titles = if top.len() >= 4 { top } else { all }
+                        .into_iter()
+                        .take(24)
                         .collect();
                 }
             }
@@ -786,20 +952,38 @@ pub(super) fn read_bounded(
                 }
                 return Ok(result);
             }
+            let paper_for_start = source.clone();
             if let Some(section) = &input.section {
                 if absolute.join("source/layout.json").exists() {
-                    if let Some(fragment) = layout_section(vault, &source, section)? {
-                        return window.render(
+                    if let Some((fragment, start_info)) = layout_section(vault, &source, section)? {
+                        let mut result = window.render(
                             &source,
                             "body",
                             &page_revision(vault, &source)?,
                             vec![fragment],
-                        );
+                        )?;
+                        if let Some(start) = start_info {
+                            result["section_start"] = start;
+                        }
+                        return Ok(result);
                     }
                 }
             }
             if vault.join(&source).join("PAPER.md").exists() {
                 source = format!("{source}/PAPER.md");
+                if let Some(section) = input.section.as_deref() {
+                    let path = existing(vault, &source)?;
+                    let rel = relative(vault, &path)?;
+                    let text = read_text(&path)?;
+                    let revision = content_revision(text.as_bytes());
+                    let fragment = selected_text(&text, &input, locator)
+                        .map_err(|e| window.cite_candidates(&rel, "body", &revision, e))?;
+                    let mut result = window.render(&rel, "body", &revision, vec![fragment])?;
+                    if let Some(start) = section_start(vault, &paper_for_start, section) {
+                        result["section_start"] = start;
+                    }
+                    return Ok(result);
+                }
             } else {
                 let rev = page_revision(vault, &source)?;
                 let (fragments, _) = physical(vault, &source, &input, false)?;

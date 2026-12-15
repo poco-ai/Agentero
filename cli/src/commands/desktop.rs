@@ -29,15 +29,38 @@ fn turn_mailbox(globals: &GlobalOpts) -> Option<PathBuf> {
     Some(dir)
 }
 
+/// Tolerate an explicit `--vault` flag only when it resolves to the exact vault
+/// already bound by `AGENTERO_VAULT`; reject mismatches consistently.
+pub fn validate_hosted_vault(globals: &GlobalOpts) -> Result<(), CliError> {
+    let Some(flag) = globals.vault_flag.as_deref() else {
+        return Ok(());
+    };
+    let same = std::env::var(agentero_core::features::context::VAULT_ENV)
+        .ok()
+        .map(|v| v.trim().to_owned())
+        .filter(|v| !v.is_empty())
+        .and_then(|bound| {
+            let expected = crate::resolve::named_vault(std::path::Path::new(&bound)).ok()?;
+            let provided = crate::resolve::named_vault(flag).ok()?;
+            Some(expected == provided)
+        })
+        .unwrap_or(false);
+    if same {
+        Ok(())
+    } else {
+        Err(CliError::new(
+            "context_scope",
+            "a hosted turn selects its vault",
+            ExitCode::NeedsConfirmation,
+        ))
+    }
+}
+
 pub async fn run(route: &str, args: Value, globals: &GlobalOpts) -> Result<Value, CliError> {
     let wait = args["wait"].as_u64().unwrap_or(0).min(300);
     let token = turn_token();
-    if token.is_some() && globals.vault_flag.is_some() {
-        return Err(CliError::new(
-            "scope_denied",
-            "hosted calls select their vault",
-            ExitCode::NeedsConfirmation,
-        ));
+    if token.is_some() {
+        validate_hosted_vault(globals)?;
     }
     let mailbox = if token.is_some() {
         turn_mailbox(globals)

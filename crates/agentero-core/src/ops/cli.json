@@ -3519,8 +3519,14 @@
 			{
 				"name": "brief",
 				"kind": "bool",
-				"help": "只展示直接子命令和示例",
-				"help_en": "Show direct children and examples only (JSON)"
+				"help": "只展示直接子命令和示例（分组帮助 JSON 默认开启）",
+				"help_en": "Show direct children and examples only (default for group JSON help)"
+			},
+			{
+				"name": "full",
+				"kind": "bool",
+				"help": "展开完整递归命令树与原始参数定义（JSON）",
+				"help_en": "Expand full recursive command tree and raw parameter schema (JSON)"
 			},
 			{
 				"name": "command",

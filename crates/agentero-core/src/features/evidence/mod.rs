@@ -6,7 +6,7 @@ mod read;
 mod relations;
 mod search;
 
-pub use access::{execute_scoped, scoped_operation};
+pub use access::{execute_scoped, scoped_operation, SCOPED_OPERATIONS};
 pub use read::{page_revision, read};
 pub use relations::{relations, relations_page};
 pub use search::{search, source_kind};

@@ -130,13 +130,7 @@ pub async fn run(op: &Operation, a: Value, g: &GlobalOpts) -> Result<Value, CliE
             .tool
             .is_some_and(agentero_core::features::evidence::scoped_operation)
         {
-            if g.vault_flag.is_some() {
-                return Err(CliError::new(
-                    "context_scope",
-                    "a hosted turn selects its vault",
-                    ExitCode::NeedsConfirmation,
-                ));
-            }
+            desktop::validate_hosted_vault(g)?;
             let name = op.tool.unwrap();
             return desktop::run_granted(name, normalize(op, a)?, g).await;
         }
@@ -147,12 +141,24 @@ pub async fn run(op: &Operation, a: Value, g: &GlobalOpts) -> Result<Value, CliE
             && !op.path.starts_with("run ")
             && !op.path.starts_with("metric ")
         {
-            return Err(CliError::new(
+            let mut allowed_commands: Vec<&str> = evidence::SCOPED_OPERATIONS
+                .iter()
+                .map(|(_, cli)| *cli)
+                .collect();
+            allowed_commands.push("app present");
+            let mut err = CliError::with_details(
                 "context_scope",
-                "operation is outside the current turn grant",
+                format!("operation `{}` is outside the current turn grant", op.path),
+                json!({
+                    "operation": op.path,
+                    "allowed_commands": allowed_commands,
+                }),
                 ExitCode::NeedsConfirmation,
-            )
-            .with_next("read"));
+            );
+            if matches!(op.path, "paper get" | "paper list" | "file list") {
+                err = err.with_next("read");
+            }
+            return Err(err);
         }
     }
     if op.path == "vault list" {

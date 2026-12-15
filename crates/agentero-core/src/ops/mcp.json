@@ -457,7 +457,9 @@
 							"markdown": { "type": "boolean" },
 							"pdf": { "type": "boolean" },
 							"layout": { "type": "boolean" },
-							"abstract": { "type": "boolean" }
+							"notes": { "type": "boolean" },
+							"abstract": { "type": "boolean" },
+							"page_count": { "type": ["integer", "null"] }
 						},
 						"additionalProperties": false
 					},

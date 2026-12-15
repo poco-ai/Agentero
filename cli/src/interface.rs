@@ -123,6 +123,83 @@ pub static OPERATIONS: LazyLock<Vec<Operation>> = LazyLock::new(|| {
     catalog
 });
 
+fn is_turn_allowed_path(path: &str, tool: Option<&str>) -> bool {
+    tool.is_some_and(agentero_core::features::evidence::scoped_operation)
+        || path == "app present"
+        || path.starts_with("app ")
+        || path.starts_with("machine ")
+        || path.starts_with("campaign ")
+        || path.starts_with("run ")
+        || path.starts_with("metric ")
+}
+
+fn compact_param(p: &Parameter) -> Value {
+    let mut map = Map::new();
+    map.insert("name".into(), Value::String(p.name.into()));
+    map.insert("help".into(), Value::String(p.help_en.clone()));
+    if p.positional {
+        map.insert("positional".into(), Value::Bool(true));
+    }
+    if p.required {
+        map.insert("required".into(), Value::Bool(true));
+    }
+    if p.many {
+        map.insert("many".into(), Value::Bool(true));
+    }
+    if let Some(kind) = p.kind {
+        map.insert("kind".into(), Value::String(kind.into()));
+    }
+    if let Some(default) = p.default {
+        map.insert("default".into(), Value::String(default.into()));
+    }
+    if let Some(choices) = &p.choices {
+        map.insert("choices".into(), serde_json::json!(choices));
+    }
+    if let Some(min) = p.min {
+        map.insert("min".into(), serde_json::json!(min));
+    }
+    if let Some(max) = p.max {
+        map.insert("max".into(), serde_json::json!(max));
+    }
+    Value::Object(map)
+}
+
+pub fn compact_operation(op: &Operation) -> Value {
+    let scoped = std::env::var_os("AGENTERO_CONTEXT_GRANT").is_some();
+    let mut map = Map::new();
+    map.insert("path".into(), Value::String(op.path.into()));
+    map.insert("about".into(), Value::String(op.about_en.clone()));
+    if !op.example.is_empty() {
+        map.insert("example".into(), Value::String(op.example.clone()));
+    }
+    if let Some(returns) = &op.returns {
+        map.insert("returns".into(), Value::String(returns.clone()));
+    }
+    if let Some(tool) = op.tool {
+        map.insert("tool".into(), Value::String(tool.into()));
+    }
+    if let Some(spec) = agentero_core::ops::get(&op.path.replace(' ', ".")) {
+        map.insert("permission".into(), serde_json::json!(spec.permission));
+    }
+    if scoped {
+        let evidence = op
+            .tool
+            .is_some_and(agentero_core::features::evidence::scoped_operation);
+        map.insert("evidence".into(), Value::Bool(evidence));
+        map.insert(
+            "turn_allowed".into(),
+            Value::Bool(is_turn_allowed_path(op.path, op.tool)),
+        );
+    }
+    if !op.args.is_empty() {
+        map.insert(
+            "args".into(),
+            Value::Array(op.args.iter().map(compact_param).collect()),
+        );
+    }
+    Value::Object(map)
+}
+
 pub fn brief_help(prefix: &str) -> Value {
     let scoped = std::env::var_os("AGENTERO_CONTEXT_GRANT").is_some();
     let mut children = Vec::new();
@@ -133,24 +210,68 @@ pub fn brief_help(prefix: &str) -> Value {
         if op.path.rsplit_once(' ').map_or("", |(group, _)| group) != prefix {
             continue;
         }
-        let mut child = serde_json::json!({"path":op.path,"summary":op.about_en,"example":op.example.lines().next()});
+        let mut child = serde_json::json!({
+            "path": op.path,
+            "summary": op.about_en,
+            "example": op.example.lines().next(),
+        });
+        let child_prefix = format!("{} ", op.path);
+        let is_group = op.result.is_none();
         if scoped {
-            child["evidence"] = Value::Bool(
-                op.tool
-                    .is_some_and(agentero_core::features::evidence::scoped_operation),
-            );
+            if is_group {
+                let ev_cmds: Vec<&str> = OPERATIONS
+                    .iter()
+                    .filter(|c| {
+                        !c.hidden
+                            && c.path.starts_with(&child_prefix)
+                            && c.tool
+                                .is_some_and(agentero_core::features::evidence::scoped_operation)
+                    })
+                    .map(|c| c.path)
+                    .collect();
+                let group_allowed = !ev_cmds.is_empty()
+                    || OPERATIONS.iter().any(|c| {
+                        !c.hidden
+                            && c.path.starts_with(&child_prefix)
+                            && is_turn_allowed_path(c.path, c.tool)
+                    });
+                child["evidence"] = Value::Bool(!ev_cmds.is_empty());
+                child["turn_allowed"] = Value::Bool(group_allowed);
+                if !ev_cmds.is_empty() {
+                    child["evidence_commands"] = serde_json::json!(ev_cmds);
+                }
+            } else {
+                child["evidence"] = Value::Bool(
+                    op.tool
+                        .is_some_and(agentero_core::features::evidence::scoped_operation),
+                );
+                child["turn_allowed"] = Value::Bool(is_turn_allowed_path(op.path, op.tool));
+            }
         }
-        if let Some(spec) = agentero_core::ops::get(op.path) {
+        if let Some(spec) = agentero_core::ops::get(&op.path.replace(' ', ".")) {
             child["permission"] = serde_json::json!(spec.permission);
         }
         children.push(child);
     }
     if children.is_empty() {
         if let Some(op) = operation(prefix) {
-            children.push(serde_json::json!(op));
+            children.push(compact_operation(op));
         }
     }
     serde_json::json!({"path":prefix,"commands":children})
+}
+
+pub fn json_help(prefix: &str, full: bool) -> Value {
+    if !full {
+        return brief_help(prefix);
+    }
+    let children: Vec<_> = OPERATIONS
+        .iter()
+        .filter(|op| {
+            prefix.is_empty() || op.path == prefix || op.path.starts_with(&format!("{prefix} "))
+        })
+        .collect();
+    serde_json::json!({"path": prefix, "commands": children})
 }
 
 pub fn operation(path: &str) -> Option<&'static Operation> {

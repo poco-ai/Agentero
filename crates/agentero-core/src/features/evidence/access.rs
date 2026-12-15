@@ -11,12 +11,17 @@ pub(super) fn check_resolved(root: &Path, rel: &str, canonical: &Path) -> Result
     Ok(())
 }
 
+/// `(tool_name, cli_command_path)` pairs authorized under a scoped desktop turn.
+pub const SCOPED_OPERATIONS: &[(&str, &str)] = &[
+    ("evidence_search", "search"),
+    ("evidence_read", "read"),
+    ("paper_relations", "paper relations"),
+    ("paper_regions", "paper regions"),
+];
+
 /// Keep dispatch and discovery aligned with the host grant.
 pub fn scoped_operation(name: &str) -> bool {
-    matches!(
-        name,
-        "evidence_search" | "evidence_read" | "paper_relations" | "paper_regions"
-    )
+    SCOPED_OPERATIONS.iter().any(|(tool, _)| *tool == name)
 }
 
 /// Run one operation with host-owned authority. The host serializes requests
@@ -84,8 +89,16 @@ fn run(
                 "Citation appears to be missing agentero://cite/",
             ));
         }
+        let normalized_in_scope = {
+            let clean = raw.replace('\\', "/");
+            let trimmed = clean.trim_start_matches("./");
+            validate_rel(trimmed).is_ok() && permitted(trimmed)
+        };
         let rel = search::resolve_source(vault, raw).map_err(|e| {
-            if e.code() == "invalid_citation" {
+            if e.code() == "invalid_citation"
+                || (normalized_in_scope
+                    && matches!(e.code(), "source_not_found" | "paper_ambiguous"))
+            {
                 e
             } else {
                 denied()

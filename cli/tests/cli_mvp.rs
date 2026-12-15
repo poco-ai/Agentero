@@ -147,7 +147,7 @@ fn help_and_tool_inventory_agree_with_the_command_tree() {
     let tmp = tempdir().unwrap();
     let v = tmp.path().join("v");
     create_vault(&v);
-    let tree = ok(&v, &["help"]);
+    let tree = ok(&v, &["help", "--full"]);
     let cmds = tree["commands"].as_array().unwrap();
     assert_eq!(cmds.iter().filter(|c| !c["result"].is_null()).count(), 86);
     for op in cmds {

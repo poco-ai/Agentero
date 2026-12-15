@@ -214,9 +214,13 @@ fn fingerprint_of(
     allowed.sort_by(|left, right| {
         (left.kind_key(), left.path.as_str()).cmp(&(right.kind_key(), right.path.as_str()))
     });
+    let commands: Vec<&str> = evidence::SCOPED_OPERATIONS
+        .iter()
+        .map(|(_, cli)| *cli)
+        .collect();
     let payload = serde_json::json!({
         "profile": TOOL_PROFILE,
-        "commands": ["search", "read", "paper relations"],
+        "commands": commands,
         "expansion": expansion,
         "allowed": allowed.iter().map(|source| serde_json::json!({
             "kind": source.kind,

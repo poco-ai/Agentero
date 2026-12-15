@@ -24,7 +24,7 @@ use std::sync::{
 
 pub const CLI_TASK_ID: &str = "agentero-cli-task";
 
-fn help_target(args: &[OsString]) -> Option<Command> {
+fn help_target(args: &[OsString]) -> Option<(Vec<String>, Command)> {
     let mut words = args.iter().take_while(|x| x.as_os_str() != "--").peekable();
     if !words
         .clone()
@@ -33,6 +33,7 @@ fn help_target(args: &[OsString]) -> Option<Command> {
         return None;
     }
     let mut current = interface::root();
+    let mut route = Vec::new();
     while let Some(word) = words.next() {
         let Some(word) = word.to_str() else { continue };
         if matches!(word, "--vault" | "--color") {
@@ -43,14 +44,15 @@ fn help_target(args: &[OsString]) -> Option<Command> {
             continue;
         }
         if let Some(child) = current.find_subcommand(word) {
-            current = child.clone()
+            route.push(word.to_owned());
+            current = child.clone();
         } else if current.has_subcommands() {
             return None;
         } else {
             break;
         }
     }
-    Some(current)
+    Some((route, current))
 }
 
 fn display_help(body: impl std::fmt::Display, json: bool) -> ExitCode {
@@ -101,8 +103,15 @@ fn main() -> ExitCode {
         .iter()
         .take_while(|x| x.as_os_str() != "--")
         .any(|x| x.as_os_str() == "--json");
-    if let Some(mut cmd) = help_target(&argv) {
-        return display_help(cmd.render_long_help(), json_mode);
+    if let Some((route, mut cmd)) = help_target(&argv) {
+        if json_mode {
+            let full = argv
+                .iter()
+                .take_while(|x| x.as_os_str() != "--")
+                .any(|x| x.as_os_str() == "--full");
+            return display_help(interface::json_help(&route.join(" "), full), true);
+        }
+        return display_help(cmd.render_long_help(), false);
     }
     let paper_read = argv
         .windows(2)
@@ -156,18 +165,8 @@ fn main() -> ExitCode {
         }
         if json {
             let prefix = target.join(" ");
-            if path == "help" && m.get_flag("brief") {
-                return display_help(interface::brief_help(&prefix), true);
-            }
-            let children: Vec<_> = interface::OPERATIONS
-                .iter()
-                .filter(|op| {
-                    prefix.is_empty()
-                        || op.path == prefix
-                        || op.path.starts_with(&format!("{prefix} "))
-                })
-                .collect();
-            return display_help(json!({"path":prefix,"commands":children}), true);
+            let full = path == "help" && m.get_flag("full") && !m.get_flag("brief");
+            return display_help(interface::json_help(&prefix, full), true);
         } else {
             return display_help(cmd.clone().render_long_help(), false);
         }
@@ -361,6 +360,7 @@ fn print_result(
 }
 
 fn fail(e: CliError, json_mode: bool) -> ExitCode {
+    let exit = e.exit_code();
     let hint = match e.code.as_str() {
         "ambiguous_quote" | "ambiguous_section" | "paper_ambiguous" | "ambiguous" => {
             "Choose one of the candidates in details and retry with its citation, locator, or path."
@@ -384,9 +384,11 @@ fn fail(e: CliError, json_mode: bool) -> ExitCode {
             e.code.as_str(),
             "busy" | "rate_limited" | "service_unavailable" | "provider_unavailable"
         );
-        let mut error = json!({"code":e.code,"message":e.message,"details":e.details,"hint":hint,"retryable":retryable});
-        if let Some(next) = e.details.get("next") {
-            error["next"] = next.clone();
+        let mut details = *e.details;
+        let next = details.as_object_mut().and_then(|map| map.remove("next"));
+        let mut error = json!({"code":e.code,"message":e.message,"details":details,"hint":hint,"retryable":retryable});
+        if let Some(next) = next {
+            error["next"] = next;
         }
         eprintln!("{}", json!({"error":error}))
     } else {
@@ -395,5 +397,5 @@ fn fail(e: CliError, json_mode: bool) -> ExitCode {
             eprintln!("{hint}")
         }
     }
-    ExitCode::from(e.exit_code() as u8)
+    ExitCode::from(exit as u8)
 }

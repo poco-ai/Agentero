@@ -114,7 +114,13 @@ impl HostedTurn {
                 .as_str()
                 .filter(|s| s.starts_with("agentero://hit/"))
             {
-                args["source"] = json!(usage.hits.get(handle).ok_or_else(denied)?);
+                let uri = usage.hits.get(handle).ok_or_else(|| {
+                    AppError::domain(
+                        "invalid_citation",
+                        "Unknown or expired read_ref for this turn; repeat search or read the authorized path",
+                    )
+                })?;
+                args["source"] = json!(uri);
             }
         }
         let (mut result, spent, sources) =
