@@ -426,7 +426,7 @@
 		"remoteHostLabel": "SSH host",
 		"remoteHostPlaceholder": "gpu01 or user@host",
 		"remotePathLabel": "Remote vault path",
-		"remotePathPlaceholder": "/home/you/research-vault",
+		"remotePathPlaceholder": "/home/you/research",
 		"remoteConnect": "Connect",
 		"remoteCancel": "Cancel",
 		"remoteConnecting": "Connecting…",

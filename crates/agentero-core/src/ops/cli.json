@@ -6,7 +6,7 @@
 		"args": [
 			{
 				"name": "vault",
-				"help": "Vault ID 或本地根目录",
+				"help": "知识库 ID 或本地根目录",
 				"help_en": "Vault ID or local root directory"
 			},
 			{
@@ -42,7 +42,7 @@
 		"sideEffects": "read",
 		"permission": "vault:read",
 		"stability": "stable",
-		"about": "在指定材料或整个 Vault 内查找可引用的出处",
+		"about": "在指定材料或整个知识库中查找可引用的内容",
 		"example": "agentero search \"batch size\" --in papers/atlas --kind body",
 		"tool": "evidence_search",
 		"result": "Sources",
@@ -113,7 +113,7 @@
 		"sideEffects": "read",
 		"permission": "vault:read",
 		"stability": "stable",
-		"about": "按引用、论文或文件读取有位置的原文",
+		"about": "读取论文、文件或引用片段，并返回原文位置",
 		"example": "agentero read papers/atlas --page 8\nagentero search \"batch size\" --limit 1 --plain | agentero read -",
 		"tool": "evidence_read",
 		"result": "Passage",
@@ -124,14 +124,14 @@
 					"field": "source",
 					"decode": "sourceOrStdin"
 				},
-				"help": "论文 ID、Vault 相对路径或命中的 cite",
+				"help": "论文 ID、相对于知识库根目录的路径，或搜索结果中的 cite",
 				"positional": true,
 				"required": true,
 				"help_en": "Source reference, citation or vault-relative path"
 			},
 			{
 				"name": "part",
-				"help": "读取论文的哪个部分或呈现形式",
+				"help": "要读取的内容或版面信息",
 				"default": "auto",
 				"choices": ["auto", "body", "notes", "metadata", "layout"],
 				"help_en": "Select the part or representation to read"
@@ -142,12 +142,12 @@
 					"field": "pages",
 					"decode": "pages"
 				},
-				"help": "物理页从 1 起，例 8 或 1-3,7",
+				"help": "PDF 页码从 1 开始，例如 8 或 1-3,7",
 				"help_en": "Physical page selection, for example 1-3,7"
 			},
 			{
 				"name": "section",
-				"help": "章节标题或稳定章节标识；同名时报候选",
+				"help": "章节标题。多个章节同名时返回候选位置",
 				"help_en": "Select a section by name or ID"
 			},
 			{
@@ -181,12 +181,12 @@
 			}
 		],
 		"about_en": "Read original material by citation, paper or vault-relative path",
-		"behavior": "page、section、region、quote、lines 互斥。part=layout 需要单页或一个 region。多页正文保留分页，lines 用于文本。引用自带定位，禁止再传定位器。无定位时，论文给摘要与可读入口，文本文件从首行开始，目录返回子项。body 优先 TeX、PAPER.md、版面，再尝试 PDF 文本；指定页和区域只用有对应坐标的源。原生 PDF 有文本层即可按页读。长内容带续读游标。",
+		"behavior": "一次只能指定 --page、--section、--region、--quote 或 --lines 中的一项。引用已包含位置，无需再指定。--part layout 需要指定单页或单个区域。未指定位置时，默认返回论文摘要和可用材料、从首行读取文本文件，或列出目录内容。读取正文时依次尝试 TeX、PAPER.md、版面分析结果和 PDF 文本。按页或区域读取时只使用能核对位置的材料。长文可用 next_cursor 继续读取。",
 		"returns": "Passage · source, revision, text, evidence, entries, regions, metadata, next_cursor, truncated"
 	},
 	{
 		"path": "paper",
-		"about": "管理题录、导入导出、论文资产与引用关系",
+		"about": "导入或导出论文，管理题录、相关文件和引用关系",
 		"example": "agentero paper list --state unread\nagentero paper import id 1706.03762\nagentero paper relations papers/atlas",
 		"args": [],
 		"about_en": "Manage papers, notes, assets and citation relationships"
@@ -196,7 +196,7 @@
 		"sideEffects": "read",
 		"permission": "vault:read",
 		"stability": "stable",
-		"about": "按题录筛选馆藏论文",
+		"about": "按题录筛选已收录的论文",
 		"example": "agentero paper list --tag survey --state unread",
 		"tool": "paper_list",
 		"result": "Papers",
@@ -269,14 +269,14 @@
 		"sideEffects": "read",
 		"permission": "vault:read",
 		"stability": "stable",
-		"about": "查看一篇论文的元数据、资产与路径",
+		"about": "查看论文的题录信息和相关文件路径",
 		"example": "agentero paper get papers/atlas",
 		"tool": "paper_get",
 		"result": "PaperDetail",
 		"args": [
 			{
 				"name": "paper",
-				"help": "馆藏论文 ID 或库内论文目录",
+				"help": "论文 ID 或论文在知识库中的目录",
 				"positional": true,
 				"required": true,
 				"help_en": "Paper ID or vault-relative paper folder"
@@ -289,7 +289,7 @@
 			}
 		],
 		"about_en": "Inspect a paper, its assets and its current revision",
-		"behavior": "返回 DOI、arXiv ID、作者、状态、标签和实际存在的 PDF、TeX、正文、笔记、批注位置，路径相对 Vault。",
+		"behavior": "返回 DOI、arXiv ID、作者、状态、标签和实际存在的 PDF、TeX、正文、笔记、批注位置，所有路径均相对于知识库根目录。",
 		"returns": "PaperDetail · id, path, title, state, tags, revision, authors, venue, date, doi, arxiv, status, abstract, assets"
 	},
 	{
@@ -538,7 +538,7 @@
 			}
 		],
 		"about_en": "Discover papers online with keywords or categories",
-		"behavior": "至少一个 keyword 或 category。since≤until，limit≤candidates。hybrid 需要本机配置的 embedding profile；只有已选 Vault 时才去除馆藏项。只查询，不入库。",
+		"behavior": "至少指定一个 keyword 或 category。since 不能晚于 until，limit 不能超过 candidates。使用 hybrid 前，请先在本机配置嵌入模型。选择知识库后会排除已收录的论文。只查询，不入库。",
 		"returns": "Candidates · items"
 	},
 	{
@@ -554,7 +554,7 @@
 		"args": [
 			{
 				"name": "paper",
-				"help": "馆藏论文 ID 或库内论文目录",
+				"help": "论文 ID 或论文在知识库中的目录",
 				"many": true,
 				"help_en": "Paper ID or vault-relative paper folder"
 			},
@@ -600,7 +600,7 @@
 			}
 		],
 		"about_en": "Export selected catalog records to a bibliography or text citations",
-		"behavior": "不指定筛选导出全库；论文集合、文件夹与标签筛选取交集，标签逐字匹配（忽略 ASCII 大小写）。bibtex 与 text 本地生成（离线），其余格式走 translator（在线）；导出结果附核查报告（report）。默认写 stdout；已有目标文件报冲突。",
+		"behavior": "未指定筛选条件时导出整个论文库。论文集合、文件夹与标签筛选取交集，标签逐字匹配（忽略 ASCII 大小写）。bibtex 与 text 本地生成（离线），其余格式走 translator（在线）；导出结果附核查报告（report）。默认写 stdout；已有目标文件报冲突。",
 		"returns": "Export · format, content, path, count, report"
 	},
 	{
@@ -615,7 +615,7 @@
 		"args": [
 			{
 				"name": "paper",
-				"help": "馆藏论文 ID 或库内论文目录",
+				"help": "论文 ID 或论文在知识库中的目录",
 				"positional": true,
 				"required": true,
 				"help_en": "Paper ID or vault-relative paper folder"
@@ -692,7 +692,7 @@
 		"sideEffects": "read",
 		"permission": "vault:read",
 		"stability": "stable",
-		"about": "查看全库标签及论文数量",
+		"about": "查看论文库中的标签及各标签下的论文数",
 		"example": "agentero paper tag list",
 		"tool": "paper_tag_list",
 		"result": "Tags",
@@ -734,7 +734,7 @@
 		"args": [
 			{
 				"name": "paper",
-				"help": "馆藏论文 ID 或库内论文目录",
+				"help": "论文 ID 或论文在知识库中的目录",
 				"positional": true,
 				"required": true,
 				"help_en": "Paper ID or vault-relative paper folder"
@@ -764,7 +764,7 @@
 		"args": [
 			{
 				"name": "paper",
-				"help": "馆藏论文 ID 或库内论文目录",
+				"help": "论文 ID 或论文在知识库中的目录",
 				"positional": true,
 				"required": true,
 				"help_en": "Paper ID or vault-relative paper folder"
@@ -794,7 +794,7 @@
 		"args": [
 			{
 				"name": "paper",
-				"help": "馆藏论文 ID 或库内论文目录",
+				"help": "论文 ID 或论文在知识库中的目录",
 				"positional": true,
 				"required": true,
 				"help_en": "Paper ID or vault-relative paper folder"
@@ -842,7 +842,7 @@
 		"args": [
 			{
 				"name": "paper",
-				"help": "馆藏论文 ID 或库内论文目录",
+				"help": "论文 ID 或论文在知识库中的目录",
 				"positional": true,
 				"required": true,
 				"help_en": "Paper ID or vault-relative paper folder"
@@ -879,7 +879,7 @@
 		"args": [
 			{
 				"name": "paper",
-				"help": "馆藏论文 ID 或库内论文目录",
+				"help": "论文 ID 或论文在知识库中的目录",
 				"positional": true,
 				"required": true,
 				"help_en": "Paper ID or vault-relative paper folder"
@@ -917,7 +917,7 @@
 		"args": [
 			{
 				"name": "paper",
-				"help": "馆藏论文 ID 或库内论文目录",
+				"help": "论文 ID 或论文在知识库中的目录",
 				"positional": true,
 				"required": true,
 				"help_en": "Paper ID or vault-relative paper folder"
@@ -939,7 +939,7 @@
 		"args": [
 			{
 				"name": "paper",
-				"help": "馆藏论文 ID 或库内论文目录",
+				"help": "论文 ID 或论文在知识库中的目录",
 				"positional": true,
 				"required": true,
 				"help_en": "Paper ID or vault-relative paper folder"
@@ -953,7 +953,7 @@
 			},
 			{
 				"name": "local-only",
-				"help": "只返回已能定位到馆藏的论文",
+				"help": "只返回论文库中已收录的论文",
 				"kind": "bool",
 				"help_en": "Keep only matches in this vault"
 			},
@@ -973,7 +973,7 @@
 			}
 		],
 		"about_en": "Explore locally cached citation relationships",
-		"behavior": "references 来自缓存的参考文献；cited-by 按本地引用缓存反查；related 是参考文献中能匹配到馆藏的子集。返回覆盖范围、匹配依据与缓存状态。",
+		"behavior": "references 来自缓存的参考文献；cited-by 按本地引用缓存反查；related 只列出论文库中已收录的参考文献。返回覆盖范围、匹配依据与缓存状态。",
 		"returns": "Relations · items, next_cursor, coverage, cache_state"
 	},
 	{
@@ -988,7 +988,7 @@
 		"args": [
 			{
 				"name": "paper",
-				"help": "馆藏论文 ID 或库内论文目录",
+				"help": "论文 ID 或论文在知识库中的目录",
 				"positional": true,
 				"required": true,
 				"help_en": "Paper ID or vault-relative paper folder"
@@ -1057,7 +1057,7 @@
 		"args": [
 			{
 				"name": "paper",
-				"help": "馆藏论文 ID 或库内论文目录",
+				"help": "论文 ID 或论文在知识库中的目录",
 				"positional": true,
 				"required": true,
 				"help_en": "Paper ID or vault-relative paper folder"
@@ -1091,7 +1091,7 @@
 		"args": [
 			{
 				"name": "paper",
-				"help": "馆藏论文 ID 或库内论文目录",
+				"help": "论文 ID 或论文在知识库中的目录",
 				"positional": true,
 				"required": true,
 				"help_en": "Paper ID or vault-relative paper folder"
@@ -1118,7 +1118,7 @@
 		"args": [
 			{
 				"name": "paper",
-				"help": "馆藏论文 ID 或库内论文目录",
+				"help": "论文 ID 或论文在知识库中的目录",
 				"positional": true,
 				"required": true,
 				"help_en": "Paper ID or vault-relative paper folder"
@@ -1131,7 +1131,7 @@
 			},
 			{
 				"name": "page",
-				"help": "物理页从 1 起，例 8 或 1-3,7，最多 200 个不同页",
+				"help": "PDF 页码从 1 开始，例如 8 或 1-3,7，最多 200 个不同页",
 				"help_en": "Physical page selection, for example 1-3,7"
 			},
 			{
@@ -1155,13 +1155,13 @@
 		"sideEffects": "write",
 		"permission": "vault:write",
 		"stability": "internal",
-		"about": "将同一篇论文列入本库另一个论文目录",
+		"about": "将同一篇论文添加到当前知识库的另一个文件夹",
 		"example": "agentero paper link papers/atlas papers/reading",
 		"result": "Receipt",
 		"args": [
 			{
 				"name": "paper",
-				"help": "馆藏论文 ID 或库内论文目录",
+				"help": "论文 ID 或论文在知识库中的目录",
 				"positional": true,
 				"required": true,
 				"help_en": "Paper ID or vault-relative paper folder"
@@ -1183,20 +1183,20 @@
 		"sideEffects": "write",
 		"permission": "vault:write",
 		"stability": "internal",
-		"about": "将论文复制到另一个 Vault",
+		"about": "将论文复制到另一个知识库",
 		"example": "agentero paper copy papers/atlas --to-vault lab",
 		"result": "Receipt",
 		"args": [
 			{
 				"name": "paper",
-				"help": "馆藏论文 ID 或库内论文目录",
+				"help": "论文 ID 或论文在知识库中的目录",
 				"positional": true,
 				"required": true,
 				"help_en": "Paper ID or vault-relative paper folder"
 			},
 			{
 				"name": "to-vault",
-				"help": "目标库；源库由 --vault 或当前目录确定",
+				"help": "目标知识库。源知识库由 --vault 或当前目录确定",
 				"required": true,
 				"help_en": "Destination vault ID or directory"
 			},
@@ -1213,7 +1213,7 @@
 	},
 	{
 		"path": "file",
-		"about": "浏览与整理 Vault 内的文件、论文目录和回收站",
+		"about": "浏览与整理知识库内的文件、论文目录和回收站",
 		"example": "agentero file list drafts\nagentero file remove drafts/obsolete.md --dry-run",
 		"args": [],
 		"about_en": "Browse and organize vault files"
@@ -1223,14 +1223,14 @@
 		"sideEffects": "read",
 		"permission": "vault:read",
 		"stability": "stable",
-		"about": "浏览 Vault 内一个目录",
+		"about": "查看知识库中的文件夹内容",
 		"example": "agentero file list drafts",
 		"tool": "file_list",
 		"result": "Files",
 		"args": [
 			{
 				"name": "path",
-				"help": "操作的 Vault 相对路径",
+				"help": "相对于知识库根目录的路径",
 				"positional": true,
 				"help_en": "Vault-relative path"
 			},
@@ -1256,7 +1256,7 @@
 			}
 		],
 		"about_en": "List the children of a vault directory",
-		"behavior": "省略 path 从库根开始，只列一层。hidden 含普通隐藏项；管理目录与保留类型的约束始终生效。",
+		"behavior": "省略 path 时列出知识库根目录下的文件和文件夹，不展开子目录。hidden 含普通隐藏项；管理目录与保留类型的约束始终生效。",
 		"returns": "Files · items, next_cursor"
 	},
 	{
@@ -1264,14 +1264,14 @@
 		"sideEffects": "destructive",
 		"permission": "vault:write",
 		"stability": "internal",
-		"about": "创建、追加或替换一个 Vault 文件",
+		"about": "在知识库中创建文件、追加内容或替换文件",
 		"example": "agentero file write drafts/review.md --input ./review.md",
 		"tool": "file_write",
 		"result": "DocChange",
 		"args": [
 			{
 				"name": "path",
-				"help": "操作的 Vault 相对路径",
+				"help": "相对于知识库根目录的路径",
 				"positional": true,
 				"required": true,
 				"help_en": "Vault-relative path"
@@ -1327,7 +1327,7 @@
 		"args": [
 			{
 				"name": "source",
-				"help": "现有文件或目录的完整 Vault 相对路径",
+				"help": "现有文件或文件夹的路径，相对于知识库根目录",
 				"positional": true,
 				"required": true,
 				"help_en": "Source reference, citation or vault-relative path"
@@ -1341,7 +1341,7 @@
 			},
 			{
 				"name": "to-vault",
-				"help": "目标库；源库由 --vault 或当前目录确定",
+				"help": "目标知识库。源知识库由 --vault 或当前目录确定",
 				"help_en": "Destination vault ID or directory"
 			},
 			{
@@ -1352,7 +1352,7 @@
 			}
 		],
 		"about_en": "Move a file or paper folder to an exact destination",
-		"behavior": "destination 是完整目标路径。普通文件同库移动；论文及其组织目录可跨已授权 Vault，保留论文目录名、更新题录与双链，重名报冲突。dry-run 返回受影响条目。",
+		"behavior": "destination 是完整目标路径。普通文件只能在同一知识库内移动。论文及其所在文件夹可以移到其他已授权的知识库。移动时保留论文目录名，更新题录和双链，重名时报告冲突。dry-run 返回受影响条目。",
 		"returns": "Receipt · changed, items, preview"
 	},
 	{
@@ -1360,14 +1360,14 @@
 		"sideEffects": "destructive",
 		"permission": "vault:write",
 		"stability": "internal",
-		"about": "将文件或目录移入 Vault 回收站",
+		"about": "将文件或目录移入知识库回收站",
 		"example": "agentero file remove drafts/obsolete.md --dry-run",
 		"tool": "file_remove",
 		"result": "TrashChange",
 		"args": [
 			{
 				"name": "paths",
-				"help": "一个或多个 Vault 相对路径",
+				"help": "一个或多个路径，相对于知识库根目录",
 				"positional": true,
 				"many": true,
 				"required": true,
@@ -1494,7 +1494,7 @@
 		"args": [
 			{
 				"name": "paper",
-				"help": "馆藏论文 ID 或库内论文目录",
+				"help": "论文 ID 或论文在知识库中的目录",
 				"positional": true,
 				"required": true,
 				"help_en": "Paper ID or vault-relative paper folder"
@@ -1545,7 +1545,7 @@
 		"args": [
 			{
 				"name": "paper",
-				"help": "馆藏论文 ID 或库内论文目录",
+				"help": "论文 ID 或论文在知识库中的目录",
 				"positional": true,
 				"required": true,
 				"help_en": "Paper ID or vault-relative paper folder"
@@ -1574,7 +1574,7 @@
 		"args": [
 			{
 				"name": "paper",
-				"help": "馆藏论文 ID 或库内论文目录",
+				"help": "论文 ID 或论文在知识库中的目录",
 				"positional": true,
 				"required": true,
 				"help_en": "Paper ID or vault-relative paper folder"
@@ -1675,7 +1675,7 @@
 		"args": [
 			{
 				"name": "paper",
-				"help": "馆藏论文 ID 或库内论文目录",
+				"help": "论文 ID 或论文在知识库中的目录",
 				"positional": true,
 				"required": true,
 				"help_en": "Paper ID or vault-relative paper folder"
@@ -1724,7 +1724,7 @@
 		"args": [
 			{
 				"name": "paper",
-				"help": "馆藏论文 ID 或库内论文目录",
+				"help": "论文 ID 或论文在知识库中的目录",
 				"positional": true,
 				"required": true,
 				"help_en": "Paper ID or vault-relative paper folder"
@@ -1766,7 +1766,7 @@
 		"args": [
 			{
 				"name": "path",
-				"help": "操作的 Vault 相对路径",
+				"help": "相对于知识库根目录的路径",
 				"positional": true,
 				"required": true,
 				"help_en": "Vault-relative path"
@@ -1824,7 +1824,7 @@
 		"args": [
 			{
 				"name": "path",
-				"help": "操作的 Vault 相对路径",
+				"help": "相对于知识库根目录的路径",
 				"positional": true,
 				"required": true,
 				"help_en": "Vault-relative path"
@@ -1867,7 +1867,7 @@
 		"args": [
 			{
 				"name": "path",
-				"help": "操作的 Vault 相对路径",
+				"help": "相对于知识库根目录的路径",
 				"positional": true,
 				"required": true,
 				"help_en": "Vault-relative path"
@@ -1910,7 +1910,7 @@
 		"sideEffects": "read",
 		"permission": "vault:read",
 		"stability": "stable",
-		"about": "对 Vault 内全部研究表执行一条只读 SQL",
+		"about": "用只读 SQL 查询知识库中的所有研究表",
 		"example": "agentero analytics query \"SELECT method, AVG(accuracy) AS mean FROM results GROUP BY method\" --limit 100",
 		"tool": "analytics_query",
 		"result": "AnalyticsRows",
@@ -1948,14 +1948,14 @@
 		"args": [
 			{
 				"name": "path",
-				"help": "源研究表的 Vault 相对路径",
+				"help": "源研究表的路径，相对于知识库根目录",
 				"positional": true,
 				"required": true,
 				"help_en": "Source table path"
 			},
 			{
 				"name": "dest",
-				"help": "目标 .parquet 的 Vault 相对路径，须不存在",
+				"help": "目标 .parquet 文件的路径，相对于知识库根目录。请指定尚不存在的文件",
 				"positional": true,
 				"required": true,
 				"help_en": "New vault-relative .parquet destination"
@@ -2164,7 +2164,7 @@
 			}
 		],
 		"about_en": "Remove a subscription and its cached entries",
-		"behavior": "非交互必须 --yes。保留已经独立导入 Vault 的论文。",
+		"behavior": "非交互模式下必须指定 --yes。单独导入知识库的论文会保留。",
 		"returns": "Receipt · changed, items, preview"
 	},
 	{
@@ -2212,7 +2212,7 @@
 	},
 	{
 		"path": "vault",
-		"about": "创建、选择、检查或修复本地研究库",
+		"about": "创建、选择、检查或修复本地知识库",
 		"example": "agentero vault list",
 		"args": [],
 		"about_en": "Create, inspect and repair research vaults"
@@ -2222,13 +2222,13 @@
 		"sideEffects": "read",
 		"permission": "vault:read",
 		"stability": "stable",
-		"about": "列出当前调用者可见的 Vault",
+		"about": "列出有权访问的知识库",
 		"example": "agentero vault list",
 		"tool": "vault_list",
 		"result": "Vaults",
 		"args": [],
 		"about_en": "List known vaults and their paths",
-		"behavior": "终端列已登记的本地库；MCP 只列服务授予的库。返回短 ID、名称及当前库；绝对路径仅在本地终端显示。",
+		"behavior": "终端列出已登记的本地知识库，MCP 只列出已授权的知识库。结果包含短 ID 和名称，并标明当前知识库。只有本地终端显示绝对路径。",
 		"returns": "Vaults · items"
 	},
 	{
@@ -2236,12 +2236,12 @@
 		"sideEffects": "read",
 		"permission": "vault:read",
 		"stability": "internal",
-		"about": "查看所选库、目录和目录索引状态",
+		"about": "查看当前知识库的路径和索引状态",
 		"example": "agentero vault info --vault ./lab-papers",
 		"result": "Vault",
 		"args": [],
 		"about_en": "Inspect the current vault",
-		"behavior": "从当前目录的祖先也可定位库；无法选择时返回可操作的提示。",
+		"behavior": "从当前目录逐级向上查找知识库。无法确定知识库时会提示如何指定。",
 		"returns": "Vault · id, name, current, path, catalog_state, paper_count, outcome"
 	},
 	{
@@ -2249,25 +2249,25 @@
 		"sideEffects": "write",
 		"permission": "vault:write",
 		"stability": "internal",
-		"about": "在本机目录创建并登记一个 Vault",
+		"about": "在本地文件夹中创建并登记知识库",
 		"example": "agentero vault create ./lab-papers",
 		"result": "Vault",
 		"args": [
 			{
 				"name": "directory",
-				"help": "要创建的库目录",
+				"help": "新知识库所在的文件夹",
 				"positional": true,
 				"required": true,
 				"help_en": "Local directory"
 			},
 			{
 				"name": "name",
-				"help": "库的显示名称",
+				"help": "知识库的显示名称",
 				"help_en": "Vault display name"
 			}
 		],
 		"about_en": "Create or reuse a vault in a local directory",
-		"behavior": "目录缺省名称取最后一个路径分量，已存在的 Vault 返回 existing，非空且非 Vault 的目录报冲突。",
+		"behavior": "默认使用文件夹名作为知识库名称。如果文件夹已经是知识库，返回 existing。如果文件夹非空且不是知识库，报告冲突。",
 		"returns": "Vault · id, name, current, path, catalog_state, paper_count, outcome"
 	},
 	{
@@ -2275,7 +2275,7 @@
 		"sideEffects": "read",
 		"permission": "vault:read",
 		"stability": "internal",
-		"about": "诊断库、目录索引、链接与批注",
+		"about": "检查知识库结构、索引、链接和批注",
 		"example": "agentero vault check --area links --under notes",
 		"result": "Health",
 		"args": [
@@ -2301,7 +2301,7 @@
 		"sideEffects": "write",
 		"permission": "vault:write",
 		"stability": "internal",
-		"about": "预览或执行指定的库修复",
+		"about": "预览或执行选定的知识库修复操作",
 		"example": "agentero vault repair duplicate-records",
 		"result": "Repair",
 		"args": [
@@ -2326,18 +2326,18 @@
 	},
 	{
 		"path": "sync",
-		"about": "配置并运行 Vault 同步",
+		"about": "配置并运行知识库同步",
 		"example": "agentero sync status",
 		"args": [],
 		"about_en": "Connect a vault to remote storage and synchronize it",
-		"returns": "connect       连接指定类型的同步存储\n  test          验证绑定的存储及写入能力\n  run           执行一次双向同步\n  disconnect    解绑当前库并移除本地同步状态"
+		"returns": "connect       连接指定类型的同步存储\n  test          验证绑定的存储及写入能力\n  run           执行一次双向同步\n  disconnect    断开当前知识库的同步连接并清除本地同步记录"
 	},
 	{
 		"path": "sync status",
 		"sideEffects": "read",
 		"permission": "sync",
 		"stability": "internal",
-		"about": "查看当前库的同步绑定和上次结果",
+		"about": "查看当前知识库的同步配置和上次同步结果",
 		"example": "agentero sync status",
 		"result": "SyncState",
 		"args": [],
@@ -2542,7 +2542,7 @@
 		"sideEffects": "destructive",
 		"permission": "sync",
 		"stability": "internal",
-		"about": "解绑当前库并移除本地同步状态",
+		"about": "断开当前知识库的同步连接并清除本地同步记录",
 		"example": "agentero sync disconnect --yes",
 		"result": "Receipt",
 		"args": [
@@ -2598,7 +2598,7 @@
 		"sideEffects": "write",
 		"permission": "desktop",
 		"stability": "internal",
-		"about": "在桌面打开 Vault、文档、论文或引用",
+		"about": "在桌面端打开知识库、文档、论文或引用",
 		"example": "agentero app open papers/atlas",
 		"result": "View",
 		"args": [
@@ -2610,7 +2610,7 @@
 			}
 		],
 		"about_en": "Open or focus a resource in the desktop",
-		"behavior": "省略 target 打开所选 Vault。可唤起桌面；已打开正文时聚焦，引用尽量跳到原始位置。",
+		"behavior": "省略 target 时打开当前知识库。必要时启动桌面端。文档已打开时直接切换到该文档，打开引用时尽量跳转到原文。",
 		"returns": "View · view, window, path"
 	},
 	{
@@ -2727,13 +2727,13 @@
 		"sideEffects": "write",
 		"permission": "desktop",
 		"stability": "internal",
-		"about": "将本回合生成的 Vault 文件放到聊天产物卡片",
+		"about": "在对话中展示本轮生成的知识库文件",
 		"example": "agentero app present outputs/comparison.md --title \"实验对照\"",
 		"result": "Artifacts",
 		"args": [
 			{
 				"name": "paths",
-				"help": "一个或多个 Vault 相对路径",
+				"help": "一个或多个路径，相对于知识库根目录",
 				"positional": true,
 				"many": true,
 				"required": true,
@@ -2848,7 +2848,7 @@
 		"sideEffects": "read",
 		"permission": "vault:read",
 		"stability": "experimental",
-		"about": "列出当前 Vault 下的所有实验",
+		"about": "列出当前知识库下的所有实验",
 		"example": "agentero campaign list --json",
 		"result": "Campaigns",
 		"args": [],
@@ -3453,7 +3453,7 @@
 			},
 			{
 				"name": "allow-vault",
-				"help": "附加允许访问的 Vault，可重复",
+				"help": "允许访问的其他知识库，可重复指定",
 				"many": true,
 				"help_en": "Authorize this vault"
 			},
@@ -3477,7 +3477,7 @@
 			}
 		],
 		"about_en": "Run an MCP server on stdio or loopback HTTP",
-		"behavior": "所选库为默认库，--allow-vault 可重复追加其它授权库。HTTP 只绑定 loopback，默认生成当前进程专用的临时 bearer 凭据，也可以用 --token-input 指定；stdio 只输出协议帧。listen、token-input 仅用于 http。",
+		"behavior": "默认使用当前知识库。可重复指定 --allow-vault，授权访问其他知识库。HTTP 只绑定 loopback，默认生成当前进程专用的临时 bearer 凭据，也可以用 --token-input 指定；stdio 只输出协议帧。listen、token-input 仅用于 http。",
 		"returns": "Server · transport, address"
 	},
 	{
@@ -3491,7 +3491,7 @@
 		"args": [
 			{
 				"name": "allow-vault",
-				"help": "附加允许访问的 Vault，可重复",
+				"help": "允许访问的其他知识库，可重复指定",
 				"many": true,
 				"help_en": "Authorize this vault"
 			},
@@ -3524,14 +3524,14 @@
 			},
 			{
 				"name": "command",
-				"help": "从根开始的命令路径，各层用空格分隔",
+				"help": "命令和子命令之间用空格分隔，例如 paper list",
 				"positional": true,
 				"many": true,
 				"help_en": "Command path to describe"
 			}
 		],
 		"about_en": "Show help for a command path",
-		"behavior": "不带路径显示根帮助，路径可逐级跟进；--json 输出相应子树的参数、互斥组、结果与示例。",
+		"behavior": "不指定命令时显示总览。使用 --json 查看命令及其子命令的参数、互斥选项、返回结果和示例。",
 		"returns": "Help · 命令定义"
 	}
 ]

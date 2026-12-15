@@ -9,7 +9,7 @@
 打开论文时，当前论文会自动加入 Agent 上下文。你可以：
 
 - 直接输入问题。
-- 用 `@` 提及 Vault 中的任意路径。
+- 用 `@` 引用知识库中的文件或文件夹。
 - 输入 `/` 查找 Agent 提供的命令。
 - 把文件树中的文件或文件夹拖进输入框，随问题一起发给 Agent。
 - 在 PDF 中选中文本或批注并发送给 Agent。
@@ -38,8 +38,8 @@ Agent 回复时也可以接着写。后续消息会排队，等这条回复结�
 
 - `paper-reader` — 精读论文并写入 `NOTES.md`。
 - `paper-html-explainer` — 生成风格统一的离线交互式论文讲解页面（`explainer.html`）。
-- `agentero-cli` — 通过 CLI 执行 Vault 操作。
-- `vault-normalizer` — 将现有研究目录整理为 Agentero Vault 布局。
+- `agentero-cli` — 在知识库中检索论文、核对引用和管理笔记。
+- `vault-normalizer` — 按知识库的目录结构整理已有研究资料。
 - `deep-research` — 多轮研究并带引用。
 - `idea-evaluator` — 多角度评估研究想法。
 

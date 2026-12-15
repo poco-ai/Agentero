@@ -52,22 +52,21 @@ export function buildDoctorWikilinkAgentPrompt(input: {
 
 	const copy = zh
 		? {
-				role: "你在帮助修复 Agentero Vault 中失效的本地双链。",
-				vault: `Vault 路径：${input.vaultPath}`,
+				role: "请帮我修复当前知识库中失效的双链。",
+				vault: `知识库路径：${input.vaultPath}`,
 				taskTitle: "任务：",
 				tasks: [
-					"- 阅读列出的坏链（必要时查看附近笔记内容）。",
-					"- 合理使用 Vault 工具（读文件 / 搜索）定位正确目标。",
-					"- 先给出具体修改计划：每条写明 文件路径 + 旧链接文本 → 新链接文本。",
+					"- 检查列出的失效链接，必要时阅读链接附近的笔记。",
+					"- 在知识库中搜索或读取相关文件，找到正确的链接目标。",
+					"- 逐条列出文件路径、原链接和建议替换的链接。",
 					"- 在我明确同意之前，不要修改任何文件。",
-					"- 优先最小改动（只改链接 target / fragment 文本）。",
+					"- 只修改链接目标或锚点，保留显示文字。",
 					"- 保持 Obsidian 兼容的 [[wikilink]] / Markdown 链接写法。",
 				],
-				residualTitle: "轻量探测未能安全修复的链接：",
-				suggestionTitle:
-					"可选上下文 — Doctor 已给出的轻量修复建议（设置页中可能已勾选）：",
+				residualTitle: "无法自动修复的链接：",
+				suggestionTitle: "知识库诊断给出的修复建议（仅供参考）：",
 				issueTitle: "诊断出的全部双链问题：",
-				closing: "准备好后，只回复编号计划。在我确认 OK 之前不要写入。",
+				closing: "请只回复按序号排列的修改计划，等我确认后再写入。",
 			}
 		: {
 				role: "You are helping repair broken Vault-local wiki links in Agentero.",

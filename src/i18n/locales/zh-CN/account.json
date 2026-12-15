@@ -17,7 +17,7 @@
 	"session": "登录会话",
 	"signOutDescription": "退出此设备上的 Agentero 账号。",
 	"signInTitle": "连接你的研究空间",
-	"signInDescription": "登录后即可同步文献库与笔记、与团队协作，并管理云端服务。",
+	"signInDescription": "登录后即可同步论文和笔记、与团队协作，并管理云端服务。",
 	"cloudSync": {
 		"title": "云同步",
 		"usedOf": "已用 {{used}} / {{limit}}",
