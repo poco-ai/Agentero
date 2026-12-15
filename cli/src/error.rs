@@ -48,40 +48,45 @@ impl CliError {
     }
 
     pub fn domain(code: &str, message: &str, details: Value) -> Self {
-        let exit =
-            match code {
-                "usage" | "invalid_arguments" | "invalid_cursor" | "invalid_pages"
-                | "unknown_tool" => ExitCode::Usage,
-                "not_found"
-                | "vault_required"
-                | "vault_not_found"
-                | "profile_not_found"
-                | "paper_not_found"
-                | "source_not_found"
-                | "missing_layout"
-                | "layout_index_missing"
-                | "asset_missing"
-                | "mark_not_found" => ExitCode::Vault,
-                "revision_conflict"
-                | "already_exists"
-                | "stale_citation"
-                | "stale_cursor"
-                | "ambiguous"
-                | "ambiguous_section"
-                | "ambiguous_quote"
-                | "paper_ambiguous"
-                | "idempotency_conflict" => ExitCode::Conflict,
-                "scope_denied" | "budget_exhausted" | "permission_denied" | "context_scope"
-                | "experiment_locked" | "forbidden" | "full_text_required"
-                | "full_text_disabled" => ExitCode::NeedsConfirmation,
-                "host_unavailable"
-                | "busy"
-                | "rate_limited"
-                | "service_unavailable"
-                | "provider_unavailable" => ExitCode::Unavailable,
-                _ => ExitCode::Business,
-            };
+        let exit = match code {
+            "usage" | "invalid_citation" | "invalid_arguments" | "invalid_cursor"
+            | "invalid_pages" | "unknown_tool" => ExitCode::Usage,
+            "not_found"
+            | "vault_required"
+            | "vault_not_found"
+            | "profile_not_found"
+            | "paper_not_found"
+            | "source_not_found"
+            | "missing_layout"
+            | "layout_index_missing"
+            | "asset_missing"
+            | "mark_not_found" => ExitCode::Vault,
+            "revision_conflict"
+            | "already_exists"
+            | "stale_citation"
+            | "stale_cursor"
+            | "ambiguous"
+            | "ambiguous_section"
+            | "ambiguous_quote"
+            | "paper_ambiguous"
+            | "idempotency_conflict" => ExitCode::Conflict,
+            "scope_denied" | "budget_exhausted" | "permission_denied" | "context_scope"
+            | "experiment_locked" | "forbidden" | "full_text_required" | "full_text_disabled" => {
+                ExitCode::NeedsConfirmation
+            }
+            "host_unavailable"
+            | "busy"
+            | "rate_limited"
+            | "service_unavailable"
+            | "provider_unavailable" => ExitCode::Unavailable,
+            _ => ExitCode::Business,
+        };
         Self::with_details(code, message, details, exit)
+    }
+
+    pub fn with_next(mut self, command: &str) -> Self {
+        self.details["next"] = json!({"argv":["help",command,"--json"]});
+        self
     }
 
     pub fn exit_code(&self) -> ExitCode {

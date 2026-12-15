@@ -221,6 +221,7 @@ pub async fn lock(
 
 #[derive(Debug, Clone)]
 pub struct TexSource {
+    pub(crate) files: BTreeSet<PathBuf>,
     pub root: PathBuf,
     pub text: String,
 }
@@ -371,17 +372,22 @@ pub fn read_tex(paper_dir: &Path) -> Option<TexSource> {
             continue;
         }
         let mut text = String::new();
+        let mut seen = BTreeSet::new();
         if gather(
             &root,
             root.parent()?,
             &boundary,
-            &mut BTreeSet::new(),
+            &mut seen,
             &mut text,
             false,
         )
         .is_some()
         {
-            return Some(TexSource { root, text });
+            return Some(TexSource {
+                root,
+                text,
+                files: seen,
+            });
         }
     }
     None

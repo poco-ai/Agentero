@@ -46,6 +46,15 @@ pub(super) fn resolve_source(vault: &Path, source: &str) -> Result<String> {
     if source.starts_with("agentero://cite/") {
         return Ok(resolve_citation(vault, source)?.0);
     }
+    if source.split_once('/').is_some_and(|(key, data)| {
+        key.len() == 16 && key.bytes().all(|b| b.is_ascii_hexdigit()) && data.starts_with("ey")
+    }) && !vault.join(source).exists()
+    {
+        return Err(AppError::domain(
+            "invalid_citation",
+            "Citation appears to be missing agentero://cite/",
+        ));
+    }
     validate_rel(source)?;
     if vault.join(source.replace('\\', "/")).exists() {
         return relative(vault, &existing(vault, source)?);
@@ -160,7 +169,7 @@ pub fn search(vault: &Path, mut input: SearchInput) -> Result<Value> {
         .map(|r| resolve_source(&vault, r))
         .collect::<Result<Vec<_>>>()?;
     let mut hits = Vec::new();
-    let mut tex_papers = std::collections::HashSet::new();
+    let mut tex_papers = std::collections::HashMap::new();
     let records = papers::list_all(&vault)?;
     for p in &records {
         if !in_scope(&p.path, &scope)
@@ -195,9 +204,9 @@ pub fn search(vault: &Path, mut input: SearchInput) -> Result<Value> {
         if !accepts("body", &input.kind) {
             continue;
         }
-        if crate::features::paper::source::read_tex(&existing(&vault, &p.path)?).is_some() {
+        if let Some(tex) = crate::features::paper::source::read_tex(&existing(&vault, &p.path)?) {
             // The walk below cites the individual TeX files with real line numbers.
-            tex_papers.insert(p.path.as_str());
+            tex_papers.insert(p.path.as_str(), tex.files);
             continue;
         }
         if existing(&vault, &format!("{}/source/layout.json", p.path)).is_ok() {
@@ -288,12 +297,48 @@ pub fn search(vault: &Path, mut input: SearchInput) -> Result<Value> {
         let parent = Path::new(&rel)
             .ancestors()
             .find_map(|x| by_path.get(x).copied());
-        if parent.is_some_and(|p| {
-            tex_papers.contains(p.path.as_str()) && rel == format!("{}/PAPER.md", p.path)
-        }) {
-            continue;
-        }
         let kind = kind_for(&rel, parent);
+        if kind == "body" {
+            let ext = entry
+                .path()
+                .extension()
+                .and_then(|s| s.to_str())
+                .unwrap_or("")
+                .to_ascii_lowercase();
+            if matches!(
+                ext.as_str(),
+                "bib"
+                    | "bbl"
+                    | "sty"
+                    | "cls"
+                    | "aux"
+                    | "log"
+                    | "bst"
+                    | "blg"
+                    | "toc"
+                    | "out"
+                    | "synctex"
+                    | "fls"
+                    | "fdb_latexmk"
+            ) || rel
+                .split('/')
+                .any(|p| p.eq_ignore_ascii_case("attachments"))
+            {
+                continue;
+            }
+            if let Some(p) = parent {
+                if let Some(files) = tex_papers.get(p.path.as_str()) {
+                    if !files.contains(entry.path()) {
+                        continue;
+                    }
+                } else if rel != format!("{}/PAPER.md", p.path)
+                    && ext != "tex"
+                    && !scope.contains(&rel)
+                {
+                    continue;
+                }
+            }
+        }
         if !accepts(kind, &input.kind)
             || (!input.tag.is_empty()
                 && !parent.is_some_and(|p| papers::paper_has_all_tags(p, &input.tag)))
@@ -367,12 +412,30 @@ pub fn search(vault: &Path, mut input: SearchInput) -> Result<Value> {
                     &matcher.excerpt(line),
                 )?
             };
-            hits.push((score, hit));
+            let boost = if kind == "body" {
+                read::heading_title(line).map_or(0, |title| {
+                    if read::section_key(title) == read::section_key(&input.query) {
+                        1000
+                    } else if matcher.score(title) > 0 {
+                        50
+                    } else {
+                        0
+                    }
+                })
+            } else {
+                0
+            };
+            hits.push((score + boost, hit));
         }
     }
     hits.sort_by(|a, b| {
         b.0.cmp(&a.0)
             .then_with(|| a.1["source"].as_str().cmp(&b.1["source"].as_str()))
+            .then_with(|| {
+                a.1["locator"]["line_from"]
+                    .as_u64()
+                    .cmp(&b.1["locator"]["line_from"].as_u64())
+            })
             .then_with(|| a.1["cite"].as_str().cmp(&b.1["cite"].as_str()))
     });
     list_page(

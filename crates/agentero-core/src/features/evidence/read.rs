@@ -144,7 +144,7 @@ fn selected_text(text: &str, input: &ReadInput, mut loc: Value) -> Result<Fragme
                         .trim_end_matches('}')
                         .split('{')
                         .next_back()
-                        .is_some_and(|s| s.eq_ignore_ascii_case(section))
+                        .is_some_and(|s| section_key(s) == section_key(section))
             })
             .collect();
         let (start, heading) = match candidates.as_slice() {
@@ -352,25 +352,74 @@ fn physical(
     Ok((fragments, regions))
 }
 
-// Preserve source text when a TeX command occurs in the middle of a source line.
+static HEADINGS: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+    regex::Regex::new(
+        r"\\(chapter|section|subsection|subsubsection)\*?\s*(?:\[[^\]]*\]\s*)?\{([^{}]*)\}",
+    )
+    .unwrap()
+});
+
+pub(super) fn section_key(s: &str) -> String {
+    static NUMBER: std::sync::LazyLock<regex::Regex> =
+        std::sync::LazyLock::new(|| regex::Regex::new(r"^\d+(?:\.\d+)*[.)]?\s+").unwrap());
+    NUMBER.replace(s.trim(), "").to_lowercase()
+}
+
+pub(super) fn heading_title(line: &str) -> Option<&str> {
+    let line = line.trim();
+    if line.starts_with('#') {
+        return Some(line.trim_matches('#').trim());
+    }
+    if line.starts_with('%') {
+        return None;
+    }
+    HEADINGS.captures(line)?.get(2).map(|m| m.as_str().trim())
+}
+
+fn outline(dir: &Path) -> Vec<String> {
+    let mut titles = Vec::new();
+    if let Some(tex) = read_tex(dir) {
+        titles.extend(
+            HEADINGS
+                .captures_iter(&tex.text)
+                .filter(|h| matches!(&h[1], "chapter" | "section"))
+                .map(|h| h[2].trim().to_string())
+                .take(16),
+        );
+    } else if dir
+        .join("PAPER.md")
+        .symlink_metadata()
+        .is_ok_and(|m| m.is_file())
+    {
+        if let Ok(text) = read_text(&dir.join("PAPER.md")) {
+            titles.extend(
+                text.lines()
+                    .filter_map(heading_title)
+                    .take(16)
+                    .map(str::to_owned),
+            );
+        }
+    }
+    titles.retain(|t| !t.is_empty() && t.chars().count() <= 96);
+    titles
+}
+
 fn tex_section(text: &str, section: &str) -> Result<Fragment> {
-    static HEADINGS: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
-        regex::Regex::new(
-            r"\\(chapter|section|subsection|subsubsection)\*?\s*(?:\[[^\]]*\]\s*)?\{([^{}]*)\}",
-        )
-        .unwrap()
-    });
     let headings: Vec<_> = HEADINGS.captures_iter(text).collect();
+    let key = section_key(section);
     let mut matches = headings
         .iter()
         .enumerate()
-        .filter(|(_, h)| h[2].trim().eq_ignore_ascii_case(section));
-    let (index, first) = matches.next().ok_or_else(|| missing("section not found"))?;
+        .filter(|(_, h)| section_key(&h[2]) == key);
+    let candidates = || json!({"candidates":headings.iter().take(16).map(|h| h[2].chars().take(96).collect::<String>()).collect::<Vec<_>>()});
+    let (index, first) = matches
+        .next()
+        .ok_or_else(|| missing("section not found").with_details(candidates()))?;
     if matches.next().is_some() {
-        return Err(AppError::domain(
-            "ambiguous_section",
-            "section occurs more than once",
-        ));
+        return Err(
+            AppError::domain("ambiguous_section", "section occurs more than once")
+                .with_details(candidates()),
+        );
     }
     let level = |s: &str| match s {
         "chapter" => 0,
@@ -403,7 +452,7 @@ fn layout_section(vault: &Path, paper: &str, section: &str) -> Result<Option<Fra
             && r.title
                 .as_deref()
                 .or(r.text.as_deref())
-                .is_some_and(|s| s.trim().eq_ignore_ascii_case(section))
+                .is_some_and(|s| section_key(s) == section_key(section))
     });
     let Some((i, first)) = matches.next() else {
         return Ok(None);
@@ -425,10 +474,21 @@ fn layout_section(vault: &Path, paper: &str, section: &str) -> Result<Option<Fra
     )))
 }
 
-pub fn read(vault: &Path, mut input: ReadInput, full_text: bool) -> Result<Value> {
+pub fn read(vault: &Path, input: ReadInput, full_text: bool) -> Result<Value> {
+    read_bounded(vault, input, full_text, usize::MAX)
+}
+
+// A turn's remaining balance controls the slice, never the identity or
+// coordinates of the passage being paged.
+pub(super) fn read_bounded(
+    vault: &Path,
+    mut input: ReadInput,
+    full_text: bool,
+    cap: usize,
+) -> Result<Value> {
     let cursor = input.cursor.take();
     let key = query_key(vault, &input)?;
-    let budget = input.max_chars.unwrap_or(4000);
+    let budget = input.max_chars.unwrap_or(4000).min(cap);
     if !(1..=20_000).contains(&budget) {
         return Err(usage("max_chars must be 1..20000"));
     }
@@ -524,6 +584,9 @@ pub fn read(vault: &Path, mut input: ReadInput, full_text: bool) -> Result<Value
                 vec![Fragment::new(text, json!({}))],
             )?;
             out["metadata"] = paper_detail(vault, &record, false)?;
+            let assets = &out["metadata"]["assets"];
+            out["coverage"] = json!({"tex":assets["tex"].is_string(),"markdown":assets["body"].is_string(),"pdf":assets["pdf"].is_string(),"layout":layout_file(vault,&source).is_ok(),"abstract":record.abstract_text.as_deref().is_some_and(|s|!s.trim().is_empty())});
+            out["outline"] = json!(outline(&absolute));
             return Ok(out);
         }
         if part == "notes" {

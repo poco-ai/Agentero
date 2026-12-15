@@ -230,14 +230,12 @@ pub fn render_prompt_block(plan: &ContextPlan) -> String {
     let mut lines = Vec::new();
     match plan.expansion {
         ContextExpansion::Cli => {
-            lines.push(
-                "Research context for this turn. This is the minimum evidence: a stable paper ref, title, page or section, and the quoted passage. Do not open the paper file or read the full text first."
-                    .to_string(),
-            );
-            lines.push(
-                "When this is not enough, use the turn-bound Agentero CLI executable: read PAPER for metadata, search QUERY to find evidence, then read the returned cite. Read a section, page or region when you need a particular passage. Use paper relations PAPER for references. The host tracks returned evidence for this turn."
-                    .to_string(),
-            );
+            lines.push(format!("Research context for this turn. Use supplied passages if sufficient. For additional evidence use only the bound CLI: read, search, paper relations. No --vault, paper get, downloads or unbound retry. Keep agentero://cite/ intact. {} characters total, {} per read, {} hits. Stop at zero remaining and report gaps.",plan.budget.full_chars,plan.budget.read_chars,plan.budget.search_limit));
+            if plan.allowed.len() > 1 {
+                lines.push(
+                    "For comparisons, divide the budget across the authorized sources.".into(),
+                );
+            }
         }
         ContextExpansion::PromptOnly => {
             lines.push(
@@ -270,6 +268,21 @@ pub fn render_prompt_block(plan: &ContextPlan) -> String {
         }
     }
     for item in &plan.immediate {
+        if plan.expansion == ContextExpansion::Cli
+            && item.paper_path.is_some()
+            && item.file_path.is_none()
+            && item.annotation.is_none()
+            && item.page.is_none()
+            && item.section.is_none()
+            && item.line_from.is_none()
+            && item.quote.is_none()
+            && item.comment.is_none()
+            && item.before.is_none()
+            && item.after.is_none()
+            && item.translation.is_none()
+        {
+            continue;
+        }
         lines.push(String::new());
         if let Some(n) = item.annotation {
             lines.push(format!("Annotation {n}"));

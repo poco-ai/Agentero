@@ -388,7 +388,7 @@ async fn prepare_run_turn(params: &RunOnceParams) -> Result<RunTurnPrep, AppErro
         cli.as_deref(),
         params.is_acp_command,
     );
-    let prepared = if params.is_acp_command {
+    let mut prepared = if params.is_acp_command {
         prepare_context(
             &params.session_id,
             None,
@@ -405,7 +405,7 @@ async fn prepare_run_turn(params: &RunOnceParams) -> Result<RunTurnPrep, AppErro
             params.resume_session_id.clone(),
         )
     };
-    let mut fallback_user_prompt = insert_context_block(&base_fallback_prompt, &prepared.block);
+    let mut fallback_user_prompt = base_fallback_prompt.clone();
     let mut turn_footer: Option<String> = None;
     let turn = if let (Some(exe), Some(vault)) = (cli.as_ref(), params.vault_path.as_deref()) {
         let lease = HostedTurn::begin(
@@ -425,6 +425,30 @@ async fn prepare_run_turn(params: &RunOnceParams) -> Result<RunTurnPrep, AppErro
         // config-dir fallback is exactly what a sandbox cannot reach (#1234).
         let vault_env = agentero_core::features::context::VAULT_ENV;
         let vault_path = lease.0.vault().display().to_string();
+        if let Some(grant) = &lease.0.grant {
+            if let [source] = grant.allowed.as_slice() {
+                if source.kind == agentero_core::features::context::AllowedSourceKind::Paper
+                    && params.context.as_ref().is_some_and(|c| {
+                        c.anchors.iter().all(|a| {
+                            a.quote.is_none()
+                                && a.annotation.is_none()
+                                && a.section.is_none()
+                                && a.page.is_none()
+                                && a.line_from.is_none()
+                                && a.file_path.is_none()
+                        })
+                    })
+                {
+                    let cmd = super::super::context_turn::first_read(
+                        exe,
+                        &vault_path,
+                        &lease.0.token,
+                        &source.path,
+                    );
+                    prepared.block.push_str(&format!("\nFor paper questions start here. Keep the binding private and reuse it for subsequent reads.\n{cmd}"));
+                }
+            }
+        }
         let instruction = format!(
             "Use the CLI at {}. Keep {binding} set to {} and {vault_env} set to {vault_path} when invoking this executable from an isolated shell. \
              After writing a requested deliverable under this vault, call `app present FILE`. Keep the handle private.\n{}{}",
@@ -440,6 +464,7 @@ async fn prepare_run_turn(params: &RunOnceParams) -> Result<RunTurnPrep, AppErro
     } else {
         None
     };
+    fallback_user_prompt = insert_context_block(&fallback_user_prompt, &prepared.block);
     let effective_resume_transcript =
         if params.resume_session_id.is_some() && prepared.resume_session_id.is_none() {
             params

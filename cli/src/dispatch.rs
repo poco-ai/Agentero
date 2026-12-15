@@ -151,7 +151,8 @@ pub async fn run(op: &Operation, a: Value, g: &GlobalOpts) -> Result<Value, CliE
                 "context_scope",
                 "operation is outside the current turn grant",
                 ExitCode::NeedsConfirmation,
-            ));
+            )
+            .with_next("read"));
         }
     }
     if op.path == "vault list" {

@@ -450,6 +450,18 @@
 							"additionalProperties": false
 						}
 					},
+					"coverage": {
+						"type": "object",
+						"properties": {
+							"tex": { "type": "boolean" },
+							"markdown": { "type": "boolean" },
+							"pdf": { "type": "boolean" },
+							"layout": { "type": "boolean" },
+							"abstract": { "type": "boolean" }
+						},
+						"additionalProperties": false
+					},
+					"outline": { "type": "array", "items": { "type": "string" } },
 					"metadata": {
 						"type": "object",
 						"properties": {

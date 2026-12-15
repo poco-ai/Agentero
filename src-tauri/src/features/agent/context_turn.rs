@@ -18,6 +18,31 @@ pub(crate) struct PreparedContext {
     pub resume_session_id: Option<String>,
 }
 
+pub(crate) fn first_read(exe: &Path, vault: &str, token: &str, paper: &str) -> String {
+    use agentero_core::features::context::{CLI_GRANT_ENV, VAULT_ENV};
+    #[cfg(not(windows))]
+    let quote = |s: &str| format!("'{}'", s.replace('\'', "'\\''"));
+    #[cfg(windows)]
+    let quote = |s: &str| format!("'{}'", s.replace('\'', "''"));
+    #[cfg(not(windows))]
+    let prefix = format!(
+        "{CLI_GRANT_ENV}={} {VAULT_ENV}={}",
+        quote(token),
+        quote(vault)
+    );
+    #[cfg(windows)]
+    let prefix = format!(
+        "$env:{CLI_GRANT_ENV}={}; $env:{VAULT_ENV}={}; &",
+        quote(token),
+        quote(vault)
+    );
+    format!(
+        "{prefix} {} read {} --json",
+        quote(&exe.to_string_lossy()),
+        quote(paper)
+    )
+}
+
 pub(crate) fn prepare_context(
     runtime_session_id: &str,
     vault_path: Option<&str>,
@@ -84,11 +109,31 @@ pub(crate) fn prepare_context(
     } else {
         grant
     };
-    if let Some(exe) = cli.filter(|_| grant.is_some()) {
-        block.push_str(&format!(
-            "\nAgentero CLI executable for this turn: {}\n",
-            exe.display()
-        ));
+    if let Some(grant) = &grant {
+        for source in &grant.allowed {
+            if source.kind != agentero_core::features::context::AllowedSourceKind::Paper {
+                continue;
+            }
+            let dir = Path::new(&grant.vault_path).join(&source.path);
+            if dir.is_dir() {
+                let caps = agentero_core::features::paper::capabilities::probe_paper_caps(&dir);
+                let layout = dir.join("source/layout.json").is_file();
+                let label = if grant.allowed.len() == 1 {
+                    "Assets"
+                } else {
+                    &source.path
+                };
+                block.push_str(&format!(
+                    "\n{label}: TeX={}, PAPER.md={}, PDF={}, layout={layout}.",
+                    caps.has_tex,
+                    caps.has_paper_md,
+                    caps.has_pdf()
+                ));
+                if !(caps.has_tex || caps.has_paper_md || caps.has_pdf() || layout) {
+                    block.push_str(" Read metadata once and qualify abstract-only conclusions.");
+                }
+            }
+        }
     }
     PreparedContext {
         block,

@@ -64,7 +64,20 @@ fn run(
             .any(|(path, dir)| path == rel || (*dir && Path::new(rel).starts_with(path)))
     };
     let scope = |raw: &str| -> Result<String> {
-        let rel = search::resolve_source(vault, raw).map_err(|_| denied())?;
+        if raw.starts_with("agentero://cite/") {
+            let cite = decode_citation(vault, raw)?;
+            if !permitted(&cite.path) {
+                return Err(denied());
+            }
+            return Ok(resolve_citation(vault, raw)?.0);
+        }
+        let rel = search::resolve_source(vault, raw).map_err(|e| {
+            if e.code() == "invalid_citation" {
+                e
+            } else {
+                denied()
+            }
+        })?;
         if !permitted(&rel) {
             return Err(denied());
         }
@@ -76,6 +89,12 @@ fn run(
             "budget_exhausted",
             "turn evidence budget exhausted",
         ));
+    }
+    let max_read = left.min(grant.budget.read_chars as usize);
+    let max_hits = grant.budget.search_limit as usize;
+    let mut clamped = Vec::new();
+    if name != "evidence_read" && args["limit"].as_u64().is_some_and(|v| v > max_hits as u64) {
+        clamped.push("hit_limit");
     }
     let mut out = match name {
         "evidence_search" => {
@@ -98,16 +117,16 @@ fn run(
             search(vault, input)?
         }
         "evidence_read" => {
-            let mut input: ReadInput = serde_json::from_value(args)?;
+            let input: ReadInput = serde_json::from_value(args)?;
             scope(&input.source)?;
-            input.max_chars = Some(
-                input
-                    .max_chars
-                    .unwrap_or(4000)
-                    .min(left)
-                    .min(grant.budget.read_chars as usize),
-            );
-            read(vault, input, true)?
+            if input.max_chars.unwrap_or(4000) > max_read {
+                clamped.push(if left < grant.budget.read_chars as usize {
+                    "remaining"
+                } else {
+                    "read_limit"
+                });
+            }
+            read::read_bounded(vault, input, true, max_read)?
         }
         _ => {
             let raw = args["paper"]
@@ -175,11 +194,11 @@ fn run(
     if let Some(object) = out.as_object_mut() {
         object.remove("metadata");
     }
-    for field in ["entries", "regions", "items"] {
+    for field in ["entries", "regions", "items", "outline"] {
         if field == "items" && name == "evidence_search" {
             continue;
         }
-        if let Some(rows) = out[field].as_array_mut() {
+        if let Some(rows) = out.get_mut(field).and_then(Value::as_array_mut) {
             let original = rows.len();
             let mut keep = 0;
             for row in rows.iter() {
@@ -200,6 +219,7 @@ fn run(
                 }
                 out["next_cursor"] = Value::Null;
                 out["truncated"] = json!(true);
+                clamped.push("remaining");
             }
         }
     }
@@ -235,7 +255,15 @@ fn run(
         }
     }
     if consumed >= left {
-        out["next_cursor"] = Value::Null
+        out["next_cursor"] = Value::Null;
+        if !clamped.contains(&"remaining") {
+            clamped.push("remaining");
+        }
     }
+    let remaining = left.saturating_sub(consumed);
+    out["budget"] = json!({"charged":consumed, "remaining":remaining,
+        "max_read":remaining.min(grant.budget.read_chars as usize),"max_hits":max_hits,
+        "clamped":clamped});
+
     Ok((out, consumed, uris))
 }

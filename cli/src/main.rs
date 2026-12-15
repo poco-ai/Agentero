@@ -79,6 +79,13 @@ fn main() -> ExitCode {
     if let Some(mut cmd) = help_target(&argv) {
         return display_help(cmd.render_long_help(), json_mode);
     }
+    if argv.first().is_some_and(|a| a == "paper") && argv.get(1).is_some_and(|a| a == "read") {
+        return fail(
+            CliError::usage("Use top-level read SOURCE --json. Keep the complete citation URI.")
+                .with_next("read"),
+            json_mode,
+        );
+    }
     let root = interface::root();
     let matches = match root
         .clone()
@@ -326,17 +333,29 @@ fn fail(e: CliError, json_mode: bool) -> ExitCode {
             "Choose one of the candidates in details and retry with its citation, locator, or path."
         }
         "revision_conflict" => "Read the current revision before retrying.",
+        "context_scope" if e.message.contains("selects its vault") => "Remove --vault and keep the desktop binding.",
+        "context_scope" => "Use the bound read SOURCE --json for metadata or search QUERY --in SOURCE --json for evidence. Do not retry unbound.",
+        "invalid_citation" => "Copy the complete agentero://cite/ URI unchanged, or read the authorized path.",
+        "budget_exhausted" => "Stop requesting evidence. Answer from verified passages and disclose any gaps.",
+        "missing_layout" | "layout_index_missing" => "Use an available text section or body search. Do not infer PDF locations.",
+        "source_not_found" => "Check the authorized source, outline and available assets.",
         "scope_denied" | "permission_denied" => "Select a source in the authorized scope.",
         "vault_required" | "vault_not_found" => "Run agentero vault list or specify --vault.",
         "stale_citation" | "stale_cursor" => "Repeat the original search or listing.",
+        "usage" if e.details.get("next").is_some() => "See help read --json.",
         "usage" => "Run the command with --help.",
         _ => "",
     };
     if json_mode {
-        eprintln!(
-            "{}",
-            json!({"error":{"code":e.code,"message":e.message,"details":e.details,"hint":hint}})
-        )
+        let retryable = matches!(
+            e.code.as_str(),
+            "busy" | "rate_limited" | "service_unavailable" | "provider_unavailable"
+        );
+        let mut error = json!({"code":e.code,"message":e.message,"details":e.details,"hint":hint,"retryable":retryable});
+        if let Some(next) = e.details.get("next") {
+            error["next"] = next.clone();
+        }
+        eprintln!("{}", json!({"error":error}))
     } else {
         eprintln!("{} ({})", e.message, e.code);
         if !hint.is_empty() {
