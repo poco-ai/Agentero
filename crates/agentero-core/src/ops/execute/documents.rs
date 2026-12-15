@@ -100,6 +100,15 @@ pub(super) fn execute(
                     },
                 )?
             };
+            if preview && matches!(name, "file_write" | "paper_note_replace") {
+                return Ok(json!({
+                    "path": rel,
+                    "revision": hash(&bytes),
+                    "bytes": bytes.len(),
+                    "preview": true,
+                    "before_revision": before,
+                }));
+            }
             let result = json!({"path":rel,"revision":hash(&bytes),"bytes":bytes.len()});
             if let Some(receipt) = receipt {
                 receipt.save(json!({"before":before,"result":result}))?;

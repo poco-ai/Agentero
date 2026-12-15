@@ -74,6 +74,7 @@ pub(super) fn execute(vault: &Path, name: &str, a: &Value, full_text: bool) -> R
             error
         }
     };
+    let preview = flag(a, "dry_run");
     let key = hash(&serde_json::to_vec(&(name, a))?);
     let key = Some(key.as_str());
     let mut coords = HashSet::new();
@@ -94,10 +95,12 @@ pub(super) fn execute(vault: &Path, name: &str, a: &Value, full_text: bool) -> R
                 value: item["value"].clone(),
             });
         }
-        (
-            table::update_cells(vault, path, rev, &cells, key, false).map_err(write_error)?,
-            cells.len(),
-        )
+        let outcome = if preview {
+            table::preview_cells(vault, path, rev, &cells, false).map_err(write_error)?
+        } else {
+            table::update_cells(vault, path, rev, &cells, key, false).map_err(write_error)?
+        };
+        (outcome, cells.len())
     } else {
         let mut rows = Vec::new();
         let mut count = 0;
@@ -111,10 +114,12 @@ pub(super) fn execute(vault: &Path, name: &str, a: &Value, full_text: bool) -> R
                 values: fields.clone(),
             });
         }
-        (
-            table::upsert(vault, path, rev, &rows, key, false).map_err(write_error)?,
-            count,
-        )
+        let outcome = if preview {
+            table::preview_upsert(vault, path, rev, &rows, false).map_err(write_error)?
+        } else {
+            table::upsert(vault, path, rev, &rows, key, false).map_err(write_error)?
+        };
+        (outcome, count)
     };
     let mut rows = Vec::new();
     for item in a[if name == "table_patch" {
@@ -136,7 +141,14 @@ pub(super) fn execute(vault: &Path, name: &str, a: &Value, full_text: bool) -> R
     } else {
         out.revision
     };
-    Ok(
-        json!({"path":path,"revision":applied_revision.to_string(),"changed_rows":rows,"changed_cells":changed_cells}),
-    )
+    let mut res = json!({
+        "path": path,
+        "revision": applied_revision.to_string(),
+        "changed_rows": rows,
+        "changed_cells": changed_cells,
+    });
+    if preview {
+        res["preview"] = json!(true);
+    }
+    Ok(res)
 }

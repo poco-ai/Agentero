@@ -174,7 +174,7 @@ pub fn dispatch(path: &str, a: &Value, g: &GlobalOpts) -> Result<Value, CliError
         "duplicate-records" => "catalog",
         _ => return Err(CliError::usage("unknown repair area")),
     };
-    if a["apply"] != true {
+    if a["apply"] != true || a["dry_run"] == true {
         return Ok(
             json!({"applied":false,"items":[{"id":area,"outcome":"preview","details":snapshot[key]}]}),
         );

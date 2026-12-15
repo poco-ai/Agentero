@@ -690,6 +690,12 @@
 				"help": "提交所依据的版本，来自该对象的读取结果",
 				"required": true,
 				"help_en": "Required current revision"
+			},
+			{
+				"name": "dry-run",
+				"help": "只预览改动，不写入磁盘",
+				"kind": "bool",
+				"help_en": "Preview changes without modifying files"
 			}
 		],
 		"about_en": "Edit paper metadata or reading state",
@@ -870,8 +876,16 @@
 					"decode": "textFile"
 				},
 				"help": "输入文件，- 表示标准输入",
-				"required": true,
 				"help_en": "Input path, or - to read stdin"
+			},
+			{
+				"name": "content",
+				"binding": {
+					"field": "content",
+					"decode": "inlineContent"
+				},
+				"help": "内联文本内容（与 --input 互斥）",
+				"help_en": "Inline text content (mutually exclusive with --input)"
 			},
 			{
 				"name": "request-id",
@@ -907,14 +921,28 @@
 					"decode": "textFile"
 				},
 				"help": "输入文件，- 表示标准输入",
-				"required": true,
 				"help_en": "Input path, or - to read stdin"
+			},
+			{
+				"name": "content",
+				"binding": {
+					"field": "content",
+					"decode": "inlineContent"
+				},
+				"help": "内联文本内容（与 --input 互斥）",
+				"help_en": "Inline text content (mutually exclusive with --input)"
 			},
 			{
 				"name": "if-revision",
 				"help": "提交所依据的版本，来自该对象的读取结果",
 				"required": true,
 				"help_en": "Required current revision"
+			},
+			{
+				"name": "dry-run",
+				"help": "只预览改动，不写入磁盘",
+				"kind": "bool",
+				"help_en": "Preview changes without modifying files"
 			}
 		],
 		"about_en": "Replace a paper’s notes at a known revision",
@@ -1308,8 +1336,16 @@
 					"decode": "fileContent"
 				},
 				"help": "输入文件，- 表示标准输入",
-				"required": true,
 				"help_en": "Input path, or - to read stdin"
+			},
+			{
+				"name": "content",
+				"binding": {
+					"field": "content",
+					"decode": "inlineContent"
+				},
+				"help": "内联文本内容（与 --input 互斥）",
+				"help_en": "Inline text content (mutually exclusive with --input)"
 			},
 			{
 				"name": "mode",
@@ -1334,6 +1370,12 @@
 				"name": "request-id",
 				"help": "使用此幂等键重试同一操作；CLI 省略时自动生成",
 				"help_en": "Idempotency key to reuse for retries"
+			},
+			{
+				"name": "dry-run",
+				"help": "只预览改动，不写入磁盘",
+				"kind": "bool",
+				"help_en": "Preview changes without modifying files"
 			}
 		],
 		"about_en": "Create, replace or append to a vault file",
@@ -1861,8 +1903,16 @@
 					"decode": "jsonMember"
 				},
 				"help": "输入文件，- 表示标准输入",
-				"required": true,
 				"help_en": "Input path, or - to read stdin"
+			},
+			{
+				"name": "json-input",
+				"binding": {
+					"field": "rows",
+					"decode": "inlineJsonMember"
+				},
+				"help": "内联 JSON 数组或包含 rows 的对象（与 --input 互斥）",
+				"help_en": "Inline JSON array or object containing rows (mutually exclusive with --input)"
 			},
 			{
 				"name": "if-revision",
@@ -1874,6 +1924,12 @@
 				"name": "request-id",
 				"help": "使用此幂等键重试同一操作；CLI 省略时自动生成",
 				"help_en": "Idempotency key to reuse for retries"
+			},
+			{
+				"name": "dry-run",
+				"help": "只预览改动，不写入磁盘",
+				"kind": "bool",
+				"help_en": "Preview changes without modifying files"
 			}
 		],
 		"about_en": "Insert or update rows by record ID",
@@ -1904,8 +1960,16 @@
 					"decode": "jsonMember"
 				},
 				"help": "输入文件，- 表示标准输入",
-				"required": true,
 				"help_en": "Input path, or - to read stdin"
+			},
+			{
+				"name": "json-input",
+				"binding": {
+					"field": "cells",
+					"decode": "inlineJsonMember"
+				},
+				"help": "内联 JSON 数组或包含 cells 的对象（与 --input 互斥）",
+				"help_en": "Inline JSON array or object containing cells (mutually exclusive with --input)"
 			},
 			{
 				"name": "if-revision",
@@ -1917,6 +1981,12 @@
 				"name": "request-id",
 				"help": "使用此幂等键重试同一操作；CLI 省略时自动生成",
 				"help_en": "Idempotency key to reuse for retries"
+			},
+			{
+				"name": "dry-run",
+				"help": "只预览改动，不写入磁盘",
+				"kind": "bool",
+				"help_en": "Preview changes without modifying files"
 			}
 		],
 		"about_en": "Apply a batch of cell changes",
@@ -2343,6 +2413,12 @@
 				"help": "执行已选择类型的修复",
 				"kind": "bool",
 				"help_en": "Apply the previewed repair"
+			},
+			{
+				"name": "dry-run",
+				"help": "只预览改动，不写入磁盘",
+				"kind": "bool",
+				"help_en": "Preview changes without modifying files"
 			}
 		],
 		"about_en": "Preview or apply a selected repair",
@@ -2605,6 +2681,12 @@
 				"help": "确认本命令描述的删除或解绑",
 				"kind": "bool",
 				"help_en": "Confirm this operation in non-interactive mode"
+			},
+			{
+				"name": "dry-run",
+				"help": "只预览改动，不写入磁盘",
+				"kind": "bool",
+				"help_en": "Preview changes without modifying files"
 			}
 		],
 		"about_en": "Force the remote or the local side to win",
@@ -2651,11 +2733,25 @@
 				"name": "window",
 				"help": "Tauri 窗口 label",
 				"help_en": "Desktop window label"
+			},
+			{
+				"name": "limit",
+				"help": "本次返回的最大条目数",
+				"kind": "integer",
+				"default": "50",
+				"min": 1.0,
+				"max": 200.0,
+				"help_en": "Maximum items to return"
+			},
+			{
+				"name": "cursor",
+				"help": "从上次返回的 next_cursor 继续",
+				"help_en": "Continue using a previously returned cursor"
 			}
 		],
 		"about_en": "List current desktop views",
 		"behavior": "返回 Tauri 窗口 label、Dockview 视图 ID、路径和活动状态，供 split/close。",
-		"returns": "Views · items"
+		"returns": "Views · items, next_cursor"
 	},
 	{
 		"path": "app split",
@@ -2790,9 +2886,24 @@
 		"about": "列出已配置的本地与 SSH 服务器",
 		"example": "agentero machine list --json",
 		"result": "Machines",
-		"args": [],
+		"args": [
+			{
+				"name": "limit",
+				"help": "本次返回的最大条目数",
+				"kind": "integer",
+				"default": "50",
+				"min": 1.0,
+				"max": 200.0,
+				"help_en": "Maximum items to return"
+			},
+			{
+				"name": "cursor",
+				"help": "从上次返回的 next_cursor 继续",
+				"help_en": "Continue using a previously returned cursor"
+			}
+		],
 		"about_en": "List configured local and SSH compute machines",
-		"returns": "Machines · items"
+		"returns": "Machines · items, next_cursor"
 	},
 	{
 		"path": "machine probe",
@@ -2858,7 +2969,7 @@
 			}
 		],
 		"about_en": "Execute a shell command on a target machine without raw SSH flags",
-		"returns": "ExecOutput · locationHeader, exitCode, stdout, stderr"
+		"returns": "ExecOutput · location_header, exit_code, stdout, stderr"
 	},
 	{
 		"path": "campaign",
@@ -2876,9 +2987,24 @@
 		"about": "列出当前知识库下的所有实验",
 		"example": "agentero campaign list --json",
 		"result": "Campaigns",
-		"args": [],
+		"args": [
+			{
+				"name": "limit",
+				"help": "本次返回的最大条目数",
+				"kind": "integer",
+				"default": "50",
+				"min": 1.0,
+				"max": 200.0,
+				"help_en": "Maximum items to return"
+			},
+			{
+				"name": "cursor",
+				"help": "从上次返回的 next_cursor 继续",
+				"help_en": "Continue using a previously returned cursor"
+			}
+		],
 		"about_en": "List all experiments in the vault",
-		"returns": "Campaigns · items"
+		"returns": "Campaigns · items, next_cursor"
 	},
 	{
 		"path": "campaign get",
@@ -2899,7 +3025,7 @@
 			}
 		],
 		"about_en": "Get an experiment and its runs",
-		"returns": "CampaignDetail · campaign, runs, resultsTable"
+		"returns": "CampaignDetail · campaign, runs, results_table"
 	},
 	{
 		"path": "campaign create",
@@ -3014,7 +3140,7 @@
 			}
 		],
 		"about_en": "Create a new experiment with results.table.json and STUDY.md",
-		"returns": "CampaignCreated · campaign, resultsTable"
+		"returns": "CampaignCreated · campaign, results_table"
 	},
 	{
 		"path": "campaign update",
@@ -3262,10 +3388,24 @@
 				],
 				"help": "按状态过滤",
 				"help_en": "Filter by status"
+			},
+			{
+				"name": "limit",
+				"help": "本次返回的最大条目数",
+				"kind": "integer",
+				"default": "50",
+				"min": 1.0,
+				"max": 200.0,
+				"help_en": "Maximum items to return"
+			},
+			{
+				"name": "cursor",
+				"help": "从上次返回的 next_cursor 继续",
+				"help_en": "Continue using a previously returned cursor"
 			}
 		],
 		"about_en": "List runs",
-		"returns": "Runs · items"
+		"returns": "Runs · items, next_cursor"
 	},
 	{
 		"path": "run status",
@@ -3298,7 +3438,7 @@
 			}
 		],
 		"about_en": "Inspect a run's status and latest metrics",
-		"returns": "RunStatus · run, metricsCount, latestMetrics, summary"
+		"returns": "RunStatus · run, metrics_count, latest_metrics, summary"
 	},
 	{
 		"path": "run logs",
@@ -3333,7 +3473,7 @@
 			}
 		],
 		"about_en": "Tail stdout logs for a run from its target machine",
-		"returns": "RunLogs · runId, machineId, text"
+		"returns": "RunLogs · run_id, machine_id, text"
 	},
 	{
 		"path": "run cancel",
@@ -3399,7 +3539,7 @@
 			}
 		],
 		"about_en": "Mark a run as keep/discard and advance campaign frontier branch on keep",
-		"returns": "RunDecision · run, frontierBranch"
+		"returns": "RunDecision · run, frontier_branch"
 	},
 	{
 		"path": "metric",
@@ -3451,7 +3591,7 @@
 			}
 		],
 		"about_en": "Append a metric point to a run and sync the results table",
-		"returns": "MetricLogged · runId, step, metrics"
+		"returns": "MetricLogged · run_id, step, metrics"
 	},
 	{
 		"path": "mcp",

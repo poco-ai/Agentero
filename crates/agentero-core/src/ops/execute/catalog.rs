@@ -100,6 +100,19 @@ pub(super) fn execute(vault: &Path, name: &str, a: &Value) -> Result<Value> {
                 date: fields["date"].as_str().map(str::to_owned),
                 ..Default::default()
             };
+            if flag(a, "dry_run") {
+                let row = papers::preview_meta_checked(
+                    vault,
+                    &r.path,
+                    &patch,
+                    fields["state"].as_str().map(|s| s == "read"),
+                    fields["status"].as_str(),
+                    check,
+                )?;
+                let mut out = detail(vault, &row, internal)?;
+                out["preview"] = json!(true);
+                return Ok(out);
+            }
             let row = papers::update_meta_checked(
                 vault,
                 &r.path,

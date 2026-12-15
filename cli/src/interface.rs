@@ -62,7 +62,9 @@ pub enum Decode {
     SectionOrSections,
     FileContent,
     TextFile,
+    InlineContent,
     JsonMember,
+    InlineJsonMember,
 }
 
 /// Local command names are parsed when the catalog loads. Adding a command requires
@@ -342,6 +344,14 @@ fn build(op: &Operation, chinese: bool) -> Command {
         }
         if param.name == "plain" || param.name == "text" {
             arg = arg.conflicts_with("json");
+        }
+        if matches!(param.name, "content" | "json-input")
+            && op.args.iter().any(|p| p.name == "input")
+        {
+            arg = arg.conflicts_with("input");
+        }
+        if param.name == "dry-run" && op.args.iter().any(|p| p.name == "apply") {
+            arg = arg.conflicts_with("apply");
         }
         cmd = cmd.arg(arg);
     }

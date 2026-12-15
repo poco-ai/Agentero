@@ -101,21 +101,67 @@ fn normalize(operation: &Operation, mut a: Value) -> Result<Value, CliError> {
                 json!(base64::engine::general_purpose::STANDARD.encode(input(text()?)?))
             }
             Some(Decode::FileContent | Decode::TextFile) => json!(input_text(text()?)?),
+            Some(Decode::InlineContent)
+                if values.get("encoding").and_then(Value::as_str) == Some("binary") =>
+            {
+                values.insert("encoding".into(), json!("base64"));
+                json!(base64::engine::general_purpose::STANDARD.encode(text()?.as_bytes()))
+            }
+            Some(Decode::InlineContent) => json!(text()?),
             Some(Decode::JsonMember) => {
                 let mut payload: Value = serde_json::from_slice(&input(text()?)?)
                     .map_err(|e| CliError::usage(format!("invalid table input: {e}")))?;
-                payload
-                    .as_object_mut()
-                    .and_then(|o| o.remove(target))
-                    .ok_or_else(|| {
-                        CliError::usage(format!("expected a JSON object containing {target}"))
-                    })?
+                if payload.is_array() {
+                    payload
+                } else {
+                    payload
+                        .as_object_mut()
+                        .and_then(|o| o.remove(target))
+                        .ok_or_else(|| {
+                            CliError::usage(format!(
+                                "expected a JSON array or an object containing {target}"
+                            ))
+                        })?
+                }
+            }
+            Some(Decode::InlineJsonMember) => {
+                let mut payload: Value = serde_json::from_str(text()?)
+                    .map_err(|e| CliError::usage(format!("invalid inline JSON input: {e}")))?;
+                if payload.is_array() {
+                    payload
+                } else {
+                    payload
+                        .as_object_mut()
+                        .and_then(|o| o.remove(target))
+                        .ok_or_else(|| {
+                            CliError::usage(format!(
+                                "expected a JSON array or an object containing {target}"
+                            ))
+                        })?
+                }
             }
             Some(Decode::SourceOrStdin) | None => value,
         };
         values.insert(target.into(), value);
     }
     let op = operation.tool.expect("shared operation");
+    if matches!(op, "paper_note_append" | "paper_note_replace" | "file_write")
+        && !values.contains_key("content")
+    {
+        return Err(CliError::usage(
+            "provide --input FILE (or -) or --content TEXT",
+        ));
+    }
+    if op == "table_upsert" && !values.contains_key("rows") {
+        return Err(CliError::usage(
+            "provide --input FILE (or -) or --json-input JSON",
+        ));
+    }
+    if op == "table_patch" && !values.contains_key("cells") {
+        return Err(CliError::usage(
+            "provide --input FILE (or -) or --json-input JSON",
+        ));
+    }
     if matches!(
         op,
         "table_upsert"

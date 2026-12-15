@@ -72,7 +72,42 @@ pub async fn run(route: &str, args: Value, globals: &GlobalOpts) -> Result<Value
     } else {
         None
     };
-    send(route, args, vault, token, globals, wait, mailbox).await
+    let limit = args["limit"].as_u64();
+    let cursor = args["cursor"].as_str().map(str::to_owned);
+    let result = send(route, args, vault, token, globals, wait, mailbox).await?;
+    if route == "app views" {
+        return paginate_views(result, limit, cursor.as_deref());
+    }
+    Ok(result)
+}
+
+fn paginate_views(
+    mut result: Value,
+    limit: Option<u64>,
+    cursor: Option<&str>,
+) -> Result<Value, CliError> {
+    use agentero_core::features::evidence::content_revision;
+    let items = result["items"].as_array().cloned().unwrap_or_default();
+    let revision = content_revision(&serde_json::to_vec(&items)?);
+    let offset = match cursor {
+        None => 0,
+        Some(c) => c
+            .strip_prefix(&format!("{revision}:"))
+            .and_then(|n| n.parse::<usize>().ok())
+            .filter(|n| *n <= items.len())
+            .ok_or_else(|| {
+                CliError::new(
+                    "stale_cursor",
+                    "desktop view list changed; start again",
+                    ExitCode::Conflict,
+                )
+            })?,
+    };
+    let take = limit.unwrap_or(50).clamp(1, 200) as usize;
+    let end = offset.saturating_add(take).min(items.len());
+    result["items"] = serde_json::json!(&items[offset..end]);
+    result["next_cursor"] = serde_json::json!((end < items.len()).then(|| format!("{revision}:{end}")));
+    Ok(result)
 }
 
 pub async fn run_granted(name: &str, args: Value, globals: &GlobalOpts) -> Result<Value, CliError> {

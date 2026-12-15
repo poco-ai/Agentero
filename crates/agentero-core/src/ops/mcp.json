@@ -95,8 +95,14 @@
 										"region": {
 											"type": "string"
 										},
-										"char_from": { "type": "integer", "minimum": 0 },
-										"char_to": { "type": "integer", "minimum": 0 },
+										"char_from": {
+											"type": "integer",
+											"minimum": 0
+										},
+										"char_to": {
+											"type": "integer",
+											"minimum": 0
+										},
 										"line_from": {
 											"type": "integer"
 										},
@@ -376,8 +382,14 @@
 										"region": {
 											"type": "string"
 										},
-										"char_from": { "type": "integer", "minimum": 0 },
-										"char_to": { "type": "integer", "minimum": 0 },
+										"char_from": {
+											"type": "integer",
+											"minimum": 0
+										},
+										"char_to": {
+											"type": "integer",
+											"minimum": 0
+										},
 										"line_from": {
 											"type": "integer"
 										},
@@ -488,31 +500,62 @@
 					"coverage": {
 						"type": "object",
 						"properties": {
-							"tex": { "type": "boolean" },
-							"markdown": { "type": "boolean" },
-							"pdf": { "type": "boolean" },
-							"layout": { "type": "boolean" },
-							"notes": { "type": "boolean" },
-							"abstract": { "type": "boolean" },
-							"page_count": { "type": ["integer", "null"] }
+							"tex": {
+								"type": "boolean"
+							},
+							"markdown": {
+								"type": "boolean"
+							},
+							"pdf": {
+								"type": "boolean"
+							},
+							"layout": {
+								"type": "boolean"
+							},
+							"notes": {
+								"type": "boolean"
+							},
+							"abstract": {
+								"type": "boolean"
+							},
+							"page_count": {
+								"type": ["integer", "null"]
+							}
 						},
 						"additionalProperties": false
 					},
 					"section_start": {
 						"type": "object",
 						"properties": {
-							"page": { "type": "integer" },
-							"region": { "type": "string" },
-							"pdf": { "type": "string" },
-							"cite": { "type": "string" }
+							"page": {
+								"type": "integer"
+							},
+							"region": {
+								"type": "string"
+							},
+							"pdf": {
+								"type": "string"
+							},
+							"cite": {
+								"type": "string"
+							}
 						},
 						"additionalProperties": false
 					},
-					"outline": { "type": "array", "items": { "type": "string" } },
-					"matched_section": { "type": "string" },
+					"outline": {
+						"type": "array",
+						"items": {
+							"type": "string"
+						}
+					},
+					"matched_section": {
+						"type": "string"
+					},
 					"matched_sections": {
 						"type": "array",
-						"items": { "type": "string" }
+						"items": {
+							"type": "string"
+						}
 					},
 					"metadata": {
 						"type": "object",
@@ -929,6 +972,11 @@
 					"vault": {
 						"type": "string",
 						"description": "Authorized Vault ID. Omit to use the default Vault."
+					},
+					"dry_run": {
+						"type": "boolean",
+						"default": false,
+						"description": "Validate and preview the change without writing."
 					}
 				},
 				"required": ["paper", "if_revision"],
@@ -1040,6 +1088,9 @@
 						},
 						"required": ["folder"],
 						"additionalProperties": false
+					},
+					"preview": {
+						"type": "boolean"
 					}
 				},
 				"required": [
@@ -1614,8 +1665,12 @@
 								"score": {
 									"type": "number"
 								},
-								"title": { "type": "string" },
-								"anchor": { "type": "string" },
+								"title": {
+									"type": "string"
+								},
+								"anchor": {
+									"type": "string"
+								},
 								"cite": {
 									"type": "string"
 								}
@@ -2290,6 +2345,11 @@
 					"content": {
 						"type": "string",
 						"description": "UTF-8 Markdown content."
+					},
+					"dry_run": {
+						"type": "boolean",
+						"default": false,
+						"description": "Validate and preview the change without writing."
 					}
 				},
 				"required": ["paper", "if_revision", "content"],
@@ -2306,6 +2366,12 @@
 					},
 					"bytes": {
 						"type": "integer"
+					},
+					"preview": {
+						"type": "boolean"
+					},
+					"before_revision": {
+						"type": "string"
 					}
 				},
 				"required": ["path", "revision", "bytes"],
@@ -2431,6 +2497,11 @@
 					"content": {
 						"type": "string",
 						"description": "Plain UTF-8 text or standard padded Base64. Maximum decoded size: 2 MiB."
+					},
+					"dry_run": {
+						"type": "boolean",
+						"default": false,
+						"description": "Validate and preview the change without writing."
 					}
 				},
 				"required": ["path", "content"],
@@ -2492,6 +2563,12 @@
 					},
 					"bytes": {
 						"type": "integer"
+					},
+					"preview": {
+						"type": "boolean"
+					},
+					"before_revision": {
+						"type": "string"
 					}
 				},
 				"required": ["path", "revision", "bytes"],
@@ -2842,8 +2919,14 @@
 										"region": {
 											"type": "string"
 										},
-										"char_from": { "type": "integer", "minimum": 0 },
-										"char_to": { "type": "integer", "minimum": 0 },
+										"char_from": {
+											"type": "integer",
+											"minimum": 0
+										},
+										"char_to": {
+											"type": "integer",
+											"minimum": 0
+										},
 										"line_from": {
 											"type": "integer"
 										},
@@ -2970,8 +3053,14 @@
 							"region": {
 								"type": "string"
 							},
-							"char_from": { "type": "integer", "minimum": 0 },
-							"char_to": { "type": "integer", "minimum": 0 },
+							"char_from": {
+								"type": "integer",
+								"minimum": 0
+							},
+							"char_to": {
+								"type": "integer",
+								"minimum": 0
+							},
 							"line_from": {
 								"type": "integer"
 							},
@@ -3221,8 +3310,14 @@
 										"region": {
 											"type": "string"
 										},
-										"char_from": { "type": "integer", "minimum": 0 },
-										"char_to": { "type": "integer", "minimum": 0 },
+										"char_from": {
+											"type": "integer",
+											"minimum": 0
+										},
+										"char_to": {
+											"type": "integer",
+											"minimum": 0
+										},
 										"line_from": {
 											"type": "integer"
 										},
@@ -3374,8 +3469,14 @@
 							"region": {
 								"type": "string"
 							},
-							"char_from": { "type": "integer", "minimum": 0 },
-							"char_to": { "type": "integer", "minimum": 0 },
+							"char_from": {
+								"type": "integer",
+								"minimum": 0
+							},
+							"char_to": {
+								"type": "integer",
+								"minimum": 0
+							},
 							"line_from": {
 								"type": "integer"
 							},
@@ -3670,6 +3771,11 @@
 							"required": ["id", "fields"],
 							"additionalProperties": false
 						}
+					},
+					"dry_run": {
+						"type": "boolean",
+						"default": false,
+						"description": "Validate and preview the change without writing."
 					}
 				},
 				"required": ["path", "if_revision", "rows", "request_id"],
@@ -3692,6 +3798,9 @@
 					},
 					"changed_cells": {
 						"type": "integer"
+					},
+					"preview": {
+						"type": "boolean"
 					}
 				},
 				"required": ["path", "revision", "changed_rows", "changed_cells"],
@@ -3753,6 +3862,11 @@
 							"required": ["id", "field", "value"],
 							"additionalProperties": false
 						}
+					},
+					"dry_run": {
+						"type": "boolean",
+						"default": false,
+						"description": "Validate and preview the change without writing."
 					}
 				},
 				"required": ["path", "if_revision", "cells", "request_id"],
@@ -3775,6 +3889,9 @@
 					},
 					"changed_cells": {
 						"type": "integer"
+					},
+					"preview": {
+						"type": "boolean"
 					}
 				},
 				"required": ["path", "revision", "changed_rows", "changed_cells"],
@@ -3817,27 +3934,42 @@
 				"properties": {
 					"columns": {
 						"type": "array",
-						"items": { "type": "string" }
+						"items": {
+							"type": "string"
+						}
 					},
 					"items": {
 						"type": "array",
-						"items": { "type": "object", "additionalProperties": true }
+						"items": {
+							"type": "object",
+							"additionalProperties": true
+						}
 					},
-					"truncated": { "type": "boolean" },
+					"truncated": {
+						"type": "boolean"
+					},
 					"tables": {
 						"type": "array",
 						"items": {
 							"type": "object",
 							"properties": {
-								"table": { "type": "string" },
-								"path": { "type": "string" },
-								"rows": { "type": "integer" }
+								"table": {
+									"type": "string"
+								},
+								"path": {
+									"type": "string"
+								},
+								"rows": {
+									"type": "integer"
+								}
 							},
 							"required": ["table", "path", "rows"],
 							"additionalProperties": false
 						}
 					},
-					"loadedRows": { "type": "integer" }
+					"loadedRows": {
+						"type": "integer"
+					}
 				},
 				"required": ["columns", "items", "truncated", "tables", "loadedRows"],
 				"additionalProperties": false
@@ -3876,9 +4008,15 @@
 			"outputSchema": {
 				"type": "object",
 				"properties": {
-					"path": { "type": "string" },
-					"rows": { "type": "integer" },
-					"revision": { "type": "string" }
+					"path": {
+						"type": "string"
+					},
+					"rows": {
+						"type": "integer"
+					},
+					"revision": {
+						"type": "string"
+					}
 				},
 				"required": ["path", "rows", "revision"],
 				"additionalProperties": false
@@ -3944,6 +4082,17 @@
 					"vault": {
 						"type": "string",
 						"description": "Authorized Vault ID. Omit to use the default Vault."
+					},
+					"limit": {
+						"type": "integer",
+						"minimum": 1,
+						"maximum": 200,
+						"default": 50
+					},
+					"cursor": {
+						"type": "string",
+						"minLength": 1,
+						"description": "Opaque cursor from the same query."
 					}
 				},
 				"required": [],
@@ -3954,10 +4103,16 @@
 				"properties": {
 					"items": {
 						"type": "array",
-						"items": { "type": "object", "additionalProperties": true }
+						"items": {
+							"type": "object",
+							"additionalProperties": true
+						}
+					},
+					"next_cursor": {
+						"type": ["string", "null"]
 					}
 				},
-				"required": ["items"],
+				"required": ["items", "next_cursor"],
 				"additionalProperties": false
 			},
 			"annotations": {
@@ -3991,7 +4146,10 @@
 				"properties": {
 					"items": {
 						"type": "array",
-						"items": { "type": "object", "additionalProperties": true }
+						"items": {
+							"type": "object",
+							"additionalProperties": true
+						}
 					}
 				},
 				"required": ["items"],
@@ -4047,20 +4205,32 @@
 			"outputSchema": {
 				"type": "object",
 				"properties": {
-					"machineId": { "type": "string" },
-					"workdir": { "type": "string" },
-					"exitCode": { "type": "integer" },
-					"stdout": { "type": "string" },
-					"stderr": { "type": "string" },
-					"locationHeader": { "type": "string" }
+					"machine_id": {
+						"type": "string"
+					},
+					"workdir": {
+						"type": "string"
+					},
+					"exit_code": {
+						"type": "integer"
+					},
+					"stdout": {
+						"type": "string"
+					},
+					"stderr": {
+						"type": "string"
+					},
+					"location_header": {
+						"type": "string"
+					}
 				},
 				"required": [
-					"machineId",
+					"machine_id",
 					"workdir",
-					"exitCode",
+					"exit_code",
 					"stdout",
 					"stderr",
-					"locationHeader"
+					"location_header"
 				],
 				"additionalProperties": false
 			},
@@ -4080,6 +4250,17 @@
 					"vault": {
 						"type": "string",
 						"description": "Authorized Vault ID. Omit to use the default Vault."
+					},
+					"limit": {
+						"type": "integer",
+						"minimum": 1,
+						"maximum": 200,
+						"default": 50
+					},
+					"cursor": {
+						"type": "string",
+						"minLength": 1,
+						"description": "Opaque cursor from the same query."
 					}
 				},
 				"required": [],
@@ -4090,10 +4271,16 @@
 				"properties": {
 					"items": {
 						"type": "array",
-						"items": { "type": "object", "additionalProperties": true }
+						"items": {
+							"type": "object",
+							"additionalProperties": true
+						}
+					},
+					"next_cursor": {
+						"type": ["string", "null"]
 					}
 				},
-				"required": ["items"],
+				"required": ["items", "next_cursor"],
 				"additionalProperties": false
 			},
 			"annotations": {
@@ -4125,14 +4312,22 @@
 			"outputSchema": {
 				"type": "object",
 				"properties": {
-					"campaign": { "type": "object", "additionalProperties": true },
+					"campaign": {
+						"type": "object",
+						"additionalProperties": true
+					},
 					"runs": {
 						"type": "array",
-						"items": { "type": "object", "additionalProperties": true }
+						"items": {
+							"type": "object",
+							"additionalProperties": true
+						}
 					},
-					"resultsTable": { "type": "string" }
+					"results_table": {
+						"type": "string"
+					}
 				},
-				"required": ["campaign", "runs", "resultsTable"],
+				"required": ["campaign", "runs", "results_table"],
 				"additionalProperties": false
 			},
 			"annotations": {
@@ -4148,31 +4343,82 @@
 			"inputSchema": {
 				"type": "object",
 				"properties": {
-					"title": { "type": "string", "minLength": 1 },
-					"id": { "type": "string", "minLength": 1 },
-					"goal": { "type": "string" },
-					"kind": { "type": "string", "enum": ["ml", "eln"] },
+					"title": {
+						"type": "string",
+						"minLength": 1
+					},
+					"id": {
+						"type": "string",
+						"minLength": 1
+					},
+					"goal": {
+						"type": "string"
+					},
+					"kind": {
+						"type": "string",
+						"enum": ["ml", "eln"]
+					},
 					"autonomy": {
 						"type": "string",
 						"enum": ["eln", "copilot", "autoResearch"]
 					},
-					"metric": { "type": "string", "minLength": 1 },
-					"direction": { "type": "string", "enum": ["higher", "lower"] },
-					"baseline": { "type": "number" },
-					"target": { "type": "number" },
-					"machine": { "type": "string", "minLength": 1 },
+					"metric": {
+						"type": "string",
+						"minLength": 1
+					},
+					"direction": {
+						"type": "string",
+						"enum": ["higher", "lower"]
+					},
+					"baseline": {
+						"type": "number"
+					},
+					"target": {
+						"type": "number"
+					},
+					"machine": {
+						"type": "string",
+						"minLength": 1
+					},
 					"allowed_machines": {
 						"type": "array",
-						"items": { "type": "string", "minLength": 1 }
+						"items": {
+							"type": "string",
+							"minLength": 1
+						}
 					},
-					"repo": { "type": "string" },
-					"branch": { "type": "string" },
-					"env": { "type": "string" },
-					"papers": { "type": "array", "items": { "type": "string" } },
-					"notes": { "type": "array", "items": { "type": "string" } },
-					"max_runs": { "type": "integer", "minimum": 1 },
-					"request_id": { "type": "string", "minLength": 1 },
-					"vault": { "type": "string" }
+					"repo": {
+						"type": "string"
+					},
+					"branch": {
+						"type": "string"
+					},
+					"env": {
+						"type": "string"
+					},
+					"papers": {
+						"type": "array",
+						"items": {
+							"type": "string"
+						}
+					},
+					"notes": {
+						"type": "array",
+						"items": {
+							"type": "string"
+						}
+					},
+					"max_runs": {
+						"type": "integer",
+						"minimum": 1
+					},
+					"request_id": {
+						"type": "string",
+						"minLength": 1
+					},
+					"vault": {
+						"type": "string"
+					}
 				},
 				"required": ["title"],
 				"additionalProperties": false
@@ -4180,10 +4426,15 @@
 			"outputSchema": {
 				"type": "object",
 				"properties": {
-					"campaign": { "type": "object", "additionalProperties": true },
-					"resultsTable": { "type": "string" }
+					"campaign": {
+						"type": "object",
+						"additionalProperties": true
+					},
+					"results_table": {
+						"type": "string"
+					}
 				},
-				"required": ["campaign", "resultsTable"],
+				"required": ["campaign", "results_table"],
 				"additionalProperties": false
 			},
 			"annotations": {
@@ -4199,20 +4450,42 @@
 			"inputSchema": {
 				"type": "object",
 				"properties": {
-					"campaign": { "type": "string", "minLength": 1 },
-					"title": { "type": "string" },
-					"goal": { "type": "string" },
+					"campaign": {
+						"type": "string",
+						"minLength": 1
+					},
+					"title": {
+						"type": "string"
+					},
+					"goal": {
+						"type": "string"
+					},
 					"autonomy": {
 						"type": "string",
 						"enum": ["eln", "copilot", "autoResearch"]
 					},
-					"machine": { "type": "string" },
-					"repo": { "type": "string" },
-					"branch": { "type": "string" },
-					"env": { "type": "string" },
-					"agent_session_id": { "type": "string" },
-					"max_runs": { "type": "integer", "minimum": 1 },
-					"vault": { "type": "string" }
+					"machine": {
+						"type": "string"
+					},
+					"repo": {
+						"type": "string"
+					},
+					"branch": {
+						"type": "string"
+					},
+					"env": {
+						"type": "string"
+					},
+					"agent_session_id": {
+						"type": "string"
+					},
+					"max_runs": {
+						"type": "integer",
+						"minimum": 1
+					},
+					"vault": {
+						"type": "string"
+					}
 				},
 				"required": ["campaign"],
 				"additionalProperties": false
@@ -4220,7 +4493,10 @@
 			"outputSchema": {
 				"type": "object",
 				"properties": {
-					"campaign": { "type": "object", "additionalProperties": true }
+					"campaign": {
+						"type": "object",
+						"additionalProperties": true
+					}
 				},
 				"required": ["campaign"],
 				"additionalProperties": false
@@ -4238,17 +4514,44 @@
 			"inputSchema": {
 				"type": "object",
 				"properties": {
-					"campaign": { "type": "string", "minLength": 1 },
-					"title": { "type": "string", "minLength": 1 },
-					"hypothesis": { "type": "string" },
-					"machine": { "type": "string" },
-					"workdir": { "type": "string" },
-					"command": { "type": "string" },
-					"gpus": { "type": "integer", "minimum": 0 },
-					"worktree": { "type": "boolean" },
-					"params": { "type": "object", "additionalProperties": true },
-					"request_id": { "type": "string", "minLength": 1 },
-					"vault": { "type": "string" }
+					"campaign": {
+						"type": "string",
+						"minLength": 1
+					},
+					"title": {
+						"type": "string",
+						"minLength": 1
+					},
+					"hypothesis": {
+						"type": "string"
+					},
+					"machine": {
+						"type": "string"
+					},
+					"workdir": {
+						"type": "string"
+					},
+					"command": {
+						"type": "string"
+					},
+					"gpus": {
+						"type": "integer",
+						"minimum": 0
+					},
+					"worktree": {
+						"type": "boolean"
+					},
+					"params": {
+						"type": "object",
+						"additionalProperties": true
+					},
+					"request_id": {
+						"type": "string",
+						"minLength": 1
+					},
+					"vault": {
+						"type": "string"
+					}
 				},
 				"required": ["campaign", "title"],
 				"additionalProperties": false
@@ -4256,7 +4559,10 @@
 			"outputSchema": {
 				"type": "object",
 				"properties": {
-					"run": { "type": "object", "additionalProperties": true }
+					"run": {
+						"type": "object",
+						"additionalProperties": true
+					}
 				},
 				"required": ["run"],
 				"additionalProperties": false
@@ -4274,18 +4580,48 @@
 			"inputSchema": {
 				"type": "object",
 				"properties": {
-					"run": { "type": "string", "minLength": 1 },
-					"campaign": { "type": "string", "minLength": 1 },
-					"title": { "type": "string", "minLength": 1 },
-					"hypothesis": { "type": "string" },
-					"machine": { "type": "string" },
-					"workdir": { "type": "string" },
-					"command": { "type": "string" },
-					"gpus": { "type": "integer", "minimum": 0 },
-					"worktree": { "type": "boolean" },
-					"params": { "type": "object", "additionalProperties": true },
-					"request_id": { "type": "string", "minLength": 1 },
-					"vault": { "type": "string" }
+					"run": {
+						"type": "string",
+						"minLength": 1
+					},
+					"campaign": {
+						"type": "string",
+						"minLength": 1
+					},
+					"title": {
+						"type": "string",
+						"minLength": 1
+					},
+					"hypothesis": {
+						"type": "string"
+					},
+					"machine": {
+						"type": "string"
+					},
+					"workdir": {
+						"type": "string"
+					},
+					"command": {
+						"type": "string"
+					},
+					"gpus": {
+						"type": "integer",
+						"minimum": 0
+					},
+					"worktree": {
+						"type": "boolean"
+					},
+					"params": {
+						"type": "object",
+						"additionalProperties": true
+					},
+					"request_id": {
+						"type": "string",
+						"minLength": 1
+					},
+					"vault": {
+						"type": "string"
+					}
 				},
 				"required": [],
 				"additionalProperties": false
@@ -4293,7 +4629,10 @@
 			"outputSchema": {
 				"type": "object",
 				"properties": {
-					"run": { "type": "object", "additionalProperties": true }
+					"run": {
+						"type": "object",
+						"additionalProperties": true
+					}
 				},
 				"required": ["run"],
 				"additionalProperties": false
@@ -4311,7 +4650,9 @@
 			"inputSchema": {
 				"type": "object",
 				"properties": {
-					"campaign": { "type": "string" },
+					"campaign": {
+						"type": "string"
+					},
 					"status": {
 						"type": "string",
 						"enum": [
@@ -4323,7 +4664,20 @@
 							"cancelled"
 						]
 					},
-					"vault": { "type": "string" }
+					"vault": {
+						"type": "string"
+					},
+					"limit": {
+						"type": "integer",
+						"minimum": 1,
+						"maximum": 200,
+						"default": 50
+					},
+					"cursor": {
+						"type": "string",
+						"minLength": 1,
+						"description": "Opaque cursor from the same query."
+					}
 				},
 				"required": [],
 				"additionalProperties": false
@@ -4333,10 +4687,16 @@
 				"properties": {
 					"items": {
 						"type": "array",
-						"items": { "type": "object", "additionalProperties": true }
+						"items": {
+							"type": "object",
+							"additionalProperties": true
+						}
+					},
+					"next_cursor": {
+						"type": ["string", "null"]
 					}
 				},
-				"required": ["items"],
+				"required": ["items", "next_cursor"],
 				"additionalProperties": false
 			},
 			"annotations": {
@@ -4352,10 +4712,19 @@
 			"inputSchema": {
 				"type": "object",
 				"properties": {
-					"run": { "type": "string", "minLength": 1 },
-					"campaign": { "type": "string" },
-					"refresh": { "type": "boolean" },
-					"vault": { "type": "string" }
+					"run": {
+						"type": "string",
+						"minLength": 1
+					},
+					"campaign": {
+						"type": "string"
+					},
+					"refresh": {
+						"type": "boolean"
+					},
+					"vault": {
+						"type": "string"
+					}
 				},
 				"required": ["run"],
 				"additionalProperties": false
@@ -4363,15 +4732,24 @@
 			"outputSchema": {
 				"type": "object",
 				"properties": {
-					"run": { "type": "object", "additionalProperties": true },
-					"metricsCount": { "type": "integer" },
-					"latestMetrics": {
+					"run": {
 						"type": "object",
-						"additionalProperties": { "type": "number" }
+						"additionalProperties": true
 					},
-					"summary": { "type": ["string", "null"] }
+					"metrics_count": {
+						"type": "integer"
+					},
+					"latest_metrics": {
+						"type": "object",
+						"additionalProperties": {
+							"type": "number"
+						}
+					},
+					"summary": {
+						"type": ["string", "null"]
+					}
 				},
-				"required": ["run", "metricsCount", "latestMetrics"],
+				"required": ["run", "metrics_count", "latest_metrics"],
 				"additionalProperties": false
 			},
 			"annotations": {
@@ -4387,10 +4765,21 @@
 			"inputSchema": {
 				"type": "object",
 				"properties": {
-					"run": { "type": "string", "minLength": 1 },
-					"campaign": { "type": "string" },
-					"lines": { "type": "integer", "minimum": 1, "maximum": 1000 },
-					"vault": { "type": "string" }
+					"run": {
+						"type": "string",
+						"minLength": 1
+					},
+					"campaign": {
+						"type": "string"
+					},
+					"lines": {
+						"type": "integer",
+						"minimum": 1,
+						"maximum": 1000
+					},
+					"vault": {
+						"type": "string"
+					}
 				},
 				"required": ["run"],
 				"additionalProperties": false
@@ -4398,11 +4787,17 @@
 			"outputSchema": {
 				"type": "object",
 				"properties": {
-					"runId": { "type": "string" },
-					"machineId": { "type": "string" },
-					"text": { "type": "string" }
+					"run_id": {
+						"type": "string"
+					},
+					"machine_id": {
+						"type": "string"
+					},
+					"text": {
+						"type": "string"
+					}
 				},
-				"required": ["runId", "machineId", "text"],
+				"required": ["run_id", "machine_id", "text"],
 				"additionalProperties": false
 			},
 			"annotations": {
@@ -4418,9 +4813,16 @@
 			"inputSchema": {
 				"type": "object",
 				"properties": {
-					"run": { "type": "string", "minLength": 1 },
-					"campaign": { "type": "string" },
-					"vault": { "type": "string" }
+					"run": {
+						"type": "string",
+						"minLength": 1
+					},
+					"campaign": {
+						"type": "string"
+					},
+					"vault": {
+						"type": "string"
+					}
 				},
 				"required": ["run"],
 				"additionalProperties": false
@@ -4428,7 +4830,10 @@
 			"outputSchema": {
 				"type": "object",
 				"properties": {
-					"run": { "type": "object", "additionalProperties": true }
+					"run": {
+						"type": "object",
+						"additionalProperties": true
+					}
 				},
 				"required": ["run"],
 				"additionalProperties": false
@@ -4446,14 +4851,23 @@
 			"inputSchema": {
 				"type": "object",
 				"properties": {
-					"run": { "type": "string", "minLength": 1 },
+					"run": {
+						"type": "string",
+						"minLength": 1
+					},
 					"decision": {
 						"type": "string",
 						"enum": ["keep", "discard", "pending"]
 					},
-					"campaign": { "type": "string" },
-					"summary": { "type": "string" },
-					"vault": { "type": "string" }
+					"campaign": {
+						"type": "string"
+					},
+					"summary": {
+						"type": "string"
+					},
+					"vault": {
+						"type": "string"
+					}
 				},
 				"required": ["run", "decision"],
 				"additionalProperties": false
@@ -4461,8 +4875,13 @@
 			"outputSchema": {
 				"type": "object",
 				"properties": {
-					"run": { "type": "object", "additionalProperties": true },
-					"frontierBranch": { "type": ["string", "null"] }
+					"run": {
+						"type": "object",
+						"additionalProperties": true
+					},
+					"frontier_branch": {
+						"type": ["string", "null"]
+					}
 				},
 				"required": ["run"],
 				"additionalProperties": false
@@ -4480,15 +4899,29 @@
 			"inputSchema": {
 				"type": "object",
 				"properties": {
-					"run": { "type": "string", "minLength": 1 },
-					"step": { "type": "number" },
+					"run": {
+						"type": "string",
+						"minLength": 1
+					},
+					"step": {
+						"type": "number"
+					},
 					"values": {
 						"type": "object",
-						"additionalProperties": { "type": "number" }
+						"additionalProperties": {
+							"type": "number"
+						}
 					},
-					"campaign": { "type": "string" },
-					"request_id": { "type": "string", "minLength": 1 },
-					"vault": { "type": "string" }
+					"campaign": {
+						"type": "string"
+					},
+					"request_id": {
+						"type": "string",
+						"minLength": 1
+					},
+					"vault": {
+						"type": "string"
+					}
 				},
 				"required": ["run", "step", "values"],
 				"additionalProperties": false
@@ -4496,14 +4929,20 @@
 			"outputSchema": {
 				"type": "object",
 				"properties": {
-					"runId": { "type": "string" },
-					"step": { "type": "number" },
+					"run_id": {
+						"type": "string"
+					},
+					"step": {
+						"type": "number"
+					},
 					"metrics": {
 						"type": "object",
-						"additionalProperties": { "type": "number" }
+						"additionalProperties": {
+							"type": "number"
+						}
 					}
 				},
-				"required": ["runId", "step", "metrics"],
+				"required": ["run_id", "step", "metrics"],
 				"additionalProperties": false
 			},
 			"annotations": {

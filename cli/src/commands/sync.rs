@@ -484,11 +484,25 @@ async fn now(
 async fn overwrite(
     vault: &Path,
     direction: engine::OverwriteDirection,
+    dry_run: bool,
     globals: &GlobalOpts,
 ) -> Result<Value, CliError> {
     let (_, cfg) = entry_for(vault);
     let cfg = cfg.ok_or_else(sync_not_configured)?;
     let preview = engine::overwrite_preview(vault, &cfg, direction).await?;
+    let direction_label = match direction {
+        engine::OverwriteDirection::RemoteToLocal => "remoteToLocal",
+        engine::OverwriteDirection::LocalToRemote => "localToRemote",
+    };
+    if dry_run {
+        return Ok(json!({
+            "changed": false,
+            "preview": true,
+            "direction": direction_label,
+            "version": preview.remote_version,
+            "impact": preview,
+        }));
+    }
     let style = globals.style;
     let summary = match direction {
         engine::OverwriteDirection::RemoteToLocal => format!(
@@ -595,7 +609,7 @@ pub async fn dispatch(route: &str, a: &Value, g: &GlobalOpts) -> Result<Value, C
                     ))
                 }
             };
-            return overwrite(&vault, direction, g).await;
+            return overwrite(&vault, direction, a["dry_run"] == true, g).await;
         }
         _ => {}
     }

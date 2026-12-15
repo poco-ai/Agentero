@@ -372,6 +372,55 @@ fn build_field_input(
     })
 }
 
+pub fn preview_cells(
+    vault: &Path,
+    path: &str,
+    expected_revision: u64,
+    cells: &[CellUpdate],
+    include_archived: bool,
+) -> Result<MutationOut, TableError> {
+    preview_mutate(vault, path, expected_revision, |table| {
+        let edits = cells
+            .iter()
+            .map(|cell| CellEdit {
+                registry_id: cell.registry_id.clone(),
+                field: cell.field.clone(),
+                value: cell.value.clone(),
+            })
+            .collect::<Vec<_>>();
+        apply_cells(
+            table,
+            &edits,
+            include_archived,
+            &crate::time::now_rfc3339_millis(),
+        )
+    })
+}
+
+pub fn preview_upsert(
+    vault: &Path,
+    path: &str,
+    expected_revision: u64,
+    rows: &[RowInput],
+    include_archived: bool,
+) -> Result<MutationOut, TableError> {
+    preview_mutate(vault, path, expected_revision, |table| {
+        let inputs = rows
+            .iter()
+            .map(|row| UpsertRow {
+                registry_id: row.registry_id.clone(),
+                values: row.values.clone(),
+            })
+            .collect::<Vec<_>>();
+        upsert_rows(
+            table,
+            &inputs,
+            include_archived,
+            &crate::time::now_rfc3339_millis(),
+        )
+    })
+}
+
 pub fn update_cells(
     vault: &Path,
     path: &str,
@@ -535,6 +584,31 @@ fn clamp_limit(limit: Option<i64>) -> usize {
     } else {
         value as usize
     }
+}
+
+fn preview_mutate(
+    vault: &Path,
+    path: &str,
+    expected_revision: u64,
+    op: impl FnOnce(&mut Table) -> Result<Vec<model::Affected>, TableError>,
+) -> Result<MutationOut, TableError> {
+    let (_rel, _file, mut table, _original) = open_table(vault, path)?;
+    if table.revision != expected_revision {
+        return Err(TableError::conflict(table.revision));
+    }
+    let affected = op(&mut table)?;
+    Ok(mutation_out(
+        &table,
+        false,
+        affected
+            .into_iter()
+            .map(|row| AffectedRow {
+                id: row.id,
+                registry_id: row.registry_id,
+                archived: row.archived,
+            })
+            .collect(),
+    ))
 }
 
 fn mutate(

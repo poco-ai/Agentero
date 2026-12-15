@@ -1389,6 +1389,128 @@ pub fn update_meta(
     update_meta_checked(vault_root, path, patch, None, None, |_| Ok(()))
 }
 
+fn apply_meta_patch(
+    row: &mut PaperRecord,
+    patch: &PaperMetaPatch,
+    is_read: Option<bool>,
+    status: Option<&str>,
+) -> Result<(String, bool), AppError> {
+    let mut old_title = String::new();
+    let mut title_changed = false;
+    if let Some(is_read) = is_read {
+        row.is_read = is_read;
+    }
+    if let Some(status) = status {
+        row.status = status.trim().to_owned();
+    }
+    fn norm(value: &str) -> Option<String> {
+        let trimmed = value.trim();
+        (!trimmed.is_empty()).then(|| trimmed.to_string())
+    }
+
+    if let Some(title) = patch.title.as_deref() {
+        let title = title.trim();
+        if title.is_empty() {
+            return Err(AppError::message("title cannot be empty"));
+        }
+        old_title = row.title.clone();
+        title_changed = title != row.title;
+        row.title = title.to_string();
+    }
+    if let Some(authors) = &patch.authors {
+        row.authors = authors
+            .iter()
+            .map(|a| a.trim().to_string())
+            .filter(|a| !a.is_empty())
+            .collect();
+    }
+    if let Some(date) = patch.date.as_deref() {
+        match norm(date) {
+            None => {
+                row.date = None;
+                row.year = None;
+            }
+            Some(text) => {
+                let parsed = parse_publication_date(&text).ok_or_else(|| {
+                    AppError::message(
+                        "date must be a year (YYYY), year-month (YYYY-MM) or full date (YYYY-MM-DD)",
+                    )
+                })?;
+                row.year = Some(parsed.year);
+                row.date = Some(parsed.canonical());
+            }
+        }
+    }
+    if let Some(v) = patch.doi.as_deref() {
+        row.doi = norm(v);
+    }
+    if let Some(v) = patch.arxiv_id.as_deref() {
+        row.arxiv_id = norm(v);
+    }
+    if let Some(v) = patch.publication.as_deref() {
+        let next = norm(v);
+        // Metrics are derived from the venue name; a changed publication
+        // invalidates them immediately instead of leaving stale ranks.
+        if next != row.publication {
+            row.tags.retain(|tag| {
+                !tag.name
+                    .trim()
+                    .to_ascii_lowercase()
+                    .starts_with("#easyscholar:")
+            });
+        }
+        row.publication = next;
+    }
+    if let Some(v) = patch.volume.as_deref() {
+        row.volume = norm(v);
+    }
+    if let Some(v) = patch.issue.as_deref() {
+        row.issue = norm(v);
+    }
+    if let Some(v) = patch.pages.as_deref() {
+        row.pages = norm(v);
+    }
+    if let Some(v) = patch.publisher.as_deref() {
+        row.publisher = norm(v);
+    }
+    if let Some(v) = patch.abstract_text.as_deref() {
+        row.abstract_text = norm(v);
+    }
+    if let Some(v) = patch.pdf_url.as_deref() {
+        row.pdf_url = norm(v);
+    }
+    if let Some(v) = patch.html_url.as_deref() {
+        row.html_url = norm(v);
+    }
+    if let Some(v) = patch.code_repo.as_deref() {
+        row.code_repo = norm(v);
+    }
+    if let Some(v) = patch.openreview_url.as_deref() {
+        row.openreview_url = norm(v);
+    }
+    if let Some(count) = patch.citation_count.filter(|&c| c >= 0) {
+        row.citation_count = Some(count);
+    }
+    row.meta_source = Some("manual".to_string());
+    Ok((old_title, title_changed))
+}
+
+/// Preview metadata changes in memory without mutating SQLite or metadata.json.
+pub fn preview_meta_checked(
+    vault_root: &Path,
+    path: &str,
+    patch: &PaperMetaPatch,
+    is_read: Option<bool>,
+    status: Option<&str>,
+    check: impl FnOnce(&PaperRecord) -> Result<(), AppError>,
+) -> Result<PaperRecord, AppError> {
+    let mut row = get_by_path(vault_root, path)?
+        .ok_or_else(|| AppError::domain("source_not_found", format!("paper not found: {path}")))?;
+    check(&row)?;
+    let _ = apply_meta_patch(&mut row, patch, is_read, status)?;
+    Ok(row)
+}
+
 /// Check the caller's expected record inside the same write transaction as all edits.
 pub fn update_meta_checked(
     vault_root: &Path,
@@ -1405,102 +1527,9 @@ pub fn update_meta_checked(
         path,
         |row| {
             check(row)?;
-            if let Some(is_read) = is_read {
-                row.is_read = is_read;
-            }
-            if let Some(status) = status {
-                row.status = status.trim().to_owned();
-            }
-            fn norm(value: &str) -> Option<String> {
-                let trimmed = value.trim();
-                (!trimmed.is_empty()).then(|| trimmed.to_string())
-            }
-
-            if let Some(title) = patch.title.as_deref() {
-                let title = title.trim();
-                if title.is_empty() {
-                    return Err(AppError::message("title cannot be empty"));
-                }
-                old_title = row.title.clone();
-                title_changed = title != row.title;
-                row.title = title.to_string();
-            }
-            if let Some(authors) = &patch.authors {
-                row.authors = authors
-                    .iter()
-                    .map(|a| a.trim().to_string())
-                    .filter(|a| !a.is_empty())
-                    .collect();
-            }
-            if let Some(date) = patch.date.as_deref() {
-                match norm(date) {
-                    None => {
-                        row.date = None;
-                        row.year = None;
-                    }
-                    Some(text) => {
-                        let parsed = parse_publication_date(&text).ok_or_else(|| {
-                        AppError::message(
-                            "date must be a year (YYYY), year-month (YYYY-MM) or full date (YYYY-MM-DD)",
-                        )
-                    })?;
-                        row.year = Some(parsed.year);
-                        row.date = Some(parsed.canonical());
-                    }
-                }
-            }
-            if let Some(v) = patch.doi.as_deref() {
-                row.doi = norm(v);
-            }
-            if let Some(v) = patch.arxiv_id.as_deref() {
-                row.arxiv_id = norm(v);
-            }
-            if let Some(v) = patch.publication.as_deref() {
-                let next = norm(v);
-                // Metrics are derived from the venue name; a changed publication
-                // invalidates them immediately instead of leaving stale ranks.
-                if next != row.publication {
-                    row.tags.retain(|tag| {
-                        !tag.name
-                            .trim()
-                            .to_ascii_lowercase()
-                            .starts_with("#easyscholar:")
-                    });
-                }
-                row.publication = next;
-            }
-            if let Some(v) = patch.volume.as_deref() {
-                row.volume = norm(v);
-            }
-            if let Some(v) = patch.issue.as_deref() {
-                row.issue = norm(v);
-            }
-            if let Some(v) = patch.pages.as_deref() {
-                row.pages = norm(v);
-            }
-            if let Some(v) = patch.publisher.as_deref() {
-                row.publisher = norm(v);
-            }
-            if let Some(v) = patch.abstract_text.as_deref() {
-                row.abstract_text = norm(v);
-            }
-            if let Some(v) = patch.pdf_url.as_deref() {
-                row.pdf_url = norm(v);
-            }
-            if let Some(v) = patch.html_url.as_deref() {
-                row.html_url = norm(v);
-            }
-            if let Some(v) = patch.code_repo.as_deref() {
-                row.code_repo = norm(v);
-            }
-            if let Some(v) = patch.openreview_url.as_deref() {
-                row.openreview_url = norm(v);
-            }
-            if let Some(count) = patch.citation_count.filter(|&c| c >= 0) {
-                row.citation_count = Some(count);
-            }
-
-            row.meta_source = Some("manual".to_string());
+            let (prev_title, changed) = apply_meta_patch(row, patch, is_read, status)?;
+            old_title = prev_title;
+            title_changed = changed;
             Ok(())
         },
         patch.code_repo.is_some(),

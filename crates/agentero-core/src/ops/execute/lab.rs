@@ -23,8 +23,11 @@ pub(super) async fn execute_async(vault: &Path, name: &str, args: &Value) -> Res
     let opt_vault = (!vault.as_os_str().is_empty()).then_some(vault);
     match name {
         "machine_list" => {
-            let items = load_machines(opt_vault)?;
-            Ok(json!({ "items": items }))
+            let items: Vec<Value> = load_machines(opt_vault)?
+                .into_iter()
+                .map(serde_json::to_value)
+                .collect::<std::result::Result<_, _>>()?;
+            super::paginate(vault, args, items)
         }
         "machine_probe" => {
             let machines = if let Some(id) = args["machine"]
@@ -61,7 +64,14 @@ pub(super) async fn execute_async(vault: &Path, name: &str, args: &Value) -> Res
                 timeout,
             )
             .await?;
-            Ok(serde_json::to_value(out)?)
+            Ok(json!({
+                "machine_id": out.machine_id,
+                "workdir": out.workdir,
+                "exit_code": out.exit_code,
+                "stdout": out.stdout,
+                "stderr": out.stderr,
+                "location_header": out.location_header,
+            }))
         }
         "run_start" => {
             let store = LabStore::new(vault.to_path_buf());
@@ -115,8 +125,8 @@ pub(super) async fn execute_async(vault: &Path, name: &str, args: &Value) -> Res
             let metrics = store.read_metrics(&run.campaign_id, &run.id)?;
             Ok(json!({
                 "run": run,
-                "metricsCount": metrics.len(),
-                "latestMetrics": run.latest_metrics,
+                "metrics_count": metrics.len(),
+                "latest_metrics": run.latest_metrics,
                 "summary": run.summary,
             }))
         }
@@ -127,8 +137,8 @@ pub(super) async fn execute_async(vault: &Path, name: &str, args: &Value) -> Res
             let lines = args["lines"].as_u64().unwrap_or(100) as u32;
             let content = tail_run_logs(&machine, &run, lines).await?;
             Ok(json!({
-                "runId": run.id,
-                "machineId": run.machine_id,
+                "run_id": run.id,
+                "machine_id": run.machine_id,
                 "text": content,
             }))
         }
@@ -157,7 +167,7 @@ pub(super) async fn execute_async(vault: &Path, name: &str, args: &Value) -> Res
             .await?;
             Ok(json!({
                 "run": updated,
-                "frontierBranch": campaign.frontier_branch,
+                "frontier_branch": campaign.frontier_branch,
             }))
         }
         _ => Err(AppError::domain(
@@ -171,8 +181,12 @@ pub(super) fn execute_blocking(vault: &Path, name: &str, args: &Value) -> Result
     let store = LabStore::new(vault.to_path_buf());
     match name {
         "campaign_list" => {
-            let items = store.list_campaigns()?;
-            Ok(json!({ "items": items }))
+            let items: Vec<Value> = store
+                .list_campaigns()?
+                .into_iter()
+                .map(serde_json::to_value)
+                .collect::<std::result::Result<_, _>>()?;
+            super::paginate(vault, args, items)
         }
         "campaign_get" => {
             let id = text(args, "campaign")?;
@@ -181,7 +195,7 @@ pub(super) fn execute_blocking(vault: &Path, name: &str, args: &Value) -> Result
             Ok(json!({
                 "campaign": campaign,
                 "runs": runs,
-                "resultsTable": LabStore::results_table_rel(id),
+                "results_table": LabStore::results_table_rel(id),
             }))
         }
         "campaign_create" => {
@@ -221,7 +235,7 @@ pub(super) fn execute_blocking(vault: &Path, name: &str, args: &Value) -> Result
                 locale: None,
             })?;
             Ok(json!({
-                "resultsTable": LabStore::results_table_rel(&campaign.id),
+                "results_table": LabStore::results_table_rel(&campaign.id),
                 "campaign": campaign,
             }))
         }
@@ -272,7 +286,11 @@ pub(super) fn execute_blocking(vault: &Path, name: &str, args: &Value) -> Result
             if let Some(status) = opt_str(args, "status") {
                 runs.retain(|r| r.status.as_str() == status);
             }
-            Ok(json!({ "items": runs }))
+            let items: Vec<Value> = runs
+                .into_iter()
+                .map(serde_json::to_value)
+                .collect::<std::result::Result<_, _>>()?;
+            super::paginate(vault, args, items)
         }
         "metric_log" => {
             let mut run = resolve_run(&store, args["campaign"].as_str(), text(args, "run")?)?;
@@ -304,7 +322,7 @@ pub(super) fn execute_blocking(vault: &Path, name: &str, args: &Value) -> Result
             store.save_run(&run)?;
             store.sync_run_to_table(&campaign, &run)?;
             Ok(json!({
-                "runId": run.id,
+                "run_id": run.id,
                 "step": step,
                 "metrics": metrics,
             }))
