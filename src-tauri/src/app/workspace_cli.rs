@@ -84,7 +84,12 @@ pub fn start(app: AppHandle) -> Result<(), crate::core::error::AppError> {
         let _lease = lease;
         let mut logged_keys: Vec<String> = Vec::new();
         loop {
-            tokio::time::sleep(Duration::from_millis(150)).await;
+            let interval = if crate::features::agent::hosted_turn::HostedTurn::has_active_turn() {
+                Duration::from_millis(25)
+            } else {
+                Duration::from_millis(150)
+            };
+            tokio::time::sleep(interval).await;
             // The endpoint dir vanishes when the host lease is released.
             if scan_dir(&app, dir.path(), &Origin::Endpoint).await.is_err() {
                 break;

@@ -145,8 +145,10 @@ fn normalize(operation: &Operation, mut a: Value) -> Result<Value, CliError> {
         values.insert(target.into(), value);
     }
     let op = operation.tool.expect("shared operation");
-    if matches!(op, "paper_note_append" | "paper_note_replace" | "file_write")
-        && !values.contains_key("content")
+    if matches!(
+        op,
+        "paper_note_append" | "paper_note_replace" | "file_write"
+    ) && !values.contains_key("content")
     {
         return Err(CliError::usage(
             "provide --input FILE (or -) or --content TEXT",

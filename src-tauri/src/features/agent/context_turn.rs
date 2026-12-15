@@ -25,21 +25,26 @@ pub(crate) fn first_read(exe: &Path, vault: &str, token: &str, paper: &str) -> S
     let quote = |s: &str| format!("'{}'", s.replace('\'', "'\\''"));
     #[cfg(windows)]
     let quote = |s: &str| format!("'{}'", s.replace('\'', "''"));
+    let short_cmd = exe
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or("agentero-cli");
     #[cfg(not(windows))]
-    let prefix = format!(
-        "{CLI_GRANT_ENV}={} {VAULT_ENV}={}",
+    let isolated = format!(
+        "{CLI_GRANT_ENV}={} {VAULT_ENV}={} {}",
         quote(token),
-        quote(vault)
+        quote(vault),
+        quote(&exe.to_string_lossy()),
     );
     #[cfg(windows)]
-    let prefix = format!(
-        "$env:{CLI_GRANT_ENV}={}; $env:{VAULT_ENV}={}; &",
+    let isolated = format!(
+        "$env:{CLI_GRANT_ENV}={}; $env:{VAULT_ENV}={}; & {}",
         quote(token),
-        quote(vault)
+        quote(vault),
+        quote(&exe.to_string_lossy()),
     );
     format!(
-        "{prefix} {} read {} --json",
-        quote(&exe.to_string_lossy()),
+        "{short_cmd} read {} --json\n(Env and CLI are pre-loaded; only if your shell isolates env/PATH, prefix: {isolated})",
         quote(paper)
     )
 }

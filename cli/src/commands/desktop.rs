@@ -106,7 +106,8 @@ fn paginate_views(
     let take = limit.unwrap_or(50).clamp(1, 200) as usize;
     let end = offset.saturating_add(take).min(items.len());
     result["items"] = serde_json::json!(&items[offset..end]);
-    result["next_cursor"] = serde_json::json!((end < items.len()).then(|| format!("{revision}:{end}")));
+    result["next_cursor"] =
+        serde_json::json!((end < items.len()).then(|| format!("{revision}:{end}")));
     Ok(result)
 }
 
@@ -200,7 +201,7 @@ async fn send(
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
             Err(e) => return Err(e.into()),
         }
-        tokio::time::sleep(Duration::from_millis(75)).await;
+        tokio::time::sleep(Duration::from_millis(25)).await;
     }
     // Name the mailbox: a hosted call that timed out in the config dir means the
     // vault was not resolved (no AGENTERO_VAULT, cwd outside the vault), while a

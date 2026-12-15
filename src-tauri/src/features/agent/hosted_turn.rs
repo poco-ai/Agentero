@@ -101,6 +101,14 @@ impl HostedTurn {
             .insert(turn.token.clone(), Arc::downgrade(&turn));
         Arc::new(TurnLease(turn))
     }
+    pub fn has_active_turn() -> bool {
+        TURNS
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .values()
+            .filter_map(Weak::upgrade)
+            .any(|turn| turn.ensure_active().is_ok())
+    }
     pub fn lookup(token: &str) -> Result<Arc<Self>, AppError> {
         let turn = TURNS
             .lock()

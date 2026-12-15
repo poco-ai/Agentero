@@ -238,6 +238,7 @@ struct RunTurnPrep {
     context_vault: Option<PathBuf>,
     skip_warm_pool: bool,
     turn: Option<Arc<TurnLease>>,
+    turn_cli_dir: Option<PathBuf>,
 }
 
 /// Everything the connection turn needs beyond the shared state.
@@ -354,23 +355,6 @@ async fn prepare_run_turn(params: &RunOnceParams) -> Result<RunTurnPrep, AppErro
         let activation = skill_activation_prefix(&params.skill_ids, skill_style);
         format!("{activation}{user_prompt}")
     };
-    let base_fallback_prompt = if params.is_acp_command {
-        params.prompt.clone()
-    } else {
-        format!(
-            "{}{}",
-            build_prompt(
-                params.workflow.as_deref(),
-                &activated_user_prompt,
-                params.target.as_deref(),
-                skill_style,
-                &params.skill_ids,
-                params.response_language.as_deref(),
-                params.personal_prompt.as_deref(),
-            ),
-            skill_instructions
-        )
-    };
     let cli = resolve_turn_cli(
         params.app.app_handle(),
         &params.desc,
@@ -378,6 +362,9 @@ async fn prepare_run_turn(params: &RunOnceParams) -> Result<RunTurnPrep, AppErro
         params.remote.as_deref(),
         params.is_acp_command,
     );
+    let turn_cli_dir = cli
+        .as_ref()
+        .and_then(|exe| exe.parent().map(Path::to_path_buf));
     let static_system_prompt = resolve_session_static_prompt(
         &params.desc,
         params.workflow.as_deref(),
@@ -405,7 +392,11 @@ async fn prepare_run_turn(params: &RunOnceParams) -> Result<RunTurnPrep, AppErro
             params.resume_session_id.clone(),
         )
     };
-    let mut fallback_user_prompt = base_fallback_prompt;
+    let resumed_chat_fallback = prepared.resume_session_id.is_some()
+        && !params.is_acp_command
+        && static_system_prompt.is_some()
+        && matches!(params.workflow.as_deref(), None | Some("free" | "qa"));
+    let mut fallback_instruction: Option<String> = None;
     let mut turn_footer: Option<String> = None;
     let turn = if let (Some(exe), Some(vault)) = (cli.as_ref(), params.vault_path.as_deref()) {
         let lease = HostedTurn::begin(
@@ -425,6 +416,10 @@ async fn prepare_run_turn(params: &RunOnceParams) -> Result<RunTurnPrep, AppErro
         // config-dir fallback is exactly what a sandbox cannot reach (#1234).
         let vault_env = agentero_core::features::context::VAULT_ENV;
         let vault_path = lease.0.vault().display().to_string();
+        let short_cmd = exe
+            .file_name()
+            .and_then(|name| name.to_str())
+            .unwrap_or("agentero-cli");
         let first_command = lease
             .0
             .grant
@@ -439,17 +434,22 @@ async fn prepare_run_turn(params: &RunOnceParams) -> Result<RunTurnPrep, AppErro
                 )
             });
         let instructions = if let Some(cmd) = first_command {
-            prepared.block.push_str(&format!("\nFor paper questions start here. Keep the binding private and reuse it for later calls.\n{cmd}"));
+            prepared.block.push_str(&format!(
+                "\nFor paper questions start here (keep turn handles private):\n{cmd}"
+            ));
             "After writing a requested deliverable, call app present FILE.".to_owned()
         } else {
-            format!("Use {}. In isolated shells set {binding}={} and {vault_env}={vault_path}. Keep the handle private. After writing a requested deliverable, call app present FILE.",exe.display(),lease.0.token)
+            format!(
+                "Use `{short_cmd}` (full path `{}`; env is pre-loaded; in isolated shells set {binding}={} and {vault_env}={vault_path}). Keep the handle private. After writing a requested deliverable, call app present FILE.",
+                exe.display(),
+                lease.0.token
+            )
         };
-        let instruction = format!(
+        fallback_instruction = Some(format!(
             "{instructions}\n{}{}",
             super::receipts::MARKER,
             params.message_id
-        );
-        fallback_user_prompt = insert_context_block(&fallback_user_prompt, &instruction);
+        ));
         turn_footer = Some(format_turn_footer(
             binding,
             &lease.0.token,
@@ -459,7 +459,6 @@ async fn prepare_run_turn(params: &RunOnceParams) -> Result<RunTurnPrep, AppErro
     } else {
         None
     };
-    fallback_user_prompt = insert_context_block(&fallback_user_prompt, &prepared.block);
     let effective_resume_transcript =
         if params.resume_session_id.is_some() && prepared.resume_session_id.is_none() {
             params
@@ -469,9 +468,49 @@ async fn prepare_run_turn(params: &RunOnceParams) -> Result<RunTurnPrep, AppErro
         } else {
             None
         };
-    if let Some(transcript) = effective_resume_transcript {
-        fallback_user_prompt = insert_resume_transcript(&fallback_user_prompt, transcript);
-    }
+    let fallback_user_prompt = if resumed_chat_fallback {
+        let mut ctx_parts = Vec::new();
+        if !prepared.block.trim().is_empty() {
+            ctx_parts.push(prepared.block.trim().to_owned());
+        }
+        if let Some(inst) = fallback_instruction.as_deref() {
+            ctx_parts.push(inst.to_owned());
+        }
+        build_slim_user_prompt(
+            &activated_user_prompt,
+            params.target.as_deref(),
+            &ctx_parts.join("\n\n"),
+            None,
+            &skill_instructions,
+            None,
+        )
+    } else {
+        let mut prompt = if params.is_acp_command {
+            params.prompt.clone()
+        } else {
+            format!(
+                "{}{}",
+                build_prompt(
+                    params.workflow.as_deref(),
+                    &activated_user_prompt,
+                    params.target.as_deref(),
+                    skill_style,
+                    &params.skill_ids,
+                    params.response_language.as_deref(),
+                    params.personal_prompt.as_deref(),
+                ),
+                skill_instructions
+            )
+        };
+        if let Some(inst) = fallback_instruction.as_deref() {
+            prompt = insert_context_block(&prompt, inst);
+        }
+        prompt = insert_context_block(&prompt, &prepared.block);
+        if let Some(transcript) = effective_resume_transcript {
+            prompt = insert_resume_transcript(&prompt, transcript);
+        }
+        prompt
+    };
     let slim_user_prompt = if params.is_acp_command || static_system_prompt.is_none() {
         fallback_user_prompt.clone()
     } else {
@@ -507,6 +546,7 @@ async fn prepare_run_turn(params: &RunOnceParams) -> Result<RunTurnPrep, AppErro
         context_fingerprint: prepared.fingerprint,
         prefetched_sources: prepared.prefetched_sources,
         turn,
+        turn_cli_dir,
         context_vault: prepared.vault,
         skip_warm_pool: prepared.skip_warm_pool,
     })
@@ -1970,6 +2010,24 @@ pub async fn run_once(mut params: RunOnceParams) -> Result<AgentResultPayload, A
             agentero_core::features::context::VAULT_ENV.into(),
             turn.0.vault().display().to_string(),
         );
+        // Prepend the bundled CLI directory to PATH so hosted shell calls can
+        // invoke `agentero-cli` directly without repeating the full app path.
+        if let Some(cli_dir) = &prep.turn_cli_dir {
+            let mut entries = vec![cli_dir.clone()];
+            if let Some(existing) = params.desc.env.get("PATH") {
+                for entry in std::env::split_paths(existing) {
+                    if !entry.as_os_str().is_empty() && !entries.iter().any(|p| p == &entry) {
+                        entries.push(entry);
+                    }
+                }
+            }
+            if let Ok(joined) = std::env::join_paths(&entries) {
+                params
+                    .desc
+                    .env
+                    .insert("PATH".into(), joined.to_string_lossy().into_owned());
+            }
+        }
     }
 
     // Phase 2 — spawn the ACP agent process (local, or SSH wrapper for remote).

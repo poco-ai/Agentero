@@ -28,13 +28,14 @@ agentero vault info --vault ./research-vault
 
 ```sh
 agentero read papers/demo --json
-agentero search "method" --in papers/demo --kind body --limit 3 --json
-agentero help paper --brief --json
+agentero read papers/demo --section "Method" --section "Experiments" --max-chars 6000 --json
+agentero search "method" --in papers/demo --kind body --limit 5 --json
+agentero help paper --json
 ```
 
-用 `agentero read "完整引用" --json` 核对命中。保留 `agentero://cite/` 前缀。已有版面分析时，可以用 `paper regions papers/demo --kind table --page 8` 查表格。章节起始页只定位标题，具体数字还要核对所在段落。
+用 `agentero read "完整引用" --json` 核对命中，保留 `agentero://cite/` 前缀。`help <group> --json` 默认返回精简的直接子命令列表（需要完整命令树时传 `--full`），任意列表或对象输出都支持全局 `--fields a,b,c` 裁剪字段；写入命令支持 `--input` 文件/标准输入或内联 `--content` / `--json-input`，破坏性写入支持 `--dry-run` 预览。已有版面分析时，可以用 `paper regions papers/demo --kind table --page 8` 查表格。章节起始页只定位标题，具体数字还要核对所在段落。
 
-桌面问答中沿用当轮提供的命令和授权范围。当轮可以把搜索或区域查询返回的短引用 `read_ref` 传给 `read`。保存或展示来源时请用完整的 `cite`。结果中的 `budget.remaining` 是本轮剩余字符数，用完后根据已核实的材料作答。
+桌面问答中沿用当轮提供的命令和授权范围（托管会话默认输出 JSON，必要时用 `--text` 切回纯文本）。当轮可以把搜索、区域或章节返回的短引用 `read_ref`（如 `hit:1`）直接传给 `read`，保存或展示来源时请用完整的 `cite`。结果中的 `budget.remaining` 是本轮剩余字符数，用完后根据已核实的材料作答。
 
 ## 联网查找与导入
 
