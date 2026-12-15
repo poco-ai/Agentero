@@ -171,6 +171,23 @@ fn immediate_from(fact: &AnchorFacts) -> ImmediateEvidence {
     }
 }
 
+impl ImmediateEvidence {
+    pub fn is_whole_paper(&self) -> bool {
+        self.paper_path.is_some()
+            && self.file_path.is_none()
+            && self.annotation.is_none()
+            && self.page.is_none()
+            && self.section.is_none()
+            && self.line_from.is_none()
+            && self.line_to.is_none()
+            && self.quote.is_none()
+            && self.comment.is_none()
+            && self.before.is_none()
+            && self.after.is_none()
+            && self.translation.is_none()
+    }
+}
+
 fn clip_quote(quote: Option<&str>) -> (Option<String>, bool) {
     let Some(quote) = quote.map(str::trim).filter(|text| !text.is_empty()) else {
         return (None, false);
@@ -230,14 +247,19 @@ pub fn render_prompt_block(plan: &ContextPlan) -> String {
     let mut lines = Vec::new();
     match plan.expansion {
         ContextExpansion::Cli => {
-            lines.push(
-                "Research context for this turn. This is the minimum evidence: a stable paper ref, title, page or section, and the quoted passage. Do not open the paper file or read the full text first."
-                    .to_string(),
-            );
-            lines.push(
-                "When this is not enough, use the turn-bound Agentero CLI executable: read PAPER for metadata, search QUERY to find evidence, then read the returned cite. Read a section, page or region when you need a particular passage. Use paper relations PAPER for references. The host tracks returned evidence for this turn."
-                    .to_string(),
-            );
+            lines.push(format!(
+                "Research context for this turn. Answer from supplied passages when sufficient. \
+                 For more evidence use only bound read, search, paper relations or paper regions (layout required). \
+                 No --vault, paper get, downloads or unbound retries. Pass read_ref to read this turn only. \
+                 Cite the full cite or verified location. Budget: {} characters, {} per read, {} hits. \
+                 Stop at zero remaining and report gaps.",
+                plan.budget.full_chars,plan.budget.read_chars,plan.budget.search_limit
+            ));
+            if plan.allowed.len() > 1 {
+                lines.push(
+                    "For comparisons, divide the budget across the authorized sources.".into(),
+                );
+            }
         }
         ContextExpansion::PromptOnly => {
             lines.push(
@@ -270,6 +292,9 @@ pub fn render_prompt_block(plan: &ContextPlan) -> String {
         }
     }
     for item in &plan.immediate {
+        if plan.expansion == ContextExpansion::Cli && item.is_whole_paper() {
+            continue;
+        }
         lines.push(String::new());
         if let Some(n) = item.annotation {
             lines.push(format!("Annotation {n}"));
@@ -383,6 +408,15 @@ fn facts_for_anchor(vault: &Path, anchor: &ContextAnchor) -> Result<Option<Ancho
                 .as_ref()
                 .is_none_or(|r| Path::new(p).starts_with(&r.path))
         });
+    // A sidebar @mention arrives as filePath, even for a paper directory.
+    // Keep a specific note or source file distinct from the whole paper.
+    let file_path = file_path.or_else(|| {
+        citation_file.clone().filter(|path| {
+            paper.is_some()
+                && vault.join(path).is_file()
+                && !path.to_ascii_lowercase().ends_with(".pdf")
+        })
+    });
     let citation_uri = citation_for(
         vault,
         paper.as_ref(),

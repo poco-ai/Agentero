@@ -50,7 +50,7 @@ pub trait RemoteAgentLaunch: Send + Sync {
     /// Pull `.agents/skills/*/SKILL.md` into the local work root so the Host
     /// can inject skills.
     async fn materialize_skills(&self) -> Result<(), AppError>;
-    /// Seed or safely upgrade bundled skills (and optional onboarding notes
+    /// Bootstrap fresh remote vaults (and optional onboarding notes
     /// for `locale`) in the remote vault.
     async fn ensure_vault_skills(
         &self,

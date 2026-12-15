@@ -123,6 +123,36 @@ pub static OPERATIONS: LazyLock<Vec<Operation>> = LazyLock::new(|| {
     catalog
 });
 
+pub fn brief_help(prefix: &str) -> Value {
+    let scoped = std::env::var_os("AGENTERO_CONTEXT_GRANT").is_some();
+    let mut children = Vec::new();
+    for op in OPERATIONS
+        .iter()
+        .filter(|op| !op.hidden && !op.path.is_empty())
+    {
+        if op.path.rsplit_once(' ').map_or("", |(group, _)| group) != prefix {
+            continue;
+        }
+        let mut child = serde_json::json!({"path":op.path,"summary":op.about_en,"example":op.example.lines().next()});
+        if scoped {
+            child["evidence"] = Value::Bool(
+                op.tool
+                    .is_some_and(agentero_core::features::evidence::scoped_operation),
+            );
+        }
+        if let Some(spec) = agentero_core::ops::get(op.path) {
+            child["permission"] = serde_json::json!(spec.permission);
+        }
+        children.push(child);
+    }
+    if children.is_empty() {
+        if let Some(op) = operation(prefix) {
+            children.push(serde_json::json!(op));
+        }
+    }
+    serde_json::json!({"path":prefix,"commands":children})
+}
+
 pub fn operation(path: &str) -> Option<&'static Operation> {
     OPERATIONS.iter().find(|op| op.path == path)
 }

@@ -11,6 +11,14 @@ pub(super) fn check_resolved(root: &Path, rel: &str, canonical: &Path) -> Result
     Ok(())
 }
 
+/// Keep dispatch and discovery aligned with the host grant.
+pub fn scoped_operation(name: &str) -> bool {
+    matches!(
+        name,
+        "evidence_search" | "evidence_read" | "paper_relations" | "paper_regions"
+    )
+}
+
 /// Run one operation with host-owned authority. The host serializes requests
 /// for this turn, commits the returned cost and releases only a live result.
 pub fn execute_scoped(
@@ -19,10 +27,7 @@ pub fn execute_scoped(
     args: Value,
     spent: usize,
 ) -> Result<(Value, usize, Vec<String>)> {
-    if !matches!(
-        name,
-        "evidence_search" | "evidence_read" | "paper_relations"
-    ) {
+    if !scoped_operation(name) {
         return Err(denied());
     }
     struct Reset(bool);
@@ -64,7 +69,28 @@ fn run(
             .any(|(path, dir)| path == rel || (*dir && Path::new(rel).starts_with(path)))
     };
     let scope = |raw: &str| -> Result<String> {
-        let rel = search::resolve_source(vault, raw).map_err(|_| denied())?;
+        if raw.starts_with("agentero://cite/") {
+            let cite = decode_citation(vault, raw)?;
+            if !permitted(&cite.path) {
+                return Err(denied());
+            }
+            return Ok(resolve_citation(vault, raw)?.0);
+        }
+        // Do not distinguish existing and missing out-of-scope files for a
+        // citation-shaped path. Explicitly permitted real paths still work.
+        if search::missing_prefix(raw) && !permitted(raw) {
+            return Err(AppError::domain(
+                "invalid_citation",
+                "Citation appears to be missing agentero://cite/",
+            ));
+        }
+        let rel = search::resolve_source(vault, raw).map_err(|e| {
+            if e.code() == "invalid_citation" {
+                e
+            } else {
+                denied()
+            }
+        })?;
         if !permitted(&rel) {
             return Err(denied());
         }
@@ -76,6 +102,12 @@ fn run(
             "budget_exhausted",
             "turn evidence budget exhausted",
         ));
+    }
+    let max_read = left.min(grant.budget.read_chars as usize);
+    let max_hits = grant.budget.search_limit as usize;
+    let mut clamped = Vec::new();
+    if name != "evidence_read" && args["limit"].as_u64().is_some_and(|v| v > max_hits as u64) {
+        clamped.push("hit_limit");
     }
     let mut out = match name {
         "evidence_search" => {
@@ -98,16 +130,42 @@ fn run(
             search(vault, input)?
         }
         "evidence_read" => {
-            let mut input: ReadInput = serde_json::from_value(args)?;
+            let input: ReadInput = serde_json::from_value(args)?;
             scope(&input.source)?;
-            input.max_chars = Some(
-                input
-                    .max_chars
-                    .unwrap_or(4000)
-                    .min(left)
-                    .min(grant.budget.read_chars as usize),
-            );
-            read(vault, input, true)?
+            if input.max_chars.unwrap_or(4000) > max_read {
+                clamped.push(if left < grant.budget.read_chars as usize {
+                    "remaining"
+                } else {
+                    "read_limit"
+                });
+            }
+            read::read_bounded(vault, input, true, max_read)?
+        }
+        "paper_regions" => {
+            use crate::ops::execute::{operation, Permissions};
+            operation(name, Permissions::default())?.validate_input(&args)?;
+            let path = scope(
+                args["paper"]
+                    .as_str()
+                    .ok_or_else(|| usage("paper is required"))?,
+            )?;
+            if papers::get_by_path(vault, &path)?.is_none() {
+                return Err(missing("select a paper folder"));
+            }
+            for asset in ["layout.json", "layout-index.json"] {
+                let rel = format!("{path}/source/{asset}");
+                if vault.join(&rel).exists() {
+                    existing(vault, &rel)?;
+                }
+            }
+            if !vault.join(&path).join("source/layout.json").is_file() {
+                return Err(AppError::domain(
+                    "missing_layout",
+                    "No local layout for this paper",
+                ));
+            }
+            args["limit"] = json!(args["limit"].as_u64().unwrap_or(50).min(max_hits as u64));
+            crate::ops::execute::regions(vault, &path, &args)?
         }
         _ => {
             let raw = args["paper"]
@@ -175,11 +233,11 @@ fn run(
     if let Some(object) = out.as_object_mut() {
         object.remove("metadata");
     }
-    for field in ["entries", "regions", "items"] {
+    for field in ["entries", "regions", "items", "outline"] {
         if field == "items" && name == "evidence_search" {
             continue;
         }
-        if let Some(rows) = out[field].as_array_mut() {
+        if let Some(rows) = out.get_mut(field).and_then(Value::as_array_mut) {
             let original = rows.len();
             let mut keep = 0;
             for row in rows.iter() {
@@ -200,8 +258,21 @@ fn run(
                 }
                 out["next_cursor"] = Value::Null;
                 out["truncated"] = json!(true);
+                clamped.push("remaining");
             }
         }
+    }
+    if let Some(cite) = out["section_start"]["cite"].as_str() {
+        uris.push(cite.to_owned());
+    }
+    if name == "paper_regions" {
+        uris.extend(
+            out["items"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|v| v["cite"].as_str().map(str::to_owned)),
+        );
     }
     if name == "paper_relations" {
         // Only the relationships that survived the scope + budget filters are sources.
@@ -235,7 +306,15 @@ fn run(
         }
     }
     if consumed >= left {
-        out["next_cursor"] = Value::Null
+        out["next_cursor"] = Value::Null;
+        if !clamped.contains(&"remaining") {
+            clamped.push("remaining");
+        }
     }
+    let remaining = left.saturating_sub(consumed);
+    out["budget"] = json!({"charged":consumed, "remaining":remaining,
+        "max_read":remaining.min(grant.budget.read_chars as usize),"max_hits":max_hits,
+        "clamped":clamped});
+
     Ok((out, consumed, uris))
 }

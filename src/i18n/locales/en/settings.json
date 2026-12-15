@@ -640,6 +640,43 @@
 			"en": "English",
 			"zhCN": "简体中文"
 		},
+		"instructions": {
+			"title": "Instructions and skills",
+			"summary": "{{updates}} available · {{modified}} edited · {{removed}} removed",
+			"auto": "Automatically update files managed by Agentero if unchanged",
+			"readonly": "Preview only. To apply updates, install the matching Agentero CLI on the remote host.",
+			"refresh": "Check for updates",
+			"all": "Show all ({{count}})",
+			"done": "Updated {{names}}. Start a new chat to load the changes.",
+			"available": "Updates available for instructions and skills ({{count}})",
+			"review": "View changes",
+			"reviewUpdates": "Preview updates",
+			"last": "Last updated {{names}}",
+			"edited": "You edited {{names}} after the update. Save a copy of your edits and restore the files to their post-update state before undoing.",
+			"undo": "Undo last update",
+			"preview": "Agentero backs up your files before applying changes. Start a new chat to use the update.",
+			"local": "Your edits to the original files",
+			"target": "Current files compared with the included version",
+			"since": "Edits since the update",
+			"proposal": "Changes after merging",
+			"conflict": "These changes conflict. Your local files will be kept.",
+			"keep": "Keep local files and stop managing",
+			"manage": "Let Agentero manage updates",
+			"skip": "Skip this version",
+			"merge": "Back up and merge",
+			"apply": "Back up and apply",
+			"status": {
+				"current": "Up to date",
+				"new": "New",
+				"missing": "Not installed",
+				"removed": "Removed",
+				"modified": "Customized",
+				"blocked": "Cannot inspect",
+				"update": "Update available",
+				"unmanaged": "Unmanaged",
+				"skipped": "Skipped"
+			}
+		},
 		"personalPrompt": {
 			"label": "Personal preference prompt",
 			"placeholder": "e.g. Prefer concise bullet points; always keep [[wikilinks]]; cite Vault paths."

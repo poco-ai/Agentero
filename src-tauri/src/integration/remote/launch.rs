@@ -115,51 +115,16 @@ impl RemoteAgentHosts for RemoteRegistry {
     }
 }
 
-/// Seed or safely upgrade bundled skills (and optionally onboarding notes) in
-/// the remote vault.
-///
-/// Remote vault handles are opaque session ids, so the local `vault_ensure`
-/// command cannot be used for them. Managed first-party skills upgrade via the
-/// same frontmatter `version` rules as local vaults; user-owned remote files
-/// are never replaced. When `locale` is `Some`, localized onboarding tutorial
-/// notes are also seeded.
+// The remote filesystem does not provide conditional replacement or rollback.
 pub async fn ensure_remote_vault_skills(
     session: &RemoteSession,
     locale: Option<&str>,
 ) -> Result<CreateVaultResult, AppError> {
     let mut created = Vec::new();
-    let mut updated = Vec::new();
-    for (rel, content) in vault::bundled_skill_files() {
-        if session.fs.exists(rel).await? {
-            if vault::bundled_skill_may_upgrade(content) {
-                let existing = session.fs.read(rel).await?;
-                if vault::should_auto_upgrade_bundled_skill(&existing, content) {
-                    session
-                        .fs
-                        .write(
-                            rel,
-                            content.as_bytes(),
-                            WriteOpts {
-                                create_parents: true,
-                            },
-                        )
-                        .await?;
-                    updated.push((*rel).to_string());
-                }
-            }
-            continue;
-        }
-        session
-            .fs
-            .write(
-                rel,
-                content.as_bytes(),
-                WriteOpts {
-                    create_parents: true,
-                },
-            )
-            .await?;
-        created.push((*rel).to_string());
+    let updated = Vec::new();
+    // Only an explicit, empty remote initialization can seed instructions.
+    if locale.is_some() && session.fs.list("").await?.is_empty() {
+        vault::instructions::remote::bootstrap(session.fs.as_ref(), &mut created).await?;
     }
 
     let onboarding_files = locale.map(vault::bundled_onboarding_files);
@@ -211,46 +176,30 @@ pub async fn materialize_skills_to_work(session: &RemoteSession) -> Result<(), A
         Err(_) => return Ok(()), // no skills dir on remote
     };
     for e in entries {
-        if !e.is_dir {
+        if !e.is_dir
+            || e.name.contains(['/', '\\', ':'])
+            || e.name.starts_with('.')
+            || e.name.ends_with(".md")
+        {
             continue;
         }
-        let skill_md = format!("{}/SKILL.md", e.path);
-        let Ok(bytes) = session.fs.read(&skill_md).await else {
+        // Copy a complete bounded package or skip it. Never follow
+        // untrusted remote entry paths into the local work tree.
+        let Ok(files) =
+            vault::instructions::remote::read_package(session.fs.as_ref(), &e.name).await
+        else {
             continue;
         };
-        let dest = session.work_root.join(&e.path).join("SKILL.md");
-        if let Some(parent) = dest.parent() {
-            std::fs::create_dir_all(parent)?;
+        let entry = format!(".agents/skills/{}/SKILL.md", e.name);
+        if !files.contains_key(&entry) {
+            continue;
         }
-        std::fs::write(&dest, bytes)?;
-        // Also pull shallow reference files if present (optional, best-effort)
-        let refs_rel = format!("{}/references", e.path);
-        if let Ok(refs) = session.fs.list(&refs_rel).await {
-            for r in refs {
-                if !r.is_file {
-                    continue;
-                }
-                if let Ok(rb) = session.fs.read(&r.path).await {
-                    let rd = session.work_root.join(&r.path);
-                    if let Some(parent) = rd.parent() {
-                        std::fs::create_dir_all(parent)?;
-                    }
-                    let _ = std::fs::write(rd, rb);
-                }
-            }
+        for (path, bytes) in files {
+            let dest = session.work_root.join(path);
+            std::fs::create_dir_all(dest.parent().unwrap())?;
+            std::fs::write(dest, bytes)?;
         }
     }
-    // Touch a marker so work_root looks like a vault for skill_roots filter
-    let _ = session
-        .fs
-        .write(
-            ".agents/.agentero-remote-mirror",
-            b"ok\n",
-            WriteOpts {
-                create_parents: true,
-            },
-        )
-        .await;
     Ok(())
 }
 
@@ -292,7 +241,7 @@ mod tests {
             .first()
             .map(|(rel, _)| (*rel).to_string())
             .expect("English onboarding templates");
-        assert!(first
+        assert!(!first
             .created
             .contains(&".agents/skills/deep-research/SKILL.md".to_string()));
         assert!(!first

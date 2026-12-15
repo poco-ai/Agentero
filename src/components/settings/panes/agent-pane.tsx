@@ -42,12 +42,15 @@ import { notifyError } from "@/lib/core/notify";
 import { isTauri } from "@/lib/core/tauri";
 import type { AppSettings } from "@/lib/settings";
 import { remoteAgentOpenInstallTerminal } from "@/lib/vault/remote/remote-vault";
+import { InstructionsBlock } from "./agent/instructions-block";
 
 export function AgentPane({
+	vaultPath,
 	settings,
 	patch,
 	onOpenDiagnostics,
 }: {
+	vaultPath?: string | null;
 	settings: AppSettings;
 	patch: (p: Partial<AppSettings>) => void;
 	/** Switch the settings window to Environment diagnostics. */
@@ -238,6 +241,7 @@ export function AgentPane({
 			<DesktopAppsSection />
 
 			<AgentPersonalPromptBlock settings={settings} patch={patch} />
+			{vaultPath && <InstructionsBlock key={vaultPath} path={vaultPath} />}
 
 			<SettingsSectionLabel className="mt-4">
 				{t("agent.pdfAsk.section")}
@@ -352,6 +356,11 @@ export function RemoteAgentPane({
 	return (
 		<>
 			<PageTitle title={t("agent.title")} />
+			<InstructionsBlock
+				key={sessionId}
+				path={`remote:${sessionId}`}
+				label={`${hostContext.label} · ${hostContext.remotePath}`}
+			/>
 			<p className="mb-3 rounded-lg border border-sky-500/25 bg-sky-500/5 px-3 py-2 text-muted-foreground text-xs leading-relaxed">
 				{t("agent.remote.banner", {
 					host: hostContext.label,

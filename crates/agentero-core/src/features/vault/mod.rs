@@ -22,11 +22,8 @@ pub const SKILLS_DIR_README: &str =
 include!(concat!(env!("OUT_DIR"), "/onboarding_templates.rs"));
 include!(concat!(env!("OUT_DIR"), "/skill_templates.rs"));
 
-/// Vault-relative path → content for bundled skill seeding (no overwrite).
-/// Paths are under the vault root (e.g. `.agents/skills/...`).
-///
-/// When the app ships new skills, [`ensure_vault`] / [`create_vault`] add any
-/// missing paths here; existing files are left untouched so user edits survive.
+pub mod instructions;
+
 pub fn bundled_skill_files() -> &'static [(&'static str, &'static str)] {
     BUNDLED_SKILL_FILES
 }
@@ -39,40 +36,6 @@ pub(crate) fn parse_skill_frontmatter_version(content: &str) -> Option<u32> {
     crate::frontmatter::scalar_field(front_matter, "version")?
         .parse::<u32>()
         .ok()
-}
-
-/// Whether `existing` may be replaced by the current bundled template.
-///
-/// Rules:
-/// 1. Identical bytes → no upgrade.
-/// 2. Bundled template has integer frontmatter `version` **and** existing has a
-///    lower integer `version` → upgrade.
-/// 3. Otherwise leave the file alone (no version / equal / higher / non-skill).
-///
-/// Opt out after editing a first-party skill: remove `version`, or set it higher
-/// than the template.
-pub fn should_auto_upgrade_bundled_skill(existing: &[u8], bundled: &str) -> bool {
-    if existing == bundled.as_bytes() {
-        return false;
-    }
-    let Some(bundled_version) = parse_skill_frontmatter_version(bundled) else {
-        // Non-versioned bundled assets (README, LICENSE, references) are
-        // seed-if-missing only.
-        return false;
-    };
-    let Some(existing_version) = std::str::from_utf8(existing)
-        .ok()
-        .and_then(parse_skill_frontmatter_version)
-    else {
-        // No managed version → treat as user-owned / unversioned install.
-        return false;
-    };
-    existing_version < bundled_version
-}
-
-/// True when the bundled template carries a managed `version` (may upgrade).
-pub fn bundled_skill_may_upgrade(bundled: &str) -> bool {
-    parse_skill_frontmatter_version(bundled).is_some()
 }
 
 /// Normalize a frontend/CLI locale preference to a supported onboarding locale.
@@ -134,27 +97,6 @@ fn seed_file_if_missing(
     Ok(())
 }
 
-/// Seed a missing bundled file, or safely upgrade a managed first-party
-/// `SKILL.md` via frontmatter `version`.
-fn seed_or_upgrade_bundled_file(
-    root: &Path,
-    rel: &str,
-    content: &str,
-    created: &mut Vec<String>,
-    updated: &mut Vec<String>,
-) -> Result<(), AppError> {
-    let path = join_rel(root, rel);
-    if !path.exists() {
-        return seed_file_if_missing(root, rel, content, created);
-    }
-    let existing = fs::read(&path)?;
-    if should_auto_upgrade_bundled_skill(&existing, content) {
-        fs::write(&path, content)?;
-        updated.push(rel.to_string());
-    }
-    Ok(())
-}
-
 /// Onboarding notes this vault has already received. A note the user deleted
 /// or renamed is not seeded again on the next open; only notes shipped after
 /// this record was written are added.
@@ -199,15 +141,7 @@ fn seed_onboarding_notes(
 
 /// Idempotent vault scaffold under `path` without overwriting existing user files.
 ///
-/// Creates: `papers/`, `notes/`, `experiments/`, `.agentero/`, `.agents/` (+ `skills/`),
-/// `AGENTS.md` (if missing), seeds `.agents/README.md` and bundled skills from
-/// the app template, safely upgrades managed first-party skills (frontmatter
-/// `version`), seeds localized onboarding tutorial notes under `notes/`, and
-/// initializes `.agentero/catalog.sqlite`.
-/// Does **not** create `PAPERS.md` / `library.bib`.
-///
-/// Safe to call on every vault open after an app update so newly shipped skills
-/// and onboarding notes appear while customized files stay intact.
+/// Only bootstrap instructions for a fresh vault. Existing installations use the package planner.
 pub fn ensure_vault(path: &Path, locale: &str) -> Result<CreateVaultResult, AppError> {
     // A moved or deleted vault must surface an error, never be re-scaffolded
     // from scratch at the old path.
@@ -225,17 +159,15 @@ pub fn ensure_vault(path: &Path, locale: &str) -> Result<CreateVaultResult, AppE
     }
 
     let mut created: Vec<String> = Vec::new();
-    let mut updated: Vec<String> = Vec::new();
+    let updated: Vec<String> = Vec::new();
     let opened_before = join_rel(path, ".agentero").exists();
 
-    for dir in [
-        "papers",
-        "notes",
-        "experiments",
-        ".agentero",
-        ".agents",
-        ".agents/skills",
-    ] {
+    let fresh = !opened_before
+        && !path.join(".agents").try_exists()?
+        && !path.join("AGENTS.md").try_exists()?
+        && !path.join("papers").try_exists()?
+        && !path.join("notes").try_exists()?;
+    for dir in ["papers", "notes", "experiments", ".agentero"] {
         let p = join_rel(path, dir);
         if !p.exists() {
             fs::create_dir_all(&p)?;
@@ -243,23 +175,8 @@ pub fn ensure_vault(path: &Path, locale: &str) -> Result<CreateVaultResult, AppE
         }
     }
 
-    let agents_md = join_rel(path, "AGENTS.md");
-    if !agents_md.exists() {
-        fs::write(&agents_md, AGENTS_MD_TEMPLATE)?;
-        created.push("AGENTS.md".into());
-    }
-
-    // Seed vault-local agent layout from `templates/vault/.agents/`. Missing
-    // files are created; known untouched first-party skills may be upgraded.
-    seed_file_if_missing(path, ".agents/README.md", AGENTS_DIR_README, &mut created)?;
-    seed_file_if_missing(
-        path,
-        ".agents/skills/README.md",
-        SKILLS_DIR_README,
-        &mut created,
-    )?;
-    for (rel, content) in bundled_skill_files() {
-        seed_or_upgrade_bundled_file(path, rel, content, &mut created, &mut updated)?;
+    if fresh {
+        instructions::bootstrap(path, &mut created)?;
     }
 
     // Agents that read their own skill directory (Claude Code) get a link to the
@@ -524,9 +441,8 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
     }
 
-    /// After app update: missing bundled skills are added and customized files stay.
     #[test]
-    fn ensure_vault_seeds_missing_bundled_skills_without_overwriting_customized_files() {
+    fn ensure_vault_preserves_removed_and_customized_skills() {
         let dir = env::temp_dir().join(format!(
             "agentero-vault-ensure-skills-{}",
             std::process::id()
@@ -536,24 +452,18 @@ mod tests {
 
         create_vault(&dir, "en").expect("create");
 
-        // Simulate an older vault that lacked a later-bundled skill, plus a user edit.
         let deep = dir.join(".agents/skills/deep-research");
         let _ = fs::remove_dir_all(&deep);
         let paper_skill = dir.join(".agents/skills/paper-reader/SKILL.md");
         fs::write(&paper_skill, "# my custom paper-reader\n").unwrap();
 
         let r = ensure_vault(&dir, "en").expect("ensure after update");
-        assert!(
-            r.created
-                .iter()
-                .any(|c| c.starts_with(".agents/skills/deep-research/")),
-            "expected deep-research paths in created: {:?}",
-            r.created
-        );
-        assert!(dir.join(".agents/skills/deep-research/SKILL.md").is_file());
-        assert!(dir
-            .join(".agents/skills/deep-research/references/quality-gates.md")
-            .is_file());
+        assert!(!deep.exists());
+        let plan = instructions::inspect(&dir).unwrap();
+        assert!(plan
+            .packages
+            .iter()
+            .any(|p| p.id == "deep-research" && p.status == "removed"));
         // User-edited skill must not be overwritten
         let paper = fs::read_to_string(&paper_skill).unwrap();
         assert!(paper.starts_with("# my custom paper-reader"));
@@ -620,58 +530,7 @@ mod tests {
     }
 
     #[test]
-    fn bundled_skill_upgrades_when_version_is_lower() {
-        let dir = env::temp_dir().join(format!(
-            "agentero-vault-upgrade-version-{}",
-            std::process::id()
-        ));
-        let _ = fs::remove_dir_all(&dir);
-        fs::create_dir_all(&dir).unwrap();
-        let rel = ".agents/skills/example/SKILL.md";
-        let path = join_rel(&dir, rel);
-        fs::create_dir_all(path.parent().unwrap()).unwrap();
-        let old = "---\nname: example\nversion: 1\n---\nold body\n";
-        let new = "---\nname: example\nversion: 2\n---\nnew body\n";
-        fs::write(&path, old).unwrap();
-        let mut created = Vec::new();
-        let mut updated = Vec::new();
-
-        seed_or_upgrade_bundled_file(&dir, rel, new, &mut created, &mut updated).unwrap();
-        assert!(created.is_empty());
-        assert_eq!(updated, vec![rel]);
-        assert_eq!(fs::read_to_string(&path).unwrap(), new);
-
-        // Same version with user edits must not be overwritten.
-        let customized = "---\nname: example\nversion: 2\n---\nuser edit\n";
-        fs::write(&path, customized).unwrap();
-        updated.clear();
-        seed_or_upgrade_bundled_file(&dir, rel, new, &mut created, &mut updated).unwrap();
-        assert!(updated.is_empty());
-        assert_eq!(fs::read_to_string(&path).unwrap(), customized);
-
-        // Higher local version (user fork) must not be overwritten by template.
-        let forked = "---\nname: example\nversion: 9\n---\nfork\n";
-        fs::write(&path, forked).unwrap();
-        updated.clear();
-        seed_or_upgrade_bundled_file(&dir, rel, new, &mut created, &mut updated).unwrap();
-        assert!(updated.is_empty());
-        assert_eq!(fs::read_to_string(&path).unwrap(), forked);
-
-        // No version → treat as user-owned; never overwrite.
-        fs::write(&path, "user customization without version\n").unwrap();
-        updated.clear();
-        seed_or_upgrade_bundled_file(&dir, rel, new, &mut created, &mut updated).unwrap();
-        assert!(updated.is_empty());
-        assert_eq!(
-            fs::read_to_string(&path).unwrap(),
-            "user customization without version\n"
-        );
-
-        let _ = fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn ensure_vault_upgrades_versioned_first_party_skills() {
+    fn ensure_vault_preserves_lower_version_local_edits() {
         let dir = env::temp_dir().join(format!(
             "agentero-vault-ensure-version-{}",
             std::process::id()
@@ -688,17 +547,9 @@ mod tests {
         // Simulate an older managed install (lower version, different body).
         let older = "---\nname: paper-reader\nversion: 0\n---\n# stale paper-reader\n";
         fs::write(&paper, older).unwrap();
-        let r = ensure_vault(&dir, "en").expect("ensure upgrades by version");
-        assert!(
-            r.updated
-                .iter()
-                .any(|p| p == ".agents/skills/paper-reader/SKILL.md"),
-            "expected paper-reader in updated: {:?}",
-            r.updated
-        );
-        let after = fs::read_to_string(&paper).unwrap();
-        assert_eq!(parse_skill_frontmatter_version(&after), Some(bundled_v));
-        assert!(after.contains("# Paper Reader"));
+        let r = ensure_vault(&dir, "en").unwrap();
+        assert!(r.updated.is_empty());
+        assert_eq!(fs::read_to_string(&paper).unwrap(), older);
 
         // User-edited skill without version must not be overwritten.
         fs::write(&paper, "# my custom paper-reader\n").unwrap();

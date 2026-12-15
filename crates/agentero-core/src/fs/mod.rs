@@ -42,7 +42,15 @@ pub trait VaultFs: Send + Sync {
 
     async fn stat(&self, rel: &str) -> Result<FsFileMeta, AppError>;
 
+    async fn stat_no_follow(&self, _rel: &str) -> Result<FsFileMeta, AppError> {
+        Err(AppError::message("Link inspection is unavailable"))
+    }
+
     async fn read(&self, rel: &str) -> Result<Vec<u8>, AppError>;
+
+    async fn create_new(&self, _rel: &str, _data: &[u8]) -> Result<(), AppError> {
+        Err(AppError::message("Exclusive creation is unavailable"))
+    }
 
     async fn write(&self, rel: &str, data: &[u8], opts: WriteOpts) -> Result<(), AppError>;
 

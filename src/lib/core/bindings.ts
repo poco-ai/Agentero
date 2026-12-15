@@ -283,14 +283,7 @@ export const commands = {
 	doctorFixCatalogDuplicates: (args: DoctorFixCatalogDuplicatesArgs, options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<DuplicateRepairResult>>("doctor_fix_catalog_duplicates", { args }, options),
 	/** Create / scaffold a Agentero vault at the given absolute path. */
 	vaultCreate: (path: string, locale: string | null, options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<CreateVaultResult>>("vault_create", { path, locale }, options),
-	/**
-	 * Ensure scaffold, seed missing bundled content, and safely update untouched
-	 * first-party skills.
-	 *
-	 * Call on vault open so app updates can ship new `.agents/skills/*` or onboarding
-	 * content without requiring the user to re-run Create Vault. User-customized
-	 * files are never overwritten.
-	 */
+	/** Ensure directories, localized onboarding and fresh-vault instructions. */
 	vaultEnsure: (path: string, locale: string | null, options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<CreateVaultResult>>("vault_ensure", { path, locale }, options),
 	/**
 	 * Extend the fs-plugin scope so the renderer can read/write this vault dir.
@@ -718,11 +711,9 @@ export const commands = {
 	/** Host entries from `~/.ssh/config` for the connect dialog's suggestions (#339). */
 	remoteSshConfigHosts: (options?: InvokeOptions) => typedError<ApiResult_Serialize<SshConfigHost_Serialize[]>, string>(__TAURI_INVOKE("remote_ssh_config_hosts", undefined, options)),
 	remoteDisconnect: (args: RemoteSessionArgs_Deserialize, options?: InvokeOptions) => typedError<ApiResult_Serialize<null>, string>(__TAURI_INVOKE("remote_disconnect", { args }, options)),
-	/**
-	 * Seed bundled content and safely update untouched first-party skills in a
-	 * remote vault without overwriting user files.
-	 */
+	/** Bootstrap a fresh remote vault without replacing existing instructions. */
 	remoteVaultEnsure: (args: RemoteSessionArgs_Deserialize, options?: InvokeOptions) => typedError<ApiResult_Serialize<CreateVaultResult>, string>(__TAURI_INVOKE("remote_vault_ensure", { args }, options)),
+	vaultInstructions: (path: string, request: InstructionRequest, options?: InvokeOptions) => typedError<ApiResult_Serialize<InstructionPlan_Serialize>, string>(__TAURI_INVOKE("vault_instructions", { path, request }, options)),
 	remoteList: (args: RemotePathArgs_Deserialize, options?: InvokeOptions) => typedError<ApiResult_Serialize<FsDirEntry[]>, string>(__TAURI_INVOKE("remote_list", { args }, options)),
 	remoteReadText: (args: RemotePathArgs_Deserialize, options?: InvokeOptions) => typedError<ApiResult_Serialize<string>, string>(__TAURI_INVOKE("remote_read_text", { args }, options)),
 	remoteWriteText: (args: RemoteWriteTextArgs, options?: InvokeOptions) => typedError<ApiResult_Serialize<null>, string>(__TAURI_INVOKE("remote_write_text", { args }, options)),
@@ -5450,6 +5441,80 @@ export type InstitutionProxyProbeScope = "campusPage" | "pdf" |
  *  not implied.
  */
 "session";
+
+export type InstructionAction = "inspect" | "preview" | "apply" | "merge" | "skip" | "keep" | "manage" | "undo" | "automatic" | "manual" | "on_open";
+
+export type InstructionDiff = InstructionDiff_Serialize | InstructionDiff_Deserialize;
+
+export type InstructionDiff_Deserialize = {
+	path: string,
+	local?: string | null,
+	update: string,
+	merge?: string | null,
+	conflict: boolean,
+};
+
+export type InstructionDiff_Serialize = {
+	path: string,
+	local: string | null,
+	update: string,
+	merge: string | null,
+	conflict: boolean,
+};
+
+export type InstructionPackage = InstructionPackage_Serialize | InstructionPackage_Deserialize;
+
+export type InstructionPackage_Deserialize = {
+	id: string,
+	status: string,
+	current?: number | null,
+	version?: number | null,
+	digest: string,
+	target: string,
+	managed: boolean,
+};
+
+export type InstructionPackage_Serialize = {
+	id: string,
+	status: string,
+	current: number | null,
+	version: number | null,
+	digest: string,
+	target: string,
+	managed: boolean,
+};
+
+export type InstructionPlan = InstructionPlan_Serialize | InstructionPlan_Deserialize;
+
+export type InstructionPlan_Deserialize = {
+	undo: string[],
+	edited: string[],
+	since: InstructionDiff_Deserialize[],
+	diffs: InstructionDiff_Deserialize[],
+	changed: string[],
+	readonly: boolean,
+	packages: InstructionPackage_Deserialize[],
+	digest: string,
+	automatic: boolean,
+};
+
+export type InstructionPlan_Serialize = {
+	undo: string[],
+	edited: string[],
+	since: InstructionDiff_Serialize[],
+	diffs: InstructionDiff_Serialize[],
+	changed: string[],
+	readonly: boolean,
+	packages: InstructionPackage_Serialize[],
+	digest: string,
+	automatic: boolean,
+};
+
+export type InstructionRequest = {
+	action: InstructionAction,
+	ids: string[],
+	digest: string,
+};
 
 /**
  *  A parsed explicit Vault-local link. Markdown remains the source of truth; this

@@ -126,10 +126,10 @@ fn normalize(operation: &Operation, mut a: Value) -> Result<Value, CliError> {
 
 pub async fn run(op: &Operation, a: Value, g: &GlobalOpts) -> Result<Value, CliError> {
     if std::env::var_os("AGENTERO_CONTEXT_GRANT").is_some() {
-        if matches!(
-            op.tool,
-            Some("evidence_read" | "evidence_search" | "paper_relations")
-        ) {
+        if op
+            .tool
+            .is_some_and(agentero_core::features::evidence::scoped_operation)
+        {
             if g.vault_flag.is_some() {
                 return Err(CliError::new(
                     "context_scope",
@@ -151,7 +151,8 @@ pub async fn run(op: &Operation, a: Value, g: &GlobalOpts) -> Result<Value, CliE
                 "context_scope",
                 "operation is outside the current turn grant",
                 ExitCode::NeedsConfirmation,
-            ));
+            )
+            .with_next("read"));
         }
     }
     if op.path == "vault list" {

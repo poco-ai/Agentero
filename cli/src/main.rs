@@ -66,6 +66,31 @@ fn main() -> ExitCode {
         return ExitCode::from(status as u8);
     }
     let argv: Vec<_> = std::env::args_os().skip(1).collect();
+    // Private desktop transport, deliberately excluded from the public command tree.
+    if argv.first().is_some_and(|arg| arg == "--instructions-v1") {
+        use agentero_core::features::{
+            context::{CLI_GRANT_ENV, TURN_ENV},
+            vault::instructions,
+        };
+        if argv.len() != 3
+            || std::env::var_os(CLI_GRANT_ENV).is_some()
+            || std::env::var_os(TURN_ENV).is_some()
+            || argv[1].to_str() != Some(instructions::bundle_id().as_str())
+        {
+            return fail(
+                CliError::usage("A matching standalone instruction bundle is required"),
+                true,
+            );
+        }
+        let result = (|| -> Result<_, agentero_core::error::AppError> {
+            let request = serde_json::from_str(&argv[2].to_string_lossy())?;
+            instructions::maintain(&std::env::current_dir()?, request)
+        })();
+        return match result {
+            Ok(plan) => display_help(json!(plan), true),
+            Err(e) => fail(e.into(), true),
+        };
+    }
     // ACP process-tree wrapper. Intercepted before argument parsing: it must not
     // appear in help, and the wrapped agent's own flags (including `--help`)
     // belong to the agent, not to this CLI.
@@ -79,6 +104,9 @@ fn main() -> ExitCode {
     if let Some(mut cmd) = help_target(&argv) {
         return display_help(cmd.render_long_help(), json_mode);
     }
+    let paper_read = argv
+        .windows(2)
+        .any(|pair| pair[0] == "paper" && pair[1] == "read");
     let root = interface::root();
     let matches = match root
         .clone()
@@ -88,6 +116,15 @@ fn main() -> ExitCode {
         Err(err) if !err.use_stderr() => {
             let _ = err.print();
             return ExitCode::SUCCESS;
+        }
+        Err(err) if paper_read && err.kind() == clap::error::ErrorKind::InvalidSubcommand => {
+            return fail(
+                CliError::usage(
+                    "Use top-level read SOURCE --json. Keep the complete citation URI.",
+                )
+                .with_next("read"),
+                json_mode,
+            );
         }
         Err(err) => return fail(CliError::usage(err.to_string()), json_mode),
     };
@@ -119,6 +156,9 @@ fn main() -> ExitCode {
         }
         if json {
             let prefix = target.join(" ");
+            if path == "help" && m.get_flag("brief") {
+                return display_help(interface::brief_help(&prefix), true);
+            }
             let children: Vec<_> = interface::OPERATIONS
                 .iter()
                 .filter(|op| {
@@ -326,17 +366,29 @@ fn fail(e: CliError, json_mode: bool) -> ExitCode {
             "Choose one of the candidates in details and retry with its citation, locator, or path."
         }
         "revision_conflict" => "Read the current revision before retrying.",
+        "context_scope" if e.message.contains("selects its vault") => "Remove --vault and keep the desktop binding.",
+        "context_scope" => "Use the bound read SOURCE --json for metadata or search QUERY --in SOURCE --json for evidence. Do not retry unbound.",
+        "invalid_citation" => "Copy the complete agentero://cite/ URI unchanged, or read the authorized path.",
+        "budget_exhausted" => "Stop requesting evidence. Answer from verified passages and disclose any gaps.",
+        "missing_layout" | "layout_index_missing" => "Use an available text section or body search. Do not infer PDF locations.",
+        "source_not_found" => "Check the authorized source, outline and available assets.",
         "scope_denied" | "permission_denied" => "Select a source in the authorized scope.",
         "vault_required" | "vault_not_found" => "Run agentero vault list or specify --vault.",
         "stale_citation" | "stale_cursor" => "Repeat the original search or listing.",
+        "usage" if e.details.get("next").is_some() => "See help read --json.",
         "usage" => "Run the command with --help.",
         _ => "",
     };
     if json_mode {
-        eprintln!(
-            "{}",
-            json!({"error":{"code":e.code,"message":e.message,"details":e.details,"hint":hint}})
-        )
+        let retryable = matches!(
+            e.code.as_str(),
+            "busy" | "rate_limited" | "service_unavailable" | "provider_unavailable"
+        );
+        let mut error = json!({"code":e.code,"message":e.message,"details":e.details,"hint":hint,"retryable":retryable});
+        if let Some(next) = e.details.get("next") {
+            error["next"] = next.clone();
+        }
+        eprintln!("{}", json!({"error":error}))
     } else {
         eprintln!("{} ({})", e.message, e.code);
         if !hint.is_empty() {

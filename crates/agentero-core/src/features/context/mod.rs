@@ -28,4 +28,4 @@ pub const CLI_GRANT_ENV: &str = "AGENTERO_CONTEXT_GRANT";
 pub const VAULT_ENV: &str = "AGENTERO_VAULT";
 
 /// Tool profile name recorded in the fingerprint. Changing it starts a new session.
-pub const TOOL_PROFILE: &str = "agentero-cli-evidence/v1";
+pub const TOOL_PROFILE: &str = "agentero-cli-evidence/v2";

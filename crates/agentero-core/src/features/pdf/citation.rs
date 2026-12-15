@@ -1114,9 +1114,16 @@ mod tests {
             )
             .unwrap();
             let expected = case["expectedAnchors"].as_object().unwrap();
-            assert_eq!(listed.items.len(), expected.len());
+            // Physical paragraphs before the first heading have no shorthand.
+            // All published anchors must still resolve to the exact original regions.
+            let mut found = std::collections::HashSet::new();
             for item in listed.items {
-                let anchor = item.anchor.as_deref().unwrap();
+                let Some(anchor) = item.anchor.as_deref() else {
+                    assert_eq!(item.kind, "paragraph");
+                    assert!(item.section_anchor.is_none() && !expected.contains_key(&item.id));
+                    continue;
+                };
+                assert!(found.insert(item.id.clone()));
                 assert_eq!(anchor, expected[&item.id].as_str().unwrap(), "{}", item.id);
                 let resolved =
                     resolve_citation(dir.path(), &format!("papers/p1/p1.pdf{anchor}")).unwrap();
@@ -1127,6 +1134,7 @@ mod tests {
                     serde_json::to_value(item.bbox).unwrap()
                 );
             }
+            assert_eq!(found.len(), expected.len());
         }
     }
 

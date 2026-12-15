@@ -4,6 +4,7 @@ mod annotations;
 mod catalog;
 mod registry;
 pub use catalog::export_selection;
+pub(crate) use catalog::regions;
 pub use registry::{operation, Permissions, ResearchOperation, ToolId};
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
 mod analytics;

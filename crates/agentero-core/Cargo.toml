@@ -62,6 +62,7 @@ url = "2.5.9"
 uuid = { version = "1.29.3", features = ["v4", "serde"] }
 # Used by lookup batch import (all platforms).
 futures-util = "0.3.34"
+diffy = "0.4"
 # Cross-process sync-pass lock in `features::sync::lock` (desktop Host + CLI
 # on the same vault). flock / LockFileEx; no stale-lock recovery needed.
 

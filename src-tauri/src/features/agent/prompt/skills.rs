@@ -244,12 +244,13 @@ mod tests {
     }
 
     #[test]
-    fn parses_bundled_folded_description() {
+    fn paper_reader_description_distinguishes_saved_notes_from_chat() {
         let bundled =
             include_str!("../../../../../templates/vault/.agents/skills/paper-reader/SKILL.md");
         let (name, description) = parse_skill_metadata(bundled, "paper-reader");
         assert_eq!(name, "paper-reader");
-        assert!(description.starts_with("用中文清晰阅读和讲解科研论文"));
+        assert!(description.contains("明确要求保存"));
+        assert!(description.contains("仅聊天讲解时无需加载"));
         assert!(description.contains("NOTES.md"));
     }
 
@@ -265,6 +266,9 @@ mod tests {
         let (name, description) = parse_skill_metadata(bundled, "paper-html-explainer");
         assert_eq!(name, "paper-html-explainer");
         assert!(description.contains("HTML"));
+        // The folded YAML description spans several lines.
+        assert!(description.contains("research paper in Agentero"));
+        assert!(description.ends_with("sandboxed HTML preview."));
     }
 
     #[test]

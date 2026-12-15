@@ -1,28 +1,36 @@
 ---
 name: agentero-cli
-version: 24
-description: Search and read cited research evidence, work with papers and notes, and manage an Agentero Vault using the local CLI.
+version: 25
+description: 在 Agentero 按章节、页码、原句或引用核验研究证据，处理 CLI 报错，或管理论文、标注、笔记与表格。桌面已提供的首条读取命令可直接执行。
 ---
 
 # Agentero CLI
 
-Run `agentero help <command> --json` for its arguments and example. Use the executable provided by the desktop host during a managed turn. Standalone commands resolve the Vault from `--vault`, `AGENTERO_VAULT` or the current directory.
+## Paper evidence
 
-On POSIX, the optional desktop PATH installation exposes `~/.local/bin/agentero`.
+Follow the current turn's capabilities. Keep its exact executable and environment, including in isolated shells. Never add `--vault` to a bound call. If expansion is unavailable, answer from supplied evidence and name the gaps. If the selection suffices, answer immediately.
 
-Before writing a Markdown note, follow [the Vault note syntax reference](note-syntax.md).
+Append the following arguments to that executable. Replace P with the authorized paper folder and C with an unchanged citation including `agentero://cite/`.
 
-## Find and verify evidence
-
-```sh
-agentero paper list --state unread --json
-agentero search "batch size" --in papers/atlas --limit 1 --plain | agentero read -
-agentero read papers/atlas --page 2-3,8 --json
-agentero paper regions papers/atlas --kind table --json
-agentero paper relations papers/atlas --direction cited-by --json
+```text
+read P --json
+read P --section "Method" --max-chars 1800 --json
+search "batch size" --in P --kind body --limit 3 --json
+read C --json
+read P --page 2-3,8 --json
+paper relations P --direction cited-by --json
 ```
 
-Each search hit includes a short excerpt, its location, revision and cite. Pass the cite unchanged to `read` to verify the passage. On a stale citation, repeat the search. A scoped desktop turn only opens the material assigned to that turn. Use the initial evidence when expansion is unavailable.
+- Use returned coverage and outline when present. Abstract-only evidence supports a limited summary. Use an exact title or choose a candidate. A section start locates the heading only.
+- When supported and granted, use `paper regions P --kind table --page 8 --json` or `--kind paragraph`, then verify the region's cite. Without verified layout, use a real passage and skip speculative PDF links.
+- For stale citations, repeat the original search. Use the same arguments and returned cursor to continue. Stop at zero remaining or `budget_exhausted`. On scope errors stay within the original binding. Use `help read --json` for exact arguments.
+- Use local `search` for evidence. `paper search` goes online. A question about experiment results only needs evidence. For authorized machine and run operations load agentero-experiments, or check leaf help if unavailable.
+
+## Independent use
+
+Standalone commands resolve the Vault from `--vault`, `AGENTERO_VAULT` or the current directory. Optional PATH installs expose `~/.local/bin/agentero` on POSIX and `agentero-cli.cmd` on Windows. Substitute the installed name below. Only perform management when explicitly authorized and available.
+
+Before writing Markdown notes, follow [the Vault note syntax reference](note-syntax.md).
 
 ## Change an object
 
@@ -37,21 +45,3 @@ agentero file remove drafts/obsolete.md --dry-run --json
 For a replacement, pass the revision of the object being changed. Keep the same request ID when retrying the same append or row change after a lost response. Table revisions come from `table query`. Result JSON goes to stdout, diagnostics to stderr. Check the exit status before using a result.
 
 Inside the desktop chat, `agentero app present outputs/comparison.md` publishes an existing file to the current turn. External MCP clients can discover their available operations via `tools/list`; the local CLI works independently.
-
-## Run experiments across local and SSH machines
-
-```sh
-agentero machine list --json
-agentero machine probe a100-prod --json
-agentero machine exec --machine a100-prod "nvidia-smi"
-agentero campaign list --json
-agentero campaign create "ViT Scaling" --metric val_acc --direction higher --machine a100-prod --json
-agentero run propose vit-scaling --title "Cosine LR" --hypothesis "Smooth decay" --command "python train.py" --json
-agentero run start run-0001 --json
-agentero run status run-0001 --refresh --json
-agentero run logs run-0001 --lines 100
-agentero run decide run-0001 --decision keep --summary "+1.2% val_acc" --json
-agentero metric log run-0001 --step 10 --values '{"loss":0.25}' --json
-```
-
-`machine exec` and `run start` execute over SSH ControlMaster (or locally on `local`) without raw SSH prefixes, automatically entering the machine/campaign workdir and activating the configured environment. Training scripts can import `agentero_metrics; agentero_metrics.log(step, loss=...)` or append JSON lines to `$AGENTERO_METRICS_FILE` so metrics stream into `results.table.json` and the campaign charts. Pass `--request-id` on create/propose/start/metric calls for idempotency.
