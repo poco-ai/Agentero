@@ -15,8 +15,8 @@ export type ContextPathIconName =
 	| "telescope";
 
 /**
- * Lucide glyph nodes shared by the React `ContextPathIcon` and the imperative
- * composer-chip renderer (contenteditable chips cannot mount React icons).
+ * Lucide glyph nodes for the imperative composer-chip renderer (contenteditable
+ * chips cannot mount React icons); keep in sync with `contextPathIconName`.
  */
 export const CONTEXT_PATH_ICON_NODES: Record<ContextPathIconName, IconNode> = {
 	"book-marked": [

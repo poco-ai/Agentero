@@ -64,8 +64,9 @@ describe("InlineChipText", () => {
 			),
 		);
 		expect(container.textContent).not.toContain("帮我梳理一下");
-		expect(container.textContent).toContain("@");
+		expect(container.textContent).not.toContain("@");
 		expect(container.textContent).toContain("论文关系图.md");
+		expect(container.querySelector("[data-composer-chip] svg")).toBeTruthy();
 	});
 
 	it("falls back to annotationSnapshots for reloaded visual tokens", async () => {

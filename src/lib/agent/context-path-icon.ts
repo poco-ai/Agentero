@@ -1,4 +1,19 @@
-import { createLucideIcon, type IconNode, type LucideIcon } from "lucide-react";
+import {
+	BookMarked,
+	FileCode2,
+	FileImage,
+	FileJson,
+	FileText,
+	FileType2,
+	Folder,
+	type IconNode,
+	type LucideIcon,
+	Rss,
+	ScrollText,
+	Sigma,
+	Table,
+	Telescope,
+} from "lucide-react";
 import { plazaMentionSource } from "@/lib/agent/plaza-mention";
 import {
 	formatPaperTreeLabel,
@@ -10,39 +25,18 @@ import {
 } from "./context-path-icon-nodes";
 
 const CONTEXT_PATH_ICONS: Record<ContextPathIconName, LucideIcon> = {
-	"book-marked": createLucideIcon(
-		"book-marked",
-		CONTEXT_PATH_ICON_NODES["book-marked"],
-	),
-	"file-code-2": createLucideIcon(
-		"file-code-2",
-		CONTEXT_PATH_ICON_NODES["file-code-2"],
-	),
-	"file-image": createLucideIcon(
-		"file-image",
-		CONTEXT_PATH_ICON_NODES["file-image"],
-	),
-	"file-json": createLucideIcon(
-		"file-json",
-		CONTEXT_PATH_ICON_NODES["file-json"],
-	),
-	"file-text": createLucideIcon(
-		"file-text",
-		CONTEXT_PATH_ICON_NODES["file-text"],
-	),
-	"file-type-2": createLucideIcon(
-		"file-type-2",
-		CONTEXT_PATH_ICON_NODES["file-type-2"],
-	),
-	folder: createLucideIcon("folder", CONTEXT_PATH_ICON_NODES.folder),
-	rss: createLucideIcon("rss", CONTEXT_PATH_ICON_NODES.rss),
-	"scroll-text": createLucideIcon(
-		"scroll-text",
-		CONTEXT_PATH_ICON_NODES["scroll-text"],
-	),
-	sigma: createLucideIcon("sigma", CONTEXT_PATH_ICON_NODES.sigma),
-	table: createLucideIcon("table", CONTEXT_PATH_ICON_NODES.table),
-	telescope: createLucideIcon("telescope", CONTEXT_PATH_ICON_NODES.telescope),
+	"book-marked": BookMarked,
+	"file-code-2": FileCode2,
+	"file-image": FileImage,
+	"file-json": FileJson,
+	"file-text": FileText,
+	"file-type-2": FileType2,
+	folder: Folder,
+	rss: Rss,
+	"scroll-text": ScrollText,
+	sigma: Sigma,
+	table: Table,
+	telescope: Telescope,
 };
 
 /**
