@@ -60,6 +60,7 @@ import {
 import { focusOwnedAgentSession } from "@/lib/agent/open-owned-session";
 import {
 	displayHistoryTitle,
+	hasAgenteroTurnTag,
 	stripPromptEnvelopeForDisplay,
 } from "@/lib/agent/prompt-display";
 import {
@@ -101,7 +102,8 @@ export const sanitizeChatLines = (
 			const isEmptyEnvelopeUserTurn =
 				!text &&
 				(line.text.includes("User request:\n") ||
-					line.text.trimEnd().endsWith("User request:"));
+					line.text.trimEnd().endsWith("User request:") ||
+					hasAgenteroTurnTag(line.text));
 			const matchedMarkup =
 				!hasExistingChips &&
 				savedTurnMarkups?.length &&

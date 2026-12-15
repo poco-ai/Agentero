@@ -1,5 +1,6 @@
 import { useScrollCapability } from "@embedpdf/plugin-scroll/react";
 import { useViewportCapability } from "@embedpdf/plugin-viewport/react";
+import type { ZoomLevel } from "@embedpdf/plugin-zoom";
 import { useZoomCapability } from "@embedpdf/plugin-zoom/react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { stripEmbedPdfRevision } from "@/lib/pdf/document-id";
@@ -139,16 +140,27 @@ export function usePdfScrollSync(docId: string): void {
 			},
 			onScrollChange: (listener) => myScrollScope.onScroll(() => listener()),
 			getZoom: () => myZoomScope.getState().currentZoomLevel,
-			setZoom: (nextZoom) => {
-				if (!Number.isFinite(nextZoom) || nextZoom <= 0) return;
+			getZoomLevel: () => myZoomScope.getState().zoomLevel,
+			setZoom: (nextLevel) => {
+				if (
+					typeof nextLevel === "number" &&
+					(!Number.isFinite(nextLevel) || nextLevel <= 0)
+				) {
+					return;
+				}
 				try {
-					myZoomScope.requestZoom(nextZoom);
+					// A fit mode resolves against this pane's own viewport, so
+					// paired panes of different widths each fit their own
+					// reading surface; a numeric factor lands verbatim.
+					myZoomScope.requestZoom(nextLevel);
 				} catch {
 					// Ignore transient zoom failures while the target initializes.
 				}
 			},
 			onZoomChange: (listener) =>
-				myZoomScope.onZoomChange((event) => listener(event.newZoom)),
+				myZoomScope.onZoomChange((event) =>
+					listener(event.newZoom, event.level),
+				),
 		});
 	}, [docId, viewportCap, scrollCap, zoomCap, scopeRetry]);
 
@@ -193,7 +205,7 @@ export function usePdfScrollSync(docId: string): void {
 			fromDocId: string,
 			to: ScrollSyncPeer,
 			targetDocId: string,
-			expectedZoom: number,
+			expected: { zoom: number; level: ZoomLevel },
 			expectResize: boolean,
 			previewToken = 0,
 		) => {
@@ -206,6 +218,10 @@ export function usePdfScrollSync(docId: string): void {
 			let lastWidth = -1;
 			let stableFrames = 0;
 			let sawResize = !expectResize;
+			const zoomApplied = () =>
+				typeof expected.level === "number"
+					? Math.abs(to.getZoom() - expected.zoom) < 0.0001
+					: to.getZoomLevel() === expected.level;
 			const step = () => {
 				if (cancelled || settleTokens.get(targetDocId) !== token) return;
 				if (previewToken > 0 && peerZoomPreviewToken() > previewToken) {
@@ -237,9 +253,8 @@ export function usePdfScrollSync(docId: string): void {
 				}
 				lastHeight = metrics.scrollHeight;
 				lastWidth = metrics.scrollWidth;
-				const zoomApplied = Math.abs(to.getZoom() - expectedZoom) < 0.0001;
 				if (
-					(zoomApplied && previewSettled && sawResize && stableFrames >= 1) ||
+					(zoomApplied() && previewSettled && sawResize && stableFrames >= 1) ||
 					frames >= MAX_ZOOM_SETTLE_FRAMES
 				) {
 					releaseSettleHold(targetDocId);
@@ -263,19 +278,34 @@ export function usePdfScrollSync(docId: string): void {
 		 * Coalesce a zoom step from either pane and land it on the partner once
 		 * the gesture settles. The preview scales both panes during the
 		 * gesture; this window only decides when the real relayout starts.
+		 *
+		 * A manual zoom (numeric factor) lands the same factor on the partner.
+		 * A fit mode lands as a mode: the partner resolves it against its own
+		 * viewport, so paired panes of different widths each fit their own
+		 * reading surface instead of the source's display width (#1401).
 		 */
 		const applyZoom = (
 			fromDocId: string,
 			to: ScrollSyncPeer,
 			targetDocId: string,
 			nextZoom: number,
+			nextLevel: ZoomLevel,
 		) => {
 			if (cancelled) return;
-			if (!Number.isFinite(nextZoom) || nextZoom <= 0) return;
+			if (
+				typeof nextLevel === "number" &&
+				(!Number.isFinite(nextZoom) || nextZoom <= 0)
+			) {
+				return;
+			}
 			// Levels already match: this is either the echo of a zoom we
 			// commanded or a genuine no-op step. The viewport mirror follows
 			// the initiator's own re-anchor.
-			if (Math.abs(to.getZoom() - nextZoom) < 0.0001) {
+			const atRequested =
+				typeof nextLevel === "number"
+					? Math.abs(to.getZoom() - nextZoom) < 0.0001
+					: to.getZoomLevel() === nextLevel;
+			if (atRequested) {
 				// The preview scaled a zoom the partner already has.
 				clearZoomSync(targetDocId, true);
 				return;
@@ -288,11 +318,15 @@ export function usePdfScrollSync(docId: string): void {
 			const flush = () => {
 				zoomGestureTimer = null;
 				if (cancelled) return;
-				if (Math.abs(to.getZoom() - nextZoom) < 0.0001) {
+				const settled =
+					typeof nextLevel === "number"
+						? Math.abs(to.getZoom() - nextZoom) < 0.0001
+						: to.getZoomLevel() === nextLevel;
+				if (settled) {
 					clearZoomSync(targetDocId);
 					return;
 				}
-				to.setZoom(nextZoom);
+				to.setZoom(nextLevel);
 				// The mirrored preview (and its hand-off) owns this pane's scroll
 				// through the relayout. The plugin's queued re-anchor would land
 				// under the transform and shift the page for a frame.
@@ -301,21 +335,24 @@ export function usePdfScrollSync(docId: string): void {
 					fromDocId,
 					to,
 					targetDocId,
-					nextZoom,
-					true,
+					{ zoom: nextZoom, level: nextLevel },
+					// A fit mode may or may not change the target's geometry (its
+					// own factor decides); the metrics watcher catches a resize
+					// either way, so do not require one.
+					typeof nextLevel === "number",
 					previewToken,
 				);
 			};
 			zoomGestureTimer = setTimeout(flush, ZOOM_SYNC_SETTLE_MS);
 		};
 
-		const unsubscribeMyZoom = me.onZoomChange((nextZoom) => {
+		const unsubscribeMyZoom = me.onZoomChange((nextZoom, level) => {
 			if (cancelled) return;
-			applyZoom(docId, partner, partnerId, nextZoom);
+			applyZoom(docId, partner, partnerId, nextZoom, level);
 		});
-		const unsubscribePartnerZoom = partner.onZoomChange((nextZoom) => {
+		const unsubscribePartnerZoom = partner.onZoomChange((nextZoom, level) => {
 			if (cancelled) return;
-			applyZoom(partnerId, me, docId, nextZoom);
+			applyZoom(partnerId, me, docId, nextZoom, level);
 		});
 
 		const pairKey = `${docId}::${partnerId}`;
@@ -338,10 +375,23 @@ export function usePdfScrollSync(docId: string): void {
 				return;
 			}
 			initialSyncDoneRef.current = pairKey;
+			const myLevel = me.getZoomLevel();
 			const nextZoom = me.getZoom();
-			if (Math.abs(partner.getZoom() - nextZoom) >= 0.0001) {
-				partner.setZoom(nextZoom);
-				reconcileAfterZoom(docId, partner, partnerId, nextZoom, true);
+			// Pair on the level, not the factor: a fit mode re-fits the fresh
+			// pane against its own width instead of copying the source's.
+			const partnerMatches =
+				typeof myLevel === "number"
+					? Math.abs(partner.getZoom() - nextZoom) < 0.0001
+					: partner.getZoomLevel() === myLevel;
+			if (!partnerMatches) {
+				partner.setZoom(myLevel);
+				reconcileAfterZoom(
+					docId,
+					partner,
+					partnerId,
+					{ zoom: nextZoom, level: myLevel },
+					true,
+				);
 			} else {
 				alignScrollSyncFrom(docId, true);
 			}

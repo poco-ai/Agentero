@@ -10,6 +10,7 @@ import {
 	useState,
 } from "react";
 import { useTranslation } from "react-i18next";
+import { useTreeCreateActions } from "@/hooks/use-tree-create-actions";
 import {
 	isPaperDirectory,
 	isPapersRoot,
@@ -223,6 +224,15 @@ export function useTreeContextMenu({
 		});
 	}, []);
 
+	// A folder creates inside itself, a file beside itself.
+	const createParent =
+		vaultPath &&
+		menu &&
+		hasLocalOsPath(menu.path) &&
+		createContextFor(vaultPath, menu.path) !== "agent"
+			? resolveCreateParent(vaultPath, menu.path, nodes)
+			: null;
+	const { kinds } = useTreeCreateActions(vaultPath, createParent);
 	if (!menu) {
 		return { menuProps: null, handleContextMenuPath };
 	}
@@ -244,15 +254,7 @@ export function useTreeContextMenu({
 		!cutPathKeys.has(targetKey) &&
 		!cutPaths.some((p) => targetKey.startsWith(`${pathKey(p)}/`));
 
-	// Creation target follows tree conventions: a folder creates inside itself,
-	// a file beside itself. The path's product area decides which create actions
-	// the menu offers; paper folders write under attachments/, which the paper
-	// row surfaces as its children.
-	const createParent =
-		vaultPath && hasLocalOsPath(menu.path)
-			? resolveCreateParent(vaultPath, menu.path, nodes)
-			: null;
-	const createContext = createContextFor(vaultPath, menu.path);
+	// Paper folders write under attachments/, surfaced as the paper's children.
 	const owningPaper = hasLocalOsPath(menu.path)
 		? owningPaperDirectory(menu.path, nodes)
 		: null;
@@ -283,7 +285,7 @@ export function useTreeContextMenu({
 		menuNodeName,
 		isPaperMenu,
 		isLibraryMenu,
-		createContext,
+		createKinds: kinds,
 		libraryExportBusy,
 		libraryRescanning,
 		citingScanBusy,
@@ -374,32 +376,15 @@ export function useTreeContextMenu({
 						addFilePathToChat(menu.path);
 					}
 				: undefined,
-		onNewFile:
+		onCreate:
 			onStartCreate && createParent
-				? () => {
+				? (kind) => {
 						setMenu(null);
-						onStartCreate("file", createParent);
-					}
-				: undefined,
-		onNewTable:
-			onStartCreate && createParent
-				? () => {
-						setMenu(null);
-						onStartCreate("table", createParent);
-					}
-				: undefined,
-		onNewExperiment:
-			onStartCreate && createParent
-				? () => {
-						setMenu(null);
-						onStartCreate("experiment", createParent);
-					}
-				: undefined,
-		onNewFolder:
-			onStartCreate && createParent
-				? () => {
-						setMenu(null);
-						onStartCreate("folder", createParent, folderWriteParent);
+						onStartCreate(
+							kind,
+							createParent,
+							kind === "folder" ? folderWriteParent : undefined,
+						);
 					}
 				: undefined,
 		onCopyPath: () => copyPath(menu.path),

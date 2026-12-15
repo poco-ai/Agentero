@@ -3,7 +3,6 @@ import {
 	Bot,
 	Database,
 	Download,
-	FileText,
 	FlaskConical,
 	Globe,
 	Library,
@@ -14,11 +13,9 @@ import {
 	Plus,
 	ScrollText,
 	Sparkles,
-	Table2,
 	Trash2,
 } from "lucide-react";
 import type { ButtonHTMLAttributes, CSSProperties, ReactNode } from "react";
-import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { PaperTitle } from "@/components/paper/paper-title";
 import { PLAZA_SOURCE_ICONS } from "@/components/plaza/source-icons";
@@ -31,6 +28,7 @@ import {
 	FileTreeName,
 	useFileTree,
 } from "@/components/sidebar/file-tree/file-tree-primitives";
+import { TREE_CREATE_ACTIONS } from "@/components/sidebar/tree-create-actions";
 import { TreeRowActionButton } from "@/components/sidebar/tree-row-action-button";
 import {
 	FILE_TREE_ROW_STATE,
@@ -46,7 +44,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { NewProjectButton } from "@/components/writing/new-project-button";
 import { NewProjectForm } from "@/components/writing/new-project-form";
 import { ProjectSettingsButton } from "@/components/writing/project-settings-button";
-import { useWritingProject } from "@/hooks/use-writing-project";
+import { useTreeCreateActions } from "@/hooks/use-tree-create-actions";
 import { contextPathIcon } from "@/lib/agent/context-path-icon";
 import { cn } from "@/lib/core/utils";
 import { isPapersRoot } from "@/lib/paper";
@@ -67,10 +65,7 @@ import {
 } from "@/lib/vault/agent-tree";
 import { normalizePathKey } from "@/lib/vault/path";
 import { setTreeSelectedPath } from "@/lib/vault/store";
-import {
-	sameWritingDirectory,
-	writingLibraryRelative,
-} from "@/lib/writing/project-manifest";
+import { sameWritingDirectory } from "@/lib/writing/project-manifest";
 import type { TexCompileActions as TexCompileHookActions } from "./hooks/use-tex-compile";
 import {
 	DOWNLOAD_REASON_KEYS,
@@ -247,10 +242,9 @@ export function NodeTreeRow({
 }: NodeTreeRowProps) {
 	const { t } = useTranslation("sidebar");
 	const { readOnly } = useFileTree();
-	const lookup = useWritingProject(
+	const { kinds, project: owningProject } = useTreeCreateActions(
 		vaultPath,
 		node.kind === "directory" ? node.path : null,
-		true,
 	);
 	if (
 		node.kind === "directory" &&
@@ -277,8 +271,6 @@ export function NodeTreeRow({
 		const isAgentRoot = isVaultAgentRoot(vaultPath, node.path);
 		const rootFace =
 			isLibraryRoot || isAgentRoot ? null : vaultRootFace(vaultPath, node.path);
-		const rel = vaultPath ? writingLibraryRelative(vaultPath, node.path) : null;
-		const owningProject = lookup.status === "ready" ? lookup.project : null;
 		const project =
 			owningProject && sameWritingDirectory(owningProject.directory, node.path)
 				? owningProject
@@ -326,9 +318,7 @@ export function NodeTreeRow({
 					actions={
 						readOnly ? undefined : vaultPath && project ? (
 							<ProjectSettingsButton vault={vaultPath} project={project} />
-						) : vaultPath &&
-							(rootFace === "thesis" ||
-								(rel && lookup.status === "ready" && !owningProject)) ? (
+						) : vaultPath && kinds.includes("project") ? (
 							<NewProjectButton vaultPath={vaultPath} parent={node.path} />
 						) : undefined
 					}
@@ -469,61 +459,67 @@ function VaultRootIcon({ face }: { face: VaultRootFace }) {
 	return <Icon className="size-4 text-muted-foreground" aria-hidden />;
 }
 
-/**
- * In-place create action under an empty product folder (`data` / `notes`).
- * The folder itself explains how to fill it, instead of only offering text.
- */
+/** Offer the first action for the same destination as the two create menus. */
 export function EmptyCreateRow({
-	kind,
-	depth,
-	onStart,
-}: {
-	kind: TreeCreateKind;
-	depth: number;
-	onStart: () => void;
-}) {
-	const { t } = useTranslation("sidebar");
-	const Icon =
-		kind === "table" ? Table2 : kind === "experiment" ? FlaskConical : FileText;
-	return (
-		<EmptyRowButton
-			depth={depth}
-			onClick={onStart}
-			icon={<Icon className="size-4 shrink-0 opacity-80" aria-hidden />}
-			label={
-				kind === "table"
-					? t("newTableLabel")
-					: kind === "experiment"
-						? t("newExperimentLabel")
-						: t("newNoteLabel")
-			}
-		/>
-	);
-}
-
-/** Empty writing folder: create a project via the shared form popover. */
-export function EmptyProjectRow({
 	vaultPath,
 	parentPath,
 	depth,
+	onStart,
 }: {
 	vaultPath: string;
 	parentPath: string;
 	depth: number;
+	onStart?: (kind: TreeCreateKind, parent: string) => void;
 }) {
 	const { t } = useTranslation("sidebar");
-	const [open, setOpen] = useState(false);
+	const { kinds, context } = useTreeCreateActions(vaultPath, parentPath);
+	if (context === "papers") {
+		return <EmptyAddPaperRow parentPath={parentPath} depth={depth} />;
+	}
+	const kind = context === "data" ? "table" : kinds[0];
+	if (!kind || !onStart) return null;
+	const { label, Icon } = TREE_CREATE_ACTIONS[kind];
 	return (
-		<Popover open={open} onOpenChange={setOpen}>
+		<EmptyRowButton
+			depth={depth}
+			onClick={() => onStart(kind, parentPath)}
+			icon={
+				kind === "project" || kind === "file" ? null : (
+					<Icon className="size-4 shrink-0 opacity-80" aria-hidden />
+				)
+			}
+			label={t(label)}
+		/>
+	);
+}
+
+/** The project draft uses the same form as the writing folder's + button. */
+export function ProjectCreateRow({
+	vaultPath,
+	parentPath,
+	onClose,
+}: {
+	vaultPath: string;
+	parentPath: string;
+	onClose: () => void;
+}) {
+	const { t } = useTranslation("sidebar");
+	return (
+		<Popover
+			open
+			onOpenChange={(open) => {
+				if (!open) onClose();
+			}}
+		>
 			<PopoverTrigger asChild>
-				<EmptyRowButton depth={depth} label={t("writing.newProject")} />
+				<EmptyRowButton depth={0} label={t("writing.newProject")} />
 			</PopoverTrigger>
 			<PopoverContent align="start" className="w-72">
 				<NewProjectForm
 					vaultPath={vaultPath}
 					parent={parentPath}
 					startOpen
-					onCreated={() => setOpen(false)}
+					onCreated={onClose}
 				/>
 			</PopoverContent>
 		</Popover>

@@ -24,6 +24,15 @@ agentero vault info --vault ./research-vault
 
 `paper import id` 按标识联网检索，`paper import bib` 通过联网服务转换引文。`paper import pdf` 默认联网识别；离线时用 `--no-recognize`，题录从文件名生成。`--analyze` 单独开启远程版面分析。
 
+`paper search "标题或关键词"` 并发检索 Semantic Scholar、Crossref、OpenAlex、arXiv 和 PubMed，去重融合后返回带标识符的候选列表；`--scope scholarly|open-access|biomedical` 收窄检索源，`--limit` 控制数量。选中的候选用 `agentero paper import id <identifier>` 入库。`--plain` 每行只输出标识符，可以直接接管道批量导入：
+
+```sh
+agentero paper search "retrieval augmented generation" --plain | head -3 |
+  xargs -I{} agentero paper import id {}
+```
+
 `paper export` 把题录导成参考文献：`--folder papers/nlp` 按文件夹（默认含子文件夹，`--flat` 只取当前层），`--paper`/`--tag` 做交集筛选；`--format bibtex` 与 `--format text --style apa|gbt7714|mla` 本地离线生成，结果 JSON 里附核查报告（`report`），其余格式走联网转换。
+
+`paper download` 为已收录论文补齐 PDF/TeX：依次尝试已存链接、arXiv、Crossref、Unpaywall、PMC、OpenAlex 开放获取副本，最后走机构代理（需要先在桌面端[配置并登录机构代理](/usage/advanced/campus-access/)）。失败时输出会带上具体原因——例如「机构代理未配置」或「会话已过期」，照着提示回桌面端处理后重试即可。
 
 接下来：[用 MCP 连接外部工具](/usage/advanced/mcp/)。

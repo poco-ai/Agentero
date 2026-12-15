@@ -93,9 +93,10 @@ pub struct PaperSearchGroup {
 /// and maps the results into frontend-facing candidates.
 pub async fn search_papers(
     query: &str,
+    scope: SourceScope,
     limit: usize,
 ) -> Result<Vec<PaperSearchCandidate>, AppError> {
-    let hits = search_papers_by_title(query, SourceScope::All, limit).await?;
+    let hits = search_papers_by_title(query, scope, limit).await?;
     Ok(fuse_and_rank_candidates(hits, query, limit)
         .into_iter()
         .map(PaperSearchCandidate::from)
@@ -127,7 +128,7 @@ pub async fn resolve_search_queries(
         if super::check_task_not_cancelled(task_id).is_err() {
             break;
         }
-        match search_papers(query, SEARCH_CANDIDATE_LIMIT).await {
+        match search_papers(query, SourceScope::All, SEARCH_CANDIDATE_LIMIT).await {
             Ok(candidates) if candidates.is_empty() => {
                 errors.push(format!("{query}: no search results"));
             }

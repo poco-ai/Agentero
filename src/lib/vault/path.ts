@@ -138,22 +138,30 @@ export function resolveCreateParent(
 	return parent && parent !== selectedPath ? parent : vaultRoot;
 }
 
-/** Flatten the tree to vault-relative Markdown paths (for wikilink resolution). */
-export function collectMarkdownRelPaths(
+/** Files visible in the loaded Vault tree, including lazily expanded folders. */
+export function collectFileRelPaths(
 	nodes: FileNode[],
 	vaultPath: string | null,
+	include?: (path: string) => boolean,
 ): string[] {
 	const out: string[] = [];
 	const walk = (list: FileNode[]) => {
 		for (const n of list) {
 			if (n.kind === "directory" && n.children) walk(n.children);
-			else if (n.kind === "file" && isMarkdownPath(n.path)) {
+			else if (n.kind === "file" && (!include || include(n.path))) {
 				out.push(toVaultRelative(vaultPath, n.path));
 			}
 		}
 	};
 	walk(nodes);
 	return out;
+}
+
+export function collectMarkdownRelPaths(
+	nodes: FileNode[],
+	vaultPath: string | null,
+): string[] {
+	return collectFileRelPaths(nodes, vaultPath, isMarkdownPath);
 }
 
 /**

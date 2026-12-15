@@ -1003,6 +1003,94 @@
 			}
 		},
 		{
+			"name": "paper_search",
+			"title": "Search papers",
+			"description": "Search papers by title or keyword across Semantic Scholar, Crossref, OpenAlex, arXiv and PubMed concurrently (scope narrows the source set). Results are deduplicated, fused and ranked; each candidate carries an importable identifier (arXiv id preferred over DOI). Search only: import the chosen identifier with paper_import.",
+			"inputSchema": {
+				"type": "object",
+				"properties": {
+					"query": {
+						"type": "string",
+						"minLength": 1,
+						"description": "Paper title or keyword query."
+					},
+					"scope": {
+						"type": "string",
+						"enum": ["all", "scholarly", "open-access", "biomedical"],
+						"default": "all"
+					},
+					"limit": {
+						"type": "integer",
+						"minimum": 1,
+						"maximum": 50,
+						"default": 10
+					},
+					"vault": {
+						"type": "string",
+						"description": "Authorized Vault ID. Omit to use the default Vault."
+					}
+				},
+				"required": ["query"],
+				"additionalProperties": false
+			},
+			"outputSchema": {
+				"type": "object",
+				"properties": {
+					"items": {
+						"type": "array",
+						"items": {
+							"type": "object",
+							"properties": {
+								"identifier": {
+									"type": "string",
+									"description": "Importable identifier (arXiv id preferred over DOI)."
+								},
+								"title": {
+									"type": "string"
+								},
+								"authors": {
+									"type": "array",
+									"items": {
+										"type": "string"
+									}
+								},
+								"year": {
+									"type": ["integer", "null"]
+								},
+								"venue": {
+									"type": ["string", "null"]
+								},
+								"doi": {
+									"type": ["string", "null"]
+								},
+								"arxivId": {
+									"type": ["string", "null"]
+								},
+								"citationCount": {
+									"type": ["integer", "null"]
+								},
+								"url": {
+									"type": ["string", "null"]
+								},
+								"source": {
+									"type": "string"
+								}
+							},
+							"required": ["identifier", "title", "authors", "source"],
+							"additionalProperties": false
+						}
+					}
+				},
+				"required": ["items"],
+				"additionalProperties": false
+			},
+			"annotations": {
+				"readOnlyHint": true,
+				"destructiveHint": false,
+				"openWorldHint": true
+			}
+		},
+		{
 			"name": "paper_discover",
 			"title": "Discover papers",
 			"description": "Find arXiv candidates by keyword or category. Limit must fit within the candidate count. Hybrid ranking requires a configured embedding profile. When a Vault is selected, known papers are excluded by default.",

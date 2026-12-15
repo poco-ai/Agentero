@@ -1,6 +1,6 @@
 [package]
 name = "agentero"
-version = "0.20.3"
+version = "0.20.4"
 description = "A Tauri App"
 authors = ["you"]
 edition = "2021"
@@ -152,8 +152,8 @@ security-framework-sys = "2.17"
 objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSView", "NSWindow", "NSImage", "NSImageRep", "NSBitmapImageRep"] }
 objc2 = "0.6.5"
 block2 = "0.6"
-objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSData", "NSDictionary", "NSDate", "NSString", "NSUserDefaults", "NSHTTPCookie", "NSArray", "NSObject"] }
-objc2-web-kit = { version = "0.3", default-features = false, features = ["std", "block2", "WKWebView", "WKWebViewConfiguration", "WKWebsiteDataStore", "WKHTTPCookieStore", "WKSnapshotConfiguration"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSData", "NSDictionary", "NSDate", "NSError", "NSString", "NSUserDefaults", "NSHTTPCookie", "NSArray", "NSObject"] }
+objc2-web-kit = { version = "0.3", default-features = false, features = ["std", "block2", "WKContentWorld", "WKFrameInfo", "WKWebView", "WKWebViewConfiguration", "WKWebsiteDataStore", "WKHTTPCookieStore", "WKSnapshotConfiguration"] }
 wry = { version = "0.58.2", default-features = false, optional = true }
 
 [target.'cfg(target_os = "linux")'.dependencies]

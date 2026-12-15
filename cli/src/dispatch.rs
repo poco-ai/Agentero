@@ -160,7 +160,7 @@ pub async fn run(op: &Operation, a: Value, g: &GlobalOpts) -> Result<Value, CliE
     if let Some(tool) = op.tool {
         let vault = if matches!(
             tool,
-            "paper_discover" | "machine_list" | "machine_probe" | "machine_exec"
+            "paper_discover" | "paper_search" | "machine_list" | "machine_probe" | "machine_exec"
         ) && g.vault_flag.is_none()
             && std::env::var_os("AGENTERO_VAULT").is_none()
         {

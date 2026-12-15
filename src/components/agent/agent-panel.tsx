@@ -204,7 +204,7 @@ export const AgentPanel = memo(function AgentPanel({
 	vaultPath,
 	selectedPath = null,
 	selectedPaperTitle = null,
-	vaultMarkdownPaths = [],
+	vaultFilePaths = [],
 	vaultDirectoryPaths = [],
 	vaultPaperPaths = [],
 	paperMetaByRelPath = null,
@@ -231,7 +231,7 @@ export const AgentPanel = memo(function AgentPanel({
 		vaultPath,
 		selectedPath,
 		selectedPaperTitle,
-		vaultMarkdownPaths,
+		vaultFilePaths,
 		vaultDirectoryPaths,
 		vaultPaperPaths,
 		paperMetaByRelPath,
@@ -405,6 +405,7 @@ export const AgentPanel = memo(function AgentPanel({
 		selectAgent,
 		agentListenersReady,
 		composerText,
+		setComposerCaret,
 		onComposerTextChangeFromUser,
 		composerInputRef,
 		setComposerMenuDismissed,
@@ -964,6 +965,7 @@ export const AgentPanel = memo(function AgentPanel({
 									switching={switching}
 									submitting={submitting}
 									composerText={composerText}
+									onComposerCaretChange={setComposerCaret}
 									onComposerTextChange={(text) => {
 										onComposerTextChangeFromUser(text);
 										setComposerMenuDismissed(false);

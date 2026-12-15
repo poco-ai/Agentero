@@ -248,6 +248,24 @@ pub fn carsi_seed_entries(cookie_raw: &str, target_url: &str) -> Vec<(String, St
     out
 }
 
+/// Domain attribute to pass to `WebviewWindow::set_cookie` when seeding a saved
+/// CARSI cookie for `target_host`.
+///
+/// Exact host matches stay host-only (`dl.acm.org`), while parent domains get a
+/// leading dot (`.sciencedirect.com`, `.ieee.org`, `.acm.org`): both macOS
+/// `NSHTTPCookie` and WebView2 treat an un-dotted parent domain as host-only,
+/// so without the leading dot subdomains like `www.sciencedirect.com` or
+/// `ieeexplore.ieee.org` never receive the seeded session cookie.
+pub fn carsi_seed_domain(domain: &str, target_host: &str) -> String {
+    let d = domain.trim().trim_start_matches('.').to_ascii_lowercase();
+    let host = target_host.trim().to_ascii_lowercase();
+    if d.is_empty() || host == d {
+        d
+    } else {
+        format!(".{d}")
+    }
+}
+
 /// True when a captured cookie header carries an institutional session marker
 /// with a non-empty value. Anonymous load-balancer / machine-id cookies (IEEE's
 /// `WLSESSION`, Springer's probe-minted `idp_session`, ACM's `MAID`) and empty
@@ -290,6 +308,8 @@ pub fn is_sso_or_wayf_url(raw: &str) -> bool {
     let path = url.path().to_ascii_lowercase();
     let query = url.query().unwrap_or_default().to_ascii_lowercase();
     host.contains("carsi")
+        || host == "id.elsevier.com"
+        || host.contains("openathens")
         || host.starts_with("wayf.")
         || host.starts_with("authn.")
         || host.starts_with("idp.")
@@ -324,12 +344,15 @@ pub fn is_carsi_publisher_host(raw: &str) -> bool {
         .any(|pub_host| host == *pub_host || host.ends_with(&format!(".{pub_host}")))
 }
 
-/// ACM keeps its institution session on the server: after the IdP hop no
-/// cookie marker shows up, so only the publisher landing page confirms login.
-const CARSI_SERVER_SIDE_SESSION_HOSTS: &[&str] = &["dl.acm.org"];
+/// Publishers whose institutional session may be bound server-side (or inside
+/// rotating OAuth2 cookies without a legacy cookie marker), where returning to
+/// a non-SSO publisher landing page after an off-publisher IdP hop confirms
+/// login.
+const CARSI_SERVER_SIDE_SESSION_HOSTS: &[&str] = &["dl.acm.org", "www.sciencedirect.com"];
 
 /// True when `raw` is a publisher landing page for a publisher whose sign-in
-/// cannot be read from a cookie, where the landing page itself is the signal.
+/// cannot be read reliably from a legacy cookie name, where the settled landing
+/// page itself is the completion signal.
 pub fn completes_on_publisher_landing(raw: &str) -> bool {
     if is_sso_or_wayf_url(raw) {
         return false;
@@ -338,6 +361,15 @@ pub fn completes_on_publisher_landing(raw: &str) -> bool {
         return false;
     };
     let host = url.host_str().unwrap_or_default().to_ascii_lowercase();
+    let path = url.path().to_ascii_lowercase();
+    // Intermediate Elsevier ID OAuth2 callback & institutional login entry
+    // pages must finish redirecting to the real ScienceDirect landing page
+    // before the login window closes.
+    if host == "www.sciencedirect.com"
+        && (path.starts_with("/user/identity/") || path.starts_with("/user/institution/"))
+    {
+        return false;
+    }
     CARSI_SERVER_SIDE_SESSION_HOSTS
         .iter()
         .any(|known| host == *known || host.ends_with(&format!(".{known}")))
@@ -509,13 +541,21 @@ mod tests {
             "https://dl.acm.org/doi/10.1145/2786805.2786814"
         ));
         assert!(completes_on_publisher_landing("https://dl.acm.org/"));
+        // ScienceDirect confirms once OAuth2 finishes redirecting past
+        // `/user/identity/landing` onto the real publisher page.
+        assert!(completes_on_publisher_landing(
+            "https://www.sciencedirect.com/"
+        ));
+        assert!(!completes_on_publisher_landing(
+            "https://www.sciencedirect.com/user/identity/landing"
+        ));
+        assert!(!completes_on_publisher_landing(
+            "https://www.sciencedirect.com/user/institution/login"
+        ));
         // Publishers whose session shows up as a cookie marker must not close
         // on the page alone.
         assert!(!completes_on_publisher_landing(
             "https://link.springer.com/article/10.1007/s10515-023-00407-8"
-        ));
-        assert!(!completes_on_publisher_landing(
-            "https://www.sciencedirect.com/user/identity/landing"
         ));
     }
 
@@ -539,11 +579,30 @@ mod tests {
     }
 
     #[test]
+    fn seed_domain_prefixes_parent_domains_for_subdomain_matching() {
+        assert_eq!(
+            carsi_seed_domain("sciencedirect.com", "www.sciencedirect.com"),
+            ".sciencedirect.com"
+        );
+        assert_eq!(
+            carsi_seed_domain(".ieee.org", "ieeexplore.ieee.org"),
+            ".ieee.org"
+        );
+        assert_eq!(carsi_seed_domain("acm.org", "dl.acm.org"), ".acm.org");
+        assert_eq!(carsi_seed_domain("dl.acm.org", "dl.acm.org"), "dl.acm.org");
+        assert_eq!(carsi_seed_domain(".dl.acm.org", "dl.acm.org"), "dl.acm.org");
+    }
+
+    #[test]
     fn recognizes_publisher_sso_entries_and_pingfederate_hop() {
         // ScienceDirect's institutional entry redirects to PingFederate, whose
         // host and path carry none of the usual `idp.` / `login.` markers.
         assert!(is_sso_or_wayf_url(
             "https://id.elsevier.com/as/authorization.oauth2?authType=SINGLE_SIGN_IN"
+        ));
+        assert!(is_sso_or_wayf_url("https://id.elsevier.com/as/resume"));
+        assert!(is_sso_or_wayf_url(
+            "https://my.openathens.net/auth?entityID=foo"
         ));
         assert!(!completes_on_publisher_landing(
             "https://id.elsevier.com/as/authorization.oauth2?authType=SINGLE_SIGN_IN"

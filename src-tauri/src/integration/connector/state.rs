@@ -1435,8 +1435,25 @@ mod tests {
     use super::*;
     use std::future::Future;
 
+    // Keep parallel tests from claiming a just-released port via bind(0)
+    // before the controller can rebind it. Stay below the default ephemeral range.
+    fn reserve_port() -> std::net::TcpListener {
+        use std::sync::atomic::{AtomicU16, Ordering};
+
+        static NEXT_PORT: AtomicU16 = AtomicU16::new(20000);
+        for _ in 0..128 {
+            let port = NEXT_PORT.fetch_add(1, Ordering::Relaxed);
+            match std::net::TcpListener::bind(("127.0.0.1", port)) {
+                Ok(listener) => return listener,
+                Err(e) if e.kind() == std::io::ErrorKind::AddrInUse => continue,
+                Err(e) => panic!("cannot reserve connector test port {port}: {e}"),
+            }
+        }
+        panic!("no available connector test port");
+    }
+
     async fn occupied_port() -> (Arc<ConnectorController>, std::net::TcpListener) {
-        let occupied = std::net::TcpListener::bind(("127.0.0.1", 0)).expect("reserve port");
+        let occupied = reserve_port();
         let ctrl = Arc::new(ConnectorController::new());
         ctrl.set_port(occupied.local_addr().unwrap().port()).await;
         (ctrl, occupied)
@@ -1533,10 +1550,11 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn manual_retry_recovers_immediately_and_enable_is_idempotent() {
         let (ctrl, occupied) = occupied_port().await;
-        ctrl.set_enabled(true).await;
+        let blocked = ctrl.set_enabled(true).await;
+        assert_eq!(blocked.last_error_code, Some(ConnectorErrorCode::PortInUse));
         drop(occupied);
         let status = ctrl.set_enabled(true).await;
-        assert!(status.listening);
+        assert!(status.listening, "manual retry failed: {status:?}");
         assert!(status.last_error_code.is_none());
 
         let generation = ctrl.inner.lock().unwrap().generation;
@@ -1554,7 +1572,7 @@ mod tests {
     async fn changing_ports_cancels_the_old_retry_generation() {
         let (ctrl, old_port) = occupied_port().await;
         ctrl.set_enabled(true).await;
-        let new_port = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let new_port = reserve_port();
         let port = new_port.local_addr().unwrap().port();
         let status = ctrl.set_port(port).await;
         assert_eq!(status.port, port);
@@ -1586,7 +1604,7 @@ mod tests {
         advance_retry().await;
         assert!(ctrl.status().listening);
 
-        let reserved = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let reserved = reserve_port();
         let new_port = reserved.local_addr().unwrap().port();
         drop(reserved);
         assert!(ctrl.set_port(new_port).await.listening);

@@ -20,6 +20,7 @@ use crate::features::agent::budget::{POOL_IDLE_TTL, WARM_SETUP_TIMEOUT};
 use crate::features::agent::models::{
     AgentCollaborationEvent, AgentDescriptor, AgentModelsEvent, WarmResult,
 };
+use crate::features::agent::prompt::envelope::system_prompt_fingerprint;
 use crate::features::agent::registry::templates::agent_policy;
 use crate::features::agent::runtime::events::AgentEventEmitter;
 use crate::features::agent::session::config::apply_model_and_collaboration_prefs;
@@ -27,6 +28,9 @@ use crate::features::agent::session::handlers::{
     agentero_turn_builder, new_registry, WarmIdleHooks,
 };
 use crate::features::agent::session::pool::{pool_key, AgentWarmPool, PoolKey, PooledSlot};
+use crate::features::agent::session::run::{
+    build_new_session_request, resolve_session_static_prompt, resolve_turn_cli,
+};
 use agent_client_protocol::v1::schema::{
     DeleteSessionRequest, McpServer, NewSessionRequest, NewSessionResponse,
 };
@@ -64,6 +68,15 @@ async fn await_setup<T>(
     (setup, cancelled)
 }
 
+/// Session-level prompt preferences mirrored into warm `session/new` so warm
+/// slots share the exact same `system_prompt` and fingerprint as `run_once`.
+#[derive(Clone, Debug, Default)]
+pub struct WarmPromptConfig {
+    pub workflow: Option<String>,
+    pub response_language: Option<String>,
+    pub personal_prompt: Option<String>,
+}
+
 /// Background warm-up: spawn ACP → initialize → new_session → publish the
 /// live connection to the pool → emit models/usage (no prompt). Used when Chat
 /// opens so the model selector and context meter are ready before first send,
@@ -76,6 +89,7 @@ pub async fn warm_agent(
     preferred_model_id: Option<String>,
     force_model: bool,
     preferred_collaboration_mode_id: Option<String>,
+    prompt_config: WarmPromptConfig,
     remote: Option<Arc<dyn crate::features::agent::remote_host::RemoteAgentLaunch>>,
     pool: Arc<AgentWarmPool>,
 ) -> WarmResult {
@@ -95,6 +109,24 @@ pub async fn warm_agent(
             };
         }
     };
+    let cli = resolve_turn_cli(
+        app.app_handle(),
+        &desc,
+        vault_path.as_deref(),
+        remote.as_deref(),
+        false,
+    );
+    let static_system_prompt = resolve_session_static_prompt(
+        &desc,
+        prompt_config.workflow.as_deref(),
+        &[],
+        prompt_config.response_language.as_deref(),
+        prompt_config.personal_prompt.as_deref(),
+        vault_path.as_deref(),
+        cli.as_deref(),
+        false,
+    );
+    let prompt_hash = system_prompt_fingerprint(static_system_prompt.as_deref());
     // Pi reads its project-trust decision only at process start. Including it
     // in the key retires a warm connection created under another decision.
     let variant = if remote.is_none() {
@@ -102,7 +134,13 @@ pub async fn warm_agent(
     } else {
         None
     };
-    let key: PoolKey = pool_key(&agent_id, cwd.clone(), remote.as_ref(), variant);
+    let key: PoolKey = pool_key(
+        &agent_id,
+        cwd.clone(),
+        remote.as_ref(),
+        variant,
+        prompt_hash,
+    );
     pool.retire_idle(&key);
 
     // Healthy pooled slot from an earlier warm: reuse its cached models /
@@ -183,6 +221,7 @@ pub async fn warm_agent(
         cancellation: cancellation.clone(),
         created: Mutex::new(None),
         mcp_servers,
+        static_system_prompt,
     };
 
     let task_cancellation = cancellation.clone();
@@ -300,6 +339,7 @@ struct WarmSetupCtx {
     /// Set once `session/new` returns, so a failed setup can still discard it.
     created: Mutex<Option<(agent_client_protocol::v1::schema::SessionId, bool)>>,
     mcp_servers: Vec<McpServer>,
+    static_system_prompt: Option<String>,
 }
 
 /// Remove a warm session the user never prompted.
@@ -416,11 +456,16 @@ impl WarmSetupCtx {
         let can_load = init.agent_capabilities.load_session;
         let supports_close = session_caps.close.is_some();
         let supports_delete = session_caps.delete.is_some();
+        let supports_system_prompt = session_caps.system_prompt.is_some();
         let supports_steering =
             sync_steering_capability(self.app.app_handle(), &self.agent_id, init.meta.as_ref());
 
-        let request =
-            NewSessionRequest::new(self.cwd.clone()).mcp_servers(self.mcp_servers.clone());
+        let request = build_new_session_request(
+            self.cwd.clone(),
+            self.mcp_servers.clone(),
+            supports_system_prompt,
+            self.static_system_prompt.as_deref(),
+        );
         let (new_session, legacy_models) = self.new_session(connection, request).await?;
         let acp_session_id = new_session.session_id;
         self.pool.track_unprompted(&acp_session_id.to_string());
@@ -481,6 +526,7 @@ impl WarmSetupCtx {
             used: used.clone(),
             supports_close,
             supports_delete,
+            supports_system_prompt,
             supports_steering,
             models: self.models_out.clone(),
             collaboration: self.collaboration_out.clone(),

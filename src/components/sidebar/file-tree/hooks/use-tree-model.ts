@@ -256,13 +256,24 @@ export function useTreeRows({
 	/** Read-only picker: only real tree rows, no virtual rows or create actions. */
 	picker?: boolean;
 }): TreeRows {
+	const visibleChildren = useCallback(
+		(node: FileNode) => {
+			const children = visibleTreeChildren(node);
+			return vaultPath && createContextFor(vaultPath, node.path) === "thesis"
+				? children.filter(
+						(child) => !isWritingProjectMetadataPath(vaultPath, child.path),
+					)
+				: children;
+		},
+		[vaultPath],
+	);
 	const selectableOrder = useMemo(() => {
 		const out: string[] = [];
 		const walk = (list: FileNode[]) => {
 			for (const n of list) {
 				out.push(n.path);
 				if (n.kind === "directory" && expanded.has(n.path)) {
-					const kids = visibleTreeChildren(n);
+					const kids = visibleChildren(n);
 					if (kids.length) walk(kids);
 					for (const reference of zoteroCollectionReferences.get(n.path) ??
 						[]) {
@@ -273,7 +284,7 @@ export function useTreeRows({
 		};
 		walk(displayNodes);
 		return out;
-	}, [displayNodes, expanded, zoteroCollectionReferences]);
+	}, [displayNodes, expanded, zoteroCollectionReferences, visibleChildren]);
 
 	const flatRows = useMemo<FlatRow[]>(() => {
 		// Virtual rows sit at the top: Recycle Bin, then 广场 + its sources.
@@ -302,8 +313,6 @@ export function useTreeRows({
 		}
 		const walk = (list: FileNode[], depth: number) => {
 			for (const n of list) {
-				if (vaultPath && isWritingProjectMetadataPath(vaultPath, n.path))
-					continue;
 				const paper =
 					n.kind === "directory" && isPaperDirectory(n.path, n.children);
 				out.push({
@@ -326,39 +335,23 @@ export function useTreeRows({
 					});
 				}
 				if (n.kind === "directory" && expanded.has(n.path)) {
-					const kids = visibleTreeChildren(n);
+					const kids = visibleChildren(n);
 					if (kids.length) {
 						walk(kids, depth + 1);
 					} else if (
 						!picker &&
 						!showDraft &&
 						!n.childrenPending &&
-						n.children?.length === 0 &&
-						!paper
+						n.children &&
+						!paper &&
+						createContextFor(vaultPath, n.path) !== "agent"
 					) {
-						// Empty product folder: offer the create action in place.
-						const context = createContextFor(vaultPath, n.path);
-						const createKind =
-							context === "experiments"
-								? "experiment"
-								: context === "data"
-									? "table"
-									: context === "notes"
-										? "file"
-										: context === "thesis"
-											? "project"
-											: context === "papers"
-												? "paper"
-												: null;
-						if (createKind) {
-							out.push({
-								key: `create-hint-${n.path}`,
-								kind: "createHint",
-								depth: depth + 1,
-								parentPath: n.path,
-								createKind,
-							});
-						}
+						out.push({
+							key: `create-hint-${n.path}`,
+							kind: "createHint",
+							depth: depth + 1,
+							parentPath: n.path,
+						});
 					}
 					for (const reference of zoteroCollectionReferences.get(n.path) ??
 						[]) {
@@ -378,6 +371,7 @@ export function useTreeRows({
 	}, [
 		displayNodes,
 		expanded,
+		visibleChildren,
 		createDraft,
 		vaultPath,
 		plazaEnabled,

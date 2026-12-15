@@ -27,7 +27,7 @@ export function AgentSessionView({
 		(s) => s.slots.find((slot) => slot.id === slotId) ?? null,
 	);
 	const vaultPath = useVaultStore((s) => s.vaultPath);
-	const vaultMarkdownPaths = useVaultStore((s) => s.vaultMdFiles);
+	const vaultFilePaths = useVaultStore((s) => s.vaultFilePaths);
 	const vaultDirectoryPaths = useVaultStore((s) => s.vaultDirPaths);
 	const vaultPaperPaths = useVaultStore((s) => s.vaultPaperPaths);
 	const paperMetaByRelPath = useLibraryStore((s) => s.paperMetaByRelPath);
@@ -47,7 +47,7 @@ export function AgentSessionView({
 		<AgentSessionScopeContext.Provider value={scope}>
 			<AgentPanel
 				vaultPath={slot.vaultPath ?? vaultPath}
-				vaultMarkdownPaths={vaultMarkdownPaths}
+				vaultFilePaths={vaultFilePaths}
 				vaultDirectoryPaths={vaultDirectoryPaths}
 				vaultPaperPaths={vaultPaperPaths}
 				paperMetaByRelPath={paperMetaByRelPath}

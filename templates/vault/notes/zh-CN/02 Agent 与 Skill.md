@@ -37,6 +37,7 @@ Agent 回复时也可以接着写。后续消息会排队，等这条回复结�
 内置 Skill 包括：
 
 - `paper-reader` — 精读论文并写入 `NOTES.md`。
+- `paper-html-explainer` — 生成风格统一的离线交互式论文讲解页面（`explainer.html`）。
 - `agentero-cli` — 通过 CLI 执行 Vault 操作。
 - `vault-normalizer` — 将现有研究目录整理为 Agentero Vault 布局。
 - `deep-research` — 多轮研究并带引用。

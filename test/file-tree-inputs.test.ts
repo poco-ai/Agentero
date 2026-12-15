@@ -24,7 +24,7 @@ vi.mock("@/hooks/use-papers-org-folders", () => ({
 	usePapersOrgFolders: () => ["papers"],
 }));
 
-type Mode = "rename" | "file" | "directory" | "table" | "move";
+type Mode = "rename" | "note" | "folder" | "table" | "move";
 let root: Root;
 let container: HTMLDivElement;
 
@@ -127,7 +127,7 @@ async function finishGrace() {
 	await act(() => vi.advanceTimersByTime(IME_COMPOSITION_END_GRACE_MS + 1));
 }
 
-describe.each<Mode>(["rename", "file", "directory", "move"])(
+describe.each<Mode>(["rename", "note", "folder", "move"])(
 	"%s name input",
 	(mode) => {
 		it("lets the IME handle Enter and Escape, then submits the completed name", async () => {
@@ -156,7 +156,7 @@ describe.each<Mode>(["rename", "file", "directory", "move"])(
 			expect(onConfirm).toHaveBeenCalledExactlyOnceWith(
 				mode === "move"
 					? "papers/文件名称"
-					: mode === "file"
+					: mode === "note"
 						? "文件名称.md"
 						: "文件名称",
 			);
@@ -180,7 +180,7 @@ describe.each<Mode>(["rename", "file", "directory", "move"])(
 	},
 );
 
-describe.each<Mode>(["rename", "file", "directory"])(
+describe.each<Mode>(["rename", "note", "folder"])(
 	"%s inline name input",
 	(mode) => {
 		it("submits the final composition value on blur exactly once", async () => {
@@ -200,11 +200,11 @@ describe.each<Mode>(["rename", "file", "directory"])(
 			});
 			await finishGrace();
 			expect(onConfirm).toHaveBeenCalledExactlyOnceWith(
-				mode === "file" ? "文件名称.md" : "文件名称",
+				mode === "note" ? "文件名称.md" : "文件名称",
 			);
 			await key(input, "Enter");
 			expect(onConfirm).toHaveBeenCalledExactlyOnceWith(
-				mode === "file" ? "文件名称.md" : "文件名称",
+				mode === "note" ? "文件名称.md" : "文件名称",
 			);
 		});
 
@@ -215,7 +215,7 @@ describe.each<Mode>(["rename", "file", "directory"])(
 			await act(() => input.blur());
 			await finishGrace();
 			expect(onConfirm).toHaveBeenCalledExactlyOnceWith(
-				mode === "file" ? "new-name.md" : "new-name",
+				mode === "note" ? "new-name.md" : "new-name",
 			);
 		});
 
@@ -312,9 +312,9 @@ it("preserves initial selection and unchanged-name behavior", async () => {
 	expect(onConfirm).not.toHaveBeenCalled();
 });
 
-it("selects the new file basename while keeping the Markdown suffix", async () => {
-	const { input } = await mount("file");
-	expect(input.getAttribute("aria-label")).toBe("fileTree.newFile");
+it("selects the new note basename while keeping the Markdown suffix", async () => {
+	const { input } = await mount("note");
+	expect(input.getAttribute("aria-label")).toBe("newNoteLabel");
 	expect(input.value).toBe("fileTree.untitledNote.md");
 	expect([input.selectionStart, input.selectionEnd]).toEqual([0, 21]);
 });
@@ -351,7 +351,7 @@ it.each([
 	["note.MD", "note.MD"],
 	["note.txt", "note.txt"],
 ])("creates %s as %s", async (name, expected) => {
-	const { input, onConfirm } = await mount("file");
+	const { input, onConfirm } = await mount("note");
 	await type(input, name);
 	await key(input, "Enter");
 	expect(onConfirm).toHaveBeenCalledExactlyOnceWith(expected);

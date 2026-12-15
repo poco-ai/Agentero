@@ -75,6 +75,11 @@ export function comparisonDirectionBetween(
 /**
  * Re-orient every PDF comparison after its surface has settled. The source
  * resolver returns the companion's source panel, or null for unrelated tabs.
+ *
+ * Only one direction is automatic: a side-by-side pair that has grown too
+ * narrow for two readable columns re-stacks. A stacked pair stays stacked at
+ * any width — flipping the user's chosen 上下对照 layout while resizing would
+ * change the comparison direction without a gesture.
  */
 export function settlePdfComparisons(
 	api: DockviewApi,
@@ -99,27 +104,27 @@ export function settlePdfComparisons(
 			group.id,
 		);
 		if (!split) continue;
-		const width =
-			sourceGroup.api.width + (split === "right" ? group.api.width : 0);
-		const direction = pdfComparisonDirection(width);
-		if (direction === split) continue;
+		// A stacked pair (below) is readable at any width, so it stays stacked:
+		// un-stacking it without a user gesture would silently flip the chosen
+		// 上下对照 direction the moment the reading column grows past the
+		// split threshold (e.g. widening the reading area beside a notes pane).
+		// Only a side-by-side pair that has grown too narrow re-stacks — two
+		// unreadable columns are a genuine readability bug.
+		if (split === "below") continue;
+		const width = sourceGroup.api.width + group.api.width;
+		if (pdfComparisonDirection(width) === "right") continue;
 
 		const activeId = api.activePanel?.id;
 		const anchorId =
 			activeId === companion.id || activeId === sourceId ? activeId : null;
 		group.api.moveTo({
 			group: sourceGroup,
-			position: direction === "right" ? "right" : "bottom",
+			position: "bottom",
 			skipSetActive: true,
 		});
-		const span =
-			direction === "right"
-				? sourceGroup.api.width + group.api.width
-				: sourceGroup.api.height + group.api.height;
+		const span = sourceGroup.api.height + group.api.height;
 		const half = Math.round(span / 2);
-		group.api.setSize(
-			direction === "right" ? { width: half } : { height: half },
-		);
+		group.api.setSize({ height: half });
 		if (anchorId) alignScrollSyncFrom(anchorId, true);
 		changed += 1;
 	}

@@ -134,6 +134,7 @@ export type AgentComposerProps = {
 	submitting: boolean;
 	composerText: string;
 	onComposerTextChange: (text: string) => void;
+	onComposerCaretChange: (offset: number | null) => void;
 	onSubmit: (text: string, images?: PromptImage[]) => Promise<void>;
 	onComposerKeyDown: (event: KeyboardEvent<HTMLElement>) => void;
 	onComposerDragOver: (e: ReactDragEvent) => void;
@@ -572,7 +573,6 @@ export function AgentComposer(props: AgentComposerProps) {
 												mentionBrowseRoot={props.mentionBrowseRoot}
 												mentionOptions={props.mentionOptions}
 												mentionActiveIndex={mentionActiveIndex}
-												mentionCandidates={props.mentionCandidates}
 												directoryPathSet={props.directoryPathSet}
 												paperPathSet={props.paperPathSet}
 												labelForPath={props.labelForPath}
@@ -610,6 +610,7 @@ export function AgentComposer(props: AgentComposerProps) {
 											compact={compact}
 											value={composerText}
 											onValueChange={onComposerTextChange}
+											onCaretChange={props.onComposerCaretChange}
 											onKeyDown={onComposerKeyDown}
 											disabled={switching}
 											labelForPath={props.labelForPath}
@@ -645,7 +646,7 @@ export function AgentComposer(props: AgentComposerProps) {
 															: undefined
 											}
 											aria-activedescendant={
-												showMentionMenu
+												showMentionMenu && props.mentionOptions.length > 0
 													? `agent-mention-option-${mentionActiveIndex}`
 													: showSkillMenu
 														? `agent-skill-option-${skillActiveIndex}`

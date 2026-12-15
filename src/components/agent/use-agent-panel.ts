@@ -75,7 +75,7 @@ export type UseAgentPanelArgs = Pick<
 	| "vaultPath"
 	| "selectedPath"
 	| "selectedPaperTitle"
-	| "vaultMarkdownPaths"
+	| "vaultFilePaths"
 	| "vaultDirectoryPaths"
 	| "vaultPaperPaths"
 	| "paperMetaByRelPath"
@@ -101,7 +101,7 @@ export function useAgentPanel({
 	vaultPath,
 	selectedPath = null,
 	selectedPaperTitle = null,
-	vaultMarkdownPaths = [],
+	vaultFilePaths = [],
 	vaultDirectoryPaths = [],
 	vaultPaperPaths = [],
 	paperMetaByRelPath = null,
@@ -131,7 +131,7 @@ export function useAgentPanel({
 		vaultPath,
 		selectedPath,
 		selectedPaperTitle,
-		vaultMarkdownPaths,
+		vaultFilePaths,
 		vaultDirectoryPaths,
 		vaultPaperPaths,
 		paperMetaByRelPath,
@@ -504,17 +504,19 @@ export function useAgentPanel({
 		handleComposerMenuKeyDown,
 		handleComposerDragOver,
 		handleComposerDrop,
+		setComposerCaret,
 		onComposerTextChangeFromUser,
 		composerInputRef,
 	} = useAgentComposer({
 		refs,
 		composer: composerState,
 		vaultPath,
-		vaultMarkdownPaths,
+		vaultFilePaths,
 		vaultDirectoryPaths,
 		vaultPaperPaths,
 		selectedPaperTitle,
 		selectedVaultPath,
+		directoryPathSet,
 		paperPathSet,
 		labelForPath,
 		mentionLabelsByPath,
@@ -909,6 +911,7 @@ export function useAgentPanel({
 		// Composer
 		composerText,
 		setComposerText,
+		setComposerCaret,
 		onComposerTextChangeFromUser,
 		composerInputRef,
 		setComposerMenuDismissed,

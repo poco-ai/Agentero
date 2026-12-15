@@ -32,7 +32,7 @@ export function AgentDockView({ tab }: { tab: DocTab }) {
 	const { t } = useTranslation(["app", "agent"]);
 	const scope = useAgentScope(tab.agentScopeId ?? null);
 	const vaultPath = useVaultStore((state) => state.vaultPath);
-	const vaultMarkdownPaths = useVaultStore((state) => state.vaultMdFiles);
+	const vaultFilePaths = useVaultStore((state) => state.vaultFilePaths);
 	const vaultDirectoryPaths = useVaultStore((state) => state.vaultDirPaths);
 	const vaultPaperPaths = useVaultStore((state) => state.vaultPaperPaths);
 	const paperMetadata = useLibraryStore((state) => state.paperMetaByRelPath);
@@ -107,7 +107,7 @@ export function AgentDockView({ tab }: { tab: DocTab }) {
 						vaultPath={vaultPath}
 						selectedPath={selectedPath}
 						selectedPaperTitle={selectedPaperTitle}
-						vaultMarkdownPaths={vaultMarkdownPaths}
+						vaultFilePaths={vaultFilePaths}
 						vaultDirectoryPaths={vaultDirectoryPaths}
 						vaultPaperPaths={vaultPaperPaths}
 						paperMetaByRelPath={paperMetadata}

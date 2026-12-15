@@ -1,8 +1,9 @@
 /**
- * Composer `@` mention candidates: Vault directories (incl. papers) + Markdown files.
+ * Composer `@` mention candidates: Vault directories (incl. papers) and files.
  * Empty query surfaces recent paths and shallow tree hints; typed query filters by path.
  */
 
+import { plainTriggerSuffix } from "@/lib/agent/composer-inline-tokens";
 import type { ComposerStateStorage } from "@/lib/agent/composer-state";
 import { normalizeContextPath } from "@/lib/agent/context-path-icon";
 import { isPlazaMentionPath } from "@/lib/agent/plaza-mention";
@@ -36,9 +37,9 @@ export function isUnderPaperPath(
 		paperPaths instanceof Set
 			? paperPaths
 			: new Set([...paperPaths].map(normPath).filter(Boolean));
-	for (const paper of set) {
-		if (!paper) continue;
-		if (n === paper || n.startsWith(`${paper}/`)) return true;
+	// Walk the path's ancestors instead of scanning every paper per file.
+	for (let parent = n; parent; parent = dirnameOf(parent)) {
+		if (set.has(parent)) return true;
 	}
 	return false;
 }
@@ -47,10 +48,10 @@ export function isUnderPaperPath(
  * Build unique Vault-relative mention targets:
  * - paper folders (preferred unit under papers/)
  * - other directories (org folders, notes/, …)
- * - Markdown files **outside** paper folders (NOTES.md inside a paper is omitted)
+ * - files **outside** paper folders (NOTES.md inside a paper is omitted)
  */
 export function buildMentionCandidatePaths(options: {
-	markdownPaths?: readonly string[] | null;
+	filePaths?: readonly string[] | null;
 	directoryPaths?: readonly string[] | null;
 	paperPaths?: readonly string[] | null;
 }): string[] {
@@ -77,7 +78,7 @@ export function buildMentionCandidatePaths(options: {
 		push(p);
 	}
 
-	for (const raw of options.markdownPaths ?? []) {
+	for (const raw of options.filePaths ?? []) {
 		const p = normPath(raw);
 		if (!p) continue;
 		// Prefer attaching the paper unit over NOTES.md / PAPER.md inside it
@@ -181,29 +182,55 @@ export function listMentionChildren(
 	);
 }
 
-/**
- * Whether a path can be drilled into in the @ menu.
- * Paper folders are leaves (internals are not listed as candidates).
- */
-export function mentionPathHasChildren(
+/** A directory may not have loaded its children yet. Papers remain atomic. */
+export function isMentionFolder(
 	path: string,
-	candidates: readonly string[],
-	paperPaths?: ReadonlySet<string> | Iterable<string> | null,
+	directories: ReadonlySet<string>,
+	papers: ReadonlySet<string>,
 ): boolean {
-	const n = normPath(path);
-	if (!n) return false;
-	if (paperPaths) {
-		const set =
-			paperPaths instanceof Set
-				? paperPaths
-				: new Set([...paperPaths].map(normPath).filter(Boolean));
-		if (set.has(n)) return false;
-	}
-	const prefix = `${n}/`;
-	return candidates.some((c) => {
-		const p = normPath(c);
-		return Boolean(p && p !== n && p.startsWith(prefix));
-	});
+	return directories.has(path) && !papers.has(path);
+}
+
+export type MentionTrigger = {
+	start: number;
+	end: number;
+	browseRoot: string | null;
+	query: string;
+};
+
+/** Find the trigger immediately before a collapsed, serialized editor caret. */
+export function findMentionTrigger(
+	text: string,
+	caret: number | null,
+	directories: ReadonlySet<string>,
+	papers: ReadonlySet<string>,
+): MentionTrigger | null {
+	if (caret == null || caret < 1 || caret > text.length) return null;
+	const prefix = plainTriggerSuffix(text.slice(0, caret));
+	// An inline chip is a boundary just like whitespace or the start of the draft.
+	const match = prefix.match(/(?:^|\s|\uFFFC)@([^@＠\r\n\uFFFC]*)$/u);
+	if (!match) return null;
+	const raw = match[1].replace(/\\/g, "/");
+	const slash = raw.lastIndexOf("/");
+	const parent = raw.slice(0, slash);
+	const browseRoot =
+		slash > 0 && isMentionFolder(parent, directories, papers) ? parent : null;
+	// A completed directory can contain spaces. Ordinary prose after the
+	// query must still end completion.
+	const query = browseRoot ? raw.slice(slash + 1) : raw;
+	if (/\s/.test(query)) return null;
+	return { start: caret - raw.length - 1, end: caret, browseRoot, query };
+}
+
+export function replaceMentionTrigger(
+	text: string,
+	trigger: MentionTrigger,
+	replacement: string,
+) {
+	return {
+		text: text.slice(0, trigger.start) + replacement + text.slice(trigger.end),
+		caret: trigger.start + replacement.length,
+	};
 }
 
 /**
@@ -250,8 +277,11 @@ export function filterMentionOptions(options: {
 	if (browseRoot) {
 		const children = listMentionChildren(browseRoot, options.candidates)
 			.filter((p) => !exclude.has(p))
-			.filter((p) => !query || pathMatchesQuery(p, query) || matchesExtra(p));
-		return children.slice(0, Math.max(limit, 24));
+			.filter(
+				(p) =>
+					!query || pathMatchesQuery(basenameOf(p), query) || matchesExtra(p),
+			);
+		return children;
 	}
 
 	const pool = options.candidates
@@ -271,7 +301,8 @@ export function filterMentionOptions(options: {
 
 	const score = (path: string): number => {
 		const r = recentRank.get(path);
-		const recentBoost = r !== undefined ? 1_000_000 - r : 0;
+		const recentBoost =
+			r !== undefined ? (query ? RECENT_LIMIT : 1_000_000) - r : 0;
 		if (!query) {
 			const depth = mentionPathDepth(path);
 			// Prefer recents, then shallow tree, then deeper paths
@@ -283,20 +314,27 @@ export function filterMentionOptions(options: {
 		const q = query.toLocaleLowerCase();
 		const base = p.split("/").pop() ?? p;
 		let matchScore = 0;
-		if (base.startsWith(q)) matchScore += 500;
+		if (base === q) matchScore += 700;
+		else if (base.startsWith(q)) matchScore += 500;
 		else if (base.includes(q)) matchScore += 300;
 		else if (p.includes(q)) matchScore += 100;
 		if (matchesExtra(path)) matchScore += 200;
 		return recentBoost + matchScore;
 	};
 
-	return [...pool]
-		.sort((a, b) => {
-			const d = score(b) - score(a);
-			if (d !== 0) return d;
-			return a.localeCompare(b, undefined, { sensitivity: "base" });
-		})
-		.slice(0, limit);
+	const ranked = pool.sort((a, b) => {
+		const d = score(b) - score(a);
+		if (d !== 0) return d;
+		return a.localeCompare(b, undefined, { sensitivity: "base" });
+	});
+	// The unfiltered menu doubles as a folder browser. Keep root items
+	// reachable even when the first page is filled by recent references.
+	if (!query && options.limit == null) {
+		return ranked.filter(
+			(path, index) => index < limit || !path.includes("/") || pinned.has(path),
+		);
+	}
+	return ranked.slice(0, limit);
 }
 
 function recentStorageKey(vaultPath: string): string {

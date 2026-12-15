@@ -2,12 +2,12 @@ import { describe, expect, it } from "vitest";
 import {
 	buildMentionCandidatePaths,
 	filterMentionOptions,
+	isMentionFolder,
 	isUnderPaperPath,
 	listMentionChildren,
 	loadRecentMentionPaths,
 	mentionParentPath,
 	mentionPathDepth,
-	mentionPathHasChildren,
 	paperPdfSearchAliases,
 	pushRecentMentionPath,
 } from "@/lib/agent/mention";
@@ -47,7 +47,7 @@ describe("agent-mention", () => {
 
 	it("builds candidates: papers + non-paper dirs + external md", () => {
 		const paths = buildMentionCandidatePaths({
-			markdownPaths: md,
+			filePaths: md,
 			directoryPaths: dirs,
 			paperPaths: papers,
 		});
@@ -71,7 +71,7 @@ describe("agent-mention", () => {
 
 	it("empty query prefers recents then shallow tree", () => {
 		const candidates = buildMentionCandidatePaths({
-			markdownPaths: md,
+			filePaths: md,
 			directoryPaths: dirs,
 			paperPaths: papers,
 		});
@@ -90,7 +90,7 @@ describe("agent-mention", () => {
 
 	it("filters by path query and excludes already-attached", () => {
 		const candidates = buildMentionCandidatePaths({
-			markdownPaths: md,
+			filePaths: md,
 			directoryPaths: dirs,
 			paperPaths: papers,
 		});
@@ -162,7 +162,7 @@ describe("agent-mention", () => {
 
 	it("lists direct children for drill-down browse", () => {
 		const candidates = buildMentionCandidatePaths({
-			markdownPaths: md,
+			filePaths: md,
 			directoryPaths: dirs,
 			paperPaths: papers,
 		});
@@ -177,24 +177,18 @@ describe("agent-mention", () => {
 	});
 
 	it("paper folders have no drill-down children; org folders do", () => {
-		const candidates = buildMentionCandidatePaths({
-			markdownPaths: md,
-			directoryPaths: dirs,
-			paperPaths: papers,
-		});
+		const directories = new Set(dirs);
 		const paperSet = new Set(papers);
-		expect(mentionPathHasChildren("papers/org", candidates, paperSet)).toBe(
-			true,
+		expect(isMentionFolder("papers/org", directories, paperSet)).toBe(true);
+		expect(isMentionFolder("papers/org/alpha", directories, paperSet)).toBe(
+			false,
 		);
-		expect(
-			mentionPathHasChildren("papers/org/alpha", candidates, paperSet),
-		).toBe(false);
-		expect(mentionPathHasChildren("notes", candidates, paperSet)).toBe(true);
+		expect(isMentionFolder("notes", directories, paperSet)).toBe(true);
 	});
 
 	it("browseRoot lists only that folder's children", () => {
 		const candidates = buildMentionCandidatePaths({
-			markdownPaths: md,
+			filePaths: md,
 			directoryPaths: dirs,
 			paperPaths: papers,
 		});

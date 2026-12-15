@@ -43,6 +43,14 @@ const CARSI_IDENTITY_HOSTS: &[&str] = &[
     "authn.sd.elsevier.com",
     "id.elsevier.com",
 ];
+/// Standard macOS Safari user agent shared by CARSI login and offscreen
+/// publisher WebViews on macOS. WKWebView's default UA omits the
+/// `Version/... Safari/...` suffix, which triggers stricter Cloudflare / WAF
+/// challenges on publisher hosts; sharing one Safari UA across both windows
+/// also keeps `cf_clearance` valid between login and subsequent probes/fetches.
+#[cfg(target_os = "macos")]
+pub(super) const MACOS_SAFARI_USER_AGENT: &str =
+    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.3 Safari/605.1.15";
 /// Elsevier ID remembers the last institution in `HttpOnly` cookies that page
 /// scripts cannot clear (`id.inst`, `quickstart`, `remember.me`, ...). A stale
 /// entry sends its PingFederate WAYF into a refresh loop instead of showing the
@@ -54,24 +62,44 @@ const CARSI_STALE_IDENTITY_COOKIES: &[&str] = &[
     "remember.me",
 ];
 
-/// Returns whether the window is free of stale remembered-institution cookies.
-/// The first call right after window creation can race the WebView cookie
-/// store, so the login monitor retries until it reads a cleaned store.
-fn clear_stale_identity_cookies(window: &tauri::WebviewWindow) -> bool {
-    let Ok(cookies) = window.cookies() else {
+pub(super) fn is_challenge_url(url: &str) -> bool {
+    let lower = url.to_ascii_lowercase();
+    lower.contains("__cf_chl")
+        || lower.contains("/cdn-cgi/challenge-platform")
+        || lower.contains("crasolve=1")
+}
+
+pub(super) fn is_challenge_title(title: &str) -> bool {
+    let lower = title.trim().to_ascii_lowercase();
+    if lower.is_empty() {
         return false;
-    };
-    let mut cleared = true;
-    for cookie in cookies {
-        let stale = CARSI_STALE_IDENTITY_COOKIES.contains(&cookie.name())
-            && cookie
-                .domain()
-                .is_some_and(|domain| domain.to_ascii_lowercase().contains("elsevier"));
-        if stale {
-            cleared = window.delete_cookie(cookie).is_ok() && cleared;
-        }
     }
-    cleared
+    [
+        "just a moment",
+        "请稍候",
+        "attention required",
+        "verify you are human",
+        "human verification",
+        "security verification",
+        "security check",
+    ]
+    .iter()
+    .any(|needle| lower.contains(needle))
+}
+
+fn is_off_publisher_sso_url(raw: &str) -> bool {
+    is_sso_or_wayf_url(raw) && !is_carsi_publisher_host(raw)
+}
+
+fn should_confirm_carsi_landing(url: &str, doc_title: &str, saw_sso: bool) -> bool {
+    saw_sso
+        && !is_challenge_url(url)
+        && !is_challenge_title(doc_title)
+        && completes_on_publisher_landing(url)
+}
+
+fn is_stale_identity_cookie(name: &str, domain: &str) -> bool {
+    CARSI_STALE_IDENTITY_COOKIES.contains(&name) && domain.to_ascii_lowercase().contains("elsevier")
 }
 
 fn proxy_login_window_label(kind: InstitutionProxyKind, prefix: &str) -> String {
@@ -176,23 +204,6 @@ fn cookie_domain_matches_clear_targets(cookie_domain: &str, target_hosts: &[Stri
     })
 }
 
-fn clear_matching_webview_cookies(window: &tauri::WebviewWindow, target_hosts: &[String]) -> bool {
-    let Ok(cookies) = window.cookies() else {
-        return false;
-    };
-    let mut found_any = false;
-    for cookie in cookies {
-        if cookie
-            .domain()
-            .is_some_and(|domain| cookie_domain_matches_clear_targets(domain, target_hosts))
-        {
-            found_any = true;
-            let _ = window.delete_cookie(cookie);
-        }
-    }
-    !found_any
-}
-
 async fn settle_cleared_institution_cookies(
     window: &tauri::WebviewWindow,
     target_hosts: Vec<String>,
@@ -201,10 +212,9 @@ async fn settle_cleared_institution_cookies(
 
     let deadline = Instant::now() + Duration::from_millis(1200);
     loop {
-        let win = window.clone();
         let hosts = target_hosts.clone();
-        let clean = tauri::async_runtime::spawn_blocking(move || {
-            clear_matching_webview_cookies(&win, &hosts)
+        let clean = super::wk_cookies::delete_matching_cookies(window, move |_name, domain| {
+            cookie_domain_matches_clear_targets(domain, &hosts)
         })
         .await
         .unwrap_or(false);
@@ -298,49 +308,75 @@ pub async fn institution_proxy_login_open(
     } else {
         url.clone()
     };
-    // CARSI windows start on about:blank so stale remembered-institution
-    // cookies are gone before PingFederate sees the very first request.
     let is_carsi = kind == InstitutionProxyKind::Carsi;
-    let initial_url = if is_carsi {
-        Url::parse("about:blank").expect("static about:blank URL")
-    } else {
-        login_url.clone()
-    };
+    let mut cookie_baseline = String::new();
     if is_carsi {
         log::info!("carsi: opening login window for {prefix}");
+        // All non-incognito windows share the app's default cookie store
+        // (`WKWebsiteDataStore::defaultDataStore()` on macOS, shared WebView2
+        // profile on Windows). Clearing stale Elsevier remembered-institution
+        // cookies and snapshotting the baseline on `caller` BEFORE creating
+        // the login window lets it load `login_url` directly — eliminating the
+        // `about:blank` + `navigate()` race that dropped navigations on
+        // WKWebView.
+        settle_stale_identity_cookies(&caller).await;
+        let pairs = read_carsi_cookie_pairs(&caller, &prefix).await;
+        cookie_baseline = merge_carsi_cookie_map("", &pairs);
     }
-    // Tell the command when the blank document has finished loading. On macOS
-    // a `navigate()` issued while WKWebView is still installing its first
-    // document can be dropped, which leaves the login window permanently blank.
-    let (blank_tx, mut blank_rx) = tokio::sync::mpsc::unbounded_channel::<()>();
-    let blank_ready = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let saw_sso_nav = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(
+        is_off_publisher_sso_url(login_url.as_str()),
+    ));
+    let doc_title = std::sync::Arc::new(std::sync::Mutex::new(String::new()));
     let popup_app = app.clone();
     let popup_label = label.clone();
     let builder = || {
-        let blank_tx = blank_tx.clone();
-        let blank_ready = blank_ready.clone();
         let popup_app = popup_app.clone();
         let popup_label = popup_label.clone();
-        WebviewWindowBuilder::new(&app, &label, WebviewUrl::External(initial_url.clone()))
+        let nav_sso = std::sync::Arc::clone(&saw_sso_nav);
+        let load_sso = std::sync::Arc::clone(&saw_sso_nav);
+        let title_slot = std::sync::Arc::clone(&doc_title);
+        let b = WebviewWindowBuilder::new(&app, &label, WebviewUrl::External(login_url.clone()))
             .title(login_url.host_str().unwrap_or_default())
             .inner_size(1000.0, 750.0)
             // SSO portals occasionally open the IdP round-trip with
-            // `window.open`; a dropped popup leaves the flow stuck. Keep the
-            // round-trip in the login window instead.
+            // `window.open`; a dropped HTTP(S) popup leaves the flow stuck, so
+            // keep it in the login window. Blank popups (`window.open("")`)
+            // are allowed so JS form-target popups keep `window.opener` intact.
             .on_new_window(move |url, _features| {
-                log::info!("carsi: login popup {url}; continuing in the login window");
-                if let Some(window) = popup_app.get_webview_window(&popup_label) {
-                    let _ = window.navigate(url);
+                if matches!(url.scheme(), "http" | "https") {
+                    log::info!("carsi: login popup {url}; continuing in the login window");
+                    if let Some(window) = popup_app.get_webview_window(&popup_label) {
+                        let _ = window.navigate(url);
+                    }
+                    tauri::webview::NewWindowResponse::Deny
+                } else {
+                    log::debug!("carsi: allowing non-HTTP login popup {url}");
+                    tauri::webview::NewWindowResponse::Allow
                 }
-                tauri::webview::NewWindowResponse::Deny
+            })
+            .on_navigation(move |url| {
+                if is_off_publisher_sso_url(url.as_str()) {
+                    nav_sso.store(true, std::sync::atomic::Ordering::Release);
+                }
+                true
             })
             .on_page_load(move |_window, payload| {
-                if matches!(payload.event(), tauri::webview::PageLoadEvent::Finished)
-                    && !blank_ready.swap(true, std::sync::atomic::Ordering::Relaxed)
-                {
-                    let _ = blank_tx.send(());
+                if is_off_publisher_sso_url(payload.url().as_str()) {
+                    load_sso.store(true, std::sync::atomic::Ordering::Release);
                 }
             })
+            .on_document_title_changed(move |_window, title| {
+                if let Ok(mut guard) = title_slot.lock() {
+                    *guard = title;
+                }
+            });
+        #[cfg(target_os = "macos")]
+        let b = if is_carsi {
+            b.user_agent(MACOS_SAFARI_USER_AGENT)
+        } else {
+            b
+        };
+        b
     };
     #[cfg(desktop)]
     let window = {
@@ -356,33 +392,9 @@ pub async fn institution_proxy_login_open(
     #[cfg(not(desktop))]
     let window = builder();
     let window = window.build().map_err(|e| e.to_string())?;
-    // Window creation is the only serialized part; the blank-page wait and the
-    // SSO round-trip must not block another publisher's login window.
+    // Window creation is the only serialized part; the SSO round-trip must not
+    // block another publisher's login window.
     drop(opening);
-    let mut cookie_baseline = String::new();
-    if is_carsi {
-        // Let about:blank settle, drop remembered-institution cookies, and only
-        // then start the SSO round-trip. WKWebView resolves cookie-store
-        // operations asynchronously, so deleting once and navigating at the
-        // same time can still send the stale institution to PingFederate.
-        let _ = tokio::time::timeout(std::time::Duration::from_secs(3), blank_rx.recv()).await;
-        settle_stale_identity_cookies(&window).await;
-        // Record the window's own cookie state before the first SSO request.
-        // A publisher session left over from an earlier sign-in (for example
-        // an on-campus `sd_remoteaccess`) is not a new login; counting it as
-        // one closed the login window on the first poll and reported a bogus
-        // success.
-        let win = window.clone();
-        let cookie_prefix = prefix.clone();
-        cookie_baseline =
-            tauri::async_runtime::spawn_blocking(move || carsi_cookie_pairs(&win, &cookie_prefix))
-                .await
-                .map(|pairs| merge_carsi_cookie_map("", &pairs))
-                .unwrap_or_default();
-        window
-            .navigate(login_url.clone())
-            .map_err(|e| e.to_string())?;
-    }
     #[cfg(desktop)]
     {
         #[cfg(target_os = "macos")]
@@ -399,8 +411,9 @@ pub async fn institution_proxy_login_open(
         prefix,
         PolledLogin {
             cookie_url: url,
-            login_url,
             cookie_baseline,
+            saw_sso_nav,
+            doc_title,
             keep_portal_open,
         },
     )
@@ -408,20 +421,16 @@ pub async fn institution_proxy_login_open(
 }
 
 /// Clear remembered-institution cookies until the WebView cookie store answers
-/// a clean read. The first read right after window creation can race the store
-/// (macOS) or return before `delete_cookie` lands (Windows), and any stale
-/// `id.inst` cookie sends PingFederate into a refresh loop instead of the
-/// institution picker.
+/// a clean read. `WKHTTPCookieStore` / WebView2 cookie deletions settle
+/// asynchronously, and any stale `id.inst` cookie sends PingFederate into a
+/// refresh loop instead of the institution picker.
 async fn settle_stale_identity_cookies(window: &tauri::WebviewWindow) -> bool {
     use std::time::{Duration, Instant};
-    tokio::time::sleep(Duration::from_millis(120)).await;
     let deadline = Instant::now() + Duration::from_millis(1500);
     loop {
-        let win = window.clone();
-        let clean =
-            tauri::async_runtime::spawn_blocking(move || clear_stale_identity_cookies(&win))
-                .await
-                .unwrap_or(false);
+        let clean = super::wk_cookies::delete_matching_cookies(window, is_stale_identity_cookie)
+            .await
+            .unwrap_or(false);
         if clean || Instant::now() >= deadline {
             if !clean {
                 log::warn!("carsi: cookie store did not settle before the SSO navigation");
@@ -437,10 +446,14 @@ async fn settle_stale_identity_cookies(window: &tauri::WebviewWindow) -> bool {
 struct PolledLogin {
     /// Gateway origin used to read the session cookie.
     cookie_url: Url,
-    /// Page the window was opened at; also the re-navigation target.
-    login_url: Url,
     /// Publisher cookies present before the first SSO request.
     cookie_baseline: String,
+    /// Real-time flag set by navigation/page-load callbacks whenever an
+    /// off-publisher SSO / WAYF hop occurs (catches fast CAS redirects between polls).
+    saw_sso_nav: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    /// Live document title reported by the login WebView, used to keep
+    /// Cloudflare / WAF challenge pages from looking like settled landings.
+    doc_title: std::sync::Arc<std::sync::Mutex<String>>,
     keep_portal_open: bool,
 }
 
@@ -455,8 +468,9 @@ async fn monitor_institution_login(
 
     let PolledLogin {
         cookie_url,
-        login_url,
         cookie_baseline,
+        saw_sso_nav,
+        doc_title,
         keep_portal_open,
     } = login;
 
@@ -466,8 +480,9 @@ async fn monitor_institution_login(
             window,
             kind,
             prefix,
-            login_url,
             cookie_baseline,
+            saw_sso_nav,
+            doc_title,
             keep_portal_open,
         )
         .await;
@@ -563,25 +578,24 @@ async fn monitor_institution_login(
 /// Poll a CARSI login window: the publisher session is a per-host cookie map,
 /// so every known publisher origin is scanned and merged. The window closes
 /// once a real SSO round-trip lands back on a publisher page.
+#[allow(clippy::too_many_arguments)]
 async fn monitor_carsi_login(
     app: AppHandle,
     window: tauri::WebviewWindow,
     kind: InstitutionProxyKind,
     prefix: String,
-    login_url: Url,
     baseline_cookie: String,
+    saw_sso_nav: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    doc_title: std::sync::Arc<std::sync::Mutex<String>>,
     keep_portal_open: bool,
 ) -> bool {
     use std::time::Duration;
 
-    let started = std::time::Instant::now();
     let clear_epoch = PROXY_CLEAR_EPOCH.load(std::sync::atomic::Ordering::Acquire);
     let mut persisted_any = false;
     let mut confirmed = false;
     let mut saw_sso = false;
-    let mut identity_cleared = false;
     let mut landing_streak = 0u32;
-    let mut blank_retried = false;
     let mut logged_url: Option<String> = None;
     let mut interval = tokio::time::interval(Duration::from_secs(2));
     loop {
@@ -607,55 +621,41 @@ async fn monitor_carsi_login(
             return persisted_any
                 && PROXY_CLEAR_EPOCH.load(std::sync::atomic::Ordering::Acquire) == clear_epoch;
         }
-        if !identity_cleared {
-            identity_cleared = clear_stale_identity_cookies(&window);
+        // Read `window.url()` off the async worker (calling it directly stalls
+        // macOS WKWebView) and query the cookie store asynchronously through
+        // `wk_cookies::read_live_cookies` (no synchronous `NSRunLoop` spin).
+        let win = window.clone();
+        let current_url = tauri::async_runtime::spawn_blocking(move || win.url().ok())
+            .await
+            .ok()
+            .flatten();
+        let collected = read_carsi_cookie_pairs(&window, &prefix).await;
+        if PROXY_CLEAR_EPOCH.load(std::sync::atomic::Ordering::Acquire) != clear_epoch
+            || app.get_webview_window(window.label()).is_none()
+        {
+            return false;
         }
-        let current_url = window.url().ok();
         if let Some(url) = current_url.as_ref() {
             if logged_url.as_deref() != Some(url.as_str()) {
                 log::info!("carsi: login page {url}");
                 logged_url = Some(url.as_str().to_string());
             }
         }
-        // A navigate() issued while WKWebView is installing its first document
-        // can be dropped silently; retry once if the window is still blank.
-        if !blank_retried
-            && started.elapsed() >= Duration::from_secs(8)
-            && current_url
-                .as_ref()
-                .is_some_and(|url| url.scheme() == "about")
-        {
-            log::warn!("carsi: login window is still blank; navigating to {login_url} again");
-            if window.navigate(login_url.clone()).is_ok() {
-                blank_retried = true;
-            }
-        }
         // Only a hop off the publisher hosts counts as SSO: ACM, IEEE and
         // ScienceDirect start CARSI from a login-ish path on their own host,
-        // which must not look like an IdP round-trip.
-        if current_url.as_ref().is_some_and(|url| {
-            is_sso_or_wayf_url(url.as_str()) && !is_carsi_publisher_host(url.as_str())
-        }) {
+        // which must not look like an IdP round-trip. Real-time navigation
+        // callbacks catch fast CAS-cached chains between polls.
+        if saw_sso_nav.load(std::sync::atomic::Ordering::Acquire)
+            || current_url
+                .as_ref()
+                .is_some_and(|url| is_off_publisher_sso_url(url.as_str()))
+        {
             saw_sso = true;
         }
         let on_publisher = current_url
             .as_ref()
             .is_some_and(|url| is_carsi_publisher_host(url.as_str()));
 
-        // One cookie-store read per poll: querying every publisher URL
-        // separately stalls the WebView main thread on macOS.
-        let win = window.clone();
-        let prefix_for_cookies = prefix.clone();
-        let collected = tauri::async_runtime::spawn_blocking(move || {
-            carsi_cookie_pairs(&win, &prefix_for_cookies)
-        })
-        .await
-        .unwrap_or_default();
-        if PROXY_CLEAR_EPOCH.load(std::sync::atomic::Ordering::Acquire) != clear_epoch
-            || app.get_webview_window(window.label()).is_none()
-        {
-            return false;
-        }
         if collected.is_empty() {
             continue;
         }
@@ -691,16 +691,18 @@ async fn monitor_carsi_login(
             gained_session = has_session && !has_institutional_auth_cookie(&before);
         }
         // ACM keeps its institution session on the server: no cookie marker
-        // shows up after the IdP hop, so a stable publisher landing page is the
-        // only completion signal. Two polls (≈4s) skip SAML ACS hops that flash
-        // a publisher URL before the final redirect. A CAS-cached SSO can finish
-        // entirely between two polls, so the landing alone must suffice; every
-        // WAYF / SSO / ACS hop resets the streak anyway.
-        let landed = current_url.as_ref().is_some_and(|url| {
-            // A Cloudflare interstitial keeps the publisher URL; it is not the
-            // post-login page and must not end the wait.
-            !url.as_str().contains("__cf_chl") && completes_on_publisher_landing(url.as_str())
-        });
+        // shows up after the IdP hop, so a stable publisher landing page after
+        // an off-publisher SSO hop is the completion signal. Checking the live
+        // document title as well as the URL keeps Cloudflare 403 challenges
+        // ("Just a moment..." at `https://dl.acm.org/` with no `__cf_chl` in
+        // the URL) from closing the window before the challenge clears.
+        let current_title = doc_title
+            .lock()
+            .map(|guard| guard.clone())
+            .unwrap_or_default();
+        let landed = current_url
+            .as_ref()
+            .is_some_and(|url| should_confirm_carsi_landing(url.as_str(), &current_title, saw_sso));
         landing_streak = if on_publisher && landed {
             landing_streak + 1
         } else {
@@ -731,13 +733,18 @@ async fn monitor_carsi_login(
 /// publisher origins CARSI can target. IdP / WAYF and publisher-identity hosts
 /// are skipped on purpose: their cookies (campus SSO tickets, Elsevier ID
 /// remember-me tokens) are not needed to fetch article PDFs.
-fn carsi_cookie_pairs(window: &tauri::WebviewWindow, prefix: &str) -> Vec<(String, String)> {
+async fn read_carsi_cookie_pairs(
+    window: &tauri::WebviewWindow,
+    prefix: &str,
+) -> Vec<(String, String)> {
     let mut allowed: Vec<String> = Vec::new();
-    if let Some(host) = Url::parse(prefix)
-        .ok()
-        .and_then(|url| url.host_str().map(str::to_ascii_lowercase))
-    {
-        allowed.push(host);
+    if !is_off_publisher_sso_url(prefix) {
+        if let Some(host) = Url::parse(prefix)
+            .ok()
+            .and_then(|url| url.host_str().map(str::to_ascii_lowercase))
+        {
+            allowed.push(host);
+        }
     }
     for raw in CARSI_PUBLISHER_ORIGINS {
         if let Ok(url) = Url::parse(raw) {
@@ -746,16 +753,24 @@ fn carsi_cookie_pairs(window: &tauri::WebviewWindow, prefix: &str) -> Vec<(Strin
             }
         }
     }
-    let Ok(cookies) = window.cookies() else {
+    let Ok(cookies) = super::wk_cookies::read_live_cookies(window).await else {
         return Vec::new();
     };
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|elapsed| elapsed.as_secs() as i64)
+        .unwrap_or_default();
     let mut by_host: std::collections::BTreeMap<String, Vec<String>> =
         std::collections::BTreeMap::new();
     for cookie in cookies {
+        if !cookie.expires_unix.is_none_or(|expiry| expiry > now) {
+            continue;
+        }
         let domain = cookie
-            .domain()
-            .unwrap_or_default()
+            .domain
+            .trim()
             .trim_start_matches('.')
+            .trim_end_matches('.')
             .to_ascii_lowercase();
         if domain.is_empty() {
             continue;
@@ -763,7 +778,7 @@ fn carsi_cookie_pairs(window: &tauri::WebviewWindow, prefix: &str) -> Vec<(Strin
         let matched = allowed.iter().any(|host| {
             domain == *host
                 || domain.ends_with(&format!(".{host}"))
-                || host.ends_with(&format!(".{domain}"))
+                || (!is_public_suffix_domain(&domain) && host.ends_with(&format!(".{domain}")))
         });
         if !matched {
             continue;
@@ -771,7 +786,7 @@ fn carsi_cookie_pairs(window: &tauri::WebviewWindow, prefix: &str) -> Vec<(Strin
         by_host
             .entry(domain)
             .or_default()
-            .push(format!("{}={}", cookie.name(), cookie.value()));
+            .push(format!("{}={}", cookie.name, cookie.value));
     }
     by_host
         .into_iter()
@@ -1304,5 +1319,82 @@ mod tests {
         );
         assert!(!carsi_with_stale_gateway.contains(&"webvpn.zju.edu.cn".to_string()));
         assert!(carsi_with_stale_gateway.contains(&"dl.acm.org".to_string()));
+    }
+
+    #[test]
+    fn carsi_landing_requires_sso_hop_and_clears_cloudflare_title() {
+        // Pre-login landing on ACM (no off-publisher SSO hop yet) must not
+        // close the login window early.
+        assert!(!should_confirm_carsi_landing(
+            "https://dl.acm.org/",
+            "ACM Digital Library",
+            false
+        ));
+        // Cloudflare 403 challenge keeps the publisher URL without `__cf_chl`;
+        // its title still blocks premature confirmation.
+        assert!(!should_confirm_carsi_landing(
+            "https://dl.acm.org/",
+            "Just a moment...",
+            true
+        ));
+        assert!(!should_confirm_carsi_landing(
+            "https://dl.acm.org/?__cf_chl_tk=abc",
+            "ACM Digital Library",
+            true
+        ));
+        // Real post-SSO landing on ACM confirms cleanly.
+        assert!(should_confirm_carsi_landing(
+            "https://dl.acm.org/",
+            "ACM Digital Library",
+            true
+        ));
+        // Intermediate ScienceDirect OAuth2 callback must finish redirecting
+        // before confirmation; the settled ScienceDirect homepage confirms once
+        // the off-publisher IdP hop occurred.
+        assert!(!should_confirm_carsi_landing(
+            "https://www.sciencedirect.com/user/identity/landing",
+            "ScienceDirect",
+            true
+        ));
+        assert!(!should_confirm_carsi_landing(
+            "https://www.sciencedirect.com/",
+            "ScienceDirect",
+            false
+        ));
+        assert!(should_confirm_carsi_landing(
+            "https://www.sciencedirect.com/",
+            "ScienceDirect.com | Science, health and medical journals",
+            true
+        ));
+        assert!(is_challenge_url(
+            "https://www.sciencedirect.com/science/article/pii/S0164121223003199/pdfft?crasolve=1&r=abc"
+        ));
+    }
+
+    #[test]
+    fn challenge_title_and_off_publisher_sso_helpers_match_expected_inputs() {
+        assert!(is_challenge_title("Just a moment..."));
+        assert!(is_challenge_title("请稍候…"));
+        assert!(is_challenge_title("Attention Required! | Cloudflare"));
+        assert!(!is_challenge_title("ACM Digital Library"));
+        assert!(!is_challenge_title(""));
+
+        assert!(is_off_publisher_sso_url(
+            "https://ds.carsi.edu.cn/discovery"
+        ));
+        assert!(is_off_publisher_sso_url(
+            "https://id.elsevier.com/as/authorization.oauth2"
+        ));
+        assert!(is_off_publisher_sso_url(
+            "https://wayf.springernature.com/?redirect_uri=https%3A%2F%2Flink.springer.com%2F"
+        ));
+        // Publisher-hosted SSO entries stay on the publisher host and must not
+        // mark an IdP round-trip before the user actually leaves the publisher.
+        assert!(!is_off_publisher_sso_url(
+            "https://dl.acm.org/action/ssostart"
+        ));
+        assert!(!is_off_publisher_sso_url(
+            "https://www.sciencedirect.com/user/institution/login"
+        ));
     }
 }

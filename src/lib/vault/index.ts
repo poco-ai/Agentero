@@ -14,6 +14,7 @@ export {
 export type { VaultRenamePlan } from "@/lib/vault/path";
 export {
 	collectDirectoryRelPaths,
+	collectFileRelPaths,
 	collectMarkdownRelPaths,
 	collectPdfRelPaths,
 	hasVaultFileExtension,

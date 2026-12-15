@@ -174,3 +174,87 @@ describe("stripSystemReminder", () => {
 		expect(stripSystemReminder("只是普通文本。")).toBe("只是普通文本。");
 	});
 });
+
+describe("stripPromptEnvelopeForDisplay — ACP systemPrompt slim turns & legacy compatibility", () => {
+	const turnFooter =
+		"<agentero_turn>AGENTERO_TURN=550e8400-e29b-41d4-a716-446655440000 receipt=660e8400-e29b-41d4-a716-446655440001</agentero_turn>";
+
+	it("strips trailing <agentero_turn> footer from prefix-free user messages", () => {
+		const slim = `Summarize the main theorem.\n\n${turnFooter}`;
+		expect(stripPromptEnvelopeForDisplay(slim)).toBe(
+			"Summarize the main theorem.",
+		);
+		expect(displayHistoryTitle(slim)).toBe("Summarize the main theorem.");
+	});
+
+	it("passes through prefix-free user messages with no footer", () => {
+		expect(stripPromptEnvelopeForDisplay("Just a plain user question")).toBe(
+			"Just a plain user question",
+		);
+	});
+
+	it("returns empty string for footer-only turns", () => {
+		expect(stripPromptEnvelopeForDisplay(turnFooter)).toBe("");
+	});
+
+	it("strips injected skill bodies from prefix-free turns without User request marker", () => {
+		const withSkill = [
+			"$paper-reader",
+			"",
+			"Read this paper",
+			"",
+			"## Active local skills",
+			"This agent activates skills with the **$skill-id** syntax.",
+			"",
+			"### $paper-reader",
+			"Full skill instructions here.",
+			"",
+			turnFooter,
+		].join("\n");
+		expect(stripPromptEnvelopeForDisplay(withSkill)).toBe(
+			"$paper-reader\n\nRead this paper",
+		);
+	});
+
+	it("keeps annotation snapshots clean when trailing <agentero_turn> is present", () => {
+		const slimAnchored = [
+			"Annotation 1",
+			"Title: Attention",
+			"Page: 4",
+			"Quoted text:",
+			"> scaled dot-product",
+			"User comment on this quote only: read this",
+			"",
+			"User request:",
+			"先看 [Annotation 2]，再看 [Annotation 1]",
+			"",
+			`${ANNOTATION_APPENDIX_LEAD} Address each numbered annotation separately.`,
+			"",
+			"## Annotation 2",
+			"Visual annotation — page 8",
+			"User comment: the figure",
+			"",
+			turnFooter,
+		].join("\n");
+
+		const visible = stripPromptEnvelopeForDisplay(slimAnchored);
+		expect(visible).toBe("先看 [Annotation 2]，再看 [Annotation 1]");
+		const cards = annotationSnapshotsForMarkers(visible, slimAnchored);
+		expect(cards.map((c) => c.n)).toEqual([2, 1]);
+		expect(cards[0]?.comment).toBe("the figure");
+		expect(cards[1]?.quote).toBe("scaled dot-product");
+	});
+
+	it("continues stripping legacy full user envelopes with CLI and receipt lines", () => {
+		const legacy = [
+			"You are an assistant working inside a Agentero research Vault (cwd is the vault root). Follow vault AGENTS.md.",
+			"",
+			"Use the CLI at /opt/agentero-cli. Keep AGENTERO_TURN set to tok and AGENTERO_VAULT set to /vault.",
+			"Agentero receipt ID: 660e8400-e29b-41d4-a716-446655440001",
+			"",
+			"User request:",
+			"Legacy user question",
+		].join("\n");
+		expect(stripPromptEnvelopeForDisplay(legacy)).toBe("Legacy user question");
+	});
+});

@@ -725,12 +725,8 @@ export async function runOnce(request: {
 	 */
 	resumeTranscript?: string;
 }): Promise<RunOnceAccepted> {
-	const settings = loadSettings();
-	const language = request.responseLanguage ?? settings.aiResponseLanguage;
-	const responseLanguage =
-		language && language !== "auto" ? language : undefined;
-	const personalRaw = request.personalPrompt ?? settings.agentPersonalPrompt;
-	const personalPrompt = personalRaw?.trim() ? personalRaw.trim() : undefined;
+	const { responseLanguage, personalPrompt } =
+		resolvePromptPreferences(request);
 	void import("@/lib/activity").then(({ track }) => {
 		track("agent.run", {
 			path: request.target,
@@ -787,6 +783,23 @@ export async function listSessions(request: {
 	)) as AcpListSessionsResult;
 }
 
+/** Resolve response language and personal prompt from request or global settings. */
+function resolvePromptPreferences(request: {
+	responseLanguage?: string;
+	personalPrompt?: string;
+}): {
+	responseLanguage: string | undefined;
+	personalPrompt: string | undefined;
+} {
+	const settings = loadSettings();
+	const language = request.responseLanguage ?? settings.aiResponseLanguage;
+	const responseLanguage =
+		language && language !== "auto" ? language : undefined;
+	const personalRaw = request.personalPrompt ?? settings.agentPersonalPrompt;
+	const personalPrompt = personalRaw?.trim() ? personalRaw.trim() : undefined;
+	return { responseLanguage, personalPrompt };
+}
+
 /** Fork an ACP session natively when supported by the agent. */
 export async function forkSession(request: {
 	agentId?: string;
@@ -794,7 +807,11 @@ export async function forkSession(request: {
 	vaultPath?: string;
 	/** User messages through the first excluded turn, for cursor validation. */
 	beforeUser?: string[];
+	responseLanguage?: string;
+	personalPrompt?: string;
 }): Promise<AcpForkSessionResult> {
+	const { responseLanguage, personalPrompt } =
+		resolvePromptPreferences(request);
 	return (await callApiResult(
 		() =>
 			commands.agentForkSession(
@@ -802,6 +819,8 @@ export async function forkSession(request: {
 				request.sessionId,
 				request.vaultPath ?? null,
 				request.beforeUser ?? null,
+				responseLanguage ?? null,
+				personalPrompt ?? null,
 			),
 		AGENT_CALL_OPTS,
 	)) as AcpForkSessionResult;
@@ -966,7 +985,12 @@ export async function warmAgent(request: {
 	/** Re-apply `modelId` even when the adapter reports it as current. */
 	forceModel?: boolean;
 	collaborationModeId?: string;
+	workflow?: string;
+	responseLanguage?: string;
+	personalPrompt?: string;
 }): Promise<WarmResult> {
+	const { responseLanguage, personalPrompt } =
+		resolvePromptPreferences(request);
 	return callApiResult(
 		() =>
 			commands.agentWarm({
@@ -975,6 +999,9 @@ export async function warmAgent(request: {
 				modelId: request.modelId,
 				forceModel: request.forceModel ?? false,
 				collaborationModeId: request.collaborationModeId,
+				workflow: request.workflow,
+				responseLanguage,
+				personalPrompt,
 			}),
 		AGENT_CALL_OPTS,
 	);

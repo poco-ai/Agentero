@@ -70,6 +70,7 @@ export function isVisualAnnotationPromptText(text: string): boolean {
 }
 
 const SKILL_TAIL_MARKERS = [
+	"\n\n## Active local skills",
 	"\n\n## Skill:",
 	"\n\n# Skill:",
 	"\n\n### Skill:",
@@ -79,18 +80,42 @@ const SKILL_TAIL_MARKERS = [
 	"\n\nAgentero injects skill instructions",
 ] as const;
 
-function stripEnvironmentContextBlocks(text: string): string {
+const AGENTERO_TURN_OPEN = "<agentero_turn>";
+const AGENTERO_TURN_CLOSE = "</agentero_turn>";
+
+function stripTaggedBlocks(
+	text: string,
+	openTag: string,
+	closeTag: string,
+): string {
 	let out = text;
 	while (true) {
 		const lower = out.toLowerCase();
-		const start = lower.indexOf("<environment_context");
+		const start = lower.indexOf(openTag);
 		if (start < 0) break;
-		const closeRel = lower.indexOf("</environment_context>", start);
-		const end =
-			closeRel >= 0 ? closeRel + "</environment_context>".length : out.length;
+		const closeRel = lower.indexOf(closeTag, start);
+		const end = closeRel >= 0 ? closeRel + closeTag.length : out.length;
 		out = out.slice(0, start) + out.slice(end);
 	}
 	return out;
+}
+
+/** True when `text` carries the compact per-turn Agentero lease/receipt footer tag. */
+export function hasAgenteroTurnTag(text: string): boolean {
+	return text.toLowerCase().includes(AGENTERO_TURN_OPEN);
+}
+
+/** Strip `<agentero_turn>...</agentero_turn>` footer blocks injected on the ACP systemPrompt path. */
+export function stripAgenteroTurnBlocks(text: string): string {
+	return stripTaggedBlocks(text, AGENTERO_TURN_OPEN, AGENTERO_TURN_CLOSE);
+}
+
+function stripEnvironmentContextBlocks(text: string): string {
+	return stripTaggedBlocks(
+		text,
+		"<environment_context",
+		"</environment_context>",
+	);
 }
 
 function looksLikeMachineOnlyUserTurn(text: string): boolean {
@@ -167,7 +192,9 @@ function stripVisualAnnotationEnvelope(raw: string): string | null {
 
 /** Recover the human-visible user text from a stored Agentero / Codex turn. */
 export function stripPromptEnvelopeForDisplay(text: string): string {
-	const raw = stripEnvironmentContextBlocks(text.trim()).trim();
+	const raw = stripAgenteroTurnBlocks(
+		stripEnvironmentContextBlocks(text.trim()),
+	).trim();
 	if (!raw || looksLikeMachineOnlyUserTurn(raw)) return "";
 
 	const withoutReminder = stripSystemReminder(raw).trim();
@@ -203,7 +230,7 @@ export function stripPromptEnvelopeForDisplay(text: string): string {
 	}
 
 	if (looksLikeMachineOnlyUserTurn(withoutContext)) return "";
-	return withoutContext;
+	return cutSkillTail(withoutContext);
 }
 
 /** One-line history label from a (possibly enveloped) title or first user turn. */

@@ -63,10 +63,13 @@ import {
 import {
 	buildMentionCandidatePaths,
 	filterMentionOptions,
+	findMentionTrigger,
+	isMentionFolder,
 	loadRecentMentionPaths,
+	type MentionTrigger,
 	mentionParentPath,
-	mentionPathHasChildren,
 	pushRecentMentionPath,
+	replaceMentionTrigger,
 } from "@/lib/agent/mention";
 import {
 	isPlazaCollectionPath,
@@ -125,11 +128,12 @@ export type UseAgentComposerOptions = {
 	>;
 	composer: ReturnType<typeof useSessionComposerState>;
 	vaultPath: string | null;
-	vaultMarkdownPaths: string[];
+	vaultFilePaths: string[];
 	vaultDirectoryPaths: string[];
 	vaultPaperPaths: string[];
 	selectedPaperTitle: string | null;
 	selectedVaultPath: string | null;
+	directoryPathSet: ReadonlySet<string>;
 	paperPathSet: ReadonlySet<string>;
 	labelForPath: (path: string) => string;
 	mentionLabelsByPath: Map<string, string>;
@@ -150,6 +154,7 @@ export type UseAgentComposerOptions = {
 export type AgentComposer = {
 	composerMenuDismissed: boolean;
 	setComposerMenuDismissed: Dispatch<SetStateAction<boolean>>;
+	setComposerCaret: (offset: number | null) => void;
 	mentionActiveIndex: number;
 	setMentionActiveIndex: Dispatch<SetStateAction<number>>;
 	skillActiveIndex: number;
@@ -209,11 +214,12 @@ export function useAgentComposer({
 		composerIdentity,
 	},
 	vaultPath,
-	vaultMarkdownPaths,
+	vaultFilePaths,
 	vaultDirectoryPaths,
 	vaultPaperPaths,
 	selectedPaperTitle,
 	selectedVaultPath,
+	directoryPathSet,
 	paperPathSet,
 	labelForPath,
 	mentionLabelsByPath,
@@ -233,6 +239,7 @@ export function useAgentComposer({
 	/** Pinned selections / Add to chat / seeds go to the visible chat surface. */
 	const inputTarget = useChatInputTarget();
 	const [composerMenuDismissed, setComposerMenuDismissed] = useState(false);
+	const [composerCaret, setComposerCaret] = useState<number | null>(null);
 	const [mentionActiveIndex, setMentionActiveIndex] = useState(0);
 	const [skillActiveIndex, setSkillActiveIndex] = useState(0);
 	const [slashActiveIndex, setSlashActiveIndex] = useState(0);
@@ -473,16 +480,33 @@ export function useAgentComposer({
 
 	// Markers count as atoms so `$` / `@` inside `{{s:…}}` / `{{m:…}}` stay inert.
 	const triggerText = plainTriggerSuffix(composerText);
-	const mentionMatch = triggerText.match(/(^|\s|\uFFFC)@([^\s]*)$/);
-	/** Raw @query (preserve case for display; matching is case-insensitive). */
-	const mentionQueryRaw = mentionMatch?.[2] ?? "";
-	const mentionQuery = mentionQueryRaw.toLocaleLowerCase();
+	const mentionMatch = useMemo(
+		() =>
+			composerMenuDismissed
+				? null
+				: findMentionTrigger(
+						composerText,
+						composerCaret,
+						directoryPathSet,
+						paperPathSet,
+					),
+		[
+			composerText,
+			composerCaret,
+			composerMenuDismissed,
+			directoryPathSet,
+			paperPathSet,
+		],
+	);
+	const mentionQuery = mentionMatch?.query ?? "";
+	const mentionBrowseRoot = mentionMatch?.browseRoot ?? null;
+	const showMentionMenu = mentionMatch !== null;
 
 	const plazaMentionEntries = usePlazaMentionSource(vaultPath);
 
 	const mentionCandidates = useMemo(() => {
 		const vaultPaths = buildMentionCandidatePaths({
-			markdownPaths: vaultMarkdownPaths,
+			filePaths: vaultFilePaths,
 			directoryPaths: vaultDirectoryPaths,
 			paperPaths: vaultPaperPaths,
 		});
@@ -492,7 +516,7 @@ export function useAgentComposer({
 	}, [
 		plazaMentionEntries,
 		vaultDirectoryPaths,
-		vaultMarkdownPaths,
+		vaultFilePaths,
 		vaultPaperPaths,
 	]);
 
@@ -517,15 +541,6 @@ export function useAgentComposer({
 		}
 	});
 
-	/**
-	 * In-folder browse for `@` menu (null = root: recents + shallow tree).
-	 * Chevron on the right drills into directories; papers stay leaves.
-	 */
-	const [mentionBrowseRoot, setMentionBrowseRoot] = useState<string | null>(
-		null,
-	);
-
-	// Reload recents when Vault changes; leave any open folder browser.
 	useEffect(() => {
 		try {
 			setRecentMentionPaths(
@@ -537,15 +552,7 @@ export function useAgentComposer({
 		} catch {
 			setRecentMentionPaths([]);
 		}
-		setMentionBrowseRoot(null);
 	}, [vaultPath]);
-
-	// Close folder browser when `@` is gone or the menu is dismissed.
-	useEffect(() => {
-		if (!mentionMatch || composerMenuDismissed) {
-			setMentionBrowseRoot(null);
-		}
-	}, [composerMenuDismissed, mentionMatch]);
 
 	/** Whole-list entries (the arXiv Daily collection) stay visible at `@`. */
 	const pinnedMentionPaths = useMemo(() => {
@@ -556,7 +563,7 @@ export function useAgentComposer({
 	}, [plazaMentionEntries]);
 
 	const mentionOptions = useMemo(() => {
-		if (!mentionMatch) return [];
+		if (!showMentionMenu) return [];
 		return filterMentionOptions({
 			candidates: mentionCandidates,
 			query: mentionQuery,
@@ -567,32 +574,42 @@ export function useAgentComposer({
 			labelsByPath: mentionSearchLabels,
 			browseRoot: mentionBrowseRoot,
 			pinned: pinnedMentionPaths,
-			limit: 8,
+			limit: mentionQuery ? 50 : undefined,
 		});
 	}, [
 		mentionChipPaths,
 		mentionBrowseRoot,
 		mentionCandidates,
-		mentionMatch,
+		showMentionMenu,
 		mentionQuery,
 		mentionSearchLabels,
 		pinnedMentionPaths,
 		recentMentionPaths,
 	]);
 
-	const enterMentionFolder = useCallback((path: string) => {
-		setMentionBrowseRoot(path);
-		setMentionActiveIndex(0);
-		setComposerMenuDismissed(false);
-	}, []);
+	// Keep navigation in the draft so typed paths and Tab completion use
+	// the same query, including after moving the caret or editing a segment.
+	const enterMentionFolder = useCallback(
+		(path: string) => {
+			if (!mentionMatch) return;
+			const prefix = composerText[mentionMatch.start];
+			const next = replaceMentionTrigger(
+				composerText,
+				mentionMatch,
+				prefix + (path ? `${path}/` : ""),
+			);
+			composerInputRef.current?.setPendingCaret(next.caret, next.text);
+			setComposerCaret(next.caret);
+			setComposerText(next.text);
+			setMentionActiveIndex(0);
+		},
+		[composerText, mentionMatch, setComposerText],
+	);
 
 	const leaveMentionFolder = useCallback(() => {
-		setMentionBrowseRoot((current) => {
-			if (!current) return null;
-			return mentionParentPath(current);
-		});
-		setMentionActiveIndex(0);
-	}, []);
+		if (mentionBrowseRoot)
+			enterMentionFolder(mentionParentPath(mentionBrowseRoot) ?? "");
+	}, [enterMentionFolder, mentionBrowseRoot]);
 
 	const skillMatch = triggerText.match(/(^|\s|\uFFFC)\$([^\s]*)$/);
 	const skillQuery = skillMatch?.[2]?.toLocaleLowerCase() ?? "";
@@ -635,12 +652,10 @@ export function useAgentComposer({
 		skills,
 	]);
 
-	const showMentionMenu =
-		!composerMenuDismissed &&
-		Boolean(mentionMatch) &&
-		(mentionOptions.length > 0 || mentionBrowseRoot != null);
-	const showSkillMenu = !composerMenuDismissed && skillOptions.length > 0;
-	const showSlashMenu = !composerMenuDismissed && slashOptions.length > 0;
+	const showSkillMenu =
+		!showMentionMenu && !composerMenuDismissed && skillOptions.length > 0;
+	const showSlashMenu =
+		!showMentionMenu && !composerMenuDismissed && slashOptions.length > 0;
 
 	useEffect(() => {
 		setMentionActiveIndex((index) =>
@@ -674,9 +689,9 @@ export function useAgentComposer({
 		[selectedSkillIds, skills],
 	);
 
-	/** Insert @mention token(s) at the trailing trigger / end of the draft. */
+	/** Menu picks replace the active trigger. External attachments keep their append behavior. */
 	const attachContextPaths = useCallback(
-		(rawPaths: string[]) => {
+		(rawPaths: string[], trigger?: MentionTrigger) => {
 			const normalized = rawPaths
 				.map((p) => toVaultRelative(vaultPath, p.trim()))
 				.filter((p) => p.length > 0);
@@ -694,31 +709,35 @@ export function useAgentComposer({
 				// ignore quota / private mode
 			}
 			setComposerMenuDismissed(true);
-			setComposerText((prev) => {
-				let next = prev;
-				for (const path of normalized) {
-					const token = encodeMentionToken(path);
-					if (next.includes(token)) continue;
-					next = replaceTrailingTriggerWithToken(next, "mention", token);
-				}
-				if (next !== prev) {
-					composerInputRef.current?.setPendingCaret(next.length, next);
+			const prev = snapshotComposer().text;
+			let next = prev;
+			let caret = prev.length;
+			for (const path of normalized) {
+				const token = encodeMentionToken(path);
+				if (next.includes(token)) continue;
+				if (trigger) {
+					const result = replaceMentionTrigger(prev, trigger, `${token} `);
+					next = result.text;
+					caret = result.caret;
 				} else {
-					composerInputRef.current?.focusAtEnd();
+					next = replaceTrailingTriggerWithToken(next, "mention", token);
+					caret = next.length;
 				}
+			}
+			if (next !== prev) {
+				composerInputRef.current?.setPendingCaret(caret, next);
+				setComposerText(next);
 				setMentionedPaths(extractMentionPaths(next));
-				return next;
-			});
+			} else {
+				composerInputRef.current?.focusAtEnd();
+			}
 		},
-		[setComposerText, setMentionedPaths, vaultPath],
+		[setComposerText, setMentionedPaths, snapshotComposer, vaultPath],
 	);
 
 	const attachMention = useCallback(
-		(path: string) => {
-			attachContextPaths([path]);
-			setMentionBrowseRoot(null);
-		},
-		[attachContextPaths],
+		(path: string) => attachContextPaths([path], mentionMatch ?? undefined),
+		[attachContextPaths, mentionMatch],
 	);
 
 	const removeContextPath = (path: string) => {
@@ -921,10 +940,15 @@ export function useAgentComposer({
 	);
 
 	const handleComposerMenuKeyDown = (event: KeyboardEvent<HTMLElement>) => {
-		// IME: do not treat Enter as mention/skill select while composing.
-		// PromptInputTextarea owns compositionend grace + blocks submit; here
-		// we only need keyCode 229 / isComposing so menus do not steal the key.
-		if (event.key === "Enter" && isImeKeyboardEvent(event)) {
+		if (isImeKeyboardEvent(event)) return;
+
+		if (
+			event.key === "Escape" &&
+			(showMentionMenu || showSkillMenu || showSlashMenu)
+		) {
+			event.preventDefault();
+			event.stopPropagation();
+			setComposerMenuDismissed(true);
 			return;
 		}
 
@@ -934,39 +958,20 @@ export function useAgentComposer({
 			return;
 		}
 
-		if (
-			event.key === "Escape" &&
-			(showMentionMenu || showSkillMenu || showSlashMenu)
-		) {
-			event.preventDefault();
-			// While browsing a folder, Esc steps up; only dismiss at root.
-			if (showMentionMenu && mentionBrowseRoot) {
-				leaveMentionFolder();
-				return;
-			}
-			setComposerMenuDismissed(true);
-			setMentionBrowseRoot(null);
-			return;
-		}
-
 		if (showMentionMenu) {
-			if (event.key === "ArrowLeft" && mentionBrowseRoot) {
+			if (event.metaKey || event.ctrlKey || event.altKey) return;
+			if (event.shiftKey && event.key !== "Tab") return;
+			if (
+				mentionBrowseRoot &&
+				(event.key === "ArrowLeft" ||
+					(event.key === "Tab" && event.shiftKey) ||
+					(event.key === "Backspace" && !mentionQuery))
+			) {
 				event.preventDefault();
 				leaveMentionFolder();
 				return;
 			}
-			if (event.key === "ArrowRight") {
-				const path =
-					mentionOptions[mentionActiveIndex] ?? mentionOptions[0] ?? null;
-				if (
-					path &&
-					mentionPathHasChildren(path, mentionCandidates, paperPathSet)
-				) {
-					event.preventDefault();
-					enterMentionFolder(path);
-					return;
-				}
-			}
+			if (event.shiftKey) return;
 			if (event.key === "ArrowDown" || event.key === "ArrowUp") {
 				event.preventDefault();
 				if (mentionOptions.length === 0) return;
@@ -977,9 +982,18 @@ export function useAgentComposer({
 				);
 				return;
 			}
-			if (event.key === "Enter") {
+			const path = mentionOptions[mentionActiveIndex] ?? mentionOptions[0];
+			if (
+				(event.key === "Tab" || event.key === "ArrowRight") &&
+				path &&
+				isMentionFolder(path, directoryPathSet, paperPathSet)
+			) {
 				event.preventDefault();
-				const path = mentionOptions[mentionActiveIndex] ?? mentionOptions[0];
+				enterMentionFolder(path);
+				return;
+			}
+			if (event.key === "Enter" || (event.key === "Tab" && path)) {
+				event.preventDefault();
 				if (path) attachMention(path);
 			}
 			return;
@@ -1109,6 +1123,7 @@ export function useAgentComposer({
 		composerMenuDismissed,
 		setComposerMenuDismissed,
 		mentionActiveIndex,
+		setComposerCaret,
 		setMentionActiveIndex,
 		skillActiveIndex,
 		setSkillActiveIndex,

@@ -175,7 +175,9 @@
 		"currentFileRemove": "从上下文移除当前文件",
 		"mentionEnterFolder": "进入 {{name}}",
 		"mentionBack": "返回上级目录",
-		"mentionEmptyFolder": "此文件夹中没有可选项",
+		"mentionFolderHint": "Tab 进入 · Enter 引用文件夹",
+		"mentionFileHint": "Tab 或 Enter 引用",
+		"mentionBackHint": "Shift+Tab 返回上级",
 		"fastToggle": "切换快速模式",
 		"collaboration": {
 			"label": "模式"

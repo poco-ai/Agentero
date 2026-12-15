@@ -49,6 +49,7 @@ pub(crate) struct QueryCaps {
     pub close: bool,
     pub delete: bool,
     pub fork: bool,
+    pub system_prompt: bool,
 }
 
 pub(crate) type ReplaySink = Arc<Mutex<ReplayBuilder>>;
@@ -168,7 +169,7 @@ impl AgentQueryPool {
         } else {
             None
         };
-        let key = pool_key(&desc.id, cwd.clone(), remote, variant);
+        let key = pool_key(&desc.id, cwd.clone(), remote, variant, None);
         if let Some(existing) = self.reusable(&key) {
             return Ok(existing);
         }
@@ -248,6 +249,11 @@ impl AgentQueryPool {
                             .delete
                             .is_some(),
                         fork: init.agent_capabilities.session_capabilities.fork.is_some(),
+                        system_prompt: init
+                            .agent_capabilities
+                            .session_capabilities
+                            .system_prompt
+                            .is_some(),
                     };
                     let _ = ready_tx.send(Ok((connection.clone(), caps)));
                     loop {
@@ -489,7 +495,7 @@ mod tests {
                 let conn = QueryConnection {
                     history: Default::default(),
                     id: Uuid::new_v4(),
-                    key: pool_key("codex", PathBuf::from("/vault"), None, None),
+                    key: pool_key("codex", PathBuf::from("/vault"), None, None, None),
                     connection,
                     caps: QueryCaps {
                         close: true,

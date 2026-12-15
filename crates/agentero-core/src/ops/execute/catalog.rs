@@ -6,6 +6,7 @@ use crate::features::paper::{
     import::{self, LookupImportArgs, NoteShellMode},
 };
 use crate::features::pdf::layout_index;
+use crate::features::scholar_api::search::SourceScope;
 use crate::features::zotero;
 use std::collections::HashSet;
 
@@ -266,6 +267,20 @@ pub(super) async fn network(
             json!({"items":[{"id":r.id,"path":r.path,"outcome":outcome,"message":r.asset_messages.join("\n")}]}),
         );
     }
+    if name == "paper_search" {
+        let query = text(a, "query")?;
+        if query.trim().is_empty() {
+            return Err(usage("query must not be empty"));
+        }
+        let scope = search_scope(a["scope"].as_str().unwrap_or("all"))?;
+        let limit = a["limit"].as_u64().unwrap_or(10).clamp(1, 50) as usize;
+        let candidates = import::search_papers(query, scope, limit).await?;
+        let items = candidates
+            .into_iter()
+            .map(|c| serde_json::to_value(c).unwrap_or_default())
+            .collect::<Vec<_>>();
+        return Ok(json!({"items":items}));
+    }
     let query = discover::DiscoverQuery {
         keywords: strings(a, "keyword"),
         keyword_match: serde_json::from_value(a.get("match").cloned().unwrap_or(json!("all")))?,
@@ -315,10 +330,54 @@ pub(super) async fn network(
     )
 }
 
+/// Map the `paper search --scope` value onto the source set. Pure so the
+/// accepted vocabulary is unit-testable; unknown scopes are usage errors
+/// (the input schema also enumerates them).
+fn search_scope(raw: &str) -> Result<SourceScope> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "" | "all" => Ok(SourceScope::All),
+        "scholarly" => Ok(SourceScope::Scholarly),
+        "open-access" | "open_access" | "openaccess" => Ok(SourceScope::OpenAccess),
+        "biomedical" => Ok(SourceScope::Biomedical),
+        other => Err(usage(format!("unknown scope: {other}"))),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::features::paper::catalog::papers::PaperRecord;
+
+    #[test]
+    fn paper_search_scope_maps_the_documented_vocabulary() {
+        assert_eq!(search_scope("all").unwrap(), SourceScope::All);
+        assert_eq!(search_scope("").unwrap(), SourceScope::All);
+        assert_eq!(search_scope("scholarly").unwrap(), SourceScope::Scholarly);
+        assert_eq!(
+            search_scope("Open-Access").unwrap(),
+            SourceScope::OpenAccess
+        );
+        assert_eq!(search_scope("biomedical").unwrap(), SourceScope::Biomedical);
+        assert!(search_scope("preprint").is_err());
+        // The cli.json / mcp.json vocabulary and the pure mapper agree.
+        let cli = serde_json::from_str::<serde_json::Value>(crate::ops::CLI_INTERFACE_JSON)
+            .expect("valid CLI descriptor");
+        let args = cli
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|op| op["path"] == "paper search")
+            .expect("paper search entry")["args"]
+            .as_array()
+            .unwrap();
+        let scope_arg = args.iter().find(|arg| arg["name"] == "scope").unwrap();
+        for choice in scope_arg["choices"].as_array().unwrap() {
+            assert!(
+                search_scope(choice.as_str().unwrap()).is_ok(),
+                "cli.json scope choice {choice} must map"
+            );
+        }
+    }
 
     /// End-to-end through the shared op pipeline (input validation,
     /// execution, output-schema check) with the offline local formats —

@@ -1,4 +1,3 @@
-import { FileText, FlaskConical, FolderPlus, Table } from "lucide-react";
 import {
 	type ReactNode,
 	useCallback,
@@ -7,6 +6,7 @@ import {
 	useState,
 } from "react";
 import { useTranslation } from "react-i18next";
+import { TREE_CREATE_ACTIONS } from "@/components/sidebar/tree-create-actions";
 import { useImeGuard } from "@/hooks/use-ime-guard";
 import { cn } from "@/lib/core/utils";
 import { hasVaultFileExtension, isValidVaultEntryName } from "@/lib/vault";
@@ -146,22 +146,19 @@ function TreeNameInput({
 /** Inline name input — VS Code / Cursor style create. */
 export function TreeCreateInput({
 	kind,
+	fileExtension = "",
 	onConfirm,
 	onCancel,
 }: {
-	kind: TreeCreateKind;
+	kind: Exclude<TreeCreateKind, "project">;
+	fileExtension?: ".tex" | "";
 	onConfirm: (name: string) => void;
 	onCancel: () => void;
 }) {
 	const { t } = useTranslation("sidebar");
-	const Icon =
-		kind === "folder"
-			? FolderPlus
-			: kind === "table"
-				? Table
-				: kind === "experiment"
-					? FlaskConical
-					: FileText;
+	const { Icon, label } = TREE_CREATE_ACTIONS[kind];
+	const extension =
+		kind === "note" ? ".md" : kind === "file" ? fileExtension : "";
 	return (
 		<TreeNameInput
 			initialName={
@@ -169,29 +166,22 @@ export function TreeCreateInput({
 					? t("fileTree.untitledTable")
 					: kind === "experiment"
 						? t("fileTree.untitledExperiment")
-						: kind === "file"
-							? `${t("fileTree.untitledNote")}.md`
-							: "New Folder"
+						: kind === "folder"
+							? t("fileTree.newFolder")
+							: `${t("fileTree.untitledNote")}${extension}`
 			}
 			icon={<Icon className="size-4 shrink-0 text-muted-foreground" />}
-			label={
-				kind === "table"
-					? t("newTableLabel")
-					: kind === "experiment"
-						? t("newExperimentLabel")
-						: kind === "file"
-							? t("fileTree.newFile")
-							: t("fileTree.newFolder")
-			}
-			selectBasename={kind !== "folder"}
+			label={t(label)}
+			// A typed extension should replace the whole suggested filename.
+			selectBasename={kind === "note"}
 			onConfirm={(name) =>
 				onConfirm(
 					kind === "table"
 						? name.toLowerCase().endsWith(".table.json")
 							? name
 							: `${name.replace(/\.json$/i, "")}.table.json`
-						: kind === "file" && !hasVaultFileExtension(name)
-							? `${name}.md`
+						: extension && !hasVaultFileExtension(name) && !name.startsWith(".")
+							? `${name}${extension}`
 							: name,
 				)
 			}

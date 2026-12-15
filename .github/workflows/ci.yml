@@ -30,6 +30,11 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - uses: pnpm/action-setup@v6
+        id: setup-pnpm
+        continue-on-error: true
+      - name: Retry pnpm setup with signature verification
+        if: steps.setup-pnpm.outcome == 'failure'
+        uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v5
         with:
           node-version: 22
@@ -79,6 +84,11 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - uses: pnpm/action-setup@v6
+        id: setup-pnpm
+        continue-on-error: true
+      - name: Retry pnpm setup with signature verification
+        if: steps.setup-pnpm.outcome == 'failure'
+        uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v5
         with:
           node-version: 22
@@ -161,6 +171,11 @@ jobs:
           package-manager-cache: false
       - uses: pnpm/action-setup@v6
         if: matrix.task != 'cli-tests'
+        id: setup-pnpm
+        continue-on-error: true
+      - name: Retry pnpm setup with signature verification
+        if: steps.setup-pnpm.outcome == 'failure'
+        uses: pnpm/action-setup@v6
       - name: Install dictionary build dependencies
         if: matrix.task != 'cli-tests'
         run: pnpm install --frozen-lockfile --ignore-scripts
@@ -288,6 +303,11 @@ jobs:
           package-manager-cache: false
       - uses: pnpm/action-setup@v6
         if: matrix.task != 'cli-tests'
+        id: setup-pnpm
+        continue-on-error: true
+      - name: Retry pnpm setup with signature verification
+        if: steps.setup-pnpm.outcome == 'failure'
+        uses: pnpm/action-setup@v6
       - name: Install dictionary build dependencies
         if: matrix.task != 'cli-tests'
         run: pnpm install --frozen-lockfile --ignore-scripts

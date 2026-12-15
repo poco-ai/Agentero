@@ -118,6 +118,16 @@ pub(crate) fn institution_proxy() -> Option<InstitutionProxyConf> {
     INSTITUTION_PROXY.lock().ok().and_then(|g| g.clone())
 }
 
+/// True when an institution proxy (any non-`Direct` kind with a prefix) is
+/// active in this process. Used by the download chain to tell a paywalled
+/// failure apart from "campus access was never configured" — the headless CLI
+/// depends on the desktop app having set it up (#1401).
+pub fn is_configured() -> bool {
+    institution_proxy()
+        .map(|conf| conf.kind != InstitutionProxyKind::Direct)
+        .unwrap_or(false)
+}
+
 /// Institution-proxy fields as stored in the shared
 /// `$XDG_CONFIG_HOME/agentero/settings.json` (camelCase). Defined here so the
 /// headless CLI reads the very same keys the GUI store writes, instead of a

@@ -24,7 +24,10 @@ use crate::features::agent::models::{
     AgentStatusEvent, AgentSteerOutcome, AgentStreamEvent, AgentStreamKind, AgentTemplate,
     AgentTurnFileChange, AgentTurnTelemetry, PromptImage,
 };
-use crate::features::agent::prompt::envelope::build_prompt;
+use crate::features::agent::prompt::envelope::{
+    acp_system_prompt, build_prompt, build_slim_user_prompt, build_static_system_prompt,
+    format_turn_footer, system_prompt_fingerprint, StaticCliContext,
+};
 use crate::features::agent::prompt::skills::{
     load_skill_instructions, skill_activation_prefix, skill_mention_style,
 };
@@ -95,10 +98,136 @@ pub struct RunOnceParams {
     pub resume_transcript: Option<String>,
 }
 
+/// Static session prompt and the two per-turn `user` prompt renderings
+/// (capability-routed after `initialize` reports `sessionCapabilities.systemPrompt`).
+#[derive(Clone, Debug)]
+struct TurnPrompts {
+    static_system_prompt: Option<String>,
+    slim_user_prompt: String,
+    fallback_user_prompt: String,
+}
+
+impl TurnPrompts {
+    fn select_user_prompt(&self, supports_system_prompt: bool) -> String {
+        if supports_system_prompt && self.static_system_prompt.is_some() {
+            self.slim_user_prompt.clone()
+        } else {
+            self.fallback_user_prompt.clone()
+        }
+    }
+}
+
+/// Resolve the local turn CLI executable when the agent/vault combination can
+/// invoke hosted CLI commands. Shared by `run_once`, `warm_agent`, and `fork_session`
+/// so session-level `system_prompt` text and fingerprints stay identical.
+pub(crate) fn resolve_turn_cli(
+    app: &tauri::AppHandle,
+    desc: &AgentDescriptor,
+    vault_path: Option<&str>,
+    remote: Option<&dyn crate::features::agent::remote_host::RemoteAgentLaunch>,
+    is_acp_command: bool,
+) -> Option<PathBuf> {
+    if remote.is_none()
+        && !is_acp_command
+        && vault_path.is_some()
+        && !is_builtin_template(&desc.template)
+        && (desc.template != AgentTemplate::Custom || desc.supports_shell)
+    {
+        crate::features::agent::install::turn_cli(app)
+    } else {
+        None
+    }
+}
+
+/// Build the session-level static `system_prompt` text for an ACP session.
+/// Shared by `run_once`, `warm_agent`, and `fork_session` so warm-pool keys
+/// and session lifecycle requests always agree.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn resolve_session_static_prompt(
+    desc: &AgentDescriptor,
+    workflow: Option<&str>,
+    skill_ids: &[String],
+    response_language: Option<&str>,
+    personal_prompt: Option<&str>,
+    vault_path: Option<&str>,
+    cli: Option<&Path>,
+    is_acp_command: bool,
+) -> Option<String> {
+    if is_acp_command {
+        return None;
+    }
+    let skill_style = skill_mention_style(&desc.template);
+    let canonical_vault = vault_path
+        .map(Path::new)
+        .map(crate::core::fs::canonicalize_best_effort);
+    let cli_ctx = match (cli, canonical_vault.as_deref()) {
+        (Some(cli_exe), Some(vault_path)) => Some(StaticCliContext {
+            cli_exe,
+            vault_path,
+        }),
+        _ => None,
+    };
+    build_static_system_prompt(
+        workflow,
+        skill_style,
+        skill_ids,
+        response_language,
+        personal_prompt,
+        cli_ctx,
+    )
+}
+
+pub(crate) fn build_new_session_request(
+    cwd: PathBuf,
+    mcp_servers: Vec<agent_client_protocol::v1::schema::McpServer>,
+    supports_system_prompt: bool,
+    static_system_prompt: Option<&str>,
+) -> NewSessionRequest {
+    let mut request = NewSessionRequest::new(cwd).mcp_servers(mcp_servers);
+    if supports_system_prompt {
+        if let Some(sp) = acp_system_prompt(static_system_prompt) {
+            request = request.system_prompt(sp);
+        }
+    }
+    request
+}
+
+fn build_resume_session_request(
+    rid: &str,
+    cwd: PathBuf,
+    mcp_servers: Vec<agent_client_protocol::v1::schema::McpServer>,
+    supports_system_prompt: bool,
+    static_system_prompt: Option<&str>,
+) -> ResumeSessionRequest {
+    let mut request = ResumeSessionRequest::new(SessionId::new(rid), cwd).mcp_servers(mcp_servers);
+    if supports_system_prompt {
+        if let Some(sp) = acp_system_prompt(static_system_prompt) {
+            request = request.system_prompt(sp);
+        }
+    }
+    request
+}
+
+fn build_load_session_request(
+    rid: &str,
+    cwd: PathBuf,
+    mcp_servers: Vec<agent_client_protocol::v1::schema::McpServer>,
+    supports_system_prompt: bool,
+    static_system_prompt: Option<&str>,
+) -> LoadSessionRequest {
+    let mut request = LoadSessionRequest::new(SessionId::new(rid), cwd).mcp_servers(mcp_servers);
+    if supports_system_prompt {
+        if let Some(sp) = acp_system_prompt(static_system_prompt) {
+            request = request.system_prompt(sp);
+        }
+    }
+    request
+}
+
 /// Prompt/cwd prepared before any ACP I/O.
 #[derive(Clone)]
 struct RunTurnPrep {
-    full_prompt: String,
+    prompts: TurnPrompts,
     prompt_images: Vec<PromptImage>,
     cwd: PathBuf,
     mcp_servers: Vec<agent_client_protocol::v1::schema::McpServer>,
@@ -113,7 +242,7 @@ struct RunTurnPrep {
 
 /// Everything the connection turn needs beyond the shared state.
 struct RunTurnInput {
-    full_prompt: String,
+    prompts: TurnPrompts,
     prompt_images: Vec<PromptImage>,
     cwd: PathBuf,
     /// Provider session id to continue (resume/load) instead of `session/new`.
@@ -131,6 +260,7 @@ struct ConnectedSession {
     /// (drives the history-replay buffer clear before the prompt).
     resume_id: Option<String>,
     supports_steering: bool,
+    supports_system_prompt: bool,
 }
 
 /// Outcome of a cancellable phase of the run turn.
@@ -211,7 +341,7 @@ async fn prepare_run_turn(params: &RunOnceParams) -> Result<RunTurnPrep, AppErro
             }
         }
     };
-    let full_prompt = if params.is_acp_command {
+    let activated_user_prompt = if params.is_acp_command {
         params.prompt.clone()
     } else {
         let user_prompt = if params.prompt.trim().is_empty() && !params.images.is_empty() {
@@ -222,12 +352,16 @@ async fn prepare_run_turn(params: &RunOnceParams) -> Result<RunTurnPrep, AppErro
         };
         // Prefix native skill triggers (e.g. Codex `$id`) so the CLI can activate them.
         let activation = skill_activation_prefix(&params.skill_ids, skill_style);
-        let user_prompt = format!("{activation}{user_prompt}");
+        format!("{activation}{user_prompt}")
+    };
+    let base_fallback_prompt = if params.is_acp_command {
+        params.prompt.clone()
+    } else {
         format!(
             "{}{}",
             build_prompt(
                 params.workflow.as_deref(),
-                &user_prompt,
+                &activated_user_prompt,
                 params.target.as_deref(),
                 skill_style,
                 &params.skill_ids,
@@ -237,16 +371,23 @@ async fn prepare_run_turn(params: &RunOnceParams) -> Result<RunTurnPrep, AppErro
             skill_instructions
         )
     };
-    let cli = if params.remote.is_none()
-        && !params.is_acp_command
-        && params.vault_path.is_some()
-        && !is_builtin_template(&params.desc.template)
-        && (params.desc.template != AgentTemplate::Custom || params.desc.supports_shell)
-    {
-        crate::features::agent::install::turn_cli(params.app.app_handle())
-    } else {
-        None
-    };
+    let cli = resolve_turn_cli(
+        params.app.app_handle(),
+        &params.desc,
+        params.vault_path.as_deref(),
+        params.remote.as_deref(),
+        params.is_acp_command,
+    );
+    let static_system_prompt = resolve_session_static_prompt(
+        &params.desc,
+        params.workflow.as_deref(),
+        &params.skill_ids,
+        params.response_language.as_deref(),
+        params.personal_prompt.as_deref(),
+        params.vault_path.as_deref(),
+        cli.as_deref(),
+        params.is_acp_command,
+    );
     let prepared = if params.is_acp_command {
         prepare_context(
             &params.session_id,
@@ -264,7 +405,8 @@ async fn prepare_run_turn(params: &RunOnceParams) -> Result<RunTurnPrep, AppErro
             params.resume_session_id.clone(),
         )
     };
-    let mut full_prompt = insert_context_block(&full_prompt, &prepared.block);
+    let mut fallback_user_prompt = insert_context_block(&base_fallback_prompt, &prepared.block);
+    let mut turn_footer: Option<String> = None;
     let turn = if let (Some(exe), Some(vault)) = (cli.as_ref(), params.vault_path.as_deref()) {
         let lease = HostedTurn::begin(
             Path::new(vault),
@@ -288,20 +430,45 @@ async fn prepare_run_turn(params: &RunOnceParams) -> Result<RunTurnPrep, AppErro
              After writing a requested deliverable under this vault, call `app present FILE`. Keep the handle private.\n{}{}",
             exe.display(), lease.0.token, super::receipts::MARKER, params.message_id
         );
-        full_prompt = insert_context_block(&full_prompt, &instruction);
+        fallback_user_prompt = insert_context_block(&fallback_user_prompt, &instruction);
+        turn_footer = Some(format_turn_footer(
+            binding,
+            &lease.0.token,
+            &params.message_id,
+        ));
         Some(lease)
     } else {
         None
     };
-    if params.resume_session_id.is_some() && prepared.resume_session_id.is_none() {
-        if let Some(transcript) = params
-            .resume_transcript
-            .as_deref()
-            .filter(|text| !text.trim().is_empty())
-        {
-            full_prompt = insert_resume_transcript(&full_prompt, transcript);
-        }
+    let effective_resume_transcript =
+        if params.resume_session_id.is_some() && prepared.resume_session_id.is_none() {
+            params
+                .resume_transcript
+                .as_deref()
+                .filter(|text| !text.trim().is_empty())
+        } else {
+            None
+        };
+    if let Some(transcript) = effective_resume_transcript {
+        fallback_user_prompt = insert_resume_transcript(&fallback_user_prompt, transcript);
     }
+    let slim_user_prompt = if params.is_acp_command || static_system_prompt.is_none() {
+        fallback_user_prompt.clone()
+    } else {
+        build_slim_user_prompt(
+            &activated_user_prompt,
+            params.target.as_deref(),
+            &prepared.block,
+            effective_resume_transcript,
+            &skill_instructions,
+            turn_footer.as_deref(),
+        )
+    };
+    let prompts = TurnPrompts {
+        static_system_prompt,
+        slim_user_prompt,
+        fallback_user_prompt,
+    };
     let prompt_images = params.images.clone();
     let cwd = match agent_spawn_cwd(params.remote.as_deref(), params.vault_path.as_deref()) {
         Ok(cwd) => cwd,
@@ -312,7 +479,7 @@ async fn prepare_run_turn(params: &RunOnceParams) -> Result<RunTurnPrep, AppErro
     };
     let mcp_servers = Vec::new();
     Ok(RunTurnPrep {
-        full_prompt,
+        prompts,
         prompt_images,
         cwd,
         mcp_servers,
@@ -910,7 +1077,7 @@ impl RunOnceContext {
             ..
         } = params;
         let turn = RunTurnInput {
-            full_prompt: prep.full_prompt,
+            prompts: prep.prompts,
             prompt_images: prep.prompt_images,
             cwd: prep.cwd.clone(),
             resume_session_id: prep.resume_session_id.clone(),
@@ -960,7 +1127,7 @@ impl RunOnceContext {
         turn: RunTurnInput,
     ) -> Result<AgentResultPayload, agent_client_protocol::Error> {
         let RunTurnInput {
-            full_prompt,
+            prompts,
             prompt_images,
             cwd,
             resume_session_id,
@@ -975,12 +1142,14 @@ impl RunOnceContext {
                 resume_session_id,
                 &cwd,
                 mcp_servers,
+                prompts.static_system_prompt.as_deref(),
             )
             .await?
         {
             TurnPhase::Ready(session) => session,
             TurnPhase::Cancelled(payload) => return Ok(payload),
         };
+        let full_prompt = prompts.select_user_prompt(session.supports_system_prompt);
         self.prompt_phase(
             &connection,
             &mut cancellation,
@@ -1173,6 +1342,7 @@ impl RunOnceContext {
         resume_session_id: Option<String>,
         cwd: &Path,
         mcp_servers: Vec<agent_client_protocol::v1::schema::McpServer>,
+        static_system_prompt: Option<&str>,
     ) -> Result<TurnPhase<ConnectedSession>, agent_client_protocol::Error> {
         let init = tokio::select! {
             result = timed_acp_initialize(
@@ -1187,12 +1357,10 @@ impl RunOnceContext {
 
         // Capability-aware continue (Grok advertises loadSession but not
         // session/resume — calling resume yields Method not found).
-        let can_resume = init
-            .agent_capabilities
-            .session_capabilities
-            .resume
-            .is_some();
+        let session_caps = &init.agent_capabilities.session_capabilities;
+        let can_resume = session_caps.resume.is_some();
         let can_load = init.agent_capabilities.load_session;
+        let supports_system_prompt = session_caps.system_prompt.is_some();
         let supports_steering =
             sync_steering_capability(self.app.app_handle(), &self.agent_id, init.meta.as_ref());
 
@@ -1218,6 +1386,8 @@ impl RunOnceContext {
                     cwd,
                     can_resume,
                     supports_steering,
+                    supports_system_prompt,
+                    static_system_prompt,
                     mcp_servers.clone(),
                 )
                 .await?
@@ -1227,12 +1397,16 @@ impl RunOnceContext {
             };
             (session.acp_session_id, session.config_options)
         } else {
+            let request = build_new_session_request(
+                cwd.to_path_buf(),
+                mcp_servers,
+                supports_system_prompt,
+                static_system_prompt,
+            );
             let new_session = tokio::select! {
                 result = timed_acp_new_session(
                     connection
-                        .send_request(
-                            NewSessionRequest::new(cwd.to_path_buf()).mcp_servers(mcp_servers),
-                        )
+                        .send_request(request)
                         .block_task(),
                 ) => result?,
                 () = wait_for_cancellation(&mut *cancellation) => {
@@ -1250,6 +1424,7 @@ impl RunOnceContext {
             config_options,
             resume_id,
             supports_steering,
+            supports_system_prompt,
         }))
     }
 
@@ -1265,16 +1440,22 @@ impl RunOnceContext {
         cwd: &Path,
         can_resume: bool,
         supports_steering: bool,
+        supports_system_prompt: bool,
+        static_system_prompt: Option<&str>,
         mcp_servers: Vec<agent_client_protocol::v1::schema::McpServer>,
     ) -> Result<TurnPhase<ConnectedSession>, agent_client_protocol::Error> {
         if can_resume {
+            let request = build_resume_session_request(
+                rid,
+                cwd.to_path_buf(),
+                mcp_servers,
+                supports_system_prompt,
+                static_system_prompt,
+            );
             let resp = tokio::select! {
                 result = timed_acp_resume_session(
                     connection
-                        .send_request(
-                            ResumeSessionRequest::new(SessionId::new(rid), cwd.to_path_buf())
-                                .mcp_servers(mcp_servers.clone()),
-                        )
+                        .send_request(request)
                         .block_task(),
                 ) => result?,
                 () = wait_for_cancellation(&mut *cancellation) => {
@@ -1286,20 +1467,25 @@ impl RunOnceContext {
                 config_options: resp.config_options.unwrap_or_default(),
                 resume_id: Some(rid.to_string()),
                 supports_steering,
+                supports_system_prompt,
             }))
         } else {
             // Called only when can_resume || can_load. Grok and similar:
             // continue across process restarts via session/load (requires
             // mcpServers; schema defaults to []).
+            let request = build_load_session_request(
+                rid,
+                cwd.to_path_buf(),
+                mcp_servers,
+                supports_system_prompt,
+                static_system_prompt,
+            );
             let resp = tokio::select! {
                 result = timed_acp_load_session(
                     &self.agent_id,
                     rid,
                     connection
-                        .send_request(
-                            LoadSessionRequest::new(SessionId::new(rid), cwd.to_path_buf())
-                                .mcp_servers(mcp_servers),
-                        )
+                        .send_request(request)
                         .block_task(),
                 ) => result?,
                 () = wait_for_cancellation(&mut *cancellation) => {
@@ -1311,6 +1497,7 @@ impl RunOnceContext {
                 config_options: resp.config_options.unwrap_or_default(),
                 resume_id: Some(rid.to_string()),
                 supports_steering,
+                supports_system_prompt,
             }))
         }
     }
@@ -1562,6 +1749,8 @@ async fn run_on_pooled(
                     &prep.cwd,
                     slot.can_resume,
                     slot.supports_steering,
+                    slot.supports_system_prompt,
+                    prep.prompts.static_system_prompt.as_deref(),
                     prep.mcp_servers.clone(),
                 )
                 .await
@@ -1619,6 +1808,7 @@ async fn run_on_pooled(
             config_options: slot.config_options.clone(),
             resume_id: None,
             supports_steering: slot.supports_steering,
+            supports_system_prompt: slot.supports_system_prompt,
         },
     };
     let used_session_id = session.acp_session_id.clone();
@@ -1632,13 +1822,16 @@ async fn run_on_pooled(
         params.prefer_highest_reasoning_effort,
         params.fast_mode,
     );
+    let full_prompt = prep
+        .prompts
+        .select_user_prompt(session.supports_system_prompt);
     let result = state
         .prompt_phase(
             &slot.connection,
             &mut cancellation,
             session,
             &preferences,
-            prep.full_prompt.clone(),
+            full_prompt,
             prep.prompt_images.clone(),
         )
         .await;
@@ -1696,11 +1889,14 @@ pub async fn run_once(mut params: RunOnceParams) -> Result<AgentResultPayload, A
             } else {
                 None
             };
+            let prompt_hash =
+                system_prompt_fingerprint(prep.prompts.static_system_prompt.as_deref());
             let key = pool_key(
                 &params.desc.id,
                 prep.cwd.clone(),
                 params.remote.as_ref(),
                 variant,
+                prompt_hash,
             );
             if let Some(slot) = pool.take(&key).await {
                 match run_on_pooled(&pool, slot, &params, &prep).await {
@@ -1897,5 +2093,102 @@ mod cancelled_payload_tests {
             "promptRequired"
         );
         assert_eq!(message.params()["prompt"][0]["text"], "Adjust the plan");
+    }
+
+    #[test]
+    fn capability_routing_selects_slim_or_fallback_and_attaches_append_system_prompt() {
+        use agent_client_protocol::v1::schema::{ContentBlock, SystemPromptMode};
+        use std::path::PathBuf;
+
+        let prompts = super::TurnPrompts {
+            static_system_prompt: Some("Static vault instructions".to_string()),
+            slim_user_prompt: "Summarize this paper".to_string(),
+            fallback_user_prompt:
+                "Static vault instructions\n\nUser request:\nSummarize this paper".to_string(),
+        };
+
+        // Agent supports systemPrompt -> slim user prompt + Append SystemPrompt on lifecycle RPCs.
+        assert_eq!(prompts.select_user_prompt(true), "Summarize this paper");
+        let new_req = super::build_new_session_request(
+            PathBuf::from("/vault"),
+            Vec::new(),
+            true,
+            prompts.static_system_prompt.as_deref(),
+        );
+        let resume_req = super::build_resume_session_request(
+            "sess-1",
+            PathBuf::from("/vault"),
+            Vec::new(),
+            true,
+            prompts.static_system_prompt.as_deref(),
+        );
+        let load_req = super::build_load_session_request(
+            "sess-1",
+            PathBuf::from("/vault"),
+            Vec::new(),
+            true,
+            prompts.static_system_prompt.as_deref(),
+        );
+        for sp in [
+            new_req.system_prompt,
+            resume_req.system_prompt,
+            load_req.system_prompt,
+        ] {
+            let sp = sp.expect("system_prompt should be attached");
+            assert_eq!(sp.mode, SystemPromptMode::Append);
+            assert_eq!(
+                sp.content,
+                vec![ContentBlock::from("Static vault instructions")]
+            );
+            assert!(sp.meta.is_none());
+        }
+
+        // Agent does NOT support systemPrompt -> fallback user envelope + system_prompt: None.
+        assert_eq!(
+            prompts.select_user_prompt(false),
+            prompts.fallback_user_prompt
+        );
+        assert!(super::build_new_session_request(
+            PathBuf::from("/vault"),
+            Vec::new(),
+            false,
+            prompts.static_system_prompt.as_deref(),
+        )
+        .system_prompt
+        .is_none());
+        assert!(super::build_resume_session_request(
+            "sess-1",
+            PathBuf::from("/vault"),
+            Vec::new(),
+            false,
+            prompts.static_system_prompt.as_deref(),
+        )
+        .system_prompt
+        .is_none());
+        assert!(super::build_load_session_request(
+            "sess-1",
+            PathBuf::from("/vault"),
+            Vec::new(),
+            false,
+            prompts.static_system_prompt.as_deref(),
+        )
+        .system_prompt
+        .is_none());
+
+        // Closed workflow (static_system_prompt = None) stays untouched even when supported.
+        let translate = super::TurnPrompts {
+            static_system_prompt: None,
+            slim_user_prompt: "Translate this".to_string(),
+            fallback_user_prompt: "Translate this".to_string(),
+        };
+        assert_eq!(translate.select_user_prompt(true), "Translate this");
+        assert!(super::build_new_session_request(
+            PathBuf::from("/vault"),
+            Vec::new(),
+            true,
+            translate.static_system_prompt.as_deref(),
+        )
+        .system_prompt
+        .is_none());
     }
 }

@@ -109,7 +109,26 @@ pub async fn download_selected(a: &Value, g: &GlobalOpts) -> Result<Value, CliEr
     let assets = [("pdf", out.pdf), ("tex", out.tex)]
         .into_iter()
         .filter(|(k, _)| wants(k))
-        .map(|(k, ok)| json!({"id":k,"outcome":if ok{"available"}else{"unavailable"}}))
+        .map(|(k, ok)| {
+            json!({"id":k,"outcome":if ok{"available"}else{"unavailable"},
+                // The cascade knows why a PDF failed (paywalled, cookie expired,
+                // no institution proxy configured); surface it instead of a
+                // bare "unavailable" (#1401).
+                "message": if ok { String::new() } else { out.messages.join("; ") }})
+        })
         .collect::<Vec<_>>();
-    Ok(json!({"paper":p.path,"assets":assets}))
+    let lines = assets
+        .iter()
+        .map(|item| {
+            let id = item["id"].as_str().unwrap_or_default();
+            let outcome = item["outcome"].as_str().unwrap_or_default();
+            match item["message"].as_str() {
+                Some(message) if !message.is_empty() => {
+                    format!("{id}  {outcome} — {message}")
+                }
+                _ => format!("{id}  {outcome}"),
+            }
+        })
+        .collect::<Vec<_>>();
+    Ok(json!({"paper":p.path,"assets":assets,"lines":lines}))
 }

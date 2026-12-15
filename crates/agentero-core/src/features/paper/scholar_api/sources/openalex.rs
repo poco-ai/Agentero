@@ -178,7 +178,7 @@ impl AcademicApi for OpenAlexApi {
 
 async fn fetch_by_doi(doi: &str) -> Result<ApiPaper, ApiError> {
     let url = format!(
-        "{API_BASE}/doi:{}?select=title,display_name,publication_year,doi,authorships,primary_location,biblio,cited_by_count,id&mailto={}",
+        "{API_BASE}/doi:{}?select=title,display_name,publication_year,doi,authorships,primary_location,best_oa_location,open_access,abstract_inverted_index,biblio,cited_by_count,id&mailto={}",
         urlencoding::encode(doi.trim()),
         env_mailto()
     );
@@ -188,7 +188,7 @@ async fn fetch_by_doi(doi: &str) -> Result<ApiPaper, ApiError> {
 
 async fn search_by_title(title: &str, limit: usize) -> Result<Vec<ApiPaper>, ApiError> {
     let url = format!(
-        "{API_BASE}?search={}&per_page={}&select=title,display_name,publication_year,doi,authorships,primary_location,biblio,cited_by_count,id&mailto={}",
+        "{API_BASE}?search={}&per_page={}&select=title,display_name,publication_year,doi,authorships,primary_location,best_oa_location,open_access,abstract_inverted_index,biblio,cited_by_count,id&mailto={}",
         urlencoding::encode(title),
         limit,
         env_mailto()
@@ -259,6 +259,35 @@ fn map_work(work: &Value) -> Option<ApiPaper> {
         .map(String::from);
     let pages = work.get("biblio").and_then(pages_from_biblio);
 
+    // URLs: OpenAlex names the best open-access location and the primary
+    // landing page; both feed the import metadata (pdf_url candidates) and
+    // the search candidates' link field (#1401: OpenAlex hits used to carry
+    // no URL at all).
+    let best_oa = work.get("best_oa_location");
+    let pdf_url = best_oa
+        .and_then(|l| l.get("pdf_url"))
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .or_else(|| {
+            work.pointer("/open_access/oa_url")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+        })
+        .map(String::from);
+    let landing_url = work
+        .pointer("/primary_location/landing_page_url")
+        .or_else(|| best_oa.and_then(|l| l.get("landing_page_url")))
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(String::from);
+    let abstract_text = work
+        .get("abstract_inverted_index")
+        .and_then(|v| v.as_object())
+        .map(rebuild_inverted_abstract);
+
     Some(ApiPaper {
         identifiers: PaperIdentifiers {
             doi,
@@ -279,13 +308,39 @@ fn map_work(work: &Value) -> Option<ApiPaper> {
         issue,
         pages,
         publisher: None,
-        abstract_text: None,
-        urls: PaperUrls::default(),
-        citation_count: work.get("cited_by_count").and_then(|v| v.as_i64()),
+        abstract_text,
         language: None,
+        urls: PaperUrls {
+            pdf: pdf_url,
+            html: None,
+            landing: landing_url,
+        },
+        citation_count: work.get("cited_by_count").and_then(|v| v.as_i64()),
         source: SOURCE,
         raw: None,
     })
+}
+
+/// Rebuild the plain-text abstract from OpenAlex's inverted index
+/// (`word -> [positions]`). Pure so the reconstruction is unit-testable.
+fn rebuild_inverted_abstract(index: &serde_json::Map<String, Value>) -> String {
+    let mut words: Vec<(usize, &str)> = Vec::new();
+    for (word, positions) in index {
+        let Some(list) = positions.as_array() else {
+            continue;
+        };
+        for position in list {
+            if let Some(pos) = position.as_u64() {
+                words.push((pos as usize, word.as_str()));
+            }
+        }
+    }
+    words.sort_by_key(|(pos, _)| *pos);
+    words
+        .into_iter()
+        .map(|(_, word)| word)
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 fn pages_from_biblio(biblio: &Value) -> Option<String> {
@@ -337,7 +392,8 @@ mod tests {
                 { "author": { "display_name": "Ashish Vaswani" } }
             ],
             "primary_location": {
-                "source": { "display_name": "Neural Information Processing Systems" }
+                "source": { "display_name": "Neural Information Processing Systems" },
+                "landing_page_url": "https://proceedings.neurips.cc/paper/7181"
             },
             "biblio": {
                 "volume": "30",
@@ -353,6 +409,67 @@ mod tests {
             Some("Neural Information Processing Systems")
         );
         assert_eq!(paper.pages.as_deref(), Some("5998--6008"));
+        assert_eq!(
+            paper.urls.landing.as_deref(),
+            Some("https://proceedings.neurips.cc/paper/7181")
+        );
+    }
+
+    #[test]
+    fn maps_openalex_oa_urls() {
+        // best_oa_location.pdf_url wins; open_access.oa_url is the fallback.
+        let work = json!({
+            "display_name": "A paper",
+            "best_oa_location": {
+                "pdf_url": "https://example.org/paper.pdf",
+                "landing_page_url": "https://example.org/paper"
+            },
+            "open_access": { "is_oa": true, "oa_url": "https://example.org/fallback.pdf" }
+        });
+        let paper = map_work(&work).expect("mapped");
+        assert_eq!(
+            paper.urls.pdf.as_deref(),
+            Some("https://example.org/paper.pdf")
+        );
+        assert_eq!(
+            paper.urls.landing.as_deref(),
+            Some("https://example.org/paper")
+        );
+
+        // No best_oa_location: fall back to open_access.oa_url.
+        let work = json!({
+            "display_name": "A paper",
+            "open_access": { "is_oa": true, "oa_url": " https://example.org/fallback.pdf " }
+        });
+        let paper = map_work(&work).expect("mapped");
+        assert_eq!(
+            paper.urls.pdf.as_deref(),
+            Some("https://example.org/fallback.pdf")
+        );
+
+        // Blank strings never become candidates.
+        let work = json!({
+            "display_name": "A paper",
+            "best_oa_location": { "pdf_url": " " },
+            "open_access": { "oa_url": null }
+        });
+        let paper = map_work(&work).expect("mapped");
+        assert_eq!(paper.urls.pdf, None);
+    }
+
+    #[test]
+    fn rebuilds_inverted_abstract() {
+        let index = json!({
+            "the": [0, 6],
+            "dominant": [1],
+            "sequence": [2],
+            "transduction": [3],
+            "models": [4],
+            "are": [5]
+        });
+        let object = index.as_object().expect("object");
+        let text = rebuild_inverted_abstract(object);
+        assert_eq!(text, "the dominant sequence transduction models are the");
     }
 
     #[test]

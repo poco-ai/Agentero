@@ -5,6 +5,7 @@ Create Vault seeds these when missing. Pick with `$` in Composer.
 | Skill | Role |
 | --- | --- |
 | `paper-reader` | 精读 → `{paper}/NOTES.md`，只创建可解析双链 |
+| `paper-html-explainer` | 论文交互式单文件 HTML 讲解 → `{paper}/explainer.html`，含 7 组离线组件参考 |
 | `agentero-cli` | headless `agentero` CLI，含只读双链检查；按平台播种（POSIX `agentero` / Windows `agentero-cli`） |
 | `openui-blocks` | 论文阅读/科研只读 UI 块；由 `scripts/generate-openui-catalog.mjs` 生成 |
 | `vault-normalizer` | 整理现有研究目录并对比迁移前后的双链诊断 |
@@ -38,4 +39,4 @@ remove `version` or set it higher than the template after editing.
 **License: [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/)**  
 Full text lives in each vendored skill package's `LICENSE` file.
 
-`paper-reader` / `agentero-cli` / `vault-normalizer` are first-party (Agentero license).
+`paper-reader` / `paper-html-explainer` / `agentero-cli` / `vault-normalizer` are first-party (Agentero license).

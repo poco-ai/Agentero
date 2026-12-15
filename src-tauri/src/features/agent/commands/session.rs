@@ -13,7 +13,7 @@ use crate::features::agent::runtime::gates::AskUserGate;
 use crate::features::agent::service;
 use crate::features::agent::{
     warm_agent, AgentEventEmitter, AgentQueryPool, AgentRegistry, AgentRunController,
-    AgentWarmGate, AgentWarmPool, ElicitationGate, PermissionGate,
+    AgentWarmGate, AgentWarmPool, ElicitationGate, PermissionGate, WarmPromptConfig,
 };
 use std::sync::Arc;
 use tauri::{Manager, State};
@@ -79,7 +79,9 @@ pub async fn agent_list_sessions(
 
 /// Fork an ACP session via `session/fork` when supported by the agent.
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 pub async fn agent_fork_session(
+    app: tauri::AppHandle,
     registry: State<'_, AgentRegistry>,
     remote_registry: State<'_, Arc<dyn RemoteAgentHosts>>,
     queries: State<'_, Arc<AgentQueryPool>>,
@@ -87,8 +89,11 @@ pub async fn agent_fork_session(
     session_id: String,
     vault_path: Option<String>,
     before_user: Option<Vec<String>>,
+    response_language: Option<String>,
+    personal_prompt: Option<String>,
 ) -> Result<ApiResult<crate::features::agent::models::AcpForkSessionResult>, String> {
     match service::fork_session(
+        &app,
         registry.inner(),
         remote_registry.inner().as_ref(),
         queries.inner(),
@@ -96,6 +101,8 @@ pub async fn agent_fork_session(
         session_id,
         vault_path,
         before_user,
+        response_language,
+        personal_prompt,
     )
     .await
     {
@@ -291,6 +298,11 @@ pub async fn agent_warm(
         request.model_id,
         request.force_model,
         request.collaboration_mode_id,
+        WarmPromptConfig {
+            workflow: request.workflow,
+            response_language: request.response_language,
+            personal_prompt: request.personal_prompt,
+        },
         remote,
         pool.inner().clone(),
     )

@@ -71,7 +71,7 @@ function ZenSlotPanel({
 		[slot.pendingHistory],
 	);
 	const vaultPath = useVaultStore((s) => s.vaultPath);
-	const vaultMarkdownPaths = useVaultStore((s) => s.vaultMdFiles);
+	const vaultFilePaths = useVaultStore((s) => s.vaultFilePaths);
 	const vaultDirectoryPaths = useVaultStore((s) => s.vaultDirPaths);
 	const vaultPaperPaths = useVaultStore((s) => s.vaultPaperPaths);
 	const paperMetaByRelPath = useLibraryStore((s) => s.paperMetaByRelPath);
@@ -81,7 +81,7 @@ function ZenSlotPanel({
 		<AgentSessionScopeContext.Provider value={scope}>
 			<AgentPanel
 				vaultPath={vaultPath}
-				vaultMarkdownPaths={vaultMarkdownPaths}
+				vaultFilePaths={vaultFilePaths}
 				vaultDirectoryPaths={vaultDirectoryPaths}
 				vaultPaperPaths={vaultPaperPaths}
 				paperMetaByRelPath={paperMetaByRelPath}

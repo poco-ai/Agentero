@@ -13,6 +13,7 @@
 import { ANNOTATION_APPENDIX_LEAD } from "@/lib/agent/annotation-prompt";
 import type { BrowserVisualDraft } from "@/lib/agent/api-types";
 import { browserSourceLabel } from "@/lib/agent/browser-reference";
+import { stripAgenteroTurnBlocks } from "@/lib/agent/prompt-display";
 
 export type AnnotationSnapshot = {
 	n: number;
@@ -35,6 +36,7 @@ export type AnnotationSnapshot = {
 
 const USER_REQUEST_MARKER = "User request:\n";
 const SKILL_TAILS = [
+	"\n\n## Active local skills",
 	"\n\n## Skill:",
 	"\n\n# Skill:",
 	"\n\n### Skill:",
@@ -95,7 +97,8 @@ export function annotationSnapshotsFromMessage(
 	raw: string,
 ): AnnotationSnapshot[] {
 	if (!raw.trim()) return [];
-	const text = raw.replace(/\r\n/g, "\n");
+	const text = stripAgenteroTurnBlocks(raw.replace(/\r\n/g, "\n")).trim();
+	if (!text) return [];
 	const byN = new Map<number, AnnotationSnapshot>();
 	const appendixAt =
 		[...text.matchAll(/^Annotations marked \[Annotation N\].*$/gm)]

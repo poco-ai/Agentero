@@ -404,6 +404,54 @@
 		"returns": "Import · items"
 	},
 	{
+		"path": "paper search",
+		"sideEffects": "read",
+		"permission": "none",
+		"stability": "stable",
+		"online": true,
+		"about": "跨学术数据库检索论文标题或关键词",
+		"example": "agentero paper search \"attention is all you need\"",
+		"tool": "paper_search",
+		"result": "Candidates",
+		"args": [
+			{
+				"name": "query",
+				"help": "论文标题或关键词",
+				"positional": true,
+				"required": true,
+				"help_en": "Paper title or keyword query"
+			},
+			{
+				"name": "scope",
+				"help": "检索源范围",
+				"default": "all",
+				"choices": ["all", "scholarly", "open-access", "biomedical"],
+				"help_en": "Source scope"
+			},
+			{
+				"name": "plain",
+				"binding": {
+					"decode": "omit"
+				},
+				"help": "每行只输出一个标识符，可管道接 paper import id（与 --json 互斥）",
+				"kind": "bool",
+				"help_en": "Print one identifier per line"
+			},
+			{
+				"name": "limit",
+				"help": "最多返回的候选数",
+				"kind": "integer",
+				"default": "10",
+				"min": 1.0,
+				"max": 50.0,
+				"help_en": "Maximum candidates to return"
+			}
+		],
+		"about_en": "Search papers across scholarly databases",
+		"behavior": "并发检索 Semantic Scholar、Crossref、OpenAlex、arXiv、PubMed（scope 控制范围：scholarly 只查综合库，open-access 偏 arXiv，biomedical 偏 PubMed），去重融合排序后返回带标识符的候选。把 identifier 交给 paper import id 即可入库。只查询，不入库。",
+		"returns": "Candidates · items"
+	},
+	{
 		"path": "paper discover",
 		"sideEffects": "read",
 		"permission": "none",
