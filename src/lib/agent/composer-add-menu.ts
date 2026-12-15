@@ -5,6 +5,7 @@
 
 import type { AgentSkill } from "@/lib/agent/api";
 import { normalizeContextPath } from "@/lib/agent/context-path-icon";
+import { mentionCandidateLabel } from "@/lib/agent/mention";
 import {
 	isPlazaMentionPath,
 	type PlazaMentionEntry,
@@ -135,12 +136,14 @@ export function buildComposerAddMenuData(options: {
 
 	const papers: ComposerAddPathItem[] = [];
 	const files: ComposerAddPathItem[] = [];
+	const labelForCandidate = (path: string) =>
+		mentionCandidateLabel(path, options.paperPathSet, options.labelForPath);
 	for (const candidate of options.mentionCandidates) {
 		const path = normalizeContextPath(candidate);
 		if (!path || isPlazaMentionPath(path)) continue;
 		const item = pathItem({
 			path,
-			labelForPath: options.labelForPath,
+			labelForPath: labelForCandidate,
 			attached,
 		});
 		if (!item) continue;

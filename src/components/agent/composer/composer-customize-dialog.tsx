@@ -83,6 +83,7 @@ import {
 	filterMentionOptions,
 	findMentionTrigger,
 	isMentionFolder,
+	mentionCandidateLabel,
 	mentionParentPath,
 	replaceMentionTrigger,
 } from "@/lib/agent/mention";
@@ -385,7 +386,7 @@ export function ComposerCustomizeDialog({
 	const mentionSearchLabels = useMemo(() => {
 		const map = new Map<string, string>();
 		for (const path of mentionCandidates) {
-			const label = labelForPath(path);
+			const label = mentionCandidateLabel(path, paperPathSet, labelForPath);
 			if (label && label !== path) {
 				map.set(path, label);
 			}
@@ -394,7 +395,7 @@ export function ComposerCustomizeDialog({
 			map.set(entry.path, `${entry.title} ${entry.sourceLabel}`);
 		}
 		return map;
-	}, [labelForPath, mentionCandidates, plazaMentionEntries]);
+	}, [labelForPath, mentionCandidates, paperPathSet, plazaMentionEntries]);
 
 	const pinnedMentionPaths = useMemo(() => {
 		const pinned = plazaMentionEntries

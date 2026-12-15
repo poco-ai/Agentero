@@ -7,7 +7,7 @@ import { ContextPathIcon } from "@/components/agent/context-path-icon";
 import { PopoverContent } from "@/components/ui/popover";
 import { useVaultStore } from "@/hooks/use-app-stores";
 import { AGENT_COMPOSER_INPUT_ATTR } from "@/lib/agent/composer-focus";
-import { isMentionFolder } from "@/lib/agent/mention";
+import { isMentionFolder, mentionCandidateLabel } from "@/lib/agent/mention";
 import { lookupPlazaMention } from "@/lib/agent/plaza-mention";
 import { cn } from "@/lib/core/utils";
 import { joinVaultPath, treeFindNode } from "@/lib/vault";
@@ -139,7 +139,9 @@ export function ComposerMentionMenu({
 							const path = mentionOptions[index];
 							// Plaza rows: paper title as label, source name as the hint line.
 							const plazaEntry = lookupPlazaMention(path);
-							const label = plazaEntry?.title.trim() || labelForPath(path);
+							const label =
+								plazaEntry?.title.trim() ||
+								mentionCandidateLabel(path, paperPathSet, labelForPath);
 							const hint = plazaEntry
 								? plazaEntry.sourceLabel
 								: !mentionBrowseRoot && label !== path && path.includes("/")

@@ -48,7 +48,9 @@ export function isUnderPaperPath(
  * Build unique Vault-relative mention targets:
  * - paper folders (preferred unit under papers/)
  * - other directories (org folders, notes/, …)
- * - files **outside** paper folders (NOTES.md inside a paper is omitted)
+ * - files outside paper folders, plus paper-root files other than
+ *   NOTES.md / PAPER.md (e.g. explainer.html); files inside paper
+ *   subdirectories (source/, translations/, …) stay excluded
  */
 export function buildMentionCandidatePaths(options: {
 	filePaths?: readonly string[] | null;
@@ -81,12 +83,42 @@ export function buildMentionCandidatePaths(options: {
 	for (const raw of options.filePaths ?? []) {
 		const p = normPath(raw);
 		if (!p) continue;
-		// Prefer attaching the paper unit over NOTES.md / PAPER.md inside it
-		if (isUnderPaperPath(p, papers)) continue;
+		if (isUnderPaperPath(p, papers)) {
+			const paper = paperOwnerOf(p, papers);
+			// Paper subdirectories are internal resources (source/, translations/,
+			// images/, …): keep both the folders and their files out of @.
+			if (!paper || p.slice(paper.length + 1).includes("/")) continue;
+			const base = basenameOf(p).toLowerCase();
+			// Prefer attaching the paper unit over its canonical notes.
+			if (base === "notes.md" || base === "paper.md") continue;
+		}
 		push(p);
 	}
 
 	return out;
+}
+
+function paperOwnerOf(
+	path: string,
+	papers: ReadonlySet<string>,
+): string | null {
+	for (let parent = dirnameOf(path); parent; parent = dirnameOf(parent)) {
+		if (papers.has(parent)) return parent;
+	}
+	return null;
+}
+
+/** Display label for a mention candidate: paper folders keep paper labels, other files/dirs show their basename. */
+export function mentionCandidateLabel(
+	path: string,
+	paperPaths: ReadonlySet<string> | null | undefined,
+	labelForPath: (path: string) => string,
+): string {
+	const norm = normPath(path);
+	if (norm && paperPaths?.has(norm)) {
+		return labelForPath(path).trim() || norm;
+	}
+	return basenameOf(norm) || labelForPath(path).trim() || path;
 }
 
 /**
