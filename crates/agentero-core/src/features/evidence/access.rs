@@ -76,6 +76,14 @@ fn run(
             }
             return Ok(resolve_citation(vault, raw)?.0);
         }
+        // Do not distinguish existing and missing out-of-scope files for a
+        // citation-shaped path. Explicitly permitted real paths still work.
+        if search::missing_prefix(raw) && !permitted(raw) {
+            return Err(AppError::domain(
+                "invalid_citation",
+                "Citation appears to be missing agentero://cite/",
+            ));
+        }
         let rel = search::resolve_source(vault, raw).map_err(|e| {
             if e.code() == "invalid_citation" {
                 e
@@ -134,6 +142,8 @@ fn run(
             read::read_bounded(vault, input, true, max_read)?
         }
         "paper_regions" => {
+            use crate::ops::execute::{operation, Permissions};
+            operation(name, Permissions::default())?.validate_input(&args)?;
             let path = scope(
                 args["paper"]
                     .as_str()

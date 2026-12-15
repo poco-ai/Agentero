@@ -171,6 +171,23 @@ fn immediate_from(fact: &AnchorFacts) -> ImmediateEvidence {
     }
 }
 
+impl ImmediateEvidence {
+    pub fn is_whole_paper(&self) -> bool {
+        self.paper_path.is_some()
+            && self.file_path.is_none()
+            && self.annotation.is_none()
+            && self.page.is_none()
+            && self.section.is_none()
+            && self.line_from.is_none()
+            && self.line_to.is_none()
+            && self.quote.is_none()
+            && self.comment.is_none()
+            && self.before.is_none()
+            && self.after.is_none()
+            && self.translation.is_none()
+    }
+}
+
 fn clip_quote(quote: Option<&str>) -> (Option<String>, bool) {
     let Some(quote) = quote.map(str::trim).filter(|text| !text.is_empty()) else {
         return (None, false);
@@ -275,19 +292,7 @@ pub fn render_prompt_block(plan: &ContextPlan) -> String {
         }
     }
     for item in &plan.immediate {
-        if plan.expansion == ContextExpansion::Cli
-            && item.paper_path.is_some()
-            && item.file_path.is_none()
-            && item.annotation.is_none()
-            && item.page.is_none()
-            && item.section.is_none()
-            && item.line_from.is_none()
-            && item.quote.is_none()
-            && item.comment.is_none()
-            && item.before.is_none()
-            && item.after.is_none()
-            && item.translation.is_none()
-        {
+        if plan.expansion == ContextExpansion::Cli && item.is_whole_paper() {
             continue;
         }
         lines.push(String::new());
@@ -403,6 +408,15 @@ fn facts_for_anchor(vault: &Path, anchor: &ContextAnchor) -> Result<Option<Ancho
                 .as_ref()
                 .is_none_or(|r| Path::new(p).starts_with(&r.path))
         });
+    // A sidebar @mention arrives as filePath, even for a paper directory.
+    // Keep a specific note or source file distinct from the whole paper.
+    let file_path = file_path.or_else(|| {
+        citation_file.clone().filter(|path| {
+            paper.is_some()
+                && vault.join(path).is_file()
+                && !path.to_ascii_lowercase().ends_with(".pdf")
+        })
+    });
     let citation_uri = citation_for(
         vault,
         paper.as_ref(),

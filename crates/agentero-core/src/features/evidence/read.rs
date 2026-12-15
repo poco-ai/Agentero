@@ -296,10 +296,24 @@ fn physical(
                 owned = layout_index::get_region(vault, paper, id)?;
                 let r = &owned.item;
                 regions.push(json!({"region":id,"page":r.page,"kind":r.kind,"box":[r.bbox.x,r.bbox.y,r.bbox.w,r.bbox.h],"score":r.score}));
-                (
-                    r.page,
-                    r.text.clone().or(r.title.clone()).unwrap_or_default(),
-                )
+                // Sidebar ids (table-1, figure-2, ...) can differ from the
+                // underlying layout id. Prefer the actual region text.
+                let raw = layout
+                    .regions
+                    .iter()
+                    .find(|item| item.id == r.layout_region_id);
+                if raw.is_some_and(|item| item.page_index + 1 != r.page) {
+                    return Err(AppError::domain(
+                        "stale_citation",
+                        "Layout index and source page differ",
+                    ));
+                }
+                let text = raw
+                    .and_then(|item| item.text.as_ref())
+                    .or(r.text.as_ref())
+                    .or(r.title.as_ref())
+                    .or_else(|| raw.and_then(|item| item.title.as_ref()));
+                (r.page, text.cloned().unwrap_or_default())
             };
             fragments.push(Fragment::new(text, json!({"page":page,"region":id})));
         } else {
@@ -407,20 +421,39 @@ fn outline(dir: &Path) -> Vec<String> {
 fn tex_section(text: &str, section: &str) -> Result<Fragment> {
     let headings: Vec<_> = HEADINGS.captures_iter(text).collect();
     let key = section_key(section);
-    let mut matches = headings
+    let matches: Vec<_> = headings
         .iter()
         .enumerate()
-        .filter(|(_, h)| section_key(&h[2]) == key);
-    let candidates = || json!({"candidates":headings.iter().take(16).map(|h| h[2].chars().take(96).collect::<String>()).collect::<Vec<_>>()});
-    let (index, first) = matches
-        .next()
-        .ok_or_else(|| missing("section not found").with_details(candidates()))?;
-    if matches.next().is_some() {
-        return Err(
-            AppError::domain("ambiguous_section", "section occurs more than once")
-                .with_details(candidates()),
-        );
-    }
+        .filter(|(_, h)| section_key(&h[2]) == key)
+        .collect();
+    let (index, first) = match matches.as_slice() {
+        [] => {
+            let titles: Vec<_> = headings
+                .iter()
+                .take(16)
+                .map(|h| h[2].chars().take(96).collect::<String>())
+                .collect();
+            return Err(missing("section not found").with_details(json!({"candidates":titles})));
+        }
+        [one] => *one,
+        _ => {
+            let candidates: Vec<_> = matches
+                .iter()
+                .take(16)
+                .map(|(_, h)| {
+                    let from = 1 + text[..h.get(0).unwrap().start()]
+                        .bytes()
+                        .filter(|b| *b == b'\n')
+                        .count();
+                    json!({"line_from":from,"line_to":from})
+                })
+                .collect();
+            return Err(
+                AppError::domain("ambiguous_section", "section occurs more than once")
+                    .with_details(json!({"candidates":candidates})),
+            );
+        }
+    };
     let level = |s: &str| match s {
         "chapter" => 0,
         "section" => 1,
@@ -437,6 +470,12 @@ fn tex_section(text: &str, section: &str) -> Result<Fragment> {
     ))
 }
 
+#[cfg(any(target_os = "ios", target_os = "android"))]
+fn section_start(_: &Path, _: &str, _: &str) -> Option<Value> {
+    None
+}
+
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
 fn section_start(vault: &Path, paper: &str, section: &str) -> Option<Value> {
     let pdf = pdf_file(vault, paper).ok()?;
     let path = relative(vault, &pdf).ok()?;
@@ -457,10 +496,32 @@ fn section_start(vault: &Path, paper: &str, section: &str) -> Option<Value> {
     if sections.next().is_some() || file_revision(&raw).ok()? != revision {
         return None;
     }
+    // Legacy layout sidecars do not carry a PDF digest. Confirm the
+    // heading on that physical page before emitting a PDF deep link.
+    {
+        if pdf.metadata().ok()?.len() > 128 * 1024 * 1024 {
+            return None;
+        }
+        let page = crate::features::pdf::text::extract_text(
+            &std::fs::read(&pdf).ok()?,
+            Some(&[r.page]),
+            usize::MAX,
+        )
+        .ok()?;
+        if !page
+            .pages
+            .first()?
+            .text
+            .lines()
+            .any(|line| section_key(line) == key)
+        {
+            return None;
+        }
+    }
     let loc = json!({"page":r.page,"region":r.id});
     let cite = make_citation(vault, paper, &revision, "body", &loc).ok()?;
     Some(
-        json!({"page":r.page,"region":r.id,"pdf":format!("{}#page={}",path.replace(' ',"%20"),r.page),"cite":cite}),
+        json!({"page":r.page,"region":r.id,"pdf":format!("{}#page={}",path.replace('%',"%25").replace('#',"%23").replace('?',"%3F").replace(' ',"%20"),r.page),"cite":cite}),
     )
 }
 
@@ -488,11 +549,17 @@ fn layout_section(vault: &Path, paper: &str, section: &str) -> Result<Option<Fra
     let Some((i, first)) = matches.next() else {
         return Ok(None);
     };
-    if matches.next().is_some() {
-        return Err(AppError::domain(
-            "ambiguous_section",
-            "layout section occurs more than once",
-        ));
+    if let Some((_, second)) = matches.next() {
+        let candidates: Vec<_> = [first, second]
+            .into_iter()
+            .chain(matches.map(|(_, r)| r))
+            .take(16)
+            .map(|r| json!({"page":r.page_index+1,"region":r.id}))
+            .collect();
+        return Err(
+            AppError::domain("ambiguous_section", "layout section occurs more than once")
+                .with_details(json!({"candidates":candidates})),
+        );
     }
     let text = std::iter::once(first)
         .chain(regions[i + 1..].iter().copied().take_while(|r| !heading(r)))
@@ -656,12 +723,22 @@ pub(super) fn read_bounded(
                 {
                     return Err(AppError::domain(
                         "missing_layout",
-                        "run agentero paper analyze for this paper",
+                        "No local layout for this paper",
                     ));
                 }
                 let rev = page_revision(vault, &source)?;
                 let (mut fragments, mut regions) =
                     physical(vault, &source, &input, part == "layout")?;
+                if input.region.is_some()
+                    && locator.get("page").is_some_and(|page| {
+                        fragments.first().is_none_or(|f| &f.locator["page"] != page)
+                    })
+                {
+                    return Err(AppError::domain(
+                        "stale_citation",
+                        "Region page has changed",
+                    ));
+                }
                 if locator.get("char_from").is_some() {
                     let [fragment] = fragments.as_mut_slice() else {
                         return Err(usage("a character span selects one page or region"));
@@ -688,7 +765,13 @@ pub(super) fn read_bounded(
                 // the paper body (not the bytes of just its main .tex file).
                 let revision = content_revision(tex.text.as_bytes());
                 let fragment = if let Some(section) = &input.section {
-                    tex_section(&tex.text, section)?
+                    tex_section(&tex.text, section).map_err(|e| {
+                        if e.code() == "ambiguous_section" {
+                            window.cite_candidates(&source, "body", &revision, e)
+                        } else {
+                            e
+                        }
+                    })?
                 } else {
                     selected_text(&tex.text, &input, locator)
                         .map_err(|e| window.cite_candidates(&source, "body", &revision, e))?

@@ -104,13 +104,9 @@ fn main() -> ExitCode {
     if let Some(mut cmd) = help_target(&argv) {
         return display_help(cmd.render_long_help(), json_mode);
     }
-    if argv.first().is_some_and(|a| a == "paper") && argv.get(1).is_some_and(|a| a == "read") {
-        return fail(
-            CliError::usage("Use top-level read SOURCE --json. Keep the complete citation URI.")
-                .with_next("read"),
-            json_mode,
-        );
-    }
+    let paper_read = argv
+        .windows(2)
+        .any(|pair| pair[0] == "paper" && pair[1] == "read");
     let root = interface::root();
     let matches = match root
         .clone()
@@ -120,6 +116,15 @@ fn main() -> ExitCode {
         Err(err) if !err.use_stderr() => {
             let _ = err.print();
             return ExitCode::SUCCESS;
+        }
+        Err(err) if paper_read && err.kind() == clap::error::ErrorKind::InvalidSubcommand => {
+            return fail(
+                CliError::usage(
+                    "Use top-level read SOURCE --json. Keep the complete citation URI.",
+                )
+                .with_next("read"),
+                json_mode,
+            );
         }
         Err(err) => return fail(CliError::usage(err.to_string()), json_mode),
     };

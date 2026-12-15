@@ -42,14 +42,17 @@ pub(super) fn permitted_file(path: &str) -> bool {
         || path.ends_with("/source/agentero-cite.json"))
 }
 
+pub(super) fn missing_prefix(source: &str) -> bool {
+    source.split_once('/').is_some_and(|(key, data)| {
+        key.len() == 16 && key.bytes().all(|b| b.is_ascii_hexdigit()) && data.starts_with("ey")
+    })
+}
+
 pub(super) fn resolve_source(vault: &Path, source: &str) -> Result<String> {
     if source.starts_with("agentero://cite/") {
         return Ok(resolve_citation(vault, source)?.0);
     }
-    if source.split_once('/').is_some_and(|(key, data)| {
-        key.len() == 16 && key.bytes().all(|b| b.is_ascii_hexdigit()) && data.starts_with("ey")
-    }) && !vault.join(source).exists()
-    {
+    if missing_prefix(source) && !vault.join(source).exists() {
         return Err(AppError::domain(
             "invalid_citation",
             "Citation appears to be missing agentero://cite/",
@@ -298,7 +301,8 @@ pub fn search(vault: &Path, mut input: SearchInput) -> Result<Value> {
             .ancestors()
             .find_map(|x| by_path.get(x).copied());
         let kind = kind_for(&rel, parent);
-        if kind == "body" {
+        // Explicit file scopes can intentionally target a bibliography or appendix.
+        if kind == "body" && !scope.contains(&rel) {
             let ext = entry
                 .path()
                 .extension()
@@ -331,10 +335,7 @@ pub fn search(vault: &Path, mut input: SearchInput) -> Result<Value> {
                     if !files.contains(entry.path()) {
                         continue;
                     }
-                } else if rel != format!("{}/PAPER.md", p.path)
-                    && ext != "tex"
-                    && !scope.contains(&rel)
-                {
+                } else if rel != format!("{}/PAPER.md", p.path) && ext != "tex" {
                     continue;
                 }
             }

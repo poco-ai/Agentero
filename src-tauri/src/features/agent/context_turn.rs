@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 pub(crate) struct PreparedContext {
     pub block: String,
     pub grant: Option<ContextGrant>,
+    pub whole_paper: bool,
     pub prefetched_sources: Vec<String>,
     pub fingerprint: Option<String>,
     pub vault: Option<PathBuf>,
@@ -54,6 +55,7 @@ pub(crate) fn prepare_context(
         return PreparedContext {
             block: String::new(),
             grant: None,
+            whole_paper: false,
             prefetched_sources: Vec::new(),
             fingerprint: None,
             vault: None,
@@ -137,6 +139,9 @@ pub(crate) fn prepare_context(
     }
     PreparedContext {
         block,
+        whole_paper: plan.allowed.len() == 1
+            && !plan.immediate.is_empty()
+            && plan.immediate.iter().all(|item| item.is_whole_paper()),
         grant,
         prefetched_sources,
         fingerprint: Some(fingerprint),

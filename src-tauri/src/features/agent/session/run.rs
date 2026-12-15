@@ -425,31 +425,19 @@ async fn prepare_run_turn(params: &RunOnceParams) -> Result<RunTurnPrep, AppErro
         // config-dir fallback is exactly what a sandbox cannot reach (#1234).
         let vault_env = agentero_core::features::context::VAULT_ENV;
         let vault_path = lease.0.vault().display().to_string();
-        let mut first_command = None;
-        if let Some(grant) = &lease.0.grant {
-            if let [source] = grant.allowed.as_slice() {
-                if source.kind == agentero_core::features::context::AllowedSourceKind::Paper
-                    && params.context.as_ref().is_some_and(|c| {
-                        c.anchors.iter().all(|a| {
-                            a.quote.is_none()
-                                && a.annotation.is_none()
-                                && a.section.is_none()
-                                && a.page.is_none()
-                                && a.line_from.is_none()
-                                && a.file_path.is_none()
-                        })
-                    })
-                {
-                    let cmd = super::super::context_turn::first_read(
-                        exe,
-                        &vault_path,
-                        &lease.0.token,
-                        &source.path,
-                    );
-                    first_command = Some(cmd);
-                }
-            }
-        }
+        let first_command = lease
+            .0
+            .grant
+            .as_ref()
+            .filter(|_| prepared.whole_paper)
+            .map(|grant| {
+                super::super::context_turn::first_read(
+                    exe,
+                    &vault_path,
+                    &lease.0.token,
+                    &grant.allowed[0].path,
+                )
+            });
         let instructions = if let Some(cmd) = first_command {
             prepared.block.push_str(&format!("\nFor paper questions start here. Keep the binding private and reuse it for later calls.\n{cmd}"));
             "After writing a requested deliverable, call app present FILE.".to_owned()
