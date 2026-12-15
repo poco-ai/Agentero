@@ -174,6 +174,20 @@
 			"moveRight": "Move right",
 			"hideBar": "Hide quick bar"
 		},
+		"builtinQuickActions": {
+			"paperRead": "Deep read",
+			"paperReadPrompt": "Deep-read the current paper: first establish what problem it addresses, how the method works, and what the experiments show, then draft lecture notes that follow the paper's own level of detail. Write them to NOTES.md only after I confirm the draft.",
+			"paperHtmlExplainer": "HTML explainer",
+			"paperHtmlExplainerPrompt": "Produce an HTML explainer for the current paper that opens offline, saved as explainer.html in the paper folder: explain the problem, the method, the key equations and the results in a consistent style, using only figures and numbers verified against the paper.",
+			"evidenceCheck": "Verify evidence",
+			"evidenceCheckPrompt": "Check where this claim comes from in the paper: for each statement, provide a clickable link to the section, page or figure and quote the supporting passage. If the paper does not actually support the claim, or the source cannot be found, say so directly rather than substituting something similar.",
+			"literatureReview": "Literature review",
+			"literatureReviewPrompt": "Conduct a systematic literature investigation of the topic “”: first define the questions to answer, then search from different angles and check that each citation is genuine and actually supports the claim it is cited for. Organize the report by the reliability of the evidence, and state which points are established, which remain disputed, and which have not been studied.",
+			"ideaEvaluation": "Evaluate idea",
+			"ideaEvaluationPrompt": "Evaluate this research idea: score it on five aspects — better results, faster, more capable, lower cost, wider applicability — then judge whether it is feasible given the time and effort I can invest, and look for defects that would make it untenable. Conclude with a reviewer's verdict and a recommended next step.",
+			"writingPolish": "Polish writing",
+			"writingPolishPrompt": "Rewrite the selected passage to top-venue standards: first establish the central point of the paragraph, then rewrite it sentence by sentence for clarity and smooth transitions, and finally check that every claim is supported by an experiment or a citation. Preserve the original meaning; do not alter it for the sake of fluent prose."
+		},
 		"customize": {
 			"title": "Customize composer",
 			"tabQuickActions": "Quick actions",
@@ -196,6 +210,8 @@
 			"showInAddMenu": "Also show in + menu",
 			"inAddMenuBadge": "+ Menu",
 			"pinBuiltinsLabel": "Pin + menu items to quick bar",
+			"builtinQuickActionsLabel": "Built-in quick actions",
+			"revertBuiltin": "Revert to default",
 			"save": "Save",
 			"cancel": "Cancel",
 			"done": "Done",

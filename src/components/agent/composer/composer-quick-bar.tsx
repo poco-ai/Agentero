@@ -12,6 +12,7 @@ import {
 	Pencil,
 	PinOff,
 	Plus,
+	RotateCcw,
 	SlidersHorizontal,
 	Trash2,
 } from "lucide-react";
@@ -35,7 +36,10 @@ import {
 	isComposerAddSection,
 } from "@/lib/agent/composer-add-menu";
 import {
-	type ComposerCustomQuickAction,
+	builtinQuickActionDef,
+	type ComposerPromptQuickAction,
+	isBuiltinQuickAction,
+	isBuiltinQuickActionModified,
 	useComposerQuickActions,
 } from "@/lib/agent/composer-quick-actions";
 import type { AcpCommand } from "@/lib/agent/slash-commands";
@@ -53,7 +57,7 @@ export type ComposerQuickBarProps = {
 	onAttachPath: (path: string) => void;
 	onAttachSkill: (skill: AgentSkill) => void;
 	onAttachCommand: (command: AcpCommand) => void;
-	onRunQuickAction: (action: ComposerCustomQuickAction) => void;
+	onRunQuickAction: (action: ComposerPromptQuickAction) => void;
 	onOpenCustomize: (
 		tab: "quickActions" | "addMenu",
 		editActionId?: string | "new" | null,
@@ -79,6 +83,9 @@ export function ComposerQuickBar({
 	const quickBarVisible = useComposerQuickActions((s) => s.quickBarVisible);
 	const removeQuickAction = useComposerQuickActions((s) => s.removeQuickAction);
 	const moveQuickAction = useComposerQuickActions((s) => s.moveQuickAction);
+	const resetBuiltinQuickAction = useComposerQuickActions(
+		(s) => s.resetBuiltinQuickAction,
+	);
 	const setQuickBarVisible = useComposerQuickActions(
 		(s) => s.setQuickBarVisible,
 	);
@@ -170,7 +177,10 @@ export function ComposerQuickBar({
 					const label = isBuiltin
 						? action.label?.trim() ||
 							t(COMPOSER_ADD_BUILTIN_META[action.builtinId].labelKey)
-						: action.label;
+						: isBuiltinQuickAction(action)
+							? action.label?.trim() ||
+								t(builtinQuickActionDef(action.builtinId).labelKey)
+							: action.label;
 
 					const icon = (() => {
 						if (isBuiltin) {
@@ -192,6 +202,15 @@ export function ComposerQuickBar({
 								>
 									<Pencil className="size-3.5" />
 									{t("composer.quickBar.edit")}
+								</ContextMenuItem>
+							) : null}
+							{isBuiltinQuickAction(action) &&
+							isBuiltinQuickActionModified(action) ? (
+								<ContextMenuItem
+									onSelect={() => resetBuiltinQuickAction(action.builtinId)}
+								>
+									<RotateCcw className="size-3.5" />
+									{t("composer.customize.revertBuiltin")}
 								</ContextMenuItem>
 							) : null}
 							<ContextMenuItem

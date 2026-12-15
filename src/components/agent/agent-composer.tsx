@@ -64,7 +64,7 @@ import {
 	extractVisualIds,
 	stripInlineTokens,
 } from "@/lib/agent/composer-inline-tokens";
-import type { ComposerCustomQuickAction } from "@/lib/agent/composer-quick-actions";
+import type { ComposerPromptQuickAction } from "@/lib/agent/composer-quick-actions";
 import { openMentionTarget } from "@/lib/agent/mention-open";
 import type { PlazaMentionEntry } from "@/lib/agent/plaza-mention";
 import {
@@ -347,7 +347,7 @@ export function AgentComposer(props: AgentComposerProps) {
 
 	const { onInsertPromptText } = props;
 	const handleRunQuickAction = useCallback(
-		(action: ComposerCustomQuickAction) => {
+		(action: ComposerPromptQuickAction) => {
 			onInsertPromptText(action.prompt);
 		},
 		[onInsertPromptText],

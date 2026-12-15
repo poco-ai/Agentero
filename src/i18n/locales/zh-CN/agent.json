@@ -174,6 +174,20 @@
 			"moveRight": "右移",
 			"hideBar": "隐藏快捷栏"
 		},
+		"builtinQuickActions": {
+			"paperRead": "论文精读",
+			"paperReadPrompt": "精读当前论文：先梳理它解决的问题、方法思路和实验结论，再按论文自身的详略写出讲义草稿，重点部分展开、简略部分从简；经我确认后再写入 NOTES.md。",
+			"paperHtmlExplainer": "HTML 讲解页",
+			"paperHtmlExplainerPrompt": "为当前论文制作一份可离线打开的 HTML 讲解页，保存到论文目录下的 explainer.html：说明问题、方法、关键公式和实验结论，排版风格保持统一；配图与数字只使用论文中已核对的内容；样式和脚本都写在文件内，不引用外部脚本、字体或 CDN。",
+			"evidenceCheck": "证据核验",
+			"evidenceCheckPrompt": "请核对这段结论在原文中的出处：逐条给出可点击的章节、页码或图号链接，并摘录支撑该结论的原文；如果论文并未直接支持这一说法，或确实找不到出处，请直接说明，不要用意思相近的内容替代。",
+			"literatureReview": "文献综述",
+			"literatureReviewPrompt": "就「」这个主题开展一次系统的文献调研：先明确要回答的问题，再从不同角度检索文献，逐条核对引用是否真实、是否确实支持所引论点；最后按证据的可靠程度组织报告，说明该领域哪些已成共识、哪些仍有争议、哪些尚无研究。",
+			"ideaEvaluation": "想法评估",
+			"ideaEvaluationPrompt": "评估这个研究想法：先从五个方面评分——效果更好、速度更快、能力更强、成本更低、适用范围更广——再结合我可投入的时间和精力判断是否可行，重点排查可能使其无法成立的缺陷，最后以审稿人的视角给出结论和下一步建议。",
+			"writingPolish": "写作润色",
+			"writingPolishPrompt": "按顶会标准改写我选中的段落：先明确这一段要表达的核心意思，再逐句改写，使表述更清晰、与上下文衔接更自然；最后检查每个说法是否都有实验或引用支撑。保持原意，不要为了行文流畅而改变所表达的内容。"
+		},
 		"customize": {
 			"title": "自定义输入框",
 			"tabQuickActions": "快捷操作",
@@ -196,6 +210,8 @@
 			"showInAddMenu": "同时显示在 + 菜单中",
 			"inAddMenuBadge": "+ 菜单",
 			"pinBuiltinsLabel": "固定 + 菜单项到快捷栏",
+			"builtinQuickActionsLabel": "内置快捷操作",
+			"revertBuiltin": "恢复默认内容",
 			"save": "保存",
 			"cancel": "取消",
 			"done": "完成",

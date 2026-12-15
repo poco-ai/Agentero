@@ -11,6 +11,7 @@
  */
 
 import { createStore, useStore } from "zustand";
+import i18n from "@/i18n";
 import {
 	COMPOSER_ADD_BUILTIN_IDS,
 	type ComposerAddBuiltinId,
@@ -52,6 +53,20 @@ export type ComposerQuickActionPrompt = {
 	showInAddMenu?: boolean;
 };
 
+/**
+ * Shipped prompt template. Only user overrides are persisted, so an untouched
+ * built-in keeps following the code default (label stays localized, template
+ * follows template updates).
+ */
+export type ComposerBuiltinQuickAction = {
+	id: string;
+	kind: "prompt";
+	builtinId: BuiltinQuickActionId;
+	/** User override; absent keeps the localized default label. */
+	label?: string;
+	prompt: string;
+};
+
 export type ComposerQuickActionBuiltin = {
 	id: string;
 	label?: string;
@@ -61,9 +76,144 @@ export type ComposerQuickActionBuiltin = {
 
 export type ComposerCustomQuickAction = ComposerQuickActionPrompt;
 
-export type ComposerQuickAction =
+export type ComposerPromptQuickAction =
 	| ComposerCustomQuickAction
+	| ComposerBuiltinQuickAction;
+
+export type ComposerQuickAction =
+	| ComposerPromptQuickAction
 	| ComposerQuickActionBuiltin;
+
+export const BUILTIN_QUICK_ACTION_IDS = [
+	"paperRead",
+	"paperHtmlExplainer",
+	"evidenceCheck",
+	"literatureReview",
+	"ideaEvaluation",
+	"writingPolish",
+] as const;
+
+export type BuiltinQuickActionId = (typeof BUILTIN_QUICK_ACTION_IDS)[number];
+
+export type BuiltinQuickActionDef = {
+	id: BuiltinQuickActionId;
+	labelKey: `composer.builtinQuickActions.${BuiltinQuickActionId}`;
+	promptKey: `composer.builtinQuickActions.${BuiltinQuickActionId}Prompt`;
+	skillId: string;
+	/** Shipped in the quick bar until the user removes it. */
+	defaultInBar: boolean;
+};
+
+export const BUILTIN_QUICK_ACTION_DEFS: readonly BuiltinQuickActionDef[] = [
+	{
+		id: "paperRead",
+		labelKey: "composer.builtinQuickActions.paperRead",
+		promptKey: "composer.builtinQuickActions.paperReadPrompt",
+		skillId: "paper-reader",
+		defaultInBar: true,
+	},
+	{
+		id: "paperHtmlExplainer",
+		labelKey: "composer.builtinQuickActions.paperHtmlExplainer",
+		promptKey: "composer.builtinQuickActions.paperHtmlExplainerPrompt",
+		skillId: "paper-html-explainer",
+		defaultInBar: true,
+	},
+	{
+		id: "ideaEvaluation",
+		labelKey: "composer.builtinQuickActions.ideaEvaluation",
+		promptKey: "composer.builtinQuickActions.ideaEvaluationPrompt",
+		skillId: "idea-evaluator",
+		defaultInBar: true,
+	},
+	{
+		id: "evidenceCheck",
+		labelKey: "composer.builtinQuickActions.evidenceCheck",
+		promptKey: "composer.builtinQuickActions.evidenceCheckPrompt",
+		skillId: "agentero-cli",
+		defaultInBar: false,
+	},
+	{
+		id: "literatureReview",
+		labelKey: "composer.builtinQuickActions.literatureReview",
+		promptKey: "composer.builtinQuickActions.literatureReviewPrompt",
+		skillId: "deep-research",
+		defaultInBar: false,
+	},
+	{
+		id: "writingPolish",
+		labelKey: "composer.builtinQuickActions.writingPolish",
+		promptKey: "composer.builtinQuickActions.writingPolishPrompt",
+		skillId: "research-paper-writing",
+		defaultInBar: false,
+	},
+];
+
+const BUILTIN_QUICK_ACTION_DEF_BY_ID = Object.fromEntries(
+	BUILTIN_QUICK_ACTION_DEFS.map((def) => [def.id, def]),
+) as Record<BuiltinQuickActionId, BuiltinQuickActionDef>;
+
+const BUILTIN_QUICK_ACTION_ID_SET = new Set<string>(BUILTIN_QUICK_ACTION_IDS);
+
+export function isBuiltinQuickActionId(
+	value: unknown,
+): value is BuiltinQuickActionId {
+	return typeof value === "string" && BUILTIN_QUICK_ACTION_ID_SET.has(value);
+}
+
+export function builtinQuickActionDef(
+	id: BuiltinQuickActionId,
+): BuiltinQuickActionDef {
+	return BUILTIN_QUICK_ACTION_DEF_BY_ID[id];
+}
+
+/** Default template in the current app language, with the skill token attached. */
+export function builtinQuickActionPrompt(id: BuiltinQuickActionId): string {
+	const def = builtinQuickActionDef(id);
+	return `${encodeSkillToken(def.skillId)} ${i18n.t(`agent:${def.promptKey}`)}`;
+}
+
+/** Stable entry id for a built-in quick action. */
+export function builtinPromptActionId(id: BuiltinQuickActionId): string {
+	return `builtin-qa:${id}`;
+}
+
+export function createBuiltinQuickAction(
+	id: BuiltinQuickActionId,
+): ComposerBuiltinQuickAction {
+	return {
+		id: builtinPromptActionId(id),
+		kind: "prompt",
+		builtinId: id,
+		prompt: builtinQuickActionPrompt(id),
+	};
+}
+
+export function isBuiltinQuickAction(
+	action: ComposerQuickAction,
+): action is ComposerBuiltinQuickAction {
+	return (
+		action.kind === "prompt" &&
+		"builtinId" in action &&
+		isBuiltinQuickActionId(action.builtinId)
+	);
+}
+
+export function isCustomQuickAction(
+	action: ComposerQuickAction,
+): action is ComposerCustomQuickAction {
+	return action.kind === "prompt" && !isBuiltinQuickAction(action);
+}
+
+/** True when the user changed the label or template away from the default. */
+export function isBuiltinQuickActionModified(
+	action: ComposerBuiltinQuickAction,
+): boolean {
+	return (
+		Boolean(action.label?.trim()) ||
+		action.prompt !== builtinQuickActionPrompt(action.builtinId)
+	);
+}
 
 export type ComposerQuickActionInput =
 	| (Omit<ComposerQuickActionPrompt, "id"> & { id?: string })
@@ -76,6 +226,8 @@ export type ComposerQuickActionPatch =
 export type ComposerQuickActionsPrefs = {
 	addMenuOrder: ComposerAddBuiltinId[];
 	hiddenAddMenuIds: ComposerAddBuiltinId[];
+	/** Built-in quick actions the user removed from the quick bar. */
+	hiddenQuickActionIds: BuiltinQuickActionId[];
 	quickActions: ComposerQuickAction[];
 	quickBarVisible: boolean;
 };
@@ -101,6 +253,12 @@ export type ComposerQuickActionsState = ComposerQuickActionsPrefs & {
 	) => void;
 	moveQuickAction: (id: string, direction: -1 | 1) => void;
 	togglePinBuiltin: (builtinId: ComposerAddBuiltinId) => boolean;
+	toggleBuiltinQuickAction: (builtinId: BuiltinQuickActionId) => boolean;
+	updateBuiltinQuickAction: (
+		builtinId: BuiltinQuickActionId,
+		patch: { label?: string | null; prompt?: string },
+	) => boolean;
+	resetBuiltinQuickAction: (builtinId: BuiltinQuickActionId) => boolean;
 	setQuickBarVisible: (visible: boolean) => void;
 	resetDefaults: () => void;
 };
@@ -109,7 +267,10 @@ export function createDefaultComposerQuickActionsPrefs(): ComposerQuickActionsPr
 	return {
 		addMenuOrder: [...DEFAULT_ADD_MENU_BUILTIN_IDS],
 		hiddenAddMenuIds: [],
-		quickActions: [],
+		hiddenQuickActionIds: [],
+		quickActions: BUILTIN_QUICK_ACTION_DEFS.filter(
+			(def) => def.defaultInBar,
+		).map((def) => createBuiltinQuickAction(def.id)),
 		quickBarVisible: true,
 	};
 }
@@ -170,11 +331,42 @@ function normalizeHiddenAddMenuIds(raw: unknown): ComposerAddBuiltinId[] {
 	return hidden;
 }
 
+function normalizeHiddenQuickActionIds(raw: unknown): BuiltinQuickActionId[] {
+	if (!Array.isArray(raw)) return [];
+	const seen = new Set<BuiltinQuickActionId>();
+	const hidden: BuiltinQuickActionId[] = [];
+	for (const item of raw) {
+		if (isBuiltinQuickActionId(item) && !seen.has(item)) {
+			seen.add(item);
+			hidden.push(item);
+		}
+	}
+	return hidden;
+}
+
+function sanitizeBuiltinQuickAction(
+	raw: Record<string, unknown>,
+): ComposerBuiltinQuickAction | null {
+	if (!isBuiltinQuickActionId(raw.builtinId)) return null;
+	const label = typeof raw.label === "string" ? raw.label.trim() : "";
+	const prompt = typeof raw.prompt === "string" ? raw.prompt.trim() : "";
+	return {
+		id: builtinPromptActionId(raw.builtinId),
+		kind: "prompt",
+		builtinId: raw.builtinId,
+		...(label ? { label } : {}),
+		prompt: prompt || builtinQuickActionPrompt(raw.builtinId),
+	};
+}
+
 function sanitizeQuickAction(
 	raw: unknown,
 	fallbackId?: string,
 ): ComposerQuickAction | null {
 	if (!isRecord(raw)) return null;
+	if (raw.kind === "prompt" && isBuiltinQuickActionId(raw.builtinId)) {
+		return sanitizeBuiltinQuickAction(raw);
+	}
 	const rawId = typeof raw.id === "string" ? raw.id.trim() : "";
 	const id = rawId || fallbackId?.trim() || "";
 	if (!id) return null;
@@ -239,6 +431,7 @@ function normalizeQuickActions(raw: unknown): ComposerQuickAction[] {
 	if (!Array.isArray(raw)) return [];
 	const seenIds = new Set<string>();
 	const seenBuiltins = new Set<ComposerAddBuiltinId>();
+	const seenBuiltinQuickActions = new Set<BuiltinQuickActionId>();
 	const actions: ComposerQuickAction[] = [];
 
 	for (const entry of raw) {
@@ -249,10 +442,33 @@ function normalizeQuickActions(raw: unknown): ComposerQuickAction[] {
 			if (seenBuiltins.has(sanitized.builtinId)) continue;
 			seenBuiltins.add(sanitized.builtinId);
 		}
+		if (isBuiltinQuickAction(sanitized)) {
+			if (seenBuiltinQuickActions.has(sanitized.builtinId)) continue;
+			seenBuiltinQuickActions.add(sanitized.builtinId);
+		}
 		seenIds.add(sanitized.id);
 		actions.push(sanitized);
 	}
 	return actions;
+}
+
+/** Append shipped built-ins the user has neither kept nor removed. */
+function seedBuiltinQuickActions(
+	actions: ComposerQuickAction[],
+	hidden: readonly BuiltinQuickActionId[],
+): ComposerQuickAction[] {
+	const present = new Set(
+		actions.filter(isBuiltinQuickAction).map((action) => action.builtinId),
+	);
+	const hiddenSet = new Set(hidden);
+	const seeded = [...actions];
+	for (const def of BUILTIN_QUICK_ACTION_DEFS) {
+		if (!def.defaultInBar || present.has(def.id) || hiddenSet.has(def.id)) {
+			continue;
+		}
+		seeded.push(createBuiltinQuickAction(def.id));
+	}
+	return seeded;
 }
 
 /**
@@ -264,10 +480,17 @@ export function normalizeComposerQuickActionsPrefs(
 	raw: unknown,
 ): ComposerQuickActionsPrefs {
 	if (!isRecord(raw)) return createDefaultComposerQuickActionsPrefs();
+	const hiddenQuickActionIds = normalizeHiddenQuickActionIds(
+		raw.hiddenQuickActionIds,
+	);
 	return {
 		addMenuOrder: normalizeAddMenuOrder(raw.addMenuOrder),
 		hiddenAddMenuIds: normalizeHiddenAddMenuIds(raw.hiddenAddMenuIds),
-		quickActions: normalizeQuickActions(raw.quickActions),
+		hiddenQuickActionIds,
+		quickActions: seedBuiltinQuickActions(
+			normalizeQuickActions(raw.quickActions),
+			hiddenQuickActionIds,
+		),
 		quickBarVisible:
 			typeof raw.quickBarVisible === "boolean" ? raw.quickBarVisible : true,
 	};
@@ -287,23 +510,40 @@ export function readComposerQuickActionsPrefs(
 	return normalizeComposerQuickActionsPrefs(stored);
 }
 
+/** Persist built-ins as overrides so untouched entries keep following code defaults. */
+function toStoredQuickAction(action: ComposerQuickAction): unknown {
+	if (!isBuiltinQuickAction(action)) return action;
+	const stored: Record<string, unknown> = {
+		id: action.id,
+		kind: "prompt",
+		builtinId: action.builtinId,
+	};
+	const label = action.label?.trim();
+	if (label) stored.label = label;
+	if (action.prompt !== builtinQuickActionPrompt(action.builtinId)) {
+		stored.prompt = action.prompt;
+	}
+	return stored;
+}
+
 export function writeComposerQuickActionsPrefs(
 	prefs: ComposerQuickActionsPrefs,
 	storage?: StorageLike | null,
 ): ComposerQuickActionsPrefs {
 	const normalized = normalizeComposerQuickActionsPrefs(prefs);
+	const stored = {
+		...normalized,
+		quickActions: normalized.quickActions.map(toStoredQuickAction),
+	};
 	if (storage === undefined) {
-		writeJsonStorage(COMPOSER_QUICK_ACTIONS_STORAGE_KEY, normalized);
+		writeJsonStorage(COMPOSER_QUICK_ACTIONS_STORAGE_KEY, stored);
 	} else {
-		writeJsonStorage(COMPOSER_QUICK_ACTIONS_STORAGE_KEY, normalized, storage);
+		writeJsonStorage(COMPOSER_QUICK_ACTIONS_STORAGE_KEY, stored, storage);
 	}
 	return normalized;
 }
 
-function sameBuiltinList(
-	a: readonly ComposerAddBuiltinId[],
-	b: readonly ComposerAddBuiltinId[],
-): boolean {
+function sameIdList<T>(a: readonly T[], b: readonly T[]): boolean {
 	return a.length === b.length && a.every((id, index) => id === b[index]);
 }
 
@@ -312,6 +552,10 @@ function sameQuickAction(
 	b: ComposerQuickAction,
 ): boolean {
 	if (a.id !== b.id || a.kind !== b.kind || a.label !== b.label) return false;
+	if (isBuiltinQuickAction(a) || isBuiltinQuickAction(b)) {
+		if (!isBuiltinQuickAction(a) || !isBuiltinQuickAction(b)) return false;
+		return a.builtinId === b.builtinId && a.prompt === b.prompt;
+	}
 	if (a.kind === "prompt" && b.kind === "prompt") {
 		return a.prompt === b.prompt && a.showInAddMenu === b.showInAddMenu;
 	}
@@ -327,8 +571,9 @@ function samePrefs(
 ): boolean {
 	return (
 		a.quickBarVisible === b.quickBarVisible &&
-		sameBuiltinList(a.addMenuOrder, b.addMenuOrder) &&
-		sameBuiltinList(a.hiddenAddMenuIds, b.hiddenAddMenuIds) &&
+		sameIdList(a.addMenuOrder, b.addMenuOrder) &&
+		sameIdList(a.hiddenAddMenuIds, b.hiddenAddMenuIds) &&
+		sameIdList(a.hiddenQuickActionIds, b.hiddenQuickActionIds) &&
 		a.quickActions.length === b.quickActions.length &&
 		a.quickActions.every((item, index) => {
 			const other = b.quickActions[index];
@@ -363,7 +608,7 @@ function moveIndex<T>(
 export function isQuickActionInAddMenu(
 	action: ComposerQuickAction,
 ): action is ComposerCustomQuickAction {
-	return action.kind !== "builtin" && action.showInAddMenu === true;
+	return isCustomQuickAction(action) && action.showInAddMenu === true;
 }
 
 /** Ordered built-in "+" menu items with hidden items filtered out. */
@@ -397,6 +642,7 @@ function extractPrefs(
 	return {
 		addMenuOrder: state.addMenuOrder,
 		hiddenAddMenuIds: state.hiddenAddMenuIds,
+		hiddenQuickActionIds: state.hiddenQuickActionIds,
 		quickActions: state.quickActions,
 		quickBarVisible: state.quickBarVisible,
 	};
@@ -486,6 +732,9 @@ export const composerQuickActionsStore = createStore<ComposerQuickActionsState>(
 				if (index === -1) return null;
 				const existing = current.quickActions[index];
 				if (!existing) return null;
+				// Built-in templates are edited through updateBuiltinQuickAction so
+				// their overrides stay separate from the code defaults.
+				if (isBuiltinQuickAction(existing)) return null;
 
 				const targetKind = patch.kind ?? existing.kind;
 				const candidate =
@@ -525,11 +774,17 @@ export const composerQuickActionsStore = createStore<ComposerQuickActionsState>(
 
 			removeQuickAction: (id) => {
 				const current = extractPrefs(get());
-				const quickActions = current.quickActions.filter(
-					(action) => action.id !== id,
-				);
-				if (quickActions.length === current.quickActions.length) return false;
-				commit({ ...current, quickActions });
+				const target = current.quickActions.find((action) => action.id === id);
+				if (!target) return false;
+				commit({
+					...current,
+					quickActions: current.quickActions.filter(
+						(action) => action.id !== id,
+					),
+					hiddenQuickActionIds: isBuiltinQuickAction(target)
+						? [...current.hiddenQuickActionIds, target.builtinId]
+						: current.hiddenQuickActionIds,
+				});
 				return true;
 			},
 
@@ -601,6 +856,78 @@ export const composerQuickActionsStore = createStore<ComposerQuickActionsState>(
 					...current,
 					quickActions: [...current.quickActions, pinned],
 				});
+				return true;
+			},
+
+			toggleBuiltinQuickAction: (builtinId) => {
+				if (!isBuiltinQuickActionId(builtinId)) return false;
+				const current = extractPrefs(get());
+				const existing = current.quickActions.find(
+					(action) =>
+						isBuiltinQuickAction(action) && action.builtinId === builtinId,
+				);
+				if (existing) {
+					commit({
+						...current,
+						quickActions: current.quickActions.filter(
+							(action) => action.id !== existing.id,
+						),
+						hiddenQuickActionIds: [...current.hiddenQuickActionIds, builtinId],
+					});
+					return false;
+				}
+				commit({
+					...current,
+					quickActions: [
+						...current.quickActions,
+						createBuiltinQuickAction(builtinId),
+					],
+					hiddenQuickActionIds: current.hiddenQuickActionIds.filter(
+						(id) => id !== builtinId,
+					),
+				});
+				return true;
+			},
+
+			updateBuiltinQuickAction: (builtinId, patch) => {
+				if (!isBuiltinQuickActionId(builtinId)) return false;
+				const current = extractPrefs(get());
+				const index = current.quickActions.findIndex(
+					(action) =>
+						isBuiltinQuickAction(action) && action.builtinId === builtinId,
+				);
+				const existing = current.quickActions[index];
+				if (!existing || !isBuiltinQuickAction(existing)) return false;
+				const prompt =
+					patch.prompt === undefined ? existing.prompt : patch.prompt.trim();
+				if (!prompt) return false;
+				const label =
+					patch.label === undefined
+						? existing.label
+						: (patch.label?.trim() ?? "");
+				const quickActions = [...current.quickActions];
+				quickActions[index] = {
+					id: existing.id,
+					kind: "prompt",
+					builtinId,
+					prompt,
+					...(label ? { label } : {}),
+				};
+				commit({ ...current, quickActions });
+				return true;
+			},
+
+			resetBuiltinQuickAction: (builtinId) => {
+				if (!isBuiltinQuickActionId(builtinId)) return false;
+				const current = extractPrefs(get());
+				const index = current.quickActions.findIndex(
+					(action) =>
+						isBuiltinQuickAction(action) && action.builtinId === builtinId,
+				);
+				if (index === -1) return false;
+				const quickActions = [...current.quickActions];
+				quickActions[index] = createBuiltinQuickAction(builtinId);
+				commit({ ...current, quickActions });
 				return true;
 			},
 
@@ -678,3 +1005,9 @@ if (
 		syncChannel = null;
 	});
 }
+
+// Untouched built-ins resolve their default template in the current language,
+// so a locale switch has to re-resolve the persisted overrides.
+i18n.on("languageChanged", () => {
+	reloadComposerQuickActions();
+});

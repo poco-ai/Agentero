@@ -65,11 +65,18 @@ import {
 	replaceTrailingTriggerWithToken,
 } from "@/lib/agent/composer-inline-tokens";
 import {
+	BUILTIN_QUICK_ACTION_DEFS,
+	type BuiltinQuickActionId,
+	builtinQuickActionDef,
 	type ComposerAddBuiltinId,
-	type ComposerCustomQuickAction,
+	type ComposerBuiltinQuickAction,
+	type ComposerPromptQuickAction,
 	type ComposerQuickAction,
 	composerQuickActionsStore,
 	hasPinnedBuiltin,
+	isBuiltinQuickAction,
+	isBuiltinQuickActionModified,
+	isCustomQuickAction,
 	useComposerQuickActions,
 } from "@/lib/agent/composer-quick-actions";
 import {
@@ -124,6 +131,7 @@ const defaultLabelForPath = (path: string) => mentionChipLabel(path);
 type ActionDraft = {
 	mode: "new" | "edit";
 	actionId: string | null;
+	builtinId: BuiltinQuickActionId | null;
 	label: string;
 	prompt: string;
 	showInAddMenu: boolean;
@@ -174,19 +182,24 @@ function createEmptyDraft(): ActionDraft {
 	return {
 		mode: "new",
 		actionId: null,
+		builtinId: null,
 		label: "",
 		prompt: "",
 		showInAddMenu: false,
 	};
 }
 
-function createDraftFromAction(action: ComposerCustomQuickAction): ActionDraft {
+function createDraftFromAction(
+	action: ComposerPromptQuickAction,
+	label: string,
+): ActionDraft {
 	return {
 		mode: "edit",
 		actionId: action.id,
-		label: action.label,
+		builtinId: isBuiltinQuickAction(action) ? action.builtinId : null,
+		label,
 		prompt: action.prompt,
-		showInAddMenu: action.showInAddMenu === true,
+		showInAddMenu: isCustomQuickAction(action) && action.showInAddMenu === true,
 	};
 }
 
@@ -226,6 +239,9 @@ export function ComposerCustomizeDialog({
 		removeQuickAction,
 		reorderQuickActions,
 		togglePinBuiltin,
+		toggleBuiltinQuickAction,
+		updateBuiltinQuickAction,
+		resetBuiltinQuickAction,
 		setQuickBarVisible,
 		resetDefaults,
 	} = useComposerQuickActions();
@@ -264,6 +280,25 @@ export function ComposerCustomizeDialog({
 	const skillLabel = useCallback(
 		(skillId: string) => skillById.get(skillId)?.name ?? skillId,
 		[skillById],
+	);
+
+	const actionDisplayLabel = useCallback(
+		(action: ComposerQuickAction): string => {
+			if (action.kind === "builtin") {
+				return (
+					action.label ||
+					t(COMPOSER_ADD_BUILTIN_META[action.builtinId].labelKey)
+				);
+			}
+			if (isBuiltinQuickAction(action)) {
+				return (
+					action.label?.trim() ||
+					t(builtinQuickActionDef(action.builtinId).labelKey)
+				);
+			}
+			return action.label;
+		},
+		[t],
 	);
 
 	const [tab, setTab] = useState<ComposerCustomizeTab>(initialTab);
@@ -323,12 +358,19 @@ export function ComposerCustomizeDialog({
 				.getState()
 				.quickActions.find((item) => item.id === initialEditActionId);
 			if (existing && existing.kind !== "builtin") {
-				setDraft(createDraftFromAction(existing));
+				setDraft(createDraftFromAction(existing, actionDisplayLabel(existing)));
 				return;
 			}
 		}
 		setDraft(editorOnly ? createEmptyDraft() : null);
-	}, [open, initialTab, initialEditActionId, editorOnly, resetTemplateMenu]);
+	}, [
+		open,
+		initialTab,
+		initialEditActionId,
+		editorOnly,
+		resetTemplateMenu,
+		actionDisplayLabel,
+	]);
 
 	const promptText = draft?.prompt ?? "";
 	const embeddedMentionPaths = useMemo(
@@ -687,10 +729,7 @@ export function ComposerCustomizeDialog({
 	);
 
 	const customQuickActions = useMemo(
-		() =>
-			quickActions.filter(
-				(item): item is ComposerCustomQuickAction => item.kind !== "builtin",
-			),
+		() => quickActions.filter(isCustomQuickAction),
 		[quickActions],
 	);
 
@@ -716,16 +755,30 @@ export function ComposerCustomizeDialog({
 
 	const handleSaveDraft = useCallback(() => {
 		if (!draft || !canSaveDraft) return;
-		const payload = {
-			kind: "prompt" as const,
-			label: draft.label.trim(),
-			prompt: draft.prompt.trim(),
-			showInAddMenu: draft.showInAddMenu ? true : undefined,
-		};
-		const saved =
-			draft.mode === "edit" && draft.actionId
-				? updateQuickAction(draft.actionId, payload)
-				: addQuickAction(payload);
+		const label = draft.label.trim();
+		const prompt = draft.prompt.trim();
+		const saved = draft.builtinId
+			? updateBuiltinQuickAction(draft.builtinId, {
+					// Saving the localized default must not pin the label to one language.
+					label:
+						label === t(builtinQuickActionDef(draft.builtinId).labelKey)
+							? null
+							: label,
+					prompt,
+				})
+			: draft.mode === "edit" && draft.actionId
+				? updateQuickAction(draft.actionId, {
+						kind: "prompt",
+						label,
+						prompt,
+						showInAddMenu: draft.showInAddMenu ? true : undefined,
+					})
+				: addQuickAction({
+						kind: "prompt",
+						label,
+						prompt,
+						showInAddMenu: draft.showInAddMenu ? true : undefined,
+					});
 
 		if (saved) {
 			if (editorOnly) {
@@ -741,6 +794,8 @@ export function ComposerCustomizeDialog({
 		editorOnly,
 		onOpenChange,
 		openDraft,
+		t,
+		updateBuiltinQuickAction,
 		updateQuickAction,
 	]);
 
@@ -862,14 +917,47 @@ export function ComposerCustomizeDialog({
 			.trim();
 	};
 
-	const actionDisplayLabel = (action: ComposerQuickAction): string => {
-		if (action.kind === "builtin") {
-			return (
-				action.label || t(COMPOSER_ADD_BUILTIN_META[action.builtinId].labelKey)
+	const draftBuiltinModified = useMemo(() => {
+		if (!draft?.builtinId) return false;
+		const existing = quickActions.find(
+			(item): item is ComposerBuiltinQuickAction =>
+				isBuiltinQuickAction(item) && item.builtinId === draft.builtinId,
+		);
+		return existing ? isBuiltinQuickActionModified(existing) : false;
+	}, [draft?.builtinId, quickActions]);
+
+	const handleRevertBuiltin = useCallback(() => {
+		const builtinId = draft?.builtinId;
+		if (!builtinId) return;
+		resetBuiltinQuickAction(builtinId);
+		const existing = composerQuickActionsStore
+			.getState()
+			.quickActions.find(
+				(item) => isBuiltinQuickAction(item) && item.builtinId === builtinId,
 			);
+		if (existing && isBuiltinQuickAction(existing)) {
+			openDraft(createDraftFromAction(existing, actionDisplayLabel(existing)));
 		}
-		return action.label;
-	};
+	}, [
+		actionDisplayLabel,
+		draft?.builtinId,
+		openDraft,
+		resetBuiltinQuickAction,
+	]);
+
+	const revertBuiltinButton = draft?.builtinId ? (
+		<Button
+			type="button"
+			variant="ghost"
+			size="sm"
+			className="apple-press rounded-xl text-muted-foreground hover:text-foreground"
+			disabled={!draftBuiltinModified}
+			onClick={handleRevertBuiltin}
+		>
+			<RotateCcw className="size-3.5" />
+			{t("composer.customize.revertBuiltin")}
+		</Button>
+	) : null;
 
 	const hasSlashCompletions =
 		uniqueCommands.length > 0 || uniqueSkills.length > 0;
@@ -1118,12 +1206,15 @@ export function ComposerCustomizeDialog({
 
 						<div className="min-h-0 flex-1 space-y-3 overflow-y-auto pr-0.5 pb-1">
 							{renderDraftFields(activeEditorDraft)}
-							<div className="pt-0.5">
-								{renderShowInAddMenuCheckbox(activeEditorDraft)}
-							</div>
+							{activeEditorDraft.builtinId ? null : (
+								<div className="pt-0.5">
+									{renderShowInAddMenuCheckbox(activeEditorDraft)}
+								</div>
+							)}
 						</div>
 
 						<DialogFooter>
+							{revertBuiltinButton}
 							<Button
 								type="button"
 								variant="ghost"
@@ -1246,7 +1337,9 @@ export function ComposerCustomizeDialog({
 
 											{/* Also show in + menu */}
 											<div className="flex items-center justify-between gap-2 pt-0.5">
-												{renderShowInAddMenuCheckbox(draft)}
+												{draft.builtinId
+													? revertBuiltinButton
+													: renderShowInAddMenuCheckbox(draft)}
 												<div className="flex items-center gap-1.5">
 													<Button
 														type="button"
@@ -1401,12 +1494,17 @@ export function ComposerCustomizeDialog({
 																			<span className="truncate text-xs font-medium text-foreground">
 																				{actionDisplayLabel(action)}
 																			</span>
-																			{action.kind !== "builtin" &&
+																			{isCustomQuickAction(action) &&
 																			action.showInAddMenu ? (
 																				<span className="shrink-0 rounded bg-muted px-1 py-0.5 text-[10px] font-medium text-muted-foreground">
 																					{t(
 																						"composer.customize.inAddMenuBadge",
 																					)}
+																				</span>
+																			) : null}
+																			{isBuiltinQuickAction(action) ? (
+																				<span className="shrink-0 rounded bg-muted px-1 py-0.5 text-[10px] font-medium text-muted-foreground">
+																					{t("composer.customize.kindBuiltin")}
 																				</span>
 																			) : null}
 																		</div>
@@ -1424,7 +1522,10 @@ export function ComposerCustomizeDialog({
 																				title={t("composer.quickBar.edit")}
 																				onClick={() =>
 																					openDraft(
-																						createDraftFromAction(action),
+																						createDraftFromAction(
+																							action,
+																							actionDisplayLabel(action),
+																						),
 																					)
 																				}
 																			>
@@ -1497,6 +1598,39 @@ export function ComposerCustomizeDialog({
 																		pinned ? "opacity-90" : "opacity-35",
 																	)}
 																/>
+															</button>
+														);
+													})}
+												</div>
+											</div>
+
+											{/* Built-in quick actions */}
+											<div className="space-y-1.5 pt-0.5">
+												<p className="px-0.5 text-xs font-medium text-muted-foreground">
+													{t("composer.customize.builtinQuickActionsLabel")}
+												</p>
+												<div className="flex flex-wrap gap-1.5">
+													{BUILTIN_QUICK_ACTION_DEFS.map((def) => {
+														const enabled = quickActions.some(
+															(action) =>
+																isBuiltinQuickAction(action) &&
+																action.builtinId === def.id,
+														);
+														return (
+															<button
+																key={def.id}
+																type="button"
+																aria-pressed={enabled}
+																onClick={() => toggleBuiltinQuickAction(def.id)}
+																className={cn(
+																	"apple-press inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium transition-colors",
+																	enabled
+																		? "bg-primary/12 text-foreground ring-1 ring-inset ring-primary/30"
+																		: "bg-foreground/[0.045] text-muted-foreground hover:bg-foreground/[0.08] hover:text-foreground",
+																)}
+															>
+																<Zap className="size-3" />
+																<span>{t(def.labelKey)}</span>
 															</button>
 														);
 													})}
