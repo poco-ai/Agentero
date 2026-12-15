@@ -1,5 +1,7 @@
 import {
 	AtSign,
+	ChevronDown,
+	ChevronLeft,
 	GripVertical,
 	type LucideIcon,
 	MessageSquareText,
@@ -12,7 +14,6 @@ import {
 	Sparkles,
 	SquareTerminal,
 	Trash2,
-	X,
 	Zap,
 } from "lucide-react";
 import type {
@@ -51,6 +52,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Popover, PopoverAnchor } from "@/components/ui/popover";
+import { QuietIconButton } from "@/components/ui/quiet-icon-button";
 import { Switch } from "@/components/ui/switch";
 import type { AgentSkill } from "@/lib/agent/api";
 import {
@@ -748,6 +750,21 @@ export function ComposerCustomizeDialog({
 		() => quickActions.filter(isCustomQuickAction),
 		[quickActions],
 	);
+	const availableBuiltinQuickActions = useMemo(
+		() =>
+			BUILTIN_QUICK_ACTION_DEFS.filter(
+				(def) =>
+					!quickActions.some(
+						(action) =>
+							isBuiltinQuickAction(action) && action.builtinId === def.id,
+					),
+			),
+		[quickActions],
+	);
+	const availableAddMenuTools = useMemo(
+		() => addMenuOrder.filter((id) => !hasPinnedBuiltin(quickActions, id)),
+		[addMenuOrder, quickActions],
+	);
 
 	const autoScrollQuickList = useCallback(
 		(event: ReactDragEvent<HTMLElement>) => {
@@ -1267,81 +1284,80 @@ export function ComposerCustomizeDialog({
 						</DialogHeader>
 
 						{/* Sliding segmented control */}
-						<div
-							role="tablist"
-							aria-label={t("composer.customize.title")}
-							className="relative grid shrink-0 grid-cols-2 rounded-xl bg-foreground/[0.055] p-1"
-						>
-							<span
-								aria-hidden
-								className={cn(
-									"pointer-events-none absolute top-1 bottom-1 left-1 w-[calc(50%-4px)] rounded-lg bg-background shadow-raised transition-transform duration-150 ease-[var(--motion-ease-out)] motion-reduce:transition-none",
-									tab === "addMenu" && "translate-x-full",
-								)}
-							/>
-							<button
-								type="button"
-								role="tab"
-								aria-selected={tab === "quickActions"}
-								onClick={() => setTab("quickActions")}
-								className={cn(
-									"relative z-10 flex items-center justify-center gap-1.5 rounded-lg py-1.5 text-xs font-medium transition-colors duration-100",
-									tab === "quickActions"
-										? "text-foreground"
-										: "text-muted-foreground hover:text-foreground",
-								)}
+						{!draft ? (
+							<div
+								role="tablist"
+								aria-label={t("composer.customize.title")}
+								className="relative grid shrink-0 grid-cols-2 rounded-xl bg-foreground/[0.055] p-1"
 							>
-								<Zap className="size-3.5" />
-								<span>{t("composer.customize.tabQuickActions")}</span>
-							</button>
-							<button
-								type="button"
-								role="tab"
-								aria-selected={tab === "addMenu"}
-								onClick={() => {
-									setTab("addMenu");
-									openDraft(null);
-								}}
-								className={cn(
-									"relative z-10 flex items-center justify-center gap-1.5 rounded-lg py-1.5 text-xs font-medium transition-colors duration-100",
-									tab === "addMenu"
-										? "text-foreground"
-										: "text-muted-foreground hover:text-foreground",
-								)}
-							>
-								<Plus className="size-3.5" />
-								<span>{t("composer.customize.tabAddMenu")}</span>
-							</button>
-						</div>
+								<span
+									aria-hidden
+									className={cn(
+										"pointer-events-none absolute top-1 bottom-1 left-1 w-[calc(50%-4px)] rounded-lg bg-background shadow-raised transition-transform duration-150 ease-[var(--motion-ease-out)] motion-reduce:transition-none",
+										tab === "addMenu" && "translate-x-full",
+									)}
+								/>
+								<button
+									type="button"
+									role="tab"
+									aria-selected={tab === "quickActions"}
+									onClick={() => setTab("quickActions")}
+									className={cn(
+										"relative z-10 flex items-center justify-center gap-1.5 rounded-lg py-1.5 text-xs font-medium transition-colors duration-100",
+										tab === "quickActions"
+											? "text-foreground"
+											: "text-muted-foreground hover:text-foreground",
+									)}
+								>
+									<Zap className="size-3.5" />
+									<span>{t("composer.customize.tabQuickActions")}</span>
+								</button>
+								<button
+									type="button"
+									role="tab"
+									aria-selected={tab === "addMenu"}
+									onClick={() => {
+										setTab("addMenu");
+										openDraft(null);
+									}}
+									className={cn(
+										"relative z-10 flex items-center justify-center gap-1.5 rounded-lg py-1.5 text-xs font-medium transition-colors duration-100",
+										tab === "addMenu"
+											? "text-foreground"
+											: "text-muted-foreground hover:text-foreground",
+									)}
+								>
+									<Plus className="size-3.5" />
+									<span>{t("composer.customize.tabAddMenu")}</span>
+								</button>
+							</div>
+						) : null}
 
 						<div className="min-h-0 flex-1 overflow-y-auto pr-0.5">
 							{tab === "quickActions" ? (
 								<div className="space-y-3 pb-1">
 									{/* Quick bar visibility toggle */}
-									<div className="flex items-center justify-between gap-3 rounded-xl border border-border/70 bg-muted/30 px-3 py-2">
-										<Label
-											htmlFor={`${baseId}-quick-bar-visible`}
-											className="cursor-pointer text-xs font-medium text-foreground"
-										>
-											{t("composer.customize.showQuickBar")}
-										</Label>
-										<Switch
-											id={`${baseId}-quick-bar-visible`}
-											size="sm"
-											checked={quickBarVisible}
-											onCheckedChange={setQuickBarVisible}
-										/>
-									</div>
+									{!draft ? (
+										<div className="flex items-center justify-between gap-3 rounded-xl border border-border/70 bg-muted/30 px-3 py-2">
+											<Label
+												htmlFor={`${baseId}-quick-bar-visible`}
+												className="cursor-pointer text-xs font-medium text-foreground"
+											>
+												{t("composer.customize.showQuickBar")}
+											</Label>
+											<Switch
+												id={`${baseId}-quick-bar-visible`}
+												size="sm"
+												checked={quickBarVisible}
+												onCheckedChange={setQuickBarVisible}
+											/>
+										</div>
+									) : null}
 
-									{/* Inline add/edit form replaces the list while open */}
+									{/* Editor sub-view replaces the list while open */}
 									{draft ? (
-										<div className="space-y-2.5 rounded-xl border border-border bg-muted/35 p-3">
-											<div className="flex items-center justify-between gap-2">
-												<span className="text-xs font-medium text-foreground">
-													{draft.mode === "edit"
-														? t("composer.customize.editAction")
-														: t("composer.customize.newAction")}
-												</span>
+										<div className="space-y-3 rounded-xl border border-border bg-muted/35 p-3">
+											<div className="flex items-center gap-2">
 												<Button
 													type="button"
 													variant="ghost"
@@ -1349,18 +1365,29 @@ export function ComposerCustomizeDialog({
 													aria-label={t("composer.customize.cancel")}
 													onClick={() => openDraft(null)}
 												>
-													<X className="size-3.5" />
+													<ChevronLeft className="size-3.5" />
 												</Button>
+												<span className="min-w-0 flex-1 text-sm font-medium text-foreground">
+													{draft.mode === "edit"
+														? t("composer.customize.editAction")
+														: t("composer.customize.newAction")}
+												</span>
+												{draft.builtinId ? (
+													<span className="shrink-0 rounded bg-muted px-1 py-0.5 text-[10px] font-medium text-muted-foreground">
+														{t("composer.customize.kindBuiltin")}
+													</span>
+												) : null}
 											</div>
 
 											{renderDraftFields(draft)}
 
-											{/* Also show in + menu */}
-											<div className="flex items-center justify-between gap-2 pt-0.5">
-												{draft.builtinId
-													? revertBuiltinButton
-													: renderShowInAddMenuCheckbox(draft)}
-												<div className="flex items-center gap-1.5">
+											<div className="flex items-center justify-between gap-2 border-border/60 border-t pt-2.5">
+												<div className="min-w-0">
+													{draft.builtinId
+														? revertBuiltinButton
+														: renderShowInAddMenuCheckbox(draft)}
+												</div>
+												<div className="flex shrink-0 items-center gap-1.5">
 													<Button
 														type="button"
 														variant="ghost"
@@ -1383,8 +1410,8 @@ export function ComposerCustomizeDialog({
 									) : (
 										<>
 											<div className="flex items-center justify-between gap-2">
-												<p className="text-xs text-muted-foreground">
-													{t("composer.customize.insertHint")}
+												<p className="px-0.5 text-xs font-medium text-muted-foreground">
+													{t("composer.customize.quickBarEnabledLabel")}
 												</p>
 												<Button
 													type="button"
@@ -1415,6 +1442,8 @@ export function ComposerCustomizeDialog({
 													<ul className="max-h-[min(20rem,46vh)] space-y-0.5 overflow-y-auto overscroll-contain">
 														{quickActions.map((action) => {
 															const isBuiltin = action.kind === "builtin";
+															const isBuiltinAction =
+																isBuiltin || isBuiltinQuickAction(action);
 															const isDragged = dragQuickId === action.id;
 															const dropTarget =
 																dragOverQuick?.id === action.id && !isDragged
@@ -1534,10 +1563,8 @@ export function ComposerCustomizeDialog({
 																	</div>
 																	<div className="flex shrink-0 items-center gap-0.5">
 																		{!isBuiltin ? (
-																			<Button
+																			<QuietIconButton
 																				type="button"
-																				variant="ghost"
-																				size="icon-xs"
 																				aria-label={t("composer.quickBar.edit")}
 																				title={t("composer.quickBar.edit")}
 																				onClick={() =>
@@ -1550,19 +1577,22 @@ export function ComposerCustomizeDialog({
 																				}
 																			>
 																				<Pencil className="size-3" />
-																			</Button>
+																			</QuietIconButton>
 																		) : null}
-																		<Button
+																		<QuietIconButton
 																			type="button"
-																			variant="ghost"
-																			size="icon-xs"
+																			tone={
+																				isBuiltinAction
+																					? "default"
+																					: "destructive"
+																			}
 																			aria-label={
-																				isBuiltin
+																				isBuiltinAction
 																					? t("composer.quickBar.unpin")
 																					: t("composer.quickBar.remove")
 																			}
 																			title={
-																				isBuiltin
+																				isBuiltinAction
 																					? t("composer.quickBar.unpin")
 																					: t("composer.quickBar.remove")
 																			}
@@ -1570,12 +1600,12 @@ export function ComposerCustomizeDialog({
 																				removeQuickAction(action.id)
 																			}
 																		>
-																			{isBuiltin ? (
-																				<PinOff className="size-3 text-muted-foreground" />
+																			{isBuiltinAction ? (
+																				<PinOff className="size-3" />
 																			) : (
-																				<Trash2 className="size-3 text-muted-foreground" />
+																				<Trash2 className="size-3" />
 																			)}
-																		</Button>
+																		</QuietIconButton>
 																	</div>
 																</li>
 															);
@@ -1584,78 +1614,82 @@ export function ComposerCustomizeDialog({
 												)}
 											</div>
 
-											{/* Pin built-in "+" menu items */}
-											<div className="space-y-1.5 pt-0.5">
-												<p className="px-0.5 text-xs font-medium text-muted-foreground">
-													{t("composer.customize.pinBuiltinsLabel")}
-												</p>
-												<div className="flex flex-wrap gap-1.5">
-													{addMenuOrder.map((builtinId) => {
-														const meta = COMPOSER_ADD_BUILTIN_META[builtinId];
-														const Icon = meta.icon;
-														const pinned = hasPinnedBuiltin(
-															quickActions,
-															builtinId,
-														);
-														return (
-															<button
-																key={builtinId}
-																type="button"
-																aria-pressed={pinned}
-																onClick={() => togglePinBuiltin(builtinId)}
-																className={cn(
-																	"apple-press inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium transition-colors",
-																	pinned
-																		? "bg-primary/12 text-foreground ring-1 ring-inset ring-primary/30"
-																		: "bg-foreground/[0.045] text-muted-foreground hover:bg-foreground/[0.08] hover:text-foreground",
+											{/* Available built-ins stay collapsed until needed */}
+											<details className="group rounded-xl border border-border/70 bg-background/60">
+												<summary className="flex cursor-pointer list-none items-center justify-between gap-2 px-3 py-2 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground [&::-webkit-details-marker]:hidden">
+													<span>
+														{t("composer.customize.quickBarAvailableLabel")}
+													</span>
+													<ChevronDown className="size-3.5 shrink-0 transition-transform group-open:rotate-180" />
+												</summary>
+												<div className="space-y-2 border-border/60 border-t px-2 py-2">
+													{availableBuiltinQuickActions.length > 0 ? (
+														<div className="space-y-1">
+															<p className="px-1 text-[11px] text-muted-foreground">
+																{t(
+																	"composer.customize.builtinQuickActionsLabel",
 																)}
-															>
-																<Icon className="size-3" />
-																<span>{t(meta.labelKey)}</span>
-																<Pin
-																	className={cn(
-																		"size-2.5 transition-opacity",
-																		pinned ? "opacity-90" : "opacity-35",
-																	)}
-																/>
-															</button>
-														);
-													})}
-												</div>
-											</div>
+															</p>
+															<div className="grid grid-cols-2 gap-1">
+																{availableBuiltinQuickActions.map((def) => (
+																	<button
+																		key={def.id}
+																		type="button"
+																		onClick={() =>
+																			toggleBuiltinQuickAction(def.id)
+																		}
+																		className="apple-press flex min-w-0 items-center gap-1.5 rounded-lg px-2 py-1.5 text-left text-xs text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground"
+																	>
+																		<Zap className="size-3 shrink-0" />
+																		<span className="min-w-0 flex-1 truncate">
+																			{t(def.labelKey)}
+																		</span>
+																		<Plus className="size-3 shrink-0 opacity-50" />
+																	</button>
+																))}
+															</div>
+														</div>
+													) : null}
 
-											{/* Built-in quick actions */}
-											<div className="space-y-1.5 pt-0.5">
-												<p className="px-0.5 text-xs font-medium text-muted-foreground">
-													{t("composer.customize.builtinQuickActionsLabel")}
-												</p>
-												<div className="flex flex-wrap gap-1.5">
-													{BUILTIN_QUICK_ACTION_DEFS.map((def) => {
-														const enabled = quickActions.some(
-															(action) =>
-																isBuiltinQuickAction(action) &&
-																action.builtinId === def.id,
-														);
-														return (
-															<button
-																key={def.id}
-																type="button"
-																aria-pressed={enabled}
-																onClick={() => toggleBuiltinQuickAction(def.id)}
-																className={cn(
-																	"apple-press inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium transition-colors",
-																	enabled
-																		? "bg-primary/12 text-foreground ring-1 ring-inset ring-primary/30"
-																		: "bg-foreground/[0.045] text-muted-foreground hover:bg-foreground/[0.08] hover:text-foreground",
-																)}
-															>
-																<Zap className="size-3" />
-																<span>{t(def.labelKey)}</span>
-															</button>
-														);
-													})}
+													{availableAddMenuTools.length > 0 ? (
+														<div className="space-y-1">
+															<p className="px-1 text-[11px] text-muted-foreground">
+																{t("composer.customize.quickBarToolsLabel")}
+															</p>
+															<div className="grid grid-cols-2 gap-1">
+																{availableAddMenuTools.map((builtinId) => {
+																	const meta =
+																		COMPOSER_ADD_BUILTIN_META[builtinId];
+																	const Icon = meta.icon;
+																	return (
+																		<button
+																			key={builtinId}
+																			type="button"
+																			onClick={() =>
+																				togglePinBuiltin(builtinId)
+																			}
+																			className="apple-press flex min-w-0 items-center gap-1.5 rounded-lg px-2 py-1.5 text-left text-xs text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground"
+																		>
+																			<Icon className="size-3 shrink-0" />
+																			<span className="min-w-0 flex-1 truncate">
+																				{t(meta.labelKey)}
+																			</span>
+																			<Plus className="size-3 shrink-0 opacity-50" />
+																		</button>
+																	);
+																})}
+															</div>
+														</div>
+													) : null}
+
+													{availableBuiltinQuickActions.length === 0 &&
+													availableAddMenuTools.length === 0 ? (
+														<p className="px-1 py-2 text-center text-xs text-muted-foreground">
+															{t("composer.customize.quickBarAvailableEmpty")}
+														</p>
+													) : null}
 												</div>
-											</div>
+											</details>
 										</>
 									)}
 								</div>
@@ -1836,29 +1870,31 @@ export function ComposerCustomizeDialog({
 							)}
 						</div>
 
-						<DialogFooter className="sm:items-center sm:justify-between">
-							<Button
-								type="button"
-								variant="ghost"
-								size="sm"
-								className="apple-press rounded-xl text-muted-foreground hover:text-foreground"
-								onClick={() => {
-									resetDefaults();
-									openDraft(null);
-								}}
-							>
-								<RotateCcw className="size-3.5" />
-								<span>{t("composer.customize.resetDefaults")}</span>
-							</Button>
-							<Button
-								type="button"
-								size="sm"
-								className="apple-press rounded-xl"
-								onClick={() => onOpenChange(false)}
-							>
-								{t("composer.customize.done")}
-							</Button>
-						</DialogFooter>
+						{!draft ? (
+							<DialogFooter className="sm:items-center sm:justify-between">
+								<Button
+									type="button"
+									variant="ghost"
+									size="sm"
+									className="apple-press rounded-xl text-muted-foreground hover:text-foreground"
+									onClick={() => {
+										resetDefaults();
+										openDraft(null);
+									}}
+								>
+									<RotateCcw className="size-3.5" />
+									<span>{t("composer.customize.resetDefaults")}</span>
+								</Button>
+								<Button
+									type="button"
+									size="sm"
+									className="apple-press rounded-xl"
+									onClick={() => onOpenChange(false)}
+								>
+									{t("composer.customize.done")}
+								</Button>
+							</DialogFooter>
+						) : null}
 					</>
 				)}
 			</DialogContent>
