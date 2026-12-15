@@ -1,6 +1,6 @@
 ---
 name: openui-blocks
-version: 2
+version: 3
 # Bump when the component list or guidance changes; existing Vaults only
 # auto-upgrade a bundled skill when this integer increases.
 description: >-
@@ -29,9 +29,10 @@ when it is enough, especially for a single table.
   `caption` or `detail` for display text. Unrecognized targets stay as text.
 - Never invent a numbered PDF anchor. `#figure=N`, `#table=N`, `#formula=N`,
   `#algorithm=N` and `#section=...` must exist in the paper's layout: check
-  `agentero paper regions <paper> --kind <kind> --json`, or read
-  `{paper}/source/layout-index.json` when the CLI is unavailable. Formulas may
-  also live as `\tag{N}` in `{paper}/source/layout.json`. Only a matching
+  `paper regions <paper> --kind <kind> --json` with the supplied executable
+  only when supported and authorized. In independent file-enabled sessions,
+  inspect source/layout.json for headings and source/layout-index.json for
+  figures and tables. Never bypass restricted evidence. Only a matching
   numbered id, title/caption, or `\tag{N}` counts; an unnumbered region of that
   kind is not a citation. If the number is not there, use a verified `#page=N`
   or omit `source`; a PDF existing is not the same as the anchor existing.

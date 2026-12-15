@@ -3517,6 +3517,12 @@
 		"result": "Help",
 		"args": [
 			{
+				"name": "brief",
+				"kind": "bool",
+				"help": "只展示直接子命令和示例",
+				"help_en": "Show direct children and examples only (JSON)"
+			},
+			{
 				"name": "command",
 				"help": "从根开始的命令路径，各层用空格分隔",
 				"positional": true,

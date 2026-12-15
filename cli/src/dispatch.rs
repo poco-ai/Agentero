@@ -128,7 +128,7 @@ pub async fn run(op: &Operation, a: Value, g: &GlobalOpts) -> Result<Value, CliE
     if std::env::var_os("AGENTERO_CONTEXT_GRANT").is_some() {
         if matches!(
             op.tool,
-            Some("evidence_read" | "evidence_search" | "paper_relations")
+            Some("evidence_read" | "evidence_search" | "paper_relations" | "paper_regions")
         ) {
             if g.vault_flag.is_some() {
                 return Err(CliError::new(

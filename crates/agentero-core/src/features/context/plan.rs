@@ -230,7 +230,7 @@ pub fn render_prompt_block(plan: &ContextPlan) -> String {
     let mut lines = Vec::new();
     match plan.expansion {
         ContextExpansion::Cli => {
-            lines.push(format!("Research context for this turn. Use supplied passages if sufficient. For additional evidence use only the bound CLI: read, search, paper relations. No --vault, paper get, downloads or unbound retry. Keep agentero://cite/ intact. {} characters total, {} per read, {} hits. Stop at zero remaining and report gaps.",plan.budget.full_chars,plan.budget.read_chars,plan.budget.search_limit));
+            lines.push(format!("Research context for this turn. Use supplied passages if sufficient. For additional evidence use only the bound CLI: read, search, paper relations, paper regions (when layout exists). No --vault, paper get, downloads or unbound retry. Keep agentero://cite/ intact. {} characters total, {} per read, {} hits. Stop at zero remaining and report gaps.",plan.budget.full_chars,plan.budget.read_chars,plan.budget.search_limit));
             if plan.allowed.len() > 1 {
                 lines.push(
                     "For comparisons, divide the budget across the authorized sources.".into(),

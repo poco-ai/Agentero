@@ -81,10 +81,7 @@ fn generate_skill_templates() {
     entries.sort_by(|a, b| a.0.cmp(&b.0));
 
     let mut source = String::from("pub(crate) static BUNDLED_SKILL_FILES: &[(&str, &str)] = &[\n");
-    for (rel, path, cfg) in entries {
-        if let Some(cfg_attr) = cfg {
-            source.push_str(&format!("    #[cfg({cfg_attr})]\n"));
-        }
+    for (rel, path) in entries {
         source.push_str(&format!(
             "    ({:?}, include_str!({:?})),\n",
             rel,
@@ -99,7 +96,7 @@ fn generate_skill_templates() {
 fn collect_skill_files(
     skills_root: &std::path::Path,
     current: &std::path::Path,
-    entries: &mut Vec<(String, PathBuf, Option<&'static str>)>,
+    entries: &mut Vec<(String, PathBuf)>,
 ) {
     let mut children = fs::read_dir(current)
         .unwrap_or_else(|e| panic!("read skill template directory {}: {e}", current.display()))
@@ -141,25 +138,14 @@ fn collect_skill_files(
             continue;
         }
 
-        let (vault_rel, cfg) = match rel_to_skills.as_str() {
-            "agentero-cli/SKILL-windows.md" => (
-                ".agents/skills/agentero-cli/SKILL.md".to_string(),
-                Some("windows"),
-            ),
-            "agentero-cli/SKILL.md" => (
-                ".agents/skills/agentero-cli/SKILL.md".to_string(),
-                Some("not(windows)"),
-            ),
-            _ => (format!(".agents/skills/{rel_to_skills}"), None),
-        };
-
+        let vault_rel = format!(".agents/skills/{rel_to_skills}");
         fs::read_to_string(&path).unwrap_or_else(|e| {
             panic!(
                 "bundled skill template must be UTF-8 text ({}): {e}",
                 path.display()
             )
         });
-        entries.push((vault_rel, path, cfg));
+        entries.push((vault_rel, path));
     }
 }
 

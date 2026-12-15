@@ -461,6 +461,16 @@
 						},
 						"additionalProperties": false
 					},
+					"section_start": {
+						"type": "object",
+						"properties": {
+							"page": { "type": "integer" },
+							"region": { "type": "string" },
+							"pdf": { "type": "string" },
+							"cite": { "type": "string" }
+						},
+						"additionalProperties": false
+					},
 					"outline": { "type": "array", "items": { "type": "string" } },
 					"metadata": {
 						"type": "object",
@@ -1562,6 +1572,8 @@
 								"score": {
 									"type": "number"
 								},
+								"title": { "type": "string" },
+								"anchor": { "type": "string" },
 								"cite": {
 									"type": "string"
 								}

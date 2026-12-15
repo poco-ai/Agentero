@@ -1,5 +1,5 @@
 ---
-version: 8
+version: 9
 ---
 
 # AGENTS.md
@@ -42,29 +42,33 @@ papers/<id>/
 - `thesis/` — LaTeX manuscript workspace (`thesis/<project>/main.tex`).
 - `.agents/` — vault-local skills (`skills/<id>/SKILL.md`).
 
-## Paper reading order
+## Paper questions
 
-For a paper folder, use the richest available source in this order:
+Answer explanations, comparisons and result checks in chat. Write lecture notes only for an explicit save request or the paper-reader workflow. Protect user notes and use them only as background.
 
-1. `source/**/*.{tex,ltx}` — prefer for structure, equations, citations, experiments
-2. `{paper}/PAPER.md` - text parsed by agentero
-3. If neither, use agentero CLI to parse paper, then read the generated `PAPER.md`
-4. Local PDF under the paper folder — last resort. If methods above work, DO NOT use tools like `pdftotext`
+- Desktop evidence turns follow the supplied scope, executable and binding. Use sufficient selections immediately. With expansion unavailable, state any gaps. Never bypass limits by switching tools, downloading or reading files directly.
+- When independently authorized, start from the known folder. Prefer TeX, then PAPER.md, then the local PDF. Avoid catalog scans and automatic parsing.
+- Append these arguments to the current executable. P means a known paper path and C means the complete unchanged agentero://cite/ URI.
 
-- `NOTES.md` is the user's working note, not the paper body. Read it for context;
-- preserve user-written content; never treat it as a substitute for the source
-- When the user already gives a paper path, start from that folder (NOTES → body).Do not list the whole catalog first
+```text
+read "$P" --json
+read "$P" --section "Method" --max-chars 1800 --json
+read "$P" --page 3 --json
+search "keyword" --in "$P" --kind body --limit 3 --json
+read "$C" --json
+help read --json
+```
+
+Use agentero-cli for advanced retrieval or authorized management, paper-reader for saved lecture notes and agentero-experiments for authorized machine or run operations. If a skill is missing, use command-specific help within the granted scope.
 
 ## Chat rules
 
 - Math (KaTeX): inline `$…$`, display `$$…$$` on their own lines; prefer `$`/`$$`
   over `\(...\)` / bare TeX in prose; escape a literal dollar as `\$`.
   - DO NOT USE custom `\b`-prefixed macros (e.g., `\bx`, `\bmu`); Use standard `\boldsymbol{...}` / `\mathbf{...}` instead.
-- Structured vault/catalog changes (import, move, download, parse, layout, marks,
-  tags): use the `agentero` CLI with `--json` and **vault-relative paths**.
-  Exact flags: skill **`agentero-cli`** (`$agentero-cli` / `/agentero-cli` /
-  `/skill:agentero-cli`). Prefer files for ordinary reading/Q&A.
-- Cite sources inline **without wrapping parentheses**. citation **hrefs should target the local PDF**
+- Use the local CLI for authorized structured catalog changes. Keep paths Vault-relative.
+- Cite only verified locations. If no PDF position is verified, use the actual source and state the limitation.
+- Cite sources inline **without wrapping parentheses**. prefer verified PDF links
   `[Section 2.3](papers/<id>/<id>.pdf#section=2.3)`,
   `[Figure 1](papers/<id>/<id>.pdf#figure=1)`,
   `[p.11](papers/<id>/<id>.pdf#page=11)`,
@@ -73,9 +77,6 @@ For a paper folder, use the richest available source in this order:
   `[p.4](papers/Quantum%20Error%20Correcting/<id>/<id>.pdf#page=4)`
   `[p.4](<papers/Quantum Error Correcting/<id>/<id>.pdf#page=4>)`
   For web pages use `[domain](https://...)`.
-  For a specific claim, search the paper with `agentero search <query> --in <paper> --json`.
-  Verify a hit with `agentero read <cite> --json`. Use `paper regions <paper> --kind paragraph`
-  for region IDs and page coordinates. Only cite a page or region confirmed by the returned evidence.
   Shorthand `#2` / `#2.1` / `#2.1#p3` is only for PDF targets; Markdown
   `#heading`, legacy `#section=` / `#page=`, figures and annotations keep their semantics.
 

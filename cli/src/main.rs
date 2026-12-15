@@ -126,6 +126,9 @@ fn main() -> ExitCode {
         }
         if json {
             let prefix = target.join(" ");
+            if path == "help" && m.get_flag("brief") {
+                return display_help(interface::brief_help(&prefix), true);
+            }
             let children: Vec<_> = interface::OPERATIONS
                 .iter()
                 .filter(|op| {

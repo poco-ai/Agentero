@@ -1,6 +1,6 @@
 ---
 name: vault-normalizer
-version: 3
+version: 4
 description: Normalize an existing research directory into an Agentero vault layout. Use when reorganizing files, papers, notes, PDFs, TeX sources, marks, assets, attachments, or legacy Zotero/Obsidian-style folders to match Agentero directory and catalog conventions.
 ---
 
@@ -72,10 +72,7 @@ agentero-vault/
 2. Inventory the existing directory:
    - Identify PDFs, paper folders, TeX/source folders, Markdown notes, images/assets, BibTeX files, exported `PAPERS.md`, Zotero exports, and loose attachments.
    - Separate user-authored files from generated files.
-   - When `agentero wiki check --json` is available, run it before migration and
-     retain the complete `missing` / `ambiguous` / `invalidFragment` baseline.
-     The command is read-only; a non-zero result carries the report in
-     `error.details`.
+   - Use `vault check --area links --json` when available. Record the baseline. Use `--under PATH` to limit the check to a staged subset.
 3. Propose a migration table before editing:
    - Current path → target Vault-relative path
    - Operation: keep, copy, move, merge, import, or ignore
@@ -101,8 +98,7 @@ agentero-vault/
 8. Verify:
    - Run `agentero vault list --json` if available.
    - Confirm that paper paths, local PDFs, `NOTES.md`, `PAPER.md`/`source/`, and `marks/` are discoverable.
-   - Run `agentero wiki check --json` again. For a staged subset, pass its
-     Vault-relative Markdown file or directory to isolate that scope.
+   - Repeat the same diagnostic when available.
    - Compare the post-migration report with the baseline and separate
      pre-existing issues from links broken by this migration.
    - If the CLI command is unavailable, report that semantic link validation

@@ -126,37 +126,53 @@ pub(super) fn execute(vault: &Path, name: &str, a: &Value) -> Result<Value> {
             };
             detail(vault, &row, internal)
         }
-        "paper_regions" => {
-            for suffix in ["source/layout.json", "source/layout-index.json"] {
-                let asset = vault.join(&r.path).join(suffix);
-                if asset.exists() && !asset.canonicalize()?.starts_with(&root) {
-                    return Err(AppError::domain(
-                        "permission_denied",
-                        "Layout outside vault",
-                    ));
-                }
-            }
-            let out = layout_index::list_regions(
-                vault,
-                &r.path,
-                &strings(a, "kind"),
-                Some(a["min_score"].as_f64().unwrap_or(0.3)),
-            )?;
-            let rev = evidence::page_revision(vault, &r.path)?;
-            let mut items = Vec::new();
-            for region in out.items {
-                if a["page"].as_u64().is_some_and(|p| p != region.page as u64) {
-                    continue;
-                }
-                let locator = json!({"page":region.page,"region":region.id});
-                let cite = evidence::make_citation(vault, &r.path, &rev, "body", &locator)?;
-                items.push(json!({"region":region.id,"kind":region.kind,"page":region.page,"box":[region.bbox.x,region.bbox.y,region.bbox.w,region.bbox.h],"score":region.score,"cite":cite}));
-            }
-            paginate(vault, a, items)
-        }
+        "paper_regions" => regions(vault, &r.path, a),
         _ => Err(usage("Unknown paper operation")),
     }
 }
+pub(crate) fn regions(vault: &Path, path: &str, a: &Value) -> Result<Value> {
+    let root = vault.canonicalize()?;
+
+    for suffix in ["source/layout.json", "source/layout-index.json"] {
+        let asset = vault.join(path).join(suffix);
+        if asset.exists() && !asset.canonicalize()?.starts_with(&root) {
+            return Err(AppError::domain(
+                "permission_denied",
+                "Layout outside vault",
+            ));
+        }
+    }
+    let out = layout_index::list_regions(
+        vault,
+        path,
+        &strings(a, "kind"),
+        Some(a["min_score"].as_f64().unwrap_or(0.3)),
+    )?;
+    let rev = evidence::page_revision(vault, path)?;
+    let mut items = Vec::new();
+    for region in out.items {
+        if a["page"].as_u64().is_some_and(|p| p != region.page as u64) {
+            continue;
+        }
+        let locator = json!({"page":region.page,"region":region.id});
+        let cite = evidence::make_citation(vault, path, &rev, "body", &locator)?;
+        let mut item = json!({"region":region.id,"kind":region.kind,"page":region.page,"box":[region.bbox.x,region.bbox.y,region.bbox.w,region.bbox.h],"score":region.score,"cite":cite});
+        let title = region.title.or(if region.kind == "section" {
+            region.text
+        } else {
+            None
+        });
+        if let Some(title) = title {
+            item["title"] = json!(title.chars().take(96).collect::<String>());
+        }
+        if let Some(anchor) = region.anchor {
+            item["anchor"] = json!(anchor);
+        }
+        items.push(item);
+    }
+    paginate(vault, a, items)
+}
+
 pub(super) async fn export(host: &dyn OperationHost, vault: &Path, a: &Value) -> Result<Value> {
     let selected = a
         .get("paper")

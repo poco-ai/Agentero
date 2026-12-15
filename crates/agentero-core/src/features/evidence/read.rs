@@ -437,10 +437,41 @@ fn tex_section(text: &str, section: &str) -> Result<Fragment> {
     ))
 }
 
+fn section_start(vault: &Path, paper: &str, section: &str) -> Option<Value> {
+    let pdf = pdf_file(vault, paper).ok()?;
+    let path = relative(vault, &pdf).ok()?;
+    let raw = layout_file(vault, paper).ok()?;
+    let revision = file_revision(&raw).ok()?;
+    let layout = layout_index::load_raw_layout(vault, paper).ok()?;
+    let key = section_key(section);
+    let mut sections = layout_index::document_anchors(&layout)
+        .into_iter()
+        .filter(|r| {
+            r.kind == "section"
+                && r.title
+                    .as_deref()
+                    .or(r.text.as_deref())
+                    .is_some_and(|title| section_key(title) == key)
+        });
+    let r = sections.next()?;
+    if sections.next().is_some() || file_revision(&raw).ok()? != revision {
+        return None;
+    }
+    let loc = json!({"page":r.page,"region":r.id});
+    let cite = make_citation(vault, paper, &revision, "body", &loc).ok()?;
+    Some(
+        json!({"page":r.page,"region":r.id,"pdf":format!("{}#page={}",path.replace(' ',"%20"),r.page),"cite":cite}),
+    )
+}
+
 fn layout_section(vault: &Path, paper: &str, section: &str) -> Result<Option<Fragment>> {
     layout_file(vault, paper)?;
     let layout = layout_index::load_raw_layout(vault, paper)?;
-    let regions = layout_index::deduped_regions(&layout);
+    let running = layout_index::running_headers(&layout);
+    let regions: Vec<_> = layout_index::deduped_regions(&layout)
+        .into_iter()
+        .filter(|r| !running.contains(r.id.as_str()))
+        .collect();
     let heading = |r: &layout_index::RawLayoutRegion| {
         (r.kind.contains("title") && r.kind != "figure_title")
             || r.kind.contains("header")
@@ -586,7 +617,19 @@ pub(super) fn read_bounded(
             out["metadata"] = paper_detail(vault, &record, false)?;
             let assets = &out["metadata"]["assets"];
             out["coverage"] = json!({"tex":assets["tex"].is_string(),"markdown":assets["body"].is_string(),"pdf":assets["pdf"].is_string(),"layout":layout_file(vault,&source).is_ok(),"abstract":record.abstract_text.as_deref().is_some_and(|s|!s.trim().is_empty())});
-            out["outline"] = json!(outline(&absolute));
+            let mut titles = outline(&absolute);
+            if titles.is_empty() && layout_file(vault, &source).is_ok() {
+                if let Ok(layout) = layout_index::load_raw_layout(vault, &source) {
+                    titles = layout_index::document_anchors(&layout)
+                        .into_iter()
+                        .filter(|r| r.kind == "section")
+                        .filter_map(|r| r.title.or(r.text))
+                        .filter(|s| s.chars().count() <= 96)
+                        .take(16)
+                        .collect();
+                }
+            }
+            out["outline"] = json!(titles);
             return Ok(out);
         }
         if part == "notes" {
@@ -647,7 +690,15 @@ pub(super) fn read_bounded(
                     selected_text(&tex.text, &input, locator)
                         .map_err(|e| window.cite_candidates(&source, "body", &revision, e))?
                 };
-                return window.render(&source, "body", &revision, vec![fragment]);
+                let mut result = window.render(&source, "body", &revision, vec![fragment])?;
+                if let Some(start) = input
+                    .section
+                    .as_deref()
+                    .and_then(|s| section_start(vault, &source, s))
+                {
+                    result["section_start"] = start;
+                }
+                return Ok(result);
             }
             if let Some(section) = &input.section {
                 if absolute.join("source/layout.json").exists() {

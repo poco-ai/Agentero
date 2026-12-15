@@ -696,10 +696,38 @@ fn count_items(items: &[LayoutIndexItem]) -> LayoutCounts {
     c
 }
 
+// Repeated, unnumbered text at the same top margin on distinct pages.
+// Keep genuine unnumbered headings as ownership boundaries.
+pub(crate) fn running_headers(layout: &RawLayout) -> std::collections::HashSet<&str> {
+    let mut groups = BTreeMap::new();
+    for r in &layout.regions {
+        if r.kind != "header" || r.bbox.y > 0.10 {
+            continue;
+        }
+        let Some(title) = r.title.as_deref().or(r.text.as_deref()).map(str::trim) else {
+            continue;
+        };
+        if title.is_empty() || section_marker_of(title).is_some() {
+            continue;
+        }
+        groups
+            .entry((title, (r.bbox.y * 50.).round() as i32))
+            .or_insert_with(Vec::new)
+            .push(r);
+    }
+    groups
+        .into_values()
+        .filter(|rs| rs.iter().any(|r| r.page_index != rs[0].page_index))
+        .flatten()
+        .map(|r| r.id.as_str())
+        .collect()
+}
+
 /// Numbered headings and directly-owned body blocks, before any score/UI filter.
 /// Unnumbered headers still delimit ownership: their body must not leak into
 /// the preceding numbered section. Subsections own their own counter.
 fn enumerate_document_anchors(layout: &RawLayout) -> Vec<LayoutIndexItem> {
+    let running = running_headers(layout);
     let mut items = Vec::new();
     let mut section_anchor: Option<String> = None;
     let mut section_marker: Option<SectionMarker> = None;
@@ -709,6 +737,9 @@ fn enumerate_document_anchors(layout: &RawLayout) -> Vec<LayoutIndexItem> {
         let (kind, anchor, ordinal) = if region.kind == "header"
             && reaches_min_score(region.score, LAYOUT_SIDEBAR_MIN_SCORE)
         {
+            if running.contains(region.id.as_str()) {
+                continue;
+            }
             let marker = region
                 .title
                 .as_deref()
@@ -722,15 +753,17 @@ fn enumerate_document_anchors(layout: &RawLayout) -> Vec<LayoutIndexItem> {
         } else if matches!(region.kind.as_str(), "text" | "paragraph")
             && region.text.as_deref().is_some_and(|s| !s.trim().is_empty())
         {
-            let Some(section) = section_anchor.as_ref() else {
-                continue;
-            };
-            paragraph_index += 1;
-            (
-                "paragraph",
-                Some(format!("{section}#p{paragraph_index}")),
-                Some(paragraph_index),
-            )
+            if let Some(section) = &section_anchor {
+                paragraph_index += 1;
+                (
+                    "paragraph",
+                    Some(format!("{section}#p{paragraph_index}")),
+                    Some(paragraph_index),
+                )
+            } else {
+                // A physical paragraph can be read by id even without a numbered parent.
+                ("paragraph", None, None)
+            }
         } else {
             continue;
         };
@@ -1355,12 +1388,15 @@ mod tests {
         write_raw_layout(&paper, &serde_json::json!({"regions":regions}).to_string());
         let listed =
             list_regions(dir.path(), "papers/p1", &["paragraph".into()], Some(0.5)).unwrap();
-        assert_eq!(listed.items.len(), 3);
+        assert_eq!(listed.items.len(), 4);
         assert!(listed
             .items
             .iter()
             .any(|i| i.anchor.as_deref() == Some("#2#p2") && i.id == "p2"));
-        assert!(!listed.items.iter().any(|i| i.id == "ref"));
+        assert!(listed
+            .items
+            .iter()
+            .any(|i| i.id == "ref" && i.anchor.is_none() && i.section_anchor.is_none()));
         for (anchor, id) in [
             ("#2#p1", "p1"),
             ("#2#p2", "p2"),

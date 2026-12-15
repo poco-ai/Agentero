@@ -21,7 +21,7 @@ pub fn execute_scoped(
 ) -> Result<(Value, usize, Vec<String>)> {
     if !matches!(
         name,
-        "evidence_search" | "evidence_read" | "paper_relations"
+        "evidence_search" | "evidence_read" | "paper_relations" | "paper_regions"
     ) {
         return Err(denied());
     }
@@ -128,6 +128,30 @@ fn run(
             }
             read::read_bounded(vault, input, true, max_read)?
         }
+        "paper_regions" => {
+            let path = scope(
+                args["paper"]
+                    .as_str()
+                    .ok_or_else(|| usage("paper is required"))?,
+            )?;
+            if papers::get_by_path(vault, &path)?.is_none() {
+                return Err(missing("select a paper folder"));
+            }
+            for asset in ["layout.json", "layout-index.json"] {
+                let rel = format!("{path}/source/{asset}");
+                if vault.join(&rel).exists() {
+                    existing(vault, &rel)?;
+                }
+            }
+            if !vault.join(&path).join("source/layout.json").is_file() {
+                return Err(AppError::domain(
+                    "missing_layout",
+                    "No local layout for this paper",
+                ));
+            }
+            args["limit"] = json!(args["limit"].as_u64().unwrap_or(50).min(max_hits as u64));
+            crate::ops::execute::regions(vault, &path, &args)?
+        }
         _ => {
             let raw = args["paper"]
                 .as_str()
@@ -222,6 +246,18 @@ fn run(
                 clamped.push("remaining");
             }
         }
+    }
+    if let Some(cite) = out["section_start"]["cite"].as_str() {
+        uris.push(cite.to_owned());
+    }
+    if name == "paper_regions" {
+        uris.extend(
+            out["items"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|v| v["cite"].as_str().map(str::to_owned)),
+        );
     }
     if name == "paper_relations" {
         // Only the relationships that survived the scope + budget filters are sources.
