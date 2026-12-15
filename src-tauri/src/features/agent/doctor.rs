@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::{Duration, Instant};
 use tauri::AppHandle;
-use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader, Lines};
+use tokio::io::AsyncWriteExt;
 use tokio::process::Command;
 
 const HOST_PROBE_TIMEOUT: Duration = Duration::from_secs(5);
@@ -637,7 +637,7 @@ async fn run_auth_status(
 }
 
 async fn codex_app_server_result(
-    lines: &mut Lines<BufReader<tokio::process::ChildStdout>>,
+    lines: &mut crate::core::process::LossyLines<tokio::process::ChildStdout>,
     id: i64,
 ) -> Option<serde_json::Value> {
     loop {
@@ -667,7 +667,7 @@ async fn codex_account_auth_status(
         let mut child = command.spawn().ok()?;
         let mut stdin = child.stdin.take()?;
         let stdout = child.stdout.take()?;
-        let mut lines = BufReader::new(stdout).lines();
+        let mut lines = crate::core::process::LossyLines::new(stdout);
 
         let initialize = serde_json::json!({
             "id": 1,

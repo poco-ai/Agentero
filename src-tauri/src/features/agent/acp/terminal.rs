@@ -340,13 +340,14 @@ fn spawn_controller(
 }
 
 /// Truncate `bytes` from the beginning so its length is at most `limit`,
-/// always cutting at a UTF-8 character boundary. Returns `true` if bytes were removed.
+/// advancing past any UTF-8 continuation bytes at the cut point without
+/// discarding valid output when non-UTF-8 bytes appear later in the buffer.
 fn truncate_to_limit(bytes: &mut Vec<u8>, limit: usize) -> bool {
     if bytes.len() <= limit {
         return false;
     }
     let mut start = bytes.len() - limit;
-    while start < bytes.len() && std::str::from_utf8(&bytes[start..]).is_err() {
+    while start < bytes.len() && (bytes[start] & 0b1100_0000) == 0b1000_0000 {
         start += 1;
     }
     bytes.drain(..start.min(bytes.len()));
