@@ -90,7 +90,7 @@ dependencies = [
 
 [[package]]
 name = "agentero"
-version = "0.20.4"
+version = "0.20.5"
 dependencies = [
  "agent-client-protocol",
  "agentero-core",
@@ -177,7 +177,7 @@ dependencies = [
 
 [[package]]
 name = "agentero-cli"
-version = "0.20.4"
+version = "0.20.5"
 dependencies = [
  "agentero-core",
  "agentero-mcp",
@@ -200,7 +200,7 @@ dependencies = [
 
 [[package]]
 name = "agentero-core"
-version = "0.20.4"
+version = "0.20.5"
 dependencies = [
  "aes 0.9.4",
  "async-trait",
@@ -249,7 +249,7 @@ dependencies = [
 
 [[package]]
 name = "agentero-mcp"
-version = "0.20.4"
+version = "0.20.5"
 dependencies = [
  "agentero-core",
  "async-trait",
