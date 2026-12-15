@@ -1,4 +1,5 @@
 import type { TFunction } from "i18next";
+import type { IconNode } from "lucide-react";
 import { REFERENCE_CHIP_CLASS } from "@/components/agent/reference-chip-style";
 import {
 	commandInvocationLabel,
@@ -11,7 +12,11 @@ import {
 	encodeVisualToken,
 	type InlineTokenPart,
 } from "@/lib/agent/composer-inline-tokens";
-import { plazaMentionTitle } from "@/lib/agent/plaza-mention";
+import { contextPathIconNodes } from "@/lib/agent/context-path-icon";
+import {
+	lookupPlazaMention,
+	plazaMentionTitle,
+} from "@/lib/agent/plaza-mention";
 import { selectionLineLabel } from "@/lib/agent/selection-line-label";
 import type { VisualDraft } from "@/lib/agent/visual-context-store";
 import { basenameOf } from "@/lib/core/path";
@@ -25,7 +30,112 @@ const TOKEN_ATTR = "data-composer-token";
 export const CARET_PAD = "\u2060";
 
 const INLINE_CHIP_CLASS =
-	"composer-inline-chip mx-0.5 inline-flex max-w-[7rem] shrink-0 items-center gap-0.5 rounded-md border border-border/80 bg-muted/40 px-1 align-middle text-[0.8125em] leading-[1.25] text-foreground hover:bg-muted";
+	"composer-inline-chip -mx-0.5 rounded-md px-1 py-0.5 text-(--composer-token-ink) transition-colors duration-150 hover:bg-primary/10";
+const INLINE_CHIP_ICON_CLASS = "inline-block size-3 align-[-0.05em]";
+
+const CHIP_TOOLTIP_DELAY_MS = 250;
+
+type ChipTooltipKind = "skill" | "command";
+
+type ChipTooltipIcon =
+	| ChipTooltipKind
+	| {
+			path: string;
+			directoryPaths?: ReadonlySet<string>;
+			paperPaths?: ReadonlySet<string>;
+	  };
+
+type ChipTooltipContent = {
+	icon: ChipTooltipIcon;
+	title: string;
+	description?: string;
+};
+
+const SKILL_ICON_PATHS = [
+	"M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z",
+	"M20 3v4",
+	"M22 5h-4",
+	"M4 17v2",
+	"M5 18H3",
+];
+
+const TERMINAL_ICON_PATHS = ["m4 17 6-6-6-6", "M12 19h8"];
+
+const CHIP_TOOLTIP_ICON_PATHS: Record<ChipTooltipKind, string[]> = {
+	skill: SKILL_ICON_PATHS,
+	command: TERMINAL_ICON_PATHS,
+};
+
+let chipTooltipEl: HTMLDivElement | null = null;
+let chipTooltipTimer: number | null = null;
+
+export function hideChipTooltip() {
+	if (chipTooltipTimer !== null) {
+		window.clearTimeout(chipTooltipTimer);
+		chipTooltipTimer = null;
+	}
+	if (chipTooltipEl) chipTooltipEl.style.display = "none";
+}
+
+function renderChipTooltipContent(
+	el: HTMLElement,
+	content: ChipTooltipContent,
+) {
+	el.replaceChildren();
+	const header = document.createElement("div");
+	header.className = "flex items-center gap-1.5";
+	const icon = createChipTooltipIcon(
+		content.icon,
+		"size-3.5 shrink-0 opacity-80",
+	);
+	const title = document.createElement("span");
+	title.className = "min-w-0 break-words font-medium";
+	title.textContent = content.title;
+	header.append(icon, title);
+	el.appendChild(header);
+	const description = content.description?.trim();
+	if (description) {
+		const body = document.createElement("div");
+		body.className =
+			"mt-1.5 line-clamp-4 break-words text-muted-foreground text-xs leading-relaxed";
+		body.textContent = description;
+		el.appendChild(body);
+	}
+}
+
+function showChipTooltip(chip: HTMLElement, content: ChipTooltipContent) {
+	if (!chipTooltipEl) {
+		chipTooltipEl = document.createElement("div");
+		chipTooltipEl.setAttribute("role", "tooltip");
+		chipTooltipEl.className =
+			"pointer-events-none fixed top-0 left-0 z-50 max-w-[min(20rem,calc(100vw-1rem))] rounded-md bg-popover px-3 py-2 text-popover-foreground text-xs shadow-raised ring-1 ring-foreground/10";
+		document.body.appendChild(chipTooltipEl);
+	}
+	const el = chipTooltipEl;
+	renderChipTooltipContent(el, content);
+	el.style.display = "block";
+	const rect = chip.getBoundingClientRect();
+	const width = el.offsetWidth;
+	const height = el.offsetHeight;
+	const left = Math.min(
+		Math.max(8, rect.left + rect.width / 2 - width / 2),
+		window.innerWidth - width - 8,
+	);
+	const above = rect.top - height - 6;
+	el.style.left = `${Math.round(left)}px`;
+	el.style.top = `${Math.round(above >= 8 ? above : rect.bottom + 6)}px`;
+}
+
+function attachChipTooltip(chip: HTMLElement, content: ChipTooltipContent) {
+	chip.addEventListener("mouseenter", () => {
+		if (chipTooltipTimer !== null) window.clearTimeout(chipTooltipTimer);
+		chipTooltipTimer = window.setTimeout(() => {
+			chipTooltipTimer = null;
+			if (chip.isConnected) showChipTooltip(chip, content);
+		}, CHIP_TOOLTIP_DELAY_MS);
+	});
+	chip.addEventListener("mouseleave", hideChipTooltip);
+}
 
 /**
  * Inline reference, not a full-width row. `inline-flex` inside contenteditable
@@ -95,16 +205,24 @@ function appendPrefixLabel(
 	chip: HTMLElement,
 	prefix: string,
 	labelText: string,
-	title?: string,
 ) {
 	const prefixEl = document.createElement("span");
-	prefixEl.className = "font-mono text-muted-foreground";
 	prefixEl.textContent = prefix;
 	const label = document.createElement("span");
-	label.className = "min-w-0 truncate";
+	label.className = "ml-0.5";
 	label.textContent = labelText;
-	if (title) label.title = title;
 	chip.append(prefixEl, label);
+}
+
+function appendIconLabel(
+	chip: HTMLElement,
+	icon: SVGSVGElement,
+	labelText: string,
+) {
+	const label = document.createElement("span");
+	label.className = "ml-0.5";
+	label.textContent = labelText;
+	chip.append(icon, label);
 }
 
 /** Strip trigger / "skill :" chrome — chip shows the bare skill name. */
@@ -112,12 +230,11 @@ export function cleanSkillDisplayName(name: string): string {
 	return displaySkillName(name);
 }
 
-function appendLucideIcon(
-	chip: HTMLElement,
-	paths: string[],
+function createSvgIcon(
+	nodes: IconNode,
 	className: string,
 	strokeWidth = 2,
-) {
+): SVGSVGElement {
 	const ns = "http://www.w3.org/2000/svg";
 	const svg = document.createElementNS(ns, "svg");
 	svg.setAttribute("viewBox", "0 0 24 24");
@@ -128,27 +245,68 @@ function appendLucideIcon(
 	svg.setAttribute("stroke-linejoin", "round");
 	svg.setAttribute("class", className);
 	svg.setAttribute("aria-hidden", "true");
-	for (const d of paths) {
-		const path = document.createElementNS(ns, "path");
-		path.setAttribute("d", d);
-		svg.appendChild(path);
+	for (const [tag, attrs] of nodes) {
+		const node = document.createElementNS(ns, tag);
+		for (const [name, value] of Object.entries(attrs)) {
+			if (name === "key" || value === undefined || value === null) continue;
+			node.setAttribute(name, String(value));
+		}
+		svg.appendChild(node);
 	}
-	chip.appendChild(svg);
+	return svg;
+}
+
+function createLucideIcon(
+	paths: string[],
+	className: string,
+	strokeWidth = 2,
+): SVGSVGElement {
+	const nodes: IconNode = paths.map((d): [string, { d: string }] => [
+		"path",
+		{ d },
+	]);
+	return createSvgIcon(nodes, className, strokeWidth);
+}
+
+function createContextPathIcon(
+	path: string,
+	directoryPaths: ReadonlySet<string> | undefined,
+	paperPaths: ReadonlySet<string> | undefined,
+	className: string,
+): SVGSVGElement {
+	return createSvgIcon(
+		contextPathIconNodes(path, { directoryPaths, paperPaths }),
+		className,
+	);
+}
+
+function createChipTooltipIcon(
+	icon: ChipTooltipIcon,
+	className: string,
+): SVGSVGElement {
+	if (icon === "skill" || icon === "command") {
+		return createLucideIcon(CHIP_TOOLTIP_ICON_PATHS[icon], className);
+	}
+	return createContextPathIcon(
+		icon.path,
+		icon.directoryPaths,
+		icon.paperPaths,
+		className,
+	);
+}
+
+function appendLucideIcon(
+	chip: HTMLElement,
+	paths: string[],
+	className: string,
+	strokeWidth = 2,
+) {
+	chip.appendChild(createLucideIcon(paths, className, strokeWidth));
 }
 
 /** Lucide `sparkles` glyph (skill affordance) for contenteditable chips. */
 function appendSkillIcon(chip: HTMLElement) {
-	appendLucideIcon(
-		chip,
-		[
-			"M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z",
-			"M20 3v4",
-			"M22 5h-4",
-			"M4 17v2",
-			"M5 18H3",
-		],
-		"size-3 shrink-0 text-muted-foreground",
-	);
+	appendLucideIcon(chip, SKILL_ICON_PATHS, INLINE_CHIP_ICON_CLASS);
 }
 
 /**
@@ -228,12 +386,11 @@ function selectionReferenceSnippet(text: string): string {
 	return text.replace(/\s+/g, " ").trim();
 }
 
-function appendSkillLabel(chip: HTMLElement, name: string, skillId: string) {
+function appendSkillLabel(chip: HTMLElement, name: string) {
 	appendSkillIcon(chip);
 	const label = document.createElement("span");
-	label.className = "min-w-0 truncate";
+	label.className = "ml-0.5";
 	label.textContent = cleanSkillDisplayName(name);
-	label.title = skillId;
 	chip.appendChild(label);
 }
 
@@ -467,6 +624,7 @@ export function deleteChipElement(
 ) {
 	const parent = chip.parentNode;
 	if (!parent) return;
+	hideChipTooltip();
 
 	// Decide the caret landing spot before we mutate the DOM.
 	const previousText = findAdjacentTextNode(chip.previousSibling, -1);
@@ -666,12 +824,20 @@ export function renderChip(
 	{
 		labelForPath,
 		skillLabel,
+		skillDescription,
+		commandDescription,
+		directoryPaths,
+		paperPaths,
 		visualDrafts,
 		t,
 		isNew,
 	}: {
 		labelForPath: (path: string) => string;
 		skillLabel: (skillId: string) => string;
+		skillDescription?: (skillId: string) => string | undefined;
+		commandDescription?: (name: string) => string | undefined;
+		directoryPaths?: ReadonlySet<string>;
+		paperPaths?: ReadonlySet<string>;
 		visualDrafts: readonly VisualDraft[];
 		t: TFunction<"agent", undefined>;
 		isNew?: boolean;
@@ -679,6 +845,9 @@ export function renderChip(
 ): HTMLElement {
 	const chip = document.createElement("span");
 	chip.contentEditable = "false";
+	// Chips are rebuilt on every render; a tooltip anchored to a removed chip
+	// would stay on screen.
+	hideChipTooltip();
 	const isReference = part.type === "selection" || part.type === "visual";
 	chip.className = cn(
 		isReference ? REFERENCE_CHIP_CLASS : INLINE_CHIP_CLASS,
@@ -689,14 +858,43 @@ export function renderChip(
 		chip.setAttribute(CHIP_ATTR, "mention");
 		chip.dataset.path = part.path;
 		// Plaza mentions show the paper title; vault paths keep the basename.
+		const plazaEntry = lookupPlazaMention(part.path);
 		const plazaTitle = plazaMentionTitle(part.path);
 		const short = plazaTitle
 			? truncateToChars(plazaTitle, MAX_CHIP_TITLE_CHARS)
 			: basenameOf(part.path) || labelForPath(part.path) || part.path;
 		const feedReference = isFeedMentionPath(part.path);
-		// Feed references open their detail and own a hover card; the native
-		// path tooltip would sit on top of it.
-		appendPrefixLabel(chip, "@", short, feedReference ? undefined : part.path);
+		appendIconLabel(
+			chip,
+			createContextPathIcon(
+				part.path,
+				directoryPaths,
+				paperPaths,
+				INLINE_CHIP_ICON_CLASS,
+			),
+			short,
+		);
+		// Feed references open their detail and own a hover card; a tooltip
+		// would sit on top of it.
+		if (!feedReference) {
+			const fullTitle =
+				plazaEntry?.title.trim() ||
+				plazaTitle ||
+				labelForPath(part.path) ||
+				basenameOf(part.path) ||
+				part.path;
+			attachChipTooltip(chip, {
+				icon: { path: part.path, directoryPaths, paperPaths },
+				title: fullTitle,
+				description: plazaEntry
+					? plazaEntry.abstract?.trim() ||
+						plazaEntry.url?.trim() ||
+						plazaEntry.sourceLabel
+					: part.path !== fullTitle
+						? part.path
+						: undefined,
+			});
+		}
 		chip.setAttribute(
 			"aria-label",
 			t("composer.openMention", { title: short }),
@@ -706,7 +904,12 @@ export function renderChip(
 		chip.setAttribute(CHIP_ATTR, "skill");
 		chip.dataset.skillId = part.skillId;
 		const name = skillLabel(part.skillId);
-		appendSkillLabel(chip, name, part.skillId);
+		appendSkillLabel(chip, name);
+		attachChipTooltip(chip, {
+			icon: "skill",
+			title: cleanSkillDisplayName(name) || part.skillId,
+			description: skillDescription?.(part.skillId)?.trim() || undefined,
+		});
 		chip.setAttribute(
 			"aria-label",
 			t("composer.removeSkill", {
@@ -719,6 +922,11 @@ export function renderChip(
 		chip.dataset.commandName = part.name;
 		const commandLabel = cleanSkillDisplayName(part.name);
 		appendPrefixLabel(chip, commandPrefix(part.name), commandLabel);
+		attachChipTooltip(chip, {
+			icon: "command",
+			title: commandInvocationLabel(part.name) || part.name,
+			description: commandDescription?.(part.name)?.trim() || undefined,
+		});
 		chip.setAttribute("aria-label", commandInvocationLabel(part.name));
 		chip.setAttribute(TOKEN_ATTR, encodeCommandToken(part.name));
 	} else if (part.type === "selection") {

@@ -36,6 +36,7 @@ import {
 	deleteChipElement,
 	findChipAfter,
 	findChipBefore,
+	hideChipTooltip,
 	placeCaretAfter,
 	placeCaretAtEnd,
 	placeCaretAtSerializedOffset,
@@ -87,6 +88,10 @@ export type ComposerInlineInputProps = {
 	autoFocus?: boolean;
 	labelForPath: (path: string) => string;
 	skillLabel: (skillId: string) => string;
+	skillDescription?: (skillId: string) => string | undefined;
+	commandDescription?: (name: string) => string | undefined;
+	directoryPaths?: ReadonlySet<string>;
+	paperPaths?: ReadonlySet<string>;
 	visualDrafts?: readonly VisualDraft[];
 	/** Hover a text-annotation reference. `leave` starts the card's close delay. */
 	onSelectionPointer?: (
@@ -136,6 +141,10 @@ export const ComposerInlineInput = forwardRef<
 			autoFocus,
 			labelForPath,
 			skillLabel,
+			skillDescription,
+			commandDescription,
+			directoryPaths,
+			paperPaths,
 			visualDrafts = [],
 			onSelectionPointer,
 			onVisualPointer,
@@ -232,6 +241,10 @@ export const ComposerInlineInput = forwardRef<
 					const chip = renderChip(part, {
 						labelForPath,
 						skillLabel,
+						skillDescription,
+						commandDescription,
+						directoryPaths,
+						paperPaths,
 						visualDrafts,
 						t,
 						isNew,
@@ -242,7 +255,16 @@ export const ComposerInlineInput = forwardRef<
 				renderedTokensRef.current = nextTokens;
 				isFirstRenderRef.current = false;
 			},
-			[labelForPath, skillLabel, t, visualDrafts],
+			[
+				labelForPath,
+				skillLabel,
+				skillDescription,
+				commandDescription,
+				directoryPaths,
+				paperPaths,
+				t,
+				visualDrafts,
+			],
 		);
 
 		useLayoutEffect(() => {
@@ -281,6 +303,8 @@ export const ComposerInlineInput = forwardRef<
 			editorRef.current?.focus();
 		}, [autoFocus]);
 
+		useEffect(() => () => hideChipTooltip(), []);
+
 		useImperativeHandle(
 			ref,
 			() => ({
@@ -311,6 +335,10 @@ export const ComposerInlineInput = forwardRef<
 						const chip = renderChip(parts[0], {
 							labelForPath,
 							skillLabel,
+							skillDescription,
+							commandDescription,
+							directoryPaths,
+							paperPaths,
 							visualDrafts,
 							t,
 							isNew: true,
@@ -348,6 +376,10 @@ export const ComposerInlineInput = forwardRef<
 				labelForPath,
 				scrollEditorToBottom,
 				skillLabel,
+				skillDescription,
+				commandDescription,
+				directoryPaths,
+				paperPaths,
 				t,
 				visualDrafts,
 			],

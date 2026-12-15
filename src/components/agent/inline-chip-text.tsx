@@ -4,6 +4,8 @@
  */
 import { Sparkles } from "lucide-react";
 import type { ReactNode } from "react";
+import { useMemo } from "react";
+import { ContextPathIcon } from "@/components/agent/context-path-icon";
 import { SENT_MESSAGE_CHIP_CLASS } from "@/components/agent/reference-chip-style";
 import {
 	SentAnnotationChip,
@@ -15,6 +17,7 @@ import {
 	TooltipProvider,
 	TooltipTrigger,
 } from "@/components/ui/tooltip";
+import { useVaultStore } from "@/hooks/use-app-stores";
 import { planAnnotationRefs } from "@/lib/agent/annotation-prompt";
 import type { AnnotationSnapshot } from "@/lib/agent/annotation-snapshot";
 import { browserSourceLabel } from "@/lib/agent/browser-reference";
@@ -26,6 +29,7 @@ import {
 	mentionChipLabel,
 	parseInlineTokenParts,
 } from "@/lib/agent/composer-inline-tokens";
+import { toPathSet } from "@/lib/agent/context-path-icon";
 import { isPlazaMentionPath } from "@/lib/agent/plaza-mention";
 import { cn } from "@/lib/core/utils";
 
@@ -83,6 +87,16 @@ export function InlineChipText({
 	chipsOnly?: boolean;
 }) {
 	const parts = parseInlineTokenParts(markup);
+	const vaultDirPaths = useVaultStore((state) => state.vaultDirPaths);
+	const vaultPaperPaths = useVaultStore((state) => state.vaultPaperPaths);
+	const directoryPaths = useMemo(
+		() => toPathSet(vaultDirPaths),
+		[vaultDirPaths],
+	);
+	const paperPaths = useMemo(
+		() => toPathSet(vaultPaperPaths),
+		[vaultPaperPaths],
+	);
 	const ordinals = new Map(
 		planAnnotationRefs(markup).map((ref) => [
 			ref.kind === "selection"
@@ -114,7 +128,14 @@ export function InlineChipText({
 					key={key}
 					label={label}
 					title={isPlazaMentionPath(part.path) ? label : part.path}
-					prefix={<span className="font-mono text-muted-foreground">@</span>}
+					prefix={
+						<ContextPathIcon
+							path={part.path}
+							directoryPaths={directoryPaths}
+							paperPaths={paperPaths}
+							className="size-3 shrink-0 text-muted-foreground"
+						/>
+					}
 					onOpen={open}
 				/>,
 			);

@@ -282,6 +282,21 @@ export function ComposerCustomizeDialog({
 		(skillId: string) => skillById.get(skillId)?.name ?? skillId,
 		[skillById],
 	);
+	const skillDescription = useCallback(
+		(skillId: string) => skillById.get(skillId)?.description || undefined,
+		[skillById],
+	);
+	const commandDescription = useCallback(
+		(name: string) => {
+			const normalized = normalizeAcpCommandName(name);
+			return (
+				uniqueCommands.find(
+					(command) => normalizeAcpCommandName(command.name) === normalized,
+				)?.description || undefined
+			);
+		},
+		[uniqueCommands],
+	);
 
 	const actionDisplayLabel = useCallback(
 		(action: ComposerQuickAction): string => {
@@ -1058,7 +1073,11 @@ export function ComposerCustomizeDialog({
 									onCaretChange={setTemplateCaret}
 									onKeyDown={onTemplateKeyDown}
 									labelForPath={labelForPath}
+									directoryPaths={directoryPathSet}
+									paperPaths={paperPathSet}
 									skillLabel={skillLabel}
+									skillDescription={skillDescription}
+									commandDescription={commandDescription}
 									placeholder={t("composer.customize.promptPlaceholder")}
 									placeholderClassName="py-0 text-xs leading-5"
 									className="min-h-[64px] max-h-40 py-0 text-xs leading-5"

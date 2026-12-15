@@ -78,6 +78,7 @@ import {
 import {
 	type AcpCommand,
 	matchAcpCommandText,
+	normalizeAcpCommandName,
 } from "@/lib/agent/slash-commands";
 import type { VisualDraft } from "@/lib/agent/visual-context-store";
 import { notifyError } from "@/lib/core/notify";
@@ -250,6 +251,18 @@ export function AgentComposer(props: AgentComposerProps) {
 		onCancelRun,
 	} = props;
 	const { t } = useTranslation("agent");
+	const skillInfo = (skillId: string) =>
+		props.selectedSkills.find((skill) => skill.id === skillId) ??
+		props.skills.find((skill) => skill.id === skillId) ??
+		props.skillOptions.find((skill) => skill.id === skillId);
+	const commandDescription = (name: string) => {
+		const normalized = normalizeAcpCommandName(name);
+		return props.slashCommands.find(
+			(command) =>
+				command.kind !== "skill" &&
+				normalizeAcpCommandName(command.name) === normalized,
+		)?.description;
+	};
 	const hasComposerText = Boolean(composerText.trim());
 	const hasVisualDrafts = extractVisualIds(composerText).some((id) =>
 		visualDrafts.some((draft) => draft.id === id),
@@ -685,6 +698,8 @@ export function AgentComposer(props: AgentComposerProps) {
 											onKeyDown={onComposerKeyDown}
 											disabled={switching}
 											labelForPath={props.labelForPath}
+											directoryPaths={props.directoryPathSet}
+											paperPaths={props.paperPathSet}
 											visualDrafts={visualDrafts}
 											onSelectionPointer={(phase, id, anchor) =>
 												onReferencePointer("selection", phase, id, anchor)
@@ -697,12 +712,12 @@ export function AgentComposer(props: AgentComposerProps) {
 												onReferencePointer("plaza", phase, path, anchor)
 											}
 											skillLabel={(skillId) =>
-												props.selectedSkills.find((s) => s.id === skillId)
-													?.name ??
-												props.skillOptions.find((s) => s.id === skillId)
-													?.name ??
-												skillId
+												skillInfo(skillId)?.name ?? skillId
 											}
+											skillDescription={(skillId) =>
+												skillInfo(skillId)?.description || undefined
+											}
+											commandDescription={commandDescription}
 											aria-expanded={
 												showMentionMenu || showSkillMenu || showSlashMenu
 											}

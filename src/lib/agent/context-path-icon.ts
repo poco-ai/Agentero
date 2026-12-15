@@ -1,23 +1,49 @@
-import type { LucideIcon } from "lucide-react";
-import {
-	BookMarked,
-	FileCode2,
-	FileImage,
-	FileJson,
-	FileText,
-	FileType2,
-	Folder,
-	Rss,
-	ScrollText,
-	Sigma,
-	Table,
-	Telescope,
-} from "lucide-react";
+import { createLucideIcon, type IconNode, type LucideIcon } from "lucide-react";
 import { plazaMentionSource } from "@/lib/agent/plaza-mention";
 import {
 	formatPaperTreeLabel,
 	type PaperTreeLabelMode,
 } from "@/lib/paper/tree-label";
+import {
+	CONTEXT_PATH_ICON_NODES,
+	type ContextPathIconName,
+} from "./context-path-icon-nodes";
+
+const CONTEXT_PATH_ICONS: Record<ContextPathIconName, LucideIcon> = {
+	"book-marked": createLucideIcon(
+		"book-marked",
+		CONTEXT_PATH_ICON_NODES["book-marked"],
+	),
+	"file-code-2": createLucideIcon(
+		"file-code-2",
+		CONTEXT_PATH_ICON_NODES["file-code-2"],
+	),
+	"file-image": createLucideIcon(
+		"file-image",
+		CONTEXT_PATH_ICON_NODES["file-image"],
+	),
+	"file-json": createLucideIcon(
+		"file-json",
+		CONTEXT_PATH_ICON_NODES["file-json"],
+	),
+	"file-text": createLucideIcon(
+		"file-text",
+		CONTEXT_PATH_ICON_NODES["file-text"],
+	),
+	"file-type-2": createLucideIcon(
+		"file-type-2",
+		CONTEXT_PATH_ICON_NODES["file-type-2"],
+	),
+	folder: createLucideIcon("folder", CONTEXT_PATH_ICON_NODES.folder),
+	rss: createLucideIcon("rss", CONTEXT_PATH_ICON_NODES.rss),
+	"scroll-text": createLucideIcon(
+		"scroll-text",
+		CONTEXT_PATH_ICON_NODES["scroll-text"],
+	),
+	sigma: createLucideIcon("sigma", CONTEXT_PATH_ICON_NODES.sigma),
+	table: createLucideIcon("table", CONTEXT_PATH_ICON_NODES.table),
+	telescope: createLucideIcon("telescope", CONTEXT_PATH_ICON_NODES.telescope),
+};
 
 /**
  * Normalize a vault-relative (or absolute-looking) path for kind / icon lookup.
@@ -180,6 +206,42 @@ export function contextPathLabel(
 	return contextPathDisplayName(norm);
 }
 
+export function contextPathIconName(
+	path: string,
+	options?: ContextPathIconOptions | null,
+): ContextPathIconName {
+	const opts = options ?? {};
+
+	// Virtual plaza mentions mirror the plaza source icons (telescope / rss).
+	const plazaSource = plazaMentionSource(path);
+	if (plazaSource === "feed") return "rss";
+	if (plazaSource === "arxiv-rec") return "telescope";
+
+	if (isPaperContextPath(path, opts.paperPaths)) {
+		return "scroll-text";
+	}
+	if (isDirectoryContextPath(path, opts.directoryPaths)) {
+		return "folder";
+	}
+	const base = normalizeContextPath(path).split("/").pop()?.toLowerCase() ?? "";
+	if (base.endsWith(".table.json")) return "table";
+	if (/\.pdf$/i.test(base)) return "file-type-2";
+	if (/\.(png|jpe?g|gif|webp|bmp|svg|avif|ico)$/i.test(base)) {
+		return "file-image";
+	}
+	if (/\.tex$/i.test(base)) return "sigma";
+	if (/\.bib$/i.test(base)) return "book-marked";
+	if (/\.json$/i.test(base)) return "file-json";
+	if (
+		/\.(ts|tsx|js|jsx|rs|toml|py|go|java|c|cpp|h|hpp)$/i.test(base) ||
+		/\.(html?|xml|css|scss)$/i.test(base)
+	) {
+		return "file-code-2";
+	}
+	// Markdown and everything else
+	return "file-text";
+}
+
 /**
  * Lucide icon for a Vault context chip / mention row.
  * Paper folders → ScrollText (same as file tree); other folders → Folder;
@@ -189,30 +251,16 @@ export function contextPathIcon(
 	path: string,
 	options?: ContextPathIconOptions | null,
 ): LucideIcon {
-	const opts = options ?? {};
+	return CONTEXT_PATH_ICONS[contextPathIconName(path, options)];
+}
 
-	// Virtual plaza mentions mirror the plaza source icons (telescope / rss).
-	const plazaSource = plazaMentionSource(path);
-	if (plazaSource === "feed") return Rss;
-	if (plazaSource === "arxiv-rec") return Telescope;
-
-	if (isPaperContextPath(path, opts.paperPaths)) {
-		return ScrollText;
-	}
-	if (isDirectoryContextPath(path, opts.directoryPaths)) {
-		return Folder;
-	}
-	const base = normalizeContextPath(path).split("/").pop()?.toLowerCase() ?? "";
-	if (base.endsWith(".table.json")) return Table;
-	if (/\.pdf$/i.test(base)) return FileType2;
-	if (/\.(png|jpe?g|gif|webp|bmp|svg|avif|ico)$/i.test(base)) return FileImage;
-	if (/\.tex$/i.test(base)) return Sigma;
-	if (/\.bib$/i.test(base)) return BookMarked;
-	if (/\.json$/i.test(base)) return FileJson;
-	if (/\.(ts|tsx|js|jsx|rs|toml|py|go|java|c|cpp|h|hpp)$/i.test(base)) {
-		return FileCode2;
-	}
-	if (/\.(html?|xml|css|scss)$/i.test(base)) return FileCode2;
-	// Markdown and everything else
-	return FileText;
+/**
+ * Raw Lucide nodes for imperative DOM chips; keep in sync through
+ * {@link contextPathIconName} so chips and menus never disagree.
+ */
+export function contextPathIconNodes(
+	path: string,
+	options?: ContextPathIconOptions | null,
+): IconNode {
+	return CONTEXT_PATH_ICON_NODES[contextPathIconName(path, options)];
 }

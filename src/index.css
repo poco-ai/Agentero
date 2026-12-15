@@ -561,6 +561,13 @@
 	   the bubble dissolves into the near-white page. */
 	--bubble-user-bg: oklch(0.925 0.006 260);
 	--bubble-user-border: oklch(0.87 0.008 260);
+	/* Composer inline token ink: pull the theme primary into the readable text
+	   ramp so the accent keeps its hue without overpowering the input text. */
+	--composer-token-ink: color-mix(
+		in srgb,
+		var(--primary) 47%,
+		var(--foreground)
+	);
 }
 
 .dark {
@@ -603,6 +610,11 @@
 	--highlight: oklch(0.852 0.199 91.936);
 	--bubble-user-bg: oklch(0.255 0.008 260);
 	--bubble-user-border: oklch(0.98 0.004 260 / 12%);
+	--composer-token-ink: color-mix(
+		in srgb,
+		var(--primary) 49%,
+		var(--muted-foreground)
+	);
 	--agentero-shadow-raised:
 		0 1px 2px oklch(0 0 0 / 0.4), 0 2px 6px -1px oklch(0 0 0 / 0.35);
 	--agentero-shadow-overlay:
