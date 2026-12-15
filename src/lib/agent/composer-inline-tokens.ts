@@ -422,9 +422,30 @@ function chipTokenSource(part: InlineTokenPart): string {
 	}
 }
 
-function chipPlainLabel(part: InlineTokenPart): string {
-	if (part.type === "mention") return `@${mentionChipLabel(part.path)}`;
-	if (part.type === "skill") return displaySkillName(part.skillId);
+export type InlineMarkupPlainOptions = {
+	labelForPath?: (path: string) => string;
+	skillLabel?: (skillId: string) => string;
+	/** Include leading `$` before skill labels (useful in compact previews). */
+	prefixSkill?: boolean;
+};
+
+function chipPlainLabel(
+	part: InlineTokenPart,
+	options?: InlineMarkupPlainOptions,
+): string {
+	if (part.type === "mention") {
+		const label =
+			plazaMentionTitle(part.path) ||
+			options?.labelForPath?.(part.path) ||
+			mentionChipLabel(part.path);
+		return `@${label}`;
+	}
+	if (part.type === "skill") {
+		const name = displaySkillName(
+			options?.skillLabel?.(part.skillId) ?? part.skillId,
+		);
+		return options?.prefixSkill ? `$${name}` : name;
+	}
 	if (part.type === "command") {
 		return commandInvocationLabel(part.name);
 	}
@@ -436,9 +457,14 @@ function chipPlainLabel(part: InlineTokenPart): string {
  * become readable labels; selection and visual markers stay out (they travel
  * on their own fields).
  */
-export function inlineMarkupToPlain(markup: string): string {
+export function inlineMarkupToPlain(
+	markup: string,
+	options?: InlineMarkupPlainOptions,
+): string {
 	return parseInlineTokenParts(markup)
-		.map((part) => (part.type === "text" ? part.value : chipPlainLabel(part)))
+		.map((part) =>
+			part.type === "text" ? part.value : chipPlainLabel(part, options),
+		)
 		.join("")
 		.replace(/\u200B/g, "")
 		.replace(/[ \t]+\n/g, "\n")

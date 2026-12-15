@@ -11,12 +11,38 @@ import {
 } from "@/lib/agent/plaza-mention";
 import type { AcpCommand } from "@/lib/agent/slash-commands";
 
-export type ComposerAddSection =
-	| "papers"
-	| "files"
-	| "rss"
-	| "skills"
-	| "commands";
+export const COMPOSER_ADD_SECTIONS = [
+	"papers",
+	"files",
+	"rss",
+	"skills",
+	"commands",
+] as const;
+
+export type ComposerAddSection = (typeof COMPOSER_ADD_SECTIONS)[number];
+
+export const COMPOSER_ADD_BUILTIN_IDS = [
+	"image",
+	"importPdf",
+	...COMPOSER_ADD_SECTIONS,
+] as const;
+
+export type ComposerAddBuiltinId = (typeof COMPOSER_ADD_BUILTIN_IDS)[number];
+
+const COMPOSER_ADD_SECTION_SET = new Set<string>(COMPOSER_ADD_SECTIONS);
+const COMPOSER_ADD_BUILTIN_ID_SET = new Set<string>(COMPOSER_ADD_BUILTIN_IDS);
+
+export function isComposerAddSection(
+	value: unknown,
+): value is ComposerAddSection {
+	return typeof value === "string" && COMPOSER_ADD_SECTION_SET.has(value);
+}
+
+export function isComposerAddBuiltinId(
+	value: unknown,
+): value is ComposerAddBuiltinId {
+	return typeof value === "string" && COMPOSER_ADD_BUILTIN_ID_SET.has(value);
+}
 
 export type ComposerAddPathItem = {
 	path: string;
