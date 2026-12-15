@@ -1,18 +1,17 @@
 /**
  * Open the target behind a composer mention chip.
  *
- * Clicking a chip navigates: a Vault path opens its file or paper tab, a plaza
- * entry opens the matching Plaza source (Feeds selects the item). Removal is
- * never a click — it lives on the hover card or on Backspace in the editor.
+ * Clicking a chip navigates in the right rail: Vault files open or activate
+ * their document tab, plain folders open or activate the file browser tab,
+ * and plaza entries open the matching Plaza source. Removal is never a click —
+ * it lives on the hover card or on Backspace in the editor.
  */
 
 import { isPlazaMentionPath } from "@/lib/agent/plaza-mention";
-import { isUnderPapers } from "@/lib/paper/paths";
 import { openPlazaMentionPath } from "@/lib/plaza/mention-open";
-import { openFolderLibrary, openVaultRel } from "@/lib/workspace/actions";
-
-/** Paths ending in a file extension open as a document tab. */
-const FILE_OR_PAPER = /\.[a-z0-9]{1,8}$/i;
+import { openOrActivateSidebarTarget } from "@/lib/shell/sidebar-tabs";
+import { getVaultPath } from "@/lib/vault/store";
+import { sidebarFileTarget } from "@/lib/workspace/sidebar-files";
 
 export function openMentionTarget(path: string | null | undefined): void {
 	const trimmed = path?.trim() ?? "";
@@ -21,10 +20,12 @@ export function openMentionTarget(path: string | null | undefined): void {
 		openPlazaMentionPath(trimmed);
 		return;
 	}
-	if (FILE_OR_PAPER.test(trimmed) || isUnderPapers(trimmed)) {
-		openVaultRel(trimmed);
+	const vaultPath = getVaultPath();
+	if (!vaultPath) return;
+	const target = sidebarFileTarget(vaultPath, trimmed);
+	if (target) {
+		void openOrActivateSidebarTarget(target);
 		return;
 	}
-	// Plain directory mention: scope the Library instead of opening a file.
-	openFolderLibrary(trimmed);
+	void openOrActivateSidebarTarget({ kind: "files" });
 }

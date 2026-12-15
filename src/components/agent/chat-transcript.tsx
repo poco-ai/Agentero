@@ -133,6 +133,7 @@ import {
 	inlineMarkupToPlain,
 	stripInlineTokens,
 } from "@/lib/agent/composer-inline-tokens";
+import { openMentionTarget } from "@/lib/agent/mention-open";
 import {
 	messageSelectionStore,
 	useMessageSelectionStore,
@@ -547,7 +548,7 @@ const ChatTranscriptRow = memo(function ChatTranscriptRow({
 						<div className="ml-auto flex w-fit max-w-full flex-wrap justify-end">
 							<InlineChipText
 								markup={chipMarkup}
-								onOpenPath={onOpenSource}
+								onOpenPath={openMentionTarget}
 								chipsOnly
 								visuals={visuals}
 								annotationSnapshots={line.annotationSnapshots}
@@ -685,7 +686,7 @@ const ChatTranscriptRow = memo(function ChatTranscriptRow({
 										markup={chipMarkup}
 										visuals={visuals}
 										annotationSnapshots={line.annotationSnapshots}
-										onOpenPath={onOpenSource}
+										onOpenPath={openMentionTarget}
 									/>
 								) : annotationCards.length > 0 ? (
 									<AnnotationMarkerText

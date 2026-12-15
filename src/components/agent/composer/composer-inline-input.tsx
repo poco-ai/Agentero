@@ -583,17 +583,9 @@ export const ComposerInlineInput = forwardRef<
 				event.preventDefault();
 				event.stopPropagation();
 				onOpenMention?.(chip.dataset.path ?? "");
-				return;
 			}
-			// Text and visual references stay; their hover cards own edit and delete.
-			if (kind === "selection" || kind === "visual") return;
-			event.preventDefault();
-			event.stopPropagation();
-			// Focus before changing the DOM. Focusing after setting the Range lets
-			// WebView normalize the caret and discard the landing position.
-			editorRef.current?.focus({ preventScroll: true });
-			deleteChipElement(chip);
-			emitFromDom();
+			// Skill/command/reference chips stay in place on click; removal is
+			// Backspace/Delete or the reference hover card.
 		};
 
 		const handleReferencePointer = (
