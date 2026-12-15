@@ -3,7 +3,7 @@
  * The reading dock stays mounted underneath and is not shown here.
  */
 
-import { lazy, Suspense, useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useStore } from "zustand";
 import {
@@ -236,32 +236,51 @@ export function ProjectPdf({
 	instanceId?: string;
 }) {
 	const { t } = useTranslation("sidebar");
-	const buildToken = useStore(texBuildStore, (state) => {
-		const snap = state.byRoot[normalizePath(rootFile)];
-		if (!snap) return "";
-		if (snap.status !== "succeeded") return snap.status;
-		return `ok:${snap.result?.pdfPath ?? ""}:${snap.jobId ?? ""}`;
-	});
+	const rootKey = normalizePath(rootFile);
+	const publishedPdf = useStore(
+		texBuildStore,
+		(state) => state.byRoot[rootKey]?.publishedPdf ?? null,
+	);
+	const isRunning = useStore(
+		texBuildStore,
+		(state) => state.byRoot[rootKey]?.status === "running",
+	);
 	const [pdf, setPdf] = useState<PdfState>({
 		status: "loading",
 		bytes: null,
 		path: null,
 	});
+	const loadedRef = useRef<{ rootKey: string; revision: number } | null>(null);
 
 	useEffect(() => {
-		if (livePreview) return;
-		const revision = buildToken;
+		if (livePreview) {
+			loadedRef.current = null;
+			return;
+		}
+		const rootChanged = loadedRef.current?.rootKey !== rootKey;
+		const targetRevision = publishedPdf?.revision ?? 0;
+		// Never read the PDF on disk while latexmk/pdflatex is rewriting it:
+		// keep the last published PDF visible, or wait if switching roots mid-build.
+		if (isRunning) {
+			if (rootChanged) {
+				loadedRef.current = null;
+				setPdf({ status: "loading", bytes: null, path: null });
+			}
+			return;
+		}
+		// Already showing this root at the latest published build revision:
+		// failed or cancelled builds must not re-read disk and clobber the viewer.
+		if (!rootChanged && loadedRef.current?.revision === targetRevision) {
+			return;
+		}
 		let cancelled = false;
-		setPdf((current) => ({
-			...current,
-			status: current.bytes ? "ready" : "loading",
-		}));
+		setPdf((current) =>
+			rootChanged
+				? { status: "loading", bytes: null, path: null }
+				: { ...current, status: current.bytes ? "ready" : "loading" },
+		);
 		void (async () => {
-			const snap = texBuildStore.getState().byRoot[normalizePath(rootFile)];
-			let path: string | null =
-				snap?.status === "succeeded" && revision.startsWith("ok:")
-					? (snap.result?.pdfPath ?? null)
-					: null;
+			let path: string | null = publishedPdf?.path ?? null;
 			if (!path) {
 				try {
 					path = await resolveTexPdfPath(rootFile);
@@ -269,22 +288,23 @@ export function ProjectPdf({
 					path = null;
 				}
 			}
+			if (cancelled) return;
 			if (!path) {
-				if (!cancelled) {
-					setPdf((current) =>
-						current.bytes
-							? current
-							: { status: "missing", bytes: null, path: null },
-					);
-				}
+				loadedRef.current = { rootKey, revision: targetRevision };
+				setPdf((current) =>
+					!rootChanged && current.bytes
+						? current
+						: { status: "missing", bytes: null, path: null },
+				);
 				return;
 			}
 			const bytes = await localFileToArrayBuffer(path);
 			if (cancelled) return;
+			loadedRef.current = { rootKey, revision: targetRevision };
 			setPdf((current) =>
 				bytes
 					? { status: "ready", bytes, path }
-					: current.bytes
+					: !rootChanged && current.bytes
 						? current
 						: { status: "missing", bytes: null, path: null },
 			);
@@ -292,7 +312,7 @@ export function ProjectPdf({
 		return () => {
 			cancelled = true;
 		};
-	}, [rootFile, buildToken, livePreview]);
+	}, [rootFile, rootKey, publishedPdf, isRunning, livePreview]);
 
 	if (livePreview) {
 		return (

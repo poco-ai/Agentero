@@ -8,12 +8,19 @@ import type {
 	LatexDiagnostic,
 } from "@/lib/tex/host";
 
+export type PublishedTexPdf = {
+	path: string;
+	revision: number;
+};
+
 export type TexBuildSnapshot = {
 	jobId: string | null;
 	status: "running" | "succeeded" | "failed" | "cancelled";
 	logs: string[];
 	diagnostics: LatexDiagnostic[];
 	result: LatexCompileResult | null;
+	/** Last PDF committed by a succeeded build; survives running/failed/cancelled runs. */
+	publishedPdf: PublishedTexPdf | null;
 };
 export const texBuildStore = createStore<{
 	byRoot: Record<string, TexBuildSnapshot>;
@@ -31,6 +38,7 @@ export function beginTexBuild(rootPath: string): void {
 				logs: [],
 				diagnostics: [],
 				result: null,
+				publishedPdf: state.byRoot[key]?.publishedPdf ?? null,
 			},
 		},
 	}));
@@ -114,6 +122,7 @@ export function receiveTexLog(payload: LatexCompileLog): void {
 		logs: [],
 		diagnostics: [],
 		result: null,
+		publishedPdf: current?.publishedPdf ?? null,
 	};
 	texBuildStore.setState((state) => ({
 		byRoot: {
@@ -136,6 +145,14 @@ export function receiveTexResult(payload: LatexCompileResult): void {
 		current.status === "running"
 	)
 		return;
+	const previousPublished = current?.publishedPdf ?? null;
+	const publishedPdf: PublishedTexPdf | null =
+		payload.success && payload.pdfPath
+			? {
+					path: payload.pdfPath,
+					revision: (previousPublished?.revision ?? 0) + 1,
+				}
+			: previousPublished;
 	texBuildStore.setState((state) => ({
 		byRoot: {
 			...state.byRoot,
@@ -145,6 +162,7 @@ export function receiveTexResult(payload: LatexCompileResult): void {
 				logs: current?.logs ?? [],
 				diagnostics: payload.diagnostics,
 				result: payload,
+				publishedPdf,
 			},
 		},
 	}));
