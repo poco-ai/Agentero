@@ -115,51 +115,28 @@ impl RemoteAgentHosts for RemoteRegistry {
     }
 }
 
-/// Seed or safely upgrade bundled skills (and optionally onboarding notes) in
-/// the remote vault.
-///
-/// Remote vault handles are opaque session ids, so the local `vault_ensure`
-/// command cannot be used for them. Managed first-party skills upgrade via the
-/// same frontmatter `version` rules as local vaults; user-owned remote files
-/// are never replaced. When `locale` is `Some`, localized onboarding tutorial
-/// notes are also seeded.
+// The remote filesystem does not provide conditional replacement or rollback.
 pub async fn ensure_remote_vault_skills(
     session: &RemoteSession,
     locale: Option<&str>,
 ) -> Result<CreateVaultResult, AppError> {
     let mut created = Vec::new();
-    let mut updated = Vec::new();
-    for (rel, content) in vault::bundled_skill_files() {
-        if session.fs.exists(rel).await? {
-            if vault::bundled_skill_may_upgrade(content) {
-                let existing = session.fs.read(rel).await?;
-                if vault::should_auto_upgrade_bundled_skill(&existing, content) {
-                    session
-                        .fs
-                        .write(
-                            rel,
-                            content.as_bytes(),
-                            WriteOpts {
-                                create_parents: true,
-                            },
-                        )
-                        .await?;
-                    updated.push((*rel).to_string());
-                }
-            }
-            continue;
+    let updated = Vec::new();
+    // Only an explicit, empty remote initialization can seed instructions.
+    if locale.is_some() && session.fs.list("").await?.is_empty() {
+        for (rel, content) in vault::instructions::files() {
+            session
+                .fs
+                .write(
+                    rel,
+                    content.as_bytes(),
+                    WriteOpts {
+                        create_parents: true,
+                    },
+                )
+                .await?;
+            created.push(rel.to_owned());
         }
-        session
-            .fs
-            .write(
-                rel,
-                content.as_bytes(),
-                WriteOpts {
-                    create_parents: true,
-                },
-            )
-            .await?;
-        created.push((*rel).to_string());
     }
 
     let onboarding_files = locale.map(vault::bundled_onboarding_files);
@@ -292,7 +269,7 @@ mod tests {
             .first()
             .map(|(rel, _)| (*rel).to_string())
             .expect("English onboarding templates");
-        assert!(first
+        assert!(!first
             .created
             .contains(&".agents/skills/deep-research/SKILL.md".to_string()));
         assert!(!first

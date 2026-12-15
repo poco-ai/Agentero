@@ -67,8 +67,7 @@ export async function createVault(
 
 /**
  * Idempotent ensure for an open vault (Host: vault_ensure).
- * Seeds missing bundled skills and updates only first-party skills whose bytes
- * still match a known bundled version. User-edited files are preserved.
+ * Bootstraps fresh vaults. Existing instructions are managed separately.
  */
 export async function ensureVault(
 	path: string,
