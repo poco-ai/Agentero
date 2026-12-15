@@ -184,6 +184,7 @@ export type AgentComposer = {
 	showSlashMenu: boolean;
 	slashOptions: AcpCommand[];
 	attachSlashCommand: (command: AcpCommand) => void;
+	insertPromptText: (text: string) => void;
 	attachContextPaths: (rawPaths: string[]) => void;
 	handleComposerDragOver: (e: ReactDragEvent) => void;
 	handleComposerDrop: (e: ReactDragEvent) => void;
@@ -194,6 +195,52 @@ export type AgentComposer = {
 };
 
 const EMPTY_VISUAL_DRAFTS: VisualDraft[] = [];
+
+const INLINE_TOKEN_SPAN_RE = /\{\{(?:m|s|c|sel|vis):[^}]+\}\}/g;
+const INLINE_TOKEN_END_RE = /\{\{(?:m|s|c|sel|vis):[^}]+\}\}$/;
+
+/** Insert snippet text at a caret offset without splitting an inline chip marker. */
+function insertPromptTextAt(
+	draft: string,
+	offset: number | null,
+	inserted: string,
+): { text: string; caret: number } {
+	let at =
+		offset == null || !Number.isFinite(offset)
+			? draft.length
+			: Math.max(0, Math.min(draft.length, offset));
+	for (const match of draft.matchAll(INLINE_TOKEN_SPAN_RE)) {
+		const start = match.index ?? 0;
+		const end = start + match[0].length;
+		if (at > start && at < end) {
+			at = end;
+			break;
+		}
+	}
+	const endsWithToken = INLINE_TOKEN_END_RE.test(inserted);
+	const before = draft.slice(0, at);
+	const after = draft.slice(at);
+	const separator = inserted.includes("\n") ? "\n" : " ";
+	const lead =
+		before.length > 0 && !/\s$/.test(before) && !/^\s/.test(inserted)
+			? separator
+			: "";
+	const trail =
+		after.length > 0 && !/^\s/.test(after) && !/\s$/.test(inserted)
+			? separator
+			: after.length === 0 && endsWithToken
+				? " "
+				: "";
+	const text = `${before}${lead}${inserted}${trail}${after}`;
+	return {
+		text,
+		caret:
+			before.length +
+			lead.length +
+			inserted.length +
+			(endsWithToken ? trail.length : 0),
+	};
+}
 
 export function useAgentComposer({
 	refs: {
@@ -939,6 +986,38 @@ export function useAgentComposer({
 		[attachSkill, setComposerText],
 	);
 
+	const insertPromptText = useCallback(
+		(rawText: string) => {
+			if (!rawText) {
+				composerInputRef.current?.focusAtEnd();
+				return;
+			}
+			if (promptHistoryIndexRef.current !== null) {
+				promptHistoryIndexRef.current = null;
+				promptHistoryDraftRef.current = "";
+				promptHistoryAppliedRef.current = null;
+			}
+			setComposerMenuDismissed(true);
+			const prev = snapshotComposer().text;
+			const caret = composerInputRef.current?.getCaretOffset() ?? null;
+			const offset = referenceInsertionOffset(prev, caret);
+			const result = insertPromptTextAt(prev, offset, rawText);
+			composerInputRef.current?.setPendingCaret(result.caret, result.text);
+			setComposerText(result.text);
+			setMentionedPaths(extractMentionPaths(result.text));
+			setSelectedSkillIds(extractSkillIds(result.text));
+		},
+		[
+			promptHistoryAppliedRef,
+			promptHistoryDraftRef,
+			promptHistoryIndexRef,
+			setComposerText,
+			setMentionedPaths,
+			setSelectedSkillIds,
+			snapshotComposer,
+		],
+	);
+
 	const handleComposerMenuKeyDown = (event: KeyboardEvent<HTMLElement>) => {
 		if (isImeKeyboardEvent(event)) return;
 
@@ -1152,6 +1231,7 @@ export function useAgentComposer({
 		showSlashMenu,
 		slashOptions,
 		attachSlashCommand,
+		insertPromptText,
 		attachContextPaths,
 		handleComposerDragOver,
 		handleComposerDrop,

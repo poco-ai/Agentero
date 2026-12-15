@@ -84,10 +84,13 @@ export function ComposerMentionMenu({
 			onCloseAutoFocus={(event) => event.preventDefault()}
 			onMouseDown={(event) => event.preventDefault()}
 			onEscapeKeyDown={(event) => event.preventDefault()}
+			onWheel={(event) => event.stopPropagation()}
 			onInteractOutside={(event) => {
 				if (
 					event.target instanceof HTMLElement &&
-					event.target.closest(`[${AGENT_COMPOSER_INPUT_ATTR}]`)
+					event.target.closest(
+						`[${AGENT_COMPOSER_INPUT_ATTR}], [data-composer-inline-editor], [data-composer-trigger-button]`,
+					)
 				) {
 					event.preventDefault();
 				}

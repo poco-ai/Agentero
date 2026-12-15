@@ -14,7 +14,7 @@ import {
 	useRef,
 } from "react";
 import { useTranslation } from "react-i18next";
-import { usePromptInputAttachments } from "@/components/agent/composer/prompt-input";
+import { useOptionalPromptInputAttachments } from "@/components/agent/composer/prompt-input";
 import { useImeGuard } from "@/hooks/use-ime-guard";
 import { useAgentSessionScope } from "@/lib/agent/agent-session-store";
 import { AGENT_COMPOSER_INPUT_ATTR } from "@/lib/agent/composer-focus";
@@ -69,13 +69,21 @@ export type ComposerInlineInputHandle = {
 };
 
 export type ComposerInlineInputProps = {
+	id?: string;
 	value: string;
 	onValueChange: (text: string) => void;
 	onCaretChange?: (offset: number | null) => void;
 	onKeyDown?: (event: KeyboardEvent<HTMLDivElement>) => void;
 	disabled?: boolean;
 	compact?: boolean;
+	/**
+	 * Render outside a `<PromptInput>` form (e.g. inside the quick-action
+	 * template editor): omits global composer-focus markers, skips form Enter
+	 * submit, and ignores clipboard image attachments.
+	 */
+	standalone?: boolean;
 	placeholder?: string;
+	placeholderClassName?: string;
 	autoFocus?: boolean;
 	labelForPath: (path: string) => string;
 	skillLabel: (skillId: string) => string;
@@ -100,6 +108,8 @@ export type ComposerInlineInputProps = {
 		path: string,
 		anchor: HTMLElement,
 	) => void;
+	"aria-labelledby"?: string | undefined;
+	"aria-label"?: string | undefined;
 	"aria-expanded"?: boolean | undefined;
 	"aria-autocomplete"?: HTMLAttributes<HTMLDivElement>["aria-autocomplete"];
 	"aria-controls"?: string | undefined;
@@ -113,13 +123,16 @@ export const ComposerInlineInput = forwardRef<
 >(
 	(
 		{
+			id,
 			value,
 			onValueChange,
 			onCaretChange,
 			onKeyDown,
 			disabled,
 			compact = false,
+			standalone = false,
 			placeholder,
+			placeholderClassName,
 			autoFocus,
 			labelForPath,
 			skillLabel,
@@ -135,7 +148,7 @@ export const ComposerInlineInput = forwardRef<
 	) => {
 		const { t } = useTranslation("agent");
 		const { scopeId } = useAgentSessionScope();
-		const attachments = usePromptInputAttachments();
+		const attachments = useOptionalPromptInputAttachments();
 		const editorRef = useRef<HTMLDivElement>(null);
 		/** null until first paint so the initial `value` always hydrates into the DOM. */
 		const lastValueRef = useRef<string | null>(null);
@@ -168,11 +181,12 @@ export const ComposerInlineInput = forwardRef<
 			);
 			caretOffsetRef.current = offset;
 			onCaretChange?.(
-				selection.isCollapsed && lastValueRef.current?.includes("@")
+				selection.isCollapsed &&
+					(standalone || lastValueRef.current?.includes("@"))
 					? offset
 					: null,
 			);
-		}, [onCaretChange]);
+		}, [onCaretChange, standalone]);
 
 		const emitFromDom = useCallback(() => {
 			const root = editorRef.current;
@@ -469,7 +483,7 @@ export const ComposerInlineInput = forwardRef<
 			onKeyDown?.(event);
 			if (event.defaultPrevented) return;
 
-			if (event.key === "Enter" && !event.shiftKey) {
+			if (!standalone && event.key === "Enter" && !event.shiftKey) {
 				event.preventDefault();
 				const form = event.currentTarget.closest("form");
 				const submitButton = form?.querySelector(
@@ -482,10 +496,12 @@ export const ComposerInlineInput = forwardRef<
 
 		const handlePaste = (event: ClipboardEvent<HTMLDivElement>) => {
 			event.preventDefault();
-			const files = filesFromDataTransfer(event.clipboardData);
-			if (attachments.enabled && files.length > 0) {
-				attachments.add(files);
-				return;
+			if (!standalone && attachments?.enabled) {
+				const files = filesFromDataTransfer(event.clipboardData);
+				if (files.length > 0) {
+					attachments.add(files);
+					return;
+				}
 			}
 			const text = event.clipboardData.getData("text/plain");
 			if (!text) return;
@@ -595,14 +611,16 @@ export const ComposerInlineInput = forwardRef<
 		return (
 			<>
 				{/* Keep PromptInput FormData happy; controlled submit prefers React state. */}
-				<textarea
-					name="message"
-					className="sr-only"
-					tabIndex={-1}
-					readOnly
-					aria-hidden
-					value={stripInlineTokens(value)}
-				/>
+				{!standalone ? (
+					<textarea
+						name="message"
+						className="sr-only"
+						tabIndex={-1}
+						readOnly
+						aria-hidden
+						value={stripInlineTokens(value)}
+					/>
+				) : null}
 				<div
 					className={cn(
 						"relative flex min-h-0 flex-col",
@@ -617,6 +635,7 @@ export const ComposerInlineInput = forwardRef<
 								compact
 									? "py-0 text-sm leading-5"
 									: "py-1 text-[15px] leading-5",
+								placeholderClassName,
 							)}
 						>
 							{placeholder}
@@ -625,8 +644,12 @@ export const ComposerInlineInput = forwardRef<
 					{/* Contenteditable is required for inline chip DOM; not a plain textarea. */}
 					{/* biome-ignore lint/a11y/useSemanticElements: chips must live inside the editable surface */}
 					<div
+						id={id}
 						ref={editorRef}
-						{...{ [AGENT_COMPOSER_INPUT_ATTR]: scopeId ?? "" }}
+						{...(standalone
+							? {}
+							: { [AGENT_COMPOSER_INPUT_ATTR]: scopeId ?? "" })}
+						data-composer-inline-editor="true"
 						role="textbox"
 						aria-multiline="true"
 						tabIndex={disabled ? -1 : 0}

@@ -1,10 +1,38 @@
 import { Sparkles } from "lucide-react";
+import type { ComponentProps } from "react";
 import { cleanSkillDisplayName } from "@/components/agent/composer/composer-inline-dom";
 import { COMPOSER_MENU_SURFACE } from "@/components/agent/composer/composer-menu-surface";
 import { PopoverContent } from "@/components/ui/popover";
 import type { AgentSkill } from "@/lib/agent";
+import { AGENT_COMPOSER_INPUT_ATTR } from "@/lib/agent/composer-focus";
 import type { AcpCommand } from "@/lib/agent/slash-commands";
 import { cn } from "@/lib/core/utils";
+
+const menuContentProps: Pick<
+	ComponentProps<typeof PopoverContent>,
+	| "onOpenAutoFocus"
+	| "onCloseAutoFocus"
+	| "onMouseDown"
+	| "onEscapeKeyDown"
+	| "onWheel"
+	| "onInteractOutside"
+> = {
+	onOpenAutoFocus: (event) => event.preventDefault(),
+	onCloseAutoFocus: (event) => event.preventDefault(),
+	onMouseDown: (event) => event.preventDefault(),
+	onEscapeKeyDown: (event) => event.preventDefault(),
+	onWheel: (event) => event.stopPropagation(),
+	onInteractOutside: (event) => {
+		if (
+			event.target instanceof HTMLElement &&
+			event.target.closest(
+				`[${AGENT_COMPOSER_INPUT_ATTR}], [data-composer-inline-editor], [data-composer-trigger-button]`,
+			)
+		) {
+			event.preventDefault();
+		}
+	},
+};
 
 /** Both menus must render inside the composer `Popover` subtree — `PopoverContent` needs its context. */
 export function ComposerSkillMenu({
@@ -25,7 +53,7 @@ export function ComposerSkillMenu({
 			side="top"
 			align="start"
 			sideOffset={8}
-			onOpenAutoFocus={(event) => event.preventDefault()}
+			{...menuContentProps}
 			className={COMPOSER_MENU_SURFACE}
 		>
 			{skillOptions.map((skill, index) => (
@@ -78,7 +106,7 @@ export function ComposerSlashMenu({
 			side="top"
 			align="start"
 			sideOffset={8}
-			onOpenAutoFocus={(event) => event.preventDefault()}
+			{...menuContentProps}
 			className={COMPOSER_MENU_SURFACE}
 		>
 			{slashOptions.map((command, index) => {

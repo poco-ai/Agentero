@@ -20,16 +20,22 @@ import {
 	ComposerImageAttachments,
 	ComposerSteerControl,
 	ComposerSubmitControl,
+	useComposerImageAttach,
 } from "@/components/agent/composer/composer-attachments";
 import {
 	ComposerContextChips,
 	VisualReferenceCard,
 } from "@/components/agent/composer/composer-context-chips";
+import {
+	ComposerCustomizeDialog,
+	type ComposerCustomizeTab,
+} from "@/components/agent/composer/composer-customize-dialog";
 import { ComposerDropTarget } from "@/components/agent/composer/composer-drop-target";
 import type { ComposerInlineInputHandle } from "@/components/agent/composer/composer-inline-input";
 import { ComposerInlineInput } from "@/components/agent/composer/composer-inline-input";
 import { ComposerMentionMenu } from "@/components/agent/composer/composer-mention-menu";
 import { ComposerQueue } from "@/components/agent/composer/composer-queue";
+import { ComposerQuickBar } from "@/components/agent/composer/composer-quick-bar";
 import {
 	ComposerSkillMenu,
 	ComposerSlashMenu,
@@ -58,6 +64,7 @@ import {
 	extractVisualIds,
 	stripInlineTokens,
 } from "@/lib/agent/composer-inline-tokens";
+import type { ComposerCustomQuickAction } from "@/lib/agent/composer-quick-actions";
 import { openMentionTarget } from "@/lib/agent/mention-open";
 import type { PlazaMentionEntry } from "@/lib/agent/plaza-mention";
 import {
@@ -114,6 +121,29 @@ function SeedHandoffImages() {
 			images.map((image, index) => promptImageToFile(image, index)),
 		);
 	}, [attachments, deliveryId, images, scopeId]);
+	return null;
+}
+
+/** Bridges PromptInput's image-attach action to controls outside the form card. */
+function BindComposerImageAttach({
+	disabled,
+	attachRef,
+	onPickingChange,
+}: {
+	disabled?: boolean;
+	attachRef: RefObject<(() => Promise<void>) | null>;
+	onPickingChange: (picking: boolean) => void;
+}) {
+	const { attachImages, picking } = useComposerImageAttach(disabled);
+	useEffect(() => {
+		attachRef.current = attachImages;
+		return () => {
+			attachRef.current = null;
+		};
+	}, [attachImages, attachRef]);
+	useEffect(() => {
+		onPickingChange(picking);
+	}, [onPickingChange, picking]);
 	return null;
 }
 
@@ -178,6 +208,7 @@ export type AgentComposerProps = {
 	slashActiveIndex: number;
 	onAttachSlashCommand: (command: AcpCommand) => void;
 	onSlashActiveIndexChange: (index: number) => void;
+	onInsertPromptText: (text: string) => void;
 	onCancelRun: () => void;
 	canSteerCurrentRun?: boolean;
 	steering?: boolean;
@@ -291,15 +322,50 @@ export function AgentComposer(props: AgentComposerProps) {
 			props.slashCommands,
 		],
 	);
+	const [customizeOpen, setCustomizeOpen] = useState(false);
+	const [customizeTab, setCustomizeTab] =
+		useState<ComposerCustomizeTab>("quickActions");
+	const [customizeEditActionId, setCustomizeEditActionId] = useState<
+		string | "new" | null
+	>(null);
+	const [customizeEditorOnly, setCustomizeEditorOnly] = useState(false);
+	const openCustomizeDialog = useCallback(
+		(tab: ComposerCustomizeTab, editActionId: string | "new" | null = null) => {
+			setCustomizeTab(tab);
+			setCustomizeEditActionId(editActionId);
+			setCustomizeEditorOnly(Boolean(editActionId));
+			setCustomizeOpen(true);
+		},
+		[],
+	);
+
+	const imageAttachRef = useRef<(() => Promise<void>) | null>(null);
+	const [imagePicking, setImagePicking] = useState(false);
+	const handleQuickBarAttachImage = useCallback(() => {
+		void imageAttachRef.current?.();
+	}, []);
+
+	const { onInsertPromptText } = props;
+	const handleRunQuickAction = useCallback(
+		(action: ComposerCustomQuickAction) => {
+			onInsertPromptText(action.prompt);
+		},
+		[onInsertPromptText],
+	);
+
 	const addMenu = (
 		<ComposerAddMenu
 			disabled={switching}
 			data={addMenuData}
 			directoryPaths={props.directoryPathSet}
 			paperPaths={props.paperPathSet}
+			labelForPath={props.labelForPath}
+			skills={props.skills}
 			onAttachPath={props.onAttachMention}
 			onAttachSkill={props.onAttachSkill}
 			onAttachCommand={props.onAttachSlashCommand}
+			onRunQuickAction={handleRunQuickAction}
+			onOpenCustomize={openCustomizeDialog}
 		/>
 	);
 	const [referenceHover, setReferenceHover] = useState<ReferenceHover | null>(
@@ -535,6 +601,11 @@ export function AgentComposer(props: AgentComposerProps) {
 					>
 						<PublishHandoffImages />
 						<SeedHandoffImages />
+						<BindComposerImageAttach
+							disabled={switching}
+							attachRef={imageAttachRef}
+							onPickingChange={setImagePicking}
+						/>
 						<ComposerAnnotations
 							value={composerText}
 							hover={selectionHover}
@@ -715,6 +786,40 @@ export function AgentComposer(props: AgentComposerProps) {
 					) : null}
 				</div>
 			</div>
+			<ComposerQuickBar
+				disabled={switching}
+				compact={compact}
+				data={addMenuData}
+				directoryPaths={props.directoryPathSet}
+				paperPaths={props.paperPathSet}
+				labelForPath={props.labelForPath}
+				skills={props.skills}
+				imagePicking={imagePicking}
+				onAttachImage={handleQuickBarAttachImage}
+				onAttachPath={props.onAttachMention}
+				onAttachSkill={props.onAttachSkill}
+				onAttachCommand={props.onAttachSlashCommand}
+				onRunQuickAction={handleRunQuickAction}
+				onOpenCustomize={openCustomizeDialog}
+			/>
+			<ComposerCustomizeDialog
+				open={customizeOpen}
+				onOpenChange={(open) => {
+					setCustomizeOpen(open);
+					if (!open) setCustomizeEditActionId(null);
+				}}
+				initialTab={customizeTab}
+				initialEditActionId={customizeEditActionId}
+				editorOnly={customizeEditorOnly}
+				mentionCandidates={props.mentionCandidates}
+				directoryPathSet={props.directoryPathSet}
+				paperPathSet={props.paperPathSet}
+				labelForPath={props.labelForPath}
+				plazaMentionEntries={props.plazaMentionEntries}
+				recentMentionPaths={props.recentMentionPaths}
+				skills={props.skills}
+				commands={props.slashCommands}
+			/>
 		</div>
 	);
 }

@@ -447,6 +447,7 @@ export const AgentPanel = memo(function AgentPanel({
 		slashActiveIndex,
 		setSlashActiveIndex,
 		attachSlashCommand,
+		insertPromptText,
 		modelSelectorOpen,
 		setModelSelectorOpen,
 		models,
@@ -1090,6 +1091,7 @@ export const AgentPanel = memo(function AgentPanel({
 									slashActiveIndex={slashActiveIndex}
 									onAttachSlashCommand={attachSlashCommand}
 									onSlashActiveIndexChange={setSlashActiveIndex}
+									onInsertPromptText={insertPromptText}
 									composerInputRef={composerInputRef}
 									onCancelRun={() => void cancelCurrentRun()}
 									canSteerCurrentRun={canSteerCurrentRun}

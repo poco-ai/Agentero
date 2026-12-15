@@ -88,6 +88,9 @@ export interface AttachmentsContext {
 
 const LocalAttachmentsContext = createContext<AttachmentsContext | null>(null);
 
+export const useOptionalPromptInputAttachments = () =>
+	useContext(LocalAttachmentsContext);
+
 export const usePromptInputAttachments = () => {
 	const context = useContext(LocalAttachmentsContext);
 	if (!context) {
