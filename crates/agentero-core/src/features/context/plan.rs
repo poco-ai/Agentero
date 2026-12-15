@@ -126,7 +126,7 @@ pub fn plan_from_facts(
     if allowed.is_empty() {
         expansion = ContextExpansion::PromptOnly;
     }
-    let budget = ContextBudget::default();
+    let budget = ContextBudget::for_sources(allowed.len());
     let fingerprint = fingerprint_of(&allowed, &budget, expansion);
     ContextPlan {
         mode: request.mode,

@@ -188,6 +188,16 @@
 						"minLength": 1,
 						"description": "Nonempty text."
 					},
+					"sections": {
+						"type": "array",
+						"items": {
+							"type": "string",
+							"minLength": 1
+						},
+						"minItems": 1,
+						"maxItems": 10,
+						"description": "Multiple section titles to read in order."
+					},
 					"region": {
 						"type": "string",
 						"minLength": 1,
@@ -270,6 +280,31 @@
 					{
 						"not": {
 							"required": ["quote", "lines"]
+						}
+					},
+					{
+						"not": {
+							"required": ["pages", "sections"]
+						}
+					},
+					{
+						"not": {
+							"required": ["section", "sections"]
+						}
+					},
+					{
+						"not": {
+							"required": ["sections", "region"]
+						}
+					},
+					{
+						"not": {
+							"required": ["sections", "quote"]
+						}
+					},
+					{
+						"not": {
+							"required": ["sections", "lines"]
 						}
 					},
 					{
@@ -474,6 +509,11 @@
 						"additionalProperties": false
 					},
 					"outline": { "type": "array", "items": { "type": "string" } },
+					"matched_section": { "type": "string" },
+					"matched_sections": {
+						"type": "array",
+						"items": { "type": "string" }
+					},
 					"metadata": {
 						"type": "object",
 						"properties": {

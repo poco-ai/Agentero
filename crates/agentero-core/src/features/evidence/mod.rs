@@ -46,6 +46,7 @@ pub struct ReadInput {
     pub part: Option<String>,
     pub pages: Option<Vec<u32>>,
     pub section: Option<String>,
+    pub sections: Option<Vec<String>>,
     pub region: Option<String>,
     pub quote: Option<String>,
     pub lines: Option<String>,

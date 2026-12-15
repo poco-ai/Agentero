@@ -59,6 +59,7 @@ pub enum Decode {
     Omit,
     SourceOrStdin,
     Pages,
+    SectionOrSections,
     FileContent,
     TextFile,
     JsonMember,
@@ -339,7 +340,7 @@ fn build(op: &Operation, chinese: bool) -> Command {
                 ));
             }
         }
-        if param.name == "plain" {
+        if param.name == "plain" || param.name == "text" {
             arg = arg.conflicts_with("json");
         }
         cmd = cmd.arg(arg);

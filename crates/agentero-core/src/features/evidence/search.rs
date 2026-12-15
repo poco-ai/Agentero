@@ -388,46 +388,160 @@ pub fn search(vault: &Path, mut input: SearchInput) -> Result<Value> {
         if content.contains('\0') {
             continue;
         }
+        let is_tex = entry
+            .path()
+            .extension()
+            .and_then(|s| s.to_str())
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("tex") || ext.eq_ignore_ascii_case("ltx"));
         let mut revision = None;
-        let mut char_offset = 0;
+        let mut char_offset = 0usize;
+        let mut byte_offset = 0usize;
+        let multi_term_all = matcher.terms.len() > 1 && !matcher.any;
+        let mut para_byte_start = 0usize;
+        let mut para_byte_end = 0usize;
+        let mut para_char_start = 0usize;
+        let mut para_line_from = 0usize;
+        let mut para_line_to = 0usize;
+        let mut para_line_count = 0usize;
+        let mut para_had_line_hit = false;
+        let mut para_scorable = String::new();
+        let flush_para = |hits: &mut Vec<(usize, Value)>,
+                          revision: &mut Option<String>,
+                          para_byte_start: usize,
+                          para_byte_end: usize,
+                          para_char_start: usize,
+                          para_line_from: usize,
+                          para_line_to: usize,
+                          para_line_count: usize,
+                          para_had_line_hit: bool,
+                          para_scorable: &str|
+         -> Result<()> {
+            if !multi_term_all
+                || para_had_line_hit
+                || para_line_count <= 1
+                || para_scorable.is_empty()
+            {
+                return Ok(());
+            }
+            let score = matcher.score(para_scorable);
+            if score == 0 {
+                return Ok(());
+            }
+            let raw_para = &content[para_byte_start..para_byte_end];
+            let rev = revision.get_or_insert_with(|| content_revision(content.as_bytes()));
+            let locator = json!({"line_from": para_line_from, "line_to": para_line_to});
+            let hit = if kind == "body" {
+                matcher.body_card(&vault, &rel, rev, locator, raw_para, para_char_start)?
+            } else {
+                card(&vault, &rel, kind, locator, rev, &matcher.excerpt(raw_para))?
+            };
+            hits.push((score, hit));
+            Ok(())
+        };
         for (i, raw_line) in content.split_inclusive('\n').enumerate() {
             let line = raw_line.strip_suffix('\n').unwrap_or(raw_line);
             let line = line.strip_suffix('\r').unwrap_or(line);
             let line_start = char_offset;
+            let line_byte_start = byte_offset;
             char_offset += raw_line.chars().count();
-            let score = matcher.score(line);
-            if score == 0 {
+            byte_offset += raw_line.len();
+            if line.trim().is_empty() {
+                flush_para(
+                    &mut hits,
+                    &mut revision,
+                    para_byte_start,
+                    para_byte_end,
+                    para_char_start,
+                    para_line_from,
+                    para_line_to,
+                    para_line_count,
+                    para_had_line_hit,
+                    &para_scorable,
+                )?;
+                para_line_count = 0;
+                para_had_line_hit = false;
+                para_scorable.clear();
                 continue;
             }
-            let revision = revision.get_or_insert_with(|| content_revision(content.as_bytes()));
-            let locator = json!({"line_from":i+1,"line_to":i+1});
-            let hit = if kind == "body" {
-                matcher.body_card(&vault, &rel, revision, locator, line, line_start)?
-            } else {
-                card(
-                    &vault,
-                    &rel,
-                    kind,
-                    locator,
-                    revision,
-                    &matcher.excerpt(line),
-                )?
-            };
-            let boost = if kind == "body" {
-                read::heading_title(line).map_or(0, |title| {
-                    if read::section_key(title) == read::section_key(&input.query) {
-                        1000
-                    } else if matcher.score(title) > 0 {
-                        50
-                    } else {
-                        0
-                    }
-                })
-            } else {
-                0
-            };
-            hits.push((score + boost, hit));
+            if is_tex && line.trim_start().starts_with('%') {
+                continue;
+            }
+            if para_line_count == 0 {
+                para_byte_start = line_byte_start;
+                para_char_start = line_start;
+                para_line_from = i + 1;
+            }
+            para_byte_end = line_byte_start + line.len();
+            para_line_to = i + 1;
+            para_line_count += 1;
+            if multi_term_all {
+                if !para_scorable.is_empty() {
+                    para_scorable.push('\n');
+                }
+                para_scorable.push_str(line);
+            }
+            let score = matcher.score(line);
+            if score > 0 {
+                para_had_line_hit = true;
+                let revision = revision.get_or_insert_with(|| content_revision(content.as_bytes()));
+                let locator = json!({"line_from":i+1,"line_to":i+1});
+                let hit = if kind == "body" {
+                    matcher.body_card(&vault, &rel, revision, locator, line, line_start)?
+                } else {
+                    card(
+                        &vault,
+                        &rel,
+                        kind,
+                        locator,
+                        revision,
+                        &matcher.excerpt(line),
+                    )?
+                };
+                let boost = if kind == "body" {
+                    read::heading_title(line).map_or(0, |title| {
+                        if read::section_key(title) == read::section_key(&input.query) {
+                            1000
+                        } else if matcher.score(title) > 0 {
+                            50
+                        } else {
+                            0
+                        }
+                    })
+                } else {
+                    0
+                };
+                hits.push((score + boost, hit));
+            }
+            if para_line_count >= 24 {
+                flush_para(
+                    &mut hits,
+                    &mut revision,
+                    para_byte_start,
+                    para_byte_end,
+                    para_char_start,
+                    para_line_from,
+                    para_line_to,
+                    para_line_count,
+                    para_had_line_hit,
+                    &para_scorable,
+                )?;
+                para_line_count = 0;
+                para_had_line_hit = false;
+                para_scorable.clear();
+            }
         }
+        flush_para(
+            &mut hits,
+            &mut revision,
+            para_byte_start,
+            para_byte_end,
+            para_char_start,
+            para_line_from,
+            para_line_to,
+            para_line_count,
+            para_had_line_hit,
+            &para_scorable,
+        )?;
     }
     hits.sort_by(|a, b| {
         b.0.cmp(&a.0)

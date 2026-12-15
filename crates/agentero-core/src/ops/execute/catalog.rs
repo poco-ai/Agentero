@@ -156,7 +156,20 @@ pub(crate) fn regions(vault: &Path, path: &str, a: &Value) -> Result<Value> {
         }
         let locator = json!({"page":region.page,"region":region.id});
         let cite = evidence::make_citation(vault, path, &rev, "body", &locator)?;
-        let mut item = json!({"region":region.id,"kind":region.kind,"page":region.page,"box":[region.bbox.x,region.bbox.y,region.bbox.w,region.bbox.h],"score":region.score,"cite":cite});
+        let round4 = |v: f64| (v * 10_000.0).round() / 10_000.0;
+        let mut item = json!({
+            "region": region.id,
+            "kind": region.kind,
+            "page": region.page,
+            "box": [
+                round4(region.bbox.x),
+                round4(region.bbox.y),
+                round4(region.bbox.w),
+                round4(region.bbox.h)
+            ],
+            "score": round4(region.score),
+            "cite": cite
+        });
         let title = region.title.or(if region.kind == "section" {
             region.text
         } else {

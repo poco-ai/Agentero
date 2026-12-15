@@ -27,10 +27,32 @@ struct Usage {
     history: Option<ReceiptFile>,
     spent: usize,
     sources: Vec<String>,
+    next_hit: usize,
     // Only identifiers returned by this live turn can be expanded. The
     // durable receipt still contains the full, revision-bound citations.
     hits: HashMap<String, String>,
+    uri_to_hit: HashMap<String, String>,
     artifacts: Vec<PresentedFile>,
+}
+
+impl Usage {
+    fn register_hit(&mut self, uri: &str) -> String {
+        if let Some(existing) = self.uri_to_hit.get(uri) {
+            return existing.clone();
+        }
+        self.next_hit += 1;
+        let handle = format!("hit:{}", self.next_hit);
+        self.hits.insert(handle.clone(), uri.to_owned());
+        self.uri_to_hit.insert(uri.to_owned(), handle.clone());
+        handle
+    }
+}
+
+fn is_hit_handle(source: &str) -> bool {
+    source.starts_with("agentero://hit/")
+        || source
+            .strip_prefix("hit:")
+            .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
 }
 
 pub(crate) struct HostedTurn {
@@ -110,10 +132,7 @@ impl HostedTurn {
         let mut usage = self.usage.lock().unwrap_or_else(|e| e.into_inner());
         self.ensure_active()?;
         if name == "evidence_read" {
-            if let Some(handle) = args["source"]
-                .as_str()
-                .filter(|s| s.starts_with("agentero://hit/"))
-            {
+            if let Some(handle) = args["source"].as_str().filter(|s| is_hit_handle(s)) {
                 let uri = usage.hits.get(handle).ok_or_else(|| {
                     AppError::domain(
                         "invalid_citation",
@@ -124,7 +143,28 @@ impl HostedTurn {
             }
         }
         let (mut result, spent, sources) =
-            agentero_core::features::evidence::execute_scoped(grant, name, args, usage.spent)?;
+            match agentero_core::features::evidence::execute_scoped(grant, name, args, usage.spent)
+            {
+                Ok(outcome) => outcome,
+                Err(err) => {
+                    if matches!(err.code(), "ambiguous_quote" | "ambiguous_section") {
+                        if let Some(mut details) = err.details().cloned() {
+                            if let Some(candidates) =
+                                details.get_mut("candidates").and_then(Value::as_array_mut)
+                            {
+                                for row in candidates.iter_mut() {
+                                    if let Some(uri) = row["cite"].as_str().map(str::to_owned) {
+                                        let handle = usage.register_hit(&uri);
+                                        row["read_ref"] = json!(handle);
+                                    }
+                                }
+                                return Err(err.with_details(details));
+                            }
+                        }
+                    }
+                    return Err(err);
+                }
+            };
         self.ensure_active()?;
         usage.spent += spent;
         if matches!(name, "evidence_search" | "paper_regions") {
@@ -134,12 +174,43 @@ impl HostedTurn {
                 .into_iter()
                 .flatten()
             {
-                if let Some(uri) = row["cite"].as_str() {
-                    let hash = agentero_core::features::evidence::content_revision(
-                        format!("{}:{uri}", self.token).as_bytes(),
-                    );
-                    let handle = format!("agentero://hit/{}", &hash[..20]);
-                    usage.hits.insert(handle.clone(), uri.to_owned());
+                if let Some(uri) = row["cite"].as_str().map(str::to_owned) {
+                    let handle = usage.register_hit(&uri);
+                    row["read_ref"] = json!(handle);
+                }
+                if name == "evidence_search" {
+                    if let Some(obj) = row.as_object_mut() {
+                        obj.remove("revision");
+                    }
+                }
+            }
+        } else if name == "evidence_read" {
+            if let Some(uri) = result["section_start"]["cite"].as_str().map(str::to_owned) {
+                let handle = usage.register_hit(&uri);
+                result["section_start"]["read_ref"] = json!(handle);
+            }
+            for row in result
+                .get_mut("evidence")
+                .and_then(Value::as_array_mut)
+                .into_iter()
+                .flatten()
+            {
+                if let Some(uri) = row["cite"].as_str().map(str::to_owned) {
+                    let handle = usage.register_hit(&uri);
+                    row["read_ref"] = json!(handle);
+                }
+                if let Some(obj) = row.as_object_mut() {
+                    obj.remove("revision");
+                }
+            }
+            for row in result
+                .get_mut("regions")
+                .and_then(Value::as_array_mut)
+                .into_iter()
+                .flatten()
+            {
+                if let Some(uri) = row["cite"].as_str().map(str::to_owned) {
+                    let handle = usage.register_hit(&uri);
                     row["read_ref"] = json!(handle);
                 }
             }

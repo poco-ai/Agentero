@@ -65,6 +65,178 @@ impl Fragment {
     }
 }
 
+fn round4(v: f64) -> f64 {
+    (v * 10_000.0).round() / 10_000.0
+}
+
+/// Match a requested section query against candidate `(title, is_top_level)` pairs.
+/// Returns `(matched_indices, used_fallback)`:
+/// 1. Exact `section_key` match.
+/// 2. Prefix match (`query_key.chars().count() >= 3`).
+/// 3. Substring match (`query_key.chars().count() >= 4`).
+///
+/// When fallback matches multiple headings and exactly one is top-level, prefer it.
+fn match_section_indices(candidates: &[(&str, bool)], query: &str) -> (Vec<usize>, bool) {
+    let key = section_key(query);
+    if key.is_empty() {
+        return (Vec::new(), false);
+    }
+    let keys: Vec<String> = candidates.iter().map(|(t, _)| section_key(t)).collect();
+    let exact: Vec<usize> = keys
+        .iter()
+        .enumerate()
+        .filter(|(_, k)| k.as_str() == key)
+        .map(|(i, _)| i)
+        .collect();
+    if !exact.is_empty() {
+        return (exact, false);
+    }
+    let prefer_unique_top = |indices: Vec<usize>| -> Vec<usize> {
+        if indices.len() <= 1 {
+            return indices;
+        }
+        let top: Vec<usize> = indices
+            .iter()
+            .copied()
+            .filter(|&i| candidates[i].1)
+            .collect();
+        if top.len() == 1 {
+            top
+        } else {
+            indices
+        }
+    };
+    let key_len = key.chars().count();
+    if key_len >= 3 {
+        let prefix: Vec<usize> = keys
+            .iter()
+            .enumerate()
+            .filter(|(_, k)| k.starts_with(&key))
+            .map(|(i, _)| i)
+            .collect();
+        if !prefix.is_empty() {
+            return (prefer_unique_top(prefix), true);
+        }
+    }
+    if key_len >= 4 {
+        let contains: Vec<usize> = keys
+            .iter()
+            .enumerate()
+            .filter(|(_, k)| k.contains(&key))
+            .map(|(i, _)| i)
+            .collect();
+        if !contains.is_empty() {
+            return (prefer_unique_top(contains), true);
+        }
+    }
+    (Vec::new(), false)
+}
+
+fn select_text_section(
+    text: &str,
+    section: &str,
+    mut loc: Value,
+) -> Result<(Fragment, String, bool)> {
+    let is_heading = |l: &str| {
+        let t = l.trim_start();
+        l.starts_with('#')
+            || t.starts_with("\\section{")
+            || t.starts_with("\\subsection{")
+            || t.starts_with("\\subsubsection{")
+    };
+    let extract_title = |l: &str| -> String {
+        let t = l.trim();
+        if t.starts_with('#') {
+            t.trim_matches('#').trim().to_owned()
+        } else {
+            t.trim_end_matches('}')
+                .split('{')
+                .next_back()
+                .unwrap_or(t)
+                .trim()
+                .to_owned()
+        }
+    };
+    let all_lines: Vec<&str> = text.lines().collect();
+    let headings: Vec<(usize, &str, String, bool)> = all_lines
+        .iter()
+        .enumerate()
+        .filter(|(_, l)| is_heading(l))
+        .map(|(i, l)| {
+            let title = extract_title(l);
+            let md_level = l.chars().take_while(|c| *c == '#').count();
+            let top = heading_depth(&title).map_or(
+                md_level == 1 || l.trim_start().starts_with("\\section{"),
+                |d| d <= 1,
+            );
+            (i, *l, title, top)
+        })
+        .collect();
+    let pairs: Vec<(&str, bool)> = headings
+        .iter()
+        .map(|(_, _, t, top)| (t.as_str(), *top))
+        .collect();
+    let (matched_idx, used_fallback) = match_section_indices(&pairs, section);
+    let idx = match matched_idx.as_slice() {
+        [] => {
+            let mut titles: Vec<String> = headings
+                .iter()
+                .filter(|(_, _, _, top)| *top)
+                .map(|(_, _, t, _)| t.chars().take(96).collect())
+                .collect();
+            for (_, _, t, top) in &headings {
+                if titles.len() >= 32 {
+                    break;
+                }
+                if !top {
+                    let s: String = t.chars().take(96).collect();
+                    if !s.is_empty() && !titles.contains(&s) {
+                        titles.push(s);
+                    }
+                }
+            }
+            titles.truncate(32);
+            return Err(missing("section not found").with_details(json!({"candidates": titles})));
+        }
+        [one] => *one,
+        _ => {
+            return Err(AppError::domain(
+                "ambiguous_section",
+                "heading occurs more than once; choose a candidate",
+            )
+            .with_details(json!({
+                "candidates": matched_idx
+                    .iter()
+                    .take(20)
+                    .map(|&i| json!({"line_from": headings[i].0 + 1, "line_to": headings[i].0 + 1}))
+                    .collect::<Vec<_>>()
+            })));
+        }
+    };
+    let (start, heading, matched_title, _) = &headings[idx];
+    let start = *start;
+    let depth = heading.chars().take_while(|c| *c == '#').count();
+    let end = all_lines
+        .iter()
+        .enumerate()
+        .skip(start + 1)
+        .find(|(_, l)| {
+            is_heading(l) && (depth == 0 || l.chars().take_while(|c| *c == '#').count() <= depth)
+        })
+        .map_or(all_lines.len(), |(i, _)| i);
+    let start_line = start as u32 + 1;
+    let end_line = end as u32;
+    loc["section"] = json!(matched_title);
+    loc["line_from"] = json!(start_line);
+    loc["line_to"] = json!(end_line);
+    let body = all_lines[start..end].join("\n");
+    Ok((
+        Fragment::new(body, loc),
+        matched_title.clone(),
+        used_fallback,
+    ))
+}
+
 fn selected_text(text: &str, input: &ReadInput, mut loc: Value) -> Result<Fragment> {
     if let (Some(start), Some(end)) = (loc["char_from"].as_u64(), loc["char_to"].as_u64()) {
         if end < start || end > text.chars().count() as u64 {
@@ -125,65 +297,20 @@ fn selected_text(text: &str, input: &ReadInput, mut loc: Value) -> Result<Fragme
         loc["line_to"] = json!(1 + text[..after].bytes().filter(|b| *b == b'\n').count());
         return Ok(Fragment::new(passage.to_owned(), loc));
     }
-    let mut lines = text.lines().enumerate().peekable();
-    let range = if let Some(raw) = input.lines.as_deref() {
-        Some(positive_range(raw)?)
-    } else if let Some(section) = &input.section {
-        let is_heading = |l: &str| {
-            l.starts_with('#')
-                || l.trim_start().starts_with("\\section{")
-                || l.trim_start().starts_with("\\subsection{")
-        };
-        let candidates: Vec<_> = text
-            .lines()
-            .enumerate()
-            .filter(|(_, l)| {
-                is_heading(l)
-                    && l.trim_matches('#')
-                        .trim()
-                        .trim_end_matches('}')
-                        .split('{')
-                        .next_back()
-                        .is_some_and(|s| section_key(s) == section_key(section))
-            })
-            .collect();
-        let (start, heading) = match candidates.as_slice() {
-            [] => return Err(missing("section not found")),
-            [one] => *one,
-            _ => {
-                return Err(AppError::domain(
-                    "ambiguous_section",
-                    "heading occurs more than once; choose a candidate",
-                ).with_details(json!({"candidates":candidates.iter().take(20).map(|(i,_)| json!({"line_from":i+1,"line_to":i+1})).collect::<Vec<_>>()})))
-            }
-        };
-        let depth = heading.chars().take_while(|c| *c == '#').count();
-        let end = text
-            .lines()
-            .enumerate()
-            .skip(start + 1)
-            .find(|(_, l)| {
-                is_heading(l)
-                    && (depth == 0 || l.chars().take_while(|c| *c == '#').count() <= depth)
-            })
-            .map_or(text.lines().count(), |(i, _)| i);
-        loc["section"] = json!(section);
-        Some((start as u32 + 1, end as u32))
-    } else {
-        None
-    };
-    if let Some((start, end)) = range {
+    if let Some(section) = &input.section {
+        return Ok(select_text_section(text, section, loc)?.0);
+    }
+    if let Some(raw) = input.lines.as_deref() {
+        let (start, end) = positive_range(raw)?;
         if end as usize > text.lines().count() {
             return Err(missing("line outside source"));
         }
         loc["line_from"] = json!(start);
         loc["line_to"] = json!(end);
         return Ok(Fragment::new(
-            lines
-                .by_ref()
+            text.lines()
                 .skip(start as usize - 1)
                 .take((end - start + 1) as usize)
-                .map(|(_, l)| l)
                 .collect::<Vec<_>>()
                 .join("\n"),
             loc,
@@ -267,7 +394,13 @@ fn raw_region(r: &layout_index::RawLayoutRegion) -> Value {
         "paragraph_title" | "section" => "section",
         _ => "paragraph",
     };
-    json!({"region":r.id,"page":r.page_index+1,"kind":kind,"box":[r.bbox.x,r.bbox.y,r.bbox.w,r.bbox.h],"score":r.score})
+    json!({
+        "region": r.id,
+        "page": r.page_index + 1,
+        "kind": kind,
+        "box": [round4(r.bbox.x), round4(r.bbox.y), round4(r.bbox.w), round4(r.bbox.h)],
+        "score": round4(r.score),
+    })
 }
 fn physical(
     vault: &Path,
@@ -295,7 +428,13 @@ fn physical(
                 }
                 owned = layout_index::get_region(vault, paper, id)?;
                 let r = &owned.item;
-                regions.push(json!({"region":id,"page":r.page,"kind":r.kind,"box":[r.bbox.x,r.bbox.y,r.bbox.w,r.bbox.h],"score":r.score}));
+                regions.push(json!({
+                    "region": id,
+                    "page": r.page,
+                    "kind": r.kind,
+                    "box": [round4(r.bbox.x), round4(r.bbox.y), round4(r.bbox.w), round4(r.bbox.h)],
+                    "score": round4(r.score),
+                }));
                 // Sidebar ids (table-1, figure-2, ...) can differ from the
                 // underlying layout id. Prefer the actual region text.
                 let raw = layout
@@ -494,15 +633,14 @@ fn outline(dir: &Path) -> Vec<String> {
     titles
 }
 
-fn tex_section(text: &str, section: &str) -> Result<Fragment> {
+fn tex_section(text: &str, section: &str) -> Result<(Fragment, String, bool)> {
     let headings: Vec<_> = HEADINGS.captures_iter(text).collect();
-    let key = section_key(section);
-    let matches: Vec<_> = headings
+    let pairs: Vec<(&str, bool)> = headings
         .iter()
-        .enumerate()
-        .filter(|(_, h)| section_key(&h[2]) == key)
+        .map(|h| (h[2].trim(), matches!(&h[1], "chapter" | "section")))
         .collect();
-    let (index, first) = match matches.as_slice() {
+    let (matched_idx, used_fallback) = match_section_indices(&pairs, section);
+    let index = match matched_idx.as_slice() {
         [] => {
             let mut titles: Vec<_> = headings
                 .iter()
@@ -525,10 +663,11 @@ fn tex_section(text: &str, section: &str) -> Result<Fragment> {
         }
         [one] => *one,
         _ => {
-            let candidates: Vec<_> = matches
+            let candidates: Vec<_> = matched_idx
                 .iter()
                 .take(16)
-                .map(|(_, h)| {
+                .map(|&i| {
+                    let h = &headings[i];
                     let from = 1 + text[..h.get(0).unwrap().start()]
                         .bytes()
                         .filter(|b| *b == b'\n')
@@ -542,6 +681,8 @@ fn tex_section(text: &str, section: &str) -> Result<Fragment> {
             );
         }
     };
+    let first = &headings[index];
+    let matched_title = first[2].trim().to_owned();
     let level = |s: &str| match s {
         "chapter" => 0,
         "section" => 1,
@@ -552,15 +693,71 @@ fn tex_section(text: &str, section: &str) -> Result<Fragment> {
         .iter()
         .find(|h| level(&h[1]) <= level(&first[1]))
         .map_or(text.len(), |h| h.get(0).unwrap().start());
-    Ok(Fragment::new(
-        text[first.get(0).unwrap().start()..end].to_owned(),
-        json!({"section":section}),
+    Ok((
+        Fragment::new(
+            text[first.get(0).unwrap().start()..end].to_owned(),
+            json!({"section": matched_title}),
+        ),
+        matched_title,
+        used_fallback,
     ))
 }
 
 #[cfg(any(target_os = "ios", target_os = "android"))]
 fn section_start(_: &Path, _: &str, _: &str) -> Option<Value> {
     None
+}
+
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
+fn pdf_page_line_keys(pdf: &Path, page: u32) -> Option<Vec<String>> {
+    use std::collections::HashMap;
+    use std::sync::{Mutex, OnceLock};
+    use std::time::SystemTime;
+
+    type CacheKey = (PathBuf, u64, SystemTime, u32);
+    static PAGE_KEYS: OnceLock<Mutex<HashMap<CacheKey, Vec<String>>>> = OnceLock::new();
+
+    let meta = std::fs::metadata(pdf).ok()?;
+    if meta.len() > 128 * 1024 * 1024 {
+        return None;
+    }
+    let cache_key = if cfg!(test) {
+        None
+    } else {
+        meta.modified()
+            .ok()
+            .map(|m| (pdf.to_path_buf(), meta.len(), m, page))
+    };
+    if let Some(key) = &cache_key {
+        if let Ok(guard) = PAGE_KEYS.get_or_init(Mutex::default).lock() {
+            if let Some(cached) = guard.get(key) {
+                return Some(cached.clone());
+            }
+        }
+    }
+    let extracted = crate::features::pdf::text::extract_text(
+        &std::fs::read(pdf).ok()?,
+        Some(&[page]),
+        usize::MAX,
+    )
+    .ok()?;
+    let keys: Vec<String> = extracted
+        .pages
+        .first()?
+        .text
+        .lines()
+        .map(section_key)
+        .filter(|k| !k.is_empty())
+        .collect();
+    if let Some(key) = cache_key {
+        if let Ok(mut guard) = PAGE_KEYS.get_or_init(Mutex::default).lock() {
+            if guard.len() >= 256 {
+                guard.clear();
+            }
+            guard.insert(key, keys.clone());
+        }
+    }
+    Some(keys)
 }
 
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
@@ -586,25 +783,9 @@ fn section_start(vault: &Path, paper: &str, section: &str) -> Option<Value> {
     }
     // Legacy layout sidecars do not carry a PDF digest. Confirm the
     // heading on that physical page before emitting a PDF deep link.
-    {
-        if pdf.metadata().ok()?.len() > 128 * 1024 * 1024 {
-            return None;
-        }
-        let page = crate::features::pdf::text::extract_text(
-            &std::fs::read(&pdf).ok()?,
-            Some(&[r.page]),
-            usize::MAX,
-        )
-        .ok()?;
-        if !page
-            .pages
-            .first()?
-            .text
-            .lines()
-            .any(|line| section_key(line) == key)
-        {
-            return None;
-        }
+    let line_keys = pdf_page_line_keys(&pdf, r.page)?;
+    if !line_keys.iter().any(|line_key| line_key == &key) {
+        return None;
     }
     let loc = json!({"page":r.page,"region":r.id});
     let cite = make_citation(vault, paper, &revision, "body", &loc).ok()?;
@@ -613,11 +794,18 @@ fn section_start(vault: &Path, paper: &str, section: &str) -> Option<Value> {
     )
 }
 
-fn layout_section(
+struct LayoutSectionsResult {
+    fragments: Vec<Fragment>,
+    section_start: Option<Value>,
+    matched_titles: Vec<String>,
+    used_fallback: bool,
+}
+
+fn layout_sections(
     vault: &Path,
     paper: &str,
-    section: &str,
-) -> Result<Option<(Fragment, Option<Value>)>> {
+    requested: &[String],
+) -> Result<Option<LayoutSectionsResult>> {
     layout_file(vault, paper)?;
     let layout = layout_index::load_raw_layout(vault, paper)?;
     let running = layout_index::running_headers(&layout);
@@ -631,88 +819,118 @@ fn layout_section(
             || r.kind.contains("section")
             || r.kind == "heading"
     };
-    let mut matches = regions.iter().copied().enumerate().filter(|(_, r)| {
-        heading(r)
-            && r.title
-                .as_deref()
-                .or(r.text.as_deref())
-                .is_some_and(|s| section_key(s) == section_key(section))
-    });
-    let Some((i, first)) = matches.next() else {
-        return Ok(None);
-    };
-    if let Some((_, second)) = matches.next() {
-        let candidates: Vec<_> = [first, second]
-            .into_iter()
-            .chain(matches.map(|(_, r)| r))
-            .take(16)
-            .map(|r| json!({"page":r.page_index+1,"region":r.id}))
-            .collect();
-        return Err(
-            AppError::domain("ambiguous_section", "layout section occurs more than once")
-                .with_details(json!({"candidates":candidates})),
-        );
-    }
-    let start_title = first
-        .title
-        .as_deref()
-        .or(first.text.as_deref())
-        .unwrap_or("");
-    let start_depth = heading_depth(start_title);
-    let stops_section = |r: &layout_index::RawLayoutRegion| {
-        if !heading(r) {
-            return false;
-        }
-        match start_depth {
-            Some(depth) => {
-                let next_title = r.title.as_deref().or(r.text.as_deref()).unwrap_or("");
-                match heading_depth(next_title) {
-                    Some(next_depth) => next_depth <= depth,
-                    // Unnumbered minor heading inside a numbered section (e.g. paragraph title)
-                    // does not end the section unless we started from a leaf subsection.
-                    None => depth >= 3,
-                }
+    let heading_rows: Vec<(usize, &layout_index::RawLayoutRegion, &str, bool)> = regions
+        .iter()
+        .copied()
+        .enumerate()
+        .filter(|(_, r)| heading(r))
+        .filter_map(|(idx, r)| {
+            let title = r.title.as_deref().or(r.text.as_deref())?;
+            let top = heading_depth(title).is_some_and(|d| d <= 1);
+            Some((idx, r, title, top))
+        })
+        .collect();
+    let pairs: Vec<(&str, bool)> = heading_rows
+        .iter()
+        .map(|(_, _, title, top)| (*title, *top))
+        .collect();
+
+    let mut fragments = Vec::with_capacity(requested.len());
+    let mut matched_titles = Vec::with_capacity(requested.len());
+    let mut any_fallback = false;
+    let mut first_region: Option<&layout_index::RawLayoutRegion> = None;
+
+    for section in requested {
+        let (matched_idx, used_fallback) = match_section_indices(&pairs, section);
+        let h_idx = match matched_idx.as_slice() {
+            [] => return Ok(None),
+            [one] => *one,
+            _ => {
+                let candidates: Vec<_> = matched_idx
+                    .iter()
+                    .take(16)
+                    .map(|&j| {
+                        let r = heading_rows[j].1;
+                        json!({"page": r.page_index + 1, "region": r.id})
+                    })
+                    .collect();
+                return Err(AppError::domain(
+                    "ambiguous_section",
+                    "layout section occurs more than once",
+                )
+                .with_details(json!({"candidates": candidates})));
             }
-            None => true,
+        };
+        any_fallback |= used_fallback;
+        let (i, first, start_title, _) = heading_rows[h_idx];
+        if first_region.is_none() {
+            first_region = Some(first);
         }
-    };
-    let text = std::iter::once(first)
-        .chain(
-            regions[i + 1..]
-                .iter()
-                .copied()
-                .take_while(|r| !stops_section(r)),
-        )
-        .filter_map(|r| r.text.as_deref().or(r.title.as_deref()))
-        .collect::<Vec<_>>()
-        .join("\n");
-    let start_info = pdf_file(vault, paper)
-        .ok()
-        .and_then(|pdf| relative(vault, &pdf).ok())
-        .and_then(|pdf_rel| {
-            let rev = page_revision(vault, paper).ok()?;
-            let page = first.page_index + 1;
-            let loc = json!({"page":page,"region":first.id});
-            let cite = make_citation(vault, paper, &rev, "body", &loc).ok()?;
-            Some(json!({
-                "page": page,
-                "region": first.id,
-                "pdf": format!(
-                    "{}#page={}",
-                    pdf_rel
-                        .replace('%', "%25")
-                        .replace('#', "%23")
-                        .replace('?', "%3F")
-                        .replace(' ', "%20"),
-                    page
-                ),
-                "cite": cite
-            }))
-        });
-    Ok(Some((
-        Fragment::new(text, json!({"page":first.page_index+1,"section":section})),
-        start_info,
-    )))
+        let start_depth = heading_depth(start_title);
+        let stops_section = |r: &layout_index::RawLayoutRegion| {
+            if !heading(r) {
+                return false;
+            }
+            match start_depth {
+                Some(depth) => {
+                    let next_title = r.title.as_deref().or(r.text.as_deref()).unwrap_or("");
+                    match heading_depth(next_title) {
+                        Some(next_depth) => next_depth <= depth,
+                        // Unnumbered minor heading inside a numbered section (e.g. paragraph title)
+                        // does not end the section unless we started from a leaf subsection.
+                        None => depth >= 3,
+                    }
+                }
+                None => true,
+            }
+        };
+        let text = std::iter::once(first)
+            .chain(
+                regions[i + 1..]
+                    .iter()
+                    .copied()
+                    .take_while(|r| !stops_section(r)),
+            )
+            .filter_map(|r| r.text.as_deref().or(r.title.as_deref()))
+            .collect::<Vec<_>>()
+            .join("\n");
+        let title_owned = start_title.trim().to_owned();
+        fragments.push(Fragment::new(
+            text,
+            json!({"page": first.page_index + 1, "section": title_owned}),
+        ));
+        matched_titles.push(title_owned);
+    }
+
+    let start_info = first_region.and_then(|first| {
+        let pdf = pdf_file(vault, paper).ok()?;
+        let pdf_rel = relative(vault, &pdf).ok()?;
+        let rev = page_revision(vault, paper).ok()?;
+        let page = first.page_index + 1;
+        let loc = json!({"page": page, "region": first.id});
+        let cite = make_citation(vault, paper, &rev, "body", &loc).ok()?;
+        Some(json!({
+            "page": page,
+            "region": first.id,
+            "pdf": format!(
+                "{}#page={}",
+                pdf_rel
+                    .replace('%', "%25")
+                    .replace('#', "%23")
+                    .replace('?', "%3F")
+                    .replace(' ', "%20"),
+                page
+            ),
+            "cite": cite
+        }))
+    });
+
+    Ok(Some(LayoutSectionsResult {
+        fragments,
+        section_start: start_info,
+        matched_titles,
+        used_fallback: any_fallback,
+    }))
 }
 
 pub fn read(vault: &Path, input: ReadInput, full_text: bool) -> Result<Value> {
@@ -743,6 +961,7 @@ pub(super) fn read_bounded(
         input.pages.is_some(),
         input.region.is_some(),
         input.section.is_some(),
+        input.sections.is_some(),
         input.quote.is_some(),
         input.lines.is_some(),
     ]
@@ -752,6 +971,16 @@ pub(super) fn read_bounded(
     if selectors > 1 {
         return Err(usage("provide one locator"));
     }
+    let requested_sections: Vec<String> = if let Some(list) = &input.sections {
+        if list.is_empty() || list.len() > 10 {
+            return Err(usage("sections must contain 1..10 section titles"));
+        }
+        list.clone()
+    } else if let Some(one) = &input.section {
+        vec![one.clone()]
+    } else {
+        Vec::new()
+    };
     let mut locator = json!({});
     let mut source = if input.source.starts_with("agentero://cite/") {
         if selectors != 0 {
@@ -777,6 +1006,13 @@ pub(super) fn read_bounded(
         path
     } else {
         resolve_source(vault, &input.source)?
+    };
+    let requested_sections: Vec<String> = if !requested_sections.is_empty() {
+        requested_sections
+    } else if let Some(one) = &input.section {
+        vec![one.clone()]
+    } else {
+        Vec::new()
     };
     if let Some(pages) = input.pages.as_mut() {
         let n = pages.len();
@@ -804,7 +1040,7 @@ pub(super) fn read_bounded(
             || (part == "auto"
                 && input.region.is_none()
                 && input.pages.is_none()
-                && input.section.is_none()
+                && requested_sections.is_empty()
                 && input.quote.is_none()
                 && input.lines.is_none())
         {
@@ -930,64 +1166,108 @@ pub(super) fn read_bounded(
                 // The combined TeX text has its own revision; a citation identifies
                 // the paper body (not the bytes of just its main .tex file).
                 let revision = content_revision(tex.text.as_bytes());
-                let fragment = if let Some(section) = &input.section {
-                    tex_section(&tex.text, section).map_err(|e| {
-                        if e.code() == "ambiguous_section" {
-                            window.cite_candidates(&source, "body", &revision, e)
-                        } else {
-                            e
-                        }
-                    })?
-                } else {
-                    selected_text(&tex.text, &input, locator)
-                        .map_err(|e| window.cite_candidates(&source, "body", &revision, e))?
-                };
-                let mut result = window.render(&source, "body", &revision, vec![fragment])?;
-                if let Some(start) = input
-                    .section
-                    .as_deref()
-                    .and_then(|s| section_start(vault, &source, s))
-                {
-                    result["section_start"] = start;
+                if !requested_sections.is_empty() {
+                    let mut fragments = Vec::with_capacity(requested_sections.len());
+                    let mut matched_titles = Vec::with_capacity(requested_sections.len());
+                    let mut any_fallback = false;
+                    for sec in &requested_sections {
+                        let (frag, title, fallback) = tex_section(&tex.text, sec).map_err(|e| {
+                            if e.code() == "ambiguous_section" {
+                                window.cite_candidates(&source, "body", &revision, e)
+                            } else {
+                                e
+                            }
+                        })?;
+                        fragments.push(frag);
+                        matched_titles.push(title);
+                        any_fallback |= fallback;
+                    }
+                    let mut result = window.render(&source, "body", &revision, fragments)?;
+                    if let Some(start) = matched_titles
+                        .first()
+                        .and_then(|s| section_start(vault, &source, s))
+                    {
+                        result["section_start"] = start;
+                    }
+                    attach_matched_sections(&mut result, &matched_titles, any_fallback);
+                    return Ok(result);
                 }
-                return Ok(result);
+                let fragment = selected_text(&tex.text, &input, locator)
+                    .map_err(|e| window.cite_candidates(&source, "body", &revision, e))?;
+                return window.render(&source, "body", &revision, vec![fragment]);
             }
             let paper_for_start = source.clone();
-            if let Some(section) = &input.section {
-                if absolute.join("source/layout.json").exists() {
-                    if let Some((fragment, start_info)) = layout_section(vault, &source, section)? {
-                        let mut result = window.render(
-                            &source,
-                            "body",
-                            &page_revision(vault, &source)?,
-                            vec![fragment],
-                        )?;
-                        if let Some(start) = start_info {
-                            result["section_start"] = start;
-                        }
-                        return Ok(result);
+            if !requested_sections.is_empty() && absolute.join("source/layout.json").exists() {
+                let rev = page_revision(vault, &source)?;
+                let maybe = layout_sections(vault, &source, &requested_sections).map_err(|e| {
+                    if e.code() == "ambiguous_section" {
+                        window.cite_candidates(&source, "body", &rev, e)
+                    } else {
+                        e
                     }
+                })?;
+                if let Some(found) = maybe {
+                    let mut result = window.render(&source, "body", &rev, found.fragments)?;
+                    if let Some(start) = found.section_start {
+                        result["section_start"] = start;
+                    }
+                    attach_matched_sections(
+                        &mut result,
+                        &found.matched_titles,
+                        found.used_fallback,
+                    );
+                    return Ok(result);
                 }
             }
             if vault.join(&source).join("PAPER.md").exists() {
                 source = format!("{source}/PAPER.md");
-                if let Some(section) = input.section.as_deref() {
+                if !requested_sections.is_empty() {
                     let path = existing(vault, &source)?;
                     let rel = relative(vault, &path)?;
                     let text = read_text(&path)?;
                     let revision = content_revision(text.as_bytes());
-                    let fragment = selected_text(&text, &input, locator)
-                        .map_err(|e| window.cite_candidates(&rel, "body", &revision, e))?;
-                    let mut result = window.render(&rel, "body", &revision, vec![fragment])?;
-                    if let Some(start) = section_start(vault, &paper_for_start, section) {
+                    let (fragments, matched_titles, any_fallback) =
+                        select_text_sections(&text, &requested_sections, locator).map_err(|e| {
+                            if e.code() == "ambiguous_section" {
+                                window.cite_candidates(&rel, "body", &revision, e)
+                            } else {
+                                e
+                            }
+                        })?;
+                    let mut result = window.render(&rel, "body", &revision, fragments)?;
+                    if let Some(start) = matched_titles
+                        .first()
+                        .and_then(|s| section_start(vault, &paper_for_start, s))
+                    {
                         result["section_start"] = start;
                     }
+                    attach_matched_sections(&mut result, &matched_titles, any_fallback);
                     return Ok(result);
                 }
             } else {
                 let rev = page_revision(vault, &source)?;
                 let (fragments, _) = physical(vault, &source, &input, false)?;
-                if input.quote.is_some() || input.lines.is_some() || input.section.is_some() {
+                if !requested_sections.is_empty() {
+                    let combined = fragments
+                        .iter()
+                        .map(|f| f.text.as_str())
+                        .collect::<Vec<_>>()
+                        .join("\n");
+                    let (sec_fragments, matched_titles, any_fallback) =
+                        select_text_sections(&combined, &requested_sections, locator).map_err(
+                            |e| {
+                                if e.code() == "ambiguous_section" {
+                                    window.cite_candidates(&source, "body", &rev, e)
+                                } else {
+                                    e
+                                }
+                            },
+                        )?;
+                    let mut result = window.render(&source, "body", &rev, sec_fragments)?;
+                    attach_matched_sections(&mut result, &matched_titles, any_fallback);
+                    return Ok(result);
+                }
+                if input.quote.is_some() || input.lines.is_some() {
                     let combined = fragments
                         .iter()
                         .map(|f| f.text.as_str())
@@ -1038,6 +1318,19 @@ pub(super) fn read_bounded(
     }
     let text = read_text(&path)?;
     let revision = content_revision(text.as_bytes());
+    if !requested_sections.is_empty() && locator["row"].is_null() {
+        let (fragments, matched_titles, any_fallback) =
+            select_text_sections(&text, &requested_sections, locator).map_err(|e| {
+                if e.code() == "ambiguous_section" {
+                    window.cite_candidates(&source, kind, &revision, e)
+                } else {
+                    e
+                }
+            })?;
+        let mut result = window.render(&source, kind, &revision, fragments)?;
+        attach_matched_sections(&mut result, &matched_titles, any_fallback);
+        return Ok(result);
+    }
     let fragment =
         if let (Some(row), Some(field)) = (locator["row"].as_str(), locator["field"].as_str()) {
             let rows = research_table::evidence_rows(&text)
@@ -1059,4 +1352,31 @@ pub(super) fn read_bounded(
                 .map_err(|e| window.cite_candidates(&source, kind, &revision, e))?
         };
     window.render(&source, kind, &revision, vec![fragment])
+}
+
+fn select_text_sections(
+    text: &str,
+    sections: &[String],
+    locator: Value,
+) -> Result<(Vec<Fragment>, Vec<String>, bool)> {
+    let mut fragments = Vec::with_capacity(sections.len());
+    let mut matched_titles = Vec::with_capacity(sections.len());
+    let mut any_fallback = false;
+    for sec in sections {
+        let (frag, title, fallback) = select_text_section(text, sec, locator.clone())?;
+        fragments.push(frag);
+        matched_titles.push(title);
+        any_fallback |= fallback;
+    }
+    Ok((fragments, matched_titles, any_fallback))
+}
+
+fn attach_matched_sections(result: &mut Value, matched_titles: &[String], used_fallback: bool) {
+    if matched_titles.len() > 1 {
+        result["matched_sections"] = json!(matched_titles);
+    } else if used_fallback {
+        if let Some(title) = matched_titles.first() {
+            result["matched_section"] = json!(title);
+        }
+    }
 }

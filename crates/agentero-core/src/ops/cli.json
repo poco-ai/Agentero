@@ -16,6 +16,17 @@
 				"help_en": "Emit structured JSON"
 			},
 			{
+				"name": "text",
+				"kind": "bool",
+				"help": "输出人类可读文本（覆盖托管会话与环境变量的自动 JSON）",
+				"help_en": "Emit human-readable text (overrides hosted/env JSON defaults)"
+			},
+			{
+				"name": "fields",
+				"help": "仅保留指定的输出字段（逗号分隔），例如 id,path,title",
+				"help_en": "Comma-separated fields to keep in JSON output"
+			},
+			{
 				"name": "no-input",
 				"kind": "bool",
 				"help": "禁用交互式提示",
@@ -147,8 +158,13 @@
 			},
 			{
 				"name": "section",
-				"help": "章节标题。多个章节同名时返回候选位置",
-				"help_en": "Select a section by name or ID"
+				"binding": {
+					"field": "section",
+					"decode": "sectionOrSections"
+				},
+				"many": true,
+				"help": "章节标题，可重复传入多个按顺序读取；多个章节同名时返回候选位置",
+				"help_en": "Select one or more sections by name or prefix"
 			},
 			{
 				"name": "region",
@@ -992,6 +1008,15 @@
 				"positional": true,
 				"required": true,
 				"help_en": "Paper ID or vault-relative paper folder"
+			},
+			{
+				"name": "plain",
+				"binding": {
+					"decode": "omit"
+				},
+				"help": "每行输出一个可传给 read 的 cite 或 read_ref；与 --json 互斥",
+				"kind": "bool",
+				"help_en": "Print one identifier per line"
 			},
 			{
 				"name": "kind",

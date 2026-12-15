@@ -83,6 +83,17 @@ fn normalize(operation: &Operation, mut a: Value) -> Result<Value, CliError> {
             Some(Decode::Omit) => continue,
             Some(Decode::SourceOrStdin) if value == "-" => source_from_stdin()?,
             Some(Decode::Pages) => json!(evidence::parse_pages(text()?)?),
+            Some(Decode::SectionOrSections) => {
+                if let Some(items) = value.as_array() {
+                    if items.len() == 1 {
+                        values.insert("section".into(), items[0].clone());
+                    } else if items.len() > 1 {
+                        values.insert("sections".into(), Value::Array(items.clone()));
+                    }
+                    continue;
+                }
+                value
+            }
             Some(Decode::FileContent)
                 if values.get("encoding").and_then(Value::as_str) == Some("binary") =>
             {

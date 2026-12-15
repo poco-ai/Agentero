@@ -24,6 +24,44 @@ use std::sync::{
 
 pub const CLI_TASK_ID: &str = "agentero-cli-task";
 
+fn env_prefers_json() -> bool {
+    use agentero_core::features::context::{CLI_GRANT_ENV, TURN_ENV};
+    std::env::var_os(CLI_GRANT_ENV).is_some_and(|v| !v.is_empty())
+        || std::env::var_os(TURN_ENV).is_some_and(|v| !v.is_empty())
+        || std::env::var("AGENTERO_OUTPUT")
+            .ok()
+            .is_some_and(|v| v.trim().eq_ignore_ascii_case("json"))
+}
+
+fn rewrite_paper_read_alias(argv: &mut Vec<OsString>) -> bool {
+    let mut i = 0;
+    while i < argv.len() {
+        let Some(word) = argv[i].to_str() else {
+            return false;
+        };
+        if word == "--" {
+            return false;
+        }
+        if matches!(word, "--vault" | "--color" | "--fields") {
+            i += 2;
+            continue;
+        }
+        if matches!(word, "--json" | "--text" | "--no-input" | "--quiet") {
+            i += 1;
+            continue;
+        }
+        if word.starts_with('-') {
+            return false;
+        }
+        if word == "paper" && argv.get(i + 1).is_some_and(|next| next == "read") {
+            argv.remove(i);
+            return true;
+        }
+        return false;
+    }
+    false
+}
+
 fn help_target(args: &[OsString]) -> Option<(Vec<String>, Command)> {
     let mut words = args.iter().take_while(|x| x.as_os_str() != "--").peekable();
     if !words
@@ -36,7 +74,7 @@ fn help_target(args: &[OsString]) -> Option<(Vec<String>, Command)> {
     let mut route = Vec::new();
     while let Some(word) = words.next() {
         let Some(word) = word.to_str() else { continue };
-        if matches!(word, "--vault" | "--color") {
+        if matches!(word, "--vault" | "--color" | "--fields") {
             words.next();
             continue;
         }
@@ -67,7 +105,7 @@ fn main() -> ExitCode {
     if let Some(status) = agentero_core::features::import::pdf_parse::try_run_pdf_parse_worker() {
         return ExitCode::from(status as u8);
     }
-    let argv: Vec<_> = std::env::args_os().skip(1).collect();
+    let mut argv: Vec<_> = std::env::args_os().skip(1).collect();
     // Private desktop transport, deliberately excluded from the public command tree.
     if argv.first().is_some_and(|arg| arg == "--instructions-v1") {
         use agentero_core::features::{
@@ -99,12 +137,18 @@ fn main() -> ExitCode {
     if let Some(code) = commands::acp_wrap::try_run(&argv) {
         return ExitCode::from(code as u8);
     }
-    let json_mode = argv
+    let aliased_paper_read = rewrite_paper_read_alias(&mut argv);
+    let explicit_json = argv
         .iter()
         .take_while(|x| x.as_os_str() != "--")
         .any(|x| x.as_os_str() == "--json");
+    let explicit_text_or_plain = argv
+        .iter()
+        .take_while(|x| x.as_os_str() != "--")
+        .any(|x| x.as_os_str() == "--text" || x.as_os_str() == "--plain");
+    let json_mode = explicit_json || (!explicit_text_or_plain && env_prefers_json());
     if let Some((route, mut cmd)) = help_target(&argv) {
-        if json_mode {
+        if explicit_json {
             let full = argv
                 .iter()
                 .take_while(|x| x.as_os_str() != "--")
@@ -113,9 +157,6 @@ fn main() -> ExitCode {
         }
         return display_help(cmd.render_long_help(), false);
     }
-    let paper_read = argv
-        .windows(2)
-        .any(|pair| pair[0] == "paper" && pair[1] == "read");
     let root = interface::root();
     let matches = match root
         .clone()
@@ -125,15 +166,6 @@ fn main() -> ExitCode {
         Err(err) if !err.use_stderr() => {
             let _ = err.print();
             return ExitCode::SUCCESS;
-        }
-        Err(err) if paper_read && err.kind() == clap::error::ErrorKind::InvalidSubcommand => {
-            return fail(
-                CliError::usage(
-                    "Use top-level read SOURCE --json. Keep the complete citation URI.",
-                )
-                .with_next("read"),
-                json_mode,
-            );
         }
         Err(err) => return fail(CliError::usage(err.to_string()), json_mode),
     };
@@ -145,7 +177,8 @@ fn main() -> ExitCode {
     }
     let path = route.join(" ");
     let op = interface::operation(&path).expect("registered command");
-    let json = m.get_flag("json");
+    let explicit_json = m.get_flag("json");
+    let explicit_text = m.get_flag("text");
     if op.result.is_none() || path == "help" {
         let target = if path == "help" {
             m.get_many::<String>("command")
@@ -159,11 +192,14 @@ fn main() -> ExitCode {
         let mut cmd = &root;
         for word in &target {
             let Some(child) = cmd.find_subcommand(word) else {
-                return fail(CliError::usage(format!("unknown help topic: {word}")), json);
+                return fail(
+                    CliError::usage(format!("unknown help topic: {word}")),
+                    explicit_json || (!explicit_text && env_prefers_json()),
+                );
             };
             cmd = child;
         }
-        if json {
+        if explicit_json {
             let prefix = target.join(" ");
             let full = path == "help" && m.get_flag("full") && !m.get_flag("brief");
             return display_help(interface::json_help(&prefix, full), true);
@@ -173,8 +209,31 @@ fn main() -> ExitCode {
     }
     let args = match interface::arguments(op, m) {
         Ok(v) => v,
-        Err(e) => return fail(e, json),
+        Err(e) => return fail(e, json_mode),
     };
+    let plain = args["plain"] == true;
+    let json = explicit_json || (!explicit_text && !plain && env_prefers_json());
+    let fields: Option<Vec<String>> = match m.get_one::<String>("fields") {
+        Some(raw) => {
+            let cols: Vec<String> = raw
+                .split(',')
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_owned)
+                .collect();
+            if cols.is_empty() {
+                return fail(
+                    CliError::usage("--fields requires at least one field name"),
+                    json,
+                );
+            }
+            Some(cols)
+        }
+        None => None,
+    };
+    if aliased_paper_read && !json && !m.get_flag("quiet") {
+        eprintln!("note: `paper read` is an alias for top-level `read`");
+    }
     let format = if json {
         OutputFormat::Json
     } else {
@@ -211,7 +270,6 @@ fn main() -> ExitCode {
         Ok(rt) => rt,
         Err(e) => return fail(e.into(), json),
     };
-    let plain = args["plain"] == true;
     let cancelled = Arc::new(AtomicBool::new(false));
     let probe = Arc::clone(&cancelled);
     agentero_core::cancel::install_cancel_probe(move |id| {
@@ -256,17 +314,65 @@ fn main() -> ExitCode {
             .is_some_and(|items| items.iter().any(|i| i["outcome"] == "failed"))
     });
     match result {
-        Ok(result) => match print_result(&path, result, json, plain, g.style) {
-            Ok(()) if partial => fail(
-                CliError::message("Some items failed. Retry only the failed items."),
-                json,
-            ),
-            Ok(()) => ExitCode::SUCCESS,
-            Err(err) if err.kind() == io::ErrorKind::BrokenPipe => ExitCode::SUCCESS,
-            Err(e) => fail(e.into(), json),
-        },
+        Ok(result) => {
+            let result = match fields.as_deref() {
+                Some(cols) => project_fields(result, cols),
+                None => result,
+            };
+            match print_result(&path, result, json, plain, g.style) {
+                Ok(()) if partial => fail(
+                    CliError::message("Some items failed. Retry only the failed items."),
+                    json,
+                ),
+                Ok(()) => ExitCode::SUCCESS,
+                Err(err) if err.kind() == io::ErrorKind::BrokenPipe => ExitCode::SUCCESS,
+                Err(e) => fail(e.into(), json),
+            }
+        }
         Err(e) => fail(e, json),
     }
+}
+
+fn lookup_field<'a>(obj: &'a serde_json::Map<String, Value>, field: &str) -> Option<&'a Value> {
+    if let Some(v) = obj.get(field) {
+        return Some(v);
+    }
+    if !field.contains('.') {
+        return None;
+    }
+    let mut parts = field.split('.');
+    let mut current = obj.get(parts.next()?)?;
+    for part in parts {
+        current = current.as_object()?.get(part)?;
+    }
+    Some(current)
+}
+
+fn project_object(obj: &serde_json::Map<String, Value>, fields: &[String]) -> Value {
+    let mut out = serde_json::Map::new();
+    for field in fields {
+        if let Some(val) = lookup_field(obj, field) {
+            out.insert(field.clone(), val.clone());
+        }
+    }
+    Value::Object(out)
+}
+
+fn project_fields(mut data: Value, fields: &[String]) -> Value {
+    let Some(obj) = data.as_object_mut() else {
+        return data;
+    };
+    for list_key in ["items", "tools"] {
+        if let Some(rows) = obj.get_mut(list_key).and_then(Value::as_array_mut) {
+            for row in rows.iter_mut() {
+                if let Some(map) = row.as_object() {
+                    *row = project_object(map, fields);
+                }
+            }
+            return data;
+        }
+    }
+    project_object(obj, fields)
 }
 
 fn print_result(
@@ -284,16 +390,18 @@ fn print_result(
     if json_mode {
         writeln!(stdout, "{data}")
     } else if plain {
-        // `search` (vault evidence) prints citekeys; `paper search` and
-        // `paper discover` print the importable identifier so the output can
-        // pipe straight into `paper import id`.
-        let key = match path {
-            "search" => "cite",
-            "paper search" | "paper discover" => "identifier",
-            _ => "id",
-        };
+        // `search` and `paper regions` print a turn `read_ref` when hosted or
+        // the durable `cite` otherwise; `paper search`/`discover` print the
+        // importable identifier for piping into `paper import id`.
         for item in data["items"].as_array().into_iter().flatten() {
-            if let Some(id) = item[key].as_str() {
+            let value = match path {
+                "search" | "paper regions" => {
+                    item["read_ref"].as_str().or_else(|| item["cite"].as_str())
+                }
+                "paper search" | "paper discover" => item["identifier"].as_str(),
+                _ => item["id"].as_str(),
+            };
+            if let Some(id) = value {
                 writeln!(stdout, "{id}")?;
             }
         }
@@ -368,7 +476,7 @@ fn fail(e: CliError, json_mode: bool) -> ExitCode {
         "revision_conflict" => "Read the current revision before retrying.",
         "context_scope" if e.message.contains("selects its vault") => "Remove --vault and keep the desktop binding.",
         "context_scope" => "Use the bound read SOURCE --json for metadata or search QUERY --in SOURCE --json for evidence. Do not retry unbound.",
-        "invalid_citation" => "Copy the complete agentero://cite/ URI unchanged, or read the authorized path.",
+        "invalid_citation" => "Copy the read_ref or complete agentero://cite/ URI unchanged, or read the authorized path.",
         "budget_exhausted" => "Stop requesting evidence. Answer from verified passages and disclose any gaps.",
         "missing_layout" | "layout_index_missing" => "Use an available text section or body search. Do not infer PDF locations.",
         "source_not_found" => "Check the authorized source, outline and available assets.",

@@ -118,8 +118,14 @@ fn run(
     }
     let max_read = left.min(grant.budget.read_chars as usize);
     let max_hits = grant.budget.search_limit as usize;
+    let max_regions = max_hits.saturating_mul(4).clamp(20, 50);
     let mut clamped = Vec::new();
-    if name != "evidence_read" && args["limit"].as_u64().is_some_and(|v| v > max_hits as u64) {
+    let limit_cap = if name == "paper_regions" {
+        max_regions
+    } else {
+        max_hits
+    };
+    if name != "evidence_read" && args["limit"].as_u64().is_some_and(|v| v > limit_cap as u64) {
         clamped.push("hit_limit");
     }
     let mut out = match name {
@@ -177,7 +183,10 @@ fn run(
                     "No local layout for this paper",
                 ));
             }
-            args["limit"] = json!(args["limit"].as_u64().unwrap_or(50).min(max_hits as u64));
+            args["limit"] = json!(args["limit"]
+                .as_u64()
+                .unwrap_or(max_regions as u64)
+                .min(max_regions as u64));
             crate::ops::execute::regions(vault, &path, &args)?
         }
         _ => {
@@ -254,7 +263,7 @@ fn run(
             let original = rows.len();
             let mut keep = 0;
             for row in rows.iter() {
-                let cost = row.to_string().chars().count();
+                let cost = row_content_chars(row);
                 if cost > left.saturating_sub(consumed) {
                     break;
                 }
@@ -325,9 +334,53 @@ fn run(
         }
     }
     let remaining = left.saturating_sub(consumed);
-    out["budget"] = json!({"charged":consumed, "remaining":remaining,
-        "max_read":remaining.min(grant.budget.read_chars as usize),"max_hits":max_hits,
-        "clamped":clamped});
+    out["budget"] = json!({
+        "charged": consumed,
+        "remaining": remaining,
+        "max_read": remaining.min(grant.budget.read_chars as usize),
+        "max_hits": max_hits,
+        "max_regions": max_regions,
+        "clamped": clamped,
+    });
 
     Ok((out, consumed, uris))
+}
+
+/// Charge only substantive content text for listing/outline/region rows rather
+/// than opaque protocol metadata (`cite`, `read_ref`, `box`, `revision`, JSON
+/// punctuation). A small floor keeps untitled rows bounded.
+fn row_content_chars(row: &Value) -> usize {
+    if let Some(text) = row.as_str() {
+        return text.chars().count().max(1);
+    }
+    let Some(obj) = row.as_object() else {
+        return row.to_string().chars().count().max(1);
+    };
+    let mut chars = 0usize;
+    for key in [
+        "text",
+        "excerpt",
+        "title",
+        "name",
+        "path",
+        "paper",
+        "identifier",
+        "anchor",
+        "region",
+        "kind",
+        "venue",
+        "date",
+    ] {
+        if let Some(s) = obj.get(key).and_then(Value::as_str) {
+            chars += s.chars().count();
+        }
+    }
+    if let Some(authors) = obj.get("authors").and_then(Value::as_array) {
+        for author in authors {
+            if let Some(s) = author.as_str() {
+                chars += s.chars().count();
+            }
+        }
+    }
+    chars.max(16)
 }
