@@ -195,67 +195,70 @@ it("keeps the previous loaded display when a replacement fails", async () => {
 	expect(closed).toEqual([second]);
 });
 
-it.each([
-	"resolve",
-	"reject",
-] as const)("keeps new page previews above the old document while its replacement loads (%s)", async (outcome) => {
-	const { manager, loads } = fakeDocumentManager();
-	const oldOutput = new Uint8Array([1]);
-	const newOutput = new Uint8Array([2]);
-	const unchangedSources = new WeakSet([
-		reflowOutputVersion(oldOutput),
-		reflowOutputVersion(newOutput),
-	]);
-	const changedSources = new WeakSet([reflowOutputVersion(newOutput)]);
-	function Pages({ output }: { output: Uint8Array }) {
-		const display = useReflowDisplayDocument(manager, output, "paper");
-		return [unchangedSources, changedSources].map((sources, pageIndex) =>
-			createElement(LayoutTranslateOverlay, {
-				key: pageIndex,
-				items: [
-					{
-						id: `p${pageIndex}`,
-						pageIndex,
-						source: "Source",
-						status: "done",
-						kind: "text",
-						readingOrder: 0,
-						bbox: { x: 0.1, y: 0.1, w: 0.8, h: 0.2 },
-						reflowPreview: `blob:page-${pageIndex}`,
-						reflowPreviewSources: sources,
-					},
-				] as LayoutTranslateItem[],
-				pageIndex,
-				zoom: 1,
-				pageWidthPx: 200,
-				pageHeightPx: 200,
-				reflowDocumentId: display?.id,
-				reflowDocumentVersion: display?.version,
-			}),
+it.each(["resolve", "reject"] as const)(
+	"keeps new page previews above the old document while its replacement loads (%s)",
+	async (outcome) => {
+		const { manager, loads } = fakeDocumentManager();
+		const oldOutput = new Uint8Array([1]);
+		const newOutput = new Uint8Array([2]);
+		const unchangedSources = new WeakSet([
+			reflowOutputVersion(oldOutput),
+			reflowOutputVersion(newOutput),
+		]);
+		const changedSources = new WeakSet([reflowOutputVersion(newOutput)]);
+		function Pages({ output }: { output: Uint8Array }) {
+			const display = useReflowDisplayDocument(manager, output, "paper");
+			return [unchangedSources, changedSources].map((sources, pageIndex) =>
+				createElement(LayoutTranslateOverlay, {
+					key: pageIndex,
+					items: [
+						{
+							id: `p${pageIndex}`,
+							pageIndex,
+							source: "Source",
+							status: "done",
+							kind: "text",
+							readingOrder: 0,
+							bbox: { x: 0.1, y: 0.1, w: 0.8, h: 0.2 },
+							reflowPreview: `blob:page-${pageIndex}`,
+							reflowPreviewSources: sources,
+						},
+					] as LayoutTranslateItem[],
+					pageIndex,
+					zoom: 1,
+					pageWidthPx: 200,
+					pageHeightPx: 200,
+					reflowDocumentId: display?.id,
+					reflowDocumentVersion: display?.version,
+				}),
+			);
+		}
+		root = createRoot(container);
+		await act(async () =>
+			root?.render(createElement(Pages, { output: oldOutput })),
 		);
-	}
-	root = createRoot(container);
-	await act(async () =>
-		root?.render(createElement(Pages, { output: oldOutput })),
-	);
-	const [first] = [...loads.keys()];
-	await act(async () => loads.get(first)?.resolve(pdfDocument(first)));
-	await act(async () =>
-		root?.render(createElement(Pages, { output: newOutput })),
-	);
-	const second = [...loads.keys()][1];
-	const renderedPages = () => [...container.querySelectorAll("[data-preview]")];
-	expect(
-		renderedPages().map((page) => page.getAttribute("data-render-document")),
-	).toEqual([first, null]);
-	await act(async () => {
-		if (outcome === "resolve") loads.get(second)?.resolve(pdfDocument(second));
-		else
-			loads
-				.get(second)
-				?.reject({ message: "bad replacement" } as PdfErrorReason);
-	});
-	expect(
-		renderedPages().map((page) => page.getAttribute("data-render-document")),
-	).toEqual(outcome === "resolve" ? [second, second] : [first, null]);
-});
+		const [first] = [...loads.keys()];
+		await act(async () => loads.get(first)?.resolve(pdfDocument(first)));
+		await act(async () =>
+			root?.render(createElement(Pages, { output: newOutput })),
+		);
+		const second = [...loads.keys()][1];
+		const renderedPages = () => [
+			...container.querySelectorAll("[data-preview]"),
+		];
+		expect(
+			renderedPages().map((page) => page.getAttribute("data-render-document")),
+		).toEqual([first, null]);
+		await act(async () => {
+			if (outcome === "resolve")
+				loads.get(second)?.resolve(pdfDocument(second));
+			else
+				loads
+					.get(second)
+					?.reject({ message: "bad replacement" } as PdfErrorReason);
+		});
+		expect(
+			renderedPages().map((page) => page.getAttribute("data-render-document")),
+		).toEqual(outcome === "resolve" ? [second, second] : [first, null]);
+	},
+);

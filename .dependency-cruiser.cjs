@@ -29,7 +29,7 @@ module.exports = {
 			severity: "error",
 			from: { path: "^src/lib/core" },
 			to: {
-				path: "^src/(components|lib/(paper|pdf|vault|wiki|workspace|agent|shell|markdown|settings|translate|ui))",
+				path: "^src/(components|lib/(paper|pdf|vault|wiki|workspace|agent|shell|markdown|settings|translate|ui|system|tex|web-view))",
 			},
 		},
 		{

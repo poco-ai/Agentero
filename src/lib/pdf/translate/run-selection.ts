@@ -224,19 +224,20 @@ export async function runSelectionTranslate({
 			if (await cachedResult(resolved)) return;
 			const agentId = resolved.agentId;
 			const modelId = resolved.modelId;
-			const accepted = await runOnce({
-				prompt,
-				agentId,
-				modelId,
-				sessionId:
-					getAgentTranslateSessionId(paperKey, agentId, modelId) ?? undefined,
-				vaultPath: vaultPath ?? undefined,
-				workflow: "translate",
-				permissionMode: "auto",
-				hideFromChatHistory: true,
-			});
 			await attachAgentRun({
-				accepted,
+				start: () =>
+					runOnce({
+						prompt,
+						agentId,
+						modelId,
+						sessionId:
+							getAgentTranslateSessionId(paperKey, agentId, modelId) ??
+							undefined,
+						vaultPath: vaultPath ?? undefined,
+						workflow: "translate",
+						permissionMode: "auto",
+						hideFromChatHistory: true,
+					}),
 				disposedRef,
 				unsubsRef,
 				sessionRef,

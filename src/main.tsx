@@ -270,7 +270,9 @@ async function boot() {
 	// initialize a second PDFium instance.
 	const [{ default: App }, { PdfEngineHost }, { EditorDndProvider }] =
 		await Promise.all([
-			import(isMobileApp() ? "./components/mobile/mobile-app" : "./App"),
+			isMobileApp()
+				? import("./components/mobile/mobile-app")
+				: import("./App"),
 			import("@/components/viewer/pdf/engine-provider"),
 			import("@/components/editor/plugins/dnd-kit"),
 			import("katex/dist/katex.min.css"),

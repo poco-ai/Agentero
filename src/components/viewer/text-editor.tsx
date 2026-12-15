@@ -20,7 +20,12 @@ import {
 	useState,
 } from "react";
 import { usePanelRef } from "react-resizable-panels";
-import { yCollab, yUndoManagerKeymap } from "y-codemirror.next";
+import {
+	yCollab,
+	ySyncAnnotation,
+	ySyncFacet,
+	yUndoManagerKeymap,
+} from "y-codemirror.next";
 import type { Awareness } from "y-protocols/awareness";
 import type { Text as YText } from "yjs";
 import { useStore } from "zustand";
@@ -405,7 +410,8 @@ export function TextEditor({
 						EditorState.transactionFilter.of((transaction) =>
 							transaction.startState.readOnly &&
 							transaction.docChanged &&
-							transaction.newDoc.toString() !== sharedText.toString()
+							transaction.annotation(ySyncAnnotation) !==
+								transaction.startState.facet(ySyncFacet)
 								? []
 								: transaction,
 						),

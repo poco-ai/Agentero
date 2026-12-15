@@ -36,7 +36,7 @@ function entryFromRecommend(item: RecommendItem): PlazaMentionEntry {
 		title: item.title.trim(),
 		url: item.url?.trim() || null,
 		abstract: item.abstract?.trim() || null,
-		publishedAt: item.publishedAt,
+		publishedAt: item.publishedAt ?? null,
 		sourceLabel: arxivRecSourceLabel(),
 	};
 }

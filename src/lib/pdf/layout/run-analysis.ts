@@ -6,7 +6,7 @@ import type {
 	LayoutTask,
 } from "@embedpdf/plugin-layout-analysis";
 import i18n from "@/i18n";
-import { events } from "@/lib/core/bindings";
+import { events, type LayoutWriteTarget } from "@/lib/core/bindings";
 import { errorText } from "@/lib/core/error";
 
 import { logger } from "@/lib/core/logger";
@@ -54,6 +54,7 @@ import type {
 	PdfLayoutDocumentResult,
 	PdfLayoutRegion,
 } from "@/lib/pdf/layout/types";
+import { captureLayoutTarget } from "@/lib/pdf/layout/write-target";
 import { loadSettings } from "@/lib/settings/store";
 
 export type RunLayoutAnalysisOptions = {
@@ -65,6 +66,7 @@ export type RunLayoutAnalysisOptions = {
 	force?: boolean;
 	/** Paper folder path; when present, raw layout persists to source/layout.json. */
 	paperAbsPath?: string | null;
+	target?: LayoutWriteTarget;
 	/** PDF page count for progress bar before the first page-complete event. */
 	totalPages?: number | null;
 	/** Label shown in progress UI instead of the generic "Analyzing layout…". */
@@ -367,6 +369,7 @@ export async function runDocumentLayoutAnalysis(
 	const onDone = options.onDone;
 	options = {
 		...options,
+		target: options.target ?? (await captureLayoutTarget(options.paperAbsPath)),
 		onDone: (summary, count) => {
 			logger.info("pdf.layout.complete", {
 				documentId,
@@ -467,6 +470,7 @@ export async function runDocumentLayoutAnalysis(
 							cached,
 							raw,
 							completeness,
+							options.target,
 						);
 						if (!wrote) {
 							logger.warn(
@@ -493,9 +497,11 @@ export async function runDocumentLayoutAnalysis(
 					regions: result.regions,
 				});
 				// The index write is a no-op when the content is unchanged.
-				void writeLayoutIndexFromRaw(options.paperAbsPath, raw).catch(
-					() => undefined,
-				);
+				await writeLayoutIndexFromRaw(
+					options.paperAbsPath,
+					raw,
+					options.target,
+				).catch(() => undefined);
 				options.onDone?.(summary, result.regions.length);
 				return null;
 			} catch (error) {
@@ -680,14 +686,19 @@ export async function runDocumentLayoutAnalysis(
 							options.paperAbsPath,
 							rawRegions,
 							"embedpdf-layout",
-							{ completeness },
+							{ completeness, target: options.target },
 						);
 					} catch (e) {
+						if (options.target?.jobId) throw e;
 						const message = errorText(e);
 						logger.warn("layout sidecar write failed", { error: message });
 					}
 					try {
-						await writeLayoutIndexFromRaw(options.paperAbsPath, rawRegions);
+						await writeLayoutIndexFromRaw(
+							options.paperAbsPath,
+							rawRegions,
+							options.target,
+						);
 					} catch (e) {
 						const message = errorText(e);
 						logger.warn("layout index write failed", { error: message });
@@ -882,14 +893,20 @@ async function finalizeRemoteLayoutRegions(args: {
 
 	try {
 		await writeLayoutSidecar(options.paperAbsPath, enriched, args.sidecarMode, {
+			target: options.target,
 			completeness,
 		});
 	} catch (e) {
+		if (options.target?.jobId) throw e;
 		const message = errorText(e);
 		logger.warn("layout sidecar write failed", { error: message });
 	}
 	try {
-		await writeLayoutIndexFromRaw(options.paperAbsPath, enriched);
+		await writeLayoutIndexFromRaw(
+			options.paperAbsPath,
+			enriched,
+			options.target,
+		);
 	} catch (e) {
 		const message = errorText(e);
 		logger.warn("layout index write failed", { error: message });

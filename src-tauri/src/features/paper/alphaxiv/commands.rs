@@ -34,7 +34,6 @@ fn emit_settings(app: &AppHandle, settings: &AppSettings) {
 /// Check an AlphaXiv API key with `GET /folders/v3` without saving it.
 /// An empty value or a mask rechecks the key already stored in Host settings.
 #[tauri::command]
-#[specta::specta]
 pub async fn alphaxiv_test_key(app: AppHandle, api_key: String) -> ApiResult<AlphaXivAccount> {
     let store = app.state::<AppSettingsStore>();
     let key = match resolve_probe_key(&store, &api_key) {
@@ -50,7 +49,6 @@ pub async fn alphaxiv_test_key(app: AppHandle, api_key: String) -> ApiResult<Alp
 /// Validate a pasted AlphaXiv API key with `GET /folders/v3`, then store it.
 /// The returned settings snapshot masks the key. A failed check stores nothing.
 #[tauri::command]
-#[specta::specta]
 pub async fn alphaxiv_save_key(app: AppHandle, api_key: String) -> ApiResult<AlphaXivSaveResult> {
     let key = match alphaxiv::normalize_api_key(&api_key) {
         Ok(key) => key,
@@ -77,7 +75,6 @@ pub async fn alphaxiv_save_key(app: AppHandle, api_key: String) -> ApiResult<Alp
 
 /// Remove the stored AlphaXiv API key and the saved profile.
 #[tauri::command]
-#[specta::specta]
 pub async fn alphaxiv_clear_key(app: AppHandle) -> ApiResult<AppSettings> {
     let store = app.state::<AppSettingsStore>();
     match store.clear_alphaxiv_auth() {
@@ -92,7 +89,6 @@ pub async fn alphaxiv_clear_key(app: AppHandle) -> ApiResult<AppSettings> {
 /// List the signed-in user's AlphaXiv folders. Each folder already includes
 /// its papers. Uses the stored key only.
 #[tauri::command]
-#[specta::specta]
 pub async fn alphaxiv_list_folders(app: AppHandle) -> ApiResult<Vec<AlphaXivFolder>> {
     let store = app.state::<AppSettingsStore>();
     let Some(key) = store.alphaxiv_api_key() else {
@@ -109,7 +105,6 @@ pub async fn alphaxiv_list_folders(app: AppHandle) -> ApiResult<Vec<AlphaXivFold
 
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
 #[tauri::command]
-#[specta::specta]
 pub async fn alphaxiv_prepare_notes(
     app: AppHandle,
     vault_path: String,

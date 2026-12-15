@@ -26,7 +26,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use super::paper_import::unique_attachment_path;
-use super::{slug_from_stem, title_from_stem, write_paper_shell_opts, NoteShellMode};
+use super::{slug_from_stem, title_from_stem, write_paper_shell_to_target, NoteShellMode};
 
 /// Marker names mirroring the frontend paper-unit detection
 /// (`src/lib/paper/detect.ts`): files `NOTES.md`/`PAPER.md`, dirs
@@ -215,6 +215,7 @@ pub async fn adopt_paper_folder(
     dir: &Path,
     opts: AdoptOptions<'_>,
 ) -> Result<AdoptResult, AppError> {
+    let target = crate::features::paper::publication::PaperTarget::capture(dir)?;
     let FolderClass::Adopt { pdfs } = classify_papers_subfolder(vault, dir) else {
         return Err(AppError::message(format!(
             "folder is not adoptable: {}",
@@ -264,35 +265,43 @@ pub async fn adopt_paper_folder(
     let mut rest: Vec<&PathBuf> = pdfs.iter().collect();
     let main_src = rest.remove(main_idx);
 
-    // 1) Main PDF → `{id}.pdf` (before shell/catalog so the RecognizeMetadata
-    //    runner always finds it once the catalog row lands).
-    let main_target = dir.join(format!("{id}.pdf"));
-    if main_src != &main_target && !main_target.is_file() {
-        std::fs::rename(main_src, &main_target)
-            .map_err(|e| AppError::message(format!("rename main PDF: {e}")))?;
-    }
-
-    // 2) Extra PDFs → `attachments/` (Fix #406 convention).
-    let mut attachments = Vec::new();
-    for pdf in rest {
-        let attachments_dir = dir.join("attachments");
-        std::fs::create_dir_all(&attachments_dir)?;
-        let dest = unique_attachment_path(&attachments_dir, pdf);
-        std::fs::rename(pdf, &dest)
-            .map_err(|e| AppError::message(format!("move attachment PDF: {e}")))?;
-        if let Some(r) = vault_rel(vault, &dest) {
-            attachments.push(r);
+    let attachments = {
+        let _commit = target.begin(None)?;
+        // 1) Main PDF → `{id}.pdf` (before shell/catalog so the RecognizeMetadata
+        //    runner always finds it once the catalog row lands).
+        let main_target = dir.join(format!("{id}.pdf"));
+        if main_src != &main_target && !main_target.is_file() {
+            std::fs::rename(main_src, &main_target)
+                .map_err(|e| AppError::message(format!("rename main PDF: {e}")))?;
         }
-    }
+
+        // 2) Extra PDFs → `attachments/` (Fix #406 convention).
+        let mut attachments = Vec::new();
+        for pdf in rest {
+            let attachments_dir = dir.join("attachments");
+            std::fs::create_dir_all(&attachments_dir)?;
+            let dest = unique_attachment_path(&attachments_dir, pdf);
+            std::fs::rename(pdf, &dest)
+                .map_err(|e| AppError::message(format!("move attachment PDF: {e}")))?;
+            if let Some(r) = vault_rel(vault, &dest) {
+                attachments.push(r);
+            }
+        }
+        attachments
+    };
 
     // 3) Shell + catalog (+ sidecar projection). A failure here leaves the
     //    renamed PDFs on disk and the folder still adoptable — no rollback
     //    deletes, unlike `paper_commit`.
     let meta = papers::PaperRecord::local_pdf(id.clone(), title_from_stem(&folder_name));
-    write_paper_shell_opts(dir, vault, &meta, opts.note_mode, false).await?;
+    write_paper_shell_to_target(&target, vault, &meta, opts.note_mode, false).await?;
     let record = meta.at_path(&rel);
-    papers::upsert_paper(vault, &record)?;
+    {
+        let _commit = target.begin(None)?;
+        papers::upsert_paper(vault, &record)?;
+    }
     super::code_repo::fill_code_repo_from_pdf(vault, &rel).await;
+    drop(target.begin(None)?);
 
     if let Some(cache) = opts.cache {
         cache.invalidate(vault, &rel);
@@ -384,10 +393,22 @@ pub fn snapshots_settled(a: &[(PathBuf, u64)], b: &[(PathBuf, u64)]) -> bool {
 /// Two equal snapshots `gap` apart count as settled; never returns true for
 /// an empty folder (nothing to adopt).
 pub fn wait_until_pdf_settled(dir: &Path, gap: Duration, max_wait: Duration) -> bool {
+    wait_until_pdf_settled_while(dir, gap, max_wait, || true)
+}
+
+pub fn wait_until_pdf_settled_while(
+    dir: &Path,
+    gap: Duration,
+    max_wait: Duration,
+    active: impl Fn() -> bool,
+) -> bool {
     let start = std::time::Instant::now();
     let mut snapshot = pdf_snapshot(dir);
     loop {
         std::thread::sleep(gap);
+        if !active() {
+            return false;
+        }
         let next = pdf_snapshot(dir);
         if !next.is_empty() && snapshots_settled(&snapshot, &next) {
             return true;

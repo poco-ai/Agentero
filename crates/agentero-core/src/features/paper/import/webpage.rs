@@ -329,6 +329,8 @@ pub(crate) async fn repair_openreview_bibliography(
         return Some(record);
     }
 
+    let target =
+        crate::features::paper::publication::PaperTarget::capture(&vault.join(path)).ok()?;
     let mut meta = sources::openreview::lookup_metadata(&id, &forum).await;
     if meta.is_none() {
         if let Ok(page) = page_snapshot::fetch_page_with_verification(forum.as_str(), false).await {
@@ -355,11 +357,13 @@ pub(crate) async fn repair_openreview_bibliography(
     let Some(meta) = meta else {
         return Some(record);
     };
-    if check_task_not_cancelled(task_id).is_err() {
-        return Some(record);
-    }
-
+    let _commit = target.begin(task_id).ok()?;
     papers::mutate_paper(vault, path, |current| {
+        if current.id != record.id || current.added_at != record.added_at {
+            return Err(crate::error::AppError::message(
+                "paper changed during metadata lookup",
+            ));
+        }
         if sources::openreview::record_forum(current)
             .as_ref()
             .map(|(_, url)| url)

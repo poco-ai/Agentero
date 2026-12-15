@@ -37,6 +37,7 @@ fn parse_body_runner(
             paper_path: path,
             force,
             task_id,
+            cancel_token,
             ..
         } = started;
         let task_id = task_id.unwrap_or_else(|| snapshot.id.clone());
@@ -51,6 +52,9 @@ fn parse_body_runner(
             Some(&cache),
         )
         .await;
+        if cancel_token.is_cancelled() {
+            return RunOutcome::Cancelled;
+        }
         // A skipped or successful parse returns Ok with no error; a real
         // liteparse failure also returns Ok, carrying the reason.
         match result {
@@ -86,6 +90,7 @@ fn download_assets_runner(
             vault_path: vault,
             paper_path: path,
             task_id,
+            cancel_token,
             ..
         } = started;
         let task_id = task_id.unwrap_or_else(|| snapshot.id.clone());
@@ -104,6 +109,9 @@ fn download_assets_runner(
         .await;
         // Assets changed on disk: drop the stale capability bits.
         cache.invalidate(&vault, &path);
+        if cancel_token.is_cancelled() {
+            return RunOutcome::Cancelled;
+        }
 
         match result {
             Ok(downloaded) => {

@@ -1231,7 +1231,7 @@ export function upsertPlanPart(
 	const snapshots = previous.filter(
 		(snapshot) => snapshot.toolCallId !== toolCallId,
 	);
-	if (toolCallId !== null && entries.length === 0) {
+	if (entries.length === 0) {
 		if (snapshots.length === previous.length) return parts;
 	} else {
 		snapshots.push({ toolCallId, entries });

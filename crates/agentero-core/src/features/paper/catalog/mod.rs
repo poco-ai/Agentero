@@ -229,6 +229,8 @@ pub fn migrate_paper_between_vaults(
         ));
     }
 
+    // Invalidate pending writers before acquiring either catalog transaction.
+    let _moving = (!preview).then(|| crate::features::paper::publication::moving(&from_abs));
     // Stage both catalog changes on one connection. A failed constraint or preview
     // leaves both catalogs and the filesystem intact. Copy every catalog column,
     // including internal flags that are deliberately absent from PaperRecord.

@@ -37,6 +37,7 @@ type ScrollCapability = ReturnType<typeof useScroll>["provides"];
 export type UsePdfLayoutClusterOptions = {
 	docId: string;
 	translationPane?: boolean;
+	deferPdf?: boolean;
 	totalPages: number;
 	/** Workspace active tab; only the active viewer auto-runs the analysis. */
 	isActive: boolean;
@@ -82,6 +83,7 @@ export type PdfLayoutCluster = PdfLayoutRegions &
 export function usePdfLayoutCluster({
 	docId,
 	translationPane = false,
+	deferPdf,
 	totalPages,
 	isActive,
 	paperAbsPath,
@@ -205,6 +207,7 @@ export function usePdfLayoutCluster({
 		togglePageLayoutTranslate,
 		retryPageLayoutTranslate,
 	} = usePdfLayoutTranslate({
+		deferPdf,
 		reflowContext: () => {
 			const engine = engineRef.current,
 				document = docCapRef.current?.getDocument(docId);

@@ -129,7 +129,6 @@ fn project_files(root_file: &Path, project_dir: &Path) -> (BTreeSet<String>, BTr
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn latex_project_inspect(
     tex_path: String,
     vault_path: String,

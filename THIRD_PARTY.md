@@ -1,14 +1,5 @@
 # Third-party source notices
 
-## tesseract-rs
-
-`Cargo.toml` pins `tesseract-rs` to a fixed revision of
-`poco-ai/tesseract-rs` through `[patch.crates-io]`. It is upstream 0.4.2 plus
-one build fix: when security software blocks the build script's cache copy
-into the install directory, keep a byte-identical installed library instead of
-rebuilding into the same blocked path. Remove the patch once that change lands
-upstream.
-
 ## Better Auth UI
 
 The retained avatar component in `src/features/account/primitives/avatar.tsx`

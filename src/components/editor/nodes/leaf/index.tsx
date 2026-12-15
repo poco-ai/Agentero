@@ -11,6 +11,7 @@ function leafRenderer(
 	as: "code" | "kbd" | "mark",
 	className: string,
 ) {
+	// biome-ignore lint/correctness/noComponentHookFactories: each leaf is created once at module scope.
 	const Leaf = (props: PlateLeafProps) => (
 		<PlateLeaf {...props} as={as} className={className}>
 			{props.children}

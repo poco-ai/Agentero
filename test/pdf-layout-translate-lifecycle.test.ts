@@ -820,26 +820,25 @@ it.each([
 		status: "done",
 		pending: 0,
 	},
-])("shows shared job failures on the warning button $stage", async ({
-	items,
-	status,
-	pending,
-}) => {
-	const message = "Cache write failed";
-	setShared(
-		{ ...sharedJob("failed"), error: message },
-		items ? sharedSnapshot(items) : null,
-	);
-	const h = await mountHarness({ vaultPath: "/vault" });
-	await h.start();
-	expect(io.errors).toHaveLength(0);
-	expect(h.view.layoutTranslateStatus).toBe(status);
-	expect(h.partial).toMatchObject({
-		visible: true,
-		failureMessage: message,
-		pendingRequired: pending,
-	});
-});
+])(
+	"shows shared job failures on the warning button $stage",
+	async ({ items, status, pending }) => {
+		const message = "Cache write failed";
+		setShared(
+			{ ...sharedJob("failed"), error: message },
+			items ? sharedSnapshot(items) : null,
+		);
+		const h = await mountHarness({ vaultPath: "/vault" });
+		await h.start();
+		expect(io.errors).toHaveLength(0);
+		expect(h.view.layoutTranslateStatus).toBe(status);
+		expect(h.partial).toMatchObject({
+			visible: true,
+			failureMessage: message,
+			pendingRequired: pending,
+		});
+	},
+);
 
 it("resets a shared retranslation's progress after the previous run completed", async () => {
 	setSharedItems("succeeded", doneItem(0, "Finished"));

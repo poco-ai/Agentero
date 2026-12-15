@@ -215,37 +215,38 @@ export async function runAskTurn({
 		? (done: PdfAskThread) => void persist(done)
 		: undefined;
 	try {
-		const accepted = await runOnce({
-			prompt,
-			agentId: agent?.agentId,
-			modelId: agent?.modelId,
-			images,
-			vaultPath,
-			context,
-			workflow: "free",
-			permissionMode: "auto",
-			hideFromChatHistory: true,
-		});
-		const withAssistant: PdfAskThread = {
-			...withUser,
-			messages: [
-				...withUser.messages,
-				{
-					id: assistantId,
-					role: "assistant",
-					content: "",
-					createdAt: new Date().toISOString(),
-					agentSessionId: accepted.sessionId,
-				},
-			],
-		};
 		await attachAgentRun({
-			accepted,
+			start: () =>
+				runOnce({
+					prompt,
+					agentId: agent?.agentId,
+					modelId: agent?.modelId,
+					images,
+					vaultPath,
+					context,
+					workflow: "free",
+					permissionMode: "auto",
+					hideFromChatHistory: true,
+				}),
 			disposedRef,
 			unsubsRef,
 			sessionRef,
 			activeSessionRef,
-			onArmed: () => {
+			onArmed: (sessionId) => {
+				const withAssistant: PdfAskThread = {
+					...withUser,
+					messages: [
+						...withUser.messages,
+						{
+							id: assistantId,
+							role: "assistant",
+							content: "",
+							createdAt: new Date().toISOString(),
+							agentSessionId: sessionId,
+						},
+					],
+				};
+
 				upsertThread(withAssistant);
 				// The `withUser` write schedules a marks refresh. Persist the
 				// assistant placeholder (and its session id) too, otherwise that

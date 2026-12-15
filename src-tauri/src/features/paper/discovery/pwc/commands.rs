@@ -23,7 +23,6 @@ pub struct PwcImportArgs {
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn paper_pwc_import(
     app: tauri::AppHandle,
     cache: tauri::State<'_, CapsCache>,

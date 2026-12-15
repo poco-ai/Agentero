@@ -134,7 +134,10 @@ where
     }
     let transaction = WikiRenameTransaction::plan(vault_root, index, from, to)?;
     transaction.reject_dirty_paths(dirty_paths)?;
-    let result = transaction.execute(commit)?;
+    let result = {
+        let _moving = crate::features::paper::publication::moving(&vault_root.join(from));
+        transaction.execute(commit)?
+    };
     index
         .refresh_after_move(vault_path, from, to, &result.updated_sources)
         .map_err(|error| {

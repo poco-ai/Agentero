@@ -63,6 +63,7 @@ use crate::features::catalog::{
     CapsCache,
 };
 use crate::features::import::download::{AssetDownloadProgress, JOB_PROGRESS_EVENT};
+use crate::features::paper::publication::PaperTarget;
 use crate::features::scholar_api::sources::translator::TranslatorApi;
 use crate::features::scholar_api::traits::BibliographySource;
 use futures_util::StreamExt;
@@ -1475,8 +1476,20 @@ pub async fn write_paper_shell_opts(
     mode: NoteShellMode,
     translate_abstract: bool,
 ) -> Result<(), AppError> {
+    let target = PaperTarget::capture(paper_dir)?;
+    write_paper_shell_to_target(&target, vault_root, meta, mode, translate_abstract).await
+}
+
+// Import and adoption must keep the directory identity captured before their first write.
+async fn write_paper_shell_to_target(
+    target: &PaperTarget,
+    vault_root: &Path,
+    meta: &PaperRecord,
+    mode: NoteShellMode,
+    translate_abstract: bool,
+) -> Result<(), AppError> {
     write_paper_shell_with_translation(
-        paper_dir,
+        target,
         vault_root,
         meta,
         mode,
@@ -1488,7 +1501,7 @@ pub async fn write_paper_shell_opts(
 
 /// Write a shell with a supplied abstract translator (offline fixtures in tests).
 pub(crate) async fn write_paper_shell_with_translation<'a, Fut>(
-    paper_dir: &Path,
+    target: &PaperTarget,
     vault_root: &Path,
     meta: &'a PaperRecord,
     mode: NoteShellMode,
@@ -1524,7 +1537,8 @@ where
                 .map_err(AppError::message)?
         }
     };
-    fs::write(paper_dir.join("NOTES.md"), notes)?;
+    let _commit = target.begin(None)?;
+    fs::write(target.dir().join("NOTES.md"), notes)?;
     Ok(())
 }
 

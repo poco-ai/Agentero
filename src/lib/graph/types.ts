@@ -2,11 +2,11 @@ import type {
 	VaultGraphEdge,
 	VaultGraphEdgeKind,
 	VaultGraphGhostNode,
-	VaultGraphNode,
+	VaultGraphNode_Serialize as VaultGraphNode,
 	VaultGraphNoteNode,
 	VaultGraphPaperNode,
 	VaultGraphPaperNoteNode,
-	VaultGraphSnapshot,
+	VaultGraphSnapshot_Serialize as VaultGraphSnapshot,
 } from "@/lib/core/bindings";
 
 export type {
@@ -28,7 +28,16 @@ export type GraphPaperNoteNode = Extract<
 >;
 export type GraphGhostNode = Extract<VaultGraphNode, { kind: "ghost" }>;
 export type GraphNode = VaultGraphNode;
-export type GraphEdge = VaultGraphEdge;
+export type GraphEdge =
+	| VaultGraphEdge
+	| {
+			kind: "similarity";
+			source: string;
+			target: string;
+			weight: number;
+			label?: null;
+			viaPaperNote?: null;
+	  };
 export type GraphEdgeKind = VaultGraphEdgeKind;
 
 export type GraphScope = "local" | "global";

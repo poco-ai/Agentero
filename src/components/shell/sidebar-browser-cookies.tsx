@@ -66,6 +66,7 @@ import { notifyError, notifySuccess } from "@/lib/core/notify";
 import {
 	isCookieImportRunning,
 	runCookieImport,
+	startCookieImportProjection,
 } from "@/lib/web-view/cookie-import-task";
 
 const COOKIE_EDITOR_EXTENSION_ID = "dhdfnoenjedcedipmdoeibpnmpojjpce";
@@ -137,6 +138,8 @@ export function SidebarBrowserCookies({
 	const [preview, setPreview] = useState<BrowserCookiePreview | null>(null);
 	const [selected, setSelected] = useState<Set<string>>(new Set());
 	const importHost = useRef("");
+	const submittedToken = useRef<string | null>(null);
+	useEffect(startCookieImportProjection, []);
 	const [clear, setClear] = useState<
 		"clearSite" | "clearAll" | "reset" | { domain: string } | null
 	>(null);
@@ -171,6 +174,11 @@ export function SidebarBrowserCookies({
 			),
 		);
 		return () => {
+			// The task owns this selection while its native listeners become ready.
+			if (submittedToken.current === preview.token) {
+				submittedToken.current = null;
+				return;
+			}
 			void cookieCommand(viewId, {
 				kind: "discard",
 				token: preview.token,
@@ -245,6 +253,7 @@ export function SidebarBrowserCookies({
 	const importCookies = () => {
 		if (!preview || !selected.size || importing) return;
 		const token = preview.token;
+		submittedToken.current = token;
 		const domains = [...selected];
 		setPreview(null);
 		runCookieImport(viewId, token, domains, () => void refreshSites());

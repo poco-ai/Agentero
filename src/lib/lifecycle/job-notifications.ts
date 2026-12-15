@@ -45,8 +45,6 @@ function jobNotificationTitle(kind: JobKind): string | undefined {
 			return i18n.t("app:tasks.recognizeMeta");
 		case "import":
 			return i18n.t("app:tasks.lookupImport");
-		case "connectorSync":
-			return i18n.t("app:notifications.connectorTitle");
 		case "modelDownload":
 			return i18n.t("app:tasks.layoutModelDownload");
 		case "citingScan":

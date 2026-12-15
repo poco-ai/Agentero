@@ -4,7 +4,7 @@
 
 use crate::error::AppError;
 use crate::http;
-use aes::cipher::{BlockEncrypt, KeyInit};
+use aes::cipher::{BlockCipherEncrypt, KeyInit};
 use aes::Aes128;
 use base64::{engine::general_purpose::STANDARD as B64, Engine as _};
 use serde_json::Value;
@@ -317,8 +317,7 @@ fn cnki_encrypt_words(text: &str) -> Result<String, AppError> {
     let pad = 16 - (buf.len() % 16);
     buf.extend(std::iter::repeat_n(pad as u8, pad));
     for chunk in buf.as_chunks_mut::<16>().0 {
-        let block = aes::Block::from_mut_slice(&mut chunk[..]);
-        cipher.encrypt_block(block);
+        cipher.encrypt_block(chunk.into());
     }
     let b64 = B64.encode(&buf);
     Ok(b64.replace('/', "_").replace('+', "-"))
@@ -389,7 +388,7 @@ fn finish_chunk(text: String) -> CnkiChunk {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use aes::cipher::BlockDecrypt;
+    use aes::cipher::BlockCipherDecrypt;
 
     /// Pinned vector generated independently with
     /// `echo -n "agentero" | openssl enc -aes-128-ecb -K <key-hex> | base64` —
@@ -408,7 +407,7 @@ mod tests {
             let mut buf = B64.decode(b64).unwrap();
             let cipher = Aes128::new_from_slice(b"4e87183cfd3a45fe").unwrap();
             for chunk in buf.as_chunks_mut::<16>().0 {
-                cipher.decrypt_block(aes::Block::from_mut_slice(&mut chunk[..]));
+                cipher.decrypt_block(chunk.into());
             }
             let pad = *buf.last().unwrap() as usize;
             buf.truncate(buf.len() - pad);

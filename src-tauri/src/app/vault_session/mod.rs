@@ -3,7 +3,7 @@
 pub mod fs_scope;
 pub mod lifecycle;
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, HashMap};
 use std::sync::Mutex;
 
 /// Which windows currently hold each vault open (canonical vault key →
@@ -15,7 +15,7 @@ use std::sync::Mutex;
 /// `vault:opened` scope; a document or feature window calls `vault_hold`
 /// after it opens the vault and `vault_release` when it leaves. The global
 /// release only runs when [`VaultHolders::release`] drops the last holder.
-/// A key with no record returns `false`, so a mismatched release cannot drop
+/// A key with no record returns `None`, so a mismatched release cannot drop
 /// resources another window still holds. Window destruction drains the dying
 /// window so a missed teardown cannot pin a vault.
 ///
@@ -25,7 +25,23 @@ use std::sync::Mutex;
 /// (already canonical) keys.
 #[derive(Default)]
 pub struct VaultHolders {
-    inner: Mutex<HashMap<String, BTreeSet<String>>>,
+    inner: Mutex<Holders>,
+    // A new holder cannot become active in the middle of last-holder cleanup.
+    // Path resolution and window destruction never wait on disk under this gate.
+    transitions: tokio::sync::Mutex<()>,
+}
+
+#[derive(Default)]
+struct Holders {
+    active: HashMap<String, BTreeMap<String, Holder>>,
+    pending: HashMap<String, u64>,
+    next_lease: u64,
+}
+
+struct Holder {
+    lease: u64,
+    /// Raw root spelling used by the workspace after both Lab listeners attach.
+    lab_root: Option<String>,
 }
 
 impl VaultHolders {
@@ -33,66 +49,98 @@ impl VaultHolders {
         Self::default()
     }
 
-    /// Canonical vault paths that still have at least one holder.
     pub fn vault_keys(&self) -> Vec<String> {
-        self.lock().keys().cloned().collect()
+        self.lock().active.keys().cloned().collect()
     }
 
-    /// Registers `label` as a holder of `key` (a canonicalized vault path, see
-    /// [`holder_key`]). Idempotent, so repeated activations of the same vault
-    /// by one window (StrictMode remounts) are free.
-    pub fn hold(&self, key: &str, label: &str) {
-        if key.is_empty() || label.is_empty() {
-            return;
-        }
-        self.lock()
-            .entry(key.to_string())
-            .or_default()
-            .insert(label.to_string());
+    pub fn is_held(&self, key: &str) -> bool {
+        self.lock().active.contains_key(key)
     }
 
-    /// Drops `label`'s hold on `key`. Returns `true` only when that drop
-    /// removed the last holder and the caller should run the vault-global
-    /// release sequence.
-    ///
-    /// No record for `key` returns `false` and removes nothing. A release
-    /// whose canonical key misses the registered entry (never held, or a
-    /// canonicalize fallback onto the raw string) must not pretend to be the
-    /// last holder — that used to release resources another window still had
-    /// open. The leftover canonical entry is removed by [`Self::drain_window`]
-    /// when the holding window is destroyed.
-    pub fn release(&self, key: &str, label: &str) -> bool {
-        let mut guard = self.lock();
-        let Some(labels) = guard.get_mut(key) else {
+    pub fn register_lab(&self, key: &str, label: &str, root: String) -> bool {
+        let mut state = self.lock();
+        let Some(holder) = state
+            .active
+            .get_mut(key)
+            .and_then(|windows| windows.get_mut(label))
+        else {
             return false;
         };
-        labels.remove(label);
-        if labels.is_empty() {
-            guard.remove(key);
-            true
-        } else {
-            false
-        }
+        holder.lab_root = Some(root);
+        true
     }
 
-    /// Drops every hold of `label` (its window is gone). Returns the vaults
-    /// that lost their last holder and therefore need the global release.
+    /// Only workspaces with active listeners may receive Lab wakeups.
+    pub fn workspaces_for(&self, key: &str) -> Vec<(String, String)> {
+        let state = self.lock();
+        let Some(holders) = state.active.get(key) else {
+            return Vec::new();
+        };
+        holders
+            .iter()
+            .filter_map(|(label, holder)| Some((label.clone(), holder.lab_root.clone()?)))
+            .collect()
+    }
+
+    // Reserve before asynchronous canonicalization. Destroy or a newer hold
+    // invalidates the reservation, including when a popout label is reused.
+    fn reserve(&self, label: &str) -> u64 {
+        let mut state = self.lock();
+        state.next_lease += 1;
+        let lease = state.next_lease;
+        state.pending.insert(label.to_owned(), lease);
+        lease
+    }
+
+    fn hold(&self, key: &str, label: &str, lease: u64) -> bool {
+        let mut state = self.lock();
+        if state.pending.get(label) != Some(&lease) {
+            return false;
+        }
+        state.pending.remove(label);
+        if key.is_empty() || label.is_empty() {
+            return false;
+        }
+        state.active.entry(key.to_owned()).or_default().insert(
+            label.to_owned(),
+            Holder {
+                lease,
+                lab_root: None,
+            },
+        );
+        true
+    }
+
+    /// None means stale. Only a matched release may revoke window-scoped grants.
+    fn release(&self, key: &str, label: &str, lease: u64) -> Option<bool> {
+        let mut state = self.lock();
+        let labels = state.active.get_mut(key)?;
+        if labels.get(label)?.lease != lease {
+            return None;
+        }
+        labels.remove(label);
+        let last = labels.is_empty();
+        if last {
+            state.active.remove(key);
+        }
+        Some(last)
+    }
+
     pub fn drain_window(&self, label: &str) -> Vec<String> {
-        let mut guard = self.lock();
+        let mut state = self.lock();
+        state.pending.remove(label);
         let mut drained = Vec::new();
-        guard.retain(|vault, labels| {
+        state.active.retain(|vault, labels| {
             labels.remove(label);
             if labels.is_empty() {
                 drained.push(vault.clone());
-                false
-            } else {
-                true
             }
+            !labels.is_empty()
         });
         drained
     }
 
-    fn lock(&self) -> std::sync::MutexGuard<'_, HashMap<String, BTreeSet<String>>> {
+    fn lock(&self) -> std::sync::MutexGuard<'_, Holders> {
         self.inner.lock().unwrap_or_else(|e| e.into_inner())
     }
 }
@@ -108,7 +156,7 @@ impl VaultHolders {
 /// `JobCenter::enqueue_core`); a blocking-join failure falls back to the
 /// trimmed raw string. When the directory is already deleted the helper itself
 /// falls back to the raw string too: the lookup then misses the canonical
-/// entry, `VaultHolders::release` returns `false`, and the global release
+/// entry, `VaultHolders::release` returns `None`, and the global release
 /// does not run. The stale canonical entry is removed when the holding
 /// window is destroyed (`drain_window`).
 pub(super) async fn holder_key(path: &str) -> String {
@@ -127,31 +175,34 @@ pub(super) async fn holder_key(path: &str) -> String {
 mod tests {
     use super::{holder_key, VaultHolders};
 
+    fn hold(holders: &VaultHolders, key: &str, label: &str) -> u64 {
+        let lease = holders.reserve(label);
+        holders.hold(key, label, lease);
+        lease
+    }
+
     #[test]
     fn release_without_a_record_does_not_release() {
-        // A key nobody held must not run the global release. Returning true
-        // here used to drop resources another window still had open.
         let holders = VaultHolders::new();
-        assert!(!holders.release("/vault-a", "main"));
-        assert!(!holders.release("/vault-a", "main"));
-
-        holders.hold("/vault-b", "agentero-2");
-        assert!(!holders.release("/vault-a", "main"));
-        assert!(holders.release("/vault-b", "agentero-2"));
+        assert_eq!(holders.release("/vault-a", "main", 0), None);
+        let lease = hold(&holders, "/vault-b", "agentero-2");
+        assert_eq!(holders.release("/vault-a", "agentero-2", lease), None);
+        assert_eq!(holders.release("/vault-b", "agentero-2", lease), Some(true));
     }
 
     #[test]
     fn release_fires_only_when_the_last_holder_leaves() {
         let holders = VaultHolders::new();
-        holders.hold("/vault-a", "main");
-        holders.hold("/vault-a", "agentero-2");
-        // Re-hold by the same window (StrictMode remount) is idempotent.
-        holders.hold("/vault-a", "main");
-        assert!(!holders.release("/vault-a", "main"));
-        assert!(holders.release("/vault-a", "agentero-2"));
-        // The entry is gone. A later release has no record and must not run
-        // the global release again.
-        assert!(!holders.release("/vault-a", "main"));
+        let old = hold(&holders, "/vault-a", "main");
+        let other = hold(&holders, "/vault-a", "agentero-2");
+        assert!(holders.register_lab("/vault-a", "main", "/vault-a".to_string()));
+        assert_eq!(holders.workspaces_for("/vault-a").len(), 1);
+        let current = hold(&holders, "/vault-a", "main");
+        assert!(holders.workspaces_for("/vault-a").is_empty());
+        assert_eq!(holders.release("/vault-a", "main", old), None);
+        assert_eq!(holders.release("/vault-a", "main", current), Some(false));
+        assert_eq!(holders.release("/vault-a", "agentero-2", other), Some(true));
+        assert_eq!(holders.release("/vault-a", "main", current), None);
     }
 
     #[tokio::test]
@@ -175,25 +226,25 @@ mod tests {
     #[test]
     fn drain_window_returns_only_vaults_losing_their_last_holder() {
         let holders = VaultHolders::new();
-        holders.hold("/vault-a", "main");
-        holders.hold("/vault-a", "agentero-2");
-        holders.hold("/vault-b", "agentero-2");
+        let main = hold(&holders, "/vault-a", "main");
+        hold(&holders, "/vault-a", "agentero-2");
+        hold(&holders, "/vault-b", "agentero-2");
         assert_eq!(
             holders.drain_window("agentero-2"),
             vec!["/vault-b".to_string()]
         );
         assert!(holders.drain_window("agentero-3").is_empty());
         // `main` still holds /vault-a, so only its own release is global.
-        assert!(holders.release("/vault-a", "main"));
+        assert_eq!(holders.release("/vault-a", "main", main), Some(true));
     }
 
     #[test]
     fn hold_ignores_blank_inputs() {
         let holders = VaultHolders::new();
-        holders.hold("", "main");
-        holders.hold("/vault-a", "");
+        hold(&holders, "", "main");
+        hold(&holders, "/vault-a", "");
         // Neither registered anything, so this release is not a last holder.
-        assert!(!holders.release("/vault-a", "main"));
+        assert!(!holders.is_held("/vault-a"));
         assert!(holders.drain_window("main").is_empty());
     }
 }

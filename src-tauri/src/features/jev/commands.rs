@@ -6,7 +6,6 @@ use std::sync::Arc;
 use tauri::State;
 
 #[tauri::command]
-#[specta::specta]
 pub async fn jev_probe_health(
     provider: State<'_, Arc<SystemOneProvider>>,
 ) -> Result<ApiResult<()>, String> {

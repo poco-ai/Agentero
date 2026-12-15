@@ -184,10 +184,10 @@ fn question<'a>(id: &'a str, question: &'a str) -> QuestionRef<'a> {
     QuestionRef { id, question }
 }
 
-fn feedback_client() -> Option<Arc<posthog_rs::Client>> {
-    static CLIENT: OnceLock<Option<Arc<posthog_rs::Client>>> = OnceLock::new();
+fn feedback_client() -> Option<Arc<posthog::Client>> {
+    static CLIENT: OnceLock<Option<Arc<posthog::Client>>> = OnceLock::new();
     CLIENT
-        .get_or_init(|| super::posthog_key().map(|key| Arc::new(posthog_rs::client(key))))
+        .get_or_init(|| super::posthog_key().map(|key| Arc::new(posthog::client(key))))
         .clone()
 }
 
@@ -216,7 +216,7 @@ pub(crate) fn submit(input: FeedbackInput) -> Result<(), FeedbackError> {
     };
     let (name, props) = payload(&draft, &facts, survey.as_ref());
     let distinct_id = install_id();
-    let mut event = posthog_rs::Event::new(name, distinct_id.as_str());
+    let mut event = posthog::Event::new(name, distinct_id.as_str());
     for (key, value) in props {
         if event.insert_prop(key, value).is_err() {
             return Err(FeedbackError::Failed);

@@ -13,7 +13,6 @@ use std::sync::Arc;
 use tauri::{AppHandle, Manager, State};
 
 #[tauri::command]
-#[specta::specta]
 pub async fn agent_list_agents(app: AppHandle) -> ApiResult<AgentListResponse> {
     run_blocking(
         move || match service::list_agents(&app.state::<AgentRegistry>()) {
@@ -25,7 +24,6 @@ pub async fn agent_list_agents(app: AppHandle) -> ApiResult<AgentListResponse> {
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn agent_list_skills(
     remote_registry: State<'_, Arc<dyn RemoteAgentHosts>>,
     vault_path: Option<String>,
@@ -48,7 +46,6 @@ pub async fn agent_list_skills(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn agent_scan_catalog(app: AppHandle) -> ApiResult<CatalogScanResponse> {
     run_blocking(
         move || match service::scan_catalog(&app.state::<AgentRegistry>()) {
@@ -63,7 +60,6 @@ pub async fn agent_scan_catalog(app: AppHandle) -> ApiResult<CatalogScanResponse
 /// targets (npm latest). Settings shows Upgrade only when
 /// `updateAvailable === true`. Network / `--version` I/O runs on a worker.
 #[tauri::command]
-#[specta::specta]
 pub async fn agent_check_catalog_updates(
     registry: State<'_, AgentRegistry>,
 ) -> Result<ApiResult<CatalogScanResponse>, String> {
@@ -86,7 +82,6 @@ pub async fn agent_check_catalog_updates(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub fn agent_upsert_agent(
     app: AppHandle,
     registry: State<'_, AgentRegistry>,
@@ -102,7 +97,6 @@ pub fn agent_upsert_agent(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub fn agent_ensure_catalog(
     app: AppHandle,
     registry: State<'_, AgentRegistry>,
@@ -116,7 +110,6 @@ pub fn agent_ensure_catalog(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub fn agent_remove_agent(
     app: AppHandle,
     registry: State<'_, AgentRegistry>,
@@ -132,7 +125,6 @@ pub fn agent_remove_agent(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub fn agent_set_default(
     app: AppHandle,
     registry: State<'_, AgentRegistry>,
@@ -148,7 +140,6 @@ pub fn agent_set_default(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub fn agent_set_user_agent(
     registry: State<'_, AgentRegistry>,
     user_agent: String,
@@ -164,7 +155,6 @@ pub fn agent_set_user_agent(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn agent_probe(
     app: AppHandle,
     registry: State<'_, AgentRegistry>,
@@ -206,7 +196,6 @@ pub async fn agent_probe(
 /// Request cooperative cancellation of an in-flight tool lifecycle run; the
 /// Host supervision loop kills the installer child process.
 #[tauri::command]
-#[specta::specta]
 pub fn agent_lifecycle_cancel(task_id: String) -> ApiResult<bool> {
     crate::features::agent::registry::lifecycle::request_lifecycle_cancel(&task_id);
     ApiResult::ok(true)
@@ -222,7 +211,6 @@ pub fn agent_lifecycle_cancel(task_id: String) -> ApiResult<bool> {
 ///
 /// Blocking work runs on a worker thread so the async runtime is not stalled.
 #[tauri::command]
-#[specta::specta]
 pub async fn agent_run_tool_lifecycle(
     app: AppHandle,
     registry: State<'_, AgentRegistry>,
@@ -300,7 +288,6 @@ pub async fn agent_run_tool_lifecycle(
 /// catalog template. Like `agent_run_tool_lifecycle`, the Host scopes the work
 /// from PATH/state — the UI only passes a known template id and scope.
 #[tauri::command]
-#[specta::specta]
 pub async fn agent_run_partial_uninstall(
     app: AppHandle,
     registry: State<'_, AgentRegistry>,
@@ -366,7 +353,6 @@ pub async fn agent_run_partial_uninstall(
 /// What a silent uninstall of this template would remove (npm commands and
 /// managed dirs); null when the template has no managed uninstall.
 #[tauri::command]
-#[specta::specta]
 pub fn agent_tool_uninstall_info(
     template_id: String,
 ) -> ApiResult<Option<crate::features::agent::registry::lifecycle::UninstallInfo>> {
@@ -377,7 +363,6 @@ pub fn agent_tool_uninstall_info(
 
 /// Ensure catalog agent is registered, then run ACP initialize probe.
 #[tauri::command]
-#[specta::specta]
 pub async fn agent_probe_catalog(
     app: AppHandle,
     registry: State<'_, AgentRegistry>,

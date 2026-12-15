@@ -339,7 +339,6 @@ pub(super) fn caller_path(reported: &str, request: &std::path::Path) -> String {
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn latex_build_artifacts(
     root_path: String,
     build: Option<LatexBuildOptions>,

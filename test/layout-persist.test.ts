@@ -251,9 +251,7 @@ describe("legacy migration & secondary-window GC", () => {
 				lastAgentViewId: "v1",
 			},
 		});
-		expect("expanded" in (patch?.sidebarDock as Record<string, unknown>)).toBe(
-			false,
-		);
+		expect(patch?.sidebarDock).not.toHaveProperty("expanded");
 	});
 
 	it("sweeps orphaned agentero-<uuid> secondary-window keys while preserving main", () => {

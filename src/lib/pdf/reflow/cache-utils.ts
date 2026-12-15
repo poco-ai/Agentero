@@ -2,8 +2,15 @@
 
 const pdfDigests = new WeakMap<object, Promise<string>>();
 
+// Web APIs reject shared buffers. Keep ordinary subarrays zero-copy, including their offset.
+function webBytes(bytes: Uint8Array): Uint8Array<ArrayBuffer> {
+	return bytes.buffer instanceof ArrayBuffer
+		? new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+		: new Uint8Array(bytes);
+}
+
 export async function sha256Bytes(bytes: Uint8Array): Promise<string> {
-	const digest = await crypto.subtle.digest("SHA-256", bytes.slice().buffer);
+	const digest = await crypto.subtle.digest("SHA-256", webBytes(bytes));
 	return Array.from(new Uint8Array(digest), (n) =>
 		n.toString(16).padStart(2, "0"),
 	).join("");
@@ -41,7 +48,7 @@ export function paperSlug(paperKey: string): string {
 
 export async function gzipBytes(bytes: Uint8Array): Promise<Uint8Array> {
 	if (typeof CompressionStream === "undefined") return bytes;
-	const stream = new Blob([bytes])
+	const stream = new Blob([webBytes(bytes)])
 		.stream()
 		.pipeThrough(new CompressionStream("gzip"));
 	return new Uint8Array(await new Response(stream).arrayBuffer());
@@ -51,7 +58,7 @@ export async function gunzipBytes(bytes: Uint8Array): Promise<Uint8Array> {
 	if (bytes[0] !== 0x1f || bytes[1] !== 0x8b) return bytes;
 	if (typeof DecompressionStream === "undefined")
 		throw new Error("gzip decompression is unavailable");
-	const stream = new Blob([bytes])
+	const stream = new Blob([webBytes(bytes)])
 		.stream()
 		.pipeThrough(new DecompressionStream("gzip"));
 	return new Uint8Array(await new Response(stream).arrayBuffer());

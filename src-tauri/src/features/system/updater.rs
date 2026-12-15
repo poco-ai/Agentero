@@ -162,7 +162,6 @@ async fn download_changelog(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn app_changelog(
     app: tauri::AppHandle,
     request: ChangelogRequest,
@@ -219,7 +218,6 @@ pub struct AppUpdate {
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn app_update_check<R: Runtime>(
     webview: Webview<R>,
     proxy: Option<String>,

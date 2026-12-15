@@ -69,15 +69,18 @@ it.each([
 	{ scopePath: "papers/subfolder" },
 	{ vaultPath: "/other-vault" },
 	{ active: false },
-])("clears both the preview and pending hover on navigation: %j", async (change) => {
-	hover("papers/a");
-	preview("papers/b");
-	await render(change);
-	vi.advanceTimersByTime(500);
-	expect(current()).toBeNull();
-	await render({ active: true, scopePath: null, vaultPath: "/vault" });
-	expect(current()).toBeNull();
-});
+])(
+	"clears both the preview and pending hover on navigation: %j",
+	async (change) => {
+		hover("papers/a");
+		preview("papers/b");
+		await render(change);
+		vi.advanceTimersByTime(500);
+		expect(current()).toBeNull();
+		await render({ active: true, scopePath: null, vaultPath: "/vault" });
+		expect(current()).toBeNull();
+	},
+);
 
 it("clears removed/filtered papers and pending previews on unmount", async () => {
 	hover("papers/a");

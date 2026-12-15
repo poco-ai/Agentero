@@ -128,7 +128,9 @@ export function SidebarFilePanel({
 			if (cancelled || !current || current.path !== path) return;
 			const nextImageUrl = data.imageBytes
 				? URL.createObjectURL(
-						new Blob([data.imageBytes], { type: imageMimeFromPath(path) }),
+						new Blob([data.imageBytes], {
+							type: imageMimeFromPath(path),
+						}),
 					)
 				: null;
 			const previousImageUrl = current.imageUrl;

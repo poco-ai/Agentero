@@ -1,6 +1,6 @@
 //! Map Connector `saveItems` payloads into Vault papers (reuse lookup pipeline).
 
-use super::state::ProgressItem;
+use super::state::{ConnectorItemSaved, ProgressItem, SessionTarget};
 use crate::core::error::AppError;
 use crate::core::fs::WriteOpts;
 use crate::features::paper::catalog::papers;
@@ -32,6 +32,20 @@ pub struct ConnectorImportResult {
     /// follow-up against the post-rename path, so the Connector finalizer must
     /// not queue one for the placeholder folder.
     pub recognition_pending: bool,
+}
+
+impl ConnectorImportResult {
+    pub fn saved_event(&self, target: &SessionTarget, session_id: &str) -> ConnectorItemSaved {
+        ConnectorItemSaved {
+            vault_path: target.vault_path.clone(),
+            window_label: target.window_label.clone(),
+            path: self.path.clone(),
+            id: self.id.clone(),
+            title: self.title.clone(),
+            deduped: self.deduped,
+            session_id: session_id.to_owned(),
+        }
+    }
 }
 
 /// Resolve the configured NOTES shell mode from the controller's AppHandle
@@ -207,25 +221,34 @@ pub async fn import_connector_item_remote_with_cookies(
     })
 }
 
-/// Store a SingleFile HTML snapshot inside a paper unit.
+/// The caller holds the session I/O gate so the path cannot be rebased
+/// between lookup and publication.
 pub async fn write_snapshot_html(
-    vault: &Path,
+    ctrl: &ConnectorController,
+    session_id: &str,
     paper_rel: &str,
     html: &str,
 ) -> Result<String, AppError> {
-    let rel = paper_rel.trim().trim_matches('/').replace('\\', "/");
-    if rel.is_empty() {
-        return Err(AppError::message("paper folder missing"));
+    let target = ctrl.session_target(session_id)?;
+    if let Some(sid) = parse_remote_handle(&target.handle) {
+        let registry = ctrl.remote_registry().ok_or_else(|| {
+            AppError::domain("remote_registry_unavailable", "remote registry unavailable")
+        })?;
+        let session = registry
+            .get(sid)
+            .await
+            .map_err(|e| AppError::message(e.to_string()))?;
+        return write_snapshot_html_remote(session, paper_rel, html).await;
     }
-    let dir = vault.join(&rel);
-    if !dir.is_dir() {
-        return Err(AppError::message("paper folder missing"));
-    }
-    fs::write(dir.join("snapshot.html"), html.as_bytes())?;
-    Ok(format!("{rel}/snapshot.html"))
+    let identity = ctrl.local_identity(session_id, paper_rel)?;
+    let dir = Path::new(&target.handle).join(paper_rel);
+    agentero_core::features::paper::with_paper_target(&dir, Some(&identity), |_| {
+        crate::core::fs::atomic_write(&dir.join("snapshot.html"), html.as_bytes())?;
+        Ok(format!("{paper_rel}/snapshot.html"))
+    })
 }
 
-pub async fn write_snapshot_html_remote(
+async fn write_snapshot_html_remote(
     session: Arc<RemoteSession>,
     paper_rel: &str,
     html: &str,
@@ -564,7 +587,7 @@ fn ensure_standalone_session(
     session_id: &str,
     progress_id: &str,
     title: &str,
-) -> Result<(), AppError> {
+) -> Result<SessionTarget, AppError> {
     let progress_item = ProgressItem {
         id: Value::String(progress_id.to_string()),
         title: title.to_string(),
@@ -572,9 +595,8 @@ fn ensure_standalone_session(
         attachments: Vec::new(),
     };
     match ctrl.create_session(session_id, vec![progress_item]) {
-        Ok(()) => Ok(()),
-        Err(e) if e.to_string().contains("SESSION_EXISTS") => Ok(()),
-        Err(e) => Err(e),
+        Err(e) if e.to_string().contains("SESSION_EXISTS") => ctrl.session_target(session_id),
+        result => result,
     }
 }
 
@@ -612,6 +634,7 @@ async fn dispatch_standalone_import(
 /// Finalize session tracking, record item paths, and notify UI/Connector.
 async fn complete_standalone_session(
     ctrl: &ConnectorController,
+    target: &SessionTarget,
     session_id: &str,
     url: Option<&str>,
     result: &ConnectorImportResult,
@@ -620,13 +643,7 @@ async fn complete_standalone_session(
         .map(str::trim)
         .filter(|value| !value.is_empty())
         .unwrap_or(&result.id);
-    let saved = crate::integration::connector::ConnectorItemSaved {
-        path: result.path.clone(),
-        id: result.id.clone(),
-        title: result.title.clone(),
-        deduped: result.deduped,
-        session_id: session_id.to_string(),
-    };
+    let saved = result.saved_event(target, session_id);
     ctrl.record_session_import(session_id, item_key, saved.clone(), false)?;
     // Official standalone saves may address the item by URL or resolved id.
     if let Some(u) = url.map(str::trim).filter(|value| !value.is_empty()) {
@@ -654,23 +671,18 @@ pub async fn import_standalone_attachment(
 ) -> Result<ConnectorImportResult, AppError> {
     ensure_pdf_bytes(bytes)?;
 
-    let (vault_handle, default_parent) = ctrl.vault_handle_and_parent()?;
-    let session_parent = ctrl.session_parent_dir(session_id);
-    let parent_dir = if session_parent.is_empty() {
-        default_parent
-    } else {
-        session_parent
-    };
-
-    let meta = resolve_standalone_meta(title, url).await;
+    // A metadata lookup may outlive a workspace switch. Pin the save before
+    // the first await and reuse the original binding on a browser retry.
     let progress_id = url
         .map(str::trim)
         .filter(|s| !s.is_empty())
         .unwrap_or("standalone");
-    ensure_standalone_session(&ctrl, session_id, progress_id, &meta.title)?;
-
-    let result = dispatch_standalone_import(&ctrl, &vault_handle, &parent_dir, meta, bytes).await?;
-    complete_standalone_session(&ctrl, session_id, url, &result).await?;
+    let target =
+        ensure_standalone_session(&ctrl, session_id, progress_id, title.unwrap_or(progress_id))?;
+    let meta = resolve_standalone_meta(title, url).await;
+    let result =
+        dispatch_standalone_import(&ctrl, &target.handle, &target.parent_dir, meta, bytes).await?;
+    complete_standalone_session(&ctrl, &target, session_id, url, &result).await?;
 
     Ok(result)
 }
@@ -708,8 +720,9 @@ async fn import_standalone_local(
 
     let paper_dir = PathBuf::from(&commit.paper_dir);
     let pdf_path = paper_dir.join(format!("{}.pdf", commit.id));
-    if !pdf_path.is_file() {
-        fs::write(&pdf_path, bytes)?;
+    if crate::features::paper::import::download::publish_attachment_pdf(
+        &paper_dir, &commit.id, bytes, None,
+    )? {
         if let Some(app) = app {
             crate::features::lifecycle::emit_paper_assets_ready(
                 Some(app),
@@ -844,12 +857,13 @@ pub async fn session_has_attachment_resolvers(
     session_id: &str,
     item_id: &str,
 ) -> Result<bool, AppError> {
+    let target = ctrl.session_target(session_id)?;
     let paper_rel = match ctrl.session_item_paper_exact(session_id, item_id)? {
         Some(p) => p,
         // Session exists but this item was not mapped (or already deduped without record).
         None => return Ok(false),
     };
-    let (doi, arxiv, has_pdf) = paper_resolver_hints(ctrl, &paper_rel).await?;
+    let (doi, arxiv, has_pdf) = paper_resolver_hints(ctrl, &target.handle, &paper_rel).await?;
     Ok((doi.is_some() || arxiv.is_some()) && !has_pdf)
 }
 
@@ -860,12 +874,17 @@ pub async fn save_attachment_from_resolver(
     session_id: &str,
     item_id: &str,
 ) -> Result<String, AppError> {
+    // Serialize retries against the browser upload, including the existing-PDF
+    // check. The guard is released before complete_attachment takes the gate.
+    let target = ctrl.session_target(session_id)?;
+    let _guard = target.io_gate.lock().await;
     let paper_rel = ctrl
         .session_item_paper_exact(session_id, item_id)?
         .ok_or_else(|| AppError::message("SESSION_NOT_FOUND"))?;
 
-    let (vault_handle, _) = ctrl.vault_handle_and_parent()?;
-    let (doi, arxiv, has_pdf) = paper_resolver_hints(ctrl.as_ref(), &paper_rel).await?;
+    let vault_handle = target.handle;
+    let (doi, arxiv, has_pdf) =
+        paper_resolver_hints(ctrl.as_ref(), &vault_handle, &paper_rel).await?;
     if has_pdf {
         return Ok("Full Text PDF".into());
     }
@@ -904,16 +923,15 @@ pub async fn save_attachment_from_resolver(
 
     let vault = PathBuf::from(&vault_handle);
     let paper_dir = vault.join(&paper_rel);
-    if !paper_dir.is_dir() {
-        return Err(AppError::message("paper folder missing"));
-    }
-    let assets = ensure_paper_assets_with_cookies(
+    let identity = ctrl.local_identity(session_id, &paper_rel)?;
+    let assets = crate::features::paper::import::download::ensure_browser_assets(
         &paper_dir,
         &id,
         arxiv.as_deref(),
         None,
         doi.as_deref(),
         None,
+        Some(&identity),
     )
     .await?;
     if !assets.pdf && !crate::features::paper::import::has_local_pdf(&paper_dir) {
@@ -933,16 +951,16 @@ pub fn spawn_layout_after_connector_pdf(
     let Some(app) = ctrl.app_handle() else {
         return;
     };
-    let Ok((vault_handle, _)) = ctrl.vault_handle_and_parent() else {
+    let Ok(target) = ctrl.session_target(session_id) else {
         return;
     };
-    if parse_remote_handle(&vault_handle).is_some() {
+    if parse_remote_handle(&target.handle).is_some() {
         return;
     }
     let Some(paper_rel) = ctrl.session_item_paper(session_id, item_id) else {
         return;
     };
-    let vault = PathBuf::from(vault_handle);
+    let vault = PathBuf::from(target.handle);
     if !has_local_pdf(&vault.join(&paper_rel)) {
         return;
     }
@@ -955,16 +973,16 @@ pub fn spawn_layout_after_session_papers(ctrl: &ConnectorController, session_id:
     let Some(app) = ctrl.app_handle() else {
         return;
     };
-    let Ok((vault_handle, _)) = ctrl.vault_handle_and_parent() else {
+    let Ok(target) = ctrl.session_target(session_id) else {
         return;
     };
-    if parse_remote_handle(&vault_handle).is_some() {
+    if parse_remote_handle(&target.handle).is_some() {
         return;
     }
     let Some(papers) = ctrl.session_layout_paths(session_id) else {
         return;
     };
-    let vault = PathBuf::from(vault_handle);
+    let vault = PathBuf::from(target.handle);
     for paper in papers {
         if !has_local_pdf(&vault.join(&paper)) {
             continue;
@@ -976,13 +994,10 @@ pub fn spawn_layout_after_session_papers(ctrl: &ConnectorController, session_id:
 /// DOI / arXiv / local-PDF presence for resolver decisions.
 async fn paper_resolver_hints(
     ctrl: &ConnectorController,
+    handle: &str,
     paper_rel: &str,
 ) -> Result<(Option<String>, Option<String>, bool), AppError> {
-    let handle = {
-        let (h, _) = ctrl.vault_handle_and_parent()?;
-        h
-    };
-    if let Some(sid) = parse_remote_handle(&handle) {
+    if let Some(sid) = parse_remote_handle(handle) {
         let reg = ctrl
             .remote_registry()
             .ok_or_else(|| AppError::message("remote registry unavailable"))?;
@@ -1016,7 +1031,7 @@ async fn paper_resolver_hints(
                     .unwrap_or(false);
         return Ok((doi, arxiv, has_pdf));
     }
-    let vault = PathBuf::from(&handle);
+    let vault = PathBuf::from(handle);
     let row = papers::get_by_path(&vault, paper_rel)?;
     let doi = row
         .as_ref()

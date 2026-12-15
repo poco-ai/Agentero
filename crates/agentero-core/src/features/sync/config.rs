@@ -681,7 +681,7 @@ fn config_lock() -> Result<fs::File, AppError> {
         .truncate(false)
         .write(true)
         .open(dir.join("sync.lock"))?;
-    fs2::FileExt::lock_exclusive(&file)?;
+    file.lock()?;
     Ok(file)
 }
 

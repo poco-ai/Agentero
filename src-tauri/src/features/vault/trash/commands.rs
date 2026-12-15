@@ -21,7 +21,6 @@ pub struct PathTrashArgs {
 
 /// Move files/folders into the vault recycle bin (undoable delete).
 #[tauri::command]
-#[specta::specta]
 pub async fn path_trash(
     app: tauri::AppHandle,
     remote: State<'_, Arc<dyn RemoteTrashOps>>,
@@ -103,7 +102,6 @@ pub struct TrashVaultArgs {
 
 /// List every item currently in the recycle bin (Recycle Bin view).
 #[tauri::command]
-#[specta::specta]
 pub async fn path_list_trash(
     remote: State<'_, Arc<dyn RemoteTrashOps>>,
     args: TrashVaultArgs,
@@ -124,7 +122,6 @@ pub async fn path_list_trash(
 
 /// Empty the entire recycle bin (permanent).
 #[tauri::command]
-#[specta::specta]
 pub async fn path_purge_trash(
     remote: State<'_, Arc<dyn RemoteTrashOps>>,
     args: TrashVaultArgs,
@@ -174,7 +171,6 @@ pub struct PathRestoreItemResult {
 
 /// Restore a single recycle-bin item to its original path.
 #[tauri::command]
-#[specta::specta]
 pub async fn path_restore_item(
     remote: State<'_, Arc<dyn RemoteTrashOps>>,
     args: TrashItemArgs,
@@ -218,7 +214,6 @@ pub async fn path_restore_item(
 
 /// Permanently delete a single recycle-bin item.
 #[tauri::command]
-#[specta::specta]
 pub async fn path_purge_item(
     remote: State<'_, Arc<dyn RemoteTrashOps>>,
     args: TrashItemArgs,

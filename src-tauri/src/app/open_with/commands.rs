@@ -18,7 +18,6 @@ fn terminal_preference(store: &AppSettingsStore) -> String {
 /// manager, the editors installed on this machine, and the terminal. Icons are
 /// real application icons (PNG data URLs) when the host can extract them.
 #[tauri::command]
-#[specta::specta]
 pub async fn path_open_with_apps(
     store: State<'_, AppSettingsStore>,
 ) -> Result<ApiResult<Vec<OpenWithApp>>, String> {
@@ -30,7 +29,6 @@ pub async fn path_open_with_apps(
 /// (Settings-preferred terminal), or an installed editor. Directories open as
 /// themselves; files open their parent directory.
 #[tauri::command]
-#[specta::specta]
 pub async fn path_open_with(
     app_id: String,
     path: String,
@@ -53,7 +51,6 @@ pub async fn path_open_with(
 /// Open a local file with the system default application.
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
 #[tauri::command]
-#[specta::specta]
 pub async fn path_open_default(path: String) -> Result<ApiResult<()>, String> {
     Ok(run_blocking(move || {
         let target = PathBuf::from(path.trim());

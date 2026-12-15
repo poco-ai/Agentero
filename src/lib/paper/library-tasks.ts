@@ -5,16 +5,13 @@
  */
 
 import i18n from "@/i18n";
-import {
-	BackgroundTaskCancelledError,
-	isBackgroundTaskCancelledError,
-} from "@/lib/core/background-tasks";
+import { BackgroundTaskCancelledError } from "@/lib/core/background-tasks";
 import type { ExportSelection } from "@/lib/core/bindings";
 import { errorText } from "@/lib/core/error";
 import { logger } from "@/lib/core/logger";
 import { notifyWarning } from "@/lib/core/notify";
 import {
-	registerTaskExecutor,
+	registerTaskHandler,
 	reportTaskPhase,
 	type TaskExecutorContext,
 	throwIfTaskCancelled,
@@ -43,31 +40,9 @@ import { getVaultPath, refreshTree } from "@/lib/vault/store";
 
 /** Register the library-scope executors (before `startTaskRuntime`). */
 export function registerLibraryTaskExecutors(): void {
-	registerTaskExecutor("citingScan", (ctx) =>
-		runGuarded(ctx, runCitingScanJob),
-	);
-	registerTaskExecutor("libraryIo", (ctx) => runGuarded(ctx, runLibraryIoJob));
-	registerTaskExecutor("metadataRefresh", (ctx) =>
-		runGuarded(ctx, runMetadataRefreshJob),
-	);
-}
-
-async function runGuarded(
-	ctx: TaskExecutorContext,
-	handler: (ctx: TaskExecutorContext) => Promise<void>,
-): Promise<void> {
-	try {
-		await handler(ctx);
-		throwIfTaskCancelled(ctx);
-		await ctx.report({ progress: 100, state: "succeeded" });
-	} catch (error) {
-		const cancelled =
-			ctx.signal.aborted || isBackgroundTaskCancelledError(error);
-		await ctx.report({
-			state: cancelled ? "cancelled" : "failed",
-			error: cancelled ? undefined : errorText(error),
-		});
-	}
+	registerTaskHandler("citingScan", runCitingScanJob);
+	registerTaskHandler("libraryIo", runLibraryIoJob);
+	registerTaskHandler("metadataRefresh", runMetadataRefreshJob);
 }
 
 async function runCitingScanJob(ctx: TaskExecutorContext): Promise<void> {
@@ -288,6 +263,7 @@ async function runMetadataRefreshJob(ctx: TaskExecutorContext): Promise<void> {
 		if (ctx.signal.aborted) return;
 		try {
 			const meta = await resolveIdentifierMetadata(paper.query);
+			if (ctx.signal.aborted) return;
 			const patch = resolvedMetaPatch(meta);
 			if (Object.keys(patch).length > 0 && paper.path) {
 				await updatePaperMeta(ctx.vaultPath, paper.path, patch);

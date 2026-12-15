@@ -2,7 +2,11 @@
  * Plaza feed subscriptions — Host IPC + paper import.
  */
 
-import { commands, type FeedItem, type FeedSub } from "@/lib/core/bindings";
+import {
+	commands,
+	type FeedItem_Serialize as FeedItem,
+	type FeedSub,
+} from "@/lib/core/bindings";
 import { errorText } from "@/lib/core/error";
 import { callApi } from "@/lib/core/ipc";
 import { notifyError } from "@/lib/core/notify";

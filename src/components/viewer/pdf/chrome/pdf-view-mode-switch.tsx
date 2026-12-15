@@ -1,14 +1,21 @@
 import { memo } from "react";
 import { useTranslation } from "react-i18next";
+
 import { cn } from "@/lib/core/utils";
 import type { PdfViewMode } from "@/lib/pdf/view-mode";
 
-const MODES: readonly PdfViewMode[] = ["original", "translated", "dual"];
+const MODES: readonly PdfViewMode[] = [
+	"original",
+	"translated",
+	"dual",
+	"bilingual",
+];
 
 const HINT_KEYS = {
 	original: "pdf.viewMode.originalHint",
 	translated: "pdf.viewMode.translatedHint",
 	dual: "pdf.viewMode.dualHint",
+	bilingual: "pdf.reader.title",
 } as const;
 
 type PdfViewModeSwitchProps = {
@@ -20,7 +27,7 @@ type PdfViewModeSwitchProps = {
 };
 
 /**
- * Three-up reading-view control in the PDF toolbar. 原文 / 译文 / 对照 map to
+ * Reading views in the PDF toolbar. 原文 / 译文 / 对照 / 双语 map to
  * one merged label group so the current view is always visible; it replaces
  * the old translate button in the right-hand chip.
  */

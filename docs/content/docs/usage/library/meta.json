@@ -2,5 +2,5 @@
 	"title": "整理论文库",
 	"collapsible": true,
 	"defaultOpen": false,
-	"pages": ["organize", "batch", "columns", "trash", "export"]
+	"pages": ["graph", "organize", "batch", "columns", "trash", "export"]
 }

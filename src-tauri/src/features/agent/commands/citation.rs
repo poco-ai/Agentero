@@ -13,7 +13,6 @@ use tauri::State;
 /// `#algorithm=1`, `#formula=5`, `#region=figure-1`, and `#page=3`.
 /// Remote vaults are not supported yet.
 #[tauri::command]
-#[specta::specta]
 pub async fn agent_resolve_citation(
     remote_registry: State<'_, Arc<dyn RemoteAgentHosts>>,
     vault_path: Option<String>,
@@ -54,7 +53,6 @@ pub async fn agent_resolve_citation(
 
 /// Resolve a revision-bound research citation for navigation in the active Vault.
 #[tauri::command]
-#[specta::specta]
 pub async fn agent_resolve_evidence(
     vault_path: String,
     source: String,

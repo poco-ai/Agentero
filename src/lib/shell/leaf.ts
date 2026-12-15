@@ -12,8 +12,6 @@ import { isZenVirtualPath } from "@/lib/agent/zen-path";
 import { errorText } from "@/lib/core/error";
 import { notifyError } from "@/lib/core/notify";
 import { isLibraryVirtualPath, isTrashVirtualPath } from "@/lib/paper/api";
-import { removeTabAnnotations } from "@/lib/pdf/annotations-store";
-import { cancelPdfNavigationForTab } from "@/lib/pdf/pending-pdf-page";
 import {
 	docWindowLabel,
 	openDocWindow,
@@ -24,11 +22,9 @@ import {
 	openFeatureWindow,
 } from "@/lib/shell/feature-window";
 import { currentVaultSession } from "@/lib/vault/store";
-import { dockHandle } from "@/lib/workspace/dock-registry";
+import { commitMainPanelRemoval } from "@/lib/workspace/dock-transfer";
 import { prepareLeave } from "@/lib/workspace/prepare-leave";
-import { currentWindowLabel, getTabs, setTabs } from "@/lib/workspace/store";
-import { tabsAfterMovedView } from "@/lib/workspace/tabs/model";
-import { revokeTabMediaSources } from "@/lib/workspace/tabs/resources";
+import { currentWindowLabel, getTabs } from "@/lib/workspace/store";
 
 /** Move (or open) a feature view in its singleton native window. */
 export async function moveFeatureToWindow(
@@ -76,19 +72,6 @@ function prepareDocMove(viewId: string): PreparedDocMove | null {
 }
 
 const movingViews = new Set<string>();
-
-/**
- * Commit: delete this one view from the tab store, then drop its dock panel.
- * NOTES is a different id and stays. `closeTab` is intentionally not used.
- */
-function commitMovedDocView(viewId: string): void {
-	const removed = getTabs().find((tab) => tab.id === viewId) ?? null;
-	setTabs((prev) => tabsAfterMovedView(prev, viewId));
-	if (removed) revokeTabMediaSources(removed);
-	cancelPdfNavigationForTab(viewId);
-	removeTabAnnotations([viewId]);
-	dockHandle()?.removePanel(viewId);
-}
 
 function notifyMoveKept(reason: "unsaved" | "load" | "timeout"): void {
 	notifyError(
@@ -153,7 +136,7 @@ async function movePreparedDoc(prepared: PreparedDocMove): Promise<void> {
 		!stillCurrent()
 	)
 		return;
-	commitMovedDocView(prepared.viewId);
+	commitMainPanelRemoval(prepared.viewId);
 }
 
 function moveRequestId(): string {

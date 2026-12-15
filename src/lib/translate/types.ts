@@ -44,6 +44,9 @@ export type TranslateSettings = {
 	providerConfigs: Partial<
 		Record<CommercialTranslateProviderId, TranslateProviderConfig>
 	>;
+	keepOriginalInPdfTranslation: boolean;
+	/** Null follows the PDF paper tone. */
+	pdfTranslationBackground: string | null;
 	/** PDF consumer: auto-run translate after selection (default off). */
 	autoTranslateSelection: boolean;
 	/**

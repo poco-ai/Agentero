@@ -805,6 +805,8 @@ export async function forkSession(request: {
 	agentId?: string;
 	sessionId: string;
 	vaultPath?: string;
+	/** User messages through the first excluded turn, for cursor validation. */
+	beforeUser?: string[];
 	responseLanguage?: string;
 	personalPrompt?: string;
 }): Promise<AcpForkSessionResult> {
@@ -816,6 +818,7 @@ export async function forkSession(request: {
 				request.agentId ?? null,
 				request.sessionId,
 				request.vaultPath ?? null,
+				request.beforeUser ?? null,
 				responseLanguage ?? null,
 				personalPrompt ?? null,
 			),

@@ -28,34 +28,33 @@ afterEach(() => {
 	vi.unstubAllGlobals();
 });
 
-it.each([
-	undefined,
-	"0",
-	"1",
-])("uses the account build flag (%s) to control automatic cloud checkout", async (flag) => {
-	vi.resetModules();
-	vi.stubEnv("VITE_AGENTERO_ACCOUNT_SURFACE", flag);
-	vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-	openWritingCheckout.mockClear();
-	const { WritingCloudProvider } = await import(
-		"@/components/writing/writing-cloud-context"
-	);
-	const container = document.createElement("div");
-	const root = createRoot(container);
-	try {
-		await act(async () => {
-			root.render(
-				createElement(WritingCloudProvider, {
-					vault: "/vault",
-					root: "/vault/thesis/paper/main.tex",
-					// biome-ignore lint/correctness/noChildrenProp: required by the provider's props
-					children: "Local editor",
-				}),
-			);
-		});
-		expect(container.textContent).toBe("Local editor");
-		expect(openWritingCheckout).toHaveBeenCalledTimes(flag === "1" ? 1 : 0);
-	} finally {
-		await act(async () => root.unmount());
-	}
-});
+it.each([undefined, "0", "1"])(
+	"uses the account build flag (%s) to control automatic cloud checkout",
+	async (flag) => {
+		vi.resetModules();
+		vi.stubEnv("VITE_AGENTERO_ACCOUNT_SURFACE", flag);
+		vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+		openWritingCheckout.mockClear();
+		const { WritingCloudProvider } = await import(
+			"@/components/writing/writing-cloud-context"
+		);
+		const container = document.createElement("div");
+		const root = createRoot(container);
+		try {
+			await act(async () => {
+				root.render(
+					createElement(WritingCloudProvider, {
+						vault: "/vault",
+						root: "/vault/thesis/paper/main.tex",
+						// biome-ignore lint/correctness/noChildrenProp: required by the provider's props
+						children: "Local editor",
+					}),
+				);
+			});
+			expect(container.textContent).toBe("Local editor");
+			expect(openWritingCheckout).toHaveBeenCalledTimes(flag === "1" ? 1 : 0);
+		} finally {
+			await act(async () => root.unmount());
+		}
+	},
+);

@@ -153,7 +153,6 @@ fn prepare_environment(app: &tauri::AppHandle) {
 }
 
 #[tauri::command]
-#[specta::specta]
 pub fn rtex_status(app: tauri::AppHandle) -> ApiResult<RtexStatus> {
     prepare_environment(&app);
     let lualatex = rtex_core::texlive::find_lualatex();
@@ -173,7 +172,6 @@ pub fn rtex_status(app: tauri::AppHandle) -> ApiResult<RtexStatus> {
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn rtex_start(
     app: tauri::AppHandle,
     window: tauri::Window,
@@ -304,7 +302,6 @@ pub async fn rtex_start(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub fn rtex_edit(
     state: tauri::State<'_, RtexSessions>,
     session_id: String,
@@ -330,7 +327,6 @@ pub fn rtex_edit(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub fn rtex_set_document(
     state: tauri::State<'_, RtexSessions>,
     session_id: String,
@@ -347,7 +343,6 @@ pub fn rtex_set_document(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub fn rtex_request_layout(
     state: tauri::State<'_, RtexSessions>,
     session_id: String,
@@ -360,7 +355,6 @@ pub fn rtex_request_layout(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub fn rtex_pause_background(
     state: tauri::State<'_, RtexSessions>,
     session_id: String,
@@ -374,7 +368,6 @@ pub fn rtex_pause_background(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub fn rtex_stop(state: tauri::State<'_, RtexSessions>, session_id: String) -> ApiResult<()> {
     let handle = match state.0.lock() {
         Ok(mut sessions) => sessions.remove(&session_id),
@@ -389,7 +382,6 @@ pub fn rtex_stop(state: tauri::State<'_, RtexSessions>, session_id: String) -> A
 /// `kpsewhich <name>` through the same TeX Live bin resolution as the rest of
 /// the app. Resolved files are added to the session's read allow-list.
 #[tauri::command]
-#[specta::specta]
 pub async fn rtex_kpsewhich(
     app: tauri::AppHandle,
     session_id: String,
@@ -433,7 +425,6 @@ pub async fn rtex_kpsewhich(
 /// `kpsewhich`, or under the project/build roots, are readable — this command
 /// must never become a general filesystem read for the WebView.
 #[tauri::command]
-#[specta::specta]
 pub async fn rtex_read_tex_file(
     app: tauri::AppHandle,
     session_id: String,

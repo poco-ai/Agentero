@@ -69,81 +69,84 @@ describe("Markdown split-panel persistence", () => {
 		workspaceStore.setState({ tabs: [] });
 	});
 
-	it.each([
-		false,
-		true,
-	])("reloads clean siblings without reloading the writer (notes=%s)", async (notes) => {
-		const [first] = panels(notes, false);
-		const seed = notes ? "notesSeed" : "markdownSeed";
-		const key = notes ? "notesKey" : "seedKey";
-		if (notes) {
-			setTabs((prev) => [
-				...prev,
-				{
-					...createPlaceholderTab(path.replace("NOTES.md", "paper.pdf"), "pdf"),
-					notesPath: path,
-					notesSeed: SEED,
-				},
-			]);
-		}
+	it.each([false, true])(
+		"reloads clean siblings without reloading the writer (notes=%s)",
+		async (notes) => {
+			const [first] = panels(notes, false);
+			const seed = notes ? "notesSeed" : "markdownSeed";
+			const key = notes ? "notesKey" : "seedKey";
+			if (notes) {
+				setTabs((prev) => [
+					...prev,
+					{
+						...createPlaceholderTab(
+							path.replace("NOTES.md", "paper.pdf"),
+							"pdf",
+						),
+						notesPath: path,
+						notesSeed: SEED,
+					},
+				]);
+			}
 
-		expect(await persistFile(path, FIRST, SEED, first.id)).toBe(true);
-		expect(getTabs()[0]).toMatchObject({ [seed]: FIRST, [key]: 0 });
-		expect(getTabs()[1]).toMatchObject({ [seed]: FIRST, [key]: 1 });
-		if (notes)
-			expect(getTabs()[2]).toMatchObject({ notesSeed: FIRST, notesKey: 0 });
-		expect(notifyReminder).not.toHaveBeenCalled();
-		// The watcher echo must neither reload the writer nor reload its sibling twice.
-		await applyDiskChange(path);
-		expect(getTabs()[0][key]).toBe(0);
-		expect(getTabs()[1][key]).toBe(1);
-	});
+			expect(await persistFile(path, FIRST, SEED, first.id)).toBe(true);
+			expect(getTabs()[0]).toMatchObject({ [seed]: FIRST, [key]: 0 });
+			expect(getTabs()[1]).toMatchObject({ [seed]: FIRST, [key]: 1 });
+			if (notes)
+				expect(getTabs()[2]).toMatchObject({ notesSeed: FIRST, notesKey: 0 });
+			expect(notifyReminder).not.toHaveBeenCalled();
+			// The watcher echo must neither reload the writer nor reload its sibling twice.
+			await applyDiskChange(path);
+			expect(getTabs()[0][key]).toBe(0);
+			expect(getTabs()[1][key]).toBe(1);
+		},
+	);
 
-	it.each([
-		false,
-		true,
-	])("retains dirty sibling drafts and blocks every save until an explicit reload (notes=%s)", async (notes) => {
-		const [first, second] = panels(notes, true);
-		const seed = notes ? "notesSeed" : "markdownSeed";
-		const key = notes ? "notesKey" : "seedKey";
-		const dirty = notes ? "notesDirty" : "markdownDirty";
+	it.each([false, true])(
+		"retains dirty sibling drafts and blocks every save until an explicit reload (notes=%s)",
+		async (notes) => {
+			const [first, second] = panels(notes, true);
+			const seed = notes ? "notesSeed" : "markdownSeed";
+			const key = notes ? "notesKey" : "seedKey";
+			const dirty = notes ? "notesDirty" : "markdownDirty";
 
-		await persistFile(path, FIRST, SEED, first.id);
-		expect(getTabs()[1]).toMatchObject({
-			[seed]: SEED,
-			[key]: 0,
-			[dirty]: true,
-			markdownConflict: true,
-		});
-		expect(notifyReminder).toHaveBeenCalledTimes(1);
-		// The toast only offers the disk reload; the banner owns "keep draft".
-		expect(reminder().dismissLabel).toBeUndefined();
-		expect(await persistFile(path, SECOND, SEED, second.id)).toBe(false);
-		// Even a caller with an advanced snapshot cannot bypass an unresolved conflict.
-		expect(await persistFile(path, SECOND, FIRST, second.id)).toBe(false);
-		expect(disk.content).toBe(FIRST);
-		expect(write).toHaveBeenCalledTimes(1);
+			await persistFile(path, FIRST, SEED, first.id);
+			expect(getTabs()[1]).toMatchObject({
+				[seed]: SEED,
+				[key]: 0,
+				[dirty]: true,
+				markdownConflict: true,
+			});
+			expect(notifyReminder).toHaveBeenCalledTimes(1);
+			// The toast only offers the disk reload; the banner owns "keep draft".
+			expect(reminder().dismissLabel).toBeUndefined();
+			expect(await persistFile(path, SECOND, SEED, second.id)).toBe(false);
+			// Even a caller with an advanced snapshot cannot bypass an unresolved conflict.
+			expect(await persistFile(path, SECOND, FIRST, second.id)).toBe(false);
+			expect(disk.content).toBe(FIRST);
+			expect(write).toHaveBeenCalledTimes(1);
 
-		// The prompt may outlive another successful save. Load the current disk bytes.
-		await persistFile(path, `${FIRST}Newer.\n`, FIRST, first.id);
-		const writer = getTabs()[0];
-		reminder().onAction();
-		await vi.waitFor(() => expect(getTabs()[1].markdownConflict).toBe(false));
-		expect(getTabs()[0]).toBe(writer);
-		expect(getTabs()[1]).toMatchObject({
-			[seed]: disk.content,
-			[key]: 1,
-			[dirty]: false,
-		});
-		expect(
-			await persistFile(
-				path,
-				`${disk.content}Resolved.\n`,
-				disk.content,
-				second.id,
-			),
-		).toBe(true);
-	});
+			// The prompt may outlive another successful save. Load the current disk bytes.
+			await persistFile(path, `${FIRST}Newer.\n`, FIRST, first.id);
+			const writer = getTabs()[0];
+			reminder().onAction();
+			await vi.waitFor(() => expect(getTabs()[1].markdownConflict).toBe(false));
+			expect(getTabs()[0]).toBe(writer);
+			expect(getTabs()[1]).toMatchObject({
+				[seed]: disk.content,
+				[key]: 1,
+				[dirty]: false,
+			});
+			expect(
+				await persistFile(
+					path,
+					`${disk.content}Resolved.\n`,
+					disk.content,
+					second.id,
+				),
+			).toBe(true);
+		},
+	);
 
 	it("serializes simultaneous saves so only the first panel can write its stale baseline", async () => {
 		const [first, second] = panels(false, true);

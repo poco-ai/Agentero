@@ -126,6 +126,7 @@ export function usePdfLayoutRun({
 }: UsePdfLayoutRunOptions): PdfLayoutRun {
 	const { t } = useTranslation("viewer");
 	const layoutTaskRef = useRef<LayoutAnalysisTask | null>(null);
+	const runGeneration = useRef(0);
 	const totalPagesRef = useRef(totalPages);
 	totalPagesRef.current = totalPages;
 
@@ -167,6 +168,8 @@ export function usePdfLayoutRun({
 				}
 				return;
 			}
+			const generation = ++runGeneration.current;
+			const isCurrent = () => generation === runGeneration.current;
 			layoutTaskRef.current?.abort({
 				type: "no-document",
 				message: "superseded",
@@ -181,18 +184,19 @@ export function usePdfLayoutRun({
 					const finish = (fn: () => void) => {
 						if (settled) return;
 						settled = true;
+						if (isCurrent()) layoutTaskRef.current = null;
 						hooks?.signal?.removeEventListener("abort", onAbort);
 						fn();
 					};
 					const onAbort = () => {
-						layoutTaskRef.current?.abort({
-							type: "no-document",
-							message: "cancelled",
-						});
-						layoutTaskRef.current = null;
+						if (isCurrent())
+							layoutTaskRef.current?.abort({
+								type: "no-document",
+								message: "cancelled",
+							});
 						finish(() => reject(new BackgroundTaskCancelledError()));
 					};
-					if (hooks?.signal?.aborted) {
+					if (!isCurrent() || hooks?.signal?.aborted) {
 						onAbort();
 						return;
 					}
@@ -211,18 +215,21 @@ export function usePdfLayoutRun({
 						force: opts?.force === true,
 						pageSizeAt,
 						isDocumentOpen: () =>
-							docCapRef.current?.isDocumentOpen(docId) ?? false,
+							isCurrent() &&
+							!hooks?.signal?.aborted &&
+							(docCapRef.current?.isDocumentOpen(docId) ?? false),
 						onDone: () => {
-							layoutTaskRef.current = null;
+							if (settled) return;
+							if (!isCurrent()) return onAbort();
 							if (opts?.showOverlay) {
 								setLayoutOverlayVisible(docId, true);
 							}
 							finish(() => resolve());
 						},
 						onError: (message, aborted) => {
-							layoutTaskRef.current = null;
+							if (settled) return;
 							finish(() => {
-								if (aborted) {
+								if (aborted || !isCurrent()) {
 									reject(new BackgroundTaskCancelledError());
 									return;
 								}
@@ -231,15 +238,21 @@ export function usePdfLayoutRun({
 						},
 					})
 						.then((task) => {
+							if (!isCurrent() || hooks?.signal?.aborted) {
+								task?.abort({ type: "no-document", message: "cancelled" });
+								finish(() => reject(new BackgroundTaskCancelledError()));
+								return;
+							}
+							if (settled) return;
 							layoutTaskRef.current = task;
 							// Cache hit resolves via onDone before returning null.
-							if (task == null && !settled) {
+							if (task == null) {
 								// onDone should have run; if not, resolve to avoid hang.
 								finish(() => resolve());
 							}
 						})
 						.catch((e) => {
-							layoutTaskRef.current = null;
+							if (settled) return;
 							finish(() =>
 								reject(e instanceof Error ? e : new Error(String(e))),
 							);

@@ -96,8 +96,10 @@ fn write_user_path(entries: &[String], vtype: RegType) -> Result<(), AppError> {
         return Ok(());
     }
     let text = join_entries(entries);
-    let bytes = encode_reg_string(&text);
-    let raw = RegValue { bytes, vtype };
+    let raw = RegValue {
+        bytes: encode_reg_string(&text).into(),
+        vtype,
+    };
     env.set_raw_value(PATH_VALUE, &raw)
         .map_err(|e| AppError::message(format!("set HKCU\\{ENV_KEY}\\{PATH_VALUE}: {e}")))
 }

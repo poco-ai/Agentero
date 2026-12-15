@@ -22,9 +22,4 @@ const accountClientOptions = {
 		}),
 	],
 } satisfies AuthClientOptions;
-// The published plugin types were built against a newer Better Auth fetch
-// signature than this app, so they are not assignable to BetterAuthClientOptions.
-// The runtime wrapper is unchanged and still attaches the Tauri client plugin.
-export const authClient = createAuthClient(
-	withTauri(accountClientOptions) as typeof accountClientOptions,
-);
+export const authClient = createAuthClient(withTauri(accountClientOptions));

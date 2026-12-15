@@ -113,7 +113,6 @@ fn latexmk_engine_flag(engine: &str) -> Option<&'static str> {
 /// omitted (not greyed out); without latexmk the list is empty and the compile
 /// button stays hidden.
 #[tauri::command]
-#[specta::specta]
 pub async fn detect_latex_engines() -> ApiResult<Vec<LatexEngine>> {
     // latexmk drives the whole build (engine, bibtex, reruns); without it
     // there is nothing to offer.
@@ -144,7 +143,6 @@ pub async fn detect_latex_engines() -> ApiResult<Vec<LatexEngine>> {
 /// pdflatex gave an error in previous invocation". Clearing the
 /// intermediates resets that database so the next compile is a full run.
 #[tauri::command]
-#[specta::specta]
 pub async fn clean_latex_aux_files(tex_path: String) -> ApiResult<()> {
     let tex_path = PathBuf::from(&tex_path);
     if !tex_path.is_file() {
@@ -277,7 +275,6 @@ fn parse_chktex_output(stdout: &str) -> Vec<LatexLintDiagnostic> {
 /// empty list when chktex is absent: linting degrades to the language pack's
 /// built-in checks instead of erroring on every keystroke.
 #[tauri::command]
-#[specta::specta]
 pub async fn chktex_lint(tex_path: String, content: String) -> ApiResult<Vec<LatexLintDiagnostic>> {
     let Some(chktex) = resolve_engine("chktex") else {
         return ApiResult::ok(Vec::new());

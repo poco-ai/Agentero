@@ -31,7 +31,10 @@ import {
 	projectSettings,
 	readWritingSnapshot,
 } from "./protocol/project";
-import { connectWritingSession } from "./protocol/session";
+import {
+	connectWritingSession,
+	WritingSessionChanged,
+} from "./protocol/session";
 import { type Projection, reconcileWritingCheckout } from "./reconcile";
 
 type Status =
@@ -57,6 +60,7 @@ export class WritingCheckoutSession {
 	private manifest: ProjectBuildSettings;
 	private peer: Peer | null = null;
 	private ticket: WritingSessionTicket | null = null;
+	private ticketRequest: Promise<WritingSessionTicket> | null = null;
 	private state: SessionState;
 	private readonly listeners = new Set<() => void>();
 	private readonly diskCache: DiskCache = new Map();
@@ -68,7 +72,7 @@ export class WritingCheckoutSession {
 	private connected = false;
 	private closed = false;
 	private recovering = false;
-	private signedOut = false;
+	private authEpoch = 0;
 	private readonly stopAuth: Array<Promise<() => void>>;
 	private projectionReady = false;
 	private timer: ReturnType<typeof setTimeout> | undefined;
@@ -113,26 +117,8 @@ export class WritingCheckoutSession {
 		});
 		window.addEventListener("online", this.onOnline);
 		this.stopAuth = [
-			onSignedOut(() => {
-				this.signedOut = true;
-				this.connected = false;
-				this.ticket = null;
-				this.peer?.provider.disconnect();
-				this.patch({ status: "denied" });
-			}),
-			onAuthenticated(() => {
-				this.signedOut = false;
-				if (this.peer) {
-					void this.accessTicket()
-						.then((ticket) => {
-							if (!this.peer || this.signedOut || this.closed) return;
-							this.peer.replaceTicket(ticket);
-							this.patch({ role: ticket.role, status: "connecting" });
-							return this.peer.provider.connect();
-						})
-						.catch(() => this.patch({ status: "denied" }));
-				} else void this.connect();
-			}),
+			onSignedOut(() => this.denyAccess()),
+			onAuthenticated(() => void this.reauthorize()),
 		];
 	}
 	get projectId() {
@@ -200,9 +186,11 @@ export class WritingCheckoutSession {
 	private async confirm() {
 		const peer = this.peer;
 		if (!peer || !this.connected || this.closed) return;
+		const epoch = this.authEpoch;
 		const revision = this.state.revision;
 		try {
 			await peer.checkpoint();
+			if (epoch !== this.authEpoch) return;
 			if (
 				this.state.revision === revision &&
 				this.projectionReady &&
@@ -211,47 +199,106 @@ export class WritingCheckoutSession {
 			)
 				this.patch({ status: "saved" });
 		} catch (error) {
+			if (epoch !== this.authEpoch) return;
 			if (error instanceof Error && error.message.includes("(409)"))
 				this.scheduleConfirm();
 			else if (this.connected && this.state.status !== "denied")
 				this.patch({ status: "error" });
 		}
 	}
+	private denyAccess() {
+		if (this.closed) return;
+		this.invalidateTicket();
+		this.connected = false;
+		clearTimeout(this.confirmTimer);
+		clearTimeout(this.reconnectTimer);
+		this.patch({ status: "denied" });
+		this.peer?.provider.disconnect();
+	}
+	private async reauthorize() {
+		if (this.closed) return;
+		this.denyAccess();
+		const epoch = this.authEpoch;
+		try {
+			const ticket = await this.requestTicket();
+			if (epoch !== this.authEpoch) return;
+			this.patch({ role: ticket.role, status: "connecting" });
+			if (this.peer) await this.peer.provider.connect();
+			else await this.connect();
+		} catch {
+			if (epoch === this.authEpoch) this.denyAccess();
+		}
+	}
+	private invalidateTicket() {
+		this.authEpoch++;
+		this.dirtyRevision++;
+		this.recovering = false;
+		this.ticket = null;
+		this.ticketRequest = null;
+	}
 	async accessTicket() {
+		if (this.state.status === "denied" || this.closed)
+			throw new Error("Writing session closed");
+		return this.requestTicket();
+	}
+	private async requestTicket() {
 		if (this.ticket && this.ticket.expiresAt * 1000 > Date.now() + 30_000)
 			return this.ticket;
-		this.ticket = await issueCloudTicket(this.projectId);
-		return this.ticket;
+		if (this.ticketRequest) return this.ticketRequest;
+		// Asset uploads, checkpoints and websocket authentication share one renewal.
+		const request = issueCloudTicket(this.projectId)
+			.then((ticket) => {
+				if (this.ticketRequest !== request) throw new WritingSessionChanged();
+				this.ticket = ticket;
+				this.patch({ role: ticket.role });
+				return ticket;
+			})
+			.catch((error) => {
+				if (this.ticketRequest !== request) throw new WritingSessionChanged();
+				if (
+					error instanceof WritingApiError &&
+					[401, 403, 404].includes(error.status)
+				)
+					this.denyAccess();
+				throw error;
+			})
+			.finally(() => {
+				if (this.ticketRequest === request) this.ticketRequest = null;
+			});
+		this.ticketRequest = request;
+		return request;
 	}
 	private async connect() {
-		if (this.closed || this.peer || this.recovering || this.signedOut) return;
+		if (
+			this.closed ||
+			this.peer ||
+			this.recovering ||
+			this.state.status === "denied"
+		)
+			return;
+		const epoch = this.authEpoch;
 		this.recovering = true;
 		try {
 			const ticket = await this.accessTicket();
-			if (this.closed || this.signedOut) return;
+			if (epoch !== this.authEpoch) return;
 			this.patch({ role: ticket.role, status: "connecting" });
 			this.peer = connectWritingSession({
 				projectId: this.projectId,
 				document: this.document,
 				awareness: this.awareness,
 				ticket,
-				refreshTicket: async () => {
-					const next = await issueCloudTicket(this.projectId);
-					this.ticket = next;
-					this.patch({ role: next.role });
-					return next;
-				},
+				accessTicket: () => this.accessTicket(),
 				onStatus: (status) => {
+					if (this.closed || this.state.status === "denied") return;
 					this.connected = status === "connected";
-					if (this.state.status !== "denied") {
-						this.patch({
-							status: this.connected
-								? "saving"
-								: status === "connecting"
-									? "connecting"
-									: "offline",
-						});
-					}
+
+					this.patch({
+						status: this.connected
+							? "saving"
+							: status === "connecting"
+								? "connecting"
+								: "offline",
+					});
 					if (this.connected) {
 						this.scheduleConfirm();
 						this.scheduleProjection(0);
@@ -259,29 +306,23 @@ export class WritingCheckoutSession {
 				},
 				onDurableAck: () => this.scheduleConfirm(),
 				onClose: (code) => {
-					if (code === 4403) {
-						this.connected = false;
-						this.ticket = null;
-						this.patch({ status: "denied" });
-					}
+					if (code === 4403) this.denyAccess();
 				},
-				onAuthenticationFailed: () => {
-					this.connected = false;
-					this.ticket = null;
-					this.patch({ status: "denied" });
-				},
+				onAuthenticationFailed: () => this.denyAccess(),
 			});
 		} catch (error) {
+			if (epoch !== this.authEpoch) return;
 			const denied =
 				error instanceof WritingApiError &&
 				[401, 403, 404].includes(error.status);
-			this.patch({ status: denied ? "denied" : "offline" });
-			if (!denied && !this.closed) {
+			if (denied) this.denyAccess();
+			else {
+				this.patch({ status: "offline" });
 				clearTimeout(this.reconnectTimer);
 				this.reconnectTimer = setTimeout(() => void this.connect(), 2500);
 			}
 		} finally {
-			this.recovering = false;
+			if (epoch === this.authEpoch) this.recovering = false;
 		}
 	}
 	saveLocal = () => {
@@ -307,7 +348,8 @@ export class WritingCheckoutSession {
 		const revision = this.dirtyRevision;
 		void this.saveLocal()
 			.catch(() => {
-				if (!this.closed) this.patch({ status: "error" });
+				if (!this.closed && this.state.status !== "denied")
+					this.patch({ status: "error" });
 			})
 			.finally(() => {
 				this.persistQueued = false;
@@ -328,6 +370,7 @@ export class WritingCheckoutSession {
 		const disk = await scanWritingDisk(project, this.diskCache);
 		if (revision !== this.dirtyRevision) return false;
 		await this.saveLocal();
+		if (revision !== this.dirtyRevision) return false;
 		const updated = await reconcileWritingCheckout({
 			root: this.rootDirectory,
 			doc: this.document,
@@ -347,7 +390,7 @@ export class WritingCheckoutSession {
 				fetchAsset(await this.accessTicket(), this.projectId, asset),
 			onConflicts: () => this.patch({ conflict: true }),
 		});
-		if (!updated) return false;
+		if (!updated || revision !== this.dirtyRevision) return false;
 		const snapshot = readWritingSnapshot(this.document);
 		const main = snapshot.files.find((file) => file.id === snapshot.mainFileId);
 		if (
@@ -411,16 +454,23 @@ export class WritingCheckoutSession {
 	}
 	flush = () => {
 		clearTimeout(this.timer);
+		const epoch = this.authEpoch;
 		const next = this.serial.then(async () => {
-			if (this.closed) return false;
+			if (
+				this.closed ||
+				this.state.status === "denied" ||
+				epoch !== this.authEpoch
+			)
+				return false;
 			try {
 				return await this.projectFiles();
 			} catch (error) {
+				if (epoch !== this.authEpoch) return false;
 				if (
 					error instanceof WritingApiError &&
 					[401, 403, 404].includes(error.status)
 				)
-					this.patch({ status: "denied" });
+					this.denyAccess();
 				else if (this.connected || !(error instanceof TypeError))
 					this.patch({ status: "error" });
 				return false;
@@ -446,6 +496,7 @@ export class WritingCheckoutSession {
 	close() {
 		if (this.closed) return;
 		this.closed = true;
+		this.invalidateTicket();
 		clearTimeout(this.timer);
 		clearTimeout(this.confirmTimer);
 		clearTimeout(this.reconnectTimer);

@@ -14,7 +14,6 @@ describe("background job audio", () => {
 			"latexCompile",
 			"modelDownload",
 			"layoutAnalyze",
-			"wikiReindex",
 			"parseBody",
 		] as const) {
 			expect(jobTerminalCue("completed", kind)).toBeNull();

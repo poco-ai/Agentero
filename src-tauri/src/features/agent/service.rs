@@ -475,6 +475,7 @@ pub async fn fork_session(
     agent_id: Option<String>,
     session_id: String,
     vault_path: Option<String>,
+    before_user: Option<Vec<String>>,
     response_language: Option<String>,
     personal_prompt: Option<String>,
 ) -> Result<AcpForkSessionResult, AppError> {
@@ -517,6 +518,7 @@ pub async fn fork_session(
         &session_id,
         cwd,
         remote_target.as_ref(),
+        before_user,
         static_system_prompt.as_deref(),
     )
     .await

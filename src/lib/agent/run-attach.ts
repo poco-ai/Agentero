@@ -23,6 +23,8 @@ import {
 	listenAgentStream,
 	type RunOnceAccepted,
 } from "@/lib/agent/api";
+import { toSafeDisposer } from "@/lib/core/tauri-events";
+import { createDisposableScope } from "@/lib/lifecycle/scope";
 
 export type AgentRunRefs = {
 	/** True once the owning viewer unmounted; guards late-accepted runs. */
@@ -36,8 +38,8 @@ export type AgentRunRefs = {
 };
 
 export type AttachAgentRunOptions = AgentRunRefs & {
-	accepted: RunOnceAccepted;
-	/** Runs once the session refs are armed, before the listeners attach. */
+	start: () => Promise<RunOnceAccepted>;
+	/** Runs once the session refs are armed, before buffered messages replay. */
 	onArmed?: (sessionId: string) => void;
 	/** Message chunk; foreign sessions and thought chunks are filtered out. */
 	onStream: (ev: AgentStreamEvent) => void;
@@ -49,14 +51,10 @@ export type AttachAgentRunOptions = AgentRunRefs & {
 	onSettled?: () => void;
 };
 
-/**
- * Arm the session refs and attach the stream / completed / failed listeners
- * for one accepted run. A run accepted after the viewer unmounted is
- * cancelled and dropped. Listener registration errors propagate to the
- * caller's try/catch.
- */
+/** Listen before submitting. A fast Host can finish before returning the
+ * session id. Buffer only across that IPC and replay the matching run. */
 export async function attachAgentRun({
-	accepted,
+	start,
 	disposedRef,
 	unsubsRef,
 	sessionRef,
@@ -67,48 +65,83 @@ export async function attachAgentRun({
 	onFailed,
 	onSettled,
 }: AttachAgentRunOptions): Promise<void> {
-	const sessionId = accepted.sessionId;
-	if (disposedRef.current) {
-		// Viewer unmounted while the run was being accepted: drop it.
-		void cancelAgentRun(sessionId).catch(() => undefined);
-		return;
-	}
-	sessionRef.current = sessionId;
-	activeSessionRef.current = sessionId;
-	onArmed?.(sessionId);
-	const unsubs: UnlistenFn[] = [];
+	if (disposedRef.current) return;
+	const scope = createDisposableScope();
+	const unsubs = [scope.dispose];
 	unsubsRef.current = unsubs;
-	const cleanup = () => {
-		for (const u of unsubs) u();
+	let sessionId: string | undefined;
+	const buffered: Array<() => void> = [];
+	scope.onDispose(() => {
+		buffered.length = 0;
 		if (unsubsRef.current === unsubs) unsubsRef.current = null;
-		if (sessionRef.current === sessionId) sessionRef.current = null;
-		if (activeSessionRef.current === sessionId) activeSessionRef.current = null;
-		onSettled?.();
+	});
+	function receive(id: string, deliver: () => void, terminal = false) {
+		if (!scope.isActive()) return;
+		if (!sessionId) {
+			buffered.push(() => receive(id, deliver, terminal));
+			return;
+		}
+		if (id !== sessionId) return;
+		try {
+			deliver();
+		} finally {
+			if (terminal) {
+				scope.dispose();
+				if (sessionRef.current === id) sessionRef.current = null;
+				if (activeSessionRef.current === id) activeSessionRef.current = null;
+				onSettled?.();
+			}
+		}
+	}
+	const subscribe = (pending: Promise<UnlistenFn>) => {
+		scope.onDispose(toSafeDisposer(pending));
+		return pending;
 	};
-	unsubs.push(
-		await listenAgentStream((ev) => {
-			if (ev.sessionId !== sessionId) return;
-			if ((ev.kind ?? "message") === "thought") return;
-			onStream(ev);
-		}),
-	);
-	unsubs.push(
-		await listenAgentCompleted((ev) => {
-			if (ev.sessionId !== sessionId) return;
-			onCompleted(ev);
-			cleanup();
-		}),
-	);
-	unsubs.push(
-		await listenAgentFailed((ev) => {
-			if (ev.sessionId !== sessionId) return;
-			onFailed(ev);
-			cleanup();
-		}),
-	);
-	if (disposedRef.current) {
-		// Viewer unmounted while the listeners were being attached.
-		cleanup();
+	try {
+		await Promise.all([
+			subscribe(
+				listenAgentStream((ev) => {
+					if (ev.kind !== "thought") receive(ev.sessionId, () => onStream(ev));
+				}),
+			),
+			subscribe(
+				listenAgentCompleted((ev) =>
+					receive(ev.sessionId, () => onCompleted(ev), true),
+				),
+			),
+			subscribe(
+				listenAgentFailed((ev) =>
+					receive(ev.sessionId, () => onFailed(ev), true),
+				),
+			),
+		]);
+		if (!scope.isActive() || disposedRef.current) {
+			scope.dispose();
+			return;
+		}
+		sessionId = (await start()).sessionId;
+		if (
+			!scope.isActive() ||
+			disposedRef.current ||
+			unsubsRef.current !== unsubs
+		) {
+			scope.dispose();
+			void cancelAgentRun(sessionId).catch(() => undefined);
+			return;
+		}
+		sessionRef.current = sessionId;
+		activeSessionRef.current = sessionId;
+		onArmed?.(sessionId);
+		for (const replay of buffered.splice(0)) replay();
+	} catch (error) {
+		scope.dispose();
+		if (sessionId && sessionRef.current === sessionId) {
+			sessionRef.current = null;
+			if (activeSessionRef.current === sessionId)
+				activeSessionRef.current = null;
+			void cancelAgentRun(sessionId).catch(() => undefined);
+		}
+		throw error;
 	}
 }
 

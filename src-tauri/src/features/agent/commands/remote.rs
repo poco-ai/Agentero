@@ -32,7 +32,6 @@ pub struct RemoteAgentProbeArgs {
 
 /// Catalog-style scan of common agents on the remote host (`command -v`).
 #[tauri::command]
-#[specta::specta]
 pub async fn remote_agent_scan(
     registry: State<'_, Arc<dyn RemoteAgentHosts>>,
     args: RemoteAgentScanArgs,
@@ -55,7 +54,6 @@ pub async fn remote_agent_scan(
 
 /// ACP initialize probe for one catalog template on the remote vault host.
 #[tauri::command]
-#[specta::specta]
 pub async fn remote_agent_probe(
     registry: State<'_, Arc<dyn RemoteAgentHosts>>,
     agent_registry: State<'_, AgentRegistry>,
@@ -108,7 +106,6 @@ pub struct RemoteAgentInstallArgs {
 /// install command after the user presses Enter (same confirm UX as local install).
 #[cfg(not(target_os = "ios"))]
 #[tauri::command]
-#[specta::specta]
 pub async fn remote_agent_open_install_terminal(
     registry: State<'_, Arc<dyn RemoteAgentHosts>>,
     store: State<'_, AppSettingsStore>,

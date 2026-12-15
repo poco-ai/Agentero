@@ -411,7 +411,6 @@ pub fn release_window(app: &tauri::AppHandle, label: &str) {
 /// Suspend all native accelerators until the calling window finishes recording.
 /// Other platforms have no native menu and need only the renderer recording guard.
 #[tauri::command]
-#[specta::specta]
 pub fn set_menu_shortcut_recording(
     window: tauri::WebviewWindow,
     recording: bool,
@@ -437,7 +436,6 @@ pub fn set_menu_shortcut_recording(
 
 /// Rebuild the menu with the renderer-resolved locale, including system language.
 #[tauri::command]
-#[specta::specta]
 pub fn set_locale(app: tauri::AppHandle, locale: String) -> Result<(), String> {
     #[cfg(target_os = "macos")]
     {

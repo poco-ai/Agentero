@@ -88,7 +88,7 @@ export function LayoutStep({
 		onNextChange("layout", mode === "configure" && storedReady);
 	}, [mode, onNextChange, storedReady]);
 
-	const useSystemDefault = () => {
+	const applySystemDefault = () => {
 		patch({ layout: { ...layout, backend: "local" } });
 		onUseDefault();
 	};
@@ -137,7 +137,7 @@ export function LayoutStep({
 						icon={<Sparkles className="size-5 text-muted-foreground" />}
 						title={t("layout.useDefault")}
 						description={t("layout.useDefaultDesc")}
-						onClick={useSystemDefault}
+						onClick={applySystemDefault}
 					/>
 				</div>
 				<p className="text-muted-foreground text-xs">

@@ -13,7 +13,6 @@ use tauri::State;
 
 /// Start a new Agent Swarm with a coordinator harness and optional worker/role hints.
 #[tauri::command]
-#[specta::specta]
 #[allow(clippy::too_many_arguments)]
 pub async fn agent_swarm_start(
     window: tauri::WebviewWindow,
@@ -47,7 +46,6 @@ pub async fn agent_swarm_start(
 
 /// Send a user follow-up message to the coordinator or a named member in a Swarm.
 #[tauri::command]
-#[specta::specta]
 #[allow(clippy::too_many_arguments)]
 pub async fn agent_swarm_send(
     window: tauri::WebviewWindow,
@@ -81,7 +79,6 @@ pub async fn agent_swarm_send(
 
 /// List all persisted and active Swarms sorted newest-first.
 #[tauri::command]
-#[specta::specta]
 pub async fn agent_swarm_list(
     swarms: State<'_, Arc<SwarmManager>>,
 ) -> Result<ApiResult<Vec<SwarmSnapshot>>, String> {
@@ -93,7 +90,6 @@ pub async fn agent_swarm_list(
 
 /// Fetch the full snapshot for a single Swarm.
 #[tauri::command]
-#[specta::specta]
 pub async fn agent_swarm_get(
     swarms: State<'_, Arc<SwarmManager>>,
     swarm_id: String,
@@ -106,7 +102,6 @@ pub async fn agent_swarm_get(
 
 /// Manually add a worker member to an active or waiting Swarm.
 #[tauri::command]
-#[specta::specta]
 #[allow(clippy::too_many_arguments)]
 pub async fn agent_swarm_add_member(
     window: tauri::WebviewWindow,
@@ -140,7 +135,6 @@ pub async fn agent_swarm_add_member(
 
 /// Stop and kill a single worker member in a Swarm.
 #[tauri::command]
-#[specta::specta]
 pub async fn agent_swarm_kill_member(
     swarms: State<'_, Arc<SwarmManager>>,
     swarm_id: String,
@@ -154,7 +148,6 @@ pub async fn agent_swarm_kill_member(
 
 /// Interrupt all running turns in a Swarm and pause automatic wakeups.
 #[tauri::command]
-#[specta::specta]
 pub async fn agent_swarm_interrupt(
     swarms: State<'_, Arc<SwarmManager>>,
     swarm_id: String,
@@ -167,7 +160,6 @@ pub async fn agent_swarm_interrupt(
 
 /// Permanently stop a Swarm and cancel all active member turns.
 #[tauri::command]
-#[specta::specta]
 pub async fn agent_swarm_stop(
     swarms: State<'_, Arc<SwarmManager>>,
     swarm_id: String,
@@ -180,7 +172,6 @@ pub async fn agent_swarm_stop(
 
 /// Delete a Swarm from memory and disk, cancelling active turns if any.
 #[tauri::command]
-#[specta::specta]
 pub async fn agent_swarm_delete(
     swarms: State<'_, Arc<SwarmManager>>,
     swarm_id: String,

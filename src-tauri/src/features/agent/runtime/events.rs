@@ -26,23 +26,31 @@ fn read_label(slot: &RwLock<String>) -> String {
     slot.read().unwrap_or_else(|err| err.into_inner()).clone()
 }
 
+fn retire_run_window(binding: &Arc<RwLock<String>>) {
+    lock_slots().retain(|_, slot| slot.as_ptr() != Arc::as_ptr(binding));
+}
+
 pub fn rebind_agent_event_window(from: &str, to: &str, session_ids: &[String]) -> bool {
-    if from.is_empty() || to.is_empty() || from == to {
+    if from.is_empty() || to.is_empty() || from == to || session_ids.is_empty() {
         return false;
     }
+    // Keep the registry locked through both phases. Terminal events retire
+    // their binding under this same lock before choosing a destination.
     let slots = lock_slots();
-    let mut rebound = false;
+    let mut bindings = Vec::with_capacity(session_ids.len());
     for id in session_ids {
         let Some(slot) = slots.get(id).and_then(Weak::upgrade) else {
-            continue;
+            return false;
         };
-        let mut label = slot.write().unwrap_or_else(|err| err.into_inner());
-        if label.as_str() == from {
-            *label = to.to_string();
-            rebound = true;
+        if read_label(&slot) != from {
+            return false;
         }
+        bindings.push(slot);
     }
-    rebound
+    for slot in bindings {
+        *slot.write().unwrap_or_else(|err| err.into_inner()) = to.to_owned();
+    }
+    true
 }
 
 #[derive(Clone)]
@@ -79,6 +87,9 @@ impl AgentEventEmitter {
     }
 
     pub fn emit<S: Serialize + Clone>(&self, event: &str, payload: S) -> tauri::Result<()> {
+        if matches!(event, "agent:completed" | "agent:failed") {
+            retire_run_window(&self.window_label);
+        }
         let label = self.window_label();
         self.app
             .emit_to(EventTarget::webview_window(label), event, payload)
@@ -87,7 +98,7 @@ impl AgentEventEmitter {
 
 #[cfg(test)]
 mod tests {
-    use super::{rebind_agent_event_window, run_window};
+    use super::{rebind_agent_event_window, retire_run_window, run_window};
 
     #[test]
     fn rebind_updates_only_handed_off_sessions() {
@@ -95,6 +106,14 @@ mod tests {
         let to = "handoff-test-feature-agent";
         let first = run_window("handoff-first", from);
         let second = run_window("handoff-second", from);
+        let finished = run_window("handoff-finished", from);
+        retire_run_window(&finished);
+        assert!(!rebind_agent_event_window(
+            from,
+            to,
+            &["handoff-first".into(), "handoff-finished".into()]
+        ));
+        assert_eq!(first.read().unwrap().as_str(), from);
         assert!(rebind_agent_event_window(
             from,
             to,

@@ -31,7 +31,11 @@ import {
 	parseTexProgram,
 	rememberedTexEngine,
 } from "@/lib/tex/engine";
-import { cleanLatexArtifacts, getLatexArtifacts } from "@/lib/tex/host";
+import {
+	cleanLatexArtifacts,
+	getLatexArtifacts,
+	hostBuildOptions,
+} from "@/lib/tex/host";
 import { readVaultFile } from "@/lib/vault/fs";
 import { vaultStore } from "@/lib/vault/store";
 import { texPdfPath } from "@/lib/workspace/viewer";
@@ -314,10 +318,11 @@ export async function compileTexFile(
 		await enqueueTaskSettled({
 			kind: "latexCompile",
 			vaultPath: vaultStore.getState().vaultPath ?? "",
-			path: texPath,
+			texPath,
 			lane: "focus",
 			force: true,
-			params: { engine: engineId, build },
+			engine: engineId,
+			build: hostBuildOptions(build),
 		});
 		finishTexBuild(texPath, "succeeded");
 		if (!opts?.quietSuccess) {

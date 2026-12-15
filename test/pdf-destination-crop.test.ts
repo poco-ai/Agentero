@@ -24,32 +24,32 @@ function textRect(
 }
 
 describe("pickDestinationRegion", () => {
-	it.each([
-		19,
-		null,
-	])("finds a reference whose label is right of the destination margin (entryIndex=%s)", (entryIndex) => {
-		const result = pickDestinationRegion({
-			pageIndex: 31,
-			pdfX: 45.828,
-			pdfY: 720 - 590.689,
-			pageWidthPt: 486,
-			pageHeightPt: 720,
-			entryIndex,
-			textRects: [
-				textRect(45, 58, 395, 8, "Sample continuation."),
-				textRect(53, 593, 12, 8, "[19] "),
-				textRect(70, 593, 81, 8, "Sample continuation."),
-				textRect(153, 593, 189, 8, "Sample continuation."),
-				textRect(344, 593, 29, 8, "Sample continuation."),
-				textRect(53, 603, 12, 8, "[20] "),
-				textRect(70, 603, 292, 8, "Sample continuation."),
-			],
-		});
-		expect(result.entryMatched).toBe(entryIndex != null);
-		expect(result.bbox.y * 720).toBeLessThanOrEqual(593);
-		expect((result.bbox.y + result.bbox.h) * 720).toBeLessThan(603);
-		expect((result.bbox.x + result.bbox.w) * 486).toBeGreaterThanOrEqual(373);
-	});
+	it.each([19, null])(
+		"finds a reference whose label is right of the destination margin (entryIndex=%s)",
+		(entryIndex) => {
+			const result = pickDestinationRegion({
+				pageIndex: 31,
+				pdfX: 45.828,
+				pdfY: 720 - 590.689,
+				pageWidthPt: 486,
+				pageHeightPt: 720,
+				entryIndex,
+				textRects: [
+					textRect(45, 58, 395, 8, "Sample continuation."),
+					textRect(53, 593, 12, 8, "[19] "),
+					textRect(70, 593, 81, 8, "Sample continuation."),
+					textRect(153, 593, 189, 8, "Sample continuation."),
+					textRect(344, 593, 29, 8, "Sample continuation."),
+					textRect(53, 603, 12, 8, "[20] "),
+					textRect(70, 603, 292, 8, "Sample continuation."),
+				],
+			});
+			expect(result.entryMatched).toBe(entryIndex != null);
+			expect(result.bbox.y * 720).toBeLessThanOrEqual(593);
+			expect((result.bbox.y + result.bbox.h) * 720).toBeLessThan(603);
+			expect((result.bbox.x + result.bbox.w) * 486).toBeGreaterThanOrEqual(373);
+		},
+	);
 
 	it("includes a spaced URL and its small punctuation without joining the other column", () => {
 		const result = pickDestinationRegion({

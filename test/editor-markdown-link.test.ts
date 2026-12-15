@@ -93,18 +93,18 @@ describe("Markdown link input rule", () => {
 		});
 	});
 
-	it.each([
-		")",
-		"）",
-	])("converts a complete link delivered in one insertText ending %s", (close) => {
-		const editor = createLinkEditor("");
-		editor.tf.insertText(
-			`[issue](https://github.com/poco-ai/Agentero/issues${close}`,
-		);
-		expect(findLink(editor)).toMatchObject({
-			url: "https://github.com/poco-ai/Agentero/issues",
-		});
-	});
+	it.each([")", "）"])(
+		"converts a complete link delivered in one insertText ending %s",
+		(close) => {
+			const editor = createLinkEditor("");
+			editor.tf.insertText(
+				`[issue](https://github.com/poco-ai/Agentero/issues${close}`,
+			);
+			expect(findLink(editor)).toMatchObject({
+				url: "https://github.com/poco-ai/Agentero/issues",
+			});
+		},
+	);
 
 	it.each([
 		"../note.md#Heading",

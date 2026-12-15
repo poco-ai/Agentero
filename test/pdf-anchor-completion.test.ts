@@ -48,17 +48,17 @@ describe("sectionNumber", () => {
 });
 
 describe("documentAnchors", () => {
-	it.each([
-		easySteer,
-		...readingOrderCases,
-	])("repairs column ownership for $source.generatedAt", (layout) => {
-		const anchors = documentAnchors(layout.regions);
-		expect(
-			Object.fromEntries(anchors.map((item) => [item.id, item.anchor])),
-		).toEqual(layout.expectedAnchors);
-		// Enumeration must not depend on sidecar array order or mutate it.
-		expect(documentAnchors([...layout.regions].reverse())).toEqual(anchors);
-	});
+	it.each([easySteer, ...readingOrderCases])(
+		"repairs column ownership for $source.generatedAt",
+		(layout) => {
+			const anchors = documentAnchors(layout.regions);
+			expect(
+				Object.fromEntries(anchors.map((item) => [item.id, item.anchor])),
+			).toEqual(layout.expectedAnchors);
+			// Enumeration must not depend on sidecar array order or mutate it.
+			expect(documentAnchors([...layout.regions].reverse())).toEqual(anchors);
+		},
+	);
 
 	it("completes EasySteer 4.2.1 with the model-wrapper paragraphs", () => {
 		const candidates = pdfHeadingCandidates(

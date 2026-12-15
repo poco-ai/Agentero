@@ -48,13 +48,19 @@ fn parse_refs_runner(
             vault_path: vault,
             paper_path: path,
             force,
+            cancel_token,
             ..
         } = started;
         if !agentero_core::features::paper::analyze::refs::is_paper_scope(&vault, &path) {
             log::debug!(target: "agentero::paper", "skip refs job for non-paper folder: {path}");
             return RunOutcome::Succeeded;
         }
-        match parse_paper_refs(&vault, &path, true, force).await {
+        let parsed = tokio::select! {
+            biased;
+            _ = cancel_token.cancelled() => return RunOutcome::Cancelled,
+            parsed = parse_paper_refs(&vault, &path, true, force) => parsed,
+        };
+        match parsed {
             Ok(_) => RunOutcome::Succeeded,
             Err(e) => RunOutcome::Failed(Some(e.to_string())),
         }
@@ -73,7 +79,7 @@ fn citation_check_runner(
 ) -> std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send>> {
     use crate::features::jobs::RunOutcome;
 
-    center.run_job(app, started, |center, _app, started| async move {
+    center.run_job(app, started, |center, app, started| async move {
         let job_id = started.snapshot.id.clone();
         let vault_path = started.vault_path;
         let paper_path = started.paper_path;
@@ -94,11 +100,9 @@ fn citation_check_runner(
                 };
                 let center = center.clone();
                 let job_id = job_id.clone();
-                let phase = "checking".to_string();
+                let app = app.clone();
                 tauri::async_runtime::spawn(async move {
-                    let _snapshot = center
-                        .job_report(&job_id, Some(progress), Some(phase), None, None)
-                        .await;
+                    center.report_progress(&app, &job_id, progress, "checking".into()).await;
                 });
             })
         };
@@ -161,11 +165,7 @@ fn claim_check_runner(
             app.state::<Arc<SystemOneProvider>>().inner().clone()
         };
 
-        let progress_center = center.clone();
-        let progress_job_id = job_id.clone();
         let on_progress = {
-            let center = progress_center;
-            let job_id = progress_job_id;
             std::sync::Arc::new(move |current: usize, total: usize| {
                 let progress = if total == 0 {
                     100.0
@@ -174,11 +174,9 @@ fn claim_check_runner(
                 };
                 let center = center.clone();
                 let job_id = job_id.clone();
-                let phase = "verifying".to_string();
+                let app = app.clone();
                 tauri::async_runtime::spawn(async move {
-                    let _snapshot = center
-                        .job_report(&job_id, Some(progress), Some(phase), None, None)
-                        .await;
+                    center.report_progress(&app, &job_id, progress, "verifying".into()).await;
                 });
             })
         };

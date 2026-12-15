@@ -43,6 +43,7 @@ import {
 	listenAgentUsage,
 	STEERING_STATUS_PHASE,
 } from "@/lib/agent";
+import { onAgentScopeReleased } from "@/lib/agent/agent-scope-registry";
 import {
 	type AgentSessionRecord,
 	type AgentSessionStoreApi,
@@ -1254,6 +1255,9 @@ export function useAgentSessionRuntime({
 	useEffect(() => {
 		if (!isTauri()) return;
 		bindAgentRuntimePagehide();
+		onAgentScopeReleased(scopeId, () =>
+			agentRuntimeListeners.delete(listenerScopeKey),
+		);
 		let active = true;
 		void ensureAgentRuntimeListeners().then(
 			() => {
@@ -1272,7 +1276,7 @@ export function useAgentSessionRuntime({
 			}
 			flushAllStreamBuffersRef.current();
 		};
-	}, [listenerScopeKey]);
+	}, [listenerScopeKey, scopeId]);
 
 	return {
 		toolAskUserRequest,

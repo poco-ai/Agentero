@@ -1,5 +1,6 @@
 //! Lab service: poller loop, Delta Briefing builder, and vault helpers.
 
+use crate::app::vault_session::VaultHolders;
 use agentero_core::error::AppError;
 use agentero_core::features::lab::machines::resolve_machine;
 use agentero_core::features::lab::model::{
@@ -11,7 +12,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
-use tauri::Emitter;
+use tauri::{Emitter, EventTarget, Manager};
 
 pub const LAB_RUN_UPDATED_EVENT: &str = "lab:run-updated";
 pub const LAB_WAKEUP_EVENT: &str = "lab:wakeup";
@@ -44,9 +45,17 @@ fn active_pollers() -> &'static Mutex<HashSet<String>> {
 }
 
 /// Start one background poller per local vault root (idempotent).
-pub fn start_poller(app: tauri::AppHandle, vault: String) {
-    let key = vault.trim().to_string();
-    if key.is_empty() {
+pub fn start_poller(app: tauri::AppHandle, vault: String, window: &str) {
+    if vault.trim().is_empty() {
+        return;
+    }
+    let key = crate::core::fs::canonicalize_best_effort(Path::new(vault.trim()))
+        .to_string_lossy()
+        .into_owned();
+    if !app
+        .state::<VaultHolders>()
+        .register_lab(&key, window, vault)
+    {
         return;
     }
     {
@@ -60,6 +69,15 @@ pub fn start_poller(app: tauri::AppHandle, vault: String) {
         let vault_path = PathBuf::from(&key);
         loop {
             let had_running = poll_vault_once(&app, &key, &vault_path).await;
+            if !had_running {
+                // Check while holding the registration lock so a simultaneous
+                // restart either keeps this poller alive or creates the next.
+                let mut guard = active_pollers().lock().expect("poller set poisoned");
+                if !app.state::<VaultHolders>().is_held(&key) {
+                    guard.remove(&key);
+                    return;
+                }
+            }
             let delay = if had_running {
                 std::time::Duration::from_secs(4)
             } else {
@@ -95,21 +113,32 @@ async fn poll_vault_once(app: &tauri::AppHandle, vault_str: &str, vault_path: &P
             match poll_run(vault_path, &machine, &campaign, run).await {
                 Ok(delta) => {
                     if delta.new_metrics_count > 0 || delta.became_terminal {
-                        let _ = app.emit(
-                            LAB_RUN_UPDATED_EVENT,
-                            LabRunUpdatedPayload {
-                                vault: vault_str.to_string(),
-                                run: delta.run.clone(),
-                                new_metrics_count: delta.new_metrics_count,
-                            },
-                        );
-                    }
-                    if delta.became_terminal {
+                        let windows = app.state::<VaultHolders>().workspaces_for(vault_str);
+                        for (label, vault) in &windows {
+                            let _ = app.emit_to(
+                                EventTarget::webview_window(label.clone()),
+                                LAB_RUN_UPDATED_EVENT,
+                                LabRunUpdatedPayload {
+                                    vault: vault.clone(),
+                                    run: delta.run.clone(),
+                                    new_metrics_count: delta.new_metrics_count,
+                                },
+                            );
+                        }
+                        // All workspaces observe the run, but only one may
+                        // continue it with a new Agent request.
+                        let Some((label, vault)) = windows.last() else {
+                            continue;
+                        };
+                        if !delta.became_terminal {
+                            continue;
+                        }
                         let briefing = build_wakeup_briefing(&store, &campaign, &delta.run);
-                        let _ = app.emit(
+                        let _ = app.emit_to(
+                            EventTarget::webview_window(label.clone()),
                             LAB_WAKEUP_EVENT,
                             LabWakeupPayload {
-                                vault: vault_str.to_string(),
+                                vault: vault.clone(),
                                 campaign_id: campaign.id.clone(),
                                 campaign_title: campaign.title.clone(),
                                 run_id: delta.run.id.clone(),

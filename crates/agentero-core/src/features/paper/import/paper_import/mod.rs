@@ -10,9 +10,8 @@ use crate::features::import::preparation::{
     plan_after_assets, plan_after_merged_pdf, PreparationPlan,
 };
 use crate::features::import::{
-    create_paper_folder, ensure_paper_assets_with_progress, normalize_parent_dir,
-    write_paper_shell_opts, AssetDownloadResult, AssetProgressContext, NoteShellMode,
-    OpenReviewPdfIssue,
+    create_paper_folder, normalize_parent_dir, write_paper_shell_to_target, AssetDownloadResult,
+    AssetProgressContext, NoteShellMode, OpenReviewPdfIssue,
 };
 use serde::Serialize;
 use std::fs;
@@ -188,6 +187,7 @@ pub async fn paper_commit(
     }
 
     let (path_rel, paper_dir) = create_paper_folder(vault, &parent_rel, &mut meta)?;
+    let target = crate::features::paper::publication::PaperTarget::capture(&paper_dir)?;
     if opts.fresh_timestamps {
         let now = crate::time::now_rfc3339_millis();
         meta.added_at = now.clone();
@@ -200,12 +200,13 @@ pub async fn paper_commit(
     let commit_steps = async {
         if let AssetsPolicy::CopyPdf { src, .. } = &opts.assets {
             // PDF lives in the folder root as `{id}.pdf` (same as downloaded PDFs).
-            fs::copy(src, paper_dir.join(format!("{}.pdf", meta.id)))
+            let _commit = target.begin(None)?;
+            fs::copy(src, target.dir().join(format!("{}.pdf", meta.id)))
                 .map_err(|e| AppError::message(format!("copy PDF failed: {e}")))?;
         }
 
-        write_paper_shell_opts(
-            &paper_dir,
+        write_paper_shell_to_target(
+            &target,
             vault,
             &meta,
             opts.note_mode,
@@ -213,13 +214,16 @@ pub async fn paper_commit(
         )
         .await?;
 
+        let _commit = target.begin(None)?;
         // Catalog SQLite is authoritative; metadata.json is a projection.
         let record = meta.clone().at_path(&path_rel);
         papers::upsert_paper(vault, &record)?;
         Ok(())
     };
     if let Err(e) = commit_steps.await {
-        if let Err(rm) = fs::remove_dir_all(&paper_dir) {
+        // Never roll back a replacement directory after a move or deletion.
+        let _commit = target.begin(None)?;
+        if let Err(rm) = fs::remove_dir_all(target.dir()) {
             log::warn!(
                 target: "agentero::import",
                 "rollback of {} failed: {rm}",
@@ -238,8 +242,8 @@ pub async fn paper_commit(
                 .pdf_url
                 .clone()
                 .or_else(|| super::sources::openreview::paper_pdf_url(&meta));
-            let assets = match ensure_paper_assets_with_progress(
-                &paper_dir,
+            let assets = match super::download::download_to_target(
+                target.clone(),
                 vault,
                 &path_rel,
                 &meta.id,
@@ -248,19 +252,16 @@ pub async fn paper_commit(
                 meta.doi.as_deref(),
                 cookies,
                 opts.cache,
-                progress,
+                AssetProgressContext {
+                    app: opts.app.or(progress.app),
+                    ..progress
+                },
             )
             .await
             {
-                Ok(assets) => {
-                    if assets.openreview_pdf_issue.is_none() {
-                        crate::features::lifecycle::emit_paper_assets_ready(
-                            opts.app, vault, &meta.id, &path_rel,
-                        );
-                    }
-                    assets
-                }
+                Ok(assets) => assets,
                 Err(e) => {
+                    let _commit = target.begin(None)?;
                     let caps = probe_paper_caps(&paper_dir);
                     AssetDownloadResult {
                         pdf: caps.has_pdf(),
@@ -301,6 +302,7 @@ pub async fn paper_commit(
     if assets.pdf {
         super::code_repo::fill_code_repo_from_pdf(vault, &path_rel).await;
     }
+    drop(target.begin(None)?);
     // Best-effort catalog fill by arXiv id; detached so the import never waits
     // on the network. No arXiv id makes it a no-op.
     crate::features::paper::discovery::pwc::spawn_enrich(vault, &path_rel);
@@ -364,12 +366,13 @@ async fn repair_existing_import_shell(
 ) -> Result<papers::PaperRecord, AppError> {
     let dir = vault.join(&existing.path);
     fs::create_dir_all(&dir)?;
+    let target = crate::features::paper::publication::PaperTarget::capture(&dir)?;
 
     let mut changed = backfill_existing_metadata(&mut existing, incoming);
     let notes = dir.join("NOTES.md");
     if !notes.is_file() {
-        write_paper_shell_opts(
-            &dir,
+        write_paper_shell_to_target(
+            &target,
             vault,
             &existing,
             opts.note_mode,
@@ -380,6 +383,7 @@ async fn repair_existing_import_shell(
     }
 
     if changed {
+        let _commit = target.begin(None)?;
         existing.updated_at = crate::time::now_rfc3339_millis();
         existing = papers::upsert_paper(vault, &existing)?;
         if let Some(c) = opts.cache {
@@ -620,44 +624,66 @@ fn identifier_key(raw: &str) -> String {
 /// lacks are backfilled from `meta`.
 async fn merge_pdf_into_existing(
     vault: &Path,
-    mut existing: papers::PaperRecord,
+    original: papers::PaperRecord,
     src: &Path,
     meta: &papers::PaperRecord,
     cache: Option<&CapsCache>,
     app: Option<&AppHandle>,
 ) -> Result<PaperCommitResult, AppError> {
-    let dir = vault.join(&existing.path);
-    let main_pdf = dir.join(format!("{}.pdf", existing.id));
-    let became_main = !main_pdf.is_file();
-    let dest = if became_main {
-        main_pdf
-    } else {
-        let attachments = dir.join("attachments");
-        fs::create_dir_all(&attachments)?;
-        unique_attachment_path(&attachments, src)
-    };
-    fs::copy(src, &dest)
+    let dir = vault.join(&original.path);
+    let target = crate::features::paper::publication::PaperTarget::capture(&dir)?;
+    // Copy outside the paper and its guard so a concurrent move can invalidate this import.
+    let mut staged = tempfile::Builder::new()
+        .prefix(".agentero-merge-")
+        .suffix(".tmp")
+        .tempfile_in(vault)?;
+    std::io::copy(&mut fs::File::open(src)?, &mut staged)
         .map_err(|e| AppError::message(format!("copy PDF into existing entry failed: {e}")))?;
 
-    let mut backfilled = false;
-    for (slot, incoming) in [
-        (&mut existing.arxiv_id, &meta.arxiv_id),
-        (&mut existing.doi, &meta.doi),
-        (&mut existing.pmid, &meta.pmid),
-        (&mut existing.isbn, &meta.isbn),
-        (&mut existing.issn, &meta.issn),
-    ] {
-        if slot.is_none() {
-            if let Some(v) = incoming.as_deref().map(str::trim).filter(|v| !v.is_empty()) {
-                *slot = Some(v.to_string());
-                backfilled = true;
+    let (existing, became_main, dest) = {
+        // Re-read under the same guard as destination selection and publication.
+        // A prior merge may have filled identifiers or claimed the main PDF.
+        let _commit = target.begin(None)?;
+        let mut existing = papers::get_by_path(vault, &original.path)?
+            .filter(|row| row.id == original.id && row.added_at == original.added_at)
+            .ok_or_else(|| AppError::domain("paper_changed", "paper changed during PDF merge"))?;
+        let main_pdf = dir.join(format!("{}.pdf", existing.id));
+        let became_main = !main_pdf.is_file();
+        let dest = if became_main {
+            main_pdf
+        } else {
+            let attachments = dir.join("attachments");
+            if attachments.is_symlink() {
+                return Err(AppError::message("attachments directory is a symlink"));
+            }
+            if !attachments.is_dir() {
+                fs::create_dir(&attachments)?;
+            }
+            unique_attachment_path(&attachments, src)
+        };
+        staged.persist_noclobber(&dest).map_err(|e| e.error)?;
+
+        let mut backfilled = false;
+        for (slot, incoming) in [
+            (&mut existing.arxiv_id, &meta.arxiv_id),
+            (&mut existing.doi, &meta.doi),
+            (&mut existing.pmid, &meta.pmid),
+            (&mut existing.isbn, &meta.isbn),
+            (&mut existing.issn, &meta.issn),
+        ] {
+            if slot.is_none() {
+                if let Some(v) = incoming.as_deref().map(str::trim).filter(|v| !v.is_empty()) {
+                    *slot = Some(v.to_string());
+                    backfilled = true;
+                }
             }
         }
-    }
-    if backfilled || became_main {
-        existing.updated_at = crate::time::now_rfc3339_millis();
-        papers::upsert_paper(vault, &existing)?;
-    }
+        if backfilled || became_main {
+            existing.updated_at = crate::time::now_rfc3339_millis();
+            papers::upsert_paper(vault, &existing)?;
+        }
+        (existing, became_main, dest)
+    };
 
     if let Some(c) = cache {
         c.invalidate(vault, &existing.path);
@@ -665,8 +691,16 @@ async fn merge_pdf_into_existing(
     if became_main {
         super::code_repo::fill_code_repo_from_pdf(vault, &existing.path).await;
     }
+    drop(target.begin(None)?);
     crate::features::lifecycle::emit_paper_imported(app, vault, &existing.id, &existing.path);
-    crate::features::lifecycle::emit_paper_assets_ready(app, vault, &existing.id, &existing.path);
+    if became_main {
+        crate::features::lifecycle::emit_paper_assets_ready(
+            app,
+            vault,
+            &existing.id,
+            &existing.path,
+        );
+    }
 
     let caps = cache
         .map(|c| c.caps_for(vault, &existing.path))

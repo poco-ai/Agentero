@@ -23,6 +23,9 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("@/lib/core/tauri", () => ({ isTauri: () => true }));
 vi.mock("@/lib/core/bindings", () => ({
+	commands: {
+		layoutPaperIdentity: async () => ({ ok: true, data: "test-paper" }),
+	},
 	events: {
 		layoutRemoteProgress: {
 			listen: vi.fn(async (listener: (event: ProgressEvent) => void) => {

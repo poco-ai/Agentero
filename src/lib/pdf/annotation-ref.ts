@@ -84,30 +84,6 @@ export function annotationAnchorY(
 	return Number.isFinite(min) ? min : undefined;
 }
 
-function rectsFromHighlightObject(annotation: object): AnnotationRefRect[] {
-	const obj = annotation as {
-		segmentRects?: Array<{
-			origin?: { x?: number; y?: number };
-			size?: { width?: number; height?: number };
-		}>;
-		rect?: {
-			origin?: { x?: number; y?: number };
-			size?: { width?: number; height?: number };
-		};
-	};
-	const segs = obj.segmentRects?.length
-		? obj.segmentRects
-		: obj.rect
-			? [obj.rect]
-			: [];
-	// EmbedPDF rects are in PDF page points — we only need relative y order for
-	// same-page outline ties; store raw points normalized by a fake page height
-	// is wrong. Prefer leaving rects empty for highlights unless we have 0–1.
-	// Visual traces already store 0–1 rects on disk.
-	void segs;
-	return [];
-}
-
 function rectsFromVisual(
 	rects: PdfVisualNormalizedRect[],
 ): AnnotationRefRect[] {
@@ -240,7 +216,7 @@ export async function lookupAnnotationRef(
 		if (isTextMarkupObject(annotation as never)) {
 			const hl = annotation as Parameters<typeof highlightQuoteOf>[0];
 			const comment = obj.contents?.trim() ?? "";
-			const rects = rectsFromHighlightObject(annotation);
+			// PDF point coordinates cannot be normalized without page dimensions.
 			return {
 				kind: "highlight",
 				id,
@@ -250,7 +226,6 @@ export async function lookupAnnotationRef(
 				comment,
 				color: highlightColorOf(hl),
 				shape: textMarkupKindOf(hl),
-				...(rects.length ? { rects } : {}),
 			};
 		}
 		// Non-highlight annotation objects still jump by id if present.

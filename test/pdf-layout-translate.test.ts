@@ -260,24 +260,27 @@ describe("listTranslatableLayoutRegions", () => {
 		"参考文献",
 		"參考文獻",
 		"9. References",
-	])("preserves the standalone %s heading while keeping inline citations and appendices translatable", (title) => {
-		const list = listTranslatableLayoutRegions([
-			region({ id: "heading", kind: "header", pageIndex: 0, text: title }),
-			region({
-				id: "body",
-				kind: "text",
-				pageIndex: 0,
-				text: "References [1, 2] support our approach.",
-			}),
-			region({
-				id: "appendix",
-				kind: "header",
-				pageIndex: 1,
-				text: "A. Additional experiments",
-			}),
-		]);
-		expect(list.map((r) => r.id)).toEqual(["body", "appendix"]);
-	});
+	])(
+		"preserves the standalone %s heading while keeping inline citations and appendices translatable",
+		(title) => {
+			const list = listTranslatableLayoutRegions([
+				region({ id: "heading", kind: "header", pageIndex: 0, text: title }),
+				region({
+					id: "body",
+					kind: "text",
+					pageIndex: 0,
+					text: "References [1, 2] support our approach.",
+				}),
+				region({
+					id: "appendix",
+					kind: "header",
+					pageIndex: 1,
+					text: "A. Additional experiments",
+				}),
+			]);
+			expect(list.map((r) => r.id)).toEqual(["body", "appendix"]);
+		},
+	);
 
 	it("skips aside_text side-margin regions", () => {
 		const list = listTranslatableLayoutRegions([

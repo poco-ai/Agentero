@@ -716,31 +716,33 @@ describe("buildOptions / resolveSelected", () => {
 		expect(opts.find((o) => o.name === "Missing")).toBeUndefined();
 	});
 
-	it.each([
-		"missing",
-		"ready",
-	] as const)("omits a bundled historical default without its host (acpStatus=%s)", (acpStatus) => {
-		const staleRegistry: AgentListResponse = {
-			...registry,
-			defaultId: "claude-1",
-			agents: [...registry.agents, { ...claudeAgent, available: false }],
-		};
-		const opts = buildOptions(staleRegistry, {
-			...catalog,
-			entries: [
-				{
-					...claudeEntry,
-					binaryAvailable: false,
-					acpCommandAvailable: false,
-					acpBundled: true,
-					acpStatus,
-				},
-			],
-		});
+	it.each(["missing", "ready"] as const)(
+		"omits a bundled historical default without its host (acpStatus=%s)",
+		(acpStatus) => {
+			const staleRegistry: AgentListResponse = {
+				...registry,
+				defaultId: "claude-1",
+				agents: [...registry.agents, { ...claudeAgent, available: false }],
+			};
+			const opts = buildOptions(staleRegistry, {
+				...catalog,
+				entries: [
+					{
+						...claudeEntry,
+						binaryAvailable: false,
+						acpCommandAvailable: false,
+						acpBundled: true,
+						acpStatus,
+					},
+				],
+			});
 
-		expect(opts.map((o) => o.id)).toEqual(["reg-1"]);
-		expect(resolveSelected(opts, "claude-1", staleRegistry)?.id).toBe("reg-1");
-	});
+			expect(opts.map((o) => o.id)).toEqual(["reg-1"]);
+			expect(resolveSelected(opts, "claude-1", staleRegistry)?.id).toBe(
+				"reg-1",
+			);
+		},
+	);
 
 	it.each([
 		{
@@ -758,52 +760,51 @@ describe("buildOptions / resolveSelected", () => {
 			id: "legacy-claude",
 			template: "claude-acp",
 		},
-	] as const)("does not restore a failed catalog entry via registry ($registeredId / $id / $template)", ({
-		registeredId,
-		id,
-		template,
-	}) => {
-		const opts = buildOptions(
-			{
-				...registry,
-				agents: [...registry.agents, { ...claudeAgent, id, template }],
-			},
-			{
-				...catalog,
-				entries: [{ ...claudeEntry, acpStatus: "failed", registeredId }],
-			},
-		);
-
-		expect(opts.map((o) => o.id)).toEqual(["reg-1"]);
-	});
-
-	it.each([
-		"claude-acp",
-		"custom",
-	] as const)("uses current registry availability without a catalog (%s)", (template) => {
-		const state: AgentListResponse = {
-			...registry,
-			defaultId: "claude-1",
-			agents: [
-				...registry.agents,
-				{ ...claudeAgent, template, available: false },
-			],
-		};
-
-		expect(buildOptions(state, null).map((o) => o.id)).toEqual(["reg-1"]);
-		expect(
-			buildOptions(
+	] as const)(
+		"does not restore a failed catalog entry via registry ($registeredId / $id / $template)",
+		({ registeredId, id, template }) => {
+			const opts = buildOptions(
 				{
-					...state,
-					agents: state.agents.map((agent) => ({
-						...agent,
-						available: true,
-					})),
+					...registry,
+					agents: [...registry.agents, { ...claudeAgent, id, template }],
 				},
-				null,
-			).map((o) => o.id),
-		).toEqual(["claude-1", "reg-1"]);
-	});
+				{
+					...catalog,
+					entries: [{ ...claudeEntry, acpStatus: "failed", registeredId }],
+				},
+			);
+
+			expect(opts.map((o) => o.id)).toEqual(["reg-1"]);
+		},
+	);
+
+	it.each(["claude-acp", "custom"] as const)(
+		"uses current registry availability without a catalog (%s)",
+		(template) => {
+			const state: AgentListResponse = {
+				...registry,
+				defaultId: "claude-1",
+				agents: [
+					...registry.agents,
+					{ ...claudeAgent, template, available: false },
+				],
+			};
+
+			expect(buildOptions(state, null).map((o) => o.id)).toEqual(["reg-1"]);
+			expect(
+				buildOptions(
+					{
+						...state,
+						agents: state.agents.map((agent) => ({
+							...agent,
+							available: true,
+						})),
+					},
+					null,
+				).map((o) => o.id),
+			).toEqual(["claude-1", "reg-1"]);
+		},
+	);
 
 	it("keeps available catalog custom agents but ignores their historical probes", () => {
 		const opts = buildOptions(null, {

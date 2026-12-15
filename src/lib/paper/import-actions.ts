@@ -7,9 +7,7 @@
 import i18n from "@/i18n";
 import { track } from "@/lib/activity";
 import { isBackgroundTaskCancelledError } from "@/lib/core/background-tasks";
-import { commands } from "@/lib/core/bindings";
 import { errorText } from "@/lib/core/error";
-import { callApiResult } from "@/lib/core/ipc";
 import { logger } from "@/lib/core/logger";
 import { notifyError, notifySuccess, notifyWarning } from "@/lib/core/notify";
 import {
@@ -61,9 +59,7 @@ import {
 	shiftPaperSearchDraft,
 	uiStore,
 } from "@/lib/shell/ui-store";
-import { joinVaultPath } from "@/lib/vault";
 import { getVaultPath, refreshTree } from "@/lib/vault/store";
-import { toVaultRelative } from "@/lib/wiki";
 
 /** ⇧⌘I — expand the left rail (popover owns focus) and open the wand. */
 export function openMagicWand(): void {
@@ -222,6 +218,10 @@ async function enqueueLookupRun(
 			mode: inferLookupSource(input) === "skill" ? "skillLookup" : "lookup",
 			text: input,
 		},
+	}).catch((error) => {
+		if (expectTitleSearch && getVaultPath() === vaultPath)
+			settlePaperSearchDraft(input, null);
+		throw error;
 	});
 	if (expectTitleSearch) pendingSearchJobIds.add(job.id);
 	const settled = (async () => {
@@ -233,6 +233,8 @@ async function enqueueLookupRun(
 			pendingSearchJobIds.delete(job.id);
 		}
 	})().catch((e) => {
+		if (expectTitleSearch && getVaultPath() === vaultPath)
+			settlePaperSearchDraft(input, null);
 		if (isBackgroundTaskCancelledError(e)) return;
 		notifyError(`${input}: ${errorText(e)}`);
 	});
@@ -297,7 +299,7 @@ export async function runLookupImportJob(
 	}
 
 	// Tree / wiki / library refresh runs via the paper:imported handler.
-	if (result.skillCandidates.length > 0) {
+	if (getVaultPath() === vaultPath && result.skillCandidates.length > 0) {
 		setSkillImportDraft(result.skillCandidates);
 		await reportTaskPhase(
 			ctx,
@@ -310,6 +312,7 @@ export async function runLookupImportJob(
 		);
 	}
 
+	if (getVaultPath() !== vaultPath) return;
 	if (expectTitleSearch) {
 		const matched =
 			result.searchCandidates.find((group) => group.query === input) ??
@@ -342,19 +345,15 @@ export async function runLookupImportJob(
 		);
 	}
 
-	// Papers that already have a PDF after import: start layout now.
-	// Those still downloading enqueue layout after DownloadAssets completes —
-	// do not kick layout (or it fails with "No local PDF") before the file lands.
-	await finishImportedPapers(vaultPath, result, input);
+	finishImportedPapers(vaultPath, result, input);
 }
 
-/** Shared post-import tail of the lookup executors: tracking, layout for
- * papers that already have a PDF, and asset downloads for the rest. */
-async function finishImportedPapers(
+/** The Host schedules asset and layout work before returning the batch. */
+function finishImportedPapers(
 	vaultPath: string,
 	result: LookupBatchAddResult,
 	sourceInput: string,
-): Promise<void> {
+): void {
 	for (const paper of result.imported) {
 		if (paper.openreviewPdfIssue) {
 			notifyOpenReviewDownloadIssue(
@@ -391,77 +390,12 @@ async function finishImportedPapers(
 			});
 		}
 	}
-	for (const paper of result.imported) {
-		if (!paper.pdf) continue;
-		const abs = paper.paperDir
-			? paper.paperDir.replace(/[\\/]+$/, "")
-			: joinVaultPath(
-					vaultPath,
-					(paper.path || "").replace(/\\/g, "/").replace(/^\/+|\/+$/g, ""),
-				);
-		if (abs) {
-			const rel = toVaultRelative(vaultPath, abs)
-				.replace(/\\/g, "/")
-				.replace(/^\/+|\/+$/g, "");
-			void callApiResult(
-				() =>
-					commands.jobLayoutAnalyzeEnqueue({
-						vaultPath,
-						path: rel,
-						force: false,
-						autoTranslate: true,
-					}),
-				{ fallback: "layout analysis enqueue failed" },
-			);
-		}
-	}
-
 	if (result.errors.length > 0) {
 		const messages = result.errors.map((error) => formatLookupError(error));
 		for (const error of result.errors) {
 			logger.warn("lookup import failed", { error });
 		}
 		notifyError(messages.join("; "));
-	}
-
-	// Enqueue a DownloadAssets job for each newly imported paper that
-	// still lacks assets. Uses the CapsCache-backed query (§8.4) instead
-	// of the frontend tree walk; the runner is idempotent and backfills
-	// PAPER.md + layout.
-	const newPaths = result.imported
-		.filter((paper) => !paper.openreviewPdfIssue)
-		.map((r) => (r.path || "").replace(/\\/g, "/").replace(/^\/+|\/+$/g, ""))
-		.filter(Boolean);
-	if (newPaths.length === 0) return;
-	let needingAssets: string[] = [];
-	try {
-		needingAssets = await callApiResult(
-			() => commands.jobPapersNeedingAssets({ vaultPath }),
-			{ fallback: "collect papers needing assets failed" },
-		);
-	} catch (e) {
-		logger.warn("post-import asset check failed", { error: errorText(e) });
-	}
-	const needingSet = new Set(
-		needingAssets.map((p) => p.replace(/\\/g, "/").replace(/^\/+|\/+$/g, "")),
-	);
-	for (const rel of newPaths) {
-		if (!needingSet.has(rel)) continue;
-		void callApiResult(
-			() =>
-				commands.jobDownloadAssetsEnqueue({
-					vaultPath,
-					path: rel,
-					lane: "normal",
-					force: false,
-				}),
-			{ fallback: "download enqueue failed" },
-		).catch((e) =>
-			logger.warn("post-import download enqueue failed", {
-				rel,
-				error: errorText(e),
-			}),
-		);
 	}
 }
 
@@ -496,11 +430,11 @@ export async function runLookupBatchImportJob(
 			i18n.t("sidebar:lookup.batchDone", { count: result.imported.length }),
 		);
 	}
-	if (result.skillCandidates.length > 0) {
+	if (getVaultPath() === vaultPath && result.skillCandidates.length > 0) {
 		setSkillImportDraft(result.skillCandidates);
 	}
 
-	await finishImportedPapers(vaultPath, result, texts[0] ?? "");
+	finishImportedPapers(vaultPath, result, texts[0] ?? "");
 }
 
 /** Jobs queued by one chat-review confirm. */
@@ -617,6 +551,7 @@ export async function runSkillImportJob(
 	await reportTaskPhase(ctx, i18n.t("sidebar:lookup.skillImporting"));
 	const result: SkillImportResult[] = [];
 	for (const selection of selections) {
+		throwIfTaskCancelled(ctx);
 		if (selection.selectedNames.length === 0) continue;
 		result.push(
 			...(await installDiscoveredSkills({

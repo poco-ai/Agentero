@@ -230,7 +230,6 @@ async fn prepare(root: PathBuf) -> Result<ReflowFontFiles, FontFailure> {
 /// Prepare all six pinned fonts in the application cache. Concurrent windows
 /// share both success and failure. A later call verifies the cache again.
 #[tauri::command]
-#[specta::specta]
 pub async fn ensure_reflow_fonts(app: tauri::AppHandle) -> ApiResult<ReflowFontFiles> {
     type Preparation = OnceCell<Result<ReflowFontFiles, FontFailure>>;
     static PENDING: Mutex<Weak<Preparation>> = Mutex::new(Weak::new());

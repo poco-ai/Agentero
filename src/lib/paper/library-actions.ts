@@ -95,7 +95,7 @@ export async function discoverCitingPapers(): Promise<void> {
 	if (!vaultPath || libraryStore.getState().ioBusy) return;
 	setLibraryIoBusy("citing");
 	try {
-		await enqueueTaskSettled({ kind: "citingScan", vaultPath, path: "" });
+		await enqueueTaskSettled({ kind: "citingScan", vaultPath });
 	} catch (e) {
 		notifyError(errorText(e));
 	} finally {
@@ -136,7 +136,6 @@ export async function libraryExport(): Promise<void> {
 		await enqueueTaskSettled({
 			kind: "libraryIo",
 			vaultPath,
-			path: "",
 			params: { op: "export" },
 		});
 	} catch (e) {
@@ -164,7 +163,6 @@ export async function libraryExportSelection(params: {
 		await enqueueTaskSettled({
 			kind: "libraryIo",
 			vaultPath: params.vaultPath,
-			path: "",
 			params: {
 				op: "export",
 				format: params.format,
@@ -235,7 +233,6 @@ export async function libraryImport(parentDir?: string): Promise<void> {
 		await enqueueTaskSettled({
 			kind: "libraryIo",
 			vaultPath,
-			path: "",
 			params: { op: "import", parentDir: parentDir ?? null },
 		});
 	} catch (e) {
@@ -481,36 +478,12 @@ export async function readPaper(node: FileNode): Promise<void> {
 export async function downloadAllMissingAssets(): Promise<void> {
 	const vaultPath = getVaultPath();
 	if (!vaultPath) return;
-	// CapsCache-backed query (§8.4) replaces the frontend tree walk.
-	let queue: string[] = [];
 	try {
-		queue = await callApiResult(
-			() => commands.jobPapersNeedingAssets({ vaultPath }),
-			{ fallback: "collect papers needing assets failed" },
-		);
+		await callApiResult(() => commands.jobDownloadMissingAssets(vaultPath), {
+			fallback: "enqueue missing assets failed",
+		});
 	} catch (e) {
 		notifyError(errorText(e));
-		return;
-	}
-	if (!queue.length) return;
-
-	for (const rel of queue) {
-		if (!rel) continue;
-		void callApiResult(
-			() =>
-				commands.jobDownloadAssetsEnqueue({
-					vaultPath,
-					path: rel,
-					lane: "idle",
-					force: false,
-				}),
-			{ fallback: "download enqueue failed" },
-		).catch((e) =>
-			logger.warn("bulk download enqueue failed", {
-				rel,
-				error: errorText(e),
-			}),
-		);
 	}
 }
 
@@ -663,7 +636,6 @@ export async function syncLibraryPublication(
 		await enqueueTask({
 			kind: "metadataRefresh",
 			vaultPath,
-			path: "",
 			params: { papers, syncPaths },
 		});
 	} catch (e) {
@@ -692,7 +664,6 @@ export async function refreshLibraryCitations(
 		await enqueueTask({
 			kind: "metadataRefresh",
 			vaultPath,
-			path: "",
 			params: { mode: "citations", syncPaths },
 		});
 	} catch (e) {

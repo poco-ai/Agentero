@@ -9,8 +9,10 @@ local json = dofile(kpse.find_file("rtex-json.lua", "lua") or "rtex-json.lua")
 local dl = dofile(kpse.find_file("rtex-dl.lua", "lua") or "rtex-dl.lua")
 local dlbin = dofile(kpse.find_file("rtex-dl-bin.lua", "lua") or "rtex-dl-bin.lua")
 local P = dofile(kpse.find_file("rtex-pic.lua", "lua") or "rtex-pic.lua")
+local counters = dofile(kpse.find_file("rtex-counters.lua", "lua") or "rtex-counters.lua")
 local gettime = os.gettimeofday
 local pack, format, floor = string.pack, string.format, math.floor
+local find, match, sub = string.find, string.match, string.sub
 local stdin = io.stdin
 
 local resp
@@ -55,255 +57,11 @@ function S.on_error(...)
                               line = tex.inputlineno }
 end
 
--- Engine-state fingerprint ------------------------------------------------------------------
--- Everything a paragraph compile must leave untouched. The current font is excluded: it is
--- legitimately changed at the outer level by the font-selection tokens, and tracked separately.
-local FP_CATCODES = { 92, 123, 125, 36, 38, 35, 94, 95, 37, 126 }
-local tex_get, getcatcode, getcount, gettoks = tex.get, tex.getcatcode, tex.getcount, tex.gettoks
-local create = token.create
-local IFTRUE_MODE = create("iftrue").mode
--- Token objects report the *current* meaning of their control sequence (E24), so the kernel
--- conditionals are created once and only their mode is read per compile.
-local FP_IFS = {}
-local function ifmode(name)
-  local ok, t = pcall(create, name)
-  return ok and t and t.mode or -1
-end
-local function fp_if(i, name)
-  local t = FP_IFS[i]
-  if t == nil then
-    local ok, tok = pcall(create, name)
-    t = ok and tok or false
-    FP_IFS[i] = t
-  end
-  return t and t.mode or -1
-end
-local FP_N = 10 + #FP_CATCODES + 10
--- The fingerprint is an array (compared element-wise against the baseline: no string building
--- on the hot path); S.fp_string renders it for the fatal report.
-function S.fingerprint(fp)
-  fp = fp or {}
-  fp[1], fp[2], fp[3] = tex.currentgrouplevel, tex.nest.ptr, tex.interactionmode
-  fp[4], fp[5], fp[6], fp[7] = gettoks("everypar"), tex_get("hsize"), tex_get("parindent"), tex_get("language")
-  fp[8], fp[9], fp[10] = fp_if(1, "if@inlabel"), fp_if(2, "if@newlist"), fp_if(3, "if@minipage")
-  local n = 10
-  for i = 1, #FP_CATCODES do n = n + 1; fp[n] = getcatcode(FP_CATCODES[i]) end
-  for i = 0, 9 do n = n + 1; fp[n] = getcount(i) end
-  return fp
-end
-function S.fp_equal(a, b)
-  for i = 1, FP_N do if a[i] ~= b[i] then return false end end
-  return true
-end
-function S.fp_string(fp) return table.concat(fp, "|", 1, FP_N) end
-local fp_scratch = {}
--- Baseline taken once the server is idle at the outer level (init, and again after each
--- font change at the outer level); every compile must end in this state.
-S.fp_base = nil
-S.font_outer = nil
+local C = dofile(kpse.find_file("rtex-serve-context.lua", "lua") or "rtex-serve-context.lua")(S)
+local IFTRUE_MODE, create, fp_scratch, getcount, ifmode, install_context, setglue, tex_set =
+  C.IFTRUE_MODE, C.create, C.fp_scratch, C.getcount, C.ifmode, C.install_context, C.setglue, C.tex_set
 
--- Context replay -------------------------------------------------------------------------------
--- \everypar contents that may be replayed verbatim (anything else makes the unit
--- background-only on the host side; the server refuses it too): the kernel's own patterns after
--- a heading (\@afterheading), after an environment (\@doendpe), in a box (\@setminipage), and
--- microtype's \leftprotrusion.
-local EVERYPAR_PATTERNS = {
-  [""] = true,
-  ["\\if@nobreak \\@nobreakfalse \\clubpenalty \\@M \\if@afterindent \\else {\\setbox \\z@ \\lastbox }\\fi \\else \\clubpenalty \\@clubpenalty \\everypar {}\\fi "] = true,
-  ["\\if@nobreak \\@nobreakfalse \\clubpenalty \\@M \\setbox \\z@ \\lastbox \\else \\clubpenalty \\@clubpenalty \\everypar {}\\fi "] = true,
-  ["{\\setbox \\z@ \\lastbox }\\everypar {}\\@endpefalse "] = true,
-  ["\\@minipagefalse \\everypar {}"] = true,
-}
-local function everypar_allowed(ep)
-  local e = ep:gsub("^\\leftprotrusion ", ""):gsub("\\leftprotrusion $", "")
-  return EVERYPAR_PATTERNS[e] or false
-end
-local FLOAT_ENVS = { figure = "columnwidth", table = "columnwidth", ["figure*"] = "textwidth", ["table*"] = "textwidth" }
--- LaTeX counters (c@<name>) known at start-up; replayed per unit and restored after each compile
-S.counter_names = {}
-S.counter_base = {}
-S.the_base = {}
--- idle meanings of the macros the capture reports (looked up lazily)
--- \iftrue / \iffalse for a \newif switch (no token.get_meaning for a primitive), else nil
-local IFTRUE, IFFALSE
-local function if_meaning(name)
-  local ok, t = pcall(create, name)
-  if not ok or not t or t.cmdname ~= "if_test" then return nil end
-  IFTRUE = IFTRUE or create("iftrue")
-  IFFALSE = IFFALSE or create("iffalse")
-  if t.mode == IFTRUE.mode then return "\\iftrue" elseif t.mode == IFFALSE.mode then return "\\iffalse" end
-  return nil
-end
-S.if_meaning = if_meaning
-S.macro_base = setmetatable({}, { __index = function(t, name)
-  local m = nil
-  if token.get_meaning then
-    local ok, mm = pcall(token.get_meaning, name)
-    if ok then m = mm end
-  end
-  if m == nil then
-    local ok, b = pcall(token.get_macro, name)
-    m = ok and b and ("->" .. b) or if_meaning(name) or false
-  end
-  rawset(t, name, m)
-  return m
-end })
--- token.get_meaning gives "#1#2->body" (no "macro:" prefix, no \long): rebuild the
--- definition as \def\name#1#2{body}, \long when the server's current meaning is a long macro
--- or the name is undefined here (\newcommand defines long macros); nil when not a macro meaning
-function S.def_from_meaning(name, m)
-  local params, body = m:match("^(.-)%->(.*)$")
-  if not params then return nil end
-  local pre = "\\long"
-  local ok, t = pcall(create, name)
-  if ok and t and t.cmdname == "call" then pre = "" end
-  return pre .. "\\def\\" .. name .. params .. "{" .. body .. "}"
-end
-
--- Contexts are preprocessed when installed: parameter tables become flat arrays, and the
--- NFSS selection string is built once.
-local tex_set, setglue = tex.set, tex.setglue
-local function install_context(id, ctx)
-  local ints, dims, glues = {}, {}, {}
-  -- Contexts are installed while the server idles at the outer level, and the unit box
-  -- inherits that level's parameters, so only integer and dimen parameters that differ from
-  -- the idle values need replaying. Glue parameters are always replayed: \selectfont at the
-  -- outer level (font changes between requests) rewrites \baselineskip.
-  for k, v in pairs(ctx.ints or {}) do
-    local ok, cur = pcall(tex_get, k)
-    if not ok or cur ~= v then ints[#ints + 1] = k; ints[#ints + 1] = v end
-  end
-  for k, v in pairs(ctx.dims or {}) do
-    local ok, cur = pcall(tex_get, k)
-    if not ok or cur ~= v then dims[#dims + 1] = k; dims[#dims + 1] = v end
-  end
-  for k, v in pairs(ctx.glues or {}) do glues[#glues + 1] = { k, v[1] or 0, v[2] or 0, v[3] or 0, v[4] or 0, v[5] or 0 } end
-  ctx.a_ints, ctx.a_dims, ctx.a_glues = ints, dims, glues
-  -- tokens after \bgroup: counters (TeX assignments, local to the group; `page` is never
-  -- replayed), \if@nobreak and friends, \everypar replay, float-box emulation
-  local kind, name = ctx.kind or "par", ctx.name
-  local extra = {}
-  local names = {}
-  for k, v in pairs(ctx.counters or {}) do
-    -- only counters that are valid control words (biblatex has `bbx:relatedcount`), that the
-    -- server knows, that differ from its idle value, and never the page counter
-    if S.counter_base[k] ~= nil and S.counter_base[k] ~= v and k ~= "page" and k:match("^[%a@]+$") then names[#names + 1] = k end
-  end
-  table.sort(names)
-  for _, k in ipairs(names) do extra[#extra + 1] = format("\\c@%s=%d ", k, ctx.counters[k]) end
-  -- \the<counter> formats that differ from the idle ones (\appendix, \renewcommand{\thesection})
-  local fnames = {}
-  for k, v in pairs(ctx.thefmt or {}) do
-    if S.the_base[k] ~= nil and S.the_base[k] ~= v and k:match("^[%a@]+$") then fnames[#fnames + 1] = k end
-  end
-  table.sort(fnames)
-  for _, k in ipairs(fnames) do extra[#extra + 1] = format("\\def\\the%s{%s}", k, ctx.thefmt[k]) end
-  -- macros the body (re)defines, in the meaning they had at the unit ("macro:#1->body")
-  local mnames = {}
-  for k, v in pairs(ctx.macros or {}) do
-    if k:match("^[%a@]+$") and S.macro_base[k] ~= v then mnames[#mnames + 1] = k end
-  end
-  table.sort(mnames)
-  for _, k in ipairs(mnames) do
-    local d = S.def_from_meaning(k, ctx.macros[k])
-    if d then extra[#extra + 1] = d end
-  end
-  -- \newif switches (glossaries' first-use \ifglo@<label>@flag): their value at the unit,
-  -- local to the compile; a compile that sets one globally (\gls) has it reset to the idle
-  -- value right after its group, so no compile sees another's first use
-  local snames, after = {}, {}
-  for k, v in pairs(ctx.macros or {}) do
-    if (v == "\\iftrue" or v == "\\iffalse") and k:match("^[%w@:%-_.]+$") then snames[#snames + 1] = k end
-  end
-  table.sort(snames)
-  for _, k in ipairs(snames) do
-    local base = S.macro_base[k]
-    if base == "\\iftrue" or base == "\\iffalse" then
-      if base ~= ctx.macros[k] then
-        extra[#extra + 1] = "\\expandafter\\let\\csname " .. k .. "\\endcsname" .. ctx.macros[k] .. " "
-      end
-      after[#after + 1] = "\\expandafter\\global\\expandafter\\let\\csname " .. k .. "\\endcsname" .. base .. " "
-    end
-  end
-  ctx.after_group = table.concat(after)
-  extra[#extra + 1] = ctx.nobreak and "\\@nobreaktrue " or "\\@nobreakfalse "
-  extra[#extra + 1] = ctx.afterindent and "\\@afterindenttrue " or "\\@afterindentfalse "
-  extra[#extra + 1] = ctx.noskipsec and "\\@noskipsectrue " or "\\@noskipsecfalse "
-  local ep = ctx.everypar or ""
-  if ep ~= "" then extra[#extra + 1] = "\\everypar{" .. ep .. "}" end
-  ctx.float = kind == "env" and name and FLOAT_ENVS[name] or nil
-  if ctx.float then
-    -- what \@xfloat does to the float box content; \@floatboxreset is the kernel's
-    -- \reset@font\normalsize\@setminipage, or the class's version replayed with the macros above
-    extra[#extra + 1] = "\\def\\@captype{" .. name:gsub("%*$", "") .. "}\\hsize\\" .. ctx.float .. "\\@parboxrestore\\@floatboxreset "
-  end
-  ctx.head_extra = table.concat(extra)
-  ctx.tail_extra = ctx.float and "\\par\\vskip\\z@skip" or ""
-  local b = ctx.begin
-  local n = b and b.nfss
-  if n and n.family then
-    ctx.nfss_tokens = format("\\fontencoding{%s}\\fontfamily{%s}\\fontseries{%s}\\fontshape{%s}\\fontsize{%s}{%s}\\selectfont",
-      n.enc or "TU", n.family, n.series or "m", n.shape or "n", n.size or "10", n.baselineskip or "12pt")
-  else
-    ctx.nfss_tokens = ""
-  end
-  ctx.color = b and b.color
-  if ctx.color == "0 g 0 G" or ctx.color == "" then ctx.color = nil end
-  ctx.everypar_ok = everypar_allowed(ctx.everypar or "")
-  S.contexts[id] = ctx
-end
-
--- A line without its % comment (\% is a percent sign).
-local function uncommented(line)
-  local i = 1
-  while true do
-    local j = line:find("[\\%%]", i)
-    if not j then return line end
-    if line:byte(j) == 37 then return line:sub(1, j - 1) end
-    i = j + 2
-  end
-end
-
--- The vertical material a unit may start with (eligibility.rs vertical_prefix_len): where the
--- command at p and its {argument} end, or nil.
-local VERTICAL = { "vspace%*", "vspace", "noindent", "newpage", "clearpage", "pagebreak",
-                   "smallskip", "medskip", "bigskip", "vfill", "centering" }
-local function vertical_end(s, p)
-  for _, v in ipairs(VERTICAL) do
-    local q = s:match("^\\" .. v .. "()", p)
-    if q and not s:find("^%a", q) then return s:match("^%b{}()", q) or q end
-  end
-end
-
--- Strip the \begin{float}[opt] ... \end{float} wrapper: the content is typeset directly in the
--- unit box with the float-box state replayed by head_extra. Blank lines, comment lines and
--- vertical material before the \begin act on the page, not on the float box, and go too, as
--- do comments after the \end; what goes before the content is replaced by its newlines, so
--- the content keeps its source line numbers (cur.lines, pics_by_line).
-local function float_content(source, name)
-  local n = name:gsub("%*", "%%*")
-  local p = 1
-  while true do
-    p = source:match("^%s*()", p)
-    if source:find("^%%", p) then
-      p = source:match("^[^\n]*()", p)
-    else
-      local q = vertical_end(source, p)
-      if not q then break end
-      p = q
-    end
-  end
-  local b = source:match("^\\begin%s*{" .. n .. "}%s*%b[]()", p) or source:match("^\\begin%s*{" .. n .. "}()", p)
-  if not b then return source end
-  -- the \end ends the last line with anything before its comment
-  local inner, last = source:sub(b), nil
-  for s, line in (inner .. "\n"):gmatch("()([^\n]*)\n") do
-    if uncommented(line):find("%S") then last = s end
-  end
-  local head = last and uncommented(inner:match("^[^\n]*", last)):match("^(.-)\\end%s*{" .. n .. "}%s*$")
-  if not head then return source end
-  return source:sub(1, b - 1):gsub("[^\n]+", "") .. inner:sub(1, last - 1) .. head
-end
+local float_content = dofile(kpse.find_file("rtex-serve-source.lua", "lua") or "rtex-serve-source.lua").float_content
 
 -- An error in a Lua function TeX calls during a compile is reported by TeX and swallowed in
 -- batch mode: the compile goes on and, if the error was in S.finish, no result is ever sent,
@@ -358,8 +116,18 @@ local head_tokens, tail_after_group  -- built in init once the \luafunction slot
 -- reports the names and the session demotes the unit and restarts the engine.
 local function cs_names(source)
   local seen, names = {}, {}
-  for name in source:gmatch("\\(%a+)") do
-    if not seen[name] then seen[name] = true; names[#names + 1] = name end
+  -- what gmatch("\\(%a+)") finds, with a plain search for each backslash (several times faster)
+  local pos = 1
+  while true do
+    local b = find(source, "\\", pos, true)
+    if not b then break end
+    local name = match(source, "^%a+", b + 1)
+    if name then
+      if not seen[name] then seen[name] = true; names[#names + 1] = name end
+      pos = b + 1 + #name
+    else
+      pos = b + 1
+    end
   end
   return names
 end
@@ -440,7 +208,15 @@ function S.begin_compile(req_id, ctx_id, source, pics)
   if ctx.float then source = float_content(source, ctx.name) end
   local lines = {}
   local n = 0
-  for line in (source .. "\n"):gmatch("(.-)\n") do n = n + 1; lines[n] = line end
+  -- the lines of the source (a plain search: gmatch("(.-)\n") is several times slower)
+  local pos = 1
+  while true do
+    local e = find(source, "\n", pos, true)
+    n = n + 1
+    if not e then lines[n] = sub(source, pos); break end
+    lines[n] = sub(source, pos, e - 1)
+    pos = e + 1
+  end
   if n > 0 and lines[n] == "" then lines[n] = nil end
   local pics_by_line = nil
   if type(pics) == "table" then
@@ -459,14 +235,80 @@ function S.begin_compile(req_id, ctx_id, source, pics)
   -- our own tokens use @ as a letter (kernel switches, float emulation); the source keeps the
   -- document's catcodes
   tex.print(S.cct, ftoks .. head_tokens .. ctx.head_extra)
-  tex.print(lines)
+  -- `tex.print` hands TeX the tokens directly and does not run the `process_input_buffer`
+  -- callbacks a file read runs; packages hook them to preprocess each line (ctex/luatexja ends a
+  -- line whose last character is CJK with a comment, so a source line break adds no space). Run
+  -- the registered callback -- the one a file read would run, chaining every package's hook -- on
+  -- every line before printing it, so the fast compile sees the same source a file read would.
+  local filter = callback and callback.find and callback.find("process_input_buffer")
+  local printed = lines
+  if filter then
+    printed = {}
+    for i = 1, #lines do
+      local ok, transformed = pcall(filter, lines[i])
+      printed[i] = (ok and type(transformed) == "string") and transformed or lines[i]
+    end
+  end
+  tex.print(printed)
   tex.print(S.cct, ctx.tail_extra .. "\\par\\egroup\\endgroup" .. ctx.after_group .. tail_after_group)
   S.current.t_printed = gettime()
 end
 
+-- A float compiles into \rtex@floatbox (rtex-serve-context.lua): \@xfloat's \color@vbox
+-- holding the float's own \vbox between colour whatsits. That \vbox is opened in place and the
+-- list goes into the unit box; a box made otherwise (float.sty's styles frame it) goes in with
+-- its list as it is.
+local VLIST, WHATSIT = node.id("vlist"), node.id("whatsit")
+function S.float_contents()
+  local b = tex.getbox("rtex@floatbox")
+  if not b then return end
+  -- the list moves out; the empty box stays in the register until the next float replaces it
+  local head, inner = b.head, nil
+  b.head = nil
+  for n in node.traverse(head) do
+    if n.id == VLIST and not inner then inner = n
+    elseif n.id ~= WHATSIT then inner = false; break end
+  end
+  if inner then
+    local list, prev, next = inner.head, inner.prev, inner.next
+    inner.head, inner.prev, inner.next = nil, nil, nil
+    node.free(inner)
+    if list then
+      local tail = node.tail(list)
+      if prev then prev.next = list; list.prev = prev else head = list end
+      if next then tail.next = next; next.prev = tail end
+    else
+      if prev then prev.next = next else head = next end
+      if next then next.prev = prev end
+    end
+  end
+  if head then node.write(head) end
+end
+
 -- graphicx hook (driver): image resource index -> file
 S.images = {}
+-- The graphicx hook passes \lastsavedimageresourceindex, which is the image's PDF object
+-- number, while IMAGE display-list items carry the image rule's index (LuaTeX's image index,
+-- counted over all images, cached pictures included). An \useimageresource in a scratch box
+-- gives the rule, and so the index; it creates no image and ships nothing.
+function S.image_rule_index(objnum)
+  S._rule_index = nil
+  tex.runtoks(function()
+    tex.sprint("\\begingroup\\setbox0\\hbox{\\useimageresource " .. objnum ..
+               "}\\directlua{rtex_serve._rule_index = rtex_serve.box_image_index(0)}\\endgroup")
+  end)
+  return S._rule_index or objnum
+end
+function S.box_image_index(b)
+  local box = tex.box[b]
+  if not box then return nil end
+  for n in node.traverse_id(node.id("rule"), box.head) do
+    if n.subtype == 2 and n.index then return n.index end
+  end
+  return nil
+end
 function S.image(index, file, page, pages)
+  index = S.image_rule_index(index)
   S.images[tostring(index)] = { index = index, file = file, page = tonumber(page) or 1, pages = pages }
   S.images_used = true
 end
@@ -499,10 +341,12 @@ local function restore_counters(cur)
   local cb = S.counter_base
   local start = cur.ctx and cur.ctx.counters or {}
   local advanced = nil
+  local reg = S.counter_reg
   for name, v in pairs(cb) do
-    local now = getcount("c@" .. name)
+    local r = reg[name]
+    local now = getcount(r)
     if now ~= v then
-      tex.setcount("global", "c@" .. name, v)
+      tex.setcount("global", r, v)
       if name ~= "page" and now ~= (start[name] or v) then
         advanced = advanced or {}
         advanced[name] = now
@@ -600,118 +444,7 @@ finish_body = function(cur)
   S.requests = S.requests + 1
 end
 
--- Profile the replay overhead (diagnostic only; uses tex.runtoks, which leaks one input level per
--- call, so do not run it thousands of times in a long-lived server).
-function S.profile(req)
-  local ctx = S.contexts[req.ctx]
-  local n = req.n or 50
-  local function med(t) table.sort(t); return floor(t[(#t + 1) // 2] * 1e6 + 0.5) end
-  local ptrs = {}
-  local function timeit(f)
-    local r = {}
-    local p0 = status.input_ptr
-    for _ = 1, n do local a = gettime(); f(); r[#r + 1] = gettime() - a end
-    ptrs[#ptrs + 1] = format("%d->%d", p0, status.input_ptr)
-    return med(r)
-  end
-  local lines = {}
-  for line in ((req.source or "") .. "\n"):gmatch("(.-)\n") do lines[#lines + 1] = line end
-  local out = {}
-  S.current = { ctx = ctx }
-  out.empty_runtoks = timeit(function() tex.runtoks(function() tex.print("\\relax") end) end)
-  out.apply_only = timeit(function() S.apply() end)
-  out.fingerprint = timeit(function() S.fingerprint() end)
-  out.group_box_empty = timeit(function()
-    tex.runtoks(function() tex.print("\\begingroup\\global\\setbox\\rtexbox\\vbox\\bgroup\\luafunction" .. S.fn_apply .. " \\par\\egroup\\endgroup") end)
-  end)
-  out.print_source_only = timeit(function()
-    tex.runtoks(function() tex.print("\\begingroup\\global\\setbox\\rtexbox\\vbox\\bgroup") tex.print(lines) tex.print("\\par\\egroup\\endgroup") end)
-  end)
-  out.full_compile = timeit(function()
-    tex.runtoks(function()
-      tex.print(S.cct, "\\begingroup\\global\\setbox\\rtexbox\\vbox\\bgroup\\luafunction" .. S.fn_apply .. " " .. (ctx.head_extra or ""))
-      tex.print(lines)
-      tex.print(S.cct, (ctx.tail_extra or "") .. "\\par\\egroup\\endgroup")
-    end)
-  end)
-  S.current = nil
-  -- bare walk: node ids and next pointers only, recursing into boxes (lower bound for traversal)
-  local D = node.direct
-  local getid, getnext, getlist = D.getid, D.getnext, D.getlist
-  local hl, vl, gl = node.id("hlist"), node.id("vlist"), node.id("glyph")
-  local counts = { nodes = 0, glyphs = 0, boxes = 0 }
-  local function bare(list)
-    local n = list
-    while n do
-      local id = getid(n)
-      counts.nodes = counts.nodes + 1
-      if id == hl or id == vl then counts.boxes = counts.boxes + 1; bare(getlist(n))
-      elseif id == gl then counts.glyphs = counts.glyphs + 1 end
-      n = getnext(n)
-    end
-  end
-  out.walk_only = timeit(function() counts = { nodes = 0, glyphs = 0, boxes = 0 }; bare(getlist(D.todirect(tex.box[S.boxnum]))) end)
-  out.node_counts = counts
-  local getfont, getchar, getexpansion, getoffsets, getwidth = D.getfont, D.getchar, D.getexpansion, D.getoffsets, D.getwidth
-  local pack = string.pack
-  local function fields(list)
-    local n = list
-    while n do
-      local id = getid(n)
-      if id == hl or id == vl then fields(getlist(n))
-      elseif id == gl then local f, c, ef = getfont(n), getchar(n), getexpansion(n); local xo, yo = getoffsets(n); local w = getwidth(n); local s = pack("<I4I4i4i4", c, 1, w, w) end
-      n = getnext(n)
-    end
-  end
-  out.walk_fields_pack = timeit(function() fields(getlist(D.todirect(tex.box[S.boxnum]))) end)
-  -- section timing of the binary traversal
-  do
-    local box = D.todirect(tex.box[S.boxnum])
-    local hl2 = node.id("hlist")
-    local lines_t, nl = 0, 0
-    local gt = os.gettimeofday
-    local a = gt()
-    for _ = 1, n do
-      local st = dl._new_state_bin()
-      local m = getlist(box)
-      local cur_v = 0
-      while m do
-        if getid(m) == hl2 then
-          local w, h, d = D.getwhd(m)
-          cur_v = cur_v + h
-          local b = gt()
-          st:begin_line(m, 0, 1, 0, cur_v, w, h, d)
-          dl._hlist_out(st, m, 0, cur_v)
-          st:end_line()
-          lines_t = lines_t + (gt() - b)
-          nl = nl + 1
-          cur_v = cur_v + d
-        end
-        m = getnext(m)
-      end
-      st:bin_flush_run()
-    end
-    out.sections = { per_line_us = math.floor(lines_t / nl * 1e6 + 0.5), lines = nl // n, loop_total_us = math.floor((gt() - a) / n * 1e6 + 0.5) }
-  end
-  out.traverse = timeit(function() dl.paragraph(tex.box[S.boxnum]) end)
-  out.traverse_binary = timeit(function() dl.paragraph_binary(tex.box[S.boxnum]) end)
-  collectgarbage("stop")
-  out.traverse_binary_nogc = timeit(function() dl.paragraph_binary(tex.box[S.boxnum]) end)
-  out.walk_fields_pack_nogc = timeit(function() fields(getlist(D.todirect(tex.box[S.boxnum]))) end)
-  out.full_compile_nogc = timeit(function()
-    tex.runtoks(function()
-      tex.print("\\begingroup\\global\\setbox\\rtexbox\\vbox\\bgroup\\luafunction" .. S.fn_apply .. " ")
-      tex.print(lines)
-      tex.print("\\par\\egroup\\endgroup")
-    end)
-  end)
-  collectgarbage("restart")
-  out.lua_heap_kb = math.floor(collectgarbage("count"))
-  local r = dl.paragraph(tex.box[S.boxnum])
-  out.encode = timeit(function() dlbin.encode(r) end)
-  out.n = n
-  send{ op = "profile", req = req.req, us = out, input_ptr_track = ptrs, input_ptr = status.input_ptr }
-end
+dofile(kpse.find_file("rtex-serve-profile.lua", "lua") or "rtex-serve-profile.lua")(S, dl, dlbin, send)
 
 function S.stats()
   send{ op = "stats", requests = S.requests, font_nextid = font.nextid(), node_mem = status.node_mem_usage,
@@ -760,7 +493,17 @@ function S.init(boxnum, countnum, cctnum)
   end
   local path = os.getenv("RTEX_RESP")
   local err
-  resp, err = io.open(path, "wb")
+  if stdin == io.stdin then
+    -- a FIFO: a write-only open(2) blocks until there is a reader, forever when the host died
+    -- during the preamble. A read-write open never blocks and is a reader itself, so the
+    -- write-only open returns at once; with it closed again, a dead host shows as a failed
+    -- write (EPIPE) or end of file on stdin, and the server exits.
+    local rw = io.open(path, "r+b")
+    resp, err = io.open(path, "wb")
+    if rw then rw:close() end
+  else
+    resp, err = io.open(path, "wb")
+  end
   assert(resp, "cannot open response channel " .. tostring(path) .. ": " .. tostring(err))
   resp:setvbuf("full", 1 << 16)
   luatexbase.add_to_callback("show_error_hook", S.on_error, "rtex-serve")
@@ -780,14 +523,18 @@ function S.init(boxnum, countnum, cctnum)
   -- images for the display-list traversal
   S.picctl = P.new(cctnum)
   dl.pic_images = S.cache_images
+  tex.print(cctnum, "\\newbox\\rtex@floatbox ")
   tex.print(cctnum, "\\def\\rtex@picns{rtex_serve}\\def\\rtex@picenvs{" .. table.concat(P.PICTURE_ENVS, ",") ..
             "}\\input{rtex-pic.tex}\\rtex@wrappicall ")
-  -- LaTeX counters: idle values restored after every compile
-  local ck = token.get_macro("cl@@ckpt") or ""
-  for name in ck:gmatch("\\@elt%s*{([^}]*)}") do
+  -- LaTeX counters, and count registers named like them (rtex-counters.lua): idle values
+  -- restored after every compile
+  for _, name in ipairs(counters.names()) do
     local ok, v = pcall(getcount, "c@" .. name)
     if ok then
       S.counter_names[#S.counter_names + 1] = name; S.counter_base[name] = v
+      local okt, t = pcall(create, "c@" .. name)
+      local reg = okt and t and t.cmdname == "assign_int" and t.index
+      S.counter_reg[name] = (reg and getcount(reg) == v) and reg or ("c@" .. name)
       local okm, body = pcall(token.get_macro, "the" .. name)
       S.the_base[name] = okm and body or nil
     end

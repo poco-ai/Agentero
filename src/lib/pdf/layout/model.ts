@@ -20,7 +20,7 @@ export async function getLayoutModelStatus(): Promise<LayoutModelStatus | null> 
 }
 
 function modelDownloadSpec() {
-	return { kind: "modelDownload", vaultPath: "", path: "" } as const;
+	return { kind: "modelDownload" } as const;
 }
 
 /**

@@ -3,7 +3,7 @@
 use crate::app::command_util::vault_path_arg;
 use crate::app::vault_session::holder_key;
 use crate::app::vault_session::VaultHolders;
-use crate::core::error::{map_err, ApiResult};
+use crate::core::error::{map_err, ApiResult, AppError};
 use crate::core::log_util::{trunc, OpTimer};
 use crate::features::jobs::{emit_job_changed, JobCenter};
 use crate::features::paper::catalog::CapsCache;
@@ -14,24 +14,22 @@ use tauri::Manager;
 /// Paired with [`vault_release`]: a window holds a vault for as long as its
 /// frontend `vault:opened` scope is live (hold in setup, release in teardown),
 /// so the vault-global release below only runs when the last window lets go.
-/// Idempotent per (vault, window).
+/// Returns the lease required to release this activation.
 #[tauri::command]
-#[specta::specta]
-pub async fn vault_hold(window: tauri::WebviewWindow, path: String) -> ApiResult<()> {
+pub async fn vault_hold(window: tauri::WebviewWindow, path: String) -> ApiResult<u64> {
     let op = OpTimer::start_with("vault_hold", format!("path={}", trunc(&path, 200)));
     if let Err(err) = vault_path_arg(&path) {
         op.finish_err(&err);
         return map_err(err);
     }
-    // Ordering: the holder-set mutation below has no await, so the observed
-    // order comes from the single-threaded frontend sender; no FIFO is assumed
-    // (async commands are spawned onto the runtime, and the canonicalization
-    // awaited below already yields to the blocking pool). A theoretical
-    // hold/release reorder leaves a stale hold that the window-destroyed drain
-    // in `app::mod` cleans up.
+    let holders = window.state::<VaultHolders>();
+    let lease = holders.reserve(window.label());
     let key = holder_key(&path).await;
-    window.state::<VaultHolders>().hold(&key, window.label());
-    op.finish_result(Ok(()))
+    let _transition = holders.transitions.lock().await;
+    if !holders.hold(&key, window.label(), lease) {
+        return op.finish_result(Err(AppError::message("vault hold superseded")));
+    }
+    op.finish_result(Ok(lease))
 }
 
 /// Release Host-side resources held for a vault the app switched away from.
@@ -40,11 +38,11 @@ pub async fn vault_hold(window: tauri::WebviewWindow, path: String) -> ApiResult
 /// orchestrates the cross-feature release sequence, and only once the calling
 /// window was the last holder of the vault (see [`VaultHolders`]).
 #[tauri::command]
-#[specta::specta]
 pub async fn vault_release(
     app: tauri::AppHandle,
     window: tauri::WebviewWindow,
     path: String,
+    lease: u64,
 ) -> ApiResult<()> {
     let op = OpTimer::start_with("vault_release", format!("path={}", trunc(&path, 200)));
     if let Err(err) = vault_path_arg(&path) {
@@ -56,18 +54,15 @@ pub async fn vault_release(
     // `evict_catalog_conn` re-canonicalize internally, so this is idempotent).
     let key = holder_key(&path).await;
 
-    // Window-level scope: other windows may still hold this vault open, so the
-    // global release below only runs when this call drops the last holder.
-    // No record for `key` returns false — a mismatched release must not drop
-    // resources another window still holds. A canonicalize miss leaves the
-    // canonical entry for the window-destroyed drain.
-    crate::features::agent::hosted_turn::revoke_window(
-        window.label(),
-        Some(std::path::Path::new(&key)),
-    );
-    let last_holder = window.state::<VaultHolders>().release(&key, window.label());
-    if last_holder {
-        release_vault_resources(&app, std::path::Path::new(&key)).await;
+    let holders = window.state::<VaultHolders>();
+    if let Some(last) = holders.release(&key, window.label(), lease) {
+        crate::features::agent::hosted_turn::revoke_window(
+            window.label(),
+            Some(std::path::Path::new(&key)),
+        );
+        if last {
+            release_vault_resources(&app, std::path::Path::new(&key)).await;
+        }
     }
     op.finish_result(Ok(()))
 }
@@ -77,6 +72,14 @@ pub async fn vault_release(
 /// connection. Shared by [`vault_release`] and the window-destroyed holder
 /// cleanup in `app::mod`.
 pub(crate) async fn release_vault_resources(app: &tauri::AppHandle, vault: &std::path::Path) {
+    let holders = app.state::<VaultHolders>();
+    let _transition = holders.transitions.lock().await;
+    // A new window can re-open the vault after the synchronous destroy drain.
+    if holders.is_held(&vault.to_string_lossy()) {
+        return;
+    }
+    app.state::<crate::features::paper::ingest::IngestQueue>()
+        .cancel_vault(vault);
     let jobs = app.state::<JobCenter>().handle();
     let cancelled = jobs.cancel_for_vault(vault).await;
     for snapshot in cancelled {

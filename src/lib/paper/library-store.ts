@@ -28,7 +28,14 @@ export type LibraryIoBusy =
 
 export type { LocalPdfImportEntry };
 
+export type GraphRequest = {
+	vault: string;
+	relation: "knowledge" | "similarity";
+	seed: string | null;
+	selection: string | null;
+};
 type LibraryStore = {
+	graphRequest?: GraphRequest;
 	papers: PaperLibraryRow[];
 	loading: boolean;
 	/** Title search query for the papers library view. */

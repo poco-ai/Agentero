@@ -18,13 +18,7 @@ import type {
 	SwarmStreamEvent,
 	SwarmUpdatedEvent,
 } from "@/lib/agent/swarm-types";
-import {
-	commands,
-	events,
-	type SwarmAddMemberRequest_Deserialize,
-	type SwarmSendRequest_Deserialize,
-	type SwarmStartRequest_Deserialize,
-} from "@/lib/core/bindings";
+import { commands, events } from "@/lib/core/bindings";
 import { callApiResult } from "@/lib/core/ipc";
 
 const SWARM_CALL_OPTS = {
@@ -33,10 +27,7 @@ const SWARM_CALL_OPTS = {
 
 export function startSwarm(request: SwarmStartRequest): Promise<SwarmSnapshot> {
 	return callApiResult<SwarmSnapshot>(
-		() =>
-			commands.agentSwarmStart(
-				request as SwarmStartRequest_Deserialize,
-			) as never,
+		() => commands.agentSwarmStart(request),
 		SWARM_CALL_OPTS,
 	);
 }
@@ -45,22 +36,21 @@ export function sendSwarmMessage(
 	request: SwarmSendRequest,
 ): Promise<SwarmSnapshot> {
 	return callApiResult<SwarmSnapshot>(
-		() =>
-			commands.agentSwarmSend(request as SwarmSendRequest_Deserialize) as never,
+		() => commands.agentSwarmSend(request),
 		SWARM_CALL_OPTS,
 	);
 }
 
 export function listSwarms(): Promise<SwarmSnapshot[]> {
 	return callApiResult<SwarmSnapshot[]>(
-		() => commands.agentSwarmList() as never,
+		() => commands.agentSwarmList(),
 		SWARM_CALL_OPTS,
 	);
 }
 
 export function getSwarm(swarmId: string): Promise<SwarmSnapshot> {
 	return callApiResult<SwarmSnapshot>(
-		() => commands.agentSwarmGet(swarmId) as never,
+		() => commands.agentSwarmGet(swarmId),
 		SWARM_CALL_OPTS,
 	);
 }
@@ -69,10 +59,7 @@ export function addSwarmMember(
 	request: SwarmAddMemberRequest,
 ): Promise<SwarmSnapshot> {
 	return callApiResult<SwarmSnapshot>(
-		() =>
-			commands.agentSwarmAddMember(
-				request as SwarmAddMemberRequest_Deserialize,
-			) as never,
+		() => commands.agentSwarmAddMember(request),
 		SWARM_CALL_OPTS,
 	);
 }
@@ -82,28 +69,28 @@ export function killSwarmMember(
 	memberName: string,
 ): Promise<SwarmSnapshot> {
 	return callApiResult<SwarmSnapshot>(
-		() => commands.agentSwarmKillMember(swarmId, memberName) as never,
+		() => commands.agentSwarmKillMember(swarmId, memberName),
 		SWARM_CALL_OPTS,
 	);
 }
 
 export function interruptSwarm(swarmId: string): Promise<SwarmSnapshot> {
 	return callApiResult<SwarmSnapshot>(
-		() => commands.agentSwarmInterrupt(swarmId) as never,
+		() => commands.agentSwarmInterrupt(swarmId),
 		SWARM_CALL_OPTS,
 	);
 }
 
 export function stopSwarm(swarmId: string): Promise<SwarmSnapshot> {
 	return callApiResult<SwarmSnapshot>(
-		() => commands.agentSwarmStop(swarmId) as never,
+		() => commands.agentSwarmStop(swarmId),
 		SWARM_CALL_OPTS,
 	);
 }
 
 export function deleteSwarm(swarmId: string): Promise<boolean> {
 	return callApiResult<boolean>(
-		() => commands.agentSwarmDelete(swarmId) as never,
+		() => commands.agentSwarmDelete(swarmId),
 		SWARM_CALL_OPTS,
 	);
 }
@@ -129,25 +116,19 @@ export type RawSwarmAgentToolPayload = {
 export function listenSwarmUpdated(
 	handler: (event: SwarmUpdatedEvent) => void,
 ): Promise<UnlistenFn> {
-	return events.agentSwarmUpdated.listen((event) =>
-		handler(event.payload as SwarmUpdatedEvent),
-	);
+	return events.agentSwarmUpdated.listen((event) => handler(event.payload));
 }
 
 export function listenSwarmPost(
 	handler: (event: SwarmPostEvent) => void,
 ): Promise<UnlistenFn> {
-	return events.agentSwarmPost.listen((event) =>
-		handler(event.payload as SwarmPostEvent),
-	);
+	return events.agentSwarmPost.listen((event) => handler(event.payload));
 }
 
 export function listenSwarmStream(
 	handler: (event: SwarmStreamEvent) => void,
 ): Promise<UnlistenFn> {
-	return events.agentSwarmStream.listen((event) =>
-		handler(event.payload as SwarmStreamEvent),
-	);
+	return events.agentSwarmStream.listen((event) => handler(event.payload));
 }
 
 export function listenAgentStreamForSwarm(

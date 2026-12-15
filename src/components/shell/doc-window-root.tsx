@@ -15,7 +15,9 @@ import {
 	type DocViewTextProps,
 } from "@/components/workspace/doc-view";
 import { useSettings, useVaultStore } from "@/hooks/use-app-stores";
+import { useDoctorDirtyPaths } from "@/hooks/use-doctor-dirty-paths";
 import { useExternalFileDrop } from "@/hooks/use-external-file-drop";
+import { useInteractiveTasks } from "@/hooks/use-interactive-tasks";
 import { useNativeSelectAllGuard } from "@/hooks/use-native-select-all-guard";
 import { useAnyModalOverlayOpen } from "@/hooks/use-overlay-registration";
 import { useSaveOnWindowClose } from "@/hooks/use-save-on-window-close";
@@ -95,6 +97,7 @@ function tabHasUnsavedDraft(tab: DocTab | null): boolean {
 }
 
 export function DocWindowRoot() {
+	useInteractiveTasks();
 	const { t } = useTranslation(["app"]);
 	const isMac = useMemo(() => isMacOS(), []);
 	const params = useMemo(() => readDocWindowParams(), []);
@@ -123,6 +126,7 @@ export function DocWindowRoot() {
 	const fontFamily = resolveFontFamilyCss(textFontFamily, "text");
 	useExternalFileDrop();
 	const vaultHold = useWindowVaultHold();
+	useDoctorDirtyPaths(vaultPath, tab);
 
 	useEffect(() => {
 		applyDocumentChrome({

@@ -20,7 +20,6 @@ use std::path::Path;
 use tauri::{AppHandle, State};
 
 #[tauri::command]
-#[specta::specta]
 pub async fn doctor_check_host(
     registry: State<'_, AgentRegistry>,
 ) -> Result<ApiResult<HostDoctorReport>, String> {
@@ -36,7 +35,6 @@ pub async fn doctor_check_host(
 /// `taskId` opts into background progress (`agent-lifecycle:progress`) and
 /// cooperative cancel via `agent_lifecycle_cancel`.
 #[tauri::command]
-#[specta::specta]
 pub async fn doctor_install_node(
     app: AppHandle,
     registry: State<'_, AgentRegistry>,
@@ -55,7 +53,6 @@ pub async fn doctor_install_node(
 /// Re-probe every registered Agent over ACP and return classified failures.
 /// Can take up to ~30s per slow agent (probes run with limited concurrency).
 #[tauri::command]
-#[specta::specta]
 pub async fn doctor_check_agents(
     app: AppHandle,
     registry: State<'_, AgentRegistry>,
@@ -72,7 +69,6 @@ pub async fn doctor_check_agents(
 /// Open the template-owned CLI login command in a confirm-to-run terminal.
 #[cfg(not(target_os = "ios"))]
 #[tauri::command]
-#[specta::specta]
 pub fn doctor_open_agent_login_terminal(
     registry: State<'_, AgentRegistry>,
     store: State<'_, AppSettingsStore>,
@@ -109,7 +105,6 @@ pub fn doctor_open_agent_login_terminal(
 /// [`doctor_open_agent_login_terminal`].
 #[cfg(not(target_os = "ios"))]
 #[tauri::command]
-#[specta::specta]
 pub fn doctor_open_agent_cli_terminal(
     registry: State<'_, AgentRegistry>,
     store: State<'_, AppSettingsStore>,

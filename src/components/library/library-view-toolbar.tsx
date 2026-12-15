@@ -1,4 +1,4 @@
-import { LayoutGrid, LibraryBig, Search, Table2 } from "lucide-react";
+import { LayoutGrid, LibraryBig, Search, Share2, Table2 } from "lucide-react";
 import { Fragment, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import type { LibraryCardDrag } from "@/components/library/hooks/use-library-card-drag";
@@ -13,7 +13,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/core/utils";
 
-export type LibraryViewMode = "table" | "cards";
+export type LibraryViewMode = "table" | "cards" | "graph";
 
 const crumbClass =
 	"inline-flex h-7 items-center gap-1.5 border border-transparent px-1.5 text-sm font-medium text-foreground";
@@ -21,6 +21,7 @@ const crumbClass =
 const viewModes = [
 	{ mode: "table", icon: Table2, label: "papersLibrary.tableView" },
 	{ mode: "cards", icon: LayoutGrid, label: "papersLibrary.cardView" },
+	{ mode: "graph", icon: Share2, label: "papersLibrary.graphView" },
 ] as const;
 
 export function LibraryViewToolbar({
@@ -103,7 +104,7 @@ export function LibraryViewToolbar({
 				</BreadcrumbList>
 			</Breadcrumb>
 			<div className="ml-auto flex min-w-0 items-center gap-1.5">
-				{mode === "cards" && onSearch ? (
+				{mode !== "table" && onSearch ? (
 					<div className="relative min-w-0 w-48">
 						<Search
 							className="pointer-events-none absolute top-1/2 left-2 size-3.5 -translate-y-1/2 text-muted-foreground"

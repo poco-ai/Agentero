@@ -457,8 +457,8 @@ pub async fn claim_evidence(
             }
         }
     }
-    // Mobile builds have no PDFium text extractor. Keep local PAPER.md
-    // evidence above and avoid downloading a PDF we cannot use.
+    // Mobile builds lack PDFium. Keep local PAPER.md evidence there and
+    // avoid fetching a PDF that we cannot read.
     #[cfg(any(target_os = "ios", target_os = "android"))]
     let _ = matched;
     #[cfg(not(any(target_os = "ios", target_os = "android")))]

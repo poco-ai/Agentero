@@ -137,19 +137,19 @@ describe("PDF page-count resource lifetime", () => {
 		expect(tracked.destroy).not.toHaveBeenCalled();
 	});
 
-	it.each([
-		"initialize",
-		"pluginsReady",
-	] as const)("destroys the registry when %s fails", async (method) => {
-		const tracked = trackedEngine();
-		getEngine.mockResolvedValue(tracked.engine);
-		vi.spyOn(PluginRegistry.prototype, method).mockRejectedValueOnce(failure);
-		const destroyRegistry = vi.spyOn(PluginRegistry.prototype, "destroy");
-		expect(await getPdfPageCount("/vault/papers/a")).toBeNull();
-		expect(destroyRegistry).toHaveBeenCalledTimes(1);
-		expect(destroyRegistry.mock.contexts[0].getAllPlugins()).toEqual([]);
-		expect(tracked.open).not.toHaveBeenCalled();
-	});
+	it.each(["initialize", "pluginsReady"] as const)(
+		"destroys the registry when %s fails",
+		async (method) => {
+			const tracked = trackedEngine();
+			getEngine.mockResolvedValue(tracked.engine);
+			vi.spyOn(PluginRegistry.prototype, method).mockRejectedValueOnce(failure);
+			const destroyRegistry = vi.spyOn(PluginRegistry.prototype, "destroy");
+			expect(await getPdfPageCount("/vault/papers/a")).toBeNull();
+			expect(destroyRegistry).toHaveBeenCalledTimes(1);
+			expect(destroyRegistry.mock.contexts[0].getAllPlugins()).toEqual([]);
+			expect(tracked.open).not.toHaveBeenCalled();
+		},
+	);
 
 	it("tears down the error state when PDF opening fails", async () => {
 		const tracked = trackedEngine();
@@ -163,28 +163,28 @@ describe("PDF page-count resource lifetime", () => {
 		expect(tracked.close).not.toHaveBeenCalled();
 	});
 
-	it.each([
-		"empty",
-		"read failure",
-	])("closes an opened PDF after %s", async (mode) => {
-		const tracked = trackedEngine();
-		tracked.open.mockImplementationOnce((file) => {
-			tracked.allocations.set(file.id, file.content);
-			const doc = document(file.id, 0);
-			if (mode === "read failure") {
-				Object.defineProperty(doc, "pageCount", {
-					get: () => {
-						throw failure;
-					},
-				});
-			}
-			return resolved(doc);
-		});
-		getEngine.mockResolvedValue(tracked.engine);
-		expect(await getPdfPageCount("/vault/papers/a")).toBeNull();
-		expect(tracked.close).toHaveBeenCalledTimes(1);
-		expect(tracked.allocations.size).toBe(0);
-	});
+	it.each(["empty", "read failure"])(
+		"closes an opened PDF after %s",
+		async (mode) => {
+			const tracked = trackedEngine();
+			tracked.open.mockImplementationOnce((file) => {
+				tracked.allocations.set(file.id, file.content);
+				const doc = document(file.id, 0);
+				if (mode === "read failure") {
+					Object.defineProperty(doc, "pageCount", {
+						get: () => {
+							throw failure;
+						},
+					});
+				}
+				return resolved(doc);
+			});
+			getEngine.mockResolvedValue(tracked.engine);
+			expect(await getPdfPageCount("/vault/papers/a")).toBeNull();
+			expect(tracked.close).toHaveBeenCalledTimes(1);
+			expect(tracked.allocations.size).toBe(0);
+		},
+	);
 
 	it("still destroys the registry and retries when explicit close fails", async () => {
 		const tracked = trackedEngine();

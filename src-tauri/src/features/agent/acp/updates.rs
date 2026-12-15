@@ -7,8 +7,8 @@ use crate::features::agent::models::{
 use crate::features::agent::runtime::events::AgentEventEmitter;
 use agent_client_protocol::schema::MaybeUndefined;
 use agent_client_protocol::v1::schema::{
-    AvailableCommandInput, Plan, PlanEntryPriority, PlanEntryStatus, SessionConfigKind,
-    SessionConfigOption, SessionConfigOptionCategory, SessionConfigOptionValue,
+    AvailableCommandInput, PlanEntry, PlanEntryPriority, PlanEntryStatus, PlanUpdateContent,
+    SessionConfigKind, SessionConfigOption, SessionConfigOptionCategory, SessionConfigOptionValue,
     SessionConfigSelectOptions, SessionNotification, SessionUpdate, ToolCallContent,
     ToolCallStatus, ToolKind,
 };
@@ -269,8 +269,8 @@ fn plan_priority_str(p: &PlanEntryPriority) -> &'static str {
     }
 }
 
-pub(crate) fn native_plan_entries(plan: &Plan) -> Vec<AgentPlanEntry> {
-    plan.entries
+fn native_plan_entries(entries: &[PlanEntry]) -> Vec<AgentPlanEntry> {
+    entries
         .iter()
         .map(|entry| AgentPlanEntry {
             content: entry.content.clone(),
@@ -664,10 +664,15 @@ fn is_effort_option(opt: &SessionConfigOption) -> bool {
 }
 
 pub(crate) fn is_fast_option(opt: &SessionConfigOption) -> bool {
-    matches!(
-        opt.category.as_ref(),
-        Some(SessionConfigOptionCategory::ModelConfig)
-    ) && (opt.id.0.as_ref() == "fast-mode" || opt.name.to_ascii_lowercase().contains("fast"))
+    let id = opt.id.0.as_ref();
+    match opt.category.as_ref() {
+        Some(SessionConfigOptionCategory::Speed) => matches!(id, "fast" | "fast-mode"),
+        Some(SessionConfigOptionCategory::ModelConfig) => {
+            id == "fast-mode"
+                || (id != "ultrafast-mode" && opt.name.to_ascii_lowercase().contains("fast"))
+        }
+        _ => false,
+    }
 }
 
 fn is_collaboration_option(opt: &SessionConfigOption) -> bool {
@@ -900,13 +905,16 @@ pub(crate) const TOOL_PAYLOAD_MAX_BYTES: usize = 32 * 1024;
 const TOOL_TERMINAL_OUTPUT_MAX_BYTES: usize = TOOL_PAYLOAD_MAX_BYTES / 2;
 
 /// State shared by tool calls and their partial ACP updates in one run/replay.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(crate) struct ToolUpdateState {
+    children: HashMap<String, AgentSubagentMeta>,
+    tool_children: HashMap<String, String>,
+    native_plans: Vec<(String, Vec<AgentPlanEntry>)>,
     outputs: HashMap<String, serde_json::Value>,
     plans: HashMap<String, ToolPlanState>,
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 struct ToolPlanState {
     name: Option<String>,
     title: Option<String>,
@@ -916,6 +924,152 @@ struct ToolPlanState {
 }
 
 impl ToolUpdateState {
+    // A plan update replaces one named snapshot. Removing it reveals the
+    // previous active plan, including when replaying a durable transcript.
+    pub(crate) fn observe(&mut self, update: &SessionUpdate) -> Option<Vec<AgentPlanEntry>> {
+        match update {
+            SessionUpdate::Plan(plan) => return Some(native_plan_entries(&plan.entries)),
+            SessionUpdate::PlanUpdate(update) => {
+                let (id, entries) = match &update.plan {
+                    PlanUpdateContent::Items(items) => {
+                        (&items.plan_id, native_plan_entries(&items.entries))
+                    }
+                    PlanUpdateContent::Markdown(md) => (
+                        &md.plan_id,
+                        if md.content.trim().is_empty() {
+                            vec![]
+                        } else {
+                            vec![AgentPlanEntry {
+                                content: md.content.clone(),
+                                status: "pending".into(),
+                                priority: "medium".into(),
+                            }]
+                        },
+                    ),
+                    _ => return None,
+                };
+                self.native_plans.retain(|(key, _)| key != id.0.as_ref());
+                self.native_plans.push((id.0.to_string(), entries));
+            }
+            SessionUpdate::PlanRemoved(removed) => {
+                self.native_plans
+                    .retain(|(key, _)| key != removed.plan_id.0.as_ref());
+            }
+            SessionUpdate::SubagentUpdate(update) => {
+                let id = update.session_id.to_string();
+                let child = self
+                    .children
+                    .entry(id.clone())
+                    .or_insert_with(|| AgentSubagentMeta {
+                        child_session_id: Some(id),
+                        ..Default::default()
+                    });
+                for (field, value) in [
+                    (&mut child.agent_type, &update.title),
+                    (&mut child.description, &update.description),
+                ] {
+                    match value {
+                        MaybeUndefined::Value(value) => *field = Some(value.clone()),
+                        MaybeUndefined::Null => *field = None,
+                        _ => {}
+                    }
+                }
+                return None;
+            }
+            _ => return None,
+        }
+        Some(
+            self.native_plans
+                .last()
+                .map(|(_, entries)| entries.clone())
+                .unwrap_or_default(),
+        )
+    }
+
+    pub(crate) fn child_for_tool(&self, id: &str) -> Option<AgentSubagentMeta> {
+        self.children.get(self.tool_children.get(id)?).cloned()
+    }
+
+    // Normalize full and incremental calls once for both streaming and replay.
+    pub(crate) fn tool_event(
+        &mut self,
+        session_id: &str,
+        update: &SessionUpdate,
+    ) -> Option<(AgentToolEvent, Option<Vec<AgentPlanEntry>>)> {
+        let (id, name, title, kind, status, input, raw_output, content, meta, full) = match update {
+            SessionUpdate::ToolCall(t) => (
+                t.tool_call_id.to_string(),
+                t.name.as_deref(),
+                Some(t.title.clone()),
+                Some(t.kind),
+                Some(t.status),
+                t.raw_input.clone(),
+                t.raw_output.clone(),
+                t.content.as_slice(),
+                t.meta.as_ref(),
+                true,
+            ),
+            SessionUpdate::ToolCallUpdate(t) => {
+                let f = &t.fields;
+                (
+                    t.tool_call_id.to_string(),
+                    f.name.as_deref(),
+                    f.title.clone(),
+                    f.kind,
+                    f.status,
+                    f.raw_input.clone(),
+                    f.raw_output.clone(),
+                    f.content.as_deref().unwrap_or_default(),
+                    t.meta.as_ref(),
+                    false,
+                )
+            }
+            _ => return None,
+        };
+        if let Some(child) = content.iter().find_map(|part| match part {
+            ToolCallContent::Session(reference) => Some(reference.session_id.to_string()),
+            _ => None,
+        }) {
+            self.children
+                .entry(child.clone())
+                .or_insert_with(|| AgentSubagentMeta {
+                    child_session_id: Some(child.clone()),
+                    ..Default::default()
+                });
+            self.tool_children.insert(id.clone(), child);
+        }
+        let output = self.output_for_update(&id, raw_output, content, meta);
+        let plan = if self.native_plans.is_empty() {
+            self.plan_for_update(&id, name, title.as_deref(), input.as_ref())
+        } else {
+            None
+        };
+        let kind = kind.map(tool_kind_str).map(str::to_owned);
+        let subagent = self.child_for_tool(&id).or_else(|| {
+            detect_subagent_meta(
+                title.as_deref(),
+                kind.as_deref(),
+                input.as_ref(),
+                output.as_ref(),
+                meta,
+            )
+        });
+        Some((
+            AgentToolEvent {
+                session_id: session_id.to_owned(),
+                tool_call_id: id,
+                title,
+                kind,
+                status: status.map(tool_status_str).map(str::to_owned),
+                input,
+                output,
+                full,
+                subagent,
+            },
+            plan,
+        ))
+    }
+
     /// `Some(empty)` withdraws this tool's previously emitted plan.
     pub(crate) fn plan_for_update(
         &mut self,
@@ -1295,108 +1449,29 @@ pub(crate) fn emit_rich_session_update(
         SessionUpdate::ConfigOptionUpdate(upd) => {
             emit_session_config_options(app, session_id, agent_id, &upd.config_options);
         }
-        SessionUpdate::ToolCall(tc) => {
-            let id = tc.tool_call_id.to_string();
-            let (output, plan) = tools
+        SessionUpdate::ToolCall(_) | SessionUpdate::ToolCallUpdate(_) => {
+            if let Some((mut tool, plan)) = tools
                 .and_then(|state| state.lock().ok())
-                .map(|mut state| {
-                    (
-                        state.output_for_update(
-                            &id,
-                            tc.raw_output.clone(),
-                            &tc.content,
-                            tc.meta.as_ref(),
-                        ),
-                        state.plan_for_update(
-                            &id,
-                            tc.name.as_deref(),
-                            Some(&tc.title),
-                            tc.raw_input.as_ref(),
-                        ),
-                    )
-                })
-                .unwrap_or_else(|| {
-                    (
-                        tool_output_payload(tc.raw_output.clone(), &tc.content),
-                        None,
-                    )
-                });
-            if let Some(entries) = plan {
-                emit_plan(app, session_id, entries, Some(&id));
+                .and_then(|mut state| state.tool_event(session_id, &notification.update))
+            {
+                if let Some(entries) = plan {
+                    emit_plan(app, session_id, entries, Some(&tool.tool_call_id));
+                }
+                tool.input = cap_tool_payload(tool.input);
+                let _ = app.emit("agent:tool", tool);
             }
-            let kind_str = tool_kind_str(tc.kind).to_string();
-            let subagent = detect_subagent_meta(
-                Some(tc.title.as_str()),
-                Some(kind_str.as_str()),
-                tc.raw_input.as_ref(),
-                output.as_ref(),
-                tc.meta.as_ref(),
-            );
-            let _ = app.emit(
-                "agent:tool",
-                AgentToolEvent {
-                    session_id: session_id.to_string(),
-                    tool_call_id: id,
-                    title: Some(tc.title.clone()),
-                    kind: Some(kind_str),
-                    status: Some(tool_status_str(tc.status).to_string()),
-                    input: cap_tool_payload(tc.raw_input.clone()),
-                    output,
-                    full: true,
-                    subagent,
-                },
-            );
         }
-        SessionUpdate::ToolCallUpdate(upd) => {
-            let f = &upd.fields;
-            let id = upd.tool_call_id.to_string();
-            let content = f.content.as_deref().unwrap_or_default();
-            let (output, plan) = tools
+        SessionUpdate::Plan(_)
+        | SessionUpdate::PlanUpdate(_)
+        | SessionUpdate::PlanRemoved(_)
+        | SessionUpdate::SubagentUpdate(_) => {
+            if let Some(entries) = tools
                 .and_then(|state| state.lock().ok())
-                .map(|mut state| {
-                    (
-                        state.output_for_update(
-                            &id,
-                            f.raw_output.clone(),
-                            content,
-                            upd.meta.as_ref(),
-                        ),
-                        state.plan_for_update(
-                            &id,
-                            f.name.as_deref(),
-                            f.title.as_deref(),
-                            f.raw_input.as_ref(),
-                        ),
-                    )
-                })
-                .unwrap_or_else(|| (tool_output_payload(f.raw_output.clone(), content), None));
-            if let Some(entries) = plan {
-                emit_plan(app, session_id, entries, Some(&id));
+                .and_then(|mut state| state.observe(&notification.update))
+            {
+                emit_plan(app, session_id, entries, None);
             }
-            let kind_opt = f.kind.map(tool_kind_str).map(str::to_string);
-            let subagent = detect_subagent_meta(
-                f.title.as_deref(),
-                kind_opt.as_deref(),
-                f.raw_input.as_ref(),
-                output.as_ref(),
-                upd.meta.as_ref(),
-            );
-            let _ = app.emit(
-                "agent:tool",
-                AgentToolEvent {
-                    session_id: session_id.to_string(),
-                    tool_call_id: id,
-                    title: f.title.clone(),
-                    kind: kind_opt,
-                    status: f.status.map(tool_status_str).map(str::to_string),
-                    input: cap_tool_payload(f.raw_input.clone()),
-                    output,
-                    full: false,
-                    subagent,
-                },
-            );
         }
-        SessionUpdate::Plan(plan) => emit_plan(app, session_id, native_plan_entries(plan), None),
         SessionUpdate::UsageUpdate(u) => {
             let _ = app.emit(
                 "agent:usage",

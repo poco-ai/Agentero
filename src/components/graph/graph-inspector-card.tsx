@@ -1,14 +1,21 @@
-import { Crosshair, Download, FileText, NotebookPen, X } from "lucide-react";
-import { motion, useReducedMotion } from "motion/react";
-import { useEffect, useRef } from "react";
+import {
+	BookOpen,
+	Download,
+	FileText,
+	Loader2,
+	LocateFixed,
+	X,
+} from "lucide-react";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { QuietIconButton } from "@/components/ui/quiet-icon-button";
-import { Spinner } from "@/components/ui/spinner";
 import { MOTION_MS } from "@/lib/core/motion";
+import { cn } from "@/lib/core/utils";
 import {
 	formatAuthors,
-	formatCompactCount,
+	type GraphEdge,
 	type GraphGhostNode,
 	type GraphNode,
 	type GraphNoteNode,
@@ -17,65 +24,117 @@ import {
 	type NodeRelationships,
 	nodeShortLabel,
 } from "@/lib/graph";
+import type { PaperMetadata } from "@/lib/paper/types";
 
 /** Matches `--motion-ease-out` in `src/index.css`. */
 const MOTION_EASE_OUT = [0.25, 1, 0.5, 1] as const;
 
 export interface GraphInspectorCardProps {
 	node: GraphNode;
+	paperRecord?: PaperMetadata;
 	relationships: NodeRelationships;
+	edges?: readonly GraphEdge[];
 	allNodeMap: ReadonlyMap<string, GraphNode>;
 	isFocused: boolean;
 	isImportingGhost: boolean;
 	onClose: () => void;
+	onSelectNode?: (nodeId: string) => void;
 	onRecenter: (nodeId: string) => void;
 	onOpenPaperPdf?: (node: GraphPaperNode) => void;
 	onOpenPaperNote?: (node: GraphPaperNode | GraphPaperNoteNode) => void;
 	onOpenNote?: (node: GraphNoteNode) => void;
 	onImportGhostPaper?: (node: GraphGhostNode) => void;
-	onHeightChange?: (height: number) => void;
+	hasMinimap?: boolean;
+}
+
+type ConnectedPeer = {
+	node: GraphNode;
+	relation: string;
+	priority: number;
+};
+
+function peerDotClass(kind: GraphNode["kind"]) {
+	if (kind === "paper")
+		return "size-3 shrink-0 rounded-full bg-[#2563eb] dark:bg-[#60a5fa]";
+	if (kind === "ghost")
+		return "size-3 shrink-0 rounded-full border border-muted-foreground/75 border-dashed bg-muted-foreground/15";
+	if (kind === "paper_note")
+		return "size-3 shrink-0 rounded-full border border-[#2563eb] bg-[#2563eb]/20 dark:border-[#60a5fa] dark:bg-[#60a5fa]/25";
+	return "size-3 shrink-0 rounded-full bg-[#6d5ce7] dark:bg-[#a78bfa]";
 }
 
 export function GraphInspectorCard({
 	node,
+	paperRecord,
 	relationships,
+	edges,
 	allNodeMap,
 	isFocused,
 	isImportingGhost,
 	onClose,
+	onSelectNode,
 	onRecenter,
 	onOpenPaperPdf,
 	onOpenPaperNote,
 	onOpenNote,
 	onImportGhostPaper,
-	onHeightChange,
+	hasMinimap = true,
 }: GraphInspectorCardProps) {
 	const { t } = useTranslation("app");
-	const cardRef = useRef<HTMLDivElement>(null);
+	const { t: tMap } = useTranslation("sidebar", {
+		keyPrefix: "papersLibrary.map",
+	});
 	const reduceMotion = useReducedMotion();
 
-	useEffect(() => {
-		const el = cardRef.current;
-		if (!el || !onHeightChange) return;
-		const report = () =>
-			onHeightChange(Math.round(el.getBoundingClientRect().height));
-		report();
-		const observer = new ResizeObserver(report);
-		observer.observe(el);
-		return () => {
-			observer.disconnect();
-			onHeightChange(0);
-		};
-	}, [onHeightChange]);
+	const connectedPeers = useMemo<ConnectedPeer[]>(() => {
+		if (!edges?.length) return [];
+		const seen = new Set<string>();
+		const list: ConnectedPeer[] = [];
+		for (const edge of edges) {
+			if (edge.source !== node.id && edge.target !== node.id) continue;
+			const outgoing = edge.source === node.id;
+			const peerId = outgoing ? edge.target : edge.source;
+			if (peerId === node.id || seen.has(peerId)) continue;
+			const peer = allNodeMap.get(peerId);
+			if (!peer) continue;
+			seen.add(peerId);
+
+			let relation: string;
+			let priority = 2;
+			if (edge.kind === "citation") {
+				const arrow = outgoing ? "→" : "←";
+				const year =
+					peer.kind === "paper" || peer.kind === "ghost" ? peer.year : null;
+				relation = year !== null ? `${arrow} ${year}` : arrow;
+				priority = peer.kind === "ghost" ? 3 : 0;
+			} else if (edge.kind === "bridge") {
+				relation =
+					peer.kind === "paper"
+						? t("sidebarGraph.kindPaper")
+						: t("sidebarGraph.kindNote");
+				priority = 1;
+			} else if (edge.kind === "paper_note_link") {
+				relation = t("sidebarGraph.kindPaperNote");
+				priority = 1;
+			} else {
+				relation = t("sidebarGraph.kindNote");
+				priority = 2;
+			}
+			list.push({ node: peer, relation, priority });
+		}
+		list.sort((a, b) => a.priority - b.priority);
+		return list.slice(0, 6);
+	}, [edges, node.id, allNodeMap, t]);
 
 	return (
 		<motion.div
-			ref={cardRef}
+			role="dialog"
+			aria-label={node.title}
 			initial={
-				reduceMotion ? { opacity: 0 } : { opacity: 0, y: 12, scale: 0.985 }
+				reduceMotion ? { opacity: 0 } : { opacity: 0, y: -6, scale: 0.985 }
 			}
 			animate={reduceMotion ? { opacity: 1 } : { opacity: 1, y: 0, scale: 1 }}
-			exit={reduceMotion ? { opacity: 0 } : { opacity: 0, y: 10, scale: 0.985 }}
+			exit={reduceMotion ? { opacity: 0 } : { opacity: 0, y: -6, scale: 0.985 }}
 			transition={
 				reduceMotion
 					? { duration: 0 }
@@ -84,56 +143,74 @@ export function GraphInspectorCard({
 							ease: MOTION_EASE_OUT,
 						}
 			}
-			className="apple-glass-popover absolute inset-x-2.5 bottom-2.5 z-20 rounded-xl p-3 text-xs will-change-[transform,opacity]"
+			className={cn(
+				"apple-glass-popover agentero-scroll absolute top-11 right-2.5 z-30 w-[min(320px,calc(100%-1.25rem))] overflow-y-auto rounded-xl p-3.5 text-xs will-change-[transform,opacity]",
+				hasMinimap ? "max-h-[calc(100%-188px)]" : "max-h-[calc(100%-96px)]",
+			)}
 		>
-			<motion.div
-				key={node.id}
-				initial={reduceMotion ? false : { opacity: 0, y: 3 }}
-				animate={{ opacity: 1, y: 0 }}
-				transition={
-					reduceMotion
-						? { duration: 0 }
-						: {
-								duration: MOTION_MS.fast / 1000,
-								ease: MOTION_EASE_OUT,
-							}
-				}
-			>
-				{node.kind === "paper" ? (
-					<PaperInspectorContent
-						node={node}
-						relationships={relationships}
-						isFocused={isFocused}
-						onClose={onClose}
-						onRecenter={onRecenter}
-						onOpenPaperPdf={onOpenPaperPdf}
-						onOpenPaperNote={onOpenPaperNote}
-						t={t}
-					/>
-				) : node.kind === "ghost" ? (
-					<GhostInspectorContent
-						node={node}
-						allNodeMap={allNodeMap}
-						isFocused={isFocused}
-						isImporting={isImportingGhost}
-						onClose={onClose}
-						onRecenter={onRecenter}
-						onImportGhostPaper={onImportGhostPaper}
-						t={t}
-					/>
-				) : (
-					<NoteInspectorContent
-						node={node}
-						relationships={relationships}
-						isFocused={isFocused}
-						onClose={onClose}
-						onRecenter={onRecenter}
-						onOpenNote={onOpenNote}
-						onOpenPaperNote={onOpenPaperNote}
-						t={t}
-					/>
-				)}
-			</motion.div>
+			<AnimatePresence mode="wait" initial={false}>
+				<motion.div
+					key={node.id}
+					aria-live="polite"
+					initial={reduceMotion ? false : { opacity: 0, y: 3 }}
+					animate={{ opacity: 1, y: 0 }}
+					exit={reduceMotion ? { opacity: 0 } : { opacity: 0, y: -3 }}
+					transition={
+						reduceMotion
+							? { duration: 0 }
+							: {
+									duration: 0.13,
+									ease: MOTION_EASE_OUT,
+								}
+					}
+				>
+					{node.kind === "paper" ? (
+						<PaperInspectorContent
+							node={node}
+							paperRecord={paperRecord}
+							relationships={relationships}
+							connectedPeers={connectedPeers}
+							isFocused={isFocused}
+							onClose={onClose}
+							onSelectNode={onSelectNode}
+							onRecenter={onRecenter}
+							onOpenPaperPdf={onOpenPaperPdf}
+							onOpenPaperNote={onOpenPaperNote}
+							originLabel={tMap("origin")}
+							selectionLabel={tMap("selection")}
+							citedLabel={tMap("cited")}
+							refsLabel={tMap("refs")}
+							t={t}
+						/>
+					) : node.kind === "ghost" ? (
+						<GhostInspectorContent
+							node={node}
+							allNodeMap={allNodeMap}
+							isFocused={isFocused}
+							isImporting={isImportingGhost}
+							onClose={onClose}
+							onSelectNode={onSelectNode}
+							onRecenter={onRecenter}
+							onImportGhostPaper={onImportGhostPaper}
+							externalLabel={tMap("external")}
+							t={t}
+						/>
+					) : (
+						<NoteInspectorContent
+							node={node}
+							relationships={relationships}
+							connectedPeers={connectedPeers}
+							isFocused={isFocused}
+							onClose={onClose}
+							onSelectNode={onSelectNode}
+							onRecenter={onRecenter}
+							onOpenNote={onOpenNote}
+							onOpenPaperNote={onOpenPaperNote}
+							t={t}
+						/>
+					)}
+				</motion.div>
+			</AnimatePresence>
 		</motion.div>
 	);
 }
@@ -159,53 +236,90 @@ function CloseButton({
 	);
 }
 
+function ConnectedPeerList({
+	title,
+	peers,
+	onSelectNode,
+}: {
+	title: string;
+	peers: readonly ConnectedPeer[];
+	onSelectNode?: (nodeId: string) => void;
+}) {
+	if (!peers.length) return null;
+	return (
+		<div className="mt-4 border-t pt-4">
+			<h4 className="font-medium">{title}</h4>
+			{peers.map(({ node: peer, relation }) => (
+				<button
+					key={peer.id}
+					type="button"
+					title={peer.title}
+					className="mt-1 flex w-full items-center gap-2 rounded-md p-1.5 text-left hover:bg-muted"
+					onClick={() => onSelectNode?.(peer.id)}
+				>
+					<span aria-hidden className={peerDotClass(peer.kind)} />
+					<span className="truncate">{nodeShortLabel(peer)}</span>
+					<span className="ml-auto shrink-0 text-muted-foreground tabular-nums">
+						{relation}
+					</span>
+				</button>
+			))}
+		</div>
+	);
+}
+
 function PaperInspectorContent({
 	node,
+	paperRecord,
 	relationships,
+	connectedPeers,
 	isFocused,
 	onClose,
+	onSelectNode,
 	onRecenter,
 	onOpenPaperPdf,
 	onOpenPaperNote,
+	originLabel,
+	selectionLabel,
+	citedLabel,
+	refsLabel,
 	t,
 }: {
 	node: GraphPaperNode;
+	paperRecord?: PaperMetadata;
 	relationships: NodeRelationships;
+	connectedPeers: readonly ConnectedPeer[];
 	isFocused: boolean;
 	onClose: () => void;
+	onSelectNode?: (nodeId: string) => void;
 	onRecenter: (nodeId: string) => void;
 	onOpenPaperPdf?: (node: GraphPaperNode) => void;
 	onOpenPaperNote?: (node: GraphPaperNode | GraphPaperNoteNode) => void;
+	originLabel: string;
+	selectionLabel: string;
+	citedLabel: string;
+	refsLabel: string;
 	t: AppT;
 }) {
 	const authorsText = formatAuthors(node.authors);
-	const metaParts = [
-		node.venue,
-		node.year !== null ? String(node.year) : null,
-	].filter(Boolean);
+	const venue = node.venue || paperRecord?.publication || null;
+	const metaText = [authorsText, node.year, venue].filter(Boolean).join(" · ");
+	const abstract = paperRecord?.abstract?.trim() || node.excerpt?.trim() || "";
 
 	return (
 		<>
-			<div className="flex items-start justify-between gap-2">
-				<div className="flex min-w-0 flex-wrap items-center gap-1.5">
-					<span className="rounded bg-[#2563eb]/12 px-1.5 py-0.5 font-semibold text-[10px] text-[#2563eb] dark:bg-[#60a5fa]/18 dark:text-[#60a5fa]">
-						{t("sidebarGraph.kindPaper")}
+			<div className="flex items-center justify-between gap-2 text-muted-foreground">
+				<div className="flex min-w-0 items-center gap-2">
+					<span
+						aria-hidden
+						className="ml-0.5 size-2.5 shrink-0 rounded-full bg-[#2563eb] outline-1 outline-offset-2 dark:bg-[#60a5fa]"
+						style={{
+							outlineColor: isFocused ? "var(--map-origin)" : "var(--map-path)",
+						}}
+					/>
+					<span className="truncate">
+						{isFocused ? originLabel : selectionLabel}
 					</span>
-					{metaParts.length > 0 ? (
-						<span className="truncate font-medium text-[11px] text-muted-foreground">
-							{metaParts.join(" · ")}
-						</span>
-					) : null}
-					{node.citationCount !== null ? (
-						<span className="font-mono text-[11px] text-muted-foreground tabular-nums">
-							·{" "}
-							{t("sidebarGraph.citationsCount", {
-								count: formatCompactCount(
-									node.citationCount,
-								) as unknown as number,
-							})}
-						</span>
-					) : null}
 				</div>
 				<CloseButton
 					onClose={onClose}
@@ -213,66 +327,90 @@ function PaperInspectorContent({
 				/>
 			</div>
 
-			<div className="mt-1.5 line-clamp-2 font-semibold text-[13px] text-foreground leading-snug">
+			<h3 className="mt-3 font-semibold text-base text-foreground leading-snug tracking-tight [overflow-wrap:anywhere]">
 				{node.title}
-			</div>
-			{authorsText ? (
-				<div className="mt-0.5 truncate text-[11px] text-muted-foreground">
-					{authorsText}
-				</div>
+			</h3>
+			{metaText ? (
+				<p
+					className="mt-2 line-clamp-3 text-muted-foreground leading-relaxed"
+					title={authorsText || undefined}
+				>
+					{metaText}
+				</p>
 			) : null}
 
-			<div className="mt-2 flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground">
-				<span className="apple-surface-card rounded-md px-1.5 py-0.5 tabular-nums">
-					↑ {t("sidebarGraph.statRefs", { count: relationships.citesOut })}
+			<div className="my-3 flex flex-wrap gap-x-3 gap-y-1 text-muted-foreground tabular-nums">
+				<span>
+					{citedLabel}{" "}
+					<b className="font-medium text-foreground">
+						{node.citationCount?.toLocaleString() ?? "—"}
+					</b>
 				</span>
-				<span className="apple-surface-card rounded-md px-1.5 py-0.5 tabular-nums">
-					↓ {t("sidebarGraph.statCitedBy", { count: relationships.citedIn })}
+				<span>
+					{refsLabel}{" "}
+					<b className="font-medium text-foreground">
+						{relationships.citesOut || "—"}
+					</b>
 				</span>
-				<span className="apple-surface-card rounded-md px-1.5 py-0.5 tabular-nums">
-					{t("sidebarGraph.statLinkedNotes", { count: relationships.bridges })}
-				</span>
+				{relationships.bridges > 0 ? (
+					<span>
+						{t("sidebarGraph.statLinkedNotes", {
+							count: relationships.bridges,
+						})}
+					</span>
+				) : null}
 				{node.paperNotesCount > 0 ? (
-					<span className="apple-surface-card rounded-md px-1.5 py-0.5 tabular-nums">
+					<span>
 						{t("sidebarGraph.statPaperNotes", { count: node.paperNotesCount })}
 					</span>
 				) : null}
 			</div>
 
-			<div className="mt-2.5 flex flex-wrap items-center justify-end gap-1.5">
+			<div className="flex flex-wrap gap-1.5">
 				<Button
 					type="button"
+					variant="outline"
 					size="sm"
+					className="flex-1"
 					onClick={() => onOpenPaperPdf?.(node)}
-					className="apple-press h-7 cursor-pointer gap-1 bg-brand text-white hover:bg-brand/90 active:bg-brand/85"
 				>
-					<FileText className="size-3.5" aria-hidden />
-					<span>{t("sidebarGraph.openPdf")}</span>
+					<BookOpen aria-hidden />
+					{t("sidebarGraph.openPdf")}
 				</Button>
 				<Button
 					type="button"
 					variant="outline"
 					size="sm"
 					onClick={() => onOpenPaperNote?.(node)}
-					className="apple-press h-7 cursor-pointer gap-1 bg-card"
 				>
-					<NotebookPen className="size-3.5" aria-hidden />
-					<span>{t("sidebarGraph.openPaperNote")}</span>
+					<FileText aria-hidden />
+					{t("sidebarGraph.openPaperNote")}
 				</Button>
 				{!isFocused ? (
 					<Button
 						type="button"
 						variant="outline"
-						size="icon-sm"
+						size="sm"
+						className="w-full"
 						onClick={() => onRecenter(node.id)}
-						title={t("sidebarGraph.recenter")}
-						aria-label={t("sidebarGraph.recenter")}
-						className="apple-press h-7 w-7 cursor-pointer bg-card"
 					>
-						<Crosshair className="size-3.5" aria-hidden />
+						<LocateFixed aria-hidden />
+						{t("sidebarGraph.recenter")}
 					</Button>
 				) : null}
 			</div>
+
+			<ConnectedPeerList
+				title={t("sidebarGraph.knowledge")}
+				peers={connectedPeers}
+				onSelectNode={onSelectNode}
+			/>
+
+			{abstract ? (
+				<p className="mt-4 border-t pt-3 text-muted-foreground leading-relaxed">
+					{abstract}
+				</p>
+			) : null}
 		</>
 	);
 }
@@ -283,8 +421,10 @@ function GhostInspectorContent({
 	isFocused,
 	isImporting,
 	onClose,
+	onSelectNode,
 	onRecenter,
 	onImportGhostPaper,
+	externalLabel,
 	t,
 }: {
 	node: GraphGhostNode;
@@ -292,39 +432,44 @@ function GhostInspectorContent({
 	isFocused: boolean;
 	isImporting: boolean;
 	onClose: () => void;
+	onSelectNode?: (nodeId: string) => void;
 	onRecenter: (nodeId: string) => void;
 	onImportGhostPaper?: (node: GraphGhostNode) => void;
+	externalLabel: string;
 	t: AppT;
 }) {
 	const authorsText = formatAuthors(node.authors);
-	const subMeta = [
-		authorsText,
-		node.venue,
-		node.year !== null ? `(${node.year})` : null,
-	]
+	const metaText = [authorsText, node.year, node.venue]
 		.filter(Boolean)
 		.join(" · ");
 
-	const citers = node.coCitedBy
-		.slice(0, 4)
-		.map((id) => {
-			const match = allNodeMap.get(id);
-			return match ? nodeShortLabel(match) : id;
-		})
-		.join(", ");
-	const extraCiters =
-		node.coCitedBy.length > 4 ? ` +${node.coCitedBy.length - 4}` : "";
+	const citerPeers = useMemo<ConnectedPeer[]>(
+		() =>
+			node.coCitedBy.slice(0, 6).flatMap((id) => {
+				const peer = allNodeMap.get(id);
+				if (!peer) return [];
+				const year =
+					peer.kind === "paper" || peer.kind === "ghost" ? peer.year : null;
+				return [
+					{
+						node: peer,
+						relation: year !== null ? String(year) : "",
+						priority: 0,
+					},
+				];
+			}),
+		[node.coCitedBy, allNodeMap],
+	);
 
 	return (
 		<>
-			<div className="flex items-start justify-between gap-2">
-				<div className="flex min-w-0 flex-wrap items-center gap-1.5">
-					<span className="rounded border border-muted-foreground/60 border-dashed px-1.5 py-0.5 font-semibold text-[10px] text-muted-foreground">
-						{t("sidebarGraph.kindGhost")}
-					</span>
-					<span className="rounded bg-brand/12 px-1.5 py-0.5 font-semibold text-[10px] text-brand">
-						{t("sidebarGraph.coCitedByCount", { count: node.coCitedBy.length })}
-					</span>
+			<div className="flex items-center justify-between gap-2 text-muted-foreground">
+				<div className="flex min-w-0 items-center gap-2">
+					<span
+						aria-hidden
+						className="ml-0.5 size-2.5 shrink-0 rounded-full border border-muted-foreground/75 border-dashed bg-muted-foreground/15"
+					/>
+					<span className="truncate">{externalLabel}</span>
 				</div>
 				<CloseButton
 					onClose={onClose}
@@ -332,57 +477,61 @@ function GhostInspectorContent({
 				/>
 			</div>
 
-			<div className="mt-1.5 line-clamp-2 font-semibold text-[13px] text-foreground leading-snug">
+			<h3 className="mt-3 font-semibold text-base text-foreground leading-snug tracking-tight [overflow-wrap:anywhere]">
 				{node.title}
+			</h3>
+			{metaText ? (
+				<p
+					className="mt-2 line-clamp-3 text-muted-foreground leading-relaxed"
+					title={authorsText || undefined}
+				>
+					{metaText}
+				</p>
+			) : null}
+
+			<div className="my-3 flex flex-wrap gap-x-3 gap-y-1 text-muted-foreground tabular-nums">
+				<span>
+					{t("sidebarGraph.coCitedByCount", { count: node.coCitedBy.length })}
+				</span>
 			</div>
-			{subMeta ? (
-				<div className="mt-0.5 truncate text-[11px] text-muted-foreground">
-					{subMeta}
-				</div>
-			) : null}
 
-			{citers ? (
-				<div className="mt-1.5 text-[11px] text-muted-foreground leading-relaxed">
-					{t("sidebarGraph.coCitedByLabel")}{" "}
-					<span className="font-medium text-foreground">
-						{citers}
-						{extraCiters}
-					</span>
-				</div>
-			) : null}
-
-			<div className="mt-2.5 flex flex-wrap items-center justify-end gap-1.5">
+			<div className="flex flex-wrap gap-1.5">
 				<Button
 					type="button"
+					variant="outline"
 					size="sm"
+					className="flex-1"
 					disabled={isImporting}
 					onClick={() => onImportGhostPaper?.(node)}
-					className="apple-press h-7 cursor-pointer gap-1 bg-brand text-white hover:bg-brand/90 active:bg-brand/85"
 				>
 					{isImporting ? (
-						<Spinner className="size-3.5 text-white" />
+						<Loader2 className="animate-spin" aria-hidden />
 					) : (
-						<Download className="size-3.5" aria-hidden />
+						<Download aria-hidden />
 					)}
-					<span>
-						{isImporting
-							? t("sidebarGraph.importingPaper")
-							: t("sidebarGraph.importPaper")}
-					</span>
+					{isImporting
+						? t("sidebarGraph.importingPaper")
+						: t("sidebarGraph.importPaper")}
 				</Button>
 				{!isFocused ? (
 					<Button
 						type="button"
 						variant="outline"
 						size="sm"
+						className="w-full"
 						onClick={() => onRecenter(node.id)}
-						className="apple-press h-7 cursor-pointer gap-1 bg-card"
 					>
-						<Crosshair className="size-3.5" aria-hidden />
-						<span>{t("sidebarGraph.recenter")}</span>
+						<LocateFixed aria-hidden />
+						{t("sidebarGraph.recenter")}
 					</Button>
 				) : null}
 			</div>
+
+			<ConnectedPeerList
+				title={t("sidebarGraph.coCitedByLabel")}
+				peers={citerPeers}
+				onSelectNode={onSelectNode}
+			/>
 		</>
 	);
 }
@@ -390,8 +539,10 @@ function GhostInspectorContent({
 function NoteInspectorContent({
 	node,
 	relationships,
+	connectedPeers,
 	isFocused,
 	onClose,
+	onSelectNode,
 	onRecenter,
 	onOpenNote,
 	onOpenPaperNote,
@@ -399,8 +550,10 @@ function NoteInspectorContent({
 }: {
 	node: GraphNoteNode | GraphPaperNoteNode;
 	relationships: NodeRelationships;
+	connectedPeers: readonly ConnectedPeer[];
 	isFocused: boolean;
 	onClose: () => void;
+	onSelectNode?: (nodeId: string) => void;
 	onRecenter: (nodeId: string) => void;
 	onOpenNote?: (node: GraphNoteNode) => void;
 	onOpenPaperNote?: (node: GraphPaperNode | GraphPaperNoteNode) => void;
@@ -411,27 +564,21 @@ function NoteInspectorContent({
 
 	return (
 		<>
-			<div className="flex items-start justify-between gap-2">
-				<div className="flex min-w-0 flex-wrap items-center gap-1.5">
+			<div className="flex items-center justify-between gap-2 text-muted-foreground">
+				<div className="flex min-w-0 items-center gap-2">
 					<span
+						aria-hidden
 						className={
 							node.kind === "paper_note"
-								? "rounded bg-[#2563eb]/12 px-1.5 py-0.5 font-semibold text-[10px] text-[#2563eb] dark:bg-[#60a5fa]/18 dark:text-[#60a5fa]"
-								: "rounded bg-[#6d5ce7]/12 px-1.5 py-0.5 font-semibold text-[10px] text-[#6d5ce7] dark:bg-[#a78bfa]/18 dark:text-[#a78bfa]"
+								? "ml-0.5 size-2.5 shrink-0 rounded-full border border-[#2563eb] bg-[#2563eb]/20 dark:border-[#60a5fa] dark:bg-[#60a5fa]/25"
+								: "ml-0.5 size-2.5 shrink-0 rounded-full bg-[#6d5ce7] dark:bg-[#a78bfa]"
 						}
-					>
+					/>
+					<span className="truncate">
 						{node.kind === "paper_note"
 							? t("sidebarGraph.kindPaperNote")
 							: t("sidebarGraph.kindNote")}
 					</span>
-					{visibleTags.map((tag) => (
-						<span
-							key={tag}
-							className="apple-surface-card rounded px-1.5 py-0.5 text-[10px] text-muted-foreground"
-						>
-							{tag.startsWith("#") ? tag : `#${tag}`}
-						</span>
-					))}
 				</div>
 				<CloseButton
 					onClose={onClose}
@@ -439,28 +586,35 @@ function NoteInspectorContent({
 				/>
 			</div>
 
-			<div className="mt-1.5 line-clamp-2 font-semibold text-[13px] text-foreground leading-snug">
+			<h3 className="mt-3 font-semibold text-base text-foreground leading-snug tracking-tight [overflow-wrap:anywhere]">
 				{node.title}
-			</div>
+			</h3>
 
 			{node.excerpt ? (
-				<p className="mt-1 line-clamp-2 text-[11px] text-muted-foreground leading-relaxed">
+				<p className="mt-2 line-clamp-3 text-muted-foreground leading-relaxed">
 					{node.excerpt}
 				</p>
 			) : null}
 
-			{totalLinks > 0 ? (
-				<div className="mt-2 flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground">
-					<span className="apple-surface-card rounded-md px-1.5 py-0.5 tabular-nums">
-						{t("sidebarGraph.statLinks", { count: totalLinks })}
-					</span>
+			{totalLinks > 0 || visibleTags.length > 0 ? (
+				<div className="my-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-muted-foreground tabular-nums">
+					{totalLinks > 0 ? (
+						<span>{t("sidebarGraph.statLinks", { count: totalLinks })}</span>
+					) : null}
+					{visibleTags.map((tag) => (
+						<span key={tag}>{tag.startsWith("#") ? tag : `#${tag}`}</span>
+					))}
 				</div>
-			) : null}
+			) : (
+				<div className="mt-3" />
+			)}
 
-			<div className="mt-2.5 flex flex-wrap items-center justify-end gap-1.5">
+			<div className="flex flex-wrap gap-1.5">
 				<Button
 					type="button"
+					variant="outline"
 					size="sm"
+					className="flex-1"
 					onClick={() => {
 						if (node.kind === "paper_note") {
 							onOpenPaperNote?.(node);
@@ -468,24 +622,29 @@ function NoteInspectorContent({
 							onOpenNote?.(node);
 						}
 					}}
-					className="apple-press h-7 cursor-pointer gap-1 bg-brand text-white hover:bg-brand/90 active:bg-brand/85"
 				>
-					<FileText className="size-3.5" aria-hidden />
-					<span>{t("sidebarGraph.openNote")}</span>
+					<FileText aria-hidden />
+					{t("sidebarGraph.openNote")}
 				</Button>
 				{!isFocused ? (
 					<Button
 						type="button"
 						variant="outline"
 						size="sm"
+						className="w-full"
 						onClick={() => onRecenter(node.id)}
-						className="apple-press h-7 cursor-pointer gap-1 bg-card"
 					>
-						<Crosshair className="size-3.5" aria-hidden />
-						<span>{t("sidebarGraph.recenter")}</span>
+						<LocateFixed aria-hidden />
+						{t("sidebarGraph.recenter")}
 					</Button>
 				) : null}
 			</div>
+
+			<ConnectedPeerList
+				title={t("sidebarGraph.knowledge")}
+				peers={connectedPeers}
+				onSelectNode={onSelectNode}
+			/>
 		</>
 	);
 }

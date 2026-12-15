@@ -22,7 +22,6 @@ pub struct WebProxyAllowHostArgs {
 /// caller learns that through `false` and can surface it before the frame
 /// fails to load.
 #[tauri::command]
-#[specta::specta]
 pub async fn web_proxy_allow_host(args: WebProxyAllowHostArgs) -> Result<ApiResult<bool>, String> {
     let host = super::allowlist::normalize_host(&args.host);
     let accepted = super::allowlist::is_public_dns_host(&host);
@@ -173,7 +172,6 @@ mod image_target {
 /// at the corpus URL after this command allowlists it (same idea as eLife's
 /// direct CDN rewrite).
 #[tauri::command]
-#[specta::specta]
 pub async fn web_proxy_resolve_image(
     args: WebProxyResolveImageArgs,
 ) -> Result<ApiResult<Option<WebProxyResolvedImage>>, String> {
@@ -275,7 +273,6 @@ pub struct HtmlPreviewGrant {
 /// The token names that file's directory. The `agentero-html` scheme serves
 /// only paths under it. Closing the vault revokes the token.
 #[tauri::command]
-#[specta::specta]
 pub async fn html_preview_grant(
     app: tauri::AppHandle,
     args: HtmlPreviewGrantArgs,

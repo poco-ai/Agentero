@@ -24,6 +24,7 @@ export async function connectorGetStatus(): Promise<ConnectorStatus> {
 			lastErrorCode: null,
 			vaultPath: null,
 			parentDir: "papers",
+			activeAttachments: [],
 		};
 	}
 	return callApi(() => commands.connectorGetStatus());
@@ -45,18 +46,8 @@ export async function connectorSetPort(port: number): Promise<ConnectorStatus> {
 
 export async function connectorSetVault(
 	vaultPath: string | null,
+	parentDir: string,
 ): Promise<void> {
 	if (!isTauri()) return;
-	await callApi(() => commands.connectorSetVault({ vaultPath }));
-}
-
-/** Default save parent for Connector (`papers` or `papers/…` org folder). */
-export async function connectorSetParentDir(parentDir: string): Promise<void> {
-	if (!isTauri()) return;
-	const dir = parentDir
-		.trim()
-		.replace(/\\/g, "/")
-		.replace(/^\/+|\/+$/g, "");
-	if (!dir) return;
-	await callApi(() => commands.connectorSetParentDir({ parentDir: dir }));
+	await callApi(() => commands.connectorSetVault({ vaultPath, parentDir }));
 }

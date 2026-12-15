@@ -156,7 +156,7 @@ function persistMainLayoutNow(): void {
 	}
 }
 
-function commitMainPanelRemoval(viewId: string): void {
+export function commitMainPanelRemoval(viewId: string): void {
 	const removed = getTabs().find((tab) => tab.id === viewId) ?? null;
 	setTabs((previous) => tabsAfterMovedView(previous, viewId));
 	if (removed) revokeTabMediaSources(removed);

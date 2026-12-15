@@ -20,7 +20,7 @@ function truncateText(text: string, maxLen: number): string {
 	return `${trimmed.slice(0, Math.max(1, maxLen - 1)).trimEnd()}…`;
 }
 
-function firstAuthorSurname(authors: readonly string[]): string | null {
+export function firstAuthorSurname(authors: readonly string[]): string | null {
 	const first = authors[0]?.trim();
 	if (!first) return null;
 	if (first.includes(",")) {

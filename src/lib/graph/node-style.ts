@@ -310,11 +310,16 @@ export function computeYearBubbleColor(
 	year: number | null,
 	span: YearSpan,
 	isDark: boolean,
+	scale?: { old: string; recent: string; unknown: string },
 ): string {
 	const range = Math.max(1, span.maxYear - span.minYear);
 	const fallbackYear = span.minYear + range * 0.65;
 	const rawT = ((year ?? fallbackYear) - span.minYear) / range;
 	const t = Math.max(0, Math.min(1, rawT));
+	if (scale)
+		return year == null
+			? scale.unknown
+			: `color-mix(in oklab, ${scale.recent} ${100 * t}%, ${scale.old})`;
 	if (isDark) {
 		const h = Math.round(198 + t * 38);
 		const s = Math.round(48 + t * 34);

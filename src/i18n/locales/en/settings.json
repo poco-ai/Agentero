@@ -731,6 +731,12 @@
 		"autoSelection": {
 			"label": "Auto-translate PDF selection"
 		},
+		"reader": {
+			"section": "Bilingual reading",
+			"color": "Translation background",
+			"auto": "Match paper",
+			"reset": "Reset"
+		},
 		"alwaysShowCard": {
 			"label": "Keep the translation card visible"
 		},

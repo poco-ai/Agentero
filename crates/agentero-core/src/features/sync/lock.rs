@@ -22,7 +22,7 @@ impl Drop for SyncLock {
     fn drop(&mut self) {
         // Duplicated handles (including Unix fork/dup) can keep the lock alive.
         // Unlock explicitly instead of waiting for the last handle to close.
-        let _ = fs2::FileExt::unlock(&self._file);
+        let _ = self._file.unlock();
     }
 }
 
@@ -50,15 +50,13 @@ impl SyncLock {
             .create(true)
             .truncate(false)
             .open(dir.join("lock"))?;
-        // Use fs2's platform error: Windows ERROR_LOCK_VIOLATION need not map
-        // to ErrorKind::WouldBlock in std's decode tables.
-        match fs2::FileExt::try_lock_exclusive(&file) {
+        match file.try_lock() {
             Ok(()) => Ok(Some(SyncLock {
                 _file: file,
                 vault: vault.to_owned(),
             })),
-            Err(e) if e.raw_os_error() == fs2::lock_contended_error().raw_os_error() => Ok(None),
-            Err(e) => Err(e),
+            Err(std::fs::TryLockError::WouldBlock) => Ok(None),
+            Err(std::fs::TryLockError::Error(e)) => Err(e),
         }
     }
 }

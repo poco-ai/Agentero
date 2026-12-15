@@ -4,7 +4,6 @@
  * subscriptions.
  */
 
-import type { UnlistenFn } from "@tauri-apps/api/event";
 import { createStore, useStore } from "zustand";
 import {
 	deleteSwarm,
@@ -37,6 +36,8 @@ import {
 import { errorMessage } from "@/lib/core/notify";
 import { readJsonStorage, writeJsonStorage } from "@/lib/core/storage";
 import { isTauri } from "@/lib/core/tauri";
+import { toSafeDisposer } from "@/lib/core/tauri-events";
+import { createDisposableScope } from "@/lib/lifecycle/scope";
 
 export type SwarmSidePaneTab = "overview" | "board" | "members" | "graph";
 export type SwarmGraphMode = "hive" | "mentions";
@@ -653,8 +654,7 @@ export function resetSwarmStore(options?: {
 // Reference-counted shared Tauri event listeners so multiple mounted views
 // never register duplicate listeners and clean up cleanly on last unmount or pagehide.
 let listenerRefs = 0;
-let listenerGeneration = 0;
-let activeUnlistens: UnlistenFn[] = [];
+let activeListeners: ReturnType<typeof createDisposableScope> | null = null;
 let pagehideBound = false;
 
 function handlePageHide(): void {
@@ -663,58 +663,57 @@ function handlePageHide(): void {
 }
 
 function teardownListeners(): void {
-	listenerGeneration += 1;
-	const toDispose = activeUnlistens;
-	activeUnlistens = [];
+	activeListeners?.dispose();
+	activeListeners = null;
 	if (pagehideBound && typeof window !== "undefined") {
 		window.removeEventListener("pagehide", handlePageHide);
 		pagehideBound = false;
 	}
-	for (const unlisten of toDispose) {
-		try {
-			unlisten();
-		} catch {
-			// Ignore already-closed window teardown errors.
-		}
-	}
 }
 
-async function setupListeners(generation: number): Promise<void> {
+function setupListeners(): void {
 	if (!isTauri()) return;
-	try {
-		const registered = await Promise.all([
-			listenSwarmUpdated((event) => {
-				if (event?.swarm) swarmStore.getState().applySwarmSnapshot(event.swarm);
-			}),
-			listenSwarmPost((event) => {
-				if (event?.swarmId && event?.post) {
-					swarmStore.getState().applySwarmPost(event);
-				}
-			}),
-			listenSwarmStream((event) => {
-				if (event?.swarmId && event?.memberName) {
-					swarmStore.getState().applySwarmStream(event);
-				}
-			}),
-			listenAgentStreamForSwarm((payload) => {
-				if (payload?.sessionId) {
-					swarmStore.getState().applyAgentStreamEvent(payload);
-				}
-			}),
-			listenAgentToolForSwarm((payload) => {
-				if (payload?.sessionId) {
-					swarmStore.getState().applyAgentToolEvent(payload);
-				}
-			}),
-		]);
-		if (listenerGeneration !== generation || listenerRefs <= 0) {
-			for (const unlisten of registered) unlisten();
-			return;
-		}
-		activeUnlistens = registered;
-	} catch {
-		// Non-Tauri or window closing; keep store usable offline.
-	}
+	const scope = createDisposableScope();
+	activeListeners = scope;
+	const add = (pending: Promise<() => void>) => {
+		scope.onDispose(toSafeDisposer(pending));
+		// Retire partial subscriptions even if a panel remains mounted.
+		void pending.catch(scope.dispose);
+	};
+	add(
+		listenSwarmUpdated((event) => {
+			if (scope.isActive() && event?.swarm)
+				swarmStore.getState().applySwarmSnapshot(event.swarm);
+		}),
+	);
+	add(
+		listenSwarmPost((event) => {
+			if (scope.isActive() && event?.swarmId && event?.post) {
+				swarmStore.getState().applySwarmPost(event);
+			}
+		}),
+	);
+	add(
+		listenSwarmStream((event) => {
+			if (scope.isActive() && event?.swarmId && event?.memberName) {
+				swarmStore.getState().applySwarmStream(event);
+			}
+		}),
+	);
+	add(
+		listenAgentStreamForSwarm((payload) => {
+			if (scope.isActive() && payload?.sessionId) {
+				swarmStore.getState().applyAgentStreamEvent(payload);
+			}
+		}),
+	);
+	add(
+		listenAgentToolForSwarm((payload) => {
+			if (scope.isActive() && payload?.sessionId) {
+				swarmStore.getState().applyAgentToolEvent(payload);
+			}
+		}),
+	);
 }
 
 /**
@@ -723,13 +722,12 @@ async function setupListeners(generation: number): Promise<void> {
  */
 export function subscribeSwarmEvents(): () => void {
 	listenerRefs += 1;
-	if (listenerRefs === 1) {
+	if (listenerRefs === 1 || !activeListeners?.isActive()) {
 		if (!pagehideBound && typeof window !== "undefined") {
 			window.addEventListener("pagehide", handlePageHide);
 			pagehideBound = true;
 		}
-		const gen = ++listenerGeneration;
-		void setupListeners(gen);
+		setupListeners();
 	}
 	let released = false;
 	return () => {

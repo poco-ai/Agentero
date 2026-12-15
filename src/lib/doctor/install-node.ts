@@ -11,6 +11,7 @@
 import i18n from "@/i18n";
 import {
 	completeBackgroundTask,
+	confirmBackgroundTaskCancelled,
 	failBackgroundTask,
 	getBackgroundTasksSnapshot,
 	isBackgroundTaskCancelledError,
@@ -21,6 +22,7 @@ import {
 } from "@/lib/core/background-tasks";
 import { commands, events } from "@/lib/core/bindings";
 import { errorText } from "@/lib/core/error";
+import { callApi } from "@/lib/core/ipc";
 import { isTauri } from "@/lib/core/tauri";
 import { listenEventSafe } from "@/lib/core/tauri-events";
 import { doctorInstallNode, type NodeInstallResult } from "@/lib/doctor/api";
@@ -68,7 +70,11 @@ export async function installNodeInBackground(
 		progress: null,
 	});
 	registerBackgroundTaskCancelHandler(rowId, () => {
-		void commands.agentLifecycleCancel(taskId).catch(() => {});
+		void callApi(() => commands.agentLifecycleCancel(taskId))
+			.catch(() => false)
+			.then((accepted) => {
+				if (!accepted) updateBackgroundTask(rowId, { cancelPending: false });
+			});
 	});
 	const stopProgress = listenEventSafe(
 		events.agentLifecycleProgress,
@@ -93,7 +99,10 @@ export async function installNodeInBackground(
 		}
 		return result;
 	} catch (error) {
-		if (isBackgroundTaskCancelledError(error)) return null;
+		if (isBackgroundTaskCancelledError(error)) {
+			confirmBackgroundTaskCancelled(rowId);
+			return null;
+		}
 		failBackgroundTask(rowId, errorText(error));
 		// Let the caller surface the failure (inline notice / toast); the row
 		// already shows the failed state in the task panel.

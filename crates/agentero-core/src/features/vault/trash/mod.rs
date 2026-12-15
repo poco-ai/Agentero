@@ -533,7 +533,9 @@ pub fn trash_paths(vault_root: &Path, rels: &[String]) -> Result<TrashResult, Ap
     write_manifest(&batch_dir, &manifest)?;
     for index in 0..manifest.items.len() {
         let item = &manifest.items[index];
-        fs::rename(vault_root.join(&item.rel), batch_dir.join(&item.stored))?;
+        let source = vault_root.join(&item.rel);
+        let _moving = crate::features::paper::publication::moving(&source);
+        fs::rename(source, batch_dir.join(&item.stored))?;
         manifest.items[index].phase = TrashPhase::Trashed;
         write_manifest(&batch_dir, &manifest)?;
     }
@@ -605,6 +607,7 @@ pub fn delete_paths(
     let mut removed_rows = 0usize;
     let mut paths = Vec::new();
     for (rel, abs, is_dir) in clean {
+        let _moving = crate::features::paper::publication::moving(&abs);
         // A directory link is an alias. Removing it must not walk into the
         // original paper. Catalog rows live at the canonical path, not here.
         if crate::fs::is_linked_dir(&abs) {

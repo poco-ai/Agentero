@@ -22,7 +22,6 @@ pub struct PlazaScratchEntry {
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn plaza_scratch_prepare(
     args: PlazaScratchPrepareArgs,
 ) -> ApiResult<Vec<PlazaScratchEntry>> {
@@ -52,13 +51,11 @@ pub async fn plaza_scratch_prepare(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn plaza_scratch_stats() -> ApiResult<scratch::ScratchStats> {
     ApiResult::ok(scratch::stats())
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn plaza_scratch_clear() -> ApiResult<scratch::ScratchClearResult> {
     match scratch::clear().await {
         Ok(data) => ApiResult::ok(data),

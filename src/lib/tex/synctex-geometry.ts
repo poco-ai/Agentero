@@ -1,3 +1,4 @@
+import type { SyncTexLocation as HostLocation } from "@/lib/core/bindings";
 import { shellFractionToUnrotatedPdf } from "@/lib/pdf/page-frame";
 import type { SyncTexLocation } from "@/lib/tex/host";
 
@@ -39,7 +40,9 @@ export function syncTexHighlightBox(
 	};
 }
 
-export function validSyncTexLocation(location: SyncTexLocation): boolean {
+export function validSyncTexLocation(
+	location: HostLocation,
+): location is SyncTexLocation {
 	return (
 		Number.isInteger(location.page) &&
 		location.page > 0 &&

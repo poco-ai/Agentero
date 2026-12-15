@@ -39,7 +39,6 @@ fn write_if_current(paper: &Path, expected: Option<&str>, data: &str) -> Result<
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn pdf_save_annotations(
     vault_path: String,
     path: String,

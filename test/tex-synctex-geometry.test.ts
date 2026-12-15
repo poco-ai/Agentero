@@ -10,16 +10,19 @@ describe("SyncTeX PDF coordinates", () => {
 		[1, 800, 600, 150, 600],
 		[2, 600, 800, 400, 650],
 		[3, 800, 600, 450, 200],
-	])("maps a shell click at quarter turn %i to unrotated PDF points", (rotation, width, height, x, y) => {
-		expect(
-			syncTexClickPoint(
-				{ x: 500, y: 400 },
-				{ left: 100, top: 100, width: width * 2, height: height * 2 },
-				{ width: 600, height: 800 },
-				rotation,
-			),
-		).toEqual({ x, y });
-	});
+	])(
+		"maps a shell click at quarter turn %i to unrotated PDF points",
+		(rotation, width, height, x, y) => {
+			expect(
+				syncTexClickPoint(
+					{ x: 500, y: 400 },
+					{ left: 100, top: 100, width: width * 2, height: height * 2 },
+					{ width: 600, height: 800 },
+					rotation,
+				),
+			).toEqual({ x, y });
+		},
+	);
 
 	it("ignores clicks outside the page and unlaid-out pages", () => {
 		expect(

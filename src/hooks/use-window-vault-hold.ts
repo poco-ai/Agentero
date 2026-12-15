@@ -1,23 +1,14 @@
 /**
  * Per-window vault hold for popouts that do not run `useAppBootstrap`.
  *
- * The main window holds inside `vault:opened` and releases once from that
- * scope's teardown. `activateVault` must not hold again: Host hold is
- * idempotent per window, so the extra registration is free, but the main
- * window's single release would drop it while the vault was still open.
- * This hook records only the path it successfully held, and releases that
- * path on unmount.
+ * The main window holds inside `vault:opened`. Popouts release the lease
+ * obtained by this hook when switching vaults or unmounting.
  */
 
 import { useCallback, useEffect, useMemo, useRef } from "react";
 import { useCatalogChanges } from "@/hooks/use-catalog-changes";
-import { commands } from "@/lib/core/bindings";
-import { errorText } from "@/lib/core/error";
-import { callApi } from "@/lib/core/ipc";
-import { logger } from "@/lib/core/logger";
-import { isTauri } from "@/lib/core/tauri";
 import { startJobCompletionRefresh } from "@/lib/paper/job-refresh";
-import { isRemoteVaultHandle } from "@/lib/vault/remote/remote-vault";
+import { holdWindowVault } from "@/lib/vault/window-hold";
 
 function canonicalVaultPath(path: string | null | undefined): string {
 	return (path ?? "").trim().replace(/[\\/]+$/, "");
@@ -31,26 +22,6 @@ export function vaultPathsMatch(
 	const left = canonicalVaultPath(a);
 	const right = canonicalVaultPath(b);
 	return left.length > 0 && left === right;
-}
-
-async function holdVaultForWindow(path: string): Promise<boolean> {
-	if (!isTauri() || isRemoteVaultHandle(path)) return false;
-	try {
-		await callApi(() => commands.vaultHold(path), {
-			fallback: "vault hold failed",
-		});
-		return true;
-	} catch (e: unknown) {
-		logger.warn("vault hold failed", { error: errorText(e) });
-		return false;
-	}
-}
-
-function releaseVaultForWindow(path: string): void {
-	if (!isTauri() || isRemoteVaultHandle(path)) return;
-	void callApi(() => commands.vaultRelease(path), {
-		fallback: "vault release failed",
-	}).catch(() => undefined);
 }
 
 export type WindowVaultHold = {
@@ -76,7 +47,7 @@ export function useWindowVaultHold(): WindowVaultHold {
 	// Keep the shared stream alive without claiming executor work or
 	// duplicating main-window notifications.
 	useEffect(() => startJobCompletionRefresh({ popout: true }), []);
-	const heldRef = useRef<string | null>(null);
+	const heldRef = useRef<Awaited<ReturnType<typeof holdWindowVault>>>(null);
 	const epochRef = useRef(0);
 	const queueRef = useRef(Promise.resolve());
 	const runningRef = useRef(0);
@@ -84,9 +55,9 @@ export function useWindowVaultHold(): WindowVaultHold {
 	useEffect(() => {
 		return () => {
 			epochRef.current += 1;
-			const path = heldRef.current;
+			const held = heldRef.current;
 			heldRef.current = null;
-			if (path) releaseVaultForWindow(path);
+			void held?.release();
 		};
 	}, []);
 
@@ -104,20 +75,19 @@ export function useWindowVaultHold(): WindowVaultHold {
 	const adoptBody = useCallback(async (path: string, ticket: number) => {
 		if (ticket !== epochRef.current) return;
 		const key = canonicalVaultPath(path);
-		if (key && vaultPathsMatch(heldRef.current, key)) return;
+		if (key && vaultPathsMatch(heldRef.current?.path, key)) return;
 		const previous = heldRef.current;
 		if (previous) {
 			heldRef.current = null;
-			releaseVaultForWindow(previous);
+			await previous.release();
 		}
 		if (ticket !== epochRef.current) return;
-		if (!key || isRemoteVaultHandle(key)) return;
-		const held = await holdVaultForWindow(key);
+		const held = await holdWindowVault(key);
 		if (ticket !== epochRef.current) {
-			if (held) releaseVaultForWindow(key);
+			await held?.release();
 			return;
 		}
-		if (held) heldRef.current = key;
+		heldRef.current = held;
 	}, []);
 
 	const enqueue = useCallback((ticket: number, task: () => Promise<void>) => {

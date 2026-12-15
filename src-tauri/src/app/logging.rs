@@ -132,7 +132,6 @@ fn clear_one_log_file(path: &Path) -> std::io::Result<()> {
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn logs_clear(app: AppHandle) -> ApiResult<u64> {
     let dir = match app.path().app_log_dir() {
         Ok(d) => d,

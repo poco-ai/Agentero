@@ -53,6 +53,7 @@ import {
 	layoutSidecarNeedsTextLayer,
 	subscribeLayoutSidecarWrite,
 } from "@/lib/pdf/layout/io";
+import type { LayoutTranslateWriteOptions } from "@/lib/pdf/layout/layout-translate";
 import {
 	type LayoutTranslatePageState,
 	layoutTranslateDisplayRatio,
@@ -68,10 +69,12 @@ import {
 	observePaperTranslation,
 	type TranslationSnapshot,
 } from "@/lib/pdf/layout/translation-job";
+import { captureLayoutTarget } from "@/lib/pdf/layout/write-target";
 import { displayTranslateError } from "@/lib/translate";
 
 export type UsePdfLayoutTranslateOptions = {
 	reflowContext?: ReflowContext;
+	deferPdf?: boolean;
 	docId: string;
 	/** Translation-only panes hydrate completed overlays from the shared cache. */
 	translationPane?: boolean;
@@ -492,6 +495,7 @@ function createTranslatePublishCoalescer(
 
 export function usePdfLayoutTranslate({
 	reflowContext,
+	deferPdf = false,
 	docId,
 	layoutRawRegions,
 	translationPane = false,
@@ -558,6 +562,7 @@ export function usePdfLayoutTranslate({
 		paperKey,
 		pdfBytes,
 		layoutTranslateJob.reflowPageOnly ?? layoutTranslateJob.scope === "page",
+		deferPdf,
 	);
 	const adoptedOutput =
 		adoptedTranslation.current?.job === layoutTranslateJob
@@ -1129,8 +1134,10 @@ export function usePdfLayoutTranslate({
 			const current = () =>
 				!ac.signal.aborted && layoutTranslateAbortRef.current === ac;
 			const page = run.mode === "page" ? run.pageIndex : null;
-			const writeOptions =
-				page === null ? undefined : { preserveExisting: true };
+			const writeOptions: LayoutTranslateWriteOptions = {
+				signal: ac.signal,
+				preserveExisting: page !== null,
+			};
 			const publishes = createTranslatePublishCoalescer((next) => {
 				if (!current()) return;
 				if (run.mode !== "retry")
@@ -1155,6 +1162,8 @@ export function usePdfLayoutTranslate({
 					attached = await attachSharedTranslate(page, false, ac);
 					if (attached || !current()) return;
 				}
+				writeOptions.target = await captureLayoutTarget(paperAbsPath);
+				if (!current()) return;
 				const items =
 					run.mode !== "retry"
 						? await prepareLocalRun(ac, cacheKey, seed, run)
@@ -1927,6 +1936,7 @@ export function usePdfLayoutTranslate({
 	// before the final build flips `reflowBusy`. Hold the meter across that
 	// paint so the rim does not unmount, freeze, and start over.
 	const previewPending =
+		!deferPdf &&
 		reflowPossible &&
 		hasTranslatedText &&
 		!reflowReady &&

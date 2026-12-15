@@ -405,7 +405,6 @@ impl<V: BrowserSurface> BrowserRegistry<V> {
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn sidebar_browser_command(
     window: WebviewWindow,
     view_id: String,
@@ -437,7 +436,6 @@ pub async fn sidebar_browser_command(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn sidebar_browser_snapshot(
     window: WebviewWindow,
     view_id: String,

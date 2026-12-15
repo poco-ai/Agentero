@@ -96,28 +96,29 @@ describe("figure aggregation regressions", () => {
 				expect(bboxFullyContains(r.bbox, r.titleBbox)).toBe(true);
 		}
 	});
-	it.each([
-		0.01, 0.9,
-	])("does not swallow a distant unrelated image with score %s", (score) => {
-		const title = box(
-			"title",
-			"figure_title",
-			0.05,
-			0.7,
-			0.9,
-			0.05,
-			"Figure 3: Chart",
-		);
-		const panel = box("panel", "chart", 0.05, 0.5, 0.9, 0.15);
-		const noise = box("noise", "image", 0.1, 0.1, 0.2, 0.1, undefined, score);
-		const out = figures([panel, title, noise]);
-		expect(out.find((r) => r.id === "title")).toEqual(
-			figures([panel, title])[0],
-		);
-		expect(out.filter((r) => r.id === "noise")).toHaveLength(
-			score >= 0.3 ? 1 : 0,
-		);
-	});
+	it.each([0.01, 0.9])(
+		"does not swallow a distant unrelated image with score %s",
+		(score) => {
+			const title = box(
+				"title",
+				"figure_title",
+				0.05,
+				0.7,
+				0.9,
+				0.05,
+				"Figure 3: Chart",
+			);
+			const panel = box("panel", "chart", 0.05, 0.5, 0.9, 0.15);
+			const noise = box("noise", "image", 0.1, 0.1, 0.2, 0.1, undefined, score);
+			const out = figures([panel, title, noise]);
+			expect(out.find((r) => r.id === "title")).toEqual(
+				figures([panel, title])[0],
+			);
+			expect(out.filter((r) => r.id === "noise")).toHaveLength(
+				score >= 0.3 ? 1 : 0,
+			);
+		},
+	);
 	it("does not let a low-score nearby panel or caption enlarge a real figure", () => {
 		const title = box(
 			"title",

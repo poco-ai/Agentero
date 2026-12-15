@@ -7,13 +7,16 @@ use crate::features::agent::budget::ACP_INITIALIZE_TIMEOUT;
 use crate::features::agent::doctor::{diagnose_claude_auth, diagnose_codex_auth, CodexAuthStatus};
 use crate::features::agent::models::{AcpSessionCapabilities, AgentDescriptor, ProbeResult};
 use crate::features::agent::registry::templates::{agent_policy, HostCli};
-use agent_client_protocol::v1::schema::{Meta, RequestPermissionRequest};
+use agent_client_protocol::v1::schema::{
+    AuthState, AuthStatusRequest, Meta, RequestPermissionRequest,
+};
 use agent_client_protocol::{v1::ConnectionTo, Agent};
 use std::sync::{Arc, Mutex};
 use tauri::Manager;
 
 #[derive(Clone)]
 struct ProbeCapabilities {
+    auth: Option<AuthState>,
     name: String,
     version: String,
     session: AcpSessionCapabilities,
@@ -79,8 +82,10 @@ pub async fn probe_agent(
 
     let captured: Arc<Mutex<Option<ProbeCapabilities>>> = Arc::new(Mutex::new(None));
     let captured_clone = captured.clone();
+    let check_auth = remote.is_none() && agent_policy(&desc.template).auth_probe.is_some();
     let terminals = acp_terminals(None);
 
+    let auth_budget = std::time::Duration::from_secs(2);
     let connect = agentero_acp_builder!(terminals)
         .on_receive_request(
             async move |request: RequestPermissionRequest, responder, _cx| {
@@ -114,8 +119,23 @@ pub async fn probe_agent(
                         fork: sc.fork.is_some(),
                     }
                 };
+                let auth = if check_auth && init.agent_capabilities.auth.status.is_some() {
+                    tokio::time::timeout(
+                        auth_budget,
+                        connection
+                            .send_request(AuthStatusRequest::new())
+                            .block_task(),
+                    )
+                    .await
+                    .ok()
+                    .and_then(Result::ok)
+                    .map(|reply| reply.state)
+                } else {
+                    None
+                };
                 if let Ok(mut g) = captured.lock() {
                     *g = Some(ProbeCapabilities {
+                        auth,
                         name,
                         version,
                         session: session_caps,
@@ -126,7 +146,7 @@ pub async fn probe_agent(
             }
         });
 
-    let result = match tokio::time::timeout(ACP_INITIALIZE_TIMEOUT, connect).await {
+    let result = match tokio::time::timeout(ACP_INITIALIZE_TIMEOUT + auth_budget, connect).await {
         Ok(r) => r,
         Err(_) => {
             return ProbeResult {
@@ -153,16 +173,20 @@ pub async fn probe_agent(
                     // templates get an explicit login-status probe of their own.
                     if remote.is_none() {
                         let policy = agent_policy(&desc.template);
-                        let unauthenticated = match policy.auth_probe {
-                            Some(HostCli::Codex) => {
-                                diagnose_codex_auth(desc).await.status
-                                    == CodexAuthStatus::Unauthenticated
-                            }
-                            Some(HostCli::Claude) => {
-                                diagnose_claude_auth(desc).await.status
-                                    == CodexAuthStatus::Unauthenticated
-                            }
-                            None => false,
+                        let unauthenticated = match capabilities.auth {
+                            Some(AuthState::Unauthenticated) => true,
+                            Some(AuthState::Authenticated | AuthState::NotRequired) => false,
+                            _ => match policy.auth_probe {
+                                Some(HostCli::Codex) => {
+                                    diagnose_codex_auth(desc).await.status
+                                        == CodexAuthStatus::Unauthenticated
+                                }
+                                Some(HostCli::Claude) => {
+                                    diagnose_claude_auth(desc).await.status
+                                        == CodexAuthStatus::Unauthenticated
+                                }
+                                None => false,
+                            },
                         };
                         if unauthenticated {
                             let host = match policy.auth_probe {

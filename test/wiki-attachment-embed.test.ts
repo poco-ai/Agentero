@@ -67,7 +67,7 @@ describe("createWikiImageObjectUrlLease", () => {
 		expect(second.source).toBe("blob:second");
 		expect(createObjectURL).toHaveBeenCalledTimes(2);
 		expect(createObjectURL.mock.calls[0]?.[0]).toBeInstanceOf(Blob);
-		expect((createObjectURL.mock.calls[0]?.[0] as Blob).type).toBe(
+		expect((createObjectURL.mock.calls[0]?.[0] as Blob | undefined)?.type).toBe(
 			"image/jpeg",
 		);
 		expect(revokeObjectURL).toHaveBeenCalledTimes(1);

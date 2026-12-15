@@ -10,11 +10,14 @@ import { isRemoteVaultHandle } from "@/lib/vault/remote/remote-vault";
 export type VaultFileChangedPayload = VaultFileChangedEvent;
 
 /** Start (or restart) watching the given Vault directory for this window. */
-export async function startVaultWatch(vaultPath: string): Promise<void> {
+export async function startVaultWatch(
+	vaultPath: string,
+	generation: number,
+): Promise<void> {
 	if (!isTauri() || !vaultPath) return;
 	// Remote vaults (`remote:<sessionId>`) have no local notify path.
-	if (isRemoteVaultHandle(vaultPath)) return;
-	await callResult(() => commands.fsWatchStart(vaultPath));
+	if (isRemoteVaultHandle(vaultPath)) return stopVaultWatch();
+	await callResult(() => commands.fsWatchStart(vaultPath, generation));
 }
 
 /** Stop watching the Vault for this window. */

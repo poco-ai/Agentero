@@ -11,6 +11,7 @@ import { useTheme } from "next-themes";
 import { useEffect } from "react";
 import { useSettings } from "@/hooks/use-app-stores";
 import { useInstitutionProxyHealth } from "@/hooks/use-institution-proxy-health";
+import { useInteractiveTasks } from "@/hooks/use-interactive-tasks";
 import { useUiRequest } from "@/hooks/use-ui-request";
 import { useVaultOpenRequest } from "@/hooks/use-vault-open-request";
 import { useWorkspaceCli } from "@/hooks/use-workspace-cli";
@@ -18,25 +19,18 @@ import { applyLocale } from "@/i18n";
 import { startActivityTracking } from "@/lib/activity";
 import { commands } from "@/lib/core/bindings";
 import { perfActive } from "@/lib/core/perf";
-import { startTaskRuntime } from "@/lib/core/tasks";
 import { isTauri } from "@/lib/core/tauri";
 import { initLifecycleBridge, lifecycle } from "@/lib/lifecycle";
 import { registerLifecycleHandlers } from "@/lib/lifecycle/register";
-import {
-	registerConnectorTaskExecutor,
-	startConnectorProgressRelay,
-} from "@/lib/paper/import/connector-tasks";
-import { registerImportTaskExecutor } from "@/lib/paper/import/import-tasks";
+import { startConnectorProgressRelay } from "@/lib/paper/import/connector-tasks";
 import { startJobCompletionRefresh } from "@/lib/paper/job-refresh";
 import { refreshLibrary } from "@/lib/paper/library-store";
-import { registerLibraryTaskExecutors } from "@/lib/paper/library-tasks";
 import { startPerfRun } from "@/lib/shell/perf-run";
 import { startSyncTaskProjection } from "@/lib/sync/task-projection";
+import { startCookieImportProjection } from "@/lib/web-view/cookie-import-task";
 import { activeReadingPath } from "@/lib/workspace/navigation";
 // Side-effect: register catalog title lookup for JobCenter task subjects.
 import "@/lib/paper/task-label";
-import { registerLayoutTaskExecutor } from "@/lib/pdf/layout/enqueue-paper-layout";
-import { registerLayoutTranslateTaskExecutor } from "@/lib/pdf/layout/headless-translate";
 import { applyDocumentChrome } from "@/lib/settings";
 import { validateRestoredVault } from "@/lib/vault/actions";
 import { setTree, setTreeLoading, vaultStore } from "@/lib/vault/store";
@@ -137,20 +131,15 @@ export function useAppBootstrap(): void {
 		};
 	}, []);
 
-	// Start listening for renderer-executed JobCenter offers.
+	useInteractiveTasks(true);
 	useEffect(() => {
 		if (!isTauri()) return;
-		registerLayoutTaskExecutor();
-		registerLayoutTranslateTaskExecutor();
-		registerImportTaskExecutor();
-		registerConnectorTaskExecutor();
-		registerLibraryTaskExecutors();
-		const disposeRuntime = startTaskRuntime();
+		const disposeCookies = startCookieImportProjection();
 		const disposeConnector = startConnectorProgressRelay();
 		const disposeRefresh = startJobCompletionRefresh();
 		const disposeSyncProjection = startSyncTaskProjection();
 		return () => {
-			disposeRuntime();
+			disposeCookies();
 			disposeConnector();
 			disposeRefresh();
 			disposeSyncProjection();

@@ -18,21 +18,21 @@ path = "src/main.rs"
 # Tauri-free domain services (catalog, vault, import, wiki, feeds, zotero, …).
 agentero-core = { path = "../crates/agentero-core" }
 agentero-mcp = { path = "../crates/agentero-mcp" }
-clap = { version = "4", features = ["derive", "env"] }
+clap = { version = "4.6.10", features = ["derive", "env"] }
 serde = { workspace = true }
 serde_json = { workspace = true }
 tokio = { workspace = true, features = ["rt-multi-thread", "macros", "net", "signal"] }
 dirs = { workspace = true }
 tempfile = { workspace = true }
-toml = "0.8"
+toml = "1.2.3"
 # Interactive prompts (TTY only; skipped under --json / non-TTY)
-inquire = "0.7"
+inquire = "0.9.5"
 keyring = "4.2"
 log = { workspace = true }
-env_logger = "0.11"
+env_logger = "0.11.13"
 
-base64 = "0.22"
-uuid = { version = "1", features = ["v4"] }
+base64 = "0.23.1"
+uuid = { version = "1.29.3", features = ["v4"] }
 
 [dev-dependencies]
 assert_cmd = "2"

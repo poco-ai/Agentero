@@ -1,11 +1,9 @@
 import {
 	Crosshair,
+	Expand,
 	GitBranch,
-	Maximize2,
-	Minus,
 	Network,
 	Pin,
-	Plus,
 	RefreshCw,
 	Share2,
 } from "lucide-react";
@@ -16,7 +14,6 @@ import { useStore } from "zustand";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Spinner } from "@/components/ui/spinner";
-import { MOTION_MS } from "@/lib/core/motion";
 import { cn } from "@/lib/core/utils";
 import {
 	computeActiveGraph,
@@ -36,10 +33,10 @@ import {
 	graphNodeStyleStore,
 	hasNonDefaultFilters,
 	nodeCanvasLabel,
-	nodeShortLabel,
 	setGraphNodeStyle,
 	type VaultGraphSnapshot,
 } from "@/lib/graph";
+import type { PaperMetadata } from "@/lib/paper/types";
 import {
 	GraphCanvas,
 	type GraphCanvasHandle,
@@ -47,6 +44,7 @@ import {
 	type GraphMinimapFrame,
 } from "./graph-canvas";
 import { GraphFilterPopover } from "./graph-filter-popover";
+import { GraphHoverTooltip } from "./graph-hover-tooltip";
 import { GraphInspectorCard } from "./graph-inspector-card";
 import {
 	GraphMinimap,
@@ -54,10 +52,16 @@ import {
 	MINIMAP_HEIGHT,
 } from "./graph-minimap";
 import { GraphSegmentedControl } from "./graph-segmented-control";
+import { GraphZoom } from "./graph-zoom";
 
 export interface GraphViewProps {
+	compact?: boolean;
+	onExpand?: () => void;
+	onFocusChange?: (id: string | null) => void;
 	/** Snapshot returned by `vault_graph_snapshot` (null while loading or no vault). */
 	snapshot: VaultGraphSnapshot | null;
+	/** Optional library paper records keyed by vault-relative path for abstract/venue details. */
+	papersByPath?: ReadonlyMap<string, PaperMetadata>;
 	/** True while fetching the snapshot. */
 	loading?: boolean;
 	/** True when a vault is currently open. */
@@ -82,6 +86,8 @@ export interface GraphViewProps {
 	onRecenterNode?: (nodeId: string) => void;
 	/** Manual retry/refresh callback. */
 	onRefresh?: () => void;
+	initialSelection?: string | null;
+	onSelection?: (id: string | null) => void;
 	className?: string;
 }
 
@@ -92,7 +98,11 @@ const DOT_GRID_STYLE: React.CSSProperties = {
 };
 
 export function GraphView({
+	compact = false,
+	onExpand,
+	onFocusChange,
 	snapshot,
+	papersByPath,
 	loading = false,
 	hasVault = true,
 	error = null,
@@ -104,6 +114,8 @@ export function GraphView({
 	onOpenNote,
 	onImportGhostPaper,
 	onRecenterNode,
+	initialSelection = null,
+	onSelection,
 	onRefresh,
 	className,
 }: GraphViewProps) {
@@ -119,9 +131,11 @@ export function GraphView({
 	const [filters, setFilters] = useState<GraphFilters>(DEFAULT_GRAPH_FILTERS);
 	const [searchQuery, setSearchQuery] = useState("");
 	const [filterOpen, setFilterOpen] = useState(false);
-	const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
+	const [selectedNodeId, setSelectedNodeId] = useState<string | null>(
+		initialSelection,
+	);
+	useEffect(() => onSelection?.(selectedNodeId), [selectedNodeId, onSelection]);
 	const [hoverState, setHoverState] = useState<GraphHoverState>(null);
-	const [inspectorHeight, setInspectorHeight] = useState(0);
 	const [viewportWidth, setViewportWidth] = useState(440);
 	const [viewportHeight, setViewportHeight] = useState(520);
 	const [fitTrigger, setFitTrigger] = useState(0);
@@ -133,6 +147,10 @@ export function GraphView({
 		? (activeNodeId ?? pinnedFocusId)
 		: (pinnedFocusId ?? activeNodeId);
 
+	useEffect(
+		() => onFocusChange?.(effectiveFocusInput),
+		[effectiveFocusInput, onFocusChange],
+	);
 	const allNodeMap = useMemo(() => {
 		const map = new Map<string, GraphNode>();
 		if (!snapshot) return map;
@@ -179,14 +197,18 @@ export function GraphView({
 
 	// Clear selected node if it disappears from the snapshot (e.g. deleted or converted)
 	useEffect(() => {
-		if (selectedNodeId && !allNodeMap.has(selectedNodeId)) {
+		if (snapshot && selectedNodeId && !allNodeMap.has(selectedNodeId)) {
 			setSelectedNodeId(null);
 		}
-	}, [selectedNodeId, allNodeMap]);
+	}, [selectedNodeId, allNodeMap, snapshot]);
 
 	const selectedNode = selectedNodeId
 		? (allNodeMap.get(selectedNodeId) ?? null)
 		: null;
+	const selectedPaperRecord =
+		selectedNode?.kind === "paper"
+			? papersByPath?.get(selectedNode.path)
+			: undefined;
 
 	const selectedRelationships = useMemo(() => {
 		if (!snapshot || !selectedNode) {
@@ -402,27 +424,22 @@ export function GraphView({
 	const isSnapshotEmpty = !snapshot || snapshot.nodes.length === 0;
 	const isFilteredEmpty = !isSnapshotEmpty && activeGraph.nodes.length === 0;
 	const hasVisibleNodes = !isSnapshotEmpty && !isFilteredEmpty;
-	const rawBottomLift =
-		selectedNode && inspectorHeight > 0 ? inspectorHeight + 8 : 0;
 	// Top floating control bar occupies y=10..40; reserve 48px at top so bottom-right controls never overlap it
 	const zoomClusterHeight = 28;
 	const minimapStackGap = 6;
-	const maxSafeLift = Math.max(0, viewportHeight - 48 - 10 - zoomClusterHeight);
-	const bottomRightLift = Math.min(rawBottomLift, maxSafeLift);
-	const availableRightHeight = viewportHeight - (10 + bottomRightLift) - 48;
+	const availableRightHeight = viewportHeight - 10 - 48;
 	const showMinimap =
 		hasVisibleNodes &&
 		viewportWidth >= 220 &&
 		availableRightHeight >=
 			zoomClusterHeight + minimapStackGap + MINIMAP_HEIGHT + 4;
-	const hideLegendForNarrowBottom =
+	const hideLegend =
 		hasVisibleNodes && viewportWidth < (filters.showGhosts ? 276 : 224);
-	const hideLegend = selectedNode !== null || hideLegendForNarrowBottom;
 
 	return (
 		<div
 			className={cn(
-				"relative flex h-full min-h-0 w-full select-none flex-col overflow-hidden bg-sidebar",
+				"paper-graph relative flex h-full min-h-0 w-full select-none flex-col overflow-hidden bg-sidebar",
 				className,
 			)}
 			style={DOT_GRID_STYLE}
@@ -439,7 +456,7 @@ export function GraphView({
 					expandPaperNotes={filters.expandPaperNotes}
 					focusNodeId={activeGraph.resolvedFocusId}
 					selectedNodeId={selectedNodeId}
-					inspectorHeight={selectedNode ? inspectorHeight : 0}
+					inspectorHeight={0}
 					visible={visible}
 					lineageDirectionLabel={t("sidebarGraph.lineageDirection")}
 					lineageNoteTrackLabel={t("sidebarGraph.lineageNoteTrack")}
@@ -495,39 +512,54 @@ export function GraphView({
 						]}
 					/>
 
-					<GraphSegmentedControl<GraphLayoutMode>
-						value={layout}
-						onChange={handleLayoutChange}
-						itemClassName="px-2"
-						options={[
-							{
-								value: "force",
-								title: t("sidebarGraph.layoutForce"),
-								ariaLabel: t("sidebarGraph.layoutForce"),
-								icon: <Network className="size-3.5" aria-hidden />,
-								label: !isNarrowRail ? (
-									<span>{t("sidebarGraph.layoutForce")}</span>
-								) : null,
-							},
-							{
-								value: "lineage",
-								title: t("sidebarGraph.layoutLineage"),
-								ariaLabel: t("sidebarGraph.layoutLineage"),
-								icon: <GitBranch className="size-3.5" aria-hidden />,
-								label: !isNarrowRail ? (
-									<span>{t("sidebarGraph.layoutLineage")}</span>
-								) : null,
-							},
-						]}
-					/>
+					{!compact && (
+						<GraphSegmentedControl<GraphLayoutMode>
+							value={layout}
+							onChange={handleLayoutChange}
+							itemClassName="px-2"
+							options={[
+								{
+									value: "force",
+									title: t("sidebarGraph.layoutForce"),
+									ariaLabel: t("sidebarGraph.layoutForce"),
+									icon: <Network className="size-3.5" aria-hidden />,
+									label: !isNarrowRail ? (
+										<span>{t("sidebarGraph.layoutForce")}</span>
+									) : null,
+								},
+								{
+									value: "lineage",
+									title: t("sidebarGraph.layoutLineage"),
+									ariaLabel: t("sidebarGraph.layoutLineage"),
+									icon: <GitBranch className="size-3.5" aria-hidden />,
+									label: !isNarrowRail ? (
+										<span>{t("sidebarGraph.layoutLineage")}</span>
+									) : null,
+								},
+							]}
+						/>
+					)}
 				</div>
 
-				{/* Right: Follow Active Pin + Filter Popover Trigger */}
-				<div className="pointer-events-auto flex shrink-0 items-center gap-1.5">
+				{/* Right: Expand + Follow Active Pin + Filter Popover Trigger */}
+				<div className="pointer-events-auto flex shrink-0 items-center gap-1">
+					{onExpand ? (
+						<Button
+							type="button"
+							variant="ghost"
+							size="icon-xs"
+							title={t("sidebarGraph.expand")}
+							aria-label={t("sidebarGraph.expand")}
+							onClick={onExpand}
+							className="text-muted-foreground hover:text-foreground"
+						>
+							<Expand aria-hidden />
+						</Button>
+					) : null}
 					<Button
 						type="button"
 						variant="ghost"
-						size="icon-sm"
+						size="icon-xs"
 						aria-pressed={followActive}
 						aria-label={
 							followActive
@@ -541,17 +573,12 @@ export function GraphView({
 						}
 						onClick={handleToggleFollow}
 						className={cn(
-							"apple-glass-dock apple-press size-[30px] cursor-pointer rounded-lg hover:bg-popover/90",
 							followActive
 								? "text-brand hover:text-brand"
 								: "text-muted-foreground hover:text-foreground",
 						)}
 					>
-						{followActive ? (
-							<Crosshair className="size-3.5" aria-hidden />
-						) : (
-							<Pin className="size-3.5" aria-hidden />
-						)}
+						{followActive ? <Crosshair aria-hidden /> : <Pin aria-hidden />}
 					</Button>
 
 					<GraphFilterPopover
@@ -642,14 +669,9 @@ export function GraphView({
 				</div>
 			) : null}
 
-			{/* Bottom-Right Minimap & Zoom Stack (glides smoothly above Inspector Card) */}
+			{/* Bottom-Right Minimap & Zoom Stack */}
 			{hasVisibleNodes ? (
-				<div
-					style={{
-						transform: `translateY(${-bottomRightLift}px)`,
-					}}
-					className="pointer-events-none absolute right-2.5 bottom-2.5 z-10 flex flex-col items-end gap-1.5 transition-[transform,opacity] duration-(--motion-duration-normal) ease-(--motion-ease-out) will-change-transform motion-reduce:transition-none"
-				>
+				<div className="pointer-events-none absolute right-2.5 bottom-2.5 z-10 flex flex-col items-end gap-1.5">
 					{showMinimap ? (
 						<GraphMinimap
 							ref={minimapRef}
@@ -660,61 +682,30 @@ export function GraphView({
 						/>
 					) : null}
 
-					<div className="apple-glass-dock pointer-events-auto flex items-center gap-0.5 rounded-lg p-0.5">
-						<Button
-							type="button"
-							variant="ghost"
-							size="icon-xs"
-							aria-label={t("sidebarGraph.zoomOut")}
-							title={t("sidebarGraph.zoomOut")}
-							onClick={() => canvasRef.current?.zoomOut()}
-							className="apple-press cursor-pointer text-foreground/80 hover:text-foreground"
-						>
-							<Minus className="size-3.5" aria-hidden />
-						</Button>
-						<Button
-							type="button"
-							variant="ghost"
-							size="icon-xs"
-							aria-label={t("sidebarGraph.fitView")}
-							title={t("sidebarGraph.fitView")}
-							onClick={() => canvasRef.current?.fitView(false)}
-							className="apple-press cursor-pointer text-foreground/80 hover:text-foreground"
-						>
-							<Maximize2 className="size-3.5" aria-hidden />
-						</Button>
-						<Button
-							type="button"
-							variant="ghost"
-							size="icon-xs"
-							aria-label={t("sidebarGraph.zoomIn")}
-							title={t("sidebarGraph.zoomIn")}
-							onClick={() => canvasRef.current?.zoomIn()}
-							className="apple-press cursor-pointer text-foreground/80 hover:text-foreground"
-						>
-							<Plus className="size-3.5" aria-hidden />
-						</Button>
-					</div>
+					<GraphZoom canvasRef={canvasRef} />
 				</div>
 			) : null}
 
-			{/* Bottom Slide-Up Inspector Glass Card (smooth enter & exit) */}
+			{/* Top-Right Floating Inspector Modal */}
 			<AnimatePresence>
 				{selectedNode ? (
 					<GraphInspectorCard
 						key="graph-inspector"
 						node={selectedNode}
+						paperRecord={selectedPaperRecord}
 						relationships={selectedRelationships}
+						edges={activeGraph.edges}
 						allNodeMap={allNodeMap}
 						isFocused={activeGraph.resolvedFocusId === selectedNode.id}
 						isImportingGhost={importingGhostId === selectedNode.id}
 						onClose={() => setSelectedNodeId(null)}
+						onSelectNode={setSelectedNodeId}
 						onRecenter={handleRecenter}
 						onOpenPaperPdf={onOpenPaperPdf}
 						onOpenPaperNote={onOpenPaperNote}
 						onOpenNote={onOpenNote}
 						onImportGhostPaper={onImportGhostPaper}
-						onHeightChange={setInspectorHeight}
+						hasMinimap={showMinimap}
 					/>
 				) : null}
 			</AnimatePresence>
@@ -767,7 +758,7 @@ function GraphLegendSwatch({
 			return (
 				<span
 					aria-hidden
-					className="inline-block size-2.5 rounded-full bg-linear-to-br from-[#5db4d9] to-[#2054c8] ring-1 ring-card dark:from-[#7ac7e0] dark:to-[#3b7ef6]"
+					className="inline-block size-2.5 rounded-full bg-linear-to-br from-[var(--map-old)] to-[var(--map-new)] ring-1 ring-card"
 				/>
 			);
 		}
@@ -828,144 +819,5 @@ function GraphLegendSwatch({
 			aria-hidden
 			className="inline-block size-2.5 rounded-full border border-muted-foreground/80 border-dashed"
 		/>
-	);
-}
-
-/**
- * Floating micro-tooltip for hovered canvas nodes and edges.
- * Retains the last tooltip snapshot briefly while fading out so leaving a
- * node or edge dissolves smoothly instead of popping away abruptly.
- */
-function GraphHoverTooltip({
-	hover,
-	nodeMap,
-	viewportWidth,
-}: {
-	hover: GraphHoverState;
-	nodeMap: ReadonlyMap<string, GraphNode>;
-	viewportWidth: number;
-}) {
-	const { t } = useTranslation("app");
-	const [snapshot, setSnapshot] = useState<NonNullable<GraphHoverState> | null>(
-		hover,
-	);
-	const [shown, setShown] = useState(false);
-
-	useEffect(() => {
-		if (hover) {
-			setSnapshot(hover);
-			// Ensure first mount transitions cleanly from opacity-0 -> opacity-100
-			const rafId = requestAnimationFrame(() => setShown(true));
-			return () => cancelAnimationFrame(rafId);
-		}
-		setShown(false);
-		const timer = window.setTimeout(() => {
-			setSnapshot(null);
-		}, MOTION_MS.fast + 20);
-		return () => window.clearTimeout(timer);
-	}, [hover]);
-
-	if (!snapshot) return null;
-
-	const left = Math.max(122, Math.min(viewportWidth - 122, snapshot.x));
-	const top = Math.max(76, snapshot.y - 10);
-
-	return (
-		<div
-			style={{ left, top, transform: "translate(-50%, -100%)" }}
-			className="pointer-events-none absolute z-20"
-		>
-			<div
-				className={cn(
-					"apple-glass-popover max-w-[236px] origin-bottom rounded-lg px-2.5 py-1.5 text-xs transition-[opacity,transform] duration-(--motion-duration-fast) ease-(--motion-ease-out) will-change-[transform,opacity]",
-					shown
-						? "translate-y-0 scale-100 opacity-100"
-						: "translate-y-1 scale-[0.96] opacity-0",
-				)}
-			>
-				{snapshot.kind === "node" ? (
-					<NodeTooltipBody node={snapshot.node} t={t} />
-				) : (
-					<EdgeTooltipBody edge={snapshot.edge} nodeMap={nodeMap} t={t} />
-				)}
-			</div>
-		</div>
-	);
-}
-
-type AppT = ReturnType<typeof useTranslation<"app">>["t"];
-
-function NodeTooltipBody({ node, t }: { node: GraphNode; t: AppT }) {
-	let badge: string;
-	if (node.kind === "paper") {
-		const venue = node.venue ? ` · ${node.venue}` : "";
-		badge = `${t("sidebarGraph.kindPaper")}${venue}`;
-	} else if (node.kind === "ghost") {
-		badge = `${t("sidebarGraph.kindGhost")} · ${t("sidebarGraph.coCitedByCount", { count: node.coCitedBy.length })}`;
-	} else if (node.kind === "paper_note") {
-		badge = t("sidebarGraph.kindPaperNote");
-	} else {
-		badge = t("sidebarGraph.kindNote");
-	}
-
-	return (
-		<>
-			<div className="mb-0.5 truncate font-medium text-[10px] text-muted-foreground">
-				{badge}
-			</div>
-			<div className="line-clamp-2 font-semibold text-foreground leading-snug">
-				{node.title}
-			</div>
-			<div className="mt-1 text-[10px] text-muted-foreground/80">
-				{node.kind === "ghost"
-					? t("sidebarGraph.tooltipGhostHint")
-					: t("sidebarGraph.tooltipHint")}
-			</div>
-		</>
-	);
-}
-
-function EdgeTooltipBody({
-	edge,
-	nodeMap,
-	t,
-}: {
-	edge: Extract<NonNullable<GraphHoverState>, { kind: "edge" }>["edge"];
-	nodeMap: ReadonlyMap<string, GraphNode>;
-	t: AppT;
-}) {
-	const src = nodeMap.get(edge.source);
-	const dst = nodeMap.get(edge.target);
-	const srcLabel = src ? nodeShortLabel(src) : edge.source;
-	const dstLabel = dst ? nodeShortLabel(dst) : edge.target;
-
-	let relationLabel: string;
-	if (edge.kind === "citation") {
-		relationLabel = t("sidebarGraph.edgeCites", {
-			source: srcLabel,
-			target: dstLabel,
-		});
-	} else if (edge.kind === "bridge") {
-		relationLabel = t("sidebarGraph.edgeBridgeTooltip", {
-			source: srcLabel,
-			target: dstLabel,
-		});
-	} else if (edge.kind === "paper_note_link") {
-		relationLabel = t("sidebarGraph.edgePaperNote");
-	} else {
-		relationLabel = t("sidebarGraph.edgeWikilink");
-	}
-
-	return (
-		<>
-			<div className="font-semibold text-[10px] text-foreground">
-				{relationLabel}
-			</div>
-			{edge.label ? (
-				<div className="mt-0.5 line-clamp-2 text-[11px] text-muted-foreground">
-					{edge.label}
-				</div>
-			) : null}
-		</>
 	);
 }

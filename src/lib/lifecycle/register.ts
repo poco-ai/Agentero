@@ -10,12 +10,11 @@ import { rebaseAgentWindowForVaultSwitch } from "@/lib/agent/agent-window";
 import { sessionMetaStore } from "@/lib/agent/session-meta-store";
 import { closeZenWorkspace } from "@/lib/agent/zen-store";
 import { commands } from "@/lib/core/bindings";
-import { errorText } from "@/lib/core/error";
-import { callApi, callApiResult } from "@/lib/core/ipc";
-import { logger } from "@/lib/core/logger";
+import { callApiResult } from "@/lib/core/ipc";
 import { notifySuccess } from "@/lib/core/notify";
 import { perfActive, perfFollow } from "@/lib/core/perf";
 import { isTauri } from "@/lib/core/tauri";
+import { startLabListeners } from "@/lib/experiments/lab-store";
 import { lifecycle } from "@/lib/lifecycle";
 import { jobTerminalCue } from "@/lib/lifecycle/job-cues";
 import { notifyJobTerminal } from "@/lib/lifecycle/job-notifications";
@@ -59,6 +58,7 @@ import {
 	refreshTree,
 	scheduleTreeRefresh,
 } from "@/lib/vault/store";
+import { holdWindowVault } from "@/lib/vault/window-hold";
 import {
 	clearWikiVaultState,
 	trackInternalRenamePaths,
@@ -141,14 +141,10 @@ export function registerLifecycleHandlers(): () => void {
 			]);
 			perfFollow(opened);
 			if (!perfActive()) seedVaultSkills(vaultId);
-			if (isTauri() && !isRemoteVaultHandle(vaultId)) {
-				// Establish the Host scope before later handlers activate plugins.
-				await callApi(() => commands.vaultHold(vaultId), {
-					fallback: "vault hold failed",
-				}).catch((e: unknown) => {
-					logger.warn("vault hold failed", { error: errorText(e) });
-				});
-			}
+			// Establish the Host scope before plugins or background work.
+			const held = await holdWindowVault(vaultId);
+			const stopLab =
+				held && session.isActive() ? startLabListeners(vaultId) : undefined;
 			if (
 				session.isActive() &&
 				isTauri() &&
@@ -174,11 +170,8 @@ export function registerLifecycleHandlers(): () => void {
 			return () => {
 				detach();
 				if (session.isActive()) clearState();
-				if (isTauri() && !isRemoteVaultHandle(vaultId)) {
-					void callApi(() => commands.vaultRelease(vaultId), {
-						fallback: "vault release failed",
-					}).catch(() => undefined);
-				}
+				stopLab?.();
+				void held?.release();
 			};
 		}),
 		lifecycle.on("paper:imported", ({ vaultId, paperId, path }) => {

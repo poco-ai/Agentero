@@ -297,17 +297,17 @@ describe("editable keyboard settings", () => {
 		);
 	});
 
-	it.each([
-		"Escape",
-		"Tab",
-	])("cancels on %s without assigning or trapping Tab", async (key) => {
-		await click(editor());
-		const event = await press(key);
-		expect(event.defaultPrevented).toBe(key === "Escape");
-		expect(appShortcut).not.toHaveBeenCalled();
-		expect(storage.overrides).toEqual({});
-		expect(editor().getAttribute("aria-pressed")).toBe("false");
-	});
+	it.each(["Escape", "Tab"])(
+		"cancels on %s without assigning or trapping Tab",
+		async (key) => {
+			await click(editor());
+			const event = await press(key);
+			expect(event.defaultPrevented).toBe(key === "Escape");
+			expect(appShortcut).not.toHaveBeenCalled();
+			expect(storage.overrides).toEqual({});
+			expect(editor().getAttribute("aria-pressed")).toBe("false");
+		},
+	);
 
 	it("cancels on control blur and window blur", async () => {
 		await click(editor());
@@ -398,23 +398,20 @@ describe("native shortcut recording", () => {
 		expect(native.setRecording.mock.calls).toEqual([[true], [false]]);
 	});
 
-	it.each([
-		"Escape",
-		"Tab",
-		"blur",
-		"window blur",
-		"unmount",
-	])("restores native shortcuts on %s", async (reason) => {
-		await click(editor());
-		if (reason === "blur") await act(async () => editor().blur());
-		else if (reason === "window blur") {
-			await act(async () => window.dispatchEvent(new Event("blur")));
-		} else if (reason === "unmount") {
-			await act(async () => root.render(null));
-		} else await press(reason);
-		expect(native.setRecording.mock.calls).toEqual([[true], [false]]);
-		expect(storage.overrides).toEqual({});
-	});
+	it.each(["Escape", "Tab", "blur", "window blur", "unmount"])(
+		"restores native shortcuts on %s",
+		async (reason) => {
+			await click(editor());
+			if (reason === "blur") await act(async () => editor().blur());
+			else if (reason === "window blur") {
+				await act(async () => window.dispatchEvent(new Event("blur")));
+			} else if (reason === "unmount") {
+				await act(async () => root.render(null));
+			} else await press(reason);
+			expect(native.setRecording.mock.calls).toEqual([[true], [false]]);
+			expect(storage.overrides).toEqual({});
+		},
+	);
 
 	it("finishes cancellation before activating another row", async () => {
 		let activate!: (result: { status: "ok"; data: null }) => void;
@@ -449,30 +446,30 @@ describe("native shortcut recording", () => {
 		expect(storage.overrides).toEqual({});
 	});
 
-	it.each([
-		"typed error",
-		"rejection",
-	])("reports native activation %s and leaves keyboard navigation usable", async (kind) => {
-		if (kind === "typed error") {
-			native.setRecording.mockResolvedValueOnce({
-				status: "error",
-				error: "Cannot suspend menu",
-			});
-		} else
-			native.setRecording.mockRejectedValueOnce(
-				new Error("Cannot suspend menu"),
-			);
-		await click(editor());
-		expect(native.notifyError).toHaveBeenCalledWith("Cannot suspend menu");
-		expect(native.setRecording.mock.calls).toEqual([[true], [false]]);
-		expect(editor().getAttribute("aria-pressed")).toBe("false");
-		expect(editor().disabled).toBe(false);
-		const event = await press("Tab");
-		expect(event.defaultPrevented).toBe(false);
-		await click(editor());
-		await press("F6");
-		expect(storage.overrides.settings).toMatchObject({ key: "F6" });
-	});
+	it.each(["typed error", "rejection"])(
+		"reports native activation %s and leaves keyboard navigation usable",
+		async (kind) => {
+			if (kind === "typed error") {
+				native.setRecording.mockResolvedValueOnce({
+					status: "error",
+					error: "Cannot suspend menu",
+				});
+			} else
+				native.setRecording.mockRejectedValueOnce(
+					new Error("Cannot suspend menu"),
+				);
+			await click(editor());
+			expect(native.notifyError).toHaveBeenCalledWith("Cannot suspend menu");
+			expect(native.setRecording.mock.calls).toEqual([[true], [false]]);
+			expect(editor().getAttribute("aria-pressed")).toBe("false");
+			expect(editor().disabled).toBe(false);
+			const event = await press("Tab");
+			expect(event.defaultPrevented).toBe(false);
+			await click(editor());
+			await press("F6");
+			expect(storage.overrides.settings).toMatchObject({ key: "F6" });
+		},
+	);
 
 	it("reports restoration failures without leaving the recorder active", async () => {
 		await click(editor());

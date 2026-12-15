@@ -154,18 +154,21 @@ it("navigates from the column menu to venue metrics, toggles and reorders them, 
 it.each([
 	["F10", { shiftKey: true }],
 	["ContextMenu", {}],
-] as const)("opens the header menu with %s and retains the date format radios", async (key, modifiers) => {
-	await press(key, modifiers);
-	expectFocus("Date", "menuitem");
-	await press("ArrowRight");
-	await press("ArrowDown");
-	expectFocus("Full date", "menuitemradio", true);
-	await press("ArrowDown");
-	await press("Enter");
-	expectFocus("Year only", "menuitemradio", true);
-	await press("Escape");
-	expect(document.activeElement).toBe(header);
-});
+] as const)(
+	"opens the header menu with %s and retains the date format radios",
+	async (key, modifiers) => {
+		await press(key, modifiers);
+		expectFocus("Date", "menuitem");
+		await press("ArrowRight");
+		await press("ArrowDown");
+		expectFocus("Full date", "menuitemradio", true);
+		await press("ArrowDown");
+		await press("Enter");
+		expectFocus("Year only", "menuitemradio", true);
+		await press("Escape");
+		expect(document.activeElement).toBe(header);
+	},
+);
 
 it("keeps refresh citations inside the citations column submenu", async () => {
 	await act(async () => {

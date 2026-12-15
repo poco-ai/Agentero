@@ -40,9 +40,13 @@ export function featureWindowLabel(view: FeatureViewType): string {
  * (avoids dual Agent panels, etc.). Does **not** collapse the right rail —
  * title-bar feature switcher buttons must stay available for other views.
  */
-async function clearMainHostForFeature(view: FeatureViewType): Promise<void> {
+async function clearMainHostForFeature(
+	view: FeatureViewType,
+): Promise<boolean> {
 	const ui = await import("@/lib/shell/ui-store");
+	if (view === "agent" && agentHandoffIncomplete) return false;
 	ui.setFeaturePoppedOut(view, true);
+	return true;
 }
 
 /** Toggle native always-on-top pinning on the current window (used by floating Agent popout). */
@@ -58,13 +62,26 @@ export async function setCurrentWindowAlwaysOnTop(
 	return res.data;
 }
 
+// A native window may exist before it owns any Agent sessions. Keep the
+// source mounted after a failed transfer until a new window takes ownership.
+let agentOpening: Promise<void> | undefined;
+let agentHandoffIncomplete = false;
+
 /** Open or focus the singleton feature window for `view`. */
-export async function openFeatureWindow(view: FeatureViewType): Promise<void> {
+export function openFeatureWindow(view: FeatureViewType): Promise<void> {
+	if (view !== "agent") return openOrFocusFeatureWindow(view);
+	agentOpening ??= openOrFocusFeatureWindow(view).finally(() => {
+		agentOpening = undefined;
+	});
+	return agentOpening;
+}
+
+async function openOrFocusFeatureWindow(view: FeatureViewType): Promise<void> {
 	if (!isTauri()) {
 		notifyError(i18n.t("app:windows.featureDesktopOnly"));
 		return;
 	}
-	let stopHandoff: (() => void) | undefined;
+	let handoff: { delivered: Promise<boolean>; stop: () => void } | undefined;
 	try {
 		const { getActiveTabId, getTabs } = await import("@/lib/workspace/store");
 		const activeId = getActiveTabId();
@@ -74,14 +91,19 @@ export async function openFeatureWindow(view: FeatureViewType): Promise<void> {
 		const { WebviewWindow } = await import("@tauri-apps/api/webviewWindow");
 		const existed =
 			(await WebviewWindow.getByLabel(featureWindowLabel(view))) != null;
-		// Capture while the main panel is still mounted, and start listening
+		if (view === "agent" && existed && agentHandoffIncomplete) {
+			notifyError(i18n.t("app:windows.agentMoveFailed"));
+			return;
+		}
+		// Keep the main panel mounted and start listening
 		// before the new webview can emit ready. An existing agent window is
 		// not handed a snapshot.
 		if (shouldScheduleAgentSessionHandoff(view, existed)) {
 			const { beginAgentSessionHandoff } = await import(
 				"@/lib/shell/workspace-broadcast"
 			);
-			stopHandoff = await beginAgentSessionHandoff(featureWindowLabel(view));
+			handoff = await beginAgentSessionHandoff(featureWindowLabel(view));
+			agentHandoffIncomplete = true;
 		}
 		const res = await commands.featureWindowOpen(
 			view,
@@ -91,10 +113,15 @@ export async function openFeatureWindow(view: FeatureViewType): Promise<void> {
 			featureWindowTitle(view),
 		);
 		if (res.status === "error") {
-			stopHandoff?.();
+			handoff?.stop();
 			notifyError(res.error);
 			return;
 		}
+		if (handoff && !(await handoff.delivered)) {
+			notifyError(i18n.t("app:windows.agentMoveFailed"));
+			return;
+		}
+		if (handoff) agentHandoffIncomplete = false;
 		await clearMainHostForFeature(view);
 		// Existing feature windows only get focused — re-broadcast so they follow.
 		const { broadcastWorkspaceActive } = await import(
@@ -106,7 +133,7 @@ export async function openFeatureWindow(view: FeatureViewType): Promise<void> {
 			paperTitle: active?.paperMeta?.title ?? null,
 		});
 	} catch (e) {
-		stopHandoff?.();
+		handoff?.stop();
 		notifyError(String(e));
 	}
 }
@@ -120,6 +147,10 @@ export async function focusFeatureWindow(
 	view: FeatureViewType,
 ): Promise<boolean> {
 	if (!isTauri()) return false;
+	if (view === "agent") {
+		await agentOpening;
+		if (agentHandoffIncomplete) return false;
+	}
 	let win: Awaited<
 		ReturnType<
 			typeof import("@tauri-apps/api/webviewWindow")["WebviewWindow"]["getByLabel"]
@@ -139,8 +170,7 @@ export async function focusFeatureWindow(
 	}
 	try {
 		await win.setFocus();
-		await clearMainHostForFeature(view);
-		return true;
+		return await clearMainHostForFeature(view);
 	} catch {
 		// Window still exists; leave featurePoppedOut true.
 		return false;

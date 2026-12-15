@@ -49,10 +49,13 @@ import { textEditorFor } from "./text-editor-flush";
 import { isHtmlPath, viewerModeSpec } from "./viewer";
 
 /** Collect vault-relative paths with unsaved edits (rename preflight). */
-export function dirtyVaultPaths(root: string): string[] {
+export function dirtyVaultPaths(
+	root: string,
+	tabs: readonly DocTab[] = openDocuments(),
+): string[] {
 	const dirty = new Set<string>();
-	for (const tab of openDocuments()) {
-		if (tab.markdownDirty) {
+	for (const tab of tabs) {
+		if (tab.markdownDirty || tab.markdownConflict) {
 			const rel = vaultRelativePath(root, tab.path);
 			if (rel) dirty.add(rel);
 		}

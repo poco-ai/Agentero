@@ -115,8 +115,8 @@ impl ResearchOperation {
             usage(format!(
                 "Invalid {} argument at {} (schema {})",
                 self.id.as_str(),
-                e.instance_path,
-                e.schema_path
+                e.instance_path(),
+                e.schema_path()
             ))
         })
     }
@@ -127,8 +127,8 @@ impl ResearchOperation {
                 format!(
                     "{} produced invalid output at {} (schema {})",
                     self.id.as_str(),
-                    e.instance_path,
-                    e.schema_path
+                    e.instance_path(),
+                    e.schema_path()
                 ),
             )
         })?;

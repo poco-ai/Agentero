@@ -285,31 +285,30 @@ describe("compileTexOnSave (manual ⌘S trigger)", () => {
 });
 
 describe("explicit builds preserve the active editor", () => {
-	it.each([
-		"normal",
-		"force",
-		"clean",
-	] as const)("refreshes an existing PDF without activating it (%s)", async (mode) => {
-		seedPdfPane();
-		const textTab = createPlaceholderTab(TEX_PATH, "text");
-		workspaceStore.setState((state) => ({
-			tabs: [...state.tabs, textTab],
-			activeTabId: textTab.id,
-		}));
-		const bytes = new ArrayBuffer(64);
-		compileTexFileMock.mockResolvedValue(PDF_PATH);
-		localFileToArrayBufferMock.mockResolvedValue(bytes);
-		await compileTexProject(TEX_PATH, mode);
-		expect(compileTexFileMock).toHaveBeenCalledWith(TEX_PATH, {
-			triggerPath: TEX_PATH,
-			mode,
-		});
-		expect(pdfTab()?.pdfBytes).toBe(bytes);
-		expect(workspaceStore.getState().activeTabId).toBe(textTab.id);
-		expect(workspaceStore.getState().tabs).toHaveLength(2);
-		expect(dock.openPanel).not.toHaveBeenCalled();
-		expect(dock.activatePanel).not.toHaveBeenCalled();
-	});
+	it.each(["normal", "force", "clean"] as const)(
+		"refreshes an existing PDF without activating it (%s)",
+		async (mode) => {
+			seedPdfPane();
+			const textTab = createPlaceholderTab(TEX_PATH, "text");
+			workspaceStore.setState((state) => ({
+				tabs: [...state.tabs, textTab],
+				activeTabId: textTab.id,
+			}));
+			const bytes = new ArrayBuffer(64);
+			compileTexFileMock.mockResolvedValue(PDF_PATH);
+			localFileToArrayBufferMock.mockResolvedValue(bytes);
+			await compileTexProject(TEX_PATH, mode);
+			expect(compileTexFileMock).toHaveBeenCalledWith(TEX_PATH, {
+				triggerPath: TEX_PATH,
+				mode,
+			});
+			expect(pdfTab()?.pdfBytes).toBe(bytes);
+			expect(workspaceStore.getState().activeTabId).toBe(textTab.id);
+			expect(workspaceStore.getState().tabs).toHaveLength(2);
+			expect(dock.openPanel).not.toHaveBeenCalled();
+			expect(dock.activatePanel).not.toHaveBeenCalled();
+		},
+	);
 
 	it("builds without creating a PDF pane when only the source is open", async () => {
 		const textTab = createPlaceholderTab(TEX_PATH, "text");

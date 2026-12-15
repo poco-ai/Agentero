@@ -141,58 +141,61 @@ afterEach(() => {
 it.each([
 	[420, 420, 400],
 	[900, 450, 800],
-])("splits the comparison within a %ipx sidebar and closes the pair", async (width, paneWidth, paneHeight) => {
-	api.layout(width, 800, true);
-	disconnect = connectSidebarDock(api, vault.path, {
-		title: (target) => target.kind,
-	});
-	const target = {
-		kind: "pdf",
-		vaultRelPath: "papers/paper/paper.pdf",
-	} as const;
-	const source = await openOrActivateSidebarTarget(target);
-	const otherPdf = await openOrActivateSidebarTarget({
-		...target,
-		vaultRelPath: "papers/paper/appendix.pdf",
-	});
-	if (!source || !otherPdf) throw new Error("PDF panels missing");
-	const bytes = new ArrayBuffer(8);
-	openSidebarTranslation(source, bytes);
-	const translation = api.activePanel;
-	if (!translation) throw new Error("Translation panel missing");
-	expect(api.groups).toHaveLength(2);
-	expect(translation.api.group.api.width).toBe(paneWidth);
-	expect(translation.api.group.api.height).toBe(paneHeight);
-	expect(translation.params?.target).toEqual({
-		...target,
-		pane: "translation",
-		sourceViewId: source,
-	});
-	expect(translation.params?.file.pdfBytes).toBe(bytes);
-	expect(sidebarTranslationOpen(source)).toBe(true);
-	expect(sidebarTranslationOpen(otherPdf)).toBe(false);
-	openSidebarTranslation(source, bytes);
-	expect(api.activePanel?.id).toBe(translation.id);
-	expect(await openOrActivateSidebarTarget(target)).toBe(source);
+])(
+	"splits the comparison within a %ipx sidebar and closes the pair",
+	async (width, paneWidth, paneHeight) => {
+		api.layout(width, 800, true);
+		disconnect = connectSidebarDock(api, vault.path, {
+			title: (target) => target.kind,
+		});
+		const target = {
+			kind: "pdf",
+			vaultRelPath: "papers/paper/paper.pdf",
+		} as const;
+		const source = await openOrActivateSidebarTarget(target);
+		const otherPdf = await openOrActivateSidebarTarget({
+			...target,
+			vaultRelPath: "papers/paper/appendix.pdf",
+		});
+		if (!source || !otherPdf) throw new Error("PDF panels missing");
+		const bytes = new ArrayBuffer(8);
+		openSidebarTranslation(source, bytes);
+		const translation = api.activePanel;
+		if (!translation) throw new Error("Translation panel missing");
+		expect(api.groups).toHaveLength(2);
+		expect(translation.api.group.api.width).toBe(paneWidth);
+		expect(translation.api.group.api.height).toBe(paneHeight);
+		expect(translation.params?.target).toEqual({
+			...target,
+			pane: "translation",
+			sourceViewId: source,
+		});
+		expect(translation.params?.file.pdfBytes).toBe(bytes);
+		expect(sidebarTranslationOpen(source)).toBe(true);
+		expect(sidebarTranslationOpen(otherPdf)).toBe(false);
+		openSidebarTranslation(source, bytes);
+		expect(api.activePanel?.id).toBe(translation.id);
+		expect(await openOrActivateSidebarTarget(target)).toBe(source);
 
-	closeSidebarTranslation(source);
-	expect(api.getPanel(translation.id)).toBeUndefined();
-	expect(api.activePanel?.id).toBe(source);
-	openSidebarTranslation(source, bytes);
-	const reopened = api.activePanel;
-	if (!reopened) throw new Error("Reopened translation panel missing");
-	api.getPanel(otherPdf)?.api.setActive();
-	expect(api.activePanel?.id).toBe(otherPdf);
-	await closeSidebarTab(reopened.id);
-	expect(sidebarTranslationOpen(source)).toBe(false);
-	expect(api.activePanel?.id).toBe(source);
-	openSidebarTranslation(source, bytes);
-	await closeSidebarTab(source);
-	expect(api.getPanel(source)).toBeUndefined();
-	expect(sidebarTranslationOpen(source)).toBe(false);
-	expect(api.getPanel(otherPdf)).toBeDefined();
-	expect(api.groups).toHaveLength(1);
-});
+		closeSidebarTranslation(source);
+		expect(api.getPanel(translation.id)).toBeUndefined();
+		expect(api.activePanel?.id).toBe(source);
+		openSidebarTranslation(source, bytes);
+		const reopened = api.activePanel;
+		if (!reopened) throw new Error("Reopened translation panel missing");
+		api.getPanel(otherPdf)?.api.setActive();
+		expect(api.activePanel?.id).toBe(otherPdf);
+		await closeSidebarTab(reopened.id);
+		expect(sidebarTranslationOpen(source)).toBe(false);
+		expect(api.activePanel?.id).toBe(source);
+		openSidebarTranslation(source, bytes);
+		await closeSidebarTab(source);
+		expect(api.getPanel(source)).toBeUndefined();
+		expect(sidebarTranslationOpen(source)).toBe(false);
+		expect(api.getPanel(otherPdf)).toBeDefined();
+		expect(api.groups).toHaveLength(1);
+	},
+);
 
 it("opens a fresh terminal tab each time and keeps its cwd", async () => {
 	disconnect = connectSidebarDock(api, vault.path, {
@@ -294,79 +297,83 @@ it("switches a rail notes tab to another note of the paper in place", async () =
 	);
 });
 
-it.each([
-	420, 900,
-])("stacks a second paper's comparison into the existing translation pane at %ipx", async (width) => {
-	api.layout(width, 800, true);
-	disconnect = connectSidebarDock(api, vault.path, {
-		title: (target) => target.kind,
-	});
-	const first = await openOrActivateSidebarTarget({
-		kind: "pdf",
-		vaultRelPath: "papers/a/a.pdf",
-	});
-	if (!first) throw new Error("First PDF panel missing");
-	openSidebarTranslation(first, new ArrayBuffer(8));
-	const firstTranslation = api.activePanel;
-	if (!firstTranslation) throw new Error("First translation missing");
+it.each([420, 900])(
+	"stacks a second paper's comparison into the existing translation pane at %ipx",
+	async (width) => {
+		api.layout(width, 800, true);
+		disconnect = connectSidebarDock(api, vault.path, {
+			title: (target) => target.kind,
+		});
+		const first = await openOrActivateSidebarTarget({
+			kind: "pdf",
+			vaultRelPath: "papers/a/a.pdf",
+		});
+		if (!first) throw new Error("First PDF panel missing");
+		openSidebarTranslation(first, new ArrayBuffer(8));
+		const firstTranslation = api.activePanel;
+		if (!firstTranslation) throw new Error("First translation missing");
 
-	const second = await openOrActivateSidebarTarget({
-		kind: "pdf",
-		vaultRelPath: "papers/b/b.pdf",
-	});
-	if (!second) throw new Error("Second PDF panel missing");
-	expect(api.getPanel(second)?.api.group).toBe(api.getPanel(first)?.api.group);
+		const second = await openOrActivateSidebarTarget({
+			kind: "pdf",
+			vaultRelPath: "papers/b/b.pdf",
+		});
+		if (!second) throw new Error("Second PDF panel missing");
+		expect(api.getPanel(second)?.api.group).toBe(
+			api.getPanel(first)?.api.group,
+		);
 
-	openSidebarTranslation(second, new ArrayBuffer(8));
-	const secondTranslation = api.activePanel;
-	if (!secondTranslation) throw new Error("Second translation missing");
-	expect(api.groups).toHaveLength(2);
-	expect(secondTranslation.api.group).toBe(firstTranslation.api.group);
-});
+		openSidebarTranslation(second, new ArrayBuffer(8));
+		const secondTranslation = api.activePanel;
+		if (!secondTranslation) throw new Error("Second translation missing");
+		expect(api.groups).toHaveLength(2);
+		expect(secondTranslation.api.group).toBe(firstTranslation.api.group);
+	},
+);
 
-it.each([
-	420, 900,
-])("shows each paper's translation when switching source tabs at %ipx", async (width) => {
-	api.layout(width, 800, true);
-	disconnect = connectSidebarDock(api, vault.path, {
-		title: (target) => target.kind,
-	});
-	const first = await openOrActivateSidebarTarget({
-		kind: "pdf",
-		vaultRelPath: "papers/a/a.pdf",
-	});
-	const second = await openOrActivateSidebarTarget({
-		kind: "pdf",
-		vaultRelPath: "papers/b/b.pdf",
-	});
-	if (!first || !second) throw new Error("PDF panels missing");
-	openSidebarTranslation(first, new ArrayBuffer(8));
-	const firstTranslation = api.activePanel;
-	if (!firstTranslation) throw new Error("First translation missing");
-	openSidebarTranslation(second, new ArrayBuffer(8));
-	const secondTranslation = api.activePanel;
-	if (!secondTranslation) throw new Error("Second translation missing");
+it.each([420, 900])(
+	"shows each paper's translation when switching source tabs at %ipx",
+	async (width) => {
+		api.layout(width, 800, true);
+		disconnect = connectSidebarDock(api, vault.path, {
+			title: (target) => target.kind,
+		});
+		const first = await openOrActivateSidebarTarget({
+			kind: "pdf",
+			vaultRelPath: "papers/a/a.pdf",
+		});
+		const second = await openOrActivateSidebarTarget({
+			kind: "pdf",
+			vaultRelPath: "papers/b/b.pdf",
+		});
+		if (!first || !second) throw new Error("PDF panels missing");
+		openSidebarTranslation(first, new ArrayBuffer(8));
+		const firstTranslation = api.activePanel;
+		if (!firstTranslation) throw new Error("First translation missing");
+		openSidebarTranslation(second, new ArrayBuffer(8));
+		const secondTranslation = api.activePanel;
+		if (!secondTranslation) throw new Error("Second translation missing");
 
-	api.getPanel(first)?.api.setActive();
-	await vi.waitFor(() =>
-		expect(firstTranslation.api.group.activePanel).toBe(firstTranslation),
-	);
-	expect(firstTranslation.api.group.activePanel).not.toBe(secondTranslation);
+		api.getPanel(first)?.api.setActive();
+		await vi.waitFor(() =>
+			expect(firstTranslation.api.group.activePanel).toBe(firstTranslation),
+		);
+		expect(firstTranslation.api.group.activePanel).not.toBe(secondTranslation);
 
-	api.getPanel(second)?.api.setActive();
-	await vi.waitFor(() =>
-		expect(firstTranslation.api.group.activePanel).toBe(secondTranslation),
-	);
+		api.getPanel(second)?.api.setActive();
+		await vi.waitFor(() =>
+			expect(firstTranslation.api.group.activePanel).toBe(secondTranslation),
+		);
 
-	firstTranslation.api.setActive();
-	await vi.waitFor(() =>
-		expect(api.getPanel(first)?.api.group.activePanel?.id).toBe(first),
-	);
-	secondTranslation.api.setActive();
-	await vi.waitFor(() =>
-		expect(api.getPanel(second)?.api.group.activePanel?.id).toBe(second),
-	);
-});
+		firstTranslation.api.setActive();
+		await vi.waitFor(() =>
+			expect(api.getPanel(first)?.api.group.activePanel?.id).toBe(first),
+		);
+		secondTranslation.api.setActive();
+		await vi.waitFor(() =>
+			expect(api.getPanel(second)?.api.group.activePanel?.id).toBe(second),
+		);
+	},
+);
 
 it("restores split comparison targets without persisting PDF bytes", async () => {
 	api.layout(420, 800, true);

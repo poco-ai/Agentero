@@ -718,6 +718,10 @@ export function usePdfHighlights({
 						quote,
 						sourcePdfKey,
 					};
+					const anchors = (
+						page as FormattedSelection & Pick<HighlightCustom, "readerAnchors">
+					).readerAnchors;
+					if (anchors?.length) custom.readerAnchors = anchors;
 					if (translatedRects?.length) custom.translatedRects = translatedRects;
 					const base = {
 						id,

@@ -195,7 +195,6 @@ fn finish_forward(location: &mut SyncTexLocation, h: Option<f64>, v: Option<f64>
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn latex_synctex_forward(
     pdf_path: String,
     tex_path: String,
@@ -230,7 +229,6 @@ pub async fn latex_synctex_forward(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn latex_synctex_backward(
     pdf_path: String,
     page: u32,
@@ -284,7 +282,6 @@ pub async fn latex_synctex_backward(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn latex_clean(
     root_path: String,
     build: Option<super::types::LatexBuildOptions>,

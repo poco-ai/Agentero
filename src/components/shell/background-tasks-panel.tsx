@@ -104,15 +104,6 @@ const LAYOUT_SETTINGS_KINDS: ReadonlySet<BackgroundTaskKind> = new Set([
 ]);
 
 /**
- * Rows whose work has no cancellation channel: the vault sync row mirrors a
- * Host-owned pass (the sync engine exposes no abort path), so clicking the
- * panel's cancel would only lie about the row. Hide the button instead.
- */
-const NON_CANCELLABLE_KINDS: ReadonlySet<BackgroundTaskKind> = new Set([
-	"vaultSync",
-]);
-
-/**
  * JobCenter-driven failures need their own top-right toast: unlike the
  * in-viewer run (`layoutRun`, which notifies from the viewer hook), headless
  * `layoutAnalyze` / `parseBody` / `parseRefs` jobs only project a panel row.
@@ -230,7 +221,11 @@ function TaskRow({ task }: { task: BackgroundTask }) {
 					) : null}
 				</div>
 				{task.status === "queued" || task.status === "running" ? (
-					NON_CANCELLABLE_KINDS.has(task.kind) ? null : (
+					!task.onCancel ? null : task.cancelPending ? (
+						<span className="text-caption text-muted-foreground">
+							{t("tasks.cancelling")}
+						</span>
+					) : (
 						<Tooltip>
 							<TooltipTrigger asChild>
 								<Button

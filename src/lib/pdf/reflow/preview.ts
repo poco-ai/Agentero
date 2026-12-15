@@ -609,11 +609,13 @@ export class ReflowPreviewSession {
 
 	private async exportBytes(
 		regions: PdfLayoutRegion[],
+		readerItems?: LayoutTranslateItem[],
 	): Promise<Uint8Array | null> {
-		if (!this.ready || this.disposed) return null;
-		if (!this.pageOnly) return this.output;
+		if (this.disposed || (!readerItems && !this.ready)) return null;
+		if (!readerItems && !this.pageOnly) return this.output;
 		const snapshot = this.inputs;
-		const items = [...snapshot.values()].flatMap((input) => input.items);
+		const items =
+			readerItems ?? [...snapshot.values()].flatMap((input) => input.items);
 		const translations = new Map(
 			items
 				.filter((item) => item.status === "done" && item.translated?.trim())
@@ -641,7 +643,9 @@ export class ReflowPreviewSession {
 						false,
 					),
 			);
-			return this.pageOnly && this.matchesInputs(snapshot) ? built.bytes : null;
+			return (readerItems || this.pageOnly) && this.matchesInputs(snapshot)
+				? built.bytes
+				: null;
 		} finally {
 			this.preparing -= 1;
 			this.scheduleBuildIdle();
@@ -651,10 +655,15 @@ export class ReflowPreviewSession {
 	async exportPdf(
 		regions: PdfLayoutRegion[],
 		dual: boolean,
+		readerItems?: LayoutTranslateItem[],
 	): Promise<Uint8Array | null> {
 		const snapshot = this.inputs;
-		const output = await this.exportBytes(regions);
-		if (!output || !this.matchesInputs(snapshot) || !this.ready) return null;
+		const output = await this.exportBytes(regions, readerItems);
+		const valid = () =>
+			!this.disposed &&
+			this.matchesInputs(snapshot) &&
+			(readerItems || this.ready);
+		if (!output || !valid()) return null;
 		if (!dual) return output;
 		const signal = this.lifetime.signal;
 		signal.throwIfAborted();
@@ -662,7 +671,7 @@ export class ReflowPreviewSession {
 			await this.engine.saveAsCopy(this.document).toPromise(),
 		);
 		const bytes = await interleaveReflowPdf(original, output, signal);
-		return this.matchesInputs(snapshot) && this.ready ? bytes : null;
+		return valid() ? bytes : null;
 	}
 
 	private matchesInputs(snapshot: Map<number, PageInput>): boolean {

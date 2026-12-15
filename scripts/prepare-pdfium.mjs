@@ -18,13 +18,14 @@
  * runtime search paths from one tag definition.
  */
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 
-const PDFIUM_RELEASE_TAG = "chromium/8172";
+const PDFIUM_RELEASE_TAG = "chromium/8193";
 const PDFIUM_RELEASE_URL =
 	"https://github.com/run-llama/pdfium-binaries/releases/download";
 const PDFIUM_RELEASE_API =
@@ -79,6 +80,28 @@ const ASSETS = {
 	"aarch64-pc-windows-msvc": "pdfium-win-arm64",
 	"i686-pc-windows-msvc": "pdfium-win-x86",
 	"i686-pc-windows-gnu": "pdfium-win-x86",
+};
+
+// Keep these archive digests in sync with PDFIUM_SHA256 in liteparse-pdfium-sys.
+const PDFIUM_SHA256 = {
+	"pdfium-linux-arm":
+		"8783c82198d997f6b8205afffec3cb053460cbec30a64861f7e3deededdbf378",
+	"pdfium-linux-arm64":
+		"fd2706a65384f997619e02f11c2689bc5624ca66803e019b400d540b7e7d4f75",
+	"pdfium-linux-musl-x64":
+		"09b7daa839e403b4c4fbc430b97428982b5ac5a6caa7eaf46bf04b97309a30da",
+	"pdfium-linux-x64":
+		"710f32f225a40161fe08d0abadb900661a85a7995ce618d7e56825ec6521df75",
+	"pdfium-mac-arm64":
+		"aa30b19e440283100ca716ed3f9cd920a2069e52de0dfbcfc614ab3f21df6ff8",
+	"pdfium-mac-x64":
+		"ad35a5b886f72134bbdb817f17ff7c76df50faf191d8f75688ece68f22506975",
+	"pdfium-win-arm64":
+		"8da78ef32520c3aab385ad4421f87fd9f09b4667d20e3316e907fa9441187ee1",
+	"pdfium-win-x64":
+		"65806cf686e162a01703d7f4da9ae0ff9a2070f076b3e2620de15ecad838f950",
+	"pdfium-win-x86":
+		"237353a419cd154274c85d73ae01cf6a5ea7ece5d22e2900e97aabb65b4dc916",
 };
 
 const asset = ASSETS[triple];
@@ -169,11 +192,19 @@ async function fetchWithRetry(url, options = {}, attempts = 3) {
 }
 
 async function extractArchive(response) {
+	const contents = Buffer.from(await response.arrayBuffer());
+	if (
+		createHash("sha256").update(contents).digest("hex") !== PDFIUM_SHA256[asset]
+	) {
+		throw new Error(
+			`Invalid checksum for ${asset}.tgz (${PDFIUM_RELEASE_TAG})`,
+		);
+	}
 	const tmp = `${cacheDir}.tmp`;
 	fs.rmSync(tmp, { recursive: true, force: true });
 	fs.mkdirSync(tmp, { recursive: true });
 	const archive = path.join(tmp, "pdfium.tgz");
-	fs.writeFileSync(archive, Buffer.from(await response.arrayBuffer()));
+	fs.writeFileSync(archive, contents);
 	execFileSync("tar", ["-xzf", archive, "-C", tmp], { stdio: "inherit" });
 	fs.rmSync(archive, { force: true });
 	fs.rmSync(cacheDir, { recursive: true, force: true });
@@ -261,26 +292,28 @@ if (size < 1024 * 1024) {
 	process.exit(1);
 }
 
-if (!fs.existsSync(dest) || fs.statSync(dest).size !== size) {
-	if (fs.existsSync(dest)) {
-		fs.rmSync(dest, { force: true });
+// Different PDFium releases can have the same byte length. Compare the
+// prepared library so the macOS install-name rewrite does not cause churn.
+const stageDir = fs.mkdtempSync(path.join(outDir, ".stage-"));
+const staged = path.join(stageDir, libName);
+try {
+	fs.copyFileSync(src, staged);
+	fs.chmodSync(staged, 0o644);
+	if (isMac) {
+		execFileSync("install_name_tool", [
+			"-id",
+			"@rpath/libpdfium.dylib",
+			staged,
+		]);
 	}
-	fs.copyFileSync(src, dest);
-	fs.chmodSync(dest, 0o644);
-} else {
-	try {
-		fs.chmodSync(dest, 0o644);
-	} catch {}
-}
-
-// pdfium-binaries ships an install name of `./libpdfium.dylib`; codesign and
-// @rpath resolution inside Contents/Frameworks need the @rpath form.
-if (isMac) {
-	try {
-		execFileSync("install_name_tool", ["-id", "@rpath/libpdfium.dylib", dest]);
-	} catch (error) {
-		console.warn(`[prepare-pdfium] install_name_tool failed: ${error}`);
+	if (
+		!fs.existsSync(dest) ||
+		!fs.readFileSync(staged).equals(fs.readFileSync(dest))
+	) {
+		fs.renameSync(staged, dest);
 	}
+} finally {
+	fs.rmSync(stageDir, { recursive: true, force: true });
 }
 
 console.log(`[prepare-pdfium] ${src} → ${dest} (${size} bytes)`);

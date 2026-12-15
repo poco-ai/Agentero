@@ -43,6 +43,7 @@ const failed: ConnectorStatus = {
 	lastErrorCode: "portInUse",
 	vaultPath: null,
 	parentDir: "papers",
+	activeAttachments: [],
 };
 const listening: ConnectorStatus = {
 	...failed,
@@ -103,29 +104,29 @@ function retryButton() {
 }
 
 describe("Connector settings recovery (#959)", () => {
-	it.each([
-		"en",
-		"zh-CN",
-	])("shows an existing bind error and localizes manual-retry feedback in %s", async (locale) => {
-		await i18n.changeLanguage(locale);
-		await render();
-		const message = connectorStatusError(
-			failed,
-			i18n.getFixedT(null, "settings"),
-		);
-		expect(container.textContent).toContain(message);
-		expect(container.textContent).toContain("23119");
-		expect(container.textContent).not.toContain(failed.lastError);
-		expect(container.querySelector('[role="status"]')?.textContent).toBe(
-			i18n.t("settings:general.connector.notListening"),
-		);
-		expect(container.querySelector(".bg-destructive")).not.toBeNull();
-		expect(api.notifyError).not.toHaveBeenCalled();
-		await act(async () => retryButton()?.click());
-		expect(api.connectorSetEnabled).toHaveBeenCalledWith(true);
-		expect(api.patch).not.toHaveBeenCalled();
-		expect(api.notifyError).toHaveBeenCalledWith(message);
-	});
+	it.each(["en", "zh-CN"])(
+		"shows an existing bind error and localizes manual-retry feedback in %s",
+		async (locale) => {
+			await i18n.changeLanguage(locale);
+			await render();
+			const message = connectorStatusError(
+				failed,
+				i18n.getFixedT(null, "settings"),
+			);
+			expect(container.textContent).toContain(message);
+			expect(container.textContent).toContain("23119");
+			expect(container.textContent).not.toContain(failed.lastError);
+			expect(container.querySelector('[role="status"]')?.textContent).toBe(
+				i18n.t("settings:general.connector.notListening"),
+			);
+			expect(container.querySelector(".bg-destructive")).not.toBeNull();
+			expect(api.notifyError).not.toHaveBeenCalled();
+			await act(async () => retryButton()?.click());
+			expect(api.connectorSetEnabled).toHaveBeenCalledWith(true);
+			expect(api.patch).not.toHaveBeenCalled();
+			expect(api.notifyError).toHaveBeenCalledWith(message);
+		},
+	);
 
 	it("clears the error and retry action when recovery arrives from the Host", async () => {
 		await render();

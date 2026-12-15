@@ -7,7 +7,6 @@ use std::sync::Arc;
 use tauri::State;
 
 #[tauri::command]
-#[specta::specta]
 pub fn connector_get_status(
     ctrl: State<'_, Arc<ConnectorController>>,
 ) -> ApiResult<ConnectorStatus> {
@@ -21,7 +20,6 @@ pub struct ConnectorSetEnabledArgs {
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn connector_set_enabled(
     ctrl: State<'_, Arc<ConnectorController>>,
     args: ConnectorSetEnabledArgs,
@@ -53,15 +51,16 @@ pub async fn connector_set_enabled(
 #[serde(rename_all = "camelCase")]
 pub struct ConnectorSetVaultArgs {
     pub vault_path: Option<String>,
+    pub parent_dir: Option<String>,
 }
 
 #[tauri::command]
-#[specta::specta]
 pub fn connector_set_vault(
+    window: tauri::WebviewWindow,
     ctrl: State<'_, Arc<ConnectorController>>,
     args: ConnectorSetVaultArgs,
 ) -> ApiResult<()> {
-    ctrl.set_vault(args.vault_path);
+    ctrl.set_target(args.vault_path, args.parent_dir, window.label());
     ApiResult::ok(())
 }
 
@@ -74,7 +73,6 @@ pub struct ConnectorSetParentDirArgs {
 
 /// Remember the default save location (also exposed as selected collection).
 #[tauri::command]
-#[specta::specta]
 pub fn connector_set_parent_dir(
     ctrl: State<'_, Arc<ConnectorController>>,
     args: ConnectorSetParentDirArgs,
@@ -90,7 +88,6 @@ pub struct ConnectorSetPortArgs {
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn connector_set_port(
     ctrl: State<'_, Arc<ConnectorController>>,
     args: ConnectorSetPortArgs,

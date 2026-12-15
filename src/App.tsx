@@ -37,6 +37,7 @@ import { useAppShortcuts } from "@/hooks/use-app-shortcuts";
 import { useUiStore, useVaultStore } from "@/hooks/use-app-stores";
 import { useConfigReminders } from "@/hooks/use-config-reminders";
 import { useConnectorSync } from "@/hooks/use-connector-sync";
+import { useDoctorDirtyPaths } from "@/hooks/use-doctor-dirty-paths";
 import { useExternalFileDrop } from "@/hooks/use-external-file-drop";
 import { useFeatureTour } from "@/hooks/use-feature-tour";
 import { useLayoutModelPrefetch } from "@/hooks/use-layout-model-prefetch";
@@ -66,12 +67,9 @@ import {
 } from "@/lib/agent/composer-seed";
 import { runChatShortcut } from "@/lib/agent/selection-chat-shortcut";
 import { runSelectionQuickChat } from "@/lib/agent/selection-quick-chat";
-import { commands } from "@/lib/core/bindings";
 import { closeTopOverlay } from "@/lib/core/overlay-stack";
 import { isMacOS, isTauri } from "@/lib/core/tauri";
 import { cn } from "@/lib/core/utils";
-import { doctorSetDirtyPaths } from "@/lib/doctor/api";
-import { startLabListeners } from "@/lib/experiments/lab-store";
 import { RAIL_RECORD_MIN_PX } from "@/lib/layout";
 import {
 	isCommittedRefreshPath,
@@ -114,8 +112,6 @@ import {
 	removeRecent,
 	revealSelectedInFinder,
 } from "@/lib/vault/actions";
-import { isRemoteVaultHandle } from "@/lib/vault/remote/remote-vault";
-import { vaultStore } from "@/lib/vault/store";
 import { renameMayAffectWikiTargets } from "@/lib/wiki";
 import { handleExternalRename } from "@/lib/wiki/actions";
 import {
@@ -127,13 +123,11 @@ import {
 	closeTabOrWindow,
 	cycleActiveGroupTab,
 	cycleActiveTab,
-	dirtyVaultPaths,
 	reopenClosedTab,
 	splitActivePane,
 	splitActivePaneDown,
 } from "@/lib/workspace/actions";
 import { toggleActiveMarkdownSource } from "@/lib/workspace/markdown-source-toggle";
-import { workspaceStore } from "@/lib/workspace/store";
 
 // macOS keeps native traffic lights (Overlay title bar) and a native menu bar.
 // Other desktop platforms also use native decorations, but have no native menu
@@ -307,37 +301,7 @@ export default function App() {
 		if (agentWindowOpen) setAgentWindowMounted(true);
 	}, [agentWindowOpen]);
 
-	// Start pure-SSH Lab polling and agent wakeup listeners for the active local vault.
-	useEffect(() => {
-		if (!isTauri() || !vaultPath || isRemoteVaultHandle(vaultPath)) return;
-		void commands.labStartPolling(vaultPath);
-		return startLabListeners(vaultPath);
-	}, [vaultPath]);
-
-	// The Settings window is a separate WebView. Mirror unsaved Markdown paths
-	// into Host state so Doctor can reject a batch before touching any file.
-	useEffect(() => {
-		if (!isTauri()) return;
-		let lastPayload = "";
-		const sync = () => {
-			const root = vaultStore.getState().vaultPath;
-			if (!root || isRemoteVaultHandle(root)) return;
-			const paths = dirtyVaultPaths(root).sort();
-			const payload = JSON.stringify([root, paths]);
-			if (payload === lastPayload) return;
-			lastPayload = payload;
-			void doctorSetDirtyPaths(root, paths).catch((error) => {
-				console.warn("[doctor] dirty-path sync failed", error);
-			});
-		};
-		sync();
-		const unsubscribeWorkspace = workspaceStore.subscribe(sync);
-		const unsubscribeVault = vaultStore.subscribe(sync);
-		return () => {
-			unsubscribeWorkspace();
-			unsubscribeVault();
-		};
-	}, []);
+	useDoctorDirtyPaths(vaultPath);
 
 	// Settings Doctor → main: open Agent rail with a prefilled composer prompt.
 	useEffect(() => {

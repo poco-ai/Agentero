@@ -1,5 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { BackgroundTaskCancelledError } from "@/lib/core/background-tasks";
+import {
+	BackgroundTaskCancelledError,
+	getBackgroundTasksSnapshot,
+} from "@/lib/core/background-tasks";
 
 const globalWithWindow = globalThis as typeof globalThis & {
 	window?: { setTimeout: typeof setTimeout };
@@ -35,6 +38,8 @@ const mocks = vi.hoisted(() => {
 	return {
 		tauri: true,
 		vaultPath: "/vault",
+		restore: vi.fn(async () => ({ activeAttachments: [] as unknown[] })),
+		switchVault: () => {},
 		commandSpies,
 		eventBindings,
 		commandSpy: (name: string): CommandSpy => {
@@ -112,7 +117,27 @@ vi.mock("@/lib/core/bindings", () => ({
 
 vi.mock("@/lib/vault/store", () => ({
 	getVaultPath: () => mocks.vaultPath,
+	vaultStore: {
+		subscribe: (
+			fn: (
+				next: { vaultPath: string },
+				previous: { vaultPath: string },
+			) => void,
+		) => {
+			mocks.switchVault = () => {
+				const previous = mocks.vaultPath;
+				mocks.vaultPath = "/another";
+				fn({ vaultPath: mocks.vaultPath }, { vaultPath: previous });
+			};
+			return () => {};
+		},
+	},
 }));
+vi.mock("@/lib/paper/import/connector", () => ({
+	connectorGetStatus: mocks.restore,
+}));
+vi.mock("@/lib/system/notifications", () => ({ notifySystem: vi.fn() }));
+vi.mock("@/lib/workspace/store", () => ({ currentWindowLabel: () => "main" }));
 
 const handlers = vi.hoisted(() => ({
 	lookup: vi.fn(async () => undefined),
@@ -142,10 +167,7 @@ import {
 	startJobCenterExecutorListener,
 	stopJobCenterExecutorListener,
 } from "@/lib/core/job-center";
-import {
-	registerConnectorTaskExecutor,
-	startConnectorProgressRelay,
-} from "@/lib/paper/import/connector-tasks";
+import { startConnectorProgressRelay } from "@/lib/paper/import/connector-tasks";
 import { registerImportTaskExecutor } from "@/lib/paper/import/import-tasks";
 
 const flush = () => new Promise((r) => setTimeout(r, 0));
@@ -197,6 +219,7 @@ describe("import job executor", () => {
 		expect(reportCalls("job-import-plaza")).toEqual([
 			{
 				jobId: "job-import-plaza",
+				instance: expect.any(String),
 				progress: 100,
 				phase: null,
 				error: null,
@@ -224,6 +247,7 @@ describe("import job executor", () => {
 		expect(reportCalls("job-import-chat")).toEqual([
 			{
 				jobId: "job-import-chat",
+				instance: expect.any(String),
 				progress: 100,
 				phase: null,
 				error: null,
@@ -245,6 +269,7 @@ describe("import job executor", () => {
 		expect(reportCalls("job-import-lookup")).toEqual([
 			{
 				jobId: "job-import-lookup",
+				instance: expect.any(String),
 				progress: null,
 				phase: null,
 				error: "translator offline",
@@ -266,6 +291,7 @@ describe("import job executor", () => {
 		expect(reportCalls("job-import-pdf")).toEqual([
 			{
 				jobId: "job-import-pdf",
+				instance: expect.any(String),
 				progress: null,
 				phase: null,
 				error: null,
@@ -289,173 +315,77 @@ describe("import job executor", () => {
 	});
 });
 
-describe("connector sync relay", () => {
+describe("Connector attachment projection", () => {
+	let dispose: () => void;
 	afterEach(async () => {
-		stopJobCenterExecutorListener();
+		dispose();
+		await flush();
+		mocks.vaultPath = "/vault";
 		vi.clearAllMocks();
-		await flush();
-		for (const binding of mocks.eventBindings.values()) {
-			binding.listeners.length = 0;
-			binding.unlistens.length = 0;
-		}
 	});
 
-	function progress(overrides: Record<string, unknown> = {}) {
+	const event = {
+		key: "attempt1",
+		sessionId: "s",
+		vaultPath: "/vault",
+		windowLabel: "main",
+		title: "Paper",
+		path: "papers/a",
+		status: "running",
+		progress: null,
+		detail: "Saving browser PDF",
+		error: null,
+	};
+	const rows = () => getBackgroundTasksSnapshot().tasks;
+
+	it("projects Host work without a second job or another claim", async () => {
+		dispose = startConnectorProgressRelay();
+		await flush();
+		mocks.emit("connectorProgress", event);
+		expect(rows()).toMatchObject([
+			{ kind: "connectorSync", status: "running", title: "Paper" },
+		]);
 		mocks.emit("connectorProgress", {
-			key: "session-1:papers/a",
-			sessionId: "session-1",
-			path: "papers/a",
-			title: "Attention Is All You Need",
-			status: "running",
-			progress: null,
-			detail: "Saving browser PDF",
-			error: null,
-			...overrides,
-		});
-	}
-
-	it("enqueues one job per progress key and relays the stream", async () => {
-		registerConnectorTaskExecutor();
-		const dispose = startConnectorProgressRelay();
-		startJobCenterExecutorListener();
-		await flush();
-
-		progress();
-		await flush();
-
-		expect(mocks.commandSpy("jobConnectorSyncEnqueue")).toHaveBeenCalledWith({
-			vaultPath: "/vault",
-			path: "papers/a",
-			lane: "normal",
-			force: false,
-			params: {
-				key: "session-1:papers/a",
-				title: "Attention Is All You Need",
-				detail: "Saving browser PDF",
-			},
-		});
-
-		offer("job-connector-1", "connectorSync", {
-			key: "session-1:papers/a",
-			title: "Attention Is All You Need",
-			detail: "Saving browser PDF",
-		});
-		await flush();
-		// The event that triggered the enqueue is replayed from the buffer.
-		expect(reportCalls("job-connector-1")).toEqual([
-			{
-				jobId: "job-connector-1",
-				progress: null,
-				phase: "Saving browser PDF",
-				error: null,
-				state: null,
-				params: null,
-			},
-		]);
-
-		progress({ status: "completed", detail: "Browser PDF saved" });
-		await flush();
-		expect(reportCalls("job-connector-1")).toHaveLength(2);
-		expect(reportCalls("job-connector-1")[1]).toEqual({
-			jobId: "job-connector-1",
-			progress: null,
-			phase: "Browser PDF saved",
-			error: null,
-			state: "succeeded",
-			params: null,
-		});
-
-		// A later save for the same key starts a fresh job.
-		progress();
-		await flush();
-		expect(mocks.commandSpy("jobConnectorSyncEnqueue")).toHaveBeenCalledTimes(
-			2,
-		);
-
-		dispose();
-	});
-
-	it("relays a failure with the Host error", async () => {
-		registerConnectorTaskExecutor();
-		const dispose = startConnectorProgressRelay();
-		startJobCenterExecutorListener();
-		await flush();
-
-		progress({
-			key: "session-2:papers/b",
-			status: "failed",
-			detail: "Browser PDF save failed",
-			error: "login wall",
-		});
-		await flush();
-		offer("job-connector-2", "connectorSync", { key: "session-2:papers/b" });
-		await flush();
-
-		expect(reportCalls("job-connector-2")).toEqual([
-			{
-				jobId: "job-connector-2",
-				progress: null,
-				phase: "Browser PDF save failed",
-				error: "login wall",
-				state: "failed",
-				params: null,
-			},
-		]);
-
-		dispose();
-	});
-
-	it("stops relaying a cancelled job and re-enqueues on the next event", async () => {
-		registerConnectorTaskExecutor();
-		const dispose = startConnectorProgressRelay();
-		startJobCenterExecutorListener();
-		await flush();
-
-		progress({ key: "session-3:papers/c", path: "papers/c" });
-		await flush();
-		offer("job-connector-4", "connectorSync", { key: "session-3:papers/c" });
-		await flush();
-		expect(reportCalls("job-connector-4")).toHaveLength(1);
-
-		mocks.emit("jobChanged", {
-			job: { id: "job-connector-4", kind: "connectorSync", state: "cancelled" },
-		});
-		await flush();
-
-		progress({
-			key: "session-3:papers/c",
-			path: "papers/c",
+			...event,
+			path: "papers/final/a",
 			status: "completed",
-			detail: "Browser PDF saved",
 		});
-		await flush();
-
-		// The cancelled job reports nothing more; the key starts a fresh job.
-		expect(reportCalls("job-connector-4")).toHaveLength(1);
-		expect(mocks.commandSpy("jobConnectorSyncEnqueue")).toHaveBeenCalledTimes(
-			2,
-		);
-
-		dispose();
+		mocks.emit("connectorProgress", event);
+		mocks.emit("connectorProgress", { ...event, key: "attempt2" });
+		expect(rows()).toMatchObject([
+			{ status: "completed" },
+			{ status: "running" },
+		]);
+		expect(mocks.commandSpy("jobRendererClaim")).not.toHaveBeenCalled();
+		expect(mocks.commandSpy("jobReport")).not.toHaveBeenCalled();
 	});
 
-	it("settles a re-claimed job whose stream predates this renderer", async () => {
-		registerConnectorTaskExecutor();
-		startJobCenterExecutorListener();
+	it("shows terminal failure when the writer started before the window opened", async () => {
+		dispose = startConnectorProgressRelay();
 		await flush();
+		mocks.emit("connectorProgress", {
+			...event,
+			status: "failed",
+			error: "move failed",
+		});
+		expect(rows()).toMatchObject([{ status: "failed", error: "move failed" }]);
+	});
 
-		offer("job-connector-3", "connectorSync", { key: "session-9:papers/z" });
+	it("filters foreign events and removes rows on vault switch", async () => {
+		mocks.restore.mockResolvedValueOnce({ activeAttachments: [event] });
+		dispose = startConnectorProgressRelay();
 		await flush();
+		expect(rows()).toMatchObject([{ status: "running" }]);
+		mocks.switchVault();
+		mocks.emit("connectorProgress", { ...event, status: "completed" });
+		expect(rows()).toEqual([]);
+	});
 
-		expect(reportCalls("job-connector-3")).toEqual([
-			{
-				jobId: "job-connector-3",
-				progress: null,
-				phase: null,
-				error: null,
-				state: "cancelled",
-				params: null,
-			},
-		]);
+	it("keeps the live terminal when an older startup snapshot arrives", async () => {
+		mocks.restore.mockResolvedValueOnce({ activeAttachments: [event] });
+		dispose = startConnectorProgressRelay();
+		mocks.emit("connectorProgress", { ...event, status: "completed" });
+		await flush();
+		expect(rows()).toMatchObject([{ status: "completed" }]);
 	});
 });

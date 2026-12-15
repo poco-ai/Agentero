@@ -136,66 +136,34 @@ function insertParagraphAfterPath(editor: SlateEditor, path: number[]): void {
 	editor.tf.focus();
 }
 
-/**
- * True when `selection` already covers every edge of the top-level block at
- * `path`. A collapsed caret does not count — an empty block's range is itself
- * collapsed, so equality would skip straight to selecting the whole note.
- */
-function selectionCoversTopBlock(editor: SlateEditor, path: number[]): boolean {
-	const selection = editor.selection;
-	const blockRange = editor.api.range(path);
-	if (!selection || !blockRange) return false;
-	if (RangeApi.isCollapsed(selection)) return false;
-	if (RangeApi.equals(selection, blockRange)) return true;
-	const [start, end] = RangeApi.edges(blockRange);
-	const [selStart, selEnd] = RangeApi.edges(selection);
-	if (selStart.path[0] !== path[0] || selEnd.path[0] !== path[0]) return false;
-	return (
-		RangeApi.includes(selection, start) && RangeApi.includes(selection, end)
-	);
-}
-
-/**
- * Cmd+A: select this top-level block first, and the whole note only when that
- * block is already fully selected.
- *
- * Plate's block-selection `selectAll` treats any caret inside one nested block
- * (`code_line` under Mermaid / code) as "the block is selected" and immediately
- * selects every block. Callers pass the block path (or the highest block at
- * the caret).
- */
+/** Select the requested block first, even for a block menu outside the caret. */
 export function selectTopLevelBlockThenAll(
 	editor: SlateEditor,
 	path: number[],
 ): boolean {
 	if (path.length === 0) return false;
 	const topPath = path.slice(0, 1);
-	const entry = editor.api.node(topPath);
-	if (!entry) return false;
-	const blockRange = editor.api.range(topPath);
-	if (!blockRange) return false;
-	const node = entry[0];
-	const blockSelected =
-		ElementApi.isElement(node) &&
-		isElementBlockSelected(editor, node) &&
-		selectedBlockIds(editor).size >= 1;
-	if (selectionCoversTopBlock(editor, topPath) || blockSelected) {
-		editor.getApi(BlockSelectionPlugin).blockSelection.selectAll();
-		return true;
-	}
+	const node = editor.api.node(topPath)?.[0];
+	if (!ElementApi.isElement(node)) return false;
+	const range = editor.api.range(topPath);
+	if (!range) return false;
 	const api = editor.getApi(BlockSelectionPlugin).blockSelection;
-	api.deselect();
-	// An empty block has nowhere for a text range to grow. Mark the block id
-	// so the next Cmd+A can tell this step from the still-collapsed caret.
-	if (
-		RangeApi.isCollapsed(blockRange) &&
-		ElementApi.isElement(node) &&
-		typeof node.id === "string"
-	) {
-		api.set([node.id]);
+	if (isElementBlockSelected(editor, node)) {
+		api.selectAll();
 		return true;
 	}
-	editor.tf.select(blockRange);
+	api.deselect();
+	if (RangeApi.isCollapsed(range) && typeof node.id === "string") {
+		// Plate treats an empty caret as a fully selected block.
+		api.set([node.id]);
+	} else if (
+		editor.selection?.anchor.path[0] === topPath[0] &&
+		editor.selection?.focus.path[0] === topPath[0]
+	) {
+		editor.tf.selectAll();
+	} else {
+		editor.tf.select(range);
+	}
 	return true;
 }
 

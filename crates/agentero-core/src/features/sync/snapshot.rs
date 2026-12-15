@@ -259,7 +259,7 @@ pub fn scan_vault_with_progress(
     Ok(out)
 }
 
-pub fn mtime_millis(meta: &std::fs::Metadata) -> i64 {
+fn mtime_millis(meta: &walkdir::Metadata) -> i64 {
     meta.modified()
         .ok()
         .and_then(|t| t.duration_since(UNIX_EPOCH).ok())

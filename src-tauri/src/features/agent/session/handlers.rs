@@ -186,7 +186,16 @@ macro_rules! agentero_turn_builder {
                 {
                     let registry = registry.clone();
                     let idle = idle.clone();
+                    // Child sessions can outlive the turn that spawned them.
+                    // Keep routing state on the transport, including while idle.
+                    let mut children = std::collections::HashSet::new();
                     async move |notification: agent_client_protocol::v1::schema::SessionNotification, _cx| {
+                        if let agent_client_protocol::v1::schema::SessionUpdate::SubagentUpdate(child) = &notification.update {
+                            children.insert(child.session_id.clone());
+                        }
+                        if children.contains(&notification.session_id) {
+                            return Ok(());
+                        }
                         match $crate::features::agent::session::handlers::snapshot_turn(&registry)
                         {
                             Some(turn) => {

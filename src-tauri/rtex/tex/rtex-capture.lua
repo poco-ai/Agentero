@@ -6,11 +6,12 @@
 -- center, floats, theorem-like environments) or a sectioning command (kind "heading"). Every
 -- node created while a unit is open carries the `rtex_unit` attribute, so at shipout the unit's
 -- rows (hlists reached through vlists only) are found wherever the page builder put them.
-local C = { seq = 0, stack = {}, begins = {}, paras = {}, pages = {}, page = 0, units = {}, uid = 0, cur = nil, env_depth = 0 }
+local C = { seq = 0, stack = {}, begins = {}, paras = {}, page = 0, units = {}, uid = 0, cur = nil, env_depth = 0 }
 local json = dofile(kpse.find_file("rtex-json.lua", "lua") or "rtex-json.lua")
 local dl = dofile(kpse.find_file("rtex-dl.lua", "lua") or "rtex-dl.lua")
 -- picture cache mechanics shared with the live server (rtex-pic.lua, rtex-pic.tex)
 local P = dofile(kpse.find_file("rtex-pic.lua", "lua") or "rtex-pic.lua")
+local counters = dofile(kpse.find_file("rtex-counters.lua", "lua") or "rtex-counters.lua")
 
 local INT_PARAMS = { "looseness", "tolerance", "pretolerance", "hyphenpenalty", "exhyphenpenalty",
   "adjdemerits", "doublehyphendemerits", "finalhyphendemerits", "linepenalty", "lastlinefit",
@@ -41,7 +42,13 @@ local function iftrue(name)
   return ok and t and t.mode == IFTRUE_MODE or false
 end
 
--- LaTeX counters (from \cl@@ckpt, the \include checkpoint list every \newcounter extends).
+-- What changed since the previous unit: counters, tracked macros and \the<counter> formats are
+-- recorded as deltas against prev_counters, prev_macros and prev_thefmt. Those three are
+-- reassigned here and in C.begin_document, which is why this section stays in this file: a
+-- sibling file would get them by value.
+
+-- LaTeX counters (\cl@@ckpt, the \include checkpoint list every \newcounter extends) and count
+-- registers named like them (rtex-counters.lua).
 local counter_names = {}
 local function read_counters()
   local v = {}
@@ -65,10 +72,7 @@ end
 -- \def\H{4} before a picture): their meaning at each unit is captured like the counters and
 -- replayed by the server, so a setting changed mid-document reaches the fast path at the right
 -- place. The names come from scanning the document's source files for definitions.
--- \@floatboxreset is what \@xfloat runs at the top of a float box; classes redefine it locally
--- in \table and \figure (IEEEtran: \footnotesize tables), so it is recorded for each float
--- (C.floatbox) and the server replays it.
-local tracked_macros = { "arraystretch", "baselinestretch", "@floatboxreset" }
+local tracked_macros = { "arraystretch", "baselinestretch" }
 local prev_macros = {}
 -- Glossary entries the source defines (\newglossaryentry, \newacronym, \newabbreviation):
 -- their first-use switch \ifglo@<label>@flag is set globally by the first \gls, so the long
@@ -108,22 +112,33 @@ local function scan_definitions(path, seen, depth)
   for name in text:gmatch("\\[gex]?def%s*\\(%a+)") do seen[name] = true end
   for name in text:gmatch("\\let%s*\\(%a+)") do seen[name] = true end
   for name in text:gmatch("\\setlength%s*\\(%a+)") do seen[name] = true end
+  -- the patterns below are slow on a long body (100 ms on 300 pages): each runs only when
+  -- its command occurs at all
+  local has = function(cmd) return text:find(cmd, 1, true) end
   for _, cmd in ipairs({ "newglossaryentry", "longnewglossaryentry", "newacronym", "newabbreviation" }) do
-    for label in text:gmatch("\\" .. cmd .. "%s*{([%w@:%-_.]+)}") do gls_labels[label] = true end
-    for label in text:gmatch("\\" .. cmd .. "%s*%b[]%s*{([%w@:%-_.]+)}") do gls_labels[label] = true end
+    if has("\\" .. cmd) then
+      for label in text:gmatch("\\" .. cmd .. "%s*{([%w@:%-_.]+)}") do gls_labels[label] = true end
+      for label in text:gmatch("\\" .. cmd .. "%s*%b[]%s*{([%w@:%-_.]+)}") do gls_labels[label] = true end
+    end
   end
-  for _, pat in ipairs({ "\\loadglsentries%s*{([^}]*)}", "\\loadglsentries%s*%b[]%s*{([^}]*)}" }) do
-    for sub in text:gmatch(pat) do
+  if has("\\loadglsentries") then
+    for _, pat in ipairs({ "\\loadglsentries%s*{([^}]*)}", "\\loadglsentries%s*%b[]%s*{([^}]*)}" }) do
+      for sub in text:gmatch(pat) do
+        local sp = sub:match("%.tex$") and sub or (sub .. ".tex")
+        scan_definitions(sp, seen, depth + 1)
+      end
+    end
+  end
+  if has("\\input") then
+    for sub in text:gmatch("\\input%s*{([^}]*)}") do
       local sp = sub:match("%.tex$") and sub or (sub .. ".tex")
       scan_definitions(sp, seen, depth + 1)
     end
   end
-  for sub in text:gmatch("\\input%s*{([^}]*)}") do
-    local sp = sub:match("%.tex$") and sub or (sub .. ".tex")
-    scan_definitions(sp, seen, depth + 1)
-  end
-  for sub in text:gmatch("\\include%s*{([^}]*)}") do
-    scan_definitions(sub .. ".tex", seen, depth + 1)
+  if has("\\include") then
+    for sub in text:gmatch("\\include%s*{([^}]*)}") do
+      scan_definitions(sub .. ".tex", seen, depth + 1)
+    end
   end
 end
 local function macro_delta()
@@ -188,8 +203,7 @@ function C.set_cct(n) C.cct = n; C.picctl = P.new(n) end
 C.PICTURE_ENVS = P.PICTURE_ENVS
 
 function C.begin_document()
-  local ck = macro("cl@@ckpt") or ""
-  for n in ck:gmatch("\\@elt%s*{([^}]*)}") do counter_names[#counter_names + 1] = n end
+  counter_names = counters.names()
   prev_counters = {}
   prev_thefmt = {}
   prev_macros = {}
@@ -339,16 +353,6 @@ function C.envbegin(name)
   end
   C.env_depth = C.env_depth + 1
 end
--- env/<float>/end hook (still inside the float environment's group): the float box reset as
--- the float environment set it up, recorded in the float's unit
-function C.floatbox()
-  local cur = C.cur
-  if not (cur and cur.kind == "env") then return end
-  local m = meaning("@floatboxreset")
-  if m and prev_macros["@floatboxreset"] ~= m then
-    cur.macros["@floatboxreset"] = m; prev_macros["@floatboxreset"] = m
-  end
-end
 function C.envafter(name)
   if DEBUG_ENV then texio.write_nl("RTEXENV after " .. name .. " line " .. tex.inputlineno .. " depth " .. C.env_depth .. " nest " .. tex.nest.ptr .. " cur " .. tostring(C.cur and C.cur.uid)) end
   C.env_depth = C.env_depth - 1
@@ -400,74 +404,31 @@ function C.afterheading()
   if cur and cur.kind == "heading" then unit_close() end
 end
 
-local function scan_flags(head)
-  local flags, glyphs = {}, 0
-  for n in node.traverse(head) do
-    local t = n.id
-    if t == node.id("glyph") then glyphs = glyphs + 1
-    elseif t == node.id("whatsit") then
-      local st = node.whatsits()[n.subtype] or tostring(n.subtype)
-      flags["whatsit_" .. st] = (flags["whatsit_" .. st] or 0) + 1
-    elseif t == node.id("ins") or t == node.id("mark") or t == node.id("adjust") or t == node.id("dir")
-        or t == node.id("hlist") or t == node.id("vlist") or t == node.id("rule") or t == node.id("math") then
-      local name = node.type(t)
-      flags[name] = (flags[name] or 0) + 1
-    end
-  end
-  flags.glyphs = glyphs
-  return flags
-end
-
-function C.pre_linebreak(head, groupcode)
-  C.seq = C.seq + 1
-  local seq = C.seq
-  local nest = tex.nest.ptr
-  local p = { seq = seq, groupcode = groupcode, nest = nest, end_line = tex.inputlineno, file = status.filename }
-  p.ints, p.dims, p.glues = params()
-  p.parshape = tex.parshape
-  p.everypar = tex.gettoks("everypar")
-  p.flags = scan_flags(head)
-  -- pair with the most recent para/begin at the same nesting level
-  local b = C.begins
-  local top = b[#b]
-  if top and top.nest == nest then
-    p.begin = top
-    b[#b] = nil
-  end
-  local cur = C.cur
-  -- paragraphs built inside the output routine (fancyhdr's running head and foot are
-  -- paragraphs in boxes) belong to the page, not to the unit that happened to be open
-  if cur and not C.in_output then
-    p.unit = cur.uid
-    cur.seqs[#cur.seqs + 1] = seq
-  end
-  C.paras[seq] = p
-  C.stack[#C.stack + 1] = seq
-  return true
-end
-
-function C.post_linebreak(head, groupcode)
-  local seq = C.stack[#C.stack]
-  C.stack[#C.stack] = nil
-  local p = C.paras[seq]
-  local i = 0
-  local hl = node.id("hlist")
-  local unit = p and p.unit
-  for n in node.traverse(head) do
-    if n.id == hl then
-      i = i + 1
-      node.set_attribute(n, C.attr_par, seq)
-      node.set_attribute(n, C.attr_line, i)
-      -- the line boxes are built here, possibly after the group the paragraph started in
-      if unit then node.set_attribute(n, C.attr_unit, unit) end
-    end
-  end
-  if p then p.lines = i end
-  return true
-end
+dofile(kpse.find_file("rtex-capture-linebreak.lua", "lua") or "rtex-capture-linebreak.lua")(C, params)
 
 C.images = {}
+-- The graphicx hook passes \lastsavedimageresourceindex, which is the image's PDF object
+-- number, while IMAGE display-list items carry the image rule's index (LuaTeX's image index,
+-- counted over all images, cached pictures included). An \useimageresource in a scratch box
+-- gives the rule, and so the index; it creates no image and ships nothing.
+function C.image_rule_index(objnum)
+  C._rule_index = nil
+  tex.runtoks(function()
+    tex.sprint("\\begingroup\\setbox0\\hbox{\\useimageresource " .. objnum ..
+               "}\\directlua{rtex_capture._rule_index = rtex_capture.box_image_index(0)}\\endgroup")
+  end)
+  return C._rule_index or objnum
+end
+function C.box_image_index(b)
+  local box = tex.box[b]
+  if not box then return nil end
+  for n in node.traverse_id(node.id("rule"), box.head) do
+    if n.subtype == 2 and n.index then return n.index end
+  end
+  return nil
+end
 function C.image(index, file, page, pages)
+  index = C.image_rule_index(index)
   C.images[tostring(index)] = { index = index, file = file, page = tonumber(page) or 1, pages = pages }
 end
 
@@ -483,163 +444,55 @@ local function is_insert(seq, unit)
   return false
 end
 
--- Picture cache ---------------------------------------------------------------------------------
--- A pass records where every picture environment (tikzpicture, circuitikz, pgfpicture) landed
--- on its page. The next pass gets a manifest ($RTEX_CAPTURE_DIR/pic-manifest.json, written by
--- the session: "file:line" -> {pdf, page, bbox, w, h, d, state, end_line}) for pictures whose
--- source and surroundings are unchanged, and replaces each of them with that region of the
--- earlier pass's PDF: an image of exactly the picture's size, lowered by its depth. Everything
--- else on the page is typeset as usual, so placements are identical and the pass skips the
--- picture's TikZ work.
---
--- A drawn picture is tagged through attribute inheritance: the attribute is set while the
--- environment runs, so every node it makes (its box, pgfplots' extra boxes) carries it, and
--- nothing made before it (an \item label the paragraph's \everypar places) does; rtex-dl.lua
--- records the union of the outermost tagged boxes.
-C.attr_pic = luatexbase.new_attribute("rtex_pic")
-C.pic_id = 0
-C.pic_keys = {}       -- id -> { key, env, state }
-C.pics = {}           -- key -> { page, x, y, w, h, d, page_height, state } (drawn this pass)
-C.pic_bad = {}        -- keys whose output spans lines or pages
-C.pic_mismatch = {}   -- keys whose skipped body did not end on the predicted line
-C.cache_images = {}   -- image resource index -> true (cached pictures)
-C.manifest = nil
-C.manifest_used = {}
-C.src_lines = {}      -- file name -> its lines (for the key check)
-local function pic_key()
-  local f = status.filename or ""
-  f = f:gsub("^%./", "")
-  return f .. ":" .. tex.inputlineno
-end
-local function load_manifest()
-  if C.manifest ~= nil then return C.manifest end
-  C.manifest = false
-  local dir = os.getenv("RTEX_CAPTURE_DIR")
-  if not dir then return false end
-  local f = io.open(dir .. "/pic-manifest.json", "r")
-  if not f then return false end
-  local text = f:read("*a")
-  f:close()
-  local ok, m = pcall(json.decode, text)
-  if ok and type(m) == "table" then C.manifest = m end
-  return C.manifest
-end
--- The source line the begin macro executes on must start with \begin{env}: that is the line
--- the session keyed the picture by. A picture inside a macro argument executes on the
--- argument's last line, whose text says so (and it is drawn).
-local function line_begins_env(env)
-  local f = status.filename
-  if not f then return false end
-  local lines = C.src_lines[f]
-  if lines == nil then
-    lines = false
-    local fh = io.open(f, "r")
-    if fh then
-      lines = {}
-      for l in fh:lines() do lines[#lines + 1] = l end
-      fh:close()
-    end
-    C.src_lines[f] = lines
-  end
-  if not lines then return false end
-  local l = lines[tex.inputlineno]
-  if not l then return false end
-  l = l:gsub("^%s+", "")
-  local marker = "\\begin{" .. env .. "}"
-  return l:sub(1, #marker) == marker
-end
--- env/<env>/begin hook and the wrapped begin macro (rtex-pic.tex). A manifest entry is used
--- when its key, environment and state match and the executing line starts with the \begin;
--- a drawn picture gets an id every node it makes inherits.
-function C.pic_arm(env) P.arm(C.picctl, env) end
-function C.pic_begin(env)
-  C.pic_id = C.pic_id + 1
-  local id = C.pic_id
-  local key = pic_key()
-  local lookup = function(env, state)
-    C.pic_keys[id] = { key = key, env = env, state = state }
-    local m = load_manifest()
-    local e = m and m[key]
-    if DEBUG_ENV then texio.write_nl("RTEXPIC begin " .. key .. " state " .. state .. " manifest " .. tostring(e and e.state)) end
-    if e and not C.manifest_used[key] and e.env == env and (e.state or "") == state and line_begins_env(env) then
-      C.manifest_used[key] = true
-      C.pic_hit = { key = key, end_line = e.end_line }
-      return e
-    end
-    return nil
-  end
-  local on_draw = function()
-    -- every node the environment makes carries the picture's id (restored with the group)
-    tex.setattribute(C.attr_pic, id)
-  end
-  if not P.begin(C.picctl, env, lookup, on_draw) then
-    C.pic_hit = nil
-  end
-end
--- After the body of a cached picture was skipped (rtex-capture.sty): it must have ended on
--- the line the session's scan found its \end on; otherwise the skipped text was not the
--- picture the cache holds, and the session forgets the entry (the next pass draws it).
-function C.pic_end()
-  local h = C.pic_hit
-  C.pic_hit = nil
-  if h and h.end_line and tex.inputlineno ~= h.end_line then
-    C.pic_mismatch[#C.pic_mismatch + 1] = h.key
-    texio.write_nl("rtex-capture: cached picture " .. h.key .. " ended on line " .. tex.inputlineno ..
-                   ", expected " .. tostring(h.end_line) .. " (forgotten)")
-  end
-end
--- Writes the cached picture's image node (inside \hbox{...} of \rtex@picreplace).
--- not listed in images_info: hosts never see a cached picture as an image
-function C.pic_write() P.write(C.picctl, C.cache_images) end
+dofile(kpse.find_file("rtex-capture-pics.lua", "lua") or "rtex-capture-pics.lua")(C, P, json, DEBUG_ENV)
 
 -- shipout/before: the page attributes in force for the page about to ship.
 function C.page_attr(s) C.next_page_attr = s end
 
--- pre_shipout_filter: `b` is the page box as shipped.
+local function out_path(name)
+  local dir = os.getenv("RTEX_CAPTURE_DIR") or os.getenv("TEXMF_OUTPUT_DIRECTORY") or "."
+  return dir .. "/" .. name
+end
+
+-- A unit line found on the page being shipped: its placement, and its row within the unit.
+local function place_row(unit, par, line, x, y, w, h, d)
+  local u = C.units[unit]
+  if not u then return 0 end
+  local pl = u.placements
+  local row = #pl + 1
+  pl[row] = { page = C.page, row = row, x = x, y = y, w = w, h = h, d = d, par = par, line = line }
+  return row
+end
+
+-- pre_shipout_filter: `b` is the page box as shipped. Its display list goes to
+-- <jobname>.rtex-page<n>.bin at once (binary page list, docs/display-list.md).
 function C.shipout(b)
   C.page = C.page + 1
   local attr = C.next_page_attr or ""
   C.next_page_attr = nil
   if not b then return end
-  local page = dl.page(b, C.attr_par, C.attr_line, C.page, nil, C.attr_unit, is_insert,
-                       { attr_pic = C.attr_pic, pic_images = C.cache_images })
   -- a /Rotate page attribute (pdflscape) turns the page in the viewer: the display list
   -- draws it unturned, so hosts take the page from the PDF
   local rot = tonumber(attr:match("/Rotate%s*(%-?%d+)") or "0") or 0
-  if rot % 360 ~= 0 then
-    page.flags.page_rotate = 1
-    page.flags.page_rotate_detail = rot
-  end
-  for _, pc in ipairs(page.pics or {}) do
+  local flags = rot % 360 ~= 0 and { page_rotate = 1, page_rotate_detail = rot } or nil
+  local bytes, pics, page_height = dl.page_binary(b, C.attr_par, C.attr_line, C.page,
+    { attr_unit = C.attr_unit, is_insert = is_insert, attr_pic = C.attr_pic, pic_images = C.cache_images,
+      row_of = place_row, flags = flags, images = C.images })
+  for _, pc in ipairs(pics) do
     local k = C.pic_keys[pc.id]
     -- one box per picture (several boxes on one baseline are joined); a picture broken over
     -- lines or pages is not recorded (never cached)
     if k and not pc.multi and not C.pics[k.key] and not C.pic_bad[k.key] then
       C.pics[k.key] = { env = k.env, page = C.page, x = pc.x, y = pc.y, w = pc.w, h = pc.h, d = pc.d,
-                        page_height = page.page_height, state = k.state }
+                        page_height = page_height, state = k.state }
     elseif k and (pc.multi or C.pics[k.key]) then
       C.pics[k.key] = nil
       C.pic_bad[k.key] = true
     end
   end
-  page.pics = nil
-  if next(C.images) then page.images_info = C.images end
-  C.pages[#C.pages + 1] = page
-  for _, line in ipairs(page.lines) do
-    local u = line.unit and C.units[line.unit]
-    if u then
-      local pl = u.placements
-      local row = #pl + 1
-      line.row = row
-      pl[row] = { page = C.page, row = row, x = line.x, y = line.y, w = line.w, h = line.h, d = line.d,
-                  par = line.par, line = line.i }
-    end
-  end
-end
-
-local function out_path(name)
-  local dir = os.getenv("RTEX_CAPTURE_DIR") or os.getenv("TEXMF_OUTPUT_DIRECTORY") or "."
-  return dir .. "/" .. name
+  local pf = assert(io.open(out_path(string.format("%s.rtex-page%d.bin", C.jobname, C.page)), "wb"))
+  pf:write(bytes)
+  pf:close()
 end
 
 -- imakeidx's index commands (`makeindex -s style.ist main.idx`, `texindy ... main.idx`), one
@@ -678,11 +531,6 @@ function C.finish()
   if not f then error("rtex-capture: cannot write " .. path .. ": " .. tostring(err)) end
   f:write(json.encode(out))
   f:close()
-  for i, page in ipairs(C.pages) do
-    local pf = assert(io.open(out_path(string.format("%s.rtex-page%d.json", C.jobname, i)), "w"))
-    pf:write(json.encode(page))
-    pf:close()
-  end
   texio.write_nl("term and log", string.format("rtex-capture: %d paragraphs, %d units, %d pages written", #paras, #C.units, C.page))
 end
 

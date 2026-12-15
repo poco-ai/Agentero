@@ -27,7 +27,7 @@ export type LocalActivityKind =
  * row from `sync:state` / `sync:progress`; its lifecycle is owned by the
  * Host, so the row is non-cancellable.
  */
-export type ProjectedActivityKind = "vaultSync";
+export type ProjectedActivityKind = "vaultSync" | "connectorSync";
 
 /** Panel row identity: a projected JobCenter kind, local activity, or Host stream. */
 export type BackgroundTaskKind =
@@ -75,6 +75,9 @@ export type BackgroundTask = {
 	/** Params-dependent icon override; defaults derive from `kind`. */
 	icon?: BackgroundTaskIcon;
 	status: BackgroundTaskStatus;
+	/** Presence of a real cancellation channel controls the panel action. */
+	onCancel?: () => void;
+	cancelPending?: boolean;
 	/** 0–100; null = indeterminate */
 	progress: number | null;
 	/** 1-based order among active (queued + running) tasks */
@@ -138,8 +141,6 @@ export const backgroundTasksStore = createStore<Store>(() => ({
 	expanded: false,
 }));
 
-const cancelHandlers = new Map<string, () => void>();
-
 /** Stable cancel message; keep in sync with {@link notifyError} filter. */
 export const BACKGROUND_TASK_CANCELLED_MESSAGE = "background task cancelled";
 
@@ -193,7 +194,7 @@ function uid(): string {
 	return `task-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 }
 
-/** Upper bound on rows; finished rows normally auto-dismiss before they pile up. */
+/** Upper bound on terminal rows; finished rows normally auto-dismiss before they pile up. */
 const MAX_HISTORY = 12;
 
 /**
@@ -250,7 +251,7 @@ export function startBackgroundTask(input: {
 		updatedAt: now,
 	};
 	const without = store().tasks.filter((t) => t.id !== id);
-	const tasks = [...without, task].slice(-MAX_HISTORY - 8);
+	const tasks = [...without, task];
 	setStore({ ...store(), tasks, expanded: store().expanded });
 	return id;
 }
@@ -260,7 +261,14 @@ export function updateBackgroundTask(
 	patch: Partial<
 		Pick<
 			BackgroundTask,
-			"title" | "detail" | "paperPath" | "status" | "progress" | "error"
+			| "title"
+			| "detail"
+			| "paperPath"
+			| "status"
+			| "progress"
+			| "error"
+			| "onCancel"
+			| "cancelPending"
 		>
 	>,
 	opts?: {
@@ -273,12 +281,7 @@ export function updateBackgroundTask(
 	},
 ): void {
 	const tasks = store().tasks.map((t) => {
-		if (
-			t.id !== id ||
-			(t.status === "cancelled" && patch.status !== "cancelled")
-		) {
-			return t;
-		}
+		if (t.id !== id || isFinishedBackgroundTask(t)) return t;
 		const now = Date.now();
 		const next: BackgroundTask = {
 			...t,
@@ -301,9 +304,23 @@ export function updateBackgroundTask(
 			isFinishedBackgroundTask(next)
 		) {
 			next.finishedAt = now;
+			next.onCancel = undefined;
+			next.cancelPending = false;
 		}
 		return next;
 	});
+	if (patch.status && FINISHED_STATUSES.has(patch.status)) {
+		const history = tasks.filter(isFinishedBackgroundTask);
+		if (history.length > MAX_HISTORY) {
+			const expired = new Set(
+				history
+					.sort((a, b) => (b.finishedAt ?? 0) - (a.finishedAt ?? 0))
+					.slice(MAX_HISTORY),
+			);
+			setStore({ ...store(), tasks: tasks.filter((t) => !expired.has(t)) });
+			return;
+		}
+	}
 	setStore({ ...store(), tasks });
 }
 
@@ -328,10 +345,14 @@ export function failBackgroundTask(id: string, error: string): void {
 
 export function cancelBackgroundTask(id: string): void {
 	const task = store().tasks.find((item) => item.id === id);
-	if (!task || (task.status !== "queued" && task.status !== "running")) return;
-	// Cancel hooks must fire on every click: JobCenter rows route to
-	// `job_cancel`, local activities abort their AbortController.
-	cancelHandlers.get(id)?.();
+	if (!task?.onCancel || task.cancelPending || isFinishedBackgroundTask(task))
+		return;
+	updateBackgroundTask(id, { cancelPending: true });
+	task.onCancel();
+}
+
+/** Observer-only transition. Never issue a second cancellation from a snapshot. */
+export function confirmBackgroundTaskCancelled(id: string): void {
 	updateBackgroundTask(id, {
 		status: "cancelled",
 		detail: i18n.t("app:tasks.cancelled"),
@@ -353,11 +374,11 @@ export function registerBackgroundTaskCancelHandler(
 	id: string,
 	handler: () => void,
 ): void {
-	cancelHandlers.set(id, handler);
+	updateBackgroundTask(id, { onCancel: handler });
 }
 
 export function releaseBackgroundTaskCancelHandler(id: string): void {
-	cancelHandlers.delete(id);
+	updateBackgroundTask(id, { onCancel: undefined });
 }
 
 export function setBackgroundTasksExpanded(expanded: boolean): void {

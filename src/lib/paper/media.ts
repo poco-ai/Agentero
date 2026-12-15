@@ -48,7 +48,9 @@ export function isPdfViewerSource(
 	return false;
 }
 
-async function tryReadVaultBytes(absPath: string): Promise<Uint8Array | null> {
+async function tryReadVaultBytes(
+	absPath: string,
+): Promise<Uint8Array<ArrayBuffer> | null> {
 	if (!isTauri() || !absPath?.trim()) return null;
 	try {
 		return await readVaultBytes(absPath);

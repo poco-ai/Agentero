@@ -25,6 +25,15 @@
 		"jumpBack": "Jump back",
 		"importToLibrary": "Import to library",
 		"smartHighlight": "Smart highlight",
+		"reader": {
+			"save": "Save",
+			"close": "Close",
+			"title": "Bilingual reading",
+			"page": "Source page {{page}}",
+			"locate": "Show in original",
+			"fallback": "Original layout preserved on this page",
+			"reset": "Reset text size"
+		},
 		"viewMode": {
 			"label": "Reading view",
 			"original": "Original",
@@ -32,6 +41,7 @@
 			"dual": "Compare",
 			"originalHint": "Original (hide translation and stop the task)",
 			"translatedHint": "Translation (replaces the original text on the page)",
+			"bilingual": "Bilingual",
 			"dualHint": "Compare (source and translation in separate panes)",
 			"paneUnavailable": "This paper has no local file, so the comparison view cannot open."
 		},

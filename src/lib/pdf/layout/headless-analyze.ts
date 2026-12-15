@@ -13,6 +13,7 @@ import {
 	LayoutAnalysisPluginPackage,
 } from "@embedpdf/plugin-layout-analysis";
 import { RenderPluginPackage } from "@embedpdf/plugin-render";
+import type { LayoutWriteTarget } from "@/lib/core/bindings";
 import { errorText } from "@/lib/core/error";
 
 import { findCanonicalPaperPdfPath, localFileToArrayBuffer } from "@/lib/paper";
@@ -35,6 +36,8 @@ import {
 } from "@/lib/pdf/layout/run-analysis";
 import { clearLayoutDocumentResult } from "@/lib/pdf/layout/store";
 
+import { captureLayoutTarget } from "@/lib/pdf/layout/write-target";
+
 export type HeadlessLayoutResult = {
 	fromCache: boolean;
 	summary: string;
@@ -48,6 +51,8 @@ export type HeadlessLayoutResult = {
  */
 export async function analyzePaperLayoutHeadless(opts: {
 	paperAbsPath: string;
+	jobId?: string;
+	target?: LayoutWriteTarget;
 	/** Label shown in the background-task toast instead of "Analyzing layout…". */
 	paperLabel?: string;
 	/** Caller-owned EmbedPDF document id, so progress can be attributed to this run. */
@@ -63,13 +68,15 @@ export async function analyzePaperLayoutHeadless(opts: {
 	const paperAbsPath = opts.paperAbsPath.replace(/[/\\]+$/, "");
 	if (opts.signal?.aborted) throw new Error("cancelled");
 
+	const target =
+		opts.target ?? (await captureLayoutTarget(paperAbsPath, opts.jobId));
 	const existing = await readLayoutSidecar(paperAbsPath);
 	if (opts.signal?.aborted) throw new Error("cancelled");
 	if (existing && layoutSidecarBlocksAnalysis(opts.force, existing)) {
 		// Ensure CLI-facing sidebar index exists even on raw-only cache hits.
 		try {
 			if (opts.signal?.aborted) throw new Error("cancelled");
-			await writeLayoutIndexFromRaw(paperAbsPath, existing.regions);
+			await writeLayoutIndexFromRaw(paperAbsPath, existing.regions, target);
 		} catch (error) {
 			if (opts.signal?.aborted || errorText(error) === "cancelled") {
 				throw new Error("cancelled");
@@ -189,13 +196,18 @@ export async function analyzePaperLayoutHeadless(opts: {
 						existing,
 						audited.regions,
 						completeness,
+						target,
 					);
 					if (!wrote) {
 						forceAnalysis = true;
 					} else {
 						const readiness = assessLayoutReadiness(completeness);
 						if (!readiness.needsContentRepair) {
-							await writeLayoutIndexFromRaw(paperAbsPath, audited.regions);
+							await writeLayoutIndexFromRaw(
+								paperAbsPath,
+								audited.regions,
+								target,
+							);
 							return {
 								fromCache: true,
 								summary: `audited ${audited.regions.length} regions`,
@@ -225,6 +237,7 @@ export async function analyzePaperLayoutHeadless(opts: {
 			opts.signal?.addEventListener("abort", onAbort);
 			void runDocumentLayoutAnalysis(scope, documentId, {
 				paperAbsPath,
+				target,
 				paperLabel: opts.paperLabel,
 				totalPages: pageCount > 0 ? pageCount : null,
 				force: forceAnalysis,
@@ -232,7 +245,8 @@ export async function analyzePaperLayoutHeadless(opts: {
 					const size = doc.pages[pageIndex]?.size;
 					return size && size.width > 0 && size.height > 0 ? size : null;
 				},
-				isDocumentOpen: () => docCap.isDocumentOpen(documentId),
+				isDocumentOpen: () =>
+					!opts.signal?.aborted && docCap.isDocumentOpen(documentId),
 				onDone: (s) => finish(() => resolve(s)),
 				onError: (message, aborted) => {
 					finish(() => {

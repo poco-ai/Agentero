@@ -52,7 +52,6 @@ fn local_vault_path(vault_path: &str) -> Result<PathBuf, AppError> {
 
 /// Read Pi's effective project-trust decision for a local Vault.
 #[tauri::command]
-#[specta::specta]
 pub fn agent_pi_project_trust_status(
     registry: State<'_, AgentRegistry>,
     agent_id: String,
@@ -77,7 +76,6 @@ pub fn agent_pi_project_trust_status(
 /// a grant made outside Agentero (Pi's own prompt, settings edit) invalidates
 /// them on the next turn too.
 #[tauri::command]
-#[specta::specta]
 pub fn agent_pi_project_trust_grant(
     registry: State<'_, AgentRegistry>,
     pool: State<'_, Arc<AgentWarmPool>>,

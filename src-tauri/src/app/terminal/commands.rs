@@ -16,7 +16,6 @@ pub struct OpenInTerminalResult {
 
 /// List known external terminals for the "Open in Terminal" preference.
 #[tauri::command]
-#[specta::specta]
 pub async fn terminal_apps_probe() -> Result<ApiResult<Vec<TerminalAppStatus>>, String> {
     Ok(run_blocking(|| ApiResult::ok(terminal::presets::probe())).await)
 }
@@ -24,7 +23,6 @@ pub async fn terminal_apps_probe() -> Result<ApiResult<Vec<TerminalAppStatus>>, 
 /// Open the preferred terminal (or the system default when unset/unavailable)
 /// at `path`. Directories open as themselves; files open their parent directory.
 #[tauri::command]
-#[specta::specta]
 pub fn path_open_in_terminal(
     path: String,
     store: State<'_, AppSettingsStore>,

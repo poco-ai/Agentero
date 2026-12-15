@@ -253,7 +253,6 @@ fn vault_dir(vault_path: &str) -> Result<PathBuf, AppError> {
 
 /// Current sync binding + last-pass info for the settings pane.
 #[tauri::command]
-#[specta::specta]
 pub async fn sync_get_status(
     args: SyncVaultArgs,
     service: State<'_, SyncService>,
@@ -304,7 +303,6 @@ fn mirror_statuses(
 
 /// Validate + connection-test + persist the S3 binding for a vault.
 #[tauri::command]
-#[specta::specta]
 pub async fn sync_configure(
     app: AppHandle,
     service: State<'_, SyncService>,
@@ -362,7 +360,6 @@ pub async fn sync_configure(
 
 /// Remove the binding and local sync state (remote data stays untouched).
 #[tauri::command]
-#[specta::specta]
 pub async fn sync_disconnect(
     service: State<'_, SyncService>,
     args: SyncVaultArgs,
@@ -383,7 +380,6 @@ pub async fn sync_disconnect(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn sync_scope_sizes(
     args: SyncVaultArgs,
 ) -> Result<ApiResult<snapshot::SyncScopeSizes>, String> {
@@ -489,7 +485,6 @@ pub async fn perform_sync(
 
 /// One full sync pass (manual trigger from the settings pane).
 #[tauri::command]
-#[specta::specta]
 pub async fn sync_now(
     app: AppHandle,
     service: State<'_, SyncService>,
@@ -526,7 +521,6 @@ pub struct SyncOverwriteArgs {
 
 /// Read-only impact preview for the manual-overwrite confirmation dialog.
 #[tauri::command]
-#[specta::specta]
 pub async fn sync_overwrite_preview(
     args: SyncOverwriteArgs,
 ) -> Result<ApiResult<engine::OverwritePreview>, String> {
@@ -547,7 +541,6 @@ pub async fn sync_overwrite_preview(
 /// (discarding divergent local content); `localToRemote` publishes the local
 /// scan as the new HEAD. The UI confirms with a preview before calling this.
 #[tauri::command]
-#[specta::specta]
 pub async fn sync_overwrite(
     app: AppHandle,
     service: State<'_, SyncService>,
@@ -641,7 +634,6 @@ fn signed_out_usage() -> SyncCloudUsage {
 /// Used and included bytes for the signed-in personal or team space.
 /// The bearer stays in the keychain; the webview only sees the numbers.
 #[tauri::command]
-#[specta::specta]
 pub async fn sync_cloud_usage(
     app: AppHandle,
     args: SyncCloudUsageArgs,
@@ -741,7 +733,6 @@ pub struct SyncCloudVault {
 /// Cloud vaults already registered under the signed-in subject, so the
 /// settings pane can offer linking or downloading one. Unsigned in → empty.
 #[tauri::command]
-#[specta::specta]
 pub async fn sync_list_cloud_vaults(
     app: AppHandle,
     args: SyncCloudVaultsArgs,
@@ -808,7 +799,6 @@ pub struct SyncJoinCloudVaultArgs {
 /// any other vault: identical files align, divergent notes keep conflict
 /// copies, files deleted locally but present remotely come back).
 #[tauri::command]
-#[specta::specta]
 pub async fn sync_join_cloud_vault(
     app: AppHandle,
     service: State<'_, SyncService>,

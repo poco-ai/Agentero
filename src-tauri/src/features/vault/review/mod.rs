@@ -208,8 +208,8 @@ fn now_ms() -> i64 {
         .unwrap_or(0)
 }
 
-fn mtime_ms_of(meta: &std::fs::Metadata) -> i64 {
-    meta.modified()
+fn mtime_ms_of(modified: std::io::Result<std::time::SystemTime>) -> i64 {
+    modified
         .ok()
         .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
         .map(|d| d.as_millis() as i64)
@@ -417,7 +417,7 @@ fn read_tracked_text(abs_path: &Path) -> Option<(String, u64, i64)> {
         return None;
     }
     let text = String::from_utf8(bytes).ok()?;
-    Some((text, meta.len(), mtime_ms_of(&meta)))
+    Some((text, meta.len(), mtime_ms_of(meta.modified())))
 }
 
 struct DiskMeta {
@@ -465,7 +465,7 @@ fn walk_tracked_files(vault_root: &Path) -> BTreeMap<String, DiskMeta> {
             DiskMeta {
                 abs_path: entry.into_path(),
                 size: meta.len(),
-                mtime_ms: mtime_ms_of(&meta),
+                mtime_ms: mtime_ms_of(meta.modified()),
             },
         );
     }
@@ -1266,7 +1266,7 @@ pub fn note_user_save(
     let hash = content_hash(content);
     let snapshot_id = store_blob(&dir, content)?;
     let (size, mtime_ms) = std::fs::metadata(abs_path)
-        .map(|m| (m.len(), mtime_ms_of(&m)))
+        .map(|m| (m.len(), mtime_ms_of(m.modified())))
         .unwrap_or((content.len() as u64, 0));
     state.baselines.insert(
         rel,

@@ -150,7 +150,7 @@ export const GraphMinimap = forwardRef<GraphMinimapHandle, GraphMinimapProps>(
 					if (!sa || !sb) continue;
 					const p1 = worldToMinimap(projection, sa.x, sa.y);
 					const p2 = worldToMinimap(projection, sb.x, sb.y);
-					if (isMono) {
+					if (isMono || edge.kind === "similarity") {
 						ctx.strokeStyle = palette.mutedFg;
 					} else if (
 						edge.kind === "citation" ||
@@ -190,6 +190,7 @@ export const GraphMinimap = forwardRef<GraphMinimapHandle, GraphMinimapProps>(
 												node.year,
 												yearSpan,
 												palette.isDark,
+												palette.yearScale,
 											)
 										: node.kind === "ghost"
 											? palette.brand
@@ -251,6 +252,7 @@ export const GraphMinimap = forwardRef<GraphMinimapHandle, GraphMinimapProps>(
 								node.year,
 								yearSpan,
 								palette.isDark,
+								palette.yearScale,
 							);
 							ctx.globalAlpha = 0.96;
 							ctx.fill();

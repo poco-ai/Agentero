@@ -51,7 +51,10 @@ function accept(job: JobSnapshot, source: "live" | "snapshot"): void {
 		// list, and running must never regress to queued.
 		if (
 			previous &&
-			((source === "snapshot" && previous.state === job.state) ||
+			((previous.phase === "cancelling" && job.phase !== "cancelling") ||
+				(source === "snapshot" &&
+					previous.state === job.state &&
+					job.phase !== "cancelling") ||
 				(job.state === "queued" && previous.state === "running"))
 		)
 			return;
@@ -62,10 +65,20 @@ function accept(job: JobSnapshot, source: "live" | "snapshot"): void {
 	}
 }
 
-function listJobs() {
-	return callApiResult(() => commands.jobList({}), {
-		fallback: "job list failed",
-	});
+function listJobs(jobId?: string) {
+	return callApiResult(
+		() => commands.jobList(jobId ? { jobId } : { activeOnly: true }),
+		{
+			fallback: "job list failed",
+		},
+	);
+}
+
+export async function refreshJob(id: string) {
+	const jobs = await listJobs(id);
+	const job = jobs.find((item) => item.id === id);
+	if (job) accept(job, "snapshot");
+	return job;
 }
 
 function observe() {
@@ -84,10 +97,17 @@ function observe() {
 	});
 	const initial = ready.then(async () => {
 		if (stopped) return;
+		const before = new Set(active.keys());
 		const jobs = await listJobs();
 		for (const job of jobs ?? []) {
 			if (stopped) return;
+			before.delete(job.id);
 			accept(job, "snapshot");
+		}
+		// The initial active-only query can race a missed terminal update.
+		for (const id of before) {
+			if (stopped) return;
+			if (active.has(id)) await refreshJob(id);
 		}
 	});
 	void initial.catch((error) => {
@@ -188,7 +208,7 @@ export function waitForTerminal(
 			if (done || active.has(job.id)) return;
 			// An observer may already have been running when this caller
 			// enqueued the job, or have evicted its terminal snapshot.
-			const jobs = await listJobs();
+			const jobs = await listJobs(job.id);
 			if (done) return;
 			const next = jobs.find((item) => item.id === job.id);
 			if (!next) throw new Error("Job no longer available");
