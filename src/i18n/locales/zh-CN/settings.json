@@ -886,7 +886,8 @@
 			"label": "解析方式",
 			"local": "本地",
 			"paddle": "Paddle",
-			"mineru": "MinerU"
+			"mineru": "MinerU",
+			"llamaparse": "LlamaParse"
 		},
 		"parserBackend": {
 			"label": "正文解析引擎",
@@ -894,16 +895,18 @@
 			"agentero": "Agentero 内置",
 			"paddle": "Paddle",
 			"mineru": "MinerU",
+			"llamaparse": "LlamaParse",
 			"openaiCompatible": "OpenAI 兼容"
 		},
-		"menusHint": "这里只列出已配置好的服务商。若下拉里找不到 Paddle 或 MinerU，请先在下方配置并保存，检测可用后即可在这里选择。",
+		"menusHint": "这里只列出已配置好的服务商。若下拉里找不到 Paddle、MinerU 或 LlamaParse，请先在下方配置并保存，检测可用后即可在这里选择。",
 		"providerConfig": {
 			"section": "服务商配置",
-			"sectionHint": "推荐优先配置 Paddle 或 MinerU；其他 OpenAI 兼容服务见下方「其他」。",
+			"sectionHint": "推荐优先配置 Paddle、MinerU 或 LlamaParse；其他 OpenAI 兼容服务见下方「其他」。",
 			"other": "其他服务商",
 			"providerName": {
 				"paddle": "Paddle",
 				"mineru": "MinerU",
+				"llamaparse": "LlamaParse",
 				"openaiCompatible": "OpenAI 兼容"
 			},
 			"confirm": "保存",
@@ -914,6 +917,7 @@
 				"placeholder": {
 					"paddle": "填写 Paddle API Key",
 					"mineru": "填写 MinerU API Key",
+					"llamaparse": "填写 LlamaCloud API Key",
 					"openaiCompatible": "填写 API Key（如硅基流动）"
 				}
 			},
@@ -927,6 +931,9 @@
 			},
 			"model": {
 				"label": "模型"
+			},
+			"tier": {
+				"label": "解析档位"
 			},
 			"prompt": {
 				"label": "提示词",

@@ -11,7 +11,9 @@ import {
 	type LayoutProviderConfig,
 } from "@/lib/pdf/layout/settings";
 
-function cardFor(backend: "mineru" | "paddle"): ProviderCardDescriptor {
+function cardFor(
+	backend: "mineru" | "paddle" | "llamaparse",
+): ProviderCardDescriptor {
 	const card = layoutProviderCard(LAYOUT_PROVIDERS[backend]);
 	if (!card) throw new Error(`no configurable card for ${backend}`);
 	return card;
@@ -66,6 +68,23 @@ describe("isProviderReady", () => {
 	it("does not treat whitespace as a credential", () => {
 		const mineru = cardFor("mineru");
 		expect(isProviderReady(mineru, config({ apiKey: "   " }))).toBe(false);
+	});
+
+	it("requires an api key for LlamaParse", () => {
+		const llamaparse = cardFor("llamaparse");
+		expect(isProviderReady(llamaparse, config())).toBe(false);
+		expect(
+			isProviderReady(
+				llamaparse,
+				config({
+					selfHosted: true,
+					baseUrl: "https://api.cloud.eu.llamaindex.ai",
+				}),
+			),
+		).toBe(false);
+		expect(isProviderReady(llamaparse, config({ apiKey: "llx-test" }))).toBe(
+			true,
+		);
 	});
 
 	it("ignores the self-hosted flag on providers without that option", () => {

@@ -82,6 +82,7 @@ fn inject_provider_credentials(
     HostedProviderCredentials {
         api_key: api_key.take(),
         base_url: store.layout_base_url(provider),
+        model: store.layout_model(provider),
         language: store.layout_language(provider),
         is_ocr: store.layout_is_ocr(provider),
         self_hosted: store.layout_self_hosted(provider),

@@ -17,12 +17,14 @@ const DEFAULT_LAYOUT_BACKEND: &str = "local";
 /// Resolved provider configuration for one analyze run.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct LayoutProviderSettings {
-    /// Provider id (`paddle` | `mineru`).
+    /// Provider id (`paddle` | `mineru` | `llamaparse`).
     pub provider: String,
     /// Sidecar `source.mode` for this provider.
     pub sidecar_mode: String,
     pub api_key: Option<String>,
     pub base_url: Option<String>,
+    /// Model or tier id (e.g. LlamaParse v2 tier).
+    pub model: Option<String>,
     /// MinerU OCR language pack (`ch`, `en`, …).
     pub language: Option<String>,
     /// MinerU force-OCR.
@@ -31,7 +33,7 @@ pub struct LayoutProviderSettings {
     pub self_hosted: bool,
 }
 
-/// `layout.backend` from `settings.json` (`local` | `paddle` | `mineru`).
+/// `layout.backend` from `settings.json` (`local` | `paddle` | `mineru` | `llamaparse`).
 /// Defaults to `local` when the file or field is missing (desktop default).
 pub fn default_layout_backend() -> String {
     default_layout_backend_from(&read_settings_json())
@@ -86,17 +88,18 @@ fn resolve_from_settings(
     if requested.eq_ignore_ascii_case("local") {
         return Err(AppError::domain(
             "layout_provider_local",
-            "layout analysis backend is 'local' (PP-DocLayoutV3 ONNX runs in the desktop renderer); pass --provider paddle|mineru",
+            "layout analysis backend is 'local' (PP-DocLayoutV3 ONNX runs in the desktop renderer); pass --provider paddle|mineru|llamaparse",
         ));
     }
     let (provider_id, settings_key, sidecar_mode) = match requested.to_ascii_lowercase().as_str() {
         "paddle" => ("paddle", "paddle", "paddle-layout"),
         "mineru" => ("mineru", "mineru", "mineru-layout"),
+        "llamaparse" => ("llamaparse", "llamaparse", "llamaparse-layout"),
         // `openaiCompatible` is a PAPER.md body parser, never a layout provider.
         _ => {
             return Err(AppError::domain(
                 "layout_provider_unknown",
-                format!("unknown layout provider: {requested} (expected paddle|mineru)"),
+                format!("unknown layout provider: {requested} (expected paddle|mineru|llamaparse)"),
             ))
         }
     };
@@ -120,6 +123,10 @@ fn resolve_from_settings(
         .and_then(|config| config.get("baseUrl"))
         .and_then(Value::as_str);
     let resolved_base_url = clean_secret(base_url).or_else(|| clean_secret(stored_base_url));
+    let model = config
+        .and_then(|config| config.get("model"))
+        .and_then(Value::as_str)
+        .and_then(clean_non_empty);
     let language = config
         .and_then(|config| config.get("language"))
         .and_then(Value::as_str)
@@ -141,6 +148,7 @@ fn resolve_from_settings(
         sidecar_mode: sidecar_mode.to_string(),
         api_key: Some(resolved_key),
         base_url: resolved_base_url,
+        model,
         language,
         is_ocr,
         self_hosted,

@@ -58,6 +58,14 @@ describe("layoutBackendsAfterClearingProvider", () => {
 		});
 	});
 
+	it("falls both backends when both pointed at llamaparse", () => {
+		const next = layoutBackendsAfterClearingProvider(
+			layoutWith({ backend: "llamaparse", parserBackend: "llamaparse" }),
+			"llamaparse",
+		);
+		expect(next).toEqual({ backend: "local", parserBackend: "local" });
+	});
+
 	it("only resets parserBackend for openaiCompatible (not a layout backend)", () => {
 		const next = layoutBackendsAfterClearingProvider(
 			layoutWith({ backend: "paddle", parserBackend: "openaiCompatible" }),
@@ -86,5 +94,19 @@ describe("provider card descriptors", () => {
 			PARSER_PROVIDERS.paddle,
 		]);
 		expect(paddle[0]?.supportsSelfHosted).toBeUndefined();
+
+		const llamaparse = mergeProviderCards([
+			layoutProviderCard(LAYOUT_PROVIDERS.llamaparse),
+			PARSER_PROVIDERS.llamaparse,
+		]);
+		expect(llamaparse).toHaveLength(1);
+		expect(llamaparse[0]).toMatchObject({
+			id: "llamaparse",
+			requiresApiKey: true,
+			supportsBaseUrl: true,
+			supportsModel: true,
+		});
+		expect(llamaparse[0]?.supportsSelfHosted).toBeUndefined();
+		expect(LAYOUT_PROVIDERS.llamaparse.sidecarMode).toBe("llamaparse-layout");
 	});
 });

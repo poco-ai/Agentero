@@ -79,7 +79,7 @@
 	"layout": {
 		"title": "版面解析",
 		"configureOwn": "配置云端服务（推荐）",
-		"configureOwnDesc": "填入 Paddle、MinerU 或兼容 OpenAI 的 API Key，图表公式识别更精准。",
+		"configureOwnDesc": "填入 Paddle、MinerU、LlamaParse 或兼容 OpenAI 的 API Key，图表公式识别更精准。",
 		"useDefault": "用本地免费模型",
 		"useDefaultDesc": "完全本地运行，无需配置，离线可用；会占用系统资源，速度较慢，复杂版面识别效果稍弱。",
 		"openDocsLabel": "获取 API Key",

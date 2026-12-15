@@ -33,12 +33,14 @@ export const LAYOUT_SIDECAR_FILE = "layout.json";
 export type LayoutSidecarMode =
 	| "embedpdf-layout"
 	| "paddle-layout"
-	| "mineru-layout";
+	| "mineru-layout"
+	| "llamaparse-layout";
 
 const LAYOUT_SIDECAR_MODES: readonly LayoutSidecarMode[] = [
 	"embedpdf-layout",
 	"paddle-layout",
 	"mineru-layout",
+	"llamaparse-layout",
 ];
 
 export type PdfLayoutSidecar = {

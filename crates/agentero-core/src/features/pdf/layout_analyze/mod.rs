@@ -46,7 +46,7 @@ pub struct AnalyzeLayoutArgs {
     pub vault: PathBuf,
     /// Vault-relative paper folder (`papers/demo`).
     pub paper_path: String,
-    /// Explicit provider id override (`paddle` / `mineru`); `None` uses
+    /// Explicit provider id override (`paddle` / `mineru` / `llamaparse`); `None` uses
     /// `settings.json` → `layout.backend`.
     pub provider: Option<String>,
     /// Access-token override; `None`/masked falls back to `settings.json`.
@@ -75,9 +75,9 @@ impl AnalyzeLayoutArgs {
 /// Structured analyze result (rendered by the CLI's `--json`).
 #[derive(Debug, Clone, Default)]
 pub struct AnalyzeLayoutOutcome {
-    /// Provider id that produced the regions (`paddle` / `mineru`).
+    /// Provider id that produced the regions (`paddle` / `mineru` / `llamaparse`).
     pub provider: String,
-    /// Sidecar `source.mode` (`paddle-layout` / `mineru-layout`).
+    /// Sidecar `source.mode` (`paddle-layout` / `mineru-layout` / `llamaparse-layout`).
     pub sidecar_mode: String,
     /// A complete cached sidecar was reused; no provider call was made.
     pub from_cache: bool,
@@ -187,7 +187,7 @@ pub async fn analyze_paper_layout(
         AppError::domain(
             "layout_provider_unknown",
             format!(
-                "unknown layout provider: {} (expected paddle|mineru)",
+                "unknown layout provider: {} (expected paddle|mineru|llamaparse)",
                 provider_settings.provider
             ),
         )
@@ -251,6 +251,7 @@ pub async fn analyze_paper_layout(
         credentials: HostedProviderCredentials {
             api_key: provider_settings.api_key.clone(),
             base_url: provider_settings.base_url.clone(),
+            model: provider_settings.model.clone(),
             language: provider_settings.language.clone(),
             is_ocr: provider_settings.is_ocr,
             self_hosted: provider_settings.self_hosted,
@@ -361,6 +362,7 @@ fn provider_for_mode(mode: &str) -> &'static str {
     match mode {
         "paddle-layout" => "paddle",
         "mineru-layout" => "mineru",
+        "llamaparse-layout" => "llamaparse",
         "embedpdf-layout" => "local",
         _ => "",
     }

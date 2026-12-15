@@ -16,6 +16,8 @@ export type LayoutProviderDescriptor = {
 	kind: "local" | "remote";
 	requiresApiKey: boolean;
 	supportsBaseUrl: boolean;
+	/** Model or tier id is user-selectable (e.g. LlamaParse tier). */
+	supportsModel?: boolean;
 	/** Document language is user-selectable (MinerU only). */
 	supportsLanguage?: boolean;
 	/** Force-OCR toggle is available (MinerU only). */
@@ -74,6 +76,14 @@ export const LAYOUT_PROVIDERS: Record<LayoutBackend, LayoutProviderDescriptor> =
 			supportsSelfHosted: true,
 			sidecarMode: "mineru-layout",
 		},
+		llamaparse: {
+			id: "llamaparse",
+			kind: "remote",
+			requiresApiKey: true,
+			supportsBaseUrl: true,
+			supportsModel: true,
+			sidecarMode: "llamaparse-layout",
+		},
 	};
 
 export function layoutProviderFor(
@@ -116,6 +126,12 @@ export const PARSER_PROVIDERS: Record<
 		supportsOcr: true,
 		supportsSelfHosted: true,
 	},
+	llamaparse: {
+		id: "llamaparse",
+		requiresApiKey: true,
+		supportsBaseUrl: true,
+		supportsModel: true,
+	},
 	openaiCompatible: {
 		id: "openaiCompatible",
 		requiresApiKey: true,
@@ -148,6 +164,7 @@ export function layoutProviderCard(
 		id: descriptor.id,
 		requiresApiKey: descriptor.requiresApiKey,
 		supportsBaseUrl: descriptor.supportsBaseUrl,
+		supportsModel: descriptor.supportsModel,
 		supportsLanguage: descriptor.supportsLanguage,
 		supportsOcr: descriptor.supportsOcr,
 		supportsSelfHosted: descriptor.supportsSelfHosted,

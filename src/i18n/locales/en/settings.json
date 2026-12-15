@@ -887,7 +887,8 @@
 			"label": "Analysis engine",
 			"local": "On-device",
 			"paddle": "Paddle",
-			"mineru": "MinerU"
+			"mineru": "MinerU",
+			"llamaparse": "LlamaParse"
 		},
 		"parserBackend": {
 			"label": "Body parse engine",
@@ -895,16 +896,18 @@
 			"agentero": "Agentero built-in",
 			"paddle": "Paddle",
 			"mineru": "MinerU",
+			"llamaparse": "LlamaParse",
 			"openaiCompatible": "OpenAI-compatible"
 		},
-		"menusHint": "Only configured providers are listed here. If Paddle or MinerU is missing, configure it below and save — it becomes selectable once the check passes.",
+		"menusHint": "Only configured providers are listed here. If Paddle, MinerU, or LlamaParse is missing, configure it below and save — it becomes selectable once the check passes.",
 		"providerConfig": {
 			"section": "Provider settings",
-			"sectionHint": "Paddle or MinerU is recommended. Other OpenAI-compatible services are collapsed under Other below.",
+			"sectionHint": "Paddle, MinerU, or LlamaParse is recommended. Other OpenAI-compatible services are collapsed under Other below.",
 			"other": "Other providers",
 			"providerName": {
 				"paddle": "Paddle",
 				"mineru": "MinerU",
+				"llamaparse": "LlamaParse",
 				"openaiCompatible": "OpenAI-compatible"
 			},
 			"confirm": "Save",
@@ -915,6 +918,7 @@
 				"placeholder": {
 					"paddle": "Enter your Paddle API Key",
 					"mineru": "Enter your MinerU API Key",
+					"llamaparse": "Enter your LlamaCloud API Key",
 					"openaiCompatible": "Enter your API Key (e.g. SiliconFlow)"
 				}
 			},
@@ -928,6 +932,9 @@
 			},
 			"model": {
 				"label": "Model"
+			},
+			"tier": {
+				"label": "Tier"
 			},
 			"prompt": {
 				"label": "Prompt",

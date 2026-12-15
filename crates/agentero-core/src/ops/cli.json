@@ -1179,7 +1179,7 @@
 			{
 				"name": "provider",
 				"help": "指定提供方",
-				"choices": ["paddle", "mineru"],
+				"choices": ["paddle", "mineru", "llamaparse"],
 				"help_en": "Analysis provider"
 			},
 			{

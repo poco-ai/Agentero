@@ -44,12 +44,13 @@ pub const MAX_AUTO_TRANSLATE_IMPORT_CONCURRENCY: u32 = 5;
 /// (the settings UI offers 1–8; higher values trigger provider rate limits).
 pub const MAX_TRANSLATE_CONCURRENCY: u32 = 8;
 
-const LAYOUT_BACKENDS: &[&str] = &["local", "paddle", "mineru"];
+const LAYOUT_BACKENDS: &[&str] = &["local", "paddle", "mineru", "llamaparse"];
 const PARSER_BACKENDS: &[&str] = &[
     "local",
     BUILTIN_PROVIDER_ID,
     "paddle",
     "mineru",
+    "llamaparse",
     "openaiCompatible",
 ];
 // MinerU `language` vocabulary (API v4); anything else resets to the
@@ -1648,6 +1649,7 @@ pub fn layout_provider_settings_key(provider: &str) -> Option<&'static str> {
     match provider.trim().to_ascii_lowercase().as_str() {
         "paddle" => Some("paddle"),
         "mineru" => Some("mineru"),
+        "llamaparse" => Some("llamaparse"),
         "openaicompatible" => Some("openaiCompatible"),
         // No stored card: the getters above resolve it from the build, but the
         // parser registry still needs a stable credentials-map key.
@@ -2280,7 +2282,7 @@ fn embedding_uses_builtin(settings: &EmbeddingSettings) -> bool {
 }
 
 fn normalize_layout_provider_configs(configs: &mut HashMap<String, LayoutProviderConfig>) {
-    const PROVIDERS: &[&str] = &["paddle", "mineru", "openaiCompatible"];
+    const PROVIDERS: &[&str] = &["paddle", "mineru", "llamaparse", "openaiCompatible"];
     configs.retain(|k, _| PROVIDERS.contains(&k.as_str()));
     for cfg in configs.values_mut() {
         cfg.api_key = cfg.api_key.trim().to_string();
@@ -2973,6 +2975,54 @@ mod tests {
         assert_eq!(
             layout_provider_settings_key("OPENAICOMPATIBLE"),
             Some("openaiCompatible")
+        );
+        assert_eq!(
+            layout_provider_settings_key("LlamaParse"),
+            Some("llamaparse")
+        );
+    }
+
+    #[test]
+    fn normalize_and_redact_llamaparse_layout_and_parser_config() {
+        let mut s = AppSettings::default();
+        s.layout.backend = "llamaparse".into();
+        s.layout.parser_backend = "llamaparse".into();
+        s.layout.provider_configs.insert(
+            "llamaparse".into(),
+            LayoutProviderConfig {
+                api_key: "  llx-secret-key  ".into(),
+                base_url: " https://api.cloud.eu.llamaindex.ai ".into(),
+                model: "  agentic  ".into(),
+                ..Default::default()
+            },
+        );
+        normalize(&mut s);
+        assert_eq!(s.layout.backend, "llamaparse");
+        assert_eq!(s.layout.parser_backend, "llamaparse");
+        let cfg = s.layout.provider_configs.get("llamaparse").unwrap();
+        assert_eq!(cfg.api_key, "llx-secret-key");
+        assert_eq!(cfg.base_url, "https://api.cloud.eu.llamaindex.ai");
+        assert_eq!(cfg.model, "agentic");
+
+        let redacted = redact_secrets(s.clone());
+        let masked = &redacted
+            .layout
+            .provider_configs
+            .get("llamaparse")
+            .unwrap()
+            .api_key;
+        assert!(is_translate_api_key_mask(masked));
+
+        let mut echoed = redacted;
+        merge_secrets(&mut echoed, &s);
+        assert_eq!(
+            echoed
+                .layout
+                .provider_configs
+                .get("llamaparse")
+                .unwrap()
+                .api_key,
+            "llx-secret-key"
         );
     }
 

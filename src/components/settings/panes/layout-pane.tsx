@@ -712,7 +712,11 @@ function ProviderConfigCard({
 				) : null}
 				{provider.supportsModel ? (
 					<ProviderFieldRow
-						label={t("layout.providerConfig.model.label")}
+						label={
+							provider.id === "llamaparse"
+								? t("layout.providerConfig.tier.label")
+								: t("layout.providerConfig.model.label")
+						}
 						htmlFor={`layout-provider-${provider.id}-model`}
 					>
 						<Input

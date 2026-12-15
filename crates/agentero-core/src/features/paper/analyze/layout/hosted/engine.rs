@@ -25,6 +25,8 @@ use crate::features::paper::analyze::layout::hosted::{
 pub struct HostedProviderCredentials {
     pub api_key: Option<String>,
     pub base_url: Option<String>,
+    /// Model or tier id (e.g. LlamaParse v2 `tier`); `None` → engine default.
+    pub model: Option<String>,
     /// MinerU document language (OCR language pack); `None` → engine default.
     pub language: Option<String>,
     /// MinerU force-OCR: OCR every page regardless of the PDF text layer.
@@ -64,6 +66,7 @@ pub fn engine_for(provider: &str) -> Option<Arc<dyn HostedLayoutAnalyzer>> {
     match provider.trim().to_ascii_lowercase().as_str() {
         "paddle" => Some(Arc::new(super::paddle::PaddleEngine)),
         "mineru" => Some(Arc::new(super::mineru::MineruEngine)),
+        "llamaparse" => Some(Arc::new(super::llamaparse::LlamaParseEngine)),
         "openaicompatible" => Some(Arc::new(super::openai_compatible::OpenAiCompatibleEngine)),
         _ => None,
     }

@@ -20,6 +20,7 @@ export type LayoutProviderId = (typeof LAYOUT_PROVIDER_IDS)[number];
  * - `local`: on-device PP-DocLayoutV3 (ONNX in the renderer).
  * - `paddle`: remote PP-StructureV3 async job API (`/api/v2/ocr/jobs`).
  * - `mineru`: remote MinerU batch extract API (`/api/v4/file-urls/batch`).
+ * - `llamaparse`: remote LlamaCloud Parse v2 API (`/api/v2/parse`).
  */
 export const LAYOUT_BACKENDS = HOST_SETTINGS.layoutBackends;
 export type LayoutBackend = (typeof LAYOUT_BACKENDS)[number];
@@ -83,6 +84,7 @@ export const LAYOUT_PROVIDER_DOCS_URLS: Record<LayoutProviderId, string> = {
 	agentero: "https://github.com/poco-ai/Agentero",
 	paddle: "https://aistudio.baidu.com/account/accessToken",
 	mineru: "https://mineru.net/apiManage/token",
+	llamaparse: "https://cloud.llamaindex.ai/api-key",
 	openaiCompatible: "https://cloud.siliconflow.cn/i/b9LPNHTG",
 };
 
@@ -91,14 +93,16 @@ export const LAYOUT_PROVIDER_DEFAULT_BASE_URLS: Partial<
 	Record<LayoutProviderId, string>
 > = {
 	mineru: "https://mineru.net",
+	llamaparse: "https://api.cloud.llamaindex.ai",
 	openaiCompatible: "https://api.siliconflow.cn/v1",
 };
 
-/** Model-id suggestions offered as a datalist per provider. */
+/** Model-id / tier suggestions offered as a datalist per provider. */
 export const PROVIDER_MODEL_PRESETS: Partial<
 	Record<LayoutProviderId, readonly string[]>
 > = {
 	paddle: ["PaddleOCR-VL-1.6", "PaddleOCR-VL-1.5"],
+	llamaparse: ["cost_effective", "agentic", "agentic_plus", "fast"],
 	openaiCompatible: [
 		"PaddlePaddle/PaddleOCR-VL-1.5",
 		"deepseek-ai/DeepSeek-OCR",

@@ -1,5 +1,5 @@
-//! Desktop cloud body-parse engines (MinerU / Paddle / OpenAI-compatible VLM,
-//! the latter also serving the built-in provider).
+//! Desktop cloud body-parse engines (MinerU / Paddle / LlamaParse /
+//! OpenAI-compatible VLM, the latter also serving the built-in provider).
 //!
 //! These implement agentero-core's [`engines::BodyParseEngine`] trait and produce the
 //! markdown written to PAPER.md. They register into the core dynamic engine
@@ -24,6 +24,7 @@
 //! The tauri-free engine framework (trait, snapshot, dispatch, local liteparse
 //! engine) lives in `agentero_core::features::paper::analyze::parse::engines`.
 
+mod llamaparse;
 mod mineru;
 mod openai_vlm;
 mod paddle;
@@ -34,14 +35,20 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 /// Providers whose credentials are snapshotted into the parser registry.
-const CREDENTIAL_PROVIDERS: &[&str] =
-    &["paddle", "mineru", "openaiCompatible", BUILTIN_PROVIDER_ID];
+const CREDENTIAL_PROVIDERS: &[&str] = &[
+    "paddle",
+    "mineru",
+    "llamaparse",
+    "openaiCompatible",
+    BUILTIN_PROVIDER_ID,
+];
 
 /// Register the cloud engines and the settings-backed provider resolver with
 /// the core engine registry. Idempotent (replaces existing entries).
 pub fn register_body_engines() {
     engines::register_engine("mineru", || Arc::new(mineru::MineruBodyEngine));
     engines::register_engine("paddle", || Arc::new(paddle::PaddleBodyEngine));
+    engines::register_engine("llamaparse", || Arc::new(llamaparse::LlamaParseBodyEngine));
     engines::register_engine("openaicompatible", || {
         Arc::new(openai_vlm::OpenAiVlmBodyEngine::new("openaiCompatible"))
     });
@@ -100,6 +107,8 @@ mod tests {
         assert_eq!(engine_for("local").id(), "local");
         assert_eq!(engine_for("mineru").id(), "mineru");
         assert_eq!(engine_for("paddle").id(), "paddle");
+        assert_eq!(engine_for("llamaparse").id(), "llamaparse");
+        assert_eq!(engine_for("LlamaParse").id(), "llamaparse");
         assert_eq!(engine_for("openaiCompatible").id(), "openaiCompatible");
         assert_eq!(engine_for("bogus").id(), "local");
         assert_eq!(engine_for("").id(), "local");
@@ -109,6 +118,8 @@ mod tests {
     fn provider_lookup_matches_settings_keys() {
         register_body_engines();
         assert_eq!(provider_for_backend("mineru"), Some("mineru"));
+        assert_eq!(provider_for_backend("llamaparse"), Some("llamaparse"));
+        assert_eq!(provider_for_backend("LlamaParse"), Some("llamaparse"));
         assert_eq!(
             provider_for_backend("openaiCompatible"),
             Some("openaiCompatible")

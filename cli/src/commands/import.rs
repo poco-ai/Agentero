@@ -137,7 +137,7 @@ async fn analyze_imported_papers(
     if let Err(err) = layout_analyze::settings::resolve_provider_settings(None, None, None, None) {
         return Err(format!(
             "layout analysis skipped — {err}; configure a remote provider in \
-             Settings → Layout, or run `agentero paper analyze <ref> --provider paddle|mineru`"
+             Settings → Layout, or run `agentero paper analyze <ref> --provider paddle|mineru|llamaparse`"
         ));
     }
 

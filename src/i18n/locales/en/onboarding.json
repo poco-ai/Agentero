@@ -79,7 +79,7 @@
 	"layout": {
 		"title": "Layout analysis",
 		"configureOwn": "Use a cloud service (recommended)",
-		"configureOwnDesc": "Bring your own Paddle, MinerU, or OpenAI-compatible API key for the best accuracy on figures and formulas.",
+		"configureOwnDesc": "Bring your own Paddle, MinerU, LlamaParse, or OpenAI-compatible API key for the best accuracy on figures and formulas.",
 		"useDefault": "Use the free on-device model",
 		"useDefaultDesc": "Runs entirely on your device with no setup and works offline, but uses system resources, is slower, and is less accurate on complex layouts.",
 		"openDocsLabel": "Get an API key",

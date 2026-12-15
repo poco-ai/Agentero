@@ -32,6 +32,7 @@ impl BodyParseEngine for MineruBodyEngine {
         let credentials = HostedProviderCredentials {
             api_key: ctx.credentials.api_key.clone(),
             base_url: ctx.credentials.base_url.clone(),
+            model: ctx.credentials.model.clone(),
             language: ctx.credentials.language.clone(),
             is_ocr: ctx.credentials.is_ocr,
             self_hosted: ctx.credentials.self_hosted,

@@ -27,6 +27,7 @@ export type PaperBodySource =
 	| "ocr"
 	| "mineru"
 	| "paddle"
+	| "llamaparse"
 	| "vlm";
 
 export type PaperBodyQuality = "high" | "medium" | "low";

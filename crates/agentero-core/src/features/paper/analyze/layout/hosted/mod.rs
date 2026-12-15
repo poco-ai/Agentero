@@ -1,6 +1,7 @@
 //! Remote PDF layout analysis: shared wire types, the progress event, and
 //! the provider registry. Engine implementations live in per-provider files
-//! (`paddle.rs`, `mineru.rs`); commands dispatch through [`engine::engine_for`].
+//! (`paddle.rs`, `mineru.rs`, `llamaparse.rs`); commands dispatch through
+//! [`engine::engine_for`].
 //!
 //! Engines return raw layout detection boxes; coordinate conversion stays in
 //! the frontend.
@@ -12,6 +13,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 pub mod engine;
+pub mod llamaparse;
 pub mod mineru;
 pub mod openai_compatible;
 pub mod paddle;

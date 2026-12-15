@@ -8,13 +8,15 @@ export const HOST_SETTINGS = {
   "layoutBackends": [
     "local",
     "paddle",
-    "mineru"
+    "mineru",
+    "llamaparse"
   ],
   "parserBackends": [
     "local",
     "agentero",
     "paddle",
     "mineru",
+    "llamaparse",
     "openaiCompatible"
   ],
   "mineruLanguages": [

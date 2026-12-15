@@ -321,7 +321,7 @@ pub struct LayoutIndexItem {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LayoutSidecarSource {
-    /// Producer: `embedpdf-layout` | `paddle-layout` | `mineru-layout`.
+    /// Producer: `embedpdf-layout` | `paddle-layout` | `mineru-layout` | `llamaparse-layout`.
     pub mode: String,
     /// ISO-8601 UTC timestamp (`2026-11-18T15:25:11.213Z`).
     pub generated_at: String,
