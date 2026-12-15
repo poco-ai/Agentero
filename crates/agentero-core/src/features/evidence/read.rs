@@ -617,6 +617,9 @@ pub(super) fn read_bounded(
             out["metadata"] = paper_detail(vault, &record, false)?;
             let assets = &out["metadata"]["assets"];
             out["coverage"] = json!({"tex":assets["tex"].is_string(),"markdown":assets["body"].is_string(),"pdf":assets["pdf"].is_string(),"layout":layout_file(vault,&source).is_ok(),"abstract":record.abstract_text.as_deref().is_some_and(|s|!s.trim().is_empty())});
+            if !full_text {
+                return Ok(out);
+            }
             let mut titles = outline(&absolute);
             if titles.is_empty() && layout_file(vault, &source).is_ok() {
                 if let Ok(layout) = layout_index::load_raw_layout(vault, &source) {

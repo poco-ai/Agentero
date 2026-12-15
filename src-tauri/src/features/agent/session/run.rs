@@ -405,7 +405,7 @@ async fn prepare_run_turn(params: &RunOnceParams) -> Result<RunTurnPrep, AppErro
             params.resume_session_id.clone(),
         )
     };
-    let mut fallback_user_prompt = base_fallback_prompt.clone();
+    let mut fallback_user_prompt = base_fallback_prompt;
     let mut turn_footer: Option<String> = None;
     let turn = if let (Some(exe), Some(vault)) = (cli.as_ref(), params.vault_path.as_deref()) {
         let lease = HostedTurn::begin(
@@ -425,6 +425,7 @@ async fn prepare_run_turn(params: &RunOnceParams) -> Result<RunTurnPrep, AppErro
         // config-dir fallback is exactly what a sandbox cannot reach (#1234).
         let vault_env = agentero_core::features::context::VAULT_ENV;
         let vault_path = lease.0.vault().display().to_string();
+        let mut first_command = None;
         if let Some(grant) = &lease.0.grant {
             if let [source] = grant.allowed.as_slice() {
                 if source.kind == agentero_core::features::context::AllowedSourceKind::Paper
@@ -445,14 +446,20 @@ async fn prepare_run_turn(params: &RunOnceParams) -> Result<RunTurnPrep, AppErro
                         &lease.0.token,
                         &source.path,
                     );
-                    prepared.block.push_str(&format!("\nFor paper questions start here. Keep the binding private and reuse it for subsequent reads.\n{cmd}"));
+                    first_command = Some(cmd);
                 }
             }
         }
+        let instructions = if let Some(cmd) = first_command {
+            prepared.block.push_str(&format!("\nFor paper questions start here. Keep the binding private and reuse it for later calls.\n{cmd}"));
+            "After writing a requested deliverable, call app present FILE.".to_owned()
+        } else {
+            format!("Use {}. In isolated shells set {binding}={} and {vault_env}={vault_path}. Keep the handle private. After writing a requested deliverable, call app present FILE.",exe.display(),lease.0.token)
+        };
         let instruction = format!(
-            "Use the CLI at {}. Keep {binding} set to {} and {vault_env} set to {vault_path} when invoking this executable from an isolated shell. \
-             After writing a requested deliverable under this vault, call `app present FILE`. Keep the handle private.\n{}{}",
-            exe.display(), lease.0.token, super::receipts::MARKER, params.message_id
+            "{instructions}\n{}{}",
+            super::receipts::MARKER,
+            params.message_id
         );
         fallback_user_prompt = insert_context_block(&fallback_user_prompt, &instruction);
         turn_footer = Some(format_turn_footer(

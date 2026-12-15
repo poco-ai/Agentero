@@ -11,6 +11,14 @@ pub(super) fn check_resolved(root: &Path, rel: &str, canonical: &Path) -> Result
     Ok(())
 }
 
+/// Keep dispatch and discovery aligned with the host grant.
+pub fn scoped_operation(name: &str) -> bool {
+    matches!(
+        name,
+        "evidence_search" | "evidence_read" | "paper_relations" | "paper_regions"
+    )
+}
+
 /// Run one operation with host-owned authority. The host serializes requests
 /// for this turn, commits the returned cost and releases only a live result.
 pub fn execute_scoped(
@@ -19,10 +27,7 @@ pub fn execute_scoped(
     args: Value,
     spent: usize,
 ) -> Result<(Value, usize, Vec<String>)> {
-    if !matches!(
-        name,
-        "evidence_search" | "evidence_read" | "paper_relations" | "paper_regions"
-    ) {
+    if !scoped_operation(name) {
         return Err(denied());
     }
     struct Reset(bool);

@@ -34,7 +34,7 @@ agentero help paper --brief --json
 
 用 `agentero read "完整引用" --json` 核对命中。保留 `agentero://cite/` 前缀。已有版面分析时，可以用 `paper regions papers/demo --kind table --page 8` 查表格。章节起始页只定位标题，具体数字还要核对所在段落。
 
-桌面问答中沿用当轮提供的命令和授权范围。结果中的 `budget.remaining` 是本轮剩余字符数，用完后根据已核实的材料作答。
+桌面问答中沿用当轮提供的命令和授权范围。当轮可以把搜索或区域查询返回的短引用 `read_ref` 传给 `read`。保存或展示来源时请用完整的 `cite`。结果中的 `budget.remaining` 是本轮剩余字符数，用完后根据已核实的材料作答。
 
 ## 联网查找与导入
 

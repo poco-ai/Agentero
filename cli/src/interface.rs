@@ -135,10 +135,10 @@ pub fn brief_help(prefix: &str) -> Value {
         }
         let mut child = serde_json::json!({"path":op.path,"summary":op.about_en,"example":op.example.lines().next()});
         if scoped {
-            child["evidence"] = Value::Bool(matches!(
-                op.tool,
-                Some("evidence_read" | "evidence_search" | "paper_relations" | "paper_regions")
-            ));
+            child["evidence"] = Value::Bool(
+                op.tool
+                    .is_some_and(agentero_core::features::evidence::scoped_operation),
+            );
         }
         if let Some(spec) = agentero_core::ops::get(op.path) {
             child["permission"] = serde_json::json!(spec.permission);

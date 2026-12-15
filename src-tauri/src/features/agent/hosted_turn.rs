@@ -27,6 +27,9 @@ struct Usage {
     history: Option<ReceiptFile>,
     spent: usize,
     sources: Vec<String>,
+    // Only identifiers returned by this live turn can be expanded. The
+    // durable receipt still contains the full, revision-bound citations.
+    hits: HashMap<String, String>,
     artifacts: Vec<PresentedFile>,
 }
 
@@ -102,14 +105,39 @@ impl HostedTurn {
     pub fn vault(&self) -> &Path {
         &self.vault
     }
-    pub fn read(&self, name: &str, args: Value) -> Result<Value, AppError> {
+    pub fn read(&self, name: &str, mut args: Value) -> Result<Value, AppError> {
         let grant = self.grant.as_ref().ok_or_else(denied)?;
         let mut usage = self.usage.lock().unwrap_or_else(|e| e.into_inner());
         self.ensure_active()?;
-        let (result, spent, sources) =
+        if name == "evidence_read" {
+            if let Some(handle) = args["source"]
+                .as_str()
+                .filter(|s| s.starts_with("agentero://hit/"))
+            {
+                args["source"] = json!(usage.hits.get(handle).ok_or_else(denied)?);
+            }
+        }
+        let (mut result, spent, sources) =
             agentero_core::features::evidence::execute_scoped(grant, name, args, usage.spent)?;
         self.ensure_active()?;
         usage.spent += spent;
+        if matches!(name, "evidence_search" | "paper_regions") {
+            for row in result
+                .get_mut("items")
+                .and_then(Value::as_array_mut)
+                .into_iter()
+                .flatten()
+            {
+                if let Some(uri) = row["cite"].as_str() {
+                    let hash = agentero_core::features::evidence::content_revision(
+                        format!("{}:{uri}", self.token).as_bytes(),
+                    );
+                    let handle = format!("agentero://hit/{}", &hash[..20]);
+                    usage.hits.insert(handle.clone(), uri.to_owned());
+                    row["read_ref"] = json!(handle);
+                }
+            }
+        }
         for source in sources {
             if !usage.sources.contains(&source) {
                 usage.sources.push(source);
