@@ -1,6 +1,7 @@
 #[cfg(any(target_os = "macos", target_os = "linux", test))]
 mod desktop_cli;
 pub mod discover;
+mod lines;
 #[cfg(windows)]
 mod windows_job;
 
@@ -8,6 +9,7 @@ pub use discover::{
     command_candidates_in_paths, path_entries, probe_command, resolve_command,
     resolve_command_in_paths,
 };
+pub use lines::{ByteLineDecoder, LossyLines};
 
 /// Hidden CLI mode that runs a local ACP agent inside a kill-on-close job, so a
 /// launcher's descendants cannot outlive the desktop connection.
