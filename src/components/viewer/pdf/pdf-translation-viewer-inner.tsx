@@ -89,6 +89,7 @@ import {
 } from "@/lib/pdf/layout/translated-link-source";
 import { scrollToPdfPoint } from "@/lib/pdf/region-navigation";
 import { pickPdfSearchDocumentId } from "@/lib/pdf/search-target";
+import { domSelectionSeed } from "@/lib/shell/find-seed";
 import { openSettingsWindow } from "@/lib/shell/settings-window";
 
 const EMPTY_PAGE_MAP = new Map();
@@ -331,7 +332,17 @@ export function PdfTranslationViewerInner({
 		findNext,
 		findPrev,
 		closeFind,
-	} = usePdfFind({ hostRef, search, searchState, scroll });
+	} = usePdfFind({
+		hostRef,
+		search,
+		searchState,
+		scroll,
+		getSeed: () =>
+			domSelectionSeed(hostRef.current) ??
+			selectionMenu?.copyText ??
+			selectionMenu?.anchor.quote ??
+			null,
+	});
 	const findNextRef = useRef(findNext);
 	findNextRef.current = findNext;
 	const handleFindNext = useCallback(() => {

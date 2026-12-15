@@ -25,7 +25,9 @@ import {
 	useState,
 } from "react";
 import { useDebouncedCallback } from "@/hooks/use-debounce";
+import { pdfSurfaceOwnsFind } from "@/lib/pdf/keyboard-ownership";
 import { scrollToPdfPoint } from "@/lib/pdf/region-navigation";
+import { domSelectionSeed, normalizeFindSeed } from "@/lib/shell/find-seed";
 import { isFindShortcut } from "@/lib/shell/shortcuts";
 
 /** How long the query rests before a full-document search is issued. */
@@ -37,6 +39,11 @@ export type UsePdfFindOptions = {
 	search: SearchScope | null;
 	searchState: SearchDocumentState;
 	scroll: ScrollScope | null;
+	/**
+	 * Text to pre-fill the bar with, normally the settled PDF selection. Read
+	 * lazily on each ⌘F so re-selecting updates the query.
+	 */
+	getSeed?: () => string | null;
 };
 
 export type PdfFind = {
@@ -58,10 +65,14 @@ export function usePdfFind({
 	search,
 	searchState,
 	scroll,
+	getSeed,
 }: UsePdfFindOptions): PdfFind {
 	const [findOpen, setFindOpen] = useState(false);
 	const [findQuery, setFindQuery] = useState("");
 	const findInputRef = useRef<HTMLInputElement>(null);
+	// Latest-ref: the listener below must not re-subscribe on every render.
+	const getSeedRef = useRef(getSeed);
+	getSeedRef.current = getSeed;
 
 	// Run a debounced full-document search as the query changes.
 	const scheduleSearch = useDebouncedCallback((q: string) => {
@@ -87,22 +98,33 @@ export function usePdfFind({
 		return () => search.stopSearch();
 	}, [search]);
 
+	/**
+	 * Seed order: the settled page selection (canvas quote or reflowed DOM
+	 * text) → any remaining DOM selection inside the host. The input is
+	 * re-selected so typing replaces the query.
+	 */
+	const openFind = useCallback(() => {
+		const seed =
+			normalizeFindSeed(getSeedRef.current?.()) ??
+			domSelectionSeed(hostRef.current);
+		if (seed) setFindQuery(seed);
+		setFindOpen(true);
+		search?.startSearch();
+		setTimeout(() => findInputRef.current?.select(), 0);
+	}, [hostRef, search]);
+
 	// Cmd/Ctrl+F opens the in-document find bar when the PDF host is focused.
 	useEffect(() => {
 		const host = hostRef.current;
 		if (!host) return;
 		const onKey = (e: KeyboardEvent) => {
-			if (!isFindShortcut(e)) return;
-			if (!host.matches(":hover") && !host.contains(document.activeElement))
-				return;
+			if (!isFindShortcut(e) || !pdfSurfaceOwnsFind(host)) return;
 			e.preventDefault();
-			setFindOpen(true);
-			search?.startSearch();
-			setTimeout(() => findInputRef.current?.focus(), 0);
+			openFind();
 		};
 		window.addEventListener("keydown", onKey);
 		return () => window.removeEventListener("keydown", onKey);
-	}, [hostRef, search]);
+	}, [hostRef, openFind]);
 
 	const scrollToResult = useCallback(
 		(idx: number) => {

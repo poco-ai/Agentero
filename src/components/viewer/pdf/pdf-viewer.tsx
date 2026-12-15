@@ -244,6 +244,7 @@ import {
 import { PDF_ZOOM_MAX, PDF_ZOOM_MIN } from "@/lib/pdf/zoom";
 import { loadSettings } from "@/lib/settings";
 import type { MenuContext } from "@/lib/shell/commands/menu-contributions";
+import { domSelectionSeed } from "@/lib/shell/find-seed";
 import { layout } from "@/lib/shell/ui-store";
 import { vaultRelativePath } from "@/lib/vault/path";
 
@@ -1673,6 +1674,13 @@ function PdfViewerInner({
 		search: readerEnabled ? null : search,
 		searchState,
 		scroll: readerEnabled ? null : scroll,
+		// Reflowed reader text is real DOM; canvas selections never reach
+		// `window.getSelection()`, so fall back to the settled quote.
+		getSeed: () =>
+			domSelectionSeed(hostRef.current) ??
+			selectionMenu?.copyText ??
+			selectionMenu?.anchor.quote ??
+			null,
 	});
 
 	// Same latest-ref pattern as navigation: findNext / findPrev / closeFind

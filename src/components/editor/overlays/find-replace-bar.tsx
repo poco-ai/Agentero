@@ -26,6 +26,7 @@ import {
 	TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { useDebouncedValue } from "@/hooks/use-debounce";
+import { normalizeFindSeed } from "@/lib/shell/find-seed";
 import { isFindShortcut } from "@/lib/shell/shortcuts";
 
 /**
@@ -147,10 +148,11 @@ export function FindReplaceBar({
 	// biome-ignore lint/correctness/useExhaustiveDependencies: focusTick is the trigger
 	useEffect(() => {
 		const selection = editor.selection;
-		if (selection && RangeApi.isExpanded(selection)) {
-			const selected = editor.api.string(selection);
-			if (selected && !selected.includes("\n")) setQuery(selected);
-		}
+		const seed =
+			selection && RangeApi.isExpanded(selection)
+				? normalizeFindSeed(editor.api.string(selection))
+				: null;
+		if (seed) setQuery(seed);
 		searchInputRef.current?.focus();
 		searchInputRef.current?.select();
 	}, [focusTick]);

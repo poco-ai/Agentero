@@ -28,6 +28,7 @@ import {
 	SelectionClipboard,
 	SelectionLayer,
 	selectionPlugin,
+	useSelection,
 } from "@embedpdf/react/selection";
 import {
 	Stage,
@@ -52,7 +53,10 @@ import { notifyError } from "@/lib/core/notify";
 import { markOnce } from "@/lib/core/perf";
 import { cn } from "@/lib/core/utils";
 import { embedPdfDocumentId } from "@/lib/pdf/document-id";
-import { ownsPdfKeyboard } from "@/lib/pdf/keyboard-ownership";
+import {
+	ownsPdfKeyboard,
+	pdfSurfaceOwnsFind,
+} from "@/lib/pdf/keyboard-ownership";
 import { EMBED_PAGE_ATTR } from "@/lib/pdf/page-dom";
 import {
 	PDF_PAGE_RASTER_DARK_CLASS,
@@ -64,6 +68,7 @@ import {
 } from "@/lib/pdf/pending-pdf-page";
 import { loadSystemCjkFontFallback } from "@/lib/pdf/system-font-fallback";
 import { PDF_ZOOM_MAX, PDF_ZOOM_MIN } from "@/lib/pdf/zoom";
+import { normalizeFindSeed } from "@/lib/shell/find-seed";
 import { isFindShortcut } from "@/lib/shell/shortcuts";
 import { PageBookmarkButton } from "./chrome/page-bookmark-button";
 import { PdfBottomBar } from "./chrome/pdf-bottom-bar";
@@ -386,6 +391,7 @@ function Reader({
 	});
 
 	const search = useSearch();
+	const selection = useSelection();
 	usePdfVimKeys({
 		documentId: docId,
 		active: isActive ?? true,
@@ -433,19 +439,27 @@ function Reader({
 				e.preventDefault();
 				return;
 			}
-			if (
-				!isFindShortcut(e) ||
-				(!host.current?.matches(":hover") &&
-					!host.current?.contains(document.activeElement))
-			)
-				return;
+			if (!isFindShortcut(e) || !pdfSurfaceOwnsFind(host.current)) return;
 			e.preventDefault();
 			setOpen(true);
 			input.current?.focus();
+			void selection
+				.readText()
+				.then((text) => {
+					// The bar may be closed again while the selection is read.
+					const field = input.current;
+					// Multi-line selections cannot seed a single-line query.
+					const seed = normalizeFindSeed(text);
+					if (!seed || !field) return;
+					setQuery(seed);
+					field.focus();
+					field.select();
+				})
+				.catch(() => undefined);
 		};
 		window.addEventListener("keydown", onKey);
 		return () => window.removeEventListener("keydown", onKey);
-	}, [isActive, stage, strategy]);
+	}, [isActive, stage, strategy, selection]);
 	useEffect(() => {
 		if (open) input.current?.focus();
 	}, [open]);

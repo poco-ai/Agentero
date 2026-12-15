@@ -20,6 +20,18 @@ export const PDF_KEYBOARD_EXCLUDED = [
 	"[role='tablist']",
 ].join(", ");
 
+/**
+ * True when ⌘F on this PDF surface should open its own find bar: the pointer is
+ * over the page, or focus already sits inside the viewer (including the bar).
+ */
+export function pdfSurfaceOwnsFind(host: HTMLElement | null): boolean {
+	return Boolean(
+		host &&
+			(host.matches(":hover") ||
+				host.contains(host.ownerDocument.activeElement)),
+	);
+}
+
 /** Decide whether a PDF surface owns a key event. */
 export function ownsPdfKeyboard(args: {
 	target: EventTarget | null;
