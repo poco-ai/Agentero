@@ -19,7 +19,7 @@ use crate::features::agent::{
 };
 use crate::features::markdown::search::{self, VaultSearchArgs};
 use crate::features::paper::catalog::papers;
-use crate::features::paper::discovery::recommend::{recommend, RecommendResult};
+use crate::features::paper::discovery::recommend::recommend;
 use crate::features::system::settings::AppSettingsStore;
 use crate::features::vault::tree;
 use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
@@ -807,7 +807,8 @@ impl super::identity::BridgeAccess {
             | "mobile_jobs"
             | "bridge_file_info"
             | "bridge_paper_pdf_info"
-            | "bridge_read_bytes" => true,
+            | "bridge_read_bytes"
+            | "recommend_arxiv" => true,
             "mobile_note_write" | "paper_set_is_read" | "paper_set_tags" | "mobile_import" => {
                 self.write
             }

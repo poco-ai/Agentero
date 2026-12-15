@@ -1,11 +1,11 @@
-import { ArrowRight, RefreshCw } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { BookOpen, ExternalLink, RefreshCw } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { PaperTitle } from "@/components/paper/paper-title";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { bridgeRpc } from "@/lib/bridge/client";
-import type { RecommendItem } from "@/lib/core/bindings";
+import type { RecommendItem, RecommendResult } from "@/lib/core/bindings";
 import { cn } from "@/lib/core/utils";
 
 export function MobileFeedPage({
@@ -23,7 +23,7 @@ export function MobileFeedPage({
 	return (
 		<section className="flex h-full min-h-0 select-none flex-col">
 			<div className="shrink-0 border-b px-4 py-2 md:px-6">
-				<div className="flex items-center justify-between">
+				<div className="flex items-center justify-between gap-3">
 					<h2 className="font-semibold text-base">{t("feed.title")}</h2>
 					<Button
 						type="button"
@@ -33,11 +33,9 @@ export function MobileFeedPage({
 						onClick={onRefresh}
 						disabled={loading}
 					>
-						{loading ? (
-							<RefreshCw className="size-4 animate-spin shrink-0" />
-						) : (
-							<RefreshCw className="size-4 shrink-0" />
-						)}
+						<RefreshCw
+							className={cn("size-4 shrink-0", loading && "animate-spin")}
+						/>
 						{t("feed.refresh")}
 					</Button>
 				</div>
@@ -81,26 +79,27 @@ export function MobileFeedPage({
 									target="_blank"
 									rel="noopener noreferrer"
 									className={cn(
-										"flex w-full items-center gap-3 px-4 py-4.5 text-left md:px-6",
+										"flex w-full items-start gap-3 px-4 py-4 text-left transition-colors hover:bg-muted/40 md:px-6",
 									)}
 								>
-									<div className="grid size-11 shrink-0 place-items-center rounded-lg border bg-muted text-muted-foreground">
-										<ArrowRight className="size-5" />
+									<div className="mt-0.5 grid size-11 shrink-0 place-items-center rounded-lg border bg-muted text-muted-foreground">
+										<BookOpen className="size-5" />
 									</div>
 									<span className="min-w-0 flex-1">
 										<span className="line-clamp-2 block font-medium text-base leading-6">
 											<PaperTitle text={item.title} />
 										</span>
-										{item.publishedAt && (
-											<span className="mt-1 block truncate text-muted-foreground text-sm">
-												{item.publishedAt}
+										{item.abstract && (
+											<span className="mt-1 line-clamp-2 block text-muted-foreground text-sm leading-5">
+												{item.abstract}
 											</span>
 										)}
-										<span className="mt-1 block truncate text-muted-foreground text-xs">
-											arXiv:{item.arxivId}
+										<span className="mt-1.5 flex flex-wrap items-center gap-2 text-muted-foreground text-xs">
+											<span>arXiv:{item.arxivId}</span>
+											{item.publishedAt && <span>{item.publishedAt}</span>}
 										</span>
 									</span>
-									<ArrowRight className="size-5 shrink-0 text-muted-foreground" />
+									<ExternalLink className="mt-1 size-4 shrink-0 text-muted-foreground" />
 								</a>
 							</li>
 						))}
@@ -114,36 +113,53 @@ export function MobileFeedPage({
 export function useMobileFeed({
 	paired,
 	connected,
+	visible,
 }: {
 	paired: boolean;
 	connected: boolean;
+	visible: boolean;
 }) {
 	const { t } = useTranslation("mobile");
 	const [items, setItems] = useState<RecommendItem[]>([]);
 	const [loading, setLoading] = useState(false);
 	const [error, setError] = useState<string | null>(null);
+	const requestId = useRef(0);
+	const loadedRef = useRef(false);
 
-	const refresh = useCallback(async () => {
-		if (!paired || !connected) return;
-		setLoading(true);
-		setError(null);
-		try {
-			const result = await bridgeRpc<{ items: RecommendItem[] }>(
-				"recommend_arxiv",
-				{ top_n: 20 },
-			);
-			setItems(result.items);
-		} catch {
-			setError(t("feed.loadFailed"));
-		} finally {
-			setLoading(false);
-		}
-	}, [paired, connected, t]);
+	const load = useCallback(
+		async (force: boolean) => {
+			if (!paired || !connected) return;
+			const id = ++requestId.current;
+			setLoading(true);
+			setError(null);
+			try {
+				const result = await bridgeRpc<RecommendResult>("recommend_arxiv", {
+					topN: 20,
+					force,
+				});
+				if (id !== requestId.current) return;
+				setItems(result.items);
+				loadedRef.current = true;
+			} catch {
+				if (id !== requestId.current) return;
+				setError(t("feed.loadFailed"));
+			} finally {
+				if (id === requestId.current) {
+					setLoading(false);
+				}
+			}
+		},
+		[paired, connected, t],
+	);
+
+	const refresh = useCallback(() => {
+		void load(true);
+	}, [load]);
 
 	useEffect(() => {
-		if (!paired || !connected) return;
-		void refresh();
-	}, [paired, connected, refresh]);
+		if (!paired || !connected || !visible || loadedRef.current) return;
+		void load(false);
+	}, [paired, connected, visible, load]);
 
 	return { items, loading, error, refresh };
 }

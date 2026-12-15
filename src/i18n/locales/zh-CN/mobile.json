@@ -91,7 +91,7 @@
 	"feed": {
 		"title": "arXiv 新论文",
 		"loading": "正在加载论文…",
-		"empty": "暂没有论文",
+		"empty": "暂无推荐论文",
 		"loadFailed": "加载信息流失败",
 		"retry": "重试",
 		"refresh": "刷新"

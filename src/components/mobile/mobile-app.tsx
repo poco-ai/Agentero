@@ -143,7 +143,7 @@ function MobileAppContent({
 		loading: feedLoading,
 		error: feedError,
 		refresh: refreshFeed,
-	} = useMobileFeed({ paired, connected });
+	} = useMobileFeed({ paired, connected, visible: tab === "feed" });
 	const {
 		agents,
 		loading: agentsLoading,
@@ -324,22 +324,21 @@ function MobileAppContent({
 						</span>
 					</button>
 				)}
-				{tab === "feed" ? (
-					<MobileFeedPage
-						items={feedItems}
-						loading={feedLoading}
-						error={feedError}
-						onRefresh={refreshFeed}
-					/>
-				) : (
-					<MobileTabs
-						tab={tab}
-						onTab={changeTab}
-						covered={inReader}
-						library={library}
-						agent={agent}
-					/>
-				)}
+				<MobileTabs
+					tab={tab}
+					onTab={changeTab}
+					covered={inReader}
+					library={library}
+					feed={
+						<MobileFeedPage
+							items={feedItems}
+							loading={feedLoading}
+							error={feedError}
+							onRefresh={refreshFeed}
+						/>
+					}
+					agent={agent}
+				/>
 				{selectedPaper && (
 					<EdgeSwipeBack
 						key={selectedPaper.id}

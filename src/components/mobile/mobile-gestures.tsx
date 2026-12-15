@@ -29,6 +29,7 @@ function useSwipe(
 	position: number,
 	direction: 1 | -1,
 	onChange: (value: number) => void,
+	max = 1,
 ) {
 	const reduced = useReducedMotion();
 	const progress = useMotionValue(position);
@@ -103,7 +104,7 @@ function useSwipe(
 			if (
 				Math.abs(dx) < dy * 1.3 ||
 				(dx < 0 && state.start <= 0) ||
-				(dx > 0 && state.start >= 1) ||
+				(dx > 0 && state.start >= max) ||
 				window.getSelection()?.toString()
 			)
 				return cancel();
@@ -112,7 +113,7 @@ function useSwipe(
 			state.claimed = true;
 		}
 		if (!reduced)
-			progress.set(Math.max(0, Math.min(1, state.start + dx / state.width)));
+			progress.set(Math.max(0, Math.min(max, state.start + dx / state.width)));
 	}
 
 	function up(e: PointerEvent<HTMLElement>) {
@@ -122,7 +123,13 @@ function useSwipe(
 		const end = reduced
 			? state.start + ((e.clientX - state.x) * direction) / state.width
 			: progress.get() + progress.getVelocity() * 0.18;
-		const next = Number(end > (position ? 0.58 : 0.42));
+		const delta = end - position;
+		const next =
+			delta > 0.42
+				? Math.min(max, position + 1)
+				: delta < -0.42
+					? Math.max(0, position - 1)
+					: position;
 		if (next === position) settle(position);
 		else if (direction === 1) settle(1, () => onChange(1));
 		else onChange(next);
@@ -139,27 +146,38 @@ function useSwipe(
 	};
 }
 
+const MOBILE_TABS: readonly MobileTab[] = ["library", "feed", "agent"];
+
 export function MobileTabs({
 	tab,
 	onTab,
 	library,
+	feed,
 	agent,
 	covered,
 }: {
 	tab: MobileTab;
 	onTab: (tab: MobileTab) => void;
 	library: ReactNode;
+	feed: ReactNode;
 	agent: ReactNode;
 	covered: boolean;
 }) {
-	const { x, events } = useSwipe(Number(tab === "agent"), -1, (value) =>
-		onTab(value ? "agent" : "library"),
+	const index = Math.max(0, MOBILE_TABS.indexOf(tab));
+	const { x, events } = useSwipe(
+		index,
+		-1,
+		(value) => onTab(MOBILE_TABS[value] ?? "library"),
+		MOBILE_TABS.length - 1,
 	);
 	return (
 		<div className="min-h-0 flex-1 overflow-hidden" {...events} inert={covered}>
 			<motion.div className="mobile-pages flex h-full" style={{ x }}>
 				<div className="h-full w-full shrink-0" inert={tab !== "library"}>
 					{library}
+				</div>
+				<div className="h-full w-full shrink-0" inert={tab !== "feed"}>
+					{feed}
 				</div>
 				<div className="h-full w-full shrink-0" inert={tab !== "agent"}>
 					{agent}
