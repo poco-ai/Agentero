@@ -1,0 +1,1738 @@
+import {
+	AtSign,
+	ChevronDown,
+	ChevronUp,
+	GripVertical,
+	type LucideIcon,
+	MessageSquareText,
+	Pencil,
+	Pin,
+	PinOff,
+	Plus,
+	RotateCcw,
+	SlidersHorizontal,
+	Sparkles,
+	SquareTerminal,
+	Trash2,
+	X,
+	Zap,
+} from "lucide-react";
+import type {
+	JSX,
+	DragEvent as ReactDragEvent,
+	KeyboardEvent as ReactKeyboardEvent,
+} from "react";
+import {
+	useCallback,
+	useEffect,
+	useId,
+	useMemo,
+	useRef,
+	useState,
+} from "react";
+import { useTranslation } from "react-i18next";
+import { COMPOSER_ADD_BUILTIN_META } from "@/components/agent/composer/composer-add-menu";
+import {
+	ComposerInlineInput,
+	type ComposerInlineInputHandle,
+} from "@/components/agent/composer/composer-inline-input";
+import { ComposerMentionMenu } from "@/components/agent/composer/composer-mention-menu";
+import {
+	ComposerSkillMenu,
+	ComposerSlashMenu,
+} from "@/components/agent/composer/composer-quick-menus";
+import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
+import {
+	Dialog,
+	DialogContent,
+	DialogFooter,
+	DialogHeader,
+	DialogTitle,
+} from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Popover, PopoverAnchor } from "@/components/ui/popover";
+import { Switch } from "@/components/ui/switch";
+import type { AgentSkill } from "@/lib/agent/api";
+import {
+	encodeCommandToken,
+	encodeMentionToken,
+	encodeSkillToken,
+	extractMentionPaths,
+	extractSkillIds,
+	inlineMarkupToPlain,
+	mentionChipLabel,
+	plainTriggerSuffix,
+	replaceTrailingTriggerWithToken,
+} from "@/lib/agent/composer-inline-tokens";
+import {
+	type ComposerAddBuiltinId,
+	type ComposerCustomQuickAction,
+	type ComposerQuickAction,
+	composerQuickActionsStore,
+	hasPinnedBuiltin,
+	useComposerQuickActions,
+} from "@/lib/agent/composer-quick-actions";
+import {
+	filterMentionOptions,
+	findMentionTrigger,
+	isMentionFolder,
+	mentionParentPath,
+	replaceMentionTrigger,
+} from "@/lib/agent/mention";
+import {
+	isPlazaCollectionPath,
+	type PlazaMentionEntry,
+} from "@/lib/agent/plaza-mention";
+import {
+	type AcpCommand,
+	acpCommandInvocation,
+	buildSlashOptions,
+	normalizeAcpCommandName,
+} from "@/lib/agent/slash-commands";
+import { isImeKeyboardEvent } from "@/lib/core/ime";
+import { cn } from "@/lib/core/utils";
+
+export type ComposerCustomizeTab = "quickActions" | "addMenu";
+
+export type ComposerCustomizeDialogProps = {
+	open: boolean;
+	onOpenChange: (open: boolean) => void;
+	initialTab?: ComposerCustomizeTab;
+	initialEditActionId?: string | "new" | null;
+	/**
+	 * Render only the focused create/edit quick-action modal without the 2-tab
+	 * manager chrome (used when triggered from Quick Bar add / chip edit).
+	 */
+	editorOnly?: boolean;
+	mentionCandidates?: readonly string[];
+	directoryPathSet?: ReadonlySet<string>;
+	paperPathSet?: ReadonlySet<string>;
+	labelForPath?: (path: string) => string;
+	plazaMentionEntries?: readonly PlazaMentionEntry[];
+	recentMentionPaths?: readonly string[];
+	skills?: readonly AgentSkill[];
+	commands?: readonly AcpCommand[];
+};
+
+const EMPTY_PATHS: readonly string[] = [];
+const EMPTY_PATH_SET: ReadonlySet<string> = new Set();
+const EMPTY_PLAZA_ENTRIES: readonly PlazaMentionEntry[] = [];
+const EMPTY_SKILLS: readonly AgentSkill[] = [];
+const EMPTY_COMMANDS: readonly AcpCommand[] = [];
+const defaultLabelForPath = (path: string) => mentionChipLabel(path);
+
+type ActionDraft = {
+	mode: "new" | "edit";
+	actionId: string | null;
+	label: string;
+	prompt: string;
+	showInAddMenu: boolean;
+};
+
+type InlineCharTrigger = {
+	start: number;
+	end: number;
+	query: string;
+};
+
+function findInlineCharTrigger(
+	text: string,
+	caret: number | null,
+	triggerChar: "$" | "/",
+): InlineCharTrigger | null {
+	if (caret == null || caret < 1 || caret > text.length) return null;
+	const prefix = plainTriggerSuffix(text.slice(0, caret));
+	const pattern =
+		triggerChar === "$"
+			? /(?:^|\s|\uFFFC)\$([^\s\uFFFC]*)$/
+			: /(?:^|\s|\uFFFC)\/([^\s\uFFFC]*)$/;
+	const match = prefix.match(pattern);
+	if (!match) return null;
+	const query = match[1] ?? "";
+	return {
+		start: caret - query.length - 1,
+		end: caret,
+		query,
+	};
+}
+
+function replaceCharTrigger(
+	text: string,
+	trigger: { start: number; end: number },
+	token: string,
+): { text: string; caret: number } {
+	const before = text.slice(0, trigger.start);
+	const after = text.slice(trigger.end);
+	const trail = after.startsWith(" ") ? "" : " ";
+	return {
+		text: `${before}${token}${trail}${after}`,
+		caret: before.length + token.length + 1,
+	};
+}
+
+function createEmptyDraft(): ActionDraft {
+	return {
+		mode: "new",
+		actionId: null,
+		label: "",
+		prompt: "",
+		showInAddMenu: false,
+	};
+}
+
+function createDraftFromAction(action: ComposerCustomQuickAction): ActionDraft {
+	return {
+		mode: "edit",
+		actionId: action.id,
+		label: action.label,
+		prompt: action.prompt,
+		showInAddMenu: action.showInAddMenu === true,
+	};
+}
+
+function actionIcon(action: ComposerQuickAction): LucideIcon {
+	if (action.kind === "builtin") {
+		return COMPOSER_ADD_BUILTIN_META[action.builtinId].icon;
+	}
+	return MessageSquareText;
+}
+
+export function ComposerCustomizeDialog({
+	open,
+	onOpenChange,
+	initialTab = "quickActions",
+	initialEditActionId = null,
+	editorOnly = false,
+	mentionCandidates = EMPTY_PATHS,
+	directoryPathSet = EMPTY_PATH_SET,
+	paperPathSet = EMPTY_PATH_SET,
+	labelForPath = defaultLabelForPath,
+	plazaMentionEntries = EMPTY_PLAZA_ENTRIES,
+	recentMentionPaths = EMPTY_PATHS,
+	skills = EMPTY_SKILLS,
+	commands = EMPTY_COMMANDS,
+}: ComposerCustomizeDialogProps): JSX.Element {
+	const { t } = useTranslation("agent");
+	const baseId = useId();
+	const {
+		addMenuOrder,
+		hiddenAddMenuIds,
+		quickActions,
+		quickBarVisible,
+		setAddMenuItemVisible,
+		reorderAddMenuItems,
+		moveAddMenuItem,
+		addQuickAction,
+		updateQuickAction,
+		removeQuickAction,
+		reorderQuickActions,
+		togglePinBuiltin,
+		setQuickBarVisible,
+		resetDefaults,
+	} = useComposerQuickActions();
+
+	const uniqueSkills = useMemo(() => {
+		const seen = new Set<string>();
+		const list: AgentSkill[] = [];
+		for (const skill of skills) {
+			const id = skill.id.trim();
+			if (!id || seen.has(id)) continue;
+			seen.add(id);
+			list.push(skill);
+		}
+		return list;
+	}, [skills]);
+
+	const uniqueCommands = useMemo(() => {
+		const seen = new Set<string>();
+		const list: AcpCommand[] = [];
+		for (const cmd of commands) {
+			if (cmd.kind === "skill") continue;
+			const name = normalizeAcpCommandName(cmd.name);
+			if (!name) continue;
+			const key = `${cmd.prefix}${name}`;
+			if (seen.has(key)) continue;
+			seen.add(key);
+			list.push(cmd);
+		}
+		return list;
+	}, [commands]);
+
+	const skillById = useMemo(
+		() => new Map(uniqueSkills.map((s) => [s.id, s])),
+		[uniqueSkills],
+	);
+	const skillLabel = useCallback(
+		(skillId: string) => skillById.get(skillId)?.name ?? skillId,
+		[skillById],
+	);
+
+	const [tab, setTab] = useState<ComposerCustomizeTab>(initialTab);
+	const [draft, setDraft] = useState<ActionDraft | null>(null);
+	const [dragQuickId, setDragQuickId] = useState<string | null>(null);
+	const [dragOverQuick, setDragOverQuick] = useState<{
+		id: string;
+		position: "before" | "after";
+	} | null>(null);
+	const [dragBuiltinId, setDragBuiltinId] =
+		useState<ComposerAddBuiltinId | null>(null);
+	const [dragOverBuiltinId, setDragOverBuiltinId] =
+		useState<ComposerAddBuiltinId | null>(null);
+
+	const quickListRef = useRef<HTMLDivElement>(null);
+
+	const templateInputRef = useRef<ComposerInlineInputHandle>(null);
+	const [templateCaret, setTemplateCaret] = useState<number | null>(null);
+	const [menuDismissed, setMenuDismissed] = useState(false);
+	const [mentionActiveIndex, setMentionActiveIndex] = useState(0);
+	const [skillActiveIndex, setSkillActiveIndex] = useState(0);
+	const [slashActiveIndex, setSlashActiveIndex] = useState(0);
+
+	const resetTemplateMenu = useCallback(() => {
+		setTemplateCaret(null);
+		setMenuDismissed(false);
+		setMentionActiveIndex(0);
+		setSkillActiveIndex(0);
+		setSlashActiveIndex(0);
+	}, []);
+
+	const openDraft = useCallback(
+		(nextDraft: ActionDraft | null) => {
+			setDraft(nextDraft);
+			resetTemplateMenu();
+		},
+		[resetTemplateMenu],
+	);
+
+	useEffect(() => {
+		if (!open) return;
+		const resolvedTab =
+			initialEditActionId != null ? "quickActions" : initialTab;
+		setTab(resolvedTab);
+		setDragQuickId(null);
+		setDragOverQuick(null);
+		setDragBuiltinId(null);
+		setDragOverBuiltinId(null);
+		resetTemplateMenu();
+
+		if (initialEditActionId === "new") {
+			setDraft(createEmptyDraft());
+			return;
+		}
+		if (typeof initialEditActionId === "string" && initialEditActionId) {
+			const existing = composerQuickActionsStore
+				.getState()
+				.quickActions.find((item) => item.id === initialEditActionId);
+			if (existing && existing.kind !== "builtin") {
+				setDraft(createDraftFromAction(existing));
+				return;
+			}
+		}
+		setDraft(editorOnly ? createEmptyDraft() : null);
+	}, [open, initialTab, initialEditActionId, editorOnly, resetTemplateMenu]);
+
+	const promptText = draft?.prompt ?? "";
+	const embeddedMentionPaths = useMemo(
+		() => extractMentionPaths(promptText),
+		[promptText],
+	);
+	const embeddedSkillIds = useMemo(
+		() => extractSkillIds(promptText),
+		[promptText],
+	);
+
+	const mentionSearchLabels = useMemo(() => {
+		const map = new Map<string, string>();
+		for (const path of mentionCandidates) {
+			const label = labelForPath(path);
+			if (label && label !== path) {
+				map.set(path, label);
+			}
+		}
+		for (const entry of plazaMentionEntries) {
+			map.set(entry.path, `${entry.title} ${entry.sourceLabel}`);
+		}
+		return map;
+	}, [labelForPath, mentionCandidates, plazaMentionEntries]);
+
+	const pinnedMentionPaths = useMemo(() => {
+		const pinned = plazaMentionEntries
+			.map((entry) => entry.path)
+			.filter(isPlazaCollectionPath);
+		return pinned.length ? pinned : null;
+	}, [plazaMentionEntries]);
+
+	const mentionMatch = useMemo(
+		() =>
+			!draft || menuDismissed || mentionCandidates.length === 0
+				? null
+				: findMentionTrigger(
+						promptText,
+						templateCaret,
+						directoryPathSet,
+						paperPathSet,
+					),
+		[
+			directoryPathSet,
+			draft,
+			mentionCandidates.length,
+			menuDismissed,
+			paperPathSet,
+			promptText,
+			templateCaret,
+		],
+	);
+	const mentionQuery = mentionMatch?.query ?? "";
+	const mentionBrowseRoot = mentionMatch?.browseRoot ?? null;
+	const showMentionMenu = mentionMatch !== null;
+
+	const mentionOptions = useMemo(() => {
+		if (!showMentionMenu) return [];
+		return filterMentionOptions({
+			candidates: mentionCandidates,
+			query: mentionQuery,
+			exclude: embeddedMentionPaths,
+			recent: recentMentionPaths,
+			labelsByPath: mentionSearchLabels,
+			browseRoot: mentionBrowseRoot,
+			pinned: pinnedMentionPaths,
+			limit: mentionQuery ? 50 : undefined,
+		});
+	}, [
+		embeddedMentionPaths,
+		mentionBrowseRoot,
+		mentionCandidates,
+		mentionQuery,
+		mentionSearchLabels,
+		pinnedMentionPaths,
+		recentMentionPaths,
+		showMentionMenu,
+	]);
+
+	const skillTrigger = useMemo(
+		() =>
+			!draft || menuDismissed || showMentionMenu
+				? null
+				: findInlineCharTrigger(promptText, templateCaret, "$"),
+		[draft, menuDismissed, promptText, showMentionMenu, templateCaret],
+	);
+	const skillOptions = useMemo(() => {
+		if (!skillTrigger) return [];
+		const query = skillTrigger.query.toLocaleLowerCase();
+		return uniqueSkills
+			.filter((skill) => {
+				const searchable =
+					`${skill.id} ${skill.name} ${skill.description}`.toLocaleLowerCase();
+				return searchable.includes(query);
+			})
+			.filter((skill) => !embeddedSkillIds.includes(skill.id))
+			.slice(0, 6);
+	}, [embeddedSkillIds, skillTrigger, uniqueSkills]);
+
+	const slashTrigger = useMemo(
+		() =>
+			!draft || menuDismissed || showMentionMenu || skillTrigger !== null
+				? null
+				: findInlineCharTrigger(promptText, templateCaret, "/"),
+		[
+			draft,
+			menuDismissed,
+			promptText,
+			showMentionMenu,
+			skillTrigger,
+			templateCaret,
+		],
+	);
+	const slashOptions = useMemo(() => {
+		if (!slashTrigger) return [];
+		return buildSlashOptions(uniqueCommands, uniqueSkills, slashTrigger.query, {
+			selectedSkillIds: new Set(embeddedSkillIds),
+		});
+	}, [embeddedSkillIds, slashTrigger, uniqueCommands, uniqueSkills]);
+
+	const showSkillMenu = !showMentionMenu && skillOptions.length > 0;
+	const showSlashMenu =
+		!showMentionMenu && !showSkillMenu && slashOptions.length > 0;
+	const menuOpen = showMentionMenu || showSkillMenu || showSlashMenu;
+	const menuOpenRef = useRef(menuOpen);
+	menuOpenRef.current = menuOpen;
+
+	useEffect(() => {
+		setMentionActiveIndex((index) =>
+			mentionOptions.length
+				? Math.max(0, Math.min(index, mentionOptions.length - 1))
+				: 0,
+		);
+	}, [mentionOptions.length]);
+
+	useEffect(() => {
+		setSkillActiveIndex((index) =>
+			skillOptions.length
+				? Math.max(0, Math.min(index, skillOptions.length - 1))
+				: 0,
+		);
+	}, [skillOptions.length]);
+
+	useEffect(() => {
+		setSlashActiveIndex((index) =>
+			slashOptions.length
+				? Math.max(0, Math.min(index, slashOptions.length - 1))
+				: 0,
+		);
+	}, [slashOptions.length]);
+
+	const enterTemplateMentionFolder = useCallback(
+		(path: string) => {
+			if (!draft || !mentionMatch) return;
+			const prefix = draft.prompt[mentionMatch.start] ?? "@";
+			const next = replaceMentionTrigger(
+				draft.prompt,
+				mentionMatch,
+				prefix + (path ? `${path}/` : ""),
+			);
+			templateInputRef.current?.setPendingCaret(next.caret, next.text);
+			setTemplateCaret(next.caret);
+			setDraft((prev) => (prev ? { ...prev, prompt: next.text } : prev));
+			setMentionActiveIndex(0);
+		},
+		[draft, mentionMatch],
+	);
+
+	const leaveTemplateMentionFolder = useCallback(() => {
+		if (mentionBrowseRoot) {
+			enterTemplateMentionFolder(mentionParentPath(mentionBrowseRoot) ?? "");
+		}
+	}, [enterTemplateMentionFolder, mentionBrowseRoot]);
+
+	const attachTemplateMention = useCallback(
+		(path: string) => {
+			if (!draft) return;
+			const token = encodeMentionToken(path);
+			setMenuDismissed(true);
+			if (draft.prompt.includes(token)) {
+				if (mentionMatch) {
+					const nextText =
+						draft.prompt.slice(0, mentionMatch.start) +
+						draft.prompt.slice(mentionMatch.end);
+					templateInputRef.current?.setPendingCaret(
+						mentionMatch.start,
+						nextText,
+					);
+					setTemplateCaret(mentionMatch.start);
+					setDraft((prev) => (prev ? { ...prev, prompt: nextText } : prev));
+				} else {
+					templateInputRef.current?.focusAtEnd();
+				}
+				return;
+			}
+			const next = mentionMatch
+				? replaceCharTrigger(draft.prompt, mentionMatch, token)
+				: (() => {
+						const text = replaceTrailingTriggerWithToken(
+							draft.prompt,
+							"mention",
+							token,
+						);
+						return { text, caret: text.length };
+					})();
+			templateInputRef.current?.setPendingCaret(next.caret, next.text);
+			setTemplateCaret(next.caret);
+			setDraft((prev) => (prev ? { ...prev, prompt: next.text } : prev));
+		},
+		[draft, mentionMatch],
+	);
+
+	const attachTemplateSkill = useCallback(
+		(skill: AgentSkill) => {
+			if (!draft) return;
+			const token = encodeSkillToken(skill.id);
+			const activeTrigger = skillTrigger ?? slashTrigger;
+			setMenuDismissed(true);
+			if (draft.prompt.includes(token)) {
+				if (activeTrigger) {
+					const nextText =
+						draft.prompt.slice(0, activeTrigger.start) +
+						draft.prompt.slice(activeTrigger.end);
+					templateInputRef.current?.setPendingCaret(
+						activeTrigger.start,
+						nextText,
+					);
+					setTemplateCaret(activeTrigger.start);
+					setDraft((prev) => (prev ? { ...prev, prompt: nextText } : prev));
+				} else {
+					templateInputRef.current?.focusAtEnd();
+				}
+				return;
+			}
+			const next = activeTrigger
+				? replaceCharTrigger(draft.prompt, activeTrigger, token)
+				: (() => {
+						const text = replaceTrailingTriggerWithToken(
+							draft.prompt,
+							"skill",
+							token,
+						);
+						return { text, caret: text.length };
+					})();
+			templateInputRef.current?.setPendingCaret(next.caret, next.text);
+			setTemplateCaret(next.caret);
+			setDraft((prev) => (prev ? { ...prev, prompt: next.text } : prev));
+		},
+		[draft, skillTrigger, slashTrigger],
+	);
+
+	const attachTemplateSlashCommand = useCallback(
+		(command: AcpCommand) => {
+			if (command.kind === "skill") {
+				attachTemplateSkill({
+					id: command.name,
+					name: command.title,
+					description: command.description,
+				});
+				return;
+			}
+			if (!draft) return;
+			const token = encodeCommandToken(acpCommandInvocation(command));
+			setMenuDismissed(true);
+			if (draft.prompt.includes(token)) {
+				if (slashTrigger) {
+					const nextText =
+						draft.prompt.slice(0, slashTrigger.start) +
+						draft.prompt.slice(slashTrigger.end);
+					templateInputRef.current?.setPendingCaret(
+						slashTrigger.start,
+						nextText,
+					);
+					setTemplateCaret(slashTrigger.start);
+					setDraft((prev) => (prev ? { ...prev, prompt: nextText } : prev));
+				} else {
+					templateInputRef.current?.focusAtEnd();
+				}
+				return;
+			}
+			const next = slashTrigger
+				? replaceCharTrigger(draft.prompt, slashTrigger, token)
+				: (() => {
+						const text = replaceTrailingTriggerWithToken(
+							draft.prompt,
+							"command",
+							token,
+						);
+						return { text, caret: text.length };
+					})();
+			templateInputRef.current?.setPendingCaret(next.caret, next.text);
+			setTemplateCaret(next.caret);
+			setDraft((prev) => (prev ? { ...prev, prompt: next.text } : prev));
+		},
+		[attachTemplateSkill, draft, slashTrigger],
+	);
+
+	const insertTriggerChar = useCallback(
+		(triggerChar: "/" | "$" | "@") => {
+			if (!draft) return;
+			const current = draft.prompt;
+			const editorEl = templateInputRef.current?.getEditorElement();
+			const isFocused = Boolean(
+				editorEl && document.activeElement === editorEl,
+			);
+			const rawCaret = isFocused
+				? (templateInputRef.current?.getCaretOffset() ?? current.length)
+				: current.length;
+			const caret = Math.max(0, Math.min(current.length, rawCaret));
+
+			const alreadyAtTrigger =
+				triggerChar === "@"
+					? (() => {
+							const match = findMentionTrigger(
+								current,
+								caret,
+								directoryPathSet,
+								paperPathSet,
+							);
+							return Boolean(match && !match.browseRoot && match.query === "");
+						})()
+					: findInlineCharTrigger(current, caret, triggerChar)?.query === "";
+
+			if (alreadyAtTrigger) {
+				if (!isFocused) {
+					templateInputRef.current?.focusAtEnd();
+				}
+				setTemplateCaret(caret);
+				setMenuDismissed(false);
+				setMentionActiveIndex(0);
+				setSkillActiveIndex(0);
+				setSlashActiveIndex(0);
+				return;
+			}
+
+			const before = current.slice(0, caret);
+			const after = current.slice(caret);
+			const needsSpace = before.length > 0 && !/\s$/.test(before);
+			const inserted = `${needsSpace ? " " : ""}${triggerChar}`;
+			const nextText = `${before}${inserted}${after}`;
+			const nextCaret = before.length + inserted.length;
+			templateInputRef.current?.setPendingCaret(nextCaret, nextText);
+			setDraft((prev) => (prev ? { ...prev, prompt: nextText } : prev));
+			setTemplateCaret(nextCaret);
+			setMenuDismissed(false);
+			setMentionActiveIndex(0);
+			setSkillActiveIndex(0);
+			setSlashActiveIndex(0);
+		},
+		[directoryPathSet, draft, paperPathSet],
+	);
+
+	const hiddenSet = useMemo(
+		() => new Set<ComposerAddBuiltinId>(hiddenAddMenuIds),
+		[hiddenAddMenuIds],
+	);
+
+	const customQuickActions = useMemo(
+		() =>
+			quickActions.filter(
+				(item): item is ComposerCustomQuickAction => item.kind !== "builtin",
+			),
+		[quickActions],
+	);
+
+	const autoScrollQuickList = useCallback(
+		(event: ReactDragEvent<HTMLElement>) => {
+			const scroller = quickListRef.current?.querySelector("ul");
+			if (!scroller) return;
+			const rect = scroller.getBoundingClientRect();
+			const edge = 28;
+			if (event.clientY - rect.top < edge) {
+				scroller.scrollTop -= 14;
+			} else if (rect.bottom - event.clientY < edge) {
+				scroller.scrollTop += 14;
+			}
+		},
+		[],
+	);
+
+	const canSaveDraft =
+		draft !== null &&
+		draft.label.trim().length > 0 &&
+		draft.prompt.trim().length > 0;
+
+	const handleSaveDraft = useCallback(() => {
+		if (!draft || !canSaveDraft) return;
+		const payload = {
+			kind: "prompt" as const,
+			label: draft.label.trim(),
+			prompt: draft.prompt.trim(),
+			showInAddMenu: draft.showInAddMenu ? true : undefined,
+		};
+		const saved =
+			draft.mode === "edit" && draft.actionId
+				? updateQuickAction(draft.actionId, payload)
+				: addQuickAction(payload);
+
+		if (saved) {
+			if (editorOnly) {
+				onOpenChange(false);
+			} else {
+				openDraft(null);
+			}
+		}
+	}, [
+		addQuickAction,
+		canSaveDraft,
+		draft,
+		editorOnly,
+		onOpenChange,
+		openDraft,
+		updateQuickAction,
+	]);
+
+	const onInputKeyDown = (event: ReactKeyboardEvent<HTMLInputElement>) => {
+		if (event.key !== "Enter") return;
+		event.preventDefault();
+		if (canSaveDraft) {
+			handleSaveDraft();
+		} else if (draft?.label.trim()) {
+			templateInputRef.current?.focusAtEnd();
+		}
+	};
+
+	const onTemplateKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+		if (isImeKeyboardEvent(event)) return;
+
+		if (event.key === "Escape" && menuOpen) {
+			event.preventDefault();
+			event.stopPropagation();
+			setMenuDismissed(true);
+			return;
+		}
+
+		if (showMentionMenu) {
+			if (event.metaKey || event.ctrlKey || event.altKey) return;
+			if (event.shiftKey && event.key !== "Tab") return;
+			if (
+				mentionBrowseRoot &&
+				(event.key === "ArrowLeft" ||
+					(event.key === "Tab" && event.shiftKey) ||
+					(event.key === "Backspace" && !mentionQuery))
+			) {
+				event.preventDefault();
+				leaveTemplateMentionFolder();
+				return;
+			}
+			if (event.shiftKey) return;
+			if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+				event.preventDefault();
+				if (mentionOptions.length === 0) return;
+				setMentionActiveIndex((index) =>
+					event.key === "ArrowDown"
+						? (index + 1) % mentionOptions.length
+						: (index - 1 + mentionOptions.length) % mentionOptions.length,
+				);
+				return;
+			}
+			const path = mentionOptions[mentionActiveIndex] ?? mentionOptions[0];
+			if (
+				(event.key === "Tab" || event.key === "ArrowRight") &&
+				path &&
+				isMentionFolder(path, directoryPathSet, paperPathSet)
+			) {
+				event.preventDefault();
+				enterTemplateMentionFolder(path);
+				return;
+			}
+			if (event.key === "Enter" || (event.key === "Tab" && path)) {
+				event.preventDefault();
+				if (path) attachTemplateMention(path);
+			}
+			return;
+		}
+
+		if (showSkillMenu) {
+			if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+				event.preventDefault();
+				setSkillActiveIndex((index) =>
+					event.key === "ArrowDown"
+						? (index + 1) % skillOptions.length
+						: (index - 1 + skillOptions.length) % skillOptions.length,
+				);
+				return;
+			}
+			if (event.key === "Enter" || event.key === "Tab") {
+				event.preventDefault();
+				const skill = skillOptions[skillActiveIndex] ?? skillOptions[0];
+				if (skill) attachTemplateSkill(skill);
+			}
+			return;
+		}
+
+		if (showSlashMenu) {
+			if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+				event.preventDefault();
+				setSlashActiveIndex((index) =>
+					event.key === "ArrowDown"
+						? (index + 1) % slashOptions.length
+						: (index - 1 + slashOptions.length) % slashOptions.length,
+				);
+				return;
+			}
+			if (event.key === "Enter" || event.key === "Tab") {
+				event.preventDefault();
+				const command = slashOptions[slashActiveIndex] ?? slashOptions[0];
+				if (command) attachTemplateSlashCommand(command);
+			}
+			return;
+		}
+
+		if ((event.metaKey || event.ctrlKey) && event.key === "Enter") {
+			if (canSaveDraft) {
+				event.preventDefault();
+				handleSaveDraft();
+			}
+		}
+	};
+
+	const renderActionSubtitle = (action: ComposerQuickAction): string => {
+		if (action.kind === "builtin") {
+			return t("composer.customize.kindBuiltin");
+		}
+		return inlineMarkupToPlain(action.prompt, {
+			labelForPath,
+			skillLabel,
+			prefixSkill: true,
+		})
+			.replace(/\s+/g, " ")
+			.trim();
+	};
+
+	const actionDisplayLabel = (action: ComposerQuickAction): string => {
+		if (action.kind === "builtin") {
+			return (
+				action.label || t(COMPOSER_ADD_BUILTIN_META[action.builtinId].labelKey)
+			);
+		}
+		return action.label;
+	};
+
+	const hasSlashCompletions =
+		uniqueCommands.length > 0 || uniqueSkills.length > 0;
+	const hasSkillCompletions = uniqueSkills.length > 0;
+	const hasMentionCompletions = mentionCandidates.length > 0;
+	const hasAnyCompletionContext =
+		hasSlashCompletions || hasSkillCompletions || hasMentionCompletions;
+
+	const renderDraftFields = (activeDraft: ActionDraft) => (
+		<>
+			{/* Label */}
+			<div className="space-y-1.5">
+				<Label
+					htmlFor={`${baseId}-label`}
+					className="text-xs font-medium text-muted-foreground"
+				>
+					{t("composer.customize.labelField")}
+				</Label>
+				<Input
+					id={`${baseId}-label`}
+					value={activeDraft.label}
+					onChange={(event) => {
+						const nextLabel = event.target.value;
+						setDraft((prev) => (prev ? { ...prev, label: nextLabel } : prev));
+					}}
+					onKeyDown={onInputKeyDown}
+					placeholder={t("composer.customize.labelPlaceholder")}
+					autoFocus
+					className="h-8 bg-background/85 text-xs"
+				/>
+			</div>
+
+			{/* Rich inline template editor */}
+			<div className="space-y-1.5">
+				<Label
+					id={`${baseId}-prompt-label`}
+					htmlFor={`${baseId}-prompt`}
+					onClick={() => templateInputRef.current?.focusAtEnd()}
+					className="cursor-pointer text-xs font-medium text-muted-foreground"
+				>
+					{t("composer.customize.promptField")}
+				</Label>
+				<Popover
+					open={menuOpen}
+					modal={false}
+					onOpenChange={(nextOpen) => {
+						if (!nextOpen) setMenuDismissed(true);
+					}}
+				>
+					<PopoverAnchor asChild>
+						<div className="rounded-lg border border-input bg-background/85 transition-colors focus-within:border-ring focus-within:ring-2 focus-within:ring-ring/20">
+							{showMentionMenu ? (
+								<ComposerMentionMenu
+									mentionBrowseRoot={mentionBrowseRoot}
+									mentionOptions={mentionOptions}
+									mentionActiveIndex={mentionActiveIndex}
+									directoryPathSet={directoryPathSet}
+									paperPathSet={paperPathSet}
+									labelForPath={labelForPath}
+									onLeaveMentionFolder={leaveTemplateMentionFolder}
+									onEnterMentionFolder={enterTemplateMentionFolder}
+									onAttachMention={attachTemplateMention}
+									onMentionActiveIndexChange={setMentionActiveIndex}
+								/>
+							) : null}
+							{showSkillMenu ? (
+								<ComposerSkillMenu
+									skillOptions={skillOptions}
+									skillActiveIndex={skillActiveIndex}
+									onAttachSkill={attachTemplateSkill}
+									onSkillActiveIndexChange={setSkillActiveIndex}
+								/>
+							) : null}
+							{showSlashMenu ? (
+								<ComposerSlashMenu
+									slashOptions={slashOptions}
+									slashActiveIndex={slashActiveIndex}
+									onAttachSlashCommand={attachTemplateSlashCommand}
+									onSlashActiveIndexChange={setSlashActiveIndex}
+								/>
+							) : null}
+							<div className="px-2.5 py-2">
+								<ComposerInlineInput
+									ref={templateInputRef}
+									id={`${baseId}-prompt`}
+									standalone
+									value={activeDraft.prompt}
+									onValueChange={(nextPrompt) => {
+										setDraft((prev) =>
+											prev ? { ...prev, prompt: nextPrompt } : prev,
+										);
+										setMenuDismissed(false);
+										setMentionActiveIndex(0);
+										setSkillActiveIndex(0);
+										setSlashActiveIndex(0);
+									}}
+									onCaretChange={setTemplateCaret}
+									onKeyDown={onTemplateKeyDown}
+									labelForPath={labelForPath}
+									skillLabel={skillLabel}
+									placeholder={t("composer.customize.promptPlaceholder")}
+									placeholderClassName="py-0 text-xs leading-5"
+									className="min-h-[64px] max-h-40 py-0 text-xs leading-5"
+									aria-labelledby={`${baseId}-prompt-label`}
+									aria-expanded={menuOpen}
+									aria-autocomplete="list"
+									aria-controls={
+										showMentionMenu
+											? "agent-mention-menu"
+											: showSkillMenu
+												? "agent-skill-menu"
+												: showSlashMenu
+													? "agent-slash-menu"
+													: undefined
+									}
+									aria-activedescendant={
+										showMentionMenu && mentionOptions.length > 0
+											? `agent-mention-option-${mentionActiveIndex}`
+											: showSkillMenu
+												? `agent-skill-option-${skillActiveIndex}`
+												: showSlashMenu
+													? `agent-slash-option-${slashActiveIndex}`
+													: undefined
+									}
+								/>
+							</div>
+							<div className="flex flex-wrap items-center gap-1 border-border/60 border-t px-2 py-1">
+								{hasAnyCompletionContext ? (
+									<>
+										{hasSlashCompletions ? (
+											<button
+												type="button"
+												data-composer-trigger-button="true"
+												onMouseDown={(event) => event.preventDefault()}
+												onClick={() => insertTriggerChar("/")}
+												className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+											>
+												<SquareTerminal className="size-3" />
+												<span className="font-mono">/</span>
+												<span>{t("composer.customize.triggerCommand")}</span>
+											</button>
+										) : null}
+										{hasSkillCompletions ? (
+											<button
+												type="button"
+												data-composer-trigger-button="true"
+												onMouseDown={(event) => event.preventDefault()}
+												onClick={() => insertTriggerChar("$")}
+												className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+											>
+												<Sparkles className="size-3" />
+												<span className="font-mono">$</span>
+												<span>{t("composer.customize.triggerSkill")}</span>
+											</button>
+										) : null}
+										{hasMentionCompletions ? (
+											<button
+												type="button"
+												data-composer-trigger-button="true"
+												onMouseDown={(event) => event.preventDefault()}
+												onClick={() => insertTriggerChar("@")}
+												className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+											>
+												<AtSign className="size-3" />
+												<span>{t("composer.customize.triggerMention")}</span>
+											</button>
+										) : null}
+									</>
+								) : (
+									<span className="px-0.5 text-[11px] text-muted-foreground/80">
+										{t("composer.customize.templateSessionHint")}
+									</span>
+								)}
+							</div>
+						</div>
+					</PopoverAnchor>
+				</Popover>
+			</div>
+		</>
+	);
+
+	const renderShowInAddMenuCheckbox = (activeDraft: ActionDraft) => (
+		<div className="flex items-center gap-2">
+			<Checkbox
+				id={`${baseId}-show-in-add-menu`}
+				checked={activeDraft.showInAddMenu}
+				onCheckedChange={(checked) =>
+					setDraft((prev) =>
+						prev ? { ...prev, showInAddMenu: checked === true } : prev,
+					)
+				}
+			/>
+			<Label
+				htmlFor={`${baseId}-show-in-add-menu`}
+				className="cursor-pointer text-xs font-normal text-muted-foreground hover:text-foreground"
+			>
+				{t("composer.customize.showInAddMenu")}
+			</Label>
+		</div>
+	);
+
+	const activeEditorDraft = editorOnly ? (draft ?? createEmptyDraft()) : null;
+
+	return (
+		<Dialog open={open} onOpenChange={onOpenChange}>
+			<DialogContent
+				className="apple-glass-popover flex max-h-[82vh] flex-col gap-3 rounded-2xl border-foreground/[0.08] sm:max-w-lg"
+				onInteractOutside={(event) => {
+					if (
+						event.target instanceof HTMLElement &&
+						event.target.closest('[data-slot="popover-content"]')
+					) {
+						event.preventDefault();
+					}
+				}}
+				onEscapeKeyDown={(event) => {
+					if (menuOpenRef.current) {
+						event.preventDefault();
+						setMenuDismissed(true);
+						return;
+					}
+					if (!editorOnly && draft) {
+						event.preventDefault();
+						openDraft(null);
+					}
+				}}
+			>
+				{editorOnly && activeEditorDraft ? (
+					<>
+						<DialogHeader>
+							<DialogTitle className="flex items-center gap-2 text-base font-medium tracking-[-0.012em]">
+								<span className="flex size-6 items-center justify-center rounded-lg bg-foreground/[0.06] text-muted-foreground">
+									{activeEditorDraft.mode === "edit" ? (
+										<Pencil className="size-3.5" />
+									) : (
+										<Zap className="size-3.5" />
+									)}
+								</span>
+								<span>
+									{activeEditorDraft.mode === "edit"
+										? t("composer.customize.editAction")
+										: t("composer.customize.newAction")}
+								</span>
+							</DialogTitle>
+						</DialogHeader>
+
+						<div className="min-h-0 flex-1 space-y-3 overflow-y-auto pr-0.5 pb-1">
+							{renderDraftFields(activeEditorDraft)}
+							<div className="pt-0.5">
+								{renderShowInAddMenuCheckbox(activeEditorDraft)}
+							</div>
+						</div>
+
+						<DialogFooter>
+							<Button
+								type="button"
+								variant="ghost"
+								size="sm"
+								className="apple-press rounded-xl"
+								onClick={() => onOpenChange(false)}
+							>
+								{t("composer.customize.cancel")}
+							</Button>
+							<Button
+								type="button"
+								size="sm"
+								className="apple-press rounded-xl"
+								disabled={!canSaveDraft}
+								onClick={handleSaveDraft}
+							>
+								{t("composer.customize.save")}
+							</Button>
+						</DialogFooter>
+					</>
+				) : (
+					<>
+						<DialogHeader>
+							<DialogTitle className="flex items-center gap-2 text-base font-medium tracking-[-0.012em]">
+								<span className="flex size-6 items-center justify-center rounded-lg bg-foreground/[0.06] text-muted-foreground">
+									<SlidersHorizontal className="size-3.5" />
+								</span>
+								<span>{t("composer.customize.title")}</span>
+							</DialogTitle>
+						</DialogHeader>
+
+						{/* Sliding segmented control */}
+						<div
+							role="tablist"
+							aria-label={t("composer.customize.title")}
+							className="relative grid shrink-0 grid-cols-2 rounded-xl bg-foreground/[0.055] p-1"
+						>
+							<span
+								aria-hidden
+								className={cn(
+									"pointer-events-none absolute top-1 bottom-1 left-1 w-[calc(50%-4px)] rounded-lg bg-background shadow-raised transition-transform duration-150 ease-[var(--motion-ease-out)] motion-reduce:transition-none",
+									tab === "addMenu" && "translate-x-full",
+								)}
+							/>
+							<button
+								type="button"
+								role="tab"
+								aria-selected={tab === "quickActions"}
+								onClick={() => setTab("quickActions")}
+								className={cn(
+									"relative z-10 flex items-center justify-center gap-1.5 rounded-lg py-1.5 text-xs font-medium transition-colors duration-100",
+									tab === "quickActions"
+										? "text-foreground"
+										: "text-muted-foreground hover:text-foreground",
+								)}
+							>
+								<Zap className="size-3.5" />
+								<span>{t("composer.customize.tabQuickActions")}</span>
+							</button>
+							<button
+								type="button"
+								role="tab"
+								aria-selected={tab === "addMenu"}
+								onClick={() => {
+									setTab("addMenu");
+									openDraft(null);
+								}}
+								className={cn(
+									"relative z-10 flex items-center justify-center gap-1.5 rounded-lg py-1.5 text-xs font-medium transition-colors duration-100",
+									tab === "addMenu"
+										? "text-foreground"
+										: "text-muted-foreground hover:text-foreground",
+								)}
+							>
+								<Plus className="size-3.5" />
+								<span>{t("composer.customize.tabAddMenu")}</span>
+							</button>
+						</div>
+
+						<div className="min-h-0 flex-1 overflow-y-auto pr-0.5">
+							{tab === "quickActions" ? (
+								<div className="space-y-3 pb-1">
+									{/* Quick bar visibility toggle */}
+									<div className="flex items-center justify-between gap-3 rounded-xl border border-border/70 bg-muted/30 px-3 py-2">
+										<Label
+											htmlFor={`${baseId}-quick-bar-visible`}
+											className="cursor-pointer text-xs font-medium text-foreground"
+										>
+											{t("composer.customize.showQuickBar")}
+										</Label>
+										<Switch
+											id={`${baseId}-quick-bar-visible`}
+											size="sm"
+											checked={quickBarVisible}
+											onCheckedChange={setQuickBarVisible}
+										/>
+									</div>
+
+									{/* Inline add/edit form replaces the list while open */}
+									{draft ? (
+										<div className="space-y-2.5 rounded-xl border border-border bg-muted/35 p-3">
+											<div className="flex items-center justify-between gap-2">
+												<span className="text-xs font-medium text-foreground">
+													{draft.mode === "edit"
+														? t("composer.customize.editAction")
+														: t("composer.customize.newAction")}
+												</span>
+												<Button
+													type="button"
+													variant="ghost"
+													size="icon-xs"
+													aria-label={t("composer.customize.cancel")}
+													onClick={() => openDraft(null)}
+												>
+													<X className="size-3.5" />
+												</Button>
+											</div>
+
+											{renderDraftFields(draft)}
+
+											{/* Also show in + menu */}
+											<div className="flex items-center justify-between gap-2 pt-0.5">
+												{renderShowInAddMenuCheckbox(draft)}
+												<div className="flex items-center gap-1.5">
+													<Button
+														type="button"
+														variant="ghost"
+														size="xs"
+														onClick={() => openDraft(null)}
+													>
+														{t("composer.customize.cancel")}
+													</Button>
+													<Button
+														type="button"
+														size="xs"
+														disabled={!canSaveDraft}
+														onClick={handleSaveDraft}
+													>
+														{t("composer.customize.save")}
+													</Button>
+												</div>
+											</div>
+										</div>
+									) : (
+										<>
+											<div className="flex items-center justify-between gap-2">
+												<p className="text-xs text-muted-foreground">
+													{t("composer.customize.insertHint")}
+												</p>
+												<Button
+													type="button"
+													variant="outline"
+													size="xs"
+													className="shrink-0"
+													onClick={() => openDraft(createEmptyDraft())}
+												>
+													<Plus className="size-3" />
+													<span>{t("composer.customize.addAction")}</span>
+												</Button>
+											</div>
+
+											{/* Ordered quick actions list */}
+											<div
+												ref={quickListRef}
+												className={cn(
+													"rounded-xl border border-border/70 bg-background/60 p-1",
+													dragQuickId &&
+														"cursor-grabbing select-none ring-1 ring-primary/25",
+												)}
+											>
+												{quickActions.length === 0 ? (
+													<p className="px-3 py-5 text-center text-xs text-muted-foreground">
+														{t("composer.customize.emptyQuickActions")}
+													</p>
+												) : (
+													<ul className="max-h-[min(20rem,46vh)] space-y-0.5 overflow-y-auto overscroll-contain">
+														{quickActions.map((action) => {
+															const isBuiltin = action.kind === "builtin";
+															const isDragged = dragQuickId === action.id;
+															const dropTarget =
+																dragOverQuick?.id === action.id && !isDragged
+																	? dragOverQuick.position
+																	: null;
+															return (
+																<li
+																	key={action.id}
+																	draggable
+																	onDragStart={(event) => {
+																		setDragQuickId(action.id);
+																		event.dataTransfer.effectAllowed = "move";
+																		event.dataTransfer.setData(
+																			"text/plain",
+																			action.id,
+																		);
+																	}}
+																	onDragOver={(event) => {
+																		if (!dragQuickId) {
+																			return;
+																		}
+																		autoScrollQuickList(event);
+																		if (isDragged) {
+																			return;
+																		}
+																		event.preventDefault();
+																		event.dataTransfer.dropEffect = "move";
+																		const rect =
+																			event.currentTarget.getBoundingClientRect();
+																		const position =
+																			event.clientY - rect.top < rect.height / 2
+																				? "before"
+																				: "after";
+																		setDragOverQuick((prev) =>
+																			prev?.id === action.id &&
+																			prev.position === position
+																				? prev
+																				: { id: action.id, position },
+																		);
+																	}}
+																	onDragLeave={(event) => {
+																		const next = event.relatedTarget;
+																		if (
+																			next instanceof Node &&
+																			event.currentTarget.contains(next)
+																		) {
+																			return;
+																		}
+																		setDragOverQuick((prev) =>
+																			prev?.id === action.id ? null : prev,
+																		);
+																	}}
+																	onDrop={(event) => {
+																		event.preventDefault();
+																		if (
+																			dragQuickId &&
+																			dragQuickId !== action.id
+																		) {
+																			reorderQuickActions(
+																				dragQuickId,
+																				action.id,
+																				dragOverQuick?.position ?? "before",
+																			);
+																		}
+																		setDragQuickId(null);
+																		setDragOverQuick(null);
+																	}}
+																	onDragEnd={() => {
+																		setDragQuickId(null);
+																		setDragOverQuick(null);
+																	}}
+																	className={cn(
+																		"relative flex items-center gap-1.5 rounded-lg px-2 py-1.5 transition-[background-color,opacity,transform,box-shadow] duration-150",
+																		!isDragged && "hover:bg-muted/45",
+																		dropTarget && "bg-muted/55",
+																		isDragged &&
+																			"scale-[0.985] bg-muted/70 opacity-55 ring-1 ring-border",
+																	)}
+																>
+																	{dropTarget ? (
+																		<span
+																			aria-hidden
+																			className={cn(
+																				"pointer-events-none absolute inset-x-1 h-0.5 rounded-full bg-primary",
+																				dropTarget === "before"
+																					? "-top-px"
+																					: "-bottom-px",
+																			)}
+																		/>
+																	) : null}
+																	<GripVertical
+																		aria-hidden
+																		className="size-3.5 shrink-0 cursor-grab text-muted-foreground/50 active:cursor-grabbing"
+																	/>
+																	<div className="min-w-0 flex-1">
+																		<div className="flex items-center gap-1.5">
+																			<span className="truncate text-xs font-medium text-foreground">
+																				{actionDisplayLabel(action)}
+																			</span>
+																			{action.kind !== "builtin" &&
+																			action.showInAddMenu ? (
+																				<span className="shrink-0 rounded bg-muted px-1 py-0.5 text-[10px] font-medium text-muted-foreground">
+																					{t(
+																						"composer.customize.inAddMenuBadge",
+																					)}
+																				</span>
+																			) : null}
+																		</div>
+																		<p className="truncate text-[11px] text-muted-foreground">
+																			{renderActionSubtitle(action)}
+																		</p>
+																	</div>
+																	<div className="flex shrink-0 items-center gap-0.5">
+																		{!isBuiltin ? (
+																			<Button
+																				type="button"
+																				variant="ghost"
+																				size="icon-xs"
+																				aria-label={t("composer.quickBar.edit")}
+																				title={t("composer.quickBar.edit")}
+																				onClick={() =>
+																					openDraft(
+																						createDraftFromAction(action),
+																					)
+																				}
+																			>
+																				<Pencil className="size-3" />
+																			</Button>
+																		) : null}
+																		<Button
+																			type="button"
+																			variant="ghost"
+																			size="icon-xs"
+																			aria-label={
+																				isBuiltin
+																					? t("composer.quickBar.unpin")
+																					: t("composer.quickBar.remove")
+																			}
+																			title={
+																				isBuiltin
+																					? t("composer.quickBar.unpin")
+																					: t("composer.quickBar.remove")
+																			}
+																			onClick={() =>
+																				removeQuickAction(action.id)
+																			}
+																		>
+																			{isBuiltin ? (
+																				<PinOff className="size-3 text-muted-foreground" />
+																			) : (
+																				<Trash2 className="size-3 text-muted-foreground" />
+																			)}
+																		</Button>
+																	</div>
+																</li>
+															);
+														})}
+													</ul>
+												)}
+											</div>
+
+											{/* Pin built-in "+" menu items */}
+											<div className="space-y-1.5 pt-0.5">
+												<p className="px-0.5 text-xs font-medium text-muted-foreground">
+													{t("composer.customize.pinBuiltinsLabel")}
+												</p>
+												<div className="flex flex-wrap gap-1.5">
+													{addMenuOrder.map((builtinId) => {
+														const meta = COMPOSER_ADD_BUILTIN_META[builtinId];
+														const Icon = meta.icon;
+														const pinned = hasPinnedBuiltin(
+															quickActions,
+															builtinId,
+														);
+														return (
+															<button
+																key={builtinId}
+																type="button"
+																aria-pressed={pinned}
+																onClick={() => togglePinBuiltin(builtinId)}
+																className={cn(
+																	"apple-press inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium transition-colors",
+																	pinned
+																		? "bg-primary/12 text-foreground ring-1 ring-inset ring-primary/30"
+																		: "bg-foreground/[0.045] text-muted-foreground hover:bg-foreground/[0.08] hover:text-foreground",
+																)}
+															>
+																<Icon className="size-3" />
+																<span>{t(meta.labelKey)}</span>
+																<Pin
+																	className={cn(
+																		"size-2.5 transition-opacity",
+																		pinned ? "opacity-90" : "opacity-35",
+																	)}
+																/>
+															</button>
+														);
+													})}
+												</div>
+											</div>
+										</>
+									)}
+								</div>
+							) : (
+								<div className="space-y-3.5 pb-1">
+									{/* Built-in + menu items */}
+									<div className="space-y-1.5">
+										<p className="px-0.5 text-xs font-medium text-muted-foreground">
+											{t("composer.customize.addMenuBuiltinsTitle")}
+										</p>
+										<ul className="space-y-0.5 rounded-xl border border-border/70 bg-background/60 p-1">
+											{addMenuOrder.map((builtinId, index) => {
+												const meta = COMPOSER_ADD_BUILTIN_META[builtinId];
+												const Icon = meta.icon;
+												const label = t(meta.labelKey);
+												const visible = !hiddenSet.has(builtinId);
+												const pinned = hasPinnedBuiltin(
+													quickActions,
+													builtinId,
+												);
+												return (
+													<li
+														key={builtinId}
+														draggable
+														onDragStart={(event) => {
+															setDragBuiltinId(builtinId);
+															event.dataTransfer.effectAllowed = "move";
+															event.dataTransfer.setData(
+																"text/plain",
+																builtinId,
+															);
+														}}
+														onDragOver={(event) => {
+															if (
+																!dragBuiltinId ||
+																dragBuiltinId === builtinId
+															) {
+																return;
+															}
+															event.preventDefault();
+															event.dataTransfer.dropEffect = "move";
+															if (dragOverBuiltinId !== builtinId) {
+																setDragOverBuiltinId(builtinId);
+															}
+														}}
+														onDragLeave={() => {
+															if (dragOverBuiltinId === builtinId) {
+																setDragOverBuiltinId(null);
+															}
+														}}
+														onDrop={(event) => {
+															event.preventDefault();
+															if (
+																dragBuiltinId &&
+																dragBuiltinId !== builtinId
+															) {
+																reorderAddMenuItems(dragBuiltinId, builtinId);
+															}
+															setDragBuiltinId(null);
+															setDragOverBuiltinId(null);
+														}}
+														onDragEnd={() => {
+															setDragBuiltinId(null);
+															setDragOverBuiltinId(null);
+														}}
+														className={cn(
+															"flex items-center gap-2 rounded-lg px-2 py-1.5 transition-colors hover:bg-muted/45",
+															!visible && "opacity-60",
+															dragOverBuiltinId === builtinId &&
+																"bg-muted/70 ring-1 ring-primary/40",
+															dragBuiltinId === builtinId && "opacity-50",
+														)}
+													>
+														<GripVertical
+															aria-hidden
+															className="size-3.5 shrink-0 cursor-grab text-muted-foreground/50 active:cursor-grabbing"
+														/>
+														<Icon className="size-3.5 shrink-0 text-muted-foreground" />
+														<span className="min-w-0 flex-1 truncate text-xs font-medium text-foreground">
+															{label}
+														</span>
+														<div className="flex shrink-0 items-center gap-0.5">
+															<Button
+																type="button"
+																variant="ghost"
+																size="icon-xs"
+																disabled={index === 0}
+																aria-label={t("composer.customize.moveUp")}
+																title={t("composer.customize.moveUp")}
+																onClick={() => moveAddMenuItem(builtinId, -1)}
+															>
+																<ChevronUp className="size-3.5" />
+															</Button>
+															<Button
+																type="button"
+																variant="ghost"
+																size="icon-xs"
+																disabled={index === addMenuOrder.length - 1}
+																aria-label={t("composer.customize.moveDown")}
+																title={t("composer.customize.moveDown")}
+																onClick={() => moveAddMenuItem(builtinId, 1)}
+															>
+																<ChevronDown className="size-3.5" />
+															</Button>
+															<Button
+																type="button"
+																variant="ghost"
+																size="icon-xs"
+																aria-pressed={pinned}
+																aria-label={
+																	pinned
+																		? t("composer.addMenu.unpinFromBar")
+																		: t("composer.addMenu.pinToBar")
+																}
+																title={
+																	pinned
+																		? t("composer.addMenu.unpinFromBar")
+																		: t("composer.addMenu.pinToBar")
+																}
+																onClick={() => togglePinBuiltin(builtinId)}
+																className={cn(
+																	pinned && "bg-primary/10 text-primary",
+																)}
+															>
+																{pinned ? (
+																	<PinOff className="size-3" />
+																) : (
+																	<Pin className="size-3 text-muted-foreground" />
+																)}
+															</Button>
+															<div className="pl-1">
+																<Switch
+																	size="sm"
+																	checked={visible}
+																	aria-label={t(
+																		"composer.customize.visibleAria",
+																		{ label },
+																	)}
+																	onCheckedChange={(checked) =>
+																		setAddMenuItemVisible(builtinId, checked)
+																	}
+																/>
+															</div>
+														</div>
+													</li>
+												);
+											})}
+										</ul>
+									</div>
+
+									{/* Custom quick actions in + menu */}
+									<div className="space-y-1.5">
+										<p className="px-0.5 text-xs font-medium text-muted-foreground">
+											{t("composer.customize.addMenuCustomTitle")}
+										</p>
+										<div className="rounded-xl border border-border/70 bg-background/60 p-1">
+											{customQuickActions.length === 0 ? (
+												<p className="px-3 py-3 text-center text-xs text-muted-foreground">
+													{t("composer.customize.addMenuCustomEmpty")}
+												</p>
+											) : (
+												<ul className="space-y-0.5">
+													{customQuickActions.map((action) => {
+														const Icon = actionIcon(action);
+														return (
+															<li
+																key={action.id}
+																className="flex items-center gap-2 rounded-lg px-2 py-1.5 hover:bg-muted/45"
+															>
+																<Icon className="size-3.5 shrink-0 text-muted-foreground" />
+																<div className="min-w-0 flex-1">
+																	<p className="truncate text-xs font-medium text-foreground">
+																		{action.label}
+																	</p>
+																	<p className="truncate text-[11px] text-muted-foreground">
+																		{renderActionSubtitle(action)}
+																	</p>
+																</div>
+																<Switch
+																	size="sm"
+																	checked={action.showInAddMenu === true}
+																	aria-label={t(
+																		"composer.customize.showInAddMenuAria",
+																		{ label: action.label },
+																	)}
+																	onCheckedChange={(checked) =>
+																		updateQuickAction(action.id, {
+																			showInAddMenu: checked ? true : undefined,
+																		})
+																	}
+																/>
+															</li>
+														);
+													})}
+												</ul>
+											)}
+										</div>
+									</div>
+								</div>
+							)}
+						</div>
+
+						<DialogFooter className="sm:items-center sm:justify-between">
+							<Button
+								type="button"
+								variant="ghost"
+								size="sm"
+								className="apple-press rounded-xl text-muted-foreground hover:text-foreground"
+								onClick={() => {
+									resetDefaults();
+									openDraft(null);
+								}}
+							>
+								<RotateCcw className="size-3.5" />
+								<span>{t("composer.customize.resetDefaults")}</span>
+							</Button>
+							<Button
+								type="button"
+								size="sm"
+								className="apple-press rounded-xl"
+								onClick={() => onOpenChange(false)}
+							>
+								{t("composer.customize.done")}
+							</Button>
+						</DialogFooter>
+					</>
+				)}
+			</DialogContent>
+		</Dialog>
+	);
+}

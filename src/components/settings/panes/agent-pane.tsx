@@ -8,6 +8,7 @@ import {
 	AgentCatalogRows,
 	RemoteAgentCatalogRow,
 } from "@/components/settings/panes/agent/agent-catalog-rows";
+import { AgentComposerQuickActionsBlock } from "@/components/settings/panes/agent/agent-composer-quick-actions-block";
 import {
 	AgentCustomForm,
 	type CustomAgentFormDraft,
@@ -242,6 +243,8 @@ export function AgentPane({
 
 			<AgentPersonalPromptBlock settings={settings} patch={patch} />
 			{vaultPath && <InstructionsBlock key={vaultPath} path={vaultPath} />}
+
+			<AgentComposerQuickActionsBlock />
 
 			<SettingsSectionLabel className="mt-4">
 				{t("agent.pdfAsk.section")}
