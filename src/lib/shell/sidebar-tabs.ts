@@ -69,6 +69,7 @@ export type SidebarAgentTarget = {
 };
 /** Vault file browser: left preview, right tree. */
 export type SidebarFilesTarget = { kind: "files" };
+export type SidebarFilesFocusRequest = { relPath: string; nonce: number };
 /** Vault knowledge graph (Markdown wikilinks + paper citations). */
 export type SidebarGraphTarget = { kind: "graph" };
 /** Embedded shell. `cwd` is only the starting directory, never a session id:
@@ -129,6 +130,26 @@ export const sidebarChatState = createStore<{
 export const sidebarSwarmState = createStore<{
 	swarmId: string | null;
 }>(() => ({ swarmId: null }));
+
+export const sidebarFilesFocusState = createStore<{
+	request: SidebarFilesFocusRequest | null;
+}>(() => ({ request: null }));
+
+let sidebarFilesFocusNonce = 0;
+
+export function focusSidebarFilesPath(relPath: string): void {
+	const normalized = normalizePath(relPath);
+	if (!normalized) return;
+	sidebarFilesFocusState.setState({
+		request: { relPath: normalized, nonce: ++sidebarFilesFocusNonce },
+	});
+}
+
+export function clearSidebarFilesFocus(nonce: number): void {
+	if (sidebarFilesFocusState.getState().request?.nonce === nonce) {
+		sidebarFilesFocusState.setState({ request: null });
+	}
+}
 
 type DockOptions = {
 	title: (target: SidebarPanelTarget) => string;

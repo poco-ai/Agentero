@@ -56,10 +56,18 @@ import {
 	refreshVaultReview,
 	reviewStore,
 } from "@/lib/review/store";
-import type { SidebarPanelParams } from "@/lib/shell/sidebar-tabs";
+import {
+	clearSidebarFilesFocus,
+	type SidebarPanelParams,
+	sidebarFilesFocusState,
+} from "@/lib/shell/sidebar-tabs";
 import type { FileNode } from "@/lib/vault";
 import { joinVaultPath } from "@/lib/vault/path";
-import { getVaultPath, vaultLoadGeneration } from "@/lib/vault/store";
+import {
+	getVaultPath,
+	loadDirChildren,
+	vaultLoadGeneration,
+} from "@/lib/vault/store";
 import {
 	collectSidebarPickerTree,
 	filterSidebarPickerTree,
@@ -67,6 +75,7 @@ import {
 	sidebarLauncherFileTarget,
 	sidebarPaperPdf,
 	sidebarPickerFileTarget,
+	sidebarVaultRelative,
 } from "@/lib/workspace/sidebar-files";
 import { createViewId } from "@/lib/workspace/tabs/model";
 import { SidebarFilePreview } from "./sidebar-file-view";
@@ -119,6 +128,24 @@ function indexPickerNodes(nodes: FileNode[]): Map<string, FileNode> {
 	};
 	visit(nodes);
 	return index;
+}
+
+/** First openable file in a folder tree (breadth-first through nested folders). */
+function firstOpenableFileTarget(
+	vault: string,
+	node: FileNode,
+): SidebarFileTarget | null {
+	const queue = [...(node.children ?? [])];
+	for (let index = 0; index < queue.length; index++) {
+		const child = queue[index];
+		if (child.kind === "file") {
+			const target = sidebarLauncherFileTarget(vault, child.path);
+			if (target) return target;
+		} else if (child.children?.length) {
+			queue.push(...child.children);
+		}
+	}
+	return null;
 }
 
 function CrumbMenu({
@@ -217,6 +244,7 @@ export function SidebarFilesPanel({
 	const confirmedChanges = useStore(reviewStore, (s) => s.confirmed);
 	const reviewRevision = useStore(reviewStore, (s) => s.revision);
 	const pendingDiffRequest = useStore(reviewStore, (s) => s.pendingDiffRequest);
+	const filesFocusRequest = useStore(sidebarFilesFocusState, (s) => s.request);
 	const previewBusyRef = useRef(false);
 	const splitRef = useRef<HTMLDivElement>(null);
 	const dragRef = useRef<{
@@ -366,46 +394,74 @@ export function SidebarFilesPanel({
 		return joinVaultPath(vaultPath, rel);
 	};
 
-	const previewNode = async (node: FileNode) => {
-		if (previewBusyRef.current) return;
-		const vault = getVaultPath();
-		if (!vault) return;
-		const generation = vaultLoadGeneration();
-		const canOpen = () =>
-			getVaultPath() === vault &&
-			vaultLoadGeneration() === generation &&
-			api.isVisible;
-		previewBusyRef.current = true;
-		try {
-			// A paper row opens its PDF; papers without one fall back to their
-			// first openable document (e.g. NOTES.md).
-			let target =
-				node.kind === "directory"
-					? await sidebarPaperPdf(vault, node.path)
-					: sidebarLauncherFileTarget(vault, node.path);
-			if (!target && node.kind === "directory") {
-				const child = node.children?.find(
-					(candidate) =>
-						candidate.kind === "file" &&
-						Boolean(sidebarLauncherFileTarget(vault, candidate.path)),
-				);
-				target = child ? sidebarLauncherFileTarget(vault, child.path) : null;
+	const previewNode = useCallback(
+		async (node: FileNode) => {
+			if (previewBusyRef.current) return;
+			const vault = getVaultPath();
+			if (!vault) return;
+			const generation = vaultLoadGeneration();
+			const canOpen = () =>
+				getVaultPath() === vault &&
+				vaultLoadGeneration() === generation &&
+				api.isVisible;
+			previewBusyRef.current = true;
+			try {
+				// A paper row opens its PDF; papers without one fall back to their
+				// first openable document (e.g. NOTES.md).
+				let target =
+					node.kind === "directory"
+						? await sidebarPaperPdf(vault, node.path)
+						: sidebarLauncherFileTarget(vault, node.path);
+				if (!target && node.kind === "directory") {
+					target = firstOpenableFileTarget(vault, node);
+				}
+				if (!target) {
+					if (canOpen()) notifyError(t("sidebarTabs.unsupportedFile"));
+					return;
+				}
+				if (!canOpen()) return;
+				setPreview({ id: createViewId(), target });
+				setDiffSelection(null);
+				setViewMode("preview");
+			} catch (error) {
+				if (canOpen()) notifyError(errorText(error));
+			} finally {
+				previewBusyRef.current = false;
 			}
-			if (!target) {
-				if (canOpen()) notifyError(t("sidebarTabs.unsupportedFile"));
-				return;
-			}
-			if (!canOpen()) return;
-			setPreview({ id: createViewId(), target });
-			setDiffSelection(null);
-			setViewMode("preview");
-		} catch (error) {
-			if (canOpen()) notifyError(errorText(error));
-		} finally {
-			previewBusyRef.current = false;
-		}
-	};
+		},
+		[api, t],
+	);
 	const previewFromCrumb = (node: FileNode) => void previewNode(node);
+
+	// External navigation (mention chips) reveals the requested folder and
+	// previews its paper PDF or first openable file, matching a tree click.
+	useEffect(() => {
+		const request = filesFocusRequest;
+		if (!request || !vaultPath || !visible || !railOpen) return;
+		if (previewBusyRef.current) return;
+		const rel = sidebarVaultRelative(vaultPath, request.relPath);
+		if (!rel) return;
+		const node = pickerIndex.get(joinVaultPath(vaultPath, rel));
+		if (!node) {
+			if (!treeLoading) clearSidebarFilesFocus(request.nonce);
+			return;
+		}
+		if (node.kind === "directory" && node.childrenPending) {
+			void loadDirChildren(node.path);
+			return;
+		}
+		clearSidebarFilesFocus(request.nonce);
+		void previewNode(node);
+	}, [
+		filesFocusRequest,
+		pickerIndex,
+		previewNode,
+		railOpen,
+		treeLoading,
+		vaultPath,
+		visible,
+	]);
+
 	// A crumb opens its parent's child list with that folder expanded/selected.
 	const renderCrumb = (label: string, depth: number) => {
 		if (!vaultPath) return null;
