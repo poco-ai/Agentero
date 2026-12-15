@@ -129,11 +129,14 @@ fn load(root: &Path) -> Result<State, AppError> {
     serde_json::from_slice(&fs::read(path)?).map_err(|e| AppError::message(e.to_string()))
 }
 
-pub(super) fn bootstrap(root: &Path, created: &mut Vec<String>) -> Result<(), AppError> {
-    let state = State {
+fn initial_state() -> State {
+    State {
         installed: bundle(),
         ..Default::default()
-    };
+    }
+}
+
+pub(super) fn bootstrap(root: &Path, created: &mut Vec<String>) -> Result<(), AppError> {
     for (rel, content) in files() {
         let path = checked(root, rel)?;
         fs::create_dir_all(path.parent().unwrap())?;
@@ -142,7 +145,7 @@ pub(super) fn bootstrap(root: &Path, created: &mut Vec<String>) -> Result<(), Ap
     }
     let path = checked(root, STATE)?;
     fs::create_dir_all(path.parent().unwrap())?;
-    crate::fs::json_store(&path, &state)?;
+    crate::fs::json_store_with(&path, &initial_state(), &crate::fs::AtomicOpts::OWNER_ONLY)?;
     Ok(())
 }
 

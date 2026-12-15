@@ -174,6 +174,34 @@ fn replace(
     Ok(())
 }
 
+// Remove only empty directories belonging to packages that were absent
+// before this install. Preserve unrelated files, even after an interruption.
+fn prune_new_packages(root: &Path, installed: &Bundle, restored: &Bundle) -> Result<(), AppError> {
+    for (id, files) in installed {
+        if id.ends_with(".md") || !restored.get(id).is_some_and(Files::is_empty) {
+            continue;
+        }
+        let base = checked(root, &location(id))?;
+        for rel in files.keys() {
+            let path = checked(root, rel)?;
+            for dir in path
+                .ancestors()
+                .skip(1)
+                .take_while(|p| p.starts_with(&base))
+            {
+                if let Err(e) = fs::remove_dir(dir) {
+                    match e.kind() {
+                        std::io::ErrorKind::NotFound => continue,
+                        std::io::ErrorKind::DirectoryNotEmpty => break,
+                        _ => return Err(e.into()),
+                    }
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
 fn recover(root: &Path) -> Result<(), AppError> {
     let path = checked(root, JOURNAL)?;
     if !path.try_exists()? {
@@ -208,6 +236,9 @@ fn recover(root: &Path) -> Result<(), AppError> {
             }
             replace(root, &rel, current.as_deref(), old.as_deref())?;
         }
+        prune_new_packages(root, &changes.after, &changes.before)?;
+    } else {
+        prune_new_packages(root, &changes.before, &changes.after)?;
     }
     fs::remove_file(path)?;
     Ok(())
@@ -405,7 +436,8 @@ pub fn maintain(root: &Path, req: InstructionRequest) -> Result<Plan, AppError> 
                 if merging
                     && (base.is_none()
                         || status != "modified"
-                        || version(&current) >= version(new) && version(new).is_some())
+                        || version(new).is_some()
+                            && (version(&current).is_none() || version(&current) >= version(new)))
                 {
                     return Err(stale());
                 }

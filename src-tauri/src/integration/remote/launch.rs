@@ -124,19 +124,7 @@ pub async fn ensure_remote_vault_skills(
     let updated = Vec::new();
     // Only an explicit, empty remote initialization can seed instructions.
     if locale.is_some() && session.fs.list("").await?.is_empty() {
-        for (rel, content) in vault::instructions::files() {
-            session
-                .fs
-                .write(
-                    rel,
-                    content.as_bytes(),
-                    WriteOpts {
-                        create_parents: true,
-                    },
-                )
-                .await?;
-            created.push(rel.to_owned());
-        }
+        vault::instructions::remote::bootstrap(session.fs.as_ref(), &mut created).await?;
     }
 
     let onboarding_files = locale.map(vault::bundled_onboarding_files);
@@ -195,7 +183,7 @@ pub async fn materialize_skills_to_work(session: &RemoteSession) -> Result<(), A
         {
             continue;
         }
-        // Copy a complete bounded text package or skip it. Never follow
+        // Copy a complete bounded package or skip it. Never follow
         // untrusted remote entry paths into the local work tree.
         let Ok(files) =
             vault::instructions::remote::read_package(session.fs.as_ref(), &e.name).await
@@ -206,10 +194,10 @@ pub async fn materialize_skills_to_work(session: &RemoteSession) -> Result<(), A
         if !files.contains_key(&entry) {
             continue;
         }
-        for (path, text) in files {
+        for (path, bytes) in files {
             let dest = session.work_root.join(path);
             std::fs::create_dir_all(dest.parent().unwrap())?;
-            std::fs::write(dest, text)?;
+            std::fs::write(dest, bytes)?;
         }
     }
     Ok(())

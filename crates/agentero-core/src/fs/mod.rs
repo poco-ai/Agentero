@@ -48,6 +48,10 @@ pub trait VaultFs: Send + Sync {
 
     async fn read(&self, rel: &str) -> Result<Vec<u8>, AppError>;
 
+    async fn create_new(&self, _rel: &str, _data: &[u8]) -> Result<(), AppError> {
+        Err(AppError::message("Exclusive creation is unavailable"))
+    }
+
     async fn write(&self, rel: &str, data: &[u8], opts: WriteOpts) -> Result<(), AppError>;
 
     async fn mkdir(&self, rel: &str) -> Result<(), AppError>;

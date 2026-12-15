@@ -227,6 +227,28 @@ impl VaultFs for SftpFs {
         .map_err(|_| sftp_timeout("read"))?
     }
 
+    async fn create_new(&self, rel: &str, data: &[u8]) -> Result<(), AppError> {
+        timeout(SFTP_OPERATION_TIMEOUT, async {
+            let abs = self.abs(rel)?;
+            let sftp = self.sftp.lock().await;
+            let mut file = sftp
+                .options()
+                .write(true)
+                .create_new(true)
+                .open(Path::new(&abs))
+                .await
+                .map_err(|e| AppError::message(format!("sftp create {abs}: {e}")))?;
+            file.write_all(data)
+                .await
+                .map_err(|e| AppError::message(format!("sftp write {abs}: {e}")))?;
+            file.close()
+                .await
+                .map_err(|e| AppError::message(format!("sftp close {abs}: {e}")))
+        })
+        .await
+        .map_err(|_| sftp_timeout("create"))?
+    }
+
     async fn write(&self, rel: &str, data: &[u8], opts: WriteOpts) -> Result<(), AppError> {
         timeout(SFTP_OPERATION_TIMEOUT, async {
             let abs = self.abs(rel)?;

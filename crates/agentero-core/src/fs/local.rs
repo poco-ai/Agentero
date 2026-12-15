@@ -113,6 +113,18 @@ impl VaultFs for LocalFs {
             .map_err(|e| AppError::message(format!("read {}: {e}", path.display())))
     }
 
+    async fn create_new(&self, rel: &str, data: &[u8]) -> Result<(), AppError> {
+        use tokio::io::AsyncWriteExt;
+        let mut file = fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(self.resolve(rel)?)
+            .await?;
+        file.write_all(data).await?;
+        file.flush().await?;
+        Ok(())
+    }
+
     async fn write(&self, rel: &str, data: &[u8], opts: WriteOpts) -> Result<(), AppError> {
         let path = self.resolve(rel)?;
         if opts.create_parents {
