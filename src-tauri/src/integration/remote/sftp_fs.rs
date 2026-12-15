@@ -197,6 +197,21 @@ impl VaultFs for SftpFs {
         .map_err(|_| sftp_timeout("stat"))?
     }
 
+    async fn stat_no_follow(&self, rel: &str) -> Result<FsFileMeta, AppError> {
+        timeout(SFTP_OPERATION_TIMEOUT, async {
+            let abs = self.abs(rel)?;
+            let sftp = self.sftp.lock().await;
+            let mut fs = sftp.fs();
+            let meta = fs
+                .symlink_metadata(Path::new(&abs))
+                .await
+                .map_err(|e| sftp_stat_error(&abs, e))?;
+            Ok(meta_to_fs(&meta))
+        })
+        .await
+        .map_err(|_| sftp_timeout("stat"))?
+    }
+
     async fn read(&self, rel: &str) -> Result<Vec<u8>, AppError> {
         timeout(SFTP_OPERATION_TIMEOUT, async {
             let abs = self.abs(rel)?;

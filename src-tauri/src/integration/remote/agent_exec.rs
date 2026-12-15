@@ -96,7 +96,7 @@ pub fn remote_agent_shell_command(
 /// proxy / Codex UA env pairs (pure helpers; implementation lives in core).
 pub use crate::core::remote::{proxy_env_from_map, REMOTE_PROXY_ENV_KEYS};
 
-fn shell_quote(s: &str) -> String {
+pub(super) fn shell_quote(s: &str) -> String {
     // Single-quote POSIX style
     if s.is_empty() {
         return "''".into();

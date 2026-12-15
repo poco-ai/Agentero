@@ -740,6 +740,7 @@ export function SettingsContent({
 									/>
 								) : (
 									<AgentPane
+										vaultPath={vaultPath}
 										settings={settings}
 										patch={patch}
 										onOpenDiagnostics={() => onSectionChange("doctor")}

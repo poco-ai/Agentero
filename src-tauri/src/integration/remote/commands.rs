@@ -488,8 +488,73 @@ pub async fn remote_disconnect(
     }
 }
 
-/// Seed bundled content and safely update untouched first-party skills in a
-/// remote vault without overwriting user files.
+use crate::features::vault::instructions::{
+    self, InstructionAction, InstructionPlan, InstructionRequest,
+};
+
+#[tauri::command]
+pub async fn vault_instructions(
+    app: tauri::AppHandle,
+    registry: State<'_, Arc<RemoteRegistry>>,
+    path: String,
+    request: InstructionRequest,
+) -> Result<ApiResult<InstructionPlan>, String> {
+    let mut root = std::path::PathBuf::from(&path);
+    let session = if let Some(id) = super::parse_remote_handle(&path) {
+        let session = try_session!(registry, id);
+        root = std::path::PathBuf::from(&session.remote_path);
+        Some(session)
+    } else {
+        None
+    };
+    let result = if let Some(remote) = session.as_ref().filter(|s| s.host != super::LOCAL_SIM_HOST)
+    {
+        match remote_instructions(remote, &request).await {
+            Ok(plan) => ApiResult::ok(plan),
+            Err(e) => map_err(e),
+        }
+    } else {
+        crate::core::blocking::run_blocking(move || match instructions::maintain(&root, request) {
+            Ok(plan) => ApiResult::ok(plan),
+            Err(e) => map_err(e),
+        })
+        .await
+    };
+    if result.data.as_ref().is_some_and(|p| !p.changed.is_empty()) {
+        crate::features::agent::service::emit_registry_changed(&app);
+    }
+    Ok(result)
+}
+
+// The helper executes on the authority's filesystem, with its own sync lock,
+// crash recovery and backups. Never retry a failed write over SFTP.
+async fn remote_instructions(
+    session: &RemoteSession,
+    request: &InstructionRequest,
+) -> Result<InstructionPlan, AppError> {
+    use super::agent_exec::shell_quote;
+    let script = format!(
+        r#"cd -- {} && "$HOME/.local/bin/agentero" --instructions-v1 {} {}"#,
+        shell_quote(&session.remote_path),
+        instructions::bundle_id(),
+        shell_quote(&serde_json::to_string(request)?)
+    );
+    let output = run_ssh_script(&session.destination, &session.options, &script).await;
+    match output.and_then(|out| Ok(serde_json::from_str::<InstructionPlan>(&out)?)) {
+        Ok(plan) => Ok(plan),
+        Err(_)
+            if matches!(
+                request.action,
+                InstructionAction::Inspect | InstructionAction::Preview | InstructionAction::OnOpen
+            ) =>
+        {
+            instructions::remote::readonly(session.fs.as_ref(), request).await
+        }
+        Err(e) => Err(e),
+    }
+}
+
+/// Bootstrap a fresh remote vault without replacing existing instructions.
 #[tauri::command]
 pub async fn remote_vault_ensure(
     registry: State<'_, Arc<RemoteRegistry>>,

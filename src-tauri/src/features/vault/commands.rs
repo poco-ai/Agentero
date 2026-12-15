@@ -23,12 +23,7 @@ pub async fn vault_create(path: String, locale: Option<String>) -> ApiResult<Cre
     .await
 }
 
-/// Ensure scaffold, seed missing bundled content, and safely update untouched
-/// first-party skills.
-///
-/// Call on vault open so app updates can ship new `.agents/skills/*` or onboarding
-/// content without requiring the user to re-run Create Vault. User-customized
-/// files are never overwritten.
+/// Ensure directories, localized onboarding and fresh-vault instructions.
 #[tauri::command]
 pub async fn vault_ensure(path: String, locale: Option<String>) -> ApiResult<CreateVaultResult> {
     run_blocking(move || {

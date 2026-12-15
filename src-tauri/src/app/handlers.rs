@@ -277,6 +277,7 @@ macro_rules! desktop_commands {
             crate::integration::remote::commands::remote_ssh_config_hosts,
             crate::integration::remote::commands::remote_disconnect,
             crate::integration::remote::commands::remote_vault_ensure,
+            crate::integration::remote::commands::vault_instructions,
             crate::integration::remote::commands::remote_list,
             crate::integration::remote::commands::remote_read_text,
             crate::integration::remote::commands::remote_write_text,

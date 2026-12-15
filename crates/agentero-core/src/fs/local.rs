@@ -93,6 +93,19 @@ impl VaultFs for LocalFs {
         })
     }
 
+    async fn stat_no_follow(&self, rel: &str) -> Result<FsFileMeta, AppError> {
+        let path = self.resolve(rel)?;
+        let meta = fs::symlink_metadata(&path)
+            .await
+            .map_err(|e| std::io::Error::new(e.kind(), format!("stat {}: {e}", path.display())))?;
+        Ok(FsFileMeta {
+            size: meta.len(),
+            mtime: mtime_secs(&meta),
+            is_dir: meta.is_dir(),
+            is_file: meta.is_file(),
+        })
+    }
+
     async fn read(&self, rel: &str) -> Result<Vec<u8>, AppError> {
         let path = self.resolve(rel)?;
         fs::read(&path)

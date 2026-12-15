@@ -639,6 +639,43 @@
 			"en": "English",
 			"zhCN": "简体中文"
 		},
+		"instructions": {
+			"title": "Vault 指令与技能",
+			"summary": "{{updates}} 项可更新 · {{modified}} 项本地修改 · {{removed}} 项已移除",
+			"auto": "自动更新已纳入管理且未修改的原版",
+			"readonly": "远端需要配套版本的 Agentero CLI 才能执行升级。当前仅可预览。",
+			"refresh": "重新检查",
+			"all": "查看全部 {{count}} 项",
+			"done": "已更新 {{names}}。开启新会话以加载全部变更。",
+			"available": "Vault 指令与技能有 {{count}} 项可用更新",
+			"review": "查看",
+			"reviewUpdates": "预览原版更新",
+			"last": "上次更新包括 {{names}}",
+			"edited": "{{names}} 在更新后又有修改，需先比对并恢复到更新后的内容才能撤销。",
+			"undo": "撤销上次更新",
+			"preview": "请先核对差异。应用时会备份当前文件。新会话将加载更新后的指令。",
+			"local": "相对已安装原版的本地修改",
+			"target": "当前内容与随包版本的差异",
+			"since": "更新后的修改",
+			"proposal": "合并预览",
+			"conflict": "存在合并冲突，将保留本地文件。",
+			"keep": "保留本地并退出管理",
+			"manage": "纳入管理",
+			"skip": "跳过此版",
+			"merge": "备份并合并",
+			"apply": "备份并应用",
+			"status": {
+				"current": "已是最新",
+				"new": "可安装",
+				"missing": "未安装",
+				"removed": "已移除",
+				"modified": "本地修改",
+				"blocked": "无法检查",
+				"update": "可更新",
+				"unmanaged": "未管理",
+				"skipped": "已跳过"
+			}
+		},
 		"personalPrompt": {
 			"label": "个人偏好提示词",
 			"placeholder": "例如：优先简洁要点列表；始终保留 [[双链]]；引用知识库路径。"

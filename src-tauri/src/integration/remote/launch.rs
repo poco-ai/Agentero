@@ -188,46 +188,30 @@ pub async fn materialize_skills_to_work(session: &RemoteSession) -> Result<(), A
         Err(_) => return Ok(()), // no skills dir on remote
     };
     for e in entries {
-        if !e.is_dir {
+        if !e.is_dir
+            || e.name.contains(['/', '\\', ':'])
+            || e.name.starts_with('.')
+            || e.name.ends_with(".md")
+        {
             continue;
         }
-        let skill_md = format!("{}/SKILL.md", e.path);
-        let Ok(bytes) = session.fs.read(&skill_md).await else {
+        // Copy a complete bounded text package or skip it. Never follow
+        // untrusted remote entry paths into the local work tree.
+        let Ok(files) =
+            vault::instructions::remote::read_package(session.fs.as_ref(), &e.name).await
+        else {
             continue;
         };
-        let dest = session.work_root.join(&e.path).join("SKILL.md");
-        if let Some(parent) = dest.parent() {
-            std::fs::create_dir_all(parent)?;
+        let entry = format!(".agents/skills/{}/SKILL.md", e.name);
+        if !files.contains_key(&entry) {
+            continue;
         }
-        std::fs::write(&dest, bytes)?;
-        // Also pull shallow reference files if present (optional, best-effort)
-        let refs_rel = format!("{}/references", e.path);
-        if let Ok(refs) = session.fs.list(&refs_rel).await {
-            for r in refs {
-                if !r.is_file {
-                    continue;
-                }
-                if let Ok(rb) = session.fs.read(&r.path).await {
-                    let rd = session.work_root.join(&r.path);
-                    if let Some(parent) = rd.parent() {
-                        std::fs::create_dir_all(parent)?;
-                    }
-                    let _ = std::fs::write(rd, rb);
-                }
-            }
+        for (path, text) in files {
+            let dest = session.work_root.join(path);
+            std::fs::create_dir_all(dest.parent().unwrap())?;
+            std::fs::write(dest, text)?;
         }
     }
-    // Touch a marker so work_root looks like a vault for skill_roots filter
-    let _ = session
-        .fs
-        .write(
-            ".agents/.agentero-remote-mirror",
-            b"ok\n",
-            WriteOpts {
-                create_parents: true,
-            },
-        )
-        .await;
     Ok(())
 }
 

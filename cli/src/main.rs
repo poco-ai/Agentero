@@ -66,6 +66,31 @@ fn main() -> ExitCode {
         return ExitCode::from(status as u8);
     }
     let argv: Vec<_> = std::env::args_os().skip(1).collect();
+    // Private desktop transport, deliberately excluded from the public command tree.
+    if argv.first().is_some_and(|arg| arg == "--instructions-v1") {
+        use agentero_core::features::{
+            context::{CLI_GRANT_ENV, TURN_ENV},
+            vault::instructions,
+        };
+        if argv.len() != 3
+            || std::env::var_os(CLI_GRANT_ENV).is_some()
+            || std::env::var_os(TURN_ENV).is_some()
+            || argv[1].to_str() != Some(instructions::bundle_id().as_str())
+        {
+            return fail(
+                CliError::usage("A matching standalone instruction bundle is required"),
+                true,
+            );
+        }
+        let result = (|| -> Result<_, agentero_core::error::AppError> {
+            let request = serde_json::from_str(&argv[2].to_string_lossy())?;
+            instructions::maintain(&std::env::current_dir()?, request)
+        })();
+        return match result {
+            Ok(plan) => display_help(json!(plan), true),
+            Err(e) => fail(e.into(), true),
+        };
+    }
     // ACP process-tree wrapper. Intercepted before argument parsing: it must not
     // appear in help, and the wrapped agent's own flags (including `--help`)
     // belong to the agent, not to this CLI.

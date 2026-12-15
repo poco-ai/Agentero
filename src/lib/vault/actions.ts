@@ -338,11 +338,7 @@ export function refreshAll(): void {
 	if (path) void refreshVaultContents(path);
 }
 
-/**
- * After app updates, seed new bundled skills and safely upgrade managed
- * first-party skills (frontmatter `version` only). User-owned files
- * (no/higher/same version) stay put.
- */
+/** Bootstrap fresh vaults, then check for package updates off the startup path. */
 export function seedVaultSkills(path: string): void {
 	if (!isTauri() || !path) return;
 	void (async () => {
@@ -354,6 +350,12 @@ export function seedVaultSkills(path: string): void {
 				if (!(await exists(path))) return;
 			}
 			const result = await ensureVault(path, i18n.language);
+			if (getVaultPath() === path) {
+				const { checkInstructions } = await import("@/lib/vault/instructions");
+				void checkInstructions(path).catch(() => {
+					/* optional check on open */
+				});
+			}
 			const installed = seededSkillIdsFromCreated(result.created);
 			const updated = seededSkillIdsFromCreated(result.updated);
 			if (installed.length === 0 && updated.length === 0) return;

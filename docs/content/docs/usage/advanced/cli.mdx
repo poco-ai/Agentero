@@ -22,6 +22,22 @@ agentero vault info --vault ./research-vault
 
 [![终端里的 agentero：版本号和知识库的名称、论文数、路径](/assets/screenshots/cli-terminal.webp)](/assets/screenshots/cli-terminal.webp)
 
+## 核实本地论文
+
+在知识库目录运行以下命令，把 `papers/demo` 换成实际论文目录。先看摘要、材料状态和可用标题，再查正文。
+
+```sh
+agentero read papers/demo --json
+agentero search "method" --in papers/demo --kind body --limit 3 --json
+agentero help paper --brief --json
+```
+
+用 `agentero read "完整引用" --json` 核对命中。保留 `agentero://cite/` 前缀。已有版面分析时，可以用 `paper regions papers/demo --kind table --page 8` 查表格。章节起始页只定位标题，具体数字还要核对所在段落。
+
+桌面问答中沿用当轮提供的命令和授权范围。结果中的 `budget.remaining` 是本轮剩余字符数，用完后根据已核实的材料作答。
+
+## 联网查找与导入
+
 `paper import id` 按标识联网检索，`paper import bib` 通过联网服务转换引文。`paper import pdf` 默认联网识别；离线时用 `--no-recognize`，题录从文件名生成。`--analyze` 单独开启远程版面分析。
 
 `paper search "标题或关键词"` 并发检索 Semantic Scholar、Crossref、OpenAlex、arXiv 和 PubMed，去重融合后返回带标识符的候选列表；`--scope scholarly|open-access|biomedical` 收窄检索源，`--limit` 控制数量。选中的候选用 `agentero paper import id <identifier>` 入库。`--plain` 每行只输出标识符，可以直接接管道批量导入：

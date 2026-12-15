@@ -13,6 +13,13 @@ use std::{
     path::{Component, Path, PathBuf},
 };
 
+mod maintenance;
+pub mod remote;
+use maintenance::Backup;
+pub use maintenance::{
+    bundle_id, maintain, InstructionAction, InstructionDiff, InstructionRequest,
+};
+
 const STATE: &str = ".agentero/instructions/state.json";
 type Files = BTreeMap<String, String>;
 type Bundle = BTreeMap<String, Files>;
@@ -65,11 +72,13 @@ struct State {
     unmanaged: Vec<String>,
     #[serde(default)]
     automatic: bool,
+    #[serde(default)]
+    undo: Option<Backup>,
 }
 
-#[derive(Serialize, specta::Type)]
+#[derive(Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
-pub struct Package {
+pub struct InstructionPackage {
     pub id: String,
     pub status: String,
     pub current: Option<u32>,
@@ -79,12 +88,20 @@ pub struct Package {
     pub managed: bool,
 }
 
-#[derive(Serialize, specta::Type)]
-pub struct Plan {
-    pub packages: Vec<Package>,
+#[derive(Serialize, Deserialize, specta::Type)]
+pub struct InstructionPlan {
+    pub undo: Vec<String>,
+    pub edited: Vec<String>,
+    pub since: Vec<InstructionDiff>,
+    pub diffs: Vec<InstructionDiff>,
+    pub changed: Vec<String>,
+    pub readonly: bool,
+    pub packages: Vec<InstructionPackage>,
     pub digest: String,
     pub automatic: bool,
 }
+
+pub type Plan = InstructionPlan;
 
 fn checked(root: &Path, rel: &str) -> Result<PathBuf, AppError> {
     let mut p = root.to_owned();
@@ -216,7 +233,7 @@ fn compare(state: &State, mut read: impl FnMut(&str) -> Result<Option<Files>, Ap
         } else {
             "modified"
         };
-        packages.push(Package {
+        packages.push(InstructionPackage {
             id,
             status: status.into(),
             current,
@@ -228,6 +245,12 @@ fn compare(state: &State, mut read: impl FnMut(&str) -> Result<Option<Files>, Ap
     }
     let digest = hash(serde_json::to_vec(&packages).unwrap());
     Plan {
+        undo: vec![],
+        edited: vec![],
+        since: vec![],
+        diffs: vec![],
+        changed: vec![],
+        readonly: false,
         packages,
         digest,
         automatic: state.automatic,
@@ -236,5 +259,5 @@ fn compare(state: &State, mut read: impl FnMut(&str) -> Result<Option<Files>, Ap
 
 pub fn inspect(root: &Path) -> Result<Plan, AppError> {
     let state = load(root)?;
-    Ok(compare(&state, |id| local(root, id)))
+    Ok(maintenance::snapshot(root, &state))
 }

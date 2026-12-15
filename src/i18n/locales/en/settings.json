@@ -640,6 +640,43 @@
 			"en": "English",
 			"zhCN": "简体中文"
 		},
+		"instructions": {
+			"title": "Vault instructions and skills",
+			"summary": "{{updates}} updates · {{modified}} customized · {{removed}} removed",
+			"auto": "Auto-update managed packages with no local changes",
+			"readonly": "This server needs the matching Agentero CLI to apply updates. Preview only.",
+			"refresh": "Check for updates",
+			"all": "Review all {{count}} packages",
+			"done": "Updated {{names}}. Start a new chat to load the changes.",
+			"available": "Vault instructions and skills have updates ({{count}})",
+			"review": "Review",
+			"reviewUpdates": "Review updates",
+			"last": "Last update included {{names}}",
+			"edited": "Edited since then · {{names}}. Compare changes before undoing.",
+			"undo": "Undo last update",
+			"preview": "Review changes before applying. Your current files will be backed up. A new chat loads the updated instructions.",
+			"local": "Your changes from the installed original",
+			"target": "Local to bundled version",
+			"since": "Changes since update",
+			"proposal": "Proposed merge",
+			"conflict": "Conflicting changes. Local files will be kept.",
+			"keep": "Stop managing",
+			"manage": "Resume management",
+			"skip": "Skip this version",
+			"merge": "Back up and merge",
+			"apply": "Back up and apply",
+			"status": {
+				"current": "Up to date",
+				"new": "New",
+				"missing": "Not installed",
+				"removed": "Removed",
+				"modified": "Customized",
+				"blocked": "Cannot inspect",
+				"update": "Update available",
+				"unmanaged": "Unmanaged",
+				"skipped": "Skipped"
+			}
+		},
 		"personalPrompt": {
 			"label": "Personal preference prompt",
 			"placeholder": "e.g. Prefer concise bullet points; always keep [[wikilinks]]; cite Vault paths."
