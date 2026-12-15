@@ -240,11 +240,12 @@ fn tool_arguments(
     extra
 }
 
-/// One captured stream. Bytes stay in `carry` until a newline arrives.
+/// One captured stream. Raw bytes stay buffered until `\n` arrives so
+/// multi-byte UTF-8 sequences cannot split across chunk reads.
 #[cfg(windows)]
 struct LogCursor {
     pos: u64,
-    carry: String,
+    decoder: crate::core::process::ByteLineDecoder,
 }
 
 #[cfg(windows)]
@@ -252,7 +253,7 @@ impl LogCursor {
     fn new() -> Self {
         Self {
             pos: 0,
-            carry: String::new(),
+            decoder: crate::core::process::ByteLineDecoder::new(),
         }
     }
 
@@ -265,26 +266,20 @@ impl LogCursor {
         if end < self.pos {
             self.pos = 0;
         }
+        let mut lines = Vec::new();
         if end > self.pos && file.seek(SeekFrom::Start(self.pos)).is_ok() {
             let mut buf = vec![0_u8; (end - self.pos) as usize];
             if let Ok(read) = file.read(&mut buf) {
                 if read > 0 {
                     self.pos += read as u64;
-                    self.carry.push_str(&String::from_utf8_lossy(&buf[..read]));
+                    lines.extend(self.decoder.push(&buf[..read]));
                 }
             }
         }
-        let mut lines = Vec::new();
-        while let Some(index) = self.carry.find('\n') {
-            let mut line: String = self.carry.drain(..=index).collect();
-            line.pop();
-            if line.ends_with('\r') {
-                line.pop();
+        if flush {
+            if let Some(line) = self.decoder.finish() {
+                lines.push(line);
             }
-            lines.push(line);
-        }
-        if flush && !self.carry.is_empty() {
-            lines.push(std::mem::take(&mut self.carry));
         }
         lines
     }
@@ -400,10 +395,23 @@ fn clean_tool(root: &Path, artifact: &LatexArtifacts) -> LatexTool {
 async fn terminate(child: &mut crate::core::process::ProcessTree) {
     #[cfg(unix)]
     if let Some(pid) = child.id() {
+        let group = format!("-{pid}");
+        // Give TeX engines a short window to handle SIGINT (unlink an incomplete
+        // PDF and flush .aux cleanly) before escalating to SIGKILL.
+        let _ = tokio::process::Command::new("/bin/kill")
+            .args(["-INT", "--", &group])
+            .status()
+            .await;
+        if matches!(
+            tokio::time::timeout(std::time::Duration::from_millis(400), child.wait()).await,
+            Ok(Ok(_))
+        ) {
+            return;
+        }
         // Each tool has its own process group, including latexmk's engine
         // and bibliography descendants that inherit the output pipes.
         let _ = tokio::process::Command::new("/bin/kill")
-            .args(["-KILL", "--", &format!("-{pid}")])
+            .args(["-KILL", "--", &group])
             .status()
             .await;
     }
@@ -493,6 +501,7 @@ pub(super) async fn run_latexmk(
     let mut output = String::new();
     let mut tail = std::collections::VecDeque::new();
     let mut outcome = RunOutcome::Succeeded;
+    let mut failure_already_logged = false;
     let mut progress = CompileProgress::default();
     let total = tools.len();
     for (index, tool) in tools.into_iter().enumerate() {
@@ -644,6 +653,7 @@ pub(super) async fn run_latexmk(
             Ok(Some(status)) if status.success() => {}
             Ok(Some(status)) => {
                 let detail = tail.iter().cloned().collect::<Vec<_>>().join("\n");
+                failure_already_logged = !detail.is_empty();
                 outcome = RunOutcome::Failed(Some(if detail.is_empty() {
                     format!("{command_name} exited with {status}")
                 } else {
@@ -664,20 +674,25 @@ pub(super) async fn run_latexmk(
             }
         }
     }
-    let success =
-        matches!(outcome, RunOutcome::Succeeded) && Path::new(&artifact.pdf_path).is_file();
+    let success = matches!(outcome, RunOutcome::Succeeded)
+        && std::fs::metadata(&artifact.pdf_path).is_ok_and(|meta| meta.is_file() && meta.len() > 0);
     if matches!(outcome, RunOutcome::Succeeded) && !success {
+        failure_already_logged = false;
         outcome = RunOutcome::Failed(Some(format!("build did not produce {}", artifact.pdf_path)));
     }
-    if let RunOutcome::Failed(Some(message)) = &outcome {
-        let _ = writeln!(logfile, "{message}");
+    if !failure_already_logged {
+        if let RunOutcome::Failed(Some(message)) = &outcome {
+            let _ = writeln!(logfile, "{message}");
+        }
     }
     let _ = logfile.flush();
     // The engine log records useful diagnostics that do not always reach
     // latexmk's console stream (especially nonfatal reference warnings).
+    // Read raw bytes because 8-bit TeX engines (e.g. pdflatex with T1 fontenc)
+    // emit non-UTF-8 font bytes into `.log`.
     let tex_log = Path::new(&artifact.fls_path).with_extension("log");
-    if let Ok(text) = std::fs::read_to_string(tex_log) {
-        output.push_str(&text);
+    if let Ok(bytes) = std::fs::read(tex_log) {
+        output.push_str(&String::from_utf8_lossy(&bytes));
     }
     let result = LatexCompileResult {
         job_id: started.snapshot.id.clone(),

@@ -14,11 +14,7 @@ use serde::Serialize;
 use std::path::Path;
 use std::path::PathBuf;
 use std::sync::Arc;
-#[cfg(not(windows))]
-use tokio::io::AsyncBufReadExt;
 use tokio::io::AsyncWriteExt;
-#[cfg(not(windows))]
-use tokio::io::BufReader;
 
 use crate::core::error::ApiResult;
 use crate::core::error::AppError;
@@ -402,13 +398,17 @@ fn line_milestone(line: &str) -> Option<(f32, String)> {
 /// start with `! `; those win over the plain tail).
 const ERROR_TAIL_LINES: usize = 24;
 
-/// Pump a child pipe into the shared line stream until it ends.
+/// Pump a child pipe into the shared line stream until genuine EOF.
+///
+/// Uses raw-byte line framing + lossy UTF-8 decoding so 8-bit tool output
+/// (such as pdfTeX `T1` font glyphs in hbox warnings) never aborts the reader
+/// and triggers `SIGPIPE` in the child.
 #[cfg(not(windows))]
 async fn forward_lines<S>(stream: S, tx: tokio::sync::mpsc::UnboundedSender<String>)
 where
     S: tokio::io::AsyncRead + Unpin,
 {
-    let mut lines = BufReader::new(stream).lines();
+    let mut lines = crate::core::process::LossyLines::new(stream);
     while let Ok(Some(line)) = lines.next_line().await {
         if tx.send(line).is_err() {
             break;

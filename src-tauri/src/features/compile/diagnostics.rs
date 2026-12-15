@@ -259,9 +259,10 @@ pub fn parse_diagnostics(output: &str, root: &Path, cwd: &Path) -> Vec<LatexDiag
 }
 
 pub fn read_fls(path: &Path, cwd: &Path) -> Vec<String> {
-    let Ok(content) = std::fs::read_to_string(path) else {
+    let Ok(bytes) = std::fs::read(path) else {
         return Vec::new();
     };
+    let content = String::from_utf8_lossy(&bytes);
     let mut base = cwd.to_path_buf();
     let mut dependencies = std::collections::BTreeSet::new();
     let outputs: std::collections::BTreeSet<PathBuf> = content
