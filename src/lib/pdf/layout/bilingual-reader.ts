@@ -141,9 +141,45 @@ function compact(text: string) {
 		.toLowerCase();
 }
 
+const CJK_CHAR =
+	/\p{Script=Han}|\p{Script=Hiragana}|\p{Script=Katakana}|\p{Script=Hangul}/u;
+const MAX_RUN_MARKER_CHARS = 6;
+const MAX_PAGE_MISSED_CHARS = 20;
+const MAX_PAGE_MISSED_RATIO = 0.02;
+const MIN_PAGE_MISSED_CHARS = 2;
+
+function padBox(bbox: Box, pad = 0.005): Box {
+	return {
+		x: bbox.x - pad,
+		y: bbox.y - pad,
+		w: bbox.w + pad * 2,
+		h: bbox.h + pad * 2,
+	};
+}
+
+function isMinorMarker(text: string) {
+	return /^\d{1,3}$/u.test(text) || (text.length === 1 && !CJK_CHAR.test(text));
+}
+
+function unmatchedMarkerChars(word: string, nearby: string): number | null {
+	if (isMinorMarker(word)) return word.length;
+	if (/\d{4,}/u.test(word)) return null;
+	const digits = word.match(/\d{1,3}/gu);
+	if (!digits) return null;
+	const parts = word.split(/\d{1,3}/gu).filter(Boolean);
+	if (
+		!parts.length ||
+		(parts.join("").length < 2 && !parts.some((part) => CJK_CHAR.test(part))) ||
+		!parts.every((part) => nearby.includes(part))
+	)
+		return null;
+	return digits.reduce((sum, d) => sum + d.length, 0);
+}
+
 // PDFium returns line fragments, sometimes split at font or column boundaries.
 // Check both location and content so a large but truncated OCR box can't
-// silently swallow a paragraph. Ignore pure page numbers in the margins.
+// silently swallow a paragraph, while tolerating isolated superscript/marker
+// mismatches (e.g. a dropped footnote index) and tight visual-crop edges.
 function coversText(
 	blocks: ReaderBlock[],
 	runs: readonly PageTextRect[],
@@ -152,6 +188,9 @@ function coversText(
 	const sources = blocks.map((block) =>
 		compact(block.paragraph?.source ?? block.text ?? ""),
 	);
+	const paddedBoxes = blocks.map(({ bbox }) => padBox(bbox));
+	let totalChars = 0;
+	let missedChars = 0;
 	for (const { rect, content } of runs) {
 		const text = compact(content);
 		if (!text) continue;
@@ -162,34 +201,45 @@ function coversText(
 			h: rect.size.height / size.height,
 		};
 		if (!box.w || !box.h) continue;
-		if ((box.y < 0.06 || box.y > 0.92) && /^\d+$/u.test(text)) continue;
-		const overlaps = blocks.flatMap(({ bbox }, i) => {
-			const padded = {
-				x: bbox.x - 0.005,
-				y: bbox.y - 0.005,
-				w: bbox.w + 0.01,
-				h: bbox.h + 0.01,
-			};
-			return bboxCoveredBy(box, padded) > 0.1 ? [i] : [];
-		});
+		if ((box.y < 0.06 || box.y > 0.92) && /^(?:p(?:age)?)?\d+$/u.test(text))
+			continue;
+		const overlaps = paddedBoxes.flatMap((padded, i) =>
+			bboxCoveredBy(box, padded) > 0.1 ? [i] : [],
+		);
 		if (
 			overlaps.some(
-				(i) => !blocks[i].text && bboxCoveredBy(box, blocks[i].bbox) >= 0.5,
+				(i) => !blocks[i].text && bboxCoveredBy(box, paddedBoxes[i]) >= 0.5,
 			)
 		)
 			continue;
-		if (!overlaps.length) return false;
+		totalChars += text.length;
+		if (!overlaps.some((i) => Boolean(blocks[i].text))) {
+			if (!isMinorMarker(text)) return false;
+			missedChars += text.length;
+			continue;
+		}
 		const nearby = overlaps.map((i) => sources[i]).join("");
-		if (
-			!nearby.includes(text) &&
-			content
-				.normalize("NFKC")
-				.match(/[\p{L}\p{N}]+/gu)
-				?.some((word) => !nearby.includes(word.toLowerCase()))
-		)
-			return false;
+		if (nearby.includes(text)) continue;
+		const words = content.normalize("NFKC").match(/[\p{L}\p{N}]+/gu) ?? [];
+		let runMissedChars = 0;
+		for (const word of words) {
+			const lower = word.toLowerCase();
+			if (nearby.includes(lower)) continue;
+			const markerChars = unmatchedMarkerChars(lower, nearby);
+			if (markerChars === null) return false;
+			runMissedChars += markerChars;
+			if (runMissedChars > MAX_RUN_MARKER_CHARS) return false;
+		}
+		missedChars += runMissedChars;
 	}
-	return true;
+	const allowedMissed = Math.max(
+		MIN_PAGE_MISSED_CHARS,
+		Math.min(
+			MAX_PAGE_MISSED_CHARS,
+			Math.floor(totalChars * MAX_PAGE_MISSED_RATIO),
+		),
+	);
+	return missedChars <= allowedMissed;
 }
 
 /** A null result keeps just this source page intact. All positions stay
