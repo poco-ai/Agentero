@@ -62,23 +62,44 @@ function insertSorted(values: number[], value: number): void {
 	values.splice(low, 0, value);
 }
 
+/** Box whose PDFium /FontBBox height is >2.2× its nominal em size. */
+function isOversizedBox(box: ReadingBox): boolean {
+	return box.size !== undefined && box.size > 0 && box.height > box.size * 2.2;
+}
+
+function overlapsHorizontally(a: ReadingBox, b: ReadingBox): boolean {
+	const overlap = Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x);
+	const minWidth = Math.min(a.width, b.width);
+	return minWidth > 0 && overlap > minWidth * 0.5;
+}
+
 export function groupReadingLines<T>(
 	items: readonly T[],
 	boxOf: (item: T) => ReadingBox,
 ): ReadingLine<T>[] {
-	type Bucket = { items: T[]; bottoms: number[]; tolerances: number[] };
+	type Bucket = {
+		items: T[];
+		normalBoxes: ReadingBox[];
+		bottoms: number[];
+		tolerances: number[];
+	};
+	const normal: T[] = [];
+	const oversized: T[] = [];
+	for (const item of items) {
+		if (isOversizedBox(boxOf(item))) oversized.push(item);
+		else normal.push(item);
+	}
+	const hasNormal = normal.length > 0;
+	const primary = hasNormal ? normal : items;
+	const deferred = hasNormal ? oversized : [];
+
 	const buckets: Bucket[] = [];
-	const ordered = items.slice().sort((a, b) => {
-		const left = boxOf(a);
-		const right = boxOf(b);
-		return boxBottom(left) - boxBottom(right) || left.x - right.x;
-	});
-	for (const item of ordered) {
+	const placeByBaseline = (item: T, pool: Bucket[], recordNormal: boolean) => {
 		const box = boxOf(item);
 		const bottom = boxBottom(box);
 		let best: Bucket | null = null;
 		let bestDistance = Number.POSITIVE_INFINITY;
-		for (const bucket of buckets) {
+		for (const bucket of pool) {
 			const distance = Math.abs(bottom - medianSorted(bucket.bottoms));
 			const limit = baselineTolerance(
 				toleranceHeight(box),
@@ -91,14 +112,69 @@ export function groupReadingLines<T>(
 		}
 		if (best) {
 			best.items.push(item);
+			if (recordNormal) best.normalBoxes.push(box);
 			insertSorted(best.bottoms, bottom);
 			insertSorted(best.tolerances, toleranceHeight(box));
 		} else {
 			buckets.push({
 				items: [item],
+				normalBoxes: recordNormal ? [box] : [],
 				bottoms: [bottom],
 				tolerances: [toleranceHeight(box)],
 			});
+		}
+	};
+
+	const ordered = primary.slice().sort((a, b) => {
+		const left = boxOf(a);
+		const right = boxOf(b);
+		return boxBottom(left) - boxBottom(right) || left.x - right.x;
+	});
+	for (const item of ordered) {
+		placeByBaseline(item, buckets, hasNormal);
+	}
+
+	// An isolated glyph with an inflated /FontBBox (e.g. a 40pt caption bar
+	// glyph at 10pt em size) can have a bottom colliding with a lower line.
+	// Attach it to the normal line matching its top or bottom without colliding
+	// horizontally with existing text, and keep its inflated box out of line bounds.
+	const normalBuckets = buckets.slice();
+	for (const item of deferred) {
+		const box = boxOf(item);
+		const bottom = boxBottom(box);
+		const tolHeight = toleranceHeight(box);
+		let best: Bucket | null = null;
+		let bestCollides = true;
+		let bestDistance = Number.POSITIVE_INFINITY;
+		for (const bucket of normalBuckets) {
+			const bucketTop = Math.min(...bucket.normalBoxes.map((b) => b.y));
+			const bucketBaseline = medianSorted(bucket.bottoms);
+			const limit = baselineTolerance(
+				tolHeight,
+				medianSorted(bucket.tolerances),
+			);
+			const topDist = Math.abs(box.y - bucketTop);
+			const bottomDist = Math.abs(bottom - bucketBaseline);
+			if (topDist > limit && bottomDist > limit) continue;
+			const collides = bucket.normalBoxes.some((b) =>
+				overlapsHorizontally(box, b),
+			);
+			const distance = Math.min(topDist, bottomDist);
+			if (
+				!best ||
+				(bestCollides && !collides) ||
+				(bestCollides === collides && distance < bestDistance)
+			) {
+				best = bucket;
+				bestCollides = collides;
+				bestDistance = distance;
+			}
+		}
+		if (best) {
+			best.items.push(item);
+		} else {
+			const outlierBuckets = buckets.filter((b) => b.normalBoxes.length === 0);
+			placeByBaseline(item, outlierBuckets, false);
 		}
 	}
 
@@ -106,15 +182,24 @@ export function groupReadingLines<T>(
 		const lineItems = bucket.items
 			.slice()
 			.sort((a, b) => boxOf(a).x - boxOf(b).x || boxOf(a).y - boxOf(b).y);
-		const boxes = lineItems.map(boxOf);
+		const bounds = bucket.normalBoxes.length
+			? bucket.normalBoxes
+			: lineItems.map(boxOf);
 		return {
 			items: lineItems,
-			top: Math.min(...boxes.map((box) => box.y)),
-			bottom: Math.max(...boxes.map(boxBottom)),
+			top: Math.min(...bounds.map((box) => box.y)),
+			bottom: Math.max(...bounds.map(boxBottom)),
+			baseline: medianSorted(bucket.bottoms),
 		};
 	});
-	lines.sort((a, b) => a.top - b.top || a.bottom - b.bottom);
-	return lines;
+	lines.sort(
+		(a, b) => a.baseline - b.baseline || a.top - b.top || a.bottom - b.bottom,
+	);
+	return lines.map(({ items: lineItems, top, bottom }) => ({
+		items: lineItems,
+		top,
+		bottom,
+	}));
 }
 
 export function orderByReadingLine<T>(

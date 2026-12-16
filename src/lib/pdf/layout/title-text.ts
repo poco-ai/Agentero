@@ -69,6 +69,19 @@ function runsInBbox(
 	return orderByReadingLine(inside, runReadingBox);
 }
 
+function lineText(line: TextRunLine): string {
+	return line.runs
+		.map((run) => run.text.replace(/\s+/g, " ").trim())
+		.filter(Boolean)
+		.join(" ");
+}
+
+function lineRight(line: TextRunLine): number {
+	return Math.max(
+		...line.runs.map((run) => run.rect.origin.x + run.rect.size.width),
+	);
+}
+
 /**
  * Split an overly broad model text box at real PDF line gaps. Layout models
  * often group adjacent paragraphs into one `text` detection; translating that
@@ -93,16 +106,23 @@ export function splitBodyRegionAtParagraphGaps(
 	const medianHeight = heights.slice().sort((a, b) => a - b)[
 		Math.floor(heights.length / 2)
 	];
+	const maxRight = Math.max(...lines.map(lineRight));
+	const threshold = Math.max(2, (medianHeight ?? 1) * 0.55);
 	const paragraphs: TextRunLine[][] = [];
 	let current: TextRunLine[] = [];
 	for (const line of lines) {
 		const previous = current.at(-1);
-		if (
-			previous &&
-			line.top - previous.bottom > Math.max(2, (medianHeight ?? 1) * 0.55)
-		) {
-			paragraphs.push(current);
-			current = [];
+		if (previous) {
+			const gap = line.top - previous.bottom;
+			const continuesSentence =
+				gap < (medianHeight ?? 1) * 1.5 &&
+				lineRight(previous) >= maxRight - (medianHeight ?? 1) * 3 &&
+				!/[.?!:;。？！：；)\]»”’]$/u.test(lineText(previous)) &&
+				/^[a-z]/u.test(lineText(line));
+			if (gap > threshold && !continuesSentence) {
+				paragraphs.push(current);
+				current = [];
+			}
 		}
 		current.push(line);
 	}
@@ -112,13 +132,11 @@ export function splitBodyRegionAtParagraphGaps(
 	return paragraphs.map((paragraph, index) => {
 		const paragraphRuns = paragraph.flatMap((line) => line.runs);
 		const left = Math.min(...paragraphRuns.map((run) => run.rect.origin.x));
-		const top = Math.min(...paragraphRuns.map((run) => run.rect.origin.y));
+		const top = Math.min(...paragraph.map((line) => line.top));
 		const right = Math.max(
 			...paragraphRuns.map((run) => run.rect.origin.x + run.rect.size.width),
 		);
-		const bottom = Math.max(
-			...paragraphRuns.map((run) => run.rect.origin.y + run.rect.size.height),
-		);
+		const bottom = Math.max(...paragraph.map((line) => line.bottom));
 		const text = paragraphRuns
 			.map((run) => run.text.replace(/\s+/g, " ").trim())
 			.filter(Boolean)
@@ -207,6 +225,75 @@ export function resolveCaptionRole(region: PdfLayoutRegion): CaptionRole {
 	return captionRoleFromGeometry(region) ?? "other";
 }
 
+const PARAGRAPH_SPLIT_ID = /^(.+)::paragraph-(\d+)$/;
+
+/**
+ * Recombine sibling `::paragraph-N` regions from an older text-order walk when
+ * they overlap vertically (impossible for a valid gap split; caused by an
+ * oversized glyph reordering lines before splitting).
+ */
+function recombineOverlappingParagraphSplits(
+	regions: PdfLayoutRegion[],
+	pageIndex: number,
+): PdfLayoutRegion[] {
+	const groups = new Map<
+		string,
+		{ index: number; part: number; region: PdfLayoutRegion }[]
+	>();
+	for (let i = 0; i < regions.length; i++) {
+		const region = regions[i];
+		if (region.pageIndex !== pageIndex) continue;
+		const match = PARAGRAPH_SPLIT_ID.exec(region.id);
+		if (!match) continue;
+		const parentId = match[1];
+		const list = groups.get(parentId) ?? [];
+		list.push({ index: i, part: Number(match[2]), region });
+		groups.set(parentId, list);
+	}
+	const mergedByFirstIndex = new Map<number, PdfLayoutRegion>();
+	const dropIndexes = new Set<number>();
+	for (const [parentId, entries] of groups) {
+		if (entries.length < 2) continue;
+		entries.sort((a, b) => a.part - b.part);
+		const hasOverlap = entries.some((entry, idx) => {
+			if (idx === 0) return false;
+			const prev = entries[idx - 1].region;
+			return entry.region.bbox.y <= prev.bbox.y + prev.bbox.h;
+		});
+		if (!hasOverlap) continue;
+		const first = entries[0].region;
+		const left = Math.min(...entries.map((e) => e.region.rect.x));
+		const top = Math.min(...entries.map((e) => e.region.rect.y));
+		const right = Math.max(
+			...entries.map((e) => e.region.rect.x + e.region.rect.w),
+		);
+		const bottom = Math.max(
+			...entries.map((e) => e.region.rect.y + e.region.rect.h),
+		);
+		const bx = Math.min(...entries.map((e) => e.region.bbox.x));
+		const by = Math.min(...entries.map((e) => e.region.bbox.y));
+		const br = Math.max(
+			...entries.map((e) => e.region.bbox.x + e.region.bbox.w),
+		);
+		const bb = Math.max(
+			...entries.map((e) => e.region.bbox.y + e.region.bbox.h),
+		);
+		mergedByFirstIndex.set(entries[0].index, {
+			...first,
+			id: parentId,
+			rect: { x: left, y: top, w: right - left, h: bottom - top },
+			bbox: { x: bx, y: by, w: br - bx, h: bb - by },
+			text: undefined,
+		});
+		for (let i = 1; i < entries.length; i++) dropIndexes.add(entries[i].index);
+	}
+	if (!mergedByFirstIndex.size) return regions;
+	return regions.flatMap((region, index) => {
+		if (dropIndexes.has(index)) return [];
+		return [mergedByFirstIndex.get(index) ?? region];
+	});
+}
+
 /**
  * Write extracted text + role onto caption-like regions (figure_title / header)
  * and body text/abstract into `text`.
@@ -218,7 +305,8 @@ export function enrichCaptionRegionsWithText(
 	runs: PdfTextRun[],
 	pageSize: { width: number; height: number },
 ): PdfLayoutRegion[] {
-	const enriched = regions.flatMap((region) => {
+	const normalized = recombineOverlappingParagraphSplits(regions, pageIndex);
+	const enriched = normalized.flatMap((region) => {
 		if (region.pageIndex !== pageIndex) return region;
 
 		if (isCaptionLayoutKind(region.kind)) {

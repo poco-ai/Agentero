@@ -26,7 +26,7 @@ export const LAYOUT_SIDECAR_SCHEMA_VERSION = 3;
  * it (or with an older value) only need a PDF text-layer re-walk, not a new
  * layout analysis: the walk rewrites `text` in place and keeps `generatedAt`.
  */
-export const LAYOUT_TEXT_ORDER_VERSION = 2;
+export const LAYOUT_TEXT_ORDER_VERSION = 3;
 export const LAYOUT_SIDECAR_FILE = "layout.json";
 
 /** Producer recorded in `source.mode` — which backend generated the regions. */
