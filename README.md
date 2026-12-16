@@ -61,7 +61,7 @@
 ## 接入你的工具
 
 - **Agent 与自动化**　通过 [ACP](https://docs.agentero.app/usage/agents/) 接入 Claude Code、Codex 或 OpenCode。用 Skills 复用研究方法，用 [MCP](https://docs.agentero.app/usage/advanced/mcp/) 连接外部客户端，用 [CLI](https://docs.agentero.app/usage/advanced/cli/) 批量处理文献。
-- **本地文件与同步**　PDF、Markdown、LaTeX 文件可直接打开，文献元数据存放在 `.agentero/catalog.sqlite`。支持 BibTeX / BibLaTeX 导出、S3 兼容存储同步和 SSH 远程知识库。
+- **本地文件与同步**　PDF、Markdown、LaTeX 文件可直接打开，文献元数据存放在 `.agentero/catalog.sqlite`。支持 BibTeX / BibLaTeX 导出，用当前账号、对象存储、WebDAV 或 Git 同步并单向发布镜像备份，也可以通过 SSH 打开远程知识库。
 
 使用外部 Agent 或在线服务时，所选资料会交给相应服务处理，具体取决于你的配置。
 
