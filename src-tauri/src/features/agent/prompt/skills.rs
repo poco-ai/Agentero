@@ -1,5 +1,5 @@
 use crate::core::error::AppError;
-use crate::core::frontmatter::{frontmatter_block, scalar_field};
+use crate::core::frontmatter::{frontmatter_block, scalar_field, strip_frontmatter};
 use crate::features::agent::models::{AgentSkill, AgentTemplate};
 use std::collections::HashSet;
 use std::fs;
@@ -8,11 +8,17 @@ use std::path::{Path, PathBuf};
 const MAX_SKILL_BYTES: u64 = 64 * 1024;
 const MAX_SELECTED_SKILLS: usize = 5;
 
+/// Delimiters for host-injected `<agentero_skill ...>...</agentero_skill>` blocks.
+pub const SKILL_TAG_OPEN: &str = "<agentero_skill";
+pub const SKILL_TAG_CLOSE: &str = "</agentero_skill>";
+
 /// How a given Agent CLI expects skills to be activated in the **user-visible prompt**.
 ///
-/// Agentero always *also* injects the full `SKILL.md` body (size-limited) so agents without
-/// a native skill system still receive instructions. The mention style is for agents that
-/// natively parse skill triggers (e.g. Codex `$skill-id`).
+/// When an ACP agent advertises a selected skill in `available_commands` and supports
+/// native triggering (`Dollar` / `Slash`), Agentero emits only the native trigger word
+/// without duplicating `SKILL.md` in the prompt. Otherwise, Agentero strips YAML
+/// frontmatter and injects a structured `<agentero_skill>` block without emitting an
+/// invalid trigger prefix.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SkillMentionStyle {
     /// Codex (and similar): `$paper-reader`
@@ -28,9 +34,9 @@ pub fn skill_mention_style(template: &AgentTemplate) -> SkillMentionStyle {
     match template {
         AgentTemplate::CodexAcp => SkillMentionStyle::Dollar,
         // pi-acp exposes skills as `/skill:<name>`, so a bare `/<name>` would name a
-        // command that does not exist — rely on body injection instead.
-        AgentTemplate::Pi => SkillMentionStyle::InjectedOnly,
-        // All other agents use slash-style skill mentions.
+        // command that does not exist; built-in Zhihu has no skill mechanism at all.
+        AgentTemplate::Pi | AgentTemplate::Zhihu => SkillMentionStyle::InjectedOnly,
+        // All other agents use slash-style skill mentions when advertised natively.
         AgentTemplate::ClaudeAcp
         | AgentTemplate::AntigravityAcp
         | AgentTemplate::Opencode
@@ -45,10 +51,63 @@ pub fn skill_mention_style(template: &AgentTemplate) -> SkillMentionStyle {
         | AgentTemplate::MinimaxCode
         | AgentTemplate::MimoCode
         | AgentTemplate::Codebuddy
-        // Built-in Zhihu agent has no skill mechanism at all.
-        | AgentTemplate::Zhihu
         | AgentTemplate::Custom => SkillMentionStyle::Slash,
     }
+}
+
+/// Normalize an ACP command or skill name for identity matching.
+///
+/// Mirrors frontend `normalizeAcpCommandName`: trim surrounding whitespace,
+/// strip any leading `/` or `$` trigger prefixes, and fold ASCII case.
+pub fn normalize_acp_command_name(raw: &str) -> String {
+    raw.trim()
+        .trim_start_matches(['/', '$'])
+        .to_ascii_lowercase()
+}
+
+/// Result of splitting explicitly selected `skill_ids` into skills natively
+/// supported by the active ACP agent versus skills requiring host fallback
+/// injection.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SkillDispatchPlan {
+    /// Skills advertised in the agent's `available_commands` for a native-trigger style.
+    pub native_ids: Vec<String>,
+    /// Skills not advertised natively (or on `InjectedOnly` / cold-start turns).
+    pub injected_ids: Vec<String>,
+}
+
+/// Partition selected skills by whether the active ACP agent natively supports
+/// each skill via `available_commands` (entries normalized via
+/// [`normalize_acp_command_name`]).
+pub fn plan_skill_dispatch(
+    skill_ids: &[String],
+    style: SkillMentionStyle,
+    available_commands: &HashSet<String>,
+) -> Result<SkillDispatchPlan, AppError> {
+    if skill_ids.len() > MAX_SELECTED_SKILLS {
+        return Err(AppError::message(format!(
+            "at most {MAX_SELECTED_SKILLS} skills can be used in one prompt"
+        )));
+    }
+    let supports_native = matches!(style, SkillMentionStyle::Dollar | SkillMentionStyle::Slash);
+    let mut seen = HashSet::new();
+    let mut native_ids = Vec::new();
+    let mut injected_ids = Vec::new();
+    for id in skill_ids {
+        if !seen.insert(id.clone()) {
+            continue;
+        }
+        let normalized = normalize_acp_command_name(id);
+        if supports_native && !normalized.is_empty() && available_commands.contains(&normalized) {
+            native_ids.push(id.clone());
+        } else {
+            injected_ids.push(id.clone());
+        }
+    }
+    Ok(SkillDispatchPlan {
+        native_ids,
+        injected_ids,
+    })
 }
 
 /// Format a single skill id the way this agent expects (or a neutral label).
@@ -78,22 +137,42 @@ pub fn skill_activation_prefix(skill_ids: &[String], style: SkillMentionStyle) -
     }
 }
 
-fn skill_roots(vault_path: Option<&str>) -> Vec<PathBuf> {
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum SkillSource {
+    /// Vault-local `.agents/skills/<id>/SKILL.md` (including mirrored remote
+    /// `work_root`, whose agent cwd is the remote vault containing the same
+    /// `.agents/skills/<id>` tree).
+    Vault,
+    /// User-global directories under `$HOME` (`~/.agents/skills`,
+    /// `$CODEX_HOME/skills`, `~/.claude/skills`). Never expose host paths or
+    /// encourage scanning `$HOME` (`VAULT_BOUNDARY` / macOS TCC).
+    Global,
+}
+
+#[derive(Debug, Clone)]
+struct SkillCandidate {
+    id: String,
+    path: PathBuf,
+    source: SkillSource,
+}
+
+fn skill_roots(vault_path: Option<&str>) -> Vec<(PathBuf, SkillSource)> {
     let mut roots = Vec::new();
     // Vault-local skills first (highest priority when same id exists later roots are skipped).
     if let Some(vault) = vault_path.map(Path::new).filter(|path| path.is_dir()) {
-        roots.push(vault.join(".agents/skills"));
+        roots.push((vault.join(".agents/skills"), SkillSource::Vault));
     }
     if let Some(home) = dirs::home_dir() {
-        roots.push(home.join(".agents/skills"));
-        roots.push(
+        roots.push((home.join(".agents/skills"), SkillSource::Global));
+        roots.push((
             std::env::var_os("CODEX_HOME")
                 .map(PathBuf::from)
                 .unwrap_or_else(|| home.join(".codex"))
                 .join("skills"),
-        );
+            SkillSource::Global,
+        ));
         // Claude Code / Claude Desktop user skills (e.g. paper-reader).
-        roots.push(home.join(".claude/skills"));
+        roots.push((home.join(".claude/skills"), SkillSource::Global));
     }
     roots
 }
@@ -107,10 +186,10 @@ fn parse_skill_metadata(content: &str, fallback_name: &str) -> (String, String) 
     (name, description)
 }
 
-fn skill_candidates(vault_path: Option<&str>) -> Vec<(String, PathBuf)> {
+fn skill_candidates_from_roots(roots: &[(PathBuf, SkillSource)]) -> Vec<SkillCandidate> {
     let mut seen = HashSet::new();
     let mut candidates = Vec::new();
-    for root in skill_roots(vault_path) {
+    for (root, source) in roots {
         let Ok(entries) = fs::read_dir(root) else {
             continue;
         };
@@ -129,21 +208,29 @@ fn skill_candidates(vault_path: Option<&str>) -> Vec<(String, PathBuf)> {
             }
             let path = entry.path().join("SKILL.md");
             if path.is_file() {
-                candidates.push((id, path));
+                candidates.push(SkillCandidate {
+                    id,
+                    path,
+                    source: *source,
+                });
             }
         }
     }
     candidates
 }
 
+fn skill_candidates(vault_path: Option<&str>) -> Vec<SkillCandidate> {
+    skill_candidates_from_roots(&skill_roots(vault_path))
+}
+
 pub fn list_agent_skills(vault_path: Option<&str>) -> Vec<AgentSkill> {
     skill_candidates(vault_path)
         .into_iter()
-        .filter_map(|(id, path)| {
-            let content = fs::read_to_string(path).ok()?;
-            let (name, description) = parse_skill_metadata(&content, &id);
+        .filter_map(|candidate| {
+            let content = fs::read_to_string(candidate.path).ok()?;
+            let (name, description) = parse_skill_metadata(&content, &candidate.id);
             Some(AgentSkill {
-                id,
+                id: candidate.id,
                 name,
                 description,
             })
@@ -151,81 +238,94 @@ pub fn list_agent_skills(vault_path: Option<&str>) -> Vec<AgentSkill> {
         .collect()
 }
 
-fn skill_block_heading(skill_id: &str, style: SkillMentionStyle) -> String {
-    match style {
-        SkillMentionStyle::Dollar => format!("### ${skill_id}"),
-        SkillMentionStyle::Slash => format!("### /{skill_id}"),
-        SkillMentionStyle::InjectedOnly => format!("### skill:{skill_id}"),
+fn escape_xml_attr(value: &str) -> String {
+    value
+        .replace('&', "&amp;")
+        .replace('"', "&quot;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+}
+
+fn format_skill_block(skill_id: &str, source: SkillSource, raw_content: &str) -> String {
+    let body = strip_frontmatter(raw_content).trim();
+    let attr_id = escape_xml_attr(skill_id);
+    match source {
+        SkillSource::Vault => {
+            let rel_base = format!(".agents/skills/{skill_id}");
+            let rel_path = format!("{rel_base}/SKILL.md");
+            let attr_path = escape_xml_attr(&rel_path);
+            let attr_base = escape_xml_attr(&rel_base);
+            let resource_hint = format!(
+                "If these instructions reference relative files (such as `references/`, `scripts/`, or `assets/`), \
+                 read them on demand relative to `{rel_base}`."
+            );
+            if body.is_empty() {
+                format!(
+                    "{SKILL_TAG_OPEN} id=\"{attr_id}\" path=\"{attr_path}\" base_dir=\"{attr_base}\">\n\
+                     {resource_hint}\n\
+                     {SKILL_TAG_CLOSE}"
+                )
+            } else {
+                format!(
+                    "{SKILL_TAG_OPEN} id=\"{attr_id}\" path=\"{attr_path}\" base_dir=\"{attr_base}\">\n\
+                     {resource_hint}\n\n\
+                     {body}\n\
+                     {SKILL_TAG_CLOSE}"
+                )
+            }
+        }
+        SkillSource::Global => {
+            if body.is_empty() {
+                format!("{SKILL_TAG_OPEN} id=\"{attr_id}\">\n{SKILL_TAG_CLOSE}")
+            } else {
+                format!("{SKILL_TAG_OPEN} id=\"{attr_id}\">\n{body}\n{SKILL_TAG_CLOSE}")
+            }
+        }
     }
 }
 
-fn skill_section_preamble(style: SkillMentionStyle, skill_ids: &[String]) -> String {
-    let mentions: Vec<String> = skill_ids
-        .iter()
-        .map(|id| format_skill_mention(id, style))
-        .collect();
-    let list = mentions.join(", ");
-    match style {
-        SkillMentionStyle::Dollar => format!(
-            "\n\n## Active local skills\n\
-             This agent activates skills with the **$skill-id** syntax (e.g. {list}).\n\
-             Prefer following the agent's native skill if it resolves the same id; \
-             otherwise follow the full SKILL.md text Agentero injects below.\n\n"
-        ),
-        SkillMentionStyle::Slash => format!(
-            "\n\n## Active local skills\n\
-             This agent typically activates skills/commands with the **/skill-id** syntax (e.g. {list}).\n\
-             Prefer the native skill when available; otherwise follow the full SKILL.md text Agentero injects below.\n\n"
-        ),
-        SkillMentionStyle::InjectedOnly => format!(
-            "\n\n## Active local skills (Agentero-injected)\n\
-             This agent does **not** use Agentero Composer `$` as a runtime skill trigger. \
-             Follow the SKILL.md instructions Agentero injects below for: {list}.\n\
-             Do not wait for a separate $ or / command — the instructions are already in this prompt.\n\n"
-        ),
-    }
-}
-
-/// Load SKILL.md bodies and format them for the given agent skill-mention style.
-pub fn load_skill_instructions(
+fn load_skill_instructions_from_roots(
     skill_ids: &[String],
-    vault_path: Option<&str>,
-    style: SkillMentionStyle,
+    roots: &[(PathBuf, SkillSource)],
 ) -> Result<String, AppError> {
+    if skill_ids.is_empty() {
+        return Ok(String::new());
+    }
     if skill_ids.len() > MAX_SELECTED_SKILLS {
         return Err(AppError::message(format!(
             "at most {MAX_SELECTED_SKILLS} skills can be used in one prompt"
         )));
     }
-    let candidates = skill_candidates(vault_path);
-    let mut blocks = Vec::new();
+    let candidates = skill_candidates_from_roots(roots);
+    let mut blocks = Vec::with_capacity(skill_ids.len());
     for skill_id in skill_ids {
-        let Some((_, path)) = candidates.iter().find(|(id, _)| id == skill_id) else {
+        let Some(candidate) = candidates.iter().find(|c| c.id == *skill_id) else {
             return Err(AppError::message(format!(
                 "local skill `{skill_id}` was not found"
             )));
         };
-        let metadata = fs::metadata(path).map_err(AppError::Io)?;
+        let metadata = fs::metadata(&candidate.path).map_err(AppError::Io)?;
         if metadata.len() > MAX_SKILL_BYTES {
             return Err(AppError::message(format!(
                 "local skill `{skill_id}` exceeds {MAX_SKILL_BYTES} bytes"
             )));
         }
-        let content = fs::read_to_string(path).map_err(AppError::Io)?;
-        blocks.push(format!(
-            "{}\n{content}",
-            skill_block_heading(skill_id, style)
-        ));
+        let content = fs::read_to_string(&candidate.path).map_err(AppError::Io)?;
+        blocks.push(format_skill_block(skill_id, candidate.source, &content));
     }
-    if blocks.is_empty() {
-        Ok(String::new())
-    } else {
-        Ok(format!(
-            "{}{}",
-            skill_section_preamble(style, skill_ids),
-            blocks.join("\n\n")
-        ))
+    Ok(format!("\n\n{}", blocks.join("\n\n")))
+}
+
+/// Load `SKILL.md` bodies for skills requiring host fallback injection,
+/// stripping YAML frontmatter and wrapping each in `<agentero_skill ...>`.
+pub fn load_skill_instructions(
+    skill_ids: &[String],
+    vault_path: Option<&str>,
+) -> Result<String, AppError> {
+    if skill_ids.is_empty() {
+        return Ok(String::new());
     }
+    load_skill_instructions_from_roots(skill_ids, &skill_roots(vault_path))
 }
 
 #[cfg(test)]
@@ -305,5 +405,136 @@ mod tests {
             skill_activation_prefix(&["paper-reader".into()], SkillMentionStyle::Slash)
                 .contains("/paper-reader")
         );
+    }
+
+    #[test]
+    fn pi_and_zhihu_are_injected_only() {
+        assert_eq!(
+            skill_mention_style(&AgentTemplate::Pi),
+            SkillMentionStyle::InjectedOnly
+        );
+        assert_eq!(
+            skill_mention_style(&AgentTemplate::Zhihu),
+            SkillMentionStyle::InjectedOnly
+        );
+    }
+
+    #[test]
+    fn normalize_acp_command_name_strips_prefixes_and_folds_case() {
+        assert_eq!(normalize_acp_command_name("$paper-reader"), "paper-reader");
+        assert_eq!(normalize_acp_command_name("/$Paper-Reader"), "paper-reader");
+        assert_eq!(normalize_acp_command_name("  /summary  "), "summary");
+        assert_eq!(
+            normalize_acp_command_name("$$deep-research"),
+            "deep-research"
+        );
+        assert_eq!(normalize_acp_command_name("/$"), "");
+    }
+
+    #[test]
+    fn plan_skill_dispatch_splits_native_and_injected_per_skill() {
+        let available: HashSet<String> = ["paper-reader", "deep-research"]
+            .into_iter()
+            .map(String::from)
+            .collect();
+        let selected = vec![
+            "paper-reader".to_string(),
+            "global-helper".to_string(),
+            "Paper-Reader".to_string(),
+        ];
+
+        // Dollar / Slash agents use native trigger only for advertised skills.
+        let plan = plan_skill_dispatch(&selected, SkillMentionStyle::Dollar, &available)
+            .expect("valid plan");
+        assert_eq!(plan.native_ids, vec!["paper-reader", "Paper-Reader"]);
+        assert_eq!(plan.injected_ids, vec!["global-helper"]);
+
+        // Cold start (empty available_commands) falls back to host injection without trigger.
+        let cold = plan_skill_dispatch(&selected, SkillMentionStyle::Slash, &HashSet::new())
+            .expect("cold start plan");
+        assert!(cold.native_ids.is_empty());
+        assert_eq!(
+            cold.injected_ids,
+            vec!["paper-reader", "global-helper", "Paper-Reader"]
+        );
+
+        // InjectedOnly agents (Pi / Zhihu) never emit native triggers even if advertised.
+        let injected_only =
+            plan_skill_dispatch(&selected, SkillMentionStyle::InjectedOnly, &available)
+                .expect("injected-only plan");
+        assert!(injected_only.native_ids.is_empty());
+        assert_eq!(injected_only.injected_ids.len(), 3);
+    }
+
+    #[test]
+    fn plan_skill_dispatch_enforces_max_selected_skills() {
+        let too_many: Vec<String> = (0..=MAX_SELECTED_SKILLS)
+            .map(|i| format!("skill-{i}"))
+            .collect();
+        let err = plan_skill_dispatch(&too_many, SkillMentionStyle::Dollar, &HashSet::new())
+            .expect_err("should reject > MAX_SELECTED_SKILLS");
+        assert!(err.to_string().contains("at most"));
+    }
+
+    #[test]
+    fn load_skill_instructions_strips_frontmatter_and_tags_vault_vs_global() {
+        let vault_root = tempfile::tempdir().unwrap();
+        let global_root = tempfile::tempdir().unwrap();
+
+        let vault_skill_dir = vault_root.path().join("paper-reader");
+        fs::create_dir_all(&vault_skill_dir).unwrap();
+        fs::write(
+            vault_skill_dir.join("SKILL.md"),
+            "---\nname: paper-reader\ndescription: >-\n  Read papers.\n---\n\n# Vault Paper Reader\nSee references/guide.md.\n",
+        )
+        .unwrap();
+
+        // Same id in global should be shadowed by vault.
+        let global_shadow_dir = global_root.path().join("paper-reader");
+        fs::create_dir_all(&global_shadow_dir).unwrap();
+        fs::write(
+            global_shadow_dir.join("SKILL.md"),
+            "---\nname: paper-reader\n---\n# Global Shadow\n",
+        )
+        .unwrap();
+
+        let global_only_dir = global_root.path().join("my-global");
+        fs::create_dir_all(&global_only_dir).unwrap();
+        fs::write(
+            global_only_dir.join("SKILL.md"),
+            "---\nname: my-global\ndescription: Personal\n---\n# Global Body\nFollow me.\n",
+        )
+        .unwrap();
+
+        let roots = vec![
+            (vault_root.path().to_path_buf(), SkillSource::Vault),
+            (global_root.path().to_path_buf(), SkillSource::Global),
+        ];
+
+        let rendered = load_skill_instructions_from_roots(
+            &["paper-reader".into(), "my-global".into()],
+            &roots,
+        )
+        .expect("loads both skills");
+
+        assert!(rendered.starts_with("\n\n<agentero_skill "));
+        assert!(!rendered.contains("## Active local skills"));
+        assert!(!rendered.contains("description:"));
+        assert!(!rendered.contains("Global Shadow"));
+
+        // Vault skill carries relative path, base_dir, and Tier-3 guidance.
+        assert!(rendered.contains(
+            "<agentero_skill id=\"paper-reader\" path=\".agents/skills/paper-reader/SKILL.md\" base_dir=\".agents/skills/paper-reader\">"
+        ));
+        assert!(rendered.contains("references/"));
+        assert!(rendered.contains("scripts/"));
+        assert!(rendered.contains("assets/"));
+        assert!(rendered.contains("# Vault Paper Reader\nSee references/guide.md."));
+
+        // Global skill carries id only, without path/base_dir or host path leakage.
+        assert!(rendered.contains(
+            "<agentero_skill id=\"my-global\">\n# Global Body\nFollow me.\n</agentero_skill>"
+        ));
+        assert!(!rendered.contains(&global_root.path().display().to_string()));
     }
 }

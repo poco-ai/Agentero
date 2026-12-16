@@ -12,7 +12,8 @@ use crate::features::agent::acp::terminal::AcpTerminalManager;
 use crate::features::agent::acp::updates::{
     agent_cost_from_acp, emit_rich_session_update, emit_session_config_options,
     extract_acp_tool_file_signals, is_pi_startup_banner, models_from_config_options,
-    should_drop_codex_instruction_warning, stream_from_update, ToolUpdateState,
+    normalized_available_command_names, should_drop_codex_instruction_warning, stream_from_update,
+    ToolUpdateState,
 };
 use crate::features::agent::budget::ACP_TIMEOUT;
 use crate::features::agent::context_turn::{
@@ -29,7 +30,7 @@ use crate::features::agent::prompt::envelope::{
     format_turn_footer, system_prompt_fingerprint, StaticCliContext,
 };
 use crate::features::agent::prompt::skills::{
-    load_skill_instructions, skill_activation_prefix, skill_mention_style,
+    load_skill_instructions, plan_skill_dispatch, skill_activation_prefix, skill_mention_style,
 };
 use crate::features::agent::registry::templates::{agent_policy, AgentPolicy};
 use crate::features::agent::runtime::events::AgentEventEmitter;
@@ -40,7 +41,9 @@ use crate::features::agent::session::config::RunPreferences;
 use crate::features::agent::session::handlers::{
     agentero_turn_builder, clear_turn, install_turn, new_registry, ActiveTurn,
 };
-use crate::features::agent::session::pool::{pool_key, AgentWarmPool, PooledSlot};
+use crate::features::agent::session::pool::{
+    command_scope_key, pool_key, AgentWarmPool, CommandScopeKey, PooledSlot,
+};
 use crate::features::agent::session::warm::discard_unprompted_session;
 use agent_client_protocol::v1::schema::{
     CancelNotification, ContentBlock, ImageContent, LoadSessionRequest, NewSessionRequest,
@@ -321,26 +324,52 @@ fn emit_run_failed(app: &AgentEventEmitter, session_id: &str, error: &impl std::
 /// pick the working directory. Emits `agent:failed` and errors when a selected
 /// local skill cannot be loaded or the spawn cwd cannot be resolved.
 async fn prepare_run_turn(params: &RunOnceParams) -> Result<RunTurnPrep, AppError> {
-    let skill_style = skill_mention_style(&params.desc.template);
-    let skill_instructions = if params.is_acp_command {
-        String::new()
-    } else {
-        // Skills: local vault path, or remote work_root after materializing SKILL.md from SFTP.
-        let skill_vault = if let Some(ref r) = params.remote {
-            if let Err(e) = r.materialize_skills().await {
-                log::warn!(target: "agentero::agent", "materialize remote skills: {e}");
-            }
-            Some(r.work_root().to_string_lossy().into_owned())
-        } else {
-            params.vault_path.clone()
-        };
-        match load_skill_instructions(&params.skill_ids, skill_vault.as_deref(), skill_style) {
-            Ok(instructions) => instructions,
-            Err(error) => {
-                emit_run_failed(&params.app, &params.session_id, &error);
-                return Err(error);
-            }
+    let cwd = match agent_spawn_cwd(params.remote.as_deref(), params.vault_path.as_deref()) {
+        Ok(cwd) => cwd,
+        Err(error) => {
+            emit_run_failed(&params.app, &params.session_id, &error);
+            return Err(error);
         }
+    };
+    let skill_style = skill_mention_style(&params.desc.template);
+    let (native_skill_ids, skill_instructions) = if params.is_acp_command {
+        (Vec::new(), String::new())
+    } else {
+        let scope = command_scope_key(&params.desc.id, &cwd, params.remote.as_ref());
+        let available_commands = params
+            .warm_pool
+            .as_ref()
+            .map(|pool| pool.available_commands(&scope))
+            .unwrap_or_default();
+        let dispatch =
+            match plan_skill_dispatch(&params.skill_ids, skill_style, &available_commands) {
+                Ok(plan) => plan,
+                Err(error) => {
+                    emit_run_failed(&params.app, &params.session_id, &error);
+                    return Err(error);
+                }
+            };
+        let instructions = if dispatch.injected_ids.is_empty() {
+            String::new()
+        } else {
+            // Skills: local vault path, or remote work_root after materializing SKILL.md from SFTP.
+            let skill_vault = if let Some(ref r) = params.remote {
+                if let Err(e) = r.materialize_skills().await {
+                    log::warn!(target: "agentero::agent", "materialize remote skills: {e}");
+                }
+                Some(r.work_root().to_string_lossy().into_owned())
+            } else {
+                params.vault_path.clone()
+            };
+            match load_skill_instructions(&dispatch.injected_ids, skill_vault.as_deref()) {
+                Ok(instructions) => instructions,
+                Err(error) => {
+                    emit_run_failed(&params.app, &params.session_id, &error);
+                    return Err(error);
+                }
+            }
+        };
+        (dispatch.native_ids, instructions)
     };
     let activated_user_prompt = if params.is_acp_command {
         params.prompt.clone()
@@ -351,8 +380,10 @@ async fn prepare_run_turn(params: &RunOnceParams) -> Result<RunTurnPrep, AppErro
         } else {
             params.prompt.clone()
         };
-        // Prefix native skill triggers (e.g. Codex `$id`) so the CLI can activate them.
-        let activation = skill_activation_prefix(&params.skill_ids, skill_style);
+        // Prefix native skill triggers (e.g. Codex `$id`) only for skills this
+        // agent advertised in `available_commands`; fallback-injected skills
+        // carry their instructions inside `<agentero_skill>` without a bogus trigger.
+        let activation = skill_activation_prefix(&native_skill_ids, skill_style);
         format!("{activation}{user_prompt}")
     };
     let cli = resolve_turn_cli(
@@ -529,13 +560,6 @@ async fn prepare_run_turn(params: &RunOnceParams) -> Result<RunTurnPrep, AppErro
         fallback_user_prompt,
     };
     let prompt_images = params.images.clone();
-    let cwd = match agent_spawn_cwd(params.remote.as_deref(), params.vault_path.as_deref()) {
-        Ok(cwd) => cwd,
-        Err(error) => {
-            emit_run_failed(&params.app, &params.session_id, &error);
-            return Err(error);
-        }
-    };
     let mcp_servers = Vec::new();
     Ok(RunTurnPrep {
         prompts,
@@ -587,6 +611,8 @@ pub(crate) struct RunOnceContext {
     telemetry: Arc<Mutex<TurnTelemetryTracker>>,
     turn_changes: Arc<Mutex<TurnChangeTracker>>,
     run_controller: Option<AgentRunController>,
+    warm_pool: Option<Arc<AgentWarmPool>>,
+    command_scope: CommandScopeKey,
 }
 
 #[derive(Default)]
@@ -833,6 +859,7 @@ impl RunOnceContext {
                 );
             }
         });
+        let command_scope = command_scope_key(&params.desc.id, &cwd, params.remote.as_ref());
         Self {
             app: params.app.clone(),
             session_id: params.session_id.clone(),
@@ -867,6 +894,8 @@ impl RunOnceContext {
                 },
             ))),
             run_controller: params.run_controller.clone(),
+            warm_pool: params.warm_pool.clone(),
+            command_scope,
         }
     }
 
@@ -896,6 +925,14 @@ impl RunOnceContext {
     /// Relay one `SessionNotification`: buffer + coalesce stream chunks, and
     /// forward rich updates (tool/plan/usage/config/commands) to the webview.
     pub(crate) fn relay_session_notification(&self, notification: &SessionNotification) {
+        if let SessionUpdate::AvailableCommandsUpdate(upd) = &notification.update {
+            if let Some(pool) = self.warm_pool.as_ref() {
+                pool.record_available_commands(
+                    self.command_scope.clone(),
+                    normalized_available_command_names(upd),
+                );
+            }
+        }
         if !self.live_stream.load(Ordering::SeqCst) {
             // Still allow usage / command / config during load settle.
             match &notification.update {

@@ -16,11 +16,12 @@ use crate::features::agent::acp::interaction::{
 };
 use crate::features::agent::acp::updates::{
     emit_rich_session_update, emit_session_config_options, models_from_config_options,
-    models_from_grok_update, store_richer_models,
+    models_from_grok_update, normalized_available_command_names, store_richer_models,
 };
 use crate::features::agent::models::{AgentModelsEvent, AgentUsageEvent};
 use crate::features::agent::runtime::events::AgentEventEmitter;
 use crate::features::agent::runtime::gates::{AskUserGate, ElicitationGate, PermissionGate};
+use crate::features::agent::session::pool::{AgentWarmPool, CommandScopeKey};
 use crate::features::agent::session::run::RunOnceContext;
 use agent_client_protocol::v1::schema::{
     RequestPermissionRequest, RequestPermissionResponse, SessionNotification, SessionUpdate,
@@ -84,6 +85,8 @@ pub(crate) struct WarmIdleHooks {
     pub app: AgentEventEmitter,
     pub session_id: String,
     pub agent_id: String,
+    pub pool: Arc<AgentWarmPool>,
+    pub command_scope: CommandScopeKey,
     /// Captured `(used, size)` read by `warm_agent` when setup completes.
     pub usage: Arc<Mutex<Option<(u64, u64)>>>,
     /// Latest model catalog pushed while the connection idles. Reading this at
@@ -94,6 +97,12 @@ pub(crate) struct WarmIdleHooks {
 
 impl WarmIdleHooks {
     pub(crate) fn handle_notification(&self, notification: &SessionNotification) {
+        if let SessionUpdate::AvailableCommandsUpdate(upd) = &notification.update {
+            self.pool.record_available_commands(
+                self.command_scope.clone(),
+                normalized_available_command_names(upd),
+            );
+        }
         if let SessionUpdate::UsageUpdate(u) = &notification.update {
             if let Ok(mut g) = self.usage.lock() {
                 *g = Some((u.used, u.size));

@@ -32,6 +32,30 @@ pub(crate) type WarmSnapshot = (
     Option<(u64, u64)>,
 );
 
+/// Scope key for cached ACP `available_commands` broadcasts.
+/// Scoped by `(agent_id, cwd, remote_tag)` so vault-local skills discovered in
+/// one vault are never mistaken for native commands in another vault.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub(crate) struct CommandScopeKey {
+    pub agent_id: String,
+    pub cwd: PathBuf,
+    pub remote_tag: Option<String>,
+}
+
+/// Build the command-cache scope key for a run / warm request.
+pub(crate) fn command_scope_key(
+    agent_id: &str,
+    cwd: &std::path::Path,
+    remote: Option<&Arc<dyn RemoteAgentLaunch>>,
+) -> CommandScopeKey {
+    CommandScopeKey {
+        agent_id: agent_id.to_string(),
+        cwd: cwd.to_path_buf(),
+        remote_tag: remote
+            .map(|r| format!("{}{}", if r.is_local_sim() { "sim:" } else { "" }, r.host())),
+    }
+}
+
 /// Identity of a pooled connection: same agent, working directory, remote
 /// host, startup variant, and session-level static system prompt fingerprint
 /// are interchangeable for reuse purposes.
@@ -177,6 +201,7 @@ use crate::features::agent::session::visibility::SessionVisibility;
 pub struct AgentWarmPool {
     slots: Mutex<SlotMap<PooledSlot>>,
     tasks: Mutex<HashMap<Uuid, WarmState>>,
+    available_commands: Mutex<HashMap<CommandScopeKey, HashSet<String>>>,
     closed: AtomicBool,
     changed: Notify,
     visibility: SessionVisibility,
@@ -216,10 +241,29 @@ impl AgentWarmPool {
         Self {
             slots: Mutex::new(SlotMap::default()),
             tasks: Mutex::new(HashMap::new()),
+            available_commands: Mutex::new(HashMap::new()),
             closed: AtomicBool::new(false),
             changed: Notify::new(),
             visibility: SessionVisibility::open_default(),
         }
+    }
+
+    /// Record the latest normalized ACP `available_commands` set for `(agent, cwd, remote)`.
+    pub(crate) fn record_available_commands(&self, scope: CommandScopeKey, names: HashSet<String>) {
+        let mut cache = self
+            .available_commands
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        cache.insert(scope, names);
+    }
+
+    /// Look up the latest normalized ACP `available_commands` set for `(agent, cwd, remote)`.
+    pub(crate) fn available_commands(&self, scope: &CommandScopeKey) -> HashSet<String> {
+        let cache = self
+            .available_commands
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        cache.get(scope).cloned().unwrap_or_default()
     }
 
     /// Hide a warm session until a user prompt is delivered on it.
@@ -390,6 +434,10 @@ impl AgentWarmPool {
         });
         drop(slots);
         drop(tasks);
+        self.available_commands
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .retain(|scope, _| scope.agent_id != agent_id);
         if dropped > 0 || cancelled > 0 {
             log::debug!(
                 target: "agentero::agent",
@@ -409,6 +457,10 @@ impl AgentWarmPool {
         for (_, (_, slot)) in slots.entries.drain() {
             slot.stop();
         }
+        self.available_commands
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clear();
         self.changed.notify_waiters();
     }
 
@@ -853,5 +905,37 @@ mod slot_map_tests {
             .unwrap();
 
         assert_eq!(*closed.lock().unwrap(), vec!["sess-b".to_string()]);
+    }
+
+    #[test]
+    fn available_commands_cache_is_scoped_by_agent_and_cwd() {
+        use std::collections::HashSet;
+        use std::path::Path;
+
+        let pool = super::AgentWarmPool::new();
+        let vault_a = super::command_scope_key("codex", Path::new("/vault-a"), None);
+        let vault_b = super::command_scope_key("codex", Path::new("/vault-b"), None);
+        let claude_a = super::command_scope_key("claude", Path::new("/vault-a"), None);
+
+        assert!(pool.available_commands(&vault_a).is_empty());
+
+        pool.record_available_commands(
+            vault_a.clone(),
+            HashSet::from(["paper-reader".to_string(), "summary".to_string()]),
+        );
+        assert!(pool.available_commands(&vault_a).contains("paper-reader"));
+        assert!(pool.available_commands(&vault_b).is_empty());
+        assert!(pool.available_commands(&claude_a).is_empty());
+
+        // Subsequent update replaces the scope's command set.
+        pool.record_available_commands(vault_a.clone(), HashSet::from(["only-new".to_string()]));
+        assert!(!pool.available_commands(&vault_a).contains("paper-reader"));
+        assert!(pool.available_commands(&vault_a).contains("only-new"));
+
+        // Discarding an agent clears its cached commands without touching other agents.
+        pool.record_available_commands(claude_a.clone(), HashSet::from(["paper-reader".into()]));
+        pool.discard_agent("codex");
+        assert!(pool.available_commands(&vault_a).is_empty());
+        assert!(pool.available_commands(&claude_a).contains("paper-reader"));
     }
 }

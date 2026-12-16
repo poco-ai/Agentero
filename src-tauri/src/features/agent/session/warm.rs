@@ -27,7 +27,9 @@ use crate::features::agent::session::config::apply_model_and_collaboration_prefs
 use crate::features::agent::session::handlers::{
     agentero_turn_builder, new_registry, WarmIdleHooks,
 };
-use crate::features::agent::session::pool::{pool_key, AgentWarmPool, PoolKey, PooledSlot};
+use crate::features::agent::session::pool::{
+    command_scope_key, pool_key, AgentWarmPool, PoolKey, PooledSlot,
+};
 use crate::features::agent::session::run::{
     build_new_session_request, resolve_session_static_prompt, resolve_turn_cli,
 };
@@ -185,10 +187,13 @@ pub async fn warm_agent(
         Arc::new(Mutex::new(None));
     let collaboration_out: Arc<Mutex<Option<AgentCollaborationEvent>>> = Arc::new(Mutex::new(None));
     let usage_out: Arc<Mutex<Option<(u64, u64)>>> = Arc::new(Mutex::new(None));
+    let command_scope = command_scope_key(&agent_id, &cwd, remote.as_ref());
     let idle = WarmIdleHooks {
         app: app.clone(),
         session_id: session_id.clone(),
         agent_id: agent_id.clone(),
+        pool: pool.clone(),
+        command_scope,
         usage: usage_out.clone(),
         models: models_out.clone(),
     };

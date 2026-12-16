@@ -4,15 +4,25 @@ use crate::features::agent::models::{
     AgentModelsEvent, AgentPlanEntry, AgentPlanEvent, AgentSessionInfoEvent, AgentStatusEvent,
     AgentStreamKind, AgentSubagentMeta, AgentToolEvent, AgentUsageEvent,
 };
+use crate::features::agent::prompt::skills::normalize_acp_command_name;
 use crate::features::agent::runtime::events::AgentEventEmitter;
 use agent_client_protocol::schema::MaybeUndefined;
 use agent_client_protocol::v1::schema::{
-    AvailableCommandInput, PlanEntry, PlanEntryPriority, PlanEntryStatus, PlanUpdateContent,
-    SessionConfigKind, SessionConfigOption, SessionConfigOptionCategory, SessionConfigOptionValue,
-    SessionConfigSelectOptions, SessionNotification, SessionUpdate, ToolCallContent,
-    ToolCallStatus, ToolKind,
+    AvailableCommandInput, AvailableCommandsUpdate, PlanEntry, PlanEntryPriority, PlanEntryStatus,
+    PlanUpdateContent, SessionConfigKind, SessionConfigOption, SessionConfigOptionCategory,
+    SessionConfigOptionValue, SessionConfigSelectOptions, SessionNotification, SessionUpdate,
+    ToolCallContent, ToolCallStatus, ToolKind,
 };
 use std::collections::{HashMap, HashSet};
+
+/// Extract normalized command/skill names advertised by ACP `AvailableCommandsUpdate`.
+pub(crate) fn normalized_available_command_names(upd: &AvailableCommandsUpdate) -> HashSet<String> {
+    upd.available_commands
+        .iter()
+        .map(|command| normalize_acp_command_name(&command.name))
+        .filter(|name| !name.is_empty())
+        .collect()
+}
 
 pub(crate) fn agent_cost_from_acp(
     cost: Option<&agent_client_protocol::v1::schema::Cost>,
@@ -2205,5 +2215,24 @@ mod session_models_fallback_tests {
         assert_eq!(signals[0].old_text.as_deref(), Some("old body"));
         assert_eq!(signals[1].path, "notes/other.md");
         assert_eq!(signals[1].old_text, None);
+    }
+
+    #[test]
+    fn normalizes_available_command_names_from_acp_update() {
+        use super::normalized_available_command_names;
+        use agent_client_protocol::v1::schema::{AvailableCommand, AvailableCommandsUpdate};
+
+        let upd = AvailableCommandsUpdate::new(vec![
+            AvailableCommand::new("$paper-reader", "Read papers"),
+            AvailableCommand::new("/$Deep-Research", "Research"),
+            AvailableCommand::new("  /summary  ", "Summarize"),
+            AvailableCommand::new("/$", "Empty after strip"),
+            AvailableCommand::new("   ", "Whitespace only"),
+        ]);
+        let names = normalized_available_command_names(&upd);
+        assert_eq!(names.len(), 3);
+        assert!(names.contains("paper-reader"));
+        assert!(names.contains("deep-research"));
+        assert!(names.contains("summary"));
     }
 }
