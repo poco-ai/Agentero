@@ -9,7 +9,7 @@
 <p align="center">
   <a href="https://github.com/poco-ai/agentero/releases"><b>Download</b></a> ·
   <a href="https://agentero.app/">Website</a> ·
-  <a href="https://agentero-docs.poco-ai.com/">Docs</a> ·
+  <a href="https://docs.agentero.app/">Docs</a> ·
   <a href="README.md">中文</a>
 </p>
 
@@ -60,14 +60,14 @@ Start with a conference template, cite papers from your library, and preview the
 
 ## Bring your own tools
 
-- **Agents and automation** — Connect Claude Code, Codex, or OpenCode via [ACP](https://agentero-docs.poco-ai.com/usage/agents/). Reuse workflows with Skills, connect external clients through [MCP](https://agentero-docs.poco-ai.com/usage/advanced/mcp/), and batch-process papers with the [CLI](https://agentero-docs.poco-ai.com/usage/advanced/cli/).
+- **Agents and automation** — Connect Claude Code, Codex, or OpenCode via [ACP](https://docs.agentero.app/usage/agents/). Reuse workflows with Skills, connect external clients through [MCP](https://docs.agentero.app/usage/advanced/mcp/), and batch-process papers with the [CLI](https://docs.agentero.app/usage/advanced/cli/).
 - **Local files and sync** — Open PDF, Markdown, and LaTeX files directly. Paper metadata lives in `.agentero/catalog.sqlite`. Export BibTeX or BibLaTeX, sync through S3-compatible storage, or open a remote vault over SSH.
 
 External agents and online services process the materials you share according to your configuration.
 
 ## Get started
 
-[Download for macOS, Windows, or Linux](https://github.com/poco-ai/agentero/releases) · [Installation](https://agentero-docs.poco-ai.com/usage/getting-started/install/) · [Your first paper](https://agentero-docs.poco-ai.com/usage/getting-started/first-paper/) · [Contribute](CONTRIBUTING.md)
+[Download for macOS, Windows, or Linux](https://github.com/poco-ai/agentero/releases) · [Installation](https://docs.agentero.app/usage/getting-started/install/) · [Your first paper](https://docs.agentero.app/usage/getting-started/first-paper/) · [Contribute](CONTRIBUTING.md)
 
 <details>
 <summary>Homebrew and other integrations</summary>

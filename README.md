@@ -9,7 +9,7 @@
 <p align="center">
   <a href="https://github.com/poco-ai/agentero/releases"><b>下载桌面版</b></a> ·
   <a href="https://agentero.app/">官网</a> ·
-  <a href="https://agentero-docs.poco-ai.com/">使用文档</a> ·
+  <a href="https://docs.agentero.app/">使用文档</a> ·
   <a href="README.en.md">English</a>
 </p>
 
@@ -60,14 +60,14 @@
 
 ## 接入你的工具
 
-- **Agent 与自动化**　通过 [ACP](https://agentero-docs.poco-ai.com/usage/agents/) 接入 Claude Code、Codex 或 OpenCode。用 Skills 复用研究方法，用 [MCP](https://agentero-docs.poco-ai.com/usage/advanced/mcp/) 连接外部客户端，用 [CLI](https://agentero-docs.poco-ai.com/usage/advanced/cli/) 批量处理文献。
+- **Agent 与自动化**　通过 [ACP](https://docs.agentero.app/usage/agents/) 接入 Claude Code、Codex 或 OpenCode。用 Skills 复用研究方法，用 [MCP](https://docs.agentero.app/usage/advanced/mcp/) 连接外部客户端，用 [CLI](https://docs.agentero.app/usage/advanced/cli/) 批量处理文献。
 - **本地文件与同步**　PDF、Markdown、LaTeX 文件可直接打开，文献元数据存放在 `.agentero/catalog.sqlite`。支持 BibTeX / BibLaTeX 导出、S3 兼容存储同步和 SSH 远程知识库。
 
 使用外部 Agent 或在线服务时，所选资料会交给相应服务处理，具体取决于你的配置。
 
 ## 快速开始
 
-[下载 macOS、Windows 或 Linux 桌面版](https://github.com/poco-ai/agentero/releases) · [安装指南](https://agentero-docs.poco-ai.com/usage/getting-started/install/) · [导入第一篇论文](https://agentero-docs.poco-ai.com/usage/getting-started/first-paper/) · [参与贡献](CONTRIBUTING.md)
+[下载 macOS、Windows 或 Linux 桌面版](https://github.com/poco-ai/agentero/releases) · [安装指南](https://docs.agentero.app/usage/getting-started/install/) · [导入第一篇论文](https://docs.agentero.app/usage/getting-started/first-paper/) · [参与贡献](CONTRIBUTING.md)
 
 <details>
 <summary>Homebrew 安装与其他集成</summary>

@@ -310,7 +310,7 @@ fn build(op: &Operation, chinese: bool) -> Command {
     }
     if op.path.is_empty() {
         cmd = cmd.version(env!("CARGO_PKG_VERSION"))
-            .after_long_help(format!("Examples:\n  {}\n\nDocs: https://agentero-docs.poco-ai.com\nFeedback: https://github.com/poco-ai/Agentero/issues",op.example.replace('\n',"\n  ")));
+            .after_long_help(format!("Examples:\n  {}\n\nDocs: https://docs.agentero.app\nFeedback: https://github.com/poco-ai/Agentero/issues",op.example.replace('\n',"\n  ")));
     }
     for param in &op.args {
         let mut arg = Arg::new(param.name)
