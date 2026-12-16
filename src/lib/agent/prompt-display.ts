@@ -82,6 +82,8 @@ const SKILL_TAIL_MARKERS = [
 
 const AGENTERO_TURN_OPEN = "<agentero_turn>";
 const AGENTERO_TURN_CLOSE = "</agentero_turn>";
+const AGENTERO_SKILL_OPEN = "<agentero_skill";
+const AGENTERO_SKILL_CLOSE = "</agentero_skill>";
 
 function stripTaggedBlocks(
 	text: string,
@@ -108,6 +110,11 @@ export function hasAgenteroTurnTag(text: string): boolean {
 /** Strip `<agentero_turn>...</agentero_turn>` footer blocks injected on the ACP systemPrompt path. */
 export function stripAgenteroTurnBlocks(text: string): string {
 	return stripTaggedBlocks(text, AGENTERO_TURN_OPEN, AGENTERO_TURN_CLOSE);
+}
+
+/** Strip `<agentero_skill ...>...</agentero_skill>` fallback skill blocks injected by the Host. */
+export function stripAgenteroSkillBlocks(text: string): string {
+	return stripTaggedBlocks(text, AGENTERO_SKILL_OPEN, AGENTERO_SKILL_CLOSE);
 }
 
 function stripEnvironmentContextBlocks(text: string): string {
@@ -192,8 +199,8 @@ function stripVisualAnnotationEnvelope(raw: string): string | null {
 
 /** Recover the human-visible user text from a stored Agentero / Codex turn. */
 export function stripPromptEnvelopeForDisplay(text: string): string {
-	const raw = stripAgenteroTurnBlocks(
-		stripEnvironmentContextBlocks(text.trim()),
+	const raw = stripAgenteroSkillBlocks(
+		stripAgenteroTurnBlocks(stripEnvironmentContextBlocks(text.trim())),
 	).trim();
 	if (!raw || looksLikeMachineOnlyUserTurn(raw)) return "";
 

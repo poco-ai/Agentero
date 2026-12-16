@@ -13,7 +13,10 @@
 import { ANNOTATION_APPENDIX_LEAD } from "@/lib/agent/annotation-prompt";
 import type { BrowserVisualDraft } from "@/lib/agent/api-types";
 import { browserSourceLabel } from "@/lib/agent/browser-reference";
-import { stripAgenteroTurnBlocks } from "@/lib/agent/prompt-display";
+import {
+	stripAgenteroSkillBlocks,
+	stripAgenteroTurnBlocks,
+} from "@/lib/agent/prompt-display";
 
 export type AnnotationSnapshot = {
 	n: number;
@@ -97,7 +100,9 @@ export function annotationSnapshotsFromMessage(
 	raw: string,
 ): AnnotationSnapshot[] {
 	if (!raw.trim()) return [];
-	const text = stripAgenteroTurnBlocks(raw.replace(/\r\n/g, "\n")).trim();
+	const text = stripAgenteroSkillBlocks(
+		stripAgenteroTurnBlocks(raw.replace(/\r\n/g, "\n")),
+	).trim();
 	if (!text) return [];
 	const byN = new Map<number, AnnotationSnapshot>();
 	const appendixAt =

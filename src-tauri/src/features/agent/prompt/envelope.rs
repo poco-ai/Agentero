@@ -1,4 +1,6 @@
-use crate::features::agent::prompt::skills::{format_skill_mention, SkillMentionStyle};
+use crate::features::agent::prompt::skills::{
+    format_skill_mention, SkillMentionStyle, SKILL_TAG_CLOSE, SKILL_TAG_OPEN,
+};
 use agent_client_protocol::v1::schema::{ContentBlock, SystemPrompt, SystemPromptMode};
 use sha2::{Digest, Sha256};
 use std::path::Path;
@@ -277,6 +279,12 @@ fn strip_agentero_turn_blocks(text: &str) -> String {
     strip_tagged_blocks(text, TURN_TAG_OPEN, TURN_TAG_CLOSE)
 }
 
+/// Strip `<agentero_skill ...>...</agentero_skill>` fallback skill blocks injected
+/// by the host so chat UI never renders raw skill bodies in user bubbles.
+fn strip_agentero_skill_blocks(text: &str) -> String {
+    strip_tagged_blocks(text, SKILL_TAG_OPEN, SKILL_TAG_CLOSE)
+}
+
 fn looks_like_machine_only_user_turn(text: &str) -> bool {
     let t = text.trim();
     if t.is_empty() {
@@ -333,7 +341,10 @@ fn cut_skill_tail(mut text: String) -> String {
 /// the chat UI must show only the human request (or empty → skip the line).
 pub fn strip_prompt_envelope_for_display(text: &str) -> String {
     let stripped_env = strip_environment_context_blocks(text.trim());
-    let mut text = strip_agentero_turn_blocks(&stripped_env).trim().to_string();
+    let stripped_turn = strip_agentero_turn_blocks(&stripped_env);
+    let mut text = strip_agentero_skill_blocks(&stripped_turn)
+        .trim()
+        .to_string();
     if text.is_empty() || looks_like_machine_only_user_turn(&text) {
         return String::new();
     }
@@ -912,5 +923,58 @@ hello world"#;
             strip_prompt_envelope_for_display(&with_skill),
             "$paper-reader\n\nRead this"
         );
+    }
+
+    #[test]
+    fn strip_removes_structured_agentero_skill_blocks_and_preserves_user_request() {
+        let receipt = Uuid::new_v4();
+        let footer = format_turn_footer("AGENTERO_TURN", "tok-abc", &receipt.to_string());
+        let skill_blocks = "\n\n\
+<agentero_skill id=\"paper-reader\" path=\".agents/skills/paper-reader/SKILL.md\" base_dir=\".agents/skills/paper-reader\">\n\
+If these instructions reference relative files (such as `references/`, `scripts/`, or `assets/`), read them on demand relative to `.agents/skills/paper-reader`.\n\n\
+# Paper Reader\n\
+Example heading:\n\
+User request:\n\
+should never hijack display stripping\n\
+</agentero_skill>\n\n\
+<agentero_skill id=\"global-helper\">\n\
+Follow these global rules.\n\
+</agentero_skill>";
+
+        // Slim user prompt without `User request:` marker.
+        let slim = build_slim_user_prompt(
+            "Summarize section 3",
+            None,
+            "",
+            None,
+            skill_blocks,
+            Some(&footer),
+        );
+        assert_eq!(
+            strip_prompt_envelope_for_display(&slim),
+            "Summarize section 3"
+        );
+
+        // Legacy full envelope with `User request:` marker + skill body containing `User request:\n`.
+        let legacy = format!(
+            "{}{}",
+            build_prompt(
+                Some("free"),
+                "Summarize section 3",
+                None,
+                SkillMentionStyle::InjectedOnly,
+                &[],
+                None,
+                None,
+            ),
+            skill_blocks
+        );
+        assert_eq!(
+            strip_prompt_envelope_for_display(&legacy),
+            "Summarize section 3"
+        );
+
+        // Skill-only turn renders empty.
+        assert_eq!(strip_prompt_envelope_for_display(skill_blocks), "");
     }
 }

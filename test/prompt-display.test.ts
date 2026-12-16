@@ -257,4 +257,61 @@ describe("stripPromptEnvelopeForDisplay — ACP systemPrompt slim turns & legacy
 		].join("\n");
 		expect(stripPromptEnvelopeForDisplay(legacy)).toBe("Legacy user question");
 	});
+
+	it("strips structured <agentero_skill> blocks for vault and global skills", () => {
+		const skillBlocks = [
+			'<agentero_skill id="paper-reader" path=".agents/skills/paper-reader/SKILL.md" base_dir=".agents/skills/paper-reader">',
+			"If these instructions reference relative files (such as `references/`, `scripts/`, or `assets/`), read them on demand relative to `.agents/skills/paper-reader`.",
+			"",
+			"# Paper Reader",
+			"User request:",
+			"example inside skill body must not hijack display",
+			"</agentero_skill>",
+			"",
+			'<agentero_skill id="global-helper">',
+			"Follow global instructions.",
+			"</agentero_skill>",
+		].join("\n");
+
+		const slim = `Summarize section 3\n\n${skillBlocks}\n\n${turnFooter}`;
+		expect(stripPromptEnvelopeForDisplay(slim)).toBe("Summarize section 3");
+		expect(displayHistoryTitle(slim)).toBe("Summarize section 3");
+
+		const legacy = [
+			"You are an assistant working inside a Agentero research Vault.",
+			"",
+			"User request:",
+			"Summarize section 3",
+			"",
+			skillBlocks,
+		].join("\n");
+		expect(stripPromptEnvelopeForDisplay(legacy)).toBe("Summarize section 3");
+
+		expect(stripPromptEnvelopeForDisplay(skillBlocks)).toBe("");
+	});
+
+	it("keeps annotation snapshots clean when trailing <agentero_skill> blocks are present", () => {
+		const annotated = [
+			"先看 [Annotation 2]",
+			"",
+			`${ANNOTATION_APPENDIX_LEAD} Address each numbered annotation separately.`,
+			"",
+			"## Annotation 2",
+			"Visual annotation — page 8",
+			"User comment: the figure",
+			"",
+			'<agentero_skill id="custom-skill">',
+			"# Skill body",
+			"extra lines that must not leak into annotation comments",
+			"</agentero_skill>",
+			"",
+			turnFooter,
+		].join("\n");
+
+		const visible = stripPromptEnvelopeForDisplay(annotated);
+		expect(visible).toBe("先看 [Annotation 2]");
+		const cards = annotationSnapshotsForMarkers(visible, annotated);
+		expect(cards).toHaveLength(1);
+		expect(cards[0]?.comment).toBe("the figure");
+	});
 });
