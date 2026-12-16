@@ -1,49 +1,43 @@
-import { RefreshCw } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+	ChevronRight,
+	FileText,
+	Folder,
+	Package,
+	RefreshCw,
+	Undo2,
+} from "lucide-react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
+	HelpLabel,
 	SettingsGroup,
+	SettingsRow,
 	SettingsSectionLabel,
 } from "@/components/settings/settings-layout";
 import { Button } from "@/components/ui/button";
 import {
-	Dialog,
-	DialogContent,
-	DialogDescription,
-	DialogFooter,
-	DialogHeader,
-	DialogTitle,
-} from "@/components/ui/dialog";
+	Collapsible,
+	CollapsibleContent,
+	CollapsibleTrigger,
+} from "@/components/ui/collapsible";
 import { Switch } from "@/components/ui/switch";
-import type { InstructionAction, InstructionPlan } from "@/lib/core/bindings";
+import type {
+	InstructionAction,
+	InstructionPackage,
+	InstructionPlan,
+} from "@/lib/core/bindings";
 import { errorText } from "@/lib/core/error";
 import { notifyError, notifySuccess } from "@/lib/core/notify";
+import { basenameOf, displayPath } from "@/lib/core/path";
 import { isTauri } from "@/lib/core/tauri";
-import { vaultInstructions } from "@/lib/vault/instructions";
+import { cn } from "@/lib/core/utils";
+import { instructionGroups, vaultInstructions } from "@/lib/vault/instructions";
+import { InstructionPreview } from "./instruction-preview";
 
-function Patch({ text }: { text: string }) {
-	return (
-		<pre
-			dir="ltr"
-			className="whitespace-pre-wrap break-all bg-muted/40 p-2 text-xs"
-		>
-			{Array.from(text.matchAll(/^(.*)$/gm), ({ 0: line, index: offset }) => (
-				<span
-					className={
-						line.startsWith("+")
-							? "bg-green-500/10"
-							: line.startsWith("-")
-								? "bg-red-500/10"
-								: undefined
-					}
-					key={offset}
-				>
-					{line}
-					{"\n"}
-				</span>
-			))}
-		</pre>
-	);
+function packageVersion({ current, version }: InstructionPackage) {
+	if (version == null) return current == null ? null : `v${current}`;
+	if (current == null || current === version) return `v${version}`;
+	return `v${current} → v${version}`;
 }
 
 export function InstructionsBlock({
@@ -55,9 +49,13 @@ export function InstructionsBlock({
 }) {
 	const { t } = useTranslation("settings", { keyPrefix: "agent.instructions" });
 	const [plan, setPlan] = useState<InstructionPlan>();
-	const [busy, setBusy] = useState(false);
+	const [pending, setPending] = useState<InstructionAction>();
+	const busy = pending != null;
 	const [selected, setSelected] = useState<string[]>([]);
+	const previewTrigger = useRef<HTMLButtonElement>(null);
+	const refreshButton = useRef<HTMLButtonElement>(null);
 	const seq = useRef(0);
+	const switchId = useId();
 	const run = useCallback(
 		async (
 			action: InstructionAction,
@@ -65,7 +63,7 @@ export function InstructionsBlock({
 			ids: string[] = [],
 		) => {
 			const n = ++seq.current;
-			setBusy(true);
+			setPending(action);
 			try {
 				const next = await vaultInstructions(path, action, current, ids);
 				if (n !== seq.current) return;
@@ -79,7 +77,7 @@ export function InstructionsBlock({
 					setSelected([]);
 				}
 			} finally {
-				if (n === seq.current) setBusy(false);
+				if (n === seq.current) setPending(undefined);
 			}
 		},
 		[path, t],
@@ -91,287 +89,193 @@ export function InstructionsBlock({
 			seq.current++;
 		};
 	}, [run]);
-	const packages = plan?.packages ?? [];
-	const updates = packages.filter((p) => p.status === "update");
-	const item =
-		selected.length === 1
-			? packages.find((p) => p.id === selected[0])
-			: undefined;
-	const statuses = [
-		"current",
-		"new",
-		"missing",
-		"removed",
-		"update",
-		"modified",
-		"blocked",
-		"unmanaged",
-		"skipped",
-	] as const;
-	const conflict = plan?.diffs.some((d) => d.conflict);
-	const canMerge =
-		item?.status === "modified" &&
-		item.managed &&
-		(!item.version || (item.current != null && item.current < item.version)) &&
-		!conflict &&
-		plan?.diffs.some((d) => d.update);
-	const apply =
-		selected.length > 1 ||
-		["new", "missing", "removed", "update"].includes(item?.status ?? "");
+
+	function preview(trigger: HTMLButtonElement, ids: string[]) {
+		previewTrigger.current = trigger;
+		void run("preview", plan, ids);
+	}
+
+	const groups = instructionGroups(plan?.packages ?? []);
+	const refresh = (
+		<Button
+			ref={refreshButton}
+			size="icon-sm"
+			variant="ghost"
+			title={t("refresh")}
+			aria-label={t("refresh")}
+			disabled={busy}
+			onClick={() => void run("inspect")}
+		>
+			<RefreshCw
+				className={cn(
+					"size-3.5 text-muted-foreground",
+					pending === "inspect" && "motion-safe:animate-spin",
+				)}
+			/>
+		</Button>
+	);
 	return (
 		<>
-			<SettingsSectionLabel className="mt-4">{t("title")}</SettingsSectionLabel>
-			<SettingsGroup>
-				<div
-					data-settings-row=""
-					className="flex flex-col gap-2 px-3.5 py-2.5 text-sm"
-					aria-busy={busy}
+			<SettingsSectionLabel className="mt-4 flex items-center justify-between gap-3 normal-case">
+				<span className="shrink-0">{t("title")}</span>
+				<span
+					className="flex min-w-0 items-center gap-1.5 font-normal"
+					title={label ?? displayPath(path)}
 				>
-					<div className="flex items-center gap-2">
-						<div className="min-w-0 flex-1">
-							<p className="truncate" title={label ?? path}>
-								{label ?? path}
-							</p>
-							{plan && (
-								<p className="text-muted-foreground text-xs">
-									{t("summary", {
-										updates: updates.length,
-										modified: packages.filter((p) => p.status === "modified")
-											.length,
-										removed: packages.filter((p) => p.status === "removed")
-											.length,
-									})}
-								</p>
+					<Folder className="size-3.5 shrink-0" />
+					<span className="truncate">
+						{label ?? (basenameOf(path) || path)}
+					</span>
+					{plan && (
+						<span className="shrink-0">
+							· {t("total", { count: plan.packages.length })}
+						</span>
+					)}
+				</span>
+			</SettingsSectionLabel>
+			<SettingsGroup>
+				<div aria-busy={busy} className="divide-y divide-border/50 text-sm">
+					{!groups.length && (
+						<div className="flex items-center justify-end px-3.5 py-2">
+							{refresh}
+						</div>
+					)}
+					{groups.map(({ status, items }, index) => (
+						<Collapsible key={status} data-settings-row="">
+							<div className="flex min-h-10 items-center gap-1 px-3.5 py-1">
+								<CollapsibleTrigger asChild>
+									<Button
+										variant="ghost"
+										className={cn(
+											"group -ml-1.5 h-auto min-h-8 min-w-0 flex-1 justify-start gap-2 whitespace-normal px-1.5 text-left font-normal aria-expanded:bg-transparent aria-expanded:hover:bg-muted",
+											status === "update" && "font-medium",
+											status === "current" &&
+												groups.length > 1 &&
+												"text-muted-foreground",
+										)}
+									>
+										<ChevronRight className="size-3.5 text-muted-foreground group-aria-expanded:rotate-90 motion-safe:transition-transform" />
+										{t(`status.${status}`, { count: items.length })}
+									</Button>
+								</CollapsibleTrigger>
+								{index === 0 && refresh}
+								{status === "update" && (
+									<Button
+										size="sm"
+										disabled={busy}
+										onClick={(event) =>
+											preview(
+												event.currentTarget,
+												items.map((p) => p.id),
+											)
+										}
+									>
+										{t("reviewUpdates")}
+									</Button>
+								)}
+							</div>
+							<CollapsibleContent className="px-1.5 pb-1.5">
+								{items.map((pkg) => {
+									const Icon = pkg.id.endsWith(".md") ? FileText : Package;
+									return (
+										<Button
+											key={pkg.id}
+											variant="ghost"
+											className="w-full justify-start gap-2 pl-7.5 pr-2 font-normal"
+											title={pkg.id}
+											disabled={busy || status === "blocked"}
+											onClick={(event) =>
+												preview(event.currentTarget, [pkg.id])
+											}
+										>
+											<Icon className="size-3.5 text-muted-foreground" />
+											<span className="min-w-0 flex-1 truncate text-left">
+												{pkg.id}
+											</span>
+											<span className="text-muted-foreground text-xs tabular-nums">
+												{packageVersion(pkg)}
+											</span>
+											{status !== "blocked" && (
+												<ChevronRight className="size-3.5 text-muted-foreground" />
+											)}
+										</Button>
+									);
+								})}
+							</CollapsibleContent>
+						</Collapsible>
+					))}
+					{plan &&
+						(plan.readonly ? (
+							<div className="flex min-h-10 items-center px-3.5 text-muted-foreground">
+								<HelpLabel label={t("readonly")} help={t("readonlyHint")} />
+							</div>
+						) : (
+							<SettingsRow
+								label={t("auto")}
+								htmlFor={switchId}
+								className="border-b-0"
+							>
+								<Switch
+									id={switchId}
+									disabled={busy}
+									checked={plan.automatic}
+									onCheckedChange={(v) =>
+										void run(v ? "automatic" : "manual", plan)
+									}
+								/>
+							</SettingsRow>
+						))}
+					{plan && !plan.readonly && plan.undo.length > 0 && (
+						<div className="flex min-h-10 items-center justify-between gap-2 px-3.5 py-1.5">
+							{plan.edited.length > 0 ? (
+								<>
+									<HelpLabel
+										label={t("edited")}
+										help={t("editedHint", { names: plan.edited.join(", ") })}
+									/>
+									<Button
+										size="sm"
+										variant="outline"
+										disabled={busy}
+										onClick={(event) =>
+											preview(event.currentTarget, plan.edited)
+										}
+									>
+										{t("review")}
+									</Button>
+								</>
+							) : (
+								<Button
+									size="sm"
+									variant="ghost"
+									className="-ml-1.5 gap-2 px-1.5 font-normal text-sm"
+									title={t("last", { names: plan.undo.join(", ") })}
+									disabled={busy}
+									onClick={() => void run("undo", plan)}
+								>
+									<Undo2 className="size-3.5 text-muted-foreground" />
+									{t("undo")}
+								</Button>
 							)}
 						</div>
-						<Button
-							size="icon-sm"
-							variant="ghost"
-							aria-label={t("refresh")}
-							disabled={busy}
-							onClick={() => void run("inspect")}
-						>
-							<RefreshCw className="size-3.5" />
-						</Button>
-						{updates.length > 0 && !plan?.readonly && (
-							<Button
-								variant="outline"
-								size="sm"
-								disabled={busy}
-								onClick={() =>
-									void run(
-										"preview",
-										plan,
-										updates.map((p) => p.id),
-									)
-								}
-							>
-								{t("reviewUpdates")}
-							</Button>
-						)}
-					</div>
-					{plan && (
-						<>
-							{plan.readonly ? (
-								<p className="text-muted-foreground text-xs">{t("readonly")}</p>
-							) : (
-								<div className="flex items-center justify-between gap-2">
-									<span>{t("auto")}</span>
-									<Switch
-										aria-label={t("auto")}
-										disabled={busy}
-										checked={plan.automatic}
-										onCheckedChange={(v) =>
-											void run(v ? "automatic" : "manual", plan)
-										}
-									/>
-								</div>
-							)}
-							<details>
-								<summary className="py-1 text-xs">
-									{t("all", { count: packages.length })}
-								</summary>
-								{packages.map((p) => (
-									<div
-										className="flex items-center gap-2 border-t py-1.5 text-xs"
-										key={p.id}
-									>
-										<span className="min-w-0 flex-1 truncate" title={p.id}>
-											{p.id}
-										</span>
-										<span className="text-muted-foreground">
-											{p.version
-												? `v${p.current ?? "?"} → v${p.version} · `
-												: ""}
-											{t(
-												`status.${statuses.find((s) => s === p.status) ?? "blocked"}`,
-											)}
-										</span>
-										<Button
-											variant="outline"
-											size="sm"
-											disabled={busy || p.status === "blocked"}
-											onClick={() => void run("preview", plan, [p.id])}
-										>
-											{t("review")}
-										</Button>
-									</div>
-								))}
-							</details>
-							{plan.undo.length > 0 && (
-								<div className="flex flex-wrap items-center gap-2 border-t pt-2">
-									<div className="min-w-0 flex-1 text-muted-foreground text-xs">
-										{t("last", { names: plan.undo.join(", ") })}
-										{plan.edited.length > 0 && (
-											<p>{t("edited", { names: plan.edited.join(", ") })}</p>
-										)}
-									</div>
-									{plan.edited.length > 0 ? (
-										<Button
-											variant="outline"
-											disabled={busy}
-											size="sm"
-											onClick={() => void run("preview", plan, plan.edited)}
-										>
-											{t("review")}
-										</Button>
-									) : (
-										<Button
-											variant="outline"
-											disabled={busy}
-											size="sm"
-											onClick={() => void run("undo", plan)}
-										>
-											{t("undo")}
-										</Button>
-									)}
-								</div>
-							)}
-						</>
 					)}
 				</div>
 			</SettingsGroup>
-			<Dialog
-				open={!!selected.length}
-				onOpenChange={(open) => {
-					if (!open && !busy) setSelected([]);
-				}}
-			>
-				<DialogContent className="flex max-h-[85vh] flex-col sm:max-w-2xl">
-					<DialogHeader>
-						<DialogTitle className="break-all">
-							{selected.join(", ")}
-						</DialogTitle>
-						<DialogDescription>
-							{conflict ? t("conflict") : t("preview")}
-						</DialogDescription>
-					</DialogHeader>
-					<div className="min-h-0 space-y-3 overflow-auto">
-						{plan?.since.map((d) => (
-							<div key={d.path}>
-								<p className="break-all text-sm">
-									{t("since")} · {d.path}
-								</p>
-								<Patch text={d.update} />
-							</div>
-						))}
-						{plan?.diffs.map((d) => (
-							<div className="space-y-1 text-xs" key={d.path}>
-								<p className="break-all font-medium">{d.path}</p>
-								{d.local && (
-									<details>
-										<summary>{t("local")}</summary>
-										<Patch text={d.local} />
-									</details>
-								)}
-								{d.update && (
-									<details open>
-										<summary>{t("target")}</summary>
-										<Patch text={d.update} />
-									</details>
-								)}
-								{d.merge && (
-									<details open>
-										<summary>
-											{d.conflict ? t("conflict") : t("proposal")}
-										</summary>
-										<Patch text={d.merge} />
-									</details>
-								)}
-							</div>
-						))}
-						{!plan?.diffs.length && !plan?.since.length && (
-							<p className="text-muted-foreground text-sm">
-								{t("status.current")}
-							</p>
-						)}
-					</div>
-					{!plan?.readonly && (
-						<DialogFooter className="flex-wrap gap-2">
-							{item &&
-								(["unmanaged", "skipped"].includes(item.status) ||
-									(!item.managed && item.status === "current")) && (
-									<Button
-										size="sm"
-										variant="outline"
-										disabled={busy}
-										onClick={() => void run("manage", plan, selected)}
-									>
-										{t("manage")}
-									</Button>
-								)}
-							{item && item.status !== "unmanaged" && (
-								<Button
-									size="sm"
-									variant="outline"
-									disabled={busy}
-									onClick={() => void run("keep", plan, selected)}
-								>
-									{t("keep")}
-								</Button>
-							)}
-							{item &&
-								!["current", "unmanaged", "skipped"].includes(item.status) && (
-									<Button
-										size="sm"
-										variant="outline"
-										disabled={busy}
-										onClick={() => void run("skip", plan, selected)}
-									>
-										{t("skip")}
-									</Button>
-								)}
-							{canMerge && (
-								<Button
-									size="sm"
-									disabled={busy}
-									onClick={() => void run("merge", plan, selected)}
-								>
-									{t("merge")}
-								</Button>
-							)}
-							{apply &&
-								selected.every((id) =>
-									packages.some(
-										(p) =>
-											p.id === id &&
-											["new", "missing", "removed", "update"].includes(
-												p.status,
-											),
-									),
-								) && (
-									<Button
-										size="sm"
-										disabled={busy}
-										onClick={() => void run("apply", plan, selected)}
-									>
-										{t("apply")}
-									</Button>
-								)}
-						</DialogFooter>
-					)}
-				</DialogContent>
-			</Dialog>
+			{plan && selected.length > 0 && (
+				<InstructionPreview
+					plan={plan}
+					selected={selected}
+					busy={busy}
+					onClose={() => setSelected([])}
+					restoreFocus={() => {
+						const trigger = previewTrigger.current;
+						(trigger?.isConnected ? trigger : refreshButton.current)?.focus({
+							preventScroll: true,
+						});
+					}}
+					onAction={(action) => void run(action, plan, selected)}
+				/>
+			)}
 		</>
 	);
 }

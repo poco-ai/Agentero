@@ -2,12 +2,41 @@ import i18n from "@/i18n";
 import {
 	commands,
 	type InstructionAction,
+	type InstructionPackage,
 	type InstructionPlan,
 } from "@/lib/core/bindings";
 import { callApiResult } from "@/lib/core/ipc";
 import { notifyAction, notifySuccess } from "@/lib/core/notify";
 import { openSettingsWindow } from "@/lib/shell/settings-window";
 import { getVaultPath } from "@/lib/vault/store";
+
+const instructionStatuses = [
+	"update",
+	"new",
+	"modified",
+	"blocked",
+	"removed",
+	"missing",
+	"skipped",
+	"unmanaged",
+	"current",
+] as const;
+
+export function instructionGroups(packages: InstructionPackage[]) {
+	const groups = new Map<string, InstructionPackage[]>();
+	for (const pkg of packages) {
+		// Keep unknown statuses visible without offering unsafe actions.
+		const status =
+			instructionStatuses.find((s) => s === pkg.status) ?? "blocked";
+		const group = groups.get(status) ?? [];
+		group.push(pkg);
+		groups.set(status, group);
+	}
+	return instructionStatuses.flatMap((status) => {
+		const items = groups.get(status);
+		return items ? [{ status, items }] : [];
+	});
+}
 
 export function vaultInstructions(
 	path: string,
@@ -33,15 +62,24 @@ export async function checkInstructions(path: string) {
 				names: plan.changed.join(", "),
 			}),
 		);
-	const updates = plan.packages.filter(
-		(p) => p.status === "update" || p.status === "new",
+	const available = instructionGroups(plan.packages).filter(
+		(group) => group.status === "update" || group.status === "new",
 	);
-	if (!updates.length) return;
+	if (!available.length) return;
 	const key = `agentero-instructions::${path}`;
-	const targets = updates.map((p) => p.target).join(",");
+	const targets = available
+		.flatMap(({ items }) => items.map((p) => p.target))
+		.join(",");
 	if (localStorage.getItem(key) === targets) return;
 	notifyAction(
-		i18n.t("settings:agent.instructions.available", { count: updates.length }),
+		[
+			i18n.t("settings:agent.instructions.title"),
+			...available.map(({ status, items }) =>
+				i18n.t(`settings:agent.instructions.status.${status}`, {
+					count: items.length,
+				}),
+			),
+		].join(" · "),
 		{
 			id: "vault-instructions",
 			actionLabel: i18n.t("settings:agent.instructions.review"),
