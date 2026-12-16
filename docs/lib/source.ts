@@ -12,6 +12,8 @@ const docs = defineDocs({
 			meta_title: z.string().optional(),
 			/** Short label shown in the sidebar instead of the page heading. */
 			nav_title: z.string().optional(),
+			/** Episode number for the future video overlay. */
+			episode: z.string().optional(),
 		}),
 	},
 	meta: {
