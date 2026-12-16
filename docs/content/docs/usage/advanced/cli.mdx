@@ -1,11 +1,11 @@
 ---
-title: 命令行工具
-description: 安装 Agentero CLI，在终端里查看版本、列出知识库、查看指定知识库信息。
+title: 在终端里操作知识库
+description: 安装 Agentero CLI，在终端里查看版本、列出知识库、核实论文正文、联网检索导入并导出参考文献。
 ---
 
 想在脚本或终端里操作知识库，用命令行工具。
 
-Agentero 首次启动时会自动装好 `agentero`，之后打开一个新终端就能用。也可以单独用 Homebrew 安装：
+Agentero 首次启动时会自动装好 `agentero`，打开一个新终端就能用。也可以单独用 Homebrew 安装：
 
 ```sh
 brew tap poco-ai/agentero
@@ -33,23 +33,21 @@ agentero search "method" --in papers/demo --kind body --limit 5 --json
 agentero help paper --json
 ```
 
-用 `agentero read "完整引用" --json` 核对命中，保留 `agentero://cite/` 前缀。`help <group> --json` 默认返回精简的直接子命令列表（需要完整命令树时传 `--full`），任意列表或对象输出都支持全局 `--fields a,b,c` 裁剪字段；写入命令支持 `--input` 文件/标准输入或内联 `--content` / `--json-input`，破坏性写入支持 `--dry-run` 预览。已有版面分析时，可以用 `paper regions papers/demo --kind table --page 8` 查表格。章节起始页只定位标题，具体数字还要核对所在段落。
-
-桌面问答中沿用当轮提供的命令和授权范围（托管会话默认输出 JSON，必要时用 `--text` 切回纯文本）。当轮可以把搜索、区域或章节返回的短引用 `read_ref`（如 `hit:1`）直接传给 `read`，保存或展示来源时请用完整的 `cite`。结果中的 `budget.remaining` 是本轮剩余字符数，用完后根据已核实的材料作答。
+用 `agentero read "完整引用" --json` 核对命中，保留 `agentero://cite/` 前缀。`help <group> --json` 默认只列直接子命令，需要完整命令树时传 `--full`；任意列表或对象输出都支持全局 `--fields a,b,c` 裁剪字段；写入命令支持 `--input` 文件或内联 `--content` / `--json-input`，破坏性写入可用 `--dry-run` 先预览。已有版面分析时，用 `paper regions papers/demo --kind table --page 8` 查表格。章节起始页只定位标题，具体数字还要核对所在段落。
 
 ## 联网查找与导入
 
-`paper import id` 按标识联网检索，`paper import bib` 通过联网服务转换引文。`paper import pdf` 默认联网识别；离线时用 `--no-recognize`，题录从文件名生成。`--analyze` 单独开启远程版面分析。
+`paper import id` 按标识联网检索，`paper import bib` 通过联网服务转换引文。`paper import pdf` 默认联网识别；离线时用 `--no-recognize`，题录从文件名生成；`--analyze` 单独开启远程版面分析。
 
-`paper search "标题或关键词"` 并发检索 Semantic Scholar、Crossref、OpenAlex、arXiv 和 PubMed，去重融合后返回带标识符的候选列表；`--scope scholarly|open-access|biomedical` 收窄检索源，`--limit` 控制数量。选中的候选用 `agentero paper import id <identifier>` 入库。`--plain` 每行只输出标识符，可以直接接管道批量导入：
+`paper search "标题或关键词"` 并发检索 Semantic Scholar、Crossref、OpenAlex、arXiv 和 PubMed，去重后返回带标识符的候选；`--scope scholarly|open-access|biomedical` 收窄检索源，`--limit` 控制数量。选中的候选用 `agentero paper import id <identifier>` 入库。`--plain` 每行只输出标识符，可以直接接管道批量导入：
 
 ```sh
 agentero paper search "retrieval augmented generation" --plain | head -3 |
   xargs -I{} agentero paper import id {}
 ```
 
-`paper export` 把题录导成参考文献：`--folder papers/nlp` 按文件夹（默认含子文件夹，`--flat` 只取当前层），`--paper`/`--tag` 做交集筛选；`--format bibtex` 与 `--format text --style apa|gbt7714|mla` 本地离线生成，结果 JSON 里附核查报告（`report`），其余格式走联网转换。
+`paper export` 把题录导成参考文献：`--folder papers/nlp` 按文件夹（默认含子文件夹，`--flat` 只取当前层），`--paper`/`--tag` 做交集筛选；`--format bibtex` 与 `--format text --style apa|gbt7714|mla` 本地离线生成，结果里附核查报告（`report`），其余格式走联网转换。
 
-`paper download` 为已收录论文补齐 PDF/TeX：依次尝试已存链接、arXiv、Crossref、Unpaywall、PMC、OpenAlex 开放获取副本，最后走机构代理（需要先在桌面端[配置并登录机构代理](/usage/advanced/campus-access/)）。失败时输出会带上具体原因——例如「机构代理未配置」或「会话已过期」，照着提示回桌面端处理后重试即可。
+`paper download` 为已收录论文补齐 PDF/TeX：依次尝试已存链接、arXiv、Crossref、Unpaywall、PMC、OpenAlex 开放获取副本，最后走机构代理（需要先在桌面端[配置机构代理](/usage/advanced/campus-access/)）。失败时输出会带上具体原因，例如「机构代理未配置」或「会话已过期」，照着提示回桌面端处理后重试即可。
 
 接下来：[用 MCP 连接外部工具](/usage/advanced/mcp/)。
