@@ -96,7 +96,7 @@ function saveOpts(o: SavedOpts) {
 
 /** "View import tutorial" target: the "Migrate from Zotero" section of the docs site. */
 const IMPORT_TUTORIAL_URL =
-	"https://agentero-docs.poco-ai.com/usage/import-papers/#zotero";
+	"https://docs.agentero.app/usage/import-papers/zotero/";
 function openTutorial() {
 	void openUrl(IMPORT_TUTORIAL_URL).catch(() => {
 		window.open(IMPORT_TUTORIAL_URL, "_blank");
