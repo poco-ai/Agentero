@@ -21,7 +21,7 @@ Agentero 不内置 AI，它接你电脑上已经登录的 Agent，比如 Claude 
   </Step>
 </Steps>
 
-你会看到右侧 Agent 栏能发消息了。试一句「这篇论文要解决什么问题？」。
+你会看到右侧 Agent 栏能发消息了。打开一篇论文，试一句「这篇论文要解决什么问题？」。
 
 <Callout type="info">
   已有自定义命令的话，可以通过 **添加自定义 Agent** 填写命令和参数。
@@ -29,38 +29,16 @@ Agentero 不内置 AI，它接你电脑上已经登录的 Agent，比如 Claude 
 
 ## 引用文件和文件夹
 
-<Steps>
-  <Step>
-    在行首、空格后或已有引用后输入半角 `@`，用 ↑ ↓ 选择候选。
-  </Step>
-  <Step>
-    选中文件夹后按 Tab 进入，按 Enter 引用整个文件夹；进入后可直接输入文件名筛选。按 Shift+Tab 返回上一级，按 Esc 关闭候选。
-  </Step>
-  <Step>
-    引用会变成输入框里的一个标签。点它一下，右栏就打开对应内容：论文打开 PDF，普通文件夹在文件树里定位到它。想删掉，把光标放到它旁边按 Backspace 或 Delete。
-  </Step>
-</Steps>
+在行首、空格后或已有引用后输入半角 `@`，用 ↑ ↓ 选择候选。选中文件夹后，按 Tab 进入，按 Enter 引用整个文件夹。进入后可直接输入文件名筛选，按 Tab 或 Enter 引用文件。
 
-你会看到候选里除了论文和文件夹，还有论文文件夹根目录下的文件，比如讲解页；这篇论文的笔记和论文子目录里的内容不会出现。
+例如，输入「请检查 @writing」，选中 `writing` 后按 Tab，逐层进入项目和 `section` 文件夹，再选中 `intro.tex`。按 Shift+Tab 返回上一级，按 Esc 关闭候选。
 
 ## 权限
 
-默认权限是受限，应用会拒绝 Agent 发出的权限请求。想自己决定选 **每次询问**；选 **自动批准** 后应用直接同意。
+默认权限是 **受限**，应用会拒绝 Agent 发出的权限请求。想自己决定，选 **每次询问**；选 **自动批准** 后应用会直接同意。
 
 <Callout type="warn">
   发送消息时，你的问题和选入的材料会交给所用的 Agent。用哪个模型服务、怎样处理数据，取决于你选择的 Agent。
 </Callout>
-
-## 继续探索
-
-<Cards>
-  <Card href="/usage/agents/ask-pdf/" title="在 PDF 上提问" description="选中原文划词提问，回答带出处时点一下跳回 PDF 核对。" />
-  <Card href="/usage/agents/multi-paper/" title="对比多篇论文" description="用 @ 把多篇论文放进同一条消息，先筛摘要再决定读哪篇。" />
-  <Card href="/usage/agents/sessions/" title="管理会话与 Agent 窗口" description="并排开多个会话，导出对话，回到论文时接回相关会话。" />
-  <Card href="/usage/agents/quick-actions/" title="用快捷操作开始提问" description="输入框下方的快捷栏，点一下把常用提示词填进输入框。" />
-  <Card href="/usage/agents/deep-read/" title="让 Agent 精读写进笔记" description="让 Agent 先精读一遍，把结果写进这篇论文的笔记。" />
-  <Card href="/usage/agents/skills/" title="用 Skill 和命令" description="用 $ 选用 Skill、用 / 查命令，安装前先看清来源。" />
-  <Card href="/usage/agents/swarm/" title="让多个 Agent 一起完成任务" description="输入 /swarm 调度多个 Agent，在右栏跟进进度。" />
-</Cards>
 
 接下来：[在 PDF 上提问](/usage/agents/ask-pdf/)。
