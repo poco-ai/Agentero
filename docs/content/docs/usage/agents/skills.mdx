@@ -3,30 +3,41 @@ title: 用 Skill 和命令
 description: 在输入框用 $ 选用 Skill、用 / 查 Agent 命令；安装前先看清来源和会执行的操作。
 ---
 
-Skill 是给 Agent 的操作说明，让它按固定套路做某类研究任务。
+Skill 是给 Agent 的操作说明，让它按固定套路做研究任务。
 
 [![输入框输入 $ 弹出 Skill 列表](/assets/screenshots/skill-menu.png)](/assets/screenshots/skill-menu.png)
 
 ## 选用 Skill 和命令
 
-在输入框输入 `$`，选用已安装的 Skill；输入 `/`，查看当前 Agent 提供的命令。比如用 `paper-html-explainer` 为论文生成风格统一的离线交互式 HTML 讲解页，用 `deep-research` 梳理一个主题，用 `idea-evaluator` 检查选题的证据与风险，或用 `research-paper-writing` 辅助写作。
+<Steps>
+  <Step>
+    在输入框输入 `$`，选用已安装的 Skill。
+  </Step>
+  <Step>
+    输入 `/`，查看当前 Agent 提供的命令。
+  </Step>
+</Steps>
+
+你会看到候选列表弹出，选中后变成输入框里的标签。
+
+常用 Skill：`paper-html-explainer` 生成离线 HTML 讲解页，`deep-research` 梳理主题，`idea-evaluator` 评估选题，`research-paper-writing` 辅助写作，`paper-reader` 保存中文精读讲义，`agentero-experiments` 跑实验。
+
+内置快捷操作也各对应一个 Skill：**论文精读** 用 `paper-reader`，**HTML 讲解页** 用 `paper-html-explainer`，**想法评估** 用 `idea-evaluator`，见[用快捷操作开始提问](/usage/agents/quick-actions/)。
 
 <Callout type="warn">
-  安装 Skill 前先看看它来自哪里、会执行哪些操作。可执行的步骤取决于所选 Agent、材料和权限。
+  安装前先看它来自哪里、会执行哪些操作。可执行步骤取决于所选 Agent、材料和权限。
 </Callout>
-
-普通论文提问直接在聊天中回答。要保存中文精读讲义，选用 `paper-reader`。要在指定机器上运行或监控实验，选用 `agentero-experiments`。
 
 ## 更新知识库指令和 Skill
 
-打开**设置 → Agent → 知识库指令与 Skill**，确认当前知识库。展开**可更新**，点击文件名或 Skill 名称查看差异，确认后点**备份并应用**。要批量更新，点**预览更新**，用左右箭头逐项查看差异，确认后一次性应用全部更新。更新后请新建对话。
+打开**设置 → Agent → 知识库指令与 Skill**，确认当前知识库。展开**可更新**，点名称查看差异，确认后点**备份并应用**。批量更新点**预览更新**，用左右箭头逐项看完再一次性应用。更新后请新建对话。
 
 新 Skill 单独列在**可安装**中，不会随批量更新安装。点击名称查看内容，确认后点**安装**。
 
-- 你修改过的内容会保留。如果 Agentero 保存了原版，且两边的修改没有冲突，可以查看合并预览，再点**备份并合并**。移除过的指令或 Skill 需要手动恢复。
-- 自动更新默认关闭。开启后，只有交由 Agentero 管理且未经修改的内容才会自动更新。远程主机上没有配套版本的 Agentero CLI 时，只能预览。
-- 要恢复更新前的内容，点**撤销上次更新**。如果更新后又做了修改，先另存一份，再把文件恢复到刚更新时的内容。撤销后会跳过同一版本。
+- 你改过的内容会保留。Agentero 存着原版且两边没有冲突时，可以看合并预览，再点**备份并合并**。移除过的需要手动恢复。
+- 自动更新默认关闭。开启后，只有交由 Agentero 管理且没改过的内容才会自动更新。远程主机上只显示**仅预览**。
+- 要恢复更新前的内容，点**撤销上次更新**；更新后又改过的文件先另存一份再还原。撤销后会跳过同一版本。
 
 想让外部客户端访问知识库，见[进阶与外部工具](/usage/advanced/)。
 
-接下来：[笔记与实验记录](/usage/notes-and-tables/)。
+接下来：[让多个 Agent 一起完成任务](/usage/agents/swarm/)。
