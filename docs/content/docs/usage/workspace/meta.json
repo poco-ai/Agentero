@@ -2,5 +2,5 @@
 	"title": "工作区与效率",
 	"collapsible": true,
 	"defaultOpen": false,
-	"pages": ["tabs", "right-panel", "search", "browser", "usage"]
+	"pages": ["tabs", "right-panel", "review-changes", "search", "browser", "usage"]
 }
