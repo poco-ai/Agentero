@@ -4,11 +4,53 @@
 //! endings, so reading the text after `description:` on a single line yields
 //! `>-` instead of the description.
 
-pub fn frontmatter_block(content: &str) -> Option<&str> {
+fn split_frontmatter(content: &str) -> Option<(&str, &str)> {
+    let content = content.strip_prefix('\u{feff}').unwrap_or(content);
     let rest = content
         .strip_prefix("---\n")
         .or_else(|| content.strip_prefix("---\r\n"))?;
-    rest.split_once("\n---").map(|(block, _)| block)
+    let mut offset = 0;
+    while offset <= rest.len() {
+        let (line_end, next_offset) = match rest[offset..].find('\n') {
+            Some(rel) => (offset + rel, offset + rel + 1),
+            None => (rest.len(), rest.len() + 1),
+        };
+        let line = rest[offset..line_end].trim_end_matches('\r');
+        if line.trim_end_matches([' ', '\t']) == "---" {
+            let block = rest[..offset]
+                .strip_suffix("\r\n")
+                .or_else(|| rest[..offset].strip_suffix('\n'))
+                .unwrap_or(&rest[..offset]);
+            let body = if next_offset <= rest.len() {
+                &rest[next_offset..]
+            } else {
+                ""
+            };
+            return Some((block, body));
+        }
+        if next_offset > rest.len() {
+            break;
+        }
+        offset = next_offset;
+    }
+    None
+}
+
+pub fn frontmatter_block(content: &str) -> Option<&str> {
+    split_frontmatter(content).map(|(block, _)| block)
+}
+
+/// Return the markdown body after removing a leading YAML frontmatter block.
+///
+/// Leading blank lines between the closing `---` and the body are trimmed
+/// while preserving any horizontal indentation on the first body line.
+/// When no valid frontmatter block is present, the original content is returned
+/// unchanged.
+pub fn strip_frontmatter(content: &str) -> &str {
+    match split_frontmatter(content) {
+        Some((_, body)) => body.trim_start_matches(['\r', '\n']),
+        None => content,
+    }
 }
 
 /// Read a top-level scalar field, resolving quotes, block scalars (`>` / `|`)
@@ -184,5 +226,33 @@ mod tests {
     #[test]
     fn missing_frontmatter_yields_none() {
         assert!(frontmatter_block("# Body only").is_none());
+    }
+
+    #[test]
+    fn strip_frontmatter_removes_yaml_and_leading_blank_lines() {
+        let content = "---\nname: paper-reader\ndescription: >-\n  Read papers.\n---\n\n# Instructions\nDo the work.\n";
+        assert_eq!(strip_frontmatter(content), "# Instructions\nDo the work.\n");
+    }
+
+    #[test]
+    fn strip_frontmatter_handles_crlf_bom_and_empty_block() {
+        assert_eq!(
+            strip_frontmatter("---\r\nname: crlf\r\n---\r\n\r\n  indented line\r\n"),
+            "  indented line\r\n"
+        );
+        assert_eq!(strip_frontmatter("\u{feff}---\n---\nBody"), "Body");
+        assert_eq!(strip_frontmatter("---\nname: only-meta\n---"), "");
+    }
+
+    #[test]
+    fn strip_frontmatter_ignores_non_closing_dashes_and_unclosed_blocks() {
+        let dashed = "---\nname: test\n---not-a-fence\n---\n# Real body";
+        assert_eq!(strip_frontmatter(dashed), "# Real body");
+
+        let unclosed = "---\nname: broken\n# Still here";
+        assert_eq!(strip_frontmatter(unclosed), unclosed);
+
+        let plain = "# Body only\n\n---\nHorizontal rule";
+        assert_eq!(strip_frontmatter(plain), plain);
     }
 }
