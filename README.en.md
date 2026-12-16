@@ -61,7 +61,7 @@ Start with a conference template, cite papers from your library, and preview the
 ## Bring your own tools
 
 - **Agents and automation** — Connect Claude Code, Codex, or OpenCode via [ACP](https://docs.agentero.app/usage/agents/). Reuse workflows with Skills, connect external clients through [MCP](https://docs.agentero.app/usage/advanced/mcp/), and batch-process papers with the [CLI](https://docs.agentero.app/usage/advanced/cli/).
-- **Local files and sync** — Open PDF, Markdown, and LaTeX files directly. Paper metadata lives in `.agentero/catalog.sqlite`. Export BibTeX or BibLaTeX, sync through S3-compatible storage, or open a remote vault over SSH.
+- **Local files and sync** — Open PDF, Markdown, and LaTeX files directly. Paper metadata lives in `.agentero/catalog.sqlite`. Export BibTeX or BibLaTeX, sync through your account, object storage, WebDAV or Git with one-way mirror backups, or open a remote vault over SSH.
 
 External agents and online services process the materials you share according to your configuration.
 
