@@ -8,6 +8,7 @@
 
 import { clamp01 } from "@/lib/core/math";
 import type { PdfAskNormalizedRect } from "@/lib/pdf/ask/types";
+import { groupReadingLines } from "@/lib/pdf/layout/reading-order";
 
 export type ClientRectLike = {
 	left: number;
@@ -149,6 +150,112 @@ export function translatedSelectionLineRects(
 	);
 }
 
+export type SentenceRectEntry = {
+	index: number;
+	rects: readonly ClientRectLike[];
+};
+
+/**
+ * Find the sentence index at `(x, y)`, bridging inter-line leading gaps and
+ * inter-sentence spaces at their midpoints while keeping outer margins tight.
+ */
+export function sentenceIndexAtPoint(
+	entries: readonly SentenceRectEntry[],
+	x: number,
+	y: number,
+): number {
+	type Segment = {
+		index: number;
+		left: number;
+		top: number;
+		right: number;
+		bottom: number;
+		width: number;
+		height: number;
+	};
+	const segments: Segment[] = [];
+	for (const entry of entries) {
+		for (const rect of entry.rects) {
+			if (rect.width < MIN_CLIENT_PX || rect.height < MIN_CLIENT_PX) continue;
+			const right = rect.left + rect.width;
+			const bottom = rect.top + rect.height;
+			if (x >= rect.left && x <= right && y >= rect.top && y <= bottom) {
+				return entry.index;
+			}
+			segments.push({
+				index: entry.index,
+				left: rect.left,
+				top: rect.top,
+				right,
+				bottom,
+				width: rect.width,
+				height: rect.height,
+			});
+		}
+	}
+	if (!segments.length) return -1;
+
+	const lines = groupReadingLines(segments, (seg) => ({
+		x: seg.left,
+		y: seg.top,
+		width: seg.width,
+		height: seg.height,
+	})).map((line) => ({
+		...line,
+		left: Math.min(...line.items.map((item) => item.left)),
+		right: Math.max(...line.items.map((item) => item.right)),
+	}));
+
+	for (let lineIndex = 0; lineIndex < lines.length; lineIndex += 1) {
+		const line = lines[lineIndex];
+		if (!line) continue;
+		const overlaps = (other: (typeof lines)[number]) =>
+			line.left < other.right && other.left < line.right;
+		let previous: (typeof lines)[number] | undefined;
+		for (let i = lineIndex - 1; i >= 0; i -= 1) {
+			const candidate = lines[i];
+			if (candidate && overlaps(candidate)) {
+				previous = candidate;
+				break;
+			}
+		}
+		let next: (typeof lines)[number] | undefined;
+		for (let i = lineIndex + 1; i < lines.length; i += 1) {
+			const candidate = lines[i];
+			if (candidate && overlaps(candidate)) {
+				next = candidate;
+				break;
+			}
+		}
+		const hitTop = previous
+			? Math.min(line.top, (previous.bottom + line.top) / 2)
+			: line.top;
+		const hitBottom = next
+			? Math.max(line.bottom, (line.bottom + next.top) / 2)
+			: line.bottom;
+		if (y < hitTop || y > hitBottom) continue;
+
+		const lineHeight = Math.max(1, line.bottom - line.top);
+		const maxHorizontalGap = lineHeight * MAX_GAP_FACTOR;
+		for (let i = 0; i < line.items.length; i += 1) {
+			const seg = line.items[i];
+			if (!seg) continue;
+			const prevSeg = i > 0 ? line.items[i - 1] : undefined;
+			const nextSeg = i + 1 < line.items.length ? line.items[i + 1] : undefined;
+			const hitLeft =
+				prevSeg && seg.left - prevSeg.right <= maxHorizontalGap
+					? Math.min(seg.left, (prevSeg.right + seg.left) / 2)
+					: seg.left;
+			const hitRight =
+				nextSeg && nextSeg.left - seg.right <= maxHorizontalGap
+					? Math.max(seg.right, (seg.right + nextSeg.left) / 2)
+					: seg.right;
+			if (x >= hitLeft && x <= hitRight) return seg.index;
+		}
+	}
+	return -1;
+}
+
 export function translatedSentenceAtPoint(
 	target: Element,
 	x: number,
@@ -156,7 +263,7 @@ export function translatedSentenceAtPoint(
 ): HTMLElement | null {
 	const sentence = target.closest<HTMLElement>("[data-sentence]");
 	if (sentence?.closest("[data-layout-item]")) return sentence;
-	const block = target.closest<HTMLElement>("[data-reflow-selection]");
+	const block = target.closest<HTMLElement>("[data-layout-item]");
 	if (!block) return null;
 	const range = document.createRange();
 	const lines = (node: HTMLElement) => {
@@ -164,21 +271,19 @@ export function translatedSentenceAtPoint(
 		return mergeClientRectsIntoLines(Array.from(range.getClientRects()));
 	};
 	const fullLines = lines(block);
-	const containsPoint = (rect: ClientRectLike) =>
-		x >= rect.left &&
-		x <= rect.left + rect.width &&
-		y >= rect.top &&
-		y <= rect.top + rect.height;
-	// Empty paragraph margins and line gaps cannot belong to any sentence.
-	if (!fullLines.some(containsPoint)) return null;
+	// Empty outer margins cannot belong to any sentence, while gaps between
+	// consecutive lines of the block bridge at their midpoint.
+	if (sentenceIndexAtPoint([{ index: 0, rects: fullLines }], x, y) < 0) {
+		return null;
+	}
 	const spans = block.querySelectorAll<HTMLElement>("[data-sentence]");
 	if (!spans.length) return block;
-	for (const span of spans) {
-		if (fullLineSelectionRects(lines(span), fullLines).some(containsPoint)) {
-			return span;
-		}
-	}
-	return null;
+	const entries = Array.from(spans, (span, index) => ({
+		index,
+		rects: fullLineSelectionRects(lines(span), fullLines),
+	}));
+	const hit = sentenceIndexAtPoint(entries, x, y);
+	return hit >= 0 ? (spans[hit] ?? null) : null;
 }
 
 /**

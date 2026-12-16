@@ -268,6 +268,40 @@ function blockTarget(
 }
 
 const topInset = 60;
+
+/**
+ * Measure the active platform's serif/sans inline box height (in em) so CSS
+ * sentence hover padding fills each line-height cleanly across macOS, Windows,
+ * Linux, and mobile fonts without gaps or double-painted overlap seams.
+ */
+function syncReaderFontBoxMetrics(root: HTMLElement): void {
+	const measure = (className: string | undefined, sample: string): number => {
+		const container = window.document.createElement("div");
+		if (className) container.className = className;
+		container.setAttribute("aria-hidden", "true");
+		container.style.cssText =
+			"position:fixed;top:-9999px;left:-9999px;visibility:hidden;pointer-events:none;margin:0;padding:0;font-size:100px;line-height:1;white-space:nowrap;";
+		const span = window.document.createElement("span");
+		span.style.padding = "0";
+		span.textContent = sample;
+		container.appendChild(span);
+		root.appendChild(container);
+		try {
+			const height = span.getBoundingClientRect().height;
+			return height > 0 ? height / 100 : 0;
+		} finally {
+			container.remove();
+		}
+	};
+	const serif = measure(undefined, "Ag");
+	const sans = measure("reader-translation", "Ag汉");
+	if (serif > 0.5 && serif < 2.5) {
+		root.style.setProperty("--reader-serif-box", serif.toFixed(3));
+	}
+	if (sans > 0.5 && sans < 2.5) {
+		root.style.setProperty("--reader-sans-box", sans.toFixed(3));
+	}
+}
 export function BilingualReader({
 	actions,
 	selection,
@@ -298,6 +332,9 @@ export function BilingualReader({
 		[merged],
 	);
 	const root = useRef<HTMLElement>(null);
+	useLayoutEffect(() => {
+		if (root.current) syncReaderFontBoxMetrics(root.current);
+	}, []);
 	useReaderSelection(root, selection);
 	const [editing, setEditing] = useState<string | null>(null);
 	const selected = editing

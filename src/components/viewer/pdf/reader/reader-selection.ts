@@ -14,6 +14,37 @@ import {
 	type TranslationSelection,
 	translationSelectionFromHits,
 } from "@/lib/pdf/layout/layout-sentence-selection";
+import {
+	mergeClientRectsIntoLines,
+	sentenceIndexAtPoint,
+} from "@/lib/pdf/layout/visible-selection-rects";
+
+/**
+ * Resolve the hovered/clicked sentence span inside the bilingual reader.
+ * Bridges inter-line leading gaps and inter-sentence spaces so moving across
+ * wrapped lines of a sentence never drops the highlight.
+ */
+function readerSentenceAtPoint(
+	host: HTMLElement,
+	target: Element,
+	x: number,
+	y: number,
+): HTMLElement | null {
+	const direct = target.closest<HTMLElement>("[data-reader-sentence]");
+	if (direct && host.contains(direct)) return direct;
+	const side = target.closest<HTMLElement>("[data-reader-side]");
+	if (!side || !host.contains(side)) return null;
+	const spans = Array.from(
+		side.querySelectorAll<HTMLElement>("[data-reader-sentence]"),
+	);
+	if (!spans.length) return null;
+	const entries = spans.map((span, index) => ({
+		index,
+		rects: mergeClientRectsIntoLines(Array.from(span.getClientRects())),
+	}));
+	const hit = sentenceIndexAtPoint(entries, x, y);
+	return hit >= 0 ? (spans[hit] ?? null) : null;
+}
 
 export type ReaderSelectionOptions = Pick<
 	UsePdfTranslationSelectionOptions,
@@ -256,8 +287,13 @@ export function useReaderSelection(
 				setHover([]);
 				return;
 			}
-			const sentence = target.closest<HTMLElement>("[data-reader-sentence]");
-			if (!sentence || !host.contains(sentence)) {
+			const sentence = readerSentenceAtPoint(
+				host,
+				target,
+				event.clientX,
+				event.clientY,
+			);
+			if (!sentence) {
 				setHover([]);
 				return;
 			}
@@ -295,12 +331,13 @@ export function useReaderSelection(
 			) {
 				return;
 			}
-			const sentence = target.closest<HTMLElement>("[data-reader-sentence]");
-			if (
-				!sentence ||
-				!host.contains(sentence) ||
-				!sentence.textContent?.trim()
-			) {
+			const sentence = readerSentenceAtPoint(
+				host,
+				target,
+				event.clientX,
+				event.clientY,
+			);
+			if (!sentence?.textContent?.trim()) {
 				return;
 			}
 			const selection = window.getSelection();
