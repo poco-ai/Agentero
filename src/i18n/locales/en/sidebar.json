@@ -698,7 +698,7 @@
 		"pullAnnotations": "Pull PDF annotations",
 		"pushNotes": "Push NOTES.md back to Zotero",
 		"forcePush": "Force re-push all papers (ignore change timestamps)",
-		"pushWarning": "Pushing writes directly to zotero.sqlite. Close Zotero first; a timestamped backup is created in agentero-backups/. Pushed notes appear in local Zotero, but Zotero cloud sync only picks them up after you edit them inside Zotero.",
+		"pushWarning": "Quit Zotero first. Agentero backs up zotero.sqlite to agentero-backups/ before writing. Reopen Zotero to sync new and edited notes. Force re-push also repairs lowercase keys on never-uploaded notes created by older versions of Agentero.",
 		"phase": {
 			"read": "Reading Zotero library…",
 			"pull": "Pulling changes into the vault…",

@@ -669,7 +669,7 @@
 		"pullAnnotations": "拉取 PDF 批注",
 		"pushNotes": "将 NOTES.md 推送回 Zotero",
 		"forcePush": "强制重推所有论文（忽略变更时间戳）",
-		"pushWarning": "推送会直接写入 zotero.sqlite：请先关闭 Zotero；写前自动在 agentero-backups/ 创建带时间戳的备份。推送的笔记在本地 Zotero 可见，但需在 Zotero 内编辑过才会被其云同步上传。",
+		"pushWarning": "请先退出 Zotero。写入 zotero.sqlite 前会自动备份到 agentero-backups/。重新打开 Zotero 后，新建或改写的笔记可参与云同步。强制重推还会修复旧版 Agentero 生成且从未上传的笔记小写 key。",
 		"phase": {
 			"read": "正在读取 Zotero 文库…",
 			"pull": "正在拉取变更到知识库…",
