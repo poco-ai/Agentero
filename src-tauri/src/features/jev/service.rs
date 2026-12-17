@@ -19,6 +19,7 @@ use tokio_util::sync::CancellationToken;
 
 /// Cloudflare Clef rejects a `questions` object with more than 64 entries.
 const MAX_QUESTIONS_PER_REQUEST: usize = 64;
+const RATE_LIMIT_RETRY_SECS: [u64; 5] = [5, 10, 20, 40, 60];
 const MIN_SENTENCE_LEN: usize = 40;
 const MAX_SENTENCE_LEN: usize = 250;
 const SCORE_THRESHOLD: f64 = 2.0;
@@ -277,18 +278,35 @@ async fn jev_suggest_highlights_impl<F: FnMut(usize, usize) + Send>(
                     .map(|s| (s.id.clone(), s.text.clone()))
                     .collect();
                 let questions = build_questions(&chunk);
-                let request = serde_json::json!({
-                    "state": {
-                        "paper_title": title,
-                        "sentences": state_items,
-                    },
-                    "questions": questions,
-                });
+                let send = || {
+                    let request = serde_json::json!({
+                        "state": {
+                            "paper_title": title,
+                            "sentences": state_items,
+                        },
+                        "questions": questions,
+                    });
+                    provider.complete_with_timeout(request, Some(limits.request_timeout))
+                };
 
-                let resp = provider
-                    .complete_with_timeout(request, Some(limits.request_timeout))
-                    .await?;
-                let answers = resp
+                let mut resp = send().await;
+                for delay in RATE_LIMIT_RETRY_SECS {
+                    let Err(AppError::Message(message)) = &resp else {
+                        break;
+                    };
+                    if !message.starts_with("decision API error 429 ") {
+                        break;
+                    }
+                    tokio::select! {
+                        biased;
+                        _ = cancel_token.cancelled() => {
+                            return Err(AppError::message("jEV smart highlight cancelled"));
+                        }
+                        _ = tokio::time::sleep(Duration::from_secs(delay)) => {}
+                    }
+                    resp = send().await;
+                }
+                let answers = resp?
                     .get("answers")
                     .and_then(|a| a.as_object())
                     .cloned()
