@@ -992,6 +992,10 @@
 				"label": "并发请求数",
 				"description": "若自建模型出现请求排队，请调低此值。"
 			},
+			"questionLimit": {
+				"label": "单次请求上限",
+				"description": "限制每次请求包含的评分问题数量，默认值为 64。"
+			},
 			"timeout": {
 				"label": "单批超时（秒）",
 				"description": "从该批请求发出时开始计时，等待调度不计入。"

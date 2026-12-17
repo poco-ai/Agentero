@@ -34,6 +34,7 @@ export const DEFAULT_DECISION_BASE_URL = "https://api.typesafe.ai/v1/systemone";
 export const DEFAULT_DECISION_MODEL = "jev-latest";
 
 export const SMART_HIGHLIGHT_CONCURRENCY_CHOICES = [1, 2, 4, 16] as const;
+export const SMART_HIGHLIGHT_QUESTION_LIMIT_CHOICES = [8, 16, 32, 64] as const;
 export const SMART_HIGHLIGHT_TIMEOUT_MIN_SECS = 30;
 export const SMART_HIGHLIGHT_TIMEOUT_MAX_SECS = 600;
 
@@ -44,6 +45,7 @@ export const DEFAULT_DECISION_SETTINGS: DecisionSettings = {
 	model: DEFAULT_DECISION_MODEL,
 	smartHighlight: false,
 	smartHighlightConcurrency: 16,
+	smartHighlightQuestionLimit: 64,
 	smartHighlightTimeoutSecs: 120,
 };
 
