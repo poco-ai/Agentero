@@ -588,6 +588,42 @@ fn tokenize(text: &str) -> Vec<String> {
         .collect()
 }
 
+/// Whether a model-quoted evidence passage really occurs in the passages we
+/// handed the model. Re-wrapping, case and soft-hyphen drift is tolerated so a
+/// re-flowed quote still counts; anything else counts as not grounded.
+pub fn quote_is_grounded(quote: &str, passages: &[String]) -> bool {
+    let needle = normalize_for_match(quote);
+    if needle.is_empty() {
+        return false;
+    }
+    passages
+        .iter()
+        .any(|passage| normalize_for_match(passage).contains(&needle))
+}
+
+fn normalize_for_match(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut pending_space = false;
+    for ch in text.chars() {
+        // Soft hyphens and zero-width spaces appear in PDF text extraction.
+        if ch == '\u{00ad}' || ch == '\u{200b}' {
+            continue;
+        }
+        if ch.is_whitespace() {
+            pending_space = !out.is_empty();
+            continue;
+        }
+        if pending_space {
+            out.push(' ');
+            pending_space = false;
+        }
+        for lower in ch.to_lowercase() {
+            out.push(lower);
+        }
+    }
+    out
+}
+
 /// Read the citation-check sidecar for tier-2 input (matched records).
 pub fn read_check_sidecar_for_claims(
     vault: &Path,
@@ -685,5 +721,25 @@ We build on \citet[AlexNet]{early} and on the transformer of \cite{vit}.
         assert_eq!(find_bracket_marker("no markers here"), None);
         // Markdown links and footnotes are not citation markers.
         assert_eq!(find_bracket_marker("[see figure] and [5]"), Some(17));
+    }
+
+    #[test]
+    fn quote_is_grounded_tolerates_rewrapping_but_not_fabrication() {
+        let passages = vec![
+            "Open-vocabulary segmentation benefits from CLIP features and large-scale pretraining."
+                .to_string(),
+        ];
+        // Re-wrapped and case-shifted quotes still count as grounded.
+        assert!(quote_is_grounded(
+            "benefits from CLIP features\nand large-scale pretraining",
+            &passages
+        ));
+        assert!(quote_is_grounded("BENEFITS FROM CLIP FEATURES", &passages));
+        // A quote that is not in the passages is not grounded.
+        assert!(!quote_is_grounded(
+            "benefits from diffusion features",
+            &passages
+        ));
+        assert!(!quote_is_grounded("   ", &passages));
     }
 }

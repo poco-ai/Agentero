@@ -18,8 +18,8 @@ pub use check::{
     ClaimCheckSummary, MatchedRecord, CHECK_SIDECAR_FILE,
 };
 pub use claims::{
-    claim_evidence, extract_claims, read_check_sidecar_for_claims, top_passages, ClaimCandidate,
-    EvidenceSource, MAX_CLAIMS,
+    claim_evidence, extract_claims, quote_is_grounded, read_check_sidecar_for_claims, top_passages,
+    ClaimCandidate, EvidenceSource, MAX_CLAIMS,
 };
 
 use crate::error::AppError;

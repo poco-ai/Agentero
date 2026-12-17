@@ -12,8 +12,8 @@ use crate::core::decision::SystemOneProvider;
 use crate::core::error::AppError;
 use agentero_core::features::paper::analyze::refs;
 use agentero_core::features::paper::analyze::refs::{
-    claim_evidence, extract_claims, top_passages, ClaimCandidate, ClaimCheckEntry,
-    ClaimCheckSummary,
+    claim_evidence, extract_claims, quote_is_grounded, top_passages, ClaimCandidate,
+    ClaimCheckEntry, ClaimCheckSummary,
 };
 use agentero_core::features::paper::with_paper_target;
 use futures_util::stream::{self, StreamExt};
@@ -219,7 +219,22 @@ async fn verify_claim(
                 .map(str::trim)
                 .filter(|t| !t.is_empty() && t.chars().count() < 2000)
                 .map(str::to_string);
-            entry.evidence = evidence;
+            // A verdict the user cannot find in the cited text is not one they
+            // can check: keep the quote only when it really occurs in the
+            // passages we handed the model, and fall back to inconclusive.
+            let grounded = evidence
+                .as_deref()
+                .is_some_and(|quote| quote_is_grounded(quote, &passages));
+            if !grounded && matches!(entry.verdict.as_str(), "supported" | "contradicted") {
+                log::warn!(
+                    target: "agentero::paper",
+                    "claim {} verdict {} dropped: quoted evidence not found in the cited passages",
+                    claim.claim_id,
+                    entry.verdict
+                );
+                entry.verdict = "inconclusive".into();
+            }
+            entry.evidence = if grounded { evidence } else { None };
             entry.evidence_source = Some(source.as_str().into());
         }
         Err(e) => {
