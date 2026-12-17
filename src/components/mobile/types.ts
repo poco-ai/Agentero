@@ -27,11 +27,6 @@ export type AgentStreamEvent = {
 	chunk: string;
 };
 
-export type AgentResultEvent = {
-	sessionId: string;
-	content: string;
-};
-
 export type AgentFailedEvent = {
 	sessionId: string;
 	error?: string;

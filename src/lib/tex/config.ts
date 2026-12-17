@@ -1,5 +1,5 @@
 import { createStore } from "zustand/vanilla";
-import { createPathRemapper, dirnameOf, normalizePath } from "@/lib/core/path";
+import { dirnameOf, normalizePath } from "@/lib/core/path";
 import { readJsonStorage, writeJsonStorage } from "@/lib/core/storage";
 import type { LatexBuildOptions, LatexRecipe } from "@/lib/tex/host";
 
@@ -158,40 +158,6 @@ export function setTexProjectRoot(sourcePath: string, rootPath: string): void {
 		if (rootPath)
 			roots[normalizePath(rootPath) === path ? path : chosenDir] = rootPath;
 		return { roots };
-	});
-	writeJsonStorage(STORAGE_KEY, texSettingsStore.getState());
-}
-
-/** Make one file the compile root for every source under `directory`. */
-export function setDirectoryTexRoot(directory: string, rootPath: string): void {
-	const dir = normalizePath(directory);
-	texSettingsStore.setState((state) => {
-		const roots = { ...state.roots };
-		for (const key of Object.keys(roots)) {
-			if (key === dir || key.startsWith(`${dir}/`)) delete roots[key];
-		}
-		roots[dir] = rootPath;
-		return { roots };
-	});
-	writeJsonStorage(STORAGE_KEY, texSettingsStore.getState());
-}
-
-/** Keep compile-root choices attached after a file or folder moves. */
-export function remapTexSettingsPaths(
-	moves: readonly { from: string; to: string }[],
-): void {
-	if (moves.length === 0) return;
-	const remap = createPathRemapper(moves);
-	texSettingsStore.setState((state) => {
-		const projects: TexSettingsState["projects"] = {};
-		for (const [key, value] of Object.entries(state.projects)) {
-			projects[remap(key)] = value;
-		}
-		const roots: TexSettingsState["roots"] = {};
-		for (const [key, value] of Object.entries(state.roots)) {
-			roots[remap(key)] = remap(value);
-		}
-		return { projects, roots };
 	});
 	writeJsonStorage(STORAGE_KEY, texSettingsStore.getState());
 }

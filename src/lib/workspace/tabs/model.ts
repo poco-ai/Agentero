@@ -64,11 +64,6 @@ function isStableVirtualPath(path: string): boolean {
 	);
 }
 
-/** True when `id` is the legacy path-shaped canonical id for `path`. */
-export function isCanonicalTabIdForPath(id: string, path: string): boolean {
-	return id === tabIdForPath(path);
-}
-
 export function isOpaqueViewId(id: string): boolean {
 	return id.startsWith(VIEW_ID_PREFIX);
 }

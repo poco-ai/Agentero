@@ -51,12 +51,6 @@ export function installCliCommand(
 	});
 }
 
-export function uninstallCliCommand(): Promise<CliInstallResult> {
-	return callApi(() => commands.cliUninstallCommand(), {
-		fallback: "Failed to remove CLI command",
-	});
-}
-
 export type CliSyncOutcome = "synced" | "skipped";
 
 /**

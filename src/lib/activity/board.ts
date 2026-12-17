@@ -82,16 +82,6 @@ export function sumDays(
 	return total;
 }
 
-export function boardIsEmpty(board: UsageBoard): boolean {
-	return (
-		board.weekPaperCount === 0 &&
-		board.workflows.length === 0 &&
-		board.days.every(
-			(day) => day.readingMs === 0 && day.agentRuns === 0 && day.tokens === 0,
-		)
-	);
-}
-
 export function tokensReported(board: UsageBoard): boolean {
 	return board.days.some((day) => day.tokens > 0);
 }

@@ -36,10 +36,6 @@ export function useCustomProperties(): CustomProperty[] {
 	return useStore(customPropertiesStore, (s) => s.properties);
 }
 
-export function useCustomPropertiesLoading(): boolean {
-	return useStore(customPropertiesStore, (s) => s.loading);
-}
-
 function errorText(e: unknown): string {
 	if (e instanceof Error) return e.message;
 	return String(e ?? "Unknown error");

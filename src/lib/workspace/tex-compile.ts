@@ -156,14 +156,6 @@ export async function engineChoiceForRoot(
 	};
 }
 
-/** Resolve the root, then the engine latexmk should call for it. */
-export async function inspectTexEngine(
-	texPath: string,
-): Promise<TexEngineChoice> {
-	const rootPath = await resolveTexRoot(texPath);
-	return engineChoiceForRoot(rootPath);
-}
-
 export type TexRootResolution = {
 	rootPath: string;
 	/**

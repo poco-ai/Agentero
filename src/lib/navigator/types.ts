@@ -15,13 +15,6 @@ export type SemanticTarget =
 			paperId?: string;
 	  };
 
-/** DOM-only and session-scoped; never serialise this as a semantic target. */
-export type UIHintTarget = {
-	kind: "ui-control";
-	windowId: string;
-	elementId: string;
-};
-
 export type NavigatorContext = {
 	target: SemanticTarget;
 	sourcePanelId?: string;
@@ -29,10 +22,6 @@ export type NavigatorContext = {
 	capturedAt: string;
 	resourceRevision?: string;
 	contextFingerprint?: string;
-};
-
-export type NavigatorContextSnapshot = NavigatorContext & {
-	readonly contextFingerprint: string;
 };
 
 export type NavigatorEffect =

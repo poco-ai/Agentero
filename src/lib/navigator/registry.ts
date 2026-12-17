@@ -25,14 +25,6 @@ export function getNavigatorAction(id: string): NavigatorAction | undefined {
 	);
 }
 
-export function listNavigatorActions(
-	target?: SemanticTarget,
-): NavigatorAction[] {
-	return [...actions.values()].filter(
-		(action) => !target || action.supports(target),
-	);
-}
-
 export function resetNavigatorActionsForTests(): void {
 	actions.clear();
 }

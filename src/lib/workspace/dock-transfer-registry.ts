@@ -22,10 +22,6 @@ export function registerDockTransfer(
 	};
 }
 
-export function dockTransferId(side: DockTransferSide): string | undefined {
-	return dockIds[side];
-}
-
 /** Which container started a drag, from its Dockview view id. */
 export function transferSideOf(
 	viewId: string | null | undefined,
