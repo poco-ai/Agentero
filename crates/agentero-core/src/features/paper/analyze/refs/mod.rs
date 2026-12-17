@@ -13,9 +13,9 @@ pub mod latex;
 pub mod similarity;
 
 pub use check::{
-    check_citations, read_check_sidecar, CheckHooks, CitationCheckEntry, CitationCheckIssue,
-    CitationCheckSidecar, CitationCheckSummary, ClaimCheckEntry, ClaimCheckSummary, MatchedRecord,
-    CHECK_SIDECAR_FILE,
+    check_citations, merge_claims_into_sidecar, read_check_sidecar, CheckHooks, CitationCheckEntry,
+    CitationCheckIssue, CitationCheckSidecar, CitationCheckSummary, ClaimCheckEntry,
+    ClaimCheckSummary, MatchedRecord, CHECK_SIDECAR_FILE,
 };
 pub use claims::{
     claim_evidence, extract_claims, read_check_sidecar_for_claims, top_passages, ClaimCandidate,

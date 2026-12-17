@@ -259,10 +259,6 @@ fn merge_into_sidecar(
         .join(paper_path)
         .join("source")
         .join(refs::CHECK_SIDECAR_FILE);
-    let mut sidecar = refs::read_check_sidecar(&path)
-        .ok_or_else(|| AppError::message("citation check has not run yet"))?;
-    sidecar.claims = claims;
-    sidecar.claim_summary = Some(summary.clone());
-    std::fs::write(&path, serde_json::to_string_pretty(&sidecar)?)?;
+    refs::merge_claims_into_sidecar(&path, claims, summary)?;
     Ok(())
 }

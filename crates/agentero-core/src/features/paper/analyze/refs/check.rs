@@ -158,6 +158,27 @@ fn write_check_sidecar(path: &Path, sidecar: &CitationCheckSidecar) -> Result<()
     Ok(())
 }
 
+/// Merge tier-2 claim verdicts into the check sidecar, creating an empty
+/// tier-1 sidecar when the reference check has not run yet.
+pub fn merge_claims_into_sidecar(
+    path: &Path,
+    claims: Vec<ClaimCheckEntry>,
+    summary: &ClaimCheckSummary,
+) -> Result<CitationCheckSidecar, AppError> {
+    let mut sidecar = read_check_sidecar(path).unwrap_or_else(|| CitationCheckSidecar {
+        schema_version: CHECK_SCHEMA_VERSION,
+        generated_at: crate::time::now_rfc3339_millis(),
+        summary: CitationCheckSummary::default(),
+        entries: Vec::new(),
+        claims: Vec::new(),
+        claim_summary: None,
+    });
+    sidecar.claims = claims;
+    sidecar.claim_summary = Some(summary.clone());
+    write_check_sidecar(path, &sidecar)?;
+    Ok(sidecar)
+}
+
 /// Which identifier produced the authoritative match. DOI / arXiv matches
 /// establish identity outright; title matches leave room for a conflicting
 /// DOI, which then escalates to a major finding.
@@ -1107,5 +1128,45 @@ mod tests {
         assert_eq!(s.minor, 1);
         assert_eq!(s.major, 1);
         assert_eq!(s.failed, 1);
+    }
+
+    #[test]
+    fn merge_claims_creates_a_sidecar_and_keeps_tier1_entries() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let path = dir.path().join(CHECK_SIDECAR_FILE);
+        let claim = ClaimCheckEntry {
+            claim_id: "claim-1".into(),
+            sentence: "X improves Y [doe2020].".into(),
+            citation_id: "cite-doe2020".into(),
+            verdict: "supported".into(),
+            evidence: Some("verbatim passage".into()),
+            evidence_source: Some("library".into()),
+        };
+        let summary = ClaimCheckSummary {
+            total: 1,
+            supported: 1,
+            ..Default::default()
+        };
+
+        // Tier 1 never ran: the verdicts must still persist.
+        let created =
+            merge_claims_into_sidecar(&path, vec![claim.clone()], &summary).expect("create");
+        assert!(created.entries.is_empty());
+        assert_eq!(created.claims, vec![claim.clone()]);
+        assert_eq!(created.claim_summary, Some(summary.clone()));
+
+        // A tier-1 sidecar written afterwards keeps its entries.
+        let mut tier1 = created.clone();
+        tier1.entries = vec![CitationCheckEntry {
+            citation_id: "cite-doe2020".into(),
+            status: "verified".into(),
+            issues: Vec::new(),
+            matched: None,
+        }];
+        write_check_sidecar(&path, &tier1).expect("write tier 1");
+        let merged =
+            merge_claims_into_sidecar(&path, vec![claim.clone()], &summary).expect("merge");
+        assert_eq!(merged.entries.len(), 1);
+        assert_eq!(merged.claims, vec![claim]);
     }
 }
