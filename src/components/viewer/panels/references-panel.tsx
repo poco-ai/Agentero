@@ -440,6 +440,15 @@ type CheckStatusFilter = "all" | "verified" | "minor" | "major" | "error";
 type ClaimEntry = import("@/lib/paper/refs").CitationClaimEntry;
 type ClaimSummary = import("@/lib/paper/refs").CitationClaimSummary;
 
+/** Verdict chips in review order: what needs a human look comes last. */
+const CLAIM_VERDICT_ORDER = [
+	"supported",
+	"contradicted",
+	"inconclusive",
+	"no-text",
+	"error",
+] as const;
+
 /**
  * Tier-2 section below the reference list: every in-text claim with its
  * verdict and the verbatim evidence passage. Visible only after the claim
@@ -455,6 +464,19 @@ function ClaimCheckSection({
 	citationById: Map<string, Citation>;
 }) {
 	const { t } = useTranslation("viewer");
+	const [filter, setFilter] = useState<string>("all");
+	const counts = useMemo(() => {
+		const map = new Map<string, number>();
+		for (const claim of claims) {
+			map.set(claim.verdict, (map.get(claim.verdict) ?? 0) + 1);
+		}
+		return map;
+	}, [claims]);
+	const visible =
+		filter === "all"
+			? claims
+			: claims.filter((claim) => claim.verdict === filter);
+	const inconclusive = counts.get("inconclusive") ?? 0;
 	return (
 		<section className="mt-3 border-t border-border/60 pt-2">
 			<div className="flex items-center gap-1.5 px-1 pb-1">
@@ -469,8 +491,46 @@ function ClaimCheckSection({
 					{summary ? t("references.claimsTotal", { count: summary.total }) : ""}
 				</span>
 			</div>
+			<div className="flex flex-wrap items-center gap-1 px-1 pb-1 text-[11px] leading-4">
+				<button
+					type="button"
+					aria-pressed={filter === "all"}
+					className={cn(
+						"rounded-full border px-1.5 py-0.5 transition-colors",
+						filter === "all"
+							? "border-primary/40 bg-primary/10 text-foreground"
+							: "border-border/60 text-muted-foreground hover:text-foreground",
+					)}
+					onClick={() => setFilter("all")}
+				>
+					{t("references.claimsFilterAll")}
+				</button>
+				{CLAIM_VERDICT_ORDER.filter((verdict) => counts.get(verdict)).map(
+					(verdict) => (
+						<button
+							key={verdict}
+							type="button"
+							aria-pressed={filter === verdict}
+							className={cn(
+								"rounded-full border px-1.5 py-0.5 transition-colors",
+								filter === verdict
+									? "border-primary/40 bg-primary/10 text-foreground"
+									: "border-border/60 text-muted-foreground hover:text-foreground",
+							)}
+							onClick={() => setFilter(filter === verdict ? "all" : verdict)}
+						>
+							{t(`references.claimVerdict.${verdict}`)} · {counts.get(verdict)}
+						</button>
+					),
+				)}
+			</div>
+			{inconclusive > 0 && filter !== "inconclusive" ? (
+				<p className="px-1 pb-1 text-[11px] leading-4 text-muted-foreground">
+					{t("references.claimsReviewHint", { count: inconclusive })}
+				</p>
+			) : null}
 			<ul className="space-y-1">
-				{claims.map((claim) => (
+				{visible.map((claim) => (
 					<li key={claim.claimId}>
 						<ClaimCard
 							claim={claim}

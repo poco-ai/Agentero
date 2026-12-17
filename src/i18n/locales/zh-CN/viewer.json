@@ -243,6 +243,8 @@
 		"claimsTooltip": "逐条比对被引论文全文，核验正文论断是否被支持（需在设置中配置决策模型）",
 		"claimsFailed": "论断核验启动失败",
 		"claimsTotal": "共 {{count}} 条论断",
+		"claimsFilterAll": "全部",
+		"claimsReviewHint": "{{count}} 条无法判定，需要你对照被引原文自己核对",
 		"claimVerdict": {
 			"supported": "被支持",
 			"contradicted": "被反驳",

@@ -243,6 +243,8 @@
 		"claimsTooltip": "Verify every in-text claim against the cited paper's full text (needs the decision provider in settings)",
 		"claimsFailed": "Failed to start the claim check",
 		"claimsTotal": "{{count}} claims",
+		"claimsFilterAll": "All",
+		"claimsReviewHint": "{{count}} inconclusive claims need your own check against the cited text",
 		"claimVerdict": {
 			"supported": "Supported",
 			"contradicted": "Contradicted",
