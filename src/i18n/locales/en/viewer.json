@@ -232,6 +232,8 @@
 		"checkTooltip": "Verify every reference against Semantic Scholar, Crossref and OpenAlex",
 		"checkFailed": "Failed to start the citation check",
 		"checkOpenRecord": "Open the matched record",
+		"checkCopyRecord": "Copy corrected reference",
+		"checkCopied": "Copied",
 		"checkShowAll": "Show all",
 		"checkTotal": "{{count}} references",
 		"checkVisible": "{{count}} of {{total}} references",

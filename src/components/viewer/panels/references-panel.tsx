@@ -35,6 +35,7 @@ import {
 import { useCitationCheckSidecar } from "@/hooks/use-citation-check-sidecar";
 import { useCitationImport } from "@/hooks/use-citation-import";
 import { usePaperRefsSidecar } from "@/hooks/use-paper-refs-sidecar";
+import { copyTextToClipboard } from "@/lib/core/clipboard";
 import { errorText } from "@/lib/core/error";
 import { notifyError } from "@/lib/core/notify";
 import { openExternalUrl } from "@/lib/core/open-external";
@@ -45,6 +46,7 @@ import {
 	citationImportIdentifier,
 	enqueueCitationCheck,
 	enqueueClaimCheck,
+	matchedRecordBibtex,
 	paperRefsParse,
 } from "@/lib/paper/refs";
 import { joinVaultPath } from "@/lib/vault/path";
@@ -655,8 +657,10 @@ function ReferenceCardBody({
 }) {
 	const { t } = useTranslation("viewer");
 	const m = citation.metadata;
+	const [copied, setCopied] = useState(false);
 	const matched = Boolean(citation.localMatch);
 	const status = entry?.status;
+	const matchedRecord = entry?.matched ?? null;
 
 	const metaParts = [
 		m.authors?.length
@@ -734,23 +738,43 @@ function ReferenceCardBody({
 					) : null}
 				</ul>
 			) : null}
-			{entry?.matched && entry.status !== "verified" ? (
-				<button
-					type="button"
-					className="mt-1 block truncate text-left text-[11px] leading-4 text-primary hover:underline"
-					title={entry.matched.title}
-					onClick={(event) => {
-						event.stopPropagation();
-						const link = entry.matched?.doi
-							? `https://doi.org/${entry.matched.doi}`
-							: entry.matched?.arxivId
-								? `https://arxiv.org/abs/${entry.matched.arxivId}`
-								: null;
-						if (link) openExternalUrl(link);
-					}}
-				>
-					{t("references.checkOpenRecord")} · {entry.matched.title}
-				</button>
+			{matchedRecord && status !== "verified" ? (
+				<div className="mt-1 flex items-baseline gap-2">
+					<button
+						type="button"
+						className="min-w-0 flex-1 truncate text-left text-[11px] leading-4 text-primary hover:underline"
+						title={matchedRecord.title}
+						onClick={(event) => {
+							event.stopPropagation();
+							const link = matchedRecord.doi
+								? `https://doi.org/${matchedRecord.doi}`
+								: matchedRecord.arxivId
+									? `https://arxiv.org/abs/${matchedRecord.arxivId}`
+									: null;
+							if (link) openExternalUrl(link);
+						}}
+					>
+						{t("references.checkOpenRecord")} · {matchedRecord.title}
+					</button>
+					<button
+						type="button"
+						className="shrink-0 text-[11px] leading-4 text-primary hover:underline"
+						onClick={(event) => {
+							event.stopPropagation();
+							void copyTextToClipboard(matchedRecordBibtex(matchedRecord)).then(
+								() => {
+									setCopied(true);
+									setTimeout(() => setCopied(false), 1500);
+								},
+								(error) => notifyError(error),
+							);
+						}}
+					>
+						{copied
+							? t("references.checkCopied")
+							: t("references.checkCopyRecord")}
+					</button>
+				</div>
 			) : null}
 		</>
 	);
