@@ -1,3 +1,4 @@
+import { useVirtualizer } from "@tanstack/react-virtual";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import {
 	BookOpen,
@@ -9,7 +10,7 @@ import {
 	Search,
 	TriangleAlert,
 } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
 	chooseZoteroFolder,
@@ -34,7 +35,6 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Progress } from "@/components/ui/progress";
-import { ScrollArea } from "@/components/ui/scroll-area";
 import {
 	Select,
 	SelectContent,
@@ -57,7 +57,10 @@ import {
 	type ZoteroMigrateResult,
 	type ZoteroScan,
 } from "@/lib/paper/import/zotero-migrate";
+import { useUiScale } from "@/lib/settings";
 import { ensureVault } from "@/lib/vault";
+
+type FolderScope = number | "all";
 
 /** Remembered import options (localStorage). */
 const OPTS_KEY = "motif.zotero.opts";
@@ -138,9 +141,11 @@ export function ZoteroMigrateDialog({
 	);
 	const [parentDir, setParentDir] = useState(saved.parentDir);
 	const [appliedOpen, setAppliedOpen] = useState(open);
-	const [selectedItems, setSelectedItems] = useState<Set<number>>(new Set());
+	const [selections, setSelections] = useState<Map<FolderScope, Set<number>>>(
+		() => new Map(),
+	);
 	const [query, setQuery] = useState("");
-	const [collFilter, setCollFilter] = useState<number | "all">("all");
+	const [collFilter, setCollFilter] = useState<FolderScope>("all");
 	const [progress, setProgress] = useState<{
 		current: number;
 		total: number;
@@ -160,12 +165,16 @@ export function ZoteroMigrateDialog({
 
 	useOverlayRegistration("zotero-migrate", open, () => onOpenChange(false));
 
+	const resetSelection = () => {
+		setSelections(new Map());
+		setQuery("");
+		setCollFilter("all");
+	};
+
 	const reset = () => {
 		setDir(null);
 		setScan(null);
-		setSelectedItems(new Set());
-		setQuery("");
-		setCollFilter("all");
+		resetSelection();
 		setProgress(null);
 		setScanning(false);
 		setSuggestedDir(null);
@@ -186,7 +195,7 @@ export function ZoteroMigrateDialog({
 	const applyScan = (picked: string, r: ZoteroScan) => {
 		setDir(picked);
 		setScan(r);
-		setSelectedItems(new Set(r.items.map((i) => i.id)));
+		resetSelection();
 	};
 
 	const scanDir = async (picked: string) => {
@@ -226,89 +235,74 @@ export function ZoteroMigrateDialog({
 		},
 	});
 
-	// Collection helpers: depth + descendant-inclusive item counts, so picking
-	// a parent folder clearly means "this folder and everything inside it".
-	const collectionInfo = useMemo(() => {
-		if (!scan) return null;
-		const idToPath = new Map<number, string>();
-		for (const c of scan.collections) idToPath.set(c.id, c.path);
-		const inclusive = new Map<number, number>();
-		for (const c of scan.collections) {
-			let n = 0;
-			if (c.id === 0) {
-				n = scan.items.filter((it) => it.collections.length === 0).length;
-			} else {
-				const prefix = `${c.path}/`;
-				for (const it of scan.items) {
-					if (
-						it.collections.some((cid) => {
-							const p = idToPath.get(cid);
-							return p !== undefined && (p === c.path || p.startsWith(prefix));
-						})
-					) {
-						n++;
-					}
-				}
-			}
-			inclusive.set(c.id, n);
-		}
-		return { idToPath, inclusive };
-	}, [scan]);
+	const collectionItems = useMemo(
+		() => (scan ? indexCollectionItems(scan) : null),
+		[scan],
+	);
 
-	const filtered = useMemo(() => {
+	// Each folder (including "all") has its own selection. Untouched folders
+	// start fully checked without allocating an ID set for every collection.
+	const folderItems = useMemo(() => {
 		if (!scan) return [];
-		const q = query.trim().toLowerCase();
-		const selectedPath =
-			collectionInfo && typeof collFilter === "number" && collFilter !== 0
-				? collectionInfo.idToPath.get(collFilter)
-				: undefined;
-		const prefix = selectedPath !== undefined ? `${selectedPath}/` : undefined;
-		return scan.items.filter((it) => {
-			if (q && !it.title.toLowerCase().includes(q)) return false;
-			if (collFilter === "all") return true;
-			if (collFilter === 0) return it.collections.length === 0;
-			// A folder selection includes every descendant folder's papers.
-			if (selectedPath !== undefined && prefix !== undefined) {
-				return it.collections.some((cid) => {
-					const p = collectionInfo?.idToPath.get(cid);
-					return (
-						p !== undefined && (p === selectedPath || p.startsWith(prefix))
-					);
-				});
-			}
-			return it.collections.includes(collFilter);
-		});
-	}, [scan, query, collFilter, collectionInfo]);
+		return collFilter === "all"
+			? scan.items
+			: (collectionItems?.get(collFilter) ?? []);
+	}, [scan, collFilter, collectionItems]);
+	const selectedItems = useMemo(
+		() => selections.get(collFilter) ?? new Set(folderItems.map((it) => it.id)),
+		[selections, collFilter, folderItems],
+	);
+	// Title search narrows the list and bulk actions, not the migration scope.
+	const search = query.trim().toLowerCase();
+	const filtered = useMemo(
+		() =>
+			search
+				? folderItems.filter((it) => it.title.toLowerCase().includes(search))
+				: folderItems,
+		[folderItems, search],
+	);
 	// A paper unit has one physical folder. Count the entries that would be
 	// visible in more than one Zotero collection so the user can make an
 	// informed choice before recreating the collection tree as folders.
 	const multiCollectionCount = useMemo(
 		() =>
-			scan?.items.filter(
+			folderItems.filter(
 				(item) => item.itemType !== "note" && item.collections.length > 1,
-			).length ?? 0,
-		[scan],
+			).length,
+		[folderItems],
 	);
 
 	const allFilteredSelected =
-		filtered.length > 0 && filtered.every((it) => selectedItems.has(it.id));
-	const toggleItem = (id: number) =>
-		setSelectedItems((prev) => {
-			const next = new Set(prev);
-			if (next.has(id)) next.delete(id);
-			else next.add(id);
-			return next;
-		});
-	const toggleFiltered = () =>
-		setSelectedItems((prev) => {
-			const next = new Set(prev);
-			if (allFilteredSelected) for (const it of filtered) next.delete(it.id);
-			else for (const it of filtered) next.add(it.id);
-			return next;
-		});
+		filtered.length > 0 &&
+		(selectedItems.size === folderItems.length ||
+			(selectedItems.size >= filtered.length &&
+				filtered.every((it) => selectedItems.has(it.id))));
+	const setSelectedItems = (next: Set<number>) =>
+		setSelections((prev) => new Map(prev).set(collFilter, next));
+	const toggleItem = (id: number) => {
+		const next = new Set(selectedItems);
+		if (!next.delete(id)) next.add(id);
+		setSelectedItems(next);
+	};
+	const toggleFiltered = () => {
+		if (filtered.length === folderItems.length) {
+			setSelectedItems(
+				new Set(allFilteredSelected ? [] : filtered.map((it) => it.id)),
+			);
+			return;
+		}
+		const next = new Set(selectedItems);
+		for (const it of filtered) {
+			if (allFilteredSelected) next.delete(it.id);
+			else next.add(it.id);
+		}
+		setSelectedItems(next);
+	};
 
+	const migrateDisabled =
+		busy || !scan || !dir || !vaultPath || selectedItems.size === 0;
 	const handleMigrate = async () => {
-		if (!vaultPath || !dir || !scan) return;
+		if (migrateDisabled) return;
 		saveOpts({
 			copyPdfs,
 			preserveCollections,
@@ -343,7 +337,7 @@ export function ZoteroMigrateDialog({
 						migrateNotes,
 						migrateAnnotations,
 						includeItems:
-							selectedItems.size === scan.items.length
+							collFilter === "all" && selectedItems.size === scan.items.length
 								? undefined
 								: Array.from(selectedItems),
 						// Multi-folder items land inside the folder being imported,
@@ -376,9 +370,6 @@ export function ZoteroMigrateDialog({
 			setBusy(false);
 		}
 	};
-
-	const migrateDisabled =
-		busy || !scan || !vaultPath || selectedItems.size === 0;
 
 	return (
 		<Dialog open={open} onOpenChange={handleOpenChange}>
@@ -624,7 +615,7 @@ export function ZoteroMigrateDialog({
 												<span className="text-muted-foreground text-xs tabular-nums">
 													{t("sidebar:zoteroMigrate.selectedCount", {
 														sel: selectedItems.size,
-														total: scan.items.length,
+														total: folderItems.length,
 													})}
 												</span>
 												<button
@@ -675,7 +666,7 @@ export function ZoteroMigrateDialog({
 																? (c.path.split("/").pop() ?? c.path)
 																: t("sidebar:zoteroMigrate.unfiled");
 															const count =
-																collectionInfo?.inclusive.get(c.id) ??
+																collectionItems?.get(c.id)?.length ??
 																c.itemCount;
 															return (
 																<SelectItem key={c.id} value={String(c.id)}>
@@ -693,46 +684,21 @@ export function ZoteroMigrateDialog({
 												</Select>
 											) : null}
 										</div>
-										{collFilter !== "all" ? (
+										{search || collFilter !== "all" ? (
 											<p className="text-muted-foreground text-xs">
-												{t("sidebar:zoteroMigrate.folderFilterHint")}
+												{search
+													? t("sidebar:zoteroMigrate.searchFilterHint")
+													: t("sidebar:zoteroMigrate.folderFilterHint")}
 											</p>
 										) : null}
-										<ScrollArea className="h-56 rounded-md border">
-											<div className="space-y-0.5 p-1.5">
-												{filtered.map((it) => (
-													<div
-														key={it.id}
-														className="flex items-center gap-2 rounded px-1.5 py-1 hover:bg-accent"
-													>
-														<Checkbox
-															id={`zitem-${it.id}`}
-															checked={selectedItems.has(it.id)}
-															onCheckedChange={() => toggleItem(it.id)}
-															disabled={busy}
-														/>
-														<label
-															htmlFor={`zitem-${it.id}`}
-															className="flex-1 cursor-pointer truncate text-sm"
-														>
-															{it.title}
-															{it.year ? ` (${it.year})` : ""}
-														</label>
-														{it.itemType &&
-														!STANDARD_ITEM_TYPES.has(it.itemType) ? (
-															<span className="shrink-0 rounded bg-muted px-1 text-caption text-muted-foreground">
-																{it.itemType}
-															</span>
-														) : null}
-														{it.hasPdf ? (
-															<span className="shrink-0 rounded bg-muted px-1 text-caption text-muted-foreground uppercase">
-																pdf
-															</span>
-														) : null}
-													</div>
-												))}
-											</div>
-										</ScrollArea>
+										{/* A new filter starts at the top, even after a deep scroll. */}
+										<ZoteroItemList
+											key={`${collFilter}:${query}`}
+											items={filtered}
+											selectedItems={selectedItems}
+											onToggle={toggleItem}
+											disabled={busy}
+										/>
 									</div>
 
 									{busy && progress ? (
@@ -807,5 +773,106 @@ export function ZoteroMigrateDialog({
 				</DialogFooter>
 			</DialogContent>
 		</Dialog>
+	);
+}
+
+/** Index once in scan order. A paper in two branches counts only once in
+ * their common parent. Paths (rather than leaf names) match the picker. */
+function indexCollectionItems(scan: ZoteroScan) {
+	const paths = new Map(scan.collections.map((c) => [c.id, c.path]));
+	const byPath = new Map<string, ZoteroScan["items"]>();
+	for (const path of paths.values()) byPath.set(path, []);
+
+	const seen = new Set<string>();
+	for (const item of scan.items) {
+		if (item.collections.length === 0) {
+			byPath.get("")?.push(item);
+			continue;
+		}
+		seen.clear();
+		for (const id of item.collections) {
+			let path = paths.get(id);
+			while (path && !seen.has(path)) {
+				seen.add(path);
+				byPath.get(path)?.push(item);
+				const slash = path.lastIndexOf("/");
+				if (slash < 0) break;
+				path = path.slice(0, slash);
+			}
+		}
+	}
+	return new Map(scan.collections.map((c) => [c.id, byPath.get(c.path) ?? []]));
+}
+
+/** Keep scrolling local: the dialog owns selection, including offscreen items. */
+function ZoteroItemList({
+	items,
+	selectedItems,
+	onToggle,
+	disabled,
+}: {
+	items: ZoteroScan["items"];
+	selectedItems: ReadonlySet<number>;
+	onToggle: (id: number) => void;
+	disabled: boolean;
+}) {
+	const scrollRef = useRef<HTMLDivElement>(null);
+	const uiScale = useUiScale();
+	const rows = useVirtualizer({
+		count: items.length,
+		getScrollElement: () => scrollRef.current,
+		estimateSize: () => Math.round(28 * uiScale),
+		paddingStart: 6 * uiScale,
+		paddingEnd: 6 * uiScale,
+		overscan: 8,
+	});
+
+	return (
+		<div
+			ref={scrollRef}
+			className="agentero-scroll h-56 rounded-md border px-1.5"
+		>
+			<ul className="relative" style={{ height: rows.getTotalSize() }}>
+				{rows.getVirtualItems().map((row) => {
+					const it = items[row.index];
+					return (
+						<li
+							key={it.id}
+							aria-posinset={row.index + 1}
+							aria-setsize={items.length}
+							className="absolute top-0 left-0 flex w-full items-center gap-2 rounded px-1.5 hover:bg-accent"
+							style={{
+								height: row.size,
+								transform: `translateY(${row.start}px)`,
+							}}
+						>
+							<Checkbox
+								id={`zitem-${it.id}`}
+								checked={selectedItems.has(it.id)}
+								onCheckedChange={() => onToggle(it.id)}
+								disabled={disabled}
+							/>
+							<label
+								htmlFor={`zitem-${it.id}`}
+								className="min-w-0 flex-1 cursor-pointer truncate text-sm"
+							>
+								{it.title}
+								{it.year ? ` (${it.year})` : ""}
+							</label>
+							{it.itemType && !STANDARD_ITEM_TYPES.has(it.itemType) ? (
+								<span className="shrink-0 rounded bg-muted px-1 text-caption text-muted-foreground">
+									{it.itemType}
+								</span>
+							) : null}
+							{it.hasPdf ? (
+								<span className="shrink-0 rounded bg-muted px-1 text-caption text-muted-foreground uppercase">
+									pdf
+								</span>
+							) : null}
+						</li>
+					);
+				})}
+			</ul>
+		</div>
 	);
 }
