@@ -395,6 +395,20 @@ export function ReferencesPanel({
 									variant="ghost"
 									size="icon-xs"
 									className="size-6 text-muted-foreground hover:text-foreground"
+									aria-label={t("references.claims")}
+									disabled={claimRunning}
+									title={t("references.claimsTooltip")}
+									onClick={() => void runClaimCheck()}
+								>
+									<MessageSquareCheck
+										className={cn("size-3.5", claimRunning && "animate-pulse")}
+									/>
+								</Button>
+								<Button
+									type="button"
+									variant="ghost"
+									size="icon-xs"
+									className="size-6 text-muted-foreground hover:text-foreground"
 									aria-label={t("references.reparse")}
 									disabled={parsing}
 									onClick={() => void runParse(true)}
