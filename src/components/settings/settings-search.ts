@@ -210,6 +210,7 @@ const CATALOG = {
 			labels: [
 				"experimental.decision.smartHighlight",
 				"experimental.decision.concurrency.label",
+				"experimental.decision.questionLimit.label",
 				"experimental.decision.timeout.label",
 				"experimental.decision.provider.label",
 				"experimental.decision.apiKey.label",

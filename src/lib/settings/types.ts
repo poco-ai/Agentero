@@ -529,6 +529,8 @@ export type DecisionSettings = {
 	smartHighlight: boolean;
 	/** In-flight smart-highlight batches. One of 1, 2, 4, 16. */
 	smartHighlightConcurrency: number;
+	/** Scoring questions per request. One of 8, 16, 32, 64. */
+	smartHighlightQuestionLimit: number;
 	/** Seconds for one smart-highlight batch, counted from send. */
 	smartHighlightTimeoutSecs: number;
 };

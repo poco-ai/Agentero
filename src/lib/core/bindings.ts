@@ -4485,6 +4485,8 @@ export type DecisionSettings_Deserialize = {
 	smartHighlight?: boolean,
 	/**  How many smart-highlight batches may be in flight. One of 1, 2, 4, 16. */
 	smartHighlightConcurrency?: number,
+	/**  Maximum number of scoring questions in one smart-highlight request. */
+	smartHighlightQuestionLimit?: number,
 	/**  Seconds for one smart-highlight batch, starting when its request is sent. */
 	smartHighlightTimeoutSecs?: number,
 };
@@ -4508,6 +4510,8 @@ export type DecisionSettings_Serialize = {
 	smartHighlight: boolean,
 	/**  How many smart-highlight batches may be in flight. One of 1, 2, 4, 16. */
 	smartHighlightConcurrency: number,
+	/**  Maximum number of scoring questions in one smart-highlight request. */
+	smartHighlightQuestionLimit: number,
 	/**  Seconds for one smart-highlight batch, starting when its request is sent. */
 	smartHighlightTimeoutSecs: number,
 };

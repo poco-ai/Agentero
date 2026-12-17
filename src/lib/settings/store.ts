@@ -37,6 +37,7 @@ import {
 	DEFAULT_PDF_ASK_SETTINGS,
 	DEFAULT_SETTINGS,
 	SMART_HIGHLIGHT_CONCURRENCY_CHOICES,
+	SMART_HIGHLIGHT_QUESTION_LIMIT_CHOICES,
 	SMART_HIGHLIGHT_TIMEOUT_MAX_SECS,
 	SMART_HIGHLIGHT_TIMEOUT_MIN_SECS,
 	snapUiScale,
@@ -691,6 +692,14 @@ function normalizeDecisionSettings(raw: unknown): DecisionSettings {
 		)
 	) {
 		base.smartHighlightConcurrency = partial.smartHighlightConcurrency;
+	}
+	if (
+		typeof partial.smartHighlightQuestionLimit === "number" &&
+		(SMART_HIGHLIGHT_QUESTION_LIMIT_CHOICES as readonly number[]).includes(
+			partial.smartHighlightQuestionLimit,
+		)
+	) {
+		base.smartHighlightQuestionLimit = partial.smartHighlightQuestionLimit;
 	}
 	if (
 		typeof partial.smartHighlightTimeoutSecs === "number" &&

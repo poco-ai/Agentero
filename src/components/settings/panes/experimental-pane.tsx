@@ -39,6 +39,7 @@ import {
 	DECISION_PROVIDER_PRESETS,
 	DEFAULT_DECISION_BASE_URL,
 	SMART_HIGHLIGHT_CONCURRENCY_CHOICES,
+	SMART_HIGHLIGHT_QUESTION_LIMIT_CHOICES,
 	SMART_HIGHLIGHT_TIMEOUT_MAX_SECS,
 	SMART_HIGHLIGHT_TIMEOUT_MIN_SECS,
 } from "@/lib/settings/defaults";
@@ -147,6 +148,7 @@ export function ExperimentalPane({
 				model: (draft.model ?? decision.model).trim(),
 				smartHighlight: decision.smartHighlight,
 				smartHighlightConcurrency: decision.smartHighlightConcurrency,
+				smartHighlightQuestionLimit: decision.smartHighlightQuestionLimit,
 				smartHighlightTimeoutSecs: timeoutSecs,
 			},
 		};
@@ -224,6 +226,38 @@ export function ExperimentalPane({
 						</SelectTrigger>
 						<SelectContent>
 							{SMART_HIGHLIGHT_CONCURRENCY_CHOICES.map((choice) => (
+								<SelectItem key={choice} value={String(choice)}>
+									{choice}
+								</SelectItem>
+							))}
+						</SelectContent>
+					</Select>
+				</SettingsRow>
+				<SettingsRow
+					label={t("experimental.decision.questionLimit.label")}
+					description={t("experimental.decision.questionLimit.description")}
+					htmlFor="decision-smart-highlight-question-limit"
+				>
+					<Select
+						value={String(decision.smartHighlightQuestionLimit)}
+						onValueChange={(value) =>
+							patch({
+								decision: {
+									...decision,
+									smartHighlightQuestionLimit: Number(value),
+								},
+							})
+						}
+					>
+						<SelectTrigger
+							id="decision-smart-highlight-question-limit"
+							size="sm"
+							className="h-8 w-24"
+						>
+							<SelectValue />
+						</SelectTrigger>
+						<SelectContent>
+							{SMART_HIGHLIGHT_QUESTION_LIMIT_CHOICES.map((choice) => (
 								<SelectItem key={choice} value={String(choice)}>
 									{choice}
 								</SelectItem>

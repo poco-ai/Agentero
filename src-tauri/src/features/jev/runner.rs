@@ -67,13 +67,14 @@ pub fn jev_smart_highlights_runner(
                         });
                     };
 
-                    let (concurrency, timeout_secs) = limits;
+                    let (concurrency, question_limit, timeout_secs) = limits;
                     let highlights = jev_suggest_highlights_with_progress(
                         &provider,
                         &pdf_path,
                         &title,
                         SmartHighlightLimits {
                             concurrency: usize::try_from(concurrency).unwrap_or(1),
+                            question_limit: question_limit as usize,
                             request_timeout: std::time::Duration::from_secs(u64::from(
                                 timeout_secs,
                             )),

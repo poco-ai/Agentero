@@ -426,6 +426,9 @@ pub struct DecisionSettings {
     /// How many smart-highlight batches may be in flight. One of 1, 2, 4, 16.
     #[serde(default = "default_smart_highlight_concurrency")]
     pub smart_highlight_concurrency: u32,
+    /// Maximum number of scoring questions in one smart-highlight request.
+    #[serde(default = "default_smart_highlight_question_limit")]
+    pub smart_highlight_question_limit: u32,
     /// Seconds for one smart-highlight batch, starting when its request is sent.
     #[serde(default = "default_smart_highlight_timeout_secs")]
     pub smart_highlight_timeout_secs: u32,
@@ -440,17 +443,23 @@ impl Default for DecisionSettings {
             model: default_decision_model(),
             smart_highlight: false,
             smart_highlight_concurrency: default_smart_highlight_concurrency(),
+            smart_highlight_question_limit: default_smart_highlight_question_limit(),
             smart_highlight_timeout_secs: default_smart_highlight_timeout_secs(),
         }
     }
 }
 
 const SMART_HIGHLIGHT_CONCURRENCY_CHOICES: &[u32] = &[1, 2, 4, 16];
+const SMART_HIGHLIGHT_QUESTION_LIMIT_CHOICES: &[u32] = &[8, 16, 32, 64];
 const SMART_HIGHLIGHT_TIMEOUT_MIN_SECS: u32 = 30;
 const SMART_HIGHLIGHT_TIMEOUT_MAX_SECS: u32 = 600;
 
 fn default_smart_highlight_concurrency() -> u32 {
     16
+}
+
+fn default_smart_highlight_question_limit() -> u32 {
+    64
 }
 
 fn default_smart_highlight_timeout_secs() -> u32 {
@@ -1276,16 +1285,18 @@ impl AppSettingsStore {
         })
     }
 
-    /// Smart-highlight concurrency and per-batch timeout, after normalization.
-    pub fn smart_highlight_limits(&self) -> (u32, u32) {
+    /// Smart-highlight concurrency, question limit and per-batch timeout, after normalization.
+    pub fn smart_highlight_limits(&self) -> (u32, u32, u32) {
         let Ok(guard) = self.inner.lock() else {
             return (
                 default_smart_highlight_concurrency(),
+                default_smart_highlight_question_limit(),
                 default_smart_highlight_timeout_secs(),
             );
         };
         (
             guard.decision.smart_highlight_concurrency,
+            guard.decision.smart_highlight_question_limit,
             guard.decision.smart_highlight_timeout_secs,
         )
     }
@@ -1973,6 +1984,10 @@ fn normalize(s: &mut AppSettings) {
     }
     if !SMART_HIGHLIGHT_CONCURRENCY_CHOICES.contains(&s.decision.smart_highlight_concurrency) {
         s.decision.smart_highlight_concurrency = default_smart_highlight_concurrency();
+    }
+    if !SMART_HIGHLIGHT_QUESTION_LIMIT_CHOICES.contains(&s.decision.smart_highlight_question_limit)
+    {
+        s.decision.smart_highlight_question_limit = default_smart_highlight_question_limit();
     }
     s.decision.smart_highlight_timeout_secs = s.decision.smart_highlight_timeout_secs.clamp(
         SMART_HIGHLIGHT_TIMEOUT_MIN_SECS,
@@ -3640,6 +3655,7 @@ mod tests {
                 model: "jev-latest".into(),
                 smart_highlight: false,
                 smart_highlight_concurrency: 16,
+                smart_highlight_question_limit: 64,
                 smart_highlight_timeout_secs: 120,
             },
             ..AppSettings::default()
@@ -3662,6 +3678,7 @@ mod tests {
                 model: "jev-latest".into(),
                 smart_highlight: false,
                 smart_highlight_concurrency: 16,
+                smart_highlight_question_limit: 64,
                 smart_highlight_timeout_secs: 120,
             },
             ..AppSettings::default()

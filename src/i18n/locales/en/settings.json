@@ -995,6 +995,10 @@
 				"label": "Concurrent requests",
 				"description": "Lower this when a self-hosted model queues requests."
 			},
+			"questionLimit": {
+				"label": "Maximum questions per request",
+				"description": "Limit the number of scoring questions per request. The default is 64."
+			},
 			"timeout": {
 				"label": "Batch timeout (seconds)",
 				"description": "The timer starts when the batch is sent; queue time doesn't count."
