@@ -645,19 +645,6 @@ export function resolveShortcutId(
 	return null;
 }
 
-export function shortcutsByGroup(): {
-	group: ShortcutGroup;
-	items: ShortcutDef[];
-}[] {
-	const order = ["App", "Vault", "Navigation", "Editor"] as const;
-	return order.map((group) => ({
-		group,
-		items: SHORTCUTS.filter(
-			(s) => s.group === group && shortcutAvailableOnPlatform(s),
-		),
-	}));
-}
-
 /** A custom binding replaces the primary chord and its built-in aliases. */
 export function getShortcut(
 	id: ShortcutId,

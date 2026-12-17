@@ -1117,10 +1117,6 @@ export function updateSidebarBrowser(
 	dock?.updateBrowser(viewId, url, title);
 }
 
-export function isSidebarView(viewId: string): boolean {
-	return dock?.hasPanel(viewId) ?? false;
-}
-
 export function sidebarPanelTarget(
 	viewId: string,
 ): SidebarPanelTarget | undefined {

@@ -11,7 +11,6 @@ import {
 	deriveEffectiveShell,
 	patchChromeLayout,
 	setAgentWindowOverlay,
-	setLeftRailOpen,
 	setReadingMaximized,
 	setRightRailOpen,
 } from "@/lib/layout";
@@ -157,10 +156,6 @@ function syncUiFromChrome(): void {
 }
 
 chromeLayoutStore.subscribe(syncUiFromChrome);
-
-export function setSidebarCollapsedState(collapsed: boolean): void {
-	setLeftRailOpen(!collapsed);
-}
 
 export function setRightRailSlidingOut(sliding: boolean): void {
 	if (uiStore.getState().rightRailSlidingOut === sliding) return;

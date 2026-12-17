@@ -554,11 +554,6 @@ export function setSidebarFilesTreeLayout(
 	patchChromeLayout({ panels: { sidebarFilesTree: patch } });
 }
 
-/** Flush/drain in-flight async Host writes (used in tests). */
-export async function flushChromePatchQueueForTests(): Promise<void> {
-	await patchQueue;
-}
-
 export function resetChromeLayoutStoreForTests(
 	initial?: Partial<ChromeLayoutState>,
 	opts?: { loaded?: boolean },

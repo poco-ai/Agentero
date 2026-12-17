@@ -3,18 +3,8 @@
  */
 
 import { useCallback, useRef } from "react";
-import { useChromeLayoutStore } from "@/hooks/use-app-stores";
-import {
-	getChromeLayout,
-	type SubPanelLayouts,
-	setTexSplitRatio,
-} from "@/lib/layout";
 
-export function useChromePanel<K extends keyof SubPanelLayouts>(
-	key: K,
-): SubPanelLayouts[K] {
-	return useChromeLayoutStore((s) => s.chrome.panels[key]);
-}
+import { getChromeLayout, setTexSplitRatio } from "@/lib/layout";
 
 export function usePersistedSplit(
 	key: "texSplitRatio",
