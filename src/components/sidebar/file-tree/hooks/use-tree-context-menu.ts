@@ -11,6 +11,7 @@ import {
 } from "react";
 import { useTranslation } from "react-i18next";
 import { useTreeCreateActions } from "@/hooks/use-tree-create-actions";
+import { notifyError } from "@/lib/core/notify";
 import {
 	isPaperDirectory,
 	isPapersRoot,
@@ -19,6 +20,7 @@ import {
 	paperNeedsAssetDownload,
 } from "@/lib/paper";
 import { TRASH_VIRTUAL_PATH } from "@/lib/paper/api";
+import { removeZoteroReference } from "@/lib/paper/library-actions";
 import { PLAZA_SOURCES, PLAZA_VIRTUAL_PATH } from "@/lib/plaza";
 import { getSettings, patchSettings } from "@/lib/settings/react-store";
 import {
@@ -30,6 +32,7 @@ import {
 import { isVaultAgentRoot } from "@/lib/vault/agent-tree";
 import { createContextFor } from "@/lib/vault/create-menu";
 import { normalizePathKey } from "@/lib/vault/path";
+import { setTreeSelectedPath } from "@/lib/vault/store";
 import { openTexPdf } from "@/lib/workspace/actions";
 import {
 	addFilePathToChat,
@@ -44,6 +47,11 @@ import type {
 	TreeCreateKind,
 	TreeRenameDraft,
 } from "../types";
+import {
+	findZoteroCollectionReference,
+	isZoteroCollectionReferencePath,
+	type ZoteroCollectionReference,
+} from "../zotero-collection-references";
 
 /** Virtual rows and `agentero:` pseudo paths have no OS location. */
 function hasLocalOsPath(path: string): boolean {
@@ -113,6 +121,9 @@ export type TreeContextMenuState = {
 export function useTreeContextMenu({
 	nodes,
 	vaultPath,
+	zoteroCollectionReferences,
+	requestReveal,
+	byPathKey,
 	paperMetaByRelPath,
 	byPath,
 	cutPaths,
@@ -144,6 +155,9 @@ export function useTreeContextMenu({
 }: {
 	nodes: FileNode[];
 	vaultPath: string | null;
+	zoteroCollectionReferences: ReadonlyMap<string, ZoteroCollectionReference[]>;
+	requestReveal: () => void;
+	byPathKey: ReadonlyMap<string, FileNode>;
 	/** Catalog rows keyed by vault-relative path. Used only for paper-directory ids. */
 	paperMetaByRelPath?: ReadonlyMap<string, PaperMetadata>;
 	byPath: ReadonlyMap<string, FileNode>;
@@ -190,12 +204,12 @@ export function useTreeContextMenu({
 	const handleContextMenuPath = useCallback(
 		(path: string, event: ReactMouseEvent) => {
 			if (createDraft || renameDraft) return;
-			// Real vault paths + virtual Recycle Bin (empty) / Plaza root
-			// (source visibility toggles).
+			// Only virtual rows with a dedicated menu are actionable.
 			if (
 				!hasLocalOsPath(path) &&
 				path !== TRASH_VIRTUAL_PATH &&
-				path !== PLAZA_VIRTUAL_PATH
+				path !== PLAZA_VIRTUAL_PATH &&
+				!isZoteroCollectionReferencePath(path)
 			) {
 				return;
 			}
@@ -235,6 +249,49 @@ export function useTreeContextMenu({
 	const { kinds } = useTreeCreateActions(vaultPath, createParent);
 	if (!menu) {
 		return { menuProps: null, handleContextMenuPath };
+	}
+
+	// Never hand a reference to the ordinary file actions or extension menus.
+	if (isZoteroCollectionReferencePath(menu.path)) {
+		const ref = findZoteroCollectionReference(
+			menu.path,
+			zoteroCollectionReferences,
+		);
+		if (!vaultPath || !ref) return { menuProps: null, handleContextMenuPath };
+		return {
+			handleContextMenuPath,
+			menuProps: {
+				menu,
+				menuRef,
+				vaultPath,
+				onClose: close,
+				menuCount: 1,
+				isPaperMenu: false,
+				isLibraryMenu: false,
+				createKinds: [],
+				libraryExportBusy: false,
+				citingScanBusy: false,
+				canPasteAtTarget: false,
+				zoteroReference: {
+					locate: () => {
+						close();
+						const path = joinVaultPath(vaultPath, ref.paper.path);
+						const original =
+							byPath.get(path) ?? byPathKey.get(normalizePathKey(path));
+						if (original?.kind !== "directory") {
+							notifyError(t("fileTree.originalPaperMissing"));
+							return;
+						}
+						setTreeSelectedPath(original.path);
+						requestReveal();
+					},
+					remove: () => {
+						close();
+						void removeZoteroReference(vaultPath, ref.paper, ref.collection);
+					},
+				},
+			},
+		};
 	}
 
 	const targets = pathsForAction(menu.path);

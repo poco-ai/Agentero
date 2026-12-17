@@ -12,11 +12,18 @@ import { copyTextToClipboard } from "@/lib/core/clipboard";
 import { errorText } from "@/lib/core/error";
 import { callApiResult } from "@/lib/core/ipc";
 import { logger } from "@/lib/core/logger";
-import { notifyError, notifySuccess, notifyWarning } from "@/lib/core/notify";
+import {
+	notifyError,
+	notifySuccess,
+	notifyUndo,
+	notifyWarning,
+} from "@/lib/core/notify";
+import { sameRelPaperPath } from "@/lib/core/path";
 import { enqueueTask, enqueueTaskSettled } from "@/lib/core/tasks";
 import {
 	detectPaperDirectory,
 	isPublicationDateInput,
+	loadPaperMetadata,
 	notesPathForPaper,
 	type PaperMetadata,
 	type PaperTag,
@@ -54,11 +61,21 @@ import {
 	paperAssetsReadyForReader,
 	runPaperReaderWorkflow,
 } from "@/lib/paper/reader";
+import {
+	coercePaperTags,
+	ZOTERO_COLLECTION_TAG_PREFIX,
+	zoteroCollectionRoot,
+} from "@/lib/paper/tags";
 import type { FileNode } from "@/lib/vault";
 import { joinVaultPath, readVaultFile } from "@/lib/vault";
 import { normalizePathKey } from "@/lib/vault/path";
 import { isRemoteVaultHandle } from "@/lib/vault/remote/remote-vault";
-import { getVaultPath, refreshTree, vaultStore } from "@/lib/vault/store";
+import {
+	currentVaultSession,
+	getVaultPath,
+	refreshTree,
+	vaultStore,
+} from "@/lib/vault/store";
 import { toVaultRelative } from "@/lib/wiki";
 import { rebuildWikiAndNotify } from "@/lib/wiki/store";
 import { openPaper, syncUpdatedPaperTabs } from "@/lib/workspace/actions";
@@ -527,15 +544,18 @@ export async function paperTagsChange(
 	paperMeta: PaperMetadata,
 	tags: PaperTag[],
 ): Promise<PaperMetadata | null> {
-	const vaultPath = getVaultPath();
+	const session = currentVaultSession();
+	const { vaultPath } = session;
 	if (!vaultPath) return null;
 	const path = await resolvePaperCatalogRel(paperMeta);
+	if (!session.isActive()) return null;
 	if (!path) {
 		notifyError(i18n.t("sidebar:paperInfo.tagsSaveFailed"));
 		return null;
 	}
 	try {
 		const updated = await setPaperTags(vaultPath, path, tags);
+		if (!session.isActive()) return null;
 		track("paper.tag", {
 			path,
 			extra: { op: "set", tagCount: tags.length },
@@ -569,6 +589,67 @@ export async function paperTagsChange(
 		notifyError(errorText(e));
 		return null;
 	}
+}
+
+// The catalog tag API replaces the full list. Serialize successive unlinks
+// and undo, reading the current row each time rather than replaying a snapshot.
+let referenceEdit = Promise.resolve();
+
+export function removeZoteroReference(
+	vaultPath: string,
+	paper: PaperMetadata,
+	collection: string,
+): Promise<void> {
+	const session = currentVaultSession();
+	const key = (ZOTERO_COLLECTION_TAG_PREFIX + collection).toLocaleLowerCase();
+	const edit = (restore?: PaperTag) => {
+		referenceEdit = referenceEdit
+			.then(async () => {
+				if (session.vaultPath !== vaultPath || !session.isActive()) return;
+				const current = await loadPaperMetadata(
+					joinVaultPath(vaultPath, paper.path),
+					vaultPath,
+				);
+				if (!session.isActive()) return;
+				if (
+					!current ||
+					current.id !== paper.id ||
+					!sameRelPaperPath(current.path, paper.path) ||
+					zoteroCollectionRoot(current.tags) !==
+						zoteroCollectionRoot(paper.tags)
+				) {
+					notifyError(i18n.t("sidebar:fileTree.referenceChanged"));
+					return;
+				}
+				const tags = coercePaperTags(current.tags);
+				const index = tags.findIndex(
+					(tag) => tag.name.toLocaleLowerCase() === key,
+				);
+				if (restore) {
+					if (index < 0) await paperTagsChange(current, [...tags, restore]);
+					return;
+				}
+				if (index < 0) {
+					notifyError(i18n.t("sidebar:fileTree.referenceChanged"));
+					return;
+				}
+				const [removed] = tags.splice(index, 1);
+				if (await paperTagsChange(current, tags)) {
+					notifyUndo(
+						i18n.t("sidebar:fileTree.referenceRemoved", { collection }),
+						{
+							actionLabel: i18n.t("sidebar:papersLibrary.undo.action"),
+							onAction: () => void edit(removed),
+						},
+					);
+				}
+			})
+			.catch((e) => {
+				notifyError(errorText(e));
+			});
+		return referenceEdit;
+	};
+	return edit();
 }
 
 /** Apply a manual metadata patch and sync library + open tabs. */
