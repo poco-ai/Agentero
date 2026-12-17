@@ -9,13 +9,20 @@ use std::time::{Duration, Instant};
 
 use notify_debouncer_full::notify::event::{ModifyKind, RenameMode};
 use notify_debouncer_full::notify::{
-    Config as NotifyConfig, Event, EventKind, RecommendedWatcher, RecursiveMode, Watcher,
+    Config as NotifyConfig, Event, EventKind, EventKindMask, RecommendedWatcher, RecursiveMode,
+    Watcher,
 };
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, EventTarget, Manager};
 
 /// Trailing quiet window before a batch of FS events is emitted to the UI.
 const DEBOUNCE: Duration = Duration::from_millis(300);
+
+fn watch_config() -> NotifyConfig {
+    // Refreshing an open tab can itself trigger more open events on inotify.
+    // Keep file changes and close-after-write, but skip open events.
+    NotifyConfig::default().with_event_kinds(EventKindMask::CORE | EventKindMask::ACCESS_CLOSE)
+}
 
 /// Payload for the `vault:file-changed` event (consumed by the renderer).
 #[derive(specta::Type, Clone, Serialize)]
@@ -87,7 +94,7 @@ impl FsWatchController {
                     move |res| {
                         let _ = tx.send(res);
                     },
-                    NotifyConfig::default(),
+                    watch_config(),
                 ) {
                     Ok(w) => w,
                     Err(e) => {
