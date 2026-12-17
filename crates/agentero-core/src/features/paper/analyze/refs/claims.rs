@@ -481,8 +481,9 @@ pub async fn claim_evidence(
     Ok((None, EvidenceSource::Library))
 }
 
-/// Plain GET with a size cap; failure is a normal "no evidence" outcome,
-/// surfaced as `None` rather than an error.
+/// Plain GET with a size cap. Network failures, non-2xx responses and
+/// oversized bodies return `Err` so callers can tell "could not fetch" from
+/// "the cited paper has no full text".
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
 async fn download_pdf(url: &str) -> Result<Vec<u8>, AppError> {
     let client = crate::http::client_with(

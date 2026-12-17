@@ -13,7 +13,7 @@ use crate::core::error::AppError;
 use agentero_core::features::paper::analyze::refs;
 use agentero_core::features::paper::analyze::refs::{
     claim_evidence, extract_claims, top_passages, ClaimCandidate, ClaimCheckEntry,
-    ClaimCheckSummary, EvidenceSource,
+    ClaimCheckSummary,
 };
 use agentero_core::features::paper::with_paper_target;
 use futures_util::stream::{self, StreamExt};
@@ -147,10 +147,14 @@ async fn verify_claim(
         .unwrap_or_else(|| citation.raw_key.clone().unwrap_or_default());
 
     // Evidence full text: the library paper's PAPER.md, or the open-access
-    // PDF the tier-1 match recorded. Download failures degrade honestly.
+    // PDF the tier-1 match recorded. A fetch that fails is reported as a
+    // failure, not as "the cited paper has no text".
     let (evidence_text, source) = match claim_evidence(vault, citation, matched).await {
-        Ok((text, source)) => (text, source),
-        Err(_) => (None, EvidenceSource::Library),
+        Ok(pair) => pair,
+        Err(_) => {
+            entry.verdict = "error".into();
+            return entry;
+        }
     };
     let Some(text) = evidence_text else {
         entry.verdict = "no-text".into();
