@@ -660,14 +660,46 @@ fn summarize(entries: &[CitationCheckEntry]) -> CitationCheckSummary {
     summary
 }
 
+/// Ids of the references this run has to look up. A full run takes every
+/// reference; a retry run only the ones an earlier run could not settle.
+fn resolve_targets(
+    citations: &[super::Citation],
+    previous: Option<&CitationCheckSidecar>,
+    retry_failed_only: bool,
+) -> std::collections::HashSet<String> {
+    let all = || -> std::collections::HashSet<String> {
+        citations.iter().map(|c| c.id.clone()).collect()
+    };
+    if !retry_failed_only {
+        return all();
+    }
+    let Some(previous) = previous else {
+        return all();
+    };
+    let settled: std::collections::HashSet<&str> = previous
+        .entries
+        .iter()
+        .filter(|entry| entry.status != "error")
+        .map(|entry| entry.citation_id.as_str())
+        .collect();
+    citations
+        .iter()
+        .filter(|citation| !settled.contains(citation.id.as_str()))
+        .map(|citation| citation.id.clone())
+        .collect()
+}
+
 /// Check every reference of one paper against the scholarly databases and
 /// persist the sidecar. Requires the cite sidecar to exist (the panel only
 /// offers the check once references are parsed). Cancellation aborts
-/// without writing a sidecar.
+/// without writing a sidecar. With `retry_failed_only`, references an
+/// earlier run already settled keep their verdicts and only the failed or
+/// missing ones are looked up again.
 pub async fn check_citations(
     vault: &Path,
     paper_path: &str,
     hooks: CheckHooks,
+    retry_failed_only: bool,
 ) -> Result<CitationCheckSidecar, AppError> {
     let target =
         crate::features::paper::publication::PaperTarget::capture(&vault.join(paper_path))?;
@@ -680,6 +712,22 @@ pub async fn check_citations(
             "references have not been parsed for this paper yet",
         ));
     };
+    let out_path = vault
+        .join(paper_path)
+        .join("source")
+        .join(CHECK_SIDECAR_FILE);
+    let previous = read_check_sidecar(&out_path);
+    let targets = resolve_targets(&cite.citations, previous.as_ref(), retry_failed_only);
+    let previous_by_id: std::collections::HashMap<&str, &CitationCheckEntry> = previous
+        .as_ref()
+        .map(|sidecar| {
+            sidecar
+                .entries
+                .iter()
+                .map(|entry| (entry.citation_id.as_str(), entry))
+                .collect()
+        })
+        .unwrap_or_default();
     let total = cite.citations.len();
     let done = AtomicUsize::new(0);
     let done_counter = &done;
@@ -692,17 +740,26 @@ pub async fn check_citations(
         .map(|citation| {
             let cancelled_hook = cancelled_hook.clone();
             let progress_hook = progress_hook.clone();
+            // A retry run keeps what an earlier run already settled.
+            let reused = if targets.contains(&citation.id) {
+                None
+            } else {
+                previous_by_id.get(citation.id.as_str()).copied().cloned()
+            };
             async move {
                 if cancelled_hook.as_ref().is_some_and(|cancelled| cancelled()) {
                     cancelled_flag.store(true, Ordering::Relaxed);
                     return error_entry(&citation, "cancelled".into());
                 }
-                let entry = match resolve_reference(&citation).await {
-                    Ok(Some((paper, source, basis))) => {
-                        compare_citation(&citation, &paper, source, basis)
-                    }
-                    Ok(None) => not_found_entry(&citation),
-                    Err(e) => error_entry(&citation, e.to_string()),
+                let entry = match reused {
+                    Some(entry) => entry,
+                    None => match resolve_reference(&citation).await {
+                        Ok(Some((paper, source, basis))) => {
+                            compare_citation(&citation, &paper, source, basis)
+                        }
+                        Ok(None) => not_found_entry(&citation),
+                        Err(e) => error_entry(&citation, e.to_string()),
+                    },
                 };
                 let done_now = done_counter.fetch_add(1, Ordering::Relaxed) + 1;
                 if let Some(progress) = progress_hook.as_ref() {
@@ -714,19 +771,16 @@ pub async fn check_citations(
         .buffer_unordered(RESOLVE_CONCURRENCY)
         .collect()
         .await;
+    drop(previous_by_id);
 
     let _commit = target.begin(None)?;
     if cancelled_seen.load(Ordering::Relaxed) || cancelled_hook.as_ref().is_some_and(|f| f()) {
         return Err(AppError::domain("cancelled", "citation check cancelled"));
     }
     let summary = summarize(&entries);
-    let out_path = vault
-        .join(paper_path)
-        .join("source")
-        .join(CHECK_SIDECAR_FILE);
     // Re-running tier 1 must not discard tier-2 verdicts the user already
     // reviewed: keep the ones whose reference still exists.
-    let (claims, claim_summary) = match read_check_sidecar(&out_path) {
+    let (claims, claim_summary) = match previous {
         Some(previous) => {
             let ids: std::collections::HashSet<&str> =
                 cite.citations.iter().map(|c| c.id.as_str()).collect();
@@ -822,6 +876,7 @@ mod tests {
                 cancelled: None,
                 progress: None,
             },
+            false,
         )
         .await
         .unwrap();
@@ -1168,5 +1223,47 @@ mod tests {
             merge_claims_into_sidecar(&path, vec![claim.clone()], &summary).expect("merge");
         assert_eq!(merged.entries.len(), 1);
         assert_eq!(merged.claims, vec![claim]);
+    }
+
+    #[test]
+    fn retry_targets_only_unsettled_references() {
+        let citations = vec![
+            citation("a", "A", Some(2020), None, None),
+            citation("b", "B", Some(2021), None, None),
+            citation("c", "C", None, None, None),
+        ];
+        let previous = CitationCheckSidecar {
+            schema_version: CHECK_SCHEMA_VERSION,
+            generated_at: String::new(),
+            summary: CitationCheckSummary::default(),
+            entries: vec![
+                CitationCheckEntry {
+                    citation_id: "a".into(),
+                    status: "verified".into(),
+                    issues: Vec::new(),
+                    matched: None,
+                },
+                CitationCheckEntry {
+                    citation_id: "b".into(),
+                    status: "error".into(),
+                    issues: Vec::new(),
+                    matched: None,
+                },
+            ],
+            claims: Vec::new(),
+            claim_summary: None,
+        };
+
+        // A full run resolves everything.
+        assert_eq!(resolve_targets(&citations, Some(&previous), false).len(), 3);
+        // A retry run keeps the settled one and re-resolves the failed and
+        // the never-checked one.
+        let retry = resolve_targets(&citations, Some(&previous), true);
+        assert_eq!(retry.len(), 2);
+        assert!(retry.contains("b"));
+        assert!(retry.contains("c"));
+        assert!(!retry.contains("a"));
+        // Without an earlier run there is nothing to keep.
+        assert_eq!(resolve_targets(&citations, None, true).len(), 3);
     }
 }

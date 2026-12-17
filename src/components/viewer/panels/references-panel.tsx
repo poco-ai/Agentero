@@ -133,6 +133,18 @@ export function ReferencesPanel({
 		}
 	}, [vaultPath, paperPath, check, t]);
 
+	// An unforced run only looks up what an earlier run could not settle.
+	const runRetryFailed = useCallback(async () => {
+		if (!vaultPath || !paperPath) return;
+		try {
+			await enqueueCitationCheck(vaultPath, paperPath, false);
+		} catch (error) {
+			notifyError(t("references.checkFailed"), {
+				description: errorText(error),
+			});
+		}
+	}, [vaultPath, paperPath, t]);
+
 	const runParse = useCallback(
 		async (force: boolean) => {
 			if (!vaultPath || !paperPath) return;
@@ -329,6 +341,7 @@ export function ReferencesPanel({
 					visibleCount={visible.length}
 					active={statusFilter}
 					onSelect={setStatusFilter}
+					onRetryFailed={() => void runRetryFailed()}
 				/>
 			) : null}
 			<div
@@ -615,12 +628,14 @@ function CitationCheckSummaryRow({
 	visibleCount,
 	active,
 	onSelect,
+	onRetryFailed,
 }: {
 	summary: CitationCheckSummary;
 	/** Rows currently visible (text filter + status filter applied). */
 	visibleCount: number;
 	active: CheckStatusFilter;
 	onSelect: (next: CheckStatusFilter) => void;
+	onRetryFailed: () => void;
 }) {
 	const { t } = useTranslation("viewer");
 	const chips: {
@@ -698,8 +713,15 @@ function CitationCheckSummaryRow({
 					: ""}
 			</span>
 			{summary.failed > 0 ? (
-				<p className="w-full pl-1 text-amber-600 dark:text-amber-500">
+				<p className="flex w-full flex-wrap items-center gap-1 pl-1 text-amber-600 dark:text-amber-500">
 					{t("references.checkRetryHint")}
+					<button
+						type="button"
+						className="underline hover:no-underline"
+						onClick={onRetryFailed}
+					>
+						{t("references.checkRetryFailed")}
+					</button>
 				</p>
 			) : null}
 		</div>

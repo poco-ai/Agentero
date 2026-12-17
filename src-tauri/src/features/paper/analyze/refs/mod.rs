@@ -81,6 +81,8 @@ fn citation_check_runner(
 
     center.run_job(app, started, |center, app, started| async move {
         let job_id = started.snapshot.id.clone();
+        // An unforced run only retries what an earlier run could not settle.
+        let retry_failed_only = !started.force;
         let vault_path = started.vault_path;
         let paper_path = started.paper_path;
         let cancel_token = started.cancel_token;
@@ -114,6 +116,7 @@ fn citation_check_runner(
                 cancelled: Some(cancelled),
                 progress: Some(on_progress),
             },
+            retry_failed_only,
         )
         .await;
 
