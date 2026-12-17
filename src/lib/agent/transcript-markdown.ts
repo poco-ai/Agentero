@@ -201,25 +201,6 @@ export function formatAskThreadAsMarkdown(
 	return `${out.join("\n\n")}\n`;
 }
 
-/** Build a compact transcript string for context-seeded fork or cross-agent handoff. */
-export function formatResumeHandoffTranscript(
-	lines: ChatLine[],
-	maxChars = 24000,
-): string {
-	const chunks: string[] = [];
-	for (const line of lines) {
-		if (line.kind === "user" && line.text.trim()) {
-			chunks.push(`User:\n${line.text.trim()}`);
-		} else if (line.kind === "agent") {
-			const text = agentTextFromParts(line.parts).trim();
-			if (text) chunks.push(`Assistant:\n${text}`);
-		}
-	}
-	const joined = chunks.join("\n\n---\n\n");
-	if (joined.length <= maxChars) return joined;
-	return `...(earlier turns truncated)...\n\n${joined.slice(joined.length - maxChars)}`;
-}
-
 /** Sanitize a title into a filesystem-safe Markdown filename. */
 export function buildNoteFileName(title: string, now = new Date()): string {
 	const datePrefix = now.toISOString().slice(0, 10);

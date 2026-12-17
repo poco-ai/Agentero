@@ -95,12 +95,3 @@ export function releaseAgentScope(scopeId: string | null): void {
 		}
 	}, RELEASE_GRACE_MS);
 }
-
-/** Test-only: forget every per-session store. */
-export function resetAgentScopes(): void {
-	for (const entry of entries.values()) {
-		if (entry.releaseTimer != null) clearTimeout(entry.releaseTimer);
-		entry.removeRuntimeListener?.();
-	}
-	entries.clear();
-}

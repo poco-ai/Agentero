@@ -10,7 +10,6 @@
 import type { UnlistenFn } from "@tauri-apps/api/event";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import type {
-	SwarmAddMemberRequest,
 	SwarmPostEvent,
 	SwarmSendRequest,
 	SwarmSnapshot,
@@ -51,15 +50,6 @@ export function listSwarms(): Promise<SwarmSnapshot[]> {
 export function getSwarm(swarmId: string): Promise<SwarmSnapshot> {
 	return callApiResult<SwarmSnapshot>(
 		() => commands.agentSwarmGet(swarmId),
-		SWARM_CALL_OPTS,
-	);
-}
-
-export function addSwarmMember(
-	request: SwarmAddMemberRequest,
-): Promise<SwarmSnapshot> {
-	return callApiResult<SwarmSnapshot>(
-		() => commands.agentSwarmAddMember(request),
 		SWARM_CALL_OPTS,
 	);
 }

@@ -20,17 +20,3 @@ export function agentDockPath(scopeId: string | null): string {
 export function isAgentDockPath(path: string): boolean {
 	return path.startsWith(AGENT_DOCK_PREFIX);
 }
-
-/** Scope encoded in an agent path; undefined for paths of other kinds. */
-export function agentScopeIdFromDockPath(
-	path: string,
-): string | null | undefined {
-	if (!isAgentDockPath(path)) return undefined;
-	const segment = path.slice(AGENT_DOCK_PREFIX.length);
-	if (!segment || segment === DEFAULT_SCOPE_SEGMENT) return null;
-	try {
-		return decodeURIComponent(segment);
-	} catch {
-		return undefined;
-	}
-}

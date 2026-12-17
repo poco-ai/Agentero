@@ -47,14 +47,6 @@ export function numberProp(
 		: undefined;
 }
 
-export function booleanProp(
-	props: Record<string, unknown>,
-	key: string,
-): boolean | undefined {
-	const value = props[key];
-	return typeof value === "boolean" ? value : undefined;
-}
-
 export function childNodes(value: unknown): ElementNode[] {
 	return Array.isArray(value) ? value.filter(isElementNode) : [];
 }
