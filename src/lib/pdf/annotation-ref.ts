@@ -185,16 +185,6 @@ export function highlightColorFromItems(
 	return quoteMatch;
 }
 
-export async function lookupHighlightColor(
-	paperAbsPath: string,
-	query: { id?: string; quote?: string; page?: number },
-): Promise<HighlightColor | null> {
-	if (!paperAbsPath) return null;
-	if (!query.id && !query.quote?.trim()) return null;
-	const items = await readAnnotationItems(paperAbsPath);
-	return highlightColorFromItems(items, query);
-}
-
 /** Look up one id under a paper folder (highlight or visual-trace). */
 export async function lookupAnnotationRef(
 	paperAbsPath: string,

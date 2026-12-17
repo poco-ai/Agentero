@@ -79,23 +79,6 @@ export function selectionBoundsOnScreen(
 	};
 }
 
-/**
- * Map a page-coordinate rect (PDF points) to a screen point. The rendered page
- * element is `points * zoom` CSS px, so a point offset maps to `offset * zoom`
- * px within the element's client box.
- */
-export function rectTopCenterScreen(
-	pageEl: HTMLElement,
-	rect: Rect,
-	zoom: number,
-): { x: number; y: number } {
-	const box = pageEl.getBoundingClientRect();
-	return {
-		x: box.left + (rect.origin.x + rect.size.width / 2) * zoom,
-		y: box.top + rect.origin.y * zoom,
-	};
-}
-
 export function rectBottomCenterScreen(
 	pageEl: HTMLElement,
 	rect: Rect,

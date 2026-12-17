@@ -35,18 +35,6 @@ export function isReferenceLayoutRegion(region: PdfLayoutRegion): boolean {
 	);
 }
 
-/** Also reject supplemental or cached IR blocks inside a bibliography region. */
-export function isInsideReferenceRegion(
-	item: Pick<PdfLayoutRegion, "id" | "pageIndex" | "bbox">,
-	references: readonly PdfLayoutRegion[],
-): boolean {
-	return references.some(
-		(region) =>
-			region.pageIndex === item.pageIndex &&
-			(region.id === item.id || bboxCoveredBy(item.bbox, region.bbox) >= 0.45),
-	);
-}
-
 /** Reject supplemental or cached IR blocks that revisit a preserved region. */
 export function isInsidePreservedRegion(
 	item: Pick<PdfLayoutRegion, "id" | "pageIndex" | "bbox">,
