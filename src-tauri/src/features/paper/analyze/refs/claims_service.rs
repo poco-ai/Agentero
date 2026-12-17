@@ -252,7 +252,8 @@ fn summarize_claims(entries: &[ClaimCheckEntry]) -> ClaimCheckSummary {
 }
 
 /// Merge the claim verdicts into the tier-1 sidecar (read-modify-write so
-/// tier-1 entries survive).
+/// tier-1 entries survive; an empty tier-1 sidecar is created when the
+/// reference check has not run yet).
 fn merge_into_sidecar(
     vault: &Path,
     paper_path: &str,
