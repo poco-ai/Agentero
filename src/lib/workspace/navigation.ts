@@ -1720,32 +1720,44 @@ export async function syncRenamedPaperTabs(
 	vaultId: string,
 	toAbs: string,
 ): Promise<void> {
-	const vaultState = vaultStore.getState();
+	// Every import reaches this handler, even when only the Library is open.
+	// Loading body resources also reads the entire PDF and focuses its jobs.
+	const paperKey = normalizeTabPath(toAbs);
+	const notesPath = notesPathForPaper(toAbs);
+	const notesKey = normalizeTabPath(notesPath);
+	const tabs = getTabs();
+	const hasBody = tabs.some((tab) => normalizeTabPath(tab.path) === paperKey);
+	if (
+		!hasBody &&
+		!tabs.some((tab) => normalizeTabPath(tab.path) === notesKey)
+	) {
+		// A sidebar editor may still own the note.
+		void applyDiskChange(notesPath);
+		return;
+	}
+
 	const generation = vaultLoadGeneration();
-	let res: Awaited<ReturnType<typeof loadTabResources>>;
+	let res: Awaited<ReturnType<typeof loadTabResources>> | undefined;
+	let paperMeta: PaperMetadata | null;
 	try {
-		res = await loadTabResources(
-			toAbs,
-			vaultId,
-			vaultState.tree,
-			vaultState.paperFolders,
-		);
+		if (hasBody) {
+			const { tree, paperFolders } = vaultStore.getState();
+			res = await loadTabResources(toAbs, vaultId, tree, paperFolders);
+			paperMeta = res.paperMeta;
+		} else {
+			paperMeta = await loadPaperMetadata(toAbs, vaultId);
+		}
 	} catch {
 		return;
 	}
 	if (vaultLoadGeneration() !== generation) return;
 
-	const notesPath = res.notesPath ?? notesPathForPaper(toAbs);
-	const paperKey = normalizeTabPath(toAbs);
-	const notesKey = normalizeTabPath(notesPath);
-	const currentTabs = getTabs();
-
-	for (const tab of currentTabs) {
-		const tabPath = tab.path ? normalizeTabPath(tab.path) : "";
-		if (tabPath === paperKey) {
+	for (const tab of getTabs()) {
+		const tabPath = normalizeTabPath(tab.path);
+		if (res && tabPath === paperKey) {
 			updateTab(tab.id, {
 				title: res.title || tab.title,
-				paperMeta: res.paperMeta ?? tab.paperMeta,
+				paperMeta: paperMeta ?? tab.paperMeta,
 				pdfUrl: res.pdfUrl ?? tab.pdfUrl,
 				pdfBytes: res.pdfBytes ?? tab.pdfBytes,
 				sourcePdfKey: res.sourcePdfKey ?? tab.sourcePdfKey,
@@ -1753,20 +1765,18 @@ export async function syncRenamedPaperTabs(
 			});
 		} else if (tabPath === notesKey) {
 			updateTab(tab.id, {
-				paperMeta: res.paperMeta ?? tab.paperMeta,
+				paperMeta: paperMeta ?? tab.paperMeta,
 				notesPath,
 				title: paperNotePaneTitle(
 					tab.path,
 					notesPath,
-					res.paperMeta ?? tab.paperMeta,
+					paperMeta ?? tab.paperMeta,
 				),
 			});
 		}
 	}
 
-	if (notesPath) {
-		void applyDiskChange(notesPath);
-	}
+	void applyDiskChange(notesPath);
 }
 
 /**
