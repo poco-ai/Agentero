@@ -16,7 +16,7 @@ export const buildStatus = z.enum([
 	"cancelled",
 ]);
 export const buildArtifactKind = z.enum(["pdf", "log", "synctex"]);
-export type BuildArtifactKind = z.infer<typeof buildArtifactKind>;
+
 export const buildDiagnostic = z.object({
 	message: z.string(),
 	path: writingPath.optional(),
@@ -46,7 +46,7 @@ export const writingBuilds = z.object({
 	builds: z.array(writingBuild),
 	lastSuccessfulBuildId: writingId.nullable(),
 });
-export const requestBuild = z.object({ checkpoint: writingCheckpoint });
+
 export const forwardSync = z.object({
 	path: writingPath,
 	line: z.number().int().positive(),
@@ -61,7 +61,7 @@ export const syncLocation = forwardSync.extend({
 	x: backwardSync.shape.x,
 	y: backwardSync.shape.y,
 });
-export type SyncLocation = z.infer<typeof syncLocation>;
+
 export function buildFinished(status: WritingBuild["status"]) {
 	return (
 		status === "succeeded" || status === "failed" || status === "cancelled"

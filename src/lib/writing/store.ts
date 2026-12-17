@@ -95,12 +95,6 @@ export function bindWritingVault(vaultPath: string | null): void {
 	});
 }
 
-export function setWritingSurface(surface: WorkspaceSurface): void {
-	if (writingStore.getState().surface === surface) return;
-	writingStore.setState({ surface });
-	persist();
-}
-
 /** Follow a renamed or moved file/folder across project, tabs, and recents. */
 export function remapWritingPaths(
 	moves: readonly { from: string; to: string }[],
@@ -346,8 +340,4 @@ export function setDiscoveredManuscripts(manuscripts: Manuscript[]): void {
 		syncActive: false,
 	});
 	persist();
-}
-
-export function setWritingDiscovering(discovering: boolean): void {
-	writingStore.setState({ discovering });
 }

@@ -273,7 +273,3 @@ export function createWritingDocument(input: WritingImport) {
 		throw error;
 	}
 }
-
-export function hasPendingWritingDependencies(doc: Y.Doc) {
-	return doc.store.pendingStructs != null || doc.store.pendingDs != null;
-}
