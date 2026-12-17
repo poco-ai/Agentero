@@ -235,10 +235,14 @@ fn try_parse_tag(raw: &str, start: usize) -> Option<(Option<SwarmDirective>, usi
     }
     let after_lt = &slice[1..];
     // Match one of the recognized tag names (case-insensitive) followed by whitespace, '>', or '/'.
+    let after_lt_bytes = after_lt.as_bytes();
     let mut matched_tag: Option<&'static str> = None;
     for &tag in RECOGNIZED_TAGS {
-        if after_lt.len() >= tag.len() && after_lt[..tag.len()].eq_ignore_ascii_case(tag) {
-            let next_byte = after_lt.as_bytes().get(tag.len()).copied();
+        if after_lt_bytes
+            .get(..tag.len())
+            .is_some_and(|prefix| prefix.eq_ignore_ascii_case(tag.as_bytes()))
+        {
+            let next_byte = after_lt_bytes.get(tag.len()).copied();
             if matches!(
                 next_byte,
                 Some(b'>') | Some(b'/') | Some(b' ') | Some(b'\t') | Some(b'\n') | Some(b'\r')
@@ -1409,5 +1413,18 @@ End of report.
         assert!(prompt.contains("<swarm-post to=\"peer-name\">"));
         assert!(prompt.contains("[ask]"));
         assert!(prompt.contains("[fail]"));
+    }
+
+    #[test]
+    fn parse_swarm_reply_handles_multibyte_utf8_after_less_than() {
+        let raw = "参考：<中文说明内容>\n<swarm-done>完成总结</swarm-done>";
+        let parsed = parse_swarm_reply(raw);
+        assert_eq!(
+            parsed.directives,
+            vec![SwarmDirective::Done {
+                summary: "完成总结".to_string(),
+            }]
+        );
+        assert!(parsed.clean_text.contains("<中文说明内容>"));
     }
 }
