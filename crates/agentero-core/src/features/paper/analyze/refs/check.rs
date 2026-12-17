@@ -699,18 +699,39 @@ pub async fn check_citations(
         return Err(AppError::domain("cancelled", "citation check cancelled"));
     }
     let summary = summarize(&entries);
+    let out_path = vault
+        .join(paper_path)
+        .join("source")
+        .join(CHECK_SIDECAR_FILE);
+    // Re-running tier 1 must not discard tier-2 verdicts the user already
+    // reviewed: keep the ones whose reference still exists.
+    let (claims, claim_summary) = match read_check_sidecar(&out_path) {
+        Some(previous) => {
+            let ids: std::collections::HashSet<&str> =
+                cite.citations.iter().map(|c| c.id.as_str()).collect();
+            let kept: Vec<ClaimCheckEntry> = previous
+                .claims
+                .iter()
+                .filter(|claim| ids.contains(claim.citation_id.as_str()))
+                .cloned()
+                .collect();
+            let claim_summary = if kept.len() == previous.claims.len() {
+                previous.claim_summary.clone()
+            } else {
+                None
+            };
+            (kept, claim_summary)
+        }
+        None => (Vec::new(), None),
+    };
     let sidecar = CitationCheckSidecar {
         schema_version: CHECK_SCHEMA_VERSION,
         generated_at: crate::time::now_rfc3339_millis(),
         summary,
         entries,
-        claims: Vec::new(),
-        claim_summary: None,
+        claims,
+        claim_summary,
     };
-    let out_path = vault
-        .join(paper_path)
-        .join("source")
-        .join(CHECK_SIDECAR_FILE);
     write_check_sidecar(&out_path, &sidecar)?;
     Ok(sidecar)
 }
