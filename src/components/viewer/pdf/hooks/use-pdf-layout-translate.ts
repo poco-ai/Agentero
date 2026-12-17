@@ -1268,6 +1268,9 @@ export function usePdfLayoutTranslate({
 					? regions
 					: regions.filter((region) => region.pageIndex === pageIndex);
 			if (selected.length === 0) {
+				// A queued page can contain only figures or references after parsing.
+				if (layoutTranslateJobRef.current.status === "waitingLayout")
+					cancelWaitingLayout();
 				notifyError(t("pdf.layoutTranslate.noText"));
 				return;
 			}
@@ -1332,6 +1335,7 @@ export function usePdfLayoutTranslate({
 		},
 		[
 			beginRun,
+			cancelWaitingLayout,
 			canShareDocument,
 			enterWaitingLayout,
 			layoutRawRegions,
@@ -1655,10 +1659,21 @@ export function usePdfLayoutTranslate({
 		const load = async () => {
 			const currentTicket = ++ticket;
 			const cached = await readLayoutSidecar(paperAbsPath);
-			if (cancelled || currentTicket !== ticket || !cached?.regions.length)
-				return;
+			if (cancelled || currentTicket !== ticket || !cached) return;
 			// Legacy caches still need the viewer's text-layer enrichment.
 			if (layoutSidecarNeedsTextLayer(cached)) return;
+			if (cached.regions.length === 0) {
+				// A verified empty parse is final once any reparse has settled.
+				if (
+					layoutTranslateWaitTargetRef.current &&
+					!parsePendingForPaper &&
+					layoutSidecarBlocksAnalysis(false, cached)
+				) {
+					cancelWaitingLayout();
+					notifyError(t("pdf.layoutTranslate.noText"));
+				}
+				return;
+			}
 			setLayoutDocumentResult(
 				buildLayoutDocumentResult(
 					docId,
@@ -1678,7 +1693,14 @@ export function usePdfLayoutTranslate({
 			cancelled = true;
 			unsubscribe();
 		};
-	}, [layoutTranslateJob.status, docId, paperAbsPath]);
+	}, [
+		layoutTranslateJob.status,
+		docId,
+		paperAbsPath,
+		parsePendingForPaper,
+		cancelWaitingLayout,
+		t,
+	]);
 
 	// A queued job starts the moment layout regions land (parse finished —
 	// possibly in another tab via the sidecar file watcher).
