@@ -459,6 +459,7 @@ const CLAIM_VERDICT_ORDER = [
 	"contradicted",
 	"inconclusive",
 	"no-text",
+	"paywalled",
 	"error",
 ] as const;
 
@@ -610,6 +611,11 @@ function ClaimCard({
 					</span>
 				) : null}
 			</div>
+			{verdict === "paywalled" ? (
+				<p className="mt-1 text-[11px] leading-4 text-muted-foreground">
+					{t("references.claimsPaywallHint")}
+				</p>
+			) : null}
 			{claim.evidence ? (
 				<blockquote className="mt-1.5 line-clamp-3 border-l-2 border-border/60 pl-2 text-[11px] leading-4 text-muted-foreground italic">
 					{claim.evidence}

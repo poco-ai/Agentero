@@ -19,7 +19,7 @@ pub use check::{
 };
 pub use claims::{
     claim_evidence, extract_claims, quote_is_grounded, read_check_sidecar_for_claims, top_passages,
-    ClaimCandidate, EvidenceSource, MAX_CLAIMS,
+    ClaimCandidate, EvidenceOutcome, EvidenceSource, MAX_CLAIMS,
 };
 
 use crate::error::AppError;

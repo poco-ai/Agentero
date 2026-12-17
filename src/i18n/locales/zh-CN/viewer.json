@@ -251,8 +251,10 @@
 			"contradicted": "被反驳",
 			"inconclusive": "无法判定",
 			"no-text": "无全文",
+			"paywalled": "需要权限",
 			"error": "核验失败"
 		},
+		"claimsPaywallHint": "被引全文在付费墙或登录墙后面。把这篇论文导入论文库后重跑，就能用本地全文核对。",
 		"checkUnchecked": "{{count}} 条未查",
 		"checkStatus": {
 			"verified": "已核验 {{count}}",

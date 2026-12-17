@@ -83,8 +83,14 @@ export type CitationClaimEntry = {
 	claimId: string;
 	sentence: string;
 	citationId: string;
-	/** supported | contradicted | inconclusive | no-text | error. */
-	verdict: "supported" | "contradicted" | "inconclusive" | "no-text" | "error";
+	/** supported | contradicted | inconclusive | no-text | paywalled | error. */
+	verdict:
+		| "supported"
+		| "contradicted"
+		| "inconclusive"
+		| "no-text"
+		| "paywalled"
+		| "error";
 	/** Verbatim passage from the cited paper that settles the verdict. */
 	evidence?: string;
 	/** library | open-access-pdf. */

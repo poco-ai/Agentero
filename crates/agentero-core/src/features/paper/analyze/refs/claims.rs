@@ -13,7 +13,6 @@ use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
-use crate::error::AppError;
 use crate::features::paper::analyze::refs::latex;
 use crate::features::paper::analyze::refs::{Citation, CiteSidecar};
 use crate::features::paper::analyze::refs::{CitationCheckSidecar, MatchedRecord};
@@ -436,24 +435,35 @@ fn parse_marker_numbers(marker: &str) -> Vec<usize> {
     numbers
 }
 
+/// What a claim's evidence lookup produced.
+pub enum EvidenceOutcome {
+    /// Full text was found: `(text, source)`.
+    Text(String, EvidenceSource),
+    /// The cited paper has no usable full text.
+    NoText,
+    /// The full text exists but sits behind a paywall or a login wall.
+    Paywalled,
+    /// The lookup itself failed (network, oversized body, ...).
+    Failed,
+}
+
 /// The cited paper's full text for one claim: a matched library paper's
 /// `PAPER.md`, else the open-access PDF recorded by the tier-1 match.
-/// Returns `(text, source)`; `(None, _)` when no full text is available.
 pub async fn claim_evidence(
     vault: &Path,
     citation: &Citation,
     matched: Option<&MatchedRecord>,
-) -> Result<(Option<String>, EvidenceSource), AppError> {
+) -> EvidenceOutcome {
     // Library paper: PAPER.md is the derived body text.
     if let Some(local) = citation.local_match.as_ref() {
         let paper_md = vault.join(&local.paper_path).join("PAPER.md");
         if let Ok(text) = std::fs::read_to_string(&paper_md) {
             let trimmed = text.trim();
             if trimmed.chars().count() > 500 {
-                return Ok((
-                    Some(cap_chars(trimmed, MAX_EVIDENCE_CHARS)),
+                return EvidenceOutcome::Text(
+                    cap_chars(trimmed, MAX_EVIDENCE_CHARS),
                     EvidenceSource::Library,
-                ));
+                );
             }
         }
     }
@@ -467,55 +477,75 @@ pub async fn claim_evidence(
         .map(str::trim)
         .filter(|u| !u.is_empty())
     {
-        let bytes = download_pdf(url).await?;
-        if let Some(text) = extract_pdf_text(&bytes) {
-            let trimmed = text.trim();
-            if trimmed.chars().count() > 500 {
-                return Ok((
-                    Some(cap_chars(trimmed, MAX_EVIDENCE_CHARS)),
-                    EvidenceSource::OpenAccessPdf,
-                ));
+        match download_pdf(url).await {
+            Ok(bytes) => {
+                if let Some(text) = extract_pdf_text(&bytes) {
+                    let trimmed = text.trim();
+                    if trimmed.chars().count() > 500 {
+                        return EvidenceOutcome::Text(
+                            cap_chars(trimmed, MAX_EVIDENCE_CHARS),
+                            EvidenceSource::OpenAccessPdf,
+                        );
+                    }
+                }
+            }
+            Err(DownloadError::Paywalled) => return EvidenceOutcome::Paywalled,
+            Err(DownloadError::Other(message)) => {
+                log::warn!(target: "agentero::paper", "claim evidence download failed: {message}");
+                return EvidenceOutcome::Failed;
             }
         }
     }
-    Ok((None, EvidenceSource::Library))
+    EvidenceOutcome::NoText
+}
+
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
+enum DownloadError {
+    /// The publisher answered with an auth wall.
+    Paywalled,
+    Other(String),
 }
 
 /// Plain GET with a size cap. Network failures, non-2xx responses and
 /// oversized bodies return `Err` so callers can tell "could not fetch" from
-/// "the cited paper has no full text".
+/// "the cited paper has no full text"; an auth wall is reported separately.
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
-async fn download_pdf(url: &str) -> Result<Vec<u8>, AppError> {
+async fn download_pdf(url: &str) -> Result<Vec<u8>, DownloadError> {
     let client = crate::http::client_with(
         std::time::Duration::from_secs(60),
         4,
         crate::http::USER_AGENT,
-    )?;
+    )
+    .map_err(|e| DownloadError::Other(e.to_string()))?;
     let mut response = client
         .get(url)
         .timeout(std::time::Duration::from_secs(60))
         .send()
         .await
-        .map_err(|e| AppError::message(format!("evidence download: {e}")))?;
+        .map_err(|e| DownloadError::Other(format!("evidence download: {e}")))?;
     if !response.status().is_success() {
-        return Err(AppError::message(format!(
-            "evidence download HTTP {}",
-            response.status()
-        )));
+        let status = response.status();
+        // 401/402/403/451 mean the paper needs a login or a subscription:
+        // tell the user instead of retrying.
+        return Err(if matches!(status.as_u16(), 401 | 402 | 403 | 451) {
+            DownloadError::Paywalled
+        } else {
+            DownloadError::Other(format!("evidence download HTTP {status}"))
+        });
     }
     if let Some(len) = response.content_length() {
         if len > MAX_PDF_BYTES {
-            return Err(AppError::message("evidence PDF too large"));
+            return Err(DownloadError::Other("evidence PDF too large".into()));
         }
     }
     let mut bytes = Vec::new();
     while let Some(chunk) = response
         .chunk()
         .await
-        .map_err(|e| AppError::message(e.to_string()))?
+        .map_err(|e| DownloadError::Other(e.to_string()))?
     {
         if bytes.len() as u64 + chunk.len() as u64 > MAX_PDF_BYTES {
-            return Err(AppError::message("evidence PDF too large"));
+            return Err(DownloadError::Other("evidence PDF too large".into()));
         }
         bytes.extend_from_slice(&chunk);
     }

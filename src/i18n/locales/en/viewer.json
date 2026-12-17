@@ -251,8 +251,10 @@
 			"contradicted": "Contradicted",
 			"inconclusive": "Inconclusive",
 			"no-text": "No full text",
+			"paywalled": "Needs access",
 			"error": "Verification failed"
 		},
+		"claimsPaywallHint": "The cited full text is behind a paywall or a login. Import the paper into your library and re-run to check it against the local full text.",
 		"checkUnchecked": "{{count}} unchecked",
 		"checkStatus": {
 			"verified_one": "{{count}} verified",
