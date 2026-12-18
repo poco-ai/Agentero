@@ -71,8 +71,9 @@ export const REFLOW_IR_ALGORITHM_VERSION = 6;
 const CACHE_DIR = "reflow-ir";
 /** Bound stale-key accumulation; the app cache directory may also be cleared by the OS. */
 const MAX_FILES_PER_PAPER = 96;
-// Bound the number of glyph payloads being hashed, compressed or decoded at once.
-const CACHE_CONCURRENCY = 4;
+// Reads hash and decode pages. The write limit also covers cleanup and pruning.
+const READ_CONCURRENCY = 4;
+const WRITE_CONCURRENCY = 4;
 
 export type ReflowIrCacheSource = {
 	/** Stable paper identifier, usually the vault-relative paper folder. */
@@ -317,7 +318,7 @@ export function createReflowIrCache(
 			const found = new Map<number, ReflowPage>();
 			await mapLimit(
 				[...new Set(pageIndexes)],
-				CACHE_CONCURRENCY,
+				READ_CONCURRENCY,
 				async (pageIndex) => {
 					const identity = await pageIdentity(pageIndex);
 					if (!identity) return;
@@ -359,7 +360,7 @@ export function createReflowIrCache(
 			const started = Date.now();
 			const previous = await readDir(dir).catch(() => []);
 			const written = new Map<number, string>();
-			await mapLimit(cachedPages, CACHE_CONCURRENCY, async (page) => {
+			await mapLimit(cachedPages, WRITE_CONCURRENCY, async (page) => {
 				const identity = await pageIdentity(page.index);
 				if (!identity) return;
 				let temp: string | undefined;
@@ -394,7 +395,7 @@ async function removeStalePageFiles(
 	written: ReadonlyMap<number, string>,
 	started: number,
 ): Promise<void> {
-	await mapLimit(previous, CACHE_CONCURRENCY, async ({ name, isFile }) => {
+	await mapLimit(previous, WRITE_CONCURRENCY, async ({ name, isFile }) => {
 		if (!isFile || !name.endsWith(".json.gz")) return;
 		const prefix = /^(\d+)-/.exec(name);
 		if (!prefix) return;
@@ -418,7 +419,7 @@ async function pruneCacheDir(directory: string): Promise<void> {
 			(entry) => entry.isFile && entry.name.endsWith(".json.gz"),
 		);
 		if (files.length <= MAX_FILES_PER_PAPER) return;
-		const dated = await mapLimit(files, CACHE_CONCURRENCY, async (entry) => {
+		const dated = await mapLimit(files, WRITE_CONCURRENCY, async (entry) => {
 			try {
 				const info = await stat(await join(directory, entry.name));
 				return { name: entry.name, at: info.mtime?.getTime() ?? 0 };
@@ -427,7 +428,7 @@ async function pruneCacheDir(directory: string): Promise<void> {
 			}
 		});
 		const stale = dated.sort((a, b) => b.at - a.at).slice(MAX_FILES_PER_PAPER);
-		await mapLimit(stale, CACHE_CONCURRENCY, async (entry) =>
+		await mapLimit(stale, WRITE_CONCURRENCY, async (entry) =>
 			remove(await join(directory, entry.name)).catch(() => {}),
 		);
 	} catch {
