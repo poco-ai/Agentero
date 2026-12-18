@@ -486,6 +486,7 @@ impl WarmSetupCtx {
             self.preferred_model_id.clone(),
             self.force_model,
             self.preferred_collaboration_mode_id.clone(),
+            self.policy.dsh_account_model_fallback,
         )
         .await;
         emit_session_config_options(&self.app, &self.session_id, &self.agent_id, &config_options);

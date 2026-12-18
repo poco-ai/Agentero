@@ -10,7 +10,8 @@ use agent_client_protocol::schema::MaybeUndefined;
 use agent_client_protocol::v1::schema::{
     AvailableCommandInput, AvailableCommandsUpdate, PlanEntry, PlanEntryPriority, PlanEntryStatus,
     PlanUpdateContent, SessionConfigKind, SessionConfigOption, SessionConfigOptionCategory,
-    SessionConfigOptionValue, SessionConfigSelectOptions, SessionNotification, SessionUpdate,
+    SessionConfigOptionValue, SessionConfigSelect, SessionConfigSelectGroup,
+    SessionConfigSelectOption, SessionConfigSelectOptions, SessionNotification, SessionUpdate,
     ToolCallContent, ToolCallStatus, ToolKind,
 };
 use std::collections::{HashMap, HashSet};
@@ -338,11 +339,140 @@ fn is_model_name_fallback(opt: &SessionConfigOption) -> bool {
     n == "model" || n == "models" || n.ends_with(" model") || n.starts_with("model ")
 }
 
+fn model_config_candidates(opts: &[SessionConfigOption]) -> Vec<&SessionConfigOption> {
+    // Prefer explicit category=model so we don't accidentally pick model_config etc.
+    let mut candidates: Vec<&SessionConfigOption> = opts
+        .iter()
+        .filter(|o| is_explicit_model_category(o))
+        .collect();
+    if candidates.is_empty() {
+        candidates = opts.iter().filter(|o| is_model_name_fallback(o)).collect();
+    }
+    candidates
+}
+
+fn find_model_config_select(
+    opts: &[SessionConfigOption],
+) -> Option<(&SessionConfigOption, &SessionConfigSelect)> {
+    model_config_candidates(opts)
+        .into_iter()
+        .find_map(|opt| match &opt.kind {
+            SessionConfigKind::Select(sel) => Some((opt, sel)),
+            _ => None,
+        })
+}
+
+/// Parse Dsh's opaque ACP model value (`["<provider>","<model>"]`).
+pub(crate) fn parse_dsh_model_route(value: &str) -> Option<(String, String)> {
+    let trimmed = value.trim();
+    if !trimmed.starts_with('[') {
+        return None;
+    }
+    let [provider, model]: [String; 2] = serde_json::from_str(trimmed).ok()?;
+    let provider = provider.trim();
+    let model = model.trim();
+    if provider.is_empty() || model.is_empty() {
+        return None;
+    }
+    Some((provider.to_string(), model.to_string()))
+}
+
+fn is_synthetic_dsh_official_option(opt: &SessionConfigSelectOption, current_value: &str) -> bool {
+    if opt.value.0.as_ref() != current_value || opt.description.is_some() {
+        return false;
+    }
+    parse_dsh_model_route(opt.value.0.as_ref())
+        .is_some_and(|(provider, model_id)| provider == "deepseek-official" && opt.name == model_id)
+}
+
+fn is_unconfigured_dsh_official_group(
+    group: &SessionConfigSelectGroup,
+    current_value: &str,
+) -> bool {
+    group.group.0.as_ref() == "deepseek-official"
+        && group.options.len() == 1
+        && is_synthetic_dsh_official_option(&group.options[0], current_value)
+}
+
+/// Resolve the effective model preference for Dsh (`dsh --profile acp`).
+///
+/// Dsh defaults to `["deepseek-official","deepseek-v4-flash"]` even when
+/// `DEEPSEEK_API_KEY` is unset. When `deepseek-account` (or another configured
+/// provider) has models and `deepseek-official` is unconfigured — or the
+/// session is still on the unconfigured default synthetic placeholder — switch
+/// directly to the account model and ignore stale `deepseek-official` prefs.
+pub(crate) fn resolve_dsh_model_preference(
+    opts: &[SessionConfigOption],
+    preferred_model: Option<&str>,
+    force_model: bool,
+) -> (Option<String>, bool) {
+    let Some((_, sel)) = find_model_config_select(opts) else {
+        return (preferred_model.map(str::to_string), force_model);
+    };
+    let SessionConfigSelectOptions::Grouped(groups) = &sel.options else {
+        return (preferred_model.map(str::to_string), force_model);
+    };
+
+    let current = sel.current_value.0.as_ref();
+    let official_group = groups
+        .iter()
+        .find(|g| g.group.0.as_ref() == "deepseek-official");
+    let official_unconfigured = official_group.is_none()
+        || official_group.is_some_and(|g| is_unconfigured_dsh_official_group(g, current));
+    let account_first = groups
+        .iter()
+        .find(|g| g.group.0.as_ref() == "deepseek-account")
+        .and_then(|g| g.options.first())
+        .map(|o| o.value.0.as_ref());
+    let other_configured_first = groups
+        .iter()
+        .filter(|g| {
+            g.group.0.as_ref() != "deepseek-official" && g.group.0.as_ref() != "deepseek-account"
+        })
+        .find_map(|g| g.options.first())
+        .map(|o| o.value.0.as_ref());
+    let fallback = account_first.or(other_configured_first);
+    let current_is_official =
+        parse_dsh_model_route(current).is_some_and(|(provider, _)| provider == "deepseek-official");
+
+    match preferred_model.map(str::trim).filter(|s| !s.is_empty()) {
+        Some(pref) => {
+            if parse_dsh_model_route(pref)
+                .is_some_and(|(provider, _)| provider == "deepseek-official")
+                && official_unconfigured
+            {
+                if current_is_official {
+                    (fallback.map(str::to_string), false)
+                } else {
+                    (None, false)
+                }
+            } else {
+                (Some(pref.to_string()), force_model)
+            }
+        }
+        None => {
+            if official_group.is_some_and(|g| is_unconfigured_dsh_official_group(g, current)) {
+                (fallback.map(str::to_string), false)
+            } else if account_first.is_some()
+                && official_group.is_some_and(|g| {
+                    g.options
+                        .iter()
+                        .any(|o| is_synthetic_dsh_official_option(o, current))
+                })
+            {
+                (account_first.map(str::to_string), false)
+            } else {
+                (None, false)
+            }
+        }
+    }
+}
+
 /// Deduplicate model choices: agents often list the same model under multiple
 /// groups (e.g. Recent + All) or with the same display name and different ids.
 fn dedupe_model_choices(models: Vec<AgentModelChoice>) -> Vec<AgentModelChoice> {
     let mut seen_ids: HashSet<String> = HashSet::new();
-    let mut seen_names: HashSet<String> = HashSet::new();
+    let mut seen_names: HashSet<(Option<String>, String)> = HashSet::new();
     let mut out = Vec::with_capacity(models.len());
     let mut dropped = 0u32;
 
@@ -353,12 +483,16 @@ fn dedupe_model_choices(models: Vec<AgentModelChoice>) -> Vec<AgentModelChoice> 
             dropped += 1;
             continue;
         }
-        if seen_ids.contains(&id_key) || seen_names.contains(&name_key) {
+        // Dsh exposes distinct provider routes (e.g. deepseek-official vs
+        // deepseek-account) that share display names like DeepSeek-V4.1-Flash.
+        let route_provider = parse_dsh_model_route(&id_key).map(|(provider, _)| provider);
+        let dedupe_name_key = (route_provider, name_key);
+        if seen_ids.contains(&id_key) || seen_names.contains(&dedupe_name_key) {
             dropped += 1;
             continue;
         }
         seen_ids.insert(id_key);
-        seen_names.insert(name_key);
+        seen_names.insert(dedupe_name_key);
         out.push(AgentModelChoice {
             id: m.id.trim().to_string(),
             name: m.name.trim().to_string(),
@@ -375,6 +509,43 @@ fn dedupe_model_choices(models: Vec<AgentModelChoice>) -> Vec<AgentModelChoice> 
         );
     }
     out
+}
+
+fn collect_model_choices_from_select(
+    sel: &agent_client_protocol::v1::schema::SessionConfigSelect,
+) -> (Vec<AgentModelChoice>, bool) {
+    let mut models = Vec::new();
+    let mut dropped_unconfigured_current = false;
+    let current_value = sel.current_value.0.as_ref();
+    match &sel.options {
+        SessionConfigSelectOptions::Ungrouped(list) => {
+            for o in list {
+                models.push(AgentModelChoice {
+                    id: o.value.to_string(),
+                    name: o.name.clone(),
+                    group: None,
+                });
+            }
+        }
+        SessionConfigSelectOptions::Grouped(groups) => {
+            for g in groups {
+                if is_unconfigured_dsh_official_group(g, current_value) {
+                    dropped_unconfigured_current = true;
+                    continue;
+                }
+                for o in &g.options {
+                    models.push(AgentModelChoice {
+                        id: o.value.to_string(),
+                        name: o.name.clone(),
+                        // Keep first group only after dedupe-by-name; still useful for UI.
+                        group: Some(g.name.clone()),
+                    });
+                }
+            }
+        }
+        _ => {}
+    }
+    (models, dropped_unconfigured_current)
 }
 
 fn collect_choices_from_select(
@@ -604,28 +775,26 @@ pub(crate) fn models_from_config_options(
     agent_id: &str,
     opts: &[SessionConfigOption],
 ) -> Option<AgentModelsEvent> {
-    // Prefer explicit category=model so we don't accidentally pick model_config etc.
-    let mut candidates: Vec<&SessionConfigOption> = opts
-        .iter()
-        .filter(|o| is_explicit_model_category(o))
-        .collect();
-    if candidates.is_empty() {
-        candidates = opts.iter().filter(|o| is_model_name_fallback(o)).collect();
-    }
-
-    for opt in candidates {
+    for opt in model_config_candidates(opts) {
         let SessionConfigKind::Select(sel) = &opt.kind else {
             continue;
         };
-        let raw = collect_choices_from_select(sel);
+        let (raw, dropped_unconfigured_current) = collect_model_choices_from_select(sel);
         let raw_len = raw.len();
         let mut models = dedupe_model_choices(raw);
-        let current_id = sel.current_value.to_string();
+        let current_id = if dropped_unconfigured_current {
+            String::new()
+        } else {
+            sel.current_value.to_string()
+        };
         // Third-party / gateway defaults (e.g. DeepSeek via cc-switch) may set a
         // current model id that is not present in the advertised selector catalog.
         // Surface it so the client can select and persist it.
         let current_trim = current_id.trim();
-        if !current_trim.is_empty() && !models.iter().any(|m| m.id == current_trim) {
+        if !dropped_unconfigured_current
+            && !current_trim.is_empty()
+            && !models.iter().any(|m| m.id == current_trim)
+        {
             models.insert(
                 0,
                 AgentModelChoice {
@@ -2234,5 +2403,274 @@ mod session_models_fallback_tests {
         assert!(names.contains("paper-reader"));
         assert!(names.contains("deep-research"));
         assert!(names.contains("summary"));
+    }
+
+    fn dsh_model_options(
+        current: &str,
+        groups: Vec<agent_client_protocol::v1::schema::SessionConfigSelectGroup>,
+    ) -> Vec<agent_client_protocol::v1::schema::SessionConfigOption> {
+        use agent_client_protocol::v1::schema::{
+            SessionConfigOption, SessionConfigOptionCategory, SessionConfigSelectOptions,
+        };
+        vec![SessionConfigOption::select(
+            "model",
+            "Model",
+            current.to_string(),
+            SessionConfigSelectOptions::Grouped(groups),
+        )
+        .category(SessionConfigOptionCategory::Model)]
+    }
+
+    fn dsh_unconfigured_official_group(
+    ) -> agent_client_protocol::v1::schema::SessionConfigSelectGroup {
+        use agent_client_protocol::v1::schema::{
+            SessionConfigSelectGroup, SessionConfigSelectOption,
+        };
+        SessionConfigSelectGroup::new(
+            "deepseek-official",
+            "DeepSeek",
+            vec![SessionConfigSelectOption::new(
+                r#"["deepseek-official","deepseek-v4-flash"]"#,
+                "deepseek-v4-flash",
+            )],
+        )
+    }
+
+    fn dsh_configured_official_group(
+        include_synthetic_current: bool,
+    ) -> agent_client_protocol::v1::schema::SessionConfigSelectGroup {
+        use agent_client_protocol::v1::schema::{
+            SessionConfigSelectGroup, SessionConfigSelectOption,
+        };
+        let mut opts = Vec::new();
+        if include_synthetic_current {
+            opts.push(SessionConfigSelectOption::new(
+                r#"["deepseek-official","deepseek-v4-flash"]"#,
+                "deepseek-v4-flash",
+            ));
+        }
+        opts.push(SessionConfigSelectOption::new(
+            r#"["deepseek-official","deepseek-flash"]"#,
+            "DeepSeek-V4.1-Flash",
+        ));
+        opts.push(
+            SessionConfigSelectOption::new(
+                r#"["deepseek-official","deepseek-v4-pro"]"#,
+                "DeepSeek-V4-Pro",
+            )
+            .description("Pro model"),
+        );
+        SessionConfigSelectGroup::new("deepseek-official", "DeepSeek", opts)
+    }
+
+    fn dsh_account_group() -> agent_client_protocol::v1::schema::SessionConfigSelectGroup {
+        use agent_client_protocol::v1::schema::{
+            SessionConfigSelectGroup, SessionConfigSelectOption,
+        };
+        SessionConfigSelectGroup::new(
+            "deepseek-account",
+            "DeepSeek Account",
+            vec![
+                SessionConfigSelectOption::new(
+                    r#"["deepseek-account","deepseek-flash"]"#,
+                    "DeepSeek-V4.1-Flash",
+                ),
+                SessionConfigSelectOption::new(
+                    r#"["deepseek-account","deepseek-v4-pro"]"#,
+                    "DeepSeek-V4-Pro",
+                )
+                .description("Pro model"),
+            ],
+        )
+    }
+
+    fn dsh_custom_group() -> agent_client_protocol::v1::schema::SessionConfigSelectGroup {
+        use agent_client_protocol::v1::schema::{
+            SessionConfigSelectGroup, SessionConfigSelectOption,
+        };
+        SessionConfigSelectGroup::new(
+            "openrouter",
+            "OpenRouter",
+            vec![SessionConfigSelectOption::new(
+                r#"["openrouter","step-5"]"#,
+                "step-5",
+            )],
+        )
+    }
+
+    #[test]
+    fn dsh_strips_unconfigured_official_placeholder_and_keeps_account_models() {
+        let options = dsh_model_options(
+            r#"["deepseek-official","deepseek-v4-flash"]"#,
+            vec![dsh_unconfigured_official_group(), dsh_account_group()],
+        );
+        let event = super::models_from_config_options("sess-1", "catalog-dsh", &options)
+            .expect("account models should remain");
+        assert_eq!(event.current_id, "");
+        assert_eq!(event.models.len(), 2);
+        assert_eq!(
+            event.models[0].id,
+            r#"["deepseek-account","deepseek-flash"]"#
+        );
+        assert_eq!(
+            event.models[1].id,
+            r#"["deepseek-account","deepseek-v4-pro"]"#
+        );
+    }
+
+    #[test]
+    fn dsh_strips_unconfigured_official_placeholder_returns_none_when_no_other_provider() {
+        let options = dsh_model_options(
+            r#"["deepseek-official","deepseek-v4-flash"]"#,
+            vec![dsh_unconfigured_official_group()],
+        );
+        assert!(super::models_from_config_options("sess-1", "catalog-dsh", &options).is_none());
+    }
+
+    #[test]
+    fn dsh_keeps_configured_official_and_account_models_with_same_display_names() {
+        let options = dsh_model_options(
+            r#"["deepseek-official","deepseek-flash"]"#,
+            vec![dsh_configured_official_group(false), dsh_account_group()],
+        );
+        let event = super::models_from_config_options("sess-1", "catalog-dsh", &options)
+            .expect("both providers should remain");
+        assert_eq!(event.models.len(), 4);
+        assert!(event
+            .models
+            .iter()
+            .any(|m| m.id == r#"["deepseek-official","deepseek-flash"]"#));
+        assert!(event
+            .models
+            .iter()
+            .any(|m| m.id == r#"["deepseek-account","deepseek-flash"]"#));
+    }
+
+    #[test]
+    fn dsh_resolve_preference_switches_to_account_when_official_unconfigured_and_no_pref() {
+        let options = dsh_model_options(
+            r#"["deepseek-official","deepseek-v4-flash"]"#,
+            vec![dsh_unconfigured_official_group(), dsh_account_group()],
+        );
+        assert_eq!(
+            super::resolve_dsh_model_preference(&options, None, false),
+            (
+                Some(r#"["deepseek-account","deepseek-flash"]"#.to_string()),
+                false
+            )
+        );
+    }
+
+    #[test]
+    fn dsh_resolve_preference_replaces_stale_official_pref_with_account_when_unconfigured() {
+        let options = dsh_model_options(
+            r#"["deepseek-official","deepseek-v4-flash"]"#,
+            vec![dsh_unconfigured_official_group(), dsh_account_group()],
+        );
+        assert_eq!(
+            super::resolve_dsh_model_preference(
+                &options,
+                Some(r#"["deepseek-official","deepseek-v4-flash"]"#),
+                true,
+            ),
+            (
+                Some(r#"["deepseek-account","deepseek-flash"]"#.to_string()),
+                false
+            )
+        );
+    }
+
+    #[test]
+    fn dsh_resolve_preference_skips_stale_official_pref_when_already_on_account() {
+        let options = dsh_model_options(
+            r#"["deepseek-account","deepseek-flash"]"#,
+            vec![dsh_account_group()],
+        );
+        assert_eq!(
+            super::resolve_dsh_model_preference(
+                &options,
+                Some(r#"["deepseek-official","deepseek-v4-flash"]"#),
+                false,
+            ),
+            (None, false)
+        );
+    }
+
+    #[test]
+    fn dsh_resolve_preference_returns_none_when_unconfigured_and_no_fallback() {
+        let options = dsh_model_options(
+            r#"["deepseek-official","deepseek-v4-flash"]"#,
+            vec![dsh_unconfigured_official_group()],
+        );
+        assert_eq!(
+            super::resolve_dsh_model_preference(
+                &options,
+                Some(r#"["deepseek-official","deepseek-v4-flash"]"#),
+                true,
+            ),
+            (None, false)
+        );
+        assert_eq!(
+            super::resolve_dsh_model_preference(&options, None, false),
+            (None, false)
+        );
+    }
+
+    #[test]
+    fn dsh_resolve_preference_falls_back_to_custom_provider_when_no_account() {
+        let options = dsh_model_options(
+            r#"["deepseek-official","deepseek-v4-flash"]"#,
+            vec![dsh_unconfigured_official_group(), dsh_custom_group()],
+        );
+        assert_eq!(
+            super::resolve_dsh_model_preference(&options, None, false),
+            (Some(r#"["openrouter","step-5"]"#.to_string()), false)
+        );
+    }
+
+    #[test]
+    fn dsh_resolve_preference_prefers_account_over_synthetic_default_even_when_api_configured() {
+        let options = dsh_model_options(
+            r#"["deepseek-official","deepseek-v4-flash"]"#,
+            vec![dsh_configured_official_group(true), dsh_account_group()],
+        );
+        assert_eq!(
+            super::resolve_dsh_model_preference(&options, None, false),
+            (
+                Some(r#"["deepseek-account","deepseek-flash"]"#.to_string()),
+                false
+            )
+        );
+    }
+
+    #[test]
+    fn dsh_resolve_preference_respects_explicit_official_pref_when_api_configured() {
+        let options = dsh_model_options(
+            r#"["deepseek-account","deepseek-flash"]"#,
+            vec![dsh_configured_official_group(false), dsh_account_group()],
+        );
+        assert_eq!(
+            super::resolve_dsh_model_preference(
+                &options,
+                Some(r#"["deepseek-official","deepseek-v4-pro"]"#),
+                true,
+            ),
+            (
+                Some(r#"["deepseek-official","deepseek-v4-pro"]"#.to_string()),
+                true
+            )
+        );
+    }
+
+    #[test]
+    fn dsh_resolve_preference_keeps_official_only_when_api_configured_and_no_account() {
+        let options = dsh_model_options(
+            r#"["deepseek-official","deepseek-flash"]"#,
+            vec![dsh_configured_official_group(false)],
+        );
+        assert_eq!(
+            super::resolve_dsh_model_preference(&options, None, false),
+            (None, false)
+        );
     }
 }

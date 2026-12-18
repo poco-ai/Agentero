@@ -1137,6 +1137,13 @@ export function saveModelPref(agentId: string, modelId: string): void {
 	writeJsonStorage(MODEL_PREF_KEY, map);
 }
 
+export function clearModelPref(agentId: string): void {
+	const map = readJsonStorage<Record<string, string>>(MODEL_PREF_KEY, {});
+	if (!(agentId in map)) return;
+	delete map[agentId];
+	writeJsonStorage(MODEL_PREF_KEY, map);
+}
+
 const COLLABORATION_PREF_KEY = "agentero-agent-collaboration-pref";
 const COLLABORATION_CATALOG_KEY = "agentero-agent-collaboration-catalog";
 
