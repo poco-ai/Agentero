@@ -1,7 +1,7 @@
 //! `paper_refs_parse` / `paper_refs_list` / `library_citing_scan` — reference
 //! commands.
 
-use crate::app::command_util::try_vault;
+use crate::core::command_util::try_vault;
 use crate::core::error::{AppError, CommandError};
 use crate::core::log_util::{trunc, OpTimer};
 use agentero_core::features::paper::import::download::AssetDownloadProgress;

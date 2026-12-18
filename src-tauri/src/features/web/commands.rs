@@ -1,9 +1,9 @@
 //! Web viewer commands: remote-host allowlist and local HTML preview grants.
 
-use crate::app::vault_session::VaultHolders;
 use crate::core::blocking::run_blocking;
 use crate::core::error::CommandError;
 use crate::core::http::{self, BROWSER_USER_AGENT};
+use crate::core::vault_session::VaultHolders;
 use serde::{Deserialize, Serialize};
 use tauri::Manager;
 

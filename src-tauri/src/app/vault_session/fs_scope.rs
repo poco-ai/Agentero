@@ -1,6 +1,6 @@
 //! Tauri FS plugin scope grants for the active local Vault.
 
-use crate::app::command_util::vault_path_arg;
+use crate::core::command_util::vault_path_arg;
 use crate::core::error::{AppError, CommandError};
 use crate::core::log_util::{trunc, OpTimer};
 use tauri::{AppHandle, Runtime};

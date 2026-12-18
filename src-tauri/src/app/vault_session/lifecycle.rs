@@ -1,10 +1,9 @@
 //! Cross-feature lifecycle coordination for the active Vault session.
 
-use crate::app::command_util::vault_path_arg;
-use crate::app::vault_session::holder_key;
-use crate::app::vault_session::VaultHolders;
+use crate::core::command_util::vault_path_arg;
 use crate::core::error::{AppError, CommandError};
 use crate::core::log_util::{trunc, OpTimer};
+use crate::core::vault_session::{holder_key, VaultHolders};
 use crate::features::jobs::{emit_job_changed, JobCenter};
 use crate::features::paper::catalog::CapsCache;
 use tauri::Manager;
@@ -25,7 +24,7 @@ pub async fn vault_hold(window: tauri::WebviewWindow, path: String) -> Result<u6
     let holders = window.state::<VaultHolders>();
     let lease = holders.reserve(window.label());
     let key = holder_key(&path).await;
-    let _transition = holders.transitions.lock().await;
+    let _transition = holders.lock_transition().await;
     if !holders.hold(&key, window.label(), lease) {
         return op.finish_result(Err(AppError::message("vault hold superseded")));
     }
@@ -73,7 +72,7 @@ pub async fn vault_release(
 /// cleanup in `app::mod`.
 pub(crate) async fn release_vault_resources(app: &tauri::AppHandle, vault: &std::path::Path) {
     let holders = app.state::<VaultHolders>();
-    let _transition = holders.transitions.lock().await;
+    let _transition = holders.lock_transition().await;
     // A new window can re-open the vault after the synchronous destroy drain.
     if holders.is_held(&vault.to_string_lossy()) {
         return;

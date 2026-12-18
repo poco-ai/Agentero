@@ -15,6 +15,12 @@ static PENDING: std::sync::LazyLock<
     std::sync::Mutex<std::collections::HashMap<String, ReplySender>>,
 > = std::sync::LazyLock::new(std::sync::Mutex::default);
 
+/// Drop all pending CLI reply channels on app exit so waiting tasks fail fast
+/// instead of hanging until their timeout expires.
+pub(crate) fn shutdown_all() {
+    PENDING.lock().unwrap_or_else(|e| e.into_inner()).clear();
+}
+
 /// Where a request directory was found. A vault mailbox only accepts requests
 /// carrying a live turn token bound to that vault; the config-dir endpoint
 /// serves tokenless user-shell calls.

@@ -1,7 +1,7 @@
 //! Tauri command surface for vault-external baseline snapshots and diff review.
 
-use crate::app::command_util::try_vault;
 use crate::core::blocking::run_blocking;
+use crate::core::command_util::try_vault;
 use crate::core::error::CommandError;
 use crate::core::log_util::{trunc, OpTimer};
 use crate::features::vault::review::{

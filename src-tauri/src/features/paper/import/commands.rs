@@ -132,7 +132,8 @@ pub async fn lookup_import_batch(
                 }
             }
             if !candidates.is_empty() {
-                use crate::features::jobs::{commands::enqueue_missing_assets, JobLane};
+                use super::job_commands::enqueue_missing_assets;
+                use crate::features::jobs::JobLane;
                 if let Err(error) =
                     enqueue_missing_assets(&app, &vault, Some(candidates), JobLane::Normal).await
                 {

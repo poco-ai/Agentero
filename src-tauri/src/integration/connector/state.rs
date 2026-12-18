@@ -179,6 +179,10 @@ struct Inner {
     app: Option<AppHandle>,
 }
 
+/// Callback registered by the app shell to dispatch Word macro HTTP commands
+/// without coupling `integration::connector` directly to `integration::word`.
+pub type WordCommandHandler = Arc<dyn Fn(AppHandle, String) -> Result<(), String> + Send + Sync>;
+
 /// Shared controller managed by Tauri (`app.manage`).
 pub struct ConnectorController {
     inner: Mutex<Inner>,
@@ -188,6 +192,8 @@ pub struct ConnectorController {
     running: AtomicBool,
     /// Remote vault registry (injected at app start) for `remote:…` saves.
     remote_registry: Mutex<Option<Arc<crate::integration::remote::RemoteRegistry>>>,
+    /// Word macro HTTP command dispatcher (injected at app start).
+    word_handler: Mutex<Option<WordCommandHandler>>,
 }
 
 impl Default for ConnectorController {
@@ -217,6 +223,7 @@ impl ConnectorController {
             lifecycle: AsyncMutex::new(()),
             running: AtomicBool::new(false),
             remote_registry: Mutex::new(None),
+            word_handler: Mutex::new(None),
         }
     }
 
@@ -238,6 +245,21 @@ impl ConnectorController {
 
     pub fn remote_registry(&self) -> Option<Arc<crate::integration::remote::RemoteRegistry>> {
         self.remote_registry.lock().ok().and_then(|g| g.clone())
+    }
+
+    pub fn set_word_handler(&self, handler: WordCommandHandler) {
+        if let Ok(mut g) = self.word_handler.lock() {
+            *g = Some(handler);
+        }
+    }
+
+    pub fn dispatch_word_command(
+        &self,
+        app: AppHandle,
+        command: String,
+    ) -> Option<Result<(), String>> {
+        let handler = self.word_handler.lock().ok().and_then(|g| g.clone())?;
+        Some(handler(app, command))
     }
 
     pub fn status(&self) -> ConnectorStatus {
@@ -1327,10 +1349,22 @@ impl ConnectorController {
             if let Some(session_id) = crate::integration::remote::parse_remote_handle(&vault) {
                 if let Some(registry) = self.remote_registry() {
                     let session_id = session_id.to_string();
+                    let vault_handle = vault.clone();
                     let path = payload.path.clone();
                     let app = self.app_handle();
                     let vault_path = payload.vault_path.clone();
                     tauri::async_runtime::spawn(async move {
+                        if let Some(app_ref) = app.as_ref() {
+                            if let Some(holders) =
+                                app_ref.try_state::<crate::core::vault_session::VaultHolders>()
+                            {
+                                let key =
+                                    crate::core::vault_session::holder_key(&vault_handle).await;
+                                if !holders.is_held(&key) {
+                                    return;
+                                }
+                            }
+                        }
                         let result = async {
                             let session = registry.get(&session_id).await?;
                             crate::integration::remote::import_bridge::prepare_body_remote(

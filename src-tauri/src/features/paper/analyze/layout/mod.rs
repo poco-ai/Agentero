@@ -6,6 +6,7 @@
 
 mod download;
 pub mod model_assets;
+pub mod readiness;
 pub mod reflow_fonts;
 pub mod sidecar;
 

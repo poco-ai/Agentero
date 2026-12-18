@@ -1248,28 +1248,6 @@ pub async fn institution_proxy_login_clear(
     Ok(settings)
 }
 
-/// Probe the configured EasyScholar key by querying a stable journal.
-/// Returns false when no key is configured, the request fails, or the API
-/// rejects the key (non-200 / non-200 code).
-#[tauri::command]
-pub async fn easy_scholar_probe(app: AppHandle) -> Result<bool, CommandError> {
-    use crate::features::paper::scholar_api::sources::easy_scholar::EasyScholarApi;
-
-    let store = app.state::<AppSettingsStore>();
-    let Some(key) = store.easy_scholar_key() else {
-        return Ok(false);
-    };
-    let source = EasyScholarApi::new(key);
-    let ok = match source.fetch_raw("Nature").await {
-        Ok(json) => json
-            .get("code")
-            .and_then(|v| v.as_i64())
-            .is_some_and(|code| code == 200),
-        Err(_) => false,
-    };
-    Ok(ok)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

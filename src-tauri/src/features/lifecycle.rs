@@ -37,14 +37,14 @@ pub fn emit_job_terminal(app: &AppHandle, job: &crate::features::jobs::JobSnapsh
         .filter(|s| !s.is_empty())
         .map(str::to_string);
     let notify_window = if !job.vault_path.is_empty() {
-        app.state::<crate::app::vault_session::VaultHolders>()
+        app.state::<crate::core::vault_session::VaultHolders>()
             .primary_workspace_for(&job.vault_path)
     } else if app.get_webview_window("main").is_some() {
         Some("main".to_string())
     } else {
         app.webview_windows()
             .keys()
-            .filter(|label| crate::app::vault_session::is_workspace_label(label))
+            .filter(|label| crate::core::vault_session::is_workspace_label(label))
             .min()
             .cloned()
     };

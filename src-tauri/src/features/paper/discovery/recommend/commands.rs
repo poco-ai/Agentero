@@ -4,8 +4,8 @@ use super::{
     last_result, probe_embedding_endpoint, recommend, ProbeEmbeddingResult, RecommendResult,
     ERR_NO_EMBEDDING,
 };
-use crate::app::command_util::try_vault;
 use crate::core::blocking::run_blocking;
+use crate::core::command_util::try_vault;
 use crate::core::error::{AppError, CommandError};
 use crate::features::system::settings::AppSettingsStore;
 use serde::Deserialize;

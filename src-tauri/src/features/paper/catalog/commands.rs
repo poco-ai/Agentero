@@ -4,8 +4,8 @@
 //! inside `run_blocking`, keeping the main thread (Windows UI message pump)
 //! free.
 
-use crate::app::command_util::try_vault;
 use crate::core::blocking::run_blocking;
+use crate::core::command_util::try_vault;
 use crate::core::error::{AppError, CommandError};
 use crate::core::fs::{ensure_vault_dir, resolve_paper_dir};
 use crate::core::log_util::OpTimer;
@@ -1030,4 +1030,28 @@ pub async fn catalog_delete_property_option(
         move |vault| properties::delete_property_option(vault, &args.property_id, &args.option_id),
     )
     .await
+}
+
+/// Probe the configured EasyScholar key by querying a stable journal.
+/// Returns false when no key is configured, the request fails, or the API
+/// rejects the key (non-200 / non-200 code).
+#[tauri::command]
+pub async fn easy_scholar_probe(app: tauri::AppHandle) -> Result<bool, CommandError> {
+    use crate::features::paper::scholar_api::sources::easy_scholar::EasyScholarApi;
+    use crate::features::system::settings::AppSettingsStore;
+    use tauri::Manager;
+
+    let store = app.state::<AppSettingsStore>();
+    let Some(key) = store.easy_scholar_key() else {
+        return Ok(false);
+    };
+    let source = EasyScholarApi::new(key);
+    let ok = match source.fetch_raw("Nature").await {
+        Ok(json) => json
+            .get("code")
+            .and_then(|v| v.as_i64())
+            .is_some_and(|code| code == 200),
+        Err(_) => false,
+    };
+    Ok(ok)
 }

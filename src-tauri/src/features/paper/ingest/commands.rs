@@ -1,6 +1,6 @@
 //! Tauri command shells for auto-ingest.
 
-use crate::app::command_util::try_vault;
+use crate::core::command_util::try_vault;
 use crate::core::error::CommandError;
 use serde::Deserialize;
 

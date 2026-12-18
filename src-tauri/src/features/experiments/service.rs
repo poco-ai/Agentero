@@ -1,7 +1,7 @@
 //! Lab service: poller loop, Delta Briefing builder, and vault helpers.
 
 use crate::app::events_contract::{emit_window, LabRunUpdatedEvent, LabWakeupEvent};
-use crate::app::vault_session::VaultHolders;
+use crate::core::vault_session::VaultHolders;
 use agentero_core::error::AppError;
 use agentero_core::features::lab::machines::resolve_machine;
 use agentero_core::features::lab::model::{
@@ -12,6 +12,7 @@ use agentero_core::features::lab::store::LabStore;
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, OnceLock};
 use tauri::Manager;
 
@@ -40,13 +41,27 @@ pub struct LabWakeupPayload {
     pub briefing: String,
 }
 
+static SHUTTING_DOWN: AtomicBool = AtomicBool::new(false);
+
 fn active_pollers() -> &'static Mutex<HashSet<String>> {
     static POLLERS: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();
     POLLERS.get_or_init(|| Mutex::new(HashSet::new()))
 }
 
+/// Stop all Lab experiment pollers during application exit.
+pub(crate) fn shutdown_all() {
+    SHUTTING_DOWN.store(true, Ordering::SeqCst);
+    active_pollers()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .clear();
+}
+
 /// Start one background poller per local vault root (idempotent).
 pub async fn start_poller(app: tauri::AppHandle, vault: String, window: String) {
+    if SHUTTING_DOWN.load(Ordering::SeqCst) {
+        return;
+    }
     let trimmed = vault.trim().to_string();
     if trimmed.is_empty() {
         return;
@@ -71,6 +86,9 @@ pub async fn start_poller(app: tauri::AppHandle, vault: String, window: String) 
     tauri::async_runtime::spawn(async move {
         let vault_path = PathBuf::from(&key);
         loop {
+            if SHUTTING_DOWN.load(Ordering::SeqCst) {
+                return;
+            }
             let had_running = poll_vault_once(&app, &key, &vault_path).await;
             if !had_running {
                 // Check while holding the registration lock so a simultaneous

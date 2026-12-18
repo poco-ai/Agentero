@@ -1,5 +1,5 @@
-use crate::app::command_util::{lock_wiki_index, try_vault};
 use crate::core::blocking::run_blocking;
+use crate::core::command_util::{lock_wiki_index, try_vault};
 use crate::core::error::{AppError, CommandError};
 use crate::features::markdown::wiki::graph::{
     build_vault_graph_snapshot_from_inputs, VaultGraphSnapshot, VaultGraphSnapshotOptions,

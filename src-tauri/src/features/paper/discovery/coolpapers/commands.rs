@@ -1,6 +1,6 @@
 //! `paper_coolpapers_notes` / `paper_coolpapers_import` — papers.cool commands.
 
-use crate::app::command_util::try_vault;
+use crate::core::command_util::try_vault;
 use crate::core::error::CommandError;
 use crate::core::log_util::{trunc, OpTimer};
 use crate::features::paper::import::AssetProgressContext;

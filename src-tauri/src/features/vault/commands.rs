@@ -1,5 +1,5 @@
-use crate::app::command_util::{try_vault, vault_path_arg};
 use crate::core::blocking::run_blocking;
+use crate::core::command_util::{try_vault, vault_path_arg};
 use crate::core::error::CommandError;
 use crate::core::log_util::{trunc, OpTimer};
 use crate::features::vault::tree::VaultTreeNode;

@@ -95,7 +95,7 @@ fn attach_paper_titles(vault: &str, board: &mut UsageBoard) {
     let root = std::path::Path::new(vault);
     for paper in &mut board.papers {
         let Ok(Some(record)) =
-            crate::features::paper::catalog::papers::get_by_path(root, &paper.path)
+            agentero_core::features::paper::catalog::papers::get_by_path(root, &paper.path)
         else {
             continue;
         };

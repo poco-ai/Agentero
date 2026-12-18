@@ -11,8 +11,20 @@ use tauri::Manager;
 
 #[cfg(target_os = "macos")]
 #[derive(Default)]
-struct NativeMenuState {
+pub(crate) struct NativeMenuState {
     inner: std::sync::Mutex<NativeMenuConfig>,
+}
+
+#[cfg(target_os = "macos")]
+impl NativeMenuState {
+    pub(crate) fn new(locale: String) -> Self {
+        Self {
+            inner: std::sync::Mutex::new(NativeMenuConfig {
+                locale,
+                ..Default::default()
+            }),
+        }
+    }
 }
 
 #[cfg(target_os = "macos")]
@@ -356,12 +368,11 @@ pub fn setup(app: &tauri::AppHandle) -> Result<(), String> {
         .get()
         .map_err(|e| e.to_string())?
         .settings;
-    app.manage(NativeMenuState {
-        inner: std::sync::Mutex::new(NativeMenuConfig {
-            locale: settings.locale,
-            ..Default::default()
-        }),
-    });
+    app.state::<NativeMenuState>()
+        .inner
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .locale = settings.locale;
     refresh_menu(app)?;
     let handle = app.clone();
     app.state::<AppSettingsStore>().subscribe(move |_| {

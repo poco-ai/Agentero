@@ -10,6 +10,8 @@ pub use agentero_core::features::paper::import::*;
 #[cfg(feature = "desktop")]
 pub mod commands;
 #[cfg(feature = "desktop")]
+pub mod job_commands;
+#[cfg(feature = "desktop")]
 pub mod job_runners;
 #[cfg(feature = "desktop")]
 pub mod recognize;

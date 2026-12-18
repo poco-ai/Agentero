@@ -131,8 +131,11 @@ pub async fn import_connector_item_with_cookies(
             let abs = abstract_text.trim().to_string();
             if !abs.is_empty() && !looks_mostly_cjk(&abs) {
                 let notes_path = paper_dir.join("NOTES.md");
+                let app_handle = ctrl.app_handle();
+                let vault_root = vault.to_path_buf();
                 tauri::async_runtime::spawn(async move {
-                    translate_notes_abstract(notes_path, abs, created_at).await;
+                    translate_notes_abstract(app_handle, vault_root, notes_path, abs, created_at)
+                        .await;
                 });
             }
         }
@@ -1045,14 +1048,36 @@ async fn paper_resolver_hints(
     Ok((doi, arxiv, has_pdf))
 }
 
+async fn is_vault_still_held(app: Option<&tauri::AppHandle>, vault: &Path) -> bool {
+    use tauri::Manager;
+
+    let Some(app) = app else {
+        return true;
+    };
+    let Some(holders) = app.try_state::<crate::core::vault_session::VaultHolders>() else {
+        return true;
+    };
+    let key = crate::features::jobs::canonicalize_async(vault)
+        .await
+        .to_string_lossy()
+        .into_owned();
+    holders.is_held(&key)
+}
+
 /// Translate the abstract to Chinese and replace the leading `> ` blockquote in
-/// NOTES.md. Skips when the file was edited after `created` (mtime guard) or the
-/// blockquote was already changed, so user notes are never overwritten.
+/// NOTES.md. Skips when the file was edited after `created` (mtime guard), the
+/// vault is no longer held, or the blockquote was already changed, so user
+/// notes are never overwritten and closed vaults are never mutated.
 async fn translate_notes_abstract(
+    app: Option<tauri::AppHandle>,
+    vault: PathBuf,
     notes_path: PathBuf,
     abstract_text: String,
     created: Option<SystemTime>,
 ) {
+    if !is_vault_still_held(app.as_ref(), &vault).await {
+        return;
+    }
     // User edited the note after the shell was written → leave it alone.
     if let (Some(created), Ok(meta)) = (created, fs::metadata(&notes_path)) {
         if meta.modified().map(|m| m > created).unwrap_or(false) {
@@ -1063,6 +1088,10 @@ async fn translate_notes_abstract(
     let Some(translated) = free_mt_to_zh(&abstract_text).await else {
         return;
     };
+
+    if !is_vault_still_held(app.as_ref(), &vault).await {
+        return;
+    }
 
     let Ok(content) = fs::read_to_string(&notes_path) else {
         return;

@@ -3,7 +3,7 @@
 //! Async commands return `Result<T, CommandError>` so `State` borrows are valid
 //! (same pattern as `agent_probe`).
 
-use crate::app::command_util::try_session;
+use crate::core::command_util::try_session;
 use crate::core::error::{AppError, CommandError};
 use crate::core::fs::{FsDirEntry, WriteOpts};
 use crate::core::log_util::{trunc, OpTimer};
