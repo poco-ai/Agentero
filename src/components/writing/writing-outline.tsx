@@ -19,11 +19,11 @@ import { trackTexProject } from "@/lib/tex/auto-build";
 import { ensureTexBuildEvents } from "@/lib/tex/build-state";
 import { navigateTexSource } from "@/lib/tex/editor-navigation";
 import { activeOutlineSectionId, type TexOutlineItem } from "@/lib/tex/outline";
-import { normalizeTabPath } from "@/lib/workspace/tabs";
 import {
 	type TexOutlineSnapshot,
 	texOutlineStore,
-} from "@/lib/workspace/tex-outline-bridge";
+} from "@/lib/tex/outline-bridge";
+import { normalizeTabPath } from "@/lib/workspace/tabs";
 
 const INDENT_STEP_REM = 0.75;
 

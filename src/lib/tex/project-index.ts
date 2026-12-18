@@ -9,6 +9,7 @@ import {
 	normalizePath,
 } from "@/lib/core/path";
 import { listenWindowEventSafe } from "@/lib/platform/tauri-events";
+import { resolveTexRoot } from "@/lib/tex/compile-store";
 import { texBuildOptions, texSettingsStore } from "@/lib/tex/config";
 import { inspectLatexProject, type LatexProjectInfo } from "@/lib/tex/host";
 import {
@@ -19,7 +20,6 @@ import {
 import { parseTexBibitems } from "@/lib/tex/source";
 import { readVaultFile } from "@/lib/vault/fs";
 import { vaultStore } from "@/lib/vault/store";
-import { resolveTexRoot } from "@/lib/workspace/tex-compile";
 
 export type TexLabel = {
 	key: string;

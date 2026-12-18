@@ -30,7 +30,7 @@ vi.mock("@/lib/tex/config", () => ({
 vi.mock("@/lib/tex/editor-navigation", () => ({
 	getTexEditorCursor: mocks.cursor,
 }));
-vi.mock("@/lib/workspace/tex-compile", () => ({
+vi.mock("@/lib/tex/compile-store", () => ({
 	resolveTexRoot: mocks.resolve,
 }));
 vi.mock("@/lib/workspace/navigation", () => ({ openTab: mocks.open }));

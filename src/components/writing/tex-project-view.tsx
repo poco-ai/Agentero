@@ -11,12 +11,12 @@ import {
 } from "@/components/writing/writing-selection-group";
 import { usePersistedSplit } from "@/hooks/use-persisted-layout";
 import { useTexRoot } from "@/hooks/use-tex-root";
+import { ProjectPdf } from "./project-pdf";
 import { WritingCloudBuildPreview } from "./writing-cloud-build";
 import {
 	useWritingCloudContext,
 	WritingCloudProvider,
 } from "./writing-cloud-context";
-import { ProjectPdf } from "./writing-desk";
 import { WritingPdfBar } from "./writing-pdf-bar";
 import { WritingSyncButtons } from "./writing-sync-buttons";
 

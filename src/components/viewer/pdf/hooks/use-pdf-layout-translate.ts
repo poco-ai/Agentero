@@ -1,4 +1,3 @@
-import { type ReflowContext, usePdfReflow } from "./use-pdf-reflow";
 /**
  * Translation view state for the PDF toolbar and page tags. Paper-wide work is
  * owned by JobCenter; viewers subscribe without owning its lifetime. Loose PDF
@@ -9,9 +8,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
 import { useStore } from "zustand";
-import { createStore } from "zustand/vanilla";
 import type { JobSnapshot } from "@/generated/bindings";
-import i18n from "@/i18n";
 import { errorText } from "@/lib/core/error";
 import { sameRelPaperPath } from "@/lib/core/path";
 import { backgroundTasksStore } from "@/lib/jobs/background-tasks";
@@ -24,19 +21,15 @@ import {
 	currentLayoutTranslateCacheKey,
 	enqueuePaperLayoutAnalysis,
 	flushLayoutTranslateSidecar,
-	formatLayoutPageRanges,
 	groupLayoutTranslateItemsByPage,
 	hasPendingLayoutTranslateItems,
 	hydrateLayoutTranslateItems,
-	type LayoutCompletenessWarning,
 	type LayoutTranslateCacheKey,
 	type LayoutTranslateItem,
 	type LayoutTranslateJobStatus,
-	type LayoutTranslateRunScope,
 	layoutAnalysisStore,
 	layoutSentenceScope,
 	layoutSidecarBlocksAnalysis,
-	layoutTranslatePendingPageRange,
 	listTranslatableLayoutRegions,
 	mergeCaptionsIntoHosts,
 	normalizeLayoutPaperKey,
@@ -49,17 +42,43 @@ import {
 	toLayoutTranslateItems,
 } from "@/lib/pdf/layout";
 import {
+	type ComparisonTranslation,
+	clearComparisonTranslation,
+	comparisonTranslationsStore,
+	EMPTY_LAYOUT_TRANSLATE_JOB,
+	type LayoutTranslateJobState,
+	publishComparisonTranslation,
+} from "@/lib/pdf/layout/comparison-translations-store";
+import {
 	layoutSidecarNeedsTextLayer,
 	subscribeLayoutSidecarWrite,
 } from "@/lib/pdf/layout/io";
 import type { LayoutTranslateWriteOptions } from "@/lib/pdf/layout/layout-translate";
+import type { LayoutTranslatePageState } from "@/lib/pdf/layout/layout-translate-progress";
 import {
-	type LayoutTranslatePageState,
-	layoutTranslateDisplayRatio,
-	layoutTranslatePageProgress,
-	layoutTranslatePageStates,
-	layoutTranslatePagesAwaitingPreview,
-} from "@/lib/pdf/layout/layout-translate-progress";
+	buildAdoptedComparisonJob,
+	buildCompactMetadataJobState,
+	buildRetrySeedAndJob,
+	buildSharedSnapshotJobState,
+	cancelPaperLayoutTranslateTasks,
+	createTranslatePublishCoalescer,
+	deriveLayoutTranslateMetrics,
+	type InitialRun,
+	type LayoutTranslateWaitTarget,
+	layoutTranslateJobPatch,
+	layoutTranslateScopeIds,
+	mergeTranslatePageItems,
+	type RetryRun,
+	readCompactTranslationWireMeta,
+	resetRunningTranslateItems,
+	restoreTranslatedItems,
+	reuseCompletedTranslateItems,
+	sameLayoutTranslateCacheIdentity,
+	settleRetry,
+	snapshotTranslatedItems,
+	tryHydrateCachedDocumentTranslation,
+	withPageItems,
+} from "@/lib/pdf/layout/translation-coordinator";
 import {
 	isInsidePreservedRegion,
 	preservedLayoutRegions,
@@ -72,6 +91,7 @@ import {
 import { captureLayoutTarget } from "@/lib/pdf/layout/write-target";
 import { notifyError, notifyWarning } from "@/lib/shell/notify";
 import { displayTranslateError } from "@/lib/translate";
+import { type ReflowContext, usePdfReflow } from "./use-pdf-reflow";
 
 export type UsePdfLayoutTranslateOptions = {
 	reflowContext?: ReflowContext;
@@ -189,349 +209,6 @@ export type PdfLayoutTranslate = {
 	retryPageLayoutTranslate: (pageIndex: number) => void;
 };
 
-/** What a queued job should start once layout regions land. */
-type LayoutTranslateWaitTarget =
-	| { mode: "document" }
-	| { mode: "page"; pageIndex: number };
-
-/**
- * One bulk-translate job. `runScopeIds` is the block set the meter measures:
- * a pending-completion run must not start from the whole-document ratio.
- */
-type LayoutTranslateJobState = {
-	status: LayoutTranslateJobStatus;
-	items: LayoutTranslateItem[];
-	/**
-	 * What `items` represents. The toolbar button only switches the whole
-	 * document: a page-only run must not turn it into a page show/hide toggle,
-	 * and clicking it starts a document run (cache-first) instead.
-	 */
-	scope: "none" | "document" | "page";
-	reflowPageOnly?: boolean;
-	/** True when the job started from (or reused) already translated blocks. */
-	fromCache: boolean;
-	runScope: LayoutTranslateRunScope;
-	runScopeIds: readonly string[];
-	/** Cache identity backing `items`; completed blocks reuse it on retries. */
-	cacheKey: LayoutTranslateCacheKey | null;
-	/** A completion / retranslate ran and some blocks still have no translation. */
-	partialCompletionFailed: boolean;
-	layoutWarnings: LayoutCompletenessWarning[];
-	layoutPageCount: number | null;
-};
-
-const EMPTY_LAYOUT_TRANSLATE_JOB: LayoutTranslateJobState = {
-	status: "idle",
-	items: [],
-	scope: "none",
-	fromCache: false,
-	runScope: "initial",
-	runScopeIds: [],
-	cacheKey: null,
-	partialCompletionFailed: false,
-	layoutWarnings: [],
-	layoutPageCount: null,
-};
-
-type ComparisonTranslation = {
-	job: LayoutTranslateJobState;
-	output: Uint8Array | null;
-};
-
-const comparisonTranslations = createStore<
-	Record<string, ComparisonTranslation>
->(() => ({}));
-
-function layoutTranslateJobPatch(
-	patch: Partial<LayoutTranslateJobState>,
-): LayoutTranslateJobState {
-	return { ...EMPTY_LAYOUT_TRANSLATE_JOB, ...patch };
-}
-
-/** Same provider / languages / service config: in-memory blocks are reusable. */
-function sameLayoutTranslateCacheIdentity(
-	a: LayoutTranslateCacheKey | null,
-	b: LayoutTranslateCacheKey,
-): boolean {
-	return (
-		a !== null &&
-		a.providerId === b.providerId &&
-		a.sourceLang === b.sourceLang &&
-		a.targetLang === b.targetLang &&
-		a.serviceKey === b.serviceKey
-	);
-}
-
-function layoutTranslateScopeIds(
-	items: readonly LayoutTranslateItem[],
-	onlyPending: boolean,
-): string[] {
-	return items
-		.filter((item) => !onlyPending || !item.translated?.trim())
-		.map((item) => item.id);
-}
-
-function mergeTranslatePageItems(
-	items: readonly LayoutTranslateItem[],
-	pageIndex: number,
-	pageItems: readonly LayoutTranslateItem[],
-): LayoutTranslateItem[] {
-	return [
-		...items.filter((it) => it.pageIndex !== pageIndex),
-		...pageItems,
-	].sort(
-		(a, b) =>
-			a.pageIndex - b.pageIndex ||
-			a.readingOrder - b.readingOrder ||
-			a.bbox.y - b.bbox.y ||
-			a.bbox.x - b.bbox.x,
-	);
-}
-
-/** Keep successful blocks when retrying a partial job, even before cache debounce flushes. */
-function reuseCompletedTranslateItems(
-	pending: readonly LayoutTranslateItem[],
-	current: readonly LayoutTranslateItem[],
-): LayoutTranslateItem[] {
-	const byId = new Map(current.map((item) => [item.id, item]));
-	return pending.map((item) => {
-		const previous = byId.get(item.id);
-		if (
-			previous?.source === item.source &&
-			previous.status === "done" &&
-			previous.translated?.trim()
-		) {
-			return {
-				...item,
-				status: "done" as const,
-				translated: previous.translated.trim(),
-				sentences: previous.sentences,
-				terminologyRevision: previous.terminologyRevision,
-				error: undefined,
-			};
-		}
-		return { ...item };
-	});
-}
-
-/** Release interrupted blocks immediately; a cancelled runner may settle much later. */
-function resetRunningTranslateItems(
-	items: readonly LayoutTranslateItem[],
-): LayoutTranslateItem[] {
-	return items.map((item) =>
-		item.status === "running" ? { ...item, status: "pending" } : item,
-	);
-}
-
-type InitialRun = {
-	previous: LayoutTranslateItem[];
-} & (
-	| { mode: "document"; completePending: boolean }
-	| { mode: "page"; pageIndex: number }
-);
-
-type RetryRun = {
-	mode: "retry";
-	snapshot: ReadonlyMap<string, TranslatedSnapshot>;
-};
-
-type TranslatedSnapshot = {
-	translated: string;
-	sentences?: LayoutTranslateItem["sentences"];
-	terminologyRevision?: string;
-};
-
-/** Remember successful translations before a run that may clear them. */
-function snapshotTranslatedItems(
-	items: readonly LayoutTranslateItem[],
-): Map<string, TranslatedSnapshot> {
-	const snapshot = new Map<string, TranslatedSnapshot>();
-	for (const item of items) {
-		if (!item.translated?.trim()) continue;
-		snapshot.set(item.id, {
-			translated: item.translated,
-			sentences: item.sentences,
-			terminologyRevision: item.terminologyRevision,
-		});
-	}
-	return snapshot;
-}
-
-/**
- * A failed batch clears the block's translation. Put the pre-run translation
- * back so retranslate failures never erase an existing cache.
- */
-function restoreTranslatedItems(
-	items: readonly LayoutTranslateItem[],
-	snapshot: ReadonlyMap<string, TranslatedSnapshot>,
-): LayoutTranslateItem[] {
-	if (snapshot.size === 0) return items.map((item) => ({ ...item }));
-	return items.map((item) => {
-		if (item.translated?.trim()) return { ...item };
-		const previous = snapshot.get(item.id);
-		if (!previous) return { ...item };
-		return {
-			...item,
-			status: "done" as const,
-			translated: previous.translated,
-			sentences: previous.sentences,
-			terminologyRevision: previous.terminologyRevision,
-			error: undefined,
-		};
-	});
-}
-
-/** A page refresh replaces only its own blocks, but status describes the whole visible job. */
-function withPageItems(
-	job: LayoutTranslateJobState,
-	page: number,
-	next: LayoutTranslateItem[],
-	running: boolean,
-): LayoutTranslateJobState {
-	const items = mergeTranslatePageItems(job.items, page, next);
-	return {
-		...job,
-		items,
-		status: running
-			? "running"
-			: hasPendingLayoutTranslateItems(items)
-				? "partial"
-				: "done",
-	};
-}
-
-function settleRetry(
-	job: LayoutTranslateJobState,
-	items: LayoutTranslateItem[],
-	failed: boolean,
-): LayoutTranslateJobState {
-	const gaps = countPendingLayoutTranslateItems(items) > 0;
-	return {
-		...job,
-		items,
-		status: gaps || (failed && job.runScope === "pending") ? "partial" : "done",
-		partialCompletionFailed: gaps,
-	};
-}
-
-/**
- * A translation job for this paper is already running or queued (e.g. 重译整篇
- * started from 译文, or another window). The 对照 pane must follow it instead
- * of stopping at its cached sidecar: the reader toolbar no longer shows a
- * second meter there, so an unfollowed job would run unseen and unstoppable.
- */
-function hasLiveLayoutTranslateJob(
-	paperRelPath: string | null | undefined,
-): boolean {
-	if (!paperRelPath) return false;
-	return backgroundTasksStore
-		.getState()
-		.tasks.some(
-			(task) =>
-				task.kind === "layoutTranslate" &&
-				(task.status === "running" || task.status === "queued") &&
-				sameRelPaperPath(task.paperPath ?? null, paperRelPath),
-		);
-}
-
-function readCompactTranslationWireMeta(
-	job: JobSnapshot,
-): TranslationWireMeta | null {
-	const wire = (
-		job.params as { layoutTranslate?: Record<string, unknown> } | null
-	)?.layoutTranslate;
-	if (
-		!wire ||
-		typeof wire !== "object" ||
-		typeof wire.revision !== "number" ||
-		!wire.cacheKey ||
-		typeof wire.cacheKey !== "object"
-	) {
-		return null;
-	}
-	const cacheKey = wire.cacheKey as LayoutTranslateCacheKey;
-	return {
-		cacheKey,
-		revision: wire.revision,
-		completedCount:
-			typeof wire.completedCount === "number" ? wire.completedCount : 0,
-		totalCount: typeof wire.totalCount === "number" ? wire.totalCount : 0,
-		targetLang:
-			typeof wire.targetLang === "string"
-				? wire.targetLang
-				: cacheKey.targetLang,
-		fromCache: typeof wire.fromCache === "boolean" ? wire.fromCache : undefined,
-		cacheOnly: typeof wire.cacheOnly === "boolean" ? wire.cacheOnly : undefined,
-		layoutWarnings: Array.isArray(wire.layoutWarnings)
-			? (wire.layoutWarnings as LayoutCompletenessWarning[])
-			: undefined,
-		layoutPageCount:
-			typeof wire.layoutPageCount === "number" || wire.layoutPageCount === null
-				? (wire.layoutPageCount as number | null)
-				: undefined,
-	};
-}
-
-/** One items state update per frame while batches stream in. */
-const LAYOUT_TRANSLATE_PUBLISH_COALESCE_MS = 100;
-
-type CancelScheduled = () => void;
-/**
- * Batches settle from network callbacks; publishes landing in the same frame
- * only need one state update. rAF bounds that naturally; setTimeout covers
- * rAF-less runtimes; a synchronous passthrough keeps non-DOM hosts (tests,
- * headless) deterministic. Returning undefined means the run already happened.
- */
-const schedulePublishFlush: (run: () => void) => CancelScheduled | undefined =
-	typeof requestAnimationFrame === "function"
-		? (run) => {
-				const id = requestAnimationFrame(run);
-				return () => cancelAnimationFrame(id);
-			}
-		: typeof setTimeout === "function"
-			? (run) => {
-					const id = setTimeout(run, LAYOUT_TRANSLATE_PUBLISH_COALESCE_MS);
-					return () => clearTimeout(id);
-				}
-			: (run) => {
-					run();
-					return undefined;
-				};
-
-/**
- * Streaming batches settle continuously (bounded concurrency); each one used to
- * replace the whole items state and re-render every mounted page. Coalesce
- * publishes into one state update per window. Trailing edge only: the final
- * job result supersedes, so `cancel()` drops what is still queued.
- */
-function createTranslatePublishCoalescer(
-	flush: (items: LayoutTranslateItem[]) => void,
-): { push: (items: LayoutTranslateItem[]) => void; cancel: () => void } {
-	let pending: LayoutTranslateItem[] | null = null;
-	let cancelScheduled: CancelScheduled | undefined;
-	let closed = false;
-	return {
-		push(items) {
-			if (closed) return;
-			pending = items;
-			if (cancelScheduled) return;
-			cancelScheduled =
-				schedulePublishFlush(() => {
-					cancelScheduled = undefined;
-					const next = pending;
-					pending = null;
-					if (next) flush(next);
-				}) ?? undefined;
-		},
-		cancel() {
-			closed = true;
-			cancelScheduled?.();
-			cancelScheduled = undefined;
-			pending = null;
-		},
-	};
-}
-
 export function usePdfLayoutTranslate({
 	reflowContext,
 	deferPdf = false,
@@ -546,7 +223,6 @@ export function usePdfLayoutTranslate({
 	pdfBytes,
 }: UsePdfLayoutTranslateOptions): PdfLayoutTranslate {
 	const { t } = useTranslation("viewer");
-	/** Progressive layout bulk-translate overlays (body text / abstract / header). */
 	const [sourcePreparing, setSourcePreparing] = useState(false);
 	const [cacheOnly, setCacheOnly] = useState(false);
 	const [layoutTranslateQueued, setLayoutTranslateQueued] = useState(false);
@@ -556,7 +232,7 @@ export function usePdfLayoutTranslate({
 	} | null>(null);
 	const [layoutTranslateJob, setLayoutTranslateJob] =
 		useState<LayoutTranslateJobState>(EMPTY_LAYOUT_TRANSLATE_JOB);
-	const comparisonSource = useStore(comparisonTranslations, (sources) =>
+	const comparisonSource = useStore(comparisonTranslationsStore, (sources) =>
 		translationSourceId ? sources[translationSourceId] : undefined,
 	);
 	const adoptedTranslation = useRef<ComparisonTranslation | null>(null);
@@ -564,10 +240,6 @@ export function usePdfLayoutTranslate({
 	layoutTranslateJobRef.current = layoutTranslateJob;
 	const layoutTranslateQueuedRef = useRef(layoutTranslateQueued);
 	layoutTranslateQueuedRef.current = layoutTranslateQueued;
-	/**
-	 * A gesture into 译文 that landed before layout regions existed. The
-	 * auto-start effect consumes it once; restore and page tags never set it.
-	 */
 	const completePendingAfterLayoutRef = useRef(false);
 	const beginPendingCompletionRef = useRef<
 		(job: LayoutTranslateJobState) => void
@@ -576,7 +248,6 @@ export function usePdfLayoutTranslate({
 	const [layoutTranslateFailure, setLayoutTranslateFailure] = useState<
 		string | null
 	>(null);
-	// Visibility must not discard the translation or invalidate its reflow preview.
 	const [hiddenPageIndexes, setHiddenPageIndexes] = useState<
 		ReadonlySet<number>
 	>(new Set());
@@ -609,19 +280,10 @@ export function usePdfLayoutTranslate({
 			: null;
 	const comparisonViewId = stripEmbedPdfRevision(docId);
 	const layoutTranslateAbortRef = useRef<AbortController | null>(null);
-	/** Aborts the local page-generation build owned by `usePdfReflow`. */
 	const cancelReflowBuildRef = useRef(cancelReflowBuild);
 	cancelReflowBuildRef.current = cancelReflowBuild;
-	/** Incremented whenever a translation owner changes; stale cache hydrates cannot commit. */
 	const layoutTranslateRunEpochRef = useRef(0);
-	/**
-	 * High-water mark of the meter for the current run. Upstream sources can
-	 * step back (a reflow rebuild restarts its own ratio; a partial run ends on
-	 * the settled share after a weighted preview peak), and a bar that moves
-	 * backwards reads as a failure. Reset by every run entry point.
-	 */
 	const progressFloorRef = useRef(0);
-	/** Queued target to auto-start once layout regions land. */
 	const layoutTranslateWaitTargetRef = useRef<LayoutTranslateWaitTarget | null>(
 		null,
 	);
@@ -631,9 +293,6 @@ export function usePdfLayoutTranslate({
 	);
 	layoutTranslateWaitToastIdRef.current = `layout-translate-wait:${docId}`;
 
-	// Is a layout analysis queued/running for this paper? Task rows are the only
-	// signal covering host-job queueing and headless runs (synthetic docIds);
-	// the store UI covers row-less in-viewer runs via the real documentId.
 	const layoutJobPending = useStore(backgroundTasksStore, (s) =>
 		s.tasks.some(
 			(task) =>
@@ -680,9 +339,6 @@ export function usePdfLayoutTranslate({
 			return next;
 		});
 		if (!stopTypeset) return;
-		// The Host job may already be done while the corrected pages are still
-		// generated here; the stop square has to end that local build and close
-		// the meter instead of staying a dead button.
 		cancelReflowBuildRef.current();
 		setLayoutTranslateJob((prev) =>
 			prev.status === "done" || prev.status === "partial"
@@ -690,11 +346,6 @@ export function usePdfLayoutTranslate({
 				: prev,
 		);
 	}, []);
-
-	// Translation job and block failures never raise a toast: a document run
-	// reports through the partial-translation popover, and a page run marks the
-	// failed paragraph's tail so the reader can retry in place. Only failures
-	// outside the translation itself (layout queueing, typesetting) still notify.
 
 	const cancelWaitingLayout = useCallback(() => {
 		layoutTranslateWaitTargetRef.current = null;
@@ -709,34 +360,17 @@ export function usePdfLayoutTranslate({
 		});
 	}, []);
 
-	/**
-	 * Stop the paper's full-document translation: cancel a layout wait, abort
-	 * local work, and cancel a Host job owned by the dual-pane viewer too. Used
-	 * by 原文 and by the toolbar meter's only stop surface.
-	 */
 	const cancelLayoutTranslate = useCallback(
 		(options?: { stopTypeset?: boolean }) => {
 			if (layoutTranslateWaitTargetRef.current) cancelWaitingLayout();
 			stopLayoutTranslate(options?.stopTypeset ?? false);
-			if (!paperRelPath) return;
-			for (const task of backgroundTasksStore.getState().tasks) {
-				if (task.kind !== "layoutTranslate") continue;
-				if (task.status !== "running" && task.status !== "queued") continue;
-				if (!sameRelPaperPath(task.paperPath ?? null, paperRelPath)) continue;
-				cancelTask(task.id);
-			}
+			cancelPaperLayoutTranslateTasks(paperRelPath);
 		},
 		[cancelWaitingLayout, paperRelPath, stopLayoutTranslate],
 	);
 
-	/**
-	 * Queue the job behind layout analysis: ensure a parse is pending, park the
-	 * target, and let the auto-start effect fire once regions land. Items are
-	 * kept so a later start reuses completed blocks.
-	 */
 	const enterWaitingLayout = useCallback(
 		(target: LayoutTranslateWaitTarget) => {
-			// A page tag must not inherit a document gesture's completion.
 			if (target.mode === "page") completePendingAfterLayoutRef.current = false;
 			layoutTranslateWaitTargetRef.current = target;
 			if (paperAbsPath) {
@@ -746,14 +380,10 @@ export function usePdfLayoutTranslate({
 					onError: (error) => {
 						if (layoutTranslateWaitTargetRef.current !== target) return;
 						cancelWaitingLayout();
-						// Queueing the layout analysis failed before translation
-						// could start; this is not a translation result, so the
-						// precondition error still surfaces.
 						notifyError(displayTranslateError(errorText(error)));
 					},
 				});
 			} else if (!parsePendingForPaper) {
-				// Loose PDF with nothing to enqueue and nothing running.
 				notifyError(t("pdf.layoutTranslate.needLayout"));
 				return;
 			}
@@ -767,7 +397,6 @@ export function usePdfLayoutTranslate({
 		[parsePendingForPaper, paperAbsPath, cancelWaitingLayout, t],
 	);
 
-	/** Attach to the queue-owned execution. Disposal never cancels the job. */
 	const attachSharedTranslate = useCallback(
 		async (
 			mode: "document" | number,
@@ -801,55 +430,19 @@ export function usePdfLayoutTranslate({
 			} | null = null;
 			const paint = (job: JobSnapshot, snapshot: TranslationSnapshot) => {
 				if (ac.signal.aborted) return;
-				const byId = new Map(prepared.map((item) => [item.id, item]));
-				const items = snapshot.items.map((item) => {
-					const cached = byId.get(item.id);
-					return cached?.source === item.source
-						? { ...cached, ...item, reflow: item.reflow ?? cached.reflow }
-						: item;
-				});
-				const projected =
-					mode === "document"
-						? items
-						: items.filter((item) => item.pageIndex === mode);
-				const pending = hasPendingLayoutTranslateItems(projected);
-				const active = job.state === "queued" || job.state === "running";
 				setSourcePreparing(false);
 				setLayoutTranslateQueued(job.state === "queued");
 				setCacheOnly(snapshot.cacheOnly ?? false);
-				setLayoutTranslateJob((prev) => {
-					const visibleItems =
-						mode === "document"
-							? projected
-							: mergeTranslatePageItems(prev.items, mode, projected);
-					return {
-						...prev,
-						status:
-							job.state === "cancelled"
-								? "cancelled"
-								: active && (mode === "document" || pending)
-									? "running"
-									: pending
-										? "partial"
-										: "done",
-						scope: mode === "document" ? "document" : "page",
-						reflowPageOnly: mode !== "document",
-						items:
-							job.state === "cancelled"
-								? resetRunningTranslateItems(visibleItems)
-								: visibleItems,
-						cacheKey: snapshot.cacheKey,
-						fromCache: snapshot.fromCache ?? false,
-						runScope: runScopeIds.length > 0 ? "pending" : "all",
+				setLayoutTranslateJob((prev) =>
+					buildSharedSnapshotJobState(
+						prev,
+						job,
+						snapshot,
+						prepared,
+						mode,
 						runScopeIds,
-						partialCompletionFailed: !active && pending,
-						layoutWarnings: snapshot.layoutWarnings ?? prev.layoutWarnings,
-						layoutPageCount:
-							snapshot.layoutPageCount === undefined
-								? prev.layoutPageCount
-								: snapshot.layoutPageCount,
-					};
-				});
+					),
+				);
 			};
 			try {
 				const subscription = await observePaperTranslation({
@@ -881,10 +474,6 @@ export function usePdfLayoutTranslate({
 								job.state === "cancelled" ||
 								job.state === "skipped";
 							if (wireMeta) {
-								// Cross-window viewer: executor runs in another window and
-								// sends compact metadata without `items[]`. Reload the
-								// persisted sidecar serialized whenever completed count
-								// advances or the job settles.
 								const shouldReload =
 									terminal ||
 									lastSidecarCompleted < 0 ||
@@ -953,27 +542,15 @@ export function usePdfLayoutTranslate({
 							setSourcePreparing(
 								job.state === "running" || job.state === "queued",
 							);
-							setLayoutTranslateJob((prev) => ({
-								...prev,
-								scope: mode === "document" ? "document" : "page",
-								reflowPageOnly: mode !== "document",
-								status:
-									job.state === "cancelled"
-										? "cancelled"
-										: job.state === "failed" || job.state === "skipped"
-											? "partial"
-											: job.state === "succeeded"
-												? "done"
-												: "running",
-							}));
+							setLayoutTranslateJob((prev) =>
+								buildCompactMetadataJobState(prev, job, mode),
+							);
 							if (job.state === "failed" || job.state === "skipped") {
 								setSourcePreparing(false);
 							}
 							return;
 						}
 						latest = { job, snapshot };
-						// Local execution shares prepared IR directly. Other windows
-						// prepare it once against their own PDF before rendering.
 						if (snapshot.items.some((item) => item.reflow)) {
 							prepared = snapshot.items;
 							paint(job, snapshot);
@@ -1020,8 +597,6 @@ export function usePdfLayoutTranslate({
 			!vaultPath.startsWith("remote:"),
 	);
 
-	// Replacing a viewer subscription only detaches it. Explicit cancellation
-	// of the shared host job remains owned by stopLayoutTranslate.
 	const beginRun = useCallback(() => {
 		layoutTranslateRunEpochRef.current++;
 		layoutTranslateAbortRef.current?.abort();
@@ -1063,97 +638,34 @@ export function usePdfLayoutTranslate({
 				return next;
 			});
 			void (async () => {
-				// Opening cached translations must not wait for a translation slot.
-				// Explicit completion/retranslation still belongs to the shared job.
 				if (!force && runScopeIds.length === 0 && !reanalyzeLayout) {
-					const cacheKey = currentLayoutTranslateCacheKey();
-					const sidecar = await readLayoutTranslateSidecar(
+					const cached = await tryHydrateCachedDocumentTranslation({
+						docId,
 						paperAbsPath,
-						cacheKey,
-					);
+						paperRelPath,
+						layoutRawRegions,
+						cacheKey: currentLayoutTranslateCacheKey(),
+						currentJob: layoutTranslateJobRef.current,
+						completePending,
+						signal: ac.signal,
+						prepareReflow,
+					});
 					if (ac.signal.aborted) return;
-					if (sidecar?.items.length) {
-						const layout = paperAbsPath
-							? await readLayoutSidecar(paperAbsPath)
-							: null;
-						if (ac.signal.aborted) return;
-						if (layout && layoutSidecarBlocksAnalysis(false, layout)) {
-							let raw = layoutRawRegions;
-							if (!raw?.length && !layoutSidecarNeedsTextLayer(layout)) {
-								raw = layout.regions;
-								setLayoutDocumentResult(
-									buildLayoutDocumentResult(
-										docId,
-										mergeCaptionsIntoHosts(raw),
-										raw,
-									),
-								);
-							}
-							if (ac.signal.aborted) return;
-							if (raw?.length) {
-								const prepared = await prepareReflow(
-									toLayoutTranslateItems(listTranslatableLayoutRegions(raw)),
-									ac.signal,
-									raw,
-								);
-								if (ac.signal.aborted) return;
-								// A page run can be in memory before its sidecar flush. A
-								// gesture must count those blocks as done; restore keeps
-								// the sidecar-only hydrate.
-								const memoryItems =
-									completePending &&
-									sameLayoutTranslateCacheIdentity(
-										layoutTranslateJobRef.current.cacheKey,
-										cacheKey,
-									)
-										? layoutTranslateJobRef.current.items
-										: [];
-								const hydration = hydrateLayoutTranslateItems(
-									reuseCompletedTranslateItems(prepared, memoryItems),
-									sidecar,
-									{
-										requireReflowSentencePairs: true,
-									},
-								);
-								// Cached blocks paint immediately, but a live job still has to be
-								// followed: stopping here would leave the pane on the sidecar while
-								// the real job runs. Fall through to `attachSharedTranslate`.
-								if (
-									hydration.fromCache &&
-									!hasLiveLayoutTranslateJob(paperRelPath)
-								) {
-									setCacheOnly(true);
-									setSourcePreparing(false);
-									const painted = layoutTranslateJobPatch({
-										status: hydration.pendingRequired > 0 ? "partial" : "done",
-										scope: "document",
-										reflowPageOnly: false,
-										items: hydration.items,
-										cacheKey,
-										fromCache: true,
-										runScope: "all",
-										runScopeIds: [],
-										layoutWarnings: layout?.source.completeness?.warnings ?? [],
-										layoutPageCount:
-											layout?.source.completeness?.pageCount ?? null,
-									});
-									layoutTranslateJobRef.current = painted;
-									setLayoutTranslateJob(painted);
-									// Paint first. A gesture may then queue only the missing
-									// blocks; this return still owns the no-request cache path.
-									if (
-										completePending &&
-										hydration.pendingRequired > 0 &&
-										!ac.signal.aborted
-									) {
-										beginPendingCompletionRef.current(painted);
-									}
-									if (layoutTranslateAbortRef.current === ac)
-										layoutTranslateAbortRef.current = null;
-									return;
-								}
-							}
+					if (cached.hit) {
+						setCacheOnly(true);
+						setSourcePreparing(false);
+						layoutTranslateJobRef.current = cached.painted;
+						setLayoutTranslateJob(cached.painted);
+						if (
+							completePending &&
+							cached.pendingRequired > 0 &&
+							!ac.signal.aborted
+						) {
+							beginPendingCompletionRef.current(cached.painted);
 						}
+						if (layoutTranslateAbortRef.current === ac)
+							layoutTranslateAbortRef.current = null;
+						return;
 					}
 				}
 				if (ac.signal.aborted) return;
@@ -1178,9 +690,6 @@ export function usePdfLayoutTranslate({
 					layoutTranslateJobRef.current = next;
 					return next;
 				});
-				// Queueing / cache / typesetting failures are not translation
-				// results: they keep their own prompt instead of the removed
-				// translation-failure toast.
 				notifyError(displayTranslateError(errorText(error)));
 			});
 		},
@@ -1195,8 +704,6 @@ export function usePdfLayoutTranslate({
 		],
 	);
 
-	// Cache policy differs by entry: a page fills its own gaps immediately,
-	// while the document paints any hit and waits for an explicit completion.
 	const prepareLocalRun = useCallback(
 		async (
 			ac: AbortController,
@@ -1209,8 +716,6 @@ export function usePdfLayoutTranslate({
 			const prepared = await prepareReflow(seed, ac.signal);
 			if (ac.signal.aborted) return null;
 			setSourcePreparing(false);
-			// Protected formula/style sources can match in-memory translations only
-			// after preparation, including blocks not yet flushed to disk.
 			const hydration = hydrateLayoutTranslateItems(
 				reuseCompletedTranslateItems(prepared, run.previous),
 				sidecar,
@@ -1243,8 +748,6 @@ export function usePdfLayoutTranslate({
 		[paperAbsPath, prepareReflow],
 	);
 
-	/** A local run owns progress and sidecar writes until cancelled or replaced.
-	 * Retries only persist after restoring old translations for failed blocks. */
 	const runLocalTranslate = useCallback(
 		async (
 			ac: AbortController,
@@ -1300,8 +803,6 @@ export function usePdfLayoutTranslate({
 					},
 				});
 				if (!current()) return;
-				// Don't let a queued progress frame schedule a second, older write
-				// while the final sidecar is being flushed.
 				publishes.cancel();
 				const settled =
 					run.mode === "retry"
@@ -1338,7 +839,6 @@ export function usePdfLayoutTranslate({
 						true,
 					);
 				});
-				// Individual block failures are in-band; only infrastructure errors prompt.
 				notifyError(displayTranslateError(errorText(error)));
 			} finally {
 				publishes.cancel();
@@ -1389,7 +889,6 @@ export function usePdfLayoutTranslate({
 					? regions
 					: regions.filter((region) => region.pageIndex === pageIndex);
 			if (selected.length === 0) {
-				// A queued page can contain only figures or references after parsing.
 				if (layoutTranslateJobRef.current.status === "waitingLayout")
 					cancelWaitingLayout();
 				notifyError(t("pdf.layoutTranslate.noText"));
@@ -1433,7 +932,6 @@ export function usePdfLayoutTranslate({
 			}
 
 			revealPage(pageIndex);
-			// A subset must not turn the toolbar into a document visibility toggle.
 			setLayoutTranslateJob((prev) => ({
 				...prev,
 				status: "running",
@@ -1466,7 +964,6 @@ export function usePdfLayoutTranslate({
 			t,
 		],
 	);
-	/** Cache-miss fallback from the translation pane's hydrate effect. */
 	const startLayoutTranslateRef = useRef(startLayoutTranslate);
 	startLayoutTranslateRef.current = startLayoutTranslate;
 
@@ -1486,8 +983,6 @@ export function usePdfLayoutTranslate({
 			const shared = sharedTranslateRef.current;
 			if (!active && pending) return startPageLayoutTranslate(pageIndex);
 
-			// A page click must never interrupt the rest of a document or a
-			// shared job. Only finished pages can toggle during such a run.
 			const protectedRun =
 				(job.status === "running" && job.scope === "document") ||
 				(shared && active);
@@ -1512,14 +1007,6 @@ export function usePdfLayoutTranslate({
 		],
 	);
 
-	/**
-	 * Retry the failed blocks of one page.
-	 *
-	 * The paragraph warning always retranslates: unlike the page-tag toggle it
-	 * never hides a visible translation and never re-attaches to the finished
-	 * document job. A run in flight already owns its retries, so a click then is
-	 * ignored instead of cancelling it.
-	 */
 	const retryPageLayoutTranslate = useCallback(
 		(pageIndex: number) => {
 			const job = layoutTranslateJobRef.current;
@@ -1539,8 +1026,6 @@ export function usePdfLayoutTranslate({
 		[layoutTranslateQueued, revealPage, startPageLayoutTranslate],
 	);
 
-	/** A retry keeps old text visible. Pending completion reuses finished
-	 * blocks; full retranslation marks all blocks for a new request. */
 	const retryDocument = useCallback(
 		(job: LayoutTranslateJobState, mode: "pending" | "all") => {
 			if (mode === "all" && canShareDocument) {
@@ -1552,7 +1037,6 @@ export function usePdfLayoutTranslate({
 			const scopeIds = layoutTranslateScopeIds(job.items, mode === "pending");
 			if (!scopeIds.length) return;
 			if (canShareDocument) {
-				// Claim the run synchronously so repeated gestures cannot queue it twice.
 				layoutTranslateJobRef.current = { ...job, status: "running" };
 				startSharedDocumentTranslate(false, scopeIds);
 				return;
@@ -1564,27 +1048,12 @@ export function usePdfLayoutTranslate({
 			setSourcePreparing(false);
 			setCacheOnly(false);
 			const cacheKey = job.cacheKey ?? currentLayoutTranslateCacheKey();
-			const seed = job.items.map(
-				(item): LayoutTranslateItem =>
-					mode === "pending" && item.translated?.trim()
-						? item
-						: {
-								...item,
-								status: mode === "all" ? "pending" : "running",
-								error: undefined,
-							},
-			);
-			const running: LayoutTranslateJobState = {
-				...job,
-				status: "running",
-				items: seed,
+			const { seed, running } = buildRetrySeedAndJob(
+				job,
+				mode,
 				cacheKey,
-				scope: mode === "pending" ? "document" : job.scope,
-				runScope: mode,
-				reflowPageOnly: false,
-				runScopeIds: scopeIds,
-				partialCompletionFailed: false,
-			};
+				scopeIds,
+			);
 			layoutTranslateJobRef.current = running;
 			setLayoutTranslateJob(running);
 			void runLocalTranslate(ac, cacheKey, seed, {
@@ -1609,11 +1078,6 @@ export function usePdfLayoutTranslate({
 		retryDocument(layoutTranslateJobRef.current, "all");
 	}, [retryDocument]);
 
-	/**
-	 * Reading-view entry. A running, queued, or layout-wait job is left alone.
-	 * `completePending` is the user gesture into 译文: after the cache paints,
-	 * missing blocks are queued without a second click. Restore omits it.
-	 */
 	const ensureLayoutTranslate = useCallback(
 		(options?: { completePending?: boolean }) => {
 			const job = layoutTranslateJobRef.current;
@@ -1634,12 +1098,6 @@ export function usePdfLayoutTranslate({
 		else notifyError(t("pdf.layoutTranslate.needLayout"));
 	}, [canShareDocument, startSharedDocumentTranslate, t]);
 
-	/**
-	 * The main button owns original/translated switching. Pending gaps never
-	 * make it translate again: completion and full retranslation live on the
-	 * partial entry. Stopping keeps completed text and the next click hides it.
-	 */
-	/** Reading view: entering 译文 should reveal every page again. */
 	const showLayoutTranslate = useCallback(() => {
 		setHiddenPageIndexes(new Set());
 	}, []);
@@ -1657,15 +1115,10 @@ export function usePdfLayoutTranslate({
 			stopLayoutTranslate();
 			return;
 		}
-		// The toolbar owns the whole document. A page-only run (or an idle
-		// viewer) starts a document run, which is cache-first and therefore
-		// reuses every block already in `layout-translate.json`.
 		if (layoutTranslateJob.scope !== "document") {
 			startLayoutTranslate();
 			return;
 		}
-		// A real warning (failed blocks, or a completion run that left gaps)
-		// deserves the summary card rather than silently hiding translated pages.
 		const hasWarning =
 			countPendingLayoutTranslateItems(layoutTranslateJob.items) > 0 &&
 			(layoutTranslateJob.partialCompletionFailed ||
@@ -1723,11 +1176,9 @@ export function usePdfLayoutTranslate({
 		if (translationPane || !paperAbsPath) return;
 		if (!layoutTranslateJob.items.some((item) => item.translated?.trim()))
 			return;
-		comparisonTranslations.setState({
-			[comparisonViewId]: {
-				job: layoutTranslateJob,
-				output: reflowReady ? reflowOutput : null,
-			},
+		publishComparisonTranslation(comparisonViewId, {
+			job: layoutTranslateJob,
+			output: reflowReady ? reflowOutput : null,
 		});
 	}, [
 		comparisonViewId,
@@ -1742,37 +1193,19 @@ export function usePdfLayoutTranslate({
 		if (translationPane) return;
 		const viewId = stripEmbedPdfRevision(docId);
 		return () => {
-			comparisonTranslations.setState((sources) => {
-				if (!(viewId in sources)) return sources;
-				const next = { ...sources };
-				delete next[viewId];
-				return next;
-			}, true);
+			clearComparisonTranslation(viewId);
 		};
 	}, [docId, translationPane]);
 
 	useEffect(() => {
 		if (!translationPane || !comparisonSource) return;
 		if (layoutTranslateJobRef.current.status !== "idle") return;
-		const { job: sourceJob, output } = comparisonSource;
-		const items =
-			sourceJob.status === "running"
-				? resetRunningTranslateItems(sourceJob.items)
-				: sourceJob.items;
-		const job = layoutTranslateJobPatch({
-			...sourceJob,
-			items,
-			status: hasPendingLayoutTranslateItems(items) ? "partial" : "done",
-			fromCache: true,
-		});
-		adoptedTranslation.current = { job, output };
+		const job = buildAdoptedComparisonJob(comparisonSource.job);
+		adoptedTranslation.current = { job, output: comparisonSource.output };
 		layoutTranslateJobRef.current = job;
 		setLayoutTranslateJob(job);
 	}, [translationPane, comparisonSource]);
 
-	// A cached layout is already ready for translation. Do not rely on the
-	// Figures viewer's active-tab/capability gate or a future file-watch event
-	// to publish it, especially after a remount or in a translation companion.
 	useEffect(() => {
 		if (layoutTranslateJob.status !== "waitingLayout" || !paperAbsPath) return;
 		let cancelled = false;
@@ -1781,10 +1214,8 @@ export function usePdfLayoutTranslate({
 			const currentTicket = ++ticket;
 			const cached = await readLayoutSidecar(paperAbsPath);
 			if (cancelled || currentTicket !== ticket || !cached) return;
-			// Legacy caches still need the viewer's text-layer enrichment.
 			if (layoutSidecarNeedsTextLayer(cached)) return;
 			if (cached.regions.length === 0) {
-				// A verified empty parse is final once any reparse has settled.
 				if (
 					layoutTranslateWaitTargetRef.current &&
 					!parsePendingForPaper &&
@@ -1823,8 +1254,6 @@ export function usePdfLayoutTranslate({
 		t,
 	]);
 
-	// A queued job starts the moment layout regions land (parse finished —
-	// possibly in another tab via the sidecar file watcher).
 	useEffect(() => {
 		if (layoutTranslateJob.status !== "waitingLayout") return;
 		if (!layoutRawRegions?.length) return;
@@ -1843,9 +1272,6 @@ export function usePdfLayoutTranslate({
 		startPageLayoutTranslate,
 	]);
 
-	// Edge-triggered parse-failure watch while queued: only tasks observed
-	// queued/running during the wait may cancel it — finished rows stay visible
-	// for a short window, so a level check would trip on a stale failure.
 	useEffect(() => {
 		if (layoutTranslateJob.status !== "waitingLayout") return;
 		const fail = () => {
@@ -1903,10 +1329,6 @@ export function usePdfLayoutTranslate({
 		t,
 	]);
 
-	// A translation pane must show the source pane's completed cache immediately;
-	// it should not depend on starting a second translation job or on the source
-	// pane's local React state. Cache hydrate is shared with `startLayoutTranslate`
-	// so both modes agree on cached blocks and the remaining pending set.
 	useEffect(() => {
 		if (
 			!translationPane ||
@@ -1914,7 +1336,6 @@ export function usePdfLayoutTranslate({
 			(paperRelPath && vaultPath && !vaultPath.startsWith("remote:"))
 		)
 			return;
-		// A manual run owns the items and preview preparation.
 		if (
 			layoutTranslateAbortRef.current ||
 			adoptedTranslation.current?.job === layoutTranslateJobRef.current
@@ -1932,15 +1353,10 @@ export function usePdfLayoutTranslate({
 			if (isStale()) return;
 			let raw = layoutRawRegions;
 			if (!raw?.length) {
-				// The sidecar has no reference labels. Wait for layout semantics
-				// before publishing old translations, including without a PDF engine.
 				if (!savedLayout?.regions.length) return;
 				raw = savedLayout.regions;
 			}
 			const preserved = preservedLayoutRegions(raw);
-			// Paint the cached blocks before the region-prepare pass. Besides making
-			// the pane visible sooner, this marks the job active so the pane's
-			// auto-start cannot fire a second, network-backed job while preparing.
 			const seededItems = sidecar.items
 				.filter((item) => !isInsidePreservedRegion(item, raw, preserved))
 				.map((item) => ({
@@ -1951,7 +1367,6 @@ export function usePdfLayoutTranslate({
 				setLayoutTranslateJob((prev) => ({
 					...prev,
 					status: "done",
-					// Seed the document view from the available cached blocks.
 					scope: "document",
 					reflowPageOnly: false,
 					fromCache: true,
@@ -1967,8 +1382,6 @@ export function usePdfLayoutTranslate({
 			const seed = toLayoutTranslateItems(listTranslatableLayoutRegions(raw));
 			const prepared = await prepareReflow(seed, undefined, raw);
 			if (isStale()) return;
-			// Disk writes are debounced. A repeated layout notification must not
-			// replace freshly completed or retranslated blocks with an old sidecar.
 			const cachedItems = applyLayoutTranslateSidecar(prepared, sidecar, {
 				requireReflowSentencePairs: true,
 			});
@@ -1980,12 +1393,9 @@ export function usePdfLayoutTranslate({
 				null,
 			);
 			if (!hydration.fromCache) {
-				// The cache exists but no block matches the current layout/source.
-				// Fall back to the normal first-translation flow.
 				startLayoutTranslateRef.current();
 				return;
 			}
-			// A real run started while preparing owns the visible state.
 			if (isStale() || layoutTranslateJobRef.current.status === "running")
 				return;
 			setCacheOnly(true);
@@ -2026,9 +1436,6 @@ export function usePdfLayoutTranslate({
 		t,
 	]);
 
-	// Bucket once per job update (not per page); unchanged buckets keep their
-	// previous array identity so memoized page overlays bail out while another
-	// page streams.
 	const layoutTranslateByPageRef = useRef<
 		ReadonlyMap<number, readonly LayoutTranslateItem[]>
 	>(new Map());
@@ -2043,212 +1450,70 @@ export function usePdfLayoutTranslate({
 		return grouped;
 	}, [reflowItems, hiddenPageIndexes]);
 
-	const layoutTranslateRunning = layoutTranslateJob.status === "running";
-	const layoutTranslatePendingRequired = useMemo(
-		() => countPendingLayoutTranslateItems(layoutTranslateJob.items),
-		[layoutTranslateJob.items],
-	);
-	// Page-normalized: every page in the run weighs the same and advances by its
-	// own settled blocks, so the text stage cannot step backwards. A
-	// pending-completion run measures only the pages it is filling in.
-	const textProgress = useMemo(
+	const metrics = useMemo(
 		() =>
-			layoutTranslatePageProgress(
-				layoutTranslateJob.items,
-				layoutTranslateJob.runScope === "all" ||
-					layoutTranslateJob.runScopeIds.length === 0
-					? null
-					: layoutTranslateJob.runScopeIds,
-			),
-		[
-			layoutTranslateJob.items,
-			layoutTranslateJob.runScope,
-			layoutTranslateJob.runScopeIds,
-		],
-	);
-	const hasTranslatedText = layoutTranslateJob.items.some(
-		(item) => item.status === "done" && Boolean(item.translated?.trim()),
-	);
-	// Only blocks carrying extracted reflow IR can ever reach a translated page.
-	// Without IR the final build is never enqueued, so waiting for it would pin
-	// the meter at 99% forever after the text finished.
-	const reflowPossible = layoutTranslateJob.items.some((item) =>
-		Boolean(item.reflow),
-	);
-	// `reflowReady` stays false for the whole run, and also for the paint
-	// before the final build flips `reflowBusy`. Hold the meter across that
-	// paint so the rim does not unmount, freeze, and start over.
-	const previewPending =
-		!deferPdf &&
-		reflowPossible &&
-		hasTranslatedText &&
-		!reflowReady &&
-		(layoutTranslateRunning ||
-			layoutTranslateJob.status === "done" ||
-			layoutTranslateJob.status === "partial");
-	// A failed final build stops page generation for good; retract the meter and
-	// the in-page loading state instead of waiting for previews that never land.
-	const finalReflowFailed =
-		!layoutTranslateRunning && previewPending && reflowFinalFailed;
-	// Text can settle before its translated page paints. Keep the paragraph-end
-	// and per-page indicators up through that window; a cancelled run or a
-	// failed final build retracts them, so nothing can spin forever.
-	const pagesAwaitingPreview = useMemo(
-		() =>
-			layoutTranslatePagesAwaitingPreview(
-				reflowItems,
-				previewPending && !finalReflowFailed,
-			),
-		[reflowItems, previewPending, finalReflowFailed],
-	);
-	const layoutTranslatePageStateByPage = useMemo(
-		() =>
-			layoutTranslatePageStates(
+			deriveLayoutTranslateMetrics({
+				job: layoutTranslateJob,
 				reflowItems,
 				hiddenPageIndexes,
-				pagesAwaitingPreview,
-			),
-		[reflowItems, hiddenPageIndexes, pagesAwaitingPreview],
+				deferPdf,
+				reflowReady,
+				reflowFinalFailed,
+				reflowPages,
+				sourcePreparing,
+				cacheOnly,
+				layoutTranslateQueued,
+				layoutTranslateFailure,
+			}),
+		[
+			layoutTranslateJob,
+			reflowItems,
+			hiddenPageIndexes,
+			deferPdf,
+			reflowReady,
+			reflowFinalFailed,
+			reflowPages,
+			sourcePreparing,
+			cacheOnly,
+			layoutTranslateQueued,
+			layoutTranslateFailure,
+		],
 	);
-	// A cancelled run marks its unfinished blocks as settled, which would read as
-	// 100% and linger a "complete" check; the meter must retract instead.
-	const rawTranslateProgress =
-		layoutTranslateJob.status === "cancelled"
-			? null
-			: layoutTranslateDisplayRatio(
-					layoutTranslateRunning && sourcePreparing ? null : textProgress,
-					(layoutTranslateRunning || previewPending) && !finalReflowFailed,
-					reflowPages,
-					cacheOnly,
-				);
-	// Never step back inside one run: see `progressFloorRef`.
+
 	const layoutTranslateProgress =
-		rawTranslateProgress == null
+		metrics.rawTranslateProgress == null
 			? null
-			: Math.max(progressFloorRef.current, rawTranslateProgress);
+			: Math.max(progressFloorRef.current, metrics.rawTranslateProgress);
 	progressFloorRef.current =
 		layoutTranslateProgress ?? progressFloorRef.current;
-	// Cached re-runs settle almost immediately, but the translated page only
-	// paints once the final reflow build publishes its previews. Keep the
-	// loading indicator up through that build instead of leaving a blank wait.
-	const layoutTranslatePreparing =
-		previewPending && !layoutTranslateRunning && !finalReflowFailed;
-	// Typesetting counts the pages it lays out; translating counts the pages of
-	// this run. Both totals are fixed before their stage starts.
-	const layoutTranslatePageCounts = layoutTranslatePreparing
-		? reflowPages
-		: textProgress
-			? { done: textProgress.pagesDone, total: textProgress.pagesTotal }
-			: null;
-	const layoutTranslateWaiting = layoutTranslateJob.status === "waitingLayout";
-	const layoutTranslateActive =
-		layoutTranslateRunning ||
-		layoutTranslateJob.items.some(
-			(item) => item.translated && !hiddenPageIndexes.has(item.pageIndex),
-		);
-	const layoutTranslateLabel = layoutTranslateWaiting
-		? t("pdf.layoutTranslate.waiting")
-		: layoutTranslateJob.scope === "page"
-			? t("pdf.layoutTranslate.start")
-			: layoutTranslateQueued
-				? t("pdf.layoutTranslate.queued")
-				: layoutTranslateRunning
-					? t("pdf.layoutTranslate.stop")
-					: hiddenPageIndexes.size > 0
-						? t("pdf.layoutTranslate.show")
-						: layoutTranslateJob.scope === "document" && layoutTranslateActive
-							? t("pdf.layoutTranslate.hide")
-							: t("pdf.layoutTranslate.start");
 
-	// Keep the entry available while gaps remain, including during page building;
-	// only an in-flight translation or layout wait temporarily hides it.
-	// Page-only gaps remain recoverable from their page tag.
-	// A host failure whose text repeats the partial summary stays on that summary.
-	const layoutTranslateFailureDetail = useMemo(() => {
-		if (!layoutTranslateFailure) return null;
-		if (layoutTranslatePendingRequired <= 0) return layoutTranslateFailure;
-		const echoed = i18n.t("app:tasks.layoutTranslatePartial", {
-			translated: Math.max(
-				0,
-				layoutTranslateJob.items.length - layoutTranslatePendingRequired,
-			),
-			total: layoutTranslateJob.items.length,
-			pending: layoutTranslatePendingRequired,
-		});
-		return layoutTranslateFailure === echoed ? null : layoutTranslateFailure;
-	}, [
-		layoutTranslateFailure,
-		layoutTranslatePendingRequired,
-		layoutTranslateJob.items.length,
-	]);
-	const layoutTranslatePartialVisible =
-		layoutTranslateJob.scope === "document" &&
-		(layoutTranslatePendingRequired > 0 ||
-			layoutTranslateJob.layoutWarnings.length > 0 ||
-			Boolean(layoutTranslateFailureDetail)) &&
-		!layoutTranslateRunning &&
-		!layoutTranslateWaiting;
+	const layoutTranslateLabel = t(metrics.layoutTranslateLabelKey);
 
-	const partialPageRange = useMemo(
-		() => layoutTranslatePendingPageRange(layoutTranslateJob.items),
-		[layoutTranslateJob.items],
-	);
-	const { layoutWarningPages, layoutWarningPageCount } = useMemo(() => {
-		const pages = [
-			...new Set(
-				layoutTranslateJob.layoutWarnings.flatMap((warning) => warning.pages),
-			),
-		];
-		return {
-			layoutWarningPages: formatLayoutPageRanges(pages),
-			layoutWarningPageCount: pages.length,
-		};
-	}, [layoutTranslateJob.layoutWarnings]);
-	const translatedPageCount = useMemo(
-		() =>
-			new Set(
-				layoutTranslateJob.items
-					.filter((item) => item.translated?.trim())
-					.map((item) => item.pageIndex),
-			).size,
-		[layoutTranslateJob.items],
-	);
-	const layoutTranslateTranslatedCount = Math.max(
-		0,
-		layoutTranslateJob.items.length - layoutTranslatePendingRequired,
-	);
 	const layoutTranslatePartial = useMemo<PdfLayoutTranslatePartial>(
 		() => ({
-			pendingRequired: layoutTranslatePendingRequired,
-			translatedCount: layoutTranslateTranslatedCount,
+			pendingRequired: metrics.layoutTranslatePendingRequired,
+			translatedCount: metrics.layoutTranslateTranslatedCount,
 			totalCount: layoutTranslateJob.items.length,
-			pageRange: partialPageRange,
-			visible: layoutTranslatePartialVisible,
+			pageRange: metrics.partialPageRange,
+			visible: metrics.layoutTranslatePartialVisible,
 			open: partialDialogOpen,
 			completionFailed: layoutTranslateJob.partialCompletionFailed,
-			failureMessage: layoutTranslateFailureDetail,
-			layoutWarningPages: layoutWarningPages || null,
-			layoutWarningCount: layoutWarningPageCount,
+			failureMessage: metrics.layoutTranslateFailureDetail,
+			layoutWarningPages: metrics.layoutWarningPages || null,
+			layoutWarningCount: metrics.layoutWarningPageCount,
 			layoutPageCount: layoutTranslateJob.layoutPageCount,
-			translatedPageCount,
+			translatedPageCount: metrics.translatedPageCount,
 			onOpenChange: setPartialDialogOpen,
 			onCompleteMissing: completeMissingLayoutTranslate,
 			onRetranslateAll: retranslateAllLayoutTranslate,
 			onReparseAndTranslate: reparseAndTranslateLayout,
 		}),
 		[
-			layoutTranslatePendingRequired,
-			layoutTranslateTranslatedCount,
+			metrics,
 			layoutTranslateJob.items.length,
-			partialPageRange,
-			layoutWarningPages,
-			layoutWarningPageCount,
 			layoutTranslateJob.layoutPageCount,
-			translatedPageCount,
-			layoutTranslatePartialVisible,
-			partialDialogOpen,
 			layoutTranslateJob.partialCompletionFailed,
-			layoutTranslateFailureDetail,
+			partialDialogOpen,
 			completeMissingLayoutTranslate,
 			retranslateAllLayoutTranslate,
 			reparseAndTranslateLayout,
@@ -2261,26 +1526,21 @@ export function usePdfLayoutTranslate({
 		reflowOutput: reflowOutput ?? adoptedOutput,
 		exportTranslatedPdf,
 		layoutTranslateItemsByPage,
-		layoutTranslatePageStateByPage,
-		layoutTranslateRunning,
-		layoutTranslatePreparing,
-		layoutTranslateWaiting,
+		layoutTranslatePageStateByPage: metrics.layoutTranslatePageStateByPage,
+		layoutTranslateRunning: metrics.layoutTranslateRunning,
+		layoutTranslatePreparing: metrics.layoutTranslatePreparing,
+		layoutTranslateWaiting: metrics.layoutTranslateWaiting,
 		layoutTranslateQueued,
-		layoutTranslateActive,
+		layoutTranslateActive: metrics.layoutTranslateActive,
 		layoutTranslateLabel,
-		layoutTranslatePendingRequired,
+		layoutTranslatePendingRequired: metrics.layoutTranslatePendingRequired,
 		layoutTranslateFromCache: layoutTranslateJob.fromCache,
 		layoutTranslateStatus: layoutTranslateJob.status,
 		layoutTranslatePartial,
 		retryReflow,
 		layoutTranslateProgress,
-		layoutTranslatePageCounts,
+		layoutTranslatePageCounts: metrics.layoutTranslatePageCounts,
 		toggleLayoutTranslate,
-		/**
-		 * Start (or re-attach to) the cache-first document translation without
-		 * toggling visibility. The reading-view switch uses this when the reader
-		 * explicitly asks for the translated view.
-		 */
 		ensureLayoutTranslate,
 		showLayoutTranslate,
 		cancelLayoutTranslate,

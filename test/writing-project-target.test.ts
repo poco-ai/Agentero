@@ -6,7 +6,7 @@ const mocks = vi.hoisted(() => ({
 	pdf: vi.fn(),
 }));
 vi.mock("@/lib/writing/discover", () => ({ findTexRoot: mocks.find }));
-vi.mock("@/lib/workspace/tex-compile", () => ({
+vi.mock("@/lib/tex/compile-store", () => ({
 	resolveTexRoot: mocks.root,
 	resolveTexPdfPath: mocks.pdf,
 }));

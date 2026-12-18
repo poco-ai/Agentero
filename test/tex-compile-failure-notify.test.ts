@@ -36,7 +36,7 @@ vi.mock("@/lib/shell/notify", () => ({
 import { notifyError } from "@/lib/shell/notify";
 import { texBuildStore } from "@/lib/tex/build-state";
 // Import after the mocks: compileTexFile runs through mocked barrels.
-import { compileTexFile, texCompileStore } from "@/lib/workspace/tex-compile";
+import { compileTexFile, texCompileStore } from "@/lib/tex/compile-store";
 
 const ROOT = "/Users/philfan/l/paper/thesis/main.tex";
 

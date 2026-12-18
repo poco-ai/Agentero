@@ -38,16 +38,16 @@ import { cancelTask } from "@/lib/jobs/tasks";
 import { isTauri } from "@/lib/platform/tauri";
 import { notifyError } from "@/lib/shell/notify";
 import { ensureTexBuildEvents, texBuildStore } from "@/lib/tex/build-state";
-import { rememberTexEngine } from "@/lib/tex/engine";
-import { getVaultPath } from "@/lib/vault/store";
-import { compileTexProject } from "@/lib/workspace/actions";
 import {
 	cleanTexAuxFiles,
 	engineChoiceForRoot,
 	initTexEngines,
 	type TexEngineChoice,
 	texCompileStore,
-} from "@/lib/workspace/tex-compile";
+} from "@/lib/tex/compile-store";
+import { rememberTexEngine } from "@/lib/tex/engine";
+import { getVaultPath } from "@/lib/vault/store";
+import { compileTexProject } from "@/lib/workspace/actions";
 import {
 	COMPILE_SUCCESS_FLASH_MS,
 	compileButtonDisplay,

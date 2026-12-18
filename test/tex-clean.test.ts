@@ -18,7 +18,7 @@ vi.mock("@/lib/shell/notify", () => ({
 
 import { notifyError, notifySuccess } from "@/lib/shell/notify";
 // Import after the mocks: cleanTexAuxFiles saves through mocked barrels.
-import { cleanTexAuxFiles, texCompileStore } from "@/lib/workspace/tex-compile";
+import { cleanTexAuxFiles, texCompileStore } from "@/lib/tex/compile-store";
 
 const TEX_PATH = "/Users/philfan/l/paper/thesis/main.tex";
 

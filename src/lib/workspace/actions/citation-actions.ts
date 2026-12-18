@@ -1,0 +1,413 @@
+/**
+ * PDF / Agent citation resolution, evidence links, HTML preview links, and graph navigation.
+ */
+
+import { commands, type Json } from "@/generated/bindings";
+import i18n from "@/i18n";
+import type { CitationTarget } from "@/lib/agent/api";
+import { resolvePdfCitation } from "@/lib/agent/api";
+import {
+	cleanCitationHref,
+	isAgentCitationHref,
+	rewriteCitationHrefToPdf,
+} from "@/lib/agent/citation-href";
+import { errorText } from "@/lib/core/error";
+import { dirnameOf, normalizePath, normalizeSlashes } from "@/lib/core/path";
+import { detectPaperDirectory, paperDirFromPath } from "@/lib/paper";
+import { layoutKindFromCitationFragment } from "@/lib/pdf/layout";
+import {
+	adoptPdfNavigationKey,
+	beginPdfNavigation,
+	cancelPdfNavigation,
+	completePdfNavigation,
+	type PdfNavigationIntent,
+} from "@/lib/pdf/pending-pdf-page";
+import { openExternalUrl } from "@/lib/platform/open-external";
+import { isTauri } from "@/lib/platform/tauri";
+import { notifyError } from "@/lib/shell/notify";
+import { tryOpenWritingSource } from "@/lib/tex/editor-navigation";
+import { joinVaultPath, vaultPathExists, vaultRelativePath } from "@/lib/vault";
+import { getVaultPath, vaultStore } from "@/lib/vault/store";
+import { normalizeVaultRel } from "@/lib/wiki";
+import { resolveAgentReference } from "@/lib/workspace/agent-reference";
+import { openPaper, openPath, openTab } from "@/lib/workspace/navigation";
+import { currentWindowLabel, getTabs } from "@/lib/workspace/store";
+import { findCanonicalTab } from "@/lib/workspace/tabs";
+
+function canonicalTabId(path: string): string | null {
+	return findCanonicalTab(getTabs(), path)?.id ?? null;
+}
+
+/**
+ * If `href` carries a PDF citation fragment (`#page=` / `#section=` / …),
+ * open via the shared citation jumper. Returns true when handled.
+ */
+export function tryOpenCitationHref(href: string): boolean {
+	const trimmed = cleanCitationHref(href);
+	if (!trimmed) return false;
+	const rewritten = rewriteCitationHrefToPdf(trimmed);
+	if (!isAgentCitationHref(trimmed) && !isAgentCitationHref(rewritten)) {
+		return false;
+	}
+	openCitation(trimmed);
+	return true;
+}
+
+/** Open a vault-relative path from backlinks (e.g. `notes/idea.md`). */
+export function openVaultRel(rel: string): void {
+	if (tryOpenCitationHref(rel)) return;
+	const vaultPath = getVaultPath();
+	if (!vaultPath) {
+		notifyError(i18n.t("app:errors.openVaultForLinks"));
+		return;
+	}
+	const clean = normalizeVaultRel(rel);
+	openPath(joinVaultPath(vaultPath, clean));
+}
+
+/** POSIX `/…` or Windows `C:/…` path (callers normalize backslashes first). */
+function isAbsoluteLocalPath(value: string): boolean {
+	return value.startsWith("/") || /^[a-z]:\//i.test(value);
+}
+
+/**
+ * True when `target` is a relative/absolute Vault path ending in `.html`.
+ *
+ * Absolute paths are accepted here; {@link openHtmlPreviewLink} still checks
+ * that they live inside the active Vault. Agents routinely emit absolute
+ * `/Users/.../report.html` links, and rejecting them silently did nothing.
+ */
+export function isLocalHtmlLink(target: string): boolean {
+	const value = normalizeSlashes(target.trim().replace(/^<|>$/g, ""));
+	if (!value || value.startsWith("#") || value.startsWith("//")) return false;
+	// A Windows drive (`C:/…`) looks like a URL scheme; keep it local.
+	if (!isAbsoluteLocalPath(value) && /^[a-z][a-z0-9+.-]*:/i.test(value)) {
+		return false;
+	}
+	return /\.html?($|[?#])/i.test(value);
+}
+
+/**
+ * Resolve `rel` against the directory of `fromFile` (CommonMark link rules).
+ * `..` may climb, but never past the path root.
+ */
+function resolveLinkRelativeTo(fromFile: string, rel: string): string {
+	let parent = dirnameOf(fromFile);
+	for (const segment of rel.split(/[\\/]+/)) {
+		if (!segment || segment === ".") continue;
+		if (segment === "..") {
+			const next = dirnameOf(parent);
+			if (next) parent = next;
+			continue;
+		}
+		parent = joinVaultPath(parent, segment);
+	}
+	return parent;
+}
+
+function decodeLinkPath(rel: string): string {
+	try {
+		return decodeURIComponent(rel);
+	} catch {
+		return rel;
+	}
+}
+
+/**
+ * Open a local HTML file in a right-side split (#825).
+ *
+ * Relative destinations resolve against the source note first (as the Host
+ * wiki resolver does for Markdown), then against the Vault root. `fromFile`
+ * is null for chat links, which carry no source document. Absolute paths must
+ * be inside the Vault; anything else is left to the caller.
+ */
+export async function openHtmlPreviewLink(
+	source: string,
+	fromFile?: string | null,
+): Promise<boolean> {
+	const trimmed = cleanCitationHref(source).trim();
+	if (!isLocalHtmlLink(trimmed)) return false;
+	const vaultPath = getVaultPath();
+	if (!vaultPath) {
+		notifyError(i18n.t("app:errors.openVaultForLinks"));
+		return false;
+	}
+	const rel = decodeLinkPath(trimmed.split(/[?#]/, 1)[0]);
+	const candidates: string[] = [];
+	if (isAbsoluteLocalPath(normalizeSlashes(rel))) {
+		const vaultRel = vaultRelativePath(vaultPath, rel);
+		if (vaultRel === null) return false;
+		candidates.push(joinVaultPath(vaultPath, vaultRel));
+	} else {
+		if (fromFile) candidates.push(resolveLinkRelativeTo(fromFile, rel));
+		candidates.push(joinVaultPath(vaultPath, normalizeVaultRel(rel)));
+	}
+
+	let target = candidates[0];
+	for (const candidate of candidates) {
+		try {
+			if (await vaultPathExists(candidate)) {
+				target = candidate;
+				break;
+			}
+		} catch {
+			// Browser preview has no filesystem; fall through to the first candidate.
+			break;
+		}
+	}
+	openTab(target, {
+		preferMode: "html",
+		placement: { direction: "right", referencePanelId: null },
+	});
+	return true;
+}
+
+/** Graph: paper NOTES / paper folder → open paper (PDF + Notes). */
+export function openGraphPath(rel: string): void {
+	if (tryOpenCitationHref(rel)) return;
+	const vaultPath = getVaultPath();
+	if (!vaultPath) {
+		notifyError(i18n.t("app:errors.openVaultForGraph"));
+		return;
+	}
+	const clean = normalizeVaultRel(rel);
+	const candidate = joinVaultPath(vaultPath, clean);
+	// paperFolders are absolute paths from the file tree
+	const paperAbs = paperDirFromPath(
+		candidate,
+		vaultStore.getState().paperFolders,
+	);
+	if (paperAbs) {
+		openPaper(paperAbs);
+		return;
+	}
+	// Collapsed graph node may already be the paper folder rel path
+	void (async () => {
+		if (await detectPaperDirectory(candidate)) {
+			openPaper(candidate);
+			return;
+		}
+		openVaultRel(clean);
+	})();
+}
+
+/** Queue the latest resolved citation until the source viewer's layout is ready. */
+export function scheduleCitationJump(
+	paperAbs: string,
+	target: CitationTarget,
+	intent?: PdfNavigationIntent,
+): void {
+	const key = canonicalTabId(paperAbs) ?? normalizePath(paperAbs);
+	const resolved = intent ?? beginPdfNavigation(key);
+	completePdfNavigation(resolved, citationNavigationTarget(target));
+}
+
+export function citationNavigationTarget(target: CitationTarget) {
+	return {
+		page: target.pageIndex + 1,
+		region: {
+			id: target.regionId,
+			pageIndex: target.pageIndex,
+			bbox: target.bbox,
+			kind: layoutKindFromCitationFragment(target.fragment),
+		},
+	};
+}
+
+/** Short category toast for a failed citation resolve (e.g. figure / section). */
+export function citationResolveFailedMessage(source: string): string {
+	const hash = source.indexOf("#");
+	const frag = hash >= 0 ? source.slice(hash + 1) : "";
+	const key = (frag.split("=")[0] ?? "").toLowerCase();
+	switch (key) {
+		case "figure":
+			return i18n.t("agent:citation.figureNotFound", { source });
+		case "section":
+			return i18n.t("agent:citation.sectionNotFound", { source });
+		case "table":
+			return i18n.t("agent:citation.tableNotFound", { source });
+		case "algorithm":
+			return i18n.t("agent:citation.algorithmNotFound", { source });
+		case "formula":
+			return i18n.t("agent:citation.formulaNotFound", { source });
+		case "page":
+			return i18n.t("agent:citation.pageNotFound", { source });
+		case "region":
+			return i18n.t("agent:citation.regionNotFound", { source });
+		default:
+			return i18n.t("agent:citation.resolveFailed", { source });
+	}
+}
+
+/** Apply a revision-checked CLI evidence locator to the appropriate viewer. */
+export function evidenceLinkFragment(locator: Json) {
+	const loc =
+		locator && typeof locator === "object" && !Array.isArray(locator)
+			? locator
+			: {};
+	const key = [
+		"region",
+		"page",
+		...(typeof loc.line_from === "number" ? [] : ["section"]),
+	].find((k) => loc[k] != null);
+	return {
+		fragment: key ? `${key}=${encodeURIComponent(String(loc[key]))}` : "",
+		line: loc.line_from,
+	};
+}
+
+export async function openEvidenceLocation(
+	path: string,
+	locator: Json,
+): Promise<void> {
+	const { fragment, line } = evidenceLinkFragment(locator);
+	if (fragment) {
+		openCitation(`${path}#${fragment}`);
+		return;
+	}
+	openVaultRel(path);
+	const vault = getVaultPath();
+	if (typeof line !== "number" || !vault) return;
+	const abs = joinVaultPath(vault, path);
+	if (/\.(tex|bib|cls|sty|bst)$/i.test(path)) {
+		const { navigateTexSource } = await import("@/lib/tex/editor-navigation");
+		navigateTexSource(abs, line);
+	} else if (/\.(md|mdx|markdown)$/i.test(path)) {
+		const { markdownEditorFor } = await import(
+			"@/lib/workspace/viewer/markdown-editor-registry"
+		);
+		for (let i = 0; i < 60; i++) {
+			if (getVaultPath() !== vault) return;
+			const tab = findCanonicalTab(getTabs(), abs);
+			const handle = markdownEditorFor(tab?.id);
+			if (handle?.revealLine?.(line)) return;
+			await new Promise((resolve) => setTimeout(resolve, 50));
+		}
+		if (getVaultPath() === vault)
+			notifyError(
+				i18n.t("agent:citation.resolveFailed", {
+					source: `${path}#line=${line}`,
+				}),
+			);
+	} else {
+		const { editorLintStore, pendingEditorLineJump } = await import(
+			"@/lib/tex/editor-lint-bridge"
+		);
+		const current = editorLintStore.getState().current;
+		if (current?.path === abs) current.jumpToLine(line);
+		else pendingEditorLineJump.setState({ path: abs, line });
+	}
+}
+
+/**
+ * Open a citation link from agent output.
+ *
+ * Plain vault paths open as documents. Links that point at a paper file and
+ * carry a `#section=`, `#figure=`, `#page=`, or `#region=` fragment resolve
+ * the fragment on the Host and jump the PDF viewer to the cited location.
+ */
+export function openCitation(source: string): void {
+	const reference = resolveAgentReference(source, getVaultPath());
+	if (!reference) return;
+	if (reference.kind === "evidence") {
+		const href = reference.href;
+		const vault = getVaultPath();
+		if (!vault) {
+			notifyError(i18n.t("app:errors.openVaultForLinks"));
+			return;
+		}
+		if (isTauri() && currentWindowLabel().startsWith("feature-")) {
+			void commands
+				.workspaceOpenSource(vault, href)
+				.then((result) => {
+					if (result.status === "error") notifyError(errorText(result.error));
+				})
+				.catch((err) => notifyError(errorText(err)));
+			return;
+		}
+		void commands
+			.agentResolveEvidence(vault, href)
+			.then((res) => {
+				if (res.status === "error") throw new Error(res.error.message);
+				if (vault === getVaultPath())
+					return openEvidenceLocation(res.data[0], res.data[1]);
+			})
+			.catch((err) => notifyError(errorText(err)));
+		return;
+	}
+	if (reference.kind === "web") {
+		openExternalUrl(reference.href);
+		return;
+	}
+	const path = reference.vaultRelPath;
+	const fragment = reference.fragment;
+	const citation = reference.href;
+	// Local HTML opens in the built-in viewer beside the active pane (#825).
+	if (isLocalHtmlLink(path)) {
+		void openHtmlPreviewLink(path);
+		return;
+	}
+
+	if (tryOpenWritingSource(path, fragment)) return;
+	if (!fragment) {
+		// Prefer opening the paper unit for PDF paths; plain notes still use graph open.
+		if (/\.pdf$/i.test(path)) {
+			const vaultPath = getVaultPath();
+			if (vaultPath) {
+				const full = joinVaultPath(vaultPath, path);
+				const paperAbs =
+					paperDirFromPath(full, vaultStore.getState().paperFolders) ?? null;
+				if (paperAbs) {
+					openPaper(paperAbs);
+					return;
+				}
+			}
+		}
+		openGraphPath(path);
+		return;
+	}
+
+	const vaultPath = getVaultPath();
+	if (!vaultPath) {
+		notifyError(i18n.t("app:errors.openVaultForGraph"));
+		return;
+	}
+
+	const full = joinVaultPath(vaultPath, path);
+	const paperAbs =
+		paperDirFromPath(full, vaultStore.getState().paperFolders) ?? null;
+
+	if (!paperAbs) {
+		// Reserve before detection as well: A/B clicks can resolve out of order.
+		let intent = beginPdfNavigation(normalizePath(full));
+		void (async () => {
+			if (await detectPaperDirectory(full)) {
+				openPaper(full);
+				const opened = canonicalTabId(full);
+				if (opened) intent = adoptPdfNavigationKey(intent, opened);
+				void resolvePdfCitation(vaultPath, citation)
+					.then((target) => scheduleCitationJump(full, target, intent))
+					.catch((e) => {
+						cancelPdfNavigation(intent);
+						notifyError(citationResolveFailedMessage(citation));
+						console.warn("resolve citation failed", e);
+					});
+				return;
+			}
+			cancelPdfNavigation(intent);
+			notifyError(citationResolveFailedMessage(citation));
+		})();
+		return;
+	}
+
+	openPaper(paperAbs);
+	const opened = canonicalTabId(paperAbs) ?? normalizePath(paperAbs);
+	const intent = beginPdfNavigation(opened);
+	void resolvePdfCitation(vaultPath, citation)
+		.then((target) => scheduleCitationJump(paperAbs, target, intent))
+		.catch((e) => {
+			cancelPdfNavigation(intent);
+			notifyError(citationResolveFailedMessage(citation));
+			console.warn("resolve citation failed", e);
+		});
+}

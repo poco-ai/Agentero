@@ -1,5 +1,5 @@
 /**
- * Per-paper durable ACP session id cache for Agent-backed PDF translations.
+ * Per-paper durable ACP session id cache for Agent-backed translations.
  *
  * Selection translate and layout bulk translate share this cache so that all
  * translations for one paper reuse the same provider session until the Agent or

@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
 import { useStore } from "zustand";
 import { useVaultStore } from "@/hooks/use-app-stores";
+import { resolveTexRoot } from "@/lib/tex/compile-store";
 import { texSettingsStore } from "@/lib/tex/config";
-import { resolveTexRoot } from "@/lib/workspace/tex-compile";
 import { useWritingProject } from "./use-writing-project";
 
 /** Compile root for a TeX path, including a main file chosen in the file tree. */

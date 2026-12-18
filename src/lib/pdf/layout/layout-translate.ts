@@ -37,11 +37,6 @@ import type {
 	PdfLayoutRegion,
 } from "@/lib/pdf/layout/types";
 import { validReflowTranslation } from "@/lib/pdf/reflow/types";
-import {
-	evictAgentTranslateSessionId,
-	getAgentTranslateSessionId,
-	setAgentTranslateSessionId,
-} from "@/lib/pdf/translate/agent-session-cache";
 import { callCommand } from "@/lib/platform/ipc";
 import { logger } from "@/lib/platform/logger";
 import { isTauri } from "@/lib/platform/tauri";
@@ -59,6 +54,11 @@ import {
 	restoreInlineTokens,
 } from "@/lib/translate/mask";
 import { resolveConfiguredTranslateAgent } from "@/lib/translate/resolve-agent";
+import {
+	evictAgentTranslateSessionId,
+	getAgentTranslateSessionId,
+	setAgentTranslateSessionId,
+} from "@/lib/translate/selection/agent-session-cache";
 import { TERMINOLOGY_REVISION } from "@/lib/translate/terminology";
 import type {
 	CommercialTranslateProviderId,

@@ -38,7 +38,6 @@ import {
 } from "@/lib/tex/host";
 import { readVaultFile } from "@/lib/vault/fs";
 import { vaultStore } from "@/lib/vault/store";
-import { texPdfPath } from "@/lib/workspace/viewer";
 import {
 	explicitWritingProjectForPath,
 	hasWritingMainFile,
@@ -348,6 +347,6 @@ export async function resolveTexPdfPath(rootPath: string): Promise<string> {
 	} catch (error) {
 		if (build.outDir || build.auxDir || build.jobname || build.recipe)
 			throw error;
-		return texPdfPath(rootPath);
+		return rootPath.replace(/\.tex$/i, ".pdf");
 	}
 }

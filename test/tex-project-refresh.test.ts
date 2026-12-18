@@ -7,7 +7,7 @@ const mocks = vi.hoisted(() => ({
 	unlisten: vi.fn(),
 }));
 vi.mock("@/lib/tex/host", () => ({ inspectLatexProject: mocks.inspect }));
-vi.mock("@/lib/workspace/tex-compile", () => ({
+vi.mock("@/lib/tex/compile-store", () => ({
 	resolveTexRoot: vi.fn().mockResolvedValue("/vault/main.tex"),
 }));
 vi.mock("@/lib/vault/fs", async (importOriginal) => ({

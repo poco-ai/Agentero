@@ -2,9 +2,9 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { mergeTranslateRefresh } from "@/components/viewer/pdf/hooks/use-pdf-marks-io";
 import { usePdfSelectionTranslate } from "@/components/viewer/pdf/hooks/use-pdf-selection-translate";
 import { createTranslateRecord } from "@/lib/pdf/translate/io";
-import type { RunSelectionTranslateOptions } from "@/lib/pdf/translate/run-selection";
 import { parsePdfTranslateRecord } from "@/lib/pdf/translate/schema";
 import type { PdfTranslateRecord } from "@/lib/pdf/translate/types";
+import type { RunSelectionTranslateOptions } from "@/lib/translate/selection/run-selection";
 
 const mocks = vi.hoisted(() => ({
 	write: vi.fn<(...args: unknown[]) => Promise<void>>(),

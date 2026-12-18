@@ -96,6 +96,7 @@ import {
 } from "@/lib/tex/editor-navigation";
 import { latexFromClipboard } from "@/lib/tex/html-to-latex";
 import { type TexOutlineItem, texOutlineFromTree } from "@/lib/tex/outline";
+import { bindTexOutline } from "@/lib/tex/outline-bridge";
 import { isInsideProject } from "@/lib/tex/project";
 import {
 	invalidateTexProjectIndex,
@@ -114,7 +115,6 @@ import { createAutosave, type SaveTarget } from "@/lib/workspace/autosave";
 import { dockHandle } from "@/lib/workspace/dock-registry";
 import { getTabs } from "@/lib/workspace/store";
 import { isCanonicalView, legacyPaneKindFromId } from "@/lib/workspace/tabs";
-import { bindTexOutline } from "@/lib/workspace/tex-outline-bridge";
 import { registerTextEditorFlusher } from "@/lib/workspace/text-editor-flush";
 import { isTexPath, textLanguageIdForPath } from "@/lib/workspace/viewer";
 import { writingStore } from "@/lib/writing/store";

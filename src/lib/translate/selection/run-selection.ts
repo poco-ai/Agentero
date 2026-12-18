@@ -17,11 +17,6 @@ import i18n from "@/i18n";
 import { type AgentResultPayload, attachAgentRun, runOnce } from "@/lib/agent";
 import type { AgentRunRefs } from "@/lib/agent/run-attach";
 import { errorText } from "@/lib/core/error";
-import {
-	evictAgentTranslateSessionId,
-	getAgentTranslateSessionId,
-	setAgentTranslateSessionId,
-} from "@/lib/pdf/translate/agent-session-cache";
 import { loadSettings } from "@/lib/settings";
 import { notifyError } from "@/lib/shell/notify";
 import {
@@ -43,6 +38,11 @@ import {
 	lookupDictionary,
 	renderDictionaryEntries,
 } from "@/lib/translate/lexicon";
+import {
+	evictAgentTranslateSessionId,
+	getAgentTranslateSessionId,
+	setAgentTranslateSessionId,
+} from "@/lib/translate/selection/agent-session-cache";
 import type {
 	SelectionTranslateMode,
 	TranslateTask,

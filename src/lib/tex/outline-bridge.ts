@@ -1,12 +1,12 @@
 /**
  * Live outline of the active TeX editor. The editor publishes; the sidebar
- * panel only reads. Kept next to the flush registry so workspace UI does
+ * panel only reads. Kept next to the TeX domain stores so workspace UI does
  * not import the CodeMirror chunk.
  */
 
 import { createStore } from "zustand/vanilla";
 import type { TexOutlineItem } from "@/lib/tex/outline";
-import { normalizeTabPath } from "@/lib/workspace/tabs";
+import { normalizePathKey } from "@/lib/vault/path";
 
 export type TexOutlineSnapshot = {
 	path: string;
@@ -38,7 +38,7 @@ export function bindTexOutline(path: string): {
 	) => void;
 	unbind: () => void;
 } {
-	const key = normalizeTabPath(path);
+	const key = normalizePathKey(path);
 	const token = Symbol(key);
 	owners.set(key, token);
 	return {
