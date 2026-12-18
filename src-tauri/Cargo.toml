@@ -73,7 +73,6 @@ sha2 = { workspace = true }
 hex = { workspace = true }
 walkdir = { workspace = true }
 base64 = { workspace = true }
-encoding_rs = "0.8.44"
 urlencoding = { workspace = true }
 url = { workspace = true }
 os_info = "3"
