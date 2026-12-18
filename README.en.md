@@ -35,8 +35,6 @@ Select a passage to translate it, highlight the evidence, and leave a comment in
 
 ![A translated passage, a yellow highlight, and a margin note on page 2 of the MAE paper](.github/readme/reading.webp)
 
-![check the connection map of the paper](.github/readme/connectionmap.webp)
-
 <details>
 <summary>See the PDF alongside Markdown notes</summary>
 
