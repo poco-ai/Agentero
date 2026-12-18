@@ -135,11 +135,20 @@ pub fn sync_zotero(
 
         if args.push_notes {
             progress(0, 0, "push");
-            match push::push_notes(vault, zotero_dir, &push_candidates, |current, total| {
-                progress(current, total, "push")
-            }) {
+            // Never re-key or overwrite a note for a paper skipped by pull.
+            let conflicted: std::collections::HashSet<_> =
+                out.conflicts.iter().map(|c| &c.paper_path).collect();
+            push_candidates.retain(|c| !conflicted.contains(&c.path));
+            match push::push_notes(
+                vault,
+                zotero_dir,
+                &push_candidates,
+                args.force_push,
+                |current, total| progress(current, total, "push"),
+            ) {
                 Ok(report) => {
                     out.notes_pushed = report.pushed;
+                    out.conflicts.extend(report.conflicts);
                 }
                 Err(e) => out.errors.push(e.to_string()),
             }

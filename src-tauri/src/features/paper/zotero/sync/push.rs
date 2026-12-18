@@ -8,11 +8,10 @@
 //!   paper id); user-written notes are never touched.
 //! - One transaction for the whole pass; any failure rolls everything back.
 //!
-//! Known boundary (verified against a real Zotero 7 library): `items` /
-//! `itemNotes` have no triggers feeding `syncQueue`, so pushed notes show up
-//! in local Zotero but are not auto-queued for Zotero cloud sync until the
-//! user edits them inside Zotero. Documented in identifier-lookup.md §17.
+//! Zotero's getUnsynced selects items with synced=0. syncQueue is for
+//! unresolved remote changes, not an outbound upload queue.
 
+use super::SyncConflict;
 use crate::core::error::AppError;
 use crate::features::paper::zotero::codec;
 use rusqlite::{params, Connection};
@@ -37,6 +36,7 @@ pub struct PushCandidate {
 pub struct PushReport {
     pub pushed: usize,
     pub backup_path: Option<String>,
+    pub conflicts: Vec<SyncConflict>,
 }
 
 /// Push vault notes into Zotero. See module docs for the safety contract.
@@ -44,6 +44,7 @@ pub fn push_notes(
     vault: &Path,
     zotero_dir: &Path,
     candidates: &[PushCandidate],
+    force_push: bool,
     progress: impl Fn(usize, usize),
 ) -> Result<PushReport, AppError> {
     if candidates.is_empty() {
@@ -75,6 +76,7 @@ pub fn push_notes(
     let tx = conn.unchecked_transaction()?;
     let mut failures: Vec<String> = Vec::new();
     let mut pushed = 0usize;
+    let mut conflicts = Vec::new();
     for (idx, cand) in candidates.iter().enumerate() {
         progress(idx, total);
         let notes_md =
@@ -101,15 +103,23 @@ pub fn push_notes(
         // worth mirroring. Only when the shell shape is actually detected is
         // it safe to reclaim a stale marked note.
         let beyond_shell = codec::strip_shell(&cleaned);
-        if beyond_shell != cleaned && beyond_shell.trim().is_empty() {
-            if let Err(e) = trash_marked_note(&tx, cand.zotero_item_id, &cand.paper_id) {
-                failures.push(format!("{}: {e}", cand.path));
-            }
-            continue;
-        }
-        let html = codec::wrap_sync_html(&cand.paper_id, &codec::markdown_to_html(&cleaned));
-        match upsert_marked_note(&tx, cand.zotero_item_id, &cand.paper_id, &html) {
-            Ok(()) => pushed += 1,
+        let shell_only = beyond_shell != cleaned && beyond_shell.trim().is_empty();
+        let html = (!shell_only)
+            .then(|| codec::wrap_sync_html(&cand.paper_id, &codec::markdown_to_html(&cleaned)));
+        match upsert_marked_note(
+            &tx,
+            cand.zotero_item_id,
+            &cand.paper_id,
+            html.as_deref(),
+            force_push,
+        ) {
+            Ok(WriteOutcome::Pushed) => pushed += 1,
+            Ok(WriteOutcome::Unchanged) => {}
+            Ok(WriteOutcome::Conflict(reason)) => conflicts.push(SyncConflict {
+                paper_path: cand.path.clone(),
+                title: cand.path.clone(),
+                reason: reason.to_string(),
+            }),
             Err(e) => failures.push(format!("{}: {e}", cand.path)),
         }
     }
@@ -129,23 +139,34 @@ pub fn push_notes(
     Ok(PushReport {
         pushed,
         backup_path: Some(backup.to_string_lossy().to_string()),
+        conflicts,
     })
 }
 
-/// Create or replace this parent item's Agentero-marked child note.
-///
-/// Matching is deliberately loose (`agentero:sync paper=<id>` signature,
-/// escaped or not): Zotero may have escaped an earlier, malformed push, and
-/// the note must still be reclaimed instead of duplicated. When several
-/// matches exist (damage from earlier versions), the first is updated and the
-/// rest are moved to Zotero's trash. Identical content is left untouched.
+enum WriteOutcome {
+    Pushed,
+    Unchanged,
+    Conflict(&'static str),
+}
+
+struct MarkedNote {
+    id: i64,
+    html: String,
+    title: Option<String>,
+    key: String,
+    local_only: bool,
+    same_library_note: bool,
+}
+
+/// Mirror a note, or trash stale copies when only the paper shell remains.
+/// Validate every match before changing any of them, including duplicates.
 fn upsert_marked_note(
     tx: &Connection,
     parent_item_id: i64,
     paper_id: &str,
-    html: &str,
-) -> Result<(), AppError> {
-    // The note row must live in the parent's library.
+    html: Option<&str>,
+    force_push: bool,
+) -> Result<WriteOutcome, AppError> {
     let library_id: i64 = tx
         .query_row(
             "SELECT libraryID FROM items WHERE itemID = ?1",
@@ -154,83 +175,143 @@ fn upsert_marked_note(
         )
         .map_err(|_| AppError::message(format!("Zotero parent item {parent_item_id} not found")))?;
 
-    // Every Agentero note for exactly this paper under this parent — raw or
-    // escaped marker forms alike. `_`/`%` in paper ids must not act as LIKE
-    // wildcards (ids like `10_1016_j_neucom…` exist).
-    let marker_like = format!(
-        "%{}%",
-        like_escape(&format!("agentero:sync paper={paper_id}"))
-    );
-    let mut stmt = tx
-        .prepare(
-            "SELECT n.itemID, n.note FROM itemNotes n
-             WHERE n.parentItemID = ?1
-               AND n.itemID NOT IN (SELECT itemID FROM deletedItems)
-               AND n.note LIKE ?2 ESCAPE '\\'
-             ORDER BY n.itemID",
-        )
-        .map_err(|e| AppError::message(format!("prepare note lookup: {e}")))?;
-    let mut existing: Vec<(i64, String)> = stmt
-        .query_map(params![parent_item_id, marker_like], |r| {
-            Ok((r.get(0)?, r.get(1)?))
-        })
-        .map_err(|e| AppError::message(format!("lookup existing notes: {e}")))?
-        .collect::<Result<_, _>>()
-        .map_err(|e| AppError::message(format!("read existing notes: {e}")))?;
+    // Match the delimiter after the literal id: paper=x must not match x2,
+    // and underscores/percent signs in paper ids aren't LIKE wildcards.
+    let signature = format!("{}{paper_id} ", codec::SYNC_SIGNATURE);
+    let mut stmt = tx.prepare(
+        "SELECT n.itemID, n.note, n.title, i.key, i.version = 0 AND i.synced = 0,
+                i.libraryID = ?3 AND t.typeName = 'note'
+         FROM itemNotes n JOIN items i USING (itemID) JOIN itemTypes t USING (itemTypeID)
+         WHERE n.parentItemID = ?1 AND instr(n.note, ?2) > 0
+           AND n.itemID NOT IN (SELECT itemID FROM deletedItems)
+         ORDER BY n.itemID",
+    )?;
+    let existing = stmt
+        .query_map(params![parent_item_id, signature, library_id], |r| {
+            Ok(MarkedNote {
+                id: r.get(0)?,
+                html: r.get(1)?,
+                title: r.get(2)?,
+                key: r.get(3)?,
+                local_only: r.get(4)?,
+                same_library_note: r.get(5)?,
+            })
+        })?
+        .collect::<Result<Vec<_>, _>>()?;
     drop(stmt);
 
-    match existing.len() {
-        0 => {
-            let note_type_id: i64 = tx
-                .query_row(
-                    "SELECT itemTypeID FROM itemTypes WHERE typeName = 'note'",
-                    [],
-                    |r| r.get(0),
-                )
-                .map_err(|e| AppError::message(format!("note itemType missing: {e}")))?;
-            let key = zotero_key();
-            tx.execute(
-                "INSERT INTO items (itemTypeID, libraryID, key, dateAdded, dateModified, clientDateModified)
-                 VALUES (?1, ?2, ?3, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)",
-                params![note_type_id, library_id, key],
-            )
-            .map_err(|e| AppError::message(format!("insert note item: {e}")))?;
-            let note_id: i64 = tx
-                .query_row("SELECT last_insert_rowid()", [], |r| r.get(0))
-                .map_err(|e| AppError::message(format!("note item id: {e}")))?;
-            tx.execute(
-                "INSERT INTO itemNotes (itemID, parentItemID, note) VALUES (?1, ?2, ?3)",
-                params![note_id, parent_item_id, html],
-            )
-            .map_err(|e| AppError::message(format!("insert itemNotes row: {e}")))?;
+    for note in &existing {
+        let raw = codec::marked_paper_id(&note.html).as_deref() == Some(paper_id)
+            && note.html.contains(codec::MARKER_CLOSE);
+        // Older Zotero editors escaped the whole note. A complete escaped
+        // pair can still be replaced, but is never evidence for a key change.
+        let escaped = note.html.contains(&format!("&lt;!-- {signature}--&gt;"))
+            && note.html.contains("&lt;!-- /agentero:sync --&gt;");
+        if !note.same_library_note
+            || note.html.matches(codec::SYNC_SIGNATURE).count() != 1
+            || !(raw || escaped)
+        {
+            return Ok(WriteOutcome::Conflict(
+                "Ambiguous Agentero note marker or parent library",
+            ));
         }
-        _ => {
-            let (keep_id, keep_note) = existing.remove(0);
-            // Content unchanged → no write (avoids pointless churn each sync).
-            if keep_note != html {
-                tx.execute(
-                    "UPDATE itemNotes SET note = ?2 WHERE itemID = ?1",
-                    params![keep_id, html],
-                )
-                .map_err(|e| AppError::message(format!("update note {keep_id}: {e}")))?;
-                tx.execute(
-                    "UPDATE items SET dateModified = CURRENT_TIMESTAMP,
-                                       clientDateModified = CURRENT_TIMESTAMP
-                     WHERE itemID = ?1",
-                    params![keep_id],
-                )
-                .map_err(|e| AppError::message(format!("touch note item {keep_id}: {e}")))?;
-            }
-            // Earlier versions could create duplicates; reclaim them into the
-            // Zotero trash (recoverable), never hard-delete.
-            for (dup_id, _) in &existing {
-                tx.execute(
-                    "INSERT OR IGNORE INTO deletedItems (itemID) VALUES (?1)",
-                    params![dup_id],
-                )
-                .map_err(|e| AppError::message(format!("trash duplicate note {dup_id}: {e}")))?;
-            }
+        if valid_key(&note.key) {
+            continue;
         }
+        // Don't rename a personal note that merely quotes a marked block.
+        let owned = codec::marked_inner_html(&note.html)
+            .is_some_and(|body| codec::wrap_sync_html(paper_id, &body) == note.html);
+        if !owned
+            || !legacy_key(&note.key)
+            || !note.local_only
+            || has_sync_record(tx, library_id, &note.key)?
+        {
+            return Ok(WriteOutcome::Conflict(
+                "Cannot safely change this Zotero note key",
+            ));
+        }
+        if !force_push {
+            return Ok(WriteOutcome::Conflict(
+                "Legacy note key: use Force re-push to repair it",
+            ));
+        }
+    }
+
+    // This must run even when the HTML is unchanged. Never rename an
+    // uploaded object, change the itemID, or manipulate Zotero's sync tables.
+    let mut repaired = false;
+    for note in existing.iter().filter(|n| !valid_key(&n.key)) {
+        let key = available_key(tx, library_id, Some(note.key.to_ascii_uppercase()))?;
+        tx.execute(
+            "UPDATE items SET key = ?2 WHERE itemID = ?1",
+            params![note.id, key],
+        )?;
+        repaired = true;
+    }
+
+    // Keep the first matching note unless the vault contains only a shell.
+    for dup in existing.iter().skip(usize::from(html.is_some())) {
+        tx.execute(
+            "INSERT OR IGNORE INTO deletedItems (itemID) VALUES (?1)",
+            params![dup.id],
+        )?;
+    }
+    let Some(html) = html else {
+        return Ok(WriteOutcome::Unchanged);
+    };
+
+    if let Some(note) = existing.first() {
+        if note.html == html {
+            // The display title is local metadata. Backfilling it alone
+            // should not dirty an already-synced item or touch its parent.
+            if note.title.as_deref().is_none_or(str::is_empty) {
+                let title = codec::note_title(html);
+                if note.title.as_deref() != Some(&title) {
+                    tx.execute(
+                        "UPDATE itemNotes SET title = ?2 WHERE itemID = ?1",
+                        params![note.id, title],
+                    )?;
+                }
+            }
+            return Ok(if repaired {
+                WriteOutcome::Pushed
+            } else {
+                WriteOutcome::Unchanged
+            });
+        }
+        tx.execute(
+            "UPDATE itemNotes SET note = ?2, title = ?3 WHERE itemID = ?1",
+            params![note.id, html, codec::note_title(html)],
+        )?;
+        tx.execute(
+            "UPDATE items SET dateModified = CURRENT_TIMESTAMP,
+                              clientDateModified = CURRENT_TIMESTAMP, synced = 0
+             WHERE itemID = ?1",
+            params![note.id],
+        )?;
+    } else {
+        let note_type_id: i64 = tx
+            .query_row(
+                "SELECT itemTypeID FROM itemTypes WHERE typeName = 'note'",
+                [],
+                |r| r.get(0),
+            )
+            .map_err(|e| AppError::message(format!("note itemType missing: {e}")))?;
+        let key = available_key(tx, library_id, None)?;
+        tx.execute(
+            "INSERT INTO items (itemTypeID, libraryID, key, dateAdded, dateModified, clientDateModified, synced)
+             VALUES (?1, ?2, ?3, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, 0)",
+            params![note_type_id, library_id, key],
+        )?;
+        tx.execute(
+            "INSERT INTO itemNotes (itemID, parentItemID, note, title) VALUES (?1, ?2, ?3, ?4)",
+            params![
+                tx.last_insert_rowid(),
+                parent_item_id,
+                html,
+                codec::note_title(html)
+            ],
+        )?;
     }
 
     // Touch the parent so Zotero's item list shows an updated timestamp.
@@ -241,19 +322,7 @@ fn upsert_marked_note(
         params![parent_item_id],
     )
     .map_err(|e| AppError::message(format!("touch parent item {parent_item_id}: {e}")))?;
-    Ok(())
-}
-
-/// Escape LIKE wildcards so paper ids match literally.
-fn like_escape(s: &str) -> String {
-    let mut out = String::with_capacity(s.len());
-    for c in s.chars() {
-        if matches!(c, '%' | '_' | '\\') {
-            out.push('\\');
-        }
-        out.push(c);
-    }
-    out
+    Ok(WriteOutcome::Pushed)
 }
 
 /// Normalized plain-text of this parent's non-Agentero child notes. Blocks
@@ -277,25 +346,6 @@ fn existing_note_texts(tx: &Connection, parent_item_id: i64) -> Result<Vec<Strin
         .iter()
         .map(|html| codec::normalize_for_compare(&codec::html_to_markdown(html)))
         .collect())
-}
-
-/// Move this parent's Agentero-marked note (if any) into Zotero's trash —
-/// used when the vault no longer has anything worth mirroring. Recoverable.
-fn trash_marked_note(tx: &Connection, parent_item_id: i64, paper_id: &str) -> Result<(), AppError> {
-    let marker_like = format!(
-        "%{}%",
-        like_escape(&format!("agentero:sync paper={paper_id}"))
-    );
-    tx.execute(
-        "INSERT OR IGNORE INTO deletedItems (itemID)
-         SELECT n.itemID FROM itemNotes n
-         WHERE n.parentItemID = ?1
-           AND n.itemID NOT IN (SELECT itemID FROM deletedItems)
-           AND n.note LIKE ?2 ESCAPE '\\'",
-        params![parent_item_id, marker_like],
-    )
-    .map_err(|e| AppError::message(format!("trash stale marked note: {e}")))?;
-    Ok(())
 }
 
 /// Copy `zotero.sqlite` (+wal/shm) into `<zotero_dir>/agentero-backups/`,
@@ -353,15 +403,65 @@ fn prune_old_backups(backups_dir: &Path) {
     }
 }
 
-/// Fresh 8-char Zotero-style item key (base32 without 0/1/l/o).
+// Zotero.Utilities.allowedKeyChars includes L but excludes 0, 1 and O.
+const KEY_CHARS: &[u8] = b"23456789ABCDEFGHIJKLMNPQRSTUVWXYZ";
+
+fn valid_key(key: &str) -> bool {
+    key.len() == 8 && key.bytes().all(|c| KEY_CHARS.contains(&c))
+}
+
+fn legacy_key(key: &str) -> bool {
+    key.len() == 8
+        && key.bytes().any(|c| c.is_ascii_lowercase())
+        && key
+            .bytes()
+            .all(|c| b"23456789abcdefghijkmnpqrstuvwxyz".contains(&c))
+}
+
 fn zotero_key() -> String {
-    const ALPHABET: &[u8; 32] = b"23456789abcdefghijkmnpqrstuvwxyz";
-    uuid::Uuid::new_v4()
-        .as_bytes()
-        .iter()
+    // Use only fully random UUID bytes (skip version/variant) and reject
+    // the incomplete last group, since 33 doesn't divide 256.
+    std::iter::repeat_with(uuid::Uuid::new_v4)
+        .flat_map(|id| id.into_bytes().into_iter().take(6))
+        .map(usize::from)
+        .filter(|&b| b < 256 / KEY_CHARS.len() * KEY_CHARS.len())
         .take(8)
-        .map(|b| ALPHABET[(b % 32) as usize] as char)
+        .map(|b| KEY_CHARS[b % KEY_CHARS.len()] as char)
         .collect()
+}
+
+fn has_sync_record(tx: &Connection, library_id: i64, key: &str) -> Result<bool, AppError> {
+    let mut stmt = tx.prepare_cached(
+        "SELECT EXISTS (
+            SELECT 1 FROM syncObjectTypes t WHERE t.name = 'item' AND (
+                EXISTS (SELECT 1 FROM syncCache WHERE libraryID = ?1 AND key = ?2 AND syncObjectTypeID = t.syncObjectTypeID)
+                OR EXISTS (SELECT 1 FROM syncQueue WHERE libraryID = ?1 AND key = ?2 AND syncObjectTypeID = t.syncObjectTypeID)
+                OR EXISTS (SELECT 1 FROM syncDeleteLog WHERE libraryID = ?1 AND key = ?2 AND syncObjectTypeID = t.syncObjectTypeID)
+            )
+        )",
+    )?;
+    Ok(stmt.query_row(params![library_id, key], |r| r.get(0))?)
+}
+
+fn available_key(
+    tx: &Connection,
+    library_id: i64,
+    preferred: Option<String>,
+) -> Result<String, AppError> {
+    let mut stmt =
+        tx.prepare_cached("SELECT EXISTS(SELECT 1 FROM items WHERE libraryID = ?1 AND key = ?2)")?;
+    for key in preferred
+        .into_iter()
+        .chain(std::iter::repeat_with(zotero_key).take(8))
+    {
+        let taken: bool = stmt.query_row(params![library_id, key], |r| r.get(0))?;
+        if !taken && !has_sync_record(tx, library_id, &key)? {
+            return Ok(key);
+        }
+    }
+    Err(AppError::message(
+        "Could not allocate a unique Zotero note key",
+    ))
 }
 
 #[cfg(test)]
@@ -370,11 +470,15 @@ mod tests {
 
     #[test]
     fn zotero_key_shape() {
-        let key = zotero_key();
-        assert_eq!(key.len(), 8);
-        assert!(key
-            .chars()
-            .all(|c| "23456789abcdefghijkmnpqrstuvwxyz".contains(c)));
+        for _ in 0..128 {
+            let key = zotero_key();
+            assert_eq!(key.len(), 8);
+            assert!(key
+                .chars()
+                .all(|c| "23456789ABCDEFGHIJKLMNPQRSTUVWXYZ".contains(c)));
+        }
+        assert!(valid_key("LAMP2345"));
+        assert!(!valid_key("lamp2345"));
     }
 
     #[tokio::test]
@@ -386,23 +490,7 @@ mod tests {
         ));
         let zdir = base.join("zotero");
         fs::create_dir_all(&zdir).unwrap();
-        // Minimal Zotero-shaped schema.
-        {
-            let conn = Connection::open(zdir.join("zotero.sqlite")).unwrap();
-            conn.execute_batch(
-                "CREATE TABLE itemTypes (itemTypeID INTEGER PRIMARY KEY, typeName TEXT);
-                 CREATE TABLE items (itemID INTEGER PRIMARY KEY, itemTypeID INT NOT NULL,
-                     libraryID INT NOT NULL, key TEXT NOT NULL,
-                     dateAdded TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-                     dateModified TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-                     clientDateModified TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP);
-                 CREATE TABLE itemNotes (itemID INTEGER, parentItemID INT, note TEXT, title TEXT);
-                 CREATE TABLE deletedItems (itemID INTEGER);
-                 INSERT INTO itemTypes VALUES (14,'journalArticle'),(28,'note');
-                 INSERT INTO items (itemID, itemTypeID, libraryID, key) VALUES (4, 14, 1, 'abcd2345');",
-            )
-            .unwrap();
-        }
+        setup_db(&zdir);
         let vault = base.join("vault");
         fs::create_dir_all(vault.join("papers/x")).unwrap();
         fs::write(vault.join("papers/x/NOTES.md"), "# My note\n\nhello world").unwrap();
@@ -414,7 +502,7 @@ mod tests {
         };
 
         // First push creates the marked child note.
-        let r1 = push_notes(&vault, &zdir, std::slice::from_ref(&cand), |_, _| {}).unwrap();
+        let r1 = push_notes(&vault, &zdir, std::slice::from_ref(&cand), false, |_, _| {}).unwrap();
         assert_eq!(r1.pushed, 1);
         assert!(r1.backup_path.is_some());
         let conn = Connection::open(zdir.join("zotero.sqlite")).unwrap();
@@ -422,26 +510,74 @@ mod tests {
             .query_row("SELECT COUNT(*) FROM itemNotes", [], |r| r.get(0))
             .unwrap();
         assert_eq!(count, 1);
-        let note: String = conn
-            .query_row("SELECT note FROM itemNotes LIMIT 1", [], |r| r.get(0))
-            .unwrap();
+        let read_note = |db: &Connection| -> (i64, String, String, String, i64, i64) {
+            db.query_row(
+                "SELECT itemID, key, note, title, synced, version
+                 FROM itemNotes JOIN items USING (itemID) WHERE parentItemID = 4",
+                [],
+                |r| {
+                    Ok((
+                        r.get(0)?,
+                        r.get(1)?,
+                        r.get(2)?,
+                        r.get(3)?,
+                        r.get(4)?,
+                        r.get(5)?,
+                    ))
+                },
+            )
+            .unwrap()
+        };
+        let (id, key, note, title, synced, _) = read_note(&conn);
+        assert!(valid_key(&key));
         assert!(note.contains("agentero:sync paper=x"));
         assert!(note.contains("hello world"));
+        assert_eq!(title, "My note");
+        assert_eq!(synced, 0);
         // Backup exists on disk.
         assert!(zdir.join("agentero-backups").is_dir());
+        // Simulate a never-uploaded note from the lowercase-key writer.
+        conn.execute("UPDATE items SET key = 'abcd6789' WHERE itemID = ?1", [id])
+            .unwrap();
+        conn.execute("UPDATE itemNotes SET title = NULL WHERE itemID = ?1", [id])
+            .unwrap();
+        drop(conn);
+        let push = |force| {
+            push_notes(&vault, &zdir, std::slice::from_ref(&cand), force, |_, _| {}).unwrap()
+        };
+        assert_eq!(push(false).conflicts.len(), 1);
+        assert_eq!(push(true).pushed, 1);
+        let conn = Connection::open(zdir.join("zotero.sqlite")).unwrap();
+        assert_eq!(read_note(&conn), (id, "ABCD6789".into(), note, title, 0, 0));
+        conn.execute(
+            "UPDATE items SET synced = 1, version = 42 WHERE itemID = ?1",
+            [id],
+        )
+        .unwrap();
+        drop(conn);
+        assert_eq!(push(true).pushed, 0);
+        let conn = Connection::open(zdir.join("zotero.sqlite")).unwrap();
+        assert_eq!(read_note(&conn).4, 1);
         drop(conn);
 
         // Second push replaces in place (still exactly one note).
-        fs::write(vault.join("papers/x/NOTES.md"), "# My note\n\nupdated body").unwrap();
-        push_notes(&vault, &zdir, std::slice::from_ref(&cand), |_, _| {}).unwrap();
+        fs::write(
+            vault.join("papers/x/NOTES.md"),
+            "# 中文 **标题** &amp; A\n\nupdated body",
+        )
+        .unwrap();
+        push(false);
         let conn = Connection::open(zdir.join("zotero.sqlite")).unwrap();
         let count: i64 = conn
             .query_row("SELECT COUNT(*) FROM itemNotes", [], |r| r.get(0))
             .unwrap();
         assert_eq!(count, 1);
-        let note: String = conn
-            .query_row("SELECT note FROM itemNotes LIMIT 1", [], |r| r.get(0))
-            .unwrap();
+        let (updated_id, key, note, title, synced, version) = read_note(&conn);
+        assert_eq!(
+            (updated_id, key.as_str(), synced, version),
+            (id, "ABCD6789", 0, 42)
+        );
+        assert_eq!(title, "中文 标题 & A");
         assert!(note.contains("updated body"));
 
         // A user note without markers is never touched.
@@ -456,7 +592,7 @@ mod tests {
         )
         .unwrap();
         drop(conn);
-        push_notes(&vault, &zdir, std::slice::from_ref(&cand), |_, _| {}).unwrap();
+        push(true);
         let conn = Connection::open(zdir.join("zotero.sqlite")).unwrap();
         let user_note: String = conn
             .query_row("SELECT note FROM itemNotes WHERE itemID = 9", [], |r| {
@@ -481,11 +617,17 @@ mod tests {
                  libraryID INT NOT NULL, key TEXT NOT NULL,
                  dateAdded TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
                  dateModified TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-                 clientDateModified TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP);
+                 clientDateModified TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                 synced INT NOT NULL DEFAULT 0, version INT NOT NULL DEFAULT 0, UNIQUE(libraryID, key));
+             CREATE TABLE syncObjectTypes(syncObjectTypeID INTEGER PRIMARY KEY, name TEXT);
+             INSERT INTO syncObjectTypes VALUES(3, 'item');
+             CREATE TABLE syncCache(libraryID INT, key TEXT, syncObjectTypeID INT);
+             CREATE TABLE syncQueue(libraryID INT, key TEXT, syncObjectTypeID INT);
+             CREATE TABLE syncDeleteLog(libraryID INT, key TEXT, syncObjectTypeID INT);
              CREATE TABLE itemNotes (itemID INTEGER, parentItemID INT, note TEXT, title TEXT);
              CREATE TABLE deletedItems (itemID INTEGER);
              INSERT INTO itemTypes VALUES (14,'journalArticle'),(28,'note');
-             INSERT INTO items (itemID, itemTypeID, libraryID, key) VALUES (4, 14, 1, 'abcd2345')",
+             INSERT INTO items (itemID, itemTypeID, libraryID, key) VALUES (4, 14, 1, 'ABCD2345')",
         )
         .unwrap();
     }
@@ -526,7 +668,7 @@ mod tests {
             paper_id: "x".into(),
             path: "papers/x".into(),
         };
-        push_notes(&vault, &zdir, std::slice::from_ref(&cand), |_, _| {}).unwrap();
+        push_notes(&vault, &zdir, std::slice::from_ref(&cand), false, |_, _| {}).unwrap();
         let conn = Connection::open(zdir.join("zotero.sqlite")).unwrap();
         let note: String = conn
             .query_row(
@@ -555,7 +697,7 @@ mod tests {
         {
             let conn = Connection::open(zdir.join("zotero.sqlite")).unwrap();
             conn.execute(
-                "INSERT INTO items (itemID, itemTypeID, libraryID, key) VALUES (7, 28, 1, 'mark1234')",
+                "INSERT INTO items (itemID, itemTypeID, libraryID, key) VALUES (7, 28, 1, 'MARK2345')",
                 [],
             )
             .unwrap();
@@ -577,7 +719,7 @@ mod tests {
             paper_id: "x".into(),
             path: "papers/x".into(),
         };
-        push_notes(&vault, &zdir, std::slice::from_ref(&cand), |_, _| {}).unwrap();
+        push_notes(&vault, &zdir, std::slice::from_ref(&cand), false, |_, _| {}).unwrap();
         let conn = Connection::open(zdir.join("zotero.sqlite")).unwrap();
         let trashed: i64 = conn
             .query_row(
