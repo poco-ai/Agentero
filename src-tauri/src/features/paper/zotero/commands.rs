@@ -52,8 +52,11 @@ pub async fn zotero_migrate(
         });
     };
     let note_mode = crate::features::paper::import::note_mode_from_app(&app);
+    let on_imported = |vault: &std::path::Path, path: &str| {
+        crate::features::jobs::spawn_parse_body_after_assets(Some(&app), vault, path, false);
+    };
     op.finish_result_ok_extra(
-        migrate_zotero(args, report, Some(&app), note_mode).await,
+        migrate_zotero(args, report, Some(&on_imported), note_mode).await,
         |r| {
             format!(
                 "imported={} skipped={} ignored_unsupported={} merged_duplicates={} relocated={} notes_added={} standalone_notes={}",

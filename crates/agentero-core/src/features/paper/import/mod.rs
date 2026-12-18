@@ -19,6 +19,7 @@ pub mod download;
 pub mod institution_proxy;
 pub mod openreview;
 pub mod recognize;
+pub mod remote_ops;
 pub mod search_router;
 pub mod skill;
 pub mod web_verify;

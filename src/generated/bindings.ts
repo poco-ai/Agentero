@@ -948,13 +948,6 @@ export const commands = {
 	sidebarBrowserSnapshot: (viewId: string, options?: InvokeOptions) => typedError<PromptImage | null, ErrorBody_Serialize>(__TAURI_INVOKE("sidebar_browser_snapshot", { viewId }, options)),
 	sidebarBrowserCookieCommand: (viewId: string, command: BrowserCookieCommand, options?: InvokeOptions) => typedError<BrowserCookieResult_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("sidebar_browser_cookie_command", { viewId, command }, options)),
 	sidebarBrowserAnnotationCommand: (viewId: string, command: BrowserAnnotationCommand, options?: InvokeOptions) => typedError<BrowserAnnotationCapture_Serialize | null, ErrorBody_Serialize>(__TAURI_INVOKE("sidebar_browser_annotation_command", { viewId, command }, options)),
-	/**
-	 * Detect available LaTeX engines on the system.
-	 * Returns the engines that can actually compile — latexmk (the orchestrator)
-	 * and the engine binary must both exist. Engines not present on the host are
-	 * omitted (not greyed out); without latexmk the list is empty and the compile
-	 * button stays hidden.
-	 */
 	detectLatexEngines: (options?: InvokeOptions) => typedError<LatexEngine_Serialize[], ErrorBody_Serialize>(__TAURI_INVOKE("detect_latex_engines", undefined, options)),
 	rtexStatus: (options?: InvokeOptions) => typedError<RtexStatus_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("rtex_status", undefined, options)),
 	rtexStart: (texPath: string, vaultPath: string, fresh: boolean, options?: InvokeOptions) => typedError<RtexStartResult, ErrorBody_Serialize>(__TAURI_INVOKE("rtex_start", { texPath, vaultPath, fresh }, options)),
@@ -974,25 +967,7 @@ export const commands = {
 	 * must never become a general filesystem read for the WebView.
 	 */
 	rtexReadTexFile: (sessionId: string, path: string, options?: InvokeOptions) => typedError<string, ErrorBody_Serialize>(__TAURI_INVOKE("rtex_read_tex_file", { sessionId, path }, options)),
-	/**
-	 * Clean the regenerable LaTeX intermediates for one source (`latexmk -c`):
-	 * drops `.aux` / `.log` / `.fls` / `.fdb_latexmk` / … while keeping the PDF.
-	 *
-	 * This is the escape hatch for latexmk's stuck state after a failed run:
-	 * its fingerprint database (`*.fdb_latexmk`) records the failure, and with
-	 * an unchanged source it then refuses to recompile — "Nothing to do …
-	 * pdflatex gave an error in previous invocation". Clearing the
-	 * intermediates resets that database so the next compile is a full run.
-	 */
 	cleanLatexAuxFiles: (texPath: string, options?: InvokeOptions) => typedError<null, ErrorBody_Serialize>(__TAURI_INVOKE("clean_latex_aux_files", { texPath }, options)),
-	/**
-	 * Lint the in-memory TeX buffer with chktex — the rule set Overleaf and VS
-	 * Code's LaTeX Workshop run. Content goes in via stdin (`-I0`), so findings
-	 * track the live editor buffer rather than the last autosaved snapshot, and
-	 * chktex does not follow `\input`s (every open file lints itself). Returns an
-	 * empty list when chktex is absent: linting degrades to the language pack's
-	 * built-in checks instead of erroring on every keystroke.
-	 */
 	chktexLint: (texPath: string, content: string, options?: InvokeOptions) => typedError<LatexLintDiagnostic[], ErrorBody_Serialize>(__TAURI_INVOKE("chktex_lint", { texPath, content }, options)),
 	resolveLatexRoot: (texPath: string, vaultPath: string, options?: InvokeOptions) => typedError<LatexRoot, ErrorBody_Serialize>(__TAURI_INVOKE("resolve_latex_root", { texPath, vaultPath }, options)),
 	latexBuildArtifacts: (rootPath: string, build: LatexBuildOptions_Deserialize | null, options?: InvokeOptions) => typedError<LatexArtifacts, ErrorBody_Serialize>(__TAURI_INVOKE("latex_build_artifacts", { rootPath, build }, options)),
@@ -1042,7 +1017,7 @@ export const events = {
 	bridgePairRequest: makeEvent<BridgePairRequestEvent, BridgePairRequestEvent>("bridge:pair-request"),
 	catalogChanged: makeEvent<CatalogChangedEvent_Serialize, CatalogChangedEvent_Deserialize>("catalog:changed"),
 	cliWorkspace: makeEvent<WorkspaceCliRequestEvent_Serialize, WorkspaceCliRequestEvent_Deserialize>("cli:workspace"),
-	compileFinished: makeEvent<LatexCompileResult, LatexCompileResult>("compile:finished"),
+	compileFinished: makeEvent<CompileFinishedEvent, CompileFinishedEvent>("compile:finished"),
 	compileLog: makeEvent<CompileLogEvent, CompileLogEvent>("compile:log"),
 	connectorError: makeEvent<ConnectorErrorEvent_Serialize, ConnectorErrorEvent_Deserialize>("connector:error"),
 	connectorItemSaved: makeEvent<ConnectorItemSavedEvent, ConnectorItemSavedEvent>("connector:item-saved"),
@@ -4018,6 +3993,8 @@ export type CommitStatus =
 "deduped" |
 /**  `{parent}/{id}` already holds a paper (dir + NOTES or catalog row). */
 "skipped";
+
+export type CompileFinishedEvent = LatexCompileResult;
 
 export type CompileLogEvent = {
 	jobId: string,

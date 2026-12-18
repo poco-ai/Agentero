@@ -1,0 +1,33 @@
+[package]
+name = "agentero-remote"
+version = "0.20.5"
+edition = "2021"
+description = "Tauri-independent SSH/SFTP remote vault session, catalog mirror, and BYOA launch helpers"
+authors = ["you"]
+license = "MIT"
+publish = false
+
+[dependencies]
+agentero-core = { path = "../agentero-core" }
+async-trait = "0.1.91"
+chrono = { version = "0.4.46", default-features = false, features = ["clock", "std", "serde"] }
+dirs = { workspace = true }
+futures-util = { version = "0.3.34", features = ["sink"] }
+hex = "0.4.3"
+log = { workspace = true }
+rusqlite = { version = "0.44.0", features = ["bundled", "backup"] }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha2 = "0.11.3"
+specta = { version = "=2.0.0-rc.29", features = ["derive", "chrono04"] }
+tempfile = { workspace = true }
+tokio = { workspace = true, features = ["fs", "rt", "sync", "process", "io-util", "time", "macros"] }
+uuid = { version = "1.29.3", features = ["v4", "serde"] }
+walkdir = "3.1.1"
+which = "8.0.7"
+
+# openssh / sendfd are Unix-only (ControlMaster fd passing). Remote vault SFTP
+# is therefore unavailable on Windows until a portable backend lands.
+[target.'cfg(unix)'.dependencies]
+openssh = { version = "0.11.6", features = ["native-mux"] }
+openssh-sftp-client = { version = "0.15.12", features = ["openssh"] }

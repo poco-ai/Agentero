@@ -435,6 +435,10 @@ pub struct CompileLogEvent {
     pub line: String,
 }
 
+#[derive(Clone, serde::Serialize, specta::Type, tauri_specta::Event)]
+#[tauri_specta(event_name = "compile:finished")]
+pub struct CompileFinishedEvent(pub crate::features::compile::types::LatexCompileResult);
+
 /// Real-time LuaLaTeX event payload (`rtex:event`). Defined here so mobile
 /// targets also compile the contract while `features::rtex` stays desktop-only.
 #[derive(Clone, serde::Serialize, specta::Type)]
@@ -516,7 +520,7 @@ macro_rules! desktop_events {
             crate::app::events_contract::PaperAssetsReadyEvent,
             crate::app::events_contract::PaperRenamedEventPayload,
             crate::app::events_contract::CompileLogEvent,
-            crate::features::compile::types::LatexCompileResult,
+            crate::app::events_contract::CompileFinishedEvent,
             crate::app::events_contract::RtexEventEvt,
         ]
     };

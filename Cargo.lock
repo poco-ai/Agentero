@@ -95,6 +95,7 @@ dependencies = [
  "agent-client-protocol",
  "agentero-core",
  "agentero-mcp",
+ "agentero-remote",
  "apple-native-keyring-store",
  "async-trait",
  "axum",
@@ -122,8 +123,6 @@ dependencies = [
  "objc2-app-kit",
  "objc2-foundation",
  "objc2-web-kit",
- "openssh",
- "openssh-sftp-client",
  "os_info",
  "portable-pty",
  "posthog",
@@ -213,6 +212,7 @@ dependencies = [
  "dom_smoothie",
  "duckdb",
  "dunce",
+ "encoding_rs",
  "feed-rs",
  "flate2",
  "futures-util",
@@ -266,6 +266,31 @@ dependencies = [
  "tempfile",
  "tokio",
  "uuid",
+]
+
+[[package]]
+name = "agentero-remote"
+version = "0.20.5"
+dependencies = [
+ "agentero-core",
+ "async-trait",
+ "chrono",
+ "dirs",
+ "futures-util",
+ "hex",
+ "log",
+ "openssh",
+ "openssh-sftp-client",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "sha2 0.11.3",
+ "specta",
+ "tempfile",
+ "tokio",
+ "uuid",
+ "walkdir 3.1.1",
+ "which",
 ]
 
 [[package]]

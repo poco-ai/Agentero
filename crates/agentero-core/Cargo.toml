@@ -55,6 +55,7 @@ sha2 = "0.11.3"
 hex = "0.4.3"
 walkdir = "3.1.1"
 base64 = "0.23.1"
+encoding_rs = "0.8.44"
 # CNKI translate: AES-128-ECB `words` encryption (block-by-block, no ecb crate).
 aes = "0.9.4"
 urlencoding = "2"

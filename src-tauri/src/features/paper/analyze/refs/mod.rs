@@ -8,8 +8,6 @@
 pub use agentero_core::features::paper::analyze::refs::*;
 
 #[cfg(feature = "desktop")]
-pub mod claims_service;
-#[cfg(feature = "desktop")]
 pub mod commands;
 
 #[cfg(feature = "desktop")]
