@@ -485,6 +485,8 @@
 		"downloadPhaseParse": "正在解析 PDF",
 		"downloadPhaseAsset": "资源",
 		"downloadPhaseLayoutModel": "版面模型",
+		"downloadPhaseLatexRuntime": "TinyTeX",
+		"downloadPhaseLatexExtract": "正在解压 TinyTeX…",
 		"layoutModelDownload": "下载版面模型",
 		"layoutModelDetail": "魔搭 → HuggingFace · PP-DocLayoutV3",
 		"layoutAnalysis": "解析插图、表格、文字",

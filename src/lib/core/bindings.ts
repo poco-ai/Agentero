@@ -965,6 +965,9 @@ export const commands = {
 	 * button stays hidden.
 	 */
 	detectLatexEngines: (options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<LatexEngine_Serialize[]>>("detect_latex_engines", undefined, options),
+	latexInstallInfo: (options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<LatexInstallInfo_Serialize>>("latex_install_info", undefined, options),
+	installLatexRuntime: (taskId: string | null, options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<LatexEngine_Serialize[]>>("install_latex_runtime", { taskId }, options),
+	cancelLatexInstall: (taskId: string, options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<boolean>>("cancel_latex_install", { taskId }, options),
 	rtexStatus: (options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<RtexStatus_Serialize>>("rtex_status", undefined, options),
 	rtexStart: (texPath: string, vaultPath: string, fresh: boolean, options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<RtexStartResult>>("rtex_start", { texPath, vaultPath, fresh }, options),
 	rtexEdit: (sessionId: string, path: string, start: number, end: number, text: string, options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<null>>("rtex_edit", { sessionId, path, start, end, text }, options),
@@ -6354,6 +6357,26 @@ export type LatexEngine_Serialize = {
 	id: string,
 	label: string,
 	path: string | null,
+};
+
+export type LatexInstallInfo = LatexInstallInfo_Serialize | LatexInstallInfo_Deserialize;
+
+export type LatexInstallInfo_Deserialize = {
+	canInstall: boolean,
+	installedManaged: boolean,
+	installDir: string,
+	downloadUrl?: string | null,
+	manualCommand?: string | null,
+	proxyUrl?: string | null,
+};
+
+export type LatexInstallInfo_Serialize = {
+	canInstall: boolean,
+	installedManaged: boolean,
+	installDir: string,
+	downloadUrl: string | null,
+	manualCommand: string | null,
+	proxyUrl: string | null,
 };
 
 /**

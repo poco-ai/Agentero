@@ -121,6 +121,7 @@ import {
 import {
 	compileTexFile,
 	ensureTexEngines,
+	notifyMissingLatexEngine,
 	resolveTexPdfPath,
 	resolveTexRoot,
 	texCompileStore,
@@ -507,8 +508,7 @@ async function compileTexAndRefreshNow(
 		engines.length === 0 &&
 		!getTexProjectSettings(rootPath).recipe
 	) {
-		if (options?.explicit)
-			notifyError(i18n.t("sidebar:fileTree.noLatexEngine"));
+		if (options?.explicit) notifyMissingLatexEngine();
 		return;
 	}
 	cancelScheduledTexAutoBuild(rootPath);
@@ -594,7 +594,7 @@ export async function compileTexOnManualSave(path: string): Promise<void> {
 		engines.length === 0 &&
 		!getTexProjectSettings(root).recipe
 	) {
-		notifyError(i18n.t("sidebar:fileTree.noLatexEngine"));
+		notifyMissingLatexEngine();
 		return;
 	}
 	await compileTexOnSave(path);

@@ -2,6 +2,7 @@
 //! (latexmk orchestration with live log streaming, progress and cancel).
 
 mod diagnostics;
+pub mod install;
 pub mod project;
 pub mod root;
 mod runner;
@@ -32,37 +33,53 @@ pub struct LatexEngine {
     pub path: Option<String>,
 }
 
+/// Directory where Agentero installs its managed TinyTeX distribution
+/// (`~/.local/share/agentero/tinytex` on macOS/Linux — guaranteed free of spaces).
+pub(crate) fn managed_tinytex_dir() -> PathBuf {
+    agentero_core::paths::agentero_data_dir().join("tinytex")
+}
+
+/// Append every `bin/<arch>` directory under a TeX Live / TinyTeX root.
+fn push_texlive_bin_dirs(out: &mut Vec<PathBuf>, root: &Path) {
+    let bin_root = root.join("bin");
+    if let Ok(entries) = std::fs::read_dir(bin_root) {
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                out.push(path);
+            }
+        }
+    }
+}
+
 /// Directories that ship TeX Live binaries on a default install. Searched in
 /// addition to `$PATH` so engines like MacTeX (which install to
-/// `/Library/TeX/texbin` but do NOT put that on user `$PATH` by default) still
-/// surface to the picker.
+/// `/Library/TeX/texbin` but do NOT put that on user `$PATH` by default) or
+/// TinyTeX still surface to the picker.
 fn tex_extra_paths() -> Vec<PathBuf> {
     let mut out: Vec<PathBuf> = Vec::new();
     // macOS — MacTeX default symlink (covers the active TeX Live year).
     out.push(PathBuf::from("/Library/TeX/texbin"));
-    // macOS — older MacTeX releases expose a year-suffixed tree.
+    // System-wide TeX Live releases (macOS / Linux).
     if let Ok(entries) = std::fs::read_dir("/usr/local/texlive") {
         for entry in entries.flatten() {
-            let bin = entry.path().join("bin").join("universal-darwin");
-            if bin.is_dir() {
-                out.push(bin);
-            }
-            let bin_arm = entry.path().join("bin").join("arm64-darwin");
-            if bin_arm.is_dir() {
-                out.push(bin_arm);
-            }
-            let bin_x86 = entry.path().join("bin").join("x86_64-darwin");
-            if bin_x86.is_dir() {
-                out.push(bin_x86);
-            }
+            push_texlive_bin_dirs(&mut out, &entry.path());
         }
     }
-    // Linux / cross-platform fallbacks.
+    // User-installed TinyTeX and ~/.local/bin.
+    if let Some(home) = dirs::home_dir() {
+        out.push(home.join(".local").join("bin"));
+        #[cfg(target_os = "macos")]
+        push_texlive_bin_dirs(&mut out, &home.join("Library").join("TinyTeX"));
+        #[cfg(target_os = "linux")]
+        push_texlive_bin_dirs(&mut out, &home.join(".TinyTeX"));
+    }
+    // Agentero-managed TinyTeX install.
+    push_texlive_bin_dirs(&mut out, &managed_tinytex_dir());
+    // Linux / cross-platform & Homebrew fallbacks.
     out.push(PathBuf::from("/usr/bin"));
     out.push(PathBuf::from("/usr/local/bin"));
-    // Common Homebrew locations on Apple Silicon / Intel.
     out.push(PathBuf::from("/opt/homebrew/bin"));
-    out.push(PathBuf::from("/usr/local/bin"));
     out
 }
 
@@ -103,20 +120,14 @@ fn latexmk_engine_flag(engine: &str) -> Option<&'static str> {
     }
 }
 
-/// Detect available LaTeX engines on the system.
-/// Returns the engines that can actually compile — latexmk (the orchestrator)
-/// and the engine binary must both exist. Engines not present on the host are
-/// omitted (not greyed out); without latexmk the list is empty and the compile
-/// button stays hidden.
-#[tauri::command]
-pub async fn detect_latex_engines() -> ApiResult<Vec<LatexEngine>> {
+pub(crate) fn collect_detected_engines() -> Vec<LatexEngine> {
     // latexmk drives the whole build (engine, bibtex, reruns); without it
     // there is nothing to offer.
     let Some(latexmk) = resolve_engine("latexmk") else {
-        return ApiResult::ok(Vec::new());
+        return Vec::new();
     };
 
-    let engines = LATEX_ENGINES
+    LATEX_ENGINES
         .iter()
         .filter(|(engine, _)| resolve_engine(engine).is_some())
         .map(|(engine, label)| LatexEngine {
@@ -124,8 +135,17 @@ pub async fn detect_latex_engines() -> ApiResult<Vec<LatexEngine>> {
             label: (*label).to_string(),
             path: Some(latexmk.to_string_lossy().to_string()),
         })
-        .collect::<Vec<_>>();
+        .collect::<Vec<_>>()
+}
 
+/// Detect available LaTeX engines on the system.
+/// Returns the engines that can actually compile — latexmk (the orchestrator)
+/// and the engine binary must both exist. Engines not present on the host are
+/// omitted (not greyed out); without latexmk the list is empty and the compile
+/// button stays hidden.
+#[tauri::command]
+pub async fn detect_latex_engines() -> ApiResult<Vec<LatexEngine>> {
+    let engines = collect_detected_engines();
     log::debug!("detected LaTeX engines: {:?}", engines);
     ApiResult::ok(engines)
 }

@@ -18,6 +18,7 @@ export type LocalActivityKind =
 	| "zoteroMigrate"
 	| "layoutRun"
 	| "nodeInstall"
+	| "latexInstall"
 	| "agentWarm"
 	| "cookieImport";
 
@@ -117,6 +118,10 @@ export function phaseLabel(phase: string): string {
 	if (phase === "citingFetch") return i18n.t("app:tasks.citingScanPhaseFetch");
 	if (phase === "layout-model")
 		return i18n.t("app:tasks.downloadPhaseLayoutModel");
+	if (phase === "latex-runtime")
+		return i18n.t("app:tasks.downloadPhaseLatexRuntime");
+	if (phase === "latex-extract")
+		return i18n.t("app:tasks.downloadPhaseLatexExtract");
 	return i18n.t("app:tasks.downloadPhaseAsset");
 }
 
@@ -132,6 +137,7 @@ export function mapDownloadProgress(
 	// Parsing starts after asset downloads and reports no bytes of its own.
 	// Keep a determinate overall value until the task completes at 100%.
 	if (phase === "parse") return 90;
+	if (phase === "latex-extract") return 92;
 	return progress == null ? null : Math.max(0, Math.min(100, progress));
 }
 

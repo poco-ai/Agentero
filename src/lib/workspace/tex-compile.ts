@@ -7,12 +7,25 @@
 
 import { createStore } from "zustand/vanilla";
 import i18n from "@/i18n";
-import { isBackgroundTaskCancelledError } from "@/lib/core/background-tasks";
+import {
+	completeBackgroundTask,
+	confirmBackgroundTaskCancelled,
+	failBackgroundTask,
+	getBackgroundTasksSnapshot,
+	isBackgroundTaskCancelledError,
+	registerBackgroundTaskCancelHandler,
+	releaseBackgroundTaskCancelHandler,
+	setBackgroundTasksExpanded,
+	startBackgroundTask,
+	updateBackgroundTask,
+} from "@/lib/core/background-tasks";
 import { commands } from "@/lib/core/bindings";
 import { errorText } from "@/lib/core/error";
 import { notifyError, notifySuccess } from "@/lib/core/notify";
+import { openExternalUrl } from "@/lib/core/open-external";
 import { normalizePath } from "@/lib/core/path";
 import { enqueueTaskSettled } from "@/lib/core/tasks";
+import { getPlatformOS, isMobileApp, isTauri } from "@/lib/core/tauri";
 import { startTexAutoBuild } from "@/lib/tex/auto-build";
 import {
 	beginTexBuild,
@@ -109,6 +122,114 @@ export function initTexEngines(): void {
 
 export function selectTexEngine(id: string): void {
 	texCompileStore.setState({ selectedEngine: id });
+}
+
+export function canInstallLatexRuntime(): boolean {
+	if (!isTauri() || isMobileApp()) return false;
+	const os = getPlatformOS();
+	return os === "macos" || os === "linux";
+}
+
+export function latexDownloadUrl(): string {
+	return getPlatformOS() === "windows"
+		? "https://tug.org/texlive/windows.html"
+		: "https://tug.org/texlive/";
+}
+
+function latexInstallActive(): boolean {
+	return getBackgroundTasksSnapshot().tasks.some(
+		(task) =>
+			task.kind === "latexInstall" &&
+			(task.status === "queued" || task.status === "running"),
+	);
+}
+
+/**
+ * Download and install TinyTeX into Agentero's managed data directory as a
+ * background task (macOS & Linux). Returns the detected engines on success, or
+ * null when unsupported, already running, cancelled, or failed.
+ */
+export async function installLatexRuntimeInBackground(): Promise<
+	LatexEngine[] | null
+> {
+	if (!canInstallLatexRuntime()) return null;
+	if (latexInstallActive()) {
+		setBackgroundTasksExpanded(true);
+		return null;
+	}
+	const taskId = `latex-install-${Date.now().toString(36)}`;
+	startBackgroundTask({
+		id: taskId,
+		kind: "latexInstall",
+		title: i18n.t("sidebar:fileTree.installTinyTex"),
+		detail: i18n.t("sidebar:fileTree.installingTinyTex"),
+		icon: "download",
+		progress: null,
+	});
+	registerBackgroundTaskCancelHandler(taskId, () => {
+		void commands
+			.cancelLatexInstall(taskId)
+			.catch(() => ({ ok: false as const, data: false }))
+			.then((res) => {
+				if (!res.ok || !res.data) {
+					updateBackgroundTask(taskId, { cancelPending: false });
+				}
+			});
+	});
+	try {
+		const res = await commands.installLatexRuntime(taskId);
+		if (res.ok && res.data && res.data.length > 0) {
+			texCompileStore.setState({ engines: res.data, enginesLoading: false });
+			enginesPromise = Promise.resolve();
+			completeBackgroundTask(taskId);
+			notifySuccess(i18n.t("sidebar:fileTree.installTinyTexSuccess"));
+			return res.data;
+		}
+		const msg = res.ok
+			? i18n.t("sidebar:fileTree.noLatexEngine")
+			: res.error?.message || i18n.t("sidebar:fileTree.installTinyTexFailed");
+		if (msg === "background task cancelled") {
+			confirmBackgroundTaskCancelled(taskId);
+			return null;
+		}
+		failBackgroundTask(taskId, msg);
+		notifyError(i18n.t("sidebar:fileTree.installTinyTexFailed"), {
+			description: msg,
+		});
+		return null;
+	} catch (error) {
+		if (isBackgroundTaskCancelledError(error)) {
+			confirmBackgroundTaskCancelled(taskId);
+			return null;
+		}
+		const msg = errorText(error);
+		failBackgroundTask(taskId, msg);
+		notifyError(i18n.t("sidebar:fileTree.installTinyTexFailed"), {
+			description: msg,
+		});
+		return null;
+	} finally {
+		releaseBackgroundTaskCancelHandler(taskId);
+	}
+}
+
+export function notifyMissingLatexEngine(): void {
+	notifyError(i18n.t("sidebar:fileTree.noLatexEngine"), {
+		id: "missing-latex-engine",
+		action: canInstallLatexRuntime()
+			? {
+					label: i18n.t("sidebar:fileTree.installTinyTex"),
+					onClick: () => {
+						void installLatexRuntimeInBackground();
+					},
+				}
+			: {
+					label: i18n.t("sidebar:fileTree.downloadLatex"),
+					onClick: () => {
+						openExternalUrl(latexDownloadUrl());
+					},
+				},
+	});
 }
 
 export type TexEngineChoice = {
@@ -296,7 +417,7 @@ export async function compileTexFile(
 			? "pdflatex"
 			: null);
 	if (!engineId) {
-		notifyError(i18n.t("sidebar:fileTree.noLatexEngine"));
+		notifyMissingLatexEngine();
 		return null;
 	}
 	// One in-flight compile at a time (prevents ⌘\ double-fire).

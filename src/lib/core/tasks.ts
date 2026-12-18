@@ -133,6 +133,7 @@ const NOTIFIABLE_LOCAL_KINDS: ReadonlySet<LocalActivityKind> = new Set([
 	"zoteroMigrate",
 	"layoutRun",
 	"nodeInstall",
+	"latexInstall",
 ]);
 
 type NotifyActivity = (input: {
