@@ -45,6 +45,8 @@ export type UsePdfFindOptions = {
 	 * lazily on each ⌘F so re-selecting updates the query.
 	 */
 	getSeed?: () => string | null;
+	/** Paper this viewer shows; scopes the find requests side panels publish. */
+	paperPath?: string | null;
 };
 
 export type PdfFind = {
@@ -67,6 +69,7 @@ export function usePdfFind({
 	searchState,
 	scroll,
 	getSeed,
+	paperPath = null,
 }: UsePdfFindOptions): PdfFind {
 	const [findOpen, setFindOpen] = useState(false);
 	const [findQuery, setFindQuery] = useState("");
@@ -133,8 +136,8 @@ export function usePdfFind({
 			setFindQuery(request.query);
 			setFindOpen(true);
 			search?.startSearch();
-		});
-	}, [search]);
+		}, paperPath);
+	}, [search, paperPath]);
 
 	const scrollToResult = useCallback(
 		(idx: number) => {

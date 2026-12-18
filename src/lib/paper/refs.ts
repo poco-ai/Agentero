@@ -171,31 +171,6 @@ export async function attachClaimEvidence(
 	);
 }
 
-/**
- * A short, marker-free fragment of a claim sentence that the PDF find bar can
- * match: a whole sentence rarely survives the text layer's line breaks and
- * hyphenation, and cite markers are rendered, not part of the page text.
- */
-export function claimFindQuery(sentence: string): string | null {
-	const text = sentence
-		.replace(/\[[^\]]*\]/g, " ")
-		.replace(/\s+/g, " ")
-		.trim();
-	if (!text) return null;
-	let query = "";
-	for (const word of text.split(" ")) {
-		const next = query ? `${query} ${word}` : word;
-		if (next.length > 60) break;
-		query = next;
-		if (query.split(" ").length >= 8) break;
-	}
-	// A removed marker leaves " ." behind, which never occurs on the page.
-	const cleaned = query
-		.replace(/\s+([.,;:!?])/g, "$1")
-		.replace(/^[\s.,;:!?]+|[\s.,;:!?]+$/g, "");
-	return cleaned.length >= 8 ? cleaned : null;
-}
-
 /** Read the existing reference sidecar; `null` when not parsed yet. */
 export async function paperRefsList(
 	vaultPath: string,

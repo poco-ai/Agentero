@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { claimFindQuery, matchedRecordBibtex } from "@/lib/paper/refs";
+import { claimFindQuery, evidenceFindQuery } from "@/lib/pdf/find-query";
 
 describe("claimFindQuery", () => {
 	it("drops cite markers and keeps a short leading fragment", () => {
@@ -25,24 +25,14 @@ describe("claimFindQuery", () => {
 	});
 });
 
-describe("matchedRecordBibtex", () => {
-	it("builds an entry from the matched record", () => {
-		const bib = matchedRecordBibtex({
-			title: "ReCo: Retrieve and co-segment",
-			authors: ["Gyungin Shin", "Weidi Xie"],
-			year: 2022,
-			venue: "CVPR",
-			doi: "10.1109/CVPR52688.2022.01234",
-			source: "s2",
-		});
-		expect(bib.startsWith("@article{shin2022,")).toBe(true);
-		expect(bib).toContain("author = {Gyungin Shin and Weidi Xie}");
-		expect(bib).toContain("journal = {CVPR}");
-		expect(bib).toContain("doi = {10.1109/CVPR52688.2022.01234}");
+describe("evidenceFindQuery", () => {
+	it("keeps bracketed text that belongs to the quoted passage", () => {
+		expect(evidenceFindQuery("We follow [12] and report a 3.2% gain.")).toBe(
+			"We follow [12] and report a 3.2% gain",
+		);
 	});
 
-	it("omits fields the record does not carry", () => {
-		const bib = matchedRecordBibtex({ title: "Untitled", source: "crossref" });
-		expect(bib).toBe("@article{reference,\n  title = {Untitled}\n}");
+	it("gives up on a passage too short to be a match", () => {
+		expect(evidenceFindQuery("Fig. 3")).toBeNull();
 	});
 });

@@ -337,6 +337,7 @@ export function PdfTranslationViewerInner({
 		search,
 		searchState,
 		scroll,
+		paperPath: paperRelPath,
 		getSeed: () =>
 			domSelectionSeed(hostRef.current) ??
 			selectionMenu?.copyText ??

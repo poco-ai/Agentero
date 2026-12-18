@@ -46,12 +46,12 @@ import {
 	type Citation,
 	citationExternalUrl,
 	citationImportIdentifier,
-	claimFindQuery,
 	enqueueCitationCheck,
 	enqueueClaimCheck,
 	matchedRecordBibtex,
 	paperRefsParse,
 } from "@/lib/paper/refs";
+import { claimFindQuery } from "@/lib/pdf/find-query";
 import { requestPdfFind } from "@/lib/pdf/find-request";
 import { joinVaultPath } from "@/lib/vault/path";
 import { openPaper } from "@/lib/workspace/actions";
@@ -208,10 +208,13 @@ export function ReferencesPanel({
 	);
 
 	// Jump to a claim sentence in the PDF this panel belongs to.
-	const locateClaim = useCallback((sentence: string) => {
-		const query = claimFindQuery(sentence);
-		if (query) requestPdfFind(query);
-	}, []);
+	const locateClaim = useCallback(
+		(sentence: string) => {
+			const query = claimFindQuery(sentence);
+			if (query) requestPdfFind(query, paperPath);
+		},
+		[paperPath],
+	);
 
 	const openMatched = useCallback(
 		(citation: Citation) => {
