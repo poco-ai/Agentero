@@ -10,6 +10,7 @@ use crate::features::agent::env::{
     effective_local_agent_env, local_login_shell_env, resolve_command_in_agent_env,
 };
 use crate::features::agent::registry::{interactive_cli, template_info};
+use crate::features::agent::tauri_host::TauriAgentHost;
 use crate::features::agent::{AgentRegistry, AgentWarmGate};
 #[cfg(not(target_os = "ios"))]
 use crate::features::system::settings::AppSettingsStore;
@@ -39,7 +40,8 @@ pub async fn doctor_install_node(
     registry: State<'_, AgentRegistry>,
     task_id: Option<String>,
 ) -> Result<NodeInstallResult, CommandError> {
-    let result = install_node(registry.inner(), Some(&app), task_id.as_deref()).await;
+    let host = TauriAgentHost::new(app);
+    let result = install_node(registry.inner(), Some(&host), task_id.as_deref()).await;
     if let Some(task_id) = task_id.as_deref() {
         crate::features::agent::registry::lifecycle::clear_lifecycle_cancel(task_id);
     }
@@ -54,7 +56,8 @@ pub async fn doctor_check_agents(
     registry: State<'_, AgentRegistry>,
     warm_gate: State<'_, AgentWarmGate>,
 ) -> Result<Vec<AgentAcpDiagnostic>, CommandError> {
-    diagnose_agents(registry.inner(), warm_gate.inner(), &app)
+    let host = TauriAgentHost::new(app);
+    diagnose_agents(registry.inner(), warm_gate.inner(), &host)
         .await
         .map_err(CommandError::from)
 }

@@ -383,17 +383,19 @@ printf 'arch=%s
             ))));
         };
         let version = app.package_info().version.to_string();
-        let local_binary =
-            if Some(triple) == crate::features::agent::install::download::host_triple() {
-                crate::features::agent::install::shipped_cli(&app).or_else(|| {
+        let local_binary = if Some(triple)
+            == crate::features::agent::install::download::host_triple()
+        {
+            crate::features::agent::install::shipped_cli(app.path().resource_dir().ok().as_deref())
+                .or_else(|| {
                     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
                         .join("sidecars")
                         .join(format!("agentero-cli-{triple}"));
                     path.is_file().then_some(path)
                 })
-            } else {
-                None
-            };
+        } else {
+            None
+        };
         let binary = match local_binary {
             Some(path) => match std::fs::read(&path) {
                 Ok(bytes) => bytes,
@@ -519,7 +521,8 @@ pub async fn vault_instructions(
         .await
     };
     if result.as_ref().is_ok_and(|p| !p.changed.is_empty()) {
-        crate::features::agent::service::emit_registry_changed(&app);
+        let host = crate::features::agent::tauri_host::TauriAgentHost::new(app);
+        crate::features::agent::service::emit_registry_changed(&host);
     }
     result
 }

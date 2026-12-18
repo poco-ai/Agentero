@@ -1,0 +1,47 @@
+[package]
+name = "agentero-agent"
+# Keep in lockstep with `agentero`: `install::app_version()` reads
+# `CARGO_PKG_VERSION` to match managed/bundled CLI binaries against the app.
+version = "0.20.5"
+edition = "2021"
+description = "Tauri-independent BYOA ACP agent engine, registry, session pool, swarm manager, and CLI installer"
+authors = ["you"]
+license = "MIT"
+publish = false
+
+[dependencies]
+agentero-core = { path = "../agentero-core" }
+# session/load replay relies on the SDK's notification/response ordering.
+agent-client-protocol = { version = "5.9.0", features = ["process", "unstable_end_turn_token_usage", "unstable_session_fork", "unstable_session_cursors"] }
+async-trait = "0.1.91"
+base64 = "0.23.1"
+chrono = { version = "0.4.46", default-features = false, features = ["clock", "std", "serde"] }
+dirs = { workspace = true }
+flate2 = "1.1.11"
+futures-util = "0.3.34"
+hex = "0.4.3"
+log = { workspace = true }
+reqwest = { version = "0.13.5", default-features = false, features = ["json", "rustls", "query", "form", "socks", "multipart", "cookies"] }
+semver = "1"
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha2 = "0.11.3"
+specta = { version = "=2.0.0-rc.29", features = ["derive", "chrono04"] }
+tar = "0.4.46"
+tempfile = { workspace = true }
+tokio = { workspace = true, features = ["fs", "rt", "rt-multi-thread", "macros", "sync", "time", "process", "io-util", "net"] }
+tokio-util = { version = "0.7.20", default-features = false }
+url = "2.5.9"
+uuid = { version = "1.29.3", features = ["v4", "serde"] }
+walkdir = "3.1.1"
+which = "8.0.7"
+zip = { version = "9.9.0", default-features = false, features = ["deflate"] }
+# Read Dsh's existing compressed transcripts when its ACP bridge cannot replay them.
+zstd = { version = "0.14.5", default-features = false }
+
+[target.'cfg(windows)'.dependencies]
+winreg = "0.56.0"
+
+[dev-dependencies]
+# `start_paused` virtual clock for stream coalescer / throttle unit tests.
+tokio = { workspace = true, features = ["test-util", "macros"] }

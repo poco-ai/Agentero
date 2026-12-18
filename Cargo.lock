@@ -92,7 +92,7 @@ dependencies = [
 name = "agentero"
 version = "0.20.5"
 dependencies = [
- "agent-client-protocol",
+ "agentero-agent",
  "agentero-core",
  "agentero-mcp",
  "agentero-remote",
@@ -170,6 +170,38 @@ dependencies = [
  "windows-sys 0.101.0",
  "winreg 0.56.0",
  "wry",
+ "zip",
+]
+
+[[package]]
+name = "agentero-agent"
+version = "0.20.5"
+dependencies = [
+ "agent-client-protocol",
+ "agentero-core",
+ "async-trait",
+ "base64 0.23.1",
+ "chrono",
+ "dirs",
+ "flate2",
+ "futures-util",
+ "hex",
+ "log",
+ "reqwest",
+ "semver",
+ "serde",
+ "serde_json",
+ "sha2 0.11.3",
+ "specta",
+ "tar",
+ "tempfile",
+ "tokio",
+ "tokio-util",
+ "url",
+ "uuid",
+ "walkdir 3.1.1",
+ "which",
+ "winreg 0.56.0",
  "zip",
  "zstd",
 ]

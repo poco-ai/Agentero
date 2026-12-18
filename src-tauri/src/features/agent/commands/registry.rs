@@ -8,6 +8,7 @@ use crate::features::agent::models::{
 };
 use crate::features::agent::remote_host::RemoteAgentHosts;
 use crate::features::agent::service::{self, emit_registry_changed};
+use crate::features::agent::tauri_host::TauriAgentHost;
 use crate::features::agent::{list_agent_skills, probe_agent, AgentRegistry};
 use std::sync::Arc;
 use tauri::{AppHandle, Manager, State};
@@ -89,7 +90,7 @@ pub fn agent_upsert_agent(
 ) -> Result<AgentOnly, CommandError> {
     match registry.upsert(request) {
         Ok(agent) => {
-            emit_registry_changed(&app);
+            emit_registry_changed(&TauriAgentHost::new(app));
             Ok(AgentOnly { agent })
         }
         Err(e) => Err(CommandError::from(e)),
@@ -103,7 +104,12 @@ pub fn agent_ensure_catalog(
     template_id: String,
     set_default: bool,
 ) -> Result<AgentOnly, CommandError> {
-    match service::ensure_catalog(&app, registry.inner(), &template_id, set_default) {
+    match service::ensure_catalog(
+        &TauriAgentHost::new(app),
+        registry.inner(),
+        &template_id,
+        set_default,
+    ) {
         Ok(agent) => Ok(agent),
         Err(e) => Err(CommandError::from(e)),
     }
@@ -117,7 +123,7 @@ pub fn agent_remove_agent(
 ) -> Result<crate::core::json::JsonValue, CommandError> {
     match registry.remove(&id) {
         Ok(()) => {
-            emit_registry_changed(&app);
+            emit_registry_changed(&TauriAgentHost::new(app));
             Ok(crate::core::json::JsonValue::null())
         }
         Err(e) => Err(CommandError::from(e)),
@@ -132,7 +138,7 @@ pub fn agent_set_default(
 ) -> Result<AgentListResponse, CommandError> {
     match registry.set_default(id) {
         Ok(s) => {
-            emit_registry_changed(&app);
+            emit_registry_changed(&TauriAgentHost::new(app));
             Ok(service::list_from_state(s))
         }
         Err(e) => Err(CommandError::from(e)),
@@ -168,7 +174,7 @@ pub async fn agent_probe(
     if crate::features::agent::models::is_builtin_template(&desc.template) {
         let result = crate::features::agent::models::builtin_probe_result(&desc);
         let _ = registry.apply_probe_result(&id, &result);
-        emit_registry_changed(&app);
+        emit_registry_changed(&TauriAgentHost::new(app));
         return Ok(result);
     }
     if !desc.available {
@@ -184,12 +190,12 @@ pub async fn agent_probe(
             session_capabilities: None,
         };
         let _ = registry.apply_probe_result(&id, &result);
-        emit_registry_changed(&app);
+        emit_registry_changed(&TauriAgentHost::new(app));
         return Ok(result);
     }
     let result = probe_agent(&desc, None).await;
     let _ = registry.apply_probe_result(&id, &result);
-    emit_registry_changed(&app);
+    emit_registry_changed(&TauriAgentHost::new(app));
     Ok(result)
 }
 
@@ -230,12 +236,13 @@ pub async fn agent_run_tool_lifecycle(
     let (proxy_enabled, proxy_url) = registry.proxy_settings().unwrap_or_default();
     let template_id_for_log = template_id.clone();
     let task_id_for_worker = task_id.clone();
-    let app_for_emit = app.clone();
+    let host_for_worker = TauriAgentHost::new(app.clone());
+    let app_for_emit = app;
     let result = tokio::task::spawn_blocking(move || {
         run_template_lifecycle(
             &template_id,
             action,
-            Some(&app),
+            Some(&host_for_worker),
             task_id_for_worker.as_deref(),
             proxy_enabled,
             &proxy_url,
@@ -271,7 +278,7 @@ pub async fn agent_run_tool_lifecycle(
                 target: "agentero::agent",
                 "tool_lifecycle ok template={template_id_for_log} action={action_label}"
             );
-            emit_registry_changed(&app_for_emit);
+            emit_registry_changed(&TauriAgentHost::new(app_for_emit));
             Ok(crate::core::json::JsonValue::null())
         }
         Err(e) => {
@@ -307,12 +314,13 @@ pub async fn agent_run_partial_uninstall(
     let (proxy_enabled, proxy_url) = registry.proxy_settings().unwrap_or_default();
     let template_id_for_log = template_id.clone();
     let task_id_for_worker = task_id.clone();
-    let app_for_emit = app.clone();
+    let host_for_worker = TauriAgentHost::new(app.clone());
+    let app_for_emit = app;
     let result = tokio::task::spawn_blocking(move || {
         run_partial_template_uninstall(
             &template_id,
             scope,
-            Some(&app),
+            Some(&host_for_worker),
             task_id_for_worker.as_deref(),
             proxy_enabled,
             &proxy_url,
@@ -337,7 +345,7 @@ pub async fn agent_run_partial_uninstall(
                 target: "agentero::agent",
                 "partial_uninstall ok template={template_id_for_log} scope={scope_label}"
             );
-            emit_registry_changed(&app_for_emit);
+            emit_registry_changed(&TauriAgentHost::new(app_for_emit));
             Ok(crate::core::json::JsonValue::null())
         }
         Err(e) => {
@@ -368,7 +376,7 @@ pub async fn agent_probe_catalog(
     registry: State<'_, AgentRegistry>,
     template_id: String,
 ) -> Result<ProbeResult, CommandError> {
-    match service::probe_catalog(&app, registry.inner(), &template_id).await {
+    match service::probe_catalog(&TauriAgentHost::new(app), registry.inner(), &template_id).await {
         Ok(result) => Ok(result),
         Err(e) => Err(CommandError::from(e)),
     }

@@ -11,9 +11,10 @@ use crate::features::agent::models::{
 use crate::features::agent::remote_host::RemoteAgentHosts;
 use crate::features::agent::runtime::gates::AskUserGate;
 use crate::features::agent::service;
+use crate::features::agent::tauri_host::TauriAgentHost;
 use crate::features::agent::{
-    warm_agent, AgentEventEmitter, AgentQueryPool, AgentRegistry, AgentRunController,
-    AgentWarmGate, AgentWarmPool, ElicitationGate, PermissionGate, WarmPromptConfig,
+    AgentQueryPool, AgentRegistry, AgentRunController, AgentWarmGate, AgentWarmPool,
+    ElicitationGate, PermissionGate,
 };
 use std::sync::Arc;
 use tauri::{Manager, State};
@@ -27,16 +28,21 @@ pub async fn agent_run_once(
     gate: State<'_, PermissionGate>,
     elicitation_gate: State<'_, ElicitationGate>,
     ask_user_gate: State<'_, AskUserGate>,
+    warm_gate: State<'_, AgentWarmGate>,
+    warm_pool: State<'_, Arc<AgentWarmPool>>,
     remote_registry: State<'_, Arc<dyn RemoteAgentHosts>>,
     request: RunOnceRequest,
 ) -> Result<RunOnceAccepted, CommandError> {
     match service::accept_run_once(
-        &window,
+        TauriAgentHost::shared(window.app_handle().clone()),
+        window.label(),
         registry.inner(),
         runs.inner(),
         gate.inner(),
         elicitation_gate.inner(),
         ask_user_gate.inner(),
+        warm_gate.inner(),
+        Arc::clone(warm_pool.inner()),
         remote_registry.inner().as_ref(),
         request,
     )
@@ -92,8 +98,9 @@ pub async fn agent_fork_session(
     response_language: Option<String>,
     personal_prompt: Option<String>,
 ) -> Result<crate::features::agent::models::AcpForkSessionResult, CommandError> {
+    let host = TauriAgentHost::new(app);
     match service::fork_session(
-        &app,
+        &host,
         registry.inner(),
         remote_registry.inner().as_ref(),
         queries.inner(),
@@ -220,102 +227,14 @@ pub async fn agent_warm(
     pool: State<'_, Arc<AgentWarmPool>>,
     request: WarmRequest,
 ) -> Result<WarmResult, CommandError> {
-    let desc = match registry.resolve_default(request.agent_id.as_deref()) {
-        Ok(d) => d,
-        Err(e) => {
-            return Ok(WarmResult {
-                agent_id: request.agent_id.unwrap_or_default(),
-                ok: false,
-                models: None,
-                collaboration: None,
-                usage_used: None,
-                usage_size: None,
-                error: Some(e.to_string()),
-            });
-        }
-    };
-
-    // Built-in agents have nothing to spawn; publish their model catalog and
-    // slash commands so the config bar / composer render without a run.
-    if crate::features::agent::models::is_builtin_template(&desc.template) {
-        let events = AgentEventEmitter::new(window.app_handle().clone(), window.label());
-        crate::features::zhihu::emit_warm_events(&events, &desc.id, request.model_id.as_deref());
-        let current = request
-            .model_id
-            .as_deref()
-            .map(str::trim)
-            .filter(|m| !m.is_empty())
-            .unwrap_or(crate::features::zhihu::ZHIHU_MODEL_ID);
-        return Ok(WarmResult {
-            agent_id: desc.id.clone(),
-            ok: true,
-            models: Some(crate::features::zhihu::models_event(
-                &desc.id, "warm", current,
-            )),
-            collaboration: None,
-            usage_used: None,
-            usage_size: None,
-            error: None,
-        });
-    }
-
-    if let Some(error) = warm_gate.blocked(&desc.id) {
-        return Ok(WarmResult {
-            agent_id: desc.id,
-            ok: false,
-            models: None,
-            collaboration: None,
-            usage_used: None,
-            usage_size: None,
-            error: Some(error),
-        });
-    }
-
-    let remote = match remote_registry
-        .resolve_target(request.vault_path.as_deref())
-        .await
-    {
-        Ok(t) => t,
-        Err(e) => {
-            return Ok(WarmResult {
-                agent_id: desc.id,
-                ok: false,
-                models: None,
-                collaboration: None,
-                usage_used: None,
-                usage_size: None,
-                error: Some(e.to_string()),
-            });
-        }
-    };
-
-    let events = AgentEventEmitter::new(window.app_handle().clone(), window.label());
-    let agent_id = desc.id.clone();
-    let result = warm_agent(
-        events,
-        desc,
-        request.vault_path,
-        request.model_id,
-        request.force_model,
-        request.collaboration_mode_id,
-        WarmPromptConfig {
-            workflow: request.workflow,
-            response_language: request.response_language,
-            personal_prompt: request.personal_prompt,
-        },
-        remote,
-        pool.inner().clone(),
+    Ok(service::warm_session(
+        TauriAgentHost::shared(window.app_handle().clone()),
+        window.label(),
+        registry.inner(),
+        remote_registry.inner().as_ref(),
+        warm_gate.inner(),
+        Arc::clone(pool.inner()),
+        request,
     )
-    .await;
-    if result.ok {
-        warm_gate.clear(&agent_id);
-    } else if result.error.as_deref()
-        != Some(crate::features::agent::session::warm::WARM_CANCELLED_ERROR)
-    {
-        warm_gate.record_failure(
-            &agent_id,
-            result.error.as_deref().unwrap_or("agent warm failed"),
-        );
-    }
-    Ok(result)
+    .await)
 }

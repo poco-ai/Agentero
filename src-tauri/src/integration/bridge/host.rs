@@ -1078,8 +1078,9 @@ async fn dispatch_agent_rpc(
                 set_default: bool,
             }
             let args: Params = serde_json::from_value(params)?;
+            let host = crate::features::agent::tauri_host::TauriAgentHost::new(app.clone());
             api_service_data(agent_service::ensure_catalog(
-                app,
+                &host,
                 app.state::<AgentRegistry>().inner(),
                 &args.template_id,
                 args.set_default,
@@ -1092,8 +1093,9 @@ async fn dispatch_agent_rpc(
                 template_id: String,
             }
             let args: Params = serde_json::from_value(params)?;
+            let host = crate::features::agent::tauri_host::TauriAgentHost::new(app.clone());
             let result = agent_service::probe_catalog(
-                app,
+                &host,
                 app.state::<AgentRegistry>().inner(),
                 &args.template_id,
             )
@@ -1110,13 +1112,18 @@ async fn dispatch_agent_rpc(
                 .ok_or_else(|| AppError::message("No desktop window is available for Agent"))?;
             let remote_hosts = app.state::<std::sync::Arc<dyn RemoteAgentHosts>>();
             let result = agent_service::accept_run_once(
-                &window,
+                crate::features::agent::tauri_host::TauriAgentHost::shared(
+                    window.app_handle().clone(),
+                ),
+                window.label(),
                 app.state::<AgentRegistry>().inner(),
                 app.state::<AgentRunController>().inner(),
                 app.state::<PermissionGate>().inner(),
                 app.state::<crate::features::agent::ElicitationGate>()
                     .inner(),
                 app.state::<crate::features::agent::AskUserGate>().inner(),
+                app.state::<crate::features::agent::AgentWarmGate>().inner(),
+                Arc::clone(app.state::<Arc<AgentWarmPool>>().inner()),
                 remote_hosts.inner().as_ref(),
                 request,
             )

@@ -243,12 +243,18 @@ pub fn run() {
     }
 
     builder = builder.setup(|app| {
+        // Wire desktop-app CLI discovery/cache invalidation into `agentero-agent`
+        // before any catalog scan / spawn path runs.
+        crate::features::agent::host::init_desktop_app_cli_resolver(Arc::new(
+            crate::features::agent::tauri_host::TauriDesktopAppCliResolver,
+        ));
+        let resource_dir = app.path().resource_dir().ok();
         // Bundled ACP adapter tier (offline fallback): record the packaged
         // adapters root before any catalog scan / spawn path can consult it.
-        crate::features::agent::registry::bundled::init(app.handle());
+        crate::features::agent::registry::bundled::init(resource_dir.as_deref());
         // Windows ACP launches run through the CLI's process-tree wrapper so a
         // launcher's descendants cannot outlive the connection.
-        crate::features::agent::acp::launch::init_process_wrapper(app.handle());
+        crate::features::agent::acp::launch::init_process_wrapper(resource_dir.as_deref());
         // JobCenter runner registry: business domains own their executors and
         // register them here at assembly time (P2 runner-registry refactor).
         // JobCenter itself lives in features/jobs, alongside the domains it
@@ -467,8 +473,9 @@ pub fn run() {
         }
         // Ensure registry is loaded early.
         let _ = app.state::<AgentRegistry>();
-        app.state::<Arc<crate::features::agent::swarm::SwarmManager>>()
-            .set_app_handle(app.handle().clone());
+        app.state::<Arc<crate::features::agent::swarm::SwarmManager>>().set_host(
+            crate::features::agent::tauri_host::TauriAgentHost::shared(app.handle().clone()),
+        );
         let _ = app.state::<WikiIndexState>();
         let _ = app.state::<crate::features::vault::doctor::DoctorDirtyPathsState>();
         let _ = app.state::<ExternalRenameRepairStore>();

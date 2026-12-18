@@ -25,6 +25,7 @@ pub fn build_log_plugin() -> tauri_plugin_log::Builder {
     let mut builder = tauri_plugin_log::Builder::new()
         .level(default_level)
         .level_for("agentero_lib::features::agent", agent_level)
+        .level_for("agentero_agent", agent_level)
         .level_for("agentero::op", log::LevelFilter::Info)
         // Third-party crates flood Debug with per-token / per-frame
         // traces (html5ever parsing, rustls handshakes); keep dev readable.
