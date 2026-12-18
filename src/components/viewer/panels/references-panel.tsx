@@ -1,15 +1,16 @@
 import { open } from "@tauri-apps/plugin-dialog";
 import {
+	AlertCircle,
 	AlertTriangle,
 	ArrowUpRight,
 	BookCheck,
 	BookMarked,
 	CheckCircle2,
+	CircleDashed,
 	CircleSlash,
 	Import,
 	Loader2,
 	MessageSquareCheck,
-	MessageSquareWarning,
 	RefreshCw,
 	ShieldCheck,
 	XCircle,
@@ -19,6 +20,7 @@ import { useTranslation } from "react-i18next";
 import { PaneHeader } from "@/components/shell/pane-header";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Progress } from "@/components/ui/progress";
 import { QuietIconButton } from "@/components/ui/quiet-icon-button";
 import {
 	Tooltip,
@@ -36,10 +38,13 @@ import {
 import { useCitationCheckSidecar } from "@/hooks/use-citation-check-sidecar";
 import { useCitationImport } from "@/hooks/use-citation-import";
 import { usePaperRefsSidecar } from "@/hooks/use-paper-refs-sidecar";
+import type { JobSnapshot } from "@/lib/core/bindings";
 import { copyTextToClipboard } from "@/lib/core/clipboard";
 import { errorText } from "@/lib/core/error";
+import { requestJobCancel } from "@/lib/core/job-center";
 import { notifyError, notifySuccess } from "@/lib/core/notify";
 import { openExternalUrl } from "@/lib/core/open-external";
+import { formatRelativeTime } from "@/lib/core/relative-time";
 import { cn } from "@/lib/core/utils";
 import {
 	attachClaimEvidence,
@@ -61,9 +66,12 @@ type ReferencesPanelProps = {
 	/** Vault-relative paper folder of the active document; null = not a paper. */
 	paperPath: string | null;
 	className?: string;
-	/** Hide the pane header and filter input for use inside a floating PDF panel. */
+	/** Hide the pane header for use inside a floating PDF panel. */
 	compact?: boolean;
 };
+
+/** The two audits the panel shows: reference existence, claim entailment. */
+type AuditTab = "references" | "claims";
 
 /**
  * Lowercase filter haystack for one citation. Joins `citation.raw` (the full
@@ -90,7 +98,8 @@ function citationFilterHaystack(citation: Citation): string {
 /**
  * Right-sidebar reference list for the active paper: compact citation cards
  * from the `agentero-cite.json` sidecar (parse on demand, filter, open
- * matched library papers, import unmatched ones via the magic-wand pipeline).
+ * matched library papers, import unmatched ones via the magic-wand pipeline)
+ * and, on its own tab, the tier-2 claim verdicts.
  */
 export function ReferencesPanel({
 	vaultPath,
@@ -98,7 +107,7 @@ export function ReferencesPanel({
 	className,
 	compact,
 }: ReferencesPanelProps) {
-	const { t } = useTranslation("viewer");
+	const { t, i18n } = useTranslation("viewer");
 	const { sidecar, loading, setSidecar } = usePaperRefsSidecar(
 		vaultPath,
 		paperPath,
@@ -107,15 +116,15 @@ export function ReferencesPanel({
 		check,
 		running: checkRunning,
 		claimRunning,
+		checkJob,
+		claimJob,
 	} = useCitationCheckSidecar(vaultPath, paperPath);
 	const [parsing, setParsing] = useState(false);
+	const [tab, setTab] = useState<AuditTab>("references");
 	const [filter, setFilter] = useState("");
-	const [statusFilter, setStatusFilter] = useState<
-		"all" | "verified" | "minor" | "major" | "error"
-	>("all");
+	const [statusFilter, setStatusFilter] = useState<CheckStatusFilter>("all");
 	const paperPathRef = useRef(paperPath);
 	paperPathRef.current = paperPath;
-	const listRef = useRef<HTMLDivElement>(null);
 
 	const { folders, lastImportParentDir, importingId, importCitation } =
 		useCitationImport(vaultPath, paperPath, setSidecar);
@@ -124,6 +133,7 @@ export function ReferencesPanel({
 	useEffect(() => {
 		setFilter("");
 		setStatusFilter("all");
+		setTab("references");
 	}, [paperPath]);
 
 	const runCheck = useCallback(async () => {
@@ -225,6 +235,7 @@ export function ReferencesPanel({
 	);
 
 	const citations = sidecar?.citations ?? [];
+	const claims = check?.claims ?? [];
 	const byId = useMemo(
 		() => new Map(citations.map((c) => [c.id, c])),
 		[citations],
@@ -263,6 +274,69 @@ export function ReferencesPanel({
 		});
 	}
 
+	const headerActions =
+		paperPath && sidecar ? (
+			<>
+				<TooltipProvider delayDuration={250}>
+					<Tooltip>
+						<TooltipTrigger asChild>
+							<QuietIconButton
+								aria-label={t("references.check")}
+								disabled={checkRunning}
+								onClick={() => void runCheck()}
+							>
+								<ShieldCheck
+									className={cn("size-3.5", checkRunning && "animate-pulse")}
+									aria-hidden
+								/>
+							</QuietIconButton>
+						</TooltipTrigger>
+						<TooltipContent side="bottom" className="max-w-64 text-xs">
+							{t("references.checkTooltip")}
+						</TooltipContent>
+					</Tooltip>
+				</TooltipProvider>
+				<TooltipProvider delayDuration={250}>
+					<Tooltip>
+						<TooltipTrigger asChild>
+							<QuietIconButton
+								aria-label={t("references.claims")}
+								disabled={claimRunning}
+								onClick={() => void runClaimCheck()}
+							>
+								<MessageSquareCheck
+									className={cn("size-3.5", claimRunning && "animate-pulse")}
+									aria-hidden
+								/>
+							</QuietIconButton>
+						</TooltipTrigger>
+						<TooltipContent side="bottom" className="max-w-64 text-xs">
+							{t("references.claimsTooltip")}
+						</TooltipContent>
+					</Tooltip>
+				</TooltipProvider>
+				<TooltipProvider delayDuration={250}>
+					<Tooltip>
+						<TooltipTrigger asChild>
+							<QuietIconButton
+								aria-label={t("references.reparse")}
+								disabled={parsing}
+								onClick={() => void runParse(true)}
+							>
+								<RefreshCw
+									className={cn("size-3.5", parsing && "animate-spin")}
+									aria-hidden
+								/>
+							</QuietIconButton>
+						</TooltipTrigger>
+						<TooltipContent side="bottom">
+							{t("references.reparse")}
+						</TooltipContent>
+					</Tooltip>
+				</TooltipProvider>
+			</>
+		) : null;
+
 	const listBody = !paperPath ? (
 		<PanelEmptyState
 			icon={<BookMarked className="size-5" aria-hidden />}
@@ -294,7 +368,99 @@ export function ReferencesPanel({
 			</Button>
 		</PanelEmptyState>
 	) : (
-		<>
+		<div className="flex min-h-0 flex-1 flex-col">
+			<AuditTabs
+				tab={tab}
+				onSelect={setTab}
+				referenceCount={citations.length}
+				claimCount={claims.length}
+				claimAlert={claims.some((claim) => claim.verdict === "contradicted")}
+			/>
+			<div className="border-b px-2 py-1.5">
+				<Input
+					value={filter}
+					onChange={(e) => setFilter(e.target.value)}
+					placeholder={
+						tab === "references"
+							? t("references.filterPlaceholder")
+							: t("references.claimsFilterPlaceholder")
+					}
+					className="h-7 text-sm"
+					spellCheck={false}
+				/>
+			</div>
+			{checkJob ? (
+				<AuditProgressStrip
+					job={checkJob}
+					label={t("references.checkRunning")}
+				/>
+			) : null}
+			{claimJob ? (
+				<AuditProgressStrip
+					job={claimJob}
+					label={t("references.claimsRunning")}
+				/>
+			) : null}
+			{tab === "references" ? (
+				<>
+					{check && check.summary.total > 0 ? (
+						<CitationCheckSummaryRow
+							summary={check.summary}
+							visibleCount={visible.length}
+							active={statusFilter}
+							checkedAt={formatRelativeTime(check.generatedAt, i18n.language)}
+							onSelect={setStatusFilter}
+							onRetryFailed={() => void runRetryFailed()}
+						/>
+					) : null}
+					<div className="agentero-scroll min-h-0 flex-1 overflow-y-auto p-2">
+						{visible.length === 0 ? (
+							<p className="px-2 py-6 text-center text-muted-foreground text-xs">
+								{t("references.noFilterMatch")}
+							</p>
+						) : (
+							<ul className="space-y-1">
+								{visible.map(({ citation, ordinal }) => (
+									<li key={citation.id}>
+										<CitationCard
+											citation={citation}
+											ordinal={ordinal}
+											entry={checkById.get(citation.id) ?? null}
+											importing={importingId === citation.id}
+											folders={folders}
+											lastImportParentDir={lastImportParentDir}
+											onOpenMatched={openMatched}
+											onImport={importCitation}
+										/>
+									</li>
+								))}
+							</ul>
+						)}
+					</div>
+				</>
+			) : (
+				<div className="agentero-scroll min-h-0 flex-1 overflow-y-auto p-2">
+					<ClaimCheckSection
+						claims={claims}
+						summary={check?.claimSummary}
+						citationById={byId}
+						needle={needle}
+						running={claimRunning}
+						onRun={() => void runClaimCheck()}
+						onAttachEvidence={(citationId) => void attachEvidence(citationId)}
+						onLocate={locateClaim}
+						onOpenCited={openMatched}
+					/>
+				</div>
+			)}
+		</div>
+	);
+
+	return (
+		<section
+			className={cn("flex h-full min-h-0 flex-col overflow-hidden", className)}
+			aria-label={t("references.panelAria")}
+		>
 			{compact ? (
 				// Compact rail (the PDF left panel — the only mount today):
 				// a slim action row carries the controls the full header owns.
@@ -303,184 +469,11 @@ export function ReferencesPanel({
 						{t("references.title")}
 					</span>
 					<span className="flex shrink-0 items-center gap-0.5">
-						<TooltipProvider delayDuration={250}>
-							<Tooltip>
-								<TooltipTrigger asChild>
-									<QuietIconButton
-										aria-label={t("references.check")}
-										disabled={checkRunning}
-										onClick={() => void runCheck()}
-									>
-										<ShieldCheck
-											className={cn(
-												"size-3.5",
-												checkRunning && "animate-pulse",
-											)}
-										/>
-									</QuietIconButton>
-								</TooltipTrigger>
-								<TooltipContent side="bottom">
-									{t("references.checkTooltip")}
-								</TooltipContent>
-							</Tooltip>
-						</TooltipProvider>
-						<TooltipProvider delayDuration={250}>
-							<Tooltip>
-								<TooltipTrigger asChild>
-									<QuietIconButton
-										aria-label={t("references.claims")}
-										disabled={claimRunning}
-										onClick={() => void runClaimCheck()}
-									>
-										<MessageSquareCheck
-											className={cn(
-												"size-3.5",
-												claimRunning && "animate-pulse",
-											)}
-										/>
-									</QuietIconButton>
-								</TooltipTrigger>
-								<TooltipContent side="bottom">
-									{t("references.claimsTooltip")}
-								</TooltipContent>
-							</Tooltip>
-						</TooltipProvider>
-						<TooltipProvider delayDuration={250}>
-							<Tooltip>
-								<TooltipTrigger asChild>
-									<QuietIconButton
-										aria-label={t("references.reparse")}
-										disabled={parsing}
-										onClick={() => void runParse(true)}
-									>
-										<RefreshCw
-											className={cn("size-3.5", parsing && "animate-spin")}
-										/>
-									</QuietIconButton>
-								</TooltipTrigger>
-								<TooltipContent side="bottom">
-									{t("references.reparse")}
-								</TooltipContent>
-							</Tooltip>
-						</TooltipProvider>
+						{headerActions}
 					</span>
 				</div>
-			) : null}
-			{compact ? null : (
-				<div className="border-b px-2 py-1.5">
-					<Input
-						value={filter}
-						onChange={(e) => setFilter(e.target.value)}
-						placeholder={t("references.filterPlaceholder")}
-						className="h-7 text-sm"
-						spellCheck={false}
-					/>
-				</div>
-			)}
-			{check && check.summary.total > 0 ? (
-				<CitationCheckSummaryRow
-					summary={check.summary}
-					visibleCount={visible.length}
-					active={statusFilter}
-					onSelect={setStatusFilter}
-					onRetryFailed={() => void runRetryFailed()}
-				/>
-			) : null}
-			<div
-				ref={listRef}
-				className="agentero-scroll min-h-0 flex-1 overflow-y-auto p-2"
-			>
-				{visible.length === 0 ? (
-					<p className="px-2 py-6 text-center text-muted-foreground text-xs">
-						{t("references.noFilterMatch")}
-					</p>
-				) : (
-					<ul className="space-y-1">
-						{visible.map(({ citation, ordinal }) => (
-							<li key={citation.id}>
-								<CitationCard
-									citation={citation}
-									ordinal={ordinal}
-									entry={checkById.get(citation.id) ?? null}
-									importing={importingId === citation.id}
-									folders={folders}
-									lastImportParentDir={lastImportParentDir}
-									onOpenMatched={openMatched}
-									onImport={importCitation}
-								/>
-							</li>
-						))}
-					</ul>
-				)}
-				{check?.claims?.length ? (
-					<ClaimCheckSection
-						claims={check.claims}
-						summary={check.claimSummary}
-						citationById={byId}
-						onAttachEvidence={(citationId) => void attachEvidence(citationId)}
-						onLocate={locateClaim}
-						onOpenCited={openMatched}
-					/>
-				) : null}
-			</div>
-		</>
-	);
-
-	return (
-		<section
-			className={cn("flex h-full min-h-0 flex-col overflow-hidden", className)}
-			aria-label={t("references.panelAria")}
-		>
-			{compact ? null : (
-				<PaneHeader
-					trailing={
-						paperPath && sidecar ? (
-							<>
-								<Button
-									type="button"
-									variant="ghost"
-									size="icon-xs"
-									className="size-6 text-muted-foreground hover:text-foreground"
-									aria-label={t("references.check")}
-									disabled={checkRunning}
-									title={t("references.checkTooltip")}
-									onClick={() => void runCheck()}
-								>
-									<ShieldCheck
-										className={cn("size-3.5", checkRunning && "animate-pulse")}
-									/>
-								</Button>
-								<Button
-									type="button"
-									variant="ghost"
-									size="icon-xs"
-									className="size-6 text-muted-foreground hover:text-foreground"
-									aria-label={t("references.claims")}
-									disabled={claimRunning}
-									title={t("references.claimsTooltip")}
-									onClick={() => void runClaimCheck()}
-								>
-									<MessageSquareCheck
-										className={cn("size-3.5", claimRunning && "animate-pulse")}
-									/>
-								</Button>
-								<Button
-									type="button"
-									variant="ghost"
-									size="icon-xs"
-									className="size-6 text-muted-foreground hover:text-foreground"
-									aria-label={t("references.reparse")}
-									disabled={parsing}
-									onClick={() => void runParse(true)}
-								>
-									<RefreshCw
-										className={cn("size-3.5", parsing && "animate-spin")}
-									/>
-								</Button>
-							</>
-						) : null
-					}
-				>
+			) : (
+				<PaneHeader trailing={headerActions}>
 					<BookMarked className="size-4 text-muted-foreground" aria-hidden />
 					<span className="font-medium text-sm">{t("references.title")}</span>
 				</PaneHeader>
@@ -493,7 +486,13 @@ export function ReferencesPanel({
 
 type CitationCheckSummary =
 	import("@/lib/paper/refs").CitationCheckSidecar["summary"];
-type CheckStatusFilter = "all" | "verified" | "minor" | "major" | "error";
+type CheckStatusFilter =
+	| "all"
+	| "verified"
+	| "minor"
+	| "major"
+	| "error"
+	| "unchecked";
 
 type ClaimEntry = import("@/lib/paper/refs").CitationClaimEntry;
 type ClaimSummary = import("@/lib/paper/refs").CitationClaimSummary;
@@ -509,14 +508,136 @@ const CLAIM_VERDICT_ORDER = [
 ] as const;
 
 /**
- * Tier-2 section below the reference list: every in-text claim with its
- * verdict and the verbatim evidence passage. Visible only after the claim
- * check ran.
+ * References / claims switch. Claims live on their own tab: burying them
+ * under a 60-entry reference list made the second audit undiscoverable.
+ */
+function AuditTabs({
+	tab,
+	onSelect,
+	referenceCount,
+	claimCount,
+	claimAlert,
+}: {
+	tab: AuditTab;
+	onSelect: (tab: AuditTab) => void;
+	referenceCount: number;
+	claimCount: number;
+	/** A contradicted claim exists: the count asks for a look. */
+	claimAlert: boolean;
+}) {
+	const { t } = useTranslation("viewer");
+	const items: {
+		id: AuditTab;
+		label: string;
+		count: number;
+		alert?: boolean;
+	}[] = [
+		{ id: "references", label: t("references.title"), count: referenceCount },
+		{
+			id: "claims",
+			label: t("references.claimsTab"),
+			count: claimCount,
+			alert: claimAlert,
+		},
+	];
+	return (
+		<div className="border-b px-2 py-1.5">
+			<div className="flex h-6 min-w-0 items-center rounded-md bg-muted p-0.5">
+				{items.map((item) => {
+					const selected = item.id === tab;
+					return (
+						<button
+							key={item.id}
+							type="button"
+							aria-pressed={selected}
+							className={cn(
+								"flex h-5 min-w-0 flex-1 items-center justify-center gap-1 rounded-[5px] px-1.5 text-caption leading-none font-medium outline-none transition-colors focus-visible:ring-1 focus-visible:ring-ring",
+								selected
+									? "bg-background text-foreground shadow-raised"
+									: "text-muted-foreground hover:text-foreground",
+							)}
+							onClick={() => onSelect(item.id)}
+						>
+							<span className="truncate">{item.label}</span>
+							<span
+								className={cn(
+									"tabular-nums",
+									item.alert ? "text-destructive" : "opacity-70",
+								)}
+							>
+								{item.count}
+							</span>
+						</button>
+					);
+				})}
+			</div>
+		</div>
+	);
+}
+
+/** Progress and a cancel button for a running check, above the list. */
+function AuditProgressStrip({
+	job,
+	label,
+}: {
+	job: JobSnapshot;
+	label: string;
+}) {
+	const { t } = useTranslation("viewer");
+	const percent =
+		typeof job.progress === "number" ? Math.round(job.progress) : null;
+	const cancelling = job.phase === "cancelling";
+	const text = cancelling ? t("references.cancelling") : label;
+	return (
+		<div
+			className="border-b px-2 py-1.5"
+			role="status"
+			aria-live="polite"
+			aria-label={text}
+		>
+			<div className="flex items-center gap-1.5 text-[11px] leading-4">
+				<Loader2
+					className="size-3 shrink-0 animate-spin text-muted-foreground"
+					aria-hidden
+				/>
+				<span className="truncate text-muted-foreground">{text}</span>
+				{percent != null ? (
+					<span className="ml-auto tabular-nums text-muted-foreground">
+						{percent}%
+					</span>
+				) : null}
+				<button
+					type="button"
+					className="shrink-0 text-primary hover:underline disabled:text-muted-foreground disabled:no-underline"
+					disabled={cancelling}
+					onClick={() => requestJobCancel(job.id)}
+				>
+					{t("references.cancelRun")}
+				</button>
+			</div>
+			<Progress
+				value={percent ?? undefined}
+				aria-label={text}
+				className={cn(
+					"mt-1 h-1",
+					percent == null && "animate-pulse opacity-70",
+				)}
+			/>
+		</div>
+	);
+}
+
+/**
+ * Tier-2 tab body: every in-text claim with its verdict and the verbatim
+ * evidence passage, or the entry point that starts the check.
  */
 function ClaimCheckSection({
 	claims,
 	summary,
 	citationById,
+	needle,
+	running,
+	onRun,
 	onAttachEvidence,
 	onLocate,
 	onOpenCited,
@@ -524,6 +645,9 @@ function ClaimCheckSection({
 	claims: ClaimEntry[];
 	summary?: ClaimSummary;
 	citationById: Map<string, Citation>;
+	needle: string;
+	running: boolean;
+	onRun: () => void;
 	onAttachEvidence: (citationId: string) => void;
 	onLocate: (sentence: string) => void;
 	onOpenCited: (citation: Citation) => void;
@@ -537,26 +661,41 @@ function ClaimCheckSection({
 		}
 		return map;
 	}, [claims]);
-	const visible =
-		filter === "all"
-			? claims
-			: claims.filter((claim) => claim.verdict === filter);
+	const visible = useMemo(
+		() =>
+			claims.filter((claim) => {
+				if (filter !== "all" && claim.verdict !== filter) return false;
+				if (!needle) return true;
+				const title = citationById.get(claim.citationId)?.metadata.title ?? "";
+				return (
+					claim.sentence.toLowerCase().includes(needle) ||
+					title.toLowerCase().includes(needle)
+				);
+			}),
+		[claims, filter, needle, citationById],
+	);
 	const inconclusive = counts.get("inconclusive") ?? 0;
+
+	if (claims.length === 0) {
+		return (
+			<PanelEmptyState
+				icon={<MessageSquareCheck className="size-5" aria-hidden />}
+				text={
+					running ? t("references.claimsRunning") : t("references.claimsEmpty")
+				}
+			>
+				{running ? null : (
+					<Button type="button" variant="outline" size="sm" onClick={onRun}>
+						{t("references.claims")}
+					</Button>
+				)}
+			</PanelEmptyState>
+		);
+	}
+
 	return (
-		<section className="mt-3 border-t border-border/60 pt-2">
-			<div className="flex items-center gap-1.5 px-1 pb-1">
-				<MessageSquareWarning
-					className="size-3.5 text-muted-foreground"
-					aria-hidden
-				/>
-				<span className="font-medium text-caption text-foreground">
-					{t("references.claims")}
-				</span>
-				<span className="ml-auto text-muted-foreground text-[11px] leading-4">
-					{summary ? t("references.claimsTotal", { count: summary.total }) : ""}
-				</span>
-			</div>
-			<div className="flex flex-wrap items-center gap-1 px-1 pb-1 text-[11px] leading-4">
+		<section>
+			<div className="flex flex-wrap items-center gap-1 pb-1 text-[11px] leading-4">
 				<button
 					type="button"
 					aria-pressed={filter === "all"}
@@ -569,6 +708,7 @@ function ClaimCheckSection({
 					onClick={() => setFilter("all")}
 				>
 					{t("references.claimsFilterAll")}
+					{summary ? ` · ${summary.total}` : ""}
 				</button>
 				{CLAIM_VERDICT_ORDER.filter((verdict) => counts.get(verdict)).map(
 					(verdict) => (
@@ -594,19 +734,25 @@ function ClaimCheckSection({
 					{t("references.claimsReviewHint", { count: inconclusive })}
 				</p>
 			) : null}
-			<ul className="space-y-1">
-				{visible.map((claim) => (
-					<li key={claim.claimId}>
-						<ClaimCard
-							claim={claim}
-							citation={citationById.get(claim.citationId)}
-							onAttachEvidence={onAttachEvidence}
-							onLocate={onLocate}
-							onOpenCited={onOpenCited}
-						/>
-					</li>
-				))}
-			</ul>
+			{visible.length === 0 ? (
+				<p className="px-2 py-6 text-center text-muted-foreground text-xs">
+					{t("references.claimsNoFilterMatch")}
+				</p>
+			) : (
+				<ul className="space-y-1">
+					{visible.map((claim) => (
+						<li key={claim.claimId}>
+							<ClaimCard
+								claim={claim}
+								citation={citationById.get(claim.citationId)}
+								onAttachEvidence={onAttachEvidence}
+								onLocate={onLocate}
+								onOpenCited={onOpenCited}
+							/>
+						</li>
+					))}
+				</ul>
+			)}
 		</section>
 	);
 }
@@ -719,6 +865,7 @@ function CitationCheckSummaryRow({
 	summary,
 	visibleCount,
 	active,
+	checkedAt,
 	onSelect,
 	onRetryFailed,
 }: {
@@ -726,45 +873,65 @@ function CitationCheckSummaryRow({
 	/** Rows currently visible (text filter + status filter applied). */
 	visibleCount: number;
 	active: CheckStatusFilter;
+	/** Relative time of the last run; "" when unknown. */
+	checkedAt: string;
 	onSelect: (next: CheckStatusFilter) => void;
 	onRetryFailed: () => void;
 }) {
 	const { t } = useTranslation("viewer");
-	const chips: {
-		id: CheckStatusFilter;
-		count: number;
-		icon: typeof CheckCircle2;
-		className: string;
-	}[] = [
-		{
-			id: "verified",
-			count: summary.verified,
-			icon: CheckCircle2,
-			className: "text-emerald-600 dark:text-emerald-500",
-		},
-		{
-			id: "minor",
-			count: summary.minor,
-			icon: AlertTriangle,
-			className: "text-amber-500",
-		},
-		{
-			id: "major",
-			count: summary.major,
-			icon: CircleSlash,
-			className: "text-destructive",
-		},
-	];
 	const unchecked =
 		summary.total -
 		summary.verified -
 		summary.minor -
 		summary.major -
 		summary.failed;
+	const chips: {
+		id: Exclude<CheckStatusFilter, "all">;
+		count: number;
+		icon: typeof CheckCircle2;
+		className: string;
+		label: string;
+	}[] = [
+		{
+			id: "verified",
+			count: summary.verified,
+			icon: CheckCircle2,
+			className: "text-emerald-600 dark:text-emerald-500",
+			label: t("references.checkStatus.verified", { count: summary.verified }),
+		},
+		{
+			id: "minor",
+			count: summary.minor,
+			icon: AlertTriangle,
+			className: "text-amber-500",
+			label: t("references.checkStatus.minor", { count: summary.minor }),
+		},
+		{
+			id: "major",
+			count: summary.major,
+			icon: CircleSlash,
+			className: "text-destructive",
+			label: t("references.checkStatus.major", { count: summary.major }),
+		},
+		{
+			id: "error",
+			count: summary.failed,
+			icon: AlertCircle,
+			className: "text-amber-500",
+			label: t("references.checkFailedCount", { count: summary.failed }),
+		},
+		{
+			id: "unchecked",
+			count: unchecked,
+			icon: CircleDashed,
+			className: "text-muted-foreground",
+			label: t("references.checkUnchecked", { count: unchecked }),
+		},
+	];
 	const filterable = chips.filter((chip) => chip.count > 0);
 	return (
 		<div className="flex flex-wrap items-center gap-1 border-b px-2 py-1.5 text-[11px] leading-4">
-			{filterable.map(({ id, count, icon: Icon, className }) => (
+			{filterable.map(({ id, icon: Icon, className, label }) => (
 				<button
 					key={id}
 					type="button"
@@ -778,7 +945,7 @@ function CitationCheckSummaryRow({
 					onClick={() => onSelect(active === id ? "all" : id)}
 				>
 					<Icon className={cn("size-3", className)} aria-hidden />
-					{t(`references.checkStatus.${id}` as never, { count })}
+					{label}
 				</button>
 			))}
 			{active !== "all" ? (
@@ -797,12 +964,7 @@ function CitationCheckSummaryRow({
 							total: summary.total,
 						})
 					: t("references.checkTotal", { count: summary.total })}
-				{summary.failed > 0
-					? ` · ${t("references.checkFailedCount", { count: summary.failed })}`
-					: ""}
-				{unchecked > 0
-					? ` · ${t("references.checkUnchecked", { count: unchecked })}`
-					: ""}
+				{checkedAt ? ` · ${checkedAt}` : ""}
 			</span>
 			{summary.failed > 0 ? (
 				<p className="flex w-full flex-wrap items-center gap-1 pl-1 text-amber-600 dark:text-amber-500">

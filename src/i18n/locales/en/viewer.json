@@ -243,7 +243,14 @@
 		"claims": "Check claims",
 		"claimsTooltip": "Verify every in-text claim against the cited paper's full text (needs the decision provider in settings)",
 		"claimsFailed": "Failed to start the claim check",
-		"claimsTotal": "{{count}} claims",
+		"claimsTab": "Claims",
+		"claimsFilterPlaceholder": "Filter claims…",
+		"claimsNoFilterMatch": "No claims match the filter.",
+		"claimsEmpty": "Verify every in-text claim against the full text of the paper it cites.",
+		"checkRunning": "Checking references…",
+		"claimsRunning": "Verifying claims…",
+		"cancelling": "Cancelling…",
+		"cancelRun": "Cancel",
 		"claimsFilterAll": "All",
 		"claimsReviewHint": "{{count}} inconclusive claims need your own check against the cited text",
 		"claimVerdict": {
@@ -267,8 +274,7 @@
 			"minor_one": "{{count}} minor issue",
 			"minor_other": "{{count}} minor issues",
 			"major_one": "{{count}} not found",
-			"major_other": "{{count}} not found",
-			"error": "Lookup failed"
+			"major_other": "{{count}} not found"
 		},
 		"checkFlag": {
 			"minor": "Minor inconsistency",

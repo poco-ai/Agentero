@@ -243,7 +243,14 @@
 		"claims": "核验论断",
 		"claimsTooltip": "逐条比对被引论文全文，核验正文论断是否被支持（需在设置中配置决策模型）",
 		"claimsFailed": "论断核验启动失败",
-		"claimsTotal": "共 {{count}} 条论断",
+		"claimsTab": "论断",
+		"claimsFilterPlaceholder": "筛选论断…",
+		"claimsNoFilterMatch": "没有匹配的论断。",
+		"claimsEmpty": "逐条核验正文里带引用的论断，看被引论文的全文是否真的支持它。",
+		"checkRunning": "正在核查参考文献…",
+		"claimsRunning": "正在核验论断…",
+		"cancelling": "正在取消…",
+		"cancelRun": "取消",
 		"claimsFilterAll": "全部",
 		"claimsReviewHint": "{{count}} 条无法判定，需要你对照被引原文自己核对",
 		"claimVerdict": {
@@ -264,8 +271,7 @@
 		"checkStatus": {
 			"verified": "已核验 {{count}}",
 			"minor": "轻微不一致 {{count}}",
-			"major": "疑似错误 {{count}}",
-			"error": "查询失败"
+			"major": "疑似错误 {{count}}"
 		},
 		"checkFlag": {
 			"minor": "轻微不一致",
