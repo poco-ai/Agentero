@@ -45,16 +45,18 @@ fn active_pollers() -> &'static Mutex<HashSet<String>> {
 }
 
 /// Start one background poller per local vault root (idempotent).
-pub fn start_poller(app: tauri::AppHandle, vault: String, window: &str) {
-    if vault.trim().is_empty() {
+pub async fn start_poller(app: tauri::AppHandle, vault: String, window: String) {
+    let trimmed = vault.trim().to_string();
+    if trimmed.is_empty() {
         return;
     }
-    let key = crate::core::fs::canonicalize_best_effort(Path::new(vault.trim()))
+    let key = crate::features::jobs::canonicalize_async(Path::new(&trimmed))
+        .await
         .to_string_lossy()
         .into_owned();
     if !app
         .state::<VaultHolders>()
-        .register_lab(&key, window, vault)
+        .register_lab(&key, &window, vault)
     {
         return;
     }
@@ -73,7 +75,8 @@ pub fn start_poller(app: tauri::AppHandle, vault: String, window: &str) {
                 // Check while holding the registration lock so a simultaneous
                 // restart either keeps this poller alive or creates the next.
                 let mut guard = active_pollers().lock().expect("poller set poisoned");
-                if !app.state::<VaultHolders>().is_held(&key) {
+                let holders = app.state::<VaultHolders>();
+                if !holders.is_held(&key) || holders.workspaces_for(&key).is_empty() {
                     guard.remove(&key);
                     return;
                 }
@@ -86,6 +89,19 @@ pub fn start_poller(app: tauri::AppHandle, vault: String, window: &str) {
             tokio::time::sleep(delay).await;
         }
     });
+}
+
+/// Detach this window's Lab listener registration without releasing its vault hold.
+pub async fn stop_poller(app: &tauri::AppHandle, vault: &str, window: &str) {
+    let trimmed = vault.trim();
+    if trimmed.is_empty() {
+        return;
+    }
+    let key = crate::features::jobs::canonicalize_async(Path::new(trimmed))
+        .await
+        .to_string_lossy()
+        .into_owned();
+    app.state::<VaultHolders>().unregister_lab(&key, window);
 }
 
 async fn poll_vault_once(app: &tauri::AppHandle, vault_str: &str, vault_path: &Path) -> bool {

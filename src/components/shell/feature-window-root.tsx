@@ -269,7 +269,7 @@ function FeatureAnnotations({
 export function FeatureWindowRoot() {
 	useInteractiveTasks();
 	useSaveOnWindowClose();
-	useExternalFileDrop();
+	useExternalFileDrop({ allowImport: false });
 
 	const { t } = useTranslation(["app"]);
 	const view = useMemo(() => readFeatureWindowView() ?? "agent", []);

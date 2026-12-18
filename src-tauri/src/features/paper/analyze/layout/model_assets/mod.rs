@@ -248,8 +248,8 @@ fn model_download_runner(
     app: AppHandle,
     started: crate::features::jobs::StartedJob,
 ) -> std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send>> {
-    use crate::features::jobs::{emit_job_changed, JobState, RunOutcome};
-    center.run_job(app, started, |center, app, started| async move {
+    use crate::features::jobs::RunOutcome;
+    center.run_job(app, started, |_center, app, started| async move {
         let job_id = started.snapshot.id.clone();
         match ensure(Some(&app), Some(&job_id)).await {
             Ok(model_status) => {
@@ -258,21 +258,7 @@ fn model_download_runner(
                     Some(source) => format!("{source} · {bytes} bytes"),
                     None => format!("{bytes} bytes"),
                 };
-                // Terminal job_report keeps the detail as phase; `run_job`'s
-                // finish() then no-ops on the already-settled job.
-                if let Some(snapshot) = center
-                    .job_report(
-                        &job_id,
-                        Some(100.0),
-                        Some(detail),
-                        None,
-                        Some(JobState::Succeeded),
-                    )
-                    .await
-                {
-                    emit_job_changed(&app, snapshot);
-                }
-                RunOutcome::Succeeded
+                RunOutcome::SucceededWithPhase(detail)
             }
             Err(e) => {
                 let msg = e.to_string();
@@ -290,7 +276,7 @@ fn model_download_runner(
 /// Concurrent triggers (startup, analyze path, frontend prefetch) dedupe into
 /// one active job through the JobCenter fingerprint.
 pub fn spawn_background_download(app: AppHandle) {
-    use crate::features::jobs::{emit_job_changed, JobLane, StartOutcome};
+    use crate::features::jobs::JobLane;
     use tauri::Manager;
     // Remote layout backends never touch the on-device model. The renderer
     // still downloads it on demand if a run falls back to local.
@@ -313,14 +299,12 @@ pub fn spawn_background_download(app: AppHandle) {
     }
     tauri::async_runtime::spawn(async move {
         let center = app.state::<crate::features::jobs::JobCenter>().handle();
-        let snapshot = center.enqueue_model_download(JobLane::Normal, false).await;
+        let snapshot = center
+            .submit_and_spawn(&app, || {
+                center.enqueue_model_download(JobLane::Normal, false)
+            })
+            .await;
         log::info!(target: TARGET, "startup layout model download job={}", snapshot.id);
-        emit_job_changed(&app, snapshot.clone());
-        match center.try_start(&snapshot.id).await {
-            StartOutcome::Started(started) => center.run_started(&app, started).await,
-            StartOutcome::Skipped(skipped) => emit_job_changed(&app, skipped),
-            StartOutcome::Waiting => {}
-        }
     });
 }
 

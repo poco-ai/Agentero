@@ -355,9 +355,9 @@ async fn note_compile_line(
         "compile:log",
         serde_json::json!({"jobId": job_id, "rootPath": root_path, "line": line}),
     );
-    if let Some((value, phase)) = line_milestone(line)
-        .and_then(|(value, phase)| progress.advance((index as f32 + value) / total as f32, phase))
-    {
+    if let Some((value, phase)) = line_milestone(line).and_then(|(value, phase)| {
+        progress.advance((index as f32 * 100.0 + value) / total as f32, phase)
+    }) {
         center.report_progress(app, job_id, value, phase).await;
     }
 }

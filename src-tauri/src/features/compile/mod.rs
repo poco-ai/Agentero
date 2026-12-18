@@ -371,23 +371,23 @@ impl CompileProgress {
     }
 }
 
-/// Map a latexmk banner line to a (progress, phase) milestone, if it is one.
-/// Engine runs advance 0.35 → 0.85; bibliography rules sit at 0.5; the
-/// terminal 100 is set by `run_job` on success.
+/// Map a latexmk banner line to a (progress, phase) milestone on the `0..=100`
+/// scale used by `JobCenter`. Engine runs advance 35 → 85; bibliography rules
+/// sit at 50; the terminal 100 is set by `run_job` on success.
 fn line_milestone(line: &str) -> Option<(f32, String)> {
     if let Some(rest) = line.strip_prefix("Run number ") {
         // "Run number 2 of rule 'pdflatex'"
         let mut parts = rest.splitn(2, " of rule '");
         let runs: u32 = parts.next()?.trim().parse().ok()?;
         let rule = parts.next()?.trim_end_matches('\'');
-        let progress = (0.1 + 0.25 * runs as f32).min(0.85);
+        let progress = (10.0 + 25.0 * runs as f32).min(85.0);
         return Some((progress, format!("{rule} · run {runs}")));
     }
     if let Some(rest) = line.strip_prefix("Latexmk: applying rule '") {
         let rule = rest.trim_end_matches("'...");
         let progress = match rule {
-            "bibtex" | "biber" | "makeindex" => 0.5,
-            _ => 0.15,
+            "bibtex" | "biber" | "makeindex" => 50.0,
+            _ => 15.0,
         };
         return Some((progress, rule.to_string()));
     }
@@ -424,7 +424,7 @@ mod tests {
     fn maps_run_number_banners_to_monotonic_milestones() {
         let mut progress = CompileProgress::default();
         let first = line_milestone("Run number 1 of rule 'pdflatex'").unwrap();
-        assert_eq!(first, (0.35, "pdflatex · run 1".to_string()));
+        assert_eq!(first, (35.0, "pdflatex · run 1".to_string()));
         assert_eq!(
             progress.advance(first.0, first.1.clone()),
             Some(first.clone())
@@ -434,21 +434,21 @@ mod tests {
         assert_eq!(progress.advance(first.0, first.1), None);
 
         let second = line_milestone("Run number 2 of rule 'pdflatex'").unwrap();
-        assert_eq!(second.0, 0.6);
+        assert_eq!(second.0, 60.0);
         assert_eq!(
             progress.advance(second.0, second.1.clone()),
             Some(second.clone())
         );
         // Bibliography rules sit below engine run 2 — monotonic filter drops them.
         let bib = line_milestone("Latexmk: applying rule 'bibtex'...").unwrap();
-        assert_eq!(bib, (0.5, "bibtex".to_string()));
+        assert_eq!(bib, (50.0, "bibtex".to_string()));
         assert_eq!(progress.advance(bib.0, bib.1), None);
     }
 
     #[test]
     fn caps_engine_run_progress_below_terminal() {
         let (progress, phase) = line_milestone("Run number 9 of rule 'lualatex'").unwrap();
-        assert_eq!(progress, 0.85);
+        assert_eq!(progress, 85.0);
         assert_eq!(phase, "lualatex · run 9");
     }
 

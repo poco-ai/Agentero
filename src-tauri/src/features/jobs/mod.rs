@@ -50,6 +50,27 @@ job_kinds!(
     renderer: [LayoutAnalyze, LayoutTranslate, Import, CitingScan, LibraryIo, MetadataRefresh]
 );
 
+/// Recursively canonicalize JSON object keys in sorted order so identical
+/// payloads produce identical fingerprints regardless of key insertion order
+/// (Tauri enables `serde_json`'s `preserve_order` feature).
+fn canonicalize_json(value: &serde_json::Value) -> serde_json::Value {
+    match value {
+        serde_json::Value::Object(map) => {
+            let mut entries: Vec<(&String, &serde_json::Value)> = map.iter().collect();
+            entries.sort_by_key(|(a, _)| *a);
+            let mut sorted = serde_json::Map::with_capacity(entries.len());
+            for (k, v) in entries {
+                sorted.insert(k.clone(), canonicalize_json(v));
+            }
+            serde_json::Value::Object(sorted)
+        }
+        serde_json::Value::Array(items) => {
+            serde_json::Value::Array(items.iter().map(canonicalize_json).collect())
+        }
+        other => other.clone(),
+    }
+}
+
 impl JobKind {
     /// Dedupe fingerprint for enqueued jobs. The strings are part of the
     /// active-key contract and must stay stable (tests assert them). When
@@ -83,13 +104,10 @@ impl JobKind {
         };
         let base = format!("{label}:v1{online}:force:{force}");
         match params {
-            // Tauri enables serde_json's `preserve_order`, so `to_string`
-            // keeps insertion order; each call site builds its params with a
-            // fixed key order, so identical payloads digest identically.
             Some(value) => {
                 use std::hash::{Hash, Hasher};
                 let mut hasher = std::collections::hash_map::DefaultHasher::new();
-                value.to_string().hash(&mut hasher);
+                canonicalize_json(value).to_string().hash(&mut hasher);
                 format!("{base}:params:{:016x}", hasher.finish())
             }
             None => base,
@@ -148,6 +166,10 @@ pub enum ExecHost {
 #[serde(rename_all = "camelCase")]
 pub struct JobSnapshot {
     pub id: String,
+    /// Monotonically increasing revision stamped under the scheduler lock on
+    /// every state/phase/progress/params/lane mutation. Frontends drop stale
+    /// snapshots where `seq <= previous.seq`.
+    pub seq: u64,
     pub kind: JobKind,
     pub lane: JobLane,
     pub state: JobState,
@@ -183,6 +205,7 @@ impl JobSnapshot {
     ) -> Self {
         Self {
             id: uuid::Uuid::new_v4().to_string(),
+            seq: 0,
             kind,
             lane,
             state: JobState::Skipped,
@@ -216,7 +239,7 @@ pub struct JobChangedPayload {
 pub struct StartedJob {
     pub snapshot: JobSnapshot,
     pub vault_path: PathBuf,
-    pub paper_path: String,
+    pub paper_path: Option<String>,
     pub force: bool,
     pub task_id: Option<String>,
     /// Per-job cancellation signal, fired by [`JobCenter::cancel`]. Fresh for
@@ -247,11 +270,13 @@ pub enum StartOutcome {
 pub enum RunOutcome {
     /// `Succeeded`, progress 100, phase "completed".
     Succeeded,
+    /// `Succeeded`, progress 100, with a custom user-facing phase string.
+    SucceededWithPhase(String),
     /// `Failed`, phase "failed", with the reported error (if any).
     Failed(Option<String>),
     /// A failure with a phase that identifies an actionable result.
     FailedWithPhase { phase: &'static str, error: String },
-    /// `Cancelled`, phase "cancelled" (renderer-executed jobs only).
+    /// `Cancelled`, phase "cancelled".
     Cancelled,
 }
 
@@ -283,6 +308,7 @@ type BackfillProbe = Arc<dyn Fn(&Path, &str) -> bool + Send + Sync>;
 #[derive(Debug, Clone)]
 struct Job {
     id: JobId,
+    seq: u64,
     kind: JobKind,
     lane: JobLane,
     /// Canonical vault root: filesystem operations + dedupe key.
@@ -309,6 +335,7 @@ impl Job {
     fn snapshot(&self) -> JobSnapshot {
         JobSnapshot {
             id: self.id.0.clone(),
+            seq: self.seq,
             kind: self.kind,
             lane: self.lane,
             state: self.state,
@@ -362,33 +389,6 @@ impl LaneQueues {
         }
     }
 
-    /// Rewrite the relative order of the given queued ids inside `lane`.
-    /// Ids that already started (or never queued here) are ignored, and every
-    /// other job keeps the position it already had. Returns whether the lane
-    /// order actually changed.
-    fn reorder(&mut self, lane: JobLane, ordered: &[JobId]) -> bool {
-        let queue = self.queue_mut(lane);
-        let present: Vec<JobId> = ordered
-            .iter()
-            .filter(|id| queue.contains(id))
-            .cloned()
-            .collect();
-        if present.len() < 2 {
-            return false;
-        }
-        let positions: Vec<usize> = queue
-            .iter()
-            .enumerate()
-            .filter(|(_, id)| present.contains(id))
-            .map(|(index, _)| index)
-            .collect();
-        let before: Vec<JobId> = queue.iter().cloned().collect();
-        for (position, id) in positions.into_iter().zip(present) {
-            queue[position] = id;
-        }
-        before != queue.iter().cloned().collect::<Vec<_>>()
-    }
-
     #[cfg(test)]
     fn next_eligible(&self) -> Option<JobId> {
         self.focus
@@ -416,6 +416,7 @@ pub struct RendererId {
 
 #[derive(Default)]
 struct JobCenterInner {
+    next_seq: u64,
     jobs: HashMap<JobId, Job>,
     active_keys: HashMap<JobKey, JobId>,
     lanes: LaneQueues,
@@ -443,6 +444,13 @@ struct JobCenterInner {
     layout_backend_source: Option<LayoutBackendSource>,
     /// Per-kind backfill probes registered by the owning domain.
     backfill_probes: HashMap<JobKind, BackfillProbe>,
+}
+
+impl JobCenterInner {
+    fn bump_seq(&mut self) -> u64 {
+        self.next_seq = self.next_seq.saturating_add(1);
+        self.next_seq
+    }
 }
 
 impl std::fmt::Debug for JobCenterInner {
@@ -566,25 +574,53 @@ fn is_terminal_state(state: JobState) -> bool {
     )
 }
 
+/// Strip heavy ephemeral blobs from `params` when a job transitions to a
+/// terminal state, so neither the terminal broadcast nor the retained `finished`
+/// ring keeps large payloads (e.g. `layoutTranslate.items`) in memory. Small
+/// metadata fields needed by UI/consumers (`purpose`, `layoutTranslate`
+/// progress metadata, `RecognizeMetadata` warnings, `JevSmartHighlights`
+/// `result.highlights`, `Import` / `LibraryIo` / `MetadataRefresh` titles)
+/// are preserved.
+fn compact_terminal_params(kind: JobKind, params: &mut Option<serde_json::Value>) {
+    if kind == JobKind::LayoutTranslate {
+        if let Some(root) = params.as_mut().and_then(serde_json::Value::as_object_mut) {
+            if let Some(lt) = root
+                .get_mut("layoutTranslate")
+                .and_then(serde_json::Value::as_object_mut)
+            {
+                lt.remove("items");
+            }
+        }
+    }
+}
+
 // All terminal transitions release ownership under the scheduler lock.
 // Only an explicit cancel signals the runner. A renderer report is already final.
 fn settle_locked(inner: &mut JobCenterInner, id: &JobId, state: JobState) -> Option<JobSnapshot> {
     debug_assert!(is_terminal_state(state));
-    let job = inner.jobs.get_mut(id)?;
-    if is_terminal_state(job.state) {
-        return None;
+    {
+        let job = inner.jobs.get(id)?;
+        if is_terminal_state(job.state) {
+            return None;
+        }
     }
-    inner.active_keys.remove(&JobKey {
+    let seq = inner.bump_seq();
+    let job = inner.jobs.get_mut(id)?;
+    let key = JobKey {
         kind: job.kind,
         vault_path: job.vault_path.clone(),
         paper_path: job.paper_path.clone(),
         fingerprint: job.fingerprint.clone(),
-    });
+    };
     let previous = job.state;
+    let kind = job.kind;
     job.state = state;
+    job.seq = seq;
+    compact_terminal_params(kind, &mut job.params);
     let snapshot = job.snapshot();
+    inner.active_keys.remove(&key);
     if previous == JobState::Running {
-        if let Some(count) = inner.running_by_kind.get_mut(&job.kind) {
+        if let Some(count) = inner.running_by_kind.get_mut(&kind) {
             *count = count.saturating_sub(1);
         }
     } else {
@@ -680,17 +716,23 @@ fn deps_readiness(inner: &JobCenterInner, job: &Job) -> DepsReadiness {
 }
 
 fn mark_running_locked(inner: &mut JobCenterInner, id: &JobId) -> Option<StartedJob> {
-    let job = inner.jobs.get_mut(id)?;
-    if job.state != JobState::Queued {
-        return None;
+    // Validate all preconditions before mutating any scheduler state.
+    {
+        let job = inner.jobs.get(id)?;
+        if job.state != JobState::Queued {
+            return None;
+        }
     }
+    let seq = inner.bump_seq();
+    let job = inner.jobs.get_mut(id)?;
     job.state = JobState::Running;
+    job.seq = seq;
     job.attempts = job.attempts.saturating_add(1);
     job.progress = None;
     job.phase = Some("running".into());
     let snapshot = job.snapshot();
     let vault_path = job.vault_path.clone();
-    let paper_path = job.paper_path.clone()?;
+    let paper_path = job.paper_path.clone();
     let force = job.force;
     let task_id = job.task_id.clone();
     let kind = job.kind;
@@ -710,6 +752,71 @@ fn mark_running_locked(inner: &mut JobCenterInner, id: &JobId) -> Option<Started
         task_id,
         cancel_token,
     })
+}
+
+/// Offload `canonicalize_best_effort` (which calls synchronous `fs::canonicalize`)
+/// onto Tokio's blocking pool so async worker threads never stall on disk I/O.
+pub(crate) async fn canonicalize_async(path: &Path) -> PathBuf {
+    let raw = path.to_path_buf();
+    let for_blocking = raw.clone();
+    tokio::task::spawn_blocking(move || canonicalize_best_effort(&for_blocking))
+        .await
+        .unwrap_or(raw)
+}
+
+/// Sender half of [`JobCenter::progress_reporter`]: safe to invoke from
+/// synchronous callbacks (including concurrent worker threads). Enforces
+/// monotonic progress (`0..=100`) and coalesces rapid bursts via a `watch` slot.
+#[derive(Clone)]
+pub struct ProgressSender {
+    tx: Arc<tokio::sync::watch::Sender<Option<(f32, String)>>>,
+}
+
+impl ProgressSender {
+    pub fn report(&self, progress: f32, phase: impl Into<String>) {
+        let clamped = progress.clamp(0.0, 100.0);
+        let phase = phase.into();
+        self.tx.send_if_modified(|slot| match slot {
+            Some((prev_p, prev_phase)) => {
+                let next_p = prev_p.max(clamped);
+                if (next_p - *prev_p).abs() < f32::EPSILON && *prev_phase == phase {
+                    false
+                } else {
+                    *prev_p = next_p;
+                    *prev_phase = phase;
+                    true
+                }
+            }
+            None => {
+                *slot = Some((clamped, phase));
+                true
+            }
+        });
+    }
+}
+
+/// Handle for the single ordered progress forwarder task. Call [`finish`] after
+/// the work callback has been dropped to flush the final tick before returning
+/// a terminal [`RunOutcome`]; dropping without `finish` aborts the task so late
+/// ticks can never race termination.
+pub struct ProgressHandle {
+    task: Option<tauri::async_runtime::JoinHandle<()>>,
+}
+
+impl ProgressHandle {
+    pub async fn finish(mut self) {
+        if let Some(task) = self.task.take() {
+            let _ = task.await;
+        }
+    }
+}
+
+impl Drop for ProgressHandle {
+    fn drop(&mut self) {
+        if let Some(task) = self.task.take() {
+            task.abort();
+        }
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -834,8 +941,14 @@ impl JobCenter {
     /// Whether the registered probe for `kind` says the paper needs a
     /// backfill job. Kinds without a probe never need backfill.
     pub async fn backfill_needed(&self, kind: JobKind, vault: &Path, path: &str) -> bool {
-        let probe = self.inner.lock().await.backfill_probes.get(&kind).cloned();
-        probe.is_some_and(|probe| probe(vault, path))
+        let Some(probe) = self.inner.lock().await.backfill_probes.get(&kind).cloned() else {
+            return false;
+        };
+        let vault = vault.to_path_buf();
+        let path = path.to_string();
+        tokio::task::spawn_blocking(move || probe(&vault, &path))
+            .await
+            .unwrap_or(false)
     }
 
     /// Re-read the registered layout-backend source (settings) and re-apply
@@ -922,7 +1035,7 @@ impl JobCenter {
         self.enqueue_core_with_deps(
             JobKind::LayoutTranslate,
             vault,
-            path,
+            Some(path.into()),
             lane,
             force,
             None,
@@ -1017,7 +1130,7 @@ impl JobCenter {
         owner: RendererId,
         kind: JobKind,
         vault: impl Into<PathBuf>,
-        path: impl Into<String>,
+        path: Option<String>,
         lane: JobLane,
         force: bool,
         params: Option<serde_json::Value>,
@@ -1041,8 +1154,19 @@ impl JobCenter {
     /// cache (no vault / paper target), so every trigger shares the empty
     /// scope and concurrent re-triggers dedupe into one active job.
     pub async fn enqueue_model_download(&self, lane: JobLane, force: bool) -> JobSnapshot {
-        self.enqueue_core(JobKind::ModelDownload, "", "", lane, force, None, None)
-            .await
+        self.enqueue_core_with_deps(
+            JobKind::ModelDownload,
+            "",
+            None,
+            lane,
+            force,
+            None,
+            None,
+            Vec::new(),
+            DepPolicy::AllSucceeded,
+            None,
+        )
+        .await
     }
 
     /// Enqueue a latexmk build. `path` is the .tex source (the job's identity
@@ -1103,10 +1227,11 @@ impl JobCenter {
         task_id: Option<String>,
         params: Option<serde_json::Value>,
     ) -> JobSnapshot {
+        let path = path.into();
         self.enqueue_core_with_deps(
             kind,
             vault,
-            path,
+            (!path.is_empty()).then_some(path),
             lane,
             force,
             task_id,
@@ -1125,7 +1250,7 @@ impl JobCenter {
         &self,
         kind: JobKind,
         vault: impl Into<PathBuf>,
-        path: impl Into<String>,
+        path: Option<String>,
         lane: JobLane,
         force: bool,
         task_id: Option<String>,
@@ -1134,33 +1259,23 @@ impl JobCenter {
         dep_policy: DepPolicy,
         owner: Option<RendererId>,
     ) -> JobSnapshot {
-        // `canonicalize_best_effort` does a synchronous `fs::canonicalize`; run
-        // it on the blocking pool so a slow filesystem never stalls a tokio
-        // worker. This happens before the center lock is taken, so no lock is
-        // held across the await. On the (practically impossible) blocking join
-        // error fall back to the raw path, mirroring `canonicalize_best_effort`'s
-        // own `unwrap_or` fallback.
         let raw_vault = vault.into();
         // `vault_id` keeps the caller's string verbatim: the frontend's own
         // `getVaultPath()` string for frontend-initiated jobs, the Host's form
         // for internal enqueues. Only `vault_path` below is canonicalized
         // (filesystem operations + the `JobKey` dedupe identity).
         let vault_id = raw_vault.to_string_lossy().to_string();
-        let vault_for_blocking = raw_vault.clone();
-        let vault_path = match tokio::task::spawn_blocking(move || {
-            canonicalize_best_effort(&vault_for_blocking)
-        })
-        .await
-        {
-            Ok(normalized) => normalized,
-            Err(_) => raw_vault,
+        let vault_path = if vault_id.is_empty() {
+            raw_vault
+        } else {
+            canonicalize_async(&raw_vault).await
         };
-        let paper_path = path.into();
+        let paper_path = path.filter(|s| !s.is_empty());
         let fingerprint = kind.fingerprint(force, params.as_ref());
         let key = JobKey {
             kind,
             vault_path: vault_path.clone(),
-            paper_path: Some(paper_path.clone()),
+            paper_path: paper_path.clone(),
             fingerprint: fingerprint.clone(),
         };
 
@@ -1170,7 +1285,7 @@ impl JobCenter {
             if let Some(existing) = inner.jobs.values().find(|job| {
                 job.kind == kind
                     && job.vault_path == vault_path
-                    && job.paper_path.as_deref() == Some(paper_path.as_str())
+                    && job.paper_path == paper_path
                     && matches!(job.state, JobState::Queued | JobState::Running)
             }) {
                 return existing.snapshot();
@@ -1182,14 +1297,16 @@ impl JobCenter {
             }
         }
 
+        let seq = inner.bump_seq();
         let id = JobId(uuid::Uuid::new_v4().to_string());
         let job = Job {
             id: id.clone(),
+            seq,
             kind,
             lane,
             vault_path,
             vault_id,
-            paper_path: Some(paper_path),
+            paper_path,
             fingerprint,
             depends_on,
             dep_policy,
@@ -1225,14 +1342,18 @@ impl JobCenter {
             if !seen.insert(id.clone()) {
                 continue;
             }
-            let Some(job) = inner.jobs.get_mut(&id) else {
-                continue;
-            };
-            if job.state != JobState::Queued {
+            if !inner
+                .jobs
+                .get(&id)
+                .is_some_and(|job| job.state == JobState::Queued)
+            {
                 continue;
             }
+            let seq = inner.bump_seq();
+            let job = inner.jobs.get_mut(&id).expect("queued job exists");
             pending.extend(job.depends_on.clone());
             job.lane = JobLane::Focus;
+            job.seq = seq;
             snapshots.push(job.snapshot());
             // Opening another paper also promotes its background jobs. An
             // explicit translate action takes the next available slot.
@@ -1304,7 +1425,7 @@ impl JobCenter {
     }
 
     pub async fn promote_paper(&self, vault: &Path, path: &str) -> Vec<JobSnapshot> {
-        let vault = canonicalize_best_effort(vault);
+        let vault = canonicalize_async(vault).await;
         let mut snapshots = Vec::new();
         let mut inner = self.inner.lock().await;
         let ids: Vec<JobId> = inner
@@ -1319,45 +1440,15 @@ impl JobCenter {
             .collect();
 
         for id in ids {
+            let seq = inner.bump_seq();
             if let Some(job) = inner.jobs.get_mut(&id) {
                 job.lane = JobLane::Focus;
+                job.seq = seq;
                 snapshots.push(job.snapshot());
             }
             inner.lanes.promote_to_focus(&id);
         }
         snapshots
-    }
-
-    /// Reorder the queued jobs in `job_ids` to the given relative order.
-    /// Running / unknown ids are ignored; each lane is rewritten independently
-    /// and unlisted jobs keep their positions. Returns whether any lane moved.
-    pub async fn reorder_queued(&self, job_ids: &[String]) -> bool {
-        let mut inner = self.inner.lock().await;
-        let mut seen = std::collections::HashSet::new();
-        let mut requested: Vec<(JobId, JobLane)> = Vec::new();
-        for raw in job_ids {
-            let id = JobId(raw.clone());
-            if !seen.insert(id.clone()) {
-                continue;
-            }
-            let Some(job) = inner.jobs.get(&id) else {
-                continue;
-            };
-            if job.state != JobState::Queued {
-                continue;
-            }
-            requested.push((id, job.lane));
-        }
-        let mut changed = false;
-        for lane in [JobLane::Focus, JobLane::Normal, JobLane::Idle] {
-            let ordered: Vec<JobId> = requested
-                .iter()
-                .filter(|(_, job_lane)| *job_lane == lane)
-                .map(|(id, _)| id.clone())
-                .collect();
-            changed |= inner.lanes.reorder(lane, &ordered);
-        }
-        changed
     }
 
     /// A user request keeps the slot and dedupe key while the executor stops.
@@ -1372,8 +1463,10 @@ impl JobCenter {
             return cancel_locked(&mut inner, &id);
         }
         inner.cancel_tokens.get(&id)?.cancel();
+        let seq = inner.bump_seq();
         let job = inner.jobs.get_mut(&id)?;
         job.phase = Some("cancelling".into());
+        job.seq = seq;
         Some(job.snapshot())
     }
 
@@ -1383,12 +1476,28 @@ impl JobCenter {
         cancel_locked(&mut inner, &JobId(job_id.to_owned())).is_some()
     }
 
+    /// Cancel every active (queued or running) job across all vaults, e.g. on
+    /// app shutdown. Signals every running job's cancellation token so child
+    /// processes and long-running requests terminate promptly.
+    pub async fn cancel_all(&self) -> Vec<JobSnapshot> {
+        let mut inner = self.inner.lock().await;
+        let ids: Vec<JobId> = inner
+            .jobs
+            .iter()
+            .filter(|(_, job)| !is_terminal_state(job.state))
+            .map(|(id, _)| id.clone())
+            .collect();
+        ids.iter()
+            .filter_map(|id| cancel_locked(&mut inner, id))
+            .collect()
+    }
+
     async fn cancel_matching(
         &self,
         vault: &Path,
         matches: impl Fn(&Job) -> bool,
     ) -> Vec<JobSnapshot> {
-        let vault = canonicalize_best_effort(vault);
+        let vault = canonicalize_async(vault).await;
         let mut inner = self.inner.lock().await;
         let ids: Vec<_> = inner
             .jobs
@@ -1428,7 +1537,7 @@ impl JobCenter {
     /// Returns true if there is an active (Queued or Running) job of `kind`
     /// targeting `path` in `vault`.
     pub async fn has_active_job_of_kind(&self, vault: &Path, path: &str, kind: JobKind) -> bool {
-        let vault = canonicalize_best_effort(vault);
+        let vault = canonicalize_async(vault).await;
         let inner = self.inner.lock().await;
         inner.jobs.values().any(|j| {
             j.vault_path == vault
@@ -1457,7 +1566,10 @@ impl JobCenter {
         path: Option<&str>,
         active_only: bool,
     ) -> Vec<JobSnapshot> {
-        let vault = vault.map(canonicalize_best_effort);
+        let vault = match vault {
+            Some(v) => Some(canonicalize_async(v).await),
+            None => None,
+        };
         let inner = self.inner.lock().await;
         inner
             .jobs
@@ -1496,22 +1608,20 @@ impl JobCenter {
                 let Some(kind) = inner.jobs.get(&id).map(|job| job.kind) else {
                     return StartOutcome::Waiting;
                 };
-                // Dependency wakeups and direct enqueue tails also enter here.
-                // They must honor a user-focused translation already waiting.
-                if kind == JobKind::LayoutTranslate {
-                    let first = [&inner.lanes.focus, &inner.lanes.normal, &inner.lanes.idle]
-                        .into_iter()
-                        .flat_map(|queue| queue.iter())
-                        .find(|candidate| {
-                            inner.jobs.get(*candidate).is_some_and(|job| {
-                                job.kind == kind
-                                    && job.state == JobState::Queued
-                                    && deps_readiness(&inner, job) == DepsReadiness::Ready
-                            })
-                        });
-                    if first.is_some_and(|first| first != &id) {
-                        return StartOutcome::Waiting;
-                    }
+                // Honor Focus > Normal > Idle queue-head ordering for every
+                // job kind, including dependency wakeups and direct enqueue tails.
+                let first = [&inner.lanes.focus, &inner.lanes.normal, &inner.lanes.idle]
+                    .into_iter()
+                    .flat_map(|queue| queue.iter())
+                    .find(|candidate| {
+                        inner.jobs.get(*candidate).is_some_and(|job| {
+                            job.kind == kind
+                                && job.state == JobState::Queued
+                                && deps_readiness(&inner, job) == DepsReadiness::Ready
+                        })
+                    });
+                if first.is_some_and(|first| first != &id) {
+                    return StartOutcome::Waiting;
                 }
                 let running = inner.running_by_kind.get(&kind).copied().unwrap_or(0);
                 if running >= kind_concurrency(&inner, kind) {
@@ -1585,6 +1695,16 @@ impl JobCenter {
                         JobState::Succeeded,
                         Some(100.0),
                         Some("completed"),
+                        None,
+                    )
+                    .await
+                }
+                RunOutcome::SucceededWithPhase(phase) => {
+                    self.finish(
+                        &job_id,
+                        JobState::Succeeded,
+                        Some(100.0),
+                        Some(&phase),
                         None,
                     )
                     .await
@@ -1760,17 +1880,124 @@ impl JobCenter {
         }
     }
 
+    /// Announce an enqueued job (`job:changed`), then start it if it is ready
+    /// and holds head-of-line for its kind (or drain any higher-priority ready
+    /// work waiting ahead of it). Always emits `Skipped` on unsatisfiable deps.
+    pub async fn announce_and_start(
+        &self,
+        app: &tauri::AppHandle,
+        snapshot: JobSnapshot,
+    ) -> JobSnapshot {
+        emit_job_changed(app, snapshot.clone());
+        match self.try_start(&snapshot.id).await {
+            StartOutcome::Started(started) => self.spawn_runner(app, started),
+            StartOutcome::Skipped(skipped) => emit_job_changed(app, skipped),
+            StartOutcome::Waiting => {
+                self.drain_and_spawn(app).await;
+            }
+        }
+        snapshot
+    }
+
+    /// Unified enqueue + announce + start path for IPC commands and global jobs.
+    pub async fn submit_and_spawn<F, Fut>(&self, app: &tauri::AppHandle, enqueue: F) -> JobSnapshot
+    where
+        F: FnOnce() -> Fut,
+        Fut: std::future::Future<Output = JobSnapshot>,
+    {
+        let snapshot = enqueue().await;
+        self.announce_and_start(app, snapshot).await
+    }
+
+    /// Unified enqueue + announce + start path for vault-scoped background
+    /// follow-ups: atomically checks `VaultHolders::is_held` under the session
+    /// transition gate so late follow-ups can never slip in after vault release.
+    pub async fn submit_if_held_and_spawn<F, Fut>(
+        &self,
+        app: &tauri::AppHandle,
+        vault: &Path,
+        enqueue: F,
+    ) -> Option<JobSnapshot>
+    where
+        F: FnOnce() -> Fut,
+        Fut: std::future::Future<Output = JobSnapshot>,
+    {
+        let key = canonicalize_async(vault)
+            .await
+            .to_string_lossy()
+            .into_owned();
+        let snapshot = {
+            let holders = app.state::<crate::app::vault_session::VaultHolders>();
+            let _transition = holders.lock_transition().await;
+            if !holders.is_held(&key) {
+                return None;
+            }
+            enqueue().await
+        };
+        Some(self.announce_and_start(app, snapshot).await)
+    }
+
+    /// Spawn a single ordered, monotonic progress forwarder for synchronous
+    /// runner callbacks (replaces unconstrained per-tick `spawn`s).
+    pub fn progress_reporter(
+        &self,
+        app: tauri::AppHandle,
+        job_id: String,
+    ) -> (ProgressSender, ProgressHandle) {
+        let (tx, mut rx) = tokio::sync::watch::channel::<Option<(f32, String)>>(None);
+        let center = self.handle();
+        let task = tauri::async_runtime::spawn(async move {
+            let mut last_reported: Option<(f32, String)> = None;
+            loop {
+                let next = rx.borrow_and_update().clone();
+                if let Some((progress, phase)) = next {
+                    let unchanged = last_reported.as_ref().is_some_and(|(p, ph)| {
+                        (*p - progress).abs() < f32::EPSILON && *ph == phase
+                    });
+                    if !unchanged {
+                        center
+                            .report_progress(&app, &job_id, progress, phase.clone())
+                            .await;
+                        last_reported = Some((progress, phase));
+                    }
+                }
+                if rx.changed().await.is_err() {
+                    let final_val = rx.borrow_and_update().clone();
+                    if let Some((progress, phase)) = final_val {
+                        let unchanged = last_reported.as_ref().is_some_and(|(p, ph)| {
+                            (*p - progress).abs() < f32::EPSILON && *ph == phase
+                        });
+                        if !unchanged {
+                            center.report_progress(&app, &job_id, progress, phase).await;
+                        }
+                    }
+                    break;
+                }
+            }
+        });
+        (
+            ProgressSender { tx: Arc::new(tx) },
+            ProgressHandle { task: Some(task) },
+        )
+    }
+
     /// Merge keys into a running job's `params` (e.g. soft warnings before
     /// `Succeeded`). No-op when the job is missing or already terminal.
     pub async fn merge_running_job_params(&self, job_id: &str, patch: serde_json::Value) {
         let mut inner = self.inner.lock().await;
         let id = JobId(job_id.to_string());
+        if !inner
+            .jobs
+            .get(&id)
+            .is_some_and(|job| job.state == JobState::Running)
+        {
+            return;
+        }
+        let seq = inner.bump_seq();
         let Some(job) = inner.jobs.get_mut(&id) else {
             return;
         };
-        if job.state != JobState::Running {
-            return;
-        }
+        job.seq = seq;
         Self::merge_params(job, patch);
     }
 
@@ -1889,18 +2116,27 @@ impl JobCenter {
         state: Option<JobState>,
         patch: Option<serde_json::Value>,
     ) -> Option<JobSnapshot> {
-        let job = inner.jobs.get_mut(id)?;
-        if job.state != JobState::Running || state == Some(JobState::Queued) {
-            return None;
-        }
-        if inner
-            .cancel_tokens
-            .get(id)
-            .is_some_and(CancellationToken::is_cancelled)
         {
-            if !state.is_some_and(is_terminal_state) {
+            let job = inner.jobs.get(id)?;
+            if job.state != JobState::Running || state == Some(JobState::Queued) {
                 return None;
             }
+        }
+        let cancelled = inner
+            .cancel_tokens
+            .get(id)
+            .is_some_and(CancellationToken::is_cancelled);
+        if cancelled && !state.is_some_and(is_terminal_state) {
+            return None;
+        }
+        let terminal = state.filter(|s| is_terminal_state(*s));
+        let non_terminal_seq = if terminal.is_none() {
+            Some(inner.bump_seq())
+        } else {
+            None
+        };
+        let job = inner.jobs.get_mut(id)?;
+        if cancelled {
             job.phase = None;
         }
         if let Some(patch) = patch {
@@ -1915,8 +2151,11 @@ impl JobCenter {
         if error.is_some() {
             job.error = error;
         }
-        if let Some(next) = state.filter(|s| is_terminal_state(*s)) {
+        if let Some(next) = terminal {
             return settle_locked(inner, id, next);
+        }
+        if let Some(seq) = non_terminal_seq {
+            job.seq = seq;
         }
         Some(job.snapshot())
     }
@@ -1972,14 +2211,17 @@ impl JobCenter {
         depends_on: Vec<JobId>,
         dep_policy: DepPolicy,
     ) -> JobId {
+        let mut inner = self.inner.lock().await;
+        let seq = inner.bump_seq();
         let id = JobId(uuid::Uuid::new_v4().to_string());
         let job = Job {
             id: id.clone(),
+            seq,
             kind,
             lane: JobLane::Normal,
             vault_path: canonicalize_best_effort(&vault),
             vault_id: vault.to_string_lossy().to_string(),
-            paper_path: Some(path.to_string()),
+            paper_path: (!path.is_empty()).then(|| path.to_string()),
             fingerprint: format!("test:{}", id.0),
             depends_on,
             dep_policy,
@@ -1994,7 +2236,6 @@ impl JobCenter {
             params: None,
             task_id: None,
         };
-        let mut inner = self.inner.lock().await;
         inner.lanes.push(JobLane::Normal, id.clone());
         inner.jobs.insert(id.clone(), job);
         id
@@ -2043,6 +2284,7 @@ fn renderer_offer_runner(
     center.run_job(app, started, |center, app, started| async move {
         let snapshot = started.snapshot;
         let job_id = snapshot.id;
+        let canonical_vault = snapshot.vault_path;
         let offer = JobOfferPayload {
             job_id: job_id.clone(),
             kind: snapshot.kind,
@@ -2059,16 +2301,54 @@ fn renderer_offer_runner(
             .renderer_owners
             .get(&JobId(job_id.clone()))
             .cloned();
-        let offered = match target {
-            Some(owner) => app.emit_to(
-                tauri::EventTarget::webview_window(owner.label),
-                JOB_OFFER_EVENT,
-                offer,
-            ),
-            None => app.emit(JOB_OFFER_EVENT, offer),
+        let offered: Result<(), String> = match target {
+            Some(owner) => app
+                .emit_to(
+                    tauri::EventTarget::webview_window(owner.label),
+                    JOB_OFFER_EVENT,
+                    offer,
+                )
+                .map_err(|e| e.to_string()),
+            None if canonical_vault.is_empty() => {
+                app.emit(JOB_OFFER_EVENT, offer).map_err(|e| e.to_string())
+            }
+            None => {
+                let holders = app.state::<crate::app::vault_session::VaultHolders>();
+                let mut labels = holders.workspace_holders_for(&canonical_vault);
+                if labels.is_empty() && holders.has_pending() {
+                    // Wait for an in-flight `vault_hold` transition to complete on cold boot.
+                    let _transition = holders.lock_transition().await;
+                    labels = holders.workspace_holders_for(&canonical_vault);
+                }
+                if labels.is_empty() {
+                    log::info!(
+                        target: "agentero::jobs",
+                        "cancelling unowned renderer job {job_id} ({:?}): no workspace window holding vault {canonical_vault}",
+                        snapshot.kind
+                    );
+                    return RunOutcome::Cancelled;
+                }
+                let mut delivered = false;
+                let mut last_error = None;
+                for label in labels {
+                    match app.emit_to(
+                        tauri::EventTarget::webview_window(label),
+                        JOB_OFFER_EVENT,
+                        offer.clone(),
+                    ) {
+                        Ok(()) => delivered = true,
+                        Err(error) => last_error = Some(error.to_string()),
+                    }
+                }
+                if delivered {
+                    Ok(())
+                } else {
+                    Err(last_error.unwrap_or_else(|| "failed to emit job offer".into()))
+                }
+            }
         };
         if let Err(error) = offered {
-            return RunOutcome::Failed(Some(error.to_string()));
+            return RunOutcome::Failed(Some(error));
         }
 
         match center
@@ -2135,7 +2415,7 @@ pub async fn start_enqueued_job(
 /// `DownloadAssets` runner (plaza, Connector attachments): enqueue and start
 /// layout analysis and, when Settings → Translate → auto-translate-after-import
 /// is on, its dependent background translation. No-op without an app handle
-/// (headless / CLI).
+/// (headless / CLI) or when the vault is no longer held.
 pub fn spawn_layout_after_import(app: Option<&tauri::AppHandle>, vault: &Path, path_rel: &str) {
     let Some(app) = app else {
         return;
@@ -2145,19 +2425,31 @@ pub fn spawn_layout_after_import(app: Option<&tauri::AppHandle>, vault: &Path, p
     let path_rel = path_rel.to_string();
     tauri::async_runtime::spawn(async move {
         let center = app.state::<JobCenter>().handle();
+        let key = canonicalize_async(&vault)
+            .await
+            .to_string_lossy()
+            .into_owned();
         let settings = app.state::<crate::features::system::settings::AppSettingsStore>();
         let backend = settings.layout_backend();
         let auto_translate = settings.auto_translate_import();
         center.apply_layout_backend(&backend).await;
-        let (layout, translate) = center
-            .enqueue_layout_analysis_with_translate(
-                &vault,
-                &path_rel,
-                JobLane::Normal,
-                false,
-                auto_translate,
-            )
-            .await;
+        let pair = {
+            let holders = app.state::<crate::app::vault_session::VaultHolders>();
+            let _transition = holders.lock_transition().await;
+            if !holders.is_held(&key) {
+                return;
+            }
+            center
+                .enqueue_layout_analysis_with_translate(
+                    &vault,
+                    &path_rel,
+                    JobLane::Normal,
+                    false,
+                    auto_translate,
+                )
+                .await
+        };
+        let (layout, translate) = pair;
         emit_job_changed(&app, layout.clone());
         if let Some(translate) = translate {
             emit_job_changed(&app, translate.clone());
@@ -2183,17 +2475,11 @@ pub fn spawn_parse_body_after_assets(
     let path_rel = path_rel.to_string();
     tauri::async_runtime::spawn(async move {
         let center = app.state::<JobCenter>().handle();
-        let snapshot = center
-            .enqueue_parse_body(&vault, &path_rel, JobLane::Normal, force, None)
+        center
+            .submit_if_held_and_spawn(&app, &vault, || {
+                center.enqueue_parse_body(&vault, &path_rel, JobLane::Normal, force, None)
+            })
             .await;
-        emit_job_changed(&app, snapshot.clone());
-        match center.try_start(&snapshot.id).await {
-            StartOutcome::Started(started) => {
-                center.run_started(&app, started).await;
-            }
-            StartOutcome::Skipped(skipped) => emit_job_changed(&app, skipped),
-            StartOutcome::Waiting => {}
-        }
     });
 }
 
@@ -2208,24 +2494,11 @@ pub fn spawn_recognize_metadata(app: Option<&tauri::AppHandle>, vault: &Path, pa
     let path_rel = path_rel.to_string();
     tauri::async_runtime::spawn(async move {
         let center = app.state::<JobCenter>().handle();
-        let key = canonicalize_best_effort(&vault);
-        if !app
-            .state::<crate::app::vault_session::VaultHolders>()
-            .is_held(&key.to_string_lossy())
-        {
-            return;
-        }
-        let snapshot = center
-            .enqueue_recognize_metadata(&vault, &path_rel, JobLane::Normal, false)
+        center
+            .submit_if_held_and_spawn(&app, &vault, || {
+                center.enqueue_recognize_metadata(&vault, &path_rel, JobLane::Normal, false)
+            })
             .await;
-        emit_job_changed(&app, snapshot.clone());
-        match center.try_start(&snapshot.id).await {
-            StartOutcome::Started(started) => {
-                center.run_started(&app, started).await;
-            }
-            StartOutcome::Skipped(skipped) => emit_job_changed(&app, skipped),
-            StartOutcome::Waiting => {}
-        }
     });
 }
 
@@ -2311,80 +2584,6 @@ mod tests {
 
         assert_eq!(first.id, duplicate.id);
         assert_eq!(center.list(None, None).await.len(), 1);
-    }
-
-    #[tokio::test]
-    async fn reorder_queued_rewrites_the_lane_order() {
-        let center = JobCenter::new();
-        let vault = vault("reorder");
-        let mut ids = Vec::new();
-        for path in ["papers/a", "papers/b", "papers/c"] {
-            ids.push(
-                center
-                    .enqueue_for_test(
-                        JobKind::Import,
-                        vault.clone(),
-                        path,
-                        Vec::new(),
-                        DepPolicy::AllSettled,
-                    )
-                    .await,
-            );
-        }
-        let requested: Vec<String> = ids.iter().rev().map(|id| id.0.clone()).collect();
-
-        assert!(center.reorder_queued(&requested).await);
-
-        let inner = center.inner.lock().await;
-        let order: Vec<String> = inner.lanes.normal.iter().map(|id| id.0.clone()).collect();
-        assert_eq!(order, requested);
-    }
-
-    #[tokio::test]
-    async fn reorder_queued_ignores_running_jobs() {
-        let center = JobCenter::new();
-        let vault = vault("reorder-running");
-        let first = center
-            .enqueue_for_test(
-                JobKind::Import,
-                vault.clone(),
-                "papers/a",
-                Vec::new(),
-                DepPolicy::AllSettled,
-            )
-            .await;
-        let second = center
-            .enqueue_for_test(
-                JobKind::Import,
-                vault.clone(),
-                "papers/b",
-                Vec::new(),
-                DepPolicy::AllSettled,
-            )
-            .await;
-        let third = center
-            .enqueue_for_test(
-                JobKind::Import,
-                vault,
-                "papers/c",
-                Vec::new(),
-                DepPolicy::AllSettled,
-            )
-            .await;
-        assert!(matches!(
-            center.try_start(&first.0).await,
-            StartOutcome::Started(_)
-        ));
-
-        // The running job is not in the lane; only the queued tail can move.
-        assert!(
-            center
-                .reorder_queued(&[third.0.clone(), second.0.clone()])
-                .await
-        );
-        let inner = center.inner.lock().await;
-        let order: Vec<String> = inner.lanes.normal.iter().map(|id| id.0.clone()).collect();
-        assert_eq!(order, vec![third.0, second.0]);
     }
 
     #[tokio::test]
@@ -3189,7 +3388,7 @@ mod tests {
                 renderer("a"),
                 JobKind::Import,
                 vault.clone(),
-                "",
+                None,
                 JobLane::Normal,
                 false,
                 Some(params_a.clone()),
@@ -3200,7 +3399,7 @@ mod tests {
                 renderer("a"),
                 JobKind::Import,
                 vault.clone(),
-                "",
+                None,
                 JobLane::Normal,
                 false,
                 Some(params_a),
@@ -3211,7 +3410,7 @@ mod tests {
                 renderer("a"),
                 JobKind::Import,
                 vault.clone(),
-                "",
+                None,
                 JobLane::Normal,
                 false,
                 Some(serde_json::json!({ "mode": "lookup", "text": "10.1234/xyz" })),
@@ -3240,7 +3439,7 @@ mod tests {
                 renderer("a"),
                 JobKind::Import,
                 vault.clone(),
-                "",
+                None,
                 JobLane::Normal,
                 false,
                 Some(serde_json::json!({ "mode": "lookup", "text": "a" })),
@@ -3251,7 +3450,7 @@ mod tests {
                 renderer("a"),
                 JobKind::Import,
                 vault.clone(),
-                "",
+                None,
                 JobLane::Normal,
                 false,
                 Some(serde_json::json!({ "mode": "lookup", "text": "b" })),
@@ -3289,7 +3488,7 @@ mod tests {
         assert_eq!(first.kind, JobKind::ModelDownload);
         assert_eq!(first.host, ExecHost::Host);
         assert_eq!(first.fingerprint, "modelDownload:v1:force:false");
-        assert_eq!(first.paper_path.as_deref(), Some(""));
+        assert_eq!(first.paper_path, None);
         assert_eq!(center.list(None, None).await.len(), 1);
 
         // Settled jobs release the key: a later trigger starts a fresh job.
@@ -3310,7 +3509,7 @@ mod tests {
                 renderer("a"),
                 JobKind::MetadataRefresh,
                 vault.clone(),
-                "",
+                None,
                 JobLane::Normal,
                 false,
                 Some(params_a.clone()),
@@ -3321,7 +3520,7 @@ mod tests {
                 renderer("a"),
                 JobKind::MetadataRefresh,
                 vault.clone(),
-                "",
+                None,
                 JobLane::Normal,
                 false,
                 Some(params_a),
@@ -3332,7 +3531,7 @@ mod tests {
                 renderer("a"),
                 JobKind::MetadataRefresh,
                 vault.clone(),
-                "",
+                None,
                 JobLane::Normal,
                 false,
                 Some(serde_json::json!({ "papers": [{ "path": "papers/b", "query": "10.1/y" }] })),
@@ -3369,7 +3568,7 @@ mod tests {
                 renderer("a"),
                 JobKind::LibraryIo,
                 vault.clone(),
-                "",
+                None,
                 JobLane::Normal,
                 false,
                 Some(serde_json::json!({ "op": "export" })),
@@ -3380,7 +3579,7 @@ mod tests {
                 renderer("a"),
                 JobKind::LibraryIo,
                 vault.clone(),
-                "",
+                None,
                 JobLane::Normal,
                 false,
                 Some(serde_json::json!({ "op": "export" })),
@@ -3391,7 +3590,7 @@ mod tests {
                 renderer("a"),
                 JobKind::LibraryIo,
                 vault.clone(),
-                "",
+                None,
                 JobLane::Normal,
                 false,
                 Some(serde_json::json!({ "op": "import" })),
@@ -3411,7 +3610,7 @@ mod tests {
                 renderer("a"),
                 JobKind::CitingScan,
                 vault.clone(),
-                "",
+                None,
                 JobLane::Normal,
                 false,
                 None,
@@ -3425,7 +3624,7 @@ mod tests {
                 renderer("a"),
                 JobKind::CitingScan,
                 vault,
-                "",
+                None,
                 JobLane::Normal,
                 false,
                 None,
@@ -3861,9 +4060,14 @@ mod tests {
             phase: None,
             error: None,
             state: Some(state),
-            params: Some(
-                serde_json::json!({"layoutTranslate": {"items": [{"id": "block", "translated": "result"}]}}),
-            ),
+            params: Some(serde_json::json!({
+                "layoutTranslate": {
+                    "revision": 3,
+                    "completedCount": 1,
+                    "totalCount": 1,
+                    "items": [{"id": "block", "translated": "result"}]
+                }
+            })),
         };
         assert!(center
             .report_renderer("a", report("stale", JobState::Succeeded))
@@ -3886,9 +4090,12 @@ mod tests {
             .report_renderer("a", report("webview", JobState::Failed))
             .await
             .is_none());
-        assert_eq!(
-            result.params.unwrap()["layoutTranslate"]["items"][0]["translated"],
-            "result"
+        let lt = &result.params.as_ref().unwrap()["layoutTranslate"];
+        assert_eq!(lt["revision"], 3);
+        assert_eq!(lt["completedCount"], 1);
+        assert!(
+            lt.get("items").is_none(),
+            "terminal settle must strip heavy layoutTranslate.items blob"
         );
         assert!(!center.claim_renderer(&job.id, renderer("a")).await);
     }
@@ -3974,5 +4181,162 @@ mod tests {
             StartOutcome::Waiting => {}
             other => panic!("expected Waiting under cap 2, got {other:?}"),
         }
+    }
+
+    #[tokio::test]
+    async fn snapshot_seq_increases_monotonically_across_mutations() {
+        let center = JobCenter::new();
+        let queued = center
+            .enqueue_parse_body(vault("seq"), "papers/a", JobLane::Normal, false, None)
+            .await;
+        assert!(queued.seq > 0);
+        let promoted = center.promote_paper(&vault("seq"), "papers/a").await;
+        assert!(promoted[0].seq > queued.seq);
+        let started = match center.try_start(&queued.id).await {
+            StartOutcome::Started(job) => job,
+            other => panic!("expected Started, got {other:?}"),
+        };
+        assert!(started.snapshot.seq > promoted[0].seq);
+        let prog = center
+            .job_report(&queued.id, Some(40.0), Some("parsing".into()), None, None)
+            .await
+            .unwrap();
+        assert!(prog.seq > started.snapshot.seq);
+        center
+            .merge_running_job_params(&queued.id, serde_json::json!({ "note": "ok" }))
+            .await;
+        let merged = center.snapshot(&queued.id).await.unwrap();
+        assert!(merged.seq > prog.seq);
+        let done = center
+            .finish(
+                &queued.id,
+                JobState::Succeeded,
+                Some(100.0),
+                Some("completed"),
+                None,
+            )
+            .await
+            .unwrap();
+        assert!(done.seq > merged.seq);
+    }
+
+    #[test]
+    fn fingerprint_is_independent_of_json_key_insertion_order() {
+        let mut a = serde_json::Map::new();
+        a.insert("first".into(), serde_json::json!(1));
+        a.insert("nested".into(), serde_json::json!({ "z": 1, "a": 2 }));
+        a.insert("second".into(), serde_json::json!("x"));
+
+        let mut b = serde_json::Map::new();
+        b.insert("second".into(), serde_json::json!("x"));
+        let mut nested_b = serde_json::Map::new();
+        nested_b.insert("a".into(), serde_json::json!(2));
+        nested_b.insert("z".into(), serde_json::json!(1));
+        b.insert("nested".into(), serde_json::Value::Object(nested_b));
+        b.insert("first".into(), serde_json::json!(1));
+
+        assert_eq!(
+            JobKind::Import.fingerprint(false, Some(&serde_json::Value::Object(a))),
+            JobKind::Import.fingerprint(false, Some(&serde_json::Value::Object(b))),
+        );
+    }
+
+    #[tokio::test]
+    async fn lane_head_priority_applies_to_all_job_kinds() {
+        let center = JobCenter::new();
+        let v = vault("lane-all-kinds");
+        let normal = center
+            .enqueue_parse_body(v.clone(), "papers/normal", JobLane::Normal, false, None)
+            .await;
+        let focus = center
+            .enqueue_parse_body(v, "papers/focus", JobLane::Focus, false, None)
+            .await;
+
+        // Normal must not jump ahead of a ready Focus job of the same kind.
+        assert!(matches!(
+            center.try_start(&normal.id).await,
+            StartOutcome::Waiting
+        ));
+        assert!(matches!(
+            center.try_start(&focus.id).await,
+            StartOutcome::Started(_)
+        ));
+    }
+
+    #[tokio::test]
+    async fn model_download_starts_cleanly_with_none_paper_path() {
+        let center = JobCenter::new();
+        let job = center.enqueue_model_download(JobLane::Normal, false).await;
+        assert_eq!(job.paper_path, None);
+        let started = match center.try_start(&job.id).await {
+            StartOutcome::Started(started) => started,
+            other => panic!("expected Started, got {other:?}"),
+        };
+        assert_eq!(started.paper_path, None);
+        assert_eq!(
+            center.running_count_for_test(JobKind::ModelDownload).await,
+            1
+        );
+    }
+
+    #[tokio::test]
+    async fn settle_preserves_jev_highlights_params() {
+        let center = JobCenter::new();
+        let job = center
+            .enqueue_jev_smart_highlights(vault("jev-keep"), "papers/a", JobLane::Normal, false)
+            .await;
+        assert!(matches!(
+            center.try_start(&job.id).await,
+            StartOutcome::Started(_)
+        ));
+        center
+            .merge_running_job_params(
+                &job.id,
+                serde_json::json!({ "result": { "highlights": [{ "page": 1, "quote": "hello" }] } }),
+            )
+            .await;
+        let done = center
+            .finish(
+                &job.id,
+                JobState::Succeeded,
+                Some(100.0),
+                Some("completed"),
+                None,
+            )
+            .await
+            .unwrap();
+        assert_eq!(
+            done.params.unwrap()["result"]["highlights"][0]["quote"],
+            "hello"
+        );
+    }
+
+    #[tokio::test]
+    async fn cancel_all_cancels_queued_and_running_jobs_across_vaults() {
+        let center = JobCenter::new();
+        let a = center
+            .enqueue_parse_refs(vault("shut-a"), "papers/a", JobLane::Normal, false)
+            .await;
+        let b = center
+            .enqueue_parse_body(vault("shut-b"), "papers/b", JobLane::Normal, false, None)
+            .await;
+        let started_a = match center.try_start(&a.id).await {
+            StartOutcome::Started(started) => started,
+            other => panic!("expected Started, got {other:?}"),
+        };
+
+        let cancelled = center.cancel_all().await;
+        assert_eq!(cancelled.len(), 2);
+        assert!(started_a.cancel_token.is_cancelled());
+        assert_eq!(
+            center.state_for_test(&a.id).await,
+            Some(JobState::Cancelled)
+        );
+        assert_eq!(
+            center.state_for_test(&b.id).await,
+            Some(JobState::Cancelled)
+        );
+        // Idempotent on second call.
+        assert!(center.cancel_all().await.is_empty());
     }
 }

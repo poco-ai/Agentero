@@ -36,6 +36,13 @@ function deliver(listener: Listener, ...args: Parameters<Listener>): void {
 function accept(job: JobSnapshot, source: "live" | "snapshot"): void {
 	const previous = active.get(job.id);
 	if (finished.has(job.id)) return;
+	const prevSeq = typeof previous?.seq === "number" ? previous.seq : 0;
+	const nextSeq = typeof job.seq === "number" ? job.seq : 0;
+	// Monotonic wire revision: drop stale or duplicate snapshots once both carry
+	// positive revisions. Synthetic/test fixtures with seq === 0 fall back below.
+	if (previous && prevSeq > 0 && nextSeq > 0 && nextSeq <= prevSeq) {
+		return;
+	}
 	if (isTerminalJobState(job.state)) {
 		// An observed active job may settle before the initial list returns.
 		// Deliver that transition once even if its live event was missed.
@@ -47,10 +54,11 @@ function accept(job: JobSnapshot, source: "live" | "snapshot"): void {
 			if (oldest !== undefined) finished.delete(oldest);
 		}
 	} else {
-		// No revision exists on the wire. Live progress wins over a delayed
-		// list, and running must never regress to queued.
+		// Fallback ordering guard when snapshots omit positive wire revisions
+		// (e.g. unit tests mocking JobSnapshot without `seq`).
 		if (
 			previous &&
+			(prevSeq === 0 || nextSeq === 0) &&
 			((previous.phase === "cancelling" && job.phase !== "cancelling") ||
 				(source === "snapshot" &&
 					previous.state === job.state &&

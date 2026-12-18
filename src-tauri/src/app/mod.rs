@@ -702,6 +702,8 @@ pub fn run() {
                 event,
                 tauri::RunEvent::Exit | tauri::RunEvent::ExitRequested { .. }
             ) {
+                let job_center = app.state::<crate::features::jobs::JobCenter>().handle();
+                tauri::async_runtime::block_on(job_center.cancel_all());
                 app.state::<Arc<crate::features::agent::session::pool::AgentWarmPool>>()
                     .shutdown();
                 app.state::<Arc<crate::features::agent::session::query::AgentQueryPool>>()

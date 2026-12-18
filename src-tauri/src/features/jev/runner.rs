@@ -22,7 +22,11 @@ pub fn jev_smart_highlights_runner(
             .run_job(app.clone(), started, |center, app, started| async move {
                 let job_id = started.snapshot.id.clone();
                 let vault_path = started.vault_path;
-                let paper_path = started.paper_path;
+                let Some(paper_path) = started.paper_path else {
+                    return RunOutcome::Failed(Some(
+                        "smart highlights job is missing paper path".into(),
+                    ));
+                };
 
                 let run = async {
                     let vault = resolve_vault(vault_path.to_string_lossy().as_ref())?;
@@ -44,9 +48,8 @@ pub fn jev_smart_highlights_runner(
                     let provider = app.state::<Arc<SystemOneProvider>>().inner().clone();
                     let limits = app.state::<AppSettingsStore>().smart_highlight_limits();
 
-                    let progress_app = app.clone();
-                    let progress_center = center.clone();
-                    let progress_job_id = job_id.clone();
+                    let (progress_tx, progress_handle) =
+                        center.progress_reporter(app.clone(), job_id.clone());
                     let on_progress = move |current, total| {
                         let progress = if total == 0 {
                             0.0
@@ -58,13 +61,7 @@ pub fn jev_smart_highlights_runner(
                         } else {
                             "locating"
                         };
-                        let app = progress_app.clone();
-                        let center = progress_center.clone();
-                        let job_id = progress_job_id.clone();
-                        let phase = phase.to_string();
-                        tauri::async_runtime::spawn(async move {
-                            center.report_progress(&app, &job_id, progress, phase).await;
-                        });
+                        progress_tx.report(progress, phase);
                     };
 
                     let (concurrency, question_limit, timeout_secs) = limits;
@@ -83,6 +80,7 @@ pub fn jev_smart_highlights_runner(
                         on_progress,
                     )
                     .await?;
+                    progress_handle.finish().await;
 
                     let result = serde_json::json!({
                         "result": {

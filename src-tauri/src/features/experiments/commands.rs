@@ -562,6 +562,16 @@ pub async fn lab_start_polling(
     window: tauri::WebviewWindow,
     vault: String,
 ) -> Result<ApiResult<()>, String> {
-    start_poller(app, vault, window.label());
+    start_poller(app, vault, window.label().to_owned()).await;
+    Ok(ApiResult::ok(()))
+}
+
+#[tauri::command]
+pub async fn lab_stop_polling(
+    app: tauri::AppHandle,
+    window: tauri::WebviewWindow,
+    vault: String,
+) -> Result<ApiResult<()>, String> {
+    super::service::stop_poller(&app, &vault, window.label()).await;
     Ok(ApiResult::ok(()))
 }

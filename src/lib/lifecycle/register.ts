@@ -11,6 +11,10 @@ import { sessionMetaStore } from "@/lib/agent/session-meta-store";
 import { closeZenWorkspace } from "@/lib/agent/zen-store";
 import { commands } from "@/lib/core/bindings";
 import { callApiResult } from "@/lib/core/ipc";
+import {
+	reconcileProjectedJobsForVault,
+	registerActiveVaultLookup,
+} from "@/lib/core/job-center";
 import { notifySuccess } from "@/lib/core/notify";
 import { matchesVault } from "@/lib/core/path";
 import { perfActive, perfFollow } from "@/lib/core/perf";
@@ -18,7 +22,10 @@ import { isTauri } from "@/lib/core/tauri";
 import { startLabListeners } from "@/lib/experiments/lab-store";
 import { lifecycle } from "@/lib/lifecycle";
 import { jobTerminalCue } from "@/lib/lifecycle/job-cues";
-import { notifyJobTerminal } from "@/lib/lifecycle/job-notifications";
+import {
+	notifyJobTerminal,
+	ownsJobTerminalNotification,
+} from "@/lib/lifecycle/job-notifications";
 import {
 	noteCommittedLibraryList,
 	noteCommittedPaths,
@@ -69,24 +76,8 @@ import {
 	syncRenamedPaperTabs,
 } from "@/lib/workspace/actions";
 
-/**
- * Every webview receives the same broadcast job events. Audio belongs to the
- * main window only, otherwise two Web Audio contexts play the cue twice.
- * Resolved once at startup; jobs finish long after this settles.
- */
-let jobAudioOwner = !isTauri();
-if (isTauri()) {
-	void import("@tauri-apps/api/window")
-		.then(({ getCurrentWindow }) => {
-			jobAudioOwner = getCurrentWindow().label === "main";
-		})
-		.catch(() => undefined);
-}
-function ownsJobAudioCues(): boolean {
-	return jobAudioOwner;
-}
-
 export function registerLifecycleHandlers(): () => void {
+	registerActiveVaultLookup(getVaultPath);
 	registerExternalLibraryReconciler(reconcileExternalLibraryChange);
 	const offs = [
 		// Full-document layout translation runs for minutes with the user
@@ -95,12 +86,12 @@ export function registerLifecycleHandlers(): () => void {
 		// notification is separately limited to unfocused windows.
 		lifecycle.on("job:completed", (payload) => {
 			const cue = jobTerminalCue("completed", payload.kind);
-			if (cue && ownsJobAudioCues()) playCue(cue);
+			if (cue && ownsJobTerminalNotification(payload)) playCue(cue);
 			notifyJobTerminal("completed", payload);
 		}),
 		lifecycle.on("job:failed", (payload) => {
 			const cue = jobTerminalCue("failed", payload.kind);
-			if (cue && ownsJobAudioCues()) playCue(cue);
+			if (cue && ownsJobTerminalNotification(payload)) playCue(cue);
 			notifyJobTerminal("failed", payload);
 		}),
 		lifecycle.on("window:closed", ({ kind, view }) => {
@@ -130,9 +121,11 @@ export function registerLifecycleHandlers(): () => void {
 				clearReviewVaultState();
 				clearLayoutVaultState();
 				clearUiVaultState({ keepAgentWindow });
+				reconcileProjectedJobsForVault(null);
 			};
 			// The old window state must be gone before the next vault is published.
 			const detach = session.onDispose(clearState);
+			reconcileProjectedJobsForVault(vaultId);
 			const opened = Promise.all([
 				refreshTree(vaultId),
 				refreshLibrary(),
@@ -244,5 +237,6 @@ export function registerLifecycleHandlers(): () => void {
 	return () => {
 		for (const off of offs) off();
 		registerExternalLibraryReconciler(null);
+		registerActiveVaultLookup(null);
 	};
 }

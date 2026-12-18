@@ -68,6 +68,7 @@ import {
 import {
 	observePaperTranslation,
 	type TranslationSnapshot,
+	type TranslationWireMeta,
 } from "@/lib/pdf/layout/translation-job";
 import { captureLayoutTarget } from "@/lib/pdf/layout/write-target";
 import { displayTranslateError } from "@/lib/translate";
@@ -433,6 +434,44 @@ function hasLiveLayoutTranslateJob(
 		);
 }
 
+function readCompactTranslationWireMeta(
+	job: JobSnapshot,
+): TranslationWireMeta | null {
+	const wire = (
+		job.params as { layoutTranslate?: Record<string, unknown> } | null
+	)?.layoutTranslate;
+	if (
+		!wire ||
+		typeof wire !== "object" ||
+		typeof wire.revision !== "number" ||
+		!wire.cacheKey ||
+		typeof wire.cacheKey !== "object"
+	) {
+		return null;
+	}
+	const cacheKey = wire.cacheKey as LayoutTranslateCacheKey;
+	return {
+		cacheKey,
+		revision: wire.revision,
+		completedCount:
+			typeof wire.completedCount === "number" ? wire.completedCount : 0,
+		totalCount: typeof wire.totalCount === "number" ? wire.totalCount : 0,
+		targetLang:
+			typeof wire.targetLang === "string"
+				? wire.targetLang
+				: cacheKey.targetLang,
+		fromCache: typeof wire.fromCache === "boolean" ? wire.fromCache : undefined,
+		cacheOnly: typeof wire.cacheOnly === "boolean" ? wire.cacheOnly : undefined,
+		layoutWarnings: Array.isArray(wire.layoutWarnings)
+			? (wire.layoutWarnings as LayoutCompletenessWarning[])
+			: undefined,
+		layoutPageCount:
+			typeof wire.layoutPageCount === "number" || wire.layoutPageCount === null
+				? (wire.layoutPageCount as number | null)
+				: undefined,
+	};
+}
+
 /** One items state update per frame while batches stream in. */
 const LAYOUT_TRANSLATE_PUBLISH_COALESCE_MS = 100;
 
@@ -754,6 +793,12 @@ export function usePdfLayoutTranslate({
 			let latest: { job: JobSnapshot; snapshot: TranslationSnapshot } | null =
 				null;
 			let preparing = false;
+			let sidecarReloading = false;
+			let lastSidecarCompleted = -1;
+			let pendingSidecarReload: {
+				job: JobSnapshot;
+				meta: TranslationWireMeta;
+			} | null = null;
 			const paint = (job: JobSnapshot, snapshot: TranslationSnapshot) => {
 				if (ac.signal.aborted) return;
 				const byId = new Map(prepared.map((item) => [item.id, item]));
@@ -829,6 +874,82 @@ export function usePdfLayoutTranslate({
 							return prev === next ? prev : next;
 						});
 						if (!snapshot) {
+							const wireMeta = readCompactTranslationWireMeta(job);
+							const terminal =
+								job.state === "succeeded" ||
+								job.state === "failed" ||
+								job.state === "cancelled" ||
+								job.state === "skipped";
+							if (wireMeta) {
+								// Cross-window viewer: executor runs in another window and
+								// sends compact metadata without `items[]`. Reload the
+								// persisted sidecar serialized whenever completed count
+								// advances or the job settles.
+								const shouldReload =
+									terminal ||
+									lastSidecarCompleted < 0 ||
+									wireMeta.completedCount > lastSidecarCompleted;
+								if (shouldReload) {
+									pendingSidecarReload = { job, meta: wireMeta };
+									if (!sidecarReloading) {
+										sidecarReloading = true;
+										void (async () => {
+											try {
+												while (pendingSidecarReload && !ac.signal.aborted) {
+													const next = pendingSidecarReload;
+													pendingSidecarReload = null;
+													let seedBase = prepared;
+													if (seedBase.length === 0) {
+														const raw =
+															layoutRawRegions ??
+															(await readLayoutSidecar(paperAbsPath))
+																?.regions ??
+															[];
+														if (ac.signal.aborted) return;
+														const seed = toLayoutTranslateItems(
+															listTranslatableLayoutRegions(raw),
+														);
+														if (seed.length > 0) {
+															seedBase = await prepareReflow(
+																seed,
+																ac.signal,
+															).catch(() => seed);
+															if (ac.signal.aborted) return;
+															prepared = seedBase;
+														}
+													}
+													const sidecar = await readLayoutTranslateSidecar(
+														paperAbsPath,
+														next.meta.cacheKey,
+													);
+													if (ac.signal.aborted) return;
+													const hydrated = hydrateLayoutTranslateItems(
+														seedBase,
+														sidecar,
+														{ requireReflowSentencePairs: true },
+													);
+													lastSidecarCompleted = Math.max(
+														lastSidecarCompleted,
+														next.meta.completedCount,
+													);
+													paint(next.job, {
+														cacheKey: next.meta.cacheKey,
+														items: hydrated.items,
+														revision: next.meta.revision,
+														fromCache: next.meta.fromCache,
+														cacheOnly: next.meta.cacheOnly,
+														layoutWarnings: next.meta.layoutWarnings,
+														layoutPageCount: next.meta.layoutPageCount,
+													});
+												}
+											} finally {
+												sidecarReloading = false;
+											}
+										})();
+									}
+									return;
+								}
+							}
 							setSourcePreparing(
 								job.state === "running" || job.state === "queued",
 							);
@@ -889,7 +1010,7 @@ export function usePdfLayoutTranslate({
 				throw error;
 			}
 		},
-		[paperAbsPath, paperRelPath, vaultPath, prepareReflow, t],
+		[paperAbsPath, paperRelPath, vaultPath, prepareReflow, layoutRawRegions, t],
 	);
 
 	const canShareDocument = Boolean(

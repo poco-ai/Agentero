@@ -374,12 +374,27 @@ export function startLabListeners(vaultPath: string): () => void {
 		});
 	});
 
+	let pollingStarted = false;
 	scope.onDispose(stopUpdates);
 	scope.onDispose(stopWakeups);
+	scope.onDispose(() => {
+		if (!pollingStarted) return;
+		pollingStarted = false;
+		void callApiResult(() => commands.labStopPolling(vaultPath)).catch(
+			() => undefined,
+		);
+	});
 	void Promise.all([stopUpdates.ready, stopWakeups.ready])
 		.then(async () => {
-			if (scope.isActive())
-				await callApiResult(() => commands.labStartPolling(vaultPath));
+			if (!scope.isActive()) return;
+			await callApiResult(() => commands.labStartPolling(vaultPath));
+			if (scope.isActive()) {
+				pollingStarted = true;
+			} else {
+				void callApiResult(() => commands.labStopPolling(vaultPath)).catch(
+					() => undefined,
+				);
+			}
 		})
 		.catch((error) => {
 			scope.dispose();

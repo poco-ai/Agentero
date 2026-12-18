@@ -98,17 +98,23 @@ pub async fn check_claims(
                     claim,
                     citation.as_ref(),
                     matched.as_ref(),
-                    cancel_token,
+                    cancel_token.clone(),
                 )
                 .await;
-                let done_now = done.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
-                on_progress(done_now, total);
+                if !cancel_token.is_cancelled() {
+                    let done_now = done.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
+                    on_progress(done_now, total);
+                }
                 entry
             }
         })
         .buffer_unordered(VERIFY_CONCURRENCY)
         .collect()
         .await;
+
+    if cancel_token.is_cancelled() {
+        return Err(AppError::domain("cancelled", "claim check cancelled"));
+    }
 
     let summary = summarize_claims(&entries);
     with_paper_target(&paper, Some(&identity), |_| {
@@ -155,7 +161,12 @@ async fn verify_claim(
     // PDF the tier-1 match recorded. A fetch that fails is reported as a
     // failure, not as "the cited paper has no text"; an auth wall is
     // reported as needing access.
-    let (text, source) = match claim_evidence(vault, paper_path, citation, matched).await {
+    let evidence_outcome = tokio::select! {
+        biased;
+        _ = cancel_token.cancelled() => return entry,
+        outcome = claim_evidence(vault, paper_path, citation, matched) => outcome,
+    };
+    let (text, source) = match evidence_outcome {
         EvidenceOutcome::Text(text, source) => (text, source),
         EvidenceOutcome::NoText => {
             entry.verdict = "no-text".into();
@@ -208,10 +219,12 @@ async fn verify_claim(
             }
         }
     });
-    match provider
-        .complete_with_timeout(request, Some(REQUEST_TIMEOUT))
-        .await
-    {
+    let completion = tokio::select! {
+        biased;
+        _ = cancel_token.cancelled() => return entry,
+        response = provider.complete_with_timeout(request, Some(REQUEST_TIMEOUT)) => response,
+    };
+    match completion {
         Ok(response) => {
             let verdict = response
                 .pointer("/answers/verdict/choice")

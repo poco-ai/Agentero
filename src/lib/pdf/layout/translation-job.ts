@@ -23,23 +23,130 @@ export type TranslationSnapshot = {
 	layoutWarnings?: LayoutCompletenessWarning[];
 	layoutPageCount?: number | null;
 };
+
+/**
+ * Compact progress metadata sent over Host `job_report` IPC. Never carries the
+ * full `items[]` array, preventing O(N^2) serialization churn on every batch
+ * flush. Same-window viewers read full items + reflow IR directly from the
+ * in-memory store; cross-window viewers reload the persisted sidecar when
+ * `completedCount` or terminal state advances.
+ */
+export type TranslationWireMeta = {
+	cacheKey: LayoutTranslateCacheKey;
+	revision: number;
+	completedCount: number;
+	totalCount: number;
+	targetLang: string;
+	fromCache?: boolean;
+	cacheOnly?: boolean;
+	layoutWarnings?: LayoutCompletenessWarning[];
+	layoutPageCount?: number | null;
+};
+
+const MAX_RETAINED_SNAPSHOTS = 16;
 const localSnapshots = new Map<string, TranslationSnapshot>();
+/**
+ * Bounded FIFO of recently settled executor snapshots so an async terminal
+ * `job:changed` delivered right after `publisher.dispose()` still resolves
+ * the exact final `items[]` + reflow IR in the same window without a race.
+ */
+const retainedSnapshots = new Map<string, TranslationSnapshot>();
 const listeners = new Set<
 	(jobId: string, snapshot: TranslationSnapshot) => void
 >();
 
+function getLocalSnapshot(jobId: string): TranslationSnapshot | undefined {
+	return localSnapshots.get(jobId) ?? retainedSnapshots.get(jobId);
+}
+
+function retainLocalSnapshot(jobId: string): void {
+	const snapshot = localSnapshots.get(jobId);
+	localSnapshots.delete(jobId);
+	if (!snapshot) return;
+	retainedSnapshots.delete(jobId);
+	retainedSnapshots.set(jobId, snapshot);
+	while (retainedSnapshots.size > MAX_RETAINED_SNAPSHOTS) {
+		const oldest = retainedSnapshots.keys().next().value;
+		if (oldest === undefined) break;
+		retainedSnapshots.delete(oldest);
+	}
+}
+
+export function translationWireMeta(
+	job: JobSnapshot,
+): TranslationWireMeta | null {
+	const wire = (
+		job.params as { layoutTranslate?: Record<string, unknown> } | null
+	)?.layoutTranslate;
+	if (
+		!wire ||
+		typeof wire !== "object" ||
+		typeof wire.revision !== "number" ||
+		!wire.cacheKey ||
+		typeof wire.cacheKey !== "object"
+	) {
+		return null;
+	}
+	const items = Array.isArray(wire.items)
+		? (wire.items as LayoutTranslateItem[])
+		: null;
+	const completedCount =
+		typeof wire.completedCount === "number"
+			? wire.completedCount
+			: items
+				? items.filter(
+						(item) =>
+							item.status === "done" && Boolean(item.translated?.trim()),
+					).length
+				: 0;
+	const totalCount =
+		typeof wire.totalCount === "number"
+			? wire.totalCount
+			: items
+				? items.length
+				: 0;
+	const cacheKey = wire.cacheKey as LayoutTranslateCacheKey;
+	return {
+		cacheKey,
+		revision: wire.revision,
+		completedCount,
+		totalCount,
+		targetLang:
+			typeof wire.targetLang === "string"
+				? wire.targetLang
+				: cacheKey.targetLang,
+		fromCache: typeof wire.fromCache === "boolean" ? wire.fromCache : undefined,
+		cacheOnly: typeof wire.cacheOnly === "boolean" ? wire.cacheOnly : undefined,
+		layoutWarnings: Array.isArray(wire.layoutWarnings)
+			? (wire.layoutWarnings as LayoutCompletenessWarning[])
+			: undefined,
+		layoutPageCount:
+			typeof wire.layoutPageCount === "number" || wire.layoutPageCount === null
+				? (wire.layoutPageCount as number | null)
+				: undefined,
+	};
+}
+
 export function translationSnapshot(
 	job: JobSnapshot,
 ): TranslationSnapshot | null {
-	const wire = (job.params as { layoutTranslate?: TranslationSnapshot } | null)
-		?.layoutTranslate;
-	const local = localSnapshots.get(job.id);
+	const raw = (
+		job.params as { layoutTranslate?: Partial<TranslationSnapshot> } | null
+	)?.layoutTranslate;
+	const wire =
+		raw && Array.isArray(raw.items) && raw.cacheKey
+			? (raw as TranslationSnapshot)
+			: null;
+	const local = getLocalSnapshot(job.id);
 	return local && local.revision >= (wire?.revision ?? 0)
 		? local
 		: (wire ?? null);
 }
 
-/** Keep character IR in the executor; transport only translation state. */
+/**
+ * Keep full items + character IR in the in-memory live store for same-window
+ * streaming, and send only compact progress metadata over Host IPC.
+ */
 export function createTranslationPublisher(
 	report: (args: TaskReportArgs) => Promise<void>,
 	jobId: string,
@@ -58,19 +165,27 @@ export function createTranslationPublisher(
 		const snapshot = pending;
 		pending = null;
 		if (snapshot) {
-			const items = snapshot.items.map(
-				({
-					reflow: _ir,
-					reflowPreview: _preview,
-					reflowPreviewSources: _previewSources,
-					reflowLayout: _layout,
-					...item
-				}) => item,
-			);
+			let completedCount = 0;
+			for (const item of snapshot.items) {
+				if (item.status === "done" && item.translated?.trim()) {
+					completedCount += 1;
+				}
+			}
+			const meta: TranslationWireMeta = {
+				cacheKey: snapshot.cacheKey,
+				revision: snapshot.revision,
+				completedCount,
+				totalCount: snapshot.items.length,
+				targetLang: snapshot.cacheKey.targetLang,
+				fromCache: snapshot.fromCache,
+				cacheOnly: snapshot.cacheOnly,
+				layoutWarnings: snapshot.layoutWarnings,
+				layoutPageCount: snapshot.layoutPageCount,
+			};
 			tail = tail.then(() =>
 				report({
 					params: {
-						layoutTranslate: { ...snapshot, items },
+						layoutTranslate: meta,
 					} as unknown as Json,
 				}),
 			);
@@ -103,6 +218,7 @@ export function createTranslationPublisher(
 				layoutWarnings,
 				layoutPageCount,
 			};
+			retainedSnapshots.delete(jobId);
 			localSnapshots.set(jobId, snapshot);
 			for (const listener of listeners) listener(jobId, snapshot);
 			pending = snapshot;
@@ -113,7 +229,8 @@ export function createTranslationPublisher(
 		flush,
 		dispose() {
 			if (timer) clearTimeout(timer);
-			localSnapshots.delete(jobId);
+			timer = undefined;
+			retainLocalSnapshot(jobId);
 		},
 	};
 }

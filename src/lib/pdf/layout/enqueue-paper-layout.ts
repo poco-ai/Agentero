@@ -10,6 +10,8 @@ import { errorText } from "@/lib/core/error";
 import { callApiResult } from "@/lib/core/ipc";
 import { logger } from "@/lib/core/logger";
 import {
+	awaitTaskSettled,
+	type JobSnapshot,
 	registerTaskExecutor,
 	type TaskExecutorContext,
 	type TaskReportArgs,
@@ -195,6 +197,65 @@ async function removePaperLayoutSidecars(paperAbsPath: string): Promise<void> {
 			},
 		),
 	);
+}
+
+export function resolveActiveVaultPaperRelPath(
+	paperAbsPath: string | null | undefined,
+	explicitRelPath?: string | null,
+): { vaultPath: string; paperRelPath: string } | null {
+	const vaultPath = getVaultPath();
+	if (!vaultPath || vaultPath.startsWith("remote:")) return null;
+	const explicit = (explicitRelPath ?? "")
+		.replace(/\\/g, "/")
+		.replace(/^[/\\]+/, "");
+	if (explicit) return { vaultPath, paperRelPath: explicit };
+	const normalizedAbs = paperAbsPath?.trim().replace(/[/\\]+$/, "") ?? "";
+	if (!normalizedAbs) return null;
+	const rel = vaultRelativePath(vaultPath, normalizedAbs)?.replace(
+		/^[/\\]+/,
+		"",
+	);
+	return rel ? { vaultPath, paperRelPath: rel } : null;
+}
+
+/**
+ * Run layout analysis for an active-vault paper through JobCenter
+ * (`JobKind::LayoutAnalyze`, `lane: "focus"`) so in-viewer and headless runs
+ * share ONNX concurrency=1, dedupe, `LayoutTranslate` invalidation, and
+ * `LayoutWriteTarget.jobId` write protection. Returns `null` when the paper
+ * does not belong to the active local vault (caller falls back to local run).
+ */
+export async function runPaperLayoutAnalysisJob(opts: {
+	paperAbsPath: string;
+	paperRelPath?: string | null;
+	force?: boolean;
+}): Promise<JobSnapshot | null> {
+	const scope = resolveActiveVaultPaperRelPath(
+		opts.paperAbsPath,
+		opts.paperRelPath,
+	);
+	if (!scope) return null;
+	const job = await callApiResult(
+		() =>
+			commands.jobLayoutAnalyzeEnqueue({
+				vaultPath: scope.vaultPath,
+				path: scope.paperRelPath,
+				lane: "focus",
+				force: opts.force ?? true,
+				autoTranslate: false,
+			}),
+		{ fallback: "layout analysis enqueue failed" },
+	);
+	// Promote an existing deduped normal/idle job to focus.
+	await callApiResult(
+		() =>
+			commands.jobFocusPaper({
+				vaultPath: scope.vaultPath,
+				path: scope.paperRelPath,
+			}),
+		{ fallback: "layout analysis priority failed" },
+	).catch(() => undefined);
+	return awaitTaskSettled(job);
 }
 
 /**

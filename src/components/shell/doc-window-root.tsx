@@ -125,7 +125,7 @@ export function DocWindowRoot() {
 	const interfaceFontFamily = useSettings((s) => s.interfaceFontFamily);
 	const monoFontFamily = useSettings((s) => s.monoFontFamily);
 	const fontFamily = resolveFontFamilyCss(textFontFamily, "text");
-	useExternalFileDrop();
+	useExternalFileDrop({ allowImport: false });
 	const vaultHold = useWindowVaultHold();
 	useDoctorDirtyPaths(vaultPath, tab);
 

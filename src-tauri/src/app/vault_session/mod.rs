@@ -44,9 +44,17 @@ struct Holder {
     lab_root: Option<String>,
 }
 
+pub(crate) fn is_workspace_label(label: &str) -> bool {
+    label == "main" || label.starts_with("agentero-")
+}
+
 impl VaultHolders {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    pub(crate) async fn lock_transition(&self) -> tokio::sync::MutexGuard<'_, ()> {
+        self.transitions.lock().await
     }
 
     pub fn vault_keys(&self) -> Vec<String> {
@@ -55,6 +63,38 @@ impl VaultHolders {
 
     pub fn is_held(&self, key: &str) -> bool {
         self.lock().active.contains_key(key)
+    }
+
+    pub fn has_pending(&self) -> bool {
+        !self.lock().pending.is_empty()
+    }
+
+    /// Workspace windows (`main` or `agentero-*`) currently holding `key`,
+    /// sorted deterministically by window label.
+    pub fn workspace_holders_for(&self, key: &str) -> Vec<String> {
+        let state = self.lock();
+        state
+            .active
+            .get(key)
+            .map(|windows| {
+                windows
+                    .keys()
+                    .filter(|label| is_workspace_label(label))
+                    .cloned()
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    /// Deterministic single workspace owner for `key` (preferring `"main"` when
+    /// it holds the vault, otherwise the lexicographically first workspace).
+    pub fn primary_workspace_for(&self, key: &str) -> Option<String> {
+        let holders = self.workspace_holders_for(key);
+        if holders.iter().any(|label| label == "main") {
+            Some("main".to_string())
+        } else {
+            holders.into_iter().next()
+        }
     }
 
     pub fn register_lab(&self, key: &str, label: &str, root: String) -> bool {
@@ -68,6 +108,17 @@ impl VaultHolders {
         };
         holder.lab_root = Some(root);
         true
+    }
+
+    pub fn unregister_lab(&self, key: &str, label: &str) {
+        let mut state = self.lock();
+        if let Some(holder) = state
+            .active
+            .get_mut(key)
+            .and_then(|windows| windows.get_mut(label))
+        {
+            holder.lab_root = None;
+        }
     }
 
     /// Only workspaces with active listeners may receive Lab wakeups.
@@ -246,5 +297,42 @@ mod tests {
         // Neither registered anything, so this release is not a last holder.
         assert!(!holders.is_held("/vault-a"));
         assert!(holders.drain_window("main").is_empty());
+    }
+
+    #[test]
+    fn workspace_holders_and_primary_exclude_popouts_and_prefer_main() {
+        let holders = VaultHolders::new();
+        hold(&holders, "/vault-a", "doc-abc");
+        hold(&holders, "/vault-a", "feature-agent");
+        assert!(holders.workspace_holders_for("/vault-a").is_empty());
+        assert_eq!(holders.primary_workspace_for("/vault-a"), None);
+
+        hold(&holders, "/vault-a", "agentero-2");
+        hold(&holders, "/vault-a", "agentero-1");
+        assert_eq!(
+            holders.workspace_holders_for("/vault-a"),
+            vec!["agentero-1".to_string(), "agentero-2".to_string()]
+        );
+        assert_eq!(
+            holders.primary_workspace_for("/vault-a").as_deref(),
+            Some("agentero-1")
+        );
+
+        hold(&holders, "/vault-a", "main");
+        assert_eq!(
+            holders.primary_workspace_for("/vault-a").as_deref(),
+            Some("main")
+        );
+    }
+
+    #[test]
+    fn unregister_lab_detaches_without_releasing_vault_hold() {
+        let holders = VaultHolders::new();
+        hold(&holders, "/vault-a", "main");
+        assert!(holders.register_lab("/vault-a", "main", "/vault-a".to_string()));
+        assert_eq!(holders.workspaces_for("/vault-a").len(), 1);
+        holders.unregister_lab("/vault-a", "main");
+        assert!(holders.workspaces_for("/vault-a").is_empty());
+        assert!(holders.is_held("/vault-a"));
     }
 }

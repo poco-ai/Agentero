@@ -461,8 +461,10 @@ function runTaskExecutor(
 
 type RuntimeConsumer = {
 	notify: NotifyActivity | undefined;
+	projectHud: boolean;
 };
 const runtimeConsumers: RuntimeConsumer[] = [];
+let hudConsumerCount = 0;
 let pageHideListener: (() => void) | null = null;
 
 function syncNotifyActivity(): void {
@@ -476,19 +478,35 @@ function syncNotifyActivity(): void {
 	notifyActivity = undefined;
 }
 
+export type StartTaskRuntimeOptions = {
+	notify?: NotifyActivity;
+	/** Mirror JobCenter jobs and byte progress into the HUD store (workspaces only). */
+	projectHud?: boolean;
+	/** Re-claim already-running unowned jobs on mount (workspaces only). */
+	claimExisting?: boolean;
+};
+
 /**
- * Start the offer listener + task-panel projection. Ref-counted so overlapping
- * mounts/unmounts (e.g. React StrictMode or multiple surfaces) keep the runtime
- * alive until the last consumer disposes.
+ * Start the offer listener and (for workspace windows) the task-panel
+ * projection. Ref-counted so overlapping mounts/unmounts (e.g. React
+ * StrictMode or multiple surfaces) keep each layer alive until its last
+ * consumer disposes.
  */
-export function startTaskRuntime(notify?: NotifyActivity): () => void {
-	const consumer: RuntimeConsumer = { notify };
+export function startTaskRuntime(
+	input?: NotifyActivity | StartTaskRuntimeOptions,
+): () => void {
+	const options: StartTaskRuntimeOptions =
+		typeof input === "function" ? { notify: input } : (input ?? {});
+	const projectHud = options.projectHud ?? true;
+	const claimExisting = options.claimExisting ?? projectHud;
+	const consumer: RuntimeConsumer = {
+		notify: options.notify,
+		projectHud,
+	};
 	runtimeConsumers.push(consumer);
 	syncNotifyActivity();
 	if (runtimeConsumers.length === 1) {
-		startJobCenterExecutorListener();
-		startJobTaskProjection();
-		startJobProgressListener();
+		startJobCenterExecutorListener({ claimExisting });
 		// Webview close does not always run the React unmount that owns this
 		// disposer. `pagehide` is the existing window-lifetime signal.
 		pageHideListener = () => {
@@ -499,6 +517,13 @@ export function startTaskRuntime(notify?: NotifyActivity): () => void {
 			window.addEventListener("pagehide", pageHideListener);
 		}
 	}
+	if (projectHud) {
+		hudConsumerCount += 1;
+		if (hudConsumerCount === 1) {
+			startJobTaskProjection();
+			startJobProgressListener();
+		}
+	}
 	let disposed = false;
 	return () => {
 		if (disposed) return;
@@ -506,6 +531,13 @@ export function startTaskRuntime(notify?: NotifyActivity): () => void {
 		const idx = runtimeConsumers.indexOf(consumer);
 		if (idx >= 0) runtimeConsumers.splice(idx, 1);
 		syncNotifyActivity();
+		if (projectHud) {
+			hudConsumerCount = Math.max(0, hudConsumerCount - 1);
+			if (hudConsumerCount === 0) {
+				stopJobTaskProjection();
+				stopJobProgressListener();
+			}
+		}
 		if (runtimeConsumers.length === 0) {
 			if (typeof window !== "undefined" && pageHideListener) {
 				window.removeEventListener("pagehide", pageHideListener);
@@ -513,8 +545,6 @@ export function startTaskRuntime(notify?: NotifyActivity): () => void {
 			pageHideListener = null;
 			abortTaskExecutors();
 			stopJobCenterExecutorListener();
-			stopJobTaskProjection();
-			stopJobProgressListener();
 		}
 	};
 }

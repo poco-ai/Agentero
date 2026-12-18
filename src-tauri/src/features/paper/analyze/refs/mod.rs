@@ -46,11 +46,14 @@ fn parse_refs_runner(
     center.run_job(app, started, |_center, _app, started| async move {
         let StartedJob {
             vault_path: vault,
-            paper_path: path,
+            paper_path,
             force,
             cancel_token,
             ..
         } = started;
+        let Some(path) = paper_path else {
+            return RunOutcome::Failed(Some("refs job is missing paper path".into()));
+        };
         if !agentero_core::features::paper::analyze::refs::is_paper_scope(&vault, &path) {
             log::debug!(target: "agentero::paper", "skip refs job for non-paper folder: {path}");
             return RunOutcome::Succeeded;
@@ -84,30 +87,24 @@ fn citation_check_runner(
         // An unforced run only retries what an earlier run could not settle.
         let retry_failed_only = !started.force;
         let vault_path = started.vault_path;
-        let paper_path = started.paper_path;
+        let Some(paper_path) = started.paper_path else {
+            return RunOutcome::Failed(Some("citation check job is missing paper path".into()));
+        };
         let cancel_token = started.cancel_token;
 
         let cancelled = {
             let token = cancel_token.clone();
             std::sync::Arc::new(move || token.is_cancelled())
         };
-        let on_progress = {
-            let center = center.clone();
-            let job_id = job_id.clone();
-            std::sync::Arc::new(move |current: usize, total: usize| {
-                let progress = if total == 0 {
-                    100.0
-                } else {
-                    (current as f32 / total as f32) * 100.0
-                };
-                let center = center.clone();
-                let job_id = job_id.clone();
-                let app = app.clone();
-                tauri::async_runtime::spawn(async move {
-                    center.report_progress(&app, &job_id, progress, "checking".into()).await;
-                });
-            })
-        };
+        let (progress_tx, progress_handle) = center.progress_reporter(app.clone(), job_id);
+        let on_progress = std::sync::Arc::new(move |current: usize, total: usize| {
+            let progress = if total == 0 {
+                100.0
+            } else {
+                (current as f32 / total as f32) * 100.0
+            };
+            progress_tx.report(progress, "checking");
+        });
 
         let run = check_citations(
             &vault_path,
@@ -119,6 +116,7 @@ fn citation_check_runner(
             retry_failed_only,
         )
         .await;
+        progress_handle.finish().await;
 
         match run {
             Ok(sidecar) => {
@@ -160,7 +158,9 @@ fn claim_check_runner(
     center.run_job(app.clone(), started, |center, app, started| async move {
         let job_id = started.snapshot.id.clone();
         let vault_path = started.vault_path;
-        let paper_path = started.paper_path;
+        let Some(paper_path) = started.paper_path else {
+            return RunOutcome::Failed(Some("claim check job is missing paper path".into()));
+        };
         let cancel_token = started.cancel_token;
 
         let provider: Arc<SystemOneProvider> = {
@@ -168,30 +168,23 @@ fn claim_check_runner(
             app.state::<Arc<SystemOneProvider>>().inner().clone()
         };
 
-        let on_progress = {
-            std::sync::Arc::new(move |current: usize, total: usize| {
-                let progress = if total == 0 {
-                    100.0
-                } else {
-                    (current as f32 / total as f32) * 100.0
-                };
-                let center = center.clone();
-                let job_id = job_id.clone();
-                let app = app.clone();
-                tauri::async_runtime::spawn(async move {
-                    center.report_progress(&app, &job_id, progress, "verifying".into()).await;
-                });
-            })
-        };
-
+        let (progress_tx, progress_handle) = center.progress_reporter(app.clone(), job_id);
         let run = claims_service::check_claims(
             provider,
             &vault_path,
             &paper_path,
             &cancel_token,
-            move |current, total| on_progress(current, total),
+            move |current, total| {
+                let progress = if total == 0 {
+                    100.0
+                } else {
+                    (current as f32 / total as f32) * 100.0
+                };
+                progress_tx.report(progress, "verifying");
+            },
         )
         .await;
+        progress_handle.finish().await;
 
         match run {
             Ok(summary) => {
@@ -235,24 +228,16 @@ pub fn spawn_parse_after_import(app: Option<&tauri::AppHandle>, vault: &Path, pa
         let app = app.clone();
         tauri::async_runtime::spawn(async move {
             let center = app.state::<crate::features::jobs::JobCenter>().handle();
-            let snapshot = center
-                .enqueue_parse_refs(
-                    &vault,
-                    &path_rel,
-                    crate::features::jobs::JobLane::Normal,
-                    false,
-                )
+            center
+                .submit_if_held_and_spawn(&app, &vault, || {
+                    center.enqueue_parse_refs(
+                        &vault,
+                        &path_rel,
+                        crate::features::jobs::JobLane::Normal,
+                        false,
+                    )
+                })
                 .await;
-            crate::features::jobs::emit_job_changed(&app, snapshot.clone());
-            match center.try_start(&snapshot.id).await {
-                crate::features::jobs::StartOutcome::Started(started) => {
-                    center.run_started(&app, started).await;
-                }
-                crate::features::jobs::StartOutcome::Skipped(skipped) => {
-                    crate::features::jobs::emit_job_changed(&app, skipped);
-                }
-                crate::features::jobs::StartOutcome::Waiting => {}
-            }
         });
         return;
     }

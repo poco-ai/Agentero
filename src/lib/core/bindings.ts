@@ -204,7 +204,6 @@ export const commands = {
 	/** Explicit whole-library repair. Imports use only the paths they committed. */
 	jobDownloadMissingAssets: (vaultPath: string, options?: InvokeOptions) => typedError<ApiResult_Serialize<number>, string>(__TAURI_INVOKE("job_download_missing_assets", { vaultPath }, options)),
 	jobFocusPaper: (args: JobFocusPaperArgs, options?: InvokeOptions) => typedError<ApiResult_Serialize<JobSnapshot_Serialize[]>, string>(__TAURI_INVOKE("job_focus_paper", { args }, options)),
-	jobReorder: (args: JobReorderArgs, options?: InvokeOptions) => typedError<ApiResult_Serialize<boolean>, string>(__TAURI_INVOKE("job_reorder", { args }, options)),
 	jobCancel: (jobId: string, options?: InvokeOptions) => typedError<ApiResult_Serialize<boolean>, string>(__TAURI_INVOKE("job_cancel", { jobId }, options)),
 	jobReport: (args: JobReportArgs_Deserialize, options?: InvokeOptions) => typedError<ApiResult_Serialize<JobSnapshot_Serialize>, string>(__TAURI_INVOKE("job_report", { args }, options)),
 	jobList: (args: JobListArgs_Deserialize, options?: InvokeOptions) => typedError<ApiResult_Serialize<JobSnapshot_Serialize[]>, string>(__TAURI_INVOKE("job_list", { args }, options)),
@@ -227,6 +226,7 @@ export const commands = {
 	labRunDecide: (args: LabRunDecideArgs_Deserialize, options?: InvokeOptions) => typedError<ApiResult_Serialize<RunRecord_Serialize>, string>(__TAURI_INVOKE("lab_run_decide", { args }, options)),
 	labMetricLog: (args: LabMetricLogArgs, options?: InvokeOptions) => typedError<ApiResult_Serialize<RunRecord_Serialize>, string>(__TAURI_INVOKE("lab_metric_log", { args }, options)),
 	labStartPolling: (vault: string, options?: InvokeOptions) => typedError<ApiResult_Serialize<null>, string>(__TAURI_INVOKE("lab_start_polling", { vault }, options)),
+	labStopPolling: (vault: string, options?: InvokeOptions) => typedError<ApiResult_Serialize<null>, string>(__TAURI_INVOKE("lab_stop_polling", { vault }, options)),
 	/** Delete generated layout/paper parse artifacts for every paper in the vault. */
 	clearParseResults: (args: ClearParseResultsArgs, options?: InvokeOptions) => typedError<ApiResult_Serialize<ClearParseResultsResult>, string>(__TAURI_INVOKE("clear_parse_results", { args }, options)),
 	/**
@@ -5858,10 +5858,6 @@ export type JobRendererClaimArgs = {
 	jobId: string,
 };
 
-export type JobReorderArgs = {
-	jobIds: string[],
-};
-
 export type JobReportArgs = JobReportArgs_Serialize | JobReportArgs_Deserialize;
 
 export type JobReportArgs_Deserialize = {
@@ -5888,6 +5884,12 @@ export type JobSnapshot = JobSnapshot_Serialize | JobSnapshot_Deserialize;
 
 export type JobSnapshot_Deserialize = {
 	id: string,
+	/**
+	 *  Monotonically increasing revision stamped under the scheduler lock on
+	 *  every state/phase/progress/params/lane mutation. Frontends drop stale
+	 *  snapshots where `seq <= previous.seq`.
+	 */
+	seq: number,
 	kind: JobKind,
 	lane: JobLane,
 	state: JobState,
@@ -5916,6 +5918,12 @@ export type JobSnapshot_Deserialize = {
 
 export type JobSnapshot_Serialize = {
 	id: string,
+	/**
+	 *  Monotonically increasing revision stamped under the scheduler lock on
+	 *  every state/phase/progress/params/lane mutation. Frontends drop stale
+	 *  snapshots where `seq <= previous.seq`.
+	 */
+	seq: number,
 	kind: JobKind,
 	lane: JobLane,
 	state: JobState,
@@ -5965,6 +5973,16 @@ export type JobTerminalPayload_Deserialize = {
 	 */
 	vaultId: string,
 	paperId?: string | null,
+	/**
+	 *  Vault-relative paper folder (e.g. `papers/nlp/<id>`), preserving nested
+	 *  paths for title lookup.
+	 */
+	paperPath?: string | null,
+	/**
+	 *  Deterministic single workspace window designated to emit audio cues and
+	 *  OS notifications for this terminal job.
+	 */
+	notifyWindow?: string | null,
 	timestamp: number,
 	error?: string | null,
 };
@@ -5984,6 +6002,16 @@ export type JobTerminalPayload_Serialize = {
 	 */
 	vaultId: string,
 	paperId?: string,
+	/**
+	 *  Vault-relative paper folder (e.g. `papers/nlp/<id>`), preserving nested
+	 *  paths for title lookup.
+	 */
+	paperPath?: string,
+	/**
+	 *  Deterministic single workspace window designated to emit audio cues and
+	 *  OS notifications for this terminal job.
+	 */
+	notifyWindow?: string,
 	timestamp: number,
 	error?: string,
 };

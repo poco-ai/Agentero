@@ -87,7 +87,7 @@ pub(crate) async fn release_vault_resources(app: &tauri::AppHandle, vault: &std:
     }
     jobs.drain_and_spawn(app).await;
 
-    app.state::<CapsCache>().clear();
+    app.state::<CapsCache>().clear_vault(vault);
     crate::features::paper::catalog::evict_catalog_conn(vault);
     app.state::<crate::features::web::html_preview::HtmlPreviewGrants>()
         .revoke_vault(vault);

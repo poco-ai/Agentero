@@ -7,6 +7,8 @@ import {
 import {
 	type JobChangedSnapshot,
 	projectJobToBackgroundTask,
+	reconcileProjectedJobsForVault,
+	registerActiveVaultLookup,
 	startJobCenterExecutorListener,
 	startJobTaskProjection,
 	stopJobCenterExecutorListener,
@@ -216,6 +218,7 @@ function task(id: string) {
 
 describe("job task projection", () => {
 	afterEach(async () => {
+		registerActiveVaultLookup(null);
 		stopJobTaskProjection();
 		stopJobCenterExecutorListener();
 		mocks.tauri = false;
@@ -615,5 +618,155 @@ describe("job task projection", () => {
 		await flush();
 		expect(mocks.bindingFor("jobOffer").listeners).toHaveLength(0);
 		expect(mocks.bindingFor("jobChanged").listeners).toHaveLength(0);
+	});
+
+	it("drops out-of-order and duplicate job snapshots using monotonic seq", async () => {
+		mocks.tauri = true;
+		mocks.commandSpy("jobList").mockResolvedValue({
+			status: "ok",
+			data: { ok: true, data: [] },
+		});
+		const seen: Array<{ seq: number; progress: number | null | undefined }> =
+			[];
+		const unsub = subscribeJobs((job) => {
+			if (job.id === "job-seq-1") {
+				seen.push({ seq: job.seq, progress: job.progress });
+			}
+		});
+		try {
+			await flush();
+			mocks.emit("jobChanged", {
+				job: layoutJob({ id: "job-seq-1", seq: 5, progress: 50 }),
+			});
+			// Stale out-of-order progress tick (seq 3 < 5) and duplicate (seq 5 <= 5) drop.
+			mocks.emit("jobChanged", {
+				job: layoutJob({ id: "job-seq-1", seq: 3, progress: 20 }),
+			});
+			mocks.emit("jobChanged", {
+				job: layoutJob({ id: "job-seq-1", seq: 5, progress: 50 }),
+			});
+			// Strictly newer tick advances.
+			mocks.emit("jobChanged", {
+				job: layoutJob({ id: "job-seq-1", seq: 6, progress: 80 }),
+			});
+			expect(seen).toEqual([
+				{ seq: 5, progress: 50 },
+				{ seq: 6, progress: 80 },
+			]);
+		} finally {
+			unsub();
+		}
+	});
+
+	it("rejects foreign-vault offers before claiming and isolates HUD rows across vault switches", async () => {
+		mocks.tauri = true;
+		let activeVault: string | null = "/vault-a";
+		registerActiveVaultLookup(() => activeVault);
+
+		const executed: string[] = [];
+		registerTaskExecutor("layoutAnalyze", async (ctx) => {
+			executed.push(ctx.jobId);
+		});
+		mocks.commandSpy("jobList").mockResolvedValue({
+			status: "ok",
+			data: {
+				ok: true,
+				data: [
+					layoutJob({
+						id: "job-vault-b-running",
+						vaultId: "/vault-b",
+						vaultPath: "/vault-b",
+						state: "running",
+						seq: 2,
+					}),
+				],
+			},
+		});
+
+		startJobCenterExecutorListener();
+		startJobTaskProjection();
+		await flush();
+
+		// Initial claimRunningJobOffers must not claim Vault B's running job while Vault A is active.
+		expect(mocks.commandSpy("jobRendererClaim")).not.toHaveBeenCalled();
+		expect(task("job-vault-b-running")).toBeUndefined();
+
+		// Direct offer for Vault B is rejected before claim; offer for Vault A claims and runs.
+		mocks.emit("jobOffer", {
+			jobId: "job-offer-b",
+			kind: "layoutAnalyze",
+			vaultPath: "/vault-b",
+			paperPath: "papers/b",
+			force: false,
+			params: null,
+		});
+		mocks.emit("jobOffer", {
+			jobId: "job-offer-a",
+			kind: "layoutAnalyze",
+			vaultPath: "/vault-a",
+			paperPath: "papers/a",
+			force: false,
+			params: null,
+		});
+		await flush();
+		expect(executed).toEqual(["job-offer-a"]);
+
+		// Project active Vault A job + global modelDownload job.
+		mocks.emit("jobChanged", {
+			job: layoutJob({
+				id: "job-vault-a-active",
+				vaultId: "/vault-a",
+				vaultPath: "/vault-a",
+				state: "running",
+				seq: 3,
+			}),
+		});
+		mocks.emit("jobChanged", {
+			job: modelJob({
+				id: "job-global-model",
+				vaultId: "",
+				vaultPath: "",
+				state: "running",
+				seq: 4,
+			}),
+		});
+		expect(task("job-vault-a-active")).toBeDefined();
+		expect(task("job-global-model")).toBeDefined();
+		expect(task("job-vault-b-running")).toBeUndefined();
+
+		// Vault switch clears Vault A rows, preserves global modelDownload, and projects Vault B active jobs.
+		reconcileProjectedJobsForVault(null);
+		expect(task("job-vault-a-active")).toBeUndefined();
+		expect(task("job-global-model")).toBeDefined();
+
+		activeVault = "/vault-b";
+		reconcileProjectedJobsForVault("/vault-b");
+		expect(task("job-vault-a-active")).toBeUndefined();
+		expect(task("job-global-model")).toBeDefined();
+		expect(task("job-vault-b-running")).toBeDefined();
+	});
+
+	it("skips HUD projection, progress listener, and running-offer recovery in popout mode", async () => {
+		mocks.tauri = true;
+		mocks.commandSpy("jobList").mockResolvedValue({
+			status: "ok",
+			data: {
+				ok: true,
+				data: [layoutJob({ id: "job-popout-skip", state: "running" })],
+			},
+		});
+		const dispose = startTaskRuntime({
+			projectHud: false,
+			claimExisting: false,
+		});
+		try {
+			await flush();
+			expect(mocks.bindingFor("jobOffer").listeners).toHaveLength(1);
+			expect(mocks.bindingFor("jobChanged").listeners).toHaveLength(0);
+			expect(mocks.bindingFor("jobProgress").listeners).toHaveLength(0);
+			expect(mocks.commandSpy("jobRendererClaim")).not.toHaveBeenCalled();
+		} finally {
+			dispose();
+		}
 	});
 });

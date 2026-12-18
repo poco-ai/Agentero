@@ -5,12 +5,12 @@
  * old tabsRef/activeTabIdRef mirrors in App.
  */
 
-import { getCurrentWindow } from "@tauri-apps/api/window";
 import { createStore } from "zustand/vanilla";
 import { isAgentDockPath } from "@/lib/agent/agent-dock-path";
 import { isZenVirtualPath } from "@/lib/agent/zen-path";
 import { perfActive } from "@/lib/core/perf";
 import { isTauri } from "@/lib/core/tauri";
+import { currentWindowLabel } from "@/lib/core/window-label";
 import { isFreshWindow } from "@/lib/vault/session";
 import { getVaultPath } from "@/lib/vault/store";
 import {
@@ -58,15 +58,7 @@ export const workspaceStore = createStore<WorkspaceStore>(() => ({
 
 let initialized = false;
 
-/** Tauri window label. Tests and non-Tauri callers share the primary label. */
-export function currentWindowLabel(): string {
-	if (!isTauri()) return "main";
-	try {
-		return getCurrentWindow().label || "main";
-	} catch {
-		return "main";
-	}
-}
+export { currentWindowLabel };
 
 function withPersistedPane(tab: DocTab, pane: DocTab["pane"]): DocTab {
 	if (pane !== "split" && pane !== "translation") return tab;

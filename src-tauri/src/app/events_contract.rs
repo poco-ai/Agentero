@@ -58,6 +58,14 @@ pub struct JobTerminalPayload {
     pub vault_id: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub paper_id: Option<String>,
+    /// Vault-relative paper folder (e.g. `papers/nlp/<id>`), preserving nested
+    /// paths for title lookup.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub paper_path: Option<String>,
+    /// Deterministic single workspace window designated to emit audio cues and
+    /// OS notifications for this terminal job.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub notify_window: Option<String>,
     pub timestamp: i64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,

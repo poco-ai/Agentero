@@ -22,6 +22,7 @@ import {
 	isFinishedBackgroundTask,
 	mapDownloadProgress,
 	phaseLabel,
+	removeBackgroundTask,
 	startBackgroundTask,
 	updateBackgroundTask,
 } from "@/lib/core/background-tasks";
@@ -39,6 +40,7 @@ import {
 import { errorText } from "@/lib/core/error";
 import { callApiResult } from "@/lib/core/ipc";
 import {
+	activeJobs,
 	initialActiveJobs,
 	isTerminalJobState,
 	refreshJob,
@@ -46,6 +48,7 @@ import {
 } from "@/lib/core/job-store";
 import { logger } from "@/lib/core/logger";
 import { notifyError } from "@/lib/core/notify";
+import { matchesVault } from "@/lib/core/path";
 import { joinTaskDetail, paperTaskLabel } from "@/lib/core/task-label";
 import { isTauri } from "@/lib/core/tauri";
 import { listenWindowEventSafe, toSafeDisposer } from "@/lib/core/tauri-events";
@@ -61,6 +64,41 @@ export const rendererInstance =
 const executors = new Map<JobKind, JobExecutor>();
 const inFlightOffers = new Set<string>();
 let offerSubscription: (() => void) | null = null;
+let activeVaultLookup: (() => string | null) | null = null;
+
+/**
+ * Register the active vault reader so `lib/core` stays a leaf package without
+ * importing `lib/vault/store`. When unset (standalone tests), all vaults pass.
+ */
+export function registerActiveVaultLookup(
+	lookup: (() => string | null) | null,
+): void {
+	activeVaultLookup = lookup;
+}
+
+function isGlobalJobVault(
+	vaultId?: string | null,
+	vaultPath?: string | null,
+): boolean {
+	return !vaultId?.trim() && !vaultPath?.trim();
+}
+
+function matchesActiveVault(
+	vaultId?: string | null,
+	vaultPath?: string | null,
+	activeVaultOverride?: string | null,
+): boolean {
+	if (isGlobalJobVault(vaultId, vaultPath)) return true;
+	const activeVault =
+		activeVaultOverride !== undefined
+			? activeVaultOverride
+			: activeVaultLookup
+				? activeVaultLookup()
+				: undefined;
+	if (activeVault === undefined) return true;
+	if (!activeVault) return false;
+	return matchesVault(activeVault, vaultId ?? "", vaultPath ?? "");
+}
 
 export function registerJobExecutor(
 	kind: JobKind,
@@ -70,11 +108,11 @@ export function registerJobExecutor(
 }
 
 /**
- * Run one offer, at most once per job id. Every window receives the broadcast
- * `job:offer`; Rust hands the job to the first window that claims it, so the
- * losing windows return before touching the executor. A throwing executor is
- * reported as `failed` so Rust frees the kind's concurrency slot now instead
- * of waiting out its report timeout.
+ * Run one offer, at most once per job id. Vault-scoped offers are verified
+ * against the active vault before claiming; Rust hands the job to the first
+ * window that claims it, so losing windows return before touching the executor.
+ * A throwing executor is reported as `failed` so Rust frees the kind's
+ * concurrency slot now instead of waiting out its report timeout.
  */
 async function dispatchJobOffer(offer: JobOfferPayload): Promise<void> {
 	const executor = executors.get(offer.kind);
@@ -83,6 +121,9 @@ async function dispatchJobOffer(offer: JobOfferPayload): Promise<void> {
 			kind: offer.kind,
 			jobId: offer.jobId,
 		});
+		return;
+	}
+	if (offer.vaultPath && !matchesActiveVault(offer.vaultPath, undefined)) {
 		return;
 	}
 	if (inFlightOffers.has(offer.jobId)) return;
@@ -136,7 +177,13 @@ async function claimRunningJobOffers(current: () => boolean): Promise<void> {
 		const jobs = await initialActiveJobs();
 		if (!current()) return;
 		for (const job of jobs) {
-			if (job.state !== "running" || !executors.has(job.kind)) continue;
+			if (
+				job.state !== "running" ||
+				!executors.has(job.kind) ||
+				!matchesActiveVault(job.vaultId, job.vaultPath)
+			) {
+				continue;
+			}
 			void dispatchJobOffer({
 				jobId: job.id,
 				kind: job.kind,
@@ -155,14 +202,18 @@ async function claimRunningJobOffers(current: () => boolean): Promise<void> {
 	}
 }
 
-export function startJobCenterExecutorListener(): void {
+export function startJobCenterExecutorListener(options?: {
+	claimExisting?: boolean;
+}): void {
 	if (offerSubscription || !isTauri()) return;
+	const claimExisting = options?.claimExisting ?? true;
 	const dispose = listenWindowEventSafe(events.jobOffer, (payload) => {
 		if (offerSubscription === dispose) void dispatchJobOffer(payload);
 	});
 	offerSubscription = dispose;
 	void dispose.ready.then(
 		() => {
+			if (!claimExisting) return;
 			const current = () => offerSubscription === dispose;
 			if (current()) void claimRunningJobOffers(current);
 		},
@@ -414,6 +465,11 @@ function importPanelDetail(job: JobChangedSnapshot): string | undefined {
  */
 const taskSubjects = new Map<string, string>();
 const taskPaperPaths = new Map<string, string>();
+/** Vault scope of every JobCenter row mirrored into `backgroundTasksStore`. */
+const projectedJobVaults = new Map<
+	string,
+	{ vaultId: string; vaultPath: string }
+>();
 
 function rememberTaskSubject(
 	jobId: string,
@@ -513,10 +569,55 @@ export function startJobTaskProjection(): void {
 export function stopJobTaskProjection(): void {
 	projectionSubscription?.();
 	projectionSubscription = null;
+	taskSubjects.clear();
+	taskPaperPaths.clear();
+	projectedJobVaults.clear();
 }
 
-export function projectJobToBackgroundTask(job: JobChangedSnapshot): void {
+/**
+ * Reconcile projected HUD rows when the window switches or closes a vault:
+ * drops foreign-vault rows (preserving global jobs like `modelDownload`) and
+ * re-projects currently active jobs belonging to the new vault.
+ */
+export function reconcileProjectedJobsForVault(
+	activeVaultOverride?: string | null,
+): void {
+	const presentIds = new Set(
+		getBackgroundTasksSnapshot().tasks.map((task) => task.id),
+	);
+	for (const [jobId, scope] of [...projectedJobVaults.entries()]) {
+		if (!presentIds.has(jobId)) {
+			projectedJobVaults.delete(jobId);
+			clearTaskSubject(jobId);
+			continue;
+		}
+		if (
+			!matchesActiveVault(scope.vaultId, scope.vaultPath, activeVaultOverride)
+		) {
+			removeBackgroundTask(jobId);
+			clearTaskSubject(jobId);
+			projectedJobVaults.delete(jobId);
+		}
+	}
+	for (const job of activeJobs()) {
+		if (matchesActiveVault(job.vaultId, job.vaultPath, activeVaultOverride)) {
+			projectJobToBackgroundTask(job, activeVaultOverride);
+		}
+	}
+}
+
+export function projectJobToBackgroundTask(
+	job: JobChangedSnapshot,
+	activeVaultOverride?: string | null,
+): void {
 	if (JOB_SURFACE[job.kind] !== "panel") return;
+	if (!matchesActiveVault(job.vaultId, job.vaultPath, activeVaultOverride)) {
+		return;
+	}
+	projectedJobVaults.set(job.id, {
+		vaultId: job.vaultId ?? "",
+		vaultPath: job.vaultPath ?? "",
+	});
 	const title = jobPanelTitle(job);
 	const subject = jobPanelSubject(job);
 	const detail = jobPanelDetail(job);
