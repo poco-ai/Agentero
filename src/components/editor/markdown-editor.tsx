@@ -873,15 +873,19 @@ export const MarkdownEditor = memo(function MarkdownEditor({
 	useEffect(() => {
 		const path = filePath?.trim();
 		if (!path) return;
-		return registerMarkdownSelectionLinesProvider(path, {
-			resolve: () =>
-				resolveSelectionSourceLines({
-					editor,
-					frontmatter: wrapFrontmatter(frontmatterYamlRef.current),
-					docVersion: docVersionRef.current,
-				}),
-		});
-	}, [editor, filePath]);
+		return registerMarkdownSelectionLinesProvider(
+			path,
+			{
+				resolve: () =>
+					resolveSelectionSourceLines({
+						editor,
+						frontmatter: wrapFrontmatter(frontmatterYamlRef.current),
+						docVersion: docVersionRef.current,
+					}),
+			},
+			tabId,
+		);
+	}, [editor, filePath, tabId]);
 
 	const handleEditorValueChange = useCallback(() => {
 		// Presentation-only projection batch (wikilink source/display swap):

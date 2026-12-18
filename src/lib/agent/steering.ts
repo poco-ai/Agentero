@@ -1,4 +1,4 @@
-import { nextLineId } from "@/lib/pdf-visual/ids";
+import { nextLineId } from "@/lib/agent/ids";
 import type { AgentDescriptor } from "./api";
 import { type ChatLine, findLastStreamingAgentIndex } from "./chat-state";
 import {

@@ -57,6 +57,7 @@ import {
 	setUserHistoryTitle,
 	titleFromLoadedHistory,
 } from "@/lib/agent/history-title-cache";
+import { nextLineId } from "@/lib/agent/ids";
 import { focusOwnedAgentSession } from "@/lib/agent/open-owned-session";
 import {
 	displayHistoryTitle,
@@ -78,7 +79,6 @@ import {
 	normalizeTurnPlainForMatch,
 } from "@/lib/agent/turn-markup-persistence";
 import { mapLimit } from "@/lib/core/utils";
-import { nextLineId } from "@/lib/pdf-visual/ids";
 import { isTauri } from "@/lib/platform/tauri";
 
 /** Strip Host/Codex machine envelopes so Chat never shows system preamble. */

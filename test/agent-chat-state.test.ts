@@ -30,7 +30,7 @@ import {
 	upsertPlanPart,
 } from "@/lib/agent/chat-state";
 import { encodeMentionToken } from "@/lib/agent/composer-inline-tokens";
-import { resetAgentChatIds } from "@/lib/pdf-visual/ids";
+import { resetAgentChatIds } from "@/lib/agent/ids";
 
 beforeEach(() => {
 	resetAgentChatIds();

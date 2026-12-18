@@ -31,6 +31,7 @@ import {
 import { initSettingsStore } from "@/lib/settings/store";
 import { applyNativeWindowTheme } from "@/lib/shell/native-window-theme";
 import { notifyError, notifyReminder } from "@/lib/shell/notify";
+import { startUiChromeSync } from "@/lib/shell/ui-store";
 import {
 	resolveWindowRuntime,
 	type WindowKind,
@@ -159,6 +160,7 @@ async function boot() {
 	initSettingsSync();
 	if (runtime.needsChromeLayout) {
 		initChromeLayoutSync();
+		startUiChromeSync();
 		installLayoutFlushListeners();
 	}
 	const initialSettings = loadSettings();

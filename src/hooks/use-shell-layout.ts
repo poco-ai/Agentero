@@ -40,6 +40,7 @@ import {
 import {
 	registerLayoutController,
 	setRightRailSlidingOut,
+	startUiChromeSync,
 	uiStore,
 } from "@/lib/shell/ui-store";
 import {
@@ -733,6 +734,8 @@ export function useShellLayout(vaultPath: string | null = null): ShellLayout {
 			observer.disconnect();
 		};
 	}, [controller, sidebarPanelRef, rightSidebarPanelRef]);
+
+	useEffect(() => startUiChromeSync(), []);
 
 	return {
 		groupElementRef,

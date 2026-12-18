@@ -1,4 +1,5 @@
 import type { Update } from "@tauri-apps/plugin-updater";
+import { createStore } from "zustand/vanilla";
 import i18n from "@/i18n";
 import { errorText } from "@/lib/core/error";
 import { logger } from "@/lib/platform/logger";
@@ -10,13 +11,12 @@ import type { UpdateSnapshot } from "@/lib/update/types";
 
 const UNSUPPORTED: UpdateSnapshot = { phase: "unsupported" };
 
-let snapshot: UpdateSnapshot = isUpdaterSupported()
-	? { phase: "idle" }
-	: UNSUPPORTED;
+export const updateStore = createStore<{ snapshot: UpdateSnapshot }>(() => ({
+	snapshot: isUpdaterSupported() ? { phase: "idle" } : UNSUPPORTED,
+}));
 let availableUpdate: Update | null = null;
 let checkPromise: Promise<UpdateSnapshot> | null = null;
 let installPromise: Promise<UpdateSnapshot> | null = null;
-const listeners = new Set<(next: UpdateSnapshot) => void>();
 
 function isUpdaterSupported(): boolean {
 	return isTauri() && !import.meta.env.DEV;
@@ -74,9 +74,8 @@ async function requestUpdate(
 }
 
 function emit(next: UpdateSnapshot): UpdateSnapshot {
-	snapshot = next;
-	for (const listener of listeners) listener(snapshot);
-	return snapshot;
+	updateStore.setState({ snapshot: next });
+	return next;
 }
 
 async function closeUpdate(update: Update): Promise<void> {
@@ -125,14 +124,13 @@ async function refreshStaleUpdate(cached: Update): Promise<Update> {
 }
 
 export function getUpdateSnapshot(): UpdateSnapshot {
-	return { ...snapshot };
+	return { ...updateStore.getState().snapshot };
 }
 
 export function subscribeUpdate(
 	listener: (next: UpdateSnapshot) => void,
 ): () => void {
-	listeners.add(listener);
-	return () => listeners.delete(listener);
+	return updateStore.subscribe((state) => listener(state.snapshot));
 }
 
 /**

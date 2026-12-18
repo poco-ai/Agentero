@@ -26,11 +26,11 @@ import {
 	hasTranscriptChips,
 	inlineMarkupToPlain,
 } from "@/lib/agent/composer-inline-tokens";
+import { nextLineId, nextPartId } from "@/lib/agent/ids";
 import {
 	isVisualAnnotationPromptText,
 	stripPromptEnvelopeForDisplay,
 } from "@/lib/agent/prompt-display";
-import { nextLineId, nextPartId } from "@/lib/pdf-visual/ids";
 import { copyTextToClipboard } from "@/lib/platform/clipboard";
 import { selectionsPromptBlock } from "./selection-prompt";
 import type { SelectionContext } from "./selection-store";

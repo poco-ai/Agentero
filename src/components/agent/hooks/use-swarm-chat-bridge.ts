@@ -26,6 +26,7 @@ import {
 } from "@/lib/agent/api";
 import type { AgentPart, ChatLine, ToolUiState } from "@/lib/agent/chat-state";
 import { hasTranscriptChips } from "@/lib/agent/composer-inline-tokens";
+import { nextLineId } from "@/lib/agent/ids";
 import { claimInteractiveRequest } from "@/lib/agent/interactive-claims";
 import {
 	normalizeVaultKey,
@@ -47,7 +48,6 @@ import {
 	type SwarmSnapshot,
 	swarmMemberStreamKey,
 } from "@/lib/agent/swarm-types";
-import { nextLineId } from "@/lib/pdf-visual/ids";
 import { isTauri } from "@/lib/platform/tauri";
 import { listenEventSafe } from "@/lib/platform/tauri-events";
 import { loadSettings } from "@/lib/settings";

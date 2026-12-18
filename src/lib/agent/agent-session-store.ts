@@ -17,6 +17,7 @@ import type {
 	PromptImage,
 } from "@/lib/agent/api";
 import type { ChatLine, ChatSessionHistoryItem } from "@/lib/agent/chat-state";
+import { clearSelectionChatVaultState } from "@/lib/agent/selection-chat-store";
 import type { SelectionContext } from "@/lib/agent/selection-store";
 import type { VisualDraft } from "@/lib/agent/visual-context-store";
 
@@ -506,6 +507,7 @@ export function resetAgentSessionHandoffApplied(): void {
  * PDF-pin turns until it happened to remount.
  */
 export function clearAgentVaultState(): void {
+	clearSelectionChatVaultState();
 	agentSessionStore.setState({
 		sessions: [],
 		activeTabId: "draft",

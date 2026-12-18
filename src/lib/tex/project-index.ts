@@ -118,10 +118,27 @@ export function subscribeTexProjectChanges(
 		}
 	};
 }
-texSettingsStore.subscribe((state, previous) => {
-	if (state.roots !== previous.roots || state.projects !== previous.projects)
-		cache.clear();
-});
+/**
+ * Subscribe the project index cache to TeX root/project setting changes.
+ * Returns a disposer for lifecycle teardown (no import-time subscription).
+ */
+export function startTexProjectIndex(): () => void {
+	return texSettingsStore.subscribe((state, previous) => {
+		if (state.roots !== previous.roots || state.projects !== previous.projects)
+			cache.clear();
+	});
+}
+
+/** Drop vault-scoped TeX project index caches and pending buffer timers. */
+export function clearTexProjectIndexVaultState(): void {
+	cache.clear();
+	texFileCache.clear();
+	bibFileCache.clear();
+	if (bufferNotifyTimer !== null) {
+		clearTimeout(bufferNotifyTimer);
+		bufferNotifyTimer = null;
+	}
+}
 
 export function registerTexProjectBuffer(
 	path: string,

@@ -1,9 +1,11 @@
 /**
- * App-level modal / sheet stack.
+ * App-level modal / sheet stack (Zustand vanilla).
  *
  * Popovers and tooltips stay local; full-screen sheets and Dialogs register
  * here so Esc / ⌘W and toggle shortcuts share one close path.
  */
+
+import { createStore } from "zustand/vanilla";
 
 export type OverlayHandle = {
 	/** Stable id (e.g. "settings", "shortcuts"). Re-push moves to top. */
@@ -18,34 +20,30 @@ export type OverlayHandle = {
 	modal?: boolean;
 };
 
-type Listener = () => void;
+type OverlayStackState = {
+	stack: readonly OverlayHandle[];
+};
 
-const stack: OverlayHandle[] = [];
-const listeners = new Set<Listener>();
-
-function emit(): void {
-	for (const l of listeners) l();
-}
+export const overlayStackStore = createStore<OverlayStackState>(() => ({
+	stack: [],
+}));
 
 /** Subscribe to stack changes (React `useSyncExternalStore`). */
-export function subscribeOverlayStack(onStoreChange: Listener): () => void {
-	listeners.add(onStoreChange);
-	return () => {
-		listeners.delete(onStoreChange);
-	};
+export function subscribeOverlayStack(onStoreChange: () => void): () => void {
+	return overlayStackStore.subscribe(onStoreChange);
 }
 
 export function getOverlayStackSnapshot(): readonly OverlayHandle[] {
-	return stack;
+	return overlayStackStore.getState().stack;
 }
 
 export function isAnyOverlayOpen(): boolean {
-	return stack.length > 0;
+	return overlayStackStore.getState().stack.length > 0;
 }
 
 /** True when at least one registered overlay is modal (blocks global shortcuts). */
 export function isAnyModalOverlayOpen(): boolean {
-	return stack.some((h) => h.modal !== false);
+	return overlayStackStore.getState().stack.some((h) => h.modal !== false);
 }
 
 /**
@@ -57,23 +55,24 @@ export function pushOverlay(handle: OverlayHandle): () => void {
 		...handle,
 		modal: handle.modal !== false,
 	};
-	const existing = stack.findIndex((h) => h.id === normalized.id);
-	if (existing >= 0) stack.splice(existing, 1);
-	stack.push(normalized);
-	emit();
+	overlayStackStore.setState((state) => ({
+		stack: [...state.stack.filter((h) => h.id !== normalized.id), normalized],
+	}));
 	return () => {
-		const i = stack.findIndex((h) => h.id === normalized.id);
-		if (i < 0) return;
-		stack.splice(i, 1);
-		emit();
+		const { stack } = overlayStackStore.getState();
+		if (!stack.some((h) => h.id === normalized.id)) return;
+		overlayStackStore.setState({
+			stack: stack.filter((h) => h.id !== normalized.id),
+		});
 	};
 }
 
 /** Close the topmost overlay. Returns true if something was closed. */
 export function closeTopOverlay(): boolean {
-	const top = stack.pop();
+	const { stack } = overlayStackStore.getState();
+	const top = stack.at(-1);
 	if (!top) return false;
-	emit();
+	overlayStackStore.setState({ stack: stack.slice(0, -1) });
 	// Owner's open→false effect will also dispose; dispose is idempotent.
 	top.close();
 	return true;
@@ -81,10 +80,10 @@ export function closeTopOverlay(): boolean {
 
 /** Close a specific overlay by id if present. */
 export function closeOverlayById(id: string): boolean {
-	const i = stack.findIndex((h) => h.id === id);
-	if (i < 0) return false;
-	const [entry] = stack.splice(i, 1);
-	emit();
-	entry?.close();
+	const { stack } = overlayStackStore.getState();
+	const entry = stack.find((h) => h.id === id);
+	if (!entry) return false;
+	overlayStackStore.setState({ stack: stack.filter((h) => h.id !== id) });
+	entry.close();
 	return true;
 }
