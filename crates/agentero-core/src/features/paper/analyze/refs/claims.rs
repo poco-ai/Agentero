@@ -256,13 +256,50 @@ fn find_cite_commands(text: &str) -> Vec<CiteOccurrence> {
 
 /// The sentence containing byte offset `at`, cite commands stripped.
 fn sentence_around(text: &str, at: usize) -> String {
-    let start = text[..at].rfind(". ").map(|p| p + 2).unwrap_or(0);
-    let end = text[at..]
-        .find(". ")
-        .map(|p| at + p + 1)
-        .unwrap_or(text.len());
-    let raw = &text[start..end.min(text.len())];
+    let bytes = text.as_bytes();
+    let start = (0..at.min(bytes.len()))
+        .rev()
+        .find(|&i| bytes[i] == b'.' && ends_sentence(text, i))
+        .map(|i| i + 1)
+        .unwrap_or(0);
+    let end = (at..bytes.len())
+        .find(|&i| bytes[i] == b'.' && ends_sentence(text, i))
+        .map(|i| i + 1)
+        .unwrap_or(bytes.len());
+    let raw = &text[start..end.max(start)];
     strip_cite_commands(raw).trim().to_string()
+}
+
+/// True when the period at `dot` closes a sentence. TeX sources end sentences
+/// at a line break as often as at a space, and abbreviations ("w.r.t.", "et
+/// al.", "Fig.") and initials ("A. Vaswani") must not cut a claim short.
+fn ends_sentence(text: &str, dot: usize) -> bool {
+    let bytes = text.as_bytes();
+    // A sentence can end inside a markup group (`\textbf{Datasets.}`).
+    let mut next = dot + 1;
+    while bytes.get(next) == Some(&b'}') {
+        next += 1;
+    }
+    match bytes.get(next) {
+        None => {}
+        Some(byte) if byte.is_ascii_whitespace() => {}
+        Some(_) => return false,
+    }
+    let word_start = text[..dot]
+        .rfind(char::is_whitespace)
+        .map(|p| p + 1)
+        .unwrap_or(0);
+    let word = &text[word_start..dot];
+    if word.chars().count() <= 1 || word.contains('.') {
+        return false; // An initial, or a dotted abbreviation.
+    }
+    const ABBREVIATIONS: &[&str] = &[
+        "al", "approx", "cf", "dr", "eq", "etc", "fig", "figs", "inc", "ltd", "no", "pp", "prof",
+        "resp", "sec", "vs",
+    ];
+    !ABBREVIATIONS
+        .iter()
+        .any(|abbreviation| word.eq_ignore_ascii_case(abbreviation))
 }
 
 /// Replace `\cite*[…]{keys}` with `[key1; key2]` so the sentence stays
@@ -844,6 +881,34 @@ We build on \citet[AlexNet]{early} and on the transformer of \cite{vit}.
         // Cite commands render as readable markers, not raw TeX.
         assert!(pairs.iter().any(|(_, s)| s.contains("[openseg; zsseg]")));
         assert!(pairs.iter().all(|(_, s)| !s.contains("\\cite")));
+    }
+
+    #[test]
+    fn claim_sentences_stop_at_line_breaks_and_survive_abbreviations() {
+        let tex = concat!(
+            "\\subsection{Setup}\n\n\\textbf{Datasets.}\n",
+            "We de-duplicate the pre-training datasets w.r.t. the test sets ",
+            "following~\\citet{bit}.\n",
+            "We transfer the models to several tasks \\citep{bit}."
+        );
+        let at = tex.find("\\citet{bit}").expect("first cite");
+        let sentence = sentence_around(tex, at);
+        assert!(
+            sentence.starts_with("We de-duplicate"),
+            "sentence started at {sentence:?}"
+        );
+        assert!(
+            !sentence.contains("Setup"),
+            "the heading leaked into the claim: {sentence:?}"
+        );
+        assert!(
+            !sentence.contains("We transfer"),
+            "sentence ran into the next one: {sentence:?}"
+        );
+        // "et al." and initials do not cut a sentence short.
+        let tex = "A. Vaswani et al. showed that attention works \\cite{a}. Next.";
+        let at = tex.find("\\cite{a}").expect("cite");
+        assert!(sentence_around(tex, at).contains("attention works"));
     }
 
     #[test]
