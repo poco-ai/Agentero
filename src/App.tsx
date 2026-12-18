@@ -9,6 +9,11 @@
 import { FolderOpen } from "lucide-react";
 import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import {
+	isCommittedRefreshPath,
+	noteExternalLibraryPaths,
+	noteTreePaths,
+} from "@/app/bootstrap/refresh-wave";
 import { AgentHistorySidebar } from "@/components/agent/zen/agent-history-sidebar";
 import { AgentWorkspace } from "@/components/agent/zen/agent-workspace";
 import { OnboardingRoot } from "@/components/onboarding/onboarding-root";
@@ -67,18 +72,13 @@ import {
 } from "@/lib/agent/composer-seed";
 import { runChatShortcut } from "@/lib/agent/selection-chat-shortcut";
 import { runSelectionQuickChat } from "@/lib/agent/selection-quick-chat";
-import { closeTopOverlay } from "@/lib/core/overlay-stack";
-import { isMacOS, isTauri } from "@/lib/core/tauri";
 import { cn } from "@/lib/core/utils";
 import { RAIL_RECORD_MIN_PX } from "@/lib/layout";
-import {
-	isCommittedRefreshPath,
-	noteExternalLibraryPaths,
-	noteTreePaths,
-} from "@/lib/lifecycle/refresh-wave";
 import { openMagicWand } from "@/lib/paper/import-actions";
+import { isMacOS, isTauri } from "@/lib/platform/tauri";
 import { UI_SCALE_PRESETS } from "@/lib/settings";
-import { getSettings, patchSettings } from "@/lib/settings/react-store";
+import { getSettings, patchSettings } from "@/lib/settings/store";
+import { closeTopOverlay } from "@/lib/shell/overlay-stack";
 import {
 	openSettingsWindow,
 	toggleSettingsWindow,

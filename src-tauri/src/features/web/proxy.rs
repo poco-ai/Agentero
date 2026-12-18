@@ -27,7 +27,7 @@ use tauri::http::{header, Response, StatusCode};
 
 /// Reuse the 广场 proxy's header filter (content negotiation only, never
 /// credential-bearing headers: the proxy carries no login state).
-use crate::features::paper::discovery::proxy::looks_like_document;
+use super::proxy_util::{is_forwardable, looks_like_document};
 
 /// Selection / shortcut / navigation bridge injected into proxied documents.
 ///
@@ -266,7 +266,7 @@ async fn document_get(url: &str, headers: &tauri::http::HeaderMap) -> Result<Ups
         crate::core::http::BROWSER_USER_AGENT,
     );
     for (name, value) in headers.iter() {
-        if crate::features::paper::discovery::proxy::is_forwardable(name.as_str()) {
+        if is_forwardable(name.as_str()) {
             outgoing = outgoing.header(name.as_str(), value.as_bytes());
         }
     }
@@ -464,7 +464,7 @@ pub fn handle(request: tauri::http::Request<Vec<u8>>, responder: tauri::UriSchem
                 let client = proxy_client();
                 let mut outgoing = client.request(method, url);
                 for (name, value) in parts.headers.iter() {
-                    if crate::features::paper::discovery::proxy::is_forwardable(name.as_str()) {
+                    if is_forwardable(name.as_str()) {
                         outgoing = outgoing.header(name.as_str(), value.as_bytes());
                     }
                 }

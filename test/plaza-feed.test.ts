@@ -3,11 +3,11 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const { openPlazaSource } = vi.hoisted(() => ({ openPlazaSource: vi.fn() }));
 vi.mock("@/lib/workspace/navigation", () => ({ openPlazaSource }));
 
+import type { FeedItem } from "@/generated/bindings";
 import {
 	lookupPlazaMention,
 	registerPlazaMentionEntries,
 } from "@/lib/agent/plaza-mention";
-import type { FeedItem } from "@/lib/core/bindings";
 import {
 	beginFeedItemDrag,
 	draggedFeedMentionPath,

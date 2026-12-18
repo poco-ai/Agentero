@@ -15,7 +15,14 @@
  * `job_list`.
  */
 
+import {
+	events,
+	type SyncProgressEvent,
+	type SyncStateEvent_Deserialize,
+} from "@/generated/bindings";
 import i18n from "@/i18n";
+import { errorText } from "@/lib/core/error";
+import { displayPath, normalizePath } from "@/lib/core/path";
 import {
 	completeBackgroundTask,
 	failBackgroundTask,
@@ -23,17 +30,10 @@ import {
 	removeBackgroundTask,
 	startBackgroundTask,
 	updateBackgroundTask,
-} from "@/lib/core/background-tasks";
-import {
-	events,
-	type SyncProgressEvent,
-	type SyncStateEvent_Deserialize,
-} from "@/lib/core/bindings";
-import { errorText } from "@/lib/core/error";
-import { logger } from "@/lib/core/logger";
-import { displayPath, normalizePath } from "@/lib/core/path";
-import { isWindows } from "@/lib/core/tauri";
-import { listenEventSafe } from "@/lib/core/tauri-events";
+} from "@/lib/jobs/background-tasks";
+import { logger } from "@/lib/platform/logger";
+import { isWindows } from "@/lib/platform/tauri";
+import { listenEventSafe } from "@/lib/platform/tauri-events";
 import { syncGetStatus } from "@/lib/sync/api";
 import { syncPhaseDetail, syncPhaseProgress } from "@/lib/sync/progress";
 import { isRemoteVaultHandle } from "@/lib/vault/remote/remote-vault";

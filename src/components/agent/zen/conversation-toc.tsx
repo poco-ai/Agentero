@@ -8,9 +8,9 @@ import {
 	HoverCardContent,
 	HoverCardTrigger,
 } from "@/components/ui/hover-card";
+import type { PresentedFile } from "@/generated/bindings";
 import { agentTextFromParts, type ChatLine } from "@/lib/agent/chat-state";
 import { contextPathIcon } from "@/lib/agent/context-path-icon";
-import type { PresentedFile } from "@/lib/core/bindings";
 import { basenameOf } from "@/lib/core/path";
 import { cn } from "@/lib/core/utils";
 

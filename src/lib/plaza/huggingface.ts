@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { readJsonStorage, writeJsonStorage } from "@/lib/core/storage";
+import { readJsonStorage, writeJsonStorage } from "@/lib/platform/storage";
 
 const API_URL = "https://huggingface.co/api/daily_papers";
 const PAGE_SIZE = 50;

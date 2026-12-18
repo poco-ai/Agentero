@@ -7,17 +7,19 @@
 //! `agentero_core::paths::agentero_data_dir()/tinytex` (guaranteed space-free).
 
 use super::{collect_detected_engines, managed_tinytex_dir, LatexEngine};
-use crate::core::error::{ApiResult, AppError};
+use crate::core::error::{AppError, CommandError};
 use crate::core::http;
 use crate::core::process::SanitizeAppImageEnv;
+use crate::features::jobs::cancel;
 use agentero_core::features::paper::import::download::AssetDownloadProgress;
 use serde::Serialize;
+#[cfg(test)]
 use std::collections::HashMap;
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
-use std::sync::{Mutex, OnceLock};
+use std::sync::OnceLock;
 use std::time::Duration;
 use tauri::AppHandle;
 use tokio::process::Command;
@@ -106,37 +108,6 @@ fn managed_tinytex_bin_dir() -> Option<PathBuf> {
 fn install_lock() -> &'static tokio::sync::Mutex<()> {
     static LOCK: OnceLock<tokio::sync::Mutex<()>> = OnceLock::new();
     LOCK.get_or_init(|| tokio::sync::Mutex::new(()))
-}
-
-fn cancel_tokens() -> &'static Mutex<HashMap<String, CancellationToken>> {
-    static TOKENS: OnceLock<Mutex<HashMap<String, CancellationToken>>> = OnceLock::new();
-    TOKENS.get_or_init(|| Mutex::new(HashMap::new()))
-}
-
-struct CancelGuard(Option<String>);
-
-impl Drop for CancelGuard {
-    fn drop(&mut self) {
-        if let Some(id) = self.0.take() {
-            if let Ok(mut map) = cancel_tokens().lock() {
-                map.remove(&id);
-            }
-        }
-    }
-}
-
-fn register_cancel(task_id: Option<&str>) -> (CancellationToken, CancelGuard) {
-    let token = CancellationToken::new();
-    let guard_id = task_id
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(str::to_string);
-    if let Some(ref id) = guard_id {
-        if let Ok(mut map) = cancel_tokens().lock() {
-            map.insert(id.clone(), token.clone());
-        }
-    }
-    (token, CancelGuard(guard_id))
 }
 
 fn cancel_error() -> AppError {
@@ -397,9 +368,9 @@ async fn run_postinstall_tlmgr(dest: &Path) {
 }
 
 #[tauri::command]
-pub async fn latex_install_info() -> ApiResult<LatexInstallInfo> {
+pub async fn latex_install_info() -> Result<LatexInstallInfo, CommandError> {
     let proxy_url = http::effective_proxy_url();
-    ApiResult::ok(LatexInstallInfo {
+    Ok(LatexInstallInfo {
         can_install: tinytex_asset_name().is_some(),
         installed_managed: managed_tinytex_bin_dir().is_some(),
         install_dir: managed_tinytex_dir().to_string_lossy().into_owned(),
@@ -410,66 +381,62 @@ pub async fn latex_install_info() -> ApiResult<LatexInstallInfo> {
 }
 
 #[tauri::command]
-pub fn cancel_latex_install(task_id: String) -> ApiResult<bool> {
-    let trimmed = task_id.trim();
-    if trimmed.is_empty() {
-        return ApiResult::ok(false);
-    }
-    let cancelled = cancel_tokens()
-        .lock()
-        .ok()
-        .and_then(|map| map.get(trimmed).cloned())
-        .is_some_and(|token| {
-            token.cancel();
-            true
-        });
-    ApiResult::ok(cancelled)
+pub fn cancel_latex_install(task_id: String) -> Result<bool, CommandError> {
+    Ok(cancel::cancel_task(&format!(
+        "latex-install:{}",
+        task_id.trim()
+    )))
 }
 
 #[tauri::command]
 pub async fn install_latex_runtime(
     app: AppHandle,
     task_id: Option<String>,
-) -> ApiResult<Vec<LatexEngine>> {
+) -> Result<Vec<LatexEngine>, CommandError> {
     let Some(url) = tinytex_download_url() else {
-        return ApiResult::err(AppError::message(
+        return Err(AppError::message(
             "automatic LaTeX install is only supported on macOS and Linux",
-        ));
+        )
+        .into());
     };
     let Some(asset) = tinytex_asset_name() else {
-        return ApiResult::err(AppError::message(
+        return Err(AppError::message(
             "automatic LaTeX install is not supported on this architecture",
-        ));
+        )
+        .into());
     };
 
-    let (cancel, _guard) = register_cancel(task_id.as_deref());
+    let cancel = CancellationToken::new();
+    let _guard = task_id.as_deref().map(|id| {
+        cancel::TaskCancelRegistration::new(&format!("latex-install:{}", id.trim()), &cancel)
+    });
     if let Err(err) = check_cancelled(&cancel) {
-        return ApiResult::err(err);
+        return Err(err.into());
     }
 
     let _lock = install_lock().lock().await;
     if let Err(err) = check_cancelled(&cancel) {
-        return ApiResult::err(err);
+        return Err(err.into());
     }
 
     let data_dir = agentero_core::paths::agentero_data_dir();
     if let Err(err) = fs::create_dir_all(&data_dir) {
-        return ApiResult::err(err.into());
+        return Err(err.into());
     }
     let staging = match tempfile::tempdir_in(&data_dir) {
         Ok(dir) => dir,
-        Err(err) => return ApiResult::err(err.into()),
+        Err(err) => return Err(err.into()),
     };
     let archive_path = staging.path().join(asset);
     let extract_dir = staging.path().join("extract");
     if let Err(err) = fs::create_dir_all(&extract_dir) {
-        return ApiResult::err(err.into());
+        return Err(err.into());
     }
 
     log::info!(target: TARGET, "downloading TinyTeX from {url}");
     if let Err(err) = download_archive(&url, &archive_path, &app, task_id.as_deref(), &cancel).await
     {
-        return ApiResult::err(err);
+        return Err(err.into());
     }
 
     emit_progress(
@@ -481,12 +448,12 @@ pub async fn install_latex_runtime(
         Some(92),
     );
     if let Err(err) = extract_archive(&archive_path, &extract_dir, &cancel).await {
-        return ApiResult::err(err);
+        return Err(err.into());
     }
 
     let extracted_root = match find_extracted_tinytex_root(&extract_dir) {
         Ok(path) => path,
-        Err(err) => return ApiResult::err(err),
+        Err(err) => return Err(err.into()),
     };
 
     let dest = managed_tinytex_dir();
@@ -494,28 +461,31 @@ pub async fn install_latex_runtime(
     let had_previous = dest.exists();
     if had_previous {
         if let Err(err) = fs::rename(&dest, &backup) {
-            return ApiResult::err(AppError::message(format!(
+            return Err(AppError::message(format!(
                 "failed to stage previous TinyTeX directory: {err}"
-            )));
+            ))
+            .into());
         }
     }
     if let Err(err) = fs::rename(&extracted_root, &dest) {
         if had_previous {
             let _ = fs::rename(&backup, &dest);
         }
-        return ApiResult::err(AppError::message(format!(
+        return Err(AppError::message(format!(
             "failed to install TinyTeX into {}: {err}",
             dest.display()
-        )));
+        ))
+        .into());
     }
 
     run_postinstall_tlmgr(&dest).await;
 
     let engines = collect_detected_engines();
     if engines.is_empty() {
-        return ApiResult::err(AppError::message(
+        return Err(AppError::message(
             "TinyTeX was extracted, but no usable LaTeX engines were found",
-        ));
+        )
+        .into());
     }
     log::info!(
         target: TARGET,
@@ -523,7 +493,7 @@ pub async fn install_latex_runtime(
         dest.display(),
         engines.len()
     );
-    ApiResult::ok(engines)
+    Ok(engines)
 }
 
 #[cfg(test)]

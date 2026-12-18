@@ -1,9 +1,9 @@
 import { toast } from "sonner";
+import { type BackfillPreview, commands } from "@/generated/bindings";
 import i18n from "@/i18n";
-import { type BackfillPreview, commands } from "@/lib/core/bindings";
 import { errorText } from "@/lib/core/error";
-import { callApiResult } from "@/lib/core/ipc";
-import { notifyError, notifySuccess } from "@/lib/core/notify";
+import { callCommand } from "@/lib/platform/ipc";
+import { notifyError, notifySuccess } from "@/lib/shell/notify";
 
 const deferred = new Set<string>();
 const generations = new Map<string, number>();
@@ -33,7 +33,7 @@ export function setBackfillPromptPresenter(
 export function checkPaperBackfill(
 	vaultPath: string,
 ): Promise<BackfillPreview> {
-	return callApiResult(() => commands.jobBackfillPreview({ vaultPath }));
+	return callCommand(() => commands.jobBackfillPreview({ vaultPath }));
 }
 
 export function dismissPaperBackfill(vaultPath: string): void {
@@ -61,7 +61,7 @@ export async function enqueuePaperBackfill(
 	vaultPath: string,
 	paths: string[],
 ): Promise<number> {
-	const count = await callApiResult(() =>
+	const count = await callCommand(() =>
 		commands.jobBackfillEnqueue({ vaultPath, paths }),
 	);
 	notifySuccess(i18n.t("settings:doctor.backfill.queued", { count }));

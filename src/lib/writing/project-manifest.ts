@@ -7,7 +7,7 @@ import {
 } from "@tauri-apps/plugin-fs";
 import i18n from "@/i18n";
 import { basenameOf, normalizePath } from "@/lib/core/path";
-import { isTauri } from "@/lib/core/tauri";
+import { isTauri } from "@/lib/platform/tauri";
 import {
 	createVaultDirectory,
 	readVaultFile,

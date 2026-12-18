@@ -27,10 +27,11 @@ import {
 	vaultPathsMatch,
 } from "@/hooks/use-window-vault-hold";
 import { useWorkspaceCli } from "@/hooks/use-workspace-cli";
-import { isMacOS } from "@/lib/core/tauri";
+import { initLifecycleBridge } from "@/lib/lifecycle";
 import { isLibraryVirtualPath, isTrashVirtualPath } from "@/lib/paper/api";
 import { refreshLibrary } from "@/lib/paper/library-store";
-import { applyDocumentChrome, resolveFontFamilyCss } from "@/lib/settings";
+import { isMacOS, isTauri } from "@/lib/platform/tauri";
+import { resolveFontFamilyCss } from "@/lib/settings";
 import { closeCurrentWindow } from "@/lib/shell/close-window";
 import {
 	readDocWindowParams,
@@ -38,7 +39,7 @@ import {
 } from "@/lib/shell/doc-window";
 import { openSettingsWindow } from "@/lib/shell/settings-window";
 import { resolveShortcutId } from "@/lib/shell/shortcuts";
-import { openRecentVault } from "@/lib/vault/actions";
+import { attachWindowToVault } from "@/lib/vault/actions";
 import { getVaultPath, refreshTree, vaultStore } from "@/lib/vault/store";
 import { shouldIgnoreInternalRenameEvent } from "@/lib/wiki/store";
 import {
@@ -120,21 +121,15 @@ export function DocWindowRoot() {
 	const textFontFamily = useSettings((s) => s.textFontFamily);
 	const lineHeight = useSettings((s) => s.editorLineHeight);
 	const showToolbar = useSettings((s) => s.showEditorToolbar);
-	const uiScale = useSettings((s) => s.uiScale);
-	const interfaceFontFamily = useSettings((s) => s.interfaceFontFamily);
-	const monoFontFamily = useSettings((s) => s.monoFontFamily);
 	const fontFamily = resolveFontFamilyCss(textFontFamily, "text");
-	useExternalFileDrop();
+	useExternalFileDrop({ allowImport: false });
 	const vaultHold = useWindowVaultHold();
 	useDoctorDirtyPaths(vaultPath, tab);
 
 	useEffect(() => {
-		applyDocumentChrome({
-			uiScale,
-			interfaceFontFamily,
-			monoFontFamily,
-		});
-	}, [uiScale, interfaceFontFamily, monoFontFamily]);
+		if (!isTauri()) return;
+		return initLifecycleBridge();
+	}, []);
 
 	useEffect(() => {
 		const ticket = vaultHold.claim();
@@ -154,7 +149,7 @@ export function DocWindowRoot() {
 			const vault = params.vaultPath;
 			if (vault) {
 				await vaultHold.enqueue(ticket, async () => {
-					await openRecentVault(vault);
+					await attachWindowToVault(vault);
 					if (ticket !== vaultHold.current()) return;
 					if (vaultPathsMatch(getVaultPath(), vault)) {
 						await vaultHold.adopt(vault, ticket);

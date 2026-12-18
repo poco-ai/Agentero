@@ -5,12 +5,12 @@
 
 import { useMemo } from "react";
 import { AgentPanel } from "@/components/agent/agent-panel";
+import { AgentSessionScopeContext } from "@/hooks/use-agent-scope";
 import {
 	useLibraryStore,
 	useSettings,
 	useVaultStore,
 } from "@/hooks/use-app-stores";
-import { AgentSessionScopeContext } from "@/lib/agent/agent-session-store";
 import { sessionHistoryItem } from "@/lib/agent/session-ref";
 import { useZenStore, zenScopeId, zenStore } from "@/lib/agent/zen-store";
 import { openSettingsWindow } from "@/lib/shell/settings-window";

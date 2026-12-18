@@ -92,9 +92,10 @@ dependencies = [
 name = "agentero"
 version = "0.20.5"
 dependencies = [
- "agent-client-protocol",
+ "agentero-agent",
  "agentero-core",
  "agentero-mcp",
+ "agentero-remote",
  "apple-native-keyring-store",
  "async-trait",
  "axum",
@@ -122,8 +123,6 @@ dependencies = [
  "objc2-app-kit",
  "objc2-foundation",
  "objc2-web-kit",
- "openssh",
- "openssh-sftp-client",
  "os_info",
  "portable-pty",
  "posthog",
@@ -172,6 +171,38 @@ dependencies = [
  "winreg 0.56.0",
  "wry",
  "zip",
+]
+
+[[package]]
+name = "agentero-agent"
+version = "0.20.5"
+dependencies = [
+ "agent-client-protocol",
+ "agentero-core",
+ "async-trait",
+ "base64 0.23.1",
+ "chrono",
+ "dirs",
+ "flate2",
+ "futures-util",
+ "hex",
+ "log",
+ "reqwest",
+ "semver",
+ "serde",
+ "serde_json",
+ "sha2 0.11.3",
+ "specta",
+ "tar",
+ "tempfile",
+ "tokio",
+ "tokio-util",
+ "url",
+ "uuid",
+ "walkdir 3.1.1",
+ "which",
+ "winreg 0.56.0",
+ "zip",
  "zstd",
 ]
 
@@ -213,6 +244,7 @@ dependencies = [
  "dom_smoothie",
  "duckdb",
  "dunce",
+ "encoding_rs",
  "feed-rs",
  "flate2",
  "futures-util",
@@ -255,17 +287,43 @@ dependencies = [
  "async-trait",
  "axum",
  "base64 0.23.1",
+ "hmac",
  "log",
- "ring",
  "rmcp",
  "schemars 1.2.3",
  "serde",
  "serde_json",
+ "sha2 0.11.3",
  "specta",
  "subtle",
  "tempfile",
  "tokio",
  "uuid",
+]
+
+[[package]]
+name = "agentero-remote"
+version = "0.20.5"
+dependencies = [
+ "agentero-core",
+ "async-trait",
+ "chrono",
+ "dirs",
+ "futures-util",
+ "hex",
+ "log",
+ "openssh",
+ "openssh-sftp-client",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "sha2 0.11.3",
+ "specta",
+ "tempfile",
+ "tokio",
+ "uuid",
+ "walkdir 3.1.1",
+ "which",
 ]
 
 [[package]]

@@ -1,10 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("@/lib/core/notify", () => ({
+vi.mock("@/lib/shell/notify", () => ({
 	notifyError: vi.fn(),
 }));
 
-import { notifyError } from "@/lib/core/notify";
 import type {
 	MenuContext,
 	MenuContribution,
@@ -23,6 +22,7 @@ import {
 	resetCommandRegistryForTests,
 } from "@/lib/shell/commands/registry";
 import type { AppCommand } from "@/lib/shell/commands/types";
+import { notifyError } from "@/lib/shell/notify";
 
 const ctx: MenuContext = { vaultPath: "/vault", relPath: "papers/a" };
 

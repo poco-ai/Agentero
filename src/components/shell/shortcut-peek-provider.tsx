@@ -1,6 +1,6 @@
 import { type CSSProperties, type ReactNode, useEffect, useState } from "react";
 import { createPortal } from "react-dom";
-import { isAnyModalOverlayOpen } from "@/lib/core/overlay-stack";
+import { isAnyModalOverlayOpen } from "@/lib/shell/overlay-stack";
 import {
 	formatShortcut,
 	getShortcut,

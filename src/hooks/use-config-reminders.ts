@@ -15,11 +15,11 @@
 import { useEffect } from "react";
 import { useStore } from "zustand";
 import { onboardingStore } from "@/components/onboarding/onboarding-store";
-import { setNetworkFailureReporter } from "@/lib/core/notify";
 import {
 	maybeShowLayoutLocalModelReminder,
 	reportNetworkFailure,
 } from "@/lib/settings/reminders";
+import { setNetworkFailureReporter } from "@/lib/shell/notify";
 
 /** Let boot settle before the toast appears. */
 const STARTUP_DELAY_MS = 5000;

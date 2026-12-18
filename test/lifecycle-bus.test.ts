@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { emit, emitScoped, on } from "@/lib/lifecycle/bus";
 
-vi.mock("@/lib/core/logger", () => ({
+vi.mock("@/lib/platform/logger", () => ({
 	logger: { error: vi.fn(), warn: vi.fn(), info: vi.fn(), debug: vi.fn() },
 }));
 
@@ -207,5 +207,66 @@ describe("lifecycle bus", () => {
 
 		off();
 		expect(calls).toEqual(["teardown"]);
+	});
+
+	it("tracks teardowns per scope so overlapping emitScoped calls never overwrite each other", async () => {
+		track(
+			on("vault:opened", ({ vaultId }) => {
+				calls.push(`setup:${vaultId}`);
+				return () => void calls.push(`teardown:${vaultId}`);
+			}),
+		);
+
+		const release1 = track(emitScoped("vault:opened", vaultPayload("/v1")));
+		const release2 = track(emitScoped("vault:opened", vaultPayload("/v2")));
+		await drain();
+		expect(calls).toEqual(["setup:/v1", "setup:/v2"]);
+
+		// Releasing Scope 1 runs Scope 1's teardown without touching Scope 2.
+		release1();
+		await drain();
+		expect(calls).toEqual(["setup:/v1", "setup:/v2", "teardown:/v1"]);
+
+		// Releasing Scope 2 later still runs Scope 2's teardown.
+		release2();
+		await drain();
+		expect(calls).toEqual([
+			"setup:/v1",
+			"setup:/v2",
+			"teardown:/v1",
+			"teardown:/v2",
+		]);
+	});
+
+	it("tears down all active overlapping scopes once when a handler is disposed", async () => {
+		const off = track(
+			on("vault:opened", ({ vaultId }) => {
+				calls.push(`setup:${vaultId}`);
+				return () => void calls.push(`teardown:${vaultId}`);
+			}),
+		);
+
+		const release1 = track(emitScoped("vault:opened", vaultPayload("/v1")));
+		const release2 = track(emitScoped("vault:opened", vaultPayload("/v2")));
+		await drain();
+
+		off();
+		expect(calls).toEqual([
+			"setup:/v1",
+			"setup:/v2",
+			"teardown:/v2",
+			"teardown:/v1",
+		]);
+
+		// Releasing the scopes afterwards must not double-run teardowns.
+		release1();
+		release2();
+		await drain();
+		expect(calls).toEqual([
+			"setup:/v1",
+			"setup:/v2",
+			"teardown:/v2",
+			"teardown:/v1",
+		]);
 	});
 });

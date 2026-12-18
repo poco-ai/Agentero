@@ -2,9 +2,9 @@
  * Native settings window control (single instance; `?window=settings` route).
  */
 
-import { commands } from "@/lib/core/bindings";
-import { notifyError } from "@/lib/core/notify";
-import { isTauri } from "@/lib/core/tauri";
+import { commands } from "@/generated/bindings";
+import { isTauri } from "@/lib/platform/tauri";
+import { notifyError } from "@/lib/shell/notify";
 import { getVaultPath } from "@/lib/vault/store";
 import { setSettingsOpenState, uiStore } from "./ui-store";
 
@@ -17,7 +17,7 @@ export function openSettingsWindow(section?: string): void {
 				getVaultPath(),
 			);
 			if (res.status === "error") {
-				notifyError(res.error);
+				notifyError(res.error.message);
 				return;
 			}
 			setSettingsOpenState(true);

@@ -31,23 +31,19 @@ import {
 	SettingsSectionLabel,
 	settingsCardClassName,
 } from "@/components/settings/settings-layout";
+import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
-import { accountWebOrigin } from "@/features/account/client";
 import {
 	accountQueryClient,
 	clearAccountCache,
 	useAccountSession,
 	useOrganizations,
-} from "@/features/account/data";
-import { apiErrorMessage } from "@/features/account/errors";
-import {
-	Avatar,
-	AvatarFallback,
-	AvatarImage,
-} from "@/features/account/primitives/avatar";
-import { notifyError } from "@/lib/core/notify";
-import { isTauri } from "@/lib/core/tauri";
+} from "@/hooks/use-account";
+import { accountWebOrigin } from "@/lib/account/client";
+import { apiErrorMessage } from "@/lib/account/errors";
 import { cn } from "@/lib/core/utils";
+import { isTauri } from "@/lib/platform/tauri";
+import { notifyError } from "@/lib/shell/notify";
 
 function openWeb(path: string, t: TFunction<"account">) {
 	void openUrl(`${accountWebOrigin}${path}`).catch((error) =>

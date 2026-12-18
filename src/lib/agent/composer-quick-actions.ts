@@ -32,7 +32,7 @@ import {
 	readJsonStorage,
 	type StorageLike,
 	writeJsonStorage,
-} from "@/lib/core/storage";
+} from "@/lib/platform/storage";
 
 export type { ComposerAddBuiltinId, ComposerAddSection };
 export { isComposerAddBuiltinId, isComposerAddSection };

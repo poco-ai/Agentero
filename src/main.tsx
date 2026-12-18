@@ -7,29 +7,35 @@ import {
 	openChangelog,
 } from "@/components/shell/changelog-host";
 import { HintModeProvider } from "@/components/shell/hint-mode-provider";
+import { WindowChromeSync } from "@/components/shell/window-chrome-sync";
 import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { commands } from "@/generated/bindings";
 import { errorText } from "@/lib/core/error";
-import { initLogger, logger } from "@/lib/core/logger";
-import { notifyError, notifyReminder } from "@/lib/core/notify";
-import { perfActive, perfEmit } from "@/lib/core/perf";
-import { initAutoHideScrollbars } from "@/lib/core/scrollbars";
-import { isMobileApp, isTauri } from "@/lib/core/tauri";
 import {
 	ensureChromeLayoutLoaded,
 	initChromeLayoutSync,
 	installLayoutFlushListeners,
 	preloadWorkspaceLayout,
 } from "@/lib/layout";
+import { initLogger, logger } from "@/lib/platform/logger";
+import { perfActive, perfEmit } from "@/lib/platform/perf";
+import { initAutoHideScrollbars } from "@/lib/platform/scrollbars";
+import { isMobileApp, isTauri } from "@/lib/platform/tauri";
 import {
 	applyDocumentChrome,
 	ensureSettingsLoaded,
 	initSettingsSync,
 	loadSettings,
-	subscribeSettings,
 } from "@/lib/settings";
-import { initSettingsStore } from "@/lib/settings/react-store";
+import { initSettingsStore } from "@/lib/settings/store";
 import { applyNativeWindowTheme } from "@/lib/shell/native-window-theme";
+import { notifyError, notifyReminder } from "@/lib/shell/notify";
+import { startUiChromeSync } from "@/lib/shell/ui-store";
+import {
+	resolveWindowRuntime,
+	type WindowKind,
+} from "@/lib/shell/window-runtime";
 import { notifySystem } from "@/lib/system/notifications";
 import { applyUiTheme } from "@/lib/ui/theme";
 import { checkForUpdate, installAvailableUpdate } from "@/lib/update";
@@ -65,10 +71,7 @@ window.addEventListener("unhandledrejection", (e) => {
 });
 
 const searchParams = new URLSearchParams(window.location.search);
-const windowKind = searchParams.get("window");
-const isSettingsWindow = windowKind === "settings";
-const isFeatureWindow = windowKind === "feature";
-const isDocWindow = windowKind === "doc";
+const runtime = resolveWindowRuntime(window.location.search);
 
 // `performance.now()` is measured from navigation start, so these numbers cover
 // index.html + main.tsx module loading too, not just the boot chain. `boot` is a
@@ -83,23 +86,65 @@ function bootStage(name: string) {
 	bootMark = now;
 }
 
+function windowLogTag(kind: WindowKind): string {
+	return kind === "desktop-main" ? "main" : kind;
+}
+
+async function loadRootComponent(
+	kind: WindowKind,
+): Promise<React.ComponentType> {
+	switch (kind) {
+		case "settings": {
+			// Load the shell and the pane for the requested section together: the pane
+			// is behind `lazy()`, so leaving it until after render would stall the
+			// window right when it first looks interactive.
+			const [{ SettingsNativeRoot }] = await Promise.all([
+				import("@/components/settings/settings-native-root"),
+				import("@/components/settings/settings-content").then((m) =>
+					m.preloadSettingsPane(searchParams.get("section") ?? "general"),
+				),
+			]);
+			return SettingsNativeRoot;
+		}
+		case "feature": {
+			const { FeatureWindowRoot } = await import(
+				"@/components/shell/feature-window-root"
+			);
+			return FeatureWindowRoot;
+		}
+		case "doc": {
+			const { DocWindowRoot } = await import(
+				"@/components/shell/doc-window-root"
+			);
+			return DocWindowRoot;
+		}
+		case "mobile": {
+			const { default: MobileApp } = await import(
+				"./components/mobile/mobile-app"
+			);
+			return MobileApp;
+		}
+		case "desktop-main": {
+			const { default: App } = await import("./App");
+			return App;
+		}
+	}
+}
+
 async function boot() {
 	void initLogger();
 	logger.info("op start frontend_boot");
 	bootStage("entry");
 
-	const desktopMainWindow =
-		!isSettingsWindow && !isFeatureWindow && !isDocWindow;
-	if (desktopMainWindow) {
+	if (runtime.needsVaultRestore) {
 		initVaultStore();
 	}
-	const initialVault =
-		desktopMainWindow && !isMobileApp() ? getVaultPath() : null;
+	const initialVault = runtime.needsWorkspaceLayout ? getVaultPath() : null;
 
 	// Host XDG settings.json + layout chrome + initial vault workspace in parallel.
 	await Promise.all([
 		ensureSettingsLoaded(),
-		desktopMainWindow && !isMobileApp()
+		runtime.needsChromeLayout
 			? ensureChromeLayoutLoaded(window.innerWidth)
 			: Promise.resolve(),
 		initialVault
@@ -113,16 +158,15 @@ async function boot() {
 	initSettingsStore();
 	bootStage("settings");
 	initSettingsSync();
-	if (desktopMainWindow && !isMobileApp()) {
+	if (runtime.needsChromeLayout) {
 		initChromeLayoutSync();
+		startUiChromeSync();
 		installLayoutFlushListeners();
 	}
 	const initialSettings = loadSettings();
-	// Native caption (Windows / Linux) follows the stored preference from the
-	// first frame; the subscription below keeps later changes in sync.
+	// Apply native caption, scale/fonts, UI theme, and locale before first paint
+	// so no window flashes defaults; `<WindowChromeSync />` keeps later changes in sync.
 	applyNativeWindowTheme(initialSettings.theme);
-	// Apply scale + interface/mono fonts before first paint so settings/main
-	// windows do not flash the stylesheet default then switch.
 	applyDocumentChrome({
 		uiScale: initialSettings.uiScale,
 		interfaceFontFamily: initialSettings.interfaceFontFamily,
@@ -132,178 +176,97 @@ async function boot() {
 		console.warn("[theme] failed to apply initial UI theme", e);
 	});
 	bootStage("theme");
-	subscribeSettings((s) => {
-		void applyUiTheme(s.uiTheme);
-		applyNativeWindowTheme(s.theme);
-		applyDocumentChrome({
-			uiScale: s.uiScale,
-			interfaceFontFamily: s.interfaceFontFamily,
-			monoFontFamily: s.monoFontFamily,
-		});
-		// Keep every window (settings / feature / doc / main) in sync when
-		// locale changes elsewhere. SettingsNativeRoot also applies locally
-		// for an immediate switch before the Host round-trip.
-		applyLocale(s.locale);
-	});
 	initAutoHideScrollbars();
-	applyLocale(initialSettings.locale);
+	const resolvedLocale = applyLocale(initialSettings.locale);
+	if (isTauri() && currentWindowLabel() === "main") {
+		void commands.setLocale(resolvedLocale).catch(() => {
+			// Native menu keeps its previous locale; non-fatal.
+		});
+	}
 	bootStage("i18n");
+
+	// Lazy-load the mode's root and only the heavyweight providers it needs:
+	// settings/feature windows never pay for PDFium or KaTeX; mobile skips
+	// desktop EditorDndProvider, ChangelogHost, and SelectionChatPopover.
+	const [
+		RootComponent,
+		PdfEngineHost,
+		EditorDndProvider,
+		SelectionChatPopover,
+	] = await Promise.all([
+		loadRootComponent(runtime.kind),
+		runtime.needsPdfEngine
+			? Promise.all([
+					import("@/components/viewer/pdf/engine-provider"),
+					import("katex/dist/katex.min.css"),
+				]).then(([m]) => m.PdfEngineHost)
+			: Promise.resolve(null),
+		runtime.needsEditorDnd
+			? import("@/components/editor/plugins/dnd-kit").then(
+					(m) => m.EditorDndProvider,
+				)
+			: Promise.resolve(null),
+		runtime.needsSelectionChat
+			? import("@/components/selection/selection-chat-popover").then(
+					(m) => m.SelectionChatPopover,
+				)
+			: Promise.resolve(null),
+	]);
+	bootStage(`${runtime.kind}-module`);
+
+	if (runtime.needsWorkspaceLayout) {
+		initWorkspaceStore();
+	} else if (runtime.kind === "doc" || runtime.kind === "feature") {
+		initWorkspaceStore({ restoreLayout: false });
+	}
 
 	const root = document.getElementById("root") as HTMLElement;
 	// Every Tauri window is its own webview with its own document, so window
 	// level keyboard handling (F hint mode) only exists where it is mounted.
-	// The main window mounts `HintModeProvider` inside App.tsx; the settings,
-	// feature and doc roots below wrap theirs here. A new window root must do
-	// the same or `F` silently does nothing there.
-	if (isSettingsWindow) {
-		// Load the shell and the pane for the requested section together: the pane
-		// is behind `lazy()`, so leaving it until after render would stall the
-		// window right when it first looks interactive.
-		const [{ SettingsNativeRoot }] = await Promise.all([
-			import("@/components/settings/settings-native-root"),
-			import("@/components/settings/settings-content").then((m) =>
-				m.preloadSettingsPane(searchParams.get("section") ?? "general"),
-			),
-		]);
-		bootStage("settings-module");
-		ReactDOM.createRoot(root).render(
-			<React.StrictMode>
-				<I18nextProvider i18n={i18n}>
-					<ThemeProvider attribute="class" defaultTheme="system" enableSystem>
-						<TooltipProvider delayDuration={300}>
-							<HintModeProvider>
-								<SettingsNativeRoot />
-							</HintModeProvider>
-							<ChangelogHost />
-							{/* Global error / notice stack (top-right); use notifyError from @/lib/notify */}
-							<Toaster />
-						</TooltipProvider>
-					</ThemeProvider>
-				</I18nextProvider>
-			</React.StrictMode>,
-		);
-		logger.info(
-			`op end frontend_boot ok=true duration_ms=${bootElapsed()} window=settings`,
-		);
-		return;
+	// The main window mounts `HintModeProvider` inside App.tsx; settings,
+	// feature, and doc roots wrap theirs here via `runtime.needsHintMode`.
+	let content: React.ReactNode = <RootComponent />;
+	if (runtime.needsHintMode) {
+		content = <HintModeProvider>{content}</HintModeProvider>;
 	}
 
-	const { SelectionChatPopover } = await import(
-		"@/components/selection/selection-chat-popover"
+	let tree: React.ReactNode = (
+		<React.StrictMode>
+			<I18nextProvider i18n={i18n}>
+				<ThemeProvider attribute="class" defaultTheme="system" enableSystem>
+					<WindowChromeSync />
+					<TooltipProvider delayDuration={300}>
+						{content}
+						{runtime.needsChangelog ? <ChangelogHost /> : null}
+						{SelectionChatPopover ? <SelectionChatPopover /> : null}
+						{/* Global error / notice stack (top-right); use notifyError from @/lib/notify */}
+						<Toaster />
+					</TooltipProvider>
+				</ThemeProvider>
+			</I18nextProvider>
+		</React.StrictMode>
 	);
 
-	if (isFeatureWindow) {
-		const { FeatureWindowRoot } = await import(
-			"@/components/shell/feature-window-root"
-		);
-		bootStage("feature-window-module");
-		initVaultStore();
-		initWorkspaceStore({ restoreLayout: false });
-		ReactDOM.createRoot(root).render(
-			<React.StrictMode>
-				<I18nextProvider i18n={i18n}>
-					<ThemeProvider attribute="class" defaultTheme="system" enableSystem>
-						<TooltipProvider delayDuration={300}>
-							<HintModeProvider>
-								<FeatureWindowRoot />
-							</HintModeProvider>
-							<SelectionChatPopover />
-							<Toaster />
-						</TooltipProvider>
-					</ThemeProvider>
-				</I18nextProvider>
-			</React.StrictMode>,
-		);
-		logger.info(
-			`op end frontend_boot ok=true duration_ms=${bootElapsed()} window=feature`,
-		);
-		return;
+	// HTML5Backend cannot remount under StrictMode — drag sources go dead.
+	if (EditorDndProvider) {
+		tree = <EditorDndProvider>{tree}</EditorDndProvider>;
 	}
-
-	if (isDocWindow) {
-		// Doc windows may show PDF — need PDFium host; KaTeX for markdown notes.
-		const [{ DocWindowRoot }, { PdfEngineHost }, { EditorDndProvider }] =
-			await Promise.all([
-				import("@/components/shell/doc-window-root"),
-				import("@/components/viewer/pdf/engine-provider"),
-				import("@/components/editor/plugins/dnd-kit"),
-				import("katex/dist/katex.min.css"),
-			]);
-		bootStage("doc-window-module");
-		initVaultStore();
-		initWorkspaceStore({ restoreLayout: false });
-		ReactDOM.createRoot(root).render(
-			<PdfEngineHost>
-				{/* HTML5Backend cannot remount under StrictMode — drag sources go dead. */}
-				<EditorDndProvider>
-					<React.StrictMode>
-						<I18nextProvider i18n={i18n}>
-							<ThemeProvider
-								attribute="class"
-								defaultTheme="system"
-								enableSystem
-							>
-								<TooltipProvider delayDuration={300}>
-									<HintModeProvider>
-										<DocWindowRoot />
-									</HintModeProvider>
-									<SelectionChatPopover />
-									<Toaster />
-								</TooltipProvider>
-							</ThemeProvider>
-						</I18nextProvider>
-					</React.StrictMode>
-				</EditorDndProvider>
-			</PdfEngineHost>,
-		);
-		logger.info(
-			`op end frontend_boot ok=true duration_ms=${bootElapsed()} window=doc`,
-		);
-		return;
-	}
-
-	// Lazy-load the full app so the settings window (which returns above) never
-	// downloads/parses the heavyweight workspace bundle. The PDF engine host and
-	// KaTeX styles ride along here for the same reason: the settings webview has
-	// no viewer and no math, so it must not pay for PDFium or the KaTeX fonts.
-	// Keep the engine host outside StrictMode below so dev effect replay cannot
+	// Keep the PDF engine host outside StrictMode so dev effect replay cannot
 	// initialize a second PDFium instance.
-	const [{ default: App }, { PdfEngineHost }, { EditorDndProvider }] =
-		await Promise.all([
-			isMobileApp()
-				? import("./components/mobile/mobile-app")
-				: import("./App"),
-			import("@/components/viewer/pdf/engine-provider"),
-			import("@/components/editor/plugins/dnd-kit"),
-			import("katex/dist/katex.min.css"),
-		]);
-	bootStage("app-module");
-	initWorkspaceStore();
-	ReactDOM.createRoot(root).render(
-		<PdfEngineHost>
-			{/* HTML5Backend cannot remount under StrictMode — drag sources go dead. */}
-			<EditorDndProvider>
-				<React.StrictMode>
-					<I18nextProvider i18n={i18n}>
-						<ThemeProvider attribute="class" defaultTheme="system" enableSystem>
-							<TooltipProvider delayDuration={300}>
-								<App />
-								<ChangelogHost />
-								<SelectionChatPopover />
-								{/* Global error / notice stack (top-right); use notifyError from @/lib/notify */}
-								<Toaster />
-							</TooltipProvider>
-						</ThemeProvider>
-					</I18nextProvider>
-				</React.StrictMode>
-			</EditorDndProvider>
-		</PdfEngineHost>,
-	);
+	if (PdfEngineHost) {
+		tree = <PdfEngineHost>{tree}</PdfEngineHost>;
+	}
+
+	ReactDOM.createRoot(root).render(tree);
+
+	const tag = windowLogTag(runtime.kind);
 	logger.info(
-		`op end frontend_boot ok=true duration_ms=${bootElapsed()} window=main`,
+		`op end frontend_boot ok=true duration_ms=${bootElapsed()} window=${tag}`,
 	);
-	perfEmit("frontend_boot", bootElapsed() * 1000, true, "window=main");
-	if (perfActive()) return;
+	if (runtime.kind === "desktop-main") {
+		perfEmit("frontend_boot", bootElapsed() * 1000, true, "window=main");
+	}
+	if (!runtime.needsStartupServices || perfActive()) return;
 	void checkForStartupUpdate();
 	// Install the same-version CLI, or re-align it after a GUI-only update.
 	void syncCliAtStartup();
@@ -357,7 +320,7 @@ async function checkForStartupUpdate(): Promise<void> {
  * The Host preserves an explicit uninstall. Best-effort, silent on success.
  */
 async function syncCliAtStartup(): Promise<void> {
-	if (!isTauri()) return;
+	if (!isTauri() || isMobileApp()) return;
 	try {
 		const { getCurrentWindow } = await import("@tauri-apps/api/window");
 		if (getCurrentWindow().label !== "main") return;

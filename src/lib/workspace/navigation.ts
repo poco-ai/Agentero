@@ -8,10 +8,6 @@ import { isAgentDockPath } from "@/lib/agent/agent-dock-path";
 import { isZenVirtualPath } from "@/lib/agent/zen-path";
 import { closeZenWorkspace } from "@/lib/agent/zen-store";
 import { errorText } from "@/lib/core/error";
-import { notifyError } from "@/lib/core/notify";
-import { closeTopOverlay } from "@/lib/core/overlay-stack";
-import { isTauri } from "@/lib/core/tauri";
-import { decideSync, registerDecision } from "@/lib/decision/registry";
 import {
 	campaignIdFromDiskPath,
 	campaignVirtualPath,
@@ -50,6 +46,7 @@ import {
 	removeTabAnnotations,
 } from "@/lib/pdf/annotations-store";
 import { cancelPdfNavigationForTab } from "@/lib/pdf/pending-pdf-page";
+import { isTauri } from "@/lib/platform/tauri";
 import {
 	isPlazaVirtualPath,
 	type PlazaSource,
@@ -57,6 +54,8 @@ import {
 } from "@/lib/plaza";
 import { loadSettings } from "@/lib/settings";
 import { closeCurrentWindow } from "@/lib/shell/close-window";
+import { notifyError } from "@/lib/shell/notify";
+import { closeTopOverlay } from "@/lib/shell/overlay-stack";
 import { remapSidebarPaths } from "@/lib/shell/sidebar-tabs";
 import { setLayoutMode, uiStore } from "@/lib/shell/ui-store";
 import { type FileNode, joinVaultPath, vaultPathExists } from "@/lib/vault";
@@ -1369,32 +1368,29 @@ export function openFolderLibrary(folderAbs: string): void {
 	openTab(LIBRARY_VIRTUAL_PATH);
 }
 
-/**
- * Pure-rule decision for a file-tree click. Registered locally (see
- * `@/lib/decision/registry`) because the whole judgement depends on frontend
- * state and needs no AI round-trip.
- */
-registerDecision<{ node: FileNode }>({
-	id: "file-tree.click",
-	description: "Decide what to do when a file-tree node is clicked",
-	defaultAction: "noop",
-	rules: [
-		({ node }) => (isLibraryVirtualPath(node.path) ? "select-library" : null),
-		({ node }) => (isTrashVirtualPath(node.path) ? "select-trash" : null),
-		({ node }) => (isPlazaVirtualPath(node.path) ? "select-plaza" : null),
-		({ node }) =>
-			node.kind === "directory" && isPaperDirectory(node.path, node.children)
-				? "open-paper"
-				: null,
-		({ node }) =>
-			node.kind === "directory" &&
-			isVaultSkillDirectory(getVaultPath(), node.path)
-				? "open-skill"
-				: null,
-		({ node }) => (node.kind === "directory" ? "scope-library" : null),
-		({ node }) => (node.kind === "file" ? "open-path" : null),
-	],
-});
+type FileTreeClickAction =
+	| "select-library"
+	| "select-trash"
+	| "select-plaza"
+	| "open-paper"
+	| "open-skill"
+	| "scope-library"
+	| "open-path"
+	| "noop";
+
+/** Pure-rule decision for a file-tree click. */
+function decideFileTreeClick(node: FileNode): FileTreeClickAction {
+	if (isLibraryVirtualPath(node.path)) return "select-library";
+	if (isTrashVirtualPath(node.path)) return "select-trash";
+	if (isPlazaVirtualPath(node.path)) return "select-plaza";
+	if (node.kind === "directory") {
+		if (isPaperDirectory(node.path, node.children)) return "open-paper";
+		if (isVaultSkillDirectory(getVaultPath(), node.path)) return "open-skill";
+		return "scope-library";
+	}
+	if (node.kind === "file") return "open-path";
+	return "noop";
+}
 
 /** File-tree click dispatch: Library / Trash / Plaza / paper dir / org dir / file. */
 const recentWritingFiles = new Map<string, string>();
@@ -1669,7 +1665,7 @@ export function selectFileNode(node: FileNode): void {
 }
 
 function selectFileNodeNormally(node: FileNode): void {
-	switch (decideSync<{ node: FileNode }>("file-tree.click", { node })) {
+	switch (decideFileTreeClick(node)) {
 		case "select-library":
 			selectLibrary();
 			return;

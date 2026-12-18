@@ -7,15 +7,15 @@ const mocks = vi.hoisted(() => ({
 	unlisten: vi.fn(),
 }));
 vi.mock("@/lib/tex/host", () => ({ inspectLatexProject: mocks.inspect }));
-vi.mock("@/lib/workspace/tex-compile", () => ({
+vi.mock("@/lib/tex/compile-store", () => ({
 	resolveTexRoot: vi.fn().mockResolvedValue("/vault/main.tex"),
 }));
 vi.mock("@/lib/vault/fs", async (importOriginal) => ({
 	...(await importOriginal<typeof import("@/lib/vault/fs")>()),
 	readVaultFile: mocks.read,
 }));
-vi.mock("@/lib/core/tauri-events", () => ({
-	listenEventSafe: vi.fn((_binding, handler) => {
+vi.mock("@/lib/platform/tauri-events", () => ({
+	listenWindowEventSafe: vi.fn((_binding, handler) => {
 		mocks.handlers.push(handler);
 		return mocks.unlisten;
 	}),

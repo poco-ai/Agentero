@@ -6,13 +6,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MarkdownSurface } from "@/components/agent/rendering/markdown-surface";
 import { MathCopy } from "@/components/markdown/math-copy";
 import i18n from "@/i18n";
-import { notifyError, notifySuccess } from "@/lib/core/notify";
 import {
 	installRenderedMathCopy,
 	renderedMathClipboardText,
 } from "@/lib/markdown/rendered-math-copy";
+import { notifyError, notifySuccess } from "@/lib/shell/notify";
 
-vi.mock("@/lib/core/notify", () => ({
+vi.mock("@/lib/shell/notify", () => ({
 	notifyError: vi.fn(),
 	notifySuccess: vi.fn(),
 }));

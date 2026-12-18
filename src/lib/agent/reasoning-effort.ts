@@ -1,5 +1,5 @@
 import type { AgentEffortChoice } from "@/lib/agent/api";
-import { readJsonStorage, writeJsonStorage } from "@/lib/core/storage";
+import { readJsonStorage, writeJsonStorage } from "@/lib/platform/storage";
 
 const EFFORT_PREF_KEY = "agentero-agent-reasoning-effort-pref";
 

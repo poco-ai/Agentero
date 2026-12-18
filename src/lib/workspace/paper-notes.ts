@@ -5,8 +5,8 @@
  */
 
 import { normalizePath } from "@/lib/core/path";
-import { readJsonStorage, writeJsonStorage } from "@/lib/core/storage";
 import { PAPER_MAIN_NOTE_NAME, paperNoteDocs } from "@/lib/paper/children";
+import { readJsonStorage, writeJsonStorage } from "@/lib/platform/storage";
 import { normalizePathKey, treeFindNode } from "@/lib/vault/path";
 import type { FileNode } from "@/lib/vault/types";
 

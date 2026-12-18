@@ -13,16 +13,17 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import i18n from "@/i18n";
 import type {
 	AutonomyMode,
 	CampaignKind,
 	MetricDirection,
-} from "@/lib/core/bindings";
+} from "@/generated/bindings";
+import { useLabStore } from "@/hooks/use-lab-store";
+import i18n from "@/i18n";
 import { errorText } from "@/lib/core/error";
-import { notifyError } from "@/lib/core/notify";
 import { cn } from "@/lib/core/utils";
-import { type LabCampaign, useLabStore } from "@/lib/experiments/lab-store";
+import type { LabCampaign } from "@/lib/experiments/lab-store";
+import { notifyError } from "@/lib/shell/notify";
 
 export function NewCampaignDialog({
 	open,

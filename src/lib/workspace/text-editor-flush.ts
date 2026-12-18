@@ -1,18 +1,14 @@
 import { normalizeTabPath } from "@/lib/workspace/tabs";
+import {
+	clearViewHandleFacetIfMatch,
+	getViewHandle,
+	listViewHandles,
+	setViewHandleFacet,
+	type TextEditorFlusher,
+	type TextEditorFlushHandle,
+} from "@/lib/workspace/view-handle-registry";
 
-export type TextEditorFlusher = () => Promise<boolean>;
-type Participant = {
-	path: string;
-	flush: TextEditorFlusher;
-	isDirty?: () => boolean;
-	draft?: () => string | null;
-	reload?: (content: string) => void;
-	discard?: () => void;
-};
-
-// A resource can have several independent buffers. Mount identity, not path,
-// determines which registration an unmount can release.
-const editors = new Map<string | symbol, Participant>();
+export type { TextEditorFlusher };
 
 export function registerTextEditorFlusher(
 	path: string,
@@ -25,7 +21,7 @@ export function registerTextEditorFlusher(
 		discard: () => void;
 	},
 ): () => void {
-	const entry = {
+	const entry: TextEditorFlushHandle = {
 		path: normalizeTabPath(path),
 		flush,
 		isDirty: buffer?.isDirty,
@@ -33,21 +29,27 @@ export function registerTextEditorFlusher(
 		reload: buffer?.restore,
 		discard: buffer?.discard,
 	};
-	editors.set(viewId, entry);
+	setViewHandleFacet(viewId, "flush", entry);
 	return () => {
-		if (editors.get(viewId) === entry) editors.delete(viewId);
+		clearViewHandleFacetIfMatch(viewId, "flush", entry);
 	};
 }
 
-export function textEditorIds() {
-	return [...editors.keys()].filter((id) => typeof id === "string");
+export function textEditorIds(): string[] {
+	const ids: string[] = [];
+	for (const [id, entry] of listViewHandles()) {
+		if (typeof id === "string" && entry.flush) ids.push(id);
+	}
+	return ids;
 }
 
-export function textEditorFor(viewId: string) {
-	return editors.get(viewId);
+export function textEditorFor(
+	viewId: string,
+): TextEditorFlushHandle | undefined {
+	return getViewHandle(viewId)?.flush;
 }
 
-async function flushResource(group: Participant[]): Promise<boolean> {
+async function flushResource(group: TextEditorFlushHandle[]): Promise<boolean> {
 	// Each write checks its own disk baseline. Never race two drafts through
 	// the same resource, or report success while a newer edit is pending.
 	try {
@@ -62,18 +64,23 @@ async function flushResource(group: Participant[]): Promise<boolean> {
 
 export function flushTextEditorFor(path: string): Promise<boolean> {
 	const key = normalizeTabPath(path);
-	return flushResource(
-		[...editors.values()].filter((entry) => entry.path === key),
-	);
+	const matching: TextEditorFlushHandle[] = [];
+	for (const [, entry] of listViewHandles()) {
+		if (entry.flush && entry.flush.path === key) {
+			matching.push(entry.flush);
+		}
+	}
+	return flushResource(matching);
 }
 
 /** Unrelated files can save concurrently, including during a multi-file build. */
 export async function flushAllTextEditors(): Promise<boolean> {
-	const groups = new Map<string, Participant[]>();
-	for (const entry of editors.values()) {
-		const group = groups.get(entry.path);
-		if (group) group.push(entry);
-		else groups.set(entry.path, [entry]);
+	const groups = new Map<string, TextEditorFlushHandle[]>();
+	for (const [, entry] of listViewHandles()) {
+		if (!entry.flush) continue;
+		const group = groups.get(entry.flush.path);
+		if (group) group.push(entry.flush);
+		else groups.set(entry.flush.path, [entry.flush]);
 	}
 	return (await Promise.all([...groups.values()].map(flushResource))).every(
 		Boolean,

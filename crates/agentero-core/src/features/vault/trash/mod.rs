@@ -10,6 +10,8 @@
 //! [`plan_trash`] decides eligibility, stored names, and catalog snapshots.
 //! Each executor performs its own move, manifest write, and catalog delete.
 
+pub mod remote_ops;
+
 use crate::error::AppError;
 use crate::features::catalog::papers::{self, PaperRecord};
 use crate::fs::normalize_rel_separators;

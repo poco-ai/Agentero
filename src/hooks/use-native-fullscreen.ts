@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { isMacOS, isTauri } from "@/lib/core/tauri";
+import { isMacOS, isTauri } from "@/lib/platform/tauri";
 
 /**
  * Whether the current window is in native (green-button) fullscreen.

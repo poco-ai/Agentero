@@ -5,13 +5,29 @@
  * transcript and running turn.
  */
 
-import { useEffect } from "react";
+import { createContext, useContext, useEffect } from "react";
+import { useStore } from "zustand";
 import {
 	agentScopeFor,
 	releaseAgentScope,
 	retainAgentScope,
 } from "@/lib/agent/agent-scope-registry";
-import type { AgentSessionScope } from "@/lib/agent/agent-session-store";
+import {
+	type AgentSessionScope,
+	type AgentSessionStore,
+	type AgentSessionStoreApi,
+	agentSessionStore,
+	getActiveLines,
+} from "@/lib/agent/agent-session-store";
+import type { ChatLine } from "@/lib/agent/chat-state";
+
+const DEFAULT_SCOPE: AgentSessionScope = {
+	store: agentSessionStore,
+	scopeId: null,
+};
+
+export const AgentSessionScopeContext =
+	createContext<AgentSessionScope>(DEFAULT_SCOPE);
 
 export function useAgentScope(scopeId: string | null): AgentSessionScope {
 	const scope = agentScopeFor(scopeId);
@@ -20,4 +36,26 @@ export function useAgentScope(scopeId: string | null): AgentSessionScope {
 		return () => releaseAgentScope(scopeId);
 	}, [scopeId]);
 	return scope;
+}
+
+export function useAgentSessionScope(): AgentSessionScope {
+	return useContext(AgentSessionScopeContext);
+}
+
+/** Store of the surrounding chat surface (rail by default). */
+export function useAgentSessionStoreApi(): AgentSessionStoreApi {
+	return useContext(AgentSessionScopeContext).store;
+}
+
+export function useAgentSessionStore<T>(
+	selector: (s: AgentSessionStore) => T,
+): T {
+	return useStore(useAgentSessionStoreApi(), selector);
+}
+
+/** Active transcript — derived from sessions[activeTabId].lines (or draft). */
+export function useActiveChatLines(): ChatLine[] {
+	return useAgentSessionStore((s) =>
+		getActiveLines(s.sessions, s.activeTabId, s.draftLines),
+	);
 }

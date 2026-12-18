@@ -21,8 +21,8 @@ import {
 	PillDivider,
 	PillLabel,
 } from "@/components/ui/pill";
-import { isMacOS } from "@/lib/core/tauri";
 import { cn } from "@/lib/core/utils";
+import { isMacOS } from "@/lib/platform/tauri";
 
 /** Key cap for a held or pressed key; a click is an icon, not a cap. */
 function HintKey({ children }: { children: ReactNode }) {

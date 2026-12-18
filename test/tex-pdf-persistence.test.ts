@@ -1,8 +1,8 @@
 // @vitest-environment happy-dom
 import { describe, expect, it, vi } from "vitest";
 
-vi.mock("@/lib/core/tauri", async (importOriginal) => ({
-	...(await importOriginal<typeof import("@/lib/core/tauri")>()),
+vi.mock("@/lib/platform/tauri", async (importOriginal) => ({
+	...(await importOriginal<typeof import("@/lib/platform/tauri")>()),
 	isTauri: () => true,
 }));
 

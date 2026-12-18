@@ -8,8 +8,8 @@ import {
 	TooltipContent,
 	TooltipTrigger,
 } from "@/components/ui/tooltip";
-import { isTauri, isWindows } from "@/lib/core/tauri";
 import { cn } from "@/lib/core/utils";
+import { isTauri, isWindows } from "@/lib/platform/tauri";
 
 /**
  * Caption buttons (minimize / maximize / close) for the frameless Windows

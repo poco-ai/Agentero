@@ -1,20 +1,20 @@
 /**
  * React adapter over the lib-level TeX compile store. Keeps the historical
  * TexCompileActions shape so the file tree keeps working unchanged; engine
- * state and the compile lifecycle live in @/lib/workspace/tex-compile so
+ * state and the compile lifecycle live in @/lib/tex/compile-store so
  * plain actions (⌘\ split, tab buttons) can compile too.
  */
 
 import { useCallback, useEffect } from "react";
 import { useStore } from "zustand";
-import { compileTexProject, openTexLive } from "@/lib/workspace/actions";
 import {
 	cleanTexAuxFiles,
 	initTexEngines,
 	type LatexEngine,
 	selectTexEngine,
 	texCompileStore,
-} from "@/lib/workspace/tex-compile";
+} from "@/lib/tex/compile-store";
+import { compileTexProject, openTexLive } from "@/lib/workspace/actions";
 import { isTexPath } from "@/lib/workspace/viewer";
 
 export type { LatexEngine };

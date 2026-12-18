@@ -14,10 +14,10 @@ import { useTranslation } from "react-i18next";
 import { PaperTitle } from "@/components/paper/paper-title";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { notifyError } from "@/lib/core/notify";
-import { readJsonStorage, writeJsonStorage } from "@/lib/core/storage";
 import { cn } from "@/lib/core/utils";
 import type { PaperMetadata } from "@/lib/paper/types";
+import { readJsonStorage, writeJsonStorage } from "@/lib/platform/storage";
+import { notifyError } from "@/lib/shell/notify";
 import type { LibraryState } from "./hooks/use-mobile-papers";
 import {
 	emptyLibraryFilters,

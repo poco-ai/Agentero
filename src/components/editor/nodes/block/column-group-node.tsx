@@ -2,8 +2,8 @@
 
 import type { TElement } from "platejs";
 import { PlateElement, type PlateElementProps } from "platejs/react";
-import { isMobileApp } from "@/lib/core/tauri";
 import { cn } from "@/lib/core/utils";
+import { isMobileApp } from "@/lib/platform/tauri";
 
 export function ColumnGroupElement(props: PlateElementProps<TElement>) {
 	const children = props.element.children as TElement[];

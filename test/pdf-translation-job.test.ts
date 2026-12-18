@@ -1,9 +1,10 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import type { JobSnapshot } from "@/lib/core/bindings";
+import type { JobSnapshot } from "@/generated/bindings";
 import {
 	createTranslationPublisher,
 	observePaperTranslation,
 	translationSnapshot,
+	translationWireMeta,
 } from "@/lib/pdf/layout/translation-job";
 import type { LayoutTranslateItem } from "@/lib/pdf/layout/types";
 
@@ -12,11 +13,11 @@ const mocks = vi.hoisted(() => ({
 	list: vi.fn(),
 	enqueue: vi.fn(),
 }));
-vi.mock("@/lib/core/tauri", () => ({ isTauri: () => true }));
-vi.mock("@/lib/core/ipc", () => ({
-	callApiResult: (fn: () => Promise<unknown>) => fn(),
+vi.mock("@/lib/platform/tauri", () => ({ isTauri: () => true }));
+vi.mock("@/lib/platform/ipc", () => ({
+	callCommand: (fn: () => Promise<unknown>) => fn(),
 }));
-vi.mock("@/lib/core/bindings", () => ({
+vi.mock("@/generated/bindings", () => ({
 	commands: { jobList: mocks.list, jobLayoutTranslateEnqueue: mocks.enqueue },
 	events: {
 		jobChanged: {
@@ -94,10 +95,20 @@ it("subscribes to an existing job, renders shared items and detaches independent
 	expect(a.onUpdate).toHaveBeenCalledTimes(calls);
 	expect(b.onUpdate.mock.lastCall?.[1]?.items[0].translated).toBe("译文");
 	await publisher.flush();
-	expect(
-		report.mock.lastCall?.[0].params.layoutTranslate.items[0].reflow,
-	).toBeUndefined();
+	// Wire payload carries compact metadata only — never the full `items[]` array.
+	const wire = report.mock.lastCall?.[0].params.layoutTranslate;
+	expect(wire.items).toBeUndefined();
+	expect(wire.completedCount).toBe(1);
+	expect(wire.totalCount).toBe(1);
+	expect(wire.targetLang).toBe("zh-CN");
+	expect(wire.revision).toBe(2);
 	publisher.dispose();
+	// Settled snapshot stays retained so async terminal `job:changed` still resolves full items.
+	const afterDispose = translationSnapshot(
+		job({ id: "job-a", state: "succeeded" }),
+	);
+	expect(afterDispose?.items[0].translated).toBe("译文");
+	expect(afterDispose?.items[0].reflow).toEqual({ source: "Source" });
 });
 
 it("retains terminal progress received before enqueue responds", async () => {
@@ -156,12 +167,39 @@ it("coalesces Host snapshots and flushes the latest update before completion", a
 	expect(report).not.toHaveBeenCalled();
 	await publisher.flush();
 	expect(report).toHaveBeenCalledTimes(1);
-	expect(
-		report.mock.calls[0][0].params.layoutTranslate.items[0].translated,
-	).toBe("结果");
+	const wire = report.mock.calls[0][0].params.layoutTranslate;
+	expect(wire.items).toBeUndefined();
+	expect(wire.completedCount).toBe(1);
+	expect(wire.totalCount).toBe(1);
+	expect(wire.revision).toBe(2);
 	await vi.runAllTimersAsync();
 	expect(report).toHaveBeenCalledTimes(1);
 	publisher.dispose();
+});
+
+it("extracts compact cross-window wire metadata when no local snapshot exists", () => {
+	const crossWindowJob = job({
+		id: "job-cross-window",
+		params: {
+			layoutTranslate: {
+				cacheKey,
+				revision: 3,
+				completedCount: 5,
+				totalCount: 12,
+				targetLang: "zh-CN",
+				fromCache: false,
+			},
+		} as never,
+	});
+	expect(translationSnapshot(crossWindowJob)).toBeNull();
+	const meta = translationWireMeta(crossWindowJob);
+	expect(meta).toMatchObject({
+		revision: 3,
+		completedCount: 5,
+		totalCount: 12,
+		targetLang: "zh-CN",
+		fromCache: false,
+	});
 });
 
 it("disposes an asynchronous subscription when its viewer closes", async () => {

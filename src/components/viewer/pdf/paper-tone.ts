@@ -7,8 +7,8 @@
  * windows keep working, with legacy "light" read as "white".
  */
 
-import { readJsonStorage, writeJsonStorage } from "@/lib/core/storage";
 import { isPdfPaperTone, type PdfPaperTone } from "@/lib/pdf/page-theme";
+import { readJsonStorage, writeJsonStorage } from "@/lib/platform/storage";
 
 const PDF_COLOR_SCHEME_STORAGE_KEY = "agentero-pdf-color-scheme";
 export const PDF_PAPER_TONE_EVENT = "agentero:pdf-color-scheme";

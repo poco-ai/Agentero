@@ -1,4 +1,4 @@
-import { accountSurfaceEnabled } from "@/features/account/visibility";
+import { accountSurfaceEnabled } from "@/lib/account/visibility";
 import { AgentTranslateService } from "@/lib/translate/services/agent";
 import { makeCommercialMtService } from "@/lib/translate/services/commercial";
 import { makeFreeMtService } from "@/lib/translate/services/free";

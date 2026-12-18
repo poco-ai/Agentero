@@ -61,10 +61,11 @@ import {
 import type { AcpCommand } from "@/lib/agent/slash-commands";
 import {
 	completeBackgroundTask,
+	failBackgroundTask,
 	startBackgroundTask,
-} from "@/lib/core/background-tasks";
-import { isTauri } from "@/lib/core/tauri";
+} from "@/lib/jobs/background-tasks";
 import { lifecycle } from "@/lib/lifecycle";
+import { isTauri } from "@/lib/platform/tauri";
 
 /**
  * Debounce before the Chat-open / agent-switch warm spawns its ACP process.
@@ -461,7 +462,7 @@ export function useAgentConfig({
 			 * superseded model pref does not leave the spinner stuck.
 			 */
 			stillWarming?: () => boolean;
-		}) => {
+		}): Promise<{ ok: true } | { ok: false; error: string }> => {
 			setWarming(true);
 			try {
 				const result = await warmAgent({
@@ -472,7 +473,7 @@ export function useAgentConfig({
 					collaborationModeId: args.collaborationModeId,
 				});
 				if (args.generation !== warmGenRef.current || !args.stillValid()) {
-					return;
+					return { ok: true };
 				}
 				if (result.models) applyModelsEvent(result.models);
 				if (result.collaboration) applyCollaborationEvent(result.collaboration);
@@ -483,8 +484,10 @@ export function useAgentConfig({
 				) {
 					setUsage({ used: result.usageUsed, size: result.usageSize });
 				}
-			} catch {
+				return { ok: true };
+			} catch (error) {
 				// Warm is best-effort; first message can still discover models.
+				return { ok: false, error: errorText(error) };
 			} finally {
 				const keepWarmingCheck = args.stillWarming ?? args.stillValid;
 				if (args.generation === warmGenRef.current && keepWarmingCheck()) {
@@ -523,8 +526,9 @@ export function useAgentConfig({
 					!cancelled &&
 					selectedAgentIdRef.current === agentId &&
 					vaultPathRef.current === requestVaultPath,
-			}).finally(() => {
-				completeBackgroundTask(taskId);
+			}).then((outcome) => {
+				if (outcome.ok) completeBackgroundTask(taskId);
+				else failBackgroundTask(taskId, outcome.error);
 			});
 		}, WARM_SPAWN_DEBOUNCE_MS);
 		return () => {

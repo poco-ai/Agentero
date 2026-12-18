@@ -1,4 +1,4 @@
-import { readJsonStorage, writeJsonStorage } from "@/lib/core/storage";
+import { readJsonStorage, writeJsonStorage } from "@/lib/platform/storage";
 /** `dual` is derived from the translation tab; only single-pane modes persist. */
 export type PdfViewMode = "original" | "translated" | "bilingual" | "dual";
 

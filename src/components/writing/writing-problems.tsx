@@ -35,8 +35,8 @@ import {
 	pinSelection,
 } from "@/lib/agent/selection-store";
 import { basenameOf, normalizePath } from "@/lib/core/path";
-import { cancelTask } from "@/lib/core/tasks";
 import { cn } from "@/lib/core/utils";
+import { cancelTask } from "@/lib/jobs/tasks";
 import { type TexBuildSnapshot, texBuildStore } from "@/lib/tex/build-state";
 import { sortBySeverity } from "@/lib/tex/editor-diagnostic";
 import {

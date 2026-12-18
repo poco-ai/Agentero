@@ -7,6 +7,7 @@
 import { useEffect, useState } from "react";
 import { useStore } from "zustand";
 import { isPapersRoot, isUnderPapers } from "@/lib/paper";
+import { resolveTexRoot } from "@/lib/tex/compile-store";
 import { texSettingsStore } from "@/lib/tex/config";
 import {
 	reduceTexProject,
@@ -15,7 +16,6 @@ import {
 } from "@/lib/tex/project";
 import { vaultPathExists } from "@/lib/vault/fs";
 import { vaultRelativePath } from "@/lib/vault/path";
-import { resolveTexRoot } from "@/lib/workspace/tex-compile";
 import { isTexPath } from "@/lib/workspace/viewer";
 
 async function texToResolve(activePath: string): Promise<string | null> {

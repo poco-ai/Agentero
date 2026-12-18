@@ -20,8 +20,8 @@ import {
 	TooltipContent,
 	TooltipTrigger,
 } from "@/components/ui/tooltip";
-import { accountApiOrigin } from "@/features/account/client";
-import { accountSurfaceEnabled } from "@/features/account/visibility";
+import { accountApiOrigin } from "@/lib/account/client";
+import { accountSurfaceEnabled } from "@/lib/account/visibility";
 import { isSecretMask } from "@/lib/core/secret-mask";
 import { cn } from "@/lib/core/utils";
 import { probeEmbedding } from "@/lib/recommend";

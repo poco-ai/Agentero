@@ -25,8 +25,8 @@ import {
 	buildNoteFileName,
 	saveMarkdownToVaultNote,
 } from "@/lib/agent/transcript-markdown";
-import { notifyError } from "@/lib/core/notify";
 import { cn } from "@/lib/core/utils";
+import { notifyError } from "@/lib/shell/notify";
 
 export type SaveToNoteDialogProps = {
 	open: boolean;

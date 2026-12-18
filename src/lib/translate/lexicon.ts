@@ -1,6 +1,6 @@
+import { commands, type DictionaryEntry } from "@/generated/bindings";
 import i18n from "@/i18n";
-import { commands, type DictionaryEntry } from "@/lib/core/bindings";
-import { isTauri } from "@/lib/core/tauri";
+import { isTauri } from "@/lib/platform/tauri";
 import { normalizeTermKey } from "./glossary";
 import { excludesAiSense, hasAiContext } from "./terminology";
 
@@ -24,7 +24,7 @@ export async function lookupDictionary(
 	}
 	try {
 		const result = await commands.dictionaryLookup(text, targetLang);
-		if (!result.ok || !result.data) return [];
+		if (result.status !== "ok") return [];
 		cache.set(key, result.data);
 		while (cache.size > MAX_ENTRIES)
 			cache.delete(cache.keys().next().value as string);

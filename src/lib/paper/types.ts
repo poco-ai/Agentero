@@ -1,7 +1,7 @@
 import type {
 	PaperListRow_Serialize,
 	PaperRecord_Serialize,
-} from "@/lib/core/bindings";
+} from "@/generated/bindings";
 import type { TagColorId } from "@/lib/ui/tag-colors";
 
 /** Paper tag (catalog `tags_json`): name + optional preset color id. */

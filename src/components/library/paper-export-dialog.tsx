@@ -30,9 +30,8 @@ import {
 	SelectTrigger,
 	SelectValue,
 } from "@/components/ui/select";
+import type { ExportSelection } from "@/generated/bindings";
 import { useOverlayRegistration } from "@/hooks/use-overlay-registration";
-import type { ExportSelection } from "@/lib/core/bindings";
-import { copyTextToClipboard } from "@/lib/core/clipboard";
 import { errorText } from "@/lib/core/error";
 import { dirnameOf, normalizeRelPath } from "@/lib/core/path";
 import { cn } from "@/lib/core/utils";
@@ -44,6 +43,7 @@ import {
 	savePaperExportPrefs,
 } from "@/lib/paper/export-prefs";
 import type { PaperLibraryRow } from "@/lib/paper/types";
+import { copyTextToClipboard } from "@/lib/platform/clipboard";
 
 type ScopeMode = "folder" | "selection" | "all";
 

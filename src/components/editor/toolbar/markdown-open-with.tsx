@@ -1,8 +1,8 @@
 import { useMarkdownDoc } from "@/components/editor/context/markdown-doc-context";
 import { OpenWithMenu } from "@/components/workspace/open-with-menu";
-import { isTauri } from "@/lib/core/tauri";
+import { useWikiNav } from "@/hooks/wiki-nav-context";
+import { isTauri } from "@/lib/platform/tauri";
 import { isRemoteVaultHandle } from "@/lib/vault/remote/remote-vault";
-import { useWikiNav } from "@/lib/wiki/nav-context";
 
 /**
  * Same "Open with" split control the paper PDF path bar shows, for a plain

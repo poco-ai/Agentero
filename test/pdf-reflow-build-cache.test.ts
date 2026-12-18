@@ -6,7 +6,7 @@ import { createReflowBuildCache } from "@/lib/pdf/reflow/build-cache";
 import { paragraphFromCharacters } from "@/lib/pdf/reflow/extract";
 import { ReflowPreviewSession } from "@/lib/pdf/reflow/preview";
 
-vi.mock("@/lib/core/logger", () => ({
+vi.mock("@/lib/platform/logger", () => ({
 	logOp: (_name: string, _fields: unknown, run: () => Promise<unknown>) =>
 		run(),
 	logger: {
@@ -29,7 +29,7 @@ function seedDiskFile(name: string, bytes: Uint8Array): void {
 	disk.mtimes.set(`/app-cache/reflow-build/${name}`, 0);
 }
 
-vi.mock("@/lib/core/tauri", () => ({ isTauri: () => true }));
+vi.mock("@/lib/platform/tauri", () => ({ isTauri: () => true }));
 vi.mock("@tauri-apps/api/path", () => ({
 	appCacheDir: async () => "/app-cache",
 	join: async (...parts: string[]) => parts.join("/"),

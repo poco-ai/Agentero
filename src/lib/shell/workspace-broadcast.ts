@@ -8,6 +8,7 @@
  * window until that snapshot is acked.
  */
 
+import { commands } from "@/generated/bindings";
 import type {
 	AgentHandoffQueuedPrompt,
 	AgentSessionRecord,
@@ -16,10 +17,8 @@ import { getAgentSessionState } from "@/lib/agent/agent-session-store";
 import type {
 	AskUserRequest,
 	ElicitationRequest,
-	PermissionRequest,
 	PromptImage,
 } from "@/lib/agent/api";
-import type { ChatLine } from "@/lib/agent/chat-state";
 import {
 	composerScopeKey,
 	loadAgentComposerState,
@@ -28,78 +27,35 @@ import {
 	type HandoffPhase,
 	stepHandoffDelivery,
 } from "@/lib/agent/session-handoff";
-import type { VisualDraft } from "@/lib/agent/visual-context-store";
 import { currentVisualDrafts } from "@/lib/agent/visual-context-store";
-import { commands, events } from "@/lib/core/bindings";
-import { callApi } from "@/lib/core/ipc";
-import { isTauri } from "@/lib/core/tauri";
-import { broadcastSafe, listenEventSafe } from "@/lib/core/tauri-events";
+import { lifecycle } from "@/lib/lifecycle";
 import { createDisposableScope } from "@/lib/lifecycle/scope";
+import { callCommand } from "@/lib/platform/ipc";
+import {
+	type AgentSessionHandoffAck,
+	type AgentSessionHandoffMessage,
+	type AgentSessionHandoffReady,
+	type AgentSessionHandoffSnapshot,
+	emitWindowEvent,
+	listenWindowEvent,
+	WINDOW_EVENTS,
+	type WorkspaceActiveChangedPayload,
+} from "@/lib/shell/window-events";
 import { currentVaultSession, getVaultPath } from "@/lib/vault/store";
 import { currentWindowLabel } from "@/lib/workspace/store";
 
-export const WORKSPACE_ACTIVE_CHANGED_EVENT = "workspace:active-changed";
+export const WORKSPACE_ACTIVE_CHANGED_EVENT =
+	WINDOW_EVENTS.workspaceActiveChanged;
 /** Main ↔ Agent feature window: one snapshot, then an ack on the same event. */
-export const AGENT_SESSION_HANDOFF_EVENT = "agent:session-handoff";
+export const AGENT_SESSION_HANDOFF_EVENT = WINDOW_EVENTS.agentSessionHandoff;
 
-export type WorkspaceActiveChangedPayload = {
-	path: string | null;
-	vaultPath: string | null;
-	/** Paper title when known (Agent header etc.). */
-	paperTitle?: string | null;
+export type {
+	AgentSessionHandoffAck,
+	AgentSessionHandoffMessage,
+	AgentSessionHandoffReady,
+	AgentSessionHandoffSnapshot,
+	WorkspaceActiveChangedPayload,
 };
-
-export type AgentSessionHandoffSnapshot = {
-	kind: "snapshot";
-	targetInstance: string;
-	vaultPath: string | null;
-	deliveryId: string;
-	sourceLabel: string;
-	targetLabel: string;
-	providerSessionId: string | null;
-	localSessionId: string;
-	agentId: string | null;
-	/** Active session row. Null while the composer is still a draft. */
-	session: AgentSessionRecord | null;
-	/** `session.status === "running"`. Not a restored set of run ids. */
-	running: boolean;
-	sessions: AgentSessionRecord[];
-	activeTabId: string;
-	draftLines: ChatLine[];
-	composerText: string;
-	mentions: string[];
-	composerSkillIds: string[];
-	includeSelectedFile: boolean;
-	images: PromptImage[];
-	visualRefs: VisualDraft[];
-	queue: AgentHandoffQueuedPrompt[];
-	permissionRequestId: string | null;
-	elicitationRequestId: string | null;
-	askUserRequestId: string | null;
-	permissionRequest: PermissionRequest | null;
-	elicitationRequest: ElicitationRequest | null;
-	askUserRequest: AskUserRequest | null;
-};
-
-export type AgentSessionHandoffAck = {
-	kind: "ack";
-	targetInstance: string;
-	deliveryId: string;
-	sourceLabel: string;
-	targetLabel: string;
-};
-
-export type AgentSessionHandoffReady = {
-	kind: "ready";
-	targetInstance: string;
-	vaultPath: string | null;
-	targetLabel: string;
-};
-
-export type AgentSessionHandoffMessage =
-	| AgentSessionHandoffSnapshot
-	| AgentSessionHandoffAck
-	| AgentSessionHandoffReady;
 
 type AgentHandoffReaders = {
 	composerText: () => string;
@@ -126,29 +82,26 @@ export function registerAgentHandoffReaders(
 export function broadcastWorkspaceActive(
 	payload: WorkspaceActiveChangedPayload,
 ): void {
-	broadcastSafe(WORKSPACE_ACTIVE_CHANGED_EVENT, payload);
+	emitWindowEvent(WINDOW_EVENTS.workspaceActiveChanged, payload);
 }
 
 /** Subscribe in feature windows (and tests). */
 export async function listenWorkspaceActive(
 	handler: (payload: WorkspaceActiveChangedPayload) => void,
 ): Promise<() => void> {
-	if (!isTauri()) return () => {};
-	const { listen } = await import("@tauri-apps/api/event");
-	const unlisten = await listen<WorkspaceActiveChangedPayload>(
-		WORKSPACE_ACTIVE_CHANGED_EVENT,
-		(event) => {
-			handler(event.payload);
-		},
+	const dispose = listenWindowEvent(
+		WINDOW_EVENTS.workspaceActiveChanged,
+		handler,
 	);
-	return unlisten;
+	await dispose.ready;
+	return dispose;
 }
 
 /** Emit one handoff message (snapshot, ready, or ack). */
 export function broadcastAgentSessionHandoff(
 	payload: AgentSessionHandoffMessage,
 ): void {
-	broadcastSafe(AGENT_SESSION_HANDOFF_EVENT, payload);
+	emitWindowEvent(WINDOW_EVENTS.agentSessionHandoff, payload);
 }
 
 export function newDeliveryId(): string {
@@ -286,7 +239,7 @@ export async function beginAgentSessionHandoff(targetLabel: string) {
 	const timer = setTimeout(stop, 15000);
 	scope.onDispose(() => clearTimeout(timer));
 	scope.onDispose(
-		listenEventSafe(events.windowClosed, (event) => {
+		lifecycle.on("window:closed", (event) => {
 			if (event.kind === "feature" && event.view === "agent") stop();
 		}),
 	);
@@ -330,7 +283,7 @@ export async function beginAgentSessionHandoff(targetLabel: string) {
 		clearTimeout(timer);
 		const rebound =
 			!running.length ||
-			(await callApi(() =>
+			(await callCommand(() =>
 				commands.agentRebindEventWindow(sourceLabel, targetLabel, running),
 			));
 		if (scope.isActive()) finish(rebound);
@@ -352,15 +305,14 @@ export async function beginAgentSessionHandoff(targetLabel: string) {
 export async function listenAgentSessionHandoff(
 	handler: (payload: AgentSessionHandoffMessage) => void,
 ): Promise<() => void> {
-	if (!isTauri()) return () => {};
-	const { listen } = await import("@tauri-apps/api/event");
-	const unlisten = await listen<AgentSessionHandoffMessage>(
-		AGENT_SESSION_HANDOFF_EVENT,
-		(event) => {
-			if (event.payload && typeof event.payload === "object") {
-				handler(event.payload);
+	const dispose = listenWindowEvent(
+		WINDOW_EVENTS.agentSessionHandoff,
+		(payload) => {
+			if (payload && typeof payload === "object") {
+				handler(payload);
 			}
 		},
 	);
-	return unlisten;
+	await dispose.ready;
+	return dispose;
 }

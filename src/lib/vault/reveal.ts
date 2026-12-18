@@ -1,7 +1,7 @@
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
-import { commands } from "@/lib/core/bindings";
-import { callApi } from "@/lib/core/ipc";
-import { isTauri } from "@/lib/core/tauri";
+import { commands } from "@/generated/bindings";
+import { callCommand } from "@/lib/platform/ipc";
+import { isTauri } from "@/lib/platform/tauri";
 
 /** Platform-aware label key under `sidebar:fileTree.*`. */
 export function revealInOsLabelKey():
@@ -43,7 +43,7 @@ export async function openInTerminal(path: string): Promise<void> {
 	if (!isTauri()) {
 		throw new Error("Open in terminal requires the desktop app.");
 	}
-	await callApi(() => commands.pathOpenInTerminal(trimmed), {
+	await callCommand(() => commands.pathOpenInTerminal(trimmed), {
 		fallback: "Failed to open terminal.",
 	});
 }

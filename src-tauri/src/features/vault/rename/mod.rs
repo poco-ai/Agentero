@@ -4,5 +4,4 @@
 
 pub use agentero_core::features::vault::rename::*;
 
-#[cfg(feature = "desktop")]
 pub mod commands;

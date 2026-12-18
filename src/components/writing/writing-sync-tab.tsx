@@ -13,7 +13,7 @@ import {
 	useWritingProjectRelative,
 } from "@/hooks/use-writing-project";
 import { errorText } from "@/lib/core/error";
-import { notifyError } from "@/lib/core/notify";
+import { notifyError } from "@/lib/shell/notify";
 import {
 	readLegacyWritingGitHubSyncConfig,
 	writeWritingGitHub,

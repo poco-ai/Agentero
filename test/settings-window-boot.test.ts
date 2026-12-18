@@ -27,16 +27,13 @@ vi.mock("@tauri-apps/api/core", () => ({
 	invoke: (cmd: string, args?: { settings?: AppSettings }) => {
 		if (cmd === "settings_set") {
 			h.setCalls.push(args?.settings as AppSettings);
-			return Promise.resolve({ ok: true, data: args?.settings });
+			return Promise.resolve(args?.settings);
 		}
 		// settings_get: the Host file exists with the fixture content.
 		return Promise.resolve({
-			ok: true,
-			data: {
-				settings: h.host,
-				path: "/tmp/settings.json",
-				existed: true,
-			},
+			settings: h.host,
+			path: "/tmp/settings.json",
+			existed: true,
 		});
 	},
 }));
@@ -125,7 +122,7 @@ function hostFixture(): AppSettings {
 /** Fresh module registry: react-store first, then the real settings boot. */
 async function loadWindow() {
 	vi.resetModules();
-	const reactStore = await import("@/lib/settings/react-store");
+	const reactStore = await import("@/lib/settings/store");
 	await import("../src/main");
 	await vi.waitFor(() => {
 		if (h.renders.length === 0)

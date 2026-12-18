@@ -17,7 +17,6 @@ import {
 } from "react";
 import { useTranslation } from "react-i18next";
 import { useStore } from "zustand";
-import { errorMessage, notifyError } from "@/lib/core/notify";
 import { cn } from "@/lib/core/utils";
 import { libraryStore, setLibraryPaperTags } from "@/lib/paper/library-store";
 import {
@@ -30,6 +29,7 @@ import {
 } from "@/lib/paper/tag-catalog";
 import type { PaperTag, PaperTagInput } from "@/lib/paper/tags";
 import type { PaperMetadata } from "@/lib/paper/types";
+import { errorMessage, notifyError } from "@/lib/shell/notify";
 import { type TagColorId, tagSwatchStyle } from "@/lib/ui/tag-colors";
 
 function normalizeRelPath(path: string | null | undefined): string {

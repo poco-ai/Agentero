@@ -22,6 +22,7 @@ import {
 import { MarkdownDocProvider } from "@/components/editor/context/markdown-doc-context";
 import { Editor, EditorContainer } from "@/components/editor/editor-surface";
 import { WikiEmbedProjectionProvider } from "@/components/editor/embeds/projection-context";
+import { createMarkdownExportSurfaceMount } from "@/components/editor/export-renderer";
 import { useCompletionDrafts } from "@/components/editor/hooks/use-completion-drafts";
 import { useEditorContextMenu } from "@/components/editor/hooks/use-editor-context-menu";
 import { useMarkdownPersistence } from "@/components/editor/hooks/use-markdown-persistence";
@@ -80,10 +81,9 @@ import {
 import { Skeleton } from "@/components/ui/skeleton";
 import { useLibraryStore, useSettings } from "@/hooks/use-app-stores";
 import { useShortcutLabel } from "@/hooks/use-shortcut-label";
+import { useUiScale } from "@/hooks/use-ui-scale";
+import { useWikiNav } from "@/hooks/wiki-nav-context";
 import i18n from "@/i18n";
-import { scrollBehavior } from "@/lib/core/motion";
-import { errorMessage, notifyError, notifySuccess } from "@/lib/core/notify";
-import { isTauri } from "@/lib/core/tauri";
 import { cn } from "@/lib/core/utils";
 import {
 	insertBreakAfterSelectedVoidBlocks,
@@ -116,11 +116,12 @@ import {
 	blockAtSourceLine,
 	sourceBlockLines,
 } from "@/lib/markdown/source-block-lines";
-import { useUiScale } from "@/lib/settings";
+import { scrollBehavior } from "@/lib/platform/motion";
+import { isTauri } from "@/lib/platform/tauri";
+import { errorMessage, notifyError, notifySuccess } from "@/lib/shell/notify";
 import { formatModShortcut, isFindShortcut } from "@/lib/shell/shortcuts";
 import { readVaultFile } from "@/lib/vault";
 import type { LinkFragment, WikiRenameHeadingRequest } from "@/lib/wiki";
-import { useWikiNav } from "@/lib/wiki/nav-context";
 import {
 	findWikiHeadingIndex,
 	hasWikiBlockAnchor,
@@ -872,15 +873,19 @@ export const MarkdownEditor = memo(function MarkdownEditor({
 	useEffect(() => {
 		const path = filePath?.trim();
 		if (!path) return;
-		return registerMarkdownSelectionLinesProvider(path, {
-			resolve: () =>
-				resolveSelectionSourceLines({
-					editor,
-					frontmatter: wrapFrontmatter(frontmatterYamlRef.current),
-					docVersion: docVersionRef.current,
-				}),
-		});
-	}, [editor, filePath]);
+		return registerMarkdownSelectionLinesProvider(
+			path,
+			{
+				resolve: () =>
+					resolveSelectionSourceLines({
+						editor,
+						frontmatter: wrapFrontmatter(frontmatterYamlRef.current),
+						docVersion: docVersionRef.current,
+					}),
+			},
+			tabId,
+		);
+	}, [editor, filePath, tabId]);
 
 	const handleEditorValueChange = useCallback(() => {
 		// Presentation-only projection batch (wikilink source/display swap):
@@ -934,7 +939,7 @@ export const MarkdownEditor = memo(function MarkdownEditor({
 						options,
 						paperHeader: exportPaperHeader,
 					},
-					MarkdownExportSurface,
+					createMarkdownExportSurfaceMount(MarkdownExportSurface),
 				);
 				if (gen !== exportGenerationRef.current) return;
 				if (result.status === "cancelled") return;

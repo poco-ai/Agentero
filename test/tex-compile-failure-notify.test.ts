@@ -2,10 +2,10 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const enqueueTaskSettledMock = vi.hoisted(() => vi.fn());
 
-vi.mock("@/lib/core/bindings", () => ({
+vi.mock("@/generated/bindings", () => ({
 	commands: {
 		detectLatexEngines: vi.fn(async () => ({
-			ok: true,
+			status: "ok",
 			data: [{ id: "xelatex", label: "XeLaTeX", path: "/usr/bin/xelatex" }],
 		})),
 	},
@@ -16,8 +16,8 @@ vi.mock("@/lib/tex/auto-build", async (importOriginal) => ({
 	startTexAutoBuild: vi.fn(),
 }));
 
-vi.mock("@/lib/core/tasks", async (importOriginal) => ({
-	...(await importOriginal<typeof import("@/lib/core/tasks")>()),
+vi.mock("@/lib/jobs/tasks", async (importOriginal) => ({
+	...(await importOriginal<typeof import("@/lib/jobs/tasks")>()),
 	enqueueTaskSettled: enqueueTaskSettledMock,
 }));
 
@@ -26,17 +26,17 @@ vi.mock("@/lib/vault/fs", async (importOriginal) => ({
 	readVaultFile: vi.fn(async () => "documentclass{article}"),
 }));
 
-vi.mock("@/lib/core/notify", () => ({
+vi.mock("@/lib/shell/notify", () => ({
 	notifyError: vi.fn(),
 	notifySuccess: vi.fn(),
 	notifyUndo: vi.fn(),
 	notifyWarning: vi.fn(),
 }));
 
-import { notifyError } from "@/lib/core/notify";
+import { notifyError } from "@/lib/shell/notify";
 import { texBuildStore } from "@/lib/tex/build-state";
 // Import after the mocks: compileTexFile runs through mocked barrels.
-import { compileTexFile, texCompileStore } from "@/lib/workspace/tex-compile";
+import { compileTexFile, texCompileStore } from "@/lib/tex/compile-store";
 
 const ROOT = "/Users/philfan/l/paper/thesis/main.tex";
 

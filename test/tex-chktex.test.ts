@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const chktexLintMock = vi.hoisted(() => vi.fn());
 
-vi.mock("@/lib/core/bindings", () => ({
+vi.mock("@/generated/bindings", () => ({
 	commands: {
 		chktexLint: chktexLintMock,
 	},
@@ -86,7 +86,7 @@ describe("chktexDiagnostics", () => {
 
 describe("texChktexLintSource", () => {
 	it("lints the live buffer and maps the findings", async () => {
-		chktexLintMock.mockResolvedValue({ ok: true, data: [ELLIPSIS] });
+		chktexLintMock.mockResolvedValue({ status: "ok", data: [ELLIPSIS] });
 		const state = EditorState.create({
 			doc: "A bad ellipsis... here.\n",
 		});

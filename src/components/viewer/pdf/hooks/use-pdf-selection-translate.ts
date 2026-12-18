@@ -45,7 +45,6 @@ import { useTranslation } from "react-i18next";
 import type { PdfViewerProps } from "@/components/viewer/pdf/types";
 import { cancelAgentRun, disposeAgentRun } from "@/lib/agent";
 import { errorText } from "@/lib/core/error";
-import { notifyError } from "@/lib/core/notify";
 import type { PdfAskAnchor } from "@/lib/pdf/ask/types";
 import type { ActiveSelectionCard } from "@/lib/pdf/selection";
 import {
@@ -55,6 +54,7 @@ import {
 	writePdfTranslate,
 } from "@/lib/pdf/translate";
 import type { PdfTranslateRecord } from "@/lib/pdf/translate/types";
+import { notifyError } from "@/lib/shell/notify";
 
 export type UsePdfSelectionTranslateOptions = {
 	isActive: boolean;

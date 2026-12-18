@@ -1,18 +1,22 @@
 //! Proof that this listener issued a particular bounded citation to this reader.
 use agentero_core::error::AppError;
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
-use ring::{digest, hmac};
+use hmac::{Hmac, KeyInit, Mac};
 use serde_json::Value;
+use sha2::{Digest, Sha256};
+
+type HmacSha256 = Hmac<Sha256>;
 
 #[derive(Clone)]
-pub(crate) struct ExcerptKey(hmac::Key);
+pub(crate) struct ExcerptKey([u8; 16]);
 
 impl ExcerptKey {
     pub fn new() -> Self {
-        Self(hmac::Key::new(
-            hmac::HMAC_SHA256,
-            uuid::Uuid::new_v4().as_bytes(),
-        ))
+        Self(*uuid::Uuid::new_v4().as_bytes())
+    }
+
+    fn mac(&self) -> HmacSha256 {
+        HmacSha256::new_from_slice(&self.0).expect("HMAC accepts any key length")
     }
 
     pub fn seal_cards(&self, result: &mut Value) -> Result<(), AppError> {
@@ -39,13 +43,12 @@ impl ExcerptKey {
             let cite = card["cite"]
                 .as_str()
                 .ok_or_else(|| AppError::domain("invalid_result", "Missing citation"))?;
-            let digest = digest::digest(
-                &digest::SHA256,
-                card["excerpt"].as_str().unwrap().as_bytes(),
-            );
+            let digest = Sha256::digest(card["excerpt"].as_str().unwrap().as_bytes());
             let fingerprint = URL_SAFE_NO_PAD.encode(digest);
             let binding = format!("{cite}#excerpt={fingerprint}");
-            let tag = hmac::sign(&self.0, binding.as_bytes());
+            let mut mac = self.mac();
+            mac.update(binding.as_bytes());
+            let tag = mac.finalize().into_bytes();
             card["cite"] = Value::String(format!("{binding}.{}", URL_SAFE_NO_PAD.encode(tag)));
         }
         Ok(())
@@ -58,7 +61,9 @@ impl ExcerptKey {
             return None;
         }
         let tag = URL_SAFE_NO_PAD.decode(mac).ok()?;
-        hmac::verify(&self.0, binding.as_bytes(), &tag).ok()?;
+        let mut verifier = self.mac();
+        verifier.update(binding.as_bytes());
+        verifier.verify_slice(&tag).ok()?;
         URL_SAFE_NO_PAD.decode(fingerprint).ok()
     }
 

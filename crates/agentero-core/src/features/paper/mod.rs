@@ -17,3 +17,4 @@ pub mod scholar_api;
 pub mod source;
 pub(crate) mod util;
 pub mod venue;
+pub mod zotero;

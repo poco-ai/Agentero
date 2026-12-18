@@ -1,5 +1,5 @@
 import type { PdfDocumentObject, PdfEngine } from "@embedpdf/models";
-import { logger } from "@/lib/core/logger";
+import { logger } from "@/lib/platform/logger";
 import { createPdfEngine, disposePdfEngine } from "./engine";
 
 const IDLE_MS = 15_000;

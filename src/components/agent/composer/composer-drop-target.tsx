@@ -21,17 +21,17 @@ import {
 	isPhysicalPointInRect,
 	subscribeTauriFileDrop,
 } from "@/lib/agent/tauri-file-drop";
+import { notifyError } from "@/lib/shell/notify";
 import {
 	dataTransferLooksLikeImages,
 	dataTransferLooksLikeVaultMove,
 	filesFromDataTransfer,
 	hasImageExtension,
-} from "@/lib/core/file-accept";
-import { notifyError } from "@/lib/core/notify";
+} from "@/lib/vault/file-accept";
 import {
 	isVaultFileDragActive,
 	isVaultFileDragRecent,
-} from "@/lib/core/vault-file-drag";
+} from "@/lib/vault/vault-file-drag";
 
 export const ComposerDropTarget = forwardRef<
 	HTMLDivElement,

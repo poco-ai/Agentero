@@ -9,6 +9,7 @@ pub mod bib;
 pub mod check;
 pub mod citing;
 pub mod claims;
+pub mod claims_service;
 pub mod latex;
 pub mod similarity;
 

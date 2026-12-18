@@ -13,7 +13,7 @@ use notify_debouncer_full::notify::{
     Watcher,
 };
 use serde::Serialize;
-use tauri::{AppHandle, Emitter, EventTarget, Manager};
+use tauri::{AppHandle, Manager};
 
 /// Trailing quiet window before a batch of FS events is emitted to the UI.
 const DEBOUNCE: Duration = Duration::from_millis(300);
@@ -171,10 +171,12 @@ impl FsWatchController {
                                         &payload.kind,
                                         &payload.paths,
                                     );
-                                    let _ = app.emit_to(
-                                        EventTarget::webview_window(label.clone()),
-                                        "vault:file-changed",
-                                        payload,
+                                    let _ = crate::app::events_contract::emit_window(
+                                        &app,
+                                        &label,
+                                        &crate::app::events_contract::VaultFileChangedEvent(
+                                            payload,
+                                        ),
                                     );
                                 }
                             }

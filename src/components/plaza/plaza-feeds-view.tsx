@@ -38,10 +38,9 @@ import {
 	TooltipContent,
 	TooltipTrigger,
 } from "@/components/ui/tooltip";
-import { copyTextToClipboard } from "@/lib/core/clipboard";
 import { errorText } from "@/lib/core/error";
-import { notifyError } from "@/lib/core/notify";
 import { cn } from "@/lib/core/utils";
+import { copyTextToClipboard } from "@/lib/platform/clipboard";
 import {
 	ARXIV_FEED_CHIPS,
 	arxivFeedUrl,
@@ -65,6 +64,7 @@ import {
 	subscribeFeedDetail,
 	takePendingFeedDetailId,
 } from "@/lib/plaza/mention-open";
+import { notifyError } from "@/lib/shell/notify";
 
 const STALE_REFRESH_MS = 15 * 60 * 1000;
 

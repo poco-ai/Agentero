@@ -29,8 +29,6 @@
 
 ![左侧是文献库，中间是 MAE 原文，右侧是引用 ViT 和 MAE 的 Agent 提问草稿](.github/readme/workspace.webp)
 
-![在论文库中查看论文关联图谱](.github/readme/connectionmap.webp)
-
 ### 划词翻译，给原文做批注
 
 选中一段看译文，高亮关键句，把判断写在页边。这里，MAE 遮住了 75% 的图块，编码器只处理剩下的 49 个。

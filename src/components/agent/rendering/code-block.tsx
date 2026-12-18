@@ -14,8 +14,8 @@ import {
 	CodeBlock as CodeBlockRoot,
 } from "@/components/ui/code-block";
 import { useHighlightedCode } from "@/hooks/use-highlighted-code";
-import { copyTextToClipboard } from "@/lib/core/clipboard";
 import { cn } from "@/lib/core/utils";
+import { copyTextToClipboard } from "@/lib/platform/clipboard";
 
 const CodeContext = createContext("");
 

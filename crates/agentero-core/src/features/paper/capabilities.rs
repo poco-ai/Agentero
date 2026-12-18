@@ -92,7 +92,14 @@ impl CapsCache {
         inner.remove(&key);
     }
 
-    /// Drop all cached entries, e.g. when the active vault changes.
+    /// Drop cached entries belonging to `vault` without affecting other open vaults.
+    pub fn clear_vault(&self, vault: &Path) {
+        let vault = crate::fs::canonicalize_best_effort(vault);
+        let mut inner = self.inner.lock().expect("caps cache lock poisoned");
+        inner.retain(|key, _| key.vault != vault);
+    }
+
+    /// Drop all cached entries across every vault.
     pub fn clear(&self) {
         let mut inner = self.inner.lock().expect("caps cache lock poisoned");
         inner.clear();
@@ -369,6 +376,32 @@ mod tests {
         let fresh = cache.caps_for(&root, "papers/test");
         assert_eq!(fresh.pdf_path.as_deref(), Some(new_pdf.as_path()));
         fs::remove_dir_all(&root).ok();
+    }
+
+    #[test]
+    fn caps_cache_clear_vault_preserves_other_vaults() {
+        let vault_a = crate::fs::canonicalize_best_effort(&temp_paper_dir("clear-vault-a"));
+        let vault_b = crate::fs::canonicalize_best_effort(&temp_paper_dir("clear-vault-b"));
+        let paper_a = vault_a.join("papers/p");
+        let paper_b = vault_b.join("papers/p");
+        fs::create_dir_all(&paper_a).expect("create paper a");
+        fs::create_dir_all(&paper_b).expect("create paper b");
+
+        let cache = CapsCache::new();
+        assert!(!cache.caps_for(&vault_a, "papers/p").has_paper_md);
+        assert!(!cache.caps_for(&vault_b, "papers/p").has_paper_md);
+
+        fs::write(paper_a.join("PAPER.md"), "body a").expect("write a");
+        fs::write(paper_b.join("PAPER.md"), "body b").expect("write b");
+
+        cache.clear_vault(&vault_a);
+        // Vault A was cleared -> re-probed and sees the new PAPER.md.
+        assert!(cache.caps_for(&vault_a, "papers/p").has_paper_md);
+        // Vault B stayed cached -> still reports the old cached value.
+        assert!(!cache.caps_for(&vault_b, "papers/p").has_paper_md);
+
+        fs::remove_dir_all(&vault_a).ok();
+        fs::remove_dir_all(&vault_b).ok();
     }
 
     #[test]

@@ -1,6 +1,6 @@
 import { tauriFetch } from "tauri-plugin-better-auth/client";
 import { z } from "zod";
-import { accountApiOrigin } from "@/features/account/client";
+import { accountApiOrigin } from "@/lib/account/client";
 import {
 	type WritingSessionTicket,
 	writingId,

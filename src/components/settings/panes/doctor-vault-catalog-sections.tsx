@@ -3,8 +3,8 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { errorText } from "@/lib/core/error";
-import { notifyError, notifySuccess } from "@/lib/core/notify";
 import { type DoctorIssue, doctorFixCatalogDuplicates } from "@/lib/doctor/api";
+import { notifyError, notifySuccess } from "@/lib/shell/notify";
 import { DoctorSection, IssueRows } from "./doctor-sections";
 
 export function DoctorVaultSection({

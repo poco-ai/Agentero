@@ -52,11 +52,11 @@ import {
 import { useComposerFileDrag } from "@/components/agent/hooks/use-composer-file-drag";
 import type { QueuedPrompt } from "@/components/agent/types";
 import { Popover, PopoverAnchor } from "@/components/ui/popover";
-import type { AgentSkill, PromptImage } from "@/lib/agent";
 import {
 	useAgentSessionScope,
 	useAgentSessionStore,
-} from "@/lib/agent/agent-session-store";
+} from "@/hooks/use-agent-scope";
+import type { AgentSkill, PromptImage } from "@/lib/agent";
 import { annotationOrdinal } from "@/lib/agent/annotation-prompt";
 import { buildComposerAddMenuData } from "@/lib/agent/composer-add-menu";
 import {
@@ -81,8 +81,8 @@ import {
 	normalizeAcpCommandName,
 } from "@/lib/agent/slash-commands";
 import type { VisualDraft } from "@/lib/agent/visual-context-store";
-import { notifyError } from "@/lib/core/notify";
 import { cn } from "@/lib/core/utils";
+import { notifyError } from "@/lib/shell/notify";
 import { registerAgentHandoffReaders } from "@/lib/shell/workspace-broadcast";
 
 /** Copies live attachments into the handoff snapshot (blob URLs die with this webview). */

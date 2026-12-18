@@ -13,7 +13,7 @@ import type {
 	InstructionAction,
 	InstructionDiff,
 	InstructionPlan,
-} from "@/lib/core/bindings";
+} from "@/generated/bindings";
 import { normalizeRelPath } from "@/lib/core/path";
 import { cn } from "@/lib/core/utils";
 

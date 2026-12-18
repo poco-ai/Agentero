@@ -1,98 +1,53 @@
-import { useCatalogChanges } from "@/hooks/use-catalog-changes";
-import { loadCustomProperties } from "@/lib/paper/custom-properties-store";
 /**
- * App bootstrap effects: theme / locale / uiScale application, restored-vault
- * validation then `app:ready`, lifecycle handler registration + wire bridge
- * (per-vault side effects run via the `vault:opened` scope), and the JobCenter
- * executor subscriptions. Store seeding happens in `boot()` before first paint.
+ * App bootstrap effects: restored-vault validation, lifecycle handler
+ * registration + wire bridge (per-vault side effects run via the
+ * `vault:opened` scope), and the JobCenter executor subscriptions. Store
+ * seeding happens in `boot()` before first paint, and theme / locale / chrome
+ * sync lives in `<WindowChromeSync />`.
  */
 
-import { useTheme } from "next-themes";
 import { useEffect } from "react";
-import { useSettings } from "@/hooks/use-app-stores";
+import { registerLifecycleHandlers } from "@/app/bootstrap/lifecycle";
+import { useCatalogChanges } from "@/hooks/use-catalog-changes";
 import { useInstitutionProxyHealth } from "@/hooks/use-institution-proxy-health";
 import { useInteractiveTasks } from "@/hooks/use-interactive-tasks";
 import { useUiRequest } from "@/hooks/use-ui-request";
 import { useVaultOpenRequest } from "@/hooks/use-vault-open-request";
 import { useWorkspaceCli } from "@/hooks/use-workspace-cli";
-import { applyLocale } from "@/i18n";
 import { startActivityTracking } from "@/lib/activity";
-import { commands } from "@/lib/core/bindings";
-import { perfActive } from "@/lib/core/perf";
-import { isTauri } from "@/lib/core/tauri";
 import { initLifecycleBridge, lifecycle } from "@/lib/lifecycle";
-import { registerLifecycleHandlers } from "@/lib/lifecycle/register";
+import { loadCustomProperties } from "@/lib/paper/custom-properties-store";
 import { startConnectorProgressRelay } from "@/lib/paper/import/connector-tasks";
 import { startJobCompletionRefresh } from "@/lib/paper/job-refresh";
 import { refreshLibrary } from "@/lib/paper/library-store";
+import { perfActive } from "@/lib/platform/perf";
+import { isTauri } from "@/lib/platform/tauri";
 import { startPerfRun } from "@/lib/shell/perf-run";
 import { startSyncTaskProjection } from "@/lib/sync/task-projection";
 import { startCookieImportProjection } from "@/lib/web-view/cookie-import-task";
 import { activeReadingPath } from "@/lib/workspace/navigation";
 // Side-effect: register catalog title lookup for JobCenter task subjects.
 import "@/lib/paper/task-label";
-import { applyDocumentChrome } from "@/lib/settings";
 import { validateRestoredVault } from "@/lib/vault/actions";
 import { setTree, setTreeLoading, vaultStore } from "@/lib/vault/store";
 
 export function useAppBootstrap(): void {
 	useCatalogChanges();
 	useInstitutionProxyHealth();
-	const { setTheme } = useTheme();
 	// CLI / deep-link: agentero open <path> → vault:open-request
 	useVaultOpenRequest();
 	// CLI / deep-link: agentero paper open / agentero ui … → ui:request
 	useUiRequest();
 	useWorkspaceCli();
 
-	const theme = useSettings((s) => s.theme);
-	const locale = useSettings((s) => s.locale);
-	const uiScale = useSettings((s) => s.uiScale);
-	const interfaceFontFamily = useSettings((s) => s.interfaceFontFamily);
-	const monoFontFamily = useSettings((s) => s.monoFontFamily);
-
-	useEffect(() => {
-		setTheme(theme);
-	}, [theme, setTheme]);
-
-	useEffect(() => {
-		const resolved = applyLocale(locale);
-		if (!isTauri()) return;
-		void (async () => {
-			try {
-				await commands.setLocale(resolved);
-			} catch {
-				// Native menu keeps its previous locale; non-fatal.
-			}
-		})();
-	}, [locale]);
-
-	useEffect(() => {
-		// Scale + interface/mono fonts. macOS traffic lights stay build-time only.
-		applyDocumentChrome({
-			uiScale,
-			interfaceFontFamily,
-			monoFontFamily,
-		});
-	}, [uiScale, interfaceFontFamily, monoFontFamily]);
-
 	useEffect(() => {
 		if (perfActive()) return;
 		return startActivityTracking(activeReadingPath);
 	}, []);
 
-	// Validate the restored local Vault before restoring its tree and tabs, then
-	// announce readiness — app:ready must not claim a validation that is still
-	// in flight.
+	// Validate the restored local Vault before restoring its tree and tabs.
 	useEffect(() => {
-		let cancelled = false;
-		void validateRestoredVault().then(() => {
-			if (cancelled) return;
-			void lifecycle.emit("app:ready", { timestamp: Date.now() });
-		});
-		return () => {
-			cancelled = true;
-		};
+		void validateRestoredVault();
 	}, []);
 
 	// Register lifecycle handlers, then bridge Tauri wire events into the bus.

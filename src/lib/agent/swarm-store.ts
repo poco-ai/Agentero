@@ -33,11 +33,11 @@ import {
 	type SwarmStreamEvent,
 	swarmMemberStreamKey,
 } from "@/lib/agent/swarm-types";
-import { errorMessage } from "@/lib/core/notify";
-import { readJsonStorage, writeJsonStorage } from "@/lib/core/storage";
-import { isTauri } from "@/lib/core/tauri";
-import { toSafeDisposer } from "@/lib/core/tauri-events";
 import { createDisposableScope } from "@/lib/lifecycle/scope";
+import { readJsonStorage, writeJsonStorage } from "@/lib/platform/storage";
+import { isTauri } from "@/lib/platform/tauri";
+import { toSafeDisposer } from "@/lib/platform/tauri-events";
+import { errorMessage } from "@/lib/shell/notify";
 
 export type SwarmSidePaneTab = "overview" | "board" | "members" | "graph";
 export type SwarmGraphMode = "hive" | "mentions";

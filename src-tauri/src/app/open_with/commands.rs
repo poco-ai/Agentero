@@ -1,6 +1,6 @@
 use crate::app::open_with::{self, OpenWithApp};
 use crate::core::blocking::run_blocking;
-use crate::core::error::{map_err, ApiResult, AppError};
+use crate::core::error::{AppError, CommandError};
 use crate::features::system::settings::AppSettingsStore;
 use std::path::PathBuf;
 use tauri::State;
@@ -20,9 +20,9 @@ fn terminal_preference(store: &AppSettingsStore) -> String {
 #[tauri::command]
 pub async fn path_open_with_apps(
     store: State<'_, AppSettingsStore>,
-) -> Result<ApiResult<Vec<OpenWithApp>>, String> {
+) -> Result<Vec<OpenWithApp>, CommandError> {
     let preferred = terminal_preference(&store);
-    Ok(run_blocking(move || ApiResult::ok(open_with::probe(&preferred))).await)
+    run_blocking(move || Ok(open_with::probe(&preferred))).await
 }
 
 /// Open `path` with a probed row id: `"finder"` (file manager), `"terminal"`
@@ -33,34 +33,36 @@ pub async fn path_open_with(
     app_id: String,
     path: String,
     store: State<'_, AppSettingsStore>,
-) -> Result<ApiResult<()>, String> {
+) -> Result<(), CommandError> {
     let preferred = terminal_preference(&store);
-    Ok(run_blocking(move || {
+    run_blocking(move || {
         let target = PathBuf::from(path.trim());
         if target.as_os_str().is_empty() {
-            return map_err(AppError::message("path is required"));
+            return Err(CommandError::from(AppError::message("path is required")));
         }
         match open_with::open(&app_id, &target, &preferred) {
-            Ok(()) => ApiResult::ok(()),
-            Err(error) => map_err(error),
+            Ok(()) => Ok(()),
+            Err(error) => Err(CommandError::from(error)),
         }
     })
-    .await)
+    .await
 }
 
 /// Open a local file with the system default application.
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
 #[tauri::command]
-pub async fn path_open_default(path: String) -> Result<ApiResult<()>, String> {
-    Ok(run_blocking(move || {
+pub async fn path_open_default(path: String) -> Result<(), CommandError> {
+    run_blocking(move || {
         let target = PathBuf::from(path.trim());
         if target.as_os_str().is_empty() {
-            return map_err(AppError::message("path is required"));
+            return Err(CommandError::from(AppError::message("path is required")));
         }
         match tauri_plugin_opener::open_path(&target, None::<&str>) {
-            Ok(()) => ApiResult::ok(()),
-            Err(error) => map_err(AppError::message(format!("failed to open path: {error}"))),
+            Ok(()) => Ok(()),
+            Err(error) => Err(CommandError::from(AppError::message(format!(
+                "failed to open path: {error}"
+            )))),
         }
     })
-    .await)
+    .await
 }

@@ -225,7 +225,7 @@ jobs:
               cli-tests)
                 # Dependency builds do not run core/MCP unit tests. Keep all
                 # headless packages in this job to share PDFium and artifacts.
-                cargo test -p agentero-core -p agentero-mcp -p agentero-cli
+                cargo test -p agentero-core -p agentero-mcp -p agentero-cli -p agentero-agent -p agentero-remote
                 ;;
               *)
                 echo "::error::Unknown Rust CI task: $task"
@@ -337,7 +337,7 @@ jobs:
               cli-tests)
                 # Dependency builds do not run core/MCP unit tests. Keep all
                 # headless packages in this job to share PDFium and artifacts.
-                cargo test -p agentero-core -p agentero-mcp -p agentero-cli
+                cargo test -p agentero-core -p agentero-mcp -p agentero-cli -p agentero-agent -p agentero-remote
                 ;;
               *)
                 echo "::error::Unknown Rust CI task: $task"

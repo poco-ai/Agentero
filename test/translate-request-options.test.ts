@@ -1,16 +1,16 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { commands } from "@/lib/core/bindings";
+import { commands } from "@/generated/bindings";
 import { invokeTranslateText } from "@/lib/translate/api";
 import { displayTranslateError } from "@/lib/translate/errors";
 import { probeCommercialMtProvider } from "@/lib/translate/probe";
 import { extraRequestBodyIssue } from "@/lib/translate/request-options";
 import { makeCommercialMtService } from "@/lib/translate/services/commercial";
 
-vi.mock("@/lib/core/tauri", () => ({ isTauri: () => true }));
-vi.mock("@/lib/core/bindings", () => ({
+vi.mock("@/lib/platform/tauri", () => ({ isTauri: () => true }));
+vi.mock("@/generated/bindings", () => ({
 	commands: {
 		translateText: vi.fn(async () => ({
-			ok: true,
+			status: "ok",
 			data: { text: "你好", provider: "openaicompatible" },
 		})),
 	},
@@ -29,9 +29,8 @@ describe("translation request options", () => {
 		],
 	])("localizes %s at the display boundary", async (code, message) => {
 		vi.mocked(commands.translateText).mockResolvedValueOnce({
-			ok: false,
-			data: null,
-			error: { code, message: "Host fallback" },
+			status: "error",
+			error: { code, message: "Host fallback", details: null },
 		});
 		const result = invokeTranslateText({
 			text: "Hi",

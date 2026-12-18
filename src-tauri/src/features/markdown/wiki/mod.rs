@@ -5,5 +5,4 @@
 
 pub use agentero_core::features::markdown::wiki::*;
 
-#[cfg(feature = "desktop")]
 pub mod commands;

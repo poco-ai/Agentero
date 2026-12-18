@@ -1,11 +1,5 @@
-import { getCurrentWindow } from "@tauri-apps/api/window";
+import { events } from "@/generated/bindings";
 import { useTauriEvent } from "@/hooks/use-tauri-event";
-import { events } from "@/lib/core/bindings";
-import { isTauri } from "@/lib/core/tauri";
-
-const menuInvoked = isTauri()
-	? events.menuInvoked(getCurrentWindow())
-	: events.menuInvoked;
 
 type NativeMenuHandlers = {
 	onSettings: () => void;
@@ -26,46 +20,50 @@ type NativeMenuHandlers = {
  * View). No-op outside the Tauri shell. `new_window` is handled natively in Rust.
  */
 export function useNativeMenuEvents(handlers: NativeMenuHandlers): void {
-	useTauriEvent(menuInvoked, (payload) => {
-		switch (payload?.action) {
-			case "settings":
-				handlers.onSettings();
-				break;
-			case "open_vault":
-				handlers.onOpenVault();
-				break;
-			case "create_vault":
-				handlers.onCreateVault();
-				break;
-			case "refresh_tree":
-				handlers.onRefresh();
-				break;
-			case "toggle_sidebar":
-				handlers.onToggleSidebar();
-				break;
-			case "split_pane":
-				handlers.onSplitPane();
-				break;
-			case "split_pane_down":
-				handlers.onSplitPaneDown();
-				break;
-			case "toggle_chat":
-				handlers.onToggleChat();
-				break;
-			case "new_sidebar_tab":
-				handlers.onNewSidebarTab();
-				break;
-			case "previous_tab":
-				handlers.onCycleTab(-1, payload.browserFocused);
-				break;
-			case "next_tab":
-				handlers.onCycleTab(1, payload.browserFocused);
-				break;
-			// File → Close / ⌘W (macOS menu accelerator; keydown also handles
-			// non-macOS)
-			case "close_tab_or_window":
-				handlers.onCloseTabOrWindow(payload.browserFocused);
-				break;
-		}
-	});
+	useTauriEvent(
+		events.menuInvoked,
+		(payload) => {
+			switch (payload?.action) {
+				case "settings":
+					handlers.onSettings();
+					break;
+				case "open_vault":
+					handlers.onOpenVault();
+					break;
+				case "create_vault":
+					handlers.onCreateVault();
+					break;
+				case "refresh_tree":
+					handlers.onRefresh();
+					break;
+				case "toggle_sidebar":
+					handlers.onToggleSidebar();
+					break;
+				case "split_pane":
+					handlers.onSplitPane();
+					break;
+				case "split_pane_down":
+					handlers.onSplitPaneDown();
+					break;
+				case "toggle_chat":
+					handlers.onToggleChat();
+					break;
+				case "new_sidebar_tab":
+					handlers.onNewSidebarTab();
+					break;
+				case "previous_tab":
+					handlers.onCycleTab(-1, payload.browserFocused);
+					break;
+				case "next_tab":
+					handlers.onCycleTab(1, payload.browserFocused);
+					break;
+				// File → Close / ⌘W (macOS menu accelerator; keydown also handles
+				// non-macOS)
+				case "close_tab_or_window":
+					handlers.onCloseTabOrWindow(payload.browserFocused);
+					break;
+			}
+		},
+		{ scope: "window" },
+	);
 }

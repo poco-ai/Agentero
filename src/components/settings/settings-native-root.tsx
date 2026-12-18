@@ -2,20 +2,13 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import type { SettingsSection } from "@/components/settings/types";
 import { TrafficLightSpacer } from "@/components/shell/traffic-light-spacer";
 import { WindowControls } from "@/components/shell/window-controls";
-import { applyLocale } from "@/i18n";
-import { commands, events } from "@/lib/core/bindings";
-import { errorMessage, notifyError } from "@/lib/core/notify";
-import { isMacOS, isTauri } from "@/lib/core/tauri";
-import { listenEventSafe } from "@/lib/core/tauri-events";
-import {
-	applyDocumentChrome,
-	ensureSettingsLoaded,
-	loadSettings,
-	saveSettingsAsync,
-	subscribeSettings,
-} from "@/lib/settings";
-import { applyExternalSettings } from "@/lib/settings/store";
+import { events } from "@/generated/bindings";
+import { useSettings } from "@/hooks/use-app-stores";
+import { isMacOS } from "@/lib/platform/tauri";
+import { listenWindowEventSafe } from "@/lib/platform/tauri-events";
+import { type AppSettings, saveSettingsAsync } from "@/lib/settings";
 import { closeCurrentWindow } from "@/lib/shell/close-window";
+import { errorMessage, notifyError } from "@/lib/shell/notify";
 import { resolveShortcutId } from "@/lib/shell/shortcuts";
 import { SettingsContent } from "./settings-content";
 
@@ -34,47 +27,8 @@ function readSearchParams() {
  */
 export function SettingsNativeRoot() {
 	const [{ section, vaultPath }, setSearchParams] = useState(readSearchParams);
-	const [settings, setSettings] = useState(loadSettings);
+	const settings = useSettings((s) => s);
 	const isMac = useMemo(() => isMacOS(), []);
-
-	useEffect(() => {
-		let cancelled = false;
-		void ensureSettingsLoaded().then(() => {
-			if (!cancelled) setSettings(loadSettings());
-		});
-		return () => {
-			cancelled = true;
-		};
-	}, []);
-
-	useEffect(() => {
-		return subscribeSettings((next) => {
-			setSettings(next);
-		});
-	}, []);
-
-	// Mirror main-window chrome (scale + interface/mono fonts) so pickers preview live.
-	useEffect(() => {
-		applyDocumentChrome({
-			uiScale: settings.uiScale,
-			interfaceFontFamily: settings.interfaceFontFamily,
-			monoFontFamily: settings.monoFontFamily,
-		});
-	}, [settings.uiScale, settings.interfaceFontFamily, settings.monoFontFamily]);
-
-	// Settings webview does not mount `useAppBootstrap`; apply locale here so
-	// Appearance → Language switches the settings UI immediately (Fix #437).
-	useEffect(() => {
-		const resolved = applyLocale(settings.locale);
-		if (!isTauri()) return;
-		void (async () => {
-			try {
-				await commands.setLocale(resolved);
-			} catch {
-				// Native menu keeps its previous locale; non-fatal.
-			}
-		})();
-	}, [settings.locale]);
 
 	useEffect(() => {
 		const onKeyDown = (event: KeyboardEvent) => {
@@ -102,7 +56,7 @@ export function SettingsNativeRoot() {
 
 	useEffect(
 		() =>
-			listenEventSafe(events.settingsSectionRequested, (next) => {
+			listenWindowEventSafe(events.settingsSectionRequested, (next) => {
 				handleSectionChange(next as SettingsSection);
 			}),
 		[handleSectionChange],
@@ -121,18 +75,15 @@ export function SettingsNativeRoot() {
 	}, []);
 
 	useEffect(
-		() => listenEventSafe(events.settingsVaultRequested, handleVaultChange),
+		() =>
+			listenWindowEventSafe(events.settingsVaultRequested, handleVaultChange),
 		[handleVaultChange],
 	);
 
-	const handleChange = useCallback(async (next: typeof settings) => {
-		const previous = loadSettings();
-		setSettings(next);
+	const handleChange = useCallback(async (next: AppSettings) => {
 		try {
-			await saveSettingsAsync(next);
+			await saveSettingsAsync(next, { rollbackOnError: true });
 		} catch (e) {
-			applyExternalSettings(previous);
-			setSettings(previous);
 			notifyError(errorMessage(e));
 		}
 	}, []);

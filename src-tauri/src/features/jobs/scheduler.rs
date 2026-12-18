@@ -1,0 +1,1568 @@
+//! Core [`JobCenter`] scheduler: enqueueing, deduplication, dependency
+//! wakeups, concurrency-capped draining, and cancellation orchestration.
+
+use super::queue::{
+    cancel_locked, deps_readiness, kind_concurrency, mark_running_locked, settle_locked,
+    DepsReadiness, JobCenterInner,
+};
+use super::runner::{emit_job_changed, renderer_offer_runner};
+use super::types::{
+    is_terminal_state, layout_analyze_concurrency, DepPolicy, ExecHost, ImportCap, Job, JobId,
+    JobKey, JobKind, JobLane, JobRunner, JobSnapshot, JobState, LayoutAnalyzeCap,
+    LayoutTranslateCap, RendererId, RunOutcome, StartOutcome, StartedJob,
+};
+use crate::core::fs::canonicalize_best_effort;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use tauri::Manager;
+use tokio::sync::Mutex;
+use tokio_util::sync::CancellationToken;
+
+/// Offload `canonicalize_best_effort` (which calls synchronous `fs::canonicalize`)
+/// onto Tokio's blocking pool so async worker threads never stall on disk I/O.
+pub(crate) async fn canonicalize_async(path: &Path) -> PathBuf {
+    let raw = path.to_path_buf();
+    let for_blocking = raw.clone();
+    tokio::task::spawn_blocking(move || canonicalize_best_effort(&for_blocking))
+        .await
+        .unwrap_or(raw)
+}
+
+/// Sender half of [`JobCenter::progress_reporter`]: safe to invoke from
+/// synchronous callbacks (including concurrent worker threads). Enforces
+/// monotonic progress (`0..=100`) and coalesces rapid bursts via a `watch` slot.
+#[derive(Clone)]
+pub struct ProgressSender {
+    tx: Arc<tokio::sync::watch::Sender<Option<(f32, String)>>>,
+}
+
+impl ProgressSender {
+    pub fn report(&self, progress: f32, phase: impl Into<String>) {
+        let clamped = progress.clamp(0.0, 100.0);
+        let phase = phase.into();
+        self.tx.send_if_modified(|slot| match slot {
+            Some((prev_p, prev_phase)) => {
+                let next_p = prev_p.max(clamped);
+                if (next_p - *prev_p).abs() < f32::EPSILON && *prev_phase == phase {
+                    false
+                } else {
+                    *prev_p = next_p;
+                    *prev_phase = phase;
+                    true
+                }
+            }
+            None => {
+                *slot = Some((clamped, phase));
+                true
+            }
+        });
+    }
+}
+
+/// Handle for the single ordered progress forwarder task. Call [`finish`] after
+/// the work callback has been dropped to flush the final tick before returning
+/// a terminal [`RunOutcome`]; dropping without `finish` aborts the task so late
+/// ticks can never race termination.
+pub struct ProgressHandle {
+    task: Option<tauri::async_runtime::JoinHandle<()>>,
+}
+
+impl ProgressHandle {
+    pub async fn finish(mut self) {
+        if let Some(task) = self.task.take() {
+            let _ = task.await;
+        }
+    }
+}
+
+impl Drop for ProgressHandle {
+    fn drop(&mut self) {
+        if let Some(task) = self.task.take() {
+            task.abort();
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct JobCenter {
+    pub(super) inner: Arc<Mutex<JobCenterInner>>,
+}
+
+impl JobCenter {
+    pub fn new() -> Self {
+        let center = Self {
+            inner: Arc::new(Mutex::new(JobCenterInner::default())),
+        };
+        // Renderer-executed kinds are part of the scheduler's offer/report
+        // protocol (no business feature involved), so this runner is built in
+        // instead of registered by a domain.
+        for &kind in JobKind::RENDERER {
+            center.register_runner(kind, Arc::new(renderer_offer_runner));
+        }
+        center
+    }
+
+    pub fn handle(&self) -> Self {
+        self.clone()
+    }
+
+    /// Seed the layout-analyze cap from the current settings backend.
+    pub fn with_layout_backend(backend: &str) -> Self {
+        let center = Self::new();
+        if let Ok(mut inner) = center.inner.try_lock() {
+            inner.layout_analyze_cap = LayoutAnalyzeCap(layout_analyze_concurrency(backend));
+        }
+        center
+    }
+
+    /// Seed the `Import` concurrency cap (chainable after
+    /// [`JobCenter::with_layout_backend`]).
+    pub fn with_import_concurrency(self, cap: usize) -> Self {
+        if let Ok(mut inner) = self.inner.try_lock() {
+            inner.import_cap = ImportCap(cap.max(1));
+        }
+        self
+    }
+
+    /// Seed the `LayoutTranslate` background-translation cap (chainable).
+    pub fn with_layout_translate_concurrency(self, cap: usize) -> Self {
+        if let Ok(mut inner) = self.inner.try_lock() {
+            inner.layout_translate_cap = LayoutTranslateCap(cap.max(1));
+        }
+        self
+    }
+
+    pub async fn set_layout_analyze_cap(&self, cap: usize) {
+        self.inner.lock().await.layout_analyze_cap = LayoutAnalyzeCap(cap.max(1));
+    }
+
+    pub async fn apply_import_concurrency(&self, cap: usize) {
+        self.inner.lock().await.import_cap = ImportCap(cap.max(1));
+    }
+
+    /// Update the `LayoutTranslate` cap after the setting changes. Callers
+    /// follow with `drain_and_spawn` so a raised cap starts queued papers.
+    pub async fn apply_layout_translate_concurrency(&self, cap: usize) {
+        self.inner.lock().await.layout_translate_cap = LayoutTranslateCap(cap.max(1));
+    }
+
+    pub async fn apply_layout_backend(&self, backend: &str) {
+        self.set_layout_analyze_cap(layout_analyze_concurrency(backend))
+            .await;
+    }
+
+    /// Register the runner that executes jobs of `kind`. Called by business
+    /// domains at app startup; registration happens before any job can run,
+    /// so the center is guaranteed to be idle.
+    pub fn register_runner(&self, kind: JobKind, runner: JobRunner) {
+        let mut inner = self
+            .inner
+            .try_lock()
+            .expect("job center is idle while runners are registered");
+        assert!(
+            inner.runners.insert(kind, runner).is_none(),
+            "duplicate runner for {kind:?}"
+        );
+    }
+
+    pub(crate) fn validate_runners(&self) {
+        let inner = self.inner.try_lock().expect("job center idle at setup");
+        for kind in JobKind::HOST {
+            #[cfg(any(target_os = "ios", target_os = "android"))]
+            if *kind == JobKind::JevSmartHighlights {
+                continue;
+            }
+            assert!(
+                inner.runners.contains_key(kind),
+                "missing runner for {kind:?}"
+            );
+        }
+    }
+
+    /// Register the settings reader `refresh_layout_backend` re-reads
+    /// (provided by the app assembly).
+    pub fn set_layout_backend_source(&self, source: impl Fn() -> String + Send + Sync + 'static) {
+        self.inner
+            .try_lock()
+            .expect("job center is idle while runners are registered")
+            .layout_backend_source = Some(Arc::new(source));
+    }
+
+    /// Register the per-kind backfill probe used by the reconcile commands
+    /// (provided by the owning domain, e.g. refs for the cite sidecar).
+    pub fn register_backfill_probe(
+        &self,
+        kind: JobKind,
+        probe: impl Fn(&Path, &str) -> bool + Send + Sync + 'static,
+    ) {
+        self.inner
+            .try_lock()
+            .expect("job center is idle while runners are registered")
+            .backfill_probes
+            .insert(kind, Arc::new(probe));
+    }
+
+    /// Whether the registered probe for `kind` says the paper needs a
+    /// backfill job. Kinds without a probe never need backfill.
+    pub async fn backfill_needed(&self, kind: JobKind, vault: &Path, path: &str) -> bool {
+        let Some(probe) = self.inner.lock().await.backfill_probes.get(&kind).cloned() else {
+            return false;
+        };
+        let vault = vault.to_path_buf();
+        let path = path.to_string();
+        tokio::task::spawn_blocking(move || probe(&vault, &path))
+            .await
+            .unwrap_or(false)
+    }
+
+    /// Re-read the registered layout-backend source (settings) and re-apply
+    /// the `LayoutAnalyze` concurrency cap. No-op when no source is
+    /// registered (headless / tests).
+    pub async fn refresh_layout_backend(&self) {
+        let source = self.inner.lock().await.layout_backend_source.clone();
+        if let Some(source) = source {
+            self.apply_layout_backend(&source()).await;
+        }
+    }
+
+    pub async fn enqueue_parse_refs(
+        &self,
+        vault: impl Into<PathBuf>,
+        path: impl Into<String>,
+        lane: JobLane,
+        force: bool,
+    ) -> JobSnapshot {
+        self.enqueue_core(JobKind::ParseRefs, vault, path, lane, force, None, None)
+            .await
+    }
+
+    /// Enqueue a citation existence check (`agentero-citation-check.json`).
+    pub async fn enqueue_citation_check(
+        &self,
+        vault: impl Into<PathBuf>,
+        path: impl Into<String>,
+        lane: JobLane,
+        force: bool,
+    ) -> JobSnapshot {
+        self.enqueue_core(JobKind::CitationCheck, vault, path, lane, force, None, None)
+            .await
+    }
+
+    /// Enqueue a tier-2 claim entailment check (same sidecar, `claims`).
+    pub async fn enqueue_claim_check(
+        &self,
+        vault: impl Into<PathBuf>,
+        path: impl Into<String>,
+        lane: JobLane,
+        force: bool,
+    ) -> JobSnapshot {
+        self.enqueue_core(JobKind::ClaimCheck, vault, path, lane, force, None, None)
+            .await
+    }
+
+    pub async fn enqueue_parse_body(
+        &self,
+        vault: impl Into<PathBuf>,
+        path: impl Into<String>,
+        lane: JobLane,
+        force: bool,
+        task_id: Option<String>,
+    ) -> JobSnapshot {
+        self.enqueue_core(JobKind::ParseBody, vault, path, lane, force, task_id, None)
+            .await
+    }
+
+    pub async fn enqueue_layout_analyze(
+        &self,
+        vault: impl Into<PathBuf>,
+        path: impl Into<String>,
+        lane: JobLane,
+        force: bool,
+    ) -> JobSnapshot {
+        self.enqueue_core(JobKind::LayoutAnalyze, vault, path, lane, force, None, None)
+            .await
+    }
+
+    /// Enqueue a background `LayoutTranslate` job that only starts after
+    /// `dependency` succeeded: layout analysis is its input, so a failed or
+    /// cancelled analysis settles it as `Skipped` instead of spending
+    /// translation requests on a missing sidecar.
+    pub async fn enqueue_layout_translate_after(
+        &self,
+        vault: impl Into<PathBuf>,
+        path: impl Into<String>,
+        lane: JobLane,
+        force: bool,
+        dependency: JobId,
+        params: Option<serde_json::Value>,
+    ) -> JobSnapshot {
+        self.enqueue_core_with_deps(
+            JobKind::LayoutTranslate,
+            vault,
+            Some(path.into()),
+            lane,
+            force,
+            None,
+            params,
+            vec![dependency],
+            DepPolicy::AllSucceeded,
+            None,
+        )
+        .await
+    }
+
+    /// Queue layout analysis and, when `auto_translate` is set, the dependent
+    /// background translation. Shared by import / download, manual reparse,
+    /// and bulk reparse so those entries queue the same pair.
+    ///
+    /// A dedupe hit returns the already-active layout job and does not retarget
+    /// an existing translation job's dependency; the translation stays queued
+    /// behind the job it was created for.
+    pub async fn enqueue_layout_analysis_with_translate(
+        &self,
+        vault: impl Into<PathBuf>,
+        path: impl Into<String>,
+        lane: JobLane,
+        force: bool,
+        auto_translate: bool,
+    ) -> (JobSnapshot, Option<JobSnapshot>) {
+        let vault = vault.into();
+        let path = path.into();
+        let layout = self
+            .enqueue_layout_analyze(vault.clone(), path.clone(), lane, force)
+            .await;
+        let translate = if auto_translate {
+            Some(
+                self.enqueue_layout_translate_after(
+                    vault,
+                    path,
+                    lane,
+                    force,
+                    JobId(layout.id.clone()),
+                    None,
+                )
+                .await,
+            )
+        } else {
+            None
+        };
+        (layout, translate)
+    }
+
+    pub async fn enqueue_download_assets(
+        &self,
+        vault: impl Into<PathBuf>,
+        path: impl Into<String>,
+        lane: JobLane,
+        force: bool,
+    ) -> JobSnapshot {
+        self.enqueue_core(
+            JobKind::DownloadAssets,
+            vault,
+            path,
+            lane,
+            force,
+            None,
+            None,
+        )
+        .await
+    }
+
+    pub async fn enqueue_recognize_metadata(
+        &self,
+        vault: impl Into<PathBuf>,
+        path: impl Into<String>,
+        lane: JobLane,
+        force: bool,
+    ) -> JobSnapshot {
+        self.enqueue_core(
+            JobKind::RecognizeMetadata,
+            vault,
+            path,
+            lane,
+            force,
+            None,
+            None,
+        )
+        .await
+    }
+
+    /// Interactive jobs retain the originating window's dialogs and local callbacks.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) async fn enqueue_window_job(
+        &self,
+        owner: RendererId,
+        kind: JobKind,
+        vault: impl Into<PathBuf>,
+        path: Option<String>,
+        lane: JobLane,
+        force: bool,
+        params: Option<serde_json::Value>,
+    ) -> JobSnapshot {
+        self.enqueue_core_with_deps(
+            kind,
+            vault,
+            path,
+            lane,
+            force,
+            None,
+            params,
+            Vec::new(),
+            DepPolicy::AllSucceeded,
+            Some(owner),
+        )
+        .await
+    }
+
+    /// Enqueue the global layout-model download. The model lives in the XDG
+    /// cache (no vault / paper target), so every trigger shares the empty
+    /// scope and concurrent re-triggers dedupe into one active job.
+    pub async fn enqueue_model_download(&self, lane: JobLane, force: bool) -> JobSnapshot {
+        self.enqueue_core_with_deps(
+            JobKind::ModelDownload,
+            "",
+            None,
+            lane,
+            force,
+            None,
+            None,
+            Vec::new(),
+            DepPolicy::AllSucceeded,
+            None,
+        )
+        .await
+    }
+
+    /// Enqueue a latexmk build. `path` is the .tex source (the job's identity
+    /// for dedupe / cancel-for-paper); `params` carries `{ texPath, engine }`
+    /// so the fingerprint folds in the engine choice.
+    pub async fn enqueue_latex_compile(
+        &self,
+        vault: impl Into<PathBuf>,
+        path: impl Into<String>,
+        lane: JobLane,
+        force: bool,
+        params: Option<serde_json::Value>,
+    ) -> JobSnapshot {
+        self.enqueue_core(
+            JobKind::LatexCompile,
+            vault,
+            path,
+            lane,
+            force,
+            None,
+            params,
+        )
+        .await
+    }
+
+    /// Enqueue a jEV smart-highlight pass for one paper.
+    pub async fn enqueue_jev_smart_highlights(
+        &self,
+        vault: impl Into<PathBuf>,
+        path: impl Into<String>,
+        lane: JobLane,
+        force: bool,
+    ) -> JobSnapshot {
+        self.enqueue_core(
+            JobKind::JevSmartHighlights,
+            vault,
+            path,
+            lane,
+            force,
+            None,
+            None,
+        )
+        .await
+    }
+
+    /// Shared enqueue path for every kind: normalize, dedupe on
+    /// (kind, vault, paper, fingerprint), then register on the lane.
+    /// Adding a new kind only needs a `JobKind` variant (with fingerprint +
+    /// concurrency cap) and a thin wrapper like the ones above.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) async fn enqueue_core(
+        &self,
+        kind: JobKind,
+        vault: impl Into<PathBuf>,
+        path: impl Into<String>,
+        lane: JobLane,
+        force: bool,
+        task_id: Option<String>,
+        params: Option<serde_json::Value>,
+    ) -> JobSnapshot {
+        let path = path.into();
+        self.enqueue_core_with_deps(
+            kind,
+            vault,
+            (!path.is_empty()).then_some(path),
+            lane,
+            force,
+            task_id,
+            params,
+            Vec::new(),
+            DepPolicy::AllSucceeded,
+            None,
+        )
+        .await
+    }
+
+    /// [`JobCenter::enqueue_core`] with scheduler dependencies. A dedupe hit
+    /// returns the existing active job unchanged, including its dependencies.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) async fn enqueue_core_with_deps(
+        &self,
+        kind: JobKind,
+        vault: impl Into<PathBuf>,
+        path: Option<String>,
+        lane: JobLane,
+        force: bool,
+        task_id: Option<String>,
+        params: Option<serde_json::Value>,
+        depends_on: Vec<JobId>,
+        dep_policy: DepPolicy,
+        owner: Option<RendererId>,
+    ) -> JobSnapshot {
+        let raw_vault = vault.into();
+        // `vault_id` keeps the caller's string verbatim: the frontend's own
+        // `getVaultPath()` string for frontend-initiated jobs, the Host's form
+        // for internal enqueues. Only `vault_path` below is canonicalized
+        // (filesystem operations + the `JobKey` dedupe identity).
+        let vault_id = raw_vault.to_string_lossy().to_string();
+        let vault_path = if vault_id.is_empty() {
+            raw_vault
+        } else {
+            canonicalize_async(&raw_vault).await
+        };
+        let paper_path = path.filter(|s| !s.is_empty());
+        let fingerprint = kind.fingerprint(force, params.as_ref());
+        let key = JobKey {
+            kind,
+            vault_path: vault_path.clone(),
+            paper_path: paper_path.clone(),
+            fingerprint: fingerprint.clone(),
+        };
+
+        let mut inner = self.inner.lock().await;
+        // A paper has one active document translation across all entrypoints.
+        if kind == JobKind::LayoutTranslate {
+            if let Some(existing) = inner.jobs.values().find(|job| {
+                job.kind == kind
+                    && job.vault_path == vault_path
+                    && job.paper_path == paper_path
+                    && matches!(job.state, JobState::Queued | JobState::Running)
+            }) {
+                return existing.snapshot();
+            }
+        }
+        if let Some(existing_id) = inner.active_keys.get(&key) {
+            if let Some(existing) = inner.jobs.get(existing_id) {
+                return existing.snapshot();
+            }
+        }
+
+        let seq = inner.bump_seq();
+        let id = JobId(uuid::Uuid::new_v4().to_string());
+        let job = Job {
+            id: id.clone(),
+            seq,
+            kind,
+            lane,
+            vault_path,
+            vault_id,
+            paper_path,
+            fingerprint,
+            depends_on,
+            dep_policy,
+            attempts: 0,
+            renderer_claimed: false,
+            state: JobState::Queued,
+            progress: Some(0.0),
+            phase: Some("queued".into()),
+            error: None,
+            force,
+            host: kind.exec_host(),
+            params,
+            task_id,
+        };
+        let snapshot = job.snapshot();
+        if let Some(owner) = owner {
+            inner.renderer_owners.insert(id.clone(), owner);
+        }
+        inner.active_keys.insert(key, id.clone());
+        inner.lanes.push(lane, id.clone());
+        inner.jobs.insert(id, job);
+        snapshot
+    }
+
+    /// Promote a translation and its queued prerequisites without interrupting
+    /// work that already owns a slot.
+    pub async fn focus_layout_translate(&self, job_id: &str) -> Vec<JobSnapshot> {
+        let mut inner = self.inner.lock().await;
+        let mut pending = vec![JobId(job_id.to_string())];
+        let mut seen = std::collections::HashSet::new();
+        let mut snapshots = Vec::new();
+        while let Some(id) = pending.pop() {
+            if !seen.insert(id.clone()) {
+                continue;
+            }
+            if !inner
+                .jobs
+                .get(&id)
+                .is_some_and(|job| job.state == JobState::Queued)
+            {
+                continue;
+            }
+            let seq = inner.bump_seq();
+            let job = inner.jobs.get_mut(&id).expect("queued job exists");
+            pending.extend(job.depends_on.clone());
+            job.lane = JobLane::Focus;
+            job.seq = seq;
+            snapshots.push(job.snapshot());
+            // Opening another paper also promotes its background jobs. An
+            // explicit translate action takes the next available slot.
+            inner.lanes.remove(&id);
+            inner.lanes.focus.push_front(id);
+        }
+        snapshots
+    }
+
+    /// Broadcast renderer offers execute in one window: every window gets the
+    /// `job:offer`, the first claim wins and the losers follow `job:changed`.
+    /// A reload gets a new instance and cannot replay the previous instance's writes.
+    /// Ownership is released when the job reaches a terminal state.
+    pub async fn claim_renderer(&self, job_id: &str, window: RendererId) -> bool {
+        let mut inner = self.inner.lock().await;
+        let id = JobId(job_id.to_string());
+        if !inner.jobs.get(&id).is_some_and(|job| {
+            job.kind.exec_host() == ExecHost::Renderer && job.state == JobState::Running
+        }) {
+            return false;
+        }
+        if inner
+            .renderer_owners
+            .entry(id.clone())
+            .or_insert_with(|| window.clone())
+            != &window
+        {
+            return false;
+        }
+        inner
+            .jobs
+            .get_mut(&id)
+            .expect("running job")
+            .renderer_claimed = true;
+        true
+    }
+
+    /// A window can switch vaults without unloading. Its unclaimed offers
+    /// cannot run in another renderer, even when that vault still has holders.
+    pub(crate) async fn cancel_unclaimed_for_window(
+        &self,
+        label: &str,
+        vault: &Path,
+    ) -> Vec<JobSnapshot> {
+        let mut inner = self.inner.lock().await;
+        let ids: Vec<_> = inner
+            .renderer_owners
+            .iter()
+            .filter(|(id, owner)| {
+                owner.label == label
+                    && inner
+                        .jobs
+                        .get(*id)
+                        .is_some_and(|job| job.vault_path == vault && !job.renderer_claimed)
+            })
+            .map(|(id, _)| id.clone())
+            .collect();
+        ids.iter()
+            .filter_map(|id| cancel_locked(&mut inner, id))
+            .collect()
+    }
+
+    pub async fn release_renderer(
+        &self,
+        app: &tauri::AppHandle,
+        label: &str,
+        instance: Option<&str>,
+    ) {
+        let snapshots: Vec<_> = {
+            let mut inner = self.inner.lock().await;
+            // A delayed Destroyed callback must not cancel work from a new
+            // window which already reused the old label.
+            if instance.is_none() && app.get_webview_window(label).is_some() {
+                return;
+            }
+            let ids: Vec<_> = inner
+                .renderer_owners
+                .iter()
+                .filter(|(_, owner)| {
+                    owner.label == label && instance.is_none_or(|id| id == owner.instance)
+                })
+                .map(|(id, _)| id.clone())
+                .collect();
+            ids.iter()
+                .filter_map(|id| cancel_locked(&mut inner, id))
+                .collect()
+        };
+        if !snapshots.is_empty() {
+            for snapshot in snapshots {
+                emit_job_changed(app, snapshot);
+            }
+            self.drain_and_spawn(app).await;
+        }
+    }
+
+    pub async fn promote_paper(&self, vault: &Path, path: &str) -> Vec<JobSnapshot> {
+        let vault = canonicalize_async(vault).await;
+        let mut snapshots = Vec::new();
+        let mut inner = self.inner.lock().await;
+        let ids: Vec<JobId> = inner
+            .jobs
+            .iter()
+            .filter(|(_, job)| {
+                job.state == JobState::Queued
+                    && job.vault_path == vault
+                    && job.paper_path.as_deref() == Some(path)
+            })
+            .map(|(id, _)| id.clone())
+            .collect();
+
+        for id in ids {
+            let seq = inner.bump_seq();
+            if let Some(job) = inner.jobs.get_mut(&id) {
+                job.lane = JobLane::Focus;
+                job.seq = seq;
+                snapshots.push(job.snapshot());
+            }
+            inner.lanes.promote_to_focus(&id);
+        }
+        snapshots
+    }
+
+    /// A user request keeps the slot and dedupe key while the executor stops.
+    /// Queued jobs and unclaimed offers have no worker to acknowledge a stop.
+    pub(super) async fn request_cancel(&self, job_id: &str) -> Option<JobSnapshot> {
+        let mut inner = self.inner.lock().await;
+        let id = JobId(job_id.to_owned());
+        let job = inner.jobs.get(&id)?;
+        if job.state != JobState::Running
+            || (job.host == ExecHost::Renderer && !job.renderer_claimed)
+        {
+            return cancel_locked(&mut inner, &id);
+        }
+        inner.cancel_tokens.get(&id)?.cancel();
+        let seq = inner.bump_seq();
+        let job = inner.jobs.get_mut(&id)?;
+        job.phase = Some("cancelling".into());
+        job.seq = seq;
+        Some(job.snapshot())
+    }
+
+    /// Invalidate work immediately when its target or owning window goes away.
+    pub async fn cancel(&self, job_id: &str) -> bool {
+        let mut inner = self.inner.lock().await;
+        cancel_locked(&mut inner, &JobId(job_id.to_owned())).is_some()
+    }
+
+    /// Cancel every active (queued or running) job across all vaults, e.g. on
+    /// app shutdown. Signals every running job's cancellation token so child
+    /// processes and long-running requests terminate promptly.
+    pub async fn cancel_all(&self) -> Vec<JobSnapshot> {
+        let mut inner = self.inner.lock().await;
+        let ids: Vec<JobId> = inner
+            .jobs
+            .iter()
+            .filter(|(_, job)| !is_terminal_state(job.state))
+            .map(|(id, _)| id.clone())
+            .collect();
+        ids.iter()
+            .filter_map(|id| cancel_locked(&mut inner, id))
+            .collect()
+    }
+
+    pub(super) async fn cancel_matching(
+        &self,
+        vault: &Path,
+        matches: impl Fn(&Job) -> bool,
+    ) -> Vec<JobSnapshot> {
+        let vault = canonicalize_async(vault).await;
+        let mut inner = self.inner.lock().await;
+        let ids: Vec<_> = inner
+            .jobs
+            .iter()
+            .filter(|(_, job)| {
+                job.vault_path == vault && !is_terminal_state(job.state) && matches(job)
+            })
+            .map(|(id, _)| id.clone())
+            .collect();
+        ids.iter()
+            .filter_map(|id| cancel_locked(&mut inner, id))
+            .collect()
+    }
+
+    /// Cancel every queued/running job for one paper (or for papers nested
+    /// under `rel`), e.g. when the paper folder moves to the recycle bin.
+    /// Returns the snapshots of the cancelled jobs so callers can emit
+    /// `job:changed` and drain freed slots.
+    pub async fn cancel_for_paper(&self, vault: &Path, rel: &str) -> Vec<JobSnapshot> {
+        let prefix = format!("{rel}/");
+        self.cancel_matching(vault, |job| {
+            job.paper_path
+                .as_deref()
+                .is_some_and(|p| p == rel || p.starts_with(&prefix))
+        })
+        .await
+    }
+
+    /// Cancel every queued/running job for one vault, e.g. when the app
+    /// switches away from that vault and releases its session resources.
+    /// Returns the snapshots of the cancelled jobs so callers can emit
+    /// `job:changed` and drain freed slots.
+    pub async fn cancel_for_vault(&self, vault: &Path) -> Vec<JobSnapshot> {
+        self.cancel_matching(vault, |_| true).await
+    }
+
+    /// Returns true if there is an active (Queued or Running) job of `kind`
+    /// targeting `path` in `vault`.
+    pub async fn has_active_job_of_kind(&self, vault: &Path, path: &str, kind: JobKind) -> bool {
+        let vault = canonicalize_async(vault).await;
+        let inner = self.inner.lock().await;
+        inner.jobs.values().any(|j| {
+            j.vault_path == vault
+                && j.paper_path.as_deref() == Some(path)
+                && j.kind == kind
+                && matches!(j.state, JobState::Queued | JobState::Running)
+        })
+    }
+
+    /// Current snapshot for a job id, if it exists.
+    pub async fn snapshot(&self, job_id: &str) -> Option<JobSnapshot> {
+        let inner = self.inner.lock().await;
+        inner
+            .jobs
+            .get(&JobId(job_id.to_string()))
+            .map(Job::snapshot)
+    }
+
+    pub async fn list(&self, vault: Option<&Path>, path: Option<&str>) -> Vec<JobSnapshot> {
+        self.list_filtered(vault, path, false).await
+    }
+
+    pub(super) async fn list_filtered(
+        &self,
+        vault: Option<&Path>,
+        path: Option<&str>,
+        active_only: bool,
+    ) -> Vec<JobSnapshot> {
+        let vault = match vault {
+            Some(v) => Some(canonicalize_async(v).await),
+            None => None,
+        };
+        let inner = self.inner.lock().await;
+        inner
+            .jobs
+            .values()
+            .filter(|job| {
+                (!active_only || !is_terminal_state(job.state))
+                    && vault.as_ref().is_none_or(|vault| &job.vault_path == vault)
+                    && path.is_none_or(|path| job.paper_path.as_deref() == Some(path))
+            })
+            .map(Job::snapshot)
+            .collect()
+    }
+
+    pub async fn try_start(&self, job_id: &str) -> StartOutcome {
+        let mut inner = self.inner.lock().await;
+        let id = JobId(job_id.to_string());
+        let readiness = {
+            let Some(job) = inner.jobs.get(&id) else {
+                return StartOutcome::Waiting;
+            };
+            if job.state != JobState::Queued {
+                return StartOutcome::Waiting;
+            }
+            deps_readiness(&inner, job)
+        };
+        match readiness {
+            DepsReadiness::Pending => StartOutcome::Waiting,
+            DepsReadiness::Unreachable => {
+                let job = inner.jobs.get_mut(&id).expect("job exists");
+                job.phase = Some("dependency failed".into());
+                let snapshot =
+                    settle_locked(&mut inner, &id, JobState::Skipped).expect("queued job");
+                StartOutcome::Skipped(snapshot)
+            }
+            DepsReadiness::Ready => {
+                let Some(kind) = inner.jobs.get(&id).map(|job| job.kind) else {
+                    return StartOutcome::Waiting;
+                };
+                // Honor Focus > Normal > Idle queue-head ordering for every
+                // job kind, including dependency wakeups and direct enqueue tails.
+                let first = [&inner.lanes.focus, &inner.lanes.normal, &inner.lanes.idle]
+                    .into_iter()
+                    .flat_map(|queue| queue.iter())
+                    .find(|candidate| {
+                        inner.jobs.get(*candidate).is_some_and(|job| {
+                            job.kind == kind
+                                && job.state == JobState::Queued
+                                && deps_readiness(&inner, job) == DepsReadiness::Ready
+                        })
+                    });
+                if first.is_some_and(|first| first != &id) {
+                    return StartOutcome::Waiting;
+                }
+                let running = inner.running_by_kind.get(&kind).copied().unwrap_or(0);
+                if running >= kind_concurrency(&inner, kind) {
+                    // Kind is at its concurrency cap; stay queued until a slot
+                    // frees and the post-finish drain re-tries this job.
+                    return StartOutcome::Waiting;
+                }
+                match mark_running_locked(&mut inner, &id) {
+                    Some(started) => StartOutcome::Started(started),
+                    None => StartOutcome::Waiting,
+                }
+            }
+        }
+    }
+
+    /// Re-evaluate every `Queued` job whose `depends_on` includes `finished_id`,
+    /// now that it has settled. Callers spawn the returned `Started` jobs and
+    /// emit `job:changed` for `Skipped` ones; `Waiting` entries are left queued.
+    pub(super) async fn wake_dependents(&self, finished_id: &str) -> Vec<StartOutcome> {
+        let finished = JobId(finished_id.to_string());
+        let candidate_ids: Vec<JobId> = {
+            let inner = self.inner.lock().await;
+            inner
+                .jobs
+                .values()
+                .filter(|job| job.state == JobState::Queued && job.depends_on.contains(&finished))
+                .map(|job| job.id.clone())
+                .collect()
+        };
+        let mut outcomes = Vec::with_capacity(candidate_ids.len());
+        for id in candidate_ids {
+            outcomes.push(self.try_start(&id.0).await);
+        }
+        outcomes
+    }
+
+    /// Shared runner skeleton: announce the started job, await the kind-specific
+    /// `work`, map its [`RunOutcome`] onto `finish`, then wake dependents.
+    /// `work` receives a center handle, the app handle and the started job; it
+    /// must not call `finish` itself. Public so business domains can build
+    /// their registered runners on it. Boxed to avoid an unresolvable
+    /// recursive opaque-`Future` type: runners call
+    /// `wake_and_spawn_dependents`, which may spawn and run this same
+    /// skeleton for a newly-ready dependent job.
+    pub fn run_job<F, Fut>(
+        self,
+        app: tauri::AppHandle,
+        started: StartedJob,
+        work: F,
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send>>
+    where
+        F: FnOnce(JobCenter, tauri::AppHandle, StartedJob) -> Fut + Send + 'static,
+        Fut: std::future::Future<Output = RunOutcome> + Send + 'static,
+    {
+        Box::pin(async move {
+            let job_id = started.snapshot.id.clone();
+            let token = started.cancel_token.clone();
+            let outcome = if token.is_cancelled() {
+                RunOutcome::Cancelled
+            } else {
+                emit_job_changed(&app, started.snapshot.clone());
+                match work(self.handle(), app.clone(), started).await {
+                    RunOutcome::Failed(_) if token.is_cancelled() => RunOutcome::Cancelled,
+                    result => result,
+                }
+            };
+            let snapshot = match outcome {
+                RunOutcome::Succeeded => {
+                    self.finish(
+                        &job_id,
+                        JobState::Succeeded,
+                        Some(100.0),
+                        Some("completed"),
+                        None,
+                    )
+                    .await
+                }
+                RunOutcome::SucceededWithPhase(phase) => {
+                    self.finish(
+                        &job_id,
+                        JobState::Succeeded,
+                        Some(100.0),
+                        Some(&phase),
+                        None,
+                    )
+                    .await
+                }
+                RunOutcome::Failed(error) => {
+                    self.finish(&job_id, JobState::Failed, None, Some("failed"), error)
+                        .await
+                }
+                RunOutcome::FailedWithPhase { phase, error } => {
+                    self.finish(&job_id, JobState::Failed, None, Some(phase), Some(error))
+                        .await
+                }
+                RunOutcome::Cancelled => {
+                    self.finish(&job_id, JobState::Cancelled, None, Some("cancelled"), None)
+                        .await
+                }
+            };
+            if let Some(snapshot) = snapshot {
+                emit_job_changed(&app, snapshot);
+            }
+            self.wake_and_spawn_dependents(&app, &job_id).await;
+        })
+    }
+
+    /// Run the registered runner for a job `try_start` just moved to `Running`
+    /// and supervise it to completion. The runner executes in a child task so
+    /// a panic inside it surfaces here as a join error instead of silently
+    /// skipping the finish bookkeeping — an unsupervised crash would hold the
+    /// kind's concurrency slot and dedupe key forever, wedging every later job
+    /// of that kind in `Queued`. On crash the job is marked `Failed`,
+    /// `job:changed` is emitted and freed slots drain the queue. The job's
+    /// cancel token is indexed by task id ([`is_task_cancelled`]) for the
+    /// runner's lifetime and cleaned up on every exit path. A missing runner fails the job and releases its slot.
+    pub async fn run_started(&self, app: &tauri::AppHandle, started: StartedJob) {
+        let runner = {
+            let inner = self.inner.lock().await;
+            inner.runners.get(&started.snapshot.kind).cloned()
+        };
+        let Some(runner) = runner else {
+            let id = &started.snapshot.id;
+            if let Some(snapshot) = self
+                .finish(
+                    id,
+                    JobState::Failed,
+                    None,
+                    Some("failed"),
+                    Some(format!(
+                        "No runner registered for {:?}",
+                        started.snapshot.kind
+                    )),
+                )
+                .await
+            {
+                emit_job_changed(app, snapshot);
+            }
+            self.wake_and_spawn_dependents(app, id).await;
+            return;
+        };
+        let job_id = started.snapshot.id.clone();
+        let registration = started.registration.clone();
+        let center = self.handle();
+        let runner_app = app.clone();
+        let join = tauri::async_runtime::spawn(async move {
+            runner(center, runner_app, started).await;
+        })
+        .await;
+        // A successor may already own this task id. Drop only our registration.
+        drop(registration);
+        if let Err(err) = join {
+            if let Some(snapshot) = self.settle_crashed_runner(&job_id, &err).await {
+                emit_job_changed(app, snapshot);
+            }
+            // The crashed runner never reached its own wake/drain tail.
+            self.wake_and_spawn_dependents(app, &job_id).await;
+        }
+    }
+
+    /// Crash half of the `run_started` supervisor: mark the job `Failed`
+    /// (which releases its concurrency slot and dedupe key) so the queue for
+    /// that kind keeps moving. Returns the terminal snapshot to emit, or
+    /// `None` when the job already settled (e.g. cancelled mid-run), in which
+    /// case `finish` keeps the earlier terminal state.
+    pub(super) async fn settle_crashed_runner(
+        &self,
+        job_id: &str,
+        err: &tauri::Error,
+    ) -> Option<JobSnapshot> {
+        log::error!(
+            target: "agentero::jobs",
+            "job runner crashed: id={job_id} error={err}"
+        );
+        self.finish(
+            job_id,
+            JobState::Failed,
+            None,
+            Some("failed"),
+            Some(format!("job runner crashed: {err}")),
+        )
+        .await
+    }
+
+    /// Spawn the runner for a job `try_start` just moved to `Running`.
+    pub fn spawn_runner(&self, app: &tauri::AppHandle, started: StartedJob) {
+        let center = self.handle();
+        let app = app.clone();
+        tauri::async_runtime::spawn(async move {
+            center.run_started(&app, started).await;
+        });
+    }
+
+    /// Wake `Queued` jobs depending on `finished_id` and spawn any that became
+    /// runnable; emits `job:changed` for jobs that transitioned to `Skipped`.
+    pub(super) async fn wake_and_spawn_dependents(
+        &self,
+        app: &tauri::AppHandle,
+        finished_id: &str,
+    ) {
+        for outcome in self.wake_dependents(finished_id).await {
+            match outcome {
+                StartOutcome::Started(started) => self.spawn_runner(app, started),
+                StartOutcome::Skipped(snapshot) => emit_job_changed(app, snapshot),
+                StartOutcome::Waiting => {}
+            }
+        }
+        self.drain_and_spawn(app).await;
+    }
+
+    /// Start any `Queued` job whose dependencies are ready and whose kind has
+    /// a free concurrency slot, spawning its runner. Runs after every finish so
+    /// a freed slot progresses the queue (lane order: focus, normal, idle).
+    ///
+    /// Jobs whose dependencies can never be satisfied (a failed / cancelled
+    /// dependency under `AllSucceeded`, including a job cancelled without the
+    /// finish path) are settled as `Skipped` here, so a dependent
+    /// `LayoutTranslate` never stays queued forever after its layout analysis
+    /// is cancelled.
+    pub async fn drain_and_spawn(&self, app: &tauri::AppHandle) {
+        loop {
+            let candidate = {
+                let inner = self.inner.lock().await;
+                let mut found = None;
+                'outer: for queue in [&inner.lanes.focus, &inner.lanes.normal, &inner.lanes.idle] {
+                    for id in queue {
+                        let Some(job) = inner.jobs.get(id) else {
+                            continue;
+                        };
+                        if job.state != JobState::Queued {
+                            continue;
+                        }
+                        let readiness = deps_readiness(&inner, job);
+                        if readiness == DepsReadiness::Unreachable {
+                            // `try_start` turns this into `Skipped` + emit; it
+                            // needs no slot, so do not wait on the kind's cap.
+                            found = Some(id.clone());
+                            break 'outer;
+                        }
+                        if readiness != DepsReadiness::Ready {
+                            continue;
+                        }
+                        let kind = job.kind;
+                        let running = inner.running_by_kind.get(&kind).copied().unwrap_or(0);
+                        if running >= kind_concurrency(&inner, kind) {
+                            continue;
+                        }
+                        found = Some(id.clone());
+                        break 'outer;
+                    }
+                }
+                found
+            };
+            let Some(id) = candidate else {
+                return;
+            };
+            match self.try_start(&id.0).await {
+                StartOutcome::Started(started) => self.spawn_runner(app, started),
+                StartOutcome::Skipped(snapshot) => emit_job_changed(app, snapshot),
+                // Slot filled between the scan and try_start, or not startable;
+                // stop draining and let the next finish re-try.
+                StartOutcome::Waiting => return,
+            }
+        }
+    }
+
+    /// Announce an enqueued job (`job:changed`), then start it if it is ready
+    /// and holds head-of-line for its kind (or drain any higher-priority ready
+    /// work waiting ahead of it). Always emits `Skipped` on unsatisfiable deps.
+    pub async fn announce_and_start(
+        &self,
+        app: &tauri::AppHandle,
+        snapshot: JobSnapshot,
+    ) -> JobSnapshot {
+        emit_job_changed(app, snapshot.clone());
+        match self.try_start(&snapshot.id).await {
+            StartOutcome::Started(started) => self.spawn_runner(app, started),
+            StartOutcome::Skipped(skipped) => emit_job_changed(app, skipped),
+            StartOutcome::Waiting => {
+                self.drain_and_spawn(app).await;
+            }
+        }
+        snapshot
+    }
+
+    /// Unified enqueue + announce + start path for IPC commands and global jobs.
+    pub async fn submit_and_spawn<F, Fut>(&self, app: &tauri::AppHandle, enqueue: F) -> JobSnapshot
+    where
+        F: FnOnce() -> Fut,
+        Fut: std::future::Future<Output = JobSnapshot>,
+    {
+        let snapshot = enqueue().await;
+        self.announce_and_start(app, snapshot).await
+    }
+
+    /// Unified enqueue + announce + start path for vault-scoped background
+    /// follow-ups: atomically checks `VaultHolders::is_held` under the session
+    /// transition gate so late follow-ups can never slip in after vault release.
+    pub async fn submit_if_held_and_spawn<F, Fut>(
+        &self,
+        app: &tauri::AppHandle,
+        vault: &Path,
+        enqueue: F,
+    ) -> Option<JobSnapshot>
+    where
+        F: FnOnce() -> Fut,
+        Fut: std::future::Future<Output = JobSnapshot>,
+    {
+        let key = canonicalize_async(vault)
+            .await
+            .to_string_lossy()
+            .into_owned();
+        let snapshot = {
+            let holders = app.state::<crate::core::vault_session::VaultHolders>();
+            let _transition = holders.lock_transition().await;
+            if !holders.is_held(&key) {
+                return None;
+            }
+            enqueue().await
+        };
+        Some(self.announce_and_start(app, snapshot).await)
+    }
+
+    /// Spawn a single ordered, monotonic progress forwarder for synchronous
+    /// runner callbacks (replaces unconstrained per-tick `spawn`s).
+    pub fn progress_reporter(
+        &self,
+        app: tauri::AppHandle,
+        job_id: String,
+    ) -> (ProgressSender, ProgressHandle) {
+        let (tx, mut rx) = tokio::sync::watch::channel::<Option<(f32, String)>>(None);
+        let center = self.handle();
+        let task = tauri::async_runtime::spawn(async move {
+            let mut last_reported: Option<(f32, String)> = None;
+            loop {
+                let next = rx.borrow_and_update().clone();
+                if let Some((progress, phase)) = next {
+                    let unchanged = last_reported.as_ref().is_some_and(|(p, ph)| {
+                        (*p - progress).abs() < f32::EPSILON && *ph == phase
+                    });
+                    if !unchanged {
+                        center
+                            .report_progress(&app, &job_id, progress, phase.clone())
+                            .await;
+                        last_reported = Some((progress, phase));
+                    }
+                }
+                if rx.changed().await.is_err() {
+                    let final_val = rx.borrow_and_update().clone();
+                    if let Some((progress, phase)) = final_val {
+                        let unchanged = last_reported.as_ref().is_some_and(|(p, ph)| {
+                            (*p - progress).abs() < f32::EPSILON && *ph == phase
+                        });
+                        if !unchanged {
+                            center.report_progress(&app, &job_id, progress, phase).await;
+                        }
+                    }
+                    break;
+                }
+            }
+        });
+        (
+            ProgressSender { tx: Arc::new(tx) },
+            ProgressHandle { task: Some(task) },
+        )
+    }
+
+    /// Merge keys into a running job's `params` (e.g. soft warnings before
+    /// `Succeeded`). No-op when the job is missing or already terminal.
+    pub async fn merge_running_job_params(&self, job_id: &str, patch: serde_json::Value) {
+        let mut inner = self.inner.lock().await;
+        let id = JobId(job_id.to_string());
+        if !inner
+            .jobs
+            .get(&id)
+            .is_some_and(|job| job.state == JobState::Running)
+        {
+            return;
+        }
+        let seq = inner.bump_seq();
+        let Some(job) = inner.jobs.get_mut(&id) else {
+            return;
+        };
+        job.seq = seq;
+        Self::merge_params(job, patch);
+    }
+
+    pub(super) fn merge_params(job: &mut Job, patch: serde_json::Value) {
+        let mut params = job.params.take().unwrap_or_else(|| serde_json::json!({}));
+        match (params.as_object_mut(), patch.as_object()) {
+            (Some(dst), Some(src)) => {
+                for (k, v) in src {
+                    dst.insert(k.clone(), v.clone());
+                }
+            }
+            _ => params = patch,
+        }
+        job.params = Some(params);
+    }
+
+    pub(super) async fn finish(
+        &self,
+        job_id: &str,
+        state: JobState,
+        progress: Option<f32>,
+        phase: Option<&str>,
+        error: Option<String>,
+    ) -> Option<JobSnapshot> {
+        let mut inner = self.inner.lock().await;
+        let id = JobId(job_id.to_string());
+        let job = inner.jobs.get_mut(&id)?;
+        // A late runner must not overwrite cancellation or a renderer report.
+        if is_terminal_state(job.state) {
+            return None;
+        }
+        job.progress = progress;
+        job.phase = phase.map(str::to_string);
+        job.error = error;
+        settle_locked(&mut inner, &id, state)
+    }
+
+    /// Publish the exact snapshot updated under the lock, never a later re-read.
+    pub async fn report_progress(
+        &self,
+        app: &tauri::AppHandle,
+        job_id: &str,
+        progress: f32,
+        phase: String,
+    ) {
+        if let Some(snapshot) = self
+            .job_report(job_id, Some(progress), Some(phase), None, None)
+            .await
+        {
+            emit_job_changed(app, snapshot);
+        }
+    }
+
+    // Host runners are already bound to the job. Renderer reports enter only
+    // through report_renderer, which checks the caller before mutating anything.
+    pub async fn job_report(
+        &self,
+        job_id: &str,
+        progress: Option<f32>,
+        phase: Option<String>,
+        error: Option<String>,
+        state: Option<JobState>,
+    ) -> Option<JobSnapshot> {
+        let mut inner = self.inner.lock().await;
+        Self::apply_report(
+            &mut inner,
+            &JobId(job_id.to_owned()),
+            progress,
+            phase,
+            error,
+            state,
+            None,
+        )
+    }
+
+    pub(super) async fn report_renderer(
+        &self,
+        label: &str,
+        args: super::commands::JobReportArgs,
+    ) -> Option<JobSnapshot> {
+        let mut inner = self.inner.lock().await;
+        let id = JobId(args.job_id);
+        let owner = inner.renderer_owners.get(&id)?;
+        let job = inner.jobs.get(&id)?;
+        if !job.renderer_claimed || owner.label != label || owner.instance != args.instance {
+            return None;
+        }
+        // Translation progress is the only renderer output in the snapshot.
+        // A patch must never be allowed to rewrite the job's input.
+        if let Some(patch) = &args.params {
+            let fields = patch.as_object()?;
+            if job.kind != JobKind::LayoutTranslate
+                || fields.len() != 1
+                || !fields.contains_key("layoutTranslate")
+            {
+                return None;
+            }
+        }
+        Self::apply_report(
+            &mut inner,
+            &id,
+            args.progress,
+            args.phase,
+            args.error,
+            args.state,
+            args.params,
+        )
+    }
+
+    pub(super) fn apply_report(
+        inner: &mut JobCenterInner,
+        id: &JobId,
+        progress: Option<f32>,
+        phase: Option<String>,
+        error: Option<String>,
+        state: Option<JobState>,
+        patch: Option<serde_json::Value>,
+    ) -> Option<JobSnapshot> {
+        {
+            let job = inner.jobs.get(id)?;
+            if job.state != JobState::Running || state == Some(JobState::Queued) {
+                return None;
+            }
+        }
+        let cancelled = inner
+            .cancel_tokens
+            .get(id)
+            .is_some_and(CancellationToken::is_cancelled);
+        if cancelled && !state.is_some_and(is_terminal_state) {
+            return None;
+        }
+        let terminal = state.filter(|s| is_terminal_state(*s));
+        let non_terminal_seq = if terminal.is_none() {
+            Some(inner.bump_seq())
+        } else {
+            None
+        };
+        let job = inner.jobs.get_mut(id)?;
+        if cancelled {
+            job.phase = None;
+        }
+        if let Some(patch) = patch {
+            Self::merge_params(job, patch);
+        }
+        if progress.is_some() {
+            job.progress = progress;
+        }
+        if phase.is_some() {
+            job.phase = phase;
+        }
+        if error.is_some() {
+            job.error = error;
+        }
+        if let Some(next) = terminal {
+            return settle_locked(inner, id, next);
+        }
+        if let Some(seq) = non_terminal_seq {
+            job.seq = seq;
+        }
+        Some(job.snapshot())
+    }
+
+    pub(super) async fn wait_for_terminal(
+        &self,
+        job_id: &str,
+        timeout: std::time::Duration,
+    ) -> Option<JobState> {
+        let id = JobId(job_id.to_owned());
+        let waiter = {
+            let mut inner = self.inner.lock().await;
+            let state = inner.jobs.get(&id)?.state;
+            if is_terminal_state(state) {
+                return Some(state);
+            }
+            inner
+                .terminal_waiters
+                .entry(id.clone())
+                .or_default()
+                .clone()
+        };
+        let _ = tokio::time::timeout(timeout, waiter.notified()).await;
+        let mut inner = self.inner.lock().await;
+        inner.terminal_waiters.remove(&id);
+        let state = inner.jobs.get(&id)?.state;
+        is_terminal_state(state).then_some(state)
+    }
+
+    #[cfg(test)]
+    pub(super) async fn mark_succeeded_for_test(&self, job_id: &str) {
+        self.finish(
+            job_id,
+            JobState::Succeeded,
+            Some(100.0),
+            Some("completed"),
+            None,
+        )
+        .await;
+    }
+
+    #[cfg(test)]
+    pub(super) async fn next_queued_for_test(&self) -> Option<String> {
+        self.inner.lock().await.lanes.next_eligible().map(|id| id.0)
+    }
+
+    #[cfg(test)]
+    pub(super) async fn enqueue_for_test(
+        &self,
+        kind: JobKind,
+        vault: PathBuf,
+        path: &str,
+        depends_on: Vec<JobId>,
+        dep_policy: DepPolicy,
+    ) -> JobId {
+        let mut inner = self.inner.lock().await;
+        let seq = inner.bump_seq();
+        let id = JobId(uuid::Uuid::new_v4().to_string());
+        let job = Job {
+            id: id.clone(),
+            seq,
+            kind,
+            lane: JobLane::Normal,
+            vault_path: canonicalize_best_effort(&vault),
+            vault_id: vault.to_string_lossy().to_string(),
+            paper_path: (!path.is_empty()).then(|| path.to_string()),
+            fingerprint: format!("test:{}", id.0),
+            depends_on,
+            dep_policy,
+            attempts: 0,
+            renderer_claimed: false,
+            state: JobState::Queued,
+            progress: Some(0.0),
+            phase: Some("queued".into()),
+            error: None,
+            force: false,
+            host: kind.exec_host(),
+            params: None,
+            task_id: None,
+        };
+        inner.lanes.push(JobLane::Normal, id.clone());
+        inner.jobs.insert(id.clone(), job);
+        id
+    }
+
+    #[cfg(test)]
+    pub(super) async fn state_for_test(&self, job_id: &str) -> Option<JobState> {
+        let inner = self.inner.lock().await;
+        inner.jobs.get(&JobId(job_id.to_string())).map(|j| j.state)
+    }
+
+    #[cfg(test)]
+    pub(super) async fn running_count_for_test(&self, kind: JobKind) -> usize {
+        self.inner
+            .lock()
+            .await
+            .running_by_kind
+            .get(&kind)
+            .copied()
+            .unwrap_or(0)
+    }
+
+    #[cfg(test)]
+    pub(super) async fn cancel_token_count_for_test(&self) -> usize {
+        self.inner.lock().await.cancel_tokens.len()
+    }
+}
+
+impl Default for JobCenter {
+    fn default() -> Self {
+        Self::new()
+    }
+}

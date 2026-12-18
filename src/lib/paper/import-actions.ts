@@ -6,10 +6,8 @@
 
 import i18n from "@/i18n";
 import { track } from "@/lib/activity";
-import { isBackgroundTaskCancelledError } from "@/lib/core/background-tasks";
 import { errorText } from "@/lib/core/error";
-import { logger } from "@/lib/core/logger";
-import { notifyError, notifySuccess, notifyWarning } from "@/lib/core/notify";
+import { isBackgroundTaskCancelledError } from "@/lib/jobs/background-tasks";
 import {
 	awaitTaskSettled,
 	cancelTask,
@@ -18,7 +16,7 @@ import {
 	reportTaskPhase,
 	type TaskExecutorContext,
 	throwIfTaskCancelled,
-} from "@/lib/core/tasks";
+} from "@/lib/jobs/tasks";
 import { currentLookupParentDir } from "@/lib/paper/library-actions";
 import {
 	libraryStore,
@@ -43,12 +41,14 @@ import {
 } from "@/lib/paper/lookup-diagnostics";
 import { notifyOpenReviewDownloadIssue } from "@/lib/paper/openreview-download";
 import { enqueuePaperLayoutAnalysis } from "@/lib/pdf/layout";
-import { getSettings } from "@/lib/settings/react-store";
+import { logger } from "@/lib/platform/logger";
+import { getSettings } from "@/lib/settings/store";
 import {
 	cleanupImportTempPaths,
 	isImportTempPath,
 	normalizeDroppedPath,
 } from "@/lib/shell/external-file-drop";
+import { notifyError, notifySuccess, notifyWarning } from "@/lib/shell/notify";
 import {
 	addPaperSearchDraft,
 	bumpLookupOpenSignal,

@@ -2,9 +2,9 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { mergeTranslateRefresh } from "@/components/viewer/pdf/hooks/use-pdf-marks-io";
 import { usePdfSelectionTranslate } from "@/components/viewer/pdf/hooks/use-pdf-selection-translate";
 import { createTranslateRecord } from "@/lib/pdf/translate/io";
-import type { RunSelectionTranslateOptions } from "@/lib/pdf/translate/run-selection";
 import { parsePdfTranslateRecord } from "@/lib/pdf/translate/schema";
 import type { PdfTranslateRecord } from "@/lib/pdf/translate/types";
+import type { RunSelectionTranslateOptions } from "@/lib/translate/selection/run-selection";
 
 const mocks = vi.hoisted(() => ({
 	write: vi.fn<(...args: unknown[]) => Promise<void>>(),
@@ -30,7 +30,7 @@ vi.mock("react-i18next", async (importOriginal) => ({
 	...(await importOriginal<typeof import("react-i18next")>()),
 	useTranslation: () => ({ t: (key: string) => key }),
 }));
-vi.mock("@/lib/core/notify", () => ({ notifyError: mocks.notify }));
+vi.mock("@/lib/shell/notify", () => ({ notifyError: mocks.notify }));
 vi.mock("@/lib/agent", () => ({
 	cancelAgentRun: mocks.cancel,
 	disposeAgentRun: ({ disposedRef }: { disposedRef: { current: boolean } }) => {

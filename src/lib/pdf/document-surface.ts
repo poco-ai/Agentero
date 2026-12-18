@@ -1,4 +1,3 @@
-import { useSyncExternalStore } from "react";
 import { stripEmbedPdfRevision } from "@/lib/pdf/document-id";
 import { normalizePathKey } from "@/lib/vault/path";
 import { findTranslationSourceId } from "@/lib/workspace/tabs/translation-split";
@@ -93,35 +92,4 @@ export function pdfTranslationPaneOpen(
 		.some(
 			(tab) => tab.pane === "translation" && normalizePathKey(tab.path) === key,
 		);
-}
-
-export function usePdfTranslationSourceId(docId: string): string | null {
-	return useSyncExternalStore(
-		subscribePdfDocumentSurfaces,
-		() => pdfTranslationSourceId(docId),
-		() => pdfTranslationSourceId(docId),
-	);
-}
-
-/** React binding: re-render when any surface's tab set changes. */
-export function usePdfDocumentSurface(
-	docId: string,
-): PdfDocumentSurface | null {
-	return useSyncExternalStore(
-		subscribePdfDocumentSurfaces,
-		() => pdfSurfaceForDocument(docId),
-		() => pdfSurfaceForDocument(docId),
-	);
-}
-
-/** React binding for {@link pdfTranslationPaneOpen}. */
-export function usePdfTranslationPaneOpen(
-	docId: string,
-	paperKey: string | null,
-): boolean {
-	return useSyncExternalStore(
-		subscribePdfDocumentSurfaces,
-		() => pdfTranslationPaneOpen(docId, paperKey),
-		() => pdfTranslationPaneOpen(docId, paperKey),
-	);
 }

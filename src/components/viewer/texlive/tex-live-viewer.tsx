@@ -3,7 +3,6 @@ import type {
 	PdfEngine,
 	PdfPageObject,
 } from "@embedpdf/models";
-import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { Loader2, RefreshCw } from "lucide-react";
 import {
 	type CSSProperties,
@@ -40,10 +39,11 @@ import {
 	Painter,
 } from "@/components/viewer/texlive/render/render";
 import { ResourceLoader } from "@/components/viewer/texlive/render/resources";
-import { commands } from "@/lib/core/bindings";
+import { commands, events } from "@/generated/bindings";
 import { errorText } from "@/lib/core/error";
-import { logger } from "@/lib/core/logger";
 import { cn } from "@/lib/core/utils";
+import { logger } from "@/lib/platform/logger";
+import { listenWindowEventSafe } from "@/lib/platform/tauri-events";
 import {
 	noteTexLiveLayout,
 	startTexLiveSession,
@@ -51,10 +51,7 @@ import {
 	type TexLiveSession,
 } from "@/lib/tex-live/session";
 
-import {
-	type TexLiveStatus,
-	useTexLiveStatusStore,
-} from "@/lib/tex-live/status";
+import { type TexLiveStatus, texLiveStatusStore } from "@/lib/tex-live/status";
 
 const PAGE_GAP = 16;
 const A4_WIDTH_SP = 597.5 * SP_PER_BP;
@@ -401,7 +398,7 @@ export function TexLiveViewer({
 				return;
 			}
 			const result = await commands.rtexReadTexFile(session.id, path);
-			if (!result.ok || !result.data) return;
+			if (result.status !== "ok" || !result.data) return;
 			const binary = atob(result.data);
 			const bytes = new Uint8Array(binary.length);
 			for (let i = 0; i < binary.length; i += 1)
@@ -587,7 +584,7 @@ export function TexLiveViewer({
 		// `retryKey` is a restart trigger, not an input.
 		void retryKey;
 		let disposed = false;
-		let unlisten: UnlistenFn | null = null;
+		let unlisten: (() => void) | null = null;
 		let pending: RtexEventPayload[] = [];
 		let sessionId: string | null = null;
 
@@ -690,15 +687,16 @@ export function TexLiveViewer({
 		void (async () => {
 			try {
 				if (!vaultPath) throw new Error("No vault is open");
-				unlisten = await listen<RtexEventPayload>("rtex:event", (event) =>
-					onEvent(event.payload),
+				const stopEvents = listenWindowEventSafe(events.rtexEvent, (payload) =>
+					onEvent({
+						sessionId: payload.sessionId,
+						event: payload.event as unknown as RtexEvent,
+					}),
 				);
-				// StrictMode runs the cleanup before this await settles, so the
-				// cleanup saw `unlisten == null`. Returning without unlistening
-				// leaked one listener per mount: every rtex event was handled
-				// twice, doubling the per-keystroke render work.
+				unlisten = stopEvents;
+				await stopEvents.ready;
 				if (disposed) {
-					unlisten();
+					stopEvents();
 					unlisten = null;
 					return;
 				}
@@ -817,7 +815,7 @@ export function TexLiveViewer({
 	}, [active]);
 
 	useEffect(() => {
-		useTexLiveStatusStore.getState().setStatus(
+		texLiveStatusStore.getState().setStatus(
 			rootPath,
 			{
 				status,
@@ -829,7 +827,7 @@ export function TexLiveViewer({
 
 	useEffect(
 		() => () =>
-			useTexLiveStatusStore.getState().clearStatus(rootPath, statusOwner),
+			texLiveStatusStore.getState().clearStatus(rootPath, statusOwner),
 		[rootPath, statusOwner],
 	);
 

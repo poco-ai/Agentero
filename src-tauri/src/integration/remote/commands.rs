@@ -1,10 +1,10 @@
 //! Tauri commands for remote vaults over SSH/SFTP.
 //!
-//! Async commands return `Result<ApiResult<T>, String>` so `State` borrows are valid
+//! Async commands return `Result<T, CommandError>` so `State` borrows are valid
 //! (same pattern as `agent_probe`).
 
-use crate::app::command_util::try_session;
-use crate::core::error::{map_err, ApiResult, AppError};
+use crate::core::command_util::try_session;
+use crate::core::error::{AppError, CommandError};
 use crate::core::fs::{FsDirEntry, WriteOpts};
 use crate::core::log_util::{trunc, OpTimer};
 use crate::features::paper::catalog::commands::{emit_catalog_changed, CatalogChangeKind};
@@ -43,7 +43,7 @@ pub async fn remote_connect(
     registry: State<'_, Arc<RemoteRegistry>>,
     connector: State<'_, Arc<crate::integration::connector::ConnectorController>>,
     args: RemoteConnectArgs,
-) -> Result<ApiResult<RemoteSessionInfo>, String> {
+) -> Result<RemoteSessionInfo, CommandError> {
     let op = OpTimer::start_with(
         "remote_connect",
         format!(
@@ -74,11 +74,11 @@ pub async fn remote_connect(
                 trunc(&info.vault_handle, 80)
             );
             op.finish_ok();
-            Ok(ApiResult::ok(info))
+            Ok(info)
         }
         Err(e) => {
             op.finish_err(&e);
-            Ok(map_err(e))
+            Err(CommandError::from(e))
         }
     }
 }
@@ -185,7 +185,7 @@ async fn run_ssh_script(
 
 /// Detect the remote OS, CLI/agent runtimes and the login home.
 #[tauri::command]
-pub async fn remote_probe(args: RemoteProbeArgs) -> Result<ApiResult<RemoteProbeResult>, String> {
+pub async fn remote_probe(args: RemoteProbeArgs) -> Result<RemoteProbeResult, CommandError> {
     let destination = crate::integration::remote::session::format_ssh_destination(
         &args.host,
         args.user.as_deref(),
@@ -219,7 +219,7 @@ printf 'gitVersion=%s
     );
     let output = match run_ssh_script(&destination, &options, script).await {
         Ok(output) => output,
-        Err(e) => return Ok(map_err(e)),
+        Err(e) => return Err(CommandError::from(e)),
     };
     let mut fields = std::collections::HashMap::new();
     for line in output.lines() {
@@ -228,7 +228,7 @@ printf 'gitVersion=%s
         }
     }
     let field = |key: &str| fields.get(key).filter(|v| !v.is_empty()).cloned();
-    Ok(ApiResult::ok(RemoteProbeResult {
+    Ok(RemoteProbeResult {
         home: field("home").unwrap_or_else(|| "~".into()),
         os: field("os").unwrap_or_default(),
         arch: field("arch").unwrap_or_default(),
@@ -237,18 +237,16 @@ printf 'gitVersion=%s
         opencode: field("opencode"),
         opencode_version: field("opencodeVersion"),
         git_version: field("gitVersion"),
-    }))
+    })
 }
 
 /// List the sub-directories of one remote folder for the work-directory picker.
 #[tauri::command]
-pub async fn remote_browse(
-    args: RemoteBrowseArgs,
-) -> Result<ApiResult<RemoteBrowseResult>, String> {
+pub async fn remote_browse(args: RemoteBrowseArgs) -> Result<RemoteBrowseResult, CommandError> {
     #[cfg(not(unix))]
     {
         let _ = args;
-        Ok(map_err(AppError::message(
+        Err(CommandError::from(AppError::message(
             "Remote folders are not supported on Windows yet",
         )))
     }
@@ -274,11 +272,11 @@ pub async fn remote_browse(
         );
         let fs = match SftpFs::connect_with(&destination, path, &options).await {
             Ok(fs) => fs,
-            Err(e) => return Ok(map_err(e)),
+            Err(e) => return Err(CommandError::from(e)),
         };
         let entries = match fs.list("").await {
             Ok(entries) => entries,
-            Err(e) => return Ok(map_err(e)),
+            Err(e) => return Err(CommandError::from(e)),
         };
         let is_git_repo = entries.iter().any(|entry| entry.name == ".git");
         let is_vault = entries.iter().any(|entry| entry.name == ".agentero");
@@ -300,13 +298,13 @@ pub async fn remote_browse(
                 .map(|p| p.to_string_lossy().to_string())
                 .filter(|p| !p.is_empty())
         };
-        Ok(ApiResult::ok(RemoteBrowseResult {
+        Ok(RemoteBrowseResult {
             path: path.to_string(),
             parent,
             dirs,
             is_git_repo,
             is_vault,
-        }))
+        })
     }
 }
 
@@ -333,12 +331,12 @@ fn remote_triple(os: &str, arch: &str) -> Option<&'static str> {
 pub async fn remote_install_cli(
     app: tauri::AppHandle,
     args: RemoteProbeArgs,
-) -> Result<ApiResult<String>, String> {
+) -> Result<String, CommandError> {
     #[cfg(not(unix))]
     {
         let _ = app;
         let _ = args;
-        Ok(map_err(AppError::message(
+        Err(CommandError::from(AppError::message(
             "Remote install is not supported on Windows yet",
         )))
     }
@@ -366,7 +364,7 @@ printf 'arch=%s
         );
         let output = match run_ssh_script(&destination, &options, script).await {
             Ok(output) => output,
-            Err(e) => return Ok(map_err(e)),
+            Err(e) => return Err(CommandError::from(e)),
         };
         let mut home = String::new();
         let mut os = String::new();
@@ -380,26 +378,32 @@ printf 'arch=%s
             }
         }
         let Some(triple) = remote_triple(&os, &arch) else {
-            return Ok(map_err(AppError::message(format!(
+            return Err(CommandError::from(AppError::message(format!(
                 "unsupported remote platform: {os} {arch}"
             ))));
         };
         let version = app.package_info().version.to_string();
-        let local_binary =
-            if Some(triple) == crate::features::agent::install::download::host_triple() {
-                crate::features::agent::install::shipped_cli(&app).or_else(|| {
+        let local_binary = if Some(triple)
+            == crate::features::agent::install::download::host_triple()
+        {
+            crate::features::agent::install::shipped_cli(app.path().resource_dir().ok().as_deref())
+                .or_else(|| {
                     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
                         .join("sidecars")
                         .join(format!("agentero-cli-{triple}"));
                     path.is_file().then_some(path)
                 })
-            } else {
-                None
-            };
+        } else {
+            None
+        };
         let binary = match local_binary {
             Some(path) => match std::fs::read(&path) {
                 Ok(bytes) => bytes,
-                Err(e) => return Ok(map_err(AppError::message(format!("read bundled CLI: {e}")))),
+                Err(e) => {
+                    return Err(CommandError::from(AppError::message(format!(
+                        "read bundled CLI: {e}"
+                    ))))
+                }
             },
             None => {
                 let temp = std::env::temp_dir()
@@ -409,7 +413,7 @@ printf 'arch=%s
                 )
                 .await
                 {
-                    return Ok(map_err(e));
+                    return Err(CommandError::from(e));
                 }
                 let bytes = std::fs::read(&temp).unwrap_or_default();
                 let _ = std::fs::remove_file(&temp);
@@ -418,7 +422,7 @@ printf 'arch=%s
         };
         let fs = match SftpFs::connect_with(&destination, &home, &options).await {
             Ok(fs) => fs,
-            Err(e) => return Ok(map_err(e)),
+            Err(e) => return Err(CommandError::from(e)),
         };
         if let Err(e) = fs
             .write(
@@ -430,7 +434,7 @@ printf 'arch=%s
             )
             .await
         {
-            return Ok(map_err(e));
+            return Err(CommandError::from(e));
         }
         match run_ssh_script(
             &destination,
@@ -439,10 +443,8 @@ printf 'arch=%s
         )
         .await
         {
-            Ok(output) => Ok(ApiResult::ok(
-                output.lines().next().unwrap_or("").to_string(),
-            )),
-            Err(e) => Ok(map_err(e)),
+            Ok(output) => Ok(output.lines().next().unwrap_or("").to_string()),
+            Err(e) => Err(CommandError::from(e)),
         }
     }
 }
@@ -450,10 +452,8 @@ printf 'arch=%s
 /// Host entries from `~/.ssh/config` for the connect dialog's suggestions (#339).
 #[tauri::command]
 pub async fn remote_ssh_config_hosts(
-) -> Result<ApiResult<Vec<crate::integration::remote::ssh_config::SshConfigHost>>, String> {
-    Ok(ApiResult::ok(
-        crate::integration::remote::ssh_config::ssh_config_hosts(),
-    ))
+) -> Result<Vec<crate::integration::remote::ssh_config::SshConfigHost>, CommandError> {
+    Ok(crate::integration::remote::ssh_config::ssh_config_hosts())
 }
 
 #[derive(Debug, Deserialize, specta::Type)]
@@ -469,7 +469,7 @@ pub async fn remote_disconnect(
     registry: State<'_, Arc<RemoteRegistry>>,
     connector: State<'_, Arc<crate::integration::connector::ConnectorController>>,
     args: RemoteSessionArgs,
-) -> Result<ApiResult<()>, String> {
+) -> Result<(), CommandError> {
     let op = OpTimer::start_with(
         "remote_disconnect",
         format!("session={}", trunc(&args.session_id, 40)),
@@ -479,11 +479,11 @@ pub async fn remote_disconnect(
         Ok(()) => {
             connector.clear_target_if_bound(&handle);
             op.finish_ok();
-            Ok(ApiResult::ok(()))
+            Ok(())
         }
         Err(e) => {
             op.finish_err(&e);
-            Ok(map_err(e))
+            Err(CommandError::from(e))
         }
     }
 }
@@ -498,7 +498,7 @@ pub async fn vault_instructions(
     registry: State<'_, Arc<RemoteRegistry>>,
     path: String,
     request: InstructionRequest,
-) -> Result<ApiResult<InstructionPlan>, String> {
+) -> Result<InstructionPlan, CommandError> {
     let mut root = std::path::PathBuf::from(&path);
     let session = if let Some(id) = super::parse_remote_handle(&path) {
         let session = try_session!(registry, id);
@@ -510,20 +510,21 @@ pub async fn vault_instructions(
     let result = if let Some(remote) = session.as_ref().filter(|s| s.host != super::LOCAL_SIM_HOST)
     {
         match remote_instructions(remote, &request).await {
-            Ok(plan) => ApiResult::ok(plan),
-            Err(e) => map_err(e),
+            Ok(plan) => Ok(plan),
+            Err(e) => Err(CommandError::from(e)),
         }
     } else {
         crate::core::blocking::run_blocking(move || match instructions::maintain(&root, request) {
-            Ok(plan) => ApiResult::ok(plan),
-            Err(e) => map_err(e),
+            Ok(plan) => Ok(plan),
+            Err(e) => Err(CommandError::from(e)),
         })
         .await
     };
-    if result.data.as_ref().is_some_and(|p| !p.changed.is_empty()) {
-        crate::features::agent::service::emit_registry_changed(&app);
+    if result.as_ref().is_ok_and(|p| !p.changed.is_empty()) {
+        let host = crate::features::agent::tauri_host::TauriAgentHost::new(app);
+        crate::features::agent::service::emit_registry_changed(&host);
     }
-    Ok(result)
+    result
 }
 
 // The helper executes on the authority's filesystem, with its own sync lock,
@@ -559,11 +560,11 @@ async fn remote_instructions(
 pub async fn remote_vault_ensure(
     registry: State<'_, Arc<RemoteRegistry>>,
     args: RemoteSessionArgs,
-) -> Result<ApiResult<CreateVaultResult>, String> {
+) -> Result<CreateVaultResult, CommandError> {
     let session = try_session!(registry, &args.session_id);
     match ensure_remote_vault_skills(&session, args.locale.as_deref()).await {
-        Ok(result) => Ok(ApiResult::ok(result)),
-        Err(e) => Ok(map_err(e)),
+        Ok(result) => Ok(result),
+        Err(e) => Err(CommandError::from(e)),
     }
 }
 
@@ -579,11 +580,11 @@ pub struct RemotePathArgs {
 pub async fn remote_list(
     registry: State<'_, Arc<RemoteRegistry>>,
     args: RemotePathArgs,
-) -> Result<ApiResult<Vec<FsDirEntry>>, String> {
+) -> Result<Vec<FsDirEntry>, CommandError> {
     let session = try_session!(registry, &args.session_id);
     match session.fs.list(&args.path).await {
-        Ok(v) => Ok(ApiResult::ok(v)),
-        Err(e) => Ok(map_err(e)),
+        Ok(v) => Ok(v),
+        Err(e) => Err(CommandError::from(e)),
     }
 }
 
@@ -591,14 +592,16 @@ pub async fn remote_list(
 pub async fn remote_read_text(
     registry: State<'_, Arc<RemoteRegistry>>,
     args: RemotePathArgs,
-) -> Result<ApiResult<String>, String> {
+) -> Result<String, CommandError> {
     let session = try_session!(registry, &args.session_id);
     match session.fs.read(&args.path).await {
         Ok(bytes) => match String::from_utf8(bytes) {
-            Ok(s) => Ok(ApiResult::ok(s)),
-            Err(e) => Ok(map_err(AppError::message(format!("not utf-8: {e}")))),
+            Ok(s) => Ok(s),
+            Err(e) => Err(CommandError::from(AppError::message(format!(
+                "not utf-8: {e}"
+            )))),
         },
-        Err(e) => Ok(map_err(e)),
+        Err(e) => Err(CommandError::from(e)),
     }
 }
 
@@ -614,7 +617,7 @@ pub struct RemoteWriteTextArgs {
 pub async fn remote_write_text(
     registry: State<'_, Arc<RemoteRegistry>>,
     args: RemoteWriteTextArgs,
-) -> Result<ApiResult<()>, String> {
+) -> Result<(), CommandError> {
     let session = try_session!(registry, &args.session_id);
     match session
         .fs
@@ -627,8 +630,8 @@ pub async fn remote_write_text(
         )
         .await
     {
-        Ok(()) => Ok(ApiResult::ok(())),
-        Err(e) => Ok(map_err(e)),
+        Ok(()) => Ok(()),
+        Err(e) => Err(CommandError::from(e)),
     }
 }
 
@@ -636,11 +639,11 @@ pub async fn remote_write_text(
 pub async fn remote_mkdir(
     registry: State<'_, Arc<RemoteRegistry>>,
     args: RemotePathArgs,
-) -> Result<ApiResult<()>, String> {
+) -> Result<(), CommandError> {
     let session = try_session!(registry, &args.session_id);
     match session.fs.mkdir(&args.path).await {
-        Ok(()) => Ok(ApiResult::ok(())),
-        Err(e) => Ok(map_err(e)),
+        Ok(()) => Ok(()),
+        Err(e) => Err(CommandError::from(e)),
     }
 }
 
@@ -657,11 +660,11 @@ pub struct RemoteRemoveArgs {
 pub async fn remote_remove(
     registry: State<'_, Arc<RemoteRegistry>>,
     args: RemoteRemoveArgs,
-) -> Result<ApiResult<()>, String> {
+) -> Result<(), CommandError> {
     let session = try_session!(registry, &args.session_id);
     match session.fs.remove(&args.path, args.recursive).await {
-        Ok(()) => Ok(ApiResult::ok(())),
-        Err(e) => Ok(map_err(e)),
+        Ok(()) => Ok(()),
+        Err(e) => Err(CommandError::from(e)),
     }
 }
 
@@ -677,7 +680,7 @@ pub struct RemoteWriteBytesArgs {
 pub async fn remote_write_bytes(
     registry: State<'_, Arc<RemoteRegistry>>,
     args: RemoteWriteBytesArgs,
-) -> Result<ApiResult<()>, String> {
+) -> Result<(), CommandError> {
     let session = try_session!(registry, &args.session_id);
     match session
         .fs
@@ -690,8 +693,8 @@ pub async fn remote_write_bytes(
         )
         .await
     {
-        Ok(()) => Ok(ApiResult::ok(())),
-        Err(e) => Ok(map_err(e)),
+        Ok(()) => Ok(()),
+        Err(e) => Err(CommandError::from(e)),
     }
 }
 
@@ -709,22 +712,18 @@ pub struct RemotePaperGetArgs {
 pub async fn remote_paper_get(
     registry: State<'_, Arc<RemoteRegistry>>,
     args: RemotePaperGetArgs,
-) -> Result<ApiResult<PaperRecord>, String> {
+) -> Result<PaperRecord, CommandError> {
     let session = try_session!(registry, &args.session_id);
     // Same unified entry as local `paper_get` (validated in
     // `features::paper::catalog::service`), run against the session work root.
-    Ok(service::get_paper(
-        &session.work_root,
-        args.path.as_deref(),
-        args.id.as_deref(),
-    ))
+    service::get_paper(&session.work_root, args.path.as_deref(), args.id.as_deref())
 }
 
 #[tauri::command]
 pub async fn remote_paper_list(
     registry: State<'_, Arc<RemoteRegistry>>,
     args: RemoteSessionArgs,
-) -> Result<ApiResult<Vec<PaperRecord>>, String> {
+) -> Result<Vec<PaperRecord>, CommandError> {
     let session = try_session!(registry, &args.session_id);
     // Refresh from the remote authority first, holding the mirror lock
     // through the read (unchanged lock scope). The projection intentionally
@@ -732,12 +731,12 @@ pub async fn remote_paper_list(
     // dedupe) — known drift kept for wire stability.
     let mut catalog = session.catalog.lock().await;
     if let Err(e) = catalog.refresh(session.fs.clone()).await {
-        return Ok(map_err(e));
+        return Err(CommandError::from(e));
     }
     let work = session.work_root.clone();
     match papers::list_all(&work) {
-        Ok(rows) => Ok(ApiResult::ok(rows)),
-        Err(e) => Ok(map_err(e)),
+        Ok(rows) => Ok(rows),
+        Err(e) => Err(CommandError::from(e)),
     }
 }
 
@@ -749,13 +748,13 @@ pub async fn remote_paper_list(
 async fn commit_paper_write<T: Serialize>(
     window: &tauri::WebviewWindow,
     session: &RemoteSession,
-    result: ApiResult<T>,
+    result: Result<T, CommandError>,
     caller_updates_rows: bool,
-) -> Result<ApiResult<T>, String> {
-    let result = if result.ok {
+) -> Result<T, CommandError> {
+    let result = if result.is_ok() {
         match session.push_catalog().await {
             Ok(()) => result,
-            Err(e) => map_err(e),
+            Err(e) => Err(CommandError::from(e)),
         }
     } else {
         result
@@ -764,9 +763,9 @@ async fn commit_paper_write<T: Serialize>(
         window.app_handle(),
         &format!("remote:{}", session.id),
         CatalogChangeKind::Papers,
-        (caller_updates_rows && result.ok).then(|| window.label()),
+        (caller_updates_rows && result.is_ok()).then(|| window.label()),
     );
-    Ok(result)
+    result
 }
 
 #[derive(Debug, Deserialize, specta::Type)]
@@ -782,7 +781,7 @@ pub async fn remote_paper_set_tags(
     window: tauri::WebviewWindow,
     registry: State<'_, Arc<RemoteRegistry>>,
     args: RemotePaperSetTagsArgs,
-) -> Result<ApiResult<PaperRecord>, String> {
+) -> Result<PaperRecord, CommandError> {
     let session = try_session!(registry, &args.session_id);
     commit_paper_write(
         &window,
@@ -806,7 +805,7 @@ pub async fn remote_paper_set_is_read(
     window: tauri::WebviewWindow,
     registry: State<'_, Arc<RemoteRegistry>>,
     args: RemotePaperSetIsReadArgs,
-) -> Result<ApiResult<PaperRecord>, String> {
+) -> Result<PaperRecord, CommandError> {
     let session = try_session!(registry, &args.session_id);
     commit_paper_write(
         &window,
@@ -836,15 +835,15 @@ pub struct RemoteCacheFileResult {
 pub async fn remote_cache_file(
     registry: State<'_, Arc<RemoteRegistry>>,
     args: RemoteCacheFileArgs,
-) -> Result<ApiResult<RemoteCacheFileResult>, String> {
+) -> Result<RemoteCacheFileResult, CommandError> {
     let session = try_session!(registry, &args.session_id);
     let rel = match crate::core::fs::sanitize_vault_rel(&args.path) {
         Ok(r) => r,
-        Err(_) => return Ok(map_err(AppError::message("invalid path"))),
+        Err(_) => return Err(CommandError::from(AppError::message("invalid path"))),
     };
     let meta = match session.fs.stat(&rel).await {
         Ok(m) => m,
-        Err(e) => return Ok(map_err(e)),
+        Err(e) => return Err(CommandError::from(e)),
     };
     let dest = crate::integration::remote::blob_cache::ensure_cached(
         &session.blob_root,
@@ -855,10 +854,10 @@ pub async fn remote_cache_file(
     )
     .await;
     match dest {
-        Ok(dest) => Ok(ApiResult::ok(RemoteCacheFileResult {
+        Ok(dest) => Ok(RemoteCacheFileResult {
             local_path: dest.to_string_lossy().into_owned(),
-        })),
-        Err(e) => Ok(map_err(e)),
+        }),
+        Err(e) => Err(CommandError::from(e)),
     }
 }
 
@@ -880,7 +879,7 @@ pub struct RemoteCacheClearResult {
 pub async fn remote_cache_clear(
     registry: State<'_, Arc<RemoteRegistry>>,
     args: RemoteCacheClearArgs,
-) -> Result<ApiResult<RemoteCacheClearResult>, String> {
+) -> Result<RemoteCacheClearResult, CommandError> {
     use crate::integration::remote::blob_cache;
     let op = OpTimer::start("remote_cache_clear");
     let result = if let Some(sid) = args
@@ -897,11 +896,11 @@ pub async fn remote_cache_clear(
     match result {
         Ok(freed) => {
             op.finish_ok_extra(format!("freed_bytes={freed}"));
-            Ok(ApiResult::ok(RemoteCacheClearResult { freed_bytes: freed }))
+            Ok(RemoteCacheClearResult { freed_bytes: freed })
         }
         Err(e) => {
             op.finish_err(&e);
-            Ok(map_err(e))
+            Err(CommandError::from(e))
         }
     }
 }
@@ -917,11 +916,11 @@ pub async fn remote_paper_rescan(
     window: tauri::WebviewWindow,
     registry: State<'_, Arc<RemoteRegistry>>,
     args: RemoteSessionArgs,
-) -> Result<ApiResult<RemotePaperRescanResult>, String> {
+) -> Result<RemotePaperRescanResult, CommandError> {
     let session = try_session!(registry, &args.session_id);
     let result = match remote_rescan_impl(&session).await {
-        Ok(r) => ApiResult::ok(r),
-        Err(e) => map_err(e),
+        Ok(r) => Ok(r),
+        Err(e) => Err(CommandError::from(e)),
     };
     commit_paper_write(&window, &session, result, true).await
 }

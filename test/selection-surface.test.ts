@@ -15,7 +15,7 @@ import { vaultStore } from "@/lib/vault/store";
 vi.mock("@/components/selection/selection-actions", () => ({
 	SelectionActions: () => null,
 }));
-vi.mock("@/lib/core/clipboard", () => ({ copyTextToClipboard: vi.fn() }));
+vi.mock("@/lib/platform/clipboard", () => ({ copyTextToClipboard: vi.fn() }));
 let root: Root;
 let container: HTMLDivElement;
 beforeEach(async () => {

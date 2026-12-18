@@ -13,7 +13,7 @@ import {
 	perfMarked,
 	perfSettled,
 	waitMark,
-} from "@/lib/core/perf";
+} from "@/lib/platform/perf";
 
 let runStarted = false;
 

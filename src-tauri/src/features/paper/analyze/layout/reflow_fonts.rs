@@ -1,7 +1,7 @@
 //! Content-pinned fonts used by the viewer and background PDF typesetter.
 use super::download::{download_verified, Verification};
 use crate::core::{
-    error::{ApiResult, AppError},
+    error::{AppError, CommandError},
     fs::atomic_write,
     http,
 };
@@ -230,12 +230,16 @@ async fn prepare(root: PathBuf) -> Result<ReflowFontFiles, FontFailure> {
 /// Prepare all six pinned fonts in the application cache. Concurrent windows
 /// share both success and failure. A later call verifies the cache again.
 #[tauri::command]
-pub async fn ensure_reflow_fonts(app: tauri::AppHandle) -> ApiResult<ReflowFontFiles> {
+pub async fn ensure_reflow_fonts(app: tauri::AppHandle) -> Result<ReflowFontFiles, CommandError> {
     type Preparation = OnceCell<Result<ReflowFontFiles, FontFailure>>;
     static PENDING: Mutex<Weak<Preparation>> = Mutex::new(Weak::new());
     let root = match app.path().app_cache_dir() {
         Ok(root) => root.join("pdf-fonts"),
-        Err(e) => return ApiResult::err(FontFailure::cache(None, e).to_app_error()),
+        Err(e) => {
+            return Err(CommandError::from(
+                FontFailure::cache(None, e).to_app_error(),
+            ))
+        }
     };
     let task = {
         let mut pending = PENDING.lock().expect("font preparation lock");
@@ -246,7 +250,7 @@ pub async fn ensure_reflow_fonts(app: tauri::AppHandle) -> ApiResult<ReflowFontF
         })
     };
     match task.get_or_init(|| prepare(root)).await {
-        Ok(files) => ApiResult::ok(files.clone()),
-        Err(e) => ApiResult::err(e.to_app_error()),
+        Ok(files) => Ok(files.clone()),
+        Err(e) => Err(CommandError::from(e.to_app_error())),
     }
 }

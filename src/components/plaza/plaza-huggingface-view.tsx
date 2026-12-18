@@ -50,10 +50,9 @@ import {
 } from "@/components/ui/tooltip";
 import { useLibraryStore, useVaultStore } from "@/hooks/use-app-stores";
 import { errorText } from "@/lib/core/error";
-import { notifyError } from "@/lib/core/notify";
-import { openExternalUrl } from "@/lib/core/open-external";
 import { cn } from "@/lib/core/utils";
 import { currentLookupParentDir } from "@/lib/paper/library-actions";
+import { openExternalUrl } from "@/lib/platform/open-external";
 import {
 	currentUtcIsoWeek,
 	currentUtcMonth,
@@ -75,6 +74,7 @@ import {
 } from "@/lib/plaza/huggingface";
 import { importPlazaPaper } from "@/lib/plaza/import";
 import { matchingImportedIds } from "@/lib/plaza/imported";
+import { notifyError } from "@/lib/shell/notify";
 import { runTranslate } from "@/lib/translate";
 import { openRemoteArxivPaper } from "@/lib/workspace/actions";
 

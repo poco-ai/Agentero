@@ -3,7 +3,7 @@
  * Persisted per install and broadcast so every open editor follows the switch.
  */
 
-import { readJsonStorage, writeJsonStorage } from "@/lib/core/storage";
+import { readJsonStorage, writeJsonStorage } from "@/lib/platform/storage";
 
 const TEXT_EDITOR_FONT_SIZE_STORAGE_KEY = "agentero-text-editor-font-size";
 export const TEXT_EDITOR_FONT_SIZE_EVENT = "agentero:text-editor-font-size";

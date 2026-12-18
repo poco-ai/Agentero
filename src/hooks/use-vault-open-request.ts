@@ -3,11 +3,11 @@
  */
 
 import { useEffect } from "react";
+import { events } from "@/generated/bindings";
 import { takePendingVaultOpen } from "@/lib/cli/api";
-import { events } from "@/lib/core/bindings";
-import { notifyError } from "@/lib/core/notify";
-import { isTauri } from "@/lib/core/tauri";
-import { listenEventSafe } from "@/lib/core/tauri-events";
+import { isTauri } from "@/lib/platform/tauri";
+import { listenWindowEventSafe } from "@/lib/platform/tauri-events";
+import { notifyError } from "@/lib/shell/notify";
 import { openLocalVaultPath } from "@/lib/vault/actions";
 
 export function useVaultOpenRequest(): void {
@@ -40,10 +40,13 @@ export function useVaultOpenRequest(): void {
 			}
 		};
 
-		const offOpen = listenEventSafe(events.vaultOpenRequest, (payload) => {
-			void handlePath(payload?.path);
-		});
-		const offError = listenEventSafe(events.vaultOpenError, (payload) => {
+		const offOpen = listenWindowEventSafe(
+			events.vaultOpenRequest,
+			(payload) => {
+				void handlePath(payload?.path);
+			},
+		);
+		const offError = listenWindowEventSafe(events.vaultOpenError, (payload) => {
 			if (payload?.message) notifyError(payload.message);
 		});
 

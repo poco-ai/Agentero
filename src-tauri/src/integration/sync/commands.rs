@@ -7,12 +7,15 @@ use super::engine::{self, ProgressSample, SyncOutcome};
 use super::local;
 use super::snapshot;
 use super::SyncService;
-use crate::core::error::{map_err, ApiResult, AppError};
+use crate::app::events_contract::{
+    emit_global, SyncMirrorEvent, SyncProgressEvent, SyncStateEvent,
+};
+use crate::core::error::{AppError, CommandError};
 use crate::features::paper::catalog::commands::{emit_catalog_changed, CatalogChangeKind};
 use agentero_core::features::sync::lock::SyncLock;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
-use tauri::{AppHandle, Emitter, State};
+use tauri::{AppHandle, State};
 
 #[derive(Debug, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
@@ -56,34 +59,6 @@ pub struct SyncStatus {
     /// Mirrors in configuration order; empty for a single-backend binding.
     #[serde(default)]
     pub mirrors: Vec<SyncMirrorStatus>,
-}
-
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-struct SyncStateEvent<'a> {
-    vault_path: &'a str,
-    status: &'a str,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    error: Option<String>,
-    /// Stable domain code of `error` (e.g. `sync_no_conditional_writes`) so
-    /// listeners can localize without matching message text.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    error_code: Option<String>,
-}
-
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-struct SyncProgressEvent<'a> {
-    vault_path: &'a str,
-    phase: &'a str,
-    current: usize,
-    total: usize,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    bytes_done: Option<u64>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    bytes_total: Option<u64>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    bytes_per_sec: Option<u64>,
 }
 
 #[derive(Default)]
@@ -163,11 +138,11 @@ impl ProgressEmitter {
                 (None, None, None)
             }
         };
-        let _ = self.app.emit(
-            "sync:progress",
-            SyncProgressEvent {
-                vault_path: &self.vault_path,
-                phase: sample.phase,
+        let _ = emit_global(
+            &self.app,
+            &SyncProgressEvent {
+                vault_path: self.vault_path.clone(),
+                phase: sample.phase.to_string(),
                 current: sample.current,
                 total: sample.total,
                 bytes_done,
@@ -176,24 +151,6 @@ impl ProgressEmitter {
             },
         );
     }
-}
-
-/// Per-mirror pass state. Progress phases stay vault-level, so a mirror run is
-/// reported as one `started` → `published` | `error` pair instead.
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-struct SyncMirrorEvent<'a> {
-    vault_path: &'a str,
-    /// Zero-based position in the vault's mirror list (matches
-    /// `SyncStatus.mirrors[]` while the saved binding is unchanged).
-    index: usize,
-    /// `SyncBackendConfig::remote_identity` — matches `SyncStatus.mirrors[].config`.
-    identity: &'a str,
-    backend: &'a str,
-    /// `started` | `published` | `error`.
-    status: &'a str,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    error: Option<&'a str>,
 }
 
 fn backend_label(backend: config::SyncBackendKind) -> &'static str {
@@ -256,29 +213,29 @@ fn vault_dir(vault_path: &str) -> Result<PathBuf, AppError> {
 pub async fn sync_get_status(
     args: SyncVaultArgs,
     service: State<'_, SyncService>,
-) -> Result<ApiResult<SyncStatus>, String> {
+) -> Result<SyncStatus, CommandError> {
     let running = service.is_running(args.vault_path.trim());
     let dir = match vault_dir(&args.vault_path) {
         Ok(dir) => dir,
-        Err(e) => return Ok(map_err(e)),
+        Err(e) => return Err(CommandError::from(e)),
     };
     let meta = match local::read_meta(&dir) {
         Ok(meta) => meta,
-        Err(e) => return Ok(map_err(e)),
+        Err(e) => return Err(CommandError::from(e)),
     };
     let config = config::get(args.vault_path.trim());
     let mirrors = config
         .as_ref()
         .map(|binding| mirror_statuses(&dir, binding))
         .unwrap_or_default();
-    Ok(ApiResult::ok(SyncStatus {
+    Ok(SyncStatus {
         configured: config.is_some(),
         config: config.map(|binding| binding.primary.masked()),
         running,
         last_sync_at: meta.last_sync_at,
         last_version: meta.last_version,
         mirrors,
-    }))
+    })
 }
 
 /// Per-mirror status in configuration order.
@@ -307,7 +264,7 @@ pub async fn sync_configure(
     app: AppHandle,
     service: State<'_, SyncService>,
     args: SyncConfigureArgs,
-) -> Result<ApiResult<SyncStatus>, String> {
+) -> Result<SyncStatus, CommandError> {
     let key = args.vault_path.trim().to_string();
     let inner = async {
         let dir = vault_dir(&args.vault_path)?;
@@ -352,10 +309,7 @@ pub async fn sync_configure(
     if result.is_ok() {
         service.restart_scheduler(&app, &key);
     }
-    Ok(match result {
-        Ok(status) => ApiResult::ok(status),
-        Err(e) => map_err(e),
-    })
+    result.map_err(CommandError::from)
 }
 
 /// Remove the binding and local sync state (remote data stays untouched).
@@ -363,36 +317,33 @@ pub async fn sync_configure(
 pub async fn sync_disconnect(
     service: State<'_, SyncService>,
     args: SyncVaultArgs,
-) -> Result<ApiResult<()>, String> {
+) -> Result<(), CommandError> {
     let key = args.vault_path.trim().to_string();
     let inner = || {
         let dir = vault_dir(&args.vault_path)?;
         let lock = SyncLock::acquire(&dir)?;
         config::disconnect(&key, &lock)
     };
-    Ok(match inner() {
+    match inner() {
         Ok(()) => {
             service.stop_scheduler(&key);
-            ApiResult::ok(())
+            Ok(())
         }
-        Err(e) => map_err(e),
-    })
+        Err(e) => Err(CommandError::from(e)),
+    }
 }
 
 #[tauri::command]
 pub async fn sync_scope_sizes(
     args: SyncVaultArgs,
-) -> Result<ApiResult<snapshot::SyncScopeSizes>, String> {
+) -> Result<snapshot::SyncScopeSizes, CommandError> {
     let inner = async {
         let dir = vault_dir(&args.vault_path)?;
         tokio::task::spawn_blocking(move || snapshot::scope_sizes(&dir))
             .await
             .map_err(|e| AppError::message(format!("scope sizes: {e}")))?
     };
-    Ok(match inner.await {
-        Ok(sizes) => ApiResult::ok(sizes),
-        Err(e) => map_err(e),
-    })
+    inner.await.map_err(CommandError::from)
 }
 
 // A pass can repair an interrupted catalog rebuild during its initial scan,
@@ -444,15 +395,15 @@ pub async fn perform_sync(
             engine::MirrorPhase::Published => "published",
             engine::MirrorPhase::Failed => "error",
         };
-        let _ = mirror_app.emit(
-            "sync:mirror",
-            SyncMirrorEvent {
-                vault_path: &mirror_key,
+        let _ = emit_global(
+            &mirror_app,
+            &SyncMirrorEvent {
+                vault_path: mirror_key.clone(),
                 index,
-                identity: &mirror.remote_identity(),
-                backend: backend_label(mirror.backend),
-                status,
-                error,
+                identity: mirror.remote_identity(),
+                backend: backend_label(mirror.backend).to_string(),
+                status: status.to_string(),
+                error: error.map(str::to_string),
             },
         );
     };
@@ -489,7 +440,7 @@ pub async fn sync_now(
     app: AppHandle,
     service: State<'_, SyncService>,
     args: SyncVaultArgs,
-) -> Result<ApiResult<SyncOutcome>, String> {
+) -> Result<SyncOutcome, CommandError> {
     use crate::core::log_util::OpTimer;
 
     let vault_key = args.vault_path.trim().to_string();
@@ -503,11 +454,11 @@ pub async fn sync_now(
                 outcome.downloaded,
                 outcome.conflict_copies.len()
             ));
-            Ok(ApiResult::ok(outcome))
+            Ok(outcome)
         }
         Err(e) => {
             op.finish_err(&e);
-            Ok(map_err(e))
+            Err(CommandError::from(e))
         }
     }
 }
@@ -523,7 +474,7 @@ pub struct SyncOverwriteArgs {
 #[tauri::command]
 pub async fn sync_overwrite_preview(
     args: SyncOverwriteArgs,
-) -> Result<ApiResult<engine::OverwritePreview>, String> {
+) -> Result<engine::OverwritePreview, CommandError> {
     let key = args.vault_path.trim().to_string();
     let inner = async {
         let dir = vault_dir(&key)?;
@@ -531,10 +482,7 @@ pub async fn sync_overwrite_preview(
             config::get(&key).ok_or_else(|| AppError::message("sync is not configured"))?;
         engine::overwrite_preview(&dir, &binding.primary, args.direction).await
     };
-    Ok(match inner.await {
-        Ok(preview) => ApiResult::ok(preview),
-        Err(error) => map_err(error),
-    })
+    inner.await.map_err(CommandError::from)
 }
 
 /// Manual overwrite: `remoteToLocal` mirrors the remote HEAD onto disk
@@ -545,7 +493,7 @@ pub async fn sync_overwrite(
     app: AppHandle,
     service: State<'_, SyncService>,
     args: SyncOverwriteArgs,
-) -> Result<ApiResult<SyncOutcome>, String> {
+) -> Result<SyncOutcome, CommandError> {
     use crate::core::log_util::OpTimer;
 
     let vault_key = args.vault_path.trim().to_string();
@@ -594,11 +542,11 @@ pub async fn sync_overwrite(
                 "version={} up={} down={} deletedLocal={}",
                 outcome.version, outcome.uploaded, outcome.downloaded, outcome.deleted_local
             ));
-            Ok(ApiResult::ok(outcome))
+            Ok(outcome)
         }
         Err(e) => {
             op.finish_err(&e);
-            Ok(map_err(e))
+            Err(CommandError::from(e))
         }
     }
 }
@@ -637,9 +585,9 @@ fn signed_out_usage() -> SyncCloudUsage {
 pub async fn sync_cloud_usage(
     app: AppHandle,
     args: SyncCloudUsageArgs,
-) -> Result<ApiResult<SyncCloudUsage>, String> {
+) -> Result<SyncCloudUsage, CommandError> {
     let Some(token) = session_bearer(&app).await else {
-        return Ok(ApiResult::ok(signed_out_usage()));
+        return Ok(signed_out_usage());
     };
     let subject = if args.subject == "organization" {
         "organization"
@@ -647,10 +595,10 @@ pub async fn sync_cloud_usage(
         "user"
     };
     if subject == "organization" && args.org_id.as_deref().unwrap_or("").trim().is_empty() {
-        return Ok(ApiResult::ok(SyncCloudUsage {
+        return Ok(SyncCloudUsage {
             signed_in: true,
             ..signed_out_usage()
-        }));
+        });
     }
     let mut url = format!("{}/api/sync/usage?subject={subject}", account_api_origin());
     if subject == "organization" {
@@ -667,29 +615,33 @@ pub async fn sync_cloud_usage(
     }
     let client = match crate::core::http::client_builder().build() {
         Ok(client) => client,
-        Err(e) => return Ok(map_err(AppError::message(e.to_string()))),
+        Err(e) => return Err(CommandError::from(AppError::message(e.to_string()))),
     };
     let response = match client.get(url).bearer_auth(token).send().await {
         Ok(response) => response,
-        Err(e) => return Ok(map_err(AppError::message(e.to_string()))),
+        Err(e) => return Err(CommandError::from(AppError::message(e.to_string()))),
     };
     if response.status().as_u16() == 401 {
-        return Ok(ApiResult::ok(signed_out_usage()));
+        return Ok(signed_out_usage());
     }
     if !response.status().is_success() {
         let status = response.status();
         let body = response.text().await.unwrap_or_default();
-        return Ok(map_err(AppError::message(format!(
+        return Err(CommandError::from(AppError::message(format!(
             "cloud usage: {status} {}",
             body.chars().take(180).collect::<String>()
         ))));
     }
     let payload: serde_json::Value = match response.json().await {
         Ok(payload) => payload,
-        Err(e) => return Ok(map_err(AppError::message(format!("cloud usage: {e}")))),
+        Err(e) => {
+            return Err(CommandError::from(AppError::message(format!(
+                "cloud usage: {e}"
+            ))))
+        }
     };
     let data = payload.get("data").cloned().unwrap_or(payload);
-    Ok(ApiResult::ok(SyncCloudUsage {
+    Ok(SyncCloudUsage {
         signed_in: true,
         used: data.get("used").and_then(|v| v.as_u64()).unwrap_or(0),
         limit: data.get("limit").and_then(|v| v.as_i64()).unwrap_or(0),
@@ -703,7 +655,7 @@ pub async fn sync_cloud_usage(
             .and_then(|v| v.as_str())
             .unwrap_or("")
             .to_string(),
-    }))
+    })
 }
 
 #[derive(Debug, Deserialize, specta::Type)]
@@ -736,9 +688,9 @@ pub struct SyncCloudVault {
 pub async fn sync_list_cloud_vaults(
     app: AppHandle,
     args: SyncCloudVaultsArgs,
-) -> Result<ApiResult<Vec<SyncCloudVault>>, String> {
+) -> Result<Vec<SyncCloudVault>, CommandError> {
     let Some(token) = session_bearer(&app).await else {
-        return Ok(ApiResult::ok(Vec::new()));
+        return Ok(Vec::new());
     };
     let subject = if args.subject == "organization" {
         "organization"
@@ -746,7 +698,7 @@ pub async fn sync_list_cloud_vaults(
         "user"
     };
     if subject == "organization" && args.org_id.as_deref().unwrap_or("").trim().is_empty() {
-        return Ok(ApiResult::ok(Vec::new()));
+        return Ok(Vec::new());
     }
     let cfg = config::SyncBackendConfig {
         backend: config::SyncBackendKind::Agentero,
@@ -776,10 +728,7 @@ pub async fn sync_list_cloud_vaults(
                 .collect::<Vec<_>>(),
         )
     };
-    Ok(match inner.await {
-        Ok(vaults) => ApiResult::ok(vaults),
-        Err(e) => map_err(e),
-    })
+    inner.await.map_err(CommandError::from)
 }
 
 #[derive(Debug, Deserialize, specta::Type)]
@@ -803,7 +752,7 @@ pub async fn sync_join_cloud_vault(
     app: AppHandle,
     service: State<'_, SyncService>,
     args: SyncJoinCloudVaultArgs,
-) -> Result<ApiResult<SyncStatus>, String> {
+) -> Result<SyncStatus, CommandError> {
     use crate::core::log_util::{trunc, OpTimer};
 
     let key = args.vault_path.trim().to_string();
@@ -882,11 +831,11 @@ pub async fn sync_join_cloud_vault(
     match result {
         Ok(status) => {
             op.finish_ok();
-            Ok(ApiResult::ok(status))
+            Ok(status)
         }
         Err(e) => {
             op.finish_err(&e);
-            Ok(map_err(e))
+            Err(CommandError::from(e))
         }
     }
 }
@@ -898,143 +847,13 @@ fn emit_state(
     error: Option<String>,
     error_code: Option<String>,
 ) {
-    let _ = app.emit(
-        "sync:state",
-        SyncStateEvent {
-            vault_path,
-            status,
+    let _ = emit_global(
+        app,
+        &SyncStateEvent {
+            vault_path: vault_path.to_string(),
+            status: status.to_string(),
             error,
             error_code,
         },
     );
-}
-
-/// Anti-drift: bind the owned `SyncStateEvent` / `SyncProgressEvent` mirrors
-/// (in `app::events_contract`, feeding the `sync:state` / `sync:progress`
-/// payload types in bindings.ts) to the private borrowed structs actually
-/// emitted here. Borrowed fields (`&str`) cannot share compile-time type
-/// identity with the owned mirror, so the binding is the serde shape (covers
-/// `rename_all` + `skip_serializing_if`); the owned `usize` counters are also
-/// type-bound.
-#[cfg(test)]
-mod events_contract_shape_tests {
-    use super::{SyncMirrorEvent, SyncProgressEvent, SyncStateEvent};
-    use crate::app::events_contract::{
-        SyncMirrorEvent as MirrorSyncMirror, SyncProgressEvent as MirrorSyncProgress,
-        SyncStateEvent as MirrorSyncState,
-    };
-
-    #[test]
-    fn sync_state_mirror_matches_emit_payload_shape() {
-        let real = SyncStateEvent {
-            vault_path: "/vault",
-            status: "configured",
-            error: Some("offline".to_string()),
-            error_code: Some("sync_unreachable".to_string()),
-        };
-        let mirror = MirrorSyncState {
-            vault_path: "/vault".to_string(),
-            status: "configured".to_string(),
-            error: Some("offline".to_string()),
-            error_code: Some("sync_unreachable".to_string()),
-        };
-        assert_eq!(
-            serde_json::to_value(&real).unwrap(),
-            serde_json::to_value(&mirror).unwrap(),
-            "SyncStateEvent mirror drifted from the emitted payload"
-        );
-        let real_none = SyncStateEvent {
-            vault_path: "/vault",
-            status: "disconnected",
-            error: None,
-            error_code: None,
-        };
-        let mirror_none = MirrorSyncState {
-            vault_path: "/vault".to_string(),
-            status: "disconnected".to_string(),
-            error: None,
-            error_code: None,
-        };
-        assert_eq!(
-            serde_json::to_value(&real_none).unwrap(),
-            serde_json::to_value(&mirror_none).unwrap(),
-            "SyncStateEvent mirror drifted from the emitted payload (None variant)"
-        );
-    }
-
-    #[test]
-    fn sync_progress_mirror_matches_emit_payload_shape() {
-        let real = SyncProgressEvent {
-            vault_path: "/vault",
-            phase: "upload",
-            current: 3,
-            total: 10,
-            bytes_done: Some(1024),
-            bytes_total: Some(4096),
-            bytes_per_sec: Some(512),
-        };
-        let mirror = MirrorSyncProgress {
-            vault_path: "/vault".to_string(),
-            phase: "upload".to_string(),
-            current: 3,
-            total: 10,
-            bytes_done: Some(1024),
-            bytes_total: Some(4096),
-            bytes_per_sec: Some(512),
-        };
-        assert_eq!(
-            serde_json::to_value(&real).unwrap(),
-            serde_json::to_value(&mirror).unwrap(),
-            "SyncProgressEvent mirror drifted from the emitted payload"
-        );
-        fn eq_type<T>(_: &T, _: &T) {}
-        eq_type(&real.current, &mirror.current);
-        eq_type(&real.total, &mirror.total);
-    }
-
-    #[test]
-    fn sync_mirror_mirror_matches_emit_payload_shape() {
-        let real = SyncMirrorEvent {
-            vault_path: "/vault",
-            index: 0,
-            identity: "git|git@example.com:me/vault.git|main",
-            backend: "git",
-            status: "error",
-            error: Some("push rejected"),
-        };
-        let mirror = MirrorSyncMirror {
-            vault_path: "/vault".to_string(),
-            index: 0,
-            identity: "git|git@example.com:me/vault.git|main".to_string(),
-            backend: "git".to_string(),
-            status: "error".to_string(),
-            error: Some("push rejected".to_string()),
-        };
-        assert_eq!(
-            serde_json::to_value(&real).unwrap(),
-            serde_json::to_value(&mirror).unwrap(),
-            "SyncMirrorEvent mirror drifted from the emitted payload"
-        );
-        let real_none = SyncMirrorEvent {
-            vault_path: "/vault",
-            index: 0,
-            identity: "git|git@example.com:me/vault.git|main",
-            backend: "git",
-            status: "published",
-            error: None,
-        };
-        let mirror_none = MirrorSyncMirror {
-            vault_path: "/vault".to_string(),
-            index: 0,
-            identity: "git|git@example.com:me/vault.git|main".to_string(),
-            backend: "git".to_string(),
-            status: "published".to_string(),
-            error: None,
-        };
-        assert_eq!(
-            serde_json::to_value(&real_none).unwrap(),
-            serde_json::to_value(&mirror_none).unwrap(),
-            "SyncMirrorEvent mirror drifted from the emitted payload (None variant)"
-        );
-    }
 }

@@ -15,8 +15,8 @@ import {
 import { useTranslation } from "react-i18next";
 import { useStore } from "zustand";
 import { useSettings } from "@/hooks/use-app-stores";
-import { backgroundTasksStore } from "@/lib/core/background-tasks";
 import { sameRelPaperPath } from "@/lib/core/path";
+import { backgroundTasksStore } from "@/lib/jobs/background-tasks";
 import {
 	readerBlockSentences,
 	readerPaints,

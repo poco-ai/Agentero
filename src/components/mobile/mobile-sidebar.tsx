@@ -12,7 +12,7 @@ import {
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
-import { notifyError } from "@/lib/core/notify";
+import { notifyError } from "@/lib/shell/notify";
 import type { useBridgeStatus } from "./hooks/use-bridge-status";
 import { MobileWorkspace, type WorkspaceLocation } from "./mobile-workspace";
 

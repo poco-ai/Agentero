@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { subscribeLiveJobs } from "@/lib/core/job-store";
 import { matchesVault } from "@/lib/core/path";
+import { subscribeLiveJobs } from "@/lib/jobs/job-store";
 import { type CiteSidecar, loadPaperRefsReadOnly } from "@/lib/paper/refs";
 
 const normPaperPath = (p: string | null | undefined) =>

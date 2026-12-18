@@ -62,30 +62,40 @@ mocks.commandSpy("jobRendererClaim").mockResolvedValue({
 	data: { ok: true, data: true },
 });
 
-vi.mock("@/lib/core/tauri", () => ({
+vi.mock("@/lib/platform/tauri", () => ({
 	isTauri: () => mocks.tauri,
 }));
 
-vi.mock("@/lib/core/ipc", () => ({
-	callApi: vi.fn(async () => undefined),
-	callApiResult: vi.fn(
+vi.mock("@/lib/platform/ipc", () => ({
+	callCommand: vi.fn(
 		async (
 			fn: () => Promise<{
 				status: string;
-				error?: string;
-				data: { ok: boolean; data: unknown };
+				error?: { message?: string } | string;
+				data: unknown;
 			}>,
 		) => {
 			const res = await fn();
-			if (res.status === "error") throw new Error(res.error ?? "ipc error");
-			if (!res.data.ok) throw new Error("host error");
-			return res.data.data;
+			if (res.status === "error") {
+				const msg =
+					typeof res.error === "string" ? res.error : res.error?.message;
+				throw new Error(msg ?? "ipc error");
+			}
+			const inner = res.data as { ok?: boolean; data?: unknown } | null;
+			if (inner && typeof inner === "object" && "ok" in inner) {
+				if (!inner.ok) throw new Error("host error");
+				return inner.data;
+			}
+			return res.data;
 		},
 	),
-	callResult: vi.fn(async () => undefined),
 }));
 
-vi.mock("@/lib/core/bindings", () => ({
+vi.mock("@tauri-apps/api/webviewWindow", () => ({
+	getCurrentWebviewWindow: () => ({ label: "main" }),
+}));
+
+vi.mock("@/generated/bindings", () => ({
 	commands: new Proxy({} as Record<string, unknown>, {
 		get: (_target, prop) =>
 			typeof prop === "string" ? mocks.commandSpy(prop) : undefined,
@@ -94,17 +104,16 @@ vi.mock("@/lib/core/bindings", () => ({
 		get: (_target, prop) => {
 			if (typeof prop !== "string") return undefined;
 			const binding = mocks.bindingFor(prop);
-			return {
-				listen: (cb: FakeListener) => {
-					const unlisten = vi.fn(() => {
-						const idx = binding.listeners.indexOf(cb);
-						if (idx >= 0) binding.listeners.splice(idx, 1);
-					});
-					binding.listeners.push(cb);
-					binding.unlistens.push(unlisten);
-					return Promise.resolve(unlisten);
-				},
+			const listen = (cb: FakeListener) => {
+				const unlisten = vi.fn(() => {
+					const idx = binding.listeners.indexOf(cb);
+					if (idx >= 0) binding.listeners.splice(idx, 1);
+				});
+				binding.listeners.push(cb);
+				binding.unlistens.push(unlisten);
+				return Promise.resolve(unlisten);
 			};
+			return Object.assign(() => ({ listen }), { listen });
 		},
 	}),
 }));
@@ -155,7 +164,7 @@ vi.mock("@/lib/paper/citation-backfill", () => ({
 		deps.scheduleSilentCitationBackfillAllMissing,
 }));
 
-vi.mock("@/lib/lifecycle/refresh-wave", () => ({
+vi.mock("@/lib/lifecycle/refresh-port", () => ({
 	noteCommittedLibraryList: deps.noteCommittedLibraryList,
 	flushCommittedLibraryList: deps.flushCommittedLibraryList,
 }));
@@ -170,11 +179,11 @@ vi.mock("@/lib/paper/library-actions", () => ({
 	resolvedMetaPatch: deps.resolvedMetaPatch,
 }));
 
-vi.mock("@/lib/settings/react-store", () => ({
+vi.mock("@/lib/settings/store", () => ({
 	getSettings: deps.getSettings,
 }));
 
-vi.mock("@/lib/core/notify", () => ({
+vi.mock("@/lib/shell/notify", () => ({
 	notifyWarning: deps.notifyWarning,
 	notifyError: vi.fn(),
 	notifySuccess: vi.fn(),
@@ -183,7 +192,7 @@ vi.mock("@/lib/core/notify", () => ({
 import {
 	startJobCenterExecutorListener,
 	stopJobCenterExecutorListener,
-} from "@/lib/core/job-center";
+} from "@/lib/jobs/job-center";
 import { registerLibraryTaskExecutors } from "@/lib/paper/library-tasks";
 import { refreshTree } from "@/lib/vault/store";
 

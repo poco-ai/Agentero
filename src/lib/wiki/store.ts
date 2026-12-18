@@ -6,12 +6,12 @@
  */
 
 import { createStore } from "zustand/vanilla";
-import { perfOp, perfWait } from "@/lib/core/perf";
 import {
 	clearRefreshWave,
 	noteWikiPath,
 	registerWikiRevisionBump,
-} from "@/lib/lifecycle/refresh-wave";
+} from "@/lib/lifecycle/refresh-port";
+import { perfOp, perfWait } from "@/lib/platform/perf";
 import { isResearchTablePath } from "@/lib/research-table/model";
 import type { VaultFileChangedPayload } from "@/lib/vault/fs-watch";
 import { watchRefreshDelayMs } from "@/lib/vault/shell-activity";

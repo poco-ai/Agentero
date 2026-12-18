@@ -20,13 +20,13 @@ import type { ComposerInlineInputHandle } from "@/components/agent/composer/comp
 import type { AgentPanelRefs } from "@/components/agent/hooks/use-agent-panel-context";
 import { useChatInputTarget } from "@/components/agent/hooks/use-chat-input-target";
 import { usePlazaMentionSource } from "@/components/agent/hooks/use-plaza-mention-source";
+import { useAgentSessionScope } from "@/hooks/use-agent-scope";
 import {
 	useSelectionStore,
 	useVisualContextStore,
 } from "@/hooks/use-app-stores";
 import type { useSessionComposerState } from "@/hooks/use-session-composer-state";
 import type { AgentSkill } from "@/lib/agent";
-import { useAgentSessionScope } from "@/lib/agent/agent-session-store";
 import type { ChatLine } from "@/lib/agent/chat-state";
 import {
 	appendMissingInlineTokens,
@@ -100,14 +100,8 @@ import {
 	planVisualMarkerSync,
 	type VisualMarkerBaseline,
 } from "@/lib/agent/visual-marker-sync";
-import {
-	dataTransferLooksLikeImages,
-	dataTransferLooksLikePdfs,
-	dataTransferLooksLikeVaultMove,
-	dataTransferTypes,
-} from "@/lib/core/file-accept";
-import { isImeKeyboardEvent } from "@/lib/core/ime";
-import { toSafeDisposer } from "@/lib/core/tauri-events";
+import { isImeKeyboardEvent } from "@/lib/platform/ime";
+import { toSafeDisposer } from "@/lib/platform/tauri-events";
 import { draggedFeedMentionPath, isFeedItemDrag } from "@/lib/plaza/feed-drag";
 import {
 	collectUserPromptTexts,
@@ -116,6 +110,12 @@ import {
 	shouldNavigateHistoryDown,
 	shouldNavigateHistoryUp,
 } from "@/lib/ui/prompt-recall";
+import {
+	dataTransferLooksLikeImages,
+	dataTransferLooksLikePdfs,
+	dataTransferLooksLikeVaultMove,
+	dataTransferTypes,
+} from "@/lib/vault/file-accept";
 import { toVaultRelative } from "@/lib/wiki";
 
 export type UseAgentComposerOptions = {

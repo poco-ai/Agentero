@@ -1,12 +1,10 @@
-import { useEffect, useState } from "react";
+import { createStore } from "zustand/vanilla";
 import {
 	type AppSettings_Deserialize,
 	type AppSettings_Serialize,
 	commands,
 	events,
-} from "@/lib/core/bindings";
-import { callApi } from "@/lib/core/ipc";
-import { isTauri } from "@/lib/core/tauri";
+} from "@/generated/bindings";
 import {
 	DEFAULT_EASY_SCHOLAR_RANKS,
 	normalizeEasyScholarRanks,
@@ -25,6 +23,9 @@ import {
 	type LayoutSettings,
 } from "@/lib/pdf/layout/settings";
 import { migrateBilingualViews } from "@/lib/pdf/view-mode-storage";
+import { callCommand } from "@/lib/platform/ipc";
+import { isTauri } from "@/lib/platform/tauri";
+import { listenEventSafe } from "@/lib/platform/tauri-events";
 import {
 	clampEditorLineHeight,
 	clampMarkdownMaxWidth,
@@ -98,21 +99,28 @@ function fromSettingsWire(raw: SettingsWire): AppSettings {
 	return raw as AppSettings;
 }
 
-/** In-memory snapshot (source of truth between Host round-trips). */
-let cache: AppSettings = {
-	...DEFAULT_SETTINGS,
-	shortcutOverrides: {},
-	institutionProxyCookies: {},
-	libraryColumns: DEFAULT_LIBRARY_COLUMNS.map((c) => ({ ...c })),
-	translate: { ...DEFAULT_TRANSLATE_SETTINGS },
-	layout: { ...DEFAULT_SETTINGS.layout, providerConfigs: {} },
-	pdfAsk: { ...DEFAULT_PDF_ASK_SETTINGS },
-	paperReader: { ...DEFAULT_PAPER_READER_SETTINGS },
-	embedding: { ...DEFAULT_EMBEDDING_SETTINGS },
-	dismissedReminders: [],
-	decision: { ...DEFAULT_DECISION_SETTINGS },
-	alphaxiv: { ...DEFAULT_SETTINGS.alphaxiv },
-};
+function createInitialSettings(): AppSettings {
+	return {
+		...DEFAULT_SETTINGS,
+		shortcutOverrides: {},
+		institutionProxyCookies: {},
+		libraryColumns: DEFAULT_LIBRARY_COLUMNS.map((c) => ({ ...c })),
+		translate: { ...DEFAULT_TRANSLATE_SETTINGS },
+		layout: { ...DEFAULT_SETTINGS.layout, providerConfigs: {} },
+		pdfAsk: { ...DEFAULT_PDF_ASK_SETTINGS },
+		paperReader: { ...DEFAULT_PAPER_READER_SETTINGS },
+		embedding: { ...DEFAULT_EMBEDDING_SETTINGS },
+		dismissedReminders: [],
+		decision: { ...DEFAULT_DECISION_SETTINGS },
+		alphaxiv: { ...DEFAULT_SETTINGS.alphaxiv },
+	};
+}
+
+/** Single in-memory settings store (source of truth between Host round-trips). */
+export const settingsStore = createStore<AppSettings>(() =>
+	createInitialSettings(),
+);
+
 let loaded = false;
 let loadPromise: Promise<AppSettings> | null = null;
 
@@ -134,17 +142,50 @@ function cloneSettings(s: AppSettings): AppSettings {
 	};
 }
 
-function setCache(s: AppSettings): AppSettings {
-	cache = cloneSettings(s);
-	return cache;
+function commitSettings(s: AppSettings): AppSettings {
+	const prev = settingsStore.getState();
+	const cloned = cloneSettings(s);
+	// Preserve top-level field references when content is unchanged so
+	// Zustand selectors on untouched domains do not re-render.
+	let changed = false;
+	const merged = { ...prev };
+	const sink = merged as Record<string, unknown>;
+	for (const key of Object.keys(cloned) as (keyof AppSettings)[]) {
+		const before = prev[key];
+		const after = cloned[key];
+		const differs =
+			after !== null && typeof after === "object"
+				? JSON.stringify(before) !== JSON.stringify(after)
+				: before !== after;
+		if (differs) {
+			sink[key] = after;
+			changed = true;
+		}
+	}
+	if (!changed) return prev;
+	settingsStore.setState(merged, true);
+	return settingsStore.getState();
+}
+
+/** Read the current in-memory settings snapshot directly from the store. */
+export function getSettings(): AppSettings {
+	return settingsStore.getState();
 }
 
 /**
- * Synchronous read of the in-memory cache.
+ * Synchronous cloned read of the in-memory settings store.
  * Call {@link ensureSettingsLoaded} at boot so this reflects the file on disk.
  */
 export function loadSettings(): AppSettings {
-	return cloneSettings(cache);
+	return cloneSettings(settingsStore.getState());
+}
+
+/**
+ * Kept as a boot-time hook for callers that previously initialized the mirror
+ * store; `settingsStore` is now the single source of truth directly.
+ */
+export function initSettingsStore(): void {
+	// No-op: `settingsStore` is already the single in-memory source of truth.
 }
 
 /**
@@ -157,7 +198,7 @@ export async function ensureSettingsLoaded(): Promise<AppSettings> {
 	loadPromise = (async () => {
 		try {
 			if (isTauri()) {
-				const res = await callApi(() => commands.settingsGet(), {
+				const res = await callCommand(() => commands.settingsGet(), {
 					fallback: "settings_get failed",
 				});
 				let next = normalizeSettings(fromSettingsWire(res.settings));
@@ -171,16 +212,16 @@ export async function ensureSettingsLoaded(): Promise<AppSettings> {
 				}
 				// Drop dual-source: file is authoritative after first load.
 				clearLegacyLocalStorage();
-				setCache(next);
+				commitSettings(next);
 			} else {
 				// Browser-only dev: no XDG file; keep in-memory defaults
 				// (optional one-shot hydrate from legacy key for web preview).
 				const legacy = readLegacyLocalStorage();
-				if (legacy) setCache(normalizeSettings(legacy));
+				if (legacy) commitSettings(normalizeSettings(legacy));
 			}
 		} catch (e) {
 			console.warn("[settings] load failed, using defaults", e);
-			setCache({ ...DEFAULT_SETTINGS });
+			commitSettings({ ...DEFAULT_SETTINGS });
 		} finally {
 			loaded = true;
 		}
@@ -189,17 +230,44 @@ export async function ensureSettingsLoaded(): Promise<AppSettings> {
 	return loadPromise;
 }
 
+function resolveLocalePreference(pref: AppSettings["locale"]): "en" | "zh-CN" {
+	if (pref === "en" || pref === "zh-CN") return pref;
+	const nav =
+		typeof navigator !== "undefined" && navigator.language
+			? navigator.language
+			: "en";
+	return nav.toLowerCase().startsWith("zh") ? "zh-CN" : "en";
+}
+
+function syncHostLocaleIfChanged(
+	previousLocale: AppSettings["locale"],
+	nextLocale: AppSettings["locale"],
+): void {
+	if (!isTauri() || nextLocale === previousLocale) return;
+	const resolved = resolveLocalePreference(nextLocale);
+	void commands.setLocale(resolved).catch(() => {
+		// Native menu keeps its previous locale; non-fatal.
+	});
+}
+
 /**
- * Update cache and persist to Host `settings.json` (Tauri).
+ * Update store and persist to Host `settings.json` (Tauri).
  * Fire-and-forget on the write path so UI stays snappy; errors are logged.
  */
 export function saveSettings(settings: AppSettings): void {
+	const previousLocale = settingsStore.getState().locale;
 	const next = normalizeSettings(settings);
 	applyExternalSettings(next);
 	if (!isTauri()) return;
+	syncHostLocaleIfChanged(previousLocale, next.locale);
 	void queueSave(next).catch((e) => {
 		console.warn("[settings] save failed", e);
 	});
+}
+
+/** Merge a partial update into the current settings and persist. */
+export function patchSettings(patch: Partial<AppSettings>): void {
+	saveSettings({ ...settingsStore.getState(), ...patch });
 }
 
 /**
@@ -226,60 +294,52 @@ function queueSave(settings: AppSettings): Promise<AppSettings> {
 
 type SettingsListener = (settings: AppSettings) => void;
 
-const settingsListeners = new Set<SettingsListener>();
-
 /** Subscribe to local saves and cross-window settings. Returns unsubscribe. */
 export function subscribeSettings(listener: SettingsListener): () => void {
-	settingsListeners.add(listener);
-	return () => {
-		settingsListeners.delete(listener);
-	};
-}
-
-/** React hook that tracks the current `uiScale` without re-rendering on other
- *  settings changes. Useful for scale-aware virtualized lists. */
-export function useUiScale(): number {
-	const [scale, setScale] = useState(() => loadSettings().uiScale);
-	useEffect(() => {
-		return subscribeSettings((next) => {
-			setScale((prev) => (prev === next.uiScale ? prev : next.uiScale));
-		});
-	}, []);
-	return scale;
+	return settingsStore.subscribe((state) => {
+		try {
+			listener(cloneSettings(state));
+		} catch (e) {
+			console.warn("[settings] listener failed", e);
+		}
+	});
 }
 
 /** Apply a settings snapshot broadcast by the Host (`settings:changed`). */
 export function applyExternalSettings(raw: AppSettings): void {
 	const next = normalizeSettings(raw);
-	setCache(next);
-	for (const listener of settingsListeners) {
-		try {
-			listener(loadSettings());
-		} catch (e) {
-			console.warn("[settings] listener failed", e);
-		}
-	}
+	commitSettings(next);
 }
 
-let syncStarted = false;
+let syncDisposer: (() => void) | null = null;
 
 /**
  * Start listening for cross-window `settings:changed` broadcasts (Tauri only).
- * Called once at boot; keeps this window's cache + subscribers fresh when the
+ * Called at boot; keeps this window's cache + subscribers fresh when the
  * settings window (or another main window) persists changes.
+ *
+ * Returns a disposer for the singleton listener. If subscribing fails
+ * transiently, the cached disposer resets so a later call can retry.
  */
-export function initSettingsSync(): void {
-	if (syncStarted || !isTauri()) return;
-	syncStarted = true;
-	void (async () => {
-		try {
-			await events.settingsChanged.listen((event) => {
-				applyExternalSettings(fromSettingsWire(event.payload));
-			});
-		} catch (e) {
+export function initSettingsSync(): () => void {
+	if (!isTauri()) return () => undefined;
+	if (!syncDisposer) {
+		const disposer = listenEventSafe(events.settingsChanged, (payload) => {
+			applyExternalSettings(fromSettingsWire(payload));
+		});
+		syncDisposer = disposer;
+		void disposer.ready.catch((e) => {
+			if (syncDisposer === disposer) syncDisposer = null;
 			console.warn("[settings] sync listener failed", e);
+		});
+	}
+	const active = syncDisposer;
+	return () => {
+		if (syncDisposer === active) {
+			syncDisposer = null;
+			active();
 		}
-	})();
+	};
 }
 
 /** Awaitable save (settings UI / tests). */
@@ -287,20 +347,24 @@ export async function saveSettingsAsync(
 	settings: AppSettings,
 	{ rollbackOnError = false } = {},
 ): Promise<AppSettings> {
-	const previous = cache;
+	const previous = settingsStore.getState();
 	const next = normalizeSettings(settings);
 	applyExternalSettings(next);
 	if (!isTauri()) return loadSettings();
-	const optimistic = cache;
+	syncHostLocaleIfChanged(previous.locale, next.locale);
+	const optimistic = settingsStore.getState();
 	try {
 		return await queueSave(next);
 	} catch (error) {
 		// A subsequent save or Host notification owns the newer snapshot.
-		if (rollbackOnError && cache === optimistic) {
-			const persisted = await callApi(() => commands.settingsGet())
+		if (rollbackOnError && settingsStore.getState() === optimistic) {
+			const persisted = await callCommand(() => commands.settingsGet())
 				.then((result) => fromSettingsWire(result.settings))
 				.catch(() => previous);
-			if (cache === optimistic) applyExternalSettings(persisted);
+			if (settingsStore.getState() === optimistic) {
+				applyExternalSettings(persisted);
+				syncHostLocaleIfChanged(next.locale, persisted.locale);
+			}
 		}
 		throw error;
 	}
@@ -310,7 +374,7 @@ async function persistToHost(
 	settings: AppSettings,
 	token: number,
 ): Promise<AppSettings> {
-	const res = await callApi(() => commands.settingsSet(settings), {
+	const res = await callCommand(() => commands.settingsSet(settings), {
 		fallback: "settings_set failed",
 	});
 	const next = normalizeSettings(fromSettingsWire(res));

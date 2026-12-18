@@ -16,7 +16,7 @@ import {
 	DialogTitle,
 } from "@/components/ui/dialog";
 import { errorText } from "@/lib/core/error";
-import { notifyError } from "@/lib/core/notify";
+import { notifyError } from "@/lib/shell/notify";
 import { getTexEditorCursor } from "@/lib/tex/editor-navigation";
 import { jumpWritingPdf, syncWritingPdfToSource } from "@/lib/tex/synctex";
 import { joinVaultPath, vaultRelativePath } from "@/lib/vault/path";

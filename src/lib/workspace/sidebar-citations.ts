@@ -1,14 +1,14 @@
+import { commands } from "@/generated/bindings";
 import i18n from "@/i18n";
 import { resolvePdfCitation } from "@/lib/agent/api";
 import { isAgentCitationHref } from "@/lib/agent/citation-href";
-import { commands } from "@/lib/core/bindings";
 import { errorText } from "@/lib/core/error";
-import { notifyError } from "@/lib/core/notify";
 import {
 	beginPdfNavigation,
 	completePdfNavigation,
 	type PdfNavigationTarget,
 } from "@/lib/pdf/pending-pdf-page";
+import { notifyError } from "@/lib/shell/notify";
 import { openOrActivateSidebarTarget } from "@/lib/shell/sidebar-tabs";
 import { normalizePathKey } from "@/lib/vault/path";
 import { getVaultPath, vaultLoadGeneration } from "@/lib/vault/store";
@@ -71,7 +71,7 @@ export async function openSidebarCitation(
 				vault,
 				reference.href,
 			);
-			if (evidence.status === "error") throw new Error(evidence.error);
+			if (evidence.status === "error") throw new Error(evidence.error.message);
 			const { fragment, line: evidenceLine } = evidenceLinkFragment(
 				evidence.data[1],
 			);

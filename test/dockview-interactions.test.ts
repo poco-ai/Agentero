@@ -1,6 +1,6 @@
 import type { DockviewApi } from "dockview-react";
 import { describe, expect, it, vi } from "vitest";
-import { VAULT_FILE_DRAG_TYPE } from "@/lib/core/vault-file-drag";
+import { VAULT_FILE_DRAG_TYPE } from "@/lib/vault/vault-file-drag";
 import {
 	DOCKVIEW_DRAGGING_CLASS,
 	installDockviewDragSelectionGuard,

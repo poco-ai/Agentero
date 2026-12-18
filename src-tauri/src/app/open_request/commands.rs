@@ -1,4 +1,4 @@
-use crate::core::error::ApiResult;
+use crate::core::error::CommandError;
 
 use super::{PendingUiRequest, PendingVaultOpen, UiRequestPayload};
 
@@ -6,14 +6,14 @@ use super::{PendingUiRequest, PendingVaultOpen, UiRequestPayload};
 #[tauri::command]
 pub fn vault_open_take_pending(
     state: tauri::State<'_, PendingVaultOpen>,
-) -> ApiResult<Option<String>> {
-    ApiResult::ok(state.take())
+) -> Result<Option<String>, CommandError> {
+    Ok(state.take())
 }
 
 /// Take the pending UI action request (startup race for `ui:request`).
 #[tauri::command]
 pub fn ui_request_take_pending(
     state: tauri::State<'_, PendingUiRequest>,
-) -> ApiResult<Option<UiRequestPayload>> {
-    ApiResult::ok(state.take())
+) -> Result<Option<UiRequestPayload>, CommandError> {
+    Ok(state.take())
 }

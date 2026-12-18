@@ -1,13 +1,13 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AgentLogo } from "@/components/agent/agent-logo";
-import { formatLocaleTimestamp } from "@/i18n";
-import type { AgentTemplate } from "@/lib/agent";
 import {
-	type AgentSessionRecord,
 	useAgentSessionScope,
 	useAgentSessionStore,
-} from "@/lib/agent/agent-session-store";
+} from "@/hooks/use-agent-scope";
+import { formatLocaleTimestamp } from "@/i18n";
+import type { AgentTemplate } from "@/lib/agent";
+import type { AgentSessionRecord } from "@/lib/agent/agent-session-store";
 import type {
 	AgentOption,
 	ChatSessionHistoryItem,
@@ -24,8 +24,8 @@ import {
 	sessionPaperRef,
 	useSessionMetaStore,
 } from "@/lib/agent/session-meta-store";
-import { notifyError } from "@/lib/core/notify";
 import { cn } from "@/lib/core/utils";
+import { notifyError } from "@/lib/shell/notify";
 
 export type AgentRelatedSessionsProps = {
 	paperId: string | null;

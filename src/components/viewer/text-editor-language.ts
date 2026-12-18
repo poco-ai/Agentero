@@ -12,7 +12,7 @@ import { type Extension, Prec, type Text } from "@codemirror/state";
 import { type EditorView, keymap } from "@codemirror/view";
 import { latex, latexLanguage } from "codemirror-lang-latex";
 import { bibtexScholarExtension } from "@/components/viewer/bibtex-scholar-extension";
-import { commands } from "@/lib/core/bindings";
+import { commands } from "@/generated/bindings";
 import { basenameOf, dirnameOf, joinPath } from "@/lib/core/path";
 import { texCommentEnter } from "@/lib/tex/comment-continuation";
 import {
@@ -369,7 +369,7 @@ export function texChktexLintSource(
 	return async (view) => {
 		try {
 			const res = await commands.chktexLint(path, view.state.doc.toString());
-			if (!res.ok) return [];
+			if (res.status !== "ok") return [];
 			return chktexDiagnostics(res.data ?? [], view.state.doc);
 		} catch {
 			return [];

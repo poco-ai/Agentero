@@ -6,19 +6,19 @@ use agentero_core::features::zhihu::{
 };
 use tauri::{AppHandle, Manager};
 
-use crate::core::error::{ApiResult, AppError};
+use crate::core::error::{AppError, CommandError};
 use crate::features::system::settings::AppSettingsStore;
 
 /// 探测已配置的知乎 Access Secret：发起一次最小检索，成功即视为可用。
 /// 未配置或请求失败返回 false。
 #[tauri::command]
-pub async fn zhihu_probe(app: AppHandle) -> ApiResult<bool> {
+pub async fn zhihu_probe(app: AppHandle) -> Result<bool, CommandError> {
     let store = app.state::<AppSettingsStore>();
     let Some(secret) = store.zhihu_access_secret() else {
-        return ApiResult::ok(false);
+        return Ok(false);
     };
     let client = ZhihuClient::new(secret);
-    ApiResult::ok(client.search("知乎", 1).await.is_ok())
+    Ok(client.search("知乎", 1).await.is_ok())
 }
 
 /// 按标题 / 关键词检索知乎内容，供知乎 Agent 空态的推荐卡片使用。
@@ -29,20 +29,20 @@ pub async fn zhihu_search(
     app: AppHandle,
     query: String,
     count: Option<usize>,
-) -> ApiResult<Vec<ZhihuSearchItem>> {
+) -> Result<Vec<ZhihuSearchItem>, CommandError> {
     let Some(secret) = app.state::<AppSettingsStore>().zhihu_access_secret() else {
-        return ApiResult::err(AppError::domain(
+        return Err(CommandError::from(AppError::domain(
             "zhihuNoSecret",
             "尚未配置知乎 Access Secret。请在 设置 → Agent → 知乎 中填入。",
-        ));
+        )));
     };
     let client = ZhihuClient::new(secret);
     match client.search(&query, count.unwrap_or(10)).await {
         Ok(mut items) => {
             items.retain(|item| item.score >= SEARCH_SCORE_FLOOR);
-            ApiResult::ok(items)
+            Ok(items)
         }
-        Err(error) => ApiResult::err(error),
+        Err(error) => Err(CommandError::from(error)),
     }
 }
 
@@ -53,12 +53,12 @@ pub async fn zhihu_search(
 pub async fn zhihu_question_draft(
     app: AppHandle,
     input: QuestionDraftInput,
-) -> ApiResult<ZhihuQuestionDraft> {
+) -> Result<ZhihuQuestionDraft, CommandError> {
     let zh_title = match app.state::<AppSettingsStore>().zhihu_access_secret() {
         Some(secret) if !input.title.trim().is_empty() => {
             ZhihuClient::new(secret).translate_title(&input.title).await
         }
         _ => None,
     };
-    ApiResult::ok(question_draft(&input, zh_title.as_deref()))
+    Ok(question_draft(&input, zh_title.as_deref()))
 }

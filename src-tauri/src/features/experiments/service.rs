@@ -1,6 +1,7 @@
 //! Lab service: poller loop, Delta Briefing builder, and vault helpers.
 
-use crate::app::vault_session::VaultHolders;
+use crate::app::events_contract::{emit_window, LabRunUpdatedEvent, LabWakeupEvent};
+use crate::core::vault_session::VaultHolders;
 use agentero_core::error::AppError;
 use agentero_core::features::lab::machines::resolve_machine;
 use agentero_core::features::lab::model::{
@@ -11,8 +12,9 @@ use agentero_core::features::lab::store::LabStore;
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, OnceLock};
-use tauri::{Emitter, EventTarget, Manager};
+use tauri::Manager;
 
 pub const LAB_RUN_UPDATED_EVENT: &str = "lab:run-updated";
 pub const LAB_WAKEUP_EVENT: &str = "lab:wakeup";
@@ -39,22 +41,38 @@ pub struct LabWakeupPayload {
     pub briefing: String,
 }
 
+static SHUTTING_DOWN: AtomicBool = AtomicBool::new(false);
+
 fn active_pollers() -> &'static Mutex<HashSet<String>> {
     static POLLERS: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();
     POLLERS.get_or_init(|| Mutex::new(HashSet::new()))
 }
 
+/// Stop all Lab experiment pollers during application exit.
+pub(crate) fn shutdown_all() {
+    SHUTTING_DOWN.store(true, Ordering::SeqCst);
+    active_pollers()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .clear();
+}
+
 /// Start one background poller per local vault root (idempotent).
-pub fn start_poller(app: tauri::AppHandle, vault: String, window: &str) {
-    if vault.trim().is_empty() {
+pub async fn start_poller(app: tauri::AppHandle, vault: String, window: String) {
+    if SHUTTING_DOWN.load(Ordering::SeqCst) {
         return;
     }
-    let key = crate::core::fs::canonicalize_best_effort(Path::new(vault.trim()))
+    let trimmed = vault.trim().to_string();
+    if trimmed.is_empty() {
+        return;
+    }
+    let key = crate::features::jobs::canonicalize_async(Path::new(&trimmed))
+        .await
         .to_string_lossy()
         .into_owned();
     if !app
         .state::<VaultHolders>()
-        .register_lab(&key, window, vault)
+        .register_lab(&key, &window, vault)
     {
         return;
     }
@@ -68,12 +86,16 @@ pub fn start_poller(app: tauri::AppHandle, vault: String, window: &str) {
     tauri::async_runtime::spawn(async move {
         let vault_path = PathBuf::from(&key);
         loop {
+            if SHUTTING_DOWN.load(Ordering::SeqCst) {
+                return;
+            }
             let had_running = poll_vault_once(&app, &key, &vault_path).await;
             if !had_running {
                 // Check while holding the registration lock so a simultaneous
                 // restart either keeps this poller alive or creates the next.
                 let mut guard = active_pollers().lock().expect("poller set poisoned");
-                if !app.state::<VaultHolders>().is_held(&key) {
+                let holders = app.state::<VaultHolders>();
+                if !holders.is_held(&key) || holders.workspaces_for(&key).is_empty() {
                     guard.remove(&key);
                     return;
                 }
@@ -86,6 +108,19 @@ pub fn start_poller(app: tauri::AppHandle, vault: String, window: &str) {
             tokio::time::sleep(delay).await;
         }
     });
+}
+
+/// Detach this window's Lab listener registration without releasing its vault hold.
+pub async fn stop_poller(app: &tauri::AppHandle, vault: &str, window: &str) {
+    let trimmed = vault.trim();
+    if trimmed.is_empty() {
+        return;
+    }
+    let key = crate::features::jobs::canonicalize_async(Path::new(trimmed))
+        .await
+        .to_string_lossy()
+        .into_owned();
+    app.state::<VaultHolders>().unregister_lab(&key, window);
 }
 
 async fn poll_vault_once(app: &tauri::AppHandle, vault_str: &str, vault_path: &Path) -> bool {
@@ -115,14 +150,14 @@ async fn poll_vault_once(app: &tauri::AppHandle, vault_str: &str, vault_path: &P
                     if delta.new_metrics_count > 0 || delta.became_terminal {
                         let windows = app.state::<VaultHolders>().workspaces_for(vault_str);
                         for (label, vault) in &windows {
-                            let _ = app.emit_to(
-                                EventTarget::webview_window(label.clone()),
-                                LAB_RUN_UPDATED_EVENT,
-                                LabRunUpdatedPayload {
+                            let _ = emit_window(
+                                app,
+                                label,
+                                &LabRunUpdatedEvent(LabRunUpdatedPayload {
                                     vault: vault.clone(),
                                     run: delta.run.clone(),
                                     new_metrics_count: delta.new_metrics_count,
-                                },
+                                }),
                             );
                         }
                         // All workspaces observe the run, but only one may
@@ -134,10 +169,10 @@ async fn poll_vault_once(app: &tauri::AppHandle, vault_str: &str, vault_path: &P
                             continue;
                         }
                         let briefing = build_wakeup_briefing(&store, &campaign, &delta.run);
-                        let _ = app.emit_to(
-                            EventTarget::webview_window(label.clone()),
-                            LAB_WAKEUP_EVENT,
-                            LabWakeupPayload {
+                        let _ = emit_window(
+                            app,
+                            label,
+                            &LabWakeupEvent(LabWakeupPayload {
                                 vault: vault.clone(),
                                 campaign_id: campaign.id.clone(),
                                 campaign_title: campaign.title.clone(),
@@ -146,7 +181,7 @@ async fn poll_vault_once(app: &tauri::AppHandle, vault_str: &str, vault_path: &P
                                 status: delta.run.status,
                                 agent_session_id: campaign.agent_session_id.clone(),
                                 briefing,
-                            },
+                            }),
                         );
                     }
                 }

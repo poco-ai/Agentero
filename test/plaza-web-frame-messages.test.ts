@@ -15,7 +15,7 @@ vi.mock("@/components/ui/tooltip", () => {
 vi.mock("@/hooks/use-iframe-drag-shield", () => ({
 	useIframeDragShield: () => false,
 }));
-vi.mock("@/lib/core/open-external", () => ({ openExternalUrl: vi.fn() }));
+vi.mock("@/lib/platform/open-external", () => ({ openExternalUrl: vi.fn() }));
 vi.mock("@/lib/plaza/import", () => ({
 	importPlazaPaper: vi.fn(async () => true),
 }));

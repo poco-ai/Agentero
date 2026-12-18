@@ -7,7 +7,7 @@ import type {
 	VaultGraphPaperNode,
 	VaultGraphPaperNoteNode,
 	VaultGraphSnapshot_Serialize as VaultGraphSnapshot,
-} from "@/lib/core/bindings";
+} from "@/generated/bindings";
 
 export type {
 	VaultGraphEdge,

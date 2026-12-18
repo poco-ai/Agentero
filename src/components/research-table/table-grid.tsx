@@ -16,7 +16,6 @@ import "@glideapps/glide-data-grid/dist/index.css";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { FieldCellEditor } from "@/components/research-table/field-cell-editor";
 import { useGridTheme } from "@/components/research-table/use-grid-theme";
-import { notifyError } from "@/lib/core/notify";
 import { researchTableErrorMessage } from "@/lib/research-table/errors";
 import {
 	type CellValue,
@@ -31,6 +30,7 @@ import {
 	rowLabel,
 	type TableSort,
 } from "@/lib/research-table/view";
+import { notifyError } from "@/lib/shell/notify";
 
 export type TableRowRef = {
 	index: number;

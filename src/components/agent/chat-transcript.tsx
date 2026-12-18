@@ -103,7 +103,8 @@ import {
 } from "@/components/ui/message-scroller";
 import { Shimmer } from "@/components/ui/shimmer";
 import { Skeleton } from "@/components/ui/skeleton";
-import { useActiveChatLines } from "@/lib/agent/agent-session-store";
+import type { PresentedFile } from "@/generated/bindings";
+import { useActiveChatLines } from "@/hooks/use-agent-scope";
 import {
 	annotationSnapshotsForMarkers,
 	formatAnnotationSnapshotsForCopy,
@@ -143,7 +144,6 @@ import { selectionNavigationStore } from "@/lib/agent/selection-navigation-state
 import { selectionsPromptBlock } from "@/lib/agent/selection-prompt";
 import { formatDurationMs, formatTps } from "@/lib/agent/session-meta-store";
 import { terminalToolData } from "@/lib/agent/terminal-tool";
-import type { PresentedFile } from "@/lib/core/bindings";
 import { cn } from "@/lib/core/utils";
 import type { PaperMetadata } from "@/lib/paper";
 import { workspaceStore } from "@/lib/workspace/store";

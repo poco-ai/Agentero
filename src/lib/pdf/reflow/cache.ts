@@ -28,12 +28,12 @@ import {
 	writeFile,
 } from "@tauri-apps/plugin-fs";
 import { errorText } from "@/lib/core/error";
-import { logger } from "@/lib/core/logger";
-import { isTauri } from "@/lib/core/tauri";
 import type {
 	LayoutTranslateItem,
 	PdfLayoutRegion,
 } from "@/lib/pdf/layout/types";
+import { logger } from "@/lib/platform/logger";
+import { isTauri } from "@/lib/platform/tauri";
 import {
 	gunzipBytes,
 	gzipBytes,

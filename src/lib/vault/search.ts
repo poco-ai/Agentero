@@ -3,11 +3,11 @@
  * Powers the quick open's "In contents" tier (see quick-open.tsx).
  */
 
+import { commands } from "@/generated/bindings";
 import { track } from "@/lib/activity";
-import { commands } from "@/lib/core/bindings";
-import { callApi } from "@/lib/core/ipc";
-import { perfOp } from "@/lib/core/perf";
-import { isTauri } from "@/lib/core/tauri";
+import { callCommand } from "@/lib/platform/ipc";
+import { perfOp } from "@/lib/platform/perf";
+import { isTauri } from "@/lib/platform/tauri";
 
 export type SearchHit = {
 	/** Vault-relative md file, e.g. papers/x/NOTES.md */
@@ -38,7 +38,7 @@ export async function searchVault(opts: {
 	const query = opts.query.trim();
 	if (!query) return EMPTY;
 	return perfOp("vault_search", async () => {
-		const wire = await callApi(
+		const wire = await callCommand(
 			() =>
 				commands.vaultSearch({
 					vaultPath: opts.vaultPath,

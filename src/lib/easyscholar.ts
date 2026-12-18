@@ -6,13 +6,13 @@
  * settings-facing helpers and the shared namespace predicate.
  */
 
-import { commands } from "@/lib/core/bindings";
-import { callApi } from "@/lib/core/ipc";
-import { isTauri } from "@/lib/core/tauri";
+import { commands } from "@/generated/bindings";
 import {
 	EASY_SCHOLAR_TAG_PREFIX,
 	isEasyScholarTagName,
 } from "@/lib/paper/tag-namespaces";
+import { callCommand } from "@/lib/platform/ipc";
+import { isTauri } from "@/lib/platform/tauri";
 
 export { EASY_SCHOLAR_TAG_PREFIX };
 
@@ -32,7 +32,7 @@ export async function probeEasyScholarKey(
 ): Promise<boolean> {
 	if (!isTauri()) return false;
 	try {
-		const ok = await callApi(() => commands.easyScholarProbe(), {
+		const ok = await callCommand(() => commands.easyScholarProbe(), {
 			fallback: "EasyScholar probe failed",
 		});
 		if (signal?.aborted) return false;

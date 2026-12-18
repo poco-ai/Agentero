@@ -4,8 +4,6 @@ import {
 	subscribeTauriFileDrop,
 } from "@/lib/agent/tauri-file-drop";
 import { errorText } from "@/lib/core/error";
-import { notifyError } from "@/lib/core/notify";
-import { isVaultFileDragRecent } from "@/lib/core/vault-file-drag";
 import { dropLocalPdfs } from "@/lib/paper/import-actions";
 import { currentLookupParentDir } from "@/lib/paper/library-actions";
 import {
@@ -13,6 +11,8 @@ import {
 	pdfsFromPaths,
 } from "@/lib/shell/external-file-drop";
 import { handleExternalPdfDrop } from "@/lib/shell/external-pdf-drop";
+import { notifyError } from "@/lib/shell/notify";
+import { isVaultFileDragRecent } from "@/lib/vault/vault-file-drag";
 
 function nativeDropIsOverLibrary(position: { x: number; y: number }): boolean {
 	return [...document.querySelectorAll("[data-library-drop-shell]")].some(
@@ -34,7 +34,9 @@ function nativeDropIsOverLibrary(position: { x: number; y: number }): boolean {
  * are not claimed by a more specific target handler use the current Papers
  * folder as their import destination.
  */
-export function useExternalFileDrop(): void {
+export function useExternalFileDrop(options?: { allowImport?: boolean }): void {
+	const allowImport = options?.allowImport ?? true;
+
 	useEffect(() => {
 		const onDragOver = (e: DragEvent) => {
 			if (!dataTransferHasFiles(e.dataTransfer)) return;
@@ -44,14 +46,16 @@ export function useExternalFileDrop(): void {
 
 		const onDrop = (e: DragEvent) => {
 			if (!dataTransferHasFiles(e.dataTransfer)) return;
-			const parentDir = currentLookupParentDir();
-			if (
-				handleExternalPdfDrop(e, {
-					onImport: (items) => dropLocalPdfs(items, parentDir),
-					onError: (error) => notifyError(errorText(error)),
-				})
-			) {
-				return;
+			if (allowImport) {
+				const parentDir = currentLookupParentDir();
+				if (
+					handleExternalPdfDrop(e, {
+						onImport: (items) => dropLocalPdfs(items, parentDir),
+						onError: (error) => notifyError(errorText(error)),
+					})
+				) {
+					return;
+				}
 			}
 			// Always cancel — otherwise the webview navigates to the file.
 			e.preventDefault();
@@ -64,9 +68,10 @@ export function useExternalFileDrop(): void {
 			window.removeEventListener("dragover", onDragOver);
 			window.removeEventListener("drop", onDrop);
 		};
-	}, []);
+	}, [allowImport]);
 
 	useEffect(() => {
+		if (!allowImport) return;
 		return subscribeTauriFileDrop(
 			(payload) => {
 				if (
@@ -83,5 +88,5 @@ export function useExternalFileDrop(): void {
 			},
 			{ priority: -1 },
 		);
-	}, []);
+	}, [allowImport]);
 }

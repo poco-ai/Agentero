@@ -20,14 +20,19 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { useSettings } from "@/hooks/use-app-stores";
 import { useOverlayRegistration } from "@/hooks/use-overlay-registration";
 import { errorText } from "@/lib/core/error";
-import { writeJsonStorage } from "@/lib/core/storage";
 import { discoverZoteroDirs } from "@/lib/paper/import/zotero-migrate";
 import {
 	syncZotero,
 	type ZoteroSyncResult,
 } from "@/lib/paper/import/zotero-sync";
+import { writeJsonStorage } from "@/lib/platform/storage";
+import {
+	LEGACY_STORAGE_KEYS,
+	STORAGE_KEYS,
+} from "@/lib/platform/storage-registry";
 
-const OPTS_KEY = "motif.zotero.sync.opts";
+const OPTS_KEY = STORAGE_KEYS.zoteroSyncOpts;
+const LEGACY_OPTS_KEY = LEGACY_STORAGE_KEYS.zoteroSyncOpts;
 type SavedOpts = {
 	pullMetadata: boolean;
 	pullNotes: boolean;
@@ -62,7 +67,7 @@ export function ZoteroSyncDialog({
 }) {
 	const { t } = useTranslation(["sidebar", "app"]);
 	const zoteroSyncDir = useSettings((s) => s.zoteroSyncDir);
-	const saved = loadStoredOpts(OPTS_KEY, DEFAULT_OPTS);
+	const saved = loadStoredOpts(OPTS_KEY, DEFAULT_OPTS, LEGACY_OPTS_KEY);
 	const [dir, setDir] = useState<string | null>(null);
 	const [pullMetadata, setPullMetadata] = useState(saved.pullMetadata);
 	const [pullNotes, setPullNotes] = useState(saved.pullNotes);

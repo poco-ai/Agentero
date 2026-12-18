@@ -8,6 +8,7 @@
  * prompt can disagree about whether `$` / `/` activates anything.
  */
 
+import { commands } from "@/generated/bindings";
 import i18n from "@/i18n";
 import {
 	type AgentFailedEvent,
@@ -23,14 +24,13 @@ import {
 	type RunOnceAccepted,
 	runOnce,
 } from "@/lib/agent";
-import { updateBackgroundTask } from "@/lib/core/background-tasks";
-import { commands } from "@/lib/core/bindings";
 import { errorText } from "@/lib/core/error";
-import { runLocalActivity } from "@/lib/core/tasks";
-import { isTauri } from "@/lib/core/tauri";
+import { updateBackgroundTask } from "@/lib/jobs/background-tasks";
+import { runLocalActivity } from "@/lib/jobs/tasks";
 import { setPaperIsRead } from "@/lib/paper/api";
 import { loadPaperMetadata } from "@/lib/paper/load-meta";
 import { paperTaskLabel } from "@/lib/paper/task-label";
+import { isTauri } from "@/lib/platform/tauri";
 import { loadSettings } from "@/lib/settings";
 import { resolveTranslateAgent } from "@/lib/translate";
 import { joinVaultPath } from "@/lib/vault";

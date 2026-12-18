@@ -1,10 +1,9 @@
 //! Cross-feature lifecycle coordination for the active Vault session.
 
-use crate::app::command_util::vault_path_arg;
-use crate::app::vault_session::holder_key;
-use crate::app::vault_session::VaultHolders;
-use crate::core::error::{map_err, ApiResult, AppError};
+use crate::core::command_util::vault_path_arg;
+use crate::core::error::{AppError, CommandError};
 use crate::core::log_util::{trunc, OpTimer};
+use crate::core::vault_session::{holder_key, VaultHolders};
 use crate::features::jobs::{emit_job_changed, JobCenter};
 use crate::features::paper::catalog::CapsCache;
 use tauri::Manager;
@@ -16,16 +15,16 @@ use tauri::Manager;
 /// so the vault-global release below only runs when the last window lets go.
 /// Returns the lease required to release this activation.
 #[tauri::command]
-pub async fn vault_hold(window: tauri::WebviewWindow, path: String) -> ApiResult<u64> {
+pub async fn vault_hold(window: tauri::WebviewWindow, path: String) -> Result<u64, CommandError> {
     let op = OpTimer::start_with("vault_hold", format!("path={}", trunc(&path, 200)));
     if let Err(err) = vault_path_arg(&path) {
         op.finish_err(&err);
-        return map_err(err);
+        return Err(CommandError::from(err));
     }
     let holders = window.state::<VaultHolders>();
     let lease = holders.reserve(window.label());
     let key = holder_key(&path).await;
-    let _transition = holders.transitions.lock().await;
+    let _transition = holders.lock_transition().await;
     if !holders.hold(&key, window.label(), lease) {
         return op.finish_result(Err(AppError::message("vault hold superseded")));
     }
@@ -43,11 +42,11 @@ pub async fn vault_release(
     window: tauri::WebviewWindow,
     path: String,
     lease: u64,
-) -> ApiResult<()> {
+) -> Result<(), CommandError> {
     let op = OpTimer::start_with("vault_release", format!("path={}", trunc(&path, 200)));
     if let Err(err) = vault_path_arg(&path) {
         op.finish_err(&err);
-        return map_err(err);
+        return Err(CommandError::from(err));
     }
     // Same key normalization as `vault_hold`; the canonical key doubles as the
     // vault path for the release sequence (`cancel_for_vault` /
@@ -55,7 +54,21 @@ pub async fn vault_release(
     let key = holder_key(&path).await;
 
     let holders = window.state::<VaultHolders>();
+    let transition = holders.lock_transition().await;
     if let Some(last) = holders.release(&key, window.label(), lease) {
+        let jobs = app.state::<JobCenter>().handle();
+        let cancelled = jobs
+            .cancel_unclaimed_for_window(window.label(), std::path::Path::new(&key))
+            .await;
+        drop(transition);
+        if !cancelled.is_empty() {
+            for snapshot in cancelled {
+                emit_job_changed(&app, snapshot);
+            }
+            if !last {
+                jobs.drain_and_spawn(&app).await;
+            }
+        }
         crate::features::agent::hosted_turn::revoke_window(
             window.label(),
             Some(std::path::Path::new(&key)),
@@ -73,7 +86,7 @@ pub async fn vault_release(
 /// cleanup in `app::mod`.
 pub(crate) async fn release_vault_resources(app: &tauri::AppHandle, vault: &std::path::Path) {
     let holders = app.state::<VaultHolders>();
-    let _transition = holders.transitions.lock().await;
+    let _transition = holders.lock_transition().await;
     // A new window can re-open the vault after the synchronous destroy drain.
     if holders.is_held(&vault.to_string_lossy()) {
         return;
@@ -87,7 +100,7 @@ pub(crate) async fn release_vault_resources(app: &tauri::AppHandle, vault: &std:
     }
     jobs.drain_and_spawn(app).await;
 
-    app.state::<CapsCache>().clear();
+    app.state::<CapsCache>().clear_vault(vault);
     crate::features::paper::catalog::evict_catalog_conn(vault);
     app.state::<crate::features::web::html_preview::HtmlPreviewGrants>()
         .revoke_vault(vault);

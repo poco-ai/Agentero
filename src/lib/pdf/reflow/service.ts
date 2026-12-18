@@ -1,6 +1,5 @@
 import type { PdfDocumentObject, PdfEngine } from "@embedpdf/models";
 import { errorText } from "@/lib/core/error";
-import { logger, logOp } from "@/lib/core/logger";
 import { LAYOUT_SIDEBAR_MIN_SCORE } from "@/lib/pdf/layout/constants";
 import {
 	isInsidePreservedRegion,
@@ -10,6 +9,7 @@ import type {
 	LayoutTranslateItem,
 	PdfLayoutRegion,
 } from "@/lib/pdf/layout/types";
+import { logger, logOp } from "@/lib/platform/logger";
 import type { ReflowIrCacheStore } from "./cache";
 import { extractReflowDocument } from "./extract";
 import {

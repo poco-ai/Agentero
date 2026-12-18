@@ -54,7 +54,7 @@ impl IngestQueue {
     fn scope(&self, app: &tauri::AppHandle, vault: &Path) -> Option<Arc<IngestScope>> {
         let mut vaults = self.vaults.lock().unwrap_or_else(|e| e.into_inner());
         if !app
-            .state::<crate::app::vault_session::VaultHolders>()
+            .state::<crate::core::vault_session::VaultHolders>()
             .is_held(&vault.to_string_lossy())
         {
             return None;

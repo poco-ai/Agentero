@@ -63,7 +63,6 @@ import {
 	clearActiveSelection,
 	publishSelection,
 } from "@/lib/agent/selection-store";
-import { copyTextToClipboard } from "@/lib/core/clipboard";
 import { translationHitsFromRange } from "@/lib/pdf/layout/layout-sentence-selection";
 import { getLayoutDocumentResult } from "@/lib/pdf/layout/store";
 import { clearTranslationSelectionBands } from "@/lib/pdf/layout/translation-selection-bands";
@@ -72,6 +71,7 @@ import {
 	visibleMenuPoint,
 } from "@/lib/pdf/layout/visible-selection-rects";
 import { linkPreviewDragActive } from "@/lib/pdf/link-preview-drag";
+import { copyTextToClipboard } from "@/lib/platform/clipboard";
 
 type SelectionCapabilityProvides = ReturnType<
 	typeof useSelectionCapability

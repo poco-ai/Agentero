@@ -4,14 +4,14 @@ use super::{
     add_and_fetch, items as list_items, list, mark_imported, refresh, remove, rename, resolve_body,
     set_pinned, FeedItem, FeedItemsPage, FeedList, FeedRefreshResult, FeedSub,
 };
-use crate::core::error::{map_err, ApiResult};
+use crate::core::error::CommandError;
 use serde::Deserialize;
 
 #[tauri::command]
-pub async fn feeds_list() -> ApiResult<FeedList> {
+pub async fn feeds_list() -> Result<FeedList, CommandError> {
     match list() {
-        Ok(data) => ApiResult::ok(data),
-        Err(e) => map_err(e),
+        Ok(data) => Ok(data),
+        Err(e) => Err(CommandError::from(e)),
     }
 }
 
@@ -24,10 +24,10 @@ pub struct FeedsAddArgs {
 }
 
 #[tauri::command]
-pub async fn feeds_add(args: FeedsAddArgs) -> ApiResult<FeedSub> {
+pub async fn feeds_add(args: FeedsAddArgs) -> Result<FeedSub, CommandError> {
     match add_and_fetch(args.url, args.title).await {
-        Ok(data) => ApiResult::ok(data),
-        Err(e) => map_err(e),
+        Ok(data) => Ok(data),
+        Err(e) => Err(CommandError::from(e)),
     }
 }
 
@@ -38,10 +38,10 @@ pub struct FeedsIdArgs {
 }
 
 #[tauri::command]
-pub async fn feeds_remove(args: FeedsIdArgs) -> ApiResult<()> {
+pub async fn feeds_remove(args: FeedsIdArgs) -> Result<(), CommandError> {
     match remove(&args.id) {
-        Ok(()) => ApiResult::ok(()),
-        Err(e) => map_err(e),
+        Ok(()) => Ok(()),
+        Err(e) => Err(CommandError::from(e)),
     }
 }
 
@@ -53,10 +53,10 @@ pub struct FeedsRenameArgs {
 }
 
 #[tauri::command]
-pub async fn feeds_rename(args: FeedsRenameArgs) -> ApiResult<FeedSub> {
+pub async fn feeds_rename(args: FeedsRenameArgs) -> Result<FeedSub, CommandError> {
     match rename(&args.id, &args.title) {
-        Ok(data) => ApiResult::ok(data),
-        Err(e) => map_err(e),
+        Ok(data) => Ok(data),
+        Err(e) => Err(CommandError::from(e)),
     }
 }
 
@@ -70,10 +70,10 @@ pub struct FeedsRefreshArgs {
 }
 
 #[tauri::command]
-pub async fn feeds_refresh(args: FeedsRefreshArgs) -> ApiResult<FeedRefreshResult> {
+pub async fn feeds_refresh(args: FeedsRefreshArgs) -> Result<FeedRefreshResult, CommandError> {
     match refresh(args.id, args.stale_only).await {
-        Ok(data) => ApiResult::ok(data),
-        Err(e) => map_err(e),
+        Ok(data) => Ok(data),
+        Err(e) => Err(CommandError::from(e)),
     }
 }
 
@@ -93,7 +93,7 @@ pub struct FeedsItemsArgs {
 }
 
 #[tauri::command]
-pub async fn feeds_items(args: FeedsItemsArgs) -> ApiResult<FeedItemsPage> {
+pub async fn feeds_items(args: FeedsItemsArgs) -> Result<FeedItemsPage, CommandError> {
     let filter = args.filter.as_deref().unwrap_or("all");
     let limit = args.limit.unwrap_or(100).min(200);
     match list_items(
@@ -103,16 +103,16 @@ pub async fn feeds_items(args: FeedsItemsArgs) -> ApiResult<FeedItemsPage> {
         args.before_published_at.as_deref(),
         args.before_id.as_deref(),
     ) {
-        Ok(data) => ApiResult::ok(data),
-        Err(e) => map_err(e),
+        Ok(data) => Ok(data),
+        Err(e) => Err(CommandError::from(e)),
     }
 }
 
 #[tauri::command]
-pub async fn feeds_mark_imported(args: FeedsIdArgs) -> ApiResult<FeedItem> {
+pub async fn feeds_mark_imported(args: FeedsIdArgs) -> Result<FeedItem, CommandError> {
     match mark_imported(&args.id) {
-        Ok(data) => ApiResult::ok(data),
-        Err(e) => map_err(e),
+        Ok(data) => Ok(data),
+        Err(e) => Err(CommandError::from(e)),
     }
 }
 
@@ -124,18 +124,18 @@ pub struct FeedsSetPinnedArgs {
 }
 
 #[tauri::command]
-pub async fn feeds_set_pinned(args: FeedsSetPinnedArgs) -> ApiResult<FeedSub> {
+pub async fn feeds_set_pinned(args: FeedsSetPinnedArgs) -> Result<FeedSub, CommandError> {
     match set_pinned(&args.id, args.pinned) {
-        Ok(data) => ApiResult::ok(data),
-        Err(e) => map_err(e),
+        Ok(data) => Ok(data),
+        Err(e) => Err(CommandError::from(e)),
     }
 }
 
 #[tauri::command]
-pub async fn feeds_resolve_body(args: FeedsIdArgs) -> ApiResult<FeedItem> {
+pub async fn feeds_resolve_body(args: FeedsIdArgs) -> Result<FeedItem, CommandError> {
     match resolve_body(&args.id).await {
-        Ok(data) => ApiResult::ok(data),
-        Err(e) => map_err(e),
+        Ok(data) => Ok(data),
+        Err(e) => Err(CommandError::from(e)),
     }
 }
 
@@ -147,9 +147,9 @@ pub struct FeedsSetReadArgs {
 }
 
 #[tauri::command]
-pub async fn feeds_set_read(args: FeedsSetReadArgs) -> ApiResult<FeedItem> {
+pub async fn feeds_set_read(args: FeedsSetReadArgs) -> Result<FeedItem, CommandError> {
     match super::set_read(&args.id, args.read) {
-        Ok(data) => ApiResult::ok(data),
-        Err(e) => map_err(e),
+        Ok(data) => Ok(data),
+        Err(e) => Err(CommandError::from(e)),
     }
 }

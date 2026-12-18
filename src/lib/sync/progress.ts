@@ -8,7 +8,7 @@
  */
 
 import i18n from "@/i18n";
-import { formatBytes } from "@/lib/core/background-tasks";
+import { formatBytes } from "@/lib/jobs/background-tasks";
 import { isSyncProgressPhase, type SyncProgressEvent } from "@/lib/sync/api";
 
 function ratio(done: number, total: number): number | null {

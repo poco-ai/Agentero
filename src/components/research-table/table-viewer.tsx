@@ -37,8 +37,7 @@ import {
 	SelectTrigger,
 	SelectValue,
 } from "@/components/ui/select";
-import { isImeKeyboardEvent } from "@/lib/core/ime";
-import { notifyError } from "@/lib/core/notify";
+import { isImeKeyboardEvent } from "@/lib/platform/ime";
 import { researchTableErrorMessage } from "@/lib/research-table/errors";
 import { safeTableReference } from "@/lib/research-table/markdown";
 import {
@@ -61,6 +60,7 @@ import {
 	type TableSort,
 	visibleRowIndexes,
 } from "@/lib/research-table/view";
+import { notifyError } from "@/lib/shell/notify";
 import { notifyWikiEmbedTargets } from "@/lib/wiki/embed-refresh";
 import {
 	createAutosave,

@@ -11,7 +11,7 @@
  * reading position — never vault data.
  */
 
-import { readJsonStorage, writeJsonStorage } from "@/lib/core/storage";
+import { readJsonStorage, writeJsonStorage } from "@/lib/platform/storage";
 
 const KEY = "agentero-pdf-card-widths";
 

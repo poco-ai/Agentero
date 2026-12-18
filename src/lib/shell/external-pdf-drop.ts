@@ -1,13 +1,13 @@
-import {
-	dataTransferLooksLikeOsFiles,
-	dataTransferLooksLikePdfs,
-	dataTransferLooksLikeVaultMove,
-} from "@/lib/core/file-accept";
 import type { ResolvedDropPdf } from "@/lib/shell/external-file-drop";
 import {
 	resolveDroppedPdfPaths,
 	snapshotDataTransfer,
 } from "@/lib/shell/external-file-drop";
+import {
+	dataTransferLooksLikeOsFiles,
+	dataTransferLooksLikePdfs,
+	dataTransferLooksLikeVaultMove,
+} from "@/lib/vault/file-accept";
 
 export type ExternalPdfDropOptions = {
 	onImport: (items: ResolvedDropPdf[]) => void;

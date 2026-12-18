@@ -3,7 +3,7 @@
  * finished. The catalog owns the numbers (`paper_reading_progress`); this
  * module is the shared vocabulary the library, the tree and the viewer use.
  */
-import type { ReadingProgress } from "@/lib/core/bindings";
+import type { ReadingProgress } from "@/generated/bindings";
 
 export type PaperReadingProgress = ReadingProgress;
 

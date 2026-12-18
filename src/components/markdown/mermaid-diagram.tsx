@@ -53,13 +53,13 @@ import {
 	TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { useInView } from "@/hooks/use-in-view";
-import { copyTextToClipboard } from "@/lib/core/clipboard";
 import { cn } from "@/lib/core/utils";
 import {
 	getMermaidConfig,
 	type MermaidThemeMode,
 } from "@/lib/markdown/mermaid-theme";
 import { bindZoomGesture, type ZoomGesturePoint } from "@/lib/pdf/wheel-zoom";
+import { copyTextToClipboard } from "@/lib/platform/clipboard";
 
 /** Interactive fenced blocks belong to the note/chat reading surface. */
 const ICON_BUTTON_CLASS =

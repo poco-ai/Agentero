@@ -34,8 +34,8 @@ import type {
 import { displayHistoryTitle } from "@/lib/agent/prompt-display";
 import { bridgeRpc, listenBridgeEvent } from "@/lib/bridge/client";
 import { errorText } from "@/lib/core/error";
-import { notifyError } from "@/lib/core/notify";
-import { toSafeDisposer } from "@/lib/core/tauri-events";
+import { toSafeDisposer } from "@/lib/platform/tauri-events";
+import { notifyError } from "@/lib/shell/notify";
 
 type Events = {
 	"agent:completed": AgentResultPayload;

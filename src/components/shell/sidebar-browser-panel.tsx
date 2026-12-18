@@ -14,15 +14,15 @@ import { SidebarBrowserCookies } from "@/components/shell/sidebar-browser-cookie
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Input } from "@/components/ui/input";
-import { useUiStore } from "@/hooks/use-app-stores";
-import { useAnyModalOverlayOpen } from "@/hooks/use-overlay-registration";
 import {
 	commands,
 	type SidebarBrowserCommand,
 	type SidebarBrowserState,
-} from "@/lib/core/bindings";
+} from "@/generated/bindings";
+import { useUiStore } from "@/hooks/use-app-stores";
+import { useAnyModalOverlayOpen } from "@/hooks/use-overlay-registration";
 import { errorText } from "@/lib/core/error";
-import { openExternalUrl } from "@/lib/core/open-external";
+import { openExternalUrl } from "@/lib/platform/open-external";
 import {
 	type SidebarPanelParams,
 	updateSidebarBrowser,
@@ -36,7 +36,7 @@ import { DOCKVIEW_DRAGGING_CLASS } from "@/lib/workspace/dockview-drag-selection
 
 async function browserCommand(viewId: string, command: SidebarBrowserCommand) {
 	const result = await commands.sidebarBrowserCommand(viewId, command);
-	if (result.status === "error") throw new Error(result.error);
+	if (result.status === "error") throw new Error(result.error.message);
 	return result.data;
 }
 
@@ -171,7 +171,7 @@ export function SidebarBrowserPanel({
 					!annotationPreview.current
 				) {
 					const result = await commands.sidebarBrowserSnapshot(api.id);
-					if (result.status === "error") throw new Error(result.error);
+					if (result.status === "error") throw new Error(result.error.message);
 					if (result.data) {
 						const image = new Image();
 						image.src = `data:${result.data.mimeType};base64,${result.data.data}`;

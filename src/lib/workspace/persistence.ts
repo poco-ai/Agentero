@@ -4,18 +4,18 @@
 
 import i18n from "@/i18n";
 import { errorText } from "@/lib/core/error";
+import { normalizePath } from "@/lib/core/path";
+import { localFileToArrayBuffer } from "@/lib/paper";
+import { isRecentBookmarkWrite } from "@/lib/pdf/bookmark-echo";
+import { isTauri } from "@/lib/platform/tauri";
+import { isResearchTablePath } from "@/lib/research-table/model";
+import { noteUserSaveBaseline } from "@/lib/review/api";
 import {
 	notifyError,
 	notifyReminder,
 	notifyUndo,
 	notifyWarning,
-} from "@/lib/core/notify";
-import { normalizePath } from "@/lib/core/path";
-import { isTauri } from "@/lib/core/tauri";
-import { localFileToArrayBuffer } from "@/lib/paper";
-import { isRecentBookmarkWrite } from "@/lib/pdf/bookmark-echo";
-import { isResearchTablePath } from "@/lib/research-table/model";
-import { noteUserSaveBaseline } from "@/lib/review/api";
+} from "@/lib/shell/notify";
 import {
 	isMarkdownPath,
 	isPathMissingError,

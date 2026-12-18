@@ -2,7 +2,7 @@ use crate::core::decision::{
     DecisionEngine, DecisionRequest, DecisionRouting, DecisionSchema, FnProviderConfig,
     ProviderRequest, RuleProvider, SystemOneProvider, SYSTEM_ONE_PROVIDER,
 };
-use crate::core::error::{map_err, ApiResult, AppError};
+use crate::core::error::{AppError, CommandError};
 use crate::core::json::JsonValue;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -64,16 +64,20 @@ fn schema() -> DecisionSchema {
 pub async fn decision_gateway_decide(
     app: AppHandle,
     request: DecisionGatewayRequest,
-) -> ApiResult<DecisionGatewayResponse> {
+) -> Result<DecisionGatewayResponse, CommandError> {
     let request_id = request.request_id.trim().to_string();
     if request_id.is_empty() || request.decision_id != "pdf.selection.intent" {
-        return map_err(AppError::message("unsupported decision request"));
+        return Err(CommandError::from(AppError::message(
+            "unsupported decision request",
+        )));
     }
     if request.state_version.trim().is_empty()
         || request.target_identity.trim().is_empty()
         || request.context_identity.trim().is_empty()
     {
-        return map_err(AppError::message("decision context is incomplete"));
+        return Err(CommandError::from(AppError::message(
+            "decision context is incomplete",
+        )));
     }
     let allowed: Vec<String> = request
         .allowed_action_ids
@@ -81,16 +85,24 @@ pub async fn decision_gateway_decide(
         .filter(|id| PDF_SELECTION_ACTIONS.contains(&id.as_str()))
         .collect();
     if allowed.is_empty() {
-        return map_err(AppError::message("no registered actions are allowed"));
+        return Err(CommandError::from(AppError::message(
+            "no registered actions are allowed",
+        )));
     }
     let permit = match gate().clone().try_acquire_owned() {
         Ok(permit) => permit,
-        Err(_) => return map_err(AppError::message("decision gateway is busy")),
+        Err(_) => {
+            return Err(CommandError::from(AppError::message(
+                "decision gateway is busy",
+            )))
+        }
     };
     let provider = app.state::<Arc<SystemOneProvider>>().inner().clone();
     let mut state = request.state.0;
     let Some(object) = state.as_object_mut() else {
-        return map_err(AppError::message("decision state must be an object"));
+        return Err(CommandError::from(AppError::message(
+            "decision state must be an object",
+        )));
     };
     object.insert("allowedActionIds".into(), json!(allowed));
     object.insert("targetIdentity".into(), json!(request.target_identity));
@@ -110,7 +122,7 @@ pub async fn decision_gateway_decide(
     let outcome = match decision {
         Ok(Ok(value)) => value,
         _ => {
-            return ApiResult::ok(DecisionGatewayResponse {
+            return Ok(DecisionGatewayResponse {
                 request_id,
                 trace_id,
                 state_version: request.state_version,
@@ -126,7 +138,7 @@ pub async fn decision_gateway_decide(
         .as_str()
         .filter(|action| allowed.iter().any(|candidate| candidate == action))
         .map(str::to_string);
-    ApiResult::ok(DecisionGatewayResponse {
+    Ok(DecisionGatewayResponse {
         request_id,
         trace_id,
         state_version: request.state_version,

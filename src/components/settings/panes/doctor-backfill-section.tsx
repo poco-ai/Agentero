@@ -6,10 +6,10 @@ import {
 	BackfillSummary,
 } from "@/components/paper/backfill-review";
 import { Button } from "@/components/ui/button";
-import type { BackfillPreview } from "@/lib/core/bindings";
+import type { BackfillPreview } from "@/generated/bindings";
 import { errorText } from "@/lib/core/error";
-import { notifyError } from "@/lib/core/notify";
 import { checkPaperBackfill, enqueuePaperBackfill } from "@/lib/paper/backfill";
+import { notifyError } from "@/lib/shell/notify";
 import { DoctorSection } from "./doctor-sections";
 
 export function DoctorBackfillSection({ vaultPath }: { vaultPath: string }) {

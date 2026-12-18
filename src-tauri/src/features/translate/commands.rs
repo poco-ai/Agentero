@@ -1,6 +1,6 @@
 //! Application translation commands (free MT; Agent path stays on the frontend ACP).
 
-use crate::core::error::{map_err, ApiResult, AppError};
+use crate::core::error::{AppError, CommandError};
 use crate::features::system::builtin;
 use crate::features::system::settings::{is_translate_api_key_mask, AppSettingsStore};
 use crate::features::translate::{self, TranslateTextArgs, TranslateTextResult};
@@ -16,11 +16,11 @@ pub async fn translate_text_stream(
     app: AppHandle,
     mut args: TranslateTextArgs,
     on_delta: Channel<String>,
-) -> ApiResult<TranslateTextResult> {
+) -> Result<TranslateTextResult, CommandError> {
     use crate::core::log_util::OpTimer;
 
     if let Err(e) = prepare_translate_args(&app, &mut args) {
-        return map_err(e);
+        return Err(CommandError::from(e));
     }
     let text_len = args.text.chars().count();
     let op = OpTimer::start_with(
@@ -37,21 +37,21 @@ pub async fn translate_text_stream(
     {
         Ok(Some(r)) => {
             op.finish_ok();
-            ApiResult::ok(r)
+            Ok(r)
         }
         Ok(None) => match translate::translate_text(args).await {
             Ok(r) => {
                 op.finish_ok();
-                ApiResult::ok(r)
+                Ok(r)
             }
             Err(e) => {
                 op.finish_err(&e);
-                map_err(e)
+                Err(CommandError::from(e))
             }
         },
         Err(e) => {
             op.finish_err(&e);
-            map_err(e)
+            Err(CommandError::from(e))
         }
     }
 }
@@ -146,12 +146,12 @@ fn prepare_translate_args(app: &AppHandle, args: &mut TranslateTextArgs) -> Resu
 pub async fn translate_text(
     app: AppHandle,
     mut args: TranslateTextArgs,
-) -> ApiResult<TranslateTextResult> {
+) -> Result<TranslateTextResult, CommandError> {
     use crate::core::log_util::OpTimer;
 
     // Credentials resolve before any `.await` so we never hold managed state across await.
     if let Err(e) = prepare_translate_args(&app, &mut args) {
-        return map_err(e);
+        return Err(CommandError::from(e));
     }
 
     let text_len = args.text.chars().count();
@@ -165,11 +165,11 @@ pub async fn translate_text(
     match translate::translate_text(args).await {
         Ok(r) => {
             op.finish_ok();
-            ApiResult::ok(r)
+            Ok(r)
         }
         Err(e) => {
             op.finish_err(&e);
-            map_err(e)
+            Err(CommandError::from(e))
         }
     }
 }

@@ -3,10 +3,10 @@
  * Install may use a local/dev binary or download the same app version from GitHub Releases.
  */
 
-import { commands, type UiRequestPayload } from "@/lib/core/bindings";
-import { callApi } from "@/lib/core/ipc";
-import { logger } from "@/lib/core/logger";
-import { isTauri } from "@/lib/core/tauri";
+import { commands, type UiRequestPayload } from "@/generated/bindings";
+import { callCommand } from "@/lib/platform/ipc";
+import { logger } from "@/lib/platform/logger";
+import { isTauri } from "@/lib/platform/tauri";
 
 export type CliInstallStatus = {
 	appVersion: string;
@@ -38,7 +38,7 @@ export type CliInstallResult = {
 };
 
 export function fetchCliInstallStatus(): Promise<CliInstallStatus> {
-	return callApi(() => commands.cliInstallStatus(), {
+	return callCommand(() => commands.cliInstallStatus(), {
 		fallback: "Failed to read CLI install status",
 	});
 }
@@ -46,7 +46,7 @@ export function fetchCliInstallStatus(): Promise<CliInstallStatus> {
 export function installCliCommand(
 	automatic = false,
 ): Promise<CliInstallResult> {
-	return callApi(() => commands.cliInstallCommand(automatic), {
+	return callCommand(() => commands.cliInstallCommand(automatic), {
 		fallback: "Failed to install CLI command",
 	});
 }
@@ -104,19 +104,19 @@ export type FinderServiceStatus = {
 };
 
 export function fetchFinderServiceStatus(): Promise<FinderServiceStatus> {
-	return callApi(() => commands.finderServiceStatus(), {
+	return callCommand(() => commands.finderServiceStatus(), {
 		fallback: "Failed to read Finder service status",
 	});
 }
 
 export function installFinderService(): Promise<FinderServiceStatus> {
-	return callApi(() => commands.finderServiceInstall(), {
+	return callCommand(() => commands.finderServiceInstall(), {
 		fallback: "Failed to install Finder service",
 	});
 }
 
 export function uninstallFinderService(): Promise<FinderServiceStatus> {
-	return callApi(() => commands.finderServiceUninstall(), {
+	return callCommand(() => commands.finderServiceUninstall(), {
 		fallback: "Failed to remove Finder service",
 	});
 }
@@ -125,7 +125,7 @@ export function uninstallFinderService(): Promise<FinderServiceStatus> {
 export async function takePendingVaultOpen(): Promise<string | null> {
 	if (!isTauri()) return null;
 	const res = await commands.vaultOpenTakePending();
-	if (!res.ok) return null;
+	if (res.status !== "ok") return null;
 	// `data: null` means no pending path (not a failure).
 	return res.data ?? null;
 }
@@ -134,6 +134,6 @@ export async function takePendingVaultOpen(): Promise<string | null> {
 export async function takePendingUiRequest(): Promise<UiRequestPayload | null> {
 	if (!isTauri()) return null;
 	const res = await commands.uiRequestTakePending();
-	if (!res.ok) return null;
+	if (res.status !== "ok") return null;
 	return res.data ?? null;
 }

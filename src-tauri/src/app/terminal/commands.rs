@@ -1,7 +1,7 @@
 use crate::app::terminal;
 use crate::app::terminal::presets::TerminalAppStatus;
 use crate::core::blocking::run_blocking;
-use crate::core::error::{map_err, ApiResult, AppError};
+use crate::core::error::{AppError, CommandError};
 use crate::features::system::settings::AppSettingsStore;
 use serde::Serialize;
 use std::path::PathBuf;
@@ -16,8 +16,8 @@ pub struct OpenInTerminalResult {
 
 /// List known external terminals for the "Open in Terminal" preference.
 #[tauri::command]
-pub async fn terminal_apps_probe() -> Result<ApiResult<Vec<TerminalAppStatus>>, String> {
-    Ok(run_blocking(|| ApiResult::ok(terminal::presets::probe())).await)
+pub async fn terminal_apps_probe() -> Result<Vec<TerminalAppStatus>, CommandError> {
+    run_blocking(|| Ok(terminal::presets::probe())).await
 }
 
 /// Open the preferred terminal (or the system default when unset/unavailable)
@@ -26,10 +26,10 @@ pub async fn terminal_apps_probe() -> Result<ApiResult<Vec<TerminalAppStatus>>, 
 pub fn path_open_in_terminal(
     path: String,
     store: State<'_, AppSettingsStore>,
-) -> ApiResult<OpenInTerminalResult> {
+) -> Result<OpenInTerminalResult, CommandError> {
     let p = PathBuf::from(path.trim());
     if p.as_os_str().is_empty() {
-        return map_err(AppError::message("path is required"));
+        return Err(CommandError::from(AppError::message("path is required")));
     }
     // A poisoned lock or redacted-settings failure must not block the action:
     // an empty preference simply means the system default.
@@ -38,9 +38,9 @@ pub fn path_open_in_terminal(
         .map(|result| result.settings.terminal_app)
         .unwrap_or_default();
     match terminal::open_in_terminal(&p, &preferred) {
-        Ok(cwd) => ApiResult::ok(OpenInTerminalResult {
+        Ok(cwd) => Ok(OpenInTerminalResult {
             cwd: cwd.to_string_lossy().into_owned(),
         }),
-        Err(e) => map_err(e),
+        Err(e) => Err(CommandError::from(e)),
     }
 }

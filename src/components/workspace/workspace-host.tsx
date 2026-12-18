@@ -32,7 +32,7 @@ import {
 } from "@/lib/pdf/annotations-store";
 import type { LibraryColumnPref } from "@/lib/settings";
 import { resolveFontFamilyCss } from "@/lib/settings";
-import { patchSettings } from "@/lib/settings/react-store";
+import { patchSettings } from "@/lib/settings/store";
 import { openSettingsWindow } from "@/lib/shell/settings-window";
 import { joinVaultPath } from "@/lib/vault";
 import { handleTrashChanged } from "@/lib/vault/actions";

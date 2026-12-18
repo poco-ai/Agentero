@@ -12,11 +12,9 @@
 import { useCallback, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
+import { useAgentSessionScope } from "@/hooks/use-agent-scope";
 import { type AgentRolePreset, agentRolesStore } from "@/lib/agent/agent-roles";
-import {
-	type AgentSessionRecord,
-	useAgentSessionScope,
-} from "@/lib/agent/agent-session-store";
+import type { AgentSessionRecord } from "@/lib/agent/agent-session-store";
 import { forkSession } from "@/lib/agent/api";
 import type { AgentOption, ChatLine } from "@/lib/agent/chat-state";
 import { focusAgentComposer } from "@/lib/agent/composer-focus";
@@ -33,9 +31,9 @@ import { sessionHistoryItem } from "@/lib/agent/session-ref";
 import { formatTranscriptAsMarkdown } from "@/lib/agent/transcript-markdown";
 import { persistSessionTurnMarkups } from "@/lib/agent/turn-markup-persistence";
 import { zenStore } from "@/lib/agent/zen-store";
-import { copyTextToClipboard } from "@/lib/core/clipboard";
-import { notifyError } from "@/lib/core/notify";
 import { toVaultRelative } from "@/lib/core/path";
+import { copyTextToClipboard } from "@/lib/platform/clipboard";
+import { notifyError } from "@/lib/shell/notify";
 
 /** A fork or sub-agent continues its parent's papers, so both papers keep listing it. */
 function inheritSessionPapers(

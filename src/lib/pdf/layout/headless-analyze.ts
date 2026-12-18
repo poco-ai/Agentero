@@ -13,7 +13,7 @@ import {
 	LayoutAnalysisPluginPackage,
 } from "@embedpdf/plugin-layout-analysis";
 import { RenderPluginPackage } from "@embedpdf/plugin-render";
-import type { LayoutWriteTarget } from "@/lib/core/bindings";
+import type { LayoutWriteTarget } from "@/generated/bindings";
 import { errorText } from "@/lib/core/error";
 
 import { findCanonicalPaperPdfPath, localFileToArrayBuffer } from "@/lib/paper";

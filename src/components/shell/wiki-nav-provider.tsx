@@ -6,8 +6,8 @@
 
 import { type ReactNode, useMemo } from "react";
 import { useVaultStore } from "@/hooks/use-app-stores";
+import { WikiNavContext } from "@/hooks/wiki-nav-context";
 import type { WikiNavTarget } from "@/lib/wiki";
-import { WikiNavContext } from "@/lib/wiki/nav-context";
 import { navigateWiki } from "@/lib/workspace/actions";
 
 function onWikiNavigate(nav: WikiNavTarget): void {

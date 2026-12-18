@@ -24,8 +24,8 @@ import {
 	scanCatalog,
 } from "@/lib/agent/api";
 import { errorText } from "@/lib/core/error";
-import { isTauri } from "@/lib/core/tauri";
 import { cn } from "@/lib/core/utils";
+import { isTauri } from "@/lib/platform/tauri";
 import {
 	DESKTOP_APP_IDS,
 	type DesktopAppStatus,

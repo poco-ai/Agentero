@@ -2,23 +2,23 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const cleanLatexAuxFilesMock = vi.hoisted(() => vi.fn());
 
-vi.mock("@/lib/core/bindings", () => ({
+vi.mock("@/generated/bindings", () => ({
 	commands: {
 		cleanLatexAuxFiles: cleanLatexAuxFilesMock,
 		detectLatexEngines: vi.fn(),
 	},
 }));
 
-vi.mock("@/lib/core/notify", () => ({
+vi.mock("@/lib/shell/notify", () => ({
 	notifyError: vi.fn(),
 	notifySuccess: vi.fn(),
 	notifyUndo: vi.fn(),
 	notifyWarning: vi.fn(),
 }));
 
-import { notifyError, notifySuccess } from "@/lib/core/notify";
+import { notifyError, notifySuccess } from "@/lib/shell/notify";
 // Import after the mocks: cleanTexAuxFiles saves through mocked barrels.
-import { cleanTexAuxFiles, texCompileStore } from "@/lib/workspace/tex-compile";
+import { cleanTexAuxFiles, texCompileStore } from "@/lib/tex/compile-store";
 
 const TEX_PATH = "/Users/philfan/l/paper/thesis/main.tex";
 
@@ -36,7 +36,7 @@ beforeEach(() => {
 
 describe("cleanTexAuxFiles", () => {
 	it("runs latexmk -c for the path and toasts success", async () => {
-		cleanLatexAuxFilesMock.mockResolvedValue({ ok: true, data: null });
+		cleanLatexAuxFilesMock.mockResolvedValue({ status: "ok", data: null });
 
 		const ok = await cleanTexAuxFiles(TEX_PATH);
 
@@ -51,11 +51,11 @@ describe("cleanTexAuxFiles", () => {
 			name: "surfaces the backend message when the clean fails",
 			setup: () =>
 				cleanLatexAuxFilesMock.mockResolvedValue({
-					ok: false,
-					data: null,
+					status: "error",
 					error: {
 						code: "message",
 						message: "latexmk not found on this system",
+						details: null,
 					},
 				}),
 			message: "latexmk not found on this system",
@@ -64,9 +64,8 @@ describe("cleanTexAuxFiles", () => {
 			name: "notifies a fallback when the failure carries no message",
 			setup: () =>
 				cleanLatexAuxFilesMock.mockResolvedValue({
-					ok: false,
-					data: null,
-					error: null,
+					status: "error",
+					error: { code: "message", message: "", details: null },
 				}),
 			message: undefined,
 		},

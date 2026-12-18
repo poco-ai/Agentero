@@ -51,6 +51,8 @@ export {
 	enqueuePaperLayoutAnalysis,
 	forcePaperLayoutAnalysis,
 	LayoutReanalyzeError,
+	resolveActiveVaultPaperRelPath,
+	runPaperLayoutAnalysisJob,
 } from "@/lib/pdf/layout/enqueue-paper-layout";
 export {
 	analyzePaperLayoutHeadless,

@@ -10,11 +10,11 @@
  * `ui-window-actions` (ui-window-actions → feature-window → ui-store).
  */
 
+import { commands } from "@/generated/bindings";
 import i18n from "@/i18n";
 import { shouldScheduleAgentSessionHandoff } from "@/lib/agent/session-handoff";
-import { commands } from "@/lib/core/bindings";
-import { notifyError } from "@/lib/core/notify";
-import { isTauri } from "@/lib/core/tauri";
+import { isTauri } from "@/lib/platform/tauri";
+import { notifyError } from "@/lib/shell/notify";
 import type { FeatureViewType } from "@/lib/shell/ui-store";
 import { getVaultPath } from "@/lib/vault/store";
 
@@ -56,7 +56,7 @@ export async function setCurrentWindowAlwaysOnTop(
 	if (!isTauri()) return false;
 	const res = await commands.windowSetAlwaysOnTop(alwaysOnTop);
 	if (res.status === "error") {
-		notifyError(res.error);
+		notifyError(res.error.message);
 		return false;
 	}
 	return res.data;
@@ -66,6 +66,11 @@ export async function setCurrentWindowAlwaysOnTop(
 // source mounted after a failed transfer until a new window takes ownership.
 let agentOpening: Promise<void> | undefined;
 let agentHandoffIncomplete = false;
+
+/** Reset incomplete-handoff latch when the Agent feature window closes. */
+export function clearAgentHandoffIncomplete(): void {
+	agentHandoffIncomplete = false;
+}
 
 /** Open or focus the singleton feature window for `view`. */
 export function openFeatureWindow(view: FeatureViewType): Promise<void> {
@@ -114,7 +119,7 @@ async function openOrFocusFeatureWindow(view: FeatureViewType): Promise<void> {
 		);
 		if (res.status === "error") {
 			handoff?.stop();
-			notifyError(res.error);
+			notifyError(res.error.message);
 			return;
 		}
 		if (handoff && !(await handoff.delivered)) {

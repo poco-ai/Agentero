@@ -5,7 +5,6 @@ import {
 	useImperativeHandle,
 	useRef,
 } from "react";
-import { prefersReducedMotion } from "@/lib/core/motion";
 import {
 	type ActiveGraph,
 	computeFitCamera,
@@ -37,6 +36,7 @@ import {
 	stepLineageSpring,
 	syncSimNodes,
 } from "@/lib/graph";
+import { prefersReducedMotion } from "@/lib/platform/motion";
 import { observeUiTheme } from "@/lib/ui/theme";
 import {
 	type GraphCanvasPalette,

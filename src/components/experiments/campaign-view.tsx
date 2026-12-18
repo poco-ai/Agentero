@@ -35,17 +35,14 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import type { AutonomyMode } from "@/lib/core/bindings";
+import type { AutonomyMode } from "@/generated/bindings";
+import { useLabStore } from "@/hooks/use-lab-store";
 import { errorText } from "@/lib/core/error";
-import { notifyError, notifySuccess } from "@/lib/core/notify";
 import { cn } from "@/lib/core/utils";
-import {
-	type LabCampaign,
-	type LabRun,
-	useLabStore,
-} from "@/lib/experiments/lab-store";
+import type { LabCampaign, LabRun } from "@/lib/experiments/lab-store";
 import { campaignVirtualPath } from "@/lib/experiments/path";
 import { parseResearchTable } from "@/lib/research-table/model";
+import { notifyError, notifySuccess } from "@/lib/shell/notify";
 import { readVaultFile } from "@/lib/vault/fs";
 import { joinVaultPath } from "@/lib/vault/path";
 import {

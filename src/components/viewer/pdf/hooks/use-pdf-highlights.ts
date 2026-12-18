@@ -45,7 +45,6 @@ import { isLinkObject } from "@/components/viewer/pdf/layers/citation-links";
 import type { PdfViewerProps } from "@/components/viewer/pdf/types";
 import i18n from "@/i18n";
 import { errorText } from "@/lib/core/error";
-import { notifyError } from "@/lib/core/notify";
 import {
 	adoptionTombstone,
 	applyNativeAdoption,
@@ -93,6 +92,7 @@ import type { NormalizedRect } from "@/lib/pdf/selection";
 import { marksDir } from "@/lib/pdf/selection";
 import { deleteMarkFile } from "@/lib/pdf/selection/marks-io";
 import { MAIN_PDF_KEY } from "@/lib/pdf/source-pdf";
+import { notifyError } from "@/lib/shell/notify";
 import { listenVaultFileChangedGated } from "@/lib/vault/file-change-gate";
 import { joinVaultPath, normalizePathKey } from "@/lib/vault/path";
 

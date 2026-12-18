@@ -27,24 +27,21 @@ import {
 	DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { WritingProblems } from "@/components/writing/writing-problems";
-import { accountSurfaceEnabled } from "@/features/account/visibility";
+import { commands } from "@/generated/bindings";
 import {
 	useWritingProject,
 	useWritingProjectRelative,
 } from "@/hooks/use-writing-project";
-import { backgroundTasksStore } from "@/lib/core/background-tasks";
-import { commands } from "@/lib/core/bindings";
+import { accountSurfaceEnabled } from "@/lib/account/visibility";
 import { errorText } from "@/lib/core/error";
-import { notifyError } from "@/lib/core/notify";
-import { openExternalUrl } from "@/lib/core/open-external";
 import { normalizePath } from "@/lib/core/path";
-import { cancelTask } from "@/lib/core/tasks";
-import { isTauri } from "@/lib/core/tauri";
 import { cn } from "@/lib/core/utils";
+import { backgroundTasksStore } from "@/lib/jobs/background-tasks";
+import { cancelTask } from "@/lib/jobs/tasks";
+import { openExternalUrl } from "@/lib/platform/open-external";
+import { isTauri } from "@/lib/platform/tauri";
+import { notifyError } from "@/lib/shell/notify";
 import { ensureTexBuildEvents, texBuildStore } from "@/lib/tex/build-state";
-import { rememberTexEngine } from "@/lib/tex/engine";
-import { getVaultPath } from "@/lib/vault/store";
-import { compileTexProject } from "@/lib/workspace/actions";
 import {
 	canInstallLatexRuntime,
 	cleanTexAuxFiles,
@@ -54,7 +51,10 @@ import {
 	latexDownloadUrl,
 	type TexEngineChoice,
 	texCompileStore,
-} from "@/lib/workspace/tex-compile";
+} from "@/lib/tex/compile-store";
+import { rememberTexEngine } from "@/lib/tex/engine";
+import { getVaultPath } from "@/lib/vault/store";
+import { compileTexProject } from "@/lib/workspace/actions";
 import {
 	COMPILE_SUCCESS_FLASH_MS,
 	compileButtonDisplay,
@@ -277,11 +277,11 @@ export function WritingPdfBar({
 		}
 		if (!isTauri()) return;
 		const status = await commands.rtexStatus();
-		if (!status.ok || !status.data?.available) {
+		if (status.status === "error" || !status.data.available) {
 			notifyError(
-				status.error?.message ??
-					status.data?.error ??
-					t("fileTree.livePreviewUnavailable"),
+				(status.status === "error"
+					? status.error.message
+					: status.data.error) ?? t("fileTree.livePreviewUnavailable"),
 			);
 			return;
 		}

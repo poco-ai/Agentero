@@ -1,6 +1,6 @@
 /** Shared ACP history queries, keyed by Vault and Agent. */
 import { type AcpSessionInfo, listSessions } from "@/lib/agent/api";
-import { readJsonStorage, writeJsonStorage } from "@/lib/core/storage";
+import { readJsonStorage, writeJsonStorage } from "@/lib/platform/storage";
 
 export type HarnessHistoryEntry = {
 	sessions: AcpSessionInfo[];

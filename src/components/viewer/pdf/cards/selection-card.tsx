@@ -19,6 +19,7 @@ import {
 } from "@/components/ui/tooltip";
 import { PDF_FLOAT_CARD } from "@/components/viewer/pdf/chrome/pdf-chrome-surface";
 import type { CardScreenPoint } from "@/components/viewer/pdf/types";
+import { useSelectionOverlayGuard } from "@/hooks/use-selection-overlay";
 import { clamp } from "@/lib/core/math";
 import { cn } from "@/lib/core/utils";
 import {
@@ -26,7 +27,6 @@ import {
 	watchCardWidthResize,
 	writePdfCardWidth,
 } from "@/lib/pdf/card-size";
-import { useSelectionOverlayGuard } from "@/lib/workspace/selection-overlay";
 
 /** Minimum inset from the viewport edges (px). */
 export const SELECTION_CARD_EDGE = 12;

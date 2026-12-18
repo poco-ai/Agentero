@@ -45,8 +45,8 @@ import {
 	type CatalogScanResponse,
 	isAgentAuthFailure,
 } from "@/lib/agent";
-import { isTauri } from "@/lib/core/tauri";
 import { cn } from "@/lib/core/utils";
+import { isTauri } from "@/lib/platform/tauri";
 import { isDesktopBundledCliPath } from "@/lib/system/desktop-apps";
 
 type AgentToolLifecycle = ReturnType<typeof useAgentToolLifecycle>;

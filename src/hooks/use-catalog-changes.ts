@@ -1,10 +1,10 @@
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { useEffect } from "react";
-import { type CatalogChangeKind, events } from "@/lib/core/bindings";
+import { noteCatalogChange } from "@/app/bootstrap/refresh-wave";
+import { type CatalogChangeKind, events } from "@/generated/bindings";
 import { matchesVault } from "@/lib/core/path";
-import { isTauri } from "@/lib/core/tauri";
-import { listenEventSafe } from "@/lib/core/tauri-events";
-import { noteCatalogChange } from "@/lib/lifecycle/refresh-wave";
+import { isTauri } from "@/lib/platform/tauri";
+import { listenEventSafe } from "@/lib/platform/tauri-events";
 import {
 	isShellActive,
 	subscribeShellActivity,

@@ -14,7 +14,7 @@ const {
 	vaultPathExists: vi.fn(async () => false),
 }));
 
-vi.mock("@/lib/core/tauri", () => ({ isTauri: () => true }));
+vi.mock("@/lib/platform/tauri", () => ({ isTauri: () => true }));
 vi.mock("@/lib/vault/store", () => ({
 	getVaultPath: () => "/vault",
 	scheduleTreeRefresh,

@@ -47,14 +47,12 @@ import {
 	TooltipContent,
 	TooltipTrigger,
 } from "@/components/ui/tooltip";
-import { accountSurfaceEnabled } from "@/features/account/visibility";
-import { BUILTIN_PROVIDER_ID } from "@/lib/core/builtin";
-import { notifyError } from "@/lib/core/notify";
-import { openExternalUrl } from "@/lib/core/open-external";
-import { hasSecret, isSecretMask, maskSecret } from "@/lib/core/secret-mask";
-import { isTauri } from "@/lib/core/tauri";
+import { accountSurfaceEnabled } from "@/lib/account/visibility";
+import { hasSecret } from "@/lib/core/secret-mask";
 import { cn } from "@/lib/core/utils";
 import { readerColors } from "@/lib/pdf/reader-colors";
+import { openExternalUrl } from "@/lib/platform/open-external";
+import { isTauri } from "@/lib/platform/tauri";
 import type {
 	AppSettings,
 	CommercialTranslateProviderId,
@@ -63,25 +61,23 @@ import type {
 	TranslateTargetLang,
 } from "@/lib/settings";
 import { saveSettingsAsync } from "@/lib/settings";
+import { BUILTIN_PROVIDER_ID } from "@/lib/settings/builtin";
 import { HOST_SETTINGS } from "@/lib/settings/host-defaults";
+import { notifyError } from "@/lib/shell/notify";
 import {
 	applyOpenAiCompatibleTranslatePreset,
 	COMMERCIAL_MT_DEFAULT_BASE_URLS,
 	COMMERCIAL_MT_PROVIDER_IDS,
 	type CommercialMtProbeMap,
 	DEFAULT_TRANSLATE_PROMPT_TEMPLATE,
-	FREE_MT_PROVIDER_IDS,
 	type FreeMtProbeMap,
 	type FreeMtProbeStatus,
 	isCommercialProviderConfigured,
 	isCommercialTranslateProvider,
 	isFreeMtProvider,
-	listSelectableProviders,
 	probeCommercialMtProvider,
 	probeFreeMtProviders,
 	resolveCommercialMtDocsUrl,
-	translateSystemTemplateIssue,
-	translateUserTemplateIssue,
 } from "@/lib/translate";
 import {
 	DEFAULT_TRANSLATE_SETTINGS,
@@ -89,32 +85,22 @@ import {
 	TRANSLATE_CONCURRENCY_CHOICES,
 } from "@/lib/translate/defaults";
 import { clearDictionaryCache } from "@/lib/translate/dictionary-cache";
+import {
+	API_SERVICE_PROVIDER_IDS,
+	buildInitialFreeMtProbeMap,
+	clampImportConcurrency,
+	displayMaskedApiKey,
+	filterSelectableTranslateProviders,
+	mergeCommercialProviderDraft,
+	normalizeApiKeyInput,
+	normalizeProviderBaseUrl,
+	PROBE_LABEL_KEYS,
+	type ProviderStatusKind,
+	prepareCommercialProviderConfirm,
+	validateSystemPromptDraft,
+	validateUserPromptDraft,
+} from "@/lib/translate/provider-config-controller";
 import { extraRequestBodyIssue } from "@/lib/translate/request-options";
-import type { ProbeStatus } from "@/lib/ui/probe-status";
-
-/** Resolve API key for save/probe: draft wins; otherwise keep stored (may be mask). */
-function resolveApiKeyDraft(draft: string | undefined, stored: string): string {
-	if (draft !== undefined) return draft.trim();
-	return stored.trim();
-}
-
-type ProviderStatusKind = FreeMtProbeStatus | "unconfigured";
-
-const PROBE_LABEL_KEYS = {
-	ok: "translate.provider.probeOk",
-	fail: "translate.provider.probeFail",
-	probing: "translate.provider.probeProbing",
-	idle: "translate.provider.probeIdle",
-} as const satisfies Record<ProbeStatus, string>;
-
-/**
- * API service cards lead with the generic OpenAI-compatible endpoint; the
- * vendor-specific engines keep their canonical order.
- */
-const API_SERVICE_PROVIDER_IDS: CommercialTranslateProviderId[] = [
-	"openaiCompatible",
-	...COMMERCIAL_MT_PROVIDER_IDS.filter((id) => id !== "openaiCompatible"),
-];
 
 function ProviderStatusDot({
 	kind,
@@ -202,12 +188,7 @@ export function TranslatePane({
 	 * commercial only when configured (or currently selected).
 	 */
 	const providers = useMemo(
-		() =>
-			listSelectableProviders().filter((s) => {
-				if (!isCommercialTranslateProvider(s.id)) return true;
-				if (tr.provider === s.id) return true;
-				return isCommercialProviderConfigured(s.id, getProviderConfig(s.id));
-			}),
+		() => filterSelectableTranslateProviders(tr.provider, getProviderConfig),
 		[getProviderConfig, tr.provider],
 	);
 	/** Free-MT probe status (Agent never probed here). */
@@ -289,12 +270,7 @@ export function TranslatePane({
 		const ac = new AbortController();
 		probeAbortRef.current = ac;
 
-		const initial: FreeMtProbeMap = {};
-		for (const id of FREE_MT_PROVIDER_IDS) {
-			if (id === BUILTIN_PROVIDER_ID) continue;
-			initial[id] = "probing";
-		}
-		setProbeMap(initial);
+		setProbeMap(buildInitialFreeMtProbeMap());
 
 		void probeFreeMtProviders({
 			signal: ac.signal,
@@ -361,42 +337,29 @@ export function TranslatePane({
 	/** Confirm: persist drafts (key kept secret by Host), mask UI, then probe. */
 	const confirmCommercialProvider = useCallback(
 		async (providerId: CommercialTranslateProviderId) => {
-			const stored = getProviderConfig(providerId);
-			const draft = configDrafts[providerId];
-			const draftOrStored = resolveApiKeyDraft(draft?.apiKey, stored.apiKey);
-			// Retype → new plaintext; still showing mask → send mask so Host merge keeps secret.
-			const toSave: TranslateProviderConfig = {
-				...stored,
-				...draft,
-				apiKey: draftOrStored,
-			};
-			if (providerId === "openaiCompatible") {
-				const issue = extraRequestBodyIssue(toSave.extraRequestBody);
-				if (issue) {
-					// The field is collapsed by default; reveal it before the toast.
+			const prepared = prepareCommercialProviderConfirm(
+				providerId,
+				getProviderConfig(providerId),
+				configDrafts[providerId],
+			);
+			if (!prepared.ok) {
+				if (prepared.reason === "extraRequestBody") {
 					setAdvancedOpen(true);
-					notifyError(t(`translate.providerConfig.extraRequestBody.${issue}`));
-					return;
+					notifyError(
+						t(`translate.providerConfig.extraRequestBody.${prepared.issue}`),
+					);
+				} else {
+					setCommercialProbeMap((prev) => ({ ...prev, [providerId]: "idle" }));
 				}
-			}
-			if (!isCommercialProviderConfigured(providerId, toSave)) {
-				setCommercialProbeMap((prev) => ({ ...prev, [providerId]: "idle" }));
 				return;
 			}
-
-			const displayMask = isSecretMask(toSave.apiKey)
-				? toSave.apiKey
-				: maskSecret(toSave.apiKey);
+			const { toSave, maskedCfg } = prepared;
 			const nextTranslate = {
 				...tr,
 				providerConfigs: {
 					...tr.providerConfigs,
 					[providerId]: toSave,
 				},
-			};
-			const maskedCfg: TranslateProviderConfig = {
-				...toSave,
-				apiKey: displayMask,
 			};
 
 			setConfigDrafts((prev) => {
@@ -406,7 +369,6 @@ export function TranslatePane({
 			});
 
 			try {
-				// Write real key (or mask-merge) to Host before probe.
 				await saveSettingsAsync({
 					...settings,
 					translate: nextTranslate,
@@ -415,7 +377,6 @@ export function TranslatePane({
 				// Still try probe / mask UI below.
 			}
 
-			// React state shows same-length `*` only; second save merges mask → keep secret.
 			patch({
 				translate: {
 					...nextTranslate,
@@ -671,13 +632,7 @@ export function TranslatePane({
 							className="h-8 w-24"
 							defaultValue={tr.autoTranslateImportConcurrency}
 							onBlur={(e) => {
-								const parsed = Number(e.currentTarget.value);
-								const next = Number.isFinite(parsed)
-									? Math.min(
-											HOST_SETTINGS.maxImportConcurrency,
-											Math.max(1, Math.round(parsed)),
-										)
-									: DEFAULT_TRANSLATE_SETTINGS.autoTranslateImportConcurrency;
+								const next = clampImportConcurrency(e.currentTarget.value);
 								e.currentTarget.value = String(next);
 								if (next !== tr.autoTranslateImportConcurrency) {
 									patchTranslate({ autoTranslateImportConcurrency: next });
@@ -781,19 +736,8 @@ export function TranslatePane({
 						const cfg = getProviderConfig(id);
 						const draft = configDrafts[id];
 						const draftKey = draft?.apiKey;
-						const displayApiKey =
-							draftKey !== undefined
-								? draftKey
-								: hasSecret(cfg.apiKey)
-									? isSecretMask(cfg.apiKey)
-										? cfg.apiKey
-										: maskSecret(cfg.apiKey)
-									: "";
-						const effectiveCfg: TranslateProviderConfig = {
-							...cfg,
-							...draft,
-							apiKey: resolveApiKeyDraft(draftKey, cfg.apiKey),
-						};
+						const displayApiKey = displayMaskedApiKey(draftKey, cfg.apiKey);
+						const effectiveCfg = mergeCommercialProviderDraft(cfg, draft);
 						const configured = isCommercialProviderConfigured(id, effectiveCfg);
 						const status = commercialProbeMap[id] ?? "idle";
 						const statusKind: ProviderStatusKind = configured
@@ -863,27 +807,15 @@ export function TranslatePane({
 											id={`${inputPrefix}-api-key`}
 											type="password"
 											value={displayApiKey}
-											onChange={(e) => {
-												const next = e.target.value;
-												const shownMask =
-													draftKey === undefined && hasSecret(cfg.apiKey)
-														? isSecretMask(cfg.apiKey)
-															? cfg.apiKey
-															: maskSecret(cfg.apiKey)
-														: null;
-												// Typing over the mask starts a fresh draft (not mask + chars).
-												if (
-													shownMask != null &&
-													(next === shownMask || next.startsWith(shownMask))
-												) {
-													const stripped = next.startsWith(shownMask)
-														? next.slice(shownMask.length)
-														: next;
-													setDraftField(id, { apiKey: stripped });
-													return;
-												}
-												setDraftField(id, { apiKey: next });
-											}}
+											onChange={(e) =>
+												setDraftField(id, {
+													apiKey: normalizeApiKeyInput(
+														e.target.value,
+														draftKey,
+														cfg.apiKey,
+													),
+												})
+											}
 											onFocus={(e) => {
 												// Select mask so the next keystroke replaces it entirely.
 												if (draftKey === undefined && hasSecret(cfg.apiKey)) {
@@ -910,9 +842,9 @@ export function TranslatePane({
 													setDraftField(id, { baseUrl: value })
 												}
 												onBlur={() => {
-													const trimmed = effectiveCfg.baseUrl
-														.trim()
-														.replace(/\/+$/, "");
+													const trimmed = normalizeProviderBaseUrl(
+														effectiveCfg.baseUrl,
+													);
 													if (trimmed !== effectiveCfg.baseUrl) {
 														setDraftField(id, { baseUrl: trimmed });
 													}
@@ -942,9 +874,9 @@ export function TranslatePane({
 													setDraftField(id, { baseUrl: e.target.value })
 												}
 												onBlur={() => {
-													const trimmed = effectiveCfg.baseUrl
-														.trim()
-														.replace(/\/+$/, "");
+													const trimmed = normalizeProviderBaseUrl(
+														effectiveCfg.baseUrl,
+													);
 													if (trimmed !== effectiveCfg.baseUrl) {
 														setDraftField(id, { baseUrl: trimmed });
 													}
@@ -1134,31 +1066,24 @@ export function TranslatePane({
 									setSystemError(null);
 								}}
 								onBlur={() => {
-									const trimmed = systemDraft
-										.trim()
-										.slice(0, HOST_SETTINGS.maxTemplateChars);
-									const issue = translateSystemTemplateIssue(trimmed);
-									if (issue?.kind === "unknown") {
+									const result = validateSystemPromptDraft(
+										systemDraft,
+										tr.customSystem,
+										tr.customPrompt,
+									);
+									if (!result.ok) {
 										setSystemError(
 											t("translate.customPrompt.unknownPlaceholder", {
-												name: issue.names.join(", "),
+												name: result.unknownNames.join(", "),
 											}),
 										);
 										return;
 									}
 									setSystemError(null);
-									setSystemDraft(trimmed);
-									const stored = tr.customSystem || tr.customPrompt;
-									// Leave an untouched legacy customPrompt in place.
-									// Editing it, or saving a customSystem, clears the legacy field.
-									if (
-										trimmed === stored &&
-										(!tr.customPrompt || !tr.customSystem)
-									) {
-										return;
-									}
+									setSystemDraft(result.trimmed);
+									if (!result.changed) return;
 									patchTranslate({
-										customSystem: trimmed,
+										customSystem: result.trimmed,
 										customPrompt: "",
 									});
 								}}
@@ -1191,26 +1116,24 @@ export function TranslatePane({
 									setUserError(null);
 								}}
 								onBlur={() => {
-									const trimmed = userDraft
-										.trim()
-										.slice(0, HOST_SETTINGS.maxTemplateChars);
-									const issue = translateUserTemplateIssue(trimmed);
-									if (issue?.kind === "unknown") {
+									const result = validateUserPromptDraft(
+										userDraft,
+										tr.customUser,
+									);
+									if (!result.ok) {
 										setUserError(
-											t("translate.customPrompt.unknownPlaceholder", {
-												name: issue.names.join(", "),
-											}),
+											result.kind === "unknown"
+												? t("translate.customPrompt.unknownPlaceholder", {
+														name: result.unknownNames.join(", "),
+													})
+												: t("translate.customPrompt.userNeedsText"),
 										);
 										return;
 									}
-									if (issue?.kind === "missingText") {
-										setUserError(t("translate.customPrompt.userNeedsText"));
-										return;
-									}
 									setUserError(null);
-									setUserDraft(trimmed);
-									if (trimmed === tr.customUser) return;
-									patchTranslate({ customUser: trimmed });
+									setUserDraft(result.trimmed);
+									if (!result.changed) return;
+									patchTranslate({ customUser: result.trimmed });
 								}}
 								placeholder={t("translate.customPrompt.userPlaceholder")}
 								rows={3}

@@ -7,7 +7,7 @@ use super::{
 };
 use crate::core::error::AppError;
 #[cfg(not(target_os = "ios"))]
-use crate::core::error::{map_err, ApiResult};
+use crate::core::error::CommandError;
 #[cfg(not(target_os = "ios"))]
 use crate::features::agent::models::{
     AskUserResponseRequest, ElicitationResponseRequest, PermissionResponseRequest, RunOnceRequest,
@@ -34,7 +34,7 @@ use std::io::{Read, Seek, SeekFrom};
 use std::path::{Component, Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, UNIX_EPOCH};
-use tauri::{AppHandle, Emitter, EventId, Listener, Manager};
+use tauri::{AppHandle, EventId, Listener, Manager};
 use tokio::sync::{mpsc, oneshot, watch};
 
 const PAIRING_TIMEOUT: Duration = Duration::from_secs(300);
@@ -757,7 +757,10 @@ fn begin_pairing(
                 response: sender,
             },
         );
-    let _ = app.emit("bridge:pair-request", summary.clone());
+    let _ = crate::app::events_contract::emit_global(
+        app,
+        &crate::app::events_contract::BridgePairRequestEvent(summary.clone()),
+    );
     Ok((summary, receiver))
 }
 
@@ -897,7 +900,6 @@ async fn dispatch_rpc(
         #[cfg(not(target_os = "ios"))]
         "mobile_import" => super::mobile::import(vault_root, &params).await,
         "mobile_browse" => super::mobile::browse(vault_root, &params),
-        #[cfg(feature = "desktop")]
         "mobile_jobs" => {
             let jobs = app
                 .state::<crate::features::jobs::JobCenter>()
@@ -1046,8 +1048,8 @@ async fn dispatch_rpc(
 #[cfg(not(target_os = "ios"))]
 fn api_service_data<T: Serialize>(result: Result<T, AppError>) -> Result<Value, AppError> {
     api_result_data(match result {
-        Ok(value) => ApiResult::ok(value),
-        Err(err) => map_err(err),
+        Ok(value) => Ok(value),
+        Err(err) => Err(CommandError::from(err)),
     })
 }
 
@@ -1075,8 +1077,9 @@ async fn dispatch_agent_rpc(
                 set_default: bool,
             }
             let args: Params = serde_json::from_value(params)?;
+            let host = crate::features::agent::tauri_host::TauriAgentHost::new(app.clone());
             api_service_data(agent_service::ensure_catalog(
-                app,
+                &host,
                 app.state::<AgentRegistry>().inner(),
                 &args.template_id,
                 args.set_default,
@@ -1089,8 +1092,9 @@ async fn dispatch_agent_rpc(
                 template_id: String,
             }
             let args: Params = serde_json::from_value(params)?;
+            let host = crate::features::agent::tauri_host::TauriAgentHost::new(app.clone());
             let result = agent_service::probe_catalog(
-                app,
+                &host,
                 app.state::<AgentRegistry>().inner(),
                 &args.template_id,
             )
@@ -1107,13 +1111,18 @@ async fn dispatch_agent_rpc(
                 .ok_or_else(|| AppError::message("No desktop window is available for Agent"))?;
             let remote_hosts = app.state::<std::sync::Arc<dyn RemoteAgentHosts>>();
             let result = agent_service::accept_run_once(
-                &window,
+                crate::features::agent::tauri_host::TauriAgentHost::shared(
+                    window.app_handle().clone(),
+                ),
+                window.label(),
                 app.state::<AgentRegistry>().inner(),
                 app.state::<AgentRunController>().inner(),
                 app.state::<PermissionGate>().inner(),
                 app.state::<crate::features::agent::ElicitationGate>()
                     .inner(),
                 app.state::<crate::features::agent::AskUserGate>().inner(),
+                app.state::<crate::features::agent::AgentWarmGate>().inner(),
+                Arc::clone(app.state::<Arc<AgentWarmPool>>().inner()),
                 remote_hosts.inner().as_ref(),
                 request,
             )
@@ -1129,14 +1138,14 @@ async fn dispatch_agent_rpc(
         }
         "agent_respond_permission" => {
             let request: PermissionResponseRequest = serde_json::from_value(params)?;
-            api_result_data(ApiResult::ok(agent_service::respond_permission(
+            api_result_data(Ok(agent_service::respond_permission(
                 app.state::<PermissionGate>().inner(),
                 request,
             )))
         }
         "agent_respond_elicitation" => {
             let request: ElicitationResponseRequest = serde_json::from_value(params)?;
-            api_result_data(ApiResult::ok(agent_service::respond_elicitation(
+            api_result_data(Ok(agent_service::respond_elicitation(
                 app.state::<crate::features::agent::ElicitationGate>()
                     .inner(),
                 request,
@@ -1144,7 +1153,7 @@ async fn dispatch_agent_rpc(
         }
         "agent_respond_ask_user" => {
             let request: AskUserResponseRequest = serde_json::from_value(params)?;
-            api_result_data(ApiResult::ok(agent_service::respond_ask_user(
+            api_result_data(Ok(agent_service::respond_ask_user(
                 app.state::<crate::features::agent::AskUserGate>().inner(),
                 request,
             )))
@@ -1214,20 +1223,11 @@ async fn dispatch_agent_rpc(
 }
 
 #[cfg(not(target_os = "ios"))]
-fn api_result_data<T: Serialize>(result: ApiResult<T>) -> Result<Value, AppError> {
-    if result.ok {
-        return result
-            .data
-            .map(to_value)
-            .transpose()?
-            .ok_or_else(|| AppError::message("Agent RPC returned no data"));
+fn api_result_data<T: Serialize>(result: Result<T, CommandError>) -> Result<Value, AppError> {
+    match result {
+        Ok(data) => Ok(to_value(data)?),
+        Err(error) => Err(AppError::message(error.message)),
     }
-    Err(AppError::message(
-        result
-            .error
-            .map(|error| error.message)
-            .unwrap_or_else(|| "Agent RPC failed".to_string()),
-    ))
 }
 
 #[cfg(not(target_os = "ios"))]
@@ -1451,7 +1451,10 @@ fn set_online(app: &AppHandle, shared: &HostShared, online: bool) {
             state.last_error = None;
         }
     }
-    let _ = app.emit("bridge:host-status", online);
+    let _ = crate::app::events_contract::emit_global(
+        app,
+        &crate::app::events_contract::BridgeHostStatusEvent(online),
+    );
 }
 
 fn set_error(app: &AppHandle, shared: &HostShared, error: String) {
@@ -1459,7 +1462,10 @@ fn set_error(app: &AppHandle, shared: &HostShared, error: String) {
         state.online = false;
         state.last_error = Some(error);
     }
-    let _ = app.emit("bridge:host-status", false);
+    let _ = crate::app::events_contract::emit_global(
+        app,
+        &crate::app::events_contract::BridgeHostStatusEvent(false),
+    );
 }
 
 #[cfg(test)]

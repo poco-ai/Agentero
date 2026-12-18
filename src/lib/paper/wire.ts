@@ -5,7 +5,7 @@
  * `tags` arrive as a mixed array because the Host serializes an uncolored tag
  * as a bare string.
  */
-import type { PaperRecord_Serialize } from "@/lib/core/bindings";
+import type { PaperRecord_Serialize } from "@/generated/bindings";
 import { coercePaperTags } from "@/lib/paper/tags";
 import type { PaperMetadata } from "@/lib/paper/types";
 

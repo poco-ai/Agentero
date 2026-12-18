@@ -21,6 +21,7 @@ import {
 } from "@/components/editor/hooks/use-completion-menu";
 import { ViewportFloating } from "@/components/ui/viewport-floating";
 import { useDebouncedCallback } from "@/hooks/use-debounce";
+import { useWikiNav } from "@/hooks/wiki-nav-context";
 import {
 	annotationSnippet,
 	listPaperAnnotationSummaries,
@@ -54,7 +55,6 @@ import {
 	wikiTabContinuesCompletion,
 	wikiTabKeepsSourceDraft,
 } from "@/lib/wiki/completion";
-import { useWikiNav } from "@/lib/wiki/nav-context";
 import { loadPdfHeadingCandidates } from "@/lib/wiki/pdf-anchor-completion";
 import {
 	isWikiLinkDraftText,

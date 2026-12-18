@@ -13,15 +13,7 @@ import {
 	commands,
 	events,
 	type ChromeLayoutPatch as WireChromeLayoutPatch,
-} from "@/lib/core/bindings";
-import { callApi } from "@/lib/core/ipc";
-import { perfActive } from "@/lib/core/perf";
-import {
-	readJsonStorage,
-	type StorageLike,
-	writeJsonStorage,
-} from "@/lib/core/storage";
-import { isTauri } from "@/lib/core/tauri";
+} from "@/generated/bindings";
 import {
 	migrateLegacyChromeLayout,
 	sweepLegacySecondaryWindowKeys,
@@ -43,6 +35,14 @@ import {
 	SIDEBAR_DEFAULT_PX,
 	type SidebarFilesTreeLayout,
 } from "@/lib/layout/schema";
+import { callCommand } from "@/lib/platform/ipc";
+import { perfActive } from "@/lib/platform/perf";
+import {
+	readJsonStorage,
+	type StorageLike,
+	writeJsonStorage,
+} from "@/lib/platform/storage";
+import { isTauri } from "@/lib/platform/tauri";
 
 export const CHROME_LAYOUT_WEB_KEY = "agentero.layout.chrome.v2";
 
@@ -113,7 +113,7 @@ function queueHostChromePatch(patch: ChromeLayoutPatch): void {
 	inFlightPatches += 1;
 	patchQueue = patchQueue
 		.then(async () => {
-			const updated = await callApi(
+			const updated = await callCommand(
 				() => commands.layoutChromePatch(patch as WireChromeLayoutPatch),
 				{ fallback: "layout_chrome_patch failed" },
 			);
@@ -169,7 +169,7 @@ export async function ensureChromeLayoutLoaded(
 		try {
 			sweepLegacySecondaryWindowKeys();
 			if (isTauri()) {
-				const res = await callApi(() => commands.layoutChromeGet(), {
+				const res = await callCommand(() => commands.layoutChromeGet(), {
 					fallback: "layout_chrome_get failed",
 				});
 				let next = normalizeChromeLayout(res.layout);
@@ -180,7 +180,7 @@ export async function ensureChromeLayoutLoaded(
 						if (!perfActive()) {
 							try {
 								next = normalizeChromeLayout(
-									await callApi(
+									await callCommand(
 										() =>
 											commands.layoutChromePatch(
 												migrated as WireChromeLayoutPatch,

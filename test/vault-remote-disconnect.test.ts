@@ -9,7 +9,7 @@ import {
 import { vaultStore } from "@/lib/vault/store";
 import { workspaceStore } from "@/lib/workspace/store";
 
-vi.mock("@/lib/core/tauri", () => ({
+vi.mock("@/lib/platform/tauri", () => ({
 	isTauri: () => false,
 	isMacOS: () => false,
 	isMobileApp: () => false,

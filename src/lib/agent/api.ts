@@ -1,7 +1,5 @@
 import type { UnlistenFn } from "@tauri-apps/api/event";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
-import i18n from "@/i18n";
-import type { ChatVisualAnnotation, PromptImage } from "@/lib/agent/api-types";
 import {
 	type AgentPlanEntry,
 	type AgentPlanEvent,
@@ -11,9 +9,11 @@ import {
 	type PiProjectTrustStatus,
 	type PresentedFile,
 	type UpsertAgentRequest_Deserialize,
-} from "@/lib/core/bindings";
-import { callApi, callApiResult } from "@/lib/core/ipc";
-import { readJsonStorage, writeJsonStorage } from "@/lib/core/storage";
+} from "@/generated/bindings";
+import i18n from "@/i18n";
+import type { ChatVisualAnnotation, PromptImage } from "@/lib/agent/api-types";
+import { callCommand } from "@/lib/platform/ipc";
+import { readJsonStorage, writeJsonStorage } from "@/lib/platform/storage";
 import { loadSettings } from "@/lib/settings";
 import type { CatalogAcpStatus, CatalogEntry, ProbeResult } from "./api-types";
 import type { ContextRequest } from "./context-request";
@@ -257,7 +257,7 @@ export type AgentToolEvent = {
 	subagent?: AgentSubagentMeta | null;
 };
 
-export type { AgentPlanEntry, AgentPlanEvent } from "@/lib/core/bindings";
+export type { AgentPlanEntry, AgentPlanEvent } from "@/generated/bindings";
 
 export type AgentUsageEvent = {
 	sessionId: string;
@@ -454,7 +454,7 @@ const AGENT_CALL_OPTS = {
 export async function listAgents(): Promise<AgentListResponse> {
 	// Wire descriptors keep serde defaults optional; the Host always fills
 	// args/env/available, so fold once at the boundary.
-	return (await callApi(
+	return (await callCommand(
 		() => commands.agentListAgents(),
 		AGENT_CALL_OPTS,
 	)) as AgentListResponse;
@@ -463,14 +463,14 @@ export async function listAgents(): Promise<AgentListResponse> {
 export async function listAgentSkills(
 	vaultPath?: string,
 ): Promise<AgentSkill[]> {
-	return (await callApiResult(
+	return (await callCommand(
 		() => commands.agentListSkills(vaultPath ?? null),
 		AGENT_CALL_OPTS,
 	)) as AgentSkill[];
 }
 
 export async function scanCatalog(): Promise<CatalogScanResponse> {
-	return (await callApi(
+	return (await callCommand(
 		() => commands.agentScanCatalog(),
 		AGENT_CALL_OPTS,
 	)) as CatalogScanResponse;
@@ -478,7 +478,7 @@ export async function scanCatalog(): Promise<CatalogScanResponse> {
 
 /** PATH scan + version compare for Settings Upgrade visibility. */
 export async function checkCatalogUpdates(): Promise<CatalogScanResponse> {
-	return (await callApiResult(
+	return (await callCommand(
 		() => commands.agentCheckCatalogUpdates(),
 		AGENT_CALL_OPTS,
 	)) as CatalogScanResponse;
@@ -494,7 +494,7 @@ export async function upsertAgent(request: {
 	env?: Record<string, string>;
 	setDefault?: boolean;
 }): Promise<AgentDescriptor> {
-	const res = await callApi(
+	const res = await callCommand(
 		() => commands.agentUpsertAgent(request as UpsertAgentRequest_Deserialize),
 		AGENT_CALL_OPTS,
 	);
@@ -505,7 +505,7 @@ export async function ensureCatalogAgent(
 	templateId: string,
 	setDefault = false,
 ): Promise<AgentDescriptor> {
-	const res = await callApi(
+	const res = await callCommand(
 		() => commands.agentEnsureCatalog(templateId, setDefault),
 		AGENT_CALL_OPTS,
 	);
@@ -513,13 +513,13 @@ export async function ensureCatalogAgent(
 }
 
 export async function removeAgent(id: string): Promise<void> {
-	await callApi(() => commands.agentRemoveAgent(id), AGENT_CALL_OPTS);
+	await callCommand(() => commands.agentRemoveAgent(id), AGENT_CALL_OPTS);
 }
 
 export async function setDefaultAgent(
 	id: string | null,
 ): Promise<AgentListResponse> {
-	return (await callApi(
+	return (await callCommand(
 		() => commands.agentSetDefault(id),
 		AGENT_CALL_OPTS,
 	)) as AgentListResponse;
@@ -530,14 +530,14 @@ export async function setAgentUserAgent(
 	userAgent: string,
 	userAgentProviderIds = "",
 ): Promise<{ userAgent: string; userAgentProviderIds: string }> {
-	return callApi(
+	return callCommand(
 		() => commands.agentSetUserAgent(userAgent, userAgentProviderIds),
 		AGENT_CALL_OPTS,
 	);
 }
 
 export async function probeAgent(id: string): Promise<ProbeResult> {
-	return (await callApiResult(
+	return (await callCommand(
 		() => commands.agentProbe(id),
 		AGENT_CALL_OPTS,
 	)) as ProbeResult;
@@ -546,7 +546,7 @@ export async function probeAgent(id: string): Promise<ProbeResult> {
 export async function probeCatalogAgent(
 	templateId: string,
 ): Promise<ProbeResult> {
-	return (await callApiResult(
+	return (await callCommand(
 		() => commands.agentProbeCatalog(templateId),
 		AGENT_CALL_OPTS,
 	)) as ProbeResult;
@@ -556,7 +556,7 @@ export async function probeCatalogAgent(
 export async function openAgentLoginTerminal(
 	templateId: string,
 ): Promise<void> {
-	await callApi(
+	await callCommand(
 		() => commands.doctorOpenAgentLoginTerminal(templateId),
 		AGENT_CALL_OPTS,
 	);
@@ -564,7 +564,7 @@ export async function openAgentLoginTerminal(
 
 /** Open the installed Agent's interactive host CLI in a confirm-to-run terminal. */
 export async function openAgentCliTerminal(templateId: string): Promise<void> {
-	await callApi(
+	await callCommand(
 		() => commands.doctorOpenAgentCliTerminal(templateId),
 		AGENT_CALL_OPTS,
 	);
@@ -582,7 +582,7 @@ export async function runToolLifecycle(
 	action: ToolLifecycleAction,
 	taskId?: string,
 ): Promise<void> {
-	await callApiResult(
+	await callCommand(
 		() => commands.agentRunToolLifecycle(templateId, action, taskId ?? null),
 		AGENT_CALL_OPTS,
 	);
@@ -608,7 +608,7 @@ export type UninstallInfo = {
 export async function toolUninstallInfo(
 	templateId: string,
 ): Promise<UninstallInfo | null> {
-	return callApi(
+	return callCommand(
 		() => commands.agentToolUninstallInfo(templateId),
 		AGENT_CALL_OPTS,
 	);
@@ -623,7 +623,7 @@ export async function runPartialUninstall(
 	scope: UninstallScope,
 	taskId?: string,
 ): Promise<void> {
-	await callApiResult(
+	await callCommand(
 		() => commands.agentRunPartialUninstall(templateId, scope, taskId ?? null),
 		AGENT_CALL_OPTS,
 	);
@@ -736,7 +736,7 @@ export async function runOnce(request: {
 			},
 		});
 	});
-	return callApiResult(
+	return callCommand(
 		() =>
 			commands.agentRunOnce({
 				agentId: request.agentId,
@@ -772,7 +772,7 @@ export async function listSessions(request: {
 	vaultPath?: string;
 	cursor?: string;
 }): Promise<AcpListSessionsResult> {
-	return (await callApiResult(
+	return (await callCommand(
 		() =>
 			commands.agentListSessions(
 				request.agentId ?? null,
@@ -812,7 +812,7 @@ export async function forkSession(request: {
 }): Promise<AcpForkSessionResult> {
 	const { responseLanguage, personalPrompt } =
 		resolvePromptPreferences(request);
-	return (await callApiResult(
+	return (await callCommand(
 		() =>
 			commands.agentForkSession(
 				request.agentId ?? null,
@@ -838,7 +838,7 @@ export async function deleteSession(request: {
 	sessionId: string;
 	vaultPath?: string;
 }): Promise<AcpDeleteSessionResult> {
-	return (await callApiResult(
+	return (await callCommand(
 		() =>
 			commands.agentDeleteSession(
 				request.agentId ?? null,
@@ -863,7 +863,7 @@ export function loadSession(request: {
 	const running = pendingSessionLoads.get(key);
 	if (running) return running;
 	const pending = (
-		callApiResult(
+		callCommand(
 			() => commands.agentLoadSession(agentId, request.sessionId, vaultPath),
 			AGENT_CALL_OPTS,
 		) as Promise<AcpLoadSessionResult>
@@ -874,7 +874,7 @@ export function loadSession(request: {
 
 /** Request cooperative cancellation of the active ACP session. */
 export async function cancelAgentRun(sessionId: string): Promise<void> {
-	await callApi(() => commands.agentCancelRun(sessionId), AGENT_CALL_OPTS);
+	await callCommand(() => commands.agentCancelRun(sessionId), AGENT_CALL_OPTS);
 }
 
 export type AgentSteerOutcome = "injected" | "promptRequired" | "failed";
@@ -884,7 +884,7 @@ export async function steerAgentRun(
 	sessionId: string,
 	prompt: string,
 ): Promise<AgentSteerOutcome> {
-	return (await callApiResult(
+	return (await callCommand(
 		() => commands.agentSteerRun(sessionId, prompt),
 		AGENT_CALL_OPTS,
 	)) as AgentSteerOutcome;
@@ -895,7 +895,7 @@ export async function respondPermission(
 	requestId: string,
 	optionId: string | null,
 ): Promise<void> {
-	await callApi(
+	await callCommand(
 		() => commands.agentRespondPermission({ requestId, optionId }),
 		AGENT_CALL_OPTS,
 	);
@@ -907,7 +907,7 @@ export async function respondElicitation(request: {
 	action: "accept" | "decline" | "cancel";
 	content?: Record<string, string | string[]>;
 }): Promise<void> {
-	await callApi(
+	await callCommand(
 		() =>
 			commands.agentRespondElicitation({
 				requestId: request.requestId,
@@ -924,7 +924,7 @@ export async function respondAskUser(request: {
 	action: "accept" | "cancel";
 	answers?: string[];
 }): Promise<void> {
-	await callApi(
+	await callCommand(
 		() =>
 			commands.agentRespondAskUser({
 				requestId: request.requestId,
@@ -956,7 +956,7 @@ export async function piProjectTrustStatus(
 	agentId: string,
 	vaultPath: string,
 ): Promise<PiProjectTrustStatus> {
-	return callApi(
+	return callCommand(
 		() => commands.agentPiProjectTrustStatus(agentId, vaultPath),
 		AGENT_CALL_OPTS,
 	);
@@ -971,7 +971,7 @@ export async function grantPiProjectTrust(
 	agentId: string,
 	vaultPath: string,
 ): Promise<PiProjectTrustStatus> {
-	return callApi(
+	return callCommand(
 		() => commands.agentPiProjectTrustGrant(agentId, vaultPath),
 		AGENT_CALL_OPTS,
 	);
@@ -991,7 +991,7 @@ export async function warmAgent(request: {
 }): Promise<WarmResult> {
 	const { responseLanguage, personalPrompt } =
 		resolvePromptPreferences(request);
-	return callApiResult(
+	return callCommand(
 		() =>
 			commands.agentWarm({
 				agentId: request.agentId,
@@ -1012,7 +1012,7 @@ export async function resolvePdfCitation(
 	vaultPath: string,
 	source: string,
 ): Promise<CitationTarget> {
-	return (await callApiResult(
+	return (await callCommand(
 		() => commands.agentResolveCitation(vaultPath, source),
 		AGENT_CALL_OPTS,
 	)) as CitationTarget;

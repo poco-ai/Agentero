@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { MOTION_MS } from "@/lib/core/motion";
 import { cn } from "@/lib/core/utils";
 import { type GraphNode, nodeShortLabel } from "@/lib/graph";
+import { MOTION_MS } from "@/lib/platform/motion";
 import type { GraphHoverState } from "./graph-canvas";
 
 /**

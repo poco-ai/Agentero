@@ -16,10 +16,10 @@ import {
 	TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { errorText } from "@/lib/core/error";
-import { notifyError } from "@/lib/core/notify";
 import { cn } from "@/lib/core/utils";
 import { formatAuthors } from "@/lib/graph";
 import { loadLibraryThumbnail } from "@/lib/pdf/library-thumbnail";
+import { notifyError } from "@/lib/shell/notify";
 import { runTranslate } from "@/lib/translate";
 import { joinVaultPath } from "@/lib/vault/path";
 import { isRemoteVaultHandle } from "@/lib/vault/remote/remote-vault";

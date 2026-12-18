@@ -7,9 +7,9 @@
 import i18n from "@/i18n";
 import { presentAgentComposer } from "@/lib/agent/composer-focus";
 import { broadcastAgentAttachContext } from "@/lib/agent/context-attach";
-import { copyTextToClipboard } from "@/lib/core/clipboard";
 import { displayPath } from "@/lib/core/path";
-import { isTauri } from "@/lib/core/tauri";
+import { copyTextToClipboard } from "@/lib/platform/clipboard";
+import { isTauri } from "@/lib/platform/tauri";
 import { openInTerminal, revealInFileManager } from "@/lib/vault/reveal";
 
 export function copyFilePath(path: string): void {

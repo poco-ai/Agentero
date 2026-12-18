@@ -1,6 +1,6 @@
 import { createStore } from "zustand/vanilla";
 import { dirnameOf, normalizePath } from "@/lib/core/path";
-import { readJsonStorage, writeJsonStorage } from "@/lib/core/storage";
+import { readJsonStorage, writeJsonStorage } from "@/lib/platform/storage";
 import type { LatexBuildOptions, LatexRecipe } from "@/lib/tex/host";
 
 export type TexAutoBuild = "never" | "onSave" | "onFileChange";

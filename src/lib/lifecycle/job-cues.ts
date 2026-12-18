@@ -1,5 +1,6 @@
-import type { JobKind } from "@/lib/core/bindings";
-import type { SoundCue } from "@/lib/ui/sound";
+import type { JobKind } from "@/generated/bindings";
+
+export type JobSoundCue = "done" | "error";
 
 /**
  * Audio for background jobs. Only full-document layout translation earns a
@@ -9,7 +10,7 @@ import type { SoundCue } from "@/lib/ui/sound";
 export function jobTerminalCue(
 	event: "completed" | "failed",
 	kind: JobKind,
-): SoundCue | null {
+): JobSoundCue | null {
 	if (kind !== "layoutTranslate") return null;
 	return event === "failed" ? "error" : "done";
 }

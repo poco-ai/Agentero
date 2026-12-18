@@ -7,12 +7,12 @@
 
 import { createStore } from "zustand/vanilla";
 import { errorText } from "@/lib/core/error";
-import { notifyError } from "@/lib/core/notify";
 import { toVaultRelative } from "@/lib/core/path";
-import { perfActive, perfWait } from "@/lib/core/perf";
-import { isTauri } from "@/lib/core/tauri";
 import { createDisposableScope } from "@/lib/lifecycle/scope";
 import { collectPaperFoldersFromTree } from "@/lib/paper/detect";
+import { perfActive, perfWait } from "@/lib/platform/perf";
+import { isTauri } from "@/lib/platform/tauri";
+import { notifyError } from "@/lib/shell/notify";
 import {
 	collectDirectoryRelPaths,
 	collectFileRelPaths,

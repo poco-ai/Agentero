@@ -1,22 +1,22 @@
 import type { Update } from "@tauri-apps/plugin-updater";
+import { createStore } from "zustand/vanilla";
 import i18n from "@/i18n";
 import { errorText } from "@/lib/core/error";
-import { logger } from "@/lib/core/logger";
-import { notifyError } from "@/lib/core/notify";
-import { isTauri } from "@/lib/core/tauri";
+import { logger } from "@/lib/platform/logger";
+import { isTauri } from "@/lib/platform/tauri";
 import { notifyReleaseDownloadError } from "@/lib/settings/download-error";
 import { ensureSettingsLoaded } from "@/lib/settings/store";
+import { notifyError } from "@/lib/shell/notify";
 import type { UpdateSnapshot } from "@/lib/update/types";
 
 const UNSUPPORTED: UpdateSnapshot = { phase: "unsupported" };
 
-let snapshot: UpdateSnapshot = isUpdaterSupported()
-	? { phase: "idle" }
-	: UNSUPPORTED;
+export const updateStore = createStore<{ snapshot: UpdateSnapshot }>(() => ({
+	snapshot: isUpdaterSupported() ? { phase: "idle" } : UNSUPPORTED,
+}));
 let availableUpdate: Update | null = null;
 let checkPromise: Promise<UpdateSnapshot> | null = null;
 let installPromise: Promise<UpdateSnapshot> | null = null;
-const listeners = new Set<(next: UpdateSnapshot) => void>();
 
 function isUpdaterSupported(): boolean {
 	return isTauri() && !import.meta.env.DEV;
@@ -35,9 +35,10 @@ async function resolveProxyUrl(): Promise<string | undefined> {
 		url = settings.networkProxyUrl.trim() || undefined;
 	} else {
 		try {
-			const { callApi } = await import("@/lib/core/ipc");
-			const { commands } = await import("@/lib/core/bindings");
-			url = (await callApi(() => commands.networkSystemProxy())) ?? undefined;
+			const { callCommand } = await import("@/lib/platform/ipc");
+			const { commands } = await import("@/generated/bindings");
+			url =
+				(await callCommand(() => commands.networkSystemProxy())) ?? undefined;
 		} catch {
 			url = undefined;
 		}
@@ -56,10 +57,10 @@ async function requestUpdate(
 	proxy: string | undefined,
 	retryOnTimeout = false,
 ): Promise<Update | null> {
-	const { callResult } = await import("@/lib/core/ipc");
-	const { commands } = await import("@/lib/core/bindings");
+	const { callCommand } = await import("@/lib/platform/ipc");
+	const { commands } = await import("@/generated/bindings");
 	const { Update } = await import("@tauri-apps/plugin-updater");
-	const metadata = await callResult(() =>
+	const metadata = await callCommand(() =>
 		commands.appUpdateCheck(proxy ?? null, retryOnTimeout),
 	);
 	if (!metadata) return null;
@@ -73,9 +74,8 @@ async function requestUpdate(
 }
 
 function emit(next: UpdateSnapshot): UpdateSnapshot {
-	snapshot = next;
-	for (const listener of listeners) listener(snapshot);
-	return snapshot;
+	updateStore.setState({ snapshot: next });
+	return next;
 }
 
 async function closeUpdate(update: Update): Promise<void> {
@@ -124,14 +124,13 @@ async function refreshStaleUpdate(cached: Update): Promise<Update> {
 }
 
 export function getUpdateSnapshot(): UpdateSnapshot {
-	return { ...snapshot };
+	return { ...updateStore.getState().snapshot };
 }
 
 export function subscribeUpdate(
 	listener: (next: UpdateSnapshot) => void,
 ): () => void {
-	listeners.add(listener);
-	return () => listeners.delete(listener);
+	return updateStore.subscribe((state) => listener(state.snapshot));
 }
 
 /**

@@ -2,9 +2,9 @@ import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { bridgeRpc } from "@/lib/bridge/client";
 import { prepareBridgePaperPdf } from "@/lib/bridge/pdf";
-import { notifyError } from "@/lib/core/notify";
 import type { PaperMetadata } from "@/lib/paper/types";
 import { pdfSha256 } from "@/lib/pdf/reflow/cache-utils";
+import { notifyError } from "@/lib/shell/notify";
 import { type PinnedPaper, savePin } from "../offline-library";
 
 async function downloadPaper(

@@ -8,9 +8,9 @@ import {
 	settingsRowClassName,
 } from "@/components/settings/settings-layout";
 import { errorText } from "@/lib/core/error";
-import { notifyError } from "@/lib/core/notify";
-import { isTauri } from "@/lib/core/tauri";
 import { cn } from "@/lib/core/utils";
+import { isTauri } from "@/lib/platform/tauri";
+import { notifyError } from "@/lib/shell/notify";
 import {
 	DESKTOP_APP_IDS,
 	type DesktopAppId,

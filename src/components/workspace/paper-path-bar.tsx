@@ -16,12 +16,12 @@ import {
 import { OpenWithMenu } from "@/components/workspace/open-with-menu";
 import { useLibraryStore, useVaultStore } from "@/hooks/use-app-stores";
 import { contextPathIcon } from "@/lib/agent/context-path-icon";
-import { isTauri } from "@/lib/core/tauri";
 import {
 	isPaperDirectory,
 	isUnderPapers,
 	type PaperMetadata,
 } from "@/lib/paper";
+import { isTauri } from "@/lib/platform/tauri";
 import { joinVaultPath, treeFindNode, vaultRelativePath } from "@/lib/vault";
 import { isRemoteVaultHandle } from "@/lib/vault/remote/remote-vault";
 import type { FileNode } from "@/lib/vault/types";

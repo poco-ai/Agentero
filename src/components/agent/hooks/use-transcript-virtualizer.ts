@@ -7,8 +7,8 @@
 import { useVirtualizer, type Virtualizer } from "@tanstack/react-virtual";
 import { useCallback, useEffect, useMemo } from "react";
 import { useConversationViewport } from "@/components/agent/conversation";
+import { useUiScale } from "@/hooks/use-ui-scale";
 import type { ChatLine } from "@/lib/agent/chat-state";
-import { useUiScale } from "@/lib/settings";
 
 /** Below this many turns the plain map path stays cheaper than virtualizing. */
 export const VIRTUALIZE_MIN_LINES = 24;

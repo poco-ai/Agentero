@@ -128,7 +128,7 @@ export const uiStore = createStore<UiStore>(() => ({
 	paperSearchDraft: null,
 }));
 
-function syncUiFromChrome(): void {
+export function syncUiFromChrome(): void {
 	const { chrome, overlays } = chromeLayoutStore.getState();
 	const effective = deriveEffectiveShell(
 		chrome,
@@ -155,7 +155,31 @@ function syncUiFromChrome(): void {
 	});
 }
 
-chromeLayoutStore.subscribe(syncUiFromChrome);
+let chromeSyncHolders = 0;
+let chromeSyncUnsub: (() => void) | null = null;
+
+/**
+ * Subscribe `uiStore`'s derived rail/mode fields to `chromeLayoutStore`.
+ * Ref-counted so `main.tsx` boot and shell hooks can each hold a disposer
+ * without import-time leaks.
+ */
+export function startUiChromeSync(): () => void {
+	syncUiFromChrome();
+	chromeSyncHolders += 1;
+	if (!chromeSyncUnsub) {
+		chromeSyncUnsub = chromeLayoutStore.subscribe(syncUiFromChrome);
+	}
+	let disposed = false;
+	return () => {
+		if (disposed) return;
+		disposed = true;
+		chromeSyncHolders = Math.max(0, chromeSyncHolders - 1);
+		if (chromeSyncHolders === 0 && chromeSyncUnsub) {
+			chromeSyncUnsub();
+			chromeSyncUnsub = null;
+		}
+	};
+}
 
 export function setRightRailSlidingOut(sliding: boolean): void {
 	if (uiStore.getState().rightRailSlidingOut === sliding) return;

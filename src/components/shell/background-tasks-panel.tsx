@@ -42,6 +42,7 @@ import {
 	TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { useBackgroundTasks } from "@/hooks/use-background-tasks";
+import { cn } from "@/lib/core/utils";
 import {
 	type BackgroundTask,
 	type BackgroundTaskIcon,
@@ -54,10 +55,9 @@ import {
 	nextBackgroundTaskRetirementDelay,
 	retireFinishedBackgroundTasks,
 	setBackgroundTasksExpanded,
-} from "@/lib/core/background-tasks";
-import { MOTION_MS, prefersReducedMotion } from "@/lib/core/motion";
-import { notifyError } from "@/lib/core/notify";
-import { cn } from "@/lib/core/utils";
+} from "@/lib/jobs/background-tasks";
+import { MOTION_MS, prefersReducedMotion } from "@/lib/platform/motion";
+import { notifyError } from "@/lib/shell/notify";
 import { openSettingsWindow } from "@/lib/shell/settings-window";
 
 /** Dwell before expanding detail from the ring (avoids flicker on pass-over). */

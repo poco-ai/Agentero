@@ -10,7 +10,7 @@ vi.mock("react-i18next", () => import("./helpers/i18n"));
 vi.mock("@/hooks/use-highlighted-code", () => ({
 	useHighlightedCode: (code: string) => code.split("\n"),
 }));
-vi.mock("@/lib/core/clipboard", () => ({
+vi.mock("@/lib/platform/clipboard", () => ({
 	copyTextToClipboard: vi.fn(async () => true),
 }));
 

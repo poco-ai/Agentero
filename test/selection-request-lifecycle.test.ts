@@ -8,7 +8,7 @@ import {
 } from "@/components/selection/use-selection-ask";
 import { useSelectionTranslation } from "@/components/selection/use-selection-translation";
 import type { RunAskTurnOptions } from "@/lib/pdf/ask/run-turn";
-import type { RunSelectionTranslateOptions } from "@/lib/pdf/translate/run-selection";
+import type { RunSelectionTranslateOptions } from "@/lib/translate/selection/run-selection";
 import {
 	claimSelectionTranslation,
 	releaseSelectionTranslation,
@@ -23,7 +23,7 @@ vi.mock("react-i18next", () => ({
 	initReactI18next: { type: "3rdParty", init() {} },
 	useTranslation: () => ({ t: (key: string) => key }),
 }));
-vi.mock("@/lib/pdf/translate/run-selection", () => ({
+vi.mock("@/lib/translate/selection/run-selection", () => ({
 	runSelectionTranslate: mocks.translate,
 }));
 vi.mock("@/lib/pdf/ask/run-turn", () => ({

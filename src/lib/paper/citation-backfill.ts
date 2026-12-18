@@ -7,10 +7,10 @@
  * (`onlyMissing: true`) without surfacing HUD noise or failure toasts.
  */
 import { errorText } from "@/lib/core/error";
-import { logger } from "@/lib/core/logger";
-import { isTauri } from "@/lib/core/tauri";
-import { noteCommittedLibraryList } from "@/lib/lifecycle/refresh-wave";
+import { noteCommittedLibraryList } from "@/lib/lifecycle/refresh-port";
 import { refreshPaperCitations } from "@/lib/paper/api";
+import { logger } from "@/lib/platform/logger";
+import { isTauri } from "@/lib/platform/tauri";
 import { isRemoteVaultHandle } from "@/lib/vault/remote/remote-vault";
 import { getVaultPath } from "@/lib/vault/store";
 

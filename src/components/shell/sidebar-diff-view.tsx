@@ -46,7 +46,6 @@ import {
 	PopoverTrigger,
 } from "@/components/ui/popover";
 import { errorText } from "@/lib/core/error";
-import { notifyError } from "@/lib/core/notify";
 import { cn } from "@/lib/core/utils";
 import { countWords } from "@/lib/markdown/stats";
 import {
@@ -79,6 +78,7 @@ import {
 	revertReviewFile,
 	revertReviewHunk,
 } from "@/lib/review/store";
+import { notifyError } from "@/lib/shell/notify";
 import { DIFF_STAT_CLASS, DIFF_TONES } from "@/lib/ui/diff-tokens";
 import { writeVaultFile } from "@/lib/vault";
 import { joinVaultPath } from "@/lib/vault/path";

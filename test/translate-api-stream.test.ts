@@ -14,8 +14,8 @@ const host = vi.hoisted(() => ({
 	translateTextStream: vi.fn(),
 }));
 
-vi.mock("@/lib/core/tauri", () => ({ isTauri: () => true }));
-vi.mock("@/lib/core/bindings", () => ({ commands: host }));
+vi.mock("@/lib/platform/tauri", () => ({ isTauri: () => true }));
+vi.mock("@/generated/bindings", () => ({ commands: host }));
 vi.mock("@tauri-apps/api/core", () => ({ Channel: FakeChannel }));
 
 // Import after the mocks so the module picks them up.
@@ -32,11 +32,11 @@ beforeEach(() => {
 	host.translateText.mockReset();
 	host.translateTextStream.mockReset();
 	host.translateText.mockResolvedValue({
-		ok: true,
+		status: "ok",
 		data: { text: "你好", provider: "indextranslate" },
 	});
 	host.translateTextStream.mockResolvedValue({
-		ok: true,
+		status: "ok",
 		data: { text: "你好", provider: "indextranslate" },
 	});
 });
@@ -63,8 +63,12 @@ describe("invokeTranslateText streaming dispatch", () => {
 
 	it("surfaces a stream error instead of a partial result", async () => {
 		host.translateTextStream.mockResolvedValue({
-			ok: false,
-			error: { code: "translate.no_builtin_key", message: "no key" },
+			status: "error",
+			error: {
+				code: "translate.no_builtin_key",
+				message: "no key",
+				details: null,
+			},
 		});
 		await expect(
 			invokeTranslateText({ ...args, onDelta: () => {} }),
@@ -73,10 +77,11 @@ describe("invokeTranslateText streaming dispatch", () => {
 
 	it("keeps timeout and truncation codes instead of the host sentence", async () => {
 		host.translateTextStream.mockResolvedValueOnce({
-			ok: false,
+			status: "error",
 			error: {
 				code: "translate.timeout",
 				message: "OpenAI-compatible timed out waiting for output",
+				details: null,
 			},
 		});
 		await expect(
@@ -84,11 +89,12 @@ describe("invokeTranslateText streaming dispatch", () => {
 		).rejects.toThrow("translate.timeout");
 
 		host.translateTextStream.mockResolvedValueOnce({
-			ok: false,
+			status: "error",
 			error: {
 				code: "translate.incomplete",
 				message:
 					"OpenAI-compatible translation incomplete (finish_reason=length)",
+				details: null,
 			},
 		});
 		await expect(
@@ -98,10 +104,11 @@ describe("invokeTranslateText streaming dispatch", () => {
 
 	it("keeps an upstream HTTP message for diagnosis", async () => {
 		host.translateText.mockResolvedValueOnce({
-			ok: false,
+			status: "error",
 			error: {
 				code: "message",
 				message: "OpenAI-compatible failed (HTTP 502): bad gateway",
+				details: null,
 			},
 		});
 		await expect(invokeTranslateText(args)).rejects.toThrow(

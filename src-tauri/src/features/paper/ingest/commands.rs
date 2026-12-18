@@ -1,7 +1,7 @@
 //! Tauri command shells for auto-ingest.
 
-use crate::app::command_util::try_vault_ok;
-use crate::core::error::ApiResult;
+use crate::core::command_util::try_vault;
+use crate::core::error::CommandError;
 use serde::Deserialize;
 
 #[derive(Debug, Deserialize, specta::Type)]
@@ -17,8 +17,8 @@ pub struct PaperIngestReconcileArgs {
 pub async fn paper_ingest_reconcile(
     app: tauri::AppHandle,
     args: PaperIngestReconcileArgs,
-) -> Result<ApiResult<u32>, String> {
-    let vault = try_vault_ok!(&args.vault_path);
+) -> Result<u32, CommandError> {
+    let vault = try_vault!(&args.vault_path);
     let adopted = super::reconcile_folders(&app, &vault).await;
-    Ok(ApiResult::ok(adopted as u32))
+    Ok(adopted as u32)
 }

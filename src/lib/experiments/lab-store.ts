@@ -1,6 +1,4 @@
-import { create } from "zustand";
-import i18n from "@/i18n";
-import { agentSessionStore } from "@/lib/agent/agent-session-store";
+import { createStore } from "zustand/vanilla";
 import {
 	type CampaignRecord_Serialize,
 	commands,
@@ -17,10 +15,10 @@ import {
 	type MachineProbe_Serialize,
 	type MetricPoint,
 	type RunRecord_Serialize,
-} from "@/lib/core/bindings";
-import { callApiResult } from "@/lib/core/ipc";
-import { notifyError, notifySuccess } from "@/lib/core/notify";
-import { toSafeDisposer } from "@/lib/core/tauri-events";
+} from "@/generated/bindings";
+import i18n from "@/i18n";
+import { agentSessionStore } from "@/lib/agent/agent-session-store";
+import { matchesVault } from "@/lib/core/path";
 import { campaignIdFromVirtualPath } from "@/lib/experiments/path";
 import {
 	campaignTitleFor,
@@ -29,6 +27,10 @@ import {
 	setCampaignTitles,
 } from "@/lib/experiments/titles";
 import { createDisposableScope } from "@/lib/lifecycle/scope";
+import { callCommand } from "@/lib/platform/ipc";
+import { isTauri } from "@/lib/platform/tauri";
+import { listenWindowEventSafe } from "@/lib/platform/tauri-events";
+import { notifyError, notifySuccess } from "@/lib/shell/notify";
 import { openRightTab } from "@/lib/shell/ui-window-actions";
 import { getTabs, updateTab } from "@/lib/workspace/store";
 
@@ -100,7 +102,7 @@ function syncCampaignTabs(
 	}
 }
 
-export const useLabStore = create<LabState>((set, get) => ({
+export const labStore = createStore<LabState>((set, get) => ({
 	machines: [],
 	probesById: {},
 	probingIds: {},
@@ -111,7 +113,7 @@ export const useLabStore = create<LabState>((set, get) => ({
 	loading: false,
 
 	async loadMachines(vault = null) {
-		const machines = await callApiResult(() =>
+		const machines = await callCommand(() =>
 			commands.labMachinesList(vault ?? null),
 		);
 
@@ -120,7 +122,7 @@ export const useLabStore = create<LabState>((set, get) => ({
 	},
 
 	async saveMachine(machine) {
-		const saved = await callApiResult(() => commands.labMachineSave(machine));
+		const saved = await callCommand(() => commands.labMachineSave(machine));
 		set((s) => {
 			const idx = s.machines.findIndex((m) => m.id === saved.id);
 			const machines =
@@ -133,7 +135,7 @@ export const useLabStore = create<LabState>((set, get) => ({
 	},
 
 	async removeMachine(id) {
-		const removed = await callApiResult(() => commands.labMachineRemove(id));
+		const removed = await callCommand(() => commands.labMachineRemove(id));
 		if (removed) {
 			set((s) => ({
 				machines: s.machines.filter((m) => m.id !== id),
@@ -145,7 +147,7 @@ export const useLabStore = create<LabState>((set, get) => ({
 	async probeMachine(machineId, vault = null) {
 		set((s) => ({ probingIds: { ...s.probingIds, [machineId]: true } }));
 		try {
-			const probe = await callApiResult(() =>
+			const probe = await callCommand(() =>
 				commands.labMachineProbe(vault ?? null, machineId),
 			);
 			set((s) => ({
@@ -174,10 +176,8 @@ export const useLabStore = create<LabState>((set, get) => ({
 	async loadCampaigns(vault) {
 		set({ loading: true });
 		try {
-			const list = await callApiResult(() => commands.labCampaignsList(vault));
-			const allRuns = await callApiResult(() =>
-				commands.labRunList(vault, null),
-			);
+			const list = await callCommand(() => commands.labCampaignsList(vault));
+			const allRuns = await callCommand(() => commands.labRunList(vault, null));
 			const runsByCampaign: Record<string, LabRun[]> = {};
 			for (const c of list) runsByCampaign[c.id] = [];
 			for (const r of allRuns) {
@@ -193,7 +193,7 @@ export const useLabStore = create<LabState>((set, get) => ({
 	},
 
 	async loadCampaignDetail(vault, campaignId) {
-		const raw = await callApiResult(() =>
+		const raw = await callCommand(() =>
 			commands.labCampaignGet(vault, campaignId),
 		);
 		const campaign = raw.campaign;
@@ -219,7 +219,7 @@ export const useLabStore = create<LabState>((set, get) => ({
 	},
 
 	async createCampaign(args) {
-		const created = await callApiResult(() =>
+		const created = await callCommand(() =>
 			commands.labCampaignCreate({
 				...args,
 				locale: args.locale ?? i18n.language,
@@ -234,7 +234,7 @@ export const useLabStore = create<LabState>((set, get) => ({
 	},
 
 	async updateCampaign(args) {
-		const updated = await callApiResult(() => commands.labCampaignUpdate(args));
+		const updated = await callCommand(() => commands.labCampaignUpdate(args));
 		set((s) => ({
 			campaigns: s.campaigns.map((c) => (c.id === updated.id ? updated : c)),
 		}));
@@ -243,7 +243,7 @@ export const useLabStore = create<LabState>((set, get) => ({
 	},
 
 	async deleteCampaign(vault, campaignId) {
-		const ok = await callApiResult(() =>
+		const ok = await callCommand(() =>
 			commands.labCampaignDelete(vault, campaignId),
 		);
 		if (ok) {
@@ -261,7 +261,7 @@ export const useLabStore = create<LabState>((set, get) => ({
 	},
 
 	async proposeRun(args) {
-		const run = await callApiResult(() => commands.labRunPropose(args));
+		const run = await callCommand(() => commands.labRunPropose(args));
 		set((s) => ({
 			runsByCampaign: mergeRunIntoMap(s.runsByCampaign, run),
 		}));
@@ -269,7 +269,7 @@ export const useLabStore = create<LabState>((set, get) => ({
 	},
 
 	async startRun(args) {
-		const run = await callApiResult(() => commands.labRunStart(args));
+		const run = await callCommand(() => commands.labRunStart(args));
 		set((s) => ({
 			runsByCampaign: mergeRunIntoMap(s.runsByCampaign, run),
 		}));
@@ -277,7 +277,7 @@ export const useLabStore = create<LabState>((set, get) => ({
 	},
 
 	async loadRunMetrics(args) {
-		const points = await callApiResult(() => commands.labRunMetrics(args));
+		const points = await callCommand(() => commands.labRunMetrics(args));
 		set((s) => ({
 			metricsByRun: {
 				...s.metricsByRun,
@@ -288,7 +288,7 @@ export const useLabStore = create<LabState>((set, get) => ({
 	},
 
 	async cancelRun(args) {
-		const run = await callApiResult(() => commands.labRunCancel(args));
+		const run = await callCommand(() => commands.labRunCancel(args));
 		set((s) => ({
 			runsByCampaign: mergeRunIntoMap(s.runsByCampaign, run),
 		}));
@@ -296,7 +296,7 @@ export const useLabStore = create<LabState>((set, get) => ({
 	},
 
 	async decideRun(args) {
-		const run = await callApiResult(() => commands.labRunDecide(args));
+		const run = await callCommand(() => commands.labRunDecide(args));
 		set((s) => ({
 			runsByCampaign: mergeRunIntoMap(s.runsByCampaign, run),
 		}));
@@ -304,7 +304,7 @@ export const useLabStore = create<LabState>((set, get) => ({
 	},
 
 	async logMetric(args) {
-		const run = await callApiResult(() => commands.labMetricLog(args));
+		const run = await callCommand(() => commands.labMetricLog(args));
 		set((s) => ({
 			runsByCampaign: mergeRunIntoMap(s.runsByCampaign, run),
 		}));
@@ -319,16 +319,17 @@ export const useLabStore = create<LabState>((set, get) => ({
 
 /** Subscribe to live run updates and wakeup briefings for one local vault. */
 export function startLabListeners(vaultPath: string): () => void {
+	if (!isTauri()) return () => undefined;
 	const scope = createDisposableScope();
 
-	const updates = events.labRunUpdated.listen((ev) => {
-		if (!scope.isActive() || ev.payload.vault !== vaultPath) return;
-		const run = ev.payload.run;
-		useLabStore.setState((s) => ({
+	const stopUpdates = listenWindowEventSafe(events.labRunUpdated, (payload) => {
+		if (!scope.isActive() || !matchesVault(vaultPath, payload.vault)) return;
+		const run = payload.run;
+		labStore.setState((s) => ({
 			runsByCampaign: mergeRunIntoMap(s.runsByCampaign, run),
 		}));
-		if (ev.payload.newMetricsCount > 0) {
-			void useLabStore.getState().loadRunMetrics({
+		if (payload.newMetricsCount > 0) {
+			void labStore.getState().loadRunMetrics({
 				vault: vaultPath,
 				campaignId: run.campaignId,
 				runId: run.id,
@@ -336,10 +337,9 @@ export function startLabListeners(vaultPath: string): () => void {
 		}
 	});
 
-	const wakeups = events.labWakeup.listen((ev) => {
-		if (!scope.isActive() || ev.payload.vault !== vaultPath) return;
-		const payload = ev.payload;
-		useLabStore.setState((s) => ({
+	const stopWakeups = listenWindowEventSafe(events.labWakeup, (payload) => {
+		if (!scope.isActive() || !matchesVault(vaultPath, payload.vault)) return;
+		labStore.setState((s) => ({
 			wakeupHistory: [payload, ...s.wakeupHistory].slice(0, 50),
 		}));
 		if (payload.autonomy === "eln") {
@@ -372,12 +372,27 @@ export function startLabListeners(vaultPath: string): () => void {
 		});
 	});
 
-	scope.onDispose(toSafeDisposer(updates));
-	scope.onDispose(toSafeDisposer(wakeups));
-	void Promise.all([updates, wakeups])
+	let pollingStarted = false;
+	scope.onDispose(stopUpdates);
+	scope.onDispose(stopWakeups);
+	scope.onDispose(() => {
+		if (!pollingStarted) return;
+		pollingStarted = false;
+		void callCommand(() => commands.labStopPolling(vaultPath)).catch(
+			() => undefined,
+		);
+	});
+	void Promise.all([stopUpdates.ready, stopWakeups.ready])
 		.then(async () => {
-			if (scope.isActive())
-				await callApiResult(() => commands.labStartPolling(vaultPath));
+			if (!scope.isActive()) return;
+			await callCommand(() => commands.labStartPolling(vaultPath));
+			if (scope.isActive()) {
+				pollingStarted = true;
+			} else {
+				void callCommand(() => commands.labStopPolling(vaultPath)).catch(
+					() => undefined,
+				);
+			}
 		})
 		.catch((error) => {
 			scope.dispose();

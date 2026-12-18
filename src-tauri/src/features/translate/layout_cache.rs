@@ -1,6 +1,6 @@
 //! Serialized read/merge/atomic-write for the translation sidecar across windows.
 
-use crate::core::error::{ApiResult, AppError};
+use crate::core::error::{AppError, CommandError};
 use crate::features::paper::analyze::layout::sidecar::{write_sidecar, LayoutWriteTarget};
 use serde::Deserialize;
 use serde_json::Value;
@@ -80,7 +80,7 @@ fn write_cache(path: &Path, mut sidecar: Value, preserve: bool) -> Result<(), Ap
 pub async fn layout_translate_cache_write(
     app: tauri::AppHandle,
     args: LayoutTranslateCacheWriteArgs,
-) -> ApiResult<()> {
+) -> Result<(), CommandError> {
     write_sidecar(
         app,
         args.paper_abs_path,

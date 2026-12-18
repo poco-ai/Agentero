@@ -10,7 +10,7 @@
 import {
 	registerTaskHandler,
 	type TaskExecutorContext,
-} from "@/lib/core/tasks";
+} from "@/lib/jobs/tasks";
 import { runCoolNotesImportJob } from "@/lib/paper/coolpapers";
 import {
 	runLocalPdfImportJob,

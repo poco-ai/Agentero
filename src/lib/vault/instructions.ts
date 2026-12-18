@@ -1,12 +1,12 @@
-import i18n from "@/i18n";
 import {
 	commands,
 	type InstructionAction,
 	type InstructionPackage,
 	type InstructionPlan,
-} from "@/lib/core/bindings";
-import { callApiResult } from "@/lib/core/ipc";
-import { notifyAction, notifySuccess } from "@/lib/core/notify";
+} from "@/generated/bindings";
+import i18n from "@/i18n";
+import { callCommand } from "@/lib/platform/ipc";
+import { notifyAction, notifySuccess } from "@/lib/shell/notify";
 import { openSettingsWindow } from "@/lib/shell/settings-window";
 import { getVaultPath } from "@/lib/vault/store";
 
@@ -44,7 +44,7 @@ export function vaultInstructions(
 	plan?: InstructionPlan,
 	ids: string[] = [],
 ) {
-	return callApiResult(() =>
+	return callCommand(() =>
 		commands.vaultInstructions(path, {
 			action,
 			ids,

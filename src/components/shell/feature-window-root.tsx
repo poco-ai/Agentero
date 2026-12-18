@@ -1,12 +1,19 @@
-import { useSaveOnWindowClose } from "@/hooks/use-save-on-window-close";
-/**
- * Lightweight root for `?window=feature&view=…` singleton popouts.
- * Opens the vault from query params and follows main-window active path.
- */
-
 import { Pin, PinOff } from "lucide-react";
-import { lazy, Suspense, useEffect, useMemo, useState } from "react";
+import {
+	lazy,
+	Suspense,
+	useCallback,
+	useEffect,
+	useMemo,
+	useState,
+} from "react";
 import { useTranslation } from "react-i18next";
+import { registerPdfTurnFinalizers } from "@/app/bootstrap/pdf-turn-finalizers";
+import {
+	noteExternalLibraryPaths,
+	noteTreePaths,
+	noteWikiPath,
+} from "@/app/bootstrap/refresh-wave";
 import { TrafficLightSpacer } from "@/components/shell/traffic-light-spacer";
 import { WindowControls } from "@/components/shell/window-controls";
 import { WindowHeader } from "@/components/shell/window-header";
@@ -23,22 +30,19 @@ import {
 import { useExternalFileDrop } from "@/hooks/use-external-file-drop";
 import { useInteractiveTasks } from "@/hooks/use-interactive-tasks";
 import { useNativeSelectAllGuard } from "@/hooks/use-native-select-all-guard";
+import { useSaveOnWindowClose } from "@/hooks/use-save-on-window-close";
+import { useVaultFileEvents } from "@/hooks/use-vault-file-events";
 import {
 	useWindowVaultHold,
 	vaultPathsMatch,
 	type WindowVaultHold,
 } from "@/hooks/use-window-vault-hold";
 import { getAgentSessionState } from "@/lib/agent/agent-session-store";
-import {
-	FEATURE_COMPOSER_INPUT_EVENT,
-	type FeatureComposerInput,
-	focusAgentComposer,
-} from "@/lib/agent/composer-focus";
+import { focusAgentComposer } from "@/lib/agent/composer-focus";
 import { pinSelection } from "@/lib/agent/selection-store";
 import { queueVisualDraftForRecipient } from "@/lib/agent/visual-context-store";
 import { toVaultRelative } from "@/lib/core/path";
-import { isMacOS, isTauri } from "@/lib/core/tauri";
-import { toSafeDisposer } from "@/lib/core/tauri-events";
+import { initLifecycleBridge } from "@/lib/lifecycle";
 import { isLibraryVirtualPath, isTrashVirtualPath } from "@/lib/paper/api";
 import { paperDirFromPath } from "@/lib/paper/detect";
 import { refreshLibrary } from "@/lib/paper/library-store";
@@ -56,6 +60,8 @@ import {
 	wikiTargetForPaper,
 } from "@/lib/pdf/annotation-ref";
 import { listPdfAskThreads } from "@/lib/pdf/ask/io";
+import { isMacOS, isTauri } from "@/lib/platform/tauri";
+import { toSafeDisposer } from "@/lib/platform/tauri-events";
 import { closeCurrentWindow } from "@/lib/shell/close-window";
 import {
 	type FeatureViewType,
@@ -65,14 +71,19 @@ import {
 import { openSettingsWindow } from "@/lib/shell/settings-window";
 import { resolveShortcutId } from "@/lib/shell/shortcuts";
 import { setAgentPanelMounted } from "@/lib/shell/ui-store";
+import { listenWindowEvent, WINDOW_EVENTS } from "@/lib/shell/window-events";
 import {
 	listenWorkspaceActive,
 	type WorkspaceActiveChangedPayload,
 } from "@/lib/shell/workspace-broadcast";
 import { joinVaultPath } from "@/lib/vault";
-import { openRecentVault } from "@/lib/vault/actions";
+import { attachWindowToVault } from "@/lib/vault/actions";
+import { isRemoteVaultHandle } from "@/lib/vault/remote/remote-vault";
 import { getVaultPath, refreshTree } from "@/lib/vault/store";
-import { rebuildWikiAndNotify } from "@/lib/wiki/store";
+import {
+	rebuildWikiAndNotify,
+	shouldIgnoreInternalRenameEvent,
+} from "@/lib/wiki/store";
 import { openCitation } from "@/lib/workspace/actions";
 
 const AgentPanel = lazy(() =>
@@ -126,15 +137,17 @@ async function openFeatureVault(
 	refreshIfUnopened: boolean,
 ): Promise<void> {
 	const alreadyOpen = vaultPathsMatch(getVaultPath(), vault);
-	await openRecentVault(vault);
+	await attachWindowToVault(vault);
 	if (ticket !== hold.current()) return;
 	const opened = vaultPathsMatch(getVaultPath(), vault);
 	if (opened) await hold.adopt(vault, ticket);
 	if (ticket !== hold.current()) return;
 	if (!opened && !refreshIfUnopened) return;
 	await refreshTree(vault);
-	// A real switch already rebuilt the Wiki in switchVault.
-	if (alreadyOpen || !opened) await rebuildWikiAndNotify(vault);
+	// A real attach already rebuilt the Wiki in attachWindowToVault.
+	if ((alreadyOpen || !opened) && !isRemoteVaultHandle(vault)) {
+		await rebuildWikiAndNotify(vault);
+	}
 	await refreshLibrary();
 }
 
@@ -142,10 +155,12 @@ function FeatureAnnotations({
 	selectedPath,
 	vaultPath,
 	vaultPaperPaths,
+	refreshRevision,
 }: {
 	selectedPath: string | null;
 	vaultPath: string | null;
 	vaultPaperPaths: string[];
+	refreshRevision: number;
 }) {
 	const paperAbs = useMemo(() => {
 		if (!selectedPath || !vaultPath) return null;
@@ -171,6 +186,7 @@ function FeatureAnnotations({
 	>({});
 
 	useEffect(() => {
+		void refreshRevision;
 		if (!paperAbs) {
 			setDiskSummaries([]);
 			setDiskAsks([]);
@@ -207,7 +223,7 @@ function FeatureAnnotations({
 		return () => {
 			cancelled = true;
 		};
-	}, [paperAbs]);
+	}, [paperAbs, refreshRevision]);
 
 	useEffect(() => {
 		let cancelled = false;
@@ -267,14 +283,16 @@ function FeatureAnnotations({
 
 export function FeatureWindowRoot() {
 	useInteractiveTasks();
+	useEffect(registerPdfTurnFinalizers, []);
 	useSaveOnWindowClose();
-	useExternalFileDrop();
+	useExternalFileDrop({ allowImport: false });
 
 	const { t } = useTranslation(["app"]);
 	const view = useMemo(() => readFeatureWindowView() ?? "agent", []);
 	const bootQuery = useMemo(() => readFeatureQuery(), []);
 	const isMac = useMemo(() => isMacOS(), []);
 	const [ready, setReady] = useState(false);
+	const [annotationsRevision, setAnnotationsRevision] = useState(0);
 	useNativeSelectAllGuard();
 	const [followed, setFollowed] = useState<WorkspaceActiveChangedPayload>({
 		path: bootQuery.activePath,
@@ -289,6 +307,49 @@ export function FeatureWindowRoot() {
 	const vaultPaperPaths = useVaultStore((s) => s.vaultPaperPaths);
 	const paperMetaByRelPath = useLibraryStore((s) => s.paperMetaByRelPath);
 	const paperTreeLabelMode = useSettings((s) => s.paperTreeLabelMode);
+
+	const onDiskChange = useCallback(
+		(_absPath: string) => {
+			if (view === "annotations") {
+				setAnnotationsRevision((n) => n + 1);
+			}
+		},
+		[view],
+	);
+
+	const onStructuralChange = useCallback(
+		(changedAbsPaths: string[]) => {
+			noteTreePaths(changedAbsPaths);
+			if (view === "annotations") {
+				setAnnotationsRevision((n) => n + 1);
+			}
+		},
+		[view],
+	);
+
+	const onLibraryChange = useCallback((paths: string[]) => {
+		noteExternalLibraryPaths(paths);
+	}, []);
+
+	const onWikiChange = useCallback((absPath: string) => {
+		noteWikiPath(absPath);
+	}, []);
+
+	// Per-window watcher so popped-out AgentPanel and FeatureAnnotations
+	// observe external file edits and structural changes on disk.
+	useVaultFileEvents({
+		vaultPath,
+		onDiskChange,
+		onStructuralChange,
+		onLibraryChange,
+		onWikiChange,
+		shouldIgnoreEvent: shouldIgnoreInternalRenameEvent,
+	});
+
+	useEffect(() => {
+		if (!isTauri()) return;
+		return initLifecycleBridge();
+	}, []);
 
 	useEffect(() => {
 		setAgentPanelMounted(true);
@@ -327,22 +388,17 @@ export function FeatureWindowRoot() {
 
 	useEffect(() => {
 		if (view !== "agent") return;
-		if (!isTauri()) return;
-		return toSafeDisposer(
-			import("@tauri-apps/api/event").then(({ listen }) =>
-				listen<FeatureComposerInput>(
-					FEATURE_COMPOSER_INPUT_EVENT,
-					({ payload }) => {
-						const sessionId = getAgentSessionState().activeTabId;
-						const recipient = { scopeId: null, sessionId };
-						for (const selection of payload.selections)
-							pinSelection(selection, recipient);
-						for (const draft of payload.visualDrafts ?? [])
-							queueVisualDraftForRecipient(draft, recipient);
-						focusAgentComposer({ scopeId: null, preserveCaret: true });
-					},
-				),
-			),
+		return listenWindowEvent(
+			WINDOW_EVENTS.agentFeatureComposerInput,
+			(payload) => {
+				const sessionId = getAgentSessionState().activeTabId;
+				const recipient = { scopeId: null, sessionId };
+				for (const selection of payload.selections)
+					pinSelection(selection, recipient);
+				for (const draft of payload.visualDrafts ?? [])
+					queueVisualDraftForRecipient(draft, recipient);
+				focusAgentComposer({ scopeId: null, preserveCaret: true });
+			},
 		);
 	}, [view]);
 
@@ -453,6 +509,7 @@ export function FeatureWindowRoot() {
 						selectedPath={selectedPath}
 						vaultPath={vaultPath}
 						vaultPaperPaths={vaultPaperPaths}
+						refreshRevision={annotationsRevision}
 					/>
 				) : null}
 			</div>

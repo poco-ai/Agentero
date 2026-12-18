@@ -25,8 +25,8 @@ import {
 	TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { useThemePreviews } from "@/hooks/use-theme-previews";
-import { isImeKeyboardEvent } from "@/lib/core/ime";
 import { cn } from "@/lib/core/utils";
+import { isImeKeyboardEvent } from "@/lib/platform/ime";
 import type {
 	AppSettings,
 	LocalePreference,

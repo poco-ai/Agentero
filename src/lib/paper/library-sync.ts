@@ -9,8 +9,8 @@
  * and an id that vanished left the vault.
  */
 
-import { isTauri } from "@/lib/core/tauri";
 import type { PaperLibraryRow } from "@/lib/paper/types";
+import { isTauri } from "@/lib/platform/tauri";
 import { vaultPathExists } from "@/lib/vault/fs";
 import { joinVaultPath } from "@/lib/vault/path";
 import { isRemoteVaultHandle } from "@/lib/vault/remote/remote-vault";

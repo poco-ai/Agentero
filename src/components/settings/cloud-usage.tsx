@@ -1,8 +1,8 @@
 import { Cloud } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { formatBytes } from "@/lib/core/background-tasks";
 import { cn } from "@/lib/core/utils";
+import { formatBytes } from "@/lib/jobs/background-tasks";
 import { type SyncCloudUsage, syncCloudUsage } from "@/lib/sync/api";
 
 /** Match the capability overview's polling so plan changes show up without a click. */
