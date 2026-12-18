@@ -107,43 +107,62 @@
 .bilingual-reader section:last-child {
 	min-height: calc(100cqh - 60px);
 }
-.reader-divider {
+.bilingual-reader[data-parsing] {
+	display: grid;
+	place-items: center;
+	padding: 24px;
+}
+.reader-parsing {
+	width: min(260px, 100%);
 	display: flex;
+	flex-direction: column;
 	align-items: center;
-	gap: 14px;
-	margin-block: 0 1.5em;
+	gap: 10px;
 	font:
-		500 12px / 1.5 -apple-system,
+		500 13px / 1.5 -apple-system,
 		BlinkMacSystemFont,
 		"Segoe UI",
 		sans-serif;
 	color: var(--reader-muted);
 	user-select: none;
 }
-.reader-divider::before {
-	content: "";
-	height: 1px;
-	flex: 1;
-	background: var(--reader-line);
-}
-.reader-divider span,
-.reader-divider button {
+.reader-parsing-title {
 	display: flex;
 	align-items: center;
-	gap: 6px;
+	gap: 8px;
+	color: var(--reader-ink);
 }
-.reader-divider span {
-	order: -1;
-	color: var(--reader-accent);
-	font-weight: 600;
+.reader-parsing-bar {
+	position: relative;
+	width: 100%;
+	height: 4px;
+	overflow: hidden;
+	border-radius: 999px;
+	background: var(--reader-line);
 }
-.reader-divider button,
-.reader-fallback button {
-	cursor: pointer;
+.reader-parsing-fill {
+	height: 100%;
+	border-radius: inherit;
+	background: var(--reader-accent);
+	transition: width 0.25s ease;
 }
-.reader-divider button:hover,
-.reader-fallback button:hover {
-	color: var(--reader-accent);
+.reader-parsing-bar[data-indeterminate] .reader-parsing-fill {
+	width: 40%;
+	animation: reader-parsing-indeterminate 1.4s ease-in-out infinite;
+}
+.reader-parsing-meta {
+	margin: 0;
+	font-size: 12px;
+	font-variant-numeric: tabular-nums;
+	color: var(--reader-muted);
+}
+@keyframes reader-parsing-indeterminate {
+	0% {
+		transform: translateX(-100%);
+	}
+	100% {
+		transform: translateX(250%);
+	}
 }
 .reader-block {
 	position: relative;
@@ -271,11 +290,15 @@
 	text-align: center;
 }
 .reader-fallback button {
+	cursor: pointer;
 	color: var(--reader-muted);
 	font:
 		500 13px / 1.5 -apple-system,
 		sans-serif;
 	margin-bottom: 1em;
+}
+.reader-fallback button:hover {
+	color: var(--reader-accent);
 }
 .bilingual-reader mark {
 	background: #ffed9a;
@@ -288,5 +311,13 @@
 @media (prefers-reduced-motion: reduce) {
 	.reader-locate {
 		transition: none;
+	}
+	.reader-parsing-fill {
+		transition: none;
+	}
+	.reader-parsing-bar[data-indeterminate] .reader-parsing-fill {
+		width: 100%;
+		opacity: 0.45;
+		animation: none;
 	}
 }

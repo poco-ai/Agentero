@@ -38,7 +38,9 @@ export function ReaderCrop({
 	const { engine, document, pageIndex, visible } = source;
 	const { x, y, w, h } = box;
 	const [url, setUrl] = useState<string>();
+	const [cropFailed, setCropFailed] = useState(false);
 	useEffect(() => {
+		setCropFailed(false);
 		if (!visible) return;
 		let active = true;
 		let blobUrl: string | undefined;
@@ -55,7 +57,9 @@ export function ReaderCrop({
 				setUrl(blobUrl);
 			},
 			() => {
-				if (active) onError();
+				if (!active) return;
+				if (inline) setCropFailed(true);
+				else onError();
 			},
 		);
 		return () => {
@@ -64,10 +68,14 @@ export function ReaderCrop({
 			setUrl(undefined);
 		};
 	}, [engine, document, pageIndex, visible, x, y, w, h, inline, onError]);
+	if (inline && cropFailed) {
+		return <span className="font-mono text-[0.92em]">{alt}</span>;
+	}
 	const { width, height } = document.pages[pageIndex].size;
 	const className = inline ? "reader-inline" : "reader-figure";
 	const dimensions = {
-		aspectRatio: String((w * width) / (h * height)),
+		aspectRatio:
+			h > 0 && height > 0 ? String((w * width) / (h * height)) : undefined,
 		...style,
 	};
 	return url ? (
@@ -76,7 +84,7 @@ export function ReaderCrop({
 			src={url}
 			alt={alt}
 			style={dimensions}
-			onError={onError}
+			onError={inline ? () => setCropFailed(true) : onError}
 		/>
 	) : (
 		<span aria-hidden className={className} style={dimensions} />

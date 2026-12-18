@@ -32,6 +32,7 @@
 			"page": "Source page {{page}}",
 			"locate": "Show in original",
 			"fallback": "Original layout preserved on this page",
+			"parsing": "Parsing layout…",
 			"reset": "Reset text size"
 		},
 		"viewMode": {

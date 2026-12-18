@@ -3245,6 +3245,15 @@ function PdfViewerInner({
 			/>
 			{readerDocument && engine && (
 				<BilingualReader
+					docId={docId}
+					paperAbsPath={paperAbsPath}
+					paperRelPath={paperRelPath}
+					layoutPending={
+						layoutTranslateWaiting ||
+						layoutTranslateQueued ||
+						layoutTranslateRunning ||
+						layoutTranslatePreparing
+					}
 					selection={{
 						enabled: isActive,
 						docId,
