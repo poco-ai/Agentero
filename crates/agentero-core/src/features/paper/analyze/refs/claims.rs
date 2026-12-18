@@ -495,16 +495,30 @@ pub enum EvidenceOutcome {
 /// for individual references (`{citation_id}.pdf|txt|md`).
 pub const ATTACHED_EVIDENCE_DIR: &str = "agentero-claim-evidence";
 
-/// Citation ids come from the sidecar and reach this from the renderer, so
-/// only a conservative file-name alphabet is accepted.
+/// File name for a citation's attached full text. Citation ids come from the
+/// sidecar and reach this from the renderer, so anything outside a
+/// conservative alphabet becomes an underscore — refusing instead would lock
+/// out every reference whose key carries a colon (DBLP-style
+/// `DBLP:journals-corr-…`). Path separators are still refused outright.
 fn attached_evidence_stem(citation_id: &str) -> Option<String> {
     let id = citation_id.trim();
     if id.is_empty() || id.len() > 120 {
         return None;
     }
-    id.chars()
-        .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
-        .then(|| id.to_string())
+    if id.contains('/') || id.contains('\\') || id == "." || id == ".." {
+        return None;
+    }
+    Some(
+        id.chars()
+            .map(|c| {
+                if c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.') {
+                    c
+                } else {
+                    '_'
+                }
+            })
+            .collect(),
+    )
 }
 
 /// Store a full text the user supplies for one cited reference. Returns the
@@ -995,5 +1009,24 @@ We build on \citet[AlexNet]{early} and on the transformer of \cite{vit}.
         assert!(attach_claim_evidence(vault, "papers/demo", "cite-doe2020", &docx).is_err());
         // Nothing attached for another reference.
         assert!(attached_evidence_text(vault, "papers/demo", "cite-other").is_none());
+    }
+
+    #[test]
+    fn a_colon_in_the_citation_id_does_not_block_an_attachment() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let vault = dir.path();
+        let source = vault.join("full-text.md");
+        std::fs::write(&source, "x".repeat(600)).expect("write source");
+
+        let id = "cite-DBLP:journals-corr-BritzGLL17";
+        let stored = attach_claim_evidence(vault, "papers/demo", id, &source).expect("attach");
+        assert_eq!(stored, "cite-DBLP_journals-corr-BritzGLL17.md");
+        assert_eq!(
+            attached_evidence_rel_path(vault, "papers/demo", id).as_deref(),
+            Some(
+                "papers/demo/source/agentero-claim-evidence/cite-DBLP_journals-corr-BritzGLL17.md"
+            )
+        );
+        assert!(attached_evidence_text(vault, "papers/demo", id).is_some());
     }
 }
