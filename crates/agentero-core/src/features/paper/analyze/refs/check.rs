@@ -615,6 +615,10 @@ const VENUE_ALIASES: &[(&str, &str)] = &[
     ),
     ("neurips", "neural information processing systems"),
     ("iccv", "international conference on computer vision"),
+    (
+        "icvgip",
+        "indian conference on computer vision graphics and image processing",
+    ),
     ("european conference on computer vision", "eccv"),
     ("eccv", "european conference on computer vision"),
     ("aaai", "aaai conference on artificial intelligence"),
@@ -659,26 +663,95 @@ fn venue_key(venue: &str) -> String {
 }
 
 /// True when two venue strings are the same venue up to common abbreviation
-/// (alias table, direct key equality, or token containment).
+/// (alias table, key equality, or token containment).
 fn same_venue(a: &str, b: &str) -> bool {
-    let (ka, kb) = (venue_key(a), venue_key(b));
+    let (ka, kb) = (
+        venue_key(&decode_entities(a)),
+        venue_key(&decode_entities(b)),
+    );
     if ka.is_empty() || kb.is_empty() {
         return true; // Nothing to compare on one side: never a mismatch.
     }
-    if ka == kb || ka.contains(&kb) || kb.contains(&ka) {
+    // A preprint server or a proceedings series names no conference: the
+    // other side's venue says nothing about what the author cited.
+    if is_non_venue(&ka) || is_non_venue(&kb) {
+        return true;
+    }
+    if key_matches(&ka, &kb) {
         return true;
     }
     for (short, full) in VENUE_ALIASES {
         let (short_key, full_key) = (venue_key(short), venue_key(full));
-        let a_matches = |key: &str| ka == key || ka.contains(key) || key.contains(&ka);
-        let b_matches = |key: &str| kb == key || kb.contains(key) || key.contains(&kb);
-        if (a_matches(&short_key) && b_matches(&full_key))
-            || (a_matches(&full_key) && b_matches(&short_key))
+        if (key_matches(&ka, &short_key) && key_matches(&kb, &full_key))
+            || (key_matches(&ka, &full_key) && key_matches(&kb, &short_key))
         {
             return true;
         }
     }
     false
+}
+
+/// Equality, containment, or every token of one key appearing in the other:
+/// the databases spell the same conference with and without its sponsor
+/// ("IEEE/CVF Conference on …" against "IEEE Conference on …").
+fn key_matches(key: &str, candidate: &str) -> bool {
+    if key == candidate || key.contains(candidate) || candidate.contains(key) {
+        return true;
+    }
+    let (short, long) = if key.split(' ').count() <= candidate.split(' ').count() {
+        (key, candidate)
+    } else {
+        (candidate, key)
+    };
+    let long_tokens: Vec<&str> = long.split(' ').collect();
+    short.split(' ').all(|token| long_tokens.contains(&token))
+}
+
+/// Venues that name a preprint server, a repository or a proceedings series
+/// rather than a conference. Comparing one with a real venue reports drift
+/// the author cannot fix: an arXiv entry and its NeurIPS version are the same
+/// work.
+fn is_non_venue(key: &str) -> bool {
+    const NON_VENUES: &[&str] = &[
+        "arxiv",
+        "corr",
+        "ssrn",
+        "biorxiv",
+        "medrxiv",
+        "openreview",
+        "lecture notes in computer science",
+        "lncs",
+        "technical report",
+    ];
+    if NON_VENUES
+        .iter()
+        .any(|needle| key == *needle || key.starts_with(&format!("{needle} ")))
+    {
+        return true;
+    }
+    // Institutional repositories ("UvA-DARE (University of Amsterdam)",
+    // "Oxford University Research Archive") host copies of published papers.
+    const REPOSITORY_TOKENS: &[&str] = &[
+        "archive",
+        "dare",
+        "hal",
+        "repository",
+        "researchgate",
+        "university",
+        "zenodo",
+    ];
+    key.split(' ')
+        .any(|token| REPOSITORY_TOKENS.contains(&token))
+}
+
+/// Databases return venue names with HTML entities ("Graphics &amp; Image").
+fn decode_entities(text: &str) -> String {
+    text.replace("&amp;", "&")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&quot;", "\"")
+        .replace("&#39;", "'")
+        .replace("&nbsp;", " ")
 }
 
 fn normalize_doi(doi: &str) -> String {
@@ -1282,6 +1355,43 @@ mod tests {
         p.authors = vec!["van der Aalst, Wil".to_string()];
         let entry = compare_citation(&c, &p, "s2", MatchBasis::Title);
         assert_eq!(entry.status, "verified");
+    }
+
+    #[test]
+    fn preprint_and_series_venues_are_not_a_mismatch() {
+        for (cited, record) in [
+            ("arXiv", "Neural Information Processing Systems"),
+            ("ICLR", "UvA-DARE (University of Amsterdam)"),
+            (
+                "NeurIPS",
+                "Oxford University Research Archive (ORA) (University of Oxford)",
+            ),
+            (
+                "arXiv preprint arXiv:2003.07853",
+                "European Conference on Computer Vision",
+            ),
+            ("ECCV", "Lecture Notes in Computer Science"),
+            ("Technical Report", "Neural Information Processing Systems"),
+        ] {
+            assert!(same_venue(cited, record), "{cited} vs {record}");
+        }
+    }
+
+    #[test]
+    fn sponsor_tokens_and_entities_do_not_split_a_venue() {
+        assert!(same_venue(
+            "CVPR",
+            "2018 IEEE/CVF Conference on Computer Vision and Pattern Recognition"
+        ));
+        assert!(same_venue(
+            "ICVGIP",
+            "2008 Sixth Indian Conference on Computer Vision, Graphics &amp; Image Processing"
+        ));
+        // A different conference with overlapping words is still a mismatch.
+        assert!(!same_venue(
+            "ICML",
+            "International Conference on Learning Representations"
+        ));
     }
 
     #[test]
