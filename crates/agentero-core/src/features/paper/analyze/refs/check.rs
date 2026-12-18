@@ -254,6 +254,9 @@ async fn resolve_reference(
                         return Ok(Some((first, source, MatchBasis::Doi)));
                     }
                 }
+                // "No such identifier" is an answer: when every source says
+                // so, the reference is not a lookup failure but a fake.
+                Err(ApiError::NotFound) => answered = true,
                 Err(e) => last_error = Some(e),
             }
         }
@@ -266,6 +269,7 @@ async fn resolve_reference(
                     return Ok(Some((first, "s2", MatchBasis::Arxiv)));
                 }
             }
+            Err(ApiError::NotFound) => answered = true,
             Err(e) => last_error = Some(e),
         }
     }
@@ -292,26 +296,57 @@ async fn resolve_reference(
         return Ok(None);
     };
 
-    if let Ok(Some(paper)) = SemanticScholarApi.search_match(&query).await {
-        answered = true;
-        // Acceptance: with a verification title, S2's best match must clear
-        // the similarity gate — identifiers alone cannot excuse a wrong
-        // match. Without one, require identifiers so an unrelated match
-        // cannot silently verify a raw-only reference.
-        let solid = paper.identifiers.doi.is_some() || paper.identifiers.arxiv_id.is_some();
-        let accept = match comparison_title.as_deref() {
-            Some(title) => {
-                title_similarity(
-                    &title_similarity_key(title),
-                    &title_similarity_key(&paper.title),
-                ) >= 70
+    // A same-titled record by a different first author is a different work —
+    // the databases return book chapters, repository copies and citing papers
+    // for a famous title. Keep looking, and remember that we saw one so the
+    // verdict can say the reference could not be confirmed instead of
+    // reporting drift against a paper the author never cited.
+    let mut unconfirmed: Option<String> = None;
+    let mut s2_title_done = false;
+    // The first acceptable record is not always the right one: repositories
+    // and book chapters carry the same title and authors. Keep it, but keep
+    // looking for a record whose venue is the one the author cited.
+    let mut venue_mismatch: Option<(ApiPaper, &'static str)> = None;
+
+    match SemanticScholarApi.search_match(&query).await {
+        Ok(Some(paper)) => {
+            answered = true;
+            s2_title_done = true;
+            // Acceptance: with a verification title, S2's best match must clear
+            // the similarity gate — identifiers alone cannot excuse a wrong
+            // match. Without one, require identifiers so an unrelated match
+            // cannot silently verify a raw-only reference.
+            let solid = paper.identifiers.doi.is_some() || paper.identifiers.arxiv_id.is_some();
+            let accept = match comparison_title.as_deref() {
+                Some(title) => {
+                    title_similarity(
+                        &title_similarity_key(title),
+                        &title_similarity_key(&paper.title),
+                    ) >= 70
+                }
+                None => solid,
+            };
+            if accept {
+                match unconfirmed_reason(citation, &paper) {
+                    None if venue_agrees(citation, &paper) => {
+                        return Ok(Some((paper, "s2", MatchBasis::Title)));
+                    }
+                    None => {
+                        venue_mismatch.get_or_insert((paper, "s2"));
+                    }
+                    Some(reason) => unconfirmed = Some(unconfirmed_note(&paper, reason)),
+                }
             }
-            None => solid,
-        };
-        if accept {
-            return Ok(Some((paper, "s2", MatchBasis::Title)));
         }
+        // The match endpoint answers 404 when it knows no such title: that is
+        // an answer, and a second S2 title search only spends rate-limit budget.
+        Ok(None) | Err(ApiError::NotFound) => {
+            answered = true;
+            s2_title_done = true;
+        }
+        Err(e) => last_error = Some(e),
     }
+
     // Search-result fallbacks are only meaningful with a verification title
     // to score against; a bare raw-citation query returns loosely related
     // records that must never be accepted unverified.
@@ -322,9 +357,15 @@ async fn resolve_reference(
             (&CrossrefApi as &dyn AcademicApi, "crossref"),
             (&OpenAlexApi as &dyn AcademicApi, "openalex"),
         ] {
+            if source == "s2" && s2_title_done {
+                continue;
+            }
             match api.fetch(&ApiQuery::Title(query.clone())).await {
                 Ok(rows) => {
                     answered = true;
+                    if source == "s2" {
+                        s2_title_done = true;
+                    }
                     let best = rows
                         .into_iter()
                         .filter(|paper| {
@@ -334,22 +375,36 @@ async fn resolve_reference(
                             title_similarity(&local_key, &title_similarity_key(&paper.title))
                         });
                     if let Some(paper) = best {
-                        return Ok(Some((paper, source, MatchBasis::Title)));
+                        match unconfirmed_reason(citation, &paper) {
+                            None if venue_agrees(citation, &paper) => {
+                                return Ok(Some((paper, source, MatchBasis::Title)));
+                            }
+                            None => {
+                                venue_mismatch.get_or_insert((paper, source));
+                            }
+                            Some(reason) => {
+                                unconfirmed.get_or_insert_with(|| unconfirmed_note(&paper, reason));
+                            }
+                        }
                     }
                 }
+                Err(ApiError::NotFound) => answered = true,
                 Err(e) => last_error = Some(e),
             }
         }
     }
-    // A rate-limited source means "unknown", not "not found": surface a
-    // retryable failure instead of a red verdict.
-    if last_error
-        .as_ref()
-        .is_some_and(|e| matches!(e, ApiError::RateLimited))
-    {
-        return Err(ResolveFailure::RateLimited(
+    if let Some((paper, source)) = venue_mismatch {
+        return Ok(Some((paper, source, MatchBasis::Title)));
+    }
+    // A source that asked us to come back later means "unknown", not "not
+    // found": surface a retryable failure instead of a red verdict.
+    if last_error.as_ref().is_some_and(is_transient) {
+        return Err(ResolveFailure::Transient(
             last_error.expect("checked").into(),
         ));
+    }
+    if let Some(note) = unconfirmed {
+        return Err(ResolveFailure::Unconfirmed(note));
     }
     if !answered {
         if let Some(error) = last_error {
@@ -359,31 +414,123 @@ async fn resolve_reference(
     Ok(None)
 }
 
-/// Why one reference could not be resolved. A rate-limited source asks to be
-/// asked again; anything else is final.
+/// True when a source asked us to come back later instead of answering.
+fn is_transient(error: &ApiError) -> bool {
+    matches!(error, ApiError::RateLimited | ApiError::Unavailable(_))
+}
+
+/// A title match only counts when the first author is the cited one. Either
+/// side may be missing (an institutional author, a stripped record), which
+/// cannot be held against the citation.
+fn same_first_author(citation: &super::Citation, paper: &ApiPaper) -> bool {
+    match (
+        citation
+            .metadata
+            .authors
+            .first()
+            .and_then(|author| first_author_family(author)),
+        paper
+            .authors
+            .first()
+            .and_then(|author| first_author_family(author)),
+    ) {
+        (Some(local), Some(remote)) => local == remote,
+        _ => true,
+    }
+}
+
+/// True when the record's venue is the one the author cited, or when either
+/// side has no venue to compare.
+fn venue_agrees(citation: &super::Citation, paper: &ApiPaper) -> bool {
+    match (
+        citation
+            .metadata
+            .venue
+            .as_deref()
+            .map(str::trim)
+            .filter(|venue| !venue.is_empty()),
+        paper
+            .venue
+            .as_deref()
+            .map(str::trim)
+            .filter(|venue| !venue.is_empty()),
+    ) {
+        (Some(local), Some(remote)) => same_venue(local, remote),
+        _ => true,
+    }
+}
+
+/// A title search that lands on a record from another year is a different
+/// work — a reprint, a book chapter, a paper citing the famous one — not this
+/// reference. Preprint and published versions stay within a couple of years.
+fn same_year(citation: &super::Citation, paper: &ApiPaper) -> bool {
+    match (
+        citation.metadata.year,
+        paper.year.filter(|year| (1900..=2100).contains(year)),
+    ) {
+        (Some(local), Some(remote)) => (local - remote).abs() <= 2,
+        _ => true,
+    }
+}
+
+/// Why a record that matched the title is not the cited work, in the reader's
+/// words; `None` when nothing speaks against it.
+fn unconfirmed_reason(citation: &super::Citation, paper: &ApiPaper) -> Option<String> {
+    if !same_first_author(citation, paper) {
+        return Some(format!(
+            "its first author is {}",
+            paper
+                .authors
+                .first()
+                .map(String::as_str)
+                .unwrap_or("unknown")
+        ));
+    }
+    if !same_year(citation, paper) {
+        return Some(format!(
+            "it was published in {}",
+            paper.year.unwrap_or_default()
+        ));
+    }
+    None
+}
+
+fn unconfirmed_note(paper: &ApiPaper, reason: String) -> String {
+    format!(
+        "a record titled \u{201c}{}\u{201d} exists, but {reason} \u{2014} the reference could not be confirmed",
+        paper.title,
+    )
+}
+
+/// Why one reference could not be resolved. A source that asked us to come
+/// back later is worth another attempt; anything else is final.
 enum ResolveFailure {
-    RateLimited(AppError),
+    Transient(AppError),
+    /// A same-titled record exists, but it is not the cited work.
+    Unconfirmed(String),
     Other(AppError),
 }
 
 impl ResolveFailure {
     fn into_message(self) -> String {
         match self {
-            Self::RateLimited(error) | Self::Other(error) => error.to_string(),
+            Self::Transient(error) | Self::Other(error) => error.to_string(),
+            Self::Unconfirmed(note) => note,
         }
     }
 }
 
-/// Wait before each in-run retry of a rate-limited lookup.
-const RATE_LIMIT_BACKOFF: [std::time::Duration; 2] = [
+/// Wait before each in-run retry of a lookup the source asked us to repeat.
+const RATE_LIMIT_BACKOFF: [std::time::Duration; 3] = [
     std::time::Duration::from_millis(1500),
     std::time::Duration::from_millis(4000),
+    std::time::Duration::from_millis(10_000),
 ];
 
-/// Retry a rate-limited lookup inside the run. Filing it as a failed
-/// reference would hand the user a red "lookup failed" they can only clear
-/// by re-running the check a minute later — which is what the databases ask
-/// for anyway. Cancelling ends the retries immediately.
+/// Retry a throttled lookup inside the run. Filing it as a failed reference
+/// would hand the user a red "lookup failed" they can only clear by re-running
+/// the check a minute later — which is what the databases ask for anyway.
+/// Cancelling ends the retries immediately.
 async fn with_rate_limit_retry<T, F, Fut>(
     mut lookup: F,
     cancelled: &Option<std::sync::Arc<dyn Fn() -> bool + Send + Sync>>,
@@ -396,12 +543,12 @@ where
     let mut attempt = 0;
     loop {
         match lookup().await {
-            Err(ResolveFailure::RateLimited(error)) if attempt < backoff.len() => {
+            Err(ResolveFailure::Transient(error)) if attempt < backoff.len() => {
                 if cancelled
                     .as_ref()
                     .is_some_and(|is_cancelled| is_cancelled())
                 {
-                    return Err(ResolveFailure::RateLimited(error));
+                    return Err(ResolveFailure::Transient(error));
                 }
                 tokio::time::sleep(backoff[attempt]).await;
                 attempt += 1;
@@ -452,6 +599,16 @@ const VENUE_ALIASES: &[(&str, &str)] = &[
         "cvpr",
         "ieee conference on computer vision and pattern recognition",
     ),
+    (
+        "cvpr",
+        "ieee computer society conference on computer vision and pattern recognition",
+    ),
+    ("iccv", "ieee international conference on computer vision"),
+    (
+        "neurips",
+        "conference on neural information processing systems",
+    ),
+    ("neurips", "neural information processing systems"),
     ("iccv", "international conference on computer vision"),
     ("european conference on computer vision", "eccv"),
     ("eccv", "european conference on computer vision"),
@@ -1339,7 +1496,7 @@ mod tests {
                 let attempt = calls.fetch_add(1, Ordering::Relaxed);
                 async move {
                     if attempt < 2 {
-                        Err(ResolveFailure::RateLimited(AppError::message("429")))
+                        Err(ResolveFailure::Transient(AppError::message("429")))
                     } else {
                         Ok(())
                     }
@@ -1362,7 +1519,7 @@ mod tests {
         let result: Result<(), ResolveFailure> = with_rate_limit_retry(
             || {
                 calls.fetch_add(1, Ordering::Relaxed);
-                async { Err(ResolveFailure::RateLimited(AppError::message("429"))) }
+                async { Err(ResolveFailure::Transient(AppError::message("429"))) }
             },
             &cancelled,
             &backoff,
