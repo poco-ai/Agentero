@@ -19,7 +19,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
-use tauri::{Emitter, Manager};
+use tauri::Manager;
 
 static SESSION_SEQ: AtomicU64 = AtomicU64::new(0);
 
@@ -95,16 +95,7 @@ pub struct RtexStatus {
     pub error: Option<String>,
 }
 
-/// Wire name of the event envelope forwarded to the owning window.
-pub const RTEX_EVENT: &str = "rtex:event";
-
-/// Event envelope; `event` is rtex's own tagged event JSON.
-#[derive(Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct RtexEventPayload {
-    pub session_id: String,
-    pub event: serde_json::Value,
-}
+pub use crate::app::events_contract::RtexEventPayload;
 
 fn short_key(path: &Path) -> String {
     use sha2::{Digest, Sha256};
@@ -282,13 +273,13 @@ pub async fn rtex_start(
                 let Ok(value) = serde_json::to_value(&event) else {
                     continue;
                 };
-                let _ = app_handle.emit_to(
+                let _ = crate::app::events_contract::emit_window(
+                    &app_handle,
                     window_label.as_str(),
-                    RTEX_EVENT,
-                    RtexEventPayload {
+                    &crate::app::events_contract::RtexEventEvt(RtexEventPayload {
                         session_id: forwarded_id.clone(),
                         event: value,
-                    },
+                    }),
                 );
             }
         }

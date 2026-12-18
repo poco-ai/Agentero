@@ -155,7 +155,9 @@ pub async fn warm_agent(
             cwd.display()
         );
         if let Some(ref collab) = collaboration {
-            let _ = app.emit("agent:collaboration", collab.clone());
+            let _ = app.emit(&crate::app::events_contract::AgentCollaborationEvt(
+                collab.clone(),
+            ));
         }
         return WarmResult {
             agent_id,

@@ -895,16 +895,16 @@ pub(crate) fn emit_session_config_options(
     opts: &[SessionConfigOption],
 ) {
     if let Some(ev) = models_from_config_options(session_id, agent_id, opts) {
-        let _ = app.emit("agent:models", ev);
+        let _ = app.emit(&crate::app::events_contract::AgentModelsEvt(ev));
     }
     if let Some(ev) = collaboration_from_config_options(session_id, agent_id, opts) {
-        let _ = app.emit("agent:collaboration", ev);
+        let _ = app.emit(&crate::app::events_contract::AgentCollaborationEvt(ev));
     }
     if let Some(ev) = effort_from_config_options(session_id, agent_id, opts) {
-        let _ = app.emit("agent:effort", ev);
+        let _ = app.emit(&crate::app::events_contract::AgentEffortEvt(ev));
     }
     if let Some(ev) = fast_mode_from_config_options(session_id, agent_id, opts) {
-        let _ = app.emit("agent:fast-mode", ev);
+        let _ = app.emit(&crate::app::events_contract::AgentFastModeEvt(ev));
     }
 }
 
@@ -1391,14 +1391,11 @@ fn emit_plan(
     entries: Vec<AgentPlanEntry>,
     tool_call_id: Option<&str>,
 ) {
-    let _ = app.emit(
-        "agent:plan",
-        AgentPlanEvent {
-            session_id: session_id.to_owned(),
-            entries,
-            tool_call_id: tool_call_id.map(str::to_owned),
-        },
-    );
+    let _ = app.emit(&crate::app::events_contract::AgentPlanEvt(AgentPlanEvent {
+        session_id: session_id.to_owned(),
+        entries,
+        tool_call_id: tool_call_id.map(str::to_owned),
+    }));
 }
 
 pub(crate) fn emit_rich_session_update(
@@ -1420,14 +1417,13 @@ pub(crate) fn emit_rich_session_update(
                 Some(description) => format!("{}\n{}", notice.title, description),
                 None => notice.title.clone(),
             };
-            let _ = app.emit(
-                "agent:status",
+            let _ = app.emit(&crate::app::events_contract::AgentStatusEvt(
                 AgentStatusEvent {
                     session_id: session_id.to_owned(),
                     phase: phase.to_owned(),
                     detail: Some(detail),
                 },
-            );
+            ));
         }
         SessionUpdate::AvailableCommandsUpdate(upd) => {
             let commands = upd
@@ -1447,14 +1443,13 @@ pub(crate) fn emit_rich_session_update(
                 })
                 .filter(|command| !command.name.trim().is_empty())
                 .collect();
-            let _ = app.emit(
-                "agent:commands",
+            let _ = app.emit(&crate::app::events_contract::AgentCommandsEvt(
                 AgentCommandsEvent {
                     session_id: session_id.to_string(),
                     agent_id: agent_id.to_string(),
                     commands,
                 },
-            );
+            ));
         }
         SessionUpdate::ConfigOptionUpdate(upd) => {
             emit_session_config_options(app, session_id, agent_id, &upd.config_options);
@@ -1468,7 +1463,7 @@ pub(crate) fn emit_rich_session_update(
                     emit_plan(app, session_id, entries, Some(&tool.tool_call_id));
                 }
                 tool.input = cap_tool_payload(tool.input);
-                let _ = app.emit("agent:tool", tool);
+                let _ = app.emit(&crate::app::events_contract::AgentToolEvt(tool));
             }
         }
         SessionUpdate::Plan(_)
@@ -1483,25 +1478,23 @@ pub(crate) fn emit_rich_session_update(
             }
         }
         SessionUpdate::UsageUpdate(u) => {
-            let _ = app.emit(
-                "agent:usage",
+            let _ = app.emit(&crate::app::events_contract::AgentUsageEvt(
                 AgentUsageEvent {
                     session_id: session_id.to_string(),
                     used: u.used,
                     size: u.size,
                     cost: agent_cost_from_acp(u.cost.as_ref()),
                 },
-            );
+            ));
         }
         SessionUpdate::SessionInfoUpdate(info) => {
             // Upstream reconnects surface as `_meta.error` (e.g. codex-acp's
             // "Reconnecting... 2/5") with no title/updated_at — forward them as
             // `agent:status` so the UI can show a reconnecting state.
             if let Some(detail) = reconnect_detail(info) {
-                let _ = app.emit(
-                    "agent:status",
+                let _ = app.emit(&crate::app::events_contract::AgentStatusEvt(
                     AgentStatusEvent::reconnecting(session_id, Some(detail)),
-                );
+                ));
             }
             let pick = |v: &MaybeUndefined<String>| match v {
                 MaybeUndefined::Value(s) if !s.trim().is_empty() => Some(s.clone()),
@@ -1512,8 +1505,7 @@ pub(crate) fn emit_rich_session_update(
             if title.is_none() && updated_at.is_none() {
                 return;
             }
-            let _ = app.emit(
-                "agent:session-info",
+            let _ = app.emit(&crate::app::events_contract::AgentSessionInfoEvt(
                 AgentSessionInfoEvent {
                     session_id: session_id.to_string(),
                     agent_id: agent_id.to_string(),
@@ -1521,7 +1513,7 @@ pub(crate) fn emit_rich_session_update(
                     title,
                     updated_at,
                 },
-            );
+            ));
         }
         _ => {}
     }

@@ -3,7 +3,7 @@
 use agentero_core::error::AppError;
 use agentero_core::features::paper::alphaxiv::{self, AlphaXivAccount, AlphaXivFolder};
 use serde::Serialize;
-use tauri::{AppHandle, Emitter, Manager};
+use tauri::{AppHandle, Manager};
 
 use crate::core::error::ApiResult;
 use crate::features::system::settings::{is_translate_api_key_mask, AppSettings, AppSettingsStore};
@@ -28,7 +28,10 @@ fn resolve_probe_key(store: &AppSettingsStore, api_key: &str) -> Result<String, 
 }
 
 fn emit_settings(app: &AppHandle, settings: &AppSettings) {
-    let _ = app.emit("settings:changed", settings);
+    let _ = crate::app::events_contract::emit_global(
+        app,
+        &crate::app::events_contract::SettingsChangedEvent(settings.clone()),
+    );
 }
 
 /// Check an AlphaXiv API key with `GET /folders/v3` without saving it.

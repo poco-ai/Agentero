@@ -311,13 +311,12 @@ impl PromptPhaseError {
 
 /// Emit `agent:failed` for a run that could not start or complete.
 fn emit_run_failed(app: &AgentEventEmitter, session_id: &str, error: &impl std::fmt::Display) {
-    let _ = app.emit(
-        "agent:failed",
+    let _ = app.emit(&crate::app::events_contract::AgentFailedEvt(
         AgentFailedEvent {
             session_id: session_id.to_string(),
             error: error.to_string(),
         },
-    );
+    ));
 }
 
 /// Prompt-assembly phase: resolve skill instructions, template the prompt, and
@@ -849,14 +848,13 @@ impl RunOnceContext {
             let app = params.app.clone();
             let session_id = params.session_id.clone();
             move |chunk, kind| {
-                let _ = app.emit(
-                    "agent:stream",
+                let _ = app.emit(&crate::app::events_contract::AgentStreamEvt(
                     AgentStreamEvent {
                         session_id: session_id.clone(),
                         chunk,
                         kind,
                     },
-                );
+                ));
             }
         });
         let command_scope = command_scope_key(&params.desc.id, &cwd, params.remote.as_ref());
@@ -979,10 +977,9 @@ impl RunOnceContext {
                     target: "agentero::agent",
                     "codex instruction warning kept out of the transcript: {chunk}"
                 );
-                let _ = self.app.emit(
-                    "agent:status",
+                let _ = self.app.emit(&crate::app::events_contract::AgentStatusEvt(
                     AgentStatusEvent::codex_instruction_budget(self.session_id.as_str()),
-                );
+                ));
             }
             if !drop_banner && !drop_codex_warning {
                 if let Ok(mut tracker) = self.telemetry.lock() {
@@ -1077,7 +1074,9 @@ impl RunOnceContext {
             &self.agent_id,
             params,
         ) {
-            let _ = self.app.emit("agent:models", event);
+            let _ = self
+                .app
+                .emit(&crate::app::events_contract::AgentModelsEvt(event));
         }
     }
 
@@ -1134,7 +1133,11 @@ impl RunOnceContext {
                 );
             }
         }
-        let _ = self.app.emit("agent:completed", payload.clone());
+        let _ = self
+            .app
+            .emit(&crate::app::events_contract::AgentCompletedEvent(
+                payload.clone(),
+            ));
         payload
     }
 
@@ -1340,10 +1343,9 @@ impl RunOnceContext {
             tracker.begin();
         }
         // Status: the prompt is on the wire; the next signal is model output.
-        let _ = self.app.emit(
-            "agent:status",
+        let _ = self.app.emit(&crate::app::events_contract::AgentStatusEvt(
             AgentStatusEvent::waiting_model(self.session_id.as_str()),
-        );
+        ));
         let (mut steer_guard, mut steer_rx) = if session.supports_steering {
             match self.run_controller.as_ref() {
                 Some(controller) => SteerPhaseGuard::bind(controller, &self.session_id, &self.app),
@@ -1666,7 +1668,9 @@ impl SteerPhaseGuard {
     ) -> (Option<Self>, Option<mpsc::Receiver<SteerRequest>>) {
         match controller.bind_steering(session_id) {
             Ok(rx) => {
-                let _ = app.emit("agent:status", AgentStatusEvent::steering(session_id, true));
+                let _ = app.emit(&crate::app::events_contract::AgentStatusEvt(
+                    AgentStatusEvent::steering(session_id, true),
+                ));
                 (
                     Some(Self {
                         controller: controller.clone(),
@@ -1690,10 +1694,9 @@ impl SteerPhaseGuard {
 impl Drop for SteerPhaseGuard {
     fn drop(&mut self) {
         self.controller.unbind_steering(&self.session_id);
-        let _ = self.app.emit(
-            "agent:status",
+        let _ = self.app.emit(&crate::app::events_contract::AgentStatusEvt(
             AgentStatusEvent::steering(&self.session_id, false),
-        );
+        ));
     }
 }
 

@@ -69,15 +69,16 @@ pub fn emit_warm_events(app: &AgentEventEmitter, agent_id: &str, model_id: Optio
         .map(str::trim)
         .filter(|m| !m.is_empty())
         .unwrap_or(ZHIHU_MODEL_ID);
-    let _ = app.emit("agent:models", models_event(agent_id, "warm", current));
-    let _ = app.emit(
-        "agent:commands",
+    let _ = app.emit(&crate::app::events_contract::AgentModelsEvt(models_event(
+        agent_id, "warm", current,
+    )));
+    let _ = app.emit(&crate::app::events_contract::AgentCommandsEvt(
         AgentCommandsEvent {
             session_id: "warm".to_string(),
             agent_id: agent_id.to_string(),
             commands: builtin_commands(),
         },
-    );
+    ));
 }
 
 /// 运行一轮：按 prompt 前缀分流到检索或直答；错误统一走 `agent:failed`。
@@ -89,13 +90,14 @@ pub async fn run_once(params: ZhihuRunOnce) {
     match execute(&params, &provider_session_id).await {
         Ok(()) => {}
         Err(error) => {
-            let _ = params.app.emit(
-                "agent:failed",
-                AgentFailedEvent {
-                    session_id: params.session_id.clone(),
-                    error: error.to_string(),
-                },
-            );
+            let _ = params
+                .app
+                .emit(&crate::app::events_contract::AgentFailedEvt(
+                    AgentFailedEvent {
+                        session_id: params.session_id.clone(),
+                        error: error.to_string(),
+                    },
+                ));
         }
     }
 }
@@ -154,14 +156,13 @@ async fn run_chat(
         if let Ok(mut buf) = content_cb.lock() {
             buf.push_str(delta);
         }
-        let _ = emitter.emit(
-            "agent:stream",
+        let _ = emitter.emit(&crate::app::events_contract::AgentStreamEvt(
             AgentStreamEvent {
                 session_id: session_cb.clone(),
                 chunk: delta.to_string(),
                 kind: AgentStreamKind::Message,
             },
-        );
+        ));
     });
 
     let mut cancel = params.cancellation.clone();
@@ -183,22 +184,23 @@ fn emit_completed(
     content: String,
     stop_reason: Option<&str>,
 ) {
-    let _ = params.app.emit(
-        "agent:completed",
-        AgentResultPayload {
-            session_id: params.session_id.clone(),
-            message_id: params.message_id.clone(),
-            content,
-            reasoning: None,
-            sources: params.sources.clone(),
-            prompt_only: params.prompt_only,
-            artifacts: Vec::new(),
-            changed_files: Vec::new(),
-            stop_reason: stop_reason.map(str::to_string),
-            provider_session_id: Some(provider_session_id.to_string()),
-            telemetry: None,
-        },
-    );
+    let _ = params
+        .app
+        .emit(&crate::app::events_contract::AgentCompletedEvent(
+            AgentResultPayload {
+                session_id: params.session_id.clone(),
+                message_id: params.message_id.clone(),
+                content,
+                reasoning: None,
+                sources: params.sources.clone(),
+                prompt_only: params.prompt_only,
+                artifacts: Vec::new(),
+                changed_files: Vec::new(),
+                stop_reason: stop_reason.map(str::to_string),
+                provider_session_id: Some(provider_session_id.to_string()),
+                telemetry: None,
+            },
+        ));
 }
 
 fn take(content: &Arc<Mutex<String>>) -> String {

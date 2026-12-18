@@ -1,8 +1,7 @@
 //! Tauri IPC commands for unified Lab (machines, campaigns, runs, metrics).
 
-use super::service::{
-    load_campaign_and_run, start_poller, LabRunUpdatedPayload, LAB_RUN_UPDATED_EVENT,
-};
+use super::service::{load_campaign_and_run, start_poller, LabRunUpdatedPayload};
+use crate::app::events_contract::{emit_global, LabRunUpdatedEvent};
 use crate::core::error::{map_err, ApiResult, AppError};
 use agentero_core::features::lab::machines::{
     load_machines, remove_machine, resolve_machine, save_machine, update_machine_hardware,
@@ -21,7 +20,6 @@ use agentero_core::time::now_rfc3339_millis;
 use serde::Deserialize;
 use std::collections::HashMap;
 use std::path::PathBuf;
-use tauri::Emitter;
 
 #[derive(Debug, Clone, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
@@ -381,13 +379,13 @@ pub async fn lab_run_start(
     };
     match start_run(&vault_pb, &machine, &campaign, run).await {
         Ok(started) => {
-            let _ = app.emit(
-                LAB_RUN_UPDATED_EVENT,
-                LabRunUpdatedPayload {
+            let _ = emit_global(
+                &app,
+                &LabRunUpdatedEvent(LabRunUpdatedPayload {
                     vault: args.vault,
                     run: started.clone(),
                     new_metrics_count: 0,
-                },
+                }),
             );
             Ok(ApiResult::ok(started))
         }
@@ -459,13 +457,13 @@ pub async fn lab_run_cancel(
     };
     match cancel_run(&vault_pb, &machine, &campaign, run).await {
         Ok(cancelled) => {
-            let _ = app.emit(
-                LAB_RUN_UPDATED_EVENT,
-                LabRunUpdatedPayload {
+            let _ = emit_global(
+                &app,
+                &LabRunUpdatedEvent(LabRunUpdatedPayload {
                     vault: args.vault,
                     run: cancelled.clone(),
                     new_metrics_count: 0,
-                },
+                }),
             );
             Ok(ApiResult::ok(cancelled))
         }
@@ -496,13 +494,13 @@ pub async fn lab_run_decide(
     .await
     {
         Ok(updated) => {
-            let _ = app.emit(
-                LAB_RUN_UPDATED_EVENT,
-                LabRunUpdatedPayload {
+            let _ = emit_global(
+                &app,
+                &LabRunUpdatedEvent(LabRunUpdatedPayload {
                     vault: args.vault,
                     run: updated.clone(),
                     new_metrics_count: 0,
-                },
+                }),
             );
             Ok(ApiResult::ok(updated))
         }
@@ -545,13 +543,13 @@ pub async fn lab_metric_log(
     {
         return Ok(map_err(e));
     }
-    let _ = app.emit(
-        LAB_RUN_UPDATED_EVENT,
-        LabRunUpdatedPayload {
+    let _ = emit_global(
+        &app,
+        &LabRunUpdatedEvent(LabRunUpdatedPayload {
             vault: args.vault,
             run: run.clone(),
             new_metrics_count: 1,
-        },
+        }),
     );
     Ok(ApiResult::ok(run))
 }

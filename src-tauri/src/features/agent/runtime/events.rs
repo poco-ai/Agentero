@@ -1,7 +1,7 @@
 use serde::Serialize;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock, RwLock, Weak};
-use tauri::{AppHandle, Emitter, EventTarget};
+use tauri::AppHandle;
 
 type RunWindows = HashMap<String, Weak<RwLock<String>>>;
 
@@ -86,13 +86,12 @@ impl AgentEventEmitter {
         &self.app
     }
 
-    pub fn emit<S: Serialize + Clone>(&self, event: &str, payload: S) -> tauri::Result<()> {
-        if matches!(event, "agent:completed" | "agent:failed") {
+    pub fn emit<E: tauri_specta::Event + Serialize + Clone>(&self, event: &E) -> tauri::Result<()> {
+        if matches!(E::NAME, "agent:completed" | "agent:failed") {
             retire_run_window(&self.window_label);
         }
         let label = self.window_label();
-        self.app
-            .emit_to(EventTarget::webview_window(label), event, payload)
+        crate::app::events_contract::emit_window(&self.app, &label, event)
     }
 }
 

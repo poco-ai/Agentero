@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use tauri::{Emitter, Manager};
+use tauri::Manager;
 use tokio::sync::Mutex;
 use tokio_util::sync::CancellationToken;
 
@@ -2301,16 +2301,12 @@ fn renderer_offer_runner(
             .renderer_owners
             .get(&JobId(job_id.clone()))
             .cloned();
+        let event = crate::app::events_contract::JobOfferEvent(offer);
         let offered: Result<(), String> = match target {
-            Some(owner) => app
-                .emit_to(
-                    tauri::EventTarget::webview_window(owner.label),
-                    JOB_OFFER_EVENT,
-                    offer,
-                )
+            Some(owner) => crate::app::events_contract::emit_window(&app, &owner.label, &event)
                 .map_err(|e| e.to_string()),
             None if canonical_vault.is_empty() => {
-                app.emit(JOB_OFFER_EVENT, offer).map_err(|e| e.to_string())
+                crate::app::events_contract::emit_global(&app, &event).map_err(|e| e.to_string())
             }
             None => {
                 let holders = app.state::<crate::app::vault_session::VaultHolders>();
@@ -2331,11 +2327,7 @@ fn renderer_offer_runner(
                 let mut delivered = false;
                 let mut last_error = None;
                 for label in labels {
-                    match app.emit_to(
-                        tauri::EventTarget::webview_window(label),
-                        JOB_OFFER_EVENT,
-                        offer.clone(),
-                    ) {
+                    match crate::app::events_contract::emit_window(&app, &label, &event) {
                         Ok(()) => delivered = true,
                         Err(error) => last_error = Some(error.to_string()),
                     }
@@ -2367,7 +2359,10 @@ fn renderer_offer_runner(
 
 pub fn emit_job_changed(app: &tauri::AppHandle, job: JobSnapshot) {
     let payload = JobChangedPayload { job };
-    let _ = app.emit(JOB_CHANGED_EVENT, &payload);
+    let _ = crate::app::events_contract::emit_global(
+        app,
+        &crate::app::events_contract::JobChangedEvent(payload.clone()),
+    );
     crate::features::lifecycle::emit_job_terminal(app, &payload.job);
 }
 
@@ -2379,9 +2374,9 @@ pub fn emit_job_progress(
     app: &tauri::AppHandle,
     payload: &agentero_core::features::paper::import::download::AssetDownloadProgress,
 ) {
-    let _ = app.emit(
-        agentero_core::features::paper::import::download::JOB_PROGRESS_EVENT,
-        payload,
+    let _ = crate::app::events_contract::emit_global(
+        app,
+        &crate::app::events_contract::JobProgressEvent(payload.clone()),
     );
 }
 

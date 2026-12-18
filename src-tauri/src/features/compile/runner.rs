@@ -21,7 +21,6 @@ use std::{
 
 #[cfg(windows)]
 use std::io::{Read, Seek, SeekFrom};
-use tauri::Emitter;
 
 fn environment_value<'a>(environment: &'a BTreeMap<String, String>, name: &str) -> Option<&'a str> {
     // Match Command::envs precedence when a Windows recipe contains e.g.
@@ -351,9 +350,13 @@ async fn note_compile_line(
         tail.pop_front();
     }
     tail.push_back(line.to_string());
-    let _ = app.emit(
-        "compile:log",
-        serde_json::json!({"jobId": job_id, "rootPath": root_path, "line": line}),
+    let _ = crate::app::events_contract::emit_global(
+        app,
+        &crate::app::events_contract::CompileLogEvent {
+            job_id: job_id.to_string(),
+            root_path: root_path.to_string(),
+            line: line.to_string(),
+        },
     );
     if let Some((value, phase)) = line_milestone(line).and_then(|(value, phase)| {
         progress.advance((index as f32 * 100.0 + value) / total as f32, phase)
@@ -551,7 +554,14 @@ pub(super) async fn run_latexmk(
             args.join(" ")
         );
         let _ = writeln!(logfile, "{description}");
-        let _ = app.emit("compile:log",serde_json::json!({"jobId":started.snapshot.id,"rootPath":params.tex_path,"line":description}));
+        let _ = crate::app::events_contract::emit_global(
+            app,
+            &crate::app::events_contract::CompileLogEvent {
+                job_id: started.snapshot.id.clone(),
+                root_path: params.tex_path.clone(),
+                line: description,
+            },
+        );
         let mut child = match crate::core::process::ProcessTree::spawn(&mut command) {
             Ok(value) => value,
             Err(e) => {
@@ -713,7 +723,7 @@ pub(super) async fn run_latexmk(
             })
             .collect(),
     };
-    let _ = app.emit("compile:finished", result);
+    let _ = crate::app::events_contract::emit_global(app, &result);
     outcome
 }
 

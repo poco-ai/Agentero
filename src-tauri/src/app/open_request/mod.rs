@@ -12,11 +12,15 @@ pub use agentero_core::features::open_request::*;
 pub mod commands;
 
 #[cfg(feature = "desktop")]
+use crate::app::events_contract::{
+    emit_window, UiRequestEvent, VaultOpenErrorEvent, VaultOpenRequestEvent,
+};
+#[cfg(feature = "desktop")]
 use crate::core::error::AppError;
 #[cfg(feature = "desktop")]
 use std::path::Path;
 #[cfg(feature = "desktop")]
-use tauri::{AppHandle, Emitter, Manager, Runtime};
+use tauri::{AppHandle, Manager, Runtime};
 #[cfg(feature = "desktop")]
 use tauri_plugin_fs::FsExt;
 
@@ -42,11 +46,7 @@ pub fn handle_open_path<R: Runtime>(app: &AppHandle<R>, path: &Path) -> Result<S
         path: path_str.clone(),
     };
     let target_label = focus_main_window(app);
-    let _ = app.emit_to(
-        tauri::EventTarget::webview_window(target_label),
-        EVENT_VAULT_OPEN_REQUEST,
-        &payload,
-    );
+    let _ = emit_window(app, &target_label, &VaultOpenRequestEvent(payload));
     log::info!(
         target: "agentero::op",
         "op end vault_open_request ok=true path={}",
@@ -91,11 +91,7 @@ pub fn handle_ui_request<R: Runtime>(
     }
 
     let target_label = focus_main_window(app);
-    let _ = app.emit_to(
-        tauri::EventTarget::webview_window(target_label),
-        EVENT_UI_REQUEST,
-        &payload,
-    );
+    let _ = emit_window(app, &target_label, &UiRequestEvent(payload.clone()));
     log::info!(
         target: "agentero::op",
         "op end ui_request ok=true action={} vault={} path={} window={}",
@@ -126,10 +122,12 @@ fn ui_request_key(req: &UiRequestPayload) -> String {
 #[cfg(feature = "desktop")]
 fn emit_open_error<R: Runtime>(app: &AppHandle<R>, message: &str) {
     let target_label = target_workspace_label(app);
-    let _ = app.emit_to(
-        tauri::EventTarget::webview_window(target_label),
-        "vault:open-error",
-        serde_json::json!({ "message": message }),
+    let _ = emit_window(
+        app,
+        &target_label,
+        &VaultOpenErrorEvent {
+            message: message.to_string(),
+        },
     );
 }
 

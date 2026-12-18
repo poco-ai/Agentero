@@ -12,7 +12,7 @@ use std::sync::{
     atomic::{AtomicBool, Ordering},
     Arc, Mutex,
 };
-use tauri::{AppHandle, Emitter, Manager, State};
+use tauri::{AppHandle, Manager, State};
 
 #[derive(Default)]
 pub struct WordController {
@@ -78,7 +78,10 @@ impl WordController {
         }
     }
     fn changed(&self, app: &AppHandle) {
-        let _ = app.emit("word:changed", ());
+        let _ = crate::app::events_contract::emit_global(
+            app,
+            &crate::app::events_contract::WordChangedEvent(()),
+        );
     }
     fn fail(&self, app: &AppHandle, error: String) {
         *self.error.lock().unwrap() = Some(error);

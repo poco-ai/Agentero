@@ -14,7 +14,7 @@ use crate::features::paper::catalog::{probe_paper_caps, CapsCache};
 use crate::features::pdf::marks::activity as reading_activity;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
-use tauri::{AppHandle, Emitter, Manager, State};
+use tauri::{AppHandle, Manager, State};
 
 use super::{properties, service};
 
@@ -800,13 +800,13 @@ pub(crate) fn emit_catalog_changed(
     kind: CatalogChangeKind,
     source_window: Option<&str>,
 ) {
-    let _ = app.emit(
-        "catalog:changed",
-        CatalogChangedPayload {
+    let _ = crate::app::events_contract::emit_global(
+        app,
+        &crate::app::events_contract::CatalogChangedEvent(CatalogChangedPayload {
             vault_id: vault_id.to_owned(),
             kind,
             source_window: source_window.map(str::to_owned),
-        },
+        }),
     );
 }
 

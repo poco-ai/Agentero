@@ -8,7 +8,7 @@ use crate::features::vault::review::{
     self, ReviewFileDiff, ReviewSummary, VaultReviewChangedPayload,
 };
 use std::path::PathBuf;
-use tauri::{AppHandle, Emitter};
+use tauri::AppHandle;
 
 pub(crate) fn emit_review_changed(
     app: &AppHandle,
@@ -16,13 +16,13 @@ pub(crate) fn emit_review_changed(
     pending_count: u32,
     touched_paths: Vec<String>,
 ) {
-    let _ = app.emit(
-        "vault:review-changed",
-        VaultReviewChangedPayload {
+    let _ = crate::app::events_contract::emit_global(
+        app,
+        &crate::app::events_contract::VaultReviewChangedEvent(VaultReviewChangedPayload {
             vault_path: vault_path.to_string(),
             pending_count,
             touched_paths,
-        },
+        }),
     );
 }
 

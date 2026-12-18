@@ -5,8 +5,9 @@ use std::{
     path::{Path, PathBuf},
     time::Duration,
 };
-use tauri::{AppHandle, Emitter, EventTarget, Manager};
+use tauri::{AppHandle, Manager};
 
+use crate::app::events_contract::{emit_window, WorkspaceCliRequestEvent};
 use crate::app::vault_session::VaultHolders;
 
 type ReplySender = (String, tokio::sync::oneshot::Sender<WorkspaceReply>);
@@ -378,9 +379,9 @@ async fn ask_window(
     let is_doc_close = request.route == "app close" && label.starts_with("doc-");
     let result = async {
         let deadline = tokio::time::Instant::now() + Duration::from_secs(if request.route == "app open" { 45 } else { 10 });
+        let event = WorkspaceCliRequestEvent(request.clone());
         loop {
-            app.emit_to(EventTarget::webview_window(window.label()), REQUEST, &request)
-                .map_err(|e| e.to_string())?;
+            emit_window(app, window.label(), &event).map_err(|e| e.to_string())?;
             let response = tokio::time::timeout(Duration::from_millis(300), &mut receiver).await;
             if let Ok(response) = response {
                 let reply = response.map_err(|_| "workspace closed")?;

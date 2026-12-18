@@ -1,11 +1,12 @@
 //! Tauri commands for device-local chrome & workspace layout persistence.
 
+use crate::app::events_contract::{emit_global, LayoutChromeChangedEvent};
 use crate::core::error::{map_err, ApiResult};
 use crate::features::system::layout::{
     ChromeLayout, ChromeLayoutGetResult, ChromeLayoutPatch, LayoutStore, WorkspaceLayoutGetResult,
-    WorkspaceLayoutPatch, LAYOUT_CHROME_CHANGED_EVENT,
+    WorkspaceLayoutPatch,
 };
-use tauri::{AppHandle, Emitter, Manager};
+use tauri::{AppHandle, Manager};
 
 /// Read the device-local chrome layout preferences (`chrome.json`).
 #[tauri::command]
@@ -28,7 +29,7 @@ pub async fn layout_chrome_patch(
     match store.patch_chrome(patch) {
         Ok((layout, changed)) => {
             if changed {
-                let _ = app.emit(LAYOUT_CHROME_CHANGED_EVENT, &layout);
+                let _ = emit_global(&app, &LayoutChromeChangedEvent(layout.clone()));
             }
             ApiResult::ok(layout)
         }

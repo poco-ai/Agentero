@@ -11,11 +11,15 @@
 //! `features::jobs` / `features::paper::analyze::refs`; `crate::core::app_handle` only
 //! re-exports the tauri-free bridge types.
 
+use crate::app::events_contract::{
+    emit_global, JobProgressEvent, LayoutRemoteProgressEvent, PaperAssetsReadyEvent,
+    PaperFactPayload, PaperImportedEvent, PaperRenamedEventPayload,
+};
 use crate::core::app_handle::{AppHandle, HostHooks};
 use agentero_core::features::paper::import::{PreparationPlan, PreparationStep};
 use std::path::Path;
 use std::sync::Arc;
-use tauri::Emitter;
+use tauri_specta::Event as _;
 
 /// Routes the host callbacks to the desktop runtime: Tauri events for
 /// `emit`, JobCenter spawns for the follow-up jobs.
@@ -23,7 +27,41 @@ pub struct TauriHostHooks(pub tauri::AppHandle);
 
 impl HostHooks for TauriHostHooks {
     fn emit(&self, event: &str, payload: serde_json::Value) {
-        if let Err(e) = self.0.emit(event, payload) {
+        let result = match event {
+            PaperImportedEvent::NAME => serde_json::from_value::<PaperFactPayload>(payload)
+                .map_err(|e| e.to_string())
+                .and_then(|p| {
+                    emit_global(&self.0, &PaperImportedEvent(p)).map_err(|e| e.to_string())
+                }),
+            PaperAssetsReadyEvent::NAME => serde_json::from_value::<PaperFactPayload>(payload)
+                .map_err(|e| e.to_string())
+                .and_then(|p| {
+                    emit_global(&self.0, &PaperAssetsReadyEvent(p)).map_err(|e| e.to_string())
+                }),
+            PaperRenamedEventPayload::NAME => {
+                serde_json::from_value::<PaperRenamedEventPayload>(payload)
+                    .map_err(|e| e.to_string())
+                    .and_then(|p| emit_global(&self.0, &p).map_err(|e| e.to_string()))
+            }
+            LayoutRemoteProgressEvent::NAME => {
+                serde_json::from_value::<LayoutRemoteProgressEvent>(payload)
+                    .map_err(|e| e.to_string())
+                    .and_then(|p| emit_global(&self.0, &p).map_err(|e| e.to_string()))
+            }
+            JobProgressEvent::NAME => serde_json::from_value::<
+                agentero_core::features::paper::import::download::AssetDownloadProgress,
+            >(payload)
+            .map_err(|e| e.to_string())
+            .and_then(|p| emit_global(&self.0, &JobProgressEvent(p)).map_err(|e| e.to_string())),
+            other => {
+                log::warn!(
+                    target: "agentero::lifecycle",
+                    "unregistered core event `{other}` dropped by TauriHostHooks"
+                );
+                return;
+            }
+        };
+        if let Err(e) = result {
             log::warn!(target: "agentero::lifecycle", "emit {event} failed: {e}");
         }
     }

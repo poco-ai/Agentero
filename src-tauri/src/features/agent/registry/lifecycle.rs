@@ -29,7 +29,7 @@ use std::{
     thread,
     time::{Duration, Instant},
 };
-use tauri::{AppHandle, Emitter};
+use tauri::AppHandle;
 
 #[cfg(target_os = "windows")]
 use std::fs::OpenOptions;
@@ -115,16 +115,6 @@ fn legacy_dsh_launcher_dir() -> std::path::PathBuf {
             .unwrap_or_default();
         home.join(".agentero").join("dsh-acp")
     }
-}
-
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-struct ToolLifecycleProgress {
-    task_id: String,
-    phase: String,
-    downloaded_bytes: u64,
-    total_bytes: Option<u64>,
-    progress: Option<u8>,
 }
 
 /// Official shell installers download to a temp file then exec (never `curl | bash`),
@@ -1421,9 +1411,9 @@ pub(crate) fn emit_lifecycle_progress(
     let (Some(app), Some(task_id)) = (app, task_id) else {
         return;
     };
-    let _ = app.emit(
-        "agent-lifecycle:progress",
-        ToolLifecycleProgress {
+    let _ = crate::app::events_contract::emit_global(
+        app,
+        &crate::app::events_contract::AgentLifecycleProgressEvent {
             task_id: task_id.to_string(),
             phase: phase.to_string(),
             downloaded_bytes: 0,
@@ -2421,55 +2411,5 @@ mod tests {
         assert!(managed.ends_with("npm-cache"), "{managed:?}");
         fs::set_permissions(&tmp, fs::Permissions::from_mode(0o755)).expect("restore tmp");
         let _ = fs::remove_dir_all(&cache);
-    }
-}
-
-/// Anti-drift: bind the owned `AgentLifecycleProgressEvent` mirror (in
-/// `app::events_contract`, feeding the `agent-lifecycle:progress` payload type
-/// in bindings.ts) to the private `ToolLifecycleProgress` actually emitted
-/// here: serde shapes and field types must stay identical.
-#[cfg(test)]
-mod events_contract_shape_tests {
-    use super::ToolLifecycleProgress;
-    use crate::app::events_contract::AgentLifecycleProgressEvent as MirrorAgentLifecycleProgress;
-
-    fn samples() -> (ToolLifecycleProgress, MirrorAgentLifecycleProgress) {
-        (
-            ToolLifecycleProgress {
-                task_id: "task-1".to_string(),
-                phase: "download".to_string(),
-                downloaded_bytes: 1024,
-                total_bytes: Some(4096),
-                progress: Some(25),
-            },
-            MirrorAgentLifecycleProgress {
-                task_id: "task-1".to_string(),
-                phase: "download".to_string(),
-                downloaded_bytes: 1024,
-                total_bytes: Some(4096),
-                progress: Some(25),
-            },
-        )
-    }
-
-    #[test]
-    fn agent_lifecycle_progress_mirror_matches_emit_payload_shape() {
-        let (real, mirror) = samples();
-        assert_eq!(
-            serde_json::to_value(&real).unwrap(),
-            serde_json::to_value(&mirror).unwrap(),
-            "AgentLifecycleProgressEvent mirror drifted from ToolLifecycleProgress"
-        );
-    }
-
-    #[test]
-    fn agent_lifecycle_progress_mirror_field_types_match() {
-        fn eq_type<T>(_: &T, _: &T) {}
-        let (real, mirror) = samples();
-        eq_type(&real.task_id, &mirror.task_id);
-        eq_type(&real.phase, &mirror.phase);
-        eq_type(&real.downloaded_bytes, &mirror.downloaded_bytes);
-        eq_type(&real.total_bytes, &mirror.total_bytes);
-        eq_type(&real.progress, &mirror.progress);
     }
 }

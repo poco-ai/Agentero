@@ -433,8 +433,7 @@ pub(crate) async fn await_grok_ask_user(
         _ => "default".to_string(),
     };
     let rx = gate.register(&request_id);
-    let _ = app.emit(
-        "agent:ask-user-request",
+    let _ = app.emit(&crate::app::events_contract::AskUserRequestEvt(
         AskUserRequestEvent {
             request_id: request_id.clone(),
             session_id: runtime_session_id.to_string(),
@@ -442,7 +441,7 @@ pub(crate) async fn await_grok_ask_user(
             mode,
             questions,
         },
-    );
+    ));
 
     let answer = tokio::time::timeout(std::time::Duration::from_secs(300), rx).await;
     match answer {
@@ -475,8 +474,7 @@ pub(crate) async fn await_user_elicitation(
     let tool_call_id = tool_call_id_from_elicitation(request);
 
     let rx = gate.register(&request_id);
-    let _ = app.emit(
-        "agent:elicitation-request",
+    let _ = app.emit(&crate::app::events_contract::ElicitationRequestEvt(
         ElicitationRequestEvent {
             request_id: request_id.clone(),
             // Prefer Agentero runtime id so the chat panel can match the open run.
@@ -485,7 +483,7 @@ pub(crate) async fn await_user_elicitation(
             tool_call_id: tool_call_id.or(provider_session),
             fields,
         },
-    );
+    ));
 
     let answer = tokio::time::timeout(std::time::Duration::from_secs(300), rx).await;
     match answer {
@@ -535,8 +533,7 @@ pub(crate) async fn await_user_permission(
         .collect();
 
     let rx = gate.register(&request_id);
-    let _ = app.emit(
-        "agent:permission-request",
+    let _ = app.emit(&crate::app::events_contract::PermissionRequestEvt(
         PermissionRequestEvent {
             request_id: request_id.clone(),
             session_id: session_id.to_string(),
@@ -545,7 +542,7 @@ pub(crate) async fn await_user_permission(
             paths,
             options,
         },
-    );
+    ));
 
     let answer = tokio::time::timeout(std::time::Duration::from_secs(300), rx).await;
     let outcome = match answer {

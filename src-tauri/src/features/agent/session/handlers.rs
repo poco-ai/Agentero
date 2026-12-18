@@ -107,8 +107,7 @@ impl WarmIdleHooks {
             if let Ok(mut g) = self.usage.lock() {
                 *g = Some((u.used, u.size));
             }
-            let _ = self.app.emit(
-                "agent:usage",
+            let _ = self.app.emit(&crate::app::events_contract::AgentUsageEvt(
                 AgentUsageEvent {
                     session_id: self.session_id.clone(),
                     used: u.used,
@@ -117,7 +116,7 @@ impl WarmIdleHooks {
                         u.cost.as_ref(),
                     ),
                 },
-            );
+            ));
         }
         if matches!(
             &notification.update,
@@ -163,7 +162,9 @@ impl WarmIdleHooks {
         if let Ok(mut g) = self.models.lock() {
             store_richer_models(&mut g, event.clone());
         }
-        let _ = self.app.emit("agent:models", event);
+        let _ = self
+            .app
+            .emit(&crate::app::events_contract::AgentModelsEvt(event));
     }
 }
 

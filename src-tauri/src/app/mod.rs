@@ -1,14 +1,10 @@
 //! Application assembly: plugins, managed state, setup, and event wiring.
 
-#[cfg(any(test, feature = "bindings-export"))]
-pub(crate) mod bindings_test;
-// `pub(crate)`: the mirror-shape anti-drift tests live in the owning modules
-// of the private payload structs and reference the mirrors from here. Test
-// builds only — the module does not exist otherwise.
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 mod account;
-pub(crate) mod command_util;
 #[cfg(any(test, feature = "bindings-export"))]
+pub(crate) mod bindings_test;
+pub(crate) mod command_util;
 pub(crate) mod events_contract;
 mod handlers;
 mod logging;
@@ -44,8 +40,6 @@ use crate::integration::mcp::McpController;
 use crate::integration::remote::RemoteRegistry;
 // Used on every platform: the exit handler shuts down the agent warm pool.
 use std::sync::Arc;
-#[cfg(not(any(target_os = "ios", target_os = "android")))]
-use tauri::Emitter;
 use tauri::Manager;
 
 /// WKWebView shows the macOS press-and-hold accent popover when a key is
@@ -614,10 +608,13 @@ pub fn run() {
             }
             if let Some(window) = focused_window {
                 let browser_focused = sidebar_browser::is_focused(window.label());
-                let _ = app.emit_to(
-                    tauri::EventTarget::window(window.label()),
-                    crate::app::menu::MENU_INVOKED_EVENT,
-                    serde_json::json!({ "action": id, "browserFocused": browser_focused }),
+                let _ = events_contract::emit_window(
+                    app,
+                    window.label(),
+                    &events_contract::MenuInvokedEvent {
+                        action: id.to_owned(),
+                        browser_focused,
+                    },
                 );
             }
         });

@@ -24,7 +24,7 @@ use crate::features::agent::{
     AgentWarmGate, AgentWarmPool, PermissionPolicy, RunOnceParams,
 };
 use std::sync::Arc;
-use tauri::{AppHandle, Emitter, Manager};
+use tauri::{AppHandle, Manager};
 
 pub fn list_from_state(state: AgentRegistryState) -> AgentListResponse {
     AgentListResponse {
@@ -38,7 +38,10 @@ pub fn list_from_state(state: AgentRegistryState) -> AgentListResponse {
 /// registry mutation (probe / install / upsert / remove / default) so they
 /// refresh without a remount.
 pub fn emit_registry_changed(app: &AppHandle) {
-    let _ = app.emit("agent:registry-changed", serde_json::json!({}));
+    let _ = crate::app::events_contract::emit_global(
+        app,
+        &crate::app::events_contract::AgentRegistryChangedEvent {},
+    );
 }
 
 /// Service for `agent_list_agents`.
@@ -219,10 +222,9 @@ pub async fn accept_run_once(
     let events = AgentEventEmitter::for_run(app_handle.clone(), window.label(), &session_id);
     // `starting` lands before the accepted ids return, so the webview can paint
     // a loading state for the placeholder line at t=0 (before any stream event).
-    let _ = events.emit(
-        "agent:status",
+    let _ = events.emit(&crate::app::events_contract::AgentStatusEvt(
         AgentStatusEvent::starting(session_id.as_str()),
-    );
+    ));
     // Built-in agents bypass the ACP spawn/stream chain entirely: the Host
     // runs them itself and emits the same `agent:*` events the panel consumes.
     if builtin {

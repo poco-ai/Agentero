@@ -1,8 +1,12 @@
 //! Multi-window helpers.
 
 use sha2::{Digest, Sha256};
-use tauri::{AppHandle, Emitter, EventTarget, Manager, WebviewUrl, WebviewWindowBuilder};
+use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindowBuilder};
 
+use crate::app::events_contract::{
+    emit_global, emit_window, SettingsSectionRequestedEvent, SettingsVaultRequestedEvent,
+    WindowClosedEvent,
+};
 use crate::core::log_util::OpTimer;
 
 use super::singleton::create_gate;
@@ -23,8 +27,6 @@ const TRAFFIC_LIGHT_X: f64 = 14.0;
 const SETTINGS_TRAFFIC_LIGHT_Y: f64 = 16.0;
 
 pub const SETTINGS_WINDOW_LABEL: &str = "settings";
-pub const SETTINGS_SECTION_REQUESTED_EVENT: &str = "settings:section-requested";
-pub const SETTINGS_VAULT_REQUESTED_EVENT: &str = "settings:vault-requested";
 
 /// Apply the platform's window chrome to a freshly built window.
 ///
@@ -47,21 +49,15 @@ fn with_platform_chrome<'a, R: tauri::Runtime, M: tauri::Manager<R>>(
     }
 }
 
-/// Broadcast when a singleton child window closes (or fails to build).
-/// This window signal uses the `domain:event` convention.
-pub const WINDOW_CLOSED_EVENT: &str = "window:closed";
-
-#[derive(Debug, Clone, serde::Serialize)]
-#[serde(rename_all = "camelCase")]
-struct WindowClosedPayload<'a> {
-    kind: &'a str,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    view: Option<&'a str>,
-}
-
 /// Emit `window:closed` with `kind: "settings" | "feature"` (+ `view` for feature).
 pub fn emit_window_closed(app: &AppHandle, kind: &str, view: Option<&str>) {
-    let _ = app.emit(WINDOW_CLOSED_EVENT, WindowClosedPayload { kind, view });
+    let _ = emit_global(
+        app,
+        &WindowClosedEvent {
+            kind: kind.to_string(),
+            view: view.map(str::to_string),
+        },
+    );
 }
 
 /// Bring an existing singleton window back to the front, restoring it if the
@@ -210,10 +206,10 @@ pub async fn settings_window_open(
 
     if let Some(win) = app.get_webview_window(SETTINGS_WINDOW_LABEL) {
         if let Some(section) = section {
-            win.emit_to(
-                EventTarget::webview_window(SETTINGS_WINDOW_LABEL),
-                SETTINGS_SECTION_REQUESTED_EVENT,
-                section,
+            emit_window(
+                &app,
+                SETTINGS_WINDOW_LABEL,
+                &SettingsSectionRequestedEvent(section),
             )
             .map_err(|error| error.to_string())?;
         }
@@ -224,10 +220,10 @@ pub async fn settings_window_open(
             .map(str::trim)
             .filter(|path| !path.is_empty())
         {
-            win.emit_to(
-                EventTarget::webview_window(SETTINGS_WINDOW_LABEL),
-                SETTINGS_VAULT_REQUESTED_EVENT,
-                path,
+            emit_window(
+                &app,
+                SETTINGS_WINDOW_LABEL,
+                &SettingsVaultRequestedEvent(path.to_string()),
             )
             .map_err(|error| error.to_string())?;
         }
@@ -527,46 +523,4 @@ pub async fn doc_window_open(
 
     op.finish_ok_extra(format!("new label={label}"));
     Ok(())
-}
-
-/// Anti-drift: bind the owned `WindowClosedEvent` mirror (in
-/// `app::events_contract`, feeding the `window:closed` payload type in
-/// bindings.ts) to the private borrowed `WindowClosedPayload` actually emitted
-/// here. Borrowed fields (`&str`) cannot share compile-time type identity with
-/// the owned mirror, so the binding is the serde shape (both `view` variants,
-/// covering `rename_all` + `skip_serializing_if`).
-#[cfg(test)]
-mod events_contract_shape_tests {
-    use super::WindowClosedPayload;
-    use crate::app::events_contract::WindowClosedEvent as MirrorWindowClosed;
-
-    #[test]
-    fn window_closed_mirror_matches_emit_payload_shape() {
-        let real = WindowClosedPayload {
-            kind: "feature",
-            view: Some("chat"),
-        };
-        let mirror = MirrorWindowClosed {
-            kind: "feature".to_string(),
-            view: Some("chat".to_string()),
-        };
-        assert_eq!(
-            serde_json::to_value(&real).unwrap(),
-            serde_json::to_value(&mirror).unwrap(),
-            "WindowClosedEvent mirror drifted from WindowClosedPayload"
-        );
-        let real_none = WindowClosedPayload {
-            kind: "settings",
-            view: None,
-        };
-        let mirror_none = MirrorWindowClosed {
-            kind: "settings".to_string(),
-            view: None,
-        };
-        assert_eq!(
-            serde_json::to_value(&real_none).unwrap(),
-            serde_json::to_value(&mirror_none).unwrap(),
-            "WindowClosedEvent mirror drifted from WindowClosedPayload (None variant)"
-        );
-    }
 }

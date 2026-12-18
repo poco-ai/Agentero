@@ -7,12 +7,15 @@ use super::engine::{self, ProgressSample, SyncOutcome};
 use super::local;
 use super::snapshot;
 use super::SyncService;
+use crate::app::events_contract::{
+    emit_global, SyncMirrorEvent, SyncProgressEvent, SyncStateEvent,
+};
 use crate::core::error::{map_err, ApiResult, AppError};
 use crate::features::paper::catalog::commands::{emit_catalog_changed, CatalogChangeKind};
 use agentero_core::features::sync::lock::SyncLock;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
-use tauri::{AppHandle, Emitter, State};
+use tauri::{AppHandle, State};
 
 #[derive(Debug, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
@@ -56,34 +59,6 @@ pub struct SyncStatus {
     /// Mirrors in configuration order; empty for a single-backend binding.
     #[serde(default)]
     pub mirrors: Vec<SyncMirrorStatus>,
-}
-
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-struct SyncStateEvent<'a> {
-    vault_path: &'a str,
-    status: &'a str,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    error: Option<String>,
-    /// Stable domain code of `error` (e.g. `sync_no_conditional_writes`) so
-    /// listeners can localize without matching message text.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    error_code: Option<String>,
-}
-
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-struct SyncProgressEvent<'a> {
-    vault_path: &'a str,
-    phase: &'a str,
-    current: usize,
-    total: usize,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    bytes_done: Option<u64>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    bytes_total: Option<u64>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    bytes_per_sec: Option<u64>,
 }
 
 #[derive(Default)]
@@ -163,11 +138,11 @@ impl ProgressEmitter {
                 (None, None, None)
             }
         };
-        let _ = self.app.emit(
-            "sync:progress",
-            SyncProgressEvent {
-                vault_path: &self.vault_path,
-                phase: sample.phase,
+        let _ = emit_global(
+            &self.app,
+            &SyncProgressEvent {
+                vault_path: self.vault_path.clone(),
+                phase: sample.phase.to_string(),
                 current: sample.current,
                 total: sample.total,
                 bytes_done,
@@ -176,24 +151,6 @@ impl ProgressEmitter {
             },
         );
     }
-}
-
-/// Per-mirror pass state. Progress phases stay vault-level, so a mirror run is
-/// reported as one `started` → `published` | `error` pair instead.
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-struct SyncMirrorEvent<'a> {
-    vault_path: &'a str,
-    /// Zero-based position in the vault's mirror list (matches
-    /// `SyncStatus.mirrors[]` while the saved binding is unchanged).
-    index: usize,
-    /// `SyncBackendConfig::remote_identity` — matches `SyncStatus.mirrors[].config`.
-    identity: &'a str,
-    backend: &'a str,
-    /// `started` | `published` | `error`.
-    status: &'a str,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    error: Option<&'a str>,
 }
 
 fn backend_label(backend: config::SyncBackendKind) -> &'static str {
@@ -444,15 +401,15 @@ pub async fn perform_sync(
             engine::MirrorPhase::Published => "published",
             engine::MirrorPhase::Failed => "error",
         };
-        let _ = mirror_app.emit(
-            "sync:mirror",
-            SyncMirrorEvent {
-                vault_path: &mirror_key,
+        let _ = emit_global(
+            &mirror_app,
+            &SyncMirrorEvent {
+                vault_path: mirror_key.clone(),
                 index,
-                identity: &mirror.remote_identity(),
-                backend: backend_label(mirror.backend),
-                status,
-                error,
+                identity: mirror.remote_identity(),
+                backend: backend_label(mirror.backend).to_string(),
+                status: status.to_string(),
+                error: error.map(str::to_string),
             },
         );
     };
@@ -898,143 +855,13 @@ fn emit_state(
     error: Option<String>,
     error_code: Option<String>,
 ) {
-    let _ = app.emit(
-        "sync:state",
-        SyncStateEvent {
-            vault_path,
-            status,
+    let _ = emit_global(
+        app,
+        &SyncStateEvent {
+            vault_path: vault_path.to_string(),
+            status: status.to_string(),
             error,
             error_code,
         },
     );
-}
-
-/// Anti-drift: bind the owned `SyncStateEvent` / `SyncProgressEvent` mirrors
-/// (in `app::events_contract`, feeding the `sync:state` / `sync:progress`
-/// payload types in bindings.ts) to the private borrowed structs actually
-/// emitted here. Borrowed fields (`&str`) cannot share compile-time type
-/// identity with the owned mirror, so the binding is the serde shape (covers
-/// `rename_all` + `skip_serializing_if`); the owned `usize` counters are also
-/// type-bound.
-#[cfg(test)]
-mod events_contract_shape_tests {
-    use super::{SyncMirrorEvent, SyncProgressEvent, SyncStateEvent};
-    use crate::app::events_contract::{
-        SyncMirrorEvent as MirrorSyncMirror, SyncProgressEvent as MirrorSyncProgress,
-        SyncStateEvent as MirrorSyncState,
-    };
-
-    #[test]
-    fn sync_state_mirror_matches_emit_payload_shape() {
-        let real = SyncStateEvent {
-            vault_path: "/vault",
-            status: "configured",
-            error: Some("offline".to_string()),
-            error_code: Some("sync_unreachable".to_string()),
-        };
-        let mirror = MirrorSyncState {
-            vault_path: "/vault".to_string(),
-            status: "configured".to_string(),
-            error: Some("offline".to_string()),
-            error_code: Some("sync_unreachable".to_string()),
-        };
-        assert_eq!(
-            serde_json::to_value(&real).unwrap(),
-            serde_json::to_value(&mirror).unwrap(),
-            "SyncStateEvent mirror drifted from the emitted payload"
-        );
-        let real_none = SyncStateEvent {
-            vault_path: "/vault",
-            status: "disconnected",
-            error: None,
-            error_code: None,
-        };
-        let mirror_none = MirrorSyncState {
-            vault_path: "/vault".to_string(),
-            status: "disconnected".to_string(),
-            error: None,
-            error_code: None,
-        };
-        assert_eq!(
-            serde_json::to_value(&real_none).unwrap(),
-            serde_json::to_value(&mirror_none).unwrap(),
-            "SyncStateEvent mirror drifted from the emitted payload (None variant)"
-        );
-    }
-
-    #[test]
-    fn sync_progress_mirror_matches_emit_payload_shape() {
-        let real = SyncProgressEvent {
-            vault_path: "/vault",
-            phase: "upload",
-            current: 3,
-            total: 10,
-            bytes_done: Some(1024),
-            bytes_total: Some(4096),
-            bytes_per_sec: Some(512),
-        };
-        let mirror = MirrorSyncProgress {
-            vault_path: "/vault".to_string(),
-            phase: "upload".to_string(),
-            current: 3,
-            total: 10,
-            bytes_done: Some(1024),
-            bytes_total: Some(4096),
-            bytes_per_sec: Some(512),
-        };
-        assert_eq!(
-            serde_json::to_value(&real).unwrap(),
-            serde_json::to_value(&mirror).unwrap(),
-            "SyncProgressEvent mirror drifted from the emitted payload"
-        );
-        fn eq_type<T>(_: &T, _: &T) {}
-        eq_type(&real.current, &mirror.current);
-        eq_type(&real.total, &mirror.total);
-    }
-
-    #[test]
-    fn sync_mirror_mirror_matches_emit_payload_shape() {
-        let real = SyncMirrorEvent {
-            vault_path: "/vault",
-            index: 0,
-            identity: "git|git@example.com:me/vault.git|main",
-            backend: "git",
-            status: "error",
-            error: Some("push rejected"),
-        };
-        let mirror = MirrorSyncMirror {
-            vault_path: "/vault".to_string(),
-            index: 0,
-            identity: "git|git@example.com:me/vault.git|main".to_string(),
-            backend: "git".to_string(),
-            status: "error".to_string(),
-            error: Some("push rejected".to_string()),
-        };
-        assert_eq!(
-            serde_json::to_value(&real).unwrap(),
-            serde_json::to_value(&mirror).unwrap(),
-            "SyncMirrorEvent mirror drifted from the emitted payload"
-        );
-        let real_none = SyncMirrorEvent {
-            vault_path: "/vault",
-            index: 0,
-            identity: "git|git@example.com:me/vault.git|main",
-            backend: "git",
-            status: "published",
-            error: None,
-        };
-        let mirror_none = MirrorSyncMirror {
-            vault_path: "/vault".to_string(),
-            index: 0,
-            identity: "git|git@example.com:me/vault.git|main".to_string(),
-            backend: "git".to_string(),
-            status: "published".to_string(),
-            error: None,
-        };
-        assert_eq!(
-            serde_json::to_value(&real_none).unwrap(),
-            serde_json::to_value(&mirror_none).unwrap(),
-            "SyncMirrorEvent mirror drifted from the emitted payload (None variant)"
-        );
-    }
 }

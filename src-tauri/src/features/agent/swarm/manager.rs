@@ -29,7 +29,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::Duration;
-use tauri::{AppHandle, Emitter, Manager};
+use tauri::{AppHandle, Manager};
 use tokio::sync::watch;
 use uuid::Uuid;
 
@@ -1127,10 +1127,19 @@ impl SwarmManager {
         }
         if let Some(app) = self.current_app_handle() {
             for (swarm_id, post) in effects.new_posts {
-                let _ = app.emit(SWARM_POST_EVENT, SwarmPostEvent { swarm_id, post });
+                let _ = crate::app::events_contract::emit_global(
+                    &app,
+                    &crate::app::events_contract::AgentSwarmPostEvt(SwarmPostEvent {
+                        swarm_id,
+                        post,
+                    }),
+                );
             }
             if let Some(swarm) = effects.updated_snapshot {
-                let _ = app.emit(SWARM_UPDATED_EVENT, SwarmUpdatedEvent { swarm });
+                let _ = crate::app::events_contract::emit_global(
+                    &app,
+                    &crate::app::events_contract::AgentSwarmUpdatedEvt(SwarmUpdatedEvent { swarm }),
+                );
             }
         }
         for plan in effects.launches {
@@ -1145,9 +1154,9 @@ impl SwarmManager {
     /// with timeout -> release lock -> apply reply/failure -> schedule follow-ups.
     async fn run_member_turn(self: Arc<Self>, mut plan: TurnLaunchPlan) {
         let app = plan.deps.app_handle.clone();
-        let _ = app.emit(
-            SWARM_STREAM_EVENT,
-            SwarmStreamEvent {
+        let _ = crate::app::events_contract::emit_global(
+            &app,
+            &crate::app::events_contract::AgentSwarmStreamEvt(SwarmStreamEvent {
                 swarm_id: plan.swarm_id.clone(),
                 member_name: plan.member_name.clone(),
                 session_id: plan.session_id.clone(),
@@ -1155,16 +1164,16 @@ impl SwarmManager {
                 delta: String::new(),
                 tool_title: None,
                 tool_status: None,
-            },
+            }),
         );
 
         let contended = self
             .write_lock
             .is_contended(plan.vault_path.as_deref(), plan.access_mode);
         if contended {
-            let _ = app.emit(
-                SWARM_STREAM_EVENT,
-                SwarmStreamEvent {
+            let _ = crate::app::events_contract::emit_global(
+                &app,
+                &crate::app::events_contract::AgentSwarmStreamEvt(SwarmStreamEvent {
                     swarm_id: plan.swarm_id.clone(),
                     member_name: plan.member_name.clone(),
                     session_id: plan.session_id.clone(),
@@ -1172,7 +1181,7 @@ impl SwarmManager {
                     delta: String::new(),
                     tool_title: Some("Waiting for workspace write lock".to_string()),
                     tool_status: Some("in_progress".to_string()),
-                },
+                }),
             );
         }
 
@@ -1199,9 +1208,9 @@ impl SwarmManager {
         };
 
         if contended {
-            let _ = app.emit(
-                SWARM_STREAM_EVENT,
-                SwarmStreamEvent {
+            let _ = crate::app::events_contract::emit_global(
+                &app,
+                &crate::app::events_contract::AgentSwarmStreamEvt(SwarmStreamEvent {
                     swarm_id: plan.swarm_id.clone(),
                     member_name: plan.member_name.clone(),
                     session_id: plan.session_id.clone(),
@@ -1209,7 +1218,7 @@ impl SwarmManager {
                     delta: String::new(),
                     tool_title: Some("Waiting for workspace write lock".to_string()),
                     tool_status: Some("completed".to_string()),
-                },
+                }),
             );
         }
 

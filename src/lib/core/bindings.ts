@@ -1558,16 +1558,8 @@ export type AgentFastModeEvent = {
 
 export type AgentFastModeEvt = AgentFastModeEvent;
 
-/**
- *  Owned mirror of the private `ToolLifecycleProgress` in
- *  `features::agent::registry::lifecycle`.
- */
 export type AgentLifecycleProgressEvent = AgentLifecycleProgressEvent_Serialize | AgentLifecycleProgressEvent_Deserialize;
 
-/**
- *  Owned mirror of the private `ToolLifecycleProgress` in
- *  `features::agent::registry::lifecycle`.
- */
 export type AgentLifecycleProgressEvent_Deserialize = {
 	taskId: string,
 	phase: string,
@@ -1576,10 +1568,6 @@ export type AgentLifecycleProgressEvent_Deserialize = {
 	progress?: number | null,
 };
 
-/**
- *  Owned mirror of the private `ToolLifecycleProgress` in
- *  `features::agent::registry::lifecycle`.
- */
 export type AgentLifecycleProgressEvent_Serialize = {
 	taskId: string,
 	phase: string,
@@ -1717,7 +1705,6 @@ export type AgentPlanEvt_Deserialize = AgentPlanEvent_Deserialize;
 
 export type AgentPlanEvt_Serialize = AgentPlanEvent_Serialize;
 
-/**  Mirror of the inline `json!({})` payload in `features::agent::service`. */
 export type AgentRegistryChangedEvent = Record<string, never>;
 
 export type AgentResultPayload = AgentResultPayload_Serialize | AgentResultPayload_Deserialize;
@@ -4046,7 +4033,6 @@ export type CommitStatus =
 /**  `{parent}/{id}` already holds a paper (dir + NOTES or catalog row). */
 "skipped";
 
-/**  Mirror of the inline `json!({ "jobId", "rootPath", "line" })` in `features::compile::runner`. */
 export type CompileLogEvent = {
 	jobId: string,
 	rootPath: string,
@@ -4088,26 +4074,14 @@ export type ConnectorAttachmentStatus = "running" | "completed" | "failed";
 
 export type ConnectorErrorCode = "portInUse" | "bindFailed" | "serverStopped" | "invalidPort";
 
-/**
- *  Mirror of the inline `json!({ "message", "sessionId", "vaultPath" })` in
- *  `integration::connector::state::emit_error`.
- */
 export type ConnectorErrorEvent = ConnectorErrorEvent_Serialize | ConnectorErrorEvent_Deserialize;
 
-/**
- *  Mirror of the inline `json!({ "message", "sessionId", "vaultPath" })` in
- *  `integration::connector::state::emit_error`.
- */
 export type ConnectorErrorEvent_Deserialize = {
 	vaultPath?: string | null,
 	message: string,
 	sessionId?: string | null,
 };
 
-/**
- *  Mirror of the inline `json!({ "message", "sessionId", "vaultPath" })` in
- *  `integration::connector::state::emit_error`.
- */
 export type ConnectorErrorEvent_Serialize = {
 	vaultPath: string | null,
 	message: string,
@@ -4286,16 +4260,8 @@ export type ContextRequest_Serialize = {
 /**  Where the turn started. Quick Chat and the sidebar share one resolver. */
 export type ContextSurface = "quick_chat" | "sidebar";
 
-/**
- *  Mirror of the inline `json!({ "id", "cancelled", "imported", "skipped", "failed", "error" })`
- *  terminal payload in `app::sidebar_browser::cookie_commands`.
- */
 export type CookieImportFinishedEvent = CookieImportFinishedEvent_Serialize | CookieImportFinishedEvent_Deserialize;
 
-/**
- *  Mirror of the inline `json!({ "id", "cancelled", "imported", "skipped", "failed", "error" })`
- *  terminal payload in `app::sidebar_browser::cookie_commands`.
- */
 export type CookieImportFinishedEvent_Deserialize = {
 	id: string,
 	error?: string | null,
@@ -4305,10 +4271,6 @@ export type CookieImportFinishedEvent_Deserialize = {
 	failed: number,
 };
 
-/**
- *  Mirror of the inline `json!({ "id", "cancelled", "imported", "skipped", "failed", "error" })`
- *  terminal payload in `app::sidebar_browser::cookie_commands`.
- */
 export type CookieImportFinishedEvent_Serialize = {
 	id: string,
 	error: string | null,
@@ -4318,10 +4280,6 @@ export type CookieImportFinishedEvent_Serialize = {
 	failed: number,
 };
 
-/**
- *  Mirror of the inline `json!({ "id", "done", "total" })` import progress in
- *  `app::sidebar_browser::cookie_commands`.
- */
 export type CookieImportProgressEvent = {
 	id: string,
 	done: number,
@@ -5952,16 +5910,10 @@ export type JobSnapshot_Serialize = {
 
 export type JobState = "queued" | "running" | "succeeded" | "failed" | "cancelled" | "skipped";
 
-/**
- *  Owned mirror of the private `JobEventPayload` in `features::lifecycle`
- *  (shared by `job:completed` / `job:failed`).
- */
+/**  Shared payload for `job:completed` and `job:failed`. */
 export type JobTerminalPayload = JobTerminalPayload_Serialize | JobTerminalPayload_Deserialize;
 
-/**
- *  Owned mirror of the private `JobEventPayload` in `features::lifecycle`
- *  (shared by `job:completed` / `job:failed`).
- */
+/**  Shared payload for `job:completed` and `job:failed`. */
 export type JobTerminalPayload_Deserialize = {
 	jobId: string,
 	kind: JobKind,
@@ -5987,10 +5939,7 @@ export type JobTerminalPayload_Deserialize = {
 	error?: string | null,
 };
 
-/**
- *  Owned mirror of the private `JobEventPayload` in `features::lifecycle`
- *  (shared by `job:completed` / `job:failed`).
- */
+/**  Shared payload for `job:completed` and `job:failed`. */
 export type JobTerminalPayload_Serialize = {
 	jobId: string,
 	kind: JobKind,
@@ -6644,14 +6593,14 @@ export type LayoutRemoteProbeResult = {
 };
 
 /**
- *  Owned mirror of the private `CloudProgressPayload` in
- *  `features::paper::analyze::layout::hosted`.
+ *  Bridged from `agentero_core::features::paper::analyze::layout::hosted::CloudProgressPayload`
+ *  via `TauriHostHooks::emit`.
  */
 export type LayoutRemoteProgressEvent = LayoutRemoteProgressEvent_Serialize | LayoutRemoteProgressEvent_Deserialize;
 
 /**
- *  Owned mirror of the private `CloudProgressPayload` in
- *  `features::paper::analyze::layout::hosted`.
+ *  Bridged from `agentero_core::features::paper::analyze::layout::hosted::CloudProgressPayload`
+ *  via `TauriHostHooks::emit`.
  */
 export type LayoutRemoteProgressEvent_Deserialize = {
 	phase: string,
@@ -6663,8 +6612,8 @@ export type LayoutRemoteProgressEvent_Deserialize = {
 };
 
 /**
- *  Owned mirror of the private `CloudProgressPayload` in
- *  `features::paper::analyze::layout::hosted`.
+ *  Bridged from `agentero_core::features::paper::analyze::layout::hosted::CloudProgressPayload`
+ *  via `TauriHostHooks::emit`.
  */
 export type LayoutRemoteProgressEvent_Serialize = {
 	phase: string,
@@ -7570,10 +7519,7 @@ export type PaperExportResult_Serialize = {
 	report: PreflightReport_Serialize,
 };
 
-/**
- *  Owned mirror of the private core `PaperEventPayload` envelope
- *  (`paper:imported` / `paper:assets-ready`).
- */
+/**  Bridged from `agentero_core::features::lifecycle` (`paper:imported` / `paper:assets-ready`). */
 export type PaperFactPayload = {
 	vaultId: string,
 	paperId: string,
@@ -8029,11 +7975,7 @@ export type PaperRefsParseArgs_Serialize = {
 	force: boolean,
 };
 
-/**
- *  Owned mirror of the private flattened `paper:renamed` envelope in
- *  `agentero_core::features::lifecycle` (vaultId + `PaperRenamedEvent` fields
- *  + timestamp, all camelCase).
- */
+/**  Bridged from `agentero_core::features::lifecycle` (`paper:renamed`). */
 export type PaperRenamedEventPayload = {
 	vaultId: string,
 	oldPaperId: string,
@@ -9040,10 +8982,8 @@ export type ReviewSummary_Serialize = {
 export type RtexEventEvt = RtexEventPayload;
 
 /**
- *  Owned mirror of `features::rtex::RtexEventPayload`. The real payload lives
- *  in a desktop-only module, but the event contract must also compile for
- *  mobile targets, so the shape is mirrored here (pinned by the shape test
- *  below). `event` is rtex's own tagged JSON.
+ *  Real-time LuaLaTeX event payload (`rtex:event`). Defined here so mobile
+ *  targets also compile the contract while `features::rtex` stays desktop-only.
  */
 export type RtexEventPayload = {
 	sessionId: string,
@@ -10163,16 +10103,8 @@ export type SyncJoinCloudVaultArgs_Serialize = {
 	orgId: string | null,
 };
 
-/**
- *  Owned mirror of the private borrowed `SyncMirrorEvent` in
- *  `integration::sync::commands` (`started` / `published` / `error` per mirror).
- */
 export type SyncMirrorEvent = SyncMirrorEvent_Serialize | SyncMirrorEvent_Deserialize;
 
-/**
- *  Owned mirror of the private borrowed `SyncMirrorEvent` in
- *  `integration::sync::commands` (`started` / `published` / `error` per mirror).
- */
 export type SyncMirrorEvent_Deserialize = {
 	vaultPath: string,
 	/**  Zero-based position in the vault's mirror list. */
@@ -10183,10 +10115,6 @@ export type SyncMirrorEvent_Deserialize = {
 	error?: string | null,
 };
 
-/**
- *  Owned mirror of the private borrowed `SyncMirrorEvent` in
- *  `integration::sync::commands` (`started` / `published` / `error` per mirror).
- */
 export type SyncMirrorEvent_Serialize = {
 	vaultPath: string,
 	/**  Zero-based position in the vault's mirror list. */
@@ -10237,16 +10165,8 @@ export type SyncProgress = {
 	phase: string,
 };
 
-/**
- *  Owned mirror of the private borrowed `SyncProgressEvent` in
- *  `integration::sync::commands`.
- */
 export type SyncProgressEvent = SyncProgressEvent_Serialize | SyncProgressEvent_Deserialize;
 
-/**
- *  Owned mirror of the private borrowed `SyncProgressEvent` in
- *  `integration::sync::commands`.
- */
 export type SyncProgressEvent_Deserialize = {
 	vaultPath: string,
 	phase: string,
@@ -10257,10 +10177,6 @@ export type SyncProgressEvent_Deserialize = {
 	bytesPerSec?: number | null,
 };
 
-/**
- *  Owned mirror of the private borrowed `SyncProgressEvent` in
- *  `integration::sync::commands`.
- */
 export type SyncProgressEvent_Serialize = {
 	vaultPath: string,
 	phase: string,
@@ -10324,16 +10240,8 @@ export type SyncScope_Serialize = {
 	translation: boolean,
 };
 
-/**
- *  Owned mirror of the private borrowed `SyncStateEvent` in
- *  `integration::sync::commands`.
- */
 export type SyncStateEvent = SyncStateEvent_Serialize | SyncStateEvent_Deserialize;
 
-/**
- *  Owned mirror of the private borrowed `SyncStateEvent` in
- *  `integration::sync::commands`.
- */
 export type SyncStateEvent_Deserialize = {
 	vaultPath: string,
 	status: string,
@@ -10341,10 +10249,6 @@ export type SyncStateEvent_Deserialize = {
 	errorCode?: string | null,
 };
 
-/**
- *  Owned mirror of the private borrowed `SyncStateEvent` in
- *  `integration::sync::commands`.
- */
 export type SyncStateEvent_Serialize = {
 	vaultPath: string,
 	status: string,
@@ -11143,7 +11047,6 @@ export type VaultGraphSnapshot_Serialize = {
 	totalGhostCandidates: number,
 };
 
-/**  Mirror of the inline `json!({ "message": ... })` in `app::open_request`. */
 export type VaultOpenErrorEvent = {
 	message: string,
 };
@@ -11776,25 +11679,13 @@ export type WikilinkRepairSuggestion_Serialize = {
 	context?: string,
 };
 
-/**
- *  Owned mirror of the private borrowed `WindowClosedPayload` in
- *  `app::window::commands`.
- */
 export type WindowClosedEvent = WindowClosedEvent_Serialize | WindowClosedEvent_Deserialize;
 
-/**
- *  Owned mirror of the private borrowed `WindowClosedPayload` in
- *  `app::window::commands`.
- */
 export type WindowClosedEvent_Deserialize = {
 	kind: string,
 	view?: string | null,
 };
 
-/**
- *  Owned mirror of the private borrowed `WindowClosedPayload` in
- *  `app::window::commands`.
- */
 export type WindowClosedEvent_Serialize = {
 	kind: string,
 	view?: string,

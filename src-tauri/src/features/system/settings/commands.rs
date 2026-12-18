@@ -16,7 +16,7 @@ use agentero_core::features::paper::import::institution_proxy::{
 };
 use agentero_core::features::paper::import::{openreview, web_verify};
 use futures_util::future::BoxFuture;
-use tauri::{AppHandle, Emitter, Manager, State, Url, WebviewUrl, WebviewWindowBuilder};
+use tauri::{AppHandle, Manager, State, Url, WebviewUrl, WebviewWindowBuilder};
 
 const OPENREVIEW_ACCOUNT_WINDOW: &str = "openreview-account-login";
 const OPENREVIEW_LOGIN_URL: &str = "https://openreview.net/login";
@@ -564,7 +564,10 @@ async fn monitor_institution_login(
         else {
             continue;
         };
-        let _ = app.emit("settings:changed", settings);
+        let _ = crate::app::events_contract::emit_global(
+            &app,
+            &crate::app::events_contract::SettingsChangedEvent(settings.clone()),
+        );
         if !keep_portal_open {
             let _ = window.close();
             return true;
@@ -667,7 +670,10 @@ async fn monitor_carsi_login(
             if let Ok(Some(settings)) =
                 store.update_institution_proxy_cookie(kind, &prefix, merged.clone())
             {
-                let _ = app.emit("settings:changed", settings);
+                let _ = crate::app::events_contract::emit_global(
+                    &app,
+                    &crate::app::events_contract::SettingsChangedEvent(settings.clone()),
+                );
                 persisted_any = true;
             }
         }
@@ -1025,7 +1031,10 @@ async fn monitor_verification(
             let Ok(Some(settings)) = store.update_openreview_auth(cookie, expires_at) else {
                 continue;
             };
-            let _ = app.emit("settings:changed", settings);
+            let _ = crate::app::events_contract::emit_global(
+                &app,
+                &crate::app::events_contract::SettingsChangedEvent(settings.clone()),
+            );
         }
         if let Some(window) = app.get_webview_window(VERIFICATION_WINDOW) {
             let _ = window.close();
@@ -1134,7 +1143,10 @@ pub async fn settings_set(app: AppHandle, settings: AppSettings) -> ApiResult<Ap
     match store.set(settings) {
         Ok(s) => {
             // Keep every window's settings cache fresh (settings window, main windows).
-            let _ = app.emit("settings:changed", &s);
+            let _ = crate::app::events_contract::emit_global(
+                &app,
+                &crate::app::events_contract::SettingsChangedEvent(s.clone()),
+            );
             ApiResult::ok(s)
         }
         Err(e) => map_err(e),
@@ -1218,7 +1230,10 @@ pub async fn institution_proxy_login_clear(
         Ok(s) => s,
         Err(e) => return map_err(e),
     };
-    let _ = app.emit("settings:changed", &settings);
+    let _ = crate::app::events_contract::emit_global(
+        &app,
+        &crate::app::events_contract::SettingsChangedEvent(settings.clone()),
+    );
     for (label, window) in app.webview_windows() {
         if label.starts_with(INSTITUTION_PROXY_LOGIN_WINDOW_PREFIX) {
             let _ = window.close();

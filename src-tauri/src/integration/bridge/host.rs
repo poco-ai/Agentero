@@ -34,7 +34,7 @@ use std::io::{Read, Seek, SeekFrom};
 use std::path::{Component, Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, UNIX_EPOCH};
-use tauri::{AppHandle, Emitter, EventId, Listener, Manager};
+use tauri::{AppHandle, EventId, Listener, Manager};
 use tokio::sync::{mpsc, oneshot, watch};
 
 const PAIRING_TIMEOUT: Duration = Duration::from_secs(300);
@@ -757,7 +757,10 @@ fn begin_pairing(
                 response: sender,
             },
         );
-    let _ = app.emit("bridge:pair-request", summary.clone());
+    let _ = crate::app::events_contract::emit_global(
+        app,
+        &crate::app::events_contract::BridgePairRequestEvent(summary.clone()),
+    );
     Ok((summary, receiver))
 }
 
@@ -1451,7 +1454,10 @@ fn set_online(app: &AppHandle, shared: &HostShared, online: bool) {
             state.last_error = None;
         }
     }
-    let _ = app.emit("bridge:host-status", online);
+    let _ = crate::app::events_contract::emit_global(
+        app,
+        &crate::app::events_contract::BridgeHostStatusEvent(online),
+    );
 }
 
 fn set_error(app: &AppHandle, shared: &HostShared, error: String) {
@@ -1459,7 +1465,10 @@ fn set_error(app: &AppHandle, shared: &HostShared, error: String) {
         state.online = false;
         state.last_error = Some(error);
     }
-    let _ = app.emit("bridge:host-status", false);
+    let _ = crate::app::events_contract::emit_global(
+        app,
+        &crate::app::events_contract::BridgeHostStatusEvent(false),
+    );
 }
 
 #[cfg(test)]

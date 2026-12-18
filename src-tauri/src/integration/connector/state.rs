@@ -8,7 +8,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use tauri::{AppHandle, Emitter, Manager};
+use tauri::{AppHandle, Manager};
 use tokio::sync::{oneshot, Mutex as AsyncMutex};
 
 /// Default Zotero Connector port (must match official extension default).
@@ -1365,7 +1365,10 @@ impl ConnectorController {
         }
         if let Ok(g) = self.inner.lock() {
             if let Some(app) = &g.app {
-                let _ = app.emit("connector:item-saved", &payload);
+                let _ = crate::app::events_contract::emit_global(
+                    app,
+                    &crate::app::events_contract::ConnectorItemSavedEvent(payload),
+                );
             }
         }
     }
@@ -1382,7 +1385,10 @@ impl ConnectorController {
             g.app.clone()
         };
         if let Some(app) = app {
-            let _ = app.emit("connector:progress", &payload);
+            let _ = crate::app::events_contract::emit_global(
+                &app,
+                &crate::app::events_contract::ConnectorProgressEvent(payload),
+            );
         }
     }
 
@@ -1401,7 +1407,10 @@ impl ConnectorController {
         let status = self.status();
         if let Ok(g) = self.inner.lock() {
             if let Some(app) = &g.app {
-                let _ = app.emit("connector:status", &status);
+                let _ = crate::app::events_contract::emit_global(
+                    app,
+                    &crate::app::events_contract::ConnectorStatusEvent(status),
+                );
             }
         }
     }
@@ -1420,13 +1429,13 @@ fn emit_connector_error(
     session_id: Option<&str>,
     vault_path: Option<&str>,
 ) {
-    let _ = app.emit(
-        "connector:error",
-        serde_json::json!({
-            "message": message,
-            "sessionId": session_id,
-            "vaultPath": vault_path,
-        }),
+    let _ = crate::app::events_contract::emit_global(
+        app,
+        &crate::app::events_contract::ConnectorErrorEvent {
+            vault_path: vault_path.map(str::to_string),
+            message: message.to_string(),
+            session_id: session_id.map(str::to_string),
+        },
     );
 }
 

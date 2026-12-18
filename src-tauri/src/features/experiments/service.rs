@@ -1,5 +1,6 @@
 //! Lab service: poller loop, Delta Briefing builder, and vault helpers.
 
+use crate::app::events_contract::{emit_window, LabRunUpdatedEvent, LabWakeupEvent};
 use crate::app::vault_session::VaultHolders;
 use agentero_core::error::AppError;
 use agentero_core::features::lab::machines::resolve_machine;
@@ -12,7 +13,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
-use tauri::{Emitter, EventTarget, Manager};
+use tauri::Manager;
 
 pub const LAB_RUN_UPDATED_EVENT: &str = "lab:run-updated";
 pub const LAB_WAKEUP_EVENT: &str = "lab:wakeup";
@@ -131,14 +132,14 @@ async fn poll_vault_once(app: &tauri::AppHandle, vault_str: &str, vault_path: &P
                     if delta.new_metrics_count > 0 || delta.became_terminal {
                         let windows = app.state::<VaultHolders>().workspaces_for(vault_str);
                         for (label, vault) in &windows {
-                            let _ = app.emit_to(
-                                EventTarget::webview_window(label.clone()),
-                                LAB_RUN_UPDATED_EVENT,
-                                LabRunUpdatedPayload {
+                            let _ = emit_window(
+                                app,
+                                label,
+                                &LabRunUpdatedEvent(LabRunUpdatedPayload {
                                     vault: vault.clone(),
                                     run: delta.run.clone(),
                                     new_metrics_count: delta.new_metrics_count,
-                                },
+                                }),
                             );
                         }
                         // All workspaces observe the run, but only one may
@@ -150,10 +151,10 @@ async fn poll_vault_once(app: &tauri::AppHandle, vault_str: &str, vault_path: &P
                             continue;
                         }
                         let briefing = build_wakeup_briefing(&store, &campaign, &delta.run);
-                        let _ = app.emit_to(
-                            EventTarget::webview_window(label.clone()),
-                            LAB_WAKEUP_EVENT,
-                            LabWakeupPayload {
+                        let _ = emit_window(
+                            app,
+                            label,
+                            &LabWakeupEvent(LabWakeupPayload {
                                 vault: vault.clone(),
                                 campaign_id: campaign.id.clone(),
                                 campaign_title: campaign.title.clone(),
@@ -162,7 +163,7 @@ async fn poll_vault_once(app: &tauri::AppHandle, vault_str: &str, vault_path: &P
                                 status: delta.run.status,
                                 agent_session_id: campaign.agent_session_id.clone(),
                                 briefing,
-                            },
+                            }),
                         );
                     }
                 }
