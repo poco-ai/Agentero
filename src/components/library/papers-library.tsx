@@ -1658,6 +1658,7 @@ export function PapersLibrary({
 					visible={visible}
 					papers={graphPapers}
 					seed={graphSeed}
+					canCompare={canEditMeta}
 					filtered={!!scopePath || filtering}
 					onOpen={openPaperFromRow}
 					parentDir={parentDir}

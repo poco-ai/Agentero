@@ -90,19 +90,20 @@ export function GraphFilterPopover({
 				<Button
 					type="button"
 					variant="ghost"
-					size="icon-xs"
-					aria-label={t("sidebarGraph.filters")}
-					title={t("sidebarGraph.filters")}
+					size="xs"
+					aria-label={t("sidebarGraph.settings")}
+					title={t("sidebarGraph.settings")}
 					className={cn(
-						"relative text-muted-foreground",
+						"apple-glass-dock h-7 gap-1.5 rounded-lg px-2 text-xs font-medium text-muted-foreground hover:text-foreground",
 						open && "text-foreground",
 					)}
 				>
-					<SlidersHorizontal aria-hidden />
+					<SlidersHorizontal className="size-3.5 shrink-0" aria-hidden />
+					<span>{t("sidebarGraph.settings")}</span>
 					{hasActiveFilters ? (
 						<span
 							aria-hidden
-							className="absolute top-0.5 right-0.5 size-1.5 rounded-full bg-brand"
+							className="size-1.5 shrink-0 rounded-full bg-brand"
 						/>
 					) : null}
 				</Button>
@@ -288,8 +289,16 @@ export function GraphFilterPopover({
 							onChange={onSizeByChange}
 							itemClassName="px-1.5 py-1 text-[11px]"
 							options={[
-								{ value: "degree", label: t("sidebarGraph.sizeDegree") },
-								{ value: "citations", label: t("sidebarGraph.sizeCitations") },
+								{
+									value: "degree",
+									label: t("sidebarGraph.sizeDegree"),
+									title: t("sidebarGraph.sizeDegreeHint"),
+								},
+								{
+									value: "citations",
+									label: t("sidebarGraph.sizeCitations"),
+									title: t("sidebarGraph.sizeCitationsHint"),
+								},
 							]}
 						/>
 					</div>

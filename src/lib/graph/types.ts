@@ -45,12 +45,7 @@ export type GraphLayoutMode = "force" | "lineage";
 export type GraphSizeBy = "degree" | "citations";
 export type GraphDepth = 1 | 2;
 
-export const GRAPH_NODE_STYLES = [
-	"dual-ring",
-	"year-bubble",
-	"compact-pill",
-	"editorial-mono",
-] as const;
+export const GRAPH_NODE_STYLES = ["year-bubble", "compact-pill"] as const;
 
 export type GraphNodeStyle = (typeof GRAPH_NODE_STYLES)[number];
 
@@ -65,7 +60,7 @@ export interface GraphFilters {
 }
 
 export const DEFAULT_GRAPH_FILTERS: GraphFilters = {
-	showNotes: true,
+	showNotes: false,
 	showPapers: true,
 	showGhosts: false,
 	expandPaperNotes: false,
@@ -105,6 +100,9 @@ export interface SimNodeState {
 
 export interface YearBand {
 	year: number | null;
+	month?: number | null;
+	monthEnd?: number | null;
+	isYearStart?: boolean;
 	label: string;
 	y: number;
 }

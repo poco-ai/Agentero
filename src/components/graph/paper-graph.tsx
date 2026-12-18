@@ -1,8 +1,16 @@
-import { Expand } from "lucide-react";
+import { ArrowDownNarrowWide, ArrowUpNarrowWide, Expand } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { SimilarityGraphView } from "@/components/library/graph/library-graph";
 import { Button } from "@/components/ui/button";
+import {
+	Tooltip,
+	TooltipContent,
+	TooltipProvider,
+	TooltipTrigger,
+} from "@/components/ui/tooltip";
+import { cn } from "@/lib/core/utils";
+import type { GraphScope } from "@/lib/graph";
 import { type GraphRequest, libraryStore } from "@/lib/paper/library-store";
 import type { PaperMetadata } from "@/lib/paper/types";
 import { setRightSidebarOpenState } from "@/lib/shell/ui-store";
@@ -36,8 +44,12 @@ export function PaperGraph({
 }: Props) {
 	const { t } = useTranslation("app");
 	const [mode, setMode] = useState<GraphRequest["relation"]>(
-		request?.relation ?? (sidebar ? "knowledge" : "similarity"),
+		request?.relation ?? "timeline",
 	);
+	const [graphScope, setGraphScope] = useState<GraphScope>(() =>
+		sidebar || seed ? "local" : "global",
+	);
+	const [lineageOrder, setLineageOrder] = useState<"asc" | "desc">("asc");
 	const knowledgeFocus = useRef(seed);
 	const [origin, setOrigin] = useState(seed);
 	const [selection, setSelection] = useState<string | null>(
@@ -50,7 +62,8 @@ export function PaperGraph({
 		setSelection(request?.selection ?? null);
 		if (request) setMode(request.relation);
 	}
-	const relation = canCompare ? mode : "knowledge";
+	const relation = canCompare ? mode : "timeline";
+	const showTimelineControls = Boolean(vault) && relation === "timeline";
 	const paths = useMemo(
 		() => (filtered ? new Set(papers.map((p) => p.path)) : undefined),
 		[filtered, papers],
@@ -75,44 +88,82 @@ export function PaperGraph({
 			graphRequest: {
 				vault,
 				relation,
-				seed: relation === "knowledge" ? knowledgeFocus.current : origin,
+				seed: relation === "timeline" ? knowledgeFocus.current : origin,
 				selection,
 			},
 		});
 		selectLibrary();
 		setRightSidebarOpenState(false);
 	}
-	return (
-		<div className="flex min-h-0 min-w-0 flex-1 flex-col">
-			{canCompare && (
-				<div className="flex items-center justify-between gap-1 px-2 py-1">
-					<GraphSegmentedControl
-						surface="muted"
-						value={relation}
-						options={[
-							{ value: "knowledge", label: t("sidebarGraph.knowledge") },
-							{ value: "similarity", label: t("sidebarGraph.similarity") },
-						]}
-						onChange={(next) => {
-							setMode(next);
-							setSelection(null);
-							setOrigin(seed);
-						}}
-					/>
-					{sidebar && vault && relation === "similarity" && (
-						<Button
-							size="icon-xs"
-							variant="ghost"
-							title={t("sidebarGraph.expand")}
-							aria-label={t("sidebarGraph.expand")}
-							onClick={expand}
-						>
-							<Expand />
-						</Button>
+	const scopeControl = showTimelineControls ? (
+		<GraphSegmentedControl<GraphScope>
+			surface="glass"
+			value={graphScope}
+			onChange={setGraphScope}
+			className="pointer-events-auto whitespace-nowrap"
+			itemClassName={sidebar ? "px-2" : undefined}
+			options={[
+				{
+					value: "local",
+					label: t("sidebarGraph.scopeLocal"),
+					title: t("sidebarGraph.scopeLocalHint"),
+				},
+				{
+					value: "global",
+					label: t("sidebarGraph.scopeGlobal"),
+					title: t("sidebarGraph.scopeGlobalHint"),
+				},
+			]}
+		/>
+	) : null;
+
+	const orderControl = showTimelineControls ? (
+		<Tooltip>
+			<TooltipTrigger asChild>
+				<Button
+					type="button"
+					variant="ghost"
+					size="icon-xs"
+					aria-label={
+						lineageOrder === "asc"
+							? t("sidebarGraph.lineageOrderAsc")
+							: t("sidebarGraph.lineageOrderDesc")
+					}
+					onClick={() =>
+						setLineageOrder((prev) => (prev === "asc" ? "desc" : "asc"))
+					}
+					className="apple-glass-dock pointer-events-auto size-7 shrink-0 text-muted-foreground hover:text-foreground"
+				>
+					{lineageOrder === "asc" ? (
+						<ArrowDownNarrowWide className="size-3.5" aria-hidden />
+					) : (
+						<ArrowUpNarrowWide className="size-3.5" aria-hidden />
 					)}
-				</div>
+				</Button>
+			</TooltipTrigger>
+			<TooltipContent side="top">
+				{lineageOrder === "asc"
+					? t("sidebarGraph.lineageOrderAsc")
+					: t("sidebarGraph.lineageOrderDesc")}
+			</TooltipContent>
+		</Tooltip>
+	) : null;
+
+	return (
+		<div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
+			{canCompare && sidebar && vault && relation === "similarity" && (
+				<Button
+					size="icon-xs"
+					variant="ghost"
+					title={t("sidebarGraph.expand")}
+					aria-label={t("sidebarGraph.expand")}
+					onClick={expand}
+					className="apple-glass-dock absolute top-2.5 right-2.5 z-20 text-muted-foreground hover:text-foreground"
+				>
+					<Expand />
+				</Button>
 			)}
-			{relation === "knowledge" ? (
+			{relation === "timeline" ? (
 				<div className="min-h-0 flex-1">
 					<KnowledgeGraph
 						compact={sidebar}
@@ -126,6 +177,9 @@ export function PaperGraph({
 						onSelection={setSelection}
 						paths={paths}
 						parentDir={parentDir}
+						scope={graphScope}
+						onScopeChange={setGraphScope}
+						lineageOrder={lineageOrder}
 					/>
 				</div>
 			) : (
@@ -142,6 +196,58 @@ export function PaperGraph({
 					initialSelection={selection}
 					onSelection={setSelection}
 				/>
+			)}
+			{(canCompare || showTimelineControls) && (
+				<TooltipProvider delayDuration={300}>
+					{!canCompare ? (
+						<div
+							className={cn(
+								"pointer-events-none absolute bottom-2.5 left-1/2 z-20 flex max-w-[calc(100%-1.25rem)] -translate-x-1/2 items-center",
+								sidebar ? "gap-1" : "gap-1.5",
+							)}
+						>
+							{scopeControl}
+							{orderControl}
+						</div>
+					) : (
+						<div
+							className={cn(
+								"pointer-events-none absolute inset-x-2.5 bottom-2.5 z-20 grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center",
+								sidebar ? "gap-1" : "gap-1.5",
+							)}
+						>
+							<div className="pointer-events-none flex min-w-0 items-center justify-end">
+								{scopeControl}
+							</div>
+							<div className="pointer-events-none flex items-center justify-center">
+								<GraphSegmentedControl
+									surface="glass"
+									value={relation}
+									className="pointer-events-auto whitespace-nowrap"
+									itemClassName={sidebar ? "px-2" : undefined}
+									options={[
+										{
+											value: "timeline",
+											label: t("sidebarGraph.layoutLineage"),
+										},
+										{
+											value: "similarity",
+											label: t("sidebarGraph.similarity"),
+										},
+									]}
+									onChange={(next) => {
+										setMode(next);
+										setSelection(null);
+										setOrigin(seed);
+									}}
+								/>
+							</div>
+							<div className="pointer-events-none flex min-w-0 items-center justify-start">
+								{orderControl}
+							</div>
+						</div>
+					)}
+				</TooltipProvider>
 			)}
 		</div>
 	);

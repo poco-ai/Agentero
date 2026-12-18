@@ -15,6 +15,7 @@ import type {
 	GraphNoteNode,
 	GraphPaperNode,
 	GraphPaperNoteNode,
+	GraphScope,
 	VaultGraphSnapshot,
 } from "@/lib/graph";
 import { importGraphPaper } from "@/lib/graph/import-paper";
@@ -55,6 +56,9 @@ export function KnowledgeGraph({
 	onSelection,
 	paths,
 	parentDir,
+	scope,
+	onScopeChange,
+	lineageOrder,
 }: {
 	visible: boolean;
 	compact?: boolean;
@@ -65,6 +69,9 @@ export function KnowledgeGraph({
 	onSelection: (id: string | null) => void;
 	paths?: Set<string>;
 	parentDir?: string;
+	scope?: GraphScope;
+	onScopeChange?: (scope: GraphScope) => void;
+	lineageOrder?: "asc" | "desc";
 }) {
 	const { t } = useTranslation("app");
 	const vaultPath = useVaultStore((s) => s.vaultPath);
@@ -339,6 +346,7 @@ export function KnowledgeGraph({
 	return (
 		<GraphView
 			compact={compact}
+			vaultPath={vaultPath}
 			onExpand={onExpand}
 			onFocusChange={onFocusChange}
 			snapshot={scoped}
@@ -356,6 +364,9 @@ export function KnowledgeGraph({
 			onOpenNote={handleOpenNote}
 			onImportGhostPaper={handleImportGhostPaper}
 			onRefresh={handleRefresh}
+			scope={scope}
+			onScopeChange={onScopeChange}
+			lineageOrder={lineageOrder}
 		/>
 	);
 }

@@ -63,13 +63,10 @@ export function PaperMap({
 	const handleMinimapReady = useCallback(() => {
 		ref.current?.requestRedraw();
 	}, []);
-	const zoomClusterHeight = 28;
-	const minimapStackGap = 6;
 	const showMinimap =
 		graph.nodes.length > 0 &&
-		viewportWidth >= 220 &&
-		viewportHeight - 10 - 16 >=
-			zoomClusterHeight + minimapStackGap + MINIMAP_HEIGHT + 4;
+		viewportWidth >= 520 &&
+		viewportHeight - 10 - 48 >= MINIMAP_HEIGHT + 4;
 	const activeTooltipHover =
 		hover &&
 		!(detailsOpen && hover.kind === "node" && hover.node.id === selected)
@@ -90,7 +87,6 @@ export function PaperMap({
 				path={path}
 				inspectorHeight={0}
 				visible={visible}
-				lineageDirectionLabel=""
 				lineageNoteTrackLabel=""
 				fitTrigger={0}
 				onSelectNode={onSelect}
@@ -107,7 +103,7 @@ export function PaperMap({
 				nodeMap={data.nodeMap}
 				viewportWidth={viewportWidth}
 			/>
-			<div className="pointer-events-none absolute right-2.5 bottom-2.5 z-10 flex flex-col items-end gap-1.5">
+			<div className="pointer-events-none absolute right-2.5 bottom-2.5 z-10 flex items-end gap-1.5">
 				{showMinimap ? (
 					<GraphMinimap
 						ref={minimapRef}
@@ -116,9 +112,12 @@ export function PaperMap({
 						className="pointer-events-auto"
 					/>
 				) : null}
-				<GraphZoom canvasRef={ref} />
+				<GraphZoom
+					canvasRef={ref}
+					orientation={showMinimap ? "vertical" : "horizontal"}
+				/>
 			</div>
-			<div className="pointer-events-none absolute bottom-3 left-2 flex items-center gap-1 text-[10px] text-muted-foreground">
+			<div className="pointer-events-none absolute bottom-3 left-2 hidden items-center gap-1 text-[10px] text-muted-foreground @min-[480px]:flex">
 				<span className="hidden @min-[440px]:inline">● {t("cited")}</span>
 				{years.length > 1 && (
 					<>

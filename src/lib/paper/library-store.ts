@@ -30,7 +30,7 @@ export type { LocalPdfImportEntry };
 
 export type GraphRequest = {
 	vault: string;
-	relation: "knowledge" | "similarity";
+	relation: "timeline" | "similarity";
 	seed: string | null;
 	selection: string | null;
 };

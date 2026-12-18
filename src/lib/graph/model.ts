@@ -31,6 +31,132 @@ export function firstAuthorSurname(authors: readonly string[]): string | null {
 	return parts[parts.length - 1] ?? null;
 }
 
+const GENERIC_TITLE_ACRONYMS = new Set([
+	"llm",
+	"llms",
+	"vlm",
+	"vlms",
+	"mllm",
+	"mllms",
+	"nlp",
+	"ml",
+	"ai",
+	"cv",
+	"rl",
+	"dl",
+	"gpu",
+	"gpus",
+	"cpu",
+	"cpus",
+	"api",
+	"apis",
+	"pdf",
+	"qa",
+	"ui",
+	"ux",
+	"os",
+	"ir",
+	"sft",
+	"rlhf",
+	"cot",
+	"rag",
+	"moe",
+	"kv",
+	"tp",
+	"pp",
+	"dp",
+	"2d",
+	"3d",
+	"4d",
+	"i",
+	"ii",
+	"iii",
+	"iv",
+]);
+
+function isDistinctiveShortToken(token: string): boolean {
+	if (token.length < 2 || token.length > 20) return false;
+	if (GENERIC_TITLE_ACRONYMS.has(token.toLowerCase())) return false;
+	const hasInternalCaps =
+		/[a-z][A-Z]/.test(token) || /^[A-Z]{2,}[a-z]+[A-Z]/.test(token);
+	const upperCount = token.match(/[A-Z]/g)?.length ?? 0;
+	const isUpperAcronym =
+		/^[A-Z][A-Z0-9._-]{1,15}$/.test(token) && upperCount >= 2;
+	const hasLetterAndDigit =
+		/^(?=.*[A-Za-z])(?=.*\d)[A-Za-z0-9._-]{2,18}$/.test(token) &&
+		!/^\d+[A-Za-z]$/.test(token);
+	return hasInternalCaps || isUpperAcronym || hasLetterAndDigit;
+}
+
+/**
+ * Extract a concise title short-name / acronym from a paper title when one exists
+ * (e.g. `Poco: ...` -> `Poco`, `... (DPO)` -> `DPO`, `DeepSeek-R1 ...` -> `DeepSeek-R1`).
+ * Returns `null` for descriptive prose titles without a distinctive short name so callers
+ * can fall back to author surname.
+ */
+export function extractPaperTitleShortName(rawTitle: string): string | null {
+	const title = rawTitle.trim().replace(/\s+/g, " ");
+	if (!title) return null;
+
+	// 1. Concise prefix before subtitle separator (":", "：", or spaced dash)
+	const sepMatch = title.match(/(?::|：|\s[—–-]\s)/);
+	if (sepMatch && sepMatch.index !== undefined) {
+		const prefix = title
+			.slice(0, sepMatch.index)
+			.trim()
+			.replace(/^["'“‘`]+|["'”’`]+$/g, "");
+		const words = prefix.split(/\s+/).filter(Boolean).length;
+		if (
+			prefix.length >= 2 &&
+			prefix.length <= 24 &&
+			(prefix.length <= 20 || words <= 3) &&
+			!GENERIC_TITLE_ACRONYMS.has(prefix.toLowerCase())
+		) {
+			return prefix;
+		}
+	}
+
+	// 2. Parenthetical short name / acronym: "(DPO)", "(Poco)", "(ParaDec)"
+	for (const match of title.matchAll(/[（(]([^()（）]{2,20})[）)]/g)) {
+		const inner = match[1]?.trim() ?? "";
+		if (!inner || inner.includes(",")) continue;
+		if (inner.split(/\s+/).filter(Boolean).length > 2) continue;
+		if (GENERIC_TITLE_ACRONYMS.has(inner.toLowerCase())) continue;
+		if (
+			/^\d{4}$/.test(inner) ||
+			/^(?:v?\d+(?:\.\d+)*|part\s+[ivx\d]+|extended|preprint|draft|survey|review|icml|neurips|iclr|acl|emnlp|cvpr|iccv|eccv|aaai|arxiv|technical\s+report)/i.test(
+				inner,
+			)
+		) {
+			continue;
+		}
+		if (
+			isDistinctiveShortToken(inner) ||
+			/^[A-Z][a-zA-Z0-9-]{1,17}$/.test(inner)
+		) {
+			return inner;
+		}
+	}
+
+	// 3. Distinctive coined leading token without a colon
+	const firstToken =
+		title.split(/\s+/)[0]?.replace(/^["'“‘`(]+|[,;."”’')]+$/g, "") ?? "";
+	if (isDistinctiveShortToken(firstToken)) {
+		return firstToken;
+	}
+
+	// 4. Inherently concise 1–2 word title
+	if (
+		title.length <= 18 &&
+		title.split(/\s+/).filter(Boolean).length <= 2 &&
+		!GENERIC_TITLE_ACRONYMS.has(title.toLowerCase())
+	) {
+		return title;
+	}
+
+	return null;
+}
+
 /** Short label painted below a node on the canvas. */
 export function nodeCanvasLabel(node: GraphNode): string {
 	if (node.kind === "note") {
@@ -41,23 +167,28 @@ export function nodeCanvasLabel(node: GraphNode): string {
 		const clean = node.title.replace(/\.md$/i, "");
 		return truncateText(clean || node.id, 18);
 	}
-	// Paper or ghost: prefer compact prefix before colon if short & meaningful,
-	// otherwise surname + year or truncated title.
-	const title = node.title.trim();
-	const colonIdx = title.indexOf(":");
-	if (colonIdx >= 3 && colonIdx <= 20) {
-		return title.slice(0, colonIdx).trim();
+	// Paper or ghost: prefer title short-name/acronym, otherwise surname + year or truncated title.
+	const titleShort = extractPaperTitleShortName(node.title);
+	if (titleShort) {
+		return truncateText(titleShort, 20);
 	}
 	const surname = firstAuthorSurname(node.authors);
 	if (surname && node.year != null) {
 		return truncateText(`${surname} '${String(node.year).slice(-2)}`, 18);
 	}
-	return truncateText(title || node.id, 20);
+	return truncateText(node.title.trim() || node.id, 20);
 }
 
 /** Short citation-style label used in edge hover tooltips and ghost citer lists. */
 export function nodeShortLabel(node: GraphNode): string {
 	if (node.kind === "paper" || node.kind === "ghost") {
+		const titleShort = extractPaperTitleShortName(node.title);
+		if (titleShort) {
+			const short = truncateText(titleShort, 18);
+			return node.year != null
+				? `${short} '${String(node.year).slice(-2)}`
+				: short;
+		}
 		const surname = firstAuthorSurname(node.authors);
 		if (surname && node.year != null) {
 			return `${surname} '${String(node.year).slice(-2)}`;
