@@ -57,10 +57,15 @@ import {
 	type ZoteroScan,
 } from "@/lib/paper/import/zotero-migrate";
 import { writeJsonStorage } from "@/lib/platform/storage";
+import {
+	LEGACY_STORAGE_KEYS,
+	STORAGE_KEYS,
+} from "@/lib/platform/storage-registry";
 import { ensureVault } from "@/lib/vault";
 
 /** Remembered import options (localStorage). */
-const OPTS_KEY = "motif.zotero.opts";
+const OPTS_KEY = STORAGE_KEYS.zoteroMigrateOpts;
+const LEGACY_OPTS_KEY = LEGACY_STORAGE_KEYS.zoteroMigrateOpts;
 type SavedOpts = {
 	copyPdfs: boolean;
 	preserveCollections: boolean;
@@ -123,7 +128,10 @@ export function ZoteroMigrateDialog({
 	onDone: () => void;
 }) {
 	const { t } = useTranslation(["sidebar", "app"]);
-	const saved = useMemo(() => loadStoredOpts(OPTS_KEY, DEFAULT_OPTS), []);
+	const saved = useMemo(
+		() => loadStoredOpts(OPTS_KEY, DEFAULT_OPTS, LEGACY_OPTS_KEY),
+		[],
+	);
 	const [dir, setDir] = useState<string | null>(null);
 	const [scan, setScan] = useState<ZoteroScan | null>(null);
 	const [scanning, setScanning] = useState(false);
@@ -152,7 +160,11 @@ export function ZoteroMigrateDialog({
 	if (open !== appliedOpen) {
 		setAppliedOpen(open);
 		if (open) {
-			const remembered = loadStoredOpts(OPTS_KEY, DEFAULT_OPTS).parentDir;
+			const remembered = loadStoredOpts(
+				OPTS_KEY,
+				DEFAULT_OPTS,
+				LEGACY_OPTS_KEY,
+			).parentDir;
 			const captured = initialParentDir?.trim();
 			setParentDir(captured || remembered.trim() || "papers");
 		}

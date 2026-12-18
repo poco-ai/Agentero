@@ -3,7 +3,6 @@
 
 pub use agentero_core::features::compile::*;
 
-#[cfg(feature = "desktop")]
 pub mod commands;
 
 use crate::features::jobs::{JobCenter, JobKind, RunOutcome, StartedJob};

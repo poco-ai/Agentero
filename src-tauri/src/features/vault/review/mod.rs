@@ -3,5 +3,4 @@
 
 pub use agentero_core::features::vault::review::*;
 
-#[cfg(feature = "desktop")]
 pub mod commands;

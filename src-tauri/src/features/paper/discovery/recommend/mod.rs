@@ -3,5 +3,4 @@
 
 pub use agentero_core::features::paper::discovery::recommend::*;
 
-#[cfg(feature = "desktop")]
 pub mod commands;

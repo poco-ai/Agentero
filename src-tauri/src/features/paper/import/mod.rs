@@ -7,36 +7,26 @@
 
 pub use agentero_core::features::paper::import::*;
 
-#[cfg(feature = "desktop")]
 pub mod commands;
-#[cfg(feature = "desktop")]
 pub mod job_commands;
-#[cfg(feature = "desktop")]
 pub mod job_runners;
-#[cfg(feature = "desktop")]
 pub mod recognize;
 
-#[cfg(feature = "desktop")]
 pub use remote_ops::RemoteImportOps;
 
 // pdf_parse engine config refresh (settings-backed; desktop only). Registered
 // engines resolve through the core engine registry.
-#[cfg(all(
-    feature = "desktop",
-    not(any(target_os = "ios", target_os = "android"))
-))]
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
 pub use crate::features::paper::analyze::body_engines::refresh_parser_config;
 
 /// Whether a plaza import commit must queue the layout follow-up itself: the
 /// plaza commands download the PDF synchronously and never defer parse jobs to
 /// metadata recognition, so a new paper with a local PDF is ready for layout.
-#[cfg(feature = "desktop")]
 pub fn commit_needs_layout_follow_up(commit: &paper_import::PaperCommitResult) -> bool {
     commit.status == CommitStatus::Created && commit.pdf
 }
 
 /// Resolve the configured NOTES shell mode from the managed settings store.
-#[cfg(feature = "desktop")]
 pub fn note_mode_from_app(app: &tauri::AppHandle) -> NoteShellMode {
     use tauri::Manager;
     app.state::<crate::features::system::settings::AppSettingsStore>()
@@ -45,7 +35,7 @@ pub fn note_mode_from_app(app: &tauri::AppHandle) -> NoteShellMode {
         .unwrap_or(NoteShellMode::Standard)
 }
 
-#[cfg(all(test, feature = "desktop"))]
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::features::paper::import::paper_import::PaperCommitResult;

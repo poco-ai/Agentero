@@ -7,17 +7,13 @@
 
 pub use agentero_core::features::lifecycle::*;
 
-#[cfg(feature = "desktop")]
 use crate::app::events_contract::{
     emit_global, JobCompletedEvent, JobFailedEvent, JobTerminalPayload,
 };
-#[cfg(feature = "desktop")]
 use tauri::{AppHandle, Manager};
-#[cfg(feature = "desktop")]
 use tauri_specta::Event as _;
 
 /// Derive `job:completed` / `job:failed` when a job snapshot is terminal.
-#[cfg(feature = "desktop")]
 pub fn emit_job_terminal(app: &AppHandle, job: &crate::features::jobs::JobSnapshot) {
     use crate::features::jobs::JobState;
     let (succeeded, error) = match job.state {

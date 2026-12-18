@@ -7,20 +7,15 @@
 
 pub use agentero_core::features::paper::analyze::refs::*;
 
-#[cfg(feature = "desktop")]
 pub mod commands;
 
-#[cfg(feature = "desktop")]
 use std::path::Path;
-#[cfg(feature = "desktop")]
 use std::sync::Arc;
-#[cfg(feature = "desktop")]
 use tauri::Manager;
 
 /// Register the refs job runner + backfill probe with the JobCenter at app
 /// startup. Dependency inversion: the scheduler dispatches, refs owns the
 /// execution (no jobs→refs edge).
-#[cfg(feature = "desktop")]
 pub fn register_job_runners(center: &crate::features::jobs::JobCenter) {
     use crate::features::jobs::JobKind;
     center.register_runner(JobKind::ParseRefs, Arc::new(parse_refs_runner));
@@ -34,7 +29,6 @@ pub fn register_job_runners(center: &crate::features::jobs::JobCenter) {
 
 /// Runner for [`crate::features::jobs::JobKind::ParseRefs`]: parse the cite
 /// sidecar; online reference lookup is always enabled.
-#[cfg(feature = "desktop")]
 fn parse_refs_runner(
     center: crate::features::jobs::JobCenter,
     app: tauri::AppHandle,
@@ -72,7 +66,6 @@ fn parse_refs_runner(
 /// parsed reference against the scholarly databases, reporting per-reference
 /// progress. The result persists to `source/agentero-citation-check.json`;
 /// the renderer reads that sidecar (no payload handoff needed).
-#[cfg(feature = "desktop")]
 fn citation_check_runner(
     center: crate::features::jobs::JobCenter,
     app: tauri::AppHandle,
@@ -144,7 +137,6 @@ fn citation_check_runner(
 /// entailment. Each in-text claim is verified against the cited paper's
 /// full text via the shared System One provider; verdicts merge into the
 /// citation-check sidecar and the renderer reads that file.
-#[cfg(feature = "desktop")]
 fn claim_check_runner(
     center: crate::features::jobs::JobCenter,
     app: tauri::AppHandle,
@@ -214,7 +206,6 @@ fn claim_check_runner(
 /// direct tokio spawn otherwise). Shadows the tauri-free core variant for
 /// desktop callers; the core pipeline reaches this through
 /// `agentero_core::app_handle::HostHooks::spawn_parse_after_import`.
-#[cfg(feature = "desktop")]
 pub fn spawn_parse_after_import(app: Option<&tauri::AppHandle>, vault: &Path, path_rel: &str) {
     if !agentero_core::features::paper::analyze::refs::is_paper_scope(vault, path_rel) {
         log::debug!(target: "agentero::paper", "skip refs parse for non-paper folder: {path_rel}");

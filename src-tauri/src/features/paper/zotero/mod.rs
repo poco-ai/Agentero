@@ -6,7 +6,5 @@ pub use agentero_core::features::paper::zotero::{
     ZoteroScan, ZoteroScanArgs,
 };
 
-#[cfg(feature = "desktop")]
 pub mod commands;
-#[cfg(feature = "desktop")]
 pub mod sync;

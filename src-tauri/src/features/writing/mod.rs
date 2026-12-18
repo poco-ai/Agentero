@@ -2,5 +2,4 @@
 
 pub use agentero_core::features::writing::*;
 
-#[cfg(feature = "desktop")]
 pub mod commands;

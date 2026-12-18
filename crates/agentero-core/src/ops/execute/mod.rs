@@ -6,7 +6,10 @@ mod registry;
 pub use catalog::export_selection;
 pub(crate) use catalog::regions;
 pub use registry::{operation, Permissions, ResearchOperation, ToolId};
-#[cfg(not(any(target_os = "ios", target_os = "android")))]
+#[cfg(all(
+    feature = "analytics",
+    not(any(target_os = "ios", target_os = "android"))
+))]
 mod analytics;
 mod documents;
 mod lab;
@@ -389,15 +392,21 @@ async fn dispatch(
                     tables::execute(&vault, name, &args, p.full_text)
                 }
                 AnalyticsQuery | AnalyticsExport => {
-                    #[cfg(not(any(target_os = "ios", target_os = "android")))]
+                    #[cfg(all(
+                        feature = "analytics",
+                        not(any(target_os = "ios", target_os = "android"))
+                    ))]
                     {
                         analytics::execute(&vault, name, &args)
                     }
-                    #[cfg(any(target_os = "ios", target_os = "android"))]
+                    #[cfg(not(all(
+                        feature = "analytics",
+                        not(any(target_os = "ios", target_os = "android"))
+                    )))]
                     {
                         Err(AppError::domain(
                             "host_unavailable",
-                            "Analytics requires a desktop host",
+                            "Analytics requires a desktop host with the analytics feature enabled",
                         ))
                     }
                 }

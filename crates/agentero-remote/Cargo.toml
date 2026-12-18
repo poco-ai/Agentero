@@ -9,22 +9,22 @@ publish = false
 
 [dependencies]
 agentero-core = { path = "../agentero-core" }
-async-trait = "0.1.91"
-chrono = { version = "0.4.46", default-features = false, features = ["clock", "std", "serde"] }
+async-trait = { workspace = true }
+chrono = { workspace = true }
 dirs = { workspace = true }
-futures-util = { version = "0.3.34", features = ["sink"] }
-hex = "0.4.3"
+futures-util = { workspace = true, features = ["sink"] }
+hex = { workspace = true }
 log = { workspace = true }
-rusqlite = { version = "0.44.0", features = ["bundled", "backup"] }
+rusqlite = { workspace = true, features = ["backup"] }
 serde = { workspace = true }
 serde_json = { workspace = true }
-sha2 = "0.11.3"
-specta = { version = "=2.0.0-rc.29", features = ["derive", "chrono04"] }
+sha2 = { workspace = true }
+specta = { workspace = true, features = ["chrono04"] }
 tempfile = { workspace = true }
 tokio = { workspace = true, features = ["fs", "rt", "sync", "process", "io-util", "time", "macros"] }
-uuid = { version = "1.29.3", features = ["v4", "serde"] }
-walkdir = "3.1.1"
-which = "8.0.7"
+uuid = { workspace = true, features = ["serde"] }
+walkdir = { workspace = true }
+which = { workspace = true }
 
 # openssh / sendfd are Unix-only (ControlMaster fd passing). Remote vault SFTP
 # is therefore unavailable on Windows until a portable backend lands.

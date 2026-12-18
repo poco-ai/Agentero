@@ -8,24 +8,17 @@
 
 pub use agentero_core::features::open_request::*;
 
-#[cfg(feature = "desktop")]
 pub mod commands;
 
-#[cfg(feature = "desktop")]
 use crate::app::events_contract::{
     emit_window, UiRequestEvent, VaultOpenErrorEvent, VaultOpenRequestEvent,
 };
-#[cfg(feature = "desktop")]
 use crate::core::error::AppError;
-#[cfg(feature = "desktop")]
 use std::path::Path;
-#[cfg(feature = "desktop")]
 use tauri::{AppHandle, Manager, Runtime};
-#[cfg(feature = "desktop")]
 use tauri_plugin_fs::FsExt;
 
 /// Validate local directory, allow fs scope, store pending, emit + focus window.
-#[cfg(feature = "desktop")]
 pub fn handle_open_path<R: Runtime>(app: &AppHandle<R>, path: &Path) -> Result<String, AppError> {
     let canonical = validate_open_dir(path)?;
     let path_str = canonical.to_string_lossy().to_string();
@@ -56,7 +49,6 @@ pub fn handle_open_path<R: Runtime>(app: &AppHandle<R>, path: &Path) -> Result<S
 }
 
 /// Validate a workspace UI action, allow fs scope, store pending, emit + focus.
-#[cfg(feature = "desktop")]
 pub fn handle_ui_request<R: Runtime>(
     app: &AppHandle<R>,
     req: UiRequestPayload,
@@ -104,7 +96,6 @@ pub fn handle_ui_request<R: Runtime>(
 }
 
 /// Stable dedupe key for a UI request (watcher double-write guard).
-#[cfg(feature = "desktop")]
 fn ui_request_key(req: &UiRequestPayload) -> String {
     format!(
         "{}|{}|{}|{}|{}|{}|{}",
@@ -119,7 +110,6 @@ fn ui_request_key(req: &UiRequestPayload) -> String {
 }
 
 /// Emit the shared `vault:open-error` toast payload to the target workspace window.
-#[cfg(feature = "desktop")]
 fn emit_open_error<R: Runtime>(app: &AppHandle<R>, message: &str) {
     let target_label = target_workspace_label(app);
     let _ = emit_window(
@@ -132,7 +122,6 @@ fn emit_open_error<R: Runtime>(app: &AppHandle<R>, message: &str) {
 }
 
 /// Handle one or more deep-link URLs; non-open URLs are ignored with a warning.
-#[cfg(feature = "desktop")]
 pub fn handle_deep_link_urls<R: Runtime>(app: &AppHandle<R>, urls: &[String]) {
     for raw in urls {
         // Auth callbacks belong to the identity plugin. Never log their one-use
@@ -186,7 +175,6 @@ pub fn handle_deep_link_urls<R: Runtime>(app: &AppHandle<R>, urls: &[String]) {
 /// Handle CLI argv: `agentero://` URLs (second instance / Windows / Linux) and
 /// bare directory paths (shell integrations such as the Finder Quick Action or
 /// Explorer context menu pass the folder directly).
-#[cfg(feature = "desktop")]
 pub fn handle_argv_urls<R: Runtime>(app: &AppHandle<R>, argv: &[String]) {
     let (urls, dir) = collect_open_args(argv);
     if !urls.is_empty() {
@@ -204,7 +192,6 @@ pub fn handle_argv_urls<R: Runtime>(app: &AppHandle<R>, argv: &[String]) {
     }
 }
 
-#[cfg(feature = "desktop")]
 fn target_workspace_window<R: Runtime>(app: &AppHandle<R>) -> Option<tauri::WebviewWindow<R>> {
     app.get_webview_window("main").or_else(|| {
         let mut candidates: Vec<(String, tauri::WebviewWindow<R>)> = app
@@ -224,14 +211,12 @@ fn target_workspace_window<R: Runtime>(app: &AppHandle<R>) -> Option<tauri::Webv
     })
 }
 
-#[cfg(feature = "desktop")]
 fn target_workspace_label<R: Runtime>(app: &AppHandle<R>) -> String {
     target_workspace_window(app)
         .map(|win| win.label().to_string())
         .unwrap_or_else(|| "main".to_string())
 }
 
-#[cfg(feature = "desktop")]
 fn focus_main_window<R: Runtime>(app: &AppHandle<R>) -> String {
     let target = target_workspace_window(app);
     let target_label = target
@@ -261,7 +246,6 @@ fn focus_main_window<R: Runtime>(app: &AppHandle<R>) -> String {
     target_label
 }
 
-#[cfg(feature = "desktop")]
 fn trunc(s: &str) -> String {
     const MAX: usize = 200;
     if s.len() <= MAX {
@@ -272,7 +256,6 @@ fn trunc(s: &str) -> String {
 }
 
 /// Poll the CLI open-request files and forward into the normal open pipeline.
-#[cfg(feature = "desktop")]
 pub fn spawn_cli_open_request_watcher<R: Runtime>(app: AppHandle<R>) {
     tauri::async_runtime::spawn(async move {
         let mut last_handled: Option<String> = None;

@@ -6,6 +6,7 @@ use rmcp::model::*;
 use rmcp::service::{RequestContext, RoleServer};
 use rmcp::{ErrorData as McpError, ServerHandler, ServiceExt};
 use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock};
 
@@ -151,8 +152,7 @@ impl ResearchServer {
         }
         if let Some((cite, fingerprint)) = replay {
             let text = value["text"].as_str().unwrap_or_default();
-            if fingerprint != ring::digest::digest(&ring::digest::SHA256, text.as_bytes()).as_ref()
-            {
+            if fingerprint.as_slice() != Sha256::digest(text.as_bytes()).as_slice() {
                 return Err(AppError::domain(
                     "stale_citation",
                     "The issued excerpt has changed",

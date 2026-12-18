@@ -4,5 +4,4 @@
 
 pub use agentero_core::features::vault::doctor::*;
 
-#[cfg(feature = "desktop")]
 pub mod commands;

@@ -900,7 +900,6 @@ async fn dispatch_rpc(
         #[cfg(not(target_os = "ios"))]
         "mobile_import" => super::mobile::import(vault_root, &params).await,
         "mobile_browse" => super::mobile::browse(vault_root, &params),
-        #[cfg(feature = "desktop")]
         "mobile_jobs" => {
             let jobs = app
                 .state::<crate::features::jobs::JobCenter>()
