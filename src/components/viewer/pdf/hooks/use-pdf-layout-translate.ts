@@ -364,9 +364,9 @@ export function usePdfLayoutTranslate({
 		(options?: { stopTypeset?: boolean }) => {
 			if (layoutTranslateWaitTargetRef.current) cancelWaitingLayout();
 			stopLayoutTranslate(options?.stopTypeset ?? false);
-			cancelPaperLayoutTranslateTasks(paperRelPath);
+			cancelPaperLayoutTranslateTasks(vaultPath, paperRelPath);
 		},
-		[cancelWaitingLayout, paperRelPath, stopLayoutTranslate],
+		[cancelWaitingLayout, vaultPath, paperRelPath, stopLayoutTranslate],
 	);
 
 	const enterWaitingLayout = useCallback(
@@ -640,6 +640,7 @@ export function usePdfLayoutTranslate({
 			void (async () => {
 				if (!force && runScopeIds.length === 0 && !reanalyzeLayout) {
 					const cached = await tryHydrateCachedDocumentTranslation({
+						vaultPath,
 						docId,
 						paperAbsPath,
 						paperRelPath,
@@ -695,6 +696,7 @@ export function usePdfLayoutTranslate({
 		},
 		[
 			attachSharedTranslate,
+			vaultPath,
 			beginRun,
 			paperAbsPath,
 			paperRelPath,

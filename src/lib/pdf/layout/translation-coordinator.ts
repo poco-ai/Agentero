@@ -6,8 +6,12 @@
 
 import type { JobSnapshot } from "@/generated/bindings";
 import i18n from "@/i18n";
-import { sameRelPaperPath } from "@/lib/core/path";
-import { backgroundTasksStore } from "@/lib/jobs/background-tasks";
+import { matchesVault, sameRelPaperPath } from "@/lib/core/path";
+import {
+	activeJobs,
+	initialActiveJobs,
+	subscribeJobs,
+} from "@/lib/jobs/job-store";
 import { cancelTask } from "@/lib/jobs/tasks";
 import {
 	buildLayoutDocumentResult,
@@ -228,31 +232,42 @@ export function settleRetry(
  * of stopping at its cached sidecar: the reader toolbar no longer shows a
  * second meter there, so an unfollowed job would run unseen and unstoppable.
  */
-export function hasLiveLayoutTranslateJob(
+function paperTranslationJobs(
+	jobs: JobSnapshot[],
+	vaultPath: string | null | undefined,
 	paperRelPath: string | null | undefined,
-): boolean {
-	if (!paperRelPath) return false;
-	return backgroundTasksStore
-		.getState()
-		.tasks.some(
-			(task) =>
-				task.kind === "layoutTranslate" &&
-				(task.status === "running" || task.status === "queued") &&
-				sameRelPaperPath(task.paperPath ?? null, paperRelPath),
-		);
+) {
+	if (!vaultPath || !paperRelPath) return [];
+	return jobs.filter(
+		(job) =>
+			job.kind === "layoutTranslate" &&
+			(job.state === "running" || job.state === "queued") &&
+			matchesVault(vaultPath, job.vaultId, job.vaultPath) &&
+			sameRelPaperPath(job.paperPath, paperRelPath),
+	);
+}
+
+async function hasLiveLayoutTranslateJob(
+	vaultPath: string | null | undefined,
+	paperRelPath: string | null | undefined,
+): Promise<boolean> {
+	// Document windows observe JobCenter without mounting the task panel.
+	const release = subscribeJobs(() => {});
+	try {
+		const jobs = await initialActiveJobs().catch(() => activeJobs());
+		return paperTranslationJobs(jobs, vaultPath, paperRelPath).length > 0;
+	} finally {
+		release();
+	}
 }
 
 /** Cancel all running or queued `layoutTranslate` Host tasks for this paper. */
 export function cancelPaperLayoutTranslateTasks(
+	vaultPath: string | null | undefined,
 	paperRelPath: string | null | undefined,
 ): void {
-	if (!paperRelPath) return;
-	for (const task of backgroundTasksStore.getState().tasks) {
-		if (task.kind !== "layoutTranslate") continue;
-		if (task.status !== "running" && task.status !== "queued") continue;
-		if (!sameRelPaperPath(task.paperPath ?? null, paperRelPath)) continue;
-		cancelTask(task.id);
-	}
+	for (const job of paperTranslationJobs(activeJobs(), vaultPath, paperRelPath))
+		cancelTask(job.id);
 }
 
 export function readCompactTranslationWireMeta(
@@ -482,6 +497,7 @@ export function buildRetrySeedAndJob(
  * the painted job when cached blocks can be shown without queueing a Host job.
  */
 export async function tryHydrateCachedDocumentTranslation(options: {
+	vaultPath: string | null | undefined;
 	docId: string;
 	paperAbsPath: string | null | undefined;
 	paperRelPath: string | null | undefined;
@@ -550,7 +566,11 @@ export async function tryHydrateCachedDocumentTranslation(options: {
 	// Cached blocks paint immediately, but a live job still has to be
 	// followed: stopping here would leave the pane on the sidecar while
 	// the real job runs.
-	if (!hydration.fromCache || hasLiveLayoutTranslateJob(paperRelPath)) {
+	if (
+		!hydration.fromCache ||
+		(await hasLiveLayoutTranslateJob(options.vaultPath, paperRelPath)) ||
+		signal.aborted
+	) {
 		return { hit: false };
 	}
 	const painted = layoutTranslateJobPatch({

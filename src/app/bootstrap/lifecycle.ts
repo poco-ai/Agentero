@@ -9,6 +9,7 @@ import {
 	notifyJobTerminal,
 	ownsJobTerminalNotification,
 } from "@/app/bootstrap/job-notifications";
+import { registerPdfTurnFinalizers } from "@/app/bootstrap/pdf-turn-finalizers";
 import {
 	noteCommittedLibraryList,
 	noteCommittedPaths,
@@ -19,10 +20,6 @@ import { commands } from "@/generated/bindings";
 import i18n from "@/i18n";
 import { clearAgentVaultState } from "@/lib/agent/agent-session-store";
 import { rebaseAgentWindowForVaultSwitch } from "@/lib/agent/agent-window";
-import {
-	type AgentTurnFinalizationOutcome,
-	registerAgentTurnFinalizer,
-} from "@/lib/agent/runtime/turn-finalizers";
 import { sessionMetaStore } from "@/lib/agent/session-meta-store";
 import { closeZenWorkspace } from "@/lib/agent/zen-store";
 import { matchesVault } from "@/lib/core/path";
@@ -46,20 +43,7 @@ import {
 	refreshLibrary,
 } from "@/lib/paper/library-store";
 import { reconcileExternalLibraryChange } from "@/lib/paper/library-sync";
-import {
-	completeTrace,
-	failTrace,
-	readPdfVisualTrace,
-	takePendingVisualTraces,
-	writePdfVisualTrace,
-} from "@/lib/pdf/agent-trace";
 import { clearAnnotationsVaultState } from "@/lib/pdf/annotations-store";
-import {
-	appendAskAssistantMessage,
-	readPdfAskThread,
-	takePendingAskThreads,
-	writePdfAskThread,
-} from "@/lib/pdf/ask";
 import { clearLayoutVaultState } from "@/lib/pdf/layout/store";
 import { callCommand } from "@/lib/platform/ipc";
 import { perfActive, perfFollow } from "@/lib/platform/perf";
@@ -101,76 +85,11 @@ import {
 	syncRenamedPaperTabs,
 } from "@/lib/workspace/actions";
 
-async function finalizePdfVisualTraces(
-	runtimeSessionId: string,
-	outcome: AgentTurnFinalizationOutcome,
-): Promise<void> {
-	const pending = takePendingVisualTraces(runtimeSessionId);
-	if (!pending.length) return;
-	await Promise.all(
-		pending.map(async ({ paperAbsPath, traceId }) => {
-			try {
-				const current = await readPdfVisualTrace(paperAbsPath, traceId);
-				if (!current) return;
-				const next =
-					outcome.kind === "completed"
-						? completeTrace(current, {
-								providerSessionId: outcome.providerSessionId ?? undefined,
-								answerSnapshot: outcome.answerSnapshot,
-								sources: outcome.sources,
-							})
-						: failTrace(current, {
-								error: outcome.error,
-								providerSessionId: outcome.providerSessionId ?? undefined,
-								answerSnapshot: outcome.answerSnapshot,
-							});
-				await writePdfVisualTrace(paperAbsPath, next);
-			} catch {
-				// Trace persistence is best-effort; chat already settled.
-			}
-		}),
-	);
-}
-
-async function finalizePdfAskThreads(
-	runtimeSessionId: string,
-	outcome: AgentTurnFinalizationOutcome,
-): Promise<void> {
-	const pending = takePendingAskThreads(runtimeSessionId);
-	if (!pending.length) return;
-	const content =
-		outcome.kind === "completed"
-			? (outcome.answerSnapshot ?? "").trim()
-			: (outcome.answerSnapshot ?? outcome.error).trim() || outcome.error;
-	if (!content) return;
-	const sources =
-		outcome.kind === "completed" && outcome.sources?.length
-			? outcome.sources.map((uri) => ({ uri }))
-			: undefined;
-	await Promise.all(
-		pending.map(async ({ paperAbsPath, threadId }) => {
-			try {
-				const current = await readPdfAskThread(paperAbsPath, threadId);
-				if (!current) return;
-				const next = appendAskAssistantMessage(current, {
-					content,
-					agentSessionId: runtimeSessionId,
-					sources,
-				});
-				await writePdfAskThread(paperAbsPath, next);
-			} catch {
-				// Ask card persistence is best-effort; chat already settled.
-			}
-		}),
-	);
-}
-
 export function registerLifecycleHandlers(): () => void {
 	registerActiveVaultLookup(getVaultPath);
 	registerExternalLibraryReconciler(reconcileExternalLibraryChange);
 	const offs = [
-		registerAgentTurnFinalizer(finalizePdfVisualTraces),
-		registerAgentTurnFinalizer(finalizePdfAskThreads),
+		registerPdfTurnFinalizers(),
 		startTexProjectIndex(),
 		// Full-document layout translation runs for minutes with the user
 		// elsewhere, so its terminal state gets an audio cue. Other job kinds

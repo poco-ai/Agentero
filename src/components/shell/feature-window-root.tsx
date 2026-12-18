@@ -8,6 +8,7 @@ import {
 	useState,
 } from "react";
 import { useTranslation } from "react-i18next";
+import { registerPdfTurnFinalizers } from "@/app/bootstrap/pdf-turn-finalizers";
 import {
 	noteExternalLibraryPaths,
 	noteTreePaths,
@@ -282,6 +283,7 @@ function FeatureAnnotations({
 
 export function FeatureWindowRoot() {
 	useInteractiveTasks();
+	useEffect(registerPdfTurnFinalizers, []);
 	useSaveOnWindowClose();
 	useExternalFileDrop({ allowImport: false });
 
