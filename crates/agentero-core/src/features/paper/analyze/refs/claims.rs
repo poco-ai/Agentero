@@ -359,22 +359,25 @@ fn extract_claims_from_tex(sources: &[String], sidecar: &CiteSidecar) -> Vec<Cla
         .iter()
         .filter_map(|c| c.raw_key.as_deref().map(|k| (k, c)))
         .collect();
-    let text = sources.join("\n");
     let mut claims = Vec::new();
-    for occurrence in find_cite_commands(&text) {
-        let sentence = sentence_around(&text, occurrence.at);
-        if sentence.chars().count() < 20 {
-            continue; // Fragments and section titles are not claims.
-        }
-        for key in &occurrence.keys {
-            let Some(citation) = by_key.get(key.as_str()) else {
-                continue;
-            };
-            claims.push(ClaimCandidate {
-                claim_id: String::new(),
-                sentence: sentence.clone(),
-                citation_id: citation.id.clone(),
-            });
+    // One file at a time: a sentence never spans two files, and the tail of
+    // one file must not leak into a claim that opens the next.
+    for text in sources {
+        for occurrence in find_cite_commands(text) {
+            let sentence = sentence_around(text, occurrence.at);
+            if sentence.chars().count() < 20 {
+                continue; // Fragments and section titles are not claims.
+            }
+            for key in &occurrence.keys {
+                let Some(citation) = by_key.get(key.as_str()) else {
+                    continue;
+                };
+                claims.push(ClaimCandidate {
+                    claim_id: String::new(),
+                    sentence: sentence.clone(),
+                    citation_id: citation.id.clone(),
+                });
+            }
         }
     }
     claims
@@ -909,6 +912,20 @@ We build on \citet[AlexNet]{early} and on the transformer of \cite{vit}.
         let tex = "A. Vaswani et al. showed that attention works \\cite{a}. Next.";
         let at = tex.find("\\cite{a}").expect("cite");
         assert!(sentence_around(tex, at).contains("attention works"));
+    }
+
+    #[test]
+    fn a_claim_never_spans_two_source_files() {
+        let sidecar = sidecar_with(&[("cite-a", "a")]);
+        let first = "Earlier work used fixed vocabularies.".to_string();
+        let second = "Deep models segment anything \\cite{a}.".to_string();
+        let claims = extract_claims_from_tex(&[first, second], &sidecar);
+        assert_eq!(claims.len(), 1);
+        assert!(
+            claims[0].sentence.starts_with("Deep models"),
+            "the previous file leaked in: {:?}",
+            claims[0].sentence
+        );
     }
 
     #[test]
