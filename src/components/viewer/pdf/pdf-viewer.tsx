@@ -65,6 +65,7 @@ import { PdfOutlinePanel } from "@/components/viewer/pdf/chrome/pdf-outline-pane
 import { PdfReferencesPanel } from "@/components/viewer/pdf/chrome/pdf-references-panel";
 import { PdfToolbar } from "@/components/viewer/pdf/chrome/pdf-toolbar";
 import { usePdfEngineContext } from "@/components/viewer/pdf/engine-provider";
+import { usePaperReadingProgress } from "@/components/viewer/pdf/hooks/use-paper-reading-progress";
 import { usePdfActiveAnchors } from "@/components/viewer/pdf/hooks/use-pdf-active-anchors";
 import { usePdfAskThreads } from "@/components/viewer/pdf/hooks/use-pdf-ask-threads";
 import {
@@ -920,6 +921,16 @@ function PdfViewerInner({
 		zoomRef: zoomCapRef,
 		reloadPositionRef,
 		readerRef,
+	});
+
+	// Reading progress belongs to the paper's own PDF, not to a translation
+	// pane or an embedded preview of somebody else's attachment.
+	usePaperReadingProgress({
+		vaultPath,
+		paperRelPath,
+		currentPage,
+		totalPages,
+		enabled: !plainViewer && !translationPane,
 	});
 
 	// Return to the source block after the PDF layers are visible again.

@@ -18,6 +18,7 @@ import { callApi, callApiResult } from "@/lib/core/ipc";
 import { normalizeRelPath } from "@/lib/core/path";
 import { perfOp } from "@/lib/core/perf";
 import { isTauri } from "@/lib/core/tauri";
+import type { PaperReadingProgress } from "@/lib/paper/reading-progress";
 import type {
 	PaperLibraryRow,
 	PaperMetadata,
@@ -225,6 +226,77 @@ export async function savePaperPageCounts(
 	} catch {
 		// Cache write failure is invisible by design; next load retries.
 	}
+}
+
+/**
+ * Reading progress for every paper that has one (catalog side table
+ * `paper_reading_progress`). Remote vaults keep no local progress.
+ */
+export async function listReadingProgress(
+	vaultPath: string,
+): Promise<Map<string, PaperReadingProgress>> {
+	if (!isTauri()) return new Map();
+	const { isRemoteVaultHandle } = await import(
+		"@/lib/vault/remote/remote-vault"
+	);
+	if (isRemoteVaultHandle(vaultPath)) return new Map();
+	try {
+		const progress = await callApi(
+			() => commands.paperReadingProgressList({ vaultPath }),
+			{ fallback: "paper_reading_progress_list failed" },
+		);
+		return new Map(Object.entries(progress ?? {}));
+	} catch {
+		return new Map();
+	}
+}
+
+/**
+ * Record the page the reader is on. Best-effort: the viewer debounces, and a
+ * failed write simply means the next page turn tries again.
+ */
+export async function saveReadingProgress(
+	vaultPath: string,
+	path: string,
+	currentPage: number,
+	pageCount: number,
+): Promise<PaperReadingProgress | null> {
+	if (!isTauri()) return null;
+	const { isRemoteVaultHandle } = await import(
+		"@/lib/vault/remote/remote-vault"
+	);
+	if (isRemoteVaultHandle(vaultPath)) return null;
+	try {
+		return await callApi(
+			() =>
+				commands.paperReadingProgressSet({
+					vaultPath,
+					path,
+					currentPage,
+					pageCount,
+				}),
+			{ fallback: "paper_reading_progress_set failed" },
+		);
+	} catch {
+		return null;
+	}
+}
+
+/** Mark a paper finished, or back to unfinished. Pages read are kept. */
+export async function setPaperReadingFinished(
+	vaultPath: string,
+	path: string,
+	finished: boolean,
+): Promise<PaperReadingProgress | null> {
+	if (!isTauri()) return null;
+	const { isRemoteVaultHandle } = await import(
+		"@/lib/vault/remote/remote-vault"
+	);
+	if (isRemoteVaultHandle(vaultPath)) return null;
+	return await callApi(
+		() => commands.paperReadingFinishedSet({ vaultPath, path, finished }),
+		{ fallback: "paper_reading_finished_set failed" },
+	);
 }
 
 export type { TrashResult };
