@@ -878,7 +878,8 @@ function ClaimCard({
 	const evidence = claim.evidence ?? "";
 	const sourceLabel =
 		claim.evidenceSource === "library" ||
-		claim.evidenceSource === "open-access-pdf"
+		claim.evidenceSource === "open-access-pdf" ||
+		claim.evidenceSource === "attached"
 			? t(`references.claimsEvidenceSource.${claim.evidenceSource}`)
 			: null;
 	const needsText =

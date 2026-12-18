@@ -271,7 +271,8 @@
 		"claimsCopyEvidence": "复制证据",
 		"claimsEvidenceSource": {
 			"library": "库内全文",
-			"open-access-pdf": "开放获取 PDF"
+			"open-access-pdf": "开放获取 PDF",
+			"attached": "你提供的全文"
 		},
 		"checkShowAllIssues": "显示全部问题",
 		"claimsOpenCited": "打开被引论文",

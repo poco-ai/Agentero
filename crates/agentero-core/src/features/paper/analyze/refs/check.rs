@@ -227,7 +227,7 @@ fn raw_title_guess(raw: &str) -> Option<String> {
 /// could answer failed (network / rate limit).
 async fn resolve_reference(
     citation: &super::Citation,
-) -> Result<Option<(ApiPaper, &'static str, MatchBasis)>, AppError> {
+) -> Result<Option<(ApiPaper, &'static str, MatchBasis)>, ResolveFailure> {
     let m = &citation.metadata;
     let doi = m.doi.as_deref().map(str::trim).filter(|s| !s.is_empty());
     let arxiv = m
@@ -347,14 +347,68 @@ async fn resolve_reference(
         .as_ref()
         .is_some_and(|e| matches!(e, ApiError::RateLimited))
     {
-        return Err(last_error.expect("checked").into());
+        return Err(ResolveFailure::RateLimited(
+            last_error.expect("checked").into(),
+        ));
     }
     if !answered {
         if let Some(error) = last_error {
-            return Err(error.into());
+            return Err(ResolveFailure::Other(error.into()));
         }
     }
     Ok(None)
+}
+
+/// Why one reference could not be resolved. A rate-limited source asks to be
+/// asked again; anything else is final.
+enum ResolveFailure {
+    RateLimited(AppError),
+    Other(AppError),
+}
+
+impl ResolveFailure {
+    fn into_message(self) -> String {
+        match self {
+            Self::RateLimited(error) | Self::Other(error) => error.to_string(),
+        }
+    }
+}
+
+/// Wait before each in-run retry of a rate-limited lookup.
+const RATE_LIMIT_BACKOFF: [std::time::Duration; 2] = [
+    std::time::Duration::from_millis(1500),
+    std::time::Duration::from_millis(4000),
+];
+
+/// Retry a rate-limited lookup inside the run. Filing it as a failed
+/// reference would hand the user a red "lookup failed" they can only clear
+/// by re-running the check a minute later — which is what the databases ask
+/// for anyway. Cancelling ends the retries immediately.
+async fn with_rate_limit_retry<T, F, Fut>(
+    mut lookup: F,
+    cancelled: &Option<std::sync::Arc<dyn Fn() -> bool + Send + Sync>>,
+    backoff: &[std::time::Duration],
+) -> Result<T, ResolveFailure>
+where
+    F: FnMut() -> Fut,
+    Fut: std::future::Future<Output = Result<T, ResolveFailure>>,
+{
+    let mut attempt = 0;
+    loop {
+        match lookup().await {
+            Err(ResolveFailure::RateLimited(error)) if attempt < backoff.len() => {
+                if cancelled
+                    .as_ref()
+                    .is_some_and(|is_cancelled| is_cancelled())
+                {
+                    return Err(ResolveFailure::RateLimited(error));
+                }
+                tokio::time::sleep(backoff[attempt]).await;
+                attempt += 1;
+            }
+            other => return other,
+        }
+    }
 }
 
 /// First author's family name, normalized for comparison. Handles both
@@ -753,12 +807,18 @@ pub async fn check_citations(
                 }
                 let entry = match reused {
                     Some(entry) => entry,
-                    None => match resolve_reference(&citation).await {
+                    None => match with_rate_limit_retry(
+                        || resolve_reference(&citation),
+                        &cancelled_hook,
+                        &RATE_LIMIT_BACKOFF,
+                    )
+                    .await
+                    {
                         Ok(Some((paper, source, basis))) => {
                             compare_citation(&citation, &paper, source, basis)
                         }
                         Ok(None) => not_found_entry(&citation),
-                        Err(e) => error_entry(&citation, e.to_string()),
+                        Err(failure) => error_entry(&citation, failure.into_message()),
                     },
                 };
                 let done_now = done_counter.fetch_add(1, Ordering::Relaxed) + 1;
@@ -1265,5 +1325,67 @@ mod tests {
         assert!(!retry.contains("a"));
         // Without an earlier run there is nothing to keep.
         assert_eq!(resolve_targets(&citations, None, true).len(), 3);
+    }
+
+    #[tokio::test]
+    async fn rate_limited_lookups_are_retried_before_they_fail() {
+        let calls = AtomicUsize::new(0);
+        let backoff = [
+            std::time::Duration::from_millis(1),
+            std::time::Duration::from_millis(1),
+        ];
+        let result: Result<(), ResolveFailure> = with_rate_limit_retry(
+            || {
+                let attempt = calls.fetch_add(1, Ordering::Relaxed);
+                async move {
+                    if attempt < 2 {
+                        Err(ResolveFailure::RateLimited(AppError::message("429")))
+                    } else {
+                        Ok(())
+                    }
+                }
+            },
+            &None,
+            &backoff,
+        )
+        .await;
+        assert!(result.is_ok());
+        assert_eq!(calls.load(Ordering::Relaxed), 3);
+    }
+
+    #[tokio::test]
+    async fn a_cancelled_run_stops_retrying() {
+        let calls = AtomicUsize::new(0);
+        let cancelled: Option<std::sync::Arc<dyn Fn() -> bool + Send + Sync>> =
+            Some(std::sync::Arc::new(|| true));
+        let backoff = [std::time::Duration::from_millis(1)];
+        let result: Result<(), ResolveFailure> = with_rate_limit_retry(
+            || {
+                calls.fetch_add(1, Ordering::Relaxed);
+                async { Err(ResolveFailure::RateLimited(AppError::message("429"))) }
+            },
+            &cancelled,
+            &backoff,
+        )
+        .await;
+        assert!(result.is_err());
+        assert_eq!(calls.load(Ordering::Relaxed), 1);
+    }
+
+    #[tokio::test]
+    async fn a_final_failure_is_not_retried() {
+        let calls = AtomicUsize::new(0);
+        let backoff = [std::time::Duration::from_millis(1)];
+        let result: Result<(), ResolveFailure> = with_rate_limit_retry(
+            || {
+                calls.fetch_add(1, Ordering::Relaxed);
+                async { Err(ResolveFailure::Other(AppError::message("network"))) }
+            },
+            &None,
+            &backoff,
+        )
+        .await;
+        assert!(result.is_err());
+        assert_eq!(calls.load(Ordering::Relaxed), 1);
     }
 }

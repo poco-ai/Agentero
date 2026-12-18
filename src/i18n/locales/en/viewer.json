@@ -271,7 +271,8 @@
 		"claimsCopyEvidence": "Copy evidence",
 		"claimsEvidenceSource": {
 			"library": "Library full text",
-			"open-access-pdf": "Open-access PDF"
+			"open-access-pdf": "Open-access PDF",
+			"attached": "Full text you attached"
 		},
 		"checkShowAllIssues": "Show all issues",
 		"claimsOpenCited": "Open the cited paper",

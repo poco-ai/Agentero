@@ -37,6 +37,8 @@ pub enum EvidenceSource {
     Library,
     /// The open-access PDF recorded by the tier-1 match.
     OpenAccessPdf,
+    /// A full text the user attached for this reference.
+    Attached,
 }
 
 impl EvidenceSource {
@@ -44,6 +46,7 @@ impl EvidenceSource {
         match self {
             Self::Library => "library",
             Self::OpenAccessPdf => "open-access-pdf",
+            Self::Attached => "attached",
         }
     }
 }
@@ -535,7 +538,7 @@ pub async fn claim_evidence(
     // A full text the user attached for this reference wins over everything
     // else: it is the one they vouched for.
     if let Some(text) = attached_evidence_text(vault, paper_path, &citation.id) {
-        return EvidenceOutcome::Text(text, EvidenceSource::Library);
+        return EvidenceOutcome::Text(text, EvidenceSource::Attached);
     }
     // Library paper: PAPER.md is the derived body text.
     if let Some(local) = citation.local_match.as_ref() {
