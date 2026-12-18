@@ -97,11 +97,11 @@ export const LAYOUT_PROVIDER_DEFAULT_BASE_URLS: Partial<
 	openaiCompatible: "https://api.siliconflow.cn/v1",
 };
 
-/** Model-id / tier suggestions offered as a datalist per provider. */
+/** Model-id / tier suggestions offered in the preset dropdown per provider. */
 export const PROVIDER_MODEL_PRESETS: Partial<
 	Record<LayoutProviderId, readonly string[]>
 > = {
-	paddle: ["PaddleOCR-VL-1.6", "PaddleOCR-VL-1.5"],
+	paddle: ["PaddleOCR-VL-1.8", "PaddleOCR-VL-1.6", "PaddleOCR-VL-1.5"],
 	llamaparse: ["cost_effective", "agentic", "agentic_plus", "fast"],
 	openaiCompatible: [
 		"PaddlePaddle/PaddleOCR-VL-1.5",
