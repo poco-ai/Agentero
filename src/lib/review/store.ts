@@ -10,9 +10,12 @@ import { commands, events } from "@/lib/core/bindings";
 import { errorText } from "@/lib/core/error";
 import { callApiResult } from "@/lib/core/ipc";
 import { notifyError, notifyUndo } from "@/lib/core/notify";
-import { basenameOf, normalizePath } from "@/lib/core/path";
+import { basenameOf, matchesVault, normalizePath } from "@/lib/core/path";
 import { isTauri } from "@/lib/core/tauri";
-import { listenEventSafe } from "@/lib/core/tauri-events";
+import {
+	listenEventSafe,
+	listenWindowEventSafe,
+} from "@/lib/core/tauri-events";
 import { openOrActivateSidebarTarget } from "@/lib/shell/sidebar-tabs";
 import { writeVaultFile } from "@/lib/vault";
 import { joinVaultPath } from "@/lib/vault/path";
@@ -62,7 +65,7 @@ const initialState: ReviewStoreState = {
 export const reviewStore = createStore<ReviewStoreState>(() => initialState);
 
 let diffRequestNonce = 0;
-let listenersBound = false;
+let stopReviewListeners: (() => void) | null = null;
 let refreshTimer: ReturnType<typeof setTimeout> | null = null;
 
 function applySummary(vaultPath: string, summary: ReviewSummary): void {
@@ -87,20 +90,34 @@ function scheduleReviewRefresh(vaultPath: string, delayMs = 350): void {
 }
 
 /** Bind Tauri event listeners once per window to keep pending counts live. */
-export function ensureReviewListeners(): void {
-	if (listenersBound || !isTauri()) return;
-	listenersBound = true;
-	listenEventSafe(events.vaultReviewChanged, (payload) => {
-		const active = getVaultPath();
-		if (!active) return;
-		if (normalizePath(payload.vaultPath) !== normalizePath(active)) return;
-		scheduleReviewRefresh(active, 80);
-	});
-	listenEventSafe(events.vaultFileChanged, () => {
-		const active = getVaultPath();
-		if (!active || isRemoteVaultHandle(active)) return;
-		scheduleReviewRefresh(active, 450);
-	});
+export function ensureReviewListeners(): () => void {
+	if (!isTauri()) return () => undefined;
+	if (!stopReviewListeners) {
+		const offReview = listenEventSafe(events.vaultReviewChanged, (payload) => {
+			const active = getVaultPath();
+			if (!active || !matchesVault(active, payload.vaultPath)) return;
+			scheduleReviewRefresh(active, 80);
+		});
+		const offFile = listenWindowEventSafe(
+			events.vaultFileChanged,
+			(payload) => {
+				const active = getVaultPath();
+				if (!active || isRemoteVaultHandle(active)) return;
+				if (!matchesVault(active, payload.vaultPath)) return;
+				scheduleReviewRefresh(active, 450);
+			},
+		);
+		const dispose = () => {
+			if (stopReviewListeners === dispose) stopReviewListeners = null;
+			offReview();
+			offFile();
+		};
+		stopReviewListeners = dispose;
+		void Promise.all([offReview.ready, offFile.ready]).catch(() => {
+			if (stopReviewListeners === dispose) dispose();
+		});
+	}
+	return stopReviewListeners;
 }
 
 export function clearReviewVaultState(): void {

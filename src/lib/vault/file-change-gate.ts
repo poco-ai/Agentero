@@ -8,7 +8,7 @@
 
 import { events } from "@/lib/core/bindings";
 import { logger } from "@/lib/core/logger";
-import { listenEventSafe } from "@/lib/core/tauri-events";
+import { listenWindowEventSafe } from "@/lib/core/tauri-events";
 import type { VaultFileChangedPayload } from "@/lib/vault/fs-watch";
 import {
 	isShellActive,
@@ -55,7 +55,7 @@ export function listenVaultFileChangedGated(
 		})();
 	};
 
-	const unlisten = listenEventSafe(events.vaultFileChanged, (payload) => {
+	const unlisten = listenWindowEventSafe(events.vaultFileChanged, (payload) => {
 		// Evaluate transaction echoes at arrival. A preceding rename may
 		// establish or expire a suppression window while this item is queued.
 		if (disposed || (accept && !accept(payload))) return;

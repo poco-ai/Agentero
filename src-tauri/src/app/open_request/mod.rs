@@ -41,9 +41,12 @@ pub fn handle_open_path<R: Runtime>(app: &AppHandle<R>, path: &Path) -> Result<S
     let payload = VaultOpenPayload {
         path: path_str.clone(),
     };
-    let _ = app.emit(EVENT_VAULT_OPEN_REQUEST, &payload);
-
-    focus_main_window(app);
+    let target_label = focus_main_window(app);
+    let _ = app.emit_to(
+        tauri::EventTarget::webview_window(target_label),
+        EVENT_VAULT_OPEN_REQUEST,
+        &payload,
+    );
     log::info!(
         target: "agentero::op",
         "op end vault_open_request ok=true path={}",
@@ -87,8 +90,12 @@ pub fn handle_ui_request<R: Runtime>(
         state.set(payload.clone());
     }
 
-    let _ = app.emit(EVENT_UI_REQUEST, &payload);
-    focus_main_window(app);
+    let target_label = focus_main_window(app);
+    let _ = app.emit_to(
+        tauri::EventTarget::webview_window(target_label),
+        EVENT_UI_REQUEST,
+        &payload,
+    );
     log::info!(
         target: "agentero::op",
         "op end ui_request ok=true action={} vault={} path={} window={}",
@@ -115,10 +122,12 @@ fn ui_request_key(req: &UiRequestPayload) -> String {
     )
 }
 
-/// Emit the shared `vault:open-error` toast payload.
+/// Emit the shared `vault:open-error` toast payload to the target workspace window.
 #[cfg(feature = "desktop")]
 fn emit_open_error<R: Runtime>(app: &AppHandle<R>, message: &str) {
-    let _ = app.emit(
+    let target_label = target_workspace_label(app);
+    let _ = app.emit_to(
+        tauri::EventTarget::webview_window(target_label),
         "vault:open-error",
         serde_json::json!({ "message": message }),
     );
@@ -198,8 +207,40 @@ pub fn handle_argv_urls<R: Runtime>(app: &AppHandle<R>, argv: &[String]) {
 }
 
 #[cfg(feature = "desktop")]
-fn focus_main_window<R: Runtime>(app: &AppHandle<R>) {
-    if let Some(win) = app.get_webview_window("main") {
+fn target_workspace_window<R: Runtime>(app: &AppHandle<R>) -> Option<tauri::WebviewWindow<R>> {
+    app.get_webview_window("main").or_else(|| {
+        let mut candidates: Vec<(String, tauri::WebviewWindow<R>)> = app
+            .webview_windows()
+            .into_iter()
+            .filter(|(label, _)| label.starts_with("agentero-"))
+            .collect();
+        candidates.sort_by(|(a, _), (b, _)| a.cmp(b));
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+        if let Some(pos) = candidates
+            .iter()
+            .position(|(_, win)| win.is_focused().unwrap_or(false))
+        {
+            return Some(candidates.remove(pos).1);
+        }
+        candidates.into_iter().next().map(|(_, win)| win)
+    })
+}
+
+#[cfg(feature = "desktop")]
+fn target_workspace_label<R: Runtime>(app: &AppHandle<R>) -> String {
+    target_workspace_window(app)
+        .map(|win| win.label().to_string())
+        .unwrap_or_else(|| "main".to_string())
+}
+
+#[cfg(feature = "desktop")]
+fn focus_main_window<R: Runtime>(app: &AppHandle<R>) -> String {
+    let target = target_workspace_window(app);
+    let target_label = target
+        .as_ref()
+        .map(|win| win.label().to_string())
+        .unwrap_or_else(|| "main".to_string());
+    if let Some(win) = target {
         let _ = win.show();
         // unminimize is desktop-only in Tauri (no window manager chrome on mobile).
         #[cfg(not(any(target_os = "android", target_os = "ios")))]
@@ -219,6 +260,7 @@ fn focus_main_window<R: Runtime>(app: &AppHandle<R>) {
             .stderr(std::process::Stdio::null())
             .status();
     }
+    target_label
 }
 
 #[cfg(feature = "desktop")]

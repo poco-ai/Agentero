@@ -459,31 +459,62 @@ function runTaskExecutor(
 	});
 }
 
+type RuntimeConsumer = {
+	notify: NotifyActivity | undefined;
+};
+const runtimeConsumers: RuntimeConsumer[] = [];
+let pageHideListener: (() => void) | null = null;
+
+function syncNotifyActivity(): void {
+	for (let i = runtimeConsumers.length - 1; i >= 0; i -= 1) {
+		const candidate = runtimeConsumers[i]?.notify;
+		if (candidate) {
+			notifyActivity = candidate;
+			return;
+		}
+	}
+	notifyActivity = undefined;
+}
+
 /**
- * Start the offer listener + task-panel projection. Caller owns the disposer.
+ * Start the offer listener + task-panel projection. Ref-counted so overlapping
+ * mounts/unmounts (e.g. React StrictMode or multiple surfaces) keep the runtime
+ * alive until the last consumer disposes.
  */
 export function startTaskRuntime(notify?: NotifyActivity): () => void {
-	notifyActivity = notify;
-	startJobCenterExecutorListener();
-	startJobTaskProjection();
-	startJobProgressListener();
-	// Webview close does not always run the React unmount that owns this
-	// disposer. `pagehide` is the existing window-lifetime signal.
-	const onPageHide = () => {
-		abortTaskExecutors();
-		void commands.jobRendererRelease(rendererInstance).catch(() => undefined);
-	};
-	if (typeof window !== "undefined") {
-		window.addEventListener("pagehide", onPageHide);
-	}
-	return () => {
+	const consumer: RuntimeConsumer = { notify };
+	runtimeConsumers.push(consumer);
+	syncNotifyActivity();
+	if (runtimeConsumers.length === 1) {
+		startJobCenterExecutorListener();
+		startJobTaskProjection();
+		startJobProgressListener();
+		// Webview close does not always run the React unmount that owns this
+		// disposer. `pagehide` is the existing window-lifetime signal.
+		pageHideListener = () => {
+			abortTaskExecutors();
+			void commands.jobRendererRelease(rendererInstance).catch(() => undefined);
+		};
 		if (typeof window !== "undefined") {
-			window.removeEventListener("pagehide", onPageHide);
+			window.addEventListener("pagehide", pageHideListener);
 		}
-		abortTaskExecutors();
-		notifyActivity = undefined;
-		stopJobCenterExecutorListener();
-		stopJobTaskProjection();
-		stopJobProgressListener();
+	}
+	let disposed = false;
+	return () => {
+		if (disposed) return;
+		disposed = true;
+		const idx = runtimeConsumers.indexOf(consumer);
+		if (idx >= 0) runtimeConsumers.splice(idx, 1);
+		syncNotifyActivity();
+		if (runtimeConsumers.length === 0) {
+			if (typeof window !== "undefined" && pageHideListener) {
+				window.removeEventListener("pagehide", pageHideListener);
+			}
+			pageHideListener = null;
+			abortTaskExecutors();
+			stopJobCenterExecutorListener();
+			stopJobTaskProjection();
+			stopJobProgressListener();
+		}
 	};
 }

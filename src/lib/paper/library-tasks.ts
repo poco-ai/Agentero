@@ -10,6 +10,7 @@ import type { ExportSelection } from "@/lib/core/bindings";
 import { errorText } from "@/lib/core/error";
 import { logger } from "@/lib/core/logger";
 import { notifyWarning } from "@/lib/core/notify";
+import { matchesVault } from "@/lib/core/path";
 import {
 	registerTaskHandler,
 	reportTaskPhase,
@@ -59,7 +60,7 @@ async function runCitingScanJob(ctx: TaskExecutorContext): Promise<void> {
 	);
 	// The result describes the vault it was scanned from; a switch mid-scan
 	// means the dialog would be about the wrong library.
-	if (getVaultPath() === ctx.vaultPath) setCitingScanDraft(result);
+	if (matchesVault(getVaultPath(), ctx.vaultPath)) setCitingScanDraft(result);
 }
 
 /** Wire guard for the export job's `selection` param (JSON job params). */
@@ -120,10 +121,13 @@ async function runLibraryIoJob(ctx: TaskExecutorContext): Promise<void> {
 			ctx,
 			i18n.t("sidebar:papersLibrary.importDone", { count: r.imported }),
 		);
-		await refreshTree(ctx.vaultPath);
-		await refreshLibrary();
-		if (r.imported > 0) {
-			scheduleSilentCitationBackfillAllMissing(ctx.vaultPath);
+		const activeVault = getVaultPath();
+		if (activeVault && matchesVault(activeVault, ctx.vaultPath)) {
+			await refreshTree(activeVault);
+			await refreshLibrary();
+			if (r.imported > 0) {
+				scheduleSilentCitationBackfillAllMissing(activeVault);
+			}
 		}
 		if (r.errors.length) {
 			notifyWarning(
@@ -210,7 +214,8 @@ async function runCitationRefreshJob(
 		stats.failed += report.failed;
 		stats.processed = Math.min(total, i + chunk.length);
 		if (report.updated > 0) {
-			if (getVaultPath() === ctx.vaultPath) noteCommittedLibraryList();
+			if (matchesVault(getVaultPath(), ctx.vaultPath))
+				noteCommittedLibraryList();
 		}
 		await reportStats();
 	}
@@ -268,7 +273,8 @@ async function runMetadataRefreshJob(ctx: TaskExecutorContext): Promise<void> {
 			if (Object.keys(patch).length > 0 && paper.path) {
 				await updatePaperMeta(ctx.vaultPath, paper.path, patch);
 				stats.updated++;
-				if (getVaultPath() === ctx.vaultPath) noteCommittedLibraryList();
+				if (matchesVault(getVaultPath(), ctx.vaultPath))
+					noteCommittedLibraryList();
 			} else {
 				stats.empty++;
 			}

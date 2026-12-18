@@ -7,6 +7,7 @@ import {
 } from "@/lib/core/bindings";
 import { callApi } from "@/lib/core/ipc";
 import { isTauri } from "@/lib/core/tauri";
+import { listenEventSafe } from "@/lib/core/tauri-events";
 import {
 	DEFAULT_EASY_SCHOLAR_RANKS,
 	normalizeEasyScholarRanks,
@@ -261,25 +262,35 @@ export function applyExternalSettings(raw: AppSettings): void {
 	}
 }
 
-let syncStarted = false;
+let syncDisposer: (() => void) | null = null;
 
 /**
  * Start listening for cross-window `settings:changed` broadcasts (Tauri only).
- * Called once at boot; keeps this window's cache + subscribers fresh when the
+ * Called at boot; keeps this window's cache + subscribers fresh when the
  * settings window (or another main window) persists changes.
+ *
+ * Returns a disposer for the singleton listener. If subscribing fails
+ * transiently, the cached disposer resets so a later call can retry.
  */
-export function initSettingsSync(): void {
-	if (syncStarted || !isTauri()) return;
-	syncStarted = true;
-	void (async () => {
-		try {
-			await events.settingsChanged.listen((event) => {
-				applyExternalSettings(fromSettingsWire(event.payload));
-			});
-		} catch (e) {
+export function initSettingsSync(): () => void {
+	if (!isTauri()) return () => undefined;
+	if (!syncDisposer) {
+		const disposer = listenEventSafe(events.settingsChanged, (payload) => {
+			applyExternalSettings(fromSettingsWire(payload));
+		});
+		syncDisposer = disposer;
+		void disposer.ready.catch((e) => {
+			if (syncDisposer === disposer) syncDisposer = null;
 			console.warn("[settings] sync listener failed", e);
+		});
+	}
+	const active = syncDisposer;
+	return () => {
+		if (syncDisposer === active) {
+			syncDisposer = null;
+			active();
 		}
-	})();
+	};
 }
 
 /** Awaitable save (settings UI / tests). */

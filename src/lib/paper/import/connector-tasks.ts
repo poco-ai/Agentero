@@ -10,6 +10,7 @@ import {
 } from "@/lib/core/background-tasks";
 import { type ConnectorProgress, events } from "@/lib/core/bindings";
 import { logger } from "@/lib/core/logger";
+import { matchesVault } from "@/lib/core/path";
 import { isTauri } from "@/lib/core/tauri";
 import { toSafeDisposer } from "@/lib/core/tauri-events";
 import { connectorGetStatus } from "@/lib/paper/import/connector";
@@ -18,7 +19,7 @@ import { getVaultPath, vaultStore } from "@/lib/vault/store";
 import { currentWindowLabel } from "@/lib/workspace/store";
 
 function project(event: ConnectorProgress) {
-	if (!event.key || event.vaultPath !== getVaultPath()) return;
+	if (!event.key || !matchesVault(getVaultPath(), event.vaultPath)) return;
 	const id = `connector:${event.key}`;
 	const row = getBackgroundTasksSnapshot().tasks.find((t) => t.id === id);
 	if (row && row.status !== "running") return;

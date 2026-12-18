@@ -20,7 +20,9 @@ import {
 } from "@/lib/core/bindings";
 import { callApiResult } from "@/lib/core/ipc";
 import { notifyError, notifySuccess } from "@/lib/core/notify";
-import { toSafeDisposer } from "@/lib/core/tauri-events";
+import { matchesVault } from "@/lib/core/path";
+import { isTauri } from "@/lib/core/tauri";
+import { listenWindowEventSafe } from "@/lib/core/tauri-events";
 import { campaignIdFromVirtualPath } from "@/lib/experiments/path";
 import {
 	campaignTitleFor,
@@ -319,15 +321,16 @@ export const useLabStore = create<LabState>((set, get) => ({
 
 /** Subscribe to live run updates and wakeup briefings for one local vault. */
 export function startLabListeners(vaultPath: string): () => void {
+	if (!isTauri()) return () => undefined;
 	const scope = createDisposableScope();
 
-	const updates = events.labRunUpdated.listen((ev) => {
-		if (!scope.isActive() || ev.payload.vault !== vaultPath) return;
-		const run = ev.payload.run;
+	const stopUpdates = listenWindowEventSafe(events.labRunUpdated, (payload) => {
+		if (!scope.isActive() || !matchesVault(vaultPath, payload.vault)) return;
+		const run = payload.run;
 		useLabStore.setState((s) => ({
 			runsByCampaign: mergeRunIntoMap(s.runsByCampaign, run),
 		}));
-		if (ev.payload.newMetricsCount > 0) {
+		if (payload.newMetricsCount > 0) {
 			void useLabStore.getState().loadRunMetrics({
 				vault: vaultPath,
 				campaignId: run.campaignId,
@@ -336,9 +339,8 @@ export function startLabListeners(vaultPath: string): () => void {
 		}
 	});
 
-	const wakeups = events.labWakeup.listen((ev) => {
-		if (!scope.isActive() || ev.payload.vault !== vaultPath) return;
-		const payload = ev.payload;
+	const stopWakeups = listenWindowEventSafe(events.labWakeup, (payload) => {
+		if (!scope.isActive() || !matchesVault(vaultPath, payload.vault)) return;
 		useLabStore.setState((s) => ({
 			wakeupHistory: [payload, ...s.wakeupHistory].slice(0, 50),
 		}));
@@ -372,9 +374,9 @@ export function startLabListeners(vaultPath: string): () => void {
 		});
 	});
 
-	scope.onDispose(toSafeDisposer(updates));
-	scope.onDispose(toSafeDisposer(wakeups));
-	void Promise.all([updates, wakeups])
+	scope.onDispose(stopUpdates);
+	scope.onDispose(stopWakeups);
+	void Promise.all([stopUpdates.ready, stopWakeups.ready])
 		.then(async () => {
 			if (scope.isActive())
 				await callApiResult(() => commands.labStartPolling(vaultPath));

@@ -10,6 +10,7 @@ import { commands, type JobKind } from "@/lib/core/bindings";
 import { errorText } from "@/lib/core/error";
 import { callApiResult } from "@/lib/core/ipc";
 import { notifyError } from "@/lib/core/notify";
+import { matchesVault } from "@/lib/core/path";
 import type {
 	GraphGhostNode,
 	GraphNoteNode,
@@ -222,11 +223,20 @@ export function KnowledgeGraph({
 		if (!vaultPath) return;
 		const trigger = () => scheduleRefresh(vaultPath);
 		const unsubs = [
-			lifecycle.on("paper:imported", trigger),
-			lifecycle.on("paper:assets-ready", trigger),
-			lifecycle.on("paper:renamed", trigger),
+			lifecycle.on("paper:imported", ({ vaultId }) => {
+				if (matchesVault(vaultPath, vaultId)) trigger();
+			}),
+			lifecycle.on("paper:assets-ready", ({ vaultId }) => {
+				if (matchesVault(vaultPath, vaultId)) trigger();
+			}),
+			lifecycle.on("paper:renamed", ({ vaultId }) => {
+				if (matchesVault(vaultPath, vaultId)) trigger();
+			}),
 			lifecycle.on("job:completed", (payload) => {
-				if (GRAPH_RELEVANT_JOB_KINDS.has(payload.kind)) {
+				if (
+					GRAPH_RELEVANT_JOB_KINDS.has(payload.kind) &&
+					matchesVault(vaultPath, payload.vaultId)
+				) {
 					trigger();
 				}
 			}),

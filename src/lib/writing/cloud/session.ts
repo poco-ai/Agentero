@@ -3,8 +3,8 @@ import { Awareness } from "y-protocols/awareness";
 import type * as Y from "yjs";
 import i18n from "@/i18n";
 import { events } from "@/lib/core/bindings";
-import { normalizePath } from "@/lib/core/path";
-import { listenEventSafe } from "@/lib/core/tauri-events";
+import { matchesVault, normalizePath } from "@/lib/core/path";
+import { listenWindowEventSafe } from "@/lib/core/tauri-events";
 import { invalidateTexProjectIndex } from "@/lib/tex/project-index";
 import { refreshTree } from "@/lib/vault/store";
 import {
@@ -99,18 +99,22 @@ export class WritingCheckoutSession {
 		};
 		this.document.on("update", this.onUpdate);
 		projectFiles(this.document).observeDeep(this.invalidateFileIndex);
-		this.stopWatch = listenEventSafe(events.vaultFileChanged, (payload) => {
-			const root = normalizePath(this.project.directory);
-			if (
-				!payload.paths.some((path) => {
-					const normalized = normalizePath(path);
-					return normalized === root || normalized.startsWith(`${root}/`);
-				})
-			)
-				return;
-			this.dirtyRevision++;
-			this.scheduleProjection(150);
-		});
+		this.stopWatch = listenWindowEventSafe(
+			events.vaultFileChanged,
+			(payload) => {
+				if (!matchesVault(this.vault, payload.vaultPath)) return;
+				const root = normalizePath(this.project.directory);
+				if (
+					!payload.paths.some((path) => {
+						const normalized = normalizePath(path);
+						return normalized === root || normalized.startsWith(`${root}/`);
+					})
+				)
+					return;
+				this.dirtyRevision++;
+				this.scheduleProjection(150);
+			},
+		);
 		// Restore and reconcile external changes before the first connection.
 		void this.flush().finally(() => {
 			if (!this.closed) void this.connect();

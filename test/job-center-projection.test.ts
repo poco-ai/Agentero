@@ -12,8 +12,10 @@ import {
 	stopJobCenterExecutorListener,
 	stopJobTaskProjection,
 } from "@/lib/core/job-center";
+import { initialActiveJobs, subscribeJobs } from "@/lib/core/job-store";
 import {
 	registerTaskExecutor,
+	startTaskRuntime,
 	type TaskExecutorContext,
 } from "@/lib/core/tasks";
 import { libraryStore } from "@/lib/paper/library-store";
@@ -21,9 +23,17 @@ import { libraryStore } from "@/lib/paper/library-store";
 import "@/lib/paper/task-label";
 
 const globalWithWindow = globalThis as typeof globalThis & {
-	window?: { setTimeout: typeof setTimeout };
+	window?: {
+		setTimeout: typeof setTimeout;
+		addEventListener: ReturnType<typeof vi.fn>;
+		removeEventListener: ReturnType<typeof vi.fn>;
+	};
 };
-globalWithWindow.window = { setTimeout };
+globalWithWindow.window = {
+	setTimeout,
+	addEventListener: vi.fn(),
+	removeEventListener: vi.fn(),
+};
 
 type FakeListener = (e: {
 	event: string;
@@ -108,6 +118,10 @@ vi.mock("@/lib/core/ipc", () => ({
 	callResult: vi.fn(async () => undefined),
 }));
 
+vi.mock("@tauri-apps/api/webviewWindow", () => ({
+	getCurrentWebviewWindow: () => ({ label: "main" }),
+}));
+
 vi.mock("@/lib/core/bindings", () => ({
 	commands: new Proxy({} as Record<string, unknown>, {
 		get: (_target, prop) =>
@@ -117,18 +131,17 @@ vi.mock("@/lib/core/bindings", () => ({
 		get: (_target, prop) => {
 			if (typeof prop !== "string") return undefined;
 			const binding = mocks.bindingFor(prop);
-			// Typed specta binding: `listen(cb)` resolves to the UnlistenFn.
-			return {
-				listen: (cb: FakeListener) => {
-					const unlisten = vi.fn(() => {
-						const idx = binding.listeners.indexOf(cb);
-						if (idx >= 0) binding.listeners.splice(idx, 1);
-					});
-					binding.listeners.push(cb);
-					binding.unlistens.push(unlisten);
-					return Promise.resolve(unlisten);
-				},
+			// Typed specta binding: callable for window scope, `listen(cb)` resolves to UnlistenFn.
+			const listen = (cb: FakeListener) => {
+				const unlisten = vi.fn(() => {
+					const idx = binding.listeners.indexOf(cb);
+					if (idx >= 0) binding.listeners.splice(idx, 1);
+				});
+				binding.listeners.push(cb);
+				binding.unlistens.push(unlisten);
+				return Promise.resolve(unlisten);
 			};
+			return Object.assign(() => ({ listen }), { listen });
 		},
 	}),
 }));
@@ -555,5 +568,52 @@ describe("job task projection", () => {
 		expect(task("job-refresh-1")?.detail).toBe(
 			"1 / 2 · 1 updated · 0 failed · 0 not found",
 		);
+	});
+
+	it("recovers initialActiveJobs after a transient jobList failure", async () => {
+		mocks.tauri = true;
+		const activeJob = layoutJob({ id: "job-recover-1", state: "running" });
+		mocks
+			.commandSpy("jobList")
+			.mockRejectedValueOnce(new Error("host busy"))
+			.mockResolvedValueOnce({
+				status: "ok",
+				data: { ok: true, data: [activeJob] },
+			});
+		const unsub = subscribeJobs(() => undefined);
+		try {
+			await flush();
+			// Second call retries jobList instead of staying permanently rejected.
+			const jobs = await initialActiveJobs();
+			expect(jobs.map((j) => j.id)).toEqual(["job-recover-1"]);
+		} finally {
+			unsub();
+		}
+	});
+
+	it("ref-counts startTaskRuntime across overlapping mounts and unmounts", async () => {
+		mocks.tauri = true;
+		mocks.commandSpy("jobList").mockResolvedValue({
+			status: "ok",
+			data: { ok: true, data: [] },
+		});
+		const disposeA = startTaskRuntime();
+		const disposeB = startTaskRuntime();
+		await flush();
+		expect(mocks.bindingFor("jobOffer").listeners).toHaveLength(1);
+		expect(mocks.bindingFor("jobChanged").listeners).toHaveLength(1);
+
+		// First unmount keeps the runtime active; double-dispose is idempotent.
+		disposeA();
+		disposeA();
+		await flush();
+		expect(mocks.bindingFor("jobOffer").listeners).toHaveLength(1);
+		expect(mocks.bindingFor("jobChanged").listeners).toHaveLength(1);
+
+		// Final unmount tears down listeners.
+		disposeB();
+		await flush();
+		expect(mocks.bindingFor("jobOffer").listeners).toHaveLength(0);
+		expect(mocks.bindingFor("jobChanged").listeners).toHaveLength(0);
 	});
 });

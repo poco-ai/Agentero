@@ -15,7 +15,7 @@ vi.mock("@/lib/vault/fs", async (importOriginal) => ({
 	readVaultFile: mocks.read,
 }));
 vi.mock("@/lib/core/tauri-events", () => ({
-	listenEventSafe: vi.fn((_binding, handler) => {
+	listenWindowEventSafe: vi.fn((_binding, handler) => {
 		mocks.handlers.push(handler);
 		return mocks.unlisten;
 	}),

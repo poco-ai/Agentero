@@ -67,6 +67,10 @@ vi.mock("@/lib/core/ipc", () => ({
 	callResult: vi.fn(async () => undefined),
 }));
 
+vi.mock("@tauri-apps/api/webviewWindow", () => ({
+	getCurrentWebviewWindow: () => ({ label: "main" }),
+}));
+
 vi.mock("@/lib/core/bindings", () => ({
 	commands: new Proxy({} as Record<string, unknown>, {
 		get: (_target, prop) =>
@@ -76,17 +80,16 @@ vi.mock("@/lib/core/bindings", () => ({
 		get: (_target, prop) => {
 			if (typeof prop !== "string") return undefined;
 			const binding = mocks.bindingFor(prop);
-			return {
-				listen: (cb: FakeListener) => {
-					const unlisten = vi.fn(() => {
-						const idx = binding.listeners.indexOf(cb);
-						if (idx >= 0) binding.listeners.splice(idx, 1);
-					});
-					binding.listeners.push(cb);
-					binding.unlistens.push(unlisten);
-					return Promise.resolve(unlisten);
-				},
+			const listen = (cb: FakeListener) => {
+				const unlisten = vi.fn(() => {
+					const idx = binding.listeners.indexOf(cb);
+					if (idx >= 0) binding.listeners.splice(idx, 1);
+				});
+				binding.listeners.push(cb);
+				binding.unlistens.push(unlisten);
+				return Promise.resolve(unlisten);
 			};
+			return Object.assign(() => ({ listen }), { listen });
 		},
 	}),
 }));

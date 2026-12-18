@@ -53,13 +53,19 @@ vi.mock("@/lib/core/ipc", () => ({
 	callApiResult: mocks.callApiResult,
 	callResult: mocks.callResult,
 }));
+vi.mock("@tauri-apps/api/webviewWindow", () => ({
+	getCurrentWebviewWindow: () => ({ label: "main" }),
+}));
 vi.mock("@/lib/core/bindings", () => ({
 	commands: new Proxy({} as Record<string, unknown>, {
 		get: (_target, prop) =>
 			typeof prop === "string" ? mocks.commandSpy(prop) : undefined,
 	}),
 	events: new Proxy({} as Record<string, unknown>, {
-		get: () => ({ listen: vi.fn(async () => vi.fn()) }),
+		get: () => {
+			const listen = vi.fn(async () => vi.fn());
+			return Object.assign(() => ({ listen }), { listen });
+		},
 	}),
 }));
 vi.mock("@/lib/core/tauri", () => ({ isTauri: () => true }));

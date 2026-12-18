@@ -261,8 +261,9 @@ async function refreshWhileHeld(vault: string) {
 /** Join just the pending batch, never all future work. A foreground job
  * must not wait for a held import (which may itself depend on this job). */
 export async function flushCommittedLibraryList(vault: string): Promise<void> {
-	if (vault !== getVaultPath()) return;
-	if (waveActive()) return refreshWhileHeld(vault);
+	const activeVault = getVaultPath();
+	if (!activeVault || !matchesVault(activeVault, vault)) return;
+	if (waveActive()) return refreshWhileHeld(activeVault);
 	noteCommittedLibraryList();
 	const batch = wave.pending;
 	const done = new Promise<void>((resolve) => {
@@ -337,7 +338,8 @@ async function flush(queue: RefreshQueue): Promise<void> {
 	queue.pending = emptyBucket();
 	if (!vault || !isTauri()) return completeBatch(bucket.completed);
 	queue.running = bucket;
-	const active = () => queue.running === bucket && getVaultPath() === vault;
+	const active = () =>
+		queue.running === bucket && matchesVault(getVaultPath(), vault);
 	try {
 		// Remote catalogs have a list command, but no local directory,
 		// custom-property or wiki index operations.

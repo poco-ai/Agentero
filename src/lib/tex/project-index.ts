@@ -2,8 +2,13 @@ import { EditorState } from "@codemirror/state";
 import { latexLanguage } from "codemirror-lang-latex";
 import { type BibEntry, parseBibEntries } from "@/lib/bibtex/parse";
 import { events } from "@/lib/core/bindings";
-import { dirnameOf, joinPath, normalizePath } from "@/lib/core/path";
-import { listenEventSafe } from "@/lib/core/tauri-events";
+import {
+	dirnameOf,
+	joinPath,
+	matchesVault,
+	normalizePath,
+} from "@/lib/core/path";
+import { listenWindowEventSafe } from "@/lib/core/tauri-events";
 import { texBuildOptions, texSettingsStore } from "@/lib/tex/config";
 import { inspectLatexProject, type LatexProjectInfo } from "@/lib/tex/host";
 import {
@@ -97,8 +102,13 @@ export function subscribeTexProjectChanges(
 	subscriber: (paths: readonly string[]) => void,
 ): () => void {
 	subscribers.add(subscriber);
-	unlistenFiles ??= listenEventSafe(events.vaultFileChanged, ({ paths }) =>
-		notifyTexProjectFilesChanged(paths),
+	unlistenFiles ??= listenWindowEventSafe(
+		events.vaultFileChanged,
+		(payload) => {
+			const active = vaultStore.getState().vaultPath;
+			if (active && !matchesVault(active, payload.vaultPath)) return;
+			notifyTexProjectFilesChanged(payload.paths);
+		},
 	);
 	return () => {
 		subscribers.delete(subscriber);

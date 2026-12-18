@@ -4046,7 +4046,7 @@ export type CommitStatus =
 /**  `{parent}/{id}` already holds a paper (dir + NOTES or catalog row). */
 "skipped";
 
-/**  Mirror of the inline `json!({ "line" })` in `features::compile::compile_tex`. */
+/**  Mirror of the inline `json!({ "jobId", "rootPath", "line" })` in `features::compile::runner`. */
 export type CompileLogEvent = {
 	jobId: string,
 	rootPath: string,

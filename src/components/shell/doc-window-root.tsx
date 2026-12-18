@@ -27,7 +27,8 @@ import {
 	vaultPathsMatch,
 } from "@/hooks/use-window-vault-hold";
 import { useWorkspaceCli } from "@/hooks/use-workspace-cli";
-import { isMacOS } from "@/lib/core/tauri";
+import { isMacOS, isTauri } from "@/lib/core/tauri";
+import { initLifecycleBridge } from "@/lib/lifecycle";
 import { isLibraryVirtualPath, isTrashVirtualPath } from "@/lib/paper/api";
 import { refreshLibrary } from "@/lib/paper/library-store";
 import { applyDocumentChrome, resolveFontFamilyCss } from "@/lib/settings";
@@ -127,6 +128,11 @@ export function DocWindowRoot() {
 	useExternalFileDrop();
 	const vaultHold = useWindowVaultHold();
 	useDoctorDirtyPaths(vaultPath, tab);
+
+	useEffect(() => {
+		if (!isTauri()) return;
+		return initLifecycleBridge();
+	}, []);
 
 	useEffect(() => {
 		applyDocumentChrome({

@@ -3,7 +3,6 @@ import type {
 	PdfEngine,
 	PdfPageObject,
 } from "@embedpdf/models";
-import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { Loader2, RefreshCw } from "lucide-react";
 import {
 	type CSSProperties,
@@ -40,9 +39,10 @@ import {
 	Painter,
 } from "@/components/viewer/texlive/render/render";
 import { ResourceLoader } from "@/components/viewer/texlive/render/resources";
-import { commands } from "@/lib/core/bindings";
+import { commands, events } from "@/lib/core/bindings";
 import { errorText } from "@/lib/core/error";
 import { logger } from "@/lib/core/logger";
+import { listenWindowEventSafe } from "@/lib/core/tauri-events";
 import { cn } from "@/lib/core/utils";
 import {
 	noteTexLiveLayout,
@@ -587,7 +587,7 @@ export function TexLiveViewer({
 		// `retryKey` is a restart trigger, not an input.
 		void retryKey;
 		let disposed = false;
-		let unlisten: UnlistenFn | null = null;
+		let unlisten: (() => void) | null = null;
 		let pending: RtexEventPayload[] = [];
 		let sessionId: string | null = null;
 
@@ -690,15 +690,16 @@ export function TexLiveViewer({
 		void (async () => {
 			try {
 				if (!vaultPath) throw new Error("No vault is open");
-				unlisten = await listen<RtexEventPayload>("rtex:event", (event) =>
-					onEvent(event.payload),
+				const stopEvents = listenWindowEventSafe(events.rtexEvent, (payload) =>
+					onEvent({
+						sessionId: payload.sessionId,
+						event: payload.event as unknown as RtexEvent,
+					}),
 				);
-				// StrictMode runs the cleanup before this await settles, so the
-				// cleanup saw `unlisten == null`. Returning without unlistening
-				// leaked one listener per mount: every rtex event was handled
-				// twice, doubling the per-keystroke render work.
+				unlisten = stopEvents;
+				await stopEvents.ready;
 				if (disposed) {
-					unlisten();
+					stopEvents();
 					unlisten = null;
 					return;
 				}

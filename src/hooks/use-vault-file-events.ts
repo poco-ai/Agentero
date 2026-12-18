@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 import { useVaultStore } from "@/hooks/use-app-stores";
+import { matchesVault } from "@/lib/core/path";
 import { isTauri } from "@/lib/core/tauri";
 import { isPaperAssetPath, isUnderPapers } from "@/lib/paper/paths";
 import { listenVaultFileChangedGated } from "@/lib/vault/file-change-gate";
@@ -123,7 +124,7 @@ export function useVaultFileEvents({
 			},
 			(payload) =>
 				session.isActive() &&
-				payload.vaultPath === vaultPath &&
+				matchesVault(vaultPath, payload.vaultPath) &&
 				payload.generation === generation &&
 				!handlersRef.current.shouldIgnoreEvent?.(payload),
 		);

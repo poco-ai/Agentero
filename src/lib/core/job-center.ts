@@ -48,7 +48,7 @@ import { logger } from "@/lib/core/logger";
 import { notifyError } from "@/lib/core/notify";
 import { joinTaskDetail, paperTaskLabel } from "@/lib/core/task-label";
 import { isTauri } from "@/lib/core/tauri";
-import { toSafeDisposer } from "@/lib/core/tauri-events";
+import { listenWindowEventSafe, toSafeDisposer } from "@/lib/core/tauri-events";
 
 export type { JobKind, JobOfferPayload, JobState };
 
@@ -157,12 +157,11 @@ async function claimRunningJobOffers(current: () => boolean): Promise<void> {
 
 export function startJobCenterExecutorListener(): void {
 	if (offerSubscription || !isTauri()) return;
-	const pending = events.jobOffer.listen((event) => {
-		if (offerSubscription === dispose) void dispatchJobOffer(event.payload);
+	const dispose = listenWindowEventSafe(events.jobOffer, (payload) => {
+		if (offerSubscription === dispose) void dispatchJobOffer(payload);
 	});
-	const dispose = toSafeDisposer(pending);
 	offerSubscription = dispose;
-	void pending.then(
+	void dispose.ready.then(
 		() => {
 			const current = () => offerSubscription === dispose;
 			if (current()) void claimRunningJobOffers(current);

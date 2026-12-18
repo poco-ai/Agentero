@@ -2,7 +2,7 @@ import { useCatalogChanges } from "@/hooks/use-catalog-changes";
 import { loadCustomProperties } from "@/lib/paper/custom-properties-store";
 /**
  * App bootstrap effects: theme / locale / uiScale application, restored-vault
- * validation then `app:ready`, lifecycle handler registration + wire bridge
+ * validation, lifecycle handler registration + wire bridge
  * (per-vault side effects run via the `vault:opened` scope), and the JobCenter
  * executor subscriptions. Store seeding happens in `boot()` before first paint.
  */
@@ -81,18 +81,9 @@ export function useAppBootstrap(): void {
 		return startActivityTracking(activeReadingPath);
 	}, []);
 
-	// Validate the restored local Vault before restoring its tree and tabs, then
-	// announce readiness — app:ready must not claim a validation that is still
-	// in flight.
+	// Validate the restored local Vault before restoring its tree and tabs.
 	useEffect(() => {
-		let cancelled = false;
-		void validateRestoredVault().then(() => {
-			if (cancelled) return;
-			void lifecycle.emit("app:ready", { timestamp: Date.now() });
-		});
-		return () => {
-			cancelled = true;
-		};
+		void validateRestoredVault();
 	}, []);
 
 	// Register lifecycle handlers, then bridge Tauri wire events into the bus.

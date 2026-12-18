@@ -6,7 +6,7 @@ import { applyLocale } from "@/i18n";
 import { commands, events } from "@/lib/core/bindings";
 import { errorMessage, notifyError } from "@/lib/core/notify";
 import { isMacOS, isTauri } from "@/lib/core/tauri";
-import { listenEventSafe } from "@/lib/core/tauri-events";
+import { listenWindowEventSafe } from "@/lib/core/tauri-events";
 import {
 	applyDocumentChrome,
 	ensureSettingsLoaded,
@@ -102,7 +102,7 @@ export function SettingsNativeRoot() {
 
 	useEffect(
 		() =>
-			listenEventSafe(events.settingsSectionRequested, (next) => {
+			listenWindowEventSafe(events.settingsSectionRequested, (next) => {
 				handleSectionChange(next as SettingsSection);
 			}),
 		[handleSectionChange],
@@ -121,7 +121,8 @@ export function SettingsNativeRoot() {
 	}, []);
 
 	useEffect(
-		() => listenEventSafe(events.settingsVaultRequested, handleVaultChange),
+		() =>
+			listenWindowEventSafe(events.settingsVaultRequested, handleVaultChange),
 		[handleVaultChange],
 	);
 

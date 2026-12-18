@@ -310,7 +310,7 @@ pub struct CookieImportFinishedEvent {
     pub cancelled: bool,
     pub imported: usize,
     pub skipped: usize,
-    pub failed: i32,
+    pub failed: usize,
 }
 
 #[derive(specta::Type, tauri_specta::Event)]
@@ -413,7 +413,7 @@ pub struct PaperRenamedEventPayload {
     pub timestamp: i64,
 }
 
-/// Mirror of the inline `json!({ "line" })` in `features::compile::compile_tex`.
+/// Mirror of the inline `json!({ "jobId", "rootPath", "line" })` in `features::compile::runner`.
 #[derive(serde::Serialize, specta::Type, tauri_specta::Event)]
 #[serde(rename_all = "camelCase")]
 #[tauri_specta(event_name = "compile:log")]
@@ -541,7 +541,8 @@ fn event_names_match_emit_literals() {
 //                                           as the file's contribution;
 //   - anything else                     -> hard panic (no silent misses: new
 //                                           emit forms must extend the scan).
-// - `.emit_all(` / `.emit_filter(`      -> hard panic (unused Tauri forms).
+// - `.emit_all(` / `.emit_filter(` / `.emit_str(` / `.emit_str_to(` / `.emit_str_filter(`
+//                                       -> hard panic (unused Tauri forms).
 // - wrapper methods (`.emit_status(`, `.emit_error(`, ...) are skipped: the
 //   real Tauri emit happens inside them and is captured at that site.
 //
@@ -944,7 +945,7 @@ fn scan_file_emits(
         let name_idx = match suffix.as_str() {
             "" => 0,
             "_to" => 1,
-            "_all" | "_filter" => panic!(
+            "_all" | "_filter" | "_str" | "_str_to" | "_str_filter" => panic!(
                 "unsupported tauri emit form `.emit{suffix}(` at {display}:{} — extend the scanner",
                 line_of(chars, pos)
             ),
@@ -1508,6 +1509,88 @@ fn paper_renamed_mirror_matches_core_emit_shape() {
         "PaperRenamedEventPayload mirror drifted from the flattened core envelope \
          (vaultId + PaperRenamedEvent + timestamp, camelCase)"
     );
+}
+
+#[test]
+fn layout_remote_progress_mirror_matches_core_emit_shape() {
+    use agentero_core::features::paper::analyze::layout::hosted::CloudProgressPayload;
+    let actual_full = CloudProgressPayload {
+        phase: "extracting".into(),
+        extracted_pages: Some(3),
+        total_pages: Some(10),
+        request_id: Some("req-1".into()),
+        segment_index: Some(1),
+        segment_total: Some(2),
+    };
+    let mirror_full = LayoutRemoteProgressEvent {
+        phase: actual_full.phase.clone(),
+        extracted_pages: actual_full.extracted_pages,
+        total_pages: actual_full.total_pages,
+        request_id: actual_full.request_id.clone(),
+        segment_index: actual_full.segment_index,
+        segment_total: actual_full.segment_total,
+    };
+    assert_eq!(
+        key_paths(&serde_json::to_value(&actual_full).unwrap()),
+        key_paths(&serde_json::to_value(&mirror_full).unwrap()),
+        "LayoutRemoteProgressEvent mirror drifted from CloudProgressPayload (full)"
+    );
+
+    let actual_min = CloudProgressPayload {
+        phase: "uploading".into(),
+        extracted_pages: None,
+        total_pages: None,
+        request_id: None,
+        segment_index: None,
+        segment_total: None,
+    };
+    let mirror_min = LayoutRemoteProgressEvent {
+        phase: actual_min.phase.clone(),
+        extracted_pages: actual_min.extracted_pages,
+        total_pages: actual_min.total_pages,
+        request_id: actual_min.request_id.clone(),
+        segment_index: actual_min.segment_index,
+        segment_total: actual_min.segment_total,
+    };
+    assert_eq!(
+        key_paths(&serde_json::to_value(&actual_min).unwrap()),
+        key_paths(&serde_json::to_value(&mirror_min).unwrap()),
+        "LayoutRemoteProgressEvent mirror drifted from CloudProgressPayload (minimal)"
+    );
+}
+
+#[test]
+fn compile_log_mirror_matches_inline_json_shape() {
+    let sites = inline_json_keys("src/features/compile/runner.rs", "\"compile:log\"");
+    assert_eq!(sites.len(), 2, "expected two compile:log emit sites");
+    let mirror = key_paths(
+        &serde_json::to_value(CompileLogEvent {
+            job_id: "job-1".into(),
+            root_path: "/vault/main.tex".into(),
+            line: "Compiling...".into(),
+        })
+        .unwrap(),
+    );
+    for site in &sites {
+        assert_eq!(
+            site, &mirror,
+            "CompileLogEvent mirror drifted from the inline json! payload"
+        );
+    }
+}
+
+#[test]
+#[should_panic(expected = "unsupported tauri emit form `.emit_str(`")]
+fn scan_file_emits_rejects_emit_str() {
+    let chars: Vec<char> = r#"app.emit_str("foo:bar", "{}")"#.chars().collect();
+    let _ = scan_file_emits("test.rs", &chars, &BTreeMap::new());
+}
+
+#[test]
+#[should_panic(expected = "unsupported tauri emit form `.emit_str_to(`")]
+fn scan_file_emits_rejects_emit_str_to() {
+    let chars: Vec<char> = r#"app.emit_str_to("main", "foo:bar", "{}")"#.chars().collect();
+    let _ = scan_file_emits("test.rs", &chars, &BTreeMap::new());
 }
 
 #[test]

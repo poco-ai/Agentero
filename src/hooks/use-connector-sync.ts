@@ -10,6 +10,7 @@ import i18n from "@/i18n";
 import { events } from "@/lib/core/bindings";
 import { errorText } from "@/lib/core/error";
 import { notifyError } from "@/lib/core/notify";
+import { matchesVault } from "@/lib/core/path";
 import { isTauri } from "@/lib/core/tauri";
 import {
 	connectorSetEnabled,
@@ -64,7 +65,7 @@ export function useConnectorSync(): void {
 
 	useTauriEvent(events.connectorItemSaved, (event) => {
 		const vault = getVaultPath();
-		if (!vault || vault !== event.vaultPath) return;
+		if (!vault || !matchesVault(vault, event.vaultPath)) return;
 		scheduleTreeRefresh();
 		scheduleLibraryRefresh();
 		const rel = event.path.replace(/\\/g, "/").replace(/^\/+|\/+$/g, "");
@@ -74,7 +75,8 @@ export function useConnectorSync(): void {
 	});
 
 	useTauriEvent(events.connectorError, (event) => {
-		if (event.vaultPath && event.vaultPath !== getVaultPath()) return;
+		if (event.vaultPath && !matchesVault(getVaultPath(), event.vaultPath))
+			return;
 		const msg = event.message.trim();
 		if (msg) notifyError(msg);
 	});

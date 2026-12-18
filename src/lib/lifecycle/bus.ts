@@ -17,13 +17,20 @@ type FactHandler<E extends FactLifecycleEvent> = (
 	payload: LifecycleEventMap[E],
 ) => void | Promise<void>;
 
+/** One active teardown produced by a single `emitScoped` invocation for one handler. */
+type ActiveTeardown = {
+	teardown: Teardown | null;
+};
+
 /**
  * One `on()` call. Identity lives on the record rather than the handler so the
  * same function registered twice disposes and tears down independently.
+ * Teardowns are tracked per-scope in a `Set` so overlapping `emitScoped` calls
+ * never overwrite each other's cleanup.
  */
 type Registration = {
 	run: (payload: unknown) => unknown;
-	teardown: Teardown | null;
+	teardowns: Set<ActiveTeardown>;
 	disposed: boolean;
 };
 
@@ -46,9 +53,14 @@ function enqueueScoped(
 	scopeChains.set(event, next);
 }
 
-function runTeardown(event: LifecycleEvent, record: Registration): void {
-	const teardown = record.teardown;
-	record.teardown = null;
+function runTeardownEntry(
+	event: LifecycleEvent,
+	record: Registration,
+	entry: ActiveTeardown,
+): void {
+	record.teardowns.delete(entry);
+	const teardown = entry.teardown;
+	entry.teardown = null;
 	if (!teardown) return;
 	try {
 		teardown();
@@ -73,7 +85,7 @@ export function on(
 ): () => void {
 	const record: Registration = {
 		run: handler as (payload: unknown) => unknown,
-		teardown: null,
+		teardowns: new Set(),
 		disposed: false,
 	};
 	const list = registrations.get(event) ?? [];
@@ -85,7 +97,9 @@ export function on(
 		const current = registrations.get(event);
 		const idx = current?.indexOf(record) ?? -1;
 		if (current && idx >= 0) current.splice(idx, 1);
-		runTeardown(event, record);
+		for (const entry of [...record.teardowns].reverse()) {
+			runTeardownEntry(event, record, entry);
+		}
 	};
 }
 
@@ -119,7 +133,7 @@ export function emitScoped<E extends ScopedLifecycleEvent>(
 	event: E,
 	payload: LifecycleEventMap[E],
 ): Teardown {
-	const scope: Registration[] = [];
+	const scope: Array<{ record: Registration; entry: ActiveTeardown }> = [];
 	let released = false;
 	enqueueScoped(event, async () => {
 		// Released before setup got a turn (StrictMode mount/unmount): nobody
@@ -140,23 +154,24 @@ export function emitScoped<E extends ScopedLifecycleEvent>(
 				continue;
 			}
 			if (typeof result !== "function") continue;
-			const teardown = result as Teardown;
+			const entry: ActiveTeardown = { teardown: result as Teardown };
 			// Released or disposed while this handler was running: undo it now,
 			// since nothing will come back for it later.
 			if (released || record.disposed) {
-				record.teardown = teardown;
-				runTeardown(event, record);
+				runTeardownEntry(event, record, entry);
 				continue;
 			}
-			record.teardown = teardown;
-			scope.push(record);
+			record.teardowns.add(entry);
+			scope.push({ record, entry });
 		}
 	});
 	return () => {
 		if (released) return;
 		released = true;
 		enqueueScoped(event, async () => {
-			for (const record of [...scope].reverse()) runTeardown(event, record);
+			for (const { record, entry } of [...scope].reverse()) {
+				runTeardownEntry(event, record, entry);
+			}
 			scope.length = 0;
 		});
 	};

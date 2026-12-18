@@ -127,45 +127,57 @@ export function useAgentPermissionSurfaces({
 		{ modal: false },
 	);
 
-	useTauriEvent(events.agentPermissionRequest, (payload) => {
-		if (!ownsSession(payload.sessionId)) return;
-		if (!claimInteractiveRequest(payload.requestId)) return;
-		playCue("attention");
-		void notifySystem({
-			title: i18n.t("app:notifications.agentAttentionTitle"),
-			body: payload.title,
-			key: `agent:${payload.sessionId}:permission:${payload.requestId}`,
-		});
-		setPermissionRequest(payload);
-	});
+	useTauriEvent(
+		events.agentPermissionRequest,
+		(payload) => {
+			if (!ownsSession(payload.sessionId)) return;
+			if (!claimInteractiveRequest(payload.requestId)) return;
+			playCue("attention");
+			void notifySystem({
+				title: i18n.t("app:notifications.agentAttentionTitle"),
+				body: payload.title,
+				key: `agent:${payload.sessionId}:permission:${payload.requestId}`,
+			});
+			setPermissionRequest(payload);
+		},
+		{ scope: "window" },
+	);
 
-	useTauriEvent(events.agentElicitationRequest, (payload) => {
-		if (!ownsSession(payload.sessionId)) return;
-		if (!claimInteractiveRequest(payload.requestId)) return;
-		// Prefer host elicitation over tool-card promote.
-		playCue("attention");
-		void notifySystem({
-			title: i18n.t("app:notifications.agentAttentionTitle"),
-			body: payload.message,
-			key: `agent:${payload.sessionId}:elicitation:${payload.requestId}`,
-		});
-		setToolAskUserRequest(null);
-		setElicitationRequest(payload);
-	});
+	useTauriEvent(
+		events.agentElicitationRequest,
+		(payload) => {
+			if (!ownsSession(payload.sessionId)) return;
+			if (!claimInteractiveRequest(payload.requestId)) return;
+			// Prefer host elicitation over tool-card promote.
+			playCue("attention");
+			void notifySystem({
+				title: i18n.t("app:notifications.agentAttentionTitle"),
+				body: payload.message,
+				key: `agent:${payload.sessionId}:elicitation:${payload.requestId}`,
+			});
+			setToolAskUserRequest(null);
+			setElicitationRequest(payload);
+		},
+		{ scope: "window" },
+	);
 
-	useTauriEvent(events.agentAskUserRequest, (payload) => {
-		if (!ownsSession(payload.sessionId)) return;
-		if (!claimInteractiveRequest(payload.requestId)) return;
-		// Grok ext is the authoritative respond path; drop tool-promote duplicate.
-		playCue("attention");
-		void notifySystem({
-			title: i18n.t("app:notifications.agentAttentionTitle"),
-			body: payload.questions[0]?.question,
-			key: `agent:${payload.sessionId}:ask:${payload.requestId}`,
-		});
-		setToolAskUserRequest(null);
-		setAskUserRequest(payload);
-	});
+	useTauriEvent(
+		events.agentAskUserRequest,
+		(payload) => {
+			if (!ownsSession(payload.sessionId)) return;
+			if (!claimInteractiveRequest(payload.requestId)) return;
+			// Grok ext is the authoritative respond path; drop tool-promote duplicate.
+			playCue("attention");
+			void notifySystem({
+				title: i18n.t("app:notifications.agentAttentionTitle"),
+				body: payload.questions[0]?.question,
+				key: `agent:${payload.sessionId}:ask:${payload.requestId}`,
+			});
+			setToolAskUserRequest(null);
+			setAskUserRequest(payload);
+		},
+		{ scope: "window" },
+	);
 
 	return {
 		permissionRequest,

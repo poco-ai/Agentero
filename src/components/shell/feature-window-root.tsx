@@ -39,6 +39,7 @@ import { queueVisualDraftForRecipient } from "@/lib/agent/visual-context-store";
 import { toVaultRelative } from "@/lib/core/path";
 import { isMacOS, isTauri } from "@/lib/core/tauri";
 import { toSafeDisposer } from "@/lib/core/tauri-events";
+import { initLifecycleBridge } from "@/lib/lifecycle";
 import { isLibraryVirtualPath, isTrashVirtualPath } from "@/lib/paper/api";
 import { paperDirFromPath } from "@/lib/paper/detect";
 import { refreshLibrary } from "@/lib/paper/library-store";
@@ -289,6 +290,11 @@ export function FeatureWindowRoot() {
 	const vaultPaperPaths = useVaultStore((s) => s.vaultPaperPaths);
 	const paperMetaByRelPath = useLibraryStore((s) => s.paperMetaByRelPath);
 	const paperTreeLabelMode = useSettings((s) => s.paperTreeLabelMode);
+
+	useEffect(() => {
+		if (!isTauri()) return;
+		return initLifecycleBridge();
+	}, []);
 
 	useEffect(() => {
 		setAgentPanelMounted(true);

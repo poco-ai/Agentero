@@ -12,6 +12,7 @@ import { closeZenWorkspace } from "@/lib/agent/zen-store";
 import { commands } from "@/lib/core/bindings";
 import { callApiResult } from "@/lib/core/ipc";
 import { notifySuccess } from "@/lib/core/notify";
+import { matchesVault } from "@/lib/core/path";
 import { perfActive, perfFollow } from "@/lib/core/perf";
 import { isTauri } from "@/lib/core/tauri";
 import { startLabListeners } from "@/lib/experiments/lab-store";
@@ -24,7 +25,6 @@ import {
 	noteCommittedRename,
 	registerExternalLibraryReconciler,
 } from "@/lib/lifecycle/refresh-wave";
-import { registerSuggestionLifecycle } from "@/lib/navigator/suggestion-lifecycle";
 import {
 	dismissPaperBackfill,
 	maybeShowPaperBackfill,
@@ -88,7 +88,6 @@ function ownsJobAudioCues(): boolean {
 
 export function registerLifecycleHandlers(): () => void {
 	registerExternalLibraryReconciler(reconcileExternalLibraryChange);
-	const unregisterSuggestions = registerSuggestionLifecycle();
 	const offs = [
 		// Full-document layout translation runs for minutes with the user
 		// elsewhere, so its terminal state gets an audio cue. Other job kinds
@@ -176,7 +175,8 @@ export function registerLifecycleHandlers(): () => void {
 		}),
 		lifecycle.on("paper:imported", ({ vaultId, paperId, path }) => {
 			// `app.emit` broadcasts to every window; only react to the active vault.
-			if (vaultId !== getVaultPath()) return;
+			const activeVault = getVaultPath();
+			if (!activeVault || !matchesVault(activeVault, vaultId)) return;
 			// The catalog row is already committed. Hold the list refresh and a
 			// path-scoped wiki update until this import wave, including
 			// recognition renames, goes idle. `path` is the real folder
@@ -184,51 +184,53 @@ export function registerLifecycleHandlers(): () => void {
 			const rel = path?.trim();
 			const folder = rel ? rel : paperId ? `papers/${paperId}` : "";
 			if (folder) {
-				const abs = joinVaultPath(vaultId, folder);
+				const abs = joinVaultPath(activeVault, folder);
 				noteCommittedPaths([abs]);
-				void syncRenamedPaperTabs(vaultId, abs);
-				scheduleSilentCitationBackfill(vaultId, folder);
+				void syncRenamedPaperTabs(activeVault, abs);
+				scheduleSilentCitationBackfill(activeVault, folder);
 			} else {
 				noteCommittedLibraryList();
 				scheduleTreeRefresh();
 			}
 		}),
 		lifecycle.on("paper:assets-ready", ({ vaultId, paperId, path }) => {
-			if (vaultId !== getVaultPath()) return;
+			const activeVault = getVaultPath();
+			if (!activeVault || !matchesVault(activeVault, vaultId)) return;
 			const folder = path?.trim() || (paperId ? `papers/${paperId}` : "");
 			// Re-list the parent so the paper row's hasTex/needsSource flags
 			// are replaced too; refreshing only source/ leaves them stale.
-			const abs = folder ? joinVaultPath(vaultId, folder) : null;
+			const abs = folder ? joinVaultPath(activeVault, folder) : null;
 			scheduleTreeRefresh(abs ? [abs] : undefined);
 			if (abs) void refreshOpenPaperPdf(abs);
 			noteCommittedLibraryList();
 		}),
 		lifecycle.on("paper:renamed", (event) => {
 			const { vaultId, oldPath, newPath, outcome } = event;
-			if (vaultId !== getVaultPath()) return;
+			const activeVault = getVaultPath();
+			if (!activeVault || !matchesVault(activeVault, vaultId)) return;
 			// Session-to-paper edges follow the paper so a rename or merge never
 			// strands a conversation.
 			sessionMetaStore.getState().remapSessionPapers({
-				vaultPath: vaultId,
+				vaultPath: activeVault,
 				oldPaperId: event.oldPaperId,
 				newPaperId: event.newPaperId,
 				oldPath,
 				newPath,
 				merged: outcome === "merged",
 			});
-			const fromAbs = joinVaultPath(vaultId, oldPath);
-			const toAbs = joinVaultPath(vaultId, newPath);
+			const fromAbs = joinVaultPath(activeVault, oldPath);
+			const toAbs = joinVaultPath(activeVault, newPath);
 			// The Host performed this rename itself: suppress the watcher's
 			// external-rename repair for its echoes (same window the UI move
 			// flow uses, see `syncMovedPaths`).
 			trackInternalRenamePaths([fromAbs, toAbs], Date.now() + 2000);
 			if (outcome === "renamed") {
 				remapMovedWorkspacePaths(fromAbs, toAbs, oldPath, newPath);
-				void syncRenamedPaperTabs(vaultId, toAbs);
+				void syncRenamedPaperTabs(activeVault, toAbs);
 			}
 			noteCommittedRename(fromAbs, toAbs);
 			if (newPath) {
-				scheduleSilentCitationBackfill(vaultId, newPath);
+				scheduleSilentCitationBackfill(activeVault, newPath);
 			}
 			if (outcome === "merged") {
 				notifySuccess(
@@ -240,7 +242,6 @@ export function registerLifecycleHandlers(): () => void {
 		}),
 	];
 	return () => {
-		unregisterSuggestions();
 		for (const off of offs) off();
 		registerExternalLibraryReconciler(null);
 	};

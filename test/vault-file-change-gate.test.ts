@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const listenEventSafe = vi.fn();
+const listenWindowEventSafe = vi.fn();
 
 vi.mock("@/lib/core/tauri-events", () => ({
-	listenEventSafe: (...args: unknown[]) => listenEventSafe(...args),
+	listenWindowEventSafe: (...args: unknown[]) => listenWindowEventSafe(...args),
 }));
 
 vi.mock("@/lib/core/bindings", () => ({
@@ -67,7 +67,7 @@ describe("listenVaultFileChangedGated", () => {
 		vi.stubGlobal("document", documentStub);
 		vi.stubGlobal("window", windowStub);
 
-		listenEventSafe.mockImplementation((_event, handler) => {
+		listenWindowEventSafe.mockImplementation((_event, handler) => {
 			hostHandler = handler as typeof hostHandler;
 			return () => {
 				hostHandler = null;
@@ -78,7 +78,7 @@ describe("listenVaultFileChangedGated", () => {
 	afterEach(() => {
 		vi.unstubAllGlobals();
 		vi.restoreAllMocks();
-		listenEventSafe.mockReset();
+		listenWindowEventSafe.mockReset();
 	});
 
 	it("delivers immediately while the shell is active", async () => {

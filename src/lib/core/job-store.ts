@@ -95,28 +95,43 @@ function observe() {
 	void ready.catch(() => {
 		failed = true;
 	});
-	const initial = ready.then(async () => {
-		if (stopped) return;
-		const before = new Set(active.keys());
-		const jobs = await listJobs();
-		for (const job of jobs ?? []) {
-			if (stopped) return;
-			before.delete(job.id);
-			accept(job, "snapshot");
-		}
-		// The initial active-only query can race a missed terminal update.
-		for (const id of before) {
-			if (stopped) return;
-			if (active.has(id)) await refreshJob(id);
-		}
-	});
-	void initial.catch((error) => {
+	let initialPromise: Promise<void> | null = null;
+	const ensureInitial = (): Promise<void> => {
+		if (initialPromise) return initialPromise;
+		const run = ready
+			.then(async () => {
+				if (stopped) return;
+				const before = new Set(active.keys());
+				const jobs = await listJobs();
+				for (const job of jobs ?? []) {
+					if (stopped) return;
+					before.delete(job.id);
+					accept(job, "snapshot");
+				}
+				// The initial active-only query can race a missed terminal update.
+				for (const id of before) {
+					if (stopped) return;
+					if (active.has(id)) await refreshJob(id);
+				}
+			})
+			.catch((error) => {
+				// Clear so a transient `jobList` failure does not leave
+				// `observation.initial` permanently rejected once Host recovers.
+				if (initialPromise === run) initialPromise = null;
+				throw error;
+			});
+		initialPromise = run;
+		return run;
+	};
+	void ensureInitial().catch((error) => {
 		if (!stopped)
 			logger.warn("job observation failed", { error: errorText(error) });
 	});
 	return {
 		ready,
-		initial,
+		get initial() {
+			return ensureInitial();
+		},
 		get failed() {
 			return failed;
 		},

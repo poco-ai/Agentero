@@ -1,5 +1,6 @@
 import { events } from "@/lib/core/bindings";
 import { logger } from "@/lib/core/logger";
+import { isTauri } from "@/lib/core/tauri";
 import {
 	type TypedEventBinding,
 	toSafeDisposer,
@@ -43,6 +44,7 @@ let consumers = 0;
 
 /** A failed or late listen must not prevent the other listeners from detaching. */
 export function initLifecycleBridge(): () => void {
+	if (!isTauri()) return () => undefined;
 	bridge ??= connect();
 	consumers++;
 	let disposed = false;

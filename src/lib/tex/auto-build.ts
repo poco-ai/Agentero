@@ -1,6 +1,6 @@
 import { events } from "@/lib/core/bindings";
-import { normalizePath } from "@/lib/core/path";
-import { listenEventSafe } from "@/lib/core/tauri-events";
+import { displayPath, matchesVault, normalizePath } from "@/lib/core/path";
+import { listenWindowEventSafe } from "@/lib/core/tauri-events";
 import { setTexDependencies, texBuildStore } from "@/lib/tex/build-state";
 import {
 	getTexProjectSettings,
@@ -35,7 +35,12 @@ export function isTexDependencyChange(
 
 function isCurrentVaultRoot(root: string): boolean {
 	const vault = vaultStore.getState().vaultPath;
-	return !!vault && normalizePath(root).startsWith(`${normalizePath(vault)}/`);
+	return (
+		!!vault &&
+		normalizePath(displayPath(root)).startsWith(
+			`${normalizePath(displayPath(vault))}/`,
+		)
+	);
 }
 
 export async function trackTexProject(rootPath: string): Promise<void> {
@@ -129,23 +134,48 @@ export function onTexFileSaved(path: string): void {
 	}
 }
 
-let started = false;
-export function startTexAutoBuild(): void {
-	if (started) return;
-	started = true;
-	listenEventSafe(events.vaultFileChanged, ({ paths }) => {
-		for (const [root, dependencies] of Object.entries(
-			texBuildStore.getState().dependencies,
-		)) {
-			if (getTexProjectSettings(root).autoBuild !== "onFileChange") continue;
-			if (paths.some((path) => isTexDependencyChange(path, dependencies)))
-				scheduleTexAutoBuild(root);
-		}
-	});
-	vaultStore.subscribe((state, previous) => {
-		if (state.vaultPath === previous.vaultPath) return;
-		for (const timer of timers.values()) clearTimeout(timer);
-		timers.clear();
-		pending.clear();
-	});
+function clearScheduledBuilds(): void {
+	for (const timer of timers.values()) clearTimeout(timer);
+	timers.clear();
+	pending.clear();
+}
+
+let stopAutoBuild: (() => void) | null = null;
+export function startTexAutoBuild(): () => void {
+	if (!stopAutoBuild) {
+		const offFiles = listenWindowEventSafe(
+			events.vaultFileChanged,
+			(payload) => {
+				if (!matchesVault(vaultStore.getState().vaultPath, payload.vaultPath))
+					return;
+				for (const [root, dependencies] of Object.entries(
+					texBuildStore.getState().dependencies,
+				)) {
+					if (getTexProjectSettings(root).autoBuild !== "onFileChange")
+						continue;
+					if (
+						payload.paths.some((path) =>
+							isTexDependencyChange(path, dependencies),
+						)
+					)
+						scheduleTexAutoBuild(root);
+				}
+			},
+		);
+		const offVault = vaultStore.subscribe((state, previous) => {
+			if (state.vaultPath === previous.vaultPath) return;
+			clearScheduledBuilds();
+		});
+		const dispose = () => {
+			if (stopAutoBuild === dispose) stopAutoBuild = null;
+			clearScheduledBuilds();
+			offFiles();
+			offVault();
+		};
+		stopAutoBuild = dispose;
+		void offFiles.ready.catch(() => {
+			if (stopAutoBuild === dispose) dispose();
+		});
+	}
+	return stopAutoBuild;
 }
