@@ -123,6 +123,16 @@ import {
 } from "@/lib/paper/library-actions";
 import { type GraphRequest, libraryStore } from "@/lib/paper/library-store";
 import { heatmapCacheKey } from "@/lib/paper/reading-heatmap";
+import {
+	type ReadingState,
+	readingSortValue,
+	readingState,
+} from "@/lib/paper/reading-progress";
+import {
+	loadReadingProgress,
+	readingProgressStore,
+	setReadingFinished,
+} from "@/lib/paper/reading-progress-store";
 import { editablePaperTags, type PaperTag } from "@/lib/paper/tags";
 import {
 	forcePaperLayoutAnalysis,
@@ -298,6 +308,10 @@ export function PapersLibrary({
 	const [sortDir, setSortDir] = useState<SortDir>("asc");
 	/** Selected tag names for header filter (OR: paper matches if it has any). */
 	const [tagFilter, setTagFilter] = useState<string[]>([]);
+	/** Reading-state filter from the progress column ("all" = no filter). */
+	const [readingFilter, setReadingFilter] = useState<ReadingState | "all">(
+		"all",
+	);
 
 	/**
 	 * Local mirror of `query`: keystrokes filter the (precomputed) rows here
@@ -334,6 +348,27 @@ export function PapersLibrary({
 		if (active && vaultPath) void loadCustomProperties(vaultPath);
 	}, [active, vaultPath]);
 
+	// Reading progress is vault-wide and cheap; reload it whenever the Library
+	// comes back into focus so a paper read in the meantime shows up.
+	const progressByPath = useStore(
+		readingProgressStore,
+		(state) => state.byPath,
+	);
+	useEffect(() => {
+		if (active && vaultPath)
+			void loadReadingProgress(vaultPath, { force: true });
+	}, [active, vaultPath]);
+
+	const toggleFinished = useCallback(
+		(paper: PaperLibraryRow, finished: boolean) => {
+			if (!vaultPath || !paper.path) return;
+			void setReadingFinished(vaultPath, paper.path, finished).catch((error) =>
+				notifyError(error),
+			);
+		},
+		[vaultPath],
+	);
+
 	const onSearchInputChange = useCallback(
 		(value: string) => {
 			setInputValue(value);
@@ -351,7 +386,10 @@ export function PapersLibrary({
 			setSortKey(key);
 			// Date / citation count default to newest/highest first; text columns ascending
 			setSortDir(
-				key === "date" || key === "addedAt" || key === "citations"
+				key === "date" ||
+					key === "addedAt" ||
+					key === "citations" ||
+					key === "progress"
 					? "desc"
 					: "asc",
 			);
@@ -529,12 +567,30 @@ export function PapersLibrary({
 				row.tags.some((tag) => tagFilterSet.has(tag.name)),
 			);
 		}
+		if (readingFilter !== "all") {
+			filtered = filtered.filter(
+				({ paper }) =>
+					readingState(progressByPath.get(paper.path ?? "")) === readingFilter,
+			);
+		}
 		if (showCards && !filtering) {
 			filtered = filtered.filter(({ paper }) =>
 				paperIsInLibraryFolder(paper.path, scopePath),
 			);
 		}
 		const copy = [...filtered];
+		if (!showCards && sortKey === "progress") {
+			// Progress lives outside the cached row (it changes while reading),
+			// so it gets its own comparator over the live map.
+			const value = (row: (typeof copy)[number]) =>
+				readingSortValue(progressByPath.get(row.paper.path ?? ""));
+			copy.sort((a, b) => {
+				const cmp = value(a) - value(b);
+				if (cmp !== 0) return sortDir === "asc" ? cmp : -cmp;
+				return comparePaperRows(a, b, "title", "asc");
+			});
+			return copy;
+		}
 		copy.sort((a, b) =>
 			comparePaperRows(
 				a,
@@ -548,6 +604,8 @@ export function PapersLibrary({
 		indexedRows,
 		normalizedQuery,
 		tagFilterSet,
+		readingFilter,
+		progressByPath,
 		sortKey,
 		sortDir,
 		showCards,
@@ -719,10 +777,23 @@ export function PapersLibrary({
 
 	/** Stable t + onCellCopy pair shared by every memoized row. */
 	const cellCtx = useMemo<
-		Pick<CellCtx, "t" | "onCellCopy" | "easyScholarRanks" | "dateFormat">
+		Pick<
+			CellCtx,
+			| "t"
+			| "onCellCopy"
+			| "easyScholarRanks"
+			| "dateFormat"
+			| "onToggleFinished"
+		>
 	>(
-		() => ({ t, onCellCopy, easyScholarRanks, dateFormat }),
-		[t, onCellCopy, easyScholarRanks, dateFormat],
+		() => ({
+			t,
+			onCellCopy,
+			easyScholarRanks,
+			dateFormat,
+			onToggleFinished: toggleFinished,
+		}),
+		[t, onCellCopy, easyScholarRanks, dateFormat, toggleFinished],
 	);
 
 	/** Selected papers, resolved on action only (never per marquee frame). */
@@ -1362,6 +1433,8 @@ export function PapersLibrary({
 						tagFilterActive={tagFilterActive}
 						onToggleTagFilter={toggleTagFilter}
 						onClearTagFilter={clearTagFilter}
+						readingFilter={readingFilter}
+						onReadingFilterChange={setReadingFilter}
 						canCustomizeColumns={Boolean(onColumnsChange)}
 						onToggleColumn={toggleColumn}
 						dateFormat={dateFormat}
@@ -1420,6 +1493,7 @@ export function PapersLibrary({
 										index={vr.index}
 										row={row}
 										heat={heatmaps.get(heatmapCacheKey(p))}
+										progress={progressByPath.get(p.path ?? "")}
 										visibleColumns={visibleColumns}
 										ctx={cellCtx}
 										showSelection={selectionActive}

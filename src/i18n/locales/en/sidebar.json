@@ -239,6 +239,17 @@
 			"inferred": "Inferred from template"
 		},
 		"colCitations": "Citations",
+		"colProgress": "Reading progress",
+		"progressState": {
+			"unread": "Unread",
+			"reading": "Reading",
+			"read": "Finished"
+		},
+		"progressPages": "{{read}}/{{total}} pages",
+		"progressMarkRead": "Mark as finished",
+		"progressMarkUnread": "Mark as unread",
+		"filterProgress": "Filter by reading state",
+		"progressFilterAll": "All",
 		"heatmapTooltip": "{{total}} events · {{highlights}} highlights · {{asks}} questions · {{translates}} translations",
 		"resizeColumn": "Resize {{column}}",
 		"sortBy": "Sort by {{column}}",
