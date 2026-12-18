@@ -163,6 +163,7 @@ macro_rules! command_list {
             crate::features::paper::analyze::refs::commands::paper_refs_parse,
             crate::features::paper::analyze::refs::commands::paper_refs_list,
             crate::features::paper::analyze::refs::commands::paper_citation_check_list,
+            crate::features::paper::analyze::refs::commands::paper_claim_evidence_attach,
             crate::features::paper::analyze::refs::commands::citation_cited_by,
             crate::features::paper::analyze::refs::commands::library_citing_scan,
             crate::features::paper::analyze::refs::commands::library_similarity_graph,

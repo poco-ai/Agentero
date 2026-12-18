@@ -149,6 +149,28 @@ export async function enqueueClaimCheck(
 	);
 }
 
+/**
+ * Store a full text the user supplies for one cited reference, so the claim
+ * check can read it when the open-access copy is behind a login wall.
+ */
+export async function attachClaimEvidence(
+	vaultPath: string,
+	path: string,
+	citationId: string,
+	sourcePath: string,
+): Promise<void> {
+	await callApi(
+		() =>
+			commands.paperClaimEvidenceAttach({
+				vaultPath,
+				path,
+				citationId,
+				sourcePath,
+			}),
+		{ fallback: "attach claim evidence failed" },
+	);
+}
+
 /** Read the existing reference sidecar; `null` when not parsed yet. */
 export async function paperRefsList(
 	vaultPath: string,

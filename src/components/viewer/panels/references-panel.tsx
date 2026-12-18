@@ -1,3 +1,4 @@
+import { open } from "@tauri-apps/plugin-dialog";
 import {
 	AlertTriangle,
 	ArrowUpRight,
@@ -37,10 +38,11 @@ import { useCitationImport } from "@/hooks/use-citation-import";
 import { usePaperRefsSidecar } from "@/hooks/use-paper-refs-sidecar";
 import { copyTextToClipboard } from "@/lib/core/clipboard";
 import { errorText } from "@/lib/core/error";
-import { notifyError } from "@/lib/core/notify";
+import { notifyError, notifySuccess } from "@/lib/core/notify";
 import { openExternalUrl } from "@/lib/core/open-external";
 import { cn } from "@/lib/core/utils";
 import {
+	attachClaimEvidence,
 	type Citation,
 	citationExternalUrl,
 	citationImportIdentifier,
@@ -173,6 +175,35 @@ export function ReferencesPanel({
 			});
 		}
 	}, [vaultPath, paperPath, t]);
+
+	// Attach a full text the user supplies for one cited reference, then let
+	// the claim check read it.
+	const attachEvidence = useCallback(
+		async (citationId: string) => {
+			if (!vaultPath || !paperPath) return;
+			try {
+				const selected = await open({
+					multiple: false,
+					filters: [
+						{
+							name: t("references.claimsAttachFilter"),
+							extensions: ["pdf", "txt", "md"],
+						},
+					],
+				});
+				const sourcePath = typeof selected === "string" ? selected : null;
+				if (!sourcePath) return;
+				await attachClaimEvidence(vaultPath, paperPath, citationId, sourcePath);
+				notifySuccess(t("references.claimsAttachDone"));
+				await enqueueClaimCheck(vaultPath, paperPath, false);
+			} catch (error) {
+				notifyError(t("references.claimsAttachFailed"), {
+					description: errorText(error),
+				});
+			}
+		},
+		[vaultPath, paperPath, t],
+	);
 
 	const openMatched = useCallback(
 		(citation: Citation) => {
@@ -375,6 +406,7 @@ export function ReferencesPanel({
 						claims={check.claims}
 						summary={check.claimSummary}
 						citationById={byId}
+						onAttachEvidence={(citationId) => void attachEvidence(citationId)}
 					/>
 				) : null}
 			</div>
@@ -472,10 +504,12 @@ function ClaimCheckSection({
 	claims,
 	summary,
 	citationById,
+	onAttachEvidence,
 }: {
 	claims: ClaimEntry[];
 	summary?: ClaimSummary;
 	citationById: Map<string, Citation>;
+	onAttachEvidence: (citationId: string) => void;
 }) {
 	const { t } = useTranslation("viewer");
 	const [filter, setFilter] = useState<string>("all");
@@ -549,6 +583,7 @@ function ClaimCheckSection({
 						<ClaimCard
 							claim={claim}
 							citation={citationById.get(claim.citationId)}
+							onAttachEvidence={onAttachEvidence}
 						/>
 					</li>
 				))}
@@ -561,9 +596,11 @@ function ClaimCheckSection({
 function ClaimCard({
 	claim,
 	citation,
+	onAttachEvidence,
 }: {
 	claim: ClaimEntry;
 	citation?: Citation;
+	onAttachEvidence: (citationId: string) => void;
 }) {
 	const { t } = useTranslation("viewer");
 	const verdict = claim.verdict;
@@ -615,6 +652,17 @@ function ClaimCard({
 				<p className="mt-1 text-[11px] leading-4 text-muted-foreground">
 					{t("references.claimsPaywallHint")}
 				</p>
+			) : null}
+			{verdict === "paywalled" ||
+			verdict === "no-text" ||
+			verdict === "error" ? (
+				<button
+					type="button"
+					className="mt-1 text-[11px] leading-4 text-primary hover:underline"
+					onClick={() => onAttachEvidence(claim.citationId)}
+				>
+					{t("references.claimsAttach")}
+				</button>
 			) : null}
 			{claim.evidence ? (
 				<blockquote className="mt-1.5 line-clamp-3 border-l-2 border-border/60 pl-2 text-[11px] leading-4 text-muted-foreground italic">

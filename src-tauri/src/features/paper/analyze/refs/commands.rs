@@ -247,3 +247,41 @@ pub async fn library_graph_discover(vault_path: String, query: String) -> ApiRes
     OpTimer::start("library_graph_discover")
         .finish_result(super::similarity::discover(&vault, &query).await)
 }
+
+#[derive(Debug, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct PaperClaimEvidenceAttachArgs {
+    pub vault_path: String,
+    pub path: String,
+    pub citation_id: String,
+    /// Local file the user picked (PDF, TXT or Markdown).
+    pub source_path: String,
+}
+
+/// Store a full text the user supplies for one cited reference, so the claim
+/// check can read it when the open-access copy sits behind a login wall.
+#[tauri::command]
+pub async fn paper_claim_evidence_attach(args: PaperClaimEvidenceAttachArgs) -> ApiResult<String> {
+    crate::core::blocking::run_blocking(move || {
+        let op = OpTimer::start_with(
+            "paper_claim_evidence_attach",
+            format!("path={}", trunc(&args.path, 120)),
+        );
+        let vault = try_vault!(&args.vault_path, op);
+        let rel = match crate::core::fs::sanitize_vault_rel(&args.path) {
+            Ok(rel) => rel,
+            Err(_) => {
+                let err = AppError::message("invalid paper path");
+                op.finish_err(&err);
+                return map_err(err);
+            }
+        };
+        op.finish_result(super::attach_claim_evidence(
+            &vault,
+            &rel,
+            &args.citation_id,
+            std::path::Path::new(args.source_path.trim()),
+        ))
+    })
+    .await
+}

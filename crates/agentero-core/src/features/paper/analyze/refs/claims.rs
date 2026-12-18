@@ -13,6 +13,7 @@ use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
+use crate::error::AppError;
 use crate::features::paper::analyze::refs::latex;
 use crate::features::paper::analyze::refs::{Citation, CiteSidecar};
 use crate::features::paper::analyze::refs::{CitationCheckSidecar, MatchedRecord};
@@ -447,13 +448,95 @@ pub enum EvidenceOutcome {
     Failed,
 }
 
-/// The cited paper's full text for one claim: a matched library paper's
-/// `PAPER.md`, else the open-access PDF recorded by the tier-1 match.
+/// Directory under a paper's `source/` holding full texts the user attached
+/// for individual references (`{citation_id}.pdf|txt|md`).
+pub const ATTACHED_EVIDENCE_DIR: &str = "agentero-claim-evidence";
+
+/// Citation ids come from the sidecar and reach this from the renderer, so
+/// only a conservative file-name alphabet is accepted.
+fn attached_evidence_stem(citation_id: &str) -> Option<String> {
+    let id = citation_id.trim();
+    if id.is_empty() || id.len() > 120 {
+        return None;
+    }
+    id.chars()
+        .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
+        .then(|| id.to_string())
+}
+
+/// Store a full text the user supplies for one cited reference. Returns the
+/// stored file name.
+pub fn attach_claim_evidence(
+    vault: &Path,
+    paper_path: &str,
+    citation_id: &str,
+    source: &Path,
+) -> Result<String, AppError> {
+    let stem = attached_evidence_stem(citation_id)
+        .ok_or_else(|| AppError::message("invalid citation id"))?;
+    let ext = source
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|e| e.to_ascii_lowercase())
+        .filter(|e| matches!(e.as_str(), "pdf" | "txt" | "md"))
+        .ok_or_else(|| AppError::message("attach a PDF, TXT or Markdown file"))?;
+    let dir = vault
+        .join(paper_path)
+        .join("source")
+        .join(ATTACHED_EVIDENCE_DIR);
+    std::fs::create_dir_all(&dir)?;
+    let file_name = format!("{stem}.{ext}");
+    std::fs::copy(source, dir.join(&file_name))?;
+    Ok(file_name)
+}
+
+/// Text of a full text the user attached for this reference, when there is one.
+fn attached_evidence_text(vault: &Path, paper_path: &str, citation_id: &str) -> Option<String> {
+    let stem = attached_evidence_stem(citation_id)?;
+    let dir = vault
+        .join(paper_path)
+        .join("source")
+        .join(ATTACHED_EVIDENCE_DIR);
+    for ext in ["pdf", "txt", "md"] {
+        let Ok(bytes) = std::fs::read(dir.join(format!("{stem}.{ext}"))) else {
+            continue;
+        };
+        let text = if ext == "pdf" {
+            #[cfg(not(any(target_os = "ios", target_os = "android")))]
+            {
+                extract_pdf_text(&bytes)
+            }
+            #[cfg(any(target_os = "ios", target_os = "android"))]
+            {
+                None
+            }
+        } else {
+            String::from_utf8(bytes).ok()
+        };
+        if let Some(text) = text {
+            let trimmed = text.trim();
+            if trimmed.chars().count() > 500 {
+                return Some(cap_chars(trimmed, MAX_EVIDENCE_CHARS));
+            }
+        }
+    }
+    None
+}
+
+/// The cited paper's full text for one claim: a full text the user attached
+/// for this reference, else a matched library paper's `PAPER.md`, else the
+/// open-access PDF recorded by the tier-1 match.
 pub async fn claim_evidence(
     vault: &Path,
+    paper_path: &str,
     citation: &Citation,
     matched: Option<&MatchedRecord>,
 ) -> EvidenceOutcome {
+    // A full text the user attached for this reference wins over everything
+    // else: it is the one they vouched for.
+    if let Some(text) = attached_evidence_text(vault, paper_path, &citation.id) {
+        return EvidenceOutcome::Text(text, EvidenceSource::Library);
+    }
     // Library paper: PAPER.md is the derived body text.
     if let Some(local) = citation.local_match.as_ref() {
         let paper_md = vault.join(&local.paper_path).join("PAPER.md");
@@ -771,5 +854,30 @@ We build on \citet[AlexNet]{early} and on the transformer of \cite{vit}.
             &passages
         ));
         assert!(!quote_is_grounded("   ", &passages));
+    }
+
+    #[test]
+    fn attached_evidence_is_stored_and_read_back() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let vault = dir.path();
+        let source = vault.join("full-text.txt");
+        std::fs::write(&source, "x".repeat(600)).expect("write source");
+
+        let stored =
+            attach_claim_evidence(vault, "papers/demo", "cite-doe2020", &source).expect("attach");
+        assert_eq!(stored, "cite-doe2020.txt");
+        assert!(vault
+            .join("papers/demo/source/agentero-claim-evidence/cite-doe2020.txt")
+            .is_file());
+        let text = attached_evidence_text(vault, "papers/demo", "cite-doe2020").expect("text");
+        assert_eq!(text.chars().count(), 600);
+
+        // Path separators in the id and unsupported file types are refused.
+        assert!(attach_claim_evidence(vault, "papers/demo", "../escape", &source).is_err());
+        let docx = vault.join("paper.docx");
+        std::fs::write(&docx, "x").expect("write docx");
+        assert!(attach_claim_evidence(vault, "papers/demo", "cite-doe2020", &docx).is_err());
+        // Nothing attached for another reference.
+        assert!(attached_evidence_text(vault, "papers/demo", "cite-other").is_none());
     }
 }

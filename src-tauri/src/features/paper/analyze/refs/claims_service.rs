@@ -79,6 +79,7 @@ pub async fn check_claims(
     let total = claims.len();
     let done = Arc::new(std::sync::atomic::AtomicUsize::new(0));
     let vault: PathBuf = vault.to_path_buf();
+    let paper_rel = paper_path.to_string();
     let entries: Vec<ClaimCheckEntry> = stream::iter(claims)
         .map(|claim| {
             let provider = provider.clone();
@@ -86,12 +87,14 @@ pub async fn check_claims(
             let citation = citation_by_id.get(&claim.citation_id).cloned();
             let matched = matched_by_id.get(&claim.citation_id).cloned();
             let vault = vault.clone();
+            let paper_rel = paper_rel.clone();
             let done = done.clone();
             let on_progress = &on_progress;
             async move {
                 let entry = verify_claim(
                     provider,
                     &vault,
+                    &paper_rel,
                     claim,
                     citation.as_ref(),
                     matched.as_ref(),
@@ -120,6 +123,7 @@ pub async fn check_claims(
 async fn verify_claim(
     provider: Arc<SystemOneProvider>,
     vault: &Path,
+    paper_path: &str,
     claim: ClaimCandidate,
     citation: Option<&refs::Citation>,
     matched: Option<&refs::MatchedRecord>,
@@ -150,7 +154,7 @@ async fn verify_claim(
     // PDF the tier-1 match recorded. A fetch that fails is reported as a
     // failure, not as "the cited paper has no text"; an auth wall is
     // reported as needing access.
-    let (text, source) = match claim_evidence(vault, citation, matched).await {
+    let (text, source) = match claim_evidence(vault, paper_path, citation, matched).await {
         EvidenceOutcome::Text(text, source) => (text, source),
         EvidenceOutcome::NoText => {
             entry.verdict = "no-text".into();

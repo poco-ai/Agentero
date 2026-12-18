@@ -428,6 +428,11 @@ export const commands = {
 	 */
 	paperCitationCheckList: (args: PaperCitationCheckListArgs, options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<CitationCheckSidecar_Serialize | null>>("paper_citation_check_list", { args }, options),
 	/**
+	 * Store a full text the user supplies for one cited reference, so the claim
+	 * check can read it when the open-access copy sits behind a login wall.
+	 */
+	paperClaimEvidenceAttach: (args: PaperClaimEvidenceAttachArgs, options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<string>>("paper_claim_evidence_attach", { args }, options),
+	/**
 	 * Which other papers in the vault also cite one reference. Reads every
 	 * reference sidecar (same matching rules as the reference panel's
 	 * "In library" check), so it stays a lazy, per-expand lookup.
@@ -7343,6 +7348,14 @@ export type PaperAssetsStatus = {
 export type PaperCitationCheckListArgs = {
 	vaultPath: string,
 	path: string,
+};
+
+export type PaperClaimEvidenceAttachArgs = {
+	vaultPath: string,
+	path: string,
+	citationId: string,
+	/**  Local file the user picked (PDF, TXT or Markdown). */
+	sourcePath: string,
 };
 
 /**  Uniform result shape for every entry (camelCase matches the frontend). */

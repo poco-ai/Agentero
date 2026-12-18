@@ -254,7 +254,11 @@
 			"paywalled": "Needs access",
 			"error": "Verification failed"
 		},
-		"claimsPaywallHint": "The cited full text is behind a paywall or a login. Import the paper into your library and re-run to check it against the local full text.",
+		"claimsPaywallHint": "The cited full text is behind a paywall or a login. Attach a copy, or import the paper into your library and re-run.",
+		"claimsAttach": "Attach full text",
+		"claimsAttachFilter": "Full text",
+		"claimsAttachDone": "Full text attached, re-running the check",
+		"claimsAttachFailed": "Failed to attach the full text",
 		"checkUnchecked": "{{count}} unchecked",
 		"checkStatus": {
 			"verified_one": "{{count}} verified",

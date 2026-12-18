@@ -254,7 +254,11 @@
 			"paywalled": "需要权限",
 			"error": "核验失败"
 		},
-		"claimsPaywallHint": "被引全文在付费墙或登录墙后面。把这篇论文导入论文库后重跑，就能用本地全文核对。",
+		"claimsPaywallHint": "被引全文在付费墙或登录墙后面。可以直接附一份全文，或把这篇论文导入论文库后重跑。",
+		"claimsAttach": "提供全文",
+		"claimsAttachFilter": "全文文件",
+		"claimsAttachDone": "已附加全文，正在重新核验",
+		"claimsAttachFailed": "附加全文失败",
 		"checkUnchecked": "{{count}} 条未查",
 		"checkStatus": {
 			"verified": "已核验 {{count}}",
