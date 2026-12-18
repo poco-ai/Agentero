@@ -60,7 +60,7 @@ import {
 	matchedRecordBibtex,
 	paperRefsParse,
 } from "@/lib/paper/refs";
-import { claimFindQuery } from "@/lib/pdf/find-query";
+import { claimFindQuery, evidenceFindQuery } from "@/lib/pdf/find-query";
 import { requestPdfFind } from "@/lib/pdf/find-request";
 import { joinVaultPath } from "@/lib/vault/path";
 import { openPaper } from "@/lib/workspace/actions";
@@ -127,6 +127,7 @@ export function ReferencesPanel({
 	const [tab, setTab] = useState<AuditTab>("references");
 	const [filter, setFilter] = useState("");
 	const [statusFilter, setStatusFilter] = useState<CheckStatusFilter>("all");
+	const [claimCitationId, setClaimCitationId] = useState<string | null>(null);
 	const paperPathRef = useRef(paperPath);
 	paperPathRef.current = paperPath;
 
@@ -137,6 +138,7 @@ export function ReferencesPanel({
 	useEffect(() => {
 		setFilter("");
 		setStatusFilter("all");
+		setClaimCitationId(null);
 		setTab("references");
 	}, [paperPath]);
 
@@ -238,12 +240,38 @@ export function ReferencesPanel({
 		[vaultPath],
 	);
 
+	// Open the cited paper and let its viewer find the passage that settles
+	// the claim; the request waits for that viewer to mount.
+	const openCited = useCallback(
+		(citation: Citation, evidence?: string) => {
+			if (!vaultPath || !citation.localMatch) return;
+			openPaper(joinVaultPath(vaultPath, citation.localMatch.paperPath));
+			const query = evidence ? evidenceFindQuery(evidence) : null;
+			if (query) requestPdfFind(query, citation.localMatch.paperPath);
+		},
+		[vaultPath],
+	);
+
+	const showClaimsFor = useCallback((citationId: string) => {
+		setClaimCitationId(citationId);
+		setTab("claims");
+	}, []);
+
 	const citations = sidecar?.citations ?? [];
 	const claims = check?.claims ?? [];
 	const byId = useMemo(
 		() => new Map(citations.map((c) => [c.id, c])),
 		[citations],
 	);
+	const claimsByCitation = useMemo(() => {
+		const map = new Map<string, ClaimEntry[]>();
+		for (const claim of claims) {
+			const list = map.get(claim.citationId);
+			if (list) list.push(claim);
+			else map.set(claim.citationId, [claim]);
+		}
+		return map;
+	}, [claims]);
 	const needle = filter.trim().toLowerCase();
 	// Check verdicts keyed by citation id (entries carry `citationId`).
 	const checkById = useMemo(() => {
@@ -430,11 +458,13 @@ export function ReferencesPanel({
 											citation={citation}
 											ordinal={ordinal}
 											entry={checkById.get(citation.id) ?? null}
+											claims={claimsByCitation.get(citation.id) ?? NO_CLAIMS}
 											importing={importingId === citation.id}
 											folders={folders}
 											lastImportParentDir={lastImportParentDir}
 											onOpenMatched={openMatched}
 											onImport={importCitation}
+											onShowClaims={showClaimsFor}
 										/>
 									</li>
 								))}
@@ -446,14 +476,15 @@ export function ReferencesPanel({
 				<div className="agentero-scroll min-h-0 flex-1 overflow-y-auto p-2">
 					<ClaimCheckSection
 						claims={claims}
-						summary={check?.claimSummary}
 						citationById={byId}
 						needle={needle}
 						running={claimRunning}
+						citationFilter={claimCitationId}
+						onClearCitationFilter={() => setClaimCitationId(null)}
 						onRun={() => void runClaimCheck()}
 						onAttachEvidence={(citationId) => void attachEvidence(citationId)}
 						onLocate={locateClaim}
-						onOpenCited={openMatched}
+						onOpenCited={openCited}
 					/>
 				</div>
 			)}
@@ -499,7 +530,9 @@ type CheckStatusFilter =
 	| "unchecked";
 
 type ClaimEntry = import("@/lib/paper/refs").CitationClaimEntry;
-type ClaimSummary = import("@/lib/paper/refs").CitationClaimSummary;
+
+/** Stable empty list: a reference without claims must not re-render on every parent render. */
+const NO_CLAIMS: ClaimEntry[] = [];
 
 /** Verdict chips in review order: what needs a human look comes last. */
 const CLAIM_VERDICT_ORDER = [
@@ -668,38 +701,50 @@ function AuditProgressStrip({
  */
 function ClaimCheckSection({
 	claims,
-	summary,
 	citationById,
 	needle,
 	running,
+	citationFilter,
+	onClearCitationFilter,
 	onRun,
 	onAttachEvidence,
 	onLocate,
 	onOpenCited,
 }: {
 	claims: ClaimEntry[];
-	summary?: ClaimSummary;
 	citationById: Map<string, Citation>;
 	needle: string;
 	running: boolean;
+	/** Only claims citing this reference, when a reference card sent us here. */
+	citationFilter: string | null;
+	onClearCitationFilter: () => void;
 	onRun: () => void;
 	onAttachEvidence: (citationId: string) => void;
 	onLocate: (sentence: string) => void;
-	onOpenCited: (citation: Citation) => void;
+	onOpenCited: (citation: Citation, evidence?: string) => void;
 }) {
 	const { t } = useTranslation("viewer");
 	const [filter, setFilter] = useState<string>("all");
+	const scoped = useMemo(
+		() =>
+			citationFilter
+				? claims.filter((claim) => claim.citationId === citationFilter)
+				: claims,
+		[claims, citationFilter],
+	);
 	const counts = useMemo(() => {
 		const map = new Map<string, number>();
-		for (const claim of claims) {
+		for (const claim of scoped) {
 			map.set(claim.verdict, (map.get(claim.verdict) ?? 0) + 1);
 		}
 		return map;
-	}, [claims]);
+	}, [scoped]);
+	// A verdict the current scope does not contain would hide every claim.
+	const active = filter !== "all" && counts.has(filter) ? filter : "all";
 	const visible = useMemo(
 		() =>
-			claims.filter((claim) => {
-				if (filter !== "all" && claim.verdict !== filter) return false;
+			scoped.filter((claim) => {
+				if (active !== "all" && claim.verdict !== active) return false;
 				if (!needle) return true;
 				const title = citationById.get(claim.citationId)?.metadata.title ?? "";
 				return (
@@ -707,9 +752,12 @@ function ClaimCheckSection({
 					title.toLowerCase().includes(needle)
 				);
 			}),
-		[claims, filter, needle, citationById],
+		[scoped, active, needle, citationById],
 	);
 	const inconclusive = counts.get("inconclusive") ?? 0;
+	const scopedTitle = citationFilter
+		? citationById.get(citationFilter)?.metadata.title
+		: undefined;
 
 	if (claims.length === 0) {
 		return (
@@ -730,41 +778,57 @@ function ClaimCheckSection({
 
 	return (
 		<section>
+			{citationFilter ? (
+				<div className="flex items-center gap-1 pb-1 text-[11px] leading-4">
+					<span className="truncate text-muted-foreground">
+						{t("references.claimsOnlyCitation", {
+							title: scopedTitle ?? citationFilter,
+						})}
+					</span>
+					<button
+						type="button"
+						className="shrink-0 text-primary hover:underline"
+						onClick={onClearCitationFilter}
+					>
+						{t("references.checkShowAll")}
+					</button>
+				</div>
+			) : null}
 			<div className="flex flex-wrap items-center gap-1 pb-1 text-[11px] leading-4">
 				<button
 					type="button"
-					aria-pressed={filter === "all"}
+					aria-pressed={active === "all"}
 					className={cn(
 						"rounded-full border px-1.5 py-0.5 transition-colors",
-						filter === "all"
+						active === "all"
 							? "border-primary/40 bg-primary/10 text-foreground"
 							: "border-border/60 text-muted-foreground hover:text-foreground",
 					)}
 					onClick={() => setFilter("all")}
 				>
 					{t("references.claimsFilterAll")}
-					{summary ? ` · ${summary.total}` : ""}
+					{` · ${scoped.length}`}
 				</button>
 				{CLAIM_VERDICT_ORDER.filter((verdict) => counts.get(verdict)).map(
 					(verdict) => (
 						<button
 							key={verdict}
 							type="button"
-							aria-pressed={filter === verdict}
+							aria-pressed={active === verdict}
 							className={cn(
 								"rounded-full border px-1.5 py-0.5 transition-colors",
-								filter === verdict
+								active === verdict
 									? "border-primary/40 bg-primary/10 text-foreground"
 									: "border-border/60 text-muted-foreground hover:text-foreground",
 							)}
-							onClick={() => setFilter(filter === verdict ? "all" : verdict)}
+							onClick={() => setFilter(active === verdict ? "all" : verdict)}
 						>
 							{t(`references.claimVerdict.${verdict}`)} · {counts.get(verdict)}
 						</button>
 					),
 				)}
 			</div>
-			{inconclusive > 0 && filter !== "inconclusive" ? (
+			{inconclusive > 0 && active !== "inconclusive" ? (
 				<p className="px-1 pb-1 text-[11px] leading-4 text-muted-foreground">
 					{t("references.claimsReviewHint", { count: inconclusive })}
 				</p>
@@ -804,7 +868,7 @@ function ClaimCard({
 	citation?: Citation;
 	onAttachEvidence: (citationId: string) => void;
 	onLocate: (sentence: string) => void;
-	onOpenCited: (citation: Citation) => void;
+	onOpenCited: (citation: Citation, evidence?: string) => void;
 }) {
 	const { t } = useTranslation("viewer");
 	const [expanded, setExpanded] = useState(false);
@@ -845,7 +909,12 @@ function ClaimCard({
 						<button
 							type="button"
 							className="truncate text-left text-muted-foreground text-[11px] hover:text-foreground hover:underline"
-							onClick={() => onOpenCited(citation)}
+							title={
+								evidence
+									? t("references.claimsOpenCitedAtEvidence")
+									: t("references.claimsOpenCited")
+							}
+							onClick={() => onOpenCited(citation, evidence)}
 						>
 							→ {citation.metadata.title}
 						</button>
@@ -1048,10 +1117,14 @@ function ReferenceCardBody({
 	citation,
 	ordinal,
 	entry,
+	claims,
+	onShowClaims,
 }: {
 	citation: Citation;
 	ordinal: number;
 	entry: import("@/lib/paper/refs").CitationCheckEntry | null;
+	claims: ClaimEntry[];
+	onShowClaims: (citationId: string) => void;
 }) {
 	const { t } = useTranslation("viewer");
 	const m = citation.metadata;
@@ -1115,6 +1188,24 @@ function ReferenceCardBody({
 				<p className="mt-0.5 truncate text-xs text-muted-foreground">
 					{metaParts.join(" · ")}
 				</p>
+			) : null}
+			{claims.length > 0 ? (
+				<button
+					type="button"
+					className={cn(
+						"mt-1 flex items-center gap-1 rounded-full border px-1.5 py-0.5 text-[11px] leading-4 transition-colors",
+						claims.some((claim) => claim.verdict === "contradicted")
+							? "border-destructive/40 text-destructive"
+							: "border-border/60 text-muted-foreground hover:text-foreground",
+					)}
+					onClick={(event) => {
+						event.stopPropagation();
+						onShowClaims(citation.id);
+					}}
+				>
+					<MessageSquareCheck className="size-3" aria-hidden />
+					{t("references.claimsCitedCount", { count: claims.length })}
+				</button>
 			) : null}
 			{issues.length > 0 ? (
 				<ul className="mt-1 space-y-0.5">
@@ -1194,22 +1285,27 @@ function CitationCard({
 	citation,
 	ordinal,
 	entry,
+	claims,
 	importing,
 	folders,
 	lastImportParentDir,
 	onOpenMatched,
 	onImport,
+	onShowClaims,
 }: {
 	citation: Citation;
 	/** 1-based position in the full (unfiltered) sidecar list. */
 	ordinal: number;
 	/** Citation-check verdict for this reference, `null` when unchecked. */
 	entry: import("@/lib/paper/refs").CitationCheckEntry | null;
+	/** In-text claims that cite this reference. */
+	claims: ClaimEntry[];
 	importing: boolean;
 	folders: string[];
 	lastImportParentDir: string;
 	onOpenMatched: (citation: Citation) => void;
 	onImport: (citation: Citation, parentDir: string) => void;
+	onShowClaims: (citationId: string) => void;
 }) {
 	const { t } = useTranslation("viewer");
 	const matched = Boolean(citation.localMatch);
@@ -1237,6 +1333,8 @@ function CitationCard({
 						citation={citation}
 						ordinal={ordinal}
 						entry={entry}
+						claims={claims}
+						onShowClaims={onShowClaims}
 					/>
 				</PanelCardButton>
 			) : (
@@ -1245,6 +1343,8 @@ function CitationCard({
 						citation={citation}
 						ordinal={ordinal}
 						entry={entry}
+						claims={claims}
+						onShowClaims={onShowClaims}
 					/>
 				</div>
 			)}

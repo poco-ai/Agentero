@@ -274,6 +274,11 @@
 			"open-access-pdf": "Open-access PDF"
 		},
 		"checkShowAllIssues": "Show all issues",
+		"claimsOpenCited": "Open the cited paper",
+		"claimsOpenCitedAtEvidence": "Open the cited paper at the supporting passage",
+		"claimsCitedCount_one": "Cited by {{count}} claim",
+		"claimsCitedCount_other": "Cited by {{count}} claims",
+		"claimsOnlyCitation": "Only claims citing \u201c{{title}}\u201d",
 		"claimsLocate": "Find this claim in the PDF",
 		"checkUnchecked": "{{count}} unchecked",
 		"checkStatus": {
