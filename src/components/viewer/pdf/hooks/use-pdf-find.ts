@@ -25,6 +25,7 @@ import {
 	useState,
 } from "react";
 import { useDebouncedCallback } from "@/hooks/use-debounce";
+import { subscribePdfFind } from "@/lib/pdf/find-request";
 import { pdfSurfaceOwnsFind } from "@/lib/pdf/keyboard-ownership";
 import { scrollToPdfPoint } from "@/lib/pdf/region-navigation";
 import { domSelectionSeed, normalizeFindSeed } from "@/lib/shell/find-seed";
@@ -125,6 +126,15 @@ export function usePdfFind({
 		window.addEventListener("keydown", onKey);
 		return () => window.removeEventListener("keydown", onKey);
 	}, [hostRef, openFind]);
+
+	// Side panels can ask the viewer to locate a sentence they know about.
+	useEffect(() => {
+		return subscribePdfFind((request) => {
+			setFindQuery(request.query);
+			setFindOpen(true);
+			search?.startSearch();
+		});
+	}, [search]);
 
 	const scrollToResult = useCallback(
 		(idx: number) => {

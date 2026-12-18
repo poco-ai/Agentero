@@ -46,11 +46,13 @@ import {
 	type Citation,
 	citationExternalUrl,
 	citationImportIdentifier,
+	claimFindQuery,
 	enqueueCitationCheck,
 	enqueueClaimCheck,
 	matchedRecordBibtex,
 	paperRefsParse,
 } from "@/lib/paper/refs";
+import { requestPdfFind } from "@/lib/pdf/find-request";
 import { joinVaultPath } from "@/lib/vault/path";
 import { openPaper } from "@/lib/workspace/actions";
 
@@ -204,6 +206,12 @@ export function ReferencesPanel({
 		},
 		[vaultPath, paperPath, t],
 	);
+
+	// Jump to a claim sentence in the PDF this panel belongs to.
+	const locateClaim = useCallback((sentence: string) => {
+		const query = claimFindQuery(sentence);
+		if (query) requestPdfFind(query);
+	}, []);
 
 	const openMatched = useCallback(
 		(citation: Citation) => {
@@ -407,6 +415,8 @@ export function ReferencesPanel({
 						summary={check.claimSummary}
 						citationById={byId}
 						onAttachEvidence={(citationId) => void attachEvidence(citationId)}
+						onLocate={locateClaim}
+						onOpenCited={openMatched}
 					/>
 				) : null}
 			</div>
@@ -505,11 +515,15 @@ function ClaimCheckSection({
 	summary,
 	citationById,
 	onAttachEvidence,
+	onLocate,
+	onOpenCited,
 }: {
 	claims: ClaimEntry[];
 	summary?: ClaimSummary;
 	citationById: Map<string, Citation>;
 	onAttachEvidence: (citationId: string) => void;
+	onLocate: (sentence: string) => void;
+	onOpenCited: (citation: Citation) => void;
 }) {
 	const { t } = useTranslation("viewer");
 	const [filter, setFilter] = useState<string>("all");
@@ -584,6 +598,8 @@ function ClaimCheckSection({
 							claim={claim}
 							citation={citationById.get(claim.citationId)}
 							onAttachEvidence={onAttachEvidence}
+							onLocate={onLocate}
+							onOpenCited={onOpenCited}
 						/>
 					</li>
 				))}
@@ -597,10 +613,14 @@ function ClaimCard({
 	claim,
 	citation,
 	onAttachEvidence,
+	onLocate,
+	onOpenCited,
 }: {
 	claim: ClaimEntry;
 	citation?: Citation;
 	onAttachEvidence: (citationId: string) => void;
+	onLocate: (sentence: string) => void;
+	onOpenCited: (citation: Citation) => void;
 }) {
 	const { t } = useTranslation("viewer");
 	const verdict = claim.verdict;
@@ -634,18 +654,33 @@ function ClaimCard({
 						: undefined
 			}
 		>
-			<p className="line-clamp-3 text-xs leading-relaxed text-foreground">
+			<button
+				type="button"
+				className="line-clamp-3 text-left text-xs leading-relaxed text-foreground hover:underline"
+				title={t("references.claimsLocate")}
+				onClick={() => onLocate(claim.sentence)}
+			>
 				{claim.sentence}
-			</p>
+			</button>
 			<div className="mt-1 flex items-center gap-1.5">
 				{icon}
 				<span className={cn("text-caption", tone)}>
 					{t(`references.claimVerdict.${verdict}`)}
 				</span>
 				{citation?.metadata.title ? (
-					<span className="truncate text-muted-foreground text-[11px]">
-						→ {citation.metadata.title}
-					</span>
+					citation.localMatch ? (
+						<button
+							type="button"
+							className="truncate text-left text-muted-foreground text-[11px] hover:text-foreground hover:underline"
+							onClick={() => onOpenCited(citation)}
+						>
+							→ {citation.metadata.title}
+						</button>
+					) : (
+						<span className="truncate text-muted-foreground text-[11px]">
+							→ {citation.metadata.title}
+						</span>
+					)
 				) : null}
 			</div>
 			{verdict === "paywalled" ? (

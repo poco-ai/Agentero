@@ -259,6 +259,7 @@
 		"claimsAttachFilter": "全文文件",
 		"claimsAttachDone": "已附加全文，正在重新核验",
 		"claimsAttachFailed": "附加全文失败",
+		"claimsLocate": "在 PDF 中定位这句话",
 		"checkUnchecked": "{{count}} 条未查",
 		"checkStatus": {
 			"verified": "已核验 {{count}}",
