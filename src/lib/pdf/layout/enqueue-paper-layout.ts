@@ -12,7 +12,7 @@ import { logger } from "@/lib/core/logger";
 import {
 	awaitTaskSettled,
 	type JobSnapshot,
-	registerTaskExecutor,
+	registerTaskHandler,
 	type TaskExecutorContext,
 	type TaskReportArgs,
 } from "@/lib/core/tasks";
@@ -44,7 +44,7 @@ function normalizePaperKey(paperAbsPath: string): string {
  * `startTaskRuntime` (see `use-app-bootstrap`).
  */
 export function registerLayoutTaskExecutor(): void {
-	registerTaskExecutor("layoutAnalyze", runLayoutAnalyzeExecutor);
+	registerTaskHandler("layoutAnalyze", runLayoutAnalyzeExecutor);
 }
 
 async function runLayoutAnalyzeExecutor(
@@ -77,7 +77,6 @@ async function runLayoutAnalyzeExecutor(
 	});
 
 	try {
-		if (signal.aborted) throw new Error("cancelled");
 		await analyzePaperLayoutHeadless({
 			jobId,
 			paperAbsPath,
@@ -86,13 +85,6 @@ async function runLayoutAnalyzeExecutor(
 			signal,
 			force: ctx.force,
 		});
-		await report({ progress: 100, phase: "completed", state: "succeeded" });
-	} catch (e) {
-		const message = errorText(e);
-		const state = message.toLowerCase().includes("cancel")
-			? "cancelled"
-			: "failed";
-		await report({ state, error: state === "failed" ? message : undefined });
 	} finally {
 		unsub();
 	}

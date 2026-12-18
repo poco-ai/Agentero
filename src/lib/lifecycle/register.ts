@@ -49,7 +49,10 @@ import { clearAnnotationsVaultState } from "@/lib/pdf/annotations-store";
 import { clearLayoutVaultState } from "@/lib/pdf/layout/store";
 import { recommendArxiv } from "@/lib/recommend";
 import { clearReviewVaultState, initVaultReview } from "@/lib/review/store";
-import { isFeatureViewType } from "@/lib/shell/feature-window";
+import {
+	clearAgentHandoffIncomplete,
+	isFeatureViewType,
+} from "@/lib/shell/feature-window";
 import {
 	clearUiVaultState,
 	setFeaturePoppedOut,
@@ -100,6 +103,7 @@ export function registerLifecycleHandlers(): () => void {
 				return;
 			}
 			if (kind === "feature" && isFeatureViewType(view)) {
+				if (view === "agent") clearAgentHandoffIncomplete();
 				setFeaturePoppedOut(view, false);
 			}
 		}),

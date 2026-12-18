@@ -1,24 +1,22 @@
 import { chatInputRecipient } from "@/lib/agent/chat-input-surface";
-import type {
-	SelectionContext,
-	SelectionRecipient,
-} from "@/lib/agent/selection-store";
+import type { SelectionRecipient } from "@/lib/agent/selection-store";
 import {
 	removeSelection,
 	selectionsForRecipient,
 } from "@/lib/agent/selection-store";
-import {
-	takePendingVisualDrafts,
-	type VisualDraft,
-} from "@/lib/agent/visual-context-store";
+import { takePendingVisualDrafts } from "@/lib/agent/visual-context-store";
 import { zenScopeId, zenStore } from "@/lib/agent/zen-store";
-import { broadcastSafe } from "@/lib/core/tauri-events";
 import {
 	DEFAULT_SIDEBAR_AGENT,
 	openOrActivateSidebarTarget,
 	sidebarAgentTargets,
 } from "@/lib/shell/sidebar-tabs";
 import { uiStore } from "@/lib/shell/ui-store";
+import {
+	emitWindowEvent,
+	type FeatureComposerInput,
+	WINDOW_EVENTS,
+} from "@/lib/shell/window-events";
 
 /**
  * Focus the Agent composer input (⇧⌘L / palette). React `autoFocus` only fires
@@ -33,12 +31,10 @@ export const AGENT_COMPOSER_INPUT_ATTR = "data-agent-composer-input";
 
 const FOCUS_TIMEOUT_MS = 3000;
 
-export const FEATURE_COMPOSER_INPUT_EVENT = "agent:feature-composer-input";
+export const FEATURE_COMPOSER_INPUT_EVENT =
+	WINDOW_EVENTS.agentFeatureComposerInput;
 
-export type FeatureComposerInput = {
-	selections: SelectionContext[];
-	visualDrafts?: VisualDraft[];
-};
+export type { FeatureComposerInput };
 
 function visibleComposerInput(scopeId: string | null): HTMLElement | null {
 	const nodes = document.querySelectorAll<HTMLElement>(
@@ -114,10 +110,10 @@ export function presentAgentComposer(options?: ComposerFocusOptions): void {
 				const visualDrafts = options?.recipient
 					? takePendingVisualDrafts(options.recipient)
 					: [];
-				broadcastSafe(FEATURE_COMPOSER_INPUT_EVENT, {
+				emitWindowEvent(WINDOW_EVENTS.agentFeatureComposerInput, {
 					selections,
 					visualDrafts,
-				} satisfies FeatureComposerInput);
+				});
 				for (const selection of selections) removeSelection(selection.id);
 				return;
 			}

@@ -280,6 +280,54 @@ export async function openRecentVault(path: string): Promise<void> {
 	await openLocalVaultPath(path, { missingAsRecentError: true });
 }
 
+/**
+ * Attach a popout window (`doc` / `feature`) to a local or remote vault
+ * without mutating `LAST_VAULT_KEY`, reordering or pruning `recentVaults`,
+ * firing `track("vault.open")`, or touching main-window workspace layout
+ * persistence. Returns `true` when the window is attached to `vaultPath`.
+ */
+export async function attachWindowToVault(vaultPath: string): Promise<boolean> {
+	const trimmed = vaultPath?.trim();
+	if (!trimmed || !isTauri()) return false;
+	const current = getVaultPath();
+	if (
+		current &&
+		current.replace(/[\\/]+$/, "") === trimmed.replace(/[\\/]+$/, "")
+	) {
+		return true;
+	}
+	const ticket = ++latestSwitch;
+	setVaultBusy(true);
+	try {
+		if (!isRemoteVaultHandle(trimmed)) {
+			await ensureLocalFsScope(trimmed);
+			const { exists } = await import("@tauri-apps/plugin-fs");
+			const found = await exists(trimmed);
+			if (ticket !== latestSwitch) return false;
+			if (!found) {
+				notifyError(i18n.t("app:vault.openPathMissing", { path: trimmed }));
+				return false;
+			}
+		}
+		if (ticket !== latestSwitch) return false;
+		setVaultPath(trimmed);
+		setTreeSelectedPath(null);
+		setLibraryQuery("");
+		setLibraryScopePath(null);
+		clearVisualDrafts();
+		clearSelections();
+		if (!isRemoteVaultHandle(trimmed)) {
+			await rebuildWikiAndNotify(trimmed);
+		}
+		return ticket === latestSwitch;
+	} catch (error) {
+		if (ticket === latestSwitch) notifyError(errorText(error));
+		return false;
+	} finally {
+		if (ticket === latestSwitch) setVaultBusy(false);
+	}
+}
+
 /** Open a local directory (recent, deep link, CLI). */
 export async function openLocalVaultPath(
 	path: string,

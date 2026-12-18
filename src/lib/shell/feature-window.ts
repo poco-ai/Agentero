@@ -67,6 +67,11 @@ export async function setCurrentWindowAlwaysOnTop(
 let agentOpening: Promise<void> | undefined;
 let agentHandoffIncomplete = false;
 
+/** Reset incomplete-handoff latch when the Agent feature window closes. */
+export function clearAgentHandoffIncomplete(): void {
+	agentHandoffIncomplete = false;
+}
+
 /** Open or focus the singleton feature window for `view`. */
 export function openFeatureWindow(view: FeatureViewType): Promise<void> {
 	if (view !== "agent") return openOrFocusFeatureWindow(view);

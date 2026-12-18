@@ -13,12 +13,14 @@
 
 import type { PdfDocumentObject, PdfEngine } from "@embedpdf/models";
 import i18n from "@/i18n";
+import { isBackgroundTaskCancelledError } from "@/lib/core/background-tasks";
 import { errorText } from "@/lib/core/error";
 import { logger } from "@/lib/core/logger";
 import {
-	registerTaskExecutor,
+	registerTaskHandler,
 	type TaskExecutorContext,
 	type TaskReportArgs,
+	throwIfTaskCancelled,
 } from "@/lib/core/tasks";
 import {
 	findCanonicalPaperPdfPath,
@@ -74,11 +76,7 @@ export type HeadlessTranslateResult = {
 
 /** Register the renderer-side `layoutTranslate` executor (before task runtime). */
 export function registerLayoutTranslateTaskExecutor(): void {
-	registerTaskExecutor("layoutTranslate", runLayoutTranslateExecutor);
-}
-
-function isCancelledError(error: unknown): boolean {
-	return errorText(error).toLowerCase().includes("cancel");
+	registerTaskHandler("layoutTranslate", runLayoutTranslateExecutor);
 }
 
 async function runLayoutTranslateExecutor(
@@ -92,10 +90,7 @@ async function runLayoutTranslateExecutor(
 				error: errorText(error),
 			});
 		});
-	if (!paperPath) {
-		await report({ progress: 100, state: "succeeded" });
-		return;
-	}
+	if (!paperPath) return;
 
 	const paperAbsPath = joinVaultPath(vaultPath, paperPath);
 	const publisher = createTranslationPublisher(report, jobId);
@@ -112,32 +107,24 @@ async function runLayoutTranslateExecutor(
 			onItems: (key, items, layout) => publisher.publish(key, items, layout),
 		});
 		if (!signal.aborted) await publisher.flush();
-		if (signal.aborted) {
-			await report({ state: "cancelled" });
-			return;
-		}
+		throwIfTaskCancelled(ctx);
 		if (result.error) {
-			await report({ state: "failed", error: result.error });
-			return;
+			throw new Error(result.error);
 		}
-		await report({ progress: 100, state: "succeeded" });
 	} catch (error) {
-		if (signal.aborted || isCancelledError(error)) {
-			await report({ state: "cancelled" });
-			return;
+		if (signal.aborted || isBackgroundTaskCancelledError(error)) {
+			throw error;
 		}
 		logger.warn("layout translate job failed", {
 			jobId,
 			paperAbsPath,
 			error: errorText(error),
 		});
-		await report({
-			state: "failed",
-			error:
-				error instanceof FormulaPdfCallStalledError
-					? i18n.t("app:tasks.layoutTranslateFormulaStalled")
-					: displayTranslateError(errorText(error)),
-		});
+		throw new Error(
+			error instanceof FormulaPdfCallStalledError
+				? i18n.t("app:tasks.layoutTranslateFormulaStalled")
+				: displayTranslateError(errorText(error)),
+		);
 	} finally {
 		if (!signal.aborted) await publisher.flush();
 		publisher.dispose();

@@ -18,16 +18,17 @@ export type LocalActivityKind =
 	| "zoteroMigrate"
 	| "layoutRun"
 	| "nodeInstall"
-	| "agentWarm"
-	| "cookieImport";
+	| "agentWarm";
 
 /**
  * Rows mirrored from Host event streams that are not JobCenter jobs. The
- * vault sync projection (`sync/task-projection.ts`) drives one `vaultSync`
- * row from `sync:state` / `sync:progress`; its lifecycle is owned by the
- * Host, so the row is non-cancellable.
+ * vault sync, connector sync, and cookie-import projections drive their rows
+ * from Host events; their lifecycle is owned by the Host.
  */
-export type ProjectedActivityKind = "vaultSync" | "connectorSync";
+export type ProjectedActivityKind =
+	| "vaultSync"
+	| "connectorSync"
+	| "cookieImport";
 
 /** Panel row identity: a projected JobCenter kind, local activity, or Host stream. */
 export type BackgroundTaskKind =

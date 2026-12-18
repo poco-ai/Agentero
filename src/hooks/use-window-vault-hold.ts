@@ -7,7 +7,9 @@
 
 import { useCallback, useEffect, useMemo, useRef } from "react";
 import { useCatalogChanges } from "@/hooks/use-catalog-changes";
+import { registerExternalLibraryReconciler } from "@/lib/lifecycle/refresh-wave";
 import { startJobCompletionRefresh } from "@/lib/paper/job-refresh";
+import { reconcileExternalLibraryChange } from "@/lib/paper/library-sync";
 import { holdWindowVault } from "@/lib/vault/window-hold";
 
 function canonicalVaultPath(path: string | null | undefined): string {
@@ -44,6 +46,14 @@ export type WindowVaultHold = {
 
 export function useWindowVaultHold(): WindowVaultHold {
 	useCatalogChanges();
+	// Wire external library reconciliation so `noteCatalogChange()` flushes
+	// don't no-op in popouts that skip `registerLifecycleHandlers()`.
+	useEffect(() => {
+		registerExternalLibraryReconciler(reconcileExternalLibraryChange);
+		return () => {
+			registerExternalLibraryReconciler(null);
+		};
+	}, []);
 	// Keep the shared stream alive without claiming executor work or
 	// duplicating main-window notifications.
 	useEffect(() => startJobCompletionRefresh({ popout: true }), []);

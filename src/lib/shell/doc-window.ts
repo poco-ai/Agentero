@@ -7,38 +7,31 @@
  * after its content is loaded.
  */
 
-import { emitTo, type UnlistenFn } from "@tauri-apps/api/event";
-import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import i18n from "@/i18n";
 import { commands } from "@/lib/core/bindings";
 import { notifyError } from "@/lib/core/notify";
 import { isTauri } from "@/lib/core/tauri";
+import {
+	type DocMoveRefusal,
+	type DocMoveRequest,
+	type DocMoveResult,
+	emitWindowEventTo,
+	listenTargetedWindowEvent,
+	WINDOW_EVENTS,
+} from "@/lib/shell/window-events";
 import { getVaultPath } from "@/lib/vault/store";
 
 /** Same width as Rust `doc_window_label` (`doc-` + first 16 sha256 hex chars). */
 const DOC_LABEL_HEX = 16;
 
-export const DOC_MOVE_REQUEST_EVENT = "doc-window:move-request";
-export const DOC_MOVE_RESULT_EVENT = "doc-window:move-result";
+export const DOC_MOVE_REQUEST_EVENT = WINDOW_EVENTS.docMoveRequest;
+export const DOC_MOVE_RESULT_EVENT = WINDOW_EVENTS.docMoveResult;
 /** Source keeps its view when the target has not answered by this time. */
 export const DOC_MOVE_ACCEPT_TIMEOUT_MS = 8_000;
 const DOC_MOVE_RETRY_MS = 200;
 const DOC_MOVE_DECISION_POLL_MS = 50;
 
-export type DocMoveRequest = {
-	requestId: string;
-	/** Path the target must already be showing. A mismatch is ignored. */
-	path: string;
-	sourceLabel: string;
-};
-
-export type DocMoveRefusal = "unsaved" | "load";
-
-export type DocMoveResult = {
-	requestId: string;
-	outcome: "accept" | "refuse";
-	reason?: DocMoveRefusal;
-};
+export type { DocMoveRefusal, DocMoveRequest, DocMoveResult };
 
 export type DocMoveAccept =
 	| { status: "accept" }
@@ -148,29 +141,21 @@ export function requestDocMoveAccept(
 	if (!isTauri()) return Promise.resolve({ status: "timeout" });
 	return new Promise((resolve) => {
 		let settled = false;
-		let unlisten: UnlistenFn | undefined;
 		let retry: ReturnType<typeof setInterval> | undefined;
 		const timeout = setTimeout(() => finish({ status: "timeout" }), timeoutMs);
 
-		function finish(outcome: DocMoveAccept) {
-			if (settled) return;
-			settled = true;
-			clearTimeout(timeout);
-			if (retry) clearInterval(retry);
-			retry = undefined;
-			unlisten?.();
-			unlisten = undefined;
-			resolve(outcome);
-		}
-
 		const send = () => {
 			if (settled) return;
-			void emitTo(targetLabel, DOC_MOVE_REQUEST_EVENT, request).catch(() => {});
+			void emitWindowEventTo(
+				targetLabel,
+				WINDOW_EVENTS.docMoveRequest,
+				request,
+			);
 		};
 
-		void getCurrentWebviewWindow()
-			.listen<DocMoveResult>(DOC_MOVE_RESULT_EVENT, (event) => {
-				const payload = event.payload;
+		const dispose = listenTargetedWindowEvent(
+			WINDOW_EVENTS.docMoveResult,
+			(payload) => {
 				if (!payload || payload.requestId !== request.requestId) return;
 				if (settled) return;
 				if (payload.outcome === "accept") {
@@ -178,13 +163,22 @@ export function requestDocMoveAccept(
 					return;
 				}
 				finish({ status: "refuse", reason: payload.reason ?? "load" });
-			})
-			.then((stop) => {
-				if (settled) {
-					stop();
-					return;
-				}
-				unlisten = stop;
+			},
+		);
+
+		function finish(outcome: DocMoveAccept) {
+			if (settled) return;
+			settled = true;
+			clearTimeout(timeout);
+			if (retry) clearInterval(retry);
+			retry = undefined;
+			dispose();
+			resolve(outcome);
+		}
+
+		void dispose.ready
+			.then(() => {
+				if (settled) return;
 				send();
 				retry = setInterval(send, DOC_MOVE_RETRY_MS);
 			})
@@ -198,7 +192,7 @@ function emitDocMoveResult(
 	sourceLabel: string,
 	result: DocMoveResult,
 ): Promise<void> {
-	return emitTo(sourceLabel, DOC_MOVE_RESULT_EVENT, result).catch(() => {});
+	return emitWindowEventTo(sourceLabel, WINDOW_EVENTS.docMoveResult, result);
 }
 
 function waitUntilDocMoveDecision(
@@ -240,13 +234,12 @@ export function startDocMoveTarget(
 ): () => void {
 	if (!isTauri()) return () => undefined;
 	let disposed = false;
-	let unlisten: UnlistenFn | undefined;
 	const outcomes = new Map<string, DocMoveDecision>();
 	const pending = new Set<string>();
 
-	void getCurrentWebviewWindow()
-		.listen<DocMoveRequest>(DOC_MOVE_REQUEST_EVENT, (event) => {
-			const request = event.payload;
+	const dispose = listenTargetedWindowEvent(
+		WINDOW_EVENTS.docMoveRequest,
+		(request) => {
 			if (disposed || !request || request.path !== path) return;
 			const cached = outcomes.get(request.requestId);
 			if (cached) {
@@ -269,16 +262,11 @@ export function startDocMoveTarget(
 					});
 				},
 			);
-		})
-		.then((stop) => {
-			if (disposed) stop();
-			else unlisten = stop;
-		})
-		.catch(() => {});
+		},
+	);
 
 	return () => {
 		disposed = true;
-		unlisten?.();
-		unlisten = undefined;
+		dispose();
 	};
 }

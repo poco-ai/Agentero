@@ -190,14 +190,36 @@ export async function ensureSettingsLoaded(): Promise<AppSettings> {
 	return loadPromise;
 }
 
+function resolveLocalePreference(pref: AppSettings["locale"]): "en" | "zh-CN" {
+	if (pref === "en" || pref === "zh-CN") return pref;
+	const nav =
+		typeof navigator !== "undefined" && navigator.language
+			? navigator.language
+			: "en";
+	return nav.toLowerCase().startsWith("zh") ? "zh-CN" : "en";
+}
+
+function syncHostLocaleIfChanged(
+	previousLocale: AppSettings["locale"],
+	nextLocale: AppSettings["locale"],
+): void {
+	if (!isTauri() || nextLocale === previousLocale) return;
+	const resolved = resolveLocalePreference(nextLocale);
+	void commands.setLocale(resolved).catch(() => {
+		// Native menu keeps its previous locale; non-fatal.
+	});
+}
+
 /**
  * Update cache and persist to Host `settings.json` (Tauri).
  * Fire-and-forget on the write path so UI stays snappy; errors are logged.
  */
 export function saveSettings(settings: AppSettings): void {
+	const previousLocale = cache.locale;
 	const next = normalizeSettings(settings);
 	applyExternalSettings(next);
 	if (!isTauri()) return;
+	syncHostLocaleIfChanged(previousLocale, next.locale);
 	void queueSave(next).catch((e) => {
 		console.warn("[settings] save failed", e);
 	});
@@ -302,6 +324,7 @@ export async function saveSettingsAsync(
 	const next = normalizeSettings(settings);
 	applyExternalSettings(next);
 	if (!isTauri()) return loadSettings();
+	syncHostLocaleIfChanged(previous.locale, next.locale);
 	const optimistic = cache;
 	try {
 		return await queueSave(next);
@@ -311,7 +334,10 @@ export async function saveSettingsAsync(
 			const persisted = await callApi(() => commands.settingsGet())
 				.then((result) => fromSettingsWire(result.settings))
 				.catch(() => previous);
-			if (cache === optimistic) applyExternalSettings(persisted);
+			if (cache === optimistic) {
+				applyExternalSettings(persisted);
+				syncHostLocaleIfChanged(next.locale, persisted.locale);
+			}
 		}
 		throw error;
 	}

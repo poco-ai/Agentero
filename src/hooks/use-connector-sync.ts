@@ -51,7 +51,7 @@ export function useConnectorSync(): void {
 	}, [vaultPath, libraryScopePath]);
 
 	useEffect(() => {
-		if (!isTauri()) return;
+		if (!isTauri() || currentWindowLabel() !== "main") return;
 		void connectorSetEnabled(connectorEnabled)
 			.then((st) => {
 				const message = connectorStatusError(

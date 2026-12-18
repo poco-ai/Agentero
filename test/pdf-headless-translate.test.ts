@@ -12,7 +12,8 @@ const mocks = vi.hoisted(() => ({
 	layoutCompleteness: null as unknown,
 }));
 vi.mock("@/lib/core/tasks", () => ({
-	registerTaskExecutor: vi.fn(),
+	registerTaskHandler: vi.fn(),
+	throwIfTaskCancelled: vi.fn(),
 }));
 vi.mock("@/lib/pdf/engine", () => ({
 	createPdfEngine: async () => ({

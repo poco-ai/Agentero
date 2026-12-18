@@ -20,6 +20,7 @@ import {
 } from "@/lib/mcp/status";
 import { isRemoteVaultHandle } from "@/lib/vault/remote/remote-vault";
 import { getVaultPath } from "@/lib/vault/store";
+import { currentWindowLabel } from "@/lib/workspace/store";
 
 export function useMcpSync(): void {
 	const vaultPath = useVaultStore((s) => s.vaultPath);
@@ -31,9 +32,15 @@ export function useMcpSync(): void {
 		if (!isTauri()) return;
 		const local =
 			vaultPath && !isRemoteVaultHandle(vaultPath) ? vaultPath : null;
-		void mcpSetVault(local).catch((e) => {
-			console.warn("[mcp] setVault failed", e);
-		});
+		const bind = () => {
+			if (getVaultPath() !== vaultPath) return;
+			void mcpSetVault(local).catch((e) => {
+				console.warn("[mcp] setVault failed", e);
+			});
+		};
+		bind();
+		window.addEventListener("focus", bind);
+		return () => window.removeEventListener("focus", bind);
 	}, [vaultPath]);
 
 	useEffect(() => {
@@ -58,7 +65,7 @@ export function useMcpSync(): void {
 	}, [libraryScopePath, mcpEnabled]);
 
 	useEffect(() => {
-		if (!isTauri()) return;
+		if (!isTauri() || currentWindowLabel() !== "main") return;
 		void mcpSetEnabled(mcpEnabled)
 			.then(async (st) => {
 				if (mcpEnabled && st.lastError) {

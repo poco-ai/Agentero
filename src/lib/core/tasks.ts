@@ -26,6 +26,8 @@ import {
 	type JobEnqueueArgs,
 	type JobKind,
 	type JobLatexCompileEnqueueArgs,
+	type JobLayoutAnalyzeEnqueueArgs,
+	type JobLayoutTranslateEnqueueArgs,
 	type JobModelDownloadEnqueueArgs,
 	type JobOfferPayload_Serialize as JobOfferPayload,
 	type JobParseBodyEnqueueArgs,
@@ -126,7 +128,7 @@ function getSemaphore(kind: LocalActivityKind, concurrency: number): Semaphore {
 
 /**
  * Local activities worth an OS notification when the window is unfocused.
- * `agentWarm` is an internal warm-up and `cookieImport` is over in a second.
+ * `agentWarm` is an internal warm-up and stays silent.
  */
 const NOTIFIABLE_LOCAL_KINDS: ReadonlySet<LocalActivityKind> = new Set([
 	"paperRead",
@@ -250,10 +252,23 @@ export async function runLocalActivity<T>(
 	}
 }
 
+/**
+ * Job kinds scheduled exclusively by the Host (no frontend enqueue IPC).
+ * Tracked alongside `TaskSpec` so every `JobKind` is accounted for at compile time.
+ */
+export type HostOnlyJobKind = "recognizeMetadata";
+
 export type TaskSpec =
 	| ({
-			kind: "parseRefs" | "downloadAssets" | "layoutAnalyze";
+			kind:
+				| "parseRefs"
+				| "downloadAssets"
+				| "jevSmartHighlights"
+				| "citationCheck"
+				| "claimCheck";
 	  } & JobEnqueueArgs)
+	| ({ kind: "layoutAnalyze" } & JobLayoutAnalyzeEnqueueArgs)
+	| ({ kind: "layoutTranslate" } & JobLayoutTranslateEnqueueArgs)
 	| ({ kind: "parseBody" } & JobParseBodyEnqueueArgs)
 	| ({ kind: "modelDownload" } & JobModelDownloadEnqueueArgs)
 	| (Omit<JobWindowEnqueueArgs, "kind" | "instance" | "path"> &
@@ -262,6 +277,13 @@ export type TaskSpec =
 				| { kind: "citingScan" | "libraryIo" | "metadataRefresh" }
 			))
 	| ({ kind: "latexCompile" } & JobLatexCompileEnqueueArgs);
+
+type _AssertAllJobKindsCovered =
+	Exclude<JobKind, TaskSpec["kind"] | HostOnlyJobKind> extends never
+		? true
+		: never;
+const _ALL_JOB_KINDS_COVERED: _AssertAllJobKindsCovered = true;
+void _ALL_JOB_KINDS_COVERED;
 
 export async function enqueueTask(spec: TaskSpec): Promise<JobSnapshot> {
 	return callApiResult(
@@ -276,14 +298,26 @@ export async function enqueueTask(spec: TaskSpec): Promise<JobSnapshot> {
 						instance: rendererInstance,
 					});
 				case "parseRefs":
-				case "layoutAnalyze":
-				case "downloadAssets": {
+				case "downloadAssets":
+				case "jevSmartHighlights":
+				case "citationCheck":
+				case "claimCheck": {
 					const { kind, ...args } = spec;
 					return {
 						parseRefs: commands.jobParseRefsEnqueue,
-						layoutAnalyze: commands.jobLayoutAnalyzeEnqueue,
 						downloadAssets: commands.jobDownloadAssetsEnqueue,
+						jevSmartHighlights: commands.jobJevSmartHighlightsEnqueue,
+						citationCheck: commands.jobCitationCheckEnqueue,
+						claimCheck: commands.jobClaimCheckEnqueue,
 					}[kind](args);
+				}
+				case "layoutAnalyze": {
+					const { kind: _, ...args } = spec;
+					return commands.jobLayoutAnalyzeEnqueue(args);
+				}
+				case "layoutTranslate": {
+					const { kind: _, ...args } = spec;
+					return commands.jobLayoutTranslateEnqueue(args);
 				}
 				case "parseBody": {
 					const { kind: _, ...args } = spec;
