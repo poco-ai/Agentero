@@ -4,11 +4,11 @@ import {
 	type CustomProperty_Serialize,
 	commands,
 	type PropertyOption_Serialize,
-} from "@/lib/core/bindings";
-import { callCommand } from "@/lib/core/ipc";
-import { notifyError } from "@/lib/core/notify";
-import { isTauri } from "@/lib/core/tauri";
-import { patchSettings, settingsStore } from "@/lib/settings/react-store";
+} from "@/generated/bindings";
+import { callCommand } from "@/lib/platform/ipc";
+import { isTauri } from "@/lib/platform/tauri";
+import { patchSettings, settingsStore } from "@/lib/settings/store";
+import { notifyError } from "@/lib/shell/notify";
 import { isRemoteVaultHandle } from "@/lib/vault/remote/remote-vault";
 import { currentVaultSession } from "@/lib/vault/store";
 import { setLibraryPapers } from "./library-store";

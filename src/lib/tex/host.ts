@@ -3,8 +3,8 @@ import {
 	commands,
 	type LatexBuildOptions as HostBuildOptions,
 	type SyncTexLocation as HostLocation,
-} from "@/lib/core/bindings";
-import { callCommand } from "@/lib/core/ipc";
+} from "@/generated/bindings";
+import { callCommand } from "@/lib/platform/ipc";
 
 export type {
 	CompileLogEvent as LatexCompileLog,
@@ -14,7 +14,7 @@ export type {
 	LatexDiagnostic,
 	LatexProjectInfo,
 	SyncTexSource,
-} from "@/lib/core/bindings";
+} from "@/generated/bindings";
 
 export type LatexTool = {
 	command: string;

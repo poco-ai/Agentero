@@ -1,6 +1,4 @@
-import { commands } from "@/lib/core/bindings";
-import { callCommand } from "@/lib/core/ipc";
-import { isTauri } from "@/lib/core/tauri";
+import { commands } from "@/generated/bindings";
 import {
 	aggregateReadingHeatmap,
 	emptyHeatmap,
@@ -9,6 +7,8 @@ import type {
 	ReadingActivityPoint,
 	ReadingHeatmap,
 } from "@/lib/paper/reading-heatmap/types";
+import { callCommand } from "@/lib/platform/ipc";
+import { isTauri } from "@/lib/platform/tauri";
 
 export type ReadingHeatmapBatch = {
 	heatmaps: Map<string, ReadingHeatmap>;

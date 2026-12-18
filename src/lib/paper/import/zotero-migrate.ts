@@ -13,16 +13,16 @@ import {
 } from "@tauri-apps/api/path";
 import { open } from "@tauri-apps/plugin-dialog";
 import { exists } from "@tauri-apps/plugin-fs";
-import i18n from "@/i18n";
 import {
 	commands,
 	type MigrateProgress,
 	type ZoteroMigrateResult,
 	type ZoteroScan_Serialize,
-} from "@/lib/core/bindings";
+} from "@/generated/bindings";
+import i18n from "@/i18n";
 import { errorText } from "@/lib/core/error";
-import { callCommand } from "@/lib/core/ipc";
-import { isTauri } from "@/lib/core/tauri";
+import { callCommand } from "@/lib/platform/ipc";
+import { isTauri } from "@/lib/platform/tauri";
 
 export type { ZoteroMigrateResult };
 

@@ -13,7 +13,7 @@ import {
 	MINIMAP_HEIGHT,
 } from "@/components/graph/graph-minimap";
 import { GraphZoom } from "@/components/graph/graph-zoom";
-import type { SimilarityPaper } from "@/lib/core/bindings";
+import type { SimilarityPaper } from "@/generated/bindings";
 import { colorScale, type PaperNetwork, similarityCanvas } from "./model";
 
 type Props = {

@@ -7,7 +7,7 @@ import {
 	readJsonStorage,
 	type StorageLike,
 	writeJsonStorage,
-} from "@/lib/core/storage";
+} from "@/lib/platform/storage";
 import {
 	DEFAULT_WRITING_SYNC_PREFS,
 	WRITING_SYNC_INTERVALS,

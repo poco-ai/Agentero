@@ -10,11 +10,11 @@
  * `ui-window-actions` (ui-window-actions → feature-window → ui-store).
  */
 
+import { commands } from "@/generated/bindings";
 import i18n from "@/i18n";
 import { shouldScheduleAgentSessionHandoff } from "@/lib/agent/session-handoff";
-import { commands } from "@/lib/core/bindings";
-import { notifyError } from "@/lib/core/notify";
-import { isTauri } from "@/lib/core/tauri";
+import { isTauri } from "@/lib/platform/tauri";
+import { notifyError } from "@/lib/shell/notify";
 import type { FeatureViewType } from "@/lib/shell/ui-store";
 import { getVaultPath } from "@/lib/vault/store";
 

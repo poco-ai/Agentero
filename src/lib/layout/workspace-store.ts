@@ -6,15 +6,7 @@
  * workspace state, eliminating orphaned `agentero-<uuid>` secondary-window keys.
  */
 
-import { commands, type Json } from "@/lib/core/bindings";
-import { callCommand } from "@/lib/core/ipc";
-import { perfActive } from "@/lib/core/perf";
-import {
-	readJsonStorage,
-	type StorageLike,
-	writeJsonStorage,
-} from "@/lib/core/storage";
-import { isTauri } from "@/lib/core/tauri";
+import { commands, type Json } from "@/generated/bindings";
 import { migrateLegacyWorkspaceLayout } from "@/lib/layout/migrate";
 import {
 	LAYOUT_SCHEMA_VERSION,
@@ -23,6 +15,14 @@ import {
 	type WorkspaceLayoutPatch,
 	type WorkspaceLayoutSnapshot,
 } from "@/lib/layout/schema";
+import { callCommand } from "@/lib/platform/ipc";
+import { perfActive } from "@/lib/platform/perf";
+import {
+	readJsonStorage,
+	type StorageLike,
+	writeJsonStorage,
+} from "@/lib/platform/storage";
+import { isTauri } from "@/lib/platform/tauri";
 
 const WORKSPACE_WEB_PREFIX = "agentero.layout.workspace.v2::";
 

@@ -13,9 +13,9 @@ import {
 	isPlazaMentionPath,
 	registerPlazaMentionEntry,
 } from "@/lib/agent/plaza-mention";
-import { dataTransferTypes } from "@/lib/core/file-accept";
 import { feedMentionEntry } from "@/lib/plaza/feed-mention";
 import type { FeedItem } from "@/lib/plaza/feeds";
+import { dataTransferTypes } from "@/lib/vault/file-accept";
 
 export const PLAZA_FEED_DRAG_TYPE = "application/x-agentero-plaza-feed";
 

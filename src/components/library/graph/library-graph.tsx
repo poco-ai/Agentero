@@ -16,14 +16,14 @@ import {
 	type RelatedPaperItem,
 } from "@/components/graph/graph-paper-cover-card";
 import { Button } from "@/components/ui/button";
-import type { SimilarityPaper } from "@/lib/core/bindings";
+import type { SimilarityPaper } from "@/generated/bindings";
 import { errorText } from "@/lib/core/error";
-import { MOTION_MS } from "@/lib/core/motion";
-import { notifyError } from "@/lib/core/notify";
 import { cn } from "@/lib/core/utils";
 import { formatAuthors } from "@/lib/graph";
 import { importGraphPaper } from "@/lib/graph/import-paper";
 import type { PaperMetadata } from "@/lib/paper";
+import { MOTION_MS } from "@/lib/platform/motion";
+import { notifyError } from "@/lib/shell/notify";
 import { joinVaultPath } from "@/lib/vault/path";
 import { isRemoteVaultHandle } from "@/lib/vault/remote/remote-vault";
 import { openPaperNotes } from "@/lib/workspace/actions";

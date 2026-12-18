@@ -1,6 +1,6 @@
-import { commands, type LayoutWriteTarget } from "@/lib/core/bindings";
-import { callCommand } from "@/lib/core/ipc";
-import { isTauri } from "@/lib/core/tauri";
+import { commands, type LayoutWriteTarget } from "@/generated/bindings";
+import { callCommand } from "@/lib/platform/ipc";
+import { isTauri } from "@/lib/platform/tauri";
 
 /** Bind sidecars before reading the source. A move can reuse the same path. */
 export async function captureLayoutTarget(

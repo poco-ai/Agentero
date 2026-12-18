@@ -11,15 +11,15 @@
  * native viewer and freeze the SPA.
  */
 
-import { commands } from "@/lib/core/bindings";
+import { commands } from "@/generated/bindings";
 import { errorText } from "@/lib/core/error";
+import { basenameOf } from "@/lib/core/path";
+import { callCommand } from "@/lib/platform/ipc";
+import { isTauri } from "@/lib/platform/tauri";
 import {
 	dataTransferLooksLikeOsFiles,
 	hasPdfExtension,
-} from "@/lib/core/file-accept";
-import { callCommand } from "@/lib/core/ipc";
-import { basenameOf } from "@/lib/core/path";
-import { isTauri } from "@/lib/core/tauri";
+} from "@/lib/vault/file-accept";
 
 /** A dropped PDF ready for the import host. */
 export type ResolvedDropPdf = {

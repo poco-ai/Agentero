@@ -5,12 +5,12 @@ import { useStore } from "zustand";
 import { Button } from "@/components/ui/button";
 import { DocumentContent } from "@/components/workspace/doc-view";
 import { useUiStore, useVaultStore } from "@/hooks/use-app-stores";
+import { usePdfTranslationPaneOpen } from "@/hooks/use-pdf-document-surface";
 import { errorText } from "@/lib/core/error";
 import { paperDirFromPath } from "@/lib/paper/detect";
 import { revokePdfViewerSource } from "@/lib/paper/media";
 import { notesPathForPaper } from "@/lib/paper/paths";
 import { removeTabAnnotations } from "@/lib/pdf/annotations-store";
-import { usePdfTranslationPaneOpen } from "@/lib/pdf/document-surface";
 import type { SidebarPanelParams } from "@/lib/shell/sidebar-tabs";
 import { joinVaultPath } from "@/lib/vault/path";
 import {

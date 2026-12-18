@@ -13,12 +13,11 @@ import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useStore } from "zustand";
+import { events } from "@/generated/bindings";
+import { useAgentSessionScope } from "@/hooks/use-agent-scope";
 import { useUiStore } from "@/hooks/use-app-stores";
 import { agentRolesStore } from "@/lib/agent/agent-roles";
-import {
-	type AgentSessionRecord,
-	useAgentSessionScope,
-} from "@/lib/agent/agent-session-store";
+import type { AgentSessionRecord } from "@/lib/agent/agent-session-store";
 import {
 	isChatOnlyAgentTemplate,
 	listAgents,
@@ -48,12 +47,11 @@ import {
 	type SwarmSnapshot,
 	swarmMemberStreamKey,
 } from "@/lib/agent/swarm-types";
-import { events } from "@/lib/core/bindings";
-import { errorMessage, notifyError } from "@/lib/core/notify";
-import { isTauri } from "@/lib/core/tauri";
-import { listenEventSafe } from "@/lib/core/tauri-events";
 import { nextLineId } from "@/lib/pdf-visual/ids";
+import { isTauri } from "@/lib/platform/tauri";
+import { listenEventSafe } from "@/lib/platform/tauri-events";
 import { loadSettings } from "@/lib/settings";
+import { errorMessage, notifyError } from "@/lib/shell/notify";
 import {
 	openOrActivateSidebarTarget,
 	sidebarSwarmState,

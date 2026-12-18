@@ -46,7 +46,7 @@ import {
 import {
 	useActiveChatLines,
 	useAgentSessionStore,
-} from "@/lib/agent/agent-session-store";
+} from "@/hooks/use-agent-scope";
 import type { AgentTemplate } from "@/lib/agent/api";
 import type { AgentOption } from "@/lib/agent/chat-state";
 import { stripInlineTokens } from "@/lib/agent/composer-inline-tokens";

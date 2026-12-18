@@ -4,11 +4,10 @@ import { useTranslation } from "react-i18next";
 import { ProbeDot } from "@/components/settings/provider-card";
 import { SettingsRow } from "@/components/settings/settings-layout";
 import { Button } from "@/components/ui/button";
-import { commands } from "@/lib/core/bindings";
+import { commands } from "@/generated/bindings";
 import { errorText } from "@/lib/core/error";
-import { callCommand } from "@/lib/core/ipc";
-import { notifyError } from "@/lib/core/notify";
-import { isTauri } from "@/lib/core/tauri";
+import { callCommand } from "@/lib/platform/ipc";
+import { isTauri } from "@/lib/platform/tauri";
 import {
 	type AppSettings,
 	CARSI_PUBLISHER_PRESETS,
@@ -16,6 +15,7 @@ import {
 	loadSettings,
 	saveSettingsAsync,
 } from "@/lib/settings";
+import { notifyError } from "@/lib/shell/notify";
 import type { ProbeStatus } from "@/lib/ui/probe-status";
 
 const CARSI_LABEL_KEYS = {

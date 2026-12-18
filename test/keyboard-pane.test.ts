@@ -26,15 +26,15 @@ const native = vi.hoisted(() => ({
 	setRecording: vi.fn(),
 	notifyError: vi.fn(),
 }));
-vi.mock("@/lib/core/tauri", () => ({
+vi.mock("@/lib/platform/tauri", () => ({
 	getPlatformOS: () => "macos",
 	isTauri: () => native.enabled,
 }));
-vi.mock("@/lib/core/bindings", () => ({
+vi.mock("@/generated/bindings", () => ({
 	commands: { setMenuShortcutRecording: native.setRecording },
 }));
-vi.mock("@/lib/core/notify", async (importOriginal) => ({
-	...(await importOriginal<typeof import("@/lib/core/notify")>()),
+vi.mock("@/lib/shell/notify", async (importOriginal) => ({
+	...(await importOriginal<typeof import("@/lib/shell/notify")>()),
 	notifyError: native.notifyError,
 }));
 vi.mock("@/lib/settings/store", async () => {

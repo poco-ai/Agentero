@@ -2,21 +2,21 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const cleanLatexAuxFilesMock = vi.hoisted(() => vi.fn());
 
-vi.mock("@/lib/core/bindings", () => ({
+vi.mock("@/generated/bindings", () => ({
 	commands: {
 		cleanLatexAuxFiles: cleanLatexAuxFilesMock,
 		detectLatexEngines: vi.fn(),
 	},
 }));
 
-vi.mock("@/lib/core/notify", () => ({
+vi.mock("@/lib/shell/notify", () => ({
 	notifyError: vi.fn(),
 	notifySuccess: vi.fn(),
 	notifyUndo: vi.fn(),
 	notifyWarning: vi.fn(),
 }));
 
-import { notifyError, notifySuccess } from "@/lib/core/notify";
+import { notifyError, notifySuccess } from "@/lib/shell/notify";
 // Import after the mocks: cleanTexAuxFiles saves through mocked barrels.
 import { cleanTexAuxFiles, texCompileStore } from "@/lib/workspace/tex-compile";
 

@@ -4,8 +4,6 @@ import {
 	subscribeTauriFileDrop,
 } from "@/lib/agent/tauri-file-drop";
 import { errorText } from "@/lib/core/error";
-import { notifyError } from "@/lib/core/notify";
-import { isVaultFileDragRecent } from "@/lib/core/vault-file-drag";
 import { dropLocalPdfs } from "@/lib/paper/import-actions";
 import { currentLookupParentDir } from "@/lib/paper/library-actions";
 import {
@@ -13,6 +11,8 @@ import {
 	pdfsFromPaths,
 } from "@/lib/shell/external-file-drop";
 import { handleExternalPdfDrop } from "@/lib/shell/external-pdf-drop";
+import { notifyError } from "@/lib/shell/notify";
+import { isVaultFileDragRecent } from "@/lib/vault/vault-file-drag";
 
 function nativeDropIsOverLibrary(position: { x: number; y: number }): boolean {
 	return [...document.querySelectorAll("[data-library-drop-shell]")].some(

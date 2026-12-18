@@ -4,13 +4,13 @@
  * vault / workspace / library domains through their stores.
  */
 
+import { commands } from "@/generated/bindings";
 import i18n from "@/i18n";
-import { commands } from "@/lib/core/bindings";
-import { callCommand } from "@/lib/core/ipc";
-import { notifyError, notifySuccess } from "@/lib/core/notify";
 import { isUnderPapers } from "@/lib/paper";
 import { refreshLibrary } from "@/lib/paper/library-store";
-import { getSettings } from "@/lib/settings/react-store";
+import { callCommand } from "@/lib/platform/ipc";
+import { getSettings } from "@/lib/settings/store";
+import { notifyError, notifySuccess } from "@/lib/shell/notify";
 import { joinVaultPath, vaultRelativePath } from "@/lib/vault";
 import type { VaultFileChangedPayload } from "@/lib/vault/fs-watch";
 import { isRemoteVaultHandle } from "@/lib/vault/remote/remote-vault";

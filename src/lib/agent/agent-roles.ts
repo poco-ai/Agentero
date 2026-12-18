@@ -10,7 +10,7 @@
 import { createStore, useStore } from "zustand";
 import type { AgentTemplate } from "@/lib/agent/api";
 import type { AgentOption } from "@/lib/agent/chat-state";
-import { readJsonStorage, writeJsonStorage } from "@/lib/core/storage";
+import { readJsonStorage, writeJsonStorage } from "@/lib/platform/storage";
 
 const STORAGE_KEY = "agentero.agent-roles.v1";
 

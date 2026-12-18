@@ -8,13 +8,13 @@
  */
 
 import { useEffect } from "react";
+import { events, type UiRequestPayload } from "@/generated/bindings";
 import { takePendingUiRequest } from "@/lib/cli/api";
-import { events, type UiRequestPayload } from "@/lib/core/bindings";
 import { errorText } from "@/lib/core/error";
-import { notifyError } from "@/lib/core/notify";
 import { matchesVault } from "@/lib/core/path";
-import { isTauri } from "@/lib/core/tauri";
-import { listenWindowEventSafe } from "@/lib/core/tauri-events";
+import { isTauri } from "@/lib/platform/tauri";
+import { listenWindowEventSafe } from "@/lib/platform/tauri-events";
+import { notifyError } from "@/lib/shell/notify";
 import { openLocalVaultPath } from "@/lib/vault/actions";
 import { joinVaultPath } from "@/lib/vault/path";
 import { vaultStore } from "@/lib/vault/store";

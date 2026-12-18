@@ -1,10 +1,15 @@
 /** One Host job stream per WebView. Local activities and byte progress belong
  * to the task panel and never enter this store. */
-import { commands, events, type JobSnapshot, type JobState } from "./bindings";
-import { errorText } from "./error";
-import { callCommand } from "./ipc";
-import { logger } from "./logger";
-import { isTauri } from "./tauri";
+import {
+	commands,
+	events,
+	type JobSnapshot,
+	type JobState,
+} from "@/generated/bindings";
+import { errorText } from "@/lib/core/error";
+import { callCommand } from "@/lib/platform/ipc";
+import { logger } from "@/lib/platform/logger";
+import { isTauri } from "@/lib/platform/tauri";
 
 type Listener = (job: JobSnapshot, source: "live" | "snapshot") => void;
 const listeners = new Set<Listener>();

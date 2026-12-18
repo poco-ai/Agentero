@@ -14,8 +14,8 @@ const host = vi.hoisted(() => ({
 	translateTextStream: vi.fn(),
 }));
 
-vi.mock("@/lib/core/tauri", () => ({ isTauri: () => true }));
-vi.mock("@/lib/core/bindings", () => ({ commands: host }));
+vi.mock("@/lib/platform/tauri", () => ({ isTauri: () => true }));
+vi.mock("@/generated/bindings", () => ({ commands: host }));
 vi.mock("@tauri-apps/api/core", () => ({ Channel: FakeChannel }));
 
 // Import after the mocks so the module picks them up.

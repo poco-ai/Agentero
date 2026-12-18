@@ -30,8 +30,8 @@ import {
 	isVisualAnnotationPromptText,
 	stripPromptEnvelopeForDisplay,
 } from "@/lib/agent/prompt-display";
-import { copyTextToClipboard } from "@/lib/core/clipboard";
 import { nextLineId, nextPartId } from "@/lib/pdf-visual/ids";
+import { copyTextToClipboard } from "@/lib/platform/clipboard";
 import { selectionsPromptBlock } from "./selection-prompt";
 import type { SelectionContext } from "./selection-store";
 

@@ -11,9 +11,9 @@ import {
 	type ProbeEmbeddingResult,
 	type RecommendItem,
 	type RecommendResult,
-} from "@/lib/core/bindings";
+} from "@/generated/bindings";
 import { errorText } from "@/lib/core/error";
-import { callCommand } from "@/lib/core/ipc";
+import { callCommand } from "@/lib/platform/ipc";
 
 /** Read models come straight from the generated wire contract. */
 export type { ProbeEmbeddingResult, RecommendItem, RecommendResult };

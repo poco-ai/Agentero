@@ -25,7 +25,6 @@ import {
 	TooltipProvider,
 	TooltipTrigger,
 } from "@/components/ui/tooltip";
-import { isMacOS } from "@/lib/core/tauri";
 import { cn } from "@/lib/core/utils";
 import { bookmarkPageIndex } from "@/lib/pdf/bookmark";
 import {
@@ -33,6 +32,7 @@ import {
 	moveBookmark,
 	updateBookmark,
 } from "@/lib/pdf/bookmark-edit";
+import { isMacOS } from "@/lib/platform/tauri";
 
 export function BookmarkEditTree({
 	nodes,

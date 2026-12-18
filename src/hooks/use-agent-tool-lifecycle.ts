@@ -1,5 +1,6 @@
 import { useCallback, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { commands, events } from "@/generated/bindings";
 import { useHostNodeStatus } from "@/hooks/use-host-node-status";
 import i18n from "@/i18n";
 import {
@@ -12,16 +13,15 @@ import {
 	isNpmMissingError,
 	lifecycleErrorMessage,
 } from "@/lib/agent/lifecycle-error";
-import { BACKGROUND_TASK_CANCELLED_MESSAGE } from "@/lib/core/background-tasks";
-import { commands, events } from "@/lib/core/bindings";
 import { errorText } from "@/lib/core/error";
-import { notifyError, notifySuccess } from "@/lib/core/notify";
-import { isTauri } from "@/lib/core/tauri";
-import { listenEventSafe } from "@/lib/core/tauri-events";
 import {
 	isLifecycleNodeBlocked,
 	lifecycleNeedsNode,
 } from "@/lib/doctor/node-guidance";
+import { BACKGROUND_TASK_CANCELLED_MESSAGE } from "@/lib/jobs/background-tasks";
+import { isTauri } from "@/lib/platform/tauri";
+import { listenEventSafe } from "@/lib/platform/tauri-events";
+import { notifyError, notifySuccess } from "@/lib/shell/notify";
 import { ensureVault } from "@/lib/vault";
 import { getVaultPath } from "@/lib/vault/store";
 

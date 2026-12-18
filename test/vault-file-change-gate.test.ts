@@ -2,11 +2,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const listenWindowEventSafe = vi.fn();
 
-vi.mock("@/lib/core/tauri-events", () => ({
+vi.mock("@/lib/platform/tauri-events", () => ({
 	listenWindowEventSafe: (...args: unknown[]) => listenWindowEventSafe(...args),
 }));
 
-vi.mock("@/lib/core/bindings", () => ({
+vi.mock("@/generated/bindings", () => ({
 	events: {
 		vaultFileChanged: { listen: vi.fn() },
 	},

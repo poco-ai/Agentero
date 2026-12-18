@@ -4,16 +4,12 @@
  * background-tasks panel.
  */
 
+import type { ExportSelection } from "@/generated/bindings";
+import { commands } from "@/generated/bindings";
 import i18n from "@/i18n";
 import { track } from "@/lib/activity";
-import type { ExportSelection } from "@/lib/core/bindings";
-import { commands } from "@/lib/core/bindings";
-import { copyTextToClipboard } from "@/lib/core/clipboard";
 import { errorText } from "@/lib/core/error";
-import { callCommand } from "@/lib/core/ipc";
-import { logger } from "@/lib/core/logger";
-import { notifyError, notifySuccess, notifyWarning } from "@/lib/core/notify";
-import { enqueueTask, enqueueTaskSettled } from "@/lib/core/tasks";
+import { enqueueTask, enqueueTaskSettled } from "@/lib/jobs/tasks";
 import {
 	detectPaperDirectory,
 	isPublicationDateInput,
@@ -54,6 +50,10 @@ import {
 	paperAssetsReadyForReader,
 	runPaperReaderWorkflow,
 } from "@/lib/paper/reader";
+import { copyTextToClipboard } from "@/lib/platform/clipboard";
+import { callCommand } from "@/lib/platform/ipc";
+import { logger } from "@/lib/platform/logger";
+import { notifyError, notifySuccess, notifyWarning } from "@/lib/shell/notify";
 import type { FileNode } from "@/lib/vault";
 import { joinVaultPath, readVaultFile } from "@/lib/vault";
 import { normalizePathKey } from "@/lib/vault/path";

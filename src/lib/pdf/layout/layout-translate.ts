@@ -3,17 +3,14 @@
  * Progressive: callers apply each result as soon as it completes.
  */
 
-import i18n from "@/i18n";
-import { listenAgentCompleted, listenAgentFailed, runOnce } from "@/lib/agent";
 import {
 	commands,
 	type Json,
 	type LayoutWriteTarget,
-} from "@/lib/core/bindings";
+} from "@/generated/bindings";
+import i18n from "@/i18n";
+import { listenAgentCompleted, listenAgentFailed, runOnce } from "@/lib/agent";
 import { errorText } from "@/lib/core/error";
-import { callCommand } from "@/lib/core/ipc";
-import { logger } from "@/lib/core/logger";
-import { isTauri } from "@/lib/core/tauri";
 import {
 	ERR_TRANSLATE_INDEX_PROMPT_ECHO,
 	isIndexPromptEchoError,
@@ -45,6 +42,9 @@ import {
 	getAgentTranslateSessionId,
 	setAgentTranslateSessionId,
 } from "@/lib/pdf/translate/agent-session-cache";
+import { callCommand } from "@/lib/platform/ipc";
+import { logger } from "@/lib/platform/logger";
+import { isTauri } from "@/lib/platform/tauri";
 import { loadSettings } from "@/lib/settings";
 import { runTranslate } from "@/lib/translate";
 import {

@@ -1,4 +1,4 @@
-import { isMacOS, isMobileApp, isTauri } from "@/lib/core/tauri";
+import { isMacOS, isMobileApp, isTauri } from "@/lib/platform/tauri";
 import type { ThemePreference } from "@/lib/settings";
 
 let applied: ThemePreference | null = null;

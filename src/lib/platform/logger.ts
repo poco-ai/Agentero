@@ -5,11 +5,11 @@
  * Plain browser / tests: `console.*` fallback.
  */
 
-import { commands } from "@/lib/core/bindings";
+import { commands } from "@/generated/bindings";
 import { errorText } from "@/lib/core/error";
-import { callCommand } from "@/lib/core/ipc";
-import { perfEmit } from "@/lib/core/perf";
-import { isTauri } from "@/lib/core/tauri";
+import { callCommand } from "@/lib/platform/ipc";
+import { perfEmit } from "@/lib/platform/perf";
+import { isTauri } from "@/lib/platform/tauri";
 
 type Level = "trace" | "debug" | "info" | "warn" | "error";
 

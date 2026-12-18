@@ -9,7 +9,7 @@
  * wants the user, and a failed turn. Everything else is visual.
  */
 
-import { getSettings } from "@/lib/settings/react-store";
+import { getSettings } from "@/lib/settings/store";
 
 export type SoundCue = "attention" | "done" | "error";
 

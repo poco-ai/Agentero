@@ -2,7 +2,7 @@ import type {
 	SimilarityGraph,
 	SimilarityLink,
 	SimilarityPaper,
-} from "@/lib/core/bindings";
+} from "@/generated/bindings";
 import {
 	type ActiveGraph,
 	computeYearBubbleColor,

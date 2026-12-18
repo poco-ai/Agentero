@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { registerLifecycleHandlers } from "@/app/bootstrap/lifecycle";
+import { noteCommittedLibraryList } from "@/app/bootstrap/refresh-wave";
 import { emit, emitScoped } from "@/lib/lifecycle/bus";
-import { noteCommittedLibraryList } from "@/lib/lifecycle/refresh-wave";
-import { registerLifecycleHandlers } from "@/lib/lifecycle/register";
 
 const mocks = vi.hoisted(() => {
 	type CommandSpy = ReturnType<typeof vi.fn>;
@@ -46,13 +46,13 @@ const mocks = vi.hoisted(() => {
 	};
 });
 
-vi.mock("@/lib/core/ipc", () => ({
+vi.mock("@/lib/platform/ipc", () => ({
 	callCommand: mocks.callCommand,
 }));
 vi.mock("@tauri-apps/api/webviewWindow", () => ({
 	getCurrentWebviewWindow: () => ({ label: "main" }),
 }));
-vi.mock("@/lib/core/bindings", () => ({
+vi.mock("@/generated/bindings", () => ({
 	commands: new Proxy({} as Record<string, unknown>, {
 		get: (_target, prop) =>
 			typeof prop === "string" ? mocks.commandSpy(prop) : undefined,
@@ -64,8 +64,8 @@ vi.mock("@/lib/core/bindings", () => ({
 		},
 	}),
 }));
-vi.mock("@/lib/core/tauri", () => ({ isTauri: () => true }));
-vi.mock("@/lib/core/logger", () => ({
+vi.mock("@/lib/platform/tauri", () => ({ isTauri: () => true }));
+vi.mock("@/lib/platform/logger", () => ({
 	logger: { error: vi.fn(), warn: vi.fn(), info: vi.fn(), debug: vi.fn() },
 }));
 vi.mock("@/lib/agent/agent-session-store", () => ({
@@ -77,7 +77,7 @@ vi.mock("@/lib/agent/agent-window", () => ({
 vi.mock("@/lib/agent/zen-store", () => ({
 	closeZenWorkspace: mocks.closeZenWorkspace,
 }));
-vi.mock("@/lib/lifecycle/refresh-wave", () => ({
+vi.mock("@/app/bootstrap/refresh-wave", () => ({
 	noteCommittedLibraryList: vi.fn(),
 	noteCommittedPaths: vi.fn(),
 	noteCommittedRename: vi.fn(),

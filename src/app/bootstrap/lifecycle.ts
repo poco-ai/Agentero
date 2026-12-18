@@ -1,37 +1,34 @@
 import { loadCustomProperties } from "@/lib/paper/custom-properties-store";
+
 /**
  * Central lifecycle handler registration. The bus runs handlers serially in
  * registration order, so cross-handler ordering lives in this file.
  */
 
-import i18n from "@/i18n";
-import { clearAgentVaultState } from "@/lib/agent/agent-session-store";
-import { rebaseAgentWindowForVaultSwitch } from "@/lib/agent/agent-window";
-import { sessionMetaStore } from "@/lib/agent/session-meta-store";
-import { closeZenWorkspace } from "@/lib/agent/zen-store";
-import { commands } from "@/lib/core/bindings";
-import { callCommand } from "@/lib/core/ipc";
-import {
-	reconcileProjectedJobsForVault,
-	registerActiveVaultLookup,
-} from "@/lib/core/job-center";
-import { notifySuccess } from "@/lib/core/notify";
-import { matchesVault } from "@/lib/core/path";
-import { perfActive, perfFollow } from "@/lib/core/perf";
-import { isTauri } from "@/lib/core/tauri";
-import { startLabListeners } from "@/lib/experiments/lab-store";
-import { lifecycle } from "@/lib/lifecycle";
-import { jobTerminalCue } from "@/lib/lifecycle/job-cues";
 import {
 	notifyJobTerminal,
 	ownsJobTerminalNotification,
-} from "@/lib/lifecycle/job-notifications";
+} from "@/app/bootstrap/job-notifications";
 import {
 	noteCommittedLibraryList,
 	noteCommittedPaths,
 	noteCommittedRename,
 	registerExternalLibraryReconciler,
-} from "@/lib/lifecycle/refresh-wave";
+} from "@/app/bootstrap/refresh-wave";
+import { commands } from "@/generated/bindings";
+import i18n from "@/i18n";
+import { clearAgentVaultState } from "@/lib/agent/agent-session-store";
+import { rebaseAgentWindowForVaultSwitch } from "@/lib/agent/agent-window";
+import { sessionMetaStore } from "@/lib/agent/session-meta-store";
+import { closeZenWorkspace } from "@/lib/agent/zen-store";
+import { matchesVault } from "@/lib/core/path";
+import { startLabListeners } from "@/lib/experiments/lab-store";
+import {
+	reconcileProjectedJobsForVault,
+	registerActiveVaultLookup,
+} from "@/lib/jobs/job-center";
+import { lifecycle } from "@/lib/lifecycle";
+import { jobTerminalCue } from "@/lib/lifecycle/job-cues";
 import {
 	dismissPaperBackfill,
 	maybeShowPaperBackfill,
@@ -47,12 +44,16 @@ import {
 import { reconcileExternalLibraryChange } from "@/lib/paper/library-sync";
 import { clearAnnotationsVaultState } from "@/lib/pdf/annotations-store";
 import { clearLayoutVaultState } from "@/lib/pdf/layout/store";
+import { callCommand } from "@/lib/platform/ipc";
+import { perfActive, perfFollow } from "@/lib/platform/perf";
+import { isTauri } from "@/lib/platform/tauri";
 import { recommendArxiv } from "@/lib/recommend";
 import { clearReviewVaultState, initVaultReview } from "@/lib/review/store";
 import {
 	clearAgentHandoffIncomplete,
 	isFeatureViewType,
 } from "@/lib/shell/feature-window";
+import { notifySuccess } from "@/lib/shell/notify";
 import {
 	clearUiVaultState,
 	setFeaturePoppedOut,

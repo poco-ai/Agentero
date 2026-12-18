@@ -1,7 +1,7 @@
 import type { PdfDocumentObject, PdfEngine } from "@embedpdf/models";
 import { errorText } from "@/lib/core/error";
-import { logger } from "@/lib/core/logger";
 import { acquireBackgroundPdfEngine } from "@/lib/pdf/background-engine";
+import { logger } from "@/lib/platform/logger";
 
 export type ReflowBuildTarget = {
 	engine: PdfEngine;

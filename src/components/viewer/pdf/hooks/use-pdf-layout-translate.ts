@@ -10,13 +10,12 @@ import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
 import { useStore } from "zustand";
 import { createStore } from "zustand/vanilla";
+import type { JobSnapshot } from "@/generated/bindings";
 import i18n from "@/i18n";
-import { backgroundTasksStore } from "@/lib/core/background-tasks";
-import type { JobSnapshot } from "@/lib/core/bindings";
 import { errorText } from "@/lib/core/error";
-import { notifyError, notifyWarning } from "@/lib/core/notify";
 import { sameRelPaperPath } from "@/lib/core/path";
-import { cancelTask } from "@/lib/core/tasks";
+import { backgroundTasksStore } from "@/lib/jobs/background-tasks";
+import { cancelTask } from "@/lib/jobs/tasks";
 import { stripEmbedPdfRevision } from "@/lib/pdf/document-id";
 import {
 	applyLayoutTranslateSidecar,
@@ -71,6 +70,7 @@ import {
 	type TranslationWireMeta,
 } from "@/lib/pdf/layout/translation-job";
 import { captureLayoutTarget } from "@/lib/pdf/layout/write-target";
+import { notifyError, notifyWarning } from "@/lib/shell/notify";
 import { displayTranslateError } from "@/lib/translate";
 
 export type UsePdfLayoutTranslateOptions = {

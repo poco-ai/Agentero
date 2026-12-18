@@ -4,18 +4,16 @@
  * API when Rust emits `job:offer` for a `layoutAnalyze` job.
  */
 
+import { commands } from "@/generated/bindings";
 import i18n from "@/i18n";
-import { commands } from "@/lib/core/bindings";
 import { errorText } from "@/lib/core/error";
-import { callCommand } from "@/lib/core/ipc";
-import { logger } from "@/lib/core/logger";
 import {
 	awaitTaskSettled,
 	type JobSnapshot,
 	registerTaskHandler,
 	type TaskExecutorContext,
 	type TaskReportArgs,
-} from "@/lib/core/tasks";
+} from "@/lib/jobs/tasks";
 import { findCanonicalPaperPdfPath } from "@/lib/paper/media";
 import { analyzePaperLayoutHeadless } from "@/lib/pdf/layout/headless-analyze";
 import {
@@ -24,6 +22,8 @@ import {
 	readLayoutSidecar,
 } from "@/lib/pdf/layout/io";
 import { layoutAnalysisStore } from "@/lib/pdf/layout/store";
+import { callCommand } from "@/lib/platform/ipc";
+import { logger } from "@/lib/platform/logger";
 import {
 	isPathMissingError,
 	joinVaultPath,

@@ -5,7 +5,7 @@ import {
 	type ScopableTypedEventBinding,
 	type TauriEventHandler,
 	type TypedEventBinding,
-} from "@/lib/core/tauri-events";
+} from "@/lib/platform/tauri-events";
 
 export type UseTauriEventOptions = {
 	scope?: "window" | "global";

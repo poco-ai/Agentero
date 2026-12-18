@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { notifyUndo } from "@/lib/core/notify";
+import { notifyUndo } from "@/lib/shell/notify";
 import { clearWikiVaultState, trackSelfWrittenPath } from "@/lib/wiki/store";
 import { createPlaceholderTab, type DocTab } from "@/lib/workspace/tabs";
 
@@ -18,7 +18,7 @@ vi.mock("@/lib/paper", async (importOriginal) => {
 	};
 });
 
-vi.mock("@/lib/core/notify", () => ({
+vi.mock("@/lib/shell/notify", () => ({
 	notifyError: vi.fn(),
 	notifyUndo: vi.fn(),
 	notifyWarning: vi.fn(),

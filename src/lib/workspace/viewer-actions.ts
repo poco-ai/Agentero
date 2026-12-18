@@ -2,6 +2,7 @@
  * TeX compile/PDF, translation split, citation jumps, and wiki navigation.
  */
 
+import { commands } from "@/generated/bindings";
 import i18n from "@/i18n";
 import type { CitationTarget } from "@/lib/agent/api";
 import { resolvePdfCitation } from "@/lib/agent/api";
@@ -11,12 +12,8 @@ import {
 	isAgentCitationHref,
 	rewriteCitationHrefToPdf,
 } from "@/lib/agent/citation-href";
-import { commands } from "@/lib/core/bindings";
 import { errorText } from "@/lib/core/error";
-import { notifyError } from "@/lib/core/notify";
-import { openExternalUrl } from "@/lib/core/open-external";
 import { dirnameOf, normalizePath, normalizeSlashes } from "@/lib/core/path";
-import { isTauri } from "@/lib/core/tauri";
 import {
 	detectPaperDirectory,
 	localFileToArrayBuffer,
@@ -44,6 +41,9 @@ import {
 	type PdfNavigationIntent,
 } from "@/lib/pdf/pending-pdf-page";
 import { registerScrollSyncPair } from "@/lib/pdf/scroll-sync";
+import { openExternalUrl } from "@/lib/platform/open-external";
+import { isTauri } from "@/lib/platform/tauri";
+import { notifyError } from "@/lib/shell/notify";
 import { setLayoutMode, uiStore } from "@/lib/shell/ui-store";
 import {
 	cancelScheduledTexAutoBuild,
@@ -1077,7 +1077,7 @@ export function citationResolveFailedMessage(source: string): string {
 
 /** Apply a revision-checked CLI evidence locator to the appropriate viewer. */
 export function evidenceLinkFragment(
-	locator: import("@/lib/core/bindings").Json,
+	locator: import("@/generated/bindings").Json,
 ) {
 	const loc =
 		locator && typeof locator === "object" && !Array.isArray(locator)
@@ -1096,7 +1096,7 @@ export function evidenceLinkFragment(
 
 export async function openEvidenceLocation(
 	path: string,
-	locator: import("@/lib/core/bindings").Json,
+	locator: import("@/generated/bindings").Json,
 ): Promise<void> {
 	const { fragment, line } = evidenceLinkFragment(locator);
 	if (fragment) {

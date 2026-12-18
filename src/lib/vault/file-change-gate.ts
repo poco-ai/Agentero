@@ -6,9 +6,9 @@
  * run against an invisible window.
  */
 
-import { events } from "@/lib/core/bindings";
-import { logger } from "@/lib/core/logger";
-import { listenWindowEventSafe } from "@/lib/core/tauri-events";
+import { events } from "@/generated/bindings";
+import { logger } from "@/lib/platform/logger";
+import { listenWindowEventSafe } from "@/lib/platform/tauri-events";
 import type { VaultFileChangedPayload } from "@/lib/vault/fs-watch";
 import {
 	isShellActive,

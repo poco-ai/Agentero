@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { dataTransferLooksLikeOsFiles } from "@/lib/core/file-accept";
-import { VAULT_FILE_DRAG_TYPE } from "@/lib/core/vault-file-drag";
 import { pdfsFromPaths } from "@/lib/shell/external-file-drop";
 import { handleExternalPdfDrop } from "@/lib/shell/external-pdf-drop";
+import { dataTransferLooksLikeOsFiles } from "@/lib/vault/file-accept";
+import { VAULT_FILE_DRAG_TYPE } from "@/lib/vault/vault-file-drag";
 
 function dropEvent(opts: {
 	types: string[];

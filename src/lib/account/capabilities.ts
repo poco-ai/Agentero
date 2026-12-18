@@ -1,11 +1,6 @@
-import {
-	queryOptions,
-	useMutation,
-	useQueryClient,
-} from "@tanstack/react-query";
 import { tauriFetch } from "tauri-plugin-better-auth/client";
-import { accountApiOrigin, authClient } from "@/features/account/client";
-import { accountSurfaceEnabled } from "@/features/account/visibility";
+import { accountApiOrigin, authClient } from "@/lib/account/client";
+import { accountSurfaceEnabled } from "@/lib/account/visibility";
 
 export type Capability = "translation" | "ocr" | "embedding";
 export type Spending = { allowCreditOverage: boolean; revision: number };
@@ -59,7 +54,11 @@ export async function capabilityRequest<T>(
 		);
 	return result.data;
 }
-const json = (body: unknown, method = "POST", key?: string): RequestInit => ({
+export const capabilityJsonInit = (
+	body: unknown,
+	method = "POST",
+	key?: string,
+): RequestInit => ({
 	method,
 	headers: {
 		"content-type": "application/json",
@@ -69,22 +68,7 @@ const json = (body: unknown, method = "POST", key?: string): RequestInit => ({
 });
 export const capabilityKey = (user: string, org: string | null) =>
 	["capabilities", user, org] as const;
-export const overviewOptions = (user: string, org: string | null) =>
-	queryOptions({
-		queryKey: capabilityKey(user, org),
-		queryFn: () => capabilityRequest<Overview>(org, ""),
-		refetchInterval: 30000,
-		enabled: accountSurfaceEnabled && !!user,
-	});
-export function useSpending(user: string, org: string | null) {
-	const client = useQueryClient();
-	return useMutation({
-		mutationFn: (value: Spending) =>
-			capabilityRequest<Spending>(org, "/spending", json(value, "PATCH")),
-		onSettled: () =>
-			client.invalidateQueries({ queryKey: capabilityKey(user, org) }),
-	});
-}
+
 // Only request identities are persisted; source text and credentials stay out of localStorage.
 export async function hostedTranslation(
 	text: string,
@@ -109,7 +93,7 @@ export async function hostedTranslation(
 	let operation = await capabilityRequest<Operation>(
 		null,
 		"/translations",
-		json(body, "POST", key),
+		capabilityJsonInit(body, "POST", key),
 	);
 	for (let attempt = 0; !terminal(operation) && attempt < 20; attempt++) {
 		await new Promise((resolve) => setTimeout(resolve, 1500));

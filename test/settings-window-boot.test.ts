@@ -122,7 +122,7 @@ function hostFixture(): AppSettings {
 /** Fresh module registry: react-store first, then the real settings boot. */
 async function loadWindow() {
 	vi.resetModules();
-	const reactStore = await import("@/lib/settings/react-store");
+	const reactStore = await import("@/lib/settings/store");
 	await import("../src/main");
 	await vi.waitFor(() => {
 		if (h.renders.length === 0)

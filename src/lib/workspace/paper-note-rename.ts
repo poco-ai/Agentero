@@ -7,8 +7,8 @@
 
 import { createStore } from "zustand/vanilla";
 import i18n from "@/i18n";
-import { notifyError } from "@/lib/core/notify";
 import { basenameOf } from "@/lib/core/path";
+import { notifyError } from "@/lib/shell/notify";
 import { hasVaultFileExtension, isValidVaultEntryName } from "@/lib/vault";
 import { confirmRenamePath } from "@/lib/vault/actions";
 import { isMarkdownPath } from "@/lib/vault/path-kinds";

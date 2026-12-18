@@ -15,7 +15,7 @@ import {
 	warmAgent,
 } from "@/lib/agent";
 import { ensureModelsInclude } from "@/lib/agent/chat-state";
-import { isTauri } from "@/lib/core/tauri";
+import { isTauri } from "@/lib/platform/tauri";
 import { listAvailableAgents } from "@/lib/translate";
 import { SettingsRow } from "./settings-layout";
 

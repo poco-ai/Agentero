@@ -1,4 +1,4 @@
-import type { SyncTexLocation as HostLocation } from "@/lib/core/bindings";
+import type { SyncTexLocation as HostLocation } from "@/generated/bindings";
 import { shellFractionToUnrotatedPdf } from "@/lib/pdf/page-frame";
 import type { SyncTexLocation } from "@/lib/tex/host";
 

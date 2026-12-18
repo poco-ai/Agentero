@@ -27,10 +27,10 @@ import {
 import { useTranslation } from "react-i18next";
 
 import { useMarkdownDoc } from "@/components/editor/context/markdown-doc-context";
-import { errorMessage, notifyError } from "@/lib/core/notify";
 import { copyFileToMarkdownAssets, pickImageFiles } from "@/lib/markdown/image";
 import type { MarkdownSourceFormat } from "@/lib/markdown/source-format";
 import { sourceFormatTransaction } from "@/lib/markdown/source-format";
+import { errorMessage, notifyError } from "@/lib/shell/notify";
 import { formatModShortcut } from "@/lib/shell/shortcuts";
 import { MarkdownDocTrailingActions } from "./markdown-toolbar";
 import {

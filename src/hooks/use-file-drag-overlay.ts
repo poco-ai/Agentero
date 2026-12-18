@@ -17,8 +17,8 @@ import {
 import {
 	dataTransferLooksLikeOsFiles,
 	dataTransferLooksLikeVaultMove,
-} from "@/lib/core/file-accept";
-import { isVaultFileDragRecent } from "@/lib/core/vault-file-drag";
+} from "@/lib/vault/file-accept";
+import { isVaultFileDragRecent } from "@/lib/vault/vault-file-drag";
 
 export type FileDragOverlayOptions = {
 	/** DataTransfer predicate gating the highlight (PDF / image / …). */

@@ -1,18 +1,18 @@
 /** Shared document execution: local prepared items, Host snapshots across windows. */
-import { commands, type JobSnapshot, type Json } from "@/lib/core/bindings";
-import { callCommand } from "@/lib/core/ipc";
+import { commands, type JobSnapshot, type Json } from "@/generated/bindings";
+import { matchesVault, sameRelPaperPath } from "@/lib/core/path";
 import {
 	isTerminalJobState,
 	jobSnapshot,
 	jobsReady,
 	subscribeLiveJobs,
-} from "@/lib/core/job-store";
-import { matchesVault, sameRelPaperPath } from "@/lib/core/path";
-import type { TaskReportArgs } from "@/lib/core/tasks";
-import { isTauri } from "@/lib/core/tauri";
+} from "@/lib/jobs/job-store";
+import type { TaskReportArgs } from "@/lib/jobs/tasks";
 import type { LayoutCompletenessWarning } from "@/lib/pdf/layout/completeness";
 import type { LayoutTranslateCacheKey } from "@/lib/pdf/layout/layout-translate";
 import type { LayoutTranslateItem } from "@/lib/pdf/layout/types";
+import { callCommand } from "@/lib/platform/ipc";
+import { isTauri } from "@/lib/platform/tauri";
 
 export type TranslationSnapshot = {
 	cacheKey: LayoutTranslateCacheKey;

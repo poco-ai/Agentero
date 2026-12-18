@@ -5,7 +5,7 @@
  * so closing that tab always falls back to the original.
  */
 
-import { writeJsonStorage } from "@/lib/core/storage";
+import { writeJsonStorage } from "@/lib/platform/storage";
 import { normalizePathKey } from "@/lib/vault/path";
 import { KEY, readMap } from "./view-mode-storage";
 

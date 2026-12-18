@@ -19,7 +19,6 @@ import {
 	SelectTrigger,
 	SelectValue,
 } from "@/components/ui/select";
-import { openExternalUrl } from "@/lib/core/open-external";
 import {
 	persistLayoutProviderConfig,
 	probeLayoutProvider,
@@ -35,6 +34,7 @@ import {
 	LAYOUT_PROVIDER_DOCS_URLS,
 	type LayoutProviderId,
 } from "@/lib/pdf/layout/settings";
+import { openExternalUrl } from "@/lib/platform/open-external";
 import type { AppSettings } from "@/lib/settings";
 import type { ProbeStatus } from "@/lib/ui/probe-status";
 

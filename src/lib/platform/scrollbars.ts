@@ -1,4 +1,4 @@
-import { getPlatformOS, isMobileApp } from "@/lib/core/tauri";
+import { getPlatformOS, isMobileApp } from "@/lib/platform/tauri";
 
 const SCROLLING_CLASS = "scrolling";
 const HIDE_DELAY_MS = 800;

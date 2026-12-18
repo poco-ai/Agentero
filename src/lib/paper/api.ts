@@ -4,7 +4,6 @@
  */
 import { open, save } from "@tauri-apps/plugin-dialog";
 import { readTextFile, writeTextFile } from "@tauri-apps/plugin-fs";
-import i18n from "@/i18n";
 import {
 	commands,
 	type ExportSelection,
@@ -13,17 +12,18 @@ import {
 	type PaperTag as PaperTagWire,
 	type TrashEntry,
 	type TrashResult,
-} from "@/lib/core/bindings";
-import { callCommand } from "@/lib/core/ipc";
+} from "@/generated/bindings";
+import i18n from "@/i18n";
 import { normalizeRelPath } from "@/lib/core/path";
-import { perfOp } from "@/lib/core/perf";
-import { isTauri } from "@/lib/core/tauri";
 import type {
 	PaperLibraryRow,
 	PaperMetadata,
 	PaperTagInput,
 } from "@/lib/paper/types";
 import { paperFromWire } from "@/lib/paper/wire";
+import { callCommand } from "@/lib/platform/ipc";
+import { perfOp } from "@/lib/platform/perf";
+import { isTauri } from "@/lib/platform/tauri";
 import { DEFAULT_TRANSLATOR_BASE_URL } from "@/lib/settings";
 import type { WikiRenameResult } from "@/lib/wiki";
 

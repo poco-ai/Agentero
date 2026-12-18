@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import type { JobSnapshot } from "@/lib/core/bindings";
+import type { JobSnapshot } from "@/generated/bindings";
 import {
 	createTranslationPublisher,
 	observePaperTranslation,
@@ -13,11 +13,11 @@ const mocks = vi.hoisted(() => ({
 	list: vi.fn(),
 	enqueue: vi.fn(),
 }));
-vi.mock("@/lib/core/tauri", () => ({ isTauri: () => true }));
-vi.mock("@/lib/core/ipc", () => ({
+vi.mock("@/lib/platform/tauri", () => ({ isTauri: () => true }));
+vi.mock("@/lib/platform/ipc", () => ({
 	callCommand: (fn: () => Promise<unknown>) => fn(),
 }));
-vi.mock("@/lib/core/bindings", () => ({
+vi.mock("@/generated/bindings", () => ({
 	commands: { jobList: mocks.list, jobLayoutTranslateEnqueue: mocks.enqueue },
 	events: {
 		jobChanged: {

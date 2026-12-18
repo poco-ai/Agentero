@@ -27,8 +27,8 @@ import {
 	writeFile,
 } from "@tauri-apps/plugin-fs";
 import { errorText } from "@/lib/core/error";
-import { logger } from "@/lib/core/logger";
-import { isTauri } from "@/lib/core/tauri";
+import { logger } from "@/lib/platform/logger";
+import { isTauri } from "@/lib/platform/tauri";
 import { gunzipBytes, pdfSha256, sha256Bytes } from "./cache-utils";
 import type { ReflowDocument } from "./types";
 

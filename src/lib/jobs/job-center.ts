@@ -11,7 +11,20 @@
  * Internal bridge: the public facade for background work is `tasks.ts`.
  */
 
+import {
+	commands,
+	events,
+	type JobKind,
+	type JobOfferPayload_Serialize as JobOfferPayload,
+	type JobProgressEvent_Serialize as JobProgressEvent,
+	type JobReportArgs,
+	type JobSnapshot,
+	type JobState,
+	type Json,
+} from "@/generated/bindings";
 import i18n from "@/i18n";
+import { errorText } from "@/lib/core/error";
+import { matchesVault } from "@/lib/core/path";
 import {
 	type BackgroundTaskIcon,
 	completeBackgroundTask,
@@ -25,33 +38,23 @@ import {
 	removeBackgroundTask,
 	startBackgroundTask,
 	updateBackgroundTask,
-} from "@/lib/core/background-tasks";
-import {
-	commands,
-	events,
-	type JobKind,
-	type JobOfferPayload_Serialize as JobOfferPayload,
-	type JobProgressEvent_Serialize as JobProgressEvent,
-	type JobReportArgs,
-	type JobSnapshot,
-	type JobState,
-	type Json,
-} from "@/lib/core/bindings";
-import { errorText } from "@/lib/core/error";
-import { callCommand } from "@/lib/core/ipc";
+} from "@/lib/jobs/background-tasks";
 import {
 	activeJobs,
 	initialActiveJobs,
 	isTerminalJobState,
 	refreshJob,
 	subscribeJobs,
-} from "@/lib/core/job-store";
-import { logger } from "@/lib/core/logger";
-import { notifyError } from "@/lib/core/notify";
-import { matchesVault } from "@/lib/core/path";
-import { joinTaskDetail, paperTaskLabel } from "@/lib/core/task-label";
-import { isTauri } from "@/lib/core/tauri";
-import { listenWindowEventSafe, toSafeDisposer } from "@/lib/core/tauri-events";
+} from "@/lib/jobs/job-store";
+import { joinTaskDetail, paperTaskLabel } from "@/lib/jobs/task-label";
+import { callCommand } from "@/lib/platform/ipc";
+import { logger } from "@/lib/platform/logger";
+import { isTauri } from "@/lib/platform/tauri";
+import {
+	listenWindowEventSafe,
+	toSafeDisposer,
+} from "@/lib/platform/tauri-events";
+import { notifyError } from "@/lib/shell/notify";
 
 export type { JobKind, JobOfferPayload, JobState };
 

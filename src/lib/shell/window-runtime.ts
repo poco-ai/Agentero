@@ -7,7 +7,7 @@
  * accidentally inherit desktop-main boot steps or providers.
  */
 
-import { isMobileApp } from "@/lib/core/tauri";
+import { isMobileApp } from "@/lib/platform/tauri";
 
 export type WindowKind =
 	| "desktop-main"

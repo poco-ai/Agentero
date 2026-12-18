@@ -10,9 +10,9 @@ import {
 	type QuestionDraftInput,
 	type ZhihuQuestionDraft,
 	type ZhihuSearchItem,
-} from "@/lib/core/bindings";
-import { callCommand } from "@/lib/core/ipc";
-import { isTauri } from "@/lib/core/tauri";
+} from "@/generated/bindings";
+import { callCommand } from "@/lib/platform/ipc";
+import { isTauri } from "@/lib/platform/tauri";
 
 /** 知乎开放平台个人中心，用于获取 / 重新生成 Access Secret。 */
 export const ZHIHU_DEVELOPER_PROFILE_URL =

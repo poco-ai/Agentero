@@ -10,27 +10,27 @@ import { HintModeProvider } from "@/components/shell/hint-mode-provider";
 import { WindowChromeSync } from "@/components/shell/window-chrome-sync";
 import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { commands } from "@/lib/core/bindings";
+import { commands } from "@/generated/bindings";
 import { errorText } from "@/lib/core/error";
-import { initLogger, logger } from "@/lib/core/logger";
-import { notifyError, notifyReminder } from "@/lib/core/notify";
-import { perfActive, perfEmit } from "@/lib/core/perf";
-import { initAutoHideScrollbars } from "@/lib/core/scrollbars";
-import { isMobileApp, isTauri } from "@/lib/core/tauri";
 import {
 	ensureChromeLayoutLoaded,
 	initChromeLayoutSync,
 	installLayoutFlushListeners,
 	preloadWorkspaceLayout,
 } from "@/lib/layout";
+import { initLogger, logger } from "@/lib/platform/logger";
+import { perfActive, perfEmit } from "@/lib/platform/perf";
+import { initAutoHideScrollbars } from "@/lib/platform/scrollbars";
+import { isMobileApp, isTauri } from "@/lib/platform/tauri";
 import {
 	applyDocumentChrome,
 	ensureSettingsLoaded,
 	initSettingsSync,
 	loadSettings,
 } from "@/lib/settings";
-import { initSettingsStore } from "@/lib/settings/react-store";
+import { initSettingsStore } from "@/lib/settings/store";
 import { applyNativeWindowTheme } from "@/lib/shell/native-window-theme";
+import { notifyError, notifyReminder } from "@/lib/shell/notify";
 import {
 	resolveWindowRuntime,
 	type WindowKind,

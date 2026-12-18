@@ -1,14 +1,14 @@
 import { EditorState } from "@codemirror/state";
 import { latexLanguage } from "codemirror-lang-latex";
+import { events } from "@/generated/bindings";
 import { type BibEntry, parseBibEntries } from "@/lib/bibtex/parse";
-import { events } from "@/lib/core/bindings";
 import {
 	dirnameOf,
 	joinPath,
 	matchesVault,
 	normalizePath,
 } from "@/lib/core/path";
-import { listenWindowEventSafe } from "@/lib/core/tauri-events";
+import { listenWindowEventSafe } from "@/lib/platform/tauri-events";
 import { texBuildOptions, texSettingsStore } from "@/lib/tex/config";
 import { inspectLatexProject, type LatexProjectInfo } from "@/lib/tex/host";
 import {

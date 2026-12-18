@@ -9,8 +9,8 @@
  * try/catch + `notifyError` call sites behave unchanged.
  */
 
-import type { ErrorBody } from "@/lib/core/bindings";
-import { isTauri } from "@/lib/core/tauri";
+import type { ErrorBody } from "@/generated/bindings";
+import { isTauri } from "@/lib/platform/tauri";
 
 export type ApiError = Error & { code?: string; details?: unknown };
 

@@ -2,9 +2,9 @@
  * Built-in ChatGPT Secure MCP Tunnel control.
  */
 
-import { commands } from "@/lib/core/bindings";
-import { callCommand } from "@/lib/core/ipc";
-import { isTauri } from "@/lib/core/tauri";
+import { commands } from "@/generated/bindings";
+import { callCommand } from "@/lib/platform/ipc";
+import { isTauri } from "@/lib/platform/tauri";
 
 export type McpTunnelPhase =
 	| "binaryMissing"

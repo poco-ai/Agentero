@@ -4,16 +4,16 @@
  * Translator base URL is the hardcoded official endpoint.
  */
 import { open } from "@tauri-apps/plugin-dialog";
-import i18n from "@/i18n";
 import {
 	commands,
 	type LookupImportResult_Serialize,
 	type OpenReviewPdfIssue,
 	type SkillDiscovery,
 	type SkillImportResult,
-} from "@/lib/core/bindings";
-import { callCommand } from "@/lib/core/ipc";
-import { isTauri } from "@/lib/core/tauri";
+} from "@/generated/bindings";
+import i18n from "@/i18n";
+import { callCommand } from "@/lib/platform/ipc";
+import { isTauri } from "@/lib/platform/tauri";
 import { type AppSettings, DEFAULT_TRANSLATOR_BASE_URL } from "@/lib/settings";
 
 export type LookupAddResult = {

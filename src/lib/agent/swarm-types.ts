@@ -5,12 +5,12 @@
  * (`src-tauri/src/features/agent/swarm/types.rs`).
  */
 
-import type { AgentRolePreset } from "@/lib/agent/agent-roles";
 import type {
 	SwarmMemberStatus,
 	SwarmRoleHint_Deserialize as SwarmRoleHint,
 	SwarmStatus,
-} from "@/lib/core/bindings";
+} from "@/generated/bindings";
+import type { AgentRolePreset } from "@/lib/agent/agent-roles";
 
 export type {
 	SwarmAccessMode,
@@ -24,7 +24,7 @@ export type {
 	SwarmStartRequest_Deserialize as SwarmStartRequest,
 	SwarmStreamEvent_Serialize as SwarmStreamEvent,
 	SwarmUpdatedEvent_Serialize as SwarmUpdatedEvent,
-} from "@/lib/core/bindings";
+} from "@/generated/bindings";
 export type { SwarmMemberStatus, SwarmRoleHint, SwarmStatus };
 
 export type SwarmSemanticTag = "DONE" | "FAIL" | "ASK" | "FIX" | "INFO" | "WIN";

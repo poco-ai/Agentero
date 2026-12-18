@@ -19,7 +19,6 @@ import { addSelectionToChat } from "@/components/selection/add-selection-to-chat
 import { useSelectionQuickChat } from "@/components/selection/use-selection-quick-chat";
 import type { SelectionMenuState } from "@/components/viewer/pdf/types";
 import { registerSelectionAddToChat } from "@/lib/agent/selection-quick-chat";
-import { copyTextToClipboard } from "@/lib/core/clipboard";
 import type { PdfAskAnchor } from "@/lib/pdf/ask/types";
 import {
 	DEFAULT_HIGHLIGHT_COLOR,
@@ -27,6 +26,7 @@ import {
 } from "@/lib/pdf/highlight/palette";
 import type { PdfTextMarkupKind } from "@/lib/pdf/highlight/types";
 import type { VisibleSelectionPage } from "@/lib/pdf/layout/visible-selection-rects";
+import { copyTextToClipboard } from "@/lib/platform/clipboard";
 
 export type UsePdfSelectionActionsOptions = {
 	runAnnotationBatch: (action: () => void) => void;

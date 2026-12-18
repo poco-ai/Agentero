@@ -11,7 +11,6 @@
  * in-hook implementations exactly.
  */
 
-import type { RefObject } from "react";
 import {
 	attachAgentRun,
 	cancelAgentRun,
@@ -20,12 +19,12 @@ import {
 	runOnce,
 } from "@/lib/agent";
 import type { ContextRequest } from "@/lib/agent/context-request";
-import type { AgentRunRefs } from "@/lib/agent/run-attach";
+import type { AgentRunRefs, MutableRef } from "@/lib/agent/run-attach";
 import { errorText } from "@/lib/core/error";
-import { notifyError } from "@/lib/core/notify";
 import { newMessageId } from "@/lib/pdf/ask/io";
 import type { PdfAskMessage, PdfAskThread } from "@/lib/pdf/ask/types";
 import { loadSettings } from "@/lib/settings";
+import { notifyError } from "@/lib/shell/notify";
 import { resolveTranslateAgent } from "@/lib/translate";
 
 export type ResolvedAskAgent = Awaited<
@@ -53,8 +52,8 @@ export async function resolveAskAgent(
 
 /** Cancel the in-flight ask run (if any) and clear both session slots. */
 export function cancelAskRun(
-	sessionRef: RefObject<string | null>,
-	activeSessionRef: RefObject<string | null>,
+	sessionRef: MutableRef<string | null>,
+	activeSessionRef: MutableRef<string | null>,
 ): void {
 	const sid = sessionRef.current;
 	if (!sid) return;
@@ -65,8 +64,8 @@ export function cancelAskRun(
 
 /** Stop button: cancel + clear refs, then stop the streaming chrome. */
 export function stopAskRun(
-	sessionRef: RefObject<string | null>,
-	activeSessionRef: RefObject<string | null>,
+	sessionRef: MutableRef<string | null>,
+	activeSessionRef: MutableRef<string | null>,
 	onStopped: () => void,
 ): void {
 	if (!sessionRef.current) return;

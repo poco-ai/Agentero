@@ -10,8 +10,8 @@ import {
 	type SyncProgressEvent as SyncProgressEventWire,
 	type SyncStateEvent_Deserialize,
 	type SyncStatus_Serialize,
-} from "@/lib/core/bindings";
-import { callCommand } from "@/lib/core/ipc";
+} from "@/generated/bindings";
+import { callCommand } from "@/lib/platform/ipc";
 
 /**
  * Which bulky paper assets take part in sync. Notes, metadata sidecars,

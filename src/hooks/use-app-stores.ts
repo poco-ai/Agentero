@@ -8,7 +8,7 @@ import { selectionStore } from "@/lib/agent/selection-store";
 import { visualContextStore } from "@/lib/agent/visual-context-store";
 import { chromeLayoutStore } from "@/lib/layout/chrome-store";
 import { libraryStore } from "@/lib/paper/library-store";
-import { settingsStore } from "@/lib/settings/react-store";
+import { settingsStore } from "@/lib/settings/store";
 import { uiStore } from "@/lib/shell/ui-store";
 import { vaultStore } from "@/lib/vault/store";
 import { wikiStore } from "@/lib/wiki/store";

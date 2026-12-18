@@ -6,13 +6,13 @@
  */
 
 import { createStore } from "zustand/vanilla";
+import { commands } from "@/generated/bindings";
 import i18n from "@/i18n";
-import { isBackgroundTaskCancelledError } from "@/lib/core/background-tasks";
-import { commands } from "@/lib/core/bindings";
 import { errorText } from "@/lib/core/error";
-import { notifyError, notifySuccess } from "@/lib/core/notify";
 import { normalizePath } from "@/lib/core/path";
-import { enqueueTaskSettled } from "@/lib/core/tasks";
+import { isBackgroundTaskCancelledError } from "@/lib/jobs/background-tasks";
+import { enqueueTaskSettled } from "@/lib/jobs/tasks";
+import { notifyError, notifySuccess } from "@/lib/shell/notify";
 import { startTexAutoBuild } from "@/lib/tex/auto-build";
 import {
 	beginTexBuild,

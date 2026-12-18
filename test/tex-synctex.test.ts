@@ -19,7 +19,7 @@ const mocks = vi.hoisted(() => ({
 	}[],
 }));
 vi.mock("@/i18n", () => ({ default: { t: (key: string) => key } }));
-vi.mock("@/lib/core/notify", () => ({ notifyError: mocks.notify }));
+vi.mock("@/lib/shell/notify", () => ({ notifyError: mocks.notify }));
 vi.mock("@/lib/tex/host", () => ({
 	syncTexForward: mocks.forward,
 	getLatexArtifacts: mocks.artifacts,

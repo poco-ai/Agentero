@@ -32,7 +32,7 @@ const mocks = vi.hoisted(() => ({
 	patch: vi.fn(),
 }));
 
-vi.mock("@/lib/core/bindings", () => ({
+vi.mock("@/generated/bindings", () => ({
 	commands: {
 		institutionProxyProbe: mocks.institutionProxyProbe,
 		institutionProxyLoginOpen: mocks.institutionProxyLoginOpen,
@@ -43,8 +43,8 @@ vi.mock("@/lib/core/bindings", () => ({
 		settingsSet: mocks.settingsSet,
 	},
 }));
-vi.mock("@/lib/core/tauri", () => ({ isTauri: () => true }));
-vi.mock("@/lib/core/notify", () => ({
+vi.mock("@/lib/platform/tauri", () => ({ isTauri: () => true }));
+vi.mock("@/lib/shell/notify", () => ({
 	notifyError: mocks.notifyError,
 	notifySuccess: mocks.notifySuccess,
 }));

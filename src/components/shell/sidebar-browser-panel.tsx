@@ -14,15 +14,15 @@ import { SidebarBrowserCookies } from "@/components/shell/sidebar-browser-cookie
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Input } from "@/components/ui/input";
-import { useUiStore } from "@/hooks/use-app-stores";
-import { useAnyModalOverlayOpen } from "@/hooks/use-overlay-registration";
 import {
 	commands,
 	type SidebarBrowserCommand,
 	type SidebarBrowserState,
-} from "@/lib/core/bindings";
+} from "@/generated/bindings";
+import { useUiStore } from "@/hooks/use-app-stores";
+import { useAnyModalOverlayOpen } from "@/hooks/use-overlay-registration";
 import { errorText } from "@/lib/core/error";
-import { openExternalUrl } from "@/lib/core/open-external";
+import { openExternalUrl } from "@/lib/platform/open-external";
 import {
 	type SidebarPanelParams,
 	updateSidebarBrowser,

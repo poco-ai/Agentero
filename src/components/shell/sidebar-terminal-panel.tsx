@@ -14,8 +14,8 @@ import { Terminal } from "@xterm/xterm";
 import type { IDockviewPanelProps } from "dockview-react";
 import { useEffect, useRef } from "react";
 import { errorText } from "@/lib/core/error";
-import { notifyError } from "@/lib/core/notify";
-import { openExternalUrl } from "@/lib/core/open-external";
+import { openExternalUrl } from "@/lib/platform/open-external";
+import { notifyError } from "@/lib/shell/notify";
 import {
 	closeSidebarTab,
 	type SidebarPanelParams,

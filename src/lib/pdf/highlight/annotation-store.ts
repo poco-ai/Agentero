@@ -2,9 +2,7 @@ import type { PdfAnnotationObject } from "@embedpdf/models";
 import { PdfAnnotationSubtype } from "@embedpdf/models";
 import type { TrackedAnnotation } from "@embedpdf/plugin-annotation";
 import type { AnnotationTransferItem } from "@embedpdf/plugin-annotation/react";
-import { commands } from "@/lib/core/bindings";
-import { callCommand } from "@/lib/core/ipc";
-import { isTauri } from "@/lib/core/tauri";
+import { commands } from "@/generated/bindings";
 import {
 	compactNativeAnnotationCopies,
 	dedupeAnnotationItems,
@@ -26,6 +24,8 @@ import {
 	MARKS_FOLDER,
 	markSelfWrite,
 } from "@/lib/pdf/selection/marks-io";
+import { callCommand } from "@/lib/platform/ipc";
+import { isTauri } from "@/lib/platform/tauri";
 import {
 	isPathMissingError,
 	joinVaultPath,

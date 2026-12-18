@@ -5,8 +5,6 @@
  */
 
 import { createStore } from "zustand/vanilla";
-import { perfWait } from "@/lib/core/perf";
-import { isTauri } from "@/lib/core/tauri";
 import { setPaperTags } from "@/lib/paper/api";
 import {
 	invalidateCatalogRefresh,
@@ -16,6 +14,8 @@ import type { LocalPdfImportEntry } from "@/lib/paper/lookup";
 import type { CitingScanResult } from "@/lib/paper/refs";
 import type { PaperTagInput } from "@/lib/paper/tags";
 import type { PaperLibraryRow, PaperMetadata } from "@/lib/paper/types";
+import { perfWait } from "@/lib/platform/perf";
+import { isTauri } from "@/lib/platform/tauri";
 import { watchRefreshDelayMs } from "@/lib/vault/shell-activity";
 import { getVaultPath } from "@/lib/vault/store";
 

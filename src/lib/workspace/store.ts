@@ -8,9 +8,9 @@
 import { createStore } from "zustand/vanilla";
 import { isAgentDockPath } from "@/lib/agent/agent-dock-path";
 import { isZenVirtualPath } from "@/lib/agent/zen-path";
-import { perfActive } from "@/lib/core/perf";
-import { isTauri } from "@/lib/core/tauri";
-import { currentWindowLabel } from "@/lib/core/window-label";
+import { perfActive } from "@/lib/platform/perf";
+import { isTauri } from "@/lib/platform/tauri";
+import { currentWindowLabel } from "@/lib/platform/window-label";
 import { isFreshWindow } from "@/lib/vault/session";
 import { getVaultPath } from "@/lib/vault/store";
 import {

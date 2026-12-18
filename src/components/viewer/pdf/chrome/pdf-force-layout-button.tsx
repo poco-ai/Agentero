@@ -19,11 +19,11 @@ import {
 } from "@/components/ui/tooltip";
 import { useSettings } from "@/hooks/use-app-stores";
 import { errorText } from "@/lib/core/error";
-import { notifyError } from "@/lib/core/notify";
 import {
 	forcePaperLayoutAnalysis,
 	LayoutReanalyzeError,
 } from "@/lib/pdf/layout";
+import { notifyError } from "@/lib/shell/notify";
 
 type PdfForceLayoutButtonProps = {
 	paperAbsPath?: string | null;

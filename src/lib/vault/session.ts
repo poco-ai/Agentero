@@ -1,9 +1,9 @@
+import { commands } from "@/generated/bindings";
 import i18n from "@/i18n";
-import { commands } from "@/lib/core/bindings";
-import { callCommand } from "@/lib/core/ipc";
-import { perfActive } from "@/lib/core/perf";
-import { readJsonStorage, writeJsonStorage } from "@/lib/core/storage";
-import { isTauri } from "@/lib/core/tauri";
+import { callCommand } from "@/lib/platform/ipc";
+import { perfActive } from "@/lib/platform/perf";
+import { readJsonStorage, writeJsonStorage } from "@/lib/platform/storage";
+import { isTauri } from "@/lib/platform/tauri";
 import { isRemoteVaultHandle } from "@/lib/vault/remote/remote-vault";
 
 /** Per-window vault (sessionStorage — isolated across ⌘N windows). */

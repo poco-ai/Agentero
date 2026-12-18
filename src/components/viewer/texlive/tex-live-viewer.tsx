@@ -39,11 +39,11 @@ import {
 	Painter,
 } from "@/components/viewer/texlive/render/render";
 import { ResourceLoader } from "@/components/viewer/texlive/render/resources";
-import { commands, events } from "@/lib/core/bindings";
+import { commands, events } from "@/generated/bindings";
 import { errorText } from "@/lib/core/error";
-import { logger } from "@/lib/core/logger";
-import { listenWindowEventSafe } from "@/lib/core/tauri-events";
 import { cn } from "@/lib/core/utils";
+import { logger } from "@/lib/platform/logger";
+import { listenWindowEventSafe } from "@/lib/platform/tauri-events";
 import {
 	noteTexLiveLayout,
 	startTexLiveSession,
@@ -51,10 +51,7 @@ import {
 	type TexLiveSession,
 } from "@/lib/tex-live/session";
 
-import {
-	type TexLiveStatus,
-	useTexLiveStatusStore,
-} from "@/lib/tex-live/status";
+import { type TexLiveStatus, texLiveStatusStore } from "@/lib/tex-live/status";
 
 const PAGE_GAP = 16;
 const A4_WIDTH_SP = 597.5 * SP_PER_BP;
@@ -818,7 +815,7 @@ export function TexLiveViewer({
 	}, [active]);
 
 	useEffect(() => {
-		useTexLiveStatusStore.getState().setStatus(
+		texLiveStatusStore.getState().setStatus(
 			rootPath,
 			{
 				status,
@@ -830,7 +827,7 @@ export function TexLiveViewer({
 
 	useEffect(
 		() => () =>
-			useTexLiveStatusStore.getState().clearStatus(rootPath, statusOwner),
+			texLiveStatusStore.getState().clearStatus(rootPath, statusOwner),
 		[rootPath, statusOwner],
 	);
 

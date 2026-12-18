@@ -5,8 +5,6 @@ import { useEffect } from "react";
 import { useTranslation } from "react-i18next";
 import { onboardingStore } from "@/components/onboarding/onboarding-store";
 import { useSettings, useVaultStore } from "@/hooks/use-app-stores";
-import { perfActive } from "@/lib/core/perf";
-import { isMobileApp, isTauri } from "@/lib/core/tauri";
 import { listenTourRequest } from "@/lib/onboarding/api";
 import {
 	advanceTourPhase,
@@ -15,7 +13,9 @@ import {
 	saveTourProgress,
 	type TourPhase,
 } from "@/lib/onboarding/tour-progress";
-import { patchSettings } from "@/lib/settings/react-store";
+import { perfActive } from "@/lib/platform/perf";
+import { isMobileApp, isTauri } from "@/lib/platform/tauri";
+import { patchSettings } from "@/lib/settings/store";
 import { formatShortcutById } from "@/lib/shell/shortcuts";
 import { layout, uiStore } from "@/lib/shell/ui-store";
 import { openRightTab } from "@/lib/shell/ui-window-actions";

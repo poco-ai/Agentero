@@ -4,10 +4,10 @@ import {
 	type ResolvedLink_Serialize,
 	type WikiEmbedResponse_Serialize,
 	type WikiSearchCandidate_Serialize,
-} from "@/lib/core/bindings";
-import { callCommand } from "@/lib/core/ipc";
+} from "@/generated/bindings";
 import { normalizeRelPath, toVaultRelative } from "@/lib/core/path";
-import { isTauri } from "@/lib/core/tauri";
+import { callCommand } from "@/lib/platform/ipc";
+import { isTauri } from "@/lib/platform/tauri";
 import {
 	escapeWikiLinkAlias,
 	unescapeWikiLinkText,

@@ -9,9 +9,9 @@
  */
 
 import { errorText } from "@/lib/core/error";
-import { notifyError } from "@/lib/core/notify";
 import { listCommands } from "@/lib/shell/commands/registry";
 import type { MenuContext } from "@/lib/shell/commands/types";
+import { notifyError } from "@/lib/shell/notify";
 
 export type { MenuContext } from "@/lib/shell/commands/types";
 

@@ -3,7 +3,6 @@ import { useScrollCapability } from "@embedpdf/plugin-scroll/react";
 import { useViewportCapability } from "@embedpdf/plugin-viewport/react";
 import { useZoomCapability } from "@embedpdf/plugin-zoom/react";
 import { useLayoutEffect, useRef } from "react";
-import { readJsonStorage, writeJsonStorage } from "@/lib/core/storage";
 import { writeReadingPage } from "@/lib/pdf/reading-position";
 import {
 	capturePdfReloadPosition,
@@ -11,6 +10,7 @@ import {
 	pdfReloadScrollTarget,
 } from "@/lib/pdf/reload-position";
 import { getScrollSyncElement } from "@/lib/pdf/scroll-sync";
+import { readJsonStorage, writeJsonStorage } from "@/lib/platform/storage";
 
 type Position = PdfReloadPosition & { fit: boolean; sha256?: string };
 

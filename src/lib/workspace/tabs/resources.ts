@@ -1,18 +1,16 @@
+import { commands } from "@/generated/bindings";
 import i18n from "@/i18n";
 import { isZenVirtualPath } from "@/lib/agent/zen-path";
-import { commands } from "@/lib/core/bindings";
 import { errorText } from "@/lib/core/error";
 import { scheduleIdle } from "@/lib/core/idle";
-import { callCommand } from "@/lib/core/ipc";
 import { normalizePath, toVaultRelative } from "@/lib/core/path";
-import { enqueueTaskSettled } from "@/lib/core/tasks";
-import { isTauri } from "@/lib/core/tauri";
 import {
 	campaignIdFromVirtualPath,
 	isAnyLabVirtualPath,
 	isCampaignVirtualPath,
 } from "@/lib/experiments/path";
 import { campaignTitleFor } from "@/lib/experiments/titles";
+import { enqueueTaskSettled } from "@/lib/jobs/tasks";
 import {
 	canAttemptPdfDownload,
 	canonicalPaperPdfPath,
@@ -36,6 +34,8 @@ import {
 } from "@/lib/paper";
 import { isLibraryVirtualPath, isTrashVirtualPath } from "@/lib/paper/api";
 import { MAIN_ASK_PDF_KEY } from "@/lib/pdf/ask/types";
+import { callCommand } from "@/lib/platform/ipc";
+import { isTauri } from "@/lib/platform/tauri";
 import {
 	isPlazaVirtualPath,
 	plazaSourceForPath,

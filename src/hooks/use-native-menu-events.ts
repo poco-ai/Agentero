@@ -1,7 +1,7 @@
 import { getCurrentWindow } from "@tauri-apps/api/window";
+import { events } from "@/generated/bindings";
 import { useTauriEvent } from "@/hooks/use-tauri-event";
-import { events } from "@/lib/core/bindings";
-import { isTauri } from "@/lib/core/tauri";
+import { isTauri } from "@/lib/platform/tauri";
 
 const menuInvoked = isTauri()
 	? events.menuInvoked(getCurrentWindow())

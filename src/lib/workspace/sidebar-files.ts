@@ -1,7 +1,6 @@
 import { lstat, stat } from "@tauri-apps/plugin-fs";
+import { commands, type HtmlPreviewGrant } from "@/generated/bindings";
 import i18n from "@/i18n";
-import { commands, type HtmlPreviewGrant } from "@/lib/core/bindings";
-import { callCommand } from "@/lib/core/ipc";
 import {
 	basenameOf,
 	dirnameOf,
@@ -11,6 +10,7 @@ import {
 import { isPaperDirectory, paperDirFromPath } from "@/lib/paper/detect";
 import { canonicalPaperPdfPath, findLocalPdfPath } from "@/lib/paper/media";
 import { notesPathForPaper } from "@/lib/paper/paths";
+import { callCommand } from "@/lib/platform/ipc";
 import { isResearchTablePath } from "@/lib/research-table/model";
 import { fuzzyScore } from "@/lib/shell/commands/match";
 import { readVaultBytes, readVaultFile } from "@/lib/vault/fs";

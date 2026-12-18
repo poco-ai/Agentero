@@ -3,9 +3,7 @@
  * (Settings → Layout pane and the onboarding layout step).
  */
 
-import { errorMessage } from "@/lib/core/notify";
 import { isSecretMask, maskSecret } from "@/lib/core/secret-mask";
-import { isTauri } from "@/lib/core/tauri";
 import {
 	invokeLayoutRemoteProbe,
 	tinyProbeJpegBase64,
@@ -19,8 +17,10 @@ import {
 	type LayoutSettings,
 	type ParserBackend,
 } from "@/lib/pdf/layout/settings";
+import { isTauri } from "@/lib/platform/tauri";
 import type { AppSettings } from "@/lib/settings";
 import { saveSettingsAsync } from "@/lib/settings";
+import { errorMessage } from "@/lib/shell/notify";
 
 /**
  * When clearing a provider key, fall active backends back to local if they

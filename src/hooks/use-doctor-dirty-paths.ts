@@ -1,6 +1,6 @@
 import { useEffect, useRef } from "react";
-import { isTauri } from "@/lib/core/tauri";
 import { doctorSetDirtyPaths } from "@/lib/doctor/api";
+import { isTauri } from "@/lib/platform/tauri";
 import { isRemoteVaultHandle } from "@/lib/vault/remote/remote-vault";
 import { dirtyVaultPaths } from "@/lib/workspace/actions";
 import { sidebarDocuments } from "@/lib/workspace/sidebar-documents";

@@ -13,15 +13,14 @@
 
 import type { PdfDocumentObject, PdfEngine } from "@embedpdf/models";
 import i18n from "@/i18n";
-import { isBackgroundTaskCancelledError } from "@/lib/core/background-tasks";
 import { errorText } from "@/lib/core/error";
-import { logger } from "@/lib/core/logger";
+import { isBackgroundTaskCancelledError } from "@/lib/jobs/background-tasks";
 import {
 	registerTaskHandler,
 	type TaskExecutorContext,
 	type TaskReportArgs,
 	throwIfTaskCancelled,
-} from "@/lib/core/tasks";
+} from "@/lib/jobs/tasks";
 import {
 	findCanonicalPaperPdfPath,
 	localFileToArrayBuffer,
@@ -60,6 +59,7 @@ import {
 	prepareReflowItems,
 	reflowDocumentFromItems,
 } from "@/lib/pdf/reflow/service";
+import { logger } from "@/lib/platform/logger";
 import { loadSettings } from "@/lib/settings";
 import { displayTranslateError } from "@/lib/translate/errors";
 import { joinVaultPath } from "@/lib/vault";

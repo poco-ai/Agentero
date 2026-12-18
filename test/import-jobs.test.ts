@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
 	BackgroundTaskCancelledError,
 	getBackgroundTasksSnapshot,
-} from "@/lib/core/background-tasks";
+} from "@/lib/jobs/background-tasks";
 
 const globalWithWindow = globalThis as typeof globalThis & {
 	window?: { setTimeout: typeof setTimeout };
@@ -68,11 +68,11 @@ mocks.commandSpy("jobRendererClaim").mockResolvedValue({
 	data: { ok: true, data: true },
 });
 
-vi.mock("@/lib/core/tauri", () => ({
+vi.mock("@/lib/platform/tauri", () => ({
 	isTauri: () => mocks.tauri,
 }));
 
-vi.mock("@/lib/core/ipc", () => ({
+vi.mock("@/lib/platform/ipc", () => ({
 	callCommand: vi.fn(
 		async (
 			fn: () => Promise<{
@@ -101,7 +101,7 @@ vi.mock("@tauri-apps/api/webviewWindow", () => ({
 	getCurrentWebviewWindow: () => ({ label: "main" }),
 }));
 
-vi.mock("@/lib/core/bindings", () => ({
+vi.mock("@/generated/bindings", () => ({
 	commands: new Proxy({} as Record<string, unknown>, {
 		get: (_target, prop) =>
 			typeof prop === "string" ? mocks.commandSpy(prop) : undefined,
@@ -175,7 +175,7 @@ vi.mock("@/lib/paper/coolpapers", () => ({
 import {
 	startJobCenterExecutorListener,
 	stopJobCenterExecutorListener,
-} from "@/lib/core/job-center";
+} from "@/lib/jobs/job-center";
 import { startConnectorProgressRelay } from "@/lib/paper/import/connector-tasks";
 import { registerImportTaskExecutor } from "@/lib/paper/import/import-tasks";
 

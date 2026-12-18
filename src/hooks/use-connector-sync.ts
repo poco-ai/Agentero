@@ -1,5 +1,6 @@
 /** Bind the browser's next save to one workspace and handle scoped save events. */
 import { useEffect } from "react";
+import { events } from "@/generated/bindings";
 import {
 	useLibraryStore,
 	useSettings,
@@ -7,17 +8,16 @@ import {
 } from "@/hooks/use-app-stores";
 import { useTauriEvent } from "@/hooks/use-tauri-event";
 import i18n from "@/i18n";
-import { events } from "@/lib/core/bindings";
 import { errorText } from "@/lib/core/error";
-import { notifyError } from "@/lib/core/notify";
 import { matchesVault } from "@/lib/core/path";
-import { isTauri } from "@/lib/core/tauri";
 import {
 	connectorSetEnabled,
 	connectorSetVault,
 } from "@/lib/paper/import/connector";
 import { connectorStatusError } from "@/lib/paper/import/connector-errors";
 import { scheduleLibraryRefresh } from "@/lib/paper/library-store";
+import { isTauri } from "@/lib/platform/tauri";
+import { notifyError } from "@/lib/shell/notify";
 import { joinVaultPath } from "@/lib/vault";
 import { getVaultPath, scheduleTreeRefresh } from "@/lib/vault/store";
 import { openPaper } from "@/lib/workspace/actions";

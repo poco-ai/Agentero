@@ -1,5 +1,5 @@
 import type { TFunction } from "i18next";
-import type { ConnectorStatus } from "@/lib/core/bindings";
+import type { ConnectorStatus } from "@/generated/bindings";
 
 /** Localize lifecycle failures while keeping OS diagnostics in Host logs. */
 export function connectorStatusError(

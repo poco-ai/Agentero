@@ -8,9 +8,6 @@ import { isAgentDockPath } from "@/lib/agent/agent-dock-path";
 import { isZenVirtualPath } from "@/lib/agent/zen-path";
 import { closeZenWorkspace } from "@/lib/agent/zen-store";
 import { errorText } from "@/lib/core/error";
-import { notifyError } from "@/lib/core/notify";
-import { closeTopOverlay } from "@/lib/core/overlay-stack";
-import { isTauri } from "@/lib/core/tauri";
 import {
 	campaignIdFromDiskPath,
 	campaignVirtualPath,
@@ -49,6 +46,7 @@ import {
 	removeTabAnnotations,
 } from "@/lib/pdf/annotations-store";
 import { cancelPdfNavigationForTab } from "@/lib/pdf/pending-pdf-page";
+import { isTauri } from "@/lib/platform/tauri";
 import {
 	isPlazaVirtualPath,
 	type PlazaSource,
@@ -56,6 +54,8 @@ import {
 } from "@/lib/plaza";
 import { loadSettings } from "@/lib/settings";
 import { closeCurrentWindow } from "@/lib/shell/close-window";
+import { notifyError } from "@/lib/shell/notify";
+import { closeTopOverlay } from "@/lib/shell/overlay-stack";
 import { remapSidebarPaths } from "@/lib/shell/sidebar-tabs";
 import { setLayoutMode, uiStore } from "@/lib/shell/ui-store";
 import { type FileNode, joinVaultPath, vaultPathExists } from "@/lib/vault";

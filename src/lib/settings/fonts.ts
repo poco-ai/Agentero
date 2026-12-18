@@ -11,9 +11,9 @@
  * so 125% / non-integer DPR does not drift chrome metrics.
  */
 
-import { commands } from "@/lib/core/bindings";
-import { callCommand } from "@/lib/core/ipc";
-import { isTauri } from "@/lib/core/tauri";
+import { commands } from "@/generated/bindings";
+import { callCommand } from "@/lib/platform/ipc";
+import { isTauri } from "@/lib/platform/tauri";
 
 /** Built-in non-system tokens shown at the top of the font picker. */
 export const FONT_STACK_PRESETS = [

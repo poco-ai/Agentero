@@ -1,5 +1,5 @@
-import { commands, type TerminalAppStatus } from "@/lib/core/bindings";
-import { callCommand } from "@/lib/core/ipc";
+import { commands, type TerminalAppStatus } from "@/generated/bindings";
+import { callCommand } from "@/lib/platform/ipc";
 
 export type { TerminalAppStatus };
 

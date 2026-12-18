@@ -13,16 +13,16 @@
  *   a PDF for any of them.
  */
 
+import { commands } from "@/generated/bindings";
 import i18n from "@/i18n";
-import { commands } from "@/lib/core/bindings";
 import { errorText } from "@/lib/core/error";
-import { callCommand } from "@/lib/core/ipc";
-import { notifyError, notifySuccess, notifyWarning } from "@/lib/core/notify";
-import { enqueueTaskSettled, type TaskExecutorContext } from "@/lib/core/tasks";
+import { enqueueTaskSettled, type TaskExecutorContext } from "@/lib/jobs/tasks";
 import { lookupSubmit } from "@/lib/paper/import-actions";
 import { currentLookupParentDir } from "@/lib/paper/library-actions";
 import { refreshLibrary } from "@/lib/paper/library-store";
 import { notifyOpenReviewDownloadIssue } from "@/lib/paper/openreview-download";
+import { callCommand } from "@/lib/platform/ipc";
+import { notifyError, notifySuccess, notifyWarning } from "@/lib/shell/notify";
 import { getVaultPath, refreshTree } from "@/lib/vault/store";
 
 export type PlazaImportRequest = {

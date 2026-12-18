@@ -58,9 +58,9 @@ import {
 	completeBackgroundTask,
 	failBackgroundTask,
 	startBackgroundTask,
-} from "@/lib/core/background-tasks";
-import { isTauri } from "@/lib/core/tauri";
+} from "@/lib/jobs/background-tasks";
 import { lifecycle } from "@/lib/lifecycle";
+import { isTauri } from "@/lib/platform/tauri";
 
 /**
  * Debounce before the Chat-open / agent-switch warm spawns its ACP process.

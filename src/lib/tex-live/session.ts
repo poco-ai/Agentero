@@ -1,5 +1,5 @@
 import type { EditorView, ViewUpdate } from "@codemirror/view";
-import { commands } from "@/lib/core/bindings";
+import { commands } from "@/generated/bindings";
 import { normalizeSlashes } from "@/lib/core/path";
 import {
 	ByteIndex,

@@ -1,7 +1,7 @@
 import { type InvokeArgs, invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { toCommandError } from "@/lib/core/ipc";
-import { isTauri } from "@/lib/core/tauri";
+import { toCommandError } from "@/lib/platform/ipc";
+import { isTauri } from "@/lib/platform/tauri";
 
 /**
  * iOS bridge **client** commands (`client_commands.rs`) are mobile-gated and

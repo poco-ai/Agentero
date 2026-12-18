@@ -14,9 +14,7 @@ import {
 } from "@/components/ui/dialog";
 import { Progress } from "@/components/ui/progress";
 import { broadcastOpenAgentWithPrompt } from "@/lib/agent/composer-seed";
-import { copyTextToClipboard } from "@/lib/core/clipboard";
 import { errorText } from "@/lib/core/error";
-import { notifyError, notifySuccess } from "@/lib/core/notify";
 import {
 	type DoctorReport,
 	doctorApplyWikilinks,
@@ -25,6 +23,8 @@ import {
 	type WikilinkRepairSuggestion,
 } from "@/lib/doctor/api";
 import { buildDoctorWikilinkAgentPrompt } from "@/lib/doctor/wikilink-prompt";
+import { copyTextToClipboard } from "@/lib/platform/clipboard";
+import { notifyError, notifySuccess } from "@/lib/shell/notify";
 import { closeSettingsWindow } from "@/lib/shell/settings-window";
 import { DoctorSection, WikiIssueRows, WikiLinkDiff } from "./doctor-sections";
 

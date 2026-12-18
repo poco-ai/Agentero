@@ -5,7 +5,6 @@ import { PaperTitle } from "@/components/paper/paper-title";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { bridgeRpc } from "@/lib/bridge/client";
-import { notifyError, notifySuccess } from "@/lib/core/notify";
 import {
 	paperRemoteAssetsFromMetadata,
 	resolveRemoteUrl,
@@ -16,6 +15,7 @@ import {
 	visiblePaperTags,
 } from "@/lib/paper/tags";
 import type { PaperMetadata, PaperTagInput } from "@/lib/paper/types";
+import { notifyError, notifySuccess } from "@/lib/shell/notify";
 import { tagChipStyle } from "@/lib/ui/tag-colors";
 import type { LibraryState } from "./hooks/use-mobile-papers";
 import { MobileSheet } from "./mobile-sheet";

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
-import type { JobSnapshot } from "@/lib/core/bindings";
-import { subscribeJobs } from "@/lib/core/job-store";
+import type { JobSnapshot } from "@/generated/bindings";
 import { matchesVault } from "@/lib/core/path";
+import { subscribeJobs } from "@/lib/jobs/job-store";
 import { invalidateCitationCheckCache } from "@/lib/paper/citation-extras";
 import { type CitationCheckSidecar, citationCheckList } from "@/lib/paper/refs";
 

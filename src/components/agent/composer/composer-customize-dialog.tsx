@@ -99,8 +99,8 @@ import {
 	buildSlashOptions,
 	normalizeAcpCommandName,
 } from "@/lib/agent/slash-commands";
-import { isImeKeyboardEvent } from "@/lib/core/ime";
 import { cn } from "@/lib/core/utils";
+import { isImeKeyboardEvent } from "@/lib/platform/ime";
 
 export type ComposerCustomizeTab = "quickActions" | "addMenu";
 

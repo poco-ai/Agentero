@@ -28,7 +28,6 @@ import {
 	PopoverContent,
 } from "@/components/ui/popover";
 import i18n from "@/i18n";
-import { copyTextToClipboard } from "@/lib/core/clipboard";
 import { cn } from "@/lib/core/utils";
 import {
 	blockChatSelectionInput,
@@ -38,6 +37,7 @@ import {
 	serializeSelectedBlocksAsMarkdown,
 } from "@/lib/markdown/block-selection";
 import { resolveMarkdownSelectionLinesForPath } from "@/lib/markdown/markdown-selection-lines-registry";
+import { copyTextToClipboard } from "@/lib/platform/clipboard";
 import { formatModShortcut } from "@/lib/shell/shortcuts";
 
 const MENU_CLOSE_MS = 120;

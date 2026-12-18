@@ -7,7 +7,7 @@ import {
 	getCurrentWebviewWindow,
 	type WebviewWindow,
 } from "@tauri-apps/api/webviewWindow";
-import { isTauri } from "@/lib/core/tauri";
+import { isTauri } from "@/lib/platform/tauri";
 
 export type TauriEventHandler<T> = (payload: T) => void;
 

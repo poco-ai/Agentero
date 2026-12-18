@@ -62,14 +62,15 @@ import {
 	PaperDropTab,
 	WorkspacePaperDrag,
 } from "@/components/workspace/workspace-paper-drag";
+import { useSelectionOverlayActive } from "@/hooks/use-selection-overlay";
 import { errorText } from "@/lib/core/error";
-import { notifyError } from "@/lib/core/notify";
 import { displayPath } from "@/lib/core/path";
 import { cn } from "@/lib/core/utils";
 import { installLayoutFlushListeners, registerLayoutFlush } from "@/lib/layout";
 import { isLibraryVirtualPath, isTrashVirtualPath } from "@/lib/paper/api";
 import { isPlazaVirtualPath } from "@/lib/plaza/sources";
 import { moveDocToWindow } from "@/lib/shell/leaf";
+import { notifyError } from "@/lib/shell/notify";
 import { formatShortcutById } from "@/lib/shell/shortcuts";
 import { setLayoutMode, uiStore } from "@/lib/shell/ui-store";
 import { TAG_COLOR_IDS, tagSwatchStyle } from "@/lib/ui/tag-colors";
@@ -110,7 +111,6 @@ import {
 	installResizeGesture,
 	subscribeResizeGesture,
 } from "@/lib/workspace/resize-gesture";
-import { useSelectionOverlayActive } from "@/lib/workspace/selection-overlay";
 import { getTabs } from "@/lib/workspace/store";
 import { readDraggedVaultPaths } from "@/lib/workspace/tab-dnd";
 import {

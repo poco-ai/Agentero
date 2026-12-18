@@ -10,10 +10,9 @@ import { LocalHtmlViewer } from "@/components/viewer/local-html-viewer";
 import { RecycleBinView } from "@/components/workspace/recycle-bin-view";
 import { TexProjectView } from "@/components/writing/tex-project-view";
 import { useSharedWritingEditor } from "@/components/writing/writing-cloud-context";
+import type { HtmlPreviewGrant } from "@/generated/bindings";
 import { useSettings } from "@/hooks/use-app-stores";
-import type { HtmlPreviewGrant } from "@/lib/core/bindings";
 import { errorText } from "@/lib/core/error";
-import { notifyError } from "@/lib/core/notify";
 import { boardVaultPath } from "@/lib/experiments/board-vault";
 import {
 	campaignIdFromVirtualPath,
@@ -25,6 +24,7 @@ import type { PdfVisualSessionTrace } from "@/lib/pdf/agent-trace/types";
 import type { PdfAskThread } from "@/lib/pdf/ask/types";
 import type { PdfHighlight } from "@/lib/pdf/highlight/types";
 import type { LibraryColumnPref } from "@/lib/settings";
+import { notifyError } from "@/lib/shell/notify";
 import { isMarkdownPath, paperRelFromNotes } from "@/lib/vault";
 import type { WikiRenameHeadingRequest } from "@/lib/wiki";
 import type { SaveTarget } from "@/lib/workspace/autosave";

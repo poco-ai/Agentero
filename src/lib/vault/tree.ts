@@ -1,9 +1,9 @@
-import { commands, type VaultTreeNode_Serialize } from "@/lib/core/bindings";
+import { commands, type VaultTreeNode_Serialize } from "@/generated/bindings";
 import { errorText } from "@/lib/core/error";
-import { callCommand } from "@/lib/core/ipc";
 import { toVaultRelative } from "@/lib/core/path";
-import { perfOp } from "@/lib/core/perf";
 import { compareNaturalName } from "@/lib/core/sort";
+import { callCommand } from "@/lib/platform/ipc";
+import { perfOp } from "@/lib/platform/perf";
 import { normalizePathKey } from "@/lib/vault/path";
 import {
 	isRemoteVaultHandle,

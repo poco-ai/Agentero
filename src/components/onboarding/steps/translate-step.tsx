@@ -26,8 +26,8 @@ import {
 	TooltipContent,
 	TooltipTrigger,
 } from "@/components/ui/tooltip";
-import { openExternalUrl } from "@/lib/core/open-external";
 import { isSecretMask, maskSecret } from "@/lib/core/secret-mask";
+import { openExternalUrl } from "@/lib/platform/open-external";
 import type {
 	AppSettings,
 	CommercialTranslateProviderId,

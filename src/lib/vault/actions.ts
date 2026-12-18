@@ -8,14 +8,7 @@ import i18n from "@/i18n";
 import { clearSelections } from "@/lib/agent/selection-store";
 import { clearVisualDrafts } from "@/lib/agent/visual-context-store";
 import { errorText } from "@/lib/core/error";
-import {
-	notifyAction,
-	notifyError,
-	notifySuccess,
-	notifyWarning,
-} from "@/lib/core/notify";
 import { dirnameOf, displayPath } from "@/lib/core/path";
-import { isTauri } from "@/lib/core/tauri";
 import { flushPendingLayouts, preloadWorkspaceLayout } from "@/lib/layout";
 import {
 	arePaperNotes,
@@ -44,6 +37,13 @@ import {
 } from "@/lib/paper/library-store";
 import { forgetPaperReflowCache } from "@/lib/pdf/reflow/cache-manage";
 import { pdfSha256 } from "@/lib/pdf/reflow/cache-utils";
+import { isTauri } from "@/lib/platform/tauri";
+import {
+	notifyAction,
+	notifyError,
+	notifySuccess,
+	notifyWarning,
+} from "@/lib/shell/notify";
 import { setZoteroOpen } from "@/lib/shell/ui-store";
 import type { FileNode } from "@/lib/vault";
 import {
@@ -1185,8 +1185,8 @@ async function createExperimentCampaign(
 	vaultPath: string,
 	title: string,
 ): Promise<void> {
-	const { useLabStore } = await import("@/lib/experiments/lab-store");
-	const created = await useLabStore.getState().createCampaign({
+	const { labStore } = await import("@/lib/experiments/lab-store");
+	const created = await labStore.getState().createCampaign({
 		vault: vaultPath,
 		id: null,
 		title,

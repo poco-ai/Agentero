@@ -52,17 +52,17 @@ import {
 	HoverCardTrigger,
 } from "@/components/ui/hover-card";
 import { ScrollArea } from "@/components/ui/scroll-area";
-import { useOverlayRegistration } from "@/hooks/use-overlay-registration";
-import { backgroundTasksStore } from "@/lib/core/background-tasks";
 import {
 	type BrowserCookieCommand,
 	type BrowserCookieDomain,
 	type BrowserCookiePreview,
 	commands,
-} from "@/lib/core/bindings";
-import { copyTextToClipboard } from "@/lib/core/clipboard";
+} from "@/generated/bindings";
+import { useOverlayRegistration } from "@/hooks/use-overlay-registration";
 import { errorText } from "@/lib/core/error";
-import { notifyError, notifySuccess } from "@/lib/core/notify";
+import { backgroundTasksStore } from "@/lib/jobs/background-tasks";
+import { copyTextToClipboard } from "@/lib/platform/clipboard";
+import { notifyError, notifySuccess } from "@/lib/shell/notify";
 import {
 	isCookieImportRunning,
 	runCookieImport,

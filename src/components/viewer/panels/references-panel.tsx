@@ -39,17 +39,14 @@ import {
 	PanelCardButton,
 	PanelEmptyState,
 } from "@/components/viewer/panels/panel-primitives";
+import type { JobSnapshot } from "@/generated/bindings";
 import { useCitationCheckSidecar } from "@/hooks/use-citation-check-sidecar";
 import { useCitationImport } from "@/hooks/use-citation-import";
 import { usePaperRefsSidecar } from "@/hooks/use-paper-refs-sidecar";
-import type { JobSnapshot } from "@/lib/core/bindings";
-import { copyTextToClipboard } from "@/lib/core/clipboard";
 import { errorText } from "@/lib/core/error";
-import { requestJobCancel } from "@/lib/core/job-center";
-import { notifyError, notifySuccess } from "@/lib/core/notify";
-import { openExternalUrl } from "@/lib/core/open-external";
 import { formatRelativeTime } from "@/lib/core/relative-time";
 import { cn } from "@/lib/core/utils";
+import { requestJobCancel } from "@/lib/jobs/job-center";
 import {
 	attachClaimEvidence,
 	type Citation,
@@ -62,6 +59,9 @@ import {
 } from "@/lib/paper/refs";
 import { claimFindQuery, evidenceFindQuery } from "@/lib/pdf/find-query";
 import { requestPdfFind } from "@/lib/pdf/find-request";
+import { copyTextToClipboard } from "@/lib/platform/clipboard";
+import { openExternalUrl } from "@/lib/platform/open-external";
+import { notifyError, notifySuccess } from "@/lib/shell/notify";
 import { joinVaultPath } from "@/lib/vault/path";
 import { openPaper, openPath } from "@/lib/workspace/actions";
 

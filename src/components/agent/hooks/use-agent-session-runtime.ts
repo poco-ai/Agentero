@@ -16,6 +16,7 @@ import type {
 	AgentPanelRefs,
 	AgentPanelT,
 } from "@/components/agent/hooks/use-agent-panel-context";
+import { useAgentSessionScope } from "@/hooks/use-agent-scope";
 import i18n from "@/i18n";
 import {
 	type AgentEffortChoice,
@@ -44,10 +45,9 @@ import {
 	STEERING_STATUS_PHASE,
 } from "@/lib/agent";
 import { onAgentScopeReleased } from "@/lib/agent/agent-scope-registry";
-import {
-	type AgentSessionRecord,
-	type AgentSessionStoreApi,
-	useAgentSessionScope,
+import type {
+	AgentSessionRecord,
+	AgentSessionStoreApi,
 } from "@/lib/agent/agent-session-store";
 import {
 	type AgentPart,
@@ -83,8 +83,6 @@ import {
 } from "@/lib/agent/stream-parse";
 import { persistSessionTurnMarkups } from "@/lib/agent/turn-markup-persistence";
 import { zenStore } from "@/lib/agent/zen-store";
-import { notifyError, notifyWarning } from "@/lib/core/notify";
-import { isTauri } from "@/lib/core/tauri";
 import {
 	completeTrace,
 	failTrace,
@@ -99,6 +97,8 @@ import {
 	writePdfAskThread,
 } from "@/lib/pdf/ask";
 import { nextLineId, nextPartId } from "@/lib/pdf-visual/ids";
+import { isTauri } from "@/lib/platform/tauri";
+import { notifyError, notifyWarning } from "@/lib/shell/notify";
 import { notifySystem } from "@/lib/system/notifications";
 import { playCue } from "@/lib/ui/sound";
 

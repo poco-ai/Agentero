@@ -2,11 +2,11 @@ import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { SettingsRow } from "@/components/settings/settings-layout";
 import { Switch } from "@/components/ui/switch";
+import { commands, events, type WordStatus } from "@/generated/bindings";
 import { useTauriEvent } from "@/hooks/use-tauri-event";
-import { commands, events, type WordStatus } from "@/lib/core/bindings";
-import { callCommand } from "@/lib/core/ipc";
-import { notifyError } from "@/lib/core/notify";
-import { isMacOS, isTauri, isWindows } from "@/lib/core/tauri";
+import { callCommand } from "@/lib/platform/ipc";
+import { isMacOS, isTauri, isWindows } from "@/lib/platform/tauri";
+import { notifyError } from "@/lib/shell/notify";
 import { wordError } from "@/lib/word/errors";
 
 export function WordSettings() {

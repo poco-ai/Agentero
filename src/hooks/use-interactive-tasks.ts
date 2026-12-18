@@ -1,15 +1,15 @@
 import { useEffect } from "react";
-import { registerActiveVaultLookup } from "@/lib/core/job-center";
-import { startTaskRuntime } from "@/lib/core/tasks";
-import { isTauri } from "@/lib/core/tauri";
-import {
-	currentWindowLabel,
-	isWorkspaceWindowLabel,
-} from "@/lib/core/window-label";
+import { registerActiveVaultLookup } from "@/lib/jobs/job-center";
+import { startTaskRuntime } from "@/lib/jobs/tasks";
 import { registerImportTaskExecutor } from "@/lib/paper/import/import-tasks";
 import { registerLibraryTaskExecutors } from "@/lib/paper/library-tasks";
 import { registerLayoutTaskExecutor } from "@/lib/pdf/layout/enqueue-paper-layout";
 import { registerLayoutTranslateTaskExecutor } from "@/lib/pdf/layout/headless-translate";
+import { isTauri } from "@/lib/platform/tauri";
+import {
+	currentWindowLabel,
+	isWorkspaceWindowLabel,
+} from "@/lib/platform/window-label";
 import { notifySystem } from "@/lib/system/notifications";
 import { getVaultPath } from "@/lib/vault/store";
 

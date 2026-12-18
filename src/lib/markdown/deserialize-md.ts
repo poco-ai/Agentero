@@ -10,7 +10,6 @@ import {
 	type Value,
 } from "platejs";
 import { errorText } from "@/lib/core/error";
-import { logger } from "@/lib/core/logger";
 import {
 	hasTexDelimiterMark,
 	readTexDelimiter,
@@ -18,6 +17,7 @@ import {
 	type TexDelimiter,
 } from "@/lib/markdown/math-normalize";
 import { selectMarkdownRemarkPluginsForDeserialize } from "@/lib/markdown/remark-plugins";
+import { logger } from "@/lib/platform/logger";
 import { repairNoteEquation } from "./repair-note-math";
 
 /**

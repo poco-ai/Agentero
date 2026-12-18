@@ -3,7 +3,7 @@ import {
 	type BackgroundTaskIcon,
 	backgroundTasksStore,
 	updateBackgroundTask,
-} from "@/lib/core/background-tasks";
+} from "@/lib/jobs/background-tasks";
 import {
 	type JobChangedSnapshot,
 	projectJobToBackgroundTask,
@@ -13,13 +13,13 @@ import {
 	startJobTaskProjection,
 	stopJobCenterExecutorListener,
 	stopJobTaskProjection,
-} from "@/lib/core/job-center";
-import { initialActiveJobs, subscribeJobs } from "@/lib/core/job-store";
+} from "@/lib/jobs/job-center";
+import { initialActiveJobs, subscribeJobs } from "@/lib/jobs/job-store";
 import {
 	registerTaskExecutor,
 	startTaskRuntime,
 	type TaskExecutorContext,
-} from "@/lib/core/tasks";
+} from "@/lib/jobs/tasks";
 import { libraryStore } from "@/lib/paper/library-store";
 // Side-effect: register catalog title lookup used by JobCenter subjects.
 import "@/lib/paper/task-label";
@@ -95,11 +95,11 @@ mocks.commandSpy("jobRendererClaim").mockResolvedValue({
 	data: { ok: true, data: true },
 });
 
-vi.mock("@/lib/core/tauri", () => ({
+vi.mock("@/lib/platform/tauri", () => ({
 	isTauri: () => mocks.tauri,
 }));
 
-vi.mock("@/lib/core/ipc", () => ({
+vi.mock("@/lib/platform/ipc", () => ({
 	// Faithful to the real helper: invoke the bound command and unwrap.
 	callCommand: vi.fn(
 		async (
@@ -129,7 +129,7 @@ vi.mock("@tauri-apps/api/webviewWindow", () => ({
 	getCurrentWebviewWindow: () => ({ label: "main" }),
 }));
 
-vi.mock("@/lib/core/bindings", () => ({
+vi.mock("@/generated/bindings", () => ({
 	commands: new Proxy({} as Record<string, unknown>, {
 		get: (_target, prop) =>
 			typeof prop === "string" ? mocks.commandSpy(prop) : undefined,

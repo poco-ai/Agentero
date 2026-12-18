@@ -23,6 +23,10 @@ import type {
 } from "@/components/agent/hooks/use-agent-panel-context";
 import type { AgentSessionRuntime } from "@/components/agent/hooks/use-agent-session-runtime";
 import type { QueuedPrompt } from "@/components/agent/types";
+import {
+	useAgentSessionStore,
+	useAgentSessionStoreApi,
+} from "@/hooks/use-agent-scope";
 import type { SessionComposerStateApi } from "@/hooks/use-session-composer-state";
 import { formatLocaleTimestamp } from "@/i18n";
 import {
@@ -44,8 +48,6 @@ import { agentRolesStore } from "@/lib/agent/agent-roles";
 import {
 	type AgentTurnRequest,
 	isActiveTabRunning,
-	useAgentSessionStore,
-	useAgentSessionStoreApi,
 } from "@/lib/agent/agent-session-store";
 import {
 	planAnnotationRefs,
@@ -104,8 +106,6 @@ import {
 	visualDraftSessionKey,
 	visualDraftsForSession,
 } from "@/lib/agent/visual-context-store";
-import { notifyError } from "@/lib/core/notify";
-import { isTauri } from "@/lib/core/tauri";
 import type { PaperMetadata } from "@/lib/paper";
 import {
 	bindVisualTracesForTurn,
@@ -114,7 +114,9 @@ import {
 } from "@/lib/pdf/agent-trace";
 import { bindAskThreadsForTurn } from "@/lib/pdf/ask";
 import { nextLineId } from "@/lib/pdf-visual/ids";
+import { isTauri } from "@/lib/platform/tauri";
 import { loadSettings } from "@/lib/settings";
+import { notifyError } from "@/lib/shell/notify";
 
 export type SendOptions = {
 	baseLines?: ChatLine[];

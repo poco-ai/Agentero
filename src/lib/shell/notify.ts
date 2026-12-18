@@ -6,7 +6,7 @@
  */
 
 import { toast } from "sonner";
-import { BACKGROUND_TASK_CANCELLED_MESSAGE } from "@/lib/core/background-tasks";
+import { BACKGROUND_TASK_CANCELLED_MESSAGE } from "@/lib/jobs/background-tasks";
 
 export type NotifyOptions = {
 	/** Optional secondary line under the title. */

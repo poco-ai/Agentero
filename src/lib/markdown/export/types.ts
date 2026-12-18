@@ -1,4 +1,3 @@
-import type { ComponentType } from "react";
 import type { PaperMetadata } from "@/lib/paper/types";
 
 /** Export format chosen in the dialog. */
@@ -41,9 +40,17 @@ export type MarkdownExportSurfaceProps = {
 	onMounted: (el: HTMLElement) => void;
 };
 
-/** Renderable surface component injected into {@link runMarkdownExport}. */
-export type MarkdownExportSurfaceComponent =
-	ComponentType<MarkdownExportSurfaceProps>;
+/**
+ * DOM mount callback injected into {@link runMarkdownExport} by the UI layer so
+ * `src/lib/markdown/export/` stays decoupled from React / `react-dom`.
+ * Returns an unmount/cleanup callback.
+ */
+export type MarkdownExportSurfaceMount = (args: {
+	host: HTMLElement;
+	request: MarkdownExportRequest;
+	loadImage: (source: string) => Promise<string>;
+	onMounted: (el: HTMLElement) => void;
+}) => () => void;
 
 export type MarkdownExportRequest = {
 	/**

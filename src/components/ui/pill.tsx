@@ -1,7 +1,7 @@
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import type { ComponentProps, ReactNode } from "react";
-import { MOTION_MS } from "@/lib/core/motion";
 import { cn } from "@/lib/core/utils";
+import { MOTION_MS } from "@/lib/platform/motion";
 
 /**
  * The floating capsule under the selection bars and the PDF mode hint: one

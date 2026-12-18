@@ -3,7 +3,7 @@ import {
 	BackfillReview,
 	BackfillSummary,
 } from "@/components/paper/backfill-review";
-import type { BackfillPreview } from "@/lib/core/bindings";
+import type { BackfillPreview } from "@/generated/bindings";
 
 export function BackfillPrompt({
 	preview,

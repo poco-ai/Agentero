@@ -2,12 +2,12 @@ import { useTheme } from "next-themes";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { EmptyState } from "@/components/ui/empty-state";
+import { commands, type HtmlPreviewGrant } from "@/generated/bindings";
 import { useSettings } from "@/hooks/use-app-stores";
 import { useIframeDragShield } from "@/hooks/use-iframe-drag-shield";
-import { commands, type HtmlPreviewGrant } from "@/lib/core/bindings";
-import { callCommand } from "@/lib/core/ipc";
-import { notifyError } from "@/lib/core/notify";
 import { cn } from "@/lib/core/utils";
+import { callCommand } from "@/lib/platform/ipc";
+import { notifyError } from "@/lib/shell/notify";
 import { UI_THEME_STYLE_ID } from "@/lib/ui/theme";
 import {
 	isLocalHtmlThemeRequest,

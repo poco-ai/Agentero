@@ -1,8 +1,8 @@
-import { commands } from "@/lib/core/bindings";
+import { commands } from "@/generated/bindings";
 import { errorText } from "@/lib/core/error";
-import { callCommand } from "@/lib/core/ipc";
-import { logger } from "@/lib/core/logger";
-import { isTauri } from "@/lib/core/tauri";
+import { callCommand } from "@/lib/platform/ipc";
+import { logger } from "@/lib/platform/logger";
+import { isTauri } from "@/lib/platform/tauri";
 import { isRemoteVaultHandle } from "./remote/remote-vault";
 
 // Shared by all scopes in this WebView, including StrictMode remounts.

@@ -23,7 +23,7 @@ vi.mock("@/lib/pdf/ask/run-turn", () => ({
 	runAskTurn: vi.fn(),
 	resendBaseMessages: vi.fn(),
 }));
-vi.mock("@/lib/core/clipboard", () => ({ copyTextToClipboard: vi.fn() }));
+vi.mock("@/lib/platform/clipboard", () => ({ copyTextToClipboard: vi.fn() }));
 
 function Host() {
 	const draft = useStore(selectionChatStore, (state) => state.draft);

@@ -5,9 +5,9 @@ import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useEffect, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
-import { MOTION_MS } from "@/lib/core/motion";
 import { cn } from "@/lib/core/utils";
 import { sanitizeEmbeddedHtml } from "@/lib/markdown/html-sanitize";
+import { MOTION_MS } from "@/lib/platform/motion";
 
 export type HtmlPreviewState = {
 	html: string;

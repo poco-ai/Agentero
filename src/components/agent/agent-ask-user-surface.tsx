@@ -16,8 +16,8 @@ import {
 	questionsFromElicitationFields,
 	type ToolAskUserRequest,
 } from "@/lib/agent/chat-state";
-import { MOTION_MS } from "@/lib/core/motion";
 import { cn } from "@/lib/core/utils";
+import { MOTION_MS } from "@/lib/platform/motion";
 
 /**
  * Floating material sheet docked above the composer. Enters with a short

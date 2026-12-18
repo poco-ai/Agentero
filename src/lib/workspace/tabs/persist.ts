@@ -1,11 +1,5 @@
+import type { Json } from "@/generated/bindings";
 import type { AgentSessionRef } from "@/lib/agent/session-ref";
-import type { Json } from "@/lib/core/bindings";
-import { perfActive } from "@/lib/core/perf";
-import {
-	readStorageRaw,
-	removeStorageKey,
-	writeStorageRaw,
-} from "@/lib/core/storage";
 import {
 	getCachedWorkspaceLayout,
 	isWorkspaceLayoutUnreadable,
@@ -13,6 +7,12 @@ import {
 	patchWorkspaceLayout,
 } from "@/lib/layout";
 import { isRemoteArxivPath } from "@/lib/paper";
+import { perfActive } from "@/lib/platform/perf";
+import {
+	readStorageRaw,
+	removeStorageKey,
+	writeStorageRaw,
+} from "@/lib/platform/storage";
 import {
 	legacyPaneKindFromId,
 	legacyPathFromPanelId,

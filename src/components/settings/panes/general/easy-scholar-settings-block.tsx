@@ -16,13 +16,13 @@ import {
 	TooltipContent,
 	TooltipTrigger,
 } from "@/components/ui/tooltip";
-import { openExternalUrl } from "@/lib/core/open-external";
 import { hasSecret, isSecretMask, maskSecret } from "@/lib/core/secret-mask";
 import {
 	type EasyScholarProbeStatus,
 	probeEasyScholarKey,
 } from "@/lib/easyscholar";
 import type { EasyScholarRankId } from "@/lib/paper/easy-scholar-ranks";
+import { openExternalUrl } from "@/lib/platform/open-external";
 
 export function EasyScholarSettingsBlock({
 	savedKey,

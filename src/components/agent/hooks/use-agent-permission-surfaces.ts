@@ -9,6 +9,11 @@
  * focus from the rest of the app.
  */
 import { type Dispatch, type SetStateAction, useRef, useState } from "react";
+import { events } from "@/generated/bindings";
+import {
+	useAgentSessionScope,
+	useAgentSessionStore,
+} from "@/hooks/use-agent-scope";
 import { useOverlayRegistration } from "@/hooks/use-overlay-registration";
 import { useTauriEvent } from "@/hooks/use-tauri-event";
 import i18n from "@/i18n";
@@ -20,13 +25,8 @@ import {
 	respondElicitation,
 	respondPermission,
 } from "@/lib/agent";
-import {
-	useAgentSessionScope,
-	useAgentSessionStore,
-} from "@/lib/agent/agent-session-store";
 import type { ToolAskUserRequest } from "@/lib/agent/chat-state";
 import { claimInteractiveRequest } from "@/lib/agent/interactive-claims";
-import { events } from "@/lib/core/bindings";
 import { notifySystem } from "@/lib/system/notifications";
 import { playCue } from "@/lib/ui/sound";
 

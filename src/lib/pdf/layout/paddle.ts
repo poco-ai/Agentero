@@ -7,11 +7,11 @@
  * the response (with a 200 DPI fallback for the point conversion).
  */
 
-import { commands } from "@/lib/core/bindings";
-import { callCommand } from "@/lib/core/ipc";
+import { commands } from "@/generated/bindings";
 import { clamp01 } from "@/lib/core/math";
 import { layoutLabelToKind } from "@/lib/pdf/layout/labels";
 import type { PdfLayoutRegion } from "@/lib/pdf/layout/types";
+import { callCommand } from "@/lib/platform/ipc";
 
 export type LayoutRemoteBox = {
 	clsId: number;

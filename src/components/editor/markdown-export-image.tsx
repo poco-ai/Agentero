@@ -5,11 +5,11 @@ import {
 	type MarkdownExportMode,
 	useMarkdownExportMode,
 } from "@/components/editor/markdown-export-mode-context";
+import { useWikiNav } from "@/hooks/wiki-nav-context";
 import {
 	isRemoteOrInlineImageUrl,
 	resolveMarkdownImageCandidates,
 } from "@/lib/markdown/image";
-import { useWikiNav } from "@/lib/wiki/nav-context";
 
 type MarkdownImageProps = Omit<ComponentProps<"img">, "src"> & {
 	src: string;

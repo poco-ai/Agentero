@@ -27,12 +27,12 @@ import {
 	FILE_TREE_ROW_SELECTED_STATE,
 	FILE_TREE_ROW_STATE,
 } from "@/components/sidebar/tree-row-styles";
+import { AgentSessionScopeContext } from "@/hooks/use-agent-scope";
 import {
 	useLibraryStore,
 	useSettings,
 	useVaultStore,
 } from "@/hooks/use-app-stores";
-import { AgentSessionScopeContext } from "@/lib/agent/agent-session-store";
 import type { AcpSessionInfo } from "@/lib/agent/api";
 import { focusAgentComposer } from "@/lib/agent/composer-focus";
 import { focusOwnedAgentSession } from "@/lib/agent/open-owned-session";

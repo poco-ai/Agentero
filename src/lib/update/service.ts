@@ -1,11 +1,11 @@
 import type { Update } from "@tauri-apps/plugin-updater";
 import i18n from "@/i18n";
 import { errorText } from "@/lib/core/error";
-import { logger } from "@/lib/core/logger";
-import { notifyError } from "@/lib/core/notify";
-import { isTauri } from "@/lib/core/tauri";
+import { logger } from "@/lib/platform/logger";
+import { isTauri } from "@/lib/platform/tauri";
 import { notifyReleaseDownloadError } from "@/lib/settings/download-error";
 import { ensureSettingsLoaded } from "@/lib/settings/store";
+import { notifyError } from "@/lib/shell/notify";
 import type { UpdateSnapshot } from "@/lib/update/types";
 
 const UNSUPPORTED: UpdateSnapshot = { phase: "unsupported" };
@@ -35,8 +35,8 @@ async function resolveProxyUrl(): Promise<string | undefined> {
 		url = settings.networkProxyUrl.trim() || undefined;
 	} else {
 		try {
-			const { callCommand } = await import("@/lib/core/ipc");
-			const { commands } = await import("@/lib/core/bindings");
+			const { callCommand } = await import("@/lib/platform/ipc");
+			const { commands } = await import("@/generated/bindings");
 			url =
 				(await callCommand(() => commands.networkSystemProxy())) ?? undefined;
 		} catch {
@@ -57,8 +57,8 @@ async function requestUpdate(
 	proxy: string | undefined,
 	retryOnTimeout = false,
 ): Promise<Update | null> {
-	const { callCommand } = await import("@/lib/core/ipc");
-	const { commands } = await import("@/lib/core/bindings");
+	const { callCommand } = await import("@/lib/platform/ipc");
+	const { commands } = await import("@/generated/bindings");
 	const { Update } = await import("@tauri-apps/plugin-updater");
 	const metadata = await callCommand(() =>
 		commands.appUpdateCheck(proxy ?? null, retryOnTimeout),

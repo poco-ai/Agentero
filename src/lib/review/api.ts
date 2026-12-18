@@ -11,9 +11,9 @@ import {
 	type ReviewFileChange,
 	type ReviewFileDiff,
 	type ReviewSummary,
-} from "@/lib/core/bindings";
-import { callCommand } from "@/lib/core/ipc";
-import { isTauri } from "@/lib/core/tauri";
+} from "@/generated/bindings";
+import { callCommand } from "@/lib/platform/ipc";
+import { isTauri } from "@/lib/platform/tauri";
 import { isRemoteVaultHandle } from "@/lib/vault/remote/remote-vault";
 
 export type {

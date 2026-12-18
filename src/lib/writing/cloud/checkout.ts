@@ -1,9 +1,9 @@
 import { readFile, remove } from "@tauri-apps/plugin-fs";
 import * as Y from "yjs";
 import { z } from "zod";
+import { commands } from "@/generated/bindings";
 import i18n from "@/i18n";
-import { commands } from "@/lib/core/bindings";
-import { callCommand } from "@/lib/core/ipc";
+import { callCommand } from "@/lib/platform/ipc";
 import { joinVaultPath, vaultRelativePath } from "@/lib/vault/path";
 import { refreshTree } from "@/lib/vault/store";
 import {

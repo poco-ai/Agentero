@@ -9,8 +9,8 @@
  */
 
 import { createStore } from "zustand/vanilla";
+import type { JobKind } from "@/generated/bindings";
 import i18n from "@/i18n";
-import type { JobKind } from "@/lib/core/bindings";
 
 /** Kinds of pure-frontend rows created by `runLocalActivity`. */
 export type LocalActivityKind =

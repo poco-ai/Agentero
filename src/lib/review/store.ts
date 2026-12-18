@@ -5,17 +5,17 @@
  */
 
 import { createStore } from "zustand/vanilla";
+import { commands, events } from "@/generated/bindings";
 import i18n from "@/i18n";
-import { commands, events } from "@/lib/core/bindings";
 import { errorText } from "@/lib/core/error";
-import { callCommand } from "@/lib/core/ipc";
-import { notifyError, notifyUndo } from "@/lib/core/notify";
 import { basenameOf, matchesVault, normalizePath } from "@/lib/core/path";
-import { isTauri } from "@/lib/core/tauri";
+import { callCommand } from "@/lib/platform/ipc";
+import { isTauri } from "@/lib/platform/tauri";
 import {
 	listenEventSafe,
 	listenWindowEventSafe,
-} from "@/lib/core/tauri-events";
+} from "@/lib/platform/tauri-events";
+import { notifyError, notifyUndo } from "@/lib/shell/notify";
 import { openOrActivateSidebarTarget } from "@/lib/shell/sidebar-tabs";
 import { writeVaultFile } from "@/lib/vault";
 import { joinVaultPath } from "@/lib/vault/path";

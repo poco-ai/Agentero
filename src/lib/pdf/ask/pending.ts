@@ -7,7 +7,7 @@
  * ask has no list+reconcile race to shield.
  */
 
-import { createPendingSessionRegistry } from "@/lib/core/pending-session-registry";
+import { createPendingSessionRegistry } from "@/lib/agent/pending-session-registry";
 
 export type PendingAskThreadWrite = {
 	paperAbsPath: string;

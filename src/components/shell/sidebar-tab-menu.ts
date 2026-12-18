@@ -7,10 +7,10 @@ import {
 } from "@/components/workspace/tab-context-menu";
 import i18n from "@/i18n";
 import { errorText } from "@/lib/core/error";
-import { notifyError } from "@/lib/core/notify";
 import { displayPath } from "@/lib/core/path";
 import { paperDirFromPath } from "@/lib/paper/detect";
 import { notesPathForPaper } from "@/lib/paper/paths";
+import { notifyError } from "@/lib/shell/notify";
 import {
 	closeSidebarTab,
 	openOrActivateSidebarTarget,

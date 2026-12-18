@@ -14,8 +14,8 @@ import {
 	type WikilinkRepairPlan_Serialize,
 	type WikilinkRepairResidual_Serialize,
 	type WikilinkRepairSuggestion_Serialize,
-} from "@/lib/core/bindings";
-import { callCommand } from "@/lib/core/ipc";
+} from "@/generated/bindings";
+import { callCommand } from "@/lib/platform/ipc";
 
 export type HostToolStatus = "available" | "missing" | "unusable";
 export type HostToolDiagnostic = {
@@ -53,7 +53,7 @@ export type WikilinkRepairPlan = WikilinkRepairPlan_Serialize;
 export type { DoctorVaultState, DuplicateRepairResult };
 export type NetworkEndpointDiagnostic = NetworkEndpointDiagnostic_Serialize;
 export type NetworkDoctorReport = NetworkDoctorReport_Serialize;
-export type { NetworkStatus } from "@/lib/core/bindings";
+export type { NetworkStatus } from "@/generated/bindings";
 
 type AliasRepairChange = {
 	path: string;

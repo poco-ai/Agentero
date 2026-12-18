@@ -10,17 +10,17 @@
  * (such as `latexCompile`, reported inline in the writing toolbar) stay out.
  */
 
-import i18n from "@/i18n";
 import type {
 	JobKind,
 	JobTerminalPayload_Deserialize,
-} from "@/lib/core/bindings";
+} from "@/generated/bindings";
+import i18n from "@/i18n";
 import { matchesVault } from "@/lib/core/path";
+import { paperTaskLabel } from "@/lib/paper/task-label";
 import {
 	currentWindowLabel,
 	isWorkspaceWindowLabel,
-} from "@/lib/core/window-label";
-import { paperTaskLabel } from "@/lib/paper/task-label";
+} from "@/lib/platform/window-label";
 import { notifySystem } from "@/lib/system/notifications";
 import { getVaultPath } from "@/lib/vault/store";
 

@@ -1,3 +1,4 @@
+import { bindRefreshPort } from "@/lib/lifecycle/refresh-port";
 /**
  * One refresh for a burst of imports, renames, and the files this app just
  * wrote. The disk work is a catalog list (or one `ensure_row` per paper) and
@@ -8,11 +9,9 @@
  * whose papers land slower than the old debounce still refreshes once.
  */
 
-import type { CatalogChangeKind } from "@/lib/core/bindings";
-import { activeJobs, subscribeJobs } from "@/lib/core/job-store";
+import type { CatalogChangeKind } from "@/generated/bindings";
 import { matchesVault } from "@/lib/core/path";
-import { perfWait } from "@/lib/core/perf";
-import { isTauri } from "@/lib/core/tauri";
+import { activeJobs, subscribeJobs } from "@/lib/jobs/job-store";
 import {
 	invalidateCatalogRefresh,
 	refreshCatalog,
@@ -24,6 +23,8 @@ import {
 	setLibraryPapers,
 } from "@/lib/paper/library-store";
 import type { PaperLibraryRow } from "@/lib/paper/types";
+import { perfWait } from "@/lib/platform/perf";
+import { isTauri } from "@/lib/platform/tauri";
 import { normalizePathKey } from "@/lib/vault/path";
 import { isRemoteVaultHandle } from "@/lib/vault/remote/remote-vault";
 import { watchRefreshDelayMs } from "@/lib/vault/shell-activity";
@@ -396,3 +397,11 @@ async function flush(queue: RefreshQueue): Promise<void> {
 		}
 	}
 }
+
+bindRefreshPort({
+	noteCommittedLibraryList,
+	flushCommittedLibraryList,
+	noteWikiPath,
+	clearRefreshWave,
+	registerWikiRevisionBump,
+});

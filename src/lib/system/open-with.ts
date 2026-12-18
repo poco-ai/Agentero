@@ -1,7 +1,7 @@
-import { commands, type OpenWithApp } from "@/lib/core/bindings";
-import { callCommand } from "@/lib/core/ipc";
+import { commands, type OpenWithApp } from "@/generated/bindings";
+import { callCommand } from "@/lib/platform/ipc";
 
-export type { OpenWithApp } from "@/lib/core/bindings";
+export type { OpenWithApp } from "@/generated/bindings";
 
 /**
  * Menu rows (file manager, installed editors, terminal), probed once per

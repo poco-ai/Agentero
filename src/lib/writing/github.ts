@@ -8,7 +8,7 @@ import {
 	readJsonStorage,
 	type StorageLike,
 	writeJsonStorage,
-} from "@/lib/core/storage";
+} from "@/lib/platform/storage";
 import {
 	normalizeBranch,
 	parseGitHubRemote,

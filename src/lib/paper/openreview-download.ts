@@ -1,12 +1,12 @@
+import { commands, type OpenReviewPdfIssue } from "@/generated/bindings";
 import i18n from "@/i18n";
-import { commands, type OpenReviewPdfIssue } from "@/lib/core/bindings";
 import { errorText } from "@/lib/core/error";
-import { callCommand } from "@/lib/core/ipc";
-import { notifyError, notifyReminder } from "@/lib/core/notify";
-import { openExternalUrl } from "@/lib/core/open-external";
 import { basenameOf } from "@/lib/core/path";
-import { enqueueTaskSettled, JobFailedError } from "@/lib/core/tasks";
+import { enqueueTaskSettled, JobFailedError } from "@/lib/jobs/tasks";
 import { loadPaperMetadata } from "@/lib/paper/load-meta";
+import { callCommand } from "@/lib/platform/ipc";
+import { openExternalUrl } from "@/lib/platform/open-external";
+import { notifyError, notifyReminder } from "@/lib/shell/notify";
 import { openSettingsWindow } from "@/lib/shell/settings-window";
 import { joinVaultPath } from "@/lib/vault/path";
 import { getVaultPath } from "@/lib/vault/store";

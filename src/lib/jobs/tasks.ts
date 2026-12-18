@@ -7,20 +7,6 @@
  * covers pure-frontend UI activities that do not go through the Host.
  */
 
-import i18n from "@/i18n";
-import {
-	BackgroundTaskCancelledError,
-	completeBackgroundTask,
-	confirmBackgroundTaskCancelled,
-	failBackgroundTask,
-	getBackgroundTasksSnapshot,
-	isBackgroundTaskCancelledError,
-	type LocalActivityKind,
-	registerBackgroundTaskCancelHandler,
-	releaseBackgroundTaskCancelHandler,
-	startBackgroundTask,
-	updateBackgroundTask,
-} from "@/lib/core/background-tasks";
 import {
 	commands,
 	type JobEnqueueArgs,
@@ -35,9 +21,22 @@ import {
 	type JobState,
 	type JobWindowEnqueueArgs,
 	type Json,
-} from "@/lib/core/bindings";
+} from "@/generated/bindings";
+import i18n from "@/i18n";
 import { errorText } from "@/lib/core/error";
-import { callCommand } from "@/lib/core/ipc";
+import {
+	BackgroundTaskCancelledError,
+	completeBackgroundTask,
+	confirmBackgroundTaskCancelled,
+	failBackgroundTask,
+	getBackgroundTasksSnapshot,
+	isBackgroundTaskCancelledError,
+	type LocalActivityKind,
+	registerBackgroundTaskCancelHandler,
+	releaseBackgroundTaskCancelHandler,
+	startBackgroundTask,
+	updateBackgroundTask,
+} from "@/lib/jobs/background-tasks";
 import {
 	jobFailureMessage,
 	jobReport,
@@ -50,15 +49,16 @@ import {
 	stopJobCenterExecutorListener,
 	stopJobProgressListener,
 	stopJobTaskProjection,
-} from "@/lib/core/job-center";
+} from "@/lib/jobs/job-center";
 import {
 	jobSnapshot,
 	subscribeJobs,
 	waitForTerminal,
-} from "@/lib/core/job-store";
-import { logger } from "@/lib/core/logger";
+} from "@/lib/jobs/job-store";
+import { callCommand } from "@/lib/platform/ipc";
+import { logger } from "@/lib/platform/logger";
 
-export { isTerminalJobState } from "@/lib/core/job-store";
+export { isTerminalJobState } from "@/lib/jobs/job-store";
 export type { JobKind, JobSnapshot, JobState };
 
 export type LocalActivityInput = {

@@ -7,9 +7,9 @@
  * best-effort: failures degrade to abstract-only prompt context.
  */
 
+import { commands } from "@/generated/bindings";
 import { plazaMentionArxivId } from "@/lib/agent/plaza-mention";
-import { commands } from "@/lib/core/bindings";
-import { callCommand } from "@/lib/core/ipc";
+import { callCommand } from "@/lib/platform/ipc";
 
 const PREPARE_TIMEOUT_MS = 60_000;
 

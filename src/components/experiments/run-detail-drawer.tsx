@@ -14,16 +14,13 @@ import {
 import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
-import { commands, type MetricPoint } from "@/lib/core/bindings";
+import { commands, type MetricPoint } from "@/generated/bindings";
+import { useLabStore } from "@/hooks/use-lab-store";
 import { errorText } from "@/lib/core/error";
-import { callCommand } from "@/lib/core/ipc";
-import { notifyError } from "@/lib/core/notify";
 import { cn } from "@/lib/core/utils";
-import {
-	type LabMachine,
-	type LabRun,
-	useLabStore,
-} from "@/lib/experiments/lab-store";
+import type { LabMachine, LabRun } from "@/lib/experiments/lab-store";
+import { callCommand } from "@/lib/platform/ipc";
+import { notifyError } from "@/lib/shell/notify";
 import { LiveMetricsChart } from "./mini-charts";
 
 type DrawerTab = "summary" | "curves" | "logs";

@@ -1,7 +1,7 @@
 import { Channel } from "@tauri-apps/api/core";
-import { hostedTranslation } from "@/features/capabilities/data";
-import { commands } from "@/lib/core/bindings";
-import { isTauri } from "@/lib/core/tauri";
+import { commands } from "@/generated/bindings";
+import { hostedTranslation } from "@/lib/account/capabilities";
+import { isTauri } from "@/lib/platform/tauri";
 
 /** Host marker for "the built-in provider has no compiled-in key". */
 export const ERR_TRANSLATE_NO_BUILTIN_KEY = "translate.no_builtin_key";

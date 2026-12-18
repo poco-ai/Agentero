@@ -4,24 +4,22 @@
  * so handlers just do the work and throw on failure.
  */
 
+import type { ExportSelection } from "@/generated/bindings";
 import i18n from "@/i18n";
-import { BackgroundTaskCancelledError } from "@/lib/core/background-tasks";
-import type { ExportSelection } from "@/lib/core/bindings";
 import { errorText } from "@/lib/core/error";
-import { logger } from "@/lib/core/logger";
-import { notifyWarning } from "@/lib/core/notify";
 import { matchesVault } from "@/lib/core/path";
+import { mapLimit } from "@/lib/core/utils";
+import { BackgroundTaskCancelledError } from "@/lib/jobs/background-tasks";
 import {
 	registerTaskHandler,
 	reportTaskPhase,
 	type TaskExecutorContext,
 	throwIfTaskCancelled,
-} from "@/lib/core/tasks";
-import { mapLimit } from "@/lib/core/utils";
+} from "@/lib/jobs/tasks";
 import {
 	flushCommittedLibraryList,
 	noteCommittedLibraryList,
-} from "@/lib/lifecycle/refresh-wave";
+} from "@/lib/lifecycle/refresh-port";
 import {
 	exportLibraryToFile,
 	importLibraryFromFile,
@@ -37,6 +35,8 @@ import {
 } from "@/lib/paper/library-actions";
 import { refreshLibrary, setCitingScanDraft } from "@/lib/paper/library-store";
 import { libraryCitingScan } from "@/lib/paper/refs";
+import { logger } from "@/lib/platform/logger";
+import { notifyWarning } from "@/lib/shell/notify";
 import { getVaultPath, refreshTree } from "@/lib/vault/store";
 
 /** Register the library-scope executors (before `startTaskRuntime`). */

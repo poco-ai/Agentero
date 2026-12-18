@@ -44,11 +44,11 @@ const mocks = vi.hoisted(() => {
 	};
 });
 
-vi.mock("@/lib/core/tauri", () => ({
+vi.mock("@/lib/platform/tauri", () => ({
 	isTauri: () => true,
 }));
 
-vi.mock("@/lib/core/ipc", () => ({
+vi.mock("@/lib/platform/ipc", () => ({
 	callCommand: vi.fn(
 		async (
 			fn: () => Promise<{
@@ -77,7 +77,7 @@ vi.mock("@tauri-apps/api/webviewWindow", () => ({
 	getCurrentWebviewWindow: () => ({ label: "main" }),
 }));
 
-vi.mock("@/lib/core/bindings", () => ({
+vi.mock("@/generated/bindings", () => ({
 	commands: new Proxy({} as Record<string, unknown>, {
 		get: (_target, prop) =>
 			typeof prop === "string" ? mocks.commandSpy(prop) : undefined,
@@ -103,8 +103,8 @@ vi.mock("@/lib/core/bindings", () => ({
 import {
 	startJobCenterExecutorListener,
 	stopJobCenterExecutorListener,
-} from "@/lib/core/job-center";
-import { registerTaskExecutor } from "@/lib/core/tasks";
+} from "@/lib/jobs/job-center";
+import { registerTaskExecutor } from "@/lib/jobs/tasks";
 
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
 

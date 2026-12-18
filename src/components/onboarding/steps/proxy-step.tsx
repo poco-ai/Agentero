@@ -5,14 +5,14 @@ import { DoctorNetworkSection } from "@/components/settings/panes/doctor-network
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
-import { commands } from "@/lib/core/bindings";
+import { commands } from "@/generated/bindings";
 import { errorText } from "@/lib/core/error";
-import { callCommand } from "@/lib/core/ipc";
-import { notifyError } from "@/lib/core/notify";
-import { isTauri } from "@/lib/core/tauri";
 import { doctorCheckNetwork, type NetworkDoctorReport } from "@/lib/doctor/api";
+import { callCommand } from "@/lib/platform/ipc";
+import { isTauri } from "@/lib/platform/tauri";
 import { type AppSettings, saveSettingsAsync } from "@/lib/settings";
 import { DEFAULT_NETWORK_PROXY_URL } from "@/lib/settings/defaults";
+import { notifyError } from "@/lib/shell/notify";
 
 export function ProxyStep({
 	settings,

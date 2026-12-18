@@ -3,7 +3,7 @@ import {
 	backgroundTasksStore,
 	cancelBackgroundTask,
 	isBackgroundTaskCancelledError,
-} from "@/lib/core/background-tasks";
+} from "@/lib/jobs/background-tasks";
 
 const globalWithWindow = globalThis as typeof globalThis & {
 	window?: { setTimeout: typeof setTimeout };
@@ -54,11 +54,11 @@ const mocks = vi.hoisted(() => {
 	};
 });
 
-vi.mock("@/lib/core/tauri", () => ({
+vi.mock("@/lib/platform/tauri", () => ({
 	isTauri: () => false,
 }));
 
-vi.mock("@/lib/core/ipc", () => ({
+vi.mock("@/lib/platform/ipc", () => ({
 	callCommand: vi.fn(
 		async (
 			fn: () => Promise<{
@@ -83,7 +83,7 @@ vi.mock("@/lib/core/ipc", () => ({
 	),
 }));
 
-vi.mock("@/lib/core/bindings", () => ({
+vi.mock("@/generated/bindings", () => ({
 	commands: new Proxy({} as Record<string, unknown>, {
 		get: (_target, prop) =>
 			typeof prop === "string" ? mocks.commandSpy(prop) : undefined,
@@ -107,7 +107,7 @@ vi.mock("@/lib/core/bindings", () => ({
 	}),
 }));
 
-import { runLocalActivity } from "@/lib/core/tasks";
+import { runLocalActivity } from "@/lib/jobs/tasks";
 
 function row(id: string) {
 	return backgroundTasksStore.getState().tasks.find((task) => task.id === id);

@@ -2,16 +2,16 @@
  * Remote vault client (SSH/SFTP). Host commands live in `src-tauri/src/integration/remote/commands.rs`.
  */
 
-import type { CatalogEntry, ProbeResult } from "@/lib/agent/api-types";
 import {
 	commands,
 	type FsDirEntry,
 	type RemoteSessionInfo,
 	type SshConfigHost_Serialize,
-} from "@/lib/core/bindings";
-import { callCommand } from "@/lib/core/ipc";
-import { readJsonStorage, writeJsonStorage } from "@/lib/core/storage";
-import { isTauri } from "@/lib/core/tauri";
+} from "@/generated/bindings";
+import type { CatalogEntry, ProbeResult } from "@/lib/agent/api-types";
+import { callCommand } from "@/lib/platform/ipc";
+import { readJsonStorage, writeJsonStorage } from "@/lib/platform/storage";
+import { isTauri } from "@/lib/platform/tauri";
 
 export type { RemoteSessionInfo };
 export type RemoteDirEntry = FsDirEntry;

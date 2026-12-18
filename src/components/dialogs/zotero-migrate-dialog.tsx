@@ -45,8 +45,7 @@ import {
 import { useOverlayRegistration } from "@/hooks/use-overlay-registration";
 import i18n from "@/i18n";
 import { errorText } from "@/lib/core/error";
-import { writeJsonStorage } from "@/lib/core/storage";
-import { runLocalActivity } from "@/lib/core/tasks";
+import { runLocalActivity } from "@/lib/jobs/tasks";
 import { scheduleSilentCitationBackfillAllMissing } from "@/lib/paper/citation-backfill";
 import {
 	discoverZoteroDirs,
@@ -57,6 +56,7 @@ import {
 	type ZoteroMigrateResult,
 	type ZoteroScan,
 } from "@/lib/paper/import/zotero-migrate";
+import { writeJsonStorage } from "@/lib/platform/storage";
 import { ensureVault } from "@/lib/vault";
 
 /** Remembered import options (localStorage). */

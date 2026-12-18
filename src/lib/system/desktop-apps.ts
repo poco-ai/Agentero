@@ -2,10 +2,10 @@ import {
 	commands,
 	type DesktopAppId,
 	type DesktopAppStatus_Serialize,
-} from "@/lib/core/bindings";
-import { callCommand } from "@/lib/core/ipc";
+} from "@/generated/bindings";
+import { callCommand } from "@/lib/platform/ipc";
 
-export type { DesktopAppId } from "@/lib/core/bindings";
+export type { DesktopAppId } from "@/generated/bindings";
 export type DesktopAppStatus = DesktopAppStatus_Serialize;
 
 /** Display order in Settings. */

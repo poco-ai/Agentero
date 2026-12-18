@@ -3,7 +3,7 @@ import { DEFAULT_SETTINGS } from "@/lib/settings/defaults";
 import { applyExternalSettings, loadSettings } from "@/lib/settings/store";
 import type { AppSettings, LibraryColumnPref } from "@/lib/settings/types";
 
-vi.mock("@/lib/core/tauri", () => ({
+vi.mock("@/lib/platform/tauri", () => ({
 	isTauri: () => false,
 	isMacOS: () => false,
 	isMobileApp: () => false,

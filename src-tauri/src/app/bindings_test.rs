@@ -1,4 +1,4 @@
-//! Typed IPC contract (tauri-specta): keeps `src/lib/core/bindings.ts` in
+//! Typed IPC contract (tauri-specta): keeps `src/generated/bindings.ts` in
 //! sync with the Rust command signatures.
 //!
 //! Coverage: every command registered for desktop in `app::handlers`
@@ -30,7 +30,7 @@ pub(crate) fn export_typescript_bindings() {
         // runtime behavior (values stay well under 2^53 in practice).
         .dangerously_cast_bigints_to_number();
 
-    let out_path = Path::new("../src/lib/core/bindings.ts");
+    let out_path = Path::new("../src/generated/bindings.ts");
     let update = std::env::var("AGENTERO_UPDATE_BINDINGS").is_ok();
 
     let settings_path = Path::new("../src/lib/settings/host-defaults.ts");

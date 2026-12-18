@@ -17,7 +17,7 @@ import { usePdfReadingMode } from "@/components/viewer/pdf/hooks/use-pdf-reading
 import { DockviewViewport } from "@/components/viewer/pdf/viewport/dockview-viewport";
 import { KeyboardScrollHandler } from "@/components/viewer/pdf/viewport/keyboard-scroll-handler";
 import { PdfScroller } from "@/components/viewer/pdf/viewport/pdf-scroller";
-import { settingsStore } from "@/lib/settings/react-store";
+import { settingsStore } from "@/lib/settings/store";
 
 const docId = "paginated-test";
 const originalSettings = settingsStore.getState();

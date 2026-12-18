@@ -20,12 +20,12 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { useSettings } from "@/hooks/use-app-stores";
 import { useOverlayRegistration } from "@/hooks/use-overlay-registration";
 import { errorText } from "@/lib/core/error";
-import { writeJsonStorage } from "@/lib/core/storage";
 import { discoverZoteroDirs } from "@/lib/paper/import/zotero-migrate";
 import {
 	syncZotero,
 	type ZoteroSyncResult,
 } from "@/lib/paper/import/zotero-sync";
+import { writeJsonStorage } from "@/lib/platform/storage";
 
 const OPTS_KEY = "motif.zotero.sync.opts";
 type SavedOpts = {

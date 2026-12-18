@@ -1,6 +1,6 @@
 import type { AcpLoadSessionResult, AcpSessionInfo } from "@/lib/agent/api";
 import { displayHistoryTitle } from "@/lib/agent/prompt-display";
-import { readJsonStorage, writeJsonStorage } from "@/lib/core/storage";
+import { readJsonStorage, writeJsonStorage } from "@/lib/platform/storage";
 
 /**
  * Best-effort cache of hydrated ACP history titles.

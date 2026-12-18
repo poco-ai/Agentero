@@ -14,6 +14,7 @@ import { useMarkdownDoc } from "@/components/editor/context/markdown-doc-context
 import { MarkdownImage } from "@/components/editor/markdown-export-image";
 import { useMarkdownExportMode } from "@/components/editor/markdown-export-mode-context";
 import { useInView } from "@/hooks/use-in-view";
+import { useWikiNav } from "@/hooks/wiki-nav-context";
 import { cn } from "@/lib/core/utils";
 import {
 	imageSourceText,
@@ -25,7 +26,6 @@ import {
 	acquireImageSource,
 	releaseImageSource,
 } from "@/lib/markdown/image-source-cache";
-import { useWikiNav } from "@/lib/wiki/nav-context";
 import { imageMimeFromPath } from "@/lib/workspace/viewer";
 
 export function ImageElement(props: PlateElementProps<TImageElement>) {

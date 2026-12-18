@@ -25,12 +25,12 @@ import {
 	cleanCitationHref,
 	isAgentCitationHref,
 } from "@/lib/agent/citation-href";
-import { openExternalUrl } from "@/lib/core/open-external";
 import {
 	clearExternalLinkEditRequest,
 	peekExternalLinkEditId,
 	selectAfterInlineNode,
 } from "@/lib/markdown/external-link-insert";
+import { openExternalUrl } from "@/lib/platform/open-external";
 import { openCitation } from "@/lib/workspace/actions";
 
 type LinkEl = TElement & {

@@ -6,7 +6,7 @@ import {
 	warmAgent,
 } from "@/lib/agent";
 import { errorText } from "@/lib/agent/chat-state";
-import { notifyError } from "@/lib/core/notify";
+import { notifyError } from "@/lib/shell/notify";
 import { isRemoteVaultHandle } from "@/lib/vault/remote/remote-vault";
 
 /**

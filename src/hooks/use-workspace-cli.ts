@@ -8,10 +8,10 @@ import {
 	events,
 	type Json,
 	type WorkspaceRequest,
-} from "@/lib/core/bindings";
+} from "@/generated/bindings";
 import { normalizePath } from "@/lib/core/path";
-import { isTauri } from "@/lib/core/tauri";
-import { listenEventSafe } from "@/lib/core/tauri-events";
+import { isTauri } from "@/lib/platform/tauri";
+import { listenEventSafe } from "@/lib/platform/tauri-events";
 import { openLocalVaultPath } from "@/lib/vault/actions";
 import { joinVaultPath, vaultRelativePath } from "@/lib/vault/path";
 import { getVaultPath } from "@/lib/vault/store";

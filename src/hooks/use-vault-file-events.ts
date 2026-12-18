@@ -1,8 +1,8 @@
 import { useEffect, useRef } from "react";
 import { useVaultStore } from "@/hooks/use-app-stores";
 import { matchesVault } from "@/lib/core/path";
-import { isTauri } from "@/lib/core/tauri";
 import { isPaperAssetPath, isUnderPapers } from "@/lib/paper/paths";
+import { isTauri } from "@/lib/platform/tauri";
 import { listenVaultFileChangedGated } from "@/lib/vault/file-change-gate";
 import {
 	startVaultWatch,

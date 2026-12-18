@@ -7,6 +7,7 @@
  */
 
 import { useEffect } from "react";
+import { registerLifecycleHandlers } from "@/app/bootstrap/lifecycle";
 import { useCatalogChanges } from "@/hooks/use-catalog-changes";
 import { useInstitutionProxyHealth } from "@/hooks/use-institution-proxy-health";
 import { useInteractiveTasks } from "@/hooks/use-interactive-tasks";
@@ -14,14 +15,13 @@ import { useUiRequest } from "@/hooks/use-ui-request";
 import { useVaultOpenRequest } from "@/hooks/use-vault-open-request";
 import { useWorkspaceCli } from "@/hooks/use-workspace-cli";
 import { startActivityTracking } from "@/lib/activity";
-import { perfActive } from "@/lib/core/perf";
-import { isTauri } from "@/lib/core/tauri";
 import { initLifecycleBridge, lifecycle } from "@/lib/lifecycle";
-import { registerLifecycleHandlers } from "@/lib/lifecycle/register";
 import { loadCustomProperties } from "@/lib/paper/custom-properties-store";
 import { startConnectorProgressRelay } from "@/lib/paper/import/connector-tasks";
 import { startJobCompletionRefresh } from "@/lib/paper/job-refresh";
 import { refreshLibrary } from "@/lib/paper/library-store";
+import { perfActive } from "@/lib/platform/perf";
+import { isTauri } from "@/lib/platform/tauri";
 import { startPerfRun } from "@/lib/shell/perf-run";
 import { startSyncTaskProjection } from "@/lib/sync/task-projection";
 import { startCookieImportProjection } from "@/lib/web-view/cookie-import-task";

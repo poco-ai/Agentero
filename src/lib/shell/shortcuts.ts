@@ -3,7 +3,7 @@
  * Display uses Apple symbols: ⌘ ⌥ ⇧ ⌃
  */
 
-import { getPlatformOS } from "@/lib/core/tauri";
+import { getPlatformOS } from "@/lib/platform/tauri";
 import type { ShortcutOverrides } from "@/lib/settings/shortcut-bindings";
 import { loadSettings } from "@/lib/settings/store";
 

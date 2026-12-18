@@ -9,7 +9,7 @@ import {
 	TreeRenameInput,
 } from "@/components/sidebar/file-tree/tree-inputs";
 import { Popover, PopoverTrigger } from "@/components/ui/popover";
-import { IME_COMPOSITION_END_GRACE_MS } from "@/lib/core/ime";
+import { IME_COMPOSITION_END_GRACE_MS } from "@/lib/platform/ime";
 
 vi.mock("react-i18next", async (importOriginal) => ({
 	...(await importOriginal<typeof import("react-i18next")>()),

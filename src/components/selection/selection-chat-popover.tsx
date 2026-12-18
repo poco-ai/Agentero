@@ -18,8 +18,8 @@ import {
 } from "@/lib/agent/selection-side";
 import { captureTextAnchor } from "@/lib/agent/selection-source";
 import type { SelectionContext } from "@/lib/agent/selection-store";
-import { copyTextToClipboard } from "@/lib/core/clipboard";
 import { resolveMarkdownSelectionLinesForPath } from "@/lib/markdown/markdown-selection-lines-registry";
+import { copyTextToClipboard } from "@/lib/platform/clipboard";
 import { SelectionActions } from "./selection-actions";
 
 const SURFACE = "[data-selection-chat-source]";

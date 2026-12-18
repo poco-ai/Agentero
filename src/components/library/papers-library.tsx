@@ -94,12 +94,11 @@ import {
 	useWritingStore,
 } from "@/hooks/use-app-stores";
 import { useDebouncedCallback } from "@/hooks/use-debounce";
+import { useUiScale } from "@/hooks/use-ui-scale";
 import { presentAgentComposer } from "@/lib/agent/composer-focus";
 import { broadcastAgentAttachContext } from "@/lib/agent/context-attach";
 import { errorText } from "@/lib/core/error";
-import { notifyError, notifySuccess } from "@/lib/core/notify";
 import { dirnameOf } from "@/lib/core/path";
-import { isTauri } from "@/lib/core/tauri";
 import { cn } from "@/lib/core/utils";
 import type { PaperLibraryRow, PaperMetadata } from "@/lib/paper";
 import {
@@ -128,14 +127,15 @@ import {
 	forcePaperLayoutAnalysis,
 	LayoutReanalyzeError,
 } from "@/lib/pdf/layout";
+import { isTauri } from "@/lib/platform/tauri";
 import {
 	DEFAULT_LIBRARY_COLUMNS,
 	type LibraryColumnPref,
 	type LibraryDateFormat,
-	useUiScale,
 } from "@/lib/settings";
-import { patchSettings } from "@/lib/settings/react-store";
+import { patchSettings } from "@/lib/settings/store";
 import { allowsNativeSelectAll } from "@/lib/shell/native-select-all";
+import { notifyError, notifySuccess } from "@/lib/shell/notify";
 import {
 	setAlphaXivOpen,
 	setZoteroOpen,

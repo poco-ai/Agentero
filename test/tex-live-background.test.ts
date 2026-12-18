@@ -16,7 +16,7 @@ const commands = vi.hoisted(() => ({
 	rtexRequestLayout: vi.fn(async () => ({ ok: true })),
 	rtexStop: vi.fn(async () => ({ ok: true })),
 }));
-vi.mock("@/lib/core/bindings", () => ({ commands }));
+vi.mock("@/generated/bindings", () => ({ commands }));
 
 import {
 	noteTexLiveLayout,

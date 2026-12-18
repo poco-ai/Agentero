@@ -20,12 +20,12 @@ import type {
 import type { ChatLine } from "@/lib/agent/chat-state";
 import type { SelectionContext } from "@/lib/agent/selection-store";
 import type { VisualDraft } from "@/lib/agent/visual-context-store";
-import { isTauri } from "@/lib/core/tauri";
+import { isTauri } from "@/lib/platform/tauri";
 import {
 	broadcastSafe,
 	type SafeDisposer,
 	toSafeDisposer,
-} from "@/lib/core/tauri-events";
+} from "@/lib/platform/tauri-events";
 
 export const WINDOW_EVENTS = {
 	workspaceActiveChanged: "workspace:active-changed",

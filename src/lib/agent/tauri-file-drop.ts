@@ -5,7 +5,7 @@
  */
 import type { UnlistenFn } from "@tauri-apps/api/event";
 import type { DragDropEvent } from "@tauri-apps/api/webview";
-import { isTauri } from "@/lib/core/tauri";
+import { isTauri } from "@/lib/platform/tauri";
 
 export type TauriFileDropPayload = DragDropEvent;
 

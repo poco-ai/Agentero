@@ -8,7 +8,10 @@
  * `agent_lifecycle_cancel`.
  */
 
+import { commands, events } from "@/generated/bindings";
 import i18n from "@/i18n";
+import { errorText } from "@/lib/core/error";
+import { doctorInstallNode, type NodeInstallResult } from "@/lib/doctor/api";
 import {
 	completeBackgroundTask,
 	confirmBackgroundTaskCancelled,
@@ -19,13 +22,10 @@ import {
 	releaseBackgroundTaskCancelHandler,
 	startBackgroundTask,
 	updateBackgroundTask,
-} from "@/lib/core/background-tasks";
-import { commands, events } from "@/lib/core/bindings";
-import { errorText } from "@/lib/core/error";
-import { callCommand } from "@/lib/core/ipc";
-import { isTauri } from "@/lib/core/tauri";
-import { listenEventSafe } from "@/lib/core/tauri-events";
-import { doctorInstallNode, type NodeInstallResult } from "@/lib/doctor/api";
+} from "@/lib/jobs/background-tasks";
+import { callCommand } from "@/lib/platform/ipc";
+import { isTauri } from "@/lib/platform/tauri";
+import { listenEventSafe } from "@/lib/platform/tauri-events";
 
 /**
  * Broadcast after a successful install so panes that mounted earlier (Agent

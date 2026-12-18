@@ -4,7 +4,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PlazaHuggingFaceView } from "@/components/plaza/plaza-huggingface-view";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import "@/i18n";
-import { notifyError } from "@/lib/core/notify";
 import {
 	currentUtcIsoWeek,
 	currentUtcMonth,
@@ -19,6 +18,7 @@ import {
 	todayUtcDate,
 	writeHuggingFacePrefs,
 } from "@/lib/plaza/huggingface";
+import { notifyError } from "@/lib/shell/notify";
 import { runTranslate } from "@/lib/translate";
 import { openRemoteArxivPaper } from "@/lib/workspace/actions";
 import { deferred } from "./helpers/deferred";
@@ -41,7 +41,7 @@ vi.mock("@/components/selection/selection-surface", () => ({
 vi.mock("@/components/sidebar/file-tree/move-destination-picker", () => ({
 	MoveDestinationPicker: () => null,
 }));
-vi.mock("@/lib/core/notify", () => ({ notifyError: vi.fn() }));
+vi.mock("@/lib/shell/notify", () => ({ notifyError: vi.fn() }));
 vi.mock("@/lib/paper/library-actions", () => ({
 	currentLookupParentDir: vi.fn(),
 }));

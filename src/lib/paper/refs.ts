@@ -3,8 +3,8 @@
  * Host parses references (online S2/Crossref → local bib/bbl fallback) into
  * the rebuildable `{paper}/source/agentero-cite.json`.
  */
-import { commands } from "@/lib/core/bindings";
-import { callCommand } from "@/lib/core/ipc";
+import { commands } from "@/generated/bindings";
+import { callCommand } from "@/lib/platform/ipc";
 
 export type CitationMeta = {
 	title?: string;

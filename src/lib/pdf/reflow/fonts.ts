@@ -1,8 +1,8 @@
 import { readFile } from "@tauri-apps/plugin-fs";
-import { commands } from "@/lib/core/bindings";
-import { type ApiError, callCommand } from "@/lib/core/ipc";
-import { logOp } from "@/lib/core/logger";
+import { commands } from "@/generated/bindings";
 import { basenameOf } from "@/lib/core/path";
+import { type ApiError, callCommand } from "@/lib/platform/ipc";
+import { logOp } from "@/lib/platform/logger";
 import type { FontKey } from "./types";
 
 export type ReflowFontBytes = Record<FontKey, Uint8Array>;

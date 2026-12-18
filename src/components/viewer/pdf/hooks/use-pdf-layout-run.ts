@@ -14,14 +14,12 @@ import type { useLayoutAnalysisCapability } from "@embedpdf/plugin-layout-analys
 import { type RefObject, useCallback, useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import i18n from "@/i18n";
+import { errorText } from "@/lib/core/error";
 import {
 	BackgroundTaskCancelledError,
 	isBackgroundTaskCancelledError,
-} from "@/lib/core/background-tasks";
-import { errorText } from "@/lib/core/error";
-import { notifyError } from "@/lib/core/notify";
-import { runLocalActivity } from "@/lib/core/tasks";
-import { isTauri } from "@/lib/core/tauri";
+} from "@/lib/jobs/background-tasks";
+import { runLocalActivity } from "@/lib/jobs/tasks";
 import {
 	enqueuePaperLayoutAnalysis,
 	getLayoutDocumentResult,
@@ -38,6 +36,8 @@ import {
 	layoutSidecarNeedsViewerReload,
 	layoutSidecarPath,
 } from "@/lib/pdf/layout/io";
+import { isTauri } from "@/lib/platform/tauri";
+import { notifyError } from "@/lib/shell/notify";
 import { openSettingsWindow } from "@/lib/shell/settings-window";
 import { listenVaultFileChangedGated } from "@/lib/vault/file-change-gate";
 import type { VaultFileChangedPayload } from "@/lib/vault/fs-watch";

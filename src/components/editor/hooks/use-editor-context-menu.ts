@@ -12,10 +12,6 @@ import {
 } from "react";
 import i18n from "@/i18n";
 import {
-	copyTextToClipboard,
-	readTextFromClipboard,
-} from "@/lib/core/clipboard";
-import {
 	hasSelectedBlocks,
 	isEditorClipboardTarget,
 	serializeSelectedBlocksAsMarkdown,
@@ -28,6 +24,10 @@ import {
 	mathClipboardPayload,
 	serializeSelectionAsMarkdown,
 } from "@/lib/markdown/selection-markdown";
+import {
+	copyTextToClipboard,
+	readTextFromClipboard,
+} from "@/lib/platform/clipboard";
 import type { WikiRenameHeadingRequest } from "@/lib/wiki";
 import {
 	canRenameWikiHeading,

@@ -10,9 +10,9 @@ import type {
 	TerminalChunk,
 	TerminalSpawnArgs,
 	TerminalSpawnResult,
-} from "@/lib/core/bindings";
-import { commands } from "@/lib/core/bindings";
-import { callCommand } from "@/lib/core/ipc";
+} from "@/generated/bindings";
+import { commands } from "@/generated/bindings";
+import { callCommand } from "@/lib/platform/ipc";
 
 const DESKTOP_ONLY = "The terminal requires the desktop app.";
 

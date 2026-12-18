@@ -39,13 +39,13 @@ import {
 	TooltipProvider,
 	TooltipTrigger,
 } from "@/components/ui/tooltip";
+import { type ChatImportExtractResult, commands } from "@/generated/bindings";
 import { useImeGuard } from "@/hooks/use-ime-guard";
 import { useShortcutLabel } from "@/hooks/use-shortcut-label";
-import { type ChatImportExtractResult, commands } from "@/lib/core/bindings";
 import { errorText } from "@/lib/core/error";
-import { callCommand } from "@/lib/core/ipc";
-import { isTauri } from "@/lib/core/tauri";
 import { inferLookupSource } from "@/lib/paper/import-actions";
+import { callCommand } from "@/lib/platform/ipc";
+import { isTauri } from "@/lib/platform/tauri";
 import type { TreeCreateKind } from "@/lib/vault/store";
 
 export type VaultSidebarHeaderProps = {

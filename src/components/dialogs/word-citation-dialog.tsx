@@ -16,11 +16,11 @@ import {
 	SelectTrigger,
 	SelectValue,
 } from "@/components/ui/select";
+import { commands, events, type WordRequest } from "@/generated/bindings";
 import { useTauriEvent } from "@/hooks/use-tauri-event";
-import { commands, events, type WordRequest } from "@/lib/core/bindings";
-import { callCommand } from "@/lib/core/ipc";
-import { notifyError } from "@/lib/core/notify";
-import { isTauri } from "@/lib/core/tauri";
+import { callCommand } from "@/lib/platform/ipc";
+import { isTauri } from "@/lib/platform/tauri";
+import { notifyError } from "@/lib/shell/notify";
 import { wordError } from "@/lib/word/errors";
 
 export function WordCitationDialog() {

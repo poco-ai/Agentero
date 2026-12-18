@@ -1,10 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { JobTerminalPayload_Deserialize } from "@/lib/core/bindings";
 import {
 	jobNotificationTitle,
 	notifyJobTerminal,
 	ownsJobTerminalNotification,
-} from "@/lib/lifecycle/job-notifications";
+} from "@/app/bootstrap/job-notifications";
+import type { JobTerminalPayload_Deserialize } from "@/generated/bindings";
 
 const mocks = vi.hoisted(() => ({
 	windowLabel: "main",
@@ -15,7 +15,7 @@ const mocks = vi.hoisted(() => ({
 	),
 }));
 
-vi.mock("@/lib/core/window-label", () => ({
+vi.mock("@/lib/platform/window-label", () => ({
 	currentWindowLabel: () => mocks.windowLabel,
 	isWorkspaceWindowLabel: (label = mocks.windowLabel) =>
 		label === "main" || label.startsWith("agentero-"),

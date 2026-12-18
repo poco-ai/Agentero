@@ -1,4 +1,4 @@
-import { getPlatformOS, isMobileApp, isTauri } from "@/lib/core/tauri";
+import { getPlatformOS, isMobileApp, isTauri } from "@/lib/platform/tauri";
 import { isMarkdownPath } from "@/lib/vault/path-kinds";
 import { isHtmlPath } from "@/lib/workspace/viewer";
 

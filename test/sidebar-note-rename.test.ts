@@ -7,8 +7,8 @@ import { RightSidebar } from "@/components/shell/right-sidebar";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { DocumentContent } from "@/components/workspace/doc-view";
 import i18n from "@/i18n";
-import * as tauri from "@/lib/core/tauri";
 import { resetWorkspaceLayoutCacheForTests } from "@/lib/layout";
+import * as tauri from "@/lib/platform/tauri";
 import {
 	openOrActivateSidebarTarget,
 	switchSidebarPaperNote,

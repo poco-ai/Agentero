@@ -1,10 +1,10 @@
 import { onAuthenticated, onSignedOut } from "tauri-plugin-better-auth/client";
 import { Awareness } from "y-protocols/awareness";
 import type * as Y from "yjs";
+import { events } from "@/generated/bindings";
 import i18n from "@/i18n";
-import { events } from "@/lib/core/bindings";
 import { matchesVault, normalizePath } from "@/lib/core/path";
-import { listenWindowEventSafe } from "@/lib/core/tauri-events";
+import { listenWindowEventSafe } from "@/lib/platform/tauri-events";
 import { invalidateTexProjectIndex } from "@/lib/tex/project-index";
 import { refreshTree } from "@/lib/vault/store";
 import {

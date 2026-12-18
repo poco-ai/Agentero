@@ -25,7 +25,6 @@ import { PDF_FLOAT_CARD } from "@/components/viewer/pdf/chrome/pdf-chrome-surfac
 import { computePreviewPlacement } from "@/components/viewer/pdf/preview-placement";
 import type { ScreenPoint } from "@/components/viewer/pdf/types";
 import { useVaultStore } from "@/hooks/use-app-stores";
-import { openExternalUrl } from "@/lib/core/open-external";
 import { cn } from "@/lib/core/utils";
 import { loadPaperMetadata } from "@/lib/paper/load-meta";
 import type { Citation } from "@/lib/paper/refs";
@@ -34,6 +33,7 @@ import {
 	citationImportIdentifier,
 } from "@/lib/paper/refs";
 import type { PaperMetadata } from "@/lib/paper/types";
+import { openExternalUrl } from "@/lib/platform/open-external";
 import { joinVaultPath } from "@/lib/vault/path";
 import { openPaper } from "@/lib/workspace/actions";
 

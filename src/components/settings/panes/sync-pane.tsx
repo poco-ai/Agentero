@@ -68,19 +68,19 @@ import {
 	TooltipContent,
 	TooltipTrigger,
 } from "@/components/ui/tooltip";
-import { authClient } from "@/features/account/client";
-import { accountSurfaceEnabled } from "@/features/account/visibility";
+import { events } from "@/generated/bindings";
 import { formatLocaleTimestamp } from "@/i18n";
-import { formatBytes } from "@/lib/core/background-tasks";
-import { events } from "@/lib/core/bindings";
-import type { ApiError } from "@/lib/core/ipc";
-import { errorMessage, notifyError, notifySuccess } from "@/lib/core/notify";
-import { openExternalUrl } from "@/lib/core/open-external";
+import { authClient } from "@/lib/account/client";
+import { accountSurfaceEnabled } from "@/lib/account/visibility";
 import { displayPath } from "@/lib/core/path";
-import { readJsonStorage, writeJsonStorage } from "@/lib/core/storage";
-import { isTauri } from "@/lib/core/tauri";
-import { toSafeDisposer } from "@/lib/core/tauri-events";
 import { cn } from "@/lib/core/utils";
+import { formatBytes } from "@/lib/jobs/background-tasks";
+import type { ApiError } from "@/lib/platform/ipc";
+import { openExternalUrl } from "@/lib/platform/open-external";
+import { readJsonStorage, writeJsonStorage } from "@/lib/platform/storage";
+import { isTauri } from "@/lib/platform/tauri";
+import { toSafeDisposer } from "@/lib/platform/tauri-events";
+import { errorMessage, notifyError, notifySuccess } from "@/lib/shell/notify";
 import {
 	emptySyncConfig,
 	isSyncMirrorPhase,

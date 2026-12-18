@@ -41,10 +41,10 @@ import {
 import { useInView } from "@/hooks/use-in-view";
 import { presentAgentComposer } from "@/lib/agent/composer-focus";
 import { broadcastAgentAttachContext } from "@/lib/agent/context-attach";
-import { notifyError } from "@/lib/core/notify";
 import { cn } from "@/lib/core/utils";
 import type { PaperMetadata } from "@/lib/paper";
 import { loadLibraryThumbnail } from "@/lib/pdf/library-thumbnail";
+import { notifyError } from "@/lib/shell/notify";
 import { joinVaultPath } from "@/lib/vault/path";
 import { isRemoteVaultHandle } from "@/lib/vault/remote/remote-vault";
 import { revealInFileManager, revealInOsLabelKey } from "@/lib/vault/reveal";

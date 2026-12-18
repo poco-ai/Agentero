@@ -12,7 +12,7 @@ import { type Extension, Prec, type Text } from "@codemirror/state";
 import { type EditorView, keymap } from "@codemirror/view";
 import { latex, latexLanguage } from "codemirror-lang-latex";
 import { bibtexScholarExtension } from "@/components/viewer/bibtex-scholar-extension";
-import { commands } from "@/lib/core/bindings";
+import { commands } from "@/generated/bindings";
 import { basenameOf, dirnameOf, joinPath } from "@/lib/core/path";
 import { texCommentEnter } from "@/lib/tex/comment-continuation";
 import {

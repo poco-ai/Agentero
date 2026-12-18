@@ -1,9 +1,9 @@
 import { toast } from "sonner";
+import { type BackfillPreview, commands } from "@/generated/bindings";
 import i18n from "@/i18n";
-import { type BackfillPreview, commands } from "@/lib/core/bindings";
 import { errorText } from "@/lib/core/error";
-import { callCommand } from "@/lib/core/ipc";
-import { notifyError, notifySuccess } from "@/lib/core/notify";
+import { callCommand } from "@/lib/platform/ipc";
+import { notifyError, notifySuccess } from "@/lib/shell/notify";
 
 const deferred = new Set<string>();
 const generations = new Map<string, number>();

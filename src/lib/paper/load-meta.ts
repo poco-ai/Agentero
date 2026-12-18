@@ -1,14 +1,14 @@
 import {
 	commands,
 	type PaperRecord_Serialize as PaperRecordWire,
-} from "@/lib/core/bindings";
-import { callCommand } from "@/lib/core/ipc";
+} from "@/generated/bindings";
 import { toVaultRelative } from "@/lib/core/path";
-import { isTauri } from "@/lib/core/tauri";
 import { arxivUrls } from "@/lib/paper/arxiv";
 import { adoptLibraryCodeRepo } from "@/lib/paper/library-store";
 import type { PaperMetadata } from "@/lib/paper/types";
 import { paperFromWire } from "@/lib/paper/wire";
+import { callCommand } from "@/lib/platform/ipc";
+import { isTauri } from "@/lib/platform/tauri";
 
 function enrichArxivUrls(data: PaperMetadata): PaperMetadata {
 	if (!data.arxiv_id) return data;

@@ -27,10 +27,10 @@ import {
 	vaultPathsMatch,
 } from "@/hooks/use-window-vault-hold";
 import { useWorkspaceCli } from "@/hooks/use-workspace-cli";
-import { isMacOS, isTauri } from "@/lib/core/tauri";
 import { initLifecycleBridge } from "@/lib/lifecycle";
 import { isLibraryVirtualPath, isTrashVirtualPath } from "@/lib/paper/api";
 import { refreshLibrary } from "@/lib/paper/library-store";
+import { isMacOS, isTauri } from "@/lib/platform/tauri";
 import { resolveFontFamilyCss } from "@/lib/settings";
 import { closeCurrentWindow } from "@/lib/shell/close-window";
 import {

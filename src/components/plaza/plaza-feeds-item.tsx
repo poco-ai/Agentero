@@ -30,9 +30,9 @@ import {
 	TooltipContent,
 	TooltipTrigger,
 } from "@/components/ui/tooltip";
-import { openExternalUrl } from "@/lib/core/open-external";
 import { formatRelativeTime } from "@/lib/core/relative-time";
 import { cn } from "@/lib/core/utils";
+import { openExternalUrl } from "@/lib/platform/open-external";
 import { addFeedItemToChat } from "@/lib/plaza/feed-chat";
 import { beginFeedItemDrag } from "@/lib/plaza/feed-drag";
 import {

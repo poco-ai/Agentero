@@ -6,11 +6,11 @@ import {
 	commands,
 	type FeedItem_Serialize as FeedItem,
 	type FeedSub,
-} from "@/lib/core/bindings";
+} from "@/generated/bindings";
 import { errorText } from "@/lib/core/error";
-import { callCommand } from "@/lib/core/ipc";
-import { notifyError } from "@/lib/core/notify";
 import { lookupSubmit } from "@/lib/paper/import-actions";
+import { callCommand } from "@/lib/platform/ipc";
+import { notifyError } from "@/lib/shell/notify";
 
 /** Wire shapes from the generated bindings (feeds.sqlite rows). */
 export type { FeedItem, FeedSub };

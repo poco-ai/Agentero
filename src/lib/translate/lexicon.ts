@@ -1,6 +1,6 @@
+import { commands, type DictionaryEntry } from "@/generated/bindings";
 import i18n from "@/i18n";
-import { commands, type DictionaryEntry } from "@/lib/core/bindings";
-import { isTauri } from "@/lib/core/tauri";
+import { isTauri } from "@/lib/platform/tauri";
 import { normalizeTermKey } from "./glossary";
 import { excludesAiSense, hasAiContext } from "./terminology";
 

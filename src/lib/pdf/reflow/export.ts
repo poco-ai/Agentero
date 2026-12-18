@@ -1,5 +1,5 @@
 import type { PdfDocumentObject, PdfEngine } from "@embedpdf/models";
-import { logOp } from "@/lib/core/logger";
+import { logOp } from "@/lib/platform/logger";
 import type { ReflowFontBytes } from "./fonts";
 import { type FormulaCall, withFormulaPdfEngine } from "./formula-engine";
 import type { ReflowOutput } from "./pdf-write";

@@ -4,9 +4,9 @@ import { useTranslation } from "react-i18next";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { errorText } from "@/lib/core/error";
-import { notifyError } from "@/lib/core/notify";
 import { listPapers } from "@/lib/paper/api";
 import type { PaperLibraryRow, PaperMetadata } from "@/lib/paper/types";
+import { notifyError } from "@/lib/shell/notify";
 import { addCatalogCitation } from "@/lib/tex/catalog-citation";
 import { vaultStore } from "@/lib/vault/store";
 

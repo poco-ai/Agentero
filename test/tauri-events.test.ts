@@ -7,7 +7,7 @@ import {
 	listenWindowEventSafe,
 	type ScopableTypedEventBinding,
 	type TypedEventBinding,
-} from "@/lib/core/tauri-events";
+} from "@/lib/platform/tauri-events";
 
 const mocks = vi.hoisted(() => ({
 	tauri: true,
@@ -22,7 +22,7 @@ const mocks = vi.hoisted(() => ({
 	}>,
 }));
 
-vi.mock("@/lib/core/tauri", () => ({ isTauri: () => mocks.tauri }));
+vi.mock("@/lib/platform/tauri", () => ({ isTauri: () => mocks.tauri }));
 vi.mock("@tauri-apps/api/webviewWindow", () => ({
 	getCurrentWebviewWindow: () => {
 		if (mocks.getWindowError) throw mocks.getWindowError;

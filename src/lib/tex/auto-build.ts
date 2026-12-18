@@ -1,6 +1,6 @@
-import { events } from "@/lib/core/bindings";
+import { events } from "@/generated/bindings";
 import { displayPath, matchesVault, normalizePath } from "@/lib/core/path";
-import { listenWindowEventSafe } from "@/lib/core/tauri-events";
+import { listenWindowEventSafe } from "@/lib/platform/tauri-events";
 import { setTexDependencies, texBuildStore } from "@/lib/tex/build-state";
 import {
 	getTexProjectSettings,

@@ -10,7 +10,6 @@
 import i18n from "@/i18n";
 import { isZenVirtualPath } from "@/lib/agent/zen-path";
 import { errorText } from "@/lib/core/error";
-import { notifyError } from "@/lib/core/notify";
 import { isLibraryVirtualPath, isTrashVirtualPath } from "@/lib/paper/api";
 import {
 	docWindowLabel,
@@ -21,6 +20,7 @@ import {
 	type FeatureViewType,
 	openFeatureWindow,
 } from "@/lib/shell/feature-window";
+import { notifyError } from "@/lib/shell/notify";
 import { currentVaultSession } from "@/lib/vault/store";
 import { commitMainPanelRemoval } from "@/lib/workspace/dock-transfer";
 import { prepareLeave } from "@/lib/workspace/prepare-leave";

@@ -14,11 +14,11 @@ import {
 } from "@/components/dialogs/remote-vault-dialog";
 import { CloudVaultRestoreCard } from "@/components/shell/cloud-vault-restore-card";
 import { Button } from "@/components/ui/button";
-import { accountSurfaceEnabled } from "@/features/account/visibility";
+import { useAccountCloudVaults } from "@/hooks/use-cloud-vaults";
+import { accountSurfaceEnabled } from "@/lib/account/visibility";
 import { displayPath } from "@/lib/core/path";
 import { cn } from "@/lib/core/utils";
 import { openSettingsWindow } from "@/lib/shell/settings-window";
-import { useAccountCloudVaults } from "@/lib/sync/cloud-vaults";
 import { vaultDisplayName } from "@/lib/vault";
 import {
 	getRecentRemoteVaults,

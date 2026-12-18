@@ -25,18 +25,18 @@ import {
 	DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { WritingProblems } from "@/components/writing/writing-problems";
-import { accountSurfaceEnabled } from "@/features/account/visibility";
+import { commands } from "@/generated/bindings";
 import {
 	useWritingProject,
 	useWritingProjectRelative,
 } from "@/hooks/use-writing-project";
-import { commands } from "@/lib/core/bindings";
+import { accountSurfaceEnabled } from "@/lib/account/visibility";
 import { errorText } from "@/lib/core/error";
-import { notifyError } from "@/lib/core/notify";
 import { normalizePath } from "@/lib/core/path";
-import { cancelTask } from "@/lib/core/tasks";
-import { isTauri } from "@/lib/core/tauri";
 import { cn } from "@/lib/core/utils";
+import { cancelTask } from "@/lib/jobs/tasks";
+import { isTauri } from "@/lib/platform/tauri";
+import { notifyError } from "@/lib/shell/notify";
 import { ensureTexBuildEvents, texBuildStore } from "@/lib/tex/build-state";
 import { rememberTexEngine } from "@/lib/tex/engine";
 import { getVaultPath } from "@/lib/vault/store";

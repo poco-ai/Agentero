@@ -2,13 +2,13 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import type { SettingsSection } from "@/components/settings/types";
 import { TrafficLightSpacer } from "@/components/shell/traffic-light-spacer";
 import { WindowControls } from "@/components/shell/window-controls";
+import { events } from "@/generated/bindings";
 import { useSettings } from "@/hooks/use-app-stores";
-import { events } from "@/lib/core/bindings";
-import { errorMessage, notifyError } from "@/lib/core/notify";
-import { isMacOS } from "@/lib/core/tauri";
-import { listenWindowEventSafe } from "@/lib/core/tauri-events";
+import { isMacOS } from "@/lib/platform/tauri";
+import { listenWindowEventSafe } from "@/lib/platform/tauri-events";
 import { type AppSettings, saveSettingsAsync } from "@/lib/settings";
 import { closeCurrentWindow } from "@/lib/shell/close-window";
+import { errorMessage, notifyError } from "@/lib/shell/notify";
 import { resolveShortcutId } from "@/lib/shell/shortcuts";
 import { SettingsContent } from "./settings-content";
 

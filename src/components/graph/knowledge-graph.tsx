@@ -1,15 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { GraphView } from "@/components/graph";
+import { commands, type JobKind } from "@/generated/bindings";
 import {
 	useLibraryStore,
 	useVaultStore,
 	useWikiStore,
 } from "@/hooks/use-app-stores";
-import { commands, type JobKind } from "@/lib/core/bindings";
 import { errorText } from "@/lib/core/error";
-import { callCommand } from "@/lib/core/ipc";
-import { notifyError } from "@/lib/core/notify";
 import { matchesVault } from "@/lib/core/path";
 import type {
 	GraphGhostNode,
@@ -22,6 +20,8 @@ import type {
 import { importGraphPaper } from "@/lib/graph/import-paper";
 import { lifecycle } from "@/lib/lifecycle";
 import type { PaperMetadata } from "@/lib/paper/types";
+import { callCommand } from "@/lib/platform/ipc";
+import { notifyError } from "@/lib/shell/notify";
 import { joinVaultPath } from "@/lib/vault/path";
 import { getVaultPath, vaultLoadGeneration } from "@/lib/vault/store";
 import { openPaper, openPaperNotes, openPath } from "@/lib/workspace/actions";

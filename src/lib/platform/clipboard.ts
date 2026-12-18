@@ -2,12 +2,12 @@
  * Clipboard helpers — single place for writeText + optional success/error toasts.
  */
 
+import { isTauri } from "@/lib/platform/tauri";
 import {
 	type NotifyOptions,
 	notifyError,
 	notifySuccess,
-} from "@/lib/core/notify";
-import { isTauri } from "@/lib/core/tauri";
+} from "@/lib/shell/notify";
 
 export type CopyTextOptions = {
 	/** Success toast; omit for silent success. */

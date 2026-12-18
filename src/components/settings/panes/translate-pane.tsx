@@ -47,14 +47,12 @@ import {
 	TooltipContent,
 	TooltipTrigger,
 } from "@/components/ui/tooltip";
-import { accountSurfaceEnabled } from "@/features/account/visibility";
-import { BUILTIN_PROVIDER_ID } from "@/lib/core/builtin";
-import { notifyError } from "@/lib/core/notify";
-import { openExternalUrl } from "@/lib/core/open-external";
+import { accountSurfaceEnabled } from "@/lib/account/visibility";
 import { hasSecret, isSecretMask, maskSecret } from "@/lib/core/secret-mask";
-import { isTauri } from "@/lib/core/tauri";
 import { cn } from "@/lib/core/utils";
 import { readerColors } from "@/lib/pdf/reader-colors";
+import { openExternalUrl } from "@/lib/platform/open-external";
+import { isTauri } from "@/lib/platform/tauri";
 import type {
 	AppSettings,
 	CommercialTranslateProviderId,
@@ -63,7 +61,9 @@ import type {
 	TranslateTargetLang,
 } from "@/lib/settings";
 import { saveSettingsAsync } from "@/lib/settings";
+import { BUILTIN_PROVIDER_ID } from "@/lib/settings/builtin";
 import { HOST_SETTINGS } from "@/lib/settings/host-defaults";
+import { notifyError } from "@/lib/shell/notify";
 import {
 	applyOpenAiCompatibleTranslatePreset,
 	COMMERCIAL_MT_DEFAULT_BASE_URLS,

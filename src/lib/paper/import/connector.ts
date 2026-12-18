@@ -6,9 +6,9 @@ import {
 	type ConnectorProgress,
 	type ConnectorStatus,
 	commands,
-} from "@/lib/core/bindings";
-import { callCommand } from "@/lib/core/ipc";
-import { isTauri } from "@/lib/core/tauri";
+} from "@/generated/bindings";
+import { callCommand } from "@/lib/platform/ipc";
+import { isTauri } from "@/lib/platform/tauri";
 
 /** Wire shapes from the generated bindings (also the event payloads). */
 export type { ConnectorProgress, ConnectorStatus };

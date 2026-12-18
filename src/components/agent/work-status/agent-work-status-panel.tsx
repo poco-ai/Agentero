@@ -37,7 +37,7 @@ import {
 	DropdownMenuSeparator,
 	DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { useActiveChatLines } from "@/lib/agent/agent-session-store";
+import { useActiveChatLines } from "@/hooks/use-agent-scope";
 import type { AgentTurnTelemetry } from "@/lib/agent/api";
 import type { ChatLine, ToolUiState } from "@/lib/agent/chat-state";
 import {

@@ -1,4 +1,4 @@
-import { isTauri } from "@/lib/core/tauri";
+import { isTauri } from "@/lib/platform/tauri";
 
 /** Close the current Tauri window; no-op outside Tauri. Best-effort. */
 export function closeCurrentWindow(): void {

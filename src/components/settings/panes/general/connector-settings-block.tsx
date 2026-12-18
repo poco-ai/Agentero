@@ -10,11 +10,9 @@ import { WordSettings } from "@/components/settings/word-settings";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
+import { events } from "@/generated/bindings";
 import { useTauriEvent } from "@/hooks/use-tauri-event";
-import { events } from "@/lib/core/bindings";
 import { errorText } from "@/lib/core/error";
-import { notifyError } from "@/lib/core/notify";
-import { isTauri } from "@/lib/core/tauri";
 import {
 	type ConnectorStatus,
 	connectorGetStatus,
@@ -22,7 +20,9 @@ import {
 	connectorSetPort,
 } from "@/lib/paper/import/connector";
 import { connectorStatusError } from "@/lib/paper/import/connector-errors";
+import { isTauri } from "@/lib/platform/tauri";
 import type { AppSettings } from "@/lib/settings";
+import { notifyError } from "@/lib/shell/notify";
 
 export function ConnectorSettingsBlock({
 	settings,

@@ -1,7 +1,5 @@
 import type { UnlistenFn } from "@tauri-apps/api/event";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
-import i18n from "@/i18n";
-import type { ChatVisualAnnotation, PromptImage } from "@/lib/agent/api-types";
 import {
 	type AgentPlanEntry,
 	type AgentPlanEvent,
@@ -11,9 +9,11 @@ import {
 	type PiProjectTrustStatus,
 	type PresentedFile,
 	type UpsertAgentRequest_Deserialize,
-} from "@/lib/core/bindings";
-import { callCommand } from "@/lib/core/ipc";
-import { readJsonStorage, writeJsonStorage } from "@/lib/core/storage";
+} from "@/generated/bindings";
+import i18n from "@/i18n";
+import type { ChatVisualAnnotation, PromptImage } from "@/lib/agent/api-types";
+import { callCommand } from "@/lib/platform/ipc";
+import { readJsonStorage, writeJsonStorage } from "@/lib/platform/storage";
 import { loadSettings } from "@/lib/settings";
 import type { CatalogAcpStatus, CatalogEntry, ProbeResult } from "./api-types";
 import type { ContextRequest } from "./context-request";
@@ -257,7 +257,7 @@ export type AgentToolEvent = {
 	subagent?: AgentSubagentMeta | null;
 };
 
-export type { AgentPlanEntry, AgentPlanEvent } from "@/lib/core/bindings";
+export type { AgentPlanEntry, AgentPlanEvent } from "@/generated/bindings";
 
 export type AgentUsageEvent = {
 	sessionId: string;

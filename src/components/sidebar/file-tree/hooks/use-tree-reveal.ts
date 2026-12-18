@@ -4,10 +4,10 @@
  */
 import { useVirtualizer, type Virtualizer } from "@tanstack/react-virtual";
 import { type RefObject, useCallback, useEffect, useMemo, useRef } from "react";
-import { scrollBehavior } from "@/lib/core/motion";
+import { useUiScale } from "@/hooks/use-ui-scale";
 import { TRASH_VIRTUAL_PATH } from "@/lib/paper/api";
+import { scrollBehavior } from "@/lib/platform/motion";
 import { PLAZA_VIRTUAL_PATH } from "@/lib/plaza";
-import { useUiScale } from "@/lib/settings";
 import { isVirtualTreePath, pathKey } from "../tree-helpers";
 import type { FlatRow } from "../types";
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { IME_KEY_CODE, isImeKeyboardEvent } from "@/lib/core/ime";
+import { IME_KEY_CODE, isImeKeyboardEvent } from "@/lib/platform/ime";
 
 describe("isImeKeyboardEvent", () => {
 	it("detects React nativeEvent.isComposing", () => {

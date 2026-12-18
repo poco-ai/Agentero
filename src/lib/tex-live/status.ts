@@ -1,4 +1,4 @@
-import { create } from "zustand";
+import { createStore } from "zustand/vanilla";
 
 export type TexLiveStatus =
 	| "starting"
@@ -9,12 +9,14 @@ export type TexLiveStatus =
 
 type PreviewStatus = { status: TexLiveStatus; error: string | null };
 
-/** Ephemeral preview state shared with the workspace tab; never persisted. */
-export const useTexLiveStatusStore = create<{
+export type TexLiveStatusState = {
 	byRoot: Record<string, PreviewStatus>;
 	setStatus: (rootPath: string, status: PreviewStatus, owner: symbol) => void;
 	clearStatus: (rootPath: string, owner: symbol) => void;
-}>((set) => {
+};
+
+/** Ephemeral preview state shared with the workspace tab; never persisted. */
+export const texLiveStatusStore = createStore<TexLiveStatusState>((set) => {
 	const publishers = new Map<string, Map<symbol, PreviewStatus>>();
 	return {
 		byRoot: {},

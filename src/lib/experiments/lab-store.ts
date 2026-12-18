@@ -1,6 +1,4 @@
-import { create } from "zustand";
-import i18n from "@/i18n";
-import { agentSessionStore } from "@/lib/agent/agent-session-store";
+import { createStore } from "zustand/vanilla";
 import {
 	type CampaignRecord_Serialize,
 	commands,
@@ -17,12 +15,10 @@ import {
 	type MachineProbe_Serialize,
 	type MetricPoint,
 	type RunRecord_Serialize,
-} from "@/lib/core/bindings";
-import { callCommand } from "@/lib/core/ipc";
-import { notifyError, notifySuccess } from "@/lib/core/notify";
+} from "@/generated/bindings";
+import i18n from "@/i18n";
+import { agentSessionStore } from "@/lib/agent/agent-session-store";
 import { matchesVault } from "@/lib/core/path";
-import { isTauri } from "@/lib/core/tauri";
-import { listenWindowEventSafe } from "@/lib/core/tauri-events";
 import { campaignIdFromVirtualPath } from "@/lib/experiments/path";
 import {
 	campaignTitleFor,
@@ -31,6 +27,10 @@ import {
 	setCampaignTitles,
 } from "@/lib/experiments/titles";
 import { createDisposableScope } from "@/lib/lifecycle/scope";
+import { callCommand } from "@/lib/platform/ipc";
+import { isTauri } from "@/lib/platform/tauri";
+import { listenWindowEventSafe } from "@/lib/platform/tauri-events";
+import { notifyError, notifySuccess } from "@/lib/shell/notify";
 import { openRightTab } from "@/lib/shell/ui-window-actions";
 import { getTabs, updateTab } from "@/lib/workspace/store";
 
@@ -102,7 +102,7 @@ function syncCampaignTabs(
 	}
 }
 
-export const useLabStore = create<LabState>((set, get) => ({
+export const labStore = createStore<LabState>((set, get) => ({
 	machines: [],
 	probesById: {},
 	probingIds: {},
@@ -325,11 +325,11 @@ export function startLabListeners(vaultPath: string): () => void {
 	const stopUpdates = listenWindowEventSafe(events.labRunUpdated, (payload) => {
 		if (!scope.isActive() || !matchesVault(vaultPath, payload.vault)) return;
 		const run = payload.run;
-		useLabStore.setState((s) => ({
+		labStore.setState((s) => ({
 			runsByCampaign: mergeRunIntoMap(s.runsByCampaign, run),
 		}));
 		if (payload.newMetricsCount > 0) {
-			void useLabStore.getState().loadRunMetrics({
+			void labStore.getState().loadRunMetrics({
 				vault: vaultPath,
 				campaignId: run.campaignId,
 				runId: run.id,
@@ -339,7 +339,7 @@ export function startLabListeners(vaultPath: string): () => void {
 
 	const stopWakeups = listenWindowEventSafe(events.labWakeup, (payload) => {
 		if (!scope.isActive() || !matchesVault(vaultPath, payload.vault)) return;
-		useLabStore.setState((s) => ({
+		labStore.setState((s) => ({
 			wakeupHistory: [payload, ...s.wakeupHistory].slice(0, 50),
 		}));
 		if (payload.autonomy === "eln") {

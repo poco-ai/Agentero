@@ -51,8 +51,8 @@ import {
 	sessionMetaStore,
 	useSessionMetaStore,
 } from "@/lib/agent/session-meta-store";
-import { copyTextToClipboard } from "@/lib/core/clipboard";
 import { cn } from "@/lib/core/utils";
+import { copyTextToClipboard } from "@/lib/platform/clipboard";
 
 export type AgentSessionHeaderProps = {
 	agentId: string | null;

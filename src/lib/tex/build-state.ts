@@ -1,7 +1,7 @@
 import { createStore } from "zustand/vanilla";
-import { events } from "@/lib/core/bindings";
+import { events } from "@/generated/bindings";
 import { normalizePath } from "@/lib/core/path";
-import { isTauri } from "@/lib/core/tauri";
+import { isTauri } from "@/lib/platform/tauri";
 import type {
 	LatexCompileLog,
 	LatexCompileResult,

@@ -6,7 +6,7 @@
 //   - `rtex_kpsewhich` resolves a name and adds the result to the session's
 //     read allow-list;
 //   - `rtex_read_tex_file` returns base64 for allow-listed/project files.
-import { commands } from "@/lib/core/bindings";
+import { commands } from "@/generated/bindings";
 import { joinPath } from "@/lib/core/path";
 import type { DisplayList, FontDesc } from "../protocol";
 import { type FontResource, fontKey, type ImageResource } from "./font-key";

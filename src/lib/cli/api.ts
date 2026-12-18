@@ -3,10 +3,10 @@
  * Install may use a local/dev binary or download the same app version from GitHub Releases.
  */
 
-import { commands, type UiRequestPayload } from "@/lib/core/bindings";
-import { callCommand } from "@/lib/core/ipc";
-import { logger } from "@/lib/core/logger";
-import { isTauri } from "@/lib/core/tauri";
+import { commands, type UiRequestPayload } from "@/generated/bindings";
+import { callCommand } from "@/lib/platform/ipc";
+import { logger } from "@/lib/platform/logger";
+import { isTauri } from "@/lib/platform/tauri";
 
 export type CliInstallStatus = {
 	appVersion: string;

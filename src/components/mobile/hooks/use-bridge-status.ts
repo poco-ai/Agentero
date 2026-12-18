@@ -11,7 +11,7 @@ import {
 	listenPairPending,
 	type PairPendingEvent,
 } from "@/lib/bridge/client";
-import { isTauri } from "@/lib/core/tauri";
+import { isTauri } from "@/lib/platform/tauri";
 
 const disconnected: BridgeClientStatus = { connected: false, paired: false };
 

@@ -6,7 +6,7 @@ import type {
 	PaperImportedEvent,
 	PaperRenamedEventPayload,
 	WindowClosedEvent_Deserialize,
-} from "@/lib/core/bindings";
+} from "@/generated/bindings";
 
 export type {
 	AgentRegistryChangedEvent,

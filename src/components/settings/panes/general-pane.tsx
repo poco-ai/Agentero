@@ -28,17 +28,16 @@ import {
 	TooltipContent,
 	TooltipTrigger,
 } from "@/components/ui/tooltip";
-import { commands, type InstitutionProxyProbe } from "@/lib/core/bindings";
+import { commands, type InstitutionProxyProbe } from "@/generated/bindings";
 import { errorText } from "@/lib/core/error";
-import { callCommand } from "@/lib/core/ipc";
-import { notifyError, notifySuccess } from "@/lib/core/notify";
-import { isTauri } from "@/lib/core/tauri";
 import {
 	PAPER_TREE_LABEL_MODES,
 	PAPER_TREE_SORT_MODES,
 	type PaperTreeLabelMode,
 	type PaperTreeSortMode,
 } from "@/lib/paper";
+import { callCommand } from "@/lib/platform/ipc";
+import { isTauri } from "@/lib/platform/tauri";
 import {
 	type AppSettings,
 	AUTO_UPDATE_INTERNAL_LINKS,
@@ -50,6 +49,7 @@ import {
 } from "@/lib/settings";
 import { DEFAULT_NETWORK_PROXY_URL } from "@/lib/settings/defaults";
 import { applyExternalSettings } from "@/lib/settings/store";
+import { notifyError, notifySuccess } from "@/lib/shell/notify";
 import { requestSystemNotificationPermission } from "@/lib/system/notifications";
 import type { ProbeStatus } from "@/lib/ui/probe-status";
 import { notesTemplateSeed } from "@/lib/vault/note-template";

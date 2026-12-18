@@ -8,8 +8,8 @@ const ensureTexEnginesMock = vi.hoisted(() => vi.fn());
 const dock = vi.hoisted(() => ({ openPanel: vi.fn(), activatePanel: vi.fn() }));
 vi.mock("@/lib/workspace/dock-registry", () => ({ dockHandle: () => dock }));
 
-vi.mock("@/lib/core/tauri", async (importOriginal) => {
-	const actual = await importOriginal<typeof import("@/lib/core/tauri")>();
+vi.mock("@/lib/platform/tauri", async (importOriginal) => {
+	const actual = await importOriginal<typeof import("@/lib/platform/tauri")>();
 	return { ...actual, isTauri: () => true };
 });
 
@@ -34,7 +34,7 @@ vi.mock("@/lib/tex/host", async (importOriginal) => ({
 	})),
 }));
 
-vi.mock("@/lib/core/notify", () => ({
+vi.mock("@/lib/shell/notify", () => ({
 	notifyError: vi.fn(),
 	notifyUndo: vi.fn(),
 	notifyWarning: vi.fn(),
@@ -51,7 +51,7 @@ vi.mock("@/lib/workspace/tex-compile", async (importOriginal) => {
 	};
 });
 
-import { notifyError } from "@/lib/core/notify";
+import { notifyError } from "@/lib/shell/notify";
 import { texBuildStore } from "@/lib/tex/build-state";
 import {
 	DEFAULT_TEX_SETTINGS,

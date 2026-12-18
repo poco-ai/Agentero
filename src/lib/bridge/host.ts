@@ -3,8 +3,8 @@ import {
 	type BridgeStatus as BridgeStatusWire,
 	commands,
 	events,
-} from "@/lib/core/bindings";
-import { callCommand } from "@/lib/core/ipc";
+} from "@/generated/bindings";
+import { callCommand } from "@/lib/platform/ipc";
 
 export type BridgeStatus = {
 	enabled: boolean;

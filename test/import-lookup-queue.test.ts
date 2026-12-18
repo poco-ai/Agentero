@@ -17,23 +17,23 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("@/i18n", () => ({ default: { t: (key: string) => key } }));
 vi.mock("@/lib/activity", () => ({ track: vi.fn() }));
-vi.mock("@/lib/core/background-tasks", () => ({
+vi.mock("@/lib/jobs/background-tasks", () => ({
 	isBackgroundTaskCancelledError: () => false,
 }));
-vi.mock("@/lib/core/bindings", () => ({ commands: {} }));
+vi.mock("@/generated/bindings", () => ({ commands: {} }));
 vi.mock("@/lib/core/error", () => ({
 	errorText: (error: unknown) => String(error),
 }));
-vi.mock("@/lib/core/ipc", () => ({ callCommand: vi.fn() }));
-vi.mock("@/lib/core/logger", () => ({
+vi.mock("@/lib/platform/ipc", () => ({ callCommand: vi.fn() }));
+vi.mock("@/lib/platform/logger", () => ({
 	logger: { warn: vi.fn(), info: vi.fn(), error: vi.fn() },
 }));
-vi.mock("@/lib/core/notify", () => ({
+vi.mock("@/lib/shell/notify", () => ({
 	notifyError: mocks.notifyError,
 	notifySuccess: vi.fn(),
 	notifyWarning: vi.fn(),
 }));
-vi.mock("@/lib/core/tasks", () => ({
+vi.mock("@/lib/jobs/tasks", () => ({
 	awaitTaskSettled: mocks.awaitTaskSettled,
 	cancelTask: vi.fn(),
 	enqueueTask: mocks.enqueueTask,
@@ -62,7 +62,7 @@ vi.mock("@/lib/paper/lookup-diagnostics", () => ({
 	lookupDegradedWarning: () => null,
 }));
 vi.mock("@/lib/pdf/layout", () => ({ enqueuePaperLayoutAnalysis: vi.fn() }));
-vi.mock("@/lib/settings/react-store", () => ({ getSettings: () => ({}) }));
+vi.mock("@/lib/settings/store", () => ({ getSettings: () => ({}) }));
 vi.mock("@/lib/shell/external-file-drop", () => ({
 	cleanupImportTempPaths: vi.fn(),
 	isImportTempPath: () => false,

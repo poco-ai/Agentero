@@ -10,9 +10,9 @@
 
 import i18n from "@/i18n";
 import { errorText } from "@/lib/core/error";
-import { notifyError } from "@/lib/core/notify";
 import { removeTabAnnotations } from "@/lib/pdf/annotations-store";
 import { cancelPdfNavigationForTab } from "@/lib/pdf/pending-pdf-page";
+import { notifyError } from "@/lib/shell/notify";
 import {
 	openOrActivateSidebarTarget,
 	removeSidebarViewForTransfer,

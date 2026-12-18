@@ -165,16 +165,16 @@ import {
 	useSettings,
 	useUiStore,
 } from "@/hooks/use-app-stores";
+import {
+	usePdfDocumentSurface,
+	usePdfTranslationPaneOpen,
+} from "@/hooks/use-pdf-document-surface";
 import { presentAgentComposer } from "@/lib/agent/composer-focus";
 import {
 	createSelectionContext,
 	pinSelection,
 } from "@/lib/agent/selection-store";
-import { copyTextToClipboard } from "@/lib/core/clipboard";
 import { errorText } from "@/lib/core/error";
-import { notifyError } from "@/lib/core/notify";
-import { openExternalUrl } from "@/lib/core/open-external";
-import { markOnce } from "@/lib/core/perf";
 import { cn } from "@/lib/core/utils";
 import { isPdfViewerSource } from "@/lib/paper";
 import { arxivUrls } from "@/lib/paper/arxiv";
@@ -185,10 +185,6 @@ import {
 } from "@/lib/pdf/annotation-ref";
 import type { PdfAskNormalizedRect } from "@/lib/pdf/ask/types";
 import { embedPdfDocumentId } from "@/lib/pdf/document-id";
-import {
-	usePdfDocumentSurface,
-	usePdfTranslationPaneOpen,
-} from "@/lib/pdf/document-surface";
 import { resolvePdfDragEndpoint } from "@/lib/pdf/drag-endpoint";
 import {
 	PdfAnnotationPlugin,
@@ -242,9 +238,13 @@ import {
 	writePdfViewMode,
 } from "@/lib/pdf/view-mode";
 import { PDF_ZOOM_MAX, PDF_ZOOM_MIN } from "@/lib/pdf/zoom";
+import { copyTextToClipboard } from "@/lib/platform/clipboard";
+import { openExternalUrl } from "@/lib/platform/open-external";
+import { markOnce } from "@/lib/platform/perf";
 import { loadSettings } from "@/lib/settings";
 import type { MenuContext } from "@/lib/shell/commands/menu-contributions";
 import { domSelectionSeed } from "@/lib/shell/find-seed";
+import { notifyError } from "@/lib/shell/notify";
 import { layout } from "@/lib/shell/ui-store";
 import { vaultRelativePath } from "@/lib/vault/path";
 

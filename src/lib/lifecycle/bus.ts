@@ -1,11 +1,11 @@
 import { errorText } from "@/lib/core/error";
-import { logger } from "@/lib/core/logger";
 import type {
 	FactLifecycleEvent,
 	LifecycleEvent,
 	LifecycleEventMap,
 	ScopedLifecycleEvent,
 } from "@/lib/lifecycle/events";
+import { logger } from "@/lib/platform/logger";
 
 export type Teardown = () => void;
 

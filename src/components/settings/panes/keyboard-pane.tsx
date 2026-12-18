@@ -20,8 +20,8 @@ import {
 	TooltipContent,
 	TooltipTrigger,
 } from "@/components/ui/tooltip";
-import { getPlatformOS } from "@/lib/core/tauri";
 import { cn } from "@/lib/core/utils";
+import { getPlatformOS } from "@/lib/platform/tauri";
 import type { AppSettings } from "@/lib/settings";
 import type { ShortcutOverrides } from "@/lib/settings/shortcut-bindings";
 import {

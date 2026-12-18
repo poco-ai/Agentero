@@ -11,6 +11,7 @@ import {
 	PageTitle,
 	settingsCardClassName,
 } from "@/components/settings/settings-layout";
+import { events, type UiRequestPayload } from "@/generated/bindings";
 import { useUsageBoard } from "@/hooks/use-usage-board";
 import {
 	type ActivityMetric,
@@ -21,11 +22,10 @@ import {
 	tokensReported,
 } from "@/lib/activity/board";
 import { track } from "@/lib/activity/track";
-import { events, type UiRequestPayload } from "@/lib/core/bindings";
 import { errorText } from "@/lib/core/error";
-import { notifyError } from "@/lib/core/notify";
-import { emitToWindowSafe } from "@/lib/core/tauri-events";
 import { cn } from "@/lib/core/utils";
+import { emitToWindowSafe } from "@/lib/platform/tauri-events";
+import { notifyError } from "@/lib/shell/notify";
 
 export function ActivityPane({ vaultPath }: { vaultPath?: string | null }) {
 	const { t } = useTranslation("settings");

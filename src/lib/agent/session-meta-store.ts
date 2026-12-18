@@ -8,7 +8,7 @@
 
 import { createStore, useStore } from "zustand";
 import { encodeMentionToken } from "@/lib/agent/composer-inline-tokens";
-import { readJsonStorage, writeJsonStorage } from "@/lib/core/storage";
+import { readJsonStorage, writeJsonStorage } from "@/lib/platform/storage";
 
 const STORAGE_KEY = "agentero.agent-session-meta.v1";
 

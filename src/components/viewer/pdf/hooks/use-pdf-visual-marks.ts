@@ -28,7 +28,6 @@ import { chatInputRecipient } from "@/lib/agent/chat-input-surface";
 import { presentAgentComposer } from "@/lib/agent/composer-focus";
 import { addVisualDraftForRecipient } from "@/lib/agent/visual-context-store";
 import { errorText } from "@/lib/core/error";
-import { notifyError } from "@/lib/core/notify";
 import {
 	createNoteTrace,
 	deletePdfVisualTrace,
@@ -42,6 +41,7 @@ import type {
 	PdfHistoryPlugin,
 	PdfHistoryScope,
 } from "@/lib/pdf/highlight/history";
+import { notifyError } from "@/lib/shell/notify";
 
 /** History topic for region-crop visual marks, beside the plugin's `annotations`. */
 const VISUAL_MARK_HISTORY_TOPIC = "visual-marks";

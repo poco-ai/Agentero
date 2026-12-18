@@ -11,7 +11,7 @@ const mocks = vi.hoisted(() => ({
 	close: vi.fn(),
 	layoutCompleteness: null as unknown,
 }));
-vi.mock("@/lib/core/tasks", () => ({
+vi.mock("@/lib/jobs/tasks", () => ({
 	registerTaskHandler: vi.fn(),
 	throwIfTaskCancelled: vi.fn(),
 }));

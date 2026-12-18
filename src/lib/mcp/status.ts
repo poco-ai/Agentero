@@ -2,9 +2,9 @@
  * Loopback MCP server control (Host :8765 by default).
  */
 
-import { commands } from "@/lib/core/bindings";
-import { callCommand } from "@/lib/core/ipc";
-import { isTauri } from "@/lib/core/tauri";
+import { commands } from "@/generated/bindings";
+import { callCommand } from "@/lib/platform/ipc";
+import { isTauri } from "@/lib/platform/tauri";
 
 export const DEFAULT_MCP_PORT = 8765;
 

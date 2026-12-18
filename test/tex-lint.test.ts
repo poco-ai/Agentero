@@ -13,8 +13,8 @@ import { latex } from "codemirror-lang-latex";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const chktexLint = vi.hoisted(() => vi.fn());
-vi.mock("@/lib/core/bindings", async (importOriginal) => {
-	const actual = await importOriginal<typeof import("@/lib/core/bindings")>();
+vi.mock("@/generated/bindings", async (importOriginal) => {
+	const actual = await importOriginal<typeof import("@/generated/bindings")>();
 	return { ...actual, commands: { ...actual.commands, chktexLint } };
 });
 vi.mock("codemirror-lang-latex", async (importOriginal) => {

@@ -1,10 +1,10 @@
 import type { FontFallbackConfig } from "@embedpdf/engines/pdfium";
 import { FontCharset } from "@embedpdf/models";
-import { commands } from "@/lib/core/bindings";
+import { commands } from "@/generated/bindings";
 import { errorText } from "@/lib/core/error";
-import { callCommand } from "@/lib/core/ipc";
-import { logger } from "@/lib/core/logger";
-import { isMobileApp, isTauri } from "@/lib/core/tauri";
+import { callCommand } from "@/lib/platform/ipc";
+import { logger } from "@/lib/platform/logger";
+import { isMobileApp, isTauri } from "@/lib/platform/tauri";
 
 type SystemFontFallback = {
 	fonts: { [FontCharset.GB2312]: { url: string; weight: number } };

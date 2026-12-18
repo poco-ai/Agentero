@@ -28,12 +28,11 @@ import {
 	TooltipContent,
 	TooltipTrigger,
 } from "@/components/ui/tooltip";
-import { commands } from "@/lib/core/bindings";
+import { commands } from "@/generated/bindings";
 import { errorText } from "@/lib/core/error";
-import { callCommand } from "@/lib/core/ipc";
-import { notifyError } from "@/lib/core/notify";
-import { openExternalUrl } from "@/lib/core/open-external";
 import { isSecretMask, maskSecret } from "@/lib/core/secret-mask";
+import { callCommand } from "@/lib/platform/ipc";
+import { openExternalUrl } from "@/lib/platform/open-external";
 import { saveSettingsAsync } from "@/lib/settings";
 import {
 	DECISION_PROVIDER_PRESETS,
@@ -49,6 +48,7 @@ import {
 	type DecisionProviderId,
 	type DecisionSettings,
 } from "@/lib/settings/types";
+import { notifyError } from "@/lib/shell/notify";
 import type { ProbeStatus } from "@/lib/ui/probe-status";
 
 function clampHighlightTimeout(raw: string, fallback: number): number {

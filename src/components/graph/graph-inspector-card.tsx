@@ -4,7 +4,6 @@ import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { QuietIconButton } from "@/components/ui/quiet-icon-button";
-import { MOTION_MS } from "@/lib/core/motion";
 import { cn } from "@/lib/core/utils";
 import {
 	formatAuthors,
@@ -18,6 +17,7 @@ import {
 	nodeShortLabel,
 } from "@/lib/graph";
 import type { PaperMetadata } from "@/lib/paper/types";
+import { MOTION_MS } from "@/lib/platform/motion";
 import {
 	GraphPaperCoverCard,
 	type RelatedPaperItem,

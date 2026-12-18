@@ -3,8 +3,8 @@
  * its own repository. Autosave does not call this.
  */
 
-import { commands } from "@/lib/core/bindings";
-import { callCommand } from "@/lib/core/ipc";
+import { commands } from "@/generated/bindings";
+import { callCommand } from "@/lib/platform/ipc";
 
 export type {
 	WritingGitCommit,
@@ -12,7 +12,7 @@ export type {
 	WritingGitFile,
 	WritingGitLog,
 	WritingSyncReport,
-} from "@/lib/core/bindings";
+} from "@/generated/bindings";
 
 export const syncWritingProject = (
 	projectDir: string,

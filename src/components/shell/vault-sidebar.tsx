@@ -30,7 +30,6 @@ import {
 } from "@/hooks/use-app-stores";
 import { useTreeCreateActions } from "@/hooks/use-tree-create-actions";
 import { errorText } from "@/lib/core/error";
-import { notifyError } from "@/lib/core/notify";
 import type { PaperTag } from "@/lib/paper";
 import {
 	isPaperDirectory,
@@ -56,6 +55,7 @@ import {
 	readPaper,
 	rescanLibraryPapers,
 } from "@/lib/paper/library-actions";
+import { notifyError } from "@/lib/shell/notify";
 import {
 	setAlphaXivOpen,
 	setZoteroOpen,

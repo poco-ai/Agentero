@@ -3,9 +3,9 @@ import {
 	type UsageBoard,
 	type UsageDayStat,
 	type UsageRecord,
-} from "@/lib/core/bindings";
-import { callCommand } from "@/lib/core/ipc";
-import { isTauri } from "@/lib/core/tauri";
+} from "@/generated/bindings";
+import { callCommand } from "@/lib/platform/ipc";
+import { isTauri } from "@/lib/platform/tauri";
 
 export type { UsageBoard, UsageDayStat };
 

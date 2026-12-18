@@ -9,7 +9,7 @@ import {
 	readJsonStorage,
 	type StorageLike,
 	writeJsonStorage,
-} from "@/lib/core/storage";
+} from "@/lib/platform/storage";
 import { vaultRelativePath } from "@/lib/vault/path";
 
 export const WRITING_STORAGE_KEY = "agentero.writing.v1";

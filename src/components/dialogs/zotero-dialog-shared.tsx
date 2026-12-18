@@ -6,9 +6,9 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Checkbox } from "@/components/ui/checkbox";
-import { readJsonStorage } from "@/lib/core/storage";
-import { isTauri } from "@/lib/core/tauri";
 import { pickZoteroDir } from "@/lib/paper/import/zotero-migrate";
+import { readJsonStorage } from "@/lib/platform/storage";
+import { isTauri } from "@/lib/platform/tauri";
 
 /**
  * Auto-detect a Zotero library while the dialog is open.

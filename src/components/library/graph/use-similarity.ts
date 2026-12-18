@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { commands, type SimilarityGraph } from "@/lib/core/bindings";
+import { commands, type SimilarityGraph } from "@/generated/bindings";
 import { errorText } from "@/lib/core/error";
-import { callCommand } from "@/lib/core/ipc";
-import { notifyError } from "@/lib/core/notify";
+import { callCommand } from "@/lib/platform/ipc";
+import { notifyError } from "@/lib/shell/notify";
 
 import { connectedCandidates } from "./model";
 

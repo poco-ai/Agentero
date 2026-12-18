@@ -8,6 +8,11 @@ import {
 	useState,
 } from "react";
 import { useTranslation } from "react-i18next";
+import {
+	noteExternalLibraryPaths,
+	noteTreePaths,
+	noteWikiPath,
+} from "@/app/bootstrap/refresh-wave";
 import { TrafficLightSpacer } from "@/components/shell/traffic-light-spacer";
 import { WindowControls } from "@/components/shell/window-controls";
 import { WindowHeader } from "@/components/shell/window-header";
@@ -36,14 +41,7 @@ import { focusAgentComposer } from "@/lib/agent/composer-focus";
 import { pinSelection } from "@/lib/agent/selection-store";
 import { queueVisualDraftForRecipient } from "@/lib/agent/visual-context-store";
 import { toVaultRelative } from "@/lib/core/path";
-import { isMacOS, isTauri } from "@/lib/core/tauri";
-import { toSafeDisposer } from "@/lib/core/tauri-events";
 import { initLifecycleBridge } from "@/lib/lifecycle";
-import {
-	noteExternalLibraryPaths,
-	noteTreePaths,
-	noteWikiPath,
-} from "@/lib/lifecycle/refresh-wave";
 import { isLibraryVirtualPath, isTrashVirtualPath } from "@/lib/paper/api";
 import { paperDirFromPath } from "@/lib/paper/detect";
 import { refreshLibrary } from "@/lib/paper/library-store";
@@ -61,6 +59,8 @@ import {
 	wikiTargetForPaper,
 } from "@/lib/pdf/annotation-ref";
 import { listPdfAskThreads } from "@/lib/pdf/ask/io";
+import { isMacOS, isTauri } from "@/lib/platform/tauri";
+import { toSafeDisposer } from "@/lib/platform/tauri-events";
 import { closeCurrentWindow } from "@/lib/shell/close-window";
 import {
 	type FeatureViewType,

@@ -9,6 +9,7 @@
 
 import type { UnlistenFn } from "@tauri-apps/api/event";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
+import { commands, events } from "@/generated/bindings";
 import type {
 	SwarmPostEvent,
 	SwarmSendRequest,
@@ -17,8 +18,7 @@ import type {
 	SwarmStreamEvent,
 	SwarmUpdatedEvent,
 } from "@/lib/agent/swarm-types";
-import { commands, events } from "@/lib/core/bindings";
-import { callCommand } from "@/lib/core/ipc";
+import { callCommand } from "@/lib/platform/ipc";
 
 const SWARM_CALL_OPTS = {
 	desktopOnly: "Swarm mode requires the Tauri desktop app.",

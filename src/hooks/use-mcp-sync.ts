@@ -10,14 +10,14 @@ import {
 	useVaultStore,
 } from "@/hooks/use-app-stores";
 import { errorText } from "@/lib/core/error";
-import { notifyError } from "@/lib/core/notify";
-import { isTauri } from "@/lib/core/tauri";
 import {
 	mcpSetEnabled,
 	mcpSetKnownVaults,
 	mcpSetParentDir,
 	mcpSetVault,
 } from "@/lib/mcp/status";
+import { isTauri } from "@/lib/platform/tauri";
+import { notifyError } from "@/lib/shell/notify";
 import { isRemoteVaultHandle } from "@/lib/vault/remote/remote-vault";
 import { getVaultPath } from "@/lib/vault/store";
 import { currentWindowLabel } from "@/lib/workspace/store";

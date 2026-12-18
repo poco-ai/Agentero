@@ -6,8 +6,8 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef } from "react";
+import { registerExternalLibraryReconciler } from "@/app/bootstrap/refresh-wave";
 import { useCatalogChanges } from "@/hooks/use-catalog-changes";
-import { registerExternalLibraryReconciler } from "@/lib/lifecycle/refresh-wave";
 import { startJobCompletionRefresh } from "@/lib/paper/job-refresh";
 import { reconcileExternalLibraryChange } from "@/lib/paper/library-sync";
 import { holdWindowVault } from "@/lib/vault/window-hold";

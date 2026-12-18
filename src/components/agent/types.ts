@@ -1,9 +1,9 @@
 import type { ReactNode } from "react";
+import type { PresentedFile } from "@/generated/bindings";
 import type { PromptImage } from "@/lib/agent/api";
 import type { ChatSessionHistoryItem } from "@/lib/agent/chat-state";
 import type { SelectionContext } from "@/lib/agent/selection-store";
 import type { VisualDraft } from "@/lib/agent/visual-context-store";
-import type { PresentedFile } from "@/lib/core/bindings";
 import type { PaperMetadata, PaperTreeLabelMode } from "@/lib/paper";
 
 /** Follow-up prompts waiting until the active run finishes. */

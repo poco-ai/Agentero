@@ -6,12 +6,12 @@
  * promises deduped), because a hover card can re-expand the same reference
  * many times and the results are stable enough for a session.
  */
-import { commands } from "@/lib/core/bindings";
-import { callCommand } from "@/lib/core/ipc";
-import { isTauri } from "@/lib/core/tauri";
+import { commands } from "@/generated/bindings";
 import type { Citation, CitationCheckSidecar } from "@/lib/paper/refs";
 import { citationCheckList } from "@/lib/paper/refs";
 import type { PaperMetadata } from "@/lib/paper/types";
+import { callCommand } from "@/lib/platform/ipc";
+import { isTauri } from "@/lib/platform/tauri";
 
 export type CitedByPaper = { path: string; title: string };
 

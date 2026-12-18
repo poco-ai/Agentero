@@ -47,7 +47,7 @@ vi.mock("@/lib/agent", () => ({
 	},
 }));
 
-vi.mock("@/lib/core/notify", () => ({
+vi.mock("@/lib/shell/notify", () => ({
 	notifyError: (message: string) => notifyError(message),
 }));
 

@@ -13,15 +13,7 @@ import {
 	commands,
 	events,
 	type ChromeLayoutPatch as WireChromeLayoutPatch,
-} from "@/lib/core/bindings";
-import { callCommand } from "@/lib/core/ipc";
-import { perfActive } from "@/lib/core/perf";
-import {
-	readJsonStorage,
-	type StorageLike,
-	writeJsonStorage,
-} from "@/lib/core/storage";
-import { isTauri } from "@/lib/core/tauri";
+} from "@/generated/bindings";
 import {
 	migrateLegacyChromeLayout,
 	sweepLegacySecondaryWindowKeys,
@@ -43,6 +35,14 @@ import {
 	SIDEBAR_DEFAULT_PX,
 	type SidebarFilesTreeLayout,
 } from "@/lib/layout/schema";
+import { callCommand } from "@/lib/platform/ipc";
+import { perfActive } from "@/lib/platform/perf";
+import {
+	readJsonStorage,
+	type StorageLike,
+	writeJsonStorage,
+} from "@/lib/platform/storage";
+import { isTauri } from "@/lib/platform/tauri";
 
 export const CHROME_LAYOUT_WEB_KEY = "agentero.layout.chrome.v2";
 

@@ -8,6 +8,7 @@
  * window until that snapshot is acked.
  */
 
+import { commands } from "@/generated/bindings";
 import type {
 	AgentHandoffQueuedPrompt,
 	AgentSessionRecord,
@@ -27,10 +28,9 @@ import {
 	stepHandoffDelivery,
 } from "@/lib/agent/session-handoff";
 import { currentVisualDrafts } from "@/lib/agent/visual-context-store";
-import { commands } from "@/lib/core/bindings";
-import { callCommand } from "@/lib/core/ipc";
 import { lifecycle } from "@/lib/lifecycle";
 import { createDisposableScope } from "@/lib/lifecycle/scope";
+import { callCommand } from "@/lib/platform/ipc";
 import {
 	type AgentSessionHandoffAck,
 	type AgentSessionHandoffMessage,
