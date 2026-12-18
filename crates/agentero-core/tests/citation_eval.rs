@@ -12,12 +12,16 @@
 //! call the reference, so a mismatch is either a checker error or a stale
 //! label — both are worth seeing before tuning thresholds.
 //!
-//! Baseline measured on 2026-12-18 against the live APIs: 21 of 24 samples
-//! settled, 21/21 exact, fabricated recall 1.00. The three unsettled lookups
-//! were a throttled source and a record that could not be confirmed. The same
-//! sample scored 17/24 exact with fabricated recall 0.50 before a throttled
-//! identifier lookup stopped falling back to a same-titled record by another
-//! author, and before the duplicate Semantic Scholar title search went away.
+//! Baseline measured on 2026-12-18 against the live APIs: every settled
+//! sample matches its label (18/18 and 21/21 on two runs), fabricated recall
+//! 1.00. How many of the 24 settle depends on how hard the databases throttle
+//! that minute — 3 to 8 lookups ended as retryable failures — so unsettled
+//! lookups are reported, not scored.
+//!
+//! The same sample scored 17/24 exact with fabricated recall 0.50 before a
+//! throttled identifier lookup stopped falling back to a same-titled record
+//! by another author, and before the duplicate Semantic Scholar title search
+//! went away.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -53,6 +57,25 @@ const fn verified(
         year,
         venue,
         arxiv: Some(arxiv),
+    }
+}
+
+/// A real reference that carries no identifier: only a title search can find it.
+const fn verified_by_title(
+    id: &'static str,
+    title: &'static str,
+    authors: &'static [&'static str],
+    year: i32,
+    venue: &'static str,
+) -> Sample {
+    Sample {
+        id,
+        expected: "verified",
+        title,
+        authors,
+        year,
+        venue,
+        arxiv: None,
     }
 }
 
@@ -183,13 +206,12 @@ const REAL: &[Sample] = &[
         "NeurIPS",
         "1406.2661",
     ),
-    verified(
+    verified_by_title(
         "krizhevsky2012",
         "ImageNet Classification with Deep Convolutional Neural Networks",
         &["Alex Krizhevsky", "Ilya Sutskever"],
         2012,
         "NeurIPS",
-        "1311.2901",
     ),
 ];
 
